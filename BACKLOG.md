@@ -429,6 +429,9 @@ now milestone `engine`.
 
 ## Later
 
+Initiatives that were ROADMAP entries, deferred by Geoff's triage of 2026-10-14. Each takes its pass when the one
+before it lands. The entry text below is carried over verbatim from ROADMAP.md as of that triage.
+
 - [ ] #187 Artist images, with a way to fill them `#feature` `#pipeline` *(2026-11-24)*
   The streamer spec leaves artist images out (`docs/specs/2026-09-07-streamer-2-0-design.md:1094`). The
   pavilion Navidrome showed the gap on 2026-11-24: 165 track artists had no image, chiefly the track artists of
@@ -441,9 +444,10 @@ now milestone `engine`.
   dubplate can reach through an API (Geoff, 2026-11-24): MusicBrainz, Wikidata and Commons, Discogs (token),
   Deezer, the Spotify Web API (free app), and the Apple Music API (paid developer account). Bandcamp, Apple's
   web pages, social avatars, and Beatport (partner-only API) are page scrapes. Raised by Geoff during the Fresh
-  Tracks work.
-Initiatives that were ROADMAP entries, deferred by Geoff's triage of 2026-10-14. Each takes its pass when the one
-before it lands. The entry text below is carried over verbatim from ROADMAP.md as of that triage.
+  Tracks work. dubplate needs to solve this in its catalog, more formally than the pavilion fill, which only works
+  around Navidrome (Geoff, 2026-11-25). The pavilion fill's probes, source counts, and design calls are in
+  `docs/research/2026-11-25-artist-image-sources.md`, and its design is the workstation spec
+  `docs/specs/2026-11-24-artist-photos-design.md`.
 
 - [ ] #93 The built-in streamer (`streamer`). Subsume Navidrome so the estate is one clean integrated system (Geoff, 2026-09-07): one binary a stranger can set up.
   The spec is `docs/specs/2026-09-07-streamer-2-0-design.md` (revision 3.1, 2026-10-07; the file still says
