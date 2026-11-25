@@ -437,8 +437,11 @@ now milestone `engine`.
   dubplate keeps an artist image apart from album folders, which sources it reads and in what order, and how an
   owner supplies one by hand when no source has it. dubplate will need a Discogs token or a Spotify app for
   artist info: the keyless sources (Deezer, Wikidata, Bandcamp) miss most underground compilation artists, and
-  TheAudioDB's free key no longer looks artists up by MusicBrainz ID (Geoff, 2026-11-24). Raised by Geoff during
-  the Fresh Tracks work.
+  TheAudioDB's free key no longer looks artists up by MusicBrainz ID (Geoff, 2026-11-24). Consider only sources
+  dubplate can reach through an API (Geoff, 2026-11-24): MusicBrainz, Wikidata and Commons, Discogs (token),
+  Deezer, the Spotify Web API (free app), and the Apple Music API (paid developer account). Bandcamp, Apple's
+  web pages, social avatars, and Beatport (partner-only API) are page scrapes. Raised by Geoff during the Fresh
+  Tracks work.
 Initiatives that were ROADMAP entries, deferred by Geoff's triage of 2026-10-14. Each takes its pass when the one
 before it lands. The entry text below is carried over verbatim from ROADMAP.md as of that triage.
 
