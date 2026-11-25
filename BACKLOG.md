@@ -435,7 +435,10 @@ now milestone `engine`.
   compilations, who have no folder of their own and whom Deezer often misses. Every one carried a MusicBrainz ID,
   which is the key a fill needs (MusicBrainz URL links to Wikidata's image, Bandcamp, Discogs). To consider: where
   dubplate keeps an artist image apart from album folders, which sources it reads and in what order, and how an
-  owner supplies one by hand when no source has it. Raised by Geoff during the Fresh Tracks work.
+  owner supplies one by hand when no source has it. dubplate will need a Discogs token or a Spotify app for
+  artist info: the keyless sources (Deezer, Wikidata, Bandcamp) miss most underground compilation artists, and
+  TheAudioDB's free key no longer looks artists up by MusicBrainz ID (Geoff, 2026-11-24). Raised by Geoff during
+  the Fresh Tracks work.
 Initiatives that were ROADMAP entries, deferred by Geoff's triage of 2026-10-14. Each takes its pass when the one
 before it lands. The entry text below is carried over verbatim from ROADMAP.md as of that triage.
 
