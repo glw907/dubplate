@@ -429,6 +429,13 @@ now milestone `engine`.
 
 ## Later
 
+- [ ] #187 Artist images, with a way to fill them `#feature` `#pipeline` *(2026-11-24)*
+  The streamer spec leaves artist images out (`docs/specs/2026-09-07-streamer-2-0-design.md:1094`). The
+  pavilion Navidrome showed the gap on 2026-11-24: 165 track artists had no image, chiefly the track artists of
+  compilations, who have no folder of their own and whom Deezer often misses. Every one carried a MusicBrainz ID,
+  which is the key a fill needs (MusicBrainz URL links to Wikidata's image, Bandcamp, Discogs). To consider: where
+  dubplate keeps an artist image apart from album folders, which sources it reads and in what order, and how an
+  owner supplies one by hand when no source has it. Raised by Geoff during the Fresh Tracks work.
 Initiatives that were ROADMAP entries, deferred by Geoff's triage of 2026-10-14. Each takes its pass when the one
 before it lands. The entry text below is carried over verbatim from ROADMAP.md as of that triage.
 
