@@ -426,6 +426,14 @@ now milestone `engine`.
   `internal/backup/job_test.go:907`, `internal/ops/local/process_test.go:135`). `scripts/check.sh` unsets every
   such name since 2026-11-23, so the gate no longer passes them. Have each of those tests build its child's
   environment from the names it sets. Found by the 2026-11-22 sweep #test #security (2026-11-22) *(swept 2026-11-23)*
+- [ ] #188 Let the uploader or an admin settle a held album by pasting its MusicBrainz release link or id. The
+  matcher then scores only that release, and the album admits against it when the match holds. On 2026-11-26 beets'
+  quiet import on pavilion skipped De La Soul "3 Feet High and Rising (35th Anniversary)" (29 tracks) for no
+  confident match: the album tag carried "(35th Anniversary)", which MusicBrainz keeps as the edition note on release
+  `1bec5780-3d98-435a-a209-38ca1941e18c`. `beet import -q --search-id <mbid>` then matched it, changing only title
+  case and the suffix. Without this path an edition-titled upload stays held with no way to name the right release.
+  `tag.lookupAndAdd` (`internal/engine/tag/tag.go:134`) and `AlbumForID` (`internal/engine/musicbrainz/client.go:276`)
+  already fetch by id. Also touches intake's verdict page #feature #pipeline #milestone:queue (2026-11-26)
 
 ## Later
 
