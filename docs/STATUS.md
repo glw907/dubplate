@@ -30,15 +30,16 @@ The box is unchanged: the dubplate-server binary `d1e93e9`, the serve unit insta
 `roster`, and `unidecode` leaves, one admin member, and `/srv/music/library` (6.6 GB).
 
 ## Next action
-The architecture cleanup chain (`docs/specs/2026-11-23-architecture-cleanup.md`, approved by Geoff on 2026-11-23) paused
-at the weekly usage ceiling on 2026-11-24. Tasks 1 to 3 are merged: `vocabulary` (#28), `wire-contract` (#29), and
-`server-boundaries` (#30, merged with Geoff's waiver of the Current check for one STATUS-only commit). Task 4,
-`server-access`, was stopped with five committed, unpushed commits in `.claude/worktrees/server-access` (branch
-`worktree-server-access`, built on #30's old head); relaunch it from the spec's goal text with `master` as its base,
-or let a session finish from that worktree. The chain runs in the session Geoff talks to, from this checkout, by
-building-from-specs "Chains": after the weekly reset (2026-11-27, 23:00 America/Anchorage) the ceiling drops to 85
-percent, and that session re-arms the spec's `/loop 15m` line. A second session in this checkout makes
-`claude-worktree-busy` refuse every launch. Clear `/tmp` first: the gate's `go test` leg failed on a full tmpfs.
+The architecture cleanup (`docs/specs/2026-11-23-architecture-cleanup.md`, approved by Geoff on 2026-11-23) has
+four of ten tasks merged: `vocabulary` (#28), `wire-contract` (#29), `server-boundaries` (#30), and `server-access`
+(#32, merged 2026-11-28; #31 is closed). Six remain, in merge order: `server-data`, `engine`, `harness-shape`,
+`harness-corpus`, `harness-subsonic`, and `web`. No chain session runs, and `claude-worktree-busy` exits 0 here.
+The process is being refined (`~/Projects/initiatives/claude-config-alignment/STATUS.md`): chains become serial,
+and a goal no longer holds a review verdict. Geoff decides whether `server-data` launches before that merges.
+Three agent worktrees wait for his word. `agent-a0c92e6ace4bb1488` (`sa-auth`, merged) holds an uncommitted
+`internal/member/roster.go` that matches no commit. `agent-a2bb5818748403c61` and `agent-af5c9fda7b7a22033` are
+clean, and their work is on `master`, but Git reads their branches as unmerged. Clear `/tmp` before a launch: the
+gate's `go test` leg failed on a full tmpfs.
 
 `intake-2` takes #159 after the chain's last task, `web`, merges. PR #25 lists findings its readers left unbuilt under `## For Geoff`, not yet filed in BACKLOG.
 Before any deploy that carries `cleanup-store`, check read-only that the box store holds no restore-intent record (#148).
@@ -56,4 +57,4 @@ Before any deploy that carries `cleanup-store`, check read-only that the box sto
 - Geoff accepted on 2026-11-22 that a write under lock contention ends at its deadline on the new driver (#129).
 
 ## Launch prompt
-Start the architecture cleanup chain from `docs/STATUS.md`, "Next action", by building-from-specs.
+Continue the architecture cleanup from `docs/STATUS.md`, "Next action", by building-from-specs.
