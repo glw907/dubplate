@@ -378,6 +378,16 @@ func (r *Registry) Settings() []Setting {
 	return slices.Clone(r.settings)
 }
 
+// Setting returns the registered setting named key, carrying its
+// validator, and reports whether key names one.
+func (r *Registry) Setting(key string) (Setting, bool) {
+	if family, _ := r.familyOf(key); family != familySettings {
+		return Setting{}, false
+	}
+	i := slices.IndexFunc(r.settings, func(s Setting) bool { return s.Key == key })
+	return r.settings[i], true
+}
+
 // AddCorrelatedRule registers rule as a check over two or more
 // registered settings. A rule naming a key that is not a registered
 // setting panics naming it, a wall threshold included: a threshold

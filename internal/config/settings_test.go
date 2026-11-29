@@ -39,6 +39,28 @@ func TestAddSetting_ListedInDeclarationOrder(t *testing.T) {
 	}
 }
 
+// TestRegistrySetting finds a registered setting with its validator, and
+// reports false for a key another family holds and for an unclaimed one.
+func TestRegistrySetting(t *testing.T) {
+	r := NewRegistry()
+	r.AddSetting(testSetting("DUBPLATE_TEST_SETTING_A"))
+	r.AddSetting(testSetting("DUBPLATE_TEST_SETTING_B"))
+	r.AddThreshold(Threshold{Key: "DUBPLATE_TEST_THRESH", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "1"})
+
+	s, ok := r.Setting("DUBPLATE_TEST_SETTING_B")
+	if !ok || s.Key != "DUBPLATE_TEST_SETTING_B" {
+		t.Fatalf("Setting(DUBPLATE_TEST_SETTING_B) = %q, %v, want the setting, true", s.Key, ok)
+	}
+	if err := s.Validate("2"); err == nil {
+		t.Errorf("Setting(DUBPLATE_TEST_SETTING_B).Validate(2) = nil, want the floor's refusal")
+	}
+	for _, key := range []string{"DUBPLATE_TEST_THRESH", "DUBPLATE_TEST_UNCLAIMED"} {
+		if s, ok := r.Setting(key); ok {
+			t.Errorf("Setting(%s) = %q, true, want false", key, s.Key)
+		}
+	}
+}
+
 // TestAddSetting_Panics fires every malformed declaration the family
 // refuses at registration. Each want names the key and the field or
 // the other family, so a panic for the wrong reason fails the row.

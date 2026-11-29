@@ -20,8 +20,8 @@ import (
 // A setting read before a write enters [store.Handle.Update] is the
 // value in force for that operation; read it outside the callback.
 type Accessor struct {
-	h        *store.Handle
-	settings map[string]config.Setting
+	h   *store.Handle
+	reg *config.Registry
 
 	mu         sync.Mutex
 	loaded     bool
@@ -32,11 +32,7 @@ type Accessor struct {
 // NewAccessor returns an accessor over h for the settings registered
 // on reg.
 func NewAccessor(h *store.Handle, reg *config.Registry) *Accessor {
-	settings := make(map[string]config.Setting)
-	for _, s := range reg.Settings() {
-		settings[s.Key] = s
-	}
-	return &Accessor{h: h, settings: settings}
+	return &Accessor{h: h, reg: reg}
 }
 
 // Int returns the value in force for s, a KindInt setting.
@@ -72,14 +68,14 @@ func read[T any](ctx context.Context, a *Accessor, s config.Setting, kind config
 
 func parsed[T any](ctx context.Context, a *Accessor, s config.Setting, kind config.Kind) (T, error) {
 	var zero T
-	reg, ok := a.settings[s.Key]
+	registered, ok := a.reg.Setting(s.Key)
 	if !ok {
 		return zero, errors.New("not a registered setting")
 	}
-	if reg.Kind != kind {
-		return zero, fmt.Errorf("a %v setting read as %v", reg.Kind, kind)
+	if registered.Kind != kind {
+		return zero, fmt.Errorf("a %v setting read as %v", registered.Kind, kind)
 	}
-	v, err := a.value(ctx, reg)
+	v, err := a.value(ctx, registered)
 	if err != nil {
 		return zero, err
 	}

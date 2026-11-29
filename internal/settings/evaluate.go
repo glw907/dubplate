@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"time"
 
@@ -207,7 +206,7 @@ func evaluate(reg *config.Registry, environ []string, rows []Row) Evaluation {
 	var ev Evaluation
 	for i := range rows {
 		r := &rows[i]
-		if slices.ContainsFunc(settings, func(s config.Setting) bool { return s.Key == r.Key }) {
+		if _, ok := reg.Setting(r.Key); ok {
 			byKey[r.Key] = r
 			continue
 		}

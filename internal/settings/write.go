@@ -151,11 +151,11 @@ func Reset(ctx context.Context, h *store.Handle, reg *config.Registry, environ [
 // lookup returns the registered setting named key, or an error
 // wrapping [ErrNotSetting].
 func lookup(reg *config.Registry, key string) (config.Setting, error) {
-	i := slices.IndexFunc(reg.Settings(), func(s config.Setting) bool { return s.Key == key })
-	if i < 0 {
+	s, ok := reg.Setting(key)
+	if !ok {
 		return config.Setting{}, fmt.Errorf("%w: %s", ErrNotSetting, key)
 	}
-	return reg.Settings()[i], nil
+	return s, nil
 }
 
 // describe completes res with s's apply mode and sensitivity.

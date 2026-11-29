@@ -26,7 +26,10 @@ import (
 // migrate, or carries no facts, is left to the open and the seed after
 // it.
 func LocalSnapshotKeep(report store.Report, f Facts, environ []string, reg *config.Registry) (int, error) {
-	setting := byKey(reg.Settings(), store.LocalSnapshotKeepSetting.Key)
+	setting, err := lookup(reg, store.LocalSnapshotKeepSetting.Key)
+	if err != nil {
+		return 0, err
+	}
 	keep, err := strconv.Atoi(setting.Default)
 	if err != nil {
 		return 0, fmt.Errorf("%s: default %q: %w", setting.Key, setting.Default, err)
@@ -72,17 +75,4 @@ func olderStoreRefusal(ev Evaluation) error {
 	}
 	return fmt.Errorf("%w; this store is older than this binary, which cannot write it: redeploy the previous release, run its settings reset for %s, then upgrade",
 		ev.Err, strings.Join(keys, ", "))
-}
-
-// byKey returns the setting named key out of list, or its zero value
-// when list carries none, the shape a defensive caller falls back on
-// rather than panics on a key [Evaluate] could not have
-// invented.
-func byKey(list []config.Setting, key string) config.Setting {
-	for _, s := range list {
-		if s.Key == key {
-			return s
-		}
-	}
-	return config.Setting{}
 }
