@@ -100,10 +100,10 @@ func TestSupportedFormats(t *testing.T) {
 	}
 }
 
-// TestReadAndWriteRefuseANonFLACFile grades the sniff in front of Read
-// and Write: a file that is not FLAC answers Sniff's
-// ErrUnsupportedContainer, worded as Sniff words it rather than as
-// Parse's signature refusal, and Write leaves its bytes untouched.
+// TestReadAndWriteRefuseANonFLACFile grades the signature check in
+// front of Read, Write and Parse: a file that is not FLAC answers
+// ErrUnsupportedContainer worded as Sniff words it, and Write leaves
+// its bytes untouched.
 // The golden still reads, writes and parses, so the refusal is the
 // sniff's and not a broken entry point.
 func TestReadAndWriteRefuseANonFLACFile(t *testing.T) {
@@ -124,9 +124,8 @@ func TestReadAndWriteRefuseANonFLACFile(t *testing.T) {
 	if !bytes.Equal(got, data) {
 		t.Errorf("Write changed a refused file: got %q, want %q", got, data)
 	}
-	wantParse := want + `: signature "OggS"`
-	if _, err := Parse(path); err == nil || err.Error() != wantParse {
-		t.Errorf("Parse error = %v, want %q", err, wantParse)
+	if _, err := Parse(path); !errors.Is(err, ErrUnsupportedContainer) || err.Error() != want {
+		t.Errorf("Parse error = %v, want %q", err, want)
 	}
 
 	golden := copyFixture(t, filepath.Join("testdata", "golden.flac"))

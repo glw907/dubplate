@@ -168,8 +168,7 @@ func ParseBounded(path string, bounds Bounds) (Container, error) {
 }
 
 // parse opens path and walks its container; a nil bounds admits any
-// block size. A file that is not FLAC is refused with the four bytes
-// it carries, whatever kept them from being the signature.
+// block size. A file that is not FLAC is refused with [Sniff]'s error.
 func parse(path string, bounds *Bounds) (Container, error) {
 	f, err := openFile(path)
 	if err != nil {
@@ -177,34 +176,14 @@ func parse(path string, bounds *Bounds) (Container, error) {
 	}
 	defer func() { _ = f.Close() }()
 
-	sig, sigErr := readSignature(f, path)
+	if err := readSignature(f, path); err != nil {
+		return Container{}, err
+	}
 	stat, err := f.Stat()
 	if err != nil {
 		return Container{}, fmt.Errorf("tagio: stat %s: %w", path, err)
-	}
-	if sigErr != nil {
-		return Container{}, fmt.Errorf("tagio: %s: %w: signature %q", path, ErrUnsupportedContainer, sig[:])
 	}
 	return parseBlocks(f, path, stat.Size(), bounds)
-}
-
-// readContainer is [Parse] for Read and Write, opening path once. A
-// file that is not FLAC is refused with [Sniff]'s error, not parse's.
-func readContainer(path string) (Container, error) {
-	f, err := openFile(path)
-	if err != nil {
-		return Container{}, err
-	}
-	defer func() { _ = f.Close() }()
-
-	if _, err := readSignature(f, path); err != nil {
-		return Container{}, err
-	}
-	stat, err := f.Stat()
-	if err != nil {
-		return Container{}, fmt.Errorf("tagio: stat %s: %w", path, err)
-	}
-	return parseBlocks(f, path, stat.Size(), nil)
 }
 
 // parseBlocks reads the block chain that follows the signature. The

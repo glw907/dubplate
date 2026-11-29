@@ -13,7 +13,7 @@ import (
 // words it, so a caller branching on either branches on the same error
 // whether it parsed the container itself or read its tags.
 func Read(path string) (TagSet, error) {
-	c, err := readContainer(path)
+	c, err := parse(path, nil)
 	if err != nil {
 		return TagSet{}, err
 	}

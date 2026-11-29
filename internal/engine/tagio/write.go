@@ -43,16 +43,7 @@ const developmentVendorMarker = "development"
 // rewrite is atomic, so a crash or a concurrent reader never sees a
 // partial file, and mode is the file's mode afterwards.
 func Write(path string, ts TagSet, pictures []Picture, mode os.FileMode) error {
-	if _, err := Sniff(path); err != nil {
-		return err
-	}
-	return writeFLAC(path, ts, pictures, mode)
-}
-
-// writeFLAC is Write for a FLAC file: it parses the container, plans the
-// block chain, and streams the rewrite through atomicfile.
-func writeFLAC(path string, ts TagSet, pictures []Picture, mode os.FileMode) error {
-	c, err := Parse(path)
+	c, err := parse(path, nil)
 	if err != nil {
 		return err
 	}
@@ -235,9 +226,9 @@ func appendLengthPrefixed(order binary.AppendByteOrder, buf []byte, s string) []
 // since the parse ends early without an error, and a short copy would
 // otherwise be renamed into place as a truncated FLAC.
 func copyFrameRegion(w io.Writer, path string, offset, length int64) error {
-	src, err := os.Open(path)
+	src, err := openFile(path)
 	if err != nil {
-		return fmt.Errorf("tagio: open %s: %w", path, err)
+		return err
 	}
 	defer func() { _ = src.Close() }()
 	if _, err := io.CopyN(w, io.NewSectionReader(src, offset, length), length); err != nil {
