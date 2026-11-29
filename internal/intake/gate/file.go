@@ -275,7 +275,7 @@ type decodeLimits struct {
 // then said, and any other failure, or a stream whose bytes do not add up
 // to size, is [errUndecodable].
 func decode(ctx context.Context, r io.Reader, size int64, si tagio.StreamInfo, lim decodeLimits) (decoded, error) {
-	rec := &recorder{r: r}
+	rec := &recordedReader{r: r}
 	sum := sha256.New()
 	stream, err := flac.New(io.TeeReader(rec, sum))
 	if err != nil {
@@ -366,25 +366,25 @@ func subframesAgree(fr *frame.Frame) error {
 	return nil
 }
 
-// recorder counts the bytes it passes and remembers the first read error
-// that is not io.EOF.
-type recorder struct {
+// recordedReader counts the bytes it passes and remembers the first read
+// error that is not io.EOF.
+type recordedReader struct {
 	r   io.Reader
 	n   int64
 	err error
 }
 
-func (r *recorder) Read(p []byte) (int, error) {
+func (r *recordedReader) Read(p []byte) (int, error) {
 	n, err := r.r.Read(p)
 	r.n += int64(n)
-	if err != nil && !errors.Is(err, io.EOF) && r.err == nil {
+	if err != nil && err != io.EOF && r.err == nil {
 		r.err = err
 	}
 	return n, err
 }
 
 // fault classifies a decoder failure by what the reads did.
-func (r *recorder) fault(decodeErr error) error {
+func (r *recordedReader) fault(decodeErr error) error {
 	if r.err != nil {
 		return couldNotRun("read staged file", r.err)
 	}
