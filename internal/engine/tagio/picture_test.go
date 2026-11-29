@@ -342,21 +342,21 @@ func TestEncodePictureZerosGeometry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encodePicture: %v", err)
 	}
-	if b.Type != blockPicture {
-		t.Fatalf("block type = %d, want %d", b.Type, blockPicture)
+	if b.blockType != blockPicture {
+		t.Fatalf("block type = %d, want %d", b.blockType, blockPicture)
 	}
 
 	const wantMediaType = "image/png"
 	const wantDesc = "cover"
 	geomStart := 4 + 4 + len(wantMediaType) + 4 + len(wantDesc)
-	geometryBytes := b.Payload[geomStart : geomStart+16]
+	geometryBytes := b.payload[geomStart : geomStart+16]
 	for _, by := range geometryBytes {
 		if by != 0 {
 			t.Fatalf("geometry bytes = % x, want all zero", geometryBytes)
 		}
 	}
 
-	got, err := decodePicture(b.Payload, 0)
+	got, err := decodePicture(b.payload, 0)
 	if err != nil {
 		t.Fatalf("decodePicture(encodePicture(p)): %v", err)
 	}

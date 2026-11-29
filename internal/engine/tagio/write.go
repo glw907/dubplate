@@ -58,11 +58,11 @@ func Write(path string, ts TagSet, pictures []Picture, mode os.FileMode) error {
 	})
 }
 
-// writeBlock is one block Write is about to emit: its type and its
+// pendingBlock is one block Write is about to emit: its type and its
 // final payload.
-type writeBlock struct {
-	Type    byte
-	Payload []byte
+type pendingBlock struct {
+	blockType byte
+	payload   []byte
 }
 
 // planBlocks decides the block chain Write emits, without the trailing
@@ -72,17 +72,17 @@ type writeBlock struct {
 // STREAMINFO; and PICTURE, which survives when replacePictures is
 // false and otherwise gives way to newPictures, placed where the first
 // incoming PICTURE sat or at the end.
-func planBlocks(c Container, ts TagSet, replacePictures bool, newPictures []writeBlock) []writeBlock {
+func planBlocks(c Container, ts TagSet, replacePictures bool, newPictures []pendingBlock) []pendingBlock {
 	vendor, existing := freshVendor(), []Comment(nil)
 	if vc := c.VorbisComment; vc != nil {
 		vendor, existing = vc.Vendor, vc.Comments
 	}
-	comment := writeBlock{
-		Type:    blockVorbisComment,
-		Payload: encodeVorbisComment(vendor, mergeComments(existing, ts)),
+	comment := pendingBlock{
+		blockType: blockVorbisComment,
+		payload:   encodeVorbisComment(vendor, mergeComments(existing, ts)),
 	}
 
-	out := make([]writeBlock, 0, len(c.Blocks)+1+len(newPictures))
+	out := make([]pendingBlock, 0, len(c.Blocks)+1+len(newPictures))
 	picturesPlaced := false
 	for _, b := range c.Blocks {
 		switch b.Type {
@@ -90,7 +90,7 @@ func planBlocks(c Container, ts TagSet, replacePictures bool, newPictures []writ
 			continue
 		case blockPicture:
 			if !replacePictures {
-				out = append(out, writeBlock{Type: b.Type, Payload: b.Payload})
+				out = append(out, pendingBlock{blockType: b.Type, payload: b.Payload})
 				continue
 			}
 			if !picturesPlaced {
@@ -100,12 +100,12 @@ func planBlocks(c Container, ts TagSet, replacePictures bool, newPictures []writ
 		case blockVorbisComment:
 			out = append(out, comment)
 		case blockStreamInfo:
-			out = append(out, writeBlock{Type: b.Type, Payload: b.Payload})
+			out = append(out, pendingBlock{blockType: b.Type, payload: b.Payload})
 			if c.VorbisComment == nil {
 				out = append(out, comment)
 			}
 		default:
-			out = append(out, writeBlock{Type: b.Type, Payload: b.Payload})
+			out = append(out, pendingBlock{blockType: b.Type, payload: b.Payload})
 		}
 	}
 	if replacePictures && !picturesPlaced {
@@ -170,12 +170,12 @@ func freshVendor() string {
 // writeBlocks emits the FLAC signature, every block in blocks with the
 // last-block flag cleared, then the trailing PADDING block, the only
 // block that carries the flag.
-func writeBlocks(w io.Writer, blocks []writeBlock) error {
+func writeBlocks(w io.Writer, blocks []pendingBlock) error {
 	if _, err := w.Write([]byte(flacSignature)); err != nil {
 		return fmt.Errorf("tagio: write signature: %w", err)
 	}
 	for _, b := range blocks {
-		if err := emitBlock(w, b.Type, false, b.Payload); err != nil {
+		if err := emitBlock(w, b.blockType, false, b.payload); err != nil {
 			return err
 		}
 	}

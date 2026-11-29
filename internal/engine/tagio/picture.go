@@ -151,10 +151,10 @@ func isTIFFMagic(data []byte) bool {
 // encodePicture lays out p as a PICTURE block payload, big-endian
 // throughout, with the media type sniffed from p.Data and the geometry
 // zero.
-func encodePicture(p Picture) (writeBlock, error) {
+func encodePicture(p Picture) (pendingBlock, error) {
 	mediaType, err := sniffMediaType(p.Data)
 	if err != nil {
-		return writeBlock{}, err
+		return pendingBlock{}, err
 	}
 	var buf []byte
 	buf = binary.BigEndian.AppendUint32(buf, uint32(p.Type))
@@ -166,16 +166,16 @@ func encodePicture(p Picture) (writeBlock, error) {
 	buf = binary.BigEndian.AppendUint32(buf, 0) // colours
 	buf = binary.BigEndian.AppendUint32(buf, uint32(len(p.Data)))
 	buf = append(buf, p.Data...)
-	return writeBlock{Type: blockPicture, Payload: buf}, nil
+	return pendingBlock{blockType: blockPicture, payload: buf}, nil
 }
 
 // encodePictures encodes pictures in order, wrapping a sniff refusal
 // with the picture's position. A nil pictures returns nil.
-func encodePictures(pictures []Picture) ([]writeBlock, error) {
+func encodePictures(pictures []Picture) ([]pendingBlock, error) {
 	if pictures == nil {
 		return nil, nil
 	}
-	out := make([]writeBlock, 0, len(pictures))
+	out := make([]pendingBlock, 0, len(pictures))
 	for i, p := range pictures {
 		b, err := encodePicture(p)
 		if err != nil {
