@@ -16,21 +16,16 @@ import (
 // (0003_catalog.sql).
 const usersVersion = 3
 
-// adminEmailKey is the owned wall row naming the operator's address.
-// The environment only seeds the first admin: the roster alone decides
-// who is one, so the admin email row warns when the address no longer
-// names a live admin.
-const adminEmailKey = "DUBPLATE_ADMIN_EMAIL"
-
-// The two warnings the admin email row can carry. A removed member and
-// an address no member holds share the first, since one action fixes
-// both: member add with --admin reactivates a removed row, and the
-// variable may instead name a live admin. A live non-admin has no verb
-// to promote it, since member add refuses a live address, so the only
-// action is to name a live admin.
+// The two warnings the admin email row can carry. The environment only
+// seeds the first admin; the roster alone decides who is one. A removed
+// member and an address no member holds share the first warning, since
+// one action fixes both: member add with --admin reactivates a removed
+// row, and the variable may instead name a live admin. Member add
+// refuses a live address, so no verb promotes a live non-admin, and the
+// only action left is to name a live admin.
 const (
-	adminEmailNotMember = "warning: this address is not a live member; run dubplate-server member add <address> --admin, or set " + adminEmailKey + " to a live admin"
-	adminEmailNotAdmin  = "warning: this address is a live member without the admin flag; set " + adminEmailKey + " to a live admin"
+	adminEmailNotMember = "warning: this address is not a live member; run dubplate-server member add <address> --admin, or set " + config.AdminEmailKey + " to a live admin"
+	adminEmailNotAdmin  = "warning: this address is a live member without the admin flag; set " + config.AdminEmailKey + " to a live admin"
 )
 
 // standing is where one address stands in the roster.
@@ -69,7 +64,7 @@ type Facts struct {
 // email. An unset or unparseable address names no one, so the reader
 // looks none up.
 func (f *Facts) Reader(environ []string) store.Reader {
-	value, _ := config.Lookup(environ, adminEmailKey)
+	value, _ := config.Lookup(environ, config.AdminEmailKey)
 	address, _ := identity.NormalizeAddress(value)
 	return func(ctx context.Context, q store.Querier, version int) error {
 		if version < usersVersion {
@@ -147,7 +142,7 @@ func membersStatus(r store.Report, f Facts) (status string, failed bool) {
 // admin is "ok", and any other standing is a warning in the row's
 // status, which never fails doctor.
 func RefineAdminEmail(row doctor.Row, report store.Report, f Facts) doctor.Row {
-	if row.Name == adminEmailKey {
+	if row.Name == config.AdminEmailKey {
 		row.Status = adminEmailStatus(row.Status, report, f)
 	}
 	return row

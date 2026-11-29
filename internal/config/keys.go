@@ -55,16 +55,25 @@ func KeyNames(keys []KeyDecl) []string {
 	return names
 }
 
-// StateDirKey is the owned wall row naming the state directory.
-const StateDirKey = "DUBPLATE_STATE_DIR"
+// The owned wall rows another package reads by name.
+const (
+	// StateDirKey names the state directory.
+	StateDirKey = "DUBPLATE_STATE_DIR"
+	// AdminEmailKey names the operator's address.
+	AdminEmailKey = "DUBPLATE_ADMIN_EMAIL"
+)
 
-// ownedWall is the wall's required-now rows (spec, "The config wall,
-// derived"). The identity selector's owned-now row,
-// DUBPLATE_IDENTITY_SOURCE, is registered by internal/auth rather than
-// here: this package names no key that belongs to another package.
+const (
+	libraryRootKey = "DUBPLATE_LIBRARY_ROOT"
+	siteNameKey    = "DUBPLATE_SITE_NAME"
+)
+
+// ownedWall is the wall's required-now rows. The identity selector's
+// row, DUBPLATE_IDENTITY_SOURCE, is registered by internal/auth rather
+// than here: this package names no key that belongs to another package.
 var ownedWall = []KeyDecl{
 	{
-		Key:         "DUBPLATE_LIBRARY_ROOT",
+		Key:         libraryRootKey,
 		Description: "the directory tree that holds the music library",
 		Sensitivity: Sensitive,
 	},
@@ -74,12 +83,12 @@ var ownedWall = []KeyDecl{
 		Sensitivity: Sensitive,
 	},
 	{
-		Key:         "DUBPLATE_SITE_NAME",
+		Key:         siteNameKey,
 		Description: "the name the server shows members and puts in the mail it sends",
 		Sensitivity: NotSensitive,
 	},
 	{
-		Key: "DUBPLATE_ADMIN_EMAIL",
+		Key: AdminEmailKey,
 		Description: "the operator's address: install seeds the first admin from it with member add, " +
 			"it grants no authority at runtime, and it is the contact the music metadata lookups send",
 		Sensitivity: Sensitive,

@@ -400,10 +400,10 @@ func Load(environ []string, reg *Registry) (*Config, error) {
 	w := newWall(environ)
 
 	cfg := &Config{
-		LibraryRoot:  w.require("DUBPLATE_LIBRARY_ROOT"),
+		LibraryRoot:  w.require(libraryRootKey),
 		StateDir:     w.require(StateDirKey),
-		SiteName:     w.requireSiteName("DUBPLATE_SITE_NAME"),
-		AdminAddress: w.requireAddress("DUBPLATE_ADMIN_EMAIL"),
+		SiteName:     w.requireSiteName(siteNameKey),
+		AdminAddress: w.requireAddress(AdminEmailKey),
 		integrations: make(map[string]integrationResolution, len(reg.integrationClasses)),
 	}
 
