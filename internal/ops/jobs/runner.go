@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,9 +21,11 @@ import (
 // on another process's write lock is the store's busy timeout.
 const writeWait = 30 * time.Second
 
-// backupDisabled is the reason a start gives while backup integration
-// is off.
-const backupDisabled = "backup integration disabled"
+// writeContext returns ctx bounded by [writeWait], for a store write a
+// caller's request makes.
+func writeContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, writeWait)
+}
 
 // Config is what [New] needs from its caller. The runner opens nothing
 // itself.
@@ -145,47 +146,6 @@ func (r *Runner) Close() error {
 	return nil
 }
 
-// StartBackup starts a backup job owned by this runner, recording
-// actor as the one who started it, and returns its record id. It
-// answers unavailable while backup integration is off, and conflict
-// while another backup holds the kind's lease: naming that job's id
-// when its record is unfinished, or a transfer that outlived its
-// process when none is.
-func (r *Runner) StartBackup(ctx context.Context, actor identity.Actor) (jobID id.ID, err error) {
-	defer func() { err = wrapCanceled(ctx, err) }()
-
-	if !r.backup.Enabled {
-		return id.ID{}, ops.NewError(ops.CodeUnavailable, backupDisabled)
-	}
-	bind, err := r.bindBackup(ctx)
-	if err != nil {
-		return id.ID{}, fmt.Errorf("start backup job: %w", err)
-	}
-	return r.start(ctx, actor, ops.KindBackup, bind)
-}
-
-// backupBinder reads the backup policy and returns the binder that
-// makes the backup kind's body under it.
-func (r *Runner) backupBinder(ctx context.Context) (binder, error) {
-	policy, err := r.backup.Policy(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return func(kl *store.KindLease, jobID id.ID) body {
-		return backup.Job{
-			Store:       r.store,
-			Lease:       kl,
-			Instance:    r.lease.Instance(),
-			RunID:       jobID.String(),
-			Remote:      r.backup.Remote,
-			LibraryRoot: r.backup.LibraryRoot,
-			Policy:      policy,
-			Logger:      r.logger,
-			Now:         r.now,
-		}.Run
-	}, nil
-}
-
 // start reads the retention value in force, takes kind's lease,
 // recovers, inserts a queued record, and runs the body bind makes on a
 // goroutine that releases the lease when it ends. The job is tracked
@@ -260,80 +220,5 @@ func (r *Runner) tracked(jobID id.ID) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	_, ok := r.jobs[jobID]
-	return ok
-}
-
-// conflict answers a start whose kind lease is busy. It recovers first,
-// so a dead owner's record is interrupted rather than named.
-func (r *Runner) conflict(ctx context.Context, kind string) error {
-	ctx, cancel := writeContext(ctx)
-	defer cancel()
-	if err := r.recoverJobs(ctx); err != nil {
-		return fmt.Errorf("start %s job: %w", kind, err)
-	}
-	var (
-		unfinished id.ID
-		state      string
-	)
-	err := r.store.QueryRow(ctx, `SELECT id, state FROM jobs
-WHERE kind = ? AND state IN ('queued', 'running')
-ORDER BY at DESC, id DESC LIMIT 1`, kind).Scan(&unfinished, &state)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ops.NewError(ops.CodeConflict, "a previous run's transfer is still running")
-	}
-	if err != nil {
-		return fmt.Errorf("start %s job: read unfinished job: %w", kind, err)
-	}
-	return ops.NewError(ops.CodeConflict, fmt.Sprintf("%s job %s is %s", kind, unfinished, state))
-}
-
-// JobStatus reads jobID's record. It answers not found for an id no
-// record holds. It takes the actor every operation takes but does not
-// check it, since every caller is a local operator, who may read any
-// job.
-func (r *Runner) JobStatus(ctx context.Context, _ identity.Actor, jobID id.ID) (st ops.JobStatus, err error) {
-	defer func() { err = wrapCanceled(ctx, err) }()
-	return r.status(ctx, jobID)
-}
-
-// CancelJob asks for the cancellation of jobID's job. A queued job
-// ends canceled at once. A running job, whichever process owns it, has
-// its cancel_requested set, and its owner ends it canceled unless it
-// finishes first; the status returned reports it running. A finished
-// job is left unchanged and its state reported. Like [Runner.JobStatus],
-// it does not check the actor.
-func (r *Runner) CancelJob(ctx context.Context, _ identity.Actor, jobID id.ID) (st ops.JobStatus, err error) {
-	defer func() { err = wrapCanceled(ctx, err) }()
-
-	if err := r.requestCancel(ctx, jobID); err != nil {
-		return ops.JobStatus{}, err
-	}
-	return r.status(ctx, jobID)
-}
-
-// wrapCanceled reports err as an error matching [ops.CodeCanceled] when
-// ctx was canceled, so a caller who gave up sees that code rather than
-// whatever the aborted store call returned; a deadline that ran out
-// stays the error it is. The code's Reason is empty because the aborted
-// call's text may name a path; that text stays in the chain, for logs
-// only.
-func wrapCanceled(ctx context.Context, err error) error {
-	if err == nil || ctx.Err() != context.Canceled {
-		return err
-	}
-	return fmt.Errorf("%w: %v", ops.NewError(ops.CodeCanceled, ""), err)
-}
-
-// CancelOwn cancels the context of jobID's job when this runner owns
-// it and it has not yet ended, and reports whether it did. It writes
-// nothing: it is the path for a caller whose cancel write failed, and
-// the job then ends canceled through its own terminal write.
-func (r *Runner) CancelOwn(jobID id.ID) bool {
-	r.mu.Lock()
-	j, ok := r.jobs[jobID]
-	r.mu.Unlock()
-	if ok {
-		j.cancel()
-	}
 	return ok
 }

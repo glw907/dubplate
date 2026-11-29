@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -53,12 +52,6 @@ type job struct {
 // above all.
 func storeContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), writeWait)
-}
-
-// writeContext returns ctx bounded by [writeWait], for a store write a
-// caller's request makes.
-func writeContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(ctx, writeWait)
 }
 
 // newJob returns a job under a fresh record id, not yet recorded, for
@@ -249,85 +242,4 @@ func (r *Runner) pollCancel(j *job, stop <-chan struct{}) {
 			return
 		}
 	}
-}
-
-// requestCancel records a cancel of jobID's job: canceled outright when
-// queued, cancel_requested when running, and nothing when finished.
-func (r *Runner) requestCancel(ctx context.Context, jobID id.ID) error {
-	ctx, cancel := writeContext(ctx)
-	defer cancel()
-	return r.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
-		var state string
-		err := tx.QueryRow(ctx, "SELECT state FROM jobs WHERE id = ?", jobID).Scan(&state)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ops.NewError(ops.CodeNotFound, fmt.Sprintf("job %s", jobID))
-		}
-		if err != nil {
-			return fmt.Errorf("read job %s: %w", jobID, err)
-		}
-		t := r.now().UnixMicro()
-		switch ops.JobState(state) {
-		case ops.JobQueued:
-			_, err = tx.Exec(ctx, `UPDATE jobs SET state = 'canceled', cancel_requested = 1, finished_at = ?, updated_at = ?
-WHERE id = ? AND state = 'queued'`, t, t, jobID)
-		case ops.JobRunning:
-			_, err = tx.Exec(ctx, `UPDATE jobs SET cancel_requested = 1, updated_at = ?
-WHERE id = ? AND state = 'running'`, t, jobID)
-		}
-		if err != nil {
-			return fmt.Errorf("cancel job %s: %w", jobID, err)
-		}
-		return nil
-	})
-}
-
-// status reads jobID's record. A record live under this runner's
-// instance that no job of its runs is stranded: its job ended without
-// the write that would have finished it, and the held instance lease
-// keeps every other process's recovery off it. status recovers such a
-// record before it answers, so a caller polling for a terminal state
-// gets one, and fails when that recovery's write fails.
-func (r *Runner) status(ctx context.Context, jobID id.ID) (ops.JobStatus, error) {
-	st, owner, err := r.readStatus(ctx, jobID)
-	if err != nil || st.State.Terminal() || owner != r.lease.Instance() || r.tracked(jobID) {
-		return st, err
-	}
-	if err := r.recoverJobs(ctx); err != nil {
-		return ops.JobStatus{}, fmt.Errorf("read job %s: %w", jobID, err)
-	}
-	st, _, err = r.readStatus(ctx, jobID)
-	return st, err
-}
-
-// readStatus reads jobID's record and the instance that owns it.
-func (r *Runner) readStatus(ctx context.Context, jobID id.ID) (ops.JobStatus, string, error) {
-	var (
-		st                   ops.JobStatus
-		state, owner         string
-		phase, code, message sql.NullString
-		queued, updated      int64
-		started, finished    sql.NullInt64
-	)
-	err := r.store.QueryRow(ctx, `SELECT kind, state, owner_instance, progress, failure_code, failure_message, at, started_at, updated_at, finished_at
-FROM jobs WHERE id = ?`, jobID).Scan(&st.Kind, &state, &owner, &phase, &code, &message, &queued, &started, &updated, &finished)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ops.JobStatus{}, "", ops.NewError(ops.CodeNotFound, fmt.Sprintf("job %s", jobID))
-	}
-	if err != nil {
-		return ops.JobStatus{}, "", fmt.Errorf("read job %s: %w", jobID, err)
-	}
-	st.JobID = jobID
-	st.State = ops.JobState(state)
-	st.Phase, st.FailureCode, st.FailureMessage = phase.String, code.String, message.String
-	st.QueuedAt, st.UpdatedAt = store.Micros(queued), store.Micros(updated)
-	st.StartedAt, st.FinishedAt = optionalMicros(started), optionalMicros(finished)
-	return st, owner, nil
-}
-
-func optionalMicros(us sql.NullInt64) *time.Time {
-	if !us.Valid {
-		return nil
-	}
-	t := store.Micros(us.Int64)
-	return &t
 }
