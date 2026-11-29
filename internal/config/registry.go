@@ -198,37 +198,23 @@ func (r *Registry) WallRows() []KeyDecl {
 // family in declaration order. A key two identity sources share yields
 // at its first declaration. A store-homed [Setting] is not among them.
 func (r *Registry) EnvKeys() iter.Seq[KeyDecl] {
-	return func(yield func(KeyDecl) bool) {
-		for _, row := range r.ownedWall {
-			if !yield(row) {
-				return
-			}
-		}
-		seen := make(map[string]bool)
-		for _, src := range r.identitySources {
-			for _, k := range slices.Concat(src.Required, src.Optional) {
-				if seen[k.Key] {
-					continue
-				}
+	keys := slices.Clone(r.ownedWall)
+	seen := make(map[string]bool)
+	for _, src := range r.identitySources {
+		for _, k := range slices.Concat(src.Required, src.Optional) {
+			if !seen[k.Key] {
 				seen[k.Key] = true
-				if !yield(k) {
-					return
-				}
-			}
-		}
-		for _, class := range r.integrationClasses {
-			for _, k := range slices.Concat([]KeyDecl{class.Flag}, class.Required) {
-				if !yield(k) {
-					return
-				}
-			}
-		}
-		for _, t := range r.thresholds {
-			if !yield(t.decl()) {
-				return
+				keys = append(keys, k)
 			}
 		}
 	}
+	for _, class := range r.integrationClasses {
+		keys = append(append(keys, class.Flag), class.Required...)
+	}
+	for _, t := range r.thresholds {
+		keys = append(keys, t.decl())
+	}
+	return slices.Values(keys)
 }
 
 // addReservedClass registers class's keys as reserved. A key already
