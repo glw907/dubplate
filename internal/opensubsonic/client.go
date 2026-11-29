@@ -69,26 +69,6 @@ type Error struct {
 
 func (e *Error) Error() string { return fmt.Sprintf("subsonic error %d: %s", e.Code, e.Message) }
 
-// statusError reports an HTTP status other than 200.
-type statusError struct{ code int }
-
-func (e *statusError) Error() string { return fmt.Sprintf("http status %d", e.code) }
-
-// malformedError reports a body that is not a subsonic-response envelope in
-// the requested format. prefix holds the first bytes of the body.
-type malformedError struct {
-	format Format
-	prefix string
-	reason string
-}
-
-func (e *malformedError) Error() string {
-	return fmt.Sprintf("malformed %s envelope (%s): %q", e.format, e.reason, e.prefix)
-}
-
-// errEmptyResponse reports a 200 answer with no body.
-var errEmptyResponse = errors.New("empty response")
-
 // token returns the legacy authentication token: the lowercase hex MD5 of the
 // password followed by the salt.
 func token(password, salt string) string {
@@ -152,10 +132,10 @@ func (c *Client) Do(ctx context.Context, endpoint string, params url.Values, for
 	}
 	resp := &Response{StatusCode: hr.StatusCode, Header: hr.Header, Body: body}
 	if hr.StatusCode != http.StatusOK {
-		return resp, &statusError{code: hr.StatusCode}
+		return resp, fmt.Errorf("http status %d", hr.StatusCode)
 	}
 	if len(body) == 0 {
-		return resp, errEmptyResponse
+		return resp, errors.New("empty response")
 	}
 	resp.Envelope, err = ParseEnvelope(body, format)
 	if err != nil {
@@ -197,7 +177,7 @@ func ParseEnvelope(body []byte, format Format) (Envelope, error) {
 		return Envelope{}, fmt.Errorf("unknown format %q", format)
 	}
 	malformed := func(reason string) error {
-		return &malformedError{format: format, prefix: string(body[:min(len(body), 40)]), reason: reason}
+		return fmt.Errorf("malformed %s envelope (%s): %q", format, reason, body[:min(len(body), 40)])
 	}
 	var w *wireEnvelope
 	if format == JSON {

@@ -105,55 +105,50 @@ func TestDoEnvelope(t *testing.T) {
 		status  int
 		body    string
 		want    *Envelope // nil when no envelope parses
-		wantErr func(error) bool
-		errText string
+		wantErr []string  // substrings of the error; nil when Do succeeds
 	}{
 		{name: "json ok", format: JSON, status: 200, body: okJSON,
 			want: &Envelope{ServerVersion: "0.64.2"}},
 		{name: "xml ok attribute heavy", format: XML, status: 200, body: okXML,
 			want: &Envelope{ServerVersion: "v0.22.0"}},
 		{name: "json failed", format: JSON, status: 200, body: failedJSON,
-			want: &Envelope{Error: &Error{Code: 40, Message: "Wrong username or password"}},
-			wantErr: func(err error) bool {
-				var e *Error
-				return errors.As(err, &e) && e.Code == 40 && e.Message == "Wrong username or password"
-			}},
+			want:    &Envelope{Error: &Error{Code: 40, Message: "Wrong username or password"}},
+			wantErr: []string{"subsonic error 40: Wrong username or password"}},
 		{name: "xml failed", format: XML, status: 200, body: failedXML,
-			want: &Envelope{Error: &Error{Code: 70, Message: "not found"}},
-			wantErr: func(err error) bool {
-				var e *Error
-				return errors.As(err, &e) && e.Code == 70 && e.Message == "not found"
-			}},
+			want:    &Envelope{Error: &Error{Code: 70, Message: "not found"}},
+			wantErr: []string{"subsonic error 70: not found"}},
 		{name: "non-200", format: JSON, status: 503, body: okJSON,
-			wantErr: func(err error) bool { var e *statusError; return errors.As(err, &e) && e.code == 503 }},
+			wantErr: []string{"http status 503"}},
 		{name: "empty body", format: JSON, status: 200, body: "",
-			wantErr: func(err error) bool { return errors.Is(err, errEmptyResponse) }, errText: "empty response"},
+			wantErr: []string{"empty response"}},
 		{name: "json without wrapper", format: JSON, status: 200, body: `{"status":"ok","version":"1.16.1"}`,
-			wantErr: func(err error) bool { var e *malformedError; return errors.As(err, &e) && e.format == JSON }, errText: `json`},
+			wantErr: []string{`malformed json envelope (no subsonic-response member): "{\"status\":\"ok\",`}},
 		{name: "json not json", format: JSON, status: 200, body: "<html>oops</html>",
-			wantErr: func(err error) bool { var e *malformedError; return errors.As(err, &e) }, errText: "<html>oops"},
+			wantErr: []string{"malformed json envelope (", `: "<html>oops</html>"`}},
 		{name: "xml wrong root", format: XML, status: 200, body: `<html status="ok"></html>`,
-			wantErr: func(err error) bool { var e *malformedError; return errors.As(err, &e) && e.format == XML }, errText: "xml"},
+			wantErr: []string{"malformed xml envelope (", "subsonic-response"}},
 		{name: "xml given json", format: XML, status: 200, body: okJSON,
-			wantErr: func(err error) bool { var e *malformedError; return errors.As(err, &e) }},
+			wantErr: []string{"malformed xml envelope ("}},
 		{name: "unknown status", format: JSON, status: 200, body: `{"subsonic-response":{"status":"weird"}}`,
-			wantErr: func(err error) bool { var e *malformedError; return errors.As(err, &e) }},
+			wantErr: []string{`malformed json envelope (status "weird")`}},
 		{name: "failed without error member", format: JSON, status: 200, body: `{"subsonic-response":{"status":"failed"}}`,
-			wantErr: func(err error) bool { var e *malformedError; return errors.As(err, &e) }},
+			wantErr: []string{"malformed json envelope (failed status without an error element)"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c, _ := serve(t, tt.status, "text/plain", tt.body)
 			resp, err := c.Do(context.Background(), "ping", nil, tt.format)
 			if (err != nil) != (tt.wantErr != nil) {
-				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr != nil)
+				t.Fatalf("err = %v, wantErr %q", err, tt.wantErr)
 			}
-			if tt.wantErr != nil {
-				if !tt.wantErr(err) {
-					t.Errorf("error %v does not match the expected type", err)
+			for _, s := range tt.wantErr {
+				if !strings.Contains(err.Error(), s) {
+					t.Errorf("error %q lacks %q", err, s)
 				}
-				if tt.errText != "" && !strings.Contains(err.Error(), tt.errText) {
-					t.Errorf("error %q lacks %q", err, tt.errText)
+			}
+			if tt.want != nil && tt.want.Error != nil {
+				if e, ok := errors.AsType[*Error](err); !ok || *e != *tt.want.Error {
+					t.Errorf("error %v is not the envelope's *Error %v", err, tt.want.Error)
 				}
 			}
 			if resp == nil {
