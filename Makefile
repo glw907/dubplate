@@ -19,8 +19,8 @@ build-linux:
 # -count=1, the idiom `go help test` names for disabling caching. The
 # run is verbose and the recipe fails unless all three report a pass,
 # so a rename cannot leave the guard vacuous.
-UNCACHED_TESTS := TestServerNeverLinksTheHarnessOrChecker TestLayerImportsNothingInternal TestGateBuildsOnEveryPlatform
-UNCACHED_RE := TestServerNeverLinksTheHarnessOrChecker|TestLayerImportsNothingInternal|TestGateBuildsOnEveryPlatform
+UNCACHED_TESTS := TestServerNeverLinksTheHarnessOrChecker TestLayerImportsNothingOutsideItself TestGateBuildsOnEveryPlatform
+UNCACHED_RE := TestServerNeverLinksTheHarnessOrChecker|TestLayerImportsNothingOutsideItself|TestGateBuildsOnEveryPlatform
 
 test:
 	go test ./...
