@@ -1,10 +1,6 @@
 package matcher
 
-import (
-	"fmt"
-	"maps"
-	"slices"
-)
+import "fmt"
 
 // A Recommendation is beets' Recommendation (autotag/match.py:39-47).
 // The values are ordered so that Go's min reproduces the max_rec
@@ -18,39 +14,21 @@ const (
 	RecStrong
 )
 
+// recNames holds the names beets' as_choice accepts for a max_rec level
+// (match.py:313-320), indexed by Recommendation.
+var recNames = [...]string{"none", "low", "medium", "strong"}
+
 // String returns the name beets uses, which is also the name
 // cassette.Expected.Recommendation carries.
 func (r Recommendation) String() string {
-	switch r {
-	case RecNone:
-		return "none"
-	case RecLow:
-		return "low"
-	case RecMedium:
-		return "medium"
-	case RecStrong:
-		return "strong"
-	default:
+	if !r.valid() {
 		return fmt.Sprintf("Recommendation(%d)", int(r))
 	}
+	return recNames[r]
 }
 
-// parseRecommendation resolves one of the four names beets' as_choice
-// accepts (match.py:313-320), returning an error wrapping
-// ErrInvalidTunable for anything else.
-func parseRecommendation(s string) (Recommendation, error) {
-	switch s {
-	case "none":
-		return RecNone, nil
-	case "low":
-		return RecLow, nil
-	case "medium":
-		return RecMedium, nil
-	case "strong":
-		return RecStrong, nil
-	default:
-		return 0, fmt.Errorf("recommendation %q: %w", s, ErrInvalidTunable)
-	}
+func (r Recommendation) valid() bool {
+	return r >= RecNone && r <= RecStrong
 }
 
 // An Action is the decision beets takes unprompted
@@ -79,16 +57,6 @@ var (
 	noneRecActions = []Action{ActionSkip, ActionAsIs, ActionAsk}
 )
 
-// resolveAction resolves name, the value of config key key, against
-// legal, the as_choice set beets accepts for that key, returning an
-// error wrapping ErrInvalidTunable for any other name.
-func resolveAction(key, name string, legal []Action) (Action, error) {
-	if !slices.Contains(legal, Action(name)) {
-		return "", fmt.Errorf("%s: %q: %w", key, name, ErrInvalidTunable)
-	}
-	return Action(name), nil
-}
-
 // Recommend is _recommendation (autotag/match.py:269-323). It grades
 // cands[0] and measures the gap to cands[1], in whatever order the
 // caller chose; an empty slice returns RecNone.
@@ -97,9 +65,9 @@ func resolveAction(key, name string, legal []Action) (Action, error) {
 // strict < and medium with an inclusive <= (match.py:285, 288). That
 // asymmetry is the whole reason corpus/analysis/proximity.json exists,
 // so a case sitting exactly on a threshold admits no epsilon.
-func Recommend(tun Tunables, cands []Candidate) (Recommendation, error) {
+func Recommend(tun Tunables, cands []Candidate) Recommendation {
 	if len(cands) == 0 {
-		return RecNone, nil
+		return RecNone
 	}
 
 	minDist := cands[0].Dist.Distance()
@@ -116,50 +84,30 @@ func Recommend(tun Tunables, cands []Candidate) (Recommendation, error) {
 	default:
 		// Return immediately. Can't be downgraded any further
 		// (match.py:300-302).
-		return RecNone, nil
+		return RecNone
 	}
 
 	return downgrade(tun, cands[0].Dist, rec)
 }
 
 // downgrade applies match.py:304-322's min(rec, max_rec) ladder. The
-// key set against which max_rec is APPLIED is the NONZERO view, unioned
+// key set against which max_rec is applied is the nonzero view, unioned
 // with every track sub-distance's nonzero keys: a key added at 0.0
 // never downgrades.
-//
-// The candidate's own key union drives the walk, and only the max_rec
-// entries whose key is present in it are resolved (match.py:309-316):
-// keys is set(min_dist.keys()), and the loop tests key in max_rec_view
-// before calling as_choice, so an unparseable level on a key no
-// candidate touches is never reached and never reported. tun.MaxRec is
-// NOT walked in full here: eager validation of every configured
-// max_rec entry is [Tunables.Validate]'s job, and this reproduces only
-// beets' lazy resolution of the ones a candidate's keys select. keys
-// is walked in sorted order so a
-// failure is reproducible even though map iteration order is not.
-func downgrade(tun Tunables, dist *Distance, rec Recommendation) (Recommendation, error) {
-	keys := make(map[string]struct{})
+func downgrade(tun Tunables, dist *Distance, rec Recommendation) Recommendation {
 	for _, key := range dist.nonzeroKeys() {
-		keys[key] = struct{}{}
+		if capped, ok := tun.MaxRec[key]; ok {
+			rec = min(rec, capped)
+		}
 	}
 	for _, track := range dist.Tracks {
 		for _, key := range track.Dist.nonzeroKeys() {
-			keys[key] = struct{}{}
+			if capped, ok := tun.MaxRec[key]; ok {
+				rec = min(rec, capped)
+			}
 		}
 	}
-
-	for _, key := range slices.Sorted(maps.Keys(keys)) {
-		level, present := tun.MaxRec[key]
-		if !present {
-			continue
-		}
-		capped, err := parseRecommendation(level)
-		if err != nil {
-			return 0, fmt.Errorf("max_rec[%q]: %w", key, err)
-		}
-		rec = min(rec, capped)
-	}
-	return rec, nil
+	return rec
 }
 
 // ActionFor is _summary_judgment
@@ -169,22 +117,23 @@ func downgrade(tun Tunables, dist *Distance, rec Recommendation) (Recommendation
 // unreachable whenever Quiet is set. Every committed corpus record was
 // derived with quiet forced true (derive_oracle.py:204), so the corpus
 // grades two of this function's five outcomes; the unit tests grade
-// the rest.
-func ActionFor(tun Tunables, rec Recommendation) (Action, error) {
+// the rest. tun must have passed [Tunables.Validate], which holds
+// QuietFallback and NoneRecAction to the actions beets accepts for them.
+func ActionFor(tun Tunables, rec Recommendation) Action {
 	if tun.Quiet {
 		if rec == RecStrong {
-			return ActionApply, nil
+			return ActionApply
 		}
-		return resolveAction("import.quiet_fallback", tun.QuietFallback, quietFallbacks)
+		return tun.QuietFallback
 	}
 
 	if tun.Timid {
-		return ActionAsk, nil
+		return ActionAsk
 	}
 
 	if rec == RecNone {
-		return resolveAction("import.none_rec_action", tun.NoneRecAction, noneRecActions)
+		return tun.NoneRecAction
 	}
 
-	return ActionAsk, nil
+	return ActionAsk
 }

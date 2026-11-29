@@ -52,7 +52,8 @@ func CheckCaseThresholds(caseID string, want matcher.Tunables, got cassette.Thre
 	if got.RecGapThresh != want.RecGapThresh {
 		errs = append(errs, fmt.Errorf("case %s: rec_gap_thresh: got %v, want %v", caseID, got.RecGapThresh, want.RecGapThresh))
 	}
-	if !maps.Equal(got.MaxRec, want.MaxRec) {
+	sameLevel := func(g string, w matcher.Recommendation) bool { return g == w.String() }
+	if !maps.EqualFunc(got.MaxRec, want.MaxRec, sameLevel) {
 		errs = append(errs, fmt.Errorf("case %s: max_rec: got %v, want %v", caseID, got.MaxRec, want.MaxRec))
 	}
 	return errors.Join(errs...)

@@ -107,7 +107,7 @@ func TestDefaultsCrossCheckCatchesPerturbedThreshold(t *testing.T) {
 		StrongRecThresh: want.StrongRecThresh,
 		MediumRecThresh: 0.09,
 		RecGapThresh:    want.RecGapThresh,
-		MaxRec:          maps.Clone(want.MaxRec),
+		MaxRec:          map[string]string{"missing_tracks": "medium", "unmatched_tracks": "medium"},
 	}
 
 	err := CheckCaseThresholds("fixture/perturbed-threshold", want, got)

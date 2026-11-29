@@ -406,11 +406,7 @@ func gradeCase(ctx context.Context, dir string, led ledgers) (res caseGradeResul
 	if prop != nil {
 		gotRec, gotAction = prop.Recommendation, prop.Action
 	} else {
-		var actionErr error
-		gotAction, actionErr = matcher.ActionFor(compat.Apply(tun), gotRec)
-		if actionErr != nil {
-			errs = append(errs, fmt.Errorf("case %s: %w", c.ID, actionErr))
-		}
+		gotAction = matcher.ActionFor(compat.Apply(tun), gotRec)
 	}
 	if verdictErr := gradeCaseVerdict(c.ID, policy, exp.Recommendation, exp.Action, gotRec, gotAction, &res); verdictErr != nil {
 		errs = append(errs, verdictErr)
@@ -576,16 +572,8 @@ func gradeCaseDefault(ctx context.Context, dir string, led ledgers) (res caseGra
 	res.graded = true
 
 	sorted := cands.Sorted()
-	rec, recErr := matcher.Recommend(tunDefault, sorted)
-	if recErr != nil {
-		errs = append(errs, fmt.Errorf("case %s: %w", c.ID, recErr))
-		return res, nil
-	}
-	action, actionErr := matcher.ActionFor(tunDefault, rec)
-	if actionErr != nil {
-		errs = append(errs, fmt.Errorf("case %s: %w", c.ID, actionErr))
-		return res, nil
-	}
+	rec := matcher.Recommend(tunDefault, sorted)
+	action := matcher.ActionFor(tunDefault, rec)
 
 	row, hasRow := led.adj.ByCase()[c.ID]
 	switch {

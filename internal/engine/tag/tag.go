@@ -70,21 +70,14 @@ func Album(ctx context.Context, src *musicbrainz.Client, items []matcher.ItemFie
 		// Harmless in practice only because match_by_id yields at
 		// most one candidate here, so sorting first could never
 		// change the outcome.
-		rec, err := matcher.Recommend(tun, cands.All())
-		if err != nil {
-			return nil, fmt.Errorf("tag: %w", err)
-		}
+		rec := matcher.Recommend(tun, cands.All())
 		if cands.Len() > 0 && !tun.Timid && rec == matcher.RecStrong {
-			action, err := matcher.ActionFor(tun, rec)
-			if err != nil {
-				return nil, fmt.Errorf("tag: %w", err)
-			}
 			return &Proposal{
 				CurArtist:      likelies.Artist,
 				CurAlbum:       likelies.Album,
 				Candidates:     cands.All(),
 				Recommendation: rec,
-				Action:         action,
+				Action:         matcher.ActionFor(tun, rec),
 			}, nil
 		}
 	}
@@ -108,20 +101,13 @@ func Album(ctx context.Context, src *musicbrainz.Client, items []matcher.ItemFie
 	if len(sorted) == 0 {
 		return nil, ErrNoCandidates
 	}
-	rec, err := matcher.Recommend(tun, sorted)
-	if err != nil {
-		return nil, fmt.Errorf("tag: %w", err)
-	}
-	action, err := matcher.ActionFor(tun, rec)
-	if err != nil {
-		return nil, fmt.Errorf("tag: %w", err)
-	}
+	rec := matcher.Recommend(tun, sorted)
 	return &Proposal{
 		CurArtist:      likelies.Artist,
 		CurAlbum:       likelies.Album,
 		Candidates:     sorted,
 		Recommendation: rec,
-		Action:         action,
+		Action:         matcher.ActionFor(tun, rec),
 	}, nil
 }
 

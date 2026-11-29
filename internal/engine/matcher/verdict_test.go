@@ -22,11 +22,7 @@ func TestRecommendWalksTheLadder(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := Recommend(tun, candidatesAtDistances(t, tt.distances...))
-			if err != nil {
-				t.Fatalf("Recommend: %v", err)
-			}
-			if got != tt.want {
+			if got := Recommend(tun, candidatesAtDistances(t, tt.distances...)); got != tt.want {
 				t.Errorf("Recommend = %v, want %v", got, tt.want)
 			}
 		})
@@ -42,21 +38,10 @@ func TestRecommendReturnsBeforeTheDowngradeOnNoConclusion(t *testing.T) {
 	// key the candidate carries, and a strong level for it, and the
 	// result stays none.
 	tun := DefaultTunables()
-	tun.MaxRec = map[string]string{"album": "strong"}
+	tun.MaxRec = map[string]Recommendation{"album": RecStrong}
 	cands := candidatesAtDistances(t, 0.30, 0.54)
-	got, err := Recommend(tun, cands)
-	if err != nil {
-		t.Fatalf("Recommend: %v", err)
-	}
-	if got != RecNone {
+	if got := Recommend(tun, cands); got != RecNone {
 		t.Errorf("Recommend = %v, want none: the no-conclusion branch returns before the downgrade", got)
-	}
-	// And the guard that keeps this test honest: an unresolvable max_rec
-	// level on that same key must NOT be reported, because the branch
-	// returned before reading max_rec at all.
-	tun.MaxRec = map[string]string{"album": "not-a-level"}
-	if _, err := Recommend(tun, cands); err != nil {
-		t.Errorf("Recommend = %v, want nil: the no-conclusion branch never reads max_rec", err)
 	}
 }
 
@@ -67,11 +52,7 @@ func TestRecommendDowngradesAgainstTheNonzeroViewOnly(t *testing.T) {
 	// it fires: read AddedKeys() instead of nonzeroKeys().
 	tun := DefaultTunables() // max_rec: missing_tracks -> medium
 	cand := candidateWithZeroValuedKey(t, "missing_tracks", 0.02)
-	got, err := Recommend(tun, []Candidate{cand})
-	if err != nil {
-		t.Fatalf("Recommend: %v", err)
-	}
-	if got != RecStrong {
+	if got := Recommend(tun, []Candidate{cand}); got != RecStrong {
 		t.Errorf("Recommend = %v, want strong: a key added at 0.0 never downgrades (distance.py:246-247)", got)
 	}
 	if !slices.Contains(cand.Dist.AddedKeys(), "missing_tracks") {
@@ -87,13 +68,9 @@ func TestRecommendDowngradesAgainstATrackLevelKey(t *testing.T) {
 	// recorded recommendations. So this needs a hand-authored max_rec
 	// naming a track key. The mutation: delete the union loop.
 	tun := DefaultTunables()
-	tun.MaxRec = map[string]string{"track_length": "low"}
+	tun.MaxRec = map[string]Recommendation{"track_length": RecLow}
 	cand := candidateWithNonzeroTrackKey(t, "track_length", 0.01)
-	got, err := Recommend(tun, []Candidate{cand})
-	if err != nil {
-		t.Fatalf("Recommend: %v", err)
-	}
-	if got != RecLow {
+	if got := Recommend(tun, []Candidate{cand}); got != RecLow {
 		t.Errorf("Recommend = %v, want low: max_rec's key set unions every track sub-distance's nonzero keys", got)
 	}
 }
@@ -102,9 +79,9 @@ func TestActionForCoversEveryBranch(t *testing.T) {
 	tests := []struct {
 		name          string
 		quiet         bool
-		quietFallback string
+		quietFallback Action
 		timid         bool
-		noneRecAction string
+		noneRecAction Action
 		rec           Recommendation
 		want          Action
 	}{
@@ -122,11 +99,7 @@ func TestActionForCoversEveryBranch(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			tun := DefaultTunables()
 			tun.Quiet, tun.QuietFallback, tun.Timid, tun.NoneRecAction = tt.quiet, tt.quietFallback, tt.timid, tt.noneRecAction
-			got, err := ActionFor(tun, tt.rec)
-			if err != nil {
-				t.Fatalf("ActionFor: %v", err)
-			}
-			if got != tt.want {
+			if got := ActionFor(tun, tt.rec); got != tt.want {
 				t.Errorf("ActionFor = %q, want %q", got, tt.want)
 			}
 		})

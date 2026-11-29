@@ -75,11 +75,9 @@ type Tunables struct {
 
 	// MaxRec caps the recommendation a penalty key may reach even at
 	// zero distance: a penalty-key name to the recommendation level it
-	// ceilings at, so the value is a level name and not a number
-	// (matching cassette.Thresholds.MaxRec, cassette.go:88-93). Default
-	// {"missing_tracks": "medium", "unmatched_tracks": "medium"}
-	// (config_default.yaml:171-173).
-	MaxRec map[string]string
+	// ceilings at. Default {"missing_tracks": medium, "unmatched_tracks":
+	// medium} (config_default.yaml:171-173).
+	MaxRec map[string]Recommendation
 
 	// DistanceWeights is match.distance_weights: twenty keys
 	// (config_default.yaml:175-194; :174 is the distance_weights:
@@ -205,12 +203,12 @@ type Tunables struct {
 	// QuietFallback is import.quiet_fallback: the action a quiet,
 	// timid-incompatible import takes on an ambiguous match. Default
 	// "skip" (config_default.yaml:34).
-	QuietFallback string
+	QuietFallback Action
 
 	// NoneRecAction is import.none_rec_action: the action taken on a
 	// "none" recommendation when not Quiet. Default "ask"
 	// (config_default.yaml:35).
-	NoneRecAction string
+	NoneRecAction Action
 
 	// VAName is the va_name config key: the artist string every
 	// artist field is overwritten with on a various-artists release
@@ -264,9 +262,9 @@ func DefaultTunables() Tunables {
 		StrongRecThresh: 0.04,
 		MediumRecThresh: 0.25,
 		RecGapThresh:    0.25,
-		MaxRec: map[string]string{
-			"missing_tracks":   "medium",
-			"unmatched_tracks": "medium",
+		MaxRec: map[string]Recommendation{
+			"missing_tracks":   RecMedium,
+			"unmatched_tracks": RecMedium,
 		},
 		DistanceWeights: map[string]float64{
 			"data_source":      2.0,
@@ -309,8 +307,8 @@ func DefaultTunables() Tunables {
 		Languages:                 nil,
 		IgnoredAliasTypes:         nil,
 		Quiet:                     false,
-		QuietFallback:             "skip",
-		NoneRecAction:             "ask",
+		QuietFallback:             ActionSkip,
+		NoneRecAction:             ActionAsk,
 		VAName:                    "Various Artists",
 		StringDistPatterns:        beetsSDPatterns,
 	}
@@ -450,16 +448,16 @@ func (t Tunables) Validate() error {
 	// otherwise decide it (the determinism constraint applies to
 	// Validate's output too).
 	for _, key := range slices.Sorted(maps.Keys(t.MaxRec)) {
-		if _, err := parseRecommendation(t.MaxRec[key]); err != nil {
-			errs = append(errs, fmt.Errorf("max_rec[%q]: %w", key, err))
+		if level := t.MaxRec[key]; !level.valid() {
+			errs = append(errs, fmt.Errorf("max_rec[%q]: %v: %w", key, level, ErrInvalidTunable))
 		}
 	}
 
-	if _, err := resolveAction("import.quiet_fallback", t.QuietFallback, quietFallbacks); err != nil {
-		errs = append(errs, err)
+	if !slices.Contains(quietFallbacks, t.QuietFallback) {
+		errs = append(errs, fmt.Errorf("import.quiet_fallback: %q: %w", t.QuietFallback, ErrInvalidTunable))
 	}
-	if _, err := resolveAction("import.none_rec_action", t.NoneRecAction, noneRecActions); err != nil {
-		errs = append(errs, err)
+	if !slices.Contains(noneRecActions, t.NoneRecAction) {
+		errs = append(errs, fmt.Errorf("import.none_rec_action: %q: %w", t.NoneRecAction, ErrInvalidTunable))
 	}
 
 	return errors.Join(errs...)
