@@ -273,8 +273,8 @@ func syncDir(root *os.Root, name string) error {
 	return nil
 }
 
-// archiveFault classifies err from archive/zip by whose fault it was
-// (P19): a read error recorded on the staged archive is the server's, and
+// archiveFault classifies err from archive/zip by whose fault it was: a
+// read error recorded on the staged archive is the server's, and
 // anything else the archive's own.
 func archiveFault(src *recordedReaderAt, err error) error {
 	if src.err != nil {

@@ -10,7 +10,6 @@ import (
 )
 
 // Policy is the live limits a check runs under, read once per submission.
-// Byte sizes are in bytes.
 type Policy struct {
 	MaxAlbumBytes    int64
 	MaxFiles         int

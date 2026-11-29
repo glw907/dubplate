@@ -83,8 +83,8 @@ func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResu
 	}
 	size := info.Size()
 
-	// Step 1. The ID3 test comes before the sniff, which would misreport a
-	// prefixed FLAC as some other format.
+	// The ID3 test comes before the sniff, which would misreport a prefixed
+	// FLAC as some other format.
 	var head [3]byte
 	if _, err := io.ReadFull(file, head[:]); err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return res, couldNotRun("read", err)
@@ -105,7 +105,6 @@ func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResu
 		return refuse(reject.BadExtension)
 	}
 
-	// Step 2.
 	c, err := tagio.ParseBounded(path, tagio.Bounds{TagBytes: p.MaxTagBytes, PictureBytes: p.MaxPictureBytes})
 	if err != nil {
 		return codeOrError(res, err)
@@ -114,7 +113,6 @@ func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResu
 	res.SampleRate, res.BitsPerSample, res.Channels = int(si.SampleRate), int(si.BitsPerSample), int(si.Channels)
 	res.HasPicture = len(c.Pictures) > 0
 
-	// Step 3.
 	if res.SampleRate < p.MinSampleRate || res.BitsPerSample < p.MinBitsPerSample {
 		return refuse(reject.BelowCDQuality)
 	}
@@ -123,7 +121,6 @@ func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResu
 		return refuse(reject.UnsupportedFLAC)
 	}
 
-	// Step 4.
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return res, couldNotRun("rewind", err)
 	}
@@ -160,7 +157,6 @@ func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResu
 		return refuse(reject.SourceDamaged)
 	}
 
-	// Step 5.
 	if unit != UnitAlbum {
 		return res, nil
 	}
@@ -252,9 +248,9 @@ const (
 	pcmPerByte   = 4
 )
 
-// decodeLimits bound one decode: the samples a track may hold, and the PCM
-// bytes it may decode to as pcmAllowance plus pcmPerByte times the bytes
-// read.
+// decodeLimits bound one decode. CheckFile passes maxTrackSeconds at the
+// stream's rate and the budget above; a test passes bounds a short file
+// reaches.
 type decodeLimits struct {
 	maxSamples   uint64
 	pcmAllowance int64
