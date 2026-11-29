@@ -26,9 +26,9 @@ import (
 func TestRegisterIntakeConfig_StagingWallRow(t *testing.T) {
 	reg := newProductionRegistry()
 
-	var row config.WallRow
+	var row config.KeyDecl
 	var found bool
-	for _, r := range reg.OwnedWall() {
+	for _, r := range reg.WallRows() {
 		if r.Key == "DUBPLATE_STAGING_DIR" {
 			row, found = r, true
 		}

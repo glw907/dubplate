@@ -88,7 +88,7 @@ func (s *Service) ListSettings(ctx context.Context, _ identity.Actor, _ ops.List
 			Apply: wireApply(config.ApplyRestart), Sensitivity: wireSensitivity(sensitivity),
 		})
 	}
-	for _, row := range reg.OwnedWall() {
+	for _, row := range reg.WallRows() {
 		addEnvKey(row.Key, row.Description, row.Sensitivity)
 	}
 	for _, src := range reg.IdentitySources() {

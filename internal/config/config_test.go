@@ -288,7 +288,7 @@ func dropKey(environ []string, name string) []string {
 // rung's real key appears.
 func classificationRegistry() *Registry {
 	reg := NewRegistry()
-	reg.AddWallRow(WallRow{Key: "DUBPLATE_CLASSIFY_OWNED", Description: testDescription, Sensitivity: NotSensitive})
+	reg.AddWallRow(KeyDecl{Key: "DUBPLATE_CLASSIFY_OWNED", Description: testDescription, Sensitivity: NotSensitive})
 	reg.AddReservedClass(ReservedClass{
 		Name: "classification fixture",
 		Keys: []string{"DUBPLATE_CLASSIFY_RESERVED"},
@@ -391,7 +391,7 @@ func TestClassificationFamilies(t *testing.T) {
 			_, isSuperseded := reg.supersessionOf(tt.key)
 			_, isIntegration := reg.integrationClassOf(tt.key)
 			got := map[string]bool{
-				owned:       reg.ownedNow(tt.key),
+				owned:       reg.hasWallRow(tt.key),
 				reserved:    isReserved,
 				superseded:  isSuperseded,
 				integration: isIntegration,
@@ -695,7 +695,7 @@ func TestLoad_RequiresEveryRegisteredOwnedNowRow(t *testing.T) {
 
 	registry := func() *Registry {
 		reg := NewRegistry()
-		reg.AddWallRow(WallRow{Key: scratchOwned, Description: testDescription, Sensitivity: NotSensitive})
+		reg.AddWallRow(KeyDecl{Key: scratchOwned, Description: testDescription, Sensitivity: NotSensitive})
 		return reg
 	}
 
@@ -748,7 +748,7 @@ func TestLoad_RequiresEveryRegisteredOwnedNowRow(t *testing.T) {
 func TestConfig_WallValue(t *testing.T) {
 	const scratchOwned = "DUBPLATE_TEST_SCRATCH_OWNED"
 	reg := NewRegistry()
-	reg.AddWallRow(WallRow{Key: scratchOwned, Description: testDescription, Sensitivity: NotSensitive})
+	reg.AddWallRow(KeyDecl{Key: scratchOwned, Description: testDescription, Sensitivity: NotSensitive})
 
 	cfg, err := Load(append(baseEnviron(), scratchOwned+"=/srv/scratch"), reg)
 	if err != nil {

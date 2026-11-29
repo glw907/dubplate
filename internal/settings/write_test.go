@@ -53,7 +53,7 @@ func writeRegistry() *config.Registry {
 		Apply: config.ApplyRestart, Floor: "1", Ceiling: "10",
 		Description: testDescription, Sensitivity: config.NotSensitive,
 	})
-	reg.AddWallRow(config.WallRow{Key: keyWall, Description: testDescription, Sensitivity: config.Sensitive})
+	reg.AddWallRow(config.KeyDecl{Key: keyWall, Description: testDescription, Sensitivity: config.Sensitive})
 	reg.AddThreshold(config.Threshold{
 		Key: keyThreshold, Kind: config.KindInt, Default: "3", Doc: "an integer",
 		Description: testDescription, Sensitivity: config.NotSensitive,

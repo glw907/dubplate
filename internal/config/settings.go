@@ -85,6 +85,10 @@ type Setting struct {
 	validate func(value string) error
 }
 
+func (s Setting) decl() KeyDecl {
+	return KeyDecl{Key: s.Key, Description: s.Description, Sensitivity: s.Sensitivity}
+}
+
 // Validate reports whether value parses under s's kind and falls
 // within its bounds, with an error naming s.Key and the bound or the
 // accepted form it failed. A float that is NaN or infinite is refused

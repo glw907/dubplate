@@ -21,7 +21,7 @@ const StagingKey = "DUBPLATE_STAGING_DIR"
 // volume where an upload stages until admission moves it. It is
 // required and has no default, since a path a stranger's volume
 // layout decides is no place for one.
-var stagingRow = config.WallRow{
+var stagingRow = config.KeyDecl{
 	Key:         StagingKey,
 	Description: "the directory on the music volume where uploads stage before admission",
 	Sensitivity: config.Sensitive,

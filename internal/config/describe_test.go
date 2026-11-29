@@ -23,7 +23,7 @@ var describedFamilies = []struct {
 	add  func(r *Registry, key, description string, sensitivity Sensitivity)
 }{
 	{"wall row", func(r *Registry, key, description string, sensitivity Sensitivity) {
-		r.AddWallRow(WallRow{Key: key, Description: description, Sensitivity: sensitivity})
+		r.AddWallRow(KeyDecl{Key: key, Description: description, Sensitivity: sensitivity})
 	}},
 	{"threshold", func(r *Registry, key, description string, sensitivity Sensitivity) {
 		r.AddThreshold(Threshold{Key: key, Kind: KindInt, Default: "1", Description: description, Sensitivity: sensitivity})

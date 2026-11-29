@@ -27,7 +27,7 @@ var limitSetting = config.Setting{
 // threshold, and three settings.
 func fullRegistry() *config.Registry {
 	reg := config.NewRegistry()
-	reg.AddWallRow(config.WallRow{Key: "DUBPLATE_TEST_SOURCE", Description: "the test source", Sensitivity: config.Sensitive})
+	reg.AddWallRow(config.KeyDecl{Key: "DUBPLATE_TEST_SOURCE", Description: "the test source", Sensitivity: config.Sensitive})
 	reg.AddIdentitySource(config.IdentitySource{
 		Name: "test", Selector: "DUBPLATE_TEST_SOURCE",
 		Required: []config.KeyDecl{{Key: "DUBPLATE_TEST_SECRET", Description: "the test secret", Sensitivity: config.Sensitive}},
@@ -92,7 +92,7 @@ func TestListSettings_EveryKeyNoEnvironmentValue(t *testing.T) {
 		{Key: keyLimit, Home: "store", Description: "how many test things at once", Apply: "immediately", Sensitivity: "not_sensitive",
 			Value: str("5"), Source: str("default")},
 	}
-	for _, row := range reg.OwnedWall() {
+	for _, row := range reg.WallRows() {
 		want = append(want, env(row.Key, row.Description, sensitivityName(row.Sensitivity)))
 	}
 	want = append(want,

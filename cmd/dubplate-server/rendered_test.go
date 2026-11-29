@@ -453,7 +453,7 @@ func renderedSettingKeys(t *testing.T) string {
 	for _, s := range reg.Settings() {
 		add(s.Key, s.Description, s.Sensitivity)
 	}
-	for _, w := range reg.OwnedWall() {
+	for _, w := range reg.WallRows() {
 		add(w.Key, w.Description, w.Sensitivity)
 	}
 	for _, src := range reg.IdentitySources() {

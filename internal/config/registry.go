@@ -29,7 +29,7 @@ import (
 // binary does, so a collision fails the gate on the lane that
 // introduced it rather than surfacing only when the binary runs.
 type Registry struct {
-	ownedWall          []WallRow
+	ownedWall          []KeyDecl
 	reservedClasses    []ReservedClass
 	integrationClasses []IntegrationClass
 	thresholds         []Threshold
@@ -121,42 +121,42 @@ func (r *Registry) claim(family, key string) {
 	r.claims[key] = family
 }
 
-// requireDescribed panics if key, declared in family, carries no
+// requireDescribed panics if k, declared in family, carries no
 // description or no named sensitivity. Every Add* entry point calls
 // it for each of its keys, beside [requirePrefix]: a registered key
 // always says what it controls and whether a change to it needs care.
-func requireDescribed(family, key, description string, sensitivity Sensitivity) {
-	if strings.TrimSpace(description) == "" {
-		panic(fmt.Sprintf("%s: declared in %s without a description", key, family))
+func requireDescribed(family string, k KeyDecl) {
+	if strings.TrimSpace(k.Description) == "" {
+		panic(fmt.Sprintf("%s: declared in %s without a description", k.Key, family))
 	}
-	if sensitivity != NotSensitive && sensitivity != Sensitive {
-		panic(fmt.Sprintf("%s: declared in %s without a named sensitivity, got %v", key, family, sensitivity))
+	if k.Sensitivity != NotSensitive && k.Sensitivity != Sensitive {
+		panic(fmt.Sprintf("%s: declared in %s without a named sensitivity, got %v", k.Key, family, k.Sensitivity))
 	}
 }
 
 // requireDescribedKeys applies [requireDescribed] to each of keys.
 func requireDescribedKeys(family string, keys ...[]KeyDecl) {
 	for _, decl := range slices.Concat(keys...) {
-		requireDescribed(family, decl.Key, decl.Description, decl.Sensitivity)
+		requireDescribed(family, decl)
 	}
 }
 
 // AddWallRow registers row as an owned wall row, a key [Load]
-// requires. Its Name must carry the DUBPLATE_ prefix and
+// requires. Its Key must carry the DUBPLATE_ prefix and
 // is checked against every other declared key. A row without a
 // description or a sensitivity panics naming it.
-func (r *Registry) AddWallRow(row WallRow) {
+func (r *Registry) AddWallRow(row KeyDecl) {
 	requirePrefix(familyOwnedWall, row.Key)
-	requireDescribed(familyOwnedWall, row.Key, row.Description, row.Sensitivity)
-	if r.ownedNow(row.Key) {
+	requireDescribed(familyOwnedWall, row)
+	if r.hasWallRow(row.Key) {
 		panicDuplicate(row.Key, familyOwnedWall, familyOwnedWall)
 	}
 	r.claim(familyOwnedWall, row.Key)
 	r.ownedWall = append(r.ownedWall, row)
 }
 
-// OwnedWall returns the owned wall's rows in declaration order.
-func (r *Registry) OwnedWall() []WallRow {
+// WallRows returns the owned wall's rows in declaration order.
+func (r *Registry) WallRows() []KeyDecl {
 	return slices.Clone(r.ownedWall)
 }
 
@@ -246,7 +246,7 @@ func (r *Registry) IntegrationClasses() []IntegrationClass {
 // description or a sensitivity panics naming it.
 func (r *Registry) AddThreshold(t Threshold) {
 	requirePrefix(familyThresholds, t.Key)
-	requireDescribed(familyThresholds, t.Key, t.Description, t.Sensitivity)
+	requireDescribed(familyThresholds, t.decl())
 	if slices.ContainsFunc(r.thresholds, func(existing Threshold) bool { return existing.Key == t.Key }) {
 		panicDuplicate(t.Key, familyThresholds, familyThresholds)
 	}
@@ -410,7 +410,7 @@ func (r *Registry) identitySourceKey(name string) bool {
 // description or sensitivity.
 func (r *Registry) AddSetting(s Setting) {
 	requirePrefix(familySettings, s.Key)
-	requireDescribed(familySettings, s.Key, s.Description, s.Sensitivity)
+	requireDescribed(familySettings, s.decl())
 	if r.hasSetting(s.Key) {
 		panicDuplicate(s.Key, familySettings, familySettings)
 	}

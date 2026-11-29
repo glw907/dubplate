@@ -67,7 +67,7 @@ func TestAddSetting_Panics(t *testing.T) {
 		{
 			name: "a key already an owned wall row",
 			setup: func(r *Registry) {
-				r.AddWallRow(WallRow{Key: key, Description: testDescription, Sensitivity: NotSensitive})
+				r.AddWallRow(KeyDecl{Key: key, Description: testDescription, Sensitivity: NotSensitive})
 			},
 			s:    testSetting(key),
 			want: []string{key, familyOwnedWall, familySettings},

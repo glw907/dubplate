@@ -31,11 +31,11 @@ func TestRegistry_AccessorsReturnCopy(t *testing.T) {
 	r.AddThreshold(Threshold{Key: "DUBPLATE_TEST_THRESH", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "1"})
 	r.AddIdentitySource(IdentitySource{Name: "test", Selector: "DUBPLATE_TEST_SELECTOR"})
 
-	t.Run("OwnedWall", func(t *testing.T) {
-		got := r.OwnedWall()
+	t.Run("WallRows", func(t *testing.T) {
+		got := r.WallRows()
 		got[0].Key = "mutated"
 		if r.ownedWall[0].Key == "mutated" {
-			t.Fatal("OwnedWall() leaked the backing array")
+			t.Fatal("WallRows() leaked the backing array")
 		}
 	})
 	t.Run("ReservedClasses", func(t *testing.T) {
@@ -89,8 +89,8 @@ func TestCollisionGate_WithinFamily(t *testing.T) {
 		{
 			name: "owned wall",
 			fn: func(r *Registry) {
-				r.AddWallRow(WallRow{Key: "DUBPLATE_TEST_DUP", Description: testDescription, Sensitivity: NotSensitive})
-				r.AddWallRow(WallRow{Key: "DUBPLATE_TEST_DUP", Description: testDescription, Sensitivity: NotSensitive})
+				r.AddWallRow(KeyDecl{Key: "DUBPLATE_TEST_DUP", Description: testDescription, Sensitivity: NotSensitive})
+				r.AddWallRow(KeyDecl{Key: "DUBPLATE_TEST_DUP", Description: testDescription, Sensitivity: NotSensitive})
 			},
 		},
 		{
@@ -268,7 +268,7 @@ func TestCollisionGate_KindStringEmptyDefault(t *testing.T) {
 func TestCollisionGate_WallRowWithoutPrefix(t *testing.T) {
 	r := NewRegistry()
 	msg := panicMessage(t, func() {
-		r.AddWallRow(WallRow{Key: "not a prefixed key", Description: testDescription, Sensitivity: NotSensitive})
+		r.AddWallRow(KeyDecl{Key: "not a prefixed key", Description: testDescription, Sensitivity: NotSensitive})
 	})
 	if !strings.Contains(msg, "not a prefixed key") || !strings.Contains(msg, "without the DUBPLATE_ prefix") {
 		t.Errorf("panic message %q, want it to name the offending row and the missing prefix", msg)
@@ -316,15 +316,15 @@ func TestNewRegistry_Independent(t *testing.T) {
 	r1 := NewRegistry()
 	r2 := NewRegistry()
 
-	before := len(r2.OwnedWall())
-	r1.AddWallRow(WallRow{Key: "DUBPLATE_TEST_ONLY_R1", Description: testDescription, Sensitivity: NotSensitive})
-	if got := len(r2.OwnedWall()); got != before {
-		t.Fatalf("registering into r1 changed r2's OwnedWall() length: %d, want %d", got, before)
+	before := len(r2.WallRows())
+	r1.AddWallRow(KeyDecl{Key: "DUBPLATE_TEST_ONLY_R1", Description: testDescription, Sensitivity: NotSensitive})
+	if got := len(r2.WallRows()); got != before {
+		t.Fatalf("registering into r1 changed r2's WallRows() length: %d, want %d", got, before)
 	}
 
 	r3 := NewRegistry()
 	r4 := NewRegistry()
-	shared := WallRow{Key: "DUBPLATE_TEST_SHARED", Description: testDescription, Sensitivity: NotSensitive}
+	shared := KeyDecl{Key: "DUBPLATE_TEST_SHARED", Description: testDescription, Sensitivity: NotSensitive}
 	func() {
 		defer func() {
 			if rec := recover(); rec != nil {

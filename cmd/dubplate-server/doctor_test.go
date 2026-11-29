@@ -141,7 +141,7 @@ func TestDoctorCmd(t *testing.T) {
 			lines := strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n")
 			li := 0
 
-			for _, row := range reg.OwnedWall() {
+			for _, row := range reg.WallRows() {
 				want := cmp.Or(tt.rowOverrides[row.Key], "ok")
 				if li >= len(lines) {
 					t.Fatalf("stdout ran out of lines before owned row %s", row.Key)
@@ -289,7 +289,7 @@ func TestDoctorCmd_LineCountFollowsRegistry(t *testing.T) {
 	reg := freshRegistry()
 	lines := doctorLines(t, reg)
 
-	ownedCount := len(reg.OwnedWall())
+	ownedCount := len(reg.WallRows())
 	reservedCount := len(reg.ReservedClasses())
 	integrationCount := len(reg.IntegrationClasses())
 	thresholdCount := len(reg.Thresholds())
@@ -308,7 +308,7 @@ func TestDoctorCmd_LineCountFollowsRegistry(t *testing.T) {
 	}
 
 	// Owned wall: one line per declared row.
-	reg.AddWallRow(config.WallRow{Key: "DUBPLATE_TEST_SCRATCH_OWNED", Description: testDescription, Sensitivity: config.NotSensitive})
+	reg.AddWallRow(config.KeyDecl{Key: "DUBPLATE_TEST_SCRATCH_OWNED", Description: testDescription, Sensitivity: config.NotSensitive})
 	lines = doctorLines(t, reg)
 	ownedCount++
 	wantTotal++
@@ -410,7 +410,7 @@ func TestDoctorCmd_BackupRowsWithFlagOn(t *testing.T) {
 	}
 
 	lines := strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n")
-	wantTotal := len(reg.OwnedWall()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOn + unidecodeRowLines + probeRowLines + musicVolumeRowLines + len(reg.Settings())
+	wantTotal := len(reg.WallRows()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOn + unidecodeRowLines + probeRowLines + musicVolumeRowLines + len(reg.Settings())
 	if len(lines) != wantTotal {
 		t.Errorf("stdout has %d line(s), want %d", len(lines), wantTotal)
 	}
@@ -448,7 +448,7 @@ func TestDoctorCmd_IdentitySourceRows(t *testing.T) {
 		reg := freshRegistry()
 		reg.AddIdentitySource(config.IdentitySource{Name: "scratch-a", Selector: selector, Required: []config.KeyDecl{testKey(requiredA)}})
 		reg.AddIdentitySource(config.IdentitySource{Name: "scratch-b", Selector: selector, Required: []config.KeyDecl{testKey(requiredB)}})
-		reg.AddWallRow(config.WallRow{Key: selector, Description: testDescription, Sensitivity: config.NotSensitive})
+		reg.AddWallRow(config.KeyDecl{Key: selector, Description: testDescription, Sensitivity: config.NotSensitive})
 		return reg
 	}
 
@@ -701,7 +701,7 @@ func TestDoctorCmd_SelectedSourcePrintsOneLine(t *testing.T) {
 	// storeRowLines and backupDoctorRowsOff are the store row and the
 	// backup rows: doctorEnviron loads cleanly, so no unclaimed-error
 	// line prints, and it never sets DUBPLATE_BACKUP_ENABLED.
-	wantTotal := len(reg.OwnedWall()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOff + unidecodeRowLines + probeRowLines + musicVolumeRowLines + len(reg.Settings())
+	wantTotal := len(reg.WallRows()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOff + unidecodeRowLines + probeRowLines + musicVolumeRowLines + len(reg.Settings())
 	if len(lines) != wantTotal {
 		t.Errorf("stdout has %d line(s), want %d: one line per source, not per key", len(lines), wantTotal)
 	}
@@ -1009,7 +1009,7 @@ func doctorLines(t *testing.T, reg *config.Registry) []string {
 }
 
 // TestDoctorCmd_LiteralSpotCheck hard-codes two known lines so the
-// table-driven test above cannot go vacuous if OwnedWall ever returned
+// table-driven test above cannot go vacuous if WallRows ever returned
 // an empty table.
 func TestDoctorCmd_LiteralSpotCheck(t *testing.T) {
 	stateDir := t.TempDir()
@@ -1209,7 +1209,7 @@ func TestDoctorCmd_RefusedSettingPrintsOnce(t *testing.T) {
 // row owns, in sorted order.
 func TestUnclaimedLoadErrors(t *testing.T) {
 	reg := freshRegistry()
-	wall := reg.OwnedWall()
+	wall := reg.WallRows()
 	if len(wall) == 0 {
 		t.Fatal("registry has no owned wall rows to test with")
 	}

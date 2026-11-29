@@ -17,12 +17,12 @@ func TestOwnedWall_RequiredNowRows(t *testing.T) {
 
 	for name := range want {
 		if !got[name] {
-			t.Errorf("OwnedWall() missing required-now row %s", name)
+			t.Errorf("WallRows() missing required-now row %s", name)
 		}
 	}
 	for name := range got {
 		if !want[name] {
-			t.Errorf("OwnedWall() has unexpected required-now row %s", name)
+			t.Errorf("WallRows() has unexpected required-now row %s", name)
 		}
 	}
 }

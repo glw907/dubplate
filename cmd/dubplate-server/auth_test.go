@@ -26,8 +26,8 @@ func TestRegisterAuthConfig_SelectorIsOwnedNow(t *testing.T) {
 	reg := config.NewRegistry()
 	auth.Register(reg)
 
-	if !slices.ContainsFunc(reg.OwnedWall(), func(row config.WallRow) bool { return row.Key == "DUBPLATE_IDENTITY_SOURCE" }) {
-		t.Fatal("OwnedWall() has no DUBPLATE_IDENTITY_SOURCE row")
+	if !slices.ContainsFunc(reg.WallRows(), func(row config.KeyDecl) bool { return row.Key == "DUBPLATE_IDENTITY_SOURCE" }) {
+		t.Fatal("WallRows() has no DUBPLATE_IDENTITY_SOURCE row")
 	}
 }
 

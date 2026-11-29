@@ -36,9 +36,9 @@ func (m Sensitivity) String() string {
 	}
 }
 
-// KeyDecl declares one environment key an [IntegrationClass] or an
-// [IdentitySource] names, with the description and sensitivity every
-// registered key carries.
+// KeyDecl declares one environment key with the description and
+// sensitivity every registered key carries: an owned wall row, or a key
+// an [IntegrationClass] or an [IdentitySource] names.
 type KeyDecl struct {
 	Key         string
 	Description string
@@ -54,14 +54,6 @@ func KeyNames(keys []KeyDecl) []string {
 	return names
 }
 
-// WallRow is one row of the owned configuration wall: a key [Load]
-// requires.
-type WallRow struct {
-	Key         string
-	Description string
-	Sensitivity Sensitivity
-}
-
 // StateDirKey is the owned wall row naming the state directory.
 const StateDirKey = "DUBPLATE_STATE_DIR"
 
@@ -69,7 +61,7 @@ const StateDirKey = "DUBPLATE_STATE_DIR"
 // derived"). The identity selector's owned-now row,
 // DUBPLATE_IDENTITY_SOURCE, is registered by internal/auth rather than
 // here: this package names no key that belongs to another package.
-var ownedWall = []WallRow{
+var ownedWall = []KeyDecl{
 	{
 		Key:         "DUBPLATE_LIBRARY_ROOT",
 		Description: "the directory tree that holds the music library",
@@ -93,10 +85,10 @@ var ownedWall = []WallRow{
 	},
 }
 
-// ownedNow reports whether name is an owned row in r, one [Load]
+// hasWallRow reports whether name is an owned row in r, one [Load]
 // requires.
-func (r *Registry) ownedNow(name string) bool {
-	return slices.ContainsFunc(r.ownedWall, func(row WallRow) bool { return row.Key == name })
+func (r *Registry) hasWallRow(name string) bool {
+	return slices.ContainsFunc(r.ownedWall, func(row KeyDecl) bool { return row.Key == name })
 }
 
 // ReservedClass is one named class of configuration the wall

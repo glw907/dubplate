@@ -12,7 +12,7 @@ import (
 // [Keys], so the test needs no other package's source.
 func TestConfigFrom_ResolvesTheSMTPKeys(t *testing.T) {
 	reg := config.NewRegistry()
-	reg.AddWallRow(config.WallRow{Key: "DUBPLATE_IDENTITY_SOURCE", Description: "the source", Sensitivity: config.Sensitive})
+	reg.AddWallRow(config.KeyDecl{Key: "DUBPLATE_IDENTITY_SOURCE", Description: "the source", Sensitivity: config.Sensitive})
 	reg.AddIdentitySource(config.IdentitySource{Name: "mail", Selector: "DUBPLATE_IDENTITY_SOURCE", Required: Keys()})
 	cfg, err := config.Load([]string{
 		"DUBPLATE_LIBRARY_ROOT=/srv/music/library",

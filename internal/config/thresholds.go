@@ -102,6 +102,10 @@ type Threshold struct {
 	Ceiling     string
 }
 
+func (t Threshold) decl() KeyDecl {
+	return KeyDecl{Key: t.Key, Description: t.Description, Sensitivity: t.Sensitivity}
+}
+
 // Int resolves t as an integer against environ.
 func (t Threshold) Int(environ []string) (int, error) {
 	return resolve[int](environ, t, KindInt)

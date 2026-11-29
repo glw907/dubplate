@@ -18,7 +18,7 @@ import (
 // identitySourceSelectorRow declares DUBPLATE_IDENTITY_SOURCE as an
 // owned wall row: the selector is required, alongside
 // [magicLinkIdentitySource] itself.
-var identitySourceSelectorRow = config.WallRow{
+var identitySourceSelectorRow = config.KeyDecl{
 	Key:         "DUBPLATE_IDENTITY_SOURCE",
 	Description: "the name of the identity source that signs members in",
 	Sensitivity: config.Sensitive,
