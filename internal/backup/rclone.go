@@ -24,22 +24,6 @@ const waitDelay = 10 * time.Second
 // maxMessage bounds a failure message read from rclone's stderr.
 const maxMessage = 512
 
-// A failure is a run's failure as its job record carries it: a stable
-// code and a message for a person.
-type failure struct {
-	code    string
-	message string
-}
-
-func fail(code, format string, args ...any) *failure {
-	return &failure{code: code, message: fmt.Sprintf(format, args...)}
-}
-
-func (f *failure) Error() string { return f.message }
-
-// FailureCode returns the stable code a job record carries for f.
-func (f *failure) FailureCode() string { return f.code }
-
 // A transport runs rclone as a child that inherits the caller's locks.
 type transport struct {
 	bin string
@@ -120,7 +104,7 @@ func (t transport) list(ctx context.Context, dest string, dirsOnly bool) ([]remo
 
 	var stdout bytes.Buffer
 	if err := t.run(ctx, &stdout, args...); err != nil {
-		if f, ok := errors.AsType[*failure](err); ok && f.code == "rclone_exit_3" {
+		if f, ok := errors.AsType[*failure](err); ok && f.code == codeRcloneNotFound {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("list %s: %w", dest, err)
@@ -155,9 +139,9 @@ func classify(ctx context.Context, sub string, err error, line string) error {
 		line = "rclone " + sub + ": " + ee.Error()
 	}
 	if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-		return &failure{code: "rclone_signal_" + strings.ToLower(signalName(ws.Signal())), message: line}
+		return &failure{code: codeRcloneSignal + strings.ToLower(signalName(ws.Signal())), message: line}
 	}
-	return &failure{code: "rclone_exit_" + strconv.Itoa(ee.ExitCode()), message: line}
+	return &failure{code: codeRcloneExit + strconv.Itoa(ee.ExitCode()), message: line}
 }
 
 // signalNames spells the signals a process is likely to die by as
