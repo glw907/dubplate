@@ -128,11 +128,11 @@ func checkSpace(ctx context.Context, tx *store.Tx, uploader identity.UserID, exc
 	// full, which errs toward refusing.
 	var unwritten int64
 	err = tx.QueryRow(ctx, `SELECT coalesce(sum(CASE
-			WHEN s.state = 'uploading' THEN s.reserved_bytes - coalesce((SELECT sum(f.size) FROM submission_files f
+			WHEN s.state = ?2 THEN s.reserved_bytes - coalesce((SELECT sum(f.size) FROM submission_files f
 				WHERE f.submission_id = s.id AND f.received_at IS NOT NULL), 0)
-			WHEN s.state = 'checking' AND s.container = 'zip' THEN s.reserved_bytes
+			WHEN s.state = ?3 AND s.container = ?4 THEN s.reserved_bytes
 			ELSE 0 END), 0)
-		FROM submissions s WHERE s.id IS NOT ?`, skip).Scan(&unwritten)
+		FROM submissions s WHERE s.id IS NOT ?1`, skip, stateUploading, stateChecking, gate.ContainerZip).Scan(&unwritten)
 	if err != nil {
 		return fmt.Errorf("read unwritten bytes: %w", err)
 	}

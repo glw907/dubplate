@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/glw907/dubplate/internal/fsys"
@@ -37,11 +38,23 @@ var states = []state{
 	stateAccepted, stateRejected, stateCancelled, stateExpired,
 }
 
-// terminal reports whether st ends a submission's journey: no
-// transition leaves it, and cleanup takes all its bytes.
+// terminalStates are the states that end a submission's journey: no
+// transition leaves one, and cleanup takes all its bytes.
+var terminalStates = []state{stateRejected, stateCancelled, stateExpired}
+
 func (st state) terminal() bool {
-	return st == stateRejected || st == stateCancelled || st == stateExpired
+	return slices.Contains(terminalStates, st)
 }
+
+// role is a file's part in its submission. The schema's CHECK closes
+// the set.
+type role string
+
+const (
+	roleAudio   role = "audio"
+	roleExtra   role = "extra"
+	roleArchive role = "archive"
+)
 
 // eventStalled is the one event kind that is not a state: a submission
 // past the stall threshold keeps its state, so recovery needs no extra
@@ -49,8 +62,19 @@ func (st state) terminal() bool {
 const eventStalled = "stalled"
 
 // openSubmission is the SQL test for a submission that still holds its
-// reservation: every state but the three terminal ones.
-const openSubmission = `state NOT IN ('rejected', 'cancelled', 'expired')`
+// reservation: every state but the terminal ones. It quotes the states
+// rather than binding them so a query can prefix a table alias.
+var openSubmission = "state NOT IN (" + sqlStates(terminalStates) + ")"
+
+// sqlStates renders sts as a list of SQL string literals. No state
+// holds a quote.
+func sqlStates(sts []state) string {
+	quoted := make([]string, len(sts))
+	for i, st := range sts {
+		quoted[i] = "'" + string(st) + "'"
+	}
+	return strings.Join(quoted, ", ")
+}
 
 var (
 	errNotFound   = errors.New("no such submission")
@@ -207,14 +231,14 @@ func (s *submissions) create(ctx context.Context, uploader identity.UserID, n su
 
 // roleOf is a declared file's role, which the server derives from the
 // extension and never takes from a request.
-func roleOf(c gate.Container, path string) string {
+func roleOf(c gate.Container, path string) role {
 	switch {
 	case c == gate.ContainerZip:
-		return "archive"
+		return roleArchive
 	case gate.IsAudio(path):
-		return "audio"
+		return roleAudio
 	}
-	return "extra"
+	return roleExtra
 }
 
 // retry moves the uploader's check_unfinished submission back to

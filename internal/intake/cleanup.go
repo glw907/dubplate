@@ -116,10 +116,10 @@ func (in *Intake) stagedUploads() (map[string]time.Time, error) {
 func (in *Intake) uploadGoes(ctx context.Context, file id.ID) (goes, known bool, err error) {
 	var st state
 	var unit gate.Unit
-	var role string
+	var r role
 	var failed bool
 	err = in.cfg.Store.QueryRow(ctx, `SELECT s.state, s.verdict_unit, f.role, f.verdict IS NOT NULL
-		FROM submission_files f JOIN submissions s ON s.id = f.submission_id WHERE f.id = ?`, file).Scan(&st, &unit, &role, &failed)
+		FROM submission_files f JOIN submissions s ON s.id = f.submission_id WHERE f.id = ?`, file).Scan(&st, &unit, &r, &failed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, false, nil
 	}
@@ -129,7 +129,7 @@ func (in *Intake) uploadGoes(ctx context.Context, file id.ID) (goes, known bool,
 	switch {
 	case st.terminal():
 		return true, true, nil
-	case role == "archive":
+	case r == roleArchive:
 		return st == stateMatching || st == stateAccepted, true, nil
 	}
 	return st == stateAccepted && unit == gate.UnitTrack && failed, true, nil
@@ -183,7 +183,7 @@ func (in *Intake) cleanExtraction(ctx context.Context, sub id.ID) (int, error) {
 	}
 
 	failing, err := store.QueryAll(ctx, in.cfg.Store, scanID,
-		`SELECT id FROM submission_files WHERE submission_id = ? AND role != 'archive' AND verdict IS NOT NULL`, sub)
+		`SELECT id FROM submission_files WHERE submission_id = ? AND role != ? AND verdict IS NOT NULL`, sub, roleArchive)
 	if err != nil {
 		return 0, fmt.Errorf("read failing members: %w", err)
 	}
@@ -204,7 +204,7 @@ func (in *Intake) cleanExtraction(ctx context.Context, sub id.ID) (int, error) {
 // bytes, at once after its verdict rather than at the next sweep.
 func (in *Intake) cleanSubmission(ctx context.Context, sub id.ID) error {
 	uploads, err := store.QueryAll(ctx, in.cfg.Store, scanID, `SELECT f.id FROM submission_files f JOIN submissions s ON s.id = f.submission_id
-		WHERE s.id = ? AND (s.container = 'files' OR f.role = 'archive')`, sub)
+		WHERE s.id = ? AND (s.container = ? OR f.role = ?)`, sub, gate.ContainerFiles, roleArchive)
 	if err != nil {
 		return fmt.Errorf("read uploads: %w", err)
 	}

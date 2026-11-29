@@ -167,7 +167,7 @@ type checkingSubmission struct {
 type checkedFile struct {
 	id   id.ID
 	path []byte
-	role string
+	role role
 }
 
 // judge reads checking submission subID and runs the gate over its
@@ -220,7 +220,7 @@ func (in *Intake) judgeFiles(ctx context.Context, sub checkingSubmission, p gate
 	var results []gate.FileResult
 	var extras []string
 	for _, f := range sub.files {
-		if f.role != "audio" {
+		if f.role != roleAudio {
 			extras = append(extras, string(f.path))
 			continue
 		}

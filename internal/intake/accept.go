@@ -91,9 +91,9 @@ func (s *submissions) commitVerdict(ctx context.Context, sub id.ID, v verdict) e
 // then stores its result.
 func writeMembers(ctx context.Context, tx *store.Tx, sub id.ID, members []memberVerdict) error {
 	for _, m := range members {
-		role := "extra"
+		role := roleExtra
 		if gate.IsAudio(string(m.path)) {
-			role = "audio"
+			role = roleAudio
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO submission_files (id, submission_id, rel_path, size, role)
 			VALUES (?, ?, ?, ?, ?)`, m.id, sub, m.path, m.size, role); err != nil {
@@ -122,7 +122,7 @@ func writeWarnings(ctx context.Context, tx *store.Tx, sub id.ID, at int64, warni
 func trueUpReservation(ctx context.Context, tx *store.Tx, sub id.ID) error {
 	_, err := tx.Exec(ctx, `UPDATE submissions SET reserved_bytes = min(reserved_bytes,
 		(SELECT coalesce(sum(size), 0) FROM submission_files
-			WHERE submission_id = ?1 AND role != 'archive' AND verdict IS NULL)) WHERE id = ?1`, sub)
+			WHERE submission_id = ?1 AND role != ?2 AND verdict IS NULL)) WHERE id = ?1`, sub, roleArchive)
 	if err != nil {
 		return fmt.Errorf("true up reservation: %w", err)
 	}
@@ -177,16 +177,16 @@ func accept(ctx context.Context, tx *store.Tx, sub id.ID) (state, string, error)
 	}
 
 	_, err := tx.Exec(ctx, `UPDATE submission_files SET verdict = ?1
-		WHERE submission_id = ?2 AND role = 'audio' AND verdict IS NULL AND audio_key IN (
+		WHERE submission_id = ?2 AND role = ?5 AND verdict IS NULL AND audio_key IN (
 			SELECT f.audio_key FROM submission_files f JOIN submissions s ON s.id = f.submission_id
-			WHERE s.collection_id = ?3 AND s.state = ?4 AND s.id != ?2 AND f.role = 'audio' AND f.verdict IS NULL)`,
-		duplicate, sub, coll, stateAccepted)
+			WHERE s.collection_id = ?3 AND s.state = ?4 AND s.id != ?2 AND f.role = ?5 AND f.verdict IS NULL)`,
+		duplicate, sub, coll, stateAccepted, roleAudio)
 	if err != nil {
 		return "", "", fmt.Errorf("refuse twin tracks: %w", err)
 	}
 	var kept int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM submission_files WHERE submission_id = ? AND role = 'audio' AND verdict IS NULL`,
-		sub).Scan(&kept); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM submission_files WHERE submission_id = ? AND role = ? AND verdict IS NULL`,
+		sub, roleAudio).Scan(&kept); err != nil {
 		return "", "", fmt.Errorf("count kept tracks: %w", err)
 	}
 	if kept == 0 {
