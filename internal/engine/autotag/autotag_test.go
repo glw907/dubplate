@@ -23,7 +23,7 @@ var evalDate = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 var testTransliterate func(rune) (string, bool)
 
 // testTunables returns matcher.DefaultTunables with testTransliterate
-// installed.
+// and matcher.DefaultCompat installed.
 func testTunables() matcher.Tunables {
 	tun := matcher.DefaultTunables()
 	tun.Transliterate = testTransliterate
@@ -175,38 +175,39 @@ func TestAlbumTakesTheIDMatchEarlyReturnAndIssuesNoSearch(t *testing.T) {
 	}
 }
 
-func TestAlbumSearchesWhenTheIDMatchIsExactlyMedium(t *testing.T) {
-	// The detector for "relax rec == strong to rec >= medium", which
-	// the early-return test above cannot see: its fixture scores strong
-	// and a strong match stays on the same branch under either guard.
-	// This fixture's single ID candidate scores
-	// medium, so the flow must fall through: one lookup, then one
-	// search. Relaxing the guard turns that into one lookup and no
-	// search.
-	srv, paths := taggingServer(t, "medium-id")
-	p, err := Album(context.Background(), clientFor(t, srv), mediumIDItems(), testTunables(), evalDate)
-	if err != nil {
-		t.Fatalf("Album: %v", err)
+func TestAlbumSearchesWhenTheIDMatchIsNotStrong(t *testing.T) {
+	// The medium-id row detects "relax rec == strong to rec >= medium",
+	// which the early-return test above cannot see: its fixture scores
+	// strong, and a strong match stays on the same branch under either
+	// guard. That row's single candidate scores medium, so relaxing the
+	// guard turns one lookup and one search into one lookup and no
+	// search (match.py:436).
+	tests := []struct {
+		name          string
+		fixture       string
+		items         []matcher.ItemFields
+		minCandidates int
+	}{
+		{"exactly medium", "medium-id", mediumIDItems(), 1},
+		{"below medium", "search-fallback", searchFallbackItems(), 2},
 	}
-	if p.Recommendation == matcher.RecStrong {
-		t.Fatal("the fixture's ID candidate scores strong, so it can no longer discriminate the guard")
-	}
-	if countSearches(*paths) != 1 {
-		t.Errorf("issued %v, want one lookup and one search: the early return needs rec == strong (match.py:436)", *paths)
-	}
-}
-
-func TestAlbumFallsThroughToSearchWhenTheIDMatchIsNotStrong(t *testing.T) {
-	srv, paths := taggingServer(t, "search-fallback")
-	p, err := Album(context.Background(), clientFor(t, srv), searchFallbackItems(), testTunables(), evalDate)
-	if err != nil {
-		t.Fatalf("Album: %v", err)
-	}
-	if len(p.Candidates) < 2 {
-		t.Fatalf("Candidates = %d, want the ID candidate plus at least one search candidate", len(p.Candidates))
-	}
-	if got := countSearches(*paths); got != 1 {
-		t.Errorf("issued %d searches, want exactly 1", got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, paths := taggingServer(t, tt.fixture)
+			p, err := Album(context.Background(), clientFor(t, srv), tt.items, testTunables(), evalDate)
+			if err != nil {
+				t.Fatalf("Album: %v", err)
+			}
+			if p.Recommendation == matcher.RecStrong {
+				t.Fatal("the fixture scores strong, so it can no longer discriminate the guard")
+			}
+			if len(p.Candidates) < tt.minCandidates {
+				t.Fatalf("Candidates = %d, want at least %d", len(p.Candidates), tt.minCandidates)
+			}
+			if got := countSearches(*paths); got != 1 {
+				t.Errorf("issued %v (%d searches), want one lookup and one search", *paths, got)
+			}
+		})
 	}
 }
 
@@ -233,7 +234,7 @@ func TestAlbumTimidNeverTakesTheEarlyReturn(t *testing.T) {
 	if _, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), tun, evalDate); err != nil {
 		t.Fatalf("Album: %v", err)
 	}
-	if len(*paths) < 2 {
+	if countSearches(*paths) != 1 {
 		t.Errorf("issued %v, want a search as well: timid forbids the early return (match.py:432)", *paths)
 	}
 }
@@ -254,6 +255,9 @@ func TestAlbumMatchByIDEarlyBranches(t *testing.T) {
 			srv, paths := taggingServer(t, "search-fallback")
 			if _, err := Album(context.Background(), clientFor(t, srv), tt.items, testTunables(), evalDate); err != nil {
 				t.Fatalf("Album: %v", err)
+			}
+			if len(*paths) == 0 {
+				t.Fatal("issued no requests, want a search")
 			}
 			if strings.HasPrefix((*paths)[0], "/ws/2/release/") {
 				t.Errorf("first request was a lookup (%s); match_by_id returns () here (match.py:252-266)", (*paths)[0])

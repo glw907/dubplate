@@ -1,3 +1,9 @@
+// Package autotag is the engine's matching entry point: it fetches
+// candidate releases from MusicBrainz and scores them with matcher, as
+// beets' tag_album does (autotag/match.py:383-468).
+//
+// It never imports internal/harness and never reads the clock: every
+// evaluation date this package uses is a parameter.
 package autotag
 
 import (
@@ -19,8 +25,7 @@ type Proposal struct {
 	Action         matcher.Action
 }
 
-// Album is tag_album (autotag/match.py:383-468): the matcher's whole
-// public entry point.
+// Album is tag_album (autotag/match.py:383-468).
 //
 // It issues one release lookup per item-consensus album id, scores what
 // comes back, and returns without searching when that match is strong
@@ -57,19 +62,14 @@ func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.Item
 		return nil
 	}
 
-	// match_by_id (match.py:252-266): fires only on a unanimous
-	// mb_albumid consensus.
+	// match_by_id (match.py:252-266).
 	if likelies.MBAlbumID != "" && consensus.MBAlbumID {
 		if err := add(likelies.MBAlbumID); err != nil {
 			return nil, err
 		}
 
-		// The early return: _recommendation is called on the
-		// UNSORTED insertion-order slice at match.py:430, and the
-		// early return at :432-441 ships that unsorted list.
-		// Harmless in practice only because match_by_id yields at
-		// most one candidate here, so sorting first could never
-		// change the outcome.
+		// beets recommends on the insertion-order list here
+		// (match.py:430); with at most one candidate the order is moot.
 		if p := propose(tun, cands.All()); !tun.Timid && p.Recommendation == matcher.RecStrong {
 			return p, nil
 		}
