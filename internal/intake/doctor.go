@@ -10,7 +10,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/doctor"
-	"github.com/glw907/dubplate/internal/intake/staging"
+	"github.com/glw907/dubplate/internal/intake/volume"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -78,12 +78,12 @@ func volumeStatus(cfg *config.Config, roots [][]byte) (status string, failed boo
 	if cfg == nil {
 		return "not checked", false
 	}
-	stagingDir, library := staging.Read(cfg.WallValue(StagingKey)), staging.Read(cfg.LibraryRoot)
+	staging, library := volume.Stat(cfg.WallValue(StagingKey)), volume.Stat(cfg.LibraryRoot)
 	var absent []string
 	for _, d := range []struct {
 		role string
-		dir  staging.Dir
-	}{{"staging directory", stagingDir}, {"library root", library}} {
+		dir  volume.Dir
+	}{{"staging directory", staging}, {"library root", library}} {
 		if errors.Is(d.dir.Err, fs.ErrNotExist) {
 			absent = append(absent, d.role+" "+d.dir.Path+" does not exist")
 		}
@@ -91,20 +91,20 @@ func volumeStatus(cfg *config.Config, roots [][]byte) (status string, failed boo
 	if len(absent) > 0 {
 		return strings.Join(absent, "; "), false
 	}
-	if err := staging.Check(stagingDir, library); err != nil {
+	if err := volume.Check(staging, library); err != nil {
 		return err.Error(), true
 	}
 
 	parts := []string{"ok: staging and the library root share one mount"}
 	for _, root := range roots {
 		path := filepath.Join(cfg.LibraryRoot, string(root))
-		d := staging.Read(path)
+		d := volume.Stat(path)
 		switch {
 		case errors.Is(d.Err, fs.ErrNotExist):
 			parts = append(parts, "collection root "+path+" not created")
 		case d.Err != nil:
 			parts, failed = append(parts, "collection root: "+d.Err.Error()), true
-		case staging.SameMount(d, library) != nil:
+		case volume.SameMount(d, library) != nil:
 			parts, failed = append(parts, "collection root "+path+" sits outside the library root's mount"), true
 		default:
 			parts = append(parts, "collection root "+path+" on the library root's mount")

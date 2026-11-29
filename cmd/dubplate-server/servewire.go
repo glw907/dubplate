@@ -17,7 +17,7 @@ import (
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/intake"
-	"github.com/glw907/dubplate/internal/intake/staging"
+	"github.com/glw907/dubplate/internal/intake/volume"
 	"github.com/glw907/dubplate/internal/member"
 	"github.com/glw907/dubplate/internal/notify"
 	"github.com/glw907/dubplate/internal/ops"
@@ -41,7 +41,7 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 		return nil, err
 	}
 	// Intake's startup check refuses before the store opens.
-	if err := staging.Check(staging.Read(cfg.WallValue(intake.StagingKey)), staging.Read(cfg.LibraryRoot)); err != nil {
+	if err := volume.Check(volume.Stat(cfg.WallValue(intake.StagingKey)), volume.Stat(cfg.LibraryRoot)); err != nil {
 		return nil, fmt.Errorf("startup check: %w", err)
 	}
 	h, err := openServeStore(ctx, environ, reg, cfg, logger)

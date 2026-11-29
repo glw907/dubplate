@@ -1,4 +1,4 @@
-package staging
+package volume
 
 import (
 	"fmt"
@@ -7,9 +7,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Read stats path and reports its device and mount. A failure is
+// Stat stats path and reports its device and mount. A failure is
 // carried in the result for [Check] to word, not returned.
-func Read(path string) Dir {
+func Stat(path string) Dir {
 	d := Dir{Path: path}
 
 	var st unix.Stat_t

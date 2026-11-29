@@ -1,8 +1,9 @@
-// Package staging holds the operating-system-specific read that intake
-// makes of its staging directory: which device and mount it sits on.
-// The read is built for Linux; elsewhere it refuses, so a server
-// started on another platform stops at its startup check.
-package staging
+// Package volume holds the operating-system-specific read that intake
+// makes of the music volume: which device and mount the staging
+// directory, the library root, and each collection root sit on. The read
+// is built for Linux; elsewhere it refuses, so a server started on
+// another platform stops at its startup check.
+package volume
 
 import (
 	"errors"
@@ -17,7 +18,7 @@ const (
 	libraryRole = "library root"
 )
 
-// Dir is what [Read] learned of one directory.
+// Dir is what [Stat] learned of one directory.
 type Dir struct {
 	// Path is the directory as configured.
 	Path string
@@ -50,8 +51,8 @@ func Check(staging, library Dir) error {
 }
 
 // SameMount returns why a and b do not sit in one mount on one device, or
-// nil when they do. A directory [Read] could not stat, or whose mount it
-// could not learn, is a refusal.
+// nil when they do. A directory [Stat] refused, or whose mount it could
+// not learn, is a refusal.
 func SameMount(a, b Dir) error {
 	return sameMount(role{dir: a}, role{dir: b})
 }
