@@ -170,8 +170,8 @@ func assertCleanMatchFourStates(t *testing.T, ts TagSet) {
 	if ts.AcoustIDFingerprint == nil || *ts.AcoustIDFingerprint != "" {
 		t.Errorf("clean-match: AcoustIDFingerprint = %v, want present-but-empty \"\"", derefString(ts.AcoustIDFingerprint))
 	}
-	if len(ts.Albumartists) != 1 || ts.Albumartists[0] != "Fleetwood Mac" {
-		t.Errorf("clean-match: Albumartists = %v, want [\"Fleetwood Mac\"]", ts.Albumartists)
+	if len(ts.AlbumArtists) != 1 || ts.AlbumArtists[0] != "Fleetwood Mac" {
+		t.Errorf("clean-match: AlbumArtists =%v, want [\"Fleetwood Mac\"]", ts.AlbumArtists)
 	}
 	if ts.Arrangers == nil || len(ts.Arrangers) != 0 {
 		t.Errorf("clean-match: Arrangers = %v, want present-but-empty []string{}", ts.Arrangers)
@@ -179,8 +179,8 @@ func assertCleanMatchFourStates(t *testing.T, ts TagSet) {
 	if ts.InitialKey != nil {
 		t.Errorf("clean-match: InitialKey = %v, want absent (nil)", *ts.InitialKey)
 	}
-	if ts.Bpm == nil || *ts.Bpm != 0 {
-		t.Errorf("clean-match: Bpm = %v, want a present value 0", derefInt(ts.Bpm))
+	if ts.BPM == nil || *ts.BPM != 0 {
+		t.Errorf("clean-match: BPM =%v, want a present value 0", derefInt(ts.BPM))
 	}
 	if ts.Comp == nil || *ts.Comp {
 		t.Errorf("clean-match: Comp = %v, want a present value false", derefBool(ts.Comp))

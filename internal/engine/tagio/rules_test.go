@@ -199,11 +199,11 @@ func TestRulesLedgerSilentKeys(t *testing.T) {
 			// " dB" suffix that is the only suffix in the FLAC table
 			// (mediafile:846).
 			name:         "rg_album_gain",
-			ts:           TagSet{RgAlbumGain: new(-6.5)},
+			ts:           TagSet{RGAlbumGain: new(-6.5)},
 			wantComments: []Comment{{Name: "REPLAYGAIN_ALBUM_GAIN", Value: "-6.50 dB"}},
 			checkRead: func(t *testing.T, got TagSet) {
-				if got.RgAlbumGain == nil || *got.RgAlbumGain != -6.5 {
-					t.Errorf("RgAlbumGain = %v, want -6.5", got.RgAlbumGain)
+				if got.RGAlbumGain == nil || *got.RGAlbumGain != -6.5 {
+					t.Errorf("RGAlbumGain =%v, want -6.5", got.RGAlbumGain)
 				}
 			},
 			citation: "mediafile:846",
@@ -211,33 +211,33 @@ func TestRulesLedgerSilentKeys(t *testing.T) {
 		{
 			// Six decimal places, no suffix (mediafile:864).
 			name:         "rg_album_peak",
-			ts:           TagSet{RgAlbumPeak: new(0.654321)},
+			ts:           TagSet{RGAlbumPeak: new(0.654321)},
 			wantComments: []Comment{{Name: "REPLAYGAIN_ALBUM_PEAK", Value: "0.654321"}},
 			checkRead: func(t *testing.T, got TagSet) {
-				if got.RgAlbumPeak == nil || *got.RgAlbumPeak != 0.654321 {
-					t.Errorf("RgAlbumPeak = %v, want 0.654321", got.RgAlbumPeak)
+				if got.RGAlbumPeak == nil || *got.RGAlbumPeak != 0.654321 {
+					t.Errorf("RGAlbumPeak =%v, want 0.654321", got.RGAlbumPeak)
 				}
 			},
 			citation: "mediafile:864",
 		},
 		{
 			name:         "rg_track_gain",
-			ts:           TagSet{RgTrackGain: new(-7.25)},
+			ts:           TagSet{RGTrackGain: new(-7.25)},
 			wantComments: []Comment{{Name: "REPLAYGAIN_TRACK_GAIN", Value: "-7.25 dB"}},
 			checkRead: func(t *testing.T, got TagSet) {
-				if got.RgTrackGain == nil || *got.RgTrackGain != -7.25 {
-					t.Errorf("RgTrackGain = %v, want -7.25", got.RgTrackGain)
+				if got.RGTrackGain == nil || *got.RGTrackGain != -7.25 {
+					t.Errorf("RGTrackGain =%v, want -7.25", got.RGTrackGain)
 				}
 			},
 			citation: "mediafile:836",
 		},
 		{
 			name:         "rg_track_peak",
-			ts:           TagSet{RgTrackPeak: new(0.123456)},
+			ts:           TagSet{RGTrackPeak: new(0.123456)},
 			wantComments: []Comment{{Name: "REPLAYGAIN_TRACK_PEAK", Value: "0.123456"}},
 			checkRead: func(t *testing.T, got TagSet) {
-				if got.RgTrackPeak == nil || *got.RgTrackPeak != 0.123456 {
-					t.Errorf("RgTrackPeak = %v, want 0.123456", got.RgTrackPeak)
+				if got.RGTrackPeak == nil || *got.RGTrackPeak != 0.123456 {
+					t.Errorf("RGTrackPeak =%v, want 0.123456", got.RGTrackPeak)
 				}
 			},
 			citation: "mediafile:856",
@@ -259,11 +259,11 @@ func TestRulesLedgerSilentKeys(t *testing.T) {
 			// being treated as absent, is worth pinning here too
 			// (mediafile:528).
 			name:         "bpm",
-			ts:           TagSet{Bpm: new(0)},
+			ts:           TagSet{BPM: new(0)},
 			wantComments: []Comment{{Name: "BPM", Value: "0"}},
 			checkRead: func(t *testing.T, got TagSet) {
-				if got.Bpm == nil || *got.Bpm != 0 {
-					t.Errorf("Bpm = %v, want pointer to 0", got.Bpm)
+				if got.BPM == nil || *got.BPM != 0 {
+					t.Errorf("BPM =%v, want pointer to 0", got.BPM)
 				}
 			},
 			citation: "mediafile:528",
@@ -348,14 +348,14 @@ func TestRulesEmptyListRoundTrip(t *testing.T) {
 // fixture never carried, leaving catalognum absent on read-back
 // (mediafile/fields.py:48-54).
 func TestRulesCatalognumEmptyRoundTrip(t *testing.T) {
-	gotComments, gotRead := writeAndRead(t, TagSet{Catalognum: new("")})
+	gotComments, gotRead := writeAndRead(t, TagSet{CatalogNum: new("")})
 
 	want := []Comment{{Name: "CATALOGNUMBER", Value: ""}}
 	if !reflect.DeepEqual(gotComments, want) {
 		t.Errorf("comments = %+v, want %+v", gotComments, want)
 	}
-	if gotRead.Catalognum != nil {
-		t.Errorf("Catalognum = %v, want nil (absent)", gotRead.Catalognum)
+	if gotRead.CatalogNum != nil {
+		t.Errorf("CatalogNum =%v, want nil (absent)", gotRead.CatalogNum)
 	}
 }
 

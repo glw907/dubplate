@@ -18,10 +18,10 @@ func TestSerializeFloatPlaces(t *testing.T) {
 		wantVal  string
 		citation string
 	}{
-		{"rg_track_gain two places with dB", TagSet{RgTrackGain: new(-7.5)}, "REPLAYGAIN_TRACK_GAIN", "-7.50 dB", "mediafile:836"},
-		{"rg_album_gain two places with dB", TagSet{RgAlbumGain: new(3.0)}, "REPLAYGAIN_ALBUM_GAIN", "3.00 dB", "mediafile:846"},
-		{"rg_track_peak six places no suffix", TagSet{RgTrackPeak: new(0.987654321)}, "REPLAYGAIN_TRACK_PEAK", "0.987654", "mediafile:856"},
-		{"rg_album_peak six places no suffix", TagSet{RgAlbumPeak: new(1.0)}, "REPLAYGAIN_ALBUM_PEAK", "1.000000", "mediafile:864"},
+		{"rg_track_gain two places with dB", TagSet{RGTrackGain: new(-7.5)}, "REPLAYGAIN_TRACK_GAIN", "-7.50 dB", "mediafile:836"},
+		{"rg_album_gain two places with dB", TagSet{RGAlbumGain: new(3.0)}, "REPLAYGAIN_ALBUM_GAIN", "3.00 dB", "mediafile:846"},
+		{"rg_track_peak six places no suffix", TagSet{RGTrackPeak: new(0.987654321)}, "REPLAYGAIN_TRACK_PEAK", "0.987654", "mediafile:856"},
+		{"rg_album_peak six places no suffix", TagSet{RGAlbumPeak: new(1.0)}, "REPLAYGAIN_ALBUM_PEAK", "1.000000", "mediafile:864"},
 	}
 
 	for _, c := range cases {
@@ -127,7 +127,7 @@ func TestSerializeOriginalDateEveryComponentZero(t *testing.T) {
 // (ALBUMARTISTS, ALBUM_ARTISTS) and one read-only style (ALBUM
 // ARTISTS) that a write never emits.
 func TestSerializeListRepetition(t *testing.T) {
-	kw := mustKeyWrite(t, Serialize(TagSet{Albumartists: []string{"X", "Y"}}), "albumartists")
+	kw := mustKeyWrite(t, Serialize(TagSet{AlbumArtists: []string{"X", "Y"}}), "albumartists")
 	want := []Comment{
 		{Name: "ALBUMARTISTS", Value: "X"},
 		{Name: "ALBUMARTISTS", Value: "Y"},

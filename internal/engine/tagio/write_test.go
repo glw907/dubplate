@@ -19,23 +19,23 @@ import (
 func goldenTagSet() TagSet {
 	return TagSet{
 		Album:               new("Al"),
-		Albumartists:        []string{"X", "Y"},
+		AlbumArtists:        []string{"X", "Y"},
 		Artist:              new("A"),
-		Bpm:                 new(120),
+		BPM:                 new(120),
 		Comp:                new(true),
 		Disc:                new(1),
-		Disctotal:           new(2),
+		DiscTotal:           new(2),
 		Title:               new("T"),
 		Track:               new(3),
-		Tracktotal:          new(12),
-		Albumtype:           new("album"),
-		Albumtypes:          []string{"album", "live"},
+		TrackTotal:          new(12),
+		AlbumType:           new("album"),
+		AlbumTypes:          []string{"album", "live"},
 		Year:                new(0),
 		OriginalYear:        new(1999),
 		OriginalMonth:       new(3),
 		OriginalDay:         new(4),
 		Arrangers:           []string{},
-		Catalognum:          new(""),
+		CatalogNum:          new(""),
 		Barcode:             new(""),
 		AcoustIDFingerprint: new("invented-fingerprint-value"),
 		AcoustIDID:          new("11111111-2222-3333-4444-555555555555"),
@@ -48,10 +48,10 @@ func goldenTagSet() TagSet {
 		R128AlbumGain:       new(-2.25),
 		R128TrackGain:       new(-1.5),
 		Remixers:            []string{"Invented Remixer"},
-		RgAlbumGain:         new(-6.5),
-		RgAlbumPeak:         new(0.654321),
-		RgTrackGain:         new(-7.25),
-		RgTrackPeak:         new(0.123456),
+		RGAlbumGain:         new(-6.5),
+		RGAlbumPeak:         new(0.654321),
+		RGTrackGain:         new(-7.25),
+		RGTrackPeak:         new(0.123456),
 		Subtitle:            new("Invented Subtitle"),
 	}
 }
@@ -335,8 +335,8 @@ func TestWriteCollidingPairLeavesPluralComments(t *testing.T) {
 		want []Comment
 	}{
 		{
-			name: "Albumtype/Albumtypes",
-			ts:   TagSet{Albumtype: new("album"), Albumtypes: []string{"album", "live"}},
+			name: "AlbumType/AlbumTypes",
+			ts:   TagSet{AlbumType: new("album"), AlbumTypes: []string{"album", "live"}},
 			want: []Comment{
 				{Name: "RELEASETYPE", Value: "album"},
 				{Name: "RELEASETYPE", Value: "live"},
@@ -345,16 +345,16 @@ func TestWriteCollidingPairLeavesPluralComments(t *testing.T) {
 			},
 		},
 		{
-			name: "MBArtistid/MBArtistids",
-			ts:   TagSet{MBArtistid: new("single-id"), MBArtistids: []string{"id-1", "id-2"}},
+			name: "MBArtistID/MBArtistIDs",
+			ts:   TagSet{MBArtistID: new("single-id"), MBArtistIDs: []string{"id-1", "id-2"}},
 			want: []Comment{
 				{Name: "MUSICBRAINZ_ARTISTID", Value: "id-1"},
 				{Name: "MUSICBRAINZ_ARTISTID", Value: "id-2"},
 			},
 		},
 		{
-			name: "MBAlbumartistid/MBAlbumartistids",
-			ts:   TagSet{MBAlbumartistid: new("single-id"), MBAlbumartistids: []string{"id-1", "id-2"}},
+			name: "MBAlbumArtistID/MBAlbumArtistIDs",
+			ts:   TagSet{MBAlbumArtistID: new("single-id"), MBAlbumArtistIDs: []string{"id-1", "id-2"}},
 			want: []Comment{
 				{Name: "MUSICBRAINZ_ALBUMARTISTID", Value: "id-1"},
 				{Name: "MUSICBRAINZ_ALBUMARTISTID", Value: "id-2"},

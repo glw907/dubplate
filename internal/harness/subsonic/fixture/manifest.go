@@ -212,7 +212,7 @@ func (l *Library) Tracks() []Track {
 		for _, t := range a.Tracks {
 			tr := Track{
 				Path:        t.Path,
-				AlbumArtist: deref(t.Tags.Albumartist),
+				AlbumArtist: deref(t.Tags.AlbumArtist),
 				Album:       deref(t.Tags.Album),
 				Title:       deref(t.Tags.Title),
 				Disc:        deref(t.Tags.Disc),

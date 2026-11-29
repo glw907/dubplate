@@ -142,16 +142,16 @@ var fields = []field{
 	{"acoustid_fingerprint", []style{{"ACOUSTID_FINGERPRINT", true}}, text(func(t *TagSet) **string { return &t.AcoustIDFingerprint })},                               // mediafile:817
 	{"acoustid_id", []style{{"ACOUSTID_ID", true}}, text(func(t *TagSet) **string { return &t.AcoustIDID })},                                                          // mediafile:823
 	{"album", []style{{"ALBUM", true}}, text(func(t *TagSet) **string { return &t.Album })},                                                                           // mediafile:410
-	{"albumartist", []style{{"ALBUM ARTIST", true}, {"ALBUM_ARTIST", true}, {"ALBUMARTIST", true}}, text(func(t *TagSet) **string { return &t.Albumartist })},         // mediafile:542, :543, :544
-	{"albumartist_credit", []style{{"ALBUMARTIST_CREDIT", true}}, text(func(t *TagSet) **string { return &t.AlbumartistCredit })},                                     // mediafile:732
-	{"albumartist_sort", []style{{"ALBUMARTISTSORT", true}}, text(func(t *TagSet) **string { return &t.AlbumartistSort })},                                            // mediafile:588
-	{"albumartists", []style{{"ALBUMARTISTS", true}, {"ALBUM_ARTISTS", true}, {"ALBUM ARTISTS", false}}, list(func(t *TagSet) *[]string { return &t.Albumartists })},  // mediafile:554, :555, :556
-	{"albumartists_credit", []style{{"ALBUMARTISTS_CREDIT", true}}, list(func(t *TagSet) *[]string { return &t.AlbumartistsCredit })},                                 // mediafile:738
-	{"albumartists_sort", []style{{"ALBUMARTISTS_SORT", true}}, list(func(t *TagSet) *[]string { return &t.AlbumartistsSort })},                                       // mediafile:744
-	{"albumdisambig", []style{{"MUSICBRAINZ_ALBUMCOMMENT", true}}, text(func(t *TagSet) **string { return &t.Albumdisambig })},                                        // mediafile:680
-	{"albumstatus", []style{{"RELEASESTATUS", true}, {"MUSICBRAINZ_ALBUMSTATUS", true}}, text(func(t *TagSet) **string { return &t.Albumstatus })},                    // mediafile:665, :666
-	{"albumtype", []style{{"RELEASETYPE", true}, {"MUSICBRAINZ_ALBUMTYPE", true}}, text(func(t *TagSet) **string { return &t.Albumtype })},                            // mediafile:562, :563
-	{"albumtypes", []style{{"RELEASETYPE", true}, {"MUSICBRAINZ_ALBUMTYPE", true}}, list(func(t *TagSet) *[]string { return &t.Albumtypes })},                         // mediafile:562, :563
+	{"albumartist", []style{{"ALBUM ARTIST", true}, {"ALBUM_ARTIST", true}, {"ALBUMARTIST", true}}, text(func(t *TagSet) **string { return &t.AlbumArtist })},         // mediafile:542, :543, :544
+	{"albumartist_credit", []style{{"ALBUMARTIST_CREDIT", true}}, text(func(t *TagSet) **string { return &t.AlbumArtistCredit })},                                     // mediafile:732
+	{"albumartist_sort", []style{{"ALBUMARTISTSORT", true}}, text(func(t *TagSet) **string { return &t.AlbumArtistSort })},                                            // mediafile:588
+	{"albumartists", []style{{"ALBUMARTISTS", true}, {"ALBUM_ARTISTS", true}, {"ALBUM ARTISTS", false}}, list(func(t *TagSet) *[]string { return &t.AlbumArtists })},  // mediafile:554, :555, :556
+	{"albumartists_credit", []style{{"ALBUMARTISTS_CREDIT", true}}, list(func(t *TagSet) *[]string { return &t.AlbumArtistsCredit })},                                 // mediafile:738
+	{"albumartists_sort", []style{{"ALBUMARTISTS_SORT", true}}, list(func(t *TagSet) *[]string { return &t.AlbumArtistsSort })},                                       // mediafile:744
+	{"albumdisambig", []style{{"MUSICBRAINZ_ALBUMCOMMENT", true}}, text(func(t *TagSet) **string { return &t.AlbumDisambig })},                                        // mediafile:680
+	{"albumstatus", []style{{"RELEASESTATUS", true}, {"MUSICBRAINZ_ALBUMSTATUS", true}}, text(func(t *TagSet) **string { return &t.AlbumStatus })},                    // mediafile:665, :666
+	{"albumtype", []style{{"RELEASETYPE", true}, {"MUSICBRAINZ_ALBUMTYPE", true}}, text(func(t *TagSet) **string { return &t.AlbumType })},                            // mediafile:562, :563
+	{"albumtypes", []style{{"RELEASETYPE", true}, {"MUSICBRAINZ_ALBUMTYPE", true}}, list(func(t *TagSet) *[]string { return &t.AlbumTypes })},                         // mediafile:562, :563
 	{"arrangers", []style{{"ARRANGER", true}}, list(func(t *TagSet) *[]string { return &t.Arrangers })},                                                               // mediafile:444
 	{"artist", []style{{"ARTIST", true}}, text(func(t *TagSet) **string { return &t.Artist })},                                                                        // mediafile:398
 	{"artist_credit", []style{{"ARTIST_CREDIT", true}}, text(func(t *TagSet) **string { return &t.ArtistCredit })},                                                    // mediafile:714
@@ -159,10 +159,10 @@ var fields = []field{
 	{"artists", []style{{"ARTISTS", true}}, list(func(t *TagSet) *[]string { return &t.Artists })},                                                                    // mediafile:404
 	{"artists_credit", []style{{"ARTISTS_CREDIT", true}}, list(func(t *TagSet) *[]string { return &t.ArtistsCredit })},                                                // mediafile:720
 	{"artists_sort", []style{{"ARTISTS_SORT", true}}, list(func(t *TagSet) *[]string { return &t.ArtistsSort })},                                                      // mediafile:726
-	{"asin", []style{{"ASIN", true}}, text(func(t *TagSet) **string { return &t.Asin })},                                                                              // mediafile:594
+	{"asin", []style{{"ASIN", true}}, text(func(t *TagSet) **string { return &t.ASIN })},                                                                              // mediafile:594
 	{"barcode", []style{{"BARCODE", true}, {"UPC", false}, {"EAN/UPN", false}, {"EAN", false}, {"UPN", false}}, text(func(t *TagSet) **string { return &t.Barcode })}, // mediafile:616, :617, :618, :619, :620
-	{"bpm", []style{{"BPM", true}}, integer(func(t *TagSet) **int { return &t.Bpm })},                                                                                 // mediafile:528
-	{"catalognum", []style{{"CATALOGNUMBER", true}, {"CATALOGID", false}, {"DISCOGS_CATALOG", false}}, text(func(t *TagSet) **string { return &t.Catalognum })},       // mediafile:604, :605, :606
+	{"bpm", []style{{"BPM", true}}, integer(func(t *TagSet) **int { return &t.BPM })},                                                                                 // mediafile:528
+	{"catalognum", []style{{"CATALOGNUMBER", true}, {"CATALOGID", false}, {"DISCOGS_CATALOG", false}}, text(func(t *TagSet) **string { return &t.CatalogNum })},       // mediafile:604, :605, :606
 	{"comments", []style{{"DESCRIPTION", true}, {"COMMENT", true}}, text(func(t *TagSet) **string { return &t.Comments })},                                            // mediafile:514, :515
 	{"comp", []style{{"COMPILATION", true}}, boolean(func(t *TagSet) **bool { return &t.Comp })},                                                                      // mediafile:535
 	{"composer_sort", []style{{"COMPOSERSORT", true}}, text(func(t *TagSet) **string { return &t.ComposerSort })},                                                     // mediafile:438
@@ -178,26 +178,26 @@ var fields = []field{
 	{"month", nil, codec{}}, // mediafile:694
 	{"day", nil, codec{}},   // mediafile:695
 	{"disc", []style{{"DISC", true}, {"DISCNUMBER", true}}, integer(func(t *TagSet) **int { return &t.Disc })},                                 // mediafile:480, :481
-	{"disctitle", []style{{"DISCSUBTITLE", true}}, text(func(t *TagSet) **string { return &t.Disctitle })},                                     // mediafile:632
-	{"disctotal", []style{{"DISCTOTAL", true}, {"DISCC", true}, {"TOTALDISCS", true}}, integer(func(t *TagSet) **int { return &t.Disctotal })}, // mediafile:488, :489, :490
+	{"disctitle", []style{{"DISCSUBTITLE", true}}, text(func(t *TagSet) **string { return &t.DiscTitle })},                                     // mediafile:632
+	{"disctotal", []style{{"DISCTOTAL", true}, {"DISCC", true}, {"TOTALDISCS", true}}, integer(func(t *TagSet) **int { return &t.DiscTotal })}, // mediafile:488, :489, :490
 	{"encoder", []style{{"ENCODEDBY", true}, {"ENCODER", true}}, text(func(t *TagSet) **string { return &t.Encoder })},                         // mediafile:638, :639
 	{"genres", []style{{"GENRE", true}}, list(func(t *TagSet) *[]string { return &t.Genres })},                                                 // mediafile:416
 	{"grouping", []style{{"GROUPING", true}}, text(func(t *TagSet) **string { return &t.Grouping })},                                           // mediafile:452
 	{"initial_key", []style{{"INITIALKEY", true}}, text(func(t *TagSet) **string { return &t.InitialKey })},                                    // mediafile:888
-	{"isrc", []style{{"ISRC", true}}, text(func(t *TagSet) **string { return &t.Isrc })},                                                       // mediafile:626
+	{"isrc", []style{{"ISRC", true}}, text(func(t *TagSet) **string { return &t.ISRC })},                                                       // mediafile:626
 	{"label", []style{{"LABEL", true}, {"PUBLISHER", true}}, text(func(t *TagSet) **string { return &t.Label })},                               // mediafile:574, :575
 	{"language", []style{{"LANGUAGE", true}}, text(func(t *TagSet) **string { return &t.Language })},                                           // mediafile:651
 	{"lyricists", []style{{"LYRICIST", true}}, list(func(t *TagSet) *[]string { return &t.Lyricists })},                                        // mediafile:424
 	{"lyrics", []style{{"LYRICS", true}}, text(func(t *TagSet) **string { return &t.Lyrics })},                                                 // mediafile:504
-	{"mb_albumartistid", []style{{"MUSICBRAINZ_ALBUMARTISTID", true}}, text(func(t *TagSet) **string { return &t.MBAlbumartistid })},           // mediafile:801
-	{"mb_albumartistids", []style{{"MUSICBRAINZ_ALBUMARTISTID", true}}, list(func(t *TagSet) *[]string { return &t.MBAlbumartistids })},        // mediafile:801
-	{"mb_albumid", []style{{"MUSICBRAINZ_ALBUMID", true}}, text(func(t *TagSet) **string { return &t.MBAlbumid })},                             // mediafile:782
-	{"mb_artistid", []style{{"MUSICBRAINZ_ARTISTID", true}}, text(func(t *TagSet) **string { return &t.MBArtistid })},                          // mediafile:788
-	{"mb_artistids", []style{{"MUSICBRAINZ_ARTISTID", true}}, list(func(t *TagSet) *[]string { return &t.MBArtistids })},                       // mediafile:788
-	{"mb_releasegroupid", []style{{"MUSICBRAINZ_RELEASEGROUPID", true}}, text(func(t *TagSet) **string { return &t.MBReleasegroupid })},        // mediafile:809
-	{"mb_releasetrackid", []style{{"MUSICBRAINZ_RELEASETRACKID", true}}, text(func(t *TagSet) **string { return &t.MBReleasetrackid })},        // mediafile:770
-	{"mb_trackid", []style{{"MUSICBRAINZ_TRACKID", true}}, text(func(t *TagSet) **string { return &t.MBTrackid })},                             // mediafile:764
-	{"mb_workid", []style{{"MUSICBRAINZ_WORKID", true}}, text(func(t *TagSet) **string { return &t.MBWorkid })},                                // mediafile:776
+	{"mb_albumartistid", []style{{"MUSICBRAINZ_ALBUMARTISTID", true}}, text(func(t *TagSet) **string { return &t.MBAlbumArtistID })},           // mediafile:801
+	{"mb_albumartistids", []style{{"MUSICBRAINZ_ALBUMARTISTID", true}}, list(func(t *TagSet) *[]string { return &t.MBAlbumArtistIDs })},        // mediafile:801
+	{"mb_albumid", []style{{"MUSICBRAINZ_ALBUMID", true}}, text(func(t *TagSet) **string { return &t.MBAlbumID })},                             // mediafile:782
+	{"mb_artistid", []style{{"MUSICBRAINZ_ARTISTID", true}}, text(func(t *TagSet) **string { return &t.MBArtistID })},                          // mediafile:788
+	{"mb_artistids", []style{{"MUSICBRAINZ_ARTISTID", true}}, list(func(t *TagSet) *[]string { return &t.MBArtistIDs })},                       // mediafile:788
+	{"mb_releasegroupid", []style{{"MUSICBRAINZ_RELEASEGROUPID", true}}, text(func(t *TagSet) **string { return &t.MBReleaseGroupID })},        // mediafile:809
+	{"mb_releasetrackid", []style{{"MUSICBRAINZ_RELEASETRACKID", true}}, text(func(t *TagSet) **string { return &t.MBReleaseTrackID })},        // mediafile:770
+	{"mb_trackid", []style{{"MUSICBRAINZ_TRACKID", true}}, text(func(t *TagSet) **string { return &t.MBTrackID })},                             // mediafile:764
+	{"mb_workid", []style{{"MUSICBRAINZ_WORKID", true}}, text(func(t *TagSet) **string { return &t.MBWorkID })},                                // mediafile:776
 	{"media", []style{{"MEDIA", true}}, text(func(t *TagSet) **string { return &t.Media })},                                                    // mediafile:673
 	{"original_year", []style{{"ORIGINALDATE", true}}, date( // mediafile:706, :702
 		func(t *TagSet) **int { return &t.OriginalYear },
@@ -210,13 +210,13 @@ var fields = []field{
 	{"r128_album_gain", []style{{"R128_ALBUM_GAIN", true}}, q8(func(t *TagSet) **float64 { return &t.R128AlbumGain })},                              // mediafile:881
 	{"r128_track_gain", []style{{"R128_TRACK_GAIN", true}}, q8(func(t *TagSet) **float64 { return &t.R128TrackGain })},                              // mediafile:874
 	{"remixers", []style{{"REMIXER", true}}, list(func(t *TagSet) *[]string { return &t.Remixers })},                                                // mediafile:750
-	{"rg_album_gain", []style{{"REPLAYGAIN_ALBUM_GAIN", true}}, gain(func(t *TagSet) **float64 { return &t.RgAlbumGain })},                          // mediafile:846
-	{"rg_album_peak", []style{{"REPLAYGAIN_ALBUM_PEAK", true}}, peak(func(t *TagSet) **float64 { return &t.RgAlbumPeak })},                          // mediafile:864
-	{"rg_track_gain", []style{{"REPLAYGAIN_TRACK_GAIN", true}}, gain(func(t *TagSet) **float64 { return &t.RgTrackGain })},                          // mediafile:836
-	{"rg_track_peak", []style{{"REPLAYGAIN_TRACK_PEAK", true}}, peak(func(t *TagSet) **float64 { return &t.RgTrackPeak })},                          // mediafile:856
+	{"rg_album_gain", []style{{"REPLAYGAIN_ALBUM_GAIN", true}}, gain(func(t *TagSet) **float64 { return &t.RGAlbumGain })},                          // mediafile:846
+	{"rg_album_peak", []style{{"REPLAYGAIN_ALBUM_PEAK", true}}, peak(func(t *TagSet) **float64 { return &t.RGAlbumPeak })},                          // mediafile:864
+	{"rg_track_gain", []style{{"REPLAYGAIN_TRACK_GAIN", true}}, gain(func(t *TagSet) **float64 { return &t.RGTrackGain })},                          // mediafile:836
+	{"rg_track_peak", []style{{"REPLAYGAIN_TRACK_PEAK", true}}, peak(func(t *TagSet) **float64 { return &t.RGTrackPeak })},                          // mediafile:856
 	{"script", []style{{"SCRIPT", true}}, text(func(t *TagSet) **string { return &t.Script })},                                                      // mediafile:645
 	{"subtitle", []style{{"SUBTITLE", true}}, text(func(t *TagSet) **string { return &t.Subtitle })},                                                // mediafile:457
 	{"title", []style{{"TITLE", true}}, text(func(t *TagSet) **string { return &t.Title })},                                                         // mediafile:392
 	{"track", []style{{"TRACK", true}, {"TRACKNUMBER", true}}, integer(func(t *TagSet) **int { return &t.Track })},                                  // mediafile:463, :464
-	{"tracktotal", []style{{"TRACKTOTAL", true}, {"TRACKC", true}, {"TOTALTRACKS", true}}, integer(func(t *TagSet) **int { return &t.Tracktotal })}, // mediafile:471, :472, :473
+	{"tracktotal", []style{{"TRACKTOTAL", true}, {"TRACKC", true}, {"TOTALTRACKS", true}}, integer(func(t *TagSet) **int { return &t.TrackTotal })}, // mediafile:471, :472, :473
 }
