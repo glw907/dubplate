@@ -12,7 +12,7 @@ sentence; the report holds the full finding and its fix. The task ticks each box
 - [x] P1, medium: `internal/engine/matcher/translit.go:13` The transliterator is a process-wide `atomic.Pointer` installed by SetTransliterator, which today only TestMain calls (testmain_test.go:19; (014e2223)
 - [x] P1, medium: `internal/engine/matcher/unidecode/unidecodetest/unidecodetest_test.go:11` recordingTB, with its stopped panic sentinel and the recover dance at :38-43, exists only because the function under test reports failure through a TB. (e285c9fb)
 - [x] P1, low: `internal/engine/matcher/compat_test.go:27` TestDefaultCompatDefaultsTheSwitchOff and TestFullCompatSwitchOn restate the two constructors' literals and can fail only if someone edits the literal they copy. (a2818abe)
-- [x] P1, low: `internal/engine/tag/tag_test.go:164` Production code has no test seams. (be456290, e285c9fb)
+- [x] P1, low: `internal/engine/tag/tag_test.go:164` Production code has no test seams. (be456290, e285c9fb, 2e5c659a)
 - [x] P1, low: `internal/engine/tagio/field.go:178` The four placeholder rows (month and day at :178-179, original_month and original_day at :208-209) carry no styles and an empty codec. (5e677487)
 - [x] P1, low: `internal/opensubsonic/client/client.go:79` statusError (line 79) and malformedError (lines 85-93) are typed errors that no caller can match, since both are unexported and the module has no reference to them outside this package. (fbb06f07)
 - [x] P2, high: `internal/engine/matcher/info.go:186` ProjectItemFields decodes `map[string]any` shaped like a corpus case's JSON Input.Items, including float64-for-int tolerance. (3a63e712)
