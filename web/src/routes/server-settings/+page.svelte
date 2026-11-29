@@ -57,12 +57,12 @@ in a new tab, so the edit survives in this one, and a control to retry it.
   });
 
   /** A key the store holds and the environment file does not set: a field to edit. */
-  function isEditable(e: Setting): boolean {
-    return e.home === 'store' && e.source !== 'environment';
+  function isEditable(setting: Setting): boolean {
+    return setting.home === 'store' && setting.source !== 'environment';
   }
 
   const editable = $derived(list.entries.filter(isEditable));
-  const environmental = $derived(list.entries.filter((e) => !isEditable(e)));
+  const environmental = $derived(list.entries.filter((setting) => !isEditable(setting)));
 
   function fieldId(key: string): string {
     return `setting-${key}`;
@@ -73,12 +73,12 @@ in a new tab, so the edit survives in this one, and a control to retry it.
    * admin has typed into since it last held the stored value keeps the edit.
    */
   function takeDrafts(next: Setting[], prior: Setting[], afterWrite: boolean): void {
-    const held = new Map(prior.map((e) => [e.key, e.value]));
+    const held = new Map(prior.map((setting) => [setting.key, setting.value]));
     const seeded: Record<string, string> = {};
-    for (const e of next) {
-      if (e.value === undefined) continue;
-      const edited = afterWrite && Object.hasOwn(drafts, e.key) && drafts[e.key] !== held.get(e.key);
-      seeded[e.key] = edited ? drafts[e.key] : e.value;
+    for (const setting of next) {
+      if (setting.value === undefined) continue;
+      const edited = afterWrite && Object.hasOwn(drafts, setting.key) && drafts[setting.key] !== held.get(setting.key);
+      seeded[setting.key] = edited ? drafts[setting.key] : setting.value;
     }
     drafts = seeded;
   }
@@ -123,7 +123,7 @@ in a new tab, so the edit survives in this one, and a control to retry it.
       },
       succeeded: async () => {
         // The field just written shows what the server now holds, an edit or not.
-        const written = list.entries.find((e) => e.key === key);
+        const written = list.entries.find((setting) => setting.key === key);
         if (written?.value !== undefined) drafts[key] = written.value;
         // A control that removed itself (the retry button, or a Reset
         // whose row is back at its default) leaves focus on the body:
@@ -149,15 +149,15 @@ in a new tab, so the edit survives in this one, and a control to retry it.
    * value names it as the one the next start applies; with no stored
    * value, only the mode is true.
    */
-  function applyLine(e: Setting): string {
-    if (e.apply === 'restart' && e.value !== undefined && e.source !== 'default') return nextStartLine(e.value);
-    return applyText(e.apply);
+  function applyLine(setting: Setting): string {
+    if (setting.apply === 'restart' && setting.value !== undefined && setting.source !== 'default') return nextStartLine(setting.value);
+    return applyText(setting.apply);
   }
 
   // `SETTING_SOURCES` has no line for `environment`, which never reaches an editable row.
-  function sourceLine(e: Setting): string {
-    return e.source !== undefined && Object.hasOwn(SETTING_SOURCES, e.source)
-      ? SETTING_SOURCES[e.source as keyof typeof SETTING_SOURCES]
+  function sourceLine(setting: Setting): string {
+    return setting.source !== undefined && Object.hasOwn(SETTING_SOURCES, setting.source)
+      ? SETTING_SOURCES[setting.source as keyof typeof SETTING_SOURCES]
       : '';
   }
 
@@ -174,50 +174,50 @@ in a new tab, so the edit survives in this one, and a control to retry it.
 
   <h2 class="display text-2xl">{SETTINGS_EDITABLE_HEADING}</h2>
   <ul id="settings-editable" class="list" role="list">
-    {#each editable as e (e.key)}
+    {#each editable as setting (setting.key)}
       <li class="list-row">
         <div class="list-col-grow flow">
           <div class="flex flex-wrap items-center gap-2">
-            <label class="font-mono text-xs font-medium" for={fieldId(e.key)}>{e.key}</label>
-            <span class="badge">{SETTING_SENSITIVITIES[e.sensitivity]}</span>
+            <label class="font-mono text-xs font-medium" for={fieldId(setting.key)}>{setting.key}</label>
+            <span class="badge">{SETTING_SENSITIVITIES[setting.sensitivity]}</span>
           </div>
-          <p id="{fieldId(e.key)}-desc" class="first-letter:uppercase">{e.description}</p>
-          <p id="{fieldId(e.key)}-apply" class="text-sm">
-            {sourceLine(e)} {applyLine(e)}
+          <p id="{fieldId(setting.key)}-desc" class="first-letter:uppercase">{setting.description}</p>
+          <p id="{fieldId(setting.key)}-apply" class="text-sm">
+            {sourceLine(setting)} {applyLine(setting)}
           </p>
         </div>
         <form
           class="list-col-wrap flex flex-wrap items-center gap-2"
           onsubmit={(event) => {
             event.preventDefault();
-            void save(e.key);
+            void save(setting.key);
           }}
         >
           <input
-            id={fieldId(e.key)}
-            name={e.key}
+            id={fieldId(setting.key)}
+            name={setting.key}
             type="text"
             autocomplete="off"
             data-1p-ignore
             data-lpignore="true"
-            class={['input', refusedKey === e.key && 'input-error']}
-            aria-invalid={refusedKey === e.key || undefined}
-            aria-describedby={describedBy(e.key)}
+            class={['input', refusedKey === setting.key && 'input-error']}
+            aria-invalid={refusedKey === setting.key || undefined}
+            aria-describedby={describedBy(setting.key)}
             oninput={() => {
-              if (refusedKey === e.key) refusedKey = null;
+              if (refusedKey === setting.key) refusedKey = null;
             }}
-            bind:value={drafts[e.key]}
+            bind:value={drafts[setting.key]}
           />
-          <button type="submit" class="btn btn-primary" aria-label={saveSettingLabel(e.key)} aria-disabled={list.busy || undefined}
+          <button type="submit" class="btn btn-primary" aria-label={saveSettingLabel(setting.key)} aria-disabled={list.busy || undefined}
             >{SETTING_SAVE}</button
           >
-          {#if e.source === 'admin'}
+          {#if setting.source === 'admin'}
             <button
               type="button"
               class="btn"
-              aria-label={resetSettingLabel(e.key)}
+              aria-label={resetSettingLabel(setting.key)}
               aria-disabled={list.busy || undefined}
-              onclick={() => void reset(e.key)}>{SETTING_RESET}</button
+              onclick={() => void reset(setting.key)}>{SETTING_RESET}</button
             >
           {/if}
         </form>
@@ -227,15 +227,15 @@ in a new tab, so the edit survives in this one, and a control to retry it.
 
   <h2 class="display text-2xl">{SETTINGS_ENVIRONMENT_HEADING}</h2>
   <ul id="settings-environment" class="list" role="list">
-    {#each environmental as e (e.key)}
+    {#each environmental as setting (setting.key)}
       <li class="list-row">
         <div class="list-col-grow flow">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="font-mono text-xs font-medium">{e.key}</span>
-            <span class="badge">{SETTING_SENSITIVITIES[e.sensitivity]}</span>
+            <span class="font-mono text-xs font-medium">{setting.key}</span>
+            <span class="badge">{SETTING_SENSITIVITIES[setting.sensitivity]}</span>
           </div>
-          <p class="first-letter:uppercase">{e.description}</p>
-          <p class="text-sm">{e.value !== undefined ? environmentValueLine(e.value) : ENVIRONMENT_ONLY_LINE}</p>
+          <p class="first-letter:uppercase">{setting.description}</p>
+          <p class="text-sm">{setting.value !== undefined ? environmentValueLine(setting.value) : ENVIRONMENT_ONLY_LINE}</p>
         </div>
       </li>
     {/each}

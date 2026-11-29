@@ -96,8 +96,18 @@ function listOf<T>(list: unknown, decode: (value: unknown) => T | undefined): T[
   return out;
 }
 
+// The `/api/v1` operations this client calls, so a misspelled path fails the type check.
+type Operation =
+  | 'list_members'
+  | 'add_member'
+  | 'remove_member'
+  | 'demote_member'
+  | 'list_settings'
+  | 'set_setting'
+  | 'reset_setting';
+
 function call<T>(
-  operation: string,
+  operation: Operation,
   request: object,
   decode: (body: Record<string, unknown>) => T | undefined
 ): Promise<Result<T>> {
