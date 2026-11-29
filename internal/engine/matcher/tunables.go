@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 )
 
@@ -291,101 +290,6 @@ func DefaultTunables() Tunables {
 		Compat:              FullCompat(),
 	}
 	return tun
-}
-
-// sdPattern is one entry in string_dist's pattern-discount table:
-// Pattern is deleted from both inputs wherever it matches, unanchored,
-// over the whole string, because SD_PATTERNS are re.sub arguments and
-// re.sub never anchors; the only "^" in beets' table is its own in
-// "^the ". The anchoring [CompilePatternOption] applies belongs to
-// Distance._eq's options and to nothing here. Weight is the penalty
-// added to the base distance for each side the deletion changed.
-//
-// Replacement is a [regexp.Regexp.Expand] template substituted for the
-// match instead of Python's empty string. Every row carries the zero
-// value except the featuring row, whose rewrite must keep the
-// character its Unicode-aware boundary consumed; see beetsSDPatterns'
-// doc comment.
-type sdPattern struct {
-	Pattern     *regexp.Regexp
-	Weight      float64
-	Replacement string
-}
-
-// sdEndWords is SD_END_WORDS (autotag/distance.py:34): words moved
-// from a trailing ", <word>" to the front of the string before the
-// pattern loop runs, so "something, the" scores equal to "the
-// something".
-var sdEndWords = []string{"the", "a", "an"}
-
-// The rows beetsSDPatterns and sdPatternsNoBracketDiscount share are
-// compiled once and held here, so the two tables cannot drift apart on
-// them.
-var (
-	sdArticle   = sdPattern{Pattern: regexp.MustCompile(`^the `), Weight: 0.1}
-	sdEPSingle  = sdPattern{Pattern: regexp.MustCompile(`[\[\(]?(ep|single)[\]\)]?`), Weight: 0.0}
-	sdFeaturing = sdPattern{Pattern: regexp.MustCompile(sdFeaturingPattern), Weight: 0.1, Replacement: `${1}`}
-	sdPart      = sdPattern{Pattern: regexp.MustCompile(`(, )?(pt\.|part) .+`), Weight: 0.2}
-)
-
-// sdFeaturingPattern is the featuring row's Go form.
-//
-// Beets' own featuring pattern is
-// [\[\(]?\b(featuring|feat|ft)\b[\. :].+ (autotag/distance.py:39).
-// Python re's \b is Unicode-aware and Go RE2's \b is ASCII-only, so a
-// straight port sees a word boundary inside "Geschäft" that Python does
-// not. sdFeaturingPattern translates the two \b checks into two
-// branches instead: a leading bracket needs no boundary check of its
-// own, because the trailing \b always holds (the separator class
-// [\. :] that must follow it carries no word character) and the
-// leading one is automatic after a bracket (a bracket is never a word
-// character, so the boundary there is already satisfied); every other
-// case reads the leading boundary as the start of the string or a rune
-// outside letters, digits, and underscore. That second branch keeps
-// the boundary rune in its own group, and the row's `${1}` Replacement
-// reinserts it, because beets' Unicode-aware \b consumes no character
-// while the translated branch's [^\pL\pN_] does; without the
-// replacement the rewrite would delete the non-word rune before the
-// trigger, which matters because unidecode maps some of those runes to
-// ASCII letters ("©" to "(c)", "™" to "(tm)").
-const sdFeaturingPattern = `[\[\(](?:featuring|feat|ft)[\. :].+|(^|[^\pL\pN_])(?:featuring|feat|ft)[\. :].+`
-
-// beetsSDPatterns is SD_PATTERNS (autotag/distance.py:36-42), beets'
-// six shipped discounts in their fixed order, held to beets' literals
-// one for one, with one named departure:
-// the featuring row carries sdFeaturingPattern and a `${1}`
-// Replacement, two ASCII-boundary branches sharing a
-// kept-character group, in place of beets' own literal and its empty
-// substitution, because Go RE2's \b is ASCII-only where Python re's is
-// Unicode-aware; see sdFeaturingPattern's doc comment above for the
-// full translation. The featuring pattern carries the word boundaries
-// upstream shipped in beets 2.14.0 (19d091440), so "ft" inside an
-// ordinary word such as "Draft" no longer reads as a featuring credit.
-var beetsSDPatterns = []sdPattern{
-	sdArticle,
-	sdEPSingle,
-	sdFeaturing,
-	{Pattern: regexp.MustCompile(`\(.*?\)`), Weight: 0.3},
-	{Pattern: regexp.MustCompile(`\[.*?\]`), Weight: 0.3},
-	sdPart,
-}
-
-// sdPatternsNoBracketDiscount carries beetsSDPatterns' six discounts
-// with the two 0.3-weight bracket patterns removed. The corpus README
-// calls that "arithmetically the same as charging a parenthetical at
-// full weight", which holds only while no later pattern fires: a
-// full-weight discount still shifts str1, str2 and base_dist for the
-// rest of the loop where a removed pattern does not
-// (beets/autotag/distance.py:98-120). The two agree on all four
-// adv-remix-* pairs, so the committed figures stand; the table is
-// defined by what it removes, not by that equivalence. It is the
-// corrected behavior for the adjudicated bug-remix-parenthetical defect
-// (#5868), selected when [Compat.RemixParenthetical] is false.
-var sdPatternsNoBracketDiscount = []sdPattern{
-	sdArticle,
-	sdEPSingle,
-	sdFeaturing,
-	sdPart,
 }
 
 // Validate resolves every name-typed and pattern-typed field once, so a
