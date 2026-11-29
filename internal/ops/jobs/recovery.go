@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/glw907/dubplate/internal/id"
@@ -17,7 +16,7 @@ import (
 // found. A record this runner owns is judged by the jobs it tracks
 // instead of by its lease, which it holds itself.
 func (r *Runner) recoverJobs(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, writeWait)
+	ctx, cancel := writeContext(ctx)
 	defer cancel()
 	return r.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
 		owners, err := unfinishedOwners(ctx, tx)
@@ -38,9 +37,7 @@ func (r *Runner) recoverJobs(ctx context.Context) error {
 			if held {
 				continue
 			}
-			t := r.now().UnixMicro()
-			if _, err := tx.Exec(ctx, `UPDATE jobs SET state = 'interrupted', finished_at = ?, updated_at = ?
-WHERE owner_instance = ? AND state IN ('queued', 'running')`, t, t, owner); err != nil {
+			if err := r.interrupt(ctx, tx, "owner_instance", owner); err != nil {
 				return fmt.Errorf("mark jobs of %s interrupted: %w", owner, err)
 			}
 		}
@@ -54,15 +51,8 @@ func unfinishedOwners(ctx context.Context, tx *store.Tx) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read job owners: %w", err)
 	}
-	var owners []string
-	for rows.Next() {
-		var o string
-		if err := rows.Scan(&o); err != nil {
-			return nil, fmt.Errorf("read job owner: %w", err)
-		}
-		owners = append(owners, o)
-	}
-	if err := rows.Close(); err != nil {
+	owners, err := column[string](rows)
+	if err != nil {
 		return nil, fmt.Errorf("read job owners: %w", err)
 	}
 	return owners, nil
@@ -78,26 +68,44 @@ func (r *Runner) recoverOwn(ctx context.Context, tx *store.Tx) error {
 	if err != nil {
 		return fmt.Errorf("read own jobs: %w", err)
 	}
-	var ids []id.ID
-	for rows.Next() {
-		var jobID id.ID
-		if err := rows.Scan(&jobID); err != nil {
-			return errors.Join(fmt.Errorf("read own job: %w", err), rows.Close())
-		}
-		ids = append(ids, jobID)
-	}
-	if err := rows.Close(); err != nil {
+	ids, err := column[id.ID](rows)
+	if err != nil {
 		return fmt.Errorf("read own jobs: %w", err)
 	}
 	for _, jobID := range ids {
 		if r.tracked(jobID) {
 			continue
 		}
-		t := r.now().UnixMicro()
-		if _, err := tx.Exec(ctx, `UPDATE jobs SET state = 'interrupted', finished_at = ?, updated_at = ?
-WHERE id = ? AND state IN ('queued', 'running')`, t, t, jobID); err != nil {
+		if err := r.interrupt(ctx, tx, "id", jobID); err != nil {
 			return fmt.Errorf("mark job %s interrupted: %w", jobID, err)
 		}
 	}
 	return nil
+}
+
+// interrupt marks interrupted every queued or running record whose
+// column, a jobs column name, holds value.
+func (r *Runner) interrupt(ctx context.Context, tx *store.Tx, column string, value any) error {
+	t := r.now().UnixMicro()
+	_, err := tx.Exec(ctx, `UPDATE jobs SET state = 'interrupted', finished_at = ?, updated_at = ?
+WHERE `+column+` = ? AND state IN ('queued', 'running')`, t, t, value)
+	return err
+}
+
+// column scans rows' one column into a slice and closes rows. A scan
+// failure ends the scan, and Close, which reports the first error the
+// transaction recorded, returns it.
+func column[T any](rows *store.Rows) ([]T, error) {
+	var vals []T
+	for rows.Next() {
+		var v T
+		if rows.Scan(&v) != nil {
+			break
+		}
+		vals = append(vals, v)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	return vals, nil
 }

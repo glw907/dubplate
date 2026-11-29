@@ -55,6 +55,12 @@ func storeContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), writeWait)
 }
 
+// writeContext returns ctx bounded by [writeWait], for a store write a
+// caller's request makes.
+func writeContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, writeWait)
+}
+
 // newJob returns a job under a fresh record id, not yet recorded, for
 // the caller to give its body. Its context carries ctx's values but
 // never its cancellation, since the job outlives the call that starts
@@ -70,7 +76,7 @@ func newJob(ctx context.Context) *job {
 // DUBPLATE_JOB_RETENTION's value in force, read by the caller before
 // this call.
 func (r *Runner) insert(ctx context.Context, actor identity.Actor, kind string, retention time.Duration, j *job) error {
-	ctx, cancel := context.WithTimeout(ctx, writeWait)
+	ctx, cancel := writeContext(ctx)
 	defer cancel()
 	at := r.now().UnixMicro()
 	err := r.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
@@ -250,7 +256,7 @@ func (r *Runner) pollCancel(j *job, stop <-chan struct{}) {
 // requestCancel records a cancel of jobID's job: canceled outright when
 // queued, cancel_requested when running, and nothing when finished.
 func (r *Runner) requestCancel(ctx context.Context, jobID id.ID) error {
-	ctx, cancel := context.WithTimeout(ctx, writeWait)
+	ctx, cancel := writeContext(ctx)
 	defer cancel()
 	return r.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
 		var state string

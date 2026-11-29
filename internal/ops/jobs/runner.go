@@ -261,7 +261,7 @@ func (r *Runner) tracked(jobID id.ID) bool {
 // conflict answers a start whose kind lease is busy. It recovers first,
 // so a dead owner's record is interrupted rather than named.
 func (r *Runner) conflict(ctx context.Context, kind string) error {
-	ctx, cancel := context.WithTimeout(ctx, writeWait)
+	ctx, cancel := writeContext(ctx)
 	defer cancel()
 	if err := r.recoverJobs(ctx); err != nil {
 		return fmt.Errorf("start %s job: %w", kind, err)
