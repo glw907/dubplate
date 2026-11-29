@@ -201,12 +201,17 @@ func (s *submissions) reserveExtracted(ctx context.Context, sub id.ID, total int
 	return refused, nil
 }
 
+// collectionAllowlist reads a collection's admission_format_allowlist
+// by id.
+const collectionAllowlist = `SELECT admission_format_allowlist FROM collections WHERE id = ?`
+
 // effectiveAllowlist narrows bound, the formats the server admits, to
-// those collection coll admits when its admission_format_allowlist
-// names any: a collection may narrow the bound and never widen it.
-func effectiveAllowlist(ctx context.Context, tx *store.Tx, coll id.ID, bound []string) ([]string, error) {
+// those the collection row admits when its admission_format_allowlist
+// names any: a collection may narrow the bound and never widen it. row
+// is collectionAllowlist's result, from a transaction or the handle.
+func effectiveAllowlist(row interface{ Scan(...any) error }, bound []string) ([]string, error) {
 	var own sql.NullString
-	if err := tx.QueryRow(ctx, `SELECT admission_format_allowlist FROM collections WHERE id = ?`, coll).Scan(&own); err != nil {
+	if err := row.Scan(&own); err != nil {
 		return nil, fmt.Errorf("read collection allowlist: %w", err)
 	}
 	return narrow(own, bound), nil

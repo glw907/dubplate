@@ -182,7 +182,7 @@ func (s *submissions) create(ctx context.Context, uploader identity.UserID, n su
 			return err
 		}
 		policy := lim.policy
-		if policy.Allowlist, err = effectiveAllowlist(ctx, tx, coll, policy.Allowlist); err != nil {
+		if policy.Allowlist, err = effectiveAllowlist(tx.QueryRow(ctx, collectionAllowlist, coll), policy.Allowlist); err != nil {
 			return err
 		}
 		refusal, err := gate.CheckManifest(n.manifest, policy)

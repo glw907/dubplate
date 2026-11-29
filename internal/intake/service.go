@@ -318,12 +318,10 @@ func (r *reasonReader) read(ctx context.Context, code string) (reject.Reason, er
 		if err != nil {
 			return reject.Reason{}, fmt.Errorf("read intake limits: %w", err)
 		}
-		var own sql.NullString
-		if err := r.svc.subs.store.QueryRow(ctx, `SELECT admission_format_allowlist FROM collections WHERE id = ?`,
-			r.collection).Scan(&own); err != nil {
-			return reject.Reason{}, fmt.Errorf("read collection allowlist: %w", err)
+		r.allowlist, err = effectiveAllowlist(r.svc.subs.store.QueryRow(ctx, collectionAllowlist, r.collection), lim.policy.Allowlist)
+		if err != nil {
+			return reject.Reason{}, err
 		}
-		r.allowlist = narrow(own, lim.policy.Allowlist)
 	}
 	return reject.WithFormats(r.allowlist), nil
 }
