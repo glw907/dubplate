@@ -241,7 +241,7 @@ func (in *Intake) judgeFiles(ctx context.Context, sub checkingSubmission, p gate
 // in its own write, which judgeZIP reports as errWrongState.
 func (in *Intake) judgeZIP(ctx context.Context, sub checkingSubmission, lim limits) (verdict, error) {
 	archive := sub.files[0].id
-	walk, err := gate.WalkZIP(in.root, uploadName(archive), lim.policy, sub.unit == gate.UnitTrack)
+	walk, err := gate.WalkZIP(in.root, uploadName(archive), lim.policy, sub.unit)
 	if err != nil {
 		return zipFault(archive, err)
 	}

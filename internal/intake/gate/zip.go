@@ -47,8 +47,8 @@ type ZIPMember struct {
 
 // ZIPArchive is a staged ZIP whose central directory passed the walk.
 // Members and Total are what [ZIPArchive.Extract] will write; Extras are
-// the names a separate-tracks ZIP carried that are not audio, dropped with
-// a warning. It holds the archive open until Close.
+// the names a separate-tracks ZIP carried in no format the allowlist
+// admits, dropped with a warning. It holds the archive open until Close.
 type ZIPArchive struct {
 	Members []ZIPMember
 	Extras  [][]byte
@@ -63,12 +63,13 @@ type ZIPArchive struct {
 // archive/zip reads it, refuses a member the library could not store
 // (a symlink or other special file, a name [ValidPath] refuses, a directory
 // with content, a duplicate name) with unsafe_path, sums the members'
-// declared sizes against p.MaxAlbumBytes (too_large), and requires an audio
-// member (no_audio). A separate-tracks archive keeps its audio members only.
+// declared sizes against p.MaxAlbumBytes (too_large), and requires a
+// member in a format the allowlist admits (no_audio). A separate-tracks
+// archive keeps those members only.
 //
 // The refusals are *[ZIPError]; an archive archive/zip cannot open is
 // unpack_failed. A read error on the staged archive is returned as itself.
-func WalkZIP(root *os.Root, name string, p Policy, separateTracks bool) (*ZIPArchive, error) {
+func WalkZIP(root *os.Root, name string, p Policy, unit Unit) (*ZIPArchive, error) {
 	f, err := root.Open(name)
 	if err != nil {
 		return nil, fmt.Errorf("open staged archive: %w", err)
@@ -78,7 +79,7 @@ func WalkZIP(root *os.Root, name string, p Policy, separateTracks bool) (*ZIPArc
 		_ = f.Close()
 		return nil, fmt.Errorf("stat staged archive: %w", err)
 	}
-	w, err := walkZIP(f, fi.Size(), p, separateTracks)
+	w, err := walkZIP(f, fi.Size(), p, unit)
 	if err != nil {
 		_ = f.Close()
 		return nil, err
@@ -87,7 +88,7 @@ func WalkZIP(root *os.Root, name string, p Policy, separateTracks bool) (*ZIPArc
 	return w, nil
 }
 
-func walkZIP(ra io.ReaderAt, size int64, p Policy, separateTracks bool) (*ZIPArchive, error) {
+func walkZIP(ra io.ReaderAt, size int64, p Policy, unit Unit) (*ZIPArchive, error) {
 	src := &recordedReaderAt{r: ra}
 	if err := countDirectory(src, size, p.MaxFiles); err != nil {
 		return nil, err
@@ -109,7 +110,7 @@ func walkZIP(ra io.ReaderAt, size int64, p Policy, separateTracks bool) (*ZIPArc
 	w := &ZIPArchive{src: src}
 	seen := make(map[string]bool, len(zr.File))
 	var total uint64
-	var overflow, audio bool
+	var overflow, anyAllowed bool
 	for _, f := range zr.File {
 		name, isDir := strings.CutSuffix(f.Name, "/")
 		if !ValidPath([]byte(name)) || f.Mode().Type()&^fs.ModeDir != 0 {
@@ -126,12 +127,12 @@ func walkZIP(ra io.ReaderAt, size int64, p Policy, separateTracks bool) (*ZIPArc
 		}
 		seen[f.Name] = true
 
-		_, isAudio := p.admitted(extension(name))
-		if separateTracks && !isAudio {
+		_, allowed := p.admitted(extension(name))
+		if unit == UnitTrack && !allowed {
 			w.Extras = append(w.Extras, []byte(f.Name))
 			continue
 		}
-		audio = audio || isAudio
+		anyAllowed = anyAllowed || allowed
 		if f.UncompressedSize64 > math.MaxInt64-total {
 			overflow = true
 		} else {
@@ -142,7 +143,7 @@ func walkZIP(ra io.ReaderAt, size int64, p Policy, separateTracks bool) (*ZIPArc
 	if overflow || int64(total) > p.MaxAlbumBytes {
 		return nil, &ZIPError{Reason: reject.Of(reject.TooLarge)}
 	}
-	if !audio {
+	if !anyAllowed {
 		return nil, &ZIPError{Reason: reject.Of(reject.NoAudio)}
 	}
 	w.Total = int64(total)

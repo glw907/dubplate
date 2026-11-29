@@ -29,23 +29,23 @@ func FuzzWalkZIP(f *testing.F) {
 	f.Add(newZIPFixture(f).bytes())
 	p := zipPolicy()
 	f.Fuzz(func(t *testing.T, data []byte) {
-		for _, tracks := range []bool{false, true} {
-			_, w, err := walkStaged(t, data, p, tracks)
+		for _, unit := range []Unit{UnitAlbum, UnitTrack} {
+			_, w, err := walkStaged(t, data, p, unit)
 			if err != nil {
 				continue
 			}
 			var sum int64
 			for _, m := range w.Members {
 				if !ValidPath(m.Path) || !filepath.IsLocal(string(m.Path)) {
-					t.Errorf("separateTracks=%v: kept member %q, a path ValidPath or filepath.IsLocal refuses", tracks, m.Path)
+					t.Errorf("unit %s: kept member %q, a path ValidPath or filepath.IsLocal refuses", unit, m.Path)
 				}
 				sum += m.Size
 			}
 			if w.Total != sum {
-				t.Errorf("separateTracks=%v: Total = %d, want the members' sum %d", tracks, w.Total, sum)
+				t.Errorf("unit %s: Total = %d, want the members' sum %d", unit, w.Total, sum)
 			}
 			if w.Total > p.MaxAlbumBytes {
-				t.Errorf("separateTracks=%v: Total = %d, over the policy's cap %d", tracks, w.Total, p.MaxAlbumBytes)
+				t.Errorf("unit %s: Total = %d, over the policy's cap %d", unit, w.Total, p.MaxAlbumBytes)
 			}
 		}
 	})
