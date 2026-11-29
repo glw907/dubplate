@@ -126,16 +126,18 @@ type Config struct {
 	LibraryRoot string
 	StateDir    string
 	SiteName    string
-	// AdminAddress is DUBPLATE_ADMIN_EMAIL in the login-address normal
-	// form [identity.NormalizeAddress] returns, the form the roster
-	// keys members by. Adopters compare it and never display it.
-	AdminAddress string
 
 	// IdentitySource is the Name of the identity source the selector
 	// selected. It is empty when the registry declares no source, and
 	// when the selector names none of the declared ones, which Load
 	// reports as an error rather than resolving.
 	IdentitySource string
+
+	// adminAddress is DUBPLATE_ADMIN_EMAIL in the login-address normal
+	// form [identity.NormalizeAddress] returns, the form the roster
+	// keys members by. Load refuses an address that does not normalize;
+	// no caller reads the value yet.
+	adminAddress string
 
 	// integrations holds every integration class's resolved state,
 	// keyed by class Name. It is populated for every class Load reads
@@ -403,7 +405,7 @@ func Load(environ []string, reg *Registry) (*Config, error) {
 		LibraryRoot:  w.require(libraryRootKey),
 		StateDir:     w.require(StateDirKey),
 		SiteName:     w.requireSiteName(siteNameKey),
-		AdminAddress: w.requireAddress(AdminEmailKey),
+		adminAddress: w.requireAddress(AdminEmailKey),
 		integrations: make(map[string]integrationResolution, len(reg.integrationClasses)),
 	}
 

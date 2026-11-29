@@ -44,8 +44,8 @@ func TestLoad_ContractTable(t *testing.T) {
 				if cfg.SiteName != "Test Family" {
 					t.Errorf("SiteName = %q, want Test Family", cfg.SiteName)
 				}
-				if cfg.AdminAddress != "admin@example.org" {
-					t.Errorf("AdminAddress = %q, want admin@example.org", cfg.AdminAddress)
+				if cfg.adminAddress != "admin@example.org" {
+					t.Errorf("AdminAddress = %q, want admin@example.org", cfg.adminAddress)
 				}
 			},
 		},
@@ -84,8 +84,8 @@ func TestLoad_ContractTable(t *testing.T) {
 				"DUBPLATE_ADMIN_EMAIL=Geoff <GEOFF@X.ORG>"),
 			wantErr: false,
 			check: func(t *testing.T, cfg *Config) {
-				if cfg.AdminAddress != "geoff@x.org" {
-					t.Errorf("AdminAddress = %q, want geoff@x.org", cfg.AdminAddress)
+				if cfg.adminAddress != "geoff@x.org" {
+					t.Errorf("AdminAddress = %q, want geoff@x.org", cfg.adminAddress)
 				}
 			},
 		},
@@ -1130,8 +1130,8 @@ func TestLoad_AdminAddress(t *testing.T) {
 			}), "DUBPLATE_ADMIN_EMAIL="+tt.value)
 			cfg, err := Load(environ, NewRegistry())
 			if tt.ok {
-				if err != nil || cfg.AdminAddress != tt.want {
-					t.Errorf("Load AdminAddress = %q, %v, want %q", cfg.AdminAddress, err, tt.want)
+				if err != nil || cfg.adminAddress != tt.want {
+					t.Errorf("Load AdminAddress = %q, %v, want %q", cfg.adminAddress, err, tt.want)
 				}
 				return
 			}
