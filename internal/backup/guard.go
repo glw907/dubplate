@@ -2,45 +2,10 @@ package backup
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"syscall"
 
 	"github.com/glw907/dubplate/internal/store"
 )
-
-// resolveRoot resolves every symlink in root and returns the directory
-// it names. filepath.WalkDir does not follow a symlinked root while
-// rclone does, so the count guard and the sync must both read the
-// resolved path. A relative root is refused: it would resolve against
-// the process's working directory, a restore's record takes only an
-// absolute root, and rclone reads a root beginning with "-" as a flag.
-func resolveRoot(root string) (string, error) {
-	if root == "" {
-		return "", fail(codeLibraryMissing, "no library root is configured")
-	}
-	if !filepath.IsAbs(root) {
-		return "", fail(codeLibraryInvalid, "library root %s is not an absolute path", root)
-	}
-	resolved, err := filepath.EvalSymlinks(root)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
-		return "", fail(codeLibraryMissing, "library root %s does not exist", root)
-	}
-	if err != nil {
-		return "", fail(codeLibraryUnreadable, "resolve library root %s: %v", root, err)
-	}
-	info, err := os.Stat(resolved)
-	if err != nil {
-		return "", fail(codeLibraryUnreadable, "stat library root %s: %v", resolved, err)
-	}
-	if !info.IsDir() {
-		return "", fail(codeLibraryMissing, "library root %s is not a directory", resolved)
-	}
-	return resolved, nil
-}
 
 // guardLibrary runs the guards on the resolved root against h's
 // catalog, and returns the --max-delete bound the sync takes. fraction
@@ -57,22 +22,6 @@ func guardLibrary(ctx context.Context, h *store.Handle, root string, fraction fl
 		return 0, fail(codeLibraryUnreadable, "read library root %s: %v", root, err)
 	}
 	return guard(root, files, tracks, fraction)
-}
-
-// countFiles counts the regular files under root. Directories,
-// symlinks, and every other kind of entry count for nothing.
-func countFiles(root string) (int, error) {
-	n := 0
-	err := filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.Type().IsRegular() {
-			n++
-		}
-		return nil
-	})
-	return n, err
 }
 
 // guard decides whether a tree holding files regular files may be

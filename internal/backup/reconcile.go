@@ -2,12 +2,14 @@ package backup
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -119,6 +121,52 @@ func Reconciler(libraryRoot string) func(ctx context.Context, h *store.Handle, s
 // fullReport is the report file's bytes: head, then every entry of r.
 func fullReport(head string, r *report) []byte {
 	return append([]byte(head), r.render(math.MaxInt)...)
+}
+
+// reportOf reconciles h against the library root in names, or fallback
+// when in names none, and returns the report head with the
+// reconciliation. A restore's own report and the report a serve writes
+// when it finishes a restore are both built here, so they cannot differ.
+func reportOf(ctx context.Context, h *store.Handle, stamp string, in store.RestoreIntent, fallback string) (string, *report, error) {
+	root := cmp.Or(in.LibraryRoot, fallback)
+	rep, err := reconcile(ctx, h, root)
+	if err != nil {
+		return "", nil, err
+	}
+	var displaced string
+	if in.LibraryRoot != "" {
+		if displaced, err = displacedLine(displacedPath(root, stamp)); err != nil {
+			return "", nil, err
+		}
+	}
+	return reportHead(stamp, in, displaced), rep, nil
+}
+
+// reportHead is the head every restore's report carries: the stamp, the
+// source, and displaced, the displaced-files line or "".
+func reportHead(stamp string, in store.RestoreIntent, displaced string) string {
+	return "restore " + stamp + "\nsource: " + sourceLine(in) + "\n" + displaced
+}
+
+// sourceLine names the source in names.
+func sourceLine(in store.RestoreIntent) string {
+	if in.Snapshot != "" {
+		return "snapshot " + in.Snapshot + " on " + in.Remote
+	}
+	return "file " + in.File
+}
+
+// displacedLine names the displaced directory p and how many files it
+// holds, or is "" when the copy displaced nothing and p is gone.
+func displacedLine(p string) (string, error) {
+	if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	n, err := countFiles(p)
+	if err != nil {
+		return "", fmt.Errorf("restore: count the displaced files: %w", err)
+	}
+	return fmt.Sprintf("displaced local files: %s holds %d\n", p, n), nil
 }
 
 // trackPaths returns the path of every track's file relative to the
