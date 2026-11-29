@@ -80,10 +80,10 @@ func AlbumSearchFor(items []matcher.ItemFields, tun matcher.Tunables) AlbumSearc
 // (autotag/match.py:451-455). consensus is MostCommonTags' second return
 // value; the likely artist is likelies.Artist, which MostCommonTags may
 // already have overwritten with the album artist while leaving
-// consensus["artist"] computed from the raw per-item values
+// consensus.Artist computed from the raw per-item values
 // (util/__init__.py:842-844).
-func vaLikely(likelies matcher.Likelies, consensus map[string]bool, items []matcher.ItemFields) bool {
-	if !consensus["artist"] || matcher.IsVariousArtistsName(likelies.Artist) {
+func vaLikely(likelies matcher.Likelies, consensus matcher.Consensus, items []matcher.ItemFields) bool {
+	if !consensus.Artist || matcher.IsVariousArtistsName(likelies.Artist) {
 		return true
 	}
 	return slices.ContainsFunc(items, func(i matcher.ItemFields) bool { return i.Comp })

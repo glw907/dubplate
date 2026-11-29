@@ -152,35 +152,35 @@ func TestVALikelyTakesEachDisjunctAlone(t *testing.T) {
 	tests := []struct {
 		name      string
 		likelies  matcher.Likelies
-		consensus map[string]bool
+		consensus matcher.Consensus
 		items     []matcher.ItemFields
 		want      bool
 	}{
 		{
 			name:      "no artist consensus",
 			likelies:  matcher.Likelies{Artist: "Northline"},
-			consensus: map[string]bool{"artist": false},
+			consensus: matcher.Consensus{Artist: false},
 			items:     plain,
 			want:      true,
 		},
 		{
 			name:      "the likely artist names a various-artists placeholder",
 			likelies:  matcher.Likelies{Artist: "Unknown"},
-			consensus: map[string]bool{"artist": true},
+			consensus: matcher.Consensus{Artist: true},
 			items:     plain,
 			want:      true,
 		},
 		{
 			name:      "one item carries the comp flag",
 			likelies:  matcher.Likelies{Artist: "Northline"},
-			consensus: map[string]bool{"artist": true},
+			consensus: matcher.Consensus{Artist: true},
 			items:     compFlagged,
 			want:      true,
 		},
 		{
 			name:      "no disjunct holds",
 			likelies:  matcher.Likelies{Artist: "Northline"},
-			consensus: map[string]bool{"artist": true},
+			consensus: matcher.Consensus{Artist: true},
 			items:     plain,
 			want:      false,
 		},

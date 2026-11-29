@@ -59,7 +59,7 @@ func Album(ctx context.Context, src *musicbrainz.Client, items []matcher.ItemFie
 	// match_by_id (match.py:252-266): fires only on a unanimous
 	// mb_albumid consensus, and beets logs neither early branch
 	// because internal/engine has no logger.
-	if likelies.MBAlbumID != "" && consensus["mb_albumid"] {
+	if likelies.MBAlbumID != "" && consensus.MBAlbumID {
 		if err := lookupAndAdd(ctx, src, cands, tun, items, likelies.MBAlbumID, evalDate); err != nil {
 			return nil, err
 		}
