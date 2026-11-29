@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -24,16 +23,16 @@ import (
 // no worker holds to a worker. A check that commits nothing, on a store
 // fault, waits for the next wake, which the sweep sends every interval.
 func (in *Intake) work(ctx context.Context) {
-	jobs := make(chan []byte)
+	jobs := make(chan id.ID)
 	var mu sync.Mutex
-	held := make(map[string]bool)
+	held := make(map[id.ID]bool)
 	var workers sync.WaitGroup
 	for range in.cfg.Settings.checkWorkers {
 		workers.Go(func() {
-			for id := range jobs {
-				in.check(ctx, id)
+			for sub := range jobs {
+				in.check(ctx, sub)
 				mu.Lock()
-				delete(held, string(id))
+				delete(held, sub)
 				mu.Unlock()
 			}
 		})
@@ -42,20 +41,20 @@ func (in *Intake) work(ctx context.Context) {
 	defer close(jobs)
 
 	for {
-		ids, err := in.queue(ctx)
+		subs, err := in.queue(ctx)
 		if err != nil && ctx.Err() == nil {
 			in.cfg.Log.Error("intake: read the check queue", "error", err)
 		}
-		for _, id := range ids {
+		for _, sub := range subs {
 			mu.Lock()
-			busy := held[string(id)]
-			held[string(id)] = true
+			busy := held[sub]
+			held[sub] = true
 			mu.Unlock()
 			if busy {
 				continue
 			}
 			select {
-			case jobs <- id:
+			case jobs <- sub:
 			case <-ctx.Done():
 				return
 			}
@@ -69,23 +68,23 @@ func (in *Intake) work(ctx context.Context) {
 }
 
 // queue lists the checking submissions, longest waiting first.
-func (in *Intake) queue(ctx context.Context) ([][]byte, error) {
-	return store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) ([]byte, error) {
-		var id []byte
-		return id, rows.Scan(&id)
+func (in *Intake) queue(ctx context.Context) ([]id.ID, error) {
+	return store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (id.ID, error) {
+		var sub id.ID
+		return sub, rows.Scan(&sub)
 	}, `SELECT id FROM submissions WHERE state = ? ORDER BY updated_at, id`, stateChecking)
 }
 
-// check runs the gate over checking submission id and commits its
+// check runs the gate over checking submission sub and commits its
 // verdict, then removes the bytes the verdict leaves outside the staged
 // set. A check that could not run commits check_unfinished, keeping the
 // staged bytes and the reservation. A cancelled ctx commits nothing:
 // the submission stays checking with its bytes and reservation for the
 // next start, so a deploy never asks a member to retry. A store fault
 // commits nothing either, and the next wake tries again.
-func (in *Intake) check(ctx context.Context, id []byte) {
-	log := in.cfg.Log.With("submission", hex.EncodeToString(id))
-	v, err := in.judgeContained(ctx, id, log)
+func (in *Intake) check(ctx context.Context, sub id.ID) {
+	log := in.cfg.Log.With("submission", sub.String())
+	v, err := in.judgeContained(ctx, sub, log)
 	if ctx.Err() != nil {
 		return
 	}
@@ -95,7 +94,7 @@ func (in *Intake) check(ctx context.Context, id []byte) {
 		// writer; the bytes it left are cleanup's.
 	case errors.Is(err, gate.ErrCouldNotRun):
 		log.Warn("intake: a check could not run", "error", err)
-		if err := in.unfinish(ctx, id); err != nil {
+		if err := in.unfinish(ctx, sub); err != nil {
 			log.Error("intake: record a check that could not run", "error", err)
 		}
 		return
@@ -103,12 +102,12 @@ func (in *Intake) check(ctx context.Context, id []byte) {
 		log.Error("intake: a check could not read the store", "error", err)
 		return
 	default:
-		if err := in.subs.commitVerdict(ctx, id, v); err != nil && !errors.Is(err, errWrongState) {
+		if err := in.subs.commitVerdict(ctx, sub, v); err != nil && !errors.Is(err, errWrongState) {
 			log.Error("intake: commit a verdict", "error", err)
 			return
 		}
 	}
-	if err := in.cleanSubmission(ctx, id); err != nil {
+	if err := in.cleanSubmission(ctx, sub); err != nil {
 		log.Error("intake: clean up after a verdict", "error", err)
 	}
 }
@@ -117,40 +116,40 @@ func (in *Intake) check(ctx context.Context, id []byte) {
 // member's bytes, turned into [gate.ErrCouldNotRun]. The panic would
 // otherwise end the process, and the startup pass would queue the same
 // submission to end it again.
-func (in *Intake) judgeContained(ctx context.Context, id []byte, log *slog.Logger) (v verdict, err error) {
+func (in *Intake) judgeContained(ctx context.Context, sub id.ID, log *slog.Logger) (v verdict, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			log.Error("intake: a check panicked", "panic", r, "stack", string(debug.Stack()))
 			v, err = verdict{}, fmt.Errorf("%w: panic: %v", gate.ErrCouldNotRun, r)
 		}
 	}()
-	return in.judge(ctx, id)
+	return in.judge(ctx, sub)
 }
 
-// unfinish moves checking submission id to check_unfinished, keeping
+// unfinish moves checking submission sub to check_unfinished, keeping
 // its staged bytes and its reservation. An archive's extracted members
 // are scratch until a verdict, so they go first: the retry extracts
 // again.
-func (in *Intake) unfinish(ctx context.Context, id []byte) error {
-	if err := in.root.RemoveAll(extractDir(id)); err != nil {
+func (in *Intake) unfinish(ctx context.Context, sub id.ID) error {
+	if err := in.root.RemoveAll(extractDir(sub)); err != nil {
 		return fmt.Errorf("remove extracted members: %w", err)
 	}
-	return in.subs.commitVerdict(ctx, id, verdict{to: stateCheckUnfinished, reason: string(reject.CouldNotCheck)})
+	return in.subs.commitVerdict(ctx, sub, verdict{to: stateCheckUnfinished, reason: string(reject.CouldNotCheck)})
 }
 
-// extractDir is where submission id's archive extracts, under staging.
-func extractDir(id []byte) string {
-	return path.Join("submissions", hex.EncodeToString(id), "x")
+// extractDir is where submission sub's archive extracts, under staging.
+func extractDir(sub id.ID) string {
+	return path.Join("submissions", sub.String(), "x")
 }
 
 // uploadName is a tus upload's data file under staging.
-func uploadName(file []byte) string {
-	return path.Join("tus", hex.EncodeToString(file))
+func uploadName(file id.ID) string {
+	return path.Join("tus", file.String())
 }
 
 // checkingSubmission is a checking submission as its check reads it.
 type checkingSubmission struct {
-	id        []byte
+	id        id.ID
 	unit      gate.Unit
 	container gate.Container
 	// allowlist is the collection's admission_format_allowlist.
@@ -159,16 +158,17 @@ type checkingSubmission struct {
 }
 
 type checkedFile struct {
-	id, path []byte
-	role     string
+	id   id.ID
+	path []byte
+	role string
 }
 
-// judge reads checking submission id and runs the gate over its staged
-// bytes. An error wrapping [gate.ErrCouldNotRun] is the server failing,
-// errWrongState says the submission is not checking, and any other
-// error is a store fault.
-func (in *Intake) judge(ctx context.Context, id []byte) (verdict, error) {
-	sub, err := in.readChecking(ctx, id)
+// judge reads checking submission subID and runs the gate over its
+// staged bytes. An error wrapping [gate.ErrCouldNotRun] is the server
+// failing, errWrongState says the submission is not checking, and any
+// other error is a store fault.
+func (in *Intake) judge(ctx context.Context, subID id.ID) (verdict, error) {
+	sub, err := in.readChecking(ctx, subID)
 	if err != nil {
 		return verdict{}, err
 	}
@@ -183,15 +183,15 @@ func (in *Intake) judge(ctx context.Context, id []byte) (verdict, error) {
 	return in.judgeFiles(ctx, sub, lim.policy)
 }
 
-// readChecking reads submission id and its files, in path order, while
-// it is checking, and returns errWrongState when it is not.
-func (in *Intake) readChecking(ctx context.Context, id []byte) (checkingSubmission, error) {
-	sub := checkingSubmission{id: id}
+// readChecking reads submission subID and its files, in path order,
+// while it is checking, and returns errWrongState when it is not.
+func (in *Intake) readChecking(ctx context.Context, subID id.ID) (checkingSubmission, error) {
+	sub := checkingSubmission{id: subID}
 	err := in.cfg.Store.QueryRow(ctx, `SELECT s.verdict_unit, s.container, c.admission_format_allowlist
 		FROM submissions s JOIN collections c ON c.id = s.collection_id WHERE s.id = ? AND s.state = ?`,
-		id, stateChecking).Scan(&sub.unit, &sub.container, &sub.allowlist)
+		subID, stateChecking).Scan(&sub.unit, &sub.container, &sub.allowlist)
 	if errors.Is(err, sql.ErrNoRows) {
-		return checkingSubmission{}, fmt.Errorf("%w: %x is not checking", errWrongState, id)
+		return checkingSubmission{}, fmt.Errorf("%w: %s is not checking", errWrongState, subID)
 	}
 	if err != nil {
 		return checkingSubmission{}, fmt.Errorf("read submission: %w", err)
@@ -199,7 +199,7 @@ func (in *Intake) readChecking(ctx context.Context, id []byte) (checkingSubmissi
 	sub.files, err = store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (checkedFile, error) {
 		var f checkedFile
 		return f, rows.Scan(&f.id, &f.path, &f.role)
-	}, `SELECT id, rel_path, role FROM submission_files WHERE submission_id = ? ORDER BY rel_path`, id)
+	}, `SELECT id, rel_path, role FROM submission_files WHERE submission_id = ? ORDER BY rel_path`, subID)
 	if err != nil {
 		return checkingSubmission{}, fmt.Errorf("read submission files: %w", err)
 	}
@@ -256,12 +256,11 @@ func (in *Intake) judgeZIP(ctx context.Context, sub checkingSubmission, lim limi
 	}
 
 	dir := extractDir(sub.id)
-	ids := make([][]byte, len(walk.Members))
+	ids := make([]id.ID, len(walk.Members))
 	names := make([]string, len(walk.Members))
 	for i := range walk.Members {
-		minted := id.New()
-		ids[i] = minted[:]
-		names[i] = minted.String()
+		ids[i] = id.New()
+		names[i] = ids[i].String()
 	}
 	if err := walk.Extract(ctx, in.root, dir, names); err != nil {
 		return zipFault(archive, err)
@@ -295,7 +294,7 @@ func (in *Intake) judgeZIP(ctx context.Context, sub checkingSubmission, lim limi
 // zipFault turns an error from the archive's walk or extraction into a
 // verdict when it is the archive's fault, recorded on the submission and
 // on its archive, and otherwise into the server's failure to run.
-func zipFault(archive []byte, err error) (verdict, error) {
+func zipFault(archive id.ID, err error) (verdict, error) {
 	var refusal *gate.ZIPRefusal
 	if !errors.As(err, &refusal) {
 		return verdict{}, fmt.Errorf("%w: %w", gate.ErrCouldNotRun, err)

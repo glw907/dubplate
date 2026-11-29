@@ -3,7 +3,6 @@ package intake
 import (
 	"context"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -50,7 +49,7 @@ func (in *Intake) clean(ctx context.Context, window time.Duration) (int, error) 
 		if err != nil || file.IsZero() {
 			continue
 		}
-		goes, known, err := in.uploadGoes(ctx, file[:])
+		goes, known, err := in.uploadGoes(ctx, file)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -79,7 +78,7 @@ func (in *Intake) clean(ctx context.Context, window time.Duration) (int, error) 
 		if err != nil || submission.IsZero() {
 			continue
 		}
-		n, err := in.cleanExtraction(ctx, submission[:])
+		n, err := in.cleanExtraction(ctx, submission)
 		if err != nil {
 			errs = append(errs, err)
 		}
@@ -112,20 +111,20 @@ func (in *Intake) stagedUploads() (map[string]time.Time, error) {
 	return uploads, nil
 }
 
-// uploadGoes reports whether the closed list takes upload id's tus
+// uploadGoes reports whether the closed list takes upload file's tus
 // files, and whether any row names it.
-func (in *Intake) uploadGoes(ctx context.Context, id []byte) (goes, known bool, err error) {
+func (in *Intake) uploadGoes(ctx context.Context, file id.ID) (goes, known bool, err error) {
 	var st state
 	var unit gate.Unit
 	var role string
 	var failed bool
 	err = in.cfg.Store.QueryRow(ctx, `SELECT s.state, s.verdict_unit, f.role, f.verdict IS NOT NULL
-		FROM submission_files f JOIN submissions s ON s.id = f.submission_id WHERE f.id = ?`, id).Scan(&st, &unit, &role, &failed)
+		FROM submission_files f JOIN submissions s ON s.id = f.submission_id WHERE f.id = ?`, file).Scan(&st, &unit, &role, &failed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, false, nil
 	}
 	if err != nil {
-		return false, false, fmt.Errorf("read upload %x: %w", id, err)
+		return false, false, fmt.Errorf("read upload %s: %w", file, err)
 	}
 	switch {
 	case st.terminal():
@@ -161,20 +160,20 @@ func (in *Intake) removeUpload(ctx context.Context, name string) (bool, error) {
 	return true, nil
 }
 
-// cleanExtraction removes what the closed list takes of submission id's
-// directory under submissions/: all of it when no row names the
+// cleanExtraction removes what the closed list takes of submission
+// sub's directory under submissions/: all of it when no row names the
 // submission or the submission is terminal, and the failing members of
 // an accepted separate-tracks archive. It returns how many directories
 // and members it removed.
-func (in *Intake) cleanExtraction(ctx context.Context, id []byte) (int, error) {
+func (in *Intake) cleanExtraction(ctx context.Context, sub id.ID) (int, error) {
 	var st state
 	var unit gate.Unit
-	err := in.cfg.Store.QueryRow(ctx, `SELECT state, verdict_unit FROM submissions WHERE id = ?`, id).Scan(&st, &unit)
+	err := in.cfg.Store.QueryRow(ctx, `SELECT state, verdict_unit FROM submissions WHERE id = ?`, sub).Scan(&st, &unit)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return 0, fmt.Errorf("read submission %x: %w", id, err)
+		return 0, fmt.Errorf("read submission %s: %w", sub, err)
 	}
 	if err != nil || st.terminal() {
-		if err := in.root.RemoveAll(path.Join("submissions", hex.EncodeToString(id))); err != nil {
+		if err := in.root.RemoveAll(path.Join("submissions", sub.String())); err != nil {
 			return 0, fmt.Errorf("remove extraction: %w", err)
 		}
 		return 1, nil
@@ -183,16 +182,16 @@ func (in *Intake) cleanExtraction(ctx context.Context, id []byte) (int, error) {
 		return 0, nil
 	}
 
-	failing, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) ([]byte, error) {
-		var member []byte
+	failing, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (id.ID, error) {
+		var member id.ID
 		return member, rows.Scan(&member)
-	}, `SELECT id FROM submission_files WHERE submission_id = ? AND role != 'archive' AND verdict IS NOT NULL`, id)
+	}, `SELECT id FROM submission_files WHERE submission_id = ? AND role != 'archive' AND verdict IS NOT NULL`, sub)
 	if err != nil {
 		return 0, fmt.Errorf("read failing members: %w", err)
 	}
 	removed := 0
 	for _, member := range failing {
-		err := in.root.Remove(path.Join(extractDir(id), hex.EncodeToString(member)))
+		err := in.root.Remove(path.Join(extractDir(sub), member.String()))
 		switch {
 		case err == nil:
 			removed++
@@ -203,14 +202,14 @@ func (in *Intake) cleanExtraction(ctx context.Context, id []byte) (int, error) {
 	return removed, nil
 }
 
-// cleanSubmission removes what the closed list takes of submission id's
+// cleanSubmission removes what the closed list takes of submission sub's
 // bytes, at once after its verdict rather than at the next sweep.
-func (in *Intake) cleanSubmission(ctx context.Context, id []byte) error {
-	uploads, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) ([]byte, error) {
-		var file []byte
+func (in *Intake) cleanSubmission(ctx context.Context, sub id.ID) error {
+	uploads, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (id.ID, error) {
+		var file id.ID
 		return file, rows.Scan(&file)
 	}, `SELECT f.id FROM submission_files f JOIN submissions s ON s.id = f.submission_id
-		WHERE s.id = ? AND (s.container = 'files' OR f.role = 'archive')`, id)
+		WHERE s.id = ? AND (s.container = 'files' OR f.role = 'archive')`, sub)
 	if err != nil {
 		return fmt.Errorf("read uploads: %w", err)
 	}
@@ -222,10 +221,10 @@ func (in *Intake) cleanSubmission(ctx context.Context, id []byte) error {
 		if !goes {
 			continue
 		}
-		if _, err := in.removeUpload(ctx, hex.EncodeToString(file)); err != nil {
+		if _, err := in.removeUpload(ctx, file.String()); err != nil {
 			return err
 		}
 	}
-	_, err = in.cleanExtraction(ctx, id)
+	_, err = in.cleanExtraction(ctx, sub)
 	return err
 }

@@ -18,7 +18,7 @@ import (
 func key(n int, b byte) []byte { return bytes.Repeat([]byte{b}, n) }
 
 // lastReason is the reason on a submission's latest event.
-func lastReason(t *testing.T, h *store.Handle, id []byte) string {
+func lastReason(t *testing.T, h *store.Handle, id id.ID) string {
 	t.Helper()
 	var reason *string
 	if err := h.QueryRow(deadline(t), `SELECT reason FROM submission_events WHERE submission_id = ?
@@ -33,7 +33,7 @@ func lastReason(t *testing.T, h *store.Handle, id []byte) string {
 
 // fileVerdicts maps each of a submission's file paths to its stored
 // verdict, "" for a pass.
-func fileVerdicts(t *testing.T, h *store.Handle, id []byte) map[string]string {
+func fileVerdicts(t *testing.T, h *store.Handle, id id.ID) map[string]string {
 	t.Helper()
 	rows, err := h.Query(deadline(t), `SELECT rel_path, coalesce(verdict, '') FROM submission_files WHERE submission_id = ?`, id)
 	if err != nil {
@@ -205,11 +205,11 @@ func TestVerdictWritesMembersAndOnlyLowersTheReservation(t *testing.T) {
 		to:       stateMatching,
 		albumKey: key(32, 7),
 		members: []memberVerdict{
-			{id: audioID[:], path: []byte("CD1/01 \xff.flac"), size: 25, result: gate.FileResult{
+			{id: audioID, path: []byte("CD1/01 \xff.flac"), size: 25, result: gate.FileResult{
 				SampleRate: 44100, BitsPerSample: 16, Channels: 2, Samples: 441000,
 				AudioKey: key(16, 9), FileHash: key(32, 8), Disc: 1, Track: 1,
 			}},
-			{id: extraID[:], path: []byte("scan.jpg"), size: 5},
+			{id: extraID, path: []byte("scan.jpg"), size: 5},
 		},
 		warnings: []gate.FileReason{
 			{Reason: reject.Of(reject.NoCoverArt)},

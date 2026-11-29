@@ -146,7 +146,7 @@ func (m *tusMount) checkCreate(hook handler.HookEvent) (handler.HTTPResponse, ha
 func (m *tusMount) receive(hook handler.HookEvent) (handler.HTTPResponse, error) {
 	file, err := id.Parse(hook.Upload.ID)
 	if err == nil {
-		err = m.subs.receive(hook.Context, file[:])
+		err = m.subs.receive(hook.Context, file)
 	}
 	switch {
 	case errors.Is(err, errWrongState):

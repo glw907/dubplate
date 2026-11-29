@@ -59,9 +59,9 @@ func (s *Service) CreateSubmission(ctx context.Context, actor identity.Actor, re
 		return ops.CreateSubmissionResponse{}, createError(err)
 	}
 
-	resp := ops.CreateSubmissionResponse{SubmissionID: id.ID(c.id), Files: make([]ops.CreatedFile, 0, len(c.files))}
+	resp := ops.CreateSubmissionResponse{SubmissionID: c.id, Files: make([]ops.CreatedFile, 0, len(c.files))}
 	for _, f := range c.files {
-		resp.Files = append(resp.Files, ops.CreatedFile{Path: f.path, FileID: id.ID(f.id)})
+		resp.Files = append(resp.Files, ops.CreatedFile{Path: f.path, FileID: f.id})
 	}
 	return resp, nil
 }
@@ -159,11 +159,11 @@ func (s *Service) CancelSubmission(ctx context.Context, actor identity.Actor, re
 // act runs one of the uploader's actions on submission sub and answers
 // the submission as it stands afterwards.
 func (s *Service) act(ctx context.Context, uploader identity.UserID, sub id.ID,
-	action func(ctx context.Context, uploader identity.UserID, id []byte) error) (ops.GetSubmissionResponse, error) {
+	action func(ctx context.Context, uploader identity.UserID, sub id.ID) error) (ops.GetSubmissionResponse, error) {
 	if err := namesSubmission(sub); err != nil {
 		return ops.GetSubmissionResponse{}, err
 	}
-	if err := action(ctx, uploader, sub[:]); err != nil {
+	if err := action(ctx, uploader, sub); err != nil {
 		return ops.GetSubmissionResponse{}, actionError(err)
 	}
 	return s.status(ctx, uploader, sub)
@@ -199,7 +199,7 @@ func namesSubmission(sub id.ID) error {
 // reads as one that does not exist.
 func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.ID) (ops.GetSubmissionResponse, error) {
 	var out ops.GetSubmissionResponse
-	var coll []byte
+	var coll id.ID
 	var createdAt, updatedAt int64
 	err := s.subs.store.QueryRow(ctx, `SELECT state, verdict_unit, container, source, collection_id, created_at, updated_at
 		FROM submissions WHERE id = ? AND user_id = ?`, sub, uploader).
@@ -299,7 +299,7 @@ type storedWarning struct {
 // allowlist, read the first time one is rendered.
 type reasonReader struct {
 	svc        *Service
-	collection []byte
+	collection id.ID
 	allowlist  []string
 }
 

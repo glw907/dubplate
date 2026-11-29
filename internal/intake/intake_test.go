@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/intake/gate"
 	"github.com/glw907/dubplate/internal/store"
@@ -141,10 +142,10 @@ func (f *intakeFixture) path(name string) string {
 	return filepath.Join(f.staging, filepath.FromSlash(name))
 }
 
-func tusOf(id []byte) string { return "tus/" + hex.EncodeToString(id) }
+func tusOf(id id.ID) string { return "tus/" + hex.EncodeToString(id[:]) }
 
-func xOf(submission, member []byte) string {
-	return "submissions/" + hex.EncodeToString(submission) + "/x/" + hex.EncodeToString(member)
+func xOf(submission, member id.ID) string {
+	return "submissions/" + hex.EncodeToString(submission[:]) + "/x/" + hex.EncodeToString(member[:])
 }
 
 // write puts data at name under staging, creating its directory.
@@ -183,10 +184,10 @@ func (f *intakeFixture) exists(t *testing.T, name string) bool {
 
 // stageUpload writes data as file's tus upload: its data file and the
 // .info tusd keeps beside it.
-func (f *intakeFixture) stageUpload(t *testing.T, file []byte, data []byte) {
+func (f *intakeFixture) stageUpload(t *testing.T, file id.ID, data []byte) {
 	t.Helper()
 	f.write(t, tusOf(file), data)
-	f.write(t, tusOf(file)+".info", fmt.Appendf(nil, `{"ID":%q,"Size":%d,"MetaData":{}}`, hex.EncodeToString(file), len(data)))
+	f.write(t, tusOf(file)+".info", fmt.Appendf(nil, `{"ID":%q,"Size":%d,"MetaData":{}}`, hex.EncodeToString(file[:]), len(data)))
 }
 
 // albumOf is a loose-files album manifest of one file per data, named
@@ -242,7 +243,7 @@ func twoTrackZIP(t *testing.T) []byte {
 
 // await polls until submission id leaves every state in passing, and
 // returns the state it reached.
-func (f *intakeFixture) await(t *testing.T, id []byte, passing ...string) string {
+func (f *intakeFixture) await(t *testing.T, id id.ID, passing ...string) string {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for {
@@ -258,7 +259,7 @@ func (f *intakeFixture) await(t *testing.T, id []byte, passing ...string) string
 }
 
 // reservedBytes is a submission's reservation.
-func reservedBytes(t *testing.T, h *store.Handle, id []byte) int64 {
+func reservedBytes(t *testing.T, h *store.Handle, id id.ID) int64 {
 	t.Helper()
 	var n int64
 	if err := h.QueryRow(deadline(t), `SELECT reserved_bytes FROM submissions WHERE id = ?`, id).Scan(&n); err != nil {
@@ -268,7 +269,7 @@ func reservedBytes(t *testing.T, h *store.Handle, id []byte) int64 {
 }
 
 // albumKeyOf is a submission's album key, nil when unset.
-func albumKeyOf(t *testing.T, h *store.Handle, id []byte) []byte {
+func albumKeyOf(t *testing.T, h *store.Handle, id id.ID) []byte {
 	t.Helper()
 	var key []byte
 	if err := h.QueryRow(deadline(t), `SELECT album_key FROM submissions WHERE id = ?`, id).Scan(&key); err != nil {
@@ -279,16 +280,17 @@ func albumKeyOf(t *testing.T, h *store.Handle, id []byte) []byte {
 
 // members are an archive's extracted rows, keyed by member path, each
 // with its verdict ("" for a pass).
-func membersOf(t *testing.T, h *store.Handle, id []byte) map[string][]byte {
+func membersOf(t *testing.T, h *store.Handle, sub id.ID) map[string]id.ID {
 	t.Helper()
-	rows, err := h.Query(deadline(t), `SELECT rel_path, id FROM submission_files WHERE submission_id = ? AND role != 'archive'`, id)
+	rows, err := h.Query(deadline(t), `SELECT rel_path, id FROM submission_files WHERE submission_id = ? AND role != 'archive'`, sub)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = rows.Close() }()
-	out := map[string][]byte{}
+	out := map[string]id.ID{}
 	for rows.Next() {
-		var path, fid []byte
+		var path []byte
+		var fid id.ID
 		if err := rows.Scan(&path, &fid); err != nil {
 			t.Fatal(err)
 		}
@@ -301,7 +303,7 @@ func membersOf(t *testing.T, h *store.Handle, id []byte) map[string][]byte {
 }
 
 // lastEvent is a submission's latest event kind and reason.
-func lastEvent(t *testing.T, h *store.Handle, id []byte) (kind, reason string) {
+func lastEvent(t *testing.T, h *store.Handle, id id.ID) (kind, reason string) {
 	t.Helper()
 	var r *string
 	err := h.QueryRow(deadline(t), `SELECT kind, reason FROM submission_events WHERE submission_id = ? ORDER BY seq DESC LIMIT 1`, id).Scan(&kind, &r)
@@ -396,7 +398,7 @@ func (f *intakeFixture) entries(t *testing.T, dir string) int {
 
 // failedFiles maps each file of a submission that holds a verdict to
 // its code.
-func failedFiles(t *testing.T, h *store.Handle, id []byte) map[string]string {
+func failedFiles(t *testing.T, h *store.Handle, id id.ID) map[string]string {
 	t.Helper()
 	got := fileVerdicts(t, h, id)
 	maps.DeleteFunc(got, func(_, code string) bool { return code == "" })
@@ -409,13 +411,13 @@ func memberUseOf(t *testing.T, h *store.Handle, uploader identity.UserID) (int64
 	var use int64
 	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		use, err = memberUse(ctx, tx, uploader, nil)
+		use, err = memberUse(ctx, tx, uploader, id.ID{})
 		return err
 	})
 	return use, err
 }
 
 // eventKinds joins a submission's event kinds for a failure message.
-func eventKinds(t *testing.T, h *store.Handle, id []byte) string {
+func eventKinds(t *testing.T, h *store.Handle, id id.ID) string {
 	return strings.Join(eventsOf(t, h, id), ",")
 }

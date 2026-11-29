@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/intake/gate"
 	"github.com/glw907/dubplate/internal/reject"
@@ -87,7 +88,8 @@ func TestCreateWritesTheSubmission(t *testing.T) {
 	}
 	c := mustCreate(t, s, uploader, n, testLimits())
 
-	var gotUploader, coll []byte
+	var gotUploader []byte
+	var coll id.ID
 	var unit, container, st, source, note, url string
 	var declared, reserved, createdAt, updatedAt int64
 	err := h.QueryRow(deadline(t), `SELECT user_id, collection_id, verdict_unit, container, state, source,
@@ -127,18 +129,19 @@ func TestCreateWritesTheSubmission(t *testing.T) {
 	}
 	var files []file
 	for rows.Next() {
-		var id, path []byte
+		var fileID id.ID
+		var path []byte
 		var f file
 		var received *int64
-		if err := rows.Scan(&id, &path, &f.size, &f.role, &received); err != nil {
+		if err := rows.Scan(&fileID, &path, &f.size, &f.role, &received); err != nil {
 			t.Fatal(err)
 		}
 		if received != nil {
 			t.Errorf("%s received at create", path)
 		}
 		i := slices.IndexFunc(c.files, func(cf createdFile) bool { return cf.path == string(path) })
-		if i < 0 || !bytes.Equal(c.files[i].id, id) {
-			t.Errorf("%s: row id %x is not the id create returned", path, id)
+		if i < 0 || c.files[i].id != fileID {
+			t.Errorf("%s: row id %x is not the id create returned", path, fileID[:])
 		}
 		f.path = string(path)
 		files = append(files, f)
@@ -160,7 +163,7 @@ func TestCreateWritesTheSubmission(t *testing.T) {
 	// server's.
 	second := mustCreate(t, s, other, album(5), testLimits())
 	trk := mustCreate(t, s, other, zipOf(gate.UnitTrack, 9), testLimits())
-	var secondColl, trackColl []byte
+	var secondColl, trackColl id.ID
 	var role string
 	if err := h.QueryRow(deadline(t), `SELECT collection_id FROM submissions WHERE id = ?`, second.id).Scan(&secondColl); err != nil {
 		t.Fatal(err)
@@ -169,7 +172,7 @@ func TestCreateWritesTheSubmission(t *testing.T) {
 		JOIN submission_files f ON f.submission_id = s.id WHERE s.id = ?`, trk.id).Scan(&trackColl, &role); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(secondColl, coll) {
+	if secondColl != coll {
 		t.Error("a second album made a second collection")
 	}
 	if got := readCollection(t, h, trackColl); got.name != "Unlisted music" || role != "archive" {
@@ -537,7 +540,7 @@ func TestUseCountsOpenSubmissions(t *testing.T) {
 	var use int64
 	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		use, err = memberUse(ctx, tx, m, nil)
+		use, err = memberUse(ctx, tx, m, id.ID{})
 		return err
 	})
 	if err != nil {
@@ -566,7 +569,7 @@ func zipChecking(t *testing.T, s *submissions, m identity.UserID, unit gate.Unit
 	return c
 }
 
-func reservedOf(t *testing.T, h *store.Handle, id []byte) int64 {
+func reservedOf(t *testing.T, h *store.Handle, id id.ID) int64 {
 	t.Helper()
 	var n int64
 	if err := h.QueryRow(deadline(t), `SELECT reserved_bytes FROM submissions WHERE id = ?`, id).Scan(&n); err != nil {

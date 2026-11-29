@@ -186,7 +186,7 @@ func TestCheckFaultsAreNotVerdicts(t *testing.T) {
 			reserved := reservedBytes(t, f.h, c.id)
 
 			if tc.duringDecode {
-				xDir := "submissions/" + hex.EncodeToString(c.id) + "/x"
+				xDir := "submissions/" + hex.EncodeToString(c.id[:]) + "/x"
 				ctx := newPauseWhen(func() bool { return f.entries(t, xDir) == 2 })
 				done := make(chan struct{})
 				go func() { defer close(done); f.in.check(ctx, c.id) }()
@@ -212,7 +212,7 @@ func TestCheckFaultsAreNotVerdicts(t *testing.T) {
 				if !bytes.Equal(f.read(t, tusOf(c.files[0].id)), archive) {
 					t.Error("the archive is not kept whole")
 				}
-				if f.exists(t, "submissions/"+hex.EncodeToString(c.id)+"/x") {
+				if f.exists(t, "submissions/"+hex.EncodeToString(c.id[:])+"/x") {
 					t.Error("x/ outlived a check that could not run")
 				}
 				if got := membersOf(t, f.h, c.id); len(got) != 0 {
@@ -240,9 +240,9 @@ func TestCheckFaultsAreNotVerdicts(t *testing.T) {
 
 // extractedAs is the server-minted id the member holding track's bytes
 // extracted to in c's x/.
-func extractedAs(t *testing.T, f *intakeFixture, c createdSubmission, track []byte) []byte {
+func extractedAs(t *testing.T, f *intakeFixture, c createdSubmission, track []byte) id.ID {
 	t.Helper()
-	dir := "submissions/" + hex.EncodeToString(c.id) + "/x"
+	dir := "submissions/" + hex.EncodeToString(c.id[:]) + "/x"
 	list, err := os.ReadDir(f.path(dir))
 	if err != nil {
 		t.Fatal(err)
@@ -253,11 +253,11 @@ func extractedAs(t *testing.T, f *intakeFixture, c createdSubmission, track []by
 			t.Fatalf("x/ holds %q, not a minted id", e.Name())
 		}
 		if bytes.Equal(f.read(t, dir+"/"+e.Name()), track) {
-			return minted[:]
+			return minted
 		}
 	}
 	t.Fatal("no extracted member holds the track")
-	return nil
+	return id.ID{}
 }
 
 // extractedTotal is the two-track album's members' size: the reservation
@@ -384,7 +384,7 @@ func TestWorkersCheckEveryQueuedSubmission(t *testing.T) {
 	f := newIntakeFixture(t)
 	f.in.cfg.Settings.checkWorkers = 4
 	m := member(t, f.h)
-	var ids [][]byte
+	var ids []id.ID
 	for range 6 {
 		tracks := twoTrackAlbum(t)
 		ids = append(ids, f.checkingWith(t, m, albumOf(tracks...), tracks...).id)

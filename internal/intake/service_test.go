@@ -419,7 +419,7 @@ func TestServiceAnotherMembersIdIsAnUnknownId(t *testing.T) {
 		})
 	}
 
-	if got := stateOf(t, h, bosID[:]); got != "uploading" {
+	if got := stateOf(t, h, bosID); got != "uploading" {
 		t.Errorf("another member's submission is %q after the refused cancel, want uploading", got)
 	}
 	if _, err := seam.GetSubmission(ctx, actor, ops.GetSubmissionRequest{SubmissionID: annsID}); err != nil {
@@ -499,11 +499,11 @@ func TestServiceGetRendersEveryReasonAsItsWording(t *testing.T) {
 	uploader := member(t, h)
 	req := albumRequest(3)
 	resp := mustCreateVia(t, seam, uploader, req)
-	if err := seam.subs.receive(deadline(t), resp.Files[0].FileID[:]); err != nil {
+	if err := seam.subs.receive(deadline(t), resp.Files[0].FileID); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range resp.Files[1:] {
-		if err := seam.subs.receive(deadline(t), f.FileID[:]); err != nil {
+		if err := seam.subs.receive(deadline(t), f.FileID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -512,7 +512,7 @@ func TestServiceGetRendersEveryReasonAsItsWording(t *testing.T) {
 		{Path: []byte("scan.jpg"), Reason: reject.Of(reject.ExtrasDropped)},
 	}}
 	for i, f := range resp.Files {
-		fv := fileVerdict{id: f.FileID[:]}
+		fv := fileVerdict{id: f.FileID}
 		switch i {
 		case 0:
 			fv.result.Code = reject.Corrupt
@@ -521,7 +521,7 @@ func TestServiceGetRendersEveryReasonAsItsWording(t *testing.T) {
 		}
 		v.files = append(v.files, fv)
 	}
-	if err := seam.subs.commitVerdict(deadline(t), resp.SubmissionID[:], v); err != nil {
+	if err := seam.subs.commitVerdict(deadline(t), resp.SubmissionID, v); err != nil {
 		t.Fatal(err)
 	}
 
@@ -589,12 +589,12 @@ func TestServiceBadExtensionNamesTheEffectiveAllowlist(t *testing.T) {
 		return l, nil
 	}
 	resp := mustCreateVia(t, seam, uploader, albumRequest(1))
-	if err := seam.subs.receive(deadline(t), resp.Files[0].FileID[:]); err != nil {
+	if err := seam.subs.receive(deadline(t), resp.Files[0].FileID); err != nil {
 		t.Fatal(err)
 	}
-	v := verdict{to: stateRejected, files: []fileVerdict{{id: resp.Files[0].FileID[:]}}}
+	v := verdict{to: stateRejected, files: []fileVerdict{{id: resp.Files[0].FileID}}}
 	v.files[0].result.Code = reject.BadExtension
-	if err := seam.subs.commitVerdict(deadline(t), resp.SubmissionID[:], v); err != nil {
+	if err := seam.subs.commitVerdict(deadline(t), resp.SubmissionID, v); err != nil {
 		t.Fatal(err)
 	}
 

@@ -8,9 +8,11 @@ import (
 	"slices"
 	"sync"
 	"testing"
+
+	"github.com/glw907/dubplate/internal/id"
 )
 
-func receivedAt(t *testing.T, s *submissions, fileID []byte) *int64 {
+func receivedAt(t *testing.T, s *submissions, fileID id.ID) *int64 {
 	t.Helper()
 	var at *int64
 	if err := s.store.QueryRow(deadline(t), `SELECT received_at FROM submission_files WHERE id = ?`, fileID).Scan(&at); err != nil {
@@ -73,13 +75,13 @@ func TestReceiveSyncsBeforeItCommits(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range c.files {
-		name := filepath.Join(tus, hex.EncodeToString(f.id))
+		name := filepath.Join(tus, hex.EncodeToString(f.id[:]))
 		if err := os.WriteFile(name, []byte("audio"), 0o640); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// The second file's .info is not yet on disk, so its sync fails.
-	if err := os.WriteFile(filepath.Join(tus, hex.EncodeToString(c.files[0].id)+".info"), []byte("{}"), 0o640); err != nil {
+	if err := os.WriteFile(filepath.Join(tus, hex.EncodeToString(c.files[0].id[:])+".info"), []byte("{}"), 0o640); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.receive(deadline(t), c.files[0].id); err != nil {
@@ -93,7 +95,7 @@ func TestReceiveSyncsBeforeItCommits(t *testing.T) {
 		t.Fatalf("a failed sync committed: received_at %v, state %q", at, stateOf(t, h, c.id))
 	}
 
-	if err := os.WriteFile(filepath.Join(tus, hex.EncodeToString(c.files[1].id)+".info"), []byte("{}"), 0o640); err != nil {
+	if err := os.WriteFile(filepath.Join(tus, hex.EncodeToString(c.files[1].id[:])+".info"), []byte("{}"), 0o640); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.receive(deadline(t), c.files[1].id); err != nil {
@@ -163,7 +165,7 @@ func TestReceiveAfterCancel(t *testing.T) {
 	if got := eventsOf(t, h, c.id); !slices.Equal(got, []string{"uploading", "cancelled"}) {
 		t.Errorf("events = %q, want uploading then cancelled", got)
 	}
-	if err := s.receive(deadline(t), []byte("0123456789abcdef")); !errors.Is(err, errNotFound) {
+	if err := s.receive(deadline(t), id.ID([]byte("0123456789abcdef"))); !errors.Is(err, errNotFound) {
 		t.Errorf("unknown file: error = %v, want errNotFound", err)
 	}
 	assertStatesMatchEvents(t, h)

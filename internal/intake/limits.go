@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/intake/gate"
 	"github.com/glw907/dubplate/internal/reject"
@@ -82,19 +83,20 @@ func checkCreate(ctx context.Context, tx *store.Tx, uploader identity.UserID, to
 	if uploading >= sessions {
 		return &limitError{code: reject.TooManySessions}
 	}
-	return checkSpace(ctx, tx, uploader, nil, total, lim, free)
+	return checkSpace(ctx, tx, uploader, id.ID{}, total, lim, free)
 }
 
 // checkSpace runs the space limits over tx for total more bytes reserved
 // by uploader: the member's quota, the group's, and the floor. except is
 // a submission whose own reservation total replaces, left out of every
-// sum; nil leaves none out.
-func checkSpace(ctx context.Context, tx *store.Tx, uploader identity.UserID, except []byte, total int64, lim limits, free freeRead) error {
+// sum; the zero id leaves none out.
+func checkSpace(ctx context.Context, tx *store.Tx, uploader identity.UserID, except id.ID, total int64, lim limits, free freeRead) error {
 	var quota sql.NullInt64
 	err := tx.QueryRow(ctx, `SELECT quota_bytes FROM member_overrides WHERE user_id = ?`, uploader).Scan(&quota)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("read member quota: %w", err)
 	}
+	skip := nullID(except)
 	if quota.Valid {
 		use, err := memberUse(ctx, tx, uploader, except)
 		if err != nil {
@@ -108,7 +110,7 @@ func checkSpace(ctx context.Context, tx *store.Tx, uploader identity.UserID, exc
 	if lim.groupQuotaBytes > 0 {
 		var group int64
 		err := tx.QueryRow(ctx, `SELECT physical_total_bytes + coalesce((SELECT sum(reserved_bytes) FROM submissions
-			WHERE `+openSubmission+` AND id IS NOT ?), 0) FROM group_quota`, except).Scan(&group)
+			WHERE `+openSubmission+` AND id IS NOT ?), 0) FROM group_quota`, skip).Scan(&group)
 		if err != nil {
 			return fmt.Errorf("read group use: %w", err)
 		}
@@ -130,7 +132,7 @@ func checkSpace(ctx context.Context, tx *store.Tx, uploader identity.UserID, exc
 				WHERE f.submission_id = s.id AND f.received_at IS NOT NULL), 0)
 			WHEN s.state = 'checking' AND s.container = 'zip' THEN s.reserved_bytes
 			ELSE 0 END), 0)
-		FROM submissions s WHERE s.id IS NOT ?`, except).Scan(&unwritten)
+		FROM submissions s WHERE s.id IS NOT ?`, skip).Scan(&unwritten)
 	if err != nil {
 		return fmt.Errorf("read unwritten bytes: %w", err)
 	}
@@ -143,11 +145,11 @@ func checkSpace(ctx context.Context, tx *store.Tx, uploader identity.UserID, exc
 
 // memberUse is what counts against uploader's quota: their charged bytes
 // plus every open submission's reservation, less except's.
-func memberUse(ctx context.Context, tx *store.Tx, uploader identity.UserID, except []byte) (int64, error) {
+func memberUse(ctx context.Context, tx *store.Tx, uploader identity.UserID, except id.ID) (int64, error) {
 	var use int64
 	err := tx.QueryRow(ctx, `SELECT coalesce((SELECT charged_bytes FROM member_quota WHERE user_id = ?1), 0)
 		+ coalesce((SELECT sum(reserved_bytes) FROM submissions
-			WHERE user_id = ?1 AND `+openSubmission+` AND id IS NOT ?2), 0)`, uploader, except).Scan(&use)
+			WHERE user_id = ?1 AND `+openSubmission+` AND id IS NOT ?2), 0)`, uploader, nullID(except)).Scan(&use)
 	if err != nil {
 		return 0, fmt.Errorf("read member use: %w", err)
 	}
@@ -160,13 +162,13 @@ func memberUse(ctx context.Context, tx *store.Tx, uploader identity.UserID, exce
 // rejects the submission in the same Update and returns its code; a
 // failed free-space read is gate.ErrCouldNotRun, which leaves the
 // submission for check_unfinished with its archive kept.
-func (s *submissions) reserveExtracted(ctx context.Context, id []byte, total int64, lim limits) (reject.Code, error) {
+func (s *submissions) reserveExtracted(ctx context.Context, sub id.ID, total int64, lim limits) (reject.Code, error) {
 	free := s.readFree()
 	var refused reject.Code
 	err := s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 		var uploader identity.UserID
 		var current state
-		err := tx.QueryRow(ctx, `SELECT user_id, state FROM submissions WHERE id = ?`, id).Scan(&uploader, &current)
+		err := tx.QueryRow(ctx, `SELECT user_id, state FROM submissions WHERE id = ?`, sub).Scan(&uploader, &current)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errNotFound
 		}
@@ -177,11 +179,11 @@ func (s *submissions) reserveExtracted(ctx context.Context, id []byte, total int
 			return fmt.Errorf("%w: reserving for a %s submission", errWrongState, current)
 		}
 
-		err = checkSpace(ctx, tx, uploader, id, total, lim, free)
+		err = checkSpace(ctx, tx, uploader, sub, total, lim, free)
 		var lr *limitError
 		switch {
 		case err == nil:
-			if _, err := tx.Exec(ctx, `UPDATE submissions SET reserved_bytes = ?, updated_at = ? WHERE id = ?`, total, at, id); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE submissions SET reserved_bytes = ?, updated_at = ? WHERE id = ?`, total, at, sub); err != nil {
 				return fmt.Errorf("write extracted reservation: %w", err)
 			}
 			return nil
@@ -189,7 +191,7 @@ func (s *submissions) reserveExtracted(ctx context.Context, id []byte, total int
 			return fmt.Errorf("%w: %w", gate.ErrCouldNotRun, lr.err)
 		case errors.As(err, &lr):
 			refused = lr.code
-			return move(ctx, tx, id, at, stateRejected, string(lr.code), stateChecking)
+			return move(ctx, tx, sub, at, stateRejected, string(lr.code), stateChecking)
 		}
 		return err
 	})
@@ -202,7 +204,7 @@ func (s *submissions) reserveExtracted(ctx context.Context, id []byte, total int
 // effectiveAllowlist narrows bound, the formats the server admits, to
 // those collection coll admits when its admission_format_allowlist
 // names any: a collection may narrow the bound and never widen it.
-func effectiveAllowlist(ctx context.Context, tx *store.Tx, coll []byte, bound []string) ([]string, error) {
+func effectiveAllowlist(ctx context.Context, tx *store.Tx, coll id.ID, bound []string) ([]string, error) {
 	var own sql.NullString
 	if err := tx.QueryRow(ctx, `SELECT admission_format_allowlist FROM collections WHERE id = ?`, coll).Scan(&own); err != nil {
 		return nil, fmt.Errorf("read collection allowlist: %w", err)

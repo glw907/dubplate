@@ -3,13 +3,13 @@ package intake
 import (
 	"context"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -28,12 +28,12 @@ const receiptWait = 30 * time.Second
 // the write that says they exist. The client that sent the last byte
 // may drop at once, so receive runs on a context its cancellation does
 // not reach.
-func (s *submissions) receive(ctx context.Context, fileID []byte) error {
+func (s *submissions) receive(ctx context.Context, fileID id.ID) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), receiptWait)
 	defer cancel()
 
 	tus := filepath.Join(s.staging, "tus")
-	data := filepath.Join(tus, hex.EncodeToString(fileID))
+	data := filepath.Join(tus, fileID.String())
 	for _, path := range []string{data, data + ".info", tus} {
 		if err := s.sync(path); err != nil {
 			return fmt.Errorf("sync received upload: %w", err)
@@ -42,13 +42,13 @@ func (s *submissions) receive(ctx context.Context, fileID []byte) error {
 
 	moved := false
 	err := s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		var submission []byte
+		var submission id.ID
 		var received sql.NullInt64
 		var current state
 		err := tx.QueryRow(ctx, `SELECT f.submission_id, f.received_at, s.state FROM submission_files f
 			JOIN submissions s ON s.id = f.submission_id WHERE f.id = ?`, fileID).Scan(&submission, &received, &current)
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("%w: no file %x", errNotFound, fileID)
+			return fmt.Errorf("%w: no file %s", errNotFound, fileID)
 		}
 		if err != nil {
 			return fmt.Errorf("read submission file: %w", err)
@@ -57,7 +57,7 @@ func (s *submissions) receive(ctx context.Context, fileID []byte) error {
 			return nil
 		}
 		if current != stateUploading {
-			return fmt.Errorf("%w: file %x finished in a %s submission", errWrongState, fileID, current)
+			return fmt.Errorf("%w: file %s finished in a %s submission", errWrongState, fileID, current)
 		}
 
 		if _, err := tx.Exec(ctx, `UPDATE submission_files SET received_at = ? WHERE id = ?`, at, fileID); err != nil {

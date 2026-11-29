@@ -34,14 +34,14 @@ type verdict struct {
 
 // fileVerdict is the gate's result for one of the submission's rows.
 type fileVerdict struct {
-	id     []byte
+	id     id.ID
 	result gate.FileResult
 }
 
 // memberVerdict is the gate's result for one extracted ZIP member, which
 // gets its row only now: id is the server-minted name it extracted to.
 type memberVerdict struct {
-	id     []byte
+	id     id.ID
 	path   []byte
 	size   int64
 	result gate.FileResult
@@ -52,7 +52,7 @@ type memberVerdict struct {
 // move, and, when the submission goes on, the reservation trued down to
 // the files it keeps. A submission that left checking meanwhile fails
 // the move, and none of it lands.
-func (s *submissions) commitVerdict(ctx context.Context, sub []byte, v verdict) error {
+func (s *submissions) commitVerdict(ctx context.Context, sub id.ID, v verdict) error {
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 		for _, f := range v.files {
 			if err := writeResult(ctx, tx, sub, f.id, f.result); err != nil {
@@ -89,7 +89,7 @@ func (s *submissions) commitVerdict(ctx context.Context, sub []byte, v verdict) 
 
 // writeMembers inserts each extracted member's row of submission sub,
 // then stores its result.
-func writeMembers(ctx context.Context, tx *store.Tx, sub []byte, members []memberVerdict) error {
+func writeMembers(ctx context.Context, tx *store.Tx, sub id.ID, members []memberVerdict) error {
 	for _, m := range members {
 		role := "extra"
 		if gate.IsAudio(string(m.path)) {
@@ -106,7 +106,7 @@ func writeMembers(ctx context.Context, tx *store.Tx, sub []byte, members []membe
 	return nil
 }
 
-func writeWarnings(ctx context.Context, tx *store.Tx, sub []byte, at int64, warnings []gate.FileReason) error {
+func writeWarnings(ctx context.Context, tx *store.Tx, sub id.ID, at int64, warnings []gate.FileReason) error {
 	for _, w := range warnings {
 		if _, err := tx.Exec(ctx, `INSERT INTO submission_warnings (id, submission_id, code, subject, at)
 			VALUES (?, ?, ?, ?, ?)`, id.New(), sub, string(w.Reason.Code), blob(w.Path), at); err != nil {
@@ -119,7 +119,7 @@ func writeWarnings(ctx context.Context, tx *store.Tx, sub []byte, at int64, warn
 // trueUpReservation lowers submission sub's reservation to the bytes of
 // the files it keeps: every file but the archive that no verdict refused.
 // It never raises the reservation.
-func trueUpReservation(ctx context.Context, tx *store.Tx, sub []byte) error {
+func trueUpReservation(ctx context.Context, tx *store.Tx, sub id.ID) error {
 	_, err := tx.Exec(ctx, `UPDATE submissions SET reserved_bytes = min(reserved_bytes,
 		(SELECT coalesce(sum(size), 0) FROM submission_files
 			WHERE submission_id = ?1 AND role != 'archive' AND verdict IS NULL)) WHERE id = ?1`, sub)
@@ -131,7 +131,7 @@ func trueUpReservation(ctx context.Context, tx *store.Tx, sub []byte) error {
 
 // writeResult stores what the gate learned of one file. A zero field is
 // one the gate stopped before reaching, stored NULL.
-func writeResult(ctx context.Context, tx *store.Tx, submission, file []byte, r gate.FileResult) error {
+func writeResult(ctx context.Context, tx *store.Tx, submission, file id.ID, r gate.FileResult) error {
 	_, err := tx.Exec(ctx, `UPDATE submission_files SET verdict = ?, sample_rate = ?, bits_per_sample = ?, channels = ?,
 		samples = ?, audio_key = ?, header_md5 = ?, file_hash = ?, disc = ?, track = ?
 		WHERE id = ? AND submission_id = ?`,
@@ -144,7 +144,7 @@ func writeResult(ctx context.Context, tx *store.Tx, submission, file []byte, r g
 	return nil
 }
 
-// accept refuses duplicates in submission id's target collection as it
+// accept refuses duplicates in submission sub's target collection as it
 // moves to accepted, and returns the state it ends in with that event's
 // reason. It reads and writes through the caller's transaction, the one
 // that writes the move, so of two twins the second to commit is refused.
@@ -154,10 +154,10 @@ func writeResult(ctx context.Context, tx *store.Tx, submission, file []byte, r g
 // submission gets already_in_library, the others go on, and a
 // submission left with no passing track is rejected. Duplicates in
 // other collections are allowed.
-func accept(ctx context.Context, tx *store.Tx, id []byte) (state, string, error) {
-	var coll []byte
+func accept(ctx context.Context, tx *store.Tx, sub id.ID) (state, string, error) {
+	var coll id.ID
 	var unit gate.Unit
-	if err := tx.QueryRow(ctx, `SELECT collection_id, verdict_unit FROM submissions WHERE id = ?`, id).Scan(&coll, &unit); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT collection_id, verdict_unit FROM submissions WHERE id = ?`, sub).Scan(&coll, &unit); err != nil {
 		return "", "", fmt.Errorf("read submission: %w", err)
 	}
 	duplicate := string(reject.AlreadyInLibrary)
@@ -166,7 +166,7 @@ func accept(ctx context.Context, tx *store.Tx, id []byte) (state, string, error)
 		var twins int
 		err := tx.QueryRow(ctx, `SELECT count(*) FROM submissions s JOIN submissions twin
 			ON twin.collection_id = s.collection_id AND twin.album_key = s.album_key
-			WHERE s.id = ? AND twin.id != s.id AND twin.state = ?`, id, stateAccepted).Scan(&twins)
+			WHERE s.id = ? AND twin.id != s.id AND twin.state = ?`, sub, stateAccepted).Scan(&twins)
 		if err != nil {
 			return "", "", fmt.Errorf("find a twin album: %w", err)
 		}
@@ -180,13 +180,13 @@ func accept(ctx context.Context, tx *store.Tx, id []byte) (state, string, error)
 		WHERE submission_id = ?2 AND role = 'audio' AND verdict IS NULL AND audio_key IN (
 			SELECT f.audio_key FROM submission_files f JOIN submissions s ON s.id = f.submission_id
 			WHERE s.collection_id = ?3 AND s.state = ?4 AND s.id != ?2 AND f.role = 'audio' AND f.verdict IS NULL)`,
-		duplicate, id, coll, stateAccepted)
+		duplicate, sub, coll, stateAccepted)
 	if err != nil {
 		return "", "", fmt.Errorf("refuse twin tracks: %w", err)
 	}
 	var kept int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM submission_files WHERE submission_id = ? AND role = 'audio' AND verdict IS NULL`,
-		id).Scan(&kept); err != nil {
+		sub).Scan(&kept); err != nil {
 		return "", "", fmt.Errorf("count kept tracks: %w", err)
 	}
 	if kept == 0 {

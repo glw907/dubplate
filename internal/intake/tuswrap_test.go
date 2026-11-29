@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 )
 
@@ -239,7 +240,7 @@ func TestTusMemberCannotReachAnothersUpload(t *testing.T) {
 	f.startUpload(t, a, ca, 6, []byte("aaa"))
 	f.startUpload(t, b, cb, 6, []byte("bbb"))
 
-	unknown := f.do(t, patchRequest(b, bytes.Repeat([]byte{0xab}, 16), 0, []byte("x")))
+	unknown := f.do(t, patchRequest(b, id.ID(bytes.Repeat([]byte{0xab}, 16)), 0, []byte("x")))
 	assertRefusal(t, "unknown id", unknown, http.StatusNotFound, "ERR_UPLOAD_NOT_FOUND")
 
 	theirs := ca.files[0].id
@@ -321,7 +322,7 @@ func TestTusPathShapes(t *testing.T) {
 	theirs := mustCreate(t, f.s, other, album(4), testLimits())
 	f.startUpload(t, m, mine, 4, []byte("ab"))
 	f.startUpload(t, other, theirs, 4, []byte("xy"))
-	own, oth := hex.EncodeToString(mine.files[0].id), hex.EncodeToString(theirs.files[0].id)
+	own, oth := hex.EncodeToString(mine.files[0].id[:]), hex.EncodeToString(theirs.files[0].id[:])
 	base := tusPrefix + "/tus/"
 
 	for _, path := range []string{base + own + "/", base + "/" + own} {
@@ -338,7 +339,7 @@ func TestTusPathShapes(t *testing.T) {
 		base + oth + "/",
 		base + own + "x",
 	} {
-		for _, req := range []tusRequest{headRequest(m, path), patchRequest(m, nil, 2, []byte("zz"))} {
+		for _, req := range []tusRequest{headRequest(m, path), patchRequest(m, id.ID{}, 2, []byte("zz"))} {
 			req.path = path
 			reply := f.do(t, req)
 			if reply.status != http.StatusNotFound || !refusedBeforeTusd(reply) {

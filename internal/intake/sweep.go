@@ -3,12 +3,12 @@ package intake
 import (
 	"context"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -71,7 +71,7 @@ func (in *Intake) sweep(ctx context.Context) {
 func (in *Intake) expireIdle(ctx context.Context, window time.Duration) error {
 	cutoff := in.cfg.Now().Add(-window)
 	type idleFile struct {
-		submission, file []byte
+		submission, file id.ID
 	}
 	files, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (idleFile, error) {
 		var f idleFile
@@ -82,24 +82,23 @@ func (in *Intake) expireIdle(ctx context.Context, window time.Duration) error {
 		return fmt.Errorf("read idle uploads: %w", err)
 	}
 
-	var order [][]byte
-	written := map[string]bool{}
+	var order []id.ID
+	written := map[id.ID]bool{}
 	for _, f := range files {
-		key := string(f.submission)
-		if _, seen := written[key]; !seen {
+		if _, seen := written[f.submission]; !seen {
 			order = append(order, f.submission)
-			written[key] = false
+			written[f.submission] = false
 		}
 		if info, err := in.root.Stat(uploadName(f.file)); err == nil && !info.ModTime().Before(cutoff) {
-			written[key] = true
+			written[f.submission] = true
 		}
 	}
 	var errs []error
-	for _, id := range order {
-		if written[string(id)] {
+	for _, sub := range order {
+		if written[sub] {
 			continue
 		}
-		err := in.subs.expire(ctx, id, "idle past the resume window", stateUploading)
+		err := in.subs.expire(ctx, sub, "idle past the resume window", stateUploading)
 		if err != nil && !errors.Is(err, errWrongState) {
 			errs = append(errs, err)
 		}
@@ -110,16 +109,16 @@ func (in *Intake) expireIdle(ctx context.Context, window time.Duration) error {
 // expireHeld expires each check that could not run and has waited past
 // hold for a retry.
 func (in *Intake) expireHeld(ctx context.Context, hold time.Duration) error {
-	ids, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) ([]byte, error) {
-		var id []byte
-		return id, rows.Scan(&id)
+	subs, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (id.ID, error) {
+		var sub id.ID
+		return sub, rows.Scan(&sub)
 	}, `SELECT id FROM submissions WHERE state = ? AND updated_at < ?`, stateCheckUnfinished, in.cfg.Now().Add(-hold).UnixMicro())
 	if err != nil {
 		return fmt.Errorf("read held checks: %w", err)
 	}
 	var errs []error
-	for _, id := range ids {
-		err := in.subs.expire(ctx, id, "held past the hold", stateCheckUnfinished)
+	for _, sub := range subs {
+		err := in.subs.expire(ctx, sub, "held past the hold", stateCheckUnfinished)
 		if err != nil && !errors.Is(err, errWrongState) {
 			errs = append(errs, err)
 		}
@@ -132,9 +131,9 @@ func (in *Intake) expireHeld(ctx context.Context, hold time.Duration) error {
 // is the checking event that began it until the stall is recorded, so
 // the record survives a restart and is never repeated. The events land
 // in one Update, and markStalled returns the ids it marked.
-func (in *Intake) markStalled(ctx context.Context, after time.Duration) ([][]byte, error) {
+func (in *Intake) markStalled(ctx context.Context, after time.Duration) ([]id.ID, error) {
 	cutoff := in.cfg.Now().Add(-after).UnixMicro()
-	var marked [][]byte
+	var marked []id.ID
 	err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 		rows, err := tx.Query(ctx, `SELECT e.submission_id FROM submission_events e JOIN submissions s ON s.id = e.submission_id
 			WHERE s.state = ?1 AND e.kind = ?1 AND e.at < ?2
@@ -145,18 +144,18 @@ func (in *Intake) markStalled(ctx context.Context, after time.Duration) ([][]byt
 		}
 		marked = nil
 		for rows.Next() {
-			var id []byte
-			if err := rows.Scan(&id); err != nil {
+			var sub id.ID
+			if err := rows.Scan(&sub); err != nil {
 				_ = rows.Close()
 				return fmt.Errorf("read long check: %w", err)
 			}
-			marked = append(marked, id)
+			marked = append(marked, sub)
 		}
 		if err := rows.Close(); err != nil {
 			return fmt.Errorf("read long checks: %w", err)
 		}
-		for _, id := range marked {
-			if err := appendEvent(ctx, tx, id, at, eventStalled, ""); err != nil {
+		for _, sub := range marked {
+			if err := appendEvent(ctx, tx, sub, at, eventStalled, ""); err != nil {
 				return err
 			}
 		}
@@ -173,7 +172,7 @@ func (in *Intake) markStalled(ctx context.Context, after time.Duration) ([][]byt
 // write, so no writer waits on the mail server, on a context of its own
 // that a shutdown does not cut short, since the event that records the
 // stall is never repeated. A failure is logged; the event stands.
-func (in *Intake) mailStalled(ctx context.Context, stalled [][]byte, after time.Duration) {
+func (in *Intake) mailStalled(ctx context.Context, stalled []id.ID, after time.Duration) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stallMailWait)
 	defer cancel()
 	log := in.cfg.Log.With("stalled", len(stalled))
@@ -188,8 +187,8 @@ func (in *Intake) mailStalled(ctx context.Context, stalled [][]byte, after time.
 		return
 	}
 	ids := make([]string, len(stalled))
-	for i, id := range stalled {
-		ids[i] = hex.EncodeToString(id)
+	for i, sub := range stalled {
+		ids[i] = sub.String()
 	}
 	subject := "Uploads stalled while being checked"
 	body := fmt.Sprintf("%d uploads have been checking for longer than %s. The server is still checking them; "+

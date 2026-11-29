@@ -117,12 +117,12 @@ type submissionRequest struct {
 // createdSubmission is a new submission's id and its files' ids, which
 // the member uploads each file to.
 type createdSubmission struct {
-	id    []byte
+	id    id.ID
 	files []createdFile
 }
 
 type createdFile struct {
-	id   []byte
+	id   id.ID
 	path string
 }
 
@@ -179,8 +179,7 @@ func (s *submissions) create(ctx context.Context, uploader identity.UserID, n su
 			return err
 		}
 
-		minted := id.New()
-		c = createdSubmission{id: minted[:]}
+		c = createdSubmission{id: id.New()}
 		_, err = tx.Exec(ctx, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state,
 			source, source_note, store_url, declared_bytes, reserved_bytes, created_at, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -190,8 +189,7 @@ func (s *submissions) create(ctx context.Context, uploader identity.UserID, n su
 			return fmt.Errorf("write submission: %w", err)
 		}
 		for _, f := range n.manifest.Files {
-			fileID := id.New()
-			file := createdFile{id: fileID[:], path: f.Path}
+			file := createdFile{id: id.New(), path: f.Path}
 			_, err := tx.Exec(ctx, `INSERT INTO submission_files (id, submission_id, rel_path, size, role)
 				VALUES (?, ?, ?, ?, ?)`, file.id, c.id, []byte(f.Path), f.Size, roleOf(n.manifest.Container, f.Path))
 			if err != nil {
@@ -221,12 +219,12 @@ func roleOf(c gate.Container, path string) string {
 
 // retry moves the uploader's check_unfinished submission back to
 // checking and pokes the worker.
-func (s *submissions) retry(ctx context.Context, uploader identity.UserID, id []byte) error {
+func (s *submissions) retry(ctx context.Context, uploader identity.UserID, sub id.ID) error {
 	err := s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		if err := owned(ctx, tx, uploader, id); err != nil {
+		if err := owned(ctx, tx, uploader, sub); err != nil {
 			return err
 		}
-		return move(ctx, tx, id, at, stateChecking, "", stateCheckUnfinished)
+		return move(ctx, tx, sub, at, stateChecking, "", stateCheckUnfinished)
 	})
 	if err != nil {
 		return err
@@ -237,28 +235,28 @@ func (s *submissions) retry(ctx context.Context, uploader identity.UserID, id []
 
 // cancel ends the uploader's submission while it uploads or waits on a
 // check that could not run.
-func (s *submissions) cancel(ctx context.Context, uploader identity.UserID, id []byte) error {
+func (s *submissions) cancel(ctx context.Context, uploader identity.UserID, sub id.ID) error {
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		if err := owned(ctx, tx, uploader, id); err != nil {
+		if err := owned(ctx, tx, uploader, sub); err != nil {
 			return err
 		}
-		return move(ctx, tx, id, at, stateCancelled, "", stateUploading, stateCheckUnfinished)
+		return move(ctx, tx, sub, at, stateCancelled, "", stateUploading, stateCheckUnfinished)
 	})
 }
 
-// expire ends a submission in one of from, recording reason: the
+// expire ends submission sub in one of from, recording reason: the
 // sweep's windows, or the startup pass finding its staged bytes gone.
-func (s *submissions) expire(ctx context.Context, id []byte, reason string, from ...state) error {
+func (s *submissions) expire(ctx context.Context, sub id.ID, reason string, from ...state) error {
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		return move(ctx, tx, id, at, stateExpired, reason, from...)
+		return move(ctx, tx, sub, at, stateExpired, reason, from...)
 	})
 }
 
-// owned returns errNotFound unless uploader uploaded submission id, so
+// owned returns errNotFound unless uploader uploaded submission sub, so
 // another member's id reads as an unknown one.
-func owned(ctx context.Context, tx *store.Tx, uploader identity.UserID, id []byte) error {
+func owned(ctx context.Context, tx *store.Tx, uploader identity.UserID, sub id.ID) error {
 	var n int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM submissions WHERE id = ? AND user_id = ?`, id, uploader).Scan(&n); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM submissions WHERE id = ? AND user_id = ?`, sub, uploader).Scan(&n); err != nil {
 		return fmt.Errorf("read submission owner: %w", err)
 	}
 	if n == 0 {
@@ -267,14 +265,14 @@ func owned(ctx context.Context, tx *store.Tx, uploader identity.UserID, id []byt
 	return nil
 }
 
-// move compare-and-sets submission id from one of from to to and appends
-// to's event at the next seq. It returns errNotFound for no such
-// submission and errWrongState for one in no state of from, and the
-// caller returns either, so its Update discards everything else it
+// move compare-and-sets submission sub from one of from to to and
+// appends to's event at the next seq. It returns errNotFound for no
+// such submission and errWrongState for one in no state of from, and
+// the caller returns either, so its Update discards everything else it
 // wrote.
-func move(ctx context.Context, tx *store.Tx, id []byte, at int64, to state, reason string, from ...state) error {
+func move(ctx context.Context, tx *store.Tx, sub id.ID, at int64, to state, reason string, from ...state) error {
 	var current state
-	err := tx.QueryRow(ctx, `SELECT state FROM submissions WHERE id = ?`, id).Scan(&current)
+	err := tx.QueryRow(ctx, `SELECT state FROM submissions WHERE id = ?`, sub).Scan(&current)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errNotFound
 	}
@@ -285,17 +283,17 @@ func move(ctx context.Context, tx *store.Tx, id []byte, at int64, to state, reas
 		return fmt.Errorf("%w: %s to %s", errWrongState, current, to)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE submissions SET state = ?, updated_at = ? WHERE id = ? AND state = ?`,
-		to, at, id, current); err != nil {
+		to, at, sub, current); err != nil {
 		return fmt.Errorf("move submission to %s: %w", to, err)
 	}
-	return appendEvent(ctx, tx, id, at, string(to), reason)
+	return appendEvent(ctx, tx, sub, at, string(to), reason)
 }
 
 // appendEvent writes an event for submission sub at the seq after its
 // latest. kind must be a state or the stalled event: the column carries
 // no CHECK, so a new state needs no table rebuild, and this is where
 // the vocabulary is closed.
-func appendEvent(ctx context.Context, tx *store.Tx, sub []byte, at int64, kind, reason string) error {
+func appendEvent(ctx context.Context, tx *store.Tx, sub id.ID, at int64, kind, reason string) error {
 	if !slices.Contains(states, state(kind)) && kind != eventStalled {
 		return fmt.Errorf("event kind %q is outside the journey's vocabulary", kind)
 	}
@@ -306,6 +304,15 @@ func appendEvent(ctx context.Context, tx *store.Tx, sub []byte, at int64, kind, 
 		return fmt.Errorf("append %s event: %w", kind, err)
 	}
 	return nil
+}
+
+// nullID binds the zero id as NULL, which `id IS NOT ?` leaves every
+// row past.
+func nullID(v id.ID) any {
+	if v.IsZero() {
+		return nil
+	}
+	return v
 }
 
 // nullable stores an empty string as NULL.

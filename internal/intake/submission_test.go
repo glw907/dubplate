@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/intake/gate"
 	"github.com/glw907/dubplate/internal/reject"
@@ -155,7 +156,7 @@ func inState(t *testing.T, s *submissions, uploader identity.UserID, st state, s
 	return c
 }
 
-func stateOf(t *testing.T, h *store.Handle, id []byte) string {
+func stateOf(t *testing.T, h *store.Handle, id id.ID) string {
 	t.Helper()
 	var st string
 	if err := h.QueryRow(deadline(t), `SELECT state FROM submissions WHERE id = ?`, id).Scan(&st); err != nil {
@@ -165,7 +166,7 @@ func stateOf(t *testing.T, h *store.Handle, id []byte) string {
 }
 
 // eventsOf is a submission's event kinds in seq order.
-func eventsOf(t *testing.T, h *store.Handle, id []byte) []string {
+func eventsOf(t *testing.T, h *store.Handle, id id.ID) []string {
 	t.Helper()
 	rows, err := h.Query(deadline(t), `SELECT kind FROM submission_events WHERE submission_id = ? ORDER BY seq`, id)
 	if err != nil {
@@ -203,7 +204,7 @@ func TestStatesMatchTheSharedVocabulary(t *testing.T) {
 func TestRetryAndCancelFromEveryState(t *testing.T) {
 	type action struct {
 		name string
-		run  func(s *submissions, ctx context.Context, uploader identity.UserID, id []byte) error
+		run  func(s *submissions, ctx context.Context, uploader identity.UserID, sub id.ID) error
 		// moves maps each state the action leaves to where it lands.
 		moves map[state]state
 	}
@@ -274,13 +275,13 @@ func TestActionsOnAnotherMembersSubmission(t *testing.T) {
 	owner, other := member(t, h), member(t, h)
 	c := inState(t, s, owner, stateCheckUnfinished, 10)
 
-	for name, run := range map[string]func(context.Context, identity.UserID, []byte) error{
+	for name, run := range map[string]func(context.Context, identity.UserID, id.ID) error{
 		"retry": s.retry, "cancel": s.cancel,
 	} {
 		if err := run(deadline(t), other, c.id); !errors.Is(err, errNotFound) {
 			t.Errorf("%s by another member: error = %v, want errNotFound", name, err)
 		}
-		if err := run(deadline(t), owner, []byte("0123456789abcdef")); !errors.Is(err, errNotFound) {
+		if err := run(deadline(t), owner, id.ID([]byte("0123456789abcdef"))); !errors.Is(err, errNotFound) {
 			t.Errorf("%s of an unknown id: error = %v, want errNotFound", name, err)
 		}
 	}

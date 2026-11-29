@@ -3,7 +3,6 @@ package intake
 import (
 	"context"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/store"
 	"github.com/tus/tusd/v2/pkg/handler"
 )
@@ -76,9 +76,10 @@ const stagedSet = `SELECT s.id, f.id, f.rel_path, f.size, s.container = 'zip' AN
 // keys. A file it cannot stat is logged and its submission left.
 func (in *Intake) reconcile(ctx context.Context) (int, error) {
 	type stagedFile struct {
-		submission, id, path []byte
-		size                 int64
-		member               bool
+		submission, id id.ID
+		path           []byte
+		size           int64
+		member         bool
 	}
 	files, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (stagedFile, error) {
 		var f stagedFile
@@ -88,39 +89,38 @@ func (in *Intake) reconcile(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("read staged files: %w", err)
 	}
 
-	var order [][]byte
-	missing := map[string][]string{}
-	unread := map[string]bool{}
+	var order []id.ID
+	missing := map[id.ID][]string{}
+	unread := map[id.ID]bool{}
 	for _, f := range files {
 		name := uploadName(f.id)
 		if f.member {
-			name = path.Join(extractDir(f.submission), hex.EncodeToString(f.id))
+			name = path.Join(extractDir(f.submission), f.id.String())
 		}
-		key := string(f.submission)
 		info, err := in.root.Stat(name)
 		switch {
 		case errors.Is(err, fs.ErrNotExist), err == nil && info.Size() < f.size:
-			if missing[key] == nil {
+			if missing[f.submission] == nil {
 				order = append(order, f.submission)
 			}
-			missing[key] = append(missing[key], strings.ToValidUTF8(string(f.path), "�"))
+			missing[f.submission] = append(missing[f.submission], strings.ToValidUTF8(string(f.path), "�"))
 		case err != nil:
-			in.cfg.Log.Error("intake: reconcile could not read a staged file", "submission", hex.EncodeToString(f.submission), "error", err)
-			unread[key] = true
+			in.cfg.Log.Error("intake: reconcile could not read a staged file", "submission", f.submission.String(), "error", err)
+			unread[f.submission] = true
 		}
 	}
 
 	open := slices.DeleteFunc(slices.Clone(states), state.terminal)
 	expired := 0
-	for _, id := range order {
-		if unread[string(id)] {
+	for _, sub := range order {
+		if unread[sub] {
 			continue
 		}
-		reason := "its staged files are missing or short: " + strings.Join(missing[string(id)], ", ")
-		switch err := in.subs.expire(ctx, id, reason, open...); {
+		reason := "its staged files are missing or short: " + strings.Join(missing[sub], ", ")
+		switch err := in.subs.expire(ctx, sub, reason, open...); {
 		case errors.Is(err, errWrongState):
 		case err != nil:
-			return expired, fmt.Errorf("expire %x: %w", id, err)
+			return expired, fmt.Errorf("expire %s: %w", sub, err)
 		default:
 			expired++
 		}
@@ -134,7 +134,7 @@ const unreceivedUploads = `SELECT f.id, f.size FROM submission_files f JOIN subm
 	WHERE s.state = 'uploading' AND f.received_at IS NULL ORDER BY f.id`
 
 type upload struct {
-	id   []byte
+	id   id.ID
 	size int64
 }
 
@@ -161,7 +161,7 @@ func (in *Intake) removeTorn(ctx context.Context) (int, error) {
 	}
 	removed := 0
 	for _, u := range list {
-		name := hex.EncodeToString(u.id)
+		name := u.id.String()
 		data, err := in.root.ReadFile(path.Join("tus", name+".info"))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -203,7 +203,7 @@ func (in *Intake) receiveComplete(ctx context.Context) (int, error) {
 		switch err := in.subs.receive(ctx, u.id); {
 		case errors.Is(err, errWrongState):
 		case err != nil:
-			in.cfg.Log.Error("intake: receive a whole upload", "file", hex.EncodeToString(u.id), "error", err)
+			in.cfg.Log.Error("intake: receive a whole upload", "file", u.id.String(), "error", err)
 		default:
 			received++
 		}
