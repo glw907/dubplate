@@ -121,7 +121,7 @@ func (c *Candidates) Add(tun Tunables, items []ItemFields, info *AlbumInfo, eval
 	for _, name := range tun.Required { // gate 3: match.required (match.py:355-359)
 		isZero, ok := requiredFields[name]
 		if !ok {
-			return false, fmt.Errorf("required: %q: %w", name, ErrInvalidTunable)
+			return false, fmt.Errorf("required: %q: %w", name, errInvalidTunable)
 		}
 		if isZero(info) {
 			return false, nil

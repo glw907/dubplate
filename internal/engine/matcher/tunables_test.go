@@ -82,8 +82,8 @@ func TestValidateRejectsAnUnknownRequiredFieldAndABadPattern(t *testing.T) {
 			tun := testTunables()
 			tt.mut(&tun)
 			err := tun.Validate()
-			if !errors.Is(err, ErrInvalidTunable) {
-				t.Fatalf("Validate = %v, want an error wrapping ErrInvalidTunable", err)
+			if !errors.Is(err, errInvalidTunable) {
+				t.Fatalf("Validate = %v, want an error wrapping errInvalidTunable", err)
 			}
 			if got := err.Error(); got != tt.want {
 				t.Errorf("Validate = %q, want %q", got, tt.want)

@@ -15,7 +15,7 @@ import (
 	"slices"
 )
 
-// ErrInvalidTunable reports a Tunables value that names something the
+// errInvalidTunable reports a Tunables value that names something the
 // matcher cannot resolve: a recommendation level, an action, a
 // required field, or a preferred-media or preferred-country pattern.
 //
@@ -25,7 +25,7 @@ import (
 // required tag raises AttributeError inside _add_candidate
 // (match.py:357). A refusal at config load beats a crash mid-import,
 // and that difference is a deliberate divergence recorded here.
-var ErrInvalidTunable = errors.New("invalid tunable")
+var errInvalidTunable = errors.New("invalid tunable")
 
 // Tunables is the verified-complete surface of beets' shipped
 // match-time configuration: every field the distance and
@@ -434,20 +434,20 @@ func (t Tunables) Validate() error {
 	var errs []error
 
 	if t.Transliterate == nil {
-		errs = append(errs, fmt.Errorf("transliterate: nil: %w", ErrInvalidTunable))
+		errs = append(errs, fmt.Errorf("transliterate: nil: %w", errInvalidTunable))
 	}
 
 	for _, name := range t.Required {
 		if _, ok := requiredFields[name]; !ok {
-			errs = append(errs, fmt.Errorf("required: %q: %w", name, ErrInvalidTunable))
+			errs = append(errs, fmt.Errorf("required: %q: %w", name, errInvalidTunable))
 		}
 	}
 
 	if _, err := compileMediaPatterns(t.Preferred.Media); err != nil {
-		errs = append(errs, fmt.Errorf("preferred.media: %w: %w", ErrInvalidTunable, err))
+		errs = append(errs, fmt.Errorf("preferred.media: %w: %w", errInvalidTunable, err))
 	}
 	if _, err := compileCountryPatterns(t.Preferred.Countries); err != nil {
-		errs = append(errs, fmt.Errorf("preferred.countries: %w: %w", ErrInvalidTunable, err))
+		errs = append(errs, fmt.Errorf("preferred.countries: %w: %w", errInvalidTunable, err))
 	}
 
 	// MaxRec's levels are walked in sorted key order so a joined error
@@ -456,15 +456,15 @@ func (t Tunables) Validate() error {
 	// Validate's output too).
 	for _, key := range slices.Sorted(maps.Keys(t.MaxRec)) {
 		if level := t.MaxRec[key]; !level.valid() {
-			errs = append(errs, fmt.Errorf("max_rec[%q]: %v: %w", key, level, ErrInvalidTunable))
+			errs = append(errs, fmt.Errorf("max_rec[%q]: %v: %w", key, level, errInvalidTunable))
 		}
 	}
 
 	if !slices.Contains(quietFallbacks, t.QuietFallback) {
-		errs = append(errs, fmt.Errorf("import.quiet_fallback: %q: %w", t.QuietFallback, ErrInvalidTunable))
+		errs = append(errs, fmt.Errorf("import.quiet_fallback: %q: %w", t.QuietFallback, errInvalidTunable))
 	}
 	if !slices.Contains(noneRecActions, t.NoneRecAction) {
-		errs = append(errs, fmt.Errorf("import.none_rec_action: %q: %w", t.NoneRecAction, ErrInvalidTunable))
+		errs = append(errs, fmt.Errorf("import.none_rec_action: %q: %w", t.NoneRecAction, errInvalidTunable))
 	}
 
 	return errors.Join(errs...)

@@ -97,8 +97,8 @@ func TestAddRejectsAnUnknownRequiredFieldName(t *testing.T) {
 	info := &AlbumInfo{Album: "a", AlbumID: "id-1", DataSource: "MusicBrainz",
 		Tracks: []TrackInfo{{Title: "one", Index: 1, Length: 100}}}
 	_, err := c.Add(tun, items, info, evalDate)
-	if !errors.Is(err, ErrInvalidTunable) {
-		t.Errorf("Add with required = [nosuchfield] returned %v, want an error wrapping ErrInvalidTunable; beets raises AttributeError here and crashes the import (match.py:357)", err)
+	if !errors.Is(err, errInvalidTunable) {
+		t.Errorf("Add with required = [nosuchfield] returned %v, want an error wrapping errInvalidTunable; beets raises AttributeError here and crashes the import (match.py:357)", err)
 	}
 }
 
@@ -121,8 +121,8 @@ func TestAddReportsABadPatternAsValidateDoes(t *testing.T) {
 			tun := testTunables()
 			tt.mut(&tun)
 			ok, err := NewCandidates().Add(tun, items, info, evalDate)
-			if ok || !errors.Is(err, ErrInvalidTunable) {
-				t.Fatalf("Add = %t, %v; want false and an error wrapping ErrInvalidTunable", ok, err)
+			if ok || !errors.Is(err, errInvalidTunable) {
+				t.Fatalf("Add = %t, %v; want false and an error wrapping errInvalidTunable", ok, err)
 			}
 			if want := tun.Validate().Error(); err.Error() != want {
 				t.Errorf("Add error = %q, want Validate's %q", err, want)

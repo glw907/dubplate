@@ -39,11 +39,11 @@ type albumPair struct {
 func distanceForAlbum(items []ItemFields, info *AlbumInfo, pairs []albumPair, tun Tunables, evalDate time.Time) (*Distance, error) {
 	media, err := compileMediaPatterns(tun.Preferred.Media)
 	if err != nil {
-		return nil, fmt.Errorf("preferred.media: %w: %w", ErrInvalidTunable, err)
+		return nil, fmt.Errorf("preferred.media: %w: %w", errInvalidTunable, err)
 	}
 	countries, err := compileCountryPatterns(tun.Preferred.Countries)
 	if err != nil {
-		return nil, fmt.Errorf("preferred.countries: %w: %w", ErrInvalidTunable, err)
+		return nil, fmt.Errorf("preferred.countries: %w: %w", errInvalidTunable, err)
 	}
 
 	likelies, _ := MostCommonTags(items)
