@@ -2,7 +2,6 @@ package config
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -87,15 +86,15 @@ func (s Setting) decl() KeyDecl {
 }
 
 // Validate reports whether value parses under s's kind and falls
-// within its bounds, with an error naming s.Key and the bound or the
-// accepted form it failed. A float that is NaN or infinite is refused
+// within its bounds. A refusal is a *[KeyError] whose Reason names the
+// bound or the accepted form the value failed. A float that is NaN or infinite is refused
 // by name, since no comparison against a bound would catch it.
 //
 // Only a Setting returned by [Registry.Settings] carries a validator;
 // any other refuses every value, naming s.Key as unregistered.
 func (s Setting) Validate(value string) error {
 	if s.validate == nil {
-		return fmt.Errorf("%s: not a registered setting", s.Key)
+		return &KeyError{Key: s.Key, Reason: "not a registered setting"}
 	}
 	return s.validate(value)
 }
@@ -148,7 +147,7 @@ func setValidator(s Setting) func(string) error {
 	set := strings.Join(values, ", ")
 	return func(value string) error {
 		if !slices.Contains(values, value) {
-			return fmt.Errorf("%s: value %q is not one of %s", s.Key, value, set)
+			return &KeyError{Key: s.Key, Reason: fmt.Sprintf("value %q is not one of %s", value, set)}
 		}
 		return nil
 	}
@@ -169,15 +168,8 @@ func boundedValidator[T cmp.Ordered](s Setting) func(string) error {
 	}
 
 	return func(value string) error {
-		v, err := parseAs[T](s.Kind, value)
-		switch {
-		case errors.Is(err, errNotFinite):
-			return fmt.Errorf("%s: value %q is not a finite number", s.Key, value)
-		case err != nil:
-			return fmt.Errorf("%s: invalid value %q, want %s", s.Key, value, s.Form)
-		}
-		if phrase, out := bounds.outside(v); out {
-			return fmt.Errorf("%s: value %q is %s", s.Key, value, phrase)
+		if _, reason := bounds.check(s.Kind, value, s.Form); reason != "" {
+			return &KeyError{Key: s.Key, Reason: reason}
 		}
 		return nil
 	}

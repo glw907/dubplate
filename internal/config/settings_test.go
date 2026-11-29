@@ -320,6 +320,16 @@ func TestSettingValidate(t *testing.T) {
 			if !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("Validate(%q) = %v, want it to contain %q", tt.value, err, tt.want)
 			}
+			keyed, ok := errors.AsType[*KeyError](err)
+			if !ok {
+				t.Fatalf("Validate(%q) = %T, want a *KeyError", tt.value, err)
+			}
+			if keyed.Key != tt.key {
+				t.Errorf("Validate(%q) KeyError.Key = %q, want %q", tt.value, keyed.Key, tt.key)
+			}
+			if strings.HasPrefix(keyed.Reason, tt.key) {
+				t.Errorf("Validate(%q) KeyError.Reason = %q, want the reason without the key", tt.value, keyed.Reason)
+			}
 		})
 	}
 }
@@ -334,6 +344,9 @@ func TestSettingValidate_Unregistered(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "DUBPLATE_TEST_UNREGISTERED: not a registered setting") {
 		t.Errorf("Validate error = %v, want it to name the key as unregistered", err)
+	}
+	if keyed, ok := errors.AsType[*KeyError](err); !ok || keyed.Key != "DUBPLATE_TEST_UNREGISTERED" {
+		t.Errorf("Validate error = %#v, want a *KeyError for DUBPLATE_TEST_UNREGISTERED", err)
 	}
 }
 

@@ -137,12 +137,9 @@ func resolve[T cmp.Ordered](environ []string, t Threshold, want Kind) (T, error)
 		return def, nil
 	}
 
-	n, err := parseAs[T](t.Kind, v)
-	if err != nil {
-		return zero, &KeyError{Key: t.Key, Reason: fmt.Sprintf("invalid value %q, want %s", v, t.Form)}
-	}
-	if phrase, out := bounds.outside(n); out {
-		return zero, &KeyError{Key: t.Key, Reason: fmt.Sprintf("value %q is %s", v, phrase)}
+	n, reason := bounds.check(t.Kind, v, t.Form)
+	if reason != "" {
+		return zero, &KeyError{Key: t.Key, Reason: reason}
 	}
 	return n, nil
 }
@@ -177,6 +174,24 @@ func parseRange[T cmp.Ordered](key string, kind Kind, floor, ceiling string) val
 		panic(fmt.Sprintf("%s: floor %s is above the ceiling %s", key, floor, ceiling))
 	}
 	return r
+}
+
+// check parses raw under kind and returns it, or the reason it is
+// refused: not a finite number, not of form, or outside r. A threshold
+// and a setting both refuse a value through check, so the two word a
+// refusal alike.
+func (r valueRange[T]) check(kind Kind, raw, form string) (T, string) {
+	v, err := parseAs[T](kind, raw)
+	switch {
+	case errors.Is(err, errNotFinite):
+		return v, fmt.Sprintf("value %q is not a finite number", raw)
+	case err != nil:
+		return v, fmt.Sprintf("invalid value %q, want %s", raw, form)
+	}
+	if phrase, out := r.outside(v); out {
+		return v, fmt.Sprintf("value %q is %s", raw, phrase)
+	}
+	return v, ""
 }
 
 // outside returns the phrase, completing "is ...", for the side of r

@@ -64,9 +64,9 @@ import "errors"
 // rather than stopping at the first miss.
 var ErrMissing = errors.New("required setting unset")
 
-// KeyError is a refusal of one configuration key. [Load] and the
-// Parse functions report every refusal they raise as a *KeyError, and
-// an identity source's Validate hook should return its own the same
+// KeyError is a refusal of one configuration key. [Load], a
+// [Threshold]'s reads, and [Setting.Validate] report every refusal of a
+// value as a *KeyError, and an identity source's Validate hook should return its own the same
 // way, so a reader such as the doctor subcommand takes the key and the
 // reason from the fields rather than parsing the text, and a reason
 // that itself carries a colon cannot be mistaken for a key. Err, when

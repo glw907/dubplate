@@ -385,8 +385,8 @@ func TestThreshold_FloatRefusesNonFinite(t *testing.T) {
 			if err == nil {
 				t.Fatalf("Float(%s=%s) = %v, want an error", key, value, got)
 			}
-			if !strings.Contains(err.Error(), th.Form) {
-				t.Errorf("Float(%s=%s) error = %q, want it to name %q", key, value, err, th.Form)
+			if want := key + `: value "` + value + `" is not a finite number`; err.Error() != want {
+				t.Errorf("Float(%s=%s) error = %q, want %q", key, value, err, want)
 			}
 
 			bad := Threshold{Key: key, Description: testDescription, Sensitivity: NotSensitive, Kind: KindFloat, Default: value, Form: th.Form}
