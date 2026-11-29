@@ -22,9 +22,9 @@ var (
 	// that does not parse or leaves its bounds, or a write that makes a
 	// key or a correlated rule refuse where it did not before.
 	ErrInvalidValue = errors.New("value refused")
-	// ErrEnvironmentSets reports a write against a key the serving
+	// ErrSetByEnvironment reports a write against a key the serving
 	// environment sets.
-	ErrEnvironmentSets = errors.New("the serving environment sets the key")
+	ErrSetByEnvironment = errors.New("the serving environment sets the key")
 )
 
 // A Guard runs inside a write's transaction, before anything is read
@@ -90,7 +90,7 @@ func Set(ctx context.Context, h *store.Handle, reg *config.Registry, environ []s
 	err = write(ctx, h, reg, environ, by, guard, key, now, func(stored *Row) (*edit, error) {
 		if envValue, set := config.Lookup(environ, key); set {
 			if !equal(s.Kind, envValue, value) {
-				return nil, fmt.Errorf("%w: %s", ErrEnvironmentSets, key)
+				return nil, fmt.Errorf("%w: %s", ErrSetByEnvironment, key)
 			}
 			res.Source, res.Value = SourceEnvironment, envValue
 			return nil, nil
@@ -114,7 +114,7 @@ func Set(ctx context.Context, h *store.Handle, reg *config.Registry, environ []s
 // or an env_seed row it writes nothing and answers with the source in
 // force. Over an admin row for a key the serving environment sets, a
 // reset from any channel but the command line is refused with
-// [ErrEnvironmentSets], since the key would read its default until the
+// [ErrSetByEnvironment], since the key would read its default until the
 // next start seeded the environment's value again. The command line
 // deletes the row: an operator holding the process is the one who can
 // clear a row the environment contradicts.
@@ -137,7 +137,7 @@ func Reset(ctx context.Context, h *store.Handle, reg *config.Registry, environ [
 			return nil, unknownSource(key, stored.Source)
 		}
 		if _, set := config.Lookup(environ, key); set && by.Channel() != identity.ChannelCommandLine {
-			return nil, fmt.Errorf("%w: %s", ErrEnvironmentSets, key)
+			return nil, fmt.Errorf("%w: %s", ErrSetByEnvironment, key)
 		}
 		res.Written, res.Previous = true, stored.Value
 		return &edit{auditReset, stored, nil}, nil
@@ -188,20 +188,20 @@ func write(ctx context.Context, h *store.Handle, reg *config.Registry, environ [
 		if err != nil || c == nil {
 			return err
 		}
-		if err := refuseNewRefusals(reg, environ, rows, key, c.next); err != nil {
+		if err := checkNoNewRefusals(reg, environ, rows, key, c.next); err != nil {
 			return err
 		}
-		return commit(ctx, tx, by, key, now, c)
+		return writeEdit(ctx, tx, by, key, now, c)
 	})
 }
 
-// refuseNewRefusals evaluates the seed rule over rows and over rows
+// checkNoNewRefusals evaluates the seed rule over rows and over rows
 // with key's row replaced by next (removed when next is nil), and
 // returns an error wrapping [ErrInvalidValue] for each key the second
 // evaluation refuses and the first did not. It compares each key's
 // own [Outcome].Err: [Evaluation].Err joins every key's refusal, so a
 // store that already refuses one key would refuse every write.
-func refuseNewRefusals(reg *config.Registry, environ []string, rows []Row, key string, next *Row) error {
+func checkNoNewRefusals(reg *config.Registry, environ []string, rows []Row, key string, next *Row) error {
 	after := slices.DeleteFunc(slices.Clone(rows), func(r Row) bool { return r.Key == key })
 	if next != nil {
 		after = append(after, *next)
@@ -222,9 +222,9 @@ func refuseNewRefusals(reg *config.Registry, environ []string, rows []Row, key s
 	return fmt.Errorf("%w: %w", ErrInvalidValue, errors.Join(refusals...))
 }
 
-// commit writes c's row edit, its audit row, and the generation bump
+// writeEdit writes c's row edit, its audit row, and the generation bump
 // through tx.
-func commit(ctx context.Context, tx *store.Tx, by identity.Actor, key string, now time.Time, c *edit) error {
+func writeEdit(ctx context.Context, tx *store.Tx, by identity.Actor, key string, now time.Time, c *edit) error {
 	at := now.UnixMicro()
 	// oldValue and newValue stay nil, stored as NULL, for a set over no
 	// row and a reset to none.

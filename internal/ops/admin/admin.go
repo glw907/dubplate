@@ -150,7 +150,7 @@ func refusal(err error) error {
 		answer = ops.NewError(ops.CodeInvalidRequest, "the username is too long or has the wrong shape").WithDetail(ops.DetailInvalidUsername)
 	case errors.Is(err, member.ErrMissingUsername):
 		answer = ops.NewError(ops.CodeInvalidRequest, "a username is required").WithDetail(ops.DetailMissingUsername)
-	case errors.Is(err, settings.ErrEnvironmentSets):
+	case errors.Is(err, settings.ErrSetByEnvironment):
 		answer = ops.NewError(ops.CodeConflict, "the server's environment file sets this key").WithDetail(ops.DetailEnvironmentSets)
 	case errors.Is(err, settings.ErrNotSetting), errors.Is(err, settings.ErrInvalidValue):
 		// err's text names only store-homed keys, so it is safe as the
