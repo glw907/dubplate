@@ -311,8 +311,8 @@ func Allowlist(environ []string) ([]string, error) {
 	names := strings.Split(value, ",")
 	for i := range names {
 		names[i] = strings.TrimSpace(names[i])
-		row, ok := gate.LookupFormat(names[i])
-		if !ok || !slices.Contains(tagio.SupportedFormats(), row.Format) {
+		format, ok := gate.LookupFormat(names[i])
+		if !ok || !slices.Contains(tagio.SupportedFormats(), format) {
 			return nil, fmt.Errorf("%s: %q names no format this server can check", formatAllowlistThreshold.Key, names[i])
 		}
 	}

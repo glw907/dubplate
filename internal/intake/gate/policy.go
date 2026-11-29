@@ -26,59 +26,63 @@ type Policy struct {
 	Allowlist []string
 }
 
-// FormatRow ties one configured format name to the tagio format that reads
+// formatRow ties one configured format name to the tagio format that reads
 // it and the file extensions that name it, lowercase with the dot.
-type FormatRow struct {
+type formatRow struct {
 	Name       string
 	Format     tagio.Format
 	Extensions []string
 }
 
 // formats is the format table, one row per name the allowlist may hold.
-var formats = []FormatRow{
+var formats = []formatRow{
 	{Name: "flac", Format: tagio.FormatFLAC, Extensions: []string{".flac"}},
 }
 
-// LookupFormat returns the row for a configured format name, and false when
-// the table holds none.
-func LookupFormat(name string) (FormatRow, bool) {
+// LookupFormat returns the tagio format that reads a configured format
+// name, and false when the table holds no row for it.
+func LookupFormat(name string) (tagio.Format, bool) {
+	row, ok := formatNamed(name)
+	return row.Format, ok
+}
+
+func formatNamed(name string) (formatRow, bool) {
 	for _, row := range formats {
 		if row.Name == name {
 			return row, true
 		}
 	}
-	return FormatRow{}, false
+	return formatRow{}, false
 }
 
-// audioExtensions are the extensions the gate takes for music, lowercase
-// with the dot. The format table names the formats the library keeps; this
-// adds the common ones it does not, so an MP3 answers bad_extension where
-// it would otherwise ride along as an extra.
-var audioExtensions = []string{".flac", ".mp3", ".m4a", ".ogg", ".opus", ".wav", ".aiff"}
+// audioExtensions are the music extensions the format table does not
+// carry, lowercase with the dot, so an MP3 answers bad_extension where it
+// would otherwise ride along as an extra.
+var audioExtensions = []string{".mp3", ".m4a", ".ogg", ".opus", ".wav", ".aiff"}
 
 // IsAudio reports whether a member's path names a music file by its
 // extension, a format the library keeps or not. A file it refuses is an
 // extra, which rides along with an album.
-func IsAudio(path string) bool {
-	return isAudioExt(extension(path))
+func IsAudio(name string) bool {
+	return isAudioExt(extension(name))
 }
 
 // isAudioExt reports whether ext names a music format, kept or not.
 func isAudioExt(ext string) bool {
-	return slices.Contains(audioExtensions, ext) || slices.ContainsFunc(formats, func(row FormatRow) bool {
+	return slices.Contains(audioExtensions, ext) || slices.ContainsFunc(formats, func(row formatRow) bool {
 		return slices.Contains(row.Extensions, ext)
 	})
 }
 
 // admitted returns the allowlisted format row ext names, and false when no
 // row in the policy's allowlist carries it.
-func (p Policy) admitted(ext string) (FormatRow, bool) {
+func (p Policy) admitted(ext string) (formatRow, bool) {
 	for _, name := range p.Allowlist {
-		if row, ok := LookupFormat(name); ok && slices.Contains(row.Extensions, ext) {
+		if row, ok := formatNamed(name); ok && slices.Contains(row.Extensions, ext) {
 			return row, true
 		}
 	}
-	return FormatRow{}, false
+	return formatRow{}, false
 }
 
 // extension is a member path's extension, lowercase with the dot.

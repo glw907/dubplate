@@ -9,21 +9,22 @@ import (
 
 func TestLookupFormat(t *testing.T) {
 	t.Run("a configured name", func(t *testing.T) {
-		row, ok := LookupFormat("flac")
+		format, ok := LookupFormat("flac")
 		if !ok {
 			t.Fatal("LookupFormat(flac) found no row")
 		}
-		if row.Name != "flac" || row.Format != tagio.FormatFLAC {
-			t.Errorf("row = %+v, want name flac and format FormatFLAC", row)
+		if format != tagio.FormatFLAC {
+			t.Errorf("format = %d, want FormatFLAC", format)
 		}
+		row, _ := formatNamed("flac")
 		if !slices.Equal(row.Extensions, []string{".flac"}) {
 			t.Errorf("extensions = %q, want [.flac]", row.Extensions)
 		}
 	})
 
 	t.Run("a name no row carries", func(t *testing.T) {
-		if row, ok := LookupFormat("mp3"); ok {
-			t.Errorf("LookupFormat(mp3) = %+v, want none", row)
+		if format, ok := LookupFormat("mp3"); ok {
+			t.Errorf("LookupFormat(mp3) = %d, want none", format)
 		}
 	})
 }
