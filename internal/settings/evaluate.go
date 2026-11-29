@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"time"
 
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/store"
@@ -32,8 +31,7 @@ const (
 
 // selectRows reads every settings row, in key order so an evaluation's
 // orphan list is stable.
-const selectRows = `SELECT key, value, source, seed_value, actor, updated_at
-	FROM settings ORDER BY key`
+const selectRows = `SELECT key, value, source, seed_value FROM settings ORDER BY key`
 
 // A Row is one settings row as the store holds it.
 type Row struct {
@@ -47,8 +45,6 @@ type Row struct {
 	// none; an environment seed is never empty, since an empty
 	// environment value counts as unset.
 	SeedValue string
-	Actor     string
-	UpdatedAt time.Time
 }
 
 // A Change is what the seed rule does to one setting's row.
@@ -176,9 +172,8 @@ func scanRows(rs rowScanner) ([]Row, error) {
 			r      Row
 			source string
 			seed   sql.NullString
-			at     int64
 		)
-		if err := rs.Scan(&r.Key, &r.Value, &source, &seed, &r.Actor, &at); err != nil {
+		if err := rs.Scan(&r.Key, &r.Value, &source, &seed); err != nil {
 			return nil, err
 		}
 		r.Source = Source(source)
@@ -190,7 +185,6 @@ func scanRows(rs rowScanner) ([]Row, error) {
 			r.Source = SourceEnvSeed
 		}
 		r.SeedValue = seed.String
-		r.UpdatedAt = time.UnixMicro(at).UTC()
 		rows = append(rows, r)
 	}
 	return rows, nil

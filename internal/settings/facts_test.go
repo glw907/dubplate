@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/glw907/dubplate/internal/store"
 )
@@ -40,10 +39,9 @@ func TestFactsReader(t *testing.T) {
 	)
 
 	got := inspectSettings(t, dir)
-	at := time.UnixMicro(1).UTC()
 	want := []Row{
-		{Key: keyKeep, Value: "21", Source: "env_seed", SeedValue: "21", Actor: "fixture", UpdatedAt: at},
-		{Key: keyRetention, Value: "720h", Source: "admin", SeedValue: "2160h", Actor: "fixture", UpdatedAt: at},
+		{Key: keyKeep, Value: "21", Source: "env_seed", SeedValue: "21"},
+		{Key: keyRetention, Value: "720h", Source: "admin", SeedValue: "2160h"},
 	}
 	if got.Absent {
 		t.Error("Absent = true, want false for a store holding the settings table")
@@ -80,16 +78,16 @@ func TestFactsReader_PredatesTable(t *testing.T) {
 // row can carry it here.
 func TestScanRows_RespellsEnvSeed(t *testing.T) {
 	rs := &fakeRows{rows: [][]any{
-		{keyKeep, "7", "env-seed", sql.NullString{String: "7", Valid: true}, "system", int64(1790251200000000)},
-		{keyRetention, "720h", "admin", sql.NullString{}, "boss@example.test", int64(1)},
+		{keyKeep, "7", "env-seed", sql.NullString{String: "7", Valid: true}},
+		{keyRetention, "720h", "admin", sql.NullString{}},
 	}}
 	got, err := scanRows(rs)
 	if err != nil {
 		t.Fatalf("scanRows: %v", err)
 	}
 	want := []Row{
-		{Key: keyKeep, Value: "7", Source: "env_seed", SeedValue: "7", Actor: "system", UpdatedAt: time.UnixMicro(1790251200000000).UTC()},
-		{Key: keyRetention, Value: "720h", Source: "admin", Actor: "boss@example.test", UpdatedAt: time.UnixMicro(1).UTC()},
+		{Key: keyKeep, Value: "7", Source: "env_seed", SeedValue: "7"},
+		{Key: keyRetention, Value: "720h", Source: "admin"},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("rows = %+v, want %+v", got, want)
