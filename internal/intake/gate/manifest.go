@@ -33,6 +33,13 @@ type Rejects struct {
 	Files      []FileReason
 }
 
+// FileReason is one file's refusal or warning: the path as the member sent
+// it, empty for a warning about the whole album, and the reason it drew.
+type FileReason struct {
+	Path   string
+	Reason reject.Reason
+}
+
 // The two faults a client makes, which intake answers as a malformed
 // request rather than as a reject reason.
 var (

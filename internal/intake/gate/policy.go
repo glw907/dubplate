@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/glw907/dubplate/internal/engine/tagio"
-	"github.com/glw907/dubplate/internal/reject"
 )
 
 // Policy is the live limits a check runs under, read once per submission.
@@ -88,11 +87,4 @@ func (p Policy) admitted(ext string) (formatRow, bool) {
 // extension is a member path's extension, lowercase with the dot.
 func extension(name string) string {
 	return strings.ToLower(path.Ext(name))
-}
-
-// FileReason is one file's refusal or warning: the path as the member sent
-// it, empty for a warning about the whole album, and the reason it drew.
-type FileReason struct {
-	Path   string
-	Reason reject.Reason
 }
