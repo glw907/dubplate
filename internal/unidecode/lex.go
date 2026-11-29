@@ -46,8 +46,14 @@ func newLexer(file string, data []byte) *lexer {
 	return &lexer{file: file, data: data, line: 1, col: 1}
 }
 
+// errAt refuses at line and col of the source.
+func (l *lexer) errAt(line, col int, format string, args ...any) error {
+	return fmt.Errorf("%s:%d:%d: "+format, append([]any{l.file, line, col}, args...)...)
+}
+
+// errf refuses at the lexer's current position.
 func (l *lexer) errf(format string, args ...any) error {
-	return fmt.Errorf("%s:%d:%d: "+format, append([]any{l.file, l.line, l.col}, args...)...)
+	return l.errAt(l.line, l.col, format, args...)
 }
 
 func (l *lexer) atEOF() bool { return l.pos >= len(l.data) }
@@ -102,19 +108,7 @@ func (l *lexer) skipTrivia() error {
 	return nil
 }
 
-// punctuationKind maps one of "=(),"'s bytes to its token kind.
-func punctuationKind(b byte) tokenKind {
-	switch b {
-	case '=':
-		return tokEquals
-	case '(':
-		return tokLParen
-	case ')':
-		return tokRParen
-	default:
-		return tokComma
-	}
-}
+var punct = map[byte]tokenKind{'=': tokEquals, '(': tokLParen, ')': tokRParen, ',': tokComma}
 
 func isIdentByte(b byte) bool {
 	return b == '_' || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
@@ -129,18 +123,19 @@ func (l *lexer) next() (token, error) {
 	}
 
 	line, col := l.line, l.col
-	switch b := l.peek(); b {
-	case '=', '(', ')', ',':
+	b := l.peek()
+	if kind, ok := punct[b]; ok {
 		if _, err := l.advance(); err != nil {
 			return token{}, err
 		}
-		return token{kind: punctuationKind(b), line: line, col: col}, nil
-	case '\'', '"':
+		return token{kind: kind, line: line, col: col}, nil
+	}
+	switch {
+	case b == '\'' || b == '"':
 		return l.lexString(line, col)
+	case isIdentByte(b):
+		return l.lexIdent(line, col)
 	default:
-		if isIdentByte(b) {
-			return l.lexIdent(line, col)
-		}
 		return token{}, l.errf("unexpected byte %q", b)
 	}
 }
@@ -170,7 +165,7 @@ func (l *lexer) lexString(line, col int) (token, error) {
 	var value []byte
 	for {
 		if l.atEOF() || l.peek() == '\n' {
-			return token{}, fmt.Errorf("%s:%d:%d: unterminated string", l.file, line, col)
+			return token{}, l.errAt(line, col, "unterminated string")
 		}
 		b, err := l.advance()
 		if err != nil {
@@ -184,7 +179,7 @@ func (l *lexer) lexString(line, col int) (token, error) {
 			continue
 		}
 		if l.atEOF() {
-			return token{}, fmt.Errorf("%s:%d:%d: unterminated string", l.file, line, col)
+			return token{}, l.errAt(line, col, "unterminated string")
 		}
 		e, err := l.advance()
 		if err != nil {
@@ -240,7 +235,7 @@ func lexModule(file string, data []byte) ([]*string, error) {
 		return nil, err
 	}
 	if name.kind != tokName || name.text != "data" {
-		return nil, fmt.Errorf("%s:%d:%d: expected identifier \"data\"", file, name.line, name.col)
+		return nil, l.errAt(name.line, name.col, "expected identifier \"data\"")
 	}
 	if err := l.expect(tokEquals, "="); err != nil {
 		return nil, err
@@ -266,7 +261,7 @@ func lexModule(file string, data []byte) ([]*string, error) {
 		case tokNone:
 			entry = nil
 		default:
-			return nil, fmt.Errorf("%s:%d:%d: expected a string or None", file, tok.line, tok.col)
+			return nil, l.errAt(tok.line, tok.col, "expected a string or None")
 		}
 		entries = append(entries, entry)
 		if err := l.expect(tokComma, ","); err != nil {
@@ -279,7 +274,7 @@ func lexModule(file string, data []byte) ([]*string, error) {
 		return nil, err
 	}
 	if tok.kind != tokEOF {
-		return nil, fmt.Errorf("%s:%d:%d: unexpected content after closing paren", file, tok.line, tok.col)
+		return nil, l.errAt(tok.line, tok.col, "unexpected content after closing paren")
 	}
 	return entries, nil
 }
@@ -290,7 +285,7 @@ func (l *lexer) expect(kind tokenKind, want string) error {
 		return err
 	}
 	if tok.kind != kind {
-		return fmt.Errorf("%s:%d:%d: expected %q", l.file, tok.line, tok.col, want)
+		return l.errAt(tok.line, tok.col, "expected %q", want)
 	}
 	return nil
 }
