@@ -19,13 +19,9 @@ type Candidate struct {
 // beets' own (data_source, album_id) identity, reproducing tag_album's
 // results dict (autotag/match.py:414, hooks.py:166-168).
 //
-// It is a mutable accumulator rather than a pure function, and it earns
-// that: the ID stage and the search stage add into the SAME set, so the
-// duplicate rule spans both, tag_album reads the set's length between
-// them (match.py:432), and the insertion order the stable sort falls
-// back on is exactly what a rebuilt slice would lose. Add performs no
-// I/O, so this type stays in matcher and matcher stays importable by
-// internal/engine/musicbrainz.
+// It is a mutable accumulator because the ID stage and the search stage
+// add into the same set, so the duplicate rule and the insertion order
+// [Candidates.Sorted] falls back on span both.
 type Candidates struct {
 	order []identity
 	byID  map[identity]Candidate
@@ -76,15 +72,9 @@ var requiredFields = map[string]func(*AlbumInfo) bool{
 // (match.py:345-375). It returns an error only for a malformed Tunables
 // value Validate would also have caught.
 //
-// The five gates run in beets' fixed order. Gate 1 (zero
-// tracks) runs before gate 2 (duplicate) because match.py:345-352 runs
-// them in that order; the swap is NOT observable through Add on a
-// zero-track duplicate, since both gates return (false, nil) with no
-// side effect, so this ordering is held by the beets citation rather
-// than by a test. Reordering gate 3 (required) and gate 4 (the solve)
-// does change something observable: cost, since a candidate rejected by
-// required has not yet paid for a solve while one rejected by ignored
-// (gate 5) has.
+// The five gates run in beets' fixed order (match.py:345-375), and
+// gate 3 (required) runs before the solve so a rejected candidate never
+// pays for one.
 //
 // An admitted candidate whose identity is already present OVERWRITES
 // the stored value and keeps the earlier insertion position, matching
@@ -138,11 +128,6 @@ func (c *Candidates) Add(tun Tunables, items []ItemFields, info *AlbumInfo, eval
 	}
 	c.byID[id] = Candidate{Info: info, Dist: dist, Assignment: assignment}
 	return true, nil
-}
-
-// Len reports how many candidates have been admitted.
-func (c *Candidates) Len() int {
-	return len(c.order)
 }
 
 // All returns the admitted candidates in insertion order.

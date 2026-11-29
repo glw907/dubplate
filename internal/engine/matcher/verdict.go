@@ -92,17 +92,16 @@ func Recommend(tun Tunables, cands []Candidate) Recommendation {
 // with every track sub-distance's nonzero keys: a key added at 0.0
 // never downgrades.
 func downgrade(tun Tunables, dist *Distance, rec Recommendation) Recommendation {
-	for _, key := range dist.nonzeroKeys() {
-		if capped, ok := tun.MaxRec[key]; ok {
-			rec = min(rec, capped)
-		}
-	}
-	for _, track := range dist.Tracks {
-		for _, key := range track.Dist.nonzeroKeys() {
+	capBy := func(d *Distance) {
+		for _, key := range d.nonzeroKeys() {
 			if capped, ok := tun.MaxRec[key]; ok {
 				rec = min(rec, capped)
 			}
 		}
+	}
+	capBy(dist)
+	for _, track := range dist.Tracks {
+		capBy(track.Dist)
 	}
 	return rec
 }

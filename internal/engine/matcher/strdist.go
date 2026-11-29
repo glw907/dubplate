@@ -15,10 +15,8 @@ import (
 //
 // The pipeline runs lowercase, article rotation, SD_REPLACE, then the
 // pattern loop, in that order (distance.py:75-119), and the order is
-// load-bearing at every step. The lowercase happens here and again inside
-// sdStrip after transliteration, and both are needed, because
-// transliteration can turn a capital into different letters than its
-// lowercase form: unidecode maps "Ξ" to "Ks" but "ξ" to "x".
+// load-bearing at every step. sdStrip lowercases a second time, and says
+// why.
 //
 // The pattern table is the one tun.Compat selects.
 func StringDist(tun Tunables, str1, str2 string) float64 {
@@ -50,12 +48,6 @@ func StringDist(tun Tunables, str1, str2 string) float64 {
 		penalty += pattern.Weight * caseDelta
 	}
 	return baseDist + penalty
-}
-
-// AddString adds the string distance between str1 and str2 under key
-// (distance.py:350-355).
-func (d *Distance) AddString(key, str1, str2 string) {
-	d.Add(key, StringDist(d.tun, str1, str2))
 }
 
 // stringDistBasic is _string_dist_basic (distance.py:47-61): the edit
@@ -115,7 +107,7 @@ func levenshtein(a, b string) int {
 // The lowercase after transliteration is not redundant with the one
 // [StringDist] applies before it: unidecode maps an uppercase source
 // rune to uppercase ASCII, and it maps some runes to different letters
-// depending on their case.
+// depending on their case ("Ξ" to "Ks" but "ξ" to "x").
 func sdStrip(translit func(rune) (string, bool), s string) string {
 	var stripped strings.Builder
 	stripped.Grow(len(s))
@@ -125,6 +117,25 @@ func sdStrip(translit func(rune) (string, bool), s string) string {
 		}
 	}
 	return stripped.String()
+}
+
+// transliterate reproduces `unidecode(s)`'s default errors="ignore"
+// behavior (autotag/distance.py:9,55-56) through lookup: every rune maps
+// to its ASCII approximation, and a rune with no mapping contributes
+// nothing. A nil lookup panics, because a Tunables that skipped
+// [Tunables.Validate] is a wiring defect, never a condition to degrade
+// from.
+func transliterate(lookup func(rune) (string, bool), s string) string {
+	if lookup == nil {
+		panic("matcher: Tunables.Transliterate is nil")
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		repl, _ := lookup(r)
+		b.WriteString(repl)
+	}
+	return b.String()
 }
 
 // rotateEndWords moves a trailing ", the", ", a", or ", an" to the
@@ -160,8 +171,7 @@ func applySDReplace(s string) string {
 // Replacement is a [regexp.Regexp.Expand] template substituted for the
 // match instead of Python's empty string. Every row carries the zero
 // value except the featuring row, whose rewrite must keep the
-// character its Unicode-aware boundary consumed; see beetsSDPatterns'
-// doc comment.
+// character its translated boundary consumed; see sdFeaturingPattern.
 type sdPattern struct {
 	Pattern     *regexp.Regexp
 	Weight      float64
@@ -208,15 +218,8 @@ const sdFeaturingPattern = `[\[\(](?:featuring|feat|ft)[\. :].+|(^|[^\pL\pN_])(?
 
 // beetsSDPatterns is SD_PATTERNS (autotag/distance.py:36-42), beets'
 // six shipped discounts in their fixed order, held to beets' literals
-// one for one, with one named departure:
-// the featuring row carries sdFeaturingPattern and a `${1}`
-// Replacement, two ASCII-boundary branches sharing a
-// kept-character group, in place of beets' own literal and its empty
-// substitution, because Go RE2's \b is ASCII-only where Python re's is
-// Unicode-aware; see sdFeaturingPattern's doc comment above for the
-// full translation. The featuring pattern carries the word boundaries
-// upstream shipped in beets 2.14.0 (19d091440), so "ft" inside an
-// ordinary word such as "Draft" no longer reads as a featuring credit.
+// one for one except the featuring row, which is sdFeaturingPattern's
+// translation.
 var beetsSDPatterns = []sdPattern{
 	sdArticle,
 	sdEPSingle,

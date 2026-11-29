@@ -466,7 +466,7 @@ func checkRequestSet(caseID string, srv *stub.Server) []error {
 // turns on. Widening is what a pending hypothesis asks for, and it is
 // inert under ModeCompat, where every switch is already on.
 func compatFor(mode GradeMode, policy casePolicy) matcher.Compat {
-	base := matcher.DefaultCompat()
+	base := matcher.CorrectedCompat()
 	if mode == ModeCompat {
 		base = matcher.FullCompat()
 	}
@@ -479,7 +479,7 @@ func compatFor(mode GradeMode, policy casePolicy) matcher.Compat {
 // replays only the release lookups the case's own committed candidates
 // name against the case's own stub, translates each, re-solves the
 // assignment, re-scores the album distance and re-sorts, all under
-// matcher.DefaultCompat()'s corrected pattern table, and issues no
+// matcher.CorrectedCompat()'s pattern table, and issues no
 // search. That reproduces the four committed defect_free figures exactly
 // (GradeMode's own doc comment states why) without ever taking a flow
 // the case's request log does not cover, so the request-set rule stays
@@ -669,14 +669,14 @@ func checkPatternTable(caseID, name string, scored matcher.Compat) error {
 	return nil
 }
 
-// CheckDefaultCompatMatchesTheLedger proves matcher.DefaultCompat's
+// CheckCorrectedCompatMatchesTheLedger proves matcher.CorrectedCompat's
 // literal still agrees with corpus/analysis/oracle_bugs.json's own
 // dispositions. The engine never reads corpus/, so this is the only
 // place the two can be compared, and it is a HARD failure rather than a
 // pending row: a disposition is an owner decision, and an agent
 // silently absorbing one is exactly what the sentinel rules exist to
 // prevent.
-func CheckDefaultCompatMatchesTheLedger(root string) error {
+func CheckCorrectedCompatMatchesTheLedger(root string) error {
 	bugs, err := analysis.LoadOracleBugs(filepath.Join(root, "corpus", "analysis", "oracle_bugs.json"))
 	if err != nil {
 		return err
@@ -686,7 +686,7 @@ func CheckDefaultCompatMatchesTheLedger(root string) error {
 		byID[e.ID] = e
 	}
 
-	def := matcher.DefaultCompat()
+	def := matcher.CorrectedCompat()
 	checks := []struct {
 		hypothesisID string
 		switchOn     bool
@@ -703,7 +703,7 @@ func CheckDefaultCompatMatchesTheLedger(root string) error {
 		}
 		reproducesDefect := e.Disposition != analysis.OracleWrong
 		if chk.switchOn != reproducesDefect {
-			errs = append(errs, fmt.Errorf("matcher.DefaultCompat: %s: switch is %v, but oracle_bugs.json disposition %q implies %v",
+			errs = append(errs, fmt.Errorf("matcher.CorrectedCompat: %s: switch is %v, but oracle_bugs.json disposition %q implies %v",
 				chk.hypothesisID, chk.switchOn, e.Disposition, reproducesDefect))
 		}
 	}

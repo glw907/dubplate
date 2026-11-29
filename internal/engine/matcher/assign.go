@@ -35,12 +35,8 @@ type Assignment struct {
 // the minimum-cost matching between items and a candidate's tracks,
 // where cell (i, t) is the normalized track distance between them.
 //
-// The cost is TrackDistance with inclArtist FALSE for every cell,
-// unconditionally, including on a various-artists release. beets'
-// assignment objective uses track_distance's own default
-// (autotag/distance.py:383-385) while the final per-track distances a
-// user sees pass album_info.va (distance.py:529). The two objectives
-// disagree exactly on VA releases.
+// The cost is TrackDistance with inclArtist false for every cell, even
+// on a various-artists release; [TrackDistance] says why.
 //
 // Exactly min(len(items), len(tracks)) pairs are returned, so at most
 // one of ExtraItems and ExtraTracks is non-empty.
@@ -56,12 +52,7 @@ type Assignment struct {
 // and there beets' order is undefined. Both sorts are stable.
 //
 // An empty items or tracks slice returns an Assignment with no pairs
-// and the whole non-empty side as extras, never a panic. beets never
-// reaches that shape: _add_candidate's first gate drops a zero-track
-// candidate before assign_items runs (match.py:345-347), and an album
-// with no items is not an import. The behavior is defined anyway so a
-// later caller outside that gate finds an answer rather than an index
-// out of range.
+// and the whole non-empty side as extras, never a panic.
 func assignItems(tun Tunables, items []ItemFields, tracks []TrackInfo) Assignment {
 	var a Assignment
 	if len(items) > 0 && len(tracks) > 0 {

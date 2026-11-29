@@ -228,8 +228,8 @@ func TestCheckPatternTableGradesBothRefusals(t *testing.T) {
 		scored  matcher.Compat
 		wantErr string
 	}{
-		{"the scored table", "SDPatternsNoBracketDiscount", matcher.DefaultCompat(), ""},
-		{"an unknown name", "NoSuchTable", matcher.DefaultCompat(), `names no matcher table`},
+		{"the scored table", "SDPatternsNoBracketDiscount", matcher.CorrectedCompat(), ""},
+		{"an unknown name", "NoSuchTable", matcher.CorrectedCompat(), `names no matcher table`},
 		{"a run scored under the other table", "SDPatternsNoBracketDiscount", matcher.FullCompat(), `is not the table default-mode grading scored under`},
 	}
 	for _, tc := range tests {

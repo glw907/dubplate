@@ -35,8 +35,8 @@ func TestAddDropsAZeroTrackDuplicateAndLeavesTheAdmittedCandidateIntact(t *testi
 	if ok, err := c.Add(testTunables(), items, empty, evalDate); err != nil || ok {
 		t.Fatalf("Add(zero-track duplicate) = %t, %v; want false, nil", ok, err)
 	}
-	if c.Len() != 1 {
-		t.Fatalf("Len = %d, want 1", c.Len())
+	if n := len(c.All()); n != 1 {
+		t.Fatalf("len(All()) = %d, want 1", n)
 	}
 	if got := c.All()[0].Info; got != good {
 		t.Error("the zero-track duplicate replaced the admitted candidate; a dropped candidate must leave the stored one untouched")
@@ -55,7 +55,7 @@ func TestAddDropsADuplicateIdentity(t *testing.T) {
 	// on info.album_id), and it OVERWRITES the first at the same
 	// identity while keeping its position, exactly as Python's dict
 	// assignment does at match.py:378-380. An accumulator that appends
-	// to its order slice on every Add reads Len 4 here.
+	// to its order slice on every Add holds 4 here.
 	noID2 := &AlbumInfo{Album: "e", AlbumID: "", DataSource: "MusicBrainz", Tracks: tracks}
 	for _, tt := range []struct {
 		info *AlbumInfo
@@ -65,8 +65,8 @@ func TestAddDropsADuplicateIdentity(t *testing.T) {
 			t.Errorf("Add(%s) = %t, %v; want %t, nil", tt.info.Album, ok, err, tt.want)
 		}
 	}
-	if c.Len() != 3 {
-		t.Errorf("Len = %d, want 3: both empty-album-id candidates are admitted (match.py:350 guards on info.album_id) and the second overwrites the first at the same identity", c.Len())
+	if n := len(c.All()); n != 3 {
+		t.Errorf("len(All()) = %d, want 3: both empty-album-id candidates are admitted (match.py:350 guards on info.album_id) and the second overwrites the first at the same identity", n)
 	}
 	if got := c.All()[2].Info; got != noID2 {
 		t.Errorf("the third slot holds %q, want the second empty-album-id candidate: a repeated identity overwrites in place", got.Album)

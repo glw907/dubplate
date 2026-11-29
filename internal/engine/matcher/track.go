@@ -13,12 +13,12 @@ import (
 // gives.
 //
 // inclArtist is a parameter, not a config read, because beets' two call
-// sites disagree on it: the assignment solve calls track_distance with
-// inclArtist false for every track, while the final per-track
-// distances a user sees pass album_info.va. The two objectives diverge
-// exactly on VA albums, where the solve wants every track scored the
-// same way regardless of artist credit but the final distance should
-// still catch a mismatched one.
+// sites disagree on it: the assignment solve passes false for every
+// track (track_distance's own default, autotag/distance.py:383-385),
+// while the final per-track distances a user sees pass album_info.va
+// (distance.py:529). The two diverge exactly on VA albums, where the
+// solve wants every track scored the same way regardless of artist
+// credit but the final distance should still catch a mismatched one.
 func TrackDistance(tun Tunables, item ItemFields, info *TrackInfo, inclArtist bool) *Distance {
 	dist := NewDistance(tun)
 	addTrackLength(dist, tun.TrackLengthGrace, tun.TrackLengthMax, item, info)

@@ -8,12 +8,19 @@ import (
 	"github.com/glw907/dubplate/internal/unidecode/unidecodetest"
 )
 
-// TestMain installs the pinned Unidecode transliterator before any
-// test in this package runs, the same load a scoring verb performs
-// before it starts. Run with -count=1: the workstation's cached wheel
-// file sits outside the module, GOPATH, and GOROOT roots, so Go's test
-// cache does not track it, and a cached "ok" would survive a missing
-// or replaced wheel.
+// testTransliterate is the pinned Unidecode table's lookup, which
+// TestMain loads before any test runs.
+var testTransliterate func(rune) (string, bool)
+
+// testTunables returns DefaultTunables with testTransliterate installed,
+// the configuration every scoring test runs under.
+func testTunables() Tunables {
+	tun := DefaultTunables()
+	tun.Transliterate = testTransliterate
+	return tun
+}
+
+// TestMain installs the pinned transliterator (see package unidecodetest).
 func TestMain(m *testing.M) {
 	table, err := unidecodetest.TableFromCachedWheel()
 	if err != nil {

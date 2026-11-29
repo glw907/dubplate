@@ -323,6 +323,26 @@ func TestAddRatio(t *testing.T) {
 	}
 }
 
+// TestAddString proves the eighth adder writes string_dist's own number
+// into the accumulator under its key, rather than a rounded or clamped
+// stand-in.
+func TestAddString(t *testing.T) {
+	dist := NewDistance(testTunables())
+	dist.AddString("album", "The Ember Wharf", "Ember Wharf")
+	dist.AddString("artist", "Northern Lines", "Northern Lines")
+
+	const wantAlbum = 0.023076923076923078
+	if got := dist.penalties["album"]; len(got) != 1 || got[0] != wantAlbum {
+		t.Errorf("album penalties = %v, want [%v]", got, wantAlbum)
+	}
+	if got := dist.AddedKeys(); len(got) != 2 || got[0] != "album" || got[1] != "artist" {
+		t.Errorf("AddedKeys() = %v, want [album artist]", got)
+	}
+	if got := dist.nonzeroKeys(); len(got) != 1 || got[0] != "album" {
+		t.Errorf("nonzeroKeys() = %v, want [album]: an identical pair adds 0.0 and stays out", got)
+	}
+}
+
 // TestAddDataSource walks the three-way condition in all four states.
 // The two states that add nothing are the load-bearing ones: adding a
 // 0.0 instead would leave data_source in the denominator and shift

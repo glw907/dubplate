@@ -353,9 +353,9 @@ func TestWholeCorpusGradesTheCorrectedVerdictsInDefaultMode(t *testing.T) {
 	t.Logf("default mode moved %d non-probe verdicts: %v", len(summary.VerdictMoves), summary.VerdictMoves)
 }
 
-func TestCheckDefaultCompatMatchesTheLedger(t *testing.T) {
-	if err := CheckDefaultCompatMatchesTheLedger(repoRoot(t)); err != nil {
-		t.Errorf("matcher.DefaultCompat no longer agrees with corpus/analysis/oracle_bugs.json: %v", err)
+func TestCheckCorrectedCompatMatchesTheLedger(t *testing.T) {
+	if err := CheckCorrectedCompatMatchesTheLedger(repoRoot(t)); err != nil {
+		t.Errorf("matcher.CorrectedCompat no longer agrees with corpus/analysis/oracle_bugs.json: %v", err)
 	}
 }
 

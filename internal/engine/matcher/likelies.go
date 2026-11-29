@@ -1,13 +1,10 @@
 package matcher
 
 // Likelies is beets' get_most_common_tags's first return value
-// (util/__init__.py:810-846), narrowed from Python's untyped dict to
-// a typed struct: every one of the thirteen fields the album-level
-// distance path reads already has a known Go type (info.go's
-// ItemFields), so a map[string]any here would throw that typing away
-// for no benefit the album components could use. Each field holds
-// the plurality value across items, with ties broken by first-seen
-// insertion order, which is item order.
+// (util/__init__.py:810-846), typed with the thirteen album-level
+// [ItemFields] fields. Each field holds the plurality value across
+// items, with ties broken by first-seen insertion order, which is item
+// order.
 type Likelies struct {
 	Artist        string
 	Album         string

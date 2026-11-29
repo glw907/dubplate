@@ -730,24 +730,45 @@ func TestStringDistBasic(t *testing.T) {
 	}
 }
 
-// TestAddString proves the eighth adder writes string_dist's own number
-// into the accumulator under its key, rather than a rounded or clamped
-// stand-in.
-func TestAddString(t *testing.T) {
-	dist := NewDistance(testTunables())
-	dist.AddString("album", "The Ember Wharf", "Ember Wharf")
-	dist.AddString("artist", "Northern Lines", "Northern Lines")
+func TestTransliterate(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "empty string", input: "", want: ""},
+		{name: "already ascii", input: "hello", want: "hello"},
+		{name: "cafe with e-acute (U+00E9)", input: "caf" + string(rune(0xe9)), want: "cafe"},
+		{
+			name:  "an unmapped codepoint contributes nothing",
+			input: "a" + string(rune(0x241)) + "b",
+			want:  "ab",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := transliterate(testTransliterate, tt.input); got != tt.want {
+				t.Errorf("transliterate(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+		})
+	}
+}
 
-	const wantAlbum = 0.023076923076923078
-	if got := dist.penalties["album"]; len(got) != 1 || got[0] != wantAlbum {
-		t.Errorf("album penalties = %v, want [%v]", got, wantAlbum)
-	}
-	if got := dist.AddedKeys(); len(got) != 2 || got[0] != "album" || got[1] != "artist" {
-		t.Errorf("AddedKeys() = %v, want [album artist]", got)
-	}
-	if got := dist.nonzeroKeys(); len(got) != 1 || got[0] != "album" {
-		t.Errorf("nonzeroKeys() = %v, want [album]: an identical pair adds 0.0 and stays out", got)
-	}
+// TestTransliterateNilLookupPanics proves that scoring under a Tunables
+// with no transliterator panics naming the field, rather than falling
+// back to ASCII-only stripping.
+func TestTransliterateNilLookupPanics(t *testing.T) {
+	defer func() {
+		r := recover()
+		if r == nil {
+			t.Fatal("expected transliterate to panic with a nil lookup")
+		}
+		msg, ok := r.(string)
+		if !ok || !strings.Contains(msg, "Tunables.Transliterate") {
+			t.Errorf("panic value %v does not name Tunables.Transliterate", r)
+		}
+	}()
+	transliterate(nil, "abc")
 }
 
 func TestLevenshtein(t *testing.T) {

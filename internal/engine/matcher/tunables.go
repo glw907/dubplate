@@ -19,24 +19,14 @@ import (
 // and that difference is a deliberate divergence recorded here.
 var errInvalidTunable = errors.New("invalid tunable")
 
-// Tunables is the verified-complete surface of beets' shipped
-// match-time configuration: every field the distance and
-// recommendation path reads, each carrying pinned beets' shipped
-// default and the config_default.yaml or plugin-source line that
-// proves it. Every default equals pinned beets' shipped value.
-//
-// Two config keys beets ships under match: are deliberately absent:
-// original_date and per_disc_numbering are read only in
-// [beets/autotag/hooks.py]'s AlbumInfo.item_data and TrackInfo.raw_data
-// respectively, never on the distance path (autotag/distance.py,
-// autotag/match.py), so they move applied_fields after a verdict and
-// never the verdict itself.
-//
-// Two more are deliberately absent for a different reason:
-// album_disambig_fields and singleton_disambig_fields
-// (config_default.yaml:206-207) are display-only, read through
-// Match.disambig_fields (match.py:113-139) and never on the distance
-// path either.
+// Tunables is beets' shipped match-time configuration: every field the
+// distance and recommendation path reads, plus eight that only
+// internal/engine/musicbrainz reads while building candidates
+// (IgnoredMedia, IgnoreDataTracks, IgnoreVideoTracks, SearchLimit,
+// ExtraTags, Languages, IgnoredAliasTypes, and VAName). Each
+// field carries pinned beets' shipped default and the
+// config_default.yaml or plugin-source line that proves it. A
+// match-time key absent here moves no verdict.
 //
 // Four fields are operator-facing: StrongRecThresh, MediumRecThresh,
 // RecGapThresh, and SearchLimit. None is registered as a config key
@@ -97,31 +87,19 @@ type Tunables struct {
 
 	// TrackLengthGrace is match.track_length_grace, in seconds:
 	// subtracted from the absolute track-length difference before it
-	// is ratioed against TrackLengthMax. 2.14.1 reads it through the
-	// cached get_track_length_grace() (autotag/distance.py:376-379),
-	// called inline in track_distance's length component
-	// (autotag/distance.py:410-411), replacing the direct config read
-	// 2.13.1 had at the same site. Default 10 (config_default.yaml:204).
+	// is ratioed against TrackLengthMax (autotag/distance.py:376-379,
+	// 410-411). Default 10 (config_default.yaml:204).
 	TrackLengthGrace float64
 
 	// TrackLengthMax is match.track_length_max, in seconds: the
-	// denominator AddRatio divides the graced length difference by.
-	// 2.14.1 reads it through the cached get_track_length_max()
-	// (autotag/distance.py:382-385), called inline alongside
-	// get_track_length_grace() (autotag/distance.py:411). Default 30
+	// denominator AddRatio divides the graced length difference by
+	// (autotag/distance.py:382-385, 411). Default 30
 	// (config_default.yaml:205).
 	TrackLengthMax float64
 
 	// SearchLimit is the metadata-source plugin's own search_limit
 	// subkey, not a top-level match: key
-	// (metadata_plugins.py:203,421). The legacy spelling beets still
-	// reads and deprecates is musicbrainz.match.searchlimit
-	// (beetsplug/musicbrainz.py:292-294), read relative to the plugin's
-	// own config namespace through deprecate_for_user
-	// (beets/util/deprecation.py:37). Beets' own deprecation message
-	// spells it musicbrainz.searchlimit (beetsplug/musicbrainz.py:297).
-	// Default 5.
-	// Operator-facing.
+	// (metadata_plugins.py:203,421). Default 5. Operator-facing.
 	SearchLimit int
 
 	// DataSourcePenalties is the loaded metadata source set
@@ -213,6 +191,36 @@ type Preferred struct {
 	OriginalYear bool
 }
 
+// Compat selects, per ledgered defect class, whether the matcher
+// reproduces pinned beets' defect or the adjudicated corrected
+// behavior. A true field means "reproduce beets". A defect gets a
+// field only when the matcher can express its fix.
+type Compat struct {
+	// RemixParenthetical reproduces bug-remix-parenthetical: the two
+	// 0.3-weight bracket discounts.
+	RemixParenthetical bool
+}
+
+// FullCompat returns the selection that reproduces every ledgered beets
+// defect. It is the [Tunables.Compat] default.
+func FullCompat() Compat {
+	return Compat{RemixParenthetical: true}
+}
+
+// CorrectedCompat returns the selection that corrects every defect the
+// adjudicated dispositions judge wrong.
+func CorrectedCompat() Compat {
+	return Compat{RemixParenthetical: false}
+}
+
+// stringDistPatterns returns the pattern table StringDist runs under c.
+func (c Compat) stringDistPatterns() []sdPattern {
+	if c.RemixParenthetical {
+		return beetsSDPatterns
+	}
+	return sdPatternsNoBracketDiscount
+}
+
 // DefaultTunables returns beets' shipped defaults, pinned at 2.14.1
 // and cited field by field on [Tunables].
 func DefaultTunables() Tunables {
@@ -297,10 +305,7 @@ func (t Tunables) Validate() error {
 		errs = append(errs, err)
 	}
 
-	// MaxRec's levels are walked in sorted key order so a joined error
-	// message is reproducible, even though map iteration order would
-	// otherwise decide it (the determinism constraint applies to
-	// Validate's output too).
+	// Sorted keys keep the joined error's order reproducible.
 	for _, key := range slices.Sorted(maps.Keys(t.MaxRec)) {
 		if level := t.MaxRec[key]; !level.valid() {
 			errs = append(errs, fmt.Errorf("max_rec[%q]: %v: %w", key, level, errInvalidTunable))

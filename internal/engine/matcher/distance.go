@@ -260,10 +260,8 @@ func (d *Distance) AddNumber(key string, n1, n2 int) {
 //
 // As with AddEquality the variadic form is beets' scalar wrap
 // (distance.py:328-329), and the unit is computed after that wrap, so a
-// single option makes the unit 1.0. The guard against an empty option
-// list is beets' own "len(options) or 1" and is unobservable in either
-// language, because the unit is read only inside the loop that an empty
-// list never enters. It is kept for parity with the source.
+// single option makes the unit 1.0. The max guard is beets' own
+// "len(options) or 1".
 func (d *Distance) AddPriority(key, value string, patterns ...PatternOption) {
 	unit := 1.0 / float64(max(len(patterns), 1))
 	for i, pattern := range patterns {
@@ -288,6 +286,12 @@ func (d *Distance) AddRatio(key string, n1, n2 float64) {
 		return
 	}
 	d.Add(key, max(min(n1, n2), 0)/n2)
+}
+
+// AddString adds the string distance between str1 and str2 under key
+// (distance.py:350-355).
+func (d *Distance) AddString(key, str1, str2 string) {
+	d.Add(key, StringDist(d.tun, str1, str2))
 }
 
 // AddDataSource adds the data_source penalty for a candidate that came

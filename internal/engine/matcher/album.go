@@ -29,10 +29,8 @@ type albumPair struct {
 // exactly the place beets declines: firing where beets does not changes
 // the reported sequence even at a zero contribution.
 //
-// evalDate is a parameter, never a clock read: the year component's
-// ratio branches divide by a span ending at evalDate's year, and a
-// package that read time.Now would make every distance depend on when
-// it happened to run.
+// The year component's ratio branches divide by a span ending at
+// evalDate's year.
 //
 // The only error is an uncompilable preferred pattern, the same error
 // [Tunables.Validate] returns at config load.

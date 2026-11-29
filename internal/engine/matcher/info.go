@@ -109,16 +109,10 @@ type TrackInfo struct {
 // get_most_common_tags (util/__init__.py:822-836) and track_distance
 // (autotag/distance.py:394-424), each in beets' own type, plus Comp,
 // read by the search path alone. Artist and DataSource are read by both
-// distance call sites and appear once here. A field outside this set is
-// not read by either path; adding one is a finding, not a convenience.
+// distance call sites and appear once here.
 //
-// data_source is the one field whose true beets default is None rather
-// than the empty string beets projects every other unset string field
-// to (it lives in Item._types rather than Item._fields,
-// library/models.py:66-70). The outcomes are
-// identical through both consumers of it (add_data_source treats None
-// as unset; plurality counts None as its own value), so this field is
-// modeled with the same "" default as every other unset string field.
+// An unset DataSource is "", though beets' default is None
+// (library/models.py:66-70): both consumers treat the two alike.
 type ItemFields struct {
 	Artist        string
 	Album         string
