@@ -4,10 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"time"
 
@@ -16,11 +15,6 @@ import (
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/store"
 )
-
-// featuresWaitDelay bounds how long the features probe's child has to
-// exit after its SIGINT before it is killed, the same bound
-// [os/exec.Cmd.WaitDelay] gives rclone's children in rclone.go.
-const featuresWaitDelay = 5 * time.Second
 
 // cryptWarning is what a backup remote not wrapped in an rclone crypt
 // remote earns: it carries every snapshot, addresses included,
@@ -53,8 +47,10 @@ const (
 // table. Only the remote row can fail.
 func DoctorRows(ctx context.Context, environ []string, now time.Time, report store.Report, last map[string]ops.JobSuccess) []doctor.Row {
 	rows := factsRows(now, report, last)
+	ctx, cancel := context.WithTimeout(ctx, featuresTimeout)
+	defer cancel()
 	remote := doctor.Row{Name: remoteRowName}
-	remote.Status, remote.Failed = remoteStatus(ctx, environ, featuresTimeout)
+	remote.Status, remote.Failed = remoteStatus(ctx, environ)
 	return append(rows, remote)
 }
 
@@ -151,10 +147,10 @@ func formatBytes(n int64) string {
 // remoteStatus renders the backup remote row: unavailable while the
 // flag is off, without running any subprocess; the parse, _TYPE, and
 // crypt checks doctor alone runs, since [Job.Run] reads no
-// environment; and the features probe last, under timeout. It calls
-// [ParseRemote], the same validator the job's first phase calls, so
-// the two never disagree about a well-formed remote.
-func remoteStatus(ctx context.Context, environ []string, timeout time.Duration) (status string, failed bool) {
+// environment; and the features probe last, bounded by ctx's deadline.
+// It calls [ParseRemote], the same validator the job's first phase
+// calls, so the two never disagree about a well-formed remote.
+func remoteStatus(ctx context.Context, environ []string) (status string, failed bool) {
 	enabled, _ := Class.Enabled(environ)
 	if !enabled {
 		return "unavailable: backup integration disabled", false
@@ -184,7 +180,7 @@ func remoteStatus(ctx context.Context, environ []string, timeout time.Duration) 
 		return "rclone not found", true
 	}
 
-	status, failed = featuresStatus(ctx, bin, name, timeout)
+	status, failed = featuresStatus(ctx, bin, name)
 	if remoteType != "crypt" {
 		status += "; " + cryptWarning
 	}
@@ -258,32 +254,24 @@ type featuresJSON struct {
 }
 
 // featuresStatus runs `rclone backend features <name>: --low-level-retries 1`
-// under timeout and renders its outcome: "not checked: ..." on a
-// deadline hit, whatever the child's exit (the deadline takes
-// precedence, the same rule [classify] takes for the backup job's
-// child); the child's last stderr line on any other nonzero exit; and,
-// on success, a refusal naming name when neither Copy nor Move is true,
-// since rclone's sync then has no backend to satisfy --backup-dir.
-func featuresStatus(ctx context.Context, bin, name string, timeout time.Duration) (status string, failed bool) {
-	probeCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	var stdout, stderr bytes.Buffer
-	cmd := exec.CommandContext(probeCtx, bin, "backend", "features", name+":", "--low-level-retries", "1")
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
-	cmd.WaitDelay = featuresWaitDelay
-	err := cmd.Run()
-
-	if probeCtx.Err() != nil {
+// and renders its outcome: "not checked: ..." once ctx is done,
+// whatever the child's exit, as [classify] reads it; the exit status
+// on any other nonzero exit; and, on success, a refusal naming name
+// when neither Copy nor Move is true, since rclone's sync then has no
+// backend to satisfy --backup-dir. A failure never prints rclone's
+// stderr, which can carry the remote's URL or account, because
+// doctor's output is pasted into reports.
+func featuresStatus(ctx context.Context, bin, name string) (status string, failed bool) {
+	var stdout bytes.Buffer
+	err := transport{bin: bin}.run(ctx, &stdout, "backend", "features", name+":", "--low-level-retries", "1")
+	if ctx.Err() != nil {
 		return "not checked: rclone backend features timed out", false
 	}
+	if f, ok := errors.AsType[*failure](err); ok {
+		return "rclone backend features failed: " + f.code, true
+	}
 	if err != nil {
-		if line := lastNonBlankLine(stderr.String()); line != "" {
-			return line, true
-		}
-		return fmt.Sprintf("rclone backend features %s: %v", name, err), true
+		return err.Error(), true
 	}
 
 	var parsed featuresJSON
@@ -294,16 +282,4 @@ func featuresStatus(ctx context.Context, bin, name string, timeout time.Duration
 		return fmt.Sprintf(`backend %s lacks server-side move and copy: rclone's manual requires one for --backup-dir ("the remote in use must support server-side move or copy")`, name), true
 	}
 	return "ok", false
-}
-
-// lastNonBlankLine returns the last non-blank line of s, trimmed, or
-// "" when s holds none.
-func lastNonBlankLine(s string) string {
-	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
-	for _, i := range slices.Backward(lines) {
-		if line := strings.TrimSpace(i); line != "" {
-			return line
-		}
-	}
-	return ""
 }
