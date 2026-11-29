@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # fakeshim: stands in for pass 2a Task 3's real derive_oracle.py so
-# internal/harness/oracle's tests can prove the Go adapter's contract
+# internal/harness/corpus/oracle's tests can prove the Go adapter's contract
 # without a Python venv. It ignores the input file path it is invoked
 # with (argv $2) and emits one fixed, well-formed oracle JSON document
 # to stdout, matching cassette.Expected exactly.

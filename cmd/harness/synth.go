@@ -70,9 +70,11 @@ func runSynth(specPath, outDir string) error {
 	if err := cassette.Create(outDir); err != nil {
 		return fmt.Errorf("synth: %w", err)
 	}
-	if _, err := cassette.WriteResponse(outDir, 1, doc); err != nil {
+	name, err := cassette.WriteResponse(outDir, 1, doc)
+	if err != nil {
 		return err
 	}
+	c.Requests[0].Response = name
 	if err := c.Write(outDir); err != nil {
 		return fmt.Errorf("write case: %w", err)
 	}

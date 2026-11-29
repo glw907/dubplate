@@ -2,8 +2,6 @@ package synth
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -304,12 +302,14 @@ func TestBuildProducesLoadCaseCanonicalRequestLog(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "responses"), 0o755); err != nil {
-		t.Fatalf("mkdir responses: %v", err)
+	if err := cassette.Create(dir); err != nil {
+		t.Fatalf("create case dir: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "responses", "001.json"), doc, 0o644); err != nil {
+	name, err := cassette.WriteResponse(dir, 1, doc)
+	if err != nil {
 		t.Fatalf("write response: %v", err)
 	}
+	c.Requests[0].Response = name
 	if err := c.Write(dir); err != nil {
 		t.Fatalf("write case: %v", err)
 	}

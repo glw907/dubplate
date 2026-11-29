@@ -17,10 +17,10 @@ import (
 // same convention `harness corpus capture --out <dir>` already uses
 // (filepath.Base of the output directory).
 //
-// The returned release document is the exact bytes a case's
-// responses/001.json should hold; Build itself never touches disk,
-// so a caller (the harness corpus synth command, or a test) decides where
-// and whether to write anything.
+// The returned release document is the exact bytes the request's
+// response should hold. Build never touches disk, so the request's
+// Response is left empty: a caller that writes the document sets it to
+// the name [cassette.WriteResponse] returns.
 func Build(id string, spec *ReleaseSpec) (*cassette.Case, []byte, error) {
 	if err := spec.validate(); err != nil {
 		return nil, nil, err
@@ -45,7 +45,7 @@ func Build(id string, spec *ReleaseSpec) (*cassette.Case, []byte, error) {
 		Profile:  spec.Profile,
 		EvalDate: spec.EvalDate,
 		Requests: []cassette.Request{
-			{Method: http.MethodGet, PathQuery: pathQuery, Response: "responses/001.json"},
+			{Method: http.MethodGet, PathQuery: pathQuery},
 		},
 	}
 	return c, doc, nil
