@@ -214,7 +214,7 @@ func newRecordRun(t *testing.T, spec string, nd, gon cannedOptions) *recordRun {
 		mk := func(name, url, digest string) runningOracle {
 			return runningOracle{
 				name:        name,
-				client:      &opensubsonic.Client{BaseURL: url, User: "admin", Password: "pw", Name: "t"},
+				client:      &opensubsonic.Client{BaseURL: url, User: "admin", Password: "pw", ClientName: "t"},
 				imageDigest: digest,
 			}
 		}

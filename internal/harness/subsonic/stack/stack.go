@@ -180,7 +180,7 @@ type Oracle struct {
 func (o Oracle) Client(timeout time.Duration) *opensubsonic.Client {
 	return &opensubsonic.Client{
 		BaseURL: o.BaseURL, User: o.User, Password: o.Password,
-		Name: "dubplate-harness", HTTP: &http.Client{Timeout: timeout},
+		ClientName: "dubplate-harness", HTTP: &http.Client{Timeout: timeout},
 	}
 }
 

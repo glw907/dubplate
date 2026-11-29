@@ -31,16 +31,16 @@ const (
 // Valid reports whether f is one of the two response encodings.
 func (f Format) Valid() bool { return f == JSON || f == XML }
 
-// Client issues requests to one server. BaseURL, User, Password, and Name
-// must be set.
+// Client issues requests to one server. BaseURL, User, Password, and
+// ClientName must be set.
 type Client struct {
 	// BaseURL is the server root. It may carry a sub-path; endpoints are
 	// requested at BaseURL + "/rest/" + name.
 	BaseURL  string
 	User     string
 	Password string
-	// Name is the client identifier sent as the c parameter.
-	Name string
+	// ClientName is the client identifier sent as the c parameter.
+	ClientName string
 	// HTTP is the client requests go through; nil means http.DefaultClient.
 	HTTP *http.Client
 }
@@ -133,7 +133,7 @@ func (c *Client) Do(ctx context.Context, endpoint string, params url.Values, for
 	q.Set("t", token(c.Password, salt))
 	q.Set("s", salt)
 	q.Set("v", apiVersion)
-	q.Set("c", c.Name)
+	q.Set("c", c.ClientName)
 	q.Set("f", string(format))
 	u.RawQuery = q.Encode()
 

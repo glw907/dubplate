@@ -45,7 +45,7 @@ func serve(t *testing.T, status int, ctype, body string) (*Client, *[]recorded) 
 		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(srv.Close)
-	return &Client{BaseURL: srv.URL + "/sub", User: "alice", Password: "sesame", Name: "harness", HTTP: srv.Client()}, &got
+	return &Client{BaseURL: srv.URL + "/sub", User: "alice", Password: "sesame", ClientName: "harness", HTTP: srv.Client()}, &got
 }
 
 func TestDoRequest(t *testing.T) {
@@ -189,7 +189,7 @@ func TestDoTransportErrorOmitsCredentials(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	base := srv.URL
 	srv.Close()
-	c := &Client{BaseURL: base, User: "alice", Password: "sesame", Name: "harness", HTTP: http.DefaultClient}
+	c := &Client{BaseURL: base, User: "alice", Password: "sesame", ClientName: "harness", HTTP: http.DefaultClient}
 	_, err := c.Do(context.Background(), "ping", nil, JSON)
 	if err == nil {
 		t.Fatal("Do succeeded against a closed server")
