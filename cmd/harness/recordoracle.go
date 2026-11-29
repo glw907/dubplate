@@ -18,7 +18,7 @@ import (
 	"github.com/glw907/dubplate/internal/harness/subsonic/fixture"
 	"github.com/glw907/dubplate/internal/harness/subsonic/session"
 	"github.com/glw907/dubplate/internal/harness/subsonic/stack"
-	"github.com/glw907/dubplate/internal/opensubsonic/client"
+	"github.com/glw907/dubplate/internal/opensubsonic"
 	"github.com/spf13/cobra"
 )
 
@@ -45,9 +45,9 @@ type recordSpec struct {
 }
 
 type specRequest struct {
-	Endpoint string            `json:"endpoint"`
-	Format   client.Format     `json:"format"`
-	Params   map[string]string `json:"params,omitempty"`
+	Endpoint string              `json:"endpoint"`
+	Format   opensubsonic.Format `json:"format"`
+	Params   map[string]string   `json:"params,omitempty"`
 }
 
 // sessionRequest returns r as the session's request, parameters sorted.
@@ -86,7 +86,7 @@ func loadRecordSpec(path string) ([]specRequest, error) {
 // runningOracle is one server a recording drives.
 type runningOracle struct {
 	name        string
-	client      *client.Client
+	client      *opensubsonic.Client
 	imageDigest string // verified against the running image, never the digest file
 }
 
@@ -324,7 +324,7 @@ func (r *recorder) record(ctx context.Context, reqs []specRequest, keyed []sessi
 		// Do answers a nil error only with a response, and a failed
 		// envelope, an *Error, is an answer the session records.
 		resp, err := r.oracle.client.Do(ctx, req.Endpoint, q, req.Format)
-		if _, failed := errors.AsType[*client.Error](err); err != nil && (resp == nil || !failed) {
+		if _, failed := errors.AsType[*opensubsonic.Error](err); err != nil && (resp == nil || !failed) {
 			return fmt.Errorf("%w: %w", at, err)
 		}
 		switch v := resp.Envelope.ServerVersion; {
@@ -340,7 +340,7 @@ func (r *recorder) record(ctx context.Context, reqs []specRequest, keyed []sessi
 			ContentType: resp.Header.Get("Content-Type"),
 			Body:        resp.Body,
 		}
-		if req.Format != client.JSON {
+		if req.Format != opensubsonic.JSON {
 			continue
 		}
 		var body wireBody
@@ -446,7 +446,7 @@ func folderID(v jsontext.Value) string {
 // probe issues a request the session does not record and decodes its JSON
 // answer into into.
 func (r *recorder) probe(ctx context.Context, endpoint string, q url.Values, into any) error {
-	resp, err := r.oracle.client.Do(ctx, endpoint, q, client.JSON)
+	resp, err := r.oracle.client.Do(ctx, endpoint, q, opensubsonic.JSON)
 	if err != nil {
 		return fmt.Errorf("probe %s: %w", endpoint, err)
 	}

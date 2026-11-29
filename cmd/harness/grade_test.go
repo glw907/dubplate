@@ -13,7 +13,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/harness/subsonic/grade"
 	"github.com/glw907/dubplate/internal/harness/subsonic/session"
-	"github.com/glw907/dubplate/internal/opensubsonic/client"
+	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
 const subsonicData = "../../internal/harness/subsonic"
@@ -78,7 +78,7 @@ func TestRunGradeExitRule(t *testing.T) {
 			"copy":      {LibraryDigest: digest, ServerVersion: version},
 		},
 		Requests: []session.Request{{
-			Endpoint: "getAlbum", Format: client.JSON,
+			Endpoint: "getAlbum", Format: opensubsonic.JSON,
 			Params: []session.Param{{Name: "id", Value: "album:Alpha Artist/Single Disc"}},
 			Responses: []session.Response{
 				{Source: "navidrome", Status: 200, ContentType: "application/json", Body: body},

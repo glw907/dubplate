@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/glw907/dubplate/internal/harness/subsonic/session"
-	"github.com/glw907/dubplate/internal/opensubsonic/client"
+	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
 const (
@@ -81,7 +81,7 @@ func finding(kind Kind, path string, sources ...string) Finding {
 		sources = []string{"navidrome", "gonic"}
 	}
 	return Finding{
-		Request: "getAlbum.json", Endpoint: "getAlbum", Format: client.JSON,
+		Request: "getAlbum.json", Endpoint: "getAlbum", Format: opensubsonic.JSON,
 		Sources: sources, Kind: kind, Path: path, Values: make([]string, len(sources)),
 	}
 }
@@ -428,8 +428,8 @@ func TestPatternFormatAndEndpoint(t *testing.T) {
 		f      Finding
 		want   bool
 	}{
-		{"any covers xml", func(r *Row) { r.Pattern.Format = "any" }, func() Finding { f := finding(KindValue, "album/name"); f.Format = client.XML; return f }(), true},
-		{"json row skips xml", func(*Row) {}, func() Finding { f := finding(KindValue, "album/name"); f.Format = client.XML; return f }(), false},
+		{"any covers xml", func(r *Row) { r.Pattern.Format = "any" }, func() Finding { f := finding(KindValue, "album/name"); f.Format = opensubsonic.XML; return f }(), true},
+		{"json row skips xml", func(*Row) {}, func() Finding { f := finding(KindValue, "album/name"); f.Format = opensubsonic.XML; return f }(), false},
 		{"other endpoint", func(*Row) {}, func() Finding { f := finding(KindValue, "album/name"); f.Endpoint = "getSong"; return f }(), false},
 	}
 	for _, tt := range tests {

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/glw907/dubplate/internal/opensubsonic/client"
+	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
 // orderSignificant lists the array paths whose element order is part of
@@ -135,7 +135,7 @@ type differ struct {
 	learn   bool
 	request string
 	endpt   string
-	format  client.Format
+	format  opensubsonic.Format
 	param   string
 	sources [2]string
 	found   []Finding
@@ -175,7 +175,7 @@ func (d *differ) compare(path, member string, a, b *node, ca, cb identCtx) {
 		}
 		return
 	}
-	if d.format == client.XML {
+	if d.format == opensubsonic.XML {
 		a, b = wrapSingle(a, b), wrapSingle(b, a)
 	}
 	if a.kind != b.kind || a.form != b.form {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/glw907/dubplate/internal/opensubsonic/client"
+	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
 const navidromeArtist = "../data/sessions/seed/007-navidrome.json"
@@ -39,62 +39,62 @@ func TestScanCredentials(t *testing.T) {
 	}
 	tests := []struct {
 		name   string
-		format client.Format
+		format opensubsonic.Format
 		body   string
 		want   []string
 	}{
-		{name: "a recorded body with a plain query", format: client.JSON, body: artist},
+		{name: "a recorded body with a plain query", format: opensubsonic.JSON, body: artist},
 		{
-			name: "a recorded body with credentials appended", format: client.JSON,
+			name: "a recorded body with credentials appended", format: opensubsonic.JSON,
 			body: strings.Replace(artist, image, image+"&u=admin&t=tokenvalue&s=saltvalue", 1),
 			want: []string{"subsonic-response/artist/artistImageUrl: URL query carries credential parameter u, t, s"},
 		},
 		{
-			name: "api key", format: client.JSON,
+			name: "api key", format: opensubsonic.JSON,
 			body: `{"a":{"b":["x","http://h/p?apiKey=k1"]}}`,
 			want: []string{"a/b/1: URL query carries credential parameter apiKey"},
 		},
-		{name: "no query", format: client.JSON, body: `{"a":"http://h/x"}`},
-		{name: "names that only end in a credential name", format: client.JSON, body: `{"a":"http://h/x?format=mp3&size=9&dt=1&apiKeys=2&password=3"}`},
+		{name: "no query", format: opensubsonic.JSON, body: `{"a":"http://h/x"}`},
+		{name: "names that only end in a credential name", format: opensubsonic.JSON, body: `{"a":"http://h/x?format=mp3&size=9&dt=1&apiKeys=2&password=3"}`},
 		{
-			name: "a semicolon-joined credential is named", format: client.JSON,
+			name: "a semicolon-joined credential is named", format: opensubsonic.JSON,
 			body: `{"a":"http://h/x?u=a&t=x;s=y"}`,
 			want: []string{"a: URL query carries credential parameter u, t, s"},
 		},
 		{
-			name: "prose before a URL still names the credential", format: client.JSON,
+			name: "prose before a URL still names the credential", format: opensubsonic.JSON,
 			body: `{"a":"Why? see http://h/rest?apiKey=secret"}`,
 			want: []string{"a: URL query carries credential parameter apiKey"},
 		},
 		{
-			name: "an escaped key is named", format: client.JSON,
+			name: "an escaped key is named", format: opensubsonic.JSON,
 			body: `{"a":"http://h/x?%75=secret&size=1"}`,
 			want: []string{"a: URL query carries credential parameter u"},
 		},
 		{
-			name: "an unescapable key falls back to the raw key", format: client.JSON,
+			name: "an unescapable key falls back to the raw key", format: opensubsonic.JSON,
 			body: `{"a":"http://h/x?%zz=1&p=secret"}`,
 			want: []string{"a: URL query carries credential parameter p"},
 		},
-		{name: "prose with a question mark and a percent", format: client.JSON, body: `{"a":"Who? 50% off"}`},
-		{name: "a semicolon pair that names nothing", format: client.JSON, body: `{"a":"http://h/x?size=1;fmt=y"}`},
+		{name: "prose with a question mark and a percent", format: opensubsonic.JSON, body: `{"a":"Who? 50% off"}`},
+		{name: "a semicolon pair that names nothing", format: opensubsonic.JSON, body: `{"a":"http://h/x?size=1;fmt=y"}`},
 		{
-			name: "a bad escape in the path", format: client.JSON,
+			name: "a bad escape in the path", format: opensubsonic.JSON,
 			body: `{"a":"/rest/x%zz?p=secret"}`,
 			want: []string{"a: URL query carries credential parameter p"},
 		},
 		{
-			name: "one finding per leaf", format: client.JSON,
+			name: "one finding per leaf", format: opensubsonic.JSON,
 			body: `{"a":"/x?u=1","b":"/y?t=2","c":"/z?size=3"}`,
 			want: []string{"a: URL query carries credential parameter u", "b: URL query carries credential parameter t"},
 		},
 		{
-			name: "the s parameter is read", format: client.JSON,
+			name: "the s parameter is read", format: opensubsonic.JSON,
 			body: `{"a":"http://h/x?s=1"}`,
 			want: []string{"a: URL query carries credential parameter s"},
 		},
 		{
-			name: "xml attribute and element text", format: client.XML,
+			name: "xml attribute and element text", format: opensubsonic.XML,
 			body: `<r xmlns="u"><img src="/x?u=1"/><note>see /y?p=2</note><ok href="/z?size=1"/></r>`,
 			want: []string{"r/img/src: URL query carries credential parameter u", "r/note: URL query carries credential parameter p"},
 		},

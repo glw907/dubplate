@@ -16,7 +16,7 @@ import (
 	"github.com/glw907/dubplate/internal/atomicfile"
 	"github.com/glw907/dubplate/internal/harness/subsonic/session"
 	"github.com/glw907/dubplate/internal/harness/subsonic/xmlrule"
-	"github.com/glw907/dubplate/internal/opensubsonic/client"
+	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
 var update = flag.Bool("update", false, "rewrite the seed grade's golden report")
@@ -125,14 +125,14 @@ func handSession(t *testing.T, name string, bodies [2][]byte, digests [2]string)
 // sources answered with status.
 func handSessionAt(t *testing.T, name, endpoint string, status int, bodies [2][]byte, digests [2]string) string {
 	t.Helper()
-	return handSessionIn(t, name, endpoint, handForm{client.JSON, "0.64.2 (10114574)", "application/json"}, status, bodies, digests)
+	return handSessionIn(t, name, endpoint, handForm{opensubsonic.JSON, "0.64.2 (10114574)", "application/json"}, status, bodies, digests)
 }
 
 // handForm is the format a hand-built session's request asked for, the
 // server version both sources record, and the content type both answered
 // with.
 type handForm struct {
-	format      client.Format
+	format      opensubsonic.Format
 	version     string
 	contentType string
 }
@@ -203,7 +203,7 @@ const (
 	albumGonicXML   = seedSession + "/043-gonic.xml"
 )
 
-var gonicXMLForm = handForm{format: client.XML, version: gonicVersion, contentType: "application/xml"}
+var gonicXMLForm = handForm{format: opensubsonic.XML, version: gonicVersion, contentType: "application/xml"}
 
 // gradeXML grades a hand-built XML session of one request to endpoint
 // that both sources answered with body, under an empty ledger.
@@ -252,7 +252,7 @@ func TestGradeIdenticalXMLBodiesReportOnlyContract(t *testing.T) {
 		t.Errorf("findings:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	for _, f := range r.findings {
-		if f.Format != client.XML {
+		if f.Format != opensubsonic.XML {
 			t.Errorf("finding %+v is not format xml", f)
 		}
 	}
@@ -338,7 +338,7 @@ func TestGradeXMLContractStates(t *testing.T) {
 				return session.Response{Source: src, Status: 200, ContentType: tt.contentType, Body: tt.body}
 			}
 			s := &session.Session{Requests: []session.Request{{
-				Endpoint: tt.endpoint, Format: client.XML, Responses: []session.Response{resp("left"), resp("right")},
+				Endpoint: tt.endpoint, Format: opensubsonic.XML, Responses: []session.Response{resp("left"), resp("right")},
 			}}}
 			found, unvalidated, err := g.contractTier(context.Background(), s, pair)
 			if err != nil {
@@ -398,7 +398,7 @@ func TestGradeXMLRowSuppressesOnlyXML(t *testing.T) {
 	jsonBody := replaceOnce(t, readBody(t, albumJSON), `"serverVersion":"0.64.2 (10114574)"`, `"serverVersion":"`+gonicVersion+`"`)
 	jsonBody = replaceOnce(t, jsonBody, `"songCount":3`, `"songCount":"x"`)
 	xmlBody := replaceOnce(t, readBody(t, albumGonicXML), `songCount="3"`, `songCount="x"`)
-	req := func(format client.Format, ct string, body []byte) session.Request {
+	req := func(format opensubsonic.Format, ct string, body []byte) session.Request {
 		return session.Request{
 			Endpoint: "getAlbum", Format: format,
 			Params: []session.Param{{Name: "id", Value: "album:Alpha Artist/Single Disc"}},
@@ -419,7 +419,7 @@ func TestGradeXMLRowSuppressesOnlyXML(t *testing.T) {
 			"navidrome": {LibraryDigest: seedLibraryHash, ServerVersion: gonicVersion},
 			"copy":      {LibraryDigest: seedLibraryHash, ServerVersion: gonicVersion},
 		},
-		Requests: []session.Request{req(client.JSON, "application/json", jsonBody), req(client.XML, "application/xml", xmlBody)},
+		Requests: []session.Request{req(opensubsonic.JSON, "application/json", jsonBody), req(opensubsonic.XML, "application/xml", xmlBody)},
 	}
 	if err := session.Write(dir, s); err != nil {
 		t.Fatal(err)
@@ -440,11 +440,11 @@ func TestGradeXMLRowSuppressesOnlyXML(t *testing.T) {
 			continue
 		}
 		switch f.Format {
-		case client.XML:
+		case opensubsonic.XML:
 			if r.ledger.Matches[i] == row.ID {
 				xmlMatched++
 			}
-		case client.JSON:
+		case opensubsonic.JSON:
 			jsonSeen++
 			if r.ledger.Matches[i] == row.ID {
 				jsonMatched++
@@ -561,14 +561,14 @@ func TestOracleTierStates(t *testing.T) {
 	broken := []byte(`<subsonic-response><a></b></subsonic-response>`)
 	tests := []struct {
 		name   string
-		format client.Format
+		format opensubsonic.Format
 		bodies [][]byte // nil drops the second response
 		values []string
 		kind   Kind
 	}{
-		{"one source answered", client.JSON, [][]byte{body}, []string{"status 200", "no response"}, KindMissingSource},
-		{"empty body", client.JSON, [][]byte{body, nil}, []string{"parsed", "json: empty body"}, KindParse},
-		{"body does not parse", client.XML, [][]byte{broken, broken}, nil, KindParse},
+		{"one source answered", opensubsonic.JSON, [][]byte{body}, []string{"status 200", "no response"}, KindMissingSource},
+		{"empty body", opensubsonic.JSON, [][]byte{body, nil}, []string{"parsed", "json: empty body"}, KindParse},
+		{"body does not parse", opensubsonic.XML, [][]byte{broken, broken}, nil, KindParse},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
