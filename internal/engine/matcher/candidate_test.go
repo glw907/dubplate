@@ -29,14 +29,14 @@ func TestAddDropsAZeroTrackDuplicateAndLeavesTheAdmittedCandidateIntact(t *testi
 	good := &AlbumInfo{Album: "a", AlbumID: "id-1", DataSource: "MusicBrainz",
 		Tracks: []TrackInfo{{Title: "one", Index: 1, Length: 100}}}
 	empty := &AlbumInfo{Album: "a", AlbumID: "id-1", DataSource: "MusicBrainz"}
-	if ok, err := c.Add(DefaultTunables(), items, good, evalDate); err != nil || !ok {
+	if ok, err := c.Add(testTunables(), items, good, evalDate); err != nil || !ok {
 		t.Fatalf("Add(good) = %t, %v; want true, nil", ok, err)
 	}
-	if ok, err := c.Add(DefaultTunables(), items, empty, evalDate); err != nil || ok {
+	if ok, err := c.Add(testTunables(), items, empty, evalDate); err != nil || ok {
 		t.Fatalf("Add(zero-track duplicate) = %t, %v; want false, nil", ok, err)
 	}
-	if c.Len() != 1 {
-		t.Fatalf("Len = %d, want 1", c.Len())
+	if n := len(c.All()); n != 1 {
+		t.Fatalf("len(All()) = %d, want 1", n)
 	}
 	if got := c.All()[0].Info; got != good {
 		t.Error("the zero-track duplicate replaced the admitted candidate; a dropped candidate must leave the stored one untouched")
@@ -55,18 +55,18 @@ func TestAddDropsADuplicateIdentity(t *testing.T) {
 	// on info.album_id), and it OVERWRITES the first at the same
 	// identity while keeping its position, exactly as Python's dict
 	// assignment does at match.py:378-380. An accumulator that appends
-	// to its order slice on every Add reads Len 4 here.
+	// to its order slice on every Add holds 4 here.
 	noID2 := &AlbumInfo{Album: "e", AlbumID: "", DataSource: "MusicBrainz", Tracks: tracks}
 	for _, tt := range []struct {
 		info *AlbumInfo
 		want bool
 	}{{first, true}, {same, false}, {other, true}, {noID, true}, {noID2, true}} {
-		if ok, err := c.Add(DefaultTunables(), items, tt.info, evalDate); err != nil || ok != tt.want {
+		if ok, err := c.Add(testTunables(), items, tt.info, evalDate); err != nil || ok != tt.want {
 			t.Errorf("Add(%s) = %t, %v; want %t, nil", tt.info.Album, ok, err, tt.want)
 		}
 	}
-	if c.Len() != 3 {
-		t.Errorf("Len = %d, want 3: both empty-album-id candidates are admitted (match.py:350 guards on info.album_id) and the second overwrites the first at the same identity", c.Len())
+	if n := len(c.All()); n != 3 {
+		t.Errorf("len(All()) = %d, want 3: both empty-album-id candidates are admitted (match.py:350 guards on info.album_id) and the second overwrites the first at the same identity", n)
 	}
 	if got := c.All()[2].Info; got != noID2 {
 		t.Errorf("the third slot holds %q, want the second empty-album-id candidate: a repeated identity overwrites in place", got.Album)
@@ -74,7 +74,7 @@ func TestAddDropsADuplicateIdentity(t *testing.T) {
 }
 
 func TestAddAppliesRequiredAgainstTheZeroValue(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 	tun.Required = []string{"label"}
 	items := []ItemFields{{Title: "one", Track: 1, Length: 100}}
 	tracks := []TrackInfo{{Title: "one", Index: 1, Length: 100}}
@@ -90,15 +90,15 @@ func TestAddAppliesRequiredAgainstTheZeroValue(t *testing.T) {
 }
 
 func TestAddRejectsAnUnknownRequiredFieldName(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 	tun.Required = []string{"nosuchfield"}
 	c := NewCandidates()
 	items := []ItemFields{{Title: "one", Track: 1, Length: 100}}
 	info := &AlbumInfo{Album: "a", AlbumID: "id-1", DataSource: "MusicBrainz",
 		Tracks: []TrackInfo{{Title: "one", Index: 1, Length: 100}}}
 	_, err := c.Add(tun, items, info, evalDate)
-	if !errors.Is(err, ErrInvalidTunable) {
-		t.Errorf("Add with required = [nosuchfield] returned %v, want an error wrapping ErrInvalidTunable; beets raises AttributeError here and crashes the import (match.py:357)", err)
+	if !errors.Is(err, errInvalidTunable) {
+		t.Errorf("Add with required = [nosuchfield] returned %v, want an error wrapping errInvalidTunable; beets raises AttributeError here and crashes the import (match.py:357)", err)
 	}
 }
 
@@ -118,11 +118,11 @@ func TestAddReportsABadPatternAsValidateDoes(t *testing.T) {
 		Tracks: []TrackInfo{{Title: "one", Index: 1, Length: 100}}}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tun := DefaultTunables()
+			tun := testTunables()
 			tt.mut(&tun)
 			ok, err := NewCandidates().Add(tun, items, info, evalDate)
-			if ok || !errors.Is(err, ErrInvalidTunable) {
-				t.Fatalf("Add = %t, %v; want false and an error wrapping ErrInvalidTunable", ok, err)
+			if ok || !errors.Is(err, errInvalidTunable) {
+				t.Fatalf("Add = %t, %v; want false and an error wrapping errInvalidTunable", ok, err)
 			}
 			if want := tun.Validate().Error(); err.Error() != want {
 				t.Errorf("Add error = %q, want Validate's %q", err, want)
@@ -138,7 +138,7 @@ func TestAddAppliesIgnoredAgainstTheNonzeroView(t *testing.T) {
 	// beets iterates Distance.items(), which omits zero-weighted
 	// penalties (distance.py:190-205, 240-241). The mutation that proves
 	// this test fires: read AddedKeys() instead of nonzeroKeys().
-	tun := DefaultTunables()
+	tun := testTunables()
 	tun.Ignored = []string{"media"}
 	items, info := ignoredFixture(t) // testdata/candidate/ignored-zero-media.json
 	c := NewCandidates()
@@ -250,7 +250,7 @@ func ignoredFixture(t *testing.T) ([]ItemFields, *AlbumInfo) {
 func candidatesWithEqualDistances(t *testing.T, ids ...string) *Candidates {
 	t.Helper()
 	c := NewCandidates()
-	tun := DefaultTunables()
+	tun := testTunables()
 	for _, id := range ids {
 		dist := NewDistance(tun)
 		dist.Add("album", 0.5)
@@ -270,7 +270,7 @@ func candidatesWithEqualDistances(t *testing.T, ids ...string) *Candidates {
 func candidatesWithAlternatingDistances(t *testing.T, ids ...string) *Candidates {
 	t.Helper()
 	c := NewCandidates()
-	tun := DefaultTunables()
+	tun := testTunables()
 	for i, id := range ids {
 		dist := NewDistance(tun)
 		if i%2 == 0 {

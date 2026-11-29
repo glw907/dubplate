@@ -6,10 +6,10 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"os/user"
 	"path/filepath"
-	"strconv"
 	"syscall"
+
+	"github.com/glw907/dubplate/internal/fsys"
 )
 
 // leafDirName is the one directory under the state directory the store
@@ -109,7 +109,7 @@ func checkOwner(info fs.FileInfo) error {
 	if int(st.Uid) == geteuid() {
 		return nil
 	}
-	name := ownerName(st.Uid)
+	name := fsys.OwnerName(st.Uid)
 	return fmt.Errorf("owned by %s: run the command as %s with the server's environment file loaded", name, name)
 }
 
@@ -124,17 +124,6 @@ func checkLeafShape(info fs.FileInfo, path string) error {
 		return fmt.Errorf("leaf %s: mode %04o, want a directory at mode %04o", path, mode, leafDirPerm)
 	}
 	return nil
-}
-
-// ownerName resolves uid to a username, falling back to "uid:<n>" when
-// the uid has no passwd entry, the shape [user.LookupId] documents for
-// its UnknownUserIdError.
-func ownerName(uid uint32) string {
-	u, err := user.LookupId(strconv.FormatUint(uint64(uid), 10))
-	if err != nil {
-		return fmt.Sprintf("uid:%d", uid)
-	}
-	return u.Username
 }
 
 // leafState is what l.stat found.

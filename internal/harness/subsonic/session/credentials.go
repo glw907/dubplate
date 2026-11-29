@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/glw907/dubplate/internal/opensubsonic/client"
+	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
 // credentialLeak is one string of a response body that holds a URL whose
@@ -36,7 +36,7 @@ func (l credentialLeak) String() string {
 // URL query naming a credential parameter, in document order. A body that
 // does not decode as format yields the leaks found before the break; the
 // envelope check reports the broken body itself.
-func scanCredentials(body []byte, format client.Format) []credentialLeak {
+func scanCredentials(body []byte, format opensubsonic.Format) []credentialLeak {
 	var leaks []credentialLeak
 	leaf := func(path, s string) {
 		if l, ok := leakIn(s); ok {
@@ -44,7 +44,7 @@ func scanCredentials(body []byte, format client.Format) []credentialLeak {
 			leaks = append(leaks, l)
 		}
 	}
-	if format == client.XML {
+	if format == opensubsonic.XML {
 		_ = walkXML(body, leaf)
 	} else {
 		_ = walkJSON(jsontext.NewDecoder(bytes.NewReader(body)), "", leaf)

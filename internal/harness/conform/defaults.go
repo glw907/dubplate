@@ -7,8 +7,8 @@ import (
 	"slices"
 
 	"github.com/glw907/dubplate/internal/engine/matcher"
-	"github.com/glw907/dubplate/internal/engine/matcher/unidecode"
 	"github.com/glw907/dubplate/internal/harness/cassette"
+	"github.com/glw907/dubplate/internal/unidecode"
 )
 
 // CheckCaseWeights asserts that got, a committed case's echoed
@@ -52,7 +52,8 @@ func CheckCaseThresholds(caseID string, want matcher.Tunables, got cassette.Thre
 	if got.RecGapThresh != want.RecGapThresh {
 		errs = append(errs, fmt.Errorf("case %s: rec_gap_thresh: got %v, want %v", caseID, got.RecGapThresh, want.RecGapThresh))
 	}
-	if !maps.Equal(got.MaxRec, want.MaxRec) {
+	sameLevel := func(g string, w matcher.Recommendation) bool { return g == w.String() }
+	if !maps.EqualFunc(got.MaxRec, want.MaxRec, sameLevel) {
 		errs = append(errs, fmt.Errorf("case %s: max_rec: got %v, want %v", caseID, got.MaxRec, want.MaxRec))
 	}
 	return errors.Join(errs...)
@@ -60,7 +61,7 @@ func CheckCaseThresholds(caseID string, want matcher.Tunables, got cassette.Thre
 
 // gradeTunables is the configuration every conformance sweep runs
 // under: Tunables' beets defaults merged with the case's profile, in
-// that order, with import.quiet forced true.
+// that order, with import.quiet forced true and translit installed.
 //
 // The quiet overlay lives here and outside mergeProfile, because
 // mergeProfile models the three committed profile FILES and
@@ -70,12 +71,13 @@ func CheckCaseThresholds(caseID string, want matcher.Tunables, got cassette.Thre
 // (internal/harness/oracle/derive_oracle.py:204), because dubplate
 // imports with `beet import -q` and quiet is a CLI flag. Without the
 // overlay every committed action would grade as "ask".
-func gradeTunables(profile string) (matcher.Tunables, error) {
+func gradeTunables(profile string, translit func(rune) (string, bool)) (matcher.Tunables, error) {
 	tun, err := mergeProfile(matcher.DefaultTunables(), profile)
 	if err != nil {
 		return matcher.Tunables{}, err
 	}
 	tun.Quiet = true
+	tun.Transliterate = translit
 	return tun, nil
 }
 

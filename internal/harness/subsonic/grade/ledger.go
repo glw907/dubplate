@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"github.com/glw907/dubplate/internal/harness/subsonic/session"
-	"github.com/glw907/dubplate/internal/opensubsonic/client"
+	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
 // dubplate is the source name a session gives the server under test.
@@ -354,7 +354,7 @@ func (r Row) applies(name string, pair [2]string) bool {
 
 // selects reports whether r's pattern names the field at path in a
 // response to endpoint in format.
-func (r Row) selects(endpoint string, format client.Format, path string) bool {
+func (r Row) selects(endpoint string, format opensubsonic.Format, path string) bool {
 	return r.Pattern.Endpoint == endpoint &&
 		(r.Pattern.Format == "any" || r.Pattern.Format == string(format)) &&
 		pathCovers(r.Pattern.Path, path, classRules[r.Class].subtree)

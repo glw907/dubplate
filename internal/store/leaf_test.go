@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -261,30 +260,5 @@ func TestCheckLeafShape(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestOwnerName(t *testing.T) {
-	cur, err := user.Current()
-	if err != nil {
-		t.Skipf("no current user info: %v", err)
-	}
-	uid, err := strconv.Atoi(cur.Uid)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	got := ownerName(uint32(uid))
-	if got != cur.Username {
-		t.Errorf("ownerName(%d) = %q, want %q", uid, got, cur.Username)
-	}
-}
-
-func TestOwnerName_UnknownUID(t *testing.T) {
-	const unknownUID = 4294967294 // near uint32's top; no passwd entry
-	got := ownerName(unknownUID)
-	want := "uid:4294967294"
-	if got != want {
-		t.Errorf("ownerName(%d) = %q, want %q", unknownUID, got, want)
 	}
 }

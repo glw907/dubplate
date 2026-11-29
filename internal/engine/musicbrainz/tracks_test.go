@@ -16,8 +16,8 @@ func titlesOf(tracks []builtTrack) []string {
 	return titles
 }
 
-func simpleCreditPart(id, name string) CreditPart {
-	return CreditPart{Artist: Artist{ID: id, Name: name}}
+func simpleCreditPart(id, name string) creditPart {
+	return creditPart{Artist: artist{ID: id, Name: name}}
 }
 
 // TestTracksFromMedium_PregapSurvivesUnconditionally proves the
@@ -25,7 +25,7 @@ func simpleCreditPart(id, name string) CreditPart {
 // tracks it sits beside. Mutation: moving the pregap behind
 // IgnoreDataTracks makes the true row lose "Pregap".
 func TestTracksFromMedium_PregapSurvivesUnconditionally(t *testing.T) {
-	m := loadTestdata[Medium](t, "gap_pregap_medium.json")
+	m := loadTestdata[medium](t, "gap_pregap_medium.json")
 	for _, ignoreDataTracks := range []bool{true, false} {
 		tun := matcher.DefaultTunables()
 		tun.IgnoreDataTracks = ignoreDataTracks
@@ -43,7 +43,7 @@ func TestTracksFromMedium_PregapSurvivesUnconditionally(t *testing.T) {
 // filtered title never survives any combination, and IgnoreDataTracks
 // gates only whether the data medium contributes at all.
 func TestTracksFromMedium_DataTrackTruthTable(t *testing.T) {
-	m := loadTestdata[Medium](t, "gap_data_tracks_medium.json")
+	m := loadTestdata[medium](t, "gap_data_tracks_medium.json")
 	tests := []struct {
 		ignoreDataTracks  bool
 		ignoreVideoTracks bool
@@ -71,7 +71,7 @@ func TestTracksFromMedium_DataTrackTruthTable(t *testing.T) {
 // beets drops it whether it came through medium.Tracks or
 // medium.DataTracks, and regardless of IgnoreDataTracks.
 func TestTracksFromMedium_BracketTitleFilteredInsideTracks(t *testing.T) {
-	m := loadTestdata[Medium](t, "gap_bracket_title_in_tracks.json")
+	m := loadTestdata[medium](t, "gap_bracket_title_in_tracks.json")
 	tun := matcher.DefaultTunables()
 	tun.IgnoreDataTracks = false
 	got := titlesOf(tracksFromMedium(m, tun))
@@ -101,18 +101,18 @@ func TestTracksFromMedium_LengthFallbackIsTruthiness(t *testing.T) {
 		{"real value wins", &nonZero, 45.0},
 	}
 	for _, tt := range tests {
-		m := Medium{
+		m := medium{
 			Position: 1,
 			Format:   new("CD"),
-			Tracks: []Track{{
+			Tracks: []track{{
 				Position: 1,
 				Title:    "A",
 				Length:   tt.trackLength,
-				Recording: Recording{
+				Recording: recording{
 					ID:           "rec-1",
 					Title:        "A",
 					Length:       &recordingLength,
-					ArtistCredit: []CreditPart{simpleCreditPart("art-1", "Artist")},
+					ArtistCredit: []creditPart{simpleCreditPart("art-1", "Artist")},
 				},
 			}},
 		}
@@ -131,14 +131,14 @@ func TestTracksFromMedium_LengthFallbackIsTruthiness(t *testing.T) {
 // (hooks.py:481).
 func TestTracksFromMedium_LengthConvertsMillisecondsToSeconds(t *testing.T) {
 	lengthMS := 200000.0
-	m := Medium{
+	m := medium{
 		Position: 1,
 		Format:   new("CD"),
-		Tracks: []Track{{
+		Tracks: []track{{
 			Position: 1, Title: "A",
-			Recording: Recording{
+			Recording: recording{
 				ID: "rec-1", Title: "A", Length: &lengthMS,
-				ArtistCredit: []CreditPart{simpleCreditPart("art-1", "Artist")},
+				ArtistCredit: []creditPart{simpleCreditPart("art-1", "Artist")},
 			},
 		}},
 	}
@@ -157,23 +157,23 @@ func TestTracksFromMedium_LengthConvertsMillisecondsToSeconds(t *testing.T) {
 func TestTracksFromMedium_ArtistCreditFallbackIsTruthiness(t *testing.T) {
 	tests := []struct {
 		name        string
-		trackCredit []CreditPart
+		trackCredit []creditPart
 		wantArtist  string
 	}{
 		{"nil falls back", nil, "Recording Artist"},
-		{"empty falls back", []CreditPart{}, "Recording Artist"},
-		{"non-empty wins", []CreditPart{simpleCreditPart("art-2", "Track Artist")}, "Track Artist"},
+		{"empty falls back", []creditPart{}, "Recording Artist"},
+		{"non-empty wins", []creditPart{simpleCreditPart("art-2", "Track Artist")}, "Track Artist"},
 	}
 	for _, tt := range tests {
-		m := Medium{
+		m := medium{
 			Position: 1,
 			Format:   new("CD"),
-			Tracks: []Track{{
+			Tracks: []track{{
 				Position: 1, Title: "A",
 				ArtistCredit: tt.trackCredit,
-				Recording: Recording{
+				Recording: recording{
 					ID: "rec-1", Title: "A",
-					ArtistCredit: []CreditPart{simpleCreditPart("art-1", "Recording Artist")},
+					ArtistCredit: []creditPart{simpleCreditPart("art-1", "Recording Artist")},
 				},
 			}},
 		}
@@ -196,29 +196,29 @@ func TestTracksFromMedium_ArtistCreditFallbackIsTruthiness(t *testing.T) {
 func TestTracksFromMedium_TitleOverrideGuardedByPreferredAlias(t *testing.T) {
 	jaLocale := "ja"
 	primary := true
-	jaAlias := Alias{Name: "AliasTitle", Locale: &jaLocale, Primary: &primary}
+	jaAlias := alias{Name: "AliasTitle", Locale: &jaLocale, Primary: &primary}
 
 	tests := []struct {
 		name       string
 		languages  []string
-		aliases    []Alias
+		aliases    []alias
 		trackTitle string
 		want       string
 	}{
-		{"alias wins when languages configured", []string{"ja"}, []Alias{jaAlias}, "TrackTitle", "AliasTitle"},
-		{"no languages, track title wins", nil, []Alias{jaAlias}, "TrackTitle", "TrackTitle"},
+		{"alias wins when languages configured", []string{"ja"}, []alias{jaAlias}, "TrackTitle", "AliasTitle"},
+		{"no languages, track title wins", nil, []alias{jaAlias}, "TrackTitle", "TrackTitle"},
 		{"no alias present, track title wins", []string{"ja"}, nil, "TrackTitle", "TrackTitle"},
 		{"no alias, empty track title falls to recording", []string{"ja"}, nil, "", "RecordingTitle"},
 	}
 	for _, tt := range tests {
-		m := Medium{
+		m := medium{
 			Position: 1,
 			Format:   new("CD"),
-			Tracks: []Track{{
+			Tracks: []track{{
 				Position: 1, Title: tt.trackTitle,
-				Recording: Recording{
+				Recording: recording{
 					ID: "rec-1", Title: "RecordingTitle", Aliases: tt.aliases,
-					ArtistCredit: []CreditPart{simpleCreditPart("art-1", "Artist")},
+					ArtistCredit: []creditPart{simpleCreditPart("art-1", "Artist")},
 				},
 			}},
 		}
@@ -275,19 +275,19 @@ func TestExtractTracks_MediumIndexDecodesBothWireSpellings(t *testing.T) {
 // tracksFromMedium instead of extractTracks makes the second medium's
 // first track claim Index 1 instead of 3.
 func TestExtractTracks_IndexAssignedAcrossAllMedia(t *testing.T) {
-	rel := Release{Media: []Medium{
+	rel := Release{Media: []medium{
 		{
 			Position: 1, Format: new("CD"),
-			Tracks: []Track{
-				{Position: 1, Title: "A", Recording: Recording{ID: "r1", Title: "A", ArtistCredit: []CreditPart{simpleCreditPart("a1", "Artist")}}},
-				{Position: 2, Title: "B", Recording: Recording{ID: "r2", Title: "B", ArtistCredit: []CreditPart{simpleCreditPart("a1", "Artist")}}},
+			Tracks: []track{
+				{Position: 1, Title: "A", Recording: recording{ID: "r1", Title: "A", ArtistCredit: []creditPart{simpleCreditPart("a1", "Artist")}}},
+				{Position: 2, Title: "B", Recording: recording{ID: "r2", Title: "B", ArtistCredit: []creditPart{simpleCreditPart("a1", "Artist")}}},
 			},
 		},
 		{
 			Position: 2, Format: new("CD"),
-			Tracks: []Track{
-				{Position: 1, Title: "C", Recording: Recording{ID: "r3", Title: "C", ArtistCredit: []CreditPart{simpleCreditPart("a1", "Artist")}}},
-				{Position: 2, Title: "D", Recording: Recording{ID: "r4", Title: "D", ArtistCredit: []CreditPart{simpleCreditPart("a1", "Artist")}}},
+			Tracks: []track{
+				{Position: 1, Title: "C", Recording: recording{ID: "r3", Title: "C", ArtistCredit: []creditPart{simpleCreditPart("a1", "Artist")}}},
+				{Position: 2, Title: "D", Recording: recording{ID: "r4", Title: "D", ArtistCredit: []creditPart{simpleCreditPart("a1", "Artist")}}},
 			},
 		},
 	}}
@@ -307,9 +307,9 @@ func TestExtractTracks_IndexAssignedAcrossAllMedia(t *testing.T) {
 // membership is exact string comparison: a configured "cd" does not
 // exclude a medium whose format is "CD".
 func TestExtractTracks_IgnoredMediaIsCaseSensitive(t *testing.T) {
-	rel := Release{Media: []Medium{{
+	rel := Release{Media: []medium{{
 		Position: 1, Format: new("CD"),
-		Tracks: []Track{{Position: 1, Title: "A", Recording: Recording{ID: "r1", Title: "A", ArtistCredit: []CreditPart{simpleCreditPart("a1", "Artist")}}}},
+		Tracks: []track{{Position: 1, Title: "A", Recording: recording{ID: "r1", Title: "A", ArtistCredit: []creditPart{simpleCreditPart("a1", "Artist")}}}},
 	}}}
 	tun := matcher.DefaultTunables()
 	tun.IgnoredMedia = []string{"cd"}
@@ -323,9 +323,9 @@ func TestExtractTracks_IgnoredMediaIsCaseSensitive(t *testing.T) {
 // never matches any configured IgnoredMedia list, because None is not
 // a member of any string list.
 func TestExtractTracks_NullFormatMediumNeverIgnored(t *testing.T) {
-	rel := Release{Media: []Medium{{
+	rel := Release{Media: []medium{{
 		Position: 1, Format: nil,
-		Tracks: []Track{{Position: 1, Title: "A", Recording: Recording{ID: "r1", Title: "A", ArtistCredit: []CreditPart{simpleCreditPart("a1", "Artist")}}}},
+		Tracks: []track{{Position: 1, Title: "A", Recording: recording{ID: "r1", Title: "A", ArtistCredit: []creditPart{simpleCreditPart("a1", "Artist")}}}},
 	}}}
 	tun := matcher.DefaultTunables()
 	tun.IgnoredMedia = []string{"CD", ""}

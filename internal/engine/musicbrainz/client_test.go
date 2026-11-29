@@ -114,31 +114,31 @@ func TestReleaseDecodeErrorWrapsMalformedRelease(t *testing.T) {
 	c := newTestClient(t, rt)
 
 	_, err := c.release(context.Background(), releaseFixtureID)
-	if !errors.Is(err, ErrMalformedRelease) {
-		t.Fatalf("release() = %v, want an error wrapping ErrMalformedRelease", err)
+	if !errors.Is(err, errMalformed) {
+		t.Fatalf("release() = %v, want an error wrapping errMalformed", err)
 	}
 }
 
-// TestSearchReleasesReportsAnUndecodableBody proves a search body that
-// does not decode wraps ErrMalformedRelease, the sentinel Release and
-// SearchReleases share.
-func TestSearchReleasesReportsAnUndecodableBody(t *testing.T) {
+// TestSearchReleaseIDsReportsAnUndecodableBody proves a search body that
+// does not decode wraps errMalformed, the sentinel Release and
+// searchReleaseIDs share.
+func TestSearchReleaseIDsReportsAnUndecodableBody(t *testing.T) {
 	rt := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{not valid json`))}, nil
 	})
 	c := newTestClient(t, rt)
 
-	ids, err := c.SearchReleases(context.Background(), AlbumSearch{Query: "release:(x)", Limit: 5})
+	ids, err := c.searchReleaseIDs(context.Background(), albumSearch{query: "release:(x)", limit: 5})
 	if err == nil {
-		t.Fatalf("SearchReleases() = %v, nil, want an error", ids)
+		t.Fatalf("searchReleaseIDs() = %v, nil, want an error", ids)
 	}
-	if !errors.Is(err, ErrMalformedRelease) {
-		t.Errorf("SearchReleases() = %v, want an error wrapping ErrMalformedRelease", err)
+	if !errors.Is(err, errMalformed) {
+		t.Errorf("searchReleaseIDs() = %v, want an error wrapping errMalformed", err)
 	}
 }
 
 // Mutation 4: exhausted retries return ErrNotFound instead of
-// ErrUnavailable.
+// errUnavailable.
 func TestReleaseRetryExhaustionReturnsUnavailable(t *testing.T) {
 	rt := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader(""))}, nil
@@ -146,8 +146,8 @@ func TestReleaseRetryExhaustionReturnsUnavailable(t *testing.T) {
 	c := newTestClient(t, rt)
 
 	_, err := c.release(context.Background(), releaseFixtureID)
-	if !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("release() = %v, want an error wrapping ErrUnavailable", err)
+	if !errors.Is(err, errUnavailable) {
+		t.Fatalf("release() = %v, want an error wrapping errUnavailable", err)
 	}
 }
 
@@ -256,16 +256,16 @@ func TestExtractReleaseID(t *testing.T) {
 	}
 }
 
-func TestSearchReleasesDecodesTheObjectShapeAndPreservesOrder(t *testing.T) {
+func TestSearchReleaseIDsDecodesTheObjectShapeAndPreservesOrder(t *testing.T) {
 	body := string(readClientTestdataFile("search_two_hits.json"))
 	rt := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
 	c := newTestClient(t, rt)
 
-	ids, err := c.SearchReleases(context.Background(), AlbumSearch{Query: "release:(x)", Limit: 5})
+	ids, err := c.searchReleaseIDs(context.Background(), albumSearch{query: "release:(x)", limit: 5})
 	if err != nil {
-		t.Fatalf("SearchReleases: %v", err)
+		t.Fatalf("searchReleaseIDs: %v", err)
 	}
 	want := []string{"22222222-2222-2222-2222-222222222222", "33333333-3333-3333-3333-333333333333"}
 	if !slices.Equal(ids, want) {
@@ -301,6 +301,67 @@ func TestAlbumForIDMergesThePseudoAndActualRelease(t *testing.T) {
 	}
 	if info.Album != "Pseudo Title" {
 		t.Errorf("Album = %q, want %q (the pseudo release's own title, unmerged)", info.Album, "Pseudo Title")
+	}
+}
+
+// TestAlbumForIDReportsAMissingPseudoReleaseTargetAsNotFound proves a
+// 404 on the second, actual-release lookup reads as ErrNotFound, so the
+// caller drops the candidate as beets' plugin wrapper does.
+func TestAlbumForIDReportsAMissingPseudoReleaseTargetAsNotFound(t *testing.T) {
+	pseudoBody := string(readClientTestdataFile("pseudo_release.json"))
+	const pseudoID = "44444444-4444-4444-4444-444444444444"
+	const actualID = "55555555-5555-5555-5555-555555555555"
+
+	rt := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		switch {
+		case strings.Contains(req.URL.Path, pseudoID):
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(pseudoBody))}, nil
+		case strings.Contains(req.URL.Path, actualID):
+			return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader(""))}, nil
+		default:
+			return nil, errors.New("unexpected request path " + req.URL.Path)
+		}
+	})
+	c := newTestClient(t, rt)
+
+	info, err := c.AlbumForID(context.Background(), pseudoID, matcher.DefaultTunables())
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("AlbumForID() = %v, %v, want an error wrapping ErrNotFound", info, err)
+	}
+	if !strings.Contains(err.Error(), actualID) {
+		t.Errorf("AlbumForID() error %q does not name the actual release %s", err, actualID)
+	}
+}
+
+// TestAlbumForIDKeepsTheActualReleaseErrorChain proves that a cancelled
+// context on the actual-release lookup stays in the chain and never
+// reads as ErrNotFound, which a caller would drop as no candidate.
+func TestAlbumForIDKeepsTheActualReleaseErrorChain(t *testing.T) {
+	pseudoBody := string(readClientTestdataFile("pseudo_release.json"))
+	const pseudoID = "44444444-4444-4444-4444-444444444444"
+	const actualID = "55555555-5555-5555-5555-555555555555"
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rt := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		switch {
+		case strings.Contains(req.URL.Path, pseudoID):
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(pseudoBody))}, nil
+		case strings.Contains(req.URL.Path, actualID):
+			cancel()
+			return nil, ctx.Err()
+		default:
+			return nil, errors.New("unexpected request path " + req.URL.Path)
+		}
+	})
+	c := newTestClient(t, rt)
+
+	_, err := c.AlbumForID(ctx, pseudoID, matcher.DefaultTunables())
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("AlbumForID() = %v, want an error wrapping context.Canceled", err)
+	}
+	if errors.Is(err, ErrNotFound) {
+		t.Errorf("AlbumForID() = %v, which satisfies errors.Is(err, ErrNotFound)", err)
 	}
 }
 
@@ -375,8 +436,8 @@ func TestReleaseStopsWhenTheContextEndsDuringARequest(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("release() = %v, want an error wrapping context.Canceled", err)
 	}
-	if errors.Is(err, ErrUnavailable) {
-		t.Errorf("release() = %v, want the context's error and never ErrUnavailable", err)
+	if errors.Is(err, errUnavailable) {
+		t.Errorf("release() = %v, want the context's error and never errUnavailable", err)
 	}
 	if requests != 1 {
 		t.Errorf("requests = %d, want 1: a cancelled context must not be retried", requests)
@@ -410,7 +471,7 @@ func TestReleaseBoundsTheResponseBody(t *testing.T) {
 		size    int
 		wantErr error
 	}{
-		{"exactly the cap", capBytes, ErrMalformedRelease},
+		{"exactly the cap", capBytes, errMalformed},
 		{"one byte over the cap", capBytes + 1, errBodyTooLarge},
 		{"far over the cap", 2 * capBytes, errBodyTooLarge},
 	}

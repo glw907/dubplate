@@ -47,11 +47,11 @@ func TestPseudoReleaseTarget_ExactStatusAndRelationPredicate(t *testing.T) {
 // directions interleave with two backward translations, and the first in
 // response order wins.
 func TestPseudoReleaseTarget_TakesTheFirstBackwardTranslation(t *testing.T) {
-	rel := &Release{Status: "Pseudo-Release", Relations: []Relation{
+	rel := &Release{Status: "Pseudo-Release", Relations: []relation{
 		{TargetType: "url", Type: "transl-tracklisting", Direction: "backward"},
 		{TargetType: "release", Type: "transl-tracklisting", Direction: "forward"},
-		{TargetType: "release", Type: "transl-tracklisting", Direction: "backward", Release: &RelationTarget{ID: "first"}},
-		{TargetType: "release", Type: "transl-tracklisting", Direction: "backward", Release: &RelationTarget{ID: "second"}},
+		{TargetType: "release", Type: "transl-tracklisting", Direction: "backward", Release: &relationTarget{ID: "first"}},
+		{TargetType: "release", Type: "transl-tracklisting", Direction: "backward", Release: &relationTarget{ID: "second"}},
 	}}
 
 	gotID, gotOK := PseudoReleaseTarget(rel)

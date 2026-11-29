@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/glw907/dubplate/internal/atomicfile"
-	"github.com/glw907/dubplate/internal/engine/matcher/unidecode"
+	"github.com/glw907/dubplate/internal/unidecode"
 	"github.com/spf13/cobra"
 )
 
@@ -48,7 +48,7 @@ func runFetchUnidecode(ctx context.Context, client *http.Client, stderr io.Write
 		return err
 	}
 
-	wheel, err := unidecode.Fetch(ctx, client)
+	wheel, err := unidecode.FetchWheel(ctx, client)
 	if err != nil {
 		return fmt.Errorf("fetch unidecode wheel: %w", err)
 	}

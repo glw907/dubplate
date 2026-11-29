@@ -18,50 +18,47 @@ import (
 // port's target. A row that needs a tolerance is a
 // finding about operation order, not a test to loosen.
 func TestStringDist(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 	tests := []struct {
 		name string
-		str1 *string
-		str2 *string
+		str1 string
+		str2 string
 		want float64
 	}{
-		{"both none", nil, nil, 0.0},
-		{"left none", nil, new("Ember Wharf"), 1.0},
-		{"right none", new("Ember Wharf"), nil, 1.0},
-		{"identical", new("Ember Wharf"), new("Ember Wharf"), 0.0},
-		{"case only", new("EMBER WHARF"), new("ember wharf"), 0.0},
-		{"both empty", new(""), new(""), 0.0},
-		{"punctuation only", new("!!!"), new("???"), 0.0},
-		{"transliterated", new("Björk"), new("Bjork"), 0.0},
+		{"identical", "Ember Wharf", "Ember Wharf", 0.0},
+		{"case only", "EMBER WHARF", "ember wharf", 0.0},
+		{"both empty", "", "", 0.0},
+		{"punctuation only", "!!!", "???", 0.0},
+		{"transliterated", "Björk", "Bjork", 0.0},
 
 		// The article rotation, once per SD_END_WORDS entry. The
 		// cascade row rotates twice: "the" first, which leaves a
 		// string ending in ", a" for "a" to rotate in turn, so a port
 		// that stops after the first hit fails it.
-		{"rotate the", new("Northern Lines, The"), new("The Northern Lines"), 0.0},
-		{"rotate a", new("Quiet Season, A"), new("A Quiet Season"), 0.0},
-		{"rotate an", new("Ember Wharf, An"), new("An Ember Wharf"), 0.0},
-		{"rotate cascade", new("Harbour, A, The"), new("The Harbour, A"), 0.0},
+		{"rotate the", "Northern Lines, The", "The Northern Lines", 0.0},
+		{"rotate a", "Quiet Season, A", "A Quiet Season", 0.0},
+		{"rotate an", "Ember Wharf, An", "An Ember Wharf", 0.0},
+		{"rotate cascade", "Harbour, A, The", "The Harbour, A", 0.0},
 
-		{"ampersand", new("Ember & Wharf"), new("Ember and Wharf"), 0.0},
-		{"ampersand mid word", new("R&B"), new("RandB"), 0.0},
+		{"ampersand", "Ember & Wharf", "Ember and Wharf", 0.0},
+		{"ampersand mid word", "R&B", "RandB", 0.0},
 
 		// The six discounts, each fired on its own.
-		{"leading the", new("The Ember Wharf"), new("Ember Wharf"), 0.023076923076923078},
-		{"ep is free", new("Ember Wharf (EP)"), new("Ember Wharf"), 0.0},
-		{"single is free", new("Ember Wharf [Single]"), new("Ember Wharf"), 0.0},
-		{"featuring", new("Ember Wharf featuring Northern Lines"), new("Ember Wharf"), 0.06875},
-		{"feat", new("Ember Wharf feat Northern"), new("Ember Wharf"), 0.05454545454545454},
-		{"parenthetical", new("Ember Wharf (Remix)"), new("Ember Wharf"), 0.09999999999999999},
-		{"bracketed", new("Ember Wharf [Remix]"), new("Ember Wharf"), 0.09999999999999999},
-		{"part", new("Ember Wharf part 2"), new("Ember Wharf"), 0.06666666666666667},
-		{"pt", new("Ember Wharf, pt. 2"), new("Ember Wharf"), 0.046153846153846156},
+		{"leading the", "The Ember Wharf", "Ember Wharf", 0.023076923076923078},
+		{"ep is free", "Ember Wharf (EP)", "Ember Wharf", 0.0},
+		{"single is free", "Ember Wharf [Single]", "Ember Wharf", 0.0},
+		{"featuring", "Ember Wharf featuring Northern Lines", "Ember Wharf", 0.06875},
+		{"feat", "Ember Wharf feat Northern", "Ember Wharf", 0.05454545454545454},
+		{"parenthetical", "Ember Wharf (Remix)", "Ember Wharf", 0.09999999999999999},
+		{"bracketed", "Ember Wharf [Remix]", "Ember Wharf", 0.09999999999999999},
+		{"part", "Ember Wharf part 2", "Ember Wharf", 0.06666666666666667},
+		{"pt", "Ember Wharf, pt. 2", "Ember Wharf", 0.046153846153846156},
 
 		// The featuring trigger needs a word boundary on both sides, so
 		// the "ft" inside "Draft" is not a featuring credit and the two
 		// titles are charged their whole difference. See
 		// TestStringDistFeaturingNeedsAWordBoundary.
-		{"ft inside a word", new("Draft: Ember Wharf"), new("Draft: Northern Lines"), 0.6111111111111112},
+		{"ft inside a word", "Draft: Ember Wharf", "Draft: Northern Lines", 0.6111111111111112},
 
 		// The kept character: the featuring row's rewrite keeps the
 		// rune its boundary group consumed instead of deleting it, so
@@ -70,22 +67,22 @@ func TestStringDist(t *testing.T) {
 		// passed before the rewrite, since Go's ASCII \b holds between
 		// "©" and "f" too; it exists to fail the mutation that drops
 		// the kept group.
-		{"kept character before ft", new("Ember Wharf ©ft. Northern"), new("Ember Wharf ©"), 0.047619047619047616},
+		{"kept character before ft", "Ember Wharf ©ft. Northern", "Ember Wharf ©", 0.047619047619047616},
 
 		// The three solo rows, where one side empties. "the " deletes
 		// to nothing and earns the full 0.1; "(ep)" deletes to nothing
 		// on both sides for a zero delta and earns nothing; ", an"
 		// rotates to "an " and matches no pattern at all, so it stays
 		// at the bare edit distance of 1.0.
-		{"solo the", new("The "), new(""), 0.1},
-		{"solo ep", new("(EP)"), new("(EP)"), 0.0},
-		{"solo an", new(", An"), new(""), 1.0},
+		{"solo the", "The ", "", 0.1},
+		{"solo ep", "(EP)", "(EP)", 0.0},
+		{"solo an", ", An", "", 1.0},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := StringDist(tun, tt.str1, tt.str2); got != tt.want {
-				t.Errorf("StringDist(%s, %s) = %v, want %v", quote(tt.str1), quote(tt.str2), got, tt.want)
+				t.Errorf("StringDist(%q, %q) = %v, want %v", tt.str1, tt.str2, got, tt.want)
 			}
 		})
 	}
@@ -107,7 +104,7 @@ func TestStringDist(t *testing.T) {
 //	add the flat weight instead of weight*delta  0.4
 func TestStringDistPatternLoopAdoptsOnlyOnPositiveDelta(t *testing.T) {
 	const want = 0.09999999999999999
-	got := StringDist(DefaultTunables(), new("The Quiet Season (EP)"), new("Quiet Season (EP) (Remix)"))
+	got := StringDist(testTunables(), "The Quiet Season (EP)", "Quiet Season (EP) (Remix)")
 	if got != want {
 		t.Errorf("StringDist = %v, want %v", got, want)
 	}
@@ -131,7 +128,7 @@ var beetsSDPatternLiterals = []sdLiteral{
 	{pattern: `(, )?(pt\.|part) .+`, weight: 0.2},
 }
 
-// sdLiteral is one SDPattern row written as source text, so a shipped
+// sdLiteral is one sdPattern row written as source text, so a shipped
 // table compares against literals rather than against compiled values
 // built by the code under test.
 type sdLiteral struct {
@@ -181,7 +178,7 @@ func wantSDPattern(literal sdLiteral, used map[string]bool) sdLiteral {
 
 // assertMatchesTranslatedLiterals checks got against literals through
 // sdTranslations and fails on any map entry no row in literals uses.
-func assertMatchesTranslatedLiterals(t *testing.T, name string, got []SDPattern, literals []sdLiteral) {
+func assertMatchesTranslatedLiterals(t *testing.T, name string, got []sdPattern, literals []sdLiteral) {
 	t.Helper()
 	if len(got) != len(literals) {
 		t.Fatalf("%s has %d entries, beets ships %d", name, len(got), len(literals))
@@ -208,7 +205,7 @@ func TestBeetsSDPatternsMatchBeetsLiterals(t *testing.T) {
 	assertMatchesTranslatedLiterals(t, "beetsSDPatterns", beetsSDPatterns, beetsSDPatternLiterals)
 
 	wantFeaturing := wantSDPattern(beetsSDPatternLiterals[beetsFeaturingRowIndex], map[string]bool{})
-	if DefaultTunables().StringDistPatterns[beetsFeaturingRowIndex].Pattern.String() != wantFeaturing.pattern {
+	if testTunables().Compat.stringDistPatterns()[beetsFeaturingRowIndex].Pattern.String() != wantFeaturing.pattern {
 		t.Error("DefaultTunables does not select the shipped table")
 	}
 }
@@ -246,18 +243,18 @@ func TestStringDistFeaturingNeedsAWordBoundary(t *testing.T) {
 		{"non-ASCII letter before ft, omega", "Ωft Ember Wharf", "Ωft Northern Lines", 0.6875},
 	}
 	tables := []struct {
-		name     string
-		patterns []SDPattern
+		name   string
+		compat Compat
 	}{
-		{"beets shipped table", beetsSDPatterns},
-		{"no-bracket-discount table", SDPatternsNoBracketDiscount},
+		{"beets shipped table", FullCompat()},
+		{"no-bracket-discount table", Compat{RemixParenthetical: false}},
 	}
 	for _, table := range tables {
 		for _, tt := range tests {
 			t.Run(table.name+"/"+tt.name, func(t *testing.T) {
-				tun := DefaultTunables()
-				tun.StringDistPatterns = table.patterns
-				if got := StringDist(tun, &tt.str1, &tt.str2); got != tt.want {
+				tun := testTunables()
+				tun.Compat = table.compat
+				if got := StringDist(tun, tt.str1, tt.str2); got != tt.want {
 					t.Errorf("StringDist(%q, %q) = %v, want %v", tt.str1, tt.str2, got, tt.want)
 				}
 			})
@@ -283,17 +280,17 @@ func TestStringDistFeaturingUppercaseDottedICaseMapping(t *testing.T) {
 	const wantGo = 0.6875
 	str1, str2 := "İft: Ember Wharf", "İft: Northern Lines"
 	tables := []struct {
-		name     string
-		patterns []SDPattern
+		name   string
+		compat Compat
 	}{
-		{"beets shipped table", beetsSDPatterns},
-		{"no-bracket-discount table", SDPatternsNoBracketDiscount},
+		{"beets shipped table", FullCompat()},
+		{"no-bracket-discount table", Compat{RemixParenthetical: false}},
 	}
 	for _, table := range tables {
 		t.Run(table.name, func(t *testing.T) {
-			tun := DefaultTunables()
-			tun.StringDistPatterns = table.patterns
-			if got := StringDist(tun, &str1, &str2); got != wantGo {
+			tun := testTunables()
+			tun.Compat = table.compat
+			if got := StringDist(tun, str1, str2); got != wantGo {
 				t.Errorf("StringDist(%q, %q) = %v, want %v (declared divergence from beets' 0.06875; a figure equal to 0.06875 means the divergence was fixed, so update this row and its comment)", str1, str2, got, wantGo)
 			}
 		})
@@ -585,10 +582,10 @@ func TestFeaturingRowWordClassMatchesPythonRanges(t *testing.T) {
 // turns this 0.0 into 1.0, which is the mutation that proves the
 // ordering is real.
 func TestStringDistLowercasesBeforeTransliterating(t *testing.T) {
-	if got := StringDist(DefaultTunables(), new("Ξ"), new("x")); got != 0.0 {
+	if got := StringDist(testTunables(), "Ξ", "x"); got != 0.0 {
 		t.Errorf("StringDist(Ξ, x) = %v, want 0", got)
 	}
-	if got := sdStrip("Ξ"); got != "ks" {
+	if got := sdStrip(testTransliterate, "Ξ"); got != "ks" {
 		t.Errorf("sdStrip(Ξ) = %q, want %q: the pre-lowercase is what makes the pipeline read it as x", got, "ks")
 	}
 }
@@ -614,10 +611,10 @@ func TestStringDistDoesNotNormalizeUnicode(t *testing.T) {
 		composed   = "が"
 		decomposed = "が"
 	)
-	if got := StringDist(DefaultTunables(), new(composed), new(decomposed)); got != 0.5 {
+	if got := StringDist(testTunables(), composed, decomposed); got != 0.5 {
 		t.Errorf("StringDist(composed, decomposed) = %v, want 0.5", got)
 	}
-	if got := sdStrip(decomposed); got != "ka" {
+	if got := sdStrip(testTransliterate, decomposed); got != "ka" {
 		t.Errorf("sdStrip(decomposed) = %q, want %q", got, "ka")
 	}
 }
@@ -691,7 +688,7 @@ func TestStringDistCaseMappingSweep(t *testing.T) {
 		}
 		// The outer lowercase is string_dist's own, and it is the step
 		// whose case mapping differs between the languages.
-		if got := sdStrip(strings.ToLower(string(rune(cp)))); got != want {
+		if got := sdStrip(testTransliterate, strings.ToLower(string(rune(cp)))); got != want {
 			t.Errorf("U+%04X: Go strips to %q, want %q", cp, got, want)
 		}
 	}
@@ -726,31 +723,52 @@ func TestStringDistBasic(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := stringDistBasic(tt.str1, tt.str2); got != tt.want {
+			if got := stringDistBasic(testTransliterate, tt.str1, tt.str2); got != tt.want {
 				t.Errorf("stringDistBasic(%q, %q) = %v, want %v", tt.str1, tt.str2, got, tt.want)
 			}
 		})
 	}
 }
 
-// TestAddString proves the eighth adder writes string_dist's own number
-// into the accumulator under its key, rather than a rounded or clamped
-// stand-in.
-func TestAddString(t *testing.T) {
-	dist := NewDistance(DefaultTunables())
-	dist.AddString("album", new("The Ember Wharf"), new("Ember Wharf"))
-	dist.AddString("artist", new("Northern Lines"), new("Northern Lines"))
+func TestTransliterate(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "empty string", input: "", want: ""},
+		{name: "already ascii", input: "hello", want: "hello"},
+		{name: "cafe with e-acute (U+00E9)", input: "caf" + string(rune(0xe9)), want: "cafe"},
+		{
+			name:  "an unmapped codepoint contributes nothing",
+			input: "a" + string(rune(0x241)) + "b",
+			want:  "ab",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := transliterate(testTransliterate, tt.input); got != tt.want {
+				t.Errorf("transliterate(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+		})
+	}
+}
 
-	const wantAlbum = 0.023076923076923078
-	if got := dist.penalties["album"]; len(got) != 1 || got[0] != wantAlbum {
-		t.Errorf("album penalties = %v, want [%v]", got, wantAlbum)
-	}
-	if got := dist.AddedKeys(); len(got) != 2 || got[0] != "album" || got[1] != "artist" {
-		t.Errorf("AddedKeys() = %v, want [album artist]", got)
-	}
-	if got := dist.nonzeroKeys(); len(got) != 1 || got[0] != "album" {
-		t.Errorf("nonzeroKeys() = %v, want [album]: an identical pair adds 0.0 and stays out", got)
-	}
+// TestTransliterateNilLookupPanics proves that scoring under a Tunables
+// with no transliterator panics naming the field, rather than falling
+// back to ASCII-only stripping.
+func TestTransliterateNilLookupPanics(t *testing.T) {
+	defer func() {
+		r := recover()
+		if r == nil {
+			t.Fatal("expected transliterate to panic with a nil lookup")
+		}
+		msg, ok := r.(string)
+		if !ok || !strings.Contains(msg, "Tunables.Transliterate") {
+			t.Errorf("panic value %v does not name Tunables.Transliterate", r)
+		}
+	}()
+	transliterate(nil, "abc")
 }
 
 func TestLevenshtein(t *testing.T) {
@@ -774,11 +792,4 @@ func TestLevenshtein(t *testing.T) {
 			}
 		})
 	}
-}
-
-func quote(s *string) string {
-	if s == nil {
-		return "nil"
-	}
-	return strconv.Quote(*s)
 }

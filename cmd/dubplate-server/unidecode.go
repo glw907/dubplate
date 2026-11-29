@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/glw907/dubplate/internal/config"
-	"github.com/glw907/dubplate/internal/engine/matcher/unidecode"
+	"github.com/glw907/dubplate/internal/unidecode"
 	"github.com/spf13/cobra"
 )
 
@@ -42,7 +41,8 @@ func newUnidecodeInstallCmd(environ []string) *cobra.Command {
 				"download the wheel yourself and pass --from its path.",
 			unidecode.Version, unidecode.WheelURL, unidecode.WheelSHA256),
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if err := runUnidecodeInstall(cmd.Context(), environ, from, cmd.OutOrStdout()); err != nil {
+			client := &http.Client{Timeout: unidecodeInstallTimeout}
+			if err := runUnidecodeInstall(cmd.Context(), environ, from, client, cmd.OutOrStdout()); err != nil {
 				return fmt.Errorf("unidecode install: %w", err)
 			}
 			return nil
@@ -53,15 +53,26 @@ func newUnidecodeInstallCmd(environ []string) *cobra.Command {
 }
 
 // runUnidecodeInstall reads DUBPLATE_STATE_DIR and installs the table
-// into it, downloading over a client with unidecodeInstallTimeout when
-// from names no local wheel.
-func runUnidecodeInstall(ctx context.Context, environ []string, from string, stdout io.Writer) error {
+// into it, from the wheel at from when it is set and over client
+// otherwise, then names the table on stdout. A failed download carries
+// the offline guidance: the wheel's URL, its sha256, and --from.
+func runUnidecodeInstall(ctx context.Context, environ []string, from string, client *http.Client, stdout io.Writer) error {
 	stateDir, ok := config.Lookup(environ, config.StateDirKey)
 	if !ok {
 		return errors.New(config.StateDirKey + " is not set")
 	}
-	return unidecode.Install(ctx, stateDir, from, stdout, unidecode.InstallOptions{
-		Client:  &http.Client{Timeout: unidecodeInstallTimeout},
-		Geteuid: os.Geteuid,
-	})
+	path, already, err := unidecode.Install(ctx, stateDir, unidecode.InstallOptions{WheelFile: from, Client: client})
+	if errors.Is(err, unidecode.ErrDownload) {
+		return fmt.Errorf("%w; download the wheel from %s (sha256 %s) and retry with --from, or pass --from directly",
+			err, unidecode.WheelURL, unidecode.WheelSHA256)
+	}
+	if err != nil {
+		return err
+	}
+	if already {
+		_, err = fmt.Fprintf(stdout, "unidecode: already installed at %s (version %s)\n", path, unidecode.Version)
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "unidecode: installed %s (version %s)\n", path, unidecode.Version)
+	return err
 }

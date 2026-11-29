@@ -16,7 +16,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/harness/subsonic/fixture"
 	"github.com/glw907/dubplate/internal/harness/subsonic/session"
-	"github.com/glw907/dubplate/internal/opensubsonic/client"
+	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
 func manifestTracks(t *testing.T) []fixture.Track {
@@ -482,7 +482,7 @@ func proofSession(t *testing.T) string {
 		s.Sources[name] = session.Source{LibraryDigest: proofDigest, ServerVersion: v}
 	}
 	for _, a := range answers {
-		req := session.Request{Endpoint: a.endpoint, Format: client.JSON, Params: a.params}
+		req := session.Request{Endpoint: a.endpoint, Format: opensubsonic.JSON, Params: a.params}
 		for _, name := range slices.Sorted(maps.Keys(a.by)) {
 			req.Responses = append(req.Responses, session.Response{Source: name, Status: 200, ContentType: "application/json", Body: a.by[name]})
 		}

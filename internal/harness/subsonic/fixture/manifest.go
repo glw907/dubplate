@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/glw907/dubplate/internal/engine/tagio"
@@ -19,13 +18,8 @@ import (
 // problem found, one per line.
 var errInvalid = errors.New("invalid fixture manifest")
 
-const (
-	// vorbisCommentBlock is the FLAC metadata block type of VORBIS_COMMENT
-	// (RFC 9639 section 8.1).
-	vorbisCommentBlock = 4
-	// frontCover is the FLAC PICTURE type of a front cover.
-	frontCover = 3
-)
+// frontCover is the FLAC PICTURE type of a front cover.
+const frontCover = 3
 
 type manifest struct {
 	Seeds  []seedEntry  `json:"seeds"`
@@ -183,7 +177,7 @@ func requireVorbisComment(path string) error {
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(c.Blocks, func(b tagio.Block) bool { return b.Type == vorbisCommentBlock }) {
+	if !c.HasVorbisComment() {
 		return errors.New("no VORBIS_COMMENT block")
 	}
 	return nil
@@ -212,7 +206,7 @@ func (l *Library) Tracks() []Track {
 		for _, t := range a.Tracks {
 			tr := Track{
 				Path:        t.Path,
-				AlbumArtist: deref(t.Tags.Albumartist),
+				AlbumArtist: deref(t.Tags.AlbumArtist),
 				Album:       deref(t.Tags.Album),
 				Title:       deref(t.Tags.Title),
 				Disc:        deref(t.Tags.Disc),

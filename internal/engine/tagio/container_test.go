@@ -39,8 +39,8 @@ func buildContainer(blocks []testBlock, frame []byte) []byte {
 
 // streamInfoPayload builds a 34-byte STREAMINFO payload carrying the
 // given sample rate, channel count, bit depth and total samples. The
-// four size fields and the MD5 are left zero, since this task grades
-// only the pack it decodes.
+// four size fields and the MD5 are left zero, since the tests built on
+// it read only the pack.
 func streamInfoPayload(sampleRate uint32, channels, bits uint8, totalSamples uint64) []byte {
 	payload := make([]byte, streamInfoSize)
 	pack := uint64(sampleRate)<<44 | uint64(channels-1)<<41 | uint64(bits-1)<<36 | totalSamples&0xFFFFFFFFF
@@ -94,26 +94,55 @@ func TestParseWellFormedContainer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if len(c.Blocks) != 4 {
-		t.Fatalf("got %d blocks, want 4", len(c.Blocks))
+	if len(c.blocks) != 4 {
+		t.Fatalf("got %d blocks, want 4", len(c.blocks))
 	}
-	reserved := c.Blocks[2]
-	if reserved.Type != 10 || reserved.Length != 3 || string(reserved.Payload) != "\xaa\xbb\xcc" {
+	reserved := c.blocks[2]
+	if reserved.typ != 10 || string(reserved.payload) != "\xaa\xbb\xcc" {
 		t.Errorf("reserved block did not survive intact: %+v", reserved)
 	}
 	if c.StreamInfo.SampleRate != 44100 || c.StreamInfo.Channels != 2 || c.StreamInfo.BitsPerSample != 16 {
 		t.Errorf("STREAMINFO decoded wrong: %+v", c.StreamInfo)
 	}
-	if c.VorbisComment.Vendor != "tagio test" {
-		t.Errorf("vendor = %q", c.VorbisComment.Vendor)
+	if c.vorbisComment == nil {
+		t.Fatal("VorbisComment = nil, want the decoded block")
 	}
-	want := []Comment{{Name: "TITLE", Value: "A"}, {Name: "ARTIST", Value: "B"}}
-	if len(c.VorbisComment.Comments) != len(want) || c.VorbisComment.Comments[0] != want[0] || c.VorbisComment.Comments[1] != want[1] {
-		t.Errorf("comments = %+v, want %+v", c.VorbisComment.Comments, want)
+	if c.vorbisComment.Vendor != "tagio test" {
+		t.Errorf("vendor = %q", c.vorbisComment.Vendor)
+	}
+	want := []comment{{Name: "TITLE", Value: "A"}, {Name: "ARTIST", Value: "B"}}
+	if len(c.vorbisComment.Comments) != len(want) || c.vorbisComment.Comments[0] != want[0] || c.vorbisComment.Comments[1] != want[1] {
+		t.Errorf("comments = %+v, want %+v", c.vorbisComment.Comments, want)
 	}
 }
 
-// TestParseRefusals covers each of C7's seven refusal shapes, one
+// TestParseVorbisCommentAbsentOrEmpty holds the two states a value
+// field could not tell apart: a chain with no VORBIS_COMMENT block
+// leaves the field nil, and an empty block leaves it non-nil.
+func TestParseVorbisCommentAbsentOrEmpty(t *testing.T) {
+	streamInfo := testBlock{Type: blockStreamInfo, Payload: streamInfoPayload(44100, 2, 16, 1000)}
+	padding := testBlock{Type: 1, Last: true, Payload: make([]byte, 8)}
+
+	absent, err := Parse(writeFixture(t, buildContainer([]testBlock{streamInfo, padding}, nil)))
+	if err != nil {
+		t.Fatalf("Parse absent: %v", err)
+	}
+	if absent.vorbisComment != nil {
+		t.Errorf("no block: VorbisComment = %+v, want nil", absent.vorbisComment)
+	}
+
+	empty := testBlock{Type: blockVorbisComment, Payload: vorbisCommentPayload("", nil)}
+	present, err := Parse(writeFixture(t, buildContainer([]testBlock{streamInfo, empty, padding}, nil)))
+	if err != nil {
+		t.Fatalf("Parse empty: %v", err)
+	}
+	if present.vorbisComment == nil {
+		t.Error("empty block: VorbisComment = nil, want a non-nil empty block")
+	}
+}
+
+// TestParseRefusals covers each refusal shape ErrMalformedContainer
+// lists, one
 // row per shape, each fixture mutating one byte, one length, one
 // comment name or one duplicated block from wellFormedBlocks.
 func TestParseRefusals(t *testing.T) {
@@ -239,7 +268,7 @@ func TestParseRefusals(t *testing.T) {
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("Parse: err = %v, want errors.Is(err, %v)", err, tt.wantErr)
 			}
-			if len(c.Blocks) != 0 || len(c.VorbisComment.Comments) != 0 || c.FrameOffset != 0 || c.FrameLength != 0 {
+			if len(c.blocks) != 0 || c.vorbisComment != nil || c.frameOffset != 0 || c.frameLength != 0 {
 				t.Errorf("Parse: returned a partly filled container on refusal: %+v", c)
 			}
 		})
@@ -258,10 +287,10 @@ func TestParseCommentNameU007EPreserved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if len(c.VorbisComment.Comments) != 1 {
-		t.Fatalf("got %d comments, want 1", len(c.VorbisComment.Comments))
+	if len(c.vorbisComment.Comments) != 1 {
+		t.Fatalf("got %d comments, want 1", len(c.vorbisComment.Comments))
 	}
-	got := c.VorbisComment.Comments[0]
+	got := c.vorbisComment.Comments[0]
 	if got.Name != "X~" || got.Value != "tilde value" {
 		t.Errorf("comment = %+v, want Name %q Value %q", got, "X~", "tilde value")
 	}
@@ -279,9 +308,9 @@ func TestParseRepeatedCommentKeyPreserved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	want := []Comment{{Name: "GENRE", Value: "Ambient"}, {Name: "GENRE", Value: "Drone"}}
-	if len(c.VorbisComment.Comments) != 2 || c.VorbisComment.Comments[0] != want[0] || c.VorbisComment.Comments[1] != want[1] {
-		t.Errorf("comments = %+v, want %+v", c.VorbisComment.Comments, want)
+	want := []comment{{Name: "GENRE", Value: "Ambient"}, {Name: "GENRE", Value: "Drone"}}
+	if len(c.vorbisComment.Comments) != 2 || c.vorbisComment.Comments[0] != want[0] || c.vorbisComment.Comments[1] != want[1] {
+		t.Errorf("comments = %+v, want %+v", c.vorbisComment.Comments, want)
 	}
 }
 
@@ -300,16 +329,16 @@ func TestParseFrameRegion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if c.FrameLength != int64(len(frame)) {
-		t.Fatalf("FrameLength = %d, want %d", c.FrameLength, len(frame))
+	if c.frameLength != int64(len(frame)) {
+		t.Fatalf("FrameLength = %d, want %d", c.frameLength, len(frame))
 	}
 	f, err := os.Open(path)
 	if err != nil {
 		t.Fatalf("open %s: %v", path, err)
 	}
 	defer func() { _ = f.Close() }()
-	got := make([]byte, c.FrameLength)
-	if _, err := f.ReadAt(got, c.FrameOffset); err != nil {
+	got := make([]byte, c.frameLength)
+	if _, err := f.ReadAt(got, c.frameOffset); err != nil {
 		t.Fatalf("read frame region: %v", err)
 	}
 	if string(got) != string(frame) {
@@ -400,17 +429,17 @@ func TestParseGolden(t *testing.T) {
 	wantTypes := []byte{0, 4, 6, 1}
 	wantLast := []bool{false, false, false, true}
 	wantLengths := []int{34, 1066, 78, 1024}
-	if len(c.Blocks) != len(wantTypes) {
-		t.Fatalf("got %d blocks, want %d", len(c.Blocks), len(wantTypes))
+	if len(c.blocks) != len(wantTypes) {
+		t.Fatalf("got %d blocks, want %d", len(c.blocks), len(wantTypes))
 	}
-	for i, b := range c.Blocks {
-		if b.Type != wantTypes[i] || b.Last != wantLast[i] || b.Length != wantLengths[i] {
+	for i, b := range c.blocks {
+		if b.typ != wantTypes[i] || b.last != wantLast[i] || len(b.payload) != wantLengths[i] {
 			t.Errorf("block %d = {Type:%d Last:%v Length:%d}, want {Type:%d Last:%v Length:%d}",
-				i, b.Type, b.Last, b.Length, wantTypes[i], wantLast[i], wantLengths[i])
+				i, b.typ, b.last, len(b.payload), wantTypes[i], wantLast[i], wantLengths[i])
 		}
 	}
 
-	if string(c.Blocks[2].Payload) != string(goldenPicturePayload) {
+	if string(c.blocks[2].payload) != string(goldenPicturePayload) {
 		t.Errorf("PICTURE payload does not match the recorded bytes")
 	}
 
@@ -423,22 +452,22 @@ func TestParseGolden(t *testing.T) {
 		t.Errorf("StreamInfo.MD5 = %x, want all zero", c.StreamInfo.MD5)
 	}
 
-	if c.VorbisComment.Vendor != "Mutagen 1.48.1" {
-		t.Errorf("vendor = %q, want %q", c.VorbisComment.Vendor, "Mutagen 1.48.1")
+	if c.vorbisComment.Vendor != "Mutagen 1.48.1" {
+		t.Errorf("vendor = %q, want %q", c.vorbisComment.Vendor, "Mutagen 1.48.1")
 	}
-	if len(c.VorbisComment.Comments) != len(goldenComments) {
-		t.Fatalf("got %d comments, want %d", len(c.VorbisComment.Comments), len(goldenComments))
+	if len(c.vorbisComment.Comments) != len(goldenComments) {
+		t.Fatalf("got %d comments, want %d", len(c.vorbisComment.Comments), len(goldenComments))
 	}
 	for i, want := range goldenComments {
 		name, value, _ := strings.Cut(want, "=")
-		got := c.VorbisComment.Comments[i]
+		got := c.vorbisComment.Comments[i]
 		if got.Name != name || got.Value != value {
 			t.Errorf("comment %d = %+v, want {Name:%q Value:%q}", i, got, name, value)
 		}
 	}
 
-	if c.FrameOffset != 2222 || c.FrameLength != 0 {
-		t.Errorf("frame region = (%d, %d), want (2222, 0)", c.FrameOffset, c.FrameLength)
+	if c.frameOffset != 2222 || c.frameLength != 0 {
+		t.Errorf("frame region = (%d, %d), want (2222, 0)", c.frameOffset, c.frameLength)
 	}
 }
 
@@ -508,8 +537,8 @@ func TestParseBoundedCapsTheBlockCount(t *testing.T) {
 
 	t.Run("a chain of maxBlocks blocks is admitted", func(t *testing.T) {
 		got, err := ParseBounded(writeFixture(t, chainOf(maxBlocks)), bounds)
-		if err != nil || len(got.Blocks) != maxBlocks {
-			t.Errorf("ParseBounded = %d blocks, %v, want %d and no error", len(got.Blocks), err, maxBlocks)
+		if err != nil || len(got.blocks) != maxBlocks {
+			t.Errorf("ParseBounded = %d blocks, %v, want %d and no error", len(got.blocks), err, maxBlocks)
 		}
 	})
 	t.Run("one block more is refused", func(t *testing.T) {
@@ -526,8 +555,8 @@ func TestParseBoundedCapsTheBlockCount(t *testing.T) {
 	})
 	t.Run("Parse, which carries no bounds, still reads the long chain", func(t *testing.T) {
 		got, err := Parse(writeFixture(t, chainOf(maxBlocks+1)))
-		if err != nil || len(got.Blocks) != maxBlocks+1 {
-			t.Errorf("Parse = %d blocks, %v, want %d and no error", len(got.Blocks), err, maxBlocks+1)
+		if err != nil || len(got.blocks) != maxBlocks+1 {
+			t.Errorf("Parse = %d blocks, %v, want %d and no error", len(got.blocks), err, maxBlocks+1)
 		}
 	})
 	t.Run("the four header bytes of each block count toward the chain cap", func(t *testing.T) {
@@ -551,22 +580,22 @@ func TestParseBoundedAdmitsWithinBounds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseBounded: %v", err)
 	}
-	if got.FrameOffset != want.FrameOffset || len(got.Blocks) != len(want.Blocks) || got.StreamInfo != want.StreamInfo {
+	if got.frameOffset != want.frameOffset || len(got.blocks) != len(want.blocks) || got.StreamInfo != want.StreamInfo {
 		t.Errorf("ParseBounded = %+v, want %+v", got, want)
 	}
 }
 
 func TestParseBoundedCapIsInclusive(t *testing.T) {
-	comment := vorbisCommentPayload("v", []string{"TITLE=A"})
+	vcPayload := vorbisCommentPayload("v", []string{"TITLE=A"})
 	path := writeFixture(t, buildContainer([]testBlock{
 		{Type: blockStreamInfo, Payload: streamInfoPayload(44100, 2, 16, 1000)},
-		{Type: blockVorbisComment, Last: true, Payload: comment},
+		{Type: blockVorbisComment, Last: true, Payload: vcPayload},
 	}, nil))
 
-	if _, err := ParseBounded(path, Bounds{TagBytes: int64(len(comment)), PictureBytes: 1 << 20}); err != nil {
+	if _, err := ParseBounded(path, Bounds{TagBytes: int64(len(vcPayload)), PictureBytes: 1 << 20}); err != nil {
 		t.Errorf("a block exactly at its cap: %v", err)
 	}
-	if _, err := ParseBounded(path, Bounds{TagBytes: int64(len(comment)) - 1, PictureBytes: 1 << 20}); !errors.Is(err, ErrTagsTooLarge) {
+	if _, err := ParseBounded(path, Bounds{TagBytes: int64(len(vcPayload)) - 1, PictureBytes: 1 << 20}); !errors.Is(err, ErrTagsTooLarge) {
 		t.Errorf("a block one byte over its cap: error = %v, want ErrTagsTooLarge", err)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -76,11 +77,13 @@ type ReplaySummary struct {
 // the near-miss findings, and every row failure joined into one error.
 // A row that fails is excluded from CountByMethod, which is what makes
 // "replayed count == table row count" catch a silently skipped row.
-func ReplayTable(t *analysis.ComponentTable) (ReplaySummary, error) {
+// translit is the [matcher.Tunables.Transliterate] every replayed
+// string comparison runs under.
+func ReplayTable(t *analysis.ComponentTable, translit func(rune) (string, bool)) (ReplaySummary, error) {
 	summary := ReplaySummary{CountByMethod: make(map[string]int), TotalRows: len(t.Rows)}
 	var errs []error
 	for _, row := range t.Rows {
-		outcome := ReplayRow(row)
+		outcome := ReplayRow(row, translit)
 		if outcome.Err != nil {
 			errs = append(errs, outcome.Err)
 			continue
@@ -98,7 +101,7 @@ func ReplayTable(t *analysis.ComponentTable) (ReplaySummary, error) {
 // shapes), replays it against the matcher, and compares the result
 // against row.Output. An unknown method or an unresolvable shape is a
 // failure naming row.ID, never a skip.
-func ReplayRow(row analysis.ComponentRow) (outcome ReplayOutcome) {
+func ReplayRow(row analysis.ComponentRow, translit func(rune) (string, bool)) (outcome ReplayOutcome) {
 	defer func() {
 		if r := recover(); r != nil {
 			outcome = rowErr(row, fmt.Errorf("panic: %v", r))
@@ -111,13 +114,13 @@ func ReplayRow(row analysis.ComponentRow) (outcome ReplayOutcome) {
 
 	switch row.Method {
 	case "add":
-		return replayAddMethod(row)
+		return replayAddMethod(row, translit)
 	case "add_equality", "add_expr", "add_number", "add_priority", "add_ratio", "add_string":
 		var args adderArgs
 		if err := json.Unmarshal(row.Args, &args); err != nil {
 			return rowErr(row, fmt.Errorf("args: %w", err))
 		}
-		return replayAdderShape(row, args)
+		return replayAdderShape(row, args, translit)
 	case "generic_penalty_keys":
 		var args aggregateArgs
 		if err := json.Unmarshal(row.Args, &args); err != nil {
@@ -125,9 +128,9 @@ func ReplayRow(row analysis.ComponentRow) (outcome ReplayOutcome) {
 		}
 		return replayGenericPenaltyKeys(row, args)
 	case "string_dist":
-		return replayStringDist(row)
+		return replayStringDist(row, translit)
 	case "track_distance":
-		return replayTrackDistance(row)
+		return replayTrackDistance(row, translit)
 	case "add_data_source":
 		return replayAddDataSource(row)
 	default:
@@ -148,7 +151,7 @@ func rowErr(row analysis.ComponentRow, err error) ReplayOutcome {
 // itself), args.weights names the aggregate shape (the raw, max, and
 // normalized arithmetic over a set of added penalties). A row carrying
 // neither, or both, is a failure naming the row id.
-func replayAddMethod(row analysis.ComponentRow) ReplayOutcome {
+func replayAddMethod(row analysis.ComponentRow, translit func(rune) (string, bool)) ReplayOutcome {
 	var probe struct {
 		Key     *string             `json:"key"`
 		Weights *map[string]float64 `json:"weights"`
@@ -162,7 +165,7 @@ func replayAddMethod(row analysis.ComponentRow) ReplayOutcome {
 		if err := json.Unmarshal(row.Args, &args); err != nil {
 			return rowErr(row, fmt.Errorf("args: %w", err))
 		}
-		return replayAdderShape(row, args)
+		return replayAdderShape(row, args, translit)
 	case probe.Weights != nil && probe.Key == nil:
 		var args aggregateArgs
 		if err := json.Unmarshal(row.Args, &args); err != nil {
@@ -206,9 +209,11 @@ var adderCalls = map[string]adderCall{
 	"add_string":   callAddString,
 }
 
-func replayAdderShape(row analysis.ComponentRow, args adderArgs) ReplayOutcome {
+func replayAdderShape(row analysis.ComponentRow, args adderArgs, translit func(rune) (string, bool)) ReplayOutcome {
 	call := adderCalls[row.Method]
-	dist := matcher.NewDistance(matcher.DefaultTunables())
+	tun := matcher.DefaultTunables()
+	tun.Transliterate = translit
+	dist := matcher.NewDistance(tun)
 	for i, raw := range args.Calls {
 		elems, err := decodeCallElems(raw)
 		if err != nil {
@@ -310,8 +315,22 @@ func callAddString(dist *matcher.Distance, key string, elems []json.RawMessage) 
 	if err := json.Unmarshal(elems[1], &s2); err != nil {
 		return fmt.Errorf("add_string: str2: %w", err)
 	}
-	dist.AddString(key, s1, s2)
+	if s1 == nil || s2 == nil {
+		dist.Add(key, noneStringDist(s1, s2))
+		return nil
+	}
+	dist.AddString(key, *s1, *s2)
 	return nil
+}
+
+// noneStringDist is string_dist's score when either side is None: 0.0
+// for two Nones, 1.0 for one. The engine
+// takes plain strings, so the replay scores a null row itself.
+func noneStringDist(s1, s2 *string) float64 {
+	if s1 == nil && s2 == nil {
+		return 0
+	}
+	return 1
 }
 
 func callAddEquality(dist *matcher.Distance, key string, elems []json.RawMessage) error {
@@ -326,7 +345,22 @@ func callAddEquality(dist *matcher.Distance, key string, elems []json.RawMessage
 	if err != nil {
 		return fmt.Errorf("add_equality: options: %w", err)
 	}
-	dist.AddEquality(key, value, options...)
+	// The engine's AddEquality takes literals only, because no scoring
+	// path hands it a pattern. A lone pattern option replays through
+	// AddPriority, whose one-option score is equality's: 0.0 on a match,
+	// 1.0 otherwise.
+	if len(options) == 1 && options[0].isPattern {
+		dist.AddPriority(key, value, options[0].pattern)
+		return nil
+	}
+	literals := make([]string, len(options))
+	for i, opt := range options {
+		if opt.isPattern {
+			return fmt.Errorf("add_equality: options[%d]: a pattern beside other options has no engine form", i)
+		}
+		literals[i] = opt.literal
+	}
+	dist.AddEquality(key, value, literals...)
 	return nil
 }
 
@@ -342,8 +376,29 @@ func callAddPriority(dist *matcher.Distance, key string, elems []json.RawMessage
 	if err != nil {
 		return fmt.Errorf("add_priority: options: %w", err)
 	}
-	dist.AddPriority(key, value, options...)
+	patterns := make([]matcher.PatternOption, len(options))
+	for i, opt := range options {
+		if opt.isPattern {
+			patterns[i] = opt.pattern
+			continue
+		}
+		// A literal option matches only the value equal to it, which
+		// is how beets compares one.
+		patterns[i], err = matcher.CompilePatternOption(regexp.QuoteMeta(opt.literal)+`\z`, false)
+		if err != nil {
+			return fmt.Errorf("add_priority: options[%d]: %w", i, err)
+		}
+	}
+	dist.AddPriority(key, value, patterns...)
 	return nil
+}
+
+// A replayOption is one decoded add_equality or add_priority option:
+// a literal string, or a compiled pattern when isPattern is set.
+type replayOption struct {
+	literal   string
+	pattern   matcher.PatternOption
+	isPattern bool
 }
 
 // decodeOptions decodes an add_equality or add_priority option
@@ -351,14 +406,14 @@ func callAddPriority(dist *matcher.Distance, key string, elems []json.RawMessage
 // or a JSON array of options. A bare option is wrapped into a
 // one-element slice, mirroring beets' own scalar wrap;
 // AddEquality and AddPriority's variadic parameter is that wrap, so
-// passing the decoded slice through options... reproduces it exactly.
-func decodeOptions(raw json.RawMessage) ([]any, error) {
+// passing the decoded slice through reproduces it exactly.
+func decodeOptions(raw json.RawMessage) ([]replayOption, error) {
 	var probe any
 	if err := json.Unmarshal(raw, &probe); err != nil {
 		return nil, err
 	}
 	if list, ok := probe.([]any); ok {
-		options := make([]any, len(list))
+		options := make([]replayOption, len(list))
 		for i, item := range list {
 			opt, err := decodeOption(item)
 			if err != nil {
@@ -372,35 +427,38 @@ func decodeOptions(raw json.RawMessage) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []any{opt}, nil
+	return []replayOption{opt}, nil
 }
 
 // decodeOption decodes one option value: a compiled-regex object
 // ({"regex", "ignorecase"}) becomes a matcher.PatternOption,
-// anchored at position 0 as beets anchors it; anything else is a literal
-// value compared with Go equality. An object lacking "regex" is a
-// decode failure, never a silent compile of the empty pattern: an
-// empty PatternOption matches every value at position 0, so a missing
-// key would otherwise pass as a match-anything option.
-func decodeOption(raw any) (any, error) {
+// anchored at position 0 as beets anchors it, and a string is a
+// literal. An object lacking "regex" is a decode failure, never a
+// silent compile of the empty pattern: an empty PatternOption matches
+// every value at position 0, so a missing key would otherwise pass as
+// a match-anything option.
+func decodeOption(raw any) (replayOption, error) {
+	if s, ok := raw.(string); ok {
+		return replayOption{literal: s}, nil
+	}
 	m, ok := raw.(map[string]any)
 	if !ok {
-		return raw, nil
+		return replayOption{}, fmt.Errorf("option: got %T, want a string or a pattern object", raw)
 	}
 	regex, ok := m["regex"]
 	if !ok {
-		return nil, fmt.Errorf("option object has no %q key", "regex")
+		return replayOption{}, fmt.Errorf("option object has no %q key", "regex")
 	}
 	pattern, ok := regex.(string)
 	if !ok {
-		return nil, fmt.Errorf("option object %q: got %T, want string", "regex", regex)
+		return replayOption{}, fmt.Errorf("option object %q: got %T, want string", "regex", regex)
 	}
 	ignorecase, _ := m["ignorecase"].(bool)
 	opt, err := matcher.CompilePatternOption(pattern, ignorecase)
 	if err != nil {
-		return nil, fmt.Errorf("compile pattern option %q: %w", pattern, err)
+		return replayOption{}, fmt.Errorf("compile pattern option %q: %w", pattern, err)
 	}
-	return opt, nil
+	return replayOption{pattern: opt, isPattern: true}, nil
 }
 
 // The aggregate shape: method "add" with args.weights, plus
@@ -476,8 +534,8 @@ func replayAggregateShape(row analysis.ComponentRow, args aggregateArgs) ReplayO
 
 	checks := []fieldCheck{
 		{Name: "distance", Want: want.Distance, Got: dist.Distance()},
-		{Name: "raw_distance", Want: want.RawDistance, Got: dist.RawDistance()},
-		{Name: "max_distance", Want: want.MaxDistance, Got: dist.MaxDistance()},
+		{Name: "raw_distance", Want: want.RawDistance, Got: dist.Raw()},
+		{Name: "max_distance", Want: want.MaxDistance, Got: dist.Max()},
 	}
 	perKeyChecks, err := checkFloatMap("per_key", want.PerKey, dist.PerKey())
 	if err != nil {
@@ -511,7 +569,7 @@ func replayGenericPenaltyKeys(row analysis.ComponentRow, args aggregateArgs) Rep
 	if err := json.Unmarshal(row.Output, &want); err != nil {
 		return rowErr(row, fmt.Errorf("output: %w", err))
 	}
-	got := dist.GenericPenaltyKeys()
+	got := dist.GenericPenaltyNames()
 	if !slices.Equal(want.Keys, got) {
 		return rowErr(row, fmt.Errorf("keys: got %v, want %v", got, want.Keys))
 	}
@@ -520,7 +578,7 @@ func replayGenericPenaltyKeys(row analysis.ComponentRow, args aggregateArgs) Rep
 
 // replayStringDist replays a string_dist row: args is a bare
 // two-element array of possibly-null strings, output is {"distance"}.
-func replayStringDist(row analysis.ComponentRow) ReplayOutcome {
+func replayStringDist(row analysis.ComponentRow, translit func(rune) (string, bool)) ReplayOutcome {
 	elems, err := decodeCallElems(row.Args)
 	if err != nil {
 		return rowErr(row, fmt.Errorf("args: %w", err))
@@ -542,7 +600,14 @@ func replayStringDist(row analysis.ComponentRow) ReplayOutcome {
 	if err := json.Unmarshal(row.Output, &want); err != nil {
 		return rowErr(row, fmt.Errorf("output: %w", err))
 	}
-	got := matcher.StringDist(matcher.DefaultTunables(), s1, s2)
+	var got float64
+	if s1 == nil || s2 == nil {
+		got = noneStringDist(s1, s2)
+	} else {
+		tun := matcher.DefaultTunables()
+		tun.Transliterate = translit
+		got = matcher.StringDist(tun, *s1, *s2)
+	}
 	return checkFields(row, []fieldCheck{{Name: "distance", Want: want.Distance, Got: got}})
 }
 
@@ -566,9 +631,8 @@ type trackDistanceArgs struct {
 // {"Other": penalty} when multiple is false. The fallback dataSourcePenalty
 // resolves to when after names no loaded source is matcher's own
 // defaultDataSourceMismatchPenalty class constant, never the row's own
-// penalty field or Tunables.DataSourceMismatchPenalty, so
-// tunablesWithOverrides' shipped default
-// needs no compensation here.
+// penalty field, so tunablesWithOverrides' shipped default needs no
+// compensation here.
 func metadataSourceSet(penalty float64, multiple bool) map[string]float64 {
 	sources := map[string]float64{"Other": penalty}
 	if multiple {
@@ -663,24 +727,25 @@ func floatAny(raw map[string]any, key string) (float64, error) {
 	}
 }
 
-func replayTrackDistance(row analysis.ComponentRow) ReplayOutcome {
+func replayTrackDistance(row analysis.ComponentRow, translit func(rune) (string, bool)) ReplayOutcome {
 	var args trackDistanceArgs
 	if err := json.Unmarshal(row.Args, &args); err != nil {
 		return rowErr(row, fmt.Errorf("args: %w", err))
 	}
 
 	tun := tunablesWithOverrides(args.Weights)
+	tun.Transliterate = translit
 	if args.DataSourceMismatchPenalty != nil {
 		multiple := args.MultipleDataSources == nil || *args.MultipleDataSources
 		tun.DataSourcePenalties = metadataSourceSet(*args.DataSourceMismatchPenalty, multiple)
 	}
 
-	item := matcher.ProjectItemFields(args.Item)
+	item := projectItemFields(args.Item)
 	info, err := decodeTrackInfo(args.TrackInfo)
 	if err != nil {
 		return rowErr(row, fmt.Errorf("track_info: %w", err))
 	}
-	dist := matcher.DistanceForTrack(tun, item, info, args.InclArtist)
+	dist := matcher.TrackDistance(tun, item, info, args.InclArtist)
 
 	var want struct {
 		Distance  float64              `json:"distance"`

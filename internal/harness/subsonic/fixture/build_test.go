@@ -3,6 +3,7 @@ package fixture
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -101,29 +102,21 @@ func TestBuildRoundTripsEveryTrack(t *testing.T) {
 		for _, tr := range a.Tracks {
 			tracks++
 			path := filepath.Join(dir, filepath.FromSlash(tr.Path))
-			got, err := tagio.Read(path)
-			if err != nil {
-				t.Errorf("%s: read: %v", tr.Path, err)
-				continue
-			}
-			// Read reports an absent list member as empty, so the
-			// comparison is over what each side would write back.
-			if !reflect.DeepEqual(tagio.Serialize(got), tagio.Serialize(tr.Tags)) {
-				t.Errorf("%s: tags read back differ from the manifest\n got %+v\nwant %+v", tr.Path, got, tr.Tags)
-			}
-
-			seedPath := filepath.Join("..", "data", "fixture", "seeds", tr.Seed)
-			seed, err := tagio.Parse(seedPath)
-			if err != nil {
-				t.Fatalf("parse seed %s: %v", tr.Seed, err)
-			}
 			built, err := tagio.Parse(path)
 			if err != nil {
 				t.Errorf("%s: parse: %v", tr.Path, err)
 				continue
 			}
-			if built.VorbisComment.Vendor != seed.VorbisComment.Vendor || !strings.HasPrefix(seed.VorbisComment.Vendor, "reference libFLAC") {
-				t.Errorf("%s: vendor %q, want the seed's %q", tr.Path, built.VorbisComment.Vendor, seed.VorbisComment.Vendor)
+			// An empty list leaves nothing on disk and reads back
+			// absent, so the comparison treats the two as one.
+			if got := built.Tags(); !reflect.DeepEqual(emptyListsNil(got), emptyListsNil(tr.Tags)) {
+				t.Errorf("%s: tags read back differ from the manifest\n got %+v\nwant %+v", tr.Path, got, tr.Tags)
+			}
+
+			seedPath := filepath.Join("..", "data", "fixture", "seeds", tr.Seed)
+			builtVendor, seedVendor := vendorOf(t, path), vendorOf(t, seedPath)
+			if builtVendor != seedVendor || !strings.HasPrefix(seedVendor, "reference libFLAC") {
+				t.Errorf("%s: vendor %q, want the seed's %q", tr.Path, builtVendor, seedVendor)
 			}
 
 			wantPictures := 0
@@ -140,6 +133,17 @@ func TestBuildRoundTripsEveryTrack(t *testing.T) {
 	if tracks < 20 {
 		t.Errorf("round-tripped %d tracks, want at least 20", tracks)
 	}
+}
+
+// emptyListsNil returns ts with every empty list member set to nil.
+func emptyListsNil(ts tagio.TagSet) tagio.TagSet {
+	v := reflect.ValueOf(&ts).Elem()
+	for _, f := range v.Fields() {
+		if f.Kind() == reflect.Slice && f.Len() == 0 {
+			f.SetZero()
+		}
+	}
+	return ts
 }
 
 func TestCommittedFixtureStaysUnderBudget(t *testing.T) {
@@ -160,33 +164,72 @@ func TestCommittedFixtureStaysUnderBudget(t *testing.T) {
 	}
 }
 
-// stripVorbisComment rewrites a FLAC file without its VORBIS_COMMENT block.
-func stripVorbisComment(t *testing.T, src string) []byte {
+// vorbisCommentBlock is VORBIS_COMMENT's block type (RFC 9639 section 8.1).
+const vorbisCommentBlock = 4
+
+// rawBlock is one metadata block as its header framed it.
+type rawBlock struct {
+	typ     byte
+	payload []byte
+}
+
+// readBlocks cuts src's metadata chain into its blocks, walking each
+// header's 24-bit length through the one that sets the last-block flag
+// (RFC 9639 section 8.1), and returns them with the file's bytes and the
+// offset where its audio frames begin.
+func readBlocks(t *testing.T, src string) (blocks []rawBlock, raw []byte, frames int) {
 	t.Helper()
-	c, err := tagio.Parse(src)
-	if err != nil {
-		t.Fatal(err)
-	}
 	raw, err := os.ReadFile(src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var keep []tagio.Block
-	for _, b := range c.Blocks {
-		if b.Type != vorbisCommentBlock {
+	off := 4
+	for {
+		header := raw[off]
+		n := int(raw[off+1])<<16 | int(raw[off+2])<<8 | int(raw[off+3])
+		blocks = append(blocks, rawBlock{typ: header & 0x7f, payload: raw[off+4 : off+4+n]})
+		off += 4 + n
+		if header&0x80 != 0 {
+			return blocks, raw, off
+		}
+	}
+}
+
+// vendorOf returns the vendor string opening src's VORBIS_COMMENT block,
+// framed by a little-endian length (RFC 9639 section 8.6).
+func vendorOf(t *testing.T, src string) string {
+	t.Helper()
+	blocks, _, _ := readBlocks(t, src)
+	for _, b := range blocks {
+		if b.typ == vorbisCommentBlock {
+			n := binary.LittleEndian.Uint32(b.payload[:4])
+			return string(b.payload[4 : 4+n])
+		}
+	}
+	t.Fatalf("%s carries no VORBIS_COMMENT block", src)
+	return ""
+}
+
+// stripVorbisComment rewrites a FLAC file without its VORBIS_COMMENT block.
+func stripVorbisComment(t *testing.T, src string) []byte {
+	t.Helper()
+	blocks, raw, frames := readBlocks(t, src)
+	var keep []rawBlock
+	for _, b := range blocks {
+		if b.typ != vorbisCommentBlock {
 			keep = append(keep, b)
 		}
 	}
 	out := []byte("fLaC")
 	for i, b := range keep {
-		head := b.Type
+		head := b.typ
 		if i == len(keep)-1 {
 			head |= 0x80
 		}
-		out = append(out, head, byte(len(b.Payload)>>16), byte(len(b.Payload)>>8), byte(len(b.Payload)))
-		out = append(out, b.Payload...)
+		out = append(out, head, byte(len(b.payload)>>16), byte(len(b.payload)>>8), byte(len(b.payload)))
+		out = append(out, b.payload...)
 	}
-	return append(out, raw[c.FrameOffset:]...)
+	return append(out, raw[frames:]...)
 }
 
 func TestLoadStates(t *testing.T) {

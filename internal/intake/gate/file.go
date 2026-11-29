@@ -146,12 +146,9 @@ func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResu
 	if unit != UnitAlbum {
 		return res, nil
 	}
-	ts, err := tagio.Read(path)
-	if err != nil {
-		return codeOrError(res, err)
-	}
+	ts := c.Tags()
 	res.Disc, res.Track = max(1, deref(ts.Disc)), deref(ts.Track)
-	res.TrackTotal, res.DiscTotal = max(0, deref(ts.Tracktotal)), max(0, deref(ts.Disctotal))
+	res.TrackTotal, res.DiscTotal = max(0, deref(ts.TrackTotal)), max(0, deref(ts.DiscTotal))
 	if res.Track <= 0 {
 		return refuse(reject.MissingTrackNumber)
 	}

@@ -20,37 +20,23 @@ const picturePayloadMin = 32
 
 // Picture is one decoded PICTURE block (RFC 9639 section 8.8, Table
 // 12), carrying the eight values the table defines in the order it
-// defines them. The block's three declared lengths, for the
-// media type, the description and the data, are framing rather than
-// values and this type carries none of them.
-//
-// Geometry (Width, Height, Depth, Colors) is decoded on read but always
-// written as zero.
+// defines them. A caller sets only Type
+// and Data. [Write] sniffs the media type from Data and zeroes the
+// geometry, and it keeps the description of a Picture read back from
+// a file.
 type Picture struct {
 	// Type is the ID3v2 APIC enumeration index, 0 through 20, front
 	// cover at 3. An out-of-range value on read degrades to 0.
 	Type int
-	// MediaType is the block's declared media type string, for
-	// example "image/png".
-	MediaType string
-	// Description is the block's declared description string.
-	Description string
-	// Width is the picture's width in pixels, as decoded from the
-	// block.
-	Width uint32
-	// Height is the picture's height in pixels, as decoded from the
-	// block.
-	Height uint32
-	// Depth is the picture's colour depth in bits per pixel, as
-	// decoded from the block.
-	Depth uint32
-	// Colors is the number of colours used for an indexed-colour
-	// picture, as decoded from the block.
-	Colors uint32
-	// Data is the picture's raw bytes: a re-slice of the decoded
-	// block's own payload rather than a copy, so a caller that mutates
-	// Data in place mutates the bytes a later Write, called with a nil
-	// pictures argument, preserves untouched.
+
+	mediaType   string
+	description string
+	// Geometry: pixel width and height, bits per pixel, and the colour
+	// count of an indexed-colour picture.
+	width, height, depth, colors uint32
+
+	// Data is the picture's raw bytes. It aliases the parsed block's
+	// payload.
 	Data []byte
 }
 
@@ -69,13 +55,13 @@ func decodePicture(payload []byte, index int) (Picture, error) {
 		typeIndex = 0
 	}
 
-	mediaType, rest, err := pictureField(payload[4:], "media type")
+	mediaType, rest, err := cutLengthPrefixed(binary.BigEndian, payload[4:])
 	if err != nil {
-		return Picture{}, fmt.Errorf("PICTURE block %d: %w", index, err)
+		return Picture{}, fmt.Errorf("PICTURE block %d: media type: %w", index, err)
 	}
-	description, rest, err := pictureField(rest, "description")
+	description, rest, err := cutLengthPrefixed(binary.BigEndian, rest)
 	if err != nil {
-		return Picture{}, fmt.Errorf("PICTURE block %d: %w", index, err)
+		return Picture{}, fmt.Errorf("PICTURE block %d: description: %w", index, err)
 	}
 
 	const geometrySize = 20 // width, height, depth, colours, data length: five u(32) fields
@@ -95,28 +81,14 @@ func decodePicture(payload []byte, index int) (Picture, error) {
 
 	return Picture{
 		Type:        int(typeIndex),
-		MediaType:   string(mediaType),
-		Description: string(description),
-		Width:       width,
-		Height:      height,
-		Depth:       depth,
-		Colors:      colors,
+		mediaType:   string(mediaType),
+		description: string(description),
+		width:       width,
+		height:      height,
+		depth:       depth,
+		colors:      colors,
 		Data:        rest[:dataLen],
 	}, nil
-}
-
-// pictureField splits one length-prefixed field off the front of b, the
-// big-endian counterpart of vorbisField. label names the field in the
-// returned error.
-func pictureField(b []byte, label string) (field, rest []byte, err error) {
-	if len(b) < 4 {
-		return nil, nil, fmt.Errorf("%s length wants 4 bytes, %d remain", label, len(b))
-	}
-	size := binary.BigEndian.Uint32(b[:4])
-	if uint64(4)+uint64(size) > uint64(len(b)) {
-		return nil, nil, fmt.Errorf("%s declares %d bytes, %d remain", label, size, len(b)-4)
-	}
-	return b[4 : 4+size], b[4+size:], nil
 }
 
 // Recognized media types this package sniffs on write,
@@ -165,31 +137,31 @@ func isTIFFMagic(data []byte) bool {
 // encodePicture lays out p as a PICTURE block payload, big-endian
 // throughout, with the media type sniffed from p.Data and the geometry
 // zero.
-func encodePicture(p Picture) (writeBlock, error) {
+func encodePicture(p Picture) (block, error) {
 	mediaType, err := sniffMediaType(p.Data)
 	if err != nil {
-		return writeBlock{}, fmt.Errorf("tagio: encode picture: %w", err)
+		return block{}, err
 	}
 	var buf []byte
 	buf = binary.BigEndian.AppendUint32(buf, uint32(p.Type))
 	buf = appendLengthPrefixed(binary.BigEndian, buf, mediaType)
-	buf = appendLengthPrefixed(binary.BigEndian, buf, p.Description)
+	buf = appendLengthPrefixed(binary.BigEndian, buf, p.description)
 	buf = binary.BigEndian.AppendUint32(buf, 0) // width
 	buf = binary.BigEndian.AppendUint32(buf, 0) // height
 	buf = binary.BigEndian.AppendUint32(buf, 0) // depth
 	buf = binary.BigEndian.AppendUint32(buf, 0) // colours
 	buf = binary.BigEndian.AppendUint32(buf, uint32(len(p.Data)))
 	buf = append(buf, p.Data...)
-	return writeBlock{Type: blockPicture, Payload: buf}, nil
+	return block{typ: blockPicture, payload: buf}, nil
 }
 
 // encodePictures encodes pictures in order, wrapping a sniff refusal
 // with the picture's position. A nil pictures returns nil.
-func encodePictures(pictures []Picture) ([]writeBlock, error) {
+func encodePictures(pictures []Picture) ([]block, error) {
 	if pictures == nil {
 		return nil, nil
 	}
-	out := make([]writeBlock, 0, len(pictures))
+	out := make([]block, 0, len(pictures))
 	for i, p := range pictures {
 		b, err := encodePicture(p)
 		if err != nil {

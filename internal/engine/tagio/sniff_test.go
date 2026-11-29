@@ -78,6 +78,9 @@ func TestSniff(t *testing.T) {
 				if !errors.Is(err, tt.wantErr) {
 					t.Fatalf("Sniff error = %v, want %v", err, tt.wantErr)
 				}
+				if slices.Contains(SupportedFormats(), format) {
+					t.Errorf("Sniff failed yet returned supported format %v", format)
+				}
 				return
 			}
 			if err != nil {
@@ -97,20 +100,16 @@ func TestSupportedFormats(t *testing.T) {
 	}
 }
 
-// TestReadAndWriteRefuseANonFLACFile grades the sniff in front of Read
-// and Write: a file that is not FLAC answers Sniff's
-// ErrUnsupportedContainer, worded as Sniff words it rather than as
-// Parse's signature refusal, and Write leaves its bytes untouched.
-// The golden still reads, writes and parses, so the refusal is the
-// sniff's and not a broken entry point.
-func TestReadAndWriteRefuseANonFLACFile(t *testing.T) {
+// TestWriteAndParseRefuseANonFLACFile grades the signature check in
+// front of Write and Parse: a file that is not FLAC answers
+// ErrUnsupportedContainer worded as Sniff words it, and Write leaves
+// its bytes untouched. The golden still writes and parses, so the
+// refusal is the signature's and not a broken entry point.
+func TestWriteAndParseRefuseANonFLACFile(t *testing.T) {
 	data := []byte("OggS\x00\x02\x00\x00\x00\x00\x00\x00")
 	path := writeFixture(t, data)
 	want := "tagio: " + path + ": unsupported container"
 
-	if _, err := Read(path); !errors.Is(err, ErrUnsupportedContainer) || err.Error() != want {
-		t.Errorf("Read error = %v, want %q", err, want)
-	}
 	if err := Write(path, TagSet{}, nil, 0o644); !errors.Is(err, ErrUnsupportedContainer) || err.Error() != want {
 		t.Errorf("Write error = %v, want %q", err, want)
 	}
@@ -121,15 +120,11 @@ func TestReadAndWriteRefuseANonFLACFile(t *testing.T) {
 	if !bytes.Equal(got, data) {
 		t.Errorf("Write changed a refused file: got %q, want %q", got, data)
 	}
-	wantParse := want + `: signature "OggS"`
-	if _, err := Parse(path); err == nil || err.Error() != wantParse {
-		t.Errorf("Parse error = %v, want %q", err, wantParse)
+	if _, err := Parse(path); !errors.Is(err, ErrUnsupportedContainer) || err.Error() != want {
+		t.Errorf("Parse error = %v, want %q", err, want)
 	}
 
 	golden := copyFixture(t, filepath.Join("testdata", "golden.flac"))
-	if _, err := Read(golden); err != nil {
-		t.Errorf("Read golden: %v", err)
-	}
 	if err := Write(golden, TagSet{}, nil, 0o644); err != nil {
 		t.Errorf("Write golden: %v", err)
 	}

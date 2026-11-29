@@ -2,7 +2,7 @@ package matcher
 
 // AlbumInfo is the matcher's vocabulary for a candidate release: the
 // fourteen fields the album-level distance path reads off beets'
-// AlbumInfo (autotag/hooks.py:263-384), and nothing else. It carries no
+// AlbumInfo (autotag/hooks.py:214-334), and nothing else. It carries no
 // applied field, no path, and does no tag I/O: the matcher computes no
 // applied field and writes no file. The translation layer populates an
 // AlbumInfo from a real metadata-source response; this type only
@@ -17,7 +17,7 @@ type AlbumInfo struct {
 	Album string
 
 	// VA reports whether this is a various-artists release
-	// (album_info.va, hooks.py:381). When true, the album-level artist
+	// (album_info.va, hooks.py:332). When true, the album-level artist
 	// component is skipped entirely (distance.py:457-459).
 	VA bool
 
@@ -25,35 +25,35 @@ type AlbumInfo struct {
 	// (album_info.media, set through the Info base class).
 	Media string
 
-	// Mediums is the disc count (album_info.mediums, hooks.py:371).
+	// Mediums is the disc count (album_info.mediums, hooks.py:322).
 	Mediums int
 
-	// Year is the release year (album_info.year, hooks.py:382).
+	// Year is the release year (album_info.year, hooks.py:333).
 	Year int
 
 	// OriginalYear is the original release year, distinct from Year
 	// when this is a reissue (album_info.original_year,
-	// hooks.py:375). Read by the year component only when
+	// hooks.py:326). Read by the year component only when
 	// Tunables.Preferred.OriginalYear is set.
 	OriginalYear int
 
 	// Country is the release country code (album_info.country,
-	// hooks.py:364).
+	// hooks.py:315).
 	Country string
 
-	// Label is the release label (album_info.label, hooks.py:369).
+	// Label is the release label (album_info.label, hooks.py:320).
 	Label string
 
 	// CatalogNum is the label's catalog number (album_info.catalognum,
-	// hooks.py:363).
+	// hooks.py:314).
 	CatalogNum string
 
 	// AlbumDisambig is the release disambiguation string
-	// (album_info.albumdisambig, hooks.py:357).
+	// (album_info.albumdisambig, hooks.py:308).
 	AlbumDisambig string
 
 	// AlbumID is the release's source-specific identifier
-	// (album_info.album_id, hooks.py:356).
+	// (album_info.album_id, hooks.py:307).
 	AlbumID string
 
 	// DataSource names the metadata source this candidate came from,
@@ -62,16 +62,16 @@ type AlbumInfo struct {
 	DataSource string
 
 	// Tracks is the release's candidate track list, in the source's
-	// own order (album_info.tracks, hooks.py:355).
+	// own order (album_info.tracks, hooks.py:306).
 	Tracks []TrackInfo
 }
 
 // TrackInfo is the matcher's vocabulary for one candidate track: the
 // eight fields the track-level distance path reads off beets'
-// TrackInfo (autotag/hooks.py:386-497), and nothing else. As with
+// TrackInfo (autotag/hooks.py:337-472), and nothing else. As with
 // [AlbumInfo], this type carries no applied field and does no tag I/O.
 type TrackInfo struct {
-	// Title is the track title (track_info.title, hooks.py:491).
+	// Title is the track title (track_info.title, hooks.py:442).
 	Title string
 
 	// Artist is the track's own artist credit, distinct from the
@@ -79,23 +79,23 @@ type TrackInfo struct {
 	Artist string
 
 	// Length is the track duration in seconds (track_info.length,
-	// hooks.py:481).
+	// hooks.py:432).
 	Length float64
 
 	// Index is the track's position in the source's own numbering
-	// (track_info.index, hooks.py:479).
+	// (track_info.index, hooks.py:430).
 	Index int
 
 	// MediumIndex is the track's position within its disc
-	// (track_info.medium_index, hooks.py:486).
+	// (track_info.medium_index, hooks.py:437).
 	MediumIndex int
 
 	// Medium is the disc number this track belongs to
-	// (track_info.medium, hooks.py:485).
+	// (track_info.medium, hooks.py:436).
 	Medium int
 
 	// TrackID is the track's source-specific identifier
-	// (track_info.track_id, hooks.py:493).
+	// (track_info.track_id, hooks.py:444).
 	TrackID string
 
 	// DataSource names the metadata source this candidate came from,
@@ -106,21 +106,13 @@ type TrackInfo struct {
 
 // ItemFields is the typed field bag the distance and search paths read
 // off one user item: nineteen fields, eighteen touched between
-// get_most_common_tags (util/__init__.py:822-836) and track_distance
-// (autotag/distance.py:394-424), each in beets' own type, plus Comp,
+// get_most_common_tags (util/__init__.py:819-836) and track_distance
+// (autotag/distance.py:395-438), each in beets' own type, plus Comp,
 // read by the search path alone. Artist and DataSource are read by both
-// distance call sites and appear once here. A field outside this set is
-// not read by either path; adding one is a finding, not a convenience.
+// distance call sites and appear once here.
 //
-// data_source is the one field whose true beets default is None rather
-// than the empty string beets projects every other unset string field
-// to (it lives in Item._types rather than Item._fields,
-// library/models.py:66-70). The outcomes are
-// identical through both consumers of it (add_data_source treats None
-// as unset; plurality counts None as its own value), so this field is
-// modeled with the same "" default as every other unset string field
-// and is not the field [ProjectItemFields]'s own test uses to prove the
-// typed-default rule.
+// An unset DataSource is "", though beets' default is None
+// (library/models.py:879-891): both consumers treat the two alike.
 type ItemFields struct {
 	Artist        string
 	Album         string
@@ -142,115 +134,7 @@ type ItemFields struct {
 	Disc          int
 
 	// Comp is the beets comp flag. It is the one field here the
-	// distance path never reads: va_likely's third disjunct is
-	// any(item.comp for item in items) (autotag/match.py:454), which is
-	// the SEARCH path, and internal/engine/musicbrainz's query builder
-	// is its only consumer. It lives on this type rather than in a
-	// second projection of the same item bag because two decoders over
-	// one field bag drift silently.
+	// distance path never reads: it feeds the search path's va_likely,
+	// any(item.comp for item in items) (autotag/source.py:27-30).
 	Comp bool
-}
-
-// The beets item field names [ProjectItemFields] reads each
-// [ItemFields] member from.
-const (
-	fieldArtist        = "artist"
-	fieldAlbum         = "album"
-	fieldAlbumArtist   = "albumartist"
-	fieldYear          = "year"
-	fieldDiscTotal     = "disctotal"
-	fieldMBAlbumID     = "mb_albumid"
-	fieldLabel         = "label"
-	fieldBarcode       = "barcode"
-	fieldCatalogNum    = "catalognum"
-	fieldCountry       = "country"
-	fieldMedia         = "media"
-	fieldAlbumDisambig = "albumdisambig"
-	fieldDataSource    = "data_source"
-	fieldLength        = "length"
-	fieldTitle         = "title"
-	fieldTrack         = "track"
-	fieldMBTrackID     = "mb_trackid"
-	fieldDisc          = "disc"
-	fieldComp          = "comp"
-)
-
-// ProjectItemFields builds an [ItemFields] from raw, an untyped field
-// bag shaped exactly like a corpus case's decoded Input.Items entry
-// (json.Unmarshal into map[string]any, so an integer value may arrive
-// as float64). It reproduces beets' typed-default projection: a beets
-// Item.get returns the field's own type's zero value for a field the
-// underlying record never set, not an absent marker, and a field this
-// function cannot read as its declared type is treated the same as an
-// absent one.
-func ProjectItemFields(raw map[string]any) ItemFields {
-	return ItemFields{
-		Artist:        stringField(raw, fieldArtist),
-		Album:         stringField(raw, fieldAlbum),
-		AlbumArtist:   stringField(raw, fieldAlbumArtist),
-		Year:          intField(raw, fieldYear),
-		DiscTotal:     intField(raw, fieldDiscTotal),
-		MBAlbumID:     stringField(raw, fieldMBAlbumID),
-		Label:         stringField(raw, fieldLabel),
-		Barcode:       stringField(raw, fieldBarcode),
-		CatalogNum:    stringField(raw, fieldCatalogNum),
-		Country:       stringField(raw, fieldCountry),
-		Media:         stringField(raw, fieldMedia),
-		AlbumDisambig: stringField(raw, fieldAlbumDisambig),
-		DataSource:    stringField(raw, fieldDataSource),
-		Length:        floatField(raw, fieldLength),
-		Title:         stringField(raw, fieldTitle),
-		Track:         intField(raw, fieldTrack),
-		MBTrackID:     stringField(raw, fieldMBTrackID),
-		Disc:          intField(raw, fieldDisc),
-		Comp:          boolField(raw, fieldComp),
-	}
-}
-
-// stringField returns raw[key] as a string, or "" when key is absent
-// or holds a non-string value.
-func stringField(raw map[string]any, key string) string {
-	s, _ := raw[key].(string)
-	return s
-}
-
-// boolField returns raw[key] as a bool, or false when key is absent or
-// holds a non-bool value, reproducing beets' typed-default projection
-// for a field whose declared type is bool.
-//
-// It accepts a JSON bool only. beets stores comp as a types.Boolean
-// integer flag, so a case carrying "comp": 1 would project false here
-// and True in the shim; all 15 committed cases that carry comp carry it
-// as JSON true, so nothing moves today, and this is the same shape
-// intField's own doc comment records for the float64 arrival.
-func boolField(raw map[string]any, key string) bool {
-	b, _ := raw[key].(bool)
-	return b
-}
-
-// intField returns raw[key] as an int, or 0 when key is absent or
-// holds neither an int nor a float64 (encoding/json decodes a JSON
-// number into map[string]any as float64).
-func intField(raw map[string]any, key string) int {
-	switch v := raw[key].(type) {
-	case int:
-		return v
-	case float64:
-		return int(v)
-	default:
-		return 0
-	}
-}
-
-// floatField returns raw[key] as a float64, or 0 when key is absent or
-// holds neither a float64 nor an int.
-func floatField(raw map[string]any, key string) float64 {
-	switch v := raw[key].(type) {
-	case float64:
-		return v
-	case int:
-		return float64(v)
-	default:
-		return 0
-	}
 }

@@ -175,7 +175,7 @@ func TestDistanceForAlbumComposition(t *testing.T) {
 
 func mustDistanceForAlbum(t *testing.T, items []ItemFields, info *AlbumInfo, pairs []albumPair, evalDate time.Time) *Distance {
 	t.Helper()
-	dist, err := distanceForAlbum(items, info, pairs, DefaultTunables(), evalDate)
+	dist, err := distanceForAlbum(items, info, pairs, testTunables(), evalDate)
 	if err != nil {
 		t.Fatalf("distanceForAlbum: %v", err)
 	}
@@ -183,7 +183,7 @@ func mustDistanceForAlbum(t *testing.T, items []ItemFields, info *AlbumInfo, pai
 }
 
 func TestAddAlbumArtist(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name   string
@@ -214,10 +214,10 @@ func TestAddAlbumArtist(t *testing.T) {
 
 // album carries no fire condition, unlike most album components, so
 // this test's decline proof is the edge case a fire-conditioned
-// component would use to decline: both titles empty. addAlbumAlbum
+// component would use to decline: both titles empty. addAlbumTitle
 // still adds here, which is the point.
-func TestAddAlbumAlbum(t *testing.T) {
-	tun := DefaultTunables()
+func TestAddAlbumTitle(t *testing.T) {
+	tun := testTunables()
 
 	tests := []struct {
 		name   string
@@ -235,11 +235,11 @@ func TestAddAlbumAlbum(t *testing.T) {
 			dist := NewDistance(tun)
 			likelies := Likelies{Album: tt.likely}
 			info := &AlbumInfo{Album: tt.info}
-			addAlbumAlbum(dist, likelies, info)
+			addAlbumTitle(dist, likelies, info)
 
 			got := dist.penalties["album"]
 			if !slices.Equal(got, tt.want) {
-				t.Errorf("addAlbumAlbum(%q, %q) added %v, want %v", tt.likely, tt.info, got, tt.want)
+				t.Errorf("addAlbumTitle(%q, %q) added %v, want %v", tt.likely, tt.info, got, tt.want)
 			}
 		})
 	}
@@ -270,7 +270,7 @@ func TestAddAlbumMedia(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dist := NewDistance(DefaultTunables())
+			dist := NewDistance(testTunables())
 			likelies := Likelies{Media: tt.likely}
 			info := &AlbumInfo{Media: tt.info}
 			preferred, err := compileMediaPatterns(tt.preferred)
@@ -288,7 +288,7 @@ func TestAddAlbumMedia(t *testing.T) {
 }
 
 func TestAddAlbumMediums(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name      string
@@ -347,7 +347,7 @@ func TestAddAlbumYearPreferredOriginalYear(t *testing.T) {
 
 	for _, f := range fixtures {
 		t.Run(f.Name, func(t *testing.T) {
-			dist := NewDistance(DefaultTunables())
+			dist := NewDistance(testTunables())
 			info := &AlbumInfo{Year: f.Year, OriginalYear: f.OriginalYear}
 			addAlbumYear(dist, true, Likelies{}, info, f.EvalYear)
 
@@ -361,7 +361,7 @@ func TestAddAlbumYearPreferredOriginalYear(t *testing.T) {
 }
 
 func TestAddAlbumYear(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 	const evalYear = 2025
 
 	tests := []struct {
@@ -399,7 +399,7 @@ func TestAddAlbumYear(t *testing.T) {
 // 1 is tried before branch 2: with preferOriginal set, even a
 // likely-year match that branch 2 would score zero for is ignored.
 func TestAddAlbumYearPreferredOriginalYearTakesPrecedence(t *testing.T) {
-	dist := NewDistance(DefaultTunables())
+	dist := NewDistance(testTunables())
 	likelies := Likelies{Year: 1975}
 	info := &AlbumInfo{Year: 1975, OriginalYear: 1970}
 	addAlbumYear(dist, true, likelies, info, 2025)
@@ -435,7 +435,7 @@ func TestAddAlbumCountry(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dist := NewDistance(DefaultTunables())
+			dist := NewDistance(testTunables())
 			likelies := Likelies{Country: tt.likely}
 			info := &AlbumInfo{Country: tt.info}
 			preferred, err := compileCountryPatterns(tt.preferred)
@@ -452,98 +452,58 @@ func TestAddAlbumCountry(t *testing.T) {
 	}
 }
 
-func TestAddAlbumLabel(t *testing.T) {
-	tun := DefaultTunables()
-
+// TestAlbumBothSetComponents grades the label, catalognum, and
+// albumdisambig components through distanceForAlbum, so each row also
+// proves which item and candidate fields feed which key.
+func TestAlbumBothSetComponents(t *testing.T) {
 	tests := []struct {
-		name   string
-		likely string
-		info   string
-		want   []float64
+		name string
+		key  string
+		item ItemFields
+		info AlbumInfo
+		want []float64
 	}{
-		{"declines when the item set carries no likely label", "", "Cedarwood Records", nil},
-		{"declines when the candidate carries no label", "Cedarwood Records", "", nil},
-		{"adds zero for identical labels", "Cedarwood Records", "Cedarwood Records", []float64{0}},
-		{"adds a nonzero string distance for different labels", "Cedarwood Records", "Cedarwood Recordings", []float64{0.15789473684210525}},
+		{"label declines when the item set carries no likely label", "label",
+			ItemFields{}, AlbumInfo{Label: "Cedarwood Records"}, nil},
+		{"label declines when the candidate carries no label", "label",
+			ItemFields{Label: "Cedarwood Records"}, AlbumInfo{}, nil},
+		{"label adds zero for identical labels", "label",
+			ItemFields{Label: "Cedarwood Records"}, AlbumInfo{Label: "Cedarwood Records"}, []float64{0}},
+		{"label adds a nonzero string distance for different labels", "label",
+			ItemFields{Label: "Cedarwood Records"}, AlbumInfo{Label: "Cedarwood Recordings"}, []float64{0.15789473684210525}},
+		{"catalognum declines when the item set carries no likely catalog number", "catalognum",
+			ItemFields{}, AlbumInfo{CatalogNum: "CAT-001"}, nil},
+		{"catalognum declines when the candidate carries no catalog number", "catalognum",
+			ItemFields{CatalogNum: "CAT-001"}, AlbumInfo{}, nil},
+		{"catalognum adds zero for identical catalog numbers", "catalognum",
+			ItemFields{CatalogNum: "CAT-001"}, AlbumInfo{CatalogNum: "CAT-001"}, []float64{0}},
+		{"catalognum adds a nonzero string distance for different catalog numbers", "catalognum",
+			ItemFields{CatalogNum: "CAT-001"}, AlbumInfo{CatalogNum: "CAT-002"}, []float64{0.16666666666666666}},
+		{"albumdisambig declines when the item set carries no likely disambiguation", "albumdisambig",
+			ItemFields{}, AlbumInfo{AlbumDisambig: "Deluxe Edition"}, nil},
+		{"albumdisambig declines when the candidate carries no disambiguation", "albumdisambig",
+			ItemFields{AlbumDisambig: "Deluxe Edition"}, AlbumInfo{}, nil},
+		{"albumdisambig adds zero for identical disambiguation strings", "albumdisambig",
+			ItemFields{AlbumDisambig: "Deluxe Edition"}, AlbumInfo{AlbumDisambig: "Deluxe Edition"}, []float64{0}},
+		{"albumdisambig adds a nonzero string distance for different disambiguation strings", "albumdisambig",
+			ItemFields{AlbumDisambig: "Deluxe Edition"}, AlbumInfo{AlbumDisambig: "Deluxe Reissue"}, []float64{0.46153846153846156}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dist := NewDistance(tun)
-			likelies := Likelies{Label: tt.likely}
-			info := &AlbumInfo{Label: tt.info}
-			addAlbumLabel(dist, likelies, info)
-
-			got := dist.penalties["label"]
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("addAlbumLabel(%q, %q) added %v, want %v", tt.likely, tt.info, got, tt.want)
+			dist, err := distanceForAlbum([]ItemFields{tt.item}, &tt.info, nil, testTunables(), evalDate)
+			if err != nil {
+				t.Fatalf("distanceForAlbum: %v", err)
 			}
-		})
-	}
-}
-
-func TestAddAlbumCatalogNum(t *testing.T) {
-	tun := DefaultTunables()
-
-	tests := []struct {
-		name   string
-		likely string
-		info   string
-		want   []float64
-	}{
-		{"declines when the item set carries no likely catalog number", "", "CAT-001", nil},
-		{"declines when the candidate carries no catalog number", "CAT-001", "", nil},
-		{"adds zero for identical catalog numbers", "CAT-001", "CAT-001", []float64{0}},
-		{"adds a nonzero string distance for different catalog numbers", "CAT-001", "CAT-002", []float64{0.16666666666666666}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dist := NewDistance(tun)
-			likelies := Likelies{CatalogNum: tt.likely}
-			info := &AlbumInfo{CatalogNum: tt.info}
-			addAlbumCatalogNum(dist, likelies, info)
-
-			got := dist.penalties["catalognum"]
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("addAlbumCatalogNum(%q, %q) added %v, want %v", tt.likely, tt.info, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestAddAlbumDisambig(t *testing.T) {
-	tun := DefaultTunables()
-
-	tests := []struct {
-		name   string
-		likely string
-		info   string
-		want   []float64
-	}{
-		{"declines when the item set carries no likely disambiguation", "", "Deluxe Edition", nil},
-		{"declines when the candidate carries no disambiguation", "Deluxe Edition", "", nil},
-		{"adds zero for identical disambiguation strings", "Deluxe Edition", "Deluxe Edition", []float64{0}},
-		{"adds a nonzero string distance for different disambiguation strings", "Deluxe Edition", "Deluxe Reissue", []float64{0.46153846153846156}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dist := NewDistance(tun)
-			likelies := Likelies{AlbumDisambig: tt.likely}
-			info := &AlbumInfo{AlbumDisambig: tt.info}
-			addAlbumDisambig(dist, likelies, info)
-
-			got := dist.penalties["albumdisambig"]
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("addAlbumDisambig(%q, %q) added %v, want %v", tt.likely, tt.info, got, tt.want)
+			if got := dist.penalties[tt.key]; !slices.Equal(got, tt.want) {
+				t.Errorf("%s added %v, want %v", tt.key, got, tt.want)
 			}
 		})
 	}
 }
 
 func TestAddAlbumID(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name   string
@@ -572,7 +532,7 @@ func TestAddAlbumID(t *testing.T) {
 }
 
 func TestAddAlbumTracks(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	t.Run("declines (adds nothing) with zero pairs", func(t *testing.T) {
 		dist := NewDistance(tun)
@@ -648,7 +608,7 @@ func TestAddAlbumTracks(t *testing.T) {
 }
 
 func TestAddAlbumMissingTracks(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name       string
@@ -677,7 +637,7 @@ func TestAddAlbumMissingTracks(t *testing.T) {
 }
 
 func TestAddAlbumUnmatchedTracks(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name  string
@@ -728,7 +688,7 @@ func TestAddAlbumDataSource(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tun := DefaultTunables()
+			tun := testTunables()
 			tun.DataSourcePenalties = tt.sources
 			dist := NewDistance(tun)
 			likelies := Likelies{DataSource: tt.before}

@@ -37,7 +37,7 @@ import (
 	"strings"
 
 	"github.com/glw907/dubplate/internal/atomicfile"
-	"github.com/glw907/dubplate/internal/opensubsonic/client"
+	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
 const (
@@ -86,7 +86,7 @@ type Param struct {
 // Request is one endpoint call and the answers each source gave.
 type Request struct {
 	Endpoint  string
-	Format    client.Format
+	Format    opensubsonic.Format
 	Params    []Param // sorted byte-wise by name, then value
 	Responses []Response
 }
@@ -118,10 +118,10 @@ type wireSession struct {
 }
 
 type wireRequest struct {
-	Endpoint  string         `json:"endpoint"`
-	Format    client.Format  `json:"format"`
-	Params    []Param        `json:"params,omitempty"`
-	Responses []wireResponse `json:"responses"`
+	Endpoint  string              `json:"endpoint"`
+	Format    opensubsonic.Format `json:"format"`
+	Params    []Param             `json:"params,omitempty"`
+	Responses []wireResponse      `json:"responses"`
 }
 
 type wireResponse struct {
@@ -131,7 +131,7 @@ type wireResponse struct {
 	Body        string `json:"body"`
 }
 
-func bodyName(index int, source string, format client.Format) string {
+func bodyName(index int, source string, format opensubsonic.Format) string {
 	return fmt.Sprintf("%03d-%s.%s", index+1, source, format)
 }
 
@@ -398,7 +398,7 @@ func (s *Session) checkResponses(unread map[[2]int]bool) []error {
 			if !declared || src.ServerVersion == "" {
 				continue
 			}
-			env, err := client.ParseEnvelope(resp.Body, req.Format)
+			env, err := opensubsonic.ParseEnvelope(resp.Body, req.Format)
 			switch {
 			case err != nil:
 				add("%s: source %q: body has no readable envelope: %v", at, resp.Source, err)

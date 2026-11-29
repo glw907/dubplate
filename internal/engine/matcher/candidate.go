@@ -17,23 +17,18 @@ type Candidate struct {
 
 // Candidates accumulates admitted candidates in insertion order under
 // beets' own (data_source, album_id) identity, reproducing tag_album's
-// results dict (autotag/match.py:414, hooks.py:166-168).
+// results dict (autotag/match.py:405-407, hooks.py:116-119).
 //
-// It is a mutable accumulator rather than a pure function, and it earns
-// that: the ID stage and the search stage add into the SAME set, so the
-// duplicate rule spans both, tag_album reads the set's length between
-// them (match.py:432), and the insertion order the stable sort falls
-// back on is exactly what a rebuilt slice would lose. Add performs no
-// I/O, so this type stays in matcher and matcher stays importable by
-// internal/engine/musicbrainz.
+// It is a mutable accumulator because the ID stage and the search stage
+// add into the same set, so the duplicate rule and the insertion order
+// [Candidates.Sorted] falls back on span both.
 type Candidates struct {
 	order []identity
 	byID  map[identity]Candidate
 }
 
 // identity is beets' Info.identifier: the cross-provider key
-// (data_source, id) (hooks.py:166-168), matching cassette.Candidate's
-// own Source and AlbumID pair (cassette.go:103-109).
+// (data_source, id) (hooks.py:116-119).
 type identity struct {
 	Source  string
 	AlbumID string
@@ -46,27 +41,16 @@ func NewCandidates() *Candidates {
 
 // requiredFields resolves match.required's accepted names to a check
 // of the corresponding [AlbumInfo] field's Go zero value. It carries
-// exactly the thirteen scalar AlbumInfo
-// field names; Tracks is excluded on purpose, because gate 1 already
-// drops a zero-track candidate before this gate runs, so naming it
-// here could never change an outcome.
+// the thirteen scalar AlbumInfo field names; Tracks is absent because
+// gate 1 already drops a zero-track candidate.
 //
-// beets tests getattr(info, req_tag) is None, which distinguishes an
-// absent or None field from an empty one, and beets accepts any
-// attribute name, raising AttributeError on an unknown one, crashing
-// the import mid-run (match.py:355-359). Go has no None to test: every
-// field here is checked against its own zero value instead. For va,
-// this is a real behavioral divergence rather than a modelling choice:
-// beets declares va: bool = False and never None (hooks.py:351,381),
-// so required: [va] filters nothing in beets and would drop every
-// non-VA release here. The three int fields (year, original_year,
-// mediums) carry a weaker form of the same, since beets can hold None
-// there. No present source produces an empty-but-present field,
-// because internal/engine/musicbrainz is the only translation source
-// and every field it writes comes from a Go decode that yields ""
-// rather than a null. That condition reopens
-// the moment a second metadata source arrives, and the translation
-// tier's three nullStrict fields would catch it.
+// beets tests getattr(info, req_tag) is None (match.py:355-359). Go has
+// no None, so every field here is checked against its zero value
+// instead. For va this diverges: beets declares va: bool = False and
+// never None (hooks.py:302,332), so required: [va] filters nothing in
+// beets and drops every non-VA release here. The three int fields
+// (year, original_year, mediums) diverge the same way wherever beets
+// holds 0 rather than None.
 var requiredFields = map[string]func(*AlbumInfo) bool{
 	"artist":        func(i *AlbumInfo) bool { return i.Artist == "" },
 	"album":         func(i *AlbumInfo) bool { return i.Album == "" },
@@ -88,24 +72,16 @@ var requiredFields = map[string]func(*AlbumInfo) bool{
 // (match.py:345-375). It returns an error only for a malformed Tunables
 // value Validate would also have caught.
 //
-// The five gates run in beets' fixed order. Gate 1 (zero
-// tracks) runs before gate 2 (duplicate) because match.py:345-352 runs
-// them in that order; the swap is NOT observable through Add on a
-// zero-track duplicate, since both gates return (false, nil) with no
-// side effect, so this ordering is held by the beets citation rather
-// than by a test. Reordering gate 3 (required) and gate 4 (the solve)
-// does change something observable: cost, since a candidate rejected by
-// required has not yet paid for a solve while one rejected by ignored
-// (gate 5) has.
+// The five gates run in beets' fixed order (match.py:345-375), and
+// gate 3 (required) runs before the solve so a rejected candidate never
+// pays for one.
 //
 // An admitted candidate whose identity is already present OVERWRITES
 // the stored value and keeps the earlier insertion position, matching
 // Python's own dict assignment at match.py:378-380. It is reachable
 // only through an empty album id, because gate 2 drops a duplicate with
-// a non-empty one (match.py:350), and it is why order is appended to
-// only when the identity is new: appending on every Add would
-// double-count the position and desynchronize order from byID. No
-// committed corpus case reaches it.
+// a non-empty one (match.py:350). order is appended to only when the
+// identity is new, to keep it in step with byID.
 func (c *Candidates) Add(tun Tunables, items []ItemFields, info *AlbumInfo, evalDate time.Time) (bool, error) {
 	if len(info.Tracks) == 0 { // gate 1: zero-track drop (match.py:345-347)
 		return false, nil
@@ -121,7 +97,7 @@ func (c *Candidates) Add(tun Tunables, items []ItemFields, info *AlbumInfo, eval
 	for _, name := range tun.Required { // gate 3: match.required (match.py:355-359)
 		isZero, ok := requiredFields[name]
 		if !ok {
-			return false, fmt.Errorf("required: %q: %w", name, ErrInvalidTunable)
+			return false, fmt.Errorf("required: %q: %w", name, errInvalidTunable)
 		}
 		if isZero(info) {
 			return false, nil
@@ -135,11 +111,8 @@ func (c *Candidates) Add(tun Tunables, items []ItemFields, info *AlbumInfo, eval
 		return false, err
 	}
 
-	// gate 5: match.ignored reads the NONZERO view. beets
-	// iterates Distance.items(), which omits zero-weighted penalties
-	// (distance.py:190-205, 240-241); AddedKeys and PerKey are the
-	// other view, and tier 1 cannot catch a wrong choice here because
-	// match.ignored is corpus-unreachable.
+	// gate 5: match.ignored reads the nonzero view of [Distance]
+	// (match.py:370, distance.py:191-206, 250-251).
 	nonzero := dist.nonzeroKeys()
 	for _, name := range tun.Ignored {
 		if slices.Contains(nonzero, name) {
@@ -154,11 +127,6 @@ func (c *Candidates) Add(tun Tunables, items []ItemFields, info *AlbumInfo, eval
 	return true, nil
 }
 
-// Len reports how many candidates have been admitted.
-func (c *Candidates) Len() int {
-	return len(c.order)
-}
-
 // All returns the admitted candidates in insertion order.
 func (c *Candidates) All() []Candidate {
 	out := make([]Candidate, len(c.order))
@@ -170,10 +138,7 @@ func (c *Candidates) All() []Candidate {
 
 // Sorted returns the admitted candidates by ascending distance, stably,
 // so an exact distance tie keeps insertion order (match.py:326-328,
-// Python's stable Timsort). Corpus reach: exactly two cases carry an
-// exact candidate-distance tie, should-ask and should-reject, and in
-// both the tie group's recorded order equals the order the case logged
-// its release lookups.
+// Python's stable Timsort).
 func (c *Candidates) Sorted() []Candidate {
 	out := c.All()
 	slices.SortStableFunc(out, func(a, b Candidate) int {

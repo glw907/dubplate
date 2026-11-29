@@ -351,7 +351,7 @@ func TestServerLinkCheckFiresOnItsOwnListing(t *testing.T) {
 		{"tusd's memory locker is allowed", "github.com/tus/tusd/v2/pkg/memorylocker\n", nil},
 		{"the harness root", prefix + "internal/harness\n", []string{prefix + "internal/harness"}},
 		{"a test-variant line", prefix + "internal/harness/conform [" + prefix + "internal/harness/conform.test]\n", []string{prefix + "internal/harness/conform"}},
-		{"the client is allowed", prefix + "internal/opensubsonic/client\n", nil},
+		{"the protocol layer is allowed", prefix + "internal/opensubsonic\n", nil},
 		{"a sibling with the harness name as a prefix", prefix + "internal/harnessx\n", nil},
 		{"clean", "net/http\n" + prefix + "internal/config\n", nil},
 	}

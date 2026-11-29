@@ -173,8 +173,8 @@ func mergeProfile(base matcher.Tunables, profile string) (matcher.Tunables, erro
 // withImportKeys applies the three import: keys estate.yaml and
 // locale.yaml both set (:17-19 of each).
 func withImportKeys(t matcher.Tunables) matcher.Tunables {
-	t.QuietFallback = "skip"
-	t.NoneRecAction = "skip"
+	t.QuietFallback = matcher.ActionSkip
+	t.NoneRecAction = matcher.ActionSkip
 	t.Timid = false
 	return t
 }

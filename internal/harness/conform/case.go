@@ -12,9 +12,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/glw907/dubplate/internal/engine/autotag"
 	"github.com/glw907/dubplate/internal/engine/matcher"
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
-	"github.com/glw907/dubplate/internal/engine/tag"
 	"github.com/glw907/dubplate/internal/harness/analysis"
 	"github.com/glw907/dubplate/internal/harness/cassette"
 	"github.com/glw907/dubplate/internal/harness/stub"
@@ -120,7 +120,7 @@ type CaseGradeSummary struct {
 // graded against that block; NO other case's verdict is graded, because
 // no other case has a corrected expectation.
 //
-// ModeDefault does not drive tag.Album. It re-scores each case's own
+// ModeDefault does not drive autotag.Album. It re-scores each case's own
 // committed candidate set under the corrected table, and the reason is
 // that a corrected verdict changes the FLOW: all four defect_free probe
 // cases log one lookup and zero searches and score strong under compat
@@ -153,7 +153,10 @@ const (
 // function of the ID-match early return, _recommendation and
 // _add_candidate, which this file grades. The rule does not reach
 // ModeDefault, where a corrected verdict legally changes the flow.
-func GradeCases(root string, mode GradeMode) (CaseGradeSummary, error) {
+//
+// translit is the [matcher.Tunables.Transliterate] every case scores
+// under.
+func GradeCases(root string, mode GradeMode, translit func(rune) (string, bool)) (CaseGradeSummary, error) {
 	led, err := loadLedgers(root)
 	if err != nil {
 		return CaseGradeSummary{}, err
@@ -177,9 +180,9 @@ func GradeCases(root string, mode GradeMode) (CaseGradeSummary, error) {
 		var res caseGradeResult
 		var caseErr error
 		if mode == ModeCompat {
-			res, caseErr = gradeCase(ctx, dir, led)
+			res, caseErr = gradeCase(ctx, dir, led, translit)
 		} else {
-			res, caseErr = gradeCaseDefault(ctx, dir, led)
+			res, caseErr = gradeCaseDefault(ctx, dir, led, translit)
 		}
 		if caseErr != nil {
 			errs = append(errs, caseErr)
@@ -284,18 +287,18 @@ type caseGradeResult struct {
 // they can replay it: the evaluation date, the tunables the case's
 // profile selects, and the case's items projected into the engine's own
 // field set.
-func caseInputs(c *cassette.Case) (time.Time, matcher.Tunables, []matcher.ItemFields, error) {
+func caseInputs(c *cassette.Case, translit func(rune) (string, bool)) (time.Time, matcher.Tunables, []matcher.ItemFields, error) {
 	evalDate, err := time.Parse(time.DateOnly, c.EvalDate)
 	if err != nil {
 		return time.Time{}, matcher.Tunables{}, nil, fmt.Errorf("case %s: eval_date %q: %w", c.ID, c.EvalDate, err)
 	}
-	tun, err := gradeTunables(c.Profile)
+	tun, err := gradeTunables(c.Profile, translit)
 	if err != nil {
 		return time.Time{}, matcher.Tunables{}, nil, fmt.Errorf("case %s: %w", c.ID, err)
 	}
 	items := make([]matcher.ItemFields, len(c.Input.Items))
 	for i, raw := range c.Input.Items {
-		items[i] = matcher.ProjectItemFields(raw)
+		items[i] = projectItemFields(raw)
 	}
 	return evalDate, tun, items, nil
 }
@@ -318,7 +321,7 @@ func gradeClient(addr string) (*musicbrainz.Client, error) {
 // after a disagreement rather than returning the first, so one systemic
 // defect reports its full count in a single run. ModeDefault never
 // reaches here; gradeCaseDefault is its whole path.
-func gradeCase(ctx context.Context, dir string, led ledgers) (res caseGradeResult, err error) {
+func gradeCase(ctx context.Context, dir string, led ledgers, translit func(rune) (string, bool)) (res caseGradeResult, err error) {
 	var errs []error
 	defer func() {
 		err = errors.Join(errs...)
@@ -340,7 +343,7 @@ func gradeCase(ctx context.Context, dir string, led ledgers) (res caseGradeResul
 	res.excluded = policy.Excluded
 	res.pending = policy.Pending
 
-	evalDate, tun, items, inputErr := caseInputs(c)
+	evalDate, tun, items, inputErr := caseInputs(c, translit)
 	if inputErr != nil {
 		errs = append(errs, inputErr)
 		return res, nil
@@ -365,19 +368,13 @@ func gradeCase(ctx context.Context, dir string, led ledgers) (res caseGradeResul
 		return res, nil
 	}
 
-	compat := compatFor(ModeCompat, policy)
-	prop, tagErr := tag.Album(ctx, client, items, tun, compat, evalDate)
-	if tagErr != nil && !errors.Is(tagErr, tag.ErrNoCandidates) {
+	tun.Compat = compatFor(ModeCompat, policy)
+	prop, tagErr := autotag.Album(ctx, client, items, tun, evalDate)
+	if tagErr != nil {
 		errs = append(errs, fmt.Errorf("case %s: %w", c.ID, tagErr))
 		return res, nil
 	}
-	// ErrNoCandidates is not a failure by itself: one committed case
-	// produces no candidate by design, and the record's own candidate
-	// count is what says whether this run should have.
-	var got []matcher.Candidate
-	if prop != nil {
-		got = prop.Candidates
-	}
+	got := prop.Candidates
 	res.graded = true
 
 	errs = append(errs, checkRequestSet(c.ID, srv)...)
@@ -395,24 +392,7 @@ func gradeCase(ctx context.Context, dir string, led ledgers) (res caseGradeResul
 	errs = append(errs, gradeCandidates(c.ID, policy, exp.Candidates, got, &res)...)
 	errs = append(errs, gradeAssignment(c.ID, policy, exp, got, &res)...)
 
-	// The verdict: Recommendation and Action, against the case's own
-	// record. tag.Album already computed both when it produced a
-	// proposal; the one committed case that produces no candidate at
-	// all took the ErrNoCandidates branch above and never reached
-	// Recommend, so its verdict is computed here the same way tag.Album
-	// would have (Recommend on an empty slice returns RecNone directly,
-	// match.py:279-281).
-	gotRec, gotAction := matcher.RecNone, matcher.Action("")
-	if prop != nil {
-		gotRec, gotAction = prop.Recommendation, prop.Action
-	} else {
-		var actionErr error
-		gotAction, actionErr = matcher.ActionFor(compat.Apply(tun), gotRec)
-		if actionErr != nil {
-			errs = append(errs, fmt.Errorf("case %s: %w", c.ID, actionErr))
-		}
-	}
-	if verdictErr := gradeCaseVerdict(c.ID, policy, exp.Recommendation, exp.Action, gotRec, gotAction, &res); verdictErr != nil {
+	if verdictErr := gradeCaseVerdict(c.ID, policy, exp.Recommendation, exp.Action, prop.Recommendation, prop.Action, &res); verdictErr != nil {
 		errs = append(errs, verdictErr)
 	}
 
@@ -486,7 +466,7 @@ func checkRequestSet(caseID string, srv *stub.Server) []error {
 // turns on. Widening is what a pending hypothesis asks for, and it is
 // inert under ModeCompat, where every switch is already on.
 func compatFor(mode GradeMode, policy casePolicy) matcher.Compat {
-	base := matcher.DefaultCompat()
+	base := matcher.CorrectedCompat()
 	if mode == ModeCompat {
 		base = matcher.FullCompat()
 	}
@@ -495,11 +475,11 @@ func compatFor(mode GradeMode, policy casePolicy) matcher.Compat {
 	}
 }
 
-// gradeCaseDefault is ModeDefault's own per-case grading. It never drives tag.Album: instead it
+// gradeCaseDefault is ModeDefault's own per-case grading. It never drives autotag.Album: instead it
 // replays only the release lookups the case's own committed candidates
 // name against the case's own stub, translates each, re-solves the
 // assignment, re-scores the album distance and re-sorts, all under
-// matcher.DefaultCompat()'s corrected pattern table, and issues no
+// matcher.CorrectedCompat()'s pattern table, and issues no
 // search. That reproduces the four committed defect_free figures exactly
 // (GradeMode's own doc comment states why) without ever taking a flow
 // the case's request log does not cover, so the request-set rule stays
@@ -516,7 +496,7 @@ func compatFor(mode GradeMode, policy casePolicy) matcher.Compat {
 // fix in the Go matcher either; every other case is compared
 // against its own committed (that is, ModeCompat) verdict, and a
 // difference is a VerdictMoves entry rather than a failure.
-func gradeCaseDefault(ctx context.Context, dir string, led ledgers) (res caseGradeResult, err error) {
+func gradeCaseDefault(ctx context.Context, dir string, led ledgers, translit func(rune) (string, bool)) (res caseGradeResult, err error) {
 	var errs []error
 	defer func() {
 		err = errors.Join(errs...)
@@ -540,12 +520,13 @@ func gradeCaseDefault(ctx context.Context, dir string, led ledgers) (res caseGra
 		return res, nil
 	}
 
-	evalDate, tun, items, inputErr := caseInputs(c)
+	evalDate, tun, items, inputErr := caseInputs(c, translit)
 	if inputErr != nil {
 		errs = append(errs, inputErr)
 		return res, nil
 	}
-	tunDefault := compatFor(ModeDefault, policy).Apply(tun)
+	tunDefault := tun
+	tunDefault.Compat = compatFor(ModeDefault, policy)
 	if valErr := tunDefault.Validate(); valErr != nil {
 		errs = append(errs, fmt.Errorf("case %s: %w", c.ID, valErr))
 		return res, nil
@@ -576,16 +557,8 @@ func gradeCaseDefault(ctx context.Context, dir string, led ledgers) (res caseGra
 	res.graded = true
 
 	sorted := cands.Sorted()
-	rec, recErr := matcher.Recommend(tunDefault, sorted)
-	if recErr != nil {
-		errs = append(errs, fmt.Errorf("case %s: %w", c.ID, recErr))
-		return res, nil
-	}
-	action, actionErr := matcher.ActionFor(tunDefault, rec)
-	if actionErr != nil {
-		errs = append(errs, fmt.Errorf("case %s: %w", c.ID, actionErr))
-		return res, nil
-	}
+	rec := matcher.Recommend(tunDefault, sorted)
+	action := matcher.ActionFor(tunDefault, rec)
 
 	row, hasRow := led.adj.ByCase()[c.ID]
 	switch {
@@ -601,7 +574,7 @@ func gradeCaseDefault(ctx context.Context, dir string, led ledgers) (res caseGra
 	case policy.VerdictFrom == verdictFromAdjudication && hasRow && row.DefectFree != nil:
 		// One of the four defect_free rows: graded against the block
 		// rather than the case's own (defective) committed record.
-		errs = append(errs, checkDefectFree(c.ID, row.DefectFree, tunDefault.StringDistPatterns, sorted, rec, action, &res)...)
+		errs = append(errs, checkDefectFree(c.ID, row.DefectFree, tunDefault.Compat, sorted, rec, action, &res)...)
 		res.verdicts++
 	case policy.VerdictFrom == verdictFromAdjudication:
 		// One of bug-nonlatin-alias-selection's two oracle-wrong probe
@@ -653,7 +626,7 @@ func rescoreCommitted(ctx context.Context, c *cassette.Case, client *musicbrainz
 // scored, the top candidate's distance, the recommendation, and the
 // action. A distance that matches only within tolerance is recorded in
 // res as a near miss.
-func checkDefectFree(id string, df *analysis.DefectFree, scored []matcher.SDPattern, sorted []matcher.Candidate, rec matcher.Recommendation, action matcher.Action, res *caseGradeResult) []error {
+func checkDefectFree(id string, df *analysis.DefectFree, scored matcher.Compat, sorted []matcher.Candidate, rec matcher.Recommendation, action matcher.Action, res *caseGradeResult) []error {
 	var errs []error
 	if tableErr := checkPatternTable(id, df.PatternTable, scored); tableErr != nil {
 		errs = append(errs, tableErr)
@@ -675,38 +648,35 @@ func checkDefectFree(id string, df *analysis.DefectFree, scored []matcher.SDPatt
 }
 
 // patternTables resolves a defect_free block's pattern_table name, one
-// of analysis.LegalPatternTables, to the matcher table it names. That
-// package cannot import the engine, so this is where a name meets its
-// table.
-var patternTables = map[string][]matcher.SDPattern{
-	"SDPatternsNoBracketDiscount": matcher.SDPatternsNoBracketDiscount,
+// of analysis.LegalPatternTables, to the matcher selection that scores
+// under that table. That package cannot import the engine, so this is
+// where a name meets its selection.
+var patternTables = map[string]matcher.Compat{
+	"SDPatternsNoBracketDiscount": {RemixParenthetical: false},
 }
 
 // checkPatternTable fails when name resolves to no table, or to a table
 // other than the one default-mode grading scored under, since the block's
 // figures are then not the ones this run reproduced.
-func checkPatternTable(caseID, name string, scored []matcher.SDPattern) error {
-	table, ok := patternTables[name]
+func checkPatternTable(caseID, name string, scored matcher.Compat) error {
+	selection, ok := patternTables[name]
 	if !ok {
 		return fmt.Errorf("case %s: defect_free pattern_table %q names no matcher table", caseID, name)
 	}
-	same := slices.EqualFunc(table, scored, func(a, b matcher.SDPattern) bool {
-		return a.Pattern.String() == b.Pattern.String() && a.Weight == b.Weight && a.Replacement == b.Replacement
-	})
-	if !same {
+	if selection != scored {
 		return fmt.Errorf("case %s: defect_free pattern_table %q is not the table default-mode grading scored under", caseID, name)
 	}
 	return nil
 }
 
-// CheckDefaultCompatMatchesTheLedger proves matcher.DefaultCompat's
+// CheckCorrectedCompatMatchesTheLedger proves matcher.CorrectedCompat's
 // literal still agrees with corpus/analysis/oracle_bugs.json's own
 // dispositions. The engine never reads corpus/, so this is the only
 // place the two can be compared, and it is a HARD failure rather than a
 // pending row: a disposition is an owner decision, and an agent
 // silently absorbing one is exactly what the sentinel rules exist to
 // prevent.
-func CheckDefaultCompatMatchesTheLedger(root string) error {
+func CheckCorrectedCompatMatchesTheLedger(root string) error {
 	bugs, err := analysis.LoadOracleBugs(filepath.Join(root, "corpus", "analysis", "oracle_bugs.json"))
 	if err != nil {
 		return err
@@ -716,7 +686,7 @@ func CheckDefaultCompatMatchesTheLedger(root string) error {
 		byID[e.ID] = e
 	}
 
-	def := matcher.DefaultCompat()
+	def := matcher.CorrectedCompat()
 	checks := []struct {
 		hypothesisID string
 		switchOn     bool
@@ -733,7 +703,7 @@ func CheckDefaultCompatMatchesTheLedger(root string) error {
 		}
 		reproducesDefect := e.Disposition != analysis.OracleWrong
 		if chk.switchOn != reproducesDefect {
-			errs = append(errs, fmt.Errorf("matcher.DefaultCompat: %s: switch is %v, but oracle_bugs.json disposition %q implies %v",
+			errs = append(errs, fmt.Errorf("matcher.CorrectedCompat: %s: switch is %v, but oracle_bugs.json disposition %q implies %v",
 				chk.hypothesisID, chk.switchOn, e.Disposition, reproducesDefect))
 		}
 	}

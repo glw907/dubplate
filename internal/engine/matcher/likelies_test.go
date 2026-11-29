@@ -1,6 +1,10 @@
 package matcher
 
-import "testing"
+import (
+	"reflect"
+	"slices"
+	"testing"
+)
 
 func TestMostCommonTags(t *testing.T) {
 	items := []ItemFields{
@@ -36,17 +40,13 @@ func TestMostCommonTags(t *testing.T) {
 		t.Errorf("MostCommonTags() likelies = %+v, want %+v", likelies, want)
 	}
 
-	for _, field := range []string{
-		fieldArtist, fieldAlbum, fieldAlbumArtist, fieldYear, fieldDiscTotal,
-		fieldMBAlbumID, fieldLabel, fieldCatalogNum, fieldCountry, fieldMedia,
-		fieldAlbumDisambig, fieldDataSource,
-	} {
-		if !consensus[field] {
-			t.Errorf("consensus[%q] = false, want true (every item agrees)", field)
-		}
+	wantConsensus := Consensus{
+		Artist: true, Album: true, AlbumArtist: true, Year: true, DiscTotal: true,
+		MBAlbumID: true, Label: true, Barcode: false, CatalogNum: true, Country: true,
+		Media: true, AlbumDisambig: true, DataSource: true,
 	}
-	if consensus[fieldBarcode] {
-		t.Error(`consensus["barcode"] = true, want false (every item carries a distinct barcode)`)
+	if consensus != wantConsensus {
+		t.Errorf("MostCommonTags() consensus = %+v, want %+v (every field but barcode agrees)", consensus, wantConsensus)
 	}
 }
 
@@ -62,8 +62,8 @@ func TestMostCommonTagsOverridesArtistFromAlbumartistConsensus(t *testing.T) {
 
 	likelies, consensus := MostCommonTags(items)
 
-	if !consensus[fieldAlbumArtist] {
-		t.Fatal(`consensus["albumartist"] = false, want true`)
+	if !consensus.AlbumArtist {
+		t.Fatal("consensus.AlbumArtist = false, want true")
 	}
 	if likelies.Artist != "Northern Lines" {
 		t.Errorf("likelies.Artist = %q, want the albumartist consensus %q", likelies.Artist, "Northern Lines")
@@ -81,8 +81,8 @@ func TestMostCommonTagsNoOverrideWithoutAlbumartistConsensus(t *testing.T) {
 			{Artist: "Feat X", AlbumArtist: "Southern Lines"},
 		}
 		likelies, consensus := MostCommonTags(items)
-		if consensus[fieldAlbumArtist] {
-			t.Fatal(`consensus["albumartist"] = true, want false`)
+		if consensus.AlbumArtist {
+			t.Fatal("consensus.AlbumArtist = true, want false")
 		}
 		if likelies.Artist != "Feat X" {
 			t.Errorf("likelies.Artist = %q, want the artist plurality %q", likelies.Artist, "Feat X")
@@ -95,8 +95,8 @@ func TestMostCommonTagsNoOverrideWithoutAlbumartistConsensus(t *testing.T) {
 			{Artist: "Feat X", AlbumArtist: ""},
 		}
 		likelies, consensus := MostCommonTags(items)
-		if !consensus[fieldAlbumArtist] {
-			t.Fatal(`consensus["albumartist"] = false, want true`)
+		if !consensus.AlbumArtist {
+			t.Fatal("consensus.AlbumArtist = false, want true")
 		}
 		if likelies.Artist != "Feat X" {
 			t.Errorf("likelies.Artist = %q, want the artist plurality %q", likelies.Artist, "Feat X")
@@ -125,5 +125,38 @@ func TestPluralityOfEmptyReturnsZeroAndZeroCount(t *testing.T) {
 	value, count := plurality[string](nil)
 	if value != "" || count != 0 {
 		t.Errorf("plurality(nil) = (%q, %d), want (%q, 0)", value, count, "")
+	}
+}
+
+// TestLikeliesAndConsensusCarryTheAlbumLevelFields holds the three
+// hand-kept field lists to one literal: Likelies and Consensus field for
+// field, and each Likelies field to the ItemFields field it is read from.
+func TestLikeliesAndConsensusCarryTheAlbumLevelFields(t *testing.T) {
+	want := []string{
+		"Artist", "Album", "AlbumArtist", "Year", "DiscTotal", "MBAlbumID", "Label",
+		"Barcode", "CatalogNum", "Country", "Media", "AlbumDisambig", "DataSource",
+	}
+	fieldNames := func(v any) []string {
+		typ := reflect.TypeOf(v)
+		names := make([]string, typ.NumField())
+		for i := range names {
+			names[i] = typ.Field(i).Name
+		}
+		return names
+	}
+	for _, tt := range []struct {
+		name string
+		v    any
+	}{{"Likelies", Likelies{}}, {"Consensus", Consensus{}}} {
+		if got := fieldNames(tt.v); !slices.Equal(got, want) {
+			t.Errorf("%s fields = %v, want %v", tt.name, got, want)
+		}
+	}
+	items := reflect.TypeFor[ItemFields]()
+	for _, f := range reflect.VisibleFields(reflect.TypeFor[Likelies]()) {
+		src, ok := items.FieldByName(f.Name)
+		if !ok || src.Type != f.Type {
+			t.Errorf("Likelies.%s (%v) has no ItemFields field of the same name and type", f.Name, f.Type)
+		}
 	}
 }
