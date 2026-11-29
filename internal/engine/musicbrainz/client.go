@@ -63,11 +63,6 @@ var releaseIDPattern = regexp.MustCompile(`\w{8}(?:-\w{4}){3}-\w{12}`)
 // caller can tell a deleted release from a real failure.
 var ErrNotFound = errors.New("not found")
 
-// errActualMissing replaces ErrNotFound on a pseudo-release's
-// actual-release lookup, where a 404 must fail the album (see
-// [Client.AlbumForID]).
-var errActualMissing = errors.New("no such release")
-
 // errUnavailable reports that every retry was spent on a retryable
 // status or a transport error, 429 and 503 alike. It is the shape of
 // beets' RetryError, which is not an HTTPError and so is never mapped
@@ -204,13 +199,13 @@ func (c *Client) searchReleaseIDs(ctx context.Context, s albumSearch) ([]string,
 // with a backward transl-tracklisting relation, fetch the linked release
 // and merge.
 //
-// A 404 on the first lookup returns ErrNotFound, which the caller maps
-// to "no candidate", as album_for_id returns None. A failure of the
-// second, actual-release lookup never matches ErrNotFound, so the caller
-// fails the album: beets' second get_release sits outside the try, and
-// its HTTPNotFoundError drops the plugin's whole candidate list. Any
-// other error from that lookup, a cancelled context among them, stays in
-// the returned chain.
+// A 404 on either lookup returns an error wrapping ErrNotFound, which
+// the caller maps to "no candidate". On the first lookup that is
+// album_for_id's return None. beets' second get_release sits outside
+// the try (beetsplug/musicbrainz.py:792), so its HTTPNotFoundError
+// escapes the plugin, and maybe_handle_plugin_error logs it and yields
+// nothing (beets/metadata_plugins.py:62-76): the ID lookup adds no
+// candidate and the search still runs.
 func (c *Client) AlbumForID(ctx context.Context, mbid string, tun matcher.Tunables) (*matcher.AlbumInfo, error) {
 	rel, info, err := c.albumInfo(ctx, mbid, tun)
 	if err != nil {
@@ -227,9 +222,6 @@ func (c *Client) AlbumForID(ctx context.Context, mbid string, tun matcher.Tunabl
 
 	_, actualInfo, err := c.albumInfo(ctx, targetID, tun)
 	if err != nil {
-		if errors.Is(err, ErrNotFound) {
-			err = errActualMissing
-		}
 		return nil, fmt.Errorf("musicbrainz: fetching pseudo-release %s's actual release %s: %w", rel.ID, targetID, err)
 	}
 	return MergePseudoRelease(info, actualInfo), nil

@@ -2,7 +2,6 @@ package autotag
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -176,11 +175,14 @@ func TestAlbumTakesTheIDMatchEarlyReturnAndIssuesNoSearch(t *testing.T) {
 	}
 }
 
-func TestAlbumFailsWhenAPseudoReleaseTargetIsMissing(t *testing.T) {
+func TestAlbumSearchesWhenAPseudoReleaseTargetIsMissing(t *testing.T) {
 	// testdata/pseudo-actual-404 serves the pseudo-release and 404s the
-	// actual release it points at. beets lets that second 404 escape
-	// and loses the whole candidate list, so Album must fail rather
-	// than drop the one candidate and go on to search.
+	// actual release it points at. beets' second get_release sits
+	// outside album_for_id's try (beetsplug/musicbrainz.py:792), so the
+	// 404 escapes the plugin, where maybe_handle_plugin_error logs it
+	// and yields nothing (beets/metadata_plugins.py:62-76). The ID
+	// lookup adds no candidate and tag_album goes on to search
+	// (match.py:442); the fixture's search finds nothing.
 	srv, paths := taggingServer(t, "pseudo-actual-404")
 	items := []matcher.ItemFields{{
 		Artist:    "Artist P",
@@ -189,14 +191,14 @@ func TestAlbumFailsWhenAPseudoReleaseTargetIsMissing(t *testing.T) {
 		MBAlbumID: "44444444-4444-4444-4444-444444444444",
 	}}
 	p, err := Album(context.Background(), clientFor(t, srv), items, testTunables(), evalDate)
-	if err == nil {
-		t.Fatalf("Album = %d candidates, nil; want an error (issued %v)", len(p.Candidates), *paths)
+	if err != nil {
+		t.Fatalf("Album error %v, want no error (issued %v)", err, *paths)
 	}
-	if errors.Is(err, musicbrainz.ErrNotFound) {
-		t.Errorf("Album error %v satisfies errors.Is(err, musicbrainz.ErrNotFound); the 404 drop would swallow it", err)
+	if len(p.Candidates) != 0 {
+		t.Errorf("Album = %d candidates, want 0", len(p.Candidates))
 	}
-	if n := countSearches(*paths); n != 0 {
-		t.Errorf("issued %v (%d searches), want the album to fail before any search", *paths, n)
+	if n := countSearches(*paths); n != 1 {
+		t.Errorf("issued %v (%d searches), want one search after the dropped lookup", *paths, n)
 	}
 }
 

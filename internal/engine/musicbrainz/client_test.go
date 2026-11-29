@@ -308,7 +308,7 @@ func TestAlbumForIDMergesThePseudoAndActualRelease(t *testing.T) {
 // the second, actual-release lookup does not read as ErrNotFound: beets
 // lets that HTTPNotFoundError escape album_for_id, so the caller must
 // fail rather than drop one candidate.
-func TestAlbumForIDFailsWhenThePseudoReleaseTargetIsMissing(t *testing.T) {
+func TestAlbumForIDReportsAMissingPseudoReleaseTargetAsNotFound(t *testing.T) {
 	pseudoBody := string(readClientTestdataFile("pseudo_release.json"))
 	const pseudoID = "44444444-4444-4444-4444-444444444444"
 	const actualID = "55555555-5555-5555-5555-555555555555"
@@ -326,17 +326,17 @@ func TestAlbumForIDFailsWhenThePseudoReleaseTargetIsMissing(t *testing.T) {
 	c := newTestClient(t, rt)
 
 	info, err := c.AlbumForID(context.Background(), pseudoID, matcher.DefaultTunables())
-	if err == nil {
-		t.Fatalf("AlbumForID() = %v, nil, want an error", info)
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("AlbumForID() = %v, %v, want an error wrapping ErrNotFound", info, err)
 	}
-	if errors.Is(err, ErrNotFound) {
-		t.Errorf("AlbumForID() = %v, which satisfies errors.Is(err, ErrNotFound); want an error a caller cannot mistake for a missing release", err)
+	if !strings.Contains(err.Error(), actualID) {
+		t.Errorf("AlbumForID() error %q does not name the actual release %s", err, actualID)
 	}
 }
 
-// TestAlbumForIDKeepsTheActualReleaseErrorChain proves that only a 404
-// on the actual-release lookup is masked: a cancelled context there
-// still satisfies errors.Is(err, context.Canceled).
+// TestAlbumForIDKeepsTheActualReleaseErrorChain proves that a cancelled
+// context on the actual-release lookup stays in the chain and never
+// reads as ErrNotFound, which a caller would drop as no candidate.
 func TestAlbumForIDKeepsTheActualReleaseErrorChain(t *testing.T) {
 	pseudoBody := string(readClientTestdataFile("pseudo_release.json"))
 	const pseudoID = "44444444-4444-4444-4444-444444444444"
