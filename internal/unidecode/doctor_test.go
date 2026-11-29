@@ -91,7 +91,47 @@ func TestRowStatus(t *testing.T) {
 				return dir
 			},
 			want: func(dir string) (string, string) {
-				return "invalid: read " + filepath.Join(dir, "unidecode", TableFileName) + ": is a directory", ": " + fix
+				return "invalid: " + filepath.Join(dir, "unidecode", TableFileName) + ": not a regular file", ": " + fix
+			},
+			wantFailed: true,
+		},
+		{
+			// The link's target is a valid table, so a read that
+			// follows the link would report ok.
+			name: "invalid when the table is a symlink to a valid table",
+			stateDir: func(t *testing.T) string {
+				elsewhere := t.TempDir()
+				installTestTable(t, elsewhere)
+				dir := t.TempDir()
+				if err := os.Mkdir(filepath.Join(dir, "unidecode"), 0o755); err != nil {
+					t.Fatalf("fixture state: %v", err)
+				}
+				target := filepath.Join(elsewhere, "unidecode", "unidecode-1.4.0.tbl")
+				if err := os.Symlink(target, filepath.Join(dir, "unidecode", "unidecode-1.4.0.tbl")); err != nil {
+					t.Fatalf("fixture state: %v", err)
+				}
+				return dir
+			},
+			want: func(dir string) (string, string) {
+				return "invalid: " + filepath.Join(dir, "unidecode", "unidecode-1.4.0.tbl") + ": not a regular file", ": " + fix
+			},
+			wantFailed: true,
+		},
+		{
+			// A read without the cap would refuse this file on its
+			// checksum after reading it whole, so the status names the
+			// cap to prove the read stopped there.
+			name: "invalid when the table is larger than the cap",
+			stateDir: func(t *testing.T) string {
+				dir := t.TempDir()
+				path := writeTable(t, dir, nil)
+				if err := os.Truncate(path, 1<<20+1); err != nil {
+					t.Fatalf("fixture state: %v", err)
+				}
+				return dir
+			},
+			want: func(dir string) (string, string) {
+				return "invalid: " + filepath.Join(dir, "unidecode", "unidecode-1.4.0.tbl") + ": unidecode table exceeds maximum size", ": " + fix
 			},
 			wantFailed: true,
 		},

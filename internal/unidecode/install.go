@@ -43,10 +43,50 @@ type InstallOptions struct {
 	Geteuid func() int
 }
 
+// maxTableSize bounds how much of an installed table checkInstalled
+// reads, well above the 255,458 bytes the pinned wheel builds.
+const maxTableSize = 1 << 20 // 1 MiB
+
+// errTableTooLarge reports that an installed table exceeded
+// maxTableSize.
+var errTableTooLarge = errors.New("unidecode table exceeds maximum size")
+
 // tablePath returns the table file that [Install] writes and
 // [DoctorRows] reads, under stateDir's unidecode leaf.
 func tablePath(stateDir string) string {
 	return filepath.Join(stateDir, leafName, TableFileName)
+}
+
+// checkInstalled reports whether the table at stateDir's unidecode leaf
+// is a regular file, not a symlink, that reads within maxTableSize and
+// verifies through [Parse]. A missing file, leaf, or state directory
+// satisfies errors.Is(err, fs.ErrNotExist). It never touches the
+// network and creates nothing.
+func checkInstalled(stateDir string) error {
+	path := tablePath(stateDir)
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%s: not a regular file", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxTableSize+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > maxTableSize {
+		return fmt.Errorf("%s: %w", path, errTableTooLarge)
+	}
+	if _, err := Parse(data); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
 }
 
 // Install builds the pinned table into stateDir's unidecode leaf and
@@ -56,11 +96,12 @@ func tablePath(stateDir string) string {
 //
 // Every refusal below writes nothing: stateDir absent or owned by
 // another user, and a leaf that exists but is not a directory of mode
-// 0755 owned by the effective user. Only past those does Install check
-// whether a valid table is already installed, so a run as another user
-// against a valid table still refuses. Otherwise it obtains the wheel,
-// builds the table, creates the leaf, and writes the table atomically,
-// reading it back through [Parse] before it reports success.
+// 0755 owned by the effective user (a symlink is not a directory). Only
+// past those does Install check whether a valid table is already
+// installed, so a run as another user against a valid table still
+// refuses. Otherwise it obtains the wheel, builds the table, creates
+// the leaf, and writes the table atomically, reading it back through
+// [Parse] before it reports success.
 func Install(ctx context.Context, stateDir, from string, stdout io.Writer, opts InstallOptions) error {
 	stateInfo, err := os.Stat(stateDir)
 	if err != nil {
@@ -71,28 +112,15 @@ func Install(ctx context.Context, stateDir, from string, stdout io.Writer, opts 
 	}
 
 	leafPath := filepath.Join(stateDir, leafName)
-	leafInfo, statErr := os.Stat(leafPath)
-	leafExists := statErr == nil
-	if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
-		return fmt.Errorf("leaf %s: %w", leafPath, statErr)
-	}
-	if leafExists {
-		if err := checkLeafShape(leafInfo, leafPath); err != nil {
-			return err
-		}
-		if err := checkOwner(leafInfo, leafPath, opts.Geteuid); err != nil {
-			return err
-		}
+	leafExists, err := checkLeaf(leafPath, opts.Geteuid)
+	if err != nil {
+		return err
 	}
 
 	path := tablePath(stateDir)
-	if leafExists {
-		if existing, err := os.ReadFile(path); err == nil {
-			if _, err := Parse(existing); err == nil {
-				_, err := fmt.Fprintf(stdout, "unidecode: already installed at %s (version %s)\n", path, Version)
-				return err
-			}
-		}
+	if checkInstalled(stateDir) == nil {
+		_, err := fmt.Fprintf(stdout, "unidecode: already installed at %s (version %s)\n", path, Version)
+		return err
 	}
 
 	table, err := obtainTable(ctx, from, opts.Client)
@@ -113,12 +141,8 @@ func Install(ctx context.Context, stateDir, from string, stdout io.Writer, opts 
 		return fmt.Errorf("write table %s: %w", path, err)
 	}
 
-	written, err := os.ReadFile(path)
-	if err != nil {
-		return fmt.Errorf("read back table %s: %w", path, err)
-	}
-	if _, err := Parse(written); err != nil {
-		return fmt.Errorf("verify written table %s: %w", path, err)
+	if err := checkInstalled(stateDir); err != nil {
+		return fmt.Errorf("verify written table: %w", err)
 	}
 
 	_, err = fmt.Fprintf(stdout, "unidecode: installed %s (version %s)\n", path, Version)
@@ -165,6 +189,26 @@ func readWheelFile(path string) ([]byte, error) {
 		return nil, errors.New("is a directory, want a file")
 	}
 	return ReadWheel(f)
+}
+
+// checkLeaf reports whether the leaf at leafPath exists, refusing one
+// that fails its shape or owner check. It reads the leaf itself, never
+// a symlink's target, so a symlink refuses as not a directory.
+func checkLeaf(leafPath string, geteuid func() int) (exists bool, err error) {
+	info, err := os.Lstat(leafPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("leaf %s: %w", leafPath, err)
+	}
+	if err := checkLeafShape(info, leafPath); err != nil {
+		return false, err
+	}
+	if err := checkOwner(info, leafPath, geteuid); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // checkOwner refuses when info's owning uid differs from geteuid(),

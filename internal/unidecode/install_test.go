@@ -222,6 +222,72 @@ func TestUnidecodeInstall_AlreadyInstalledMakesNoRequest(t *testing.T) {
 	}
 }
 
+// TestUnidecodeInstall_ReplacesASymlinkedTable proves the
+// already-installed probe refuses a table reached through a symlink,
+// even one whose target is a valid table: the install rebuilds it and
+// leaves a regular file in the link's place.
+func TestUnidecodeInstall_ReplacesASymlinkedTable(t *testing.T) {
+	elsewhere := t.TempDir()
+	installTestTable(t, elsewhere)
+
+	stateDir := t.TempDir()
+	leafPath := filepath.Join(stateDir, "unidecode")
+	if err := os.Mkdir(leafPath, 0o755); err != nil {
+		t.Fatalf("mkdir leaf: %v", err)
+	}
+	path := filepath.Join(leafPath, "unidecode-1.4.0.tbl")
+	if err := os.Symlink(filepath.Join(elsewhere, "unidecode", "unidecode-1.4.0.tbl"), path); err != nil {
+		t.Fatalf("symlink table: %v", err)
+	}
+
+	var stdout bytes.Buffer
+	if err := Install(context.Background(), stateDir, cachedWheelPath(t), &stdout, denyNetwork(t)); err != nil {
+		t.Fatalf("Install() error = %v, want nil", err)
+	}
+	if strings.Contains(stdout.String(), "already installed") {
+		t.Errorf("stdout = %q, want an install, not the already-installed line", stdout.String())
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatalf("lstat table: %v", err)
+	}
+	if !info.Mode().IsRegular() {
+		t.Errorf("table mode = %v, want a regular file in the link's place", info.Mode())
+	}
+}
+
+// TestUnidecodeInstall_RefusesSymlinkedLeaf proves the leaf's shape
+// check reads the link itself: a symlink to a directory that would
+// pass every check refuses as not a directory, and its target is
+// never written.
+func TestUnidecodeInstall_RefusesSymlinkedLeaf(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "real-leaf")
+	if err := os.Mkdir(target, 0o755); err != nil {
+		t.Fatalf("mkdir target: %v", err)
+	}
+	if err := os.Chmod(target, 0o755); err != nil {
+		t.Fatalf("chmod target: %v", err)
+	}
+	stateDir := t.TempDir()
+	leafPath := filepath.Join(stateDir, "unidecode")
+	if err := os.Symlink(target, leafPath); err != nil {
+		t.Fatalf("symlink leaf: %v", err)
+	}
+
+	var stdout bytes.Buffer
+	err := Install(context.Background(), stateDir, cachedWheelPath(t), &stdout, denyNetwork(t))
+	if err == nil || !strings.Contains(err.Error(), leafPath) || !strings.Contains(err.Error(), "not a directory, want a directory") {
+		t.Fatalf("error = %v, want a refusal naming %s as not a directory", err, leafPath)
+	}
+	entries, err := os.ReadDir(target)
+	if err != nil {
+		t.Fatalf("read target: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("link target holds %v after a refused install, want it empty", entries)
+	}
+}
+
 // TestUnidecodeInstall_ReplacesInvalidTable proves an invalid table on
 // disk is rebuilt and replaced, and the old bytes never survive a
 // success.
