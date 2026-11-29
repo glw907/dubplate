@@ -25,35 +25,13 @@ const WheelSHA256 = "c3c7606c27503ad8d501270406e345ddb480a7b5f38827eafe4fa82a137
 // package's own extraction did not produce.
 const tableSHA256 = "c954605b805e4a21d1d9e79b4d93bc6b89684de9996dd21720b256fc58a6ce85"
 
-// TableFileName is the file name a table built from the pinned wheel
+// tableFileName is the file name a table built from the pinned wheel
 // is stored under.
-const TableFileName = "unidecode-1.4.0.tbl"
-
-// maxWheelSize bounds how much of a wheel download or offline file
-// this package reads, well above Unidecode 1.4.0's actual size
-// (235,837 bytes).
-const maxWheelSize = 1 << 20 // 1 MiB
+const tableFileName = "unidecode-" + Version + ".tbl"
 
 // dataModuleCount is how many data modules Unidecode 1.4.0's wheel
 // ships. Build refuses a wheel that extracts to any other count.
 const dataModuleCount = 190
-
-// unidecodeMaxCodepoint is Unidecode's own upper bound: it carries no
-// mapping for any codepoint above it.
-const unidecodeMaxCodepoint = 0xeffff
-
-// noneSentinel marks a table entry as unmapped. No shipped entry is
-// anywhere near this long, so the length field is free to reuse as the
-// marker.
-const noneSentinel = 0xffff
-
-// sweepLo and sweepHi bound the digest Build computes over every
-// codepoint Unicode defines, proving the built table's lookup against
-// Unidecode's own output one codepoint at a time.
-const (
-	sweepLo = 0x000000
-	sweepHi = 0x10ffff
-)
 
 // errWheelChecksum reports that a wheel's sha256 disagreed with
 // WheelSHA256, whether downloaded or read from a file.
@@ -82,7 +60,3 @@ func checkSHA256(data []byte, want string, errMismatch error) error {
 	}
 	return nil
 }
-
-// errWheelTooLarge reports that a wheel download or file exceeded
-// maxWheelSize.
-var errWheelTooLarge = errors.New("unidecode wheel exceeds maximum size")

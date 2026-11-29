@@ -2,30 +2,41 @@ package unidecode
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 )
 
-// Fetch downloads Unidecode 1.4.0's pinned wheel over client,
+// maxWheelSize bounds how much of a wheel download or offline file
+// this package reads, well above Unidecode 1.4.0's actual size
+// (235,837 bytes).
+const maxWheelSize = 1 << 20 // 1 MiB
+
+// errWheelTooLarge reports that a wheel download or file exceeded
+// maxWheelSize.
+var errWheelTooLarge = errors.New("unidecode wheel exceeds maximum size")
+
+// FetchWheel downloads Unidecode 1.4.0's pinned wheel over client,
 // refusing a non-200 response and any body [ReadWheel] refuses. The
-// caller's ctx bounds the request; Fetch sets no timeout of its own.
-func Fetch(ctx context.Context, client *http.Client) ([]byte, error) {
+// caller's ctx bounds the request; FetchWheel sets no timeout of its own.
+func FetchWheel(ctx context.Context, client *http.Client) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, WheelURL, nil)
 	if err != nil {
-		return nil, fmt.Errorf("unidecode: build wheel request: %w", err)
+		return nil, fmt.Errorf("build wheel request: %w", err)
 	}
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("unidecode: fetch wheel: %w", err)
+		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unidecode: fetch wheel: unexpected status %s", resp.Status)
+		return nil, fmt.Errorf("get %s: unexpected status %s", WheelURL, resp.Status)
 	}
 
 	return ReadWheel(resp.Body)
@@ -38,7 +49,7 @@ func Fetch(ctx context.Context, client *http.Client) ([]byte, error) {
 func ReadWheel(r io.Reader) ([]byte, error) {
 	wheel, err := io.ReadAll(io.LimitReader(r, maxWheelSize+1))
 	if err != nil {
-		return nil, fmt.Errorf("unidecode: read wheel: %w", err)
+		return nil, fmt.Errorf("read wheel: %w", err)
 	}
 	if len(wheel) > maxWheelSize {
 		return nil, errWheelTooLarge
@@ -55,7 +66,7 @@ func ReadWheel(r io.Reader) ([]byte, error) {
 func WheelCachePath() (string, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {
-		return "", fmt.Errorf("unidecode: locate cache directory: %w", err)
+		return "", fmt.Errorf("locate cache directory: %w", err)
 	}
-	return filepath.Join(dir, "unidecode", "Unidecode-1.4.0-py3-none-any.whl"), nil
+	return filepath.Join(dir, "unidecode", path.Base(WheelURL)), nil
 }

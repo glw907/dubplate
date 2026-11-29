@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/glw907/dubplate/internal/engine/matcher/unidecode"
+	"github.com/glw907/dubplate/internal/unidecode"
 )
 
 // loadRealCachedWheel reads the workstation's real cached wheel,

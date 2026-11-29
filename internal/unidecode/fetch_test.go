@@ -64,7 +64,7 @@ func newTestClient(t *testing.T, server *httptest.Server) (*http.Client, *rewrit
 	return &http.Client{Transport: rt}, rt
 }
 
-func TestFetchReturnsVerifiedWheel(t *testing.T) {
+func TestFetchWheelReturnsVerifiedWheel(t *testing.T) {
 	wheel := loadCachedWheel(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(wheel)
@@ -72,34 +72,34 @@ func TestFetchReturnsVerifiedWheel(t *testing.T) {
 	defer server.Close()
 	client, rt := newTestClient(t, server)
 
-	got, err := Fetch(context.Background(), client)
+	got, err := FetchWheel(context.Background(), client)
 	if err != nil {
-		t.Fatalf("Fetch: %v", err)
+		t.Fatalf("FetchWheel: %v", err)
 	}
 	if !bytes.Equal(got, wheel) {
-		t.Fatal("Fetch returned bytes that differ from the cached wheel")
+		t.Fatal("FetchWheel returned bytes that differ from the cached wheel")
 	}
 	if rt.requests != 1 {
 		t.Fatalf("requests = %d, want 1", rt.requests)
 	}
 }
 
-func TestFetchRefusesNon200Status(t *testing.T) {
+func TestFetchWheelRefusesNon200Status(t *testing.T) {
 	for _, status := range []int{http.StatusNotFound, http.StatusInternalServerError} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(status)
 		}))
 		client, _ := newTestClient(t, server)
 
-		_, err := Fetch(context.Background(), client)
+		_, err := FetchWheel(context.Background(), client)
 		server.Close()
 		if err == nil {
-			t.Fatalf("Fetch against status %d = nil error, want a refusal naming it", status)
+			t.Fatalf("FetchWheel against status %d = nil error, want a refusal naming it", status)
 		}
 	}
 }
 
-func TestFetchRefusesOversizedBody(t *testing.T) {
+func TestFetchWheelRefusesOversizedBody(t *testing.T) {
 	body := bytes.Repeat([]byte{'x'}, maxWheelSize+1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(body)
@@ -107,16 +107,16 @@ func TestFetchRefusesOversizedBody(t *testing.T) {
 	defer server.Close()
 	client, _ := newTestClient(t, server)
 
-	_, err := Fetch(context.Background(), client)
+	_, err := FetchWheel(context.Background(), client)
 	if !errors.Is(err, errWheelTooLarge) {
-		t.Fatalf("Fetch(oversized body) error = %v, want errWheelTooLarge", err)
+		t.Fatalf("FetchWheel(oversized body) error = %v, want errWheelTooLarge", err)
 	}
 	if errors.Is(err, errWheelChecksum) {
 		t.Fatal("an oversized body must refuse on size, not checksum")
 	}
 }
 
-func TestFetchDoesNotRefuseExactMaxSizeForSize(t *testing.T) {
+func TestFetchWheelDoesNotRefuseExactMaxSizeForSize(t *testing.T) {
 	body := bytes.Repeat([]byte{'x'}, maxWheelSize)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(body)
@@ -124,29 +124,29 @@ func TestFetchDoesNotRefuseExactMaxSizeForSize(t *testing.T) {
 	defer server.Close()
 	client, _ := newTestClient(t, server)
 
-	_, err := Fetch(context.Background(), client)
+	_, err := FetchWheel(context.Background(), client)
 	if errors.Is(err, errWheelTooLarge) {
 		t.Fatal("a body of exactly maxWheelSize must not be refused for size")
 	}
 	if !errors.Is(err, errWheelChecksum) {
-		t.Fatalf("Fetch(exact-size wrong body) error = %v, want errWheelChecksum", err)
+		t.Fatalf("FetchWheel(exact-size wrong body) error = %v, want errWheelChecksum", err)
 	}
 }
 
-func TestFetchRefusesWrongChecksum(t *testing.T) {
+func TestFetchWheelRefusesWrongChecksum(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("not the pinned wheel"))
 	}))
 	defer server.Close()
 	client, _ := newTestClient(t, server)
 
-	_, err := Fetch(context.Background(), client)
+	_, err := FetchWheel(context.Background(), client)
 	if !errors.Is(err, errWheelChecksum) {
-		t.Fatalf("Fetch(wrong body) error = %v, want errWheelChecksum", err)
+		t.Fatalf("FetchWheel(wrong body) error = %v, want errWheelChecksum", err)
 	}
 }
 
-func TestFetchPropagatesContextCancellation(t *testing.T) {
+func TestFetchWheelPropagatesContextCancellation(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("unreached"))
 	}))
@@ -156,9 +156,20 @@ func TestFetchPropagatesContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := Fetch(ctx, client)
+	_, err := FetchWheel(ctx, client)
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("Fetch(canceled context) error = %v, want context.Canceled", err)
+		t.Fatalf("FetchWheel(canceled context) error = %v, want context.Canceled", err)
+	}
+}
+
+func TestWheelCachePathNamesThePinnedWheel(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", "/cache")
+	got, err := WheelCachePath()
+	if err != nil {
+		t.Fatalf("WheelCachePath: %v", err)
+	}
+	if want := "/cache/unidecode/Unidecode-1.4.0-py3-none-any.whl"; got != want {
+		t.Errorf("WheelCachePath = %q, want %q", got, want)
 	}
 }
 

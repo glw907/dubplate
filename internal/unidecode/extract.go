@@ -7,8 +7,15 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
+)
+
+// sweepLo and sweepHi bound the digest Build computes over every
+// codepoint Unicode defines, proving the built table's lookup against
+// Unidecode's own output one codepoint at a time.
+const (
+	sweepLo = 0x000000
+	sweepHi = 0x10ffff
 )
 
 // Build turns a Unidecode wheel into this package's table format,
@@ -50,102 +57,95 @@ func Build(wheel []byte) ([]byte, error) {
 func extract(wheel []byte) (map[uint16][]*string, error) {
 	r, err := zip.NewReader(bytes.NewReader(wheel), int64(len(wheel)))
 	if err != nil {
-		return nil, fmt.Errorf("unidecode: read wheel zip: %w", err)
+		return nil, fmt.Errorf("read wheel zip: %w", err)
 	}
 
 	blocks := make(map[uint16][]*string)
 	matched := 0
 	for _, f := range r.File {
-		section, isModule, err := dataModuleName(f.Name)
+		section, isModule, err := parseModuleName(f.Name)
 		if err != nil {
 			return nil, err
 		}
 
-		rc, err := f.Open()
+		content, err := readEntry(f)
 		if err != nil {
-			return nil, fmt.Errorf("unidecode: open %s: %w", f.Name, err)
+			return nil, err
 		}
-
 		if !isModule {
-			_, readErr := io.Copy(io.Discard, rc)
-			closeErr := rc.Close()
-			if readErr != nil {
-				return nil, fmt.Errorf("unidecode: read %s: %w", f.Name, readErr)
-			}
-			if closeErr != nil {
-				return nil, fmt.Errorf("unidecode: close %s: %w", f.Name, closeErr)
-			}
 			continue
 		}
 
-		content, err := io.ReadAll(rc)
-		closeErr := rc.Close()
-		if err != nil {
-			return nil, fmt.Errorf("unidecode: read %s: %w", f.Name, err)
-		}
-		if closeErr != nil {
-			return nil, fmt.Errorf("unidecode: close %s: %w", f.Name, closeErr)
-		}
-
-		entries, err := lexModule(f.Name, content)
+		entries, err := parseModule(f.Name, content)
 		if err != nil {
 			return nil, err
 		}
 		if _, dup := blocks[section]; dup {
-			return nil, fmt.Errorf("unidecode: %s: duplicate data module for section %#04x", f.Name, section)
+			return nil, fmt.Errorf("%s: duplicate data module for section %#04x", f.Name, section)
 		}
 		blocks[section] = entries
 		matched++
 	}
 	if matched != dataModuleCount {
-		return nil, fmt.Errorf("unidecode: wheel carries %d data modules, want %d", matched, dataModuleCount)
+		return nil, fmt.Errorf("wheel carries %d data modules, want %d", matched, dataModuleCount)
 	}
 	return blocks, nil
 }
 
-// dataModuleName reports whether entryName is a data module under
-// unidecode/ (unidecode/x000.py through unidecode/x1f6.py), and if so
-// its section id. The Go form of tools/unidecode-table/generate.py's
-// `len(name) == 4 and name[0] == "x"` module filter, applied to a zip
-// entry's path instead of an imported module's __name__. Only the
-// `unidecode/x` prefix gates a skip: any entry under it that does not
-// match exactly x plus three lowercase hex digits and a .py suffix
-// (the wrong extension, wrong length, or uppercase hex) is refused by
-// name rather than silently skipped. A pinned wheel cannot ship one,
-// so an entry shaped like a near-miss module name is a defect in the
-// extraction, not a file to pass over.
-func dataModuleName(entryName string) (section uint16, ok bool, err error) {
-	const prefix = "unidecode/x"
-	if !strings.HasPrefix(entryName, prefix) {
-		return 0, false, nil
-	}
-	const suffix = ".py"
-	hex := strings.TrimPrefix(entryName, prefix)
-	if !strings.HasSuffix(hex, suffix) {
-		return 0, false, fmt.Errorf("unidecode: %s: refused as a data module name, want unidecode/x[0-9a-f]{3}.py", entryName)
-	}
-	hex = strings.TrimSuffix(hex, suffix)
-	if len(hex) != 3 || !isLowerHex3(hex) {
-		return 0, false, fmt.Errorf("unidecode: %s: refused as a data module name, want unidecode/x[0-9a-f]{3}.py", entryName)
-	}
-	id, err := strconv.ParseUint(hex, 16, 16)
+// readEntry reads f to EOF, which is where archive/zip checks its CRC
+// and declared size.
+func readEntry(f *zip.File) ([]byte, error) {
+	rc, err := f.Open()
 	if err != nil {
-		return 0, false, fmt.Errorf("unidecode: %s: not a hex section id: %w", entryName, err)
+		return nil, fmt.Errorf("open %s: %w", f.Name, err)
 	}
-	return uint16(id), true, nil
+	content, err := io.ReadAll(rc)
+	closeErr := rc.Close()
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", f.Name, err)
+	}
+	if closeErr != nil {
+		return nil, fmt.Errorf("close %s: %w", f.Name, closeErr)
+	}
+	return content, nil
 }
 
-// isLowerHex3 reports whether s is exactly three lowercase hex digits.
-func isLowerHex3(s string) bool {
-	if len(s) != 3 {
-		return false
+// parseModuleName reports whether entryName lies under unidecode/x, the
+// Go form of tools/unidecode-table/generate.py's module filter, and if
+// so returns the section id that its name spells as x, three lowercase
+// hex digits, and .py. Any other name under that prefix is refused.
+func parseModuleName(entryName string) (section uint16, ok bool, err error) {
+	const prefix = "unidecode/x"
+	rest, found := strings.CutPrefix(entryName, prefix)
+	if !found {
+		return 0, false, nil
 	}
-	for _, b := range []byte(s) {
-		if (b < '0' || b > '9') && (b < 'a' || b > 'f') {
-			return false
+	hex, found := strings.CutSuffix(rest, ".py")
+	section, valid := parseSection(hex)
+	if !found || !valid {
+		return 0, false, fmt.Errorf("%s: refused as a data module name, want unidecode/x[0-9a-f]{3}.py", entryName)
+	}
+	return section, true, nil
+}
+
+// parseSection returns the value of hex when it is exactly three
+// lowercase hex digits.
+func parseSection(hex string) (uint16, bool) {
+	if len(hex) != 3 {
+		return 0, false
+	}
+	var section uint16
+	for _, b := range []byte(hex) {
+		switch {
+		case '0' <= b && b <= '9':
+			section = section<<4 | uint16(b-'0')
+		case 'a' <= b && b <= 'f':
+			section = section<<4 | uint16(b-'a'+10)
+		default:
+			return 0, false
 		}
 	}
-	return true
+	return section, true
 }
 
 // sweepDigest hashes t's own [Table.Lookup] over every codepoint in

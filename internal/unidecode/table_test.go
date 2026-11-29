@@ -102,7 +102,7 @@ func TestTableLookup(t *testing.T) {
 		{"above the maximum codepoint", 0xf0000, "", false},
 		{"negative rune", -1, "", false},
 		{"negative rune whose bits alias a mapped section", -(1 << 24) + 0x0100, "", false},
-		{"at the maximum codepoint, unmapped section", unidecodeMaxCodepoint, "", false},
+		{"at the maximum codepoint, unmapped section", maxCodepoint, "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

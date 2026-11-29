@@ -55,7 +55,7 @@ func TestBuildIsByteIdenticalToThePin(t *testing.T) {
 // defect that agrees with wantTableSHA256 and wantEntryCount but
 // mistranslates a lookup path (the ASCII fast path, an explicit empty
 // mapping, a None entry, a codepoint above the block table, or one
-// beyond unidecodeMaxCodepoint) still fails here.
+// beyond maxCodepoint) still fails here.
 func TestBuildParseLookupMatchesThePin(t *testing.T) {
 	wheel := loadCachedWheel(t)
 

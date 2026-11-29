@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestLexModule(t *testing.T) {
+func TestParseModule(t *testing.T) {
 	tests := []struct {
 		name      string
 		src       string
@@ -106,21 +106,21 @@ func TestLexModule(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := lexModule("test.py", []byte(tt.src))
+			got, err := parseModule("test.py", []byte(tt.src))
 			if tt.errSubstr != "" {
 				if err == nil {
-					t.Fatalf("lexModule(%q) = %v, nil, want error containing %q", tt.src, got, tt.errSubstr)
+					t.Fatalf("parseModule(%q) = %v, nil, want error containing %q", tt.src, got, tt.errSubstr)
 				}
 				if !strings.Contains(err.Error(), tt.errSubstr) {
-					t.Fatalf("lexModule(%q) error = %q, want it to contain %q", tt.src, err, tt.errSubstr)
+					t.Fatalf("parseModule(%q) error = %q, want it to contain %q", tt.src, err, tt.errSubstr)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("lexModule(%q) unexpected error: %v", tt.src, err)
+				t.Fatalf("parseModule(%q) unexpected error: %v", tt.src, err)
 			}
 			if len(got) != len(tt.want) {
-				t.Fatalf("lexModule(%q) = %d entries, want %d", tt.src, len(got), len(tt.want))
+				t.Fatalf("parseModule(%q) = %d entries, want %d", tt.src, len(got), len(tt.want))
 			}
 			for i := range got {
 				g, w := got[i], tt.want[i]
