@@ -43,10 +43,10 @@ const luceneSpecial = `-+&|!(){}[]^"~*?:\/`
 
 // AlbumSearch is one album search request, built and not yet issued.
 type AlbumSearch struct {
-	// Query is the rendered Lucene query, escaped and wrapped. It is
+	// query is the rendered Lucene query, escaped and wrapped. It is
 	// NOT percent-encoded; the client encodes it once, at request time.
-	Query string
-	Limit int
+	query string
+	limit int
 }
 
 // AlbumSearchFor builds the one album search request tag_album issues for
@@ -71,7 +71,7 @@ func AlbumSearchFor(items []matcher.ItemFields, tun matcher.Tunables) AlbumSearc
 			terms = append(terms, term)
 		}
 	}
-	return AlbumSearch{Query: strings.Join(terms, " "), Limit: tun.SearchLimit}
+	return AlbumSearch{query: strings.Join(terms, " "), limit: tun.SearchLimit}
 }
 
 // vaLikely reports whether tag_album would treat items as a

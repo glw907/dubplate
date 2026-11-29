@@ -128,7 +128,7 @@ func TestSearchReleasesReportsAnUndecodableBody(t *testing.T) {
 	})
 	c := newTestClient(t, rt)
 
-	ids, err := c.SearchReleases(context.Background(), AlbumSearch{Query: "release:(x)", Limit: 5})
+	ids, err := c.SearchReleases(context.Background(), AlbumSearch{query: "release:(x)", limit: 5})
 	if err == nil {
 		t.Fatalf("SearchReleases() = %v, nil, want an error", ids)
 	}
@@ -263,7 +263,7 @@ func TestSearchReleasesDecodesTheObjectShapeAndPreservesOrder(t *testing.T) {
 	})
 	c := newTestClient(t, rt)
 
-	ids, err := c.SearchReleases(context.Background(), AlbumSearch{Query: "release:(x)", Limit: 5})
+	ids, err := c.SearchReleases(context.Background(), AlbumSearch{query: "release:(x)", limit: 5})
 	if err != nil {
 		t.Fatalf("SearchReleases: %v", err)
 	}

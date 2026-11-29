@@ -181,8 +181,8 @@ func (c *Client) releaseRequestURL(id string) string {
 func (c *Client) searchRequestURL(s AlbumSearch) string {
 	v := url.Values{
 		"fmt":   {"json"},
-		"query": {s.Query},
-		"limit": {strconv.Itoa(s.Limit)},
+		"query": {s.query},
+		"limit": {strconv.Itoa(s.limit)},
 	}
 	return c.baseURL + wsPathPrefix + "/release?" + v.Encode()
 }
