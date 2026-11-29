@@ -8,10 +8,31 @@ import (
 	"testing"
 )
 
-// dir builds a Dir that reads cleanly: device 7, mount 40, the mount
-// id returned.
+// dir builds a Dir that reads cleanly: device 7, mount 40.
 func dir(path, resolved string) Dir {
-	return Dir{Path: path, Resolved: resolved, Dev: 7, Mask: mntIDMask, MountID: 40}
+	return Dir{Path: path, resolved: resolved, dev: 7, mountID: 40}
+}
+
+func TestSameMount(t *testing.T) {
+	library := dir("/srv/music/library", "/srv/music/library")
+	tests := []struct {
+		name    string
+		root    Dir
+		wantNil bool
+	}{
+		{"one mount", dir("/srv/music/library/c1", "/srv/music/library/c1"), true},
+		{"another device", Dir{Path: "/mnt/c1", resolved: "/mnt/c1", dev: 8, mountID: 40}, false},
+		{"another mount", Dir{Path: "/mnt/c1", resolved: "/mnt/c1", dev: 7, mountID: 41}, false},
+		{"mount unknown", Dir{Path: "/mnt/c1", resolved: "/mnt/c1", dev: 7, mountID: 40, mountErr: errors.New("statx")}, false},
+		{"unreadable", Dir{Path: "/mnt/c1", Err: errors.New("stat /mnt/c1: permission denied"), dev: 7, mountID: 40}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := SameMount(tt.root, library); (err == nil) != tt.wantNil {
+				t.Errorf("SameMount = %v, want nil %t", err, tt.wantNil)
+			}
+		})
+	}
 }
 
 func TestCheck(t *testing.T) {
@@ -73,25 +94,25 @@ func TestCheck(t *testing.T) {
 		{
 			name:     "devices differ",
 			staging:  dir("/srv/music/staging", "/srv/music/staging"),
-			library:  Dir{Path: "/srv/music/library", Resolved: "/srv/music/library", Dev: 8, Mask: mntIDMask, MountID: 40},
+			library:  Dir{Path: "/srv/music/library", resolved: "/srv/music/library", dev: 8, mountID: 40},
 			contains: []string{"different devices", "device 7", "device 8"},
 		},
 		{
 			name:     "bind mount keeps the device but not the mount",
 			staging:  dir("/srv/music/staging", "/srv/music/staging"),
-			library:  Dir{Path: "/srv/music/library", Resolved: "/srv/music/library", Dev: 7, Mask: mntIDMask, MountID: 41},
-			contains: []string{"one mount", "mount 40", "mount 41"},
+			library:  Dir{Path: "/srv/music/library", resolved: "/srv/music/library", dev: 7, mountID: 41},
+			contains: []string{"sit in different mounts", "mount 40", "mount 41"},
 		},
 		{
 			name:     "statx fails",
-			staging:  Dir{Path: "/srv/music/staging", Resolved: "/srv/music/staging", Dev: 7, StatxErr: errors.New("statx /srv/music/staging: function not implemented")},
+			staging:  Dir{Path: "/srv/music/staging", resolved: "/srv/music/staging", dev: 7, mountErr: errors.New("statx /srv/music/staging: function not implemented")},
 			library:  dir("/srv/music/library", "/srv/music/library"),
 			contains: []string{"statx /srv/music/staging", "function not implemented"},
 		},
 		{
-			name:     "mask lacks the mount id",
+			name:     "mount id unknown even though every other field matches",
 			staging:  dir("/srv/music/staging", "/srv/music/staging"),
-			library:  Dir{Path: "/srv/music/library", Resolved: "/srv/music/library", Dev: 7, Mask: 0x7ff, MountID: 40},
+			library:  Dir{Path: "/srv/music/library", resolved: "/srv/music/library", dev: 7, mountID: 40, mountErr: errors.New("statx /srv/music/library did not return STATX_MNT_ID (mask 0x7ff)")},
 			contains: []string{"library root", "STATX_MNT_ID", "0x7ff"},
 		},
 	}

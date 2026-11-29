@@ -12,7 +12,6 @@ import (
 	"github.com/glw907/dubplate/internal/doctor"
 	"github.com/glw907/dubplate/internal/intake/staging"
 	"github.com/glw907/dubplate/internal/store"
-	"golang.org/x/sys/unix"
 )
 
 // collectionsVersion is the lowest store version holding the
@@ -105,9 +104,7 @@ func volumeStatus(cfg *config.Config, roots [][]byte) (status string, failed boo
 			parts = append(parts, "collection root "+path+" not created")
 		case d.Err != nil:
 			parts, failed = append(parts, "collection root: "+d.Err.Error()), true
-		case d.StatxErr != nil:
-			parts, failed = append(parts, "collection root: "+d.StatxErr.Error()), true
-		case d.Dev != library.Dev || d.Mask&unix.STATX_MNT_ID == 0 || d.MountID != library.MountID:
+		case staging.SameMount(d, library) != nil:
 			parts, failed = append(parts, "collection root "+path+" sits outside the library root's mount"), true
 		default:
 			parts = append(parts, "collection root "+path+" on the library root's mount")

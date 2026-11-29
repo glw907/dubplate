@@ -11,85 +11,99 @@ import (
 	"path/filepath"
 )
 
-// ErrLinuxOnly is the refusal [Read] gives on a platform other than
-// Linux.
-var ErrLinuxOnly = errors.New("staging checks are built for Linux only")
+// The roles [Check] names its two directories by.
+const (
+	stagingRole = "staging directory"
+	libraryRole = "library root"
+)
 
-// mntIDMask is the statx(2) request and result bit for the mount id,
-// STATX_MNT_ID; staging_linux_test.go holds it equal to the x/sys
-// constant. It is declared here so the check builds on every platform.
-const mntIDMask = 0x1000
-
-// Dir is what [Read] learned of one directory: its configured and
-// symlink-resolved paths, its device, and its mount.
+// Dir is what [Read] learned of one directory.
 type Dir struct {
 	// Path is the directory as configured.
 	Path string
-	// Resolved is Path after symlink resolution.
-	Resolved string
-	// Dev is st_dev.
-	Dev uint64
-	// Mask is statx's stx_mask: the fields the kernel returned.
-	Mask uint32
-	// MountID is the mount id statx returned, meaningful only when Mask
-	// carries STATX_MNT_ID.
-	MountID uint64
 	// Err is the first failure that made the directory unusable: it
 	// wraps [io/fs.ErrNotExist] when the directory is absent, and
-	// otherwise names the failing operation. The fields above it are
-	// unset when Err is set.
+	// otherwise names the failing operation.
 	Err error
-	// StatxErr is the failure of the statx call itself.
-	StatxErr error
+
+	resolved string // Path after symlink resolution
+	dev      uint64 // st_dev
+	mountID  uint64
+	mountErr error // why mountID is unknown
 }
 
-// Check returns the reason the staging directory and the library root
-// cannot share one rename, or nil when they can. It tests, in order,
-// each directory's own failure, nesting of the resolved paths, the
-// device, the statx call and its mask, and the mount id. A check that
-// could not run is a refusal, never a pass.
+// Check returns why the staging directory and the library root cannot
+// share one rename, or nil. A check that could not run is a refusal,
+// never a pass.
 func Check(staging, library Dir) error {
-	if err := dirErr("staging directory", staging); err != nil {
+	if err := dirErr(stagingRole, staging); err != nil {
 		return err
 	}
-	if err := dirErr("library root", library); err != nil {
+	if err := dirErr(libraryRole, library); err != nil {
 		return err
 	}
-	if nested(staging.Resolved, library.Resolved) {
-		return fmt.Errorf("staging directory %s and library root %s nest (resolved to %s and %s)",
-			staging.Path, library.Path, staging.Resolved, library.Resolved)
+	if nested(staging.resolved, library.resolved) {
+		return fmt.Errorf("%s %s and %s %s nest (resolved to %s and %s)",
+			stagingRole, staging.Path, libraryRole, library.Path, staging.resolved, library.resolved)
 	}
-	if staging.Dev != library.Dev {
-		return fmt.Errorf("staging directory %s (device %d) and library root %s (device %d) sit on different devices",
-			staging.Path, staging.Dev, library.Path, library.Dev)
+	return sameMount(role{stagingRole, staging}, role{libraryRole, library})
+}
+
+// SameMount returns why a and b do not sit in one mount on one device, or
+// nil when they do. A directory [Read] could not stat, or whose mount it
+// could not learn, is a refusal.
+func SameMount(a, b Dir) error {
+	return sameMount(role{dir: a}, role{dir: b})
+}
+
+// role is a directory and the name a refusal gives it, empty for none.
+type role struct {
+	name string
+	dir  Dir
+}
+
+func (r role) String() string {
+	if r.name == "" {
+		return r.dir.Path
 	}
-	for _, d := range []struct {
-		role string
-		dir  Dir
-	}{{"staging directory", staging}, {"library root", library}} {
-		if d.dir.StatxErr != nil {
-			return fmt.Errorf("%s: %w", d.role, d.dir.StatxErr)
+	return r.name + " " + r.dir.Path
+}
+
+// sameMount compares devices before it looks at the mount, so a device
+// mismatch is named even when a mount id is unknown.
+func sameMount(a, b role) error {
+	for _, r := range []role{a, b} {
+		if r.dir.Err != nil {
+			return r.dir.Err
 		}
-		if d.dir.Mask&mntIDMask == 0 {
-			return fmt.Errorf("%s: statx %s did not return STATX_MNT_ID (mask %#x)", d.role, d.dir.Path, d.dir.Mask)
+	}
+	if a.dir.dev != b.dir.dev {
+		return fmt.Errorf("%s (device %d) and %s (device %d) sit on different devices", a, a.dir.dev, b, b.dir.dev)
+	}
+	for _, r := range []role{a, b} {
+		switch {
+		case r.dir.mountErr == nil:
+		case r.name == "":
+			return r.dir.mountErr
+		default:
+			return fmt.Errorf("%s: %w", r.name, r.dir.mountErr)
 		}
 	}
-	if staging.MountID != library.MountID {
-		return fmt.Errorf("staging directory %s (mount %d) and library root %s (mount %d) must sit in one mount",
-			staging.Path, staging.MountID, library.Path, library.MountID)
+	if a.dir.mountID != b.dir.mountID {
+		return fmt.Errorf("%s (mount %d) and %s (mount %d) sit in different mounts", a, a.dir.mountID, b, b.dir.mountID)
 	}
 	return nil
 }
 
-// dirErr words d's own failure for the directory named by role.
-func dirErr(role string, d Dir) error {
+// dirErr words d's own failure for the directory called name.
+func dirErr(name string, d Dir) error {
 	if d.Err == nil {
 		return nil
 	}
 	if errors.Is(d.Err, fs.ErrNotExist) {
-		return fmt.Errorf("%s %s does not exist", role, d.Path)
+		return fmt.Errorf("%s %s does not exist", name, d.Path)
 	}
-	return fmt.Errorf("%s: %w", role, d.Err)
+	return fmt.Errorf("%s: %w", name, d.Err)
 }
 
 // nested reports whether either resolved path equals or lies inside

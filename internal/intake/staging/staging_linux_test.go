@@ -6,15 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"golang.org/x/sys/unix"
 )
-
-func TestMntIDMaskIsStatxMntID(t *testing.T) {
-	if mntIDMask != unix.STATX_MNT_ID {
-		t.Fatalf("mntIDMask = %#x, want STATX_MNT_ID %#x", mntIDMask, unix.STATX_MNT_ID)
-	}
-}
 
 func TestReadSiblingDirectories(t *testing.T) {
 	root := t.TempDir()
@@ -28,10 +20,10 @@ func TestReadSiblingDirectories(t *testing.T) {
 
 	staging, library := Read(stagingPath), Read(libraryPath)
 
-	if staging.Err != nil || library.Err != nil || staging.StatxErr != nil || library.StatxErr != nil {
-		t.Fatalf("Read errors: %v, %v, %v, %v", staging.Err, library.Err, staging.StatxErr, library.StatxErr)
+	if staging.Err != nil || library.Err != nil || staging.mountErr != nil || library.mountErr != nil {
+		t.Fatalf("Read errors: %v, %v, %v, %v", staging.Err, library.Err, staging.mountErr, library.mountErr)
 	}
-	if staging.Mask&unix.STATX_MNT_ID == 0 || staging.MountID == 0 || staging.Dev == 0 {
+	if staging.mountID == 0 || staging.dev == 0 {
 		t.Errorf("Read left the mount unset: %+v", staging)
 	}
 	if err := Check(staging, library); err != nil {
