@@ -172,18 +172,14 @@ func (s *RestoreSession) readRecord(opts RestoreOptions) error {
 		return nil
 	}
 
-	b, err := os.ReadFile(l.restoreIntentPath)
-	if errors.Is(err, fs.ErrNotExist) {
+	r, err := l.loadIntent()
+	switch {
+	case err != nil:
+		return refusal(StateRestoreInProgress, "restore-intent record %s is unreadable: %v: restore --resume cannot finish it; recover the leaf by hand as the runbook's restore-intent procedure describes", l.restoreIntentPath, err)
+	case r == nil:
 		return refusal(StateRefused, "no restore-intent record at %s: there is no restore to resume", l.restoreIntentPath)
 	}
-	var r intentRecord
-	if err == nil {
-		r, err = decodeIntent(b)
-	}
-	if err != nil {
-		return refusal(StateRestoreInProgress, "restore-intent record %s is unreadable: %v: restore --resume cannot finish it; recover the leaf by hand as the runbook's restore-intent procedure describes", l.restoreIntentPath, err)
-	}
-	s.intent = &r
+	s.intent = r
 	s.resumed = true
 	s.stamp = r.Stamp
 	s.stage = filepath.Join(l.stagingDir, r.Incoming)

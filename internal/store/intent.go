@@ -164,23 +164,29 @@ func checkBasename(field, name string) error {
 // none. A record it cannot read or decode is refused, naming the path
 // and the command that owns the record.
 func (l leaf) readIntent() (*intentRecord, error) {
+	r, err := l.loadIntent()
+	if err != nil {
+		return nil, refusal(StateRestoreInProgress, "restore-intent record %s is unreadable: %v: finish the restore with restore --resume", l.restoreIntentPath, err)
+	}
+	return r, nil
+}
+
+// loadIntent is the one reader and decoder of l's restore-intent
+// record. It returns nil when there is none, and a read or decode
+// failure as it is, for its caller to word.
+func (l leaf) loadIntent() (*intentRecord, error) {
 	b, err := os.ReadFile(l.restoreIntentPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, l.unreadableIntent(err)
+		return nil, err
 	}
 	r, err := decodeIntent(b)
 	if err != nil {
-		return nil, l.unreadableIntent(err)
+		return nil, err
 	}
 	return &r, nil
-}
-
-// unreadableIntent is the refusal of a record readIntent cannot use.
-func (l leaf) unreadableIntent(err error) error {
-	return refusal(StateRestoreInProgress, "restore-intent record %s is unreadable: %v: finish the restore with restore --resume", l.restoreIntentPath, err)
 }
 
 // checkIntent refuses when l holds a restore-intent record, in any
