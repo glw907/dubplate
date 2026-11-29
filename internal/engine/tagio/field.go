@@ -125,13 +125,13 @@ func date(year, month, day func(*TagSet) **int) codec {
 	}
 }
 
-// fields is the 69-row table, one row per TagSet member in TagSet's own
-// order, which is the fixed order MediaFile.sorted_fields() writes
-// them: lexicographic by field name, except year, month and day (and
+// fields is the field table, one row per TagSet member in TagSet's own
+// order, except that the year and original_year rows also carry their
+// month and day members. The order is the one MediaFile.sorted_fields()
+// writes: lexicographic by field name, except year, month and day (and
 // their original_ counterparts) sort as if named date0, date1 and
-// date2, so a date triple writes in year-month-day order rather than
-// alphabetical day-month-year order (mediafile:322-330, the pinned
-// venv's own _field_sort_name).
+// date2, so a date triple sits where year sorts rather than where day
+// does (mediafile:322-330, the pinned venv's own _field_sort_name).
 //
 // The order also resolves the three colliding pairs, albumtype and
 // albumtypes, mb_artistid and mb_artistids, and mb_albumartistid and
@@ -168,15 +168,13 @@ var fields = []field{
 	{"composer_sort", []style{{"COMPOSERSORT", true}}, text(func(t *TagSet) **string { return &t.ComposerSort })},                                                     // mediafile:438
 	{"composers", []style{{"COMPOSER", true}}, list(func(t *TagSet) *[]string { return &t.Composers })},                                                               // mediafile:431
 	{"country", []style{{"RELEASECOUNTRY", true}}, text(func(t *TagSet) **string { return &t.Country })},                                                              // mediafile:659
+	// The year row also reads and writes month and day (mediafile:694,
+	// :695), which share its one DATE comment.
 	{"year", []style{{"DATE", true}, {"YEAR", true}}, date( // mediafile:693, :688, :690
 		func(t *TagSet) **int { return &t.Year },
 		func(t *TagSet) **int { return &t.Month },
 		func(t *TagSet) **int { return &t.Day },
 	)},
-	// The month and day rows carry neither styles nor a codec: the year
-	// row reads and writes the one DATE comment all three share.
-	{"month", nil, codec{}}, // mediafile:694
-	{"day", nil, codec{}},   // mediafile:695
 	{"disc", []style{{"DISC", true}, {"DISCNUMBER", true}}, integer(func(t *TagSet) **int { return &t.Disc })},                                 // mediafile:480, :481
 	{"disctitle", []style{{"DISCSUBTITLE", true}}, text(func(t *TagSet) **string { return &t.DiscTitle })},                                     // mediafile:632
 	{"disctotal", []style{{"DISCTOTAL", true}, {"DISCC", true}, {"TOTALDISCS", true}}, integer(func(t *TagSet) **int { return &t.DiscTotal })}, // mediafile:488, :489, :490
@@ -199,14 +197,13 @@ var fields = []field{
 	{"mb_trackid", []style{{"MUSICBRAINZ_TRACKID", true}}, text(func(t *TagSet) **string { return &t.MBTrackID })},                             // mediafile:764
 	{"mb_workid", []style{{"MUSICBRAINZ_WORKID", true}}, text(func(t *TagSet) **string { return &t.MBWorkID })},                                // mediafile:776
 	{"media", []style{{"MEDIA", true}}, text(func(t *TagSet) **string { return &t.Media })},                                                    // mediafile:673
+	// As with year, the original_year row carries original_month and
+	// original_day (mediafile:707, :708).
 	{"original_year", []style{{"ORIGINALDATE", true}}, date( // mediafile:706, :702
 		func(t *TagSet) **int { return &t.OriginalYear },
 		func(t *TagSet) **int { return &t.OriginalMonth },
 		func(t *TagSet) **int { return &t.OriginalDay },
 	)},
-	// As with month and day, the original_year row carries these two.
-	{"original_month", nil, codec{}}, // mediafile:707
-	{"original_day", nil, codec{}},   // mediafile:708
 	{"r128_album_gain", []style{{"R128_ALBUM_GAIN", true}}, q8(func(t *TagSet) **float64 { return &t.R128AlbumGain })},                              // mediafile:881
 	{"r128_track_gain", []style{{"R128_TRACK_GAIN", true}}, q8(func(t *TagSet) **float64 { return &t.R128TrackGain })},                              // mediafile:874
 	{"remixers", []style{{"REMIXER", true}}, list(func(t *TagSet) *[]string { return &t.Remixers })},                                                // mediafile:750

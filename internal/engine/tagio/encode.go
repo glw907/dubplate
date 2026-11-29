@@ -26,9 +26,6 @@ type keyWrite struct {
 func serialize(ts TagSet) []keyWrite {
 	out := make([]keyWrite, 0, len(fields))
 	for _, f := range fields {
-		if f.codec.write == nil {
-			continue
-		}
 		writes, present := f.codec.write(&ts, f.styles)
 		if !present {
 			out = append(out, keyWrite{field: f.name, deletes: allKeys(f.styles)})

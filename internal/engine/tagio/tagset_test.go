@@ -30,22 +30,32 @@ var handoffNames = []string{
 	"subtitle", "title", "track", "tracktotal", "year",
 }
 
+// dateComponents names the four TagSet members with no field table row
+// of their own: the year and original_year rows read and write them.
+var dateComponents = map[string]bool{"month": true, "day": true, "original_month": true, "original_day": true}
+
 // TestFieldCountAndNames grades the field count and its single source
-// of record. It compares the field table's names, as a set, against
-// handoffNames, and reports the count and any name only one side
-// carries, so a dropped field names itself in the failure rather than
-// surfacing as a bare count mismatch.
+// of record. It compares the field table's names plus dateComponents,
+// as a set, against handoffNames, and reports the count and any name
+// only one side carries, so a dropped field names itself in the
+// failure rather than surfacing as a bare count mismatch.
 func TestFieldCountAndNames(t *testing.T) {
 	if len(handoffNames) != 69 {
 		t.Fatalf("handoffNames has %d entries, want 69", len(handoffNames))
 	}
-	if len(fields) != 69 {
-		t.Errorf("fields has %d rows, want 69", len(fields))
+	if len(fields) != 65 {
+		t.Errorf("fields has %d rows, want 65", len(fields))
 	}
 
-	got := make(map[string]bool, len(fields))
+	got := make(map[string]bool, len(handoffNames))
 	for _, f := range fields {
+		if dateComponents[f.name] {
+			t.Errorf("the field table carries a row for %q, which its date row owns", f.name)
+		}
 		got[f.name] = true
+	}
+	for n := range dateComponents {
+		got[n] = true
 	}
 	want := make(map[string]bool, len(handoffNames))
 	for _, n := range handoffNames {
@@ -64,19 +74,10 @@ func TestFieldCountAndNames(t *testing.T) {
 	}
 }
 
-// TestFieldTableStyles grades every row of the field table: a row with
-// a codec carries at least one Vorbis key and no empty one, and the
-// four date-component rows, whose year row's codec carries them, carry
-// neither styles nor a codec.
+// TestFieldTableStyles grades every row of the field table: each row
+// has a codec and carries at least one Vorbis key and no empty one.
 func TestFieldTableStyles(t *testing.T) {
-	dateComponents := map[string]bool{"month": true, "day": true, "original_month": true, "original_day": true}
 	for _, f := range fields {
-		if dateComponents[f.name] {
-			if f.styles != nil || f.codec.read != nil || f.codec.write != nil {
-				t.Errorf("field %q carries styles %v or a codec, want neither", f.name, f.styles)
-			}
-			continue
-		}
 		if f.codec.read == nil || f.codec.write == nil {
 			t.Errorf("field %q has no codec", f.name)
 		}
@@ -135,8 +136,7 @@ func TestFieldAccessorsTieToMembers(t *testing.T) {
 					written = append(written, kw.writes...)
 				}
 			}
-			dateOnly := map[string]bool{"month": true, "day": true, "original_month": true, "original_day": true}
-			if dateOnly[name] {
+			if dateComponents[name] {
 				if len(writers) != 0 {
 					t.Fatalf("setting %s alone wrote fields %v, want none", name, writers)
 				}
@@ -276,9 +276,12 @@ func TestTagSetMembersTieToFieldTable(t *testing.T) {
 		}
 	}
 
-	gotTable := make(map[string]bool, len(fields))
+	gotTable := make(map[string]bool, len(fieldStructName))
 	for _, f := range fields {
 		gotTable[f.name] = true
+	}
+	for n := range dateComponents {
+		gotTable[n] = true
 	}
 	for f := range fieldStructName {
 		if !gotTable[f] {
@@ -305,9 +308,9 @@ func TestTagSetMembersTieToFieldTable(t *testing.T) {
 // together by fieldStructName's one literal rather than by struct
 // declaration order.
 //
-// By position: for each index, the struct field at that index's JSON
-// tag equals the name of the table's row at the same index, and the
-// member count equals 69. This is the cheaper, position-based check
+// By position: with the four dateComponents members set aside, the
+// i-th remaining struct field's JSON tag equals the name of the
+// table's i-th row, and both counts equal 65. This is the cheaper, position-based check
 // that fails loudly if TagSet's declaration order ever drifts from
 // the table's.
 func TestTagSetJSONTagsTieToFieldNames(t *testing.T) {
@@ -335,18 +338,24 @@ func TestTagSetJSONTagsTieToFieldNames(t *testing.T) {
 		if typ.NumField() != 69 {
 			t.Fatalf("TagSet has %d fields, want 69", typ.NumField())
 		}
-		if len(fields) != 69 {
-			t.Fatalf("fields has %d rows, want 69", len(fields))
+		var rowed []reflect.StructField
+		for f := range typ.Fields() {
+			if !dateComponents[f.Tag.Get("json")] {
+				rowed = append(rowed, f)
+			}
+		}
+		if len(rowed) != 65 || len(fields) != 65 {
+			t.Fatalf("TagSet has %d members with a row and fields has %d rows, want 65 each", len(rowed), len(fields))
 		}
 		for i, f := range fields {
-			structField := typ.Field(i)
+			structField := rowed[i]
 			tag, ok := structField.Tag.Lookup("json")
 			if !ok {
-				t.Errorf("TagSet field %d (%s) carries no json tag, want %q", i, structField.Name, f.name)
+				t.Errorf("TagSet member %d with a row (%s) carries no json tag, want %q", i, structField.Name, f.name)
 				continue
 			}
 			if tag != f.name {
-				t.Errorf("TagSet field %d (%s) json tag = %q, want %q (fields[%d].name)", i, structField.Name, tag, f.name, i)
+				t.Errorf("TagSet member %d with a row (%s) json tag = %q, want %q (fields[%d].name)", i, structField.Name, tag, f.name, i)
 			}
 		}
 	})

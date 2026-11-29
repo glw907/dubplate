@@ -31,9 +31,7 @@ func (c Container) Tags() TagSet {
 	}
 	var ts TagSet
 	for _, f := range fields {
-		if f.codec.read != nil {
-			f.codec.read(&ts, cs, f.styles)
-		}
+		f.codec.read(&ts, cs, f.styles)
 	}
 	return ts
 }
