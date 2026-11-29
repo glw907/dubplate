@@ -33,6 +33,9 @@ const restoreChildEnv = "DUBPLATE_RESTORE_CHILD"
 // restoreStamp its stamp in the store's layout.
 var restoreNow = time.Date(2026, 9, 25, 12, 0, 0, 0, time.UTC)
 
+// restoreClock is the [RestoreConfig.Now] that reads restoreNow.
+func restoreClock() time.Time { return restoreNow }
+
 const restoreStamp = "20260925T120000.000000Z"
 
 // The users each fixture store holds, one per store, so a row read
@@ -84,7 +87,7 @@ func TestRestoreChild(t *testing.T) {
 	err := Restore(ctx, RestoreConfig{
 		StateDir:       c.StateDir,
 		BusyTimeout:    testBusy,
-		Now:            restoreNow,
+		Now:            restoreClock,
 		Snapshot:       c.Snapshot,
 		FromFile:       c.FromFile,
 		Remote:         c.Remote,
@@ -403,7 +406,7 @@ func resume(t *testing.T, stateDir string) (string, error) {
 	err := Restore(ctxFor(t), RestoreConfig{
 		StateDir:    stateDir,
 		BusyTimeout: testBusy,
-		Now:         restoreNow.Add(time.Hour),
+		Now:         func() time.Time { return restoreNow.Add(time.Hour) },
 		Resume:      true,
 		Out:         &out,
 		Logger:      slog.New(slog.DiscardHandler),
@@ -859,7 +862,7 @@ func TestRestore_Snapshot(t *testing.T) {
 	err := Restore(ctxFor(t), RestoreConfig{
 		StateDir:    stateDir,
 		BusyTimeout: testBusy,
-		Now:         restoreNow,
+		Now:         restoreClock,
 		Snapshot:    "latest",
 		Remote:      remote,
 		Library:     true,
@@ -900,7 +903,7 @@ func TestRestore_Older(t *testing.T) {
 	stateDir := storeWithUser(t, currentUser)
 	var out bytes.Buffer
 	err := Restore(ctxFor(t), RestoreConfig{
-		StateDir: stateDir, BusyTimeout: testBusy, Now: restoreNow, FromFile: src,
+		StateDir: stateDir, BusyTimeout: testBusy, Now: restoreClock, FromFile: src,
 		Out: &out, Logger: slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
@@ -930,7 +933,7 @@ func TestRestore_WrongArchive(t *testing.T) {
 	}
 	stateDir := storeWithUser(t, currentUser)
 	err = Restore(ctxFor(t), RestoreConfig{
-		StateDir: stateDir, BusyTimeout: testBusy, Now: restoreNow, FromFile: src,
+		StateDir: stateDir, BusyTimeout: testBusy, Now: restoreClock, FromFile: src,
 		Out: &bytes.Buffer{}, Logger: slog.New(slog.DiscardHandler),
 	})
 	if err == nil || !strings.Contains(err.Error(), "database disk image is malformed") {
@@ -1117,7 +1120,7 @@ func libraryRestore(t *testing.T, stateDir, remote, root string, intoNonempty bo
 	err := Restore(ctxFor(t), RestoreConfig{
 		StateDir:     stateDir,
 		BusyTimeout:  testBusy,
-		Now:          restoreNow,
+		Now:          restoreClock,
 		Snapshot:     "latest",
 		Remote:       remote,
 		Library:      true,

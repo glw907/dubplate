@@ -10,8 +10,6 @@ import (
 
 // jobRetentionSetting is DUBPLATE_JOB_RETENTION: how long a finished
 // job record survives past its own kind's newest succeeded record.
-// Its default, 2160h (90 days), carries unchanged the value
-// this package's retired retention constant held.
 var jobRetentionSetting = config.Setting{
 	Key:         "DUBPLATE_JOB_RETENTION",
 	Kind:        config.KindDuration,
@@ -29,25 +27,20 @@ func Register(reg *config.Registry) {
 	reg.AddSetting(jobRetentionSetting)
 }
 
-// JobRetention returns the closure over acc that [Config.Retention]
-// reads before every job start: the accessor's typed read of
-// DUBPLATE_JOB_RETENTION.
-func JobRetention(acc *settings.Accessor) settings.Reader[time.Duration] {
+// RetentionFrom returns the [Config.Retention] reader of
+// DUBPLATE_JOB_RETENTION through acc.
+func RetentionFrom(acc *settings.Accessor) settings.Reader[time.Duration] {
 	return acc.DurationReader(jobRetentionSetting)
 }
 
 // BackupConfigFrom builds the backup job's configuration from cfg and
 // acc: the flag and the remote through the integration class, the
-// library root through its owned wall row, and the three value readers
-// through acc.
+// library root through its owned wall row, and the policy through acc.
 func BackupConfigFrom(cfg *config.Config, acc *settings.Accessor) BackupConfig {
-	guardFraction, snapshotKeep, archiveRetention := backup.Readers(acc)
 	return BackupConfig{
-		Enabled:          cfg.IntegrationEnabled(backup.Class.Name),
-		Remote:           cfg.IntegrationValue(backup.Class.Name, backup.RemoteKey),
-		LibraryRoot:      cfg.LibraryRoot,
-		GuardFraction:    guardFraction,
-		SnapshotKeep:     snapshotKeep,
-		ArchiveRetention: archiveRetention,
+		Enabled:     cfg.IntegrationEnabled(backup.Class.Name),
+		Remote:      cfg.IntegrationValue(backup.Class.Name, backup.RemoteKey),
+		LibraryRoot: cfg.LibraryRoot,
+		Policy:      backup.PolicyFrom(acc),
 	}
 }

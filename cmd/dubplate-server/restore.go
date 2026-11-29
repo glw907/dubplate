@@ -164,7 +164,7 @@ func runRestore(ctx context.Context, environ []string, reg *config.Registry, f r
 	err = backup.Restore(ctx, backup.RestoreConfig{
 		StateDir:       cfg.StateDir,
 		BusyTimeout:    busyTimeout,
-		Now:            time.Now().UTC(),
+		Now:            time.Now,
 		Snapshot:       f.snapshot,
 		Older:          f.older,
 		FromFile:       f.fromFile,

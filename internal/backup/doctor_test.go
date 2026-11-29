@@ -210,8 +210,9 @@ func TestRemoteStatus_Features(t *testing.T) {
 		}
 	})
 
-	t.Run("a nonzero exit before the deadline reports the last stderr line", func(t *testing.T) {
-		useBackendScript(t, "", "2026/09/24 12:00:00 NOTICE: some rclone context\n401 bad_auth_token\n", 1)
+	t.Run("a nonzero exit before the deadline reports its status, never rclone's stderr", func(t *testing.T) {
+		const leak = "https://acct-4471.example-storage.test/bucket"
+		useBackendScript(t, "", "2026/09/24 12:00:00 NOTICE: some rclone context\n401 bad_auth_token for "+leak+"\n", 1)
 		environ := []string{
 			"DUBPLATE_BACKUP_ENABLED=true",
 			"DUBPLATE_BACKUP_REMOTE=name:dir",
@@ -220,8 +221,11 @@ func TestRemoteStatus_Features(t *testing.T) {
 			"RCLONE_CONFIG_WRAPPED_TYPE=local",
 		}
 		status, failed := backup.RemoteStatus(context.Background(), environ, probeTimeout)
-		if status != "401 bad_auth_token" {
-			t.Errorf("status = %q, want the last non-blank stderr line %q", status, "401 bad_auth_token")
+		if want := "rclone backend features failed: rclone_exit_1"; status != want {
+			t.Errorf("status = %q, want %q", status, want)
+		}
+		if strings.Contains(status, leak) || strings.Contains(status, "bad_auth_token") {
+			t.Errorf("status = %q carries rclone's stderr", status)
 		}
 		if !failed {
 			t.Error("failed = false, want true")

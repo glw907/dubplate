@@ -9,7 +9,9 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 
+	"github.com/glw907/dubplate/internal/fsys"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -22,7 +24,7 @@ const latestSnapshot = "latest"
 // lock.
 type source struct {
 	t      transport
-	remote Remote
+	remote remotePath
 }
 
 // A snapshot is one object under the remote's snapshots/: the stamp it
@@ -111,10 +113,7 @@ func (s source) fetch(ctx context.Context, sess *store.RestoreSession, out io.Wr
 
 	stage := sess.StagePath()
 	if err := s.t.run(ctx, nil, "copyto", src, stage); err != nil {
-		if f, ok := errors.AsType[*failure](err); ok {
-			err = fmt.Errorf("%s: %w", f.code, err)
-		}
-		return errors.Join(fmt.Errorf("fetch %s: %w", src, err), removeStage(stage))
+		return errors.Join(fmt.Errorf("fetch %s: %w", src, codeErr(err)), removeStage(stage))
 	}
 	if err := sess.SealStage(); err != nil {
 		return errors.Join(fmt.Errorf("fetch %s: %w", src, err), removeStage(stage))
@@ -154,6 +153,47 @@ func (s source) librarySize(ctx context.Context) (treeSize, error) {
 	return size, nil
 }
 
+// checkRemoteLibrary checks the remote library and the library root
+// before the fetch. It refuses a remote with no library/, and a library
+// root whose file system lacks room for the remote tree's bytes, a
+// floor since a backend may report no size for a file. It prints the
+// root, whether it is a mount point, and the free space it read, since
+// an unmounted mount point is an empty directory no check can tell from
+// a root on its parent's file system.
+func (s source) checkRemoteLibrary(ctx context.Context, root string, out io.Writer) error {
+	dirs, err := s.t.list(ctx, s.remote.join(""), true)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(dirs, func(e remoteEntry) bool { return e.IsDir && e.Name == "library" }) {
+		return fmt.Errorf("restore the library: the remote holds no %s", s.remote.join("library"))
+	}
+	size, err := s.librarySize(ctx)
+	if err != nil {
+		return err
+	}
+	free, err := fsys.FreeBytes(root)
+	if err != nil {
+		return fmt.Errorf("restore the library: %w", err)
+	}
+	mount, err := fsys.MountPoint(root)
+	if err != nil {
+		return fmt.Errorf("restore the library: %w", err)
+	}
+	kind := "not a mount point"
+	if mount {
+		kind = "a mount point"
+	}
+	if _, err := fmt.Fprintf(out, "library root %s is %s: %d bytes free; the remote's library/ holds at least %d bytes in %d files, %d of them without a size\n",
+		root, kind, free, size.Bytes, size.Count, size.Sizeless); err != nil {
+		return fmt.Errorf("restore: write output: %w", err)
+	}
+	if free < uint64(max(size.Bytes, 0)) {
+		return fmt.Errorf("restore the library: free space on %s: %d bytes free, need %d", root, free, size.Bytes)
+	}
+	return nil
+}
+
 // parseTreeSize parses rclone size --json's output.
 func parseTreeSize(b []byte) (treeSize, error) {
 	var size treeSize
@@ -169,11 +209,11 @@ func parseTreeSize(b []byte) (treeSize, error) {
 // agree or referenced is empty. Before the store carries an identity,
 // a differing remote is the one sign that a snapshot may belong to
 // another store.
-func remoteWarning(configured Remote, referenced string) string {
+func remoteWarning(configured remotePath, referenced string) string {
 	if referenced == "" {
 		return ""
 	}
-	if ref, err := ParseRemote(referenced); err == nil && ref.join("") == configured.join("") {
+	if ref, err := parseRemote(referenced); err == nil && ref.join("") == configured.join("") {
 		return ""
 	}
 	return fmt.Sprintf("warning: restoring from %s, but the backup reference names %s", configured.join(""), referenced)

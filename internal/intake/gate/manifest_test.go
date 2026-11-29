@@ -157,7 +157,7 @@ func TestCheckManifest_BadExtensionNamesTheAllowlist(t *testing.T) {
 	if err != nil || len(got.Files) != 1 {
 		t.Fatalf("refusal = %v, error %v, want one file reason", fileCodes(got), err)
 	}
-	if want := reject.WithFormats([]string{"flac"}); got.Files[0].Reason != want {
+	if want := reject.BadExtensionFor([]string{"flac"}); got.Files[0].Reason != want {
 		t.Errorf("reason = %+v, want %+v", got.Files[0].Reason, want)
 	}
 }

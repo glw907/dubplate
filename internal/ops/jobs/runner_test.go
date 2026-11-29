@@ -48,11 +48,58 @@ func TestNew_RefusesNilLogger(t *testing.T) {
 	}
 }
 
+// TestNew_RefusesNilRequiredField pins that New refuses each field
+// [Config] documents as must-not-be-nil, naming it and taking no
+// lease, rather than panicking at the first start that reads it.
+func TestNew_RefusesNilRequiredField(t *testing.T) {
+	tests := []struct {
+		name    string
+		mutate  func(*Config)
+		wantErr string
+	}{
+		{name: "retention", mutate: func(c *Config) { c.Retention = nil }, wantErr: "open job runner: nil retention"},
+		{name: "now", mutate: func(c *Config) { c.Now = nil }, wantErr: "open job runner: nil now"},
+		{name: "backup policy", mutate: func(c *Config) { c.Backup.Policy = nil }, wantErr: "open job runner: nil backup policy"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir, h := newStore(t)
+			cfg := Config{
+				Store:     h,
+				Now:       time.Now,
+				Retention: defaultRetention,
+				Backup:    BackupConfig{Enabled: true, Policy: defaultPolicy},
+				Logger:    slog.New(slog.DiscardHandler),
+			}
+			tt.mutate(&cfg)
+			r, err := New(context.Background(), cfg)
+			if err == nil {
+				_ = r.Close()
+			}
+			if err == nil || err.Error() != tt.wantErr {
+				t.Fatalf("New() = %v, want %q", err, tt.wantErr)
+			}
+			if names := leaseNames(t, dir); len(names) != 0 {
+				t.Errorf("leases/ holds %v after a refused New, want nothing", names)
+			}
+		})
+	}
+
+	t.Run("backup policy while disabled", func(t *testing.T) {
+		_, h := newStore(t)
+		r, err := New(context.Background(), Config{Store: h, Now: time.Now, Retention: defaultRetention, Logger: slog.New(slog.DiscardHandler)})
+		if err != nil {
+			t.Fatalf("New() = %v, want a runner: Policy may be nil while backup is off", err)
+		}
+		_ = r.Close()
+	})
+}
+
 // TestClose_ReleasesInstanceLease pins that a runner's instance lease
 // file exists while it is open and is gone after its close.
 func TestClose_ReleasesInstanceLease(t *testing.T) {
 	dir, h := newStore(t)
-	r, err := New(context.Background(), Config{Store: h, Now: time.Now, Logger: slog.New(slog.DiscardHandler)})
+	r, err := New(context.Background(), Config{Store: h, Now: time.Now, Retention: defaultRetention, Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -73,7 +120,7 @@ func TestClose_ReleasesInstanceLease(t *testing.T) {
 // and takes no kind lease.
 func TestStartBackup_FlagOff(t *testing.T) {
 	dir, h := newStore(t)
-	r, err := New(context.Background(), Config{Store: h, Now: time.Now, Logger: slog.New(slog.DiscardHandler)})
+	r, err := New(context.Background(), Config{Store: h, Now: time.Now, Retention: defaultRetention, Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"math"
 	"os"
-	"os/exec"
 	"strconv"
 	"time"
 
@@ -33,13 +32,27 @@ type Job struct {
 	// RunID names the run in the snapshot's metadata.
 	RunID string
 
-	// Remote is the destination, as [ParseRemote] reads it.
+	// Remote is the destination, name:path as rclone reads it.
 	Remote string
 
 	// LibraryRoot is the library tree to sync. Symlinks in it are
 	// resolved once, at the run's start.
 	LibraryRoot string
 
+	// Policy is the run's guard and prune values, as [PolicyFrom]
+	// reads them.
+	Policy Policy
+
+	// Logger receives what the run cannot report through its result.
+	Logger *slog.Logger
+
+	// Now returns the current time. It stamps the run's remote
+	// archive directory and its sync record, and it must not be nil.
+	Now func() time.Time
+}
+
+// A Policy is the three registry values a backup run takes.
+type Policy struct {
 	// GuardFraction is the share of the catalog's tracks the library
 	// tree must hold as regular files before the sync may run: at
 	// least a value in (0, 1], never NaN. The caller's registry (a
@@ -55,33 +68,19 @@ type Job struct {
 	// ArchiveRetention is how long an archive directory survives past
 	// its stamp: above zero.
 	ArchiveRetention time.Duration
-
-	// Logger receives what the run cannot report through its result.
-	Logger *slog.Logger
-
-	// Now returns the current time. It stamps the run's remote
-	// archive directory and its sync record, and it must not be nil.
-	Now func() time.Time
 }
 
-// validate refuses a structurally invalid GuardFraction, SnapshotKeep,
-// or ArchiveRetention before any rclone launch, the LookPath included.
-// A zero value left at the caller's own zero value would
-// otherwise silently change what the run does rather than fail loudly:
-// a guard fraction of 0 turns the short-tree guard off, an archive
-// retention of 0 purges every archive directory but this run's own,
-// and a keep of 0 makes othersKeep -1 and panics indexing the sorted
-// snapshot list. This package never supplies a default of its own; the
-// caller's registry owns the policy bounds, and a second copy of its
-// default here is exactly what the registry exists to prevent.
-func (j Job) validate() error {
+// validate refuses a zero or out-of-range policy value, which would
+// otherwise silently disable the guard, purge the archive, or panic
+// the snapshot prune.
+func (p Policy) validate() error {
 	switch {
-	case j.SnapshotKeep < 1:
-		return fail("job_invalid", "snapshot keep %d must be at least 1", j.SnapshotKeep)
-	case math.IsNaN(j.GuardFraction), j.GuardFraction <= 0, j.GuardFraction > 1:
-		return fail("job_invalid", "guard fraction %g must be greater than 0 and at most 1", j.GuardFraction)
-	case j.ArchiveRetention <= 0:
-		return fail("job_invalid", "archive retention %s must be greater than 0", j.ArchiveRetention)
+	case p.SnapshotKeep < 1:
+		return fail(codeJobInvalid, "snapshot keep %d must be at least 1", p.SnapshotKeep)
+	case math.IsNaN(p.GuardFraction), p.GuardFraction <= 0, p.GuardFraction > 1:
+		return fail(codeJobInvalid, "guard fraction %g must be greater than 0 and at most 1", p.GuardFraction)
+	case p.ArchiveRetention <= 0:
+		return fail(codeJobInvalid, "archive retention %s must be greater than 0", p.ArchiveRetention)
 	}
 	return nil
 }
@@ -108,27 +107,26 @@ func (j Job) Run(ctx context.Context, progress func(phase string) error) (string
 	if err := progress("checking the library"); err != nil {
 		return "", err
 	}
-	if err := j.validate(); err != nil {
+	if err := j.Policy.validate(); err != nil {
 		return "", err
 	}
-	bin, err := exec.LookPath("rclone")
+	t, err := newTransport(j.Lease.DupFiles)
 	if err != nil {
-		return "", fail("rclone_missing", "rclone is not on PATH: %v", err)
+		return "", fail(codeRcloneMissing, "%v", err)
 	}
-	remote, err := ParseRemote(j.Remote)
+	remote, err := parseRemote(j.Remote)
 	if err != nil {
-		return "", fail("remote_invalid", "%v", err)
+		return "", fail(codeRemoteInvalid, "%v", err)
 	}
 	root, err := resolveRoot(j.LibraryRoot)
 	if err != nil {
 		return "", err
 	}
-	maxDelete, err := checkLibrary(ctx, j.Store, root, j.GuardFraction)
+	maxDelete, err := guardLibrary(ctx, j.Store, root, j.Policy.GuardFraction)
 	if err != nil {
 		return "", err
 	}
 
-	t := transport{bin: bin, inherit: j.Lease.DupFiles}
 	if err := progress("syncing the library"); err != nil {
 		return "", err
 	}
@@ -144,11 +142,11 @@ func (j Job) Run(ctx context.Context, progress func(phase string) error) (string
 		return "", err
 	}
 	if err := j.Store.RemoveBackupStages(); err != nil {
-		return "", fail("snapshot_failed", "%v", err)
+		return "", fail(codeSnapshotFailed, "%v", err)
 	}
 	stage, err := j.Store.BackupCopy(ctx, j.Logger, j.Instance)
 	if err != nil {
-		return "", fail("snapshot_failed", "%v", err)
+		return "", fail(codeSnapshotFailed, "%v", err)
 	}
 	defer func() {
 		if err := os.Remove(stage); err != nil {
@@ -168,14 +166,14 @@ func (j Job) Run(ctx context.Context, progress func(phase string) error) (string
 	}
 
 	if err := j.Store.WriteBackupRef(stamp, j.Remote); err != nil {
-		return "", fail("reference_failed", "%v", err)
+		return "", fail(codeReferenceFailed, "%v", err)
 	}
 
 	if err := progress("pruning old snapshots"); err != nil {
 		return "", err
 	}
 	p := prune{t: t, remote: remote, stamp: stamp, store: j.Store, start: start,
-		snapshotKeep: j.SnapshotKeep, archiveRetention: j.ArchiveRetention}
+		snapshotKeep: j.Policy.SnapshotKeep, archiveRetention: j.Policy.ArchiveRetention}
 	result := p.run(ctx, j.Logger)
 	if result == "" {
 		result = finishedMessage

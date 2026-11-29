@@ -210,7 +210,7 @@ func (r *intentRecord) refusal(l leaf) error {
 }
 
 // writeIntent writes r as l's restore-intent record, replacing any
-// record there, at intentFilePerm. It refuses a record decodeIntent
+// record there, at leafFilePerm. It refuses a record decodeIntent
 // would refuse, writing nothing.
 func (l leaf) writeIntent(r intentRecord) error {
 	if err := r.validate(); err != nil {

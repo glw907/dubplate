@@ -30,15 +30,15 @@ func TestParseRemote(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {
-			r, err := ParseRemote(tt.in)
+			r, err := parseRemote(tt.in)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("ParseRemote(%q) = %v, want an error naming %q", tt.in, err, tt.wantErr)
+					t.Fatalf("parseRemote(%q) = %v, want an error naming %q", tt.in, err, tt.wantErr)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("ParseRemote(%q): %v", tt.in, err)
+				t.Fatalf("parseRemote(%q): %v", tt.in, err)
 			}
 			if got := r.join("library"); got != tt.want {
 				t.Errorf("join(library) = %q, want %q", got, tt.want)
