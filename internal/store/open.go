@@ -241,12 +241,8 @@ func OpenServe(ctx context.Context, stateDir string, opts ServeOptions) (*Handle
 			return nil, err
 		}
 	}
-	warning, err := l.probe()
-	if err != nil {
+	if err := l.probeAndWarn(opts.Logger); err != nil {
 		return nil, err
-	}
-	if warning != "" {
-		opts.Logger.Warn("store filesystem may span hosts", "detail", warning)
 	}
 
 	settled := 0
@@ -406,21 +402,35 @@ func (l leaf) statLeaf() (leafState, error) {
 		return leafState{}, refusal(StateRefused, "leaf %s: %w", l.root, err)
 	}
 
-	ls := leafState{exists: true, complete: true}
-	for _, p := range []string{l.lockPath, l.dbDir, l.snapshotsDir, l.stagingDir, l.leasesDir} {
+	ls := leafState{exists: true}
+	if ls.hasLock, err = pathExists(l.lockPath); err != nil {
+		return leafState{}, err
+	}
+	if ls.hasLeases, err = pathExists(l.leasesDir); err != nil {
+		return leafState{}, err
+	}
+	ls.complete = ls.hasLock && ls.hasLeases
+	for _, p := range []string{l.dbDir, l.snapshotsDir, l.stagingDir} {
 		ok, err := pathExists(p)
 		if err != nil {
 			return leafState{}, err
 		}
 		ls.complete = ls.complete && ok
-		switch p {
-		case l.lockPath:
-			ls.hasLock = ok
-		case l.leasesDir:
-			ls.hasLeases = ok
-		}
 	}
 	return ls, nil
+}
+
+// probeAndWarn is probe for a mode that opens the store: it logs the
+// FUSE warning to logger rather than returning it.
+func (l leaf) probeAndWarn(logger *slog.Logger) error {
+	warning, err := l.probe()
+	if err != nil {
+		return err
+	}
+	if warning != "" {
+		logger.Warn("store filesystem may span hosts", "detail", warning)
+	}
+	return nil
 }
 
 // probe refuses when l sits on a filesystem that spans hosts, and

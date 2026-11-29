@@ -259,9 +259,8 @@ func readFacts(ctx context.Context, l leaf, opts InspectOptions, version int) (_
 		}
 	}
 
-	var st syscall.Statfs_t
-	if statfsFunc(l.root, &st) == nil {
-		f.FreeBytes, f.FreeKnown = st.Bavail*uint64(st.Frsize), true
+	if free, err := freeBytes(l.root); err == nil {
+		f.FreeBytes, f.FreeKnown = free, true
 	}
 
 	entries, err := os.ReadDir(l.snapshotsDir)

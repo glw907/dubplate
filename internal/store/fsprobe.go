@@ -61,6 +61,16 @@ func probeFilesystem(path string) (fsVerdict, int64, error) {
 	}
 }
 
+// freeBytes returns the bytes available to an unprivileged user on the
+// filesystem holding dir.
+func freeBytes(dir string) (uint64, error) {
+	var st syscall.Statfs_t
+	if err := statfsFunc(dir, &st); err != nil {
+		return 0, fmt.Errorf("statfs %s: %w", dir, err)
+	}
+	return st.Bavail * uint64(st.Frsize), nil
+}
+
 // probeTarget picks db/ when it exists, else the leaf, else the leaf's
 // parent, since the database's own directory is what WAL depends on
 // and statfs follows a symlinked db/ to its target.

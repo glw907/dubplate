@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/glw907/dubplate/internal/atomicfile"
@@ -217,11 +216,10 @@ func checkFreeSpace(ctx context.Context, db *sql.DB, dir string) error {
 // requireFree refuses unless the filesystem holding dir has need bytes
 // available to an unprivileged user.
 func requireFree(dir string, need uint64) error {
-	var st syscall.Statfs_t
-	if err := statfsFunc(dir, &st); err != nil {
-		return fmt.Errorf("statfs %s: %w", dir, err)
+	free, err := freeBytes(dir)
+	if err != nil {
+		return err
 	}
-	free := st.Bavail * uint64(st.Frsize)
 	if free < need {
 		return fmt.Errorf("free space on %s: %d bytes free, need %d", dir, free, need)
 	}

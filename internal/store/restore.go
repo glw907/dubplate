@@ -125,12 +125,8 @@ func OpenRestore(stateDir string, opts RestoreOptions) (_ *RestoreSession, err e
 			return nil, err
 		}
 	}
-	warning, err := l.probe()
-	if err != nil {
+	if err := l.probeAndWarn(opts.Logger); err != nil {
 		return nil, err
-	}
-	if warning != "" {
-		opts.Logger.Warn("store filesystem may span hosts", "detail", warning)
 	}
 
 	lock, err := tryLock(l.lockPath, syscall.LOCK_EX)
