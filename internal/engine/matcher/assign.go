@@ -22,9 +22,8 @@ type Pair struct {
 // its mapping by zipping the solver's track-indexed result with the
 // track list (match.py:72-76), and distance() then walks that dict to
 // build both dist.tracks and the "tracks" penalty list
-// (autotag/distance.py:527-530). Float addition is not associative, so
-// the order fixes both the graded Tracks vector and the summed
-// distance, and a pair list in item order is wrong in two ways at once.
+// (autotag/distance.py:536-539), so the order fixes both the graded
+// Tracks vector and, through [Distance]'s summation order, the score.
 type Assignment struct {
 	Pairs       []Pair
 	ExtraItems  []int // item indexes, sorted by (disc, track, title)

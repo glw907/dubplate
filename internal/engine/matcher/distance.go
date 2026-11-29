@@ -10,13 +10,23 @@ import (
 
 // A Distance accumulates the weighted penalties one candidate earns and
 // normalizes them into a single score, reproducing beets' Distance
-// (autotag/distance.py:122-361).
+// (autotag/distance.py:123-373).
 //
 // Penalty keys are held in insertion order beside the map, because
-// Raw and Max sum over that order and Go's map iteration
-// is randomized: beets' dict preserves insertion order for free and the
-// port must not lose it. Float addition is not associative, so a
-// different summation order is a different number.
+// beets' dict preserves that order and Go's map iteration is
+// randomized. Float addition is not associative, so insertion order
+// fixes the sums Raw and Max compute: the same penalties added in a
+// different order can score a different number, and any code that adds
+// to a Distance must add in beets' own order.
+//
+// Two views of the keys exist, and each accessor belongs to one. The
+// added view is beets' _penalties: it holds every key ever added,
+// including keys added at 0.0, and Raw, Max, Distance, AddedKeys,
+// PerKey and Penalties read it. The nonzero view is beets' items(): it
+// drops keys whose weighted, normalized distance is zero, whether the
+// penalty or the key's weight is 0.0, and NonzeroItems and
+// GenericPenaltyNames read it. match.ignored and the max_rec downgrade
+// read the nonzero view, so a zero penalty never triggers either.
 //
 // A Distance is not safe for concurrent use, and every scoring path in
 // this package is sequential.
@@ -26,17 +36,9 @@ type Distance struct {
 	order     []string
 
 	// Tracks holds the per-track sub-distances the album-level tracks
-	// component fills in, in pairing order.
-	//
-	// Python keys the same structure by object identity
-	// (dist.tracks: dict[TrackInfo, Distance], distance.py:131), which
-	// works only because TrackInfo defines no __hash__ of its own. Go
-	// has no value equivalent: TrackInfo is a struct, so a
-	// map[TrackInfo]*Distance would key by value and silently merge two
-	// candidate tracks that happen to carry identical metadata. A
-	// value-keyed map is wrong here. This slice keys by pairing
-	// position instead, which is both identity-preserving and
-	// deterministic to iterate.
+	// component fills in, in pairing order (beets' dist.tracks,
+	// distance.py:132). It is keyed by pairing position, not by
+	// TrackInfo, because two TrackInfo values can be equal.
 	Tracks []TrackMatch
 }
 
@@ -49,7 +51,7 @@ type TrackMatch struct {
 
 // A PenaltyItem is one penalty key and its weighted, normalized
 // distance, the Go form of one (key, dist) pair from beets'
-// Distance.items (distance.py:190-205).
+// Distance.items (distance.py:191-206).
 type PenaltyItem struct {
 	Key      string
 	Distance float64
@@ -89,7 +91,7 @@ func (d *Distance) Max() float64 {
 
 // Distance returns the weighted, normalized distance across every added
 // penalty, and 0.0 when Max is zero. The zero-max case is
-// beets' own guard (distance.py:157-160) and is reachable: an
+// beets' own guard (distance.py:158-161) and is reachable: an
 // accumulator with no penalties has one, and so does one whose every
 // added key carries weight 0.0.
 func (d *Distance) Distance() float64 {
@@ -110,10 +112,7 @@ func (d *Distance) Penalties(key string) []float64 {
 }
 
 // AddedKeys returns every penalty key in insertion order, including
-// keys added at 0.0.
-//
-// This is beets' _penalties view, so key presence at 0.0 is part of
-// what it reports. NonzeroItems is the other view and drops those keys.
+// keys added at 0.0 (the added view of [Distance]).
 func (d *Distance) AddedKeys() []string {
 	return slices.Clone(d.order)
 }
@@ -121,8 +120,6 @@ func (d *Distance) AddedKeys() []string {
 // PerKey returns the weighted, normalized distance of every added key,
 // including keys added at 0.0, which map to 0.0 rather than being
 // dropped. Use AddedKeys for the insertion order this map cannot carry.
-//
-// This is the _penalties view; see AddedKeys.
 func (d *Distance) PerKey() map[string]float64 {
 	perKey := make(map[string]float64, len(d.order))
 	for _, key := range d.order {
@@ -133,12 +130,8 @@ func (d *Distance) PerKey() map[string]float64 {
 
 // NonzeroItems returns every key whose weighted, normalized distance is
 // nonzero, sorted by (-distance, key): biggest distance first, ties
-// broken by key ascending (distance.py:190-205).
-//
-// This is the items view, the one beets' max_rec downgrade reads
-// through keys(). It omits keys added at 0.0 and keys whose weight is
-// 0.0, so a zero penalty never triggers a downgrade. AddedKeys and
-// PerKey are the other view and keep those keys.
+// broken by key ascending (distance.py:191-206). It is the nonzero
+// view of [Distance].
 func (d *Distance) NonzeroItems() []PenaltyItem {
 	var items []PenaltyItem
 	for _, key := range d.order {
@@ -153,8 +146,6 @@ func (d *Distance) NonzeroItems() []PenaltyItem {
 }
 
 // nonzeroKeys returns the keys of NonzeroItems, in the same order.
-//
-// This is the items view; see NonzeroItems.
 func (d *Distance) nonzeroKeys() []string {
 	items := d.NonzeroItems()
 	keys := make([]string, len(items))
@@ -166,13 +157,12 @@ func (d *Distance) nonzeroKeys() []string {
 
 // GenericPenaltyNames returns the human-facing name of every key whose
 // weighted distance is nonzero, in insertion order rather than sorted
-// (distance.py:142-148).
+// (distance.py:143-149), applying the nonzero view's test.
 //
 // A name is the key with "album_" removed, then "track_" removed, then
 // every remaining underscore turned into a space, in that order: run
 // the underscore step first and "album_id" reads "album id" instead of
-// "id". The nonzero test is the same one NonzeroItems applies, so a key
-// added at 0.0 never appears.
+// "id".
 func (d *Distance) GenericPenaltyNames() []string {
 	var names []string
 	for _, key := range d.order {
@@ -190,7 +180,7 @@ func (d *Distance) GenericPenaltyNames() []string {
 //
 // dist must lie in [0, 1]; anything else, NaN included, is a
 // programming error in a component and panics naming the key and the
-// value, which is beets' own ValueError (distance.py:275-276) in the
+// value, which is beets' own ValueError (distance.py:285-286) in the
 // form Go reserves for a broken invariant. A clamped penalty would
 // score a wrong candidate quietly, so Add never clamps. The range test
 // is written as the negation of "inside the range" so that NaN fails
@@ -210,11 +200,11 @@ func (d *Distance) Add(key string, dist float64) {
 }
 
 // AddEquality adds 0.0 when value equals any of options and 1.0 when
-// none of them does (distance.py:279-295).
+// none of them does (distance.py:289-305).
 //
 // beets wraps a bare scalar option into a one-element list
-// (distance.py:287-288), and distance() relies on that wrap, passing a
-// scalar at :465 and :522-524. The variadic form is that wrap, so one
+// (distance.py:297-298), and distance() relies on that wrap, passing a
+// scalar at :476 and :532-533. The variadic form is that wrap, so one
 // option and a spread slice both work, and no options at all scores
 // 1.0.
 func (d *Distance) AddEquality(key, value string, options ...string) {
@@ -226,7 +216,7 @@ func (d *Distance) AddEquality(key, value string, options ...string) {
 }
 
 // AddExpr adds 1.0 when expr holds and 0.0 when it does not
-// (distance.py:297-304).
+// (distance.py:307-314).
 func (d *Distance) AddExpr(key string, expr bool) {
 	dist := 0.0
 	if expr {
@@ -237,14 +227,14 @@ func (d *Distance) AddExpr(key string, expr bool) {
 
 // AddNumber adds one 1.0 penalty for each unit of difference between
 // n1 and n2, or a single 0.0 penalty when they are equal
-// (distance.py:306-317).
+// (distance.py:316-327).
 //
 // The several penalties are the point: each one enlarges Max by
 // the key's weight, so a difference of three costs three times the
 // denominator a difference of one does. Use this only where the
 // difference has no upper bound.
 func (d *Distance) AddNumber(key string, n1, n2 int) {
-	diff := max(n1-n2, n2-n1)
+	diff := absInt(n1 - n2)
 	if diff == 0 {
 		d.Add(key, 0)
 		return
@@ -256,10 +246,10 @@ func (d *Distance) AddNumber(key string, n1, n2 int) {
 
 // AddPriority adds a penalty for the position of the first of patterns
 // that matches value: 0.0 for the first, and i/len(patterns) for the
-// one at index i (distance.py:319-337). Nothing matching scores 1.0.
+// one at index i (distance.py:329-347). Nothing matching scores 1.0.
 //
 // As with AddEquality the variadic form is beets' scalar wrap
-// (distance.py:328-329), and the unit is computed after that wrap, so a
+// (distance.py:338-339), and the unit is computed after that wrap, so a
 // single option makes the unit 1.0. The max guard is beets' own
 // "len(options) or 1".
 func (d *Distance) AddPriority(key, value string, patterns ...PatternOption) {
@@ -274,7 +264,7 @@ func (d *Distance) AddPriority(key, value string, patterns ...PatternOption) {
 }
 
 // AddRatio adds n1 as a ratio of n2, with n1 bound below at 0 and above
-// at n2, and adds 0.0 when n2 is zero (distance.py:339-348).
+// at n2, and adds 0.0 when n2 is zero (distance.py:349-360).
 //
 // The clamp is what keeps the ratio inside Add's range, and the
 // zero-denominator rule is beets' falsy test on n2 rather than a guard
@@ -289,14 +279,14 @@ func (d *Distance) AddRatio(key string, n1, n2 float64) {
 }
 
 // AddString adds the string distance between str1 and str2 under key
-// (distance.py:350-355).
+// (distance.py:362-367).
 func (d *Distance) AddString(key, str1, str2 string) {
 	d.Add(key, StringDist(d.tun, str1, str2))
 }
 
 // AddDataSource adds the data_source penalty for a candidate that came
 // from a different metadata source than the item already carries
-// (distance.py:357-361).
+// (distance.py:369-373).
 //
 // It adds nothing at all, not even 0.0, in two cases: when before and
 // after agree, and when the item carries no source and only one
@@ -320,7 +310,7 @@ func (d *Distance) AddDataSource(before, after string) {
 }
 
 // A PatternOption is an AddPriority option, the Go form of beets'
-// compiled-pattern option (distance.py:260-267).
+// compiled-pattern option (distance.py:270-277).
 //
 // The match is anchored at position 0, because Python's
 // re.Pattern.match is. Options anchor and SD_PATTERNS never do, so
@@ -345,7 +335,7 @@ func CompilePatternOption(pattern string, ignoreCase bool) (PatternOption, error
 	return PatternOption{re: re}, nil
 }
 
-// keyDistance is beets' Distance.__getitem__ (distance.py:232-238): the
+// keyDistance is beets' Distance.__getitem__ (distance.py:242-248): the
 // key's summed penalties times its weight, normalized by Max,
 // and 0.0 when that factor is zero.
 func (d *Distance) keyDistance(key string) float64 {
@@ -370,7 +360,7 @@ func (d *Distance) dataSourcePenalty(source string) float64 {
 
 // weight returns key's configured weight and panics when the tunables
 // carry none, which is the KeyError beets raises out of the same lookup
-// (distance.py:167). Treating an unweighted key as weight 0.0 instead
+// (distance.py:168). Treating an unweighted key as weight 0.0 instead
 // would drop it from both the numerator and the denominator without
 // saying so.
 func (d *Distance) weight(key string) float64 {

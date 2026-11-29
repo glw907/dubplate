@@ -87,10 +87,8 @@ func Recommend(tun Tunables, cands []Candidate) Recommendation {
 	return downgrade(tun, cands[0].Dist, rec)
 }
 
-// downgrade applies match.py:304-322's min(rec, max_rec) ladder. The
-// key set against which max_rec is applied is the nonzero view, unioned
-// with every track sub-distance's nonzero keys: a key added at 0.0
-// never downgrades.
+// downgrade applies match.py:304-321's min(rec, max_rec) ladder over the
+// nonzero keys of dist and of every track sub-distance (see [Distance]).
 func downgrade(tun Tunables, dist *Distance, rec Recommendation) Recommendation {
 	capBy := func(d *Distance) {
 		for _, key := range d.nonzeroKeys() {
@@ -107,7 +105,7 @@ func downgrade(tun Tunables, dist *Distance, rec Recommendation) Recommendation 
 }
 
 // ActionFor is _summary_judgment
-// (beets/ui/commands/import_/session.py:365-396).
+// (beets/ui/commands/import_/session.py:365-397).
 //
 // The quiet branch is tested FIRST, so Timid and NoneRecAction are
 // unreachable whenever Quiet is set. tun must have passed

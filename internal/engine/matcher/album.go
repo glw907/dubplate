@@ -8,26 +8,22 @@ import (
 // albumPair is one item matched to one candidate track: the input the
 // album-level tracks, missing_tracks, and unmatched_tracks components
 // read, never produce. Beets' own distance() takes this pairing as
-// item_info_pairs, a caller-supplied list (distance.py:429-432,
-// 528-530); the assignment solve computes it, not the distance.
+// item_info_pairs, a caller-supplied list (distance.py:441-446,
+// 537-539); the assignment solve computes it, not the distance.
 type albumPair struct {
 	Item ItemFields
 	Info *TrackInfo
 }
 
 // distanceForAlbum is the Go port of beets' distance
-// (autotag/distance.py:429-541): the significance of one candidate
+// (autotag/distance.py:441-551): the significance of one candidate
 // release's metadata, and its item-to-track pairing, against a user's
 // existing items.
 //
-// The order of the calls below is beets' own and is load-bearing.
-// Insertion order into Distance fixes the key sequence AddedKeys and
-// GenericPenaltyNames report and the summation order Raw and Max
-// walk, and float addition is not associative, so a
-// reordering both reports a different sequence and sums to a different
-// number. A component that declines to add anything must decline in
-// exactly the place beets declines: firing where beets does not changes
-// the reported sequence even at a zero contribution.
+// The order of the calls below is beets' own, which [Distance] keeps
+// load-bearing. A component that declines to add anything must decline
+// in exactly the place beets declines: firing where beets does not
+// changes the reported key sequence even at a zero contribution.
 //
 // The year component's ratio branches divide by a span ending at
 // evalDate's year.
@@ -64,7 +60,7 @@ func distanceForAlbum(items []ItemFields, info *AlbumInfo, pairs []albumPair, tu
 }
 
 // addAlbumArtist is distance()'s artist component
-// (autotag/distance.py:446-448): skipped entirely on a various-artists
+// (autotag/distance.py:457-459): skipped entirely on a various-artists
 // release, because a VA release has no single artist credit to compare
 // a candidate against.
 func addAlbumArtist(dist *Distance, likelies Likelies, info *AlbumInfo) {
@@ -75,14 +71,14 @@ func addAlbumArtist(dist *Distance, likelies Likelies, info *AlbumInfo) {
 }
 
 // addAlbumTitle is distance()'s album component
-// (autotag/distance.py:450-451): always adds, because an album title is
+// (autotag/distance.py:461-462): always adds, because an album title is
 // never optional the way media, mediums, or country are.
 func addAlbumTitle(dist *Distance, likelies Likelies, info *AlbumInfo) {
 	dist.AddString("album", likelies.Album, info.Album)
 }
 
 // addAlbumMedia is distance()'s media component
-// (autotag/distance.py:454-465): fires only when the candidate names a
+// (autotag/distance.py:465-476): fires only when the candidate names a
 // media type. With preferred patterns, compiled by compileMediaPatterns,
 // it ranks the candidate's media by pattern position (AddPriority);
 // otherwise, when the item set itself agrees on a media type, it grades
@@ -103,7 +99,7 @@ func addAlbumMedia(dist *Distance, preferred []PatternOption, likelies Likelies,
 
 // compileMediaPatterns compiles each preferred pattern as
 // `(\d+x)?(<pat>)`, case-insensitive, matching beets' own
-// `re.compile(rf"(\d+x)?({pat})", re.I)` (distance.py:459); the
+// `re.compile(rf"(\d+x)?({pat})", re.I)` (distance.py:470); the
 // `(\d+x)?` prefix tolerates a leading disc-count marker like "2xCD".
 func compileMediaPatterns(patterns []string) ([]PatternOption, error) {
 	return compilePreferred("preferred.media", `(\d+x)?(%s)`, patterns)
@@ -124,7 +120,7 @@ func compilePreferred(field, format string, patterns []string) ([]PatternOption,
 }
 
 // addAlbumMediums is distance()'s mediums component
-// (autotag/distance.py:467-469): fires only when the item set agrees on
+// (autotag/distance.py:478-480): fires only when the item set agrees on
 // a disc total and the candidate carries its own disc count. AddNumber
 // makes each disc of difference a full weighted unit, not a ratio.
 func addAlbumMediums(dist *Distance, likelies Likelies, info *AlbumInfo) {
@@ -135,7 +131,7 @@ func addAlbumMediums(dist *Distance, likelies Likelies, info *AlbumInfo) {
 }
 
 // addAlbumYear is distance()'s year component
-// (autotag/distance.py:471-493): three branches, tried in order.
+// (autotag/distance.py:482-504): three branches, tried in order.
 //
 //  1. With preferOriginal set and a candidate release year, the
 //     candidate is graded against its own original year (or 1889, the
@@ -183,7 +179,7 @@ func absInt(n int) int {
 }
 
 // addAlbumCountry is distance()'s country component
-// (autotag/distance.py:495-502): with preferred patterns, compiled by
+// (autotag/distance.py:506-513): with preferred patterns, compiled by
 // compileCountryPatterns, and a candidate country, ranks the candidate
 // by pattern position (AddPriority); otherwise, when both the item
 // set's likely country and the candidate's own are set, grades a plain
@@ -198,7 +194,7 @@ func addAlbumCountry(dist *Distance, preferred []PatternOption, likelies Likelie
 
 // compileCountryPatterns compiles each preferred pattern
 // case-insensitive with no `(\d+x)?` wrapper: beets compiles country
-// patterns as a bare `re.compile(pat, re.I)` (distance.py:497).
+// patterns as a bare `re.compile(pat, re.I)` (distance.py:508).
 func compileCountryPatterns(patterns []string) ([]PatternOption, error) {
 	return compilePreferred("preferred.countries", "%s", patterns)
 }
@@ -206,7 +202,7 @@ func compileCountryPatterns(patterns []string) ([]PatternOption, error) {
 // addIfBothSet grades a string distance under key only when both the
 // item set's likely value and the candidate's own are set, the guard
 // beets' label, catalognum, albumdisambig, and fallback country
-// components share (autotag/distance.py:500-518).
+// components share (autotag/distance.py:511-529).
 func addIfBothSet(dist *Distance, key, likely, cand string) {
 	if likely == "" || cand == "" {
 		return
@@ -215,7 +211,7 @@ func addIfBothSet(dist *Distance, key, likely, cand string) {
 }
 
 // addAlbumID is distance()'s album_id component
-// (autotag/distance.py:520-524): fires only when the item set agrees on
+// (autotag/distance.py:531-533): fires only when the item set agrees on
 // a MusicBrainz album ID, and compares it against the candidate's own.
 // The likely ID is the value and the candidate's ID the option,
 // matching beets' own `add_equality("album_id", likelies["mb_albumid"],
@@ -228,7 +224,7 @@ func addAlbumID(dist *Distance, likelies Likelies, info *AlbumInfo) {
 }
 
 // addAlbumTracks is distance()'s tracks component
-// (autotag/distance.py:526-530): per matched pair, the pair's own track
+// (autotag/distance.py:535-539): per matched pair, the pair's own track
 // distance, scored with inclArtist set to va, is folded in two ways:
 // its normalized Distance() is added as one penalty under "tracks", and
 // the full sub-distance is recorded in dist.Tracks so a caller can
@@ -242,7 +238,7 @@ func addAlbumTracks(dist *Distance, tun Tunables, va bool, pairs []albumPair) {
 }
 
 // addAlbumMissingTracks is distance()'s missing_tracks component
-// (autotag/distance.py:532-534): one 1.0 penalty for every candidate
+// (autotag/distance.py:541-543): one 1.0 penalty for every candidate
 // track beyond the matched pairs. It and addAlbumUnmatchedTracks count
 // only, and never contribute contents or an order.
 func addAlbumMissingTracks(dist *Distance, info *AlbumInfo, pairs []albumPair) {
@@ -252,7 +248,7 @@ func addAlbumMissingTracks(dist *Distance, info *AlbumInfo, pairs []albumPair) {
 }
 
 // addAlbumUnmatchedTracks is distance()'s unmatched_tracks component
-// (autotag/distance.py:536-538): one 1.0 penalty for every item beyond
+// (autotag/distance.py:545-547): one 1.0 penalty for every item beyond
 // the matched pairs.
 func addAlbumUnmatchedTracks(dist *Distance, items []ItemFields, pairs []albumPair) {
 	for range max(0, len(items)-len(pairs)) {
@@ -261,7 +257,7 @@ func addAlbumUnmatchedTracks(dist *Distance, items []ItemFields, pairs []albumPa
 }
 
 // addAlbumDataSource is distance()'s data_source component
-// (autotag/distance.py:540). AddDataSource carries its own fire
+// (autotag/distance.py:549). AddDataSource carries its own fire
 // condition inside the accumulator rather than here.
 func addAlbumDataSource(dist *Distance, likelies Likelies, info *AlbumInfo) {
 	dist.AddDataSource(likelies.DataSource, info.DataSource)

@@ -17,7 +17,7 @@ type Candidate struct {
 
 // Candidates accumulates admitted candidates in insertion order under
 // beets' own (data_source, album_id) identity, reproducing tag_album's
-// results dict (autotag/match.py:414, hooks.py:166-168).
+// results dict (autotag/match.py:405-407, hooks.py:116-119).
 //
 // It is a mutable accumulator because the ID stage and the search stage
 // add into the same set, so the duplicate rule and the insertion order
@@ -28,7 +28,7 @@ type Candidates struct {
 }
 
 // identity is beets' Info.identifier: the cross-provider key
-// (data_source, id) (hooks.py:166-168).
+// (data_source, id) (hooks.py:116-119).
 type identity struct {
 	Source  string
 	AlbumID string
@@ -47,7 +47,7 @@ func NewCandidates() *Candidates {
 // beets tests getattr(info, req_tag) is None (match.py:355-359). Go has
 // no None, so every field here is checked against its zero value
 // instead. For va this diverges: beets declares va: bool = False and
-// never None (hooks.py:351,381), so required: [va] filters nothing in
+// never None (hooks.py:302,332), so required: [va] filters nothing in
 // beets and drops every non-VA release here. The three int fields
 // (year, original_year, mediums) diverge the same way wherever beets
 // holds 0 rather than None.
@@ -80,9 +80,8 @@ var requiredFields = map[string]func(*AlbumInfo) bool{
 // the stored value and keeps the earlier insertion position, matching
 // Python's own dict assignment at match.py:378-380. It is reachable
 // only through an empty album id, because gate 2 drops a duplicate with
-// a non-empty one (match.py:350), and it is why order is appended to
-// only when the identity is new: appending on every Add would
-// double-count the position and desynchronize order from byID.
+// a non-empty one (match.py:350). order is appended to only when the
+// identity is new, to keep it in step with byID.
 func (c *Candidates) Add(tun Tunables, items []ItemFields, info *AlbumInfo, evalDate time.Time) (bool, error) {
 	if len(info.Tracks) == 0 { // gate 1: zero-track drop (match.py:345-347)
 		return false, nil
@@ -112,10 +111,8 @@ func (c *Candidates) Add(tun Tunables, items []ItemFields, info *AlbumInfo, eval
 		return false, err
 	}
 
-	// gate 5: match.ignored reads the NONZERO view. beets
-	// iterates Distance.items(), which omits zero-weighted penalties
-	// (distance.py:190-205, 240-241); AddedKeys and PerKey are the
-	// other view.
+	// gate 5: match.ignored reads the nonzero view of [Distance]
+	// (match.py:370, distance.py:191-206, 250-251).
 	nonzero := dist.nonzeroKeys()
 	for _, name := range tun.Ignored {
 		if slices.Contains(nonzero, name) {

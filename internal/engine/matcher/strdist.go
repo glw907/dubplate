@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// StringDist is beets' string_dist (autotag/distance.py:64-119): an edit
+// StringDist is beets' string_dist (autotag/distance.py:65-120): an edit
 // distance normalized by string length, discounted for the parts of a
 // title that carry little identifying weight.
 //
@@ -14,7 +14,7 @@ import (
 // strings.
 //
 // The pipeline runs lowercase, article rotation, SD_REPLACE, then the
-// pattern loop, in that order (distance.py:75-119), and the order is
+// pattern loop, in that order (distance.py:75-120), and the order is
 // load-bearing at every step. sdStrip lowercases a second time, and says
 // why.
 //
@@ -50,7 +50,7 @@ func StringDist(tun Tunables, str1, str2 string) float64 {
 	return baseDist + penalty
 }
 
-// stringDistBasic is _string_dist_basic (distance.py:47-61): the edit
+// stringDistBasic is _string_dist_basic (distance.py:48-62): the edit
 // distance between two strings reduced to their ASCII alphanumerics,
 // normalized by the longer of the two.
 //
@@ -120,7 +120,7 @@ func sdStrip(translit func(rune) (string, bool), s string) string {
 }
 
 // transliterate reproduces `unidecode(s)`'s default errors="ignore"
-// behavior (autotag/distance.py:9,55-56) through lookup: every rune maps
+// behavior (autotag/distance.py:9,56-57) through lookup: every rune maps
 // to its ASCII approximation, and a rune with no mapping contributes
 // nothing. A nil lookup panics, because a Tunables that skipped
 // [Tunables.Validate] is a wiring defect, never a condition to degrade
@@ -140,7 +140,7 @@ func transliterate(lookup func(rune) (string, bool), s string) string {
 
 // rotateEndWords moves a trailing ", the", ", a", or ", an" to the
 // front of s, so that "something, the" scores equal to "the something"
-// (distance.py:80-84).
+// (distance.py:81-85).
 //
 // The three words are tried in sdEndWords order and each rotation
 // feeds the next, so "harbour, a, the" rotates twice.
@@ -153,7 +153,7 @@ func rotateEndWords(s string) string {
 	return s
 }
 
-// applySDReplace applies SD_REPLACE (distance.py:45, 87-89), whose one
+// applySDReplace applies SD_REPLACE (distance.py:45, 88-90), whose one
 // entry substitutes "and" for every "&". The pattern holds no regular
 // expression metacharacter, so a literal replacement is exact.
 func applySDReplace(s string) string {
@@ -216,7 +216,7 @@ var (
 // ASCII letters ("©" to "(c)", "™" to "(tm)").
 const sdFeaturingPattern = `[\[\(](?:featuring|feat|ft)[\. :].+|(^|[^\pL\pN_])(?:featuring|feat|ft)[\. :].+`
 
-// beetsSDPatterns is SD_PATTERNS (autotag/distance.py:36-42), beets'
+// beetsSDPatterns is SD_PATTERNS (autotag/distance.py:36-43), beets'
 // six shipped discounts in their fixed order, held to beets' literals
 // one for one except the featuring row, which is sdFeaturingPattern's
 // translation.
@@ -234,7 +234,7 @@ var beetsSDPatterns = []sdPattern{
 // same as charging a parenthetical at full weight once a later pattern
 // fires: a full-weight discount still shifts str1, str2 and base_dist
 // for the rest of the loop where a removed pattern does not
-// (beets/autotag/distance.py:98-120). It is the corrected behavior for
+// (beets/autotag/distance.py:98-118). It is the corrected behavior for
 // beets' remix-parenthetical defect (#5868), selected when
 // [Compat.RemixParenthetical] is false.
 var sdPatternsNoBracketDiscount = []sdPattern{

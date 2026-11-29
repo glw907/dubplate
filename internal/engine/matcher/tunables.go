@@ -29,8 +29,8 @@ var errInvalidTunable = errors.New("invalid tunable")
 // match-time key absent here moves no verdict.
 //
 // Four fields are operator-facing: StrongRecThresh, MediumRecThresh,
-// RecGapThresh, and SearchLimit. None is registered as a config key
-// yet, and this package imports nothing from internal/config.
+// RecGapThresh, and SearchLimit, the ones an operator may reasonably
+// change. This package imports nothing from internal/config.
 type Tunables struct {
 	// StrongRecThresh is the distance below which a match earns a
 	// "strong" recommendation. The comparison is strict "<"
@@ -156,10 +156,6 @@ type Tunables struct {
 	// (config_default.yaml:107). It moves no distance, because the
 	// album artist component is skipped entirely when AlbumInfo.VA
 	// (addAlbumArtist). It does move AlbumInfo.Artist.
-	//
-	// musicbrainz.aliases_as_credits is absent: it selects only which
-	// object supplies artist_credit (musicbrainz.py:331-333), and
-	// AlbumInfo carries no artist_credit.
 	VAName string
 
 	// Compat selects which ledgered beets defects scoring reproduces.

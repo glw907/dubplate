@@ -1,7 +1,7 @@
 package matcher
 
-// Likelies is beets' get_most_common_tags's first return value
-// (util/__init__.py:810-846), typed with the thirteen album-level
+// Likelies is beets' Likelies, the result of get_most_common_tags
+// (util/__init__.py:814-842), typed with the thirteen album-level
 // [ItemFields] fields. Each field holds the plurality value across
 // items, with ties broken by first-seen insertion order, which is item
 // order.
@@ -21,8 +21,11 @@ type Likelies struct {
 	DataSource    string
 }
 
-// Consensus is get_most_common_tags's second return value: for each
-// [Likelies] field, whether every item agreed on it.
+// Consensus reports, for each [Likelies] field, whether every item
+// agreed on it. beets 2.14.1 has no such per-field record: its
+// get_most_common_tags returns only the Likelies, and the one
+// agreement it checks, on mb_albumid, lives in Source.from_items
+// (autotag/source.py:43).
 type Consensus struct {
 	Artist        bool
 	Album         bool
@@ -40,22 +43,13 @@ type Consensus struct {
 }
 
 // MostCommonTags is beets' get_most_common_tags (util/__init__.py:
-// 810-846): the plurality value of each of the thirteen album-level
+// 814-842): the plurality value of each of the thirteen album-level
 // fields across items, in beets' own field order, plus whether every
 // item agreed on each. An albumartist consensus, non-empty, overrides
-// the returned Likelies.Artist (util/__init__.py:843-844).
+// the returned Likelies.Artist (util/__init__.py:839-840).
 //
-// distance() itself discards its own copy of consensus
-// (`likelies, _ = get_most_common_tags(items)`, distance.py:442). The
-// autotag and musicbrainz packages read it to decide which search
-// criteria and ID fields every item agrees on.
-//
-// Python's get_most_common_tags filters falsy items before counting
-// (util/__init__.py:838, `values = [item.get(field) for item in items
-// if item]`) because a beets Item object can itself evaluate false.
-// ItemFields is a Go struct value, never nil and never falsy, so
-// every item in items is counted here; the filter has no Go analogue
-// to reproduce, and consensus's denominator is simply len(items).
+// Every item in items counts toward both the plurality and the
+// agreement test.
 func MostCommonTags(items []ItemFields) (Likelies, Consensus) {
 	var c Consensus
 	likelies := Likelies{
@@ -93,14 +87,13 @@ func likely[T comparable](items []ItemFields, agreed *bool, get func(ItemFields)
 	return value
 }
 
-// plurality is Counter.most_common(1)[0] (util/__init__.py:799-807):
+// plurality is Counter.most_common(1)[0] (util/__init__.py:803-811):
 // the most common value in values and its count. Ties break by the
 // value's first-seen index, as Counter's insertion order does, rather
 // than by Go's randomized map order: order records each distinct
-// value's first appearance, and
-// the strict ">" below leaves the earliest of a tied pair in place. An
-// empty values returns T's zero value and a count of zero, reachable
-// only when items itself is empty.
+// value's first appearance, and the strict ">" below leaves the
+// earliest of a tied pair in place. An empty values returns T's zero
+// value and a count of zero, reachable only when items itself is empty.
 func plurality[T comparable](values []T) (T, int) {
 	counts := make(map[T]int, len(values))
 	var order []T
