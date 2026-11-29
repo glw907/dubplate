@@ -13,13 +13,13 @@ Once the first read has settled, every change of status moves focus to
 the heading (W7.16): the control that started the change has just
 unmounted, and focus left on `body` tells a screen-reader user nothing.
 
-The page reads its list on mount, not in a `+page.ts` load. A load that
+The shell reads the list on mount, not in a `+page.ts` load. A load that
 throws on a later refresh would swap the list and any unsaved drafts for
 the error page, and a load leaves no visible `loading` state to mark
 busy. Hover preloading therefore fetches the page's code and no data.
 -->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import { resolve } from '$app/paths';
   import type { AdminList, AdminPageStatus } from '#lib/admin/admin-list.svelte.js';
   import Alert from './Alert.svelte';
@@ -37,6 +37,10 @@ busy. Hover preloading therefore fetches the page's code and no data.
   let { title, list, children }: Props = $props();
 
   let heading = $state<HTMLElement | null>(null);
+
+  onMount(() => {
+    void list.load();
+  });
 
   const headingText = $derived(
     list.status === 'refused' ? TITLES.notFound : list.status === 'signedOut' ? TITLES.signedOut : title

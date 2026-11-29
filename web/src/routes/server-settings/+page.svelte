@@ -15,7 +15,7 @@ sign-in keeps the edit in its field and offers a sign-in link that opens
 in a new tab, so the edit survives in this one, and a control to retry it.
 -->
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { tick } from 'svelte';
   import { listSettings, resetSetting, setSetting, type Setting, type SettingWrite } from '#lib/api/v1.js';
   import type { Failure, Result } from '#lib/api/request.js';
   import { createAdminList } from '#lib/admin/admin-list.svelte.js';
@@ -51,10 +51,6 @@ in a new tab, so the edit survives in this one, and a control to retry it.
   let refusedKey = $state<string | null>(null);
 
   const list = createAdminList(listSettings, takeDrafts);
-
-  onMount(() => {
-    void list.load();
-  });
 
   /** A key the store holds and the environment file does not set: a field to edit. */
   function isEditable(setting: Setting): boolean {
@@ -97,10 +93,6 @@ in a new tab, so the edit survives in this one, and a control to retry it.
       : failureText(failure);
   }
 
-  function applyText(apply: Setting['apply']): string {
-    return SETTING_APPLY[apply];
-  }
-
   async function writeSetting(
     key: string,
     call: () => Promise<Result<SettingWrite>>,
@@ -110,7 +102,7 @@ in a new tab, so the edit survives in this one, and a control to retry it.
     refusedKey = null;
     await list.write({
       call,
-      done: (written) => done(key, applyText(written.apply)),
+      done: (written) => done(key, SETTING_APPLY[written.apply]),
       again,
       wording: refusalWording,
       // The alert sits above the list, far from the field a long page
@@ -151,7 +143,7 @@ in a new tab, so the edit survives in this one, and a control to retry it.
    */
   function applyLine(setting: Setting): string {
     if (setting.apply === 'restart' && setting.value !== undefined && setting.source !== 'default') return nextStartLine(setting.value);
-    return applyText(setting.apply);
+    return SETTING_APPLY[setting.apply];
   }
 
   // `SETTING_SOURCES` has no line for `environment`, which never reaches an editable row.

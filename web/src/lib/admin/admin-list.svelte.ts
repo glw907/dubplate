@@ -6,7 +6,7 @@
  */
 import type { Failure, Result } from '#lib/api/request.js';
 import { clearAnnouncements, announce } from '#lib/announcer.svelte.js';
-import { announceFeedback, failureFeedback, failureText, isSignedOut, needsReauthentication, type Feedback } from '#lib/feedback.js';
+import { announceFeedback, failureFeedback, isSignedOut, needsReauthentication, type Feedback } from '#lib/feedback.js';
 import { LIST_REFRESH_FAILED } from '#lib/copy/deck.js';
 
 /**
@@ -86,9 +86,10 @@ export function createAdminList<T>(
     } else if (isSignedOut(result)) {
       status = 'signedOut';
     } else {
-      unreachableMessage = failureText(result);
+      const feedback = failureFeedback(result);
+      unreachableMessage = feedback.text;
       status = 'unreachable';
-      announce(unreachableMessage, 'assertive');
+      announceFeedback(feedback);
     }
   }
 

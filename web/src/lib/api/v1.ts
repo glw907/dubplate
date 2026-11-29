@@ -4,7 +4,7 @@
  * decoded at this boundary into camelCase types, element by element, so
  * a page never reads a wire name or an unchecked cast.
  */
-import { isRecord, post, type Result } from './request.js';
+import { isRecord, oneOf, post, type Result } from './request.js';
 
 /** One member as `list_members` and `add_member` answer it. */
 export interface Member {
@@ -52,10 +52,6 @@ export interface SettingWrite {
   key: string;
   apply: SettingApply;
   source: SettingSource;
-}
-
-function oneOf<T extends string>(set: readonly T[], value: unknown): value is T {
-  return typeof value === 'string' && (set as readonly string[]).includes(value);
 }
 
 function memberOf(value: unknown): Member | undefined {

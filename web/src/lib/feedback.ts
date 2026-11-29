@@ -57,7 +57,7 @@ function lineFor(table: Readonly<Record<string, string>>, key: string): string |
 }
 
 /** The deck line for an auth answer, with the admin named when an `unknown` answer carries one. */
-export function outcomeText(answer: AuthAnswer): string {
+function outcomeText(answer: AuthAnswer): string {
   return answer.outcome === 'unknown' ? unknownAddressLine(answer.adminContact) : AUTH_OUTCOMES[answer.outcome];
 }
 

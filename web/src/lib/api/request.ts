@@ -51,6 +51,11 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Whether `value` is one of the strings in the closed list `set`. */
+export function oneOf<T extends string>(set: readonly T[], value: unknown): value is T {
+  return typeof value === 'string' && (set as readonly string[]).includes(value);
+}
+
 function refusalOf(body: Record<string, unknown> | null): { code: string; detail: string } | null {
   const error = body?.error;
   if (!isRecord(error) || typeof error.code !== 'string') return null;

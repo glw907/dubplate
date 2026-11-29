@@ -3,7 +3,7 @@
  * Each answers `{ outcome }` at every status, so an outcome outside the
  * handlers' closed set reads as `failed`, the same as a body with none.
  */
-import { post, type Result } from './request.js';
+import { isRecord, oneOf, post, type Result } from './request.js';
 
 const AUTH_OUTCOME_LIST = [
   'sent',
@@ -34,18 +34,14 @@ export interface AuthAnswer {
   adminContact: AdminContact | null;
 }
 
-function isAuthOutcome(value: unknown): value is AuthOutcome {
-  return typeof value === 'string' && (AUTH_OUTCOME_LIST as readonly string[]).includes(value);
-}
-
 function adminContactOf(value: unknown): AdminContact | null {
-  if (typeof value !== 'object' || value === null) return null;
-  const { display_name: displayName, address } = value as Record<string, unknown>;
+  if (!isRecord(value)) return null;
+  const { display_name: displayName, address } = value;
   return typeof displayName === 'string' && typeof address === 'string' ? { displayName, address } : null;
 }
 
 function answerOf(body: Record<string, unknown>): AuthAnswer | undefined {
-  if (!isAuthOutcome(body.outcome)) return undefined;
+  if (!oneOf(AUTH_OUTCOME_LIST, body.outcome)) return undefined;
   return { outcome: body.outcome, adminContact: adminContactOf(body.admin_contact) };
 }
 

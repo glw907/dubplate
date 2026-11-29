@@ -16,7 +16,7 @@ this one, and a control to retry it. A refusal that names an add field
 marks that field and moves focus to it.
 -->
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { tick } from 'svelte';
   import { resolve } from '$app/paths';
   import { addMember, demoteMember, listMembers, removeMember, type Member } from '#lib/api/v1.js';
   import type { Failure } from '#lib/api/request.js';
@@ -73,6 +73,8 @@ marks that field and moves focus to it.
     username: 'username-hint'
   };
 
+  const NONE_INVALID: Readonly<Record<Field, boolean>> = { address: false, displayName: false, username: false };
+
   const OUTCOME_ID = 'member-outcome';
   const OUTCOME_TEXT_ID = 'member-outcome-text';
   const MEMBER_COUNT_ID = 'member-count';
@@ -89,15 +91,11 @@ marks that field and moves focus to it.
   let erroredField = $state<Field | null>(null);
   // Each field's `:user-invalid` state, which the browser sets once the
   // admin has touched it, so the field says what its red border shows.
-  let userInvalid = $state<Record<Field, boolean>>({ address: false, displayName: false, username: false });
+  let userInvalid = $state<Record<Field, boolean>>({ ...NONE_INVALID });
 
   let pending = $state.raw<{ change: MemberChange; member: Member } | null>(null);
   // The control that opened the confirm step, which gets focus back when it closes.
   let opener: HTMLElement | null = null;
-
-  onMount(() => {
-    void list.load();
-  });
 
   function invalid(field: Field): boolean {
     return erroredField === field || userInvalid[field];
@@ -140,7 +138,7 @@ marks that field and moves focus to it.
         // required fields drop `:user-invalid` instead of showing
         // invalid the moment they go back to empty.
         addMemberForm?.reset();
-        userInvalid = { address: false, displayName: false, username: false };
+        userInvalid = { ...NONE_INVALID };
         // Focus returns to the address field rather than staying on the
         // button the reset just cleared.
         await tick();

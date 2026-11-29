@@ -29,6 +29,7 @@ import type { Browser, BrowserContext, Cookie, Page, Response as PlaywrightRespo
 import { decodePNG, pixelHex, pixelRGBA } from './png.ts';
 import {
   ADD_MEMBER_LABELS,
+  ADD_MEMBER_SUBMIT,
   API_DETAILS,
   API_REFUSALS,
   AUTH_OUTCOMES,
@@ -3698,17 +3699,9 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
       addressHint.text === API_DETAILS.invalid_address &&
       blurredDescribedBy.split(' ').includes('add-address-hint');
 
-    const bodies: string[] = [];
-    visit.page.on('request', (req) => {
-      if (req.method() === 'POST' && new URL(req.url()).pathname.endsWith('/api/v1/add_member')) {
-        bodies.push(req.postData() ?? '');
-      }
-    });
+    const bodies = apiWrites(visit.page, 'add_member');
 
-    await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(NEW_MEMBER_ADDRESS);
-    await visit.page.getByLabel(ADD_MEMBER_LABELS.displayName, { exact: true }).fill('New Member');
-    await visit.page.getByLabel(ADD_MEMBER_LABELS.username, { exact: true }).fill('newmember1');
-    await visit.page.getByRole('button', { name: 'Add member', exact: true }).click();
+    await submitAddForm(visit.page, NEW_MEMBER_ADDRESS, 'New Member', 'newmember1');
     await visit.page
       .locator('#member-outcome')
       .filter({ hasText: addedMemberLine('New Member') })
@@ -3732,10 +3725,7 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
     // rather than leaving it on the button the reset just cleared.
     const focusedAfterAdd = await visit.page.evaluate(() => document.activeElement?.id ?? null);
 
-    await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(NEW_MEMBER_ADDRESS);
-    await visit.page.getByLabel(ADD_MEMBER_LABELS.displayName, { exact: true }).fill('New Member');
-    await visit.page.getByLabel(ADD_MEMBER_LABELS.username, { exact: true }).fill('newmember2');
-    await visit.page.getByRole('button', { name: 'Add member', exact: true }).click();
+    await submitAddForm(visit.page, NEW_MEMBER_ADDRESS, 'New Member', 'newmember2');
     await visit.page
       .locator('#member-outcome')
       .filter({ hasText: API_DETAILS.duplicate_address })
@@ -3755,10 +3745,7 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
     // W5's field-specific marks reach the username field too,
     // not only address, and that typing clears the mark.
     const thirdAddress = 'third-member@example.test';
-    await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(thirdAddress);
-    await visit.page.getByLabel(ADD_MEMBER_LABELS.displayName, { exact: true }).fill('Third Member');
-    await visit.page.getByLabel(ADD_MEMBER_LABELS.username, { exact: true }).fill('newmember1');
-    await visit.page.getByRole('button', { name: 'Add member', exact: true }).click();
+    await submitAddForm(visit.page, thirdAddress, 'Third Member', 'newmember1');
     await visit.page
       .locator('#member-outcome')
       .filter({ hasText: API_DETAILS.duplicate_username })
@@ -4119,9 +4106,7 @@ async function rulingFourRow(browser: Browser, endpoints: Endpoints, session: Co
   const id = 'header/ruling-4';
   const context = await browser.newContext();
   try {
-    await context.addCookies([session]);
-    const { visit } = await open(context, new URL('members', endpoints.base).href, 'load');
-    await settledAdminPage(visit.page, TITLES.members);
+    const visit = await openMembers(context, endpoints, session);
 
     const measured = await visit.page.evaluate(() => {
       const header = document.querySelector('.site-header');
@@ -4194,9 +4179,7 @@ async function layoutContentMeasureRow(browser: Browser, endpoints: Endpoints, s
   for (const width of widths) {
     const context = await browser.newContext({ viewport: { width, height: 900 } });
     try {
-      await context.addCookies([session]);
-      const { visit } = await open(context, new URL('members', endpoints.base).href, 'load');
-      await settledAdminPage(visit.page, TITLES.members);
+      const visit = await openMembers(context, endpoints, session);
 
       const measured = await visit.page.evaluate(() => {
         const headerRow = document.querySelector('.site-header > div');
@@ -4259,9 +4242,7 @@ async function headerWordmarkClearanceRow(browser: Browser, endpoints: Endpoints
     for (const scheme of schemes) {
       const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme });
       try {
-        await context.addCookies([session]);
-        const { visit } = await open(context, new URL('members', endpoints.base).href, 'load');
-        await settledAdminPage(visit.page, TITLES.members);
+        const visit = await openMembers(context, endpoints, session);
         const gap = await visit.page.evaluate(() => {
           const wordmark = document.querySelector('.site-header .navbar-start .display');
           const signOut = document.querySelector('.site-header .navbar-end button');
@@ -4286,8 +4267,7 @@ async function headerWordmarkClearanceRow(browser: Browser, endpoints: Endpoints
  * load has settled.
  */
 async function settledAdminPage(page: Page, title: string): Promise<void> {
-  await page.getByRole('heading', { level: 1, name: title, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
-  await page.locator('main:not([aria-busy])').waitFor({ timeout: BOOT_TIMEOUT_MS });
+  await page.locator('main:not([aria-busy])').getByRole('heading', { level: 1, name: title, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
 }
 
 /** Opens the members page under `session` and waits for its list to load. */
@@ -4319,10 +4299,7 @@ async function membersInheritedOutcomeRow(browser: Browser, endpoints: Endpoints
     const visit = await openMembers(context, endpoints, session);
     // The fulfilled 400 is a deliberate refusal.
     visit.expectsAuthErrorStatus = true;
-    await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill('inherited@example.test');
-    await visit.page.getByLabel(ADD_MEMBER_LABELS.displayName, { exact: true }).fill('Inherited');
-    await visit.page.getByLabel(ADD_MEMBER_LABELS.username, { exact: true }).fill('inherited');
-    await visit.page.getByRole('button', { name: 'Add member', exact: true }).click();
+    await submitAddForm(visit.page, 'inherited@example.test', 'Inherited', 'inherited');
     const appeared = await visit.page
       .locator('#member-outcome')
       .waitFor({ timeout: BOOT_TIMEOUT_MS })
@@ -4354,7 +4331,7 @@ async function submitAddForm(page: Page, address: string, name: string, username
   await page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(address);
   await page.getByLabel(ADD_MEMBER_LABELS.displayName, { exact: true }).fill(name);
   await page.getByLabel(ADD_MEMBER_LABELS.username, { exact: true }).fill(username);
-  await page.getByRole('button', { name: 'Add member', exact: true }).click();
+  await page.getByRole('button', { name: ADD_MEMBER_SUBMIT, exact: true }).click();
 }
 
 /** The roster row naming `address`. */
@@ -5961,10 +5938,7 @@ const CAPTURE_STATES: CaptureState[] = [
       await visit.page.goto(new URL('members', endpoints.base).href);
       await settledAdminPage(visit.page, TITLES.members);
       const address = captureAddress('added');
-      await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(address);
-      await visit.page.getByLabel(ADD_MEMBER_LABELS.displayName, { exact: true }).fill('Capture Member');
-      await visit.page.getByLabel(ADD_MEMBER_LABELS.username, { exact: true }).fill(captureUsername('added'));
-      await visit.page.getByRole('button', { name: 'Add member', exact: true }).click();
+      await submitAddForm(visit.page, address, 'Capture Member', captureUsername('added'));
       const outcomeEl = visit.page.locator('#member-outcome').filter({ hasText: addedMemberLine('Capture Member') });
       let ok = true;
       try {
@@ -5996,10 +5970,7 @@ const CAPTURE_STATES: CaptureState[] = [
       // `duplicate_address` regardless.
       const username = captureUsername('dup');
       const submit = async () => {
-        await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(address);
-        await visit.page.getByLabel(ADD_MEMBER_LABELS.displayName, { exact: true }).fill('Capture Member');
-        await visit.page.getByLabel(ADD_MEMBER_LABELS.username, { exact: true }).fill(username);
-        await visit.page.getByRole('button', { name: 'Add member', exact: true }).click();
+        await submitAddForm(visit.page, address, 'Capture Member', username);
       };
       await submit();
       try {

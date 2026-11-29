@@ -27,8 +27,7 @@ live region.
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
   import { signOut as endSession } from '#lib/api/auth.js';
-  import { announce } from '#lib/announcer.svelte.js';
-  import { failureText } from '#lib/feedback.js';
+  import { announceFeedback, failureFeedback } from '#lib/feedback.js';
   import { createThemeToggle } from '#lib/theme.svelte.js';
   import { SIGN_OUT_CONTROL, THEME_TOGGLE_LABEL } from '#lib/copy/deck.js';
 
@@ -47,7 +46,7 @@ live region.
         await goto(resolve('login'), { state: { signedOut: true } });
         return;
       }
-      announce(failureText(result), 'assertive');
+      announceFeedback(failureFeedback(result));
     } finally {
       signingOut = false;
     }
