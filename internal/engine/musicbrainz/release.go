@@ -181,6 +181,9 @@ func (rel *Release) validate() error {
 		if r.TargetType == "" {
 			return fmt.Errorf("musicbrainz: relation %d has empty target-type: %w", i, errMalformed)
 		}
+		if isTranslSource(r) && r.Release == nil {
+			return fmt.Errorf("musicbrainz: relation %d is a backward transl-tracklisting relation with no release target: %w", i, errMalformed)
+		}
 	}
 
 	if len(rel.ArtistCredit) == 0 {
@@ -195,12 +198,6 @@ func (rel *Release) validate() error {
 					m.Position, tr.Position, errMalformed,
 				)
 			}
-		}
-	}
-
-	for i, r := range rel.Relations {
-		if isTranslSource(r) && r.Release == nil {
-			return fmt.Errorf("musicbrainz: relation %d is a backward transl-tracklisting relation with no release target: %w", i, errMalformed)
 		}
 	}
 

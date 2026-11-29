@@ -271,11 +271,7 @@ func (c *Client) SearchReleaseIDs(ctx context.Context, s AlbumSearch) ([]string,
 // one escapes, so MergePseudoRelease's aliasing of the pseudo value's
 // slices has no second retaining reader.
 func (c *Client) AlbumForID(ctx context.Context, mbid string, tun matcher.Tunables) (*matcher.AlbumInfo, error) {
-	rel, err := c.release(ctx, mbid)
-	if err != nil {
-		return nil, err
-	}
-	info, err := TranslateAlbum(rel, tun)
+	rel, info, err := c.albumInfo(ctx, mbid, tun)
 	if err != nil {
 		return nil, err
 	}
@@ -288,15 +284,24 @@ func (c *Client) AlbumForID(ctx context.Context, mbid string, tun matcher.Tunabl
 		return info, nil
 	}
 
-	actualRel, err := c.release(ctx, targetID)
+	_, actualInfo, err := c.albumInfo(ctx, targetID, tun)
 	if err != nil {
 		return nil, fmt.Errorf("musicbrainz: fetching pseudo-release %s's actual release %s: %w", rel.ID, targetID, err)
 	}
-	actualInfo, err := TranslateAlbum(actualRel, tun)
-	if err != nil {
-		return nil, err
-	}
 	return MergePseudoRelease(info, actualInfo), nil
+}
+
+// albumInfo fetches one release and translates it.
+func (c *Client) albumInfo(ctx context.Context, mbid string, tun matcher.Tunables) (*Release, *matcher.AlbumInfo, error) {
+	rel, err := c.release(ctx, mbid)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := TranslateAlbum(rel, tun)
+	if err != nil {
+		return nil, nil, err
+	}
+	return rel, info, nil
 }
 
 // doWithRetry issues one GET at requestURL, retrying as beets' own
@@ -373,9 +378,6 @@ func readBody(resp *http.Response) ([]byte, error) {
 // bounded monotone schedule, so the date form degrades to a correct
 // wait rather than to no wait at all.
 func retryWait(retryAfter string, attempt int) time.Duration {
-	if retryAfter == "" {
-		return backoff(attempt)
-	}
 	seconds, err := strconv.Atoi(strings.TrimSpace(retryAfter))
 	if err != nil || seconds < 0 {
 		return backoff(attempt)
