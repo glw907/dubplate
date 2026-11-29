@@ -53,11 +53,10 @@ func newWriteStore(t *testing.T) string {
 // at cleanup.
 func openWriteHandle(t *testing.T, path string, busy time.Duration) *Handle {
 	t.Helper()
-	h, err := openHandle(path, busy)
+	h, err := openHandle(leaf{dbPath: path}, testVersion, busy)
 	if err != nil {
 		t.Fatalf("openHandle: %v", err)
 	}
-	h.version = testVersion
 	t.Cleanup(func() { _ = h.Close() })
 	return h
 }

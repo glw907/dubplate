@@ -45,12 +45,13 @@ type Handle struct {
 	// path is the database file, named in errors a caller reports.
 	path string
 
-	// version is the binary's highest migration. The write method
+	// version is the binary's highest migration. [Handle.Update]
 	// refuses a store whose user_version differs from it.
 	version int
 
 	// lock is the store lock a mode's open holds for the handle's
-	// life, or nil for a handle opened on a bare file.
+	// life, or nil for a handle that holds none, such as
+	// [RestoreSession.OpenRead]'s.
 	lock *storeLock
 
 	// busyTimeout is the busy timeout the handle opened with, which
@@ -59,30 +60,30 @@ type Handle struct {
 
 	// leaf names the paths of the leaf a mode's open found the store
 	// in: every lease, stage, and backup reference taken through the
-	// handle lives there. It is the zero leaf for a handle opened on a
-	// bare file.
+	// handle lives there.
 	leaf leaf
 }
 
-// openHandle opens dbPath's write pool (capped at one connection) and
-// read pool. busyTimeout is the caller's threshold: the store reads no
-// environment. Every per-connection setting rides the DSN, because
-// database/sql opens connections at will; nothing here issues a PRAGMA
-// statement after open.
-func openHandle(dbPath string, busyTimeout time.Duration) (*Handle, error) {
-	write, err := sql.Open(sqliteDriverName, writeDSN(dbPath, busyTimeout))
+// openHandle opens the write pool (capped at one connection) and read
+// pool of l's database, against the binary's version. busyTimeout is
+// the caller's threshold: the store reads no environment. Every
+// per-connection setting rides the DSN, because database/sql opens
+// connections at will; nothing here issues a PRAGMA statement after
+// open. The handle holds no store lock until its caller sets one.
+func openHandle(l leaf, version int, busyTimeout time.Duration) (*Handle, error) {
+	write, err := sql.Open(sqliteDriverName, writeDSN(l.dbPath, busyTimeout))
 	if err != nil {
 		return nil, fmt.Errorf("open write pool: %w", err)
 	}
 	write.SetMaxOpenConns(1)
 
-	read, err := sql.Open(sqliteDriverName, readDSN(dbPath, busyTimeout))
+	read, err := sql.Open(sqliteDriverName, readDSN(l.dbPath, busyTimeout))
 	if err != nil {
 		_ = write.Close()
 		return nil, fmt.Errorf("open read pool: %w", err)
 	}
 
-	return &Handle{write: write, read: read, path: dbPath, busyTimeout: busyTimeout}, nil
+	return &Handle{write: write, read: read, path: l.dbPath, version: version, busyTimeout: busyTimeout, leaf: l}, nil
 }
 
 // Close closes h's write and read pools, then releases the store lock,

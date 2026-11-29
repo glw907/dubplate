@@ -173,13 +173,11 @@ func OpenWrite(ctx context.Context, stateDir string, busyTimeout time.Duration) 
 	if err != nil {
 		return nil, errors.Join(err, lock.release())
 	}
-	h, err := openHandle(l.dbPath, busyTimeout)
+	h, err := openHandle(l, len(files), busyTimeout)
 	if err != nil {
 		return nil, errors.Join(err, lock.release())
 	}
-	h.version = len(files)
 	h.lock = lock
-	h.leaf = l
 	return h, nil
 }
 
@@ -299,13 +297,7 @@ func openShared(ctx context.Context, l leaf, files []migration, opts ServeOption
 	case c.version > head:
 		return nil, newerStore(l, c.version, head)
 	}
-	h, err := openHandle(l.dbPath, opts.BusyTimeout)
-	if err != nil {
-		return nil, err
-	}
-	h.version = head
-	h.leaf = l
-	return h, nil
+	return openHandle(l, head, opts.BusyTimeout)
 }
 
 // settle is serve mode's work under the exclusive lock. It re-reads
@@ -348,7 +340,7 @@ func settle(ctx context.Context, l leaf, files []migration, opts ServeOptions) (
 		}
 	}
 
-	h, err := openHandle(l.dbPath, opts.BusyTimeout)
+	h, err := openHandle(l, head, opts.BusyTimeout)
 	if err != nil {
 		return err
 	}
@@ -359,8 +351,6 @@ func settle(ctx context.Context, l leaf, files []migration, opts ServeOptions) (
 	if rec == nil {
 		return nil
 	}
-	h.version = head
-	h.leaf = l
 	return finishRestore(ctx, l, h, *rec, opts.Reconcile)
 }
 

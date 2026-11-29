@@ -32,7 +32,7 @@ func TestInspectChildWrite(t *testing.T) {
 		return
 	}
 	l := newLeaf(os.Getenv(childStateDirEnv))
-	h, err := openHandle(l.dbPath, openBusy)
+	h, err := openHandle(l, 0, openBusy)
 	if err != nil {
 		t.Fatalf("child open: %v", err)
 	}

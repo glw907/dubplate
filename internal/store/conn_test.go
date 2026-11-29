@@ -66,7 +66,7 @@ func TestConnectionClassSettings(t *testing.T) {
 	const busy = 300 * time.Millisecond
 
 	t.Run("write pool", func(t *testing.T) {
-		h, err := openHandle(path, busy)
+		h, err := openHandle(leaf{dbPath: path}, 0, busy)
 		if err != nil {
 			t.Fatalf("openHandle: %v", err)
 		}
@@ -80,7 +80,7 @@ func TestConnectionClassSettings(t *testing.T) {
 	})
 
 	t.Run("read pool", func(t *testing.T) {
-		h, err := openHandle(path, busy)
+		h, err := openHandle(leaf{dbPath: path}, 0, busy)
 		if err != nil {
 			t.Fatalf("openHandle: %v", err)
 		}
@@ -257,7 +257,7 @@ func TestReadPoolRefusesWrite(t *testing.T) {
 	precreateFile(t, path)
 	const busy = 300 * time.Millisecond
 
-	h, err := openHandle(path, busy)
+	h, err := openHandle(leaf{dbPath: path}, 0, busy)
 	if err != nil {
 		t.Fatalf("openHandle: %v", err)
 	}

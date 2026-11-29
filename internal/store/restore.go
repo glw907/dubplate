@@ -524,13 +524,7 @@ func (s *RestoreSession) OpenRead(ctx context.Context) (*Handle, error) {
 	case c.version != head:
 		return nil, refusal(StateRefused, "restored store %s at version %d, binary at version %d: only serve opens it", s.leaf.dbPath, c.version, head)
 	}
-	h, err := openHandle(s.leaf.dbPath, s.busyTimeout)
-	if err != nil {
-		return nil, err
-	}
-	h.version = head
-	h.leaf = s.leaf
-	return h, nil
+	return openHandle(s.leaf, head, s.busyTimeout)
 }
 
 // WriteBackupRef records the restored snapshot as the leaf's backup

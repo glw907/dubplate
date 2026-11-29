@@ -80,7 +80,7 @@ func newMigrateStore(t *testing.T) (leaf, *Handle) {
 	if err := preCreate(l.dbPath); err != nil {
 		t.Fatalf("preCreate: %v", err)
 	}
-	h, err := openHandle(l.dbPath, migrateBusy)
+	h, err := openHandle(l, 0, migrateBusy)
 	if err != nil {
 		t.Fatalf("openHandle: %v", err)
 	}

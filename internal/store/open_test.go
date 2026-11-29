@@ -52,7 +52,7 @@ func buildStore(t *testing.T, stateDir string, through int) leaf {
 	if err := preCreate(l.dbPath); err != nil {
 		t.Fatalf("preCreate: %v", err)
 	}
-	h, err := openHandle(l.dbPath, openBusy)
+	h, err := openHandle(l, 0, openBusy)
 	if err != nil {
 		t.Fatalf("openHandle: %v", err)
 	}
