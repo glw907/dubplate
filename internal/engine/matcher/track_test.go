@@ -29,7 +29,7 @@ func TestTrackDistance(t *testing.T) {
 
 	t.Run("identical", func(t *testing.T) {
 		item, info := base()
-		dist := DistanceForTrack(DefaultTunables(), item, &info, true)
+		dist := DistanceForTrack(testTunables(), item, &info, true)
 		wantDistance(t, dist, 0)
 		wantAddedKeys(t, dist, "track_length", "track_title", "track_artist", "track_index", "track_id", "medium")
 	})
@@ -37,7 +37,7 @@ func TestTrackDistance(t *testing.T) {
 	t.Run("tolerate-va: a VA solve ignores an artist mismatch", func(t *testing.T) {
 		item, info := base()
 		item.Artist = "Various Artists"
-		dist := DistanceForTrack(DefaultTunables(), item, &info, false)
+		dist := DistanceForTrack(testTunables(), item, &info, false)
 		wantDistance(t, dist, 0)
 		wantAddedKeys(t, dist, "track_length", "track_title", "track_index", "track_id", "medium")
 	})
@@ -45,7 +45,7 @@ func TestTrackDistance(t *testing.T) {
 	t.Run("different-artist", func(t *testing.T) {
 		item, info := base()
 		item.Artist = "Quiet Season"
-		dist := DistanceForTrack(DefaultTunables(), item, &info, true)
+		dist := DistanceForTrack(testTunables(), item, &info, true)
 		wantDistance(t, dist, 0.12087912087912088)
 		wantAddedKeys(t, dist, "track_length", "track_title", "track_artist", "track_index", "track_id", "medium")
 	})
@@ -53,14 +53,14 @@ func TestTrackDistance(t *testing.T) {
 	t.Run("different-title", func(t *testing.T) {
 		item, info := base()
 		item.Title = "A Quiet Season"
-		dist := DistanceForTrack(DefaultTunables(), item, &info, true)
+		dist := DistanceForTrack(testTunables(), item, &info, true)
 		wantDistance(t, dist, 0.17857142857142858)
 		wantAddedKeys(t, dist, "track_length", "track_title", "track_artist", "track_index", "track_id", "medium")
 	})
 
 	t.Run("data source: sources match", func(t *testing.T) {
 		item, info := base()
-		dist := DistanceForTrack(DefaultTunables(), item, &info, true)
+		dist := DistanceForTrack(testTunables(), item, &info, true)
 		wantDistance(t, dist, 0)
 		wantAddedKeys(t, dist, "track_length", "track_title", "track_artist", "track_index", "track_id", "medium")
 	})
@@ -68,7 +68,7 @@ func TestTrackDistance(t *testing.T) {
 	t.Run("data source: a mismatch against a set before", func(t *testing.T) {
 		item, info := base()
 		item.DataSource = "Spotify"
-		dist := DistanceForTrack(DefaultTunables(), item, &info, true)
+		dist := DistanceForTrack(testTunables(), item, &info, true)
 		wantDistance(t, dist, 0.0625)
 		wantAddedKeys(t, dist, "track_length", "track_title", "track_artist", "track_index", "track_id", "medium", "data_source")
 	})
@@ -77,7 +77,7 @@ func TestTrackDistance(t *testing.T) {
 		item, info := base()
 		item.DataSource = ""
 		info.DataSource = "Spotify"
-		tun := DefaultTunables()
+		tun := testTunables()
 		tun.DataSourcePenalties = map[string]float64{"MusicBrainz": 0.5}
 		dist := DistanceForTrack(tun, item, &info, true)
 		wantDistance(t, dist, 0)
@@ -88,7 +88,7 @@ func TestTrackDistance(t *testing.T) {
 		item, info := base()
 		item.DataSource = ""
 		info.DataSource = "Spotify"
-		tun := DefaultTunables()
+		tun := testTunables()
 		tun.DataSourcePenalties = map[string]float64{"MusicBrainz": 0.5, "Spotify": 0.5}
 		dist := DistanceForTrack(tun, item, &info, true)
 		wantDistance(t, dist, 0.0625)
@@ -115,7 +115,7 @@ func wantAddedKeys(t *testing.T, dist *Distance, want ...string) {
 // This test's job is the fire condition and the wiring into
 // TrackLengthGrace and TrackLengthMax, not AddRatio's arithmetic.
 func TestAddTrackLength(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name       string
@@ -148,7 +148,7 @@ func TestAddTrackLength(t *testing.T) {
 // decline: both titles empty. track_title still adds here, which is
 // the point.
 func TestAddTrackTitle(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name      string
@@ -175,7 +175,7 @@ func TestAddTrackTitle(t *testing.T) {
 }
 
 func TestAddTrackArtist(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name       string
@@ -235,7 +235,7 @@ func TestIsVariousArtistsName(t *testing.T) {
 }
 
 func TestAddTrackIndex(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name       string
@@ -268,7 +268,7 @@ func TestAddTrackIndex(t *testing.T) {
 }
 
 func TestAddTrackID(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name   string
@@ -295,7 +295,7 @@ func TestAddTrackID(t *testing.T) {
 }
 
 func TestAddTrackMedium(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name       string
@@ -346,7 +346,7 @@ func TestAddTrackDataSource(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tun := DefaultTunables()
+			tun := testTunables()
 			tun.DataSourcePenalties = tt.sources
 			dist := NewDistance(tun)
 			addTrackDataSource(dist, ItemFields{DataSource: tt.before}, &TrackInfo{DataSource: tt.after})

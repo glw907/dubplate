@@ -16,7 +16,7 @@ import (
 // or replaced wheel.
 func TestMain(m *testing.M) {
 	table := unidecodetest.LoadCachedTable(mainTB{})
-	SetTransliterator(table.Lookup)
+	testTransliterate = table.Lookup
 	os.Exit(m.Run())
 }
 

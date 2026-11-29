@@ -153,7 +153,10 @@ const (
 // function of the ID-match early return, _recommendation and
 // _add_candidate, which this file grades. The rule does not reach
 // ModeDefault, where a corrected verdict legally changes the flow.
-func GradeCases(root string, mode GradeMode) (CaseGradeSummary, error) {
+//
+// translit is the [matcher.Tunables.Transliterate] every case scores
+// under.
+func GradeCases(root string, mode GradeMode, translit func(rune) (string, bool)) (CaseGradeSummary, error) {
 	led, err := loadLedgers(root)
 	if err != nil {
 		return CaseGradeSummary{}, err
@@ -177,9 +180,9 @@ func GradeCases(root string, mode GradeMode) (CaseGradeSummary, error) {
 		var res caseGradeResult
 		var caseErr error
 		if mode == ModeCompat {
-			res, caseErr = gradeCase(ctx, dir, led)
+			res, caseErr = gradeCase(ctx, dir, led, translit)
 		} else {
-			res, caseErr = gradeCaseDefault(ctx, dir, led)
+			res, caseErr = gradeCaseDefault(ctx, dir, led, translit)
 		}
 		if caseErr != nil {
 			errs = append(errs, caseErr)
@@ -284,12 +287,12 @@ type caseGradeResult struct {
 // they can replay it: the evaluation date, the tunables the case's
 // profile selects, and the case's items projected into the engine's own
 // field set.
-func caseInputs(c *cassette.Case) (time.Time, matcher.Tunables, []matcher.ItemFields, error) {
+func caseInputs(c *cassette.Case, translit func(rune) (string, bool)) (time.Time, matcher.Tunables, []matcher.ItemFields, error) {
 	evalDate, err := time.Parse(time.DateOnly, c.EvalDate)
 	if err != nil {
 		return time.Time{}, matcher.Tunables{}, nil, fmt.Errorf("case %s: eval_date %q: %w", c.ID, c.EvalDate, err)
 	}
-	tun, err := gradeTunables(c.Profile)
+	tun, err := gradeTunables(c.Profile, translit)
 	if err != nil {
 		return time.Time{}, matcher.Tunables{}, nil, fmt.Errorf("case %s: %w", c.ID, err)
 	}
@@ -318,7 +321,7 @@ func gradeClient(addr string) (*musicbrainz.Client, error) {
 // after a disagreement rather than returning the first, so one systemic
 // defect reports its full count in a single run. ModeDefault never
 // reaches here; gradeCaseDefault is its whole path.
-func gradeCase(ctx context.Context, dir string, led ledgers) (res caseGradeResult, err error) {
+func gradeCase(ctx context.Context, dir string, led ledgers, translit func(rune) (string, bool)) (res caseGradeResult, err error) {
 	var errs []error
 	defer func() {
 		err = errors.Join(errs...)
@@ -340,7 +343,7 @@ func gradeCase(ctx context.Context, dir string, led ledgers) (res caseGradeResul
 	res.excluded = policy.Excluded
 	res.pending = policy.Pending
 
-	evalDate, tun, items, inputErr := caseInputs(c)
+	evalDate, tun, items, inputErr := caseInputs(c, translit)
 	if inputErr != nil {
 		errs = append(errs, inputErr)
 		return res, nil
@@ -512,7 +515,7 @@ func compatFor(mode GradeMode, policy casePolicy) matcher.Compat {
 // fix in the Go matcher either; every other case is compared
 // against its own committed (that is, ModeCompat) verdict, and a
 // difference is a VerdictMoves entry rather than a failure.
-func gradeCaseDefault(ctx context.Context, dir string, led ledgers) (res caseGradeResult, err error) {
+func gradeCaseDefault(ctx context.Context, dir string, led ledgers, translit func(rune) (string, bool)) (res caseGradeResult, err error) {
 	var errs []error
 	defer func() {
 		err = errors.Join(errs...)
@@ -536,7 +539,7 @@ func gradeCaseDefault(ctx context.Context, dir string, led ledgers) (res caseGra
 		return res, nil
 	}
 
-	evalDate, tun, items, inputErr := caseInputs(c)
+	evalDate, tun, items, inputErr := caseInputs(c, translit)
 	if inputErr != nil {
 		errs = append(errs, inputErr)
 		return res, nil

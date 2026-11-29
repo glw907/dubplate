@@ -61,7 +61,7 @@ func CheckCaseThresholds(caseID string, want matcher.Tunables, got cassette.Thre
 
 // gradeTunables is the configuration every conformance sweep runs
 // under: Tunables' beets defaults merged with the case's profile, in
-// that order, with import.quiet forced true.
+// that order, with import.quiet forced true and translit installed.
 //
 // The quiet overlay lives here and outside mergeProfile, because
 // mergeProfile models the three committed profile FILES and
@@ -71,12 +71,13 @@ func CheckCaseThresholds(caseID string, want matcher.Tunables, got cassette.Thre
 // (internal/harness/oracle/derive_oracle.py:204), because dubplate
 // imports with `beet import -q` and quiet is a CLI flag. Without the
 // overlay every committed action would grade as "ask".
-func gradeTunables(profile string) (matcher.Tunables, error) {
+func gradeTunables(profile string, translit func(rune) (string, bool)) (matcher.Tunables, error) {
 	tun, err := mergeProfile(matcher.DefaultTunables(), profile)
 	if err != nil {
 		return matcher.Tunables{}, err
 	}
 	tun.Quiet = true
+	tun.Transliterate = translit
 	return tun, nil
 }
 

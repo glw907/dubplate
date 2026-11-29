@@ -77,11 +77,13 @@ type ReplaySummary struct {
 // the near-miss findings, and every row failure joined into one error.
 // A row that fails is excluded from CountByMethod, which is what makes
 // "replayed count == table row count" catch a silently skipped row.
-func ReplayTable(t *analysis.ComponentTable) (ReplaySummary, error) {
+// translit is the [matcher.Tunables.Transliterate] every replayed
+// string comparison runs under.
+func ReplayTable(t *analysis.ComponentTable, translit func(rune) (string, bool)) (ReplaySummary, error) {
 	summary := ReplaySummary{CountByMethod: make(map[string]int), TotalRows: len(t.Rows)}
 	var errs []error
 	for _, row := range t.Rows {
-		outcome := ReplayRow(row)
+		outcome := ReplayRow(row, translit)
 		if outcome.Err != nil {
 			errs = append(errs, outcome.Err)
 			continue
@@ -99,7 +101,7 @@ func ReplayTable(t *analysis.ComponentTable) (ReplaySummary, error) {
 // shapes), replays it against the matcher, and compares the result
 // against row.Output. An unknown method or an unresolvable shape is a
 // failure naming row.ID, never a skip.
-func ReplayRow(row analysis.ComponentRow) (outcome ReplayOutcome) {
+func ReplayRow(row analysis.ComponentRow, translit func(rune) (string, bool)) (outcome ReplayOutcome) {
 	defer func() {
 		if r := recover(); r != nil {
 			outcome = rowErr(row, fmt.Errorf("panic: %v", r))
@@ -112,13 +114,13 @@ func ReplayRow(row analysis.ComponentRow) (outcome ReplayOutcome) {
 
 	switch row.Method {
 	case "add":
-		return replayAddMethod(row)
+		return replayAddMethod(row, translit)
 	case "add_equality", "add_expr", "add_number", "add_priority", "add_ratio", "add_string":
 		var args adderArgs
 		if err := json.Unmarshal(row.Args, &args); err != nil {
 			return rowErr(row, fmt.Errorf("args: %w", err))
 		}
-		return replayAdderShape(row, args)
+		return replayAdderShape(row, args, translit)
 	case "generic_penalty_keys":
 		var args aggregateArgs
 		if err := json.Unmarshal(row.Args, &args); err != nil {
@@ -126,9 +128,9 @@ func ReplayRow(row analysis.ComponentRow) (outcome ReplayOutcome) {
 		}
 		return replayGenericPenaltyKeys(row, args)
 	case "string_dist":
-		return replayStringDist(row)
+		return replayStringDist(row, translit)
 	case "track_distance":
-		return replayTrackDistance(row)
+		return replayTrackDistance(row, translit)
 	case "add_data_source":
 		return replayAddDataSource(row)
 	default:
@@ -149,7 +151,7 @@ func rowErr(row analysis.ComponentRow, err error) ReplayOutcome {
 // itself), args.weights names the aggregate shape (the raw, max, and
 // normalized arithmetic over a set of added penalties). A row carrying
 // neither, or both, is a failure naming the row id.
-func replayAddMethod(row analysis.ComponentRow) ReplayOutcome {
+func replayAddMethod(row analysis.ComponentRow, translit func(rune) (string, bool)) ReplayOutcome {
 	var probe struct {
 		Key     *string             `json:"key"`
 		Weights *map[string]float64 `json:"weights"`
@@ -163,7 +165,7 @@ func replayAddMethod(row analysis.ComponentRow) ReplayOutcome {
 		if err := json.Unmarshal(row.Args, &args); err != nil {
 			return rowErr(row, fmt.Errorf("args: %w", err))
 		}
-		return replayAdderShape(row, args)
+		return replayAdderShape(row, args, translit)
 	case probe.Weights != nil && probe.Key == nil:
 		var args aggregateArgs
 		if err := json.Unmarshal(row.Args, &args); err != nil {
@@ -207,9 +209,11 @@ var adderCalls = map[string]adderCall{
 	"add_string":   callAddString,
 }
 
-func replayAdderShape(row analysis.ComponentRow, args adderArgs) ReplayOutcome {
+func replayAdderShape(row analysis.ComponentRow, args adderArgs, translit func(rune) (string, bool)) ReplayOutcome {
 	call := adderCalls[row.Method]
-	dist := matcher.NewDistance(matcher.DefaultTunables())
+	tun := matcher.DefaultTunables()
+	tun.Transliterate = translit
+	dist := matcher.NewDistance(tun)
 	for i, raw := range args.Calls {
 		elems, err := decodeCallElems(raw)
 		if err != nil {
@@ -574,7 +578,7 @@ func replayGenericPenaltyKeys(row analysis.ComponentRow, args aggregateArgs) Rep
 
 // replayStringDist replays a string_dist row: args is a bare
 // two-element array of possibly-null strings, output is {"distance"}.
-func replayStringDist(row analysis.ComponentRow) ReplayOutcome {
+func replayStringDist(row analysis.ComponentRow, translit func(rune) (string, bool)) ReplayOutcome {
 	elems, err := decodeCallElems(row.Args)
 	if err != nil {
 		return rowErr(row, fmt.Errorf("args: %w", err))
@@ -600,7 +604,9 @@ func replayStringDist(row analysis.ComponentRow) ReplayOutcome {
 	if s1 == nil || s2 == nil {
 		got = noneStringDist(s1, s2)
 	} else {
-		got = matcher.StringDist(matcher.DefaultTunables(), *s1, *s2)
+		tun := matcher.DefaultTunables()
+		tun.Transliterate = translit
+		got = matcher.StringDist(tun, *s1, *s2)
 	}
 	return checkFields(row, []fieldCheck{{Name: "distance", Want: want.Distance, Got: got}})
 }
@@ -722,13 +728,14 @@ func floatAny(raw map[string]any, key string) (float64, error) {
 	}
 }
 
-func replayTrackDistance(row analysis.ComponentRow) ReplayOutcome {
+func replayTrackDistance(row analysis.ComponentRow, translit func(rune) (string, bool)) ReplayOutcome {
 	var args trackDistanceArgs
 	if err := json.Unmarshal(row.Args, &args); err != nil {
 		return rowErr(row, fmt.Errorf("args: %w", err))
 	}
 
 	tun := tunablesWithOverrides(args.Weights)
+	tun.Transliterate = translit
 	if args.DataSourceMismatchPenalty != nil {
 		multiple := args.MultipleDataSources == nil || *args.MultipleDataSources
 		tun.DataSourcePenalties = metadataSourceSet(*args.DataSourceMismatchPenalty, multiple)

@@ -5,7 +5,6 @@ import (
 	"os"
 	"testing"
 
-	"github.com/glw907/dubplate/internal/engine/matcher"
 	"github.com/glw907/dubplate/internal/engine/matcher/unidecode/unidecodetest"
 )
 
@@ -17,7 +16,7 @@ import (
 // or replaced wheel.
 func TestMain(m *testing.M) {
 	table := unidecodetest.LoadCachedTable(mainTB{})
-	matcher.SetTransliterator(table.Lookup)
+	testTransliterate = table.Lookup
 	os.Exit(m.Run())
 }
 

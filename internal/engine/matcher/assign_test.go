@@ -137,7 +137,7 @@ func TestAssignItemsOrdersPairsByTrackIndex(t *testing.T) {
 		{Title: "charlie", Index: 3, Length: 100},
 		{Title: "delta", Index: 4, Length: 100},
 	}
-	got := assignItems(DefaultTunables(), items, tracks)
+	got := assignItems(testTunables(), items, tracks)
 	want := []Pair{{Item: 1, Track: 0}, {Item: 2, Track: 1}, {Item: 0, Track: 3}}
 	if !slices.Equal(got.Pairs, want) {
 		t.Errorf("Pairs = %v, want %v (ascending track index, match.py:72-76)", got.Pairs, want)
@@ -161,7 +161,7 @@ func TestAssignItemsSortsExtraItemsByDiscTrackTitle(t *testing.T) {
 		{Title: "match", Disc: 1, Track: 1, Length: 100},
 	}
 	tracks := []TrackInfo{{Title: "match", Index: 1, Length: 100}}
-	got := assignItems(DefaultTunables(), items, tracks)
+	got := assignItems(testTunables(), items, tracks)
 	if !slices.Equal(got.ExtraItems, []int{2, 1, 0}) {
 		t.Errorf("ExtraItems = %v, want [2 1 0]: (1,2,bravo) < (1,9,alpha) < (2,1,zulu)", got.ExtraItems)
 	}
@@ -178,7 +178,7 @@ func TestAssignItemsSortsExtraTracksByIndexTitle(t *testing.T) {
 		{Title: "alpha", Index: 4, Length: 100},
 		{Title: "bravo", Index: 2, Length: 100},
 	}
-	got := assignItems(DefaultTunables(), items, tracks)
+	got := assignItems(testTunables(), items, tracks)
 	if !slices.Equal(got.ExtraTracks, []int{3, 2, 1}) {
 		t.Errorf("ExtraTracks = %v, want [3 2 1]: index 2 < 4 < 9", got.ExtraTracks)
 	}
@@ -197,7 +197,7 @@ func TestAssignItemsUsesInclArtistFalseOnAVariousArtistsRelease(t *testing.T) {
 	// Measured against pinned beets on these four objects. The mutation
 	// that proves this test fires: pass true in assignItems'
 	// DistanceForTrack call.
-	tun := DefaultTunables()
+	tun := testTunables()
 	items := []ItemFields{
 		{Title: "same", Artist: "Ana Reed", Track: 1, Length: 200},
 		{Title: "same", Artist: "Cole Vance", Track: 2, Length: 200},
@@ -240,7 +240,7 @@ func TestAssignItemsMatchesEveryShapeOneSidedly(t *testing.T) {
 	for nItems := range len(all) + 1 {
 		for nTracks := range len(every) + 1 {
 			items, tracks := all[:nItems], every[:nTracks]
-			got := assignItems(DefaultTunables(), items, tracks)
+			got := assignItems(testTunables(), items, tracks)
 			if want := min(nItems, nTracks); len(got.Pairs) != want {
 				t.Errorf("%dx%d: %d pairs, want %d", nItems, nTracks, len(got.Pairs), want)
 			}
@@ -276,7 +276,7 @@ func TestAlbumPairsForKeepsTrackOrder(t *testing.T) {
 		{Title: "bravo", Index: 2, Length: 100},
 		{Title: "delta", Index: 3, Length: 100},
 	}}
-	a := assignItems(DefaultTunables(), items, info.Tracks)
+	a := assignItems(testTunables(), items, info.Tracks)
 	pairs := albumPairsFor(a, items, info)
 	if len(pairs) != len(a.Pairs) {
 		t.Fatalf("albumPairsFor returned %d pairs, want %d", len(pairs), len(a.Pairs))

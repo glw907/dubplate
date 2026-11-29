@@ -19,6 +19,18 @@ import (
 // shares, never a clock read.
 var evalDate = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 
+// testTransliterate is the pinned Unidecode table's lookup, which
+// TestMain loads before any test runs.
+var testTransliterate func(rune) (string, bool)
+
+// testTunables returns matcher.DefaultTunables with testTransliterate
+// installed.
+func testTunables() matcher.Tunables {
+	tun := matcher.DefaultTunables()
+	tun.Transliterate = testTransliterate
+	return tun
+}
+
 // taggingServer serves the release and search bodies committed under
 // testdata/name, and records every request path (including its query
 // string) in the order the flow issues them.
@@ -149,7 +161,7 @@ func TestAlbumTakesTheIDMatchEarlyReturnAndIssuesNoSearch(t *testing.T) {
 	// search. The mutation that proves it fires: relax the rec ==
 	// strong guard, which turns this into two requests.
 	srv, paths := taggingServer(t, "early-return")
-	p, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), matcher.DefaultTunables(), matcher.DefaultCompat(), evalDate)
+	p, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), testTunables(), matcher.DefaultCompat(), evalDate)
 	if err != nil {
 		t.Fatalf("Album: %v", err)
 	}
@@ -170,7 +182,7 @@ func TestAlbumSearchesWhenTheIDMatchIsExactlyMedium(t *testing.T) {
 	// search. Relaxing the guard turns that into one lookup and no
 	// search.
 	srv, paths := taggingServer(t, "medium-id")
-	p, err := Album(context.Background(), clientFor(t, srv), mediumIDItems(), matcher.DefaultTunables(), matcher.DefaultCompat(), evalDate)
+	p, err := Album(context.Background(), clientFor(t, srv), mediumIDItems(), testTunables(), matcher.DefaultCompat(), evalDate)
 	if err != nil {
 		t.Fatalf("Album: %v", err)
 	}
@@ -190,7 +202,7 @@ func TestAlbumSearchesWhenTheIDMatchIsExactlyMedium(t *testing.T) {
 
 func TestAlbumFallsThroughToSearchWhenTheIDMatchIsNotStrong(t *testing.T) {
 	srv, paths := taggingServer(t, "search-fallback")
-	p, err := Album(context.Background(), clientFor(t, srv), searchFallbackItems(), matcher.DefaultTunables(), matcher.DefaultCompat(), evalDate)
+	p, err := Album(context.Background(), clientFor(t, srv), searchFallbackItems(), testTunables(), matcher.DefaultCompat(), evalDate)
 	if err != nil {
 		t.Fatalf("Album: %v", err)
 	}
@@ -213,7 +225,7 @@ func TestAlbumTimidNeverTakesTheEarlyReturn(t *testing.T) {
 	// branch is corpus-unreachable (declared gap 4). The hand fixture is
 	// the early-return case with Timid set: the same strong ID match
 	// must now also search.
-	tun := matcher.DefaultTunables()
+	tun := testTunables()
 	tun.Timid = true
 	srv, paths := taggingServer(t, "early-return")
 	if _, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), tun, matcher.DefaultCompat(), evalDate); err != nil {
@@ -238,7 +250,7 @@ func TestAlbumMatchByIDEarlyBranches(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv, paths := taggingServer(t, "search-fallback")
-			if _, err := Album(context.Background(), clientFor(t, srv), tt.items, matcher.DefaultTunables(), matcher.DefaultCompat(), evalDate); err != nil {
+			if _, err := Album(context.Background(), clientFor(t, srv), tt.items, testTunables(), matcher.DefaultCompat(), evalDate); err != nil {
 				t.Fatalf("Album: %v", err)
 			}
 			if strings.HasPrefix((*paths)[0], "/ws/2/release/") {
@@ -279,7 +291,7 @@ func TestAlbumDropsA404LookupAndPropagatesEverythingElse(t *testing.T) {
 			srv := statusServer(t, tt.status)
 			done := make(chan error, 1)
 			go func() {
-				_, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), matcher.DefaultTunables(), matcher.DefaultCompat(), evalDate)
+				_, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), testTunables(), matcher.DefaultCompat(), evalDate)
 				done <- err
 			}()
 			select {

@@ -60,7 +60,7 @@ func TestCommittedCasesEchoTunablesDefaults(t *testing.T) {
 		// match: or musicbrainz: key, so the move is
 		// behavior-preserving and closes the drift before a fourth
 		// profile makes it real.
-		want, err := gradeTunables(c.Profile)
+		want, err := gradeTunables(c.Profile, testTransliterate)
 		if err != nil {
 			t.Fatalf("case %s: %v", c.ID, err)
 		}
@@ -208,12 +208,12 @@ func TestDefaultGradingRefusesAWrongPatternTable(t *testing.T) {
 	}
 	dir := filepath.Join(root, "corpus", "cases", id)
 
-	if _, err := gradeCaseDefault(t.Context(), dir, led); err != nil {
+	if _, err := gradeCaseDefault(t.Context(), dir, led, testTransliterate); err != nil {
 		t.Fatalf("gradeCaseDefault with the committed table = %v, want nil", err)
 	}
 
 	row.PatternTable = "BeetsSDPatterns"
-	_, err = gradeCaseDefault(t.Context(), dir, led)
+	_, err = gradeCaseDefault(t.Context(), dir, led, testTransliterate)
 	if err == nil || !strings.Contains(err.Error(), id) || !strings.Contains(err.Error(), "BeetsSDPatterns") {
 		t.Errorf("gradeCaseDefault with a wrong table = %v, want an error naming %s and BeetsSDPatterns", err, id)
 	}

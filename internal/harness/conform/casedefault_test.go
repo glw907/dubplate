@@ -71,7 +71,7 @@ func committedLedgers(t *testing.T) ledgers {
 // and its verdict stays where its record put it.
 func TestDefaultGradingGradesTheCommittedCase(t *testing.T) {
 	dir := copyCorpusCase(t, defaultBranchCase, nil)
-	res, err := gradeCaseDefault(t.Context(), dir, committedLedgers(t))
+	res, err := gradeCaseDefault(t.Context(), dir, committedLedgers(t), testTransliterate)
 	if err != nil {
 		t.Fatalf("gradeCaseDefault = %v, want nil", err)
 	}
@@ -139,7 +139,7 @@ func TestDefaultGradingReportsEachBrokenInput(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := gradeCaseDefault(t.Context(), tc.dir(t), committedLedgers(t))
+			_, err := gradeCaseDefault(t.Context(), tc.dir(t), committedLedgers(t), testTransliterate)
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Errorf("gradeCaseDefault = %v, want an error containing %q", err, tc.wantErr)
 			}
@@ -156,7 +156,7 @@ func TestDefaultGradingReportsAMovedVerdict(t *testing.T) {
 			dir := copyCorpusCase(t, defaultBranchCase, func(doc map[string]any) {
 				expectedBlock(t, doc)[field] = "moved-" + field
 			})
-			res, err := gradeCaseDefault(t.Context(), dir, committedLedgers(t))
+			res, err := gradeCaseDefault(t.Context(), dir, committedLedgers(t), testTransliterate)
 			if err != nil {
 				t.Fatalf("gradeCaseDefault = %v, want nil: a moved verdict fails nothing", err)
 			}
@@ -177,7 +177,7 @@ func TestDefaultGradingLeavesAPendingCaseUngraded(t *testing.T) {
 		Subject:     analysis.AdjudicationSubject{CaseID: defaultBranchCase},
 		Disposition: analysis.Pending,
 	})
-	res, err := gradeCaseDefault(t.Context(), copyCorpusCase(t, defaultBranchCase, nil), led)
+	res, err := gradeCaseDefault(t.Context(), copyCorpusCase(t, defaultBranchCase, nil), led, testTransliterate)
 	if err != nil {
 		t.Fatalf("gradeCaseDefault = %v, want nil", err)
 	}
@@ -213,7 +213,7 @@ func TestDefaultGradingRefusesEachDefectFreeMismatch(t *testing.T) {
 				t.Fatalf("the ledger row for %s carries no defect_free block", id)
 			}
 			tc.edit(row)
-			_, err := gradeCaseDefault(t.Context(), copyCorpusCase(t, id, nil), led)
+			_, err := gradeCaseDefault(t.Context(), copyCorpusCase(t, id, nil), led, testTransliterate)
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Errorf("gradeCaseDefault = %v, want an error containing %q", err, tc.wantErr)
 			}

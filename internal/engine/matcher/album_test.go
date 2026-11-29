@@ -175,7 +175,7 @@ func TestDistanceForAlbumComposition(t *testing.T) {
 
 func mustDistanceForAlbum(t *testing.T, items []ItemFields, info *AlbumInfo, pairs []albumPair, evalDate time.Time) *Distance {
 	t.Helper()
-	dist, err := distanceForAlbum(items, info, pairs, DefaultTunables(), evalDate)
+	dist, err := distanceForAlbum(items, info, pairs, testTunables(), evalDate)
 	if err != nil {
 		t.Fatalf("distanceForAlbum: %v", err)
 	}
@@ -183,7 +183,7 @@ func mustDistanceForAlbum(t *testing.T, items []ItemFields, info *AlbumInfo, pai
 }
 
 func TestAddAlbumArtist(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name   string
@@ -217,7 +217,7 @@ func TestAddAlbumArtist(t *testing.T) {
 // component would use to decline: both titles empty. addAlbumAlbum
 // still adds here, which is the point.
 func TestAddAlbumAlbum(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name   string
@@ -270,7 +270,7 @@ func TestAddAlbumMedia(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dist := NewDistance(DefaultTunables())
+			dist := NewDistance(testTunables())
 			likelies := Likelies{Media: tt.likely}
 			info := &AlbumInfo{Media: tt.info}
 			preferred, err := compileMediaPatterns(tt.preferred)
@@ -288,7 +288,7 @@ func TestAddAlbumMedia(t *testing.T) {
 }
 
 func TestAddAlbumMediums(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name      string
@@ -347,7 +347,7 @@ func TestAddAlbumYearPreferredOriginalYear(t *testing.T) {
 
 	for _, f := range fixtures {
 		t.Run(f.Name, func(t *testing.T) {
-			dist := NewDistance(DefaultTunables())
+			dist := NewDistance(testTunables())
 			info := &AlbumInfo{Year: f.Year, OriginalYear: f.OriginalYear}
 			addAlbumYear(dist, true, Likelies{}, info, f.EvalYear)
 
@@ -361,7 +361,7 @@ func TestAddAlbumYearPreferredOriginalYear(t *testing.T) {
 }
 
 func TestAddAlbumYear(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 	const evalYear = 2025
 
 	tests := []struct {
@@ -399,7 +399,7 @@ func TestAddAlbumYear(t *testing.T) {
 // 1 is tried before branch 2: with preferOriginal set, even a
 // likely-year match that branch 2 would score zero for is ignored.
 func TestAddAlbumYearPreferredOriginalYearTakesPrecedence(t *testing.T) {
-	dist := NewDistance(DefaultTunables())
+	dist := NewDistance(testTunables())
 	likelies := Likelies{Year: 1975}
 	info := &AlbumInfo{Year: 1975, OriginalYear: 1970}
 	addAlbumYear(dist, true, likelies, info, 2025)
@@ -435,7 +435,7 @@ func TestAddAlbumCountry(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dist := NewDistance(DefaultTunables())
+			dist := NewDistance(testTunables())
 			likelies := Likelies{Country: tt.likely}
 			info := &AlbumInfo{Country: tt.info}
 			preferred, err := compileCountryPatterns(tt.preferred)
@@ -453,7 +453,7 @@ func TestAddAlbumCountry(t *testing.T) {
 }
 
 func TestAddAlbumLabel(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name   string
@@ -483,7 +483,7 @@ func TestAddAlbumLabel(t *testing.T) {
 }
 
 func TestAddAlbumCatalogNum(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name   string
@@ -513,7 +513,7 @@ func TestAddAlbumCatalogNum(t *testing.T) {
 }
 
 func TestAddAlbumDisambig(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name   string
@@ -543,7 +543,7 @@ func TestAddAlbumDisambig(t *testing.T) {
 }
 
 func TestAddAlbumID(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name   string
@@ -572,7 +572,7 @@ func TestAddAlbumID(t *testing.T) {
 }
 
 func TestAddAlbumTracks(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	t.Run("declines (adds nothing) with zero pairs", func(t *testing.T) {
 		dist := NewDistance(tun)
@@ -648,7 +648,7 @@ func TestAddAlbumTracks(t *testing.T) {
 }
 
 func TestAddAlbumMissingTracks(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name       string
@@ -677,7 +677,7 @@ func TestAddAlbumMissingTracks(t *testing.T) {
 }
 
 func TestAddAlbumUnmatchedTracks(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 
 	tests := []struct {
 		name  string
@@ -728,7 +728,7 @@ func TestAddAlbumDataSource(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tun := DefaultTunables()
+			tun := testTunables()
 			tun.DataSourcePenalties = tt.sources
 			dist := NewDistance(tun)
 			likelies := Likelies{DataSource: tt.before}

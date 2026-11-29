@@ -78,7 +78,7 @@ func TestComponentTableReplaysAllRows(t *testing.T) {
 		t.Fatalf("corpus/analysis/components.json: %v", err)
 	}
 
-	summary, err := ReplayTable(table)
+	summary, err := ReplayTable(table, testTransliterate)
 	if err != nil {
 		t.Fatalf("replay: %v", err)
 	}
@@ -111,7 +111,7 @@ func TestComponentTableReplaysAllRows(t *testing.T) {
 // names a method the decoder does not know.
 func TestComponentDecoderRejectsUnknownMethod(t *testing.T) {
 	table := loadFixtureTable(t, "unknown_method.json")
-	summary, err := ReplayTable(table)
+	summary, err := ReplayTable(table, testTransliterate)
 	if err == nil {
 		t.Fatal("expected ReplayTable to report the unknown-method row as a failure")
 	}
@@ -131,7 +131,7 @@ func TestComponentDecoderRejectsUnknownMethod(t *testing.T) {
 // object with "ignorecase" but no "regex".
 func TestComponentDecoderRejectsMissingRegexKey(t *testing.T) {
 	table := loadFixtureTable(t, "missing_regex_key.json")
-	summary, err := ReplayTable(table)
+	summary, err := ReplayTable(table, testTransliterate)
 	if err == nil {
 		t.Fatal("expected ReplayTable to report the missing-regex-key row as a failure")
 	}
@@ -151,7 +151,7 @@ func TestComponentDecoderRejectsMissingRegexKey(t *testing.T) {
 // string where the field is a number.
 func TestComponentDecoderRejectsWrongTypeTrackInfoField(t *testing.T) {
 	table := loadFixtureTable(t, "wrong_type_track_info.json")
-	summary, err := ReplayTable(table)
+	summary, err := ReplayTable(table, testTransliterate)
 	if err == nil {
 		t.Fatal("expected ReplayTable to report the wrongly typed track_info row as a failure")
 	}
@@ -178,7 +178,7 @@ func TestComponentDecoderAddMethodRequiresExactlyOneShape(t *testing.T) {
 	} {
 		t.Run(tt.fixture, func(t *testing.T) {
 			table := loadFixtureTable(t, tt.fixture)
-			summary, err := ReplayTable(table)
+			summary, err := ReplayTable(table, testTransliterate)
 			if err == nil {
 				t.Fatal("expected ReplayTable to report the row as a failure")
 			}
@@ -205,7 +205,7 @@ func TestComponentReplayRecordsULPNearMiss(t *testing.T) {
 	if len(table.Rows) != 1 {
 		t.Fatalf("testdata/ulp_mismatch.json: got %d rows, want 1", len(table.Rows))
 	}
-	outcome := ReplayRow(table.Rows[0])
+	outcome := ReplayRow(table.Rows[0], testTransliterate)
 	if outcome.Err != nil {
 		t.Fatalf("a one-ULP difference is within the 1e-12 fallback and must not fail outright: %v", outcome.Err)
 	}
@@ -221,7 +221,7 @@ func TestComponentReplayRecordsULPNearMiss(t *testing.T) {
 // method (add_ratio included) has zero replayed rows.
 func TestComponentDecoderCatchesMethodWithNoRows(t *testing.T) {
 	table := loadFixtureTable(t, "method_missing.json")
-	summary, err := ReplayTable(table)
+	summary, err := ReplayTable(table, testTransliterate)
 	if err != nil {
 		t.Fatalf("replay: %v", err)
 	}

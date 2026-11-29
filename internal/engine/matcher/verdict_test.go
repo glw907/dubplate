@@ -6,7 +6,7 @@ import (
 )
 
 func TestRecommendWalksTheLadder(t *testing.T) {
-	tun := DefaultTunables() // 0.04 / 0.25 / 0.25
+	tun := testTunables() // 0.04 / 0.25 / 0.25
 	tests := []struct {
 		name      string
 		distances []float64
@@ -37,7 +37,7 @@ func TestRecommendReturnsBeforeTheDowngradeOnNoConclusion(t *testing.T) {
 	// therefore on the downgrade never being consulted: max_rec names a
 	// key the candidate carries, and a strong level for it, and the
 	// result stays none.
-	tun := DefaultTunables()
+	tun := testTunables()
 	tun.MaxRec = map[string]Recommendation{"album": RecStrong}
 	cands := candidatesAtDistances(t, 0.30, 0.54)
 	if got := Recommend(tun, cands); got != RecNone {
@@ -50,7 +50,7 @@ func TestRecommendDowngradesAgainstTheNonzeroViewOnly(t *testing.T) {
 	// 294 committed candidates carry missing_tracks or unmatched_tracks
 	// at exactly 0.0. This fixture builds one. The mutation that proves
 	// it fires: read AddedKeys() instead of nonzeroKeys().
-	tun := DefaultTunables() // max_rec: missing_tracks -> medium
+	tun := testTunables() // max_rec: missing_tracks -> medium
 	cand := candidateWithZeroValuedKey(t, "missing_tracks", 0.02)
 	if got := Recommend(tun, []Candidate{cand}); got != RecStrong {
 		t.Errorf("Recommend = %v, want strong: a key added at 0.0 never downgrades (distance.py:246-247)", got)
@@ -67,7 +67,7 @@ func TestRecommendDowngradesAgainstATrackLevelKey(t *testing.T) {
 	// track-level key, and a model omitting it reproduces all 215
 	// recorded recommendations. So this needs a hand-authored max_rec
 	// naming a track key. The mutation: delete the union loop.
-	tun := DefaultTunables()
+	tun := testTunables()
 	tun.MaxRec = map[string]Recommendation{"track_length": RecLow}
 	cand := candidateWithNonzeroTrackKey(t, "track_length", 0.01)
 	if got := Recommend(tun, []Candidate{cand}); got != RecLow {
@@ -97,7 +97,7 @@ func TestActionForCoversEveryBranch(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tun := DefaultTunables()
+			tun := testTunables()
 			tun.Quiet, tun.QuietFallback, tun.Timid, tun.NoneRecAction = tt.quiet, tt.quietFallback, tt.timid, tt.noneRecAction
 			if got := ActionFor(tun, tt.rec); got != tt.want {
 				t.Errorf("ActionFor = %q, want %q", got, tt.want)
@@ -114,7 +114,7 @@ func TestActionForCoversEveryBranch(t *testing.T) {
 // produce; Recommend never re-sorts.
 func candidatesAtDistances(t *testing.T, distances ...float64) []Candidate {
 	t.Helper()
-	tun := DefaultTunables()
+	tun := testTunables()
 	cands := make([]Candidate, len(distances))
 	for i, d := range distances {
 		dist := NewDistance(tun)
@@ -134,7 +134,7 @@ func candidatesAtDistances(t *testing.T, distances ...float64) []Candidate {
 // configured weight.
 func candidateWithZeroValuedKey(t *testing.T, key string, targetDistance float64) Candidate {
 	t.Helper()
-	tun := DefaultTunables()
+	tun := testTunables()
 	dist := NewDistance(tun)
 	dist.Add(key, 0)
 	keyWeight := tun.DistanceWeights[key]
@@ -158,7 +158,7 @@ func candidateWithZeroValuedKey(t *testing.T, key string, targetDistance float64
 // union the downgrade must apply.
 func candidateWithNonzeroTrackKey(t *testing.T, key string, trackPenalty float64) Candidate {
 	t.Helper()
-	tun := DefaultTunables()
+	tun := testTunables()
 	albumDist := NewDistance(tun)
 	albumDist.Add("album", 0.01)
 	trackDist := NewDistance(tun)

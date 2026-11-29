@@ -126,7 +126,7 @@ func TestAddRejectsPenaltyOutsideRange(t *testing.T) {
 				}
 			}()
 
-			NewDistance(DefaultTunables()).Add("album", tt.dist)
+			NewDistance(testTunables()).Add("album", tt.dist)
 		})
 	}
 }
@@ -137,7 +137,7 @@ func TestAddRejectsPenaltyOutsideRange(t *testing.T) {
 // time, because the keys below are added in neither alphabetical nor
 // reverse order.
 func TestAddedKeysPreserveInsertionOrder(t *testing.T) {
-	d := NewDistance(DefaultTunables())
+	d := NewDistance(testTunables())
 	want := []string{"year", "album", "medium", "country", "label", "artist"}
 	for _, key := range want {
 		d.Add(key, 0.5)
@@ -153,7 +153,7 @@ func TestAddedKeysPreserveInsertionOrder(t *testing.T) {
 }
 
 func TestPenaltiesReturnsTheRawAppendOrderSlice(t *testing.T) {
-	d := NewDistance(DefaultTunables())
+	d := NewDistance(testTunables())
 	d.AddNumber("track_index", 5, 2) // three units of difference: three 1.0 penalties
 
 	if got, want := d.Penalties("track_index"), []float64{1, 1, 1}; !slices.Equal(got, want) {
@@ -188,7 +188,7 @@ func TestAddEquality(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := NewDistance(DefaultTunables())
+			d := NewDistance(testTunables())
 			d.AddEquality("media", tt.value, tt.options...)
 			if got := d.penalties["media"]; !slices.Equal(got, tt.want) {
 				t.Errorf("AddEquality(media, %v, %v) added %v, want %v", tt.value, tt.options, got, tt.want)
@@ -209,7 +209,7 @@ func TestAddExpr(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := NewDistance(DefaultTunables())
+			d := NewDistance(testTunables())
 			d.AddExpr("track_index", tt.expr)
 			if got := d.penalties["track_index"]; !slices.Equal(got, tt.want) {
 				t.Errorf("AddExpr(track_index, %v) added %v, want %v", tt.expr, got, tt.want)
@@ -232,7 +232,7 @@ func TestAddNumber(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := NewDistance(DefaultTunables())
+			d := NewDistance(testTunables())
 			d.AddNumber("mediums", tt.n1, tt.n2)
 			if got := d.penalties["mediums"]; !slices.Equal(got, tt.want) {
 				t.Errorf("AddNumber(mediums, %d, %d) added %v, want %v", tt.n1, tt.n2, got, tt.want)
@@ -247,10 +247,10 @@ func TestAddNumber(t *testing.T) {
 // Both accumulators below score a full mediums penalty; only the one
 // built from a difference of three pays for it three times over.
 func TestAddNumberInflatesTheDenominatorPerUnit(t *testing.T) {
-	perUnit := NewDistance(DefaultTunables())
+	perUnit := NewDistance(testTunables())
 	perUnit.AddNumber("mediums", 1, 4)
 
-	single := NewDistance(DefaultTunables())
+	single := NewDistance(testTunables())
 	single.Add("mediums", 1)
 
 	// mediums weighs 1.0 (config_default.yaml:179).
@@ -289,7 +289,7 @@ func TestAddPriority(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := NewDistance(DefaultTunables())
+			d := NewDistance(testTunables())
 			d.AddPriority("country", tt.value, tt.options...)
 			if got := d.penalties["country"]; !slices.Equal(got, tt.want) {
 				t.Errorf("AddPriority(country, %v, %v) added %v, want %v", tt.value, tt.options, got, tt.want)
@@ -314,7 +314,7 @@ func TestAddRatio(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := NewDistance(DefaultTunables())
+			d := NewDistance(testTunables())
 			d.AddRatio("track_length", tt.n1, tt.n2)
 			if got := d.penalties["track_length"]; !slices.Equal(got, tt.want) {
 				t.Errorf("AddRatio(track_length, %v, %v) added %v, want %v", tt.n1, tt.n2, got, tt.want)
@@ -350,7 +350,7 @@ func TestAddDataSource(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tun := DefaultTunables()
+			tun := testTunables()
 			tun.DataSourcePenalties = tt.sources
 			d := NewDistance(tun)
 			d.AddDataSource(tt.before, tt.after)
@@ -379,7 +379,7 @@ func TestAddDataSource(t *testing.T) {
 // dataSourcePenalty that reads d.tun.DataSourceMismatchPenalty instead
 // of the constant would return 0.7 here and fail.
 func TestDataSourcePenaltyFallsBackToClassConstant(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 	tun.DataSourceMismatchPenalty = 0.7
 	tun.DataSourcePenalties = map[string]float64{"MusicBrainz": 0.7}
 
@@ -397,7 +397,7 @@ func TestDataSourcePenaltyFallsBackToClassConstant(t *testing.T) {
 // "album_id" as "album id"; dropping the nonzero test lets
 // data_source, added here at 0.0, into the list.
 func TestGenericPenaltyKeys(t *testing.T) {
-	d := NewDistance(DefaultTunables())
+	d := NewDistance(testTunables())
 	d.Add("album_id", 1)
 	d.Add("track_title", 1)
 	d.Add("missing_tracks", 1)
@@ -421,12 +421,12 @@ func TestTracksKeepIdenticalCandidatesDistinct(t *testing.T) {
 		t.Fatal("the two candidates must be equal as values for this test to mean anything")
 	}
 
-	scored := NewDistance(DefaultTunables())
+	scored := NewDistance(testTunables())
 	scored.Add("track_title", 1)
-	unscored := NewDistance(DefaultTunables())
+	unscored := NewDistance(testTunables())
 	unscored.Add("track_title", 0)
 
-	d := NewDistance(DefaultTunables())
+	d := NewDistance(testTunables())
 	d.Tracks = append(d.Tracks, TrackDistance{Info: first, Dist: unscored}, TrackDistance{Info: second, Dist: scored})
 
 	if len(d.Tracks) != 2 {
@@ -449,7 +449,7 @@ func TestTracksKeepIdenticalCandidatesDistinct(t *testing.T) {
 // over such a key is a port bug, and beets raises a KeyError out of the
 // same lookup rather than treating the key as weightless.
 func TestUnweightedKeyIsAddableAndUnaggregatable(t *testing.T) {
-	d := NewDistance(DefaultTunables())
+	d := NewDistance(testTunables())
 	d.Add("equality", 0.5)
 
 	if got := d.penalties["equality"]; !slices.Equal(got, []float64{0.5}) {
@@ -496,7 +496,7 @@ func loadAggregateFixtures(t *testing.T) []aggregateFixture {
 // (derive_component.py's Distance._weights.update), so a fixture names
 // only the weights it cares about.
 func replay(fixture aggregateFixture) *Distance {
-	tun := DefaultTunables()
+	tun := testTunables()
 	maps.Copy(tun.DistanceWeights, fixture.Weights)
 
 	d := NewDistance(tun)

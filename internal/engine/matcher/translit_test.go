@@ -5,6 +5,18 @@ import (
 	"testing"
 )
 
+// testTransliterate is the pinned Unidecode table's lookup, which
+// TestMain loads before any test runs.
+var testTransliterate func(rune) (string, bool)
+
+// testTunables returns DefaultTunables with testTransliterate installed,
+// the configuration every scoring test runs under.
+func testTunables() Tunables {
+	tun := DefaultTunables()
+	tun.Transliterate = testTransliterate
+	return tun
+}
+
 func TestTransliterate(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -22,33 +34,26 @@ func TestTransliterate(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := transliterate(tt.input); got != tt.want {
+			if got := transliterate(testTransliterate, tt.input); got != tt.want {
 				t.Errorf("transliterate(%q) = %q, want %q", tt.input, got, tt.want)
 			}
 		})
 	}
 }
 
-// TestTransliterateUninstalledPanics proves that a program which
-// never calls SetTransliterator gets a panic naming it, on every
-// input, rather than a silent ASCII-only fallback. It clears and
-// restores the package-internal holder directly, since this test file
-// is package matcher, never through SetTransliterator's own exported
-// path (which refuses a nil install).
-func TestTransliterateUninstalledPanics(t *testing.T) {
-	saved := transliterator.Load()
-	transliterator.Store(nil)
-	defer transliterator.Store(saved)
-
+// TestTransliterateNilLookupPanics proves that scoring under a Tunables
+// with no transliterator panics naming the field, rather than falling
+// back to ASCII-only stripping.
+func TestTransliterateNilLookupPanics(t *testing.T) {
 	defer func() {
 		r := recover()
 		if r == nil {
-			t.Fatal("expected transliterate to panic with nothing installed")
+			t.Fatal("expected transliterate to panic with a nil lookup")
 		}
 		msg, ok := r.(string)
-		if !ok || !strings.Contains(msg, "SetTransliterator") {
-			t.Errorf("panic value %v does not name SetTransliterator", r)
+		if !ok || !strings.Contains(msg, "Tunables.Transliterate") {
+			t.Errorf("panic value %v does not name Tunables.Transliterate", r)
 		}
 	}()
-	transliterate("abc")
+	transliterate(nil, "abc")
 }

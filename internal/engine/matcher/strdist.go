@@ -24,7 +24,7 @@ func StringDist(tun Tunables, str1, str2 string) float64 {
 	a := applySDReplace(rotateEndWords(strings.ToLower(str1)))
 	b := applySDReplace(rotateEndWords(strings.ToLower(str2)))
 
-	baseDist := stringDistBasic(a, b)
+	baseDist := stringDistBasic(tun.Transliterate, a, b)
 	var penalty float64
 	for _, pattern := range tun.StringDistPatterns {
 		caseA := pattern.Pattern.ReplaceAllString(a, pattern.Replacement)
@@ -39,7 +39,7 @@ func StringDist(tun Tunables, str1, str2 string) float64 {
 		// what the remaining patterns match. That is why the six
 		// patterns do not commute, and adopting on a zero delta is the
 		// easiest way to get this loop wrong.
-		caseDist := stringDistBasic(caseA, caseB)
+		caseDist := stringDistBasic(tun.Transliterate, caseA, caseB)
 		caseDelta := max(0, baseDist-caseDist)
 		if caseDelta == 0 {
 			continue
@@ -68,8 +68,8 @@ func (d *Distance) AddString(key, str1, str2 string) {
 //
 // Two strings that strip to nothing score 0.0 rather than dividing by
 // zero, so a pair that is all punctuation reads as agreement.
-func stringDistBasic(str1, str2 string) float64 {
-	a, b := sdStrip(str1), sdStrip(str2)
+func stringDistBasic(translit func(rune) (string, bool), str1, str2 string) float64 {
+	a, b := sdStrip(translit, str1), sdStrip(translit, str2)
 	if a == "" && b == "" {
 		return 0
 	}
@@ -107,18 +107,18 @@ func levenshtein(a, b string) int {
 	return prev[len(rb)]
 }
 
-// sdStrip transliterates s, lowercases it, and drops every character
-// outside [a-z0-9], which is the normalization both halves of
-// _string_dist_basic perform before measuring.
+// sdStrip transliterates s through translit, lowercases it, and drops
+// every character outside [a-z0-9], which is the normalization both
+// halves of _string_dist_basic perform before measuring.
 //
 // The lowercase after transliteration is not redundant with the one
 // [StringDist] applies before it: unidecode maps an uppercase source
 // rune to uppercase ASCII, and it maps some runes to different letters
 // depending on their case.
-func sdStrip(s string) string {
+func sdStrip(translit func(rune) (string, bool), s string) string {
 	var stripped strings.Builder
 	stripped.Grow(len(s))
-	for _, r := range strings.ToLower(transliterate(s)) {
+	for _, r := range strings.ToLower(transliterate(translit, s)) {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
 			stripped.WriteByte(byte(r))
 		}

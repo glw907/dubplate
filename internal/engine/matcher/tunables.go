@@ -236,6 +236,14 @@ type Tunables struct {
 	// [SDPatternsNoBracketDiscount] by assignment rather than editing
 	// string_dist itself.
 	StringDistPatterns []SDPattern
+
+	// Transliterate maps one rune to its ASCII approximation, the job
+	// beets hands to the unidecode package (autotag/distance.py:9). It
+	// is the pinned Unidecode table's lookup, which the caller loads,
+	// since this package reads no file. It is no beets config key, and
+	// DefaultTunables leaves it nil; [Tunables.Validate] rejects a nil
+	// one.
+	Transliterate func(r rune) (string, bool)
 }
 
 // Preferred is match.preferred (config_default.yaml:195-198).
@@ -424,6 +432,10 @@ var SDPatternsNoBracketDiscount = []SDPattern{
 // first. [ActionFor] assumes its Tunables passed it.
 func (t Tunables) Validate() error {
 	var errs []error
+
+	if t.Transliterate == nil {
+		errs = append(errs, fmt.Errorf("transliterate: nil: %w", ErrInvalidTunable))
+	}
 
 	for _, name := range t.Required {
 		if _, ok := requiredFields[name]; !ok {

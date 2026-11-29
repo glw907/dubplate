@@ -18,7 +18,7 @@ import (
 // port's target. A row that needs a tolerance is a
 // finding about operation order, not a test to loosen.
 func TestStringDist(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 	tests := []struct {
 		name string
 		str1 string
@@ -104,7 +104,7 @@ func TestStringDist(t *testing.T) {
 //	add the flat weight instead of weight*delta  0.4
 func TestStringDistPatternLoopAdoptsOnlyOnPositiveDelta(t *testing.T) {
 	const want = 0.09999999999999999
-	got := StringDist(DefaultTunables(), "The Quiet Season (EP)", "Quiet Season (EP) (Remix)")
+	got := StringDist(testTunables(), "The Quiet Season (EP)", "Quiet Season (EP) (Remix)")
 	if got != want {
 		t.Errorf("StringDist = %v, want %v", got, want)
 	}
@@ -205,7 +205,7 @@ func TestBeetsSDPatternsMatchBeetsLiterals(t *testing.T) {
 	assertMatchesTranslatedLiterals(t, "beetsSDPatterns", beetsSDPatterns, beetsSDPatternLiterals)
 
 	wantFeaturing := wantSDPattern(beetsSDPatternLiterals[beetsFeaturingRowIndex], map[string]bool{})
-	if DefaultTunables().StringDistPatterns[beetsFeaturingRowIndex].Pattern.String() != wantFeaturing.pattern {
+	if testTunables().StringDistPatterns[beetsFeaturingRowIndex].Pattern.String() != wantFeaturing.pattern {
 		t.Error("DefaultTunables does not select the shipped table")
 	}
 }
@@ -252,7 +252,7 @@ func TestStringDistFeaturingNeedsAWordBoundary(t *testing.T) {
 	for _, table := range tables {
 		for _, tt := range tests {
 			t.Run(table.name+"/"+tt.name, func(t *testing.T) {
-				tun := DefaultTunables()
+				tun := testTunables()
 				tun.StringDistPatterns = table.patterns
 				if got := StringDist(tun, tt.str1, tt.str2); got != tt.want {
 					t.Errorf("StringDist(%q, %q) = %v, want %v", tt.str1, tt.str2, got, tt.want)
@@ -288,7 +288,7 @@ func TestStringDistFeaturingUppercaseDottedICaseMapping(t *testing.T) {
 	}
 	for _, table := range tables {
 		t.Run(table.name, func(t *testing.T) {
-			tun := DefaultTunables()
+			tun := testTunables()
 			tun.StringDistPatterns = table.patterns
 			if got := StringDist(tun, str1, str2); got != wantGo {
 				t.Errorf("StringDist(%q, %q) = %v, want %v (declared divergence from beets' 0.06875; a figure equal to 0.06875 means the divergence was fixed, so update this row and its comment)", str1, str2, got, wantGo)
@@ -582,10 +582,10 @@ func TestFeaturingRowWordClassMatchesPythonRanges(t *testing.T) {
 // turns this 0.0 into 1.0, which is the mutation that proves the
 // ordering is real.
 func TestStringDistLowercasesBeforeTransliterating(t *testing.T) {
-	if got := StringDist(DefaultTunables(), "Ξ", "x"); got != 0.0 {
+	if got := StringDist(testTunables(), "Ξ", "x"); got != 0.0 {
 		t.Errorf("StringDist(Ξ, x) = %v, want 0", got)
 	}
-	if got := sdStrip("Ξ"); got != "ks" {
+	if got := sdStrip(testTransliterate, "Ξ"); got != "ks" {
 		t.Errorf("sdStrip(Ξ) = %q, want %q: the pre-lowercase is what makes the pipeline read it as x", got, "ks")
 	}
 }
@@ -611,10 +611,10 @@ func TestStringDistDoesNotNormalizeUnicode(t *testing.T) {
 		composed   = "が"
 		decomposed = "が"
 	)
-	if got := StringDist(DefaultTunables(), composed, decomposed); got != 0.5 {
+	if got := StringDist(testTunables(), composed, decomposed); got != 0.5 {
 		t.Errorf("StringDist(composed, decomposed) = %v, want 0.5", got)
 	}
-	if got := sdStrip(decomposed); got != "ka" {
+	if got := sdStrip(testTransliterate, decomposed); got != "ka" {
 		t.Errorf("sdStrip(decomposed) = %q, want %q", got, "ka")
 	}
 }
@@ -688,7 +688,7 @@ func TestStringDistCaseMappingSweep(t *testing.T) {
 		}
 		// The outer lowercase is string_dist's own, and it is the step
 		// whose case mapping differs between the languages.
-		if got := sdStrip(strings.ToLower(string(rune(cp)))); got != want {
+		if got := sdStrip(testTransliterate, strings.ToLower(string(rune(cp)))); got != want {
 			t.Errorf("U+%04X: Go strips to %q, want %q", cp, got, want)
 		}
 	}
@@ -723,7 +723,7 @@ func TestStringDistBasic(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := stringDistBasic(tt.str1, tt.str2); got != tt.want {
+			if got := stringDistBasic(testTransliterate, tt.str1, tt.str2); got != tt.want {
 				t.Errorf("stringDistBasic(%q, %q) = %v, want %v", tt.str1, tt.str2, got, tt.want)
 			}
 		})
@@ -734,7 +734,7 @@ func TestStringDistBasic(t *testing.T) {
 // into the accumulator under its key, rather than a rounded or clamped
 // stand-in.
 func TestAddString(t *testing.T) {
-	dist := NewDistance(DefaultTunables())
+	dist := NewDistance(testTunables())
 	dist.AddString("album", "The Ember Wharf", "Ember Wharf")
 	dist.AddString("artist", "Northern Lines", "Northern Lines")
 

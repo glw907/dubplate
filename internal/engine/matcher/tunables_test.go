@@ -44,7 +44,7 @@ func TestStringDistSeparatesNoBracketDiscount(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tun := DefaultTunables()
+			tun := testTunables()
 			tun.StringDistPatterns = tt.patterns
 			got := StringDist(tun, item, candidate)
 			if got != tt.want {
@@ -74,10 +74,12 @@ func TestValidateRejectsAnUnknownRequiredFieldAndABadPattern(t *testing.T) {
 			`import.quiet_fallback: "ask": invalid tunable`},
 		{"none_rec_action outside its legal set: apply", func(t *Tunables) { t.NoneRecAction = "apply" },
 			`import.none_rec_action: "apply": invalid tunable`},
+		{"no transliterator", func(t *Tunables) { t.Transliterate = nil },
+			`transliterate: nil: invalid tunable`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tun := DefaultTunables()
+			tun := testTunables()
 			tt.mut(&tun)
 			err := tun.Validate()
 			if !errors.Is(err, ErrInvalidTunable) {
@@ -88,13 +90,13 @@ func TestValidateRejectsAnUnknownRequiredFieldAndABadPattern(t *testing.T) {
 			}
 		})
 	}
-	if err := DefaultTunables().Validate(); err != nil {
-		t.Errorf("DefaultTunables().Validate() = %v, want nil", err)
+	if err := testTunables().Validate(); err != nil {
+		t.Errorf("DefaultTunables() with a transliterator: Validate() = %v, want nil", err)
 	}
 }
 
 func TestValidateReportsEveryProblemRatherThanTheFirst(t *testing.T) {
-	tun := DefaultTunables()
+	tun := testTunables()
 	tun.Required = []string{"nosuchfield"}
 	tun.Preferred.Media = []string{"("}
 	err := tun.Validate()
