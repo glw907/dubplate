@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/doctor"
@@ -148,7 +149,7 @@ func formatBytes(n int64) string {
 // flag is off, without running any subprocess; the parse, _TYPE, and
 // crypt checks doctor alone runs, since [Job.Run] reads no
 // environment; and the features probe last, bounded by ctx's deadline.
-// It calls [ParseRemote], the same validator the job's first phase
+// It calls [parseRemote], the same validator the job's first phase
 // calls, so the two never disagree about a well-formed remote.
 func remoteStatus(ctx context.Context, environ []string) (status string, failed bool) {
 	enabled, _ := Class.Enabled(environ)
@@ -157,11 +158,11 @@ func remoteStatus(ctx context.Context, environ []string) (status string, failed 
 	}
 
 	remoteValue, _ := config.Lookup(environ, RemoteKey)
-	if _, err := ParseRemote(remoteValue); err != nil {
+	remote, err := parseRemote(remoteValue)
+	if err != nil {
 		return remoteParseError(remoteValue), true
 	}
-	name, _, _ := strings.Cut(remoteValue, ":")
-	upper := strings.ToUpper(name)
+	upper := strings.ToUpper(remote.name)
 
 	typeKey := "RCLONE_CONFIG_" + upper + "_TYPE"
 	remoteType, ok := config.Lookup(environ, typeKey)
@@ -180,43 +181,24 @@ func remoteStatus(ctx context.Context, environ []string) (status string, failed 
 		return "rclone not found", true
 	}
 
-	status, failed = featuresStatus(ctx, bin, name)
+	status, failed = featuresStatus(ctx, bin, remote.name)
 	if remoteType != "crypt" {
 		status += "; " + cryptWarning
 	}
 	return status, failed
 }
 
-// remoteParseError renders [ParseRemote]'s refusal of value as one of
-// the two shapes the row takes: the generic "want name:path" for no
-// colon or an empty name, or the offending character quoted against
-// rclone's rule for a name holding one.
+// remoteParseError renders [parseRemote]'s refusal of value as one of
+// the two shapes the row takes: the offending character quoted against
+// rclone's rule for a name holding one, or the generic "want
+// name:path" for no colon or an empty name.
 func remoteParseError(value string) string {
 	name, _, hasColon := strings.Cut(value, ":")
-	if !hasColon || name == "" {
-		return "invalid remote: want <name>:<path>"
-	}
-	if r, ok := firstInvalidRemoteNameRune(name); ok {
+	if i := strings.IndexFunc(name, notNameRune); hasColon && i >= 0 {
+		r, _ := utf8.DecodeRuneInString(name[i:])
 		return fmt.Sprintf("invalid remote: name %q holds %q, and rclone remote names \"can only contain letters, digits, or the _ (underscore) character\"", name, string(r))
 	}
-	// Unreachable given ParseRemote's rule (name and hasColon
-	// already passed), kept so this function never returns an empty
-	// status for a value ParseRemote refuses for a reason this switch
-	// does not yet know.
-	return "invalid remote: " + value
-}
-
-// firstInvalidRemoteNameRune returns the first rune in name outside
-// rclone's remote-name alphabet (ASCII letters, digits, underscore).
-func firstInvalidRemoteNameRune(name string) (rune, bool) {
-	for _, r := range name {
-		switch {
-		case r >= 'A' && r <= 'Z', r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '_':
-			continue
-		}
-		return r, true
-	}
-	return 0, false
+	return "invalid remote: want <name>:<path>"
 }
 
 // cryptCheck runs the crypt remote's two checks against the remote

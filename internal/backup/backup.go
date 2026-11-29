@@ -33,7 +33,7 @@ type Job struct {
 	// RunID names the run in the snapshot's metadata.
 	RunID string
 
-	// Remote is the destination, as [ParseRemote] reads it.
+	// Remote is the destination, name:path as rclone reads it.
 	Remote string
 
 	// LibraryRoot is the library tree to sync. Symlinks in it are
@@ -115,7 +115,7 @@ func (j Job) Run(ctx context.Context, progress func(phase string) error) (string
 	if err != nil {
 		return "", fail("rclone_missing", "rclone is not on PATH: %v", err)
 	}
-	remote, err := ParseRemote(j.Remote)
+	remote, err := parseRemote(j.Remote)
 	if err != nil {
 		return "", fail("remote_invalid", "%v", err)
 	}

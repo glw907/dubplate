@@ -75,7 +75,7 @@ type RestoreConfig struct {
 	// combines with Resume.
 	DiscardCurrent bool
 
-	// Remote is the backup remote, as [ParseRemote] reads it, that a
+	// Remote is the backup remote, name:path as rclone reads it, that a
 	// Snapshot restore reads.
 	Remote string
 
@@ -152,9 +152,9 @@ func Restore(ctx context.Context, cfg RestoreConfig) (err error) {
 	if err := cfg.check(); err != nil {
 		return err
 	}
-	var remote Remote
+	var remote remotePath
 	if cfg.Snapshot != "" {
-		if remote, err = ParseRemote(cfg.Remote); err != nil {
+		if remote, err = parseRemote(cfg.Remote); err != nil {
 			return fmt.Errorf("restore: %w", err)
 		}
 	}
@@ -223,7 +223,7 @@ func (r restorer) transport() (transport, error) {
 // when one is owed, fetches the snapshot or copies the local file into
 // staging/, and verifies the stage. It returns the source the record
 // will name.
-func (r restorer) stage(ctx context.Context, cfg RestoreConfig, remote Remote, root string) (store.RestoreIntent, error) {
+func (r restorer) stage(ctx context.Context, cfg RestoreConfig, remote remotePath, root string) (store.RestoreIntent, error) {
 	var in store.RestoreIntent
 	if cfg.Snapshot == "" {
 		stepHook(stepOpened)
@@ -268,7 +268,7 @@ func (r restorer) stage(ctx context.Context, cfg RestoreConfig, remote Remote, r
 
 // warnRemote prints a warning when the remote a restore reads is not
 // the one the leaf's backup reference names.
-func (r restorer) warnRemote(remote Remote) error {
+func (r restorer) warnRemote(remote remotePath) error {
 	referenced, err := r.sess.BackupRemote()
 	if err != nil {
 		return err
@@ -373,7 +373,7 @@ func (r restorer) advance(ctx context.Context, in store.RestoreIntent) error {
 // the root itself. A resumed copy moves each local file it replaces
 // into the displaced directory, with or without --into-nonempty.
 func (r restorer) library(ctx context.Context, in store.RestoreIntent) error {
-	remote, err := ParseRemote(in.Remote)
+	remote, err := parseRemote(in.Remote)
 	if err != nil {
 		return fmt.Errorf("restore the library: %w", err)
 	}
