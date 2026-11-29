@@ -8,13 +8,12 @@ import (
 	"strings"
 )
 
-// Registry holds every declaration a rung contributes to the config
-// wall: owned wall rows, reserved classes, integration classes,
-// thresholds, identity sources, and store-homed settings with the
-// correlated rules over them, plus the superseded-name map.
-// [NewRegistry] returns a fresh value already carrying this package's own
-// declarations; a rung whose package exists registers its own from
-// there.
+// Registry holds every declaration the config wall enforces: owned wall
+// rows, reserved classes, integration classes, thresholds, identity
+// sources, and store-homed settings with the correlated rules over
+// them, plus the superseded names. [NewRegistry] returns a fresh value
+// already carrying this package's own declarations, and every other
+// package registers its own into it.
 //
 // Registration is an explicit call rather than an init function, so
 // declaration order stays visible in the caller's own code and a test
@@ -26,9 +25,9 @@ import (
 // same choice: flag.(*FlagSet).Var, database/sql.Register, and
 // expvar.Publish all panic on a collision, because the caller is a
 // programmer who mis-declared, never an adopter who mis-configured. A
-// gate-resident test constructs the production registry exactly as the
-// binary does, so a collision fails the gate on the lane that
-// introduced it rather than surfacing only when the binary runs.
+// test constructs the production registry exactly as the binary does,
+// so a collision fails the tests rather than surfacing only when the
+// binary runs.
 type Registry struct {
 	ownedWall          []KeyDecl
 	reservedClasses    []ReservedClass
@@ -84,9 +83,7 @@ const (
 )
 
 // panicDuplicate panics reporting that key, already declared in
-// existing, cannot also be declared in family. Every family's
-// collision check shares this one message shape, so a rung reading
-// one panic recognizes them all.
+// existing, cannot also be declared in family.
 func panicDuplicate(key, existing, family string) {
 	panic(fmt.Sprintf("%s: already declared in %s, cannot also declare in %s", key, existing, family))
 }
@@ -226,19 +223,17 @@ func (r *Registry) addReservedClass(class ReservedClass) {
 }
 
 // ReservedClasses returns the reserved classes in declaration order,
-// never sorted: doctor prints them in table order, which is not rung
-// order, and that order is the contract.
+// never sorted: doctor prints them in that order.
 func (r *Registry) ReservedClasses() []ReservedClass {
 	return slices.Clone(r.reservedClasses)
 }
 
 // AddIntegrationClass registers class as an adopter-optional
-// integration, distinct from a reserved class because it is enabled by
-// a flag rather than blocked until a rung lands. class
-// must carry a non-empty Flag that is not one of its own Required
-// keys; an integration whose enable flag is itself one of the keys it
-// gates could never be told apart from a required row in an error
-// message.
+// integration, distinct from a reserved class because a flag enables
+// it. class must carry a non-empty Flag that is not one of its own
+// Required keys; an integration whose enable flag is itself one of the
+// keys it gates could never be told apart from a required row in an
+// error message.
 //
 // Flag and Required claim across families, so a key that collides
 // with an owned-wall, reserved, or superseded name is refused rather
@@ -310,8 +305,8 @@ func (r *Registry) Thresholds() []Threshold {
 // comes from. A deployment runs exactly one, named by the value of
 // Selector, which is why the family selects over declarations rather
 // than gating each on a boolean flag the way [IntegrationClass] does.
-// The rung that builds a source declares it from its own file, so this
-// package names no source and no key of one.
+// The package that builds a source declares it, so this package names
+// no source and no key of one.
 //
 // Required and Optional differ in what [Load] does with them, not in
 // what the wall accepts: Load requires every Required key once the
@@ -325,7 +320,7 @@ type IdentitySource struct {
 	Name string
 	// Selector is the environment key whose value names the active
 	// source. Every declared source names the same one. It is not
-	// claimed as this family's key: the rung declaring the first
+	// claimed as this family's key: the package declaring the first
 	// source registers it as an owned wall row, which is what makes
 	// Load require it.
 	Selector string

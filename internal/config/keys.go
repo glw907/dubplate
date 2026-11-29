@@ -191,9 +191,7 @@ type IntegrationClass struct {
 }
 
 // integrationClassOf reports the integration class name belongs to in
-// r, by its Flag or a Required key, if any. It walks r's own
-// declared classes rather than a package-level table, so a second
-// integration class needs no second lookup site.
+// r, by its Flag or a Required key, if any.
 func (r *Registry) integrationClassOf(name string) (IntegrationClass, bool) {
 	for _, class := range r.integrationClasses {
 		if name == class.Flag.Key || slices.ContainsFunc(class.Required, func(k KeyDecl) bool { return k.Key == name }) {
