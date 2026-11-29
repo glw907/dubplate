@@ -332,7 +332,7 @@ func (w *wall) integrationEnabled(class IntegrationClass) (bool, error) {
 // sorted order so the joined refusal reads the same on every run.
 func (w *wall) rejectNamespace(reg *Registry) {
 	for _, name := range slices.Sorted(maps.Keys(w.env)) {
-		if !strings.HasPrefix(name, "DUBPLATE_") || reg.ownedNow(name) {
+		if !strings.HasPrefix(name, "DUBPLATE_") || reg.hasWallRow(name) {
 			continue
 		}
 		if _, ok := w.get(name); !ok {
