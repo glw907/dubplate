@@ -6,10 +6,10 @@ import (
 	"github.com/glw907/dubplate/internal/engine/matcher"
 )
 
-func creditPart(joinPhrase, artistID, artistName string) CreditPart {
-	return CreditPart{
+func newCreditPart(joinPhrase, artistID, artistName string) creditPart {
+	return creditPart{
 		JoinPhrase: joinPhrase,
-		Artist:     Artist{ID: artistID, Name: artistName},
+		Artist:     artist{ID: artistID, Name: artistName},
 	}
 }
 
@@ -22,30 +22,30 @@ func creditPart(joinPhrase, artistID, artistName string) CreditPart {
 func TestParseArtistCreditsJoinPhrases(t *testing.T) {
 	tests := []struct {
 		name         string
-		parts        []CreditPart
+		parts        []creditPart
 		wantArtist   string
 		wantArtistID string
 	}{
 		{
 			name: "an empty final joinphrase joins cleanly",
-			parts: []CreditPart{
-				creditPart(" & ", "artist-a", "A"),
-				creditPart("", "artist-b", "B"),
+			parts: []creditPart{
+				newCreditPart(" & ", "artist-a", "A"),
+				newCreditPart("", "artist-b", "B"),
 			},
 			wantArtist:   "A & B",
 			wantArtistID: "artist-a",
 		},
 		{
 			name:         "a single credit keeps its trailing joinphrase",
-			parts:        []CreditPart{creditPart(" feat. ", "artist-a", "A")},
+			parts:        []creditPart{newCreditPart(" feat. ", "artist-a", "A")},
 			wantArtist:   "A feat. ",
 			wantArtistID: "artist-a",
 		},
 		{
 			name: "a repeated final joinphrase trails the last name",
-			parts: []CreditPart{
-				creditPart(" & ", "artist-a", "A"),
-				creditPart(" & ", "artist-b", "B"),
+			parts: []creditPart{
+				newCreditPart(" & ", "artist-a", "A"),
+				newCreditPart(" & ", "artist-b", "B"),
 			},
 			wantArtist:   "A & B & ",
 			wantArtistID: "artist-a",
@@ -75,7 +75,7 @@ func TestParseArtistCreditsJoinPhrases(t *testing.T) {
 // alias lookup can move Artist: a mutation dropping it breaks the second
 // row.
 func TestParseArtistCreditsPrefersTheAliasName(t *testing.T) {
-	parts := loadTestdata[[]CreditPart](t, "artist_credit_alias.json")
+	parts := loadTestdata[[]creditPart](t, "artist_credit_alias.json")
 
 	tests := []struct {
 		name      string

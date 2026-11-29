@@ -27,97 +27,97 @@ type Release struct {
 	Disambiguation string         `json:"disambiguation"`
 	Country        *string        `json:"country"`
 	Date           string         `json:"date"`
-	Aliases        []Alias        `json:"aliases"`
-	ArtistCredit   []CreditPart   `json:"artist-credit"`
-	ReleaseEvents  []ReleaseEvent `json:"release-events"`
-	LabelInfo      []LabelInfo    `json:"label-info"`
-	Media          []Medium       `json:"media"`
-	ReleaseGroup   ReleaseGroup   `json:"release-group"`
-	Relations      []Relation     `json:"relations"`
+	Aliases        []alias        `json:"aliases"`
+	ArtistCredit   []creditPart   `json:"artist-credit"`
+	ReleaseEvents  []releaseEvent `json:"release-events"`
+	LabelInfo      []labelInfo    `json:"label-info"`
+	Media          []medium       `json:"media"`
+	ReleaseGroup   releaseGroup   `json:"release-group"`
+	Relations      []relation     `json:"relations"`
 }
 
-// Alias is one MusicBrainz alias. Primary is a pointer because the wire
+// alias is one MusicBrainz alias. Primary is a pointer because the wire
 // value is bool | null and null is falsy in beets' own read
 // (_utils/musicbrainz.py:138-155).
-type Alias struct {
+type alias struct {
 	Name    string  `json:"name"`
 	Locale  *string `json:"locale"`
 	Primary *bool   `json:"primary"`
 	Type    *string `json:"type"`
 }
 
-// CreditPart is one element of an artist-credit array.
-type CreditPart struct {
+// creditPart is one element of an artist-credit array.
+type creditPart struct {
 	JoinPhrase string `json:"joinphrase"`
-	Artist     Artist `json:"artist"`
+	Artist     artist `json:"artist"`
 }
 
-// Artist is a credit element's artist entity.
-type Artist struct {
+// artist is a credit element's artist entity.
+type artist struct {
 	ID      string  `json:"id"`
 	Name    string  `json:"name"`
-	Aliases []Alias `json:"aliases"`
+	Aliases []alias `json:"aliases"`
 }
 
-// ReleaseEvent is one dated release event. Area is a pointer because
+// releaseEvent is one dated release event. Area is a pointer because
 // the wire value is nullable and beets' walrus at
 // beetsplug/musicbrainz.py:174 skips a null one.
-type ReleaseEvent struct {
+type releaseEvent struct {
 	Date string `json:"date"`
-	Area *Area  `json:"area"`
+	Area *area  `json:"area"`
 }
 
-// Area carries the ISO codes release-event selection tests membership
+// area carries the ISO codes release-event selection tests membership
 // against.
-type Area struct {
+type area struct {
 	ISO31661Codes []string `json:"iso-3166-1-codes"`
 }
 
-// LabelInfo is one label/catalog-number pair.
-type LabelInfo struct {
+// labelInfo is one label/catalog-number pair.
+type labelInfo struct {
 	CatalogNumber *string `json:"catalog-number"`
-	Label         *Label  `json:"label"`
+	Label         *label  `json:"label"`
 }
 
-// Label is a label entity.
-type Label struct {
+// label is a label entity.
+type label struct {
 	Name string `json:"name"`
 }
 
-// ReleaseGroup carries the original-release date.
-type ReleaseGroup struct {
+// releaseGroup carries the original-release date.
+type releaseGroup struct {
 	FirstReleaseDate string `json:"first-release-date"`
 }
 
-// Medium is one disc.
-type Medium struct {
+// medium is one disc.
+type medium struct {
 	Position   int     `json:"position"`
 	Format     *string `json:"format"`
-	Pregap     *Track  `json:"pregap"`
-	Tracks     []Track `json:"tracks"`
-	DataTracks []Track `json:"data-tracks"`
+	Pregap     *track  `json:"pregap"`
+	Tracks     []track `json:"tracks"`
+	DataTracks []track `json:"data-tracks"`
 }
 
-// Track is one track entry on a medium. Position is a wireInt because
+// track is one track entry on a medium. Position is a wireInt because
 // the wire value is an integer in real captures and a string in every
 // synthetic case, and beets casts it for the same reason
 // (int(track["position"]), beetsplug/musicbrainz.py:592).
-type Track struct {
+type track struct {
 	Position     wireInt      `json:"position"`
 	Title        string       `json:"title"`
 	Length       *float64     `json:"length"`
-	ArtistCredit []CreditPart `json:"artist-credit"`
-	Recording    Recording    `json:"recording"`
+	ArtistCredit []creditPart `json:"artist-credit"`
+	Recording    recording    `json:"recording"`
 }
 
-// Recording is a track's underlying recording.
-type Recording struct {
+// recording is a track's underlying recording.
+type recording struct {
 	ID           string       `json:"id"`
 	Title        string       `json:"title"`
 	Length       *float64     `json:"length"`
 	Video        bool         `json:"video"`
-	Aliases      []Alias      `json:"aliases"`
-	ArtistCredit []CreditPart `json:"artist-credit"`
+	Aliases      []alias      `json:"aliases"`
+	ArtistCredit []creditPart `json:"artist-credit"`
 }
 
 // wireInt is an integer the MusicBrainz WS/2 payload spells either as a
@@ -148,19 +148,17 @@ func (n *wireInt) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Relation is one entry of a release's generic relations array. Release
+// relation is one entry of a release's generic relations array. Release
 // is nil on any relation whose target is not a release.
-type Relation struct {
+type relation struct {
 	TargetType string          `json:"target-type"`
 	Type       string          `json:"type"`
 	Direction  string          `json:"direction"`
-	Release    *RelationTarget `json:"release"`
+	Release    *relationTarget `json:"release"`
 }
 
-// RelationTarget is a relation's target entity, named rather than
-// anonymous so `go doc` shows it and so the caller that must test it can
-// name the type.
-type RelationTarget struct {
+// relationTarget is a relation's target entity.
+type relationTarget struct {
 	ID string `json:"id"`
 }
 

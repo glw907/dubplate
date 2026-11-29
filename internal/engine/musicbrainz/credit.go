@@ -36,7 +36,7 @@ type credits struct {
 // Callers pass a credit list validate has accepted, at the release level
 // and at every surviving track's resolved level both, so the empty-list
 // case that raises IndexError at musicbrainz.py:350 cannot reach here.
-func parseArtistCredits(parts []CreditPart, tun matcher.Tunables) credits {
+func parseArtistCredits(parts []creditPart, tun matcher.Tunables) credits {
 	var artist strings.Builder
 	for _, part := range parts {
 		name := part.Artist.Name

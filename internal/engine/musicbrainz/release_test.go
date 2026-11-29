@@ -24,7 +24,7 @@ func TestWireIntUnmarshalJSONWrapsMalformedRelease(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var track Track
+			var track track
 			err := json.Unmarshal([]byte(tt.data), &track)
 			if !errors.Is(err, ErrMalformedRelease) {
 				t.Fatalf("Unmarshal(%s) = %v, want an error wrapping ErrMalformedRelease", tt.data, err)

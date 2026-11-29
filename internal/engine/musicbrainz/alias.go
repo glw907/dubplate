@@ -27,7 +27,7 @@ import (
 // so the raising branch is unreachable through a well-formed capture,
 // and _key_with_preferred_alias itself reads the same key through
 // .get(..., []) at :161.
-func preferredAlias(aliases []Alias, tun matcher.Tunables) *Alias {
+func preferredAlias(aliases []alias, tun matcher.Tunables) *alias {
 	for _, locale := range tun.Languages {
 		for i, alias := range aliases {
 			if alias.Locale == nil || *alias.Locale != locale {
@@ -57,7 +57,7 @@ func preferredAlias(aliases []Alias, tun matcher.Tunables) *Alias {
 // three sites: the release title (:648), the release-group title
 // (:487-489), and the recording title (:443). This port has two
 // callers, because release_group_title is not in matcher.AlbumInfo.
-func keyWithPreferredAlias(aliases []Alias, fallback string, tun matcher.Tunables) string {
+func keyWithPreferredAlias(aliases []alias, fallback string, tun matcher.Tunables) string {
 	if alias := preferredAlias(aliases, tun); alias != nil {
 		return alias.Name
 	}

@@ -34,7 +34,7 @@ type builtTrack struct {
 // and the video drop under tun.IgnoreVideoTracks; then the three
 // track-level overrides. Index is left zero here and assigned by the
 // caller across all valid media.
-func tracksFromMedium(m Medium, tun matcher.Tunables) []builtTrack {
+func tracksFromMedium(m medium, tun matcher.Tunables) []builtTrack {
 	var built []builtTrack
 	for _, tr := range assembledTracks(m, !tun.IgnoreDataTracks) {
 		if tr.Recording.Title == dataTrackTitle {
@@ -54,7 +54,7 @@ func tracksFromMedium(m Medium, tun matcher.Tunables) []builtTrack {
 // back to the recording length exactly as a null does); the title
 // override additionally guards on preferredAlias, which is why it reads
 // recording.Aliases a second time through keyWithPreferredAlias.
-func buildTrack(m Medium, tr Track, tun matcher.Tunables) builtTrack {
+func buildTrack(m medium, tr track, tun matcher.Tunables) builtTrack {
 	recording := tr.Recording
 
 	length := recording.Length
@@ -160,8 +160,8 @@ func deriveMedia(tracks []builtTrack) string {
 // validate passes true, because it has no Tunables to apply a filter
 // with and a track later dropped by a filter is still a track this
 // boundary check must be able to read without panicking.
-func assembledTracks(medium Medium, withDataTracks bool) []Track {
-	var tracks []Track
+func assembledTracks(medium medium, withDataTracks bool) []track {
+	var tracks []track
 	if medium.Pregap != nil {
 		tracks = append(tracks, *medium.Pregap)
 	}
@@ -176,7 +176,7 @@ func assembledTracks(medium Medium, withDataTracks bool) []Track {
 // track's own artist-credit when non-empty, the recording's otherwise
 // (recording["artist_credit"] = track["artist_credit"] or
 // recording["artist_credit"], beetsplug/musicbrainz.py:586-588).
-func resolvedTrackCredit(track Track) []CreditPart {
+func resolvedTrackCredit(track track) []creditPart {
 	if len(track.ArtistCredit) > 0 {
 		return track.ArtistCredit
 	}

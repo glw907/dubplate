@@ -34,7 +34,7 @@ func PseudoReleaseTarget(rel *Release) (releaseID string, ok bool) {
 // release_relations group it regroups out of the generic relations array
 // (beetsplug/_utils/musicbrainz.py:759-772); filtering by target type
 // here gives the same relations in the same response order.
-func isTranslSource(r Relation) bool {
+func isTranslSource(r relation) bool {
 	return r.TargetType == "release" && r.Type == "transl-tracklisting" && r.Direction == "backward"
 }
 

@@ -17,7 +17,7 @@ import (
 // two loops breaks the en-before-ja row, because response order would
 // then beat configured order.
 func TestPreferredAlias(t *testing.T) {
-	aliases := loadTestdata[[]Alias](t, "preferred_aliases.json")
+	aliases := loadTestdata[[]alias](t, "preferred_aliases.json")
 
 	tests := []struct {
 		name              string
@@ -80,7 +80,7 @@ func TestPreferredAlias(t *testing.T) {
 // other ja alias in response order, so a port that treated the pointer
 // itself as the flag would select it.
 func TestPreferredAliasSkipsNullPrimary(t *testing.T) {
-	aliases := loadTestdata[[]Alias](t, "preferred_aliases.json")
+	aliases := loadTestdata[[]alias](t, "preferred_aliases.json")
 	if aliases[0].Primary != nil {
 		t.Fatalf("fixture alias 0 primary = %v, want a null primary in response-order position 0", *aliases[0].Primary)
 	}
@@ -115,11 +115,11 @@ func TestPreferredAliasOnEmptyList(t *testing.T) {
 // because the track-title override reads the alias arm as a guard
 // rather than for the name it returns (musicbrainz.py:589-590).
 func TestKeyWithPreferredAlias(t *testing.T) {
-	aliases := loadTestdata[[]Alias](t, "preferred_aliases.json")
+	aliases := loadTestdata[[]alias](t, "preferred_aliases.json")
 
 	tests := []struct {
 		name      string
-		aliases   []Alias
+		aliases   []alias
 		languages []string
 		fallback  string
 		want      string
