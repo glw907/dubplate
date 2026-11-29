@@ -71,11 +71,10 @@ func newJob(ctx context.Context) *job {
 func (r *Runner) insert(ctx context.Context, actor identity.Actor, kind string, retention time.Duration, j *job) error {
 	ctx, cancel := context.WithTimeout(ctx, writeWait)
 	defer cancel()
-	id := j.id
 	at := r.now().UnixMicro()
 	err := r.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO jobs (id, kind, at, state, owner_instance, actor, updated_at)
-VALUES (?, ?, ?, 'queued', ?, ?, ?)`, id, kind, at, r.lease.Instance(), actor.String(), at); err != nil {
+VALUES (?, ?, ?, 'queued', ?, ?, ?)`, j.id, kind, at, r.lease.Instance(), actor.String(), at); err != nil {
 			return fmt.Errorf("insert job: %w", err)
 		}
 		cutoff := at - retention.Microseconds()

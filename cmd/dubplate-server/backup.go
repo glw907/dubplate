@@ -79,7 +79,7 @@ func runBackup(ctx context.Context, environ []string, reg *config.Registry, stdo
 	defer cancelRunner()
 	runner, err := jobs.New(runnerCtx, jobs.Config{
 		Store:     h,
-		Retention: jobs.JobRetention(acc),
+		Retention: jobs.RetentionFrom(acc),
 		Backup:    jobs.BackupConfigFrom(cfg, acc),
 		Logger:    logger,
 		Now:       time.Now,

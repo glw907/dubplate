@@ -141,8 +141,8 @@ func (r *Runner) Close() error {
 // actor as the one who started it, and returns its record id. It
 // answers unavailable while backup integration is off, and conflict
 // while another backup holds the kind's lease: naming that job's id
-// when its record is live, or a transfer that outlived its process
-// when none is.
+// when its record is unfinished, or a transfer that outlived its
+// process when none is.
 func (r *Runner) StartBackup(ctx context.Context, actor identity.Actor) (jobID id.ID, err error) {
 	defer func() { err = wrapCanceled(ctx, err) }()
 
@@ -267,19 +267,19 @@ func (r *Runner) conflict(ctx context.Context, kind string) error {
 		return fmt.Errorf("start %s job: %w", kind, err)
 	}
 	var (
-		live  id.ID
-		state string
+		unfinished id.ID
+		state      string
 	)
 	err := r.store.QueryRow(ctx, `SELECT id, state FROM jobs
 WHERE kind = ? AND state IN ('queued', 'running')
-ORDER BY at DESC, id DESC LIMIT 1`, kind).Scan(&live, &state)
+ORDER BY at DESC, id DESC LIMIT 1`, kind).Scan(&unfinished, &state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ops.NewError(ops.CodeConflict, "a previous run's transfer is still running")
 	}
 	if err != nil {
-		return fmt.Errorf("start %s job: read live job: %w", kind, err)
+		return fmt.Errorf("start %s job: read unfinished job: %w", kind, err)
 	}
-	return ops.NewError(ops.CodeConflict, fmt.Sprintf("%s job %s is %s", kind, live, state))
+	return ops.NewError(ops.CodeConflict, fmt.Sprintf("%s job %s is %s", kind, unfinished, state))
 }
 
 // JobStatus reads jobID's record. It answers not found for an id no

@@ -29,10 +29,10 @@ func Register(reg *config.Registry) {
 	reg.AddSetting(jobRetentionSetting)
 }
 
-// JobRetention returns the closure over acc that [Config.Retention]
+// RetentionFrom returns the closure over acc that [Config.Retention]
 // reads before every job start: the accessor's typed read of
 // DUBPLATE_JOB_RETENTION.
-func JobRetention(acc *settings.Accessor) settings.Reader[time.Duration] {
+func RetentionFrom(acc *settings.Accessor) settings.Reader[time.Duration] {
 	return acc.DurationReader(jobRetentionSetting)
 }
 

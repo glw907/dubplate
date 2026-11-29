@@ -20,7 +20,7 @@ func (r *Runner) recoverJobs(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, writeWait)
 	defer cancel()
 	return r.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
-		owners, err := liveOwners(ctx, tx)
+		owners, err := unfinishedOwners(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -48,8 +48,8 @@ WHERE owner_instance = ? AND state IN ('queued', 'running')`, t, t, owner); err 
 	})
 }
 
-// liveOwners returns each distinct owner of a queued or running record.
-func liveOwners(ctx context.Context, tx *store.Tx) ([]string, error) {
+// unfinishedOwners returns each distinct owner of a queued or running record.
+func unfinishedOwners(ctx context.Context, tx *store.Tx) ([]string, error) {
 	rows, err := tx.Query(ctx, "SELECT DISTINCT owner_instance FROM jobs WHERE state IN ('queued', 'running')")
 	if err != nil {
 		return nil, fmt.Errorf("read job owners: %w", err)

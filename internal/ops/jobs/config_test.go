@@ -11,16 +11,16 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// TestJobRetention holds the reader runBackup builds for the job
+// TestRetentionFrom holds the reader runBackup builds for the job
 // runner: with no stored row it returns the registry default, and once
 // an env_seed row exists it returns that row's value, which sits above
 // the 24h floor.
-func TestJobRetention(t *testing.T) {
+func TestRetentionFrom(t *testing.T) {
 	_, h := newStore(t)
 
 	reg := config.NewRegistry()
 	Register(reg)
-	retention := JobRetention(settings.NewAccessor(h, reg))
+	retention := RetentionFrom(settings.NewAccessor(h, reg))
 
 	got, err := retention(t.Context())
 	if err != nil || got != 2160*time.Hour {
