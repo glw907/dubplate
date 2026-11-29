@@ -15,7 +15,7 @@
 //
 // Every value Build invents (release, artist, recording, and track
 // ids) is deterministic: the same spec produces byte-identical output
-// on every run, which is what makes a re-run of `harness synth`
+// on every run, which is what makes a re-run of `harness corpus synth`
 // against an already-authored spec safe.
 package synth
 
@@ -41,7 +41,7 @@ const (
 // request constraint (corpus/README.md, "The synth tool").
 const mbAlbumIDField = "mb_albumid"
 
-// ReleaseSpec is the compact input `harness synth --spec` reads: one
+// ReleaseSpec is the compact input `harness corpus synth --spec` reads: one
 // invented release, its track lists, and the item-set perturbations a
 // case wants on top of it.
 type ReleaseSpec struct {

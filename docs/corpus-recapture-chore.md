@@ -68,7 +68,7 @@ not just whichever one triggered it: run `Reconcile` against the venv first,
 record whatever disagrees, and decide whether the venv's newer versions are
 adopted (new pins written into `corpus/manifest.json`) or held back (the
 venv re-pinned to the old versions) before doing anything else. Only once
-the pins are settled does a re-capture proceed: re-run `harness capture`
+the pins are settled does a re-capture proceed: re-run `harness corpus capture`
 against every case whose fixture needs refreshing (a subset, chosen by
 whichever trigger fired, never blanket unless the trigger was itself
 blanket), then `make derive` to confirm the new pins and responses still

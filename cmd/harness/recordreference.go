@@ -14,15 +14,15 @@ import (
 // requestTimeout bounds one request to a reference server.
 const requestTimeout = 30 * time.Second
 
-// newRecordOracleCmd builds the record-oracle subcommand: it starts the
-// pinned reference servers on the fixture library, issues a session spec's
-// requests against each, and writes the session.
-func newRecordOracleCmd() *cobra.Command {
+// newRecordReferenceCmd builds the record-reference subcommand: it starts
+// the pinned reference servers on the fixture library, issues a session
+// spec's requests against each, and writes the session.
+func newRecordReferenceCmd() *cobra.Command {
 	var spec, manifest, digests, out string
 	var collectionFlags []string
 
 	cmd := &cobra.Command{
-		Use:           "record-oracle",
+		Use:           "record-reference",
 		Short:         "Record the pinned Navidrome and gonic answers to a session spec",
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -54,7 +54,7 @@ func newRecordOracleCmd() *cobra.Command {
 	cmd.Flags().StringVar(&manifest, "manifest", "", "fixture manifest, the only collection (default: the committed one)")
 	cmd.Flags().StringArrayVar(&collectionFlags, "collection", nil, "collection as name=manifest; repeat for several")
 	cmd.MarkFlagsMutuallyExclusive("manifest", "collection")
-	cmd.Flags().StringVar(&digests, "digests", "", "oracle image digest file (default: the committed one)")
+	cmd.Flags().StringVar(&digests, "digests", "", "reference image digest file (default: the committed one)")
 	cmd.Flags().StringVar(&out, "out", "", "session directory to create (default: the committed seed session)")
 	return cmd
 }

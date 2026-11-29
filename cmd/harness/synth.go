@@ -17,7 +17,7 @@ import (
 // the capture-derive loop for every synthetic structural-stratum case
 // (corpus/README.md, "The synth tool"). --out names both the case's
 // own id (its base name) and the directory synth writes into, the
-// same convention `harness capture --out` already uses.
+// same convention `harness corpus capture --out` already uses.
 func newSynthCmd() *cobra.Command {
 	var specPath, out string
 
@@ -48,9 +48,9 @@ func newSynthCmd() *cobra.Command {
 
 // runSynth reads specPath, builds the case it describes, and writes
 // case.json plus responses/001.json under outDir. It refuses to
-// overwrite an existing case.json: `harness synth` seeds a case once,
-// and every edit after that runs through the freeze verb instead,
-// sharing `harness capture --out`'s guard.
+// overwrite an existing case.json: `harness corpus synth` seeds a case
+// once, and every edit after that runs through the freeze verb instead,
+// sharing `harness corpus capture --out`'s guard.
 func runSynth(specPath, outDir string) error {
 	data, err := os.ReadFile(specPath)
 	if err != nil {

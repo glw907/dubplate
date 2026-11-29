@@ -14,12 +14,12 @@ import (
 // spec.Media plus spec.Overrides, or spec.Items verbatim), the
 // canonical ID-lookup request log entry, and the WS/2 release document
 // that entry names. id becomes the case's own [cassette.Case.ID], the
-// same convention `harness capture --out <dir>` already uses
+// same convention `harness corpus capture --out <dir>` already uses
 // (filepath.Base of the output directory).
 //
 // The returned release document is the exact bytes a case's
 // responses/001.json should hold; Build itself never touches disk,
-// so a caller (the harness synth command, or a test) decides where
+// so a caller (the harness corpus synth command, or a test) decides where
 // and whether to write anything.
 func Build(id string, spec *ReleaseSpec) (*cassette.Case, []byte, error) {
 	if err := spec.validate(); err != nil {

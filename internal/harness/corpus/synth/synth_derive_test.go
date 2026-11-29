@@ -38,7 +38,7 @@ func venvOptions(t *testing.T) oracle.Options {
 }
 
 // writeCase writes c's case.json and its release response into dir,
-// the same layout `harness synth` itself produces.
+// the same layout `harness corpus synth` itself produces.
 func writeCase(t *testing.T, dir string, c *cassette.Case, doc []byte) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, "responses"), 0o755); err != nil {

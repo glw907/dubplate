@@ -12,9 +12,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func TestOracleUpNamesMissingPodman(t *testing.T) {
+func TestReferenceUpNamesMissingPodman(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	cmd := newOracleUpCmd()
+	cmd := newReferenceUpCmd()
 	cmd.SetArgs(nil)
 	err := cmd.ExecuteContext(t.Context())
 	if !errors.Is(err, stack.ErrNoPodman) {
@@ -25,10 +25,10 @@ func TestOracleUpNamesMissingPodman(t *testing.T) {
 	}
 }
 
-func TestOracleUpRegistered(t *testing.T) {
-	cmd, _, err := newRootCmd().Find([]string{"oracle-up"})
-	if err != nil || cmd.Name() != "oracle-up" {
-		t.Fatalf("Find(oracle-up) = %v, %v", cmd, err)
+func TestReferenceUpRegistered(t *testing.T) {
+	cmd, _, err := newRootCmd().Find([]string{"subsonic", "reference-up"})
+	if err != nil || cmd.Name() != "reference-up" || cmd.Parent().Name() != "subsonic" {
+		t.Fatalf("Find(subsonic reference-up) = %v, %v", cmd, err)
 	}
 }
 
@@ -70,7 +70,7 @@ func TestParseCollections(t *testing.T) {
 }
 
 func TestCollectionAndManifestFlagsExclude(t *testing.T) {
-	for _, newCmd := range []func() *cobra.Command{newOracleUpCmd, newRecordOracleCmd} {
+	for _, newCmd := range []func() *cobra.Command{newReferenceUpCmd, newRecordReferenceCmd} {
 		cmd := newCmd()
 		cmd.SetArgs([]string{"--manifest", "m.json", "--collection", "a=m.json"})
 		cmd.SetErr(io.Discard)

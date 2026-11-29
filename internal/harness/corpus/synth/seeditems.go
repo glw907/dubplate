@@ -216,7 +216,7 @@ func trackArtist(tr capturedTrack, fallback string) string {
 // Facts is the structural fact set a captured release document
 // carries that the fact-verified axes (reissue/remaster,
 // multi-disc/box-set, non-Latin, two-release) confirm through
-// `harness seed-items --facts` rather than by reading responses/
+// `harness corpus seed-items --facts` rather than by reading responses/
 // directly (corpus/README.md, "The seed-items tool").
 type Facts struct {
 	Date                  string
@@ -252,7 +252,7 @@ type FactAlias struct {
 // either). ExtractFacts is the read-only half of the seed-items reader
 // ([ProjectItems] is the write half): both parse the same captured
 // document, but ExtractFacts never touches Input.Items, so
-// `harness seed-items --facts` can run against a case whose items are
+// `harness corpus seed-items --facts` can run against a case whose items are
 // already projected without perturbing it.
 func ExtractFacts(doc []byte) (*Facts, error) {
 	var rel capturedRelease
@@ -296,8 +296,8 @@ func convertAliases(aliases []capturedAlias) []FactAlias {
 	return out
 }
 
-// FormatFacts renders f as the deterministic text `harness seed-items
-// --facts` prints to stdout. Every fact prints on its own line so a
+// FormatFacts renders f as the deterministic text `harness corpus
+// seed-items --facts` prints to stdout. Every fact prints on its own line so a
 // golden-file diff isolates exactly which fact changed; "aliases: none"
 // prints as an explicit single line rather than an omitted section,
 // so a document that documents no alias at all is never

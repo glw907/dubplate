@@ -174,7 +174,7 @@ const happySpec = `{"requests":[
  {"endpoint":"ping","format":"xml"}
 ]}`
 
-// recordRun is one record-oracle run against canned oracles.
+// recordRun is one recording run against canned reference servers.
 type recordRun struct {
 	out     string
 	nd, gon *cannedOracle

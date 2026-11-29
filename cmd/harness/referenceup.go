@@ -15,41 +15,41 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newOracleUpCmd builds the oracle-up subcommand: it builds the streamer
-// fixture library, starts the pinned Navidrome and gonic oracles on it,
-// prints their loopback base URLs and the run's credentials to standard
-// output, and holds until interrupted, then removes the containers. The
-// credentials go nowhere else, since a roster walk types them into a
-// client.
-func newOracleUpCmd() *cobra.Command {
+// newReferenceUpCmd builds the reference-up subcommand: it builds the
+// streamer fixture library, starts the pinned Navidrome and gonic
+// reference servers on it, prints their loopback base URLs and the run's
+// credentials to standard output, and holds until interrupted, then
+// removes the containers. The credentials go nowhere else, since a
+// roster walk types them into a client.
+func newReferenceUpCmd() *cobra.Command {
 	var manifest, digests string
 	var collections []string
 
 	cmd := &cobra.Command{
-		Use:           "oracle-up",
-		Short:         "Run the pinned Navidrome and gonic oracles on the fixture library until interrupted",
+		Use:           "reference-up",
+		Short:         "Run the pinned Navidrome and gonic servers on the fixture library until interrupted",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Args:          cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			return runOracleUp(ctx, cmd, manifest, collections, digests)
+			return runReferenceUp(ctx, cmd, manifest, collections, digests)
 		},
 	}
 	cmd.Flags().StringVar(&manifest, "manifest", "", "fixture manifest, the only collection (default: the committed one)")
 	cmd.Flags().StringArrayVar(&collections, "collection", nil, "collection as name=manifest; repeat for several")
 	cmd.MarkFlagsMutuallyExclusive("manifest", "collection")
-	cmd.Flags().StringVar(&digests, "digests", "", "oracle image digest file (default: the committed one)")
+	cmd.Flags().StringVar(&digests, "digests", "", "reference image digest file (default: the committed one)")
 	return cmd
 }
 
-func runOracleUp(ctx context.Context, cmd *cobra.Command, manifest string, collectionFlags []string, digests string) error {
+func runReferenceUp(ctx context.Context, cmd *cobra.Command, manifest string, collectionFlags []string, digests string) error {
 	cols, digests, err := resolveCollections(manifest, collectionFlags, digests)
 	if err != nil {
 		return err
 	}
-	root, err := os.MkdirTemp("", "dubplate-oracle-music-")
+	root, err := os.MkdirTemp("", "dubplate-reference-music-")
 	if err != nil {
 		return fmt.Errorf("create library directory: %w", err)
 	}
@@ -71,7 +71,7 @@ func runOracleUp(ctx context.Context, cmd *cobra.Command, manifest string, colle
 			return err
 		}
 	}
-	if _, err := fmt.Fprintln(cmd.ErrOrStderr(), "oracles ready; interrupt to stop"); err != nil {
+	if _, err := fmt.Fprintln(cmd.ErrOrStderr(), "reference servers ready; interrupt to stop"); err != nil {
 		return err
 	}
 	<-ctx.Done()

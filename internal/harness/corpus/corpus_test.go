@@ -58,7 +58,7 @@ func forEachCase(t *testing.T, root string, fn func(t *testing.T, id, dir string
 
 // TestEveryCorpusCaseLoadsClean proves cassette.LoadCase accepts
 // every committed case as-is: a case that fails here would fail the
-// same way for any consumer (harness capture, oracle.Derive, or a
+// same way for any consumer (harness corpus capture, oracle.Derive, or a
 // future dubplate-server importer).
 func TestEveryCorpusCaseLoadsClean(t *testing.T) {
 	root := repo
@@ -149,7 +149,7 @@ func TestManifestParsesAndMatchesSchemaVersion(t *testing.T) {
 // TestEveryCommittedCaseRoundTripsThroughTheCurrentSchema proves the
 // schema moves no committed byte: every case.json decodes through the
 // current Case type and re-encodes, through the same Case.Write every
-// `harness freeze` uses, to bytes identical to the file on disk. It is
+// `harness corpus freeze` uses, to bytes identical to the file on disk. It is
 // the offline, seconds-long migration proof for any schema change, in
 // place of a full re-derivation.
 func TestEveryCommittedCaseRoundTripsThroughTheCurrentSchema(t *testing.T) {

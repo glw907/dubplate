@@ -30,7 +30,7 @@ corpus/
 miss list `oracle.Derive` writes into a case directory whenever its
 stub sees a request the case log does not cover, and removes again
 once a derivation records zero misses. It can appear transiently
-between a failed derivation and the `harness capture --case <dir>`
+between a failed derivation and the `harness corpus capture --case <dir>`
 that resolves it (see "The miss-file mechanism" below); a case
 directory carrying one mid-review means a capture is owed, not that
 the fixture itself is broken.
@@ -39,12 +39,9 @@ the fixture itself is broken.
 committed request log: an expectation the harness replays against, not
 scaffolding to regenerate. A response body lives only as a file under
 `responses/`; `case.json` never embeds one inline, so there is never a
-decode-and-re-encode step that could disturb its bytes. `Case.Extra`
-carries `Request` shape, so each entry records a method, a canonical
-`path_query`, and a response file. An entry is a request the case
-captured that no logged request consumes. These are recall-extension
-fixtures for a future candidate-widening improvement (U8), graded on
-the same shared subset rather than escaping the harness.
+decode-and-re-encode step that could disturb its bytes. Every file
+under `responses/` belongs to a logged request:
+`TestEveryResponseFileIsConsumed` fails on an orphan.
 
 ## The smoke corpus
 
@@ -52,7 +49,7 @@ Seven cases, chosen for machinery coverage (proving the capture-derive
 loop, the stub, and the shim round-trip correctly) rather than matcher
 coverage (pass 2b's structural stratum, 62 cases today, is where matcher
 behavior itself gets exercised). Every case was captured live
-against MusicBrainz WS/2 through `harness capture` (1 request per
+against MusicBrainz WS/2 through `harness corpus capture` (1 request per
 second, identified User-Agent), derived through `oracle.Derive` via
 `make derive`, and iterated through the capture-derive loop until its
 derivation recorded zero misses. `EvalDate` on every case is its
@@ -87,7 +84,7 @@ scope creep, and the same mechanism a future case can hit again.
 
 Pass 2b's own cases: 61 of them across 15 shape families
 (`docs/research/2026-09-02-beets-structural-stratum-inventory.md`,
-section (b)), each a synthetic release built through `harness synth`
+section (b)), each a synthetic release built through `harness corpus synth`
 rather than a live capture: matcher-behavior coverage, where the smoke
 corpus above is machinery coverage. Together with the smoke corpus's
 seven live cases, the structural and smoke strata commit 68 cases;
@@ -308,11 +305,11 @@ default, never a named hand-edit.
 
 ### Family 6: media/mediums/disc structure
 
-`media-*`, 5 cases, all two-medium releases (`harness synth`'s own
+`media-*`, 5 cases, all two-medium releases (`harness corpus synth`'s own
 `multiDisc` branch, `internal/harness/corpus/synth/synth.go:66`), exercising
 `distance()`'s album-level `media` and `mediums` components
 (distance.py:454-469) and `track_distance`'s per-track `medium`
-component (distance.py:420-422). `harness synth` never sets a derived
+component (distance.py:420-422). `harness corpus synth` never sets a derived
 item's own `disctotal` or `media` tag (only `disc`, and only on a
 multi-medium spec), so every case that wants `likelies["disctotal"]`
 or `likelies["media"]` truthy needs an explicit `field` override
@@ -350,7 +347,7 @@ against a release whose release-group first-release-date happens to
 equal its own release date, so `album_info.original_year` and
 `album_info.year` are the same number there and the ratio branch's
 `diff_max` is never actually keyed off a distinct original year. Every
-case here uses `ReleaseSpec.original_date` (`harness synth`'s own
+case here uses `ReleaseSpec.original_date` (`harness corpus synth`'s own
 mechanism for a genuine release/original-date divergence) rather than
 hand-editing the release-group date, per the pass 2b staleness
 corrections (ruling 2). `preferred.original_year: yes`'s own branch
@@ -384,7 +381,7 @@ live smoke case's coincidental non-divergence never exercises.
 `preferred.countries` priority list is empty under both shipped
 profiles, so every case here takes the `elif likelies["country"] and
 album_info.country` string-distance path, never the priority one),
-exercising `add_string` on a two-letter code. `harness synth` never
+exercising `add_string` on a two-letter code. `harness corpus synth` never
 sets a derived item's own `country` tag, so the item-absent direction
 of the family's one-sided case is free; the candidate-absent direction
 would need a response hand-edit, since `ReleaseSpec.Country` is a
@@ -436,7 +433,7 @@ beets issues still resolves to a committed 200 per the Global
 Constraint: the wrong release's own lookup, the non-empty search
 result, and the recovered release's own lookup are three separate
 response files, one more than the routine empty-search default costs.
-Both cases go through `harness synth`'s independent-items mode
+Both cases go through `harness corpus synth`'s independent-items mode
 (`ReleaseSpec.Items` set directly): the item set is built once against
 a normal, correctly-tagged release spec, then its `mb_albumid` is
 substituted to the wrong value before it becomes the case's own
@@ -477,7 +474,7 @@ strong (`match.py:436-442`'s early return), so none reaches the search
 fallback at all, unlike most of the corpus's other single-perturbation
 families whose fallback returns empty. `track-length-candidate-absent`
 needs a spec track `length: 0` (the pass 2b staleness corrections'
-binding note on this task): `harness synth` always serializes a
+binding note on this task): `harness corpus synth` always serializes a
 numeric WS/2 track and recording length, so 0 is the only way to
 express "absent" through the tool, and the same override mechanism
 every other case in this family uses (`op: field` on the item at index
@@ -519,7 +516,7 @@ candidate still scores strong.
 | id | shape | hand-edit |
 | --- | --- | --- |
 | `track-index-absolute-matches` | a two-medium, 3-tracks-per-disc release whose second disc's three items have their `track` override set to the release-absolute index (4, 5, 6) rather than the per-medium default (1, 2, 3): `item.track` matches `track_info.index` but not `track_info.medium_index`, proving the tolerance's absolute branch alone is what saves it; `track_index` reads 0 wherever checked, distance 0, strong. | none |
-| `track-index-per-disc-matches` | the same two-medium release with no overrides at all: `harness synth`'s own default sets every item's `track` to its per-medium position, so the second disc's items carry `track` 1-3 against `track_info.index` 4-6 and `track_info.medium_index` 1-3, matching only the per-disc member of the tuple; `track_index` reads 0 wherever checked, distance 0, strong. | none |
+| `track-index-per-disc-matches` | the same two-medium release with no overrides at all: `harness corpus synth`'s own default sets every item's `track` to its per-medium position, so the second disc's items carry `track` 1-3 against `track_info.index` 4-6 and `track_info.medium_index` 1-3, matching only the per-disc member of the tuple; `track_index` reads 0 wherever checked, distance 0, strong. | none |
 | `track-index-mismatch-and-absent` | a single-disc, 3-track release with the first item's `track` overridden to 99 (matching neither tuple member) and the second item's `track` overridden to 0 (the spec's only way to emit an absent item-side track number, staleness-corrections Task 12): the first item's `track_index` fires (folded into `tracks: 0.0185`), the second item's guard (`item.track` falsy) skips the component entirely rather than adding it at 0, and the third item is untouched; still comfortably strong (0.0185 < 0.04). | none |
 
 ### Family 13: `track_id` component
@@ -527,7 +524,7 @@ candidate still scores strong.
 `track-id-*`, 2 cases. `distance.py:416-418`'s `track_id` branch (`if
 item.mb_trackid: dist.add_expr("track_id", item.mb_trackid !=
 track_info.track_id)`), exercising a component neither case in the
-corpus so far has touched: `harness synth` never sets a derived item's
+corpus so far has touched: `harness corpus synth` never sets a derived item's
 own `mb_trackid`, so the guard is falsy by default and every prior
 case's `track_id` component is silently absent, not merely zero.
 **Binding staleness note**: `TrackInfo.track_id` is the RECORDING id
@@ -537,7 +534,7 @@ not the WS/2 track's own `id`; a "matched" case copies
 `responses/001.json` into the item's `mb_trackid` override by hand,
 after a first synth pass with no override to read the value off (there
 is no way to compute it without generating the release first, since
-`harness synth` derives every id deterministically from the spec but
+`harness corpus synth` derives every id deterministically from the spec but
 prints none of them). Both cases are a single-disc, 3-track release
 with the override on the first item alone, the same one-item-diverges
 shape families 8, 9, and 11 use to isolate a component cleanly; items
@@ -574,7 +571,7 @@ for family 3's misflag case.
 
 | id | shape | hand-edit |
 | --- | --- | --- |
-| `admit-duplicate-candidate` | a 3-track release with every item's `data_source` overridden to `"Bandcamp"` (family 5's own recipe, `distance: 0.0875`, medium), falling to the search fallback: the hand-authored `responses/002.json` lists the release's own id twice in one search document rather than the routine empty result. Both entries resolve to the same fetched `AlbumInfo` (the stub replays `responses/001.json` for every request to that URL, no new response needed); `_add_candidate` admits the first and discards the second as a duplicate, leaving exactly one candidate in the record, identical to what a genuinely empty search would have produced. | `responses/002.json` is a non-empty search document (the release's own id, twice), reached only by hand: `harness synth` never emits a non-empty search body itself |
+| `admit-duplicate-candidate` | a 3-track release with every item's `data_source` overridden to `"Bandcamp"` (family 5's own recipe, `distance: 0.0875`, medium), falling to the search fallback: the hand-authored `responses/002.json` lists the release's own id twice in one search document rather than the routine empty result. Both entries resolve to the same fetched `AlbumInfo` (the stub replays `responses/001.json` for every request to that URL, no new response needed); `_add_candidate` admits the first and discards the second as a duplicate, leaving exactly one candidate in the record, identical to what a genuinely empty search would have produced. | `responses/002.json` is a non-empty search document (the release's own id, twice), reached only by hand: `harness corpus synth` never emits a non-empty search body itself |
 | `admit-zero-track-dropped` | a normal 3-track release, synthesized and derived once to seed a well-formed response, then `responses/001.json` hand-edited to empty every medium's `tracks` array (`track-count: 0`) before the case's own freeze: the musicbrainz plugin parses a zero-track `AlbumInfo`, `_add_candidate` discards it outright (`if not info.tracks: return`), and the ID-lookup search never adds a single candidate. The routine empty search fallback finds nothing either, so the record carries no candidate at all: `recommendation: none`, `candidates: []`, the `min_candidates: 0` claims mode (`internal/harness/corpus/analysis/claims.go`), a skipped row in `ties.json` (auto-derived by `derive_ties.py`, staleness-corrections ruling 1), and a named skip in `proximity.json` (the flag's own zero-candidate guard, `internal/harness/corpus/analysis/proximity.go`'s `Flag`). | `responses/001.json`'s one `media[].tracks` array emptied (and `track-count` zeroed) after the first synth pass, before the case's own freeze |
 
 ### Family 15: the recommendation and threshold boundary
@@ -639,7 +636,7 @@ sub-axis (6, fact-verified clean capture plus a decoy).
 **Authoring a captured case**: see "Authoring a captured case" below
 (under "The seed-items tool") for the full loop -- seed, or resume from
 the dossier's own kept `corpus/staging/` directory for a fact-verified
-row, project `Input.Items` through `harness seed-items`, derive to
+row, project `Input.Items` through `harness corpus seed-items`, derive to
 zero misses, promote, then write the owed ledger rows. A row whose
 dossier `Item shape` reads "clean rip" is authored with no
 `--overrides` at all: the captured response's own tags, projected
@@ -1089,7 +1086,7 @@ headline finding is a clean bill, not a wrong match.
 ## The adversarial stratum
 
 Pass 2c's crafted cases (Tasks 16 through 18): synthetic releases built
-through `harness synth`, each one designed to make a *known*
+through `harness corpus synth`, each one designed to make a *known*
 pinned-beets matching defect actually change a verdict. Two hypotheses
 in this stratum depart from that shape. The alias-mis-selection
 hypothesis (below) is probed against four already-committed
@@ -1277,7 +1274,7 @@ a single host release) and from the existing `non-latin-pseudo-release`
 smoke case (which proves only that the pseudo-release merge mechanism
 works, not that the resulting string is the one a listener would
 want), the four rows below probe two related mechanisms in
-`beetsplug/musicbrainz.py`, both confirmed via `harness seed-items
+`beetsplug/musicbrainz.py`, both confirmed via `harness corpus seed-items
 --facts` against each case's own captured, unedited response rather
 than by reading `responses/*.json` directly:
 
@@ -1345,7 +1342,7 @@ key for key.
 
 | id | twin | profile | verdict vs twin | applied-field divergence |
 | --- | --- | --- | --- | --- |
-| `real-nonlatin-utada-first-love-locale` | `real-nonlatin-utada-first-love` | `locale` | identical (`medium`/`skip`, distance `0.072222`, `artist` the sole nonzero penalty) | `artist_sort`/`albumartist_sort`/`artists_sort`/`albumartists_sort` (all 12 items): estate `Utada, Hikaru` (the artist entity's own default sort name), locale `うただヒカル` (the sort name carried by the release's own documented `locale=ja` alias, confirmed via `harness seed-items --facts`); `artist`/`albumartist`/`artist_credit`/`albumartist_credit` unchanged (`宇多田ヒカル`/`Hikaru Utada`) in both records |
+| `real-nonlatin-utada-first-love-locale` | `real-nonlatin-utada-first-love` | `locale` | identical (`medium`/`skip`, distance `0.072222`, `artist` the sole nonzero penalty) | `artist_sort`/`albumartist_sort`/`artists_sort`/`albumartists_sort` (all 12 items): estate `Utada, Hikaru` (the artist entity's own default sort name), locale `うただヒカル` (the sort name carried by the release's own documented `locale=ja` alias, confirmed via `harness corpus seed-items --facts`); `artist`/`albumartist`/`artist_credit`/`albumartist_credit` unchanged (`宇多田ヒカル`/`Hikaru Utada`) in both records |
 
 The shift is not confined to the sort-name fields alone. `best_album_id`,
 `recommendation`, `action`, and the winning candidate's own `artist`
@@ -1954,7 +1951,7 @@ format would not survive that round trip:
    beets' MusicBrainz client builds its query through Python's
    `requests`, whose param encoder percent-escapes every literal `+`
    in a value to `%2B` (Task 5's live smoke corpus discovered this the
-   hard way: `harness capture`'s own canonical-query builder emitted a
+   hard way: `harness corpus capture`'s own canonical-query builder emitted a
    literal `+` and every derivation missed on its own primary release
    lookup until the tool was fixed to encode with `url.QueryEscape`,
    matching `requests`'s escaping exactly). A captured `path_query`
@@ -1993,7 +1990,7 @@ echoing the shim's `match.distance_weights` table and its
 recommendation-boundary config, closing a gap where
 `oracle.Derive`'s `json.Unmarshal` silently dropped both. The bump
 forced a re-derivation of every committed record through the new
-`harness freeze` verb (below); `internal/harness/corpus_test.go`'s
+`harness corpus freeze` verb (below); `internal/harness/corpus_test.go`'s
 `wantManifestSchemaVersion` moved with it.
 
 `schema_version` moved from `2` to `3` in rung 2, pass 2d's Task 1:
@@ -2010,14 +2007,17 @@ forces a re-freeze only when it moves what `Expected` itself carries,
 never when it only adds a manifest pin nothing in `Expected` echoes.
 
 `schema_version` moved from `3` to `4` in rung 3, pass 3c's Task 1:
-`cassette.Case.Extra` was reshaped from `[]string` to `[]Request`, so
-`Expected` itself did change this time, unlike 2d's bump. **This bump
-still forced no re-freeze.** `Extra` is an `omitempty` field, and it is
-empty on all 215 committed cases, so the reshaped type has nothing
-committed to re-encode. 2d avoided a re-freeze categorically; this bump
-avoids it mechanically. `TestEveryCommittedCaseRoundTripsThroughTheCurrentSchema`
-is the proof, confirming the empty migration byte for byte over the
+a `Case.Extra` field was reshaped from `[]string` to `[]Request`, so
+the case schema itself did change this time, unlike 2d's bump. **This
+bump still forced no re-freeze.** `Extra` was an `omitempty` field,
+empty on all 215 committed cases, so the reshaped type had nothing
+committed to re-encode. `TestEveryCommittedCaseRoundTripsThroughTheCurrentSchema`
+was the proof, confirming the empty migration byte for byte over the
 whole corpus.
+
+`Case.Extra` has since been removed. It was still empty on every
+committed case, so the removal moved no committed byte, and
+`schema_version` stays at `4`.
 
 ## The file-tags fixture
 
@@ -2537,7 +2537,7 @@ time rather than silently changing which source produced a case's
 
 ## The capture tool
 
-`cmd/harness` (`harness capture`) is the workstation dev tool that
+`cmd/harness` (`harness corpus capture`) is the workstation dev tool that
 populates a case's `responses/` directory from the live MusicBrainz
 API. It is never shipped, and the repository gate never runs it
 against the network: `go test` exercises only its request planning
@@ -2545,7 +2545,7 @@ and file I/O, against a fake fetcher.
 
 Two verbs, matching the capture-derive loop's two halves:
 
-- **`harness capture --mbid <release> --out corpus/staging/<id>`** seeds
+- **`harness corpus capture --mbid <release> --out corpus/staging/<id>`** seeds
   a case: it fetches the release lookup at beets' own maximal `inc=`
   (`RELEASE_INCLUDES`, mechanics study Q5) rather than the minimal set
   today's matcher happens to read, so a future matcher improvement
@@ -2560,7 +2560,7 @@ Two verbs, matching the capture-derive loop's two halves:
   request log; `Input`, `Profile`, and `EvalDate` are a human's job
   once a case is seeded, since none of them is derivable from an MBID
   alone.
-- **`harness capture --case <dir>`** consumes an existing case's miss
+- **`harness corpus capture --case <dir>`** consumes an existing case's miss
   list: it fetches exactly the requests named in `<dir>/misses.json`
   (see "The miss-file mechanism" below), appends each as a logged
   `Request`, and removes the miss file once every fetch succeeds. A
@@ -2595,8 +2595,8 @@ transcribe by hand.
 
 ## The seed-items tool
 
-`harness seed-items --case <dir> [--overrides <file>]` closes the gap
-`harness capture` leaves open: a seeded case carries only its request
+`harness corpus seed-items --case <dir> [--overrides <file>]` closes the gap
+`harness corpus capture` leaves open: a seeded case carries only its request
 log (per-track title, length, recording id, and the release-level
 album, albumartist, and date all live in the captured response, none
 of them inventable from an MBID alone), and a captured response body
@@ -2609,7 +2609,7 @@ no agent directly, opens `responses/*.json`; inspect a captured case
 through its derived record, its `claims.json`, and `seed-items`' own
 projection instead.
 
-**The projection mirrors `harness synth`'s own derive-then-perturb
+**The projection mirrors `harness corpus synth`'s own derive-then-perturb
 model** (`internal/harness/corpus/synth.ProjectItems`), sourced from a parsed
 captured document instead of a `ReleaseSpec`: one item per track,
 release order, carrying `title` (the track's own title, falling back
@@ -2626,7 +2626,7 @@ artist-credit spanning more than one entry (`"Marvin Gaye" + " & " +
 "Tammi Terrell"`) is reassembled from its `name`/`joinphrase` pairs,
 the same display string beets itself builds.
 
-**`--overrides` reuses `harness synth`'s exact vocabulary**: a JSON
+**`--overrides` reuses `harness corpus synth`'s exact vocabulary**: a JSON
 file of `field` / `missing` / `extra` entries, applied to the projected
 baseline through the same `applyOverrides` function a synthetic spec's
 perturbation step calls. A case whose axis is real MB noise or
@@ -2636,20 +2636,20 @@ correct by construction, and the axis's whole point is one deliberate
 divergence from it.
 
 `seed-items` never sets `profile` or `eval_date`; those are still a
-human's job once a case is seeded (`harness capture`'s own doc
+human's job once a case is seeded (`harness corpus capture`'s own doc
 comment), which is also why `--case` must already resolve through
 `cassette.LoadCase`: a directory missing either field fails to load
 before `seed-items` ever gets to project anything into it.
 
 **`--facts` is the sanctioned confirmation channel for a fact-verified
-axis.** `harness seed-items --case <dir> --facts` reads the case's own
+axis.** `harness corpus seed-items --case <dir> --facts` reads the case's own
 primary captured response, exactly as the item-projection mode does,
 but never calls `cassette.Case.Write`: it prints the document's own
 structural facts to stdout, deterministically formatted, and touches
 nothing on disk. The fact-verified axes (reissue/remaster, multi-disc/
 box-set, non-Latin, two-release) confirm a candidate release through
 this mode rather than by opening `responses/*.json` directly, per the
-"one sanctioned door" rule: seed the candidate via `harness capture
+"one sanctioned door" rule: seed the candidate via `harness corpus capture
 --mbid <mbid> --out corpus/staging/<tentative-id>`, then run
 `--facts` against it to read the release date, the release-group's
 own first-release-date (a year-penalty reissue's divergence point),
@@ -2667,19 +2667,19 @@ perturb a projected item baseline and have no facts-mode meaning.
 
 ### Authoring a captured case
 
-1. **Seed:** `harness capture --mbid <release> --out
+1. **Seed:** `harness corpus capture --mbid <release> --out
    corpus/staging/<id>`. The seeded case carries only its request log.
 2. **Set `profile` and `eval_date`** directly in `case.json`: both are
    trivial known values (the profile the case derives under; the
    case's own capture date, matching the smoke corpus's own
    convention), needing no tooling.
-3. **Author the input:** `harness seed-items --case
+3. **Author the input:** `harness corpus seed-items --case
    corpus/staging/<id>`, adding `--overrides <file>` for a case whose
    axis is real MB noise or a partial rip.
 4. **Derive, read misses, capture, re-derive, until zero misses.**
-   `harness freeze --case corpus/staging/<id>` derives and freezes.
+   `harness corpus freeze --case corpus/staging/<id>` derives and freezes.
    When beets falls through to its text search, `Derive` writes
-   `misses.json` and `harness capture --case corpus/staging/<id>`
+   `misses.json` and `harness corpus capture --case corpus/staging/<id>`
    fetches exactly what it names; each round may change the candidate
    pool, so a fallback case's item set sometimes needs a second
    `seed-items` pass (with a wider `--overrides` list) to converge.
@@ -2691,10 +2691,10 @@ perturb a projected item baseline and have no facts-mode meaning.
 
 ## The synth tool
 
-`harness synth --spec <file> --out corpus/staging/<id>` is the
+`harness corpus synth --spec <file> --out corpus/staging/<id>` is the
 structural stratum's own seeding tool (rung 2, pass 2b): where
-`harness capture` seeds a case from a live MusicBrainz release,
-`harness synth` seeds one from a compact, hand-written release spec,
+`harness corpus capture` seeds a case from a live MusicBrainz release,
+`harness corpus synth` seeds one from a compact, hand-written release spec,
 since every structural case invents its own release rather than
 capturing a real one. It emits `case.json` (the input items, in pinned
 order; the profile; the eval date; and the ID-lookup request log, in
@@ -2741,7 +2741,7 @@ beets picks the release it looks up from `current_metadata`'s
 most-common `mb_albumid` value across items; perturbing it on enough
 items changes which release gets fetched, which is unanswerable under
 the no-failing-request constraint below, since a case cannot depend on
-a request that fails. `harness synth` rejects a `field` or `extra`
+a request that fails. `harness corpus synth` rejects a `field` or `extra`
 override that sets `mb_albumid` unless the spec sets
 `allow_album_id_override` (family 10 only), and an `extra` override
 always carries the release's own `mb_albumid`, like every other item,
@@ -2760,10 +2760,10 @@ correctly.
 
 1. **Write a spec** naming the release and its perturbation from a
    correct baseline (a wrong title, a missing item, an extra item,
-   ...), and run `harness synth --spec <file> --out
+   ...), and run `harness corpus synth --spec <file> --out
    corpus/staging/<id>`. The case directory it writes is gitignored:
    nothing under `corpus/staging/` is ever a committed fixture.
-2. **Freeze and read the misses.** `harness freeze --case
+2. **Freeze and read the misses.** `harness corpus freeze --case
    corpus/staging/<id>` derives the case. A structural case is
    deliberately imperfect (most of the corpus's families), so pinned
    beets falls through to its text-search fallback exactly as the live
@@ -2782,7 +2782,7 @@ correctly.
    wants; family 10 is the pass's only shape whose search response
    deliberately returns a release (see the plan's Task 10).
 4. **Re-derive, iterate to zero misses, then promote.** Re-run
-   `harness freeze --case corpus/staging/<id>` until it records no
+   `harness corpus freeze --case corpus/staging/<id>` until it records no
    misses at all; freeze refuses to write a record while any remain,
    so a case directory with no `misses.json` and a non-nil `expected`
    is the loop's own fixed point. Promotion to `corpus/cases/<id>/` is
@@ -2791,7 +2791,7 @@ correctly.
 
 ## The freeze tool
 
-`harness freeze --case <dir>` is the capture-derive loop's other half:
+`harness corpus freeze --case <dir>` is the capture-derive loop's other half:
 it derives the case at `<dir>` and writes the returned record back
 through `cassette.Case.Write`, the repeatable path a case moves from
 `corpus/staging/<id>/` (or an already-committed `corpus/cases/<id>/`)

@@ -17,7 +17,7 @@ import (
 // Input.Items into case.json, the sanctioned way to author a
 // real-catalog case's items (corpus/README.md, "The seed-items tool").
 // --overrides applies the same
-// field/missing/extra vocabulary `harness synth` already carries, for
+// field/missing/extra vocabulary `harness corpus synth` already carries, for
 // the mistagged and partial-rip axes. --facts switches to a read-only
 // mode: it prints the case's structural facts (release date,
 // release-group first-release-date, disc/track counts, status,
@@ -69,7 +69,7 @@ func newSeedItemsCmd() *cobra.Command {
 // first request names, applies any overrides, and writes the result
 // back through cassette.Case.Write. It never sets Profile or EvalDate:
 // those are a human's job once a case is seeded, exactly as
-// `harness capture`'s own doc comment already states.
+// `harness corpus capture`'s own doc comment already states.
 func runSeedItems(dir, overridesPath string) (int, error) {
 	c, err := cassette.LoadCase(dir)
 	if err != nil {

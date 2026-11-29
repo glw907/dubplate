@@ -328,7 +328,7 @@ func TestFormatFactsMatchesMultiDisc(t *testing.T) {
 
 // noAliasesDoc is a hand-written release document that documents no
 // alias at all: no top-level `aliases` entries and no artist-credit
-// entry carrying an `aliases` array, the shape a `harness synth`-built
+// entry carrying an `aliases` array, the shape a `harness corpus synth`-built
 // document always has (marshalRelease never writes an aliases field).
 const noAliasesDoc = `{
   "id": "aaaaaaaa-1111-2222-3333-444444444444",
