@@ -53,11 +53,10 @@ func newWriteStore(t *testing.T) string {
 // at cleanup.
 func openWriteHandle(t *testing.T, path string, busy time.Duration) *Handle {
 	t.Helper()
-	h, err := openHandle(path, busy)
+	h, err := openHandle(leaf{dbPath: path}, testVersion, busy)
 	if err != nil {
 		t.Fatalf("openHandle: %v", err)
 	}
-	h.version = testVersion
 	t.Cleanup(func() { _ = h.Close() })
 	return h
 }
@@ -122,6 +121,10 @@ const (
 // sqliteFKCode is SQLITE_CONSTRAINT_FOREIGNKEY, SQLite's extended code
 // for a foreign-key failure (sqlite.org/rescode.html, 787).
 const sqliteFKCode = 787
+
+// sqliteFullCode is SQLITE_FULL, SQLite's primary code for a write that
+// found the database or its disk full (sqlite.org/rescode.html, 13).
+const sqliteFullCode = 13
 
 func TestUpdateCommitRule(t *testing.T) {
 	errStop := errors.New("callback stopped")

@@ -6,18 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	sqlite "modernc.org/sqlite"
-)
-
-// SQLite's primary result codes for the four failures after which
-// SQLite may roll back the whole transaction on its own
-// (sqlite.org/lang_transaction.html section 3): SQLITE_NOMEM,
-// SQLITE_INTERRUPT, SQLITE_IOERR, and SQLITE_FULL.
-const (
-	sqliteNoMemCode     = 7
-	sqliteInterruptCode = 9
-	sqliteIOErrCode     = 10
-	sqliteFullCode      = 13
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // errNoDeadline is returned by a write whose context carries no
@@ -52,7 +41,7 @@ type writeMark struct{}
 // pool's one connection inside this process and the wait on another
 // process's write lock. The wait on that lock also ends at the busy
 // timeout, and a deadline that passes first returns the context's
-// error, not ErrBusy.
+// error, not [ErrWriteBusy].
 //
 // fn receives a context derived from ctx and marked, so an Update
 // called on that context from inside fn fails at once. An Update
@@ -126,15 +115,19 @@ func (tx *Tx) record(err error) error {
 	return tx.err
 }
 
+// rollback rolls tx back and returns err, judging the transaction by
+// the first statement error tx recorded.
+func (tx *Tx) rollback(err error) error { return rollback(tx.tx, err, tx.err) }
+
 // rollback rolls tx back and returns err. The rollback's own error is
 // joined to err unless the transaction had already ended: the sql
 // package rolls back when the context ends, and SQLite may roll back on
-// its own after one of the four failures lang_transaction.html section 3
-// names, in which case its "no transaction is active" answer is not a
-// second failure.
-func (tx *Tx) rollback(err error) error {
-	rbErr := tx.tx.Rollback()
-	if rbErr == nil || errors.Is(rbErr, sql.ErrTxDone) || endsTransaction(tx.err) {
+// its own after cause, when cause is one of the four failures
+// lang_transaction.html section 3 names. Its "no transaction is active"
+// answer is then not a second failure.
+func rollback(tx *sql.Tx, err, cause error) error {
+	rbErr := tx.Rollback()
+	if rbErr == nil || errors.Is(rbErr, sql.ErrTxDone) || endsTransaction(cause) {
 		return err
 	}
 	return errors.Join(err, fmt.Errorf("roll back: %w", rbErr))
@@ -231,8 +224,7 @@ func (r *Rows) Close() error {
 // the store at path and keeping SQLite's error in the chain, and
 // otherwise defers to classifyErr.
 func classifyWriteErr(path string, err error) error {
-	var se *sqlite.Error
-	if errors.As(err, &se) && se.Code()&0xff == sqliteFullCode {
+	if primaryCode(err) == sqlite3.SQLITE_FULL {
 		return fmt.Errorf("%w: %s: %w", errDiskFull, path, err)
 	}
 	return classifyErr(err)
@@ -240,14 +232,10 @@ func classifyWriteErr(path string, err error) error {
 
 // endsTransaction reports whether err carries one of the four SQLite
 // failures after which SQLite may already have rolled the transaction
-// back.
+// back (sqlite.org/lang_transaction.html section 3).
 func endsTransaction(err error) bool {
-	var se *sqlite.Error
-	if !errors.As(err, &se) {
-		return false
-	}
-	switch se.Code() & 0xff {
-	case sqliteNoMemCode, sqliteInterruptCode, sqliteIOErrCode, sqliteFullCode:
+	switch primaryCode(err) {
+	case sqlite3.SQLITE_NOMEM, sqlite3.SQLITE_INTERRUPT, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_FULL:
 		return true
 	default:
 		return false

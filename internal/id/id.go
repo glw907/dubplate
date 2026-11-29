@@ -31,14 +31,17 @@ func New() ID {
 // It says nothing about the all-zero id, which a caller that refuses it
 // checks with [ID.IsZero].
 func Parse(s string) (ID, error) {
-	if len(s) != hex.EncodedLen(len(ID{})) {
+	var id ID
+	if len(s) != hex.EncodedLen(len(id)) {
 		return ID{}, ErrSyntax
 	}
-	b, err := hex.DecodeString(s)
-	if err != nil || hex.EncodeToString(b) != s {
-		return ID{}, ErrSyntax
+	for i := range len(s) {
+		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return ID{}, ErrSyntax
+		}
 	}
-	return ID(b), nil
+	_, _ = hex.Decode(id[:], []byte(s))
+	return id, nil
 }
 
 // String returns the 32 lowercase hex characters [Parse] accepts.

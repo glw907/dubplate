@@ -32,7 +32,7 @@ func TestInspectChildWrite(t *testing.T) {
 		return
 	}
 	l := newLeaf(os.Getenv(childStateDirEnv))
-	h, err := openHandle(l.dbPath, openBusy)
+	h, err := openHandle(l, 0, openBusy)
 	if err != nil {
 		t.Fatalf("child open: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestInspect_EveryOtherState(t *testing.T) {
 				takeRawExclusive(t, buildStore(t, stateDir, binaryHead).lockPath)
 			},
 			wantState:  StateBusy,
-			wantReason: "held by",
+			wantReason: "store.lock: ",
 		},
 		{
 			name: "not a store",

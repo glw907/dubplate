@@ -314,7 +314,7 @@ func TestPrepareServe_MigrationWaitReachesTheOpen(t *testing.T) {
 	if !strings.Contains(err.Error(), "wait 1s for the store lock exclusive") {
 		t.Errorf("error = %q, want it to name the 1s wait", err)
 	}
-	if !strings.Contains(err.Error(), "held by pid") && !strings.Contains(err.Error(), "held by another process") {
+	if !strings.Contains(err.Error(), "acquired by pid") && !strings.Contains(err.Error(), "held by another process") {
 		t.Errorf("error = %q, want it to name the holder", err)
 	}
 	if elapsed := time.Since(start); elapsed > 15*time.Second {

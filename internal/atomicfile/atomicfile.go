@@ -9,11 +9,7 @@ import (
 	"path/filepath"
 )
 
-// WriteFile writes data to path atomically: it creates a temp file in
-// path's directory, writes and syncs data to it, then renames it over
-// path, then syncs path's directory. The rename is atomic on the same
-// filesystem, so readers see either the old content or the new content,
-// never a partial file.
+// WriteFile is [WriteStream] with data as the content.
 func WriteFile(path string, data []byte, perm os.FileMode) error {
 	return WriteStream(path, perm, func(w io.Writer) error {
 		_, err := w.Write(data)
@@ -21,16 +17,15 @@ func WriteFile(path string, data []byte, perm os.FileMode) error {
 	})
 }
 
-// WriteStream writes path atomically the same way WriteFile does.
-// Content never buffers in full, so a multi-gigabyte rewrite costs
-// one file's worth of disk and a fixed amount of memory. perm is a
-// parameter rather than inherited from
-// os.CreateTemp's 0600 default, because a caller rewriting a library file
-// in place needs the rename to land the file's real mode, not a
-// temp-file mode that would leave it unreadable. After the rename,
-// WriteStream opens path's containing directory and fsyncs it, so the
-// directory entry survives a power cut along with the file's new
-// content.
+// WriteStream writes path atomically. It creates a temp file in path's
+// directory, lets write fill it, sets its mode to perm, syncs it, renames
+// it over path, and syncs path's directory. The rename is atomic on one
+// filesystem, so a reader sees the old content or the new, never a
+// partial file, and the content, the mode, and the directory entry
+// survive a power cut. The file lands with mode perm, not
+// os.CreateTemp's 0600. Content never buffers in full, so a
+// multi-gigabyte rewrite costs one file's worth of disk and a fixed
+// amount of memory.
 func WriteStream(path string, perm os.FileMode, write func(io.Writer) error) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
@@ -44,15 +39,16 @@ func WriteStream(path string, perm os.FileMode, write func(io.Writer) error) err
 		_ = tmp.Close()
 		return fmt.Errorf("write %s: %w", tmpPath, err)
 	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("chmod %s: %w", tmpPath, err)
+	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
 		return fmt.Errorf("sync %s: %w", tmpPath, err)
 	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close %s: %w", tmpPath, err)
-	}
-	if err := os.Chmod(tmpPath, perm); err != nil {
-		return fmt.Errorf("chmod %s: %w", tmpPath, err)
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
 		return fmt.Errorf("rename %s to %s: %w", tmpPath, path, err)
@@ -69,7 +65,7 @@ func SyncDir(dir string) error {
 	}
 	defer func() { _ = dirFile.Close() }()
 	if err := dirFile.Sync(); err != nil {
-		return fmt.Errorf("fsync %s: %w", dir, err)
+		return fmt.Errorf("sync %s: %w", dir, err)
 	}
 	return nil
 }

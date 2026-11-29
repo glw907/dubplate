@@ -37,8 +37,8 @@ func TestStoreBusyTimeout_Bounds(t *testing.T) {
 			}
 			_, err := BusyTimeout(environ)
 			if tt.wantErr {
-				if !errors.Is(err, ErrOutOfRange) {
-					t.Fatalf("BusyTimeout() error = %v, want one wrapping ErrOutOfRange", err)
+				if !errors.Is(err, errOutOfRange) {
+					t.Fatalf("BusyTimeout() error = %v, want one wrapping errOutOfRange", err)
 				}
 				if !strings.Contains(err.Error(), "DUBPLATE_STORE_BUSY_TIMEOUT") {
 					t.Errorf("error = %q, want it to name DUBPLATE_STORE_BUSY_TIMEOUT", err.Error())
@@ -61,8 +61,8 @@ func TestStoreBusyTimeout_ParseFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("BusyTimeout() error = nil, want a parse failure")
 	}
-	if errors.Is(err, ErrOutOfRange) {
-		t.Errorf("BusyTimeout() error = %v, want a parse failure that does not wrap ErrOutOfRange", err)
+	if errors.Is(err, errOutOfRange) {
+		t.Errorf("BusyTimeout() error = %v, want a parse failure that does not wrap errOutOfRange", err)
 	}
 }
 

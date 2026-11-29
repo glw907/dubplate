@@ -300,11 +300,11 @@ func (r restorer) record(ctx context.Context, discard bool, in store.RestoreInte
 func (r restorer) resume(ctx context.Context) error {
 	in := r.sess.Intent()
 	switch r.sess.Owed() {
-	case store.StepSwap:
+	case store.RestoreStepSwap:
 		return r.swap(ctx, in)
-	case store.StepLibrary:
+	case store.RestoreStepLibrary:
 		return r.library(ctx, in)
-	case store.StepReconcile:
+	case store.RestoreStepReconcile:
 		return r.advance(ctx, in)
 	default:
 		return errors.New("restore --resume: the restored store is older than this binary: start serve to finish the restore")
@@ -351,10 +351,10 @@ func (r restorer) advance(ctx context.Context, in store.RestoreIntent) error {
 		return err
 	}
 	switch step {
-	case store.StepLibrary:
+	case store.RestoreStepLibrary:
 		stepHook(stepLibraryOwed)
 		return r.library(ctx, in)
-	case store.StepServe:
+	case store.RestoreStepServe:
 		stepHook(stepReconcileOwed)
 		if err := r.sayKept(); err != nil {
 			return err

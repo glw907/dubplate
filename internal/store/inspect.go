@@ -81,8 +81,8 @@ type InspectOptions struct {
 	// store.
 	StateDir string
 
-	// BusyTimeout bounds how long a read waits on another process's
-	// lock inside SQLite. It must be at least one millisecond.
+	// BusyTimeout bounds how long a statement waits inside SQLite on
+	// another connection's lock. It must be at least one millisecond.
 	BusyTimeout time.Duration
 
 	// Readers read the facts the packages that own the store's tables
@@ -170,9 +170,8 @@ type Facts struct {
 // bytes and mode are unchanged afterward; SQLite may create the -wal
 // and -shm files beside a database that has none. It takes the store's
 // lock shared and does not wait for it: a lock held exclusively
-// reports StateBusy. It checks the leaf's owner against the package's
-// geteuid seam, which a test swaps to meet a leaf owned by another
-// user without running as one.
+// reports StateBusy. It checks the leaf's owner against the effective
+// uid.
 func Inspect(ctx context.Context, opts InspectOptions) Report {
 	l := newLeaf(opts.StateDir)
 	files, err := readMigrations(migrationSource())
@@ -243,7 +242,7 @@ func readFacts(ctx context.Context, l leaf, opts InspectOptions, version int) (_
 		return nil, refusal(StateRefused, "stat %s-wal: %w", l.dbPath, err)
 	}
 
-	db, err := sql.Open(sqliteDriverName, inspectDSN(l.dbPath, opts.BusyTimeout))
+	db, err := openInspectConn(l.dbPath, opts.BusyTimeout)
 	if err != nil {
 		return nil, refusal(StateRefused, "open %s: %w", l.dbPath, err)
 	}
@@ -259,9 +258,8 @@ func readFacts(ctx context.Context, l leaf, opts InspectOptions, version int) (_
 		}
 	}
 
-	var st syscall.Statfs_t
-	if statfsFunc(l.root, &st) == nil {
-		f.FreeBytes, f.FreeKnown = st.Bavail*uint64(st.Frsize), true
+	if free, err := freeBytes(l.root); err == nil {
+		f.FreeBytes, f.FreeKnown = free, true
 	}
 
 	entries, err := os.ReadDir(l.snapshotsDir)

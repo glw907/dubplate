@@ -34,7 +34,13 @@ func TestReportRow(t *testing.T) {
 		{
 			name:       "busy naming holder pids",
 			report:     Report{State: StateBusy, Holders: []string{"123", "456"}},
-			wantStatus: "busy: held by pid 123, 456",
+			wantStatus: "busy: acquired by pids 123, 456",
+			wantFailed: true,
+		},
+		{
+			name:       "busy naming one holder pid",
+			report:     Report{State: StateBusy, Holders: []string{"123"}},
+			wantStatus: "busy: acquired by pid 123",
 			wantFailed: true,
 		},
 		{
@@ -194,7 +200,7 @@ func TestStoreRow_RestoreIntent(t *testing.T) {
 // branch: an unparseable DUBPLATE_STORE_BUSY_TIMEOUT reports "not
 // checked" and fails the row without ever opening the state directory,
 // distinct from TestStoreBusyTimeout_ParseFailure's proof that
-// the parse failure does not wrap store.ErrOutOfRange.
+// the parse failure does not wrap errOutOfRange.
 func TestStoreRow_BusyTimeoutUnparseable(t *testing.T) {
 	var ran readerRan
 	environ := []string{

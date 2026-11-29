@@ -129,7 +129,7 @@ func createError(err error) error {
 // caller's to retry; any other error is the server failing and answers
 // internal.
 func writeFault(err error) error {
-	if errors.Is(err, store.ErrBusy) || errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, store.ErrWriteBusy) || errors.Is(err, context.DeadlineExceeded) {
 		return ops.NewError(ops.CodeUnavailable, "the server is busy; try again").WithDetail(ops.DetailBusy)
 	}
 	return err
@@ -144,7 +144,7 @@ func (s *Service) ListSubmissions(ctx context.Context, actor identity.Actor, _ o
 		if err := rows.Scan(&sum.SubmissionID, &sum.State, &sum.VerdictUnit, &createdAt, &updatedAt); err != nil {
 			return sum, err
 		}
-		sum.CreatedAt, sum.UpdatedAt = store.Micros(createdAt), store.Micros(updatedAt)
+		sum.CreatedAt, sum.UpdatedAt = store.TimeFromMicros(createdAt), store.TimeFromMicros(updatedAt)
 		return sum, nil
 	}, `SELECT id, state, verdict_unit, created_at, updated_at FROM submissions
 		WHERE user_id = ? ORDER BY created_at DESC, id DESC`, uploader)
@@ -228,7 +228,7 @@ func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.I
 	if err != nil {
 		return out, fmt.Errorf("read submission: %w", err)
 	}
-	out.SubmissionID, out.CreatedAt, out.UpdatedAt = sub, store.Micros(createdAt), store.Micros(updatedAt)
+	out.SubmissionID, out.CreatedAt, out.UpdatedAt = sub, store.TimeFromMicros(createdAt), store.TimeFromMicros(updatedAt)
 
 	reasons := &reasonReader{svc: s, collection: coll}
 	out.Events, err = store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (ops.SubmissionEvent, error) {
@@ -238,7 +238,7 @@ func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.I
 		if err := rows.Scan(&at, &ev.Kind, &reason); err != nil {
 			return ev, err
 		}
-		ev.At = store.Micros(at)
+		ev.At = store.TimeFromMicros(at)
 		// The column carries no CHECK, so a text that names no code is
 		// an event with no reason rather than an error.
 		if r, ok := reject.Lookup(reject.Code(reason.String)); ok {

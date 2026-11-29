@@ -128,7 +128,7 @@ func bounded(ctx context.Context, write func(context.Context) error) error {
 func refusal(err error) error {
 	var answer *ops.Error
 	switch {
-	case errors.Is(err, store.ErrBusy), errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, store.ErrWriteBusy), errors.Is(err, context.DeadlineExceeded):
 		answer = ops.NewError(ops.CodeUnavailable, "the server is busy; try again").WithDetail(ops.DetailBusy)
 	case errors.Is(err, member.ErrActorNotAdmin):
 		answer = ops.NewError(ops.CodeForbidden, "")

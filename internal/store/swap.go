@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -73,17 +74,17 @@ func quiesce(ctx context.Context, path string, busyTimeout time.Duration) (err e
 
 	// The busy column names a reader holding an old snapshot before
 	// the switch below fails less specifically on the same reader.
-	var busy, walFrames, checkpointed int
-	if err := db.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &walFrames, &checkpointed); err != nil {
-		return fmt.Errorf("quiesce %s: checkpoint: %w", path, classifyErr(err))
+	busy, _, _, err := checkpointTruncate(ctx, db)
+	if err != nil {
+		return fmt.Errorf("quiesce %s: %w", path, err)
 	}
-	if busy != 0 {
+	if busy {
 		return fmt.Errorf("quiesce %s: a reader kept the checkpoint from finishing: %s", path, inUseHint)
 	}
 	var mode string
 	if err := db.QueryRowContext(ctx, "PRAGMA journal_mode=DELETE").Scan(&mode); err != nil {
 		err = classifyErr(err)
-		if errors.Is(err, ErrBusy) {
+		if errors.Is(err, ErrWriteBusy) {
 			return fmt.Errorf("quiesce %s: leave WAL mode: %v: %s", path, err, inUseHint)
 		}
 		return fmt.Errorf("quiesce %s: leave WAL mode: %w", path, err)
@@ -109,6 +110,63 @@ func presentSidecars(path string, suffixes []string) ([]string, error) {
 	return present, nil
 }
 
+// Quiesce readies the current store in db/ to be renamed as one file,
+// before the restore records its intent. It checkpoints the store's WAL
+// into the database and leaves WAL mode, so the store is one file with
+// no -wal or -shm beside it, and refuses, naming another process, when
+// any other connection holds the store or a sidecar remains after the
+// close. A store newer than this binary is quiesced too, since a
+// restore may roll it back. A database that is not a marked store, or
+// a sidecar in db/ beside no database, is refused naming
+// --discard-current.
+//
+// With discard, Quiesce opens nothing: the swap moves every current
+// file aside unopened, and only after the record names them, so a
+// crash between leaves them in db/.
+func (s *RestoreSession) Quiesce(ctx context.Context, discard bool) error {
+	if s.intent != nil {
+		return fmt.Errorf("quiesce: restore-intent record %s exists, so the current store was settled before it", s.leaf.restoreIntentPath)
+	}
+	db := s.leaf.dbPath
+	current, err := pathExists(db)
+	if err != nil {
+		return err
+	}
+	present, err := presentSidecars(db, sidecars)
+	if err != nil {
+		return err
+	}
+	switch {
+	case discard:
+		if slices.Contains(present, db+"-journal") {
+			return fmt.Errorf("quiesce: %s-journal exists, which the discard does not move: %s", db, manualRecovery)
+		}
+		s.current = currentAbsent
+		if current || len(present) > 0 {
+			s.current = currentDiscard
+		}
+		return nil
+	case !current && len(present) > 0:
+		return fmt.Errorf("quiesce: found %s beside no database %s: %s", strings.Join(present, ", "), db, discardHint)
+	case !current:
+		s.current = currentAbsent
+		return nil
+	}
+
+	if err := quiesce(ctx, db, s.busyTimeout); err != nil {
+		return err
+	}
+	left, err := presentSidecars(db, sidecars)
+	if err != nil {
+		return err
+	}
+	if len(left) > 0 {
+		return fmt.Errorf("quiesce %s: found %s after the close: %s", db, strings.Join(left, ", "), inUseHint)
+	}
+	s.current = currentQuiesced
+	return nil
+}
+
 // discardedPath is where a restore stamped stamp moves an unopenable
 // current database, in l's snapshots/; its sidecars go beside it.
 func (l leaf) discardedPath(stamp string) string {
@@ -122,6 +180,96 @@ type move struct {
 
 // manualRecovery closes a refusal restore --resume cannot get past.
 const manualRecovery = "recover the leaf by hand as the runbook's restore-intent procedure describes"
+
+// SwapOut is the swap's first half: it sets the current store aside,
+// renaming the quiesced database to its pre-restore copy in
+// snapshots/, or moving the database, its -wal, and its -shm, each
+// when present and in that order, to their discarded names there. It
+// returns the path each file moved to. A leaf with no current store
+// moves nothing.
+//
+// SwapOut acts only on a record in state swap, and decides from which
+// of the files the record names exist, so a resume after a crash
+// anywhere in the swap takes up where it stopped. On a resume it
+// first judges the incoming store against this binary, refusing one
+// newer, since the binary may have changed since the record was
+// written. It refuses every combination a swap cannot leave.
+func (s *RestoreSession) SwapOut(ctx context.Context) ([]string, error) {
+	r := s.intent
+	switch {
+	case r == nil:
+		return nil, errors.New("no restore-intent record to swap from: record the restore before the swap")
+	case r.State != intentSwap:
+		return nil, fmt.Errorf("swap: restore-intent record %s is in state %s, past the swap", s.leaf.restoreIntentPath, r.State)
+	}
+	moves, in, err := s.leaf.swapPlan(r)
+	if err != nil {
+		return nil, err
+	}
+	if s.resumed {
+		if err := s.recheckVersion(ctx, in); err != nil {
+			return nil, err
+		}
+	}
+	var moved []string
+	for _, m := range moves {
+		if err := os.Rename(m.from, m.to); err != nil {
+			return moved, fmt.Errorf("swap: set the current store aside: %w", err)
+		}
+		moved = append(moved, m.to)
+	}
+	if len(moves) > 0 {
+		// The incoming rename replaces nothing only if these renames
+		// reached the disk first.
+		if err := errors.Join(syncDir(s.leaf.dbDir), syncDir(s.leaf.snapshotsDir)); err != nil {
+			return moved, err
+		}
+	}
+	s.setAside = true
+	return moved, nil
+}
+
+// recheckVersion refuses an incoming store newer than this binary: the
+// stage, verified again, while it is in staging/, and db/'s store once
+// the swap has renamed it there.
+func (s *RestoreSession) recheckVersion(ctx context.Context, staged bool) error {
+	if staged {
+		_, err := s.VerifyStage(ctx)
+		return err
+	}
+	c, err := classify(ctx, s.leaf, s.busyTimeout, s.files)
+	if err != nil {
+		return err
+	}
+	if head := len(s.files); c.version > head {
+		return fmt.Errorf("swap: %w", newerRestored(s.leaf.dbPath, c.version, head))
+	}
+	return nil
+}
+
+// SwapIn is the swap's second half, after [RestoreSession.SwapOut]: it
+// renames the incoming store from staging/ to db/, unless a crash left
+// it already there, and then syncs snapshots/, db/, and staging/, so
+// every rename of the swap is durable. It refuses while a current file
+// is still to be set aside.
+func (s *RestoreSession) SwapIn() error {
+	if !s.setAside {
+		return errors.New("swap in: the current store is not set aside: run SwapOut first")
+	}
+	moves, in, err := s.leaf.swapPlan(s.intent)
+	if err != nil {
+		return err
+	}
+	if len(moves) > 0 {
+		return fmt.Errorf("swap in: %s is still to be set aside", moves[0].from)
+	}
+	if in {
+		if err := os.Rename(s.stage, s.leaf.dbPath); err != nil {
+			return fmt.Errorf("swap in: %w", err)
+		}
+	}
+	return errors.Join(syncDir(s.leaf.snapshotsDir), syncDir(s.leaf.dbDir), syncDir(s.leaf.stagingDir))
+}
 
 // swapPlan is what remains of the swap r records, decided from which
 // of the files it names exist: the moves that set the current store
