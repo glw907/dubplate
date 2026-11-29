@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/ops"
@@ -33,25 +32,6 @@ type body func(ctx context.Context, progress func(phase string) error) (final st
 // and has minted its record id.
 type binder func(kl *store.KindLease, jobID id.ID) body
 
-// backupJob returns a binder that makes the backup kind's body, run
-// under the caller's kind lease, from the policy [Runner.backupBind]
-// already read.
-func (r *Runner) backupJob(policy backup.Policy) binder {
-	return func(kl *store.KindLease, jobID id.ID) body {
-		return backup.Job{
-			Store:       r.store,
-			Lease:       kl,
-			Instance:    r.lease.Instance(),
-			RunID:       jobID.String(),
-			Remote:      r.backup.Remote,
-			LibraryRoot: r.backup.LibraryRoot,
-			Policy:      policy,
-			Logger:      r.logger,
-			Now:         r.now,
-		}.Run
-	}
-}
-
 // coded is implemented by a body error that names its own failure
 // code. Any other error is recorded as [jobErrorCode].
 type coded interface {
@@ -74,12 +54,13 @@ func storeContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), writeWait)
 }
 
-// newJob returns a job running b under a fresh record id, not yet
-// recorded. Its context carries ctx's values but never its
-// cancellation, since the job outlives the call that starts it.
-func newJob(ctx context.Context, b body) *job {
+// newJob returns a job under a fresh record id, not yet recorded, for
+// the caller to give its body. Its context carries ctx's values but
+// never its cancellation, since the job outlives the call that starts
+// it.
+func newJob(ctx context.Context) *job {
 	jctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	return &job{id: id.New(), body: b, ctx: jctx, cancel: cancel}
+	return &job{id: id.New(), ctx: jctx, cancel: cancel}
 }
 
 // insert records j as a queued job of kind owned by this runner's

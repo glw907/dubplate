@@ -26,10 +26,11 @@ func TestRun_CancelFirst(t *testing.T) {
 	logs := &syncBuffer{}
 	r := newRunnerFor(t, h, logs, nil)
 	ran := false
-	j := newJob(context.Background(), func(context.Context, func(string) error) (string, error) {
+	j := newJob(context.Background())
+	j.body = func(context.Context, func(string) error) (string, error) {
 		ran = true
 		return "", nil
-	})
+	}
 	if err := r.insert(deadline(t), testActor, ops.KindBackup, defaultJobRetention, j); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
@@ -90,7 +91,7 @@ func TestCancelJob_States(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			_, h := newStore(t)
 			r := newRunnerFor(t, h, nil, succeed)
-			jobID := tt.jobID(t, h, r.Runner)
+			jobID := tt.jobID(t, h, r)
 			var before record
 			if tt.wantErr == nil {
 				before = mustRecord(t, h, jobID[:])

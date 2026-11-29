@@ -82,6 +82,10 @@ type Runner struct {
 	retention settings.Reader[time.Duration]
 	now       func() time.Time
 
+	// bindBackup makes a backup start's binder; New sets it to
+	// [Runner.backupBinder].
+	bindBackup func(context.Context) (binder, error)
+
 	// mu guards jobs and closed. Every wg.Add happens under mu while
 	// closed is false, so none can race Close's Wait at zero.
 	mu     sync.Mutex
@@ -111,6 +115,7 @@ func New(ctx context.Context, cfg Config) (*Runner, error) {
 		now:       cfg.Now,
 		jobs:      make(map[id.ID]*job),
 	}
+	r.bindBackup = r.backupBinder
 	if err := r.recoverJobs(ctx); err != nil {
 		return nil, errors.Join(fmt.Errorf("open job runner: %w", err), lease.Release())
 	}
@@ -138,38 +143,39 @@ func (r *Runner) Close() error {
 // while another backup holds the kind's lease: naming that job's id
 // when its record is live, or a transfer that outlived its process
 // when none is.
-func (r *Runner) StartBackup(ctx context.Context, actor identity.Actor) (id.ID, error) {
-	return r.startBackup(ctx, actor, r.backupBind)
-}
-
-// startBackup is [Runner.StartBackup] with the way the job's binder is
-// made left to bindFor, which runs once the integration is known to be
-// on and before any record is queued. A test passes a bindFor that
-// returns a body of its choosing, so a start runs without the three
-// backup reads.
-func (r *Runner) startBackup(ctx context.Context, actor identity.Actor, bindFor func(context.Context) (binder, error)) (jobID id.ID, err error) {
+func (r *Runner) StartBackup(ctx context.Context, actor identity.Actor) (jobID id.ID, err error) {
 	defer func() { err = wrapCanceled(ctx, err) }()
 
 	if !r.backup.Enabled {
 		return id.ID{}, ops.NewError(ops.CodeUnavailable, backupDisabled)
 	}
-	bind, err := bindFor(ctx)
+	bind, err := r.bindBackup(ctx)
 	if err != nil {
 		return id.ID{}, fmt.Errorf("start backup job: %w", err)
 	}
 	return r.start(ctx, actor, ops.KindBackup, bind)
 }
 
-// backupBind returns the binder StartBackup passes to start, from the
-// backup policy read now, before start queues a record, so a read
-// error fails the start and leaves no job record rather than
-// surfacing only once the bound body runs.
-func (r *Runner) backupBind(ctx context.Context) (binder, error) {
+// backupBinder reads the backup policy and returns the binder that
+// makes the backup kind's body under it.
+func (r *Runner) backupBinder(ctx context.Context) (binder, error) {
 	policy, err := r.backup.Policy(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return r.backupJob(policy), nil
+	return func(kl *store.KindLease, jobID id.ID) body {
+		return backup.Job{
+			Store:       r.store,
+			Lease:       kl,
+			Instance:    r.lease.Instance(),
+			RunID:       jobID.String(),
+			Remote:      r.backup.Remote,
+			LibraryRoot: r.backup.LibraryRoot,
+			Policy:      policy,
+			Logger:      r.logger,
+			Now:         r.now,
+		}.Run
+	}, nil
 }
 
 // start reads the retention value in force, takes kind's lease,
@@ -196,7 +202,7 @@ func (r *Runner) start(ctx context.Context, actor identity.Actor, kind string, b
 	if err := r.recoverJobs(ctx); err != nil {
 		return id.ID{}, errors.Join(fmt.Errorf("start %s job: %w", kind, err), kl.Release())
 	}
-	j := newJob(ctx, nil)
+	j := newJob(ctx)
 	j.body = bind(kl, j.id)
 	if err := r.track(j); err != nil {
 		j.cancel()
