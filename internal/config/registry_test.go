@@ -28,7 +28,7 @@ func panicMessage(t *testing.T, fn func()) string {
 func TestRegistry_AccessorsReturnCopy(t *testing.T) {
 	r := NewRegistry()
 	r.AddIntegrationClass(IntegrationClass{Name: "test", Flag: testKey("DUBPLATE_TEST_FLAG", NotSensitive)})
-	r.AddThreshold(Threshold{Key: "DUBPLATE_TEST_THRESH", Description: testDescription, Sensitivity: NotSensitive, Default: "1"})
+	r.AddThreshold(Threshold{Key: "DUBPLATE_TEST_THRESH", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "1"})
 	r.AddIdentitySource(IdentitySource{Name: "test", Selector: "DUBPLATE_TEST_SELECTOR"})
 
 	t.Run("OwnedWall", func(t *testing.T) {
@@ -122,8 +122,8 @@ func TestCollisionGate_WithinFamily(t *testing.T) {
 		{
 			name: "thresholds",
 			fn: func(r *Registry) {
-				r.AddThreshold(Threshold{Key: "DUBPLATE_TEST_DUP", Description: testDescription, Sensitivity: NotSensitive, Default: "1"})
-				r.AddThreshold(Threshold{Key: "DUBPLATE_TEST_DUP", Description: testDescription, Sensitivity: NotSensitive, Default: "2"})
+				r.AddThreshold(Threshold{Key: "DUBPLATE_TEST_DUP", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "1"})
+				r.AddThreshold(Threshold{Key: "DUBPLATE_TEST_DUP", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "2"})
 			},
 		},
 	}
@@ -212,15 +212,11 @@ func TestCollisionGate_MissingPrefix(t *testing.T) {
 	}
 }
 
-// TestCollisionGate_KindDefaultMismatch fires O5 class 4: a threshold
-// whose declared Default does not parse under its declared Kind, or
-// whose Kind names no parser (Resolution R11, Task 5's own mutation 3
-// for the collision gate). The float-defaulted fixture is written
-// against rung 3's real StrongRecThresh (default 0.04,
-// tunables.go:62-66): a Threshold declared with that default and no
-// explicit Kind carries the zero value, KindInt, which is a named kind
-// and would pass an enum-membership check alone. Only parsing Default
-// under Kind catches it.
+// TestCollisionGate_KindDefaultMismatch pins that AddThreshold refuses
+// a threshold whose Default does not parse under its Kind, or whose
+// Kind names no parser. A float default declared with no Kind carries
+// the zero Kind, which names no parser, so it panics rather than
+// reading as an integer.
 func TestCollisionGate_KindDefaultMismatch(t *testing.T) {
 	tests := []struct {
 		name string
@@ -228,14 +224,19 @@ func TestCollisionGate_KindDefaultMismatch(t *testing.T) {
 		want string
 	}{
 		{
-			name: "float default with no explicit Kind, the StrongRecThresh hazard",
+			name: "float default with no explicit Kind",
 			th:   Threshold{Key: "DUBPLATE_STRONG_REC_THRESH", Description: testDescription, Sensitivity: NotSensitive, Default: "0.04"},
+			want: "DUBPLATE_STRONG_REC_THRESH: unnamed threshold kind Kind(0)",
+		},
+		{
+			name: "float default under KindInt",
+			th:   Threshold{Key: "DUBPLATE_STRONG_REC_THRESH", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "0.04"},
 			want: `DUBPLATE_STRONG_REC_THRESH: invalid default "0.04"`,
 		},
 		{
 			name: "Kind names no parser",
-			th:   Threshold{Key: "DUBPLATE_TEST_UNNAMED_KIND", Description: testDescription, Sensitivity: NotSensitive, Kind: ThresholdKind(99), Default: "1"},
-			want: "DUBPLATE_TEST_UNNAMED_KIND: unnamed threshold kind ThresholdKind(99)",
+			th:   Threshold{Key: "DUBPLATE_TEST_UNNAMED_KIND", Description: testDescription, Sensitivity: NotSensitive, Kind: Kind(99), Default: "1"},
+			want: "DUBPLATE_TEST_UNNAMED_KIND: unnamed threshold kind Kind(99)",
 		},
 	}
 	for _, tt := range tests {

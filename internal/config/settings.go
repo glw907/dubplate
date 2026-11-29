@@ -60,7 +60,7 @@ type Setting struct {
 	Key string
 	// Kind names the parser the value is read through: KindInt,
 	// KindDuration, KindFloat, or KindString.
-	Kind ThresholdKind
+	Kind Kind
 	// Default is the value in force while the store holds no row for
 	// Key, in string form.
 	Default string

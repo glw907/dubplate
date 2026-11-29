@@ -8,22 +8,22 @@ import (
 	"time"
 )
 
-// ThresholdKind names the parser a threshold's value is read through.
-// KindInt is the zero value, so a Threshold declared before this field
-// existed keeps its meaning.
-type ThresholdKind int
+// Kind names the parser a threshold's or a setting's value is read
+// through. The zero value names no kind, so a declaration that forgets
+// the field panics at registration rather than silently reading as an
+// integer.
+type Kind int
 
 const (
-	KindInt ThresholdKind = iota
+	KindInt Kind = iota + 1
 	KindDuration
 	KindFloat
 	KindString
 )
 
-// String returns k's name, or "ThresholdKind(N)" for a kind no rung
-// has named, so a registration-bug panic naming an unrecognized Kind
-// reports it rather than a bare integer.
-func (k ThresholdKind) String() string {
+// String returns k's name, or "Kind(N)" for a kind no one named, the
+// zero value included.
+func (k Kind) String() string {
 	switch k {
 	case KindInt:
 		return "KindInt"
@@ -34,18 +34,18 @@ func (k ThresholdKind) String() string {
 	case KindString:
 		return "KindString"
 	default:
-		return fmt.Sprintf("ThresholdKind(%d)", int(k))
+		return fmt.Sprintf("Kind(%d)", int(k))
 	}
 }
 
-// errUnnamedKind marks a parse under a kind no rung has named.
+// errUnnamedKind marks a parse under a kind no one named.
 var errUnnamedKind = errors.New("kind has no parser")
 
 // Parse reads s under k, returning an int, a time.Duration, a finite
 // float64, or s itself for KindString, so two values parsed under one
 // kind compare with ==. A float refuses NaN and both infinities, which
 // strconv.ParseFloat accepts by name.
-func (k ThresholdKind) Parse(s string) (any, error) {
+func (k Kind) Parse(s string) (any, error) {
 	switch k {
 	case KindInt:
 		return strconv.Atoi(s)
@@ -60,8 +60,8 @@ func (k ThresholdKind) Parse(s string) (any, error) {
 	}
 }
 
-// parseAs is [ThresholdKind.Parse] typed as T, the type k parses to.
-func parseAs[T any](k ThresholdKind, s string) (T, error) {
+// parseAs is [Kind.Parse] typed as T, the type k parses to.
+func parseAs[T any](k Kind, s string) (T, error) {
 	var zero T
 	v, err := k.Parse(s)
 	if err != nil {
@@ -86,7 +86,7 @@ func parseAs[T any](k ThresholdKind, s string) (T, error) {
 // Kind; an empty one leaves that side open.
 type Threshold struct {
 	Key         string
-	Kind        ThresholdKind
+	Kind        Kind
 	Default     string
 	Doc         string
 	Description string
@@ -130,7 +130,7 @@ func checkBounds[T cmp.Ordered](t Threshold, v T) error {
 // kind, so the unset/set-value/bad-default shape lives once for every
 // numeric kind. A value or default outside t's bounds returns a
 // [KeyError] naming the bound.
-func parseThreshold[T cmp.Ordered](environ []string, t Threshold, kind ThresholdKind) (T, error) {
+func parseThreshold[T cmp.Ordered](environ []string, t Threshold, kind Kind) (T, error) {
 	w := newWall(environ)
 
 	v, ok := w.get(t.Key)

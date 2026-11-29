@@ -271,7 +271,7 @@ func TestRosterFileKey_Superseded(t *testing.T) {
 func TestRegisterAuthConfig_Settings(t *testing.T) {
 	tests := []struct {
 		key            string
-		kind           config.ThresholdKind
+		kind           config.Kind
 		def            string
 		floor, ceiling string
 		values         []string

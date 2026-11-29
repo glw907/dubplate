@@ -356,7 +356,7 @@ func TestDoctorCmd_LineCountFollowsRegistry(t *testing.T) {
 	}
 
 	// Thresholds: one line per threshold.
-	reg.AddThreshold(config.Threshold{Key: "DUBPLATE_TEST_SCRATCH_THRESH", Description: testDescription, Sensitivity: config.NotSensitive, Default: "1"})
+	reg.AddThreshold(config.Threshold{Key: "DUBPLATE_TEST_SCRATCH_THRESH", Kind: config.KindInt, Description: testDescription, Sensitivity: config.NotSensitive, Default: "1"})
 	lines = doctorLines(t, reg)
 	thresholdCount++
 	wantTotal++

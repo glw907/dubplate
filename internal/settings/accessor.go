@@ -62,7 +62,7 @@ func (a *Accessor) String(ctx context.Context, s config.Setting) (string, error)
 // read returns s's value in force parsed under kind, which parses to
 // T, refusing a setting a's registry does not declare or declares
 // under another kind. Every failure is a [*ReadError] naming s.
-func read[T any](ctx context.Context, a *Accessor, s config.Setting, kind config.ThresholdKind) (T, error) {
+func read[T any](ctx context.Context, a *Accessor, s config.Setting, kind config.Kind) (T, error) {
 	v, err := parsed[T](ctx, a, s, kind)
 	if err != nil {
 		return v, &ReadError{Key: s.Key, Err: err}
@@ -70,7 +70,7 @@ func read[T any](ctx context.Context, a *Accessor, s config.Setting, kind config
 	return v, nil
 }
 
-func parsed[T any](ctx context.Context, a *Accessor, s config.Setting, kind config.ThresholdKind) (T, error) {
+func parsed[T any](ctx context.Context, a *Accessor, s config.Setting, kind config.Kind) (T, error) {
 	var zero T
 	reg, ok := a.settings[s.Key]
 	if !ok {

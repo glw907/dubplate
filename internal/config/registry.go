@@ -257,11 +257,7 @@ func (r *Registry) AddThreshold(t Threshold) {
 
 // validateThresholdDefault panics if t's Default cannot be parsed
 // under its declared Kind, or if Kind names no parser: both are
-// registration bugs, never an adopter's environment problem. This is
-// the check that catches a threshold whose Kind was never set: KindInt
-// is iota's zero, so a float threshold with no
-// explicit Kind carries a named kind and would pass an enum-membership
-// test alone; only parsing Default under the declared Kind catches it.
+// registration bugs, never an adopter's environment problem.
 //
 // A numeric Default outside t's Floor and Ceiling panics the same way.
 //

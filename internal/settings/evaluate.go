@@ -342,11 +342,11 @@ func (o Outcome) refuse(err error) Outcome {
 	return o
 }
 
-// parse reads s under kind as [config.ThresholdKind.Parse] does, except
+// parse reads s under kind as [config.Kind.Parse] does, except
 // that a float may be NaN or infinite: outcome parses stored rows that
 // never passed a validator, and a stored non-finite row must parse so
 // that a re-seed can heal it rather than refuse it.
-func parse(kind config.ThresholdKind, s string) (any, error) {
+func parse(kind config.Kind, s string) (any, error) {
 	if kind == config.KindFloat {
 		return strconv.ParseFloat(s, 64)
 	}
@@ -355,7 +355,7 @@ func parse(kind config.ThresholdKind, s string) (any, error) {
 
 // equal reports whether a and b parse to the same value under kind,
 // so "60m" equals "1h". A value that does not parse equals nothing.
-func equal(kind config.ThresholdKind, a, b string) bool {
+func equal(kind config.Kind, a, b string) bool {
 	va, errA := parse(kind, a)
 	vb, errB := parse(kind, b)
 	return errA == nil && errB == nil && va == vb

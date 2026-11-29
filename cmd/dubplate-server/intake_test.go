@@ -257,7 +257,7 @@ func TestIntakeSettings(t *testing.T) {
 	)
 	tests := []struct {
 		key         string
-		kind        config.ThresholdKind
+		kind        config.Kind
 		def         string
 		floor       string
 		ceiling     string

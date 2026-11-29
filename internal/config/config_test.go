@@ -1109,7 +1109,7 @@ func TestLoad_LeavesAreKeyErrors(t *testing.T) {
 }
 
 func TestParseInt_ErrorIsKeyError(t *testing.T) {
-	th := Threshold{Key: "DUBPLATE_TEST_N", Default: "3", Doc: "an integer"}
+	th := Threshold{Key: "DUBPLATE_TEST_N", Kind: KindInt, Default: "3", Doc: "an integer"}
 	_, err := ParseInt([]string{"DUBPLATE_TEST_N=x"}, th)
 	keyed, ok := errors.AsType[*KeyError](err)
 	if !ok {

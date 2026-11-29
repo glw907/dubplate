@@ -59,7 +59,7 @@ func TestAddSetting_Panics(t *testing.T) {
 		{
 			name: "a key already a threshold",
 			setup: func(r *Registry) {
-				r.AddThreshold(Threshold{Key: key, Description: testDescription, Sensitivity: NotSensitive, Default: "1"})
+				r.AddThreshold(Threshold{Key: key, Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "1"})
 			},
 			s:    testSetting(key),
 			want: []string{key, familyThresholds, familySettings},
@@ -185,8 +185,8 @@ func TestAddSetting_Panics(t *testing.T) {
 		},
 		{
 			name: "a kind with no parser",
-			s:    with(func(s *Setting) { s.Kind = ThresholdKind(99) }),
-			want: []string{key, "ThresholdKind(99)", "has no bounds"},
+			s:    with(func(s *Setting) { s.Kind = Kind(99) }),
+			want: []string{key, "Kind(99)", "has no bounds"},
 		},
 	}
 	for _, tt := range tests {
@@ -213,7 +213,7 @@ func TestAddThreshold_RefusesASettingKey(t *testing.T) {
 	r.AddSetting(testSetting("DUBPLATE_TEST_SETTING"))
 
 	msg := panicMessage(t, func() {
-		r.AddThreshold(Threshold{Key: "DUBPLATE_TEST_SETTING", Description: testDescription, Sensitivity: NotSensitive, Default: "1"})
+		r.AddThreshold(Threshold{Key: "DUBPLATE_TEST_SETTING", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "1"})
 	})
 	for _, want := range []string{"DUBPLATE_TEST_SETTING", familySettings, familyThresholds} {
 		if !strings.Contains(msg, want) {

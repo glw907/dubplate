@@ -17,8 +17,8 @@ func TestRegister_AppearsInThresholds(t *testing.T) {
 		t.Fatalf("Thresholds() before AddThreshold = %v, want empty", got)
 	}
 
-	first := Threshold{Key: "DUBPLATE_TEST_FIRST", Description: testDescription, Sensitivity: NotSensitive, Default: "1", Doc: "a positive integer"}
-	second := Threshold{Key: "DUBPLATE_TEST_SECOND", Description: testDescription, Sensitivity: NotSensitive, Default: "2", Doc: "a positive integer"}
+	first := Threshold{Key: "DUBPLATE_TEST_FIRST", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "1", Doc: "a positive integer"}
+	second := Threshold{Key: "DUBPLATE_TEST_SECOND", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "2", Doc: "a positive integer"}
 	reg.AddThreshold(first)
 	reg.AddThreshold(second)
 
@@ -32,7 +32,7 @@ func TestRegister_AppearsInThresholds(t *testing.T) {
 }
 
 func TestParseInt(t *testing.T) {
-	th := Threshold{Key: "DUBPLATE_TEST_QUIESCENT_MIN", Description: testDescription, Sensitivity: NotSensitive, Default: "10", Doc: "a positive integer number of minutes"}
+	th := Threshold{Key: "DUBPLATE_TEST_QUIESCENT_MIN", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "10", Doc: "a positive integer number of minutes"}
 
 	tests := []struct {
 		name    string
@@ -89,7 +89,7 @@ func TestParseInt(t *testing.T) {
 }
 
 func TestParseInt_InvalidDefaultIsRegistrationError(t *testing.T) {
-	th := Threshold{Key: "DUBPLATE_TEST_BROKEN_DEFAULT", Description: testDescription, Sensitivity: NotSensitive, Default: "not-a-number", Doc: "a positive integer"}
+	th := Threshold{Key: "DUBPLATE_TEST_BROKEN_DEFAULT", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "not-a-number", Doc: "a positive integer"}
 
 	_, err := ParseInt(nil, th)
 	if err == nil {
@@ -142,22 +142,6 @@ func TestParseDurationRejectsABadDefaultAsARegistrationBug(t *testing.T) {
 	}
 }
 
-// TestKindInt_IsZeroValue pins Resolution R11: KindInt is iota's zero,
-// so a Threshold literal that omits Kind keeps meaning KindInt across
-// every rung that ever wrote one before KindDuration, KindFloat and
-// KindString existed. Named mutation 4 reorders the const block so
-// KindFloat sits at position zero instead; this test is the direct
-// proof that the reorder changes every such literal's meaning.
-func TestKindInt_IsZeroValue(t *testing.T) {
-	if KindInt != 0 {
-		t.Fatalf("KindInt = %d, want 0", KindInt)
-	}
-	var zero ThresholdKind
-	if zero != KindInt {
-		t.Fatalf("the zero ThresholdKind = %v, want KindInt", zero)
-	}
-}
-
 // TestThresholdKinds is the one test-row table the four parsers share:
 // one row per kind, and per row, the same four cases every parser must
 // answer identically. wantErrSub is empty when the case wants no error.
@@ -170,7 +154,7 @@ func TestKindInt_IsZeroValue(t *testing.T) {
 func TestThresholdKinds(t *testing.T) {
 	tests := []struct {
 		name           string
-		kind           ThresholdKind
+		kind           Kind
 		doc            string
 		validDefault   string
 		wantDefault    string // string form validDefault parses to
@@ -300,10 +284,10 @@ func TestThresholdKinds(t *testing.T) {
 // Floor or Ceiling leaves that side open.
 func TestParseThreshold_Bounds(t *testing.T) {
 	const key = "DUBPLATE_TEST_BOUNDED"
-	defaults := map[ThresholdKind]string{KindInt: "5", KindDuration: "30s", KindFloat: "0.5"}
+	defaults := map[Kind]string{KindInt: "5", KindDuration: "30s", KindFloat: "0.5"}
 	tests := []struct {
 		name  string
-		kind  ThresholdKind
+		kind  Kind
 		floor string
 		ceil  string
 		value string
@@ -356,7 +340,7 @@ func TestParseThreshold_Bounds(t *testing.T) {
 // registers.
 func TestAddThreshold_RefusesADefaultOutsideItsBounds(t *testing.T) {
 	const key = "DUBPLATE_TEST_BOUNDED"
-	th := func(kind ThresholdKind, def, floor, ceil string) Threshold {
+	th := func(kind Kind, def, floor, ceil string) Threshold {
 		return Threshold{Key: key, Kind: kind, Default: def, Doc: "a number", Floor: floor, Ceiling: ceil,
 			Description: testDescription, Sensitivity: NotSensitive}
 	}
@@ -420,7 +404,7 @@ func TestParseFloat_RefusesNonFinite(t *testing.T) {
 // returning the typed value, and refuses a kind no parser names.
 func TestResolve(t *testing.T) {
 	const key = "DUBPLATE_TEST_RESOLVE"
-	threshold := func(kind ThresholdKind, def string) Threshold {
+	threshold := func(kind Kind, def string) Threshold {
 		return Threshold{Key: key, Description: testDescription, Sensitivity: NotSensitive, Kind: kind, Default: def, Doc: "a value"}
 	}
 	tests := []struct {
@@ -436,7 +420,7 @@ func TestResolve(t *testing.T) {
 		{name: "duration", t: threshold(KindDuration, "90s"), want: 90 * time.Second},
 		{name: "float", t: threshold(KindFloat, "0.25"), want: 0.25},
 		{name: "string", t: threshold(KindString, "mono"), environ: []string{key + "=stereo"}, want: "stereo"},
-		{name: "unnamed kind", t: threshold(ThresholdKind(99), "x"), wantErr: true},
+		{name: "unnamed kind", t: threshold(Kind(99), "x"), wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
