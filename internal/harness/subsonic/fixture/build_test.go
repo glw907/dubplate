@@ -140,8 +140,8 @@ func TestBuildRoundTripsEveryTrack(t *testing.T) {
 // emptyListsNil returns ts with every empty list member set to nil.
 func emptyListsNil(ts tagio.TagSet) tagio.TagSet {
 	v := reflect.ValueOf(&ts).Elem()
-	for i := range v.NumField() {
-		if f := v.Field(i); f.Kind() == reflect.Slice && f.Len() == 0 {
+	for _, f := range v.Fields() {
+		if f.Kind() == reflect.Slice && f.Len() == 0 {
 			f.SetZero()
 		}
 	}
