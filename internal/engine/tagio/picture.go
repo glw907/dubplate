@@ -154,7 +154,7 @@ func isTIFFMagic(data []byte) bool {
 func encodePicture(p Picture) (writeBlock, error) {
 	mediaType, err := sniffMediaType(p.Data)
 	if err != nil {
-		return writeBlock{}, fmt.Errorf("tagio: encode picture: %w", err)
+		return writeBlock{}, err
 	}
 	var buf []byte
 	buf = binary.BigEndian.AppendUint32(buf, uint32(p.Type))

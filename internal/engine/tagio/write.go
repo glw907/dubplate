@@ -46,7 +46,7 @@ func Write(path string, ts TagSet, pictures []Picture, mode os.FileMode) error {
 
 	newPictures, err := encodePictures(pictures)
 	if err != nil {
-		return err
+		return fmt.Errorf("tagio: %s: %w", path, err)
 	}
 
 	blocks := planBlocks(c, ts, pictures != nil, newPictures)

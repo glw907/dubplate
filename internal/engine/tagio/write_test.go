@@ -917,6 +917,10 @@ func TestWriteRefusalLeavesFileUnchanged(t *testing.T) {
 			if err == nil {
 				t.Fatalf("Write: got nil error, want a refusal")
 			}
+			want := "tagio: " + path + ": picture 0: picture data matches no recognized image format"
+			if err.Error() != want {
+				t.Errorf("Write error = %q, want %q", err, want)
+			}
 			got, readErr := os.ReadFile(path)
 			if readErr != nil {
 				t.Fatalf("read %s after refusal: %v", path, readErr)

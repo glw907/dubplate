@@ -38,7 +38,9 @@ const streamInfoSize = 34
 // last-block flag is set, a declared length running past the end of
 // the file, or a comment field name carrying a code point outside
 // U+0020 through U+007E. Parse returns the zero Container alongside
-// this error: a malformed file is never partly read.
+// this error: a malformed file is never partly read. Write also
+// returns it for a block it would emit whose payload is too long for
+// the block header's length field, leaving the file unchanged.
 var ErrMalformedContainer = errors.New("malformed FLAC container")
 
 // ErrUnsupportedContainer marks a stream whose first four bytes are
