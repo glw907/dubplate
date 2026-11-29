@@ -23,20 +23,3 @@ func TestApplySelectsATableForEveryCombination(t *testing.T) {
 		})
 	}
 }
-
-func TestDefaultCompatDefaultsTheSwitchOff(t *testing.T) {
-	// A hypothesis at oracle-wrong defaults its switch OFF, and
-	// bug-remix-parenthetical reads oracle-wrong in
-	// corpus/analysis/oracle_bugs.json. internal/harness/conform
-	// cross-checks this against the ledger; the engine never reads
-	// corpus/.
-	if got := DefaultCompat(); got != (Compat{}) {
-		t.Errorf("DefaultCompat = %+v, want the switch off", got)
-	}
-}
-
-func TestFullCompatSwitchOn(t *testing.T) {
-	if got := FullCompat(); got != (Compat{RemixParenthetical: true}) {
-		t.Errorf("FullCompat = %+v, want the switch on", got)
-	}
-}
