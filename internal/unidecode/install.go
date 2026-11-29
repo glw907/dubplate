@@ -154,22 +154,23 @@ func Install(ctx context.Context, stateDir, from string, stdout io.Writer, opts 
 // download refusal carries the offline guidance: the wheel's URL, its
 // sha256, and --from.
 func obtainTable(ctx context.Context, from string, client *http.Client) ([]byte, error) {
-	if from != "" {
-		wheel, err := readWheelFile(from)
-		if err == nil {
-			var table []byte
-			if table, err = Build(wheel); err == nil {
-				return table, nil
-			}
+	if from == "" {
+		wheel, err := Fetch(ctx, client)
+		if err != nil {
+			return nil, fmt.Errorf("%w; download the wheel from %s (sha256 %s) and retry with --from, or pass --from directly",
+				err, WheelURL, WheelSHA256)
 		}
+		return Build(wheel)
+	}
+	wheel, err := readWheelFile(from)
+	if err != nil {
 		return nil, fmt.Errorf("--from %s: %w", from, err)
 	}
-	wheel, err := Fetch(ctx, client)
+	table, err := Build(wheel)
 	if err != nil {
-		return nil, fmt.Errorf("%w; download the wheel from %s (sha256 %s) and retry with --from, or pass --from directly",
-			err, WheelURL, WheelSHA256)
+		return nil, fmt.Errorf("--from %s: %w", from, err)
 	}
-	return Build(wheel)
+	return table, nil
 }
 
 // readWheelFile reads path as an offline wheel through [ReadWheel],
