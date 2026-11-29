@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -35,6 +36,10 @@ const (
 	retiredIntakeNote = "superseded by " + StagingKey + ": uploads stage in one directory on the music volume"
 )
 
+// maxAlbumBytesCeiling is DUBPLATE_INTAKE_MAX_ALBUM_BYTES's ceiling,
+// 16 GiB, which also bounds tusd's MaxSize.
+const maxAlbumBytesCeiling = 16 << 30
+
 // The intake limits. Each is store-homed and read at the next operation
 // unless noted, so a raised cap reaches the next create without a
 // restart. Each comment records the key's basis. A setting always
@@ -47,10 +52,10 @@ var (
 		Key:         "DUBPLATE_INTAKE_MAX_ALBUM_BYTES",
 		Kind:        config.KindInt,
 		Default:     "4294967296",
-		Doc:         "an integer byte count from 104857600 to 17179869184, for example 4294967296",
+		Doc:         "an integer byte count from 104857600 to " + strconv.Itoa(maxAlbumBytesCeiling) + ", for example 4294967296",
 		Apply:       config.ApplyNextOperation,
 		Floor:       "104857600",
-		Ceiling:     "17179869184",
+		Ceiling:     strconv.Itoa(maxAlbumBytesCeiling),
 		Description: "the largest total size of one album upload",
 		Sensitivity: config.NotSensitive,
 	}

@@ -19,14 +19,6 @@ import (
 	expslog "golang.org/x/exp/slog"
 )
 
-// maxUploadBytes is DUBPLATE_INTAKE_MAX_ALBUM_BYTES's ceiling, which
-// bounds tusd's MaxSize. The live cap is the wrong bound: tusd's
-// configuration is built once, the cap applies at the next create, and
-// a fixed live value would answer 413 to a file a raised cap admitted.
-// The create callback holds each upload to the size its create
-// declared, which the live cap bounded then.
-const maxUploadBytes = 17179869184
-
 // TusConfig is what the tus mount needs from the binary's wiring.
 type TusConfig struct {
 	// Prefix is the shell's owned prefix, with a leading separator and
@@ -82,8 +74,13 @@ func newTusMount(s *submissions, locker *memorylocker.MemoryLocker, floor settin
 		files:  files,
 	}
 	tusd, err := handler.NewHandler(handler.Config{
-		StoreComposer:             composer,
-		MaxSize:                   maxUploadBytes,
+		StoreComposer: composer,
+		// The setting's ceiling, not its live value: tusd's configuration
+		// is built once and the cap applies at the next create, so a
+		// fixed live value would answer 413 to a file a raised cap
+		// admitted. checkCreate holds each upload to the size its create
+		// declared, which the live cap bounded then.
+		MaxSize:                   maxAlbumBytesCeiling,
 		BasePath:                  strings.TrimSuffix(cfg.PublicURL, "/") + m.base + "/",
 		DisableDownload:           true,
 		DisableTermination:        true,
