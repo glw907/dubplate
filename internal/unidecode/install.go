@@ -37,11 +37,11 @@ type InstallOptions struct {
 	// Client downloads the pinned wheel when no local wheel is given.
 	// Its Timeout bounds the download.
 	Client *http.Client
-
-	// Geteuid reports the effective uid that the owner checks compare
-	// the state directory's and the leaf's owners against.
-	Geteuid func() int
 }
+
+// geteuid reads the effective uid that the state directory's and the
+// leaf's owners must match. A test swaps it to drive the refusals.
+var geteuid = os.Geteuid
 
 // maxTableSize bounds how much of an installed table checkInstalled
 // reads, well above the 255,458 bytes the pinned wheel builds.
@@ -107,12 +107,12 @@ func Install(ctx context.Context, stateDir, from string, stdout io.Writer, opts 
 	if err != nil {
 		return fmt.Errorf("state directory %s: %w", stateDir, err)
 	}
-	if err := checkOwner(stateInfo, stateDir, opts.Geteuid); err != nil {
+	if err := checkOwner(stateInfo, stateDir); err != nil {
 		return err
 	}
 
 	leafPath := filepath.Join(stateDir, leafName)
-	leafExists, err := checkLeaf(leafPath, opts.Geteuid)
+	leafExists, err := checkLeaf(leafPath)
 	if err != nil {
 		return err
 	}
@@ -195,7 +195,7 @@ func readWheelFile(path string) ([]byte, error) {
 // checkLeaf reports whether the leaf at leafPath exists, refusing one
 // that fails its shape or owner check. It reads the leaf itself, never
 // a symlink's target, so a symlink refuses as not a directory.
-func checkLeaf(leafPath string, geteuid func() int) (exists bool, err error) {
+func checkLeaf(leafPath string) (exists bool, err error) {
 	info, err := os.Lstat(leafPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -206,7 +206,7 @@ func checkLeaf(leafPath string, geteuid func() int) (exists bool, err error) {
 	if err := checkLeafShape(info, leafPath); err != nil {
 		return false, err
 	}
-	if err := checkOwner(info, leafPath, geteuid); err != nil {
+	if err := checkOwner(info, leafPath); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -216,7 +216,7 @@ func checkLeaf(leafPath string, geteuid func() int) (exists bool, err error) {
 // naming the owner and the environment-file fix: the table is written
 // into a directory the server's user owns, so another user's run would
 // leave a table the server cannot replace.
-func checkOwner(info fs.FileInfo, path string, geteuid func() int) error {
+func checkOwner(info fs.FileInfo, path string) error {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
 		return fmt.Errorf("%s: cannot determine its owner", path)

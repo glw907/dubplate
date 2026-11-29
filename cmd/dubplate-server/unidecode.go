@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/glw907/dubplate/internal/config"
@@ -61,7 +60,6 @@ func runUnidecodeInstall(ctx context.Context, environ []string, from string, std
 		return errors.New(config.StateDirKey + " is not set")
 	}
 	return unidecode.Install(ctx, stateDir, from, stdout, unidecode.InstallOptions{
-		Client:  &http.Client{Timeout: unidecodeInstallTimeout},
-		Geteuid: os.Geteuid,
+		Client: &http.Client{Timeout: unidecodeInstallTimeout},
 	})
 }

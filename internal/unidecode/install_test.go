@@ -36,10 +36,20 @@ func denyNetwork(t *testing.T) InstallOptions {
 	}))
 	t.Cleanup(server.Close)
 	client, _ := newTestClient(t, server)
-	return InstallOptions{Client: client, Geteuid: os.Geteuid}
+	return InstallOptions{Client: client}
 }
 
-// foreign is a Geteuid that names a uid other than the process's.
+// withGeteuid swaps the package's geteuid seam for f, restoring it at
+// cleanup; no test in this package runs in parallel, so the swap is
+// safe.
+func withGeteuid(t *testing.T, f func() int) {
+	t.Helper()
+	orig := geteuid
+	geteuid = f
+	t.Cleanup(func() { geteuid = orig })
+}
+
+// foreign is a geteuid that names a uid other than the process's.
 func foreign() int { return os.Geteuid() + 1 }
 
 // installTestTable installs a valid table into stateDir by running
@@ -65,11 +75,10 @@ func TestUnidecodeInstall_RefusesAbsentStateDir(t *testing.T) {
 // directory's ownership refusal: a dropped owner check would let this
 // pass instead.
 func TestUnidecodeInstall_RefusesForeignStateDirOwner(t *testing.T) {
-	opts := denyNetwork(t)
-	opts.Geteuid = foreign
+	withGeteuid(t, foreign)
 
 	var stdout bytes.Buffer
-	err := Install(context.Background(), t.TempDir(), "", &stdout, opts)
+	err := Install(context.Background(), t.TempDir(), "", &stdout, denyNetwork(t))
 	if err == nil || !strings.Contains(err.Error(), "with the server's environment file loaded") {
 		t.Fatalf("error = %v, want a refusal naming the environment-file fix", err)
 	}
@@ -83,10 +92,9 @@ func TestUnidecodeInstall_OwnershipChecksPrecedeAlreadyInstalled(t *testing.T) {
 	stateDir := t.TempDir()
 	installTestTable(t, stateDir)
 
-	opts := denyNetwork(t)
-	opts.Geteuid = foreign
+	withGeteuid(t, foreign)
 	var stdout bytes.Buffer
-	err := Install(context.Background(), stateDir, "", &stdout, opts)
+	err := Install(context.Background(), stateDir, "", &stdout, denyNetwork(t))
 	if err == nil {
 		t.Fatal("error = nil, want a refusal: ownership checks must run before the already-installed check")
 	}
@@ -96,7 +104,7 @@ func TestUnidecodeInstall_OwnershipChecksPrecedeAlreadyInstalled(t *testing.T) {
 }
 
 // TestUnidecodeInstall_RefusesForeignLeafOwner proves the leaf's
-// ownership refusal apart from the state directory's: Geteuid answers
+// ownership refusal apart from the state directory's: geteuid answers
 // the state directory's check with the real owner, since the test
 // process created it, and only the leaf's check sees a foreign uid.
 func TestUnidecodeInstall_RefusesForeignLeafOwner(t *testing.T) {
@@ -108,17 +116,16 @@ func TestUnidecodeInstall_RefusesForeignLeafOwner(t *testing.T) {
 
 	real := os.Geteuid()
 	calls := 0
-	opts := denyNetwork(t)
-	opts.Geteuid = func() int {
+	withGeteuid(t, func() int {
 		calls++
 		if calls == 1 {
 			return real
 		}
 		return real + 1
-	}
+	})
 
 	var stdout bytes.Buffer
-	err := Install(context.Background(), stateDir, "", &stdout, opts)
+	err := Install(context.Background(), stateDir, "", &stdout, denyNetwork(t))
 	if err == nil || !strings.Contains(err.Error(), leafPath) || !strings.Contains(err.Error(), "with the server's environment file loaded") {
 		t.Fatalf("error = %v, want a refusal naming %s and the environment-file fix", err, leafPath)
 	}
@@ -209,7 +216,7 @@ func TestUnidecodeInstall_AlreadyInstalledMakesNoRequest(t *testing.T) {
 	client, rt := newTestClient(t, server)
 
 	var stdout bytes.Buffer
-	err := Install(context.Background(), stateDir, "", &stdout, InstallOptions{Client: client, Geteuid: os.Geteuid})
+	err := Install(context.Background(), stateDir, "", &stdout, InstallOptions{Client: client})
 	if err != nil {
 		t.Fatalf("Install() error = %v, want nil", err)
 	}
@@ -402,7 +409,7 @@ func TestUnidecodeInstall_DownloadRefusalCarriesOfflineGuidance(t *testing.T) {
 
 	stateDir := t.TempDir()
 	var stdout bytes.Buffer
-	err := Install(context.Background(), stateDir, "", &stdout, InstallOptions{Client: client, Geteuid: os.Geteuid})
+	err := Install(context.Background(), stateDir, "", &stdout, InstallOptions{Client: client})
 	if err == nil {
 		t.Fatal("error = nil, want a download refusal")
 	}
@@ -438,7 +445,7 @@ func TestUnidecodeInstall_FailedDownloadLeavesExistingFileUntouched(t *testing.T
 	client, _ := newTestClient(t, server)
 
 	var stdout bytes.Buffer
-	err := Install(context.Background(), stateDir, "", &stdout, InstallOptions{Client: client, Geteuid: os.Geteuid})
+	err := Install(context.Background(), stateDir, "", &stdout, InstallOptions{Client: client})
 	if err == nil {
 		t.Fatal("error = nil, want a download refusal")
 	}
@@ -474,7 +481,7 @@ func TestUnidecodeInstall_Success(t *testing.T) {
 	defer syscall.Umask(oldMask)
 
 	var stdout bytes.Buffer
-	err := Install(context.Background(), stateDir, "", &stdout, InstallOptions{Client: client, Geteuid: os.Geteuid})
+	err := Install(context.Background(), stateDir, "", &stdout, InstallOptions{Client: client})
 	if err != nil {
 		t.Fatalf("Install() error = %v, want nil", err)
 	}
@@ -524,9 +531,8 @@ func TestUnidecodeInstall_CreatesNothingUnderStateDirOnRefusal(t *testing.T) {
 		setup func(t *testing.T) (InstallOptions, string)
 	}{
 		{"foreign state directory owner", func(t *testing.T) (InstallOptions, string) {
-			opts := denyNetwork(t)
-			opts.Geteuid = foreign
-			return opts, ""
+			withGeteuid(t, foreign)
+			return denyNetwork(t), ""
 		}},
 		{"absent --from file", func(t *testing.T) (InstallOptions, string) {
 			return denyNetwork(t), filepath.Join(t.TempDir(), "missing.whl")
@@ -547,7 +553,7 @@ func TestUnidecodeInstall_CreatesNothingUnderStateDirOnRefusal(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			client, _ := newTestClient(t, server)
-			return InstallOptions{Client: client, Geteuid: os.Geteuid}, ""
+			return InstallOptions{Client: client}, ""
 		}},
 	}
 	for _, tt := range tests {
