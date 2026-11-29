@@ -65,25 +65,41 @@ func tablePath(stateDir string) string {
 	return filepath.Join(stateDir, leafName, tableFileName)
 }
 
-// checkInstalled reports whether the table at stateDir's unidecode leaf
-// is a regular file, not a symlink, that reads within maxTableSize and
-// verifies through [Parse]. A missing file, leaf, or state directory
-// satisfies errors.Is(err, fs.ErrNotExist). It never touches the
-// network and creates nothing.
+// checkInstalled reports whether stateDir's unidecode leaf is a
+// directory, not a symlink, holding a table that is a regular file, not
+// a symlink, that reads within maxTableSize and verifies through
+// [Parse]. A missing file, leaf, or state directory satisfies
+// errors.Is(err, fs.ErrNotExist). It never touches the network and
+// creates nothing.
 func checkInstalled(stateDir string) error {
+	leafPath := filepath.Join(stateDir, leafName)
+	leafInfo, err := os.Lstat(leafPath)
+	if err != nil {
+		return err
+	}
+	if !leafInfo.IsDir() {
+		return fmt.Errorf("%s: not a directory", leafPath)
+	}
+
+	// The type check reads the open descriptor, so it and the read meet
+	// one file. O_NOFOLLOW refuses a symlink at the open, and O_NONBLOCK
+	// keeps a FIFO with no writer from blocking it.
 	path := tablePath(stateDir)
-	info, err := os.Lstat(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, syscall.ELOOP) {
+		return fmt.Errorf("%s: not a regular file", path)
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
 	if err != nil {
 		return err
 	}
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("%s: not a regular file", path)
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
 	data, err := io.ReadAll(io.LimitReader(f, maxTableSize+1))
 	if err != nil {
 		return err

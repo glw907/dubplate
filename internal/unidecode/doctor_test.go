@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -114,6 +115,45 @@ func TestRowStatus(t *testing.T) {
 			},
 			want: func(dir string) (string, string) {
 				return "invalid: " + filepath.Join(dir, "unidecode", "unidecode-1.4.0.tbl") + ": not a regular file", ": " + fix
+			},
+			wantFailed: true,
+		},
+		{
+			// The link's target directory holds a valid table, so a read
+			// that follows the leaf would report ok, while [Install]
+			// refuses the same leaf.
+			name: "invalid when the leaf is a symlink to a directory holding a valid table",
+			stateDir: func(t *testing.T) string {
+				elsewhere := t.TempDir()
+				installTestTable(t, elsewhere)
+				dir := t.TempDir()
+				if err := os.Symlink(filepath.Join(elsewhere, "unidecode"), filepath.Join(dir, "unidecode")); err != nil {
+					t.Fatalf("fixture state: %v", err)
+				}
+				return dir
+			},
+			want: func(dir string) (string, string) {
+				return "invalid: " + filepath.Join(dir, "unidecode") + ": not a directory", ": " + fix
+			},
+			wantFailed: true,
+		},
+		{
+			// Opening a FIFO with no writer blocks unless the open is
+			// nonblocking, so this row hangs a read that opens before it
+			// checks the file's type.
+			name: "invalid when a FIFO stands where the table belongs",
+			stateDir: func(t *testing.T) string {
+				dir := t.TempDir()
+				if err := os.Mkdir(filepath.Join(dir, "unidecode"), 0o755); err != nil {
+					t.Fatalf("fixture state: %v", err)
+				}
+				if err := syscall.Mkfifo(filepath.Join(dir, "unidecode", tableFileName), 0o644); err != nil {
+					t.Fatalf("fixture state: %v", err)
+				}
+				return dir
+			},
+			want: func(dir string) (string, string) {
+				return "invalid: " + filepath.Join(dir, "unidecode", tableFileName) + ": not a regular file", ": " + fix
 			},
 			wantFailed: true,
 		},
