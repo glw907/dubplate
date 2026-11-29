@@ -328,7 +328,7 @@ func TestPrune_KeepsPreRestoreCopy(t *testing.T) {
 	err = backup.Restore(deadline(t), backup.RestoreConfig{
 		StateDir:    dir,
 		BusyTimeout: testBusy,
-		Now:         time.Now(),
+		Now:         time.Now,
 		FromFile:    file,
 		Out:         &out,
 		Logger:      slog.New(slog.DiscardHandler),

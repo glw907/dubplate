@@ -43,8 +43,9 @@ type RestoreConfig struct {
 	// BusyTimeout bounds how long a statement waits on a SQLite lock.
 	BusyTimeout time.Duration
 
-	// Now stamps a new restore; a resume keeps its record's stamp.
-	Now time.Time
+	// Now returns the current time, which stamps a new restore; a
+	// resume keeps its record's stamp. It must not be nil.
+	Now func() time.Time
 
 	// Snapshot is the stamp of the snapshot to fetch from Remote, or
 	// "latest" for the newest one there.
@@ -158,7 +159,7 @@ func Restore(ctx context.Context, cfg RestoreConfig) (err error) {
 
 	sess, err := store.OpenRestore(cfg.StateDir, store.RestoreOptions{
 		BusyTimeout: cfg.BusyTimeout,
-		Now:         cfg.Now,
+		Now:         cfg.Now(),
 		Resume:      cfg.Resume,
 		FromFile:    cfg.FromFile,
 		Logger:      cfg.Logger,
