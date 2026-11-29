@@ -10,8 +10,6 @@ import (
 
 // jobRetentionSetting is DUBPLATE_JOB_RETENTION: how long a finished
 // job record survives past its own kind's newest succeeded record.
-// Its default, 2160h (90 days), carries unchanged the value
-// this package's retired retention constant held.
 var jobRetentionSetting = config.Setting{
 	Key:         "DUBPLATE_JOB_RETENTION",
 	Kind:        config.KindDuration,
@@ -29,9 +27,8 @@ func Register(reg *config.Registry) {
 	reg.AddSetting(jobRetentionSetting)
 }
 
-// RetentionFrom returns the closure over acc that [Config.Retention]
-// reads before every job start: the accessor's typed read of
-// DUBPLATE_JOB_RETENTION.
+// RetentionFrom returns the [Config.Retention] reader of
+// DUBPLATE_JOB_RETENTION through acc.
 func RetentionFrom(acc *settings.Accessor) settings.Reader[time.Duration] {
 	return acc.DurationReader(jobRetentionSetting)
 }

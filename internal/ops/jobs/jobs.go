@@ -72,9 +72,7 @@ func newJob(ctx context.Context) *job {
 
 // insert records j as a queued job of kind owned by this runner's
 // instance lease, then deletes every finished record past retention but
-// the newest succeeded record of each kind, in one write. retention is
-// DUBPLATE_JOB_RETENTION's value in force, read by the caller before
-// this call.
+// the newest succeeded record of each kind, in one write.
 func (r *Runner) insert(ctx context.Context, actor identity.Actor, kind string, retention time.Duration, j *job) error {
 	ctx, cancel := writeContext(ctx)
 	defer cancel()

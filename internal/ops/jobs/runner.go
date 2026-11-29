@@ -188,13 +188,10 @@ func (r *Runner) backupBinder(ctx context.Context) (binder, error) {
 
 // start reads the retention value in force, takes kind's lease,
 // recovers, inserts a queued record, and runs the body bind makes on a
-// goroutine that releases the lease when it ends. The retention read
-// happens before insert, fresh on every start rather than once at
-// [New], since a stored value applies at the next operation that reads
-// it. The job is tracked before its record exists, so recovery never
-// finds the record live here without a job running it, and a start
-// after [Runner.Close] has begun answers unavailable and writes
-// nothing.
+// goroutine that releases the lease when it ends. The job is tracked
+// before its record exists, so recovery never finds the record
+// unfinished here without a job running it, and a start after
+// [Runner.Close] has begun answers unavailable and writes nothing.
 func (r *Runner) start(ctx context.Context, actor identity.Actor, kind string, bind binder) (id.ID, error) {
 	retention, err := r.retention(ctx)
 	if err != nil {
@@ -315,17 +312,11 @@ func (r *Runner) CancelJob(ctx context.Context, _ identity.Actor, jobID id.ID) (
 }
 
 // wrapCanceled reports err as an error matching [ops.CodeCanceled] when
-// ctx's own error is context.Canceled at an operation's return, so a
-// caller whose context died sees the canceled code instead
-// of whatever error the aborted store call produced. The returned
-// error's [*ops.Error] carries an empty Reason: the aborted call's own
-// text may name a path, and the wire projection never writes it to the
-// answer body. That text stays in the returned error's chain (formatted
-// with %v, not wrapped as a second sentinel) so a log line can still
-// report it. wrapCanceled leaves err unchanged when ctx is not
-// canceled, including when ctx.Err() is context.DeadlineExceeded: the
-// operation boundary wraps only a caller's own cancellation, never its
-// deadline running out.
+// ctx was canceled, so a caller who gave up sees that code rather than
+// whatever the aborted store call returned; a deadline that ran out
+// stays the error it is. The code's Reason is empty because the aborted
+// call's text may name a path; that text stays in the chain, for logs
+// only.
 func wrapCanceled(ctx context.Context, err error) error {
 	if err == nil || ctx.Err() != context.Canceled {
 		return err
