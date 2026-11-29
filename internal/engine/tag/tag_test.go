@@ -66,8 +66,9 @@ func taggingServer(t *testing.T, name string) (*httptest.Server, *[]string) {
 // to no real wall time: without it maxAttempts (7) with
 // backoff waits 0+1+2+4+8+16 spends 31 real seconds per gate run.
 // ClientConfig exposes no sleep hook, so the header is the only lever a
-// caller outside musicbrainz has. A search finds no releases, so a dropped lookup ends in ErrNoCandidates
-// rather than in a failed search.
+// caller outside musicbrainz has. A search finds no releases, so a
+// dropped lookup ends in an empty Proposal rather than in a failed
+// search.
 func statusServer(t *testing.T, status int) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -262,15 +263,15 @@ func TestAlbumMatchByIDEarlyBranches(t *testing.T) {
 }
 
 func TestAlbumDropsA404LookupAndPropagatesEverythingElse(t *testing.T) {
-	// A dropped lookup leaves no candidate, so Album answers
-	// ErrNoCandidates; a propagated one answers the client's own error,
-	// which must not be mistaken for an empty candidate set.
+	// A dropped lookup leaves no candidate, so Album answers an empty
+	// Proposal recommending none; a propagated one answers the client's
+	// own error, which must not be mistaken for an empty candidate set.
 	tests := []struct {
 		name    string
 		status  int
 		wantErr error
 	}{
-		{"404 drops the candidate", http.StatusNotFound, ErrNoCandidates},
+		{"404 drops the candidate", http.StatusNotFound, nil},
 		{"503 propagates", http.StatusServiceUnavailable, musicbrainz.ErrUnavailable},
 	}
 	for _, tt := range tests {
@@ -280,15 +281,28 @@ func TestAlbumDropsA404LookupAndPropagatesEverythingElse(t *testing.T) {
 			// never read the clock (TestEngineNeverReadsTheClock walks
 			// this file too), and time.After makes no such call.
 			srv := statusServer(t, tt.status)
-			done := make(chan error, 1)
+			type result struct {
+				p   *Proposal
+				err error
+			}
+			done := make(chan result, 1)
 			go func() {
-				_, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), testTunables(), matcher.DefaultCompat(), evalDate)
-				done <- err
+				p, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), testTunables(), matcher.DefaultCompat(), evalDate)
+				done <- result{p, err}
 			}()
 			select {
-			case err := <-done:
-				if !errors.Is(err, tt.wantErr) {
-					t.Errorf("Album = %v, want an error wrapping %v", err, tt.wantErr)
+			case r := <-done:
+				if tt.wantErr != nil {
+					if !errors.Is(r.err, tt.wantErr) {
+						t.Errorf("Album = %v, want an error wrapping %v", r.err, tt.wantErr)
+					}
+					return
+				}
+				if r.err != nil {
+					t.Fatalf("Album: %v", r.err)
+				}
+				if len(r.p.Candidates) != 0 || r.p.Recommendation != matcher.RecNone {
+					t.Errorf("Album = %d candidates at %v, want none at RecNone", len(r.p.Candidates), r.p.Recommendation)
 				}
 			case <-time.After(time.Second):
 				t.Fatal("took over a second; statusServer must send Retry-After: 0 so the retry schedule collapses")

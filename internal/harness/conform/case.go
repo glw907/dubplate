@@ -370,17 +370,11 @@ func gradeCase(ctx context.Context, dir string, led ledgers, translit func(rune)
 
 	compat := compatFor(ModeCompat, policy)
 	prop, tagErr := tag.Album(ctx, client, items, tun, compat, evalDate)
-	if tagErr != nil && !errors.Is(tagErr, tag.ErrNoCandidates) {
+	if tagErr != nil {
 		errs = append(errs, fmt.Errorf("case %s: %w", c.ID, tagErr))
 		return res, nil
 	}
-	// ErrNoCandidates is not a failure by itself: one committed case
-	// produces no candidate by design, and the record's own candidate
-	// count is what says whether this run should have.
-	var got []matcher.Candidate
-	if prop != nil {
-		got = prop.Candidates
-	}
+	got := prop.Candidates
 	res.graded = true
 
 	errs = append(errs, checkRequestSet(c.ID, srv)...)
@@ -398,20 +392,7 @@ func gradeCase(ctx context.Context, dir string, led ledgers, translit func(rune)
 	errs = append(errs, gradeCandidates(c.ID, policy, exp.Candidates, got, &res)...)
 	errs = append(errs, gradeAssignment(c.ID, policy, exp, got, &res)...)
 
-	// The verdict: Recommendation and Action, against the case's own
-	// record. tag.Album already computed both when it produced a
-	// proposal; the one committed case that produces no candidate at
-	// all took the ErrNoCandidates branch above and never reached
-	// Recommend, so its verdict is computed here the same way tag.Album
-	// would have (Recommend on an empty slice returns RecNone directly,
-	// match.py:279-281).
-	gotRec, gotAction := matcher.RecNone, matcher.Action("")
-	if prop != nil {
-		gotRec, gotAction = prop.Recommendation, prop.Action
-	} else {
-		gotAction = matcher.ActionFor(compat.Apply(tun), gotRec)
-	}
-	if verdictErr := gradeCaseVerdict(c.ID, policy, exp.Recommendation, exp.Action, gotRec, gotAction, &res); verdictErr != nil {
+	if verdictErr := gradeCaseVerdict(c.ID, policy, exp.Recommendation, exp.Action, prop.Recommendation, prop.Action, &res); verdictErr != nil {
 		errs = append(errs, verdictErr)
 	}
 

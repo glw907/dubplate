@@ -10,13 +10,6 @@ import (
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 )
 
-// ErrNoCandidates reports that the flow admitted nothing: every lookup
-// 404'd, the search returned no ids, or every returned release was
-// dropped by an admission gate. It is a sentinel because a caller
-// branches on it: a pipeline reports "no match" differently from a
-// transport failure.
-var ErrNoCandidates = errors.New("no candidates")
-
 // A Proposal is the matcher's answer for one album: beets' Proposal
 // (autotag/match.py:247-249) plus the action beets' own quiet-mode
 // mapping would take.
@@ -40,8 +33,9 @@ type Proposal struct {
 //
 // evalDate is a parameter and never a clock read.
 //
-// It returns ErrNoCandidates when nothing was admitted. A lookup that
-// 404s drops that candidate silently, reproducing album_for_id's return
+// When nothing was admitted, the Proposal has no candidates and
+// recommends [matcher.RecNone]. A lookup that 404s drops that candidate
+// silently, reproducing album_for_id's return
 // None (beetsplug/musicbrainz.py:777-781). Every other client error is
 // returned wrapped.
 func Album(ctx context.Context, src *musicbrainz.Client, items []matcher.ItemFields,
@@ -68,13 +62,8 @@ func Album(ctx context.Context, src *musicbrainz.Client, items []matcher.ItemFie
 		// Harmless in practice only because match_by_id yields at
 		// most one candidate here, so sorting first could never
 		// change the outcome.
-		rec := matcher.Recommend(tun, cands.All())
-		if cands.Len() > 0 && !tun.Timid && rec == matcher.RecStrong {
-			return &Proposal{
-				Candidates:     cands.All(),
-				Recommendation: rec,
-				Action:         matcher.ActionFor(tun, rec),
-			}, nil
+		if p := propose(tun, cands.All()); !tun.Timid && p.Recommendation == matcher.RecStrong {
+			return p, nil
 		}
 	}
 
@@ -93,16 +82,14 @@ func Album(ctx context.Context, src *musicbrainz.Client, items []matcher.ItemFie
 		}
 	}
 
-	sorted := cands.Sorted()
-	if len(sorted) == 0 {
-		return nil, ErrNoCandidates
-	}
-	rec := matcher.Recommend(tun, sorted)
-	return &Proposal{
-		Candidates:     sorted,
-		Recommendation: rec,
-		Action:         matcher.ActionFor(tun, rec),
-	}, nil
+	return propose(tun, cands.Sorted()), nil
+}
+
+// propose returns the Proposal for cands: its recommendation and the
+// action quiet mode maps that recommendation to.
+func propose(tun matcher.Tunables, cands []matcher.Candidate) *Proposal {
+	rec := matcher.Recommend(tun, cands)
+	return &Proposal{Candidates: cands, Recommendation: rec, Action: matcher.ActionFor(tun, rec)}
 }
 
 // lookupAndAdd fetches one release by MusicBrainz id and admits it into
