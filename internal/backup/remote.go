@@ -40,5 +40,9 @@ func (r remotePath) join(sub string) string {
 // notNameRune reports whether c falls outside rclone's remote-name
 // alphabet: ASCII letters, digits, and underscores.
 func notNameRune(c rune) bool {
-	return !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_')
+	switch {
+	case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '_':
+		return false
+	}
+	return true
 }
