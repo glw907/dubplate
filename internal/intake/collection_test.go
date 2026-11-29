@@ -76,12 +76,12 @@ func insertUser(t *testing.T, h *store.Handle, u userSpec) []byte {
 	return uid[:]
 }
 
-// routeCollectionOnce runs RouteCollection in its own Update.
-func routeCollectionOnce(t *testing.T, h *store.Handle, log *slog.Logger, route Route) (id []byte, err error) {
+// routeCollectionOnce runs routeCollection in its own Update.
+func routeCollectionOnce(t *testing.T, h *store.Handle, log *slog.Logger, route intakeRoute) (id []byte, err error) {
 	t.Helper()
 	err = h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		id, err = RouteCollection(ctx, tx, log, route, testEarliestAdmin)
+		id, err = routeCollection(ctx, tx, log, route, testEarliestAdmin)
 		return err
 	})
 	return id, err
@@ -125,7 +125,7 @@ func TestRouteCollection(t *testing.T) {
 	late := insertUser(t, h, userSpec{admin: true, createdAt: 300})
 	early := insertUser(t, h, userSpec{admin: true, createdAt: 200})
 
-	libraryID, err := routeCollectionOnce(t, h, log, RouteDefault)
+	libraryID, err := routeCollectionOnce(t, h, log, routeDefault)
 	if err != nil {
 		t.Fatalf("first default: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestRouteCollection(t *testing.T) {
 		t.Errorf("root = %q, want the lowercase hex of the id %q", lib.root, want)
 	}
 
-	again, err := routeCollectionOnce(t, h, log, RouteDefault)
+	again, err := routeCollectionOnce(t, h, log, routeDefault)
 	if err != nil {
 		t.Fatalf("second default: %v", err)
 	}
@@ -154,7 +154,7 @@ func TestRouteCollection(t *testing.T) {
 		t.Errorf("%d default collections, want 1", n)
 	}
 
-	unlistedID, err := routeCollectionOnce(t, h, log, RouteUnlisted)
+	unlistedID, err := routeCollectionOnce(t, h, log, routeUnlisted)
 	if err != nil {
 		t.Fatalf("unlisted: %v", err)
 	}
@@ -183,7 +183,7 @@ func TestRouteCollectionWithNoLiveAdmin(t *testing.T) {
 	insertUser(t, h, userSpec{admin: true, tombstoned: true, createdAt: 100})
 	insertUser(t, h, userSpec{admin: false, createdAt: 200})
 
-	_, err := routeCollectionOnce(t, h, log, RouteDefault)
+	_, err := routeCollectionOnce(t, h, log, routeDefault)
 	var oe *ops.Error
 	if !errors.As(err, &oe) || oe.Code != ops.CodeInternal {
 		t.Fatalf("error = %v, want an ops internal error", err)

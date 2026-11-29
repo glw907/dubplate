@@ -146,14 +146,14 @@ func (e *manifestRefusal) Error() string {
 // Free space is read before the Update, the last thing create does
 // outside it, so no syscall runs under the write lock.
 func (s *submissions) create(ctx context.Context, uploader identity.UserID, n newSubmission, lim limits) (created, error) {
-	route := RouteDefault
+	route := routeDefault
 	if n.manifest.Unit == gate.UnitTrack {
-		route = RouteUnlisted
+		route = routeUnlisted
 	}
 	free := s.readFree()
 	var c created
 	err := s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		coll, err := RouteCollection(ctx, tx, s.log, route, s.earliestAdmin)
+		coll, err := routeCollection(ctx, tx, s.log, route, s.earliestAdmin)
 		if err != nil {
 			return err
 		}
