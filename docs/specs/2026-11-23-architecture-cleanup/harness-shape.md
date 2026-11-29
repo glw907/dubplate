@@ -4,7 +4,7 @@ Each line is one finding from `docs/research/2026-11-23-architecture-read.md`, q
 sentence; the report holds the full finding and its fix. The task ticks each box as the spec's
 "Done items every task carries" section says.
 
-- [~] Repo-wide, medium: "Two Violation vocabularies for one protocol" (`internal/opensubsonic/conformance:1`, `internal/harness/subsonic/xmlrule/check.go:16`). e6f7f2d9 puts the protocol under one tree, subsonic, and gives both tiers a Checker, a Check method, and a Message field. One location field is unheld: an XML violation locates its element by ordinal, and only the grader's tree walk turns that into a path. The shared shape moves that walk into xmlrule, which task 10, `harness-subsonic`, owns.
+- [x] Repo-wide, medium: "Two Violation vocabularies for one protocol" (`internal/opensubsonic/conformance:1`, `internal/harness/subsonic/xmlrule/check.go:16`). e6f7f2d9 puts the protocol under one tree, subsonic, and gives both tiers a Checker, a Check method, and a Message field. c52c6354 gives both one location field, Path in the grader's tree form, and moves the element walk from grade into xmlrule.
 - [x] Repo-wide, low: "Analysis loaders named two ways" (`internal/harness/analysis:1`). 02e57a1d
 - [x] Repo-wide, high: "cmd/harness hand-copies the harness case layout" (`cmd/harness/capture.go:42`, `cmd/harness/freeze.go:104`, `internal/harness/oracle/oracle.go:40`, `internal/harness/stub/stub.go:34`). aa4df128 9deb5a45
 - [x] Repo-wide, high: "opensubsonic/conformance sits apart from its XML twin" (`internal/opensubsonic/conformance/conformance.go:1`). e6f7f2d9
