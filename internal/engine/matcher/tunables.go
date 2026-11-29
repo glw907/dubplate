@@ -444,10 +444,10 @@ func (t Tunables) Validate() error {
 	}
 
 	if _, err := compileMediaPatterns(t.Preferred.Media); err != nil {
-		errs = append(errs, fmt.Errorf("preferred.media: %w: %w", errInvalidTunable, err))
+		errs = append(errs, err)
 	}
 	if _, err := compileCountryPatterns(t.Preferred.Countries); err != nil {
-		errs = append(errs, fmt.Errorf("preferred.countries: %w: %w", errInvalidTunable, err))
+		errs = append(errs, err)
 	}
 
 	// MaxRec's levels are walked in sorted key order so a joined error
