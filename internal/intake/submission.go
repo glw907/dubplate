@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/glw907/dubplate/internal/fsys"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/intake/gate"
@@ -79,10 +80,9 @@ type submissions struct {
 }
 
 func newSubmissions(h *store.Handle, log *slog.Logger, staging string, now func() time.Time,
-	freeBytes func(dir string) (uint64, error),
 	earliestAdmin func(context.Context, *store.Tx) (identity.UserID, bool, error)) *submissions {
 	return &submissions{
-		store: h, log: log, staging: staging, now: now, freeBytes: freeBytes,
+		store: h, log: log, staging: staging, now: now, freeBytes: fsys.FreeBytes,
 		earliestAdmin: earliestAdmin, sync: syncPath, wake: make(chan struct{}, 1),
 	}
 }
