@@ -40,16 +40,17 @@ type InstanceLease struct {
 	instance string
 }
 
+// newInstance names a fresh instance lease. A test replaces it to make
+// two takes collide.
+var newInstance = func() string { return id.New().String() }
+
 // TakeInstanceLease creates a lease file in leases/ at mode 0600, named
 // by a fresh instance of 32 lowercase hex characters from [id.New], and
 // locks it exclusively. It never reuses an existing file: a name that
 // already exists is refused.
 func (h *Handle) TakeInstanceLease() (*InstanceLease, error) {
-	return takeInstanceLease(h.leaf.leasesDir, id.New().String())
-}
-
-func takeInstanceLease(dir, instance string) (*InstanceLease, error) {
-	path := filepath.Join(dir, instance)
+	instance := newInstance()
+	path := filepath.Join(h.leaf.leasesDir, instance)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, lockFilePerm)
 	if err != nil {
 		return nil, fmt.Errorf("take instance lease: %w", err)
@@ -102,8 +103,9 @@ func (h *Handle) TryLease(instance string) (bool, error) {
 	return tryOpenLease(f)
 }
 
-// tryOpenLease is TryLease once the lease file is open as f. It closes
-// f before it returns.
+// tryOpenLease locks the open lease file f without waiting, removes it
+// when nobody else holds it, and reports whether someone did. It
+// closes f before it returns.
 func tryOpenLease(f *os.File) (bool, error) {
 	path := f.Name()
 	err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)

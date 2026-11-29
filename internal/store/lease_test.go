@@ -287,13 +287,18 @@ func TestInstanceLease_Lifecycle(t *testing.T) {
 // TestInstanceLease_Collision: an instance whose file already exists is
 // refused naming the path, and the existing file is left as it was.
 func TestInstanceLease_Collision(t *testing.T) {
-	dir := t.TempDir()
+	stateDir := currentStore(t)
+	h := writeHandle(t, stateDir)
 	instance := strings.Repeat("ab", 16)
-	path := filepath.Join(dir, instance)
+	orig := newInstance
+	newInstance = func() string { return instance }
+	t.Cleanup(func() { newInstance = orig })
+
+	path := filepath.Join(newLeaf(stateDir).leasesDir, instance)
 	if err := os.WriteFile(path, []byte("another owner"), lockFilePerm); err != nil {
 		t.Fatal(err)
 	}
-	_, err := takeInstanceLease(dir, instance)
+	_, err := h.TakeInstanceLease()
 	if err == nil || !strings.Contains(err.Error(), path) {
 		t.Fatalf("take a colliding instance: err = %v, want a refusal naming %s", err, path)
 	}
