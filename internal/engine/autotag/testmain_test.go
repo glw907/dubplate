@@ -1,4 +1,4 @@
-package tag
+package autotag
 
 import (
 	"fmt"

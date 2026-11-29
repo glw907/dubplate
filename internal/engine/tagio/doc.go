@@ -3,9 +3,6 @@
 // package under internal/harness, and it reads no clock. Every path and
 // mode this package touches reaches it as a parameter from its caller.
 //
-// It sits beside internal/engine/tag, which computes the applied field
-// and touches no file.
-//
 // Read and Write sniff the file first and refuse one that is not FLAC;
 // Sniff and SupportedFormats name the formats tagio handles, and FLAC
 // is the only one. Parse is FLAC's own entry point and returns a FLAC

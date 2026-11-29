@@ -12,9 +12,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/glw907/dubplate/internal/engine/autotag"
 	"github.com/glw907/dubplate/internal/engine/matcher"
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
-	"github.com/glw907/dubplate/internal/engine/tag"
 	"github.com/glw907/dubplate/internal/harness/analysis"
 	"github.com/glw907/dubplate/internal/harness/cassette"
 	"github.com/glw907/dubplate/internal/harness/stub"
@@ -120,7 +120,7 @@ type CaseGradeSummary struct {
 // graded against that block; NO other case's verdict is graded, because
 // no other case has a corrected expectation.
 //
-// ModeDefault does not drive tag.Album. It re-scores each case's own
+// ModeDefault does not drive autotag.Album. It re-scores each case's own
 // committed candidate set under the corrected table, and the reason is
 // that a corrected verdict changes the FLOW: all four defect_free probe
 // cases log one lookup and zero searches and score strong under compat
@@ -369,7 +369,7 @@ func gradeCase(ctx context.Context, dir string, led ledgers, translit func(rune)
 	}
 
 	tun.Compat = compatFor(ModeCompat, policy)
-	prop, tagErr := tag.Album(ctx, client, items, tun, evalDate)
+	prop, tagErr := autotag.Album(ctx, client, items, tun, evalDate)
 	if tagErr != nil {
 		errs = append(errs, fmt.Errorf("case %s: %w", c.ID, tagErr))
 		return res, nil
@@ -475,7 +475,7 @@ func compatFor(mode GradeMode, policy casePolicy) matcher.Compat {
 	}
 }
 
-// gradeCaseDefault is ModeDefault's own per-case grading. It never drives tag.Album: instead it
+// gradeCaseDefault is ModeDefault's own per-case grading. It never drives autotag.Album: instead it
 // replays only the release lookups the case's own committed candidates
 // name against the case's own stub, translates each, re-solves the
 // assignment, re-scores the album distance and re-sorts, all under
