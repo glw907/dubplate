@@ -1,10 +1,3 @@
-// Package matcher is the Go port of beets' scoring core: the tunable
-// surface, the vocabulary a candidate release and a user's item are
-// expressed in, the [Distance] accumulator and the penalty components
-// that compose it, and the candidate set and recommendation built on
-// them. It never imports
-// internal/harness and never reads a clock; every citation below is
-// checked against pinned beets 2.14.1 (tools/venv/.venv).
 package matcher
 
 import (
@@ -145,7 +138,7 @@ type Tunables struct {
 	// DataSourcePenalties is the loaded metadata source set
 	// AddDataSource's get_penalty(after) scans before falling back to
 	// the class-level defaultDataSourceMismatchPenalty constant
-	// (penalty.go): each loaded plugin's own data_source name
+	// (distance.go): each loaded plugin's own data_source name
 	// (metadata_plugins.py:184-190, cls.__name__ with "Plugin"
 	// stripped) mapped to that plugin's own mismatch penalty, resolved
 	// source_weight-first (metadata_plugins.py:192-197). At launch
