@@ -95,17 +95,16 @@ func readList(cs []Comment, styles []style) []string {
 }
 
 // readGain casts a ReplayGain gain, whose styles declare the " dB"
-// suffix that is the only suffix in the FLAC table (mediafile:836,
-// :846). StorageStyle.deserialize strips a declared suffix before
-// safe_cast runs, and only when the value ends with it.
+// suffix that is the only suffix in the FLAC table.
+// StorageStyle.deserialize strips a declared suffix before safe_cast
+// runs, and only when the value ends with it.
 func readGain(value string) float64 {
 	return safeCastFloat(strings.TrimSuffix(value, " dB"))
 }
 
 // readQ8 projects the two R128 members, which are Q8 fixed point on
 // disk: QNumberField reads the integer and divides it by 2 to the
-// fraction_bits, 8 here, so R128_TRACK_GAIN=-384 reads -1.5
-// (mediafile:874, :881).
+// fraction_bits, 8 here, so R128_TRACK_GAIN=-384 reads -1.5.
 func readQ8(value string) float64 {
 	return float64(safeCastInt(value)) / 256
 }

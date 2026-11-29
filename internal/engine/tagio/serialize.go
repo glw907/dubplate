@@ -74,8 +74,8 @@ func listComments(styles []style, values []string) []Comment {
 	return out
 }
 
-// formatBool writes comp as "1" or "0", never "true" or "false"
-// (mediafile:535, StorageStyle.serialize).
+// formatBool writes b as "1" or "0", never "true" or "false", as
+// StorageStyle.serialize does.
 func formatBool(b bool) string {
 	if b {
 		return "1"
@@ -85,19 +85,19 @@ func formatBool(b bool) string {
 
 // formatGain writes a ReplayGain gain to two decimal places, the
 // default float_places, with the " dB" suffix that is the only suffix
-// in the FLAC table (mediafile:836, :846).
+// in the FLAC table.
 func formatGain(v float64) string {
 	return fmt.Sprintf("%.2f dB", v)
 }
 
 // formatPeak writes a ReplayGain peak to six decimal places, with no
-// suffix (mediafile:856, :864).
+// suffix.
 func formatPeak(v float64) string {
 	return fmt.Sprintf("%.6f", v)
 }
 
 // formatQ8 writes an R128 gain as an integer string, the value shifted
-// by fraction_bits=8: round(value * 2**8) (mediafile:874, :881;
+// by fraction_bits=8: round(value * 2**8) (mediafile
 // __init__.py:870-884). r128_track_gain = -1.5 writes
 // R128_TRACK_GAIN=-384.
 func formatQ8(v float64) string {

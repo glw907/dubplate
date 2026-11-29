@@ -67,25 +67,23 @@ func integer(member func(*TagSet) **int) codec {
 }
 
 // boolean is comp's codec: bool(int(val)) on the way in, "1" or "0" on
-// the way out, never "true" or "false" (mediafile:535).
+// the way out, never "true" or "false".
 func boolean(member func(*TagSet) **bool) codec {
 	return scalar(member, safeCastBool, formatBool)
 }
 
 // gain is a ReplayGain gain member's codec, whose styles carry the
-// " dB" suffix (mediafile:836, :846).
+// " dB" suffix.
 func gain(member func(*TagSet) **float64) codec {
 	return scalar(member, readGain, formatGain)
 }
 
-// peak is a ReplayGain peak member's codec, with no suffix
-// (mediafile:856, :864).
+// peak is a ReplayGain peak member's codec, with no suffix.
 func peak(member func(*TagSet) **float64) codec {
 	return scalar(member, safeCastFloat, formatPeak)
 }
 
-// q8 is an R128 member's codec: Q8 fixed point on disk
-// (mediafile:874, :881).
+// q8 is an R128 member's codec: Q8 fixed point on disk.
 func q8(member func(*TagSet) **float64) codec {
 	return scalar(member, readQ8, formatQ8)
 }
