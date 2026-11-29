@@ -313,7 +313,7 @@ func TestUnidecodeInstall_ReplacesInvalidTable(t *testing.T) {
 	if err := os.MkdirAll(leafPath, 0o755); err != nil {
 		t.Fatalf("mkdir leaf: %v", err)
 	}
-	path := filepath.Join(leafPath, TableFileName)
+	path := filepath.Join(leafPath, tableFileName)
 	oldBytes := []byte("not a valid table")
 	if err := os.WriteFile(path, oldBytes, 0o644); err != nil {
 		t.Fatalf("write invalid table: %v", err)
@@ -431,7 +431,7 @@ func TestUnidecodeInstall_FailedDownloadLeavesExistingFileUntouched(t *testing.T
 	if err := os.MkdirAll(leafPath, 0o755); err != nil {
 		t.Fatalf("mkdir leaf: %v", err)
 	}
-	path := filepath.Join(leafPath, TableFileName)
+	path := filepath.Join(leafPath, tableFileName)
 	existing := []byte("stale but present")
 	if err := os.WriteFile(path, existing, 0o644); err != nil {
 		t.Fatalf("write existing table: %v", err)
@@ -495,7 +495,7 @@ func TestUnidecodeInstall_Success(t *testing.T) {
 		t.Errorf("leaf mode = %04o, want 0755", mode)
 	}
 
-	path := filepath.Join(leafPath, TableFileName)
+	path := filepath.Join(leafPath, tableFileName)
 	tableInfo, err := os.Stat(path)
 	if err != nil {
 		t.Fatalf("stat table: %v", err)

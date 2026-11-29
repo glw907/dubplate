@@ -162,6 +162,17 @@ func TestFetchPropagatesContextCancellation(t *testing.T) {
 	}
 }
 
+func TestWheelCachePathNamesThePinnedWheel(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", "/cache")
+	got, err := WheelCachePath()
+	if err != nil {
+		t.Fatalf("WheelCachePath: %v", err)
+	}
+	if want := "/cache/unidecode/Unidecode-1.4.0-py3-none-any.whl"; got != want {
+		t.Errorf("WheelCachePath = %q, want %q", got, want)
+	}
+}
+
 func TestWheelCachePathRequiresACacheDirectory(t *testing.T) {
 	t.Setenv("HOME", "")
 	t.Setenv("XDG_CACHE_HOME", "")

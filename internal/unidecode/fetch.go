@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 )
 
@@ -67,5 +68,5 @@ func WheelCachePath() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("locate cache directory: %w", err)
 	}
-	return filepath.Join(dir, "unidecode", "Unidecode-1.4.0-py3-none-any.whl"), nil
+	return filepath.Join(dir, "unidecode", path.Base(WheelURL)), nil
 }

@@ -17,7 +17,7 @@ func TestRowStatus(t *testing.T) {
 		if err := os.MkdirAll(leaf, 0o755); err != nil {
 			t.Fatalf("fixture state: %v", err)
 		}
-		path := filepath.Join(leaf, TableFileName)
+		path := filepath.Join(leaf, tableFileName)
 		if err := os.WriteFile(path, content, 0o644); err != nil {
 			t.Fatalf("fixture state: %v", err)
 		}
@@ -77,7 +77,7 @@ func TestRowStatus(t *testing.T) {
 				return dir
 			},
 			want: func(dir string) (string, string) {
-				return "invalid: " + filepath.Join(dir, "unidecode", TableFileName) + ": ", ": " + fix
+				return "invalid: " + filepath.Join(dir, "unidecode", tableFileName) + ": ", ": " + fix
 			},
 			wantFailed: true,
 		},
@@ -85,13 +85,13 @@ func TestRowStatus(t *testing.T) {
 			name: "invalid when a directory stands where the table belongs",
 			stateDir: func(t *testing.T) string {
 				dir := t.TempDir()
-				if err := os.MkdirAll(filepath.Join(dir, "unidecode", TableFileName), 0o755); err != nil {
+				if err := os.MkdirAll(filepath.Join(dir, "unidecode", tableFileName), 0o755); err != nil {
 					t.Fatalf("fixture state: %v", err)
 				}
 				return dir
 			},
 			want: func(dir string) (string, string) {
-				return "invalid: " + filepath.Join(dir, "unidecode", TableFileName) + ": not a regular file", ": " + fix
+				return "invalid: " + filepath.Join(dir, "unidecode", tableFileName) + ": not a regular file", ": " + fix
 			},
 			wantFailed: true,
 		},

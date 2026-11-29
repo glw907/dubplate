@@ -206,7 +206,7 @@ func TestDoctorCmd_UnidecodeRow(t *testing.T) {
 				if err := os.MkdirAll(leafPath, 0o755); err != nil {
 					t.Fatalf("mkdir leaf: %v", err)
 				}
-				tablePath := filepath.Join(leafPath, unidecode.TableFileName)
+				tablePath := filepath.Join(leafPath, "unidecode-1.4.0.tbl")
 				if err := os.WriteFile(tablePath, []byte("not a table"), 0o644); err != nil {
 					t.Fatalf("write invalid table: %v", err)
 				}

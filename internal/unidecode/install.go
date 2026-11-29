@@ -63,7 +63,7 @@ var errTableTooLarge = errors.New("unidecode table exceeds maximum size")
 // tablePath returns the table file that [Install] writes and
 // [DoctorRows] reads, under stateDir's unidecode leaf.
 func tablePath(stateDir string) string {
-	return filepath.Join(stateDir, leafName, TableFileName)
+	return filepath.Join(stateDir, leafName, tableFileName)
 }
 
 // checkInstalled reports whether the table at stateDir's unidecode leaf
