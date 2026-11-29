@@ -72,11 +72,11 @@ func (c Change) String() string {
 	case ChangeNone:
 		return "unchanged"
 	case ChangeSeed:
-		return "seed"
+		return auditSeed
 	case ChangeReseed:
-		return "reseed"
+		return auditReseed
 	case ChangeRemove:
-		return "remove"
+		return auditRemove
 	default:
 		return fmt.Sprintf("Change(%d)", int(c))
 	}

@@ -100,7 +100,7 @@ func Set(ctx context.Context, h *store.Handle, reg *config.Registry, environ []s
 			seed, previous = stored.SeedValue, stored.Value
 		}
 		res.Written, res.Previous = true, previous
-		return &edit{"set", stored, &Row{Key: key, Value: value, Source: SourceAdmin, SeedValue: seed}}, nil
+		return &edit{auditSet, stored, &Row{Key: key, Value: value, Source: SourceAdmin, SeedValue: seed}}, nil
 	})
 	if err != nil {
 		return Result{}, err
@@ -140,7 +140,7 @@ func Reset(ctx context.Context, h *store.Handle, reg *config.Registry, environ [
 			return nil, fmt.Errorf("%w: %s", ErrEnvironmentSets, key)
 		}
 		res.Written, res.Previous = true, stored.Value
-		return &edit{"reset", stored, nil}, nil
+		return &edit{auditReset, stored, nil}, nil
 	})
 	if err != nil {
 		return Result{}, err
@@ -250,7 +250,7 @@ func commit(ctx context.Context, tx *store.Tx, by identity.Actor, key string, no
 	if err != nil {
 		return fmt.Errorf("%s: write %s: %w", key, c.kind, err)
 	}
-	if err := insertAudit(ctx, tx, at, c.kind, by.String(), by.Channel().String(), key, oldValue, newValue); err != nil {
+	if err := insertAudit(ctx, tx, at, c.kind, authorOf(by), key, oldValue, newValue); err != nil {
 		return fmt.Errorf("%s: audit %s: %w", key, c.kind, err)
 	}
 	return bumpGeneration(ctx, tx)
