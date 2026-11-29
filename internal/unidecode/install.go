@@ -8,12 +8,11 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"os/user"
 	"path/filepath"
-	"strconv"
 	"syscall"
 
 	"github.com/glw907/dubplate/internal/atomicfile"
+	"github.com/glw907/dubplate/internal/fsys"
 )
 
 // installVerb is the command the installer's refusals and [DoctorRows]
@@ -228,7 +227,7 @@ func checkOwner(info fs.FileInfo, path string) error {
 	if int(st.Uid) == geteuid() {
 		return nil
 	}
-	name := ownerName(st.Uid)
+	name := fsys.OwnerName(st.Uid)
 	return fmt.Errorf("%s owned by %s: run dubplate-server %s as %s with the server's environment file loaded",
 		path, name, installVerb, name)
 }
@@ -246,14 +245,4 @@ func checkLeafShape(info fs.FileInfo, path string) error {
 			path, mode, leafPerm, installVerb)
 	}
 	return nil
-}
-
-// ownerName resolves uid to a username, falling back to "uid:<n>" when
-// the uid has no passwd entry.
-func ownerName(uid uint32) string {
-	u, err := user.LookupId(strconv.FormatUint(uint64(uid), 10))
-	if err != nil {
-		return fmt.Sprintf("uid:%d", uid)
-	}
-	return u.Username
 }
