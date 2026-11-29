@@ -6,18 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	sqlite "modernc.org/sqlite"
-)
-
-// SQLite's primary result codes for the four failures after which
-// SQLite may roll back the whole transaction on its own
-// (sqlite.org/lang_transaction.html section 3): SQLITE_NOMEM,
-// SQLITE_INTERRUPT, SQLITE_IOERR, and SQLITE_FULL.
-const (
-	sqliteNoMemCode     = 7
-	sqliteInterruptCode = 9
-	sqliteIOErrCode     = 10
-	sqliteFullCode      = 13
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // errNoDeadline is returned by a write whose context carries no
@@ -231,8 +220,7 @@ func (r *Rows) Close() error {
 // the store at path and keeping SQLite's error in the chain, and
 // otherwise defers to classifyErr.
 func classifyWriteErr(path string, err error) error {
-	var se *sqlite.Error
-	if errors.As(err, &se) && se.Code()&0xff == sqliteFullCode {
+	if primaryCode(err) == sqlite3.SQLITE_FULL {
 		return fmt.Errorf("%w: %s: %w", errDiskFull, path, err)
 	}
 	return classifyErr(err)
@@ -240,14 +228,10 @@ func classifyWriteErr(path string, err error) error {
 
 // endsTransaction reports whether err carries one of the four SQLite
 // failures after which SQLite may already have rolled the transaction
-// back.
+// back (sqlite.org/lang_transaction.html section 3).
 func endsTransaction(err error) bool {
-	var se *sqlite.Error
-	if !errors.As(err, &se) {
-		return false
-	}
-	switch se.Code() & 0xff {
-	case sqliteNoMemCode, sqliteInterruptCode, sqliteIOErrCode, sqliteFullCode:
+	switch primaryCode(err) {
+	case sqlite3.SQLITE_NOMEM, sqlite3.SQLITE_INTERRUPT, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_FULL:
 		return true
 	default:
 		return false

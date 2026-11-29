@@ -10,6 +10,7 @@ import (
 	"time"
 
 	sqlite "modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // sqliteDriverName is the name modernc.org/sqlite registers with
@@ -20,16 +21,6 @@ const sqliteDriverName = "sqlite"
 // wal.html section 6: a checkpoint "does not normally truncate the WAL
 // file (unless the journal_size_limit pragma is set)." 64 MiB.
 const journalSizeLimit = 64 * 1024 * 1024
-
-// sqliteBusyCode and sqliteReadOnlyCode are SQLite's primary result
-// codes for SQLITE_BUSY and SQLITE_READONLY. classifyErr masks a
-// *sqlite.Error's extended code against these, since the driver enables
-// extended result codes on every connection (newConn's
-// extendedResultCodes(true) call).
-const (
-	sqliteBusyCode     = 5
-	sqliteReadOnlyCode = 8
-)
 
 // ErrWriteBusy wraps a failure after which SQLite's write lock stayed
 // held past the busy timeout. The store lock's own refusal is
@@ -214,25 +205,29 @@ func journalSizeLimitParam() string {
 	return fmt.Sprintf("_pragma=journal_size_limit(%d)", journalSizeLimit)
 }
 
-// classifyErr wraps err in ErrBusy or errReadOnly when it carries a
-// *sqlite.Error whose primary code, masking the extended code every
-// connection reports (newConn's extendedResultCodes(true)), is
-// SQLITE_BUSY or SQLITE_READONLY. A caller then matches with errors.Is
-// regardless of which extended variant SQLite returned (a deferred
-// upgrade's SQLITE_BUSY_SNAPSHOT included). Any other error, including
-// one that carries no *sqlite.Error at all, passes through unchanged.
+// primaryCode returns the primary result code of the *sqlite.Error in
+// err's chain, or 0 (SQLITE_OK) when err carries none. It masks off the
+// extended code every connection reports (newConn's
+// extendedResultCodes(true) call), so a caller matches every extended
+// variant of a code, a deferred upgrade's SQLITE_BUSY_SNAPSHOT among
+// them.
+func primaryCode(err error) int {
+	se, ok := errors.AsType[*sqlite.Error](err)
+	if !ok {
+		return sqlite3.SQLITE_OK
+	}
+	return se.Code() & 0xff
+}
+
+// classifyErr wraps err in [ErrWriteBusy] or errReadOnly when its
+// primary code is SQLITE_BUSY or SQLITE_READONLY, so a caller matches
+// with errors.Is. Any other error, including one that carries no
+// *sqlite.Error at all, passes through unchanged.
 func classifyErr(err error) error {
-	if err == nil {
-		return nil
-	}
-	var se *sqlite.Error
-	if !errors.As(err, &se) {
-		return err
-	}
-	switch se.Code() & 0xff {
-	case sqliteBusyCode:
+	switch primaryCode(err) {
+	case sqlite3.SQLITE_BUSY:
 		return fmt.Errorf("%w: %v", ErrWriteBusy, err)
-	case sqliteReadOnlyCode:
+	case sqlite3.SQLITE_READONLY:
 		return fmt.Errorf("%w: %v", errReadOnly, err)
 	default:
 		return err

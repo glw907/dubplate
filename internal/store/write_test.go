@@ -123,6 +123,10 @@ const (
 // for a foreign-key failure (sqlite.org/rescode.html, 787).
 const sqliteFKCode = 787
 
+// sqliteFullCode is SQLITE_FULL, SQLite's primary code for a write that
+// found the database or its disk full (sqlite.org/rescode.html, 13).
+const sqliteFullCode = 13
+
 func TestUpdateCommitRule(t *testing.T) {
 	errStop := errors.New("callback stopped")
 

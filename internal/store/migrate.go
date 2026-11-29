@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	sqlite "modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // storeMarker is the PRAGMA application_id every dubplate store
@@ -31,10 +31,6 @@ const ledgerTable = "migrations"
 // rebuildMarker is the first line of a migration file that must run
 // with foreign-key enforcement off.
 const rebuildMarker = "-- dubplate:foreign-keys-off"
-
-// sqliteErrorCode is SQLite's primary result code SQLITE_ERROR, the
-// code a COMMIT with no open transaction answers.
-const sqliteErrorCode = 1
 
 // runnerSavepoint is the name applyInTx opens around each file's body
 // and expects to still exist when the body returns. No shipped
@@ -401,8 +397,8 @@ func commitMigration(tx *sql.Tx, dbPath string, m migration) error {
 	if err == nil {
 		return nil
 	}
-	var se *sqlite.Error
-	if errors.As(err, &se) && se.Code()&0xff == sqliteErrorCode && strings.Contains(err.Error(), "no transaction is active") {
+	// SQLITE_ERROR is the code a COMMIT with no open transaction answers.
+	if primaryCode(err) == sqlite3.SQLITE_ERROR && strings.Contains(err.Error(), "no transaction is active") {
 		return fmt.Errorf("apply %s: the file ends its own transaction, so its statements committed outside the runner's: %w", m.name, err)
 	}
 	return fmt.Errorf("apply %s: commit: %w", m.name, classifyWriteErr(dbPath, err))

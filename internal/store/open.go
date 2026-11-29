@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	sqlite "modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // holdersLogInterval is how often a serve-mode lock wait logs the
@@ -24,10 +24,6 @@ const holdersLogInterval = 5 * time.Second
 // holdersLogMsg is the message of every record a serve-mode lock wait
 // logs while another process holds the lock.
 const holdersLogMsg = "store lock held by another process; waiting"
-
-// sqliteNotADBCode is SQLite's primary result code SQLITE_NOTADB, which
-// a file that is not a SQLite database answers on its first read.
-const sqliteNotADBCode = 26
 
 // preRestorePrefix frames the name of a copy taken before a restore.
 const preRestorePrefix = "pre-restore-"
@@ -510,8 +506,9 @@ func classifyOpen(ctx context.Context, l leaf, busyTimeout time.Duration, files 
 		"SELECT application_id, user_version, (SELECT count(*) FROM sqlite_schema) FROM pragma_application_id, pragma_user_version",
 	).Scan(&marker, &version, &objects)
 	if err != nil {
-		var se *sqlite.Error
-		if errors.As(err, &se) && se.Code()&0xff == sqliteNotADBCode {
+		// SQLITE_NOTADB is what a file that is not a SQLite database
+		// answers on its first read.
+		if primaryCode(err) == sqlite3.SQLITE_NOTADB {
 			return dbClass{}, refusal(StateNotAStore, "%s is not a database", l.dbPath)
 		}
 		return dbClass{}, refusal(StateRefused, "read %s: %w", l.dbPath, err)
