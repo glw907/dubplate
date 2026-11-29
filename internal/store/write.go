@@ -115,15 +115,19 @@ func (tx *Tx) record(err error) error {
 	return tx.err
 }
 
+// rollback rolls tx back and returns err, judging the transaction by
+// the first statement error tx recorded.
+func (tx *Tx) rollback(err error) error { return rollback(tx.tx, err, tx.err) }
+
 // rollback rolls tx back and returns err. The rollback's own error is
 // joined to err unless the transaction had already ended: the sql
 // package rolls back when the context ends, and SQLite may roll back on
-// its own after one of the four failures lang_transaction.html section 3
-// names, in which case its "no transaction is active" answer is not a
-// second failure.
-func (tx *Tx) rollback(err error) error {
-	rbErr := tx.tx.Rollback()
-	if rbErr == nil || errors.Is(rbErr, sql.ErrTxDone) || endsTransaction(tx.err) {
+// its own after cause, when cause is one of the four failures
+// lang_transaction.html section 3 names. Its "no transaction is active"
+// answer is then not a second failure.
+func rollback(tx *sql.Tx, err, cause error) error {
+	rbErr := tx.Rollback()
+	if rbErr == nil || errors.Is(rbErr, sql.ErrTxDone) || endsTransaction(cause) {
 		return err
 	}
 	return errors.Join(err, fmt.Errorf("roll back: %w", rbErr))

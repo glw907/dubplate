@@ -277,7 +277,7 @@ func applyMigration(ctx context.Context, h *Handle, m migration, repairs []repai
 		return fmt.Errorf("apply %s: begin: %w", m.name, classifyErr(err))
 	}
 	if err := applyInTx(ctx, tx, h.path, m, repairs); err != nil {
-		return rollbackMigration(tx, err)
+		return rollback(tx, err, err)
 	}
 	return commitMigration(tx, h.path, m)
 }
@@ -309,10 +309,10 @@ func applyRebuild(ctx context.Context, dbPath string, m migration, repairs []rep
 		return fmt.Errorf("apply %s: begin: %w", m.name, classifyErr(err))
 	}
 	if err := applyInTx(ctx, tx, dbPath, m, repairs); err != nil {
-		return rollbackMigration(tx, err)
+		return rollback(tx, err, err)
 	}
 	if err := checkForeignKeys(ctx, tx, m); err != nil {
-		return rollbackMigration(tx, err)
+		return rollback(tx, err, err)
 	}
 	return commitMigration(tx, dbPath, m)
 }
@@ -372,17 +372,6 @@ func checkForeignKeys(ctx context.Context, tx *sql.Tx, m migration) error {
 		return fmt.Errorf("apply %s: foreign key check: %w", m.name, classifyErr(err))
 	}
 	return fmt.Errorf("apply %s: foreign key check: table %s holds a row whose parent is missing", m.name, table)
-}
-
-// rollbackMigration rolls tx back and returns err, joined with the
-// rollback's own error unless SQLite had already ended the transaction
-// after one of the failures that end it.
-func rollbackMigration(tx *sql.Tx, err error) error {
-	rbErr := tx.Rollback()
-	if rbErr == nil || errors.Is(rbErr, sql.ErrTxDone) || endsTransaction(err) {
-		return err
-	}
-	return errors.Join(err, fmt.Errorf("roll back: %w", rbErr))
 }
 
 // commitMigration commits tx. A COMMIT that finds no open transaction
