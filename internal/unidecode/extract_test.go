@@ -134,9 +134,7 @@ func TestExtractRefusesMalformedDataName(t *testing.T) {
 // TestExtractRefusesNearMissDataName covers names that carry the
 // unidecode/x prefix dataModuleName's own prefix check alone would
 // accept, but whose hex portion is the wrong length, uses uppercase
-// digits, or whose extension is not .py: strconv.ParseUint accepts
-// A-F, so the length and case rules must be enforced separately from
-// the parse.
+// digits, or whose extension is not .py.
 func TestExtractRefusesNearMissDataName(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -219,11 +217,10 @@ func TestExtractRefusesCRCMismatch(t *testing.T) {
 	}
 }
 
-// TestExtractRefusesNonModuleCRCMismatch proves that extract's drain of
-// a non-module entry (the io.Copy to io.Discard dataModuleName's
-// isModule=false path takes) still reads the entry through the zip
-// reader's own CRC check, so a corrupted entry this package has no use
-// for is refused rather than skipped unread.
+// TestExtractRefusesNonModuleCRCMismatch proves that extract reads a
+// non-module entry through the zip reader's own CRC check too, so a
+// corrupted entry this package has no use for is refused rather than
+// skipped unread.
 func TestExtractRefusesNonModuleCRCMismatch(t *testing.T) {
 	content := []byte("Version: 1.4.0\n")
 	wrongCRC := crc32.ChecksumIEEE(content) + 1

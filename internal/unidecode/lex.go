@@ -19,7 +19,8 @@ const (
 	tokString
 )
 
-// token is one lexed token, with its byte offset for error reporting.
+// token is one lexed token, with its line and column for error
+// reporting.
 type token struct {
 	kind tokenKind
 	text string // identifier name (tokName) or decoded value (tokString)
