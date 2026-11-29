@@ -39,6 +39,20 @@ type Job struct {
 	// resolved once, at the run's start.
 	LibraryRoot string
 
+	// Policy is the run's guard and prune values, as [PolicyFrom]
+	// reads them.
+	Policy Policy
+
+	// Logger receives what the run cannot report through its result.
+	Logger *slog.Logger
+
+	// Now returns the current time. It stamps the run's remote
+	// archive directory and its sync record, and it must not be nil.
+	Now func() time.Time
+}
+
+// A Policy is the three registry values a backup run takes.
+type Policy struct {
 	// GuardFraction is the share of the catalog's tracks the library
 	// tree must hold as regular files before the sync may run: at
 	// least a value in (0, 1], never NaN. The caller's registry (a
@@ -54,13 +68,6 @@ type Job struct {
 	// ArchiveRetention is how long an archive directory survives past
 	// its stamp: above zero.
 	ArchiveRetention time.Duration
-
-	// Logger receives what the run cannot report through its result.
-	Logger *slog.Logger
-
-	// Now returns the current time. It stamps the run's remote
-	// archive directory and its sync record, and it must not be nil.
-	Now func() time.Time
 }
 
 // validate refuses a structurally invalid GuardFraction, SnapshotKeep,
@@ -73,14 +80,14 @@ type Job struct {
 // snapshot list. This package never supplies a default of its own; the
 // caller's registry owns the policy bounds, and a second copy of its
 // default here is exactly what the registry exists to prevent.
-func (j Job) validate() error {
+func (p Policy) validate() error {
 	switch {
-	case j.SnapshotKeep < 1:
-		return fail(codeJobInvalid, "snapshot keep %d must be at least 1", j.SnapshotKeep)
-	case math.IsNaN(j.GuardFraction), j.GuardFraction <= 0, j.GuardFraction > 1:
-		return fail(codeJobInvalid, "guard fraction %g must be greater than 0 and at most 1", j.GuardFraction)
-	case j.ArchiveRetention <= 0:
-		return fail(codeJobInvalid, "archive retention %s must be greater than 0", j.ArchiveRetention)
+	case p.SnapshotKeep < 1:
+		return fail(codeJobInvalid, "snapshot keep %d must be at least 1", p.SnapshotKeep)
+	case math.IsNaN(p.GuardFraction), p.GuardFraction <= 0, p.GuardFraction > 1:
+		return fail(codeJobInvalid, "guard fraction %g must be greater than 0 and at most 1", p.GuardFraction)
+	case p.ArchiveRetention <= 0:
+		return fail(codeJobInvalid, "archive retention %s must be greater than 0", p.ArchiveRetention)
 	}
 	return nil
 }
@@ -107,7 +114,7 @@ func (j Job) Run(ctx context.Context, progress func(phase string) error) (string
 	if err := progress("checking the library"); err != nil {
 		return "", err
 	}
-	if err := j.validate(); err != nil {
+	if err := j.Policy.validate(); err != nil {
 		return "", err
 	}
 	t, err := newTransport(j.Lease.DupFiles)
@@ -122,7 +129,7 @@ func (j Job) Run(ctx context.Context, progress func(phase string) error) (string
 	if err != nil {
 		return "", err
 	}
-	maxDelete, err := guardLibrary(ctx, j.Store, root, j.GuardFraction)
+	maxDelete, err := guardLibrary(ctx, j.Store, root, j.Policy.GuardFraction)
 	if err != nil {
 		return "", err
 	}
@@ -173,7 +180,7 @@ func (j Job) Run(ctx context.Context, progress func(phase string) error) (string
 		return "", err
 	}
 	p := prune{t: t, remote: remote, stamp: stamp, store: j.Store, start: start,
-		snapshotKeep: j.SnapshotKeep, archiveRetention: j.ArchiveRetention}
+		snapshotKeep: j.Policy.SnapshotKeep, archiveRetention: j.Policy.ArchiveRetention}
 	result := p.run(ctx, j.Logger)
 	if result == "" {
 		result = finishedMessage

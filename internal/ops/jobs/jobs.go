@@ -34,24 +34,20 @@ type body func(ctx context.Context, progress func(phase string) error) (final st
 type binder func(kl *store.KindLease, jobID id.ID) body
 
 // backupJob returns a binder that makes the backup kind's body, run
-// under the caller's kind lease, from the three backup values
-// [Runner.backupBind] already read: fraction is DUBPLATE_BACKUP_GUARD_FRACTION's
-// value, keep is DUBPLATE_BACKUP_SNAPSHOT_KEEP's, and archiveRetention
-// is DUBPLATE_BACKUP_ARCHIVE_RETENTION's.
-func (r *Runner) backupJob(fraction float64, keep int, archiveRetention time.Duration) binder {
+// under the caller's kind lease, from the policy [Runner.backupBind]
+// already read.
+func (r *Runner) backupJob(policy backup.Policy) binder {
 	return func(kl *store.KindLease, jobID id.ID) body {
 		return backup.Job{
-			Store:            r.store,
-			Lease:            kl,
-			Instance:         r.lease.Instance(),
-			RunID:            jobID.String(),
-			Remote:           r.backup.Remote,
-			LibraryRoot:      r.backup.LibraryRoot,
-			GuardFraction:    fraction,
-			SnapshotKeep:     keep,
-			ArchiveRetention: archiveRetention,
-			Logger:           r.logger,
-			Now:              r.now,
+			Store:       r.store,
+			Lease:       kl,
+			Instance:    r.lease.Instance(),
+			RunID:       jobID.String(),
+			Remote:      r.backup.Remote,
+			LibraryRoot: r.backup.LibraryRoot,
+			Policy:      policy,
+			Logger:      r.logger,
+			Now:         r.now,
 		}.Run
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/ops"
@@ -21,20 +22,19 @@ import (
 // testBusy is every test store's busy timeout.
 const testBusy = 5 * time.Second
 
-// defaultJobRetention is R-6c11's default for DUBPLATE_JOB_RETENTION
-// and DUBPLATE_BACKUP_ARCHIVE_RETENTION, 2160h (90 days), the retired
-// package constants' own value carried unchanged.
+// defaultJobRetention is the registry default for
+// DUBPLATE_JOB_RETENTION and DUBPLATE_BACKUP_ARCHIVE_RETENTION, 2160h
+// (90 days).
 const defaultJobRetention = 2160 * time.Hour
 
-// defaultRetention, defaultGuardFraction, defaultSnapshotKeep, and
-// defaultArchiveRetention are the reader functions [newRunner] and
-// [newRunnerFor] fill in for a caller that does not set its own, each
-// returning R-6c11's default literally: DUBPLATE_BACKUP_GUARD_FRACTION
-// at 0.5, DUBPLATE_BACKUP_SNAPSHOT_KEEP at 14.
-func defaultRetention(context.Context) (time.Duration, error)        { return defaultJobRetention, nil }
-func defaultGuardFraction(context.Context) (float64, error)          { return 0.5, nil }
-func defaultSnapshotKeep(context.Context) (int, error)               { return 14, nil }
-func defaultArchiveRetention(context.Context) (time.Duration, error) { return defaultJobRetention, nil }
+// defaultRetention and defaultPolicy are the readers a test fills in
+// when it does not set its own, each returning the registry default
+// literally: DUBPLATE_BACKUP_GUARD_FRACTION at 0.5,
+// DUBPLATE_BACKUP_SNAPSHOT_KEEP at 14, and both retentions at 2160h.
+func defaultRetention(context.Context) (time.Duration, error) { return defaultJobRetention, nil }
+func defaultPolicy(context.Context) (backup.Policy, error) {
+	return backup.Policy{GuardFraction: 0.5, SnapshotKeep: 14, ArchiveRetention: defaultJobRetention}, nil
+}
 
 // testActor is the actor every test start names.
 var testActor = identity.LocalActor("tester")

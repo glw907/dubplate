@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/ops"
@@ -63,14 +64,11 @@ type BackupConfig struct {
 	// LibraryRoot is the library tree a backup syncs.
 	LibraryRoot string
 
-	// GuardFraction, SnapshotKeep, and ArchiveRetention return the
-	// three backup keys' values in force. A backup start reads all
-	// three before it queues a record, so a reader error fails the
-	// start naming the key and leaves no job record; they must not be
+	// Policy returns the backup keys' values in force. A backup start
+	// reads it before it queues a record, so a read error fails the
+	// start naming the key and leaves no job record; it must not be
 	// nil while Enabled is true.
-	GuardFraction    settings.Reader[float64]
-	SnapshotKeep     settings.Reader[int]
-	ArchiveRetention settings.Reader[time.Duration]
+	Policy settings.Reader[backup.Policy]
 }
 
 // A Runner runs jobs in this process and answers the start, status,
@@ -163,23 +161,15 @@ func (r *Runner) startBackup(ctx context.Context, actor identity.Actor, bindFor 
 }
 
 // backupBind returns the binder StartBackup passes to start, from the
-// three backup values read now, before start queues a record, so a
-// reader error fails the start and leaves no job record rather than
+// backup policy read now, before start queues a record, so a read
+// error fails the start and leaves no job record rather than
 // surfacing only once the bound body runs.
 func (r *Runner) backupBind(ctx context.Context) (binder, error) {
-	fraction, err := r.backup.GuardFraction(ctx)
+	policy, err := r.backup.Policy(ctx)
 	if err != nil {
 		return nil, err
 	}
-	keep, err := r.backup.SnapshotKeep(ctx)
-	if err != nil {
-		return nil, err
-	}
-	archiveRetention, err := r.backup.ArchiveRetention(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return r.backupJob(fraction, keep, archiveRetention), nil
+	return r.backupJob(policy), nil
 }
 
 // start reads the retention value in force, takes kind's lease,

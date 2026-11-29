@@ -2,7 +2,6 @@ package backup_test
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"log/slog"
 	"os"
@@ -488,8 +487,9 @@ func TestPrune_SnapshotKeepReader(t *testing.T) {
 	lib := t.TempDir()
 	writeTree(t, lib, "a/one.flac")
 
-	keep := func(context.Context) (int, error) { return 3, nil }
-	_, st := runBackupWithBackup(t, h, remote, lib, keep, defaultGuardFraction, defaultArchiveRetention)
+	policy := defaultPolicy
+	policy.SnapshotKeep = 3
+	_, st := runBackupWithBackup(t, h, remote, lib, policy)
 	wantState(t, st, ops.JobSucceeded, "")
 
 	got := treeFiles(t, filepath.Join(remoteDir, "snapshots"))
@@ -524,8 +524,9 @@ func TestPrune_ArchiveRetentionReader(t *testing.T) {
 	lib := t.TempDir()
 	writeTree(t, lib, "a/one.flac")
 
-	retention := func(context.Context) (time.Duration, error) { return 168 * time.Hour, nil }
-	_, st := runBackupWithBackup(t, h, remote, lib, defaultSnapshotKeep, defaultGuardFraction, retention)
+	policy := defaultPolicy
+	policy.ArchiveRetention = 168 * time.Hour
+	_, st := runBackupWithBackup(t, h, remote, lib, policy)
 	wantState(t, st, ops.JobSucceeded, "")
 
 	if got := archiveDirNames(t, remoteDir); slices.Contains(got, oldStamp) {

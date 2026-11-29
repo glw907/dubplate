@@ -10,8 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glw907/dubplate/internal/backup"
+	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/ops"
+	"github.com/glw907/dubplate/internal/settings"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -262,54 +265,47 @@ func TestRetention_ReaderValue(t *testing.T) {
 // TestStartBackup_ReaderErrorNoRecord pins the "Backup start ... a
 // stored key outside its bounds" row for each of the four values a
 // backup start reads before it queues a record: a start refuses on
-// the first failing reader's own error, with the other three at their
-// defaults, and leaves no job record.
+// the failing reader's own error and leaves no job record. The
+// retention reader fails by a literal error; each backup key fails by
+// its own stored row outside its bounds, read through
+// [backup.PolicyFrom] with the other two keys at their defaults, and
+// the refusal names that key.
 func TestStartBackup_ReaderErrorNoRecord(t *testing.T) {
-	wantErr := errors.New("value outside its bounds")
-	failing := func(context.Context) (time.Duration, error) { return 0, wantErr }
-	failingFloat := func(context.Context) (float64, error) { return 0, wantErr }
-	failingInt := func(context.Context) (int, error) { return 0, wantErr }
+	t.Run("Retention", func(t *testing.T) {
+		wantErr := errors.New("value outside its bounds")
+		cfg := backupConfig(t)
+		cfg.Retention = func(context.Context) (time.Duration, error) { return 0, wantErr }
+		r, err := New(context.Background(), cfg)
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		t.Cleanup(func() { _ = r.Close() })
+
+		_, err = r.StartBackup(deadline(t), testActor)
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("StartBackup() = %v, want it to wrap %v", err, wantErr)
+		}
+		if n := countRecords(t, r.store); n != 0 {
+			t.Errorf("%d records after a refused start, want 0", n)
+		}
+	})
 
 	tests := []struct {
-		name string
-		cfg  func() Config
+		key   string
+		value string
 	}{
-		{
-			name: "Retention",
-			cfg: func() Config {
-				cfg := backupConfig(t)
-				cfg.Retention = failing
-				return cfg
-			},
-		},
-		{
-			name: "GuardFraction",
-			cfg: func() Config {
-				cfg := backupConfig(t)
-				cfg.Backup.GuardFraction = failingFloat
-				return cfg
-			},
-		},
-		{
-			name: "SnapshotKeep",
-			cfg: func() Config {
-				cfg := backupConfig(t)
-				cfg.Backup.SnapshotKeep = failingInt
-				return cfg
-			},
-		},
-		{
-			name: "ArchiveRetention",
-			cfg: func() Config {
-				cfg := backupConfig(t)
-				cfg.Backup.ArchiveRetention = failing
-				return cfg
-			},
-		},
+		{key: "DUBPLATE_BACKUP_GUARD_FRACTION", value: "0.1"},
+		{key: "DUBPLATE_BACKUP_SNAPSHOT_KEEP", value: "2"},
+		{key: "DUBPLATE_BACKUP_ARCHIVE_RETENTION", value: "1h"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cfg := tt.cfg()
+		t.Run(tt.key, func(t *testing.T) {
+			cfg := backupConfig(t)
+			reg := config.NewRegistry()
+			store.Register(reg)
+			backup.Register(reg)
+			cfg.Backup.Policy = backup.PolicyFrom(settings.NewAccessor(cfg.Store, reg))
+			seedSettingRow(t, cfg.Store, tt.key, tt.value)
 			r, err := New(context.Background(), cfg)
 			if err != nil {
 				t.Fatalf("New: %v", err)
@@ -317,8 +313,9 @@ func TestStartBackup_ReaderErrorNoRecord(t *testing.T) {
 			t.Cleanup(func() { _ = r.Close() })
 
 			_, err = r.StartBackup(deadline(t), testActor)
-			if !errors.Is(err, wantErr) {
-				t.Fatalf("StartBackup() = %v, want it to wrap %v", err, wantErr)
+			re, ok := errors.AsType[*settings.ReadError](err)
+			if !ok || re.Key != tt.key {
+				t.Fatalf("StartBackup() = %v, want a read error naming %s", err, tt.key)
 			}
 			if n := countRecords(t, r.store); n != 0 {
 				t.Errorf("%d records after a refused start, want 0", n)
@@ -327,25 +324,17 @@ func TestStartBackup_ReaderErrorNoRecord(t *testing.T) {
 	}
 }
 
-// TestStartBackup_ReadersSeeTheCallersContext pins that the three backup
-// reads run on the context StartBackup was given, so a canceled request
-// stops them.
-func TestStartBackup_ReadersSeeTheCallersContext(t *testing.T) {
+// TestStartBackup_PolicySeesTheCallersContext pins that the backup
+// policy read runs on the context StartBackup was given, so a canceled
+// request stops it.
+func TestStartBackup_PolicySeesTheCallersContext(t *testing.T) {
 	type ctxKey struct{}
 	ctx := context.WithValue(deadline(t), ctxKey{}, "caller")
-	saw := map[string]bool{}
+	saw := false
 	cfg := backupConfig(t)
-	cfg.Backup.GuardFraction = func(ctx context.Context) (float64, error) {
-		saw["GuardFraction"] = ctx.Value(ctxKey{}) == "caller"
-		return defaultGuardFraction(ctx)
-	}
-	cfg.Backup.SnapshotKeep = func(ctx context.Context) (int, error) {
-		saw["SnapshotKeep"] = ctx.Value(ctxKey{}) == "caller"
-		return defaultSnapshotKeep(ctx)
-	}
-	cfg.Backup.ArchiveRetention = func(ctx context.Context) (time.Duration, error) {
-		saw["ArchiveRetention"] = ctx.Value(ctxKey{}) == "caller"
-		return defaultArchiveRetention(ctx)
+	cfg.Backup.Policy = func(ctx context.Context) (backup.Policy, error) {
+		saw = ctx.Value(ctxKey{}) == "caller"
+		return defaultPolicy(ctx)
 	}
 	r, err := New(context.Background(), cfg)
 	if err != nil {
@@ -356,10 +345,8 @@ func TestStartBackup_ReadersSeeTheCallersContext(t *testing.T) {
 	if _, err := r.StartBackup(ctx, testActor); err != nil {
 		t.Fatalf("StartBackup: %v", err)
 	}
-	for _, name := range []string{"GuardFraction", "SnapshotKeep", "ArchiveRetention"} {
-		if !saw[name] {
-			t.Errorf("%s reader did not run on the caller's context", name)
-		}
+	if !saw {
+		t.Error("the policy reader did not run on the caller's context")
 	}
 }
 
@@ -374,12 +361,10 @@ func backupConfig(t *testing.T) Config {
 		Store:     h,
 		Retention: defaultRetention,
 		Backup: BackupConfig{
-			Enabled:          true,
-			Remote:           "name:dir",
-			LibraryRoot:      t.TempDir(),
-			GuardFraction:    defaultGuardFraction,
-			SnapshotKeep:     defaultSnapshotKeep,
-			ArchiveRetention: defaultArchiveRetention,
+			Enabled:     true,
+			Remote:      "name:dir",
+			LibraryRoot: t.TempDir(),
+			Policy:      defaultPolicy,
 		},
 		Logger: slog.New(slog.DiscardHandler),
 	}
@@ -412,7 +397,7 @@ func TestNew_BindsBackupBody(t *testing.T) {
 				Retention: defaultRetention,
 				Backup: BackupConfig{
 					Enabled: true, Remote: tt.remote, LibraryRoot: tt.root,
-					GuardFraction: defaultGuardFraction, SnapshotKeep: defaultSnapshotKeep, ArchiveRetention: defaultArchiveRetention,
+					Policy: defaultPolicy,
 				},
 				Logger: slog.New(slog.DiscardHandler),
 			})

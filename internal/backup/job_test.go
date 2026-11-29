@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/ops"
@@ -141,37 +142,32 @@ func treeFiles(t *testing.T, dir string) []string {
 	return files
 }
 
-// defaultRetention, defaultGuardFraction, defaultSnapshotKeep, and
-// defaultArchiveRetention are the reader functions [newRunnerWithBackup]
-// fills in for a caller that does not override them, each returning
-// R-6c11's default literally: DUBPLATE_JOB_RETENTION and
-// DUBPLATE_BACKUP_ARCHIVE_RETENTION at 2160h (90 days),
-// DUBPLATE_BACKUP_GUARD_FRACTION at 0.5, and
-// DUBPLATE_BACKUP_SNAPSHOT_KEEP at 14. Every pre-6c test that does not
-// name a value for one of the three backup keys exercises the same
-// value production uses while the store holds no row for it.
-func defaultRetention(context.Context) (time.Duration, error)        { return 2160 * time.Hour, nil }
-func defaultGuardFraction(context.Context) (float64, error)          { return 0.5, nil }
-func defaultSnapshotKeep(context.Context) (int, error)               { return 14, nil }
-func defaultArchiveRetention(context.Context) (time.Duration, error) { return 2160 * time.Hour, nil }
+// defaultPolicy is the registry default of every backup key:
+// DUBPLATE_BACKUP_GUARD_FRACTION at 0.5, DUBPLATE_BACKUP_SNAPSHOT_KEEP
+// at 14, and DUBPLATE_BACKUP_ARCHIVE_RETENTION at 2160h (90 days). A
+// test that names no backup value runs under the values production
+// uses while the store holds no row.
+var defaultPolicy = backup.Policy{GuardFraction: 0.5, SnapshotKeep: 14, ArchiveRetention: 2160 * time.Hour}
 
-// newRunner opens a production runner over h with backup on and every
-// backup value reader at R-6c11's default, closed at cleanup before h.
-func newRunner(t *testing.T, h *store.Handle, remote, root string, logs *syncBuffer) *jobs.Runner {
-	t.Helper()
-	return newRunnerWithBackup(t, h, remote, root, logs, defaultSnapshotKeep, defaultGuardFraction, defaultArchiveRetention)
+// defaultRetention returns DUBPLATE_JOB_RETENTION's registry default,
+// 2160h.
+func defaultRetention(context.Context) (time.Duration, error) { return 2160 * time.Hour, nil }
+
+// policyReader returns a reader that always answers p.
+func policyReader(p backup.Policy) func(context.Context) (backup.Policy, error) {
+	return func(context.Context) (backup.Policy, error) { return p, nil }
 }
 
-// newRunnerWithBackup opens a production runner over h with backup on,
-// closed at cleanup before h. snapshotKeep, guardFraction, and
-// archiveRetention are the three backup value readers a test names
-// explicitly, so a test proving one key's consumer overrides only that
-// reader and leaves the other two at their default.
-func newRunnerWithBackup(t *testing.T, h *store.Handle, remote, root string, logs *syncBuffer,
-	snapshotKeep func(context.Context) (int, error),
-	guardFraction func(context.Context) (float64, error),
-	archiveRetention func(context.Context) (time.Duration, error),
-) *jobs.Runner {
+// newRunner opens a production runner over h with backup on and the
+// default policy, closed at cleanup before h.
+func newRunner(t *testing.T, h *store.Handle, remote, root string, logs *syncBuffer) *jobs.Runner {
+	t.Helper()
+	return newRunnerWithBackup(t, h, remote, root, logs, defaultPolicy)
+}
+
+// newRunnerWithBackup opens a production runner over h with backup on
+// under policy, closed at cleanup before h.
+func newRunnerWithBackup(t *testing.T, h *store.Handle, remote, root string, logs *syncBuffer, policy backup.Policy) *jobs.Runner {
 	t.Helper()
 	logger := slog.New(slog.DiscardHandler)
 	if logs != nil {
@@ -183,9 +179,7 @@ func newRunnerWithBackup(t *testing.T, h *store.Handle, remote, root string, log
 		Retention: defaultRetention,
 		Backup: jobs.BackupConfig{
 			Enabled: true, Remote: remote, LibraryRoot: root,
-			GuardFraction:    guardFraction,
-			SnapshotKeep:     snapshotKeep,
-			ArchiveRetention: archiveRetention,
+			Policy: policyReader(policy),
 		},
 		Logger: logger,
 	})
@@ -227,22 +221,18 @@ func await(t *testing.T, r *jobs.Runner, jobID id.ID) ops.JobStatus {
 	}
 }
 
-// runBackup runs one backup to its end through a runner over h, its
-// three backup value readers at R-6c11's default.
+// runBackup runs one backup to its end through a runner over h, under
+// the default policy.
 func runBackup(t *testing.T, h *store.Handle, remote, root string) (id.ID, ops.JobStatus) {
 	t.Helper()
-	return runBackupWithBackup(t, h, remote, root, defaultSnapshotKeep, defaultGuardFraction, defaultArchiveRetention)
+	return runBackupWithBackup(t, h, remote, root, defaultPolicy)
 }
 
 // runBackupWithBackup runs one backup to its end through a runner over
-// h, with the three backup value readers a test names explicitly.
-func runBackupWithBackup(t *testing.T, h *store.Handle, remote, root string,
-	snapshotKeep func(context.Context) (int, error),
-	guardFraction func(context.Context) (float64, error),
-	archiveRetention func(context.Context) (time.Duration, error),
-) (id.ID, ops.JobStatus) {
+// h, under the policy a test names.
+func runBackupWithBackup(t *testing.T, h *store.Handle, remote, root string, policy backup.Policy) (id.ID, ops.JobStatus) {
 	t.Helper()
-	r := newRunnerWithBackup(t, h, remote, root, nil, snapshotKeep, guardFraction, archiveRetention)
+	r := newRunnerWithBackup(t, h, remote, root, nil, policy)
 	jobID := start(t, r)
 	st := await(t, r, jobID)
 	if err := r.Close(); err != nil {
@@ -671,17 +661,15 @@ func TestBackup_Refusals(t *testing.T) {
 // invariant.
 func TestBackup_StructuralRefusals(t *testing.T) {
 	tests := []struct {
-		name             string
-		snapshotKeep     int
-		guardFraction    float64
-		archiveRetention time.Duration
-		wantMsg          string
+		name    string
+		policy  backup.Policy
+		wantMsg string
 	}{
-		{name: "keep zero", snapshotKeep: 0, guardFraction: 0.5, archiveRetention: time.Hour, wantMsg: "snapshot keep 0"},
-		{name: "fraction zero", snapshotKeep: 1, guardFraction: 0, archiveRetention: time.Hour, wantMsg: "guard fraction 0"},
-		{name: "fraction NaN", snapshotKeep: 1, guardFraction: math.NaN(), archiveRetention: time.Hour, wantMsg: "guard fraction NaN"},
-		{name: "fraction above 1", snapshotKeep: 1, guardFraction: 1.5, archiveRetention: time.Hour, wantMsg: "guard fraction 1.5"},
-		{name: "archive retention zero", snapshotKeep: 1, guardFraction: 0.5, archiveRetention: 0, wantMsg: "archive retention 0s"},
+		{name: "keep zero", policy: backup.Policy{SnapshotKeep: 0, GuardFraction: 0.5, ArchiveRetention: time.Hour}, wantMsg: "snapshot keep 0"},
+		{name: "fraction zero", policy: backup.Policy{SnapshotKeep: 1, GuardFraction: 0, ArchiveRetention: time.Hour}, wantMsg: "guard fraction 0"},
+		{name: "fraction NaN", policy: backup.Policy{SnapshotKeep: 1, GuardFraction: math.NaN(), ArchiveRetention: time.Hour}, wantMsg: "guard fraction NaN"},
+		{name: "fraction above 1", policy: backup.Policy{SnapshotKeep: 1, GuardFraction: 1.5, ArchiveRetention: time.Hour}, wantMsg: "guard fraction 1.5"},
+		{name: "archive retention zero", policy: backup.Policy{SnapshotKeep: 1, GuardFraction: 0.5, ArchiveRetention: 0}, wantMsg: "archive retention 0s"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -691,10 +679,7 @@ func TestBackup_StructuralRefusals(t *testing.T) {
 			lib := t.TempDir()
 			writeTree(t, lib, "a/one.flac")
 
-			keep := func(context.Context) (int, error) { return tt.snapshotKeep, nil }
-			fraction := func(context.Context) (float64, error) { return tt.guardFraction, nil }
-			retention := func(context.Context) (time.Duration, error) { return tt.archiveRetention, nil }
-			_, st := runBackupWithBackup(t, h, "name:dir", lib, keep, fraction, retention)
+			_, st := runBackupWithBackup(t, h, "name:dir", lib, tt.policy)
 
 			wantState(t, st, ops.JobFailed, "job_invalid")
 			if !strings.Contains(st.FailureMessage, tt.wantMsg) {

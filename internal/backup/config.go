@@ -1,7 +1,7 @@
 package backup
 
 import (
-	"time"
+	"context"
 
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/settings"
@@ -95,15 +95,24 @@ func Register(reg *config.Registry) {
 	reg.AddSetting(archiveRetentionSetting)
 }
 
-// Readers returns the accessor's typed read of each backup setting,
-// one reader per value a [Job] takes: the guard fraction, the snapshot
-// count, and the archive retention.
-func Readers(acc *settings.Accessor) (
-	guardFraction settings.Reader[float64],
-	snapshotKeep settings.Reader[int],
-	archiveRetention settings.Reader[time.Duration],
-) {
-	return acc.FloatReader(guardFractionSetting),
-		acc.IntReader(snapshotKeepSetting),
-		acc.DurationReader(archiveRetentionSetting)
+// PolicyFrom reads the three backup settings in force through acc at
+// each call. The first failed read fails the call naming its key.
+func PolicyFrom(acc *settings.Accessor) settings.Reader[Policy] {
+	fraction := acc.FloatReader(guardFractionSetting)
+	keep := acc.IntReader(snapshotKeepSetting)
+	retention := acc.DurationReader(archiveRetentionSetting)
+	return func(ctx context.Context) (Policy, error) {
+		var p Policy
+		var err error
+		if p.GuardFraction, err = fraction(ctx); err != nil {
+			return Policy{}, err
+		}
+		if p.SnapshotKeep, err = keep(ctx); err != nil {
+			return Policy{}, err
+		}
+		if p.ArchiveRetention, err = retention(ctx); err != nil {
+			return Policy{}, err
+		}
+		return p, nil
+	}
 }

@@ -2,8 +2,9 @@ package backup_test
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/config"
@@ -11,54 +12,63 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// TestSettingsReaders is spec criterion 13's reader half: each of the
-// three backup keys' reader returns the registry default while the
-// store holds no row, and a stored env_seed row's non-default value
-// once one exists. Each stored value sits at or above the floor under
-// either answer to Ruling 3.
-func TestSettingsReaders(t *testing.T) {
-	h := openWrite(t, newStateDir(t))
-
-	reg := config.NewRegistry()
-	store.Register(reg)
-	backup.Register(reg)
-	guardFraction, snapshotKeep, archiveRetention := backup.Readers(settings.NewAccessor(h, reg))
-
+// TestPolicyFrom proves the policy reader reads each backup key: with
+// no stored row it returns the registry defaults, and once an env_seed
+// row exists for one key it returns that row's non-default value in
+// that key's field alone. Each stored value sits at or above its
+// floor. A canceled context fails the read.
+func TestPolicyFrom(t *testing.T) {
+	defaults := backup.Policy{GuardFraction: 0.5, SnapshotKeep: 14, ArchiveRetention: 2160 * time.Hour}
 	tests := []struct {
-		name        string
-		key         string
-		seed        string
-		read        func() (string, error)
-		wantDefault string
-		wantSeeded  string
+		name string
+		key  string
+		seed string
+		want backup.Policy
 	}{
 		{
 			name: "backup guard fraction", key: "DUBPLATE_BACKUP_GUARD_FRACTION", seed: "0.9",
-			read:        func() (string, error) { v, err := guardFraction(context.Background()); return fmt.Sprint(v), err },
-			wantDefault: "0.5", wantSeeded: "0.9",
+			want: backup.Policy{GuardFraction: 0.9, SnapshotKeep: 14, ArchiveRetention: 2160 * time.Hour},
 		},
 		{
 			name: "backup snapshot keep", key: "DUBPLATE_BACKUP_SNAPSHOT_KEEP", seed: "3",
-			read:        func() (string, error) { v, err := snapshotKeep(context.Background()); return fmt.Sprint(v), err },
-			wantDefault: "14", wantSeeded: "3",
+			want: backup.Policy{GuardFraction: 0.5, SnapshotKeep: 3, ArchiveRetention: 2160 * time.Hour},
 		},
 		{
 			name: "backup archive retention", key: "DUBPLATE_BACKUP_ARCHIVE_RETENTION", seed: "168h",
-			read:        func() (string, error) { v, err := archiveRetention(context.Background()); return v.String(), err },
-			wantDefault: "2160h0m0s", wantSeeded: "168h0m0s",
+			want: backup.Policy{GuardFraction: 0.5, SnapshotKeep: 14, ArchiveRetention: 168 * time.Hour},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got, err := tt.read(); err != nil || got != tt.wantDefault {
-				t.Fatalf("%s with no row = %q, %v, want the default %q", tt.key, got, err, tt.wantDefault)
+			h := openWrite(t, newStateDir(t))
+			policy := backup.PolicyFrom(policyAccessor(h))
+			if got, err := policy(context.Background()); err != nil || got != defaults {
+				t.Fatalf("policy with no row = %+v, %v, want the defaults %+v", got, err, defaults)
 			}
 			seedSettingRow(t, h, tt.key, tt.seed)
-			if got, err := tt.read(); err != nil || got != tt.wantSeeded {
-				t.Errorf("%s after an env_seed row = %q, %v, want %q", tt.key, got, err, tt.wantSeeded)
+			if got, err := policy(context.Background()); err != nil || got != tt.want {
+				t.Errorf("policy after an env_seed %s row = %+v, %v, want %+v", tt.key, got, err, tt.want)
 			}
 		})
 	}
+
+	t.Run("canceled context", func(t *testing.T) {
+		h := openWrite(t, newStateDir(t))
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if got, err := backup.PolicyFrom(policyAccessor(h))(ctx); !errors.Is(err, context.Canceled) {
+			t.Errorf("policy on a canceled context = %+v, %v, want context.Canceled", got, err)
+		}
+	})
+}
+
+// policyAccessor returns an accessor over h whose registry declares
+// the backup settings.
+func policyAccessor(h *store.Handle) *settings.Accessor {
+	reg := config.NewRegistry()
+	store.Register(reg)
+	backup.Register(reg)
+	return settings.NewAccessor(h, reg)
 }
 
 // seedSettingRow writes key as a literal env_seed settings row and

@@ -174,12 +174,10 @@ func runChild(dir string) int {
 		Store:     h,
 		Retention: defaultRetention,
 		Backup: jobs.BackupConfig{
-			Enabled:          true,
-			Remote:           os.Getenv(childRemoteEnv),
-			LibraryRoot:      os.Getenv(childRootEnv),
-			GuardFraction:    defaultGuardFraction,
-			SnapshotKeep:     defaultSnapshotKeep,
-			ArchiveRetention: defaultArchiveRetention,
+			Enabled:     true,
+			Remote:      os.Getenv(childRemoteEnv),
+			LibraryRoot: os.Getenv(childRootEnv),
+			Policy:      policyReader(defaultPolicy),
 		},
 		Logger: logger,
 	})
