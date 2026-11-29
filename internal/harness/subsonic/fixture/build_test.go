@@ -106,9 +106,9 @@ func TestBuildRoundTripsEveryTrack(t *testing.T) {
 				t.Errorf("%s: parse: %v", tr.Path, err)
 				continue
 			}
-			// The read-back reports an absent list member as empty, so
-			// the comparison is over what each side would write back.
-			if got := built.Tags(); !reflect.DeepEqual(tagio.Serialize(got), tagio.Serialize(tr.Tags)) {
+			// An empty list leaves nothing on disk and reads back
+			// absent, so the comparison treats the two as one.
+			if got := built.Tags(); !reflect.DeepEqual(emptyListsNil(got), emptyListsNil(tr.Tags)) {
 				t.Errorf("%s: tags read back differ from the manifest\n got %+v\nwant %+v", tr.Path, got, tr.Tags)
 			}
 
@@ -135,6 +135,17 @@ func TestBuildRoundTripsEveryTrack(t *testing.T) {
 	if tracks < 20 {
 		t.Errorf("round-tripped %d tracks, want at least 20", tracks)
 	}
+}
+
+// emptyListsNil returns ts with every empty list member set to nil.
+func emptyListsNil(ts tagio.TagSet) tagio.TagSet {
+	v := reflect.ValueOf(&ts).Elem()
+	for i := range v.NumField() {
+		if f := v.Field(i); f.Kind() == reflect.Slice && f.Len() == 0 {
+			f.SetZero()
+		}
+	}
+	return ts
 }
 
 func TestCommittedFixtureStaysUnderBudget(t *testing.T) {
