@@ -109,10 +109,8 @@ func (in *Intake) expireIdle(ctx context.Context, window time.Duration) error {
 // expireHeld expires each check that could not run and has waited past
 // hold for a retry.
 func (in *Intake) expireHeld(ctx context.Context, hold time.Duration) error {
-	subs, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (id.ID, error) {
-		var sub id.ID
-		return sub, rows.Scan(&sub)
-	}, `SELECT id FROM submissions WHERE state = ? AND updated_at < ?`, stateCheckUnfinished, in.cfg.Now().Add(-hold).UnixMicro())
+	subs, err := store.QueryAll(ctx, in.cfg.Store, scanID,
+		`SELECT id FROM submissions WHERE state = ? AND updated_at < ?`, stateCheckUnfinished, in.cfg.Now().Add(-hold).UnixMicro())
 	if err != nil {
 		return fmt.Errorf("read held checks: %w", err)
 	}

@@ -60,7 +60,7 @@ func newTusMount(s *submissions, locker *memorylocker.MemoryLocker, floor settin
 	if u, err := url.Parse(cfg.PublicURL); err != nil || u.Scheme == "" || u.Host == "" {
 		return nil, fmt.Errorf("tus mount: public URL %q needs a scheme and a host, or every Location would follow the request's Host", cfg.PublicURL)
 	}
-	files := filestore.New(filepath.Join(s.staging, "tus"))
+	files := filestore.New(filepath.Join(s.staging, tusDir))
 	files.DirModePerm, files.FileModePerm = 0o750, 0o640
 	composer := handler.NewStoreComposer()
 	composer.UseCore(files)

@@ -32,7 +32,7 @@ func (s *submissions) receive(ctx context.Context, fileID id.ID) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), receiptWait)
 	defer cancel()
 
-	tus := filepath.Join(s.staging, "tus")
+	tus := filepath.Join(s.staging, tusDir)
 	data := filepath.Join(tus, fileID.String())
 	for _, path := range []string{data, data + ".info", tus} {
 		if err := s.sync(path); err != nil {

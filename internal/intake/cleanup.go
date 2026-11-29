@@ -90,7 +90,7 @@ func (in *Intake) clean(ctx context.Context, window time.Duration) (int, error) 
 // stagedUploads maps the name of each upload in staging's tus directory
 // to the newest modification time of its two files.
 func (in *Intake) stagedUploads() (map[string]time.Time, error) {
-	entries, err := fs.ReadDir(in.root.FS(), "tus")
+	entries, err := fs.ReadDir(in.root.FS(), tusDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -152,7 +152,7 @@ func (in *Intake) removeUpload(ctx context.Context, name string) (bool, error) {
 		return false, fmt.Errorf("lock upload %s: %w", name, err)
 	}
 	defer func() { _ = lock.Unlock() }()
-	for _, file := range []string{path.Join("tus", name), path.Join("tus", name+".info")} {
+	for _, file := range []string{path.Join(tusDir, name), path.Join(tusDir, name+".info")} {
 		if err := in.root.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return false, fmt.Errorf("remove upload: %w", err)
 		}
@@ -182,10 +182,8 @@ func (in *Intake) cleanExtraction(ctx context.Context, sub id.ID) (int, error) {
 		return 0, nil
 	}
 
-	failing, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (id.ID, error) {
-		var member id.ID
-		return member, rows.Scan(&member)
-	}, `SELECT id FROM submission_files WHERE submission_id = ? AND role != 'archive' AND verdict IS NOT NULL`, sub)
+	failing, err := store.QueryAll(ctx, in.cfg.Store, scanID,
+		`SELECT id FROM submission_files WHERE submission_id = ? AND role != 'archive' AND verdict IS NOT NULL`, sub)
 	if err != nil {
 		return 0, fmt.Errorf("read failing members: %w", err)
 	}
@@ -205,10 +203,7 @@ func (in *Intake) cleanExtraction(ctx context.Context, sub id.ID) (int, error) {
 // cleanSubmission removes what the closed list takes of submission sub's
 // bytes, at once after its verdict rather than at the next sweep.
 func (in *Intake) cleanSubmission(ctx context.Context, sub id.ID) error {
-	uploads, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (id.ID, error) {
-		var file id.ID
-		return file, rows.Scan(&file)
-	}, `SELECT f.id FROM submission_files f JOIN submissions s ON s.id = f.submission_id
+	uploads, err := store.QueryAll(ctx, in.cfg.Store, scanID, `SELECT f.id FROM submission_files f JOIN submissions s ON s.id = f.submission_id
 		WHERE s.id = ? AND (s.container = 'files' OR f.role = 'archive')`, sub)
 	if err != nil {
 		return fmt.Errorf("read uploads: %w", err)

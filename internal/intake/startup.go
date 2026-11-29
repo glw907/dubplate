@@ -103,7 +103,7 @@ func (in *Intake) reconcile(ctx context.Context) (int, error) {
 			if missing[f.submission] == nil {
 				order = append(order, f.submission)
 			}
-			missing[f.submission] = append(missing[f.submission], strings.ToValidUTF8(string(f.path), "�"))
+			missing[f.submission] = append(missing[f.submission], validUTF8(string(f.path)))
 		case err != nil:
 			in.cfg.Log.Error("intake: reconcile could not read a staged file", "submission", f.submission.String(), "error", err)
 			unread[f.submission] = true
@@ -162,7 +162,7 @@ func (in *Intake) removeTorn(ctx context.Context) (int, error) {
 	removed := 0
 	for _, u := range list {
 		name := u.id.String()
-		data, err := in.root.ReadFile(path.Join("tus", name+".info"))
+		data, err := in.root.ReadFile(path.Join(tusDir, name+".info"))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

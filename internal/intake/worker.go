@@ -69,10 +69,8 @@ func (in *Intake) work(ctx context.Context) {
 
 // queue lists the checking submissions, longest waiting first.
 func (in *Intake) queue(ctx context.Context) ([]id.ID, error) {
-	return store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (id.ID, error) {
-		var sub id.ID
-		return sub, rows.Scan(&sub)
-	}, `SELECT id FROM submissions WHERE state = ? ORDER BY updated_at, id`, stateChecking)
+	return store.QueryAll(ctx, in.cfg.Store, scanID,
+		`SELECT id FROM submissions WHERE state = ? ORDER BY updated_at, id`, stateChecking)
 }
 
 // check runs the gate over checking submission sub and commits its
@@ -142,9 +140,18 @@ func extractDir(sub id.ID) string {
 	return path.Join("submissions", sub.String(), "x")
 }
 
+// tusDir is the tus store's directory under staging.
+const tusDir = "tus"
+
 // uploadName is a tus upload's data file under staging.
 func uploadName(file id.ID) string {
-	return path.Join("tus", file.String())
+	return path.Join(tusDir, file.String())
+}
+
+// scanID scans a row holding one id column.
+func scanID(rows *sql.Rows) (id.ID, error) {
+	var v id.ID
+	return v, rows.Scan(&v)
 }
 
 // checkingSubmission is a checking submission as its check reads it.
