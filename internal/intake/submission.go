@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/glw907/dubplate/internal/fsys"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/intake/gate"
@@ -30,17 +32,29 @@ const (
 	stateExpired         state = "expired"
 )
 
-// states is every state this pass emits, in journey order.
+// states is every state a submission can hold, in journey order.
 var states = []state{
 	stateUploading, stateChecking, stateCheckUnfinished, stateMatching,
 	stateAccepted, stateRejected, stateCancelled, stateExpired,
 }
 
-// terminal reports whether st ends a submission's journey: no
-// transition leaves it, and cleanup takes all its bytes.
+// terminalStates are the states that end a submission's journey: no
+// transition leaves one, and cleanup takes all its bytes.
+var terminalStates = []state{stateRejected, stateCancelled, stateExpired}
+
 func (st state) terminal() bool {
-	return st == stateRejected || st == stateCancelled || st == stateExpired
+	return slices.Contains(terminalStates, st)
 }
+
+// role is a file's part in its submission. The schema's CHECK closes
+// the set.
+type role string
+
+const (
+	roleAudio   role = "audio"
+	roleExtra   role = "extra"
+	roleArchive role = "archive"
+)
 
 // eventStalled is the one event kind that is not a state: a submission
 // past the stall threshold keeps its state, so recovery needs no extra
@@ -48,8 +62,19 @@ func (st state) terminal() bool {
 const eventStalled = "stalled"
 
 // openSubmission is the SQL test for a submission that still holds its
-// reservation: every state but the three terminal ones.
-const openSubmission = `state NOT IN ('rejected', 'cancelled', 'expired')`
+// reservation: every state but the terminal ones. It quotes the states
+// rather than binding them so a query can prefix a table alias.
+var openSubmission = "state NOT IN (" + sqlStates(terminalStates) + ")"
+
+// sqlStates renders sts as a list of SQL string literals. No state
+// holds a quote.
+func sqlStates(sts []state) string {
+	quoted := make([]string, len(sts))
+	for i, st := range sts {
+		quoted[i] = "'" + string(st) + "'"
+	}
+	return strings.Join(quoted, ", ")
+}
 
 var (
 	errNotFound   = errors.New("no such submission")
@@ -79,10 +104,9 @@ type submissions struct {
 }
 
 func newSubmissions(h *store.Handle, log *slog.Logger, staging string, now func() time.Time,
-	freeBytes func(dir string) (uint64, error),
 	earliestAdmin func(context.Context, *store.Tx) (identity.UserID, bool, error)) *submissions {
 	return &submissions{
-		store: h, log: log, staging: staging, now: now, freeBytes: freeBytes,
+		store: h, log: log, staging: staging, now: now, freeBytes: fsys.FreeBytes,
 		earliestAdmin: earliestAdmin, sync: syncPath, wake: make(chan struct{}, 1),
 	}
 }
@@ -106,59 +130,59 @@ func (s *submissions) poke() {
 	}
 }
 
-// newSubmission is a member's request to create a submission.
-type newSubmission struct {
+// submissionRequest is a member's request to create a submission.
+type submissionRequest struct {
 	manifest gate.Manifest
 	// sourceNote and storeURL are optional, and empty stores NULL. The
 	// [Service] has already refused a store URL that is not https.
 	sourceNote, storeURL string
 }
 
-// created is a new submission's id and its files' ids, which the member
-// uploads each file to.
-type created struct {
-	id    []byte
+// createdSubmission is a new submission's id and its files' ids, which
+// the member uploads each file to.
+type createdSubmission struct {
+	id    id.ID
 	files []createdFile
 }
 
 type createdFile struct {
-	id   []byte
+	id   id.ID
 	path string
 }
 
-// manifestRefusal is a create refused by its manifest, carrying every
+// manifestError is a create refused by its manifest, carrying every
 // reason found.
-type manifestRefusal struct {
+type manifestError struct {
 	rejects gate.Rejects
 }
 
-func (e *manifestRefusal) Error() string {
+func (e *manifestError) Error() string {
 	return fmt.Sprintf("manifest refused: %d submission reasons, %d files", len(e.rejects.Submission), len(e.rejects.Files))
 }
 
 // create checks a member's manifest, then the create limits, and writes
 // the submission with its reservation in one Update, so two creates can
 // never each pass a limit that together they exceed. The manifest's
-// reasons come back as a [*manifestRefusal], the first failing limit as
-// a [*limitRefusal], and a malformed manifest as the gate's error.
+// reasons come back as a [*manifestError], the first failing limit as a
+// [*limitError], and a malformed manifest as the gate's error.
 //
 // An album takes the main route and separate tracks the unlisted one.
 // Free space is read before the Update, the last thing create does
 // outside it, so no syscall runs under the write lock.
-func (s *submissions) create(ctx context.Context, uploader identity.UserID, n newSubmission, lim limits) (created, error) {
-	route := RouteDefault
+func (s *submissions) create(ctx context.Context, uploader identity.UserID, n submissionRequest, lim limits) (createdSubmission, error) {
+	route := routeDefault
 	if n.manifest.Unit == gate.UnitTrack {
-		route = RouteUnlisted
+		route = routeUnlisted
 	}
 	free := s.readFree()
-	var c created
+	var c createdSubmission
 	err := s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		coll, err := RouteCollection(ctx, tx, s.log, route, s.earliestAdmin)
+		coll, err := routeCollection(ctx, tx, s.log, route, s.earliestAdmin)
 		if err != nil {
 			return err
 		}
 		policy := lim.policy
-		if policy.Allowlist, err = effectiveAllowlist(ctx, tx, coll, policy.Allowlist); err != nil {
+		if policy.Allowlist, err = effectiveAllowlist(tx.QueryRow(ctx, collectionAllowlist, coll), policy.Allowlist); err != nil {
 			return err
 		}
 		refusal, err := gate.CheckManifest(n.manifest, policy)
@@ -166,7 +190,7 @@ func (s *submissions) create(ctx context.Context, uploader identity.UserID, n ne
 			return err
 		}
 		if len(refusal.Submission) > 0 || len(refusal.Files) > 0 {
-			return &manifestRefusal{rejects: refusal}
+			return &manifestError{rejects: refusal}
 		}
 
 		// A clean manifest's sizes are non-negative and sum within the
@@ -179,8 +203,7 @@ func (s *submissions) create(ctx context.Context, uploader identity.UserID, n ne
 			return err
 		}
 
-		minted := id.New()
-		c = created{id: minted[:]}
+		c = createdSubmission{id: id.New()}
 		_, err = tx.Exec(ctx, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state,
 			source, source_note, store_url, declared_bytes, reserved_bytes, created_at, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -190,8 +213,7 @@ func (s *submissions) create(ctx context.Context, uploader identity.UserID, n ne
 			return fmt.Errorf("write submission: %w", err)
 		}
 		for _, f := range n.manifest.Files {
-			fileID := id.New()
-			file := createdFile{id: fileID[:], path: f.Path}
+			file := createdFile{id: id.New(), path: f.Path}
 			_, err := tx.Exec(ctx, `INSERT INTO submission_files (id, submission_id, rel_path, size, role)
 				VALUES (?, ?, ?, ?, ?)`, file.id, c.id, []byte(f.Path), f.Size, roleOf(n.manifest.Container, f.Path))
 			if err != nil {
@@ -202,31 +224,31 @@ func (s *submissions) create(ctx context.Context, uploader identity.UserID, n ne
 		return appendEvent(ctx, tx, c.id, at, string(stateUploading), "")
 	})
 	if err != nil {
-		return created{}, err
+		return createdSubmission{}, err
 	}
 	return c, nil
 }
 
 // roleOf is a declared file's role, which the server derives from the
 // extension and never takes from a request.
-func roleOf(c gate.Container, path string) string {
+func roleOf(c gate.Container, path string) role {
 	switch {
 	case c == gate.ContainerZip:
-		return "archive"
+		return roleArchive
 	case gate.IsAudio(path):
-		return "audio"
+		return roleAudio
 	}
-	return "extra"
+	return roleExtra
 }
 
 // retry moves the uploader's check_unfinished submission back to
 // checking and pokes the worker.
-func (s *submissions) retry(ctx context.Context, uploader identity.UserID, id []byte) error {
+func (s *submissions) retry(ctx context.Context, uploader identity.UserID, sub id.ID) error {
 	err := s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		if err := owned(ctx, tx, uploader, id); err != nil {
+		if err := owned(ctx, tx, uploader, sub); err != nil {
 			return err
 		}
-		return move(ctx, tx, id, at, stateChecking, "", stateCheckUnfinished)
+		return move(ctx, tx, sub, at, stateChecking, "", stateCheckUnfinished)
 	})
 	if err != nil {
 		return err
@@ -237,28 +259,28 @@ func (s *submissions) retry(ctx context.Context, uploader identity.UserID, id []
 
 // cancel ends the uploader's submission while it uploads or waits on a
 // check that could not run.
-func (s *submissions) cancel(ctx context.Context, uploader identity.UserID, id []byte) error {
+func (s *submissions) cancel(ctx context.Context, uploader identity.UserID, sub id.ID) error {
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		if err := owned(ctx, tx, uploader, id); err != nil {
+		if err := owned(ctx, tx, uploader, sub); err != nil {
 			return err
 		}
-		return move(ctx, tx, id, at, stateCancelled, "", stateUploading, stateCheckUnfinished)
+		return move(ctx, tx, sub, at, stateCancelled, "", stateUploading, stateCheckUnfinished)
 	})
 }
 
-// expire ends a submission in one of from, recording reason: the
+// expire ends submission sub in one of from, recording reason: the
 // sweep's windows, or the startup pass finding its staged bytes gone.
-func (s *submissions) expire(ctx context.Context, id []byte, reason string, from ...state) error {
+func (s *submissions) expire(ctx context.Context, sub id.ID, reason string, from ...state) error {
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		return move(ctx, tx, id, at, stateExpired, reason, from...)
+		return move(ctx, tx, sub, at, stateExpired, reason, from...)
 	})
 }
 
-// owned returns errNotFound unless uploader uploaded submission id, so
+// owned returns errNotFound unless uploader uploaded submission sub, so
 // another member's id reads as an unknown one.
-func owned(ctx context.Context, tx *store.Tx, uploader identity.UserID, id []byte) error {
+func owned(ctx context.Context, tx *store.Tx, uploader identity.UserID, sub id.ID) error {
 	var n int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM submissions WHERE id = ? AND user_id = ?`, id, uploader).Scan(&n); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM submissions WHERE id = ? AND user_id = ?`, sub, uploader).Scan(&n); err != nil {
 		return fmt.Errorf("read submission owner: %w", err)
 	}
 	if n == 0 {
@@ -267,14 +289,14 @@ func owned(ctx context.Context, tx *store.Tx, uploader identity.UserID, id []byt
 	return nil
 }
 
-// move compare-and-sets submission id from one of from to to and appends
-// to's event at the next seq. It returns errNotFound for no such
-// submission and errWrongState for one in no state of from, and the
-// caller returns either, so its Update discards everything else it
+// move compare-and-sets submission sub from one of from to to and
+// appends to's event at the next seq. It returns errNotFound for no
+// such submission and errWrongState for one in no state of from, and
+// the caller returns either, so its Update discards everything else it
 // wrote.
-func move(ctx context.Context, tx *store.Tx, id []byte, at int64, to state, reason string, from ...state) error {
+func move(ctx context.Context, tx *store.Tx, sub id.ID, at int64, to state, reason string, from ...state) error {
 	var current state
-	err := tx.QueryRow(ctx, `SELECT state FROM submissions WHERE id = ?`, id).Scan(&current)
+	err := tx.QueryRow(ctx, `SELECT state FROM submissions WHERE id = ?`, sub).Scan(&current)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errNotFound
 	}
@@ -285,17 +307,17 @@ func move(ctx context.Context, tx *store.Tx, id []byte, at int64, to state, reas
 		return fmt.Errorf("%w: %s to %s", errWrongState, current, to)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE submissions SET state = ?, updated_at = ? WHERE id = ? AND state = ?`,
-		to, at, id, current); err != nil {
+		to, at, sub, current); err != nil {
 		return fmt.Errorf("move submission to %s: %w", to, err)
 	}
-	return appendEvent(ctx, tx, id, at, string(to), reason)
+	return appendEvent(ctx, tx, sub, at, string(to), reason)
 }
 
 // appendEvent writes an event for submission sub at the seq after its
 // latest. kind must be a state or the stalled event: the column carries
-// no CHECK, so a later rung adds a state without a table rebuild, and
-// this is where the vocabulary is closed.
-func appendEvent(ctx context.Context, tx *store.Tx, sub []byte, at int64, kind, reason string) error {
+// no CHECK, so a new state needs no table rebuild, and this is where
+// the vocabulary is closed.
+func appendEvent(ctx context.Context, tx *store.Tx, sub id.ID, at int64, kind, reason string) error {
 	if !slices.Contains(states, state(kind)) && kind != eventStalled {
 		return fmt.Errorf("event kind %q is outside the journey's vocabulary", kind)
 	}
@@ -306,6 +328,15 @@ func appendEvent(ctx context.Context, tx *store.Tx, sub []byte, at int64, kind, 
 		return fmt.Errorf("append %s event: %w", kind, err)
 	}
 	return nil
+}
+
+// nullID binds the zero id as NULL, which `id IS NOT ?` leaves every
+// row past.
+func nullID(v id.ID) any {
+	if v.IsZero() {
+		return nil
+	}
+	return v
 }
 
 // nullable stores an empty string as NULL.

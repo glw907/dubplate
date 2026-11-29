@@ -1,4 +1,4 @@
-package staging
+package volume
 
 import (
 	"errors"
@@ -6,17 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"golang.org/x/sys/unix"
 )
 
-func TestMntIDMaskIsStatxMntID(t *testing.T) {
-	if mntIDMask != unix.STATX_MNT_ID {
-		t.Fatalf("mntIDMask = %#x, want STATX_MNT_ID %#x", mntIDMask, unix.STATX_MNT_ID)
-	}
-}
-
-func TestReadSiblingDirectories(t *testing.T) {
+func TestStatSiblingDirectories(t *testing.T) {
 	root := t.TempDir()
 	stagingPath := filepath.Join(root, "staging")
 	libraryPath := filepath.Join(root, "library")
@@ -26,20 +18,20 @@ func TestReadSiblingDirectories(t *testing.T) {
 		}
 	}
 
-	staging, library := Read(stagingPath), Read(libraryPath)
+	staging, library := Stat(stagingPath), Stat(libraryPath)
 
-	if staging.Err != nil || library.Err != nil || staging.StatxErr != nil || library.StatxErr != nil {
-		t.Fatalf("Read errors: %v, %v, %v, %v", staging.Err, library.Err, staging.StatxErr, library.StatxErr)
+	if staging.Err != nil || library.Err != nil || staging.mountErr != nil || library.mountErr != nil {
+		t.Fatalf("Stat errors: %v, %v, %v, %v", staging.Err, library.Err, staging.mountErr, library.mountErr)
 	}
-	if staging.Mask&unix.STATX_MNT_ID == 0 || staging.MountID == 0 || staging.Dev == 0 {
-		t.Errorf("Read left the mount unset: %+v", staging)
+	if staging.mountID == 0 || staging.dev == 0 {
+		t.Errorf("Stat left the mount unset: %+v", staging)
 	}
 	if err := Check(staging, library); err != nil {
 		t.Errorf("Check over sibling directories = %v, want nil", err)
 	}
 }
 
-func TestReadResolvesSymlinksForNesting(t *testing.T) {
+func TestStatResolvesSymlinksForNesting(t *testing.T) {
 	root := t.TempDir()
 	stagingPath := filepath.Join(root, "staging")
 	if err := os.MkdirAll(filepath.Join(stagingPath, "inner"), 0o755); err != nil {
@@ -50,22 +42,22 @@ func TestReadResolvesSymlinksForNesting(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := Check(Read(stagingPath), Read(link)); err == nil {
+	if err := Check(Stat(stagingPath), Stat(link)); err == nil {
 		t.Fatal("Check = nil for a library root that is a symlink into staging")
 	}
 }
 
-func TestReadFailures(t *testing.T) {
+func TestStatFailures(t *testing.T) {
 	root := t.TempDir()
 	file := filepath.Join(root, "file")
 	if err := os.WriteFile(file, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := Read(filepath.Join(root, "absent")).Err; !errors.Is(err, fs.ErrNotExist) {
+	if err := Stat(filepath.Join(root, "absent")).Err; !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("absent path: Err = %v, want it to wrap fs.ErrNotExist", err)
 	}
-	if err := Read(file).Err; err == nil {
+	if err := Stat(file).Err; err == nil {
 		t.Error("a file: Err = nil, want a refusal")
 	}
 }

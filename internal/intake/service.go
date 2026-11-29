@@ -20,30 +20,12 @@ import (
 // maxStoreURL is the longest store URL a submission keeps, in bytes.
 const maxStoreURL = 2048
 
-// Limits are the intake settings one create runs under.
-type Limits struct {
-	Policy            gate.Policy
-	SessionsPerMember int
-	// GroupQuotaBytes is the group's cap; zero sets none.
-	GroupQuotaBytes int64
-	FreeSpaceFloor  int64
-}
-
-func (l Limits) limits() limits {
-	return limits{
-		policy:            l.Policy,
-		sessionsPerMember: l.SessionsPerMember,
-		groupQuotaBytes:   l.GroupQuotaBytes,
-		freeSpaceFloor:    l.FreeSpaceFloor,
-	}
-}
-
 // A Service is the member-facing submission operations over the store. It
 // implements [ops.Submissions], taking the caller only from the
 // actor. [Intake.Service] builds it over the intake's one writer.
 type Service struct {
 	subs   *submissions
-	limits settings.Reader[Limits]
+	limits settings.Reader[limits]
 }
 
 var _ ops.Submissions = (*Service)(nil)
@@ -70,16 +52,16 @@ func (s *Service) CreateSubmission(ctx context.Context, actor identity.Actor, re
 	for _, f := range req.Files {
 		m.Files = append(m.Files, gate.ManifestFile{Path: f.Path, Size: f.Size})
 	}
-	c, err := s.subs.create(ctx, actor.UserID(), newSubmission{
+	c, err := s.subs.create(ctx, actor.UserID(), submissionRequest{
 		manifest: m, sourceNote: req.SourceNote, storeURL: req.StoreURL,
-	}, lim.limits())
+	}, lim)
 	if err != nil {
 		return ops.CreateSubmissionResponse{}, createError(err)
 	}
 
-	resp := ops.CreateSubmissionResponse{SubmissionID: id.ID(c.id), Files: make([]ops.CreatedFile, 0, len(c.files))}
+	resp := ops.CreateSubmissionResponse{SubmissionID: c.id, Files: make([]ops.CreatedFile, 0, len(c.files))}
 	for _, f := range c.files {
-		resp.Files = append(resp.Files, ops.CreatedFile{Path: f.path, FileID: id.ID(f.id)})
+		resp.Files = append(resp.Files, ops.CreatedFile{Path: f.path, FileID: f.id})
 	}
 	return resp, nil
 }
@@ -98,8 +80,8 @@ func validStoreURL(raw string) bool {
 // manifest, its refusals with their reasons, a busy store, or the error
 // unchanged for a server fault.
 func createError(err error) error {
-	var manifest *manifestRefusal
-	var limit *limitRefusal
+	var manifest *manifestError
+	var limit *limitError
 	switch {
 	case errors.Is(err, gate.ErrMalformedManifest):
 		return ops.NewError(ops.CodeInvalidRequest, err.Error()).WithDetail(ops.DetailManifest)
@@ -111,7 +93,7 @@ func createError(err error) error {
 			rejects.Submission = []reject.Reason{}
 		}
 		for _, f := range manifest.rejects.Files {
-			rejects.Files = append(rejects.Files, ops.FileReason{Path: validUTF8(string(f.Path)), Reason: f.Reason})
+			rejects.Files = append(rejects.Files, ops.FileReason{Path: validUTF8(f.Path), Reason: f.Reason})
 		}
 		return ops.NewError(ops.CodeInvalidRequest, "the manifest was refused").WithRejects(rejects)
 	case errors.As(err, &limit):
@@ -177,11 +159,11 @@ func (s *Service) CancelSubmission(ctx context.Context, actor identity.Actor, re
 // act runs one of the uploader's actions on submission sub and answers
 // the submission as it stands afterwards.
 func (s *Service) act(ctx context.Context, uploader identity.UserID, sub id.ID,
-	action func(ctx context.Context, uploader identity.UserID, id []byte) error) (ops.GetSubmissionResponse, error) {
+	action func(ctx context.Context, uploader identity.UserID, sub id.ID) error) (ops.GetSubmissionResponse, error) {
 	if err := namesSubmission(sub); err != nil {
 		return ops.GetSubmissionResponse{}, err
 	}
-	if err := action(ctx, uploader, sub[:]); err != nil {
+	if err := action(ctx, uploader, sub); err != nil {
 		return ops.GetSubmissionResponse{}, actionError(err)
 	}
 	return s.status(ctx, uploader, sub)
@@ -217,7 +199,7 @@ func namesSubmission(sub id.ID) error {
 // reads as one that does not exist.
 func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.ID) (ops.GetSubmissionResponse, error) {
 	var out ops.GetSubmissionResponse
-	var coll []byte
+	var coll id.ID
 	var createdAt, updatedAt int64
 	err := s.subs.store.QueryRow(ctx, `SELECT state, verdict_unit, container, source, collection_id, created_at, updated_at
 		FROM submissions WHERE id = ? AND user_id = ?`, sub, uploader).
@@ -317,7 +299,7 @@ type storedWarning struct {
 // allowlist, read the first time one is rendered.
 type reasonReader struct {
 	svc        *Service
-	collection []byte
+	collection id.ID
 	allowlist  []string
 }
 
@@ -336,12 +318,10 @@ func (r *reasonReader) read(ctx context.Context, code string) (reject.Reason, er
 		if err != nil {
 			return reject.Reason{}, fmt.Errorf("read intake limits: %w", err)
 		}
-		var own sql.NullString
-		if err := r.svc.subs.store.QueryRow(ctx, `SELECT admission_format_allowlist FROM collections WHERE id = ?`,
-			r.collection).Scan(&own); err != nil {
-			return reject.Reason{}, fmt.Errorf("read collection allowlist: %w", err)
+		r.allowlist, err = effectiveAllowlist(r.svc.subs.store.QueryRow(ctx, collectionAllowlist, r.collection), lim.policy.Allowlist)
+		if err != nil {
+			return reject.Reason{}, err
 		}
-		r.allowlist = narrow(own, lim.Policy.Allowlist)
 	}
 	return reject.BadExtensionFor(r.allowlist), nil
 }

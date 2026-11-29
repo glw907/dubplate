@@ -62,7 +62,7 @@ func TestIDPinTusPath(t *testing.T) {
 		{"all zeros", pinZeros},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			req := patchRequest(m, nil, 0, []byte("zz"))
+			req := patchRequest(m, id.ID{}, 0, []byte("zz"))
 			req.path = tusPrefix + "/tus/" + tt.id
 			reply := f.do(t, req)
 			assertRefusal(t, "PATCH "+tt.id, reply, http.StatusNotFound, "ERR_UPLOAD_NOT_FOUND")

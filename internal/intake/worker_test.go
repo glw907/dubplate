@@ -106,13 +106,13 @@ func TestCheckFaultsAreNotVerdicts(t *testing.T) {
 		// fault breaks the fixture before the check, or, for a fault
 		// during decode, while it stands paused after extraction; clear
 		// undoes it.
-		fault, clear func(t *testing.T, f *intakeFixture, c created)
+		fault, clear func(t *testing.T, f *intakeFixture, c createdSubmission)
 		duringDecode bool
 	}
 	cases := []faultCase{
 		{
 			name: "a staged path replaced by a directory",
-			fault: func(t *testing.T, f *intakeFixture, c created) {
+			fault: func(t *testing.T, f *intakeFixture, c createdSubmission) {
 				name := f.path(tusOf(c.files[1].id))
 				if err := os.Remove(name); err != nil {
 					t.Fatal(err)
@@ -121,7 +121,7 @@ func TestCheckFaultsAreNotVerdicts(t *testing.T) {
 					t.Fatal(err)
 				}
 			},
-			clear: func(t *testing.T, f *intakeFixture, c created) {
+			clear: func(t *testing.T, f *intakeFixture, c createdSubmission) {
 				if err := os.Remove(f.path(tusOf(c.files[1].id))); err != nil {
 					t.Fatal(err)
 				}
@@ -130,7 +130,7 @@ func TestCheckFaultsAreNotVerdicts(t *testing.T) {
 		},
 		{
 			name: "a staged file made unreadable",
-			fault: func(t *testing.T, f *intakeFixture, c created) {
+			fault: func(t *testing.T, f *intakeFixture, c createdSubmission) {
 				if os.Geteuid() == 0 {
 					t.Skip("uid 0 reads a file whatever its mode, so chmod cannot fault the read")
 				}
@@ -138,7 +138,7 @@ func TestCheckFaultsAreNotVerdicts(t *testing.T) {
 					t.Fatal(err)
 				}
 			},
-			clear: func(t *testing.T, f *intakeFixture, c created) {
+			clear: func(t *testing.T, f *intakeFixture, c createdSubmission) {
 				if err := os.Chmod(f.path(tusOf(c.files[0].id)), 0o640); err != nil {
 					t.Fatal(err)
 				}
@@ -147,10 +147,10 @@ func TestCheckFaultsAreNotVerdicts(t *testing.T) {
 		{
 			name: "a free-space read failing at extraction",
 			zip:  true,
-			fault: func(_ *testing.T, f *intakeFixture, _ created) {
+			fault: func(_ *testing.T, f *intakeFixture, _ createdSubmission) {
 				f.s.freeBytes = func(string) (uint64, error) { return 0, errors.New("statfs: input/output error") }
 			},
-			clear: func(_ *testing.T, f *intakeFixture, _ created) {
+			clear: func(_ *testing.T, f *intakeFixture, _ createdSubmission) {
 				f.s.freeBytes = func(string) (uint64, error) { return plentyFree, nil }
 			},
 		},
@@ -158,7 +158,7 @@ func TestCheckFaultsAreNotVerdicts(t *testing.T) {
 			name:         "an extracted member that cannot be read during decode",
 			zip:          true,
 			duringDecode: true,
-			fault: func(t *testing.T, f *intakeFixture, c created) {
+			fault: func(t *testing.T, f *intakeFixture, c createdSubmission) {
 				second := xOf(c.id, extractedAs(t, f, c, twoTrackAlbum(t)[1]))
 				if err := os.Remove(f.path(second)); err != nil {
 					t.Fatal(err)
@@ -167,7 +167,7 @@ func TestCheckFaultsAreNotVerdicts(t *testing.T) {
 					t.Fatal(err)
 				}
 			},
-			clear: func(*testing.T, *intakeFixture, created) {},
+			clear: func(*testing.T, *intakeFixture, createdSubmission) {},
 		},
 	}
 	for _, tc := range cases {
@@ -175,7 +175,7 @@ func TestCheckFaultsAreNotVerdicts(t *testing.T) {
 			f := newIntakeFixture(t)
 			m := member(t, f.h)
 			tracks := twoTrackAlbum(t)
-			var c created
+			var c createdSubmission
 			var archive []byte
 			if tc.zip {
 				archive = twoTrackZIP(t)
@@ -186,7 +186,7 @@ func TestCheckFaultsAreNotVerdicts(t *testing.T) {
 			reserved := reservedBytes(t, f.h, c.id)
 
 			if tc.duringDecode {
-				xDir := "submissions/" + hex.EncodeToString(c.id) + "/x"
+				xDir := "submissions/" + hex.EncodeToString(c.id[:]) + "/x"
 				ctx := newPauseWhen(func() bool { return f.entries(t, xDir) == 2 })
 				done := make(chan struct{})
 				go func() { defer close(done); f.in.check(ctx, c.id) }()
@@ -212,7 +212,7 @@ func TestCheckFaultsAreNotVerdicts(t *testing.T) {
 				if !bytes.Equal(f.read(t, tusOf(c.files[0].id)), archive) {
 					t.Error("the archive is not kept whole")
 				}
-				if f.exists(t, "submissions/"+hex.EncodeToString(c.id)+"/x") {
+				if f.exists(t, "submissions/"+hex.EncodeToString(c.id[:])+"/x") {
 					t.Error("x/ outlived a check that could not run")
 				}
 				if got := membersOf(t, f.h, c.id); len(got) != 0 {
@@ -240,9 +240,9 @@ func TestCheckFaultsAreNotVerdicts(t *testing.T) {
 
 // extractedAs is the server-minted id the member holding track's bytes
 // extracted to in c's x/.
-func extractedAs(t *testing.T, f *intakeFixture, c created, track []byte) []byte {
+func extractedAs(t *testing.T, f *intakeFixture, c createdSubmission, track []byte) id.ID {
 	t.Helper()
-	dir := "submissions/" + hex.EncodeToString(c.id) + "/x"
+	dir := "submissions/" + hex.EncodeToString(c.id[:]) + "/x"
 	list, err := os.ReadDir(f.path(dir))
 	if err != nil {
 		t.Fatal(err)
@@ -253,11 +253,11 @@ func extractedAs(t *testing.T, f *intakeFixture, c created, track []byte) []byte
 			t.Fatalf("x/ holds %q, not a minted id", e.Name())
 		}
 		if bytes.Equal(f.read(t, dir+"/"+e.Name()), track) {
-			return minted[:]
+			return minted
 		}
 	}
 	t.Fatal("no extracted member holds the track")
-	return nil
+	return id.ID{}
 }
 
 // extractedTotal is the two-track album's members' size: the reservation
@@ -277,7 +277,7 @@ func extractedTotal(t *testing.T) int64 {
 func TestCancellationCommitsNothing(t *testing.T) {
 	for _, container := range []string{"files", "zip"} {
 		t.Run(container, func(t *testing.T) {
-			stage := func(t *testing.T) (*intakeFixture, created, [][]byte) {
+			stage := func(t *testing.T) (*intakeFixture, createdSubmission, [][]byte) {
 				f := newIntakeFixture(t)
 				m := member(t, f.h)
 				if container == "zip" {
@@ -382,9 +382,9 @@ func TestCheckRejectsAnArchiveItCannotOpen(t *testing.T) {
 // checking submissions bring each to exactly one verdict.
 func TestWorkersCheckEveryQueuedSubmission(t *testing.T) {
 	f := newIntakeFixture(t)
-	f.in.cfg.CheckWorkers = 4
+	f.in.cfg.Settings.checkWorkers = 4
 	m := member(t, f.h)
-	var ids [][]byte
+	var ids []id.ID
 	for range 6 {
 		tracks := twoTrackAlbum(t)
 		ids = append(ids, f.checkingWith(t, m, albumOf(tracks...), tracks...).id)

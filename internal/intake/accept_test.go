@@ -18,7 +18,7 @@ import (
 func key(n int, b byte) []byte { return bytes.Repeat([]byte{b}, n) }
 
 // lastReason is the reason on a submission's latest event.
-func lastReason(t *testing.T, h *store.Handle, id []byte) string {
+func lastReason(t *testing.T, h *store.Handle, id id.ID) string {
 	t.Helper()
 	var reason *string
 	if err := h.QueryRow(deadline(t), `SELECT reason FROM submission_events WHERE submission_id = ?
@@ -33,7 +33,7 @@ func lastReason(t *testing.T, h *store.Handle, id []byte) string {
 
 // fileVerdicts maps each of a submission's file paths to its stored
 // verdict, "" for a pass.
-func fileVerdicts(t *testing.T, h *store.Handle, id []byte) map[string]string {
+func fileVerdicts(t *testing.T, h *store.Handle, id id.ID) map[string]string {
 	t.Helper()
 	rows, err := h.Query(deadline(t), `SELECT rel_path, coalesce(verdict, '') FROM submission_files WHERE submission_id = ?`, id)
 	if err != nil {
@@ -57,7 +57,7 @@ func fileVerdicts(t *testing.T, h *store.Handle, id []byte) map[string]string {
 
 // checkedAlbum creates an album for m, receives it, and returns its
 // passing verdict to state to carrying albumKey.
-func checkedAlbum(t *testing.T, s *submissions, m identity.UserID, to state, albumKey []byte) (created, verdict) {
+func checkedAlbum(t *testing.T, s *submissions, m identity.UserID, to state, albumKey []byte) (createdSubmission, verdict) {
 	t.Helper()
 	c := mustCreate(t, s, m, album(10, 20), testLimits())
 	receiveAll(t, s, c)
@@ -106,7 +106,7 @@ func TestAcceptRefusesADuplicateAlbum(t *testing.T) {
 	// write because the album's unlisted route lands with intake-2.
 	unlisted, v := checkedAlbum(t, s, m, stateAccepted, k)
 	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
-		coll, err := RouteCollection(ctx, tx, s.log, RouteUnlisted, testEarliestAdmin)
+		coll, err := routeCollection(ctx, tx, s.log, routeUnlisted, testEarliestAdmin)
 		if err != nil {
 			return err
 		}
@@ -128,7 +128,7 @@ func TestAcceptRefusesADuplicateAlbum(t *testing.T) {
 // tracksVerdict creates separate tracks of sizes for m, receives them,
 // and returns an accepted verdict whose file i carries audio key keys[i]
 // and verdict codes[i].
-func tracksVerdict(t *testing.T, s *submissions, m identity.UserID, keys [][]byte, codes []reject.Code, sizes ...int64) (created, verdict) {
+func tracksVerdict(t *testing.T, s *submissions, m identity.UserID, keys [][]byte, codes []reject.Code, sizes ...int64) (createdSubmission, verdict) {
 	t.Helper()
 	c := mustCreate(t, s, m, tracks(sizes...), testLimits())
 	receiveAll(t, s, c)
@@ -205,15 +205,15 @@ func TestVerdictWritesMembersAndOnlyLowersTheReservation(t *testing.T) {
 		to:       stateMatching,
 		albumKey: key(32, 7),
 		members: []memberVerdict{
-			{id: audioID[:], path: []byte("CD1/01 \xff.flac"), size: 25, result: gate.FileResult{
+			{id: audioID, path: "CD1/01 \xff.flac", size: 25, result: gate.FileResult{
 				SampleRate: 44100, BitsPerSample: 16, Channels: 2, Samples: 441000,
 				AudioKey: key(16, 9), FileHash: key(32, 8), Disc: 1, Track: 1,
 			}},
-			{id: extraID[:], path: []byte("scan.jpg"), size: 5},
+			{id: extraID, path: "scan.jpg", size: 5},
 		},
 		warnings: []gate.FileReason{
 			{Reason: reject.Of(reject.NoCoverArt)},
-			{Path: []byte("notes.txt"), Reason: reject.Of(reject.ExtrasDropped)},
+			{Path: "notes.txt", Reason: reject.Of(reject.ExtrasDropped)},
 		},
 	}
 	if err := s.commitVerdict(deadline(t), c.id, v); err != nil {

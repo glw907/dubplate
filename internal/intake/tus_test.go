@@ -18,6 +18,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/store"
@@ -115,11 +116,11 @@ func newTusFixture(t *testing.T) *tusFixture {
 	faults := &tusFaults{free: plentyFree, floor: 1 << 30}
 	s.freeBytes = faults.freeBytes
 	s.sync = faults.syncPath
+	f.in.cfg.Settings.floor = faults.readFloor
 	mount, err := f.in.TusMount(TusConfig{
 		Prefix:    tusPrefix,
 		PublicURL: tusPublicURL,
 		Verify:    testVerifier,
-		Floor:     faults.readFloor,
 		TusLog:    io.Discard,
 	})
 	if err != nil {
@@ -179,8 +180,8 @@ func (f *tusFixture) do(t *testing.T, req tusRequest) tusReply {
 }
 
 // uploadPath is a file's tus URL path under the shell's prefix.
-func uploadPath(file []byte) string {
-	return tusPrefix + "/tus/" + hex.EncodeToString(file)
+func uploadPath(file id.ID) string {
+	return tusPrefix + "/tus/" + hex.EncodeToString(file[:])
 }
 
 // metadata is an Upload-Metadata header naming each key's value, base64
@@ -195,18 +196,18 @@ func metadata(pairs ...string) string {
 
 // createRequest is the tus creation for file of submission c declaring
 // length bytes, with extra headers merged over the protocol's own.
-func createRequest(m identity.UserID, c created, file int, length int64, extra map[string]string) tusRequest {
+func createRequest(m identity.UserID, c createdSubmission, file int, length int64, extra map[string]string) tusRequest {
 	header := map[string]string{
 		"Tus-Resumable":   "1.0.0",
 		"Upload-Length":   strconv.FormatInt(length, 10),
-		"Upload-Metadata": metadata("submission", hex.EncodeToString(c.id), "file", hex.EncodeToString(c.files[file].id)),
+		"Upload-Metadata": metadata("submission", hex.EncodeToString(c.id[:]), "file", hex.EncodeToString(c.files[file].id[:])),
 	}
 	maps.Copy(header, extra)
 	return tusRequest{method: http.MethodPost, path: tusPrefix + "/tus/", member: &m, header: header}
 }
 
 // patchRequest appends body to file at offset.
-func patchRequest(m identity.UserID, file []byte, offset int64, body []byte) tusRequest {
+func patchRequest(m identity.UserID, file id.ID, offset int64, body []byte) tusRequest {
 	return tusRequest{method: http.MethodPatch, path: uploadPath(file), member: &m, body: body, header: map[string]string{
 		"Tus-Resumable": "1.0.0",
 		"Upload-Offset": strconv.FormatInt(offset, 10),
@@ -228,7 +229,7 @@ func mustStatus(t *testing.T, what string, reply tusReply, want int) {
 
 // startUpload creates c's first file for m and appends sent, the file's
 // first bytes, so the upload holds them.
-func (f *tusFixture) startUpload(t *testing.T, m identity.UserID, c created, size int64, sent []byte) {
+func (f *tusFixture) startUpload(t *testing.T, m identity.UserID, c createdSubmission, size int64, sent []byte) {
 	t.Helper()
 	mustStatus(t, "create", f.do(t, createRequest(m, c, 0, size, nil)), http.StatusCreated)
 	if len(sent) > 0 {
@@ -237,9 +238,9 @@ func (f *tusFixture) startUpload(t *testing.T, m identity.UserID, c created, siz
 }
 
 // tusFile is the bytes tusd holds for file, or nil when it holds none.
-func (f *tusFixture) tusFile(t *testing.T, file []byte) []byte {
+func (f *tusFixture) tusFile(t *testing.T, file id.ID) []byte {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(f.s.staging, "tus", hex.EncodeToString(file)))
+	b, err := os.ReadFile(filepath.Join(f.s.staging, "tus", hex.EncodeToString(file[:])))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -249,9 +250,9 @@ func (f *tusFixture) tusFile(t *testing.T, file []byte) []byte {
 	return b
 }
 
-func (f *tusFixture) infoExists(t *testing.T, file []byte) bool {
+func (f *tusFixture) infoExists(t *testing.T, file id.ID) bool {
 	t.Helper()
-	_, err := os.Stat(filepath.Join(f.s.staging, "tus", hex.EncodeToString(file)+".info"))
+	_, err := os.Stat(filepath.Join(f.s.staging, "tus", hex.EncodeToString(file[:])+".info"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
@@ -270,7 +271,7 @@ func TestTusMountIsConfiguredClosed(t *testing.T) {
 
 	created := f.do(t, createRequest(m, c, 0, 5, origin))
 	mustStatus(t, "create", created, http.StatusCreated)
-	if got, want := created.header.Get("Location"), tusPublicURL+tusPrefix+"/tus/"+hex.EncodeToString(c.files[0].id); got != want {
+	if got, want := created.header.Get("Location"), tusPublicURL+tusPrefix+"/tus/"+hex.EncodeToString(c.files[0].id[:]); got != want {
 		t.Errorf("Location = %q, want %q", got, want)
 	}
 	mustStatus(t, "patch", f.do(t, patchRequest(m, c.files[0].id, 0, []byte("abc"))), http.StatusNoContent)
@@ -333,11 +334,11 @@ func TestTusCreateKeepsNoClientMetadata(t *testing.T) {
 	c := mustCreate(t, f.s, m, album(4, 6), testLimits())
 
 	forged := createRequest(m, c, 0, 4, map[string]string{"Upload-Metadata": metadata(
-		"submission", hex.EncodeToString(c.id), "file", hex.EncodeToString(c.files[0].id),
+		"submission", hex.EncodeToString(c.id[:]), "file", hex.EncodeToString(c.files[0].id[:]),
 		"uploader", hex.EncodeToString(other[:]), "filename", "../../escape.flac")})
 	mustStatus(t, "create with extra metadata", f.do(t, forged), http.StatusCreated)
 
-	raw, err := os.ReadFile(filepath.Join(f.s.staging, "tus", hex.EncodeToString(c.files[0].id)+".info"))
+	raw, err := os.ReadFile(filepath.Join(f.s.staging, "tus", hex.EncodeToString(c.files[0].id[:])+".info"))
 	if err != nil {
 		t.Fatalf("read .info: %v", err)
 	}
@@ -345,8 +346,8 @@ func TestTusCreateKeepsNoClientMetadata(t *testing.T) {
 	if err := json.Unmarshal(raw, &info); err != nil {
 		t.Fatalf("parse .info: %v", err)
 	}
-	if info.ID != hex.EncodeToString(c.files[0].id) || info.Size != 4 {
-		t.Errorf(".info id %q size %d, want the file id %x and size 4", info.ID, info.Size, c.files[0].id)
+	if info.ID != hex.EncodeToString(c.files[0].id[:]) || info.Size != 4 {
+		t.Errorf(".info id %q size %d, want the file id %x and size 4", info.ID, info.Size, c.files[0].id[:])
 	}
 	if len(info.MetaData) != 0 {
 		t.Errorf(".info keeps client metadata %v, want none", info.MetaData)
@@ -443,8 +444,7 @@ func TestTusMountRefusesAPublicURLWithoutSchemeAndHost(t *testing.T) {
 	f := newIntakeFixture(t)
 	for _, publicURL := range []string{"//localhost:8080", "music.example", "", "https://"} {
 		_, err := f.in.TusMount(TusConfig{
-			Prefix: tusPrefix, PublicURL: publicURL, Verify: testVerifier,
-			Floor: func(context.Context) (int64, error) { return 0, nil }, TusLog: io.Discard,
+			Prefix: tusPrefix, PublicURL: publicURL, Verify: testVerifier, TusLog: io.Discard,
 		})
 		if err == nil {
 			t.Errorf("TusMount(%q) built a mount, want a refusal", publicURL)

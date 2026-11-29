@@ -19,14 +19,6 @@ import (
 	expslog "golang.org/x/exp/slog"
 )
 
-// maxUploadBytes is DUBPLATE_INTAKE_MAX_ALBUM_BYTES's ceiling, which
-// bounds tusd's MaxSize. The live cap is the wrong bound: tusd's
-// configuration is built once, the cap applies at the next create, and
-// a fixed live value would answer 413 to a file a raised cap admitted.
-// The create callback holds each upload to the size its create
-// declared, which the live cap bounded then.
-const maxUploadBytes = 17179869184
-
 // TusConfig is what the tus mount needs from the binary's wiring.
 type TusConfig struct {
 	// Prefix is the shell's owned prefix, with a leading separator and
@@ -37,15 +29,13 @@ type TusConfig struct {
 	PublicURL string
 	// Verify admits a request's member.
 	Verify Verifier
-	// Floor reads DUBPLATE_INTAKE_FREE_SPACE_FLOOR in force, in bytes.
-	Floor settings.Reader[int64]
 	// TusLog receives tusd's own warnings and errors as JSON: its
 	// logger is golang.org/x/exp/slog's, a type log/slog cannot fill.
 	TusLog io.Writer
 }
 
-// tusMount authorizes every request before tusd sees it (tuswrap.go)
-// and holds tusd's two callbacks, which check a creation against the
+// tusMount authorizes every request before tusd sees it and holds
+// tusd's two callbacks, which check a creation against the
 // store and run receipt when an upload finishes.
 type tusMount struct {
 	subs   *submissions
@@ -66,11 +56,11 @@ type tusMount struct {
 // tusd builds a Location from the base path alone only when the base
 // path carries a scheme, and otherwise from the request's Host, so a
 // public URL without a scheme and a host is refused.
-func newTusMount(s *submissions, locker *memorylocker.MemoryLocker, cfg TusConfig) (http.Handler, error) {
+func newTusMount(s *submissions, locker *memorylocker.MemoryLocker, floor settings.Reader[int64], cfg TusConfig) (http.Handler, error) {
 	if u, err := url.Parse(cfg.PublicURL); err != nil || u.Scheme == "" || u.Host == "" {
 		return nil, fmt.Errorf("tus mount: public URL %q needs a scheme and a host, or every Location would follow the request's Host", cfg.PublicURL)
 	}
-	files := filestore.New(filepath.Join(s.staging, "tus"))
+	files := filestore.New(filepath.Join(s.staging, tusDir))
 	files.DirModePerm, files.FileModePerm = 0o750, 0o640
 	composer := handler.NewStoreComposer()
 	composer.UseCore(files)
@@ -80,12 +70,17 @@ func newTusMount(s *submissions, locker *memorylocker.MemoryLocker, cfg TusConfi
 		subs:   s,
 		base:   cfg.Prefix + "/tus",
 		verify: cfg.Verify,
-		floor:  cfg.Floor,
+		floor:  floor,
 		files:  files,
 	}
 	tusd, err := handler.NewHandler(handler.Config{
-		StoreComposer:             composer,
-		MaxSize:                   maxUploadBytes,
+		StoreComposer: composer,
+		// The setting's ceiling, not its live value: tusd's configuration
+		// is built once and the cap applies at the next create, so a
+		// fixed live value would answer 413 to a file a raised cap
+		// admitted. checkCreate holds each upload to the size its create
+		// declared, which the live cap bounded then.
+		MaxSize:                   maxAlbumBytesCeiling,
 		BasePath:                  strings.TrimSuffix(cfg.PublicURL, "/") + m.base + "/",
 		DisableDownload:           true,
 		DisableTermination:        true,
@@ -151,7 +146,7 @@ func (m *tusMount) checkCreate(hook handler.HookEvent) (handler.HTTPResponse, ha
 func (m *tusMount) receive(hook handler.HookEvent) (handler.HTTPResponse, error) {
 	file, err := id.Parse(hook.Upload.ID)
 	if err == nil {
-		err = m.subs.receive(hook.Context, file[:])
+		err = m.subs.receive(hook.Context, file)
 	}
 	switch {
 	case errors.Is(err, errWrongState):

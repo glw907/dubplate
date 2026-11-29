@@ -76,15 +76,15 @@ func insertUser(t *testing.T, h *store.Handle, u userSpec) []byte {
 	return uid[:]
 }
 
-// routeCollectionOnce runs RouteCollection in its own Update.
-func routeCollectionOnce(t *testing.T, h *store.Handle, log *slog.Logger, route Route) (id []byte, err error) {
+// routeCollectionOnce runs routeCollection in its own Update.
+func routeCollectionOnce(t *testing.T, h *store.Handle, log *slog.Logger, route intakeRoute) (coll id.ID, err error) {
 	t.Helper()
 	err = h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		id, err = RouteCollection(ctx, tx, log, route, testEarliestAdmin)
+		coll, err = routeCollection(ctx, tx, log, route, testEarliestAdmin)
 		return err
 	})
-	return id, err
+	return coll, err
 }
 
 type collectionRow struct {
@@ -92,14 +92,14 @@ type collectionRow struct {
 	owner, root                             []byte
 }
 
-func readCollection(t *testing.T, h *store.Handle, id []byte) collectionRow {
+func readCollection(t *testing.T, h *store.Handle, coll id.ID) collectionRow {
 	t.Helper()
 	var c collectionRow
 	err := h.QueryRow(deadline(t),
-		`SELECT name, user_id, root_path, visibility, writer, layout_template, intake_route FROM collections WHERE id = ?`, id).
+		`SELECT name, user_id, root_path, visibility, writer, layout_template, intake_route FROM collections WHERE id = ?`, coll).
 		Scan(&c.name, &c.owner, &c.root, &c.visibility, &c.writer, &c.layout, &c.route)
 	if err != nil {
-		t.Fatalf("read collection %x: %v", id, err)
+		t.Fatalf("read collection %x: %v", coll[:], err)
 	}
 	return c
 }
@@ -125,7 +125,7 @@ func TestRouteCollection(t *testing.T) {
 	late := insertUser(t, h, userSpec{admin: true, createdAt: 300})
 	early := insertUser(t, h, userSpec{admin: true, createdAt: 200})
 
-	libraryID, err := routeCollectionOnce(t, h, log, RouteDefault)
+	libraryID, err := routeCollectionOnce(t, h, log, routeDefault)
 	if err != nil {
 		t.Fatalf("first default: %v", err)
 	}
@@ -139,22 +139,22 @@ func TestRouteCollection(t *testing.T) {
 	if lib.writer != "server" || lib.visibility != "group" || lib.layout != "" {
 		t.Errorf("writer %q, visibility %q, layout %q; want server, group, empty", lib.writer, lib.visibility, lib.layout)
 	}
-	if want := hex.EncodeToString(libraryID); string(lib.root) != want {
+	if want := hex.EncodeToString(libraryID[:]); string(lib.root) != want {
 		t.Errorf("root = %q, want the lowercase hex of the id %q", lib.root, want)
 	}
 
-	again, err := routeCollectionOnce(t, h, log, RouteDefault)
+	again, err := routeCollectionOnce(t, h, log, routeDefault)
 	if err != nil {
 		t.Fatalf("second default: %v", err)
 	}
-	if !bytes.Equal(again, libraryID) {
-		t.Errorf("second call returned %x, want the existing %x", again, libraryID)
+	if again != libraryID {
+		t.Errorf("second call returned %x, want the existing %x", again[:], libraryID[:])
 	}
 	if n := countRoute(t, h, "default"); n != 1 {
 		t.Errorf("%d default collections, want 1", n)
 	}
 
-	unlistedID, err := routeCollectionOnce(t, h, log, RouteUnlisted)
+	unlistedID, err := routeCollectionOnce(t, h, log, routeUnlisted)
 	if err != nil {
 		t.Fatalf("unlisted: %v", err)
 	}
@@ -165,7 +165,7 @@ func TestRouteCollection(t *testing.T) {
 	if un.writer != "server" || un.visibility != "group" {
 		t.Errorf("unlisted writer %q, visibility %q; want server, group", un.writer, un.visibility)
 	}
-	if bytes.Equal(unlistedID, libraryID) {
+	if unlistedID == libraryID {
 		t.Error("the unlisted route returned the default collection")
 	}
 	if n := countRoute(t, h, "unlisted"); n != 1 {
@@ -183,7 +183,7 @@ func TestRouteCollectionWithNoLiveAdmin(t *testing.T) {
 	insertUser(t, h, userSpec{admin: true, tombstoned: true, createdAt: 100})
 	insertUser(t, h, userSpec{admin: false, createdAt: 200})
 
-	_, err := routeCollectionOnce(t, h, log, RouteDefault)
+	_, err := routeCollectionOnce(t, h, log, routeDefault)
 	var oe *ops.Error
 	if !errors.As(err, &oe) || oe.Code != ops.CodeInternal {
 		t.Fatalf("error = %v, want an ops internal error", err)
@@ -267,7 +267,7 @@ func TestRelPathRefusals(t *testing.T) {
 			h := openTestStore(t)
 			sub := seedSubmission(t, h, "uploading", []string{"uploading"}, []int{0})
 
-			if got := gate.ValidPath([]byte(tt.path)); got != tt.wantValid {
+			if got := gate.ValidPath(tt.path); got != tt.wantValid {
 				t.Errorf("ValidPath = %t, want %t", got, tt.wantValid)
 			}
 			err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {

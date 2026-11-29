@@ -58,17 +58,6 @@ linters:
         linters:
           - forbidigo
         text: time\.
-      # Functions over the complexity bar when the check was adopted.
-      # This list only shrinks: a function leaves it when it is
-      # refactored, and no new function joins it.
-      - path: ^internal/intake/accept\.go$
-        linters:
-          - gocognit
-        text: func `\(\*submissions\)\.commitVerdict`
-      - path: ^internal/intake/gate/zip\.go$
-        linters:
-          - gocognit
-        text: func `walkZIP`
 
 formatters:
   enable:

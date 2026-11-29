@@ -20,20 +20,13 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// testServiceLimits are the limits testLimits holds, as the seam's
-// settings reader returns them.
-func testServiceLimits() Limits {
-	l := testLimits()
-	return Limits{Policy: l.policy, SessionsPerMember: l.sessionsPerMember}
-}
-
 // newTestService returns a store with one live admin and a seam over the
 // test submissions writer, so its clock is fixed and its free-space
 // read answers plentyFree.
 func newTestService(t *testing.T) (*store.Handle, *Service) {
 	t.Helper()
 	h, s := newTestSubmissions(t)
-	return h, &Service{subs: s, limits: func(context.Context) (Limits, error) { return testServiceLimits(), nil }}
+	return h, &Service{subs: s, limits: func(context.Context) (limits, error) { return testLimits(), nil }}
 }
 
 // actorOf is the network actor a verified session for uploader builds.
@@ -319,9 +312,9 @@ func TestServiceCreateLimitRefusals(t *testing.T) {
 			ops.CodeConflict, reject.OverQuota},
 		{"no space", func(_ *testing.T, _ *store.Handle, s *Service, _ identity.UserID) {
 			s.subs.freeBytes = func(string) (uint64, error) { return 10, nil }
-			s.limits = func(context.Context) (Limits, error) {
-				l := testServiceLimits()
-				l.FreeSpaceFloor = 1000
+			s.limits = func(context.Context) (limits, error) {
+				l := testLimits()
+				l.freeSpaceFloor = 1000
 				return l, nil
 			}
 		}, ops.CodeConflict, reject.NoSpace},
@@ -358,7 +351,7 @@ func TestServiceCreateLimitRefusals(t *testing.T) {
 func TestServiceLimitsFailureIsNotAVerdict(t *testing.T) {
 	h, seam := newTestService(t)
 	uploader := member(t, h)
-	seam.limits = func(context.Context) (Limits, error) { return Limits{}, errors.New("setting unreadable") }
+	seam.limits = func(context.Context) (limits, error) { return limits{}, errors.New("setting unreadable") }
 
 	_, err := seam.CreateSubmission(deadline(t), actorOf(uploader), albumRequest(1))
 
@@ -426,7 +419,7 @@ func TestServiceAnotherMembersIdIsAnUnknownId(t *testing.T) {
 		})
 	}
 
-	if got := stateOf(t, h, bosID[:]); got != "uploading" {
+	if got := stateOf(t, h, bosID); got != "uploading" {
 		t.Errorf("another member's submission is %q after the refused cancel, want uploading", got)
 	}
 	if _, err := seam.GetSubmission(ctx, actor, ops.GetSubmissionRequest{SubmissionID: annsID}); err != nil {
@@ -506,20 +499,20 @@ func TestServiceGetRendersEveryReasonAsItsWording(t *testing.T) {
 	uploader := member(t, h)
 	req := albumRequest(3)
 	resp := mustCreateVia(t, seam, uploader, req)
-	if err := seam.subs.receive(deadline(t), resp.Files[0].FileID[:]); err != nil {
+	if err := seam.subs.receive(deadline(t), resp.Files[0].FileID); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range resp.Files[1:] {
-		if err := seam.subs.receive(deadline(t), f.FileID[:]); err != nil {
+		if err := seam.subs.receive(deadline(t), f.FileID); err != nil {
 			t.Fatal(err)
 		}
 	}
 	v := verdict{to: stateRejected, reason: string(reject.IncompleteAlbum), warnings: []gate.FileReason{
 		{Reason: reject.Of(reject.NoCoverArt)},
-		{Path: []byte("scan.jpg"), Reason: reject.Of(reject.ExtrasDropped)},
+		{Path: "scan.jpg", Reason: reject.Of(reject.ExtrasDropped)},
 	}}
 	for i, f := range resp.Files {
-		fv := fileVerdict{id: f.FileID[:]}
+		fv := fileVerdict{id: f.FileID}
 		switch i {
 		case 0:
 			fv.result.Code = reject.Corrupt
@@ -528,7 +521,7 @@ func TestServiceGetRendersEveryReasonAsItsWording(t *testing.T) {
 		}
 		v.files = append(v.files, fv)
 	}
-	if err := seam.subs.commitVerdict(deadline(t), resp.SubmissionID[:], v); err != nil {
+	if err := seam.subs.commitVerdict(deadline(t), resp.SubmissionID, v); err != nil {
 		t.Fatal(err)
 	}
 
@@ -590,18 +583,18 @@ func TestServiceGetRendersEveryReasonAsItsWording(t *testing.T) {
 func TestServiceBadExtensionNamesTheEffectiveAllowlist(t *testing.T) {
 	h, seam := newTestService(t)
 	uploader := member(t, h)
-	seam.limits = func(context.Context) (Limits, error) {
-		l := testServiceLimits()
-		l.Policy.Allowlist = []string{"flac", "mp3"}
+	seam.limits = func(context.Context) (limits, error) {
+		l := testLimits()
+		l.policy.Allowlist = []string{"flac", "mp3"}
 		return l, nil
 	}
 	resp := mustCreateVia(t, seam, uploader, albumRequest(1))
-	if err := seam.subs.receive(deadline(t), resp.Files[0].FileID[:]); err != nil {
+	if err := seam.subs.receive(deadline(t), resp.Files[0].FileID); err != nil {
 		t.Fatal(err)
 	}
-	v := verdict{to: stateRejected, files: []fileVerdict{{id: resp.Files[0].FileID[:]}}}
+	v := verdict{to: stateRejected, files: []fileVerdict{{id: resp.Files[0].FileID}}}
 	v.files[0].result.Code = reject.BadExtension
-	if err := seam.subs.commitVerdict(deadline(t), resp.SubmissionID[:], v); err != nil {
+	if err := seam.subs.commitVerdict(deadline(t), resp.SubmissionID, v); err != nil {
 		t.Fatal(err)
 	}
 

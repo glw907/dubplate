@@ -2,6 +2,8 @@ package intake
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"strings"
@@ -69,7 +71,7 @@ func TestStartupExpiresWhatARestoreLeftWithoutBytes(t *testing.T) {
 		t.Fatalf("startup: %v", err)
 	}
 
-	for _, c := range []created{accepted, checking} {
+	for _, c := range []createdSubmission{accepted, checking} {
 		if got := stateOf(t, f.h, c.id); got != "expired" {
 			t.Errorf("state = %q, want expired", got)
 		}
@@ -205,4 +207,82 @@ func TestStartupCleansUpAndReceives(t *testing.T) {
 		t.Errorf("its submission = %q, want checking", got)
 	}
 	assertStatesMatchEvents(t, f.h)
+}
+
+// TestStagedSetIsKept runs stagedSet over one file in every state, unit,
+// container, role, verdict, and receipt, and holds that cleanup keeps
+// every file it selects: a staged file the closed list took would be
+// bytes reconcile then finds missing.
+func TestStagedSetIsKept(t *testing.T) {
+	h := openTestStore(t)
+	owner, coll := seedOwnerAndCollection(t, h)
+	type file struct {
+		st        state
+		unit      gate.Unit
+		container gate.Container
+		role      role
+		failed    bool
+		received  bool
+	}
+	files := map[id.ID]file{}
+	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+		for _, st := range states {
+			for _, unit := range []gate.Unit{gate.UnitAlbum, gate.UnitTrack} {
+				for _, c := range []gate.Container{gate.ContainerFiles, gate.ContainerZip} {
+					roles := []role{roleAudio, roleExtra}
+					if c == gate.ContainerZip {
+						roles = append(roles, roleArchive)
+					}
+					for _, r := range roles {
+						for _, failed := range []bool{false, true} {
+							for _, received := range []bool{false, true} {
+								sub, fid := id.New(), id.New()
+								if _, err := tx.Exec(ctx, `INSERT INTO submissions
+									(id, user_id, collection_id, verdict_unit, container, state, source, declared_bytes, reserved_bytes, created_at, updated_at)
+									VALUES (?, ?, ?, ?, ?, ?, 'bandcamp', 1, 1, 1, 1)`, sub, owner, coll, string(unit), string(c), string(st)); err != nil {
+									return err
+								}
+								var verdict, receivedAt any
+								if failed {
+									verdict = "bad_extension"
+								}
+								if received {
+									receivedAt = 1
+								}
+								if _, err := tx.Exec(ctx, `INSERT INTO submission_files (id, submission_id, rel_path, size, role, received_at, verdict)
+									VALUES (?, ?, ?, 1, ?, ?, ?)`, fid, sub, []byte("a"), string(r), receivedAt, verdict); err != nil {
+									return err
+								}
+								files[fid] = file{st, unit, c, r, failed, received}
+							}
+						}
+					}
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("seed files: %v", err)
+	}
+
+	staged, err := store.QueryAll(deadline(t), h, func(rows *sql.Rows) (id.ID, error) {
+		var sub, fid id.ID
+		var path []byte
+		var size int64
+		var member bool
+		return fid, rows.Scan(&sub, &fid, &path, &size, &member)
+	}, stagedSet, stagedSetArgs...)
+	if err != nil {
+		t.Fatalf("run stagedSet: %v", err)
+	}
+	if len(staged) == 0 {
+		t.Fatal("stagedSet selected no file")
+	}
+	for _, fid := range staged {
+		f := files[fid]
+		if !kept(f.st, f.unit, f.role, f.failed) {
+			t.Errorf("stagedSet selects a file cleanup takes: %+v", f)
+		}
+	}
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/intake/gate"
 	"github.com/glw907/dubplate/internal/reject"
@@ -30,8 +31,8 @@ func newTestSubmissions(t *testing.T) (*store.Handle, *submissions) {
 	h := openTestStore(t)
 	insertUser(t, h, userSpec{admin: true, createdAt: 1})
 	s := newSubmissions(h, slog.New(slog.DiscardHandler), t.TempDir(),
-		func() time.Time { return time.UnixMicro(testNow) },
-		func(string) (uint64, error) { return plentyFree, nil }, testEarliestAdmin)
+		func() time.Time { return time.UnixMicro(testNow) }, testEarliestAdmin)
+	s.freeBytes = func(string) (uint64, error) { return plentyFree, nil }
 	s.sync = func(string) error { return nil }
 	return h, s
 }
@@ -62,31 +63,31 @@ func testLimits() limits {
 
 // album is a loose-files album manifest of the given file sizes, named
 // 01.flac, 02.flac, and so on.
-func album(sizes ...int64) newSubmission {
+func album(sizes ...int64) submissionRequest {
 	m := gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles, Source: "bought"}
 	for i, size := range sizes {
 		m.Files = append(m.Files, gate.ManifestFile{Path: string(rune('0'+i/10)) + string(rune('1'+i%10)) + ".flac", Size: size})
 	}
-	return newSubmission{manifest: m}
+	return submissionRequest{manifest: m}
 }
 
 // tracks is album's separate-tracks twin.
-func tracks(sizes ...int64) newSubmission {
+func tracks(sizes ...int64) submissionRequest {
 	n := album(sizes...)
 	n.manifest.Unit = gate.UnitTrack
 	return n
 }
 
 // zipOf is a one-archive submission of the given archive size.
-func zipOf(unit gate.Unit, size int64) newSubmission {
-	return newSubmission{manifest: gate.Manifest{
+func zipOf(unit gate.Unit, size int64) submissionRequest {
+	return submissionRequest{manifest: gate.Manifest{
 		Unit: unit, Container: gate.ContainerZip, Source: "cd",
 		Files: []gate.ManifestFile{{Path: "music.zip", Size: size}},
 	}}
 }
 
 // mustCreate creates n for uploader and fails the test on any error.
-func mustCreate(t *testing.T, s *submissions, uploader identity.UserID, n newSubmission, lim limits) created {
+func mustCreate(t *testing.T, s *submissions, uploader identity.UserID, n submissionRequest, lim limits) createdSubmission {
 	t.Helper()
 	c, err := s.create(deadline(t), uploader, n, lim)
 	if err != nil {
@@ -96,7 +97,7 @@ func mustCreate(t *testing.T, s *submissions, uploader identity.UserID, n newSub
 }
 
 // receiveAll runs receipt for every file of c.
-func receiveAll(t *testing.T, s *submissions, c created) {
+func receiveAll(t *testing.T, s *submissions, c createdSubmission) {
 	t.Helper()
 	for _, f := range c.files {
 		if err := s.receive(deadline(t), f.id); err != nil {
@@ -106,7 +107,7 @@ func receiveAll(t *testing.T, s *submissions, c created) {
 }
 
 // passing is a verdict for every loose file of c with no refusal.
-func passing(c created, to state) verdict {
+func passing(c createdSubmission, to state) verdict {
 	v := verdict{to: to}
 	for _, f := range c.files {
 		v.files = append(v.files, fileVerdict{id: f.id})
@@ -116,7 +117,7 @@ func passing(c created, to state) verdict {
 
 // inState creates a loose-files album for uploader and moves it to st
 // through the transition functions themselves.
-func inState(t *testing.T, s *submissions, uploader identity.UserID, st state, sizes ...int64) created {
+func inState(t *testing.T, s *submissions, uploader identity.UserID, st state, sizes ...int64) createdSubmission {
 	t.Helper()
 	ctx := deadline(t)
 	c := mustCreate(t, s, uploader, album(sizes...), testLimits())
@@ -155,7 +156,7 @@ func inState(t *testing.T, s *submissions, uploader identity.UserID, st state, s
 	return c
 }
 
-func stateOf(t *testing.T, h *store.Handle, id []byte) string {
+func stateOf(t *testing.T, h *store.Handle, id id.ID) string {
 	t.Helper()
 	var st string
 	if err := h.QueryRow(deadline(t), `SELECT state FROM submissions WHERE id = ?`, id).Scan(&st); err != nil {
@@ -165,7 +166,7 @@ func stateOf(t *testing.T, h *store.Handle, id []byte) string {
 }
 
 // eventsOf is a submission's event kinds in seq order.
-func eventsOf(t *testing.T, h *store.Handle, id []byte) []string {
+func eventsOf(t *testing.T, h *store.Handle, id id.ID) []string {
 	t.Helper()
 	rows, err := h.Query(deadline(t), `SELECT kind FROM submission_events WHERE submission_id = ? ORDER BY seq`, id)
 	if err != nil {
@@ -203,7 +204,7 @@ func TestStatesMatchTheSharedVocabulary(t *testing.T) {
 func TestRetryAndCancelFromEveryState(t *testing.T) {
 	type action struct {
 		name string
-		run  func(s *submissions, ctx context.Context, uploader identity.UserID, id []byte) error
+		run  func(s *submissions, ctx context.Context, uploader identity.UserID, sub id.ID) error
 		// moves maps each state the action leaves to where it lands.
 		moves map[state]state
 	}
@@ -274,13 +275,13 @@ func TestActionsOnAnotherMembersSubmission(t *testing.T) {
 	owner, other := member(t, h), member(t, h)
 	c := inState(t, s, owner, stateCheckUnfinished, 10)
 
-	for name, run := range map[string]func(context.Context, identity.UserID, []byte) error{
+	for name, run := range map[string]func(context.Context, identity.UserID, id.ID) error{
 		"retry": s.retry, "cancel": s.cancel,
 	} {
 		if err := run(deadline(t), other, c.id); !errors.Is(err, errNotFound) {
 			t.Errorf("%s by another member: error = %v, want errNotFound", name, err)
 		}
-		if err := run(deadline(t), owner, []byte("0123456789abcdef")); !errors.Is(err, errNotFound) {
+		if err := run(deadline(t), owner, id.ID([]byte("0123456789abcdef"))); !errors.Is(err, errNotFound) {
 			t.Errorf("%s of an unknown id: error = %v, want errNotFound", name, err)
 		}
 	}

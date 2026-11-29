@@ -19,9 +19,9 @@ func TestCheckStoreFaultLeavesTheSubmissionChecking(t *testing.T) {
 	c := f.checkingWith(t, m, albumOf(tracks...), tracks...)
 	events, reserved := eventKinds(t, f.h, c.id), reservedBytes(t, f.h, c.id)
 
-	good := f.in.cfg.Limits
-	f.in.cfg.Limits = func(context.Context) (Limits, error) {
-		return Limits{}, errors.New("settings read: database is locked")
+	good := f.in.cfg.Settings.limits
+	f.in.cfg.Settings.limits = func(context.Context) (limits, error) {
+		return limits{}, errors.New("settings read: database is locked")
 	}
 	f.in.check(deadline(t), c.id)
 
@@ -40,7 +40,7 @@ func TestCheckStoreFaultLeavesTheSubmissionChecking(t *testing.T) {
 		}
 	}
 
-	f.in.cfg.Limits = good
+	f.in.cfg.Settings.limits = good
 	f.in.check(deadline(t), c.id)
 	if got := stateOf(t, f.h, c.id); got != "matching" {
 		t.Fatalf("state after the fault cleared = %q (%s), want matching", got, eventKinds(t, f.h, c.id))
@@ -59,7 +59,7 @@ func TestCheckContainsAPanic(t *testing.T) {
 	c := f.checkingWith(t, m, albumOf(tracks...), tracks...)
 	reserved := reservedBytes(t, f.h, c.id)
 
-	f.in.cfg.Limits = func(context.Context) (Limits, error) { panic("decoder: index out of range") }
+	f.in.cfg.Settings.limits = func(context.Context) (limits, error) { panic("decoder: index out of range") }
 	f.in.check(deadline(t), c.id)
 
 	if got := stateOf(t, f.h, c.id); got != "check_unfinished" {

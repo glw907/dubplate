@@ -462,7 +462,8 @@ func TestTusMaxSizeIsTheAlbumCapCeiling(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = h.Close() })
-	in, err := intake.New(intake.Config{Store: h, Log: slog.New(slog.DiscardHandler), Staging: t.TempDir(), Now: time.Now, EarliestAdmin: member.EarliestAdmin})
+	in, err := intake.New(intake.Config{Store: h, Log: slog.New(slog.DiscardHandler), Staging: t.TempDir(), Now: time.Now, EarliestAdmin: member.EarliestAdmin,
+		Settings: lowFloorSettings(t, h)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +471,6 @@ func TestTusMaxSizeIsTheAlbumCapCeiling(t *testing.T) {
 	mount, err := in.TusMount(intake.TusConfig{
 		Prefix: "/dubplate", PublicURL: "https://music.example",
 		Verify: func(http.ResponseWriter, *http.Request) (identity.UserID, error) { return identity.UserID{1}, nil },
-		Floor:  func(context.Context) (int64, error) { return 0, nil },
 		TusLog: io.Discard,
 	})
 	if err != nil {

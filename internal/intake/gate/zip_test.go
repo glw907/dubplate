@@ -93,10 +93,10 @@ func zipPolicy() Policy {
 	return Policy{MaxAlbumBytes: 1 << 20, MaxFiles: 100, Allowlist: []string{"flac"}}
 }
 
-func walkStaged(t *testing.T, data []byte, p Policy, tracks bool) (*os.Root, *ZIPWalk, error) {
+func walkStaged(t *testing.T, data []byte, p Policy, unit Unit) (*os.Root, *ZIPArchive, error) {
 	t.Helper()
 	root := stageZIP(t, data)
-	w, err := WalkZIP(root, stagedArchive, p, tracks)
+	w, err := WalkZIP(root, stagedArchive, p, unit)
 	if w != nil {
 		t.Cleanup(func() { _ = w.Close() })
 	}
@@ -105,19 +105,19 @@ func walkStaged(t *testing.T, data []byte, p Policy, tracks bool) (*os.Root, *ZI
 
 func wantRefusal(t *testing.T, err error, code reject.Code, path string) {
 	t.Helper()
-	var ref *ZIPRefusal
+	var ref *ZIPError
 	if !errors.As(err, &ref) {
-		t.Fatalf("err = %v, want a *ZIPRefusal for %s", err, code)
+		t.Fatalf("err = %v, want a *ZIPError for %s", err, code)
 	}
-	if ref.Reason.Code != code || string(ref.Path) != path {
+	if ref.Reason.Code != code || ref.Path != path {
 		t.Errorf("refusal = %s at %q, want %s at %q", ref.Reason.Code, ref.Path, code, path)
 	}
 }
 
 func wantCouldNotRun(t *testing.T, err error, cause error) {
 	t.Helper()
-	var ref *ZIPRefusal
-	if err == nil || errors.As(err, &ref) {
+	var ref *ZIPError
+	if !errors.Is(err, ErrCouldNotRun) || errors.As(err, &ref) {
 		t.Fatalf("err = %v, want a could-not-run error, never a verdict", err)
 	}
 	if cause != nil && !errors.Is(err, cause) {
@@ -194,7 +194,7 @@ func TestWalkZIPRefusals(t *testing.T) {
 			if tt.cap > 0 {
 				p.MaxAlbumBytes = tt.cap
 			}
-			root, w, err := walkStaged(t, tt.zip(t), p, false)
+			root, w, err := walkStaged(t, tt.zip(t), p, UnitAlbum)
 			if w != nil {
 				t.Fatalf("WalkZIP returned a walk, want a refusal")
 			}
@@ -208,7 +208,7 @@ func TestWalkZIPSumsAtTheCap(t *testing.T) {
 	data := newZIPFixture(t).file("01.flac", "aaaaa").file("02.flac", "bbbbb").bytes()
 	p := zipPolicy()
 	p.MaxAlbumBytes = 10
-	_, w, err := walkStaged(t, data, p, false)
+	_, w, err := walkStaged(t, data, p, UnitAlbum)
 	if err != nil {
 		t.Fatalf("a total equal to the cap: %v", err)
 	}
@@ -222,7 +222,7 @@ func TestWalkZIPOverflowingSizesAreTooLarge(t *testing.T) {
 		return &zip.FileHeader{Name: name, Method: zip.Store, UncompressedSize64: 1 << 63, CompressedSize64: 0}
 	}
 	data := newZIPFixture(t).raw(huge("01.flac"), nil).raw(huge("02.flac"), nil).bytes()
-	_, _, err := walkStaged(t, data, zipPolicy(), false)
+	_, _, err := walkStaged(t, data, zipPolicy(), UnitAlbum)
 	wantRefusal(t, err, reject.TooLarge, "")
 }
 
@@ -233,13 +233,13 @@ func TestWalkZIPAlbum(t *testing.T) {
 		file("Artist/Album/02.flac", "BBBBBB").
 		file("Artist/Album/cover.jpg", "CC").
 		bytes()
-	root, w, err := walkStaged(t, data, zipPolicy(), false)
+	root, w, err := walkStaged(t, data, zipPolicy(), UnitAlbum)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var paths []string
 	for _, m := range w.Members {
-		paths = append(paths, string(m.Path))
+		paths = append(paths, m.Path)
 	}
 	want := []string{"Artist/Album/01 Track.FLAC", "Artist/Album/02.flac", "Artist/Album/cover.jpg"}
 	if !slices.Equal(paths, want) {
@@ -271,14 +271,14 @@ func TestWalkZIPSeparateTracksKeepsAudioOnly(t *testing.T) {
 		file("scan/cover.pdf", "PPPPPPPP").
 		file("02.flac", "BB").
 		bytes()
-	root, w, err := walkStaged(t, data, zipPolicy(), true)
+	root, w, err := walkStaged(t, data, zipPolicy(), UnitTrack)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(w.Members) != 2 || string(w.Members[0].Path) != "01.flac" || string(w.Members[1].Path) != "02.flac" {
+	if len(w.Members) != 2 || w.Members[0].Path != "01.flac" || w.Members[1].Path != "02.flac" {
 		t.Errorf("members = %v, want the two tracks", w.Members)
 	}
-	if len(w.Extras) != 1 || string(w.Extras[0]) != "scan/cover.pdf" {
+	if len(w.Extras) != 1 || w.Extras[0] != "scan/cover.pdf" {
 		t.Errorf("extras = %q, want [scan/cover.pdf]", w.Extras)
 	}
 	if w.Total != 6 {
@@ -295,18 +295,18 @@ func TestWalkZIPSeparateTracksKeepsAudioOnly(t *testing.T) {
 
 func TestWalkZIPSeparateTracksWithoutATrack(t *testing.T) {
 	data := newZIPFixture(t).file("scan.pdf", "P").bytes()
-	_, _, err := walkStaged(t, data, zipPolicy(), true)
+	_, _, err := walkStaged(t, data, zipPolicy(), UnitTrack)
 	wantRefusal(t, err, reject.NoAudio, "")
 }
 
 func TestWalkZIPKeepsNonUTF8NameBytes(t *testing.T) {
 	const name = "caf\xe9/01.flac"
 	data := newZIPFixture(t).file(name, "AAAA").bytes()
-	root, w, err := walkStaged(t, data, zipPolicy(), false)
+	root, w, err := walkStaged(t, data, zipPolicy(), UnitAlbum)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(w.Members) != 1 || !bytes.Equal(w.Members[0].Path, []byte(name)) {
+	if len(w.Members) != 1 || w.Members[0].Path != name {
 		t.Fatalf("members = %v, want the name bytes unchanged", w.Members)
 	}
 	if err := w.Extract(context.Background(), root, "submissions/s1/x", []string{"f1"}); err != nil {
@@ -351,7 +351,7 @@ func TestExtractMemberFaultsAreUnpackFailed(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			data := newZIPFixture(t).file("01.flac", "good").raw(tt.bad, tt.data).bytes()
-			root, w, err := walkStaged(t, data, zipPolicy(), false)
+			root, w, err := walkStaged(t, data, zipPolicy(), UnitAlbum)
 			if err != nil {
 				t.Fatalf("the walk must pass, the fault is in the member: %v", err)
 			}
@@ -383,7 +383,7 @@ func TestZIPReadErrorIsCouldNotRun(t *testing.T) {
 	const bodyAt = int64(30 + len("01.flac"))
 
 	t.Run("mid-member", func(t *testing.T) {
-		w, err := walkZIP(&failingReaderAt{data: data, from: bodyAt, to: bodyAt + 4}, size, zipPolicy(), false)
+		w, err := walkZIP(&failingReaderAt{data: data, from: bodyAt, to: bodyAt + 4}, size, zipPolicy(), UnitAlbum)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -393,12 +393,12 @@ func TestZIPReadErrorIsCouldNotRun(t *testing.T) {
 		wantNoExtraction(t, root, "submissions/s1/x")
 	})
 	t.Run("during the walk", func(t *testing.T) {
-		_, err := walkZIP(&failingReaderAt{data: data, from: 0, to: size}, size, zipPolicy(), false)
+		_, err := walkZIP(&failingReaderAt{data: data, from: 0, to: size}, size, zipPolicy(), UnitAlbum)
 		wantCouldNotRun(t, err, syscall.EIO)
 	})
 	t.Run("in the central directory only", func(t *testing.T) {
 		cd := size - 22 - 46 - int64(len("01.flac"))
-		_, err := walkZIP(&failingReaderAt{data: data, from: cd, to: size - 22}, size, zipPolicy(), false)
+		_, err := walkZIP(&failingReaderAt{data: data, from: cd, to: size - 22}, size, zipPolicy(), UnitAlbum)
 		wantCouldNotRun(t, err, syscall.EIO)
 	})
 }
@@ -437,7 +437,7 @@ func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }
 
 func TestCopyMemberWriteErrorIsCouldNotRun(t *testing.T) {
 	data := newZIPFixture(t).file("01.flac", "good bytes").bytes()
-	w, err := walkZIP(bytes.NewReader(data), int64(len(data)), zipPolicy(), false)
+	w, err := walkZIP(bytes.NewReader(data), int64(len(data)), zipPolicy(), UnitAlbum)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -450,7 +450,7 @@ func TestExtractDestinationFaultKeepsTheArchive(t *testing.T) {
 		t.Skip("root ignores directory permissions")
 	}
 	data := newZIPFixture(t).file("01.flac", "good bytes").bytes()
-	root, w, err := walkStaged(t, data, zipPolicy(), false)
+	root, w, err := walkStaged(t, data, zipPolicy(), UnitAlbum)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +469,7 @@ func TestExtractDestinationFaultKeepsTheArchive(t *testing.T) {
 
 func TestExtractClearsAStaleDirectory(t *testing.T) {
 	data := newZIPFixture(t).file("01.flac", "good bytes").bytes()
-	root, w, err := walkStaged(t, data, zipPolicy(), false)
+	root, w, err := walkStaged(t, data, zipPolicy(), UnitAlbum)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,20 +493,22 @@ func TestExtractClearsAStaleDirectory(t *testing.T) {
 
 func TestExtractCancelled(t *testing.T) {
 	data := newZIPFixture(t).file("01.flac", "good bytes").bytes()
-	root, w, err := walkStaged(t, data, zipPolicy(), false)
+	root, w, err := walkStaged(t, data, zipPolicy(), UnitAlbum)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	err = w.Extract(ctx, root, "submissions/s1/x", []string{"f1"})
-	wantCouldNotRun(t, err, context.Canceled)
+	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrCouldNotRun) {
+		t.Errorf("err = %v, want context.Canceled alone", err)
+	}
 	wantNoExtraction(t, root, "submissions/s1/x")
 }
 
 func TestExtractNeedsOneNamePerMember(t *testing.T) {
 	data := newZIPFixture(t).file("01.flac", "a").file("02.flac", "b").bytes()
-	root, w, err := walkStaged(t, data, zipPolicy(), false)
+	root, w, err := walkStaged(t, data, zipPolicy(), UnitAlbum)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -517,7 +519,7 @@ func TestExtractNeedsOneNamePerMember(t *testing.T) {
 
 func TestWalkZIPMissingArchiveIsCouldNotRun(t *testing.T) {
 	root := stageZIP(t, nil)
-	_, err := WalkZIP(root, "tus/absent", zipPolicy(), false)
+	_, err := WalkZIP(root, "tus/absent", zipPolicy(), UnitAlbum)
 	wantCouldNotRun(t, err, fs.ErrNotExist)
 }
 
