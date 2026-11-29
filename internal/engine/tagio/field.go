@@ -11,8 +11,8 @@ type style struct {
 	writable bool
 }
 
-// field is one row of the field table: a TagSet member's ledger name,
-// which is also its JSON tag; its Vorbis keys in mediafile declaration
+// field is one row of the field table: a TagSet member's mediafile
+// name, which is also its JSON tag; its Vorbis keys in mediafile declaration
 // order; and the codec that reads the member from a file's comments
 // and writes it back.
 type field struct {
@@ -25,8 +25,8 @@ type field struct {
 // back. write reports present false for an absent member, which a
 // write turns into a delete of every key the field owns.
 type codec struct {
-	read  func(ts *TagSet, cs []Comment, styles []style)
-	write func(ts *TagSet, styles []style) (writes []Comment, present bool)
+	read  func(ts *TagSet, cs []comment, styles []style)
+	write func(ts *TagSet, styles []style) (writes []comment, present bool)
 }
 
 // scalar is the codec of a pointer member: the value readStyles picks
@@ -34,13 +34,13 @@ type codec struct {
 // format, once under every writable style, on the way out.
 func scalar[T any](member func(*TagSet) **T, cast func(string) T, format func(T) string) codec {
 	return codec{
-		read: func(ts *TagSet, cs []Comment, styles []style) {
+		read: func(ts *TagSet, cs []comment, styles []style) {
 			if value, ok := readStyles(cs, styles); ok {
 				v := cast(value)
 				*member(ts) = &v
 			}
 		},
-		write: func(ts *TagSet, styles []style) ([]Comment, bool) {
+		write: func(ts *TagSet, styles []style) ([]comment, bool) {
 			v := *member(ts)
 			if v == nil {
 				return nil, false
@@ -93,10 +93,10 @@ func q8(member func(*TagSet) **float64) codec {
 // list order, so an empty one writes nothing at all.
 func list(member func(*TagSet) *[]string) codec {
 	return codec{
-		read: func(ts *TagSet, cs []Comment, styles []style) {
+		read: func(ts *TagSet, cs []comment, styles []style) {
 			*member(ts) = readList(cs, styles)
 		},
-		write: func(ts *TagSet, styles []style) ([]Comment, bool) {
+		write: func(ts *TagSet, styles []style) ([]comment, bool) {
 			values := *member(ts)
 			if values == nil {
 				return nil, false
@@ -110,10 +110,10 @@ func list(member func(*TagSet) *[]string) codec {
 // ORIGINALDATE comment carries together; the year decides presence.
 func date(year, month, day func(*TagSet) **int) codec {
 	return codec{
-		read: func(ts *TagSet, cs []Comment, styles []style) {
+		read: func(ts *TagSet, cs []comment, styles []style) {
 			*year(ts), *month(ts), *day(ts) = readDate(cs, styles)
 		},
-		write: func(ts *TagSet, styles []style) ([]Comment, bool) {
+		write: func(ts *TagSet, styles []style) ([]comment, bool) {
 			y := *year(ts)
 			if y == nil {
 				return nil, false

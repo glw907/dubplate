@@ -37,7 +37,7 @@ const (
 // corpus/analysis/file_tags.json's shape. It is declared here rather
 // than imported from internal/harness/analysis because
 // TestEngineNeverImportsHarness (internal/harness/conform/arch_test.go)
-// walks this package's test files too (spec:692-697).
+// walks this package's test files too.
 type ledgerDocument struct {
 	WritableFields []string    `json:"writable_fields"`
 	Rows           []ledgerRow `json:"rows"`
@@ -103,9 +103,8 @@ func loadLedger(t *testing.T) ledgerDocument {
 }
 
 // loadCase reads and decodes caseID's committed case.json, failing
-// loudly with the path it expected rather than skipping. A successful
-// read is what R6 means by a case_id resolving to a committed case
-// directory.
+// loudly with the path it expected rather than skipping, so a case_id
+// that resolves to no committed case directory fails the run.
 func loadCase(t *testing.T, caseID string) caseDocument {
 	t.Helper()
 	path := fmt.Sprintf(caseFileFormat, caseID)
@@ -135,7 +134,7 @@ func hashTemplateFile(t *testing.T, path string) [sha256.Size]byte {
 
 // filterToWritable selects applied's keys that name one of writable's
 // 69 fields, per the ledger's own writable_fields header rather than
-// a second hard-coded list (spec:843-847). It asserts the result
+// a second hard-coded list. It asserts the result
 // carries all 69, which is also the check that the case is not
 // missing a writable key.
 func filterToWritable(t *testing.T, applied map[string]json.RawMessage, writable []string) map[string]json.RawMessage {
@@ -211,7 +210,7 @@ func derefBool(p *bool) string {
 // divergence is one key on which one subject's read-back disagreed
 // with its ledger row. It carries both sides rendered as JSON text
 // rather than as decoded values, because the rendering is what a
-// failure message and Task 6's staged row both need and because it
+// failure message and the staged row both need and because it
 // spells null, "" and [] distinctly.
 type divergence struct {
 	subject  string
@@ -243,7 +242,7 @@ func renderValue(v any, present bool) string {
 }
 
 // compareSubject grades subject's read-back projection against its
-// ledger row under R10's exact typed comparison. Both sides arrive
+// ledger row under an exact typed comparison. Both sides arrive
 // already decoded through encoding/json, so a number on either side
 // is the same float64 and equality is exact: no tolerance on any
 // float, no case for any key, and a list compared in its own order.
@@ -284,13 +283,13 @@ func compareSubject(subject string, ledger, readBack map[string]any) ([]divergen
 }
 
 // stagedRow is the conformance instrument's own local mirror of
-// analysis.AdjudicationEntry's applied-field shape (R7), declared here
+// analysis.AdjudicationEntry's applied-field shape, declared here
 // rather than imported: TestEngineNeverImportsHarness
 // (internal/harness/conform/arch_test.go:141) walks this package's
 // test files too, so an import of internal/harness/analysis from this
 // file turns the gate red. It carries only the fields an applied-field
-// row ever needs; disposition and adjudicator are the two literals R7
-// spells out directly, "pending-adjudication" and "agent", the same
+// row ever needs; disposition and adjudicator are two literals spelled
+// out directly, "pending-adjudication" and "agent", the same
 // strings analysis.Pending and analysis.AgentAdjudicator hold, tied
 // to them only through testdata/divergence-example.json, which both
 // packages grade against.
@@ -340,7 +339,7 @@ type stagedApplied struct {
 // stageDivergenceRow builds the pending row the instrument stages for
 // one field-level divergence between the ledger and tagio's read-back
 // projection. date and commit are parameters the caller supplies and
-// this function stamps neither itself (R7's clock walk): nothing under
+// this function stamps neither itself: nothing under
 // internal/engine may call time.Now (TestEngineNeverReadsTheClock),
 // and the tagio commit under test has no lookup of its own here
 // either, on the same rule.
@@ -385,11 +384,9 @@ func stageDivergenceRows(caseID string, itemIndex int, found []divergence, commi
 
 // instrumentDate and instrumentCommit are the caller-supplied date and
 // commit stageAndReportDivergences hands the emitter for a real staged
-// row. R7 requires the emitter to take both as parameters and derive
-// neither itself, so these are named literals rather than a clock read
-// or a commit lookup, correct until a later task wires the run's own
-// day and tagio's own commit through from outside internal/engine (no
-// plumbing for either exists in this pass).
+// row. The emitter takes both as parameters and derives neither
+// itself, since this package reads no clock, so these are named
+// literals rather than a clock read or a commit lookup.
 const (
 	// instrumentDate is the committed example's own fixed date, not a clock read.
 	instrumentDate   = "2026-09-08"
@@ -481,11 +478,11 @@ func TestStageDivergenceRowsEmitsOnlyOnDisagreement(t *testing.T) {
 	}
 }
 
-// projectToLedgerShape marshals ts through R11's JSON tags and
+// projectToLedgerShape marshals ts through TagSet's JSON tags and
 // decodes the result back through encoding/json, so the read-back
 // side of a comparison carries the same number type the ledger's own
 // decode produced. There is no second projection: Container.Tags
-// produced ts, and the tags do the rest (P11).
+// produced ts, and the tags do the rest.
 func projectToLedgerShape(t *testing.T, ts TagSet) map[string]any {
 	t.Helper()
 	encoded, err := json.Marshal(ts)
@@ -511,10 +508,8 @@ func decodeSide(t *testing.T, text string) map[string]any {
 	return side
 }
 
-// TestCompareSubjectNamesEveryDisagreement is the exit gate's proof
-// that the instrument can fail (spec:1134), discharged as a standing
-// test over synthetic rows rather than as a one-off demonstration
-// that leaves no trace. Every value below is hard-coded here; none
+// TestCompareSubjectNamesEveryDisagreement proves the conformance
+// comparator can fail, over synthetic rows. Every value below is hard-coded here; none
 // is computed by Parse, serialize or the projection, so a comparator
 // that stopped comparing would fail these rows rather than agree
 // with itself.
@@ -616,20 +611,20 @@ func TestCompareSubjectNamesEveryDisagreement(t *testing.T) {
 // that pattern matches.
 //
 // Step 1: the twelve subjects come off ledgerDocument's own rows
-// (R6), never a second hard-coded list. Step 2: each subject's
+// never a second hard-coded list. Step 2: each subject's
 // applied fields, read from its committed case at the row's item
 // index, are filtered to the ledger's own writable_fields header.
 // Step 3: the filtered object fills a TagSet under the four-state
-// rule (unmarshalled straight through R11's tags) and the filled set
+// rule (unmarshalled straight through TagSet's JSON tags) and the filled set
 // is written through Write into a per-subject scratch copy of the
 // committed template, with a nil picture argument (the corpus grades
 // no picture behavior).
 //
 // Step 4: the scratch copy is read back through Parse and
 // Container.Tags, the one read path, and the resulting TagSet is projected to the
-// ledger's shape through R11's tags, so no second projection exists
-// (P11). Step 5: all 69 writable keys are compared against the
-// subject's ledger row under R10's exact typed comparison. The nine
+// ledger's shape through the same tags, so no second projection
+// exists. Step 5: all 69 writable keys are compared against the
+// subject's ledger row under an exact typed comparison. The nine
 // read-only keys are never compared and the ledger's template block
 // is never a per-subject expectation.
 //

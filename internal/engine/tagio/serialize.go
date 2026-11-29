@@ -7,13 +7,13 @@ import (
 )
 
 // keyWrite is one field's contribution to a write, named by the field's
-// ledger name in field. deletes lists a read-only style only when the
+// mediafile name in field. deletes lists a read-only style only when the
 // field is absent, because read_only blocks a set but not a delete;
 // writes covers writable styles only.
 type keyWrite struct {
 	field   string
 	deletes []string
-	writes  []Comment
+	writes  []comment
 }
 
 // serialize turns ts into one keyWrite per field, in the field table's
@@ -61,14 +61,14 @@ func writableKeys(styles []style) []string {
 
 // listComments writes every element of values under each writable
 // style in turn, in list order.
-func listComments(styles []style, values []string) []Comment {
-	var out []Comment
+func listComments(styles []style, values []string) []comment {
+	var out []comment
 	for _, s := range styles {
 		if !s.writable {
 			continue
 		}
 		for _, v := range values {
-			out = append(out, Comment{Name: s.key, Value: v})
+			out = append(out, comment{Name: s.key, Value: v})
 		}
 	}
 	return out
@@ -110,7 +110,7 @@ func formatQ8(v float64) string {
 // to four digits, the month is appended zero-padded to two digits only
 // when it is nonzero, and the day only when both the month and the day
 // are. The caller passes an absent month or day as zero.
-func dateComments(styles []style, y, m, d int) []Comment {
+func dateComments(styles []style, y, m, d int) []comment {
 	date := fmt.Sprintf("%04d", y)
 	if m != 0 {
 		date += fmt.Sprintf("-%02d", m)
@@ -119,16 +119,16 @@ func dateComments(styles []style, y, m, d int) []Comment {
 		}
 	}
 
-	var out []Comment
+	var out []comment
 	for _, s := range styles {
 		if !s.writable {
 			continue
 		}
 		switch s.key {
 		case "YEAR":
-			out = append(out, Comment{Name: s.key, Value: strconv.Itoa(y)})
+			out = append(out, comment{Name: s.key, Value: strconv.Itoa(y)})
 		default: // DATE, ORIGINALDATE
-			out = append(out, Comment{Name: s.key, Value: date})
+			out = append(out, comment{Name: s.key, Value: date})
 		}
 	}
 	return out

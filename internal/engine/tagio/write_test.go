@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -15,7 +16,7 @@ import (
 // field by field, transcribed from the provenance record rather than
 // computed from anything golden.flac's bytes or this package's code
 // produce. It is the input a write of the golden's own recorded input
-// applies to a copy of the golden (R4).
+// applies to a copy of the golden.
 func goldenTagSet() TagSet {
 	return TagSet{
 		Album:               new("Al"),
@@ -82,13 +83,13 @@ func blockHeaderAndPayload(t *testing.T, path string, index int) (header, payloa
 		t.Fatalf("Parse %s: %v", path, err)
 	}
 	offset := int64(len(flacSignature))
-	for i, b := range c.Blocks {
+	for i, b := range c.blocks {
 		if i == index {
-			return data[offset : offset+4], data[offset+4 : offset+4+int64(len(b.Payload))]
+			return data[offset : offset+4], data[offset+4 : offset+4+int64(len(b.payload))]
 		}
-		offset += 4 + int64(len(b.Payload))
+		offset += 4 + int64(len(b.payload))
 	}
-	t.Fatalf("%s: block index %d out of range, chain carries %d blocks", path, index, len(c.Blocks))
+	t.Fatalf("%s: block index %d out of range, chain carries %d blocks", path, index, len(c.blocks))
 	return nil, nil
 }
 
@@ -105,43 +106,44 @@ func frameHash(t *testing.T, path string) [32]byte {
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
 	}
-	return sha256.Sum256(data[c.FrameOffset : c.FrameOffset+c.FrameLength])
+	return sha256.Sum256(data[c.frameOffset : c.frameOffset+c.frameLength])
 }
 
 // goldenPicture is the golden's own recorded picture, hand-transcribed
 // from the provenance record (golden.txt:71-74 and
 // gen_golden_flac.py:115 and :131) rather than produced by Parse or
-// Task 1's decoder (R4). Type, Description and Data are the values
+// decodePicture. Type, description and Data are the values
 // gen_golden_flac.py's Image() call actually took; mediafile's own
 // Image() never takes a declared mime or geometry at all, so
-// MediaType and the geometry fields carry no provenance literal to
+// mediaType and the geometry fields carry no provenance literal to
 // transcribe and are instead set deliberately wrong (a foreign
 // declared type, non-zero dimensions): the golden byte assertion below
 // only passes if Write sniffs image/png from Data rather than writing
-// the declared MediaType through (P7), and zeros the geometry
-// regardless of what was carried in (P6).
+// the declared mediaType through, and zeros the geometry regardless
+// of what was carried in.
 func goldenPicture() Picture {
 	data := append([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, "invented-picture-payload"...)
 	return Picture{
 		Type:        3,
-		MediaType:   "application/octet-stream",
-		Description: "cover",
-		Width:       640,
-		Height:      480,
-		Depth:       24,
-		Colors:      16,
+		mediaType:   "application/octet-stream",
+		description: "cover",
+		width:       640,
+		height:      480,
+		depth:       24,
+		colors:      16,
 		Data:        data,
 	}
 }
 
-// TestWriteGoldenBytes is R4: a write of the golden's own recorded
+// TestWriteGoldenBytes pins that a write of the golden's own recorded
 // input, applied to a copy of the golden, emits a VORBIS_COMMENT
 // header and payload byte-identical to the golden's own, and a
 // PICTURE header and payload byte-identical to the golden's own too.
 // The header comparisons pin the three-byte big-endian length and the
-// cleared last-block flag together, C11's asymmetry (risk 2b); the
-// PICTURE comparison additionally pins P7's sniff-not-declared media
-// type and P6's zeroed geometry against the golden's own bytes.
+// cleared last-block flag together, the big-endian header framing a
+// little-endian comment payload; the PICTURE comparison additionally
+// pins the sniffed, not declared, media type and the zeroed geometry
+// against the golden's own bytes.
 func TestWriteGoldenBytes(t *testing.T) {
 	goldenPath := filepath.Join("testdata", "golden.flac")
 	copyPath := copyFixture(t, goldenPath)
@@ -184,10 +186,10 @@ func TestWriteCommentSet(t *testing.T) {
 		t.Fatalf("Parse: %v", err)
 	}
 	want := commentsFrom(goldenComments...)
-	if !reflect.DeepEqual(c.VorbisComment.Comments, want) {
-		t.Errorf("comment set =\n%+v\nwant\n%+v", c.VorbisComment.Comments, want)
+	if !reflect.DeepEqual(c.vorbisComment.Comments, want) {
+		t.Errorf("comment set =\n%+v\nwant\n%+v", c.vorbisComment.Comments, want)
 	}
-	for _, c := range c.VorbisComment.Comments {
+	for _, c := range c.vorbisComment.Comments {
 		if c.Name == "ALBUM ARTISTS" {
 			t.Errorf("read-only style ALBUM ARTISTS present in a write's output")
 		}
@@ -197,20 +199,19 @@ func TestWriteCommentSet(t *testing.T) {
 // TestWriteRoundTripEveryBlockType covers a container carrying one
 // block of every type, 0 through 6, plus one reserved type: every
 // preserved payload survives byte for byte, in the original relative
-// order, under a re-emitted header. buildContainer is this task's one
-// stated exception to "no helper builds a container the writer also
-// builds", because no well-formed round-trip fixture can carry a
-// reserved block type any other way.
+// order, under a re-emitted header. The fixture comes from
+// buildContainer, a helper that frames blocks the way the writer does,
+// because no well-formed round-trip fixture can carry a reserved block
+// type any other way.
 func TestWriteRoundTripEveryBlockType(t *testing.T) {
 	streamInfo := streamInfoPayload(48000, 2, 16, 1000)
 	application := []byte("APPLpayload")
 	seekTable := []byte{1, 2, 3, 4, 5}
-	comment := vorbisCommentPayload("existing vendor", []string{"TITLE=old"})
+	vcPayload := vorbisCommentPayload("existing vendor", []string{"TITLE=old"})
 	cueSheet := []byte("cuesheetpayload")
-	// Task 1 lands real PICTURE decode for block type 6, so this
-	// fixture needs a well-formed picture payload rather than
-	// arbitrary bytes: parsing the file now decodes this block instead
-	// of only preserving it by length.
+	// Parse decodes a PICTURE block rather than only preserving it, so
+	// this fixture needs a well-formed picture payload rather than
+	// arbitrary bytes.
 	picture := picturePayload(0, 0, "", 0, "", uint32(len([]byte("picturepayload"))), []byte("picturepayload"))
 	reserved := []byte{0xDE, 0xAD, 0xBE, 0xEF}
 
@@ -219,7 +220,7 @@ func TestWriteRoundTripEveryBlockType(t *testing.T) {
 		{Type: blockPadding, Payload: make([]byte, 16)},
 		{Type: 2, Payload: application},
 		{Type: blockSeekTable, Payload: seekTable},
-		{Type: blockVorbisComment, Payload: comment},
+		{Type: blockVorbisComment, Payload: vcPayload},
 		{Type: 5, Payload: cueSheet},
 		{Type: 6, Payload: picture},
 		{Type: 50, Last: true, Payload: reserved},
@@ -236,43 +237,43 @@ func TestWriteRoundTripEveryBlockType(t *testing.T) {
 	}
 
 	wantOrder := []byte{blockStreamInfo, 2, blockSeekTable, blockVorbisComment, 5, 6, 50, blockPadding}
-	if len(c.Blocks) != len(wantOrder) {
-		t.Fatalf("got %d blocks, want %d: %+v", len(c.Blocks), len(wantOrder), c.Blocks)
+	if len(c.blocks) != len(wantOrder) {
+		t.Fatalf("got %d blocks, want %d: %+v", len(c.blocks), len(wantOrder), c.blocks)
 	}
-	for i, b := range c.Blocks {
-		if b.Type != wantOrder[i] {
-			t.Errorf("block %d: type = %d, want %d", i, b.Type, wantOrder[i])
+	for i, b := range c.blocks {
+		if b.typ != wantOrder[i] {
+			t.Errorf("block %d: type = %d, want %d", i, b.typ, wantOrder[i])
 		}
 	}
-	if !bytes.Equal(c.Blocks[0].Payload, streamInfo) {
+	if !bytes.Equal(c.blocks[0].payload, streamInfo) {
 		t.Errorf("STREAMINFO payload changed")
 	}
-	if !bytes.Equal(c.Blocks[1].Payload, application) {
+	if !bytes.Equal(c.blocks[1].payload, application) {
 		t.Errorf("APPLICATION payload changed")
 	}
-	if !bytes.Equal(c.Blocks[2].Payload, seekTable) {
+	if !bytes.Equal(c.blocks[2].payload, seekTable) {
 		t.Errorf("SEEKTABLE payload changed")
 	}
-	if !bytes.Equal(c.Blocks[4].Payload, cueSheet) {
+	if !bytes.Equal(c.blocks[4].payload, cueSheet) {
 		t.Errorf("CUESHEET payload changed")
 	}
-	if !bytes.Equal(c.Blocks[5].Payload, picture) {
+	if !bytes.Equal(c.blocks[5].payload, picture) {
 		t.Errorf("PICTURE payload changed")
 	}
-	if !bytes.Equal(c.Blocks[6].Payload, reserved) {
+	if !bytes.Equal(c.blocks[6].payload, reserved) {
 		t.Errorf("reserved-type payload changed")
 	}
 }
 
 // TestWriteForeignKeyPreserved covers a fixture whose comment block
 // carries a foreign key, one of the 69 never own: COPYRIGHT and
-// ORGANIZATION, the measured case (spec:360-364). A write asserts that
+// ORGANIZATION, keys real taggers emit. A write asserts that
 // key intact, with its value and its position, afterward.
 func TestWriteForeignKeyPreserved(t *testing.T) {
-	comment := vorbisCommentPayload("vendor", []string{"COPYRIGHT=(c) someone", "TITLE=old", "ORGANIZATION=a label"})
+	vcPayload := vorbisCommentPayload("vendor", []string{"COPYRIGHT=(c) someone", "TITLE=old", "ORGANIZATION=a label"})
 	blocks := []testBlock{
 		{Type: blockStreamInfo, Payload: streamInfoPayload(44100, 1, 16, 0)},
-		{Type: blockVorbisComment, Payload: comment},
+		{Type: blockVorbisComment, Payload: vcPayload},
 		{Type: blockPadding, Last: true, Payload: make([]byte, 16)},
 	}
 	path := writeFixture(t, buildContainer(blocks, nil))
@@ -290,21 +291,21 @@ func TestWriteForeignKeyPreserved(t *testing.T) {
 	// end, after the two foreign keys neither delete nor write ever
 	// touches; COPYRIGHT and ORGANIZATION keep both their value and
 	// their relative order.
-	want := []Comment{{Name: "COPYRIGHT", Value: "(c) someone"}, {Name: "ORGANIZATION", Value: "a label"}, {Name: "TITLE", Value: "new"}}
-	if !reflect.DeepEqual(c.VorbisComment.Comments, want) {
-		t.Errorf("comments = %+v, want %+v", c.VorbisComment.Comments, want)
+	want := []comment{{Name: "COPYRIGHT", Value: "(c) someone"}, {Name: "ORGANIZATION", Value: "a label"}, {Name: "TITLE", Value: "new"}}
+	if !reflect.DeepEqual(c.vorbisComment.Comments, want) {
+		t.Errorf("comments = %+v, want %+v", c.vorbisComment.Comments, want)
 	}
 }
 
-// TestWriteReplacesLowercaseTitleCaseInsensitively is C8's
-// case-insensitive rule: a fixture whose comment block carries
+// TestWriteReplacesLowercaseTitleCaseInsensitively pins RFC 9639
+// section 8.6's case-insensitive key match: a fixture whose comment block carries
 // title=old in lowercase is replaced, rather than duplicated, by a
 // write of the title field, leaving exactly one title comment.
 func TestWriteReplacesLowercaseTitleCaseInsensitively(t *testing.T) {
-	comment := vorbisCommentPayload("vendor", []string{"title=old"})
+	vcPayload := vorbisCommentPayload("vendor", []string{"title=old"})
 	blocks := []testBlock{
 		{Type: blockStreamInfo, Payload: streamInfoPayload(96000, 2, 24, 0)},
-		{Type: blockVorbisComment, Payload: comment},
+		{Type: blockVorbisComment, Payload: vcPayload},
 		{Type: blockPadding, Last: true, Payload: make([]byte, 16)},
 	}
 	path := writeFixture(t, buildContainer(blocks, nil))
@@ -317,9 +318,9 @@ func TestWriteReplacesLowercaseTitleCaseInsensitively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	want := []Comment{{Name: "TITLE", Value: "new"}}
-	if !reflect.DeepEqual(c.VorbisComment.Comments, want) {
-		t.Errorf("comments = %+v, want %+v (exactly one title comment)", c.VorbisComment.Comments, want)
+	want := []comment{{Name: "TITLE", Value: "new"}}
+	if !reflect.DeepEqual(c.vorbisComment.Comments, want) {
+		t.Errorf("comments = %+v, want %+v (exactly one title comment)", c.vorbisComment.Comments, want)
 	}
 }
 
@@ -332,12 +333,12 @@ func TestWriteCollidingPairLeavesPluralComments(t *testing.T) {
 	tests := []struct {
 		name string
 		ts   TagSet
-		want []Comment
+		want []comment
 	}{
 		{
 			name: "AlbumType/AlbumTypes",
 			ts:   TagSet{AlbumType: new("album"), AlbumTypes: []string{"album", "live"}},
-			want: []Comment{
+			want: []comment{
 				{Name: "RELEASETYPE", Value: "album"},
 				{Name: "RELEASETYPE", Value: "live"},
 				{Name: "MUSICBRAINZ_ALBUMTYPE", Value: "album"},
@@ -347,7 +348,7 @@ func TestWriteCollidingPairLeavesPluralComments(t *testing.T) {
 		{
 			name: "MBArtistID/MBArtistIDs",
 			ts:   TagSet{MBArtistID: new("single-id"), MBArtistIDs: []string{"id-1", "id-2"}},
-			want: []Comment{
+			want: []comment{
 				{Name: "MUSICBRAINZ_ARTISTID", Value: "id-1"},
 				{Name: "MUSICBRAINZ_ARTISTID", Value: "id-2"},
 			},
@@ -355,7 +356,7 @@ func TestWriteCollidingPairLeavesPluralComments(t *testing.T) {
 		{
 			name: "MBAlbumArtistID/MBAlbumArtistIDs",
 			ts:   TagSet{MBAlbumArtistID: new("single-id"), MBAlbumArtistIDs: []string{"id-1", "id-2"}},
-			want: []Comment{
+			want: []comment{
 				{Name: "MUSICBRAINZ_ALBUMARTISTID", Value: "id-1"},
 				{Name: "MUSICBRAINZ_ALBUMARTISTID", Value: "id-2"},
 			},
@@ -378,14 +379,14 @@ func TestWriteCollidingPairLeavesPluralComments(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
-			if !reflect.DeepEqual(c.VorbisComment.Comments, tt.want) {
-				t.Errorf("comments = %+v, want %+v", c.VorbisComment.Comments, tt.want)
+			if !reflect.DeepEqual(c.vorbisComment.Comments, tt.want) {
+				t.Errorf("comments = %+v, want %+v", c.vorbisComment.Comments, tt.want)
 			}
 		})
 	}
 }
 
-// TestWriteBlockChainPaddingPolicy covers rulings 5 and 6: the block
+// TestWriteBlockChainPaddingPolicy pins the padding policy: the block
 // chain after a write reads exactly one PADDING block, 8 KiB, last,
 // and writing twice over the same file yields the same padding as
 // writing once. Every incoming PADDING block is dropped.
@@ -420,22 +421,23 @@ func TestWriteBlockChainPaddingPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	last := c.Blocks[len(c.Blocks)-1]
+	last := c.blocks[len(c.blocks)-1]
 	paddingCount := 0
-	for _, b := range c.Blocks {
-		if b.Type == blockPadding {
+	for _, b := range c.blocks {
+		if b.typ == blockPadding {
 			paddingCount++
 		}
 	}
 	if paddingCount != 1 {
 		t.Errorf("PADDING block count = %d, want 1", paddingCount)
 	}
-	if last.Type != blockPadding || !last.Last || len(last.Payload) != paddingSize {
-		t.Errorf("trailing block = %+v, want PADDING, last=true, length=%d", last, paddingSize)
+	if last.typ != blockPadding || !last.last || len(last.payload) != 8192 {
+		t.Errorf("trailing block = %+v, want PADDING, last=true, length=8192", last)
 	}
 }
 
-// TestWriteFrameRegionUnchanged covers C12 on a fixture carrying real
+// TestWriteFrameRegionUnchanged pins the frame region's byte-for-byte
+// survival on a fixture carrying real
 // frame bytes rather than the 42-byte template alone: the frame
 // region's hash is equal before and after a write.
 func TestWriteFrameRegionUnchanged(t *testing.T) {
@@ -463,7 +465,7 @@ func TestWriteFrameRegionUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
-	if !bytes.Equal(data[c.FrameOffset:c.FrameOffset+c.FrameLength], frame) {
+	if !bytes.Equal(data[c.frameOffset:c.frameOffset+c.frameLength], frame) {
 		t.Errorf("frame region bytes differ from the source frame")
 	}
 }
@@ -491,14 +493,14 @@ func TestWriteModeIsCallerMode(t *testing.T) {
 	}
 }
 
-// TestWriteVendorRewritePreservesLoaded covers R9's rewrite half: a
+// TestWriteVendorRewritePreservesLoaded pins the vendor's rewrite half: a
 // container that already carries a VORBIS_COMMENT block keeps its
 // loaded vendor exactly.
 func TestWriteVendorRewritePreservesLoaded(t *testing.T) {
-	comment := vorbisCommentPayload("Some Existing Tagger 1.0", []string{"TITLE=old"})
+	vcPayload := vorbisCommentPayload("Some Existing Tagger 1.0", []string{"TITLE=old"})
 	blocks := []testBlock{
 		{Type: blockStreamInfo, Payload: streamInfoPayload(44100, 1, 16, 0)},
-		{Type: blockVorbisComment, Payload: comment},
+		{Type: blockVorbisComment, Payload: vcPayload},
 		{Type: blockPadding, Last: true, Payload: make([]byte, 16)},
 	}
 	path := writeFixture(t, buildContainer(blocks, nil))
@@ -510,16 +512,16 @@ func TestWriteVendorRewritePreservesLoaded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if c.VorbisComment.Vendor != "Some Existing Tagger 1.0" {
-		t.Errorf("vendor = %q, want the preserved loaded vendor", c.VorbisComment.Vendor)
+	if c.vorbisComment.Vendor != "Some Existing Tagger 1.0" {
+		t.Errorf("vendor = %q, want the preserved loaded vendor", c.vorbisComment.Vendor)
 	}
 }
 
-// TestWriteVendorFreshOnCreatePrefixed covers R9's create half: a
+// TestWriteVendorFreshOnCreatePrefixed pins the vendor's create half: a
 // write into a container carrying no VORBIS_COMMENT block emits a
 // fresh vendor carrying the dubplate prefix. The assertion is the
 // prefix rather than the exact string, because a test binary and a
-// release build report different versions (R9).
+// release build report different versions.
 func TestWriteVendorFreshOnCreatePrefixed(t *testing.T) {
 	blocks := []testBlock{
 		{Type: blockStreamInfo, Payload: streamInfoPayload(44100, 2, 24, 0)},
@@ -534,16 +536,15 @@ func TestWriteVendorFreshOnCreatePrefixed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if !bytes.HasPrefix([]byte(c.VorbisComment.Vendor), []byte(vendorPrefix)) {
-		t.Errorf("vendor = %q, want a %q prefix", c.VorbisComment.Vendor, vendorPrefix)
+	if !strings.HasPrefix(c.vorbisComment.Vendor, "dubplate ") {
+		t.Errorf("vendor = %q, want a %q prefix", c.vorbisComment.Vendor, "dubplate ")
 	}
 }
 
-// TestWriteNoCommentBlockInsertsAfterStreamInfo covers C9a: a write
+// TestWriteNoCommentBlockInsertsAfterStreamInfo pins that a write
 // into a container with no VORBIS_COMMENT block places the new block
 // immediately after STREAMINFO, on a buildContainer fixture carrying
-// STREAMINFO only (R3 keeps every Go test inside this package; the
-// golden already has a block).
+// STREAMINFO only, since the golden already has a block.
 func TestWriteNoCommentBlockInsertsAfterStreamInfo(t *testing.T) {
 	blocks := []testBlock{
 		{Type: blockStreamInfo, Last: true, Payload: streamInfoPayload(44100, 2, 16, 0)},
@@ -557,8 +558,8 @@ func TestWriteNoCommentBlockInsertsAfterStreamInfo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if len(c.Blocks) < 2 || c.Blocks[0].Type != blockStreamInfo || c.Blocks[1].Type != blockVorbisComment {
-		t.Fatalf("block chain = %+v, want STREAMINFO then VORBIS_COMMENT", c.Blocks)
+	if len(c.blocks) < 2 || c.blocks[0].typ != blockStreamInfo || c.blocks[1].typ != blockVorbisComment {
+		t.Fatalf("block chain = %+v, want STREAMINFO then VORBIS_COMMENT", c.blocks)
 	}
 }
 
@@ -723,8 +724,8 @@ func TestWriteRefusals(t *testing.T) {
 	}
 }
 
-// TestWritePicturesNilLeavesExistingUntouched covers R1's leave-alone
-// state on a file that already carries a picture: a nil picture set
+// TestWritePicturesNilLeavesExistingUntouched covers the pictures
+// argument's leave-alone state on a file that already carries a picture: a nil picture set
 // leaves the PICTURE block untouched byte for byte.
 func TestWritePicturesNilLeavesExistingUntouched(t *testing.T) {
 	copyPath := copyFixture(t, filepath.Join("testdata", "golden.flac"))
@@ -743,7 +744,8 @@ func TestWritePicturesNilLeavesExistingUntouched(t *testing.T) {
 	}
 }
 
-// TestWritePicturesEmptySliceStrips covers R1's strip state on a file
+// TestWritePicturesEmptySliceStrips covers the pictures argument's
+// strip state on a file
 // that already carries a picture: a non-nil empty set leaves no
 // PICTURE block in the chain.
 func TestWritePicturesEmptySliceStrips(t *testing.T) {
@@ -757,9 +759,9 @@ func TestWritePicturesEmptySliceStrips(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	for _, b := range c.Blocks {
-		if b.Type == blockPicture {
-			t.Fatalf("PICTURE block survived a non-nil empty picture set: %+v", c.Blocks)
+	for _, b := range c.blocks {
+		if b.typ == blockPicture {
+			t.Fatalf("PICTURE block survived a non-nil empty picture set: %+v", c.blocks)
 		}
 	}
 	if len(c.Pictures) != 0 {
@@ -784,22 +786,23 @@ func TestWriteEmptyPictureSetLeavesCommentsUnchanged(t *testing.T) {
 		t.Fatalf("Parse: %v", err)
 	}
 	want := commentsFrom(goldenComments...)
-	if !reflect.DeepEqual(c.VorbisComment.Comments, want) {
-		t.Errorf("comment set =\n%+v\nwant\n%+v", c.VorbisComment.Comments, want)
+	if !reflect.DeepEqual(c.vorbisComment.Comments, want) {
+		t.Errorf("comment set =\n%+v\nwant\n%+v", c.vorbisComment.Comments, want)
 	}
 	if len(c.Pictures) != 0 {
 		t.Errorf("got %d pictures, want 0 (strip)", len(c.Pictures))
 	}
 }
 
-// TestWritePicturesReplaceTwoPictures covers R1's replace state: a
+// TestWritePicturesReplaceTwoPictures covers the pictures argument's
+// replace state: a
 // two-picture set over a file that already carries one picture leaves
 // exactly two PICTURE blocks, in the order passed, with both type
 // indexes intact.
 func TestWritePicturesReplaceTwoPictures(t *testing.T) {
 	copyPath := copyFixture(t, filepath.Join("testdata", "golden.flac"))
-	first := Picture{Type: 3, MediaType: "image/png", Description: "front", Data: []byte{0x89, 'P', 'N', 'G', 0, 0, 0, 0}}
-	second := Picture{Type: 4, MediaType: "image/jpeg", Description: "back", Data: []byte{0xFF, 0xD8, 0xFF, 0, 0, 0}}
+	first := Picture{Type: 3, mediaType: "image/png", description: "front", Data: []byte{0x89, 'P', 'N', 'G', 0, 0, 0, 0}}
+	second := Picture{Type: 4, mediaType: "image/jpeg", description: "back", Data: []byte{0xFF, 0xD8, 0xFF, 0, 0, 0}}
 
 	if err := Write(copyPath, TagSet{Title: new("new title")}, []Picture{first, second}, 0o644); err != nil {
 		t.Fatalf("Write: %v", err)
@@ -816,8 +819,8 @@ func TestWritePicturesReplaceTwoPictures(t *testing.T) {
 		t.Errorf("Pictures = %+v, want type indexes [3 4] in order", c.Pictures)
 	}
 	pictureBlocks := 0
-	for _, b := range c.Blocks {
-		if b.Type == blockPicture {
+	for _, b := range c.blocks {
+		if b.typ == blockPicture {
 			pictureBlocks++
 		}
 	}
@@ -826,15 +829,15 @@ func TestWritePicturesReplaceTwoPictures(t *testing.T) {
 	}
 }
 
-// TestWriteMediaTypeSniffOverridesDeclared covers P7: a picture whose
-// declared MediaType disagrees with its data (a PNG blob declared
+// TestWriteMediaTypeSniffOverridesDeclared pins that a picture whose
+// declared media type disagrees with its data (a PNG blob declared
 // image/jpeg) writes image/png, read back to prove the sniff overrides
 // rather than defaults.
 func TestWriteMediaTypeSniffOverridesDeclared(t *testing.T) {
 	blocks := wellFormedBlocks()
 	path := writeFixture(t, buildContainer(blocks, nil))
 
-	png := Picture{Type: 3, MediaType: "image/jpeg", Description: "cover", Data: []byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0xAB, 0xCD}}
+	png := Picture{Type: 3, mediaType: "image/jpeg", description: "cover", Data: []byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0xAB, 0xCD}}
 	if err := Write(path, TagSet{Title: new("A")}, []Picture{png}, 0o644); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
@@ -846,12 +849,13 @@ func TestWriteMediaTypeSniffOverridesDeclared(t *testing.T) {
 	if len(c.Pictures) != 1 {
 		t.Fatalf("got %d pictures, want 1", len(c.Pictures))
 	}
-	if c.Pictures[0].MediaType != "image/png" {
-		t.Errorf("MediaType = %q, want the sniffed %q, not the declared %q", c.Pictures[0].MediaType, "image/png", "image/jpeg")
+	if c.Pictures[0].mediaType != "image/png" {
+		t.Errorf("MediaType = %q, want the sniffed %q, not the declared %q", c.Pictures[0].mediaType, "image/png", "image/jpeg")
 	}
 }
 
-// TestWriteGeometryAlwaysZero covers P6 at the full write pipeline: a
+// TestWriteGeometryAlwaysZero pins the zeroed geometry at the full
+// write pipeline: a
 // picture carrying non-zero geometry writes zero for all four fields,
 // asserted on the emitted block's own bytes and on the read-back round
 // trip.
@@ -863,16 +867,16 @@ func TestWriteGeometryAlwaysZero(t *testing.T) {
 	}
 	path := writeFixture(t, buildContainer(blocks, nil))
 
-	p := Picture{Type: 3, MediaType: "image/png", Description: "cover", Width: 640, Height: 480, Depth: 24, Colors: 16, Data: []byte{0x89, 'P', 'N', 'G', 0, 0, 0, 0}}
+	p := Picture{Type: 3, mediaType: "image/png", description: "cover", width: 640, height: 480, depth: 24, colors: 16, Data: []byte{0x89, 'P', 'N', 'G', 0, 0, 0, 0}}
 	if err := Write(path, TagSet{Title: new("A")}, []Picture{p}, 0o644); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 
 	// STREAMINFO(0), VORBIS_COMMENT(1), PICTURE(2): the fixture carries
 	// no incoming PICTURE block, so the new one lands right after
-	// VORBIS_COMMENT (P8).
+	// VORBIS_COMMENT.
 	_, payload := blockHeaderAndPayload(t, path, 2)
-	geomStart := 4 + 4 + len(p.MediaType) + 4 + len(p.Description)
+	geomStart := 4 + 4 + len(p.mediaType) + 4 + len(p.description)
 	geometry := payload[geomStart : geomStart+16]
 	for _, b := range geometry {
 		if b != 0 {
@@ -888,13 +892,13 @@ func TestWriteGeometryAlwaysZero(t *testing.T) {
 		t.Fatalf("got %d pictures, want 1", len(c.Pictures))
 	}
 	got := c.Pictures[0]
-	if got.Width != 0 || got.Height != 0 || got.Depth != 0 || got.Colors != 0 {
-		t.Errorf("geometry = {%d %d %d %d}, want all zero", got.Width, got.Height, got.Depth, got.Colors)
+	if got.width != 0 || got.height != 0 || got.depth != 0 || got.colors != 0 {
+		t.Errorf("geometry = {%d %d %d %d}, want all zero", got.width, got.height, got.depth, got.colors)
 	}
 }
 
-// TestWriteRefusalLeavesFileUnchanged covers R2's refusing rows at the
-// write level: a picture whose data sniffs to no recognized format
+// TestWriteRefusalLeavesFileUnchanged covers the media-type sniff's
+// refusing rows at the write level: a picture whose data sniffs to no recognized format
 // refuses the write and leaves the target file unchanged on disk. The
 // table covers the two prefix-only-sniff traps (RIFF WEBP without VP,
 // a CR2-prefixed blob) plus a blob matching nothing.
@@ -912,7 +916,7 @@ func TestWriteRefusalLeavesFileUnchanged(t *testing.T) {
 			data := buildContainer(wellFormedBlocks(), nil)
 			path := writeFixture(t, data)
 
-			p := Picture{Type: 0, MediaType: "image/png", Description: "d", Data: tt.data}
+			p := Picture{Type: 0, mediaType: "image/png", description: "d", Data: tt.data}
 			err := Write(path, TagSet{Title: new("A")}, []Picture{p}, 0o644)
 			if err == nil {
 				t.Fatalf("Write: got nil error, want a refusal")
@@ -963,8 +967,8 @@ func TestCopyFrameRegionRefusesAShortSource(t *testing.T) {
 	}
 }
 
-// TestWriteBlockChainOrderPictureReplacedInPlace covers P8's ownership
-// transition on the golden, which already carries a picture: the
+// TestWriteBlockChainOrderPictureReplacedInPlace pins a picture
+// replacement's placement on the golden, which already carries a picture: the
 // emitted chain reads STREAMINFO, VORBIS_COMMENT, PICTURE, PADDING,
 // with the picture replaced in place, exactly one PADDING block, 8
 // KiB, last, and the frame region's hash unchanged.
@@ -987,7 +991,7 @@ func TestWriteBlockChainOrderPictureReplacedInPlace(t *testing.T) {
 	}
 }
 
-// TestWriteBlockChainOrderPictureNewlyPlaced covers P8's placement
+// TestWriteBlockChainOrderPictureNewlyPlaced pins the picture placement
 // rule on a container carrying no PICTURE block: the new picture lands
 // after VORBIS_COMMENT and before the trailing PADDING block.
 func TestWriteBlockChainOrderPictureNewlyPlaced(t *testing.T) {
@@ -1014,31 +1018,31 @@ func TestWriteBlockChainOrderPictureNewlyPlaced(t *testing.T) {
 // want's types, in order.
 func assertBlockOrder(t *testing.T, c Container, want []byte) {
 	t.Helper()
-	if len(c.Blocks) != len(want) {
-		t.Fatalf("got %d blocks, want %d: %+v", len(c.Blocks), len(want), c.Blocks)
+	if len(c.blocks) != len(want) {
+		t.Fatalf("got %d blocks, want %d: %+v", len(c.blocks), len(want), c.blocks)
 	}
-	for i, b := range c.Blocks {
-		if b.Type != want[i] {
-			t.Errorf("block %d: type = %d, want %d", i, b.Type, want[i])
+	for i, b := range c.blocks {
+		if b.typ != want[i] {
+			t.Errorf("block %d: type = %d, want %d", i, b.typ, want[i])
 		}
 	}
 }
 
-// assertSinglePadding fails the test unless c.Blocks carries exactly
-// one PADDING block, last, 8 KiB (rulings 5 and 6).
+// assertSinglePadding fails the test unless c.blocks carries exactly
+// one PADDING block, last, 8 KiB.
 func assertSinglePadding(t *testing.T, c Container) {
 	t.Helper()
-	last := c.Blocks[len(c.Blocks)-1]
+	last := c.blocks[len(c.blocks)-1]
 	count := 0
-	for _, b := range c.Blocks {
-		if b.Type == blockPadding {
+	for _, b := range c.blocks {
+		if b.typ == blockPadding {
 			count++
 		}
 	}
 	if count != 1 {
 		t.Errorf("PADDING block count = %d, want 1", count)
 	}
-	if last.Type != blockPadding || !last.Last || len(last.Payload) != paddingSize {
-		t.Errorf("trailing block = %+v, want PADDING, last=true, length=%d", last, paddingSize)
+	if last.typ != blockPadding || !last.last || len(last.payload) != 8192 {
+		t.Errorf("trailing block = %+v, want PADDING, last=true, length=8192", last)
 	}
 }

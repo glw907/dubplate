@@ -13,6 +13,18 @@ func appendLengthPrefixed(order binary.AppendByteOrder, buf []byte, s string) []
 	return append(buf, s...)
 }
 
+// uint24 decodes the big-endian 24-bit length a block header carries
+// in its last three bytes (RFC 9639 section 8.1) from b[:3].
+func uint24(b []byte) uint32 {
+	return uint32(b[0])<<16 | uint32(b[1])<<8 | uint32(b[2])
+}
+
+// appendUint24 appends v's low 24 bits to buf, big-endian, the inverse
+// of uint24.
+func appendUint24(buf []byte, v uint32) []byte {
+	return append(buf, byte(v>>16), byte(v>>8), byte(v))
+}
+
 // cutLengthPrefixed splits one field framed as appendLengthPrefixed
 // frames it off the front of b. The declared length is checked against
 // what remains before any slice is taken.

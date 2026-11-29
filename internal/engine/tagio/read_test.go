@@ -21,11 +21,11 @@ func readTags(path string) (TagSet, error) {
 // commentsFrom turns "NAME=VALUE" lines into the comment sequence a
 // parse hands the projection, so a case table reads the way
 // golden.txt records a block.
-func commentsFrom(lines ...string) []Comment {
-	cs := make([]Comment, len(lines))
+func commentsFrom(lines ...string) []comment {
+	cs := make([]comment, len(lines))
 	for i, line := range lines {
 		name, value, _ := strings.Cut(line, "=")
-		cs[i] = Comment{Name: name, Value: value}
+		cs[i] = comment{Name: name, Value: value}
 	}
 	return cs
 }
@@ -44,7 +44,7 @@ func runProjectCases(t *testing.T, cases []projectCase) {
 	t.Helper()
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := Container{VorbisComment: &VorbisComment{Comments: commentsFrom(c.in...)}}.Tags()
+			got := Container{vorbisComment: &vorbisComment{Comments: commentsFrom(c.in...)}}.Tags()
 			if !reflect.DeepEqual(got, c.want) {
 				t.Errorf("projection differs: %s", diffFields(got, c.want))
 			}
@@ -144,7 +144,7 @@ func TestReadGolden(t *testing.T) {
 	}
 }
 
-// TestProjectStylePrecedence grades C4's read half on every field
+// TestProjectStylePrecedence grades style precedence on every field
 // carrying more than one style: the first truthy style wins, an empty
 // style falls through to the next, and a "0" does not fall through,
 // because mediafile tests truthiness on the fetched string before
@@ -198,7 +198,7 @@ func TestProjectStylePrecedence(t *testing.T) {
 	})
 }
 
-// TestProjectLastStyleRule grades C5. MediaField.__get__ overwrites
+// TestProjectLastStyleRule grades the last-style rule. MediaField.__get__ overwrites
 // its result on every style and breaks only on a truthy one, so what
 // survives a read with nothing truthy is the LAST style's value,
 // absent included. catalognum and barcode are the two fields of the
@@ -304,7 +304,7 @@ func TestProjectAbsentKeys(t *testing.T) {
 }
 
 // TestProjectComparesNamesCaseInsensitively grades the RFC 9639
-// section 8.6 rule C8 states for the writer, on the read side: a
+// section 8.6 case-insensitive name match on the read side: a
 // container tagged in lowercase by another tagger projects the same
 // values as one tagged in the conventional uppercase.
 func TestProjectComparesNamesCaseInsensitively(t *testing.T) {
@@ -314,7 +314,7 @@ func TestProjectComparesNamesCaseInsensitively(t *testing.T) {
 	})
 }
 
-// TestProjectReplacesInvalidUTF8 grades ruling 10 on the read path: a
+// TestProjectReplacesInvalidUTF8 grades UTF-8 repair on the read path: a
 // comment value carrying bytes that are not valid UTF-8 projects with
 // each ill-formed sequence replaced by U+FFFD, the way mutagen's
 // errors='replace' decode hands mediafile its value. The want strings

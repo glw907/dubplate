@@ -54,8 +54,8 @@ func shortGeometryPicturePayload() []byte {
 	return buf
 }
 
-// TestDecodePictureTypeIndex covers P4: the type index degrades to 0
-// above 20, front cover (3) and the boundary at 20 do not degrade.
+// TestDecodePictureTypeIndex pins the type index's degrade to 0 above
+// 20; front cover (3) and the boundary at 20 do not degrade.
 func TestDecodePictureTypeIndex(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -81,12 +81,12 @@ func TestDecodePictureTypeIndex(t *testing.T) {
 	}
 }
 
-// TestParsePictureRefusals covers P3: each of the block's three
-// declared lengths overdeclaring against its own payload extent, and
-// a block shorter than the 32-byte minimum. Every row goes through
-// Parse, the container-level entry point, and asserts both the
-// sentinel and a zero-value container, since a malformed picture
-// block refuses the whole file the way every other C7 shape does.
+// TestParsePictureRefusals pins the refusal of each of the block's
+// three declared lengths overdeclaring against its own payload extent,
+// and of a block shorter than the 32-byte minimum. Every row goes
+// through Parse and asserts both the sentinel and a zero-value
+// container, since a malformed picture block refuses the whole file
+// the way every other malformed shape does.
 func TestParsePictureRefusals(t *testing.T) {
 	data := []byte{0xAA, 0xBB, 0xCC, 0xDD}
 	tests := []struct {
@@ -133,15 +133,15 @@ func TestParsePictureRefusals(t *testing.T) {
 			if !errors.Is(err, ErrMalformedContainer) {
 				t.Errorf("Parse: err = %v, want errors.Is(err, ErrMalformedContainer)", err)
 			}
-			if len(c.Blocks) != 0 || len(c.Pictures) != 0 || c.VorbisComment != nil || c.FrameOffset != 0 || c.FrameLength != 0 {
+			if len(c.blocks) != 0 || len(c.Pictures) != 0 || c.vorbisComment != nil || c.frameOffset != 0 || c.frameLength != 0 {
 				t.Errorf("Parse: returned a partly filled container on refusal: %+v", c)
 			}
 		})
 	}
 }
 
-// TestParseTwoPictureBlocks proves a second PICTURE block is legal
-// (P2), not a refusal, and that both decode in on-disk order.
+// TestParseTwoPictureBlocks proves a second PICTURE block is legal,
+// not a refusal, and that both decode in on-disk order.
 func TestParseTwoPictureBlocks(t *testing.T) {
 	first := wellFormedPicturePayload(3)
 	second := wellFormedPicturePayload(4)
@@ -161,68 +161,6 @@ func TestParseTwoPictureBlocks(t *testing.T) {
 	}
 	if c.Pictures[0].Type != 3 || c.Pictures[1].Type != 4 {
 		t.Errorf("Pictures = %+v, want types [3 4] in order", c.Pictures)
-	}
-}
-
-// pictureTypeFront is the front-cover index inside the APIC
-// enumeration.
-const pictureTypeFront = 3
-
-// frontCover selects c's front-cover picture, reproducing mediafile's
-// CoverArtField.guess_cover_image (mediafile/fields.py:253-260): the
-// single candidate when exactly one picture exists, otherwise the
-// first picture typed front, otherwise the first picture of any type.
-// The second return value is false only when c carries no picture.
-func (c Container) frontCover() (Picture, bool) {
-	if len(c.Pictures) == 0 {
-		return Picture{}, false
-	}
-	if len(c.Pictures) == 1 {
-		return c.Pictures[0], true
-	}
-	for _, p := range c.Pictures {
-		if p.Type == pictureTypeFront {
-			return p, true
-		}
-	}
-	return c.Pictures[0], true
-}
-
-// TestFrontCover covers the cover selection table: the single-candidate
-// rule runs before the front-cover rule, so a lone back cover is the
-// cover, and among several pictures the first typed front wins over a
-// preceding back cover.
-func TestFrontCover(t *testing.T) {
-	front := Picture{Type: pictureTypeFront, Description: "front"}
-	back := Picture{Type: 4, Description: "back"}
-	other1 := Picture{Type: 0, Description: "other1"}
-	other2 := Picture{Type: 5, Description: "other2"}
-	other3 := Picture{Type: 6, Description: "other3"}
-	frontAgain := Picture{Type: pictureTypeFront, Description: "front-again"}
-
-	tests := []struct {
-		name     string
-		pictures []Picture
-		want     Picture
-		wantOK   bool
-	}{
-		{"no pictures", nil, Picture{}, false},
-		{"one back cover, single-candidate rule selects it", []Picture{back}, back, true},
-		{"back cover then front cover, front wins", []Picture{back, front}, front, true},
-		{"two front covers, first wins", []Picture{front, frontAgain}, front, true},
-		{"three non-front pictures, first wins", []Picture{other1, other2, other3}, other1, true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			c := Container{Pictures: tt.pictures}
-			got, ok := c.frontCover()
-			if ok != tt.wantOK {
-				t.Fatalf("ok = %v, want %v", ok, tt.wantOK)
-			}
-			if ok && got.Description != tt.want.Description {
-				t.Errorf("frontCover = %+v, want %+v", got, tt.want)
-			}
-		})
 	}
 }
 
@@ -252,14 +190,14 @@ func TestPictureGoldenDecode(t *testing.T) {
 	if p.Type != 3 {
 		t.Errorf("Type = %d, want 3", p.Type)
 	}
-	if p.MediaType != "image/png" {
-		t.Errorf("MediaType = %q, want %q", p.MediaType, "image/png")
+	if p.mediaType != "image/png" {
+		t.Errorf("MediaType = %q, want %q", p.mediaType, "image/png")
 	}
-	if p.Description != "cover" {
-		t.Errorf("Description = %q, want %q", p.Description, "cover")
+	if p.description != "cover" {
+		t.Errorf("Description = %q, want %q", p.description, "cover")
 	}
-	if p.Width != 0 || p.Height != 0 || p.Depth != 0 || p.Colors != 0 {
-		t.Errorf("geometry = {%d %d %d %d}, want all zero", p.Width, p.Height, p.Depth, p.Colors)
+	if p.width != 0 || p.height != 0 || p.depth != 0 || p.colors != 0 {
+		t.Errorf("geometry = {%d %d %d %d}, want all zero", p.width, p.height, p.depth, p.colors)
 	}
 	if string(p.Data) != string(goldenPictureData) {
 		t.Errorf("Data = %x, want %x", p.Data, goldenPictureData)
@@ -272,19 +210,19 @@ func TestPictureGoldenDecode(t *testing.T) {
 	// assertion exists to catch drifting from a field read at the
 	// wrong offset.
 	const wantPictureBlockLength = 78
-	sum := picturePayloadMin + len(p.MediaType) + len(p.Description) + len(p.Data)
+	sum := picturePayloadMin + len(p.mediaType) + len(p.description) + len(p.Data)
 	if sum != wantPictureBlockLength {
 		t.Errorf("field widths sum to %d, want %d (the block's declared length)", sum, wantPictureBlockLength)
 	}
 }
 
-// TestSniffMediaType covers R2's six recognized rows by their whole
+// TestSniffMediaType covers the six recognized rows by their whole
 // magic-byte test rather than a leading prefix, plus a no-match
 // refusal. Four rows exist for the shapes a prefix-only sniff gets
 // wrong: a RIFF blob carrying WEBP at 8 and VP at 12 (accepted), a
 // RIFF blob carrying WEBP at 8 without VP (refused), a TIFF-prefixed
 // blob without CR at 8 (accepted), and a CR2-prefixed blob (refused,
-// R2's stated deviation). Every expected media type is hard-coded from
+// the package doc's divergence 8). Every expected media type is hard-coded from
 // filetype's own MIME constant rather than derived from this package.
 func TestSniffMediaType(t *testing.T) {
 	tests := []struct {
@@ -322,28 +260,28 @@ func TestSniffMediaType(t *testing.T) {
 	}
 }
 
-// TestEncodePictureZerosGeometry covers P6 and P7 together at the
-// encode level: a picture carrying non-zero geometry and a declared
+// TestEncodePictureZerosGeometry pins the zeroed geometry and the
+// sniffed media type together at the encode level: a picture carrying non-zero geometry and a declared
 // media type that disagrees with its data encodes with all four
 // geometry fields zero and the sniffed media type, asserted both on
 // the payload's own bytes and on decodePicture's round trip.
 func TestEncodePictureZerosGeometry(t *testing.T) {
 	p := Picture{
 		Type:        3,
-		MediaType:   "image/jpeg", // declared, disagrees with the PNG-signed data (P7)
-		Description: "cover",
-		Width:       100,
-		Height:      200,
-		Depth:       24,
-		Colors:      5,
+		mediaType:   "image/jpeg", // declared, disagrees with the PNG-signed data
+		description: "cover",
+		width:       100,
+		height:      200,
+		depth:       24,
+		colors:      5,
 		Data:        []byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0xAA},
 	}
 	b, err := encodePicture(p)
 	if err != nil {
 		t.Fatalf("encodePicture: %v", err)
 	}
-	if b.blockType != blockPicture {
-		t.Fatalf("block type = %d, want %d", b.blockType, blockPicture)
+	if b.typ != blockPicture {
+		t.Fatalf("block type = %d, want %d", b.typ, blockPicture)
 	}
 
 	const wantMediaType = "image/png"
@@ -360,10 +298,10 @@ func TestEncodePictureZerosGeometry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decodePicture(encodePicture(p)): %v", err)
 	}
-	if got.Width != 0 || got.Height != 0 || got.Depth != 0 || got.Colors != 0 {
-		t.Errorf("geometry = {%d %d %d %d}, want all zero", got.Width, got.Height, got.Depth, got.Colors)
+	if got.width != 0 || got.height != 0 || got.depth != 0 || got.colors != 0 {
+		t.Errorf("geometry = {%d %d %d %d}, want all zero", got.width, got.height, got.depth, got.colors)
 	}
-	if got.MediaType != wantMediaType {
-		t.Errorf("MediaType = %q, want the sniffed %q, not the declared %q", got.MediaType, wantMediaType, p.MediaType)
+	if got.mediaType != wantMediaType {
+		t.Errorf("MediaType = %q, want the sniffed %q, not the declared %q", got.mediaType, wantMediaType, p.mediaType)
 	}
 }

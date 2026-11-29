@@ -1,34 +1,13 @@
 package tagio
 
-// TagSet is tagio's own vocabulary for the 69 fields mediafile 0.17.0
-// (the version corpus/manifest.json pins) writes to a FLAC container:
-// the intersection of beets' Item._media_fields and
-// MediaFile.sorted_fields(), matching corpus/README.md's handoff
-// section key for key. No consumer's type appears here; a reader or
-// writer that wants a beets Item or a matcher type converts at its own
-// boundary.
-//
-// Every member carries a presence bit rather than a Go zero value,
-// because a Go string's zero value and a Go slice's zero value are
-// the same in Go and are not the same on disk: MediaFile.update
-// deletes a key on None and sets it on everything else, so a string
-// field's empty value writes a comment with an empty value while a
-// list field's empty value writes no comment at all. A string
-// member is *string: nil is absent, a non-nil pointer to "" is
-// present-but-empty, and a non-nil pointer to a non-empty string is a
-// value. A list member is a plain slice, not a pointer: a nil slice
-// is absent and a non-nil zero-length slice is present-but-empty,
-// which is idiomatic Go's own nil/non-nil-empty distinction rather
-// than a pointer indirection, so a non-nil []string{} carries
-// meaning a bare append never would. A numeric or bool member is a
-// pointer (*int, *float64, *bool) with only two reachable states, nil
-// absent and a value, because mediafile's ledger records no "empty
-// int" or "empty bool": zero is a value like any other.
-//
-// Every member carries a JSON tag naming the ledger's own field name,
-// which is also its row's name in the field table. No tag carries
-// omitempty: a ledger row records all 69 keys, an absent value as an
-// explicit null, and an omitted member would drop it.
+// TagSet holds the 69 fields mediafile 0.17.0 writes to a FLAC
+// container. Every member carries a presence bit, because mediafile
+// deletes a key on None and writes an empty comment for "": a nil
+// *string is absent and a pointer to "" is present but empty; a nil
+// slice is absent and a non-nil empty slice is present but empty; a
+// numeric or bool pointer is nil or a value, zero included. Each JSON
+// tag is the mediafile field name, and none carries omitempty, so an
+// absent member marshals as an explicit null.
 type TagSet struct {
 	AcoustIDFingerprint *string  `json:"acoustid_fingerprint"`
 	AcoustIDID          *string  `json:"acoustid_id"`

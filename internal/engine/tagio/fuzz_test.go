@@ -30,8 +30,8 @@ func FuzzParseBounded(f *testing.F) {
 		if err != nil && !reflect.ValueOf(c).IsZero() {
 			t.Fatalf("refusal returned a non-zero Container: %v", err)
 		}
-		if err == nil && (c.FrameOffset < 0 || c.FrameLength < 0 || c.FrameOffset+c.FrameLength > int64(len(data))) {
-			t.Fatalf("frame region %d+%d lies outside the file's %d bytes", c.FrameOffset, c.FrameLength, len(data))
+		if err == nil && (c.frameOffset < 0 || c.frameLength < 0 || c.frameOffset+c.frameLength > int64(len(data))) {
+			t.Fatalf("frame region %d+%d lies outside the file's %d bytes", c.frameOffset, c.frameLength, len(data))
 		}
 		if c, err := Parse(p); err == nil {
 			_ = c.Tags()

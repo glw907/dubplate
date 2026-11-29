@@ -128,7 +128,7 @@ func TestFieldAccessorsTieToMembers(t *testing.T) {
 				t.Fatalf("TagSet.%s has kind %v, want a slice or a pointer", member.Name, member.Type.Kind())
 			}
 
-			var written []Comment
+			var written []comment
 			var writers []string
 			for _, kw := range serialize(ts) {
 				if len(kw.writes) > 0 {
@@ -153,7 +153,7 @@ func TestFieldAccessorsTieToMembers(t *testing.T) {
 				"mb_artistid": "mb_artistids", "mb_artistids": "mb_artistid",
 				"mb_albumartistid": "mb_albumartistids", "mb_albumartistids": "mb_albumartistid",
 			}
-			got := reflect.ValueOf(Container{VorbisComment: &VorbisComment{Comments: written}}.Tags())
+			got := reflect.ValueOf(Container{vorbisComment: &vorbisComment{Comments: written}}.Tags())
 			for j := range typ.NumField() {
 				other := typ.Field(j).Tag.Get("json")
 				want := j == i || other == partner[name]

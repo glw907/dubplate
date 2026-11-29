@@ -367,15 +367,8 @@ func TestVerdictOf(t *testing.T) {
 func BenchmarkCheckFile(b *testing.B) {
 	c := cd(40, 1500)
 	data := c.encode(b)
-	path := filepath.Join(b.TempDir(), "src.flac")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		b.Fatal(err)
-	}
-	ct, err := tagio.Parse(path)
-	if err != nil {
-		b.Fatal(err)
-	}
-	head, frames := data[:ct.FrameOffset], data[ct.FrameOffset:]
+	off := frameOffset(data)
+	head, frames := data[:off], data[off:]
 	big := append([]byte(nil), head...)
 	for len(big) < 200<<20 {
 		big = append(big, frames...)
@@ -397,6 +390,20 @@ func BenchmarkCheckFile(b *testing.B) {
 		res, err := CheckFile(b.Context(), f, testPolicy(), UnitTrack)
 		if err != nil || res.Code != "" {
 			b.Fatalf("verdict %q, error %v", res.Code, err)
+		}
+	}
+}
+
+// frameOffset returns where data's audio frames begin: past the "fLaC"
+// signature and each metadata block through the one whose header sets
+// the last-block flag (RFC 9639 section 8.1).
+func frameOffset(data []byte) int {
+	off := 4
+	for {
+		header := data[off]
+		off += 4 + (int(data[off+1])<<16 | int(data[off+2])<<8 | int(data[off+3]))
+		if header&0x80 != 0 {
+			return off
 		}
 	}
 }

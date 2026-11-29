@@ -7,6 +7,10 @@ import (
 	"os"
 )
 
+// ErrUnsupportedContainer marks a stream whose first four bytes are
+// not the FLAC signature. The intake gate's allowlist branches on it.
+var ErrUnsupportedContainer = errors.New("unsupported container")
+
 // Format identifies a container format tagio reads and writes. FLAC is
 // the only one; a second format brings its own constant, and Parse
 // and Write then branch on what Sniff reports. The zero Format names no

@@ -26,17 +26,15 @@ const developmentVendorMarker = "development"
 //
 // pictures carries three states: nil leaves path's pictures untouched,
 // a non-nil empty slice strips every picture, and a non-empty slice
-// replaces the whole set in the order passed. Each picture's media
-// type is sniffed from its data and overrides the declared one, and
-// its geometry is written as zero.
+// replaces the whole set in the order passed, each one laid out by
+// [encodePicture].
 //
 // A file Sniff does not recognize hands back Sniff's
 // [ErrUnsupportedContainer] unchanged. That refusal, a malformed
 // container, and a picture whose data matches no recognized image
 // format all come back before path is opened for writing, so a refusal
-// never half-writes a file. Every block this package does not own
-// survives, and one fresh PADDING block always ends the chain. The
-// rewrite is atomic, so a crash or a concurrent reader never sees a
+// never half-writes a file. [planBlocks] and [writeBlocks] decide
+// which blocks survive and how the chain ends. The rewrite is atomic, so a crash or a concurrent reader never sees a
 // partial file, and mode is the file's mode afterwards.
 func Write(path string, ts TagSet, pictures []Picture, mode os.FileMode) error {
 	c, err := parse(path, nil)
@@ -54,15 +52,8 @@ func Write(path string, ts TagSet, pictures []Picture, mode os.FileMode) error {
 		if err := writeBlocks(w, blocks); err != nil {
 			return err
 		}
-		return copyFrameRegion(w, path, c.FrameOffset, c.FrameLength)
+		return copyFrameRegion(w, path, c.frameOffset, c.frameLength)
 	})
-}
-
-// pendingBlock is one block Write is about to emit: its type and its
-// final payload.
-type pendingBlock struct {
-	blockType byte
-	payload   []byte
 }
 
 // planBlocks decides the block chain Write emits, without the trailing
@@ -71,26 +62,27 @@ type pendingBlock struct {
 // comments under c's vendor, or is created fresh right after
 // STREAMINFO; and PICTURE, which survives when replacePictures is
 // false and otherwise gives way to newPictures, placed where the first
-// incoming PICTURE sat or at the end.
-func planBlocks(c Container, ts TagSet, replacePictures bool, newPictures []pendingBlock) []pendingBlock {
-	vendor, existing := freshVendor(), []Comment(nil)
-	if vc := c.VorbisComment; vc != nil {
+// incoming PICTURE sat or at the end. A planned block's last flag is
+// ignored, since [writeBlocks] sets it on the PADDING block alone.
+func planBlocks(c Container, ts TagSet, replacePictures bool, newPictures []block) []block {
+	vendor, existing := freshVendor(), []comment(nil)
+	if vc := c.vorbisComment; vc != nil {
 		vendor, existing = vc.Vendor, vc.Comments
 	}
-	comment := pendingBlock{
-		blockType: blockVorbisComment,
-		payload:   encodeVorbisComment(vendor, mergeComments(existing, ts)),
+	commentBlock := block{
+		typ:     blockVorbisComment,
+		payload: encodeVorbisComment(vendor, mergeComments(existing, ts)),
 	}
 
-	out := make([]pendingBlock, 0, len(c.Blocks)+1+len(newPictures))
+	out := make([]block, 0, len(c.blocks)+1+len(newPictures))
 	picturesPlaced := false
-	for _, b := range c.Blocks {
-		switch b.Type {
+	for _, b := range c.blocks {
+		switch b.typ {
 		case blockPadding:
 			continue
 		case blockPicture:
 			if !replacePictures {
-				out = append(out, pendingBlock{blockType: b.Type, payload: b.Payload})
+				out = append(out, b)
 				continue
 			}
 			if !picturesPlaced {
@@ -98,14 +90,14 @@ func planBlocks(c Container, ts TagSet, replacePictures bool, newPictures []pend
 				picturesPlaced = true
 			}
 		case blockVorbisComment:
-			out = append(out, comment)
+			out = append(out, commentBlock)
 		case blockStreamInfo:
-			out = append(out, pendingBlock{blockType: b.Type, payload: b.Payload})
-			if c.VorbisComment == nil {
-				out = append(out, comment)
+			out = append(out, b)
+			if c.vorbisComment == nil {
+				out = append(out, commentBlock)
 			}
 		default:
-			out = append(out, pendingBlock{blockType: b.Type, payload: b.Payload})
+			out = append(out, b)
 		}
 	}
 	if replacePictures && !picturesPlaced {
@@ -121,8 +113,8 @@ func planBlocks(c Container, ts TagSet, replacePictures bool, newPictures []pend
 // colliding pair's plural serializes after its singular, the plural's
 // delete removes the singular's comments and its values take their
 // place.
-func mergeComments(existing []Comment, ts TagSet) []Comment {
-	out := append([]Comment(nil), existing...)
+func mergeComments(existing []comment, ts TagSet) []comment {
+	out := append([]comment(nil), existing...)
 	for _, kw := range serialize(ts) {
 		out = deleteKeys(out, kw.deletes)
 		out = append(out, kw.writes...)
@@ -133,11 +125,11 @@ func mergeComments(existing []Comment, ts TagSet) []Comment {
 // deleteKeys drops every comment in cs whose name matches one of keys
 // case insensitively (RFC 9639 section 8.6), keeping every other
 // comment in place and in order.
-func deleteKeys(cs []Comment, keys []string) []Comment {
+func deleteKeys(cs []comment, keys []string) []comment {
 	if len(keys) == 0 {
 		return cs
 	}
-	out := make([]Comment, 0, len(cs))
+	out := make([]comment, 0, len(cs))
 	for _, c := range cs {
 		if !matchesAnyKey(c.Name, keys) {
 			out = append(out, c)
@@ -170,12 +162,12 @@ func freshVendor() string {
 // writeBlocks emits the FLAC signature, every block in blocks with the
 // last-block flag cleared, then the trailing PADDING block, the only
 // block that carries the flag.
-func writeBlocks(w io.Writer, blocks []pendingBlock) error {
+func writeBlocks(w io.Writer, blocks []block) error {
 	if _, err := w.Write([]byte(flacSignature)); err != nil {
 		return fmt.Errorf("tagio: write signature: %w", err)
 	}
 	for _, b := range blocks {
-		if err := emitBlock(w, b.blockType, false, b.payload); err != nil {
+		if err := emitBlock(w, b.typ, false, b.payload); err != nil {
 			return err
 		}
 	}
@@ -199,7 +191,7 @@ func emitBlock(w io.Writer, blockType byte, last bool, payload []byte) error {
 	if last {
 		header |= 0x80
 	}
-	if _, err := w.Write([]byte{header, byte(length >> 16), byte(length >> 8), byte(length)}); err != nil {
+	if _, err := w.Write(appendUint24([]byte{header}, uint32(length))); err != nil {
 		return fmt.Errorf("tagio: write block header: %w", err)
 	}
 	if _, err := w.Write(payload); err != nil {

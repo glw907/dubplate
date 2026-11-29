@@ -177,7 +177,7 @@ func requireVorbisComment(path string) error {
 	if err != nil {
 		return err
 	}
-	if c.VorbisComment == nil {
+	if !c.HasVorbisComment() {
 		return errors.New("no VORBIS_COMMENT block")
 	}
 	return nil

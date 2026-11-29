@@ -43,33 +43,28 @@ const streamInfoSize = 34
 // the block header's length field, leaving the file unchanged.
 var ErrMalformedContainer = errors.New("malformed FLAC container")
 
-// ErrUnsupportedContainer marks a stream whose first four bytes are
-// not the FLAC signature. The intake gate's allowlist branches on it.
-var ErrUnsupportedContainer = errors.New("unsupported container")
-
-// Block is one metadata block, carried by type and payload, so a block
+// block is one metadata block, carried by type and payload, so a block
 // this package does not decode still survives a write unchanged.
-type Block struct {
-	// Type is the block's seven-bit type. Values 0 through 6 are the
+type block struct {
+	// typ is the block's seven-bit type. Values 0 through 6 are the
 	// types RFC 9639 defines; 7 through 126 are reserved types this
 	// package preserves without understanding.
-	Type byte
-	// Last reports whether this block's header carried the
+	typ byte
+	// last reports whether this block's header carried the
 	// last-metadata-block flag.
-	Last bool
-	// Payload is the block's raw bytes, exactly as long as its header
+	last bool
+	// payload is the block's raw bytes, exactly as long as its header
 	// declared.
-	Payload []byte
+	payload []byte
 }
 
 // StreamInfo is STREAMINFO's decoded payload (RFC 9639 section 8.2),
-// laid out at its payload offsets: the four size fields, the
-// eight-byte pack at [10:18], then the sixteen-byte MD5 at [18:34].
+// in payload order: the two block sizes, the eight-byte pack at
+// [10:18], then the sixteen-byte MD5 at [18:34]. The two frame sizes
+// at [4:10] are left undecoded.
 type StreamInfo struct {
 	MinBlockSize  uint16
 	MaxBlockSize  uint16
-	MinFrameSize  uint32 // 24-bit
-	MaxFrameSize  uint32 // 24-bit
 	SampleRate    uint32
 	Channels      uint8
 	BitsPerSample uint8
@@ -82,21 +77,27 @@ type StreamInfo struct {
 // decoded in on-disk order, and the frame region's extent as two
 // numbers rather than as bytes.
 type Container struct {
-	Blocks     []Block
 	StreamInfo StreamInfo
-	// VorbisComment is the decoded VORBIS_COMMENT block, or nil when
-	// the container carries none. An empty block is non-nil.
-	VorbisComment *VorbisComment
 	// Pictures holds every PICTURE block this container carried,
 	// decoded in the order they appeared. RFC 9639 section 8.8 allows
 	// more than one, unlike SEEKTABLE and VORBIS_COMMENT, so a second
 	// PICTURE block is not a refusal.
 	Pictures []Picture
-	// FrameOffset is the byte offset, from the start of the file,
-	// where the audio frames begin.
-	FrameOffset int64
-	// FrameLength is the number of bytes the frame region holds.
-	FrameLength int64
+
+	blocks []block
+	// vorbisComment is nil when the container carries no
+	// VORBIS_COMMENT block; an empty block is non-nil.
+	vorbisComment *vorbisComment
+	// frameOffset is the file offset where the audio frames begin, and
+	// frameLength the number of bytes they span.
+	frameOffset, frameLength int64
+}
+
+// HasVorbisComment reports whether c carries a VORBIS_COMMENT block. An
+// absent block means a [Write] creates one under a vendor string this
+// package invents; an empty block is still present.
+func (c Container) HasVorbisComment() bool {
+	return c.vorbisComment != nil
 }
 
 // Parse reads path's metadata region and decodes it into a
@@ -213,7 +214,7 @@ func parseBlocks(f *os.File, path string, size int64, bounds *Bounds) (Container
 		}
 		last := header[0]&0x80 != 0
 		blockType := header[0] & 0x7f
-		length := int64(header[1])<<16 | int64(header[2])<<8 | int64(header[3])
+		length := int64(uint24(header[1:]))
 		bodyOffset := offset + 4
 		if blockType == blockInvalidType {
 			break
@@ -228,7 +229,7 @@ func parseBlocks(f *os.File, path string, size int64, bounds *Bounds) (Container
 			break
 		}
 
-		if len(c.blocks) == 0 && blockType != blockStreamInfo {
+		if (blockType == blockStreamInfo) != (len(c.blocks) == 0) {
 			return Container{}, malformed(path, "STREAMINFO is not the first block")
 		}
 
@@ -240,11 +241,11 @@ func parseBlocks(f *os.File, path string, size int64, bounds *Bounds) (Container
 			return Container{}, err
 		}
 
-		c.blocks = append(c.blocks, Block{Type: blockType, Last: last, Payload: payload})
+		c.blocks = append(c.blocks, block{typ: blockType, last: last, payload: payload})
 		offset = bodyOffset + length
 	}
 
-	if !c.sawStreamInfo {
+	if len(c.blocks) == 0 {
 		return Container{}, malformed(path, "no STREAMINFO block")
 	}
 	if err := checkLastFlag(c.blocks); err != nil {
@@ -252,42 +253,38 @@ func parseBlocks(f *os.File, path string, size int64, bounds *Bounds) (Container
 	}
 
 	return Container{
-		Blocks:        c.blocks,
+		blocks:        c.blocks,
 		StreamInfo:    c.streamInfo,
-		VorbisComment: c.vorbisComment,
+		vorbisComment: c.vorbisComment,
 		Pictures:      c.pictures,
-		FrameOffset:   offset,
-		FrameLength:   size - offset,
+		frameOffset:   offset,
+		frameLength:   size - offset,
 	}, nil
 }
 
 // chain holds the blocks parseBlocks has read so far and what it has
 // decoded from them.
 type chain struct {
-	blocks        []Block
+	blocks        []block
 	streamInfo    StreamInfo
-	vorbisComment *VorbisComment
+	vorbisComment *vorbisComment
 	pictures      []Picture
-	sawStreamInfo bool
 	sawSeekTable  bool
 }
 
 // decode decodes payload as the next block of blockType and keeps what
-// it carries. It refuses a STREAMINFO after the first block, a second
-// VORBIS_COMMENT or SEEKTABLE, and a payload its type's decoder
-// rejects. A block of any other type carries nothing parse keeps.
+// it carries. It refuses a second VORBIS_COMMENT or SEEKTABLE and a
+// payload its type's decoder rejects; parseBlocks has already placed
+// STREAMINFO first. A block of any other type carries nothing parse
+// keeps.
 func (c *chain) decode(path string, blockType byte, payload []byte) error {
 	switch blockType {
 	case blockStreamInfo:
-		if len(c.blocks) != 0 {
-			return malformed(path, "STREAMINFO is not the first block")
-		}
 		si, err := decodeStreamInfo(payload)
 		if err != nil {
 			return malformed(path, err.Error())
 		}
 		c.streamInfo = si
-		c.sawStreamInfo = true
 	case blockVorbisComment:
 		if c.vorbisComment != nil {
 			return malformed(path, "more than one VORBIS_COMMENT block")
@@ -315,10 +312,10 @@ func (c *chain) decode(path string, blockType byte, payload []byte) error {
 // checkLastFlag enforces RFC 9639 section 8.1's one chain invariant:
 // exactly one block carries the last-metadata-block flag, and it is
 // the final block.
-func checkLastFlag(blocks []Block) error {
+func checkLastFlag(blocks []block) error {
 	count := 0
 	for i, b := range blocks {
-		if !b.Last {
+		if !b.last {
 			continue
 		}
 		count++
@@ -348,8 +345,6 @@ func decodeStreamInfo(payload []byte) (StreamInfo, error) {
 	return StreamInfo{
 		MinBlockSize:  binary.BigEndian.Uint16(payload[0:2]),
 		MaxBlockSize:  binary.BigEndian.Uint16(payload[2:4]),
-		MinFrameSize:  uint32(payload[4])<<16 | uint32(payload[5])<<8 | uint32(payload[6]),
-		MaxFrameSize:  uint32(payload[7])<<16 | uint32(payload[8])<<8 | uint32(payload[9]),
 		SampleRate:    uint32(pack >> 44),
 		Channels:      uint8(pack>>41&0x7) + 1,
 		BitsPerSample: uint8(pack>>36&0x1f) + 1,

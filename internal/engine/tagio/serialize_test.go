@@ -128,7 +128,7 @@ func TestSerializeOriginalDateEveryComponentZero(t *testing.T) {
 // ARTISTS) that a write never emits.
 func TestSerializeListRepetition(t *testing.T) {
 	kw := mustKeyWrite(t, serialize(TagSet{AlbumArtists: []string{"X", "Y"}}), "albumartists")
-	want := []Comment{
+	want := []comment{
 		{Name: "ALBUMARTISTS", Value: "X"},
 		{Name: "ALBUMARTISTS", Value: "Y"},
 		{Name: "ALBUM_ARTISTS", Value: "X"},
@@ -161,7 +161,7 @@ func TestSerializeEmptyList(t *testing.T) {
 // states are handled separately).
 func TestSerializeEmptyStringWritesComment(t *testing.T) {
 	kw := mustKeyWrite(t, serialize(TagSet{Title: new("")}), "title")
-	want := []Comment{{Name: "TITLE", Value: ""}}
+	want := []comment{{Name: "TITLE", Value: ""}}
 	if !slices.Equal(kw.writes, want) {
 		t.Errorf("got %+v, want %+v", kw.writes, want)
 	}
@@ -212,7 +212,7 @@ func fieldFor(t *testing.T, vorbisKey string) string {
 
 // commentValue returns the value of the first comment in cs named
 // key, and whether one was found.
-func commentValue(cs []Comment, key string) (string, bool) {
+func commentValue(cs []comment, key string) (string, bool) {
 	for _, c := range cs {
 		if c.Name == key {
 			return c.Value, true
