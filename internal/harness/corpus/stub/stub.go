@@ -24,23 +24,11 @@ type key struct {
 	pathQuery string
 }
 
-// Miss is one request the case's log did not cover: the method and
-// canonical path+query the server actually received, in the shape a
-// follow-up capture can act on directly. JSON tags match this
-// package's on-disk miss-file contract, documented in
-// corpus/README.md: [internal/harness/corpus/oracle.Derive] writes a case's
-// misses in this shape, and `harness capture --case <dir>` decodes
-// them straight into this type.
-type Miss struct {
-	Method    string `json:"method"`
-	PathQuery string `json:"path_query"`
-}
-
 // Server replays one [cassette.Case] over HTTP on an ephemeral loopback
 // port. Close it when done; it does not stop itself.
 //
 // It answers from the case's committed request log, which is an
-// expectation: a request the log does not cover is a [Miss], and a
+// expectation: a request the log does not cover is a [cassette.Miss], and a
 // conformance run leaving a non-empty miss list fails.
 type Server struct {
 	listener  net.Listener
@@ -53,7 +41,7 @@ type Server struct {
 	log []cassette.Request
 
 	mu     sync.Mutex
-	misses []Miss
+	misses []cassette.Miss
 	hit    map[key]bool
 }
 
@@ -91,7 +79,8 @@ func New(c *cassette.Case, dir string) (*Server, error) {
 }
 
 // ServeHTTP replays the response filed under the request's canonical
-// path+query, or records a [Miss] and answers 404 if the log lacks it.
+// path+query, or records a [cassette.Miss] and answers 404 if the log
+// lacks it.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	pathQuery := cassette.CanonicalizePathQuery(r.URL.EscapedPath() + "?" + r.URL.RawQuery)
 	k := key{method: r.Method, pathQuery: pathQuery}
@@ -113,7 +102,7 @@ func writeResponse(w http.ResponseWriter, body []byte) {
 func (s *Server) recordMiss(method, pathQuery string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.misses = append(s.misses, Miss{Method: method, PathQuery: pathQuery})
+	s.misses = append(s.misses, cassette.Miss{Method: method, PathQuery: pathQuery})
 }
 
 func (s *Server) recordHit(k key) {
@@ -124,7 +113,7 @@ func (s *Server) recordHit(k key) {
 
 // Misses returns every unmatched request the server has received so
 // far, in the order it received them.
-func (s *Server) Misses() []Miss {
+func (s *Server) Misses() []cassette.Miss {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.misses)

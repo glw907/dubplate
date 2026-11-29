@@ -52,7 +52,7 @@ func newSeedItemsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(cmd.ErrOrStderr(), "projected %d item(s) into %s\n", n, filepath.Join(caseDir, "case.json"))
+			_, err = fmt.Fprintf(cmd.ErrOrStderr(), "projected %d item(s) into case %s\n", n, caseDir)
 			return err
 		},
 	}

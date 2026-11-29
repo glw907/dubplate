@@ -8,7 +8,10 @@
 // files; nothing in this package embeds a response body inside
 // case.json, so there is no re-encoding step that could corrupt one
 // (encoding/json compacts and HTML-escapes json.RawMessage, which would
-// break byte identity).
+// break byte identity). A derivation that leaves a request unanswered
+// adds misses.json, read and written through [ReadMisses] and
+// [WriteMisses]. Every file in a case directory is written through this
+// package, atomically.
 // [LoadCase] reads a referenced response file with os.ReadFile only to
 // prove it exists and is readable; it never decodes the body.
 //
@@ -33,6 +36,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/glw907/dubplate/internal/atomicfile"
 )
 
 // caseFileName is the metadata file inside every case directory.
@@ -178,10 +183,9 @@ func checkResponseReadable(dir, name string) error {
 
 // Write encodes c to dir/case.json with a deterministic encoder
 // (encoding/json sorts every map key it serializes, so the same Case
-// always produces the same bytes) and creates dir if needed. Write
-// never touches response body files; a case's responses/ directory is
-// populated independently, by the capture tool or by whatever built the
-// fixture, and referenced by filename only.
+// always produces the same bytes), atomically, and creates dir if
+// needed. Write never touches response body files; [WriteResponse]
+// writes those, and a case references them by filename only.
 func (c *Case) Write(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create case dir: %w", err)
@@ -193,7 +197,7 @@ func (c *Case) Write(dir string) error {
 	}
 	data = append(data, '\n')
 
-	if err := os.WriteFile(filepath.Join(dir, caseFileName), data, 0o644); err != nil {
+	if err := atomicfile.WriteFile(filepath.Join(dir, caseFileName), data, 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", caseFileName, err)
 	}
 	return nil

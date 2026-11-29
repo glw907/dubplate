@@ -2581,14 +2581,14 @@ universality rule).
 `internal/harness/corpus/oracle.Derive` starts a `stub.Server` over a case's
 existing responses and runs pinned beets against it. When beets issues
 a request the case log does not cover, the stub answers 404 and
-records a `stub.Miss` (method plus canonical path+query). After the
-shim process exits, `Derive` writes every miss it collected to
-`<case dir>/misses.json` as a JSON array of `stub.Miss` values
-(`{"method": "...", "path_query": "..."}`); when a derivation sees no
-misses at all, `Derive` removes any stale file instead, so a case
-directory's `misses.json` always reflects only its most recent
-derivation. `harness capture --case <dir>` reads that same file and
-`stub.Miss` shape directly (no separate schema to keep in sync), which
+records a `cassette.Miss` (method plus canonical path+query). After the
+shim process exits, `Derive` hands every miss it collected to
+`cassette.WriteMisses`, which writes `<case dir>/misses.json` as a JSON
+array of `cassette.Miss` values (`{"method": "...", "path_query": "..."}`);
+when a derivation sees no misses at all, it removes any stale file
+instead, so a case directory's `misses.json` always reflects only its
+most recent derivation. `harness corpus capture --case <dir>` reads that
+same file through `cassette.ReadMisses` (no separate schema to keep in sync), which
 is what makes the file the load-bearing handoff between a derivation
 and the next capture, rather than scaffolding a human has to
 transcribe by hand.

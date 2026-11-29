@@ -51,7 +51,7 @@ var FileTagSubjects = []FileTagSubject{
 }
 
 // FileTagLedger is corpus/analysis/file_tags.json: the file-level
-// applied-tag ledger internal/harness/oracle's derive_file_tags.py
+// applied-tag ledger internal/harness/corpus/oracle's derive_file_tags.py
 // emits by writing each subject's recorded fields into a fresh copy of
 // the vendored template FLAC and reading the result back independently.
 //

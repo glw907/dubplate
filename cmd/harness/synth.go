@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 	"github.com/glw907/dubplate/internal/harness/corpus/synth"
 	"github.com/spf13/cobra"
 )
@@ -61,20 +62,16 @@ func runSynth(specPath, outDir string) error {
 		return fmt.Errorf("parse spec: %w", err)
 	}
 
-	if err := refuseExistingCase(outDir); err != nil {
-		return fmt.Errorf("synth: %w", err)
-	}
-
 	c, doc, err := synth.Build(filepath.Base(outDir), &spec)
 	if err != nil {
 		return err
 	}
 
-	if err := os.MkdirAll(filepath.Join(outDir, "responses"), 0o755); err != nil {
-		return fmt.Errorf("create case dir: %w", err)
+	if err := cassette.Create(outDir); err != nil {
+		return fmt.Errorf("synth: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(outDir, "responses", "001.json"), doc, 0o644); err != nil {
-		return fmt.Errorf("write release response: %w", err)
+	if _, err := cassette.WriteResponse(outDir, 1, doc); err != nil {
+		return err
 	}
 	if err := c.Write(outDir); err != nil {
 		return fmt.Errorf("write case: %w", err)

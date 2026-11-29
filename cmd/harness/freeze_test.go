@@ -110,8 +110,8 @@ func TestFreezeRefusesToOverwriteOnMisses(t *testing.T) {
 		t.Errorf("error %q does not explain the miss refusal", err)
 	}
 
-	if _, statErr := os.Stat(filepath.Join(dir, missFileName)); statErr != nil {
-		t.Errorf("%s missing after a derivation with an unanswered request: %v", missFileName, statErr)
+	if _, statErr := os.Stat(filepath.Join(dir, "misses.json")); statErr != nil {
+		t.Errorf("%s missing after a derivation with an unanswered request: %v", "misses.json", statErr)
 	}
 
 	reloaded, err := cassette.LoadCase(dir)

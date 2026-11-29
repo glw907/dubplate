@@ -53,7 +53,7 @@ func newFreezeCmd() *cobra.Command {
 // runFreeze loads the case at dir, derives it against opts (with Dir
 // set to dir, authoritative over the corpus/cases/<ID> default), and
 // writes the resulting record back through cassette.Case.Write. It
-// refuses to write when the derivation leaves dir/misses.json behind:
+// refuses to write when the derivation leaves a miss file behind:
 // an unanswered request means the case is only half-derived, and
 // freezing it would commit a record the case's own request log cannot
 // reproduce.
@@ -66,10 +66,12 @@ func runFreeze(ctx context.Context, dir string, opts oracle.Options) error {
 	opts.Dir = dir
 	exp, deriveErr := oracle.Derive(ctx, c, opts)
 
-	if _, statErr := os.Stat(filepath.Join(dir, missFileName)); statErr == nil {
-		return fmt.Errorf("freeze %s: derivation left %s behind; the case is only half-derived", dir, missFileName)
-	} else if !os.IsNotExist(statErr) {
-		return fmt.Errorf("freeze %s: check miss file: %w", dir, statErr)
+	misses, missErr := cassette.ReadMisses(dir)
+	if missErr != nil {
+		return fmt.Errorf("freeze %s: %w", dir, missErr)
+	}
+	if len(misses) > 0 {
+		return fmt.Errorf("freeze %s: derivation left %d unanswered request(s) behind; the case is only half-derived", dir, len(misses))
 	}
 	if deriveErr != nil {
 		return fmt.Errorf("freeze %s: %w", dir, deriveErr)
