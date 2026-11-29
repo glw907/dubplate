@@ -111,10 +111,10 @@ func (e rangeError) Unwrap() error { return ErrOutOfRange }
 // and checks it against its range. A value that parses outside the
 // range is refused wrapping ErrOutOfRange and naming the key and the
 // bound it crossed; a value that fails to parse is returned as
-// config.ParseDuration reports it, a failure doctor's own threshold
+// [config.Threshold.Duration] reports it, a failure doctor's own threshold
 // row already names.
 func BusyTimeout(environ []string) (time.Duration, error) {
-	d, err := config.ParseDuration(environ, busyTimeoutThreshold)
+	d, err := busyTimeoutThreshold.Duration(environ)
 	if err != nil {
 		return 0, err
 	}
@@ -131,7 +131,7 @@ func BusyTimeout(environ []string) (time.Duration, error) {
 // environ and checks it against its range, naming the key on every
 // refusal.
 func MigrationWait(environ []string) (time.Duration, error) {
-	d, err := config.ParseDuration(environ, migrationWaitThreshold)
+	d, err := migrationWaitThreshold.Duration(environ)
 	if err != nil {
 		return 0, err
 	}

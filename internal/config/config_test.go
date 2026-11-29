@@ -655,7 +655,7 @@ func scratchValidate(values map[string]string, environ []string) error {
 	if values[scratchRequiredA] == scratchRefuseWord {
 		errs = append(errs, fmt.Errorf("%s: value refused by the source", scratchRequiredA))
 	}
-	window, err := ParseDuration(environ, scratchWindow)
+	window, err := scratchWindow.Duration(environ)
 	if err != nil {
 		errs = append(errs, err)
 	} else if window < time.Hour {
@@ -1108,15 +1108,15 @@ func TestLoad_LeavesAreKeyErrors(t *testing.T) {
 	}
 }
 
-func TestParseInt_ErrorIsKeyError(t *testing.T) {
+func TestThreshold_Int_ErrorIsKeyError(t *testing.T) {
 	th := Threshold{Key: "DUBPLATE_TEST_N", Kind: KindInt, Default: "3", Doc: "an integer"}
-	_, err := ParseInt([]string{"DUBPLATE_TEST_N=x"}, th)
+	_, err := th.Int([]string{"DUBPLATE_TEST_N=x"})
 	keyed, ok := errors.AsType[*KeyError](err)
 	if !ok {
-		t.Fatalf("ParseInt() error = %v, want a *KeyError", err)
+		t.Fatalf("Int() error = %v, want a *KeyError", err)
 	}
 	if keyed.Key != "DUBPLATE_TEST_N" || keyed.Reason != `invalid value "x", want an integer` {
-		t.Errorf("ParseInt() error = {Key: %q, Reason: %q}, want {Key: %q, Reason: %q}",
+		t.Errorf("Int() error = {Key: %q, Reason: %q}, want {Key: %q, Reason: %q}",
 			keyed.Key, keyed.Reason, "DUBPLATE_TEST_N", `invalid value "x", want an integer`)
 	}
 }

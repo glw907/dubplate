@@ -1146,7 +1146,7 @@ func TestDoctorCmd_IntegrationRow(t *testing.T) {
 // TestDoctorCmd_FloatThreshold proves a registered KindFloat threshold
 // prints its effective value in the thresholds block, in the same
 // pinned "%-32s %s" form every other row uses. wantLine is a literal
-// ("0.04"), not derived by calling config.ParseFloat itself.
+// ("0.04"), not derived by calling [config.Threshold.Float] itself.
 func TestDoctorCmd_FloatThreshold(t *testing.T) {
 	reg := freshRegistry()
 	reg.AddThreshold(config.Threshold{

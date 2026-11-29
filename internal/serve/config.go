@@ -41,7 +41,7 @@ const (
 // [portCeiling], so doctor and every verb refuse an out-of-range port
 // before serve binds. Every refusal is a [config.KeyError].
 func ValidatePort(environ []string) error {
-	port, err := config.ParseInt(environ, portThreshold)
+	port, err := portThreshold.Int(environ)
 	if err != nil {
 		return err
 	}
@@ -74,7 +74,7 @@ func Register(reg *config.Registry) {
 // ParsePrefix reads DUBPLATE_SERVE_PREFIX against environ and returns
 // the [Prefix] it names, for a caller that needs the prefix alone.
 func ParsePrefix(environ []string) (Prefix, error) {
-	value, err := config.ParseString(environ, prefixThreshold)
+	value, err := prefixThreshold.Text(environ)
 	if err != nil {
 		return Prefix{}, err
 	}
@@ -98,7 +98,7 @@ func ParseConfig(environ []string) (Config, error) {
 		return Config{}, err
 	}
 
-	bindRaw, err := config.ParseString(environ, bindAddrsThreshold)
+	bindRaw, err := bindAddrsThreshold.Text(environ)
 	if err != nil {
 		return Config{}, err
 	}
@@ -107,7 +107,7 @@ func ParseConfig(environ []string) (Config, error) {
 		return Config{}, err
 	}
 
-	port, err := config.ParseInt(environ, portThreshold)
+	port, err := portThreshold.Int(environ)
 	if err != nil {
 		return Config{}, err
 	}

@@ -306,7 +306,7 @@ func Register(reg *config.Registry) {
 // tagio does not read: serve would otherwise accept uploads it cannot
 // check, or render bad_extension's wording with no format in it.
 func Allowlist(environ []string) ([]string, error) {
-	value, err := config.ParseString(environ, formatAllowlistThreshold)
+	value, err := formatAllowlistThreshold.Text(environ)
 	if err != nil {
 		return nil, err
 	}

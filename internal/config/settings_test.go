@@ -334,7 +334,7 @@ func TestApplyMode_String(t *testing.T) {
 }
 
 // TestThreshold_StillResolvesFromTheEnvironment proves a threshold
-// keeps reading from the environment through ParseDuration once a
+// keeps reading from the environment through [Threshold.Duration] once a
 // registry also carries store-homed settings: registering the new
 // family changes nothing about the wall's own tunables.
 func TestThreshold_StillResolvesFromTheEnvironment(t *testing.T) {
@@ -343,12 +343,12 @@ func TestThreshold_StillResolvesFromTheEnvironment(t *testing.T) {
 	r.AddThreshold(th)
 	r.AddSetting(testSetting("DUBPLATE_TEST_SETTING"))
 
-	got, err := ParseDuration([]string{"DUBPLATE_TEST_WALL_WINDOW=45m"}, th)
+	got, err := th.Duration([]string{"DUBPLATE_TEST_WALL_WINDOW=45m"})
 	if err != nil {
-		t.Fatalf("ParseDuration() error = %v", err)
+		t.Fatalf("Duration() error = %v", err)
 	}
 	if got != 45*time.Minute {
-		t.Errorf("ParseDuration() = %v, want 45m from the environment", got)
+		t.Errorf("Duration() = %v, want 45m from the environment", got)
 	}
 }
 

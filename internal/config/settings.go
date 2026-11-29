@@ -172,32 +172,27 @@ func setValidator(s Setting) func(string) error {
 // boundedValidator parses s's bounds under s.Kind once and returns a
 // check of a value against them. T is the type s.Kind parses to, and
 // the value is parsed under the same kind, so a bound and a value
-// compare as one type.
+// compare as one type. Unlike a threshold's, a setting's range has no
+// open side: a live write is always bounded on both.
 func boundedValidator[T cmp.Ordered](s Setting) func(string) error {
-	parse := func(v string) (T, error) { return parseAs[T](s.Kind, v) }
-	floor, err := parse(s.Floor)
-	if err != nil {
+	if s.Floor == "" {
 		panic(fmt.Sprintf("%s: invalid floor %q", s.Key, s.Floor))
 	}
-	ceiling, err := parse(s.Ceiling)
-	if err != nil {
+	bounds := parseRange[T](s.Key, s.Kind, s.Floor, s.Ceiling)
+	if !bounds.hasCeiling {
 		panic(fmt.Sprintf("%s: invalid ceiling %q", s.Key, s.Ceiling))
-	}
-	if floor > ceiling {
-		panic(fmt.Sprintf("%s: floor %s is above the ceiling %s", s.Key, s.Floor, s.Ceiling))
 	}
 
 	return func(value string) error {
-		v, err := parse(value)
+		v, err := parseAs[T](s.Kind, value)
 		switch {
 		case errors.Is(err, errNotFinite):
 			return fmt.Errorf("%s: value %q is not a finite number", s.Key, value)
 		case err != nil:
 			return fmt.Errorf("%s: invalid value %q, want %s", s.Key, value, s.Doc)
-		case v < floor:
-			return fmt.Errorf("%s: value %q is below the floor %s", s.Key, value, s.Floor)
-		case v > ceiling:
-			return fmt.Errorf("%s: value %q is above the ceiling %s", s.Key, value, s.Ceiling)
+		}
+		if phrase, out := bounds.outside(v); out {
+			return fmt.Errorf("%s: value %q is %s", s.Key, value, phrase)
 		}
 		return nil
 	}

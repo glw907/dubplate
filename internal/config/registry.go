@@ -239,51 +239,40 @@ func (r *Registry) IntegrationClasses() []IntegrationClass {
 	return slices.Clone(r.integrationClasses)
 }
 
-// AddThreshold registers t as a behavior tunable. t.Default must parse
-// under t.Kind, and t.Kind must name a parser; both are refused here,
-// at registration, rather than left for Load to discover as an
-// environment-shaped parse failure. A threshold without a description
-// or a sensitivity panics naming it.
+// AddThreshold registers t as a behavior tunable. t.Kind must name a
+// parser, and t.Default must parse under it and lie within t's bounds;
+// each is refused here, at registration, rather than left to surface
+// as an environment-shaped refusal at a read. A threshold without a
+// description or a sensitivity panics naming it.
 func (r *Registry) AddThreshold(t Threshold) {
 	requirePrefix(familyThresholds, t.Key)
 	requireDescribed(familyThresholds, t.Key, t.Description, t.Sensitivity)
 	if slices.ContainsFunc(r.thresholds, func(existing Threshold) bool { return existing.Key == t.Key }) {
 		panicDuplicate(t.Key, familyThresholds, familyThresholds)
 	}
-	validateThresholdDefault(t)
+	validateThreshold(t)
 	r.claim(familyThresholds, t.Key)
 	r.thresholds = append(r.thresholds, t)
 }
 
-// validateThresholdDefault panics if t's Default cannot be parsed
-// under its declared Kind, or if Kind names no parser: both are
-// registration bugs, never an adopter's environment problem.
-//
-// A numeric Default outside t's Floor and Ceiling panics the same way.
-//
-// KindString's own invalid Default is the empty string, checked here
-// beside the parse, since every string parses; the reason is
-// [ParseString]'s own doc.
-func validateThresholdDefault(t Threshold) {
+// validateThreshold panics if t's Kind names no parser, its Default
+// does not parse under Kind, a KindString threshold carries a bound no
+// string compares against, or a bound does not parse, is out of order,
+// or excludes the Default. Each is a registration bug, never an
+// adopter's environment problem. An empty KindString Default is
+// invalid for the reason [Threshold.Text] gives.
+func validateThreshold(t Threshold) {
 	_, err := t.Kind.Parse(t.Default)
 	switch {
 	case errors.Is(err, errUnnamedKind):
 		panic(fmt.Sprintf("%s: unnamed threshold kind %v", t.Key, t.Kind))
 	case err != nil, t.Kind == KindString && t.Default == "":
 		panic(fmt.Sprintf("%s: invalid default %q", t.Key, t.Default))
+	case t.Kind == KindString && (t.Floor != "" || t.Ceiling != ""):
+		panic(fmt.Sprintf("%s: KindString threshold declared with a floor or ceiling", t.Key))
 	}
-
-	var outside error
-	switch t.Kind {
-	case KindInt:
-		_, outside = ParseInt(nil, t)
-	case KindDuration:
-		_, outside = ParseDuration(nil, t)
-	case KindFloat:
-		_, outside = ParseFloat(nil, t)
-	}
-	if outside != nil {
-		panic(outside.Error())
+	if _, err := t.Value(nil); err != nil {
+		panic(err.Error())
 	}
 }
 

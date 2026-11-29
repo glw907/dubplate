@@ -92,14 +92,14 @@ func Register(reg *config.Registry) {
 // publish the store. An empty stateDir refuses a configured operator
 // stylesheet.
 func FromEnviron(environ []string, stateDir string) (Config, error) {
-	match, err := config.ParseString(environ, themeMatchThreshold)
+	match, err := themeMatchThreshold.Text(environ)
 	if err != nil {
 		return Config{}, err
 	}
 	if match != acceptedThemeMatch {
 		return Config{}, fmt.Errorf("%s: %q: must be exactly %q", themeMatchThreshold.Key, match, acceptedThemeMatch)
 	}
-	palette, err := config.ParseString(environ, themePaletteThreshold)
+	palette, err := themePaletteThreshold.Text(environ)
 	if err != nil {
 		return Config{}, err
 	}
@@ -128,7 +128,7 @@ func FromEnviron(environ []string, stateDir string) (Config, error) {
 // returns the value it declares for --color-neutral, "" when it
 // declares none.
 func resolveBranding(environ []string) ([]byte, string, error) {
-	decls, err := config.ParseString(environ, brandingThreshold)
+	decls, err := brandingThreshold.Text(environ)
 	if err != nil {
 		return nil, "", err
 	}
@@ -145,7 +145,7 @@ func resolveBranding(environ []string) ([]byte, string, error) {
 // resolveOperatorCSS reads the file DUBPLATE_OPERATOR_CSS_FILE names,
 // returning nil when the key is unset, empty, or "none".
 func resolveOperatorCSS(environ []string, stateDir string) ([]byte, error) {
-	path, err := config.ParseString(environ, operatorCSSFileThreshold)
+	path, err := operatorCSSFileThreshold.Text(environ)
 	if err != nil {
 		return nil, err
 	}

@@ -197,7 +197,7 @@ func thresholdStatus(environ []string, statuses map[string]string, t config.Thre
 	if status, ok := statuses[t.Key]; ok {
 		return status
 	}
-	v, err := config.Resolve(environ, t)
+	v, err := t.Value(environ)
 	if err != nil {
 		return invalidStatus(err)
 	}
