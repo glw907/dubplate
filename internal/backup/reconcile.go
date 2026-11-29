@@ -106,7 +106,7 @@ func reconcile(ctx context.Context, h *store.Handle, root string) (*report, erro
 // binary's version: the same head, then every entry of the
 // reconciliation. The tree it walks is the library root the restore's
 // record names when the record names one, and libraryRoot otherwise.
-func Reconciler(libraryRoot string) func(ctx context.Context, h *store.Handle, stamp string, in store.RestoreIntent) ([]byte, error) {
+func Reconciler(libraryRoot string) store.Reconciler {
 	return func(ctx context.Context, h *store.Handle, stamp string, in store.RestoreIntent) ([]byte, error) {
 		head, rep, err := reportOf(ctx, h, stamp, in, libraryRoot)
 		if err != nil {

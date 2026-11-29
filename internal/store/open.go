@@ -80,6 +80,12 @@ type leafState struct {
 	intent *intentRecord
 }
 
+// A Reconciler produces the reconciliation report of a restore that
+// left its store below the binary's version, from the restore's stamp
+// and source, on h, a handle at the binary's version that is valid
+// only for the call.
+type Reconciler func(ctx context.Context, h *Handle, stamp string, in RestoreIntent) (report []byte, err error)
+
 // ServeOptions carries serve mode's thresholds and its reconciler, each
 // the caller's: the store reads no environment.
 type ServeOptions struct {
@@ -111,8 +117,8 @@ type ServeOptions struct {
 	// source, and writes the report it returns into the leaf before
 	// removing the restore-intent record. A nil Reconcile refuses such
 	// a store; an error refuses it too, leaving the record for the
-	// next start. h is valid only for the call.
-	Reconcile func(ctx context.Context, h *Handle, stamp string, in RestoreIntent) (report []byte, err error)
+	// next start.
+	Reconcile Reconciler
 }
 
 // OpenWrite opens the store under stateDir in write mode, holding its
@@ -357,7 +363,7 @@ func settle(ctx context.Context, l leaf, files []migration, opts ServeOptions) (
 // reconcile_pending record left, writes the report it returns into the
 // leaf, and only then removes the record, so a failure at any step
 // leaves the record for the next start to retry.
-func finishRestore(ctx context.Context, l leaf, h *Handle, rec intentRecord, reconcile func(context.Context, *Handle, string, RestoreIntent) ([]byte, error)) error {
+func finishRestore(ctx context.Context, l leaf, h *Handle, rec intentRecord, reconcile Reconciler) error {
 	report, err := reconcile(ctx, h, rec.Stamp, rec.RestoreIntent)
 	if err != nil {
 		return fmt.Errorf("reconcile the restored store %s: %w", l.dbPath, err)
