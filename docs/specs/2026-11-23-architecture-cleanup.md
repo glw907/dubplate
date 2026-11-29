@@ -1,6 +1,6 @@
 # Spec: the architecture cleanup chain
 
-Status: approved. Geoff approved it on 2026-11-23 ("Please do").
+Status: approved. Geoff approved it on 2026-11-23 ("Please do") and its serial-chain amendment on 2026-11-28 ("approved").
 
 ## Intent
 
@@ -157,7 +157,7 @@ the Edit tool and `gopls rename`. A download into a temp directory was refused o
 ## Done items every task carries
 
 Below, `T` is the task's name and `L` is `docs/specs/2026-11-23-architecture-cleanup/T.md`. `P` is
-the parent's branch, from the goal's opening lines, or `master` for a task with no parent. `B` is
+`master`, where every task starts once its parent has merged. `B` is
 `$(git merge-base origin/P HEAD)`, the base the review reads, so a diff from `B` holds only this task's
 work.
 
@@ -344,7 +344,7 @@ the task also edits its importers: `cmd/dubplate-server/{doctor,unidecode,unidec
 `internal/engine/tag/testmain_test.go`, `unidecodetest/unidecodetest.go`,
 `internal/harness/conform/{defaults,defaults_test,testmain_test}.go`, and the comment at
 `scripts/deploy.sh:310`. The `cmd/harness` and `internal/harness/conform` edits land before task 8
-moves those files, which the linear chain allows.
+moves those files, since task 8 starts after task 7 merges.
 
 Done when the common items hold (checklist count 94) with item 10, and:
 
@@ -414,33 +414,33 @@ Parent: `harness-corpus`.
 
 ## Launching the chain
 
-The chain runs by `building-from-specs` "Chains". It starts from `~/Projects/dubplate`, on Sonnet at
-medium, with `/loop 15m Run one chain tick for docs/specs/2026-11-23-architecture-cleanup.md, by
-building-from-specs "Chains", with the usage ceiling in the spec's "Launching the chain".` Geoff set
-this chain's ceiling on 2026-11-23: a tick launches while `Current week (all models)` is under 95
-percent until the weekly reset at 23:00 on 2026-11-27 (America/Anchorage), and under 85 percent after
-it. Each task launches as its name. A goal holds 4,000 characters, so it cites the done items by
-section and carries none of their text. After a child's opening lines, it reads:
+The chain runs by `building-from-specs` "Chains", and a child launches from `master` only after its
+parent merges. Geoff's session starts it from `~/Projects/dubplate` on Sonnet at medium. It runs the
+checks of "Launching a task" while he is present, then arms `/loop 15m Run one chain tick for
+docs/specs/2026-11-23-architecture-cleanup.md, by building-from-specs "Chains".` The usage ceiling is
+the skill's default of 85 percent, since Geoff's 95 percent window closed with the weekly reset on
+2026-11-27.
+
+Each task launches as its name, and its goal travels in a quoted here-document. A goal holds 4,000
+characters, so it cites the done items by section and carries none of their text. It reads:
 
 ```text
 Build task <N>, `<T>`, of docs/specs/2026-11-23-architecture-cleanup.md in dubplate. Read the spec
 with `git -C /var/home/glw907/Projects/dubplate show
 origin/master:docs/specs/2026-11-23-architecture-cleanup.md`, and work the checklist
-docs/specs/2026-11-23-architecture-cleanup/<T>.md. `P` is <parent branch, or master>. The goal is
-met when every item under "Done items every task carries" and under "Task <N>" holds as the spec
-words it or is marked unmet with its reason in the pull request, the standards:diff-reviewer
-review accepts, and the pull request is ready with planPathMin <minutes>. Or stop after <clause>
-minutes.
+docs/specs/2026-11-23-architecture-cleanup/<T>.md. `P` is master. The goal is met when every item
+under "Done items every task carries" and under "Task <N>" holds as the spec words it or is listed
+unmet with its reason in the pull request, and the pull request is ready with planPathMin <minutes>
+or is a draft that says what remains. Or stop after <clause> minutes.
 ```
 
 ## Merge order
 
-`complexity-cleanup` first, then `vocabulary`, `wire-contract`, `server-boundaries`, `server-access`,
-`server-data`, `engine`, `harness-shape`, `harness-corpus`, `harness-subsonic`, and `web` last. Each
-child merges its parent's branch before it starts. `web` and `engine` share no file, but `web` doesn't
-hold the engine line's commits, so the "Current" check in "Merging" fails for it once that line has
-merged. One refresh task then merges `master` into `web` and reruns its gate, CI, and review: about
-115 minutes more (gates 56, CI 46, review 13). `intake-2` builds after `web` merges.
+`complexity-cleanup`, `vocabulary`, `wire-contract`, `server-boundaries`, and `server-access` have
+merged. `server-data` is next. `engine` and `web` both start from `master` once it merges, share no
+file, and may run side by side and merge in either order. `harness-shape`, `harness-corpus`, and
+`harness-subsonic` follow `engine` in that order. No task needs a refresh, since each starts from a
+`master` that holds its parent. `intake-2` builds after the last of the ten merges.
 
 ## Backlog sweep
 
@@ -484,7 +484,7 @@ to `## Done` when it merges that task.
   harness shape), then one per package group. Cross-package renames land first, so package fixes are
   made in code that already uses the settled words.
 - Web runs after every wire change (task 2 and the server tasks) and beside the engine task, so no two
-  open branches share a file, and it merges last, after one refresh. Backlog moves wait for the merge,
+  open branches share a file. Backlog moves wait for the merge,
   so the two open branches never both edit `BACKLOG.md`.
 - Task 1 builds on the open `complexity-cleanup` pull request, so the chain can start before Geoff
   merges it.
@@ -506,5 +506,5 @@ to `## Done` when it merges that task.
 - Opus at high for the server, wire, and engine tasks, which carry `auth-data` or cross-package
   judgment, and Opus at medium for the two harness package tasks, which are mostly moves and local
   fixes.
-- The minutes total 3,059, with time clauses at twice each task's minutes, plus about 115 for
-  `web`'s refresh. They include 150 minutes for the ten folds.
+- The minutes total 3,059, with time clauses at twice each task's minutes. They include 150 minutes
+  for the ten folds.
