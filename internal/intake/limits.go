@@ -26,21 +26,21 @@ type limits struct {
 	freeSpaceFloor  int64
 }
 
-// limitRefusal is a create or an extraction refused by its first failing
+// limitError is a create or an extraction refused by its first failing
 // limit. For could_not_check, err is the failed free-space read.
-type limitRefusal struct {
+type limitError struct {
 	code reject.Code
 	err  error
 }
 
-func (e *limitRefusal) Error() string {
+func (e *limitError) Error() string {
 	if e.err != nil {
 		return string(e.code) + ": " + e.err.Error()
 	}
 	return string(e.code)
 }
 
-func (e *limitRefusal) Unwrap() error { return e.err }
+func (e *limitError) Unwrap() error { return e.err }
 
 // freeRead is one read of staging's free space. A failed read is
 // carried rather than returned, because it answers only once every limit
@@ -67,7 +67,7 @@ func checkCreate(ctx context.Context, tx *store.Tx, uploader identity.UserID, to
 		return fmt.Errorf("read member overrides: %w", err)
 	}
 	if mayUpload.Valid && mayUpload.Int64 == 0 {
-		return &limitRefusal{code: reject.UploadsOff}
+		return &limitError{code: reject.UploadsOff}
 	}
 
 	sessions := int64(lim.sessionsPerMember)
@@ -80,7 +80,7 @@ func checkCreate(ctx context.Context, tx *store.Tx, uploader identity.UserID, to
 		return fmt.Errorf("count upload sessions: %w", err)
 	}
 	if uploading >= sessions {
-		return &limitRefusal{code: reject.TooManySessions}
+		return &limitError{code: reject.TooManySessions}
 	}
 	return checkSpace(ctx, tx, uploader, nil, total, lim, free)
 }
@@ -101,7 +101,7 @@ func checkSpace(ctx context.Context, tx *store.Tx, uploader identity.UserID, exc
 			return err
 		}
 		if use+total > quota.Int64 {
-			return &limitRefusal{code: reject.OverQuota}
+			return &limitError{code: reject.OverQuota}
 		}
 	}
 
@@ -113,12 +113,12 @@ func checkSpace(ctx context.Context, tx *store.Tx, uploader identity.UserID, exc
 			return fmt.Errorf("read group use: %w", err)
 		}
 		if group+total > lim.groupQuotaBytes {
-			return &limitRefusal{code: reject.OverQuota}
+			return &limitError{code: reject.OverQuota}
 		}
 	}
 
 	if free.err != nil {
-		return &limitRefusal{code: reject.CouldNotCheck, err: free.err}
+		return &limitError{code: reject.CouldNotCheck, err: free.err}
 	}
 	// An upload's unwritten bytes are its reservation less its received
 	// files, and a checking ZIP's are its reservation, the extracted
@@ -136,7 +136,7 @@ func checkSpace(ctx context.Context, tx *store.Tx, uploader identity.UserID, exc
 	}
 	available := int64(min(free.bytes, math.MaxInt64))
 	if available-unwritten-total < lim.freeSpaceFloor {
-		return &limitRefusal{code: reject.NoSpace}
+		return &limitError{code: reject.NoSpace}
 	}
 	return nil
 }
@@ -178,7 +178,7 @@ func (s *submissions) reserveExtracted(ctx context.Context, id []byte, total int
 		}
 
 		err = checkSpace(ctx, tx, uploader, id, total, lim, free)
-		var lr *limitRefusal
+		var lr *limitError
 		switch {
 		case err == nil:
 			if _, err := tx.Exec(ctx, `UPDATE submissions SET reserved_bytes = ?, updated_at = ? WHERE id = ?`, total, at, id); err != nil {

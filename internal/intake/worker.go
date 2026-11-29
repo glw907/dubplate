@@ -148,8 +148,8 @@ func uploadName(file []byte) string {
 	return path.Join("tus", hex.EncodeToString(file))
 }
 
-// checked is a checking submission as its check reads it.
-type checked struct {
+// checkingSubmission is a checking submission as its check reads it.
+type checkingSubmission struct {
 	id        []byte
 	unit      gate.Unit
 	container gate.Container
@@ -185,30 +185,30 @@ func (in *Intake) judge(ctx context.Context, id []byte) (verdict, error) {
 
 // readChecking reads submission id and its files, in path order, while
 // it is checking, and returns errWrongState when it is not.
-func (in *Intake) readChecking(ctx context.Context, id []byte) (checked, error) {
-	sub := checked{id: id}
+func (in *Intake) readChecking(ctx context.Context, id []byte) (checkingSubmission, error) {
+	sub := checkingSubmission{id: id}
 	err := in.cfg.Store.QueryRow(ctx, `SELECT s.verdict_unit, s.container, c.admission_format_allowlist
 		FROM submissions s JOIN collections c ON c.id = s.collection_id WHERE s.id = ? AND s.state = ?`,
 		id, stateChecking).Scan(&sub.unit, &sub.container, &sub.allowlist)
 	if errors.Is(err, sql.ErrNoRows) {
-		return checked{}, fmt.Errorf("%w: %x is not checking", errWrongState, id)
+		return checkingSubmission{}, fmt.Errorf("%w: %x is not checking", errWrongState, id)
 	}
 	if err != nil {
-		return checked{}, fmt.Errorf("read submission: %w", err)
+		return checkingSubmission{}, fmt.Errorf("read submission: %w", err)
 	}
 	sub.files, err = store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (checkedFile, error) {
 		var f checkedFile
 		return f, rows.Scan(&f.id, &f.path, &f.role)
 	}, `SELECT id, rel_path, role FROM submission_files WHERE submission_id = ? ORDER BY rel_path`, id)
 	if err != nil {
-		return checked{}, fmt.Errorf("read submission files: %w", err)
+		return checkingSubmission{}, fmt.Errorf("read submission files: %w", err)
 	}
 	return sub, nil
 }
 
 // judgeFiles checks each loose audio file where tusd left it. The
 // extras ride along unchecked.
-func (in *Intake) judgeFiles(ctx context.Context, sub checked, p gate.Policy) (verdict, error) {
+func (in *Intake) judgeFiles(ctx context.Context, sub checkingSubmission, p gate.Policy) (verdict, error) {
 	var v verdict
 	var results []gate.FileResult
 	var extras []string
@@ -232,7 +232,7 @@ func (in *Intake) judgeFiles(ctx context.Context, sub checked, p gate.Policy) (v
 // extracts it under names the server mints, and checks each audio
 // member. A reservation the space limits refuse rejects the submission
 // in its own write, which judgeZIP reports as errWrongState.
-func (in *Intake) judgeZIP(ctx context.Context, sub checked, lim limits) (verdict, error) {
+func (in *Intake) judgeZIP(ctx context.Context, sub checkingSubmission, lim limits) (verdict, error) {
 	archive := sub.files[0].id
 	walk, err := gate.WalkZIP(in.root, uploadName(archive), lim.policy, sub.unit == gate.UnitTrack)
 	if err != nil {

@@ -46,7 +46,7 @@ func TestSweepExpiresPastTheirWindows(t *testing.T) {
 
 	for _, tc := range []struct {
 		name string
-		c    created
+		c    createdSubmission
 		want string
 	}{
 		{"an idle upload", idle, "expired"},

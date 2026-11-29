@@ -69,7 +69,7 @@ func TestStartupExpiresWhatARestoreLeftWithoutBytes(t *testing.T) {
 		t.Fatalf("startup: %v", err)
 	}
 
-	for _, c := range []created{accepted, checking} {
+	for _, c := range []createdSubmission{accepted, checking} {
 		if got := stateOf(t, f.h, c.id); got != "expired" {
 			t.Errorf("state = %q, want expired", got)
 		}

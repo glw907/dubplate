@@ -47,7 +47,7 @@ func TestTusRefusals(t *testing.T) {
 	type fixture struct {
 		*tusFixture
 		m identity.UserID
-		c created
+		c createdSubmission
 	}
 	tests := []struct {
 		name   string

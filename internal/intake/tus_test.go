@@ -195,7 +195,7 @@ func metadata(pairs ...string) string {
 
 // createRequest is the tus creation for file of submission c declaring
 // length bytes, with extra headers merged over the protocol's own.
-func createRequest(m identity.UserID, c created, file int, length int64, extra map[string]string) tusRequest {
+func createRequest(m identity.UserID, c createdSubmission, file int, length int64, extra map[string]string) tusRequest {
 	header := map[string]string{
 		"Tus-Resumable":   "1.0.0",
 		"Upload-Length":   strconv.FormatInt(length, 10),
@@ -228,7 +228,7 @@ func mustStatus(t *testing.T, what string, reply tusReply, want int) {
 
 // startUpload creates c's first file for m and appends sent, the file's
 // first bytes, so the upload holds them.
-func (f *tusFixture) startUpload(t *testing.T, m identity.UserID, c created, size int64, sent []byte) {
+func (f *tusFixture) startUpload(t *testing.T, m identity.UserID, c createdSubmission, size int64, sent []byte) {
 	t.Helper()
 	mustStatus(t, "create", f.do(t, createRequest(m, c, 0, size, nil)), http.StatusCreated)
 	if len(sent) > 0 {

@@ -65,7 +65,7 @@ func limitCode(t *testing.T, err error) reject.Code {
 	if err == nil {
 		return ""
 	}
-	var lr *limitRefusal
+	var lr *limitError
 	if !errors.As(err, &lr) {
 		t.Fatalf("error = %v, want a limit refusal", err)
 	}
@@ -76,7 +76,7 @@ func TestCreateWritesTheSubmission(t *testing.T) {
 	h, s := newTestSubmissions(t)
 	uploader, other := member(t, h), member(t, h)
 
-	n := newSubmission{
+	n := submissionRequest{
 		manifest: gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles, Source: "vinyl", Files: []gate.ManifestFile{
 			{Path: "Disc 1/01.flac", Size: 100},
 			{Path: "Disc 1/02.FLAC", Size: 200},
@@ -201,7 +201,7 @@ func TestCreateStoresEverySource(t *testing.T) {
 		n := album(10)
 		n.manifest.Source = source
 		_, err := s.create(deadline(t), uploader, n, testLimits())
-		var mr *manifestRefusal
+		var mr *manifestError
 		if !errors.As(err, &mr) || !slices.ContainsFunc(mr.rejects.Submission, func(r reject.Reason) bool {
 			return r.Code == reject.MissingSource
 		}) {
@@ -221,13 +221,13 @@ func TestCreateAnswersEveryManifestReason(t *testing.T) {
 	uploader := member(t, h)
 	override(t, h, uploader, nil, 0, nil) // uploads off: a limit the manifest must precede
 
-	n := newSubmission{manifest: gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles, Source: "", Files: []gate.ManifestFile{
+	n := submissionRequest{manifest: gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles, Source: "", Files: []gate.ManifestFile{
 		{Path: "../01.flac", Size: 1},
 		{Path: "02.mp3", Size: 1},
 		{Path: "03.flac", Size: 1},
 	}}}
 	_, err := s.create(deadline(t), uploader, n, testLimits())
-	var mr *manifestRefusal
+	var mr *manifestError
 	if !errors.As(err, &mr) {
 		t.Fatalf("error = %v, want a manifest refusal", err)
 	}
@@ -266,7 +266,7 @@ func TestCreateReadsTheCollectionsAllowlist(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = s.create(deadline(t), uploader, album(1), testLimits())
-	var mr *manifestRefusal
+	var mr *manifestError
 	if !errors.As(err, &mr) || len(mr.rejects.Files) != 1 || mr.rejects.Files[0].Reason.Code != reject.BadExtension {
 		t.Fatalf("error = %v, want bad_extension for a format the collection does not admit", err)
 	}
@@ -418,7 +418,7 @@ func TestCreateLimits(t *testing.T) {
 // raceCreates runs two creates for uploaders a and b whose free-space
 // reads each block until both have reached them, so both creates hold
 // their read before either Update runs. It returns both errors.
-func raceCreates(t *testing.T, s *submissions, a, b identity.UserID, n newSubmission, lim limits, free uint64) [2]error {
+func raceCreates(t *testing.T, s *submissions, a, b identity.UserID, n submissionRequest, lim limits, free uint64) [2]error {
 	t.Helper()
 	var reached sync.WaitGroup
 	reached.Add(2)
@@ -559,7 +559,7 @@ func TestUseCountsOpenSubmissions(t *testing.T) {
 
 // zipChecking creates a ZIP submission of archive size for m and
 // receives the archive, so it sits in checking awaiting its extraction.
-func zipChecking(t *testing.T, s *submissions, m identity.UserID, unit gate.Unit, size int64) created {
+func zipChecking(t *testing.T, s *submissions, m identity.UserID, unit gate.Unit, size int64) createdSubmission {
 	t.Helper()
 	c := mustCreate(t, s, m, zipOf(unit, size), testLimits())
 	receiveAll(t, s, c)

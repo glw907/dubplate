@@ -106,17 +106,17 @@ func (s *submissions) poke() {
 	}
 }
 
-// newSubmission is a member's request to create a submission.
-type newSubmission struct {
+// submissionRequest is a member's request to create a submission.
+type submissionRequest struct {
 	manifest gate.Manifest
 	// sourceNote and storeURL are optional, and empty stores NULL. The
 	// [Service] has already refused a store URL that is not https.
 	sourceNote, storeURL string
 }
 
-// created is a new submission's id and its files' ids, which the member
-// uploads each file to.
-type created struct {
+// createdSubmission is a new submission's id and its files' ids, which
+// the member uploads each file to.
+type createdSubmission struct {
 	id    []byte
 	files []createdFile
 }
@@ -126,32 +126,32 @@ type createdFile struct {
 	path string
 }
 
-// manifestRefusal is a create refused by its manifest, carrying every
+// manifestError is a create refused by its manifest, carrying every
 // reason found.
-type manifestRefusal struct {
+type manifestError struct {
 	rejects gate.Rejects
 }
 
-func (e *manifestRefusal) Error() string {
+func (e *manifestError) Error() string {
 	return fmt.Sprintf("manifest refused: %d submission reasons, %d files", len(e.rejects.Submission), len(e.rejects.Files))
 }
 
 // create checks a member's manifest, then the create limits, and writes
 // the submission with its reservation in one Update, so two creates can
 // never each pass a limit that together they exceed. The manifest's
-// reasons come back as a [*manifestRefusal], the first failing limit as
-// a [*limitRefusal], and a malformed manifest as the gate's error.
+// reasons come back as a [*manifestError], the first failing limit as a
+// [*limitError], and a malformed manifest as the gate's error.
 //
 // An album takes the main route and separate tracks the unlisted one.
 // Free space is read before the Update, the last thing create does
 // outside it, so no syscall runs under the write lock.
-func (s *submissions) create(ctx context.Context, uploader identity.UserID, n newSubmission, lim limits) (created, error) {
+func (s *submissions) create(ctx context.Context, uploader identity.UserID, n submissionRequest, lim limits) (createdSubmission, error) {
 	route := routeDefault
 	if n.manifest.Unit == gate.UnitTrack {
 		route = routeUnlisted
 	}
 	free := s.readFree()
-	var c created
+	var c createdSubmission
 	err := s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 		coll, err := routeCollection(ctx, tx, s.log, route, s.earliestAdmin)
 		if err != nil {
@@ -166,7 +166,7 @@ func (s *submissions) create(ctx context.Context, uploader identity.UserID, n ne
 			return err
 		}
 		if len(refusal.Submission) > 0 || len(refusal.Files) > 0 {
-			return &manifestRefusal{rejects: refusal}
+			return &manifestError{rejects: refusal}
 		}
 
 		// A clean manifest's sizes are non-negative and sum within the
@@ -180,7 +180,7 @@ func (s *submissions) create(ctx context.Context, uploader identity.UserID, n ne
 		}
 
 		minted := id.New()
-		c = created{id: minted[:]}
+		c = createdSubmission{id: minted[:]}
 		_, err = tx.Exec(ctx, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state,
 			source, source_note, store_url, declared_bytes, reserved_bytes, created_at, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -202,7 +202,7 @@ func (s *submissions) create(ctx context.Context, uploader identity.UserID, n ne
 		return appendEvent(ctx, tx, c.id, at, string(stateUploading), "")
 	})
 	if err != nil {
-		return created{}, err
+		return createdSubmission{}, err
 	}
 	return c, nil
 }

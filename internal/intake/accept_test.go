@@ -57,7 +57,7 @@ func fileVerdicts(t *testing.T, h *store.Handle, id []byte) map[string]string {
 
 // checkedAlbum creates an album for m, receives it, and returns its
 // passing verdict to state to carrying albumKey.
-func checkedAlbum(t *testing.T, s *submissions, m identity.UserID, to state, albumKey []byte) (created, verdict) {
+func checkedAlbum(t *testing.T, s *submissions, m identity.UserID, to state, albumKey []byte) (createdSubmission, verdict) {
 	t.Helper()
 	c := mustCreate(t, s, m, album(10, 20), testLimits())
 	receiveAll(t, s, c)
@@ -128,7 +128,7 @@ func TestAcceptRefusesADuplicateAlbum(t *testing.T) {
 // tracksVerdict creates separate tracks of sizes for m, receives them,
 // and returns an accepted verdict whose file i carries audio key keys[i]
 // and verdict codes[i].
-func tracksVerdict(t *testing.T, s *submissions, m identity.UserID, keys [][]byte, codes []reject.Code, sizes ...int64) (created, verdict) {
+func tracksVerdict(t *testing.T, s *submissions, m identity.UserID, keys [][]byte, codes []reject.Code, sizes ...int64) (createdSubmission, verdict) {
 	t.Helper()
 	c := mustCreate(t, s, m, tracks(sizes...), testLimits())
 	receiveAll(t, s, c)

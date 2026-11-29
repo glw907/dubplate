@@ -191,8 +191,8 @@ func (f *intakeFixture) stageUpload(t *testing.T, file []byte, data []byte) {
 
 // albumOf is a loose-files album manifest of one file per data, named
 // 01.flac, 02.flac, and so on.
-func albumOf(data ...[]byte) newSubmission {
-	n := newSubmission{manifest: gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles, Source: "bought"}}
+func albumOf(data ...[]byte) submissionRequest {
+	n := submissionRequest{manifest: gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles, Source: "bought"}}
 	for i, d := range data {
 		n.manifest.Files = append(n.manifest.Files, gate.ManifestFile{Path: fmt.Sprintf("%02d.flac", i+1), Size: int64(len(d))})
 	}
@@ -200,21 +200,21 @@ func albumOf(data ...[]byte) newSubmission {
 }
 
 // tracksOf is albumOf's separate-tracks twin.
-func tracksOf(data ...[]byte) newSubmission {
+func tracksOf(data ...[]byte) submissionRequest {
 	n := albumOf(data...)
 	n.manifest.Unit = gate.UnitTrack
 	return n
 }
 
 // zipped is a one-archive submission of unit holding archive.
-func zipped(unit gate.Unit, archive []byte) newSubmission {
-	return newSubmission{manifest: gate.Manifest{Unit: unit, Container: gate.ContainerZip, Source: "cd",
+func zipped(unit gate.Unit, archive []byte) submissionRequest {
+	return submissionRequest{manifest: gate.Manifest{Unit: unit, Container: gate.ContainerZip, Source: "cd",
 		Files: []gate.ManifestFile{{Path: "music.zip", Size: int64(len(archive))}}}}
 }
 
 // checkingWith creates n for uploader, stages data as its uploads in
 // manifest order, and receives each, so the submission is checking.
-func (f *intakeFixture) checkingWith(t *testing.T, uploader identity.UserID, n newSubmission, data ...[]byte) created {
+func (f *intakeFixture) checkingWith(t *testing.T, uploader identity.UserID, n submissionRequest, data ...[]byte) createdSubmission {
 	t.Helper()
 	c := mustCreate(t, f.s, uploader, n, testLimits())
 	for i, file := range c.files {

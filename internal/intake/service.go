@@ -52,7 +52,7 @@ func (s *Service) CreateSubmission(ctx context.Context, actor identity.Actor, re
 	for _, f := range req.Files {
 		m.Files = append(m.Files, gate.ManifestFile{Path: f.Path, Size: f.Size})
 	}
-	c, err := s.subs.create(ctx, actor.UserID(), newSubmission{
+	c, err := s.subs.create(ctx, actor.UserID(), submissionRequest{
 		manifest: m, sourceNote: req.SourceNote, storeURL: req.StoreURL,
 	}, lim)
 	if err != nil {
@@ -80,8 +80,8 @@ func validStoreURL(raw string) bool {
 // manifest, its refusals with their reasons, a busy store, or the error
 // unchanged for a server fault.
 func createError(err error) error {
-	var manifest *manifestRefusal
-	var limit *limitRefusal
+	var manifest *manifestError
+	var limit *limitError
 	switch {
 	case errors.Is(err, gate.ErrMalformedManifest):
 		return ops.NewError(ops.CodeInvalidRequest, err.Error()).WithDetail(ops.DetailManifest)
