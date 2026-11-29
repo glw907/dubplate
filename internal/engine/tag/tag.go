@@ -18,11 +18,9 @@ import (
 var ErrNoCandidates = errors.New("no candidates")
 
 // A Proposal is the matcher's answer for one album: beets' Proposal
-// (autotag/match.py:247-249) with tag_album's two leading return values
-// folded in, plus the action beets' own quiet-mode mapping would take.
+// (autotag/match.py:247-249) plus the action beets' own quiet-mode
+// mapping would take.
 type Proposal struct {
-	CurArtist      string
-	CurAlbum       string
 	Candidates     []matcher.Candidate // ascending distance, stable
 	Recommendation matcher.Recommendation
 	Action         matcher.Action
@@ -73,8 +71,6 @@ func Album(ctx context.Context, src *musicbrainz.Client, items []matcher.ItemFie
 		rec := matcher.Recommend(tun, cands.All())
 		if cands.Len() > 0 && !tun.Timid && rec == matcher.RecStrong {
 			return &Proposal{
-				CurArtist:      likelies.Artist,
-				CurAlbum:       likelies.Album,
 				Candidates:     cands.All(),
 				Recommendation: rec,
 				Action:         matcher.ActionFor(tun, rec),
@@ -103,8 +99,6 @@ func Album(ctx context.Context, src *musicbrainz.Client, items []matcher.ItemFie
 	}
 	rec := matcher.Recommend(tun, sorted)
 	return &Proposal{
-		CurArtist:      likelies.Artist,
-		CurAlbum:       likelies.Album,
 		Candidates:     sorted,
 		Recommendation: rec,
 		Action:         matcher.ActionFor(tun, rec),
