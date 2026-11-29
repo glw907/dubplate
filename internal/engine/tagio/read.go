@@ -7,21 +7,9 @@ import (
 	"unicode/utf8"
 )
 
-// Read projects path's VORBIS_COMMENT block into a TagSet. A file
-// Sniff does not recognize hands back Sniff's [ErrUnsupportedContainer]
-// unchanged; a FLAC file hands back [ErrMalformedContainer] as [Parse]
-// words it, so a caller branching on either branches on the same error
-// whether it parsed the container itself or read its tags.
-func Read(path string) (TagSet, error) {
-	c, err := parse(path, nil)
-	if err != nil {
-		return TagSet{}, err
-	}
-	return project(c), nil
-}
-
-// project reads all 69 fields out of c's VORBIS_COMMENT block the way
-// mediafile 0.17.0's field descriptors read them.
+// Tags projects c's VORBIS_COMMENT block into a TagSet, reading all
+// 69 fields the way mediafile 0.17.0's field descriptors read them. A
+// container with no VORBIS_COMMENT block projects to the zero TagSet.
 //
 // A field's styles are walked in declaration order and the first
 // truthy one wins, truthy being Python's test on the fetched string
@@ -36,7 +24,7 @@ func Read(path string) (TagSet, error) {
 // An absent key projects to a nil member rather than to a typed zero,
 // because safe_cast of an absent value is absent for every type; an
 // empty list reads back absent too, since it leaves nothing on disk.
-func project(c Container) TagSet {
+func (c Container) Tags() TagSet {
 	var cs []Comment
 	if c.VorbisComment != nil {
 		cs = c.VorbisComment.Comments

@@ -484,7 +484,7 @@ func TestStageDivergenceRowsEmitsOnlyOnDisagreement(t *testing.T) {
 // projectToLedgerShape marshals ts through R11's JSON tags and
 // decodes the result back through encoding/json, so the read-back
 // side of a comparison carries the same number type the ledger's own
-// decode produced. There is no second projection: tagio.Read
+// decode produced. There is no second projection: Container.Tags
 // produced ts, and the tags do the rest (P11).
 func projectToLedgerShape(t *testing.T, ts TagSet) map[string]any {
 	t.Helper()
@@ -515,7 +515,7 @@ func decodeSide(t *testing.T, text string) map[string]any {
 // that the instrument can fail (spec:1134), discharged as a standing
 // test over synthetic rows rather than as a one-off demonstration
 // that leaves no trace. Every value below is hard-coded here; none
-// is computed by Read, Serialize or the projection, so a comparator
+// is computed by Parse, Serialize or the projection, so a comparator
 // that stopped comparing would fail these rows rather than agree
 // with itself.
 //
@@ -625,8 +625,8 @@ func TestCompareSubjectNamesEveryDisagreement(t *testing.T) {
 // committed template, with a nil picture argument (the corpus grades
 // no picture behavior).
 //
-// Step 4: the scratch copy is read back through tagio.Read, the one
-// read entry point, and the resulting TagSet is projected to the
+// Step 4: the scratch copy is read back through Parse and
+// Container.Tags, the one read path, and the resulting TagSet is projected to the
 // ledger's shape through R11's tags, so no second projection exists
 // (P11). Step 5: all 69 writable keys are compared against the
 // subject's ledger row under R10's exact typed comparison. The nine
@@ -698,9 +698,9 @@ func TestConformanceLedgerSubjects(t *testing.T) {
 				t.Fatalf("Write %q's filled TagSet to %s: %v", row.CaseID, scratch, err)
 			}
 
-			readBack, err := Read(scratch)
+			readBack, err := readTags(scratch)
 			if err != nil {
-				t.Fatalf("Read %q back from %s: %v", row.CaseID, scratch, err)
+				t.Fatalf("read %q back from %s: %v", row.CaseID, scratch, err)
 			}
 			projected := projectToLedgerShape(t, readBack)
 

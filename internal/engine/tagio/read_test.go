@@ -1,13 +1,22 @@
 package tagio
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
+
+// readTags parses path and projects its tags, the read-back every
+// write test grades.
+func readTags(path string) (TagSet, error) {
+	c, err := Parse(path)
+	if err != nil {
+		return TagSet{}, err
+	}
+	return c.Tags(), nil
+}
 
 // commentsFrom turns "NAME=VALUE" lines into the comment sequence a
 // parse hands the projection, so a case table reads the way
@@ -35,7 +44,7 @@ func runProjectCases(t *testing.T, cases []projectCase) {
 	t.Helper()
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := project(Container{VorbisComment: &VorbisComment{Comments: commentsFrom(c.in...)}})
+			got := Container{VorbisComment: &VorbisComment{Comments: commentsFrom(c.in...)}}.Tags()
 			if !reflect.DeepEqual(got, c.want) {
 				t.Errorf("projection differs: %s", diffFields(got, c.want))
 			}
@@ -126,9 +135,9 @@ func goldenProjection() TagSet {
 // unchanged when the two members are swapped in the projection, and
 // this comparison does not.
 func TestReadGolden(t *testing.T) {
-	got, err := Read(filepath.Join("testdata", "golden.flac"))
+	got, err := readTags(filepath.Join("testdata", "golden.flac"))
 	if err != nil {
-		t.Fatalf("Read: %v", err)
+		t.Fatalf("readTags: %v", err)
 	}
 	if want := goldenProjection(); !reflect.DeepEqual(got, want) {
 		t.Errorf("golden projection differs: %s", diffFields(got, want))
@@ -315,37 +324,6 @@ func TestProjectReplacesInvalidUTF8(t *testing.T) {
 		{"lone continuation byte", []string{"TITLE=a\x80b"}, TagSet{Title: new("a�b")}},
 		{"truncated three-byte sequence", []string{"GENRE=\xe2\x82"}, TagSet{Genres: []string{"�"}}},
 	})
-}
-
-// TestReadReturnsParseSentinels grades C14 through the exported entry
-// point: a caller branching on either sentinel branches on the same
-// error whether it parsed the container itself or read its tags.
-func TestReadReturnsParseSentinels(t *testing.T) {
-	blocks := wellFormedBlocks()
-	blocks[1].Payload = vorbisCommentPayload("tagio test", []string{"TITLE=A"})
-	second := blocks[1]
-	malformedChain := append([]testBlock{blocks[0], blocks[1], second}, blocks[2:]...)
-
-	tests := []struct {
-		name string
-		data []byte
-		want error
-	}{
-		{"not a FLAC stream", []byte("ID3\x04rest of a tagged MP3"), ErrUnsupportedContainer},
-		{"two VORBIS_COMMENT blocks", buildContainer(malformedChain, nil), ErrMalformedContainer},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ts, err := Read(writeFixture(t, tt.data))
-			if !errors.Is(err, tt.want) {
-				t.Fatalf("Read error = %v, want %v", err, tt.want)
-			}
-			if !reflect.DeepEqual(ts, TagSet{}) {
-				t.Errorf("refused read returned %s, want the zero TagSet", diffFields(ts, TagSet{}))
-			}
-		})
-	}
 }
 
 // TestSafeCastInt grades safe_cast's leading-numeric-prefix rule and

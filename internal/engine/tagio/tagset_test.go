@@ -153,7 +153,7 @@ func TestFieldAccessorsTieToMembers(t *testing.T) {
 				"mb_artistid": "mb_artistids", "mb_artistids": "mb_artistid",
 				"mb_albumartistid": "mb_albumartistids", "mb_albumartistids": "mb_albumartistid",
 			}
-			got := reflect.ValueOf(project(Container{VorbisComment: &VorbisComment{Comments: written}}))
+			got := reflect.ValueOf(Container{VorbisComment: &VorbisComment{Comments: written}}.Tags())
 			for j := range typ.NumField() {
 				other := typ.Field(j).Tag.Get("json")
 				want := j == i || other == partner[name]

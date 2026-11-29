@@ -8,7 +8,8 @@ import (
 )
 
 // FuzzParseBounded feeds arbitrary bytes to the bounded container walk,
-// to Read, and to Sniff. Each may refuse and none may panic. A refusal
+// to Parse and the tag projection, and to Sniff. Each may refuse and
+// none may panic. A refusal
 // from ParseBounded carries the zero Container, and a container it
 // accepts places its frame region inside the file.
 func FuzzParseBounded(f *testing.F) {
@@ -32,7 +33,9 @@ func FuzzParseBounded(f *testing.F) {
 		if err == nil && (c.FrameOffset < 0 || c.FrameLength < 0 || c.FrameOffset+c.FrameLength > int64(len(data))) {
 			t.Fatalf("frame region %d+%d lies outside the file's %d bytes", c.FrameOffset, c.FrameLength, len(data))
 		}
-		_, _ = Read(p)
+		if c, err := Parse(p); err == nil {
+			_ = c.Tags()
+		}
 		_, _ = Sniff(p)
 	})
 }

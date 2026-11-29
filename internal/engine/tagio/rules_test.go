@@ -22,7 +22,7 @@ func baseFixtureBlocks() []testBlock {
 
 // writeAndRead writes ts onto a fresh copy of baseFixtureBlocks and
 // returns both the raw on-disk comment sequence Parse decodes and the
-// TagSet Read projects back from the same file, so one write grades a
+// TagSet projected back from the same file, so one write grades a
 // serialization rule on disk and its read-back counterpart together.
 func writeAndRead(t *testing.T, ts TagSet) ([]Comment, TagSet) {
 	t.Helper()
@@ -34,9 +34,9 @@ func writeAndRead(t *testing.T, ts TagSet) ([]Comment, TagSet) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	got, err := Read(path)
+	got, err := readTags(path)
 	if err != nil {
-		t.Fatalf("Read: %v", err)
+		t.Fatalf("readTags: %v", err)
 	}
 	return c.VorbisComment.Comments, got
 }
@@ -391,9 +391,9 @@ func TestRulesInvalidUTF8ReadBack(t *testing.T) {
 	}
 	path := writeFixture(t, buildContainer(blocks, nil))
 
-	got, err := Read(path)
+	got, err := readTags(path)
 	if err != nil {
-		t.Fatalf("Read: %v", err)
+		t.Fatalf("readTags: %v", err)
 	}
 	want := "before�after"
 	if got.Title == nil || *got.Title != want {
@@ -402,7 +402,7 @@ func TestRulesInvalidUTF8ReadBack(t *testing.T) {
 }
 
 // TestRulesU007EFieldNamePreservedThroughRead covers the U+007E field
-// name at the Read level rather than at Parse alone
+// name at the projection rather than at Parse alone
 // (TestParseCommentNameU007EPreserved, container_test.go): a comment
 // whose name is exactly at RFC 9639's bound, one code point past
 // mutagen's own is_valid_key bound, is a foreign key no field in
@@ -416,9 +416,9 @@ func TestRulesU007EFieldNamePreservedThroughRead(t *testing.T) {
 	}
 	path := writeFixture(t, buildContainer(blocks, nil))
 
-	got, err := Read(path)
+	got, err := readTags(path)
 	if err != nil {
-		t.Fatalf("Read: %v", err)
+		t.Fatalf("readTags: %v", err)
 	}
 	if got.Title == nil || *got.Title != "A" {
 		t.Errorf("Title = %v, want %q: a foreign key at the U+007E bound must not break projection of a known field", got.Title, "A")

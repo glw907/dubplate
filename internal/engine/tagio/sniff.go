@@ -8,8 +8,8 @@ import (
 )
 
 // Format identifies a container format tagio reads and writes. FLAC is
-// the only one; a second format brings its own constant, and Read and
-// Write then branch on what Sniff reports. The zero Format names no
+// the only one; a second format brings its own constant, and Parse
+// and Write then branch on what Sniff reports. The zero Format names no
 // format, so a Sniff failure never reads as a supported one.
 type Format int
 

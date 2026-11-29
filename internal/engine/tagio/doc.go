@@ -6,10 +6,11 @@
 // It sits beside internal/engine/tag, which computes the applied field
 // and touches no file.
 //
-// Read and Write sniff the file first and refuse one that is not FLAC;
-// Sniff and SupportedFormats name the formats tagio handles, and FLAC
-// is the only one. Parse is FLAC's own entry point and returns a FLAC
-// Container, which carries the pictures Read's TagSet does not.
+// Parse, ParseBounded and Write refuse a file that is not FLAC with
+// Sniff's error; Sniff and SupportedFormats name the formats tagio
+// handles, and FLAC is the only one. Parse returns a FLAC Container,
+// whose Tags method projects its comments into a TagSet and which
+// carries the pictures a TagSet does not.
 //
 // # Deliberate divergences from mediafile
 //
