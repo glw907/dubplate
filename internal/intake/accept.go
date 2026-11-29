@@ -59,24 +59,11 @@ func (s *submissions) commitVerdict(ctx context.Context, sub []byte, v verdict) 
 				return err
 			}
 		}
-		for _, m := range v.members {
-			role := "extra"
-			if gate.IsAudio(string(m.path)) {
-				role = "audio"
-			}
-			if _, err := tx.Exec(ctx, `INSERT INTO submission_files (id, submission_id, rel_path, size, role)
-				VALUES (?, ?, ?, ?, ?)`, m.id, sub, m.path, m.size, role); err != nil {
-				return fmt.Errorf("write extracted member: %w", err)
-			}
-			if err := writeResult(ctx, tx, sub, m.id, m.result); err != nil {
-				return err
-			}
+		if err := writeMembers(ctx, tx, sub, v.members); err != nil {
+			return err
 		}
-		for _, w := range v.warnings {
-			if _, err := tx.Exec(ctx, `INSERT INTO submission_warnings (id, submission_id, code, subject, at)
-				VALUES (?, ?, ?, ?, ?)`, id.New(), sub, string(w.Reason.Code), blob(w.Path), at); err != nil {
-				return fmt.Errorf("write warning: %w", err)
-			}
+		if err := writeWarnings(ctx, tx, sub, at, v.warnings); err != nil {
+			return err
 		}
 		if v.albumKey != nil {
 			if _, err := tx.Exec(ctx, `UPDATE submissions SET album_key = ? WHERE id = ?`, v.albumKey, sub); err != nil {
@@ -92,15 +79,54 @@ func (s *submissions) commitVerdict(ctx context.Context, sub []byte, v verdict) 
 			}
 		}
 		if to == stateMatching || to == stateAccepted {
-			_, err := tx.Exec(ctx, `UPDATE submissions SET reserved_bytes = min(reserved_bytes,
-				(SELECT coalesce(sum(size), 0) FROM submission_files
-					WHERE submission_id = ?1 AND role != 'archive' AND verdict IS NULL)) WHERE id = ?1`, sub)
-			if err != nil {
-				return fmt.Errorf("true up reservation: %w", err)
+			if err := trueUpReservation(ctx, tx, sub); err != nil {
+				return err
 			}
 		}
 		return move(ctx, tx, sub, at, to, reason, stateChecking)
 	})
+}
+
+// writeMembers inserts each extracted member's row of submission sub,
+// then stores its result.
+func writeMembers(ctx context.Context, tx *store.Tx, sub []byte, members []memberVerdict) error {
+	for _, m := range members {
+		role := "extra"
+		if gate.IsAudio(string(m.path)) {
+			role = "audio"
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO submission_files (id, submission_id, rel_path, size, role)
+			VALUES (?, ?, ?, ?, ?)`, m.id, sub, m.path, m.size, role); err != nil {
+			return fmt.Errorf("write extracted member: %w", err)
+		}
+		if err := writeResult(ctx, tx, sub, m.id, m.result); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeWarnings(ctx context.Context, tx *store.Tx, sub []byte, at int64, warnings []gate.FileReason) error {
+	for _, w := range warnings {
+		if _, err := tx.Exec(ctx, `INSERT INTO submission_warnings (id, submission_id, code, subject, at)
+			VALUES (?, ?, ?, ?, ?)`, id.New(), sub, string(w.Reason.Code), blob(w.Path), at); err != nil {
+			return fmt.Errorf("write warning: %w", err)
+		}
+	}
+	return nil
+}
+
+// trueUpReservation lowers submission sub's reservation to the bytes of
+// the files it keeps: every file but the archive that no verdict refused.
+// It never raises the reservation.
+func trueUpReservation(ctx context.Context, tx *store.Tx, sub []byte) error {
+	_, err := tx.Exec(ctx, `UPDATE submissions SET reserved_bytes = min(reserved_bytes,
+		(SELECT coalesce(sum(size), 0) FROM submission_files
+			WHERE submission_id = ?1 AND role != 'archive' AND verdict IS NULL)) WHERE id = ?1`, sub)
+	if err != nil {
+		return fmt.Errorf("true up reservation: %w", err)
+	}
+	return nil
 }
 
 // writeResult stores what the gate learned of one file. A zero field is
