@@ -86,16 +86,13 @@ type writeBlock struct {
 // false and otherwise gives way to newPictures, placed where the first
 // incoming PICTURE sat or at the end.
 func planBlocks(c Container, ts TagSet, replacePictures bool, newPictures []writeBlock) []writeBlock {
-	hasComment, vendor := false, freshVendor()
-	for _, b := range c.Blocks {
-		if b.Type == blockVorbisComment {
-			hasComment, vendor = true, c.VorbisComment.Vendor
-			break
-		}
+	vendor, existing := freshVendor(), []Comment(nil)
+	if vc := c.VorbisComment; vc != nil {
+		vendor, existing = vc.Vendor, vc.Comments
 	}
 	comment := writeBlock{
 		Type:    blockVorbisComment,
-		Payload: encodeVorbisComment(vendor, mergeComments(c.VorbisComment.Comments, ts)),
+		Payload: encodeVorbisComment(vendor, mergeComments(existing, ts)),
 	}
 
 	out := make([]writeBlock, 0, len(c.Blocks)+1+len(newPictures))
@@ -117,7 +114,7 @@ func planBlocks(c Container, ts TagSet, replacePictures bool, newPictures []writ
 			out = append(out, comment)
 		case blockStreamInfo:
 			out = append(out, writeBlock{Type: b.Type, Payload: b.Payload})
-			if !hasComment {
+			if c.VorbisComment == nil {
 				out = append(out, comment)
 			}
 		default:

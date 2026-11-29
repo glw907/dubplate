@@ -35,7 +35,7 @@ func runProjectCases(t *testing.T, cases []projectCase) {
 	t.Helper()
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := project(Container{VorbisComment: VorbisComment{Comments: commentsFrom(c.in...)}})
+			got := project(Container{VorbisComment: &VorbisComment{Comments: commentsFrom(c.in...)}})
 			if !reflect.DeepEqual(got, c.want) {
 				t.Errorf("projection differs: %s", diffFields(got, c.want))
 			}

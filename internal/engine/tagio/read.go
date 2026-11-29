@@ -37,7 +37,10 @@ func Read(path string) (TagSet, error) {
 // because safe_cast of an absent value is absent for every type; an
 // empty list reads back absent too, since it leaves nothing on disk.
 func project(c Container) TagSet {
-	cs := c.VorbisComment.Comments
+	var cs []Comment
+	if c.VorbisComment != nil {
+		cs = c.VorbisComment.Comments
+	}
 	var ts TagSet
 	for _, f := range fields {
 		if f.codec.read != nil {

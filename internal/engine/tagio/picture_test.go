@@ -133,7 +133,7 @@ func TestParsePictureRefusals(t *testing.T) {
 			if !errors.Is(err, ErrMalformedContainer) {
 				t.Errorf("Parse: err = %v, want errors.Is(err, ErrMalformedContainer)", err)
 			}
-			if len(c.Blocks) != 0 || len(c.Pictures) != 0 || len(c.VorbisComment.Comments) != 0 || c.FrameOffset != 0 || c.FrameLength != 0 {
+			if len(c.Blocks) != 0 || len(c.Pictures) != 0 || c.VorbisComment != nil || c.FrameOffset != 0 || c.FrameLength != 0 {
 				t.Errorf("Parse: returned a partly filled container on refusal: %+v", c)
 			}
 		})

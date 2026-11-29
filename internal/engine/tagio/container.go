@@ -79,9 +79,11 @@ type StreamInfo struct {
 // decoded in on-disk order, and the frame region's extent as two
 // numbers rather than as bytes.
 type Container struct {
-	Blocks        []Block
-	StreamInfo    StreamInfo
-	VorbisComment VorbisComment
+	Blocks     []Block
+	StreamInfo StreamInfo
+	// VorbisComment is the decoded VORBIS_COMMENT block, or nil when
+	// the container carries none. An empty block is non-nil.
+	VorbisComment *VorbisComment
 	// Pictures holds every PICTURE block this container carried,
 	// decoded in the order they appeared. RFC 9639 section 8.8 allows
 	// more than one, unlike SEEKTABLE and VORBIS_COMMENT, so a second
@@ -280,13 +282,12 @@ func parseBlocks(f *os.File, path string, size int64, bounds *Bounds) (Container
 // chain holds the blocks parseBlocks has read so far and what it has
 // decoded from them.
 type chain struct {
-	blocks           []Block
-	streamInfo       StreamInfo
-	vorbisComment    VorbisComment
-	pictures         []Picture
-	sawStreamInfo    bool
-	sawVorbisComment bool
-	sawSeekTable     bool
+	blocks        []Block
+	streamInfo    StreamInfo
+	vorbisComment *VorbisComment
+	pictures      []Picture
+	sawStreamInfo bool
+	sawSeekTable  bool
 }
 
 // decode decodes payload as the next block of blockType and keeps what
@@ -306,15 +307,14 @@ func (c *chain) decode(path string, blockType byte, payload []byte) error {
 		c.streamInfo = si
 		c.sawStreamInfo = true
 	case blockVorbisComment:
-		if c.sawVorbisComment {
+		if c.vorbisComment != nil {
 			return malformed(path, "more than one VORBIS_COMMENT block")
 		}
 		vc, err := decodeVorbisComment(payload)
 		if err != nil {
 			return malformed(path, err.Error())
 		}
-		c.vorbisComment = vc
-		c.sawVorbisComment = true
+		c.vorbisComment = &vc
 	case blockSeekTable:
 		if c.sawSeekTable {
 			return malformed(path, "more than one SEEKTABLE block")

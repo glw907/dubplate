@@ -171,6 +171,7 @@ func stripVorbisComment(t *testing.T, src string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const vorbisCommentBlock = 4 // RFC 9639 section 8.1
 	var keep []tagio.Block
 	for _, b := range c.Blocks {
 		if b.Type != vorbisCommentBlock {
