@@ -92,8 +92,8 @@
 //     whose comment cites quodlibet/mutagen issue 106 for the
 //     real-world shape a wrong block length takes). tagio trusts the
 //     block header's declared length outright and bounds-checks a
-//     block's own internal lengths against it, in vorbisField and
-//     decodePicture alike. A library file whose block length disagrees
+//     block's own internal lengths against it, in both block types
+//     alike. A library file whose block length disagrees
 //     with its own content is one beets can tag and tagio refuses, and
 //     the refusal reaches the intake gate as a rejection rather than a
 //     hardened re-derivation.

@@ -69,13 +69,13 @@ func decodePicture(payload []byte, index int) (Picture, error) {
 		typeIndex = 0
 	}
 
-	mediaType, rest, err := pictureField(payload[4:], "media type")
+	mediaType, rest, err := cutLengthPrefixed(binary.BigEndian, payload[4:])
 	if err != nil {
-		return Picture{}, fmt.Errorf("PICTURE block %d: %w", index, err)
+		return Picture{}, fmt.Errorf("PICTURE block %d: media type: %w", index, err)
 	}
-	description, rest, err := pictureField(rest, "description")
+	description, rest, err := cutLengthPrefixed(binary.BigEndian, rest)
 	if err != nil {
-		return Picture{}, fmt.Errorf("PICTURE block %d: %w", index, err)
+		return Picture{}, fmt.Errorf("PICTURE block %d: description: %w", index, err)
 	}
 
 	const geometrySize = 20 // width, height, depth, colours, data length: five u(32) fields
@@ -103,20 +103,6 @@ func decodePicture(payload []byte, index int) (Picture, error) {
 		Colors:      colors,
 		Data:        rest[:dataLen],
 	}, nil
-}
-
-// pictureField splits one length-prefixed field off the front of b, the
-// big-endian counterpart of vorbisField. label names the field in the
-// returned error.
-func pictureField(b []byte, label string) (field, rest []byte, err error) {
-	if len(b) < 4 {
-		return nil, nil, fmt.Errorf("%s length wants 4 bytes, %d remain", label, len(b))
-	}
-	size := binary.BigEndian.Uint32(b[:4])
-	if uint64(4)+uint64(size) > uint64(len(b)) {
-		return nil, nil, fmt.Errorf("%s declares %d bytes, %d remain", label, size, len(b)-4)
-	}
-	return b[4 : 4+size], b[4+size:], nil
 }
 
 // Recognized media types this package sniffs on write,
