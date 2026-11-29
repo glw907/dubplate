@@ -1,6 +1,8 @@
 package musicbrainz
 
 import (
+	"cmp"
+
 	"github.com/glw907/dubplate/internal/engine/matcher"
 )
 
@@ -51,9 +53,8 @@ func tracksFromMedium(m medium, tun matcher.Tunables) []builtTrack {
 // buildTrack applies the three track-level overrides to tr's recording
 // and returns the resulting builtTrack. The length and artist-credit
 // overrides are truthiness, not nil-ness (a track length of 0 falls
-// back to the recording length exactly as a null does); the title
-// override additionally guards on preferredAlias, which is why it reads
-// recording.Aliases a second time through keyWithPreferredAlias.
+// back to the recording length exactly as a null does), and a preferred
+// recording alias outranks both titles.
 func buildTrack(m medium, tr track, tun matcher.Tunables) builtTrack {
 	recording := tr.Recording
 
@@ -66,18 +67,10 @@ func buildTrack(m medium, tr track, tun matcher.Tunables) builtTrack {
 		lengthMS = *length
 	}
 
-	title := recording.Title
-	if tr.Title != "" && preferredAlias(recording.Aliases, tun) == nil {
-		title = tr.Title
-	}
-	title = keyWithPreferredAlias(recording.Aliases, title, tun)
-
-	artist := parseArtistCredits(resolvedTrackCredit(tr), tun).Artist
-
 	return builtTrack{
 		Info: matcher.TrackInfo{
-			Title:       title,
-			Artist:      artist,
+			Title:       keyWithPreferredAlias(recording.Aliases, cmp.Or(tr.Title, recording.Title), tun),
+			Artist:      parseArtistCredits(resolvedTrackCredit(tr), tun),
 			Length:      lengthMS / 1000.0,
 			MediumIndex: int(tr.Position),
 			Medium:      m.Position,

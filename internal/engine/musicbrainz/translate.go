@@ -55,7 +55,13 @@ func TranslateAlbum(rel *Release, tun matcher.Tunables) (*matcher.AlbumInfo, err
 
 	album := keyWithPreferredAlias(rel.Aliases, rel.Title, tun)
 
-	credit, va := applyVariousArtists(parseArtistCredits(rel.ArtistCredit, tun), tun)
+	// The various-artists override is keyed on the first credited
+	// artist's id, never on its name (musicbrainz.py:673-681).
+	artist := parseArtistCredits(rel.ArtistCredit, tun)
+	va := rel.ArtistCredit[0].Artist.ID == variousArtistsID
+	if va {
+		artist = tun.VAName
+	}
 
 	originalYear := parseYear(rel.ReleaseGroup.FirstReleaseDate)
 
@@ -81,7 +87,7 @@ func TranslateAlbum(rel *Release, tun matcher.Tunables) (*matcher.AlbumInfo, err
 	}
 
 	return &matcher.AlbumInfo{
-		Artist:        credit.Artist,
+		Artist:        artist,
 		Album:         album,
 		VA:            va,
 		Media:         media,
