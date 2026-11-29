@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	sqlite "modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // storeMarker is the PRAGMA application_id every dubplate store
@@ -31,10 +31,6 @@ const ledgerTable = "migrations"
 // rebuildMarker is the first line of a migration file that must run
 // with foreign-key enforcement off.
 const rebuildMarker = "-- dubplate:foreign-keys-off"
-
-// sqliteErrorCode is SQLite's primary result code SQLITE_ERROR, the
-// code a COMMIT with no open transaction answers.
-const sqliteErrorCode = 1
 
 // runnerSavepoint is the name applyInTx opens around each file's body
 // and expects to still exist when the body returns. No shipped
@@ -114,10 +110,10 @@ func migrate(ctx context.Context, h *Handle, l leaf, files []migration, opts mig
 		return fmt.Errorf("migrate %s: read user_version: %w", h.path, classifyErr(err))
 	}
 	if current < 0 {
-		return fmt.Errorf("migrate %s: store at version %d, below any version a migration sets", h.path, current)
+		return fmt.Errorf("migrate %s: %s", h.path, belowAnyVersion(int64(current)))
 	}
 	if current > head {
-		return fmt.Errorf("migrate %s: store at version %d is newer than this binary's version %d", h.path, current, head)
+		return fmt.Errorf("migrate %s: %s", h.path, newerThanBinary("store", current, head))
 	}
 	if err := checkLedger(ctx, h.write, files, current); err != nil {
 		return fmt.Errorf("migrate %s: %w", h.path, err)
@@ -281,7 +277,7 @@ func applyMigration(ctx context.Context, h *Handle, m migration, repairs []repai
 		return fmt.Errorf("apply %s: begin: %w", m.name, classifyErr(err))
 	}
 	if err := applyInTx(ctx, tx, h.path, m, repairs); err != nil {
-		return rollbackMigration(tx, err)
+		return rollback(tx, err, err)
 	}
 	return commitMigration(tx, h.path, m)
 }
@@ -313,10 +309,10 @@ func applyRebuild(ctx context.Context, dbPath string, m migration, repairs []rep
 		return fmt.Errorf("apply %s: begin: %w", m.name, classifyErr(err))
 	}
 	if err := applyInTx(ctx, tx, dbPath, m, repairs); err != nil {
-		return rollbackMigration(tx, err)
+		return rollback(tx, err, err)
 	}
 	if err := checkForeignKeys(ctx, tx, m); err != nil {
-		return rollbackMigration(tx, err)
+		return rollback(tx, err, err)
 	}
 	return commitMigration(tx, dbPath, m)
 }
@@ -378,17 +374,6 @@ func checkForeignKeys(ctx context.Context, tx *sql.Tx, m migration) error {
 	return fmt.Errorf("apply %s: foreign key check: table %s holds a row whose parent is missing", m.name, table)
 }
 
-// rollbackMigration rolls tx back and returns err, joined with the
-// rollback's own error unless SQLite had already ended the transaction
-// after one of the failures that end it.
-func rollbackMigration(tx *sql.Tx, err error) error {
-	rbErr := tx.Rollback()
-	if rbErr == nil || errors.Is(rbErr, sql.ErrTxDone) || endsTransaction(err) {
-		return err
-	}
-	return errors.Join(err, fmt.Errorf("roll back: %w", rbErr))
-}
-
 // commitMigration commits tx. A COMMIT that finds no open transaction
 // after a clean apply means m ended the transaction itself, so every
 // statement after its own COMMIT, the version write and the ledger row
@@ -401,8 +386,8 @@ func commitMigration(tx *sql.Tx, dbPath string, m migration) error {
 	if err == nil {
 		return nil
 	}
-	var se *sqlite.Error
-	if errors.As(err, &se) && se.Code()&0xff == sqliteErrorCode && strings.Contains(err.Error(), "no transaction is active") {
+	// SQLITE_ERROR is the code a COMMIT with no open transaction answers.
+	if primaryCode(err) == sqlite3.SQLITE_ERROR && strings.Contains(err.Error(), "no transaction is active") {
 		return fmt.Errorf("apply %s: the file ends its own transaction, so its statements committed outside the runner's: %w", m.name, err)
 	}
 	return fmt.Errorf("apply %s: commit: %w", m.name, classifyWriteErr(dbPath, err))

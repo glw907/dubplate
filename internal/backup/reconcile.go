@@ -2,12 +2,14 @@ package backup
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -35,9 +37,9 @@ type report struct {
 	// absent says why the root was not walked, and is "" when it was.
 	absent string
 
-	noUsers  bool
-	unfiled  []string
-	unlisted []string
+	noUsers        bool
+	missingFiles   []string
+	untrackedFiles []string
 
 	// walkErrs names each subtree the walk could not read.
 	walkErrs []string
@@ -77,7 +79,7 @@ func reconcile(ctx context.Context, h *store.Handle, root string) (*report, erro
 		r.root = resolved
 	}
 	if r.absent != "" {
-		r.unfiled = slices.Sorted(maps.Keys(tracks))
+		r.missingFiles = slices.Sorted(maps.Keys(tracks))
 		return r, nil
 	}
 
@@ -87,16 +89,16 @@ func reconcile(ctx context.Context, h *store.Handle, root string) (*report, erro
 	}
 	for p := range tracks {
 		if _, ok := files[p]; !ok {
-			r.unfiled = append(r.unfiled, p)
+			r.missingFiles = append(r.missingFiles, p)
 		}
 	}
 	for p := range files {
 		if _, ok := tracks[p]; !ok {
-			r.unlisted = append(r.unlisted, p)
+			r.untrackedFiles = append(r.untrackedFiles, p)
 		}
 	}
-	slices.Sort(r.unfiled)
-	slices.Sort(r.unlisted)
+	slices.Sort(r.missingFiles)
+	slices.Sort(r.untrackedFiles)
 	return r, nil
 }
 
@@ -106,14 +108,65 @@ func reconcile(ctx context.Context, h *store.Handle, root string) (*report, erro
 // binary's version: the same head, then every entry of the
 // reconciliation. The tree it walks is the library root the restore's
 // record names when the record names one, and libraryRoot otherwise.
-func Reconciler(libraryRoot string) func(ctx context.Context, h *store.Handle, stamp string, in store.RestoreIntent) ([]byte, error) {
+func Reconciler(libraryRoot string) store.Reconciler {
 	return func(ctx context.Context, h *store.Handle, stamp string, in store.RestoreIntent) ([]byte, error) {
 		head, rep, err := reportOf(ctx, h, stamp, in, libraryRoot)
 		if err != nil {
 			return nil, err
 		}
-		return append([]byte(head), rep.render(math.MaxInt)...), nil
+		return fullReport(head, rep), nil
 	}
+}
+
+// fullReport is the report file's bytes: head, then every entry of r.
+func fullReport(head string, r *report) []byte {
+	return append([]byte(head), r.render(math.MaxInt)...)
+}
+
+// reportOf reconciles h against the library root in names, or fallback
+// when in names none, and returns the report head with the
+// reconciliation. A restore's own report and the report a serve writes
+// when it finishes a restore are both built here, so they cannot differ.
+func reportOf(ctx context.Context, h *store.Handle, stamp string, in store.RestoreIntent, fallback string) (string, *report, error) {
+	root := cmp.Or(in.LibraryRoot, fallback)
+	rep, err := reconcile(ctx, h, root)
+	if err != nil {
+		return "", nil, err
+	}
+	var displaced string
+	if in.LibraryRoot != "" {
+		if displaced, err = displacedLine(displacedPath(root, stamp)); err != nil {
+			return "", nil, err
+		}
+	}
+	return reportHead(stamp, in, displaced), rep, nil
+}
+
+// reportHead is the head every restore's report carries: the stamp, the
+// source, and displaced, the displaced-files line or "".
+func reportHead(stamp string, in store.RestoreIntent, displaced string) string {
+	return "restore " + stamp + "\nsource: " + sourceLine(in) + "\n" + displaced
+}
+
+// sourceLine names the source in names.
+func sourceLine(in store.RestoreIntent) string {
+	if in.Snapshot != "" {
+		return "snapshot " + in.Snapshot + " on " + in.Remote
+	}
+	return "file " + in.File
+}
+
+// displacedLine names the displaced directory p and how many files it
+// holds, or is "" when the copy displaced nothing and p is gone.
+func displacedLine(p string) (string, error) {
+	if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	n, err := countFiles(p)
+	if err != nil {
+		return "", fmt.Errorf("restore: count the displaced files: %w", err)
+	}
+	return fmt.Sprintf("displaced local files: %s holds %d\n", p, n), nil
 }
 
 // trackPaths returns the path of every track's file relative to the
@@ -175,8 +228,8 @@ func (r *report) walk(ctx context.Context) (map[string]struct{}, error) {
 func (r *report) render(limit int) []byte {
 	var b bytes.Buffer
 	r.head(&b)
-	list(&b, "tracks without a file:", r.unfiled, limit)
-	list(&b, "files without a track:", r.unlisted, limit)
+	writeSection(&b, "tracks without a file:", r.missingFiles, limit)
+	writeSection(&b, "files without a track:", r.untrackedFiles, limit)
 	return b.Bytes()
 }
 
@@ -186,7 +239,7 @@ func (r *report) head(b *bytes.Buffer) {
 	} else {
 		b.WriteString("library root: " + quotePath(r.root) + "\n")
 	}
-	fmt.Fprintf(b, "tracks without a file: %d\nfiles without a track: %d\n", len(r.unfiled), len(r.unlisted))
+	fmt.Fprintf(b, "tracks without a file: %d\nfiles without a track: %d\n", len(r.missingFiles), len(r.untrackedFiles))
 	if r.noUsers {
 		b.WriteString("the users table is empty: run member add ADDRESS --admin\n")
 	}
@@ -195,9 +248,9 @@ func (r *report) head(b *bytes.Buffer) {
 	}
 }
 
-// list writes title and at most limit of paths, one per line, and a
-// count of the rest. It writes nothing for an empty list.
-func list(b *bytes.Buffer, title string, paths []string, limit int) {
+// writeSection writes title and at most limit of paths, one per line,
+// and a count of the rest. It writes nothing when paths is empty.
+func writeSection(b *bytes.Buffer, title string, paths []string, limit int) {
 	if len(paths) == 0 {
 		return
 	}

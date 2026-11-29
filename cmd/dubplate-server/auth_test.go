@@ -26,8 +26,8 @@ func TestRegisterAuthConfig_SelectorIsOwnedNow(t *testing.T) {
 	reg := config.NewRegistry()
 	auth.Register(reg)
 
-	if !slices.ContainsFunc(reg.OwnedWall(), func(row config.WallRow) bool { return row.Key == "DUBPLATE_IDENTITY_SOURCE" }) {
-		t.Fatal("OwnedWall() has no DUBPLATE_IDENTITY_SOURCE row")
+	if !slices.ContainsFunc(reg.WallRows(), func(row config.KeyDecl) bool { return row.Key == "DUBPLATE_IDENTITY_SOURCE" }) {
+		t.Fatal("WallRows() has no DUBPLATE_IDENTITY_SOURCE row")
 	}
 }
 
@@ -271,7 +271,7 @@ func TestRosterFileKey_Superseded(t *testing.T) {
 func TestRegisterAuthConfig_Settings(t *testing.T) {
 	tests := []struct {
 		key            string
-		kind           config.ThresholdKind
+		kind           config.Kind
 		def            string
 		floor, ceiling string
 		values         []string
@@ -401,7 +401,7 @@ func TestAuthCorrelatedRules(t *testing.T) {
 		lifetime  = "DUBPLATE_SESSION_LIFETIME"
 		absCap    = "DUBPLATE_SESSION_ABSOLUTE_CAP"
 	)
-	row := func(key, value, source string) settings.Row {
+	row := func(key, value string, source settings.Source) settings.Row {
 		return settings.Row{Key: key, Value: value, Source: source, SeedValue: value}
 	}
 	tests := []struct {

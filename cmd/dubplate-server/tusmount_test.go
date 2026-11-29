@@ -19,8 +19,22 @@ import (
 	"github.com/glw907/dubplate/internal/intake"
 	"github.com/glw907/dubplate/internal/member"
 	"github.com/glw907/dubplate/internal/serve"
+	"github.com/glw907/dubplate/internal/settings"
 	"github.com/glw907/dubplate/internal/store"
 )
+
+// lowFloorSettings are the production intake settings over h with the
+// free-space floor at its 1 GiB minimum, so a test's answer never turns
+// on how much room the machine's temporary directory has.
+func lowFloorSettings(t *testing.T, h *store.Handle) intake.Settings {
+	t.Helper()
+	writeAdminRows(t, h, map[string]string{"DUBPLATE_INTAKE_FREE_SPACE_FLOOR": "1073741824"})
+	s, err := intake.SettingsFrom(t.Context(), settings.NewAccessor(h, productionRegistry()), []string{"flac"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
 
 // seedUpload writes one member with an uploading submission of one
 // file of size bytes, and returns the member, the submission id, and
@@ -84,7 +98,8 @@ func TestTusPatchOutlivesTheServerTimeouts(t *testing.T) {
 
 	staging := t.TempDir()
 	logger := slog.New(slog.DiscardHandler)
-	in, err := intake.New(intake.Config{Store: h, Log: logger, Staging: staging, Now: time.Now, EarliestAdmin: member.EarliestAdmin})
+	in, err := intake.New(intake.Config{Store: h, Log: logger, Staging: staging, Now: time.Now, EarliestAdmin: member.EarliestAdmin,
+		Settings: lowFloorSettings(t, h)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +109,6 @@ func TestTusPatchOutlivesTheServerTimeouts(t *testing.T) {
 		Prefix:    prefix,
 		PublicURL: "https://music.example",
 		Verify:    func(http.ResponseWriter, *http.Request) (identity.UserID, error) { return uploader, nil },
-		Floor:     func(context.Context) (int64, error) { return 0, nil },
 		TusLog:    io.Discard,
 	})
 	if err != nil {

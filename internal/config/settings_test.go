@@ -14,7 +14,7 @@ func testSetting(key string) Setting {
 		Key:         key,
 		Kind:        KindInt,
 		Default:     "14",
-		Doc:         "an integer",
+		Form:        "an integer",
 		Apply:       ApplyNextOperation,
 		Floor:       "3",
 		Ceiling:     "1000",
@@ -39,6 +39,28 @@ func TestAddSetting_ListedInDeclarationOrder(t *testing.T) {
 	}
 }
 
+// TestRegistrySetting finds a registered setting with its validator, and
+// reports false for a key another family holds and for an unclaimed one.
+func TestRegistrySetting(t *testing.T) {
+	r := NewRegistry()
+	r.AddSetting(testSetting("DUBPLATE_TEST_SETTING_A"))
+	r.AddSetting(testSetting("DUBPLATE_TEST_SETTING_B"))
+	r.AddThreshold(Threshold{Key: "DUBPLATE_TEST_THRESH", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "1"})
+
+	s, ok := r.Setting("DUBPLATE_TEST_SETTING_B")
+	if !ok || s.Key != "DUBPLATE_TEST_SETTING_B" {
+		t.Fatalf("Setting(DUBPLATE_TEST_SETTING_B) = %q, %v, want the setting, true", s.Key, ok)
+	}
+	if err := s.Validate("2"); err == nil {
+		t.Errorf("Setting(DUBPLATE_TEST_SETTING_B).Validate(2) = nil, want the floor's refusal")
+	}
+	for _, key := range []string{"DUBPLATE_TEST_THRESH", "DUBPLATE_TEST_UNCLAIMED"} {
+		if s, ok := r.Setting(key); ok {
+			t.Errorf("Setting(%s) = %q, true, want false", key, s.Key)
+		}
+	}
+}
+
 // TestAddSetting_Panics fires every malformed declaration the family
 // refuses at registration. Each want names the key and the field or
 // the other family, so a panic for the wrong reason fails the row.
@@ -59,7 +81,7 @@ func TestAddSetting_Panics(t *testing.T) {
 		{
 			name: "a key already a threshold",
 			setup: func(r *Registry) {
-				r.AddThreshold(Threshold{Key: key, Description: testDescription, Sensitivity: NotSensitive, Default: "1"})
+				r.AddThreshold(Threshold{Key: key, Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "1"})
 			},
 			s:    testSetting(key),
 			want: []string{key, familyThresholds, familySettings},
@@ -67,14 +89,14 @@ func TestAddSetting_Panics(t *testing.T) {
 		{
 			name: "a key already an owned wall row",
 			setup: func(r *Registry) {
-				r.AddWallRow(WallRow{Key: key, Description: testDescription, Sensitivity: NotSensitive})
+				r.AddWallRow(KeyDecl{Key: key, Description: testDescription, Sensitivity: NotSensitive})
 			},
 			s:    testSetting(key),
 			want: []string{key, familyOwnedWall, familySettings},
 		},
 		{
 			name:  "a key already a reserved class key",
-			setup: func(r *Registry) { r.AddReservedClass(ReservedClass{Name: "test", Keys: []string{key}}) },
+			setup: func(r *Registry) { r.addReservedClass(ReservedClass{Name: "test", Keys: []string{key}}) },
 			s:     testSetting(key),
 			want:  []string{key, familyReserved, familySettings},
 		},
@@ -185,8 +207,8 @@ func TestAddSetting_Panics(t *testing.T) {
 		},
 		{
 			name: "a kind with no parser",
-			s:    with(func(s *Setting) { s.Kind = ThresholdKind(99) }),
-			want: []string{key, "ThresholdKind(99)", "has no bounds"},
+			s:    with(func(s *Setting) { s.Kind = Kind(99) }),
+			want: []string{key, "Kind(99)", "has no bounds"},
 		},
 	}
 	for _, tt := range tests {
@@ -213,7 +235,7 @@ func TestAddThreshold_RefusesASettingKey(t *testing.T) {
 	r.AddSetting(testSetting("DUBPLATE_TEST_SETTING"))
 
 	msg := panicMessage(t, func() {
-		r.AddThreshold(Threshold{Key: "DUBPLATE_TEST_SETTING", Description: testDescription, Sensitivity: NotSensitive, Default: "1"})
+		r.AddThreshold(Threshold{Key: "DUBPLATE_TEST_SETTING", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "1"})
 	})
 	for _, want := range []string{"DUBPLATE_TEST_SETTING", familySettings, familyThresholds} {
 		if !strings.Contains(msg, want) {
@@ -229,13 +251,13 @@ func TestAddThreshold_RefusesASettingKey(t *testing.T) {
 // bounds are the three backup settings' protective ranges (keep 3 to
 // 1000, archive retention 168h to 87600h, guard fraction 0.25 to 1).
 func TestSettingValidate(t *testing.T) {
-	keep := Setting{Key: "DUBPLATE_TEST_KEEP", Description: testDescription, Sensitivity: NotSensitive, Kind: KindInt, Default: "14", Doc: "an integer",
+	keep := Setting{Key: "DUBPLATE_TEST_KEEP", Description: testDescription, Sensitivity: NotSensitive, Kind: KindInt, Default: "14", Form: "an integer",
 		Apply: ApplyNextOperation, Floor: "3", Ceiling: "1000"}
-	retention := Setting{Key: "DUBPLATE_TEST_RETENTION", Description: testDescription, Sensitivity: NotSensitive, Kind: KindDuration, Default: "2160h", Doc: "a duration",
+	retention := Setting{Key: "DUBPLATE_TEST_RETENTION", Description: testDescription, Sensitivity: NotSensitive, Kind: KindDuration, Default: "2160h", Form: "a duration",
 		Apply: ApplyNextOperation, Floor: "168h", Ceiling: "87600h"}
-	fraction := Setting{Key: "DUBPLATE_TEST_FRACTION", Description: testDescription, Sensitivity: NotSensitive, Kind: KindFloat, Default: "0.5", Doc: "a number",
+	fraction := Setting{Key: "DUBPLATE_TEST_FRACTION", Description: testDescription, Sensitivity: NotSensitive, Kind: KindFloat, Default: "0.5", Form: "a number",
 		Apply: ApplyNextOperation, Floor: "0.25", Ceiling: "1"}
-	answer := Setting{Key: "DUBPLATE_TEST_ANSWER", Description: testDescription, Sensitivity: NotSensitive, Kind: KindString, Default: "kind", Doc: "one of kind or generic",
+	answer := Setting{Key: "DUBPLATE_TEST_ANSWER", Description: testDescription, Sensitivity: NotSensitive, Kind: KindString, Default: "kind", Form: "one of kind or generic",
 		Apply: ApplyNextOperation, Values: []string{"kind", "generic"}}
 
 	r := NewRegistry()
@@ -298,6 +320,16 @@ func TestSettingValidate(t *testing.T) {
 			if !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("Validate(%q) = %v, want it to contain %q", tt.value, err, tt.want)
 			}
+			keyed, ok := errors.AsType[*KeyError](err)
+			if !ok {
+				t.Fatalf("Validate(%q) = %T, want a *KeyError", tt.value, err)
+			}
+			if keyed.Key != tt.key {
+				t.Errorf("Validate(%q) KeyError.Key = %q, want %q", tt.value, keyed.Key, tt.key)
+			}
+			if strings.HasPrefix(keyed.Reason, tt.key) {
+				t.Errorf("Validate(%q) KeyError.Reason = %q, want the reason without the key", tt.value, keyed.Reason)
+			}
 		})
 	}
 }
@@ -312,6 +344,9 @@ func TestSettingValidate_Unregistered(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "DUBPLATE_TEST_UNREGISTERED: not a registered setting") {
 		t.Errorf("Validate error = %v, want it to name the key as unregistered", err)
+	}
+	if keyed, ok := errors.AsType[*KeyError](err); !ok || keyed.Key != "DUBPLATE_TEST_UNREGISTERED" {
+		t.Errorf("Validate error = %#v, want a *KeyError for DUBPLATE_TEST_UNREGISTERED", err)
 	}
 }
 
@@ -334,21 +369,21 @@ func TestApplyMode_String(t *testing.T) {
 }
 
 // TestThreshold_StillResolvesFromTheEnvironment proves a threshold
-// keeps reading from the environment through ParseDuration once a
+// keeps reading from the environment through [Threshold.Duration] once a
 // registry also carries store-homed settings: registering the new
 // family changes nothing about the wall's own tunables.
 func TestThreshold_StillResolvesFromTheEnvironment(t *testing.T) {
-	th := Threshold{Key: "DUBPLATE_TEST_WALL_WINDOW", Description: testDescription, Sensitivity: NotSensitive, Kind: KindDuration, Default: "15m", Doc: "a duration"}
+	th := Threshold{Key: "DUBPLATE_TEST_WALL_WINDOW", Description: testDescription, Sensitivity: NotSensitive, Kind: KindDuration, Default: "15m", Form: "a duration"}
 	r := NewRegistry()
 	r.AddThreshold(th)
 	r.AddSetting(testSetting("DUBPLATE_TEST_SETTING"))
 
-	got, err := ParseDuration([]string{"DUBPLATE_TEST_WALL_WINDOW=45m"}, th)
+	got, err := th.Duration([]string{"DUBPLATE_TEST_WALL_WINDOW=45m"})
 	if err != nil {
-		t.Fatalf("ParseDuration() error = %v", err)
+		t.Fatalf("Duration() error = %v", err)
 	}
 	if got != 45*time.Minute {
-		t.Errorf("ParseDuration() = %v, want 45m from the environment", got)
+		t.Errorf("Duration() = %v, want 45m from the environment", got)
 	}
 }
 
@@ -356,9 +391,9 @@ func TestThreshold_StillResolvesFromTheEnvironment(t *testing.T) {
 // rule can compare, plus a threshold a rule must refuse.
 func ruleRegistry() *Registry {
 	r := NewRegistry()
-	r.AddSetting(Setting{Key: "DUBPLATE_TEST_EXPIRY", Description: testDescription, Sensitivity: NotSensitive, Kind: KindDuration, Default: "15m", Doc: "a duration",
+	r.AddSetting(Setting{Key: "DUBPLATE_TEST_EXPIRY", Description: testDescription, Sensitivity: NotSensitive, Kind: KindDuration, Default: "15m", Form: "a duration",
 		Apply: ApplyNextOperation, Floor: "1m", Ceiling: "24h"})
-	r.AddSetting(Setting{Key: "DUBPLATE_TEST_RETAIN", Description: testDescription, Sensitivity: NotSensitive, Kind: KindDuration, Default: "1h", Doc: "a duration",
+	r.AddSetting(Setting{Key: "DUBPLATE_TEST_RETAIN", Description: testDescription, Sensitivity: NotSensitive, Kind: KindDuration, Default: "1h", Form: "a duration",
 		Apply: ApplyNextOperation, Floor: "1m", Ceiling: "720h"})
 	r.AddThreshold(Threshold{Key: "DUBPLATE_TEST_WALL", Description: testDescription, Sensitivity: NotSensitive, Kind: KindInt, Default: "1"})
 	return r

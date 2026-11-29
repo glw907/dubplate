@@ -2,11 +2,8 @@ package config
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
-	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -60,19 +57,18 @@ type Setting struct {
 	Key string
 	// Kind names the parser the value is read through: KindInt,
 	// KindDuration, KindFloat, or KindString.
-	Kind ThresholdKind
+	Kind Kind
 	// Default is the value in force while the store holds no row for
 	// Key, in string form.
 	Default string
-	// Doc is the accepted form a refusal reports on a parse failure.
-	Doc     string
+	// Form is the accepted form a refusal reports on a parse failure.
+	Form    string
 	Apply   ApplyMode
 	Floor   string
 	Ceiling string
 	Values  []string
 	// Description says what the setting controls, in a sentence a
-	// member of the group can read. Doc stays the accepted form a
-	// refusal prints.
+	// member of the group can read.
 	Description string
 	// Sensitivity is whether a live change to the value is dangerous, though
 	// it is no secret: a write to a Sensitive setting requires fresh
@@ -85,16 +81,20 @@ type Setting struct {
 	validate func(value string) error
 }
 
+func (s Setting) decl() KeyDecl {
+	return KeyDecl{Key: s.Key, Description: s.Description, Sensitivity: s.Sensitivity}
+}
+
 // Validate reports whether value parses under s's kind and falls
-// within its bounds, with an error naming s.Key and the bound or the
-// accepted form it failed. A float that is NaN or infinite is refused
+// within its bounds. A refusal is a *[KeyError] whose Reason names the
+// bound or the accepted form the value failed. A float that is NaN or infinite is refused
 // by name, since no comparison against a bound would catch it.
 //
 // Only a Setting returned by [Registry.Settings] carries a validator;
 // any other refuses every value, naming s.Key as unregistered.
 func (s Setting) Validate(value string) error {
 	if s.validate == nil {
-		return fmt.Errorf("%s: not a registered setting", s.Key)
+		return &KeyError{Key: s.Key, Reason: "not a registered setting"}
 	}
 	return s.validate(value)
 }
@@ -110,22 +110,6 @@ type CorrelatedRule struct {
 	Name  string
 	Keys  []string
 	Check func(values map[string]string) error
-}
-
-// errNotFinite marks a float value that parsed but is NaN or infinite.
-var errNotFinite = errors.New("not a finite number")
-
-// parseFiniteFloat parses s as a float64, refusing NaN and both
-// infinities, which strconv.ParseFloat accepts by name.
-func parseFiniteFloat(s string) (float64, error) {
-	f, err := strconv.ParseFloat(s, 64)
-	if err != nil {
-		return 0, err
-	}
-	if math.IsNaN(f) || math.IsInf(f, 0) {
-		return 0, errNotFinite
-	}
-	return f, nil
 }
 
 // buildValidator returns s's validator, panicking if s's kind has no
@@ -163,7 +147,7 @@ func setValidator(s Setting) func(string) error {
 	set := strings.Join(values, ", ")
 	return func(value string) error {
 		if !slices.Contains(values, value) {
-			return fmt.Errorf("%s: value %q is not one of %s", s.Key, value, set)
+			return &KeyError{Key: s.Key, Reason: fmt.Sprintf("value %q is not one of %s", value, set)}
 		}
 		return nil
 	}
@@ -172,41 +156,21 @@ func setValidator(s Setting) func(string) error {
 // boundedValidator parses s's bounds under s.Kind once and returns a
 // check of a value against them. T is the type s.Kind parses to, and
 // the value is parsed under the same kind, so a bound and a value
-// compare as one type.
+// compare as one type. Unlike a threshold's, a setting's range has no
+// open side: a live write is always bounded on both.
 func boundedValidator[T cmp.Ordered](s Setting) func(string) error {
-	parse := func(v string) (T, error) { return parseAs[T](s.Kind, v) }
-	floor, err := parse(s.Floor)
-	if err != nil {
+	if s.Floor == "" {
 		panic(fmt.Sprintf("%s: invalid floor %q", s.Key, s.Floor))
 	}
-	ceiling, err := parse(s.Ceiling)
-	if err != nil {
+	bounds := parseRange[T](s.Key, s.Kind, s.Floor, s.Ceiling)
+	if !bounds.hasCeiling {
 		panic(fmt.Sprintf("%s: invalid ceiling %q", s.Key, s.Ceiling))
-	}
-	if floor > ceiling {
-		panic(fmt.Sprintf("%s: floor %s is above the ceiling %s", s.Key, s.Floor, s.Ceiling))
 	}
 
 	return func(value string) error {
-		v, err := parse(value)
-		switch {
-		case errors.Is(err, errNotFinite):
-			return fmt.Errorf("%s: value %q is not a finite number", s.Key, value)
-		case err != nil:
-			return fmt.Errorf("%s: invalid value %q, want %s", s.Key, value, s.Doc)
-		case v < floor:
-			return fmt.Errorf("%s: value %q is below the floor %s", s.Key, value, s.Floor)
-		case v > ceiling:
-			return fmt.Errorf("%s: value %q is above the ceiling %s", s.Key, value, s.Ceiling)
+		if _, reason := bounds.check(s.Kind, value, s.Form); reason != "" {
+			return &KeyError{Key: s.Key, Reason: reason}
 		}
 		return nil
 	}
-}
-
-// hasSetting reports whether name is a setting registered on r. A
-// set setting is a declared name: its environment value is a seed the
-// seed evaluation parses and bounds, so [Load] neither flags nor
-// parses it.
-func (r *Registry) hasSetting(name string) bool {
-	return slices.ContainsFunc(r.settings, func(s Setting) bool { return s.Key == name })
 }

@@ -1,12 +1,16 @@
 package intake
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 
 	"github.com/glw907/dubplate/internal/config"
+	"github.com/glw907/dubplate/internal/intake/volume"
 	"github.com/glw907/dubplate/internal/store"
 	"golang.org/x/sys/unix"
 )
@@ -289,4 +293,56 @@ func TestVolumeStatus(t *testing.T) {
 			t.Errorf("volumeStatus(nil) = %q, %v, want \"not checked\", false", status, failed)
 		}
 	})
+}
+
+// TestCollectionRootPart: a collection root whose mount could not be
+// learned is reported by its statx failure, not as sitting outside the
+// library root's mount, which would send the operator to the wrong fix.
+// Only a mismatch volume.SameMount marks as ErrDifferentMounts reads as
+// outside. No test can make statx fail on a real directory, so the
+// errors stand in for what volume.SameMount returns.
+func TestCollectionRootPart(t *testing.T) {
+	const path = "/srv/music/library/abab"
+	tests := []struct {
+		name       string
+		err        error
+		want       string
+		wantFailed bool
+	}{
+		{
+			name: "not created",
+			err:  fmt.Errorf("stat %s: %w", path, fs.ErrNotExist),
+			want: "collection root /srv/music/library/abab not created",
+		},
+		{
+			name:       "unreadable",
+			err:        errors.New("/srv/music/library/abab is not a directory"),
+			want:       "collection root: /srv/music/library/abab is not a directory",
+			wantFailed: true,
+		},
+		{
+			name:       "mount unknown",
+			err:        errors.New("statx /srv/music/library/abab: function not implemented"),
+			want:       "collection root: statx /srv/music/library/abab: function not implemented",
+			wantFailed: true,
+		},
+		{
+			name:       "another mount",
+			err:        fmt.Errorf("mounts 40 and 41: %w", volume.ErrDifferentMounts),
+			want:       "collection root /srv/music/library/abab sits outside the library root's mount",
+			wantFailed: true,
+		},
+		{
+			name: "one mount",
+			want: "collection root /srv/music/library/abab on the library root's mount",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, failed := collectionRootPart(path, tt.err)
+			if got != tt.want || failed != tt.wantFailed {
+				t.Errorf("collectionRootPart = %q, %v, want %q, %v", got, failed, tt.want, tt.wantFailed)
+			}
+		})
+	}
 }

@@ -19,9 +19,10 @@ import (
 // rather than guessed at.
 const intentFormat = 1
 
-// intentFilePerm is the restore-intent record's mode, and the
-// reconciliation report's: the report lists every library path.
-const intentFilePerm = 0o600
+// leafFilePerm is the mode of the files the store writes whole into the
+// leaf, the restore-intent record and the reconciliation report: the
+// report lists every library path.
+const leafFilePerm = 0o600
 
 // reportPrefix and reportSuffix frame a reconciliation report's name
 // in the leaf, around the restore's stamp.
@@ -164,23 +165,29 @@ func checkBasename(field, name string) error {
 // none. A record it cannot read or decode is refused, naming the path
 // and the command that owns the record.
 func (l leaf) readIntent() (*intentRecord, error) {
+	r, err := l.loadIntent()
+	if err != nil {
+		return nil, refusal(StateRestoreInProgress, "restore-intent record %s is unreadable: %v: finish the restore with restore --resume", l.restoreIntentPath, err)
+	}
+	return r, nil
+}
+
+// loadIntent is the one reader and decoder of l's restore-intent
+// record. It returns nil when there is none, and a read or decode
+// failure as it is, for its caller to word.
+func (l leaf) loadIntent() (*intentRecord, error) {
 	b, err := os.ReadFile(l.restoreIntentPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, l.unreadableIntent(err)
+		return nil, err
 	}
 	r, err := decodeIntent(b)
 	if err != nil {
-		return nil, l.unreadableIntent(err)
+		return nil, err
 	}
 	return &r, nil
-}
-
-// unreadableIntent is the refusal of a record readIntent cannot use.
-func (l leaf) unreadableIntent(err error) error {
-	return refusal(StateRestoreInProgress, "restore-intent record %s is unreadable: %v: finish the restore with restore --resume", l.restoreIntentPath, err)
 }
 
 // checkIntent refuses when l holds a restore-intent record, in any
@@ -203,13 +210,13 @@ func (r *intentRecord) refusal(l leaf) error {
 }
 
 // writeIntent writes r as l's restore-intent record, replacing any
-// record there, at intentFilePerm. It refuses a record decodeIntent
+// record there, at leafFilePerm. It refuses a record decodeIntent
 // would refuse, writing nothing.
 func (l leaf) writeIntent(r intentRecord) error {
 	if err := r.validate(); err != nil {
 		return fmt.Errorf("write restore-intent record: %w", err)
 	}
-	return atomicfile.WriteStream(l.restoreIntentPath, intentFilePerm, func(w io.Writer) error {
+	return atomicfile.WriteStream(l.restoreIntentPath, leafFilePerm, func(w io.Writer) error {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(r)
@@ -234,7 +241,7 @@ func (l leaf) reportPath(stamp string) string {
 // writeReport writes report as the reconciliation report of the
 // restore stamped stamp, replacing one an earlier attempt wrote.
 func (l leaf) writeReport(stamp string, report []byte) error {
-	return atomicfile.WriteStream(l.reportPath(stamp), intentFilePerm, func(w io.Writer) error {
+	return atomicfile.WriteStream(l.reportPath(stamp), leafFilePerm, func(w io.Writer) error {
 		_, err := w.Write(report)
 		return err
 	})

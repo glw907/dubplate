@@ -18,7 +18,7 @@ type codeProducer func(t *testing.T) []reject.Code
 
 // createCodes runs one create of n under lim after setup, and returns
 // the codes its refusal carried.
-func createCodes(n newSubmission, setup func(t *testing.T, f *intakeFixture, m identity.UserID, lim *limits)) codeProducer {
+func createCodes(n submissionRequest, setup func(t *testing.T, f *intakeFixture, m identity.UserID, lim *limits)) codeProducer {
 	return func(t *testing.T) []reject.Code {
 		f := newIntakeFixture(t)
 		m := member(t, f.h)
@@ -27,8 +27,8 @@ func createCodes(n newSubmission, setup func(t *testing.T, f *intakeFixture, m i
 			setup(t, f, m, &lim)
 		}
 		_, err := f.s.create(deadline(t), m, n, lim)
-		var manifest *manifestRefusal
-		var limit *limitRefusal
+		var manifest *manifestError
+		var limit *limitError
 		var codes []reject.Code
 		switch {
 		case errors.As(err, &manifest):
@@ -47,7 +47,7 @@ func createCodes(n newSubmission, setup func(t *testing.T, f *intakeFixture, m i
 
 // gateCodes stages the submission build makes, runs the worker's check,
 // and returns the verdict reason and every file verdict it recorded.
-func gateCodes(build func(t *testing.T) (newSubmission, [][]byte)) codeProducer {
+func gateCodes(build func(t *testing.T) (submissionRequest, [][]byte)) codeProducer {
 	return func(t *testing.T) []reject.Code {
 		f := newIntakeFixture(t)
 		m := member(t, f.h)
@@ -58,7 +58,7 @@ func gateCodes(build func(t *testing.T) (newSubmission, [][]byte)) codeProducer 
 	}
 }
 
-func recordedCodes(t *testing.T, f *intakeFixture, c created) []reject.Code {
+func recordedCodes(t *testing.T, f *intakeFixture, c createdSubmission) []reject.Code {
 	t.Helper()
 	var codes []reject.Code
 	if _, reason := lastEvent(t, f.h, c.id); reason != "" {
@@ -72,8 +72,8 @@ func recordedCodes(t *testing.T, f *intakeFixture, c created) []reject.Code {
 
 // oneFile is a one-file album of spec's bytes, passed through edit when
 // it is not nil.
-func oneFile(spec flacSpec, edit func([]byte) []byte) func(t *testing.T) (newSubmission, [][]byte) {
-	return func(t *testing.T) (newSubmission, [][]byte) {
+func oneFile(spec flacSpec, edit func([]byte) []byte) func(t *testing.T) (submissionRequest, [][]byte) {
+	return func(t *testing.T) (submissionRequest, [][]byte) {
 		data := spec.encode(t)
 		if edit != nil {
 			data = edit(data)
@@ -83,8 +83,8 @@ func oneFile(spec flacSpec, edit func([]byte) []byte) func(t *testing.T) (newSub
 }
 
 // albumOfSpecs is a loose album of each spec's bytes.
-func albumOfSpecs(specs ...flacSpec) func(t *testing.T) (newSubmission, [][]byte) {
-	return func(t *testing.T) (newSubmission, [][]byte) {
+func albumOfSpecs(specs ...flacSpec) func(t *testing.T) (submissionRequest, [][]byte) {
+	return func(t *testing.T) (submissionRequest, [][]byte) {
 		var data [][]byte
 		for _, s := range specs {
 			data = append(data, s.encode(t))
@@ -99,7 +99,7 @@ func albumOfSpecs(specs ...flacSpec) func(t *testing.T) (newSubmission, [][]byte
 // is exempt with its reason.
 func TestEveryBlockingCodeIsProduced(t *testing.T) {
 	exempt := map[reject.Code]string{
-		reject.Symlink: "a ZIP symlink member answers unsafe_path; symlink is kept for rung 9's timer path",
+		"symlink": "a ZIP symlink member answers unsafe_path; symlink is kept for rung 9's timer path",
 	}
 	tagged := func(tags ...[2]string) flacSpec {
 		s := cdTrack(60, 1)
@@ -107,15 +107,15 @@ func TestEveryBlockingCodeIsProduced(t *testing.T) {
 		return s
 	}
 	table := map[reject.Code]codeProducer{
-		reject.BadExtension: createCodes(newSubmission{manifest: gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles,
+		reject.BadExtension: createCodes(submissionRequest{manifest: gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles,
 			Source: "cd", Files: []gate.ManifestFile{{Path: "01.mp3", Size: 10}}}}, nil),
-		reject.UnsafePath: createCodes(newSubmission{manifest: gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles,
+		reject.UnsafePath: createCodes(submissionRequest{manifest: gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles,
 			Source: "cd", Files: []gate.ManifestFile{{Path: "../01.flac", Size: 10}}}}, nil),
-		reject.PathTooDeep: createCodes(newSubmission{manifest: gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles,
+		reject.PathTooDeep: createCodes(submissionRequest{manifest: gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles,
 			Source: "cd", Files: []gate.ManifestFile{{Path: strings.Repeat("d/", 9) + "01.flac", Size: 10}}}}, nil),
-		reject.NoAudio: createCodes(newSubmission{manifest: gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles,
+		reject.NoAudio: createCodes(submissionRequest{manifest: gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles,
 			Source: "cd", Files: []gate.ManifestFile{{Path: "cover.jpg", Size: 10}}}}, nil),
-		reject.MissingSource: createCodes(newSubmission{manifest: gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles,
+		reject.MissingSource: createCodes(submissionRequest{manifest: gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles,
 			Files: []gate.ManifestFile{{Path: "01.flac", Size: 10}}}}, nil),
 		reject.TooManyFiles: createCodes(album(10, 10), func(_ *testing.T, _ *intakeFixture, _ identity.UserID, lim *limits) {
 			lim.policy.MaxFiles = 1
@@ -165,7 +165,7 @@ func TestEveryBlockingCodeIsProduced(t *testing.T) {
 		reject.MissingTrackNumber:     gateCodes(oneFile(tagged(), nil)),
 		reject.DuplicateTrackPosition: gateCodes(albumOfSpecs(cdTrack(68, 1), cdTrack(69, 1))),
 		reject.IncompleteAlbum:        gateCodes(albumOfSpecs(cdTrack(70, 1), cdTrack(71, 3))),
-		reject.UnpackFailed: gateCodes(func(*testing.T) (newSubmission, [][]byte) {
+		reject.UnpackFailed: gateCodes(func(*testing.T) (submissionRequest, [][]byte) {
 			garbage := []byte(strings.Repeat("not a zip ", 20))
 			return zipped(gate.UnitAlbum, garbage), [][]byte{garbage}
 		}),

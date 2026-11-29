@@ -43,7 +43,7 @@ func submissionCodes(r Rejects) []reject.Code {
 func fileCodes(r Rejects) []string {
 	var out []string
 	for _, fr := range r.Files {
-		out = append(out, string(fr.Path)+"="+string(fr.Reason.Code))
+		out = append(out, fr.Path+"="+string(fr.Reason.Code))
 	}
 	return out
 }
@@ -157,7 +157,7 @@ func TestCheckManifest_BadExtensionNamesTheAllowlist(t *testing.T) {
 	if err != nil || len(got.Files) != 1 {
 		t.Fatalf("refusal = %v, error %v, want one file reason", fileCodes(got), err)
 	}
-	if want := reject.WithFormats([]string{"flac"}); got.Files[0].Reason != want {
+	if want := reject.BadExtensionFor([]string{"flac"}); got.Files[0].Reason != want {
 		t.Errorf("reason = %+v, want %+v", got.Files[0].Reason, want)
 	}
 }
@@ -189,7 +189,7 @@ func TestCheckManifest_NonUTF8PathKeptAsBytes(t *testing.T) {
 	if err != nil || len(got.Files) != 1 {
 		t.Fatalf("refusal = %v, error %v, want one file reason", fileCodes(got), err)
 	}
-	if string(got.Files[0].Path) != "caf\xe9/01.mp3" {
+	if got.Files[0].Path != "caf\xe9/01.mp3" {
 		t.Errorf("path = %q, want the member's bytes", got.Files[0].Path)
 	}
 }

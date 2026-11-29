@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestID(t *testing.T) {
+func TestNew(t *testing.T) {
 	a, b := New(), New()
 	if len(a) != 16 {
 		t.Fatalf("len(New()) = %d, want 16", len(a))

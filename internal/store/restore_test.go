@@ -493,7 +493,7 @@ func TestOpenRestore_LockHeld(t *testing.T) {
 				_ = res.s.Close()
 				t.Fatal("OpenRestore with the lock held: got a session, want a refusal")
 			}
-			if !errors.Is(res.err, ErrLockBusy) || !strings.Contains(res.err.Error(), "lock "+l.lockPath+": held by ") {
+			if msg := res.err.Error(); !errors.Is(res.err, ErrLockBusy) || !strings.Contains(msg, "lock "+l.lockPath+": acquired by pid") && !strings.Contains(msg, "lock "+l.lockPath+": held by another process") {
 				t.Errorf("OpenRestore = %v, want the lock named as held", res.err)
 			}
 			if hashFile(t, l.dbPath) != hash || fileMode(t, l.dbPath) != mode {
@@ -1120,13 +1120,13 @@ func TestRestoreSession_Advance(t *testing.T) {
 		wantState intentState
 		wantErr   []string
 	}{
-		{name: "swap done, no library, current version", through: binaryHead, state: intentSwap, want: StepReconcile, wantState: intentReconcile},
-		{name: "swap done, library owed", through: binaryHead, state: intentSwap, library: lib, want: StepLibrary, wantState: intentLibrary},
-		{name: "swap done, older store", through: 2, state: intentSwap, want: StepServe, wantState: intentReconcilePending},
-		{name: "library copied, current version", through: binaryHead, state: intentLibrary, library: lib, want: StepReconcile, wantState: intentReconcile},
-		{name: "reconcile under a newer binary", through: 2, state: intentReconcile, want: StepServe, wantState: intentReconcilePending},
-		{name: "reconcile, current version", through: binaryHead, state: intentReconcile, want: StepReconcile, wantState: intentReconcile},
-		{name: "reconcile_pending stays", through: 2, state: intentReconcilePending, want: StepServe, wantState: intentReconcilePending},
+		{name: "swap done, no library, current version", through: binaryHead, state: intentSwap, want: RestoreStepReconcile, wantState: intentReconcile},
+		{name: "swap done, library owed", through: binaryHead, state: intentSwap, library: lib, want: RestoreStepLibrary, wantState: intentLibrary},
+		{name: "swap done, older store", through: 2, state: intentSwap, want: RestoreStepServe, wantState: intentReconcilePending},
+		{name: "library copied, current version", through: binaryHead, state: intentLibrary, library: lib, want: RestoreStepReconcile, wantState: intentReconcile},
+		{name: "reconcile under a newer binary", through: 2, state: intentReconcile, want: RestoreStepServe, wantState: intentReconcilePending},
+		{name: "reconcile, current version", through: binaryHead, state: intentReconcile, want: RestoreStepReconcile, wantState: intentReconcile},
+		{name: "reconcile_pending stays", through: 2, state: intentReconcilePending, want: RestoreStepServe, wantState: intentReconcilePending},
 		{
 			name: "reconcile under an older binary", through: binaryHead, stmts: futureLedgerRow, state: intentReconcile, wantState: intentReconcile,
 			wantErr: []string{"at version 8 is newer than this binary's version 7"},

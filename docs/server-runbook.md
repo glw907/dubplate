@@ -340,7 +340,7 @@ member without the admin flag. An empty roster adds no warning there, since the
 ### The state rows
 
 - `store` reads `absent`, `current (v<N>)`, `older ...`, or a failing state
-  such as `busy: held by pid <n>`, `refused`, or `newer`. A store absent from
+  such as `busy: acquired by pid <n>`, `refused`, or `newer`. A store absent from
   a fresh install is not a failure.
 - `backup last success`, `backup wal size`, `backup free space`, and `backup
   local copies` read from the store and print `not checked` when the store

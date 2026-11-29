@@ -1,0 +1,91 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"strconv"
+	"time"
+)
+
+// Kind names the parser a threshold's or a setting's value is read
+// through. The zero value names no kind, so a declaration that forgets
+// the field panics at registration rather than silently reading as an
+// integer.
+type Kind int
+
+const (
+	KindInt Kind = iota + 1
+	KindDuration
+	KindFloat
+	KindString
+)
+
+// String returns k's name, or "Kind(N)" for a kind no one named, the
+// zero value included.
+func (k Kind) String() string {
+	switch k {
+	case KindInt:
+		return "KindInt"
+	case KindDuration:
+		return "KindDuration"
+	case KindFloat:
+		return "KindFloat"
+	case KindString:
+		return "KindString"
+	default:
+		return fmt.Sprintf("Kind(%d)", int(k))
+	}
+}
+
+// errUnnamedKind marks a parse under a kind no one named.
+var errUnnamedKind = errors.New("kind has no parser")
+
+// Parse reads s under k, returning an int, a time.Duration, a finite
+// float64, or s itself for KindString, so two values parsed under one
+// kind compare with ==. A float refuses NaN and both infinities, which
+// strconv.ParseFloat accepts by name.
+func (k Kind) Parse(s string) (any, error) {
+	switch k {
+	case KindInt:
+		return strconv.Atoi(s)
+	case KindDuration:
+		return time.ParseDuration(s)
+	case KindFloat:
+		return parseFiniteFloat(s)
+	case KindString:
+		return s, nil
+	default:
+		return nil, fmt.Errorf("%v: %w", k, errUnnamedKind)
+	}
+}
+
+// parseAs is [Kind.Parse] typed as T, the type k parses to.
+func parseAs[T any](k Kind, s string) (T, error) {
+	var zero T
+	v, err := k.Parse(s)
+	if err != nil {
+		return zero, err
+	}
+	typed, ok := v.(T)
+	if !ok {
+		return zero, fmt.Errorf("%v parses to %T, not %T", k, v, zero)
+	}
+	return typed, nil
+}
+
+// errNotFinite marks a float value that parsed but is NaN or infinite.
+var errNotFinite = errors.New("not a finite number")
+
+// parseFiniteFloat parses s as a float64, refusing NaN and both
+// infinities, which strconv.ParseFloat accepts by name.
+func parseFiniteFloat(s string) (float64, error) {
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, err
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return 0, errNotFinite
+	}
+	return f, nil
+}

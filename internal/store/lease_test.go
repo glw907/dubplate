@@ -87,7 +87,7 @@ func TestKindLease_TwoHandles(t *testing.T) {
 	}
 	assertBusyMessage(t, err)
 
-	got, err := h2.TryLease(i1.Instance())
+	got, err := h2.InstanceLeaseHeld(i1.Instance())
 	if err != nil {
 		t.Fatalf("try first instance: %v", err)
 	}
@@ -151,10 +151,10 @@ func TestTakeKindLease_Refusals(t *testing.T) {
 	}
 }
 
-// TestTryLease_DeadOwner: an owner that closed its lease without
-// removing it (a process that died) reads not held, which removes the
-// file, and reads not held again once the file is absent.
-func TestTryLease_DeadOwner(t *testing.T) {
+// TestInstanceLeaseHeld_DeadOwner: an owner that closed its lease
+// without removing it (a process that died) reads not held, which
+// removes the file, and reads not held again once the file is absent.
+func TestInstanceLeaseHeld_DeadOwner(t *testing.T) {
 	stateDir := currentStore(t)
 	h := writeHandle(t, stateDir)
 	l, err := h.TakeInstanceLease()
@@ -170,7 +170,7 @@ func TestTryLease_DeadOwner(t *testing.T) {
 		t.Fatalf("the dead owner's lease file is gone before the first try: %v", err)
 	}
 	for i := range 2 {
-		got, err := h.TryLease(l.Instance())
+		got, err := h.InstanceLeaseHeld(l.Instance())
 		if err != nil {
 			t.Fatalf("try %d: %v", i+1, err)
 		}
@@ -183,11 +183,11 @@ func TestTryLease_DeadOwner(t *testing.T) {
 	}
 }
 
-// TestTryLease_RemovalRace: two recoveries open the same dead lease
-// file; the first locks and removes it, and the second then wins the
-// lock on the unlinked inode, whose removal answers not-exist. That
+// TestInstanceLeaseHeld_RemovalRace: two recoveries open the same dead
+// lease file; the first locks and removes it, and the second then wins
+// the lock on the unlinked inode, whose removal answers not-exist. That
 // answer still proves the owner dead, so both read not held.
-func TestTryLease_RemovalRace(t *testing.T) {
+func TestInstanceLeaseHeld_RemovalRace(t *testing.T) {
 	stateDir := currentStore(t)
 	h := writeHandle(t, stateDir)
 	l, err := h.TakeInstanceLease()
@@ -218,15 +218,15 @@ func TestTryLease_RemovalRace(t *testing.T) {
 	}
 }
 
-// TestTryLease_Refusals: an instance that is not the shape a lease is
-// named with is refused before any path is built from it, and a lease
-// file that cannot be opened for a reason other than absence is
+// TestInstanceLeaseHeld_Refusals: an instance that is not the shape a
+// lease is named with is refused before any path is built from it, and
+// a lease file that cannot be opened for a reason other than absence is
 // refused naming its path.
-func TestTryLease_Refusals(t *testing.T) {
+func TestInstanceLeaseHeld_Refusals(t *testing.T) {
 	stateDir := currentStore(t)
 	h := writeHandle(t, stateDir)
 	for _, instance := range []string{"", "../store.lock", strings.Repeat("A", 32), strings.Repeat("a", 31)} {
-		if _, err := h.TryLease(instance); err == nil {
+		if _, err := h.InstanceLeaseHeld(instance); err == nil {
 			t.Errorf("try %q: got no error", instance)
 		}
 	}
@@ -239,7 +239,7 @@ func TestTryLease_Refusals(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root opens a mode-0 file")
 	}
-	_, err := h.TryLease(unreadable)
+	_, err := h.InstanceLeaseHeld(unreadable)
 	if err == nil || !strings.Contains(err.Error(), path) {
 		t.Errorf("try an unreadable lease: err = %v, want a refusal naming %s", err, path)
 	}
@@ -287,13 +287,18 @@ func TestInstanceLease_Lifecycle(t *testing.T) {
 // TestInstanceLease_Collision: an instance whose file already exists is
 // refused naming the path, and the existing file is left as it was.
 func TestInstanceLease_Collision(t *testing.T) {
-	dir := t.TempDir()
+	stateDir := currentStore(t)
+	h := writeHandle(t, stateDir)
 	instance := strings.Repeat("ab", 16)
-	path := filepath.Join(dir, instance)
+	orig := newInstance
+	newInstance = func() string { return instance }
+	t.Cleanup(func() { newInstance = orig })
+
+	path := filepath.Join(newLeaf(stateDir).leasesDir, instance)
 	if err := os.WriteFile(path, []byte("another owner"), lockFilePerm); err != nil {
 		t.Fatal(err)
 	}
-	_, err := takeInstanceLease(dir, instance)
+	_, err := h.TakeInstanceLease()
 	if err == nil || !strings.Contains(err.Error(), path) {
 		t.Fatalf("take a colliding instance: err = %v, want a refusal naming %s", err, path)
 	}

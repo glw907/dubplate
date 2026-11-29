@@ -480,3 +480,17 @@ func TestSubframesAgree(t *testing.T) {
 		})
 	}
 }
+
+// TestRecordedReader_WrappedEOFIsTheEnd: a reader that ends its stream
+// with a wrapped io.EOF has read cleanly, so the decoder's failure is the
+// file's and never a fault of the server's that keeps it for a retry.
+func TestRecordedReader_WrappedEOFIsTheEnd(t *testing.T) {
+	r := &recordedReader{r: iotest.ErrReader(fmt.Errorf("staged file: %w", io.EOF))}
+	if _, err := r.Read(make([]byte, 8)); !errors.Is(err, io.EOF) {
+		t.Fatalf("Read = %v, want the wrapped io.EOF", err)
+	}
+	err := r.fault(errors.New("flac: truncated frame"))
+	if !errors.Is(err, errUndecodable) || errors.Is(err, ErrCouldNotRun) {
+		t.Errorf("fault = %v, want errUndecodable and not ErrCouldNotRun", err)
+	}
+}

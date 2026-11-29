@@ -26,9 +26,9 @@ import (
 func TestRegisterIntakeConfig_StagingWallRow(t *testing.T) {
 	reg := newProductionRegistry()
 
-	var row config.WallRow
+	var row config.KeyDecl
 	var found bool
-	for _, r := range reg.OwnedWall() {
+	for _, r := range reg.WallRows() {
 		if r.Key == "DUBPLATE_STAGING_DIR" {
 			row, found = r, true
 		}
@@ -257,7 +257,7 @@ func TestIntakeSettings(t *testing.T) {
 	)
 	tests := []struct {
 		key         string
-		kind        config.ThresholdKind
+		kind        config.Kind
 		def         string
 		floor       string
 		ceiling     string
@@ -345,8 +345,8 @@ func TestIntakeSettings_OutOfBounds(t *testing.T) {
 func TestIntakeGroupQuotaDocSaysZeroMeansNoCap(t *testing.T) {
 	for _, s := range newProductionRegistry().Settings() {
 		if s.Key == "DUBPLATE_INTAKE_GROUP_QUOTA_BYTES" {
-			if !strings.Contains(s.Doc, "0") || !strings.Contains(s.Doc, "no group cap") {
-				t.Errorf("Doc = %q, want it to say that 0 means no group cap", s.Doc)
+			if !strings.Contains(s.Form, "0") || !strings.Contains(s.Form, "no group cap") {
+				t.Errorf("Form = %q, want it to say that 0 means no group cap", s.Form)
 			}
 			return
 		}
@@ -462,7 +462,8 @@ func TestTusMaxSizeIsTheAlbumCapCeiling(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = h.Close() })
-	in, err := intake.New(intake.Config{Store: h, Log: slog.New(slog.DiscardHandler), Staging: t.TempDir(), Now: time.Now, EarliestAdmin: member.EarliestAdmin})
+	in, err := intake.New(intake.Config{Store: h, Log: slog.New(slog.DiscardHandler), Staging: t.TempDir(), Now: time.Now, EarliestAdmin: member.EarliestAdmin,
+		Settings: lowFloorSettings(t, h)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +471,6 @@ func TestTusMaxSizeIsTheAlbumCapCeiling(t *testing.T) {
 	mount, err := in.TusMount(intake.TusConfig{
 		Prefix: "/dubplate", PublicURL: "https://music.example",
 		Verify: func(http.ResponseWriter, *http.Request) (identity.UserID, error) { return identity.UserID{1}, nil },
-		Floor:  func(context.Context) (int64, error) { return 0, nil },
 		TusLog: io.Discard,
 	})
 	if err != nil {

@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/intake/gate"
 	"github.com/glw907/dubplate/internal/store"
@@ -42,7 +43,7 @@ func (c *testClock) advance(d time.Duration) {
 }
 
 // testWindows are the sweep windows every fixture runs under.
-var testWindows = Windows{ResumeWindow: 7 * 24 * time.Hour, Hold: 7 * 24 * time.Hour, StallAfter: 30 * time.Minute}
+var testWindows = windows{resume: 7 * 24 * time.Hour, hold: 7 * 24 * time.Hour, stallAfter: 30 * time.Minute}
 
 // sentMail is one stall mail the fake sent.
 type sentMail struct {
@@ -109,9 +110,12 @@ func reopenIntake(t *testing.T, h *store.Handle, staging string, clock *testCloc
 	in, err := New(Config{
 		Store: h, Log: slog.New(slog.DiscardHandler), Staging: staging, Now: clock.Now,
 		EarliestAdmin: testEarliestAdmin,
-		Limits:        func(context.Context) (Limits, error) { return testServiceLimits(), nil },
-		Windows:       func(context.Context) (Windows, error) { return testWindows, nil },
-		SweepInterval: time.Hour, CheckWorkers: 1,
+		Settings: Settings{
+			limits:        func(context.Context) (limits, error) { return testLimits(), nil },
+			windows:       func(context.Context) (windows, error) { return testWindows, nil },
+			floor:         func(context.Context) (int64, error) { return 0, nil },
+			sweepInterval: time.Hour, checkWorkers: 1,
+		},
 		Admins: mail.addresses, Send: mail.send,
 	})
 	if err != nil {
@@ -138,10 +142,10 @@ func (f *intakeFixture) path(name string) string {
 	return filepath.Join(f.staging, filepath.FromSlash(name))
 }
 
-func tusOf(id []byte) string { return "tus/" + hex.EncodeToString(id) }
+func tusOf(id id.ID) string { return "tus/" + hex.EncodeToString(id[:]) }
 
-func xOf(submission, member []byte) string {
-	return "submissions/" + hex.EncodeToString(submission) + "/x/" + hex.EncodeToString(member)
+func xOf(submission, member id.ID) string {
+	return "submissions/" + hex.EncodeToString(submission[:]) + "/x/" + hex.EncodeToString(member[:])
 }
 
 // write puts data at name under staging, creating its directory.
@@ -180,16 +184,16 @@ func (f *intakeFixture) exists(t *testing.T, name string) bool {
 
 // stageUpload writes data as file's tus upload: its data file and the
 // .info tusd keeps beside it.
-func (f *intakeFixture) stageUpload(t *testing.T, file []byte, data []byte) {
+func (f *intakeFixture) stageUpload(t *testing.T, file id.ID, data []byte) {
 	t.Helper()
 	f.write(t, tusOf(file), data)
-	f.write(t, tusOf(file)+".info", fmt.Appendf(nil, `{"ID":%q,"Size":%d,"MetaData":{}}`, hex.EncodeToString(file), len(data)))
+	f.write(t, tusOf(file)+".info", fmt.Appendf(nil, `{"ID":%q,"Size":%d,"MetaData":{}}`, hex.EncodeToString(file[:]), len(data)))
 }
 
 // albumOf is a loose-files album manifest of one file per data, named
 // 01.flac, 02.flac, and so on.
-func albumOf(data ...[]byte) newSubmission {
-	n := newSubmission{manifest: gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles, Source: "bought"}}
+func albumOf(data ...[]byte) submissionRequest {
+	n := submissionRequest{manifest: gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles, Source: "bought"}}
 	for i, d := range data {
 		n.manifest.Files = append(n.manifest.Files, gate.ManifestFile{Path: fmt.Sprintf("%02d.flac", i+1), Size: int64(len(d))})
 	}
@@ -197,21 +201,21 @@ func albumOf(data ...[]byte) newSubmission {
 }
 
 // tracksOf is albumOf's separate-tracks twin.
-func tracksOf(data ...[]byte) newSubmission {
+func tracksOf(data ...[]byte) submissionRequest {
 	n := albumOf(data...)
 	n.manifest.Unit = gate.UnitTrack
 	return n
 }
 
 // zipped is a one-archive submission of unit holding archive.
-func zipped(unit gate.Unit, archive []byte) newSubmission {
-	return newSubmission{manifest: gate.Manifest{Unit: unit, Container: gate.ContainerZip, Source: "cd",
+func zipped(unit gate.Unit, archive []byte) submissionRequest {
+	return submissionRequest{manifest: gate.Manifest{Unit: unit, Container: gate.ContainerZip, Source: "cd",
 		Files: []gate.ManifestFile{{Path: "music.zip", Size: int64(len(archive))}}}}
 }
 
 // checkingWith creates n for uploader, stages data as its uploads in
 // manifest order, and receives each, so the submission is checking.
-func (f *intakeFixture) checkingWith(t *testing.T, uploader identity.UserID, n newSubmission, data ...[]byte) created {
+func (f *intakeFixture) checkingWith(t *testing.T, uploader identity.UserID, n submissionRequest, data ...[]byte) createdSubmission {
 	t.Helper()
 	c := mustCreate(t, f.s, uploader, n, testLimits())
 	for i, file := range c.files {
@@ -239,7 +243,7 @@ func twoTrackZIP(t *testing.T) []byte {
 
 // await polls until submission id leaves every state in passing, and
 // returns the state it reached.
-func (f *intakeFixture) await(t *testing.T, id []byte, passing ...string) string {
+func (f *intakeFixture) await(t *testing.T, id id.ID, passing ...string) string {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for {
@@ -255,7 +259,7 @@ func (f *intakeFixture) await(t *testing.T, id []byte, passing ...string) string
 }
 
 // reservedBytes is a submission's reservation.
-func reservedBytes(t *testing.T, h *store.Handle, id []byte) int64 {
+func reservedBytes(t *testing.T, h *store.Handle, id id.ID) int64 {
 	t.Helper()
 	var n int64
 	if err := h.QueryRow(deadline(t), `SELECT reserved_bytes FROM submissions WHERE id = ?`, id).Scan(&n); err != nil {
@@ -265,7 +269,7 @@ func reservedBytes(t *testing.T, h *store.Handle, id []byte) int64 {
 }
 
 // albumKeyOf is a submission's album key, nil when unset.
-func albumKeyOf(t *testing.T, h *store.Handle, id []byte) []byte {
+func albumKeyOf(t *testing.T, h *store.Handle, id id.ID) []byte {
 	t.Helper()
 	var key []byte
 	if err := h.QueryRow(deadline(t), `SELECT album_key FROM submissions WHERE id = ?`, id).Scan(&key); err != nil {
@@ -276,16 +280,17 @@ func albumKeyOf(t *testing.T, h *store.Handle, id []byte) []byte {
 
 // members are an archive's extracted rows, keyed by member path, each
 // with its verdict ("" for a pass).
-func membersOf(t *testing.T, h *store.Handle, id []byte) map[string][]byte {
+func membersOf(t *testing.T, h *store.Handle, sub id.ID) map[string]id.ID {
 	t.Helper()
-	rows, err := h.Query(deadline(t), `SELECT rel_path, id FROM submission_files WHERE submission_id = ? AND role != 'archive'`, id)
+	rows, err := h.Query(deadline(t), `SELECT rel_path, id FROM submission_files WHERE submission_id = ? AND role != 'archive'`, sub)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = rows.Close() }()
-	out := map[string][]byte{}
+	out := map[string]id.ID{}
 	for rows.Next() {
-		var path, fid []byte
+		var path []byte
+		var fid id.ID
 		if err := rows.Scan(&path, &fid); err != nil {
 			t.Fatal(err)
 		}
@@ -298,7 +303,7 @@ func membersOf(t *testing.T, h *store.Handle, id []byte) map[string][]byte {
 }
 
 // lastEvent is a submission's latest event kind and reason.
-func lastEvent(t *testing.T, h *store.Handle, id []byte) (kind, reason string) {
+func lastEvent(t *testing.T, h *store.Handle, id id.ID) (kind, reason string) {
 	t.Helper()
 	var r *string
 	err := h.QueryRow(deadline(t), `SELECT kind, reason FROM submission_events WHERE submission_id = ? ORDER BY seq DESC LIMIT 1`, id).Scan(&kind, &r)
@@ -393,7 +398,7 @@ func (f *intakeFixture) entries(t *testing.T, dir string) int {
 
 // failedFiles maps each file of a submission that holds a verdict to
 // its code.
-func failedFiles(t *testing.T, h *store.Handle, id []byte) map[string]string {
+func failedFiles(t *testing.T, h *store.Handle, id id.ID) map[string]string {
 	t.Helper()
 	got := fileVerdicts(t, h, id)
 	maps.DeleteFunc(got, func(_, code string) bool { return code == "" })
@@ -406,13 +411,13 @@ func memberUseOf(t *testing.T, h *store.Handle, uploader identity.UserID) (int64
 	var use int64
 	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		use, err = memberUse(ctx, tx, uploader, nil)
+		use, err = memberUse(ctx, tx, uploader, id.ID{})
 		return err
 	})
 	return use, err
 }
 
 // eventKinds joins a submission's event kinds for a failure message.
-func eventKinds(t *testing.T, h *store.Handle, id []byte) string {
+func eventKinds(t *testing.T, h *store.Handle, id id.ID) string {
 	return strings.Join(eventsOf(t, h, id), ",")
 }

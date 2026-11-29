@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/glw907/dubplate/internal/auth"
@@ -17,7 +19,7 @@ import (
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/intake"
-	"github.com/glw907/dubplate/internal/intake/staging"
+	"github.com/glw907/dubplate/internal/intake/volume"
 	"github.com/glw907/dubplate/internal/member"
 	"github.com/glw907/dubplate/internal/notify"
 	"github.com/glw907/dubplate/internal/ops"
@@ -41,7 +43,7 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 		return nil, err
 	}
 	// Intake's startup check refuses before the store opens.
-	if err := staging.Check(staging.Read(cfg.WallValue(intake.StagingKey)), staging.Read(cfg.LibraryRoot)); err != nil {
+	if err := volume.Check(volume.Stat(cfg.WallValue(intake.StagingKey)), volume.Stat(cfg.LibraryRoot)); err != nil {
 		return nil, fmt.Errorf("startup check: %w", err)
 	}
 	h, err := openServeStore(ctx, environ, reg, cfg, logger)
@@ -148,7 +150,6 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 		Prefix:    prefix.String(),
 		PublicURL: authConfig.PublicOrigin,
 		Verify:    tusVerifier(adminConfig),
-		Floor:     intake.FreeSpaceFloor(acc),
 		TusLog:    os.Stderr,
 	})
 	if err != nil {
@@ -209,7 +210,7 @@ func openServeStore(ctx context.Context, environ []string, reg *config.Registry,
 		BusyTimeout: busyTimeout,
 		Readers:     []store.Reader{stored.Reader()},
 	})
-	keep, err := settings.LocalSnapshotKeep(report, stored, environ, reg)
+	keep, err := localSnapshotKeep(report, stored, environ, reg)
 	if err != nil {
 		return nil, err
 	}
@@ -225,6 +226,68 @@ func openServeStore(ctx context.Context, environ []string, reg *config.Registry,
 		return nil, fmt.Errorf("open store: %w", err)
 	}
 	return h, nil
+}
+
+// localSnapshotKeep decides [store.ServeOptions.Keep] before serve
+// opens the store, from report, the settings facts f its inspection
+// read, and reg's keep setting. A stored keep row within its bounds is
+// the keep, even when the environment names another value, which the
+// seed applies after the migration. Out of bounds, the seed's healed
+// value is the keep, or its refusal is returned. With no keep row or no
+// facts, the default is the keep.
+//
+// An older store whose seed evaluation refuses anything is refused,
+// before the migration moves it past the binary a rollback would run.
+func localSnapshotKeep(report store.Report, f settings.Facts, environ []string, reg *config.Registry) (int, error) {
+	setting, ok := reg.Setting(store.LocalSnapshotKeepSetting.Key)
+	if !ok {
+		return 0, fmt.Errorf("%s: not a registered setting", store.LocalSnapshotKeepSetting.Key)
+	}
+	keep, err := strconv.Atoi(setting.Default)
+	if err != nil {
+		return 0, fmt.Errorf("%s: default %q: %w", setting.Key, setting.Default, err)
+	}
+	facts, ok := settings.SeedFacts(report, f)
+	if !ok || report.State == store.StateAbsent {
+		return keep, nil
+	}
+
+	ev := settings.EvaluateFacts(reg, environ, facts)
+	if report.State == store.StateOlder && ev.Err != nil {
+		return 0, olderStoreRefusal(ev)
+	}
+	for _, o := range ev.Outcomes {
+		if o.Key != setting.Key || o.Stored == nil {
+			continue
+		}
+		if setting.Validate(o.Stored.Value) == nil {
+			return strconv.Atoi(o.Stored.Value)
+		}
+		if o.Err != nil {
+			return 0, o.Err
+		}
+		return strconv.Atoi(o.Value)
+	}
+	return keep, nil
+}
+
+// olderStoreRefusal is ev's refusal of an older store. This binary
+// cannot write an older store, so settings reset cannot clear an
+// administrator's row it refuses over; when any refusing key holds
+// one, the error names the recovery that can: the previous release's
+// own settings reset, then the upgrade.
+func olderStoreRefusal(ev settings.Evaluation) error {
+	var keys []string
+	for _, o := range ev.Outcomes {
+		if o.Err != nil && o.Stored != nil && o.Stored.Source == settings.SourceAdmin {
+			keys = append(keys, o.Key)
+		}
+	}
+	if len(keys) == 0 {
+		return ev.Err
+	}
+	return fmt.Errorf("%w; this store is older than this binary, which cannot write it: redeploy the previous release, run its settings reset for %s, then upgrade",
+		ev.Err, strings.Join(keys, ", "))
 }
 
 // applySettingsSeed applies the environment seed rule to the store h
@@ -295,21 +358,14 @@ func apiVerifier(cfg auth.VerifyConfig) opshttp.Verifier {
 // sent through send to the live admins roster lists.
 func newIntake(ctx context.Context, h *store.Handle, cfg *config.Config, acc *settings.Accessor, allowlist []string,
 	roster *member.Roster, send func(ctx context.Context, to, subject, body string) error, logger *slog.Logger) (*intake.Intake, error) {
-	interval, err := intake.SweepInterval(ctx, acc)
-	if err != nil {
-		return nil, err
-	}
-	workers, err := intake.CheckWorkerCount(ctx, acc)
+	intakeSettings, err := intake.SettingsFrom(ctx, acc, allowlist)
 	if err != nil {
 		return nil, err
 	}
 	return intake.New(intake.Config{
 		Store: h, Log: logger, Staging: cfg.WallValue(intake.StagingKey), Now: time.Now,
 		EarliestAdmin: member.EarliestAdmin,
-		Limits:        intake.LimitsFrom(acc, allowlist),
-		Windows:       intake.WindowsFrom(acc),
-		SweepInterval: interval,
-		CheckWorkers:  workers,
+		Settings:      intakeSettings,
 		Admins:        liveAdminAddresses(roster),
 		Send:          send,
 	})

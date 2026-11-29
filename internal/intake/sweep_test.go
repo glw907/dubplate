@@ -38,7 +38,7 @@ func TestSweepExpiresPastTheirWindows(t *testing.T) {
 	f.stageUpload(t, busy.files[0].id, []byte("abc"))
 	heldLong := inState(t, f.s, m, stateCheckUnfinished, 10)
 
-	f.clock.advance(testWindows.ResumeWindow + 2*time.Hour)
+	f.clock.advance(testWindows.resume + 2*time.Hour)
 	f.setModTime(t, tusOf(busy.files[0].id), f.clock.Now().Add(-time.Hour))
 	heldShort := inState(t, f.s, m, stateCheckUnfinished, 10)
 
@@ -46,7 +46,7 @@ func TestSweepExpiresPastTheirWindows(t *testing.T) {
 
 	for _, tc := range []struct {
 		name string
-		c    created
+		c    createdSubmission
 		want string
 	}{
 		{"an idle upload", idle, "expired"},
@@ -76,7 +76,7 @@ func TestSweepStallsOnceAndMailsAfterTheCommit(t *testing.T) {
 	m := member(t, f.h)
 	tracks := twoTrackAlbum(t)
 	long := f.checkingWith(t, m, albumOf(tracks...), tracks...)
-	f.clock.advance(testWindows.StallAfter + time.Minute)
+	f.clock.advance(testWindows.stallAfter + time.Minute)
 	recent := f.checkingWith(t, m, albumOf(tracks...), tracks...)
 
 	f.in.sweep(deadline(t))
@@ -95,7 +95,7 @@ func TestSweepStallsOnceAndMailsAfterTheCommit(t *testing.T) {
 		if mail.waited {
 			t.Errorf("the mail to %s went while a write callback held the store", mail.to)
 		}
-		if !bytes.Contains([]byte(mail.body), []byte(hex.EncodeToString(long.id))) {
+		if !bytes.Contains([]byte(mail.body), []byte(hex.EncodeToString(long.id[:]))) {
 			t.Errorf("the mail to %s names no stalled submission: %q", mail.to, mail.body)
 		}
 	}
@@ -134,7 +134,7 @@ func TestSweepDuringExtraction(t *testing.T) {
 	f := newIntakeFixture(t)
 	archive := twoTrackZIP(t)
 	c := f.checkingWith(t, member(t, f.h), zipped(gate.UnitAlbum, archive), archive)
-	xDir := "submissions/" + hex.EncodeToString(c.id) + "/x"
+	xDir := "submissions/" + hex.EncodeToString(c.id[:]) + "/x"
 
 	ctx := newPauseWhen(func() bool { return f.entries(t, xDir) == 1 })
 	done := make(chan struct{})
@@ -167,7 +167,7 @@ func TestCleanupLeavesAFileWhoseLockIsHeld(t *testing.T) {
 	if err := f.s.cancel(deadline(t), m, c.id); err != nil {
 		t.Fatal(err)
 	}
-	lock, err := f.in.locker.NewLock(hex.EncodeToString(c.files[0].id))
+	lock, err := f.in.locker.NewLock(hex.EncodeToString(c.files[0].id[:]))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,11 +197,10 @@ func TestCleanupLeavesAFileWhoseLockIsHeld(t *testing.T) {
 // once it is older than the resume window, and not before.
 func TestSweepRemovesAnOrphanPastTheWindow(t *testing.T) {
 	f := newIntakeFixture(t)
-	oldID, youngID := id.New(), id.New()
-	old, young := oldID[:], youngID[:]
+	old, young := id.New(), id.New()
 	f.stageUpload(t, old, []byte("old"))
 	f.stageUpload(t, young, []byte("young"))
-	f.clock.advance(testWindows.ResumeWindow + time.Hour)
+	f.clock.advance(testWindows.resume + time.Hour)
 	for _, name := range []string{tusOf(old), tusOf(old) + ".info"} {
 		f.setModTime(t, name, time.UnixMicro(testNow))
 	}

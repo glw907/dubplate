@@ -95,3 +95,18 @@ func TestAffected(t *testing.T) {
 		t.Errorf("Affected(no count) = %v, %v; want false and an error", ok, err)
 	}
 }
+
+// TestTimeFromMicros: a literal microsecond count is the UTC instant it
+// names, in the UTC location, whatever zone the runner holds.
+func TestTimeFromMicros(t *testing.T) {
+	// 2026-09-24T13:06:07.123456Z.
+	const us = 1790255167123456
+	got := TimeFromMicros(us)
+	want := time.Date(2026, 9, 24, 13, 6, 7, 123456000, time.UTC)
+	if !got.Equal(want) {
+		t.Errorf("TimeFromMicros(%d) = %v, want %v", us, got, want)
+	}
+	if got.Location() != time.UTC {
+		t.Errorf("TimeFromMicros(%d) is not in the time.UTC location (got %v)", us, got.Location())
+	}
+}

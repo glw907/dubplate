@@ -1,4 +1,4 @@
-package staging
+package volume
 
 import (
 	"fmt"
@@ -7,9 +7,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Read stats path and reports its device and mount. A failure is
+// Stat stats path and reports its device and mount. A failure is
 // carried in the result for [Check] to word, not returned.
-func Read(path string) Dir {
+func Stat(path string) Dir {
 	d := Dir{Path: path}
 
 	var st unix.Stat_t
@@ -30,15 +30,17 @@ func Read(path string) Dir {
 		d.Err = fmt.Errorf("resolve %s: %w", path, err)
 		return d
 	}
-	d.Resolved = resolved
-	d.Dev = uint64(st.Dev)
+	d.resolved = resolved
+	d.dev = uint64(st.Dev)
 
 	var stx unix.Statx_t
-	if err := unix.Statx(unix.AT_FDCWD, path, 0, unix.STATX_MNT_ID, &stx); err != nil {
-		d.StatxErr = fmt.Errorf("statx %s: %w", path, err)
-		return d
+	switch err := unix.Statx(unix.AT_FDCWD, path, 0, unix.STATX_MNT_ID, &stx); {
+	case err != nil:
+		d.mountErr = fmt.Errorf("statx %s: %w", path, err)
+	case stx.Mask&unix.STATX_MNT_ID == 0:
+		d.mountErr = fmt.Errorf("statx %s did not return STATX_MNT_ID (mask %#x)", path, stx.Mask)
+	default:
+		d.mountID = stx.Mnt_id
 	}
-	d.Mask = stx.Mask
-	d.MountID = stx.Mnt_id
 	return d
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	sqlite "modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // sqliteDriverName is the name modernc.org/sqlite registers with
@@ -21,19 +22,10 @@ const sqliteDriverName = "sqlite"
 // file (unless the journal_size_limit pragma is set)." 64 MiB.
 const journalSizeLimit = 64 * 1024 * 1024
 
-// sqliteBusyCode and sqliteReadOnlyCode are SQLite's primary result
-// codes for SQLITE_BUSY and SQLITE_READONLY. classifyErr masks a
-// *sqlite.Error's extended code against these, since the driver enables
-// extended result codes on every connection (newConn's
-// extendedResultCodes(true) call).
-const (
-	sqliteBusyCode     = 5
-	sqliteReadOnlyCode = 8
-)
-
-// ErrBusy wraps a failure after which SQLite's write lock stayed held
-// past the busy timeout.
-var ErrBusy = errors.New("store busy")
+// ErrWriteBusy wraps a failure after which SQLite's write lock stayed
+// held past the busy timeout. The store lock's own refusal is
+// [ErrLockBusy].
+var ErrWriteBusy = errors.New("store write lock busy")
 
 // errReadOnly wraps a write that reached a connection SQLite itself
 // refuses to write to.
@@ -53,12 +45,13 @@ type Handle struct {
 	// path is the database file, named in errors a caller reports.
 	path string
 
-	// version is the binary's highest migration. The write method
+	// version is the binary's highest migration. [Handle.Update]
 	// refuses a store whose user_version differs from it.
 	version int
 
 	// lock is the store lock a mode's open holds for the handle's
-	// life, or nil for a handle opened on a bare file.
+	// life, or nil for a handle that holds none, such as
+	// [RestoreSession.OpenRead]'s.
 	lock *storeLock
 
 	// busyTimeout is the busy timeout the handle opened with, which
@@ -67,30 +60,30 @@ type Handle struct {
 
 	// leaf names the paths of the leaf a mode's open found the store
 	// in: every lease, stage, and backup reference taken through the
-	// handle lives there. It is the zero leaf for a handle opened on a
-	// bare file.
+	// handle lives there.
 	leaf leaf
 }
 
-// openHandle opens dbPath's write pool (capped at one connection) and
-// read pool. busyTimeout is the caller's threshold: the store reads no
-// environment. Every per-connection setting rides the DSN, because
-// database/sql opens connections at will; nothing here issues a PRAGMA
-// statement after open.
-func openHandle(dbPath string, busyTimeout time.Duration) (*Handle, error) {
-	write, err := sql.Open(sqliteDriverName, writeDSN(dbPath, busyTimeout))
+// openHandle opens the write pool (capped at one connection) and read
+// pool of l's database, against the binary's version. busyTimeout is
+// the caller's threshold: the store reads no environment. Every
+// per-connection setting rides the DSN, because database/sql opens
+// connections at will; nothing here issues a PRAGMA statement after
+// open. The handle holds no store lock until its caller sets one.
+func openHandle(l leaf, version int, busyTimeout time.Duration) (*Handle, error) {
+	write, err := sql.Open(sqliteDriverName, writeDSN(l.dbPath, busyTimeout))
 	if err != nil {
 		return nil, fmt.Errorf("open write pool: %w", err)
 	}
 	write.SetMaxOpenConns(1)
 
-	read, err := sql.Open(sqliteDriverName, readDSN(dbPath, busyTimeout))
+	read, err := sql.Open(sqliteDriverName, readDSN(l.dbPath, busyTimeout))
 	if err != nil {
 		_ = write.Close()
 		return nil, fmt.Errorf("open read pool: %w", err)
 	}
 
-	return &Handle{write: write, read: read, path: dbPath, busyTimeout: busyTimeout}, nil
+	return &Handle{write: write, read: read, path: l.dbPath, version: version, busyTimeout: busyTimeout, leaf: l}, nil
 }
 
 // Close closes h's write and read pools, then releases the store lock,
@@ -131,6 +124,13 @@ func openMaintenanceConn(dbPath string, busyTimeout time.Duration) (*sql.DB, err
 	}
 	db.SetMaxOpenConns(1)
 	return db, nil
+}
+
+// openInspectConn opens dbPath through the inspect DSN for one read
+// that must leave the file as it found it: a classify, a copy's
+// verify, or inspect's facts. The caller closes it.
+func openInspectConn(dbPath string, busyTimeout time.Duration) (*sql.DB, error) {
+	return sql.Open(sqliteDriverName, inspectDSN(dbPath, busyTimeout))
 }
 
 // writeDSN builds the write pool's DSN: read-write, WAL, foreign keys
@@ -213,25 +213,29 @@ func journalSizeLimitParam() string {
 	return fmt.Sprintf("_pragma=journal_size_limit(%d)", journalSizeLimit)
 }
 
-// classifyErr wraps err in ErrBusy or errReadOnly when it carries a
-// *sqlite.Error whose primary code, masking the extended code every
-// connection reports (newConn's extendedResultCodes(true)), is
-// SQLITE_BUSY or SQLITE_READONLY. A caller then matches with errors.Is
-// regardless of which extended variant SQLite returned (a deferred
-// upgrade's SQLITE_BUSY_SNAPSHOT included). Any other error, including
-// one that carries no *sqlite.Error at all, passes through unchanged.
+// primaryCode returns the primary result code of the *sqlite.Error in
+// err's chain, or 0 (SQLITE_OK) when err carries none. It masks off the
+// extended code every connection reports (newConn's
+// extendedResultCodes(true) call), so a caller matches every extended
+// variant of a code, a deferred upgrade's SQLITE_BUSY_SNAPSHOT among
+// them.
+func primaryCode(err error) int {
+	se, ok := errors.AsType[*sqlite.Error](err)
+	if !ok {
+		return sqlite3.SQLITE_OK
+	}
+	return se.Code() & 0xff
+}
+
+// classifyErr wraps err in [ErrWriteBusy] or errReadOnly when its
+// primary code is SQLITE_BUSY or SQLITE_READONLY, so a caller matches
+// with errors.Is. Any other error, including one that carries no
+// *sqlite.Error at all, passes through unchanged.
 func classifyErr(err error) error {
-	if err == nil {
-		return nil
-	}
-	var se *sqlite.Error
-	if !errors.As(err, &se) {
-		return err
-	}
-	switch se.Code() & 0xff {
-	case sqliteBusyCode:
-		return fmt.Errorf("%w: %v", ErrBusy, err)
-	case sqliteReadOnlyCode:
+	switch primaryCode(err) {
+	case sqlite3.SQLITE_BUSY:
+		return fmt.Errorf("%w: %v", ErrWriteBusy, err)
+	case sqlite3.SQLITE_READONLY:
 		return fmt.Errorf("%w: %v", errReadOnly, err)
 	default:
 		return err

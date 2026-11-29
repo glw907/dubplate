@@ -121,11 +121,11 @@ func outcomeStatus(s config.Setting, o Outcome) string {
 // for an outcome the seed rule leaves unchanged.
 func changeNote(s config.Setting, o Outcome) string {
 	switch o.Change {
-	case Seed:
+	case ChangeSeed:
 		return fmt.Sprintf("env %s seeds at serve's next start", shown(s, o.Env))
-	case Reseed:
+	case ChangeReseed:
 		return fmt.Sprintf("env %s re-seeds at serve's next start", shown(s, o.Env))
-	case Remove:
+	case ChangeRemove:
 		return "returns to the default at serve's next start"
 	default:
 		return ""
@@ -166,7 +166,7 @@ func defaultStatus(environ []string, s config.Setting, storeNote, envNote string
 // traits renders the parenthesized traits doctor prints after a
 // setting's value: the value's source, s's apply mode, and the word
 // sensitive when s is [config.Sensitive].
-func traits(s config.Setting, source string) string {
+func traits(s config.Setting, source Source) string {
 	if s.Sensitivity == config.Sensitive {
 		return fmt.Sprintf("(source %s, %s, sensitive)", source, s.Apply)
 	}

@@ -17,19 +17,14 @@ import (
 // succeeded.
 type prune struct {
 	t      transport
-	remote Remote
+	remote remotePath
 	stamp  string
 	store  *store.Handle
 	start  time.Time
 
-	// snapshotKeep is how many remote snapshots this prune keeps in
-	// total, the run's own included; the caller's own [Job.SnapshotKeep],
-	// already validated structurally.
-	snapshotKeep int
-
-	// archiveRetention is how long an archive directory survives past
-	// its stamp; the caller's own [Job.ArchiveRetention], already
-	// validated structurally.
+	// snapshotKeep and archiveRetention are the run's
+	// [Policy.SnapshotKeep] and [Policy.ArchiveRetention].
+	snapshotKeep     int
 	archiveRetention time.Duration
 }
 
@@ -50,11 +45,11 @@ func (p prune) run(ctx context.Context, logger *slog.Logger) string {
 	}
 
 	var failed []string
-	if err := p.pruneSnapshots(ctx, entries); err != nil {
+	if err := p.snapshots(ctx, entries); err != nil {
 		logger.Warn("prune: remote snapshots", "err", err)
 		failed = append(failed, err.Error())
 	}
-	if err := p.pruneArchive(ctx); err != nil {
+	if err := p.archive(ctx); err != nil {
 		logger.Warn("prune: archive", "err", err)
 		failed = append(failed, err.Error())
 	}
@@ -96,10 +91,10 @@ func (p prune) checkSafety(entries []remoteEntry) (reason string, ok bool) {
 	return "", true
 }
 
-// pruneSnapshots deletes every remote snapshot beyond the run's own
+// snapshots deletes every remote snapshot beyond the run's own
 // and the othersKeep newest of the rest, p.snapshotKeep in total. A
 // name that does not parse as <stamp>.db is left alone.
-func (p prune) pruneSnapshots(ctx context.Context, entries []remoteEntry) error {
+func (p prune) snapshots(ctx context.Context, entries []remoteEntry) error {
 	var others []string
 	for _, e := range entries {
 		stamp, isStamp := e.snapshotStamp()
@@ -125,10 +120,10 @@ func (p prune) pruneSnapshots(ctx context.Context, entries []remoteEntry) error 
 	return errors.Join(errs...)
 }
 
-// pruneArchive purges every archive/<stamp>/ directory more than
+// archive purges every archive/<stamp>/ directory more than
 // p's own archiveRetention before the run's stamp. A name that does
 // not parse as a stamp is left alone.
-func (p prune) pruneArchive(ctx context.Context) error {
+func (p prune) archive(ctx context.Context) error {
 	entries, err := p.t.list(ctx, p.remote.join("archive"), true)
 	if err != nil {
 		return fmt.Errorf("list archive: %w", err)

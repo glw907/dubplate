@@ -123,7 +123,7 @@ func TestWalkZIPCountsCentralDirectoryHeaders(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, w, err := walkStaged(t, tt.zip, p, false)
+			_, w, err := walkStaged(t, tt.zip, p, UnitAlbum)
 			if tt.want == "" {
 				if err != nil {
 					t.Fatalf("walk: %v", err)

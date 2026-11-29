@@ -211,7 +211,7 @@ func TestRestoreVerb_LockHeld(t *testing.T) {
 	if code != exitTempFail {
 		t.Errorf("exit = %d, want %d; stderr:\n%s", code, exitTempFail, stderr)
 	}
-	if !strings.Contains(stderr, "store.lock: held by ") {
+	if !strings.Contains(stderr, "store.lock: acquired by pid") && !strings.Contains(stderr, "store.lock: held by another process") {
 		t.Errorf("stderr = %q, want it to name the lock's holder", stderr)
 	}
 	if _, err := os.Stat(filepath.Join(stateDir, "store", "restore-intent")); !errors.Is(err, fs.ErrNotExist) {

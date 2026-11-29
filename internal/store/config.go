@@ -2,46 +2,38 @@ package store
 
 import (
 	"errors"
-	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/glw907/dubplate/internal/config"
 )
 
-// busyTimeoutThreshold is DUBPLATE_STORE_BUSY_TIMEOUT: the
-// inspect mode's only production reader at this rung, doctor and
-// check, bounding how long a read waits on another process's write
-// lock inside SQLite. The 15s default is long enough to ride out a
-// snapshot or a migration holding the lock, short enough that a stuck
-// writer surfaces as a doctor failure rather than a hang.
+// busyTimeoutThreshold is DUBPLATE_STORE_BUSY_TIMEOUT, which bounds how
+// long any statement, in every open mode, waits inside SQLite on
+// another connection's lock. The 15s default is long enough to ride out
+// a snapshot or a migration holding the lock, short enough that a stuck
+// writer surfaces as a failure rather than a hang.
 var busyTimeoutThreshold = config.Threshold{
 	Key:         "DUBPLATE_STORE_BUSY_TIMEOUT",
 	Kind:        config.KindDuration,
 	Default:     "15s",
-	Doc:         "a Go duration string, for example 15s",
-	Description: "how long a read waits on another process's write lock",
+	Form:        "a Go duration string, for example 15s",
+	Description: "how long a statement waits on another connection's lock",
 	Sensitivity: config.NotSensitive,
 }
 
-// busyTimeoutFloorMS and busyTimeoutCeilingMS bound
-// DUBPLATE_STORE_BUSY_TIMEOUT in milliseconds, the unit SQLite's
-// _busy_timeout takes. The floor is 1ms: a positive duration under it
-// would truncate to zero, no busy wait at all. The ceiling is the
-// largest value a probe measured the driver's DSN parser
+// busyTimeoutFloor and busyTimeoutCeiling bound
+// DUBPLATE_STORE_BUSY_TIMEOUT. SQLite's _busy_timeout takes whole
+// milliseconds, so the floor is 1ms: a positive duration under it would
+// truncate to zero, no busy wait at all. The ceiling is the largest
+// value a probe measured the driver's DSN parser
 // (strconv.ParseInt(..., 10, 64) in sqlite.go) reading back unchanged;
-// values above it read back as 0.
+// values above it read back as 0. The parsed value is compared at
+// nanosecond precision, so 500us fails the floor even though it would
+// round to a whole millisecond.
 const (
-	busyTimeoutFloorMS   = 1
-	busyTimeoutCeilingMS = 2147483647
-)
-
-// busyTimeoutFloor and busyTimeoutCeiling are the same bound
-// as [time.Duration], compared against the threshold's parsed value at
-// nanosecond precision so a value like 500us fails the floor even
-// though it would round to a whole millisecond.
-var (
-	busyTimeoutFloor   = busyTimeoutFloorMS * time.Millisecond
-	busyTimeoutCeiling = busyTimeoutCeilingMS * time.Millisecond
+	busyTimeoutFloor   = time.Millisecond
+	busyTimeoutCeiling = 2147483647 * time.Millisecond
 )
 
 // migrationWaitThreshold is DUBPLATE_STORE_MIGRATION_WAIT: how
@@ -56,7 +48,7 @@ var migrationWaitThreshold = config.Threshold{
 	Key:         "DUBPLATE_STORE_MIGRATION_WAIT",
 	Kind:        config.KindDuration,
 	Default:     "5m",
-	Doc:         "a Go duration string, for example 5m",
+	Form:        "a Go duration string, for example 5m",
 	Description: "how long a start waits for the store lock before it gives up",
 	Sensitivity: config.NotSensitive,
 }
@@ -70,15 +62,14 @@ const (
 
 // LocalSnapshotKeepSetting is DUBPLATE_STORE_LOCAL_SNAPSHOT_KEEP:
 // how many local pre-migration snapshot copies OpenServe's own keep
-// bound retains. Its default of 3 is a working value the retired
-// package never set: a rollback needs the newest copy, and two older
-// copies cover a bad upgrade found a release late, each a full store
-// whose size doctor already shows. doctor is its first reader.
+// bound retains. Its default of 3 holds the newest copy a rollback
+// needs and two older copies for a bad upgrade found a release late,
+// each a full store whose size doctor shows.
 var LocalSnapshotKeepSetting = config.Setting{
 	Key:         "DUBPLATE_STORE_LOCAL_SNAPSHOT_KEEP",
 	Kind:        config.KindInt,
 	Default:     "3",
-	Doc:         "an integer count of local snapshot copies to keep, for example 3",
+	Form:        "an integer count of local snapshot copies to keep, for example 3",
 	Apply:       config.ApplyNextOperation,
 	Floor:       "1",
 	Ceiling:     "100",
@@ -86,60 +77,56 @@ var LocalSnapshotKeepSetting = config.Setting{
 	Sensitivity: config.NotSensitive,
 }
 
-// Register registers the store's own thresholds and
-// store-homed settings against reg. newProductionRegistry calls it
-// after jobs.Register.
+// Register registers the store's own thresholds and store-homed
+// settings against reg.
 func Register(reg *config.Registry) {
 	reg.AddThreshold(busyTimeoutThreshold)
 	reg.AddThreshold(migrationWaitThreshold)
 	reg.AddSetting(LocalSnapshotKeepSetting)
 }
 
-// ErrOutOfRange marks a threshold that parsed but fell outside its
+// errOutOfRange marks a threshold that parsed but fell outside its
 // range, as opposed to one that did not parse at all.
-var ErrOutOfRange = errors.New("out of range")
+var errOutOfRange = errors.New("out of range")
 
 // rangeError is an out-of-range refusal whose message is its own
-// sentence and whose Unwrap is [ErrOutOfRange].
+// sentence and whose Unwrap is [errOutOfRange].
 type rangeError string
 
 func (e rangeError) Error() string { return string(e) }
 
-func (e rangeError) Unwrap() error { return ErrOutOfRange }
+func (e rangeError) Unwrap() error { return errOutOfRange }
 
-// BusyTimeout resolves DUBPLATE_STORE_BUSY_TIMEOUT from environ
-// and checks it against its range. A value that parses outside the
-// range is refused wrapping ErrOutOfRange and naming the key and the
-// bound it crossed; a value that fails to parse is returned as
-// config.ParseDuration reports it, a failure doctor's own threshold
-// row already names.
+// BusyTimeout resolves DUBPLATE_STORE_BUSY_TIMEOUT from environ and
+// checks it against its range, naming a bound in milliseconds, the unit
+// SQLite takes. A value that fails to parse is returned as
+// [config.Threshold.Duration] reports it, a failure doctor's own
+// threshold row already names.
 func BusyTimeout(environ []string) (time.Duration, error) {
-	d, err := config.ParseDuration(environ, busyTimeoutThreshold)
-	if err != nil {
-		return 0, err
-	}
-	switch {
-	case d < busyTimeoutFloor:
-		return 0, rangeError(fmt.Sprintf("%s must be at least %dms", busyTimeoutThreshold.Key, busyTimeoutFloorMS))
-	case d > busyTimeoutCeiling:
-		return 0, rangeError(fmt.Sprintf("%s must be at most %dms", busyTimeoutThreshold.Key, busyTimeoutCeilingMS))
-	}
-	return d, nil
+	return boundedDuration(environ, busyTimeoutThreshold, busyTimeoutFloor, busyTimeoutCeiling, func(d time.Duration) string {
+		return strconv.FormatInt(d.Milliseconds(), 10) + "ms"
+	})
 }
 
-// MigrationWait resolves DUBPLATE_STORE_MIGRATION_WAIT from
-// environ and checks it against its range, naming the key on every
-// refusal.
+// MigrationWait resolves DUBPLATE_STORE_MIGRATION_WAIT from environ and
+// checks it against its range.
 func MigrationWait(environ []string) (time.Duration, error) {
-	d, err := config.ParseDuration(environ, migrationWaitThreshold)
+	return boundedDuration(environ, migrationWaitThreshold, migrationWaitFloor, migrationWaitCeiling, time.Duration.String)
+}
+
+// boundedDuration parses th from environ and refuses a value outside
+// floor and ceiling with a [rangeError] that names th's key and the
+// bound it crossed, rendered by show.
+func boundedDuration(environ []string, th config.Threshold, floor, ceiling time.Duration, show func(time.Duration) string) (time.Duration, error) {
+	d, err := th.Duration(environ)
 	if err != nil {
 		return 0, err
 	}
 	switch {
-	case d < migrationWaitFloor:
-		return 0, fmt.Errorf("%s must be at least %s", migrationWaitThreshold.Key, migrationWaitFloor)
-	case d > migrationWaitCeiling:
-		return 0, fmt.Errorf("%s must be at most %s", migrationWaitThreshold.Key, migrationWaitCeiling)
+	case d < floor:
+		return 0, rangeError(th.Key + " must be at least " + show(floor))
+	case d > ceiling:
+		return 0, rangeError(th.Key + " must be at most " + show(ceiling))
 	}
 	return d, nil
 }

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/ops"
@@ -21,20 +22,19 @@ import (
 // testBusy is every test store's busy timeout.
 const testBusy = 5 * time.Second
 
-// defaultJobRetention is R-6c11's default for DUBPLATE_JOB_RETENTION
-// and DUBPLATE_BACKUP_ARCHIVE_RETENTION, 2160h (90 days), the retired
-// package constants' own value carried unchanged.
+// defaultJobRetention is the registry default for
+// DUBPLATE_JOB_RETENTION and DUBPLATE_BACKUP_ARCHIVE_RETENTION, 2160h
+// (90 days).
 const defaultJobRetention = 2160 * time.Hour
 
-// defaultRetention, defaultGuardFraction, defaultSnapshotKeep, and
-// defaultArchiveRetention are the reader functions [newRunner] and
-// [newRunnerFor] fill in for a caller that does not set its own, each
-// returning R-6c11's default literally: DUBPLATE_BACKUP_GUARD_FRACTION
-// at 0.5, DUBPLATE_BACKUP_SNAPSHOT_KEEP at 14.
-func defaultRetention(context.Context) (time.Duration, error)        { return defaultJobRetention, nil }
-func defaultGuardFraction(context.Context) (float64, error)          { return 0.5, nil }
-func defaultSnapshotKeep(context.Context) (int, error)               { return 14, nil }
-func defaultArchiveRetention(context.Context) (time.Duration, error) { return defaultJobRetention, nil }
+// defaultRetention and defaultPolicy are the readers a test fills in
+// when it does not set its own, each returning the registry default
+// literally: DUBPLATE_BACKUP_GUARD_FRACTION at 0.5,
+// DUBPLATE_BACKUP_SNAPSHOT_KEEP at 14, and both retentions at 2160h.
+func defaultRetention(context.Context) (time.Duration, error) { return defaultJobRetention, nil }
+func defaultPolicy(context.Context) (backup.Policy, error) {
+	return backup.Policy{GuardFraction: 0.5, SnapshotKeep: 14, ArchiveRetention: defaultJobRetention}, nil
+}
 
 // testActor is the actor every test start names.
 var testActor = identity.LocalActor("tester")
@@ -114,39 +114,32 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
-// A bodyRunner is a [Runner] made by [New] whose StartBackup runs body
-// as the backup job, in place of the three backup value reads and the
-// real [backup.Job]. Everything else is the runner's own.
-type bodyRunner struct {
-	*Runner
-	body body
-}
-
-// StartBackup starts a backup job that runs the runner's body.
-func (r *bodyRunner) StartBackup(ctx context.Context, actor identity.Actor) (id.ID, error) {
-	return r.startBackup(ctx, actor, func(context.Context) (binder, error) {
-		return func(*store.KindLease, id.ID) body { return r.body }, nil
-	})
-}
-
-// newRunner is [New] with b as every backup job's body. cfg's Retention
-// reader is kept when set; otherwise it defaults to the default
-// retention, since every start reads it.
-func newRunner(ctx context.Context, cfg Config, b body) (*bodyRunner, error) {
+// newRunner is [New] with b as every backup job's body, in place of
+// the policy read and the real [backup.Job]. Everything else is the
+// runner's own. cfg's Retention and Backup.Policy readers are kept
+// when set; otherwise each defaults to its default reader, since New
+// requires both.
+func newRunner(ctx context.Context, cfg Config, b body) (*Runner, error) {
 	if cfg.Retention == nil {
 		cfg.Retention = defaultRetention
+	}
+	if cfg.Backup.Policy == nil {
+		cfg.Backup.Policy = defaultPolicy
 	}
 	r, err := New(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
-	return &bodyRunner{Runner: r, body: b}, nil
+	r.bindBackup = func(context.Context) (binder, error) {
+		return func(*store.KindLease, id.ID) body { return b }, nil
+	}
+	return r, nil
 }
 
 // newRunnerFor opens a runner over h with backup on and body as the
 // backup body, logging to logs when it is non-nil, and closes it at
 // cleanup.
-func newRunnerFor(t *testing.T, h *store.Handle, logs *syncBuffer, b body) *bodyRunner {
+func newRunnerFor(t *testing.T, h *store.Handle, logs *syncBuffer, b body) *Runner {
 	t.Helper()
 	var logger *slog.Logger
 	if logs != nil {

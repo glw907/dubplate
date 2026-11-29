@@ -15,7 +15,7 @@ var bindAddrsThreshold = config.Threshold{
 	Key:         "DUBPLATE_SERVE_BIND_ADDRS",
 	Kind:        config.KindString,
 	Default:     "127.0.0.1",
-	Doc:         "a comma-separated list of bind addresses, for example 127.0.0.1,::1",
+	Form:        "a comma-separated list of bind addresses, for example 127.0.0.1,::1",
 	Description: "the addresses the server listens on, comma-separated",
 	Sensitivity: config.Sensitive,
 }
@@ -24,7 +24,7 @@ var portThreshold = config.Threshold{
 	Key:         "DUBPLATE_SERVE_PORT",
 	Kind:        config.KindInt,
 	Default:     "8080",
-	Doc:         "an integer TCP port from 1024 through 65535",
+	Form:        "an integer TCP port from 1024 through 65535",
 	Description: "the TCP port the server listens on",
 	Sensitivity: config.Sensitive,
 }
@@ -41,7 +41,7 @@ const (
 // [portCeiling], so doctor and every verb refuse an out-of-range port
 // before serve binds. Every refusal is a [config.KeyError].
 func ValidatePort(environ []string) error {
-	port, err := config.ParseInt(environ, portThreshold)
+	port, err := portThreshold.Int(environ)
 	if err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ var prefixThreshold = config.Threshold{
 	Key:         "DUBPLATE_SERVE_PREFIX",
 	Kind:        config.KindString,
 	Default:     "/dubplate",
-	Doc:         "a single path segment beginning with a separator, for example /dubplate",
+	Form:        "a single path segment beginning with a separator, for example /dubplate",
 	Description: "the single path segment every page lives under",
 	Sensitivity: config.Sensitive,
 }
@@ -74,7 +74,7 @@ func Register(reg *config.Registry) {
 // ParsePrefix reads DUBPLATE_SERVE_PREFIX against environ and returns
 // the [Prefix] it names, for a caller that needs the prefix alone.
 func ParsePrefix(environ []string) (Prefix, error) {
-	value, err := config.ParseString(environ, prefixThreshold)
+	value, err := prefixThreshold.Text(environ)
 	if err != nil {
 		return Prefix{}, err
 	}
@@ -98,7 +98,7 @@ func ParseConfig(environ []string) (Config, error) {
 		return Config{}, err
 	}
 
-	bindRaw, err := config.ParseString(environ, bindAddrsThreshold)
+	bindRaw, err := bindAddrsThreshold.Text(environ)
 	if err != nil {
 		return Config{}, err
 	}
@@ -107,7 +107,7 @@ func ParseConfig(environ []string) (Config, error) {
 		return Config{}, err
 	}
 
-	port, err := config.ParseInt(environ, portThreshold)
+	port, err := portThreshold.Int(environ)
 	if err != nil {
 		return Config{}, err
 	}

@@ -117,7 +117,7 @@ func (s fetchStandin) cancelOnStart(t *testing.T, cancel context.CancelFunc) {
 // rcloneRemote configures a local-backend rclone remote named
 // fetchtest over a fresh directory and returns rclone's path, the
 // remote over that directory, and the directory.
-func rcloneRemote(t *testing.T) (string, Remote, string) {
+func rcloneRemote(t *testing.T) (string, remotePath, string) {
 	t.Helper()
 	bin, err := exec.LookPath("rclone")
 	if err != nil {
@@ -130,7 +130,7 @@ func rcloneRemote(t *testing.T) (string, Remote, string) {
 	t.Setenv("RCLONE_CONFIG", conf)
 	t.Setenv("RCLONE_CONFIG_FETCHTEST_TYPE", "local")
 	dir := t.TempDir()
-	remote, err := ParseRemote("fetchtest:" + dir)
+	remote, err := parseRemote("fetchtest:" + dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +292,7 @@ func TestResolve_RealRemote(t *testing.T) {
 	tests := []struct {
 		name     string
 		bin      string
-		remote   Remote
+		remote   remotePath
 		want     string
 		older    bool
 		wantSnap snapshot
@@ -309,7 +309,7 @@ func TestResolve_RealRemote(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			src := source{t: transport{bin: cmp.Or(tt.bin, bin)}, remote: remote}
-			if tt.remote != (Remote{}) {
+			if tt.remote != (remotePath{}) {
 				src.remote = tt.remote
 			}
 			got, err := src.resolve(context.Background(), tt.want, tt.older)
@@ -339,7 +339,7 @@ func TestResolve_RealRemote(t *testing.T) {
 // snapshots/ (lsjson exits 3) and records no run but that one.
 func TestResolve_AbsentStampRunsNoCopyto(t *testing.T) {
 	bin, s := useFetchStandin(t, "lsjson=3", "")
-	remote, err := ParseRemote("name:dir")
+	remote, err := parseRemote("name:dir")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +360,7 @@ func TestResolve_EmptyPathRemote(t *testing.T) {
 	bin, _, dir := rcloneRemote(t)
 	seedRemoteSnapshots(t, dir, "x", []string{stampOld, stampNew})
 	t.Chdir(dir)
-	remote, err := ParseRemote("fetchtest:")
+	remote, err := parseRemote("fetchtest:")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -505,7 +505,7 @@ func TestFetch_FailureRemovesStage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			bin, s := useFetchStandin(t, tt.exit, tt.sleep)
 			sess := openSession(t)
-			remote, err := ParseRemote("name:dir")
+			remote, err := parseRemote("name:dir")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -555,7 +555,7 @@ func TestFetch_FailureRemovesStage(t *testing.T) {
 func TestFetch_SyncFailureRemovesStage(t *testing.T) {
 	bin, _ := useFetchStandin(t, "", "")
 	sess := openSession(t)
-	remote, err := ParseRemote("name:dir")
+	remote, err := parseRemote("name:dir")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -632,7 +632,7 @@ func TestLibrarySize_RealRemote(t *testing.T) {
 // reads each, or when no reference names one; otherwise a line naming
 // both.
 func TestRemoteWarning(t *testing.T) {
-	configured, err := ParseRemote("b2:family/backups")
+	configured, err := parseRemote("b2:family/backups")
 	if err != nil {
 		t.Fatal(err)
 	}

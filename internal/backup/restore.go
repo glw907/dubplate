@@ -1,40 +1,31 @@
 package backup
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
-	"math"
-	"os"
-	"os/exec"
 	"path/filepath"
-	"slices"
-	"strconv"
-	"syscall"
 	"time"
 
-	"github.com/glw907/dubplate/internal/fsys"
 	"github.com/glw907/dubplate/internal/store"
 )
 
 // The points in a restore at which stepHook runs, each after the step
 // it names.
 const (
-	stepOpened        = "open"      // the lock taken and the snapshot chosen
-	stepStaged        = "stage"     // the incoming store staged and verified
-	stepQuiesced      = "quiesce"   // the current store settled
-	stepRecorded      = "record"    // the restore-intent record written
-	stepSetAside      = "swap-out"  // the current store set aside
-	stepSwapped       = "swap"      // the incoming store in db/, every rename synced
-	stepReferenced    = "reference" // the backup reference rewritten
-	stepLibraryOwed   = "library"   // the record owing the library copy
-	stepCopied        = "copy"      // the library copied
-	stepReconcileOwed = "reconcile" // the record owing the report, or owing serve
-	stepReported      = "report"    // the report written
+	stepOpened        = "opened"         // the lock taken and the snapshot chosen
+	stepStaged        = "staged"         // the incoming store staged and verified
+	stepQuiesced      = "quiesced"       // the current store settled
+	stepRecorded      = "recorded"       // the restore-intent record written
+	stepSetAside      = "set-aside"      // the current store set aside
+	stepSwapped       = "swapped"        // the incoming store in db/, every rename synced
+	stepReferenced    = "referenced"     // the backup reference rewritten
+	stepLibraryOwed   = "library-owed"   // the record owing the library copy
+	stepCopied        = "copied"         // the library copied
+	stepReconcileOwed = "reconcile-owed" // the record owing the report, or owing serve
+	stepReported      = "reported"       // the report written
 )
 
 // stepHook runs after each step of a restore, given the step's name. It
@@ -52,8 +43,9 @@ type RestoreConfig struct {
 	// BusyTimeout bounds how long a statement waits on a SQLite lock.
 	BusyTimeout time.Duration
 
-	// Now stamps a new restore; a resume keeps its record's stamp.
-	Now time.Time
+	// Now returns the current time, which stamps a new restore; a
+	// resume keeps its record's stamp. It must not be nil.
+	Now func() time.Time
 
 	// Snapshot is the stamp of the snapshot to fetch from Remote, or
 	// "latest" for the newest one there.
@@ -75,7 +67,7 @@ type RestoreConfig struct {
 	// combines with Resume.
 	DiscardCurrent bool
 
-	// Remote is the backup remote, as [ParseRemote] reads it, that a
+	// Remote is the backup remote, name:path as rclone reads it, that a
 	// Snapshot restore reads.
 	Remote string
 
@@ -101,9 +93,9 @@ type RestoreConfig struct {
 	Logger *slog.Logger
 }
 
-// check refuses a combination of sources and flags a restore cannot
+// validate refuses a combination of sources and flags a restore cannot
 // run.
-func (c RestoreConfig) check() error {
+func (c RestoreConfig) validate() error {
 	n := 0
 	for _, set := range []bool{c.Snapshot != "", c.FromFile != "", c.Resume} {
 		if set {
@@ -149,12 +141,12 @@ func (c RestoreConfig) check() error {
 // A canceled ctx stops the restore at the step it reached, and no
 // state is recorded after the cancel.
 func Restore(ctx context.Context, cfg RestoreConfig) (err error) {
-	if err := cfg.check(); err != nil {
+	if err := cfg.validate(); err != nil {
 		return err
 	}
-	var remote Remote
+	var remote remotePath
 	if cfg.Snapshot != "" {
-		if remote, err = ParseRemote(cfg.Remote); err != nil {
+		if remote, err = parseRemote(cfg.Remote); err != nil {
 			return fmt.Errorf("restore: %w", err)
 		}
 	}
@@ -167,7 +159,7 @@ func Restore(ctx context.Context, cfg RestoreConfig) (err error) {
 
 	sess, err := store.OpenRestore(cfg.StateDir, store.RestoreOptions{
 		BusyTimeout: cfg.BusyTimeout,
-		Now:         cfg.Now,
+		Now:         cfg.Now(),
 		Resume:      cfg.Resume,
 		FromFile:    cfg.FromFile,
 		Logger:      cfg.Logger,
@@ -208,22 +200,22 @@ type restorer struct {
 	root string
 }
 
-// transport returns a transport whose rclone inherits the session's
+// rclone returns a transport whose rclone inherits the session's
 // exclusive store lock, so a transfer that outlives the restore keeps
 // every other writer out until it exits.
-func (r restorer) transport() (transport, error) {
-	bin, err := exec.LookPath("rclone")
+func (r restorer) rclone() (transport, error) {
+	t, err := newTransport(r.sess.DupFiles)
 	if err != nil {
-		return transport{}, fmt.Errorf("restore: rclone is not on PATH: %w", err)
+		return transport{}, fmt.Errorf("restore: %w", err)
 	}
-	return transport{bin: bin, inherit: r.sess.DupFiles}, nil
+	return t, nil
 }
 
 // stage chooses the snapshot, checks the remote library against root
 // when one is owed, fetches the snapshot or copies the local file into
 // staging/, and verifies the stage. It returns the source the record
 // will name.
-func (r restorer) stage(ctx context.Context, cfg RestoreConfig, remote Remote, root string) (store.RestoreIntent, error) {
+func (r restorer) stage(ctx context.Context, cfg RestoreConfig, remote remotePath, root string) (store.RestoreIntent, error) {
 	var in store.RestoreIntent
 	if cfg.Snapshot == "" {
 		stepHook(stepOpened)
@@ -236,7 +228,7 @@ func (r restorer) stage(ctx context.Context, cfg RestoreConfig, remote Remote, r
 		}
 		in.File = abs
 	} else {
-		t, err := r.transport()
+		t, err := r.rclone()
 		if err != nil {
 			return in, err
 		}
@@ -249,7 +241,7 @@ func (r restorer) stage(ctx context.Context, cfg RestoreConfig, remote Remote, r
 			return in, err
 		}
 		if cfg.Library {
-			if err := src.checkLibrary(ctx, root, r.out); err != nil {
+			if err := src.checkRemoteLibrary(ctx, root, r.out); err != nil {
 				return in, err
 			}
 		}
@@ -268,7 +260,7 @@ func (r restorer) stage(ctx context.Context, cfg RestoreConfig, remote Remote, r
 
 // warnRemote prints a warning when the remote a restore reads is not
 // the one the leaf's backup reference names.
-func (r restorer) warnRemote(remote Remote) error {
+func (r restorer) warnRemote(remote remotePath) error {
 	referenced, err := r.sess.BackupRemote()
 	if err != nil {
 		return err
@@ -300,11 +292,11 @@ func (r restorer) record(ctx context.Context, discard bool, in store.RestoreInte
 func (r restorer) resume(ctx context.Context) error {
 	in := r.sess.Intent()
 	switch r.sess.Owed() {
-	case store.StepSwap:
+	case store.RestoreStepSwap:
 		return r.swap(ctx, in)
-	case store.StepLibrary:
+	case store.RestoreStepLibrary:
 		return r.library(ctx, in)
-	case store.StepReconcile:
+	case store.RestoreStepReconcile:
 		return r.advance(ctx, in)
 	default:
 		return errors.New("restore --resume: the restored store is older than this binary: start serve to finish the restore")
@@ -351,10 +343,10 @@ func (r restorer) advance(ctx context.Context, in store.RestoreIntent) error {
 		return err
 	}
 	switch step {
-	case store.StepLibrary:
+	case store.RestoreStepLibrary:
 		stepHook(stepLibraryOwed)
 		return r.library(ctx, in)
-	case store.StepServe:
+	case store.RestoreStepServe:
 		stepHook(stepReconcileOwed)
 		if err := r.sayKept(); err != nil {
 			return err
@@ -373,7 +365,7 @@ func (r restorer) advance(ctx context.Context, in store.RestoreIntent) error {
 // the root itself. A resumed copy moves each local file it replaces
 // into the displaced directory, with or without --into-nonempty.
 func (r restorer) library(ctx context.Context, in store.RestoreIntent) error {
-	remote, err := ParseRemote(in.Remote)
+	remote, err := parseRemote(in.Remote)
 	if err != nil {
 		return fmt.Errorf("restore the library: %w", err)
 	}
@@ -384,7 +376,7 @@ func (r restorer) library(ctx context.Context, in store.RestoreIntent) error {
 	if root != in.LibraryRoot {
 		return fmt.Errorf("restore the library: the recorded library root %s now resolves to %s", in.LibraryRoot, root)
 	}
-	t, err := r.transport()
+	t, err := r.rclone()
 	if err != nil {
 		return err
 	}
@@ -409,10 +401,7 @@ func (r restorer) library(ctx context.Context, in store.RestoreIntent) error {
 		args = append(args, "--backup-dir", displaced)
 	}
 	if err := t.run(ctx, nil, args...); err != nil {
-		if f, ok := errors.AsType[*failure](err); ok {
-			err = fmt.Errorf("%s: %w", f.code, err)
-		}
-		return fmt.Errorf("restore the library into %s: %w", root, err)
+		return fmt.Errorf("restore the library into %s: %w", root, codeErr(err))
 	}
 	if displaced != "" {
 		if err := removeIfEmpty(displaced); err != nil {
@@ -421,176 +410,6 @@ func (r restorer) library(ctx context.Context, in store.RestoreIntent) error {
 	}
 	stepHook(stepCopied)
 	return r.advance(ctx, in)
-}
-
-// displacedPath is where a restore stamped stamp moves each local file
-// under root that its library copy replaces: a sibling of root, since
-// rclone refuses a backup directory inside the copy's destination.
-func displacedPath(root, stamp string) string {
-	return root + ".restore-displaced-" + stamp
-}
-
-// checkRoot checks the resolved library root before any rclone run. It
-// refuses a root that holds anything but a lost+found directory, which
-// a freshly made ext file system holds, unless intoNonempty is set;
-// with it, it refuses a root holding a symlink, as [refuseSymlinks]
-// does, and a displaced path that already exists, which a restore
-// never merges into.
-func checkRoot(root, displaced string, intoNonempty bool) error {
-	des, err := os.ReadDir(root)
-	if err != nil {
-		return fmt.Errorf("restore the library: %w", err)
-	}
-	des = slices.DeleteFunc(des, func(de fs.DirEntry) bool { return de.Name() == "lost+found" && de.IsDir() })
-	if !intoNonempty {
-		if len(des) > 0 {
-			return fmt.Errorf("restore the library: library root %s is not empty: restore into it with --into-nonempty", root)
-		}
-		return nil
-	}
-	if err := refuseSymlinks(root); err != nil {
-		return err
-	}
-	switch _, err := os.Lstat(displaced); {
-	case err == nil:
-		return fmt.Errorf("restore the library: %s already exists: move it away before a restore with --into-nonempty", displaced)
-	case !errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("restore the library: %w", err)
-	}
-	return nil
-}
-
-// refuseSymlinks refuses root when a symlink sits anywhere under it,
-// naming the first the walk meets. rclone v1.74.3 lists a symlinked
-// directory as absent, so a copy writes the remote's file through the
-// link and never moves the local one into the backup directory, and it
-// replaces a symlinked file with a regular one. Either way a local file
-// is lost with nothing displaced to name it.
-//
-// The walk passes over root's lost+found, which a fresh ext file system
-// makes owned by root at mode 0700 and [checkRoot] allows. It refuses
-// any other directory it cannot read, naming it, since a link inside
-// could go unseen: rclone's copy leaves such a directory unread when
-// the remote holds no directory of that name, and fails on it when the
-// remote does.
-func refuseSymlinks(root string) error {
-	lostFound := filepath.Join(root, "lost+found")
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if errors.Is(err, fs.ErrPermission) {
-			return fmt.Errorf("%s cannot be read, so the restore cannot check it for symlinks: make it readable by the user the restore runs as, or move it out of the library root", quotePath(p))
-		}
-		if err != nil {
-			return err
-		}
-		if p == lostFound && d.IsDir() {
-			return fs.SkipDir
-		}
-		if d.Type()&fs.ModeSymlink != 0 {
-			return fmt.Errorf("%s is a symlink: a library copy writes through a symlink without displacing the local file; replace the link with what it names, or remove it", quotePath(p))
-		}
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("restore the library: %w", err)
-	}
-	return nil
-}
-
-// checkLibrary checks the remote library and the library root before
-// the fetch. It refuses a remote with no library/, and a library root
-// whose file system lacks room for the remote tree's bytes, a floor
-// since a backend may report no size for a file. It prints the root,
-// whether it is a mount point, and the free space it read, since an
-// unmounted mount point is an empty directory no check can tell from a
-// root on its parent's file system.
-func (s source) checkLibrary(ctx context.Context, root string, out io.Writer) error {
-	dirs, err := s.t.list(ctx, s.remote.join(""), true)
-	if err != nil {
-		return err
-	}
-	if !slices.ContainsFunc(dirs, func(e remoteEntry) bool { return e.IsDir && e.Name == "library" }) {
-		return fmt.Errorf("restore the library: the remote holds no %s", s.remote.join("library"))
-	}
-	size, err := s.librarySize(ctx)
-	if err != nil {
-		return err
-	}
-	free, err := fsys.FreeBytes(root)
-	if err != nil {
-		return fmt.Errorf("restore the library: %w", err)
-	}
-	mount, err := fsys.MountPoint(root)
-	if err != nil {
-		return fmt.Errorf("restore the library: %w", err)
-	}
-	kind := "not a mount point"
-	if mount {
-		kind = "a mount point"
-	}
-	if _, err := fmt.Fprintf(out, "library root %s is %s: %d bytes free; the remote's library/ holds at least %d bytes in %d files, %d of them without a size\n",
-		root, kind, free, size.Bytes, size.Count, size.Sizeless); err != nil {
-		return fmt.Errorf("restore: write output: %w", err)
-	}
-	if free < uint64(max(size.Bytes, 0)) {
-		return fmt.Errorf("restore the library: free space on %s: %d bytes free, need %d", root, free, size.Bytes)
-	}
-	return nil
-}
-
-// makeDisplaced creates the displaced directory at mode 0700, since
-// rclone would create a missing one at 0755 under umask 022. A first
-// run refuses a directory that exists; a resume accepts the one its
-// interrupted run created, after [checkDisplaced] passes it.
-func (r restorer) makeDisplaced(p string) error {
-	err := os.Mkdir(p, 0o700)
-	if r.resumed && errors.Is(err, fs.ErrExist) {
-		return checkDisplaced(p, os.Getuid())
-	}
-	if err != nil {
-		return fmt.Errorf("restore the library: create the displaced directory: %w", err)
-	}
-	return nil
-}
-
-// checkDisplaced refuses p unless it is a directory, not a symlink,
-// owned by uid at mode 0700, as [restorer.makeDisplaced] creates it.
-func checkDisplaced(p string, uid int) error {
-	info, err := os.Lstat(p)
-	if err != nil {
-		return fmt.Errorf("restore the library: %w", err)
-	}
-	var found string
-	st, ok := info.Sys().(*syscall.Stat_t)
-	switch {
-	case info.Mode()&fs.ModeSymlink != 0:
-		found = "a symlink"
-	case !info.IsDir():
-		found = "not a directory"
-	case !ok || int(st.Uid) != uid:
-		found = "not owned by uid " + strconv.Itoa(uid)
-	case info.Mode().Perm() != 0o700:
-		found = fmt.Sprintf("at mode %#o", info.Mode().Perm())
-	default:
-		return nil
-	}
-	return fmt.Errorf("restore the library: displaced directory %s is %s: want a directory at mode 0700 owned by uid %d", p, found, uid)
-}
-
-// removeIfEmpty removes the displaced directory p when the copy moved
-// nothing into it. One that holds anything is kept, whichever run
-// moved the files, and never removed recursively.
-func removeIfEmpty(p string) error {
-	des, err := os.ReadDir(p)
-	if err != nil {
-		return fmt.Errorf("restore the library: read the displaced directory: %w", err)
-	}
-	if len(des) > 0 {
-		return nil
-	}
-	if err := os.Remove(p); err != nil {
-		return fmt.Errorf("restore the library: remove the empty displaced directory: %w", err)
-	}
-	return nil
 }
 
 // report reconciles the restored catalog against the library root,
@@ -603,7 +422,7 @@ func (r restorer) report(ctx context.Context, in store.RestoreIntent) error {
 	if err != nil {
 		return err
 	}
-	path, err := r.sess.WriteReport(append([]byte(head), rep.render(math.MaxInt)...))
+	path, err := r.sess.WriteReport(fullReport(head, rep))
 	if err != nil {
 		return err
 	}
@@ -629,52 +448,6 @@ func (r restorer) reconcileReport(ctx context.Context, in store.RestoreIntent) (
 	}
 	defer func() { err = errors.Join(err, h.Close()) }()
 	return reportOf(ctx, h, r.sess.Stamp(), in, r.root)
-}
-
-// reportOf reconciles h against the library root in names, or fallback
-// when in names none, and returns the report head with the
-// reconciliation. A restore's own report and the report a serve writes
-// when it finishes a restore are both built here, so they cannot differ.
-func reportOf(ctx context.Context, h *store.Handle, stamp string, in store.RestoreIntent, fallback string) (string, *report, error) {
-	root := cmp.Or(in.LibraryRoot, fallback)
-	rep, err := reconcile(ctx, h, root)
-	if err != nil {
-		return "", nil, err
-	}
-	var displaced string
-	if in.LibraryRoot != "" {
-		if displaced, err = displacedLine(displacedPath(root, stamp)); err != nil {
-			return "", nil, err
-		}
-	}
-	return reportHead(stamp, in, displaced), rep, nil
-}
-
-// reportHead is the head every restore's report carries: the stamp, the
-// source, and displaced, the displaced-files line or "".
-func reportHead(stamp string, in store.RestoreIntent, displaced string) string {
-	return "restore " + stamp + "\nsource: " + sourceLine(in) + "\n" + displaced
-}
-
-// sourceLine names the source in names.
-func sourceLine(in store.RestoreIntent) string {
-	if in.Snapshot != "" {
-		return "snapshot " + in.Snapshot + " on " + in.Remote
-	}
-	return "file " + in.File
-}
-
-// displacedLine names the displaced directory p and how many files it
-// holds, or is "" when the copy displaced nothing and p is gone.
-func displacedLine(p string) (string, error) {
-	if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
-		return "", nil
-	}
-	n, err := countFiles(p)
-	if err != nil {
-		return "", fmt.Errorf("restore: count the displaced files: %w", err)
-	}
-	return fmt.Sprintf("displaced local files: %s holds %d\n", p, n), nil
 }
 
 // sayKept tells the operator where the pre-restore copy is, when the

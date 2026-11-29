@@ -6,13 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/glw907/dubplate/internal/atomicfile"
@@ -20,6 +20,21 @@ import (
 
 // dbSuffix ends the name of a store file kept outside db/.
 const dbSuffix = ".db"
+
+// preCreate makes an empty file at path at mode 0600, whatever the
+// process umask, and refuses without touching an existing file. It is
+// the only way a database or snapshot file comes to exist: no DSN can
+// create one.
+func preCreate(path string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("pre-create %s: %w", path, err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("pre-create %s: close: %w", path, err)
+	}
+	return nil
+}
 
 // preMigratePrefix and dbSuffix frame a pre-migration copy's name
 // around its version.
@@ -65,21 +80,11 @@ func takeSnapshot(ctx context.Context, l leaf, busyTimeout time.Duration, name s
 	if err := checkFreeSpace(ctx, db, l.stagingDir); err != nil {
 		return err
 	}
-	if err := preCreate(staged); err != nil {
-		return err
-	}
-	if err := copyInto(ctx, db, staged, busyTimeout, want); err != nil {
-		if rmErr := os.Remove(staged); rmErr != nil {
-			err = errors.Join(err, fmt.Errorf("remove %s: %w", staged, rmErr))
-		}
+	if err := stageCopy(ctx, db, staged, busyTimeout, want); err != nil {
 		return err
 	}
 	if err := os.Rename(staged, final); err != nil {
-		err = fmt.Errorf("rename %s into %s: %w", staged, l.snapshotsDir, err)
-		if rmErr := os.Remove(staged); rmErr != nil {
-			err = errors.Join(err, fmt.Errorf("remove %s: %w", staged, rmErr))
-		}
-		return err
+		return removeStage(staged, fmt.Errorf("rename %s into %s: %w", staged, l.snapshotsDir, err))
 	}
 	if err := syncDir(l.snapshotsDir); err != nil {
 		return err
@@ -87,11 +92,47 @@ func takeSnapshot(ctx context.Context, l leaf, busyTimeout time.Duration, name s
 
 	// A checkpoint that a reader blocks reports busy rather than
 	// failing; it only bounds the WAL, so busy is not a refusal.
-	var busy, walFrames, checkpointed int
-	if err := db.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &walFrames, &checkpointed); err != nil {
-		return fmt.Errorf("checkpoint: %w", classifyErr(err))
+	_, _, _, err = checkpointTruncate(ctx, db)
+	return err
+}
+
+// stageCopy pre-creates staged and writes db's verified copy into it.
+// It leaves an existing staged untouched, and removes the staged file
+// it created when the copy fails.
+func stageCopy(ctx context.Context, db *sql.DB, staged string, busyTimeout time.Duration, want int) error {
+	if err := preCreate(staged); err != nil {
+		return err
+	}
+	if err := copyInto(ctx, db, staged, busyTimeout, want); err != nil {
+		return removeStage(staged, err)
 	}
 	return nil
+}
+
+// removeStage removes staged after err stopped the copy, and returns
+// err joined with any failure of the removal.
+func removeStage(staged string, err error) error {
+	if rmErr := os.Remove(staged); rmErr != nil {
+		return errors.Join(err, fmt.Errorf("remove %s: %w", staged, rmErr))
+	}
+	return err
+}
+
+// rowQuerier is the single-row query that *sql.DB and *sql.Conn share.
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// checkpointTruncate runs PRAGMA wal_checkpoint(TRUNCATE) on q. busy
+// reports a reader that kept the checkpoint from finishing, which is
+// a result, not an error; frames and done are the WAL's frame count
+// and the frames checkpointed.
+func checkpointTruncate(ctx context.Context, q rowQuerier) (busy bool, frames, done int, err error) {
+	var blocked int
+	if err := q.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&blocked, &frames, &done); err != nil {
+		return false, 0, 0, fmt.Errorf("checkpoint: %w", classifyErr(err))
+	}
+	return blocked != 0, frames, done, nil
 }
 
 // copyInto writes db's store into the empty file staged and verifies
@@ -123,7 +164,7 @@ const (
 // inspect DSN: the copy is a rollback-journal database, and a writing
 // DSN would convert it to WAL and leave -wal and -shm files beside it.
 func verifyCopy(ctx context.Context, path string, busyTimeout time.Duration, want int) (err error) {
-	db, err := sql.Open(sqliteDriverName, inspectDSN(path, busyTimeout))
+	db, err := openInspectConn(path, busyTimeout)
 	if err != nil {
 		return fmt.Errorf("verify %s: %w", path, err)
 	}
@@ -167,9 +208,9 @@ func verifyOpen(ctx context.Context, db *sql.DB, path string, want int, rule ver
 	case rule == versionExact && version != want:
 		return 0, fmt.Errorf("verify %s: copy at version %d, want %d", path, version, want)
 	case rule == versionAtMost && version > want:
-		return 0, fmt.Errorf("verify %s: copy at version %d is newer than this binary's version %d", path, version, want)
+		return 0, fmt.Errorf("verify %s: %s", path, newerThanBinary("copy", version, want))
 	case version < 0:
-		return 0, fmt.Errorf("verify %s: user_version %d is below any version a migration sets", path, version)
+		return 0, fmt.Errorf("verify %s: %s", path, belowAnyVersion(int64(version)))
 	}
 	if marker != storeMarker {
 		return 0, fmt.Errorf("verify %s: application_id %#x, want the store marker %#x", path, marker, storeMarker)
@@ -191,11 +232,10 @@ func checkFreeSpace(ctx context.Context, db *sql.DB, dir string) error {
 // requireFree refuses unless the filesystem holding dir has need bytes
 // available to an unprivileged user.
 func requireFree(dir string, need uint64) error {
-	var st syscall.Statfs_t
-	if err := statfsFunc(dir, &st); err != nil {
-		return fmt.Errorf("statfs %s: %w", dir, err)
+	free, err := freeBytes(dir)
+	if err != nil {
+		return err
 	}
-	free := st.Bavail * uint64(st.Frsize)
 	if free < need {
 		return fmt.Errorf("free space on %s: %d bytes free, need %d", dir, free, need)
 	}
@@ -298,6 +338,47 @@ func parsePreMigrateName(name string) (int, bool) {
 	return v, true
 }
 
+// preRestorePrefix frames the name of a copy taken before a restore.
+const preRestorePrefix = "pre-restore-"
+
+// isCopy reports whether name is a pre-migration or pre-restore copy's.
+func isCopy(name string) bool {
+	_, migrated := parsePreMigrateName(name)
+	return migrated || strings.HasPrefix(name, preRestorePrefix) && strings.HasSuffix(name, dbSuffix)
+}
+
+// newestCopy returns the name of the most recently modified
+// pre-migration copy, pre-restore copy, or backup reference in dir, or
+// "" when dir holds none or does not exist.
+func newestCopy(dir string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", refusal(StateRefused, "read %s: %w", dir, err)
+	}
+	var (
+		newest string
+		at     time.Time
+	)
+	for _, e := range entries {
+		name := e.Name()
+		_, ref := parseBackupRefName(name)
+		if !e.Type().IsRegular() || !isCopy(name) && !ref {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			return "", refusal(StateRefused, "stat %s: %w", filepath.Join(dir, name), err)
+		}
+		if newest == "" || info.ModTime().After(at) {
+			newest, at = name, info.ModTime()
+		}
+	}
+	return newest, nil
+}
+
 // backupPrefix begins the name of a backup copy's stage in staging/
 // and of the backup reference in snapshots/; backupRefSuffix ends the
 // reference's.
@@ -337,13 +418,10 @@ func (h *Handle) BackupCopy(ctx context.Context, logger *slog.Logger, instance s
 // any failure after it created it, the maintenance connection's close
 // included.
 func (h *Handle) backupCopy(ctx context.Context, logger *slog.Logger, staged string) (err error) {
-	created := false
+	copied := false
 	defer func() {
-		if err == nil || !created {
-			return
-		}
-		if rmErr := os.Remove(staged); rmErr != nil {
-			err = errors.Join(err, fmt.Errorf("remove %s: %w", staged, rmErr))
+		if err != nil && copied {
+			err = removeStage(staged, err)
 		}
 	}()
 
@@ -356,13 +434,10 @@ func (h *Handle) backupCopy(ctx context.Context, logger *slog.Logger, staged str
 	if err := checkFreeSpace(ctx, db, h.leaf.stagingDir); err != nil {
 		return err
 	}
-	if err := preCreate(staged); err != nil {
+	if err := stageCopy(ctx, db, staged, h.busyTimeout, h.version); err != nil {
 		return err
 	}
-	created = true
-	if err := copyInto(ctx, db, staged, h.busyTimeout, h.version); err != nil {
-		return err
-	}
+	copied = true
 	return checkpointNoWait(ctx, db, logger, h.path)
 }
 
@@ -383,11 +458,11 @@ func checkpointNoWait(ctx context.Context, db *sql.DB, logger *slog.Logger, path
 	if _, err := conn.ExecContext(ctx, "PRAGMA busy_timeout = 0"); err != nil {
 		return fmt.Errorf("checkpoint: busy timeout off: %w", classifyErr(err))
 	}
-	var busy, walFrames, checkpointed int
-	if err := conn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &walFrames, &checkpointed); err != nil {
-		return fmt.Errorf("checkpoint: %w", classifyErr(err))
+	busy, walFrames, checkpointed, err := checkpointTruncate(ctx, conn)
+	if err != nil {
+		return err
 	}
-	if busy != 0 {
+	if busy {
 		logger.Warn("store checkpoint blocked by a reader; the WAL stays until a later checkpoint",
 			"store", path, "wal_frames", walFrames, "checkpointed", checkpointed)
 	}

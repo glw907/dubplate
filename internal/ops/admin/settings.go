@@ -3,7 +3,6 @@ package admin
 import (
 	"context"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/glw907/dubplate/internal/config"
@@ -59,50 +58,26 @@ func (s *Service) ListSettings(ctx context.Context, _ identity.Actor, _ ops.List
 		entry := ops.SettingEntry{
 			Key: setting.Key, Home: ops.HomeStore, Description: setting.Description,
 			Apply: wireApply(setting.Apply), Sensitivity: wireSensitivity(setting.Sensitivity),
-			Value: &setting.Default, Source: new(settings.SourceDefault),
+			Value: &setting.Default, Source: new(string(settings.SourceDefault)),
 		}
 		outcome := eval.Outcomes[i]
 		if row := outcome.Stored; row != nil {
-			entry.Value, entry.Source = &row.Value, &row.Source
+			entry.Value, entry.Source = &row.Value, new(string(row.Source))
 			if row.SeedValue != "" {
 				entry.SeedValue = &row.SeedValue
 			}
 		}
 		if outcome.EnvSet {
-			entry.Value, entry.Source = &outcome.Env, new(settings.SourceEnvironment)
+			entry.Value, entry.Source = &outcome.Env, new(string(settings.SourceEnvironment))
 		}
 		entries = append(entries, entry)
 	}
 
-	// seen holds each environment key already listed: two identity
-	// sources may declare the same key, while the registry admits every
-	// other key to one list once.
-	seen := make(map[string]bool)
-	addEnvKey := func(key, description string, sensitivity config.Sensitivity) {
-		if seen[key] {
-			return
-		}
-		seen[key] = true
+	for k := range reg.EnvKeys() {
 		entries = append(entries, ops.SettingEntry{
-			Key: key, Home: ops.HomeEnvironment, Description: description,
-			Apply: wireApply(config.ApplyRestart), Sensitivity: wireSensitivity(sensitivity),
+			Key: k.Key, Home: ops.HomeEnvironment, Description: k.Description,
+			Apply: wireApply(config.ApplyRestart), Sensitivity: wireSensitivity(k.Sensitivity),
 		})
-	}
-	for _, row := range reg.OwnedWall() {
-		addEnvKey(row.Key, row.Description, row.Sensitivity)
-	}
-	for _, src := range reg.IdentitySources() {
-		for _, k := range slices.Concat(src.Required, src.Optional) {
-			addEnvKey(k.Key, k.Description, k.Sensitivity)
-		}
-	}
-	for _, class := range reg.IntegrationClasses() {
-		for _, k := range slices.Concat([]config.KeyDecl{class.Flag}, class.Required) {
-			addEnvKey(k.Key, k.Description, k.Sensitivity)
-		}
-	}
-	for _, th := range reg.Thresholds() {
-		addEnvKey(th.Key, th.Description, th.Sensitivity)
 	}
 	return ops.ListSettingsResponse{Settings: entries}, nil
 }
@@ -116,7 +91,7 @@ func (s *Service) SetSetting(ctx context.Context, actor identity.Actor, req ops.
 	if err != nil {
 		return ops.SetSettingResponse{}, err
 	}
-	return ops.SetSettingResponse{Key: req.Key, Apply: wireApply(res.Apply), Source: res.Source}, nil
+	return ops.SetSettingResponse{Key: req.Key, Apply: wireApply(res.Apply), Source: string(res.Source)}, nil
 }
 
 // ResetSetting removes the admin's value for a store-homed key. A
@@ -128,7 +103,7 @@ func (s *Service) ResetSetting(ctx context.Context, actor identity.Actor, req op
 	if err != nil {
 		return ops.ResetSettingResponse{}, err
 	}
-	return ops.ResetSettingResponse{Key: req.Key, Apply: wireApply(res.Apply), Source: res.Source}, nil
+	return ops.ResetSettingResponse{Key: req.Key, Apply: wireApply(res.Apply), Source: string(res.Source)}, nil
 }
 
 // writeSetting runs one settings write for actor on key: the gate when

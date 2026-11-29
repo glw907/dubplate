@@ -73,7 +73,7 @@ func clientIPStatus(cfg *config.Config) (status string, failed bool) {
 // reads over netlink, which a unit's RestrictAddressFamilies can deny,
 // so an error fails the row and names that setting.
 func bindAddrsStatus(environ []string, ifaceAddrs []net.Addr, ifaceErr error) (status string, failed bool) {
-	raw, err := config.ParseString(environ, bindAddrsThreshold)
+	raw, err := bindAddrsThreshold.Text(environ)
 	if err != nil {
 		return "invalid: " + foldRefusal(err), true
 	}

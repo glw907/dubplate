@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 )
 
 // QueryAll runs query on h's read pool and returns what scan makes of
@@ -33,4 +34,10 @@ func Affected(res sql.Result) (bool, error) {
 		return false, fmt.Errorf("count changed rows: %w", err)
 	}
 	return n > 0, nil
+}
+
+// TimeFromMicros returns the UTC instant a timestamp column stores as
+// us microseconds since the Unix epoch.
+func TimeFromMicros(us int64) time.Time {
+	return time.UnixMicro(us).UTC()
 }

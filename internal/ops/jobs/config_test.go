@@ -11,16 +11,16 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// TestJobRetention holds the reader runBackup builds for the job
+// TestRetentionFrom holds the reader runBackup builds for the job
 // runner: with no stored row it returns the registry default, and once
 // an env_seed row exists it returns that row's value, which sits above
 // the 24h floor.
-func TestJobRetention(t *testing.T) {
+func TestRetentionFrom(t *testing.T) {
 	_, h := newStore(t)
 
 	reg := config.NewRegistry()
 	Register(reg)
-	retention := JobRetention(settings.NewAccessor(h, reg))
+	retention := RetentionFrom(settings.NewAccessor(h, reg))
 
 	got, err := retention(t.Context())
 	if err != nil || got != 2160*time.Hour {
@@ -57,8 +57,8 @@ VALUES (?, ?, 'env_seed', ?, 'fixture', 1)`, key, value, value)
 // TestBackupConfigFrom proves the assembler fills each field of the
 // backup configuration from its own source: the flag and the remote
 // from the loaded wall, the library root from its wall row, and the
-// three readers from the store, each returning a stored non-default
-// value so a reader wired to the wrong key shows.
+// policy from the store, each of its values a stored non-default one
+// so a value read from the wrong key shows.
 func TestBackupConfigFrom(t *testing.T) {
 	_, h := newStore(t)
 	reg := config.NewRegistry()
@@ -90,13 +90,8 @@ func TestBackupConfigFrom(t *testing.T) {
 	if got.LibraryRoot != "/srv/music/library" {
 		t.Errorf("LibraryRoot = %q, want %q", got.LibraryRoot, "/srv/music/library")
 	}
-	if v, err := got.GuardFraction(t.Context()); err != nil || v != 0.9 {
-		t.Errorf("GuardFraction = %v, %v, want 0.9", v, err)
-	}
-	if v, err := got.SnapshotKeep(t.Context()); err != nil || v != 3 {
-		t.Errorf("SnapshotKeep = %v, %v, want 3", v, err)
-	}
-	if v, err := got.ArchiveRetention(t.Context()); err != nil || v != 168*time.Hour {
-		t.Errorf("ArchiveRetention = %v, %v, want 168h0m0s", v, err)
+	want := backup.Policy{GuardFraction: 0.9, SnapshotKeep: 3, ArchiveRetention: 168 * time.Hour}
+	if p, err := got.Policy(t.Context()); err != nil || p != want {
+		t.Errorf("Policy = %+v, %v, want %+v", p, err, want)
 	}
 }

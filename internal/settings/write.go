@@ -22,21 +22,9 @@ var (
 	// that does not parse or leaves its bounds, or a write that makes a
 	// key or a correlated rule refuse where it did not before.
 	ErrInvalidValue = errors.New("value refused")
-	// ErrEnvironmentSets reports a write against a key the serving
+	// ErrSetByEnvironment reports a write against a key the serving
 	// environment sets.
-	ErrEnvironmentSets = errors.New("the serving environment sets the key")
-)
-
-// The sources a [Result] names as in force.
-const (
-	// SourceAdmin is a value an administrator set.
-	SourceAdmin = sourceAdmin
-	// SourceEnvSeed is a value the seed rule wrote from the environment.
-	SourceEnvSeed = sourceEnvSeed
-	// SourceEnvironment is the serving environment's own value.
-	SourceEnvironment = "environment"
-	// SourceDefault is the registry default, no row being stored.
-	SourceDefault = "default"
+	ErrSetByEnvironment = errors.New("the serving environment sets the key")
 )
 
 // A Guard runs inside a write's transaction, before anything is read
@@ -51,9 +39,8 @@ type Result struct {
 	// Written reports whether the store changed. A write that finds its
 	// answer already in force changes nothing and leaves it false.
 	Written bool
-	// Source is where the value in force now comes from: one of the
-	// Source constants.
-	Source string
+	// Source is where the value in force now comes from.
+	Source Source
 	// Value is the value in force now, in string form.
 	Value string
 	// Previous is the value that was in force before a write that
@@ -66,8 +53,8 @@ type Result struct {
 	Sensitive bool
 }
 
-// A change is the one row edit a write decides on.
-type change struct {
+// An edit is the one row change a write decides on.
+type edit struct {
 	kind string
 	old  *Row // the stored row, or nil
 	next *Row // the row after, or nil to delete it
@@ -100,10 +87,10 @@ func Set(ctx context.Context, h *store.Handle, reg *config.Registry, environ []s
 		return Result{}, fmt.Errorf("%w: %w", ErrInvalidValue, err)
 	}
 	res := Result{Source: SourceAdmin, Value: value}
-	err = write(ctx, h, reg, environ, by, guard, key, now, func(stored *Row) (*change, error) {
+	err = write(ctx, h, reg, environ, by, guard, key, now, func(stored *Row) (*edit, error) {
 		if envValue, set := config.Lookup(environ, key); set {
 			if !equal(s.Kind, envValue, value) {
-				return nil, fmt.Errorf("%w: %s", ErrEnvironmentSets, key)
+				return nil, fmt.Errorf("%w: %s", ErrSetByEnvironment, key)
 			}
 			res.Source, res.Value = SourceEnvironment, envValue
 			return nil, nil
@@ -113,7 +100,7 @@ func Set(ctx context.Context, h *store.Handle, reg *config.Registry, environ []s
 			seed, previous = stored.SeedValue, stored.Value
 		}
 		res.Written, res.Previous = true, previous
-		return &change{"set", stored, &Row{Key: key, Value: value, Source: sourceAdmin, SeedValue: seed}}, nil
+		return &edit{auditSet, stored, &Row{Key: key, Value: value, Source: SourceAdmin, SeedValue: seed}}, nil
 	})
 	if err != nil {
 		return Result{}, err
@@ -127,7 +114,7 @@ func Set(ctx context.Context, h *store.Handle, reg *config.Registry, environ []s
 // or an env_seed row it writes nothing and answers with the source in
 // force. Over an admin row for a key the serving environment sets, a
 // reset from any channel but the command line is refused with
-// [ErrEnvironmentSets], since the key would read its default until the
+// [ErrSetByEnvironment], since the key would read its default until the
 // next start seeded the environment's value again. The command line
 // deletes the row: an operator holding the process is the one who can
 // clear a row the environment contradicts.
@@ -139,21 +126,21 @@ func Reset(ctx context.Context, h *store.Handle, reg *config.Registry, environ [
 		return Result{}, err
 	}
 	res := Result{Source: SourceDefault, Value: s.Default}
-	err = write(ctx, h, reg, environ, by, guard, key, now, func(stored *Row) (*change, error) {
+	err = write(ctx, h, reg, environ, by, guard, key, now, func(stored *Row) (*edit, error) {
 		switch {
 		case stored == nil:
 			return nil, nil
-		case stored.Source == sourceEnvSeed:
+		case stored.Source == SourceEnvSeed:
 			res.Source, res.Value = SourceEnvSeed, stored.Value
 			return nil, nil
-		case stored.Source != sourceAdmin:
-			return nil, fmt.Errorf("%s: stored row has unknown source %q", key, stored.Source)
+		case stored.Source != SourceAdmin:
+			return nil, unknownSource(key, stored.Source)
 		}
 		if _, set := config.Lookup(environ, key); set && by.Channel() != identity.ChannelCommandLine {
-			return nil, fmt.Errorf("%w: %s", ErrEnvironmentSets, key)
+			return nil, fmt.Errorf("%w: %s", ErrSetByEnvironment, key)
 		}
 		res.Written, res.Previous = true, stored.Value
-		return &change{"reset", stored, nil}, nil
+		return &edit{auditReset, stored, nil}, nil
 	})
 	if err != nil {
 		return Result{}, err
@@ -164,11 +151,11 @@ func Reset(ctx context.Context, h *store.Handle, reg *config.Registry, environ [
 // lookup returns the registered setting named key, or an error
 // wrapping [ErrNotSetting].
 func lookup(reg *config.Registry, key string) (config.Setting, error) {
-	i := slices.IndexFunc(reg.Settings(), func(s config.Setting) bool { return s.Key == key })
-	if i < 0 {
+	s, ok := reg.Setting(key)
+	if !ok {
 		return config.Setting{}, fmt.Errorf("%w: %s", ErrNotSetting, key)
 	}
-	return reg.Settings()[i], nil
+	return s, nil
 }
 
 // describe completes res with s's apply mode and sensitivity.
@@ -182,7 +169,7 @@ func describe(res Result, s config.Setting) Result {
 // before-and-after evaluation, then the row edit, its audit row, and
 // the generation bump. decide returns nil for a write that changes
 // nothing.
-func write(ctx context.Context, h *store.Handle, reg *config.Registry, environ []string, by identity.Actor, guard Guard, key string, now time.Time, decide func(stored *Row) (*change, error)) error {
+func write(ctx context.Context, h *store.Handle, reg *config.Registry, environ []string, by identity.Actor, guard Guard, key string, now time.Time, decide func(stored *Row) (*edit, error)) error {
 	return h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if guard != nil {
 			if err := guard(ctx, tx); err != nil {
@@ -201,20 +188,20 @@ func write(ctx context.Context, h *store.Handle, reg *config.Registry, environ [
 		if err != nil || c == nil {
 			return err
 		}
-		if err := refuseNewRefusals(reg, environ, rows, key, c.next); err != nil {
+		if err := checkNoNewRefusals(reg, environ, rows, key, c.next); err != nil {
 			return err
 		}
-		return commit(ctx, tx, by, key, now, c)
+		return writeEdit(ctx, tx, by, key, now, c)
 	})
 }
 
-// refuseNewRefusals evaluates the seed rule over rows and over rows
+// checkNoNewRefusals evaluates the seed rule over rows and over rows
 // with key's row replaced by next (removed when next is nil), and
 // returns an error wrapping [ErrInvalidValue] for each key the second
 // evaluation refuses and the first did not. It compares each key's
 // own [Outcome].Err: [Evaluation].Err joins every key's refusal, so a
 // store that already refuses one key would refuse every write.
-func refuseNewRefusals(reg *config.Registry, environ []string, rows []Row, key string, next *Row) error {
+func checkNoNewRefusals(reg *config.Registry, environ []string, rows []Row, key string, next *Row) error {
 	after := slices.DeleteFunc(slices.Clone(rows), func(r Row) bool { return r.Key == key })
 	if next != nil {
 		after = append(after, *next)
@@ -235,9 +222,9 @@ func refuseNewRefusals(reg *config.Registry, environ []string, rows []Row, key s
 	return fmt.Errorf("%w: %w", ErrInvalidValue, errors.Join(refusals...))
 }
 
-// commit writes c's row edit, its audit row, and the generation bump
+// writeEdit writes c's row edit, its audit row, and the generation bump
 // through tx.
-func commit(ctx context.Context, tx *store.Tx, by identity.Actor, key string, now time.Time, c *change) error {
+func writeEdit(ctx context.Context, tx *store.Tx, by identity.Actor, key string, now time.Time, c *edit) error {
 	at := now.UnixMicro()
 	// oldValue and newValue stay nil, stored as NULL, for a set over no
 	// row and a reset to none.
@@ -247,7 +234,7 @@ func commit(ctx context.Context, tx *store.Tx, by identity.Actor, key string, no
 	}
 	var err error
 	if c.next == nil {
-		_, err = tx.Exec(ctx, `DELETE FROM settings WHERE key = ? AND source = 'admin'`, key)
+		_, err = tx.Exec(ctx, `DELETE FROM settings WHERE key = ? AND source = ?`, key, SourceAdmin)
 	} else {
 		newValue = c.next.Value
 		var seed any
@@ -255,15 +242,15 @@ func commit(ctx context.Context, tx *store.Tx, by identity.Actor, key string, no
 			seed = c.next.SeedValue
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO settings (key, value, source, seed_value, actor, updated_at)
-			VALUES (?, ?, 'admin', ?, ?, ?)
+			VALUES (?, ?, ?, ?, ?, ?)
 			ON CONFLICT (key) DO UPDATE SET value = excluded.value, source = excluded.source,
 				seed_value = excluded.seed_value, actor = excluded.actor, updated_at = excluded.updated_at`,
-			key, c.next.Value, seed, by.String(), at)
+			key, c.next.Value, SourceAdmin, seed, by.String(), at)
 	}
 	if err != nil {
 		return fmt.Errorf("%s: write %s: %w", key, c.kind, err)
 	}
-	if err := insertAudit(ctx, tx, at, c.kind, by.String(), by.Channel().String(), key, oldValue, newValue); err != nil {
+	if err := insertAudit(ctx, tx, at, c.kind, authorOf(by), key, oldValue, newValue); err != nil {
 		return fmt.Errorf("%s: audit %s: %w", key, c.kind, err)
 	}
 	return bumpGeneration(ctx, tx)

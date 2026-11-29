@@ -2,13 +2,12 @@ package jobs
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
-	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/ops"
@@ -33,29 +32,6 @@ type body func(ctx context.Context, progress func(phase string) error) (final st
 // and has minted its record id.
 type binder func(kl *store.KindLease, jobID id.ID) body
 
-// backupJob returns a binder that makes the backup kind's body, run
-// under the caller's kind lease, from the three backup values
-// [Runner.backupBind] already read: fraction is DUBPLATE_BACKUP_GUARD_FRACTION's
-// value, keep is DUBPLATE_BACKUP_SNAPSHOT_KEEP's, and archiveRetention
-// is DUBPLATE_BACKUP_ARCHIVE_RETENTION's.
-func (r *Runner) backupJob(fraction float64, keep int, archiveRetention time.Duration) binder {
-	return func(kl *store.KindLease, jobID id.ID) body {
-		return backup.Job{
-			Store:            r.store,
-			Lease:            kl,
-			Instance:         r.lease.Instance(),
-			RunID:            jobID.String(),
-			Remote:           r.backup.Remote,
-			LibraryRoot:      r.backup.LibraryRoot,
-			GuardFraction:    fraction,
-			SnapshotKeep:     keep,
-			ArchiveRetention: archiveRetention,
-			Logger:           r.logger,
-			Now:              r.now,
-		}.Run
-	}
-}
-
 // coded is implemented by a body error that names its own failure
 // code. Any other error is recorded as [jobErrorCode].
 type coded interface {
@@ -78,27 +54,25 @@ func storeContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), writeWait)
 }
 
-// newJob returns a job running b under a fresh record id, not yet
-// recorded. Its context carries ctx's values but never its
-// cancellation, since the job outlives the call that starts it.
-func newJob(ctx context.Context, b body) *job {
+// newJob returns a job under a fresh record id, not yet recorded, for
+// the caller to give its body. Its context carries ctx's values but
+// never its cancellation, since the job outlives the call that starts
+// it.
+func newJob(ctx context.Context) *job {
 	jctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	return &job{id: id.New(), body: b, ctx: jctx, cancel: cancel}
+	return &job{id: id.New(), ctx: jctx, cancel: cancel}
 }
 
 // insert records j as a queued job of kind owned by this runner's
 // instance lease, then deletes every finished record past retention but
-// the newest succeeded record of each kind, in one write. retention is
-// DUBPLATE_JOB_RETENTION's value in force, read by the caller before
-// this call.
+// the newest succeeded record of each kind, in one write.
 func (r *Runner) insert(ctx context.Context, actor identity.Actor, kind string, retention time.Duration, j *job) error {
-	ctx, cancel := context.WithTimeout(ctx, writeWait)
+	ctx, cancel := writeContext(ctx)
 	defer cancel()
-	id := j.id
 	at := r.now().UnixMicro()
-	err := r.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+	return r.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO jobs (id, kind, at, state, owner_instance, actor, updated_at)
-VALUES (?, ?, ?, 'queued', ?, ?, ?)`, id, kind, at, r.lease.Instance(), actor.String(), at); err != nil {
+VALUES (?, ?, ?, 'queued', ?, ?, ?)`, j.id, kind, at, r.lease.Instance(), actor.String(), at); err != nil {
 			return fmt.Errorf("insert job: %w", err)
 		}
 		cutoff := at - retention.Microseconds()
@@ -110,7 +84,6 @@ WHERE state IN ('succeeded', 'failed', 'canceled', 'interrupted')
 		}
 		return nil
 	})
-	return err
 }
 
 // run moves j from queued to running, runs its body, and records how
@@ -143,31 +116,37 @@ func (r *Runner) run(j *job) {
 // whether it did. A record in any other state is left alone and
 // logged: a cancel landed before the job ran.
 func (r *Runner) markRunning(j *job) (bool, error) {
-	ctx, cancel := storeContext(j.ctx)
-	defer cancel()
-	var (
-		ran   bool
-		state string
-	)
-	err := r.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
-		t := r.now().UnixMicro()
-		res, err := tx.Exec(ctx, `UPDATE jobs SET state = 'running', started_at = ?, updated_at = ?
-WHERE id = ? AND state = 'queued'`, t, t, j.id)
-		if err != nil {
-			return fmt.Errorf("mark job running: %w", err)
-		}
-		if ran, err = store.Affected(res); err != nil || ran {
-			return err
-		}
-		return tx.QueryRow(ctx, "SELECT state FROM jobs WHERE id = ?", j.id).Scan(&state)
-	})
+	ran, state, err := r.transition(j, `UPDATE jobs SET started_at = ?, updated_at = ?, state = 'running'
+WHERE id = ? AND state = 'queued'`)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("mark job running: %w", err)
 	}
 	if !ran {
 		r.logger.Info("job ended before it ran", "job", j.id, "state", state)
 	}
 	return ran, nil
+}
+
+// transition runs query, an UPDATE of j's record guarded by the state
+// it moves from, in one write, and reports whether it moved the
+// record. When it did not, state is the state the record holds.
+// query's first two placeholders take the write's time, its last j's
+// id, and args fill those between.
+func (r *Runner) transition(j *job, query string, args ...any) (moved bool, state string, err error) {
+	ctx, cancel := storeContext(j.ctx)
+	defer cancel()
+	err = r.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		t := r.now().UnixMicro()
+		res, err := tx.Exec(ctx, query, slices.Concat([]any{t, t}, args, []any{j.id})...)
+		if err != nil {
+			return err
+		}
+		if moved, err = store.Affected(res); err != nil || moved {
+			return err
+		}
+		return tx.QueryRow(ctx, "SELECT state FROM jobs WHERE id = ?", j.id).Scan(&state)
+	})
+	return moved, state, err
 }
 
 // An outcome is how a job's body ended, as its terminal write records
@@ -200,27 +179,11 @@ func outcomeOf(ctx context.Context, final string, err error) outcome {
 // no longer running, finished by recovery or a queued cancel, is left
 // alone and the refusal logged.
 func (r *Runner) finish(j *job, o outcome) error {
-	ctx, cancel := storeContext(j.ctx)
-	defer cancel()
-	var (
-		done  bool
-		state string
-	)
-	err := r.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
-		t := r.now().UnixMicro()
-		res, err := tx.Exec(ctx, `UPDATE jobs SET state = ?, finished_at = ?, updated_at = ?,
+	done, state, err := r.transition(j, `UPDATE jobs SET finished_at = ?, updated_at = ?, state = ?,
 	progress = coalesce(nullif(?, ''), progress), failure_code = nullif(?, ''), failure_message = nullif(?, '')
-WHERE id = ? AND state = 'running'`, string(o.state), t, t, o.progress, o.code, o.message, j.id)
-		if err != nil {
-			return fmt.Errorf("record job %s: %w", o.state, err)
-		}
-		if done, err = store.Affected(res); err != nil || done {
-			return err
-		}
-		return tx.QueryRow(ctx, "SELECT state FROM jobs WHERE id = ?", j.id).Scan(&state)
-	})
+WHERE id = ? AND state = 'running'`, string(o.state), o.progress, o.code, o.message)
 	if err != nil {
-		return err
+		return fmt.Errorf("record job %s: %w", o.state, err)
 	}
 	if !done {
 		r.logger.Warn("job end refused: record already finished", "job", j.id, "want", string(o.state), "state", state)
@@ -278,85 +241,4 @@ func (r *Runner) pollCancel(j *job, stop <-chan struct{}) {
 			return
 		}
 	}
-}
-
-// requestCancel records a cancel of jobID's job: canceled outright when
-// queued, cancel_requested when running, and nothing when finished.
-func (r *Runner) requestCancel(ctx context.Context, jobID id.ID) error {
-	ctx, cancel := context.WithTimeout(ctx, writeWait)
-	defer cancel()
-	return r.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
-		var state string
-		err := tx.QueryRow(ctx, "SELECT state FROM jobs WHERE id = ?", jobID).Scan(&state)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ops.NewError(ops.CodeNotFound, fmt.Sprintf("job %s", jobID))
-		}
-		if err != nil {
-			return fmt.Errorf("read job %s: %w", jobID, err)
-		}
-		t := r.now().UnixMicro()
-		switch ops.JobState(state) {
-		case ops.JobQueued:
-			_, err = tx.Exec(ctx, `UPDATE jobs SET state = 'canceled', cancel_requested = 1, finished_at = ?, updated_at = ?
-WHERE id = ? AND state = 'queued'`, t, t, jobID)
-		case ops.JobRunning:
-			_, err = tx.Exec(ctx, `UPDATE jobs SET cancel_requested = 1, updated_at = ?
-WHERE id = ? AND state = 'running'`, t, jobID)
-		}
-		if err != nil {
-			return fmt.Errorf("cancel job %s: %w", jobID, err)
-		}
-		return nil
-	})
-}
-
-// status reads jobID's record. A record live under this runner's
-// instance that no job of its runs is stranded: its job ended without
-// the write that would have finished it, and the held instance lease
-// keeps every other process's recovery off it. status recovers such a
-// record before it answers, so a caller polling for a terminal state
-// gets one, and fails when that recovery's write fails.
-func (r *Runner) status(ctx context.Context, jobID id.ID) (ops.JobStatus, error) {
-	st, owner, err := r.readStatus(ctx, jobID)
-	if err != nil || st.State.Terminal() || owner != r.lease.Instance() || r.tracked(jobID) {
-		return st, err
-	}
-	if err := r.recoverJobs(ctx); err != nil {
-		return ops.JobStatus{}, fmt.Errorf("read job %s: %w", jobID, err)
-	}
-	st, _, err = r.readStatus(ctx, jobID)
-	return st, err
-}
-
-// readStatus reads jobID's record and the instance that owns it.
-func (r *Runner) readStatus(ctx context.Context, jobID id.ID) (ops.JobStatus, string, error) {
-	var (
-		st                   ops.JobStatus
-		state, owner         string
-		phase, code, message sql.NullString
-		queued, updated      int64
-		started, finished    sql.NullInt64
-	)
-	err := r.store.QueryRow(ctx, `SELECT kind, state, owner_instance, progress, failure_code, failure_message, at, started_at, updated_at, finished_at
-FROM jobs WHERE id = ?`, jobID).Scan(&st.Kind, &state, &owner, &phase, &code, &message, &queued, &started, &updated, &finished)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ops.JobStatus{}, "", ops.NewError(ops.CodeNotFound, fmt.Sprintf("job %s", jobID))
-	}
-	if err != nil {
-		return ops.JobStatus{}, "", fmt.Errorf("read job %s: %w", jobID, err)
-	}
-	st.JobID = jobID
-	st.State = ops.JobState(state)
-	st.Phase, st.FailureCode, st.FailureMessage = phase.String, code.String, message.String
-	st.QueuedAt, st.UpdatedAt = store.Micros(queued), store.Micros(updated)
-	st.StartedAt, st.FinishedAt = optionalMicros(started), optionalMicros(finished)
-	return st, owner, nil
-}
-
-func optionalMicros(us sql.NullInt64) *time.Time {
-	if !us.Valid {
-		return nil
-	}
-	t := store.Micros(us.Int64)
-	return &t
 }

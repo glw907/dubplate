@@ -1,7 +1,6 @@
 // Package reject holds the reasons intake refuses or flags a submission, one
-// enumerable set whose wording the uploader page, the API, and the project
-// site's reject page share verbatim. The nine adopted reasons carry
-// passb-copy-final.md section 4's text byte for byte; the rest follow its rules.
+// enumerable set. It is the authority for their wording, which the uploader
+// page, the API, and the mail share verbatim.
 package reject
 
 import (
@@ -17,7 +16,6 @@ type Code string
 // a non-blocking one is a warning shown beside a verdict.
 const (
 	BadExtension           Code = "bad_extension"
-	Symlink                Code = "symlink"
 	Corrupt                Code = "corrupt"
 	BelowCDQuality         Code = "below_cd_quality"
 	TooLarge               Code = "too_large"
@@ -49,31 +47,25 @@ const (
 
 // Reason is one entry of the set. Its JSON form is the wire's reason object:
 // the code and the three strings a page shows.
-//
-// A parameterized reason names its parameter in Param and carries Canonical,
-// the wording with that parameter filled generically; both are empty for every
-// other reason.
 type Reason struct {
-	Code      Code   `json:"code"`
-	Label     string `json:"label"`
-	Friendly  string `json:"friendly"`
-	NextStep  string `json:"next_step"`
-	Blocking  bool   `json:"-"`
-	Param     string `json:"-"`
-	Canonical string `json:"-"`
+	Code     Code   `json:"code"`
+	Label    string `json:"label"`
+	Friendly string `json:"friendly"`
+	NextStep string `json:"next_step"`
+	Blocking bool   `json:"-"`
 }
 
-// badExtensionWording is bad_extension's friendly sentence once the
-// configured formats are not FLAC alone.
-const badExtensionWording = "This isn't one of the formats the library keeps (%s)."
+// otherFormats is bad_extension once the configured formats are not FLAC
+// alone. [BadExtensionFor] fills its Friendly's verb with their names.
+var otherFormats = Reason{Code: BadExtension, Label: "wrong format", Blocking: true,
+	Friendly: "This isn't one of the formats the library keeps (%s).",
+	NextStep: "Get a copy in one of these formats and upload that instead."}
 
-var set = []Reason{
+var reasons = []Reason{
 	{Code: BadExtension, Label: "not FLAC", Blocking: true,
-		Friendly:  "This isn't a FLAC file, and the library keeps lossless FLAC.",
-		NextStep:  "Download this album as FLAC and upload that instead.",
-		Param:     "formats",
-		Canonical: fmt.Sprintf(badExtensionWording, "the configured formats")},
-	{Code: Symlink, Label: "shortcut file", Blocking: true,
+		Friendly: "This isn't a FLAC file, and the library keeps lossless FLAC.",
+		NextStep: "Download this album as FLAC and upload that instead."},
+	{Code: "symlink", Label: "shortcut file", Blocking: true,
 		Friendly: "This is a shortcut, not the music file itself.",
 		NextStep: "Replace it with the real file and upload it again."},
 	{Code: Corrupt, Label: "damaged in transit", Blocking: true,
@@ -162,15 +154,15 @@ var set = []Reason{
 }
 
 // All returns every reason in the set, adopted reasons first.
-func All() []Reason { return slices.Clone(set) }
+func All() []Reason { return slices.Clone(reasons) }
 
 // Lookup returns the reason for code, and false when the set holds none.
 func Lookup(code Code) (Reason, bool) {
-	i := slices.IndexFunc(set, func(r Reason) bool { return r.Code == code })
+	i := slices.IndexFunc(reasons, func(r Reason) bool { return r.Code == code })
 	if i < 0 {
 		return Reason{}, false
 	}
-	return set[i], true
+	return reasons[i], true
 }
 
 // Of returns the reason for a code the caller names as a constant. It panics on
@@ -184,30 +176,30 @@ func Of(code Code) Reason {
 	return r
 }
 
-// WithFormats returns bad_extension rendered for the configured format names.
-// FLAC alone renders the adopted strings; any other set names itself and
-// suggests converting to lossless FLAC.
-func WithFormats(formats []string) Reason {
-	r := Of(BadExtension)
+// BadExtensionFor returns bad_extension rendered for the configured format
+// names. FLAC alone renders the adopted strings; any other set names its
+// formats and asks for a copy in one of them.
+func BadExtensionFor(formats []string) Reason {
 	if len(formats) == 1 && formats[0] == "flac" {
-		return r
+		return Of(BadExtension)
 	}
-	r.Label = "wrong format"
-	r.Friendly = fmt.Sprintf(badExtensionWording, joinFormats(formats))
-	r.NextStep = "Get a copy in one of these formats and upload that instead."
+	r := otherFormats
+	r.Friendly = fmt.Sprintf(r.Friendly, joinFormats(formats))
 	return r
 }
 
 // joinFormats upper-cases each name and joins them as English: "A", "A or B",
-// "A, B, or C".
+// "A, B, or C". It returns "" for no names.
 func joinFormats(formats []string) string {
 	names := make([]string, len(formats))
 	for i, f := range formats {
 		names[i] = strings.ToUpper(f)
 	}
 	switch len(names) {
-	case 0, 1:
-		return strings.Join(names, "")
+	case 0:
+		return ""
+	case 1:
+		return names[0]
 	case 2:
 		return names[0] + " or " + names[1]
 	}

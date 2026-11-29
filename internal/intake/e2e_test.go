@@ -104,7 +104,7 @@ func TestSeparateTracksEndToEnd(t *testing.T) {
 			if corrupt != (file.Reason != nil && file.Reason.Code == "corrupt") {
 				t.Errorf("%s: verdict %+v", file.Path, file.Reason)
 			}
-			fileID := resp.Files[i].FileID[:]
+			fileID := resp.Files[i].FileID
 			if corrupt {
 				waitFor(t, func() bool { return f.tusFile(t, fileID) == nil && !f.infoExists(t, fileID) })
 			} else if f.tusFile(t, fileID) == nil {
