@@ -22,14 +22,9 @@ type prune struct {
 	store  *store.Handle
 	start  time.Time
 
-	// snapshotKeep is how many remote snapshots this prune keeps in
-	// total, the run's own included; the caller's own [Job.SnapshotKeep],
-	// already validated structurally.
-	snapshotKeep int
-
-	// archiveRetention is how long an archive directory survives past
-	// its stamp; the caller's own [Job.ArchiveRetention], already
-	// validated structurally.
+	// snapshotKeep and archiveRetention are the run's
+	// [Policy.SnapshotKeep] and [Policy.ArchiveRetention].
+	snapshotKeep     int
 	archiveRetention time.Duration
 }
 

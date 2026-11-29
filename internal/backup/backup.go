@@ -70,16 +70,9 @@ type Policy struct {
 	ArchiveRetention time.Duration
 }
 
-// validate refuses a structurally invalid GuardFraction, SnapshotKeep,
-// or ArchiveRetention before any rclone launch, the LookPath included.
-// A zero value left at the caller's own zero value would
-// otherwise silently change what the run does rather than fail loudly:
-// a guard fraction of 0 turns the short-tree guard off, an archive
-// retention of 0 purges every archive directory but this run's own,
-// and a keep of 0 makes othersKeep -1 and panics indexing the sorted
-// snapshot list. This package never supplies a default of its own; the
-// caller's registry owns the policy bounds, and a second copy of its
-// default here is exactly what the registry exists to prevent.
+// validate refuses a zero or out-of-range policy value, which would
+// otherwise silently disable the guard, purge the archive, or panic
+// the snapshot prune.
 func (p Policy) validate() error {
 	switch {
 	case p.SnapshotKeep < 1:
