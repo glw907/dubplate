@@ -421,12 +421,7 @@ var SDPatternsNoBracketDiscount = []SDPattern{
 // Validate resolves every name-typed and pattern-typed field once, so a
 // malformed configuration fails where an operator can see it rather
 // than inside a scoring run. It reports every problem rather than the
-// first.
-//
-// It is a config-load check and never a precondition the rest of this
-// package assumes: Recommend and ActionFor re-resolve their own names
-// and return their own errors, because a Tunables value can reach them
-// without passing through here.
+// first. [ActionFor] assumes its Tunables passed it.
 func (t Tunables) Validate() error {
 	var errs []error
 
