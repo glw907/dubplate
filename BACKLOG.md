@@ -68,6 +68,21 @@ now milestone `engine`.
 
 ## Open
 
+- [ ] #192 A FLAC chain of more than 1024 metadata blocks is refused as `tags_too_large`, whose wording says a tag
+  block is too large. `tagio` returns `ErrTagsTooLarge` for the block count
+  (`internal/engine/tagio/container.go:147`) and for one oversized tag block alike, and the gate maps both to
+  `tags_too_large` (`internal/intake/gate/file.go:189`). Ruled by Geoff on 2026-11-29 ("go with your
+  recommendations"): refuse a chain over the block bound as `corrupt`, with no new reject code, since a real album
+  never carries that many blocks. Split the block-count error from `ErrTagsTooLarge` and map it in `codeOf`. The
+  gate's accept path is an `auth-data` path, so the work gets a failing-first test and a mutation proof. Found by
+  PR #34's review (`engine`) #bug #upload #milestone:intake (2026-11-29)
+- [ ] #193 `required: [va]` in the matcher's tunables drops every non-VA release, where beets filters nothing.
+  beets tests a required field against `None`, and `va` is a `bool` that defaults to `False`, never `None`. The Go
+  check is `!i.VA` (`internal/engine/matcher/candidate.go:57`). The `year`, `original_year`, and `mediums` fields
+  diverge the same way where beets holds 0 rather than `None`. Ruled by Geoff on 2026-11-29: make `va` match beets,
+  so requiring it filters nothing, and settle the three integer fields the same way in the same change. It rides
+  with `intake-2`'s match probe, the first caller that sets `required`. Found by PR #34's review (`engine`)
+  #bug #pipeline #milestone:intake (2026-11-29)
 - [ ] #189 A separate-tracks ZIP and a loose upload treat the same MP3 differently. `walkZIP`
   (`internal/intake/gate/zip.go:132`) drops a member outside the allowlist as an extra with an `extras_dropped`
   warning, so an MP3 in a ZIP passes with a warning. A loose MP3 is refused with `bad_extension`
@@ -399,7 +414,9 @@ now milestone `engine`.
 - [ ] #159 Metering was cut from the engine until a caller needs it. The MusicBrainz client has no request
   pacing since `engine` deleted the limiter (the public service wants about one request a second). `intake`'s
   match probe is the first pass to call it: decide the pacing there. Wiring the Unidecode table merges into the
-  architecture read's finding at `internal/engine/matcher/translit.go:13`. Found by `engine` (PR #17),
+  architecture read's finding at `internal/engine/matcher/translit.go:13`. It also takes the `Tunables` split
+  (`internal/engine/matcher/tunables.go:57`): `musicbrainz` shares three of its fields with the matcher, so the
+  split waits for this pass's config work, as Geoff accepted on 2026-11-29. Found by `engine` (PR #17),
   2026-11-17 #arch #milestone:intake *(swept 2026-11-23)*
 - [ ] #161 The `internal/harness/oracle` scaffold (`album_info.go`, `component.go`, `defect_free.go` beside their
   `_derive_test.go` files and three `derive_*.py` shims) was left alone by `engine`. Read the review's finding on it
