@@ -41,16 +41,10 @@ var errInvalidTunable = errors.New("invalid tunable")
 // Four fields are operator-facing: StrongRecThresh, MediumRecThresh,
 // RecGapThresh, and SearchLimit. None is registered as a config key
 // yet, and this package imports nothing from internal/config.
-//
-// Three surfaces below have no corpus fixture: Required, Ignored, and
-// Preferred.OriginalYear. Their coverage is the unit tests of the code
-// that reads each: the year component for Preferred.OriginalYear, and
-// [Candidates.Add] for Required and Ignored.
 type Tunables struct {
 	// StrongRecThresh is the distance below which a match earns a
 	// "strong" recommendation. The comparison is strict "<"
-	// (match.py:285), the asymmetry that makes the proximity flag
-	// possible. Default 0.04 (config_default.yaml:168). Operator-facing.
+	// (match.py:285). Default 0.04 (config_default.yaml:168). Operator-facing.
 	StrongRecThresh float64
 
 	// MediumRecThresh is the distance at or below which a match earns
@@ -60,8 +54,8 @@ type Tunables struct {
 	MediumRecThresh float64
 
 	// RecGapThresh is the minimum distance gap between the best and
-	// second-best candidate below which the recommendation degrades,
-	// the other half of the proximity flag (match.py:294-299). Default 0.25
+	// second-best candidate below which the recommendation degrades
+	// (match.py:294-299). Default 0.25
 	// (config_default.yaml:170). Operator-facing.
 	RecGapThresh float64
 
@@ -72,9 +66,7 @@ type Tunables struct {
 	MaxRec map[string]Recommendation
 
 	// DistanceWeights is match.distance_weights: twenty keys
-	// (config_default.yaml:175-194; :174 is the distance_weights:
-	// header), the count every committed corpus case's echoed weight
-	// set agrees on.
+	// (config_default.yaml:175-194).
 	DistanceWeights map[string]float64
 
 	// Preferred holds match.preferred's three sub-keys
@@ -83,14 +75,12 @@ type Tunables struct {
 
 	// Ignored is match.ignored: source identifiers a candidate is
 	// dropped for regardless of distance. Default [] (empty)
-	// (config_default.yaml:199). No committed corpus case exercises a
-	// nonempty value.
+	// (config_default.yaml:199).
 	Ignored []string
 
 	// Required is match.required: metadata fields a candidate must
 	// carry to be considered. Default [] (empty)
-	// (config_default.yaml:200). No committed corpus case exercises a
-	// nonempty value.
+	// (config_default.yaml:200).
 	Required []string
 
 	// IgnoredMedia is match.ignored_media: media type strings excluded
@@ -129,8 +119,8 @@ type Tunables struct {
 	// (beetsplug/musicbrainz.py:292-294), read relative to the plugin's
 	// own config namespace through deprecate_for_user
 	// (beets/util/deprecation.py:37). Beets' own deprecation message
-	// spells it musicbrainz.searchlimit (beetsplug/musicbrainz.py:297),
-	// which is where every wrong copy of this fact came from. Default 5.
+	// spells it musicbrainz.searchlimit (beetsplug/musicbrainz.py:297).
+	// Default 5.
 	// Operator-facing.
 	SearchLimit int
 
@@ -159,9 +149,7 @@ type Tunables struct {
 	// Languages is import.languages: locale preference order for a
 	// candidate's preferred-alias selection. Default [] (empty)
 	// (config_default.yaml:33), which makes _preferred_alias
-	// structurally unreachable at launch. A nonempty default would be an
-	// improvement riding the port, and every default here is beets'
-	// shipped value.
+	// unreachable by default.
 	Languages []string
 
 	// IgnoredAliasTypes is import.ignored_alias_types: alias type
@@ -189,17 +177,11 @@ type Tunables struct {
 	// (beetsplug/musicbrainz.py:673-681). Default "Various Artists"
 	// (config_default.yaml:107). It moves no distance, because the
 	// album artist component is skipped entirely when AlbumInfo.VA
-	// (addAlbumArtist). It does move AlbumInfo.Artist, which the
-	// adjudication ledger grades field by field, so it is a tunable
-	// here rather than a literal in the translation layer. No
-	// committed case echoes it, so the conform defaults cross-check
-	// cannot cover it; the translation layer's VA test does.
+	// (addAlbumArtist). It does move AlbumInfo.Artist.
 	//
-	// musicbrainz.aliases_as_credits is deliberately NOT here: it
-	// selects only which object supplies artist_credit
-	// (musicbrainz.py:331-333), and artist_credit is neither in
-	// AlbumInfo nor in the ledger's graded set, so the translation
-	// never reads it.
+	// musicbrainz.aliases_as_credits is absent: it selects only which
+	// object supplies artist_credit (musicbrainz.py:331-333), and
+	// AlbumInfo carries no artist_credit.
 	VAName string
 
 	// Compat selects which ledgered beets defects scoring reproduces.
@@ -227,8 +209,7 @@ type Preferred struct {
 
 	// OriginalYear is preferred.original_year: whether the year
 	// component prefers a candidate's original release year over its
-	// reissue year. Default false. No committed corpus case exercises
-	// this key.
+	// reissue year. Default false.
 	OriginalYear bool
 }
 

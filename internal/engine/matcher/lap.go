@@ -5,18 +5,13 @@ import "math"
 // solveLAP returns, for each column, the row assigned to it, or -1.
 // It reproduces lap.lapjv(costs, extend_cost=True) (match.py:66):
 // a dense Jonker-Volgenant solve over the matrix padded to
-// n = max(rows, cols) with ZERO, which is the extension model measured
-// against the pinned solver rather than the
-// (rows+cols, max+1) recipe derive_ties.py's docstring assumes, which
-// disagrees with this lap build on 30% of rectangular ties.
+// n = max(rows, cols) with zero, the extension model the pinned lap
+// 0.5.13 uses.
 //
 // The reproduction is exact rather than merely optimal: a matrix with
-// several equally cheap assignments has to come back with the one lap
-// 0.5.13 returns, because two committed corpus cases record that choice
-// and nothing but the pivot order decides it. The three routines below
-// are that solver's own, in its own order, and
-// testdata/lapjv-optima.json freezes 404 of its answers as the
-// differential evidence.
+// several equally cheap assignments comes back with the one lap 0.5.13
+// returns, because nothing but the pivot order decides it. The three
+// routines below are that solver's own, in its own order.
 func solveLAP(costs [][]float64) []int {
 	rows := len(costs)
 	if rows == 0 {

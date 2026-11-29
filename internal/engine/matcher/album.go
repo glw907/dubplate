@@ -148,10 +148,6 @@ func addAlbumMediums(dist *Distance, likelies Likelies, info *AlbumInfo) {
 //     the original year; a ratioed penalty when the candidate carries
 //     an original year; a flat 1.0 otherwise.
 //  3. Neither condition holds: decline (no penalty added at all).
-//
-// No committed corpus case sets preferred.original_year, so branch 1's
-// coverage is the hand-authored
-// testdata/album_year_preferred_original.json table.
 func addAlbumYear(dist *Distance, preferOriginal bool, likelies Likelies, info *AlbumInfo, evalYear int) {
 	if info.Year != 0 && preferOriginal {
 		original := info.OriginalYear

@@ -18,8 +18,7 @@ const (
 // (match.py:313-320), indexed by Recommendation.
 var recNames = [...]string{"none", "low", "medium", "strong"}
 
-// String returns the name beets uses, which is also the name
-// cassette.Expected.Recommendation carries.
+// String returns the name beets uses.
 func (r Recommendation) String() string {
 	if !r.valid() {
 		return fmt.Sprintf("Recommendation(%d)", int(r))
@@ -32,9 +31,8 @@ func (r Recommendation) valid() bool {
 }
 
 // An Action is the decision beets takes unprompted
-// (beets/importer/actions.py:8-19), lowercased as the shim records it
-// and with "ask" standing for beets' None return
-// (derive_oracle.py:206).
+// (beets/importer/actions.py:8-19), lowercased, with "ask" standing
+// for beets' None return.
 type Action string
 
 const (
@@ -62,9 +60,8 @@ var (
 // caller chose; an empty slice returns RecNone.
 //
 // The three thresholds are asymmetric on purpose: strong compares with a
-// strict < and medium with an inclusive <= (match.py:285, 288). That
-// asymmetry is the whole reason corpus/analysis/proximity.json exists,
-// so a case sitting exactly on a threshold admits no epsilon.
+// strict < and medium with an inclusive <= (match.py:285, 288), so a
+// distance sitting exactly on a threshold admits no epsilon.
 func Recommend(tun Tunables, cands []Candidate) Recommendation {
 	if len(cands) == 0 {
 		return RecNone
@@ -114,10 +111,8 @@ func downgrade(tun Tunables, dist *Distance, rec Recommendation) Recommendation 
 // (beets/ui/commands/import_/session.py:365-396).
 //
 // The quiet branch is tested FIRST, so Timid and NoneRecAction are
-// unreachable whenever Quiet is set. Every committed corpus record was
-// derived with quiet forced true (derive_oracle.py:204), so the corpus
-// grades two of this function's five outcomes; the unit tests grade
-// the rest. tun must have passed [Tunables.Validate], which holds
+// unreachable whenever Quiet is set. tun must have passed
+// [Tunables.Validate], which holds
 // QuietFallback and NoneRecAction to the actions beets accepts for them.
 func ActionFor(tun Tunables, rec Recommendation) Action {
 	if tun.Quiet {

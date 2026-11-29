@@ -227,16 +227,13 @@ var beetsSDPatterns = []sdPattern{
 }
 
 // sdPatternsNoBracketDiscount carries beetsSDPatterns' six discounts
-// with the two 0.3-weight bracket patterns removed. The corpus README
-// calls that "arithmetically the same as charging a parenthetical at
-// full weight", which holds only while no later pattern fires: a
-// full-weight discount still shifts str1, str2 and base_dist for the
-// rest of the loop where a removed pattern does not
-// (beets/autotag/distance.py:98-120). The two agree on all four
-// adv-remix-* pairs, so the committed figures stand; the table is
-// defined by what it removes, not by that equivalence. It is the
-// corrected behavior for the adjudicated bug-remix-parenthetical defect
-// (#5868), selected when [Compat.RemixParenthetical] is false.
+// with the two 0.3-weight bracket patterns removed. That is not the
+// same as charging a parenthetical at full weight once a later pattern
+// fires: a full-weight discount still shifts str1, str2 and base_dist
+// for the rest of the loop where a removed pattern does not
+// (beets/autotag/distance.py:98-120). It is the corrected behavior for
+// beets' remix-parenthetical defect (#5868), selected when
+// [Compat.RemixParenthetical] is false.
 var sdPatternsNoBracketDiscount = []sdPattern{
 	sdArticle,
 	sdEPSingle,

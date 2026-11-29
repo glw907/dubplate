@@ -8,10 +8,8 @@ import (
 // A Pair is one item index matched to one track index.
 //
 // Indexes rather than values, because beets keys its mapping on object
-// identity (id(item), derive_oracle.py:184-189) while Go ItemFields is a
-// comparable struct value, so two identical items would collapse into
-// one map key. The index form is also what cassette.Expected.Assignment
-// grades (cassette.go:84).
+// identity while Go ItemFields is a comparable struct value, so two
+// identical items would collapse into one map key.
 type Pair struct {
 	Item  int
 	Track int
@@ -42,12 +40,7 @@ type Assignment struct {
 // assignment objective uses track_distance's own default
 // (autotag/distance.py:383-385) while the final per-track distances a
 // user sees pass album_info.va (distance.py:529). The two objectives
-// disagree exactly on VA releases, and no committed corpus case
-// discriminates them, so the hand-authored fixture in assign_test.go,
-// TestAssignItemsUsesInclArtistFalseOnAVariousArtistsRelease, is what
-// proves this line right: the index component makes the identity the
-// unique optimum with the artist excluded, and including the artist
-// flips the unique optimum to the swap.
+// disagree exactly on VA releases.
 //
 // Exactly min(len(items), len(tracks)) pairs are returned, so at most
 // one of ExtraItems and ExtraTracks is non-empty.
@@ -55,14 +48,12 @@ type Assignment struct {
 // The extras carry beets' own sort keys, (disc, track, title) for items
 // and (index, title) for tracks (match.py:77-80). beets sorts a Python
 // set of identity-hashed objects, whose pre-sort order derives from
-// addresses and lies outside PYTHONHASHSEED's reach, so a committed
-// record is reproducible only while its sort key is total over that
-// case's extras. The track key is total by construction, because
-// album_info renumbers every track 1..n across the release
-// (beetsplug/musicbrainz.py:645-646). The item key is total as a fact
-// of today's corpus rather than a guarantee: no committed case holds
-// two extra items sharing (disc, track, title). Both sorts are stable
-// so that the port stays faithful the day one does.
+// addresses and lies outside PYTHONHASHSEED's reach, so beets' order is
+// reproducible only while the sort key is total over the extras. The
+// track key is total by construction, because album_info renumbers
+// every track 1..n across the release (beetsplug/musicbrainz.py:645-646).
+// The item key is not: two extra items can share (disc, track, title),
+// and there beets' order is undefined. Both sorts are stable.
 //
 // An empty items or tracks slice returns an Assignment with no pairs
 // and the whole non-empty side as extras, never a panic. beets never

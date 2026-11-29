@@ -103,11 +103,8 @@ func (d *Distance) Distance() float64 {
 // Penalties returns key's individual added penalties, in append order,
 // unweighted and unnormalized: beets' dist._penalties[key]
 // (distance.py:131). It is the one raw view Distance exposes; every
-// other accessor already weights, normalizes, or aggregates. Tier 0's
-// decoder is the caller that needs it: an adder-shape components.json
-// row pins the exact append-order slice a fresh accumulator produces,
-// and a track_distance or add_data_source row pins the same slice per
-// key rather than a weighted value. A key never added returns nil.
+// other accessor already weights, normalizes, or aggregates. A key
+// never added returns nil.
 func (d *Distance) Penalties(key string) []float64 {
 	return slices.Clone(d.penalties[key])
 }
@@ -115,11 +112,8 @@ func (d *Distance) Penalties(key string) []float64 {
 // AddedKeys returns every penalty key in insertion order, including
 // keys added at 0.0.
 //
-// This is the _penalties view, the one derive_oracle.py emits and
-// cassette.Candidate.Penalties grades, so key presence at 0.0 is part
-// of what it reports. NonzeroItems is the other view and drops those
-// keys; the two are different objects and a consumer that picks the
-// wrong one is port hazard 4.
+// This is beets' _penalties view, so key presence at 0.0 is part of
+// what it reports. NonzeroItems is the other view and drops those keys.
 func (d *Distance) AddedKeys() []string {
 	return slices.Clone(d.order)
 }
@@ -144,8 +138,7 @@ func (d *Distance) PerKey() map[string]float64 {
 // This is the items view, the one beets' max_rec downgrade reads
 // through keys(). It omits keys added at 0.0 and keys whose weight is
 // 0.0, so a zero penalty never triggers a downgrade. AddedKeys and
-// PerKey are the other view and keep those keys; grading against one
-// and downgrading against the other is port hazard 4.
+// PerKey are the other view and keep those keys.
 func (d *Distance) NonzeroItems() []PenaltyItem {
 	var items []PenaltyItem
 	for _, key := range d.order {
