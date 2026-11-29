@@ -170,9 +170,8 @@ type Facts struct {
 // bytes and mode are unchanged afterward; SQLite may create the -wal
 // and -shm files beside a database that has none. It takes the store's
 // lock shared and does not wait for it: a lock held exclusively
-// reports StateBusy. It checks the leaf's owner against the package's
-// geteuid seam, which a test swaps to meet a leaf owned by another
-// user without running as one.
+// reports StateBusy. It checks the leaf's owner against the effective
+// uid.
 func Inspect(ctx context.Context, opts InspectOptions) Report {
 	l := newLeaf(opts.StateDir)
 	files, err := readMigrations(migrationSource())

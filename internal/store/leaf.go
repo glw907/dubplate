@@ -54,12 +54,9 @@ func newLeaf(stateDir string) leaf {
 	}
 }
 
-// geteuid is the seam the package reads the effective uid through,
-// the form fsprobe.go's statfsFunc already uses for syscall.Statfs. A
-// test swaps it to exercise an owner mismatch without running as a
-// different real user, and restores it with t.Cleanup; the store's
-// no-t.Parallel rule makes that safe. Every production path leaves it
-// at its default, os.Geteuid.
+// geteuid reads the effective uid the leaf's owner must match. A test
+// replaces it to meet a leaf owned by another user without running as
+// one.
 var geteuid = os.Geteuid
 
 // create makes l's leaf, store.lock, and its four directories (each
@@ -114,11 +111,9 @@ func checkOwner(info fs.FileInfo) error {
 	return fmt.Errorf("owned by %s: run the command as %s with the server's environment file loaded", name, name)
 }
 
-// checkLeafShape refuses when info, the leaf's own stat, is not a
-// leafDirPerm directory: a regular file at path, or a directory at any
-// other mode. It takes info and path as parameters, rather than
-// stat'ing path itself, so a caller that already stat'd the leaf (to
-// decide it exists at all) does not stat it twice.
+// checkLeafShape refuses when info, the stat of the leaf at path, is
+// not a leafDirPerm directory: a regular file, or a directory at any
+// other mode.
 func checkLeafShape(info fs.FileInfo, path string) error {
 	if !info.IsDir() {
 		return fmt.Errorf("leaf %s: not a directory, want a directory at mode %04o", path, leafDirPerm)

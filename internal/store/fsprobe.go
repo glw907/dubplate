@@ -7,10 +7,9 @@ import (
 	"syscall"
 )
 
-// Filesystem magic numbers (linux/magic.h, read 2026-09-23) that make
-// [probeFilesystem] refuse: every one spreads writes across more than
-// one host, which WAL requires all stay on (sqlite.org/wal.html
-// section 1).
+// Filesystem magic numbers (linux/magic.h) that make [probeFilesystem]
+// refuse: every one spreads writes across more than one host, which
+// WAL requires all stay on (sqlite.org/wal.html section 1).
 const (
 	nfsSuperMagic  = 0x6969
 	cifsSuperMagic = 0xFF534D42
@@ -23,9 +22,7 @@ const (
 )
 
 // fuseSuperMagic is the one magic number [probeFilesystem] warns on
-// rather than refuses: a FUSE backend may or may not span hosts, and
-// the workstation's own t.TempDir() and the box's local disk both
-// avoid it, so the warning is conservative rather than a refusal.
+// rather than refuses: a FUSE backend may or may not span hosts.
 const fuseSuperMagic = 0x65735546
 
 // fsVerdict is probeFilesystem's classification of one filesystem.

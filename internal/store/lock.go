@@ -159,7 +159,7 @@ func lockHolders(path string) []string {
 
 // devMajorMinor splits a raw dev_t the way glibc's sysmacros.h does,
 // matching /proc/locks's own hex-major:hex-minor:inode device field
-// (bits/sysmacros.h, read 2026-09-23).
+// (bits/sysmacros.h).
 func devMajorMinor(dev uint64) (major, minor uint64) {
 	major = ((dev & 0x00000000000fff00) >> 8) | ((dev & 0xfffff00000000000) >> 32)
 	minor = (dev & 0xff) | ((dev & 0x00000ffffff00000) >> 12)
