@@ -68,6 +68,25 @@ now milestone `engine`.
 
 ## Open
 
+- [ ] #189 A separate-tracks ZIP and a loose upload treat the same MP3 differently. `walkZIP`
+  (`internal/intake/gate/zip.go:132`) drops a member outside the allowlist as an extra with an `extras_dropped`
+  warning, so an MP3 in a ZIP passes with a warning. A loose MP3 is refused with `bad_extension`
+  (`internal/intake/gate/manifest.go:72`). A ZIP holding only MP3s is refused as `no_audio`, though it holds music.
+  Ruled by Geoff on 2026-11-28 (his "go with your recommendations"): a recognised music file in a format the
+  allowlist doesn't admit is a `bad_extension` refusal in a ZIP too, and `no_audio` means an archive with no music
+  file of any known extension. The gate's accept path is an `auth-data` path, so the work gets a failing-first test
+  and a mutation proof. Found by PR #33's review (`server-data`, checklist line 100) #bug #upload #milestone:intake (2026-11-28)
+- [ ] #190 A collection whose allowlist shares no format with the library's renders "This isn't one of the formats
+  the library keeps ()." `narrow` (`internal/intake/limits.go:222`) leaves an empty list and `joinFormats`
+  (`internal/reject/reject.go:193`) returns an empty string for it. Ruled by Geoff on 2026-11-28: refuse the
+  collection where its allowlist is saved, so no collection holds a list the library can't admit, and invent no
+  member-facing copy for the state. Found by PR #33's review (`server-data`, checklist line 114) #bug #upload #milestone:intake (2026-11-28)
+- [ ] #191 A submission event's `bad_extension` reason can show the FLAC-only wording whatever the collection admits.
+  `reject.Lookup` and `reject.Of` (`internal/reject/reject.go:160`) always return it, and only
+  `BadExtensionFor` names the formats. Ruled by Geoff on 2026-11-28: every render path names the collection's
+  formats, which closes the event-reason bypass of `reasonReader` that #88 names (`internal/intake/service.go:298`).
+  The difference shows once a collection admits a second format, so it ships with that work or with `intake-2`,
+  whichever comes first. Found by PR #33's review (`server-data`, checklist line 21) #bug #upload #milestone:intake (2026-11-28)
 - [ ] #177 The option structs and probe the health-check move added take a zero value unguarded: a nil
   `Client` reaches `Fetch` (`internal/engine/matcher/unidecode/install.go:143`), a zero `FeaturesTimeout` is
   passed straight to `featuresStatus` (`internal/backup/doctor.go:69`), and `probeExchange` sets a connection
