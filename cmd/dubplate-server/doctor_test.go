@@ -141,7 +141,7 @@ func TestDoctorCmd(t *testing.T) {
 			lines := strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n")
 			li := 0
 
-			for _, row := range reg.OwnedWall() {
+			for _, row := range reg.WallRows() {
 				want := cmp.Or(tt.rowOverrides[row.Key], "ok")
 				if li >= len(lines) {
 					t.Fatalf("stdout ran out of lines before owned row %s", row.Key)
@@ -289,7 +289,7 @@ func TestDoctorCmd_LineCountFollowsRegistry(t *testing.T) {
 	reg := freshRegistry()
 	lines := doctorLines(t, reg)
 
-	ownedCount := len(reg.OwnedWall())
+	ownedCount := len(reg.WallRows())
 	reservedCount := len(reg.ReservedClasses())
 	integrationCount := len(reg.IntegrationClasses())
 	thresholdCount := len(reg.Thresholds())
@@ -308,7 +308,7 @@ func TestDoctorCmd_LineCountFollowsRegistry(t *testing.T) {
 	}
 
 	// Owned wall: one line per declared row.
-	reg.AddWallRow(config.WallRow{Key: "DUBPLATE_TEST_SCRATCH_OWNED", Description: testDescription, Sensitivity: config.NotSensitive})
+	reg.AddWallRow(config.KeyDecl{Key: "DUBPLATE_TEST_SCRATCH_OWNED", Description: testDescription, Sensitivity: config.NotSensitive})
 	lines = doctorLines(t, reg)
 	ownedCount++
 	wantTotal++
@@ -320,23 +320,16 @@ func TestDoctorCmd_LineCountFollowsRegistry(t *testing.T) {
 	}
 
 	// Reserved: one line per class, regardless of how many keys the
-	// class carries.
-	reg.AddReservedClass(config.ReservedClass{
-		Name: "scratch reserved",
-		Keys: []string{
-			"DUBPLATE_TEST_SCRATCH_RESERVED_A",
-			"DUBPLATE_TEST_SCRATCH_RESERVED_B",
-			"DUBPLATE_TEST_SCRATCH_RESERVED_C",
-		},
-	})
-	lines = doctorLines(t, reg)
-	reservedCount++
-	wantTotal++
-	if len(lines) != wantTotal {
-		t.Fatalf("adding one reserved class of three keys: doctor printed %d lines, want %d (one line per class, not per key)", len(lines), wantTotal)
+	// class carries. Only config.NewRegistry declares reserved classes,
+	// so its three, which carry six keys between them, print three lines.
+	wantReserved := []string{"pipeline", "monitoring", "decision and review queues"}
+	if reservedCount != len(wantReserved) {
+		t.Fatalf("fresh registry carries %d reserved classes, want %d", reservedCount, len(wantReserved))
 	}
-	if got, wantPrefix := lines[ownedCount+reservedCount-1], "scratch reserved"; !strings.HasPrefix(got, wantPrefix) {
-		t.Errorf("reserved block's last line = %q, want it to start with %q (own family's block)", got, wantPrefix)
+	for i, wantPrefix := range wantReserved {
+		if got := lines[ownedCount+i]; !strings.HasPrefix(got, wantPrefix) {
+			t.Errorf("reserved block line %d = %q, want it to start with %q (one line per class)", i, got, wantPrefix)
+		}
 	}
 
 	// Integration: one line per class.
@@ -356,7 +349,7 @@ func TestDoctorCmd_LineCountFollowsRegistry(t *testing.T) {
 	}
 
 	// Thresholds: one line per threshold.
-	reg.AddThreshold(config.Threshold{Key: "DUBPLATE_TEST_SCRATCH_THRESH", Description: testDescription, Sensitivity: config.NotSensitive, Default: "1"})
+	reg.AddThreshold(config.Threshold{Key: "DUBPLATE_TEST_SCRATCH_THRESH", Kind: config.KindInt, Description: testDescription, Sensitivity: config.NotSensitive, Default: "1"})
 	lines = doctorLines(t, reg)
 	thresholdCount++
 	wantTotal++
@@ -410,7 +403,7 @@ func TestDoctorCmd_BackupRowsWithFlagOn(t *testing.T) {
 	}
 
 	lines := strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n")
-	wantTotal := len(reg.OwnedWall()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOn + unidecodeRowLines + probeRowLines + musicVolumeRowLines + len(reg.Settings())
+	wantTotal := len(reg.WallRows()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOn + unidecodeRowLines + probeRowLines + musicVolumeRowLines + len(reg.Settings())
 	if len(lines) != wantTotal {
 		t.Errorf("stdout has %d line(s), want %d", len(lines), wantTotal)
 	}
@@ -448,7 +441,7 @@ func TestDoctorCmd_IdentitySourceRows(t *testing.T) {
 		reg := freshRegistry()
 		reg.AddIdentitySource(config.IdentitySource{Name: "scratch-a", Selector: selector, Required: []config.KeyDecl{testKey(requiredA)}})
 		reg.AddIdentitySource(config.IdentitySource{Name: "scratch-b", Selector: selector, Required: []config.KeyDecl{testKey(requiredB)}})
-		reg.AddWallRow(config.WallRow{Key: selector, Description: testDescription, Sensitivity: config.NotSensitive})
+		reg.AddWallRow(config.KeyDecl{Key: selector, Description: testDescription, Sensitivity: config.NotSensitive})
 		return reg
 	}
 
@@ -701,7 +694,7 @@ func TestDoctorCmd_SelectedSourcePrintsOneLine(t *testing.T) {
 	// storeRowLines and backupDoctorRowsOff are the store row and the
 	// backup rows: doctorEnviron loads cleanly, so no unclaimed-error
 	// line prints, and it never sets DUBPLATE_BACKUP_ENABLED.
-	wantTotal := len(reg.OwnedWall()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOff + unidecodeRowLines + probeRowLines + musicVolumeRowLines + len(reg.Settings())
+	wantTotal := len(reg.WallRows()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOff + unidecodeRowLines + probeRowLines + musicVolumeRowLines + len(reg.Settings())
 	if len(lines) != wantTotal {
 		t.Errorf("stdout has %d line(s), want %d: one line per source, not per key", len(lines), wantTotal)
 	}
@@ -1009,7 +1002,7 @@ func doctorLines(t *testing.T, reg *config.Registry) []string {
 }
 
 // TestDoctorCmd_LiteralSpotCheck hard-codes two known lines so the
-// table-driven test above cannot go vacuous if OwnedWall ever returned
+// table-driven test above cannot go vacuous if WallRows ever returned
 // an empty table.
 func TestDoctorCmd_LiteralSpotCheck(t *testing.T) {
 	stateDir := t.TempDir()
@@ -1146,14 +1139,14 @@ func TestDoctorCmd_IntegrationRow(t *testing.T) {
 // TestDoctorCmd_FloatThreshold proves a registered KindFloat threshold
 // prints its effective value in the thresholds block, in the same
 // pinned "%-32s %s" form every other row uses. wantLine is a literal
-// ("0.04"), not derived by calling config.ParseFloat itself.
+// ("0.04"), not derived by calling [config.Threshold.Float] itself.
 func TestDoctorCmd_FloatThreshold(t *testing.T) {
 	reg := freshRegistry()
 	reg.AddThreshold(config.Threshold{
 		Key:     "DUBPLATE_TEST_STRONG_REC_THRESH",
 		Kind:    config.KindFloat,
 		Default: "0.04",
-		Doc:     "a float between 0 and 1",
+		Form:    "a float between 0 and 1",
 
 		Description: testDescription,
 		Sensitivity: config.NotSensitive,
@@ -1209,7 +1202,7 @@ func TestDoctorCmd_RefusedSettingPrintsOnce(t *testing.T) {
 // row owns, in sorted order.
 func TestUnclaimedLoadErrors(t *testing.T) {
 	reg := freshRegistry()
-	wall := reg.OwnedWall()
+	wall := reg.WallRows()
 	if len(wall) == 0 {
 		t.Fatal("registry has no owned wall rows to test with")
 	}

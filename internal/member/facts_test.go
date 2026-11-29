@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"testing"
 
+	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/store"
 )
@@ -68,7 +69,7 @@ func TestFactsReader(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var environ []string
 			if tt.address != "" {
-				environ = []string{adminEmailKey + "=" + tt.address}
+				environ = []string{config.AdminEmailKey + "=" + tt.address}
 			}
 			got := inspectRoster(t, tt.rows, func(f *Facts) store.Reader { return f.Reader(environ) })
 			if got != tt.want {
@@ -81,7 +82,7 @@ func TestFactsReader(t *testing.T) {
 // TestFactsReader_Version: a store at the users table's own version
 // reads the roster, and one below it reads nothing.
 func TestFactsReader_Version(t *testing.T) {
-	environ := []string{adminEmailKey + "=boss@example.test"}
+	environ := []string{config.AdminEmailKey + "=boss@example.test"}
 	t.Run("at the users table's version", func(t *testing.T) {
 		got := inspectRoster(t, standingFixture, func(f *Facts) store.Reader {
 			read := f.Reader(environ)

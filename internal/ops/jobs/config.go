@@ -14,7 +14,7 @@ var jobRetentionSetting = config.Setting{
 	Key:         "DUBPLATE_JOB_RETENTION",
 	Kind:        config.KindDuration,
 	Default:     "2160h",
-	Doc:         "a Go duration string, for example 2160h",
+	Form:        "a Go duration string, for example 2160h",
 	Apply:       config.ApplyNextOperation,
 	Floor:       "24h",
 	Ceiling:     "87600h",

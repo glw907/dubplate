@@ -93,7 +93,7 @@ func registryRows(environ []string, reg *config.Registry, statuses map[string]st
 	add := func(name, status string) {
 		rows = append(rows, doctor.Row{Name: name, Status: status})
 	}
-	for _, row := range reg.OwnedWall() {
+	for _, row := range reg.WallRows() {
 		add(row.Key, cmp.Or(statuses[row.Key], "ok"))
 	}
 
@@ -126,7 +126,7 @@ func registryRows(environ []string, reg *config.Registry, statuses map[string]st
 // status from.
 func unclaimedLoadErrors(reg *config.Registry, statuses map[string]string) []string {
 	claimed := make(map[string]bool)
-	for _, row := range reg.OwnedWall() {
+	for _, row := range reg.WallRows() {
 		claimed[row.Key] = true
 	}
 	for _, th := range reg.Thresholds() {
@@ -197,7 +197,7 @@ func thresholdStatus(environ []string, statuses map[string]string, t config.Thre
 	if status, ok := statuses[t.Key]; ok {
 		return status
 	}
-	v, err := config.Resolve(environ, t)
+	v, err := t.Value(environ)
 	if err != nil {
 		return invalidStatus(err)
 	}

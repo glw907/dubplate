@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"time"
 
@@ -14,11 +13,21 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// The two values a settings row's source column holds. A key whose
-// value is the registry default has no row, so no source names it.
+// A Source names where a setting's value comes from.
+type Source string
+
+// The sources a settings row or a [Result] names. A row's source column
+// holds only [SourceAdmin] or [SourceEnvSeed]: a key whose value is the
+// registry default has no row.
 const (
-	sourceEnvSeed = "env_seed"
-	sourceAdmin   = "admin"
+	// SourceAdmin is a value an administrator set.
+	SourceAdmin Source = "admin"
+	// SourceEnvSeed is a value the seed rule wrote from the environment.
+	SourceEnvSeed Source = "env_seed"
+	// SourceEnvironment is the serving environment's own value.
+	SourceEnvironment Source = "environment"
+	// SourceDefault is the registry default, no row being stored.
+	SourceDefault Source = "default"
 )
 
 // selectRows reads every settings row, in key order so an evaluation's
@@ -30,9 +39,9 @@ const selectRows = `SELECT key, value, source, seed_value, actor, updated_at
 type Row struct {
 	Key   string
 	Value string
-	// Source is "env_seed" for a value the environment seeded and
-	// "admin" for one an administrator set.
-	Source string
+	// Source is SourceEnvSeed for a value the environment seeded and
+	// SourceAdmin for one an administrator set.
+	Source Source
 	// SeedValue is the environment seed the row's value came from or,
 	// on an admin row, replaced. It is empty when the row records
 	// none; an environment seed is never empty, since an empty
@@ -46,28 +55,28 @@ type Row struct {
 type Change int
 
 const (
-	// Unchanged leaves the row, or its absence, as it is.
-	Unchanged Change = iota
-	// Seed writes a row for a key the store held none for.
-	Seed
-	// Reseed replaces an environment-seeded row's value.
-	Reseed
-	// Remove deletes an environment-seeded row, returning the key to
+	// ChangeNone leaves the row, or its absence, as it is.
+	ChangeNone Change = iota
+	// ChangeSeed writes a row for a key the store held none for.
+	ChangeSeed
+	// ChangeReseed replaces an environment-seeded row's value.
+	ChangeReseed
+	// ChangeRemove deletes an environment-seeded row, returning the key to
 	// the registry default.
-	Remove
+	ChangeRemove
 )
 
 // String returns c's name as a settings audit row's kind records it.
 func (c Change) String() string {
 	switch c {
-	case Unchanged:
+	case ChangeNone:
 		return "unchanged"
-	case Seed:
-		return "seed"
-	case Reseed:
-		return "reseed"
-	case Remove:
-		return "remove"
+	case ChangeSeed:
+		return auditSeed
+	case ChangeReseed:
+		return auditReseed
+	case ChangeRemove:
+		return auditRemove
 	default:
 		return fmt.Sprintf("Change(%d)", int(c))
 	}
@@ -164,19 +173,21 @@ func scanRows(rs rowScanner) ([]Row, error) {
 	var rows []Row
 	for rs.Next() {
 		var (
-			r    Row
-			seed sql.NullString
-			at   int64
+			r      Row
+			source string
+			seed   sql.NullString
+			at     int64
 		)
-		if err := rs.Scan(&r.Key, &r.Value, &r.Source, &seed, &r.Actor, &at); err != nil {
+		if err := rs.Scan(&r.Key, &r.Value, &source, &seed, &r.Actor, &at); err != nil {
 			return nil, err
 		}
+		r.Source = Source(source)
 		// A store below 0007 still spells the seeded source env-seed,
 		// which the current settings CHECK refuses, so only an older
 		// store's inspection can read it. Its rows read as the
 		// migration will leave them.
 		if r.Source == "env-seed" {
-			r.Source = sourceEnvSeed
+			r.Source = SourceEnvSeed
 		}
 		r.SeedValue = seed.String
 		r.UpdatedAt = time.UnixMicro(at).UTC()
@@ -195,7 +206,7 @@ func evaluate(reg *config.Registry, environ []string, rows []Row) Evaluation {
 	var ev Evaluation
 	for i := range rows {
 		r := &rows[i]
-		if slices.ContainsFunc(settings, func(s config.Setting) bool { return s.Key == r.Key }) {
+		if _, ok := reg.Setting(r.Key); ok {
 			byKey[r.Key] = r
 			continue
 		}
@@ -264,10 +275,11 @@ func outcome(s config.Setting, environ []string, stored *Row) Outcome {
 	}
 	if stored != nil {
 		if _, err := parse(s.Kind, stored.Value); err != nil {
-			errs = append(errs, resetHint(fmt.Errorf("stored %s value refused: %w", stored.Source, unparseable{text: cmp.Or(s.Validate(stored.Value), err).Error(), err: err}), s.Key, stored))
+			refused := unparseable{text: cmp.Or(s.Validate(stored.Value), err).Error(), err: err}
+			errs = append(errs, resetHint(storedRefusal(stored.Source, refused), s.Key, stored))
 		}
-		if stored.Source != sourceEnvSeed && stored.Source != sourceAdmin {
-			errs = append(errs, fmt.Errorf("%s: stored row has unknown source %q", s.Key, stored.Source))
+		if stored.Source != SourceEnvSeed && stored.Source != SourceAdmin {
+			errs = append(errs, unknownSource(s.Key, stored.Source))
 		}
 	}
 	if len(errs) > 0 {
@@ -279,21 +291,21 @@ func outcome(s config.Setting, environ []string, stored *Row) Outcome {
 		o.Value = s.Default
 		o.Report = fmt.Sprintf("no stored value; the default %s is in force", strconv.Quote(s.Default))
 	case stored == nil:
-		o.Value, o.Change = o.Env, Seed
+		o.Value, o.Change = o.Env, ChangeSeed
 		o.Report = fmt.Sprintf("seeds %s from the environment", strconv.Quote(o.Env))
-	case stored.Source == sourceEnvSeed && !o.EnvSet:
-		o.Value, o.Change = s.Default, Remove
+	case stored.Source == SourceEnvSeed && !o.EnvSet:
+		o.Value, o.Change = s.Default, ChangeRemove
 		o.Report = fmt.Sprintf("the environment no longer sets it; returns from %s to the default %s",
 			strconv.Quote(stored.Value), strconv.Quote(s.Default))
-	case stored.Source == sourceEnvSeed && equal(s.Kind, o.Env, stored.Value):
+	case stored.Source == SourceEnvSeed && equal(s.Kind, o.Env, stored.Value):
 		o.Value = stored.Value
 		o.Report = fmt.Sprintf("seeded value %s is in force and the environment agrees", strconv.Quote(stored.Value))
-	case stored.Source == sourceEnvSeed:
-		o.Value, o.Change = o.Env, Reseed
+	case stored.Source == SourceEnvSeed:
+		o.Value, o.Change = o.Env, ChangeReseed
 		o.Report = fmt.Sprintf("re-seeds from %s to %s from the environment", strconv.Quote(stored.Value), strconv.Quote(o.Env))
 	case o.EnvSet && !equal(s.Kind, o.Env, stored.Value):
-		errs = append(errs, fmt.Errorf("%s: the environment seeds %s but an administrator set %s; unset %s, or set it to %s, or clear the administrator's value by running dubplate-server settings reset %s",
-			s.Key, strconv.Quote(o.Env), strconv.Quote(stored.Value), s.Key, strconv.Quote(stored.Value), s.Key))
+		errs = append(errs, fmt.Errorf("%s: the environment seeds %s but an administrator set %s; unset %s, or set it to %s, or clear the administrator's value by running %s",
+			s.Key, strconv.Quote(o.Env), strconv.Quote(stored.Value), s.Key, strconv.Quote(stored.Value), resetCommand(s.Key)))
 	default:
 		o.Value = stored.Value
 		o.Report = fmt.Sprintf("the administrator's value %s is in force", strconv.Quote(stored.Value))
@@ -303,9 +315,9 @@ func outcome(s config.Setting, environ []string, stored *Row) Outcome {
 	// unchanged, as it always leaves an administrator's, so its bounds
 	// apply. The environment's value was validated above and the
 	// default at registration.
-	if stored != nil && o.Change == Unchanged {
+	if stored != nil && o.Change == ChangeNone {
 		if err := s.Validate(stored.Value); err != nil {
-			errs = append(errs, resetHint(fmt.Errorf("stored %s value refused: %w", stored.Source, err), s.Key, stored))
+			errs = append(errs, resetHint(storedRefusal(stored.Source, err), s.Key, stored))
 		}
 	}
 	if len(errs) > 0 {
@@ -319,10 +331,25 @@ func outcome(s config.Setting, environ []string, stored *Row) Outcome {
 // takes no hint: a reset leaves it in place, and the environment heals
 // it at the next seed.
 func resetHint(err error, key string, stored *Row) error {
-	if stored.Source != sourceAdmin {
+	if stored.Source != SourceAdmin {
 		return err
 	}
-	return fmt.Errorf("%w; clear the administrator's value with: dubplate-server settings reset %s", err, key)
+	return fmt.Errorf("%w; clear the administrator's value with: %s", err, resetCommand(key))
+}
+
+// resetCommand is the command line that clears key's administrator row.
+func resetCommand(key string) string {
+	return "dubplate-server settings reset " + key
+}
+
+// storedRefusal is the refusal of a stored row's value, the row's
+// source naming whose value it was.
+func storedRefusal(source Source, err error) error {
+	return fmt.Errorf("stored %s value refused: %w", source, err)
+}
+
+func unknownSource(key string, source Source) error {
+	return fmt.Errorf("%s: stored row has unknown source %q", key, source)
 }
 
 // unparseable is a stored value's refusal: the setting's own text for
@@ -337,16 +364,16 @@ func (u unparseable) Unwrap() error { return u.err }
 
 // refuse returns o refused for err.
 func (o Outcome) refuse(err error) Outcome {
-	o.Value, o.Change, o.Err = "", Unchanged, err
+	o.Value, o.Change, o.Err = "", ChangeNone, err
 	o.Report = "refused: " + err.Error()
 	return o
 }
 
-// parse reads s under kind as [config.ThresholdKind.Parse] does, except
+// parse reads s under kind as [config.Kind.Parse] does, except
 // that a float may be NaN or infinite: outcome parses stored rows that
 // never passed a validator, and a stored non-finite row must parse so
 // that a re-seed can heal it rather than refuse it.
-func parse(kind config.ThresholdKind, s string) (any, error) {
+func parse(kind config.Kind, s string) (any, error) {
 	if kind == config.KindFloat {
 		return strconv.ParseFloat(s, 64)
 	}
@@ -355,7 +382,7 @@ func parse(kind config.ThresholdKind, s string) (any, error) {
 
 // equal reports whether a and b parse to the same value under kind,
 // so "60m" equals "1h". A value that does not parse equals nothing.
-func equal(kind config.ThresholdKind, a, b string) bool {
+func equal(kind config.Kind, a, b string) bool {
 	va, errA := parse(kind, a)
 	vb, errB := parse(kind, b)
 	return errA == nil && errB == nil && va == vb

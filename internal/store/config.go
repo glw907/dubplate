@@ -17,7 +17,7 @@ var busyTimeoutThreshold = config.Threshold{
 	Key:         "DUBPLATE_STORE_BUSY_TIMEOUT",
 	Kind:        config.KindDuration,
 	Default:     "15s",
-	Doc:         "a Go duration string, for example 15s",
+	Form:        "a Go duration string, for example 15s",
 	Description: "how long a statement waits on another connection's lock",
 	Sensitivity: config.NotSensitive,
 }
@@ -48,7 +48,7 @@ var migrationWaitThreshold = config.Threshold{
 	Key:         "DUBPLATE_STORE_MIGRATION_WAIT",
 	Kind:        config.KindDuration,
 	Default:     "5m",
-	Doc:         "a Go duration string, for example 5m",
+	Form:        "a Go duration string, for example 5m",
 	Description: "how long a start waits for the store lock before it gives up",
 	Sensitivity: config.NotSensitive,
 }
@@ -69,7 +69,7 @@ var LocalSnapshotKeepSetting = config.Setting{
 	Key:         "DUBPLATE_STORE_LOCAL_SNAPSHOT_KEEP",
 	Kind:        config.KindInt,
 	Default:     "3",
-	Doc:         "an integer count of local snapshot copies to keep, for example 3",
+	Form:        "an integer count of local snapshot copies to keep, for example 3",
 	Apply:       config.ApplyNextOperation,
 	Floor:       "1",
 	Ceiling:     "100",
@@ -100,8 +100,8 @@ func (e rangeError) Unwrap() error { return errOutOfRange }
 // BusyTimeout resolves DUBPLATE_STORE_BUSY_TIMEOUT from environ and
 // checks it against its range, naming a bound in milliseconds, the unit
 // SQLite takes. A value that fails to parse is returned as
-// config.ParseDuration reports it, a failure doctor's own threshold row
-// already names.
+// [config.Threshold.Duration] reports it, a failure doctor's own
+// threshold row already names.
 func BusyTimeout(environ []string) (time.Duration, error) {
 	return boundedDuration(environ, busyTimeoutThreshold, busyTimeoutFloor, busyTimeoutCeiling, func(d time.Duration) string {
 		return strconv.FormatInt(d.Milliseconds(), 10) + "ms"
@@ -118,7 +118,7 @@ func MigrationWait(environ []string) (time.Duration, error) {
 // floor and ceiling with a [rangeError] that names th's key and the
 // bound it crossed, rendered by show.
 func boundedDuration(environ []string, th config.Threshold, floor, ceiling time.Duration, show func(time.Duration) string) (time.Duration, error) {
-	d, err := config.ParseDuration(environ, th)
+	d, err := th.Duration(environ)
 	if err != nil {
 		return 0, err
 	}

@@ -58,7 +58,7 @@ func TestEvaluateFacts_TableAbsent(t *testing.T) {
 			name:       "an in-bounds environment value: seeds",
 			env:        []string{keyKeep + "=20"},
 			wantValue:  "20",
-			wantChange: Seed,
+			wantChange: ChangeSeed,
 		},
 		{
 			name:    "an environment value above the ceiling: refused naming the key and the bound",
@@ -103,10 +103,9 @@ func TestEvaluateFacts_TableAbsent(t *testing.T) {
 	}
 }
 
-// TestEvaluate_CorrelatedRuleRefusesBothRows proves the per-key half of
-// Task 5's doctor table: a correlated rule's refusal marks both keys'
-// own outcomes refused, naming both, not only the joined evaluation
-// error.
+// TestEvaluate_CorrelatedRuleRefusesBothRows proves a correlated rule's
+// refusal marks both keys' own outcomes refused, naming both, not only
+// the joined evaluation error, which is what doctor reports per key.
 func TestEvaluate_CorrelatedRuleRefusesBothRows(t *testing.T) {
 	reg := correlatedRegistry()
 	rows := []Row{

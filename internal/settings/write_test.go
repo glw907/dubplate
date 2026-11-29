@@ -44,18 +44,18 @@ var errGuardRefused = errors.New("actor is not an admin")
 func writeRegistry() *config.Registry {
 	reg := newRegistry()
 	reg.AddSetting(config.Setting{
-		Key: keySensitive, Kind: config.KindInt, Default: "5", Doc: "an integer",
+		Key: keySensitive, Kind: config.KindInt, Default: "5", Form: "an integer",
 		Apply: config.ApplyImmediately, Floor: "1", Ceiling: "10",
 		Description: testDescription, Sensitivity: config.Sensitive,
 	})
 	reg.AddSetting(config.Setting{
-		Key: keyRestart, Kind: config.KindInt, Default: "5", Doc: "an integer",
+		Key: keyRestart, Kind: config.KindInt, Default: "5", Form: "an integer",
 		Apply: config.ApplyRestart, Floor: "1", Ceiling: "10",
 		Description: testDescription, Sensitivity: config.NotSensitive,
 	})
-	reg.AddWallRow(config.WallRow{Key: keyWall, Description: testDescription, Sensitivity: config.Sensitive})
+	reg.AddWallRow(config.KeyDecl{Key: keyWall, Description: testDescription, Sensitivity: config.Sensitive})
 	reg.AddThreshold(config.Threshold{
-		Key: keyThreshold, Kind: config.KindInt, Default: "3", Doc: "an integer",
+		Key: keyThreshold, Kind: config.KindInt, Default: "3", Form: "an integer",
 		Description: testDescription, Sensitivity: config.NotSensitive,
 	})
 	reg.AddIntegrationClass(config.IntegrationClass{
@@ -206,7 +206,7 @@ func TestSet(t *testing.T) {
 			fixture: []fixtureRow{seededRow(keyKeep, "20")},
 			environ: []string{keyKeep + "=20"},
 			key:     keyKeep, value: "30",
-			wantErr: ErrEnvironmentSets,
+			wantErr: ErrSetByEnvironment,
 		},
 		{
 			name:    "equal to the environment's value: writes nothing, names the environment",
@@ -318,7 +318,7 @@ func TestReset(t *testing.T) {
 			fixture: []fixtureRow{adminRow(keyKeep, "20", "20")},
 			environ: []string{keyKeep + "=20"},
 			key:     keyKeep,
-			wantErr: ErrEnvironmentSets,
+			wantErr: ErrSetByEnvironment,
 		},
 		{name: "an unregistered key", key: "DUBPLATE_TEST_NOPE", wantErr: ErrNotSetting},
 		{name: "a wall key", key: keyWall, wantErr: ErrNotSetting},
@@ -375,8 +375,8 @@ func TestReset_EnvironmentSetsByChannel(t *testing.T) {
 
 		_, err := Reset(ctxFor(t), h, writeRegistry(), environ, testAuthor, nil, keyKeep, testNow)
 
-		if !errors.Is(err, ErrEnvironmentSets) {
-			t.Fatalf("Reset err = %v, want ErrEnvironmentSets", err)
+		if !errors.Is(err, ErrSetByEnvironment) {
+			t.Fatalf("Reset err = %v, want ErrSetByEnvironment", err)
 		}
 		wantUnchanged(t, h, before)
 	})

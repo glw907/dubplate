@@ -105,7 +105,7 @@ func TestProductionRegistry_EnvironmentOnlyKeysCarryTheirMarks(t *testing.T) {
 		got[name] = sensitivity
 		described[name] = description
 	}
-	for _, row := range reg.OwnedWall() {
+	for _, row := range reg.WallRows() {
 		add(row.Key, row.Description, row.Sensitivity)
 	}
 	for _, th := range reg.Thresholds() {
@@ -141,7 +141,7 @@ func TestProductionRegistry_EnvironmentOnlyKeysCarryTheirMarks(t *testing.T) {
 }
 
 func TestProductionRegistry_AdminEmailDescriptionNamesItsSeedRole(t *testing.T) {
-	for _, row := range newProductionRegistry().OwnedWall() {
+	for _, row := range newProductionRegistry().WallRows() {
 		if row.Key != "DUBPLATE_ADMIN_EMAIL" {
 			continue
 		}

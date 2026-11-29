@@ -1,19 +1,18 @@
 package config
 
 import (
-	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 )
 
-// Registry holds every declaration a rung contributes to the config
-// wall: owned wall rows, reserved classes, integration classes,
-// thresholds, identity sources, and store-homed settings with the
-// correlated rules over them, plus the superseded-name map.
-// [NewRegistry] returns a fresh value already carrying this package's own
-// declarations; a rung whose package exists registers its own from
-// there.
+// Registry holds every declaration the config wall enforces: owned wall
+// rows, reserved classes, integration classes, thresholds, identity
+// sources, and store-homed settings with the correlated rules over
+// them, plus the superseded names. [NewRegistry] returns a fresh value
+// already carrying this package's own declarations, and every other
+// package registers its own into it.
 //
 // Registration is an explicit call rather than an init function, so
 // declaration order stays visible in the caller's own code and a test
@@ -25,11 +24,11 @@ import (
 // same choice: flag.(*FlagSet).Var, database/sql.Register, and
 // expvar.Publish all panic on a collision, because the caller is a
 // programmer who mis-declared, never an adopter who mis-configured. A
-// gate-resident test constructs the production registry exactly as the
-// binary does, so a collision fails the gate on the lane that
-// introduced it rather than surfacing only when the binary runs.
+// test constructs the production registry exactly as the binary does,
+// so a collision fails the tests rather than surfacing only when the
+// binary runs.
 type Registry struct {
-	ownedWall          []WallRow
+	ownedWall          []KeyDecl
 	reservedClasses    []ReservedClass
 	integrationClasses []IntegrationClass
 	thresholds         []Threshold
@@ -38,12 +37,7 @@ type Registry struct {
 	correlatedRules    []CorrelatedRule
 	superseded         map[string]string
 
-	// claims tracks every key claimed so far to the name of the
-	// family that claimed it, so a key declared in a second family
-	// panics naming both. Each family's entry point checks its own
-	// slice for a within-family duplicate before this map ever sees
-	// the key, so the two checks are independent and either can be
-	// removed without disturbing the other.
+	// claims maps every declared key to the family that declares it.
 	claims map[string]string
 }
 
@@ -67,7 +61,7 @@ func NewRegistry() *Registry {
 		r.AddWallRow(row)
 	}
 	for _, class := range reservedClasses {
-		r.AddReservedClass(class)
+		r.addReservedClass(class)
 	}
 	for name, reason := range supersededKeys {
 		r.AddSuperseded(name, reason)
@@ -88,9 +82,7 @@ const (
 )
 
 // panicDuplicate panics reporting that key, already declared in
-// existing, cannot also be declared in family. Every family's
-// collision check shares this one message shape, so a rung reading
-// one panic recognizes them all.
+// existing, cannot also be declared in family.
 func panicDuplicate(key, existing, family string) {
 	panic(fmt.Sprintf("%s: already declared in %s, cannot also declare in %s", key, existing, family))
 }
@@ -107,95 +99,147 @@ func requirePrefix(family, key string) {
 	}
 }
 
-// claim panics if key was already claimed by a family other than
-// family, then records that family claims key. It
-// deliberately does not flag a repeat claim from the same family: that
-// is a within-family duplicate, and each family's own
-// entry point checks for it separately, so the two checks stay
-// independent of each other. Callers run [requirePrefix] on key before
-// calling claim.
-func (r *Registry) claim(family, key string) {
-	if existing, ok := r.claims[key]; ok && existing != family {
-		panicDuplicate(key, existing, family)
+// claim records that family declares keys. It panics, before recording
+// any, if a key repeats within keys or is already declared, whether in
+// family or in another. The one repeat it allows is a key an earlier
+// identity source declared, since two ways of establishing identity can
+// legitimately need one value. Callers run [requirePrefix] on each key
+// first.
+func (r *Registry) claim(family string, keys ...string) {
+	for i, key := range keys {
+		if slices.Contains(keys[:i], key) {
+			panicDuplicate(key, family, family)
+		}
+		existing, ok := r.claims[key]
+		if ok && (existing != familyIdentitySource || family != familyIdentitySource) {
+			panicDuplicate(key, existing, family)
+		}
 	}
-	r.claims[key] = family
+	for _, key := range keys {
+		r.claims[key] = family
+	}
 }
 
-// requireDescribed panics if key, declared in family, carries no
+// familyOf reports the family that declares key. The selector the
+// identity sources share answers as an identity source key when no
+// family declares it, because a registry can declare a source before
+// any package registers the selector as a wall row, and the wall must
+// not call the selector unknown in the meantime.
+func (r *Registry) familyOf(key string) (string, bool) {
+	if family, ok := r.claims[key]; ok {
+		return family, true
+	}
+	if len(r.identitySources) > 0 && r.identitySources[0].Selector == key {
+		return familyIdentitySource, true
+	}
+	return "", false
+}
+
+// reservedClassOf reports the class name belongs to in r, if any.
+func (r *Registry) reservedClassOf(name string) (ReservedClass, bool) {
+	for _, class := range r.reservedClasses {
+		if slices.Contains(class.Keys, name) {
+			return class, true
+		}
+	}
+	return ReservedClass{}, false
+}
+
+// integrationClassOf reports the integration class name belongs to in
+// r, by its Flag or a Required key, if any.
+func (r *Registry) integrationClassOf(name string) (IntegrationClass, bool) {
+	for _, class := range r.integrationClasses {
+		if name == class.Flag.Key || slices.ContainsFunc(class.Required, func(k KeyDecl) bool { return k.Key == name }) {
+			return class, true
+		}
+	}
+	return IntegrationClass{}, false
+}
+
+// requireDescribed panics if k, declared in family, carries no
 // description or no named sensitivity. Every Add* entry point calls
 // it for each of its keys, beside [requirePrefix]: a registered key
 // always says what it controls and whether a change to it needs care.
-func requireDescribed(family, key, description string, sensitivity Sensitivity) {
-	if strings.TrimSpace(description) == "" {
-		panic(fmt.Sprintf("%s: declared in %s without a description", key, family))
+func requireDescribed(family string, k KeyDecl) {
+	if strings.TrimSpace(k.Description) == "" {
+		panic(fmt.Sprintf("%s: declared in %s without a description", k.Key, family))
 	}
-	if sensitivity != NotSensitive && sensitivity != Sensitive {
-		panic(fmt.Sprintf("%s: declared in %s without a named sensitivity, got %v", key, family, sensitivity))
+	if k.Sensitivity != NotSensitive && k.Sensitivity != Sensitive {
+		panic(fmt.Sprintf("%s: declared in %s without a named sensitivity, got %v", k.Key, family, k.Sensitivity))
 	}
 }
 
 // requireDescribedKeys applies [requireDescribed] to each of keys.
 func requireDescribedKeys(family string, keys ...[]KeyDecl) {
 	for _, decl := range slices.Concat(keys...) {
-		requireDescribed(family, decl.Key, decl.Description, decl.Sensitivity)
+		requireDescribed(family, decl)
 	}
 }
 
 // AddWallRow registers row as an owned wall row, a key [Load]
-// requires. Its Name must carry the DUBPLATE_ prefix and
+// requires. Its Key must carry the DUBPLATE_ prefix and
 // is checked against every other declared key. A row without a
 // description or a sensitivity panics naming it.
-func (r *Registry) AddWallRow(row WallRow) {
+func (r *Registry) AddWallRow(row KeyDecl) {
 	requirePrefix(familyOwnedWall, row.Key)
-	requireDescribed(familyOwnedWall, row.Key, row.Description, row.Sensitivity)
-	if r.ownedNow(row.Key) {
-		panicDuplicate(row.Key, familyOwnedWall, familyOwnedWall)
-	}
+	requireDescribed(familyOwnedWall, row)
 	r.claim(familyOwnedWall, row.Key)
 	r.ownedWall = append(r.ownedWall, row)
 }
 
-// OwnedWall returns the owned wall's rows in declaration order.
-func (r *Registry) OwnedWall() []WallRow {
+// WallRows returns the owned wall's rows in declaration order.
+func (r *Registry) WallRows() []KeyDecl {
 	return slices.Clone(r.ownedWall)
 }
 
-// AddReservedClass registers class's keys as reserved. Each key is
-// checked against every already-reserved key and then against every
-// other family, so a reserved key that is also, say, an integration
-// key panics naming both classes.
-func (r *Registry) AddReservedClass(class ReservedClass) {
-	for i, key := range class.Keys {
-		if slices.Contains(class.Keys[:i], key) {
-			panicDuplicate(key, familyReserved, familyReserved)
-		}
-	}
-	for _, key := range class.Keys {
-		requirePrefix(familyReserved, key)
-		for _, existing := range r.reservedClasses {
-			if slices.Contains(existing.Keys, key) {
-				panicDuplicate(key, familyReserved, familyReserved)
+// EnvKeys yields every key only the environment sets, each once: the
+// wall rows, each identity source's required and optional keys, each
+// integration class's flag and required keys, and the thresholds, each
+// family in declaration order. A key two identity sources share yields
+// at its first declaration. A store-homed [Setting] is not among them.
+func (r *Registry) EnvKeys() iter.Seq[KeyDecl] {
+	keys := slices.Clone(r.ownedWall)
+	seen := make(map[string]bool)
+	for _, src := range r.identitySources {
+		for _, k := range slices.Concat(src.Required, src.Optional) {
+			if !seen[k.Key] {
+				seen[k.Key] = true
+				keys = append(keys, k)
 			}
 		}
-		r.claim(familyReserved, key)
 	}
+	for _, class := range r.integrationClasses {
+		keys = append(append(keys, class.Flag), class.Required...)
+	}
+	for _, t := range r.thresholds {
+		keys = append(keys, t.decl())
+	}
+	return slices.Values(keys)
+}
+
+// addReservedClass registers class's keys as reserved. A key already
+// declared, as reserved or in another family, panics naming both
+// families.
+func (r *Registry) addReservedClass(class ReservedClass) {
+	for _, key := range class.Keys {
+		requirePrefix(familyReserved, key)
+	}
+	r.claim(familyReserved, class.Keys...)
 	r.reservedClasses = append(r.reservedClasses, class)
 }
 
 // ReservedClasses returns the reserved classes in declaration order,
-// never sorted: doctor prints them in table order, which is not rung
-// order, and that order is the contract.
+// never sorted: doctor prints them in that order.
 func (r *Registry) ReservedClasses() []ReservedClass {
 	return slices.Clone(r.reservedClasses)
 }
 
 // AddIntegrationClass registers class as an adopter-optional
-// integration, distinct from a reserved class because it is enabled by
-// a flag rather than blocked until a rung lands. class
-// must carry a non-empty Flag that is not one of its own Required
-// keys; an integration whose enable flag is itself one of the keys it
-// gates could never be told apart from a required row in an error
-// message.
+// integration, distinct from a reserved class because a flag enables
+// it. class must carry a non-empty Flag that is not one of its own
+// Required keys; an integration whose enable flag is itself one of the
+// keys it gates could never be told apart from a required row in an
+// error message.
 //
 // Flag and Required claim across families, so a key that collides
 // with an owned-wall, reserved, or superseded name is refused rather
@@ -214,22 +258,7 @@ func (r *Registry) AddIntegrationClass(class IntegrationClass) {
 	for _, key := range keys {
 		requirePrefix(familyIntegration, key)
 	}
-	for i, key := range keys {
-		if slices.Contains(keys[:i], key) {
-			panicDuplicate(key, familyIntegration, familyIntegration)
-		}
-	}
-	for _, key := range keys {
-		for _, existing := range r.integrationClasses {
-			if key == existing.Flag.Key || slices.ContainsFunc(existing.Required, func(k KeyDecl) bool { return k.Key == key }) {
-				panicDuplicate(key, familyIntegration, familyIntegration)
-			}
-		}
-	}
-
-	for _, key := range keys {
-		r.claim(familyIntegration, key)
-	}
+	r.claim(familyIntegration, keys...)
 	r.integrationClasses = append(r.integrationClasses, class)
 }
 
@@ -239,110 +268,22 @@ func (r *Registry) IntegrationClasses() []IntegrationClass {
 	return slices.Clone(r.integrationClasses)
 }
 
-// AddThreshold registers t as a behavior tunable. t.Default must parse
-// under t.Kind, and t.Kind must name a parser; both are refused here,
-// at registration, rather than left for Load to discover as an
-// environment-shaped parse failure. A threshold without a description
-// or a sensitivity panics naming it.
+// AddThreshold registers t as a behavior tunable. t.Kind must name a
+// parser, and t.Default must parse under it and lie within t's bounds;
+// each is refused here, at registration, rather than left to surface
+// as an environment-shaped refusal at a read. A threshold without a
+// description or a sensitivity panics naming it.
 func (r *Registry) AddThreshold(t Threshold) {
 	requirePrefix(familyThresholds, t.Key)
-	requireDescribed(familyThresholds, t.Key, t.Description, t.Sensitivity)
-	if slices.ContainsFunc(r.thresholds, func(existing Threshold) bool { return existing.Key == t.Key }) {
-		panicDuplicate(t.Key, familyThresholds, familyThresholds)
-	}
-	validateThresholdDefault(t)
+	requireDescribed(familyThresholds, t.decl())
 	r.claim(familyThresholds, t.Key)
+	validateThreshold(t)
 	r.thresholds = append(r.thresholds, t)
-}
-
-// validateThresholdDefault panics if t's Default cannot be parsed
-// under its declared Kind, or if Kind names no parser: both are
-// registration bugs, never an adopter's environment problem. This is
-// the check that catches a threshold whose Kind was never set: KindInt
-// is iota's zero, so a float threshold with no
-// explicit Kind carries a named kind and would pass an enum-membership
-// test alone; only parsing Default under the declared Kind catches it.
-//
-// A numeric Default outside t's Floor and Ceiling panics the same way.
-//
-// KindString's own invalid Default is the empty string, checked here
-// beside the parse, since every string parses; the reason is
-// [ParseString]'s own doc.
-func validateThresholdDefault(t Threshold) {
-	_, err := t.Kind.Parse(t.Default)
-	switch {
-	case errors.Is(err, errUnnamedKind):
-		panic(fmt.Sprintf("%s: unnamed threshold kind %v", t.Key, t.Kind))
-	case err != nil, t.Kind == KindString && t.Default == "":
-		panic(fmt.Sprintf("%s: invalid default %q", t.Key, t.Default))
-	}
-
-	var outside error
-	switch t.Kind {
-	case KindInt:
-		_, outside = ParseInt(nil, t)
-	case KindDuration:
-		_, outside = ParseDuration(nil, t)
-	case KindFloat:
-		_, outside = ParseFloat(nil, t)
-	}
-	if outside != nil {
-		panic(outside.Error())
-	}
 }
 
 // Thresholds returns the registered thresholds in declaration order.
 func (r *Registry) Thresholds() []Threshold {
 	return slices.Clone(r.thresholds)
-}
-
-// IdentitySource is one way a deployment establishes who a request
-// comes from. A deployment runs exactly one, named by the value of
-// Selector, which is why the family selects over declarations rather
-// than gating each on a boolean flag the way [IntegrationClass] does.
-// The rung that builds a source declares it from its own file, so this
-// package names no source and no key of one.
-//
-// Required and Optional differ in what [Load] does with them, not in
-// what the wall accepts: Load requires every Required key once the
-// source is selected and reads every Optional key that is set, while
-// an unselected source's keys are accepted and never read, so an
-// adopter can keep a second source's configuration in place and switch
-// between them by one value.
-type IdentitySource struct {
-	// Name is the value Selector carries to select this source, and
-	// the name doctor prints for its row.
-	Name string
-	// Selector is the environment key whose value names the active
-	// source. Every declared source names the same one. It is not
-	// claimed as this family's key: the rung declaring the first
-	// source registers it as an owned wall row, which is what makes
-	// Load require it.
-	Selector string
-	Required []KeyDecl
-	Optional []KeyDecl
-	// Validate reports what this source makes of its own
-	// configuration: values carries its resolved Required and Optional
-	// values by key, absent for any that resolved unset, and environ
-	// is the same os.Environ() snapshot Load read. The snapshot is
-	// what lets a hook validate a registered [Threshold], which
-	// resolves at its point of use and never through Load.
-	//
-	// Load runs the hook whenever the source is selected, including
-	// when a required key is unset, so a value rule and a missing row
-	// are reported together rather than one pass at a time; a hook
-	// therefore checks a value only when values carries it. Its error
-	// joins Load's others. A nil Validate is a source with no value
-	// rules of its own.
-	Validate func(values map[string]string, environ []string) error
-}
-
-// Selected reports whether environ selects s, by comparing s.Name
-// against the value of s.Selector. It is doctor's own derivation, on
-// [IntegrationClass.Enabled]'s precedent.
-func (s IdentitySource) Selected(environ []string) bool {
-	v, _ := newWall(environ).get(s.Selector)
-	return v == s.Name
 }
 
 // AddIdentitySource registers src as one of the identity sources a
@@ -351,8 +292,7 @@ func (s IdentitySource) Selected(environ []string) bool {
 // reserved, integration, or superseded name is refused here rather
 // than misclassifying at load, and a key without a description or a
 // sensitivity panics naming it. Two sources may share a key, since two
-// ways of establishing identity can legitimately need one value, and
-// [Registry.claim] permits a repeat claim from the same family.
+// ways of establishing identity can legitimately need one value.
 //
 // A second source declared on a different Selector panics: a
 // deployment selects one source through one key, and two selectors
@@ -379,14 +319,7 @@ func (r *Registry) AddIdentitySource(src IdentitySource) {
 	for _, key := range keys {
 		requirePrefix(familyIdentitySource, key)
 	}
-	for i, key := range keys {
-		if slices.Contains(keys[:i], key) {
-			panicDuplicate(key, familyIdentitySource, familyIdentitySource)
-		}
-	}
-	for _, key := range keys {
-		r.claim(familyIdentitySource, key)
-	}
+	r.claim(familyIdentitySource, keys...)
 	r.identitySources = append(r.identitySources, src)
 }
 
@@ -394,21 +327,6 @@ func (r *Registry) AddIdentitySource(src IdentitySource) {
 // declaration order.
 func (r *Registry) IdentitySources() []IdentitySource {
 	return slices.Clone(r.identitySources)
-}
-
-// identitySourceKey reports whether name is declared by an identity
-// source in r: the selector every source shares, or any source's
-// Required or Optional key. The selector answers here as well as on
-// the owned wall, because a registry can declare a source before any
-// rung registers the selector as a wall row, and the wall must not
-// call the selector unknown in the meantime.
-func (r *Registry) identitySourceKey(name string) bool {
-	for _, src := range r.identitySources {
-		if name == src.Selector || slices.ContainsFunc(slices.Concat(src.Required, src.Optional), func(k KeyDecl) bool { return k.Key == name }) {
-			return true
-		}
-	}
-	return false
 }
 
 // AddSetting registers s as a store-homed key. Its key claims across
@@ -425,10 +343,8 @@ func (r *Registry) identitySourceKey(name string) bool {
 // description or sensitivity.
 func (r *Registry) AddSetting(s Setting) {
 	requirePrefix(familySettings, s.Key)
-	requireDescribed(familySettings, s.Key, s.Description, s.Sensitivity)
-	if r.hasSetting(s.Key) {
-		panicDuplicate(s.Key, familySettings, familySettings)
-	}
+	requireDescribed(familySettings, s.decl())
+	r.claim(familySettings, s.Key)
 	switch {
 	case s.Apply == 0:
 		panic(fmt.Sprintf("%s: setting declared with no apply mode", s.Key))
@@ -439,7 +355,6 @@ func (r *Registry) AddSetting(s Setting) {
 	if err := s.validate(s.Default); err != nil {
 		panic(fmt.Sprintf("%s: invalid default %q: %v", s.Key, s.Default, err))
 	}
-	r.claim(familySettings, s.Key)
 	r.settings = append(r.settings, s)
 }
 
@@ -447,6 +362,16 @@ func (r *Registry) AddSetting(s Setting) {
 // carrying the validator [Registry.AddSetting] built for it.
 func (r *Registry) Settings() []Setting {
 	return slices.Clone(r.settings)
+}
+
+// Setting returns the registered setting named key, carrying its
+// validator, and reports whether key names one.
+func (r *Registry) Setting(key string) (Setting, bool) {
+	if family, _ := r.familyOf(key); family != familySettings {
+		return Setting{}, false
+	}
+	i := slices.IndexFunc(r.settings, func(s Setting) bool { return s.Key == key })
+	return r.settings[i], true
 }
 
 // AddCorrelatedRule registers rule as a check over two or more
@@ -471,10 +396,11 @@ func (r *Registry) AddCorrelatedRule(rule CorrelatedRule) {
 		if slices.Contains(rule.Keys[:i], key) {
 			panic(fmt.Sprintf("correlated rule %q names %s more than once", rule.Name, key))
 		}
-		if r.hasSetting(key) {
+		family, ok := r.familyOf(key)
+		if family == familySettings {
 			continue
 		}
-		if family, ok := r.claims[key]; ok {
+		if ok {
 			panic(fmt.Sprintf("%s: correlated rule %q names a key that is not a registered setting, declared in %s", key, rule.Name, family))
 		}
 		panic(fmt.Sprintf("%s: correlated rule %q names a key that is not a registered setting", key, rule.Name))
@@ -490,9 +416,7 @@ func (r *Registry) CorrelatedRules() []CorrelatedRule {
 
 // AddSuperseded registers name as a pre-pivot key with no meaning in
 // the greenfield wall, reason being the message rejectNamespace reports
-// for it. The superseded family stays a map rather than a slice
-// because no caller enumerates it: supersessionOf is a single lookup,
-// and order is meaningless for one.
+// for it.
 func (r *Registry) AddSuperseded(name, reason string) {
 	requirePrefix(familySuperseded, name)
 	if _, ok := r.superseded[name]; ok {

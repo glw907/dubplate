@@ -26,9 +26,9 @@ import (
 func TestRegisterIntakeConfig_StagingWallRow(t *testing.T) {
 	reg := newProductionRegistry()
 
-	var row config.WallRow
+	var row config.KeyDecl
 	var found bool
-	for _, r := range reg.OwnedWall() {
+	for _, r := range reg.WallRows() {
 		if r.Key == "DUBPLATE_STAGING_DIR" {
 			row, found = r, true
 		}
@@ -257,7 +257,7 @@ func TestIntakeSettings(t *testing.T) {
 	)
 	tests := []struct {
 		key         string
-		kind        config.ThresholdKind
+		kind        config.Kind
 		def         string
 		floor       string
 		ceiling     string
@@ -345,8 +345,8 @@ func TestIntakeSettings_OutOfBounds(t *testing.T) {
 func TestIntakeGroupQuotaDocSaysZeroMeansNoCap(t *testing.T) {
 	for _, s := range newProductionRegistry().Settings() {
 		if s.Key == "DUBPLATE_INTAKE_GROUP_QUOTA_BYTES" {
-			if !strings.Contains(s.Doc, "0") || !strings.Contains(s.Doc, "no group cap") {
-				t.Errorf("Doc = %q, want it to say that 0 means no group cap", s.Doc)
+			if !strings.Contains(s.Form, "0") || !strings.Contains(s.Form, "no group cap") {
+				t.Errorf("Form = %q, want it to say that 0 means no group cap", s.Form)
 			}
 			return
 		}

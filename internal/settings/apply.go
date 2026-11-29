@@ -10,6 +10,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -26,7 +27,7 @@ var errNoGeneration = errors.New("settings_generation holds no row")
 //
 // The rows are read inside the write's own transaction, so a write
 // another process commits between the read and the write cannot be
-// overwritten. Every row it writes carries the source 'env_seed'.
+// overwritten. Every row it writes carries [SourceEnvSeed].
 //
 // h.Update refuses a context with no deadline, so ctx must carry one.
 func Apply(ctx context.Context, h *store.Handle, reg *config.Registry, environ []string, now time.Time, log *slog.Logger) error {
@@ -48,7 +49,7 @@ func Apply(ctx context.Context, h *store.Handle, reg *config.Registry, environ [
 	}
 
 	for _, o := range ev.Outcomes {
-		if o.Change != Unchanged {
+		if o.Change != ChangeNone {
 			log.Info("setting "+o.Change.String(), "key", o.Key, "outcome", o.Report)
 		}
 	}
@@ -67,24 +68,24 @@ func writeChanges(ctx context.Context, tx *store.Tx, outcomes []Outcome, now tim
 		var oldValue, newValue any
 		var err error
 		switch o.Change {
-		case Unchanged:
+		case ChangeNone:
 			continue
-		case Seed:
+		case ChangeSeed:
 			newValue = o.Env
 			_, err = tx.Exec(ctx, `INSERT INTO settings (key, value, source, seed_value, actor, updated_at)
-				VALUES (?, ?, 'env_seed', ?, 'system', ?)`, o.Key, o.Env, o.Env, at)
-		case Reseed:
+				VALUES (?, ?, ?, ?, ?, ?)`, o.Key, o.Env, SourceEnvSeed, o.Env, seedAuthor.actor, at)
+		case ChangeReseed:
 			oldValue, newValue = o.Stored.Value, o.Env
-			_, err = tx.Exec(ctx, `UPDATE settings SET value = ?, seed_value = ?, actor = 'system', updated_at = ?
-				WHERE key = ? AND source = 'env_seed'`, o.Env, o.Env, at, o.Key)
-		case Remove:
+			_, err = tx.Exec(ctx, `UPDATE settings SET value = ?, seed_value = ?, actor = ?, updated_at = ?
+				WHERE key = ? AND source = ?`, o.Env, o.Env, seedAuthor.actor, at, o.Key, SourceEnvSeed)
+		case ChangeRemove:
 			oldValue = o.Stored.Value
-			_, err = tx.Exec(ctx, `DELETE FROM settings WHERE key = ? AND source = 'env_seed'`, o.Key)
+			_, err = tx.Exec(ctx, `DELETE FROM settings WHERE key = ? AND source = ?`, o.Key, SourceEnvSeed)
 		}
 		if err != nil {
 			return fmt.Errorf("%s: write %s: %w", o.Key, o.Change, err)
 		}
-		if err := insertAudit(ctx, tx, at, o.Change.String(), "system", "env_seed", o.Key, oldValue, newValue); err != nil {
+		if err := insertAudit(ctx, tx, at, o.Change.String(), seedAuthor, o.Key, oldValue, newValue); err != nil {
 			return fmt.Errorf("%s: audit %s: %w", o.Key, o.Change, err)
 		}
 		changed = true
@@ -113,11 +114,32 @@ func readTxRows(ctx context.Context, tx *store.Tx) ([]Row, error) {
 	return rows, nil
 }
 
+// The kinds a settings_audit row records.
+const (
+	auditSet    = "set"
+	auditReset  = "reset"
+	auditSeed   = "seed"
+	auditReseed = "reseed"
+	auditRemove = "remove"
+)
+
+// An author is who a settings_audit row records as making a change.
+type author struct {
+	actor, channel string
+}
+
+// seedAuthor is the author of every change the seed rule writes.
+var seedAuthor = author{actor: "system", channel: "env_seed"}
+
+func authorOf(by identity.Actor) author {
+	return author{actor: by.String(), channel: by.Channel().String()}
+}
+
 // insertAudit writes one settings_audit row through tx. A nil oldValue
 // or newValue is stored as NULL.
-func insertAudit(ctx context.Context, tx *store.Tx, at int64, kind, actor, channel, key string, oldValue, newValue any) error {
+func insertAudit(ctx context.Context, tx *store.Tx, at int64, kind string, by author, key string, oldValue, newValue any) error {
 	_, err := tx.Exec(ctx, `INSERT INTO settings_audit (id, at, kind, actor, channel, key, old_value, new_value)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id.New(), at, kind, actor, channel, key, oldValue, newValue)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id.New(), at, kind, by.actor, by.channel, key, oldValue, newValue)
 	return err
 }
 

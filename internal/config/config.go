@@ -11,11 +11,10 @@
 //     source is declared, DUBPLATE_IDENTITY_SOURCE, the selector naming
 //     which declared identity source is active (internal/auth registers
 //     it as an owned wall row alongside the source itself).
-//  2. Reserved for a rung: a name the wall recognizes as belonging to
-//     a capability that has not landed yet. Setting one early is a
-//     load error naming its class, never "unknown". The
-//     classes are pipeline, monitoring, and decision and review
-//     queues. See
+//  2. Reserved: a name the wall recognizes as belonging to a
+//     capability that has not landed yet. Setting one early is a load
+//     error naming its class, never "unknown". The classes are
+//     pipeline, monitoring, and decision and review queues. See
 //     [Registry.ReservedClasses] for the exact membership.
 //  3. Adopter-optional integration: a name accepted only when its
 //     class's own Flag resolves true. The class's Required rows are
@@ -38,15 +37,13 @@
 //     and switch between them by one value. See
 //     [Registry.IdentitySources] for the exact membership; the owning
 //     package registers its own source.
-//  6. Unknown: any other DUBPLATE_* name. This is the compat
-//     discipline that beets 2.4.0's silent plugin-list regression
-//     taught: an unrecognized key refuses the start rather than
-//     degrading it.
+//  6. Unknown: any other DUBPLATE_* name. An unrecognized key refuses
+//     the start rather than degrading it.
 //
-// Two kinds of declared name sit outside those six, and rejectNamespace
-// accepts both without parsing their values. A behavior tunable a rung
+// Two kinds of declared name sit outside those six, and Load accepts
+// both without parsing their values. A behavior tunable a package
 // registers as a [Threshold] resolves from the environment at its point
-// of use. A store-homed key a rung registers as a [Setting] lives in
+// of use. A store-homed key a package registers as a [Setting] lives in
 // the store, and its environment value is only a seed that the seed
 // evaluation parses and bounds; this package never reads it.
 //
@@ -59,18 +56,7 @@
 // setting.
 package config
 
-import (
-	"errors"
-	"fmt"
-	"maps"
-	"slices"
-	"strconv"
-	"strings"
-	"unicode"
-	"unicode/utf8"
-
-	"github.com/glw907/dubplate/internal/identity"
-)
+import "errors"
 
 // ErrMissing marks a required wall row Load found unset. Load wraps it
 // once per missing row and joins every wrap with [errors.Join], so a
@@ -99,44 +85,28 @@ func (e *KeyError) Error() string {
 // Unwrap returns the sentinel behind the refusal, or nil.
 func (e *KeyError) Unwrap() error { return e.Err }
 
-// Lookup returns key's value in environ (os.Environ() form) and
-// reports whether it is set, by the wall's own rule: a later entry
-// wins over an earlier one for the same key, and an empty value is
-// unset.
-func Lookup(environ []string, key string) (string, bool) {
-	var value string
-	for _, kv := range environ {
-		if k, v, ok := strings.Cut(kv, "="); ok && k == key {
-			value = v
-		}
-	}
-	return value, value != ""
-}
-
 // Config is the resolved configuration of one dubplate-server process.
-// It carries the owned wall only; the active identity source joins
-// its fields as IdentitySource once a rung declares one, and that
-// source's own resolved values are reachable by key through
-// [Config.IdentitySourceValue] rather than a named field per source.
-// An enabled integration class's
-// resolved Required values are reachable by class name through
-// [Config.IntegrationEnabled] and [Config.IntegrationValue] rather than
-// a named field per class, so a second integration class needs no
-// second field.
+// Its fields carry this package's own wall rows and the name of the
+// active identity source. Every other resolved value is reached by key:
+// a registered wall row through [Config.WallValue], the active source's
+// keys through [Config.IdentitySourceValue], and an integration class's
+// through [Config.IntegrationEnabled] and [Config.IntegrationValue].
 type Config struct {
 	LibraryRoot string
 	StateDir    string
 	SiteName    string
-	// AdminAddress is DUBPLATE_ADMIN_EMAIL in the login-address normal
-	// form [identity.NormalizeAddress] returns, the form the roster
-	// keys members by. Adopters compare it and never display it.
-	AdminAddress string
 
 	// IdentitySource is the Name of the identity source the selector
 	// selected. It is empty when the registry declares no source, and
 	// when the selector names none of the declared ones, which Load
 	// reports as an error rather than resolving.
 	IdentitySource string
+
+	// adminAddress is DUBPLATE_ADMIN_EMAIL in the login-address normal
+	// form [identity.NormalizeAddress] returns, the form the roster
+	// keys members by. Load refuses an address that does not normalize;
+	// no caller reads the value yet.
+	adminAddress string
 
 	// integrations holds every integration class's resolved state,
 	// keyed by class Name. It is populated for every class Load reads
@@ -183,291 +153,49 @@ func (c *Config) IntegrationValue(className, key string) string {
 // active identity source's Required or Optional rows, as Load resolved
 // it. It returns the empty string for an unset key, for a key the
 // active source does not declare, and for a Config whose registry
-// declared no source. Keying by name rather than adding a field per
-// source is [Config.IntegrationValue]'s own precedent: a second source
-// needs no second field.
+// declared no source.
 func (c *Config) IdentitySourceValue(key string) string {
 	return c.sourceValues[key]
 }
 
 // WallValue returns the resolved value of name, one of the owned wall
-// rows the registry [Load] read declared, as Load resolved it. A rung
-// that registers a row from its own package reads it back here rather
-// than from the environment. It returns the empty string for a name
-// that is not an owned wall row.
+// rows the registry [Load] read declared, as Load resolved it. A package
+// that registers a row reads it back here rather than from the
+// environment. It returns the empty string for a name that is not an
+// owned wall row.
 func (c *Config) WallValue(name string) string {
 	return c.wallValues[name]
-}
-
-// wall indexes one environment snapshot and accumulates load errors. It
-// is the single choke point this package reads the environment through:
-// get owns the duplicate-key (last wins), empty-equals-unset, and
-// =-in-value decisions, and every other accessor in this package calls
-// get rather than reading environ or env directly.
-type wall struct {
-	env  map[string]string
-	errs []error
-	// missing records the names require has already flagged, so a name
-	// required twice is reported once. The identity selector is the
-	// case: it is an owned wall row and the source family's selector
-	// both, and an adopter who left it unset should read one line.
-	missing map[string]bool
-}
-
-// newWall indexes environ (os.Environ() form) into a wall, later
-// entries winning over earlier ones for the same name.
-func newWall(environ []string) *wall {
-	env := make(map[string]string, len(environ))
-	for _, kv := range environ {
-		name, value, ok := strings.Cut(kv, "=")
-		if !ok {
-			continue
-		}
-		env[name] = value
-	}
-	return &wall{env: env, missing: make(map[string]bool)}
-}
-
-// get returns name's value, treating an empty value as unset. The map
-// newWall builds keeps the later of two entries, so get answers by
-// [Lookup]'s rule; the map stays because rejectNamespace walks every
-// name in it.
-func (w *wall) get(name string) (string, bool) {
-	v, ok := w.env[name]
-	if !ok || v == "" {
-		return "", false
-	}
-	return v, true
-}
-
-// require returns name's value, recording [ErrMissing] against name
-// when it is unset.
-func (w *wall) require(name string) string {
-	v, ok := w.get(name)
-	if !ok && !w.missing[name] {
-		w.missing[name] = true
-		w.errs = append(w.errs, &KeyError{Key: name, Reason: ErrMissing.Error(), Err: ErrMissing})
-	}
-	return v
-}
-
-// requireAddress is [wall.require] for DUBPLATE_ADMIN_EMAIL. It
-// normalizes the value through [identity.NormalizeAddress], the form
-// the roster keys members by, and records a refusal against name when
-// the value is set but is not a login address.
-func (w *wall) requireAddress(name string) string {
-	v := w.require(name)
-	if v == "" {
-		return ""
-	}
-	addr, err := identity.NormalizeAddress(v)
-	if err != nil {
-		w.errs = append(w.errs, &KeyError{Key: name, Reason: fmt.Sprintf("invalid email address %q", v), Err: err})
-		return ""
-	}
-	return addr
-}
-
-// siteNameMaxBytes bounds DUBPLATE_SITE_NAME: room for any group's
-// name, and short enough for a page title and a mail subject.
-const siteNameMaxBytes = 100
-
-// requireSiteName is [wall.require] for DUBPLATE_SITE_NAME, which
-// every served document and page title carries: it records an error
-// against name when the value is over siteNameMaxBytes, is not valid
-// UTF-8, or holds a C0, DEL, or C1 control character or a
-// bidirectional embedding, override, or isolate, any of which could
-// hide or reorder the text around it. The error never echoes the
-// value.
-func (w *wall) requireSiteName(name string) string {
-	v := w.require(name)
-	var problem string
-	switch {
-	case v == "":
-		return ""
-	case len(v) > siteNameMaxBytes:
-		problem = fmt.Sprintf("is over %d bytes", siteNameMaxBytes)
-	case !utf8.ValidString(v):
-		problem = "is not valid UTF-8"
-	case strings.ContainsFunc(v, unicode.IsControl):
-		problem = "holds a control character"
-	case strings.ContainsFunc(v, isBidiControl):
-		problem = "holds a bidirectional override"
-	default:
-		return v
-	}
-	w.errs = append(w.errs, &KeyError{Key: name, Reason: "the site name " + problem})
-	return ""
-}
-
-// isBidiControl reports whether r is a bidirectional embedding or
-// override (U+202A to U+202E) or isolate (U+2066 to U+2069).
-func isBidiControl(r rune) bool {
-	return (r >= '\u202a' && r <= '\u202e') || (r >= '\u2066' && r <= '\u2069')
-}
-
-// integrationEnabled reports whether class's flag resolves true in w's
-// environment. An unset or empty flag is off. A value strconv.ParseBool
-// refuses is reported as an error rather than silently read as off,
-// because a typo silently disabling an integration is the failure this
-// class exists to prevent.
-func (w *wall) integrationEnabled(class IntegrationClass) (bool, error) {
-	v, ok := w.get(class.Flag.Key)
-	if !ok {
-		return false, nil
-	}
-	enabled, err := strconv.ParseBool(v)
-	if err != nil {
-		return false, &KeyError{Key: class.Flag.Key, Reason: fmt.Sprintf("invalid value %q, want a boolean", v)}
-	}
-	return enabled, nil
-}
-
-// rejectNamespace walks every DUBPLATE_*-prefixed name present in the
-// wall's environment and records an error for any that is not a row reg
-// owns: a reserved name errors naming its class, a superseded
-// name errors naming its replacement, and anything else errors as
-// unknown. Owned rows are validated by their own require calls, not
-// here, so a valid owned value is never flagged. Names are walked in
-// sorted order so the joined refusal reads the same on every run.
-func (w *wall) rejectNamespace(reg *Registry) {
-	for _, name := range slices.Sorted(maps.Keys(w.env)) {
-		if !strings.HasPrefix(name, "DUBPLATE_") || reg.ownedNow(name) {
-			continue
-		}
-		if _, ok := w.get(name); !ok {
-			continue // set but empty: treated as unset, nothing to flag
-		}
-
-		if class, ok := reg.integrationClassOf(name); ok {
-			// The flag names itself, so it is never "set without"
-			// itself. Load already reports an unparseable flag value;
-			// reporting it again here would emit two errors for one
-			// typo, one of them self-contradictory.
-			if name == class.Flag.Key {
-				continue
-			}
-			// An unparseable flag is set, and Load reports it on its
-			// own; only a flag that resolves false leaves the key set
-			// without it.
-			if enabled, err := w.integrationEnabled(class); err == nil && !enabled {
-				w.errs = append(w.errs, &KeyError{Key: name, Reason: fmt.Sprintf("set without %s, the %s integration's enable flag", class.Flag.Key, class.Name)})
-			}
-			continue
-		}
-		if class, ok := reg.reservedClassOf(name); ok {
-			w.errs = append(w.errs, &KeyError{Key: name, Reason: fmt.Sprintf("reserved for %s", class.Name)})
-			continue
-		}
-		if msg, ok := reg.supersessionOf(name); ok {
-			w.errs = append(w.errs, &KeyError{Key: name, Reason: msg})
-			continue
-		}
-		if reg.identitySourceKey(name) {
-			// A declared source's key is declared whether or not its
-			// source is the selected one, so an adopter who keeps a
-			// second source's configuration in place is not told it is
-			// unknown.
-			continue
-		}
-		if reg.hasThreshold(name) {
-			// A registered threshold is a declared name whose own
-			// Parse* call resolves and validates it at the point of
-			// use. Flagging it here would make a binary refuse the
-			// very tunable it registered.
-			continue
-		}
-		if reg.hasSetting(name) {
-			// A store-homed setting's environment value is only a
-			// seed: the seed evaluation parses and bounds it, and
-			// reports what it refuses, so Load must not parse it.
-			continue
-		}
-		w.errs = append(w.errs, &KeyError{Key: name, Reason: "unknown configuration key"})
-	}
-}
-
-// resolveIdentitySource requires the selector the declared sources
-// share, resolves the selected source's keys, and runs that source's
-// validation hook, recording every failure on w. It returns the
-// selected source's name and its resolved values, both zero when the
-// selector is unset or names no declared source.
-func (w *wall) resolveIdentitySource(sources []IdentitySource, environ []string) (string, map[string]string) {
-	selector := sources[0].Selector
-	name := w.require(selector)
-	if name == "" {
-		return "", nil
-	}
-
-	i := slices.IndexFunc(sources, func(s IdentitySource) bool { return s.Name == name })
-	if i < 0 {
-		declared := make([]string, len(sources))
-		for j, s := range sources {
-			declared[j] = s.Name
-		}
-		w.errs = append(w.errs, &KeyError{Key: selector, Reason: fmt.Sprintf("unknown identity source %q, want one of %s", name, strings.Join(declared, ", "))})
-		return "", nil
-	}
-
-	src := sources[i]
-	values := make(map[string]string, len(src.Required)+len(src.Optional))
-	for _, decl := range src.Required {
-		if v := w.require(decl.Key); v != "" {
-			values[decl.Key] = v
-		}
-	}
-	for _, decl := range src.Optional {
-		if v, ok := w.get(decl.Key); ok {
-			values[decl.Key] = v
-		}
-	}
-	if src.Validate != nil {
-		if err := src.Validate(values, environ); err != nil {
-			w.errs = append(w.errs, err)
-		}
-	}
-	return src.Name, values
 }
 
 // Load resolves [Config] from environ (os.Environ() form), enforced
 // against reg. It reads only DUBPLATE_-prefixed keys and returns an
 // error naming every problem at once, rather than stopping at the
 // first one: every unset owned row, every unsatisfied row of the
-// selected identity source, every reserved or superseded key set
-// before its rung, and every unrecognized DUBPLATE_* key.
+// selected identity source, every reserved or superseded key that is
+// set, and every unrecognized DUBPLATE_* key.
 //
-// What Load requires comes from reg, never from a name written here: a
-// rung that registers an owned-now wall row or an identity source from
-// its own file gets the requirement from the registration.
+// What Load requires comes from reg: a package that registers a wall
+// row or an identity source gets the requirement from the registration.
 func Load(environ []string, reg *Registry) (*Config, error) {
 	w := newWall(environ)
 
 	cfg := &Config{
-		LibraryRoot:  w.require("DUBPLATE_LIBRARY_ROOT"),
+		LibraryRoot:  w.require(libraryRootKey),
 		StateDir:     w.require(StateDirKey),
-		SiteName:     w.requireSiteName("DUBPLATE_SITE_NAME"),
-		AdminAddress: w.requireAddress("DUBPLATE_ADMIN_EMAIL"),
+		SiteName:     w.requireSiteName(siteNameKey),
+		adminAddress: w.requireAddress(AdminEmailKey),
 		integrations: make(map[string]integrationResolution, len(reg.integrationClasses)),
 	}
 
-	// The four rows above are this package's own and resolve into named
-	// fields; every owned-now row any rung registered is required
-	// here, whatever package declared it. require reports a name once
-	// however many times it is called for, so the four do not report
-	// twice.
+	// The loop requires the four rows above again; require reports a
+	// name once.
 	cfg.wallValues = make(map[string]string, len(reg.ownedWall))
 	for _, row := range reg.ownedWall {
 		cfg.wallValues[row.Key] = w.require(row.Key)
 	}
 
-	// Every enabled class's Required keys resolve here, generically, by
-	// class name: no class name appears in this loop, so a second
-	// integration class needs no second branch. Enabled
-	// is recorded independently of whether Required resolved any key,
-	// which is what lets a class with an empty Required set still report
-	// enabled.
 	for _, class := range reg.integrationClasses {
-		enabled, err := w.integrationEnabled(class)
+		enabled, err := class.Enabled(environ)
 		if err != nil {
 			w.errs = append(w.errs, err)
 			continue
@@ -482,8 +210,7 @@ func Load(environ []string, reg *Registry) (*Config, error) {
 		cfg.integrations[class.Name] = resolution
 	}
 
-	// With no source declared nothing here runs, which is what leaves
-	// the selector unrequired for a registry that declares none.
+	// A registry with no source leaves the selector unrequired.
 	if len(reg.identitySources) > 0 {
 		cfg.IdentitySource, cfg.sourceValues = w.resolveIdentitySource(reg.identitySources, environ)
 	}

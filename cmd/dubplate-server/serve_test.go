@@ -130,7 +130,7 @@ func TestRegisterServeConfig_ClaimsThreeKeysAndRetiresReservedClass(t *testing.T
 	reg := productionRegistry()
 
 	want := map[string]struct {
-		kind  config.ThresholdKind
+		kind  config.Kind
 		deflt string
 	}{
 		"DUBPLATE_SERVE_BIND_ADDRS": {config.KindString, "127.0.0.1"},

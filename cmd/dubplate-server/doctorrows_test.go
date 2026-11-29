@@ -69,7 +69,7 @@ func TestDoctorBoundaryRows_Baseline(t *testing.T) {
 		}
 	}
 	reg := productionRegistry()
-	wantLines := len(reg.OwnedWall()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) +
+	wantLines := len(reg.WallRows()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) +
 		len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOff +
 		unidecodeRowLines + probeRowLines + musicVolumeRowLines + len(reg.Settings())
 	if lines != wantLines {

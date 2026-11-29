@@ -276,7 +276,7 @@ func TestEvaluate_WritesNothing(t *testing.T) {
 	for _, o := range ev.Outcomes {
 		got[o.Key] = o.Change
 	}
-	if got[keyKeep] != Remove || got[keyRetention] != Seed {
+	if got[keyKeep] != ChangeRemove || got[keyRetention] != ChangeSeed {
 		t.Errorf("changes = %v, want %s remove and %s seed", got, keyKeep, keyRetention)
 	}
 	if after := readSettings(t, h); !slices.Equal(after, before) {
@@ -299,7 +299,7 @@ func TestEvaluate_ShowsSensitiveValues(t *testing.T) {
 	reg.AddSetting(s)
 
 	ev := evaluate(reg, []string{keyKeep + "=731"}, []Row{{Key: keyKeep, Value: "529", Source: "env_seed", SeedValue: "529"}})
-	if len(ev.Outcomes) != 1 || ev.Outcomes[0].Change != Reseed {
+	if len(ev.Outcomes) != 1 || ev.Outcomes[0].Change != ChangeReseed {
 		t.Fatalf("outcomes = %+v, want one reseed", ev.Outcomes)
 	}
 	if r := ev.Outcomes[0].Report; !strings.Contains(r, `"731"`) || !strings.Contains(r, `"529"`) {
@@ -310,7 +310,7 @@ func TestEvaluate_ShowsSensitiveValues(t *testing.T) {
 // answerSetting is a closed-set string setting shaped like the
 // unknown-address answer.
 var answerSetting = config.Setting{
-	Key: "DUBPLATE_TEST_ANSWER", Kind: config.KindString, Default: "kind", Doc: "one of kind or generic",
+	Key: "DUBPLATE_TEST_ANSWER", Kind: config.KindString, Default: "kind", Form: "one of kind or generic",
 	Apply: config.ApplyNextOperation, Values: []string{"kind", "generic"},
 	Description: testDescription, Sensitivity: config.NotSensitive,
 }
@@ -384,12 +384,12 @@ func TestApply_StringSetting(t *testing.T) {
 // expiry beside the old retention.
 var (
 	expirySetting = config.Setting{
-		Key: keyExpiry, Kind: config.KindDuration, Default: "15m", Doc: "a Go duration",
+		Key: keyExpiry, Kind: config.KindDuration, Default: "15m", Form: "a Go duration",
 		Apply: config.ApplyNextOperation, Floor: "1m", Ceiling: "87600h",
 		Description: testDescription, Sensitivity: config.NotSensitive,
 	}
 	nonceSetting = config.Setting{
-		Key: keyNonce, Kind: config.KindDuration, Default: "48h", Doc: "a Go duration",
+		Key: keyNonce, Kind: config.KindDuration, Default: "48h", Form: "a Go duration",
 		Apply: config.ApplyNextOperation, Floor: "1m", Ceiling: "87600h",
 		Description: testDescription, Sensitivity: config.NotSensitive,
 	}

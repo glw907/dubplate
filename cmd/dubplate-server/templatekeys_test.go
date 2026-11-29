@@ -70,7 +70,7 @@ func TestTemplateKeysCoverEveryOwnedNowRow(t *testing.T) {
 		t.Fatalf("%s: templateKeys found no DUBPLATE_* names; template path or format changed", greenfieldTemplate)
 	}
 
-	for _, row := range productionRegistry().OwnedWall() {
+	for _, row := range productionRegistry().WallRows() {
 		if !slices.Contains(names, row.Key) {
 			t.Errorf("%s: owned-now row %s does not appear; a rung adding an owned-now row must add it to the greenfield template in the same pass", greenfieldTemplate, row.Key)
 		}
@@ -82,7 +82,7 @@ func TestTemplateKeysCoverEveryOwnedNowRow(t *testing.T) {
 // accessors rather than internal/config's own unexported lookups,
 // which this package cannot reach.
 func classifyKey(reg *config.Registry, name string) string {
-	for _, row := range reg.OwnedWall() {
+	for _, row := range reg.WallRows() {
 		if row.Key == name {
 			return "owned wall"
 		}

@@ -20,8 +20,8 @@ import (
 // A setting read before a write enters [store.Handle.Update] is the
 // value in force for that operation; read it outside the callback.
 type Accessor struct {
-	h        *store.Handle
-	settings map[string]config.Setting
+	h   *store.Handle
+	reg *config.Registry
 
 	mu         sync.Mutex
 	loaded     bool
@@ -32,11 +32,7 @@ type Accessor struct {
 // NewAccessor returns an accessor over h for the settings registered
 // on reg.
 func NewAccessor(h *store.Handle, reg *config.Registry) *Accessor {
-	settings := make(map[string]config.Setting)
-	for _, s := range reg.Settings() {
-		settings[s.Key] = s
-	}
-	return &Accessor{h: h, settings: settings}
+	return &Accessor{h: h, reg: reg}
 }
 
 // Int returns the value in force for s, a KindInt setting.
@@ -62,7 +58,7 @@ func (a *Accessor) String(ctx context.Context, s config.Setting) (string, error)
 // read returns s's value in force parsed under kind, which parses to
 // T, refusing a setting a's registry does not declare or declares
 // under another kind. Every failure is a [*ReadError] naming s.
-func read[T any](ctx context.Context, a *Accessor, s config.Setting, kind config.ThresholdKind) (T, error) {
+func read[T any](ctx context.Context, a *Accessor, s config.Setting, kind config.Kind) (T, error) {
 	v, err := parsed[T](ctx, a, s, kind)
 	if err != nil {
 		return v, &ReadError{Key: s.Key, Err: err}
@@ -70,16 +66,16 @@ func read[T any](ctx context.Context, a *Accessor, s config.Setting, kind config
 	return v, nil
 }
 
-func parsed[T any](ctx context.Context, a *Accessor, s config.Setting, kind config.ThresholdKind) (T, error) {
+func parsed[T any](ctx context.Context, a *Accessor, s config.Setting, kind config.Kind) (T, error) {
 	var zero T
-	reg, ok := a.settings[s.Key]
+	registered, ok := a.reg.Setting(s.Key)
 	if !ok {
 		return zero, errors.New("not a registered setting")
 	}
-	if reg.Kind != kind {
-		return zero, fmt.Errorf("a %v setting read as %v", reg.Kind, kind)
+	if registered.Kind != kind {
+		return zero, fmt.Errorf("a %v setting read as %v", registered.Kind, kind)
 	}
-	v, err := a.value(ctx, reg)
+	v, err := a.value(ctx, registered)
 	if err != nil {
 		return zero, err
 	}
@@ -136,7 +132,7 @@ func (a *Accessor) value(ctx context.Context, s config.Setting) (string, error) 
 		return s.Default, nil
 	}
 	if err := s.Validate(r.Value); err != nil {
-		return "", fmt.Errorf("stored %s value refused: %w", r.Source, err)
+		return "", storedRefusal(r.Source, err)
 	}
 	return r.Value, nil
 }

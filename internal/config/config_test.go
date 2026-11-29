@@ -44,8 +44,8 @@ func TestLoad_ContractTable(t *testing.T) {
 				if cfg.SiteName != "Test Family" {
 					t.Errorf("SiteName = %q, want Test Family", cfg.SiteName)
 				}
-				if cfg.AdminAddress != "admin@example.org" {
-					t.Errorf("AdminAddress = %q, want admin@example.org", cfg.AdminAddress)
+				if cfg.adminAddress != "admin@example.org" {
+					t.Errorf("AdminAddress = %q, want admin@example.org", cfg.adminAddress)
 				}
 			},
 		},
@@ -84,8 +84,8 @@ func TestLoad_ContractTable(t *testing.T) {
 				"DUBPLATE_ADMIN_EMAIL=Geoff <GEOFF@X.ORG>"),
 			wantErr: false,
 			check: func(t *testing.T, cfg *Config) {
-				if cfg.AdminAddress != "geoff@x.org" {
-					t.Errorf("AdminAddress = %q, want geoff@x.org", cfg.AdminAddress)
+				if cfg.adminAddress != "geoff@x.org" {
+					t.Errorf("AdminAddress = %q, want geoff@x.org", cfg.adminAddress)
 				}
 			},
 		},
@@ -284,12 +284,11 @@ func dropKey(environ []string, name string) []string {
 
 // classificationRegistry returns a registry carrying one fixture
 // declaration in every family the wall classifies a DUBPLATE_* name
-// against. Every name is this test's own; no
-// rung's real key appears.
+// against. Every name is this test's own; no production key appears.
 func classificationRegistry() *Registry {
 	reg := NewRegistry()
-	reg.AddWallRow(WallRow{Key: "DUBPLATE_CLASSIFY_OWNED", Description: testDescription, Sensitivity: NotSensitive})
-	reg.AddReservedClass(ReservedClass{
+	reg.AddWallRow(KeyDecl{Key: "DUBPLATE_CLASSIFY_OWNED", Description: testDescription, Sensitivity: NotSensitive})
+	reg.addReservedClass(ReservedClass{
 		Name: "classification fixture",
 		Keys: []string{"DUBPLATE_CLASSIFY_RESERVED"},
 	})
@@ -303,7 +302,7 @@ func classificationRegistry() *Registry {
 		Key:         "DUBPLATE_CLASSIFY_THRESHOLD",
 		Kind:        KindInt,
 		Default:     "1",
-		Doc:         "an integer",
+		Form:        "an integer",
 		Description: testDescription,
 		Sensitivity: NotSensitive,
 	})
@@ -316,7 +315,7 @@ func classificationRegistry() *Registry {
 		Key:         "DUBPLATE_CLASSIFY_SETTING",
 		Kind:        KindInt,
 		Default:     "14",
-		Doc:         "an integer",
+		Form:        "an integer",
 		Apply:       ApplyNextOperation,
 		Floor:       "3",
 		Ceiling:     "1000",
@@ -340,28 +339,24 @@ func classificationEnviron() []string {
 	)
 }
 
-// TestClassificationFamilies proves the seven classification helpers
-// rejectNamespace consults each answer for their own family's names
-// and for no other's, and that a name declared in none of them
-// classifies as unknown.
+// TestClassificationFamilies proves familyOf, which rejectNamespace
+// switches on, answers each family's names with that family, the
+// identity selector included, and answers a name declared nowhere as
+// not found.
 //
-// This package tests the mechanics alone. It cannot test them against
-// a real environment template, and the assertion that once did was
-// moved to cmd/dubplate-server: under the rung 1b registry contract
-// each rung declares its keys in its own file, so internal/config's
-// base registry can no longer see a name rung 4 or rung 5 declares,
-// and only the composed production registry can classify a template
-// without reporting a declared key as unknown.
+// This package tests the mechanics alone. Only the composed production
+// registry in cmd/dubplate-server sees every package's declarations, so
+// classifying a real environment template is tested there.
 func TestClassificationFamilies(t *testing.T) {
 	const (
-		owned       = "owned"
-		reserved    = "reserved"
-		superseded  = "superseded"
-		integration = "integration"
-		threshold   = "threshold"
-		setting     = "setting"
-		source      = "source"
-		unknown     = "unknown"
+		owned       = "owned wall"
+		reserved    = "reserved classes"
+		superseded  = "superseded names"
+		integration = "integration classes"
+		threshold   = "thresholds"
+		setting     = "settings"
+		source      = "identity sources"
+		unknown     = ""
 	)
 
 	tests := []struct {
@@ -384,33 +379,17 @@ func TestClassificationFamilies(t *testing.T) {
 	reg := classificationRegistry()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Each helper is asserted on its own, so a row states one
-			// true answer and seven false ones rather than echoing
-			// rejectNamespace's own branch order back at itself.
-			_, isReserved := reg.reservedClassOf(tt.key)
-			_, isSuperseded := reg.supersessionOf(tt.key)
-			_, isIntegration := reg.integrationClassOf(tt.key)
-			got := map[string]bool{
-				owned:       reg.ownedNow(tt.key),
-				reserved:    isReserved,
-				superseded:  isSuperseded,
-				integration: isIntegration,
-				threshold:   reg.hasThreshold(tt.key),
-				setting:     reg.hasSetting(tt.key),
-				source:      reg.identitySourceKey(tt.key),
-			}
-			for family, reported := range got {
-				if reported != (family == tt.want) {
-					t.Errorf("%s classified as %s = %t, want %t", tt.key, family, reported, family == tt.want)
-				}
+			got, ok := reg.familyOf(tt.key)
+			if got != tt.want || ok != (tt.want != unknown) {
+				t.Errorf("familyOf(%s) = %q, %t; want %q, %t", tt.key, got, ok, tt.want, tt.want != unknown)
 			}
 		})
 	}
 }
 
 // TestLoad_RegisteredThresholdIsNotUnknown proves the fifth
-// classification branch: a threshold a rung declares in its own file
-// is a declared name, so setting it loads cleanly rather than erroring
+// classification branch: a threshold another package declares is a
+// declared name, so setting it loads cleanly rather than erroring
 // as an unknown key. Without the branch a binary would refuse the very
 // tunable it registered. The negative half is the same registry with
 // the threshold's name changed by one character.
@@ -471,7 +450,7 @@ func TestLoad_StoreHomedSettingIsDeclaredNeverParsed(t *testing.T) {
 
 // fixtureIntegrationClass is a fixture integration class this test
 // declares for itself. It drives Load's generic required-when-enabled
-// resolution (Resolution R5).
+// resolution.
 var fixtureIntegrationClass = IntegrationClass{
 	Name: "fixture",
 	Flag: testKey("DUBPLATE_FIXTURE_ENABLED", NotSensitive),
@@ -489,7 +468,7 @@ var fixtureNoRequiredClass = IntegrationClass{
 	Flag: testKey("DUBPLATE_FIXTURE_NO_REQUIRED_ENABLED", NotSensitive),
 }
 
-// fixtureRegistry returns a registry seeded with rung 1's own
+// fixtureRegistry returns a registry seeded with this package's own
 // declarations plus the two fixture integration classes above.
 func fixtureRegistry() *Registry {
 	reg := NewRegistry()
@@ -622,7 +601,7 @@ func TestLoadIntegrationEnabledIndependentOfResolvedKeys(t *testing.T) {
 // The fixture identity source below is this package's own: every name
 // is a DUBPLATE_TEST_SCRATCH_* scratch name, on
 // TestDoctorCmd_LineCountFollowsRegistry's precedent, so the config
-// core's own tests carry no rung's key.
+// core's own tests carry no production key.
 const (
 	scratchSelector   = "DUBPLATE_TEST_SCRATCH_SOURCE"
 	scratchRequiredA  = "DUBPLATE_TEST_SCRATCH_A_REQUIRED"
@@ -634,14 +613,14 @@ const (
 )
 
 // scratchWindow is a threshold the fixture hook reads back out of the
-// environment snapshot. It stands in for R31's real pair: a threshold
-// resolves at its point of use and Load never reads one, so a hook
+// environment snapshot. It stands in for a production source that
+// checks a threshold against its own keys: a threshold resolves at its point of use and Load never reads one, so a hook
 // handed the resolved source values alone could not see it.
 var scratchWindow = Threshold{
 	Key:         "DUBPLATE_TEST_SCRATCH_WINDOW",
 	Kind:        KindDuration,
 	Default:     "1h",
-	Doc:         "a duration",
+	Form:        "a duration",
 	Description: testDescription,
 	Sensitivity: NotSensitive,
 }
@@ -655,7 +634,7 @@ func scratchValidate(values map[string]string, environ []string) error {
 	if values[scratchRequiredA] == scratchRefuseWord {
 		errs = append(errs, fmt.Errorf("%s: value refused by the source", scratchRequiredA))
 	}
-	window, err := ParseDuration(environ, scratchWindow)
+	window, err := scratchWindow.Duration(environ)
 	if err != nil {
 		errs = append(errs, err)
 	} else if window < time.Hour {
@@ -685,17 +664,15 @@ func scratchSourceRegistry() *Registry {
 	return reg
 }
 
-// TestLoad_RequiresEveryRegisteredOwnedNowRow proves the requirement
-// mechanism (R-5b4): a wall row a rung registers from its own file is
-// required by the registration itself. Rung 1's four rows are unaffected because
-// they are the rows NewRegistry seeds; the rows here are this test's
-// own.
+// TestLoad_RequiresEveryRegisteredOwnedNowRow proves a wall row another
+// package registers is required by the registration itself. The rows
+// here are this test's own, beside the four NewRegistry seeds.
 func TestLoad_RequiresEveryRegisteredOwnedNowRow(t *testing.T) {
 	const scratchOwned = "DUBPLATE_TEST_SCRATCH_OWNED"
 
 	registry := func() *Registry {
 		reg := NewRegistry()
-		reg.AddWallRow(WallRow{Key: scratchOwned, Description: testDescription, Sensitivity: NotSensitive})
+		reg.AddWallRow(KeyDecl{Key: scratchOwned, Description: testDescription, Sensitivity: NotSensitive})
 		return reg
 	}
 
@@ -742,13 +719,13 @@ func TestLoad_RequiresEveryRegisteredOwnedNowRow(t *testing.T) {
 }
 
 // TestConfig_WallValue proves Load keeps every owned row's value
-// under its name, a row a rung registered included, which no named
+// under its name, a row another package registered included, which no named
 // Config field holds. Fixture: a registry carrying one scratch row, set
 // to a value that differs from every base row.
 func TestConfig_WallValue(t *testing.T) {
 	const scratchOwned = "DUBPLATE_TEST_SCRATCH_OWNED"
 	reg := NewRegistry()
-	reg.AddWallRow(WallRow{Key: scratchOwned, Description: testDescription, Sensitivity: NotSensitive})
+	reg.AddWallRow(KeyDecl{Key: scratchOwned, Description: testDescription, Sensitivity: NotSensitive})
 
 	cfg, err := Load(append(baseEnviron(), scratchOwned+"=/srv/scratch"), reg)
 	if err != nil {
@@ -1108,15 +1085,15 @@ func TestLoad_LeavesAreKeyErrors(t *testing.T) {
 	}
 }
 
-func TestParseInt_ErrorIsKeyError(t *testing.T) {
-	th := Threshold{Key: "DUBPLATE_TEST_N", Default: "3", Doc: "an integer"}
-	_, err := ParseInt([]string{"DUBPLATE_TEST_N=x"}, th)
+func TestThreshold_Int_ErrorIsKeyError(t *testing.T) {
+	th := Threshold{Key: "DUBPLATE_TEST_N", Kind: KindInt, Default: "3", Form: "an integer"}
+	_, err := th.Int([]string{"DUBPLATE_TEST_N=x"})
 	keyed, ok := errors.AsType[*KeyError](err)
 	if !ok {
-		t.Fatalf("ParseInt() error = %v, want a *KeyError", err)
+		t.Fatalf("Int() error = %v, want a *KeyError", err)
 	}
 	if keyed.Key != "DUBPLATE_TEST_N" || keyed.Reason != `invalid value "x", want an integer` {
-		t.Errorf("ParseInt() error = {Key: %q, Reason: %q}, want {Key: %q, Reason: %q}",
+		t.Errorf("Int() error = {Key: %q, Reason: %q}, want {Key: %q, Reason: %q}",
 			keyed.Key, keyed.Reason, "DUBPLATE_TEST_N", `invalid value "x", want an integer`)
 	}
 }
@@ -1150,8 +1127,8 @@ func TestLoad_AdminAddress(t *testing.T) {
 			}), "DUBPLATE_ADMIN_EMAIL="+tt.value)
 			cfg, err := Load(environ, NewRegistry())
 			if tt.ok {
-				if err != nil || cfg.AdminAddress != tt.want {
-					t.Errorf("Load AdminAddress = %q, %v, want %q", cfg.AdminAddress, err, tt.want)
+				if err != nil || cfg.adminAddress != tt.want {
+					t.Errorf("Load AdminAddress = %q, %v, want %q", cfg.adminAddress, err, tt.want)
 				}
 				return
 			}
