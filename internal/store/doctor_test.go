@@ -200,7 +200,7 @@ func TestStoreRow_RestoreIntent(t *testing.T) {
 // branch: an unparseable DUBPLATE_STORE_BUSY_TIMEOUT reports "not
 // checked" and fails the row without ever opening the state directory,
 // distinct from TestStoreBusyTimeout_ParseFailure's proof that
-// the parse failure does not wrap store.ErrOutOfRange.
+// the parse failure does not wrap errOutOfRange.
 func TestStoreRow_BusyTimeoutUnparseable(t *testing.T) {
 	var ran readerRan
 	environ := []string{

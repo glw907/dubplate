@@ -35,7 +35,7 @@ func Doctor(ctx context.Context, environ []string, readers ...Reader) (row docto
 
 	d, err := BusyTimeout(environ)
 	switch {
-	case errors.Is(err, ErrOutOfRange):
+	case errors.Is(err, errOutOfRange):
 		notChecked.Status, notChecked.Failed = "not checked: "+err.Error(), true
 		return notChecked, Report{}
 	case err != nil:

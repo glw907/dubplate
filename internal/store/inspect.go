@@ -81,8 +81,8 @@ type InspectOptions struct {
 	// store.
 	StateDir string
 
-	// BusyTimeout bounds how long a read waits on another process's
-	// lock inside SQLite. It must be at least one millisecond.
+	// BusyTimeout bounds how long a statement waits inside SQLite on
+	// another connection's lock. It must be at least one millisecond.
 	BusyTimeout time.Duration
 
 	// Readers read the facts the packages that own the store's tables
