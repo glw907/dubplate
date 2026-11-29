@@ -64,8 +64,9 @@ func taggingServer(t *testing.T, name string) (*httptest.Server, *[]string) {
 // statusServer answers every release lookup with status, alongside
 // Retry-After: 0 so a retryable status collapses its backoff schedule
 // to no real wall time: without it maxAttempts (7) with
-// backoff waits 0+1+2+4+8+16 spends 31 real seconds per gate run. A
-// search finds no releases, so a dropped lookup ends in ErrNoCandidates
+// backoff waits 0+1+2+4+8+16 spends 31 real seconds per gate run.
+// ClientConfig exposes no sleep hook, so the header is the only lever a
+// caller outside musicbrainz has. A search finds no releases, so a dropped lookup ends in ErrNoCandidates
 // rather than in a failed search.
 func statusServer(t *testing.T, status int) *httptest.Server {
 	t.Helper()
@@ -189,13 +190,7 @@ func TestAlbumSearchesWhenTheIDMatchIsExactlyMedium(t *testing.T) {
 	if p.Recommendation == matcher.RecStrong {
 		t.Fatal("the fixture's ID candidate scores strong, so it can no longer discriminate the guard")
 	}
-	var searches int
-	for _, path := range *paths {
-		if strings.HasPrefix(path, "/ws/2/release?") {
-			searches++
-		}
-	}
-	if searches != 1 {
+	if countSearches(*paths) != 1 {
 		t.Errorf("issued %v, want one lookup and one search: the early return needs rec == strong (match.py:436)", *paths)
 	}
 }
@@ -209,15 +204,21 @@ func TestAlbumFallsThroughToSearchWhenTheIDMatchIsNotStrong(t *testing.T) {
 	if len(p.Candidates) < 2 {
 		t.Fatalf("Candidates = %d, want the ID candidate plus at least one search candidate", len(p.Candidates))
 	}
-	var searches int
-	for _, path := range *paths {
+	if got := countSearches(*paths); got != 1 {
+		t.Errorf("issued %d searches, want exactly 1", got)
+	}
+}
+
+// countSearches counts the release searches in paths, as distinct from
+// the release lookups.
+func countSearches(paths []string) int {
+	var n int
+	for _, path := range paths {
 		if strings.HasPrefix(path, "/ws/2/release?") {
-			searches++
+			n++
 		}
 	}
-	if searches != 1 {
-		t.Errorf("issued %d searches, want exactly 1", searches)
-	}
+	return n
 }
 
 func TestAlbumTimidNeverTakesTheEarlyReturn(t *testing.T) {
@@ -274,16 +275,6 @@ func TestAlbumDropsA404LookupAndPropagatesEverythingElse(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// statusServer sends Retry-After: 0 alongside the status.
-			// Without it the 503 row spends 31 seconds of real wall
-			// time on every gate run: the client's maxAttempts is 7,
-			// 503 is retryable, and the six backoff waits are
-			// 0+1+2+4+8+16 seconds. The client's sleep hook is
-			// unexported and ClientConfig exposes no way to inject
-			// one, so the header is the only lever a caller outside
-			// musicbrainz has, and retryWait parses delta-seconds
-			// ahead of the backoff.
-			//
 			// The one-second budget is proved with a time.After race
 			// rather than time.Now/time.Since: internal/engine must
 			// never read the clock (TestEngineNeverReadsTheClock walks
