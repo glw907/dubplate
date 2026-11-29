@@ -149,7 +149,7 @@ const (
 // inspect DSN: the copy is a rollback-journal database, and a writing
 // DSN would convert it to WAL and leave -wal and -shm files beside it.
 func verifyCopy(ctx context.Context, path string, busyTimeout time.Duration, want int) (err error) {
-	db, err := sql.Open(sqliteDriverName, inspectDSN(path, busyTimeout))
+	db, err := openInspectConn(path, busyTimeout)
 	if err != nil {
 		return fmt.Errorf("verify %s: %w", path, err)
 	}

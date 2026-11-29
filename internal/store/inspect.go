@@ -243,7 +243,7 @@ func readFacts(ctx context.Context, l leaf, opts InspectOptions, version int) (_
 		return nil, refusal(StateRefused, "stat %s-wal: %w", l.dbPath, err)
 	}
 
-	db, err := sql.Open(sqliteDriverName, inspectDSN(l.dbPath, opts.BusyTimeout))
+	db, err := openInspectConn(l.dbPath, opts.BusyTimeout)
 	if err != nil {
 		return nil, refusal(StateRefused, "open %s: %w", l.dbPath, err)
 	}

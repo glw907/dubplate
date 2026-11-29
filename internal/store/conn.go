@@ -126,6 +126,13 @@ func openMaintenanceConn(dbPath string, busyTimeout time.Duration) (*sql.DB, err
 	return db, nil
 }
 
+// openInspectConn opens dbPath through the inspect DSN for one read
+// that must leave the file as it found it: a classify, a copy's
+// verify, or inspect's facts. The caller closes it.
+func openInspectConn(dbPath string, busyTimeout time.Duration) (*sql.DB, error) {
+	return sql.Open(sqliteDriverName, inspectDSN(dbPath, busyTimeout))
+}
+
 // writeDSN builds the write pool's DSN: read-write, WAL, foreign keys
 // on, full synchronous, an immediate begin mode so newTx's "begin
 // immediate" takes the write lock up front, and the bounded WAL size.

@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -481,7 +480,7 @@ func (l leaf) classifyLockless() (dbClass, error) {
 
 // classifyOpen is classify for a database file that is not empty.
 func classifyOpen(ctx context.Context, l leaf, busyTimeout time.Duration, files []migration) (c dbClass, err error) {
-	db, err := sql.Open(sqliteDriverName, inspectDSN(l.dbPath, busyTimeout))
+	db, err := openInspectConn(l.dbPath, busyTimeout)
 	if err != nil {
 		return dbClass{}, refusal(StateRefused, "open %s: %w", l.dbPath, err)
 	}

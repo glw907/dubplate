@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -491,7 +490,7 @@ func (s *RestoreSession) verifyStage(ctx context.Context) (int, error) {
 // checkStage runs the verifier and the ledger check on the stage over
 // one inspect-DSN connection, closed before it returns.
 func (s *RestoreSession) checkStage(ctx context.Context) (_ int, err error) {
-	db, err := sql.Open(sqliteDriverName, inspectDSN(s.stage, s.busyTimeout))
+	db, err := openInspectConn(s.stage, s.busyTimeout)
 	if err != nil {
 		return 0, fmt.Errorf("verify %s: %w", s.stage, err)
 	}
