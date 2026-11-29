@@ -116,11 +116,15 @@ func (b *syncBuffer) String() string {
 
 // newRunner is [New] with b as every backup job's body, in place of
 // the policy read and the real [backup.Job]. Everything else is the
-// runner's own. cfg's Retention reader is kept when set; otherwise it
-// defaults to the default retention, since every start reads it.
+// runner's own. cfg's Retention and Backup.Policy readers are kept
+// when set; otherwise each defaults to its default reader, since New
+// requires both.
 func newRunner(ctx context.Context, cfg Config, b body) (*Runner, error) {
 	if cfg.Retention == nil {
 		cfg.Retention = defaultRetention
+	}
+	if cfg.Backup.Policy == nil {
+		cfg.Backup.Policy = defaultPolicy
 	}
 	r, err := New(ctx, cfg)
 	if err != nil {

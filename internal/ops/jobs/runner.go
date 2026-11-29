@@ -96,11 +96,19 @@ type Runner struct {
 
 // New takes an instance lease through cfg.Store, then recovers every
 // queued or running record whose owner is dead, marking it
-// interrupted. It fails, releasing the lease, when a record's owner
+// interrupted. It refuses a cfg missing a field it documents as
+// required, and fails, releasing the lease, when a record's owner
 // lease cannot be read. ctx bounds the recovery's write.
 func New(ctx context.Context, cfg Config) (*Runner, error) {
-	if cfg.Logger == nil {
+	switch {
+	case cfg.Logger == nil:
 		return nil, errors.New("open job runner: nil logger")
+	case cfg.Retention == nil:
+		return nil, errors.New("open job runner: nil retention")
+	case cfg.Now == nil:
+		return nil, errors.New("open job runner: nil now")
+	case cfg.Backup.Enabled && cfg.Backup.Policy == nil:
+		return nil, errors.New("open job runner: nil backup policy")
 	}
 	lease, err := cfg.Store.TakeInstanceLease()
 	if err != nil {
@@ -283,7 +291,9 @@ ORDER BY at DESC, id DESC LIMIT 1`, kind).Scan(&unfinished, &state)
 }
 
 // JobStatus reads jobID's record. It answers not found for an id no
-// record holds.
+// record holds. It takes the actor every operation takes but does not
+// check it, since every caller is a local operator, who may read any
+// job.
 func (r *Runner) JobStatus(ctx context.Context, _ identity.Actor, jobID id.ID) (st ops.JobStatus, err error) {
 	defer func() { err = wrapCanceled(ctx, err) }()
 	return r.status(ctx, jobID)
@@ -293,7 +303,8 @@ func (r *Runner) JobStatus(ctx context.Context, _ identity.Actor, jobID id.ID) (
 // ends canceled at once. A running job, whichever process owns it, has
 // its cancel_requested set, and its owner ends it canceled unless it
 // finishes first; the status returned reports it running. A finished
-// job is left unchanged and its state reported.
+// job is left unchanged and its state reported. Like [Runner.JobStatus],
+// it does not check the actor.
 func (r *Runner) CancelJob(ctx context.Context, _ identity.Actor, jobID id.ID) (st ops.JobStatus, err error) {
 	defer func() { err = wrapCanceled(ctx, err) }()
 
