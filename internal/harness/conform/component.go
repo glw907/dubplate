@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -326,7 +327,22 @@ func callAddEquality(dist *matcher.Distance, key string, elems []json.RawMessage
 	if err != nil {
 		return fmt.Errorf("add_equality: options: %w", err)
 	}
-	dist.AddEquality(key, value, options...)
+	// The engine's AddEquality takes literals only, because no scoring
+	// path hands it a pattern. A lone pattern option replays through
+	// AddPriority, whose one-option score is equality's: 0.0 on a match,
+	// 1.0 otherwise.
+	if len(options) == 1 && options[0].isPattern {
+		dist.AddPriority(key, value, options[0].pattern)
+		return nil
+	}
+	literals := make([]string, len(options))
+	for i, opt := range options {
+		if opt.isPattern {
+			return fmt.Errorf("add_equality: options[%d]: a pattern beside other options has no engine form", i)
+		}
+		literals[i] = opt.literal
+	}
+	dist.AddEquality(key, value, literals...)
 	return nil
 }
 
@@ -342,8 +358,29 @@ func callAddPriority(dist *matcher.Distance, key string, elems []json.RawMessage
 	if err != nil {
 		return fmt.Errorf("add_priority: options: %w", err)
 	}
-	dist.AddPriority(key, value, options...)
+	patterns := make([]matcher.PatternOption, len(options))
+	for i, opt := range options {
+		if opt.isPattern {
+			patterns[i] = opt.pattern
+			continue
+		}
+		// A literal option matches only the value equal to it, which
+		// is how beets compares one.
+		patterns[i], err = matcher.CompilePatternOption(regexp.QuoteMeta(opt.literal)+`\z`, false)
+		if err != nil {
+			return fmt.Errorf("add_priority: options[%d]: %w", i, err)
+		}
+	}
+	dist.AddPriority(key, value, patterns...)
 	return nil
+}
+
+// A replayOption is one decoded add_equality or add_priority option:
+// a literal string, or a compiled pattern when isPattern is set.
+type replayOption struct {
+	literal   string
+	pattern   matcher.PatternOption
+	isPattern bool
 }
 
 // decodeOptions decodes an add_equality or add_priority option
@@ -351,14 +388,14 @@ func callAddPriority(dist *matcher.Distance, key string, elems []json.RawMessage
 // or a JSON array of options. A bare option is wrapped into a
 // one-element slice, mirroring beets' own scalar wrap;
 // AddEquality and AddPriority's variadic parameter is that wrap, so
-// passing the decoded slice through options... reproduces it exactly.
-func decodeOptions(raw json.RawMessage) ([]any, error) {
+// passing the decoded slice through reproduces it exactly.
+func decodeOptions(raw json.RawMessage) ([]replayOption, error) {
 	var probe any
 	if err := json.Unmarshal(raw, &probe); err != nil {
 		return nil, err
 	}
 	if list, ok := probe.([]any); ok {
-		options := make([]any, len(list))
+		options := make([]replayOption, len(list))
 		for i, item := range list {
 			opt, err := decodeOption(item)
 			if err != nil {
@@ -372,35 +409,38 @@ func decodeOptions(raw json.RawMessage) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []any{opt}, nil
+	return []replayOption{opt}, nil
 }
 
 // decodeOption decodes one option value: a compiled-regex object
 // ({"regex", "ignorecase"}) becomes a matcher.PatternOption,
-// anchored at position 0 as beets anchors it; anything else is a literal
-// value compared with Go equality. An object lacking "regex" is a
-// decode failure, never a silent compile of the empty pattern: an
-// empty PatternOption matches every value at position 0, so a missing
-// key would otherwise pass as a match-anything option.
-func decodeOption(raw any) (any, error) {
+// anchored at position 0 as beets anchors it, and a string is a
+// literal. An object lacking "regex" is a decode failure, never a
+// silent compile of the empty pattern: an empty PatternOption matches
+// every value at position 0, so a missing key would otherwise pass as
+// a match-anything option.
+func decodeOption(raw any) (replayOption, error) {
+	if s, ok := raw.(string); ok {
+		return replayOption{literal: s}, nil
+	}
 	m, ok := raw.(map[string]any)
 	if !ok {
-		return raw, nil
+		return replayOption{}, fmt.Errorf("option: got %T, want a string or a pattern object", raw)
 	}
 	regex, ok := m["regex"]
 	if !ok {
-		return nil, fmt.Errorf("option object has no %q key", "regex")
+		return replayOption{}, fmt.Errorf("option object has no %q key", "regex")
 	}
 	pattern, ok := regex.(string)
 	if !ok {
-		return nil, fmt.Errorf("option object %q: got %T, want string", "regex", regex)
+		return replayOption{}, fmt.Errorf("option object %q: got %T, want string", "regex", regex)
 	}
 	ignorecase, _ := m["ignorecase"].(bool)
 	opt, err := matcher.CompilePatternOption(pattern, ignorecase)
 	if err != nil {
-		return nil, fmt.Errorf("compile pattern option %q: %w", pattern, err)
+		return replayOption{}, fmt.Errorf("compile pattern option %q: %w", pattern, err)
 	}
-	return opt, nil
+	return replayOption{pattern: opt, isPattern: true}, nil
 }
 
 // The aggregate shape: method "add" with args.weights, plus

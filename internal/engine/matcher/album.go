@@ -89,7 +89,7 @@ func addAlbumAlbum(dist *Distance, likelies Likelies, info *AlbumInfo) {
 // it ranks the candidate's media by pattern position (AddPriority);
 // otherwise, when the item set itself agrees on a media type, it grades
 // a plain equality against that.
-func addAlbumMedia(dist *Distance, preferred []any, likelies Likelies, info *AlbumInfo) {
+func addAlbumMedia(dist *Distance, preferred []PatternOption, likelies Likelies, info *AlbumInfo) {
 	if info.Media == "" {
 		return
 	}
@@ -107,8 +107,8 @@ func addAlbumMedia(dist *Distance, preferred []any, likelies Likelies, info *Alb
 // `(\d+x)?(<pat>)`, case-insensitive, matching beets' own
 // `re.compile(rf"(\d+x)?({pat})", re.I)` (distance.py:459); the
 // `(\d+x)?` prefix tolerates a leading disc-count marker like "2xCD".
-func compileMediaPatterns(patterns []string) ([]any, error) {
-	options := make([]any, len(patterns))
+func compileMediaPatterns(patterns []string) ([]PatternOption, error) {
+	options := make([]PatternOption, len(patterns))
 	for i, pattern := range patterns {
 		option, err := CompilePatternOption(`(\d+x)?(`+pattern+`)`, true)
 		if err != nil {
@@ -188,7 +188,7 @@ func absInt(n int) int {
 // by pattern position (AddPriority); otherwise, when both the item
 // set's likely country and the candidate's own are set, grades a plain
 // string distance between the two codes.
-func addAlbumCountry(dist *Distance, preferred []any, likelies Likelies, info *AlbumInfo) {
+func addAlbumCountry(dist *Distance, preferred []PatternOption, likelies Likelies, info *AlbumInfo) {
 	if info.Country != "" && len(preferred) > 0 {
 		dist.AddPriority("country", info.Country, preferred...)
 		return
@@ -201,8 +201,8 @@ func addAlbumCountry(dist *Distance, preferred []any, likelies Likelies, info *A
 // compileCountryPatterns compiles each preferred pattern
 // case-insensitive with no `(\d+x)?` wrapper: beets compiles country
 // patterns as a bare `re.compile(pat, re.I)` (distance.py:497).
-func compileCountryPatterns(patterns []string) ([]any, error) {
-	options := make([]any, len(patterns))
+func compileCountryPatterns(patterns []string) ([]PatternOption, error) {
+	options := make([]PatternOption, len(patterns))
 	for i, pattern := range patterns {
 		option, err := CompilePatternOption(pattern, true)
 		if err != nil {

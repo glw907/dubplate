@@ -175,21 +175,15 @@ func TestPenaltiesReturnsTheRawAppendOrderSlice(t *testing.T) {
 func TestAddEquality(t *testing.T) {
 	tests := []struct {
 		name    string
-		value   any
-		options []any
+		value   string
+		options []string
 		want    []float64
 	}{
-		{"a single scalar option that matches", "CD", []any{"CD"}, []float64{0}},
-		{"a single scalar option that differs", "Vinyl", []any{"CD"}, []float64{1}},
-		{"one of several options matches", "Vinyl", []any{"CD", "Vinyl"}, []float64{0}},
-		{"none of several options matches", "Cassette", []any{"CD", "Vinyl"}, []float64{1}},
+		{"a single scalar option that matches", "CD", []string{"CD"}, []float64{0}},
+		{"a single scalar option that differs", "Vinyl", []string{"CD"}, []float64{1}},
+		{"one of several options matches", "Vinyl", []string{"CD", "Vinyl"}, []float64{0}},
+		{"none of several options matches", "Cassette", []string{"CD", "Vinyl"}, []float64{1}},
 		{"no options at all", "CD", nil, []float64{1}},
-		{"a non-string value compares by equality", 1998, []any{1998}, []float64{0}},
-		{"a pattern option matches from position 0", "2xCD", []any{mustPattern(t, `(\d+x)?(CD)`, true)}, []float64{0}},
-		{"a pattern option does not match later in the value", "Deluxe CD", []any{mustPattern(t, `(\d+x)?(CD)`, true)}, []float64{1}},
-		{"a case-insensitive pattern option", "2xcd", []any{mustPattern(t, `(\d+x)?(CD)`, true)}, []float64{0}},
-		{"a case-sensitive pattern option", "2xcd", []any{mustPattern(t, `(\d+x)?(CD)`, false)}, []float64{1}},
-		{"a pattern option never matches a non-string value", 7, []any{mustPattern(t, `7`, false)}, []float64{1}},
 	}
 
 	for _, tt := range tests {
@@ -274,19 +268,23 @@ func TestAddNumberInflatesTheDenominatorPerUnit(t *testing.T) {
 func TestAddPriority(t *testing.T) {
 	tests := []struct {
 		name    string
-		value   any
-		options []any
+		value   string
+		options []PatternOption
 		want    []float64
 	}{
-		{"the first of two options", "CD", []any{"CD", "Vinyl"}, []float64{0}},
-		{"the second of two options", "Vinyl", []any{"CD", "Vinyl"}, []float64{0.5}},
-		{"the second of four options", "B", []any{"A", "B", "C", "D"}, []float64{0.25}},
-		{"the last of four options", "D", []any{"A", "B", "C", "D"}, []float64{0.75}},
-		{"no option matches", "X", []any{"A", "B"}, []float64{1}},
-		{"a single scalar option makes the unit 1.0", "A", []any{"A"}, []float64{0}},
-		{"a single scalar option that differs", "B", []any{"A"}, []float64{1}},
+		{"the first of two options", "CD", mustPatterns(t, "CD", "Vinyl"), []float64{0}},
+		{"the second of two options", "Vinyl", mustPatterns(t, "CD", "Vinyl"), []float64{0.5}},
+		{"the second of four options", "B", mustPatterns(t, "A", "B", "C", "D"), []float64{0.25}},
+		{"the last of four options", "D", mustPatterns(t, "A", "B", "C", "D"), []float64{0.75}},
+		{"no option matches", "X", mustPatterns(t, "A", "B"), []float64{1}},
+		{"a single scalar option makes the unit 1.0", "A", mustPatterns(t, "A"), []float64{0}},
+		{"a single scalar option that differs", "B", mustPatterns(t, "A"), []float64{1}},
 		{"an empty option list divides by one", "A", nil, []float64{1}},
-		{"a pattern option holds its position", "GB", []any{"US", mustPattern(t, `G.`, false)}, []float64{0.5}},
+		{"a pattern option holds its position", "GB", mustPatterns(t, "US", `G.`), []float64{0.5}},
+		{"a pattern option matches from position 0", "2xCD", mustPatterns(t, `(\d+x)?(CD)`), []float64{0}},
+		{"a pattern option does not match later in the value", "Deluxe CD", mustPatterns(t, `(\d+x)?(CD)`), []float64{1}},
+		{"a case-insensitive pattern option", "2xcd", []PatternOption{mustPattern(t, `(\d+x)?(CD)`, true)}, []float64{0}},
+		{"a case-sensitive pattern option", "2xcd", []PatternOption{mustPattern(t, `(\d+x)?(CD)`, false)}, []float64{1}},
 	}
 
 	for _, tt := range tests {
@@ -515,4 +513,14 @@ func mustPattern(t *testing.T, pattern string, ignoreCase bool) PatternOption {
 		t.Fatalf("CompilePatternOption(%q, %v): %v", pattern, ignoreCase, err)
 	}
 	return option
+}
+
+// mustPatterns compiles each of patterns case-sensitive.
+func mustPatterns(t *testing.T, patterns ...string) []PatternOption {
+	t.Helper()
+	options := make([]PatternOption, len(patterns))
+	for i, pattern := range patterns {
+		options[i] = mustPattern(t, pattern, false)
+	}
+	return options
 }

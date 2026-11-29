@@ -217,23 +217,17 @@ func (d *Distance) Add(key string, dist float64) {
 }
 
 // AddEquality adds 0.0 when value equals any of options and 1.0 when
-// none of them matches (distance.py:279-295).
+// none of them does (distance.py:279-295).
 //
 // beets wraps a bare scalar option into a one-element list
 // (distance.py:287-288), and distance() relies on that wrap, passing a
 // scalar at :465 and :522-524. The variadic form is that wrap, so one
 // option and a spread slice both work, and no options at all scores
 // 1.0.
-//
-// An option of type PatternOption matches value from position 0 instead
-// of comparing equal to it; every other option is compared with Go's
-// own equality.
-func (d *Distance) AddEquality(key string, value any, options ...any) {
-	for _, option := range options {
-		if optionMatches(option, value) {
-			d.Add(key, 0)
-			return
-		}
+func (d *Distance) AddEquality(key, value string, options ...string) {
+	if slices.Contains(options, value) {
+		d.Add(key, 0)
+		return
 	}
 	d.Add(key, 1)
 }
@@ -267,9 +261,9 @@ func (d *Distance) AddNumber(key string, n1, n2 int) {
 	}
 }
 
-// AddPriority adds a penalty for the position at which value appears in
-// options: 0.0 for the first, and i/len(options) for the one at index i
-// (distance.py:319-337). Nothing matching scores 1.0.
+// AddPriority adds a penalty for the position of the first of patterns
+// that matches value: 0.0 for the first, and i/len(patterns) for the
+// one at index i (distance.py:319-337). Nothing matching scores 1.0.
 //
 // As with AddEquality the variadic form is beets' scalar wrap
 // (distance.py:328-329), and the unit is computed after that wrap, so a
@@ -277,13 +271,10 @@ func (d *Distance) AddNumber(key string, n1, n2 int) {
 // list is beets' own "len(options) or 1" and is unobservable in either
 // language, because the unit is read only inside the loop that an empty
 // list never enters. It is kept for parity with the source.
-//
-// An option of type PatternOption matches value from position 0; see
-// AddEquality.
-func (d *Distance) AddPriority(key string, value any, options ...any) {
-	unit := 1.0 / float64(max(len(options), 1))
-	for i, option := range options {
-		if optionMatches(option, value) {
+func (d *Distance) AddPriority(key, value string, patterns ...PatternOption) {
+	unit := 1.0 / float64(max(len(patterns), 1))
+	for i, pattern := range patterns {
+		if pattern.re.MatchString(value) {
 			d.Add(key, float64(i)*unit)
 			return
 		}
@@ -331,15 +322,14 @@ func (d *Distance) AddDataSource(before, after string) {
 	d.Add("data_source", d.dataSourcePenalty(after))
 }
 
-// A PatternOption is an AddEquality or AddPriority option that matches
-// its candidate value rather than comparing equal to it, the Go form of
-// beets' compiled-pattern option (distance.py:260-267).
+// A PatternOption is an AddPriority option, the Go form of beets'
+// compiled-pattern option (distance.py:260-267).
 //
 // The match is anchored at position 0, because Python's
 // re.Pattern.match is. Options anchor and SD_PATTERNS never do, so
 // this type exists rather than a bare *regexp.Regexp:
 // an unanchored MatchString on a pattern meant for .match accepts
-// values beets rejects. A value that is not a string never matches.
+// values beets rejects.
 type PatternOption struct {
 	re *regexp.Regexp
 }
@@ -356,18 +346,6 @@ func CompilePatternOption(pattern string, ignoreCase bool) (PatternOption, error
 		return PatternOption{}, fmt.Errorf("compile option pattern %q: %w", pattern, err)
 	}
 	return PatternOption{re: re}, nil
-}
-
-func (p PatternOption) matches(value any) bool {
-	s, ok := value.(string)
-	return ok && p.re.MatchString(s)
-}
-
-func optionMatches(option, value any) bool {
-	if pattern, ok := option.(PatternOption); ok {
-		return pattern.matches(value)
-	}
-	return option == value
 }
 
 // keyDistance is beets' Distance.__getitem__ (distance.py:232-238): the
