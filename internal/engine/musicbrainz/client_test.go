@@ -304,10 +304,9 @@ func TestAlbumForIDMergesThePseudoAndActualRelease(t *testing.T) {
 	}
 }
 
-// TestAlbumForIDFailsWhenThePseudoReleaseTargetIsMissing proves a 404 on
-// the second, actual-release lookup does not read as ErrNotFound: beets
-// lets that HTTPNotFoundError escape album_for_id, so the caller must
-// fail rather than drop one candidate.
+// TestAlbumForIDReportsAMissingPseudoReleaseTargetAsNotFound proves a
+// 404 on the second, actual-release lookup reads as ErrNotFound, so the
+// caller drops the candidate as beets' plugin wrapper does.
 func TestAlbumForIDReportsAMissingPseudoReleaseTargetAsNotFound(t *testing.T) {
 	pseudoBody := string(readClientTestdataFile("pseudo_release.json"))
 	const pseudoID = "44444444-4444-4444-4444-444444444444"
