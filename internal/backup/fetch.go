@@ -22,7 +22,7 @@ const latestSnapshot = "latest"
 // lock.
 type source struct {
 	t      transport
-	remote Remote
+	remote remotePath
 }
 
 // A snapshot is one object under the remote's snapshots/: the stamp it
@@ -111,10 +111,7 @@ func (s source) fetch(ctx context.Context, sess *store.RestoreSession, out io.Wr
 
 	stage := sess.StagePath()
 	if err := s.t.run(ctx, nil, "copyto", src, stage); err != nil {
-		if f, ok := errors.AsType[*failure](err); ok {
-			err = fmt.Errorf("%s: %w", f.code, err)
-		}
-		return errors.Join(fmt.Errorf("fetch %s: %w", src, err), removeStage(stage))
+		return errors.Join(fmt.Errorf("fetch %s: %w", src, codeErr(err)), removeStage(stage))
 	}
 	if err := sess.SealStage(); err != nil {
 		return errors.Join(fmt.Errorf("fetch %s: %w", src, err), removeStage(stage))
@@ -169,11 +166,11 @@ func parseTreeSize(b []byte) (treeSize, error) {
 // agree or referenced is empty. Before the store carries an identity,
 // a differing remote is the one sign that a snapshot may belong to
 // another store.
-func remoteWarning(configured Remote, referenced string) string {
+func remoteWarning(configured remotePath, referenced string) string {
 	if referenced == "" {
 		return ""
 	}
-	if ref, err := ParseRemote(referenced); err == nil && ref.join("") == configured.join("") {
+	if ref, err := parseRemote(referenced); err == nil && ref.join("") == configured.join("") {
 		return ""
 	}
 	return fmt.Sprintf("warning: restoring from %s, but the backup reference names %s", configured.join(""), referenced)

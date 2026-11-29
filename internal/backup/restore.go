@@ -8,9 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -208,15 +206,15 @@ type restorer struct {
 	root string
 }
 
-// transport returns a transport whose rclone inherits the session's
+// rclone returns a transport whose rclone inherits the session's
 // exclusive store lock, so a transfer that outlives the restore keeps
 // every other writer out until it exits.
-func (r restorer) transport() (transport, error) {
-	bin, err := exec.LookPath("rclone")
+func (r restorer) rclone() (transport, error) {
+	t, err := newTransport(r.sess.DupFiles)
 	if err != nil {
-		return transport{}, fmt.Errorf("restore: rclone is not on PATH: %w", err)
+		return transport{}, fmt.Errorf("restore: %w", err)
 	}
-	return transport{bin: bin, inherit: r.sess.DupFiles}, nil
+	return t, nil
 }
 
 // stage chooses the snapshot, checks the remote library against root
@@ -236,7 +234,7 @@ func (r restorer) stage(ctx context.Context, cfg RestoreConfig, remote remotePat
 		}
 		in.File = abs
 	} else {
-		t, err := r.transport()
+		t, err := r.rclone()
 		if err != nil {
 			return in, err
 		}
@@ -384,7 +382,7 @@ func (r restorer) library(ctx context.Context, in store.RestoreIntent) error {
 	if root != in.LibraryRoot {
 		return fmt.Errorf("restore the library: the recorded library root %s now resolves to %s", in.LibraryRoot, root)
 	}
-	t, err := r.transport()
+	t, err := r.rclone()
 	if err != nil {
 		return err
 	}
@@ -409,10 +407,7 @@ func (r restorer) library(ctx context.Context, in store.RestoreIntent) error {
 		args = append(args, "--backup-dir", displaced)
 	}
 	if err := t.run(ctx, nil, args...); err != nil {
-		if f, ok := errors.AsType[*failure](err); ok {
-			err = fmt.Errorf("%s: %w", f.code, err)
-		}
-		return fmt.Errorf("restore the library into %s: %w", root, err)
+		return fmt.Errorf("restore the library into %s: %w", root, codeErr(err))
 	}
 	if displaced != "" {
 		if err := removeIfEmpty(displaced); err != nil {
@@ -603,7 +598,7 @@ func (r restorer) report(ctx context.Context, in store.RestoreIntent) error {
 	if err != nil {
 		return err
 	}
-	path, err := r.sess.WriteReport(append([]byte(head), rep.render(math.MaxInt)...))
+	path, err := r.sess.WriteReport(fullReport(head, rep))
 	if err != nil {
 		return err
 	}

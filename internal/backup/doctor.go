@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -176,12 +175,12 @@ func remoteStatus(ctx context.Context, environ []string) (status string, failed 
 		}
 	}
 
-	bin, err := exec.LookPath("rclone")
+	t, err := newTransport(nil)
 	if err != nil {
 		return "rclone not found", true
 	}
 
-	status, failed = featuresStatus(ctx, bin, remote.name)
+	status, failed = featuresStatus(ctx, t, remote.name)
 	if remoteType != "crypt" {
 		status += "; " + cryptWarning
 	}
@@ -243,9 +242,9 @@ type featuresJSON struct {
 // backend to satisfy --backup-dir. A failure never prints rclone's
 // stderr, which can carry the remote's URL or account, because
 // doctor's output is pasted into reports.
-func featuresStatus(ctx context.Context, bin, name string) (status string, failed bool) {
+func featuresStatus(ctx context.Context, t transport, name string) (status string, failed bool) {
 	var stdout bytes.Buffer
-	err := transport{bin: bin}.run(ctx, &stdout, "backend", "features", name+":", "--low-level-retries", "1")
+	err := t.run(ctx, &stdout, "backend", "features", name+":", "--low-level-retries", "1")
 	if ctx.Err() != nil {
 		return "not checked: rclone backend features timed out", false
 	}

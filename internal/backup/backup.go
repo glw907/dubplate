@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"math"
 	"os"
-	"os/exec"
 	"strconv"
 	"time"
 
@@ -111,9 +110,9 @@ func (j Job) Run(ctx context.Context, progress func(phase string) error) (string
 	if err := j.validate(); err != nil {
 		return "", err
 	}
-	bin, err := exec.LookPath("rclone")
+	t, err := newTransport(j.Lease.DupFiles)
 	if err != nil {
-		return "", fail(codeRcloneMissing, "rclone is not on PATH: %v", err)
+		return "", fail(codeRcloneMissing, "%v", err)
 	}
 	remote, err := parseRemote(j.Remote)
 	if err != nil {
@@ -128,7 +127,6 @@ func (j Job) Run(ctx context.Context, progress func(phase string) error) (string
 		return "", err
 	}
 
-	t := transport{bin: bin, inherit: j.Lease.DupFiles}
 	if err := progress("syncing the library"); err != nil {
 		return "", err
 	}

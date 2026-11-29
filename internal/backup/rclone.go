@@ -35,6 +35,16 @@ type transport struct {
 	inherit func() ([]*os.File, error)
 }
 
+// newTransport finds rclone on PATH for a transport whose child holds
+// the descriptors inherit returns.
+func newTransport(inherit func() ([]*os.File, error)) (transport, error) {
+	bin, err := exec.LookPath("rclone")
+	if err != nil {
+		return transport{}, fmt.Errorf("rclone is not on PATH: %w", err)
+	}
+	return transport{bin: bin, inherit: inherit}, nil
+}
+
 // run runs rclone with args, of which the first is the subcommand,
 // writing its stdout to stdout, which may be nil to discard it. The
 // child runs in its own process group, holds the descriptors

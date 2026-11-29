@@ -112,8 +112,13 @@ func Reconciler(libraryRoot string) func(ctx context.Context, h *store.Handle, s
 		if err != nil {
 			return nil, err
 		}
-		return append([]byte(head), rep.render(math.MaxInt)...), nil
+		return fullReport(head, rep), nil
 	}
+}
+
+// fullReport is the report file's bytes: head, then every entry of r.
+func fullReport(head string, r *report) []byte {
+	return append([]byte(head), r.render(math.MaxInt)...)
 }
 
 // trackPaths returns the path of every track's file relative to the
