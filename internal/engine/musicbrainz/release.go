@@ -7,12 +7,10 @@ import (
 	"strconv"
 )
 
-// ErrMalformedRelease reports a release or search body that does not
-// decode, or a release that fails validation, the checks that keep the
-// rest of this package from panicking on it. A caller branches on it
-// with errors.Is to tell a bad response from an unreachable server
-// (ErrUnavailable).
-var ErrMalformedRelease = errors.New("malformed musicbrainz release")
+// errMalformed reports a release or search body that does not decode,
+// or a release that fails validation, the checks that keep the rest of
+// this package from panicking on it.
+var errMalformed = errors.New("malformed musicbrainz response")
 
 // Release is the subset of a WS/2 release the matcher's vocabulary is
 // translated from. The struct tags name the wire keys directly, which
@@ -126,7 +124,7 @@ type recording struct {
 type wireInt int
 
 // UnmarshalJSON accepts both spellings and rejects anything else,
-// wrapping ErrMalformedRelease on both failure paths. encoding/json
+// wrapping errMalformed on both failure paths. encoding/json
 // returns a custom unmarshaler's error unchanged for a
 // non-UnmarshalTypeError, so errors.Is survives json.Unmarshal.
 func (n *wireInt) UnmarshalJSON(data []byte) error {
@@ -138,11 +136,11 @@ func (n *wireInt) UnmarshalJSON(data []byte) error {
 
 	var asString string
 	if err := json.Unmarshal(data, &asString); err != nil {
-		return fmt.Errorf("musicbrainz: position %s is neither a JSON number nor a JSON string: %w", data, ErrMalformedRelease)
+		return fmt.Errorf("musicbrainz: position %s is neither a JSON number nor a JSON string: %w", data, errMalformed)
 	}
 	parsed, err := strconv.Atoi(asString)
 	if err != nil {
-		return fmt.Errorf("musicbrainz: position %q is not an integer: %w: %w", asString, err, ErrMalformedRelease)
+		return fmt.Errorf("musicbrainz: position %q is not an integer: %w: %w", asString, err, errMalformed)
 	}
 	*n = wireInt(parsed)
 	return nil
@@ -163,7 +161,7 @@ type relationTarget struct {
 }
 
 // validate reports whether rel can be translated at all, wrapping
-// ErrMalformedRelease and naming the offending element. It is the
+// errMalformed and naming the offending element. It is the
 // boundary check TranslateAlbum runs first, so the rest of this package
 // may assume well-formed input.
 //
@@ -181,20 +179,20 @@ type relationTarget struct {
 func (rel *Release) validate() error {
 	for i, r := range rel.Relations {
 		if r.TargetType == "" {
-			return fmt.Errorf("relation %d has empty target-type: %w", i, ErrMalformedRelease)
+			return fmt.Errorf("musicbrainz: relation %d has empty target-type: %w", i, errMalformed)
 		}
 	}
 
 	if len(rel.ArtistCredit) == 0 {
-		return fmt.Errorf("release %s has empty artist-credit: %w", rel.ID, ErrMalformedRelease)
+		return fmt.Errorf("musicbrainz: release %s has empty artist-credit: %w", rel.ID, errMalformed)
 	}
 
 	for _, medium := range rel.Media {
 		for _, track := range assembledTracks(medium, true) {
 			if len(resolvedTrackCredit(track)) == 0 {
 				return fmt.Errorf(
-					"medium %d track %d has empty artist-credit on both the track and the recording: %w",
-					medium.Position, track.Position, ErrMalformedRelease,
+					"musicbrainz: medium %d track %d has empty artist-credit on both the track and the recording: %w",
+					medium.Position, track.Position, errMalformed,
 				)
 			}
 		}
@@ -202,7 +200,7 @@ func (rel *Release) validate() error {
 
 	for i, r := range rel.Relations {
 		if isTranslSource(r) && r.Release == nil {
-			return fmt.Errorf("relation %d is a backward transl-tracklisting relation with no release target: %w", i, ErrMalformedRelease)
+			return fmt.Errorf("musicbrainz: relation %d is a backward transl-tracklisting relation with no release target: %w", i, errMalformed)
 		}
 	}
 

@@ -2,7 +2,6 @@ package tag
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -269,10 +268,10 @@ func TestAlbumDropsA404LookupAndPropagatesEverythingElse(t *testing.T) {
 	tests := []struct {
 		name    string
 		status  int
-		wantErr error
+		wantErr string
 	}{
-		{"404 drops the candidate", http.StatusNotFound, nil},
-		{"503 propagates", http.StatusServiceUnavailable, musicbrainz.ErrUnavailable},
+		{"404 drops the candidate", http.StatusNotFound, ""},
+		{"503 propagates", http.StatusServiceUnavailable, "musicbrainz unavailable"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -292,9 +291,9 @@ func TestAlbumDropsA404LookupAndPropagatesEverythingElse(t *testing.T) {
 			}()
 			select {
 			case r := <-done:
-				if tt.wantErr != nil {
-					if !errors.Is(r.err, tt.wantErr) {
-						t.Errorf("Album = %v, want an error wrapping %v", r.err, tt.wantErr)
+				if tt.wantErr != "" {
+					if r.err == nil || !strings.Contains(r.err.Error(), tt.wantErr) {
+						t.Errorf("Album = %v, want an error containing %q", r.err, tt.wantErr)
 					}
 					return
 				}
