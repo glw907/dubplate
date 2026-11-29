@@ -38,7 +38,7 @@ type Assignment struct {
 // the minimum-cost matching between items and a candidate's tracks,
 // where cell (i, t) is the normalized track distance between them.
 //
-// The cost is DistanceForTrack with inclArtist FALSE for every cell,
+// The cost is TrackDistance with inclArtist FALSE for every cell,
 // unconditionally, including on a various-artists release. beets'
 // assignment objective uses track_distance's own default
 // (autotag/distance.py:383-385) while the final per-track distances a
@@ -79,7 +79,7 @@ func assignItems(tun Tunables, items []ItemFields, tracks []TrackInfo) Assignmen
 		for i := range costs {
 			costs[i] = make([]float64, len(tracks))
 			for t := range costs[i] {
-				costs[i][t] = DistanceForTrack(tun, items[i], &tracks[t], false).Distance()
+				costs[i][t] = TrackDistance(tun, items[i], &tracks[t], false).Distance()
 			}
 		}
 		for t, item := range solveLAP(costs) {

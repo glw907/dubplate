@@ -60,11 +60,11 @@ func TestDistanceAggregatesAndViews(t *testing.T) {
 		t.Run(fixture.Name, func(t *testing.T) {
 			d := replay(fixture)
 
-			if got := d.RawDistance(); got != fixture.Want.RawDistance {
-				t.Errorf("RawDistance() = %v, want %v", got, fixture.Want.RawDistance)
+			if got := d.Raw(); got != fixture.Want.RawDistance {
+				t.Errorf("Raw() = %v, want %v", got, fixture.Want.RawDistance)
 			}
-			if got := d.MaxDistance(); got != fixture.Want.MaxDistance {
-				t.Errorf("MaxDistance() = %v, want %v", got, fixture.Want.MaxDistance)
+			if got := d.Max(); got != fixture.Want.MaxDistance {
+				t.Errorf("Max() = %v, want %v", got, fixture.Want.MaxDistance)
 			}
 			if got := d.Distance(); got != fixture.Want.Distance {
 				t.Errorf("Distance() = %v, want %v", got, fixture.Want.Distance)
@@ -81,8 +81,8 @@ func TestDistanceAggregatesAndViews(t *testing.T) {
 			if got := d.nonzeroKeys(); !slices.Equal(got, fixture.Want.NonzeroKeys) {
 				t.Errorf("nonzeroKeys() = %v, want %v", got, fixture.Want.NonzeroKeys)
 			}
-			if got := d.GenericPenaltyKeys(); !slices.Equal(got, fixture.Want.GenericPenaltyKeys) {
-				t.Errorf("GenericPenaltyKeys() = %v, want %v", got, fixture.Want.GenericPenaltyKeys)
+			if got := d.GenericPenaltyNames(); !slices.Equal(got, fixture.Want.GenericPenaltyKeys) {
+				t.Errorf("GenericPenaltyNames() = %v, want %v", got, fixture.Want.GenericPenaltyKeys)
 			}
 		})
 	}
@@ -254,14 +254,14 @@ func TestAddNumberInflatesTheDenominatorPerUnit(t *testing.T) {
 	single.Add("mediums", 1)
 
 	// mediums weighs 1.0 (config_default.yaml:179).
-	if got := perUnit.MaxDistance(); got != 3 {
-		t.Errorf("MaxDistance() after a difference of three = %v, want 3", got)
+	if got := perUnit.Max(); got != 3 {
+		t.Errorf("Max() after a difference of three = %v, want 3", got)
 	}
-	if got := single.MaxDistance(); got != 1 {
-		t.Errorf("MaxDistance() after one penalty = %v, want 1", got)
+	if got := single.Max(); got != 1 {
+		t.Errorf("Max() after one penalty = %v, want 1", got)
 	}
-	if got := perUnit.RawDistance(); got != 3 {
-		t.Errorf("RawDistance() after a difference of three = %v, want 3", got)
+	if got := perUnit.Raw(); got != 3 {
+		t.Errorf("Raw() after a difference of three = %v, want 3", got)
 	}
 }
 
@@ -364,8 +364,8 @@ func TestAddDataSource(t *testing.T) {
 			if got := d.AddedKeys(); len(got) != 0 {
 				t.Errorf("AddedKeys() = %v, want none: an unadded key must stay out of the denominator", got)
 			}
-			if got := d.MaxDistance(); got != 0 {
-				t.Errorf("MaxDistance() = %v, want 0", got)
+			if got := d.Max(); got != 0 {
+				t.Errorf("Max() = %v, want 0", got)
 			}
 		})
 	}
@@ -389,11 +389,11 @@ func TestDataSourcePenaltyFallsBackToClassConstant(t *testing.T) {
 	}
 }
 
-// TestGenericPenaltyKeys pins the three replacements and their order.
+// TestGenericPenaltyNames pins the three replacements and their order.
 // Turning underscores into spaces before stripping the prefixes reads
 // "album_id" as "album id"; dropping the nonzero test lets
 // data_source, added here at 0.0, into the list.
-func TestGenericPenaltyKeys(t *testing.T) {
+func TestGenericPenaltyNames(t *testing.T) {
 	d := NewDistance(testTunables())
 	d.Add("album_id", 1)
 	d.Add("track_title", 1)
@@ -402,8 +402,8 @@ func TestGenericPenaltyKeys(t *testing.T) {
 	d.Add("album", 1)
 
 	want := []string{"id", "title", "missing tracks", "album"}
-	if got := d.GenericPenaltyKeys(); !slices.Equal(got, want) {
-		t.Errorf("GenericPenaltyKeys() = %v, want %v", got, want)
+	if got := d.GenericPenaltyNames(); !slices.Equal(got, want) {
+		t.Errorf("GenericPenaltyNames() = %v, want %v", got, want)
 	}
 }
 
@@ -424,7 +424,7 @@ func TestTracksKeepIdenticalCandidatesDistinct(t *testing.T) {
 	unscored.Add("track_title", 0)
 
 	d := NewDistance(testTunables())
-	d.Tracks = append(d.Tracks, TrackDistance{Info: first, Dist: unscored}, TrackDistance{Info: second, Dist: scored})
+	d.Tracks = append(d.Tracks, TrackMatch{Info: first, Dist: unscored}, TrackMatch{Info: second, Dist: scored})
 
 	if len(d.Tracks) != 2 {
 		t.Fatalf("len(Tracks) = %d, want 2", len(d.Tracks))
@@ -456,14 +456,14 @@ func TestUnweightedKeyIsAddableAndUnaggregatable(t *testing.T) {
 	defer func() {
 		recovered := recover()
 		if recovered == nil {
-			t.Fatal("MaxDistance() over an unweighted key did not panic")
+			t.Fatal("Max() over an unweighted key did not panic")
 		}
 		if message, ok := recovered.(string); !ok || !strings.Contains(message, "equality") {
 			t.Errorf("panic value %v does not name the key", recovered)
 		}
 	}()
 
-	d.MaxDistance()
+	d.Max()
 }
 
 func TestCompilePatternOptionRejectsABadPattern(t *testing.T) {

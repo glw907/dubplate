@@ -22,8 +22,8 @@ type albumPair struct {
 //
 // The order of the calls below is beets' own and is load-bearing.
 // Insertion order into Distance fixes the key sequence AddedKeys and
-// GenericPenaltyKeys report and the summation order RawDistance and
-// MaxDistance walk, and float addition is not associative, so a
+// GenericPenaltyNames report and the summation order Raw and Max
+// walk, and float addition is not associative, so a
 // reordering both reports a different sequence and sums to a different
 // number. A component that declines to add anything must decline in
 // exactly the place beets declines: firing where beets does not changes
@@ -49,7 +49,7 @@ func distanceForAlbum(items []ItemFields, info *AlbumInfo, pairs []albumPair, tu
 	likelies, _ := MostCommonTags(items)
 	dist := NewDistance(tun)
 	addAlbumArtist(dist, likelies, info)
-	addAlbumAlbum(dist, likelies, info)
+	addAlbumTitle(dist, likelies, info)
 	addAlbumMedia(dist, media, likelies, info)
 	addAlbumMediums(dist, likelies, info)
 	addAlbumYear(dist, tun.Preferred.OriginalYear, likelies, info, evalDate.Year())
@@ -76,10 +76,10 @@ func addAlbumArtist(dist *Distance, likelies Likelies, info *AlbumInfo) {
 	dist.AddString("artist", likelies.Artist, info.Artist)
 }
 
-// addAlbumAlbum is distance()'s album component
+// addAlbumTitle is distance()'s album component
 // (autotag/distance.py:450-451): always adds, because an album title is
 // never optional the way media, mediums, or country are.
-func addAlbumAlbum(dist *Distance, likelies Likelies, info *AlbumInfo) {
+func addAlbumTitle(dist *Distance, likelies Likelies, info *AlbumInfo) {
 	dist.AddString("album", likelies.Album, info.Album)
 }
 
@@ -241,9 +241,9 @@ func addAlbumID(dist *Distance, likelies Likelies, info *AlbumInfo) {
 // inspect why a given pair scored what it did.
 func addAlbumTracks(dist *Distance, tun Tunables, va bool, pairs []albumPair) {
 	for _, pair := range pairs {
-		trackDist := DistanceForTrack(tun, pair.Item, pair.Info, va)
+		trackDist := TrackDistance(tun, pair.Item, pair.Info, va)
 		dist.Add("tracks", trackDist.Distance())
-		dist.Tracks = append(dist.Tracks, TrackDistance{Info: pair.Info, Dist: trackDist})
+		dist.Tracks = append(dist.Tracks, TrackMatch{Info: pair.Info, Dist: trackDist})
 	}
 }
 

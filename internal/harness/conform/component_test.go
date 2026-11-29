@@ -401,7 +401,7 @@ func TestArithmeticMutationUnguardedDivisionProducesNaN(t *testing.T) {
 			t.Fatalf("replay %s: %v", row.ID, err)
 		}
 
-		mutant := dist.RawDistance() / dist.MaxDistance()
+		mutant := dist.Raw() / dist.Max()
 		if mutant == want.Distance {
 			t.Fatalf("mutant unguarded division (%v) coincidentally matches the committed distance (%v) for %s", mutant, want.Distance, row.ID)
 		}

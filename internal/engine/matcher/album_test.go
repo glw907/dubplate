@@ -214,9 +214,9 @@ func TestAddAlbumArtist(t *testing.T) {
 
 // album carries no fire condition, unlike most album components, so
 // this test's decline proof is the edge case a fire-conditioned
-// component would use to decline: both titles empty. addAlbumAlbum
+// component would use to decline: both titles empty. addAlbumTitle
 // still adds here, which is the point.
-func TestAddAlbumAlbum(t *testing.T) {
+func TestAddAlbumTitle(t *testing.T) {
 	tun := testTunables()
 
 	tests := []struct {
@@ -235,11 +235,11 @@ func TestAddAlbumAlbum(t *testing.T) {
 			dist := NewDistance(tun)
 			likelies := Likelies{Album: tt.likely}
 			info := &AlbumInfo{Album: tt.info}
-			addAlbumAlbum(dist, likelies, info)
+			addAlbumTitle(dist, likelies, info)
 
 			got := dist.penalties["album"]
 			if !slices.Equal(got, tt.want) {
-				t.Errorf("addAlbumAlbum(%q, %q) added %v, want %v", tt.likely, tt.info, got, tt.want)
+				t.Errorf("addAlbumTitle(%q, %q) added %v, want %v", tt.likely, tt.info, got, tt.want)
 			}
 		})
 	}

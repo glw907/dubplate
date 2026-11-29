@@ -196,7 +196,7 @@ func TestAssignItemsUsesInclArtistFalseOnAVariousArtistsRelease(t *testing.T) {
 	// two objectives outright and depends on lapjv's tie rule nowhere.
 	// Measured against pinned beets on these four objects. The mutation
 	// that proves this test fires: pass true in assignItems'
-	// DistanceForTrack call.
+	// TrackDistance call.
 	tun := testTunables()
 	items := []ItemFields{
 		{Title: "same", Artist: "Ana Reed", Track: 1, Length: 200},
@@ -208,7 +208,7 @@ func TestAssignItemsUsesInclArtistFalseOnAVariousArtistsRelease(t *testing.T) {
 	}
 	withArtist := assignItems(tun, items, tracks)
 	for _, p := range withArtist.Pairs {
-		if cost := DistanceForTrack(tun, items[p.Item], &tracks[p.Track], true).Distance(); cost == 0 {
+		if cost := TrackDistance(tun, items[p.Item], &tracks[p.Track], true).Distance(); cost == 0 {
 			t.Fatalf("pair %v scores 0 with the artist included; the fixture no longer discriminates the two objectives", p)
 		}
 	}

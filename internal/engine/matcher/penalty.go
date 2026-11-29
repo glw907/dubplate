@@ -13,7 +13,7 @@ import (
 // (autotag/distance.py:122-361).
 //
 // Penalty keys are held in insertion order beside the map, because
-// RawDistance and MaxDistance sum over that order and Go's map iteration
+// Raw and Max sum over that order and Go's map iteration
 // is randomized: beets' dict preserves insertion order for free and the
 // port must not lose it. Float addition is not associative, so a
 // different summation order is a different number.
@@ -37,12 +37,12 @@ type Distance struct {
 	// value-keyed map is wrong here. This slice keys by pairing
 	// position instead, which is both identity-preserving and
 	// deterministic to iterate.
-	Tracks []TrackDistance
+	Tracks []TrackMatch
 }
 
-// A TrackDistance pairs one candidate track with the distance
+// A TrackMatch pairs one candidate track with the distance
 // accumulated for it.
-type TrackDistance struct {
+type TrackMatch struct {
 	Info *TrackInfo
 	Dist *Distance
 }
@@ -62,9 +62,9 @@ func NewDistance(tun Tunables) *Distance {
 	return &Distance{tun: tun, penalties: make(map[string][]float64)}
 }
 
-// RawDistance returns the denormalized distance: for every added key,
+// Raw returns the denormalized distance: for every added key,
 // the sum of its penalties times the key's weight (distance.py:172-177).
-func (d *Distance) RawDistance() float64 {
+func (d *Distance) Raw() float64 {
 	var raw float64
 	for _, key := range d.order {
 		raw += sumPenalties(d.penalties[key]) * d.weight(key)
@@ -72,14 +72,14 @@ func (d *Distance) RawDistance() float64 {
 	return raw
 }
 
-// MaxDistance returns the normalization factor: for every added key,
+// Max returns the normalization factor: for every added key,
 // the number of penalties added under it times the key's weight
 // (distance.py:164-169). The count is of penalties actually added, not of
 // configured weights, so a key added at 0.0 still enlarges the result
 // and a key never added contributes nothing. AddNumber appends one
 // penalty per unit of difference, so one key can enlarge this by its
 // weight several times over.
-func (d *Distance) MaxDistance() float64 {
+func (d *Distance) Max() float64 {
 	var maxDist float64
 	for _, key := range d.order {
 		maxDist += float64(len(d.penalties[key])) * d.weight(key)
@@ -88,16 +88,16 @@ func (d *Distance) MaxDistance() float64 {
 }
 
 // Distance returns the weighted, normalized distance across every added
-// penalty, and 0.0 when MaxDistance is zero. The zero-max case is
+// penalty, and 0.0 when Max is zero. The zero-max case is
 // beets' own guard (distance.py:157-160) and is reachable: an
 // accumulator with no penalties has one, and so does one whose every
 // added key carries weight 0.0.
 func (d *Distance) Distance() float64 {
-	maxDist := d.MaxDistance()
+	maxDist := d.Max()
 	if maxDist == 0 {
 		return 0
 	}
-	return d.RawDistance() / maxDist
+	return d.Raw() / maxDist
 }
 
 // Penalties returns key's individual added penalties, in append order,
@@ -171,7 +171,7 @@ func (d *Distance) nonzeroKeys() []string {
 	return keys
 }
 
-// GenericPenaltyKeys returns the human-facing name of every key whose
+// GenericPenaltyNames returns the human-facing name of every key whose
 // weighted distance is nonzero, in insertion order rather than sorted
 // (distance.py:142-148).
 //
@@ -180,7 +180,7 @@ func (d *Distance) nonzeroKeys() []string {
 // the underscore step first and "album_id" reads "album id" instead of
 // "id". The nonzero test is the same one NonzeroItems applies, so a key
 // added at 0.0 never appears.
-func (d *Distance) GenericPenaltyKeys() []string {
+func (d *Distance) GenericPenaltyNames() []string {
 	var names []string
 	for _, key := range d.order {
 		if d.keyDistance(key) == 0 {
@@ -246,7 +246,7 @@ func (d *Distance) AddExpr(key string, expr bool) {
 // n1 and n2, or a single 0.0 penalty when they are equal
 // (distance.py:306-317).
 //
-// The several penalties are the point: each one enlarges MaxDistance by
+// The several penalties are the point: each one enlarges Max by
 // the key's weight, so a difference of three costs three times the
 // denominator a difference of one does. Use this only where the
 // difference has no upper bound.
@@ -349,11 +349,11 @@ func CompilePatternOption(pattern string, ignoreCase bool) (PatternOption, error
 }
 
 // keyDistance is beets' Distance.__getitem__ (distance.py:232-238): the
-// key's summed penalties times its weight, normalized by MaxDistance,
+// key's summed penalties times its weight, normalized by Max,
 // and 0.0 when that factor is zero.
 func (d *Distance) keyDistance(key string) float64 {
 	dist := sumPenalties(d.penalties[key]) * d.weight(key)
-	maxDist := d.MaxDistance()
+	maxDist := d.Max()
 	if maxDist == 0 {
 		return 0
 	}

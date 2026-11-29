@@ -6,12 +6,11 @@ import (
 	"strings"
 )
 
-// DistanceForTrack is the Go port of beets' track_distance
+// TrackDistance is the Go port of beets' track_distance
 // (autotag/distance.py:383-426): the significance of one candidate
-// track's metadata against the item proposed to match it. It is named
-// DistanceForTrack rather than TrackDistance because that identifier is
-// already the pairing type Distance.Tracks holds. The calls run in
-// beets' own order, load-bearing for the reason distanceForAlbum gives.
+// track's metadata against the item proposed to match it. The calls
+// run in beets' own order, load-bearing for the reason distanceForAlbum
+// gives.
 //
 // inclArtist is a parameter, not a config read, because beets' two call
 // sites disagree on it: the assignment solve calls track_distance with
@@ -20,7 +19,7 @@ import (
 // exactly on VA albums, where the solve wants every track scored the
 // same way regardless of artist credit but the final distance should
 // still catch a mismatched one.
-func DistanceForTrack(tun Tunables, item ItemFields, info *TrackInfo, inclArtist bool) *Distance {
+func TrackDistance(tun Tunables, item ItemFields, info *TrackInfo, inclArtist bool) *Distance {
 	dist := NewDistance(tun)
 	addTrackLength(dist, tun.TrackLengthGrace, tun.TrackLengthMax, item, info)
 	addTrackTitle(dist, item, info)

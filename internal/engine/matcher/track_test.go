@@ -29,7 +29,7 @@ func TestTrackDistance(t *testing.T) {
 
 	t.Run("identical", func(t *testing.T) {
 		item, info := base()
-		dist := DistanceForTrack(testTunables(), item, &info, true)
+		dist := TrackDistance(testTunables(), item, &info, true)
 		wantDistance(t, dist, 0)
 		wantAddedKeys(t, dist, "track_length", "track_title", "track_artist", "track_index", "track_id", "medium")
 	})
@@ -37,7 +37,7 @@ func TestTrackDistance(t *testing.T) {
 	t.Run("tolerate-va: a VA solve ignores an artist mismatch", func(t *testing.T) {
 		item, info := base()
 		item.Artist = "Various Artists"
-		dist := DistanceForTrack(testTunables(), item, &info, false)
+		dist := TrackDistance(testTunables(), item, &info, false)
 		wantDistance(t, dist, 0)
 		wantAddedKeys(t, dist, "track_length", "track_title", "track_index", "track_id", "medium")
 	})
@@ -45,7 +45,7 @@ func TestTrackDistance(t *testing.T) {
 	t.Run("different-artist", func(t *testing.T) {
 		item, info := base()
 		item.Artist = "Quiet Season"
-		dist := DistanceForTrack(testTunables(), item, &info, true)
+		dist := TrackDistance(testTunables(), item, &info, true)
 		wantDistance(t, dist, 0.12087912087912088)
 		wantAddedKeys(t, dist, "track_length", "track_title", "track_artist", "track_index", "track_id", "medium")
 	})
@@ -53,14 +53,14 @@ func TestTrackDistance(t *testing.T) {
 	t.Run("different-title", func(t *testing.T) {
 		item, info := base()
 		item.Title = "A Quiet Season"
-		dist := DistanceForTrack(testTunables(), item, &info, true)
+		dist := TrackDistance(testTunables(), item, &info, true)
 		wantDistance(t, dist, 0.17857142857142858)
 		wantAddedKeys(t, dist, "track_length", "track_title", "track_artist", "track_index", "track_id", "medium")
 	})
 
 	t.Run("data source: sources match", func(t *testing.T) {
 		item, info := base()
-		dist := DistanceForTrack(testTunables(), item, &info, true)
+		dist := TrackDistance(testTunables(), item, &info, true)
 		wantDistance(t, dist, 0)
 		wantAddedKeys(t, dist, "track_length", "track_title", "track_artist", "track_index", "track_id", "medium")
 	})
@@ -68,7 +68,7 @@ func TestTrackDistance(t *testing.T) {
 	t.Run("data source: a mismatch against a set before", func(t *testing.T) {
 		item, info := base()
 		item.DataSource = "Spotify"
-		dist := DistanceForTrack(testTunables(), item, &info, true)
+		dist := TrackDistance(testTunables(), item, &info, true)
 		wantDistance(t, dist, 0.0625)
 		wantAddedKeys(t, dist, "track_length", "track_title", "track_artist", "track_index", "track_id", "medium", "data_source")
 	})
@@ -79,7 +79,7 @@ func TestTrackDistance(t *testing.T) {
 		info.DataSource = "Spotify"
 		tun := testTunables()
 		tun.DataSourcePenalties = map[string]float64{"MusicBrainz": 0.5}
-		dist := DistanceForTrack(tun, item, &info, true)
+		dist := TrackDistance(tun, item, &info, true)
 		wantDistance(t, dist, 0)
 		wantAddedKeys(t, dist, "track_length", "track_title", "track_artist", "track_index", "track_id", "medium")
 	})
@@ -90,7 +90,7 @@ func TestTrackDistance(t *testing.T) {
 		info.DataSource = "Spotify"
 		tun := testTunables()
 		tun.DataSourcePenalties = map[string]float64{"MusicBrainz": 0.5, "Spotify": 0.5}
-		dist := DistanceForTrack(tun, item, &info, true)
+		dist := TrackDistance(tun, item, &info, true)
 		wantDistance(t, dist, 0.0625)
 		wantAddedKeys(t, dist, "track_length", "track_title", "track_artist", "track_index", "track_id", "medium", "data_source")
 	})

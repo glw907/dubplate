@@ -534,8 +534,8 @@ func replayAggregateShape(row analysis.ComponentRow, args aggregateArgs) ReplayO
 
 	checks := []fieldCheck{
 		{Name: "distance", Want: want.Distance, Got: dist.Distance()},
-		{Name: "raw_distance", Want: want.RawDistance, Got: dist.RawDistance()},
-		{Name: "max_distance", Want: want.MaxDistance, Got: dist.MaxDistance()},
+		{Name: "raw_distance", Want: want.RawDistance, Got: dist.Raw()},
+		{Name: "max_distance", Want: want.MaxDistance, Got: dist.Max()},
 	}
 	perKeyChecks, err := checkFloatMap("per_key", want.PerKey, dist.PerKey())
 	if err != nil {
@@ -569,7 +569,7 @@ func replayGenericPenaltyKeys(row analysis.ComponentRow, args aggregateArgs) Rep
 	if err := json.Unmarshal(row.Output, &want); err != nil {
 		return rowErr(row, fmt.Errorf("output: %w", err))
 	}
-	got := dist.GenericPenaltyKeys()
+	got := dist.GenericPenaltyNames()
 	if !slices.Equal(want.Keys, got) {
 		return rowErr(row, fmt.Errorf("keys: got %v, want %v", got, want.Keys))
 	}
@@ -745,7 +745,7 @@ func replayTrackDistance(row analysis.ComponentRow, translit func(rune) (string,
 	if err != nil {
 		return rowErr(row, fmt.Errorf("track_info: %w", err))
 	}
-	dist := matcher.DistanceForTrack(tun, item, info, args.InclArtist)
+	dist := matcher.TrackDistance(tun, item, info, args.InclArtist)
 
 	var want struct {
 		Distance  float64              `json:"distance"`

@@ -108,7 +108,7 @@ func TestActionForCoversEveryBranch(t *testing.T) {
 
 // candidatesAtDistances returns one Candidate per given distance, in
 // the given order, each scored solely under an "album" penalty whose
-// weight cancels out of Distance() (RawDistance/MaxDistance), so the
+// weight cancels out of Distance() (Raw/Max), so the
 // candidate's Distance() equals the requested value exactly. distances
 // is passed already in the ascending order Candidates.Sorted would
 // produce; Recommend never re-sorts.
@@ -163,7 +163,7 @@ func candidateWithNonzeroTrackKey(t *testing.T, key string, trackPenalty float64
 	albumDist.Add("album", 0.01)
 	trackDist := NewDistance(tun)
 	trackDist.Add(key, trackPenalty)
-	albumDist.Tracks = []TrackDistance{{Info: &TrackInfo{Title: "track"}, Dist: trackDist}}
+	albumDist.Tracks = []TrackMatch{{Info: &TrackInfo{Title: "track"}, Dist: trackDist}}
 	return Candidate{
 		Info: &AlbumInfo{Album: "candidate", AlbumID: "id", DataSource: "MusicBrainz"},
 		Dist: albumDist,
