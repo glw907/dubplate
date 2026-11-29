@@ -16,12 +16,8 @@ type Compat struct {
 	RemixParenthetical bool
 }
 
-// FullCompat returns the selection that reproduces every ledgered
-// defect. It is a named engine surface rather than a bare struct
-// literal in the harness because it IS a selection with a meaning: it
-// is what internal/harness/conform's ModeCompat runs, the bit-identity
-// claim against every committed record rests on it, and DefaultCompat
-// is not its complement in any sense a reader should have to infer.
+// FullCompat returns the selection that reproduces every ledgered beets
+// defect.
 func FullCompat() Compat {
 	return Compat{RemixParenthetical: true}
 }
@@ -38,13 +34,10 @@ func DefaultCompat() Compat {
 	}
 }
 
-// Apply returns tun with c's string-heuristic selection installed in
-// StringDistPatterns.
-func (c Compat) Apply(tun Tunables) Tunables {
+// stringDistPatterns returns the pattern table StringDist runs under c.
+func (c Compat) stringDistPatterns() []sdPattern {
 	if c.RemixParenthetical {
-		tun.StringDistPatterns = beetsSDPatterns
-		return tun
+		return beetsSDPatterns
 	}
-	tun.StringDistPatterns = SDPatternsNoBracketDiscount
-	return tun
+	return sdPatternsNoBracketDiscount
 }

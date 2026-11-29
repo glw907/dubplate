@@ -20,11 +20,11 @@ func TestSDPatternsNoBracketDiscount_OnlyBracketPatternsRemoved(t *testing.T) {
 		}
 		literalsLessBrackets = append(literalsLessBrackets, literal)
 	}
-	assertMatchesTranslatedLiterals(t, "SDPatternsNoBracketDiscount", SDPatternsNoBracketDiscount, literalsLessBrackets)
+	assertMatchesTranslatedLiterals(t, "SDPatternsNoBracketDiscount", sdPatternsNoBracketDiscount, literalsLessBrackets)
 }
 
 // TestStringDistSeparatesNoBracketDiscount is the fixture that tells
-// [SDPatternsNoBracketDiscount] apart from beetsSDPatterns, on
+// [sdPatternsNoBracketDiscount] apart from beetsSDPatterns, on
 // adv-remix-both-sides's own pair (corpus/README.md:1186-1189): the
 // bracket discount collapses "Glass Harbor (Nocturne Rework)" and
 // "Glass Harbor (Original Mix)" to the same residual string and charges
@@ -35,17 +35,17 @@ func TestStringDistSeparatesNoBracketDiscount(t *testing.T) {
 	candidate := "Glass Harbor (Original Mix)"
 
 	tests := []struct {
-		name     string
-		patterns []SDPattern
-		want     float64
+		name   string
+		compat Compat
+		want   float64
 	}{
-		{"beets shipped table (bracket discount)", beetsSDPatterns, 0.144},
-		{"no-bracket-discount table", SDPatternsNoBracketDiscount, 0.48},
+		{"beets shipped table (bracket discount)", FullCompat(), 0.144},
+		{"no-bracket-discount table", Compat{RemixParenthetical: false}, 0.48},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tun := testTunables()
-			tun.StringDistPatterns = tt.patterns
+			tun.Compat = tt.compat
 			got := StringDist(tun, item, candidate)
 			if got != tt.want {
 				t.Errorf("StringDist = %v, want %v", got, tt.want)

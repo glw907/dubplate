@@ -128,7 +128,7 @@ var beetsSDPatternLiterals = []sdLiteral{
 	{pattern: `(, )?(pt\.|part) .+`, weight: 0.2},
 }
 
-// sdLiteral is one SDPattern row written as source text, so a shipped
+// sdLiteral is one sdPattern row written as source text, so a shipped
 // table compares against literals rather than against compiled values
 // built by the code under test.
 type sdLiteral struct {
@@ -178,7 +178,7 @@ func wantSDPattern(literal sdLiteral, used map[string]bool) sdLiteral {
 
 // assertMatchesTranslatedLiterals checks got against literals through
 // sdTranslations and fails on any map entry no row in literals uses.
-func assertMatchesTranslatedLiterals(t *testing.T, name string, got []SDPattern, literals []sdLiteral) {
+func assertMatchesTranslatedLiterals(t *testing.T, name string, got []sdPattern, literals []sdLiteral) {
 	t.Helper()
 	if len(got) != len(literals) {
 		t.Fatalf("%s has %d entries, beets ships %d", name, len(got), len(literals))
@@ -205,7 +205,7 @@ func TestBeetsSDPatternsMatchBeetsLiterals(t *testing.T) {
 	assertMatchesTranslatedLiterals(t, "beetsSDPatterns", beetsSDPatterns, beetsSDPatternLiterals)
 
 	wantFeaturing := wantSDPattern(beetsSDPatternLiterals[beetsFeaturingRowIndex], map[string]bool{})
-	if testTunables().StringDistPatterns[beetsFeaturingRowIndex].Pattern.String() != wantFeaturing.pattern {
+	if testTunables().Compat.stringDistPatterns()[beetsFeaturingRowIndex].Pattern.String() != wantFeaturing.pattern {
 		t.Error("DefaultTunables does not select the shipped table")
 	}
 }
@@ -243,17 +243,17 @@ func TestStringDistFeaturingNeedsAWordBoundary(t *testing.T) {
 		{"non-ASCII letter before ft, omega", "Ωft Ember Wharf", "Ωft Northern Lines", 0.6875},
 	}
 	tables := []struct {
-		name     string
-		patterns []SDPattern
+		name   string
+		compat Compat
 	}{
-		{"beets shipped table", beetsSDPatterns},
-		{"no-bracket-discount table", SDPatternsNoBracketDiscount},
+		{"beets shipped table", FullCompat()},
+		{"no-bracket-discount table", Compat{RemixParenthetical: false}},
 	}
 	for _, table := range tables {
 		for _, tt := range tests {
 			t.Run(table.name+"/"+tt.name, func(t *testing.T) {
 				tun := testTunables()
-				tun.StringDistPatterns = table.patterns
+				tun.Compat = table.compat
 				if got := StringDist(tun, tt.str1, tt.str2); got != tt.want {
 					t.Errorf("StringDist(%q, %q) = %v, want %v", tt.str1, tt.str2, got, tt.want)
 				}
@@ -280,16 +280,16 @@ func TestStringDistFeaturingUppercaseDottedICaseMapping(t *testing.T) {
 	const wantGo = 0.6875
 	str1, str2 := "İft: Ember Wharf", "İft: Northern Lines"
 	tables := []struct {
-		name     string
-		patterns []SDPattern
+		name   string
+		compat Compat
 	}{
-		{"beets shipped table", beetsSDPatterns},
-		{"no-bracket-discount table", SDPatternsNoBracketDiscount},
+		{"beets shipped table", FullCompat()},
+		{"no-bracket-discount table", Compat{RemixParenthetical: false}},
 	}
 	for _, table := range tables {
 		t.Run(table.name, func(t *testing.T) {
 			tun := testTunables()
-			tun.StringDistPatterns = table.patterns
+			tun.Compat = table.compat
 			if got := StringDist(tun, str1, str2); got != wantGo {
 				t.Errorf("StringDist(%q, %q) = %v, want %v (declared divergence from beets' 0.06875; a figure equal to 0.06875 means the divergence was fixed, so update this row and its comment)", str1, str2, got, wantGo)
 			}

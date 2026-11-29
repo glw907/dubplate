@@ -17,16 +17,14 @@ import "strings"
 // transliteration can turn a capital into different letters than its
 // lowercase form: unidecode maps "Ξ" to "Ks" but "ξ" to "x".
 //
-// The pattern table comes from tun rather than from beetsSDPatterns
-// directly, so [Compat.Apply] selects a table by assignment instead of
-// editing this function.
+// The pattern table is the one tun.Compat selects.
 func StringDist(tun Tunables, str1, str2 string) float64 {
 	a := applySDReplace(rotateEndWords(strings.ToLower(str1)))
 	b := applySDReplace(rotateEndWords(strings.ToLower(str2)))
 
 	baseDist := stringDistBasic(tun.Transliterate, a, b)
 	var penalty float64
-	for _, pattern := range tun.StringDistPatterns {
+	for _, pattern := range tun.Compat.stringDistPatterns() {
 		caseA := pattern.Pattern.ReplaceAllString(a, pattern.Replacement)
 		caseB := pattern.Pattern.ReplaceAllString(b, pattern.Replacement)
 		if caseA == a && caseB == b {

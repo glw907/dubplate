@@ -4,7 +4,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -178,7 +177,7 @@ func TestItemFieldsProjectionAgreesWithCorpus(t *testing.T) {
 // which cannot import the engine, to the tables patternTables resolves.
 func TestEveryLegalPatternTableResolves(t *testing.T) {
 	for _, name := range analysis.LegalPatternTables {
-		if len(patternTables[name]) == 0 {
+		if _, ok := patternTables[name]; !ok {
 			t.Errorf("legal pattern table %q resolves to no matcher table", name)
 		}
 	}
@@ -220,22 +219,18 @@ func TestDefaultGradingRefusesAWrongPatternTable(t *testing.T) {
 }
 
 // TestCheckPatternTableGradesBothRefusals covers the two ways a name can
-// fail: it resolves to no table, or it resolves to a table whose rows
-// differ from the one the run scored under.
+// fail: it resolves to no table, or it resolves to a table other than
+// the one the run scored under.
 func TestCheckPatternTableGradesBothRefusals(t *testing.T) {
-	named := matcher.SDPatternsNoBracketDiscount
-	other := slices.Clone(named)
-	other[0].Weight += 0.25
-
 	tests := []struct {
 		name    string
 		table   string
-		scored  []matcher.SDPattern
+		scored  matcher.Compat
 		wantErr string
 	}{
-		{"the scored table", "SDPatternsNoBracketDiscount", named, ""},
-		{"an unknown name", "NoSuchTable", named, `names no matcher table`},
-		{"a table with a different weight", "SDPatternsNoBracketDiscount", other, `is not the table default-mode grading scored under`},
+		{"the scored table", "SDPatternsNoBracketDiscount", matcher.DefaultCompat(), ""},
+		{"an unknown name", "NoSuchTable", matcher.DefaultCompat(), `names no matcher table`},
+		{"a run scored under the other table", "SDPatternsNoBracketDiscount", matcher.FullCompat(), `is not the table default-mode grading scored under`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

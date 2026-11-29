@@ -36,8 +36,7 @@ type Proposal struct {
 // (beetsplug/musicbrainz.py:777-781). Every other client error is
 // returned wrapped.
 func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.ItemFields,
-	tun matcher.Tunables, compat matcher.Compat, evalDate time.Time) (*Proposal, error) {
-	tun = compat.Apply(tun)
+	tun matcher.Tunables, evalDate time.Time) (*Proposal, error) {
 	if err := tun.Validate(); err != nil {
 		return nil, fmt.Errorf("tag: %w", err)
 	}

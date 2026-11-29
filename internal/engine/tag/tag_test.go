@@ -27,6 +27,7 @@ var testTransliterate func(rune) (string, bool)
 func testTunables() matcher.Tunables {
 	tun := matcher.DefaultTunables()
 	tun.Transliterate = testTransliterate
+	tun.Compat = matcher.DefaultCompat()
 	return tun
 }
 
@@ -162,7 +163,7 @@ func TestAlbumTakesTheIDMatchEarlyReturnAndIssuesNoSearch(t *testing.T) {
 	// search. The mutation that proves it fires: relax the rec ==
 	// strong guard, which turns this into two requests.
 	srv, paths := taggingServer(t, "early-return")
-	p, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), testTunables(), matcher.DefaultCompat(), evalDate)
+	p, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), testTunables(), evalDate)
 	if err != nil {
 		t.Fatalf("Album: %v", err)
 	}
@@ -183,7 +184,7 @@ func TestAlbumSearchesWhenTheIDMatchIsExactlyMedium(t *testing.T) {
 	// search. Relaxing the guard turns that into one lookup and no
 	// search.
 	srv, paths := taggingServer(t, "medium-id")
-	p, err := Album(context.Background(), clientFor(t, srv), mediumIDItems(), testTunables(), matcher.DefaultCompat(), evalDate)
+	p, err := Album(context.Background(), clientFor(t, srv), mediumIDItems(), testTunables(), evalDate)
 	if err != nil {
 		t.Fatalf("Album: %v", err)
 	}
@@ -197,7 +198,7 @@ func TestAlbumSearchesWhenTheIDMatchIsExactlyMedium(t *testing.T) {
 
 func TestAlbumFallsThroughToSearchWhenTheIDMatchIsNotStrong(t *testing.T) {
 	srv, paths := taggingServer(t, "search-fallback")
-	p, err := Album(context.Background(), clientFor(t, srv), searchFallbackItems(), testTunables(), matcher.DefaultCompat(), evalDate)
+	p, err := Album(context.Background(), clientFor(t, srv), searchFallbackItems(), testTunables(), evalDate)
 	if err != nil {
 		t.Fatalf("Album: %v", err)
 	}
@@ -229,7 +230,7 @@ func TestAlbumTimidNeverTakesTheEarlyReturn(t *testing.T) {
 	tun := testTunables()
 	tun.Timid = true
 	srv, paths := taggingServer(t, "early-return")
-	if _, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), tun, matcher.DefaultCompat(), evalDate); err != nil {
+	if _, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), tun, evalDate); err != nil {
 		t.Fatalf("Album: %v", err)
 	}
 	if len(*paths) < 2 {
@@ -251,7 +252,7 @@ func TestAlbumMatchByIDEarlyBranches(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv, paths := taggingServer(t, "search-fallback")
-			if _, err := Album(context.Background(), clientFor(t, srv), tt.items, testTunables(), matcher.DefaultCompat(), evalDate); err != nil {
+			if _, err := Album(context.Background(), clientFor(t, srv), tt.items, testTunables(), evalDate); err != nil {
 				t.Fatalf("Album: %v", err)
 			}
 			if strings.HasPrefix((*paths)[0], "/ws/2/release/") {
@@ -286,7 +287,7 @@ func TestAlbumDropsA404LookupAndPropagatesEverythingElse(t *testing.T) {
 			}
 			done := make(chan result, 1)
 			go func() {
-				p, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), testTunables(), matcher.DefaultCompat(), evalDate)
+				p, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), testTunables(), evalDate)
 				done <- result{p, err}
 			}()
 			select {

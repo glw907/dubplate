@@ -210,14 +210,9 @@ type Tunables struct {
 	// never reads it.
 	VAName string
 
-	// StringDistPatterns is the SD_PATTERNS table string_dist's
-	// pattern loop runs, defaulting to beets' own six. It exists as
-	// a field, not a package-level constant a component reads
-	// directly, so the compat switch for the adjudicated
-	// bug-remix-parenthetical defect swaps in
-	// [SDPatternsNoBracketDiscount] by assignment rather than editing
-	// string_dist itself.
-	StringDistPatterns []SDPattern
+	// Compat selects which ledgered beets defects scoring reproduces.
+	// Default [FullCompat].
+	Compat Compat
 
 	// Transliterate maps one rune to its ASCII approximation, the job
 	// beets hands to the unidecode package (autotag/distance.py:9). It
@@ -300,12 +295,12 @@ func DefaultTunables() Tunables {
 		QuietFallback:       ActionSkip,
 		NoneRecAction:       ActionAsk,
 		VAName:              "Various Artists",
-		StringDistPatterns:  beetsSDPatterns,
+		Compat:              FullCompat(),
 	}
 	return tun
 }
 
-// SDPattern is one entry in string_dist's pattern-discount table:
+// sdPattern is one entry in string_dist's pattern-discount table:
 // Pattern is deleted from both inputs wherever it matches, unanchored,
 // over the whole string, because SD_PATTERNS are re.sub arguments and
 // re.sub never anchors; the only "^" in beets' table is its own in
@@ -318,7 +313,7 @@ func DefaultTunables() Tunables {
 // value except the featuring row, whose rewrite must keep the
 // character its Unicode-aware boundary consumed; see beetsSDPatterns'
 // doc comment.
-type SDPattern struct {
+type sdPattern struct {
 	Pattern     *regexp.Regexp
 	Weight      float64
 	Replacement string
@@ -330,14 +325,14 @@ type SDPattern struct {
 // something".
 var sdEndWords = []string{"the", "a", "an"}
 
-// The rows beetsSDPatterns and SDPatternsNoBracketDiscount share are
+// The rows beetsSDPatterns and sdPatternsNoBracketDiscount share are
 // compiled once and held here, so the two tables cannot drift apart on
 // them.
 var (
-	sdArticle   = SDPattern{Pattern: regexp.MustCompile(`^the `), Weight: 0.1}
-	sdEPSingle  = SDPattern{Pattern: regexp.MustCompile(`[\[\(]?(ep|single)[\]\)]?`), Weight: 0.0}
-	sdFeaturing = SDPattern{Pattern: regexp.MustCompile(sdFeaturingPattern), Weight: 0.1, Replacement: `${1}`}
-	sdPart      = SDPattern{Pattern: regexp.MustCompile(`(, )?(pt\.|part) .+`), Weight: 0.2}
+	sdArticle   = sdPattern{Pattern: regexp.MustCompile(`^the `), Weight: 0.1}
+	sdEPSingle  = sdPattern{Pattern: regexp.MustCompile(`[\[\(]?(ep|single)[\]\)]?`), Weight: 0.0}
+	sdFeaturing = sdPattern{Pattern: regexp.MustCompile(sdFeaturingPattern), Weight: 0.1, Replacement: `${1}`}
+	sdPart      = sdPattern{Pattern: regexp.MustCompile(`(, )?(pt\.|part) .+`), Weight: 0.2}
 )
 
 // sdFeaturingPattern is the featuring row's Go form.
@@ -363,9 +358,8 @@ var (
 const sdFeaturingPattern = `[\[\(](?:featuring|feat|ft)[\. :].+|(^|[^\pL\pN_])(?:featuring|feat|ft)[\. :].+`
 
 // beetsSDPatterns is SD_PATTERNS (autotag/distance.py:36-42), beets'
-// six shipped discounts in their fixed order. It is the default of
-// [Tunables.StringDistPatterns], held to beets' literals one for one
-// (TestBeetsSDPatternsMatchBeetsLiterals), with one named departure:
+// six shipped discounts in their fixed order, held to beets' literals
+// one for one, with one named departure:
 // the featuring row carries sdFeaturingPattern and a `${1}`
 // Replacement, two ASCII-boundary branches sharing a
 // kept-character group, in place of beets' own literal and its empty
@@ -374,7 +368,7 @@ const sdFeaturingPattern = `[\[\(](?:featuring|feat|ft)[\. :].+|(^|[^\pL\pN_])(?
 // full translation. The featuring pattern carries the word boundaries
 // upstream shipped in beets 2.14.0 (19d091440), so "ft" inside an
 // ordinary word such as "Draft" no longer reads as a featuring credit.
-var beetsSDPatterns = []SDPattern{
+var beetsSDPatterns = []sdPattern{
 	sdArticle,
 	sdEPSingle,
 	sdFeaturing,
@@ -383,7 +377,7 @@ var beetsSDPatterns = []SDPattern{
 	sdPart,
 }
 
-// SDPatternsNoBracketDiscount carries beetsSDPatterns' six discounts
+// sdPatternsNoBracketDiscount carries beetsSDPatterns' six discounts
 // with the two 0.3-weight bracket patterns removed. The corpus README
 // calls that "arithmetically the same as charging a parenthetical at
 // full weight", which holds only while no later pattern fires: a
@@ -391,13 +385,10 @@ var beetsSDPatterns = []SDPattern{
 // rest of the loop where a removed pattern does not
 // (beets/autotag/distance.py:98-120). The two agree on all four
 // adv-remix-* pairs, so the committed figures stand; the table is
-// defined by what it removes, not by that equivalence. It is the table
-// the four adv-remix-* cases' defect_free figures are derived under,
-// and the corrected behavior for the adjudicated
-// bug-remix-parenthetical defect (#5868). Nothing on the distance path
-// selects it; [Compat.Apply] assigns it to
-// Tunables.StringDistPatterns.
-var SDPatternsNoBracketDiscount = []SDPattern{
+// defined by what it removes, not by that equivalence. It is the
+// corrected behavior for the adjudicated bug-remix-parenthetical defect
+// (#5868), selected when [Compat.RemixParenthetical] is false.
+var sdPatternsNoBracketDiscount = []sdPattern{
 	sdArticle,
 	sdEPSingle,
 	sdFeaturing,

@@ -368,8 +368,8 @@ func gradeCase(ctx context.Context, dir string, led ledgers, translit func(rune)
 		return res, nil
 	}
 
-	compat := compatFor(ModeCompat, policy)
-	prop, tagErr := tag.Album(ctx, client, items, tun, compat, evalDate)
+	tun.Compat = compatFor(ModeCompat, policy)
+	prop, tagErr := tag.Album(ctx, client, items, tun, evalDate)
 	if tagErr != nil {
 		errs = append(errs, fmt.Errorf("case %s: %w", c.ID, tagErr))
 		return res, nil
@@ -525,7 +525,8 @@ func gradeCaseDefault(ctx context.Context, dir string, led ledgers, translit fun
 		errs = append(errs, inputErr)
 		return res, nil
 	}
-	tunDefault := compatFor(ModeDefault, policy).Apply(tun)
+	tunDefault := tun
+	tunDefault.Compat = compatFor(ModeDefault, policy)
 	if valErr := tunDefault.Validate(); valErr != nil {
 		errs = append(errs, fmt.Errorf("case %s: %w", c.ID, valErr))
 		return res, nil
@@ -573,7 +574,7 @@ func gradeCaseDefault(ctx context.Context, dir string, led ledgers, translit fun
 	case policy.VerdictFrom == verdictFromAdjudication && hasRow && row.DefectFree != nil:
 		// One of the four defect_free rows: graded against the block
 		// rather than the case's own (defective) committed record.
-		errs = append(errs, checkDefectFree(c.ID, row.DefectFree, tunDefault.StringDistPatterns, sorted, rec, action, &res)...)
+		errs = append(errs, checkDefectFree(c.ID, row.DefectFree, tunDefault.Compat, sorted, rec, action, &res)...)
 		res.verdicts++
 	case policy.VerdictFrom == verdictFromAdjudication:
 		// One of bug-nonlatin-alias-selection's two oracle-wrong probe
@@ -625,7 +626,7 @@ func rescoreCommitted(ctx context.Context, c *cassette.Case, client *musicbrainz
 // scored, the top candidate's distance, the recommendation, and the
 // action. A distance that matches only within tolerance is recorded in
 // res as a near miss.
-func checkDefectFree(id string, df *analysis.DefectFree, scored []matcher.SDPattern, sorted []matcher.Candidate, rec matcher.Recommendation, action matcher.Action, res *caseGradeResult) []error {
+func checkDefectFree(id string, df *analysis.DefectFree, scored matcher.Compat, sorted []matcher.Candidate, rec matcher.Recommendation, action matcher.Action, res *caseGradeResult) []error {
 	var errs []error
 	if tableErr := checkPatternTable(id, df.PatternTable, scored); tableErr != nil {
 		errs = append(errs, tableErr)
@@ -647,25 +648,22 @@ func checkDefectFree(id string, df *analysis.DefectFree, scored []matcher.SDPatt
 }
 
 // patternTables resolves a defect_free block's pattern_table name, one
-// of analysis.LegalPatternTables, to the matcher table it names. That
-// package cannot import the engine, so this is where a name meets its
-// table.
-var patternTables = map[string][]matcher.SDPattern{
-	"SDPatternsNoBracketDiscount": matcher.SDPatternsNoBracketDiscount,
+// of analysis.LegalPatternTables, to the matcher selection that scores
+// under that table. That package cannot import the engine, so this is
+// where a name meets its selection.
+var patternTables = map[string]matcher.Compat{
+	"SDPatternsNoBracketDiscount": {RemixParenthetical: false},
 }
 
 // checkPatternTable fails when name resolves to no table, or to a table
 // other than the one default-mode grading scored under, since the block's
 // figures are then not the ones this run reproduced.
-func checkPatternTable(caseID, name string, scored []matcher.SDPattern) error {
-	table, ok := patternTables[name]
+func checkPatternTable(caseID, name string, scored matcher.Compat) error {
+	selection, ok := patternTables[name]
 	if !ok {
 		return fmt.Errorf("case %s: defect_free pattern_table %q names no matcher table", caseID, name)
 	}
-	same := slices.EqualFunc(table, scored, func(a, b matcher.SDPattern) bool {
-		return a.Pattern.String() == b.Pattern.String() && a.Weight == b.Weight && a.Replacement == b.Replacement
-	})
-	if !same {
+	if selection != scored {
 		return fmt.Errorf("case %s: defect_free pattern_table %q is not the table default-mode grading scored under", caseID, name)
 	}
 	return nil
