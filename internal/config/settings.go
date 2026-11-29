@@ -201,11 +201,3 @@ func boundedValidator[T cmp.Ordered](s Setting) func(string) error {
 		return nil
 	}
 }
-
-// hasSetting reports whether name is a setting registered on r. A
-// set setting is a declared name: its environment value is a seed the
-// seed evaluation parses and bounds, so [Load] neither flags nor
-// parses it.
-func (r *Registry) hasSetting(name string) bool {
-	return slices.ContainsFunc(r.settings, func(s Setting) bool { return s.Key == name })
-}

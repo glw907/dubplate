@@ -236,13 +236,3 @@ func (r valueRange[T]) outside(v T) (string, bool) {
 	}
 	return "", false
 }
-
-// hasThreshold reports whether name is a threshold registered on r.
-func (r *Registry) hasThreshold(name string) bool {
-	for _, t := range r.thresholds {
-		if t.Key == name {
-			return true
-		}
-	}
-	return false
-}

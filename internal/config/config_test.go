@@ -340,28 +340,24 @@ func classificationEnviron() []string {
 	)
 }
 
-// TestClassificationFamilies proves the seven classification helpers
-// rejectNamespace consults each answer for their own family's names
-// and for no other's, and that a name declared in none of them
-// classifies as unknown.
+// TestClassificationFamilies proves familyOf, which rejectNamespace
+// switches on, answers each family's names with that family, the
+// identity selector included, and answers a name declared nowhere as
+// not found.
 //
-// This package tests the mechanics alone. It cannot test them against
-// a real environment template, and the assertion that once did was
-// moved to cmd/dubplate-server: under the rung 1b registry contract
-// each rung declares its keys in its own file, so internal/config's
-// base registry can no longer see a name rung 4 or rung 5 declares,
-// and only the composed production registry can classify a template
-// without reporting a declared key as unknown.
+// This package tests the mechanics alone. Only the composed production
+// registry in cmd/dubplate-server sees every package's declarations, so
+// classifying a real environment template is tested there.
 func TestClassificationFamilies(t *testing.T) {
 	const (
-		owned       = "owned"
-		reserved    = "reserved"
-		superseded  = "superseded"
-		integration = "integration"
-		threshold   = "threshold"
-		setting     = "setting"
-		source      = "source"
-		unknown     = "unknown"
+		owned       = "owned wall"
+		reserved    = "reserved classes"
+		superseded  = "superseded names"
+		integration = "integration classes"
+		threshold   = "thresholds"
+		setting     = "settings"
+		source      = "identity sources"
+		unknown     = ""
 	)
 
 	tests := []struct {
@@ -384,25 +380,9 @@ func TestClassificationFamilies(t *testing.T) {
 	reg := classificationRegistry()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Each helper is asserted on its own, so a row states one
-			// true answer and seven false ones rather than echoing
-			// rejectNamespace's own branch order back at itself.
-			_, isReserved := reg.reservedClassOf(tt.key)
-			_, isSuperseded := reg.supersessionOf(tt.key)
-			_, isIntegration := reg.integrationClassOf(tt.key)
-			got := map[string]bool{
-				owned:       reg.hasWallRow(tt.key),
-				reserved:    isReserved,
-				superseded:  isSuperseded,
-				integration: isIntegration,
-				threshold:   reg.hasThreshold(tt.key),
-				setting:     reg.hasSetting(tt.key),
-				source:      reg.identitySourceKey(tt.key),
-			}
-			for family, reported := range got {
-				if reported != (family == tt.want) {
-					t.Errorf("%s classified as %s = %t, want %t", tt.key, family, reported, family == tt.want)
-				}
+			got, ok := reg.familyOf(tt.key)
+			if got != tt.want || ok != (tt.want != unknown) {
+				t.Errorf("familyOf(%s) = %q, %t; want %q, %t", tt.key, got, ok, tt.want, tt.want != unknown)
 			}
 		})
 	}

@@ -100,9 +100,9 @@ func TestSupersessionOf(t *testing.T) {
 	reg := NewRegistry()
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
-			_, ok := reg.supersessionOf(tt.input)
+			_, ok := reg.superseded[tt.input]
 			if ok != tt.wantFound {
-				t.Errorf("supersessionOf(%q) found = %v, want %v", tt.input, ok, tt.wantFound)
+				t.Errorf("superseded[%q] found = %v, want %v", tt.input, ok, tt.wantFound)
 			}
 		})
 	}

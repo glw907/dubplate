@@ -85,12 +85,6 @@ var ownedWall = []KeyDecl{
 	},
 }
 
-// hasWallRow reports whether name is an owned row in r, one [Load]
-// requires.
-func (r *Registry) hasWallRow(name string) bool {
-	return slices.ContainsFunc(r.ownedWall, func(row KeyDecl) bool { return row.Key == name })
-}
-
 // ReservedClass is one named class of configuration the wall
 // recognizes but does not yet accept: setting any of its Keys is a
 // load error naming the class, distinct from an unrecognized key.
@@ -171,13 +165,6 @@ var supersededKeys = map[string]string{
 		"in rclone's RCLONE_CONFIG_<NAME>_* environment form",
 	"DUBPLATE_BACKUP_STAGING": "superseded: backup staging now lives in the store leaf " +
 		"under DUBPLATE_STATE_DIR",
-}
-
-// supersessionOf reports the disposition message r carries for a
-// superseded name, if any.
-func (r *Registry) supersessionOf(name string) (string, bool) {
-	msg, ok := r.superseded[name]
-	return msg, ok
 }
 
 // IntegrationClass is one named integration the wall accepts only when

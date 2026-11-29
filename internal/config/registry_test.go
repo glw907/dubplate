@@ -432,9 +432,8 @@ func TestCollisionGate_IdentitySource(t *testing.T) {
 // TestIdentitySource_SharedKeyAcrossSources proves the one overlap the
 // family allows on purpose: two sources may require the same key,
 // because two ways of establishing identity can legitimately need one
-// value (a deployment's public URL, say). Registry.claim permits a
-// repeat claim from the same family, and this is the case that relies
-// on it.
+// value (a deployment's public URL, say). It is the one repeat
+// Registry.claim allows.
 func TestIdentitySource_SharedKeyAcrossSources(t *testing.T) {
 	r := NewRegistry()
 	defer func() {

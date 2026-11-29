@@ -332,58 +332,37 @@ func (w *wall) integrationEnabled(class IntegrationClass) (bool, error) {
 // sorted order so the joined refusal reads the same on every run.
 func (w *wall) rejectNamespace(reg *Registry) {
 	for _, name := range slices.Sorted(maps.Keys(w.env)) {
-		if !strings.HasPrefix(name, "DUBPLATE_") || reg.hasWallRow(name) {
+		if !strings.HasPrefix(name, "DUBPLATE_") {
 			continue
 		}
 		if _, ok := w.get(name); !ok {
-			continue // set but empty: treated as unset, nothing to flag
+			continue // set but empty reads as unset
 		}
-
-		if class, ok := reg.integrationClassOf(name); ok {
-			// The flag names itself, so it is never "set without"
-			// itself. Load already reports an unparseable flag value;
-			// reporting it again here would emit two errors for one
-			// typo, one of them self-contradictory.
+		family, _ := reg.familyOf(name)
+		switch family {
+		case familyOwnedWall, familyIdentitySource, familyThresholds, familySettings:
+			// Each is read where it is used: an owned row by its
+			// require, a source key whichever source is selected, a
+			// threshold at its point of use, and a setting's seed by
+			// the seed evaluation.
+		case familyIntegration:
+			class, _ := reg.integrationClassOf(name)
+			// Load reports an unparseable flag itself, so only a flag
+			// that resolves false leaves a key set without it.
 			if name == class.Flag.Key {
 				continue
 			}
-			// An unparseable flag is set, and Load reports it on its
-			// own; only a flag that resolves false leaves the key set
-			// without it.
 			if enabled, err := w.integrationEnabled(class); err == nil && !enabled {
 				w.errs = append(w.errs, &KeyError{Key: name, Reason: fmt.Sprintf("set without %s, the %s integration's enable flag", class.Flag.Key, class.Name)})
 			}
-			continue
-		}
-		if class, ok := reg.reservedClassOf(name); ok {
+		case familyReserved:
+			class, _ := reg.reservedClassOf(name)
 			w.errs = append(w.errs, &KeyError{Key: name, Reason: fmt.Sprintf("reserved for %s", class.Name)})
-			continue
+		case familySuperseded:
+			w.errs = append(w.errs, &KeyError{Key: name, Reason: reg.superseded[name]})
+		default:
+			w.errs = append(w.errs, &KeyError{Key: name, Reason: "unknown configuration key"})
 		}
-		if msg, ok := reg.supersessionOf(name); ok {
-			w.errs = append(w.errs, &KeyError{Key: name, Reason: msg})
-			continue
-		}
-		if reg.identitySourceKey(name) {
-			// A declared source's key is declared whether or not its
-			// source is the selected one, so an adopter who keeps a
-			// second source's configuration in place is not told it is
-			// unknown.
-			continue
-		}
-		if reg.hasThreshold(name) {
-			// A registered threshold is a declared name whose own
-			// Parse* call resolves and validates it at the point of
-			// use. Flagging it here would make a binary refuse the
-			// very tunable it registered.
-			continue
-		}
-		if reg.hasSetting(name) {
-			// A store-homed setting's environment value is only a
-			// seed: the seed evaluation parses and bounds it, and
-			// reports what it refuses, so Load must not parse it.
-			continue
-		}
-		w.errs = append(w.errs, &KeyError{Key: name, Reason: "unknown configuration key"})
 	}
 }
 
