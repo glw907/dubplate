@@ -343,7 +343,7 @@ func (r *reasonReader) read(ctx context.Context, code string) (reject.Reason, er
 		}
 		r.allowlist = narrow(own, lim.Policy.Allowlist)
 	}
-	return reject.WithFormats(r.allowlist), nil
+	return reject.BadExtensionFor(r.allowlist), nil
 }
 
 // validUTF8 renders a stored path or name that need not be UTF-8.

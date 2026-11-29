@@ -119,7 +119,7 @@ func (p Policy) pathFault(name, ext string, c Container) (reject.Reason, bool) {
 		return reject.Of(reject.PathTooDeep), true
 	case c == ContainerFiles && isAudioExt(ext):
 		if _, ok := p.admitted(ext); !ok {
-			return reject.WithFormats(p.Allowlist), true
+			return reject.BadExtensionFor(p.Allowlist), true
 		}
 	}
 	return reject.Reason{}, false

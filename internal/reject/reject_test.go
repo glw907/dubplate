@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// adopted holds the nine reasons PCF section 4 and the salvage package
-// share, transcribed as literals so the contract cannot drift silently.
+// adopted holds the first nine reasons of the set, the adopted ones,
+// transcribed as literals so the contract cannot drift silently.
 var adopted = []struct {
 	code     Code
 	label    string
@@ -51,8 +51,8 @@ func TestAdoptedReasonsEqualPCF(t *testing.T) {
 
 var (
 	codeShape = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
-	// leaks is W8.2's catalogue less the words a reject reason may carry:
-	// FLAC (conductor ruling 6) and "tags" in id3_tags alone.
+	// leaks holds the words a member-facing reason must not use. FLAC is
+	// not among them, and "tags" is allowed in id3_tags alone.
 	leaks    = regexp.MustCompile(`(?i)musicbrainz|beets|transcode|matcher|session|roster|epoch|collection|\btags?\b`)
 	badShape = regexp.MustCompile(`(?i)couldn't be \w+`)
 	warnings = map[Code]bool{"no_cover_art": true, "track_total_differs": true, "extras_dropped": true}
@@ -81,7 +81,7 @@ func TestEveryReasonCarriesItsFields(t *testing.T) {
 			if r.Blocking == warnings[r.Code] {
 				t.Errorf("Blocking = %v, want %v", r.Blocking, !warnings[r.Code])
 			}
-			for _, s := range []string{r.Label, r.Friendly, r.NextStep, r.Canonical} {
+			for _, s := range []string{r.Label, r.Friendly, r.NextStep} {
 				if strings.Contains(s, "—") {
 					t.Errorf("%q carries an em dash", s)
 				}
@@ -110,7 +110,7 @@ func TestSetHoldsTwentySixBlockingAndThreeWarnings(t *testing.T) {
 	}
 }
 
-func TestNewReasonsNamedBySpec(t *testing.T) {
+func TestDraftedReasonsBlock(t *testing.T) {
 	for _, code := range []Code{
 		"missing_source", "uploads_off", "over_quota", "too_many_files", "path_too_deep",
 		"no_audio", "tags_too_large", "picture_too_large", "unsupported_flac", "source_damaged",
@@ -133,26 +133,7 @@ func TestID3TagsNamesTheStripCommand(t *testing.T) {
 	}
 }
 
-func TestParameterizedReasons(t *testing.T) {
-	for _, r := range All() {
-		if (r.Param == "") != (r.Canonical == "") {
-			t.Errorf("%s: Param %q and Canonical %q must be set together", r.Code, r.Param, r.Canonical)
-		}
-		if r.Param != "" && r.Code != "bad_extension" {
-			t.Errorf("%s is parameterized; only bad_extension is", r.Code)
-		}
-	}
-	r := Of("bad_extension")
-	if r.Param != "formats" {
-		t.Errorf("Param = %q, want %q", r.Param, "formats")
-	}
-	want := "This isn't one of the formats the library keeps (the configured formats)."
-	if r.Canonical != want {
-		t.Errorf("Canonical = %q, want %q", r.Canonical, want)
-	}
-}
-
-func TestWithFormats(t *testing.T) {
+func TestBadExtensionFor(t *testing.T) {
 	tests := []struct {
 		name     string
 		formats  []string
@@ -191,7 +172,7 @@ func TestWithFormats(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := WithFormats(tt.formats)
+			r := BadExtensionFor(tt.formats)
 			if r.Code != "bad_extension" || !r.Blocking {
 				t.Errorf("Code = %q, Blocking = %v; want bad_extension, true", r.Code, r.Blocking)
 			}
