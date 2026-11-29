@@ -50,7 +50,7 @@ func Build(wheel []byte) ([]byte, error) {
 func extract(wheel []byte) (map[uint16][]*string, error) {
 	r, err := zip.NewReader(bytes.NewReader(wheel), int64(len(wheel)))
 	if err != nil {
-		return nil, fmt.Errorf("unidecode: read wheel zip: %w", err)
+		return nil, fmt.Errorf("read wheel zip: %w", err)
 	}
 
 	blocks := make(map[uint16][]*string)
@@ -63,17 +63,17 @@ func extract(wheel []byte) (map[uint16][]*string, error) {
 
 		rc, err := f.Open()
 		if err != nil {
-			return nil, fmt.Errorf("unidecode: open %s: %w", f.Name, err)
+			return nil, fmt.Errorf("open %s: %w", f.Name, err)
 		}
 
 		if !isModule {
 			_, readErr := io.Copy(io.Discard, rc)
 			closeErr := rc.Close()
 			if readErr != nil {
-				return nil, fmt.Errorf("unidecode: read %s: %w", f.Name, readErr)
+				return nil, fmt.Errorf("read %s: %w", f.Name, readErr)
 			}
 			if closeErr != nil {
-				return nil, fmt.Errorf("unidecode: close %s: %w", f.Name, closeErr)
+				return nil, fmt.Errorf("close %s: %w", f.Name, closeErr)
 			}
 			continue
 		}
@@ -81,10 +81,10 @@ func extract(wheel []byte) (map[uint16][]*string, error) {
 		content, err := io.ReadAll(rc)
 		closeErr := rc.Close()
 		if err != nil {
-			return nil, fmt.Errorf("unidecode: read %s: %w", f.Name, err)
+			return nil, fmt.Errorf("read %s: %w", f.Name, err)
 		}
 		if closeErr != nil {
-			return nil, fmt.Errorf("unidecode: close %s: %w", f.Name, closeErr)
+			return nil, fmt.Errorf("close %s: %w", f.Name, closeErr)
 		}
 
 		entries, err := lexModule(f.Name, content)
@@ -92,13 +92,13 @@ func extract(wheel []byte) (map[uint16][]*string, error) {
 			return nil, err
 		}
 		if _, dup := blocks[section]; dup {
-			return nil, fmt.Errorf("unidecode: %s: duplicate data module for section %#04x", f.Name, section)
+			return nil, fmt.Errorf("%s: duplicate data module for section %#04x", f.Name, section)
 		}
 		blocks[section] = entries
 		matched++
 	}
 	if matched != dataModuleCount {
-		return nil, fmt.Errorf("unidecode: wheel carries %d data modules, want %d", matched, dataModuleCount)
+		return nil, fmt.Errorf("wheel carries %d data modules, want %d", matched, dataModuleCount)
 	}
 	return blocks, nil
 }
@@ -122,15 +122,15 @@ func dataModuleName(entryName string) (section uint16, ok bool, err error) {
 	const suffix = ".py"
 	hex := strings.TrimPrefix(entryName, prefix)
 	if !strings.HasSuffix(hex, suffix) {
-		return 0, false, fmt.Errorf("unidecode: %s: refused as a data module name, want unidecode/x[0-9a-f]{3}.py", entryName)
+		return 0, false, fmt.Errorf("%s: refused as a data module name, want unidecode/x[0-9a-f]{3}.py", entryName)
 	}
 	hex = strings.TrimSuffix(hex, suffix)
 	if len(hex) != 3 || !isLowerHex3(hex) {
-		return 0, false, fmt.Errorf("unidecode: %s: refused as a data module name, want unidecode/x[0-9a-f]{3}.py", entryName)
+		return 0, false, fmt.Errorf("%s: refused as a data module name, want unidecode/x[0-9a-f]{3}.py", entryName)
 	}
 	id, err := strconv.ParseUint(hex, 16, 16)
 	if err != nil {
-		return 0, false, fmt.Errorf("unidecode: %s: not a hex section id: %w", entryName, err)
+		return 0, false, fmt.Errorf("%s: not a hex section id: %w", entryName, err)
 	}
 	return uint16(id), true, nil
 }
