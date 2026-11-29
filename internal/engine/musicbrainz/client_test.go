@@ -119,21 +119,21 @@ func TestReleaseDecodeErrorWrapsMalformedRelease(t *testing.T) {
 	}
 }
 
-// TestSearchReleasesReportsAnUndecodableBody proves a search body that
+// TestSearchReleaseIDsReportsAnUndecodableBody proves a search body that
 // does not decode wraps errMalformed, the sentinel Release and
-// SearchReleases share.
-func TestSearchReleasesReportsAnUndecodableBody(t *testing.T) {
+// SearchReleaseIDs share.
+func TestSearchReleaseIDsReportsAnUndecodableBody(t *testing.T) {
 	rt := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{not valid json`))}, nil
 	})
 	c := newTestClient(t, rt)
 
-	ids, err := c.SearchReleases(context.Background(), AlbumSearch{query: "release:(x)", limit: 5})
+	ids, err := c.SearchReleaseIDs(context.Background(), AlbumSearch{query: "release:(x)", limit: 5})
 	if err == nil {
-		t.Fatalf("SearchReleases() = %v, nil, want an error", ids)
+		t.Fatalf("SearchReleaseIDs() = %v, nil, want an error", ids)
 	}
 	if !errors.Is(err, errMalformed) {
-		t.Errorf("SearchReleases() = %v, want an error wrapping errMalformed", err)
+		t.Errorf("SearchReleaseIDs() = %v, want an error wrapping errMalformed", err)
 	}
 }
 
@@ -256,16 +256,16 @@ func TestExtractReleaseID(t *testing.T) {
 	}
 }
 
-func TestSearchReleasesDecodesTheObjectShapeAndPreservesOrder(t *testing.T) {
+func TestSearchReleaseIDsDecodesTheObjectShapeAndPreservesOrder(t *testing.T) {
 	body := string(readClientTestdataFile("search_two_hits.json"))
 	rt := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
 	c := newTestClient(t, rt)
 
-	ids, err := c.SearchReleases(context.Background(), AlbumSearch{query: "release:(x)", limit: 5})
+	ids, err := c.SearchReleaseIDs(context.Background(), AlbumSearch{query: "release:(x)", limit: 5})
 	if err != nil {
-		t.Fatalf("SearchReleases: %v", err)
+		t.Fatalf("SearchReleaseIDs: %v", err)
 	}
 	want := []string{"22222222-2222-2222-2222-222222222222", "33333333-3333-3333-3333-333333333333"}
 	if !slices.Equal(ids, want) {

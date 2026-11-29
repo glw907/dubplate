@@ -49,7 +49,7 @@ type AlbumSearch struct {
 	limit int
 }
 
-// AlbumSearchFor builds the one album search request tag_album issues for
+// NewAlbumSearch builds the one album search request tag_album issues for
 // items, mirroring get_album_criteria (beetsplug/musicbrainz.py:714-734),
 // get_search_query_with_filters (:736-753), format_search_term
 // (beetsplug/_utils/musicbrainz.py:651-663) and search's own join
@@ -61,7 +61,7 @@ type AlbumSearch struct {
 // get_search_query_with_filters' comprehension (:750-752) and again in
 // format_search_term (:655). The two passes are idempotent, so
 // formatSearchTerm runs the one.
-func AlbumSearchFor(items []matcher.ItemFields, tun matcher.Tunables) AlbumSearch {
+func NewAlbumSearch(items []matcher.ItemFields, tun matcher.Tunables) AlbumSearch {
 	likelies, consensus := matcher.MostCommonTags(items)
 	criteria := albumCriteria(likelies, len(items), vaLikely(likelies, consensus, items), tun)
 

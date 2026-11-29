@@ -160,14 +160,14 @@ func deriveMedia(tracks []builtTrack) string {
 // validate passes true, because it has no Tunables to apply a filter
 // with and a track later dropped by a filter is still a track this
 // boundary check must be able to read without panicking.
-func assembledTracks(medium medium, withDataTracks bool) []track {
+func assembledTracks(m medium, withDataTracks bool) []track {
 	var tracks []track
-	if medium.Pregap != nil {
-		tracks = append(tracks, *medium.Pregap)
+	if m.Pregap != nil {
+		tracks = append(tracks, *m.Pregap)
 	}
-	tracks = append(tracks, medium.Tracks...)
+	tracks = append(tracks, m.Tracks...)
 	if withDataTracks {
-		tracks = append(tracks, medium.DataTracks...)
+		tracks = append(tracks, m.DataTracks...)
 	}
 	return tracks
 }
@@ -176,9 +176,9 @@ func assembledTracks(medium medium, withDataTracks bool) []track {
 // track's own artist-credit when non-empty, the recording's otherwise
 // (recording["artist_credit"] = track["artist_credit"] or
 // recording["artist_credit"], beetsplug/musicbrainz.py:586-588).
-func resolvedTrackCredit(track track) []creditPart {
-	if len(track.ArtistCredit) > 0 {
-		return track.ArtistCredit
+func resolvedTrackCredit(tr track) []creditPart {
+	if len(tr.ArtistCredit) > 0 {
+		return tr.ArtistCredit
 	}
-	return track.Recording.ArtistCredit
+	return tr.Recording.ArtistCredit
 }

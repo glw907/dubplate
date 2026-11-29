@@ -187,12 +187,12 @@ func (rel *Release) validate() error {
 		return fmt.Errorf("musicbrainz: release %s has empty artist-credit: %w", rel.ID, errMalformed)
 	}
 
-	for _, medium := range rel.Media {
-		for _, track := range assembledTracks(medium, true) {
-			if len(resolvedTrackCredit(track)) == 0 {
+	for _, m := range rel.Media {
+		for _, tr := range assembledTracks(m, true) {
+			if len(resolvedTrackCredit(tr)) == 0 {
 				return fmt.Errorf(
 					"musicbrainz: medium %d track %d has empty artist-credit on both the track and the recording: %w",
-					medium.Position, track.Position, errMalformed,
+					m.Position, tr.Position, errMalformed,
 				)
 			}
 		}

@@ -214,7 +214,7 @@ func (c *Client) release(ctx context.Context, mbid string) (*Release, error) {
 	return &rel, nil
 }
 
-// SearchReleases issues one release search and returns the release ids
+// SearchReleaseIDs issues one release search and returns the release ids
 // in response order, mirroring search (beetsplug/_utils/musicbrainz.py:
 // 665-685) and candidates' own use of the result
 // (beets/metadata_plugins.py:442-446). It returns ids rather than
@@ -230,7 +230,7 @@ func (c *Client) release(ctx context.Context, mbid string) (*Release, error) {
 // happened from the request grading. A 404 returns ErrNotFound, and
 // every other failure returns a non-nil error. A caller that wants
 // beets' shape maps them to an empty candidate list.
-func (c *Client) SearchReleases(ctx context.Context, s AlbumSearch) ([]string, error) {
+func (c *Client) SearchReleaseIDs(ctx context.Context, s AlbumSearch) ([]string, error) {
 	body, err := c.doWithRetry(ctx, c.searchRequestURL(s))
 	if err != nil {
 		return nil, err
