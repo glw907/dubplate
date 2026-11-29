@@ -65,21 +65,11 @@ func takeSnapshot(ctx context.Context, l leaf, busyTimeout time.Duration, name s
 	if err := checkFreeSpace(ctx, db, l.stagingDir); err != nil {
 		return err
 	}
-	if err := preCreate(staged); err != nil {
-		return err
-	}
-	if err := copyInto(ctx, db, staged, busyTimeout, want); err != nil {
-		if rmErr := os.Remove(staged); rmErr != nil {
-			err = errors.Join(err, fmt.Errorf("remove %s: %w", staged, rmErr))
-		}
+	if err := stageCopy(ctx, db, staged, busyTimeout, want); err != nil {
 		return err
 	}
 	if err := os.Rename(staged, final); err != nil {
-		err = fmt.Errorf("rename %s into %s: %w", staged, l.snapshotsDir, err)
-		if rmErr := os.Remove(staged); rmErr != nil {
-			err = errors.Join(err, fmt.Errorf("remove %s: %w", staged, rmErr))
-		}
-		return err
+		return removeStage(staged, fmt.Errorf("rename %s into %s: %w", staged, l.snapshotsDir, err))
 	}
 	if err := syncDir(l.snapshotsDir); err != nil {
 		return err
@@ -87,11 +77,47 @@ func takeSnapshot(ctx context.Context, l leaf, busyTimeout time.Duration, name s
 
 	// A checkpoint that a reader blocks reports busy rather than
 	// failing; it only bounds the WAL, so busy is not a refusal.
-	var busy, walFrames, checkpointed int
-	if err := db.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &walFrames, &checkpointed); err != nil {
-		return fmt.Errorf("checkpoint: %w", classifyErr(err))
+	_, _, _, err = checkpointTruncate(ctx, db)
+	return err
+}
+
+// stageCopy pre-creates staged and writes db's verified copy into it.
+// It leaves an existing staged untouched, and removes the staged file
+// it created when the copy fails.
+func stageCopy(ctx context.Context, db *sql.DB, staged string, busyTimeout time.Duration, want int) error {
+	if err := preCreate(staged); err != nil {
+		return err
+	}
+	if err := copyInto(ctx, db, staged, busyTimeout, want); err != nil {
+		return removeStage(staged, err)
 	}
 	return nil
+}
+
+// removeStage removes staged after err stopped the copy, and returns
+// err joined with any failure of the removal.
+func removeStage(staged string, err error) error {
+	if rmErr := os.Remove(staged); rmErr != nil {
+		return errors.Join(err, fmt.Errorf("remove %s: %w", staged, rmErr))
+	}
+	return err
+}
+
+// rowQuerier is the single-row query that *sql.DB and *sql.Conn share.
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// checkpointTruncate runs PRAGMA wal_checkpoint(TRUNCATE) on q. busy
+// reports a reader that kept the checkpoint from finishing, which is
+// a result, not an error; frames and done are the WAL's frame count
+// and the frames checkpointed.
+func checkpointTruncate(ctx context.Context, q rowQuerier) (busy bool, frames, done int, err error) {
+	var blocked int
+	if err := q.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&blocked, &frames, &done); err != nil {
+		return false, 0, 0, fmt.Errorf("checkpoint: %w", classifyErr(err))
+	}
+	return blocked != 0, frames, done, nil
 }
 
 // copyInto writes db's store into the empty file staged and verifies
@@ -337,13 +363,10 @@ func (h *Handle) BackupCopy(ctx context.Context, logger *slog.Logger, instance s
 // any failure after it created it, the maintenance connection's close
 // included.
 func (h *Handle) backupCopy(ctx context.Context, logger *slog.Logger, staged string) (err error) {
-	created := false
+	copied := false
 	defer func() {
-		if err == nil || !created {
-			return
-		}
-		if rmErr := os.Remove(staged); rmErr != nil {
-			err = errors.Join(err, fmt.Errorf("remove %s: %w", staged, rmErr))
+		if err != nil && copied {
+			err = removeStage(staged, err)
 		}
 	}()
 
@@ -356,13 +379,10 @@ func (h *Handle) backupCopy(ctx context.Context, logger *slog.Logger, staged str
 	if err := checkFreeSpace(ctx, db, h.leaf.stagingDir); err != nil {
 		return err
 	}
-	if err := preCreate(staged); err != nil {
+	if err := stageCopy(ctx, db, staged, h.busyTimeout, h.version); err != nil {
 		return err
 	}
-	created = true
-	if err := copyInto(ctx, db, staged, h.busyTimeout, h.version); err != nil {
-		return err
-	}
+	copied = true
 	return checkpointNoWait(ctx, db, logger, h.path)
 }
 
@@ -383,11 +403,11 @@ func checkpointNoWait(ctx context.Context, db *sql.DB, logger *slog.Logger, path
 	if _, err := conn.ExecContext(ctx, "PRAGMA busy_timeout = 0"); err != nil {
 		return fmt.Errorf("checkpoint: busy timeout off: %w", classifyErr(err))
 	}
-	var busy, walFrames, checkpointed int
-	if err := conn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &walFrames, &checkpointed); err != nil {
-		return fmt.Errorf("checkpoint: %w", classifyErr(err))
+	busy, walFrames, checkpointed, err := checkpointTruncate(ctx, conn)
+	if err != nil {
+		return err
 	}
-	if busy != 0 {
+	if busy {
 		logger.Warn("store checkpoint blocked by a reader; the WAL stays until a later checkpoint",
 			"store", path, "wal_frames", walFrames, "checkpointed", checkpointed)
 	}

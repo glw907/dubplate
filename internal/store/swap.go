@@ -73,11 +73,11 @@ func quiesce(ctx context.Context, path string, busyTimeout time.Duration) (err e
 
 	// The busy column names a reader holding an old snapshot before
 	// the switch below fails less specifically on the same reader.
-	var busy, walFrames, checkpointed int
-	if err := db.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &walFrames, &checkpointed); err != nil {
-		return fmt.Errorf("quiesce %s: checkpoint: %w", path, classifyErr(err))
+	busy, _, _, err := checkpointTruncate(ctx, db)
+	if err != nil {
+		return fmt.Errorf("quiesce %s: %w", path, err)
 	}
-	if busy != 0 {
+	if busy {
 		return fmt.Errorf("quiesce %s: a reader kept the checkpoint from finishing: %s", path, inUseHint)
 	}
 	var mode string
