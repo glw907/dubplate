@@ -249,7 +249,7 @@ func TestNewAlbumSearchBuildsTheExtraTagCriteria(t *testing.T) {
 		t.Run(tt.Name, func(t *testing.T) {
 			tun := matcher.DefaultTunables()
 			tun.ExtraTags = tt.ExtraTags
-			if got := NewAlbumSearch(tt.Items, tun).query; got != tt.Want {
+			if got := newAlbumSearch(tt.Items, tun).query; got != tt.Want {
 				t.Errorf("Query =\n  %q\nwant\n  %q", got, tt.Want)
 			}
 		})
@@ -288,7 +288,7 @@ func TestNewAlbumSearchRendersTheCommittedShapes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := NewAlbumSearch(tt.items, matcher.DefaultTunables())
+			got := newAlbumSearch(tt.items, matcher.DefaultTunables())
 			if got.query != tt.want {
 				t.Errorf("Query =\n  %q\nwant\n  %q", got.query, tt.want)
 			}
@@ -303,7 +303,7 @@ func TestNewAlbumSearchRendersTheCommittedShapes(t *testing.T) {
 // own criterion rather than rendering release:()
 // and rather than emptying the query.
 func TestNewAlbumSearchDropsEmptyTerms(t *testing.T) {
-	got := NewAlbumSearch([]matcher.ItemFields{{Artist: "Northline"}}, matcher.DefaultTunables()).query
+	got := newAlbumSearch([]matcher.ItemFields{{Artist: "Northline"}}, matcher.DefaultTunables()).query
 	if want := "artist:(northline)"; got != want {
 		t.Errorf("Query = %q, want %q", got, want)
 	}

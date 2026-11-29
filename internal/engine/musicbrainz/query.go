@@ -41,22 +41,22 @@ var extraTags = map[string]struct {
 // dollar sign are absent from it and therefore reach the wire unescaped.
 const luceneSpecial = `-+&|!(){}[]^"~*?:\/`
 
-// AlbumSearch is one album search request, built and not yet issued.
-type AlbumSearch struct {
+// albumSearch is one album search request, built and not yet issued.
+type albumSearch struct {
 	// query is the rendered Lucene query, escaped and wrapped. It is
 	// NOT percent-encoded; the client encodes it once, at request time.
 	query string
 	limit int
 }
 
-// NewAlbumSearch builds the one album search request tag_album issues for
+// newAlbumSearch builds the one album search request tag_album issues for
 // items, mirroring get_album_criteria (beetsplug/musicbrainz.py:714-734),
 // get_search_query_with_filters (:736-753), format_search_term
 // (beetsplug/_utils/musicbrainz.py:651-663) and search's own join
 // (:679-681), in that order. It derives the search terms from items, as
 // tag_album does when no caller passes search_artist or search_name
 // (autotag/match.py:443-446).
-func NewAlbumSearch(items []matcher.ItemFields, tun matcher.Tunables) AlbumSearch {
+func newAlbumSearch(items []matcher.ItemFields, tun matcher.Tunables) albumSearch {
 	likelies, consensus := matcher.MostCommonTags(items)
 	criteria := albumCriteria(likelies, len(items), vaLikely(likelies, consensus, items), tun)
 
@@ -66,7 +66,7 @@ func NewAlbumSearch(items []matcher.ItemFields, tun matcher.Tunables) AlbumSearc
 			terms = append(terms, term)
 		}
 	}
-	return AlbumSearch{query: strings.Join(terms, " "), limit: tun.SearchLimit}
+	return albumSearch{query: strings.Join(terms, " "), limit: tun.SearchLimit}
 }
 
 // vaLikely reports whether tag_album would treat items as a

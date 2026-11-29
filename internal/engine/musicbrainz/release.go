@@ -161,21 +161,11 @@ type relationTarget struct {
 }
 
 // validate reports whether rel can be translated at all, wrapping
-// errMalformed and naming the offending element. It is the
-// boundary check TranslateAlbum runs first, so the rest of this package
-// may assume well-formed input.
-//
-// It checks exactly four things: a relation with an empty target-type;
-// an empty release-level artist-credit array; an empty resolved track
-// credit on any track of any medium; and a backward transl-tracklisting
-// relation whose release target is absent. The last two exist because
-// the rest of this package panics rather than errors on them:
-// parseArtistCredits indexes element zero of the resolved credit list,
-// and PseudoReleaseTarget dereferences Relation.Release.
-//
-// A medium whose Tracks, Pregap, and DataTracks are all absent is
-// legal: beets reads all three through .get, and such a medium
-// contributes nothing to track extraction.
+// errMalformed and naming the offending element. TranslateAlbum runs
+// it first, so the rest of this package may assume well-formed input:
+// the empty-credit and missing-release-target guards stand in front of
+// TranslateAlbum's index of the first credit and PseudoReleaseTarget's
+// dereference of Relation.Release, which would otherwise panic.
 func (rel *Release) validate() error {
 	for i, r := range rel.Relations {
 		if r.TargetType == "" {

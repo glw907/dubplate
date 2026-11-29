@@ -121,19 +121,19 @@ func TestReleaseDecodeErrorWrapsMalformedRelease(t *testing.T) {
 
 // TestSearchReleaseIDsReportsAnUndecodableBody proves a search body that
 // does not decode wraps errMalformed, the sentinel Release and
-// SearchReleaseIDs share.
+// searchReleaseIDs share.
 func TestSearchReleaseIDsReportsAnUndecodableBody(t *testing.T) {
 	rt := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{not valid json`))}, nil
 	})
 	c := newTestClient(t, rt)
 
-	ids, err := c.SearchReleaseIDs(context.Background(), AlbumSearch{query: "release:(x)", limit: 5})
+	ids, err := c.searchReleaseIDs(context.Background(), albumSearch{query: "release:(x)", limit: 5})
 	if err == nil {
-		t.Fatalf("SearchReleaseIDs() = %v, nil, want an error", ids)
+		t.Fatalf("searchReleaseIDs() = %v, nil, want an error", ids)
 	}
 	if !errors.Is(err, errMalformed) {
-		t.Errorf("SearchReleaseIDs() = %v, want an error wrapping errMalformed", err)
+		t.Errorf("searchReleaseIDs() = %v, want an error wrapping errMalformed", err)
 	}
 }
 
@@ -263,9 +263,9 @@ func TestSearchReleaseIDsDecodesTheObjectShapeAndPreservesOrder(t *testing.T) {
 	})
 	c := newTestClient(t, rt)
 
-	ids, err := c.SearchReleaseIDs(context.Background(), AlbumSearch{query: "release:(x)", limit: 5})
+	ids, err := c.searchReleaseIDs(context.Background(), albumSearch{query: "release:(x)", limit: 5})
 	if err != nil {
-		t.Fatalf("SearchReleaseIDs: %v", err)
+		t.Fatalf("searchReleaseIDs: %v", err)
 	}
 	want := []string{"22222222-2222-2222-2222-222222222222", "33333333-3333-3333-3333-333333333333"}
 	if !slices.Equal(ids, want) {
@@ -301,6 +301,36 @@ func TestAlbumForIDMergesThePseudoAndActualRelease(t *testing.T) {
 	}
 	if info.Album != "Pseudo Title" {
 		t.Errorf("Album = %q, want %q (the pseudo release's own title, unmerged)", info.Album, "Pseudo Title")
+	}
+}
+
+// TestAlbumForIDFailsWhenThePseudoReleaseTargetIsMissing proves a 404 on
+// the second, actual-release lookup does not read as ErrNotFound: beets
+// lets that HTTPNotFoundError escape album_for_id, so the caller must
+// fail rather than drop one candidate.
+func TestAlbumForIDFailsWhenThePseudoReleaseTargetIsMissing(t *testing.T) {
+	pseudoBody := string(readClientTestdataFile("pseudo_release.json"))
+	const pseudoID = "44444444-4444-4444-4444-444444444444"
+	const actualID = "55555555-5555-5555-5555-555555555555"
+
+	rt := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		switch {
+		case strings.Contains(req.URL.Path, pseudoID):
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(pseudoBody))}, nil
+		case strings.Contains(req.URL.Path, actualID):
+			return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader(""))}, nil
+		default:
+			return nil, errors.New("unexpected request path " + req.URL.Path)
+		}
+	})
+	c := newTestClient(t, rt)
+
+	info, err := c.AlbumForID(context.Background(), pseudoID, matcher.DefaultTunables())
+	if err == nil {
+		t.Fatalf("AlbumForID() = %v, nil, want an error", info)
+	}
+	if errors.Is(err, ErrNotFound) {
+		t.Errorf("AlbumForID() = %v, which satisfies errors.Is(err, ErrNotFound); want an error a caller cannot mistake for a missing release", err)
 	}
 }
 

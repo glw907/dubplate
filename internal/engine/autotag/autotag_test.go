@@ -23,11 +23,11 @@ var evalDate = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 var testTransliterate func(rune) (string, bool)
 
 // testTunables returns matcher.DefaultTunables with testTransliterate
-// and matcher.DefaultCompat installed.
+// and matcher.CorrectedCompat installed.
 func testTunables() matcher.Tunables {
 	tun := matcher.DefaultTunables()
 	tun.Transliterate = testTransliterate
-	tun.Compat = matcher.DefaultCompat()
+	tun.Compat = matcher.CorrectedCompat()
 	return tun
 }
 
@@ -172,6 +172,24 @@ func TestAlbumTakesTheIDMatchEarlyReturnAndIssuesNoSearch(t *testing.T) {
 	}
 	if got := *paths; len(got) != 1 || !strings.HasPrefix(got[0], "/ws/2/release/") {
 		t.Errorf("issued %v, want exactly one release lookup and no search", got)
+	}
+}
+
+func TestAlbumFailsWhenAPseudoReleaseTargetIsMissing(t *testing.T) {
+	// testdata/pseudo-actual-404 serves the pseudo-release and 404s the
+	// actual release it points at. beets lets that second 404 escape
+	// and loses the whole candidate list, so Album must fail rather
+	// than drop the one candidate and go on to search.
+	srv, paths := taggingServer(t, "pseudo-actual-404")
+	items := []matcher.ItemFields{{
+		Artist:    "Artist P",
+		Album:     "Pseudo Title",
+		Title:     "Track One",
+		MBAlbumID: "44444444-4444-4444-4444-444444444444",
+	}}
+	p, err := Album(context.Background(), clientFor(t, srv), items, testTunables(), evalDate)
+	if err == nil {
+		t.Fatalf("Album = %d candidates, nil; want an error (issued %v)", len(p.Candidates), *paths)
 	}
 }
 

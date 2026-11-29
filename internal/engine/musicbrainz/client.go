@@ -79,10 +79,7 @@ type ClientConfig struct {
 	UserAgent string // required
 }
 
-// Client is a WS/2 client: fmt=json forced on every request, beets'
-// own retry policy with three named divergences (the 30s timeout, the
-// 413 non-port, and the HTTP-date Retry-After), an injected base URL, a
-// required User-Agent, and the pseudo-release double fetch.
+// Client is a MusicBrainz WS/2 client that retries as beets does.
 type Client struct {
 	baseURL   string
 	userAgent string
@@ -120,38 +117,37 @@ func extractReleaseID(s string) (string, bool) {
 	return id, true
 }
 
-// releaseRequestURL builds a lookup's URL: fmt=json forced, the
-// sixteen-element include set joined with a literal "+", encoded
-// through url.Values so the wire form matches the committed corpus
-// byte for byte with no adapter.
-func (c *Client) releaseRequestURL(id string) string {
-	v := url.Values{
-		"fmt": {"json"},
-		"inc": {strings.Join(releaseIncludes, "+")},
-	}
-	return c.baseURL + wsPathPrefix + "/release/" + id + "?" + v.Encode()
+// wsURL builds a WS/2 request URL. Encoding through url.Values makes
+// the wire form match the committed corpus byte for byte with no
+// adapter.
+func (c *Client) wsURL(path string, v url.Values) string {
+	return c.baseURL + wsPathPrefix + path + "?" + v.Encode()
 }
 
-// searchRequestURL builds a search's URL: fmt=json forced and no inc
-// at all.
-func (c *Client) searchRequestURL(s AlbumSearch) string {
-	v := url.Values{
+// releaseRequestURL builds a lookup's URL, with the include set joined
+// by a literal "+".
+func (c *Client) releaseRequestURL(id string) string {
+	return c.wsURL("/release/"+id, url.Values{
+		"fmt": {"json"},
+		"inc": {strings.Join(releaseIncludes, "+")},
+	})
+}
+
+// searchRequestURL builds a search's URL, which carries no inc.
+func (c *Client) searchRequestURL(s albumSearch) string {
+	return c.wsURL("/release", url.Values{
 		"fmt":   {"json"},
 		"query": {s.query},
 		"limit": {strconv.Itoa(s.limit)},
-	}
-	return c.baseURL + wsPathPrefix + "/release?" + v.Encode()
+	})
 }
 
 // release fetches one release at beets' own maximal inc= set, mirroring
 // get_release (beetsplug/_utils/musicbrainz.py:687-690). It returns
 // ErrNotFound on a 404, an error wrapping errUnavailable when the
 // retries are spent, and an error wrapping errMalformed when the
-// body does not decode. mbid is run through the same id extraction beets
-// applies first (beets/util/id_extractors.py:20), so a malformed id
-// costs no request at all, exactly as album_for_id costs none
-// (beetsplug/musicbrainz.py:771-773). It decodes only: TranslateAlbum
-// validates.
+// body does not decode. A malformed mbid costs no request, as in beets.
+// It decodes only: TranslateAlbum validates.
 func (c *Client) release(ctx context.Context, mbid string) (*Release, error) {
 	id, ok := extractReleaseID(mbid)
 	if !ok {
@@ -170,23 +166,24 @@ func (c *Client) release(ctx context.Context, mbid string) (*Release, error) {
 	return &rel, nil
 }
 
-// SearchReleaseIDs issues one release search and returns the release ids
-// in response order, mirroring search (beetsplug/_utils/musicbrainz.py:
-// 665-685) and candidates' own use of the result
-// (beets/metadata_plugins.py:442-446). It returns ids rather than
+// SearchAlbum issues the one album search tag_album issues for items and
+// returns the release ids in response order, mirroring search
+// (beetsplug/_utils/musicbrainz.py:665-685). It returns ids rather than
 // releases: the per-id fan-out and the candidate ordering belong to the
-// caller. A search body is an object whose hits live under "releases":
-// search ends by indexing the decoded body at f"{entity}s" (:684-685).
+// caller.
 //
-// Its errors are its own, and they do not mirror beets. beets swallows
-// a search failure into an empty result inside _search_api's bare
-// except (beets/metadata_plugins.py:419-427, which re-raises first when
-// raise_on_error is set at :422-423); this client returns the failure
-// instead, because swallowing it here would hide a search that never
-// happened from the request grading. A 404 returns ErrNotFound, and
-// every other failure returns a non-nil error. A caller that wants
-// beets' shape maps them to an empty candidate list.
-func (c *Client) SearchReleaseIDs(ctx context.Context, s AlbumSearch) ([]string, error) {
+// Its errors do not mirror beets, which swallows a search failure into
+// an empty result; this client returns the failure, because swallowing
+// it would hide a search that never happened from the request grading.
+// A 404 returns ErrNotFound. A caller that wants beets' shape maps any
+// error to an empty candidate list.
+func (c *Client) SearchAlbum(ctx context.Context, items []matcher.ItemFields, tun matcher.Tunables) ([]string, error) {
+	return c.searchReleaseIDs(ctx, newAlbumSearch(items, tun))
+}
+
+// searchReleaseIDs issues s. A search body is an object whose hits live
+// under "releases".
+func (c *Client) searchReleaseIDs(ctx context.Context, s albumSearch) ([]string, error) {
 	body, err := c.doWithRetry(ctx, c.searchRequestURL(s))
 	if err != nil {
 		return nil, err
@@ -214,14 +211,12 @@ func (c *Client) SearchReleaseIDs(ctx context.Context, s AlbumSearch) ([]string,
 // and merge. Validation is TranslateAlbum's, called once there, never
 // again here.
 //
-// A 404 on the first lookup returns ErrNotFound unwrapped, and the
-// caller maps it to "no candidate", reproducing album_for_id's
-// return None. A 404 on the SECOND, pseudo-release lookup returns a
-// wrapped error rather than a dropped candidate, because beets' second
-// get_release sits outside the try and its HTTPNotFoundError escapes to
-// maybe_handle_plugin_error, which logs and drops the plugin's whole
-// candidate list. The shapes differ; the outcome for the caller is the
-// same candidate loss.
+// A 404 on the first lookup returns ErrNotFound, which the caller maps
+// to "no candidate", as album_for_id returns None. Any failure of the
+// second, actual-release lookup returns an error that never matches
+// ErrNotFound, so the caller fails the album: beets' second get_release
+// sits outside the try, and its HTTPNotFoundError drops the plugin's
+// whole candidate list.
 //
 // Both AlbumInfo values are built inside this call and only the merged
 // one escapes, so MergePseudoRelease's aliasing of the pseudo value's
@@ -242,7 +237,7 @@ func (c *Client) AlbumForID(ctx context.Context, mbid string, tun matcher.Tunabl
 
 	_, actualInfo, err := c.albumInfo(ctx, targetID, tun)
 	if err != nil {
-		return nil, fmt.Errorf("musicbrainz: fetching pseudo-release %s's actual release %s: %w", rel.ID, targetID, err)
+		return nil, fmt.Errorf("musicbrainz: fetching pseudo-release %s's actual release %s: %v", rel.ID, targetID, err)
 	}
 	return MergePseudoRelease(info, actualInfo), nil
 }
@@ -295,7 +290,7 @@ func (c *Client) doWithRetry(ctx context.Context, requestURL string) ([]byte, er
 			case resp.StatusCode == http.StatusNotFound:
 				return nil, ErrNotFound
 			case retryableStatuses[resp.StatusCode]:
-				lastErr = fmt.Errorf("musicbrainz: status %d", resp.StatusCode)
+				lastErr = fmt.Errorf("status %d", resp.StatusCode)
 			default:
 				return nil, fmt.Errorf("musicbrainz: unexpected status %d", resp.StatusCode)
 			}

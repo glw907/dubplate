@@ -76,7 +76,7 @@ func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.Item
 	}
 
 	// The search (match.py:451-463).
-	ids, err := client.SearchReleaseIDs(ctx, musicbrainz.NewAlbumSearch(items, tun))
+	ids, err := client.SearchAlbum(ctx, items, tun)
 	if err != nil {
 		return nil, fmt.Errorf("autotag: searching: %w", err)
 	}

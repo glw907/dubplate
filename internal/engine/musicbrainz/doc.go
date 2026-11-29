@@ -5,11 +5,8 @@
 // the clock, and the client is the only file that reaches the network
 // at all.
 //
-// Two things this package deliberately does not do. First, the browse
-// fallback beets calls _ensure_complete_recordings
+// The browse fallback beets calls _ensure_complete_recordings
 // (beetsplug/musicbrainz.py:602-629) is not ported: it fires when a
 // release's medium.tracks sum exceeds BROWSE_MAXTRACKS (500) and issues
-// paginated browse_recordings requests. Second, no Unicode
-// normalization runs anywhere in this package, matching pinned beets:
-// no beets translation call site invokes unicodedata.normalize.
+// paginated browse_recordings requests.
 package musicbrainz

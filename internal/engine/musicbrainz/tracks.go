@@ -2,6 +2,7 @@ package musicbrainz
 
 import (
 	"cmp"
+	"slices"
 
 	"github.com/glw907/dubplate/internal/engine/matcher"
 )
@@ -11,30 +12,18 @@ import (
 // literal comparison, no strip, no case fold.
 const dataTrackTitle = "[data track]"
 
-// builtTrack is the matcher's TrackInfo plus the one field the
-// translation needs and the vocabulary deliberately does not carry: the
-// medium's own format string, from which AlbumInfo.Media is derived
-// (beetsplug/musicbrainz.py:654-658). The track distance path never
-// reads per-track media, so it stays here rather than widening
-// [matcher.TrackInfo].
-//
-// Info.Index and Info.DataSource are left zero here: Index is assigned
-// by extractTracks across all valid media, and DataSource is the one
-// literal every AlbumInfo and TrackInfo share, which
-// TranslateAlbum assigns once rather than repeating it per track.
+// builtTrack is a TrackInfo plus its medium's format, from which
+// AlbumInfo.Media is derived. The track distance never reads per-track
+// media, so the format stays here rather than widening
+// [matcher.TrackInfo]. Info.Index and Info.DataSource are left for
+// extractTracks and TranslateAlbum to fill.
 type builtTrack struct {
 	Info   matcher.TrackInfo
 	Format *string
 }
 
 // tracksFromMedium yields one builtTrack per surviving track on m,
-// mirroring get_tracks_from_medium (beetsplug/musicbrainz.py:555-600):
-// assembledTracks' fixed order, with data tracks joining only when
-// tun.IgnoreDataTracks is false; then the two filters, the
-// "[data track]" title drop that runs regardless of IgnoreDataTracks
-// and the video drop under tun.IgnoreVideoTracks; then the three
-// track-level overrides. Index is left zero here and assigned by the
-// caller across all valid media.
+// mirroring get_tracks_from_medium (beetsplug/musicbrainz.py:555-600).
 func tracksFromMedium(m medium, tun matcher.Tunables) []builtTrack {
 	var built []builtTrack
 	for _, tr := range assembledTracks(m, !tun.IgnoreDataTracks) {
@@ -85,17 +74,10 @@ func buildTrack(m medium, tr track, tun matcher.Tunables) builtTrack {
 // AlbumInfo.Mediums is not derived from its result: that is
 // len(rel.Media), the UNFILTERED count (musicbrainz.py:659).
 func extractTracks(rel *Release, tun matcher.Tunables) []builtTrack {
-	ignored := make(map[string]struct{}, len(tun.IgnoredMedia))
-	for _, format := range tun.IgnoredMedia {
-		ignored[format] = struct{}{}
-	}
-
 	var all []builtTrack
 	for _, m := range rel.Media {
-		if m.Format != nil {
-			if _, skip := ignored[*m.Format]; skip {
-				continue
-			}
+		if m.Format != nil && slices.Contains(tun.IgnoredMedia, *m.Format) {
+			continue
 		}
 		all = append(all, tracksFromMedium(m, tun)...)
 	}
@@ -108,17 +90,12 @@ func extractTracks(rel *Release, tun matcher.Tunables) []builtTrack {
 
 // deriveMedia returns AlbumInfo.Media for the given built tracks: the
 // single format when exactly one distinct format survives, and
-// otherwise the literal "Media" (musicbrainz.py:654-658). Zero tracks
-// and mixed formats both land on the sentinel, which is truthy and
-// which the media distance component therefore scores as if it were a
-// media name (autotag/distance.py:455).
+// otherwise the literal "Media" (musicbrainz.py:654-658), which the
+// media distance scores as if it were a media name.
 //
-// A single medium whose format is null is NOT a sentinel route: it is
-// the one distinct value beets' set collects, so pop() returns None,
-// which this port maps to "" (the zero value), and which is
-// falsy and declines the media penalty. A null format
-// alongside any other distinct format IS a sentinel route, because None
-// still counts as one of the distinct values.
+// A null format counts as one distinct value, as None does in beets'
+// set. Alone it yields "", which declines the media penalty; beside
+// any other format it yields "Media".
 func deriveMedia(tracks []builtTrack) string {
 	formats := make(map[string]struct{})
 	var sawNilFormat bool
