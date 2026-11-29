@@ -264,5 +264,5 @@ func residual(ordinal int, attr, kind, name string, typ *complexType) Violation 
 	if typ == simpleType {
 		msg = fmt.Sprintf("%s %q sits on an element of simple type, which declares none", kind, name)
 	}
-	return Violation{Ordinal: ordinal, Attr: attr, Message: msg, Source: Residual}
+	return Violation{Message: msg, Source: Residual, ordinal: ordinal, attr: attr}
 }

@@ -53,9 +53,10 @@ const (
 
 // Violation is one place a body departs from its schema.
 type Violation struct {
-	// Pointer is the RFC 6901 JSON pointer of the offending value, empty
-	// for the document root.
-	Pointer string
+	// Path locates the offending value in the grader's tree form: its
+	// member names and array indexes from the document root, joined by
+	// "/", and "" for the root itself.
+	Path    string
 	Message string
 }
 
@@ -147,7 +148,7 @@ func (c *Checker) Check(ctx context.Context, method, path string, status int, co
 		out = append(out, Violation{Message: respErr.Reason})
 	}
 	slices.SortFunc(out, func(a, b Violation) int {
-		return cmp.Or(cmp.Compare(a.Pointer, b.Pointer), cmp.Compare(a.Message, b.Message))
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Message, b.Message))
 	})
 	out = slices.Compact(out)
 	return Result{Outcome: Invalid, Violations: out}
@@ -192,7 +193,7 @@ func collect(err error, status string, out *[]Violation) {
 			}
 			return
 		}
-		*out = append(*out, Violation{Pointer: pointer(e.JSONPointer()), Message: cmp.Or(e.Reason, e.SchemaField)})
+		*out = append(*out, Violation{Path: strings.Join(e.JSONPointer(), "/"), Message: cmp.Or(e.Reason, e.SchemaField)})
 	default:
 		*out = append(*out, Violation{Message: err.Error()})
 	}
@@ -232,17 +233,4 @@ func statusEnum(s *openapi3.Schema) []any {
 		}
 	}
 	return nil
-}
-
-// pointerEscaper escapes one JSON pointer segment as RFC 6901 requires: "~"
-// becomes "~0" and "/" becomes "~1".
-var pointerEscaper = strings.NewReplacer("~", "~0", "/", "~1")
-
-func pointer(path []string) string {
-	var b strings.Builder
-	for _, seg := range path {
-		b.WriteByte('/')
-		b.WriteString(pointerEscaper.Replace(seg))
-	}
-	return b.String()
 }

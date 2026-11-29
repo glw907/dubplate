@@ -54,7 +54,7 @@ func assertViolations(t *testing.T, res Result, wants []want) {
 	}
 	for i, w := range wants {
 		got := res.Violations[i]
-		if got.Ordinal != w.ordinal || got.Attr != w.attr || got.Source != w.source || !strings.Contains(got.Message, w.message) {
+		if got.ordinal != w.ordinal || got.attr != w.attr || got.Source != w.source || !strings.Contains(got.Message, w.message) {
 			t.Errorf("violation %d = %+v, want ordinal %d attr %q source %s message containing %q",
 				i, got, w.ordinal, w.attr, w.source, w.message)
 		}
@@ -223,7 +223,7 @@ func TestRealErrorLocation(t *testing.T) {
 				t.Fatalf("got xmllint violations %+v, want one", got)
 			}
 			w := tt.want
-			if got[0].Ordinal != w.ordinal || got[0].Attr != w.attr || !strings.Contains(got[0].Message, w.message) {
+			if got[0].ordinal != w.ordinal || got[0].attr != w.attr || !strings.Contains(got[0].Message, w.message) {
 				t.Errorf("violation = %+v, want ordinal %d attr %q", got[0], w.ordinal, w.attr)
 			}
 		})

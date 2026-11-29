@@ -56,18 +56,25 @@ var sourceRank = map[Source]int{Document: 0, Binding: 1, Schema: 2, Residual: 3}
 
 // Violation is one place a body departs from the XML contract.
 type Violation struct {
-	// Ordinal is the offending element's 1-based position in the
-	// original body's document order; 1 is the envelope, and 0 means no
-	// element could be located.
-	Ordinal int
-	// Attr is the attribute the violation names, or "".
-	Attr    string
+	// Path locates the offending node in the grader's tree form: element
+	// names from the envelope down, joined by "/", with an index after a
+	// name its siblings repeat, and the attribute last when the violation
+	// names one. An attribute of the envelope, or of an element no walk
+	// could place, hangs off the envelope's name. Path is "" when the
+	// violation names nothing below the envelope.
+	Path    string
 	Message string
 	Source  Source
+	// ordinal is the offending element's 1-based position in the
+	// original body's document order; 1 is the envelope, and 0 means no
+	// element could be located.
+	ordinal int
+	// attr is the attribute the violation names, or "".
+	attr string
 }
 
 // Result is the outcome of one check. Violations is set only for
-// [Invalid], sorted by ordinal; Element names the uncovered payload
+// [Invalid], in document order; Element names the uncovered payload
 // element of an [Unvalidated] body.
 type Result struct {
 	Outcome    Outcome
@@ -145,7 +152,7 @@ func (v *Checker) Check(ctx context.Context, endpoint string, status int, conten
 	}
 	p, err := v.schema.project(body)
 	if derr, ok := errors.AsType[*documentError](err); ok {
-		return invalid([]Violation{{Ordinal: derr.ordinal, Message: derr.msg, Source: Document}}), nil
+		return invalid(body, []Violation{{Message: derr.msg, Source: Document, ordinal: derr.ordinal}}), nil
 	}
 	if err != nil {
 		return Result{}, err
@@ -163,21 +170,40 @@ func (v *Checker) Check(ctx context.Context, endpoint string, status int, conten
 		return Result{}, err
 	}
 	for _, e := range errs {
-		violations = append(violations, Violation{Ordinal: p.lines[e.line], Attr: e.attr, Message: e.msg, Source: Schema})
+		violations = append(violations, Violation{Message: e.msg, Source: Schema, ordinal: p.lines[e.line], attr: e.attr})
 	}
 	violations = append(violations, p.residuals...)
 	if len(violations) == 0 {
 		return Result{Outcome: Valid}, nil
 	}
-	return invalid(violations), nil
+	return invalid(body, violations), nil
 }
 
-func invalid(vs []Violation) Result {
+// invalid sorts vs by ordinal and sets each one's Path from body's
+// element paths. A violation of the document itself names no element,
+// and a body whose elements cannot be walked places none.
+func invalid(body []byte, vs []Violation) Result {
 	slices.SortStableFunc(vs, func(a, b Violation) int {
 		return cmp.Or(
-			cmp.Compare(a.Ordinal, b.Ordinal),
+			cmp.Compare(a.ordinal, b.ordinal),
 			cmp.Compare(sourceRank[a.Source], sourceRank[b.Source]),
 		)
 	})
+	paths, _ := elementPaths(body)
+	for i := range vs {
+		v := &vs[i]
+		elem := ""
+		if v.Source != Document && v.ordinal >= 2 && v.ordinal <= len(paths) {
+			elem = paths[v.ordinal-1]
+		}
+		switch {
+		case v.attr == "":
+			v.Path = elem
+		case elem == "":
+			v.Path = envelopeMember + "/" + v.attr
+		default:
+			v.Path = elem + "/" + v.attr
+		}
+	}
 	return Result{Outcome: Invalid, Violations: vs}
 }

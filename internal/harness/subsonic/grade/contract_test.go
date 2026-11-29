@@ -108,20 +108,20 @@ func TestSeedGetAlbumContract(t *testing.T) {
 		}
 		for _, resp := range req.Responses {
 			var want []jsonrule.Violation
-			var drop []string // pointers whose removal repairs the body
+			var drop []string // paths whose removal repairs the body
 			switch resp.Source {
 			case "navidrome":
-				want = []jsonrule.Violation{{Pointer: "/subsonic-response/album/userRating", Message: navidromeReason}}
+				want = []jsonrule.Violation{{Path: "subsonic-response/album/userRating", Message: navidromeReason}}
 			case "gonic":
 				for i := range n {
-					p := "/subsonic-response/album/song/" + strconv.Itoa(i) + "/replayGain"
-					want = append(want, jsonrule.Violation{Pointer: p, Message: gonicReason})
+					p := "subsonic-response/album/song/" + strconv.Itoa(i) + "/replayGain"
+					want = append(want, jsonrule.Violation{Path: p, Message: gonicReason})
 				}
 			default:
 				t.Fatalf("unexpected source %q", resp.Source)
 			}
 			for _, v := range want {
-				drop = append(drop, v.Pointer)
+				drop = append(drop, v.Path)
 			}
 			seen[resp.Source]++
 			t.Run(resp.Source+"/"+album, func(t *testing.T) {
@@ -129,7 +129,7 @@ func TestSeedGetAlbumContract(t *testing.T) {
 				if got.Outcome != jsonrule.Invalid || !slices.Equal(got.Violations, want) {
 					t.Fatalf("got %s %+v\nwant %+v", got.Outcome, got.Violations, want)
 				}
-				repaired := removePointers(t, resp.Body, drop)
+				repaired := removePaths(t, resp.Body, drop)
 				fixed := c.json.Check(context.Background(), http.MethodGet, "/rest/getAlbum", resp.Status, resp.ContentType, repaired)
 				if fixed.Outcome != jsonrule.Valid {
 					t.Errorf("repaired body: %s %+v", fixed.Outcome, fixed.Violations)
@@ -153,16 +153,16 @@ func paramValue(r session.Request, name string) string {
 	return ""
 }
 
-// removePointers deletes each pointer's member from the JSON body and
+// removePaths deletes the member at each tree path from the JSON body and
 // returns the re-encoded document.
-func removePointers(t *testing.T, body []byte, pointers []string) []byte {
+func removePaths(t *testing.T, body []byte, paths []string) []byte {
 	t.Helper()
 	var doc any
 	if err := json.Unmarshal(body, &doc); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range pointers {
-		segs := strings.Split(strings.TrimPrefix(p, "/"), "/")
+	for _, p := range paths {
+		segs := strings.Split(p, "/")
 		node := doc
 		for _, seg := range segs[:len(segs)-1] {
 			switch n := node.(type) {
@@ -171,14 +171,14 @@ func removePointers(t *testing.T, body []byte, pointers []string) []byte {
 			case []any:
 				i, err := strconv.Atoi(seg)
 				if err != nil {
-					t.Fatalf("pointer %s: %v", p, err)
+					t.Fatalf("path %s: %v", p, err)
 				}
 				node = n[i]
 			}
 		}
 		m, ok := node.(map[string]any)
 		if !ok {
-			t.Fatalf("pointer %s: parent is not an object", p)
+			t.Fatalf("path %s: parent is not an object", p)
 		}
 		delete(m, segs[len(segs)-1])
 	}

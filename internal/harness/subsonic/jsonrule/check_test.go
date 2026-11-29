@@ -22,10 +22,10 @@ func newTestChecker(t *testing.T) *Checker {
 	return c
 }
 
-func pointers(r Result) []string {
+func paths(r Result) []string {
 	var out []string
 	for _, v := range r.Violations {
-		out = append(out, v.Pointer)
+		out = append(out, v.Path)
 	}
 	return out
 }
@@ -40,7 +40,7 @@ func TestCheck(t *testing.T) {
 		contentType string
 		body        string
 		want        Outcome
-		wantPtrs    []string // exact, sorted; checked only for Violations
+		wantPaths   []string // exact, sorted; checked only for Violations
 	}{
 		{
 			name: "valid success body", method: http.MethodGet, path: "/rest/items", status: 200, contentType: jsonCT,
@@ -60,34 +60,34 @@ func TestCheck(t *testing.T) {
 		},
 		{
 			name: "required array removed", method: http.MethodGet, path: "/rest/items", status: 200, contentType: jsonCT,
-			body:     `{"subsonic-response":{"status":"ok","version":"1"}}`,
-			want:     Invalid,
-			wantPtrs: []string{"/subsonic-response/items"},
+			body:      `{"subsonic-response":{"status":"ok","version":"1"}}`,
+			want:      Invalid,
+			wantPaths: []string{"subsonic-response/items"},
 		},
 		{
 			name: "numeric id", method: http.MethodGet, path: "/rest/items", status: 200, contentType: jsonCT,
-			body:     `{"subsonic-response":{"status":"ok","version":"1","items":[{"id":5}]}}`,
-			want:     Invalid,
-			wantPtrs: []string{"/subsonic-response/items/0/id"},
+			body:      `{"subsonic-response":{"status":"ok","version":"1","items":[{"id":5}]}}`,
+			want:      Invalid,
+			wantPaths: []string{"subsonic-response/items/0/id"},
 		},
 		{
 			name: "two sibling scalars numeric", method: http.MethodGet, path: "/rest/items", status: 200, contentType: jsonCT,
-			body:     `{"subsonic-response":{"status":"ok","version":"1","items":[{"id":5,"name":6}]}}`,
-			want:     Invalid,
-			wantPtrs: []string{"/subsonic-response/items/0/id", "/subsonic-response/items/0/name"},
+			body:      `{"subsonic-response":{"status":"ok","version":"1","items":[{"id":5,"name":6}]}}`,
+			want:      Invalid,
+			wantPaths: []string{"subsonic-response/items/0/id", "subsonic-response/items/0/name"},
 		},
 		{
 			name: "failure branch only when the body says failed", method: http.MethodGet, path: "/rest/items", status: 200, contentType: jsonCT,
-			body:     `{"subsonic-response":{"status":"failed","version":"1","error":{"message":"m"}}}`,
-			want:     Invalid,
-			wantPtrs: []string{"/subsonic-response/error/code"},
+			body:      `{"subsonic-response":{"status":"failed","version":"1","error":{"message":"m"}}}`,
+			want:      Invalid,
+			wantPaths: []string{"subsonic-response/error/code"},
 		},
 		{
 			name: "no readable status reports every branch", method: http.MethodGet, path: "/rest/items", status: 200, contentType: jsonCT,
 			body: `{"subsonic-response":{"version":"1"}}`,
 			want: Invalid,
 			// "status" is missing from both branches and is reported once.
-			wantPtrs: []string{"/subsonic-response/error", "/subsonic-response/items", "/subsonic-response/status"},
+			wantPaths: []string{"subsonic-response/error", "subsonic-response/items", "subsonic-response/status"},
 		},
 		{name: "endpoint absent", method: http.MethodGet, path: "/rest/nothere", status: 200, contentType: jsonCT, body: `{}`, want: NoRoute},
 		{name: "method absent", method: http.MethodPost, path: "/rest/items", status: 200, contentType: jsonCT, body: `{}`, want: NoRoute},
@@ -99,16 +99,16 @@ func TestCheck(t *testing.T) {
 		{name: "HEAD is never validated", method: http.MethodHead, path: "/rest/items", status: 200, contentType: jsonCT, body: `{}`, want: NoSchema},
 		{
 			name: "empty body", method: http.MethodGet, path: "/rest/items", status: 200, contentType: jsonCT, body: ``,
-			want: Invalid, wantPtrs: []string{""},
+			want: Invalid, wantPaths: []string{""},
 		},
 		{
 			name: "body not JSON", method: http.MethodGet, path: "/rest/items", status: 200, contentType: jsonCT, body: `<subsonic-response/>`,
-			want: Invalid, wantPtrs: []string{""},
+			want: Invalid, wantPaths: []string{""},
 		},
 		{
 			name: "wrong content type", method: http.MethodGet, path: "/rest/items", status: 200, contentType: "text/xml",
 			body: `{"subsonic-response":{"status":"ok","version":"1","items":[]}}`,
-			want: Invalid, wantPtrs: []string{""},
+			want: Invalid, wantPaths: []string{""},
 		},
 	}
 	c := newTestChecker(t)
@@ -124,8 +124,8 @@ func TestCheck(t *testing.T) {
 				}
 				return
 			}
-			if p := pointers(got); !slices.Equal(p, tt.wantPtrs) {
-				t.Errorf("pointers = %q, want %q (violations %+v)", p, tt.wantPtrs, got.Violations)
+			if p := paths(got); !slices.Equal(p, tt.wantPaths) {
+				t.Errorf("paths = %q, want %q (violations %+v)", p, tt.wantPaths, got.Violations)
 			}
 		})
 	}
