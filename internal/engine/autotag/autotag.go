@@ -24,13 +24,11 @@ type Proposal struct {
 
 // Album is tag_album (autotag/match.py:383-468).
 //
-// It issues one release lookup per item-consensus album id, scores what
-// comes back, and returns without searching when that match is strong
-// and tun.Timid is false. Otherwise it searches, fans out over the
-// returned ids in the search response's order, and returns every
-// admitted candidate sorted by distance. Requests are issued in beets'
-// order: lookups first, then the search, then one lookup per returned
-// id.
+// It looks up the items' consensus album id, if they have one, and
+// returns without searching when that match is strong and tun.Timid is
+// false. Otherwise it searches, looks up each returned id in the search
+// response's order, and returns every admitted candidate sorted by
+// distance.
 //
 // When nothing was admitted, the Proposal has no candidates and
 // recommends [matcher.RecNone]. A lookup that 404s drops that candidate

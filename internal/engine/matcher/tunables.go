@@ -15,8 +15,7 @@ import (
 // re.compile, both of which raise mid-import: an unknown max_rec level
 // raises inside _recommendation (match.py:313-320) and an unknown
 // required tag raises AttributeError inside _add_candidate
-// (match.py:357). A refusal at config load beats a crash mid-import,
-// and that difference is a deliberate divergence recorded here.
+// (match.py:357). A refusal at config load beats a crash mid-import.
 var errInvalidTunable = errors.New("invalid tunable")
 
 // Tunables is beets' shipped match-time configuration: every field the
@@ -27,26 +26,22 @@ var errInvalidTunable = errors.New("invalid tunable")
 // field carries pinned beets' shipped default and the
 // config_default.yaml or plugin-source line that proves it. A
 // match-time key absent here moves no verdict.
-//
-// Four fields are operator-facing: StrongRecThresh, MediumRecThresh,
-// RecGapThresh, and SearchLimit, the ones an operator may reasonably
-// change. This package imports nothing from internal/config.
 type Tunables struct {
 	// StrongRecThresh is the distance below which a match earns a
 	// "strong" recommendation. The comparison is strict "<"
-	// (match.py:285). Default 0.04 (config_default.yaml:168). Operator-facing.
+	// (match.py:285). Default 0.04 (config_default.yaml:168).
 	StrongRecThresh float64
 
 	// MediumRecThresh is the distance at or below which a match earns
 	// at least a "medium" recommendation. The comparison is "<="
 	// (match.py:288), unlike StrongRecThresh's strict form. Default 0.25
-	// (config_default.yaml:169). Operator-facing.
+	// (config_default.yaml:169).
 	MediumRecThresh float64
 
 	// RecGapThresh is the minimum distance gap between the best and
 	// second-best candidate below which the recommendation degrades
 	// (match.py:294-299). Default 0.25
-	// (config_default.yaml:170). Operator-facing.
+	// (config_default.yaml:170).
 	RecGapThresh float64
 
 	// MaxRec caps the recommendation a penalty key may reach even at
@@ -99,7 +94,7 @@ type Tunables struct {
 
 	// SearchLimit is the metadata-source plugin's own search_limit
 	// subkey, not a top-level match: key
-	// (metadata_plugins.py:203,421). Default 5. Operator-facing.
+	// (metadata_plugins.py:203,421). Default 5.
 	SearchLimit int
 
 	// DataSourcePenalties is the loaded metadata source set

@@ -20,9 +20,7 @@ const picturePayloadMin = 32
 
 // Picture is one decoded PICTURE block (RFC 9639 section 8.8, Table
 // 12), carrying the eight values the table defines in the order it
-// defines them. The block's three declared lengths, for the
-// media type, the description and the data, are framing rather than
-// values and this type carries none of them. A caller sets only Type
+// defines them. A caller sets only Type
 // and Data. [Write] sniffs the media type from Data and zeroes the
 // geometry, and it keeps the description of a Picture read back from
 // a file.

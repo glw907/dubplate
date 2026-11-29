@@ -85,16 +85,26 @@ func TestFetchWheelReturnsVerifiedWheel(t *testing.T) {
 }
 
 func TestFetchWheelRefusesNon200Status(t *testing.T) {
-	for _, status := range []int{http.StatusNotFound, http.StatusInternalServerError} {
+	// The body is the verified wheel, so only the status check can refuse it.
+	wheel := loadCachedWheel(t)
+	tests := []struct {
+		status int
+		want   string
+	}{
+		{http.StatusNotFound, "unexpected status 404 Not Found"},
+		{http.StatusInternalServerError, "unexpected status 500 Internal Server Error"},
+	}
+	for _, tt := range tests {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(status)
+			w.WriteHeader(tt.status)
+			_, _ = w.Write(wheel)
 		}))
 		client, _ := newTestClient(t, server)
 
 		_, err := FetchWheel(context.Background(), client)
 		server.Close()
-		if err == nil {
-			t.Fatalf("FetchWheel against status %d = nil error, want a refusal naming it", status)
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Fatalf("FetchWheel against status %d = %v, want a refusal containing %q", tt.status, err, tt.want)
 		}
 	}
 }

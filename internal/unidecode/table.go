@@ -167,9 +167,8 @@ func (c *tableCursor) uint32() (uint32, error) {
 	return binary.BigEndian.Uint32(b), nil
 }
 
-// decode reads data in encode's format. It is called only after the
-// caller has verified data's sha256 against the pinned table checksum,
-// so its own errors surface only against synthetic bytes in tests.
+// decode reads data in encode's format. Its caller has verified data's
+// sha256 against the pinned table checksum.
 func decode(data []byte) (*Table, error) {
 	c := &tableCursor{data: data}
 

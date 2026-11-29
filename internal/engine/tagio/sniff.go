@@ -8,7 +8,7 @@ import (
 )
 
 // ErrUnsupportedContainer marks a stream whose first four bytes are
-// not the FLAC signature. The intake gate's allowlist branches on it.
+// not the FLAC signature.
 var ErrUnsupportedContainer = errors.New("unsupported container")
 
 // Format identifies a container format tagio reads and writes. FLAC is
@@ -23,8 +23,7 @@ const (
 )
 
 // SupportedFormats returns every Format tagio handles, in ascending
-// order, so the upload gate can bound its allowlist against exactly
-// what this package can read. Each call returns a new slice.
+// order. Each call returns a new slice.
 func SupportedFormats() []Format {
 	return []Format{FormatFLAC}
 }

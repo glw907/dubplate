@@ -15,7 +15,7 @@ import (
 
 // TableFromCachedWheel builds and parses a table from the workstation's
 // cached wheel (see [unidecode.WheelCachePath]). A failure to read the
-// wheel carries the read error and names `make unidecode-wheel`, which
+// wheel carries the read error and names "make unidecode-wheel", which
 // fills the cache.
 func TableFromCachedWheel() (*unidecode.Table, error) {
 	path, err := unidecode.WheelCachePath()

@@ -14,10 +14,10 @@ import (
 
 const (
 	okJSON     = `{"subsonic-response":{"status":"ok","version":"1.16.1","type":"navidrome","serverVersion":"0.64.2"}}`
-	failedJSON = `{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":40,"message":"Wrong username or password"}}}`
+	failedJSON = `{"subsonic-response":{"status":"failed","version":"1.16.1","serverVersion":"0.64.2","error":{"code":40,"message":"Wrong username or password"}}}`
 	okXML      = `<?xml version="1.0" encoding="UTF-8"?>` + "\n" +
 		`<subsonic-response xmlns="http://subsonic.org/restapi" status="ok" version="1.16.1" type="gonic" serverVersion="v0.22.0" openSubsonic="true"></subsonic-response>`
-	failedXML = `<subsonic-response xmlns="http://subsonic.org/restapi" status="failed" version="1.16.1"><error code="70" message="not found"></error></subsonic-response>`
+	failedXML = `<subsonic-response xmlns="http://subsonic.org/restapi" status="failed" version="1.16.1" serverVersion="v0.22.0"><error code="70" message="not found"></error></subsonic-response>`
 )
 
 func TestToken(t *testing.T) {
@@ -113,10 +113,10 @@ func TestDoEnvelope(t *testing.T) {
 		{name: "xml ok attribute heavy", format: XML, status: 200, body: okXML,
 			want: &Envelope{ServerVersion: "v0.22.0"}},
 		{name: "json failed", format: JSON, status: 200, body: failedJSON,
-			want: &Envelope{}, failure: &Error{code: 40, message: "Wrong username or password"},
+			want: &Envelope{ServerVersion: "0.64.2"}, failure: &Error{code: 40, message: "Wrong username or password"},
 			wantErr: []string{"subsonic error 40: Wrong username or password"}},
 		{name: "xml failed", format: XML, status: 200, body: failedXML,
-			want: &Envelope{}, failure: &Error{code: 70, message: "not found"},
+			want: &Envelope{ServerVersion: "v0.22.0"}, failure: &Error{code: 70, message: "not found"},
 			wantErr: []string{"subsonic error 70: not found"}},
 		{name: "non-200", format: JSON, status: 503, body: okJSON,
 			wantErr: []string{"http status 503"}},

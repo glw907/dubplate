@@ -56,8 +56,7 @@ func StringDist(tun Tunables, str1, str2 string) float64 {
 //
 // The normalizing length is the byte length of the stripped string,
 // which is the same as its rune count because the strip leaves only
-// [a-z0-9]. Do not "fix" it to utf8.RuneCountInString: the two agree
-// here, and the byte form says the strip already happened.
+// [a-z0-9].
 //
 // Two strings that strip to nothing score 0.0 rather than dividing by
 // zero, so a pair that is all punctuation reads as agreement.

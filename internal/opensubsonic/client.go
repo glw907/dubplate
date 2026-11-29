@@ -174,16 +174,16 @@ type wireEnvelope struct {
 // well-formed failed envelope returns a nil error here: only Do turns the
 // envelope's error element into an *Error.
 func ParseEnvelope(body []byte, format Format) (Envelope, error) {
+	if !format.Valid() {
+		return Envelope{}, fmt.Errorf("unknown format %q", format)
+	}
 	env, _, err := parseEnvelope(body, format)
 	return env, err
 }
 
 // parseEnvelope is ParseEnvelope that also returns a failed envelope's error
-// element, which is nil when the status is "ok".
+// element, which is nil when the status is "ok". format must be valid.
 func parseEnvelope(body []byte, format Format) (Envelope, *Error, error) {
-	if !format.Valid() {
-		return Envelope{}, nil, fmt.Errorf("unknown format %q", format)
-	}
 	malformed := func(reason string) error {
 		return fmt.Errorf("malformed %s envelope (%s): %q", format, reason, body[:min(len(body), 40)])
 	}

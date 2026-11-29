@@ -144,8 +144,7 @@ func parseSection(hex string) (uint16, bool) {
 
 // sweepDigest hashes t's own [Table.Lookup] over every codepoint in
 // [sweepLo, sweepHi], in tools/unidecode-table/generate.py's
-// sweep_digest encoding. It runs before the table's bytes exist, so it
-// reads t's in-memory blocks directly rather than through Parse.
+// sweep_digest encoding.
 func (t *Table) sweepDigest() [32]byte {
 	h := sha256.New()
 	var cp [4]byte

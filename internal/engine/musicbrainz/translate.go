@@ -8,12 +8,8 @@ import (
 	"github.com/glw907/dubplate/internal/engine/matcher"
 )
 
-// dataSource is the literal every AlbumInfo and TrackInfo this package
-// produces shares (album_info.data_source / track_info.data_source, set
-// through the Info base class's data_source parameter, which every
-// album_for_id call site fills from the plugin's own class name;
-// beets/metadata_plugins.py:182-188, cls.__name__.replace("Plugin", "")
-// applied to MusicBrainzPlugin).
+// dataSource is beets' data_source for MusicBrainzPlugin
+// (beets/metadata_plugins.py:182-188).
 const dataSource = "MusicBrainz"
 
 // noLabelSentinel is the exact literal beets compares a label name
@@ -28,8 +24,7 @@ const noLabelSentinel = "[no label]"
 // layer's.
 //
 // It returns an error when rel cannot be translated at all; every other
-// beets-raising site is handled as a zero value and the reasons are
-// recorded on Release and on the functions concerned.
+// beets-raising site is handled as a zero value.
 func TranslateAlbum(rel *Release, tun matcher.Tunables) (*matcher.AlbumInfo, error) {
 	if err := rel.validate(); err != nil {
 		return nil, err

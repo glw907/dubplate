@@ -59,11 +59,8 @@ var errBodyTooLarge = fmt.Errorf("response body exceeds the %d MiB cap", maxBody
 // committed mb_albumid is non-ASCII, so nothing moves today.
 var releaseIDPattern = regexp.MustCompile(`\w{8}(?:-\w{4}){3}-\w{12}`)
 
-// ErrNotFound reports a 404, on a release lookup or a search. beets'
-// own flow branches on it: album_for_id catches HTTPNotFoundError and
-// drops the candidate silently rather than failing the import
-// (beetsplug/musicbrainz.py:777-781), so callers must be able to tell a
-// deleted release from a real failure.
+// ErrNotFound reports a 404, on a release lookup or a search, so a
+// caller can tell a deleted release from a real failure.
 var ErrNotFound = errors.New("not found")
 
 // errActualMissing replaces ErrNotFound on a pseudo-release's
@@ -122,9 +119,6 @@ func extractReleaseID(s string) (string, bool) {
 	return id, true
 }
 
-// wsURL builds a WS/2 request URL. Encoding through url.Values makes
-// the wire form match the committed corpus byte for byte with no
-// adapter.
 func (c *Client) wsURL(path string, v url.Values) string {
 	return c.baseURL + wsPathPrefix + path + "?" + v.Encode()
 }
@@ -147,12 +141,9 @@ func (c *Client) searchRequestURL(s albumSearch) string {
 	})
 }
 
-// release fetches one release at beets' own maximal inc= set, mirroring
-// get_release (beetsplug/_utils/musicbrainz.py:687-690). It returns
-// ErrNotFound on a 404, an error wrapping errUnavailable when the
-// retries are spent, and an error wrapping errMalformed when the
-// body does not decode. A malformed mbid costs no request, as in beets.
-// It decodes only: TranslateAlbum validates.
+// release fetches and decodes one release at beets' maximal inc= set,
+// mirroring get_release (beetsplug/_utils/musicbrainz.py:687-690). A
+// malformed mbid costs no request, as in beets.
 func (c *Client) release(ctx context.Context, mbid string) (*Release, error) {
 	id, ok := extractReleaseID(mbid)
 	if !ok {
@@ -178,10 +169,8 @@ func (c *Client) release(ctx context.Context, mbid string) (*Release, error) {
 // caller.
 //
 // Its errors do not mirror beets, which swallows a search failure into
-// an empty result; this client returns the failure, because swallowing
-// it would hide a search that never happened from the request grading.
-// A 404 returns ErrNotFound. A caller that wants beets' shape maps any
-// error to an empty candidate list.
+// an empty result: this client returns the failure. A caller that wants
+// beets' shape maps any error to an empty candidate list.
 func (c *Client) SearchAlbum(ctx context.Context, items []matcher.ItemFields, tun matcher.Tunables) ([]string, error) {
 	return c.searchReleaseIDs(ctx, newAlbumSearch(items, tun))
 }
@@ -213,8 +202,7 @@ func (c *Client) searchReleaseIDs(ctx context.Context, s albumSearch) ([]string,
 // AlbumForID is album_for_id's whole body (beetsplug/musicbrainz.py:
 // 765-800): fetch, translate, and, when the release is a pseudo-release
 // with a backward transl-tracklisting relation, fetch the linked release
-// and merge. Validation is TranslateAlbum's, called once there, never
-// again here.
+// and merge.
 //
 // A 404 on the first lookup returns ErrNotFound, which the caller maps
 // to "no candidate", as album_for_id returns None. A failure of the

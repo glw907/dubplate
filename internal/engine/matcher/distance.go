@@ -187,8 +187,7 @@ func (d *Distance) GenericPenaltyNames() []string {
 // it, which "below zero or above one" would not.
 //
 // key needs a configured weight only when an aggregate or a view is
-// read; the adder tables of components.json use keys beets does not
-// weight, and adding under one of those is fine on its own.
+// read, so adding under a key beets does not weight is fine on its own.
 func (d *Distance) Add(key string, dist float64) {
 	if !(dist >= 0 && dist <= 1) {
 		panic(fmt.Sprintf("matcher: penalty %v for key %q is outside [0, 1]", dist, key))
