@@ -233,3 +233,10 @@ func TestDoRefusesUnknownFormatUnsent(t *testing.T) {
 		})
 	}
 }
+
+func TestParseEnvelopeRefusesUnknownFormat(t *testing.T) {
+	_, err := ParseEnvelope([]byte(okJSON), "yaml")
+	if err == nil || !strings.Contains(err.Error(), `unknown format "yaml"`) {
+		t.Fatalf("err = %v, want an unknown format refusal", err)
+	}
+}

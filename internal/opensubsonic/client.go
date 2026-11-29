@@ -28,7 +28,8 @@ const (
 	XML  Format = "xml"
 )
 
-// Valid reports whether f is one of the two response encodings.
+// Valid reports whether f is one of the two response encodings. It is the
+// one list of formats that Do and ParseEnvelope accept.
 func (f Format) Valid() bool { return f == JSON || f == XML }
 
 // Client issues requests to one server. BaseURL, User, Password, and
@@ -180,60 +181,52 @@ type wireError struct {
 	Message string `json:"message" xml:"message,attr"`
 }
 
-type jsonEnvelope struct {
-	Response *struct {
-		Status        string     `json:"status"`
-		ServerVersion string     `json:"serverVersion"`
-		Error         *wireError `json:"error"`
-	} `json:"subsonic-response"`
-}
-
-type xmlEnvelope struct {
-	XMLName       xml.Name   `xml:"subsonic-response"`
-	Status        string     `xml:"status,attr"`
-	ServerVersion string     `xml:"serverVersion,attr"`
-	Error         *wireError `xml:"error"`
+// wireEnvelope is the subsonic-response element in either format: the root
+// element in XML, and the one member of the top-level object in JSON.
+type wireEnvelope struct {
+	XMLName       xml.Name   `json:"-" xml:"subsonic-response"`
+	Status        string     `json:"status" xml:"status,attr"`
+	ServerVersion string     `json:"serverVersion" xml:"serverVersion,attr"`
+	Error         *wireError `json:"error" xml:"error"`
 }
 
 // ParseEnvelope reads the subsonic-response envelope from body, which must be
 // in the given format. It is the parse Do applies to every answer.
 func ParseEnvelope(body []byte, format Format) (Envelope, error) {
+	if !format.Valid() {
+		return Envelope{}, fmt.Errorf("unknown format %q", format)
+	}
 	malformed := func(reason string) error {
 		return &malformedError{format: format, prefix: string(body[:min(len(body), 40)]), reason: reason}
 	}
-	var env Envelope
-	var status string
-	var werr *wireError
-	switch format {
-	case JSON:
-		var je jsonEnvelope
-		if err := json.Unmarshal(body, &je); err != nil {
+	var w *wireEnvelope
+	if format == JSON {
+		var doc struct {
+			Response *wireEnvelope `json:"subsonic-response"`
+		}
+		if err := json.Unmarshal(body, &doc); err != nil {
 			return Envelope{}, malformed(err.Error())
 		}
-		if je.Response == nil {
+		if doc.Response == nil {
 			return Envelope{}, malformed("no subsonic-response member")
 		}
-		env = Envelope{ServerVersion: je.Response.ServerVersion}
-		status, werr = je.Response.Status, je.Response.Error
-	case XML:
-		var xe xmlEnvelope
-		if err := xml.Unmarshal(body, &xe); err != nil {
+		w = doc.Response
+	} else {
+		w = new(wireEnvelope)
+		if err := xml.Unmarshal(body, w); err != nil {
 			return Envelope{}, malformed(err.Error())
 		}
-		env = Envelope{ServerVersion: xe.ServerVersion}
-		status, werr = xe.Status, xe.Error
-	default:
-		return Envelope{}, fmt.Errorf("unknown format %q", format)
 	}
-	switch status {
+	env := Envelope{ServerVersion: w.ServerVersion}
+	switch w.Status {
 	case "ok":
 	case "failed":
-		if werr == nil {
+		if w.Error == nil {
 			return Envelope{}, malformed("failed status without an error element")
 		}
-		env.Error = &Error{Code: werr.Code, Message: werr.Message}
+		env.Error = &Error{Code: w.Error.Code, Message: w.Error.Message}
 	default:
-		return Envelope{}, malformed(fmt.Sprintf("status %q", status))
+		return Envelope{}, malformed(fmt.Sprintf("status %q", w.Status))
 	}
 	return env, nil
 }
