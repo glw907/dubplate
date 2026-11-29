@@ -631,9 +631,8 @@ type trackDistanceArgs struct {
 // {"Other": penalty} when multiple is false. The fallback dataSourcePenalty
 // resolves to when after names no loaded source is matcher's own
 // defaultDataSourceMismatchPenalty class constant, never the row's own
-// penalty field or Tunables.DataSourceMismatchPenalty, so
-// tunablesWithOverrides' shipped default
-// needs no compensation here.
+// penalty field, so tunablesWithOverrides' shipped default needs no
+// compensation here.
 func metadataSourceSet(penalty float64, multiple bool) map[string]float64 {
 	sources := map[string]float64{"Other": penalty}
 	if multiple {

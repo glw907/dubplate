@@ -360,17 +360,8 @@ func (d *Distance) keyDistance(key string) float64 {
 	return dist / maxDist
 }
 
-// defaultDataSourceMismatchPenalty is the class-level fallback
-// get_penalty resolves to when no loaded metadata source is named after,
-// MetadataSourcePlugin.DEFAULT_DATA_SOURCE_MISMATCH_PENALTY
-// (beets/metadata_plugins.py:182, returned at :162-171). It is a
-// constant rather than Tunables.DataSourceMismatchPenalty because the
-// two are different values in beets: the tunable is the PLUGIN's own
-// penalty, resolved source_weight-first (:192-197) and wired into the
-// plugin's config at init (:203-204), and it is what populates
-// DataSourcePenalties. Reading the tunable here made the two identical,
-// which is correct under shipped config and wrong the moment
-// source_weight is set.
+// defaultDataSourceMismatchPenalty is beets' class-level get_penalty
+// fallback (metadata_plugins.py:182), never a loaded source's penalty.
 const defaultDataSourceMismatchPenalty = 0.5
 
 func (d *Distance) dataSourcePenalty(source string) float64 {

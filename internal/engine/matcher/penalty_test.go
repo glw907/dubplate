@@ -372,15 +372,12 @@ func TestAddDataSource(t *testing.T) {
 }
 
 // TestDataSourcePenaltyFallsBackToClassConstant proves that the
-// fallback dataSourcePenalty resolves to when
-// after names no loaded source is the class-level constant, not
-// Tunables.DataSourceMismatchPenalty. Setting both to 0.7 and asserting
-// 0.5 is exactly the case that distinguishes the two: a reverted
-// dataSourcePenalty that reads d.tun.DataSourceMismatchPenalty instead
-// of the constant would return 0.7 here and fail.
+// fallback dataSourcePenalty resolves to when after names no loaded
+// source is the class-level constant, not the loaded source's own
+// penalty: with MusicBrainz loaded at 0.7, a fallback that read the
+// map would return 0.7 here and fail.
 func TestDataSourcePenaltyFallsBackToClassConstant(t *testing.T) {
 	tun := testTunables()
-	tun.DataSourceMismatchPenalty = 0.7
 	tun.DataSourcePenalties = map[string]float64{"MusicBrainz": 0.7}
 
 	d := NewDistance(tun)

@@ -142,34 +142,16 @@ type Tunables struct {
 	// Operator-facing.
 	SearchLimit int
 
-	// DataSourceMismatchPenalty is the loaded MusicBrainz plugin's own
-	// mismatch penalty, resolved source_weight-first through the
-	// property data_source_mismatch_penalty (metadata_plugins.py:192-
-	// 197, whose own deprecated legacy spelling is
-	// musicbrainz.source_weight) and wired into the plugin's own config
-	// at init time (:203-204). It is the value that populates
-	// DataSourcePenalties["MusicBrainz"] in [DefaultTunables], not the
-	// class-level fallback get_penalty falls back to when
-	// DataSourcePenalties names no matching source at all: that fallback
-	// is the unexported defaultDataSourceMismatchPenalty constant
-	// (penalty.go), MetadataSourcePlugin.DEFAULT_DATA_SOURCE_MISMATCH_
-	// PENALTY (metadata_plugins.py:182). The two are the same value at
-	// launch (0.5) and diverge the moment source_weight is configured.
-	// Default 0.5.
-	DataSourceMismatchPenalty float64
-
 	// DataSourcePenalties is the loaded metadata source set
 	// AddDataSource's get_penalty(after) scans before falling back to
 	// the class-level defaultDataSourceMismatchPenalty constant
 	// (penalty.go): each loaded plugin's own data_source name
 	// (metadata_plugins.py:184-190, cls.__name__ with "Plugin"
-	// stripped) mapped to that plugin's own mismatch penalty
-	// (metadata_plugins.py:162-171). At launch beets loads one plugin,
-	// plugins: [musicbrainz] (config_default.yaml:11), whose class is
-	// MusicBrainzPlugin (beetsplug/musicbrainz.py:243) and so whose
-	// data_source name is "MusicBrainz", carrying the plugin base
-	// class's own shipped default (metadata_plugins.py:182). Default
-	// {"MusicBrainz": 0.5}.
+	// stripped) mapped to that plugin's own mismatch penalty, resolved
+	// source_weight-first (metadata_plugins.py:192-197). At launch
+	// beets loads one plugin, plugins: [musicbrainz]
+	// (config_default.yaml:11), whose data_source name is
+	// "MusicBrainz". Default {"MusicBrainz": 0.5}.
 	DataSourcePenalties map[string]float64
 
 	// ExtraTags is the musicbrainz plugin's own extra_tags subkey, not
@@ -301,29 +283,25 @@ func DefaultTunables() Tunables {
 			Media:        nil,
 			OriginalYear: false,
 		},
-		Ignored:                   nil,
-		Required:                  nil,
-		IgnoredMedia:              nil,
-		IgnoreDataTracks:          true,
-		IgnoreVideoTracks:         true,
-		TrackLengthGrace:          10,
-		TrackLengthMax:            30,
-		SearchLimit:               5,
-		DataSourceMismatchPenalty: 0.5,
-		ExtraTags:                 nil,
-		Timid:                     false,
-		Languages:                 nil,
-		IgnoredAliasTypes:         nil,
-		Quiet:                     false,
-		QuietFallback:             ActionSkip,
-		NoneRecAction:             ActionAsk,
-		VAName:                    "Various Artists",
-		StringDistPatterns:        beetsSDPatterns,
+		Ignored:             nil,
+		Required:            nil,
+		IgnoredMedia:        nil,
+		IgnoreDataTracks:    true,
+		IgnoreVideoTracks:   true,
+		TrackLengthGrace:    10,
+		TrackLengthMax:      30,
+		SearchLimit:         5,
+		DataSourcePenalties: map[string]float64{"MusicBrainz": 0.5},
+		ExtraTags:           nil,
+		Timid:               false,
+		Languages:           nil,
+		IgnoredAliasTypes:   nil,
+		Quiet:               false,
+		QuietFallback:       ActionSkip,
+		NoneRecAction:       ActionAsk,
+		VAName:              "Various Artists",
+		StringDistPatterns:  beetsSDPatterns,
 	}
-	// The MusicBrainz entry is the plugin's resolved penalty
-	// (metadata_plugins.py:192-197), read from the field above rather
-	// than written as a second literal, so the two cannot disagree.
-	tun.DataSourcePenalties = map[string]float64{"MusicBrainz": tun.DataSourceMismatchPenalty}
 	return tun
 }
 
