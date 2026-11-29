@@ -50,28 +50,21 @@ func Doctor(ctx context.Context, environ []string, readers ...Reader) (row docto
 // Row renders r as the "store" row. The row fails for every state
 // [State.Vouches] cannot vouch for.
 func (r Report) Row() doctor.Row {
-	var status string
+	status := r.State.String()
 	switch r.State {
-	case StateAbsent:
-		status = "absent"
-	case StateRestoreInProgress:
-		status = "restore in progress: " + r.Reason
+	case StateRestoreInProgress, StateNotAStore, StateRefused:
+		status += ": " + r.Reason
 	case StateBusy:
-		status = "busy: " + holdersPhrase(r.Holders)
-	case StateNotAStore:
-		status = "not a store: " + r.Reason
-	case StateRefused:
-		status = "refused: " + r.Reason
+		status += ": " + holdersPhrase(r.Holders)
 	case StateOlder:
-		status = fmt.Sprintf("older (v%d, binary v%d): pending %s", r.StoreVersion, r.BinaryVersion, strings.Join(r.Pending, ", "))
+		status += fmt.Sprintf(" (v%d, binary v%d): pending %s", r.StoreVersion, r.BinaryVersion, strings.Join(r.Pending, ", "))
 	case StateNewer:
-		status = fmt.Sprintf("newer (v%d, binary v%d)", r.StoreVersion, r.BinaryVersion)
+		status += fmt.Sprintf(" (v%d, binary v%d)", r.StoreVersion, r.BinaryVersion)
 	case StateCurrent:
-		status = fmt.Sprintf("current (v%d)", r.StoreVersion)
+		status += fmt.Sprintf(" (v%d)", r.StoreVersion)
+	case StateAbsent:
+		// An absent store carries no detail.
 	default:
-		// [State]'s doc comment states the set is closed; this arm
-		// reports an unrecognized value rather than silently printing
-		// an empty status.
 		status = fmt.Sprintf("refused: unrecognized store state %d", r.State)
 	}
 	if r.Warning != "" {
