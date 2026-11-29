@@ -20,10 +20,10 @@ const maxWheelSize = 1 << 20 // 1 MiB
 // maxWheelSize.
 var errWheelTooLarge = errors.New("unidecode wheel exceeds maximum size")
 
-// Fetch downloads Unidecode 1.4.0's pinned wheel over client,
+// FetchWheel downloads Unidecode 1.4.0's pinned wheel over client,
 // refusing a non-200 response and any body [ReadWheel] refuses. The
-// caller's ctx bounds the request; Fetch sets no timeout of its own.
-func Fetch(ctx context.Context, client *http.Client) ([]byte, error) {
+// caller's ctx bounds the request; FetchWheel sets no timeout of its own.
+func FetchWheel(ctx context.Context, client *http.Client) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, WheelURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("build wheel request: %w", err)

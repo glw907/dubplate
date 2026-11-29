@@ -63,7 +63,7 @@ func extract(wheel []byte) (map[uint16][]*string, error) {
 	blocks := make(map[uint16][]*string)
 	matched := 0
 	for _, f := range r.File {
-		section, isModule, err := dataModuleName(f.Name)
+		section, isModule, err := parseModuleName(f.Name)
 		if err != nil {
 			return nil, err
 		}
@@ -76,7 +76,7 @@ func extract(wheel []byte) (map[uint16][]*string, error) {
 			continue
 		}
 
-		entries, err := lexModule(f.Name, content)
+		entries, err := parseModule(f.Name, content)
 		if err != nil {
 			return nil, err
 		}
@@ -110,11 +110,11 @@ func readEntry(f *zip.File) ([]byte, error) {
 	return content, nil
 }
 
-// dataModuleName reports whether entryName lies under unidecode/x, the
+// parseModuleName reports whether entryName lies under unidecode/x, the
 // Go form of tools/unidecode-table/generate.py's module filter, and if
 // so returns the section id that its x[0-9a-f]{3}.py name spells. Any
 // other name under that prefix is refused.
-func dataModuleName(entryName string) (section uint16, ok bool, err error) {
+func parseModuleName(entryName string) (section uint16, ok bool, err error) {
 	const prefix = "unidecode/x"
 	rest, found := strings.CutPrefix(entryName, prefix)
 	if !found {

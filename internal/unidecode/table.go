@@ -8,9 +8,9 @@ import (
 	"slices"
 )
 
-// unidecodeMaxCodepoint is Unidecode's own upper bound: it carries no
+// maxCodepoint is Unidecode's own upper bound: it carries no
 // mapping for any codepoint above it.
-const unidecodeMaxCodepoint = 0xeffff
+const maxCodepoint = 0xeffff
 
 // noneSentinel marks a table entry as unmapped. No shipped entry is
 // anywhere near this long, so the length field is free to reuse as the
@@ -47,7 +47,7 @@ func (t *Table) Lookup(r rune) (repl string, ok bool) {
 	if uint32(r) < 0x80 {
 		return string(r), true
 	}
-	if uint32(r) > unidecodeMaxCodepoint {
+	if uint32(r) > maxCodepoint {
 		return "", false
 	}
 	section := uint16(r >> 8)
@@ -187,11 +187,11 @@ func decode(data []byte) (*Table, error) {
 		return nil, fmt.Errorf("read version: %w", err)
 	}
 
-	sweepLo, err := c.uint32()
+	lo, err := c.uint32()
 	if err != nil {
 		return nil, fmt.Errorf("read sweep lo: %w", err)
 	}
-	sweepHi, err := c.uint32()
+	hi, err := c.uint32()
 	if err != nil {
 		return nil, fmt.Errorf("read sweep hi: %w", err)
 	}
@@ -242,8 +242,8 @@ func decode(data []byte) (*Table, error) {
 	copy(digest[:], digestBytes)
 	return &Table{
 		version: string(versionBytes),
-		sweepLo: sweepLo,
-		sweepHi: sweepHi,
+		sweepLo: lo,
+		sweepHi: hi,
 		digest:  digest,
 		blocks:  blocks,
 	}, nil

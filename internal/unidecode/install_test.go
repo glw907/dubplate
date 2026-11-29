@@ -77,7 +77,7 @@ func installTestTable(t *testing.T, stateDir string) {
 	}
 }
 
-func TestUnidecodeInstall_RefusesAbsentStateDir(t *testing.T) {
+func TestInstallRefusesAbsentStateDir(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "absent")
 	_, _, err := Install(context.Background(), stateDir, denyNetwork(t))
 	if err == nil || !strings.Contains(err.Error(), stateDir) {
@@ -85,10 +85,10 @@ func TestUnidecodeInstall_RefusesAbsentStateDir(t *testing.T) {
 	}
 }
 
-// TestUnidecodeInstall_RefusesForeignStateDirOwner proves the state
+// TestInstallRefusesForeignStateDirOwner proves the state
 // directory's ownership refusal: a dropped owner check would let this
 // pass instead.
-func TestUnidecodeInstall_RefusesForeignStateDirOwner(t *testing.T) {
+func TestInstallRefusesForeignStateDirOwner(t *testing.T) {
 	withGeteuid(t, foreign)
 
 	_, _, err := Install(context.Background(), t.TempDir(), denyNetwork(t))
@@ -97,11 +97,11 @@ func TestUnidecodeInstall_RefusesForeignStateDirOwner(t *testing.T) {
 	}
 }
 
-// TestUnidecodeInstall_OwnershipChecksPrecedeAlreadyInstalled installs
+// TestInstallOwnershipChecksPrecedeAlreadyInstalled installs
 // a valid table as the real owner, then makes every later ownership
 // check see a foreign uid: the refusal must still fire, so the checks
 // run before the already-installed check reads the table at all.
-func TestUnidecodeInstall_OwnershipChecksPrecedeAlreadyInstalled(t *testing.T) {
+func TestInstallOwnershipChecksPrecedeAlreadyInstalled(t *testing.T) {
 	stateDir := t.TempDir()
 	installTestTable(t, stateDir)
 
@@ -115,11 +115,11 @@ func TestUnidecodeInstall_OwnershipChecksPrecedeAlreadyInstalled(t *testing.T) {
 	}
 }
 
-// TestUnidecodeInstall_RefusesForeignLeafOwner proves the leaf's
+// TestInstallRefusesForeignLeafOwner proves the leaf's
 // ownership refusal apart from the state directory's: geteuid answers
 // the state directory's check with the real owner, since the test
 // process created it, and only the leaf's check sees a foreign uid.
-func TestUnidecodeInstall_RefusesForeignLeafOwner(t *testing.T) {
+func TestInstallRefusesForeignLeafOwner(t *testing.T) {
 	stateDir := t.TempDir()
 	leafPath := filepath.Join(stateDir, "unidecode")
 	if err := os.Mkdir(leafPath, 0o755); err != nil {
@@ -142,7 +142,7 @@ func TestUnidecodeInstall_RefusesForeignLeafOwner(t *testing.T) {
 	}
 }
 
-func TestUnidecodeInstall_RefusesBadLeafShape(t *testing.T) {
+func TestInstallRefusesBadLeafShape(t *testing.T) {
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, leafPath string)
@@ -186,10 +186,10 @@ func TestUnidecodeInstall_RefusesBadLeafShape(t *testing.T) {
 	}
 }
 
-// TestUnidecodeInstall_RefusesUnreadableLeaf proves a leaf whose stat
+// TestInstallRefusesUnreadableLeaf proves a leaf whose stat
 // fails for a reason other than absence refuses, naming the leaf,
 // rather than reading as absent and writing a table beside it.
-func TestUnidecodeInstall_RefusesUnreadableLeaf(t *testing.T) {
+func TestInstallRefusesUnreadableLeaf(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores directory permissions, so the leaf's stat cannot be made to fail this way")
 	}
@@ -211,10 +211,10 @@ func TestUnidecodeInstall_RefusesUnreadableLeaf(t *testing.T) {
 	}
 }
 
-// TestUnidecodeInstall_AlreadyInstalledMakesNoRequest proves the
+// TestInstallAlreadyInstalledMakesNoRequest proves the
 // idempotent path: one that fetches anyway fails this on the request
 // count.
-func TestUnidecodeInstall_AlreadyInstalledMakesNoRequest(t *testing.T) {
+func TestInstallAlreadyInstalledMakesNoRequest(t *testing.T) {
 	stateDir := t.TempDir()
 	installTestTable(t, stateDir)
 
@@ -239,11 +239,11 @@ func TestUnidecodeInstall_AlreadyInstalledMakesNoRequest(t *testing.T) {
 	}
 }
 
-// TestUnidecodeInstall_ReplacesASymlinkedTable proves the
+// TestInstallReplacesASymlinkedTable proves the
 // already-installed probe refuses a table reached through a symlink,
 // even one whose target is a valid table: the install rebuilds it and
 // leaves a regular file in the link's place.
-func TestUnidecodeInstall_ReplacesASymlinkedTable(t *testing.T) {
+func TestInstallReplacesASymlinkedTable(t *testing.T) {
 	elsewhere := t.TempDir()
 	installTestTable(t, elsewhere)
 
@@ -273,11 +273,11 @@ func TestUnidecodeInstall_ReplacesASymlinkedTable(t *testing.T) {
 	}
 }
 
-// TestUnidecodeInstall_RefusesSymlinkedLeaf proves the leaf's shape
+// TestInstallRefusesSymlinkedLeaf proves the leaf's shape
 // check reads the link itself: a symlink to a directory that would
 // pass every check refuses as not a directory, and its target is
 // never written.
-func TestUnidecodeInstall_RefusesSymlinkedLeaf(t *testing.T) {
+func TestInstallRefusesSymlinkedLeaf(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "real-leaf")
 	if err := os.Mkdir(target, 0o755); err != nil {
 		t.Fatalf("mkdir target: %v", err)
@@ -304,10 +304,10 @@ func TestUnidecodeInstall_RefusesSymlinkedLeaf(t *testing.T) {
 	}
 }
 
-// TestUnidecodeInstall_ReplacesInvalidTable proves an invalid table on
+// TestInstallReplacesInvalidTable proves an invalid table on
 // disk is rebuilt and replaced, and the old bytes never survive a
 // success.
-func TestUnidecodeInstall_ReplacesInvalidTable(t *testing.T) {
+func TestInstallReplacesInvalidTable(t *testing.T) {
 	stateDir := t.TempDir()
 	leafPath := filepath.Join(stateDir, "unidecode")
 	if err := os.MkdirAll(leafPath, 0o755); err != nil {
@@ -335,7 +335,7 @@ func TestUnidecodeInstall_ReplacesInvalidTable(t *testing.T) {
 	}
 }
 
-func TestUnidecodeInstall_RefusesBadFromPath(t *testing.T) {
+func TestInstallRefusesBadFromPath(t *testing.T) {
 	tests := []struct {
 		name string
 		from func(t *testing.T) string
@@ -359,11 +359,11 @@ func TestUnidecodeInstall_RefusesBadFromPath(t *testing.T) {
 	}
 }
 
-// TestUnidecodeInstall_RefusesOversizedFromFile proves the wheel file cap
+// TestInstallRefusesOversizedFromFile proves the wheel file cap
 // refuses before the file is hashed: a cap check that hashed first
 // would refuse on checksum instead, which the message check below
 // would catch. The file is one byte past the 1 MiB cap.
-func TestUnidecodeInstall_RefusesOversizedFromFile(t *testing.T) {
+func TestInstallRefusesOversizedFromFile(t *testing.T) {
 	stateDir := t.TempDir()
 	fromPath := filepath.Join(t.TempDir(), "oversized.whl")
 	f, err := os.Create(fromPath)
@@ -386,7 +386,7 @@ func TestUnidecodeInstall_RefusesOversizedFromFile(t *testing.T) {
 	}
 }
 
-func TestUnidecodeInstall_RefusesWrongFromFile(t *testing.T) {
+func TestInstallRefusesWrongFromFile(t *testing.T) {
 	stateDir := t.TempDir()
 	fromPath := filepath.Join(t.TempDir(), "wrong.whl")
 	if err := os.WriteFile(fromPath, []byte("not the pinned wheel"), 0o644); err != nil {
@@ -402,10 +402,10 @@ func TestUnidecodeInstall_RefusesWrongFromFile(t *testing.T) {
 	}
 }
 
-// TestUnidecodeInstall_DownloadRefusalWrapsErrDownload proves a
+// TestInstallDownloadRefusalWrapsErrDownload proves a
 // failed download writes nothing and wraps ErrDownload, which the
 // command turns into the offline guidance.
-func TestUnidecodeInstall_DownloadRefusalWrapsErrDownload(t *testing.T) {
+func TestInstallDownloadRefusalWrapsErrDownload(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
@@ -422,10 +422,10 @@ func TestUnidecodeInstall_DownloadRefusalWrapsErrDownload(t *testing.T) {
 	}
 }
 
-// TestUnidecodeInstall_FailedDownloadLeavesExistingFileUntouched
+// TestInstallFailedDownloadLeavesExistingFileUntouched
 // proves a failed download, attempting to replace an invalid table,
 // never removes what was already there.
-func TestUnidecodeInstall_FailedDownloadLeavesExistingFileUntouched(t *testing.T) {
+func TestInstallFailedDownloadLeavesExistingFileUntouched(t *testing.T) {
 	stateDir := t.TempDir()
 	leafPath := filepath.Join(stateDir, "unidecode")
 	if err := os.MkdirAll(leafPath, 0o755); err != nil {
@@ -456,12 +456,12 @@ func TestUnidecodeInstall_FailedDownloadLeavesExistingFileUntouched(t *testing.T
 	}
 }
 
-// TestUnidecodeInstall_Success proves the success path end to end
+// TestInstallSuccess proves the success path end to end
 // through the network: the leaf's mode is set explicitly rather than
 // left to the umask, the table file is 0644, the written table
 // round-trips through Parse, and the output names the path and
 // version.
-func TestUnidecodeInstall_Success(t *testing.T) {
+func TestInstallSuccess(t *testing.T) {
 	wheel := loadCachedWheel(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(wheel)
@@ -517,10 +517,10 @@ func TestUnidecodeInstall_Success(t *testing.T) {
 	}
 }
 
-// TestUnidecodeInstall_CreatesNothingUnderStateDirOnRefusal proves the
+// TestInstallCreatesNothingUnderStateDirOnRefusal proves the
 // state directory is still empty after each refusal that runs before
 // any write.
-func TestUnidecodeInstall_CreatesNothingUnderStateDirOnRefusal(t *testing.T) {
+func TestInstallCreatesNothingUnderStateDirOnRefusal(t *testing.T) {
 	tests := []struct {
 		name string
 		// setup returns the options the row needs.

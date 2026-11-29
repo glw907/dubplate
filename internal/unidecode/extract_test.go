@@ -132,7 +132,7 @@ func TestExtractRefusesMalformedDataName(t *testing.T) {
 }
 
 // TestExtractRefusesNearMissDataName covers names that carry the
-// unidecode/x prefix dataModuleName's own prefix check alone would
+// unidecode/x prefix parseModuleName's own prefix check alone would
 // accept, but whose hex portion is the wrong length, uses uppercase
 // digits, or whose extension is not .py.
 func TestExtractRefusesNearMissDataName(t *testing.T) {

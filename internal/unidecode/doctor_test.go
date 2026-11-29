@@ -157,10 +157,10 @@ func TestRowStatus(t *testing.T) {
 	}
 }
 
-// TestRowStatus_CreatesNothing proves the row reads and never writes:
+// TestRowStatusCreatesNothing proves the row reads and never writes:
 // an empty state directory is still empty after the row reports the
 // table missing.
-func TestRowStatus_CreatesNothing(t *testing.T) {
+func TestRowStatusCreatesNothing(t *testing.T) {
 	stateDir := t.TempDir()
 	if status, failed := rowStatus(stateDir); !failed {
 		t.Fatalf("rowStatus = %q, %v, want a failure on an empty state directory", status, failed)

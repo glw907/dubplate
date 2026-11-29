@@ -224,10 +224,10 @@ func (l *lexer) hexDigit() (byte, error) {
 	}
 }
 
-// lexModule parses one Unidecode data module's source into its ordered
+// parseModule parses one Unidecode data module's source into its ordered
 // entries, nil marking a None literal. file names the source in error
 // messages.
-func lexModule(file string, data []byte) ([]*string, error) {
+func parseModule(file string, data []byte) ([]*string, error) {
 	l := newLexer(file, data)
 
 	name, err := l.next()

@@ -160,7 +160,7 @@ func Install(ctx context.Context, stateDir string, opts InstallOptions) (path st
 // from the pinned wheel downloaded over opts.Client otherwise.
 func obtainTable(ctx context.Context, opts InstallOptions) ([]byte, error) {
 	if opts.WheelFile == "" {
-		wheel, err := Fetch(ctx, opts.Client)
+		wheel, err := FetchWheel(ctx, opts.Client)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrDownload, err)
 		}
