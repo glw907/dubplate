@@ -50,7 +50,9 @@ func parseTree(root string, skipDir func(path string) bool, keep func(path strin
 }
 
 // importedName returns the local identifier f uses for the package at
-// path, or "" if f does not import it.
+// path, or "" if f does not import it. A dot import returns ".", which
+// no selector names, so a caller must refuse it rather than read the file
+// as clean.
 func importedName(f *ast.File, path string) string {
 	for _, imp := range f.Imports {
 		importPath, err := strconv.Unquote(imp.Path.Value)
@@ -63,6 +65,12 @@ func importedName(f *ast.File, path string) string {
 		return path
 	}
 	return ""
+}
+
+// dotImport reports f's dot import of pkg, which hides every selector
+// the checks below look for.
+func dotImport(fset *token.FileSet, f *ast.File, pkg string) error {
+	return fmt.Errorf("%s: dot-imports %s, which hides the selectors this check reads", fset.Position(f.Package), pkg)
 }
 
 // clockReads names the functions on package time that read the clock.
@@ -86,6 +94,9 @@ func checkNoClockReads(root string, wide bool) error {
 		timeName := importedName(f, "time")
 		if timeName == "" {
 			return nil
+		}
+		if timeName == "." {
+			return []error{dotImport(fset, f, "time")}
 		}
 		var errs []error
 		ast.Inspect(f, func(n ast.Node) bool {
@@ -233,6 +244,12 @@ func checkBareSentinels(root string) error {
 				fset.Position(lit.Pos()), fn, lit.Value))
 		}
 		errorsName, fmtName := importedName(f, "errors"), importedName(f, "fmt")
+		if errorsName == "." {
+			errs = append(errs, dotImport(fset, f, "errors"))
+		}
+		if fmtName == "." {
+			errs = append(errs, dotImport(fset, f, "fmt"))
+		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			if call, ok := n.(*ast.CallExpr); ok {
 				if lit, bad := prefixedLiteral(call, errorsName, "New"); bad {
@@ -262,6 +279,31 @@ func checkBareSentinels(root string) error {
 		}
 		return errs
 	})
+}
+
+// TestDotImportsFailClosed proves both checks refuse a dot import of a
+// package they read by selector: testdata/dot-import/clock.go
+// dot-imports time and calls Now, sentinel.go dot-imports errors and
+// calls New with a prefixed text, and formatted.go does the same with fmt
+// and Errorf.
+func TestDotImportsFailClosed(t *testing.T) {
+	root := filepath.Join("testdata", "dot-import")
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"clock", checkNoClockReads(root, false), "clock.go:1:1: dot-imports time"},
+		{"sentinel", checkBareSentinels(root), "sentinel.go:1:1: dot-imports errors"},
+		{"formatted", checkBareSentinels(root), "formatted.go:1:1: dot-imports fmt"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.err == nil || !strings.Contains(tt.err.Error(), tt.want) {
+				t.Errorf("error does not name %q: %v", tt.want, tt.err)
+			}
+		})
+	}
 }
 
 // TestSentinelTextIsBare checks the real tree: no sentinel built in a
