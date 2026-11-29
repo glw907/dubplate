@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"testing"
@@ -400,4 +401,27 @@ func TestWorkersCheckEveryQueuedSubmission(t *testing.T) {
 			t.Errorf("events = %q, want one verdict", got)
 		}
 	}
+}
+
+// TestZIPFault: only a ZIPError is the archive's fault and rejects it.
+// Any other error from the walk is the server's and wraps
+// gate.ErrCouldNotRun even when it arrives bare, so the worker keeps the
+// archive for a retry rather than reading the store as broken.
+func TestZIPFault(t *testing.T) {
+	t.Run("an archive refusal", func(t *testing.T) {
+		refusal := &gate.ZIPError{Reason: reject.Of(reject.NoAudio), Path: "a/b.zip"}
+		v, err := zipFault(id.ID{}, fmt.Errorf("walk: %w", refusal))
+		if err != nil {
+			t.Fatalf("zipFault = %v, want a verdict", err)
+		}
+		if v.to != stateRejected || v.reason != string(reject.NoAudio) {
+			t.Errorf("verdict = %v %q, want rejected %q", v.to, v.reason, reject.NoAudio)
+		}
+	})
+	t.Run("a server fault", func(t *testing.T) {
+		_, err := zipFault(id.ID{}, errors.New("read staged archive: input/output error"))
+		if !errors.Is(err, gate.ErrCouldNotRun) {
+			t.Errorf("zipFault = %v, want it to wrap gate.ErrCouldNotRun", err)
+		}
+	})
 }

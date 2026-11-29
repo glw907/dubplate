@@ -50,9 +50,14 @@ func Check(staging, library Dir) error {
 	return sameMount(role{stagingRole, staging}, role{libraryRole, library})
 }
 
+// ErrDifferentMounts is matched by a refusal from [SameMount] or [Check]
+// for two directories on different devices or in different mounts, and by
+// no other.
+var ErrDifferentMounts = errors.New("different mounts")
+
 // SameMount returns why a and b do not sit in one mount on one device, or
 // nil when they do. A directory [Stat] refused, or whose mount it could
-// not learn, is a refusal.
+// not learn, is a refusal that does not match [ErrDifferentMounts].
 func SameMount(a, b Dir) error {
 	return sameMount(role{dir: a}, role{dir: b})
 }
@@ -79,7 +84,7 @@ func sameMount(a, b role) error {
 		}
 	}
 	if a.dir.dev != b.dir.dev {
-		return fmt.Errorf("%s (device %d) and %s (device %d) sit on different devices", a, a.dir.dev, b, b.dir.dev)
+		return mismatch(fmt.Sprintf("%s (device %d) and %s (device %d) sit on different devices", a, a.dir.dev, b, b.dir.dev))
 	}
 	for _, r := range []role{a, b} {
 		switch {
@@ -91,10 +96,18 @@ func sameMount(a, b role) error {
 		}
 	}
 	if a.dir.mountID != b.dir.mountID {
-		return fmt.Errorf("%s (mount %d) and %s (mount %d) sit in different mounts", a, a.dir.mountID, b, b.dir.mountID)
+		return mismatch(fmt.Sprintf("%s (mount %d) and %s (mount %d) sit in different mounts", a, a.dir.mountID, b, b.dir.mountID))
 	}
 	return nil
 }
+
+// mismatch is a refusal that matches [ErrDifferentMounts] while keeping
+// its own text.
+type mismatch string
+
+func (m mismatch) Error() string { return string(m) }
+
+func (mismatch) Is(target error) bool { return target == ErrDifferentMounts }
 
 // dirErr words d's own failure for the directory called name.
 func dirErr(name string, d Dir) error {

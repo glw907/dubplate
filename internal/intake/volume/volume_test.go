@@ -13,23 +13,31 @@ func dir(path, resolved string) Dir {
 	return Dir{Path: path, resolved: resolved, dev: 7, mountID: 40}
 }
 
+// TestSameMount: only a device or mount mismatch is ErrDifferentMounts;
+// a mount that could not be learned, or a directory Stat refused, is a
+// refusal of another kind, so a report can tell the two apart.
 func TestSameMount(t *testing.T) {
 	library := dir("/srv/music/library", "/srv/music/library")
 	tests := []struct {
-		name    string
-		root    Dir
-		wantNil bool
+		name      string
+		root      Dir
+		wantNil   bool
+		elsewhere bool
 	}{
-		{"one mount", dir("/srv/music/library/c1", "/srv/music/library/c1"), true},
-		{"another device", Dir{Path: "/mnt/c1", resolved: "/mnt/c1", dev: 8, mountID: 40}, false},
-		{"another mount", Dir{Path: "/mnt/c1", resolved: "/mnt/c1", dev: 7, mountID: 41}, false},
-		{"mount unknown", Dir{Path: "/mnt/c1", resolved: "/mnt/c1", dev: 7, mountID: 40, mountErr: errors.New("statx")}, false},
-		{"unreadable", Dir{Path: "/mnt/c1", Err: errors.New("stat /mnt/c1: permission denied"), dev: 7, mountID: 40}, false},
+		{"one mount", dir("/srv/music/library/c1", "/srv/music/library/c1"), true, false},
+		{"another device", Dir{Path: "/mnt/c1", resolved: "/mnt/c1", dev: 8, mountID: 40}, false, true},
+		{"another mount", Dir{Path: "/mnt/c1", resolved: "/mnt/c1", dev: 7, mountID: 41}, false, true},
+		{"mount unknown", Dir{Path: "/mnt/c1", resolved: "/mnt/c1", dev: 7, mountID: 40, mountErr: errors.New("statx")}, false, false},
+		{"unreadable", Dir{Path: "/mnt/c1", Err: errors.New("stat /mnt/c1: permission denied"), dev: 7, mountID: 40}, false, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := SameMount(tt.root, library); (err == nil) != tt.wantNil {
+			err := SameMount(tt.root, library)
+			if (err == nil) != tt.wantNil {
 				t.Errorf("SameMount = %v, want nil %t", err, tt.wantNil)
+			}
+			if got := errors.Is(err, ErrDifferentMounts); got != tt.elsewhere {
+				t.Errorf("errors.Is(%v, ErrDifferentMounts) = %t, want %t", err, got, tt.elsewhere)
 			}
 		})
 	}
