@@ -20,30 +20,12 @@ import (
 // maxStoreURL is the longest store URL a submission keeps, in bytes.
 const maxStoreURL = 2048
 
-// Limits are the intake settings one create runs under.
-type Limits struct {
-	Policy            gate.Policy
-	SessionsPerMember int
-	// GroupQuotaBytes is the group's cap; zero sets none.
-	GroupQuotaBytes int64
-	FreeSpaceFloor  int64
-}
-
-func (l Limits) limits() limits {
-	return limits{
-		policy:            l.Policy,
-		sessionsPerMember: l.SessionsPerMember,
-		groupQuotaBytes:   l.GroupQuotaBytes,
-		freeSpaceFloor:    l.FreeSpaceFloor,
-	}
-}
-
 // A Service is the member-facing submission operations over the store. It
 // implements [ops.Submissions], taking the caller only from the
 // actor. [Intake.Service] builds it over the intake's one writer.
 type Service struct {
 	subs   *submissions
-	limits settings.Reader[Limits]
+	limits settings.Reader[limits]
 }
 
 var _ ops.Submissions = (*Service)(nil)
@@ -72,7 +54,7 @@ func (s *Service) CreateSubmission(ctx context.Context, actor identity.Actor, re
 	}
 	c, err := s.subs.create(ctx, actor.UserID(), newSubmission{
 		manifest: m, sourceNote: req.SourceNote, storeURL: req.StoreURL,
-	}, lim.limits())
+	}, lim)
 	if err != nil {
 		return ops.CreateSubmissionResponse{}, createError(err)
 	}
@@ -341,7 +323,7 @@ func (r *reasonReader) read(ctx context.Context, code string) (reject.Reason, er
 			r.collection).Scan(&own); err != nil {
 			return reject.Reason{}, fmt.Errorf("read collection allowlist: %w", err)
 		}
-		r.allowlist = narrow(own, lim.Policy.Allowlist)
+		r.allowlist = narrow(own, lim.policy.Allowlist)
 	}
 	return reject.WithFormats(r.allowlist), nil
 }

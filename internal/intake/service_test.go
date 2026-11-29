@@ -20,20 +20,13 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// testServiceLimits are the limits testLimits holds, as the seam's
-// settings reader returns them.
-func testServiceLimits() Limits {
-	l := testLimits()
-	return Limits{Policy: l.policy, SessionsPerMember: l.sessionsPerMember}
-}
-
 // newTestService returns a store with one live admin and a seam over the
 // test submissions writer, so its clock is fixed and its free-space
 // read answers plentyFree.
 func newTestService(t *testing.T) (*store.Handle, *Service) {
 	t.Helper()
 	h, s := newTestSubmissions(t)
-	return h, &Service{subs: s, limits: func(context.Context) (Limits, error) { return testServiceLimits(), nil }}
+	return h, &Service{subs: s, limits: func(context.Context) (limits, error) { return testLimits(), nil }}
 }
 
 // actorOf is the network actor a verified session for uploader builds.
@@ -319,9 +312,9 @@ func TestServiceCreateLimitRefusals(t *testing.T) {
 			ops.CodeConflict, reject.OverQuota},
 		{"no space", func(_ *testing.T, _ *store.Handle, s *Service, _ identity.UserID) {
 			s.subs.freeBytes = func(string) (uint64, error) { return 10, nil }
-			s.limits = func(context.Context) (Limits, error) {
-				l := testServiceLimits()
-				l.FreeSpaceFloor = 1000
+			s.limits = func(context.Context) (limits, error) {
+				l := testLimits()
+				l.freeSpaceFloor = 1000
 				return l, nil
 			}
 		}, ops.CodeConflict, reject.NoSpace},
@@ -358,7 +351,7 @@ func TestServiceCreateLimitRefusals(t *testing.T) {
 func TestServiceLimitsFailureIsNotAVerdict(t *testing.T) {
 	h, seam := newTestService(t)
 	uploader := member(t, h)
-	seam.limits = func(context.Context) (Limits, error) { return Limits{}, errors.New("setting unreadable") }
+	seam.limits = func(context.Context) (limits, error) { return limits{}, errors.New("setting unreadable") }
 
 	_, err := seam.CreateSubmission(deadline(t), actorOf(uploader), albumRequest(1))
 
@@ -590,9 +583,9 @@ func TestServiceGetRendersEveryReasonAsItsWording(t *testing.T) {
 func TestServiceBadExtensionNamesTheEffectiveAllowlist(t *testing.T) {
 	h, seam := newTestService(t)
 	uploader := member(t, h)
-	seam.limits = func(context.Context) (Limits, error) {
-		l := testServiceLimits()
-		l.Policy.Allowlist = []string{"flac", "mp3"}
+	seam.limits = func(context.Context) (limits, error) {
+		l := testLimits()
+		l.policy.Allowlist = []string{"flac", "mp3"}
 		return l, nil
 	}
 	resp := mustCreateVia(t, seam, uploader, albumRequest(1))

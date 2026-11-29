@@ -37,8 +37,6 @@ type TusConfig struct {
 	PublicURL string
 	// Verify admits a request's member.
 	Verify Verifier
-	// Floor reads DUBPLATE_INTAKE_FREE_SPACE_FLOOR in force, in bytes.
-	Floor settings.Reader[int64]
 	// TusLog receives tusd's own warnings and errors as JSON: its
 	// logger is golang.org/x/exp/slog's, a type log/slog cannot fill.
 	TusLog io.Writer
@@ -66,7 +64,7 @@ type tusMount struct {
 // tusd builds a Location from the base path alone only when the base
 // path carries a scheme, and otherwise from the request's Host, so a
 // public URL without a scheme and a host is refused.
-func newTusMount(s *submissions, locker *memorylocker.MemoryLocker, cfg TusConfig) (http.Handler, error) {
+func newTusMount(s *submissions, locker *memorylocker.MemoryLocker, floor settings.Reader[int64], cfg TusConfig) (http.Handler, error) {
 	if u, err := url.Parse(cfg.PublicURL); err != nil || u.Scheme == "" || u.Host == "" {
 		return nil, fmt.Errorf("tus mount: public URL %q needs a scheme and a host, or every Location would follow the request's Host", cfg.PublicURL)
 	}
@@ -80,7 +78,7 @@ func newTusMount(s *submissions, locker *memorylocker.MemoryLocker, cfg TusConfi
 		subs:   s,
 		base:   cfg.Prefix + "/tus",
 		verify: cfg.Verify,
-		floor:  cfg.Floor,
+		floor:  floor,
 		files:  files,
 	}
 	tusd, err := handler.NewHandler(handler.Config{

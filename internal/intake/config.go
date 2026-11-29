@@ -321,10 +321,45 @@ func Allowlist(environ []string) ([]string, error) {
 	return names, nil
 }
 
-// WindowsFrom reads the sweep's windows in force through acc at each
+// Settings are the intake settings in force. The limits, the sweep's
+// windows, and the free-space floor are read at each use, so a raised
+// cap reaches the next create; the sweep interval and the worker count
+// are read once by [SettingsFrom], so a change to either waits for a
+// restart.
+type Settings struct {
+	limits        settings.Reader[limits]
+	windows       settings.Reader[windows]
+	floor         settings.Reader[int64]
+	sweepInterval time.Duration
+	checkWorkers  int
+}
+
+// SettingsFrom returns the intake settings read through acc. allowlist
+// is the environment's format bound, which no setting changes. It reads
+// the sweep interval and the worker count now, and refuses when either
+// read fails.
+func SettingsFrom(ctx context.Context, acc *settings.Accessor, allowlist []string) (Settings, error) {
+	interval, err := acc.Duration(ctx, sweepIntervalSetting)
+	if err != nil {
+		return Settings{}, err
+	}
+	workers, err := acc.Int(ctx, checkWorkersSetting)
+	if err != nil {
+		return Settings{}, err
+	}
+	return Settings{
+		limits:        limitsFrom(acc, allowlist),
+		windows:       windowsFrom(acc),
+		floor:         freeSpaceFloor(acc),
+		sweepInterval: interval,
+		checkWorkers:  workers,
+	}, nil
+}
+
+// windowsFrom reads the sweep's windows in force through acc at each
 // call. The first failed read fails the call naming its key.
-func WindowsFrom(acc *settings.Accessor) settings.Reader[Windows] {
-	return func(ctx context.Context) (Windows, error) {
+func windowsFrom(acc *settings.Accessor) settings.Reader[windows] {
+	return func(ctx context.Context) (windows, error) {
 		var failed error
 		read := func(s config.Setting) time.Duration {
 			d, err := acc.Duration(ctx, s)
@@ -333,22 +368,20 @@ func WindowsFrom(acc *settings.Accessor) settings.Reader[Windows] {
 			}
 			return d
 		}
-		w := Windows{
-			ResumeWindow: read(resumeWindowSetting),
-			Hold:         read(holdSetting),
-			StallAfter:   read(stallAfterSetting),
+		w := windows{
+			resume:     read(resumeWindowSetting),
+			hold:       read(holdSetting),
+			stallAfter: read(stallAfterSetting),
 		}
 		return w, failed
 	}
 }
 
-// LimitsFrom reads the intake settings in force through acc at each
-// call, so a raised cap reaches the next create. allowlist is the
-// environment's format bound, which no setting changes. The first
-// failed read fails the call naming its key, and no limit falls back to
-// a default.
-func LimitsFrom(acc *settings.Accessor, allowlist []string) settings.Reader[Limits] {
-	return func(ctx context.Context) (Limits, error) {
+// limitsFrom reads the intake limits in force through acc at each call.
+// The first failed read fails the call naming its key, and no limit
+// falls back to a default.
+func limitsFrom(acc *settings.Accessor, allowlist []string) settings.Reader[limits] {
+	return func(ctx context.Context) (limits, error) {
 		var failed error
 		count := func(s config.Setting) int {
 			n, err := acc.Int(ctx, s)
@@ -357,8 +390,8 @@ func LimitsFrom(acc *settings.Accessor, allowlist []string) settings.Reader[Limi
 			}
 			return n
 		}
-		lim := Limits{
-			Policy: gate.Policy{
+		lim := limits{
+			policy: gate.Policy{
 				MaxAlbumBytes:    int64(count(maxAlbumBytesSetting)),
 				MaxFiles:         count(maxFilesSetting),
 				MaxPathDepth:     count(maxPathDepthSetting),
@@ -368,17 +401,17 @@ func LimitsFrom(acc *settings.Accessor, allowlist []string) settings.Reader[Limi
 				MinBitsPerSample: count(minBitsPerSampleSetting),
 				Allowlist:        allowlist,
 			},
-			SessionsPerMember: count(sessionsPerMemberSetting),
-			GroupQuotaBytes:   int64(count(groupQuotaBytesSetting)),
-			FreeSpaceFloor:    int64(count(freeSpaceFloorSetting)),
+			sessionsPerMember: count(sessionsPerMemberSetting),
+			groupQuotaBytes:   int64(count(groupQuotaBytesSetting)),
+			freeSpaceFloor:    int64(count(freeSpaceFloorSetting)),
 		}
 		return lim, failed
 	}
 }
 
-// FreeSpaceFloor reads DUBPLATE_INTAKE_FREE_SPACE_FLOOR in force through
+// freeSpaceFloor reads DUBPLATE_INTAKE_FREE_SPACE_FLOOR in force through
 // acc at each call.
-func FreeSpaceFloor(acc *settings.Accessor) settings.Reader[int64] {
+func freeSpaceFloor(acc *settings.Accessor) settings.Reader[int64] {
 	return func(ctx context.Context) (int64, error) {
 		n, err := acc.Int(ctx, freeSpaceFloorSetting)
 		return int64(n), err
@@ -416,17 +449,4 @@ func ValidateStaging(cfg *config.Config) error {
 func contains(dir, path string) bool {
 	rel, err := filepath.Rel(dir, path)
 	return err == nil && filepath.IsLocal(rel)
-}
-
-// SweepInterval reads DUBPLATE_INTAKE_SWEEP_INTERVAL in force through
-// acc. The sweep reads it once at start, so a change waits for a
-// restart.
-func SweepInterval(ctx context.Context, acc *settings.Accessor) (time.Duration, error) {
-	return acc.Duration(ctx, sweepIntervalSetting)
-}
-
-// CheckWorkerCount reads DUBPLATE_INTAKE_CHECK_WORKERS in force through acc.
-// The worker pool is sized once at start.
-func CheckWorkerCount(ctx context.Context, acc *settings.Accessor) (int, error) {
-	return acc.Int(ctx, checkWorkersSetting)
 }

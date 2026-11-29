@@ -148,7 +148,6 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 		Prefix:    prefix.String(),
 		PublicURL: authConfig.PublicOrigin,
 		Verify:    tusVerifier(adminConfig),
-		Floor:     intake.FreeSpaceFloor(acc),
 		TusLog:    os.Stderr,
 	})
 	if err != nil {
@@ -295,21 +294,14 @@ func apiVerifier(cfg auth.VerifyConfig) opshttp.Verifier {
 // sent through send to the live admins roster lists.
 func newIntake(ctx context.Context, h *store.Handle, cfg *config.Config, acc *settings.Accessor, allowlist []string,
 	roster *member.Roster, send func(ctx context.Context, to, subject, body string) error, logger *slog.Logger) (*intake.Intake, error) {
-	interval, err := intake.SweepInterval(ctx, acc)
-	if err != nil {
-		return nil, err
-	}
-	workers, err := intake.CheckWorkerCount(ctx, acc)
+	intakeSettings, err := intake.SettingsFrom(ctx, acc, allowlist)
 	if err != nil {
 		return nil, err
 	}
 	return intake.New(intake.Config{
 		Store: h, Log: logger, Staging: cfg.WallValue(intake.StagingKey), Now: time.Now,
 		EarliestAdmin: member.EarliestAdmin,
-		Limits:        intake.LimitsFrom(acc, allowlist),
-		Windows:       intake.WindowsFrom(acc),
-		SweepInterval: interval,
-		CheckWorkers:  workers,
+		Settings:      intakeSettings,
 		Admins:        liveAdminAddresses(roster),
 		Send:          send,
 	})

@@ -15,9 +15,9 @@ import (
 // stallMailWait bounds the stall mail: the address read and every send.
 const stallMailWait = 30 * time.Second
 
-// sweepEvery runs the sweep each SweepInterval until ctx ends.
+// sweepEvery runs the sweep each sweep interval until ctx ends.
 func (in *Intake) sweepEvery(ctx context.Context) {
-	ticker := time.NewTicker(in.cfg.SweepInterval)
+	ticker := time.NewTicker(in.cfg.Settings.sweepInterval)
 	defer ticker.Stop()
 	for {
 		select {
@@ -38,7 +38,7 @@ func (in *Intake) sweepEvery(ctx context.Context) {
 // commits. Each step's failure is logged and the next step runs.
 func (in *Intake) sweep(ctx context.Context) {
 	log := in.cfg.Log
-	w, err := in.cfg.Windows(ctx)
+	w, err := in.cfg.Settings.windows(ctx)
 	if err != nil {
 		log.Error("intake: sweep could not read its windows", "error", err)
 		return
@@ -46,22 +46,22 @@ func (in *Intake) sweep(ctx context.Context) {
 	if _, err := in.receiveComplete(ctx); err != nil {
 		log.Error("intake: sweep receipt", "error", err)
 	}
-	if err := in.expireIdle(ctx, w.ResumeWindow); err != nil {
+	if err := in.expireIdle(ctx, w.resume); err != nil {
 		log.Error("intake: sweep idle expiry", "error", err)
 	}
-	if err := in.expireHeld(ctx, w.Hold); err != nil {
+	if err := in.expireHeld(ctx, w.hold); err != nil {
 		log.Error("intake: sweep hold expiry", "error", err)
 	}
-	if _, err := in.clean(ctx, w.ResumeWindow); err != nil {
+	if _, err := in.clean(ctx, w.resume); err != nil {
 		log.Error("intake: sweep cleanup", "error", err)
 	}
 	in.subs.poke()
-	stalled, err := in.markStalled(ctx, w.StallAfter)
+	stalled, err := in.markStalled(ctx, w.stallAfter)
 	if err != nil {
 		log.Error("intake: sweep stall", "error", err)
 	}
 	if len(stalled) > 0 {
-		in.mailStalled(ctx, stalled, w.StallAfter)
+		in.mailStalled(ctx, stalled, w.stallAfter)
 	}
 }
 

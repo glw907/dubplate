@@ -23,7 +23,7 @@ import (
 // counts. A store read that fails refuses the start; an item it cannot
 // act on is logged and left for the sweep.
 func (in *Intake) startup(ctx context.Context) error {
-	w, err := in.cfg.Windows(ctx)
+	w, err := in.cfg.Settings.windows(ctx)
 	if err != nil {
 		return fmt.Errorf("read intake windows: %w", err)
 	}
@@ -31,7 +31,7 @@ func (in *Intake) startup(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	removed, err := in.clean(ctx, w.ResumeWindow)
+	removed, err := in.clean(ctx, w.resume)
 	if err != nil {
 		in.cfg.Log.Error("intake: startup cleanup", "error", err)
 	}

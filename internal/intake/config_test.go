@@ -125,36 +125,40 @@ func TestReadersReadStoredValues(t *testing.T) {
 		seedSettingRow(t, h, key, value)
 	}
 
-	lim, err := LimitsFrom(acc, []string{"flac"})(t.Context())
+	s, err := SettingsFrom(t.Context(), acc, []string{"flac"})
 	if err != nil {
-		t.Fatalf("LimitsFrom: %v", err)
+		t.Fatalf("SettingsFrom: %v", err)
 	}
-	if p := lim.Policy; p.MaxAlbumBytes != 200000000 || p.MaxFiles != 11 || p.MaxPathDepth != 12 ||
+	lim, err := s.limits(t.Context())
+	if err != nil {
+		t.Fatalf("limits: %v", err)
+	}
+	if p := lim.policy; p.MaxAlbumBytes != 200000000 || p.MaxFiles != 11 || p.MaxPathDepth != 12 ||
 		p.MaxTagBytes != 5000 || p.MaxPictureBytes != 70000 || p.MinSampleRate != 48000 ||
 		p.MinBitsPerSample != 24 || !slices.Equal(p.Allowlist, []string{"flac"}) {
-		t.Errorf("LimitsFrom policy = %+v, want the seeded values and the allowlist", p)
+		t.Errorf("limits policy = %+v, want the seeded values and the allowlist", p)
 	}
-	if lim.SessionsPerMember != 4 || lim.GroupQuotaBytes != 9000000000 || lim.FreeSpaceFloor != 2000000000 {
-		t.Errorf("LimitsFrom = {sessions %d, quota %d, floor %d}, want {4, 9000000000, 2000000000}",
-			lim.SessionsPerMember, lim.GroupQuotaBytes, lim.FreeSpaceFloor)
+	if lim.sessionsPerMember != 4 || lim.groupQuotaBytes != 9000000000 || lim.freeSpaceFloor != 2000000000 {
+		t.Errorf("limits = {sessions %d, quota %d, floor %d}, want {4, 9000000000, 2000000000}",
+			lim.sessionsPerMember, lim.groupQuotaBytes, lim.freeSpaceFloor)
 	}
 
-	w, err := WindowsFrom(acc)(t.Context())
+	w, err := s.windows(t.Context())
 	if err != nil {
-		t.Fatalf("WindowsFrom: %v", err)
+		t.Fatalf("windows: %v", err)
 	}
-	if w.ResumeWindow != 48*time.Hour || w.Hold != 72*time.Hour || w.StallAfter != 20*time.Minute {
-		t.Errorf("WindowsFrom = %+v, want {48h, 72h, 20m}", w)
+	if w.resume != 48*time.Hour || w.hold != 72*time.Hour || w.stallAfter != 20*time.Minute {
+		t.Errorf("windows = %+v, want {48h, 72h, 20m}", w)
 	}
 
-	if floor, err := FreeSpaceFloor(acc)(t.Context()); err != nil || floor != 2000000000 {
-		t.Errorf("FreeSpaceFloor = %d, %v, want 2000000000", floor, err)
+	if floor, err := s.floor(t.Context()); err != nil || floor != 2000000000 {
+		t.Errorf("floor = %d, %v, want 2000000000", floor, err)
 	}
-	if interval, err := SweepInterval(t.Context(), acc); err != nil || interval != 2*time.Minute {
-		t.Errorf("SweepInterval = %v, %v, want 2m0s", interval, err)
+	if s.sweepInterval != 2*time.Minute {
+		t.Errorf("sweep interval = %v, want 2m0s", s.sweepInterval)
 	}
-	if workers, err := CheckWorkerCount(t.Context(), acc); err != nil || workers != 3 {
-		t.Errorf("CheckWorkerCount = %d, %v, want 3", workers, err)
+	if s.checkWorkers != 3 {
+		t.Errorf("check workers = %d, want 3", s.checkWorkers)
 	}
 }
 
@@ -171,23 +175,23 @@ func TestReadersNameTheRefusedKey(t *testing.T) {
 		want  string
 	}{
 		{"limits", "DUBPLATE_INTAKE_MAX_FILES", "many", func(acc *settings.Accessor) error {
-			_, err := LimitsFrom(acc, nil)(t.Context())
+			_, err := limitsFrom(acc, nil)(t.Context())
 			return err
 		}, `DUBPLATE_INTAKE_MAX_FILES: stored env_seed value refused: DUBPLATE_INTAKE_MAX_FILES: invalid value "many", want an integer count from 1 to 2000, for example 500`},
 		{"windows", "DUBPLATE_INTAKE_HOLD", "soon", func(acc *settings.Accessor) error {
-			_, err := WindowsFrom(acc)(t.Context())
+			_, err := windowsFrom(acc)(t.Context())
 			return err
 		}, `DUBPLATE_INTAKE_HOLD: stored env_seed value refused: DUBPLATE_INTAKE_HOLD: invalid value "soon", want a Go duration string from 24h to 720h, for example 168h`},
 		{"free space floor", "DUBPLATE_INTAKE_FREE_SPACE_FLOOR", "lots", func(acc *settings.Accessor) error {
-			_, err := FreeSpaceFloor(acc)(t.Context())
+			_, err := freeSpaceFloor(acc)(t.Context())
 			return err
 		}, `DUBPLATE_INTAKE_FREE_SPACE_FLOOR: stored env_seed value refused: DUBPLATE_INTAKE_FREE_SPACE_FLOOR: invalid value "lots", want an integer byte count from 1073741824 to 1099511627776, for example 5368709120`},
 		{"sweep interval", "DUBPLATE_INTAKE_SWEEP_INTERVAL", "often", func(acc *settings.Accessor) error {
-			_, err := SweepInterval(t.Context(), acc)
+			_, err := SettingsFrom(t.Context(), acc, nil)
 			return err
 		}, `DUBPLATE_INTAKE_SWEEP_INTERVAL: stored env_seed value refused: DUBPLATE_INTAKE_SWEEP_INTERVAL: invalid value "often", want a Go duration string from 1m to 1h, for example 10m`},
 		{"check workers", "DUBPLATE_INTAKE_CHECK_WORKERS", "several", func(acc *settings.Accessor) error {
-			_, err := CheckWorkerCount(t.Context(), acc)
+			_, err := SettingsFrom(t.Context(), acc, nil)
 			return err
 		}, `DUBPLATE_INTAKE_CHECK_WORKERS: stored env_seed value refused: DUBPLATE_INTAKE_CHECK_WORKERS: invalid value "several", want an integer count from 1 to 8, for example 1`},
 	}

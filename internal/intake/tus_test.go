@@ -115,11 +115,11 @@ func newTusFixture(t *testing.T) *tusFixture {
 	faults := &tusFaults{free: plentyFree, floor: 1 << 30}
 	s.freeBytes = faults.freeBytes
 	s.sync = faults.syncPath
+	f.in.cfg.Settings.floor = faults.readFloor
 	mount, err := f.in.TusMount(TusConfig{
 		Prefix:    tusPrefix,
 		PublicURL: tusPublicURL,
 		Verify:    testVerifier,
-		Floor:     faults.readFloor,
 		TusLog:    io.Discard,
 	})
 	if err != nil {
@@ -443,8 +443,7 @@ func TestTusMountRefusesAPublicURLWithoutSchemeAndHost(t *testing.T) {
 	f := newIntakeFixture(t)
 	for _, publicURL := range []string{"//localhost:8080", "music.example", "", "https://"} {
 		_, err := f.in.TusMount(TusConfig{
-			Prefix: tusPrefix, PublicURL: publicURL, Verify: testVerifier,
-			Floor: func(context.Context) (int64, error) { return 0, nil }, TusLog: io.Discard,
+			Prefix: tusPrefix, PublicURL: publicURL, Verify: testVerifier, TusLog: io.Discard,
 		})
 		if err == nil {
 			t.Errorf("TusMount(%q) built a mount, want a refusal", publicURL)

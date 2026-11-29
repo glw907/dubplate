@@ -42,7 +42,7 @@ func (c *testClock) advance(d time.Duration) {
 }
 
 // testWindows are the sweep windows every fixture runs under.
-var testWindows = Windows{ResumeWindow: 7 * 24 * time.Hour, Hold: 7 * 24 * time.Hour, StallAfter: 30 * time.Minute}
+var testWindows = windows{resume: 7 * 24 * time.Hour, hold: 7 * 24 * time.Hour, stallAfter: 30 * time.Minute}
 
 // sentMail is one stall mail the fake sent.
 type sentMail struct {
@@ -109,9 +109,12 @@ func reopenIntake(t *testing.T, h *store.Handle, staging string, clock *testCloc
 	in, err := New(Config{
 		Store: h, Log: slog.New(slog.DiscardHandler), Staging: staging, Now: clock.Now,
 		EarliestAdmin: testEarliestAdmin,
-		Limits:        func(context.Context) (Limits, error) { return testServiceLimits(), nil },
-		Windows:       func(context.Context) (Windows, error) { return testWindows, nil },
-		SweepInterval: time.Hour, CheckWorkers: 1,
+		Settings: Settings{
+			limits:        func(context.Context) (limits, error) { return testLimits(), nil },
+			windows:       func(context.Context) (windows, error) { return testWindows, nil },
+			floor:         func(context.Context) (int64, error) { return 0, nil },
+			sweepInterval: time.Hour, checkWorkers: 1,
+		},
 		Admins: mail.addresses, Send: mail.send,
 	})
 	if err != nil {

@@ -382,7 +382,7 @@ func TestCheckRejectsAnArchiveItCannotOpen(t *testing.T) {
 // checking submissions bring each to exactly one verdict.
 func TestWorkersCheckEveryQueuedSubmission(t *testing.T) {
 	f := newIntakeFixture(t)
-	f.in.cfg.CheckWorkers = 4
+	f.in.cfg.Settings.checkWorkers = 4
 	m := member(t, f.h)
 	var ids [][]byte
 	for range 6 {

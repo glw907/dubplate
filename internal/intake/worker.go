@@ -28,7 +28,7 @@ func (in *Intake) work(ctx context.Context) {
 	var mu sync.Mutex
 	held := make(map[string]bool)
 	var workers sync.WaitGroup
-	for range in.cfg.CheckWorkers {
+	for range in.cfg.Settings.checkWorkers {
 		workers.Go(func() {
 			for id := range jobs {
 				in.check(ctx, id)
@@ -172,15 +172,15 @@ func (in *Intake) judge(ctx context.Context, id []byte) (verdict, error) {
 	if err != nil {
 		return verdict{}, err
 	}
-	lim, err := in.cfg.Limits(ctx)
+	lim, err := in.cfg.Settings.limits(ctx)
 	if err != nil {
 		return verdict{}, fmt.Errorf("read intake limits: %w", err)
 	}
-	lim.Policy.Allowlist = narrow(sub.allowlist, lim.Policy.Allowlist)
+	lim.policy.Allowlist = narrow(sub.allowlist, lim.policy.Allowlist)
 	if sub.container == gate.ContainerZip {
 		return in.judgeZIP(ctx, sub, lim)
 	}
-	return in.judgeFiles(ctx, sub, lim.Policy)
+	return in.judgeFiles(ctx, sub, lim.policy)
 }
 
 // readChecking reads submission id and its files, in path order, while
@@ -232,9 +232,9 @@ func (in *Intake) judgeFiles(ctx context.Context, sub checked, p gate.Policy) (v
 // extracts it under names the server mints, and checks each audio
 // member. A reservation the space limits refuse rejects the submission
 // in its own write, which judgeZIP reports as errWrongState.
-func (in *Intake) judgeZIP(ctx context.Context, sub checked, lim Limits) (verdict, error) {
+func (in *Intake) judgeZIP(ctx context.Context, sub checked, lim limits) (verdict, error) {
 	archive := sub.files[0].id
-	walk, err := gate.WalkZIP(in.root, uploadName(archive), lim.Policy, sub.unit == gate.UnitTrack)
+	walk, err := gate.WalkZIP(in.root, uploadName(archive), lim.policy, sub.unit == gate.UnitTrack)
 	if err != nil {
 		return zipFault(archive, err)
 	}
@@ -247,7 +247,7 @@ func (in *Intake) judgeZIP(ctx context.Context, sub checked, lim Limits) (verdic
 		return zipFault(archive, &gate.ZIPRefusal{Reason: reject.Of(reject.UnsafePath), Path: sub.files[0].path})
 	}
 
-	refused, err := in.subs.reserveExtracted(ctx, sub.id, walk.Total, lim.limits())
+	refused, err := in.subs.reserveExtracted(ctx, sub.id, walk.Total, lim)
 	switch {
 	case err != nil:
 		return verdict{}, err
@@ -274,7 +274,7 @@ func (in *Intake) judgeZIP(ctx context.Context, sub checked, lim Limits) (verdic
 		member := memberVerdict{id: ids[i], path: m.Path, size: m.Size}
 		if gate.IsAudio(string(m.Path)) {
 			res, err := gate.CheckFile(ctx, gate.StagedFile{Root: in.root, Name: path.Join(dir, names[i]), Path: string(m.Path)},
-				lim.Policy, sub.unit)
+				lim.policy, sub.unit)
 			if err != nil {
 				return verdict{}, err
 			}

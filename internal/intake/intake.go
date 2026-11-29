@@ -12,7 +12,6 @@ import (
 
 	"github.com/glw907/dubplate/internal/fsys"
 	"github.com/glw907/dubplate/internal/identity"
-	"github.com/glw907/dubplate/internal/settings"
 	"github.com/glw907/dubplate/internal/store"
 	"github.com/tus/tusd/v2/pkg/memorylocker"
 )
@@ -32,16 +31,8 @@ type Config struct {
 	// creates, and reports false when no live admin exists. It must not be
 	// nil. The binary passes the roster's; intake does not import auth.
 	EarliestAdmin func(context.Context, *store.Tx) (identity.UserID, bool, error)
-	// Limits reads the intake limits in force. It runs before each
-	// create and each check, so a changed setting reaches the next one.
-	Limits settings.Reader[Limits]
-	// Windows reads the sweep's windows in force, once per sweep.
-	Windows settings.Reader[Windows]
-	// SweepInterval is how often the sweep runs, and CheckWorkers how
-	// many submissions are checked at once. [Intake.Start] reads both
-	// once.
-	SweepInterval time.Duration
-	CheckWorkers  int
+	// Settings are the intake settings in force, from [SettingsFrom].
+	Settings Settings
 	// Admins reads the addresses of the live admins a stall mail goes
 	// to, at each mail, so an admin removed meanwhile hears nothing.
 	Admins func(ctx context.Context) ([]string, error)
@@ -49,15 +40,15 @@ type Config struct {
 	Send func(ctx context.Context, to, subject, body string) error
 }
 
-// Windows are the sweep's windows.
-type Windows struct {
-	// ResumeWindow is how long an upload may sit idle before it
-	// expires. A tus upload no row names waits as long before it goes.
-	ResumeWindow time.Duration
-	// Hold is how long a check that could not run waits for a retry.
-	Hold time.Duration
-	// StallAfter is how long a check may run before the admins hear.
-	StallAfter time.Duration
+// windows are the sweep's windows.
+type windows struct {
+	// resume is how long an upload may sit idle before it expires. A
+	// tus upload no row names waits as long before it goes.
+	resume time.Duration
+	// hold is how long a check that could not run waits for a retry.
+	hold time.Duration
+	// stallAfter is how long a check may run before the admins hear.
+	stallAfter time.Duration
 }
 
 // An Intake is the server's one intake. The tus mount, the [Service], the
@@ -92,14 +83,14 @@ func New(cfg Config) (*Intake, error) {
 
 // Service returns the member-facing submission operations.
 func (in *Intake) Service() *Service {
-	return &Service{subs: in.subs, limits: in.cfg.Limits}
+	return &Service{subs: in.subs, limits: in.cfg.Settings.limits}
 }
 
 // TusMount returns the handler for the shell's subtree tus, which takes
 // uploads into staging's tus directory for the submissions the store
 // holds. The shell hands it the full path, prefix included.
 func (in *Intake) TusMount(cfg TusConfig) (http.Handler, error) {
-	return newTusMount(in.subs, in.locker, cfg)
+	return newTusMount(in.subs, in.locker, in.cfg.Settings.floor, cfg)
 }
 
 // Start takes the intake lease, runs the startup pass under it, and
