@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 
 	"github.com/glw907/dubplate/internal/id"
@@ -184,7 +183,7 @@ func (h *Handle) TakeKindLease(kind string) (*KindLease, error) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, leaseBusyError(path)
+			return nil, holdersError("lease", path, ErrLeaseBusy)
 		}
 		return nil, fmt.Errorf("lock kind lease %s: %w", path, err)
 	}
@@ -222,20 +221,4 @@ func (l *KindLease) DupFiles() ([]*os.File, error) {
 		return nil, errors.Join(err, kind.Close())
 	}
 	return []*os.File{kind, store}, nil
-}
-
-// leaseBusyError builds the refusal for a kind lease held at path. It
-// says "acquired by" because /proc/locks records the process that took
-// the lock, which may have exited while a child that inherited it
-// holds it still.
-func leaseBusyError(path string) error {
-	pids := lockHolders(path)
-	if len(pids) == 0 {
-		return fmt.Errorf("lease %s: held by another process: %w", path, ErrLeaseBusy)
-	}
-	noun := "pid"
-	if len(pids) > 1 {
-		noun = "pids"
-	}
-	return fmt.Errorf("lease %s: acquired by %s %s: %w", path, noun, strings.Join(pids, ", "), ErrLeaseBusy)
 }

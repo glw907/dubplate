@@ -34,7 +34,13 @@ func TestReportRow(t *testing.T) {
 		{
 			name:       "busy naming holder pids",
 			report:     Report{State: StateBusy, Holders: []string{"123", "456"}},
-			wantStatus: "busy: held by pid 123, 456",
+			wantStatus: "busy: acquired by pids 123, 456",
+			wantFailed: true,
+		},
+		{
+			name:       "busy naming one holder pid",
+			report:     Report{State: StateBusy, Holders: []string{"123"}},
+			wantStatus: "busy: acquired by pid 123",
 			wantFailed: true,
 		},
 		{

@@ -161,7 +161,7 @@ func TestInspect_EveryOtherState(t *testing.T) {
 				takeRawExclusive(t, buildStore(t, stateDir, binaryHead).lockPath)
 			},
 			wantState:  StateBusy,
-			wantReason: "held by",
+			wantReason: "store.lock: ",
 		},
 		{
 			name: "not a store",

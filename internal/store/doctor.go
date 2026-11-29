@@ -57,7 +57,7 @@ func (r Report) Row() doctor.Row {
 	case StateRestoreInProgress:
 		status = "restore in progress: " + r.Reason
 	case StateBusy:
-		status = "busy: " + holders(r.Holders)
+		status = "busy: " + holdersPhrase(r.Holders)
 	case StateNotAStore:
 		status = "not a store: " + r.Reason
 	case StateRefused:
@@ -90,14 +90,4 @@ func (s State) Vouches() bool {
 		return true
 	}
 	return false
-}
-
-// holders renders a busy store's holder pids, or "held by another
-// process" when [Report.Holders] names none because /proc/locks could
-// not identify them.
-func holders(pids []string) string {
-	if len(pids) == 0 {
-		return "held by another process"
-	}
-	return "held by pid " + strings.Join(pids, ", ")
 }

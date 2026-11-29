@@ -493,7 +493,7 @@ func TestOpenRestore_LockHeld(t *testing.T) {
 				_ = res.s.Close()
 				t.Fatal("OpenRestore with the lock held: got a session, want a refusal")
 			}
-			if !errors.Is(res.err, ErrLockBusy) || !strings.Contains(res.err.Error(), "lock "+l.lockPath+": held by ") {
+			if msg := res.err.Error(); !errors.Is(res.err, ErrLockBusy) || !strings.Contains(msg, "lock "+l.lockPath+": acquired by pid") && !strings.Contains(msg, "lock "+l.lockPath+": held by another process") {
 				t.Errorf("OpenRestore = %v, want the lock named as held", res.err)
 			}
 			if hashFile(t, l.dbPath) != hash || fileMode(t, l.dbPath) != mode {
