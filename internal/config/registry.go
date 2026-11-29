@@ -39,6 +39,9 @@ type Registry struct {
 
 	// claims maps every declared key to the family that declares it.
 	claims map[string]string
+
+	// settingIndex maps each setting key to its index in settings.
+	settingIndex map[string]int
 }
 
 // NewRegistry returns a Registry seeded with this package's own
@@ -54,8 +57,9 @@ type Registry struct {
 // panics in neither.
 func NewRegistry() *Registry {
 	r := &Registry{
-		claims:     make(map[string]string),
-		superseded: make(map[string]string),
+		claims:       make(map[string]string),
+		superseded:   make(map[string]string),
+		settingIndex: make(map[string]int),
 	}
 	for _, row := range ownedWall {
 		r.AddWallRow(row)
@@ -355,6 +359,7 @@ func (r *Registry) AddSetting(s Setting) {
 	if err := s.validate(s.Default); err != nil {
 		panic(fmt.Sprintf("%s: invalid default %q: %v", s.Key, s.Default, err))
 	}
+	r.settingIndex[s.Key] = len(r.settings)
 	r.settings = append(r.settings, s)
 }
 
@@ -367,10 +372,10 @@ func (r *Registry) Settings() []Setting {
 // Setting returns the registered setting named key, carrying its
 // validator, and reports whether key names one.
 func (r *Registry) Setting(key string) (Setting, bool) {
-	if family, _ := r.familyOf(key); family != familySettings {
+	i, ok := r.settingIndex[key]
+	if !ok {
 		return Setting{}, false
 	}
-	i := slices.IndexFunc(r.settings, func(s Setting) bool { return s.Key == key })
 	return r.settings[i], true
 }
 

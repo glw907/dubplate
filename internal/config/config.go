@@ -212,7 +212,7 @@ func Load(environ []string, reg *Registry) (*Config, error) {
 
 	// A registry with no source leaves the selector unrequired.
 	if len(reg.identitySources) > 0 {
-		cfg.IdentitySource, cfg.sourceValues = w.resolveIdentitySource(reg.identitySources, environ)
+		cfg.IdentitySource, cfg.sourceValues = w.resolveIdentitySource(reg.identitySources)
 	}
 
 	w.rejectNamespace(reg)

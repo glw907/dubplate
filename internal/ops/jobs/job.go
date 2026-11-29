@@ -70,7 +70,7 @@ func (r *Runner) insert(ctx context.Context, actor identity.Actor, kind string, 
 	ctx, cancel := writeContext(ctx)
 	defer cancel()
 	at := r.now().UnixMicro()
-	err := r.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+	return r.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO jobs (id, kind, at, state, owner_instance, actor, updated_at)
 VALUES (?, ?, ?, 'queued', ?, ?, ?)`, j.id, kind, at, r.lease.Instance(), actor.String(), at); err != nil {
 			return fmt.Errorf("insert job: %w", err)
@@ -84,7 +84,6 @@ WHERE state IN ('succeeded', 'failed', 'canceled', 'interrupted')
 		}
 		return nil
 	})
-	return err
 }
 
 // run moves j from queued to running, runs its body, and records how

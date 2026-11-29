@@ -172,7 +172,7 @@ func (w *wall) rejectNamespace(reg *Registry) {
 // validation hook, recording every failure on w. It returns the
 // selected source's name and its resolved values, both zero when the
 // selector is unset or names no declared source.
-func (w *wall) resolveIdentitySource(sources []IdentitySource, environ []string) (string, map[string]string) {
+func (w *wall) resolveIdentitySource(sources []IdentitySource) (string, map[string]string) {
 	selector := sources[0].Selector
 	name := w.require(selector)
 	if name == "" {
@@ -202,7 +202,7 @@ func (w *wall) resolveIdentitySource(sources []IdentitySource, environ []string)
 		}
 	}
 	if src.Validate != nil {
-		if err := src.Validate(values, environ); err != nil {
+		if err := src.Validate(values, w.environ); err != nil {
 			w.errs = append(w.errs, err)
 		}
 	}
