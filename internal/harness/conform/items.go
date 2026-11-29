@@ -58,11 +58,23 @@ func projectItemFields(raw map[string]any) matcher.ItemFields {
 	}
 }
 
-// stringField returns raw[key] as a string, or "" when key is absent
-// or holds a non-string value.
+// stringField, intField and floatField read raw[key] through the
+// component replay's readers, discarding the wrong-type error those
+// return, so a field this projection cannot read as its declared type
+// yields the type's zero value.
 func stringField(raw map[string]any, key string) string {
-	s, _ := raw[key].(string)
+	s, _ := stringAny(raw, key)
 	return s
+}
+
+func intField(raw map[string]any, key string) int {
+	n, _ := intAny(raw, key)
+	return n
+}
+
+func floatField(raw map[string]any, key string) float64 {
+	f, _ := floatAny(raw, key)
+	return f
 }
 
 // boolField returns raw[key] as a bool, or false when key is absent or
@@ -72,36 +84,10 @@ func stringField(raw map[string]any, key string) string {
 // It accepts a JSON bool only. beets stores comp as a types.Boolean
 // integer flag, so a case carrying "comp": 1 would project false here
 // and True in the shim; every committed case that carries comp carries
-// it as JSON true, so nothing moves today, and this is the same shape
-// intField's own doc comment records for the float64 arrival.
+// it as JSON true, so nothing moves today. intField has the matching
+// shape for a number: encoding/json decodes one into map[string]any as
+// float64, and intAny accepts that arrival.
 func boolField(raw map[string]any, key string) bool {
 	b, _ := raw[key].(bool)
 	return b
-}
-
-// intField returns raw[key] as an int, or 0 when key is absent or
-// holds neither an int nor a float64 (encoding/json decodes a JSON
-// number into map[string]any as float64).
-func intField(raw map[string]any, key string) int {
-	switch v := raw[key].(type) {
-	case int:
-		return v
-	case float64:
-		return int(v)
-	default:
-		return 0
-	}
-}
-
-// floatField returns raw[key] as a float64, or 0 when key is absent or
-// holds neither a float64 nor an int.
-func floatField(raw map[string]any, key string) float64 {
-	switch v := raw[key].(type) {
-	case float64:
-		return v
-	case int:
-		return float64(v)
-	default:
-		return 0
-	}
 }
