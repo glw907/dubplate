@@ -35,9 +35,9 @@ type report struct {
 	// absent says why the root was not walked, and is "" when it was.
 	absent string
 
-	noUsers  bool
-	unfiled  []string
-	unlisted []string
+	noUsers        bool
+	missingFiles   []string
+	untrackedFiles []string
 
 	// walkErrs names each subtree the walk could not read.
 	walkErrs []string
@@ -77,7 +77,7 @@ func reconcile(ctx context.Context, h *store.Handle, root string) (*report, erro
 		r.root = resolved
 	}
 	if r.absent != "" {
-		r.unfiled = slices.Sorted(maps.Keys(tracks))
+		r.missingFiles = slices.Sorted(maps.Keys(tracks))
 		return r, nil
 	}
 
@@ -87,16 +87,16 @@ func reconcile(ctx context.Context, h *store.Handle, root string) (*report, erro
 	}
 	for p := range tracks {
 		if _, ok := files[p]; !ok {
-			r.unfiled = append(r.unfiled, p)
+			r.missingFiles = append(r.missingFiles, p)
 		}
 	}
 	for p := range files {
 		if _, ok := tracks[p]; !ok {
-			r.unlisted = append(r.unlisted, p)
+			r.untrackedFiles = append(r.untrackedFiles, p)
 		}
 	}
-	slices.Sort(r.unfiled)
-	slices.Sort(r.unlisted)
+	slices.Sort(r.missingFiles)
+	slices.Sort(r.untrackedFiles)
 	return r, nil
 }
 
@@ -180,8 +180,8 @@ func (r *report) walk(ctx context.Context) (map[string]struct{}, error) {
 func (r *report) render(limit int) []byte {
 	var b bytes.Buffer
 	r.head(&b)
-	writeSection(&b, "tracks without a file:", r.unfiled, limit)
-	writeSection(&b, "files without a track:", r.unlisted, limit)
+	writeSection(&b, "tracks without a file:", r.missingFiles, limit)
+	writeSection(&b, "files without a track:", r.untrackedFiles, limit)
 	return b.Bytes()
 }
 
@@ -191,7 +191,7 @@ func (r *report) head(b *bytes.Buffer) {
 	} else {
 		b.WriteString("library root: " + quotePath(r.root) + "\n")
 	}
-	fmt.Fprintf(b, "tracks without a file: %d\nfiles without a track: %d\n", len(r.unfiled), len(r.unlisted))
+	fmt.Fprintf(b, "tracks without a file: %d\nfiles without a track: %d\n", len(r.missingFiles), len(r.untrackedFiles))
 	if r.noUsers {
 		b.WriteString("the users table is empty: run member add ADDRESS --admin\n")
 	}

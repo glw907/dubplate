@@ -202,11 +202,11 @@ func TestReconcile(t *testing.T) {
 			if err != nil {
 				t.Fatalf("reconcile(): %v", err)
 			}
-			if !slices.Equal(rep.unfiled, tt.wantUnfiled) {
-				t.Errorf("tracks without a file %q, want %q", rep.unfiled, tt.wantUnfiled)
+			if !slices.Equal(rep.missingFiles, tt.wantUnfiled) {
+				t.Errorf("tracks without a file %q, want %q", rep.missingFiles, tt.wantUnfiled)
 			}
-			if !slices.Equal(rep.unlisted, tt.wantUnlisted) {
-				t.Errorf("files without a track %q, want %q", rep.unlisted, tt.wantUnlisted)
+			if !slices.Equal(rep.untrackedFiles, tt.wantUnlisted) {
+				t.Errorf("files without a track %q, want %q", rep.untrackedFiles, tt.wantUnlisted)
 			}
 			text := string(rep.render(math.MaxInt))
 			for _, want := range tt.wantText {
@@ -241,8 +241,8 @@ func TestReconcile_WalkError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reconcile(): %v", err)
 	}
-	if want := under("open/a.flac"); !slices.Equal(rep.unlisted, want) {
-		t.Errorf("files without a track %q, want %q", rep.unlisted, want)
+	if want := under("open/a.flac"); !slices.Equal(rep.untrackedFiles, want) {
+		t.Errorf("files without a track %q, want %q", rep.untrackedFiles, want)
 	}
 	want := "unreadable subtree " + shut + ": open " + shut + ": permission denied\n"
 	if text := string(rep.render(math.MaxInt)); !strings.Contains(text, want) {

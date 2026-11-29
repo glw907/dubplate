@@ -22,17 +22,17 @@ import (
 // The points in a restore at which stepHook runs, each after the step
 // it names.
 const (
-	stepOpened        = "open"      // the lock taken and the snapshot chosen
-	stepStaged        = "stage"     // the incoming store staged and verified
-	stepQuiesced      = "quiesce"   // the current store settled
-	stepRecorded      = "record"    // the restore-intent record written
-	stepSetAside      = "swap-out"  // the current store set aside
-	stepSwapped       = "swap"      // the incoming store in db/, every rename synced
-	stepReferenced    = "reference" // the backup reference rewritten
-	stepLibraryOwed   = "library"   // the record owing the library copy
-	stepCopied        = "copy"      // the library copied
-	stepReconcileOwed = "reconcile" // the record owing the report, or owing serve
-	stepReported      = "report"    // the report written
+	stepOpened        = "opened"         // the lock taken and the snapshot chosen
+	stepStaged        = "staged"         // the incoming store staged and verified
+	stepQuiesced      = "quiesced"       // the current store settled
+	stepRecorded      = "recorded"       // the restore-intent record written
+	stepSetAside      = "set-aside"      // the current store set aside
+	stepSwapped       = "swapped"        // the incoming store in db/, every rename synced
+	stepReferenced    = "referenced"     // the backup reference rewritten
+	stepLibraryOwed   = "library-owed"   // the record owing the library copy
+	stepCopied        = "copied"         // the library copied
+	stepReconcileOwed = "reconcile-owed" // the record owing the report, or owing serve
+	stepReported      = "reported"       // the report written
 )
 
 // stepHook runs after each step of a restore, given the step's name. It
@@ -99,9 +99,9 @@ type RestoreConfig struct {
 	Logger *slog.Logger
 }
 
-// check refuses a combination of sources and flags a restore cannot
+// validate refuses a combination of sources and flags a restore cannot
 // run.
-func (c RestoreConfig) check() error {
+func (c RestoreConfig) validate() error {
 	n := 0
 	for _, set := range []bool{c.Snapshot != "", c.FromFile != "", c.Resume} {
 		if set {
@@ -147,7 +147,7 @@ func (c RestoreConfig) check() error {
 // A canceled ctx stops the restore at the step it reached, and no
 // state is recorded after the cancel.
 func Restore(ctx context.Context, cfg RestoreConfig) (err error) {
-	if err := cfg.check(); err != nil {
+	if err := cfg.validate(); err != nil {
 		return err
 	}
 	var remote remotePath
