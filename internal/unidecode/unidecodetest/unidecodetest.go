@@ -1,4 +1,9 @@
 // Package unidecodetest loads the pinned Unidecode table for tests.
+//
+// A package whose tests load the table runs them with -count=1. The
+// cached wheel file sits outside the module, GOPATH, and GOROOT roots,
+// so Go's test cache does not track it, and a cached "ok" would survive
+// a missing or replaced wheel.
 package unidecodetest
 
 import (

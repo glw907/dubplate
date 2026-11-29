@@ -18,7 +18,7 @@ const maxWheelSize = 1 << 20 // 1 MiB
 
 // errWheelTooLarge reports that a wheel download or file exceeded
 // maxWheelSize.
-var errWheelTooLarge = errors.New("unidecode wheel exceeds maximum size")
+var errWheelTooLarge = errors.New("wheel exceeds maximum size")
 
 // FetchWheel downloads Unidecode 1.4.0's pinned wheel over client,
 // refusing a non-200 response and any body [ReadWheel] refuses. The
@@ -47,17 +47,27 @@ func FetchWheel(ctx context.Context, client *http.Client) ([]byte, error) {
 // before anything is hashed, and refuses bytes whose sha256 disagrees
 // with WheelSHA256.
 func ReadWheel(r io.Reader) ([]byte, error) {
-	wheel, err := io.ReadAll(io.LimitReader(r, maxWheelSize+1))
+	wheel, err := readCapped(r, maxWheelSize, errWheelTooLarge)
 	if err != nil {
-		return nil, fmt.Errorf("read wheel: %w", err)
+		return nil, err
 	}
-	if len(wheel) > maxWheelSize {
-		return nil, errWheelTooLarge
-	}
-	if err := checkWheel(wheel); err != nil {
+	if err := validateWheel(wheel); err != nil {
 		return nil, err
 	}
 	return wheel, nil
+}
+
+// readCapped reads r to EOF, or returns errTooLarge for a source longer
+// than limit bytes without buffering more than limit+1 of it.
+func readCapped(r io.Reader, limit int, errTooLarge error) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, int64(limit)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > limit {
+		return nil, errTooLarge
+	}
+	return data, nil
 }
 
 // WheelCachePath returns the workstation file the pinned wheel caches

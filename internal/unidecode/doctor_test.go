@@ -171,7 +171,7 @@ func TestRowStatus(t *testing.T) {
 				return dir
 			},
 			want: func(dir string) (string, string) {
-				return "invalid: " + filepath.Join(dir, "unidecode", "unidecode-1.4.0.tbl") + ": unidecode table exceeds maximum size", ": " + fix
+				return "invalid: " + filepath.Join(dir, "unidecode", "unidecode-1.4.0.tbl") + ": table exceeds maximum size", ": " + fix
 			},
 			wantFailed: true,
 		},

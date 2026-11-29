@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -57,12 +56,16 @@ const maxTableSize = 1 << 20 // 1 MiB
 
 // errTableTooLarge reports that an installed table exceeded
 // maxTableSize.
-var errTableTooLarge = errors.New("unidecode table exceeds maximum size")
+var errTableTooLarge = errors.New("table exceeds maximum size")
+
+func leafPath(stateDir string) string {
+	return filepath.Join(stateDir, leafName)
+}
 
 // tablePath returns the table file that [Install] writes and
 // [DoctorRows] reads, under stateDir's unidecode leaf.
 func tablePath(stateDir string) string {
-	return filepath.Join(stateDir, leafName, tableFileName)
+	return filepath.Join(leafPath(stateDir), tableFileName)
 }
 
 // checkInstalled reports whether stateDir's unidecode leaf is a
@@ -72,13 +75,13 @@ func tablePath(stateDir string) string {
 // errors.Is(err, fs.ErrNotExist). It never touches the network and
 // creates nothing.
 func checkInstalled(stateDir string) error {
-	leafPath := filepath.Join(stateDir, leafName)
-	leafInfo, err := os.Lstat(leafPath)
+	leaf := leafPath(stateDir)
+	leafInfo, err := os.Lstat(leaf)
 	if err != nil {
 		return err
 	}
 	if !leafInfo.IsDir() {
-		return fmt.Errorf("%s: not a directory", leafPath)
+		return fmt.Errorf("%s: not a directory", leaf)
 	}
 
 	// The type check reads the open descriptor, so it and the read meet
@@ -100,12 +103,9 @@ func checkInstalled(stateDir string) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("%s: not a regular file", path)
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxTableSize+1))
+	data, err := readCapped(f, maxTableSize, errTableTooLarge)
 	if err != nil {
-		return err
-	}
-	if len(data) > maxTableSize {
-		return fmt.Errorf("%s: %w", path, errTableTooLarge)
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	if _, err := Parse(data); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
@@ -136,8 +136,8 @@ func Install(ctx context.Context, stateDir string, opts InstallOptions) (path st
 		return "", false, err
 	}
 
-	leafPath := filepath.Join(stateDir, leafName)
-	leafExists, err := checkLeaf(leafPath)
+	leaf := leafPath(stateDir)
+	leafExists, err := checkLeaf(leaf)
 	if err != nil {
 		return "", false, err
 	}
@@ -154,11 +154,11 @@ func Install(ctx context.Context, stateDir string, opts InstallOptions) (path st
 
 	if !leafExists {
 		// Mkdir's mode is masked by the umask, so the chmod sets it exactly.
-		if err := os.Mkdir(leafPath, leafPerm); err != nil {
-			return "", false, fmt.Errorf("create leaf %s: %w", leafPath, err)
+		if err := os.Mkdir(leaf, leafPerm); err != nil {
+			return "", false, fmt.Errorf("create leaf %s: %w", leaf, err)
 		}
-		if err := os.Chmod(leafPath, leafPerm); err != nil {
-			return "", false, fmt.Errorf("chmod leaf %s: %w", leafPath, err)
+		if err := os.Chmod(leaf, leafPerm); err != nil {
+			return "", false, fmt.Errorf("chmod leaf %s: %w", leaf, err)
 		}
 	}
 	if err := atomicfile.WriteFile(path, table, tablePerm); err != nil {
@@ -174,22 +174,16 @@ func Install(ctx context.Context, stateDir string, opts InstallOptions) (path st
 // obtainTable builds the table from opts.WheelFile when it is set, or
 // from the pinned wheel downloaded over opts.Client otherwise.
 func obtainTable(ctx context.Context, opts InstallOptions) ([]byte, error) {
+	var wheel []byte
+	var err error
 	if opts.WheelFile == "" {
-		wheel, err := FetchWheel(ctx, opts.Client)
-		if err != nil {
+		if wheel, err = FetchWheel(ctx, opts.Client); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrDownload, err)
 		}
-		return Build(wheel)
-	}
-	wheel, err := readWheelFile(opts.WheelFile)
-	if err != nil {
+	} else if wheel, err = readWheelFile(opts.WheelFile); err != nil {
 		return nil, fmt.Errorf("wheel file %s: %w", opts.WheelFile, err)
 	}
-	table, err := Build(wheel)
-	if err != nil {
-		return nil, fmt.Errorf("wheel file %s: %w", opts.WheelFile, err)
-	}
-	return table, nil
+	return Build(wheel)
 }
 
 // readWheelFile reads path as an offline wheel through [ReadWheel],
@@ -211,21 +205,21 @@ func readWheelFile(path string) ([]byte, error) {
 	return ReadWheel(f)
 }
 
-// checkLeaf reports whether the leaf at leafPath exists, refusing one
+// checkLeaf reports whether the leaf at path exists, refusing one
 // that fails its shape or owner check. It reads the leaf itself, never
 // a symlink's target, so a symlink refuses as not a directory.
-func checkLeaf(leafPath string) (exists bool, err error) {
-	info, err := os.Lstat(leafPath)
+func checkLeaf(path string) (exists bool, err error) {
+	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("leaf %s: %w", leafPath, err)
+		return false, fmt.Errorf("leaf %s: %w", path, err)
 	}
-	if err := checkLeafShape(info, leafPath); err != nil {
+	if err := validateLeafShape(info, path); err != nil {
 		return false, err
 	}
-	if err := checkOwner(info, leafPath); err != nil {
+	if err := checkOwner(info, path); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -248,10 +242,10 @@ func checkOwner(info fs.FileInfo, path string) error {
 		path, name, installVerb, name)
 }
 
-// checkLeafShape refuses when info, the leaf's stat, is not a
+// validateLeafShape refuses when info, the leaf's stat, is not a
 // directory of mode leafPerm: a regular file at path, or a directory at
 // any other mode.
-func checkLeafShape(info fs.FileInfo, path string) error {
+func validateLeafShape(info fs.FileInfo, path string) error {
 	if !info.IsDir() {
 		return fmt.Errorf("leaf %s: not a directory, want a directory: remove it and rerun dubplate-server %s",
 			path, installVerb)

@@ -19,11 +19,8 @@ func DoctorRows(stateDir string) []doctor.Row {
 // rowStatus renders the unidecode row for the state directory
 // stateDir: "not checked" when stateDir is empty (the wall row already
 // fails), "ok (<version>)" for a table [Parse] accepts, "missing: ..."
-// when the read fails because the state directory, the leaf, or the
-// file is absent, and "invalid: ..." for every other failure (a leaf
-// that is a symlink or a file, anything but a regular file in the
-// table's place, permission denied, a file over the size cap, a
-// checksum or format refusal).
+// when the read's error satisfies fs.ErrNotExist, and "invalid: ..."
+// otherwise.
 func rowStatus(stateDir string) (status string, failed bool) {
 	if stateDir == "" {
 		return "not checked", false

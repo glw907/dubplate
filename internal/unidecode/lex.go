@@ -212,15 +212,24 @@ func (l *lexer) hexDigit() (byte, error) {
 	if err != nil {
 		return 0, err
 	}
+	v, ok := hexValue(b)
+	if !ok {
+		return 0, l.errf("invalid hex digit %q", b)
+	}
+	return v, nil
+}
+
+// hexValue returns the value of the hex digit b, in either case.
+func hexValue(b byte) (byte, bool) {
 	switch {
 	case b >= '0' && b <= '9':
-		return b - '0', nil
+		return b - '0', true
 	case b >= 'a' && b <= 'f':
-		return b - 'a' + 10, nil
+		return b - 'a' + 10, true
 	case b >= 'A' && b <= 'F':
-		return b - 'A' + 10, nil
+		return b - 'A' + 10, true
 	default:
-		return 0, l.errf("invalid hex digit %q", b)
+		return 0, false
 	}
 }
 

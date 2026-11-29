@@ -17,6 +17,9 @@ const maxCodepoint = 0xeffff
 // marker.
 const noneSentinel = 0xffff
 
+// magic opens every table encode writes.
+const magic = "UNTB"
+
 // Table is a decoded or built Unidecode transliteration table: a block
 // map keyed by codepoint>>8, each entry either a mapped string
 // (possibly empty) or nil for "Unidecode has no mapping", the same
@@ -34,7 +37,7 @@ type Table struct {
 // not produce, whether truncated, hand-edited, or from a different
 // Unidecode release.
 func Parse(data []byte) (*Table, error) {
-	if err := checkTable(data); err != nil {
+	if err := validateTable(data); err != nil {
 		return nil, err
 	}
 	return decode(data)
@@ -84,7 +87,7 @@ func (t *Table) Lookup(r rune) (repl string, ok bool) {
 // deterministic regardless of the map's own iteration order.
 func (t *Table) encode() []byte {
 	var buf bytes.Buffer
-	buf.WriteString("UNTB")
+	buf.WriteString(magic)
 
 	versionBytes := []byte(t.version)
 	buf.WriteByte(byte(len(versionBytes)))
@@ -170,12 +173,12 @@ func (c *tableCursor) uint32() (uint32, error) {
 func decode(data []byte) (*Table, error) {
 	c := &tableCursor{data: data}
 
-	magic, err := c.bytes(4)
+	gotMagic, err := c.bytes(len(magic))
 	if err != nil {
 		return nil, fmt.Errorf("read magic: %w", err)
 	}
-	if string(magic) != "UNTB" {
-		return nil, fmt.Errorf("bad magic %q", magic)
+	if string(gotMagic) != magic {
+		return nil, fmt.Errorf("bad magic %q", gotMagic)
 	}
 
 	versionLen, err := c.uint8()

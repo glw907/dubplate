@@ -25,7 +25,7 @@ const (
 // Nothing after a refused stage runs, so a caller never scores against
 // a table this extraction only partly trusts.
 func Build(wheel []byte) ([]byte, error) {
-	if err := checkWheel(wheel); err != nil {
+	if err := validateWheel(wheel); err != nil {
 		return nil, err
 	}
 
@@ -38,7 +38,7 @@ func Build(wheel []byte) ([]byte, error) {
 	t.digest = t.sweepDigest()
 
 	encoded := t.encode()
-	if err := checkTable(encoded); err != nil {
+	if err := validateTable(encoded); err != nil {
 		return nil, err
 	}
 	return encoded, nil
@@ -47,13 +47,10 @@ func Build(wheel []byte) ([]byte, error) {
 // extract reads every entry of a wheel's zip archive to EOF, refusing
 // at the first entry whose CRC or declared size disagrees with its
 // bytes, so a defect anywhere in the archive is caught rather than
-// skipped alongside the entries this package has no use for. Every
-// unidecode/x???.py data module is lexed; a name that looks like a
-// data module but does not match exactly x plus three lowercase hex
-// digits and a .py suffix, or a section seen twice, is refused. So is
-// any count other than dataModuleCount: a pinned wheel cannot ship an
-// anomalous name, a duplicate section, or a different module count, so
-// any of those is a defect in this extraction, not a file to skip.
+// skipped alongside the entries this package has no use for. A pinned
+// wheel cannot ship an anomalous module name, a duplicate section, or a
+// module count other than dataModuleCount, so any of those is a defect
+// in this extraction, not a file to skip.
 func extract(wheel []byte) (map[uint16][]*string, error) {
 	r, err := zip.NewReader(bytes.NewReader(wheel), int64(len(wheel)))
 	if err != nil {
@@ -131,19 +128,16 @@ func parseModuleName(entryName string) (section uint16, ok bool, err error) {
 // parseSection returns the value of hex when it is exactly three
 // lowercase hex digits.
 func parseSection(hex string) (uint16, bool) {
-	if len(hex) != 3 {
+	if len(hex) != 3 || strings.ToLower(hex) != hex {
 		return 0, false
 	}
 	var section uint16
 	for _, b := range []byte(hex) {
-		switch {
-		case '0' <= b && b <= '9':
-			section = section<<4 | uint16(b-'0')
-		case 'a' <= b && b <= 'f':
-			section = section<<4 | uint16(b-'a'+10)
-		default:
+		v, ok := hexValue(b)
+		if !ok {
 			return 0, false
 		}
+		section = section<<4 | uint16(v)
 	}
 	return section, true
 }
