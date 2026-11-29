@@ -351,7 +351,7 @@ type IdentitySource struct {
 // against the value of s.Selector. It is doctor's own derivation, on
 // [IntegrationClass.Enabled]'s precedent.
 func (s IdentitySource) Selected(environ []string) bool {
-	v, _ := newWall(environ).get(s.Selector)
+	v, _ := Lookup(environ, s.Selector)
 	return v == s.Name
 }
 

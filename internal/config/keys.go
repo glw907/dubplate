@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"slices"
+	"strconv"
 )
 
 // Sensitivity is the class every registered key carries: whether a
@@ -193,9 +194,18 @@ func (r *Registry) integrationClassOf(name string) (IntegrationClass, bool) {
 	return IntegrationClass{}, false
 }
 
-// Enabled reports whether c's flag resolves true in environ, with the
-// semantics of integrationEnabled.
+// Enabled reports whether c's flag resolves true in environ. An unset
+// or empty flag is off. A value strconv.ParseBool refuses is a
+// *[KeyError] rather than off, because a typo silently disabling an
+// integration is the failure this class exists to prevent.
 func (c IntegrationClass) Enabled(environ []string) (bool, error) {
-	w := newWall(environ)
-	return w.integrationEnabled(c)
+	v, ok := Lookup(environ, c.Flag.Key)
+	if !ok {
+		return false, nil
+	}
+	enabled, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, &KeyError{Key: c.Flag.Key, Reason: fmt.Sprintf("invalid value %q, want a boolean", v)}
+	}
+	return enabled, nil
 }

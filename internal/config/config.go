@@ -64,7 +64,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -199,14 +198,13 @@ func (c *Config) WallValue(name string) string {
 	return c.wallValues[name]
 }
 
-// wall indexes one environment snapshot and accumulates load errors. It
-// is the single choke point this package reads the environment through:
-// get owns the duplicate-key (last wins), empty-equals-unset, and
-// =-in-value decisions, and every other accessor in this package calls
-// get rather than reading environ or env directly.
+// wall indexes one environment snapshot and accumulates load errors.
+// Its get reads env by [Lookup]'s rule; the map exists because
+// rejectNamespace walks every name in it.
 type wall struct {
-	env  map[string]string
-	errs []error
+	environ []string
+	env     map[string]string
+	errs    []error
 	// missing records the names require has already flagged, so a name
 	// required twice is reported once. The identity selector is the
 	// case: it is an owned wall row and the source family's selector
@@ -225,13 +223,10 @@ func newWall(environ []string) *wall {
 		}
 		env[name] = value
 	}
-	return &wall{env: env, missing: make(map[string]bool)}
+	return &wall{environ: environ, env: env, missing: make(map[string]bool)}
 }
 
-// get returns name's value, treating an empty value as unset. The map
-// newWall builds keeps the later of two entries, so get answers by
-// [Lookup]'s rule; the map stays because rejectNamespace walks every
-// name in it.
+// get returns name's value, treating an empty value as unset.
 func (w *wall) get(name string) (string, bool) {
 	v, ok := w.env[name]
 	if !ok || v == "" {
@@ -306,23 +301,6 @@ func isBidiControl(r rune) bool {
 	return (r >= '\u202a' && r <= '\u202e') || (r >= '\u2066' && r <= '\u2069')
 }
 
-// integrationEnabled reports whether class's flag resolves true in w's
-// environment. An unset or empty flag is off. A value strconv.ParseBool
-// refuses is reported as an error rather than silently read as off,
-// because a typo silently disabling an integration is the failure this
-// class exists to prevent.
-func (w *wall) integrationEnabled(class IntegrationClass) (bool, error) {
-	v, ok := w.get(class.Flag.Key)
-	if !ok {
-		return false, nil
-	}
-	enabled, err := strconv.ParseBool(v)
-	if err != nil {
-		return false, &KeyError{Key: class.Flag.Key, Reason: fmt.Sprintf("invalid value %q, want a boolean", v)}
-	}
-	return enabled, nil
-}
-
 // rejectNamespace walks every DUBPLATE_*-prefixed name present in the
 // wall's environment and records an error for any that is not a row reg
 // owns: a reserved name errors naming its class, a superseded
@@ -352,7 +330,7 @@ func (w *wall) rejectNamespace(reg *Registry) {
 			if name == class.Flag.Key {
 				continue
 			}
-			if enabled, err := w.integrationEnabled(class); err == nil && !enabled {
+			if enabled, err := class.Enabled(w.environ); err == nil && !enabled {
 				w.errs = append(w.errs, &KeyError{Key: name, Reason: fmt.Sprintf("set without %s, the %s integration's enable flag", class.Flag.Key, class.Name)})
 			}
 		case familyReserved:
@@ -446,7 +424,7 @@ func Load(environ []string, reg *Registry) (*Config, error) {
 	// which is what lets a class with an empty Required set still report
 	// enabled.
 	for _, class := range reg.integrationClasses {
-		enabled, err := w.integrationEnabled(class)
+		enabled, err := class.Enabled(environ)
 		if err != nil {
 			w.errs = append(w.errs, err)
 			continue
