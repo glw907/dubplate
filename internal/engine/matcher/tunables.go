@@ -1,21 +1,13 @@
-// Package matcher is the Go port of beets' scoring core: the tunable
-// surface, the vocabulary a candidate release and a user's item are
-// expressed in, the [Distance] accumulator and the penalty components
-// that compose it, and the candidate set and recommendation built on
-// them. It never imports
-// internal/harness and never reads a clock; every citation below is
-// checked against pinned beets 2.14.1 (tools/venv/.venv).
 package matcher
 
 import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 )
 
-// ErrInvalidTunable reports a Tunables value that names something the
+// errInvalidTunable reports a Tunables value that names something the
 // matcher cannot resolve: a recommendation level, an action, a
 // required field, or a preferred-media or preferred-country pattern.
 //
@@ -25,7 +17,7 @@ import (
 // required tag raises AttributeError inside _add_candidate
 // (match.py:357). A refusal at config load beats a crash mid-import,
 // and that difference is a deliberate divergence recorded here.
-var ErrInvalidTunable = errors.New("invalid tunable")
+var errInvalidTunable = errors.New("invalid tunable")
 
 // Tunables is the verified-complete surface of beets' shipped
 // match-time configuration: every field the distance and
@@ -49,16 +41,10 @@ var ErrInvalidTunable = errors.New("invalid tunable")
 // Four fields are operator-facing: StrongRecThresh, MediumRecThresh,
 // RecGapThresh, and SearchLimit. None is registered as a config key
 // yet, and this package imports nothing from internal/config.
-//
-// Three surfaces below have no corpus fixture: Required, Ignored, and
-// Preferred.OriginalYear. Their coverage is the unit tests of the code
-// that reads each: the year component for Preferred.OriginalYear, and
-// [Candidates.Add] for Required and Ignored.
 type Tunables struct {
 	// StrongRecThresh is the distance below which a match earns a
 	// "strong" recommendation. The comparison is strict "<"
-	// (match.py:285), the asymmetry that makes the proximity flag
-	// possible. Default 0.04 (config_default.yaml:168). Operator-facing.
+	// (match.py:285). Default 0.04 (config_default.yaml:168). Operator-facing.
 	StrongRecThresh float64
 
 	// MediumRecThresh is the distance at or below which a match earns
@@ -68,23 +54,19 @@ type Tunables struct {
 	MediumRecThresh float64
 
 	// RecGapThresh is the minimum distance gap between the best and
-	// second-best candidate below which the recommendation degrades,
-	// the other half of the proximity flag (match.py:294-299). Default 0.25
+	// second-best candidate below which the recommendation degrades
+	// (match.py:294-299). Default 0.25
 	// (config_default.yaml:170). Operator-facing.
 	RecGapThresh float64
 
 	// MaxRec caps the recommendation a penalty key may reach even at
 	// zero distance: a penalty-key name to the recommendation level it
-	// ceilings at, so the value is a level name and not a number
-	// (matching cassette.Thresholds.MaxRec, cassette.go:88-93). Default
-	// {"missing_tracks": "medium", "unmatched_tracks": "medium"}
-	// (config_default.yaml:171-173).
-	MaxRec map[string]string
+	// ceilings at. Default {"missing_tracks": medium, "unmatched_tracks":
+	// medium} (config_default.yaml:171-173).
+	MaxRec map[string]Recommendation
 
 	// DistanceWeights is match.distance_weights: twenty keys
-	// (config_default.yaml:175-194; :174 is the distance_weights:
-	// header), the count every committed corpus case's echoed weight
-	// set agrees on.
+	// (config_default.yaml:175-194).
 	DistanceWeights map[string]float64
 
 	// Preferred holds match.preferred's three sub-keys
@@ -93,14 +75,12 @@ type Tunables struct {
 
 	// Ignored is match.ignored: source identifiers a candidate is
 	// dropped for regardless of distance. Default [] (empty)
-	// (config_default.yaml:199). No committed corpus case exercises a
-	// nonempty value.
+	// (config_default.yaml:199).
 	Ignored []string
 
 	// Required is match.required: metadata fields a candidate must
 	// carry to be considered. Default [] (empty)
-	// (config_default.yaml:200). No committed corpus case exercises a
-	// nonempty value.
+	// (config_default.yaml:200).
 	Required []string
 
 	// IgnoredMedia is match.ignored_media: media type strings excluded
@@ -139,39 +119,21 @@ type Tunables struct {
 	// (beetsplug/musicbrainz.py:292-294), read relative to the plugin's
 	// own config namespace through deprecate_for_user
 	// (beets/util/deprecation.py:37). Beets' own deprecation message
-	// spells it musicbrainz.searchlimit (beetsplug/musicbrainz.py:297),
-	// which is where every wrong copy of this fact came from. Default 5.
+	// spells it musicbrainz.searchlimit (beetsplug/musicbrainz.py:297).
+	// Default 5.
 	// Operator-facing.
 	SearchLimit int
-
-	// DataSourceMismatchPenalty is the loaded MusicBrainz plugin's own
-	// mismatch penalty, resolved source_weight-first through the
-	// property data_source_mismatch_penalty (metadata_plugins.py:192-
-	// 197, whose own deprecated legacy spelling is
-	// musicbrainz.source_weight) and wired into the plugin's own config
-	// at init time (:203-204). It is the value that populates
-	// DataSourcePenalties["MusicBrainz"] in [DefaultTunables], not the
-	// class-level fallback get_penalty falls back to when
-	// DataSourcePenalties names no matching source at all: that fallback
-	// is the unexported defaultDataSourceMismatchPenalty constant
-	// (penalty.go), MetadataSourcePlugin.DEFAULT_DATA_SOURCE_MISMATCH_
-	// PENALTY (metadata_plugins.py:182). The two are the same value at
-	// launch (0.5) and diverge the moment source_weight is configured.
-	// Default 0.5.
-	DataSourceMismatchPenalty float64
 
 	// DataSourcePenalties is the loaded metadata source set
 	// AddDataSource's get_penalty(after) scans before falling back to
 	// the class-level defaultDataSourceMismatchPenalty constant
-	// (penalty.go): each loaded plugin's own data_source name
+	// (distance.go): each loaded plugin's own data_source name
 	// (metadata_plugins.py:184-190, cls.__name__ with "Plugin"
-	// stripped) mapped to that plugin's own mismatch penalty
-	// (metadata_plugins.py:162-171). At launch beets loads one plugin,
-	// plugins: [musicbrainz] (config_default.yaml:11), whose class is
-	// MusicBrainzPlugin (beetsplug/musicbrainz.py:243) and so whose
-	// data_source name is "MusicBrainz", carrying the plugin base
-	// class's own shipped default (metadata_plugins.py:182). Default
-	// {"MusicBrainz": 0.5}.
+	// stripped) mapped to that plugin's own mismatch penalty, resolved
+	// source_weight-first (metadata_plugins.py:192-197). At launch
+	// beets loads one plugin, plugins: [musicbrainz]
+	// (config_default.yaml:11), whose data_source name is
+	// "MusicBrainz". Default {"MusicBrainz": 0.5}.
 	DataSourcePenalties map[string]float64
 
 	// ExtraTags is the musicbrainz plugin's own extra_tags subkey, not
@@ -187,9 +149,7 @@ type Tunables struct {
 	// Languages is import.languages: locale preference order for a
 	// candidate's preferred-alias selection. Default [] (empty)
 	// (config_default.yaml:33), which makes _preferred_alias
-	// structurally unreachable at launch. A nonempty default would be an
-	// improvement riding the port, and every default here is beets'
-	// shipped value.
+	// unreachable by default.
 	Languages []string
 
 	// IgnoredAliasTypes is import.ignored_alias_types: alias type
@@ -205,39 +165,36 @@ type Tunables struct {
 	// QuietFallback is import.quiet_fallback: the action a quiet,
 	// timid-incompatible import takes on an ambiguous match. Default
 	// "skip" (config_default.yaml:34).
-	QuietFallback string
+	QuietFallback Action
 
 	// NoneRecAction is import.none_rec_action: the action taken on a
 	// "none" recommendation when not Quiet. Default "ask"
 	// (config_default.yaml:35).
-	NoneRecAction string
+	NoneRecAction Action
 
 	// VAName is the va_name config key: the artist string every
 	// artist field is overwritten with on a various-artists release
 	// (beetsplug/musicbrainz.py:673-681). Default "Various Artists"
 	// (config_default.yaml:107). It moves no distance, because the
 	// album artist component is skipped entirely when AlbumInfo.VA
-	// (addAlbumArtist). It does move AlbumInfo.Artist, which the
-	// adjudication ledger grades field by field, so it is a tunable
-	// here rather than a literal in the translation layer. No
-	// committed case echoes it, so the conform defaults cross-check
-	// cannot cover it; the translation layer's VA test does.
+	// (addAlbumArtist). It does move AlbumInfo.Artist.
 	//
-	// musicbrainz.aliases_as_credits is deliberately NOT here: it
-	// selects only which object supplies artist_credit
-	// (musicbrainz.py:331-333), and artist_credit is neither in
-	// AlbumInfo nor in the ledger's graded set, so the translation
-	// never reads it.
+	// musicbrainz.aliases_as_credits is absent: it selects only which
+	// object supplies artist_credit (musicbrainz.py:331-333), and
+	// AlbumInfo carries no artist_credit.
 	VAName string
 
-	// StringDistPatterns is the SD_PATTERNS table string_dist's
-	// pattern loop runs, defaulting to beets' own six. It exists as
-	// a field, not a package-level constant a component reads
-	// directly, so the compat switch for the adjudicated
-	// bug-remix-parenthetical defect swaps in
-	// [SDPatternsNoBracketDiscount] by assignment rather than editing
-	// string_dist itself.
-	StringDistPatterns []SDPattern
+	// Compat selects which ledgered beets defects scoring reproduces.
+	// Default [FullCompat].
+	Compat Compat
+
+	// Transliterate maps one rune to its ASCII approximation, the job
+	// beets hands to the unidecode package (autotag/distance.py:9). It
+	// is the pinned Unidecode table's lookup, which the caller loads,
+	// since this package reads no file. It is no beets config key, and
+	// DefaultTunables leaves it nil; [Tunables.Validate] rejects a nil
+	// one.
+	Transliterate func(r rune) (string, bool)
 }
 
 // Preferred is match.preferred (config_default.yaml:195-198).
@@ -252,8 +209,7 @@ type Preferred struct {
 
 	// OriginalYear is preferred.original_year: whether the year
 	// component prefers a candidate's original release year over its
-	// reissue year. Default false. No committed corpus case exercises
-	// this key.
+	// reissue year. Default false.
 	OriginalYear bool
 }
 
@@ -264,9 +220,9 @@ func DefaultTunables() Tunables {
 		StrongRecThresh: 0.04,
 		MediumRecThresh: 0.25,
 		RecGapThresh:    0.25,
-		MaxRec: map[string]string{
-			"missing_tracks":   "medium",
-			"unmatched_tracks": "medium",
+		MaxRec: map[string]Recommendation{
+			"missing_tracks":   RecMedium,
+			"unmatched_tracks": RecMedium,
 		},
 		DistanceWeights: map[string]float64{
 			"data_source":      2.0,
@@ -295,175 +251,50 @@ func DefaultTunables() Tunables {
 			Media:        nil,
 			OriginalYear: false,
 		},
-		Ignored:                   nil,
-		Required:                  nil,
-		IgnoredMedia:              nil,
-		IgnoreDataTracks:          true,
-		IgnoreVideoTracks:         true,
-		TrackLengthGrace:          10,
-		TrackLengthMax:            30,
-		SearchLimit:               5,
-		DataSourceMismatchPenalty: 0.5,
-		ExtraTags:                 nil,
-		Timid:                     false,
-		Languages:                 nil,
-		IgnoredAliasTypes:         nil,
-		Quiet:                     false,
-		QuietFallback:             "skip",
-		NoneRecAction:             "ask",
-		VAName:                    "Various Artists",
-		StringDistPatterns:        beetsSDPatterns,
+		Ignored:             nil,
+		Required:            nil,
+		IgnoredMedia:        nil,
+		IgnoreDataTracks:    true,
+		IgnoreVideoTracks:   true,
+		TrackLengthGrace:    10,
+		TrackLengthMax:      30,
+		SearchLimit:         5,
+		DataSourcePenalties: map[string]float64{"MusicBrainz": 0.5},
+		ExtraTags:           nil,
+		Timid:               false,
+		Languages:           nil,
+		IgnoredAliasTypes:   nil,
+		Quiet:               false,
+		QuietFallback:       ActionSkip,
+		NoneRecAction:       ActionAsk,
+		VAName:              "Various Artists",
+		Compat:              FullCompat(),
 	}
-	// The MusicBrainz entry is the plugin's resolved penalty
-	// (metadata_plugins.py:192-197), read from the field above rather
-	// than written as a second literal, so the two cannot disagree.
-	tun.DataSourcePenalties = map[string]float64{"MusicBrainz": tun.DataSourceMismatchPenalty}
 	return tun
-}
-
-// QuietImportTunables returns DefaultTunables with the four assignments
-// an unattended quiet import makes, the settings
-// corpus/profiles/estate.yaml records. No import pipeline calls it yet.
-//
-// It lives here rather than in the harness because internal/engine may
-// import no harness package (TestEngineNeverImportsHarness in
-// internal/harness/conform) and conform's gradeTunables is on the wrong
-// side of that wall.
-//
-// Timid and QuietFallback already ship at these values and are assigned
-// anyway, so the set reads as one configuration rather than as a diff a
-// reader has to compute.
-func QuietImportTunables() Tunables {
-	tun := DefaultTunables()
-	tun.Quiet = true           // beet import's -q flag
-	tun.QuietFallback = "skip" // corpus/profiles/estate.yaml import.quiet_fallback
-	tun.NoneRecAction = "skip" // corpus/profiles/estate.yaml import.none_rec_action
-	tun.Timid = false          // corpus/profiles/estate.yaml import.timid
-	return tun
-}
-
-// SDPattern is one entry in string_dist's pattern-discount table:
-// Pattern is deleted from both inputs wherever it matches, unanchored,
-// over the whole string, because SD_PATTERNS are re.sub arguments and
-// re.sub never anchors; the only "^" in beets' table is its own in
-// "^the ". The anchoring [CompilePatternOption] applies belongs to
-// Distance._eq's options and to nothing here. Weight is the penalty
-// added to the base distance for each side the deletion changed.
-//
-// Replacement is a [regexp.Regexp.Expand] template substituted for the
-// match instead of Python's empty string. Every row carries the zero
-// value except the featuring row, whose rewrite must keep the
-// character its Unicode-aware boundary consumed; see beetsSDPatterns'
-// doc comment.
-type SDPattern struct {
-	Pattern     *regexp.Regexp
-	Weight      float64
-	Replacement string
-}
-
-// sdEndWords is SD_END_WORDS (autotag/distance.py:34): words moved
-// from a trailing ", <word>" to the front of the string before the
-// pattern loop runs, so "something, the" scores equal to "the
-// something".
-var sdEndWords = []string{"the", "a", "an"}
-
-// The rows beetsSDPatterns and SDPatternsNoBracketDiscount share are
-// compiled once and held here, so the two tables cannot drift apart on
-// them.
-var (
-	sdArticle   = SDPattern{Pattern: regexp.MustCompile(`^the `), Weight: 0.1}
-	sdEPSingle  = SDPattern{Pattern: regexp.MustCompile(`[\[\(]?(ep|single)[\]\)]?`), Weight: 0.0}
-	sdFeaturing = SDPattern{Pattern: regexp.MustCompile(sdFeaturingPattern), Weight: 0.1, Replacement: `${1}`}
-	sdPart      = SDPattern{Pattern: regexp.MustCompile(`(, )?(pt\.|part) .+`), Weight: 0.2}
-)
-
-// sdFeaturingPattern is the featuring row's Go form.
-//
-// Beets' own featuring pattern is
-// [\[\(]?\b(featuring|feat|ft)\b[\. :].+ (autotag/distance.py:39).
-// Python re's \b is Unicode-aware and Go RE2's \b is ASCII-only, so a
-// straight port sees a word boundary inside "Geschäft" that Python does
-// not. sdFeaturingPattern translates the two \b checks into two
-// branches instead: a leading bracket needs no boundary check of its
-// own, because the trailing \b always holds (the separator class
-// [\. :] that must follow it carries no word character) and the
-// leading one is automatic after a bracket (a bracket is never a word
-// character, so the boundary there is already satisfied); every other
-// case reads the leading boundary as the start of the string or a rune
-// outside letters, digits, and underscore. That second branch keeps
-// the boundary rune in its own group, and the row's `${1}` Replacement
-// reinserts it, because beets' Unicode-aware \b consumes no character
-// while the translated branch's [^\pL\pN_] does; without the
-// replacement the rewrite would delete the non-word rune before the
-// trigger, which matters because unidecode maps some of those runes to
-// ASCII letters ("©" to "(c)", "™" to "(tm)").
-const sdFeaturingPattern = `[\[\(](?:featuring|feat|ft)[\. :].+|(^|[^\pL\pN_])(?:featuring|feat|ft)[\. :].+`
-
-// beetsSDPatterns is SD_PATTERNS (autotag/distance.py:36-42), beets'
-// six shipped discounts in their fixed order. It is the default of
-// [Tunables.StringDistPatterns], held to beets' literals one for one
-// (TestBeetsSDPatternsMatchBeetsLiterals), with one named departure:
-// the featuring row carries sdFeaturingPattern and a `${1}`
-// Replacement, two ASCII-boundary branches sharing a
-// kept-character group, in place of beets' own literal and its empty
-// substitution, because Go RE2's \b is ASCII-only where Python re's is
-// Unicode-aware; see sdFeaturingPattern's doc comment above for the
-// full translation. The featuring pattern carries the word boundaries
-// upstream shipped in beets 2.14.0 (19d091440), so "ft" inside an
-// ordinary word such as "Draft" no longer reads as a featuring credit.
-var beetsSDPatterns = []SDPattern{
-	sdArticle,
-	sdEPSingle,
-	sdFeaturing,
-	{Pattern: regexp.MustCompile(`\(.*?\)`), Weight: 0.3},
-	{Pattern: regexp.MustCompile(`\[.*?\]`), Weight: 0.3},
-	sdPart,
-}
-
-// SDPatternsNoBracketDiscount carries beetsSDPatterns' six discounts
-// with the two 0.3-weight bracket patterns removed. The corpus README
-// calls that "arithmetically the same as charging a parenthetical at
-// full weight", which holds only while no later pattern fires: a
-// full-weight discount still shifts str1, str2 and base_dist for the
-// rest of the loop where a removed pattern does not
-// (beets/autotag/distance.py:98-120). The two agree on all four
-// adv-remix-* pairs, so the committed figures stand; the table is
-// defined by what it removes, not by that equivalence. It is the table
-// the four adv-remix-* cases' defect_free figures are derived under,
-// and the corrected behavior for the adjudicated
-// bug-remix-parenthetical defect (#5868). Nothing on the distance path
-// selects it; [Compat.Apply] assigns it to
-// Tunables.StringDistPatterns.
-var SDPatternsNoBracketDiscount = []SDPattern{
-	sdArticle,
-	sdEPSingle,
-	sdFeaturing,
-	sdPart,
 }
 
 // Validate resolves every name-typed and pattern-typed field once, so a
 // malformed configuration fails where an operator can see it rather
 // than inside a scoring run. It reports every problem rather than the
-// first.
-//
-// It is a config-load check and never a precondition the rest of this
-// package assumes: Recommend and ActionFor re-resolve their own names
-// and return their own errors, because a Tunables value can reach them
-// without passing through here.
+// first. [ActionFor] assumes its Tunables passed it.
 func (t Tunables) Validate() error {
 	var errs []error
 
+	if t.Transliterate == nil {
+		errs = append(errs, fmt.Errorf("transliterate: nil: %w", errInvalidTunable))
+	}
+
 	for _, name := range t.Required {
 		if _, ok := requiredFields[name]; !ok {
-			errs = append(errs, fmt.Errorf("required: %q: %w", name, ErrInvalidTunable))
+			errs = append(errs, fmt.Errorf("required: %q: %w", name, errInvalidTunable))
 		}
 	}
 
 	if _, err := compileMediaPatterns(t.Preferred.Media); err != nil {
-		errs = append(errs, fmt.Errorf("preferred.media: %w: %w", ErrInvalidTunable, err))
+		errs = append(errs, err)
 	}
 	if _, err := compileCountryPatterns(t.Preferred.Countries); err != nil {
-		errs = append(errs, fmt.Errorf("preferred.countries: %w: %w", ErrInvalidTunable, err))
+		errs = append(errs, err)
 	}
 
 	// MaxRec's levels are walked in sorted key order so a joined error
@@ -471,16 +302,16 @@ func (t Tunables) Validate() error {
 	// otherwise decide it (the determinism constraint applies to
 	// Validate's output too).
 	for _, key := range slices.Sorted(maps.Keys(t.MaxRec)) {
-		if _, err := parseRecommendation(t.MaxRec[key]); err != nil {
-			errs = append(errs, fmt.Errorf("max_rec[%q]: %w", key, err))
+		if level := t.MaxRec[key]; !level.valid() {
+			errs = append(errs, fmt.Errorf("max_rec[%q]: %v: %w", key, level, errInvalidTunable))
 		}
 	}
 
-	if _, err := resolveAction("import.quiet_fallback", t.QuietFallback, quietFallbacks); err != nil {
-		errs = append(errs, err)
+	if !slices.Contains(quietFallbacks, t.QuietFallback) {
+		errs = append(errs, fmt.Errorf("import.quiet_fallback: %q: %w", t.QuietFallback, errInvalidTunable))
 	}
-	if _, err := resolveAction("import.none_rec_action", t.NoneRecAction, noneRecActions); err != nil {
-		errs = append(errs, err)
+	if !slices.Contains(noneRecActions, t.NoneRecAction) {
+		errs = append(errs, fmt.Errorf("import.none_rec_action: %q: %w", t.NoneRecAction, errInvalidTunable))
 	}
 
 	return errors.Join(errs...)

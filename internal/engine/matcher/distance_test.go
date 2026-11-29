@@ -60,11 +60,11 @@ func TestDistanceAggregatesAndViews(t *testing.T) {
 		t.Run(fixture.Name, func(t *testing.T) {
 			d := replay(fixture)
 
-			if got := d.RawDistance(); got != fixture.Want.RawDistance {
-				t.Errorf("RawDistance() = %v, want %v", got, fixture.Want.RawDistance)
+			if got := d.Raw(); got != fixture.Want.RawDistance {
+				t.Errorf("Raw() = %v, want %v", got, fixture.Want.RawDistance)
 			}
-			if got := d.MaxDistance(); got != fixture.Want.MaxDistance {
-				t.Errorf("MaxDistance() = %v, want %v", got, fixture.Want.MaxDistance)
+			if got := d.Max(); got != fixture.Want.MaxDistance {
+				t.Errorf("Max() = %v, want %v", got, fixture.Want.MaxDistance)
 			}
 			if got := d.Distance(); got != fixture.Want.Distance {
 				t.Errorf("Distance() = %v, want %v", got, fixture.Want.Distance)
@@ -81,8 +81,8 @@ func TestDistanceAggregatesAndViews(t *testing.T) {
 			if got := d.nonzeroKeys(); !slices.Equal(got, fixture.Want.NonzeroKeys) {
 				t.Errorf("nonzeroKeys() = %v, want %v", got, fixture.Want.NonzeroKeys)
 			}
-			if got := d.GenericPenaltyKeys(); !slices.Equal(got, fixture.Want.GenericPenaltyKeys) {
-				t.Errorf("GenericPenaltyKeys() = %v, want %v", got, fixture.Want.GenericPenaltyKeys)
+			if got := d.GenericPenaltyNames(); !slices.Equal(got, fixture.Want.GenericPenaltyKeys) {
+				t.Errorf("GenericPenaltyNames() = %v, want %v", got, fixture.Want.GenericPenaltyKeys)
 			}
 		})
 	}
@@ -126,7 +126,7 @@ func TestAddRejectsPenaltyOutsideRange(t *testing.T) {
 				}
 			}()
 
-			NewDistance(DefaultTunables()).Add("album", tt.dist)
+			NewDistance(testTunables()).Add("album", tt.dist)
 		})
 	}
 }
@@ -137,7 +137,7 @@ func TestAddRejectsPenaltyOutsideRange(t *testing.T) {
 // time, because the keys below are added in neither alphabetical nor
 // reverse order.
 func TestAddedKeysPreserveInsertionOrder(t *testing.T) {
-	d := NewDistance(DefaultTunables())
+	d := NewDistance(testTunables())
 	want := []string{"year", "album", "medium", "country", "label", "artist"}
 	for _, key := range want {
 		d.Add(key, 0.5)
@@ -153,7 +153,7 @@ func TestAddedKeysPreserveInsertionOrder(t *testing.T) {
 }
 
 func TestPenaltiesReturnsTheRawAppendOrderSlice(t *testing.T) {
-	d := NewDistance(DefaultTunables())
+	d := NewDistance(testTunables())
 	d.AddNumber("track_index", 5, 2) // three units of difference: three 1.0 penalties
 
 	if got, want := d.Penalties("track_index"), []float64{1, 1, 1}; !slices.Equal(got, want) {
@@ -175,26 +175,20 @@ func TestPenaltiesReturnsTheRawAppendOrderSlice(t *testing.T) {
 func TestAddEquality(t *testing.T) {
 	tests := []struct {
 		name    string
-		value   any
-		options []any
+		value   string
+		options []string
 		want    []float64
 	}{
-		{"a single scalar option that matches", "CD", []any{"CD"}, []float64{0}},
-		{"a single scalar option that differs", "Vinyl", []any{"CD"}, []float64{1}},
-		{"one of several options matches", "Vinyl", []any{"CD", "Vinyl"}, []float64{0}},
-		{"none of several options matches", "Cassette", []any{"CD", "Vinyl"}, []float64{1}},
+		{"a single scalar option that matches", "CD", []string{"CD"}, []float64{0}},
+		{"a single scalar option that differs", "Vinyl", []string{"CD"}, []float64{1}},
+		{"one of several options matches", "Vinyl", []string{"CD", "Vinyl"}, []float64{0}},
+		{"none of several options matches", "Cassette", []string{"CD", "Vinyl"}, []float64{1}},
 		{"no options at all", "CD", nil, []float64{1}},
-		{"a non-string value compares by equality", 1998, []any{1998}, []float64{0}},
-		{"a pattern option matches from position 0", "2xCD", []any{mustPattern(t, `(\d+x)?(CD)`, true)}, []float64{0}},
-		{"a pattern option does not match later in the value", "Deluxe CD", []any{mustPattern(t, `(\d+x)?(CD)`, true)}, []float64{1}},
-		{"a case-insensitive pattern option", "2xcd", []any{mustPattern(t, `(\d+x)?(CD)`, true)}, []float64{0}},
-		{"a case-sensitive pattern option", "2xcd", []any{mustPattern(t, `(\d+x)?(CD)`, false)}, []float64{1}},
-		{"a pattern option never matches a non-string value", 7, []any{mustPattern(t, `7`, false)}, []float64{1}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := NewDistance(DefaultTunables())
+			d := NewDistance(testTunables())
 			d.AddEquality("media", tt.value, tt.options...)
 			if got := d.penalties["media"]; !slices.Equal(got, tt.want) {
 				t.Errorf("AddEquality(media, %v, %v) added %v, want %v", tt.value, tt.options, got, tt.want)
@@ -215,7 +209,7 @@ func TestAddExpr(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := NewDistance(DefaultTunables())
+			d := NewDistance(testTunables())
 			d.AddExpr("track_index", tt.expr)
 			if got := d.penalties["track_index"]; !slices.Equal(got, tt.want) {
 				t.Errorf("AddExpr(track_index, %v) added %v, want %v", tt.expr, got, tt.want)
@@ -238,7 +232,7 @@ func TestAddNumber(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := NewDistance(DefaultTunables())
+			d := NewDistance(testTunables())
 			d.AddNumber("mediums", tt.n1, tt.n2)
 			if got := d.penalties["mediums"]; !slices.Equal(got, tt.want) {
 				t.Errorf("AddNumber(mediums, %d, %d) added %v, want %v", tt.n1, tt.n2, got, tt.want)
@@ -253,45 +247,49 @@ func TestAddNumber(t *testing.T) {
 // Both accumulators below score a full mediums penalty; only the one
 // built from a difference of three pays for it three times over.
 func TestAddNumberInflatesTheDenominatorPerUnit(t *testing.T) {
-	perUnit := NewDistance(DefaultTunables())
+	perUnit := NewDistance(testTunables())
 	perUnit.AddNumber("mediums", 1, 4)
 
-	single := NewDistance(DefaultTunables())
+	single := NewDistance(testTunables())
 	single.Add("mediums", 1)
 
 	// mediums weighs 1.0 (config_default.yaml:179).
-	if got := perUnit.MaxDistance(); got != 3 {
-		t.Errorf("MaxDistance() after a difference of three = %v, want 3", got)
+	if got := perUnit.Max(); got != 3 {
+		t.Errorf("Max() after a difference of three = %v, want 3", got)
 	}
-	if got := single.MaxDistance(); got != 1 {
-		t.Errorf("MaxDistance() after one penalty = %v, want 1", got)
+	if got := single.Max(); got != 1 {
+		t.Errorf("Max() after one penalty = %v, want 1", got)
 	}
-	if got := perUnit.RawDistance(); got != 3 {
-		t.Errorf("RawDistance() after a difference of three = %v, want 3", got)
+	if got := perUnit.Raw(); got != 3 {
+		t.Errorf("Raw() after a difference of three = %v, want 3", got)
 	}
 }
 
 func TestAddPriority(t *testing.T) {
 	tests := []struct {
 		name    string
-		value   any
-		options []any
+		value   string
+		options []PatternOption
 		want    []float64
 	}{
-		{"the first of two options", "CD", []any{"CD", "Vinyl"}, []float64{0}},
-		{"the second of two options", "Vinyl", []any{"CD", "Vinyl"}, []float64{0.5}},
-		{"the second of four options", "B", []any{"A", "B", "C", "D"}, []float64{0.25}},
-		{"the last of four options", "D", []any{"A", "B", "C", "D"}, []float64{0.75}},
-		{"no option matches", "X", []any{"A", "B"}, []float64{1}},
-		{"a single scalar option makes the unit 1.0", "A", []any{"A"}, []float64{0}},
-		{"a single scalar option that differs", "B", []any{"A"}, []float64{1}},
+		{"the first of two options", "CD", mustPatterns(t, "CD", "Vinyl"), []float64{0}},
+		{"the second of two options", "Vinyl", mustPatterns(t, "CD", "Vinyl"), []float64{0.5}},
+		{"the second of four options", "B", mustPatterns(t, "A", "B", "C", "D"), []float64{0.25}},
+		{"the last of four options", "D", mustPatterns(t, "A", "B", "C", "D"), []float64{0.75}},
+		{"no option matches", "X", mustPatterns(t, "A", "B"), []float64{1}},
+		{"a single scalar option makes the unit 1.0", "A", mustPatterns(t, "A"), []float64{0}},
+		{"a single scalar option that differs", "B", mustPatterns(t, "A"), []float64{1}},
 		{"an empty option list divides by one", "A", nil, []float64{1}},
-		{"a pattern option holds its position", "GB", []any{"US", mustPattern(t, `G.`, false)}, []float64{0.5}},
+		{"a pattern option holds its position", "GB", mustPatterns(t, "US", `G.`), []float64{0.5}},
+		{"a pattern option matches from position 0", "2xCD", mustPatterns(t, `(\d+x)?(CD)`), []float64{0}},
+		{"a pattern option does not match later in the value", "Deluxe CD", mustPatterns(t, `(\d+x)?(CD)`), []float64{1}},
+		{"a case-insensitive pattern option", "2xcd", []PatternOption{mustPattern(t, `(\d+x)?(CD)`, true)}, []float64{0}},
+		{"a case-sensitive pattern option", "2xcd", []PatternOption{mustPattern(t, `(\d+x)?(CD)`, false)}, []float64{1}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := NewDistance(DefaultTunables())
+			d := NewDistance(testTunables())
 			d.AddPriority("country", tt.value, tt.options...)
 			if got := d.penalties["country"]; !slices.Equal(got, tt.want) {
 				t.Errorf("AddPriority(country, %v, %v) added %v, want %v", tt.value, tt.options, got, tt.want)
@@ -316,7 +314,7 @@ func TestAddRatio(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := NewDistance(DefaultTunables())
+			d := NewDistance(testTunables())
 			d.AddRatio("track_length", tt.n1, tt.n2)
 			if got := d.penalties["track_length"]; !slices.Equal(got, tt.want) {
 				t.Errorf("AddRatio(track_length, %v, %v) added %v, want %v", tt.n1, tt.n2, got, tt.want)
@@ -352,7 +350,7 @@ func TestAddDataSource(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tun := DefaultTunables()
+			tun := testTunables()
 			tun.DataSourcePenalties = tt.sources
 			d := NewDistance(tun)
 			d.AddDataSource(tt.before, tt.after)
@@ -366,23 +364,20 @@ func TestAddDataSource(t *testing.T) {
 			if got := d.AddedKeys(); len(got) != 0 {
 				t.Errorf("AddedKeys() = %v, want none: an unadded key must stay out of the denominator", got)
 			}
-			if got := d.MaxDistance(); got != 0 {
-				t.Errorf("MaxDistance() = %v, want 0", got)
+			if got := d.Max(); got != 0 {
+				t.Errorf("Max() = %v, want 0", got)
 			}
 		})
 	}
 }
 
 // TestDataSourcePenaltyFallsBackToClassConstant proves that the
-// fallback dataSourcePenalty resolves to when
-// after names no loaded source is the class-level constant, not
-// Tunables.DataSourceMismatchPenalty. Setting both to 0.7 and asserting
-// 0.5 is exactly the case that distinguishes the two: a reverted
-// dataSourcePenalty that reads d.tun.DataSourceMismatchPenalty instead
-// of the constant would return 0.7 here and fail.
+// fallback dataSourcePenalty resolves to when after names no loaded
+// source is the class-level constant, not the loaded source's own
+// penalty: with MusicBrainz loaded at 0.7, a fallback that read the
+// map would return 0.7 here and fail.
 func TestDataSourcePenaltyFallsBackToClassConstant(t *testing.T) {
-	tun := DefaultTunables()
-	tun.DataSourceMismatchPenalty = 0.7
+	tun := testTunables()
 	tun.DataSourcePenalties = map[string]float64{"MusicBrainz": 0.7}
 
 	d := NewDistance(tun)
@@ -394,12 +389,12 @@ func TestDataSourcePenaltyFallsBackToClassConstant(t *testing.T) {
 	}
 }
 
-// TestGenericPenaltyKeys pins the three replacements and their order.
+// TestGenericPenaltyNames pins the three replacements and their order.
 // Turning underscores into spaces before stripping the prefixes reads
 // "album_id" as "album id"; dropping the nonzero test lets
 // data_source, added here at 0.0, into the list.
-func TestGenericPenaltyKeys(t *testing.T) {
-	d := NewDistance(DefaultTunables())
+func TestGenericPenaltyNames(t *testing.T) {
+	d := NewDistance(testTunables())
 	d.Add("album_id", 1)
 	d.Add("track_title", 1)
 	d.Add("missing_tracks", 1)
@@ -407,8 +402,8 @@ func TestGenericPenaltyKeys(t *testing.T) {
 	d.Add("album", 1)
 
 	want := []string{"id", "title", "missing tracks", "album"}
-	if got := d.GenericPenaltyKeys(); !slices.Equal(got, want) {
-		t.Errorf("GenericPenaltyKeys() = %v, want %v", got, want)
+	if got := d.GenericPenaltyNames(); !slices.Equal(got, want) {
+		t.Errorf("GenericPenaltyNames() = %v, want %v", got, want)
 	}
 }
 
@@ -423,13 +418,13 @@ func TestTracksKeepIdenticalCandidatesDistinct(t *testing.T) {
 		t.Fatal("the two candidates must be equal as values for this test to mean anything")
 	}
 
-	scored := NewDistance(DefaultTunables())
+	scored := NewDistance(testTunables())
 	scored.Add("track_title", 1)
-	unscored := NewDistance(DefaultTunables())
+	unscored := NewDistance(testTunables())
 	unscored.Add("track_title", 0)
 
-	d := NewDistance(DefaultTunables())
-	d.Tracks = append(d.Tracks, TrackDistance{Info: first, Dist: unscored}, TrackDistance{Info: second, Dist: scored})
+	d := NewDistance(testTunables())
+	d.Tracks = append(d.Tracks, TrackMatch{Info: first, Dist: unscored}, TrackMatch{Info: second, Dist: scored})
 
 	if len(d.Tracks) != 2 {
 		t.Fatalf("len(Tracks) = %d, want 2", len(d.Tracks))
@@ -451,7 +446,7 @@ func TestTracksKeepIdenticalCandidatesDistinct(t *testing.T) {
 // over such a key is a port bug, and beets raises a KeyError out of the
 // same lookup rather than treating the key as weightless.
 func TestUnweightedKeyIsAddableAndUnaggregatable(t *testing.T) {
-	d := NewDistance(DefaultTunables())
+	d := NewDistance(testTunables())
 	d.Add("equality", 0.5)
 
 	if got := d.penalties["equality"]; !slices.Equal(got, []float64{0.5}) {
@@ -461,14 +456,14 @@ func TestUnweightedKeyIsAddableAndUnaggregatable(t *testing.T) {
 	defer func() {
 		recovered := recover()
 		if recovered == nil {
-			t.Fatal("MaxDistance() over an unweighted key did not panic")
+			t.Fatal("Max() over an unweighted key did not panic")
 		}
 		if message, ok := recovered.(string); !ok || !strings.Contains(message, "equality") {
 			t.Errorf("panic value %v does not name the key", recovered)
 		}
 	}()
 
-	d.MaxDistance()
+	d.Max()
 }
 
 func TestCompilePatternOptionRejectsABadPattern(t *testing.T) {
@@ -498,7 +493,7 @@ func loadAggregateFixtures(t *testing.T) []aggregateFixture {
 // (derive_component.py's Distance._weights.update), so a fixture names
 // only the weights it cares about.
 func replay(fixture aggregateFixture) *Distance {
-	tun := DefaultTunables()
+	tun := testTunables()
 	maps.Copy(tun.DistanceWeights, fixture.Weights)
 
 	d := NewDistance(tun)
@@ -515,4 +510,14 @@ func mustPattern(t *testing.T, pattern string, ignoreCase bool) PatternOption {
 		t.Fatalf("CompilePatternOption(%q, %v): %v", pattern, ignoreCase, err)
 	}
 	return option
+}
+
+// mustPatterns compiles each of patterns case-sensitive.
+func mustPatterns(t *testing.T, patterns ...string) []PatternOption {
+	t.Helper()
+	options := make([]PatternOption, len(patterns))
+	for i, pattern := range patterns {
+		options[i] = mustPattern(t, pattern, false)
+	}
+	return options
 }

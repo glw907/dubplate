@@ -18,16 +18,8 @@ import (
 //
 // An ignored type falls through to the NEXT matching alias rather than
 // to nil; the ignored set is lowercased while the locale comparison is
-// not.
-//
-// A nil alias list is legal and selects nothing, which is a deliberate
-// divergence from beets' own recording["aliases"] at
-// musicbrainz.py:589: an absent aliases key raises KeyError there and
-// decodes to a nil slice here. RELEASE_INCLUDES always requests aliases,
-// so the raising branch is unreachable through a well-formed capture,
-// and _key_with_preferred_alias itself reads the same key through
-// .get(..., []) at :161.
-func preferredAlias(aliases []Alias, tun matcher.Tunables) *Alias {
+// not. A nil alias list selects nothing.
+func preferredAlias(aliases []alias, tun matcher.Tunables) *alias {
 	for _, locale := range tun.Languages {
 		for i, alias := range aliases {
 			if alias.Locale == nil || *alias.Locale != locale {
@@ -53,13 +45,39 @@ func preferredAlias(aliases []Alias, tun matcher.Tunables) *Alias {
 
 // keyWithPreferredAlias returns the alias name when preferredAlias
 // finds one and fallback otherwise, mirroring
-// _key_with_preferred_alias (musicbrainz.py:158-162). beets calls it at
-// three sites: the release title (:648), the release-group title
-// (:487-489), and the recording title (:443). This port has two
-// callers, because release_group_title is not in matcher.AlbumInfo.
-func keyWithPreferredAlias(aliases []Alias, fallback string, tun matcher.Tunables) string {
+// _key_with_preferred_alias (musicbrainz.py:158-162).
+func keyWithPreferredAlias(aliases []alias, fallback string, tun matcher.Tunables) string {
 	if alias := preferredAlias(aliases, tun); alias != nil {
 		return alias.Name
 	}
 	return fallback
+}
+
+// variousArtistsID is MusicBrainz's own special-purpose artist entity
+// for various-artists releases (beetsplug/musicbrainz.py:43).
+const variousArtistsID = "89ad4ac3-39f7-470e-963a-56509c546377"
+
+// parseArtistCredits flattens an artist-credit array into the artist
+// string, mirroring _parse_artist_credits
+// (beetsplug/musicbrainz.py:301-357). The joinphrase is appended after
+// the LAST element too, so a malformed credit whose final joinphrase is
+// non-empty leaks a trailing separator straight into the weight-3.0
+// album artist penalty; that is beets' behavior and the port reproduces
+// it.
+//
+// A preferred alias supplies the artist name where one is selected,
+// because beets takes the name from `alias or el["artist"]` (:328-330)
+// rather than from the credit element. The matcher reads neither
+// artist_sort (:337) nor artist_credit, so neither is produced.
+//
+// Callers pass a credit list validate has accepted, at the release level
+// and at every surviving track's resolved level both, so the empty-list
+// case that raises IndexError at musicbrainz.py:350 cannot reach here.
+func parseArtistCredits(parts []creditPart, tun matcher.Tunables) string {
+	var artist strings.Builder
+	for _, part := range parts {
+		artist.WriteString(keyWithPreferredAlias(part.Artist.Aliases, part.Artist.Name, tun))
+		artist.WriteString(part.JoinPhrase)
+	}
+	return artist.String()
 }

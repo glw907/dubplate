@@ -7,14 +7,14 @@ import (
 	"github.com/glw907/dubplate/internal/engine/matcher"
 )
 
-func plainTrack(id string, position int, title string) Track {
-	return Track{
+func plainTrack(id string, position int, title string) track {
+	return track{
 		Position: wireInt(position),
 		Title:    title,
-		Recording: Recording{
+		Recording: recording{
 			ID:           "rec-" + id,
 			Title:        title,
-			ArtistCredit: []CreditPart{simpleCreditPart("art-1", "Artist")},
+			ArtistCredit: []creditPart{simpleCreditPart("art-1", "Artist")},
 		},
 	}
 }
@@ -27,18 +27,18 @@ func TestTranslateAlbum_PlainSingleMediumRelease(t *testing.T) {
 		ID:             "rel-plain",
 		Title:          "Plain Album",
 		Disambiguation: "remaster",
-		ArtistCredit:   []CreditPart{simpleCreditPart("art-1", "Plain Artist")},
+		ArtistCredit:   []creditPart{simpleCreditPart("art-1", "Plain Artist")},
 		Country:        new("XW"),
 		Date:           "2001-03-04",
-		LabelInfo: []LabelInfo{{
+		LabelInfo: []labelInfo{{
 			CatalogNumber: new("CAT-1"),
-			Label:         &Label{Name: "Plain Label"},
+			Label:         &label{Name: "Plain Label"},
 		}},
-		ReleaseGroup: ReleaseGroup{FirstReleaseDate: "1999-01-01"},
-		Media: []Medium{{
+		ReleaseGroup: releaseGroup{FirstReleaseDate: "1999-01-01"},
+		Media: []medium{{
 			Position: 1,
 			Format:   new("CD"),
-			Tracks: []Track{
+			Tracks: []track{
 				plainTrack("t1", 1, "Track One"),
 				plainTrack("t2", 2, "Track Two"),
 			},
@@ -80,10 +80,10 @@ func TestTranslateAlbum_MediumsCountsUnfilteredWhileTracksAreFiltered(t *testing
 	rel := &Release{
 		ID:           "rel-two-media",
 		Title:        "Two Media Album",
-		ArtistCredit: []CreditPart{simpleCreditPart("art-1", "Artist")},
-		Media: []Medium{
-			{Position: 1, Format: new("CD"), Tracks: []Track{plainTrack("t1", 1, "A")}},
-			{Position: 2, Format: new("Vinyl"), Tracks: []Track{plainTrack("t2", 1, "B")}},
+		ArtistCredit: []creditPart{simpleCreditPart("art-1", "Artist")},
+		Media: []medium{
+			{Position: 1, Format: new("CD"), Tracks: []track{plainTrack("t1", 1, "A")}},
+			{Position: 2, Format: new("Vinyl"), Tracks: []track{plainTrack("t2", 1, "B")}},
 		},
 	}
 
@@ -112,11 +112,11 @@ func TestTranslateAlbum_VariousArtistsOverwritesArtistFields(t *testing.T) {
 	rel := &Release{
 		ID:           "rel-va",
 		Title:        "VA Album",
-		ArtistCredit: []CreditPart{simpleCreditPart(variousArtistsID, "Ignored Credit Name")},
-		Media: []Medium{{
+		ArtistCredit: []creditPart{simpleCreditPart(variousArtistsID, "Ignored Credit Name")},
+		Media: []medium{{
 			Position: 1,
 			Format:   new("CD"),
-			Tracks:   []Track{plainTrack("t1", 1, "A")},
+			Tracks:   []track{plainTrack("t1", 1, "A")},
 		}},
 	}
 
@@ -142,12 +142,12 @@ func TestTranslateAlbum_NoEventsNoDateFallsBackToOriginalDate(t *testing.T) {
 	rel := &Release{
 		ID:           "rel-fallback",
 		Title:        "Fallback Album",
-		ArtistCredit: []CreditPart{simpleCreditPart("art-1", "Artist")},
-		ReleaseGroup: ReleaseGroup{FirstReleaseDate: "1990-06-15"},
-		Media: []Medium{{
+		ArtistCredit: []creditPart{simpleCreditPart("art-1", "Artist")},
+		ReleaseGroup: releaseGroup{FirstReleaseDate: "1990-06-15"},
+		Media: []medium{{
 			Position: 1,
 			Format:   new("CD"),
-			Tracks:   []Track{plainTrack("t1", 1, "A")},
+			Tracks:   []track{plainTrack("t1", 1, "A")},
 		}},
 	}
 
@@ -174,15 +174,15 @@ func TestTranslateAlbum_LabelAndCatalogNumAreGuardedDifferently(t *testing.T) {
 	rel := &Release{
 		ID:           "rel-no-label",
 		Title:        "No Label Album",
-		ArtistCredit: []CreditPart{simpleCreditPart("art-1", "Artist")},
-		LabelInfo: []LabelInfo{{
+		ArtistCredit: []creditPart{simpleCreditPart("art-1", "Artist")},
+		LabelInfo: []labelInfo{{
 			CatalogNumber: new("CAT-9"),
-			Label:         &Label{Name: "[no label]"},
+			Label:         &label{Name: "[no label]"},
 		}},
-		Media: []Medium{{
+		Media: []medium{{
 			Position: 1,
 			Format:   new("CD"),
-			Tracks:   []Track{plainTrack("t1", 1, "A")},
+			Tracks:   []track{plainTrack("t1", 1, "A")},
 		}},
 	}
 
@@ -199,7 +199,7 @@ func TestTranslateAlbum_LabelAndCatalogNumAreGuardedDifferently(t *testing.T) {
 }
 
 // TestTranslateAlbum_MalformedReleaseWrapsSentinel proves TranslateAlbum
-// runs validate first and returns ErrMalformedRelease rather than
+// runs validate first and returns errMalformed rather than
 // panicking on a release whose artist-credit is empty.
 func TestTranslateAlbum_MalformedReleaseWrapsSentinel(t *testing.T) {
 	rel := &Release{ID: "rel-bad", Title: "Bad Album"}
@@ -207,8 +207,8 @@ func TestTranslateAlbum_MalformedReleaseWrapsSentinel(t *testing.T) {
 	if err == nil {
 		t.Fatal("TranslateAlbum returned no error for a release with empty artist-credit")
 	}
-	if !errors.Is(err, ErrMalformedRelease) {
-		t.Errorf("error %v does not wrap ErrMalformedRelease", err)
+	if !errors.Is(err, errMalformed) {
+		t.Errorf("error %v does not wrap errMalformed", err)
 	}
 }
 

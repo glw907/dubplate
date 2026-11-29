@@ -1,40 +1,33 @@
 package matcher
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // StringDist is beets' string_dist (autotag/distance.py:64-119): an edit
 // distance normalized by string length, discounted for the parts of a
 // title that carry little identifying weight.
 //
-// A nil pointer is Python's None. Two nils score 0.0 and one nil scores
-// 1.0, which is beets' own asymmetry: an absent field on both sides is
-// agreement, an absent field on one side is total disagreement. The
-// vocabulary types in info.go never produce a nil, so a nil here comes
-// from a caller modeling an unset source field.
+// beets also accepts None, scoring two Nones 0.0 and one None 1.0. No
+// field this package scores is ever absent, so the Go form takes plain
+// strings.
 //
 // The pipeline runs lowercase, article rotation, SD_REPLACE, then the
 // pattern loop, in that order (distance.py:75-119), and the order is
 // load-bearing at every step. The lowercase happens here and again inside
-// sdStrip after transliteration, and both are needed: see
-// TestStringDistLowercasesBeforeTransliterating.
+// sdStrip after transliteration, and both are needed, because
+// transliteration can turn a capital into different letters than its
+// lowercase form: unidecode maps "Ξ" to "Ks" but "ξ" to "x".
 //
-// The pattern table comes from tun rather than from beetsSDPatterns
-// directly, so [Compat.Apply] selects a table by assignment instead of
-// editing this function.
-func StringDist(tun Tunables, str1, str2 *string) float64 {
-	if str1 == nil && str2 == nil {
-		return 0
-	}
-	if str1 == nil || str2 == nil {
-		return 1
-	}
+// The pattern table is the one tun.Compat selects.
+func StringDist(tun Tunables, str1, str2 string) float64 {
+	a := applySDReplace(rotateEndWords(strings.ToLower(str1)))
+	b := applySDReplace(rotateEndWords(strings.ToLower(str2)))
 
-	a := applySDReplace(rotateEndWords(strings.ToLower(*str1)))
-	b := applySDReplace(rotateEndWords(strings.ToLower(*str2)))
-
-	baseDist := stringDistBasic(a, b)
+	baseDist := stringDistBasic(tun.Transliterate, a, b)
 	var penalty float64
-	for _, pattern := range tun.StringDistPatterns {
+	for _, pattern := range tun.Compat.stringDistPatterns() {
 		caseA := pattern.Pattern.ReplaceAllString(a, pattern.Replacement)
 		caseB := pattern.Pattern.ReplaceAllString(b, pattern.Replacement)
 		if caseA == a && caseB == b {
@@ -47,7 +40,7 @@ func StringDist(tun Tunables, str1, str2 *string) float64 {
 		// what the remaining patterns match. That is why the six
 		// patterns do not commute, and adopting on a zero delta is the
 		// easiest way to get this loop wrong.
-		caseDist := stringDistBasic(caseA, caseB)
+		caseDist := stringDistBasic(tun.Transliterate, caseA, caseB)
 		caseDelta := max(0, baseDist-caseDist)
 		if caseDelta == 0 {
 			continue
@@ -60,8 +53,8 @@ func StringDist(tun Tunables, str1, str2 *string) float64 {
 }
 
 // AddString adds the string distance between str1 and str2 under key
-// (distance.py:350-355). A nil is Python's None; see [StringDist].
-func (d *Distance) AddString(key string, str1, str2 *string) {
+// (distance.py:350-355).
+func (d *Distance) AddString(key, str1, str2 string) {
 	d.Add(key, StringDist(d.tun, str1, str2))
 }
 
@@ -76,8 +69,8 @@ func (d *Distance) AddString(key string, str1, str2 *string) {
 //
 // Two strings that strip to nothing score 0.0 rather than dividing by
 // zero, so a pair that is all punctuation reads as agreement.
-func stringDistBasic(str1, str2 string) float64 {
-	a, b := sdStrip(str1), sdStrip(str2)
+func stringDistBasic(translit func(rune) (string, bool), str1, str2 string) float64 {
+	a, b := sdStrip(translit, str1), sdStrip(translit, str2)
 	if a == "" && b == "" {
 		return 0
 	}
@@ -115,18 +108,18 @@ func levenshtein(a, b string) int {
 	return prev[len(rb)]
 }
 
-// sdStrip transliterates s, lowercases it, and drops every character
-// outside [a-z0-9], which is the normalization both halves of
-// _string_dist_basic perform before measuring.
+// sdStrip transliterates s through translit, lowercases it, and drops
+// every character outside [a-z0-9], which is the normalization both
+// halves of _string_dist_basic perform before measuring.
 //
 // The lowercase after transliteration is not redundant with the one
 // [StringDist] applies before it: unidecode maps an uppercase source
 // rune to uppercase ASCII, and it maps some runes to different letters
 // depending on their case.
-func sdStrip(s string) string {
+func sdStrip(translit func(rune) (string, bool), s string) string {
 	var stripped strings.Builder
 	stripped.Grow(len(s))
-	for _, r := range strings.ToLower(transliterate(s)) {
+	for _, r := range strings.ToLower(transliterate(translit, s)) {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
 			stripped.WriteByte(byte(r))
 		}
@@ -154,4 +147,96 @@ func rotateEndWords(s string) string {
 // expression metacharacter, so a literal replacement is exact.
 func applySDReplace(s string) string {
 	return strings.ReplaceAll(s, "&", "and")
+}
+
+// sdPattern is one entry in string_dist's pattern-discount table:
+// Pattern is deleted from both inputs wherever it matches, unanchored,
+// over the whole string, because SD_PATTERNS are re.sub arguments and
+// re.sub never anchors; the only "^" in beets' table is its own in
+// "^the ". The anchoring [CompilePatternOption] applies belongs to
+// Distance._eq's options and to nothing here. Weight is the penalty
+// added to the base distance for each side the deletion changed.
+//
+// Replacement is a [regexp.Regexp.Expand] template substituted for the
+// match instead of Python's empty string. Every row carries the zero
+// value except the featuring row, whose rewrite must keep the
+// character its Unicode-aware boundary consumed; see beetsSDPatterns'
+// doc comment.
+type sdPattern struct {
+	Pattern     *regexp.Regexp
+	Weight      float64
+	Replacement string
+}
+
+// sdEndWords is SD_END_WORDS (autotag/distance.py:34): words moved
+// from a trailing ", <word>" to the front of the string before the
+// pattern loop runs, so "something, the" scores equal to "the
+// something".
+var sdEndWords = []string{"the", "a", "an"}
+
+// The rows beetsSDPatterns and sdPatternsNoBracketDiscount share are
+// compiled once and held here, so the two tables cannot drift apart on
+// them.
+var (
+	sdArticle   = sdPattern{Pattern: regexp.MustCompile(`^the `), Weight: 0.1}
+	sdEPSingle  = sdPattern{Pattern: regexp.MustCompile(`[\[\(]?(ep|single)[\]\)]?`), Weight: 0.0}
+	sdFeaturing = sdPattern{Pattern: regexp.MustCompile(sdFeaturingPattern), Weight: 0.1, Replacement: `${1}`}
+	sdPart      = sdPattern{Pattern: regexp.MustCompile(`(, )?(pt\.|part) .+`), Weight: 0.2}
+)
+
+// sdFeaturingPattern is the featuring row's Go form.
+//
+// Beets' own featuring pattern is
+// [\[\(]?\b(featuring|feat|ft)\b[\. :].+ (autotag/distance.py:39).
+// Python re's \b is Unicode-aware and Go RE2's \b is ASCII-only, so a
+// straight port sees a word boundary inside "Geschäft" that Python does
+// not. sdFeaturingPattern translates the two \b checks into two
+// branches instead: a leading bracket needs no boundary check of its
+// own, because the trailing \b always holds (the separator class
+// [\. :] that must follow it carries no word character) and the
+// leading one is automatic after a bracket (a bracket is never a word
+// character, so the boundary there is already satisfied); every other
+// case reads the leading boundary as the start of the string or a rune
+// outside letters, digits, and underscore. That second branch keeps
+// the boundary rune in its own group, and the row's `${1}` Replacement
+// reinserts it, because beets' Unicode-aware \b consumes no character
+// while the translated branch's [^\pL\pN_] does; without the
+// replacement the rewrite would delete the non-word rune before the
+// trigger, which matters because unidecode maps some of those runes to
+// ASCII letters ("©" to "(c)", "™" to "(tm)").
+const sdFeaturingPattern = `[\[\(](?:featuring|feat|ft)[\. :].+|(^|[^\pL\pN_])(?:featuring|feat|ft)[\. :].+`
+
+// beetsSDPatterns is SD_PATTERNS (autotag/distance.py:36-42), beets'
+// six shipped discounts in their fixed order, held to beets' literals
+// one for one, with one named departure:
+// the featuring row carries sdFeaturingPattern and a `${1}`
+// Replacement, two ASCII-boundary branches sharing a
+// kept-character group, in place of beets' own literal and its empty
+// substitution, because Go RE2's \b is ASCII-only where Python re's is
+// Unicode-aware; see sdFeaturingPattern's doc comment above for the
+// full translation. The featuring pattern carries the word boundaries
+// upstream shipped in beets 2.14.0 (19d091440), so "ft" inside an
+// ordinary word such as "Draft" no longer reads as a featuring credit.
+var beetsSDPatterns = []sdPattern{
+	sdArticle,
+	sdEPSingle,
+	sdFeaturing,
+	{Pattern: regexp.MustCompile(`\(.*?\)`), Weight: 0.3},
+	{Pattern: regexp.MustCompile(`\[.*?\]`), Weight: 0.3},
+	sdPart,
+}
+
+// sdPatternsNoBracketDiscount carries beetsSDPatterns' six discounts
+// with the two 0.3-weight bracket patterns removed. That is not the
+// same as charging a parenthetical at full weight once a later pattern
+// fires: a full-weight discount still shifts str1, str2 and base_dist
+// for the rest of the loop where a removed pattern does not
+// (beets/autotag/distance.py:98-120). It is the corrected behavior for
+// beets' remix-parenthetical defect (#5868), selected when
+// [Compat.RemixParenthetical] is false.
+var sdPatternsNoBracketDiscount = []sdPattern{
+	sdArticle,
+	sdEPSingle,
+	sdFeaturing,
+	sdPart,
 }

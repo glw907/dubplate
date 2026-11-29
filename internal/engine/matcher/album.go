@@ -22,8 +22,8 @@ type albumPair struct {
 //
 // The order of the calls below is beets' own and is load-bearing.
 // Insertion order into Distance fixes the key sequence AddedKeys and
-// GenericPenaltyKeys report and the summation order RawDistance and
-// MaxDistance walk, and float addition is not associative, so a
+// GenericPenaltyNames report and the summation order Raw and Max
+// walk, and float addition is not associative, so a
 // reordering both reports a different sequence and sums to a different
 // number. A component that declines to add anything must decline in
 // exactly the place beets declines: firing where beets does not changes
@@ -34,29 +34,29 @@ type albumPair struct {
 // package that read time.Now would make every distance depend on when
 // it happened to run.
 //
-// The only error is an uncompilable preferred pattern, wrapped exactly
-// as [Tunables.Validate] wraps it at config load.
+// The only error is an uncompilable preferred pattern, the same error
+// [Tunables.Validate] returns at config load.
 func distanceForAlbum(items []ItemFields, info *AlbumInfo, pairs []albumPair, tun Tunables, evalDate time.Time) (*Distance, error) {
 	media, err := compileMediaPatterns(tun.Preferred.Media)
 	if err != nil {
-		return nil, fmt.Errorf("preferred.media: %w: %w", ErrInvalidTunable, err)
+		return nil, err
 	}
 	countries, err := compileCountryPatterns(tun.Preferred.Countries)
 	if err != nil {
-		return nil, fmt.Errorf("preferred.countries: %w: %w", ErrInvalidTunable, err)
+		return nil, err
 	}
 
 	likelies, _ := MostCommonTags(items)
 	dist := NewDistance(tun)
 	addAlbumArtist(dist, likelies, info)
-	addAlbumAlbum(dist, likelies, info)
+	addAlbumTitle(dist, likelies, info)
 	addAlbumMedia(dist, media, likelies, info)
 	addAlbumMediums(dist, likelies, info)
 	addAlbumYear(dist, tun.Preferred.OriginalYear, likelies, info, evalDate.Year())
 	addAlbumCountry(dist, countries, likelies, info)
-	addAlbumLabel(dist, likelies, info)
-	addAlbumCatalogNum(dist, likelies, info)
-	addAlbumDisambig(dist, likelies, info)
+	addIfBothSet(dist, "label", likelies.Label, info.Label)
+	addIfBothSet(dist, "catalognum", likelies.CatalogNum, info.CatalogNum)
+	addIfBothSet(dist, "albumdisambig", likelies.AlbumDisambig, info.AlbumDisambig)
 	addAlbumID(dist, likelies, info)
 	addAlbumTracks(dist, tun, info.VA, pairs)
 	addAlbumMissingTracks(dist, info, pairs)
@@ -73,14 +73,14 @@ func addAlbumArtist(dist *Distance, likelies Likelies, info *AlbumInfo) {
 	if info.VA {
 		return
 	}
-	dist.AddString("artist", &likelies.Artist, &info.Artist)
+	dist.AddString("artist", likelies.Artist, info.Artist)
 }
 
-// addAlbumAlbum is distance()'s album component
+// addAlbumTitle is distance()'s album component
 // (autotag/distance.py:450-451): always adds, because an album title is
 // never optional the way media, mediums, or country are.
-func addAlbumAlbum(dist *Distance, likelies Likelies, info *AlbumInfo) {
-	dist.AddString("album", &likelies.Album, &info.Album)
+func addAlbumTitle(dist *Distance, likelies Likelies, info *AlbumInfo) {
+	dist.AddString("album", likelies.Album, info.Album)
 }
 
 // addAlbumMedia is distance()'s media component
@@ -89,7 +89,7 @@ func addAlbumAlbum(dist *Distance, likelies Likelies, info *AlbumInfo) {
 // it ranks the candidate's media by pattern position (AddPriority);
 // otherwise, when the item set itself agrees on a media type, it grades
 // a plain equality against that.
-func addAlbumMedia(dist *Distance, preferred []any, likelies Likelies, info *AlbumInfo) {
+func addAlbumMedia(dist *Distance, preferred []PatternOption, likelies Likelies, info *AlbumInfo) {
 	if info.Media == "" {
 		return
 	}
@@ -107,12 +107,18 @@ func addAlbumMedia(dist *Distance, preferred []any, likelies Likelies, info *Alb
 // `(\d+x)?(<pat>)`, case-insensitive, matching beets' own
 // `re.compile(rf"(\d+x)?({pat})", re.I)` (distance.py:459); the
 // `(\d+x)?` prefix tolerates a leading disc-count marker like "2xCD".
-func compileMediaPatterns(patterns []string) ([]any, error) {
-	options := make([]any, len(patterns))
+func compileMediaPatterns(patterns []string) ([]PatternOption, error) {
+	return compilePreferred("preferred.media", `(\d+x)?(%s)`, patterns)
+}
+
+// compilePreferred compiles each of patterns, set into format,
+// case-insensitive. An error names field and wraps errInvalidTunable.
+func compilePreferred(field, format string, patterns []string) ([]PatternOption, error) {
+	options := make([]PatternOption, len(patterns))
 	for i, pattern := range patterns {
-		option, err := CompilePatternOption(`(\d+x)?(`+pattern+`)`, true)
+		option, err := CompilePatternOption(fmt.Sprintf(format, pattern), true)
 		if err != nil {
-			return nil, fmt.Errorf("matcher: preferred.media pattern %s does not compile: %w", pattern, err)
+			return nil, fmt.Errorf("%s: %w: pattern %s does not compile: %w", field, errInvalidTunable, pattern, err)
 		}
 		options[i] = option
 	}
@@ -142,10 +148,6 @@ func addAlbumMediums(dist *Distance, likelies Likelies, info *AlbumInfo) {
 //     the original year; a ratioed penalty when the candidate carries
 //     an original year; a flat 1.0 otherwise.
 //  3. Neither condition holds: decline (no penalty added at all).
-//
-// No committed corpus case sets preferred.original_year, so branch 1's
-// coverage is the hand-authored
-// testdata/album_year_preferred_original.json table.
 func addAlbumYear(dist *Distance, preferOriginal bool, likelies Likelies, info *AlbumInfo, evalYear int) {
 	if info.Year != 0 && preferOriginal {
 		original := info.OriginalYear
@@ -188,59 +190,30 @@ func absInt(n int) int {
 // by pattern position (AddPriority); otherwise, when both the item
 // set's likely country and the candidate's own are set, grades a plain
 // string distance between the two codes.
-func addAlbumCountry(dist *Distance, preferred []any, likelies Likelies, info *AlbumInfo) {
+func addAlbumCountry(dist *Distance, preferred []PatternOption, likelies Likelies, info *AlbumInfo) {
 	if info.Country != "" && len(preferred) > 0 {
 		dist.AddPriority("country", info.Country, preferred...)
 		return
 	}
-	if likelies.Country != "" && info.Country != "" {
-		dist.AddString("country", &likelies.Country, &info.Country)
-	}
+	addIfBothSet(dist, "country", likelies.Country, info.Country)
 }
 
 // compileCountryPatterns compiles each preferred pattern
 // case-insensitive with no `(\d+x)?` wrapper: beets compiles country
 // patterns as a bare `re.compile(pat, re.I)` (distance.py:497).
-func compileCountryPatterns(patterns []string) ([]any, error) {
-	options := make([]any, len(patterns))
-	for i, pattern := range patterns {
-		option, err := CompilePatternOption(pattern, true)
-		if err != nil {
-			return nil, fmt.Errorf("matcher: preferred.countries pattern %s does not compile: %w", pattern, err)
-		}
-		options[i] = option
-	}
-	return options, nil
+func compileCountryPatterns(patterns []string) ([]PatternOption, error) {
+	return compilePreferred("preferred.countries", "%s", patterns)
 }
 
-// addAlbumLabel is distance()'s label component
-// (autotag/distance.py:504-506): fires only when both the item set's
-// likely label and the candidate's own label are set.
-func addAlbumLabel(dist *Distance, likelies Likelies, info *AlbumInfo) {
-	if likelies.Label == "" || info.Label == "" {
+// addIfBothSet grades a string distance under key only when both the
+// item set's likely value and the candidate's own are set, the guard
+// beets' label, catalognum, albumdisambig, and fallback country
+// components share (autotag/distance.py:500-518).
+func addIfBothSet(dist *Distance, key, likely, cand string) {
+	if likely == "" || cand == "" {
 		return
 	}
-	dist.AddString("label", &likelies.Label, &info.Label)
-}
-
-// addAlbumCatalogNum is distance()'s catalognum component
-// (autotag/distance.py:508-512): fires only when both the item set's
-// likely catalog number and the candidate's own are set.
-func addAlbumCatalogNum(dist *Distance, likelies Likelies, info *AlbumInfo) {
-	if likelies.CatalogNum == "" || info.CatalogNum == "" {
-		return
-	}
-	dist.AddString("catalognum", &likelies.CatalogNum, &info.CatalogNum)
-}
-
-// addAlbumDisambig is distance()'s albumdisambig component
-// (autotag/distance.py:514-518): fires only when both the item set's
-// likely disambiguation string and the candidate's own are set.
-func addAlbumDisambig(dist *Distance, likelies Likelies, info *AlbumInfo) {
-	if likelies.AlbumDisambig == "" || info.AlbumDisambig == "" {
-		return
-	}
-	dist.AddString("albumdisambig", &likelies.AlbumDisambig, &info.AlbumDisambig)
+	dist.AddString(key, likely, cand)
 }
 
 // addAlbumID is distance()'s album_id component
@@ -264,9 +237,9 @@ func addAlbumID(dist *Distance, likelies Likelies, info *AlbumInfo) {
 // inspect why a given pair scored what it did.
 func addAlbumTracks(dist *Distance, tun Tunables, va bool, pairs []albumPair) {
 	for _, pair := range pairs {
-		trackDist := DistanceForTrack(tun, pair.Item, pair.Info, va)
+		trackDist := TrackDistance(tun, pair.Item, pair.Info, va)
 		dist.Add("tracks", trackDist.Distance())
-		dist.Tracks = append(dist.Tracks, TrackDistance{Info: pair.Info, Dist: trackDist})
+		dist.Tracks = append(dist.Tracks, TrackMatch{Info: pair.Info, Dist: trackDist})
 	}
 }
 

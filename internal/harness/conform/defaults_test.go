@@ -4,8 +4,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -61,7 +59,7 @@ func TestCommittedCasesEchoTunablesDefaults(t *testing.T) {
 		// match: or musicbrainz: key, so the move is
 		// behavior-preserving and closes the drift before a fourth
 		// profile makes it real.
-		want, err := gradeTunables(c.Profile)
+		want, err := gradeTunables(c.Profile, testTransliterate)
 		if err != nil {
 			t.Fatalf("case %s: %v", c.ID, err)
 		}
@@ -108,7 +106,7 @@ func TestDefaultsCrossCheckCatchesPerturbedThreshold(t *testing.T) {
 		StrongRecThresh: want.StrongRecThresh,
 		MediumRecThresh: 0.09,
 		RecGapThresh:    want.RecGapThresh,
-		MaxRec:          maps.Clone(want.MaxRec),
+		MaxRec:          map[string]string{"missing_tracks": "medium", "unmatched_tracks": "medium"},
 	}
 
 	err := CheckCaseThresholds("fixture/perturbed-threshold", want, got)
@@ -148,9 +146,9 @@ func TestUnidecodeCheckCatchesStampMismatch(t *testing.T) {
 	}
 }
 
-// TestItemFieldsProjectionAgreesWithCorpus proves matcher.ProjectItemFields'
-// typed-default projection (contract 10) agrees with real corpus data,
-// not only with Task 1's own hand-authored fixture: it reads a
+// TestItemFieldsProjectionAgreesWithCorpus proves projectItemFields'
+// typed-default projection agrees with real corpus data, not only with
+// a hand-authored fixture: it reads a
 // committed case's first item, picks a field that item omits, and
 // asserts the projection reads that field as beets' typed default
 // rather than as an absent value.
@@ -169,7 +167,7 @@ func TestItemFieldsProjectionAgreesWithCorpus(t *testing.T) {
 		t.Fatalf("case %s: item[0] unexpectedly carries barcode; the fixture case or field needs to change", c.ID)
 	}
 
-	got := matcher.ProjectItemFields(item)
+	got := projectItemFields(item)
 	if got.Barcode != "" {
 		t.Errorf("case %s: item[0]: barcode is omitted and projected to %q, want the beets typed default \"\"", c.ID, got.Barcode)
 	}
@@ -179,7 +177,7 @@ func TestItemFieldsProjectionAgreesWithCorpus(t *testing.T) {
 // which cannot import the engine, to the tables patternTables resolves.
 func TestEveryLegalPatternTableResolves(t *testing.T) {
 	for _, name := range analysis.LegalPatternTables {
-		if len(patternTables[name]) == 0 {
+		if _, ok := patternTables[name]; !ok {
 			t.Errorf("legal pattern table %q resolves to no matcher table", name)
 		}
 	}
@@ -209,34 +207,30 @@ func TestDefaultGradingRefusesAWrongPatternTable(t *testing.T) {
 	}
 	dir := filepath.Join(root, "corpus", "cases", id)
 
-	if _, err := gradeCaseDefault(t.Context(), dir, led); err != nil {
+	if _, err := gradeCaseDefault(t.Context(), dir, led, testTransliterate); err != nil {
 		t.Fatalf("gradeCaseDefault with the committed table = %v, want nil", err)
 	}
 
 	row.PatternTable = "BeetsSDPatterns"
-	_, err = gradeCaseDefault(t.Context(), dir, led)
+	_, err = gradeCaseDefault(t.Context(), dir, led, testTransliterate)
 	if err == nil || !strings.Contains(err.Error(), id) || !strings.Contains(err.Error(), "BeetsSDPatterns") {
 		t.Errorf("gradeCaseDefault with a wrong table = %v, want an error naming %s and BeetsSDPatterns", err, id)
 	}
 }
 
 // TestCheckPatternTableGradesBothRefusals covers the two ways a name can
-// fail: it resolves to no table, or it resolves to a table whose rows
-// differ from the one the run scored under.
+// fail: it resolves to no table, or it resolves to a table other than
+// the one the run scored under.
 func TestCheckPatternTableGradesBothRefusals(t *testing.T) {
-	named := matcher.SDPatternsNoBracketDiscount
-	other := slices.Clone(named)
-	other[0].Weight += 0.25
-
 	tests := []struct {
 		name    string
 		table   string
-		scored  []matcher.SDPattern
+		scored  matcher.Compat
 		wantErr string
 	}{
-		{"the scored table", "SDPatternsNoBracketDiscount", named, ""},
-		{"an unknown name", "NoSuchTable", named, `names no matcher table`},
-		{"a table with a different weight", "SDPatternsNoBracketDiscount", other, `is not the table default-mode grading scored under`},
+		{"the scored table", "SDPatternsNoBracketDiscount", matcher.DefaultCompat(), ""},
+		{"an unknown name", "NoSuchTable", matcher.DefaultCompat(), `names no matcher table`},
+		{"a run scored under the other table", "SDPatternsNoBracketDiscount", matcher.FullCompat(), `is not the table default-mode grading scored under`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -248,23 +242,5 @@ func TestCheckPatternTableGradesBothRefusals(t *testing.T) {
 				t.Errorf("checkPatternTable = %v, want an error containing %q", err, tc.wantErr)
 			}
 		})
-	}
-}
-
-// TestQuietImportTunablesMatchesTheEstateProfile is the drift guard
-// between two live definitions of one configuration: gradeTunables must
-// stay profile-driven, because the stock profile overlays nothing
-// (translate.go:205-206), while matcher.QuietImportTunables is the
-// engine-side constructor the import pipeline uses and may not reach
-// across the arch wall for it. Two definitions of one configuration
-// is the drift internal/engine/matcher/info.go:148-150 warns about;
-// this one-line assertion is what fires the day either moves.
-func TestQuietImportTunablesMatchesTheEstateProfile(t *testing.T) {
-	want, err := gradeTunables("estate")
-	if err != nil {
-		t.Fatalf("gradeTunables(\"estate\") = %v", err)
-	}
-	if got := matcher.QuietImportTunables(); !reflect.DeepEqual(got, want) {
-		t.Error("matcher.QuietImportTunables and gradeTunables(\"estate\") have drifted")
 	}
 }

@@ -1,6 +1,8 @@
 package musicbrainz
 
 import (
+	"cmp"
+
 	"github.com/glw907/dubplate/internal/engine/matcher"
 )
 
@@ -12,10 +14,9 @@ const dataTrackTitle = "[data track]"
 // builtTrack is the matcher's TrackInfo plus the one field the
 // translation needs and the vocabulary deliberately does not carry: the
 // medium's own format string, from which AlbumInfo.Media is derived
-// (beetsplug/musicbrainz.py:654-658). TrackInfo declares itself "the
-// eight fields the track-level distance path reads ... and nothing
-// else" (matcher/info.go:69-72), and per-track media is never read by
-// that path, so it stays here rather than widening the vocabulary.
+// (beetsplug/musicbrainz.py:654-658). The track distance path never
+// reads per-track media, so it stays here rather than widening
+// [matcher.TrackInfo].
 //
 // Info.Index and Info.DataSource are left zero here: Index is assigned
 // by extractTracks across all valid media, and DataSource is the one
@@ -34,7 +35,7 @@ type builtTrack struct {
 // and the video drop under tun.IgnoreVideoTracks; then the three
 // track-level overrides. Index is left zero here and assigned by the
 // caller across all valid media.
-func tracksFromMedium(m Medium, tun matcher.Tunables) []builtTrack {
+func tracksFromMedium(m medium, tun matcher.Tunables) []builtTrack {
 	var built []builtTrack
 	for _, tr := range assembledTracks(m, !tun.IgnoreDataTracks) {
 		if tr.Recording.Title == dataTrackTitle {
@@ -51,10 +52,9 @@ func tracksFromMedium(m Medium, tun matcher.Tunables) []builtTrack {
 // buildTrack applies the three track-level overrides to tr's recording
 // and returns the resulting builtTrack. The length and artist-credit
 // overrides are truthiness, not nil-ness (a track length of 0 falls
-// back to the recording length exactly as a null does); the title
-// override additionally guards on preferredAlias, which is why it reads
-// recording.Aliases a second time through keyWithPreferredAlias.
-func buildTrack(m Medium, tr Track, tun matcher.Tunables) builtTrack {
+// back to the recording length exactly as a null does), and a preferred
+// recording alias outranks both titles.
+func buildTrack(m medium, tr track, tun matcher.Tunables) builtTrack {
 	recording := tr.Recording
 
 	length := recording.Length
@@ -66,18 +66,10 @@ func buildTrack(m Medium, tr Track, tun matcher.Tunables) builtTrack {
 		lengthMS = *length
 	}
 
-	title := recording.Title
-	if tr.Title != "" && preferredAlias(recording.Aliases, tun) == nil {
-		title = tr.Title
-	}
-	title = keyWithPreferredAlias(recording.Aliases, title, tun)
-
-	artist := parseArtistCredits(resolvedTrackCredit(tr), tun).Artist
-
 	return builtTrack{
 		Info: matcher.TrackInfo{
-			Title:       title,
-			Artist:      artist,
+			Title:       keyWithPreferredAlias(recording.Aliases, cmp.Or(tr.Title, recording.Title), tun),
+			Artist:      parseArtistCredits(resolvedTrackCredit(tr), tun),
 			Length:      lengthMS / 1000.0,
 			MediumIndex: int(tr.Position),
 			Medium:      m.Position,
@@ -160,14 +152,14 @@ func deriveMedia(tracks []builtTrack) string {
 // validate passes true, because it has no Tunables to apply a filter
 // with and a track later dropped by a filter is still a track this
 // boundary check must be able to read without panicking.
-func assembledTracks(medium Medium, withDataTracks bool) []Track {
-	var tracks []Track
-	if medium.Pregap != nil {
-		tracks = append(tracks, *medium.Pregap)
+func assembledTracks(m medium, withDataTracks bool) []track {
+	var tracks []track
+	if m.Pregap != nil {
+		tracks = append(tracks, *m.Pregap)
 	}
-	tracks = append(tracks, medium.Tracks...)
+	tracks = append(tracks, m.Tracks...)
 	if withDataTracks {
-		tracks = append(tracks, medium.DataTracks...)
+		tracks = append(tracks, m.DataTracks...)
 	}
 	return tracks
 }
@@ -176,9 +168,9 @@ func assembledTracks(medium Medium, withDataTracks bool) []Track {
 // track's own artist-credit when non-empty, the recording's otherwise
 // (recording["artist_credit"] = track["artist_credit"] or
 // recording["artist_credit"], beetsplug/musicbrainz.py:586-588).
-func resolvedTrackCredit(track Track) []CreditPart {
-	if len(track.ArtistCredit) > 0 {
-		return track.ArtistCredit
+func resolvedTrackCredit(tr track) []creditPart {
+	if len(tr.ArtistCredit) > 0 {
+		return tr.ArtistCredit
 	}
-	return track.Recording.ArtistCredit
+	return tr.Recording.ArtistCredit
 }

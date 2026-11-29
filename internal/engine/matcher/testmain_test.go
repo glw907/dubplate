@@ -20,6 +20,6 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	SetTransliterator(table.Lookup)
+	testTransliterate = table.Lookup
 	os.Exit(m.Run())
 }

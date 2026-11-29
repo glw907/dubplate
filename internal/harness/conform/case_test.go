@@ -18,6 +18,10 @@ import (
 	"github.com/glw907/dubplate/internal/harness/stub"
 )
 
+// testTransliterate is the pinned Unidecode table's lookup, which
+// TestMain loads before any test runs.
+var testTransliterate func(rune) (string, bool)
+
 // TestCheckRequestSetFiresOnAWrongLookupPath proves both halves of the
 // request-set rule on a fixture whose one logged lookup carries a bogus
 // inc= value the client never builds: the client's real request is a
@@ -206,7 +210,7 @@ func gradeFixtureCase(t *testing.T, name string) (CaseGradeSummary, error) {
 	loadIfPresent(t, dir, "oracle_bugs.json", bugs)
 	led := ledgers{ties: ties, prox: prox, adj: adj, bugs: bugs}
 
-	res, err := gradeCase(context.Background(), dir, led)
+	res, err := gradeCase(context.Background(), dir, led, testTransliterate)
 	if err != nil {
 		return CaseGradeSummary{}, err
 	}
@@ -227,7 +231,7 @@ var compatSummary = sync.OnceValues(func() (CaseGradeSummary, error) {
 	if err != nil {
 		return CaseGradeSummary{}, err
 	}
-	return GradeCases(root, ModeCompat)
+	return GradeCases(root, ModeCompat, testTransliterate)
 })
 
 func TestWholeCorpusGradesCleanlyInCompatMode(t *testing.T) {
@@ -287,7 +291,7 @@ func TestNoCommittedCaseHasTwoExtraItemsSharingASortKey(t *testing.T) {
 		checked++
 		seen := make(map[[3]string]bool, len(c.Expected.ExtraItems))
 		for _, idx := range c.Expected.ExtraItems {
-			it := matcher.ProjectItemFields(c.Input.Items[idx])
+			it := projectItemFields(c.Input.Items[idx])
 			k := [3]string{strconv.Itoa(it.Disc), strconv.Itoa(it.Track), it.Title}
 			if seen[k] {
 				t.Errorf("%s: two extra items share the sort key %v; beets' own record is no longer reproducible run to run", c.ID, k)
@@ -310,7 +314,7 @@ var defaultSummary = sync.OnceValues(func() (CaseGradeSummary, error) {
 	if err != nil {
 		return CaseGradeSummary{}, err
 	}
-	return GradeCases(root, ModeDefault)
+	return GradeCases(root, ModeDefault, testTransliterate)
 })
 
 func TestWholeCorpusGradesVerdictsInCompatMode(t *testing.T) {

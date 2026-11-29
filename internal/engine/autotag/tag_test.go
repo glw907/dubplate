@@ -1,8 +1,7 @@
-package tag
+package autotag
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +17,19 @@ import (
 // evalDate is the fixed evaluation date every test in this package
 // shares, never a clock read.
 var evalDate = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+
+// testTransliterate is the pinned Unidecode table's lookup, which
+// TestMain loads before any test runs.
+var testTransliterate func(rune) (string, bool)
+
+// testTunables returns matcher.DefaultTunables with testTransliterate
+// installed.
+func testTunables() matcher.Tunables {
+	tun := matcher.DefaultTunables()
+	tun.Transliterate = testTransliterate
+	tun.Compat = matcher.DefaultCompat()
+	return tun
+}
 
 // taggingServer serves the release and search bodies committed under
 // testdata/name, and records every request path (including its query
@@ -52,9 +64,11 @@ func taggingServer(t *testing.T, name string) (*httptest.Server, *[]string) {
 // statusServer answers every release lookup with status, alongside
 // Retry-After: 0 so a retryable status collapses its backoff schedule
 // to no real wall time: without it maxAttempts (7) with
-// backoff waits 0+1+2+4+8+16 spends 31 real seconds per gate run. A
-// search finds no releases, so a dropped lookup ends in ErrNoCandidates
-// rather than in a failed search.
+// backoff waits 0+1+2+4+8+16 spends 31 real seconds per gate run.
+// ClientConfig exposes no sleep hook, so the header is the only lever a
+// caller outside musicbrainz has. A search finds no releases, so a
+// dropped lookup ends in an empty Proposal rather than in a failed
+// search.
 func statusServer(t *testing.T, status int) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -149,7 +163,7 @@ func TestAlbumTakesTheIDMatchEarlyReturnAndIssuesNoSearch(t *testing.T) {
 	// search. The mutation that proves it fires: relax the rec ==
 	// strong guard, which turns this into two requests.
 	srv, paths := taggingServer(t, "early-return")
-	p, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), matcher.DefaultTunables(), matcher.DefaultCompat(), evalDate)
+	p, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), testTunables(), evalDate)
 	if err != nil {
 		t.Fatalf("Album: %v", err)
 	}
@@ -170,42 +184,42 @@ func TestAlbumSearchesWhenTheIDMatchIsExactlyMedium(t *testing.T) {
 	// search. Relaxing the guard turns that into one lookup and no
 	// search.
 	srv, paths := taggingServer(t, "medium-id")
-	p, err := Album(context.Background(), clientFor(t, srv), mediumIDItems(), matcher.DefaultTunables(), matcher.DefaultCompat(), evalDate)
+	p, err := Album(context.Background(), clientFor(t, srv), mediumIDItems(), testTunables(), evalDate)
 	if err != nil {
 		t.Fatalf("Album: %v", err)
 	}
 	if p.Recommendation == matcher.RecStrong {
 		t.Fatal("the fixture's ID candidate scores strong, so it can no longer discriminate the guard")
 	}
-	var searches int
-	for _, path := range *paths {
-		if strings.HasPrefix(path, "/ws/2/release?") {
-			searches++
-		}
-	}
-	if searches != 1 {
+	if countSearches(*paths) != 1 {
 		t.Errorf("issued %v, want one lookup and one search: the early return needs rec == strong (match.py:436)", *paths)
 	}
 }
 
 func TestAlbumFallsThroughToSearchWhenTheIDMatchIsNotStrong(t *testing.T) {
 	srv, paths := taggingServer(t, "search-fallback")
-	p, err := Album(context.Background(), clientFor(t, srv), searchFallbackItems(), matcher.DefaultTunables(), matcher.DefaultCompat(), evalDate)
+	p, err := Album(context.Background(), clientFor(t, srv), searchFallbackItems(), testTunables(), evalDate)
 	if err != nil {
 		t.Fatalf("Album: %v", err)
 	}
 	if len(p.Candidates) < 2 {
 		t.Fatalf("Candidates = %d, want the ID candidate plus at least one search candidate", len(p.Candidates))
 	}
-	var searches int
-	for _, path := range *paths {
+	if got := countSearches(*paths); got != 1 {
+		t.Errorf("issued %d searches, want exactly 1", got)
+	}
+}
+
+// countSearches counts the release searches in paths, as distinct from
+// the release lookups.
+func countSearches(paths []string) int {
+	var n int
+	for _, path := range paths {
 		if strings.HasPrefix(path, "/ws/2/release?") {
-			searches++
+			n++
 		}
 	}
-	if searches != 1 {
-		t.Errorf("issued %d searches, want exactly 1", searches)
-	}
+	return n
 }
 
 func TestAlbumTimidNeverTakesTheEarlyReturn(t *testing.T) {
@@ -213,10 +227,10 @@ func TestAlbumTimidNeverTakesTheEarlyReturn(t *testing.T) {
 	// branch is corpus-unreachable (declared gap 4). The hand fixture is
 	// the early-return case with Timid set: the same strong ID match
 	// must now also search.
-	tun := matcher.DefaultTunables()
+	tun := testTunables()
 	tun.Timid = true
 	srv, paths := taggingServer(t, "early-return")
-	if _, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), tun, matcher.DefaultCompat(), evalDate); err != nil {
+	if _, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), tun, evalDate); err != nil {
 		t.Fatalf("Album: %v", err)
 	}
 	if len(*paths) < 2 {
@@ -238,7 +252,7 @@ func TestAlbumMatchByIDEarlyBranches(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv, paths := taggingServer(t, "search-fallback")
-			if _, err := Album(context.Background(), clientFor(t, srv), tt.items, matcher.DefaultTunables(), matcher.DefaultCompat(), evalDate); err != nil {
+			if _, err := Album(context.Background(), clientFor(t, srv), tt.items, testTunables(), evalDate); err != nil {
 				t.Fatalf("Album: %v", err)
 			}
 			if strings.HasPrefix((*paths)[0], "/ws/2/release/") {
@@ -249,43 +263,46 @@ func TestAlbumMatchByIDEarlyBranches(t *testing.T) {
 }
 
 func TestAlbumDropsA404LookupAndPropagatesEverythingElse(t *testing.T) {
-	// A dropped lookup leaves no candidate, so Album answers
-	// ErrNoCandidates; a propagated one answers the client's own error,
-	// which must not be mistaken for an empty candidate set.
+	// A dropped lookup leaves no candidate, so Album answers an empty
+	// Proposal recommending none; a propagated one answers the client's
+	// own error, which must not be mistaken for an empty candidate set.
 	tests := []struct {
 		name    string
 		status  int
-		wantErr error
+		wantErr string
 	}{
-		{"404 drops the candidate", http.StatusNotFound, ErrNoCandidates},
-		{"503 propagates", http.StatusServiceUnavailable, musicbrainz.ErrUnavailable},
+		{"404 drops the candidate", http.StatusNotFound, ""},
+		{"503 propagates", http.StatusServiceUnavailable, "musicbrainz unavailable"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// statusServer sends Retry-After: 0 alongside the status.
-			// Without it the 503 row spends 31 seconds of real wall
-			// time on every gate run: the client's maxAttempts is 7,
-			// 503 is retryable, and the six backoff waits are
-			// 0+1+2+4+8+16 seconds. The client's sleep hook is
-			// unexported and ClientConfig exposes no way to inject
-			// one, so the header is the only lever a caller outside
-			// musicbrainz has, and retryWait parses delta-seconds
-			// ahead of the backoff.
-			//
 			// The one-second budget is proved with a time.After race
 			// rather than time.Now/time.Since: internal/engine must
 			// never read the clock (TestEngineNeverReadsTheClock walks
 			// this file too), and time.After makes no such call.
 			srv := statusServer(t, tt.status)
-			done := make(chan error, 1)
+			type result struct {
+				p   *Proposal
+				err error
+			}
+			done := make(chan result, 1)
 			go func() {
-				_, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), matcher.DefaultTunables(), matcher.DefaultCompat(), evalDate)
-				done <- err
+				p, err := Album(context.Background(), clientFor(t, srv), earlyReturnItems(), testTunables(), evalDate)
+				done <- result{p, err}
 			}()
 			select {
-			case err := <-done:
-				if !errors.Is(err, tt.wantErr) {
-					t.Errorf("Album = %v, want an error wrapping %v", err, tt.wantErr)
+			case r := <-done:
+				if tt.wantErr != "" {
+					if r.err == nil || !strings.Contains(r.err.Error(), tt.wantErr) {
+						t.Errorf("Album = %v, want an error containing %q", r.err, tt.wantErr)
+					}
+					return
+				}
+				if r.err != nil {
+					t.Fatalf("Album: %v", r.err)
+				}
+				if len(r.p.Candidates) != 0 || r.p.Recommendation != matcher.RecNone {
+					t.Errorf("Album = %d candidates at %v, want none at RecNone", len(r.p.Candidates), r.p.Recommendation)
 				}
 			case <-time.After(time.Second):
 				t.Fatal("took over a second; statusServer must send Retry-After: 0 so the retry schedule collapses")

@@ -1,11 +1,10 @@
-package tag
+package autotag
 
 import (
 	"fmt"
 	"os"
 	"testing"
 
-	"github.com/glw907/dubplate/internal/engine/matcher"
 	"github.com/glw907/dubplate/internal/unidecode/unidecodetest"
 )
 
@@ -21,6 +20,6 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	matcher.SetTransliterator(table.Lookup)
+	testTransliterate = table.Lookup
 	os.Exit(m.Run())
 }

@@ -20,7 +20,7 @@
 //
 // Case replay: case.go replays every committed case
 // through the matcher's own public entry point
-// (internal/engine/tag.Album) against a stub built from that case's
+// (internal/engine/autotag.Album) against a stub built from that case's
 // log, and grades the run against the case's derived record, field by
 // field, under the grading policy the four ledgers in corpus/analysis
 // give that case. It grades the request SET as well as the record: a

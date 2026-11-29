@@ -69,7 +69,7 @@ func TestReleaseIncludesJoinsToTheCommittedIncludeSet(t *testing.T) {
 // committed corpus proves reach the wire unescaped.
 //
 // Mutation: removing "-" from luceneSpecial fails the hyphen row here and
-// the arid row in TestAlbumSearchForRendersTheCommittedShapes.
+// the arid row in TestNewAlbumSearchRendersTheCommittedShapes.
 func TestEscapeLucene(t *testing.T) {
 	fx := loadTestdata[renderingFixtures](t, "query/rendering.json")
 	if len(fx.Escape) != 30 {
@@ -152,35 +152,35 @@ func TestVALikelyTakesEachDisjunctAlone(t *testing.T) {
 	tests := []struct {
 		name      string
 		likelies  matcher.Likelies
-		consensus map[string]bool
+		consensus matcher.Consensus
 		items     []matcher.ItemFields
 		want      bool
 	}{
 		{
 			name:      "no artist consensus",
 			likelies:  matcher.Likelies{Artist: "Northline"},
-			consensus: map[string]bool{"artist": false},
+			consensus: matcher.Consensus{Artist: false},
 			items:     plain,
 			want:      true,
 		},
 		{
 			name:      "the likely artist names a various-artists placeholder",
 			likelies:  matcher.Likelies{Artist: "Unknown"},
-			consensus: map[string]bool{"artist": true},
+			consensus: matcher.Consensus{Artist: true},
 			items:     plain,
 			want:      true,
 		},
 		{
 			name:      "one item carries the comp flag",
 			likelies:  matcher.Likelies{Artist: "Northline"},
-			consensus: map[string]bool{"artist": true},
+			consensus: matcher.Consensus{Artist: true},
 			items:     compFlagged,
 			want:      true,
 		},
 		{
 			name:      "no disjunct holds",
 			likelies:  matcher.Likelies{Artist: "Northline"},
-			consensus: map[string]bool{"artist": true},
+			consensus: matcher.Consensus{Artist: true},
 			items:     plain,
 			want:      false,
 		},
@@ -200,7 +200,7 @@ func TestVALikelyTakesEachDisjunctAlone(t *testing.T) {
 // them.
 //
 // Mutation: reversing the criteria order fails both rows here and both
-// rows of TestAlbumSearchForRendersTheCommittedShapes.
+// rows of TestNewAlbumSearchRendersTheCommittedShapes.
 func TestAlbumCriteriaOrdersTheCorpusReachableShapes(t *testing.T) {
 	likelies := matcher.Likelies{Artist: "Northline", Album: "Static Coast"}
 	tests := []struct {
@@ -228,7 +228,7 @@ func TestAlbumCriteriaOrdersTheCorpusReachableShapes(t *testing.T) {
 	}
 }
 
-// TestAlbumSearchForBuildsTheExtraTagCriteria grades the extra-tag branch,
+// TestNewAlbumSearchBuildsTheExtraTagCriteria grades the extra-tag branch,
 // a declared corpus-coverage gap: no committed profile
 // writes a musicbrainz block, so FIELDS_TO_MB_KEYS, the tracks and alias
 // special cases, the catalognum space strip and the date:(0) trap are all
@@ -240,7 +240,7 @@ func TestAlbumCriteriaOrdersTheCorpusReachableShapes(t *testing.T) {
 // the sorted keys put label ahead of media; emitting one criterion per
 // ExtraTags element without the de-duplication skip fails the repeated-tag
 // row with two tracks terms.
-func TestAlbumSearchForBuildsTheExtraTagCriteria(t *testing.T) {
+func TestNewAlbumSearchBuildsTheExtraTagCriteria(t *testing.T) {
 	rows := loadTestdata[[]extraTagRow](t, "query/extra_tags.json")
 	if len(rows) == 0 {
 		t.Fatal("extra-tag fixture is empty")
@@ -249,14 +249,14 @@ func TestAlbumSearchForBuildsTheExtraTagCriteria(t *testing.T) {
 		t.Run(tt.Name, func(t *testing.T) {
 			tun := matcher.DefaultTunables()
 			tun.ExtraTags = tt.ExtraTags
-			if got := AlbumSearchFor(tt.Items, tun).Query; got != tt.Want {
+			if got := NewAlbumSearch(tt.Items, tun).query; got != tt.Want {
 				t.Errorf("Query =\n  %q\nwant\n  %q", got, tt.Want)
 			}
 		})
 	}
 }
 
-// TestAlbumSearchForRendersTheCommittedShapes renders the two filter
+// TestNewAlbumSearchRendersTheCommittedShapes renders the two filter
 // shapes the corpus carries end to end. Each want is a literal: the
 // release clauses are percent-decoded from the tree's own committed
 // path_query values (release%3A%28symphony+no.+9%2C+%5C%22choral%5C%22%29
@@ -265,7 +265,7 @@ func TestAlbumSearchForBuildsTheExtraTagCriteria(t *testing.T) {
 //
 // The first row also proves the escape set's absences: the comma and the
 // period survive while the quotes do not.
-func TestAlbumSearchForRendersTheCommittedShapes(t *testing.T) {
+func TestNewAlbumSearchRendersTheCommittedShapes(t *testing.T) {
 	tests := []struct {
 		name  string
 		items []matcher.ItemFields
@@ -288,22 +288,22 @@ func TestAlbumSearchForRendersTheCommittedShapes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := AlbumSearchFor(tt.items, matcher.DefaultTunables())
-			if got.Query != tt.want {
-				t.Errorf("Query =\n  %q\nwant\n  %q", got.Query, tt.want)
+			got := NewAlbumSearch(tt.items, matcher.DefaultTunables())
+			if got.query != tt.want {
+				t.Errorf("Query =\n  %q\nwant\n  %q", got.query, tt.want)
 			}
-			if got.Limit != 5 {
-				t.Errorf("Limit = %d, want 5 (search_limit's shipped default)", got.Limit)
+			if got.limit != 5 {
+				t.Errorf("Limit = %d, want 5 (search_limit's shipped default)", got.limit)
 			}
 		})
 	}
 }
 
-// TestAlbumSearchForDropsEmptyTerms proves an empty album name drops its
+// TestNewAlbumSearchDropsEmptyTerms proves an empty album name drops its
 // own criterion rather than rendering release:()
 // and rather than emptying the query.
-func TestAlbumSearchForDropsEmptyTerms(t *testing.T) {
-	got := AlbumSearchFor([]matcher.ItemFields{{Artist: "Northline"}}, matcher.DefaultTunables()).Query
+func TestNewAlbumSearchDropsEmptyTerms(t *testing.T) {
+	got := NewAlbumSearch([]matcher.ItemFields{{Artist: "Northline"}}, matcher.DefaultTunables()).query
 	if want := "artist:(northline)"; got != want {
 		t.Errorf("Query = %q, want %q", got, want)
 	}

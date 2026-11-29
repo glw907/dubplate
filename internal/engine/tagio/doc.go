@@ -3,9 +3,6 @@
 // package under internal/harness, and it reads no clock. Every path and
 // mode this package touches reaches it as a parameter from its caller.
 //
-// It sits beside internal/engine/tag, which computes the applied field
-// and touches no file.
-//
 // Parse, ParseBounded and Write refuse a file that is not FLAC with
 // Sniff's error; Sniff and SupportedFormats name the formats tagio
 // handles, and FLAC is the only one. Parse returns a FLAC Container,

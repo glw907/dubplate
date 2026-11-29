@@ -25,8 +25,7 @@ const noLabelSentinel = "[no label]"
 // decoded WS/2 release, mirroring MusicBrainzPlugin.album_info
 // (beetsplug/musicbrainz.py:631-695). It issues no request and reads no
 // clock: the evaluation date is the distance path's input, not this
-// layer's, and internal/harness/conform's no-time.Now walk enforces
-// that.
+// layer's.
 //
 // The composition runs in album_info's own order, and the order is
 // load-bearing in exactly one place: the release-event assignment
@@ -35,11 +34,6 @@ const noLabelSentinel = "[no label]"
 // truthiness test on the resolved date, not a nil check. Moving
 // the release-event step earlier would let an empty date wipe out a
 // fallback that has not been computed yet.
-//
-// The browse-fallback guard is not this function's obligation:
-// internal/harness/conform's TestNoCommittedReleaseReachesTheBrowseThreshold
-// reads the corpus directly, because this package has no channel to a
-// request the client has not issued.
 //
 // It returns an error when rel cannot be translated at all; every other
 // beets-raising site is handled as a zero value and the reasons are
@@ -55,7 +49,13 @@ func TranslateAlbum(rel *Release, tun matcher.Tunables) (*matcher.AlbumInfo, err
 
 	album := keyWithPreferredAlias(rel.Aliases, rel.Title, tun)
 
-	credit, va := applyVariousArtists(parseArtistCredits(rel.ArtistCredit, tun), tun)
+	// The various-artists override is keyed on the first credited
+	// artist's id, never on its name (musicbrainz.py:673-681).
+	artist := parseArtistCredits(rel.ArtistCredit, tun)
+	va := rel.ArtistCredit[0].Artist.ID == variousArtistsID
+	if va {
+		artist = tun.VAName
+	}
 
 	originalYear := parseYear(rel.ReleaseGroup.FirstReleaseDate)
 
@@ -81,7 +81,7 @@ func TranslateAlbum(rel *Release, tun matcher.Tunables) (*matcher.AlbumInfo, err
 	}
 
 	return &matcher.AlbumInfo{
-		Artist:        credit.Artist,
+		Artist:        artist,
 		Album:         album,
 		VA:            va,
 		Media:         media,

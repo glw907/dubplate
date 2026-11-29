@@ -313,10 +313,10 @@ func TestMergeProfileCarriesEveryImportKeyTheProfileSets(t *testing.T) {
 			if err != nil {
 				t.Fatalf("mergeProfile(%s): %v", profile, err)
 			}
-			if want := profileImportValue(t, profile, "quiet_fallback"); got.QuietFallback != want {
+			if want := profileImportValue(t, profile, "quiet_fallback"); string(got.QuietFallback) != want {
 				t.Errorf("QuietFallback = %q, want %q from %s.yaml", got.QuietFallback, want, profile)
 			}
-			if want := profileImportValue(t, profile, "none_rec_action"); got.NoneRecAction != want {
+			if want := profileImportValue(t, profile, "none_rec_action"); string(got.NoneRecAction) != want {
 				t.Errorf("NoneRecAction = %q, want %q from %s.yaml", got.NoneRecAction, want, profile)
 			}
 			if want := profileImportValue(t, profile, "timid"); got.Timid != (want == "yes") {
