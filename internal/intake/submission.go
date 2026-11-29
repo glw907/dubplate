@@ -31,7 +31,7 @@ const (
 	stateExpired         state = "expired"
 )
 
-// states is every state this pass emits, in journey order.
+// states is every state a submission can hold, in journey order.
 var states = []state{
 	stateUploading, stateChecking, stateCheckUnfinished, stateMatching,
 	stateAccepted, stateRejected, stateCancelled, stateExpired,
@@ -293,8 +293,8 @@ func move(ctx context.Context, tx *store.Tx, id []byte, at int64, to state, reas
 
 // appendEvent writes an event for submission sub at the seq after its
 // latest. kind must be a state or the stalled event: the column carries
-// no CHECK, so a later rung adds a state without a table rebuild, and
-// this is where the vocabulary is closed.
+// no CHECK, so a new state needs no table rebuild, and this is where
+// the vocabulary is closed.
 func appendEvent(ctx context.Context, tx *store.Tx, sub []byte, at int64, kind, reason string) error {
 	if !slices.Contains(states, state(kind)) && kind != eventStalled {
 		return fmt.Errorf("event kind %q is outside the journey's vocabulary", kind)

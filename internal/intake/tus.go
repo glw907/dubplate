@@ -42,8 +42,8 @@ type TusConfig struct {
 	TusLog io.Writer
 }
 
-// tusMount authorizes every request before tusd sees it (tuswrap.go)
-// and holds tusd's two callbacks, which check a creation against the
+// tusMount authorizes every request before tusd sees it and holds
+// tusd's two callbacks, which check a creation against the
 // store and run receipt when an upload finishes.
 type tusMount struct {
 	subs   *submissions

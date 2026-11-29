@@ -27,25 +27,22 @@ var stagingRow = config.WallRow{
 	Sensitivity: config.Sensitive,
 }
 
-// The retired names the staging row replaces. Rung 7's intake class
-// reserved the first two; this rung stages in one directory and keeps
-// no trigger file.
+// The retired names the staging row replaces: uploads stage in one
+// directory and no trigger file is kept.
 const (
 	retiredUploadsKey = "DUBPLATE_UPLOADS_DIR"
 	retiredTriggerKey = "DUBPLATE_TRIGGER_DIR"
 	retiredIntakeNote = "superseded by " + StagingKey + ": uploads stage in one directory on the music volume"
 )
 
-// The intake limits. Each is store-homed (configuration-homes design,
-// "the intake limits") and read at the next operation unless noted, so
-// a raised cap reaches the next create without a restart. Each comment
-// records the key's basis (build spec, "Defaults"). A setting always
+// The intake limits. Each is store-homed and read at the next operation
+// unless noted, so a raised cap reaches the next create without a
+// restart. Each comment records the key's basis. A setting always
 // carries a default, so the group cap's "unset" is zero.
 var (
 	// A 79.8-minute 24-bit/192 kHz stereo album is about 5.5 GB raw
 	// and about 3.3 GB at a typical 0.6 FLAC ratio, so the default
-	// admits it where the salvage 2 GiB refused it. The floor is
-	// 100 MiB, the ceiling 16 GiB.
+	// admits it. The floor is 100 MiB, the ceiling 16 GiB.
 	maxAlbumBytesSetting = config.Setting{
 		Key:         "DUBPLATE_INTAKE_MAX_ALBUM_BYTES",
 		Kind:        config.KindInt,
@@ -58,8 +55,8 @@ var (
 		Sensitivity: config.NotSensitive,
 	}
 
-	// A multi-disc box set plus scans. The ceiling is the salvage
-	// ZIP entry limit, 2000.
+	// A multi-disc box set plus scans. The ceiling, 2000, bounds the
+	// entries one ZIP may hold.
 	maxFilesSetting = config.Setting{
 		Key:         "DUBPLATE_INTAKE_MAX_FILES",
 		Kind:        config.KindInt,
@@ -141,7 +138,6 @@ var (
 		Sensitivity: config.NotSensitive,
 	}
 
-	// The salvage value.
 	sessionsPerMemberSetting = config.Setting{
 		Key:         "DUBPLATE_INTAKE_SESSIONS_PER_MEMBER",
 		Kind:        config.KindInt,
@@ -154,8 +150,7 @@ var (
 		Sensitivity: config.NotSensitive,
 	}
 
-	// The salvage floor, 5 GiB, which holds one maximum-size album's
-	// tag-write copies. Sensitive on the reasoning the backup floors
+	// 5 GiB holds one maximum-size album's tag-write copies. Sensitive on the reasoning the backup floors
 	// carry: a stale session should not lower a protective floor
 	// without re-authentication and a notice.
 	freeSpaceFloorSetting = config.Setting{
@@ -209,8 +204,8 @@ var (
 		Sensitivity: config.NotSensitive,
 	}
 
-	// Thirty minutes, to be confirmed against the gate's measured
-	// decode throughput when the gate lands.
+	// Thirty minutes, an allowance not yet measured against the gate's
+	// decode throughput.
 	stallAfterSetting = config.Setting{
 		Key:         "DUBPLATE_INTAKE_STALL_AFTER",
 		Kind:        config.KindDuration,
@@ -256,9 +251,9 @@ var (
 // formatAllowlistThreshold is DUBPLATE_INTAKE_FORMAT_ALLOWLIST:
 // the formats an upload may carry, comma-separated, flac alone by
 // default. The registry has no list kind and a string setting takes
-// only a closed value set, so it registers as a KindString threshold
-// on DUBPLATE_SERVE_BIND_ADDRS's precedent, and its consumer splits and
-// validates it against the formats tagio supports.
+// only a closed value set, so it registers as a KindString threshold,
+// and its consumer splits and validates it against the formats tagio
+// supports.
 var formatAllowlistThreshold = config.Threshold{
 	Key:         "DUBPLATE_INTAKE_FORMAT_ALLOWLIST",
 	Kind:        config.KindString,
@@ -270,10 +265,8 @@ var formatAllowlistThreshold = config.Threshold{
 
 // Register adds the intake configuration to reg: the
 // staging wall row, the two names it retires as superseded rows, the
-// fifteen settings, and the format allowlist. newProductionRegistry
-// calls it once. The intake and pipeline reserved classes lose their
-// claim on those names in internal/config/keys.go in the same commit,
-// since a name two families claim panics at registration.
+// fifteen settings, and the format allowlist. Call it once per
+// registry: a name registered twice panics.
 func Register(reg *config.Registry) {
 	reg.AddWallRow(stagingRow)
 	reg.AddSuperseded(retiredUploadsKey, retiredIntakeNote)
