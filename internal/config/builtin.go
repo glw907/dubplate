@@ -1,60 +1,5 @@
 package config
 
-import (
-	"fmt"
-	"slices"
-	"strconv"
-)
-
-// Sensitivity is the class every registered key carries: whether a
-// change to it needs care. The zero value is no class, so a declaration
-// that forgets the field panics at registration rather than reading as
-// not sensitive, on the precedent of ops.Privilege.
-//
-// On a store-homed [Setting] the sensitivity gates the live write. On a
-// key only the environment sets, which changes only at a restart, it marks
-// a path, an address, a credential, or a trust boundary. It never says
-// whether a value is a secret.
-type Sensitivity int
-
-const (
-	// NotSensitive marks a key whose change needs no particular care.
-	NotSensitive Sensitivity = iota + 1
-	// Sensitive marks a key whose change needs care.
-	Sensitive
-)
-
-// String returns m's name as a report prints it, or "Sensitivity(N)"
-// for a sensitivity no one named, the zero value included.
-func (m Sensitivity) String() string {
-	switch m {
-	case NotSensitive:
-		return "not sensitive"
-	case Sensitive:
-		return "sensitive"
-	default:
-		return fmt.Sprintf("Sensitivity(%d)", int(m))
-	}
-}
-
-// KeyDecl declares one environment key with the description and
-// sensitivity every registered key carries: an owned wall row, or a key
-// an [IntegrationClass] or an [IdentitySource] names.
-type KeyDecl struct {
-	Key         string
-	Description string
-	Sensitivity Sensitivity
-}
-
-// KeyNames returns the names of keys in order.
-func KeyNames(keys []KeyDecl) []string {
-	names := make([]string, len(keys))
-	for i, k := range keys {
-		names[i] = k.Key
-	}
-	return names
-}
-
 // The owned wall rows another package reads by name.
 const (
 	// StateDirKey names the state directory.
@@ -95,14 +40,6 @@ var ownedWall = []KeyDecl{
 	},
 }
 
-// ReservedClass is one named class of configuration the wall
-// recognizes but does not yet accept: setting any of its Keys is a
-// load error naming the class, distinct from an unrecognized key.
-type ReservedClass struct {
-	Name string
-	Keys []string
-}
-
 // reservedClasses groups every DUBPLATE_* name that belongs to a
 // capability not yet built. A name absent from every class here and
 // from [supersededKeys] classifies as unknown.
@@ -131,16 +68,6 @@ var reservedClasses = []ReservedClass{
 			"DUBPLATE_REVIEW_DIR",
 		},
 	},
-}
-
-// reservedClassOf reports the class name belongs to in r, if any.
-func (r *Registry) reservedClassOf(name string) (ReservedClass, bool) {
-	for _, class := range r.reservedClasses {
-		if slices.Contains(class.Keys, name) {
-			return class, true
-		}
-	}
-	return ReservedClass{}, false
 }
 
 // supersededKeys maps a pre-pivot DUBPLATE_* name with no meaning in
@@ -175,44 +102,4 @@ var supersededKeys = map[string]string{
 		"in rclone's RCLONE_CONFIG_<NAME>_* environment form",
 	"DUBPLATE_BACKUP_STAGING": "superseded: backup staging now lives in the store leaf " +
 		"under DUBPLATE_STATE_DIR",
-}
-
-// IntegrationClass is one named integration the wall accepts only when
-// its Flag is set: an adopter-optional capability rather than an owned
-// one. Setting any of its keys with the flag unset is a
-// load error naming the flag, so a half-configured integration is
-// refused rather than silently ignored.
-//
-// Load requires every Required key when the flag is set.
-type IntegrationClass struct {
-	Name     string
-	Flag     KeyDecl
-	Required []KeyDecl
-}
-
-// integrationClassOf reports the integration class name belongs to in
-// r, by its Flag or a Required key, if any.
-func (r *Registry) integrationClassOf(name string) (IntegrationClass, bool) {
-	for _, class := range r.integrationClasses {
-		if name == class.Flag.Key || slices.ContainsFunc(class.Required, func(k KeyDecl) bool { return k.Key == name }) {
-			return class, true
-		}
-	}
-	return IntegrationClass{}, false
-}
-
-// Enabled reports whether c's flag resolves true in environ. An unset
-// or empty flag is off. A value strconv.ParseBool refuses is a
-// *[KeyError] rather than off, because a typo silently disabling an
-// integration is the failure this class exists to prevent.
-func (c IntegrationClass) Enabled(environ []string) (bool, error) {
-	v, ok := Lookup(environ, c.Flag.Key)
-	if !ok {
-		return false, nil
-	}
-	enabled, err := strconv.ParseBool(v)
-	if err != nil {
-		return false, &KeyError{Key: c.Flag.Key, Reason: fmt.Sprintf("invalid value %q, want a boolean", v)}
-	}
-	return enabled, nil
 }

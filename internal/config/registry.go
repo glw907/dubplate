@@ -1,7 +1,6 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"iter"
 	"slices"
@@ -134,6 +133,27 @@ func (r *Registry) familyOf(key string) (string, bool) {
 		return familyIdentitySource, true
 	}
 	return "", false
+}
+
+// reservedClassOf reports the class name belongs to in r, if any.
+func (r *Registry) reservedClassOf(name string) (ReservedClass, bool) {
+	for _, class := range r.reservedClasses {
+		if slices.Contains(class.Keys, name) {
+			return class, true
+		}
+	}
+	return ReservedClass{}, false
+}
+
+// integrationClassOf reports the integration class name belongs to in
+// r, by its Flag or a Required key, if any.
+func (r *Registry) integrationClassOf(name string) (IntegrationClass, bool) {
+	for _, class := range r.integrationClasses {
+		if name == class.Flag.Key || slices.ContainsFunc(class.Required, func(k KeyDecl) bool { return k.Key == name }) {
+			return class, true
+		}
+	}
+	return IntegrationClass{}, false
 }
 
 // requireDescribed panics if k, declared in family, carries no
@@ -275,79 +295,9 @@ func (r *Registry) AddThreshold(t Threshold) {
 	r.thresholds = append(r.thresholds, t)
 }
 
-// validateThreshold panics if t's Kind names no parser, its Default
-// does not parse under Kind, a KindString threshold carries a bound no
-// string compares against, or a bound does not parse, is out of order,
-// or excludes the Default. Each is a registration bug, never an
-// adopter's environment problem. An empty KindString Default is
-// invalid for the reason [Threshold.Text] gives.
-func validateThreshold(t Threshold) {
-	_, err := t.Kind.Parse(t.Default)
-	switch {
-	case errors.Is(err, errUnnamedKind):
-		panic(fmt.Sprintf("%s: unnamed threshold kind %v", t.Key, t.Kind))
-	case err != nil, t.Kind == KindString && t.Default == "":
-		panic(fmt.Sprintf("%s: invalid default %q", t.Key, t.Default))
-	case t.Kind == KindString && (t.Floor != "" || t.Ceiling != ""):
-		panic(fmt.Sprintf("%s: KindString threshold declared with a floor or ceiling", t.Key))
-	}
-	if _, err := t.Value(nil); err != nil {
-		panic(err.Error())
-	}
-}
-
 // Thresholds returns the registered thresholds in declaration order.
 func (r *Registry) Thresholds() []Threshold {
 	return slices.Clone(r.thresholds)
-}
-
-// IdentitySource is one way a deployment establishes who a request
-// comes from. A deployment runs exactly one, named by the value of
-// Selector, which is why the family selects over declarations rather
-// than gating each on a boolean flag the way [IntegrationClass] does.
-// The package that builds a source declares it, so this package names
-// no source and no key of one.
-//
-// Required and Optional differ in what [Load] does with them, not in
-// what the wall accepts: Load requires every Required key once the
-// source is selected and reads every Optional key that is set, while
-// an unselected source's keys are accepted and never read, so an
-// adopter can keep a second source's configuration in place and switch
-// between them by one value.
-type IdentitySource struct {
-	// Name is the value Selector carries to select this source, and
-	// the name doctor prints for its row.
-	Name string
-	// Selector is the environment key whose value names the active
-	// source. Every declared source names the same one. It is not
-	// claimed as this family's key: the package declaring the first
-	// source registers it as an owned wall row, which is what makes
-	// Load require it.
-	Selector string
-	Required []KeyDecl
-	Optional []KeyDecl
-	// Validate reports what this source makes of its own
-	// configuration: values carries its resolved Required and Optional
-	// values by key, absent for any that resolved unset, and environ
-	// is the same os.Environ() snapshot Load read. The snapshot is
-	// what lets a hook validate a registered [Threshold], which
-	// resolves at its point of use and never through Load.
-	//
-	// Load runs the hook whenever the source is selected, including
-	// when a required key is unset, so a value rule and a missing row
-	// are reported together rather than one pass at a time; a hook
-	// therefore checks a value only when values carries it. Its error
-	// joins Load's others. A nil Validate is a source with no value
-	// rules of its own.
-	Validate func(values map[string]string, environ []string) error
-}
-
-// Selected reports whether environ selects s, by comparing s.Name
-// against the value of s.Selector. It is doctor's own derivation, on
-// [IntegrationClass.Enabled]'s precedent.
-func (s IdentitySource) Selected(environ []string) bool {
-	v, _ := Lookup(environ, s.Selector)
-	return v == s.Name
 }
 
 // AddIdentitySource registers src as one of the identity sources a

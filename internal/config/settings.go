@@ -4,9 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -113,22 +111,6 @@ type CorrelatedRule struct {
 	Name  string
 	Keys  []string
 	Check func(values map[string]string) error
-}
-
-// errNotFinite marks a float value that parsed but is NaN or infinite.
-var errNotFinite = errors.New("not a finite number")
-
-// parseFiniteFloat parses s as a float64, refusing NaN and both
-// infinities, which strconv.ParseFloat accepts by name.
-func parseFiniteFloat(s string) (float64, error) {
-	f, err := strconv.ParseFloat(s, 64)
-	if err != nil {
-		return 0, err
-	}
-	if math.IsNaN(f) || math.IsInf(f, 0) {
-		return 0, errNotFinite
-	}
-	return f, nil
 }
 
 // buildValidator returns s's validator, panicking if s's kind has no
