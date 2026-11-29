@@ -3754,7 +3754,8 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
         addressHint: document.querySelector('#add-address-hint') !== null,
         nameInvalid: document.querySelector('#add-display-name')?.getAttribute('aria-invalid') ?? null,
         nameDescribedBy: document.querySelector('#add-display-name')?.getAttribute('aria-describedby') ?? '',
-        nameHintShown: hint !== null && getComputedStyle(hint).visibility === 'visible' && getComputedStyle(hint).display !== 'none'
+        nameHintShown: hint !== null && getComputedStyle(hint).visibility === 'visible' && getComputedStyle(hint).display !== 'none',
+        usernameInvalid: document.querySelector('#add-username')?.getAttribute('aria-invalid') ?? null
       };
     });
     const blockedOK =
@@ -3762,7 +3763,8 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
       !blocked.addressHint &&
       blocked.nameInvalid === 'true' &&
       blocked.nameDescribedBy.split(' ').includes('add-display-name-hint') &&
-      blocked.nameHintShown;
+      blocked.nameHintShown &&
+      blocked.usernameInvalid === 'true';
 
     // The browser's own check, before any submit: a malformed address
     // typed and left shows the field's hint, in the deck's words, and the
