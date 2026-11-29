@@ -2,12 +2,22 @@ package unidecode
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 )
+
+// maxWheelSize bounds how much of a wheel download or offline file
+// this package reads, well above Unidecode 1.4.0's actual size
+// (235,837 bytes).
+const maxWheelSize = 1 << 20 // 1 MiB
+
+// errWheelTooLarge reports that a wheel download or file exceeded
+// maxWheelSize.
+var errWheelTooLarge = errors.New("unidecode wheel exceeds maximum size")
 
 // Fetch downloads Unidecode 1.4.0's pinned wheel over client,
 // refusing a non-200 response and any body [ReadWheel] refuses. The

@@ -10,6 +10,14 @@ import (
 	"strings"
 )
 
+// sweepLo and sweepHi bound the digest Build computes over every
+// codepoint Unicode defines, proving the built table's lookup against
+// Unidecode's own output one codepoint at a time.
+const (
+	sweepLo = 0x000000
+	sweepHi = 0x10ffff
+)
+
 // Build turns a Unidecode wheel into this package's table format,
 // refusing at the first stage that disagrees with the pin: the
 // wheel's own checksum, the zip structure, the set of data modules,

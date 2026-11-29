@@ -8,6 +8,15 @@ import (
 	"slices"
 )
 
+// unidecodeMaxCodepoint is Unidecode's own upper bound: it carries no
+// mapping for any codepoint above it.
+const unidecodeMaxCodepoint = 0xeffff
+
+// noneSentinel marks a table entry as unmapped. No shipped entry is
+// anywhere near this long, so the length field is free to reuse as the
+// marker.
+const noneSentinel = 0xffff
+
 // Table is a decoded or built Unidecode transliteration table: a block
 // map keyed by codepoint>>8, each entry either a mapped string
 // (possibly empty) or nil for "Unidecode has no mapping", the same
