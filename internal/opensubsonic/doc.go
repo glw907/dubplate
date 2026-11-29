@@ -1,0 +1,13 @@
+// Package opensubsonic speaks the OpenSubsonic protocol. It names the
+// protocol's vocabulary (the response [Format], the [Envelope], and its
+// [Error] element), and its [Client] issues requests and returns each
+// response verbatim beside its parsed envelope.
+//
+// Behavior cites the OpenSubsonic documentation (https://opensubsonic.netlify.app/docs/):
+// "Authentication" for the legacy token scheme, "Response" for the envelope in
+// both formats, and "Error handling" for the failed-status form.
+//
+// This directory is the root of the protocol layer. Nothing under it imports a
+// dubplate package outside it, so the layer can be published as its own
+// module; an import-graph test in this package holds that boundary.
+package opensubsonic

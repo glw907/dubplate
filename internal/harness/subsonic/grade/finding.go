@@ -11,7 +11,7 @@
 // dubplate as one side is live.
 package grade
 
-import "github.com/glw907/dubplate/internal/opensubsonic/client"
+import "github.com/glw907/dubplate/internal/opensubsonic"
 
 // Kind names what a finding found.
 type Kind string
@@ -49,7 +49,7 @@ type Finding struct {
 	// Request is the [session.Request.Key] of the request.
 	Request  string
 	Endpoint string
-	Format   client.Format
+	Format   opensubsonic.Format
 	Sources  []string
 	Kind     Kind
 	Path     string

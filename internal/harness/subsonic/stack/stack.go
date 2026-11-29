@@ -39,7 +39,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/glw907/dubplate/internal/opensubsonic/client"
+	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
 // ErrNoPodman marks a workstation without a podman executable.
@@ -177,8 +177,8 @@ type Oracle struct {
 }
 
 // Client returns a client for o whose requests are each bounded by timeout.
-func (o Oracle) Client(timeout time.Duration) *client.Client {
-	return &client.Client{
+func (o Oracle) Client(timeout time.Duration) *opensubsonic.Client {
+	return &opensubsonic.Client{
 		BaseURL: o.BaseURL, User: o.User, Password: o.Password,
 		Name: "dubplate-harness", HTTP: &http.Client{Timeout: timeout},
 	}
@@ -448,7 +448,7 @@ func waitReady(ctx context.Context, cfg Config, o Oracle) error {
 	finished := -1 // count of the last finished scan, -1 when none was seen
 	folders := -1  // folder count of the last listing, -1 when none was seen
 	for {
-		if _, err := c.Do(ctx, "ping", nil, client.JSON); err == nil {
+		if _, err := c.Do(ctx, "ping", nil, opensubsonic.JSON); err == nil {
 			if n, err := musicFolders(ctx, c); err == nil {
 				folders = n
 			}
@@ -485,7 +485,7 @@ func (s *Stack) addLibraries(ctx context.Context, cfg Config, o Oracle) error {
 	hc := &http.Client{Timeout: 5 * time.Second}
 
 	if err := pollUntil(ctx, func() bool {
-		_, err := c.Do(ctx, "ping", nil, client.JSON)
+		_, err := c.Do(ctx, "ping", nil, opensubsonic.JSON)
 		return err == nil
 	}); err != nil {
 		return fmt.Errorf("%w: %s did not answer ping: %w", errNotReady, o.Name, err)
@@ -567,8 +567,8 @@ func postJSON(ctx context.Context, hc *http.Client, url, auth string, body []byt
 	return resp.StatusCode, b, err
 }
 
-func musicFolders(ctx context.Context, c *client.Client) (int, error) {
-	resp, err := c.Do(ctx, "getMusicFolders", nil, client.JSON)
+func musicFolders(ctx context.Context, c *opensubsonic.Client) (int, error) {
+	resp, err := c.Do(ctx, "getMusicFolders", nil, opensubsonic.JSON)
 	if err != nil {
 		return 0, err
 	}
@@ -585,8 +585,8 @@ func musicFolders(ctx context.Context, c *client.Client) (int, error) {
 	return len(body.Response.MusicFolders.MusicFolder), nil
 }
 
-func scanStatus(ctx context.Context, c *client.Client) (scanning bool, count int, err error) {
-	resp, err := c.Do(ctx, "getScanStatus", nil, client.JSON)
+func scanStatus(ctx context.Context, c *opensubsonic.Client) (scanning bool, count int, err error) {
+	resp, err := c.Do(ctx, "getScanStatus", nil, opensubsonic.JSON)
 	if err != nil {
 		return false, 0, err
 	}

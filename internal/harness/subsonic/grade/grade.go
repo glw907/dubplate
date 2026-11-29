@@ -16,7 +16,7 @@ import (
 	"github.com/glw907/dubplate/internal/harness/subsonic/fixture"
 	"github.com/glw907/dubplate/internal/harness/subsonic/session"
 	"github.com/glw907/dubplate/internal/harness/subsonic/xmlrule"
-	"github.com/glw907/dubplate/internal/opensubsonic/client"
+	"github.com/glw907/dubplate/internal/opensubsonic"
 	"github.com/glw907/dubplate/internal/opensubsonic/conformance"
 )
 
@@ -382,7 +382,7 @@ func answered(r *session.Response) string {
 	return "status " + strconv.Itoa(r.Status)
 }
 
-func parseNote(format client.Format, err error) string {
+func parseNote(format opensubsonic.Format, err error) string {
 	if err == nil {
 		return "parsed"
 	}
@@ -407,7 +407,7 @@ func (g *Grader) contractTier(ctx context.Context, s *session.Session, pair [2]s
 				Request: req.Key(), Endpoint: req.Endpoint, Format: req.Format,
 				Sources: []string{resp.Source}, Kind: KindContract, Path: envelopePath,
 			}
-			if req.Format != client.JSON {
+			if req.Format != opensubsonic.JSON {
 				fs, skipped, err := g.contractXML(ctx, req, resp, base)
 				if err != nil {
 					return nil, nil, fmt.Errorf("xml contract check of %s from %s: %w", req.Key(), resp.Source, err)
@@ -435,7 +435,7 @@ func (g *Grader) contractJSON(ctx context.Context, req session.Request, resp ses
 	}
 	// A body the contract check judged Invalid may not decode; a nil tree
 	// makes at return nil, which renders as the absent value.
-	tree, _ := decode(resp.Body, client.JSON)
+	tree, _ := decode(resp.Body, opensubsonic.JSON)
 	var found []Finding
 	for _, v := range res.Violations {
 		f := base
@@ -469,7 +469,7 @@ func (g *Grader) contractXML(ctx context.Context, req session.Request, resp sess
 	// A body whose elements cannot be walked leaves every ordinal at the
 	// envelope.
 	paths, _ := xmlElementPaths(resp.Body)
-	tree, _ := decode(resp.Body, client.XML)
+	tree, _ := decode(resp.Body, opensubsonic.XML)
 	for _, v := range res.Violations {
 		f := base
 		if v.Source != xmlrule.Document && v.Ordinal >= 2 && v.Ordinal <= len(paths) {

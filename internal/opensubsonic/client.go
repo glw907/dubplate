@@ -1,10 +1,4 @@
-// Package client issues OpenSubsonic requests and returns each response
-// verbatim beside its parsed envelope.
-//
-// Behavior cites the OpenSubsonic documentation (https://opensubsonic.netlify.app/docs/):
-// "Authentication" for the legacy token scheme, "Response" for the envelope in
-// both formats, and "Error handling" for the failed-status form.
-package client
+package opensubsonic
 
 import (
 	"cmp"

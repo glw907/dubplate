@@ -21,7 +21,7 @@ import (
 	"github.com/glw907/dubplate/internal/harness/subsonic/fixture"
 	"github.com/glw907/dubplate/internal/harness/subsonic/session"
 	"github.com/glw907/dubplate/internal/harness/subsonic/stack"
-	"github.com/glw907/dubplate/internal/opensubsonic/client"
+	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
 const (
@@ -214,7 +214,7 @@ func newRecordRun(t *testing.T, spec string, nd, gon cannedOptions) *recordRun {
 		mk := func(name, url, digest string) runningOracle {
 			return runningOracle{
 				name:        name,
-				client:      &client.Client{BaseURL: url, User: "admin", Password: "pw", Name: "t"},
+				client:      &opensubsonic.Client{BaseURL: url, User: "admin", Password: "pw", Name: "t"},
 				imageDigest: digest,
 			}
 		}
@@ -502,7 +502,7 @@ func TestRecordOracleRefusesAnOutThatIsNotADirectory(t *testing.T) {
 // both fail: the one under the first parameter name in sorted order is the
 // one reported, every time.
 func TestRecordResolvesParamsInNameOrder(t *testing.T) {
-	req := specRequest{Endpoint: "getArtist", Format: client.JSON, Params: map[string]string{
+	req := specRequest{Endpoint: "getArtist", Format: opensubsonic.JSON, Params: map[string]string{
 		"id":            "artist:Nobody",
 		"musicFolderId": "collection:none",
 	}}
@@ -581,7 +581,7 @@ func TestSeedSession(t *testing.T) {
 
 	type cell struct {
 		endpoint string
-		format   client.Format
+		format   opensubsonic.Format
 	}
 	covered := map[cell]bool{}
 	xmlChecked := map[string]int{}
@@ -599,7 +599,7 @@ func TestSeedSession(t *testing.T) {
 			if resp.Status != http.StatusOK {
 				t.Errorf("%s: %s answered HTTP %d", req.Key(), resp.Source, resp.Status)
 			}
-			if req.Format == client.XML && key != "" {
+			if req.Format == opensubsonic.XML && key != "" {
 				var x struct {
 					Artist    xmlEntity `xml:"artist"`
 					Album     xmlEntity `xml:"album"`
@@ -621,7 +621,7 @@ func TestSeedSession(t *testing.T) {
 					t.Errorf("%s: %s xml %s id = %q, want %q", req.Key(), resp.Source, req.Endpoint, id, want)
 				}
 			}
-			if req.Format != client.JSON {
+			if req.Format != opensubsonic.JSON {
 				continue
 			}
 			var a seedAnswer
@@ -677,7 +677,7 @@ func TestSeedSession(t *testing.T) {
 		"getMusicDirectory", "getArtists", "getArtist", "getAlbum", "getSong",
 	}
 	for _, ep := range endpoints {
-		for _, f := range []client.Format{client.JSON, client.XML} {
+		for _, f := range []opensubsonic.Format{opensubsonic.JSON, opensubsonic.XML} {
 			if !covered[cell{ep, f}] {
 				t.Errorf("seed lacks %s in %s", ep, f)
 			}

@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/glw907/dubplate/internal/opensubsonic/client"
+	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
 // nodeKind is the shape of one node of the comparable tree.
@@ -122,11 +122,11 @@ func (n *node) writeCanonical(b *strings.Builder) {
 }
 
 // decode parses a body in format into its comparable tree.
-func decode(body []byte, format client.Format) (*node, error) {
+func decode(body []byte, format opensubsonic.Format) (*node, error) {
 	if len(bytes.TrimSpace(body)) == 0 {
 		return nil, errors.New("empty body")
 	}
-	if format == client.XML {
+	if format == opensubsonic.XML {
 		return decodeXML(body)
 	}
 	return decodeJSON(body)

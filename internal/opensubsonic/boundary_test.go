@@ -59,8 +59,8 @@ func TestLayerImportsNothingInternal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go list: %v\n%s", err, out)
 	}
-	if !strings.Contains(string(out), layerRoot+"/client") {
-		t.Fatalf("listing never names the client package; the leg proves nothing:\n%s", out)
+	if !strings.Contains(string(out), layerRoot+"\n") {
+		t.Fatalf("listing never names the layer root; the leg proves nothing:\n%s", out)
 	}
 	if bad := violations(string(out)); len(bad) > 0 {
 		t.Errorf("the protocol layer depends on module-internal paths outside internal/opensubsonic:\n%s", strings.Join(bad, "\n"))
