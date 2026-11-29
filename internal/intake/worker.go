@@ -300,11 +300,11 @@ func (in *Intake) judgeZIP(ctx context.Context, sub checkingSubmission, lim limi
 
 // zipFault turns an error from the archive's walk or extraction into a
 // verdict when it is the archive's fault, recorded on the submission and
-// on its archive, and otherwise into the server's failure to run.
+// on its archive, and otherwise returns it unchanged.
 func zipFault(archive id.ID, err error) (verdict, error) {
 	var refusal *gate.ZIPError
 	if !errors.As(err, &refusal) {
-		return verdict{}, fmt.Errorf("%w: %w", gate.ErrCouldNotRun, err)
+		return verdict{}, err
 	}
 	code := refusal.Reason.Code
 	return verdict{to: stateRejected, reason: string(code),

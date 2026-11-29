@@ -117,7 +117,7 @@ func wantRefusal(t *testing.T, err error, code reject.Code, path string) {
 func wantCouldNotRun(t *testing.T, err error, cause error) {
 	t.Helper()
 	var ref *ZIPError
-	if err == nil || errors.As(err, &ref) {
+	if !errors.Is(err, ErrCouldNotRun) || errors.As(err, &ref) {
 		t.Fatalf("err = %v, want a could-not-run error, never a verdict", err)
 	}
 	if cause != nil && !errors.Is(err, cause) {
@@ -500,7 +500,9 @@ func TestExtractCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	err = w.Extract(ctx, root, "submissions/s1/x", []string{"f1"})
-	wantCouldNotRun(t, err, context.Canceled)
+	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrCouldNotRun) {
+		t.Errorf("err = %v, want context.Canceled alone", err)
+	}
 	wantNoExtraction(t, root, "submissions/s1/x")
 }
 

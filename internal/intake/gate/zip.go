@@ -17,8 +17,9 @@ import (
 
 // ZIPError is the verdict that a staged ZIP is refused: the reason, and
 // the member's name as the archive spelled it (bytes, not necessarily UTF-8)
-// when the reason is about one member. Any other error from this file is
-// "could not run": a fault of the server's that keeps the archive.
+// when the reason is about one member. Any other error from this file but
+// a cancelled context wraps [ErrCouldNotRun]: a fault of the server's that
+// keeps the archive.
 type ZIPError struct {
 	Reason reject.Reason
 	Path   []byte
@@ -68,16 +69,17 @@ type ZIPArchive struct {
 // archive keeps those members only.
 //
 // The refusals are *[ZIPError]; an archive archive/zip cannot open is
-// unpack_failed. A read error on the staged archive is returned as itself.
+// unpack_failed. A read error on the staged archive wraps
+// [ErrCouldNotRun].
 func WalkZIP(root *os.Root, name string, p Policy, unit Unit) (*ZIPArchive, error) {
 	f, err := root.Open(name)
 	if err != nil {
-		return nil, fmt.Errorf("open staged archive: %w", err)
+		return nil, couldNotRun("open staged archive", err)
 	}
 	fi, err := f.Stat()
 	if err != nil {
 		_ = f.Close()
-		return nil, fmt.Errorf("stat staged archive: %w", err)
+		return nil, couldNotRun("stat staged archive", err)
 	}
 	w, err := walkZIP(f, fi.Size(), p, unit)
 	if err != nil {
@@ -183,11 +185,11 @@ func countDirectory(src *recordedReaderAt, size int64, maxFiles int) error {
 //
 // An error from archive/zip or its decompressor (a CRC mismatch, data past
 // or short of the declared size, an unsupported method) is a *[ZIPError]
-// with unpack_failed. A read error on the staged archive, a write or sync
-// error, and a cancelled ctx are returned as themselves.
+// with unpack_failed. A read error on the staged archive and a write or
+// sync error wrap [ErrCouldNotRun]; a cancelled ctx is returned as itself.
 func (w *ZIPArchive) Extract(ctx context.Context, root *os.Root, dir string, names []string) (err error) {
 	if len(names) != len(w.Members) {
-		return fmt.Errorf("extract: %d names for %d members", len(names), len(w.Members))
+		return fmt.Errorf("%w: %d names for %d members", ErrCouldNotRun, len(names), len(w.Members))
 	}
 	defer func() {
 		if err != nil {
@@ -195,10 +197,10 @@ func (w *ZIPArchive) Extract(ctx context.Context, root *os.Root, dir string, nam
 		}
 	}()
 	if err := root.RemoveAll(dir); err != nil {
-		return fmt.Errorf("clear extraction directory: %w", err)
+		return couldNotRun("clear extraction directory", err)
 	}
 	if err := root.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create extraction directory: %w", err)
+		return couldNotRun("create extraction directory", err)
 	}
 	for i, m := range w.Members {
 		if err := ctx.Err(); err != nil {
@@ -219,16 +221,16 @@ func (w *ZIPArchive) Extract(ctx context.Context, root *os.Root, dir string, nam
 func (w *ZIPArchive) extractMember(root *os.Root, name string, f *zip.File) error {
 	dst, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
-		return fmt.Errorf("create extracted member: %w", err)
+		return couldNotRun("create extracted member", err)
 	}
 	err = w.copyMember(dst, f)
 	if err == nil {
 		if serr := dst.Sync(); serr != nil {
-			err = fmt.Errorf("sync extracted member: %w", serr)
+			err = couldNotRun("sync extracted member", serr)
 		}
 	}
 	if cerr := dst.Close(); err == nil && cerr != nil {
-		err = fmt.Errorf("close extracted member: %w", cerr)
+		err = couldNotRun("close extracted member", cerr)
 	}
 	return err
 }
@@ -244,7 +246,7 @@ func (w *ZIPArchive) copyMember(dst io.Writer, f *zip.File) error {
 	sink := &recordedWriter{w: dst}
 	if _, err := io.Copy(sink, rc); err != nil {
 		if sink.err != nil {
-			return fmt.Errorf("write extracted member: %w", sink.err)
+			return couldNotRun("write extracted member", sink.err)
 		}
 		return archiveFault(w.src, err)
 	}
@@ -262,14 +264,14 @@ func (w *ZIPArchive) Close() error {
 func syncDir(root *os.Root, name string) error {
 	d, err := root.Open(name)
 	if err != nil {
-		return fmt.Errorf("open directory to sync: %w", err)
+		return couldNotRun("open directory to sync", err)
 	}
 	err = d.Sync()
 	if cerr := d.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
-		return fmt.Errorf("sync directory: %w", err)
+		return couldNotRun("sync directory", err)
 	}
 	return nil
 }
@@ -279,7 +281,7 @@ func syncDir(root *os.Root, name string) error {
 // anything else the archive's own.
 func archiveFault(src *recordedReaderAt, err error) error {
 	if src.err != nil {
-		return fmt.Errorf("read staged archive: %w", src.err)
+		return couldNotRun("read staged archive", src.err)
 	}
 	return &ZIPError{Reason: reject.Of(reject.UnpackFailed), cause: err}
 }

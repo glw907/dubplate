@@ -211,10 +211,6 @@ func codeOf(err error) (reject.Code, bool) {
 	return "", false
 }
 
-func couldNotRun(op string, err error) error {
-	return fmt.Errorf("%w: %s: %w", ErrCouldNotRun, op, err)
-}
-
 // decoded is the product of one pass over a file.
 type decoded struct {
 	samples            uint64

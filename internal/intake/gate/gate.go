@@ -1,6 +1,9 @@
 package gate
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // Unit is what a submission's verdict covers.
 type Unit string
@@ -28,3 +31,7 @@ const (
 // is never a verdict, because a verdict that blames the file removes its
 // bytes. A cancelled context is neither this nor a verdict.
 var ErrCouldNotRun = errors.New("the check could not run")
+
+func couldNotRun(op string, err error) error {
+	return fmt.Errorf("%w: %s: %w", ErrCouldNotRun, op, err)
+}
