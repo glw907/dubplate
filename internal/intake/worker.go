@@ -251,7 +251,7 @@ func (in *Intake) judgeZIP(ctx context.Context, sub checkingSubmission, lim limi
 	// same name would collide with it on (submission_id, rel_path) when the
 	// verdict commits, which reads as a store fault and never settles.
 	if slices.ContainsFunc(walk.Members, func(m gate.ZIPMember) bool { return bytes.Equal(m.Path, sub.files[0].path) }) {
-		return zipFault(archive, &gate.ZIPRefusal{Reason: reject.Of(reject.UnsafePath), Path: sub.files[0].path})
+		return zipFault(archive, &gate.ZIPError{Reason: reject.Of(reject.UnsafePath), Path: sub.files[0].path})
 	}
 
 	refused, err := in.subs.reserveExtracted(ctx, sub.id, walk.Total, lim)
@@ -302,7 +302,7 @@ func (in *Intake) judgeZIP(ctx context.Context, sub checkingSubmission, lim limi
 // verdict when it is the archive's fault, recorded on the submission and
 // on its archive, and otherwise into the server's failure to run.
 func zipFault(archive id.ID, err error) (verdict, error) {
-	var refusal *gate.ZIPRefusal
+	var refusal *gate.ZIPError
 	if !errors.As(err, &refusal) {
 		return verdict{}, fmt.Errorf("%w: %w", gate.ErrCouldNotRun, err)
 	}

@@ -93,7 +93,7 @@ func zipPolicy() Policy {
 	return Policy{MaxAlbumBytes: 1 << 20, MaxFiles: 100, Allowlist: []string{"flac"}}
 }
 
-func walkStaged(t *testing.T, data []byte, p Policy, tracks bool) (*os.Root, *ZIPWalk, error) {
+func walkStaged(t *testing.T, data []byte, p Policy, tracks bool) (*os.Root, *ZIPArchive, error) {
 	t.Helper()
 	root := stageZIP(t, data)
 	w, err := WalkZIP(root, stagedArchive, p, tracks)
@@ -105,9 +105,9 @@ func walkStaged(t *testing.T, data []byte, p Policy, tracks bool) (*os.Root, *ZI
 
 func wantRefusal(t *testing.T, err error, code reject.Code, path string) {
 	t.Helper()
-	var ref *ZIPRefusal
+	var ref *ZIPError
 	if !errors.As(err, &ref) {
-		t.Fatalf("err = %v, want a *ZIPRefusal for %s", err, code)
+		t.Fatalf("err = %v, want a *ZIPError for %s", err, code)
 	}
 	if ref.Reason.Code != code || string(ref.Path) != path {
 		t.Errorf("refusal = %s at %q, want %s at %q", ref.Reason.Code, ref.Path, code, path)
@@ -116,7 +116,7 @@ func wantRefusal(t *testing.T, err error, code reject.Code, path string) {
 
 func wantCouldNotRun(t *testing.T, err error, cause error) {
 	t.Helper()
-	var ref *ZIPRefusal
+	var ref *ZIPError
 	if err == nil || errors.As(err, &ref) {
 		t.Fatalf("err = %v, want a could-not-run error, never a verdict", err)
 	}

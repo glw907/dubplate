@@ -15,17 +15,17 @@ import (
 	"github.com/glw907/dubplate/internal/reject"
 )
 
-// ZIPRefusal is the verdict that a staged ZIP is refused: the reason, and
+// ZIPError is the verdict that a staged ZIP is refused: the reason, and
 // the member's name as the archive spelled it (bytes, not necessarily UTF-8)
 // when the reason is about one member. Any other error from this file is
 // "could not run": a fault of the server's that keeps the archive.
-type ZIPRefusal struct {
+type ZIPError struct {
 	Reason reject.Reason
 	Path   []byte
 	cause  error
 }
 
-func (e *ZIPRefusal) Error() string {
+func (e *ZIPError) Error() string {
 	s := "zip refused: " + string(e.Reason.Code)
 	if e.Path != nil {
 		s += fmt.Sprintf(" at %q", e.Path)
@@ -36,7 +36,7 @@ func (e *ZIPRefusal) Error() string {
 	return s
 }
 
-func (e *ZIPRefusal) Unwrap() error { return e.cause }
+func (e *ZIPError) Unwrap() error { return e.cause }
 
 // ZIPMember is one member the walk keeps for extraction.
 type ZIPMember struct {
@@ -45,11 +45,11 @@ type ZIPMember struct {
 	file *zip.File
 }
 
-// ZIPWalk is a staged ZIP whose central directory passed the walk. Members
-// and Total are what [ZIPWalk.Extract] will write; Extras are the names a
-// separate-tracks ZIP carried that are not audio, dropped with a warning. It
-// holds the archive open until Close.
-type ZIPWalk struct {
+// ZIPArchive is a staged ZIP whose central directory passed the walk.
+// Members and Total are what [ZIPArchive.Extract] will write; Extras are
+// the names a separate-tracks ZIP carried that are not audio, dropped with
+// a warning. It holds the archive open until Close.
+type ZIPArchive struct {
 	Members []ZIPMember
 	Extras  [][]byte
 	Total   int64
@@ -66,9 +66,9 @@ type ZIPWalk struct {
 // declared sizes against p.MaxAlbumBytes (too_large), and requires an audio
 // member (no_audio). A separate-tracks archive keeps its audio members only.
 //
-// The refusals are *[ZIPRefusal]; an archive archive/zip cannot open is
+// The refusals are *[ZIPError]; an archive archive/zip cannot open is
 // unpack_failed. A read error on the staged archive is returned as itself.
-func WalkZIP(root *os.Root, name string, p Policy, separateTracks bool) (*ZIPWalk, error) {
+func WalkZIP(root *os.Root, name string, p Policy, separateTracks bool) (*ZIPArchive, error) {
 	f, err := root.Open(name)
 	if err != nil {
 		return nil, fmt.Errorf("open staged archive: %w", err)
@@ -87,7 +87,7 @@ func WalkZIP(root *os.Root, name string, p Policy, separateTracks bool) (*ZIPWal
 	return w, nil
 }
 
-func walkZIP(ra io.ReaderAt, size int64, p Policy, separateTracks bool) (*ZIPWalk, error) {
+func walkZIP(ra io.ReaderAt, size int64, p Policy, separateTracks bool) (*ZIPArchive, error) {
 	src := &recordedReaderAt{r: ra}
 	if err := countDirectory(src, size, p.MaxFiles); err != nil {
 		return nil, err
@@ -103,10 +103,10 @@ func walkZIP(ra io.ReaderAt, size int64, p Policy, separateTracks bool) (*ZIPWal
 	// The count above guards the allocation; this guards the member loop
 	// against any reading of the directory the count did not foresee.
 	if len(zr.File) > p.MaxFiles {
-		return nil, &ZIPRefusal{Reason: reject.Of(reject.TooManyFiles)}
+		return nil, &ZIPError{Reason: reject.Of(reject.TooManyFiles)}
 	}
 
-	w := &ZIPWalk{src: src}
+	w := &ZIPArchive{src: src}
 	seen := make(map[string]bool, len(zr.File))
 	var total uint64
 	var overflow, audio bool
@@ -140,10 +140,10 @@ func walkZIP(ra io.ReaderAt, size int64, p Policy, separateTracks bool) (*ZIPWal
 		w.Members = append(w.Members, ZIPMember{Path: []byte(f.Name), Size: int64(f.UncompressedSize64), file: f})
 	}
 	if overflow || int64(total) > p.MaxAlbumBytes {
-		return nil, &ZIPRefusal{Reason: reject.Of(reject.TooLarge)}
+		return nil, &ZIPError{Reason: reject.Of(reject.TooLarge)}
 	}
 	if !audio {
-		return nil, &ZIPRefusal{Reason: reject.Of(reject.NoAudio)}
+		return nil, &ZIPError{Reason: reject.Of(reject.NoAudio)}
 	}
 	w.Total = int64(total)
 	return w, nil
@@ -158,7 +158,7 @@ func countDirectory(src *recordedReaderAt, size int64, maxFiles int) error {
 		return archiveFault(src, err)
 	}
 	if records > uint64(maxFiles) {
-		return &ZIPRefusal{Reason: reject.Of(reject.TooManyFiles)}
+		return &ZIPError{Reason: reject.Of(reject.TooManyFiles)}
 	}
 	for _, start := range starts {
 		over := exceedsHeaders(src, size, start, maxFiles)
@@ -166,7 +166,7 @@ func countDirectory(src *recordedReaderAt, size int64, maxFiles int) error {
 			return archiveFault(src, nil)
 		}
 		if over {
-			return &ZIPRefusal{Reason: reject.Of(reject.TooManyFiles)}
+			return &ZIPError{Reason: reject.Of(reject.TooManyFiles)}
 		}
 	}
 	return nil
@@ -181,10 +181,10 @@ func countDirectory(src *recordedReaderAt, size int64, maxFiles int) error {
 // only other copy, and it goes once the verdict commits.
 //
 // An error from archive/zip or its decompressor (a CRC mismatch, data past
-// or short of the declared size, an unsupported method) is a *[ZIPRefusal]
+// or short of the declared size, an unsupported method) is a *[ZIPError]
 // with unpack_failed. A read error on the staged archive, a write or sync
 // error, and a cancelled ctx are returned as themselves.
-func (w *ZIPWalk) Extract(ctx context.Context, root *os.Root, dir string, names []string) (err error) {
+func (w *ZIPArchive) Extract(ctx context.Context, root *os.Root, dir string, names []string) (err error) {
 	if len(names) != len(w.Members) {
 		return fmt.Errorf("extract: %d names for %d members", len(names), len(w.Members))
 	}
@@ -215,7 +215,7 @@ func (w *ZIPWalk) Extract(ctx context.Context, root *os.Root, dir string, names 
 	return nil
 }
 
-func (w *ZIPWalk) extractMember(root *os.Root, name string, f *zip.File) error {
+func (w *ZIPArchive) extractMember(root *os.Root, name string, f *zip.File) error {
 	dst, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return fmt.Errorf("create extracted member: %w", err)
@@ -234,7 +234,7 @@ func (w *ZIPWalk) extractMember(root *os.Root, name string, f *zip.File) error {
 
 // copyMember streams one member to dst. The reader stops at the declared
 // size, so what reaches dst is bounded by what the walk summed.
-func (w *ZIPWalk) copyMember(dst io.Writer, f *zip.File) error {
+func (w *ZIPArchive) copyMember(dst io.Writer, f *zip.File) error {
 	rc, err := f.Open()
 	if err != nil {
 		return archiveFault(w.src, err)
@@ -251,7 +251,7 @@ func (w *ZIPWalk) copyMember(dst io.Writer, f *zip.File) error {
 }
 
 // Close releases the staged archive.
-func (w *ZIPWalk) Close() error {
+func (w *ZIPArchive) Close() error {
 	if w.closer == nil {
 		return nil
 	}
@@ -280,11 +280,11 @@ func archiveFault(src *recordedReaderAt, err error) error {
 	if src.err != nil {
 		return fmt.Errorf("read staged archive: %w", src.err)
 	}
-	return &ZIPRefusal{Reason: reject.Of(reject.UnpackFailed), cause: err}
+	return &ZIPError{Reason: reject.Of(reject.UnpackFailed), cause: err}
 }
 
-func unsafeMember(f *zip.File) *ZIPRefusal {
-	return &ZIPRefusal{Reason: reject.Of(reject.UnsafePath), Path: []byte(f.Name)}
+func unsafeMember(f *zip.File) *ZIPError {
+	return &ZIPError{Reason: reject.Of(reject.UnsafePath), Path: []byte(f.Name)}
 }
 
 // recordedReaderAt keeps the first read error of the staged archive other
