@@ -4,7 +4,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -248,23 +247,5 @@ func TestCheckPatternTableGradesBothRefusals(t *testing.T) {
 				t.Errorf("checkPatternTable = %v, want an error containing %q", err, tc.wantErr)
 			}
 		})
-	}
-}
-
-// TestQuietImportTunablesMatchesTheEstateProfile is the drift guard
-// between two live definitions of one configuration: gradeTunables must
-// stay profile-driven, because the stock profile overlays nothing
-// (translate.go:205-206), while matcher.QuietImportTunables is the
-// engine-side constructor the import pipeline uses and may not reach
-// across the arch wall for it. Two definitions of one configuration
-// is the drift internal/engine/matcher/info.go:148-150 warns about;
-// this one-line assertion is what fires the day either moves.
-func TestQuietImportTunablesMatchesTheEstateProfile(t *testing.T) {
-	want, err := gradeTunables("estate")
-	if err != nil {
-		t.Fatalf("gradeTunables(\"estate\") = %v", err)
-	}
-	if got := matcher.QuietImportTunables(); !reflect.DeepEqual(got, want) {
-		t.Error("matcher.QuietImportTunables and gradeTunables(\"estate\") have drifted")
 	}
 }

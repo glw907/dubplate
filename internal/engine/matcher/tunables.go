@@ -321,27 +321,6 @@ func DefaultTunables() Tunables {
 	return tun
 }
 
-// QuietImportTunables returns DefaultTunables with the four assignments
-// an unattended quiet import makes, the settings
-// corpus/profiles/estate.yaml records. No import pipeline calls it yet.
-//
-// It lives here rather than in the harness because internal/engine may
-// import no harness package (TestEngineNeverImportsHarness in
-// internal/harness/conform) and conform's gradeTunables is on the wrong
-// side of that wall.
-//
-// Timid and QuietFallback already ship at these values and are assigned
-// anyway, so the set reads as one configuration rather than as a diff a
-// reader has to compute.
-func QuietImportTunables() Tunables {
-	tun := DefaultTunables()
-	tun.Quiet = true           // beet import's -q flag
-	tun.QuietFallback = "skip" // corpus/profiles/estate.yaml import.quiet_fallback
-	tun.NoneRecAction = "skip" // corpus/profiles/estate.yaml import.none_rec_action
-	tun.Timid = false          // corpus/profiles/estate.yaml import.timid
-	return tun
-}
-
 // SDPattern is one entry in string_dist's pattern-discount table:
 // Pattern is deleted from both inputs wherever it matches, unanchored,
 // over the whole string, because SD_PATTERNS are re.sub arguments and
