@@ -11,9 +11,8 @@
 // break byte identity). A derivation that leaves a request unanswered
 // adds misses.json, read and written through [ReadMisses] and
 // [WriteMisses]. Every file in a case directory is written through this
-// package, atomically.
-// [LoadCase] reads a referenced response file with os.ReadFile only to
-// prove it exists and is readable; it never decodes the body.
+// package, atomically. [LoadCase] reads each referenced response file
+// only to prove it is readable, and never decodes the body.
 //
 // Canonicalization rule: a [Request.PathQuery] is a path plus its raw,
 // percent-encoded query string, with the query's "&"-joined key=value
@@ -163,21 +162,11 @@ func (c *Case) validate(dir string) error {
 		if req.Response == "" {
 			return fmt.Errorf("case.json: requests[%d]: response: missing", i)
 		}
-		if err := checkResponseReadable(dir, req.Response); err != nil {
+		if _, err := ReadResponse(dir, req.Response); err != nil {
 			return fmt.Errorf("case.json: requests[%d]: %w", i, err)
 		}
 	}
 
-	return nil
-}
-
-// checkResponseReadable proves name resolves to a readable file under
-// dir; it discards the bytes, since neither [Case] nor its callers keep
-// a response body in memory (they read it fresh from disk when needed).
-func checkResponseReadable(dir, name string) error {
-	if _, err := os.ReadFile(filepath.Join(dir, name)); err != nil {
-		return fmt.Errorf("response %q: %w", name, err)
-	}
 	return nil
 }
 

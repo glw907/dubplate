@@ -22,8 +22,7 @@ import (
 // removes the containers. The credentials go nowhere else, since a
 // roster walk types them into a client.
 func newReferenceUpCmd() *cobra.Command {
-	var manifest, digests string
-	var collections []string
+	var lib collectionFlags
 
 	cmd := &cobra.Command{
 		Use:           "reference-up",
@@ -34,18 +33,15 @@ func newReferenceUpCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			return runReferenceUp(ctx, cmd, manifest, collections, digests)
+			return runReferenceUp(ctx, cmd, lib)
 		},
 	}
-	cmd.Flags().StringVar(&manifest, "manifest", "", "fixture manifest, the only collection (default: the committed one)")
-	cmd.Flags().StringArrayVar(&collections, "collection", nil, "collection as name=manifest; repeat for several")
-	cmd.MarkFlagsMutuallyExclusive("manifest", "collection")
-	cmd.Flags().StringVar(&digests, "digests", "", "reference image digest file (default: the committed one)")
+	lib.register(cmd)
 	return cmd
 }
 
-func runReferenceUp(ctx context.Context, cmd *cobra.Command, manifest string, collectionFlags []string, digests string) error {
-	cols, digests, err := resolveCollections(manifest, collectionFlags, digests)
+func runReferenceUp(ctx context.Context, cmd *cobra.Command, lib collectionFlags) error {
+	cols, digests, err := lib.resolve()
 	if err != nil {
 		return err
 	}
@@ -95,11 +91,27 @@ func parseCollections(values []string) ([]fixture.Collection, error) {
 	return cols, nil
 }
 
-// resolveCollections returns the collection list and the digest file a run
-// uses: the --collection values when given, otherwise one collection from
-// manifest, with the committed manifest and digest file filling any gap.
-func resolveCollections(manifest string, flags []string, digests string) ([]fixture.Collection, string, error) {
-	cols, err := parseCollections(flags)
+// collectionFlags holds the fixture-library flags that reference-up and
+// record-reference share.
+type collectionFlags struct {
+	manifest, digests string
+	collections       []string
+}
+
+// register declares the flags on cmd.
+func (f *collectionFlags) register(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&f.manifest, "manifest", "", "fixture manifest, the only collection (default: the committed one)")
+	cmd.Flags().StringArrayVar(&f.collections, "collection", nil, "collection as name=manifest; repeat for several")
+	cmd.MarkFlagsMutuallyExclusive("manifest", "collection")
+	cmd.Flags().StringVar(&f.digests, "digests", "", "reference image digest file (default: the committed one)")
+}
+
+// resolve returns the collection list and the digest file a run uses:
+// the --collection values when given, otherwise one collection from
+// --manifest, with the committed manifest and digest file filling any gap.
+func (f collectionFlags) resolve() ([]fixture.Collection, string, error) {
+	manifest, digests := f.manifest, f.digests
+	cols, err := parseCollections(f.collections)
 	if err != nil {
 		return nil, "", err
 	}

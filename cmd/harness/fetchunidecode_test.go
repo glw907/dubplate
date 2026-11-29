@@ -78,8 +78,8 @@ func TestRunFetchUnidecodeDownloadsWhenCacheIsEmpty(t *testing.T) {
 	client := &http.Client{Transport: rt}
 
 	var stderr bytes.Buffer
-	if err := runFetchUnidecode(context.Background(), client, &stderr); err != nil {
-		t.Fatalf("runFetchUnidecode: %v", err)
+	if err := runFetch(context.Background(), wheelFile, client, &stderr); err != nil {
+		t.Fatalf("runFetch: %v", err)
 	}
 	if rt.requests != 1 {
 		t.Fatalf("requests = %d, want 1", rt.requests)
@@ -111,15 +111,15 @@ func TestRunFetchUnidecodeIsANoOpWhenCacheVerifies(t *testing.T) {
 	}
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Fatal("fetch-unidecode made a request although the cache already verifies")
+		t.Error("fetch-unidecode made a request although the cache already verifies")
 	}))
 	defer server.Close()
 	rt := &rewritingTransport{t: t, server: server}
 	client := &http.Client{Transport: rt}
 
 	var stderr bytes.Buffer
-	if err := runFetchUnidecode(context.Background(), client, &stderr); err != nil {
-		t.Fatalf("runFetchUnidecode: %v", err)
+	if err := runFetch(context.Background(), wheelFile, client, &stderr); err != nil {
+		t.Fatalf("runFetch: %v", err)
 	}
 	if rt.requests != 0 {
 		t.Fatalf("requests = %d, want 0", rt.requests)
@@ -146,8 +146,8 @@ func TestRunFetchUnidecodeReplacesAFailingCachedFile(t *testing.T) {
 	client := &http.Client{Transport: rt}
 
 	var stderr bytes.Buffer
-	if err := runFetchUnidecode(context.Background(), client, &stderr); err != nil {
-		t.Fatalf("runFetchUnidecode: %v", err)
+	if err := runFetch(context.Background(), wheelFile, client, &stderr); err != nil {
+		t.Fatalf("runFetch: %v", err)
 	}
 	if rt.requests != 1 {
 		t.Fatalf("requests = %d, want 1", rt.requests)

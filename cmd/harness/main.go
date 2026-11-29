@@ -55,7 +55,6 @@ package main
 
 import (
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 
@@ -85,8 +84,8 @@ func newRootCmd() *cobra.Command {
 	}
 	cmd.AddCommand(newCorpusCmd())
 	cmd.AddCommand(newSubsonicCmd())
-	cmd.AddCommand(newFetchUnidecodeCmd(&http.Client{Timeout: fetchUnidecodeTimeout}))
-	cmd.AddCommand(newFetchXSDCmd(&http.Client{Timeout: fetchXSDTimeout}))
+	cmd.AddCommand(newFetchCmd(wheelFile))
+	cmd.AddCommand(newFetchCmd(xsdFile))
 	return cmd
 }
 

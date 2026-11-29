@@ -18,8 +18,8 @@ const requestTimeout = 30 * time.Second
 // the pinned reference servers on the fixture library, issues a session
 // spec's requests against each, and writes the session.
 func newRecordReferenceCmd() *cobra.Command {
-	var spec, manifest, digests, out string
-	var collectionFlags []string
+	var spec, out string
+	var lib collectionFlags
 
 	cmd := &cobra.Command{
 		Use:           "record-reference",
@@ -28,7 +28,7 @@ func newRecordReferenceCmd() *cobra.Command {
 		SilenceErrors: true,
 		Args:          cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cols, digests, err := resolveCollections(manifest, collectionFlags, digests)
+			cols, digests, err := lib.resolve()
 			if err != nil {
 				return err
 			}
@@ -51,10 +51,7 @@ func newRecordReferenceCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&spec, "spec", "", "session spec (default: the committed seed spec)")
-	cmd.Flags().StringVar(&manifest, "manifest", "", "fixture manifest, the only collection (default: the committed one)")
-	cmd.Flags().StringArrayVar(&collectionFlags, "collection", nil, "collection as name=manifest; repeat for several")
-	cmd.MarkFlagsMutuallyExclusive("manifest", "collection")
-	cmd.Flags().StringVar(&digests, "digests", "", "reference image digest file (default: the committed one)")
+	lib.register(cmd)
 	cmd.Flags().StringVar(&out, "out", "", "session directory to create (default: the committed seed session)")
 	return cmd
 }

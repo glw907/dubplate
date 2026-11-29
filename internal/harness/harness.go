@@ -1,4 +1,5 @@
-// Package harness holds what both of its trees share. The corpus tree
+// Package harness locates the repository root that the harness verbs
+// and tests resolve committed data against. Below it, the corpus tree
 // (internal/harness/corpus/...) grades the engine's matcher against
 // beets, and the subsonic tree (internal/harness/subsonic/...) grades
 // dubplate's OpenSubsonic API against reference servers.
