@@ -17,17 +17,17 @@ import (
 
 // parseTree parses each .go file under root that keep accepts and hands
 // it to visit. The walk skips every testdata directory, since a fixture
-// is not production code, and every directory skipDir names. It returns
-// the walk's errors joined with visit's.
+// is not production code, and every directory a non-nil skipDir names.
+// It returns the walk's errors joined with visit's.
 func parseTree(root string, skipDir func(path string) bool, keep func(path string) bool,
-	visit func(fset *token.FileSet, path string, f *ast.File) []error) error {
+	visit func(fset *token.FileSet, f *ast.File) []error) error {
 	var errs []error
 	walkErr := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
-			if d.Name() == "testdata" || skipDir(path) {
+			if d.Name() == "testdata" || (skipDir != nil && skipDir(path)) {
 				return fs.SkipDir
 			}
 			return nil
@@ -36,11 +36,11 @@ func parseTree(root string, skipDir func(path string) bool, keep func(path strin
 			return nil
 		}
 		fset := token.NewFileSet()
-		f, err := parser.ParseFile(fset, path, nil, parser.AllErrors)
+		f, err := parser.ParseFile(fset, path, nil, parser.AllErrors|parser.SkipObjectResolution)
 		if err != nil {
 			return fmt.Errorf("parse %s: %w", path, err)
 		}
-		errs = append(errs, visit(fset, path, f)...)
+		errs = append(errs, visit(fset, f)...)
 		return nil
 	})
 	if walkErr != nil {
@@ -82,7 +82,7 @@ var clockReads = []string{"Now", "Since", "Until"}
 func checkNoClockReads(root string, wide bool) error {
 	skipDir := func(path string) bool { return wide && path == filepath.Join(root, "harness") }
 	keep := func(path string) bool { return !wide || !strings.HasSuffix(path, "_test.go") }
-	return parseTree(root, skipDir, keep, func(fset *token.FileSet, _ string, f *ast.File) []error {
+	return parseTree(root, skipDir, keep, func(fset *token.FileSet, f *ast.File) []error {
 		timeName := importedName(f, "time")
 		if timeName == "" {
 			return nil
@@ -225,9 +225,8 @@ func prefixedLiteral(call *ast.CallExpr, pkg, fn string) (*ast.BasicLit, bool) {
 // fmt.Errorf call that initializes a package-level var, the other way a
 // sentinel is built.
 func checkBareSentinels(root string) error {
-	skipDir := func(string) bool { return false }
 	keep := func(path string) bool { return !strings.HasSuffix(path, "_test.go") }
-	return parseTree(root, skipDir, keep, func(fset *token.FileSet, _ string, f *ast.File) []error {
+	return parseTree(root, nil, keep, func(fset *token.FileSet, f *ast.File) []error {
 		var errs []error
 		refuse := func(lit *ast.BasicLit, fn string) {
 			errs = append(errs, fmt.Errorf("%s: %s(%s) opens with a package prefix; record 0016 wants a bare phrase",

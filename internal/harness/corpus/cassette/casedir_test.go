@@ -62,6 +62,33 @@ func TestWriteResponseKeepsTheBodyVerbatim(t *testing.T) {
 	}
 }
 
+func TestReadResponse(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "responses"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := []byte("{\"title\": \"a <b> & c\",\n  \"n\": 1.0}")
+	if err := os.WriteFile(filepath.Join(dir, "responses", "003.json"), body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := ReadResponse(dir, filepath.Join("responses", "003.json"))
+	if err != nil {
+		t.Fatalf("ReadResponse: %v", err)
+	}
+	if string(got) != string(body) {
+		t.Errorf("ReadResponse = %q, want %q", got, body)
+	}
+
+	_, err = ReadResponse(dir, filepath.Join("responses", "004.json"))
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ReadResponse of a missing file = %v, want an os.ErrNotExist", err)
+	}
+	if !strings.Contains(err.Error(), "004.json") {
+		t.Errorf("error %q does not name the missing response", err)
+	}
+}
+
 func TestNextResponse(t *testing.T) {
 	tests := []struct {
 		name  string

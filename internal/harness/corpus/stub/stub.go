@@ -9,8 +9,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 
@@ -51,9 +49,9 @@ type Server struct {
 func New(c *cassette.Case, dir string) (*Server, error) {
 	responses := make(map[key][]byte, len(c.Requests))
 	for _, req := range c.Requests {
-		body, err := os.ReadFile(filepath.Join(dir, req.Response))
+		body, err := cassette.ReadResponse(dir, req.Response)
 		if err != nil {
-			return nil, fmt.Errorf("stub: read response %q: %w", req.Response, err)
+			return nil, fmt.Errorf("stub: %w", err)
 		}
 		responses[key{method: req.Method, pathQuery: req.PathQuery}] = body
 	}

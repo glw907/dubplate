@@ -58,6 +58,16 @@ func WriteResponse(dir string, n int, body []byte) (string, error) {
 	return name, nil
 }
 
+// ReadResponse returns the verbatim body of the response a
+// [Request.Response] names, read from the case at dir.
+func ReadResponse(dir, name string) ([]byte, error) {
+	body, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		return nil, fmt.Errorf("read response %s: %w", name, err)
+	}
+	return body, nil
+}
+
 // NextResponse returns one past the highest response number already
 // under dir, or 1 when the case has no responses directory.
 func NextResponse(dir string) (int, error) {
