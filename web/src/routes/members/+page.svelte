@@ -2,27 +2,27 @@
 @component
 The members page: an admin's list of the group, each member with a
 control to remove them or, for an admin, to demote them, and the form
-that adds one. Every call goes to `/api/v1` (`#lib/api/v1.ts`), which
-answers a non-admin `forbidden`; the page then shows the not-found
-state with no list and no form. A signed-out answer shows its own state
-with a link to sign in. A list call that fails any other way shows its
-own unreachable state with a control to try again, and never discards a
-list the page has already loaded.
+that adds one. The list and every write go through the admin-list
+controller (`#lib/admin/admin-list.svelte.ts`), and `AdminPage` renders
+each status but `ok`: a non-admin meets the not-found state, a
+signed-out answer a link to sign in, and a failed read a control to try
+again.
 
-A removal or a demotion asks first, in a modal that opens with Cancel
-focused, and calls nothing until the member confirms. A write the
-server refuses for want of a recent sign-in keeps what the member
-entered or chose and offers a sign-in link that opens in a new tab, so
-the pending change survives in this one, and a control to retry it.
+A removal or a demotion asks first (`ConfirmDialog`) and calls nothing
+until the admin confirms. A write the server refuses for want of a
+recent sign-in keeps what the admin entered or chose and offers a
+sign-in link that opens in a new tab, so the pending change survives in
+this one, and a control to retry it. A refusal that names an add field
+marks that field and moves focus to it.
 -->
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { resolve } from '$app/paths';
-  import { call, failureAlertClass, failureText, isSignedOut, loadList, needsReauthentication } from '#lib/api/v1.js';
-  import type { ApiResult, Member } from '#lib/api/v1.js';
-  import { announce } from '#lib/announcer.svelte.js';
+  import { addMember, demoteMember, listMembers, removeMember, type Member } from '#lib/api/v1.js';
+  import type { Failure } from '#lib/api/request.js';
+  import { createAdminList } from '#lib/admin/admin-list.svelte.js';
   import AdminPage from '#lib/components/AdminPage.svelte';
-  import type { Status } from '#lib/components/AdminPage.svelte';
+  import ConfirmDialog, { type MemberChange } from '#lib/components/ConfirmDialog.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
   import {
     ADD_MEMBER_HINTS,
@@ -30,18 +30,14 @@ the pending change survives in this one, and a control to retry it.
     ADD_MEMBER_LEGEND,
     ADD_MEMBER_SUBMIT,
     ADMIN_BADGE_LABEL,
-    CONFIRM_CANCEL,
-    CONFIRM_DEMOTE,
-    CONFIRM_REMOVE,
+    API_DETAILS,
     DEMOTE_CONTROL,
-    LIST_REFRESH_FAILED,
-    REMOVE_CONTROL,
+    EMAIL_ADDRESS_LABEL,
     MEMBERS_EMPTY_STATE,
+    REMOVE_CONTROL,
     SERVER_SETTINGS_LINK,
     TITLES,
     addedMemberLine,
-    confirmDemoteLine,
-    confirmRemoveLine,
     demoteControlLabel,
     demotedMemberLine,
     memberCountLine,
@@ -49,16 +45,15 @@ the pending change survives in this one, and a control to retry it.
     removedMemberLine
   } from '#lib/copy/deck.js';
 
-  type Field = 'address' | 'display_name' | 'username';
+  type Field = 'address' | 'displayName' | 'username';
 
-  // Which field an add refusal's detail names, so the field itself can
-  // carry the invalid state, the description, and the focus a server
-  // refusal earns, rather than only the alert beneath the form.
-  const FIELD_FOR_DETAIL: Record<string, Field> = {
+  // Which field an add refusal's detail names, so the field itself
+  // carries the invalid state, the description, and the focus.
+  const FIELD_FOR_DETAIL: Readonly<Record<string, Field>> = {
     duplicate_address: 'address',
     invalid_address: 'address',
-    blank_display_name: 'display_name',
-    invalid_display_name: 'display_name',
+    blank_display_name: 'displayName',
+    invalid_display_name: 'displayName',
     missing_username: 'username',
     invalid_username: 'username',
     duplicate_username: 'username'
@@ -66,215 +61,145 @@ the pending change survives in this one, and a control to retry it.
 
   const FIELD_ID: Record<Field, string> = {
     address: 'add-address',
-    display_name: 'add-display-name',
+    displayName: 'add-display-name',
     username: 'add-username'
+  };
+
+  // Each field's hint: the browser's check reveals the first two,
+  // and the username's always shows, since it states the shape up front.
+  const HINT_ID: Record<Field, string> = {
+    address: 'add-address-hint',
+    displayName: 'add-display-name-hint',
+    username: 'username-hint'
   };
 
   const OUTCOME_ID = 'member-outcome';
   const OUTCOME_TEXT_ID = 'member-outcome-text';
+  const MEMBER_COUNT_ID = 'member-count';
 
-  /** What the alert beneath the form says about the last write. */
-  interface Notice {
-    text: string;
-    alertClass: string;
-    politeness: 'polite' | 'assertive';
-    /** Set when the write needs a fresh sign-in: the alert offers the sign-in link and a retry. */
-    reauthenticate: boolean;
-  }
-
-  let status = $state<Status>('loading');
-  // Replaced whole on every fetch and never mutated, so it skips the deep proxy.
-  let members = $state.raw<Member[]>([]);
-  let unreachableMessage = $state('');
-  // Set only by a refresh after a successful write: the page keeps
-  // showing the list and the form, and reports the refresh's own
-  // failure beside them instead of replacing the page.
-  let refreshFailed = $state(false);
+  const list = createAdminList(listMembers);
 
   let address = $state('');
   let displayName = $state('');
   let username = $state('');
-  // True while any write is in flight, an add or a remove or a demote,
-  // so a second one cannot start until the first settles.
-  let submitting = $state(false);
-  let notice = $state<Notice | null>(null);
-  // The write the alert's retry control runs again.
-  let retry = $state<(() => Promise<void>) | null>(null);
-  let erroredField = $state<Field | null>(null);
   let addMemberForm = $state<HTMLFormElement | null>(null);
+  let memberCount = $state<HTMLElement | null>(null);
 
-  // The confirm step: the change the member has asked for and not yet
-  // confirmed, the modal that holds it, and the control that opened it,
-  // which gets the focus back when the modal closes.
-  let pending = $state<{ kind: 'remove' | 'demote'; member: Member } | null>(null);
-  let confirmDialog = $state<HTMLDialogElement | null>(null);
+  // The field the last refusal named; typing into it clears the mark.
+  let erroredField = $state<Field | null>(null);
+  // Each field's `:user-invalid` state, which the browser sets once the
+  // admin has touched it, so the field says what its red border shows.
+  let userInvalid = $state<Record<Field, boolean>>({ address: false, displayName: false, username: false });
+
+  let pending = $state.raw<{ change: MemberChange; member: Member } | null>(null);
+  // The control that opened the confirm step, which gets focus back when it closes.
   let opener: HTMLElement | null = null;
 
-  function clearFieldError(field: Field): void {
-    if (erroredField === field) erroredField = null;
-  }
-
-  async function loadMembers(): Promise<void> {
-    const result = await loadList<Member>('list_members', 'members');
-    if (result.ok) {
-      members = result.entries;
-      status = 'ok';
-      return;
-    }
-    status = result.state;
-    unreachableMessage = result.message;
-    if (result.state === 'unreachable') announce(result.message, 'assertive');
-  }
-
-  // A write's own refresh: it never turns the page's `status` away from
-  // `'ok'`, so a refresh failure right after a successful write still
-  // shows the list and the form. The list the page already has stays on
-  // screen.
-  async function refreshAfterWrite(): Promise<void> {
-    const result = await loadList<Member>('list_members', 'members');
-    if (result.ok) {
-      members = result.entries;
-      refreshFailed = false;
-    } else {
-      refreshFailed = true;
-      announce(LIST_REFRESH_FAILED, 'polite');
-    }
-  }
-
   onMount(() => {
-    void loadMembers();
+    void list.load();
   });
 
-  function say(text: string, alertClass: string, politeness: 'polite' | 'assertive', reauthenticate = false): void {
-    notice = { text, alertClass, politeness, reauthenticate };
-    announce(text, politeness);
+  function invalid(field: Field): boolean {
+    return erroredField === field || userInvalid[field];
   }
 
-  /**
-   * Reads a write's result into the alert beneath the form. It returns
-   * true when the write went through. A signed-out answer replaces the
-   * page; a refusal that needs a fresh sign-in keeps `again` for the
-   * retry control; a refusal that names an add field returns its field.
-   */
-  function settle(result: ApiResult<unknown>, again: () => Promise<void>): boolean {
-    if (result.kind === 'ok') return true;
-    if (isSignedOut(result)) {
-      status = 'signedOut';
-      return false;
-    }
-    const reauthenticate = needsReauthentication(result);
-    if (reauthenticate) retry = again;
-    say(failureText(result), failureAlertClass(result), 'assertive', reauthenticate);
-    if (result.kind === 'refused') {
-      erroredField = Object.hasOwn(FIELD_FOR_DETAIL, result.detail) ? FIELD_FOR_DETAIL[result.detail] : null;
-    }
-    return false;
+  function describedBy(field: Field): string | undefined {
+    const ids = [(field === 'username' || userInvalid[field]) && HINT_ID[field], erroredField === field && OUTCOME_ID];
+    return ids.filter(Boolean).join(' ') || undefined;
   }
 
-  /** Moves focus to what a refused write shows: its field, else the alert's text. */
-  async function focusRefusal(): Promise<void> {
+  function checkField(field: Field, input: HTMLInputElement): void {
+    userInvalid[field] = input.matches(':user-invalid');
+  }
+
+  function editField(field: Field, input: HTMLInputElement): void {
+    if (erroredField === field) erroredField = null;
+    checkField(field, input);
+  }
+
+  // A refusal that names a field focuses it; any other focuses the
+  // notice's text, since the control that had focus may have unmounted.
+  async function showRefusal(failure: Failure): Promise<void> {
+    erroredField = failure.kind === 'refused' && Object.hasOwn(FIELD_FOR_DETAIL, failure.detail) ? FIELD_FOR_DETAIL[failure.detail] : null;
     await tick();
     document.getElementById(erroredField ? FIELD_ID[erroredField] : OUTCOME_TEXT_ID)?.focus();
   }
 
-  async function addMember(): Promise<void> {
-    if (submitting) return;
-    submitting = true;
-    // The stale alert leaves while the request is in flight, so a
-    // repeated identical answer visibly arrives again.
-    notice = null;
-    retry = null;
+  async function addNewMember(): Promise<void> {
     erroredField = null;
-    announce('', 'polite');
-    try {
-      const result = await call<{ member: Member }>('add_member', { address, display_name: displayName, username });
-      if (result.kind !== 'ok') {
-        settle(result, addMember);
-        await focusRefusal();
-        return;
+    await list.write({
+      call: () => addMember({ address, displayName, username }),
+      done: (member) => addedMemberLine(member.displayName),
+      again: addNewMember,
+      refused: showRefusal,
+      succeeded: async () => {
+        address = '';
+        displayName = '';
+        username = '';
+        // The native reset clears the form's dirty-value flag, so the
+        // required fields drop `:user-invalid` instead of showing
+        // invalid the moment they go back to empty.
+        addMemberForm?.reset();
+        userInvalid = { address: false, displayName: false, username: false };
+        // Focus returns to the address field rather than staying on the
+        // button the reset just cleared.
+        await tick();
+        document.getElementById(FIELD_ID.address)?.focus();
       }
-      say(addedMemberLine(result.value.member.display_name), '', 'polite');
-      address = '';
-      displayName = '';
-      username = '';
-      // The native reset clears the form's own dirty-value flag, so the
-      // required username field drops its `:user-invalid` state instead
-      // of showing invalid the moment it goes back to empty.
-      addMemberForm?.reset();
-      await refreshAfterWrite();
-      // A successful add returns focus to the address field rather than
-      // leaving it on the button the reset just cleared.
-      await tick();
-      document.getElementById(FIELD_ID.address)?.focus();
-    } finally {
-      submitting = false;
-    }
+    });
   }
 
   function submit(event: SubmitEvent): void {
     event.preventDefault();
-    void addMember();
+    void addNewMember();
   }
 
-  // The modal opens once `#confirm-question`, its accessible name, has rendered.
-  async function ask(kind: 'remove' | 'demote', member: Member, event: MouseEvent): Promise<void> {
+  function askToChange(change: MemberChange, member: Member, event: MouseEvent): void {
     opener = event.currentTarget as HTMLElement;
-    pending = { kind, member };
-    await tick();
-    confirmDialog?.showModal();
+    pending = { change, member };
   }
 
-  /** The modal closed, by Cancel, Escape, or a confirm: nothing is pending and focus goes back. */
-  function closed(): void {
+  function onConfirmClose(): void {
     pending = null;
     opener?.focus();
   }
 
-  async function change(kind: 'remove' | 'demote', member: Member): Promise<void> {
-    if (submitting) return;
-    submitting = true;
-    notice = null;
-    retry = null;
+  async function changeMember(change: MemberChange, member: Member): Promise<void> {
     erroredField = null;
-    announce('', 'polite');
-    try {
-      const result = await call(kind === 'remove' ? 'remove_member' : 'demote_member', { user_id: member.user_id });
-      if (!settle(result, () => change(kind, member))) {
-        await focusRefusal();
-        return;
+    await list.write({
+      call: () => (change === 'remove' ? removeMember(member.userId) : demoteMember(member.userId)),
+      done: () => (change === 'remove' ? removedMemberLine(member.displayName) : demotedMemberLine(member.displayName)),
+      again: () => changeMember(change, member),
+      refused: showRefusal,
+      // The row that held the control is gone or changed, so focus goes
+      // to the member count, which the change just moved.
+      succeeded: async () => {
+        await tick();
+        memberCount?.focus();
       }
-      say(kind === 'remove' ? removedMemberLine(member.display_name) : demotedMemberLine(member.display_name), '', 'polite');
-      await refreshAfterWrite();
-      // The row that held the control is gone or changed, so focus goes to
-      // the member count, which the change just moved.
-      await tick();
-      document.getElementById('member-count')?.focus();
-    } finally {
-      submitting = false;
-    }
+    });
   }
 
-  function confirm(): void {
-    const chosen = pending;
+  function confirmPendingChange(change: MemberChange, member: Member): void {
     // A confirmed change moves focus itself, once it has settled.
     opener = null;
-    confirmDialog?.close();
-    if (chosen) void change(chosen.kind, chosen.member);
+    void changeMember(change, member);
   }
 </script>
 
-<AdminPage title={TITLES.members} {status} {unreachableMessage} retry={loadMembers}>
-  <h1 class="display page-title text-4xl">{TITLES.members}</h1>
+<AdminPage title={TITLES.members} {list}>
   <p><a href={resolve('server-settings')} class="link link-primary inline-flex min-h-11 items-center">{SERVER_SETTINGS_LINK}</a></p>
 
-  <p id="member-count" tabindex="-1">{members.length === 0 ? MEMBERS_EMPTY_STATE : memberCountLine(members.length)}</p>
-  {#if members.length > 0}
+  <p id={MEMBER_COUNT_ID} tabindex="-1" bind:this={memberCount}>
+    {list.entries.length === 0 ? MEMBERS_EMPTY_STATE : memberCountLine(list.entries.length)}
+  </p>
+  {#if list.entries.length > 0}
     <ul id="member-list" class="list" role="list">
-      {#each members as member (member.user_id)}
+      {#each list.entries as member (member.userId)}
         <li class="list-row">
           <div class="list-col-grow">
             <div class="flex items-center gap-2">
-              <span class="font-medium">{member.display_name}</span>
+              <span class="font-medium">{member.displayName}</span>
               {#if member.admin}<span class="badge">{ADMIN_BADGE_LABEL}</span>{/if}
             </div>
             <div class="font-mono flex flex-wrap gap-x-1 text-xs">
@@ -290,97 +215,92 @@ the pending change survives in this one, and a control to retry it.
               <button
                 type="button"
                 class="btn"
-                aria-label={demoteControlLabel(member.display_name)}
-                onclick={(event) => void ask('demote', member, event)}
+                aria-label={demoteControlLabel(member.displayName)}
+                onclick={(event) => askToChange('demote', member, event)}
               >{DEMOTE_CONTROL}</button>
             {/if}
             <button
               type="button"
               class="btn"
-              aria-label={removeControlLabel(member.display_name)}
-              onclick={(event) => void ask('remove', member, event)}
+              aria-label={removeControlLabel(member.displayName)}
+              onclick={(event) => askToChange('remove', member, event)}
             >{REMOVE_CONTROL}</button>
           </div>
         </li>
       {/each}
     </ul>
   {/if}
-  {#if refreshFailed}
-    <div class="alert alert-warning">{LIST_REFRESH_FAILED}</div>
-  {/if}
 
   <form onsubmit={submit} bind:this={addMemberForm} class="flow">
     <fieldset class="fieldset">
       <legend class="fieldset-legend">{ADD_MEMBER_LEGEND}</legend>
 
-      <label class="label" for={FIELD_ID.address}>{ADD_MEMBER_LABELS.address}</label>
-      <input
-        id={FIELD_ID.address}
-        name="address"
-        type="email"
-        autocomplete="off"
-        data-1p-ignore
-        data-lpignore="true"
-        required
-        class="input validator {erroredField === 'address' ? 'input-error' : ''}"
-        aria-invalid={erroredField === 'address' ? 'true' : undefined}
-        aria-describedby={erroredField === 'address' ? OUTCOME_ID : undefined}
-        oninput={() => clearFieldError('address')}
-        bind:value={address}
-      />
-
-      <label class="label" for={FIELD_ID.display_name}>{ADD_MEMBER_LABELS.displayName}</label>
-      <input
-        id={FIELD_ID.display_name}
-        name="display_name"
-        type="text"
-        maxlength="200"
-        required
-        class="input validator {erroredField === 'display_name' ? 'input-error' : ''}"
-        aria-invalid={erroredField === 'display_name' ? 'true' : undefined}
-        aria-describedby={erroredField === 'display_name' ? OUTCOME_ID : undefined}
-        oninput={() => clearFieldError('display_name')}
-        bind:value={displayName}
-      />
-
-      <label class="label" for={FIELD_ID.username}>{ADD_MEMBER_LABELS.username}</label>
-      <input
-        id={FIELD_ID.username}
-        name="username"
-        type="text"
-        autocomplete="off"
-        data-1p-ignore
-        data-lpignore="true"
-        pattern="[A-Za-z0-9][A-Za-z0-9._@+\-]*"
-        maxlength="64"
-        required
-        class="input validator {erroredField === 'username' ? 'input-error' : ''}"
-        aria-invalid={erroredField === 'username' ? 'true' : undefined}
-        aria-describedby={erroredField === 'username' ? `username-hint ${OUTCOME_ID}` : 'username-hint'}
-        oninput={() => clearFieldError('username')}
-        bind:value={username}
-      />
-      <p id="username-hint" class="text-sm">{ADD_MEMBER_HINTS.username}</p>
-    </fieldset>
-    <button type="submit" class="btn btn-primary" aria-disabled={submitting || undefined}>{ADD_MEMBER_SUBMIT}</button>
-  </form>
-  <WriteNotice {notice} {retry} id={OUTCOME_ID} textId={OUTCOME_TEXT_ID} />
-
-  <dialog class="modal" bind:this={confirmDialog} onclose={closed} aria-labelledby="confirm-question">
-    <div class="modal-box">
-      {#if pending}
-        <p id="confirm-question">
-          {pending.kind === 'remove' ? confirmRemoveLine(pending.member.display_name) : confirmDemoteLine(pending.member.display_name)}
-        </p>
-      {/if}
-      <div class="modal-action">
-        <!-- Cancel opens focused, the safe default for a destructive confirm. -->
-        <!-- svelte-ignore a11y_autofocus -->
-        <button type="button" class="btn" autofocus onclick={() => confirmDialog?.close()}>{CONFIRM_CANCEL}</button>
-        <button type="button" class="btn btn-error" onclick={confirm}>
-          {pending?.kind === 'demote' ? CONFIRM_DEMOTE : CONFIRM_REMOVE}
-        </button>
+      <!-- Each field sits in its own wrapper: DaisyUI reveals a hint
+           through `.validator ~ .validator-hint`, a sibling selector that
+           would otherwise reach every later field's hint too. -->
+      <div class="fieldset">
+        <label class="label" for={FIELD_ID.address}>{EMAIL_ADDRESS_LABEL}</label>
+        <input
+          id={FIELD_ID.address}
+          name="address"
+          type="email"
+          autocomplete="off"
+          data-1p-ignore
+          data-lpignore="true"
+          required
+          class={['input validator', erroredField === 'address' && 'input-error']}
+          aria-invalid={invalid('address') || undefined}
+          aria-describedby={describedBy('address')}
+          onblur={(event) => checkField('address', event.currentTarget)}
+          oninput={(event) => editField('address', event.currentTarget)}
+          bind:value={address}
+        />
+        <p id={HINT_ID.address} class="validator-hint hidden">{API_DETAILS.invalid_address}</p>
       </div>
-    </div>
-  </dialog>
+
+      <div class="fieldset">
+        <label class="label" for={FIELD_ID.displayName}>{ADD_MEMBER_LABELS.displayName}</label>
+        <input
+          id={FIELD_ID.displayName}
+          name="display_name"
+          type="text"
+          maxlength="200"
+          required
+          class={['input validator', erroredField === 'displayName' && 'input-error']}
+          aria-invalid={invalid('displayName') || undefined}
+          aria-describedby={describedBy('displayName')}
+          onblur={(event) => checkField('displayName', event.currentTarget)}
+          oninput={(event) => editField('displayName', event.currentTarget)}
+          bind:value={displayName}
+        />
+        <p id={HINT_ID.displayName} class="validator-hint hidden">{API_DETAILS.blank_display_name}</p>
+      </div>
+
+      <div class="fieldset">
+        <label class="label" for={FIELD_ID.username}>{ADD_MEMBER_LABELS.username}</label>
+        <input
+          id={FIELD_ID.username}
+          name="username"
+          type="text"
+          autocomplete="off"
+          data-1p-ignore
+          data-lpignore="true"
+          pattern="[A-Za-z0-9][A-Za-z0-9._@+\-]*"
+          maxlength="64"
+          required
+          class={['input validator', erroredField === 'username' && 'input-error']}
+          aria-invalid={invalid('username') || undefined}
+          aria-describedby={describedBy('username')}
+          onblur={(event) => checkField('username', event.currentTarget)}
+          oninput={(event) => editField('username', event.currentTarget)}
+          bind:value={username}
+        />
+        <p id={HINT_ID.username} class="text-sm">{ADD_MEMBER_HINTS.username}</p>
+      </div>
+    </fieldset>
+    <button type="submit" class="btn btn-primary" aria-disabled={list.busy || undefined}>{ADD_MEMBER_SUBMIT}</button>
+  </form>
+  <WriteNotice notice={list.notice} id={OUTCOME_ID} textId={OUTCOME_TEXT_ID} />
+
+  <ConfirmDialog {pending} onconfirm={confirmPendingChange} onclose={onConfirmClose} />
 </AdminPage>

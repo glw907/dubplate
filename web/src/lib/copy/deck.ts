@@ -1,22 +1,27 @@
 /**
  * The string deck: every user-facing string of the login, consumption,
- * and members pages, the error page, and the signed-in header, as
- * named constants and outcome-keyed dictionaries.
+ * members, and server settings pages, the error page, and the signed-in
+ * header, as named constants and outcome-keyed tables.
  *
  * This module has two readers: the pages, through `#lib/copy/deck.js`,
  * and the rendered harness's `run.ts`, through a relative import
  * under Node's type-stripping loader. So it imports nothing and uses
  * only erasable TypeScript syntax (no `enum`, no `#lib` import): both
- * fail under `node`'s strip-only mode.
+ * fail under `node`'s strip-only mode. The keyed tables are `as const`,
+ * so a misspelled key fails the type check; `#lib/feedback.ts` checks
+ * each table against the wire union it answers.
  *
  * Every value is plain text. No value carries `<`, `>`, `&`, or a
  * straight apostrophe (U+0027); every apostrophe is the curly U+2019,
- * so no page needs `{@html}` to render one. `deck-coverage.ts` checks
+ * so no page needs Svelte's raw-HTML tag to render one. `deck-coverage.ts` checks
  * both rules against every string this module exports.
  */
 
 /** The login page's subline, under the group's name heading. */
 export const LOGIN_SUBLINE = 'Sign in with your email. We’ll send you a link.';
+
+/** The email address field's label, on the login form and the add-member form. */
+export const EMAIL_ADDRESS_LABEL = 'Email address';
 
 /**
  * The line a member sees for `unknown` when the roster carries no
@@ -38,12 +43,10 @@ export const REFUSED_LINK = {
 };
 
 /**
- * The line any `/api/v1` call shows when the server faulted or its
- * answer could not be read. The sign-in outcomes reuse it for `failed`.
+ * The line shown when the server faulted or its answer could not be
+ * read, for any `/api/v1` call and for the sign-in outcome `failed`.
  */
-export const API_OUTCOMES = {
-  failed: 'Something went wrong on our end. Try again in a few minutes.'
-} as const;
+export const GENERIC_FAILURE = 'Something went wrong on our end. Try again in a few minutes.';
 
 /**
  * Every outcome `internal/auth/handlers.go` answers with, one line
@@ -53,7 +56,7 @@ export const API_OUTCOMES = {
  * `unknownAddressLine` below is the form a page renders once it has
  * an admin contact.
  */
-export const AUTH_OUTCOMES: Record<string, string> = {
+export const AUTH_OUTCOMES = {
   sent: 'A sign-in link is on its way to your inbox.',
   requested: 'If that address belongs to a member, we’ll send it a sign-in link.',
   unknown: UNKNOWN_ADDRESS_NO_ADMIN,
@@ -61,13 +64,13 @@ export const AUTH_OUTCOMES: Record<string, string> = {
   invalid_address: 'That doesn’t look like an email address. Check it and try again.',
   too_large: 'That was too much to send. Check what you entered and try again.',
   malformed: 'Something went wrong sending that. Reload the page and try again.',
-  failed: API_OUTCOMES.failed,
+  failed: GENERIC_FAILURE,
   signed_in: 'You’re signed in.',
   refused: `${REFUSED_LINK.before}${REFUSED_LINK.linkText}${REFUSED_LINK.after}`,
   // Never claims revocation: sign-out clears only this browser's
   // cookie and revokes no session.
   signed_out: 'You’re signed out in this browser.'
-};
+} as const;
 
 /**
  * The `unknown` outcome's line, given the roster's admin contact
@@ -94,7 +97,10 @@ export const SENT_ESCAPE_HATCH = 'Use a different address';
 /** The consumption interstitial's statement, before its one control. */
 export const INTERSTITIAL_STATEMENT = 'To finish signing in, select Sign in.';
 
-/** The consumption interstitial's one control (I2). */
+/**
+ * The consumption interstitial's one control. Mail scanners open links
+ * on their own, so the token is spent only when a person selects it.
+ */
 export const INTERSTITIAL_CONTROL = 'Sign in';
 
 /**
@@ -107,28 +113,30 @@ export const LINK_TOKEN_MISSING = 'Open the link from your email again.';
 /** The signed-in header's sign-out control. */
 export const SIGN_OUT_CONTROL = 'Sign out';
 
-/** The root layout's skip link, ahead of every page's own content (W3.6). */
+/** The root layout's skip link, ahead of every page's content (W3.6). */
 export const SKIP_LINK = 'Skip to content';
 
-/** The add-member form's field labels. */
+/** The add-member form's name and username labels; the address field reads {@link EMAIL_ADDRESS_LABEL}. */
 export const ADD_MEMBER_LABELS = {
-  address: 'Email address',
   displayName: 'Name',
   username: 'Username'
 };
 
-/** The add-member form's own legend, submit control, and admin badge. */
+/** The add-member form's legend. */
 export const ADD_MEMBER_LEGEND = 'Add a member';
+
+/** The add-member form's submit control. */
 export const ADD_MEMBER_SUBMIT = 'Add member';
+
+/** The badge on an admin's row in the member list. */
 export const ADMIN_BADGE_LABEL = 'Admin';
 
 /**
- * An admin page's retry control when its read could not be reached at
- * all (a fetch failure, or a status that is neither a refusal nor a
- * parseable answer), and a write notice's retry: shown beside
- * {@link NETWORK_FAILURE} or {@link API_OUTCOMES}'s `failed` line.
+ * The retry control an admin page offers when its read could not be
+ * reached, and a write notice's retry: shown beside
+ * {@link NETWORK_FAILURE} or {@link GENERIC_FAILURE}.
  */
-export const ADMIN_RETRY = 'Try again';
+export const RETRY_CONTROL = 'Try again';
 
 /**
  * Shown beside the list when the read that follows a write that went
@@ -159,7 +167,7 @@ export function addedMemberLine(displayName: string): string {
  * (`internal/ops/errors.go`'s codes). A code with an `error.detail` reads
  * {@link API_DETAILS} first. Member-facing lines never say "roster".
  */
-export const API_REFUSALS: Record<string, string> = {
+export const API_REFUSALS = {
   unauthenticated: 'You’re signed out. Sign in again to continue.',
   reauthentication_required:
     'This change needs a recent sign-in. Sign in again in this browser, then try it again.',
@@ -169,15 +177,15 @@ export const API_REFUSALS: Record<string, string> = {
   invalid_request: 'The server didn’t accept that. Reload the page and try again.',
   unavailable: 'That didn’t go through. Try again.',
   canceled: 'That didn’t go through. Try again.',
-  internal: API_OUTCOMES.failed
-};
+  internal: GENERIC_FAILURE
+} as const;
 
 /**
  * The finer `error.detail` lines, keyed by the value
  * `internal/ops/details.go` declares. `deck-coverage.ts` reads that file
  * and fails on a detail with no line here.
  */
-export const API_DETAILS: Record<string, string> = {
+export const API_DETAILS = {
   duplicate_address: 'That email address already belongs to a member.',
   duplicate_username: 'That username is already taken. Choose a different one.',
   invalid_address: 'That doesn’t look like an email address. Check it and try again.',
@@ -192,53 +200,76 @@ export const API_DETAILS: Record<string, string> = {
   store_url: 'That link doesn’t look right. Use the full address of the page where you got the music, starting with https://.',
   extra: 'Separate tracks take music files only. Leave out the scans and other files, or upload the whole album instead.',
   manifest: 'The list of files has a mistake: a file is listed twice, or one has a size that can’t be right. Pick the files again.'
-};
+} as const;
 
-/** The sign-in control a refusal that needs a fresh sign-in offers, and the one for a signed-out page. */
+/** The sign-in link a refusal that needs a fresh sign-in offers. */
 export const REAUTH_SIGN_IN = 'Sign in again';
-export const SIGNED_OUT_SIGN_IN = 'Go to the sign-in page';
 
-/** The members page's per-member controls and the confirm step's buttons. */
+/** The screen-reader note on {@link REAUTH_SIGN_IN}, which opens in a new tab so the page keeps what was typed. */
+export const OPENS_IN_NEW_TAB = '(opens in a new tab)';
+
+/** The link to the sign-in page that a signed-out admin page and the not-found page offer. */
+export const SIGN_IN_PAGE_LINK = 'Go to the sign-in page';
+
+/** The status line an admin page shows while its first read is in flight. */
+export const LOADING = 'Loading';
+
+/** The member row's remove control; its accessible name is {@link removeControlLabel}. */
 export const REMOVE_CONTROL = 'Remove';
+
+/** The member row's demote control; its accessible name is {@link demoteControlLabel}. */
 export const DEMOTE_CONTROL = 'Demote';
+
+/** The confirm step's remove control. */
 export const CONFIRM_REMOVE = 'Remove member';
+
+/** The confirm step's demote control. */
 export const CONFIRM_DEMOTE = 'Demote member';
+
+/** The confirm step's cancel control. */
 export const CONFIRM_CANCEL = 'Cancel';
 
-/** A control's accessible name, naming the member its row holds. */
+/** The member row's remove control, named for the member it removes. */
 export function removeControlLabel(displayName: string): string {
   return `Remove ${displayName}`;
 }
 
+/** The member row's demote control, named for the member it demotes. */
 export function demoteControlLabel(displayName: string): string {
   return `Demote ${displayName}`;
 }
 
-/** The confirm step's question. A destructive confirm is plain and never playful. */
+/** The confirm step's question before a removal. A destructive confirm is plain and never playful. */
 export function confirmRemoveLine(displayName: string): string {
   return `Remove ${displayName} from the group? They’ll be signed out right away.`;
 }
 
+/** The confirm step's question before a demotion. */
 export function confirmDemoteLine(displayName: string): string {
   return `Demote ${displayName}? They’ll stay in the group without admin rights.`;
 }
 
-/** The success lines for a removal and a demotion, naming the member. */
+/** The success line for a removal. */
 export function removedMemberLine(displayName: string): string {
   return `Removed ${displayName}.`;
 }
 
+/** The success line for a demotion. */
 export function demotedMemberLine(displayName: string): string {
   return `${displayName} is no longer an admin.`;
 }
 
-/** The members page's one link to the server settings page, and that page's lead. */
+/** The members page's one link to the server settings page. */
 export const SERVER_SETTINGS_LINK = 'Server settings';
+
+/** The server settings page's lead. */
 export const SETTINGS_INTRO =
   'What the server does, and how. A change takes effect when its line says so. Keys set in the server’s environment file are listed beneath, and change only there.';
 
-/** The settings page's two sections. */
+/** The heading over the keys an admin can change. */
 export const SETTINGS_EDITABLE_HEADING = 'Settings you can change';
+
+/** The heading over the keys only the environment file sets. */
 export const SETTINGS_ENVIRONMENT_HEADING = 'Changed only in the environment file';
 
 /**
@@ -249,29 +280,35 @@ export const SETTINGS_ENVIRONMENT_HEADING = 'Changed only in the environment fil
  */
 export const SETTING_INVALID_VALUE = 'That value isn’t one this setting takes. Check its description and try again.';
 
-/** The settings page's per-key controls. */
+/** A settings row's save control; its accessible name is {@link saveSettingLabel}. */
 export const SETTING_SAVE = 'Save';
+
+/** A settings row's reset control; its accessible name is {@link resetSettingLabel}. */
 export const SETTING_RESET = 'Reset to default';
 
 /** A key's sensitivity, as the badge on its row reads it. */
-export const SETTING_SENSITIVITIES: Record<string, string> = {
+export const SETTING_SENSITIVITIES = {
   sensitive: 'Sensitive',
   not_sensitive: 'Not sensitive'
-};
+} as const;
 
 /** When a write takes effect, keyed by the apply mode the server answers with. */
-export const SETTING_APPLY: Record<string, string> = {
+export const SETTING_APPLY = {
   immediately: 'Takes effect right away.',
   next_operation: 'Takes effect from the next request.',
   restart: 'Takes effect at the next server start.'
-};
+} as const;
 
-/** Where a stored value came from, keyed by the source the server answers with. */
-export const SETTING_SOURCES: Record<string, string> = {
+/**
+ * Where a stored value came from, keyed by the source the server answers
+ * with. An `environment` source never reaches an editable row, so it has
+ * no line here.
+ */
+export const SETTING_SOURCES = {
   admin: 'Changed here.',
   env_seed: 'Taken from the environment file at first start.',
   default: 'The default.'
-};
+} as const;
 
 /** A key only the environment file sets, with no value shown. */
 export const ENVIRONMENT_ONLY_LINE = 'Only the server’s environment file sets this. Change it there and restart the server.';
@@ -286,20 +323,22 @@ export function nextStartLine(value: string): string {
   return `The stored value ${value} applies at the next server start.`;
 }
 
-/** The success lines for a save and a reset, naming the key and when it takes effect. */
+/** The success line for a save, naming the key and when it takes effect. */
 export function settingSavedLine(key: string, applyLine: string): string {
   return `Saved ${key}. ${applyLine}`;
 }
 
+/** The success line for a reset, naming the key and when it takes effect. */
 export function settingResetLine(key: string, applyLine: string): string {
   return `Reset ${key} to its default. ${applyLine}`;
 }
 
-/** A control's accessible name, naming the key its row holds. */
+/** The save control's accessible name, naming the key its row holds. */
 export function saveSettingLabel(key: string): string {
   return `Save ${key}`;
 }
 
+/** The reset control's accessible name, naming the key its row holds. */
 export function resetSettingLabel(key: string): string {
   return `Reset to default: ${key}`;
 }
@@ -312,19 +351,19 @@ export function memberCountLine(count: number): string {
   return count === 1 ? '1 member' : `${count} members`;
 }
 
-/** The client router's own not-found and generic error states. */
-export const ERROR_PAGE = {
-  notFoundHeading: 'That page doesn’t exist.',
-  genericHeading: 'Something went wrong.'
-};
+/** The body line under a not-found heading ({@link TITLES}' `notFound`). */
+export const NOT_FOUND_BODY = 'That page doesn’t exist.';
 
-/** The theme toggle's accessible name (VI `:141`). */
+/**
+ * The theme toggle's accessible name. The toggle is icon-only, so this
+ * name is all a screen reader hears of it.
+ */
 export const THEME_TOGGLE_LABEL = 'Dark theme';
 
 /**
  * Every page `<title>`'s state string, one per page and state where
- * the state changes it (W7.14), in VI's "Sign in" register. `title.ts`
- * composes each of these with the served site name.
+ * the state changes it (W7.14). `title.ts` composes each of these with
+ * the served site name, and a page's `h1` reads the same string.
  */
 export const TITLES = {
   login: 'Sign in',

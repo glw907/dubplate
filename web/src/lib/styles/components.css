@@ -61,6 +61,88 @@
   color: var(--ink-warning);
 }
 
+/*
+ * The recipe utilities: dubplate's layout and type primitives,
+ * registered with `@utility` so each takes Tailwind's variants
+ * (`md:content-measure`). Every selector sits inside `:where()`, so a
+ * recipe keeps zero specificity and any utility on the same element
+ * (`text-4xl`, `mt-0`, `px-4`) still wins over it.
+ */
+
+/* Display type: Alfa Slab One at its one weight, set tight and balanced. */
+@utility display {
+  :where(&) {
+    font-family: var(--font-serif);
+    font-weight: 400;
+    line-height: 1.1;
+    text-wrap: balance;
+  }
+}
+
+/*
+ * The label rule under the title: a 3px line, a 2px gap, a 1px line.
+ * Preflight's `border-box` counts both borders inside the 6px height.
+ */
+@utility page-title {
+  :where(&)::after {
+    content: '';
+    display: block;
+    margin-top: 4px;
+    height: 6px;
+    border-top: 3px solid var(--color-base-content);
+    border-bottom: 1px solid var(--color-base-content);
+  }
+}
+
+/*
+ * The content measure (W3.2, W3.9): the one capped, centered width a
+ * page's `main` and the signed-in header's inner row both take. No
+ * rule, alert, or list stretches past it, and the two never drift
+ * apart. W3.9 puts `--content-measure` and `--content-gutter` first in
+ * the rule, where one call site can override either without touching
+ * this scale. Both call sites share the gutter as their inline
+ * padding. That puts the mark's left edge on the page title's left
+ * edge. Call sites: `main` in every route under `web/src/routes/` and
+ * the header's inner row in `SiteHeader.svelte`; each sets its
+ * vertical padding.
+ */
+@utility content-measure {
+  :where(&) {
+    --content-measure: 40rem;
+    --content-gutter: 2rem;
+    max-width: var(--content-measure);
+    margin-inline: auto;
+    padding-inline: var(--content-gutter);
+  }
+}
+
+/*
+ * Section rhythm (W3.9): one flow primitive a page's vertical blocks
+ * share, rather than a margin authored per element. Text right after
+ * the title belongs to it and sits tight (W3.9), and every other pair
+ * takes the larger default so a list, a form, and a trailing alert
+ * never crowd the control above them. A `section` after the title
+ * carries a heading (the login page's sent moment), so it takes
+ * the large default and its heading's line stays tight, the same rule
+ * one level down. Named `flow`, not `stack`: DaisyUI's `.stack` is a
+ * layered-card grid whose children share one cell, and the collision
+ * once laid an appended sibling over the paragraph above it. Call
+ * sites: `main` in every route under `web/src/routes/`.
+ */
+@utility flow {
+  :where(&) > :where(* + *) {
+    margin-top: var(--flow-space, 1.5rem);
+  }
+
+  :where(&) > :where(.page-title + *) {
+    margin-top: 0.5rem;
+  }
+
+  :where(&) > :where(.page-title + section) {
+    margin-top: var(--flow-space, 1.5rem);
+  }
+}
+
 @layer utilities {
   /*
    * The one focus rule: every focusable element's `:focus-visible`
@@ -268,9 +350,10 @@
   }
 
   /*
-   * The signed-in header's own halo (Ruling 7; the `db1e111` lesson):
-   * the neutral bar is the same low-contrast-ring case an alert fill
-   * is, so its focusables take the same page-colored halo. This sits
+   * The signed-in header's own halo (the visual identity spec,
+   * "Themes"): on `label` the ring measures 2.34:1 against the neutral
+   * bar, the same low-contrast-ring case an alert fill is, so the
+   * header's focusables take the same page-colored halo. This sits
    * after every `box-shadow` rule a header focusable carries,
    * including the flat-button rule above, which sets `.btn-ghost`'s
    * `box-shadow: none`. The swap wrapper's own `:has()` ring (above)
@@ -428,89 +511,14 @@
   }
 
   /*
-   * Refinement: display type, body copy, the page-title label rule,
-   * and selection. The mono sizes and trackings beyond the badge's own
+   * Refinement: body copy and selection (display type and the
+   * page-title rule are the recipe utilities above). The mono sizes and trackings beyond the badge's own
    * (catalog line, tracklist, film edge) and the tab, list-row, and
-   * figure cursor rules wait for rung 7, whose pages render those
-   * surfaces (Ruling 5).
+   * figure cursor rules are not written yet: no page renders those
+   * surfaces, so nothing could check them.
    */
-  :where(.display) {
-    font-family: var(--font-serif);
-    font-weight: 400;
-    line-height: 1.1;
-    text-wrap: balance;
-  }
-
   :where(p, .alert) {
     text-wrap: pretty;
-  }
-
-  /*
-   * The label rule under the title: a 3px line, a 2px gap, a 1px line.
-   * Preflight's `border-box` counts both borders inside the 6px height.
-   */
-  :where(.page-title)::after {
-    content: '';
-    display: block;
-    margin-top: 4px;
-    height: 6px;
-    border-top: 3px solid var(--color-base-content);
-    border-bottom: 1px solid var(--color-base-content);
-  }
-
-  /*
-   * The content measure (W3.2, W3.9): the one capped, centered width a
-   * page's `main` and the signed-in header's inner row both take, so
-   * neither a rule, an alert, nor a list ever stretches past it and the
-   * two never drift apart. `--content-measure` and `--content-gutter`
-   * are the primitive's own properties, redeclared here as the first
-   * lines of its rule per W3.9, so one call site can override either
-   * without touching this scale. The gutter is the one inline padding
-   * both call sites share, so the mark's left edge lands on the page
-   * title's left edge instead of each call site choosing its own
-   * horizontal padding. Call site: `main` in every route under
-   * `web/src/routes/` and the header's inner row in
-   * `SiteHeader.svelte`, each keeping its own vertical padding.
-   */
-  :where(.content-measure) {
-    --content-measure: 40rem;
-    --content-gutter: 2rem;
-    max-width: var(--content-measure);
-    margin-inline: auto;
-    padding-inline: var(--content-gutter);
-  }
-
-  /*
-   * Section rhythm (W3.9): one flow primitive a page's vertical blocks
-   * share, rather than a margin authored per element. A heading takes
-   * tight space below, since the text right after it belongs to the
-   * heading (W3.9's own rule), and every other pair takes the larger
-   * default so a list, a form, and a trailing alert never crowd the
-   * control above them. Named `.flow`, not `.stack`, since DaisyUI
-   * already owns `.stack` for its own layered-card component
-   * (`display: inline-grid`, every child sharing one grid cell); the
-   * collision made an appended sibling overlap the paragraph above it
-   * rather than sit below it. Call site: `main` in every route under
-   * `web/src/routes/`.
-   */
-  :where(.flow > * + *) {
-    margin-top: var(--flow-space, 1.5rem);
-  }
-
-  :where(.flow > .page-title + *) {
-    margin-top: 0.5rem;
-  }
-
-  /*
-   * The tight pairing above is for text that belongs to the title (a
-   * subline, an inline alert). A `section` that follows the title
-   * instead carries its own heading (the login page's sent/requested
-   * moment), so it takes the flow's large default and this heading's
-   * own line stays tight underneath it, per W3.9's own rule applied one
-   * level down.
-   */
-  :where(.flow > .page-title + section) {
-    margin-top: var(--flow-space, 1.5rem);
   }
 
   :where(section > h2 + *) {
@@ -520,8 +528,7 @@
   /*
    * The field-label ink (W2.7's own floor): DaisyUI's own `.label`
    * paints `color-mix(in oklab, currentcolor 60%, transparent)`, which
-   * measures 4.22:1 on `label`'s base-100, under the 4.5:1 floor (the
-   * render-and-read's field-label finding). Full-strength
+   * measures 4.22:1 on `label`'s base-100, under the 4.5:1 floor. Full-strength
    * `--color-base-content` already clears every base on both themes
    * (`g9.ts`'s own base-content rows), so labels take it directly
    * rather than a diluted mix.

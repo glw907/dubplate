@@ -17,6 +17,7 @@
 
 @plugin "daisyui/theme" {
   name: "dubplate-label-night";
+  themecontroller: false;
   color-scheme: dark;
   --color-base-100: #1c1916;
   --color-base-200: #24201c;

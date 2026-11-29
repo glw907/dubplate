@@ -19,11 +19,24 @@ export function pageTitle(state: string, siteName: string): string {
 }
 
 /**
- * Reads the site name from `doc`'s `dubplate-site-name` meta as text.
- * Returns `''` when the meta is absent, so a caller decides for itself
- * how to degrade rather than this module throwing on a document that
- * has not stamped it yet.
+ * The site name the served document stamps into its
+ * `dubplate-site-name` meta, read as text, or `''` when the meta is
+ * absent, so a caller decides for itself how to degrade. It reads
+ * `document` when called, never at module load: the rendered harness
+ * and the deck gate import this module under Node, where no document
+ * exists. Every page renders in the browser only (`ssr = false`), so a
+ * component may call it at setup.
  */
-export function siteNameFromDocument(doc: Document): string {
-  return doc.querySelector(`meta[name="${SITE_NAME_META}"]`)?.getAttribute('content') ?? '';
+export function servedSiteName(): string {
+  return document.querySelector(`meta[name="${SITE_NAME_META}"]`)?.getAttribute('content') ?? '';
+}
+
+/**
+ * The document `<title>` for `state`, composed with the served site
+ * name. Every page writes its own `<svelte:head>` block around this:
+ * with `ssr` off no built document carries a title, so the route
+ * source is where `TestRoutes_EveryPageHasAUniqueTitle` reads it.
+ */
+export function documentTitle(state: string): string {
+  return pageTitle(state, servedSiteName());
 }

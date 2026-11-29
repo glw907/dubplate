@@ -30,28 +30,30 @@ import { decodePNG, pixelHex, pixelRGBA } from './png.ts';
 import {
   ADD_MEMBER_LABELS,
   API_DETAILS,
-  API_OUTCOMES,
   API_REFUSALS,
   AUTH_OUTCOMES,
   CONFIRM_CANCEL,
   CONFIRM_DEMOTE,
   CONFIRM_REMOVE,
   CROSS_ORIGIN_REFUSED,
-  ERROR_PAGE,
+  EMAIL_ADDRESS_LABEL,
+  GENERIC_FAILURE,
   INTERSTITIAL_CONTROL,
+  LOADING,
   LINK_TOKEN_MISSING,
   LOGIN_SUBLINE,
   NETWORK_FAILURE,
+  OPENS_IN_NEW_TAB,
   REAUTH_SIGN_IN,
+  RETRY_CONTROL,
   MEMBERS_EMPTY_STATE,
-  ADMIN_RETRY,
   SENT_ESCAPE_HATCH,
   SERVER_SETTINGS_LINK,
   SETTING_APPLY,
   SETTING_INVALID_VALUE,
   SETTING_SENSITIVITIES,
+  SIGN_IN_PAGE_LINK,
   SIGN_OUT_CONTROL,
-  SIGNED_OUT_SIGN_IN,
   THEME_TOGGLE_LABEL,
   TITLES,
   addedMemberLine,
@@ -182,7 +184,7 @@ const LISTENER_PROBE = 'https://example.test/rendered-probe.png';
 interface SettingKey {
   key: string;
   description: string;
-  sensitivity: string;
+  sensitivity: keyof typeof SETTING_SENSITIVITIES;
 }
 
 /** The endpoints and fixture values the Go test hands the script. */
@@ -403,17 +405,24 @@ async function resetFocusStart(page: Page): Promise<void> {
 }
 
 /**
- * Resolves after two animation frames: the layout's announcer writes a
- * live region's text on the frame after a page's call, so a row reads
- * the regions only once that frame has run.
+ * Resolves after two animation frames, so a render, a tick, or a focus
+ * call a page queued has run before a row reads the page.
  */
 async function afterFrames(page: Page): Promise<void> {
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 }
 
-/** The two live regions' text, read once the announcer's frame has run. */
+/**
+ * How long a row waits for an announcement to land: past the 100ms
+ * `announcer.svelte.ts` holds each write back, with room for a slow
+ * frame. The announcer's module uses runes, so Node cannot import its
+ * constant.
+ */
+const ANNOUNCE_SETTLE_MS = 300;
+
+/** The two live regions' text, read once the announcer's pending write has landed. */
 async function announced(page: Page): Promise<{ text: string; politeness: 'polite' | 'assertive' | 'none' }> {
-  await afterFrames(page);
+  await page.waitForTimeout(ANNOUNCE_SETTLE_MS);
   const polite = (await page.locator('#announce-polite').textContent()) ?? '';
   const assertive = (await page.locator('#announce-assertive').textContent()) ?? '';
   return { text: polite || assertive, politeness: polite ? 'polite' : assertive ? 'assertive' : 'none' };
@@ -654,7 +663,7 @@ const STRUCTURAL: Record<string, string> = {
 };
 
 /** The built-in `light` theme's own `--radius-box`, quoted from
- * daisyui@5.7.47's theme/light.css (`0.5rem`) and confirmed against
+ * daisyui@5.8.1's theme/light.css (`0.5rem`) and confirmed against
  * the built bundle's computed value by the same probe: `light`'s
  * minified value has no leading zero. */
 const LIGHT_RADIUS_BOX = '.5rem';
@@ -2514,9 +2523,9 @@ async function killSwitchRow(browser: Browser, endpoints: Endpoints): Promise<vo
 }
 
 /**
- * An outcome's announcement class (the state table's own "Class"
- * column), read independently of `web/src/lib/api/outcome.ts`'s own
- * `outcomeClass`, which cannot be imported here: it imports
+ * An outcome's announcement class (the state table's "Class" column),
+ * read independently of the tone `web/src/lib/feedback.ts` gives it,
+ * which cannot be imported here: that module imports
  * `#lib/copy/deck.js`, and Node resolves that subpath import literally
  * to a `.js` file that does not exist, where Vite and TypeScript map
  * it to `deck.ts`. Re-deriving it from the state table is what
@@ -2648,8 +2657,11 @@ interface LoginCase {
   id: string;
   address: string;
   mode: 'real' | 'abort' | { status: number; body: Record<string, unknown> };
-  /** The outcome the page must classify by; see {@link wantOutcomeText} for the two IDs that share it. */
-  outcome: string;
+  /**
+   * The outcome the page must classify by; see {@link wantOutcomeText} for the two IDs that share it.
+   * `error` and `network_failure` are the two the server never answers.
+   */
+  outcome: keyof typeof AUTH_OUTCOMES | 'error' | 'network_failure';
   linkRequests: number;
 }
 
@@ -2710,8 +2722,8 @@ function wantOutcomeText(c: LoginCase, endpoints: Endpoints): string {
     return unknownAddressLine({ displayName: endpoints.adminDisplayName, address: ADMIN_ADDRESS });
   }
   if (c.id === 'auth/login/unknown-no-admin') return AUTH_OUTCOMES.unknown;
-  if (c.id === 'auth/login/cross-origin') return CROSS_ORIGIN_REFUSED;
-  if (c.id === 'auth/login/network-failure') return NETWORK_FAILURE;
+  if (c.outcome === 'error') return CROSS_ORIGIN_REFUSED;
+  if (c.outcome === 'network_failure') return NETWORK_FAILURE;
   return AUTH_OUTCOMES[c.outcome];
 }
 
@@ -2739,8 +2751,13 @@ async function loginOutcomeRows(browser: Browser, endpoints: Endpoints): Promise
       const before = c.mode === 'real' ? (await requestLog(endpoints.requestLog)).length : 0;
       const visit = await openBooted(context, endpoints.base, PAGES[0]);
       visit.expectsAuthErrorStatus = true;
-      await visit.page.getByLabel(ADD_MEMBER_LABELS.address, { exact: true }).fill(c.address);
+      await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(c.address);
       await visit.page.getByRole('button', { name: TITLES.login, exact: true }).click();
+
+      if (c.id === 'auth/login/invalid-address') {
+        await loginInvalidAddressReport(visit, c, endpoints, before);
+        continue;
+      }
 
       const outcomeEl = visit.page.locator('#outcome');
       let appeared = true;
@@ -2861,6 +2878,62 @@ async function loginOutcomeRows(browser: Browser, endpoints: Endpoints): Promise
 }
 
 /**
+ * The `auth/login/invalid-address` case: the answer names the address
+ * field, so the field says it alone. Its hint shows the outcome line, the
+ * field is marked invalid, takes focus, and is described by the hint, and
+ * no shared `#outcome` alert repeats the line. The live regions stay
+ * silent: the focus move reads the description, so an announcement would
+ * say the line twice. Before any submit, a malformed address typed and
+ * left shows the same hint from the browser's own check.
+ */
+async function loginInvalidAddressReport(visit: Visit, c: LoginCase, endpoints: Endpoints, before: number): Promise<void> {
+  const page = visit.page;
+  const hint = page.locator('#address-hint');
+  const hintShown = await page
+    .waitForFunction(() => {
+      const el = document.querySelector('#address-hint');
+      return el !== null && getComputedStyle(el).visibility === 'visible' && getComputedStyle(el).display !== 'none';
+    }, undefined, { timeout: BOOT_TIMEOUT_MS })
+    .then(() => true)
+    .catch(() => false);
+  const hintText = hintShown ? ((await hint.textContent()) ?? '').trim() : '';
+  const outcomeCount = await page.locator('#outcome').count();
+  const field = page.locator('#address');
+  const ariaInvalid = await field.getAttribute('aria-invalid');
+  const describedBy = await field.getAttribute('aria-describedby');
+  const focused = await page.evaluate(() => document.activeElement?.id === 'address');
+  const said = await announced(page);
+  const records = await requestLog(endpoints.requestLog);
+  const requestsSeen = records.slice(before).filter((r) => r.method === 'POST' && r.path.endsWith('/request-link')).length;
+
+  // The browser's own check: a fresh page, a malformed address, then the
+  // focus moved away so `:user-invalid` applies.
+  await page.reload();
+  await page.getByRole('heading', { level: 1 }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+  await page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill('not-an-address');
+  await page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).blur();
+  const clientHintShown = await page.evaluate(() => {
+    const el = document.querySelector('#address-hint');
+    return el !== null && getComputedStyle(el).visibility === 'visible' && getComputedStyle(el).display !== 'none';
+  });
+
+  await report({
+    id: c.id,
+    fixture: requestsSeen === 1,
+    property:
+      hintShown &&
+      hintText === AUTH_OUTCOMES.invalid_address &&
+      outcomeCount === 0 &&
+      ariaInvalid === 'true' &&
+      describedBy === 'address-hint' &&
+      focused &&
+      said.politeness === 'none' &&
+      clientHintShown,
+    detail: `hint shown ${hintShown} text ${JSON.stringify(hintText)}; #outcome count ${outcomeCount} (want 0); aria-invalid ${JSON.stringify(ariaInvalid)} aria-describedby ${JSON.stringify(describedBy)} focused ${focused}; announced ${JSON.stringify(said.text)} as ${said.politeness} (want none); real request-link POSTs seen ${requestsSeen}; hint shown before submit for a malformed address ${clientHintShown}`
+  });
+}
+
+/**
  * After two submits, exactly one outcome element exists: two
  * fulfilled answers in a row, each superseding the last, over one
  * page.
@@ -2878,7 +2951,7 @@ async function loginSingleOutcomeRow(browser: Browser, endpoints: Endpoints): Pr
     const visit = await openBooted(context, endpoints.base, PAGES[0]);
     visit.expectsAuthErrorStatus = true;
     const submit = async () => {
-      await visit.page.getByLabel(ADD_MEMBER_LABELS.address, { exact: true }).fill(ADMIN_ADDRESS);
+      await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(ADMIN_ADDRESS);
       await visit.page.getByRole('button', { name: TITLES.login, exact: true }).click();
     };
 
@@ -2920,13 +2993,15 @@ interface FallbackCase {
 
 const LOGIN_FALLBACK_CASES: FallbackCase[] = [
   // A name every object inherits: a plain property lookup would find
-  // `Object.prototype.toString` and render a function's source.
+  // `Object.prototype.toString` and render a function's source. An
+  // outcome outside the handlers' set is the server answering wrongly,
+  // so it takes the warning a failure on the server's end takes.
   {
     id: 'auth/login/inherited-outcome',
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({ outcome: 'toString' }),
-    wantModifier: 'alert-error'
+    wantModifier: 'alert-warning'
   },
   // A proxy's own error page: a 5xx whose body is not JSON is the
   // server side failing, never the member's connection.
@@ -2941,7 +3016,7 @@ async function loginFallbackRows(browser: Browser, endpoints: Endpoints): Promis
       await context.route('**/request-link', (route) => route.fulfill({ status: c.status, contentType: c.contentType, body: c.body }));
       const visit = await openBooted(context, endpoints.base, PAGES[0]);
       visit.expectsAuthErrorStatus = true;
-      await visit.page.getByLabel(ADD_MEMBER_LABELS.address, { exact: true }).fill(ADMIN_ADDRESS);
+      await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(ADMIN_ADDRESS);
       await visit.page.getByRole('button', { name: TITLES.login, exact: true }).click();
       const appeared = await visit.page
         .locator('#outcome')
@@ -2995,13 +3070,13 @@ async function loginRepeatOutcomeRow(browser: Browser, endpoints: Endpoints): Pr
     });
     const want = AUTH_OUTCOMES.too_large;
     const submit = async () => {
-      await visit.page.getByLabel(ADD_MEMBER_LABELS.address, { exact: true }).fill(ADMIN_ADDRESS);
+      await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(ADMIN_ADDRESS);
       await visit.page.getByRole('button', { name: TITLES.login, exact: true }).click();
     };
 
     await submit();
     await visit.page.locator('#outcome').waitFor({ timeout: BOOT_TIMEOUT_MS });
-    await afterFrames(visit.page);
+    await visit.page.waitForTimeout(ANNOUNCE_SETTLE_MS);
     await visit.page.locator('#outcome').evaluate((el) => el.setAttribute('data-rendered-first', ''));
 
     held = new Promise<void>((resolve) => {
@@ -3014,7 +3089,7 @@ async function loginRepeatOutcomeRow(browser: Browser, endpoints: Endpoints): Pr
       .catch(() => false);
     release();
     await visit.page.locator('#outcome').waitFor({ timeout: BOOT_TIMEOUT_MS });
-    await afterFrames(visit.page);
+    await visit.page.waitForTimeout(ANNOUNCE_SETTLE_MS);
 
     const fresh = await visit.page.locator('#outcome').evaluate((el) => !el.hasAttribute('data-rendered-first'));
     const text = ((await visit.page.locator('#outcome').textContent()) ?? '').trim();
@@ -3054,7 +3129,7 @@ async function loginBusyFocusRow(browser: Browser, endpoints: Endpoints): Promis
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ outcome: 'sent' }) });
     });
     const visit = await openBooted(context, endpoints.base, PAGES[0]);
-    await visit.page.getByLabel(ADD_MEMBER_LABELS.address, { exact: true }).fill(ADMIN_ADDRESS);
+    await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(ADMIN_ADDRESS);
     const submitButton = visit.page.getByRole('button', { name: TITLES.login, exact: true });
     await submitButton.click();
     await visit.page
@@ -3092,7 +3167,7 @@ async function loginDifferentAddressFocusRow(browser: Browser, endpoints: Endpoi
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ outcome: 'sent' }) })
     );
     const visit = await openBooted(context, endpoints.base, PAGES[0]);
-    await visit.page.getByLabel(ADD_MEMBER_LABELS.address, { exact: true }).fill(ADMIN_ADDRESS);
+    await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(ADMIN_ADDRESS);
     await visit.page.getByRole('button', { name: TITLES.login, exact: true }).click();
     await visit.page.locator('#outcome h2').waitFor({ timeout: BOOT_TIMEOUT_MS });
     await visit.page.getByRole('button', { name: SENT_ESCAPE_HATCH }).click();
@@ -3116,7 +3191,8 @@ async function loginDifferentAddressFocusRow(browser: Browser, endpoints: Endpoi
  * a11y W9, svelte #5: a roster GET that never reaches a 404 (a network
  * failure, or a status the gate never answers with) shows the
  * unreachable state with a retry, distinct from the admin gate's own
- * refusal; retrying with the route repaired loads the roster. Reuses
+ * refusal; retrying with the route repaired loads the roster. While
+ * the first read is in flight the page is busy and says so. Reuses
  * the header's own signed-in session, spending no consumption.
  */
 async function membersUnreachableRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
@@ -3125,21 +3201,44 @@ async function membersUnreachableRow(browser: Browser, endpoints: Endpoints, ses
   try {
     await context.addCookies([session]);
     let attempts = 0;
-    await context.route('**/api/v1/list_members', (route) => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => {
+      release = done;
+    });
+    await context.route('**/api/v1/list_members', async (route) => {
       attempts += 1;
-      if (attempts === 1) return route.abort('failed');
+      if (attempts === 1) {
+        await held;
+        return route.abort('failed');
+      }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ members: [] }) });
     });
     const { visit } = await open(context, new URL('members', endpoints.base).href, 'load');
     // The aborted roster GET logs "Failed to load resource: net::ERR_FAILED"
     // regardless of the page's own handling.
     visit.expectsAuthErrorStatus = true;
+    // While the first read is held, the page says it is loading: `main`
+    // is busy, the heading already stands, and a status line names the
+    // wait for a screen reader.
+    const loading = await visit.page
+      .waitForFunction(
+        ({ title, line }) => {
+          const main = document.querySelector('main');
+          const h1 = main?.querySelector('h1');
+          return main?.getAttribute('aria-busy') === 'true' && h1?.textContent?.trim() === title && (main.textContent ?? '').includes(line);
+        },
+        { title: TITLES.members, line: LOADING },
+        { timeout: BOOT_TIMEOUT_MS }
+      )
+      .then(() => true)
+      .catch(() => false);
+    release();
     const alert = visit.page.locator('.alert').filter({ hasText: NETWORK_FAILURE });
     const alertShown = await alert
       .waitFor({ timeout: BOOT_TIMEOUT_MS })
       .then(() => true)
       .catch(() => false);
-    const retry = visit.page.getByRole('button', { name: ADMIN_RETRY, exact: true });
+    const retry = visit.page.getByRole('button', { name: RETRY_CONTROL, exact: true });
     const retryPresent = (await retry.count()) > 0;
     const rosterListBeforeRetry = await visit.page.locator('#member-list').count();
     if (retryPresent) await retry.click();
@@ -3156,8 +3255,8 @@ async function membersUnreachableRow(browser: Browser, endpoints: Endpoints, ses
     await report({
       id,
       fixture: alertShown && retryPresent,
-      property: rosterListBeforeRetry === 0 && attempts === 2 && heading && emptyState,
-      detail: `unreachable alert shown ${alertShown}; retry control present ${retryPresent}; list_members attempts ${attempts}; recovered heading shown ${heading}; empty-state text shown ${emptyState}`
+      property: loading && rosterListBeforeRetry === 0 && attempts === 2 && heading && emptyState,
+      detail: `loading state busy with heading and text ${loading}; unreachable alert shown ${alertShown}; retry control present ${retryPresent}; list_members attempts ${attempts}; recovered heading shown ${heading}; empty-state text shown ${emptyState}`
     });
   } finally {
     await context.close();
@@ -3185,7 +3284,7 @@ async function membersMalformedRosterRows(browser: Browser, endpoints: Endpoints
         route.fulfill({ status: 200, contentType: 'application/json', body: c.body })
       );
       const { visit } = await open(context, new URL('members', endpoints.base).href, 'load');
-      const alert = visit.page.locator('.alert').filter({ hasText: API_OUTCOMES.failed });
+      const alert = visit.page.locator('.alert').filter({ hasText: GENERIC_FAILURE });
       const alertShown = await alert
         .waitFor({ timeout: BOOT_TIMEOUT_MS })
         .then(() => true)
@@ -3480,7 +3579,7 @@ async function interstitialRefusedRow(browser: Browser, endpoints: Endpoints): P
 /** One consume-link case answered by `route.fulfill`, never the real handler. */
 interface ConsumeCase {
   id: string;
-  outcome: string;
+  outcome: keyof typeof AUTH_OUTCOMES;
   status: number;
 }
 
@@ -3582,6 +3681,23 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
     const adminControlCount = await visit.page.locator('[name="admin"]').count();
     const initialCount = await visit.page.locator('#member-list > li').count();
 
+    // The browser's own check, before any submit: a malformed address
+    // typed and left shows the field's hint, in the deck's words, and the
+    // field names the hint as its description.
+    await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill('not-an-address');
+    await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).blur();
+    const addressHint = await visit.page.evaluate(() => {
+      const el = document.querySelector('#add-address-hint');
+      if (el === null) return { shown: false, text: '' };
+      const style = getComputedStyle(el);
+      return { shown: style.visibility === 'visible' && style.display !== 'none', text: el.textContent?.trim() ?? '' };
+    });
+    const blurredDescribedBy = (await visit.page.locator('#add-address').getAttribute('aria-describedby')) ?? '';
+    const hintOK =
+      addressHint.shown &&
+      addressHint.text === API_DETAILS.invalid_address &&
+      blurredDescribedBy.split(' ').includes('add-address-hint');
+
     const bodies: string[] = [];
     visit.page.on('request', (req) => {
       if (req.method() === 'POST' && new URL(req.url()).pathname.endsWith('/api/v1/add_member')) {
@@ -3589,7 +3705,7 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
       }
     });
 
-    await visit.page.getByLabel(ADD_MEMBER_LABELS.address, { exact: true }).fill(NEW_MEMBER_ADDRESS);
+    await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(NEW_MEMBER_ADDRESS);
     await visit.page.getByLabel(ADD_MEMBER_LABELS.displayName, { exact: true }).fill('New Member');
     await visit.page.getByLabel(ADD_MEMBER_LABELS.username, { exact: true }).fill('newmember1');
     await visit.page.getByRole('button', { name: 'Add member', exact: true }).click();
@@ -3616,7 +3732,7 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
     // rather than leaving it on the button the reset just cleared.
     const focusedAfterAdd = await visit.page.evaluate(() => document.activeElement?.id ?? null);
 
-    await visit.page.getByLabel(ADD_MEMBER_LABELS.address, { exact: true }).fill(NEW_MEMBER_ADDRESS);
+    await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(NEW_MEMBER_ADDRESS);
     await visit.page.getByLabel(ADD_MEMBER_LABELS.displayName, { exact: true }).fill('New Member');
     await visit.page.getByLabel(ADD_MEMBER_LABELS.username, { exact: true }).fill('newmember2');
     await visit.page.getByRole('button', { name: 'Add member', exact: true }).click();
@@ -3627,7 +3743,8 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
 
     // Item 2's fold: a duplicate-address refusal lands on the email
     // field itself, through its invalid state and its `aria-describedby`
-    // pointing at the alert that names the conflict.
+    // pointing at the alert that names the conflict. The address is well
+    // formed, so the field's hidden format hint stays out of its description.
     const addressField = visit.page.locator('#add-address');
     const addressAriaInvalid = await addressField.getAttribute('aria-invalid');
     const addressDescribedBy = await addressField.getAttribute('aria-describedby');
@@ -3638,7 +3755,7 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
     // W5's field-specific marks reach the username field too,
     // not only address, and that typing clears the mark.
     const thirdAddress = 'third-member@example.test';
-    await visit.page.getByLabel(ADD_MEMBER_LABELS.address, { exact: true }).fill(thirdAddress);
+    await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(thirdAddress);
     await visit.page.getByLabel(ADD_MEMBER_LABELS.displayName, { exact: true }).fill('Third Member');
     await visit.page.getByLabel(ADD_MEMBER_LABELS.username, { exact: true }).fill('newmember1');
     await visit.page.getByRole('button', { name: 'Add member', exact: true }).click();
@@ -3653,8 +3770,8 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
     const usernameHasErrorClass = await usernameField.evaluate((el) => el.classList.contains('input-error'));
     const focusedAfterDuplicateUsername = await visit.page.evaluate(() => document.activeElement?.id ?? null);
 
-    // Typing into the field clears its own mark (the `clearFieldError`
-    // handler), independent of the other two fields' outcome-derived state.
+    // Typing into the field clears its mark (the `editField` handler),
+    // independent of the other two fields' outcome-derived state.
     await usernameField.fill('newmember1x');
     const usernameAriaInvalidAfterInput = await usernameField.getAttribute('aria-invalid');
     const usernameHasErrorClassAfterInput = await usernameField.evaluate((el) => el.classList.contains('input-error'));
@@ -3673,6 +3790,7 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
         focusedAfterAdd === 'add-address' &&
         addedAnnounced.text === addedMemberLine('New Member') &&
         addedAnnounced.politeness === 'polite' &&
+        hintOK &&
         addressAriaInvalid === 'true' &&
         addressDescribedBy === 'member-outcome' &&
         usernameAriaInvalid === 'true' &&
@@ -3681,7 +3799,7 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
         focusedAfterDuplicateUsername === 'add-username' &&
         usernameAriaInvalidAfterInput === null &&
         !usernameHasErrorClassAfterInput,
-      detail: `admin controls ${adminControlCount}; roster rows before ${initialCount} after ${afterAddCount}; POST bodies ${JSON.stringify(bodies)}; invalid fields after add ${JSON.stringify(invalidAfterAdd)}; focused element after add ${JSON.stringify(focusedAfterAdd)}; added line announced ${JSON.stringify(addedAnnounced.text)} as ${addedAnnounced.politeness}; address field aria-invalid ${JSON.stringify(addressAriaInvalid)} aria-describedby ${JSON.stringify(addressDescribedBy)}; username aria-invalid ${JSON.stringify(usernameAriaInvalid)} aria-describedby ${JSON.stringify(usernameDescribedBy)} input-error ${usernameHasErrorClass} focused ${JSON.stringify(focusedAfterDuplicateUsername)}; after typing aria-invalid ${JSON.stringify(usernameAriaInvalidAfterInput)} input-error ${usernameHasErrorClassAfterInput}`
+      detail: `address hint before submit ${JSON.stringify(addressHint)} described by ${JSON.stringify(blurredDescribedBy)}; admin controls ${adminControlCount}; roster rows before ${initialCount} after ${afterAddCount}; POST bodies ${JSON.stringify(bodies)}; invalid fields after add ${JSON.stringify(invalidAfterAdd)}; focused element after add ${JSON.stringify(focusedAfterAdd)}; added line announced ${JSON.stringify(addedAnnounced.text)} as ${addedAnnounced.politeness}; address field aria-invalid ${JSON.stringify(addressAriaInvalid)} aria-describedby ${JSON.stringify(addressDescribedBy)}; username aria-invalid ${JSON.stringify(usernameAriaInvalid)} aria-describedby ${JSON.stringify(usernameDescribedBy)} input-error ${usernameHasErrorClass} focused ${JSON.stringify(focusedAfterDuplicateUsername)}; after typing aria-invalid ${JSON.stringify(usernameAriaInvalidAfterInput)} input-error ${usernameHasErrorClassAfterInput}`
     });
   } finally {
     await context.close();
@@ -3829,7 +3947,7 @@ async function typographyLadderRow(browser: Browser, endpoints: Endpoints, sessi
       .locator('main span.display')
       .first()
       .evaluate((el) => getComputedStyle(el).fontSize);
-    await visit.page.getByLabel(ADD_MEMBER_LABELS.address, { exact: true }).fill(ADMIN_ADDRESS);
+    await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(ADMIN_ADDRESS);
     await visit.page.getByRole('button', { name: TITLES.login, exact: true }).click();
     await visit.page.locator('#outcome h2').waitFor({ timeout: BOOT_TIMEOUT_MS });
     momentTitleSize = await visit.page.locator('#outcome h2').evaluate((el) => getComputedStyle(el).fontSize);
@@ -4190,7 +4308,7 @@ async function membersInheritedOutcomeRow(browser: Browser, endpoints: Endpoints
     const visit = await openMembers(context, endpoints, session);
     // The fulfilled 400 is a deliberate refusal.
     visit.expectsAuthErrorStatus = true;
-    await visit.page.getByLabel(ADD_MEMBER_LABELS.address, { exact: true }).fill('inherited@example.test');
+    await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill('inherited@example.test');
     await visit.page.getByLabel(ADD_MEMBER_LABELS.displayName, { exact: true }).fill('Inherited');
     await visit.page.getByLabel(ADD_MEMBER_LABELS.username, { exact: true }).fill('inherited');
     await visit.page.getByRole('button', { name: 'Add member', exact: true }).click();
@@ -4203,8 +4321,8 @@ async function membersInheritedOutcomeRow(browser: Browser, endpoints: Endpoints
     await report({
       id,
       fixture: appeared,
-      property: text === API_OUTCOMES.failed,
-      detail: `text ${JSON.stringify(text)} (want ${JSON.stringify(API_OUTCOMES.failed)})`
+      property: text === GENERIC_FAILURE,
+      detail: `text ${JSON.stringify(text)} (want ${JSON.stringify(GENERIC_FAILURE)})`
     });
   } finally {
     await context.close();
@@ -4222,7 +4340,7 @@ function apiWrites(page: Page, operation: string): string[] {
 
 /** Fills the add form with a fresh member and submits it. */
 async function submitAddForm(page: Page, address: string, name: string, username: string): Promise<void> {
-  await page.getByLabel(ADD_MEMBER_LABELS.address, { exact: true }).fill(address);
+  await page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(address);
   await page.getByLabel(ADD_MEMBER_LABELS.displayName, { exact: true }).fill(name);
   await page.getByLabel(ADD_MEMBER_LABELS.username, { exact: true }).fill(username);
   await page.getByRole('button', { name: 'Add member', exact: true }).click();
@@ -4304,11 +4422,11 @@ async function membersRefusalRows(browser: Browser, endpoints: Endpoints, sessio
       let extra = '';
       let extraOK = true;
       if (c.id === 'reauthentication-required') {
-        const link = alert.getByRole('link', { name: REAUTH_SIGN_IN, exact: true });
+        const link = alert.getByRole('link', { name: `${REAUTH_SIGN_IN} ${OPENS_IN_NEW_TAB}`, exact: true });
         const target = await link.getAttribute('target');
         const rel = await link.getAttribute('rel');
         const href = (await link.getAttribute('href')) ?? '';
-        const retryShown = (await alert.getByRole('button', { name: ADMIN_RETRY, exact: true }).count()) === 1;
+        const retryShown = (await alert.getByRole('button', { name: RETRY_CONTROL, exact: true }).count()) === 1;
         const held = await visit.page.evaluate(() => ({
           address: (document.querySelector('#add-address') as HTMLInputElement).value,
           name: (document.querySelector('#add-display-name') as HTMLInputElement).value,
@@ -4339,7 +4457,9 @@ async function membersRefusalRows(browser: Browser, endpoints: Endpoints, sessio
 /**
  * `members/signed-out-write`: a write answered 401 `unauthenticated`
  * replaces the page with the signed-out state, a heading and a link to
- * sign in, and leaves no form behind.
+ * sign in, and leaves no form behind. The heading takes focus: the
+ * control that had it just unmounted, and a focus left on `body` tells a
+ * screen-reader user nothing.
  */
 async function membersSignedOutWriteRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
   const id = 'members/signed-out-write';
@@ -4356,14 +4476,18 @@ async function membersSignedOutWriteRow(browser: Browser, endpoints: Endpoints, 
       .waitFor({ timeout: BOOT_TIMEOUT_MS })
       .then(() => true)
       .catch(() => false);
-    const link = visit.page.getByRole('link', { name: SIGNED_OUT_SIGN_IN, exact: true });
+    const link = visit.page.getByRole('link', { name: SIGN_IN_PAGE_LINK, exact: true });
     const href = (await link.count()) === 1 ? ((await link.getAttribute('href')) ?? '') : '';
     const forms = await visit.page.locator('form').count();
+    const headingFocused = await visit.page
+      .waitForFunction(() => document.activeElement === document.querySelector('main h1'), undefined, { timeout: 2_000 })
+      .then(() => true)
+      .catch(() => false);
     await report({
       id,
       fixture: heading,
-      property: href.endsWith('/login') && forms === 0,
-      detail: `signed-out heading ${heading}; sign-in link href ${JSON.stringify(href)}; forms ${forms}`
+      property: href.endsWith('/login') && forms === 0 && headingFocused,
+      detail: `signed-out heading ${heading}; sign-in link href ${JSON.stringify(href)}; forms ${forms}; heading focused ${headingFocused}`
     });
   } finally {
     await context.close();
@@ -4371,7 +4495,7 @@ async function membersSignedOutWriteRow(browser: Browser, endpoints: Endpoints, 
 }
 
 /** The field each add refusal's detail names, as an element id. */
-const ADD_REFUSAL_FIELDS: { detail: string; status: number; code: string; field: string }[] = [
+const ADD_REFUSAL_FIELDS: { detail: keyof typeof API_DETAILS; status: number; code: string; field: string }[] = [
   { detail: 'duplicate_address', status: 409, code: 'conflict', field: 'add-address' },
   { detail: 'invalid_address', status: 400, code: 'invalid_request', field: 'add-address' },
   { detail: 'blank_display_name', status: 400, code: 'invalid_request', field: 'add-display-name' },
@@ -4425,7 +4549,8 @@ async function membersAddRefusalFocusRows(browser: Browser, endpoints: Endpoints
 
 /**
  * `members/confirm-step`: asking to remove or demote opens the confirm
- * modal with Cancel focused and calls nothing; Cancel closes it, still
+ * modal, an `alertdialog` named by its question, with Cancel focused and
+ * calls nothing; Cancel closes it, still
  * calling nothing, and returns focus to the control that opened it. The
  * request log holds no `/api/v1` write before a confirm (nothing is
  * intercepted: the real server is reached).
@@ -4449,15 +4574,24 @@ async function membersConfirmStepRow(browser: Browser, endpoints: Endpoints, ses
       await opener.click();
       const open = await dialog.evaluate((d) => (d as HTMLDialogElement).open);
       const question = (await dialog.locator('p').first().textContent())?.trim() ?? '';
+      const role = await dialog.getAttribute('role');
+      const accessibleName = await dialog.evaluate((d) => document.getElementById(d.getAttribute('aria-labelledby') ?? '')?.textContent?.trim() ?? '');
       const focusedText = await visit.page.evaluate(() => document.activeElement?.textContent?.trim() ?? null);
       await dialog.getByRole('button', { name: CONFIRM_CANCEL, exact: true }).click();
       // The dialog's close event, which returns the focus, is queued.
       await afterFrames(visit.page);
       const closed = !(await dialog.evaluate((d) => (d as HTMLDialogElement).open));
       const focusBack = await visit.page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? null);
-      const good = open && question === line(name) && focusedText === CONFIRM_CANCEL && closed && focusBack === control(name);
+      const good =
+        open &&
+        role === 'alertdialog' &&
+        accessibleName === line(name) &&
+        question === line(name) &&
+        focusedText === CONFIRM_CANCEL &&
+        closed &&
+        focusBack === control(name);
       ok = ok && good;
-      results.push(`${kind}: open ${open}, question ${JSON.stringify(question)}, focused ${JSON.stringify(focusedText)}, closed ${closed}, focus back on ${JSON.stringify(focusBack)}`);
+      results.push(`${kind}: open ${open}, role ${JSON.stringify(role)}, named ${JSON.stringify(accessibleName)}, question ${JSON.stringify(question)}, focused ${JSON.stringify(focusedText)}, closed ${closed}, focus back on ${JSON.stringify(focusBack)}`);
     }
     await report({
       id,
@@ -4541,7 +4675,7 @@ async function membersReauthenticateRetryRow(browser: Browser, endpoints: Endpoi
     const alert = visit.page.locator('#member-outcome');
     await alert.filter({ hasText: API_REFUSALS.reauthentication_required }).waitFor({ timeout: BOOT_TIMEOUT_MS });
     const heldAddress = await visit.page.locator('#add-address').inputValue();
-    await alert.getByRole('button', { name: ADMIN_RETRY, exact: true }).click();
+    await alert.getByRole('button', { name: RETRY_CONTROL, exact: true }).click();
     const added = await alert
       .filter({ hasText: addedMemberLine('Retried Member') })
       .waitFor({ timeout: BOOT_TIMEOUT_MS })
@@ -4654,7 +4788,7 @@ async function openSettings(context: BrowserContext, endpoints: Endpoints, sessi
 interface ListedSetting {
   key: string;
   home: string;
-  apply: string;
+  apply: keyof typeof SETTING_APPLY;
   value?: string;
   source?: string;
 }
@@ -4757,7 +4891,8 @@ async function settingsRestartValueRow(browser: Browser, endpoints: Endpoints, s
       property:
         text.includes(nextStartLine(marked.value)) &&
         !text.includes(SETTING_APPLY.restart) &&
-        otherText.includes(SETTING_APPLY[other?.apply ?? '']) &&
+        other !== undefined &&
+        otherText.includes(SETTING_APPLY[other.apply]) &&
         !otherText.includes(nextStartLine(otherValue)),
       detail: `key ${marked.key} value ${JSON.stringify(marked.value)}; row text ${JSON.stringify(text)}; another key ${other?.key} row text ${JSON.stringify(otherText)}`
     });
@@ -4853,7 +4988,12 @@ async function settingsInvalidValueRow(browser: Browser, endpoints: Endpoints, s
     await report({
       id,
       fixture: shown,
-      property: !reloadAdvice && invalid === 'true' && describedBy === 'settings-outcome' && listed?.source === 'default',
+      property:
+        !reloadAdvice &&
+        invalid === 'true' &&
+        (describedBy ?? '').split(' ').includes('settings-outcome') &&
+        (describedBy ?? '').split(' ').includes(`setting-${key}-desc`) &&
+        listed?.source === 'default',
       detail: `refused-value line shown ${shown}; reload advice shown ${reloadAdvice}; aria-invalid ${JSON.stringify(invalid)} aria-describedby ${JSON.stringify(describedBy)}; stored source after ${JSON.stringify(listed?.source)} (want default)`
     });
   } finally {
@@ -4894,10 +5034,10 @@ async function settingsReauthenticateWriteRow(browser: Browser, endpoints: Endpo
     const alert = visit.page.locator('#settings-outcome');
     await alert.filter({ hasText: API_REFUSALS.reauthentication_required }).waitFor({ timeout: BOOT_TIMEOUT_MS });
     const held = await field.inputValue();
-    const link = alert.getByRole('link', { name: REAUTH_SIGN_IN, exact: true });
+    const link = alert.getByRole('link', { name: `${REAUTH_SIGN_IN} ${OPENS_IN_NEW_TAB}`, exact: true });
     const target = await link.getAttribute('target');
     const rel = (await link.getAttribute('rel')) ?? '';
-    await alert.getByRole('button', { name: ADMIN_RETRY, exact: true }).click();
+    await alert.getByRole('button', { name: RETRY_CONTROL, exact: true }).click();
     const saved = await alert
       .filter({ hasText: settingSavedLine(key, SETTING_APPLY.next_operation) })
       .waitFor({ timeout: BOOT_TIMEOUT_MS })
@@ -5206,7 +5346,7 @@ async function headerStructureRow(browser: Browser, endpoints: Endpoints, sessio
           homeInNav: homeLink !== null && new URL((homeLink as HTMLAnchorElement).href).pathname.endsWith('/members'),
           signOut: signOut !== undefined,
           height: header === null ? 0 : header.getBoundingClientRect().height,
-          heading: document.querySelector('h1')?.textContent ?? null
+          busy: document.querySelector('main')?.getAttribute('aria-busy') === 'true'
         };
       });
     const headerShown = await visit.page
@@ -5223,7 +5363,7 @@ async function headerStructureRow(browser: Browser, endpoints: Endpoints, sessio
       m.header && m.navbar && m.start && m.end && m.homeInNav && m.signOut && Math.abs(m.height - HEADER_HEIGHT_PX) < 0.5;
     await report({
       id,
-      fixture: loading.heading === null,
+      fixture: loading.busy && !loaded.busy,
       property: headerShown && shapeOK(loading) && shapeOK(loaded),
       detail: `loading ${JSON.stringify(loading)}; loaded ${JSON.stringify(loaded)} (want a navbar, start and end, the home link in nav, sign-out, height ${HEADER_HEIGHT_PX}px)`
     });
@@ -5596,7 +5736,7 @@ async function loginAddressOutcomeArrange(
 ): Promise<CaptureArrangement> {
   const visit = await openBooted(context, endpoints.base, PAGES[0]);
   visit.expectsAuthErrorStatus = true;
-  await visit.page.getByLabel(ADD_MEMBER_LABELS.address, { exact: true }).fill(address);
+  await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(address);
   await visit.page.getByRole('button', { name: TITLES.login, exact: true }).click();
   const outcomeEl = visit.page.locator('#outcome');
   let text = '';
@@ -5619,7 +5759,7 @@ const CAPTURE_STATES: CaptureState[] = [
     id: 'login/empty',
     async arrange(context, endpoints) {
       const visit = await openBooted(context, endpoints.base, PAGES[0]);
-      const value = await visit.page.getByLabel(ADD_MEMBER_LABELS.address, { exact: true }).inputValue();
+      const value = await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).inputValue();
       return { page: visit.page, ok: value === '', detail: `address field value ${JSON.stringify(value)}` };
     }
   },
@@ -5630,7 +5770,7 @@ const CAPTURE_STATES: CaptureState[] = [
         route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ outcome: 'sent' }) })
       );
       const visit = await openBooted(context, endpoints.base, PAGES[0]);
-      await visit.page.getByLabel(ADD_MEMBER_LABELS.address, { exact: true }).fill(ADMIN_ADDRESS);
+      await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(ADMIN_ADDRESS);
       await visit.page.getByRole('button', { name: TITLES.login, exact: true }).click();
       // S1: the moment's `h2` carries only the short slab title now; the
       // full sentence sits in the paragraph beside it.
@@ -5810,7 +5950,7 @@ const CAPTURE_STATES: CaptureState[] = [
       await visit.page.goto(new URL('members', endpoints.base).href);
       await visit.page.getByRole('heading', { level: 1, name: TITLES.members, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
       const address = captureAddress('added');
-      await visit.page.getByLabel(ADD_MEMBER_LABELS.address, { exact: true }).fill(address);
+      await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(address);
       await visit.page.getByLabel(ADD_MEMBER_LABELS.displayName, { exact: true }).fill('Capture Member');
       await visit.page.getByLabel(ADD_MEMBER_LABELS.username, { exact: true }).fill(captureUsername('added'));
       await visit.page.getByRole('button', { name: 'Add member', exact: true }).click();
@@ -5845,7 +5985,7 @@ const CAPTURE_STATES: CaptureState[] = [
       // `duplicate_address` regardless.
       const username = captureUsername('dup');
       const submit = async () => {
-        await visit.page.getByLabel(ADD_MEMBER_LABELS.address, { exact: true }).fill(address);
+        await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(address);
         await visit.page.getByLabel(ADD_MEMBER_LABELS.displayName, { exact: true }).fill('Capture Member');
         await visit.page.getByLabel(ADD_MEMBER_LABELS.username, { exact: true }).fill(username);
         await visit.page.getByRole('button', { name: 'Add member', exact: true }).click();

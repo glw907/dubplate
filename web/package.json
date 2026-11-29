@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
-    "check": "svelte-check --tsconfig ./tsconfig.json"
+    "check": "svelte-check --tsconfig ./tsconfig.json && eslint src"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "4.0.1",
@@ -18,12 +18,17 @@
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "26.6.6",
     "daisyui": "5.8.1",
+    "eslint": "10.15.0",
+    "eslint-plugin-jsdoc": "65.4.6",
+    "eslint-plugin-tsdoc": "0.5.4",
     "playwright": "1.65.1",
     "svelte": "5.59.0",
     "svelte-check": "4.7.8",
+    "svelte-eslint-parser": "1.10.1",
     "tailwindcss": "4.3.5",
     "tus-js-client": "4.3.1",
     "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
     "vite": "8.3.8"
   },
   "imports": {
