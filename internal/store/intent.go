@@ -19,9 +19,10 @@ import (
 // rather than guessed at.
 const intentFormat = 1
 
-// intentFilePerm is the restore-intent record's mode, and the
-// reconciliation report's: the report lists every library path.
-const intentFilePerm = 0o600
+// leafFilePerm is the mode of the files the store writes whole into the
+// leaf, the restore-intent record and the reconciliation report: the
+// report lists every library path.
+const leafFilePerm = 0o600
 
 // reportPrefix and reportSuffix frame a reconciliation report's name
 // in the leaf, around the restore's stamp.
@@ -215,7 +216,7 @@ func (l leaf) writeIntent(r intentRecord) error {
 	if err := r.validate(); err != nil {
 		return fmt.Errorf("write restore-intent record: %w", err)
 	}
-	return atomicfile.WriteStream(l.restoreIntentPath, intentFilePerm, func(w io.Writer) error {
+	return atomicfile.WriteStream(l.restoreIntentPath, leafFilePerm, func(w io.Writer) error {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(r)
@@ -240,7 +241,7 @@ func (l leaf) reportPath(stamp string) string {
 // writeReport writes report as the reconciliation report of the
 // restore stamped stamp, replacing one an earlier attempt wrote.
 func (l leaf) writeReport(stamp string, report []byte) error {
-	return atomicfile.WriteStream(l.reportPath(stamp), intentFilePerm, func(w io.Writer) error {
+	return atomicfile.WriteStream(l.reportPath(stamp), leafFilePerm, func(w io.Writer) error {
 		_, err := w.Write(report)
 		return err
 	})

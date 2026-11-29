@@ -67,7 +67,7 @@ func lastSuccesses(ctx context.Context, q store.Querier) (map[string]ops.JobSucc
 		if err := rows.Scan(&kind, &finished, &progress); err != nil {
 			return nil, err
 		}
-		last[kind] = ops.JobSuccess{Finished: store.Micros(finished), Progress: progress.String}
+		last[kind] = ops.JobSuccess{Finished: store.TimeFromMicros(finished), Progress: progress.String}
 	}
 	return last, rows.Err()
 }

@@ -17,9 +17,9 @@ func FormatStamp(t time.Time) string {
 	return t.UTC().Format(stampLayout)
 }
 
-// Micros returns the UTC instant a timestamp column stores as us
-// microseconds since the Unix epoch.
-func Micros(us int64) time.Time {
+// TimeFromMicros returns the UTC instant a timestamp column stores as
+// us microseconds since the Unix epoch.
+func TimeFromMicros(us int64) time.Time {
 	return time.UnixMicro(us).UTC()
 }
 

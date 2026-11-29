@@ -32,8 +32,9 @@
 // [RestoreSession.Record] writes the leaf's restore-intent record, and
 // from then on [OpenWrite] refuses the leaf until the restore removes
 // the record. The record is in one of four states, each owing one
-// step: swap ([StepSwap]), library ([StepLibrary]), reconcile
-// ([StepReconcile]), and reconcile_pending ([StepServe]).
+// step: swap ([RestoreStepSwap]), library ([RestoreStepLibrary]),
+// reconcile ([RestoreStepReconcile]), and reconcile_pending
+// ([RestoreStepServe]).
 //
 // A resume takes up at the step its record owes. It judges the store
 // in db/ against this binary rather than the version the record

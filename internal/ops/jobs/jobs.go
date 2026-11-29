@@ -348,7 +348,7 @@ FROM jobs WHERE id = ?`, jobID).Scan(&st.Kind, &state, &owner, &phase, &code, &m
 	st.JobID = jobID
 	st.State = ops.JobState(state)
 	st.Phase, st.FailureCode, st.FailureMessage = phase.String, code.String, message.String
-	st.QueuedAt, st.UpdatedAt = store.Micros(queued), store.Micros(updated)
+	st.QueuedAt, st.UpdatedAt = store.TimeFromMicros(queued), store.TimeFromMicros(updated)
 	st.StartedAt, st.FinishedAt = optionalMicros(started), optionalMicros(finished)
 	return st, owner, nil
 }
@@ -357,6 +357,6 @@ func optionalMicros(us sql.NullInt64) *time.Time {
 	if !us.Valid {
 		return nil
 	}
-	t := store.Micros(us.Int64)
+	t := store.TimeFromMicros(us.Int64)
 	return &t
 }

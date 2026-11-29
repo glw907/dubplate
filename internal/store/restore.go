@@ -728,28 +728,28 @@ func (s *RestoreSession) SwapIn() error {
 type RestoreStep int
 
 const (
-	// StepSwap owes the swap and, for a restore from a remote
+	// RestoreStepSwap owes the swap and, for a restore from a remote
 	// snapshot, the backup reference that names it.
-	StepSwap RestoreStep = iota + 1
+	RestoreStepSwap RestoreStep = iota + 1
 
-	// StepLibrary owes the copy of the library tree.
-	StepLibrary
+	// RestoreStepLibrary owes the copy of the library tree.
+	RestoreStepLibrary
 
-	// StepReconcile owes the reconciliation report on a store at this
-	// binary's version.
-	StepReconcile
+	// RestoreStepReconcile owes the reconciliation report on a store at
+	// this binary's version.
+	RestoreStepReconcile
 
-	// StepServe owes the migration of a store older than this binary,
-	// and its reconciliation, which only serve runs.
-	StepServe
+	// RestoreStepServe owes the migration of a store older than this
+	// binary, and its reconciliation, which only serve runs.
+	RestoreStepServe
 )
 
 // stepOf maps a record state to the step it owes.
 var stepOf = map[intentState]RestoreStep{
-	intentSwap:             StepSwap,
-	intentLibrary:          StepLibrary,
-	intentReconcile:        StepReconcile,
-	intentReconcilePending: StepServe,
+	intentSwap:             RestoreStepSwap,
+	intentLibrary:          RestoreStepLibrary,
+	intentReconcile:        RestoreStepReconcile,
+	intentReconcilePending: RestoreStepServe,
 }
 
 // Owed returns the step the session's restore-intent record owes, or 0
@@ -790,14 +790,15 @@ func (s *RestoreSession) Stamp() string {
 // Advance records that the step the restore-intent record owes is
 // done and returns the step now owed.
 //
-// From StepSwap it refuses unless the swap has finished, and then owes
-// StepLibrary when the record carries a library half. Otherwise, and
-// from StepLibrary and StepReconcile, it judges the store in db/
-// against this binary rather than trusting the version the record
-// carries, since the binary may have changed since the record was
-// written: a store at this binary's version owes StepReconcile, an
-// older one StepServe, and a newer one is refused naming both versions.
-// StepServe stays as it is.
+// From [RestoreStepSwap] it refuses unless the swap has finished, and
+// then owes [RestoreStepLibrary] when the record carries a library
+// half. Otherwise, and from [RestoreStepLibrary] and
+// [RestoreStepReconcile], it judges the store in db/ against this
+// binary rather than trusting the version the record carries, since the
+// binary may have changed since the record was written: a store at this
+// binary's version owes [RestoreStepReconcile], an older one
+// [RestoreStepServe], and a newer one is refused naming both versions.
+// [RestoreStepServe] stays as it is.
 func (s *RestoreSession) Advance(ctx context.Context) (RestoreStep, error) {
 	r := s.intent
 	if r == nil {
@@ -806,7 +807,7 @@ func (s *RestoreSession) Advance(ctx context.Context) (RestoreStep, error) {
 	var next intentState
 	switch r.State {
 	case intentReconcilePending:
-		return StepServe, nil
+		return RestoreStepServe, nil
 	case intentSwap:
 		moves, in, err := s.leaf.swapPlan(r)
 		if err != nil {
@@ -860,9 +861,9 @@ func (s *RestoreSession) restoredState(ctx context.Context) (intentState, error)
 // WriteReport writes report as the restore's reconciliation report in
 // the leaf at mode 0600, replacing one an interrupted attempt wrote,
 // and returns its path. It refuses unless the record owes
-// StepReconcile.
+// [RestoreStepReconcile].
 func (s *RestoreSession) WriteReport(report []byte) (string, error) {
-	if s.Owed() != StepReconcile {
+	if s.Owed() != RestoreStepReconcile {
 		return "", errors.New("write the reconciliation report: the restore does not owe one")
 	}
 	if err := s.leaf.writeReport(s.stamp, report); err != nil {
@@ -873,10 +874,10 @@ func (s *RestoreSession) WriteReport(report []byte) (string, error) {
 }
 
 // Complete removes the restore-intent record, which ends the restore.
-// It refuses unless the record owes StepReconcile and
+// It refuses unless the record owes [RestoreStepReconcile] and
 // [RestoreSession.WriteReport] has written the report in this session.
 func (s *RestoreSession) Complete() error {
-	if s.Owed() != StepReconcile || !s.reported {
+	if s.Owed() != RestoreStepReconcile || !s.reported {
 		return errors.New("complete the restore: the reconciliation report is not written")
 	}
 	if err := s.leaf.removeIntent(); err != nil {
