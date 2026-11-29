@@ -104,6 +104,13 @@ func backupStandIn(args []string) int {
 		fmt.Fprintf(os.Stderr, "stand-in exec %s: %v\n", real, err)
 		return 2
 	}
+	// A test signals the stand-in once it reads the pid, so the handler
+	// goes in first: a SIGINT before it would kill the stand-in unrecorded.
+	sleeps := os.Getenv(backupStandinSleepEnv) == sub
+	sigs := make(chan os.Signal, 8)
+	if sleeps {
+		signal.Notify(sigs, os.Interrupt)
+	}
 	if pidFile := os.Getenv(backupStandinPIDEnv); pidFile != "" {
 		_ = os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0o600)
 	}
@@ -112,12 +119,10 @@ func backupStandIn(args []string) int {
 		_, _ = io.WriteString(os.Stderr, os.Getenv(backupStandinStderrEnv))
 	}
 	code := backupStandinExitCode(os.Getenv(backupStandinExitEnv), sub)
-	if os.Getenv(backupStandinSleepEnv) != sub {
+	if !sleeps {
 		return code
 	}
 
-	sigs := make(chan os.Signal, 8)
-	signal.Notify(sigs, os.Interrupt)
 	honor := os.Getenv(backupStandinHonorEnv) == "1"
 	wake := time.After(30 * time.Second)
 	for {
