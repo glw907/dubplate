@@ -310,36 +310,3 @@ func zipFault(archive id.ID, err error) (verdict, error) {
 	return verdict{to: stateRejected, reason: string(code),
 		files: []fileVerdict{{id: archive, result: gate.FileResult{Code: code}}}}, nil
 }
-
-// conclude sets v's move from results, the gate's result for each audio
-// file, and extras, the paths of the rest. An album with a failing file
-// is rejected and its per-file verdicts say why; one whose files all
-// pass meets the album checks, and passing them waits in matching with
-// its key and warnings. Separate tracks are accepted while one passes,
-// and the extras a separate-tracks archive dropped are named in a
-// warning each.
-func (v *verdict) conclude(unit gate.Unit, results []gate.FileResult, extras []string) {
-	if unit == gate.UnitTrack {
-		v.to = stateRejected
-		if slices.ContainsFunc(results, func(r gate.FileResult) bool { return r.Code == "" }) {
-			v.to = stateAccepted
-		}
-		for _, name := range extras {
-			v.warnings = append(v.warnings, gate.FileReason{Path: []byte(name), Reason: reject.Of(reject.ExtrasDropped)})
-		}
-		return
-	}
-	if slices.ContainsFunc(results, func(r gate.FileResult) bool { return r.Code != "" }) {
-		v.to = stateRejected
-		return
-	}
-	album := gate.CheckAlbum(results, extras)
-	if album.Verdict != "" {
-		v.to, v.reason = stateRejected, string(album.Verdict)
-		return
-	}
-	v.to, v.albumKey = stateMatching, album.Key
-	for _, code := range album.Warnings {
-		v.warnings = append(v.warnings, gate.FileReason{Reason: reject.Of(code)})
-	}
-}

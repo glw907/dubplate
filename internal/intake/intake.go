@@ -1,3 +1,10 @@
+// Package intake takes member uploads into the server. It holds the
+// submissions, the two collections the server writes for them, and the
+// rules that move one from upload to admission; the tus mount that
+// receives the bytes into staging; the worker that runs the gate over
+// each submission and commits its verdict; and the startup pass and
+// sweep that keep staging and the rows in step, with expiry, stall
+// mail, and cleanup.
 package intake
 
 import (

@@ -1,6 +1,3 @@
-// Package intake is the store side of member uploads: the submissions, the
-// two collections the server writes for them, and the rules that move one
-// from upload to admission.
 package intake
 
 import (
