@@ -22,6 +22,9 @@
  * matches when a checked picker input names the theme. DL R4.6 bans
  * that picker and always stamps the theme as an attribute. The branch
  * could only let a stray checked input outrank an operator's branding.
+ * The stock `light` and `dark` themes the plugin's own `themes` list
+ * names still carry the branch, which matches nothing while the app
+ * renders no picker input.
  *
  * Each font value is quoted. Tailwind 4's `@plugin` block parses an
  * unquoted comma inside a declaration value as a list separator, which

@@ -65,8 +65,10 @@ marks that field and moves focus to it.
     username: 'add-username'
   };
 
-  // Each field's hint: the browser's check reveals the first two,
-  // and the username's always shows, since it states the shape up front.
+  // Each field's hint: the first two render only while the browser's own
+  // check fails, since DaisyUI would also reveal them for a server
+  // refusal's `aria-invalid`, under a value the refusal did not fault.
+  // The username's always shows, since it states the shape up front.
   const HINT_ID: Record<Field, string> = {
     address: 'add-address-hint',
     displayName: 'add-display-name-hint',
@@ -253,7 +255,7 @@ marks that field and moves focus to it.
           oninput={(event) => editField('address', event.currentTarget)}
           bind:value={address}
         />
-        <p id={HINT_ID.address} class="validator-hint hidden">{API_DETAILS.invalid_address}</p>
+        {#if userInvalid.address}<p id={HINT_ID.address} class="validator-hint">{API_DETAILS.invalid_address}</p>{/if}
       </div>
 
       <div class="fieldset">
@@ -271,7 +273,7 @@ marks that field and moves focus to it.
           oninput={(event) => editField('displayName', event.currentTarget)}
           bind:value={displayName}
         />
-        <p id={HINT_ID.displayName} class="validator-hint hidden">{API_DETAILS.blank_display_name}</p>
+        {#if userInvalid.displayName}<p id={HINT_ID.displayName} class="validator-hint">{API_DETAILS.blank_display_name}</p>{/if}
       </div>
 
       <div class="fieldset">

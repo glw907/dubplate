@@ -424,8 +424,12 @@
       .select-success,
       .textarea-success,
       .file-input-success,
-      .validator:is(:user-valid, :has(:user-valid))
+      .validator:is(:user-valid, :has(:user-valid)):not(
+          [aria-invalid]:not([aria-invalid='false']),
+          :has([aria-invalid]:not([aria-invalid='false']))
+        )
     ) {
+    /* A value the browser accepts and the server refused stays red. */
     border-color: var(--color-success);
   }
 

@@ -114,9 +114,11 @@ in a new tab, so the edit survives in this one, and a control to retry it.
         document.getElementById(fieldId(key))?.focus();
       },
       succeeded: async () => {
-        // The field just written shows what the server now holds, an edit or not.
+        // The field just written shows what the server now holds, an edit
+        // or not. A failed re-read leaves the list stale, so the field
+        // keeps what the admin sent rather than the value it replaced.
         const written = list.entries.find((setting) => setting.key === key);
-        if (written?.value !== undefined) drafts[key] = written.value;
+        if (!list.refreshFailed && written?.value !== undefined) drafts[key] = written.value;
         // A control that removed itself (the retry button, or a Reset
         // whose row is back at its default) leaves focus on the body:
         // the key's field takes it instead.

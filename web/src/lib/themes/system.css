@@ -11,7 +11,7 @@
  * Queries 5 section 12.5's negation advice: a future preference value
  * or a browser that cannot evaluate the feature both fall into the
  * light branch rather than into neither. Both are (0,1,0) selectors
- * inside `@layer base`, the same as the built DaisyUI theme blocks
+ * inside `@layer base`, the same as the built dubplate theme blocks
  * (`themecontroller: false`). Each of those names only its own theme,
  * never `dubplate-system`, so none of them matches a document stamped
  * `dubplate-system`.

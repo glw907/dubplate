@@ -11,8 +11,9 @@ moment (W7.15): a short slab title plus the full sentence in body copy,
 since Alfa Slab is a display face that never sets a full sentence. The
 moment's heading takes focus (W7.16), so the moment is never also
 announced. An `invalid_address` answer names the field, so the field's
-own hint says it and the field takes focus, which reads the hint; no
-alert repeats it. Every other outcome shows an alert beside the
+own hint says it and no alert repeats it. The field takes focus, which
+reads the hint; a field that already held it, as after Enter, has the
+line announced instead. Every other outcome shows an alert beside the
 still-editable form, as does the signed-out state a sign-out lands on,
 and is announced through the layout's live regions. `main` is the root
 layout's skip-link target (W3.6).
@@ -45,10 +46,14 @@ layout's skip-link target (W3.6).
   let result = $state.raw<Result<AuthAnswer> | null>(signedOut);
   // Typing clears a server's `invalid_address` mark; a fresh answer sets it again.
   let addressEdited = $state(false);
+  // The field's `:user-invalid` state, which reveals the same hint, so
+  // the field is marked and described by it whichever check failed.
+  let userInvalid = $state(false);
 
   const outcome = $derived<AuthOutcome | null>(result?.kind === 'ok' ? result.value.outcome : null);
   const isMoment = $derived(outcome === 'sent' || outcome === 'requested');
   const addressInvalid = $derived(outcome === 'invalid_address' && !addressEdited);
+  const hintShown = $derived(addressInvalid || userInvalid);
   const feedback = $derived<Feedback | null>(result && !isMoment && outcome !== 'invalid_address' ? authFeedback(result) : null);
   const titleState = $derived(isMoment ? TITLES.loginSent : outcome === 'signed_out' ? TITLES.signedOut : TITLES.login);
 
@@ -71,7 +76,10 @@ layout's skip-link target (W3.6).
         // moment's heading rather than dropping to <body>.
         momentHeading?.focus();
       } else if (addressInvalid) {
-        addressInput?.focus();
+        // A focus move onto the field reads its hint; a field that
+        // already has focus fires nothing, so the line is announced.
+        if (document.activeElement === addressInput && result) announceFeedback(authFeedback(result));
+        else addressInput?.focus();
       } else if (feedback) {
         announceFeedback(feedback);
       }
@@ -125,9 +133,13 @@ layout's skip-link target (W3.6).
           autocomplete="email"
           required
           class={['input validator', addressInvalid && 'input-error']}
-          aria-invalid={addressInvalid ? 'true' : undefined}
-          aria-describedby={addressInvalid ? 'address-hint' : undefined}
-          oninput={() => (addressEdited = true)}
+          aria-invalid={hintShown ? 'true' : undefined}
+          aria-describedby={hintShown ? 'address-hint' : undefined}
+          onblur={(event) => (userInvalid = event.currentTarget.matches(':user-invalid'))}
+          oninput={(event) => {
+            addressEdited = true;
+            userInvalid = event.currentTarget.matches(':user-invalid');
+          }}
           bind:value={address}
           bind:this={addressInput}
         />

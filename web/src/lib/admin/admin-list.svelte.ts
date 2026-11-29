@@ -29,7 +29,7 @@ export interface AdminWrite<V> {
   again: () => Promise<void>;
   /** The page's own wording for a failure, where the shared line misleads. */
   wording?: (failure: Failure) => string;
-  /** Runs once the success line shows and the list is re-read, before the write leaves flight. */
+  /** Runs once the success line shows and the re-read has settled (`refreshFailed` says whether it failed), before the write leaves flight. */
   succeeded?: (value: V) => Promise<void> | void;
   /** Runs once a refusal's notice shows; never for a signed-out answer, which the shell takes over. */
   refused?: (failure: Failure) => Promise<void> | void;

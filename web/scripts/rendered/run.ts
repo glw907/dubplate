@@ -40,6 +40,7 @@ import {
   EMAIL_ADDRESS_LABEL,
   GENERIC_FAILURE,
   INTERSTITIAL_CONTROL,
+  LIST_REFRESH_FAILED,
   LOADING,
   LINK_TOKEN_MISSING,
   LOGIN_SUBLINE,
@@ -2885,7 +2886,9 @@ async function loginOutcomeRows(browser: Browser, endpoints: Endpoints): Promise
  * no shared `#outcome` alert repeats the line. The live regions stay
  * silent: the focus move reads the description, so an announcement would
  * say the line twice. Before any submit, a malformed address typed and
- * left shows the same hint from the browser's own check.
+ * left shows the same hint from the browser's own check, and the field
+ * is marked and described by it. An Enter submit, which leaves focus in
+ * the field, has the line announced.
  */
 async function loginInvalidAddressReport(visit: Visit, c: LoginCase, endpoints: Endpoints, before: number): Promise<void> {
   const page = visit.page;
@@ -2917,6 +2920,23 @@ async function loginInvalidAddressReport(visit: Visit, c: LoginCase, endpoints: 
     const el = document.querySelector('#address-hint');
     return el !== null && getComputedStyle(el).visibility === 'visible' && getComputedStyle(el).display !== 'none';
   });
+  // The hint the browser's check reveals is tied to the field, as the
+  // server's is: the field is marked invalid and described by it.
+  const clientAriaInvalid = await field.getAttribute('aria-invalid');
+  const clientDescribedBy = await field.getAttribute('aria-describedby');
+
+  // Enter submits from the field itself, so focus is already there and a
+  // focus move reads nothing: the line is announced instead. The answer
+  // is intercepted, once, so the case adds no request to the budget.
+  await page.route('**/request-link', (route) =>
+    route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ outcome: 'invalid_address' }) })
+  );
+  await page.reload();
+  await page.getByRole('heading', { level: 1 }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+  await page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(INVALID_ADDRESS);
+  await page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).press('Enter');
+  await page.locator('#address[aria-invalid="true"]').waitFor({ timeout: BOOT_TIMEOUT_MS });
+  const enterSaid = await announced(page);
 
   await report({
     id: c.id,
@@ -2929,8 +2949,11 @@ async function loginInvalidAddressReport(visit: Visit, c: LoginCase, endpoints: 
       describedBy === 'address-hint' &&
       focused &&
       said.politeness === 'none' &&
-      clientHintShown,
-    detail: `hint shown ${hintShown} text ${JSON.stringify(hintText)}; #outcome count ${outcomeCount} (want 0); aria-invalid ${JSON.stringify(ariaInvalid)} aria-describedby ${JSON.stringify(describedBy)} focused ${focused}; announced ${JSON.stringify(said.text)} as ${said.politeness} (want none); real request-link POSTs seen ${requestsSeen}; hint shown before submit for a malformed address ${clientHintShown}`
+      clientHintShown &&
+      clientAriaInvalid === 'true' &&
+      clientDescribedBy === 'address-hint' &&
+      enterSaid.text === AUTH_OUTCOMES.invalid_address,
+    detail: `hint shown ${hintShown} text ${JSON.stringify(hintText)}; #outcome count ${outcomeCount} (want 0); aria-invalid ${JSON.stringify(ariaInvalid)} aria-describedby ${JSON.stringify(describedBy)} focused ${focused}; announced ${JSON.stringify(said.text)} as ${said.politeness} (want none); real request-link POSTs seen ${requestsSeen}; hint shown before submit for a malformed address ${clientHintShown}, aria-invalid ${JSON.stringify(clientAriaInvalid)} aria-describedby ${JSON.stringify(clientDescribedBy)}; announced after an Enter submit ${JSON.stringify(enterSaid.text)} as ${enterSaid.politeness}`
   });
 }
 
@@ -3669,6 +3692,16 @@ const NEW_MEMBER_ADDRESS = 'new-member@example.test';
  * carries no control named `admin` and the POST body's key set is a
  * subset of the three write fields.
  */
+/** Whether the add form's address hint is on screen, and its words. */
+async function addressHintState(page: Page): Promise<{ shown: boolean; text: string }> {
+  return await page.evaluate(() => {
+    const el = document.querySelector('#add-address-hint');
+    if (el === null) return { shown: false, text: '' };
+    const style = getComputedStyle(el);
+    return { shown: style.visibility === 'visible' && style.display !== 'none', text: el.textContent?.trim() ?? '' };
+  });
+}
+
 async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<void> {
   const id = 'members/add-member';
   const context = await browser.newContext();
@@ -3687,12 +3720,7 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
     // field names the hint as its description.
     await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill('not-an-address');
     await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).blur();
-    const addressHint = await visit.page.evaluate(() => {
-      const el = document.querySelector('#add-address-hint');
-      if (el === null) return { shown: false, text: '' };
-      const style = getComputedStyle(el);
-      return { shown: style.visibility === 'visible' && style.display !== 'none', text: el.textContent?.trim() ?? '' };
-    });
+    const addressHint = await addressHintState(visit.page);
     const blurredDescribedBy = (await visit.page.locator('#add-address').getAttribute('aria-describedby')) ?? '';
     const hintOK =
       addressHint.shown &&
@@ -3738,6 +3766,21 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
     const addressField = visit.page.locator('#add-address');
     const addressAriaInvalid = await addressField.getAttribute('aria-invalid');
     const addressDescribedBy = await addressField.getAttribute('aria-describedby');
+    // The format hint speaks for the browser's own check alone: a server
+    // refusal of a well-formed address never reveals it under the field.
+    const hintAfterRefusal = await addressHintState(visit.page);
+    // The refused field keeps the error border though the browser's own
+    // check passes: its color matches a stock `input-error` field's.
+    const refusedBorder = await visit.page.evaluate(() => {
+      const field = document.querySelector('#add-address');
+      if (field === null || field.parentElement === null) return { field: '', error: '' };
+      const probe = document.createElement('input');
+      probe.className = 'input input-error';
+      field.parentElement.append(probe);
+      const error = getComputedStyle(probe).borderTopColor;
+      probe.remove();
+      return { field: getComputedStyle(field).borderTopColor, error };
+    });
 
     // A third submit: a fresh address but a `username` already
     // taken by the first add, meeting `duplicate_username`
@@ -3780,13 +3823,16 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
         hintOK &&
         addressAriaInvalid === 'true' &&
         addressDescribedBy === 'member-outcome' &&
+        !hintAfterRefusal.shown &&
+        refusedBorder.error !== '' &&
+        refusedBorder.field === refusedBorder.error &&
         usernameAriaInvalid === 'true' &&
         usernameDescribedBy === 'username-hint member-outcome' &&
         usernameHasErrorClass &&
         focusedAfterDuplicateUsername === 'add-username' &&
         usernameAriaInvalidAfterInput === null &&
         !usernameHasErrorClassAfterInput,
-      detail: `address hint before submit ${JSON.stringify(addressHint)} described by ${JSON.stringify(blurredDescribedBy)}; admin controls ${adminControlCount}; roster rows before ${initialCount} after ${afterAddCount}; POST bodies ${JSON.stringify(bodies)}; invalid fields after add ${JSON.stringify(invalidAfterAdd)}; focused element after add ${JSON.stringify(focusedAfterAdd)}; added line announced ${JSON.stringify(addedAnnounced.text)} as ${addedAnnounced.politeness}; address field aria-invalid ${JSON.stringify(addressAriaInvalid)} aria-describedby ${JSON.stringify(addressDescribedBy)}; username aria-invalid ${JSON.stringify(usernameAriaInvalid)} aria-describedby ${JSON.stringify(usernameDescribedBy)} input-error ${usernameHasErrorClass} focused ${JSON.stringify(focusedAfterDuplicateUsername)}; after typing aria-invalid ${JSON.stringify(usernameAriaInvalidAfterInput)} input-error ${usernameHasErrorClassAfterInput}`
+      detail: `address hint before submit ${JSON.stringify(addressHint)} described by ${JSON.stringify(blurredDescribedBy)}; admin controls ${adminControlCount}; roster rows before ${initialCount} after ${afterAddCount}; POST bodies ${JSON.stringify(bodies)}; invalid fields after add ${JSON.stringify(invalidAfterAdd)}; focused element after add ${JSON.stringify(focusedAfterAdd)}; added line announced ${JSON.stringify(addedAnnounced.text)} as ${addedAnnounced.politeness}; address field aria-invalid ${JSON.stringify(addressAriaInvalid)} aria-describedby ${JSON.stringify(addressDescribedBy)} hint after refusal ${JSON.stringify(hintAfterRefusal)} border ${JSON.stringify(refusedBorder)}; username aria-invalid ${JSON.stringify(usernameAriaInvalid)} aria-describedby ${JSON.stringify(usernameDescribedBy)} input-error ${usernameHasErrorClass} focused ${JSON.stringify(focusedAfterDuplicateUsername)}; after typing aria-invalid ${JSON.stringify(usernameAriaInvalidAfterInput)} input-error ${usernameHasErrorClassAfterInput}`
     });
   } finally {
     await context.close();
@@ -5048,6 +5094,40 @@ async function settingsReauthenticateWriteRow(browser: Browser, endpoints: Endpo
       .then(() => true)
       .catch(() => false);
     const valueAfterReset = await field.inputValue();
+
+    // A save whose re-read fails (the next `list_settings` aborted, once)
+    // still went through, so the field keeps the value just saved rather
+    // than the stale list's. The wait for the Save control to leave its
+    // busy state reads the field only after the write has settled.
+    let readAborted = false;
+    await context.route('**/api/v1/list_settings', (route) => {
+      if (readAborted) return route.continue();
+      readAborted = true;
+      return route.abort('failed');
+    });
+    await field.fill('3h');
+    const saveButton = visit.page.getByRole('button', { name: saveSettingLabel(key), exact: true });
+    await saveButton.click();
+    await alert.filter({ hasText: settingSavedLine(key, SETTING_APPLY.next_operation) }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+    const staleShown = await visit.page
+      .getByText(LIST_REFRESH_FAILED, { exact: true })
+      .waitFor({ timeout: BOOT_TIMEOUT_MS })
+      .then(() => true)
+      .catch(() => false);
+    await visit.page
+      .locator(`button[aria-label="${saveSettingLabel(key)}"]:not([aria-disabled])`)
+      .waitFor({ timeout: BOOT_TIMEOUT_MS });
+    const valueAfterStaleSave = await field.inputValue();
+    // The reload reads the list for real, which brings the Reset control
+    // back, so the key returns to its default for every later cell.
+    await visit.page.reload();
+    await settledAdminPage(visit.page, TITLES.serverSettings);
+    await resetButton.click();
+    const resetAgain = await alert
+      .filter({ hasText: settingResetLine(key, SETTING_APPLY.next_operation) })
+      .waitFor({ timeout: BOOT_TIMEOUT_MS })
+      .then(() => true)
+      .catch(() => false);
     const listed = (await listSettings(visit.page, endpoints)).find((e) => e.key === key);
     await report({
       id,
@@ -5061,8 +5141,11 @@ async function settingsReauthenticateWriteRow(browser: Browser, endpoints: Endpo
         reset &&
         resetGone &&
         valueAfterReset === '2h' &&
+        staleShown &&
+        valueAfterStaleSave === '3h' &&
+        resetAgain &&
         listed?.source === 'default',
-      detail: `refused once ${refused}; the field held ${JSON.stringify(held)}; link target ${target} rel ${rel}; saved line shown ${saved}; reset control shown after the save ${resetShown}; reset line shown ${reset}; reset control gone ${resetGone}; field after the reset ${JSON.stringify(valueAfterReset)}; listed after the reset ${JSON.stringify(listed)}`
+      detail: `refused once ${refused}; the field held ${JSON.stringify(held)}; link target ${target} rel ${rel}; saved line shown ${saved}; reset control shown after the save ${resetShown}; reset line shown ${reset}; reset control gone ${resetGone}; field after the reset ${JSON.stringify(valueAfterReset)}; re-read aborted ${readAborted}, stale line shown ${staleShown}, field after that save ${JSON.stringify(valueAfterStaleSave)}, reset again ${resetAgain}; listed after the reset ${JSON.stringify(listed)}`
     });
   } finally {
     await context.close();
