@@ -3676,7 +3676,7 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
     // The repeat submit deliberately meets `duplicate_address`'s 409.
     visit.expectsAuthErrorStatus = true;
     await visit.page.goto(new URL('members', endpoints.base).href);
-    await visit.page.getByRole('heading', { level: 1, name: TITLES.members, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+    await settledAdminPage(visit.page, TITLES.members);
 
     const adminControlCount = await visit.page.locator('[name="admin"]').count();
     const initialCount = await visit.page.locator('#member-list > li').count();
@@ -3993,7 +3993,7 @@ async function membersFocusRows(browser: Browser, endpoints: Endpoints, session:
       }
       await context.addCookies(cookies);
       const { visit } = await open(context, new URL('members', endpoints.base).href, 'load');
-      await visit.page.getByRole('heading', { level: 1, name: TITLES.members, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+      await settledAdminPage(visit.page, TITLES.members);
       const stamp = await visit.page.evaluate(() => document.documentElement.dataset.theme ?? '(none)');
       if (stamp !== state.stamp) {
         await report({ id, fixture: false, property: false, detail: `the document is stamped ${stamp}, want ${state.stamp}` });
@@ -4031,7 +4031,7 @@ async function headerContrastRow(browser: Browser, endpoints: Endpoints, session
       const cookies: CookieSeed[] = [session, { name: THEME_COOKIE, value: palette, domain: host, path: '/', secure: true }];
       await context.addCookies(cookies);
       const { visit } = await open(context, new URL('members', endpoints.base).href, 'load');
-      await visit.page.getByRole('heading', { level: 1, name: TITLES.members, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+      await settledAdminPage(visit.page, TITLES.members);
 
       const measured = await visit.page.evaluate(() => {
         const header = document.querySelector('.site-header');
@@ -4121,7 +4121,7 @@ async function rulingFourRow(browser: Browser, endpoints: Endpoints, session: Co
   try {
     await context.addCookies([session]);
     const { visit } = await open(context, new URL('members', endpoints.base).href, 'load');
-    await visit.page.getByRole('heading', { level: 1, name: TITLES.members, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+    await settledAdminPage(visit.page, TITLES.members);
 
     const measured = await visit.page.evaluate(() => {
       const header = document.querySelector('.site-header');
@@ -4196,7 +4196,7 @@ async function layoutContentMeasureRow(browser: Browser, endpoints: Endpoints, s
     try {
       await context.addCookies([session]);
       const { visit } = await open(context, new URL('members', endpoints.base).href, 'load');
-      await visit.page.getByRole('heading', { level: 1, name: TITLES.members, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+      await settledAdminPage(visit.page, TITLES.members);
 
       const measured = await visit.page.evaluate(() => {
         const headerRow = document.querySelector('.site-header > div');
@@ -4261,7 +4261,7 @@ async function headerWordmarkClearanceRow(browser: Browser, endpoints: Endpoints
       try {
         await context.addCookies([session]);
         const { visit } = await open(context, new URL('members', endpoints.base).href, 'load');
-        await visit.page.getByRole('heading', { level: 1, name: TITLES.members, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+        await settledAdminPage(visit.page, TITLES.members);
         const gap = await visit.page.evaluate(() => {
           const wordmark = document.querySelector('.site-header .navbar-start .display');
           const signOut = document.querySelector('.site-header .navbar-end button');
@@ -4279,11 +4279,22 @@ async function headerWordmarkClearanceRow(browser: Browser, endpoints: Endpoints
   await report({ id, fixture: true, property, detail: details.join('; ') });
 }
 
-/** Opens the members page under `session`, waiting for its signed-in heading. */
+/**
+ * Waits for an admin page's `title` heading and for its list to load.
+ * The heading renders while the list is still loading, so it alone
+ * proves nothing about the rows; `main` drops `aria-busy` once the
+ * load has settled.
+ */
+async function settledAdminPage(page: Page, title: string): Promise<void> {
+  await page.getByRole('heading', { level: 1, name: title, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+  await page.locator('main:not([aria-busy])').waitFor({ timeout: BOOT_TIMEOUT_MS });
+}
+
+/** Opens the members page under `session` and waits for its list to load. */
 async function openMembers(context: BrowserContext, endpoints: Endpoints, session: Cookie): Promise<Visit> {
   await context.addCookies([session]);
   const { visit } = await open(context, new URL('members', endpoints.base).href, 'load');
-  await visit.page.getByRole('heading', { level: 1, name: TITLES.members, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+  await settledAdminPage(visit.page, TITLES.members);
   return visit;
 }
 
@@ -4753,7 +4764,7 @@ async function membersListRowsRow(browser: Browser, endpoints: Endpoints, sessio
       })
     );
     const { visit } = await open(context, new URL('members', endpoints.base).href, 'load');
-    await visit.page.getByRole('heading', { level: 1, name: TITLES.members, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+    await settledAdminPage(visit.page, TITLES.members);
     const metaLines = (await visit.page.locator('#member-list .text-xs').allTextContents()).map((t) => t.trim());
     const names = async (rowAddress: string) =>
       (await memberRow(visit.page, rowAddress).getByRole('button').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label'))));
@@ -4780,7 +4791,7 @@ async function membersListRowsRow(browser: Browser, endpoints: Endpoints, sessio
 async function openSettings(context: BrowserContext, endpoints: Endpoints, session: Cookie): Promise<Visit> {
   await context.addCookies([session]);
   const { visit } = await open(context, new URL('server-settings', endpoints.base).href, 'load');
-  await visit.page.getByRole('heading', { level: 1, name: TITLES.serverSettings, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+  await settledAdminPage(visit.page, TITLES.serverSettings);
   return visit;
 }
 
@@ -5356,7 +5367,7 @@ async function headerStructureRow(browser: Browser, endpoints: Endpoints, sessio
       .catch(() => false);
     const loading = await measure();
     release();
-    await visit.page.getByRole('heading', { level: 1, name: TITLES.members, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+    await settledAdminPage(visit.page, TITLES.members);
     const loaded = await measure();
 
     const shapeOK = (m: typeof loading) =>
@@ -5405,7 +5416,7 @@ async function themeToggleRows(browser: Browser, endpoints: Endpoints, session: 
       if (c.cookie !== null) cookies.push({ name: THEME_COOKIE, value: c.cookie, domain: host, path: '/', secure: true });
       await context.addCookies(cookies);
       const { visit } = await open(context, new URL('members', endpoints.base).href, 'load');
-      await visit.page.getByRole('heading', { level: 1, name: TITLES.members, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+      await settledAdminPage(visit.page, TITLES.members);
 
       const toggle = visit.page.getByRole('checkbox', { name: THEME_TOGGLE_LABEL, exact: true });
       const initialChecked = await toggle.isChecked();
@@ -5948,7 +5959,7 @@ const CAPTURE_STATES: CaptureState[] = [
       const visit = await signIn(context, link);
       visit.expectsAuthErrorStatus = true;
       await visit.page.goto(new URL('members', endpoints.base).href);
-      await visit.page.getByRole('heading', { level: 1, name: TITLES.members, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+      await settledAdminPage(visit.page, TITLES.members);
       const address = captureAddress('added');
       await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(address);
       await visit.page.getByLabel(ADD_MEMBER_LABELS.displayName, { exact: true }).fill('Capture Member');
@@ -5977,7 +5988,7 @@ const CAPTURE_STATES: CaptureState[] = [
       const visit = await signIn(context, link);
       visit.expectsAuthErrorStatus = true;
       await visit.page.goto(new URL('members', endpoints.base).href);
-      await visit.page.getByRole('heading', { level: 1, name: TITLES.members, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+      await settledAdminPage(visit.page, TITLES.members);
       const address = captureAddress('dup');
       // Both submits use the same address (the point of this state)
       // and the same username: the roster checks a duplicate address
@@ -6047,7 +6058,7 @@ const CAPTURE_STATES: CaptureState[] = [
       const visit = await signIn(context, link);
       visit.expectsAuthErrorStatus = true;
       await visit.page.goto(new URL('members', endpoints.base).href);
-      await visit.page.getByRole('heading', { level: 1, name: TITLES.members, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+      await settledAdminPage(visit.page, TITLES.members);
       await visit.page.getByRole('button', { name: /^Remove / }).first().click();
       const open = await visit.page.locator('dialog.modal').evaluate((d) => (d as HTMLDialogElement).open);
       return { page: visit.page, ok: open, detail: `the confirm modal is open ${open}` };
@@ -6078,7 +6089,7 @@ const CAPTURE_STATES: CaptureState[] = [
       const visit = await signIn(context, link);
       visit.expectsAuthErrorStatus = true;
       await visit.page.goto(new URL('server-settings', endpoints.base).href);
-      await visit.page.getByRole('heading', { level: 1, name: TITLES.serverSettings, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+      await settledAdminPage(visit.page, TITLES.serverSettings);
       const key = 'DUBPLATE_REAUTH_WINDOW';
       await visit.page.locator(`#setting-${key}`).fill('not a duration');
       await visit.page.getByRole('button', { name: saveSettingLabel(key), exact: true }).click();
@@ -6105,7 +6116,7 @@ const CAPTURE_STATES: CaptureState[] = [
         })
       );
       await visit.page.goto(new URL('server-settings', endpoints.base).href);
-      await visit.page.getByRole('heading', { level: 1, name: TITLES.serverSettings, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+      await settledAdminPage(visit.page, TITLES.serverSettings);
       const key = 'DUBPLATE_REAUTH_WINDOW';
       await visit.page.locator(`#setting-${key}`).fill('3h');
       await visit.page.getByRole('button', { name: saveSettingLabel(key), exact: true }).click();
