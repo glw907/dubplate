@@ -23,22 +23,19 @@ type Proposal struct {
 // public entry point.
 //
 // It issues one release lookup per item-consensus album id, scores what
-// comes back, and returns WITHOUT searching when that match is strong
+// comes back, and returns without searching when that match is strong
 // and tun.Timid is false. Otherwise it searches, fans out over the
 // returned ids in the search response's order, and returns every
-// admitted candidate sorted by distance. The interleaving is
-// load-bearing rather than incidental: the request set is exactly what
-// internal/harness/conform's tier 1 grades, so a "fetch everything, then
-// score" rearrangement would issue requests beets never issued.
-//
-// evalDate is a parameter and never a clock read.
+// admitted candidate sorted by distance. Requests are issued in beets'
+// order: lookups first, then the search, then one lookup per returned
+// id.
 //
 // When nothing was admitted, the Proposal has no candidates and
 // recommends [matcher.RecNone]. A lookup that 404s drops that candidate
-// silently, reproducing album_for_id's return
-// None (beetsplug/musicbrainz.py:777-781). Every other client error is
+// silently, reproducing album_for_id's return None
+// (beetsplug/musicbrainz.py:777-781). Every other client error is
 // returned wrapped.
-func Album(ctx context.Context, src *musicbrainz.Client, items []matcher.ItemFields,
+func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.ItemFields,
 	tun matcher.Tunables, compat matcher.Compat, evalDate time.Time) (*Proposal, error) {
 	tun = compat.Apply(tun)
 	if err := tun.Validate(); err != nil {
@@ -47,12 +44,24 @@ func Album(ctx context.Context, src *musicbrainz.Client, items []matcher.ItemFie
 
 	likelies, consensus := matcher.MostCommonTags(items)
 	cands := matcher.NewCandidates()
+	add := func(mbid string) error {
+		info, err := client.AlbumForID(ctx, mbid, tun)
+		if err != nil {
+			if errors.Is(err, musicbrainz.ErrNotFound) {
+				return nil
+			}
+			return fmt.Errorf("tag: looking up %s: %w", mbid, err)
+		}
+		if _, err := cands.Add(tun, items, info, evalDate); err != nil {
+			return fmt.Errorf("tag: %w", err)
+		}
+		return nil
+	}
 
 	// match_by_id (match.py:252-266): fires only on a unanimous
-	// mb_albumid consensus, and beets logs neither early branch
-	// because internal/engine has no logger.
+	// mb_albumid consensus.
 	if likelies.MBAlbumID != "" && consensus.MBAlbumID {
-		if err := lookupAndAdd(ctx, src, cands, tun, items, likelies.MBAlbumID, evalDate); err != nil {
+		if err := add(likelies.MBAlbumID); err != nil {
 			return nil, err
 		}
 
@@ -67,17 +76,13 @@ func Album(ctx context.Context, src *musicbrainz.Client, items []matcher.ItemFie
 		}
 	}
 
-	// The search (match.py:451-463): vaLikely is computed inside
-	// AlbumSearchFor and stays unexported there, because no
-	// caller outside internal/engine/musicbrainz needs the
-	// no-consensus branch it feeds.
-	search := musicbrainz.AlbumSearchFor(items, tun)
-	ids, err := src.SearchReleases(ctx, search)
+	// The search (match.py:451-463).
+	ids, err := client.SearchReleases(ctx, musicbrainz.AlbumSearchFor(items, tun))
 	if err != nil {
 		return nil, fmt.Errorf("tag: searching: %w", err)
 	}
 	for _, id := range ids {
-		if err := lookupAndAdd(ctx, src, cands, tun, items, id, evalDate); err != nil {
+		if err := add(id); err != nil {
 			return nil, err
 		}
 	}
@@ -90,24 +95,4 @@ func Album(ctx context.Context, src *musicbrainz.Client, items []matcher.ItemFie
 func propose(tun matcher.Tunables, cands []matcher.Candidate) *Proposal {
 	rec := matcher.Recommend(tun, cands)
 	return &Proposal{Candidates: cands, Recommendation: rec, Action: matcher.ActionFor(tun, rec)}
-}
-
-// lookupAndAdd fetches one release by MusicBrainz id and admits it into
-// cands. A 404 drops the candidate silently, reproducing
-// album_for_id's return None (beetsplug/musicbrainz.py:777-781); every
-// other client error, an exhausted retry schedule included, is returned
-// wrapped.
-func lookupAndAdd(ctx context.Context, src *musicbrainz.Client, cands *matcher.Candidates,
-	tun matcher.Tunables, items []matcher.ItemFields, mbid string, evalDate time.Time) error {
-	info, err := src.AlbumForID(ctx, mbid, tun)
-	if err != nil {
-		if errors.Is(err, musicbrainz.ErrNotFound) {
-			return nil
-		}
-		return fmt.Errorf("tag: looking up %s: %w", mbid, err)
-	}
-	if _, err := cands.Add(tun, items, info, evalDate); err != nil {
-		return fmt.Errorf("tag: %w", err)
-	}
-	return nil
 }
