@@ -391,6 +391,16 @@ Done when the common items hold (checklist count 168) with item 10. Risk: `ordin
 `standards:diff-reviewer`. Minutes: 390 (work 260, gates 56, CI 46, review 28). Time clause: 780
 minutes. Model: Opus at medium. Parent: `harness-shape`.
 
+Name: harness-corpus
+Tier: show
+Files: `internal/harness/**`, `cmd/harness/**`, `internal/engine/**`, `docs/specs/2026-11-23-architecture-cleanup/harness-corpus.md`
+
+The task is Show, as Geoff approved on 2026-11-29: its files stay clear of the repo's Ask-only globs
+(`claude-show-merge --ask-only glw907/dubplate`), so `claude-show-merge` merges it with no word from
+him once every check passes. A change outside the `Files:` globs, or a `## For Geoff` heading in the
+body, makes the merge an ask. The other nine tasks stay Ask: each touches `internal/store`,
+`internal/serve`, `scripts/`, `Makefile`, `.claude/`, or the auth-data web routes.
+
 ## Task 10: `harness-subsonic`
 
 The task fixes every package finding, pattern site, and ruling for the subsonic side: fixture, grade,
