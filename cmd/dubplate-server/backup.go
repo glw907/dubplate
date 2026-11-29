@@ -116,7 +116,7 @@ func logSettingsEvaluation(logger *slog.Logger, ev settings.Evaluation) {
 		switch {
 		case o.Err != nil:
 			logger.Warn("setting refused; serve will not start until it is resolved", "key", o.Key, "reason", o.Err)
-		case o.Change != settings.Unchanged:
+		case o.Change != settings.ChangeNone:
 			logger.Warn("setting disagrees with the environment; serve applies it at its next start", "key", o.Key, "outcome", o.Report)
 		}
 	}

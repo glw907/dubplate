@@ -276,7 +276,7 @@ func TestEvaluate_WritesNothing(t *testing.T) {
 	for _, o := range ev.Outcomes {
 		got[o.Key] = o.Change
 	}
-	if got[keyKeep] != Remove || got[keyRetention] != Seed {
+	if got[keyKeep] != ChangeRemove || got[keyRetention] != ChangeSeed {
 		t.Errorf("changes = %v, want %s remove and %s seed", got, keyKeep, keyRetention)
 	}
 	if after := readSettings(t, h); !slices.Equal(after, before) {
@@ -299,7 +299,7 @@ func TestEvaluate_ShowsSensitiveValues(t *testing.T) {
 	reg.AddSetting(s)
 
 	ev := evaluate(reg, []string{keyKeep + "=731"}, []Row{{Key: keyKeep, Value: "529", Source: "env_seed", SeedValue: "529"}})
-	if len(ev.Outcomes) != 1 || ev.Outcomes[0].Change != Reseed {
+	if len(ev.Outcomes) != 1 || ev.Outcomes[0].Change != ChangeReseed {
 		t.Fatalf("outcomes = %+v, want one reseed", ev.Outcomes)
 	}
 	if r := ev.Outcomes[0].Report; !strings.Contains(r, `"731"`) || !strings.Contains(r, `"529"`) {

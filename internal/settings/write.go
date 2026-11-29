@@ -53,8 +53,8 @@ type Result struct {
 	Sensitive bool
 }
 
-// A change is the one row edit a write decides on.
-type change struct {
+// An edit is the one row change a write decides on.
+type edit struct {
 	kind string
 	old  *Row // the stored row, or nil
 	next *Row // the row after, or nil to delete it
@@ -87,7 +87,7 @@ func Set(ctx context.Context, h *store.Handle, reg *config.Registry, environ []s
 		return Result{}, fmt.Errorf("%w: %w", ErrInvalidValue, err)
 	}
 	res := Result{Source: SourceAdmin, Value: value}
-	err = write(ctx, h, reg, environ, by, guard, key, now, func(stored *Row) (*change, error) {
+	err = write(ctx, h, reg, environ, by, guard, key, now, func(stored *Row) (*edit, error) {
 		if envValue, set := config.Lookup(environ, key); set {
 			if !equal(s.Kind, envValue, value) {
 				return nil, fmt.Errorf("%w: %s", ErrEnvironmentSets, key)
@@ -100,7 +100,7 @@ func Set(ctx context.Context, h *store.Handle, reg *config.Registry, environ []s
 			seed, previous = stored.SeedValue, stored.Value
 		}
 		res.Written, res.Previous = true, previous
-		return &change{"set", stored, &Row{Key: key, Value: value, Source: SourceAdmin, SeedValue: seed}}, nil
+		return &edit{"set", stored, &Row{Key: key, Value: value, Source: SourceAdmin, SeedValue: seed}}, nil
 	})
 	if err != nil {
 		return Result{}, err
@@ -126,7 +126,7 @@ func Reset(ctx context.Context, h *store.Handle, reg *config.Registry, environ [
 		return Result{}, err
 	}
 	res := Result{Source: SourceDefault, Value: s.Default}
-	err = write(ctx, h, reg, environ, by, guard, key, now, func(stored *Row) (*change, error) {
+	err = write(ctx, h, reg, environ, by, guard, key, now, func(stored *Row) (*edit, error) {
 		switch {
 		case stored == nil:
 			return nil, nil
@@ -140,7 +140,7 @@ func Reset(ctx context.Context, h *store.Handle, reg *config.Registry, environ [
 			return nil, fmt.Errorf("%w: %s", ErrEnvironmentSets, key)
 		}
 		res.Written, res.Previous = true, stored.Value
-		return &change{"reset", stored, nil}, nil
+		return &edit{"reset", stored, nil}, nil
 	})
 	if err != nil {
 		return Result{}, err
@@ -169,7 +169,7 @@ func describe(res Result, s config.Setting) Result {
 // before-and-after evaluation, then the row edit, its audit row, and
 // the generation bump. decide returns nil for a write that changes
 // nothing.
-func write(ctx context.Context, h *store.Handle, reg *config.Registry, environ []string, by identity.Actor, guard Guard, key string, now time.Time, decide func(stored *Row) (*change, error)) error {
+func write(ctx context.Context, h *store.Handle, reg *config.Registry, environ []string, by identity.Actor, guard Guard, key string, now time.Time, decide func(stored *Row) (*edit, error)) error {
 	return h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if guard != nil {
 			if err := guard(ctx, tx); err != nil {
@@ -224,7 +224,7 @@ func refuseNewRefusals(reg *config.Registry, environ []string, rows []Row, key s
 
 // commit writes c's row edit, its audit row, and the generation bump
 // through tx.
-func commit(ctx context.Context, tx *store.Tx, by identity.Actor, key string, now time.Time, c *change) error {
+func commit(ctx context.Context, tx *store.Tx, by identity.Actor, key string, now time.Time, c *edit) error {
 	at := now.UnixMicro()
 	// oldValue and newValue stay nil, stored as NULL, for a set over no
 	// row and a reset to none.

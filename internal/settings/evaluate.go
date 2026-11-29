@@ -56,27 +56,27 @@ type Row struct {
 type Change int
 
 const (
-	// Unchanged leaves the row, or its absence, as it is.
-	Unchanged Change = iota
-	// Seed writes a row for a key the store held none for.
-	Seed
-	// Reseed replaces an environment-seeded row's value.
-	Reseed
-	// Remove deletes an environment-seeded row, returning the key to
+	// ChangeNone leaves the row, or its absence, as it is.
+	ChangeNone Change = iota
+	// ChangeSeed writes a row for a key the store held none for.
+	ChangeSeed
+	// ChangeReseed replaces an environment-seeded row's value.
+	ChangeReseed
+	// ChangeRemove deletes an environment-seeded row, returning the key to
 	// the registry default.
-	Remove
+	ChangeRemove
 )
 
 // String returns c's name as a settings audit row's kind records it.
 func (c Change) String() string {
 	switch c {
-	case Unchanged:
+	case ChangeNone:
 		return "unchanged"
-	case Seed:
+	case ChangeSeed:
 		return "seed"
-	case Reseed:
+	case ChangeReseed:
 		return "reseed"
-	case Remove:
+	case ChangeRemove:
 		return "remove"
 	default:
 		return fmt.Sprintf("Change(%d)", int(c))
@@ -291,17 +291,17 @@ func outcome(s config.Setting, environ []string, stored *Row) Outcome {
 		o.Value = s.Default
 		o.Report = fmt.Sprintf("no stored value; the default %s is in force", strconv.Quote(s.Default))
 	case stored == nil:
-		o.Value, o.Change = o.Env, Seed
+		o.Value, o.Change = o.Env, ChangeSeed
 		o.Report = fmt.Sprintf("seeds %s from the environment", strconv.Quote(o.Env))
 	case stored.Source == SourceEnvSeed && !o.EnvSet:
-		o.Value, o.Change = s.Default, Remove
+		o.Value, o.Change = s.Default, ChangeRemove
 		o.Report = fmt.Sprintf("the environment no longer sets it; returns from %s to the default %s",
 			strconv.Quote(stored.Value), strconv.Quote(s.Default))
 	case stored.Source == SourceEnvSeed && equal(s.Kind, o.Env, stored.Value):
 		o.Value = stored.Value
 		o.Report = fmt.Sprintf("seeded value %s is in force and the environment agrees", strconv.Quote(stored.Value))
 	case stored.Source == SourceEnvSeed:
-		o.Value, o.Change = o.Env, Reseed
+		o.Value, o.Change = o.Env, ChangeReseed
 		o.Report = fmt.Sprintf("re-seeds from %s to %s from the environment", strconv.Quote(stored.Value), strconv.Quote(o.Env))
 	case o.EnvSet && !equal(s.Kind, o.Env, stored.Value):
 		errs = append(errs, fmt.Errorf("%s: the environment seeds %s but an administrator set %s; unset %s, or set it to %s, or clear the administrator's value by running dubplate-server settings reset %s",
@@ -315,7 +315,7 @@ func outcome(s config.Setting, environ []string, stored *Row) Outcome {
 	// unchanged, as it always leaves an administrator's, so its bounds
 	// apply. The environment's value was validated above and the
 	// default at registration.
-	if stored != nil && o.Change == Unchanged {
+	if stored != nil && o.Change == ChangeNone {
 		if err := s.Validate(stored.Value); err != nil {
 			errs = append(errs, resetHint(fmt.Errorf("stored %s value refused: %w", stored.Source, err), s.Key, stored))
 		}
@@ -349,7 +349,7 @@ func (u unparseable) Unwrap() error { return u.err }
 
 // refuse returns o refused for err.
 func (o Outcome) refuse(err error) Outcome {
-	o.Value, o.Change, o.Err = "", Unchanged, err
+	o.Value, o.Change, o.Err = "", ChangeNone, err
 	o.Report = "refused: " + err.Error()
 	return o
 }

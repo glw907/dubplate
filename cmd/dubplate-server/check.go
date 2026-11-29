@@ -74,7 +74,7 @@ func newCheckCmd(environ []string, reg *config.Registry) *cobra.Command {
 func printSettingsRows(w io.Writer, environ []string, reg *config.Registry, facts settings.Facts) (failed bool, err error) {
 	ev := settings.EvaluateFacts(reg, environ, facts)
 	for _, o := range ev.Outcomes {
-		if o.Err == nil && o.Change == settings.Unchanged {
+		if o.Err == nil && o.Change == settings.ChangeNone {
 			continue
 		}
 		if o.Err != nil {

@@ -58,7 +58,7 @@ func TestEvaluateFacts_TableAbsent(t *testing.T) {
 			name:       "an in-bounds environment value: seeds",
 			env:        []string{keyKeep + "=20"},
 			wantValue:  "20",
-			wantChange: Seed,
+			wantChange: ChangeSeed,
 		},
 		{
 			name:    "an environment value above the ceiling: refused naming the key and the bound",

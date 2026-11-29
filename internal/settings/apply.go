@@ -48,7 +48,7 @@ func Apply(ctx context.Context, h *store.Handle, reg *config.Registry, environ [
 	}
 
 	for _, o := range ev.Outcomes {
-		if o.Change != Unchanged {
+		if o.Change != ChangeNone {
 			log.Info("setting "+o.Change.String(), "key", o.Key, "outcome", o.Report)
 		}
 	}
@@ -67,17 +67,17 @@ func writeChanges(ctx context.Context, tx *store.Tx, outcomes []Outcome, now tim
 		var oldValue, newValue any
 		var err error
 		switch o.Change {
-		case Unchanged:
+		case ChangeNone:
 			continue
-		case Seed:
+		case ChangeSeed:
 			newValue = o.Env
 			_, err = tx.Exec(ctx, `INSERT INTO settings (key, value, source, seed_value, actor, updated_at)
 				VALUES (?, ?, ?, ?, 'system', ?)`, o.Key, o.Env, SourceEnvSeed, o.Env, at)
-		case Reseed:
+		case ChangeReseed:
 			oldValue, newValue = o.Stored.Value, o.Env
 			_, err = tx.Exec(ctx, `UPDATE settings SET value = ?, seed_value = ?, actor = 'system', updated_at = ?
 				WHERE key = ? AND source = ?`, o.Env, o.Env, at, o.Key, SourceEnvSeed)
-		case Remove:
+		case ChangeRemove:
 			oldValue = o.Stored.Value
 			_, err = tx.Exec(ctx, `DELETE FROM settings WHERE key = ? AND source = ?`, o.Key, SourceEnvSeed)
 		}
