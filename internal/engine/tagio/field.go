@@ -118,7 +118,7 @@ func date(year, month, day func(*TagSet) **int) codec {
 			if y == nil {
 				return nil, false
 			}
-			return dateComments(styles, *y, valueOr(*month(ts)), valueOr(*day(ts))), true
+			return dateComments(styles, *y, orZero(*month(ts)), orZero(*day(ts))), true
 		},
 	}
 }

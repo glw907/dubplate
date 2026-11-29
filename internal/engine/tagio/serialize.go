@@ -134,7 +134,7 @@ func dateComments(styles []style, y, m, d int) []Comment {
 	return out
 }
 
-func valueOr(v *int) int {
+func orZero(v *int) int {
 	if v == nil {
 		return 0
 	}
