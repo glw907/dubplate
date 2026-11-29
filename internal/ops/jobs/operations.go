@@ -125,8 +125,8 @@ func (r *Runner) CancelOwn(jobID id.ID) bool {
 // ctx was canceled, so a caller who gave up sees that code rather than
 // whatever the aborted store call returned; a deadline that ran out
 // stays the error it is. The code's Reason is empty because the aborted
-// call's text may name a path; that text stays in the chain, for logs
-// only.
+// call's text may name a path. That text stays in the message, for logs
+// only, and out of the chain, so no second code matches.
 func wrapCanceled(ctx context.Context, err error) error {
 	if err == nil || ctx.Err() != context.Canceled {
 		return err
