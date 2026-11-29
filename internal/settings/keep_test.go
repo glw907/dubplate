@@ -25,7 +25,7 @@ func TestLocalSnapshotKeep(t *testing.T) {
 	retention := "DUBPLATE_JOB_RETENTION"
 
 	facts := func(rows ...settings.Row) settings.Facts { return settings.Facts{Rows: rows} }
-	row := func(key, value, source string) settings.Row {
+	row := func(key, value string, source settings.Source) settings.Row {
 		return settings.Row{Key: key, Value: value, Source: source, SeedValue: value}
 	}
 	current := store.Report{State: store.StateCurrent, Facts: &store.Facts{}}

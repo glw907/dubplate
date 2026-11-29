@@ -14,11 +14,21 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// The two values a settings row's source column holds. A key whose
-// value is the registry default has no row, so no source names it.
+// A Source names where a setting's value comes from.
+type Source string
+
+// The sources a settings row or a [Result] names. A row's source column
+// holds only [SourceAdmin] or [SourceEnvSeed]: a key whose value is the
+// registry default has no row.
 const (
-	sourceEnvSeed = "env_seed"
-	sourceAdmin   = "admin"
+	// SourceAdmin is a value an administrator set.
+	SourceAdmin Source = "admin"
+	// SourceEnvSeed is a value the seed rule wrote from the environment.
+	SourceEnvSeed Source = "env_seed"
+	// SourceEnvironment is the serving environment's own value.
+	SourceEnvironment Source = "environment"
+	// SourceDefault is the registry default, no row being stored.
+	SourceDefault Source = "default"
 )
 
 // selectRows reads every settings row, in key order so an evaluation's
@@ -30,9 +40,9 @@ const selectRows = `SELECT key, value, source, seed_value, actor, updated_at
 type Row struct {
 	Key   string
 	Value string
-	// Source is "env_seed" for a value the environment seeded and
-	// "admin" for one an administrator set.
-	Source string
+	// Source is SourceEnvSeed for a value the environment seeded and
+	// SourceAdmin for one an administrator set.
+	Source Source
 	// SeedValue is the environment seed the row's value came from or,
 	// on an admin row, replaced. It is empty when the row records
 	// none; an environment seed is never empty, since an empty
@@ -164,19 +174,21 @@ func scanRows(rs rowScanner) ([]Row, error) {
 	var rows []Row
 	for rs.Next() {
 		var (
-			r    Row
-			seed sql.NullString
-			at   int64
+			r      Row
+			source string
+			seed   sql.NullString
+			at     int64
 		)
-		if err := rs.Scan(&r.Key, &r.Value, &r.Source, &seed, &r.Actor, &at); err != nil {
+		if err := rs.Scan(&r.Key, &r.Value, &source, &seed, &r.Actor, &at); err != nil {
 			return nil, err
 		}
+		r.Source = Source(source)
 		// A store below 0007 still spells the seeded source env-seed,
 		// which the current settings CHECK refuses, so only an older
 		// store's inspection can read it. Its rows read as the
 		// migration will leave them.
 		if r.Source == "env-seed" {
-			r.Source = sourceEnvSeed
+			r.Source = SourceEnvSeed
 		}
 		r.SeedValue = seed.String
 		r.UpdatedAt = time.UnixMicro(at).UTC()
@@ -266,7 +278,7 @@ func outcome(s config.Setting, environ []string, stored *Row) Outcome {
 		if _, err := parse(s.Kind, stored.Value); err != nil {
 			errs = append(errs, resetHint(fmt.Errorf("stored %s value refused: %w", stored.Source, unparseable{text: cmp.Or(s.Validate(stored.Value), err).Error(), err: err}), s.Key, stored))
 		}
-		if stored.Source != sourceEnvSeed && stored.Source != sourceAdmin {
+		if stored.Source != SourceEnvSeed && stored.Source != SourceAdmin {
 			errs = append(errs, fmt.Errorf("%s: stored row has unknown source %q", s.Key, stored.Source))
 		}
 	}
@@ -281,14 +293,14 @@ func outcome(s config.Setting, environ []string, stored *Row) Outcome {
 	case stored == nil:
 		o.Value, o.Change = o.Env, Seed
 		o.Report = fmt.Sprintf("seeds %s from the environment", strconv.Quote(o.Env))
-	case stored.Source == sourceEnvSeed && !o.EnvSet:
+	case stored.Source == SourceEnvSeed && !o.EnvSet:
 		o.Value, o.Change = s.Default, Remove
 		o.Report = fmt.Sprintf("the environment no longer sets it; returns from %s to the default %s",
 			strconv.Quote(stored.Value), strconv.Quote(s.Default))
-	case stored.Source == sourceEnvSeed && equal(s.Kind, o.Env, stored.Value):
+	case stored.Source == SourceEnvSeed && equal(s.Kind, o.Env, stored.Value):
 		o.Value = stored.Value
 		o.Report = fmt.Sprintf("seeded value %s is in force and the environment agrees", strconv.Quote(stored.Value))
-	case stored.Source == sourceEnvSeed:
+	case stored.Source == SourceEnvSeed:
 		o.Value, o.Change = o.Env, Reseed
 		o.Report = fmt.Sprintf("re-seeds from %s to %s from the environment", strconv.Quote(stored.Value), strconv.Quote(o.Env))
 	case o.EnvSet && !equal(s.Kind, o.Env, stored.Value):
@@ -319,7 +331,7 @@ func outcome(s config.Setting, environ []string, stored *Row) Outcome {
 // takes no hint: a reset leaves it in place, and the environment heals
 // it at the next seed.
 func resetHint(err error, key string, stored *Row) error {
-	if stored.Source != sourceAdmin {
+	if stored.Source != SourceAdmin {
 		return err
 	}
 	return fmt.Errorf("%w; clear the administrator's value with: dubplate-server settings reset %s", err, key)

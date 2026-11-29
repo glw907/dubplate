@@ -401,7 +401,7 @@ func TestAuthCorrelatedRules(t *testing.T) {
 		lifetime  = "DUBPLATE_SESSION_LIFETIME"
 		absCap    = "DUBPLATE_SESSION_ABSOLUTE_CAP"
 	)
-	row := func(key, value, source string) settings.Row {
+	row := func(key, value string, source settings.Source) settings.Row {
 		return settings.Row{Key: key, Value: value, Source: source, SeedValue: value}
 	}
 	tests := []struct {

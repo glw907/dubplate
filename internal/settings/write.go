@@ -27,18 +27,6 @@ var (
 	ErrEnvironmentSets = errors.New("the serving environment sets the key")
 )
 
-// The sources a [Result] names as in force.
-const (
-	// SourceAdmin is a value an administrator set.
-	SourceAdmin = sourceAdmin
-	// SourceEnvSeed is a value the seed rule wrote from the environment.
-	SourceEnvSeed = sourceEnvSeed
-	// SourceEnvironment is the serving environment's own value.
-	SourceEnvironment = "environment"
-	// SourceDefault is the registry default, no row being stored.
-	SourceDefault = "default"
-)
-
 // A Guard runs inside a write's transaction, before anything is read
 // or written, and refuses the write by returning an error. It lets the
 // caller re-check, in the write's own transaction, a fact the write
@@ -51,9 +39,8 @@ type Result struct {
 	// Written reports whether the store changed. A write that finds its
 	// answer already in force changes nothing and leaves it false.
 	Written bool
-	// Source is where the value in force now comes from: one of the
-	// Source constants.
-	Source string
+	// Source is where the value in force now comes from.
+	Source Source
 	// Value is the value in force now, in string form.
 	Value string
 	// Previous is the value that was in force before a write that
@@ -113,7 +100,7 @@ func Set(ctx context.Context, h *store.Handle, reg *config.Registry, environ []s
 			seed, previous = stored.SeedValue, stored.Value
 		}
 		res.Written, res.Previous = true, previous
-		return &change{"set", stored, &Row{Key: key, Value: value, Source: sourceAdmin, SeedValue: seed}}, nil
+		return &change{"set", stored, &Row{Key: key, Value: value, Source: SourceAdmin, SeedValue: seed}}, nil
 	})
 	if err != nil {
 		return Result{}, err
@@ -143,10 +130,10 @@ func Reset(ctx context.Context, h *store.Handle, reg *config.Registry, environ [
 		switch {
 		case stored == nil:
 			return nil, nil
-		case stored.Source == sourceEnvSeed:
+		case stored.Source == SourceEnvSeed:
 			res.Source, res.Value = SourceEnvSeed, stored.Value
 			return nil, nil
-		case stored.Source != sourceAdmin:
+		case stored.Source != SourceAdmin:
 			return nil, fmt.Errorf("%s: stored row has unknown source %q", key, stored.Source)
 		}
 		if _, set := config.Lookup(environ, key); set && by.Channel() != identity.ChannelCommandLine {
@@ -247,7 +234,7 @@ func commit(ctx context.Context, tx *store.Tx, by identity.Actor, key string, no
 	}
 	var err error
 	if c.next == nil {
-		_, err = tx.Exec(ctx, `DELETE FROM settings WHERE key = ? AND source = 'admin'`, key)
+		_, err = tx.Exec(ctx, `DELETE FROM settings WHERE key = ? AND source = ?`, key, SourceAdmin)
 	} else {
 		newValue = c.next.Value
 		var seed any
@@ -255,10 +242,10 @@ func commit(ctx context.Context, tx *store.Tx, by identity.Actor, key string, no
 			seed = c.next.SeedValue
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO settings (key, value, source, seed_value, actor, updated_at)
-			VALUES (?, ?, 'admin', ?, ?, ?)
+			VALUES (?, ?, ?, ?, ?, ?)
 			ON CONFLICT (key) DO UPDATE SET value = excluded.value, source = excluded.source,
 				seed_value = excluded.seed_value, actor = excluded.actor, updated_at = excluded.updated_at`,
-			key, c.next.Value, seed, by.String(), at)
+			key, c.next.Value, SourceAdmin, seed, by.String(), at)
 	}
 	if err != nil {
 		return fmt.Errorf("%s: write %s: %w", key, c.kind, err)

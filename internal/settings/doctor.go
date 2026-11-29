@@ -166,7 +166,7 @@ func defaultStatus(environ []string, s config.Setting, storeNote, envNote string
 // traits renders the parenthesized traits doctor prints after a
 // setting's value: the value's source, s's apply mode, and the word
 // sensitive when s is [config.Sensitive].
-func traits(s config.Setting, source string) string {
+func traits(s config.Setting, source Source) string {
 	if s.Sensitivity == config.Sensitive {
 		return fmt.Sprintf("(source %s, %s, sensitive)", source, s.Apply)
 	}
