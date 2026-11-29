@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -19,6 +20,21 @@ import (
 
 // dbSuffix ends the name of a store file kept outside db/.
 const dbSuffix = ".db"
+
+// preCreate makes an empty file at path at mode 0600, whatever the
+// process umask, and refuses without touching an existing file. It is
+// the only way a database or snapshot file comes to exist: no DSN can
+// create one.
+func preCreate(path string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("pre-create %s: %w", path, err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("pre-create %s: close: %w", path, err)
+	}
+	return nil
+}
 
 // preMigratePrefix and dbSuffix frame a pre-migration copy's name
 // around its version.
@@ -320,6 +336,47 @@ func parsePreMigrateName(name string) (int, bool) {
 		return 0, false
 	}
 	return v, true
+}
+
+// preRestorePrefix frames the name of a copy taken before a restore.
+const preRestorePrefix = "pre-restore-"
+
+// isCopy reports whether name is a pre-migration or pre-restore copy's.
+func isCopy(name string) bool {
+	_, migrated := parsePreMigrateName(name)
+	return migrated || strings.HasPrefix(name, preRestorePrefix) && strings.HasSuffix(name, dbSuffix)
+}
+
+// newestCopy returns the name of the most recently modified
+// pre-migration copy, pre-restore copy, or backup reference in dir, or
+// "" when dir holds none or does not exist.
+func newestCopy(dir string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", refusal(StateRefused, "read %s: %w", dir, err)
+	}
+	var (
+		newest string
+		at     time.Time
+	)
+	for _, e := range entries {
+		name := e.Name()
+		_, ref := parseBackupRefName(name)
+		if !e.Type().IsRegular() || !isCopy(name) && !ref {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			return "", refusal(StateRefused, "stat %s: %w", filepath.Join(dir, name), err)
+		}
+		if newest == "" || info.ModTime().After(at) {
+			newest, at = name, info.ModTime()
+		}
+	}
+	return newest, nil
 }
 
 // backupPrefix begins the name of a backup copy's stage in staging/

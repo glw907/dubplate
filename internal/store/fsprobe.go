@@ -80,18 +80,3 @@ func (l leaf) probeTarget() string {
 	}
 	return filepath.Dir(l.root)
 }
-
-// preCreate makes an empty file at path at mode 0600, whatever the
-// process umask, and refuses without touching an existing file. It is
-// the only way a database or snapshot file comes to exist: no DSN can
-// create one.
-func preCreate(path string) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return fmt.Errorf("pre-create %s: %w", path, err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("pre-create %s: close: %w", path, err)
-	}
-	return nil
-}
