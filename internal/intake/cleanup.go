@@ -126,13 +126,21 @@ func (in *Intake) uploadGoes(ctx context.Context, file id.ID) (goes, known bool,
 	if err != nil {
 		return false, false, fmt.Errorf("read upload %s: %w", file, err)
 	}
+	return !kept(st, unit, r, failed), true, nil
+}
+
+// kept reports whether staging keeps a file in role r of a submission in
+// st with verdict unit unit, where failed is true for a file a verdict
+// refused. It is the complement of clean's closed list, and every file
+// stagedSet selects is kept.
+func kept(st state, unit gate.Unit, r role, failed bool) bool {
 	switch {
 	case st.terminal():
-		return true, true, nil
+		return false
 	case r == roleArchive:
-		return st == stateMatching || st == stateAccepted, true, nil
+		return st != stateMatching && st != stateAccepted
 	}
-	return st == stateAccepted && unit == gate.UnitTrack && failed, true, nil
+	return !failed || st != stateAccepted || unit != gate.UnitTrack
 }
 
 // removeUpload removes upload name's data file and .info under its tus
@@ -178,18 +186,24 @@ func (in *Intake) cleanExtraction(ctx context.Context, sub id.ID) (int, error) {
 		}
 		return 1, nil
 	}
-	if st != stateAccepted || unit != gate.UnitTrack {
-		return 0, nil
+	type member struct {
+		id     id.ID
+		role   role
+		failed bool
 	}
-
-	failing, err := store.QueryAll(ctx, in.cfg.Store, scanID,
-		`SELECT id FROM submission_files WHERE submission_id = ? AND role != ? AND verdict IS NOT NULL`, sub, roleArchive)
+	members, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (member, error) {
+		var m member
+		return m, rows.Scan(&m.id, &m.role, &m.failed)
+	}, `SELECT id, role, verdict IS NOT NULL FROM submission_files WHERE submission_id = ? AND role != ?`, sub, roleArchive)
 	if err != nil {
-		return 0, fmt.Errorf("read failing members: %w", err)
+		return 0, fmt.Errorf("read members: %w", err)
 	}
 	removed := 0
-	for _, member := range failing {
-		err := in.root.Remove(path.Join(extractDir(sub), member.String()))
+	for _, m := range members {
+		if kept(st, unit, m.role, m.failed) {
+			continue
+		}
+		err := in.root.Remove(path.Join(extractDir(sub), m.id.String()))
 		switch {
 		case err == nil:
 			removed++
