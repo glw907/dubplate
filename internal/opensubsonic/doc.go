@@ -9,5 +9,6 @@
 //
 // This directory is the root of the protocol layer. Nothing under it imports a
 // dubplate package outside it, so the layer can be published as its own
-// module; an import-graph test in this package holds that boundary.
+// module; the opensubsonic row of TestLayering in internal/archtest holds
+// that boundary.
 package opensubsonic

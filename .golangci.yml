@@ -19,7 +19,36 @@ linters:
     - dupl
     - gocognit
     - forbidigo
+    - depguard
   settings:
+    depguard:
+      # These rules hold each file's direct imports. A rule over a
+      # dependency closure, or one that reads the syntax tree, is a test
+      # in internal/archtest.
+      rules:
+        harness:
+          # The harness reads the corpus, drives beets, and grades the
+          # product. Nothing in the product imports it.
+          files:
+            - "**/internal/**/*.go"
+            - "!**/internal/harness/**"
+          deny:
+            - pkg: github.com/glw907/dubplate/internal/harness$
+              desc: only internal/harness and cmd/harness import the harness.
+            - pkg: github.com/glw907/dubplate/internal/harness/
+              desc: only internal/harness and cmd/harness import the harness.
+        ops:
+          # The operation vocabulary imports the standard library and
+          # three leaf packages: identity for the acting identity.Actor,
+          # reject for the reasons the submission operations carry, and
+          # id for the type every wire id carries.
+          files:
+            - "**/internal/ops/*.go"
+          allow:
+            - $gostd
+            - github.com/glw907/dubplate/internal/id$
+            - github.com/glw907/dubplate/internal/identity$
+            - github.com/glw907/dubplate/internal/reject$
     dupl:
       threshold: 150
     gocognit:

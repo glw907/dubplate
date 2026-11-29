@@ -1,0 +1,250 @@
+package archtest
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+const module = "github.com/glw907/dubplate/"
+
+// A layer is one rule over a dependency closure: the packages a `go list`
+// pattern names, and the paths that closure may not reach. An entry in
+// within or forbidden that ends in $ names one package. Any other entry
+// names a package and every package under it.
+type layer struct {
+	name string
+	// pattern is a `go list` pattern relative to the repository root.
+	pattern string
+	// withTests widens the closure to the pattern's test files.
+	withTests bool
+	// within, when set, is the only part of the module the closure may
+	// reach.
+	within string
+	// forbidden lists the paths the closure may not reach, inside the
+	// module or outside it.
+	forbidden []string
+}
+
+// layers is the module's layering. The server links none of the harness,
+// the OpenAPI library its checkers wrap, or tusd's Unix-only file locker
+// and its lock library. The OpenSubsonic protocol layer reaches nothing
+// in the module outside itself, tests included, so it can be published as
+// its own module. The web app sits below the admin gate in internal/auth,
+// which wraps its handlers from cmd/dubplate-server. The operation
+// vocabulary and its HTTP projection sit below auth and settings. The
+// settings reader sits below every package that reads its settings
+// through it.
+var layers = []layer{
+	{
+		name:    "server",
+		pattern: "./cmd/dubplate-server",
+		forbidden: []string{
+			module + "internal/harness",
+			"github.com/getkin",
+			"github.com/tus/tusd/v2/pkg/filelocker",
+			"github.com/tus/lockfile",
+		},
+	},
+	{
+		name:      "opensubsonic",
+		pattern:   "./internal/opensubsonic/...",
+		withTests: true,
+		within:    module + "internal/opensubsonic",
+	},
+	{
+		name:    "webapp",
+		pattern: "./internal/webapp",
+		forbidden: internal(
+			"auth$", "ops$", "settings$", "store$", "engine",
+		),
+	},
+	{name: "fsys", pattern: "./internal/fsys", within: module + "internal/fsys$"},
+	{name: "doctor", pattern: "./internal/doctor", within: module + "internal/doctor$"},
+	{name: "auth", pattern: "./internal/auth", forbidden: internal("serve$")},
+	{name: "member", pattern: "./internal/member", forbidden: internal("auth$", "serve$")},
+	{
+		name:    "settings",
+		pattern: "./internal/settings",
+		forbidden: internal(
+			"auth$", "serve$", "member$", "notify$", "ops", "intake", "backup",
+		),
+	},
+	{name: "ops", pattern: "./internal/ops", forbidden: internal("auth$", "settings$")},
+	{name: "opshttp", pattern: "./internal/ops/opshttp", forbidden: internal("auth$", "settings$")},
+	{name: "intake", pattern: "./internal/intake", forbidden: internal("auth$")},
+}
+
+// internal prefixes each entry with the module's internal path.
+func internal(entries ...string) []string {
+	out := make([]string, len(entries))
+	for i, e := range entries {
+		out[i] = module + "internal/" + e
+	}
+	return out
+}
+
+// listed returns the import paths in a `go list -deps` listing. Each line
+// is cut at its first space, which drops a test variant's bracketed
+// annotation, and a test main's .test suffix is dropped.
+func listed(listing string) []string {
+	var paths []string
+	for line := range strings.Lines(listing) {
+		path, _, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if path == "" {
+			continue
+		}
+		paths = append(paths, strings.TrimSuffix(path, ".test"))
+	}
+	return paths
+}
+
+// covers reports whether entry names path, as [layer] defines an entry.
+func covers(entry, path string) bool {
+	if pkg, exact := strings.CutSuffix(entry, "$"); exact {
+		return path == pkg
+	}
+	return path == entry || strings.HasPrefix(path, entry+"/")
+}
+
+// violations returns each path in paths that l forbids, once each, in
+// listing order.
+func (l layer) violations(paths []string) []string {
+	var bad []string
+	for _, p := range paths {
+		outside := l.within != "" && strings.HasPrefix(p, module) && !covers(l.within, p)
+		if (outside || slices.ContainsFunc(l.forbidden, func(f string) bool { return covers(f, p) })) &&
+			!slices.Contains(bad, p) {
+			bad = append(bad, p)
+		}
+	}
+	return bad
+}
+
+// root returns the import path of the package l's pattern is rooted at.
+func (l layer) root() string {
+	return module + strings.TrimSuffix(strings.TrimPrefix(l.pattern, "./"), "/...")
+}
+
+// TestLayering checks each row of [layers] against the dependency closure
+// `go list -deps` reports. Go's test cache cannot see that subprocess's
+// reads, so `make test` runs this test again with -count=1.
+func TestLayering(t *testing.T) {
+	for _, l := range layers {
+		t.Run(l.name, func(t *testing.T) {
+			t.Parallel()
+			args := []string{"-deps"}
+			if l.withTests {
+				args = append(args, "-test")
+			}
+			out, err := goList(t.Context(), repo, append(args, l.pattern)...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			paths := listed(out)
+			if !slices.Contains(paths, l.root()) {
+				t.Fatalf("go list -deps %s never names %s; the row proves nothing:\n%s", l.pattern, l.root(), out)
+			}
+			if bad := l.violations(paths); len(bad) > 0 {
+				t.Errorf("%s depends on paths its layer forbids:\n%s", l.pattern, strings.Join(bad, "\n"))
+			}
+		})
+	}
+}
+
+// TestLayerCheckFiresOnItsOwnListing proves [listed] and
+// [layer.violations] name what a rule forbids in a canned listing, and
+// pass what it allows.
+func TestLayerCheckFiresOnItsOwnListing(t *testing.T) {
+	server := layer{forbidden: []string{module + "internal/harness", "github.com/getkin"}}
+	protocol := layer{within: module + "internal/opensubsonic"}
+	leaf := layer{within: module + "internal/fsys$"}
+	exact := layer{forbidden: internal("auth$", "engine")}
+	tests := []struct {
+		name    string
+		layer   layer
+		listing []string
+		want    []string
+	}{
+		{
+			name:    "a forbidden tree and a third-party prefix",
+			layer:   server,
+			listing: []string{"net/http", module + "internal/harness/subsonic/grade", "github.com/getkin/kin-openapi/openapi3"},
+			want:    []string{module + "internal/harness/subsonic/grade", "github.com/getkin/kin-openapi/openapi3"},
+		},
+		{
+			name:    "the forbidden tree's root",
+			layer:   server,
+			listing: []string{module + "internal/harness"},
+			want:    []string{module + "internal/harness"},
+		},
+		{
+			name:    "a sibling with the forbidden name as a prefix",
+			layer:   server,
+			listing: []string{module + "internal/harnessx"},
+		},
+		{
+			name:    "a test variant line",
+			layer:   server,
+			listing: []string{module + "internal/harness/corpus/conform [" + module + "internal/harness/corpus/conform.test]"},
+			want:    []string{module + "internal/harness/corpus/conform"},
+		},
+		{
+			name:  "the layer and its test variants stay within",
+			layer: protocol,
+			listing: []string{
+				"net/http",
+				module + "internal/opensubsonic",
+				module + "internal/opensubsonic [" + module + "internal/opensubsonic.test]",
+				module + "internal/opensubsonic.test",
+			},
+		},
+		{
+			name:    "third party is outside the module",
+			layer:   protocol,
+			listing: []string{"golang.org/x/text/unicode/norm"},
+		},
+		{
+			name:    "a module path outside within",
+			layer:   protocol,
+			listing: []string{"net/http", module + "internal/atomicfile"},
+			want:    []string{module + "internal/atomicfile"},
+		},
+		{
+			name:    "a sibling with within's name as a prefix",
+			layer:   protocol,
+			listing: []string{module + "internal/opensubsonicx"},
+			want:    []string{module + "internal/opensubsonicx"},
+		},
+		{
+			name:    "a violation in a test variant line, named once",
+			layer:   protocol,
+			listing: []string{module + "internal/config [" + module + "internal/opensubsonic.test]", module + "internal/config"},
+			want:    []string{module + "internal/config"},
+		},
+		{
+			name:    "a leaf reaches no package under it",
+			layer:   leaf,
+			listing: []string{module + "internal/fsys", module + "internal/fsys/sub"},
+			want:    []string{module + "internal/fsys/sub"},
+		},
+		{
+			name:    "an exact entry passes the package's children",
+			layer:   exact,
+			listing: []string{module + "internal/auth", module + "internal/auth/sub", module + "internal/engine/tag"},
+			want:    []string{module + "internal/auth", module + "internal/engine/tag"},
+		},
+		{
+			name:  "empty",
+			layer: server,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			listing := strings.Join(tt.listing, "\n")
+			if got := tt.layer.violations(listed(listing)); !slices.Equal(got, tt.want) {
+				t.Errorf("violations = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

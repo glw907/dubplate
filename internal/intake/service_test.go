@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"reflect"
 	"slices"
 	"strings"
@@ -698,37 +697,5 @@ func TestServiceActionsFromEveryState(t *testing.T) {
 				assertStatesMatchEvents(t, h)
 			})
 		}
-	}
-}
-
-// TestLayering holds the admin-api-1 rule: the operation vocabulary and
-// its HTTP projection import neither the auth nor the settings package,
-// and intake imports no auth.
-func TestLayering(t *testing.T) {
-	const module = "github.com/glw907/dubplate/internal/"
-	tests := []struct {
-		pkg       string
-		forbidden []string
-	}{
-		{"../ops", []string{module + "auth", module + "settings"}},
-		{"../ops/opshttp", []string{module + "auth", module + "settings"}},
-		{".", []string{module + "auth"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.pkg, func(t *testing.T) {
-			out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", tt.pkg).Output()
-			if err != nil {
-				t.Fatalf("go list -deps %s: %v", tt.pkg, err)
-			}
-			deps := strings.Fields(string(out))
-			if !slices.Contains(deps, module+"ops") && tt.pkg != "../ops" {
-				t.Fatalf("go list -deps %s listed no internal/ops dependency: %v", tt.pkg, deps)
-			}
-			for _, dep := range deps {
-				if slices.Contains(tt.forbidden, dep) {
-					t.Errorf("%s depends on %s", tt.pkg, dep)
-				}
-			}
-		})
 	}
 }

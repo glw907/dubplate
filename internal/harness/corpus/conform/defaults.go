@@ -86,8 +86,8 @@ func gradeTunables(profile string, translit func(rune) (string, bool)) (matcher.
 // transliteration table from. This is the one place the corpus's own
 // pin is read back against it, because reading the corpus from the
 // harness is the direction the architectural invariant permits (see
-// arch_test.go), and reading it from the engine would trip that same
-// check.
+// the depguard harness rule in .golangci.yml), and reading it from the
+// engine would trip that same rule.
 func CheckUnidecodeVersion(manifest cassette.Manifest) error {
 	if manifest.Unidecode != unidecode.Version {
 		return fmt.Errorf("unidecode version: manifest pins %q, binary pins %q", manifest.Unidecode, unidecode.Version)

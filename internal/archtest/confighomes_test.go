@@ -1,4 +1,4 @@
-package settings_test
+package archtest
 
 import (
 	"go/ast"
@@ -47,7 +47,8 @@ var readerNames = []string{"Reader", "ReadError"}
 func TestConfigurationStaysInConfigFiles(t *testing.T) {
 	for _, pkg := range configHolders {
 		t.Run(pkg, func(t *testing.T) {
-			files, err := filepath.Glob(filepath.Join("..", filepath.FromSlash(pkg), "*.go"))
+			dir := filepath.Join(repo, "internal", filepath.FromSlash(pkg))
+			files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 			if err != nil {
 				t.Fatalf("glob %s: %v", pkg, err)
 			}
@@ -84,7 +85,7 @@ func TestConfigurationStaysInConfigFiles(t *testing.T) {
 				}
 			}
 			if !configReads {
-				if _, err := os.Stat(filepath.Join("..", filepath.FromSlash(pkg))); err != nil {
+				if _, err := os.Stat(dir); err != nil {
 					t.Fatalf("package %s: %v", pkg, err)
 				}
 				t.Errorf("package %s has no config.go importing internal/config", pkg)

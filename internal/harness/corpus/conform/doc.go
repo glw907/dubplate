@@ -7,8 +7,8 @@
 // what it does here is read a harness artifact (a corpus table) and
 // drive engine primitives to grade them against it. That is the
 // harness -> engine direction the pass's first architectural invariant
-// requires: internal/engine never imports internal/harness (see
-// TestEngineNeverImportsHarness in arch_test.go, and
+// requires: internal/engine never imports internal/harness (see the
+// depguard harness rule in .golangci.yml, and
 // internal/engine/matcher's own doc comment). Putting a conformance
 // runner inside the package it grades would invert that dependency for
 // a test-only convenience, and the runner would still need to import

@@ -35,9 +35,9 @@ const (
 
 // ledgerDocument is this test's own local decode of
 // corpus/analysis/file_tags.json's shape. It is declared here rather
-// than imported from internal/harness/corpus/analysis because
-// TestEngineNeverImportsHarness (internal/harness/conform/arch_test.go)
-// walks this package's test files too.
+// than imported from internal/harness/corpus/analysis because the
+// depguard harness rule in .golangci.yml reads this package's test
+// files too.
 type ledgerDocument struct {
 	WritableFields []string    `json:"writable_fields"`
 	Rows           []ledgerRow `json:"rows"`
@@ -284,9 +284,9 @@ func compareSubject(subject string, ledger, readBack map[string]any) ([]divergen
 
 // stagedRow is the conformance instrument's own local mirror of
 // analysis.AdjudicationEntry's applied-field shape, declared here
-// rather than imported: TestEngineNeverImportsHarness
-// (internal/harness/conform/arch_test.go:141) walks this package's
-// test files too, so an import of internal/harness/corpus/analysis from this
+// rather than imported: the depguard harness rule in .golangci.yml
+// reads this package's test files too, so an import of
+// internal/harness/corpus/analysis from this
 // file turns the gate red. It carries only the fields an applied-field
 // row ever needs; disposition and adjudicator are two literals spelled
 // out directly, "pending-adjudication" and "agent", the same
