@@ -320,23 +320,16 @@ func TestDoctorCmd_LineCountFollowsRegistry(t *testing.T) {
 	}
 
 	// Reserved: one line per class, regardless of how many keys the
-	// class carries.
-	reg.AddReservedClass(config.ReservedClass{
-		Name: "scratch reserved",
-		Keys: []string{
-			"DUBPLATE_TEST_SCRATCH_RESERVED_A",
-			"DUBPLATE_TEST_SCRATCH_RESERVED_B",
-			"DUBPLATE_TEST_SCRATCH_RESERVED_C",
-		},
-	})
-	lines = doctorLines(t, reg)
-	reservedCount++
-	wantTotal++
-	if len(lines) != wantTotal {
-		t.Fatalf("adding one reserved class of three keys: doctor printed %d lines, want %d (one line per class, not per key)", len(lines), wantTotal)
+	// class carries. Only config.NewRegistry declares reserved classes,
+	// so its three, which carry six keys between them, print three lines.
+	wantReserved := []string{"pipeline", "monitoring", "decision and review queues"}
+	if reservedCount != len(wantReserved) {
+		t.Fatalf("fresh registry carries %d reserved classes, want %d", reservedCount, len(wantReserved))
 	}
-	if got, wantPrefix := lines[ownedCount+reservedCount-1], "scratch reserved"; !strings.HasPrefix(got, wantPrefix) {
-		t.Errorf("reserved block's last line = %q, want it to start with %q (own family's block)", got, wantPrefix)
+	for i, wantPrefix := range wantReserved {
+		if got := lines[ownedCount+i]; !strings.HasPrefix(got, wantPrefix) {
+			t.Errorf("reserved block line %d = %q, want it to start with %q (one line per class)", i, got, wantPrefix)
+		}
 	}
 
 	// Integration: one line per class.

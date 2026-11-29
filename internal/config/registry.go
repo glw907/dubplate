@@ -63,7 +63,7 @@ func NewRegistry() *Registry {
 		r.AddWallRow(row)
 	}
 	for _, class := range reservedClasses {
-		r.AddReservedClass(class)
+		r.addReservedClass(class)
 	}
 	for name, reason := range supersededKeys {
 		r.AddSuperseded(name, reason)
@@ -214,10 +214,10 @@ func (r *Registry) EnvKeys() iter.Seq[KeyDecl] {
 	}
 }
 
-// AddReservedClass registers class's keys as reserved. A key already
+// addReservedClass registers class's keys as reserved. A key already
 // declared, as reserved or in another family, panics naming both
 // families.
-func (r *Registry) AddReservedClass(class ReservedClass) {
+func (r *Registry) addReservedClass(class ReservedClass) {
 	for _, key := range class.Keys {
 		requirePrefix(familyReserved, key)
 	}

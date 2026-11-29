@@ -289,7 +289,7 @@ func dropKey(environ []string, name string) []string {
 func classificationRegistry() *Registry {
 	reg := NewRegistry()
 	reg.AddWallRow(KeyDecl{Key: "DUBPLATE_CLASSIFY_OWNED", Description: testDescription, Sensitivity: NotSensitive})
-	reg.AddReservedClass(ReservedClass{
+	reg.addReservedClass(ReservedClass{
 		Name: "classification fixture",
 		Keys: []string{"DUBPLATE_CLASSIFY_RESERVED"},
 	})
