@@ -291,7 +291,7 @@ func TestNoCommittedCaseHasTwoExtraItemsSharingASortKey(t *testing.T) {
 		checked++
 		seen := make(map[[3]string]bool, len(c.Expected.ExtraItems))
 		for _, idx := range c.Expected.ExtraItems {
-			it := matcher.ProjectItemFields(c.Input.Items[idx])
+			it := projectItemFields(c.Input.Items[idx])
 			k := [3]string{strconv.Itoa(it.Disc), strconv.Itoa(it.Track), it.Title}
 			if seen[k] {
 				t.Errorf("%s: two extra items share the sort key %v; beets' own record is no longer reproducible run to run", c.ID, k)

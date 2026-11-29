@@ -1,6 +1,10 @@
-package matcher
+package conform
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/glw907/dubplate/internal/engine/matcher"
+)
 
 // TestProjectItemFields_TypedDefaults proves the typed-default
 // projection: a field the raw bag omits reads beets' own type default
@@ -8,7 +12,7 @@ import "testing"
 // "absent" sentinel. The fixture is hand-authored here, not read from
 // any corpus case, and deliberately does not use data_source as its
 // omitted-string example, because beets' true default for that one
-// field is None (see [ItemFields]): year is used instead.
+// field is None (see [matcher.ItemFields]): year is used instead.
 //
 // A mutation that returns a sentinel for a missing field, for example
 // intField returning -1 instead of 0, or stringField returning "unset"
@@ -25,9 +29,9 @@ func TestProjectItemFields_TypedDefaults(t *testing.T) {
 		// ItemFields member are deliberately omitted.
 	}
 
-	got := ProjectItemFields(raw)
+	got := projectItemFields(raw)
 
-	want := ItemFields{
+	want := matcher.ItemFields{
 		Album:     "Ember Wharf",
 		DiscTotal: 2,
 		Length:    183.5,
@@ -36,7 +40,7 @@ func TestProjectItemFields_TypedDefaults(t *testing.T) {
 	}
 
 	if got != want {
-		t.Errorf("ProjectItemFields(%v) = %+v, want %+v", raw, got, want)
+		t.Errorf("projectItemFields(%v) = %+v, want %+v", raw, got, want)
 	}
 }
 
@@ -63,7 +67,7 @@ func TestProjectItemFields_AllNineteenFields(t *testing.T) {
 		"comp":          true,
 	}
 
-	want := ItemFields{
+	want := matcher.ItemFields{
 		Artist:        "Alpha",
 		Album:         "Beta",
 		AlbumArtist:   "Gamma",
@@ -85,8 +89,8 @@ func TestProjectItemFields_AllNineteenFields(t *testing.T) {
 		Comp:          true,
 	}
 
-	if got := ProjectItemFields(raw); got != want {
-		t.Errorf("ProjectItemFields(%v) = %+v, want %+v", raw, got, want)
+	if got := projectItemFields(raw); got != want {
+		t.Errorf("projectItemFields(%v) = %+v, want %+v", raw, got, want)
 	}
 }
 
@@ -95,15 +99,15 @@ func TestProjectItemFields_AllNineteenFields(t *testing.T) {
 // non-bool value, for example treating a truthy string as true, must
 // fail this test because want.Comp stays false).
 func TestProjectItemFields_CompRejectsWrongType(t *testing.T) {
-	got := ProjectItemFields(map[string]any{"comp": "yes"})
+	got := projectItemFields(map[string]any{"comp": "yes"})
 	if got.Comp {
-		t.Errorf("ProjectItemFields({comp: %q}).Comp = %v, want false", "yes", got.Comp)
+		t.Errorf("projectItemFields({comp: %q}).Comp = %v, want false", "yes", got.Comp)
 	}
 }
 
 func TestProjectItemFields_EmptyBagIsAllZeroValues(t *testing.T) {
-	got := ProjectItemFields(map[string]any{})
-	if got != (ItemFields{}) {
-		t.Errorf("ProjectItemFields(empty) = %+v, want the zero ItemFields", got)
+	got := projectItemFields(map[string]any{})
+	if got != (matcher.ItemFields{}) {
+		t.Errorf("projectItemFields(empty) = %+v, want the zero ItemFields", got)
 	}
 }

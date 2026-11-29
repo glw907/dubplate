@@ -741,7 +741,7 @@ func replayTrackDistance(row analysis.ComponentRow, translit func(rune) (string,
 		tun.DataSourcePenalties = metadataSourceSet(*args.DataSourceMismatchPenalty, multiple)
 	}
 
-	item := matcher.ProjectItemFields(args.Item)
+	item := projectItemFields(args.Item)
 	info, err := decodeTrackInfo(args.TrackInfo)
 	if err != nil {
 		return rowErr(row, fmt.Errorf("track_info: %w", err))

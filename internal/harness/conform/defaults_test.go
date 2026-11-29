@@ -147,9 +147,9 @@ func TestUnidecodeCheckCatchesStampMismatch(t *testing.T) {
 	}
 }
 
-// TestItemFieldsProjectionAgreesWithCorpus proves matcher.ProjectItemFields'
-// typed-default projection (contract 10) agrees with real corpus data,
-// not only with Task 1's own hand-authored fixture: it reads a
+// TestItemFieldsProjectionAgreesWithCorpus proves projectItemFields'
+// typed-default projection agrees with real corpus data, not only with
+// a hand-authored fixture: it reads a
 // committed case's first item, picks a field that item omits, and
 // asserts the projection reads that field as beets' typed default
 // rather than as an absent value.
@@ -168,7 +168,7 @@ func TestItemFieldsProjectionAgreesWithCorpus(t *testing.T) {
 		t.Fatalf("case %s: item[0] unexpectedly carries barcode; the fixture case or field needs to change", c.ID)
 	}
 
-	got := matcher.ProjectItemFields(item)
+	got := projectItemFields(item)
 	if got.Barcode != "" {
 		t.Errorf("case %s: item[0]: barcode is omitted and projected to %q, want the beets typed default \"\"", c.ID, got.Barcode)
 	}

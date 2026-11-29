@@ -298,7 +298,7 @@ func caseInputs(c *cassette.Case, translit func(rune) (string, bool)) (time.Time
 	}
 	items := make([]matcher.ItemFields, len(c.Input.Items))
 	for i, raw := range c.Input.Items {
-		items[i] = matcher.ProjectItemFields(raw)
+		items[i] = projectItemFields(raw)
 	}
 	return evalDate, tun, items, nil
 }
