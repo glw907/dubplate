@@ -57,8 +57,8 @@
 //  7. APNG discrimination is not reproduced. Pinned filetype tries APNG
 //     before PNG and tells them apart by walking the chunk table for an
 //     acTL chunk appearing before IDAT or IEND
-//     (filetype/types/image.py:51-88); this package matches PNG's own
-//     eight-byte signature and reports image/png for both.
+//     (filetype/types/image.py:51-88); this package matches the first
+//     four bytes of PNG's signature and reports image/png for both.
 //
 //  8. A CR2-prefixed blob is refused rather than sniffed. Pinned
 //     filetype's Tiff.match excludes CR at offset 8 from its own TIFF

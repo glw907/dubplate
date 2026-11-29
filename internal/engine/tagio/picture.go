@@ -23,9 +23,9 @@ const picturePayloadMin = 32
 // defines them. The block's three declared lengths, for the
 // media type, the description and the data, are framing rather than
 // values and this type carries none of them. A caller sets only Type
-// and Data: [Write] sniffs the media type from Data and zeroes the
-// geometry, so the remaining values are decoded for this package's
-// own reads.
+// and Data. [Write] sniffs the media type from Data and zeroes the
+// geometry, and it keeps the description of a Picture read back from
+// a file.
 type Picture struct {
 	// Type is the ID3v2 APIC enumeration index, 0 through 20, front
 	// cover at 3. An out-of-range value on read degrades to 0.

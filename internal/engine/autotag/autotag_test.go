@@ -2,6 +2,7 @@ package autotag
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -191,6 +192,12 @@ func TestAlbumFailsWhenAPseudoReleaseTargetIsMissing(t *testing.T) {
 	if err == nil {
 		t.Fatalf("Album = %d candidates, nil; want an error (issued %v)", len(p.Candidates), *paths)
 	}
+	if errors.Is(err, musicbrainz.ErrNotFound) {
+		t.Errorf("Album error %v satisfies errors.Is(err, musicbrainz.ErrNotFound); the 404 drop would swallow it", err)
+	}
+	if n := countSearches(*paths); n != 0 {
+		t.Errorf("issued %v (%d searches), want the album to fail before any search", *paths, n)
+	}
 }
 
 func TestAlbumSearchesWhenTheIDMatchIsNotStrong(t *testing.T) {
@@ -207,7 +214,7 @@ func TestAlbumSearchesWhenTheIDMatchIsNotStrong(t *testing.T) {
 		minCandidates int
 	}{
 		{"exactly medium", "medium-id", mediumIDItems(), 1},
-		{"below medium", "search-fallback", searchFallbackItems(), 2},
+		{"medium with two search hits", "search-fallback", searchFallbackItems(), 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -294,7 +301,7 @@ func TestAlbumDropsA404LookupAndPropagatesEverythingElse(t *testing.T) {
 		wantErr string
 	}{
 		{"404 drops the candidate", http.StatusNotFound, ""},
-		{"503 propagates", http.StatusServiceUnavailable, "musicbrainz unavailable"},
+		{"503 propagates", http.StatusServiceUnavailable, "musicbrainz: unavailable"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

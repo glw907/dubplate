@@ -26,16 +26,15 @@ const developmentVendorMarker = "development"
 //
 // pictures carries three states: nil leaves path's pictures untouched,
 // a non-nil empty slice strips every picture, and a non-empty slice
-// replaces the whole set in the order passed, each one laid out by
-// [encodePicture].
+// replaces the whole set in the order passed.
 //
 // A file Sniff does not recognize hands back Sniff's
 // [ErrUnsupportedContainer] unchanged. That refusal, a malformed
 // container, and a picture whose data matches no recognized image
 // format all come back before path is opened for writing, so a refusal
-// never half-writes a file. [planBlocks] and [writeBlocks] decide
-// which blocks survive and how the chain ends. The rewrite is atomic, so a crash or a concurrent reader never sees a
-// partial file, and mode is the file's mode afterwards.
+// never half-writes a file. The rewrite is atomic: a crash or a
+// concurrent reader never sees a partial file. mode is the file's mode
+// afterwards.
 func Write(path string, ts TagSet, pictures []Picture, mode os.FileMode) error {
 	c, err := parse(path, nil)
 	if err != nil {

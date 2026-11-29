@@ -334,6 +334,38 @@ func TestAlbumForIDFailsWhenThePseudoReleaseTargetIsMissing(t *testing.T) {
 	}
 }
 
+// TestAlbumForIDKeepsTheActualReleaseErrorChain proves that only a 404
+// on the actual-release lookup is masked: a cancelled context there
+// still satisfies errors.Is(err, context.Canceled).
+func TestAlbumForIDKeepsTheActualReleaseErrorChain(t *testing.T) {
+	pseudoBody := string(readClientTestdataFile("pseudo_release.json"))
+	const pseudoID = "44444444-4444-4444-4444-444444444444"
+	const actualID = "55555555-5555-5555-5555-555555555555"
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rt := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		switch {
+		case strings.Contains(req.URL.Path, pseudoID):
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(pseudoBody))}, nil
+		case strings.Contains(req.URL.Path, actualID):
+			cancel()
+			return nil, ctx.Err()
+		default:
+			return nil, errors.New("unexpected request path " + req.URL.Path)
+		}
+	})
+	c := newTestClient(t, rt)
+
+	_, err := c.AlbumForID(ctx, pseudoID, matcher.DefaultTunables())
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("AlbumForID() = %v, want an error wrapping context.Canceled", err)
+	}
+	if errors.Is(err, ErrNotFound) {
+		t.Errorf("AlbumForID() = %v, which satisfies errors.Is(err, ErrNotFound)", err)
+	}
+}
+
 // TestReleaseRetriesOnTransientStatus covers the retry schedule and the
 // User-Agent header on every attempt, without spending wall time.
 func TestReleaseRetriesOnTransientStatus(t *testing.T) {

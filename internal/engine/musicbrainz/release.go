@@ -10,7 +10,7 @@ import (
 // errMalformed reports a release or search body that does not decode,
 // or a release that fails validation, the checks that keep the rest of
 // this package from panicking on it.
-var errMalformed = errors.New("malformed musicbrainz response")
+var errMalformed = errors.New("malformed response")
 
 // Release is the subset of a WS/2 release the matcher's vocabulary is
 // translated from. The struct tags name the wire keys directly, which

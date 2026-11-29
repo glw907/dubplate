@@ -30,9 +30,8 @@ func (c Container) Tags() TagSet {
 // exists on disk at all. Truthy is Python's test on the string before
 // any cast, so TRACK=0 beside TRACKNUMBER=5 reads 0, and catalognum
 // reads back absent after an empty write because its trailing style
-// is read-only and rarely on disk. The absent case is not the empty
-// case: an absent key ends the read as a
-// nil member, while an empty value is a value a string field keeps.
+// is read-only and rarely on disk. An absent key reads as a nil
+// member, while an empty value is one a string field keeps.
 func readStyles(cs []comment, styles []style) (string, bool) {
 	var (
 		value   string
