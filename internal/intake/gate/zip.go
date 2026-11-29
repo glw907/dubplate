@@ -89,21 +89,8 @@ func WalkZIP(root *os.Root, name string, p Policy, separateTracks bool) (*ZIPWal
 
 func walkZIP(ra io.ReaderAt, size int64, p Policy, separateTracks bool) (*ZIPWalk, error) {
 	src := &recordedReaderAt{r: ra}
-	starts, records, err := directoryStarts(src, size)
-	if err != nil {
-		return nil, archiveFault(src, err)
-	}
-	if records > uint64(p.MaxFiles) {
-		return nil, &ZIPRefusal{Reason: reject.Of(reject.TooManyFiles)}
-	}
-	for _, start := range starts {
-		over := exceedsHeaders(src, size, start, p.MaxFiles)
-		if src.err != nil {
-			return nil, archiveFault(src, nil)
-		}
-		if over {
-			return nil, &ZIPRefusal{Reason: reject.Of(reject.TooManyFiles)}
-		}
+	if err := countDirectory(src, size, p.MaxFiles); err != nil {
+		return nil, err
 	}
 
 	// The names are checked below, so the GODEBUG that makes NewReader refuse
@@ -160,6 +147,29 @@ func walkZIP(ra io.ReaderAt, size int64, p Policy, separateTracks bool) (*ZIPWal
 	}
 	w.Total = int64(total)
 	return w, nil
+}
+
+// countDirectory refuses an archive whose central directory, by its end
+// records or by its headers, holds more than maxFiles entries, before
+// archive/zip allocates one entry per header.
+func countDirectory(src *recordedReaderAt, size int64, maxFiles int) error {
+	starts, records, err := directoryStarts(src, size)
+	if err != nil {
+		return archiveFault(src, err)
+	}
+	if records > uint64(maxFiles) {
+		return &ZIPRefusal{Reason: reject.Of(reject.TooManyFiles)}
+	}
+	for _, start := range starts {
+		over := exceedsHeaders(src, size, start, maxFiles)
+		if src.err != nil {
+			return archiveFault(src, nil)
+		}
+		if over {
+			return &ZIPRefusal{Reason: reject.Of(reject.TooManyFiles)}
+		}
+	}
+	return nil
 }
 
 // Extract writes the members into dir under root, member i as names[i]: a
