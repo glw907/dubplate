@@ -47,9 +47,8 @@ type Client struct {
 
 // Envelope holds the fields of the subsonic-response element a caller reads.
 type Envelope struct {
-	Status        string // "ok" or "failed"
 	ServerVersion string // OpenSubsonic servers report it; others leave it empty
-	Error         *Error // set exactly when Status is "failed"
+	Error         *Error // non-nil exactly when the envelope's status is "failed"
 }
 
 // Response is one server answer. Body is the verbatim payload.
@@ -60,8 +59,8 @@ type Response struct {
 	Envelope   Envelope
 }
 
-// Error is a failed envelope's error element. Do returns it, wrapped in
-// nothing, so callers match it with errors.As.
+// Error is a failed envelope's error element. ParseEnvelope sets it on the
+// Envelope, and Do also returns it as its error.
 type Error struct {
 	Code    int
 	Message string
@@ -203,6 +202,7 @@ func ParseEnvelope(body []byte, format Format) (Envelope, error) {
 		return &malformedError{format: format, prefix: string(body[:min(len(body), 40)]), reason: reason}
 	}
 	var env Envelope
+	var status string
 	var werr *wireError
 	switch format {
 	case JSON:
@@ -213,19 +213,19 @@ func ParseEnvelope(body []byte, format Format) (Envelope, error) {
 		if je.Response == nil {
 			return Envelope{}, malformed("no subsonic-response member")
 		}
-		env = Envelope{Status: je.Response.Status, ServerVersion: je.Response.ServerVersion}
-		werr = je.Response.Error
+		env = Envelope{ServerVersion: je.Response.ServerVersion}
+		status, werr = je.Response.Status, je.Response.Error
 	case XML:
 		var xe xmlEnvelope
 		if err := xml.Unmarshal(body, &xe); err != nil {
 			return Envelope{}, malformed(err.Error())
 		}
-		env = Envelope{Status: xe.Status, ServerVersion: xe.ServerVersion}
-		werr = xe.Error
+		env = Envelope{ServerVersion: xe.ServerVersion}
+		status, werr = xe.Status, xe.Error
 	default:
 		return Envelope{}, fmt.Errorf("unknown format %q", format)
 	}
-	switch env.Status {
+	switch status {
 	case "ok":
 	case "failed":
 		if werr == nil {
@@ -233,7 +233,7 @@ func ParseEnvelope(body []byte, format Format) (Envelope, error) {
 		}
 		env.Error = &Error{Code: werr.Code, Message: werr.Message}
 	default:
-		return Envelope{}, malformed(fmt.Sprintf("status %q", env.Status))
+		return Envelope{}, malformed(fmt.Sprintf("status %q", status))
 	}
 	return env, nil
 }

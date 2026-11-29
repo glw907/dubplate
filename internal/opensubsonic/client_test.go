@@ -104,22 +104,22 @@ func TestDoEnvelope(t *testing.T) {
 		format  Format
 		status  int
 		body    string
-		want    Envelope
+		want    *Envelope // nil when no envelope parses
 		wantErr func(error) bool
 		errText string
 	}{
 		{name: "json ok", format: JSON, status: 200, body: okJSON,
-			want: Envelope{Status: "ok", ServerVersion: "0.64.2"}},
+			want: &Envelope{ServerVersion: "0.64.2"}},
 		{name: "xml ok attribute heavy", format: XML, status: 200, body: okXML,
-			want: Envelope{Status: "ok", ServerVersion: "v0.22.0"}},
+			want: &Envelope{ServerVersion: "v0.22.0"}},
 		{name: "json failed", format: JSON, status: 200, body: failedJSON,
-			want: Envelope{Status: "failed", Error: &Error{Code: 40, Message: "Wrong username or password"}},
+			want: &Envelope{Error: &Error{Code: 40, Message: "Wrong username or password"}},
 			wantErr: func(err error) bool {
 				var e *Error
 				return errors.As(err, &e) && e.Code == 40 && e.Message == "Wrong username or password"
 			}},
 		{name: "xml failed", format: XML, status: 200, body: failedXML,
-			want: Envelope{Status: "failed", Error: &Error{Code: 70, Message: "not found"}},
+			want: &Envelope{Error: &Error{Code: 70, Message: "not found"}},
 			wantErr: func(err error) bool {
 				var e *Error
 				return errors.As(err, &e) && e.Code == 70 && e.Message == "not found"
@@ -165,9 +165,9 @@ func TestDoEnvelope(t *testing.T) {
 			if resp.Header.Get("Content-Type") != "text/plain" {
 				t.Errorf("headers not returned: %v", resp.Header)
 			}
-			if tt.want.Status != "" {
+			if tt.want != nil {
 				got := resp.Envelope
-				if got.Status != tt.want.Status || got.ServerVersion != tt.want.ServerVersion {
+				if got.ServerVersion != tt.want.ServerVersion {
 					t.Errorf("envelope = %+v, want %+v", got, tt.want)
 				}
 				if (got.Error == nil) != (tt.want.Error == nil) || (got.Error != nil && *got.Error != *tt.want.Error) {
