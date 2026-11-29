@@ -112,10 +112,10 @@ func TestDoEnvelope(t *testing.T) {
 		{name: "xml ok attribute heavy", format: XML, status: 200, body: okXML,
 			want: &Envelope{ServerVersion: "v0.22.0"}},
 		{name: "json failed", format: JSON, status: 200, body: failedJSON,
-			want:    &Envelope{Error: &Error{Code: 40, Message: "Wrong username or password"}},
+			want:    &Envelope{failure: &Error{code: 40, message: "Wrong username or password"}},
 			wantErr: []string{"subsonic error 40: Wrong username or password"}},
 		{name: "xml failed", format: XML, status: 200, body: failedXML,
-			want:    &Envelope{Error: &Error{Code: 70, Message: "not found"}},
+			want:    &Envelope{failure: &Error{code: 70, message: "not found"}},
 			wantErr: []string{"subsonic error 70: not found"}},
 		{name: "non-200", format: JSON, status: 503, body: okJSON,
 			wantErr: []string{"http status 503"}},
@@ -146,9 +146,9 @@ func TestDoEnvelope(t *testing.T) {
 					t.Errorf("error %q lacks %q", err, s)
 				}
 			}
-			if tt.want != nil && tt.want.Error != nil {
-				if e, ok := errors.AsType[*Error](err); !ok || *e != *tt.want.Error {
-					t.Errorf("error %v is not the envelope's *Error %v", err, tt.want.Error)
+			if tt.want != nil && tt.want.failure != nil {
+				if e, ok := errors.AsType[*Error](err); !ok || *e != *tt.want.failure {
+					t.Errorf("error %v is not the envelope's *Error %v", err, tt.want.failure)
 				}
 			}
 			if resp == nil {
@@ -165,8 +165,8 @@ func TestDoEnvelope(t *testing.T) {
 				if got.ServerVersion != tt.want.ServerVersion {
 					t.Errorf("envelope = %+v, want %+v", got, tt.want)
 				}
-				if (got.Error == nil) != (tt.want.Error == nil) || (got.Error != nil && *got.Error != *tt.want.Error) {
-					t.Errorf("envelope error = %v, want %v", got.Error, tt.want.Error)
+				if (got.failure == nil) != (tt.want.failure == nil) || (got.failure != nil && *got.failure != *tt.want.failure) {
+					t.Errorf("envelope error = %v, want %v", got.failure, tt.want.failure)
 				}
 			}
 		})

@@ -49,7 +49,7 @@ type Client struct {
 // Envelope holds the fields of the subsonic-response element a caller reads.
 type Envelope struct {
 	ServerVersion string // OpenSubsonic servers report it; others leave it empty
-	Error         *Error // non-nil exactly when the envelope's status is "failed"
+	failure       *Error // non-nil exactly when the envelope's status is "failed"
 }
 
 // Response is one server answer. Body is the verbatim payload.
@@ -60,14 +60,14 @@ type Response struct {
 	Envelope   Envelope
 }
 
-// Error is a failed envelope's error element. ParseEnvelope sets it on the
-// Envelope, and Do also returns it as its error.
+// Error is a failed envelope's error element, which Do returns as its
+// error. Its text carries the element's code and message.
 type Error struct {
-	Code    int
-	Message string
+	code    int
+	message string
 }
 
-func (e *Error) Error() string { return fmt.Sprintf("subsonic error %d: %s", e.Code, e.Message) }
+func (e *Error) Error() string { return fmt.Sprintf("subsonic error %d: %s", e.code, e.message) }
 
 // token returns the legacy authentication token: the lowercase hex MD5 of the
 // password followed by the salt.
@@ -141,8 +141,8 @@ func (c *Client) Do(ctx context.Context, endpoint string, params url.Values, for
 	if err != nil {
 		return resp, err
 	}
-	if resp.Envelope.Error != nil {
-		return resp, resp.Envelope.Error
+	if resp.Envelope.failure != nil {
+		return resp, resp.Envelope.failure
 	}
 	return resp, nil
 }
@@ -204,7 +204,7 @@ func ParseEnvelope(body []byte, format Format) (Envelope, error) {
 		if w.Error == nil {
 			return Envelope{}, malformed("failed status without an error element")
 		}
-		env.Error = &Error{Code: w.Error.Code, Message: w.Error.Message}
+		env.failure = &Error{code: w.Error.Code, message: w.Error.Message}
 	default:
 		return Envelope{}, malformed(fmt.Sprintf("status %q", w.Status))
 	}
