@@ -1,7 +1,6 @@
 package tagio
 
 import (
-	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -10,9 +9,6 @@ import (
 
 	"github.com/glw907/dubplate/internal/atomicfile"
 )
-
-// blockPadding is PADDING's block type (RFC 9639 section 8.1).
-const blockPadding = 1
 
 // paddingSize is the one PADDING block every write emits, whatever the
 // rewritten container carried.
@@ -210,14 +206,6 @@ func emitBlock(w io.Writer, blockType byte, last bool, payload []byte) error {
 		return fmt.Errorf("tagio: write block payload: %w", err)
 	}
 	return nil
-}
-
-// appendLengthPrefixed appends s to buf behind its length as a uint32
-// in order, the framing VORBIS_COMMENT and PICTURE share apart from
-// byte order.
-func appendLengthPrefixed(order binary.AppendByteOrder, buf []byte, s string) []byte {
-	buf = order.AppendUint32(buf, uint32(len(s)))
-	return append(buf, s...)
 }
 
 // copyFrameRegion copies path's frame region into w through a section

@@ -20,8 +20,9 @@ const flacSignature = "fLaC"
 // whose sync code always begins with the byte 0xFF.
 const (
 	blockStreamInfo    = 0
-	blockVorbisComment = 4
+	blockPadding       = 1
 	blockSeekTable     = 3
+	blockVorbisComment = 4
 	blockPicture       = 6
 	blockInvalidType   = 127
 )
