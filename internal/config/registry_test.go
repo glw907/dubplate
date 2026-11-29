@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -443,4 +444,47 @@ func TestIdentitySource_SharedKeyAcrossSources(t *testing.T) {
 	}()
 	r.AddIdentitySource(IdentitySource{Name: "first", Selector: "DUBPLATE_TEST_SELECTOR", Required: []KeyDecl{testKey("DUBPLATE_TEST_SHARED_KEY", NotSensitive)}})
 	r.AddIdentitySource(IdentitySource{Name: "second", Selector: "DUBPLATE_TEST_SELECTOR", Required: []KeyDecl{testKey("DUBPLATE_TEST_SHARED_KEY", NotSensitive)}})
+}
+
+// TestRegistry_EnvKeys proves EnvKeys yields the wall rows, the identity
+// source keys, the integration keys, and the thresholds, in that order
+// and each in declaration order, yields a key two sources share once,
+// leaves out a store-homed setting, and stops when the caller does.
+func TestRegistry_EnvKeys(t *testing.T) {
+	r := NewRegistry()
+	r.AddWallRow(testKey("DUBPLATE_TEST_ROW", Sensitive))
+	r.AddThreshold(Threshold{Key: "DUBPLATE_TEST_THRESH", Kind: KindInt, Default: "1", Description: testDescription, Sensitivity: NotSensitive})
+	r.AddIntegrationClass(IntegrationClass{Name: "test", Flag: testKey("DUBPLATE_TEST_FLAG", NotSensitive), Required: []KeyDecl{testKey("DUBPLATE_TEST_REMOTE", Sensitive)}})
+	r.AddIdentitySource(IdentitySource{Name: "first", Selector: "DUBPLATE_TEST_ROW", Required: []KeyDecl{testKey("DUBPLATE_TEST_SHARED", Sensitive)}, Optional: []KeyDecl{testKey("DUBPLATE_TEST_OPTIONAL", NotSensitive)}})
+	r.AddIdentitySource(IdentitySource{Name: "second", Selector: "DUBPLATE_TEST_ROW", Required: []KeyDecl{testKey("DUBPLATE_TEST_SHARED", Sensitive)}})
+	r.AddSetting(testSetting("DUBPLATE_TEST_SETTING"))
+
+	var got []string
+	for k := range r.EnvKeys() {
+		got = append(got, k.Key+" "+k.Sensitivity.String())
+	}
+	want := []string{
+		"DUBPLATE_LIBRARY_ROOT sensitive",
+		"DUBPLATE_STATE_DIR sensitive",
+		"DUBPLATE_SITE_NAME not sensitive",
+		"DUBPLATE_ADMIN_EMAIL sensitive",
+		"DUBPLATE_TEST_ROW sensitive",
+		"DUBPLATE_TEST_SHARED sensitive",
+		"DUBPLATE_TEST_OPTIONAL not sensitive",
+		"DUBPLATE_TEST_FLAG not sensitive",
+		"DUBPLATE_TEST_REMOTE sensitive",
+		"DUBPLATE_TEST_THRESH not sensitive",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("EnvKeys() = %q, want %q", got, want)
+	}
+
+	var first []string
+	for k := range r.EnvKeys() {
+		first = append(first, k.Key)
+		break
+	}
+	if !slices.Equal(first, []string{"DUBPLATE_LIBRARY_ROOT"}) {
+		t.Errorf("EnvKeys() after break = %q, want only the first key", first)
+	}
 }

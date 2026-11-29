@@ -3,7 +3,6 @@ package admin
 import (
 	"context"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/glw907/dubplate/internal/config"
@@ -74,35 +73,11 @@ func (s *Service) ListSettings(ctx context.Context, _ identity.Actor, _ ops.List
 		entries = append(entries, entry)
 	}
 
-	// seen holds each environment key already listed: two identity
-	// sources may declare the same key, while the registry admits every
-	// other key to one list once.
-	seen := make(map[string]bool)
-	addEnvKey := func(key, description string, sensitivity config.Sensitivity) {
-		if seen[key] {
-			return
-		}
-		seen[key] = true
+	for k := range reg.EnvKeys() {
 		entries = append(entries, ops.SettingEntry{
-			Key: key, Home: ops.HomeEnvironment, Description: description,
-			Apply: wireApply(config.ApplyRestart), Sensitivity: wireSensitivity(sensitivity),
+			Key: k.Key, Home: ops.HomeEnvironment, Description: k.Description,
+			Apply: wireApply(config.ApplyRestart), Sensitivity: wireSensitivity(k.Sensitivity),
 		})
-	}
-	for _, row := range reg.WallRows() {
-		addEnvKey(row.Key, row.Description, row.Sensitivity)
-	}
-	for _, src := range reg.IdentitySources() {
-		for _, k := range slices.Concat(src.Required, src.Optional) {
-			addEnvKey(k.Key, k.Description, k.Sensitivity)
-		}
-	}
-	for _, class := range reg.IntegrationClasses() {
-		for _, k := range slices.Concat([]config.KeyDecl{class.Flag}, class.Required) {
-			addEnvKey(k.Key, k.Description, k.Sensitivity)
-		}
-	}
-	for _, th := range reg.Thresholds() {
-		addEnvKey(th.Key, th.Description, th.Sensitivity)
 	}
 	return ops.ListSettingsResponse{Settings: entries}, nil
 }

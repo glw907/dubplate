@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 )
@@ -158,6 +159,45 @@ func (r *Registry) AddWallRow(row KeyDecl) {
 // WallRows returns the owned wall's rows in declaration order.
 func (r *Registry) WallRows() []KeyDecl {
 	return slices.Clone(r.ownedWall)
+}
+
+// EnvKeys yields every key only the environment sets, each once: the
+// wall rows, each identity source's required and optional keys, each
+// integration class's flag and required keys, and the thresholds, each
+// family in declaration order. A key two identity sources share yields
+// at its first declaration. A store-homed [Setting] is not among them.
+func (r *Registry) EnvKeys() iter.Seq[KeyDecl] {
+	return func(yield func(KeyDecl) bool) {
+		for _, row := range r.ownedWall {
+			if !yield(row) {
+				return
+			}
+		}
+		seen := make(map[string]bool)
+		for _, src := range r.identitySources {
+			for _, k := range slices.Concat(src.Required, src.Optional) {
+				if seen[k.Key] {
+					continue
+				}
+				seen[k.Key] = true
+				if !yield(k) {
+					return
+				}
+			}
+		}
+		for _, class := range r.integrationClasses {
+			for _, k := range slices.Concat([]KeyDecl{class.Flag}, class.Required) {
+				if !yield(k) {
+					return
+				}
+			}
+		}
+		for _, t := range r.thresholds {
+			if !yield(t.decl()) {
+				return
+			}
+		}
+	}
 }
 
 // AddReservedClass registers class's keys as reserved. Each key is
