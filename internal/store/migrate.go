@@ -110,10 +110,10 @@ func migrate(ctx context.Context, h *Handle, l leaf, files []migration, opts mig
 		return fmt.Errorf("migrate %s: read user_version: %w", h.path, classifyErr(err))
 	}
 	if current < 0 {
-		return fmt.Errorf("migrate %s: store at version %d, below any version a migration sets", h.path, current)
+		return fmt.Errorf("migrate %s: %s", h.path, belowAnyVersion(int64(current)))
 	}
 	if current > head {
-		return fmt.Errorf("migrate %s: store at version %d is newer than this binary's version %d", h.path, current, head)
+		return fmt.Errorf("migrate %s: %s", h.path, newerThanBinary("store", current, head))
 	}
 	if err := checkLedger(ctx, h.write, files, current); err != nil {
 		return fmt.Errorf("migrate %s: %w", h.path, err)

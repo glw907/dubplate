@@ -512,7 +512,7 @@ func classifyOpen(ctx context.Context, l leaf, busyTimeout time.Duration, files 
 	case marker != storeMarker:
 		return dbClass{}, refusal(StateNotAStore, "%s is a SQLite database with application_id %#x, not a dubplate store", l.dbPath, marker)
 	case version < 0:
-		return dbClass{}, refusal(StateRefused, "%s: user_version %d is below any version a migration sets", l.dbPath, version)
+		return dbClass{}, refusal(StateRefused, "%s: %s", l.dbPath, belowAnyVersion(version))
 	}
 
 	// A binary cannot judge ledger rows above its own highest version,
@@ -625,5 +625,23 @@ func interruptedCreate(l leaf) error {
 
 // newerStore is the refusal of a store above the binary's version.
 func newerStore(l leaf, version, head int) error {
-	return refusal(StateNewer, "store %s at version %d is newer than this binary's version %d", l.dbPath, version, head)
+	return refusal(StateNewer, "%s", newerThanBinary("store "+l.dbPath, version, head))
+}
+
+// newerRestored is the refusal of a restored store above the binary's
+// version, naming the binary that can resume the restore.
+func newerRestored(path string, version, head int) error {
+	return fmt.Errorf("%s: resume with a binary at version %d or above", newerThanBinary("restored store "+path, version, head), version)
+}
+
+// newerThanBinary words the refusal of what, a store or a copy of one,
+// at a version above the binary's head.
+func newerThanBinary(what string, version, head int) string {
+	return fmt.Sprintf("%s at version %d is newer than this binary's version %d", what, version, head)
+}
+
+// belowAnyVersion words the refusal of a negative user_version, which
+// no migration sets.
+func belowAnyVersion(version int64) string {
+	return fmt.Sprintf("user_version %d is below any version a migration sets", version)
 }

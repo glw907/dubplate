@@ -703,7 +703,7 @@ func (s *RestoreSession) recheckVersion(ctx context.Context, staged bool) error 
 		return err
 	}
 	if head := len(s.files); c.version > head {
-		return fmt.Errorf("swap: restored store %s at version %d is newer than this binary's version %d: resume with a binary at version %d or above", s.leaf.dbPath, c.version, head, c.version)
+		return fmt.Errorf("swap: %w", newerRestored(s.leaf.dbPath, c.version, head))
 	}
 	return nil
 }
@@ -862,7 +862,7 @@ func (s *RestoreSession) restoredState(ctx context.Context) (intentState, error)
 	case c.version < head:
 		return intentReconcilePending, nil
 	default:
-		return "", fmt.Errorf("restored store %s at version %d is newer than this binary's version %d: resume with a binary at version %d or above", s.leaf.dbPath, c.version, head, c.version)
+		return "", newerRestored(s.leaf.dbPath, c.version, head)
 	}
 }
 

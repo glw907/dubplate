@@ -167,9 +167,9 @@ func verifyOpen(ctx context.Context, db *sql.DB, path string, want int, rule ver
 	case rule == versionExact && version != want:
 		return 0, fmt.Errorf("verify %s: copy at version %d, want %d", path, version, want)
 	case rule == versionAtMost && version > want:
-		return 0, fmt.Errorf("verify %s: copy at version %d is newer than this binary's version %d", path, version, want)
+		return 0, fmt.Errorf("verify %s: %s", path, newerThanBinary("copy", version, want))
 	case version < 0:
-		return 0, fmt.Errorf("verify %s: user_version %d is below any version a migration sets", path, version)
+		return 0, fmt.Errorf("verify %s: %s", path, belowAnyVersion(int64(version)))
 	}
 	if marker != storeMarker {
 		return 0, fmt.Errorf("verify %s: application_id %#x, want the store marker %#x", path, marker, storeMarker)
