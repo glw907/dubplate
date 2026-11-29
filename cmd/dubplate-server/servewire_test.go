@@ -1,4 +1,4 @@
-package settings_test
+package main
 
 import (
 	"strings"
@@ -11,8 +11,7 @@ import (
 )
 
 // TestLocalSnapshotKeep is the keep decision's table: one subtest per
-// state, over a store.Report built by hand ([TestStoreRowStatus]'s own
-// precedent) and the real store registry. The first row's fixture
+// state, over a store.Report built by hand and the real store registry. The first row's fixture
 // leaves the keep key unset in the environment, since that is the
 // state in which the outcome's post-seed value (the default, 3) and
 // the stored row's value (1) differ; a row that set the key would pass
@@ -132,10 +131,10 @@ func TestLocalSnapshotKeep(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := settings.LocalSnapshotKeep(tt.report, tt.facts, tt.environ, reg)
+			got, err := localSnapshotKeep(tt.report, tt.facts, tt.environ, reg)
 			if len(tt.wantErr) > 0 {
 				if err == nil {
-					t.Fatalf("settings.LocalSnapshotKeep() = %d, nil, want an error naming %q", got, tt.wantErr)
+					t.Fatalf("localSnapshotKeep() = %d, nil, want an error naming %q", got, tt.wantErr)
 				}
 				for _, want := range tt.wantErr {
 					if !strings.Contains(err.Error(), want) {
@@ -145,10 +144,10 @@ func TestLocalSnapshotKeep(t *testing.T) {
 				return
 			}
 			if err != nil {
-				t.Fatalf("settings.LocalSnapshotKeep() error = %v, want nil", err)
+				t.Fatalf("localSnapshotKeep() error = %v, want nil", err)
 			}
 			if got != tt.want {
-				t.Errorf("settings.LocalSnapshotKeep() = %d, want %d", got, tt.want)
+				t.Errorf("localSnapshotKeep() = %d, want %d", got, tt.want)
 			}
 		})
 	}
