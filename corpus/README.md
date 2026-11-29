@@ -2831,10 +2831,9 @@ retires beets' search fallback for that item: once a release lookup by
 MBID scores a strong recommendation, beets never issues the search
 request an earlier, less complete capture might have needed. Any
 response already captured for that now-unreachable search request does
-not become wrong; it becomes an `Extra` entry (recall-extension surface,
-U8). The entry carries its own method and canonical `path_query` where
-the old shape carried a bare filename. A more complete capture orphans
-it legally, and that is no regression to fix. A case's `Extra` list is
-where those orphaned entries belong once a maintainer notices the loop
-has converged past needing them. The channel still has no automatic
-producer, so a maintainer adds the entry by hand.
+not become wrong, but no logged request consumes it any more, and
+`TestEveryResponseFileIsConsumed` fails on the orphan. A more complete
+capture orphans a response legally, so the fix is to delete the file,
+not to restore the request. The case once kept such files in an `Extra`
+list; that field is gone, and every file under `responses/` belongs to
+a logged request.
