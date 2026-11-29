@@ -7,21 +7,9 @@ import (
 	"unicode/utf8"
 )
 
-// Read projects path's VORBIS_COMMENT block into a TagSet. A file
-// Sniff does not recognize hands back Sniff's [ErrUnsupportedContainer]
-// unchanged; a FLAC file hands back [ErrMalformedContainer] as [Parse]
-// words it, so a caller branching on either branches on the same error
-// whether it parsed the container itself or read its tags.
-func Read(path string) (TagSet, error) {
-	c, err := readContainer(path)
-	if err != nil {
-		return TagSet{}, err
-	}
-	return project(c), nil
-}
-
-// project reads all 69 fields out of c's VORBIS_COMMENT block the way
-// mediafile 0.17.0's field descriptors read them.
+// Tags projects c's VORBIS_COMMENT block into a TagSet, reading all
+// 69 fields the way mediafile 0.17.0's field descriptors read them. A
+// container with no VORBIS_COMMENT block projects to the zero TagSet.
 //
 // A field's styles are walked in declaration order and the first
 // truthy one wins, truthy being Python's test on the fetched string
@@ -36,13 +24,14 @@ func Read(path string) (TagSet, error) {
 // An absent key projects to a nil member rather than to a typed zero,
 // because safe_cast of an absent value is absent for every type; an
 // empty list reads back absent too, since it leaves nothing on disk.
-func project(c Container) TagSet {
-	cs := c.VorbisComment.Comments
+func (c Container) Tags() TagSet {
+	var cs []Comment
+	if c.VorbisComment != nil {
+		cs = c.VorbisComment.Comments
+	}
 	var ts TagSet
 	for _, f := range fields {
-		if f.codec.read != nil {
-			f.codec.read(&ts, cs, f.styles)
-		}
+		f.codec.read(&ts, cs, f.styles)
 	}
 	return ts
 }
@@ -106,17 +95,16 @@ func readList(cs []Comment, styles []style) []string {
 }
 
 // readGain casts a ReplayGain gain, whose styles declare the " dB"
-// suffix that is the only suffix in the FLAC table (mediafile:836,
-// :846). StorageStyle.deserialize strips a declared suffix before
-// safe_cast runs, and only when the value ends with it.
+// suffix that is the only suffix in the FLAC table.
+// StorageStyle.deserialize strips a declared suffix before safe_cast
+// runs, and only when the value ends with it.
 func readGain(value string) float64 {
 	return safeCastFloat(strings.TrimSuffix(value, " dB"))
 }
 
 // readQ8 projects the two R128 members, which are Q8 fixed point on
 // disk: QNumberField reads the integer and divides it by 2 to the
-// fraction_bits, 8 here, so R128_TRACK_GAIN=-384 reads -1.5
-// (mediafile:874, :881).
+// fraction_bits, 8 here, so R128_TRACK_GAIN=-384 reads -1.5.
 func readQ8(value string) float64 {
 	return float64(safeCastInt(value)) / 256
 }

@@ -30,22 +30,32 @@ var handoffNames = []string{
 	"subtitle", "title", "track", "tracktotal", "year",
 }
 
+// dateComponents names the four TagSet members with no field table row
+// of their own: the year and original_year rows read and write them.
+var dateComponents = map[string]bool{"month": true, "day": true, "original_month": true, "original_day": true}
+
 // TestFieldCountAndNames grades the field count and its single source
-// of record. It compares the field table's names, as a set, against
-// handoffNames, and reports the count and any name only one side
-// carries, so a dropped field names itself in the failure rather than
-// surfacing as a bare count mismatch.
+// of record. It compares the field table's names plus dateComponents,
+// as a set, against handoffNames, and reports the count and any name
+// only one side carries, so a dropped field names itself in the
+// failure rather than surfacing as a bare count mismatch.
 func TestFieldCountAndNames(t *testing.T) {
 	if len(handoffNames) != 69 {
 		t.Fatalf("handoffNames has %d entries, want 69", len(handoffNames))
 	}
-	if len(fields) != 69 {
-		t.Errorf("fields has %d rows, want 69", len(fields))
+	if len(fields) != 65 {
+		t.Errorf("fields has %d rows, want 65", len(fields))
 	}
 
-	got := make(map[string]bool, len(fields))
+	got := make(map[string]bool, len(handoffNames))
 	for _, f := range fields {
+		if dateComponents[f.name] {
+			t.Errorf("the field table carries a row for %q, which its date row owns", f.name)
+		}
 		got[f.name] = true
+	}
+	for n := range dateComponents {
+		got[n] = true
 	}
 	want := make(map[string]bool, len(handoffNames))
 	for _, n := range handoffNames {
@@ -64,19 +74,10 @@ func TestFieldCountAndNames(t *testing.T) {
 	}
 }
 
-// TestFieldTableStyles grades every row of the field table: a row with
-// a codec carries at least one Vorbis key and no empty one, and the
-// four date-component rows, whose year row's codec carries them, carry
-// neither styles nor a codec.
+// TestFieldTableStyles grades every row of the field table: each row
+// has a codec and carries at least one Vorbis key and no empty one.
 func TestFieldTableStyles(t *testing.T) {
-	dateComponents := map[string]bool{"month": true, "day": true, "original_month": true, "original_day": true}
 	for _, f := range fields {
-		if dateComponents[f.name] {
-			if f.styles != nil || f.codec.read != nil || f.codec.write != nil {
-				t.Errorf("field %q carries styles %v or a codec, want neither", f.name, f.styles)
-			}
-			continue
-		}
 		if f.codec.read == nil || f.codec.write == nil {
 			t.Errorf("field %q has no codec", f.name)
 		}
@@ -95,7 +96,7 @@ func TestFieldTableStyles(t *testing.T) {
 // literal cannot show by eye: each row's codec reads and writes the
 // TagSet member whose JSON tag is the row's name. For every member in
 // turn it sets that member alone, by reflection, and requires that
-// Serialize writes comments for exactly the row of the same name, then
+// serialize writes comments for exactly the row of the same name, then
 // that projecting those comments sets that member alone again. A
 // month or day member writes nothing by itself, because the date
 // comment is keyed on the year, so those four rows expect no write.
@@ -129,14 +130,13 @@ func TestFieldAccessorsTieToMembers(t *testing.T) {
 
 			var written []Comment
 			var writers []string
-			for _, kw := range Serialize(ts) {
-				if len(kw.Writes) > 0 {
-					writers = append(writers, kw.Field)
-					written = append(written, kw.Writes...)
+			for _, kw := range serialize(ts) {
+				if len(kw.writes) > 0 {
+					writers = append(writers, kw.field)
+					written = append(written, kw.writes...)
 				}
 			}
-			dateOnly := map[string]bool{"month": true, "day": true, "original_month": true, "original_day": true}
-			if dateOnly[name] {
+			if dateComponents[name] {
 				if len(writers) != 0 {
 					t.Fatalf("setting %s alone wrote fields %v, want none", name, writers)
 				}
@@ -153,7 +153,7 @@ func TestFieldAccessorsTieToMembers(t *testing.T) {
 				"mb_artistid": "mb_artistids", "mb_artistids": "mb_artistid",
 				"mb_albumartistid": "mb_albumartistids", "mb_albumartistids": "mb_albumartistid",
 			}
-			got := reflect.ValueOf(project(Container{VorbisComment: VorbisComment{Comments: written}}))
+			got := reflect.ValueOf(Container{VorbisComment: &VorbisComment{Comments: written}}.Tags())
 			for j := range typ.NumField() {
 				other := typ.Field(j).Tag.Get("json")
 				want := j == i || other == partner[name]
@@ -176,16 +176,16 @@ var fieldStructName = map[string]string{
 	"acoustid_fingerprint": "AcoustIDFingerprint",
 	"acoustid_id":          "AcoustIDID",
 	"album":                "Album",
-	"albumartist":          "Albumartist",
-	"albumartist_credit":   "AlbumartistCredit",
-	"albumartist_sort":     "AlbumartistSort",
-	"albumartists":         "Albumartists",
-	"albumartists_credit":  "AlbumartistsCredit",
-	"albumartists_sort":    "AlbumartistsSort",
-	"albumdisambig":        "Albumdisambig",
-	"albumstatus":          "Albumstatus",
-	"albumtype":            "Albumtype",
-	"albumtypes":           "Albumtypes",
+	"albumartist":          "AlbumArtist",
+	"albumartist_credit":   "AlbumArtistCredit",
+	"albumartist_sort":     "AlbumArtistSort",
+	"albumartists":         "AlbumArtists",
+	"albumartists_credit":  "AlbumArtistsCredit",
+	"albumartists_sort":    "AlbumArtistsSort",
+	"albumdisambig":        "AlbumDisambig",
+	"albumstatus":          "AlbumStatus",
+	"albumtype":            "AlbumType",
+	"albumtypes":           "AlbumTypes",
 	"arrangers":            "Arrangers",
 	"artist":               "Artist",
 	"artist_credit":        "ArtistCredit",
@@ -193,10 +193,10 @@ var fieldStructName = map[string]string{
 	"artists":              "Artists",
 	"artists_credit":       "ArtistsCredit",
 	"artists_sort":         "ArtistsSort",
-	"asin":                 "Asin",
+	"asin":                 "ASIN",
 	"barcode":              "Barcode",
-	"bpm":                  "Bpm",
-	"catalognum":           "Catalognum",
+	"bpm":                  "BPM",
+	"catalognum":           "CatalogNum",
 	"comments":             "Comments",
 	"comp":                 "Comp",
 	"composer_sort":        "ComposerSort",
@@ -206,26 +206,26 @@ var fieldStructName = map[string]string{
 	"month":                "Month",
 	"day":                  "Day",
 	"disc":                 "Disc",
-	"disctitle":            "Disctitle",
-	"disctotal":            "Disctotal",
+	"disctitle":            "DiscTitle",
+	"disctotal":            "DiscTotal",
 	"encoder":              "Encoder",
 	"genres":               "Genres",
 	"grouping":             "Grouping",
 	"initial_key":          "InitialKey",
-	"isrc":                 "Isrc",
+	"isrc":                 "ISRC",
 	"label":                "Label",
 	"language":             "Language",
 	"lyricists":            "Lyricists",
 	"lyrics":               "Lyrics",
-	"mb_albumartistid":     "MBAlbumartistid",
-	"mb_albumartistids":    "MBAlbumartistids",
-	"mb_albumid":           "MBAlbumid",
-	"mb_artistid":          "MBArtistid",
-	"mb_artistids":         "MBArtistids",
-	"mb_releasegroupid":    "MBReleasegroupid",
-	"mb_releasetrackid":    "MBReleasetrackid",
-	"mb_trackid":           "MBTrackid",
-	"mb_workid":            "MBWorkid",
+	"mb_albumartistid":     "MBAlbumArtistID",
+	"mb_albumartistids":    "MBAlbumArtistIDs",
+	"mb_albumid":           "MBAlbumID",
+	"mb_artistid":          "MBArtistID",
+	"mb_artistids":         "MBArtistIDs",
+	"mb_releasegroupid":    "MBReleaseGroupID",
+	"mb_releasetrackid":    "MBReleaseTrackID",
+	"mb_trackid":           "MBTrackID",
+	"mb_workid":            "MBWorkID",
 	"media":                "Media",
 	"original_year":        "OriginalYear",
 	"original_month":       "OriginalMonth",
@@ -233,15 +233,15 @@ var fieldStructName = map[string]string{
 	"r128_album_gain":      "R128AlbumGain",
 	"r128_track_gain":      "R128TrackGain",
 	"remixers":             "Remixers",
-	"rg_album_gain":        "RgAlbumGain",
-	"rg_album_peak":        "RgAlbumPeak",
-	"rg_track_gain":        "RgTrackGain",
-	"rg_track_peak":        "RgTrackPeak",
+	"rg_album_gain":        "RGAlbumGain",
+	"rg_album_peak":        "RGAlbumPeak",
+	"rg_track_gain":        "RGTrackGain",
+	"rg_track_peak":        "RGTrackPeak",
 	"script":               "Script",
 	"subtitle":             "Subtitle",
 	"title":                "Title",
 	"track":                "Track",
-	"tracktotal":           "Tracktotal",
+	"tracktotal":           "TrackTotal",
 }
 
 // TestTagSetMembersTieToFieldTable grades the three lists that must
@@ -276,9 +276,12 @@ func TestTagSetMembersTieToFieldTable(t *testing.T) {
 		}
 	}
 
-	gotTable := make(map[string]bool, len(fields))
+	gotTable := make(map[string]bool, len(fieldStructName))
 	for _, f := range fields {
 		gotTable[f.name] = true
+	}
+	for n := range dateComponents {
+		gotTable[n] = true
 	}
 	for f := range fieldStructName {
 		if !gotTable[f] {
@@ -305,9 +308,9 @@ func TestTagSetMembersTieToFieldTable(t *testing.T) {
 // together by fieldStructName's one literal rather than by struct
 // declaration order.
 //
-// By position: for each index, the struct field at that index's JSON
-// tag equals the name of the table's row at the same index, and the
-// member count equals 69. This is the cheaper, position-based check
+// By position: with the four dateComponents members set aside, the
+// i-th remaining struct field's JSON tag equals the name of the
+// table's i-th row, and both counts equal 65. This is the cheaper, position-based check
 // that fails loudly if TagSet's declaration order ever drifts from
 // the table's.
 func TestTagSetJSONTagsTieToFieldNames(t *testing.T) {
@@ -335,18 +338,24 @@ func TestTagSetJSONTagsTieToFieldNames(t *testing.T) {
 		if typ.NumField() != 69 {
 			t.Fatalf("TagSet has %d fields, want 69", typ.NumField())
 		}
-		if len(fields) != 69 {
-			t.Fatalf("fields has %d rows, want 69", len(fields))
+		var rowed []reflect.StructField
+		for f := range typ.Fields() {
+			if !dateComponents[f.Tag.Get("json")] {
+				rowed = append(rowed, f)
+			}
+		}
+		if len(rowed) != 65 || len(fields) != 65 {
+			t.Fatalf("TagSet has %d members with a row and fields has %d rows, want 65 each", len(rowed), len(fields))
 		}
 		for i, f := range fields {
-			structField := typ.Field(i)
+			structField := rowed[i]
 			tag, ok := structField.Tag.Lookup("json")
 			if !ok {
-				t.Errorf("TagSet field %d (%s) carries no json tag, want %q", i, structField.Name, f.name)
+				t.Errorf("TagSet member %d with a row (%s) carries no json tag, want %q", i, structField.Name, f.name)
 				continue
 			}
 			if tag != f.name {
-				t.Errorf("TagSet field %d (%s) json tag = %q, want %q (fields[%d].name)", i, structField.Name, tag, f.name, i)
+				t.Errorf("TagSet member %d with a row (%s) json tag = %q, want %q (fields[%d].name)", i, structField.Name, tag, f.name, i)
 			}
 		}
 	})
@@ -406,7 +415,7 @@ func TestReadOnlyMarks(t *testing.T) {
 
 // TestCollidingPairsWriteOrder grades the pair-resolution rule: each
 // of the three colliding pairs writes its plural member last, so the
-// plural's KeyWrite follows the singular's in Serialize's output.
+// plural's keyWrite follows the singular's in serialize's output.
 func TestCollidingPairsWriteOrder(t *testing.T) {
 	pairs := []struct {
 		singular, plural string
@@ -416,20 +425,20 @@ func TestCollidingPairsWriteOrder(t *testing.T) {
 		{"mb_albumartistid", "mb_albumartistids"},
 	}
 
-	kws := Serialize(TagSet{})
+	kws := serialize(TagSet{})
 	index := make(map[string]int, len(kws))
 	for i, kw := range kws {
-		index[kw.Field] = i
+		index[kw.field] = i
 	}
 
 	for _, p := range pairs {
 		si, ok := index[p.singular]
 		if !ok {
-			t.Fatalf("Serialize returns no KeyWrite for %q", p.singular)
+			t.Fatalf("serialize returns no keyWrite for %q", p.singular)
 		}
 		pi, ok := index[p.plural]
 		if !ok {
-			t.Fatalf("Serialize returns no KeyWrite for %q", p.plural)
+			t.Fatalf("serialize returns no keyWrite for %q", p.plural)
 		}
 		if si >= pi {
 			t.Errorf("pair (%q, %q): singular is at %d, plural at %d, want singular before plural", p.singular, p.plural, si, pi)

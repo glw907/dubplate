@@ -98,11 +98,14 @@ func TestParseWellFormedContainer(t *testing.T) {
 		t.Fatalf("got %d blocks, want 4", len(c.Blocks))
 	}
 	reserved := c.Blocks[2]
-	if reserved.Type != 10 || reserved.Length != 3 || string(reserved.Payload) != "\xaa\xbb\xcc" {
+	if reserved.Type != 10 || string(reserved.Payload) != "\xaa\xbb\xcc" {
 		t.Errorf("reserved block did not survive intact: %+v", reserved)
 	}
 	if c.StreamInfo.SampleRate != 44100 || c.StreamInfo.Channels != 2 || c.StreamInfo.BitsPerSample != 16 {
 		t.Errorf("STREAMINFO decoded wrong: %+v", c.StreamInfo)
+	}
+	if c.VorbisComment == nil {
+		t.Fatal("VorbisComment = nil, want the decoded block")
 	}
 	if c.VorbisComment.Vendor != "tagio test" {
 		t.Errorf("vendor = %q", c.VorbisComment.Vendor)
@@ -110,6 +113,31 @@ func TestParseWellFormedContainer(t *testing.T) {
 	want := []Comment{{Name: "TITLE", Value: "A"}, {Name: "ARTIST", Value: "B"}}
 	if len(c.VorbisComment.Comments) != len(want) || c.VorbisComment.Comments[0] != want[0] || c.VorbisComment.Comments[1] != want[1] {
 		t.Errorf("comments = %+v, want %+v", c.VorbisComment.Comments, want)
+	}
+}
+
+// TestParseVorbisCommentAbsentOrEmpty holds the two states a value
+// field could not tell apart: a chain with no VORBIS_COMMENT block
+// leaves the field nil, and an empty block leaves it non-nil.
+func TestParseVorbisCommentAbsentOrEmpty(t *testing.T) {
+	streamInfo := testBlock{Type: blockStreamInfo, Payload: streamInfoPayload(44100, 2, 16, 1000)}
+	padding := testBlock{Type: 1, Last: true, Payload: make([]byte, 8)}
+
+	absent, err := Parse(writeFixture(t, buildContainer([]testBlock{streamInfo, padding}, nil)))
+	if err != nil {
+		t.Fatalf("Parse absent: %v", err)
+	}
+	if absent.VorbisComment != nil {
+		t.Errorf("no block: VorbisComment = %+v, want nil", absent.VorbisComment)
+	}
+
+	empty := testBlock{Type: blockVorbisComment, Payload: vorbisCommentPayload("", nil)}
+	present, err := Parse(writeFixture(t, buildContainer([]testBlock{streamInfo, empty, padding}, nil)))
+	if err != nil {
+		t.Fatalf("Parse empty: %v", err)
+	}
+	if present.VorbisComment == nil {
+		t.Error("empty block: VorbisComment = nil, want a non-nil empty block")
 	}
 }
 
@@ -239,7 +267,7 @@ func TestParseRefusals(t *testing.T) {
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("Parse: err = %v, want errors.Is(err, %v)", err, tt.wantErr)
 			}
-			if len(c.Blocks) != 0 || len(c.VorbisComment.Comments) != 0 || c.FrameOffset != 0 || c.FrameLength != 0 {
+			if len(c.Blocks) != 0 || c.VorbisComment != nil || c.FrameOffset != 0 || c.FrameLength != 0 {
 				t.Errorf("Parse: returned a partly filled container on refusal: %+v", c)
 			}
 		})
@@ -404,9 +432,9 @@ func TestParseGolden(t *testing.T) {
 		t.Fatalf("got %d blocks, want %d", len(c.Blocks), len(wantTypes))
 	}
 	for i, b := range c.Blocks {
-		if b.Type != wantTypes[i] || b.Last != wantLast[i] || b.Length != wantLengths[i] {
+		if b.Type != wantTypes[i] || b.Last != wantLast[i] || len(b.Payload) != wantLengths[i] {
 			t.Errorf("block %d = {Type:%d Last:%v Length:%d}, want {Type:%d Last:%v Length:%d}",
-				i, b.Type, b.Last, b.Length, wantTypes[i], wantLast[i], wantLengths[i])
+				i, b.Type, b.Last, len(b.Payload), wantTypes[i], wantLast[i], wantLengths[i])
 		}
 	}
 

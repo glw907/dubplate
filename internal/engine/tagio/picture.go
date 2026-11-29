@@ -69,13 +69,13 @@ func decodePicture(payload []byte, index int) (Picture, error) {
 		typeIndex = 0
 	}
 
-	mediaType, rest, err := pictureField(payload[4:], "media type")
+	mediaType, rest, err := cutLengthPrefixed(binary.BigEndian, payload[4:])
 	if err != nil {
-		return Picture{}, fmt.Errorf("PICTURE block %d: %w", index, err)
+		return Picture{}, fmt.Errorf("PICTURE block %d: media type: %w", index, err)
 	}
-	description, rest, err := pictureField(rest, "description")
+	description, rest, err := cutLengthPrefixed(binary.BigEndian, rest)
 	if err != nil {
-		return Picture{}, fmt.Errorf("PICTURE block %d: %w", index, err)
+		return Picture{}, fmt.Errorf("PICTURE block %d: description: %w", index, err)
 	}
 
 	const geometrySize = 20 // width, height, depth, colours, data length: five u(32) fields
@@ -103,20 +103,6 @@ func decodePicture(payload []byte, index int) (Picture, error) {
 		Colors:      colors,
 		Data:        rest[:dataLen],
 	}, nil
-}
-
-// pictureField splits one length-prefixed field off the front of b, the
-// big-endian counterpart of vorbisField. label names the field in the
-// returned error.
-func pictureField(b []byte, label string) (field, rest []byte, err error) {
-	if len(b) < 4 {
-		return nil, nil, fmt.Errorf("%s length wants 4 bytes, %d remain", label, len(b))
-	}
-	size := binary.BigEndian.Uint32(b[:4])
-	if uint64(4)+uint64(size) > uint64(len(b)) {
-		return nil, nil, fmt.Errorf("%s declares %d bytes, %d remain", label, size, len(b)-4)
-	}
-	return b[4 : 4+size], b[4+size:], nil
 }
 
 // Recognized media types this package sniffs on write,
@@ -165,10 +151,10 @@ func isTIFFMagic(data []byte) bool {
 // encodePicture lays out p as a PICTURE block payload, big-endian
 // throughout, with the media type sniffed from p.Data and the geometry
 // zero.
-func encodePicture(p Picture) (writeBlock, error) {
+func encodePicture(p Picture) (pendingBlock, error) {
 	mediaType, err := sniffMediaType(p.Data)
 	if err != nil {
-		return writeBlock{}, fmt.Errorf("tagio: encode picture: %w", err)
+		return pendingBlock{}, err
 	}
 	var buf []byte
 	buf = binary.BigEndian.AppendUint32(buf, uint32(p.Type))
@@ -180,16 +166,16 @@ func encodePicture(p Picture) (writeBlock, error) {
 	buf = binary.BigEndian.AppendUint32(buf, 0) // colours
 	buf = binary.BigEndian.AppendUint32(buf, uint32(len(p.Data)))
 	buf = append(buf, p.Data...)
-	return writeBlock{Type: blockPicture, Payload: buf}, nil
+	return pendingBlock{blockType: blockPicture, payload: buf}, nil
 }
 
 // encodePictures encodes pictures in order, wrapping a sniff refusal
 // with the picture's position. A nil pictures returns nil.
-func encodePictures(pictures []Picture) ([]writeBlock, error) {
+func encodePictures(pictures []Picture) ([]pendingBlock, error) {
 	if pictures == nil {
 		return nil, nil
 	}
-	out := make([]writeBlock, 0, len(pictures))
+	out := make([]pendingBlock, 0, len(pictures))
 	for i, p := range pictures {
 		b, err := encodePicture(p)
 		if err != nil {

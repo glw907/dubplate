@@ -1,7 +1,6 @@
 package tagio
 
 import (
-	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -10,9 +9,6 @@ import (
 
 	"github.com/glw907/dubplate/internal/atomicfile"
 )
-
-// blockPadding is PADDING's block type (RFC 9639 section 8.1).
-const blockPadding = 1
 
 // paddingSize is the one PADDING block every write emits, whatever the
 // rewritten container carried.
@@ -43,23 +39,14 @@ const developmentVendorMarker = "development"
 // rewrite is atomic, so a crash or a concurrent reader never sees a
 // partial file, and mode is the file's mode afterwards.
 func Write(path string, ts TagSet, pictures []Picture, mode os.FileMode) error {
-	if _, err := Sniff(path); err != nil {
-		return err
-	}
-	return writeFLAC(path, ts, pictures, mode)
-}
-
-// writeFLAC is Write for a FLAC file: it parses the container, plans the
-// block chain, and streams the rewrite through atomicfile.
-func writeFLAC(path string, ts TagSet, pictures []Picture, mode os.FileMode) error {
-	c, err := Parse(path)
+	c, err := parse(path, nil)
 	if err != nil {
 		return err
 	}
 
 	newPictures, err := encodePictures(pictures)
 	if err != nil {
-		return err
+		return fmt.Errorf("tagio: %s: %w", path, err)
 	}
 
 	blocks := planBlocks(c, ts, pictures != nil, newPictures)
@@ -71,11 +58,11 @@ func writeFLAC(path string, ts TagSet, pictures []Picture, mode os.FileMode) err
 	})
 }
 
-// writeBlock is one block Write is about to emit: its type and its
+// pendingBlock is one block Write is about to emit: its type and its
 // final payload.
-type writeBlock struct {
-	Type    byte
-	Payload []byte
+type pendingBlock struct {
+	blockType byte
+	payload   []byte
 }
 
 // planBlocks decides the block chain Write emits, without the trailing
@@ -85,20 +72,17 @@ type writeBlock struct {
 // STREAMINFO; and PICTURE, which survives when replacePictures is
 // false and otherwise gives way to newPictures, placed where the first
 // incoming PICTURE sat or at the end.
-func planBlocks(c Container, ts TagSet, replacePictures bool, newPictures []writeBlock) []writeBlock {
-	hasComment, vendor := false, freshVendor()
-	for _, b := range c.Blocks {
-		if b.Type == blockVorbisComment {
-			hasComment, vendor = true, c.VorbisComment.Vendor
-			break
-		}
+func planBlocks(c Container, ts TagSet, replacePictures bool, newPictures []pendingBlock) []pendingBlock {
+	vendor, existing := freshVendor(), []Comment(nil)
+	if vc := c.VorbisComment; vc != nil {
+		vendor, existing = vc.Vendor, vc.Comments
 	}
-	comment := writeBlock{
-		Type:    blockVorbisComment,
-		Payload: encodeVorbisComment(vendor, mergeComments(c.VorbisComment.Comments, ts)),
+	comment := pendingBlock{
+		blockType: blockVorbisComment,
+		payload:   encodeVorbisComment(vendor, mergeComments(existing, ts)),
 	}
 
-	out := make([]writeBlock, 0, len(c.Blocks)+1+len(newPictures))
+	out := make([]pendingBlock, 0, len(c.Blocks)+1+len(newPictures))
 	picturesPlaced := false
 	for _, b := range c.Blocks {
 		switch b.Type {
@@ -106,7 +90,7 @@ func planBlocks(c Container, ts TagSet, replacePictures bool, newPictures []writ
 			continue
 		case blockPicture:
 			if !replacePictures {
-				out = append(out, writeBlock{Type: b.Type, Payload: b.Payload})
+				out = append(out, pendingBlock{blockType: b.Type, payload: b.Payload})
 				continue
 			}
 			if !picturesPlaced {
@@ -116,12 +100,12 @@ func planBlocks(c Container, ts TagSet, replacePictures bool, newPictures []writ
 		case blockVorbisComment:
 			out = append(out, comment)
 		case blockStreamInfo:
-			out = append(out, writeBlock{Type: b.Type, Payload: b.Payload})
-			if !hasComment {
+			out = append(out, pendingBlock{blockType: b.Type, payload: b.Payload})
+			if c.VorbisComment == nil {
 				out = append(out, comment)
 			}
 		default:
-			out = append(out, writeBlock{Type: b.Type, Payload: b.Payload})
+			out = append(out, pendingBlock{blockType: b.Type, payload: b.Payload})
 		}
 	}
 	if replacePictures && !picturesPlaced {
@@ -130,8 +114,8 @@ func planBlocks(c Container, ts TagSet, replacePictures bool, newPictures []writ
 	return out
 }
 
-// mergeComments applies Serialize(ts) to existing one field at a time,
-// in Serialize's order: the field's keys are deleted case insensitively
+// mergeComments applies serialize(ts) to existing one field at a time,
+// in serialize's order: the field's keys are deleted case insensitively
 // wherever they sit, then its fresh comments are appended. A key no
 // field owns, such as a foreign tagger's, is never deleted. Because a
 // colliding pair's plural serializes after its singular, the plural's
@@ -139,9 +123,9 @@ func planBlocks(c Container, ts TagSet, replacePictures bool, newPictures []writ
 // place.
 func mergeComments(existing []Comment, ts TagSet) []Comment {
 	out := append([]Comment(nil), existing...)
-	for _, kw := range Serialize(ts) {
-		out = deleteKeys(out, kw.Deletes)
-		out = append(out, kw.Writes...)
+	for _, kw := range serialize(ts) {
+		out = deleteKeys(out, kw.deletes)
+		out = append(out, kw.writes...)
 	}
 	return out
 }
@@ -186,12 +170,12 @@ func freshVendor() string {
 // writeBlocks emits the FLAC signature, every block in blocks with the
 // last-block flag cleared, then the trailing PADDING block, the only
 // block that carries the flag.
-func writeBlocks(w io.Writer, blocks []writeBlock) error {
+func writeBlocks(w io.Writer, blocks []pendingBlock) error {
 	if _, err := w.Write([]byte(flacSignature)); err != nil {
 		return fmt.Errorf("tagio: write signature: %w", err)
 	}
 	for _, b := range blocks {
-		if err := emitBlock(w, b.Type, false, b.Payload); err != nil {
+		if err := emitBlock(w, b.blockType, false, b.payload); err != nil {
 			return err
 		}
 	}
@@ -224,23 +208,15 @@ func emitBlock(w io.Writer, blockType byte, last bool, payload []byte) error {
 	return nil
 }
 
-// appendLengthPrefixed appends s to buf behind its length as a uint32
-// in order, the framing VORBIS_COMMENT and PICTURE share apart from
-// byte order.
-func appendLengthPrefixed(order binary.AppendByteOrder, buf []byte, s string) []byte {
-	buf = order.AppendUint32(buf, uint32(len(s)))
-	return append(buf, s...)
-}
-
 // copyFrameRegion copies path's frame region into w through a section
 // reader, so the audio is never held in memory whatever its size. It
 // uses CopyN because a section reader over a file that has shrunk
 // since the parse ends early without an error, and a short copy would
 // otherwise be renamed into place as a truncated FLAC.
 func copyFrameRegion(w io.Writer, path string, offset, length int64) error {
-	src, err := os.Open(path)
+	src, err := openFile(path)
 	if err != nil {
-		return fmt.Errorf("tagio: open %s: %w", path, err)
+		return err
 	}
 	defer func() { _ = src.Close() }()
 	if _, err := io.CopyN(w, io.NewSectionReader(src, offset, length), length); err != nil {

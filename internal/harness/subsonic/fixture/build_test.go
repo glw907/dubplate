@@ -101,14 +101,14 @@ func TestBuildRoundTripsEveryTrack(t *testing.T) {
 		for _, tr := range a.Tracks {
 			tracks++
 			path := filepath.Join(dir, filepath.FromSlash(tr.Path))
-			got, err := tagio.Read(path)
+			built, err := tagio.Parse(path)
 			if err != nil {
-				t.Errorf("%s: read: %v", tr.Path, err)
+				t.Errorf("%s: parse: %v", tr.Path, err)
 				continue
 			}
-			// Read reports an absent list member as empty, so the
-			// comparison is over what each side would write back.
-			if !reflect.DeepEqual(tagio.Serialize(got), tagio.Serialize(tr.Tags)) {
+			// An empty list leaves nothing on disk and reads back
+			// absent, so the comparison treats the two as one.
+			if got := built.Tags(); !reflect.DeepEqual(emptyListsNil(got), emptyListsNil(tr.Tags)) {
 				t.Errorf("%s: tags read back differ from the manifest\n got %+v\nwant %+v", tr.Path, got, tr.Tags)
 			}
 
@@ -116,11 +116,6 @@ func TestBuildRoundTripsEveryTrack(t *testing.T) {
 			seed, err := tagio.Parse(seedPath)
 			if err != nil {
 				t.Fatalf("parse seed %s: %v", tr.Seed, err)
-			}
-			built, err := tagio.Parse(path)
-			if err != nil {
-				t.Errorf("%s: parse: %v", tr.Path, err)
-				continue
 			}
 			if built.VorbisComment.Vendor != seed.VorbisComment.Vendor || !strings.HasPrefix(seed.VorbisComment.Vendor, "reference libFLAC") {
 				t.Errorf("%s: vendor %q, want the seed's %q", tr.Path, built.VorbisComment.Vendor, seed.VorbisComment.Vendor)
@@ -140,6 +135,17 @@ func TestBuildRoundTripsEveryTrack(t *testing.T) {
 	if tracks < 20 {
 		t.Errorf("round-tripped %d tracks, want at least 20", tracks)
 	}
+}
+
+// emptyListsNil returns ts with every empty list member set to nil.
+func emptyListsNil(ts tagio.TagSet) tagio.TagSet {
+	v := reflect.ValueOf(&ts).Elem()
+	for _, f := range v.Fields() {
+		if f.Kind() == reflect.Slice && f.Len() == 0 {
+			f.SetZero()
+		}
+	}
+	return ts
 }
 
 func TestCommittedFixtureStaysUnderBudget(t *testing.T) {
@@ -171,6 +177,7 @@ func stripVorbisComment(t *testing.T, src string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const vorbisCommentBlock = 4 // RFC 9639 section 8.1
 	var keep []tagio.Block
 	for _, b := range c.Blocks {
 		if b.Type != vorbisCommentBlock {

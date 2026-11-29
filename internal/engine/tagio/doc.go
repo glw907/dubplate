@@ -6,10 +6,11 @@
 // It sits beside internal/engine/tag, which computes the applied field
 // and touches no file.
 //
-// Read and Write sniff the file first and refuse one that is not FLAC;
-// Sniff and SupportedFormats name the formats tagio handles, and FLAC
-// is the only one. Parse is FLAC's own entry point and returns a FLAC
-// Container, which carries the pictures Read's TagSet does not.
+// Parse, ParseBounded and Write refuse a file that is not FLAC with
+// Sniff's error; Sniff and SupportedFormats name the formats tagio
+// handles, and FLAC is the only one. Parse returns a FLAC Container,
+// whose Tags method projects its comments into a TagSet and which
+// carries the pictures a TagSet does not.
 //
 // # Deliberate divergences from mediafile
 //
@@ -76,7 +77,7 @@
 //     filetype's Tiff.match excludes CR at offset 8 from its own TIFF
 //     test and routes that shape to Cr2, reporting image/x-canon-cr2
 //     (filetype/types/image.py:193-199, filetype/types/__init__.py:15-32);
-//     this package's sniffMediaType applies the same CR exclusion but
+//     this package's media-type sniff applies the same CR exclusion but
 //     has no seventh row to route the exclusion to, so a CR2-prefixed
 //     blob matches nothing and the write is refused. A cover
 //     realistically never carries a camera raw file, so the refusal
@@ -91,8 +92,8 @@
 //     whose comment cites quodlibet/mutagen issue 106 for the
 //     real-world shape a wrong block length takes). tagio trusts the
 //     block header's declared length outright and bounds-checks a
-//     block's own internal lengths against it, in vorbisField and
-//     decodePicture alike. A library file whose block length disagrees
+//     block's own internal lengths against it, in both block types
+//     alike. A library file whose block length disagrees
 //     with its own content is one beets can tag and tagio refuses, and
 //     the refusal reaches the intake gate as a rejection rather than a
 //     hardened re-derivation.

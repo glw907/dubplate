@@ -20,8 +20,9 @@ const flacSignature = "fLaC"
 // whose sync code always begins with the byte 0xFF.
 const (
 	blockStreamInfo    = 0
-	blockVorbisComment = 4
+	blockPadding       = 1
 	blockSeekTable     = 3
+	blockVorbisComment = 4
 	blockPicture       = 6
 	blockInvalidType   = 127
 )
@@ -37,16 +38,17 @@ const streamInfoSize = 34
 // last-block flag is set, a declared length running past the end of
 // the file, or a comment field name carrying a code point outside
 // U+0020 through U+007E. Parse returns the zero Container alongside
-// this error: a malformed file is never partly read.
+// this error: a malformed file is never partly read. Write also
+// returns it for a block it would emit whose payload is too long for
+// the block header's length field, leaving the file unchanged.
 var ErrMalformedContainer = errors.New("malformed FLAC container")
 
 // ErrUnsupportedContainer marks a stream whose first four bytes are
 // not the FLAC signature. The intake gate's allowlist branches on it.
 var ErrUnsupportedContainer = errors.New("unsupported container")
 
-// Block is one metadata block, carried by type, declared length and
-// payload, so a block this package does not decode still survives a
-// write unchanged.
+// Block is one metadata block, carried by type and payload, so a block
+// this package does not decode still survives a write unchanged.
 type Block struct {
 	// Type is the block's seven-bit type. Values 0 through 6 are the
 	// types RFC 9639 defines; 7 through 126 are reserved types this
@@ -55,9 +57,8 @@ type Block struct {
 	// Last reports whether this block's header carried the
 	// last-metadata-block flag.
 	Last bool
-	// Length is the block's declared payload length in bytes.
-	Length int
-	// Payload is the block's raw bytes, exactly Length long.
+	// Payload is the block's raw bytes, exactly as long as its header
+	// declared.
 	Payload []byte
 }
 
@@ -81,9 +82,11 @@ type StreamInfo struct {
 // decoded in on-disk order, and the frame region's extent as two
 // numbers rather than as bytes.
 type Container struct {
-	Blocks        []Block
-	StreamInfo    StreamInfo
-	VorbisComment VorbisComment
+	Blocks     []Block
+	StreamInfo StreamInfo
+	// VorbisComment is the decoded VORBIS_COMMENT block, or nil when
+	// the container carries none. An empty block is non-nil.
+	VorbisComment *VorbisComment
 	// Pictures holds every PICTURE block this container carried,
 	// decoded in the order they appeared. RFC 9639 section 8.8 allows
 	// more than one, unlike SEEKTABLE and VORBIS_COMMENT, so a second
@@ -168,8 +171,7 @@ func ParseBounded(path string, bounds Bounds) (Container, error) {
 }
 
 // parse opens path and walks its container; a nil bounds admits any
-// block size. A file that is not FLAC is refused with the four bytes
-// it carries, whatever kept them from being the signature.
+// block size. A file that is not FLAC is refused with [Sniff]'s error.
 func parse(path string, bounds *Bounds) (Container, error) {
 	f, err := openFile(path)
 	if err != nil {
@@ -177,34 +179,14 @@ func parse(path string, bounds *Bounds) (Container, error) {
 	}
 	defer func() { _ = f.Close() }()
 
-	sig, sigErr := readSignature(f, path)
+	if err := readSignature(f, path); err != nil {
+		return Container{}, err
+	}
 	stat, err := f.Stat()
 	if err != nil {
 		return Container{}, fmt.Errorf("tagio: stat %s: %w", path, err)
-	}
-	if sigErr != nil {
-		return Container{}, fmt.Errorf("tagio: %s: %w: signature %q", path, ErrUnsupportedContainer, sig[:])
 	}
 	return parseBlocks(f, path, stat.Size(), bounds)
-}
-
-// readContainer is [Parse] for Read and Write, opening path once. A
-// file that is not FLAC is refused with [Sniff]'s error, not parse's.
-func readContainer(path string) (Container, error) {
-	f, err := openFile(path)
-	if err != nil {
-		return Container{}, err
-	}
-	defer func() { _ = f.Close() }()
-
-	if _, err := readSignature(f, path); err != nil {
-		return Container{}, err
-	}
-	stat, err := f.Stat()
-	if err != nil {
-		return Container{}, fmt.Errorf("tagio: stat %s: %w", path, err)
-	}
-	return parseBlocks(f, path, stat.Size(), nil)
 }
 
 // parseBlocks reads the block chain that follows the signature. The
@@ -258,7 +240,7 @@ func parseBlocks(f *os.File, path string, size int64, bounds *Bounds) (Container
 			return Container{}, err
 		}
 
-		c.blocks = append(c.blocks, Block{Type: blockType, Last: last, Length: int(length), Payload: payload})
+		c.blocks = append(c.blocks, Block{Type: blockType, Last: last, Payload: payload})
 		offset = bodyOffset + length
 	}
 
@@ -282,13 +264,12 @@ func parseBlocks(f *os.File, path string, size int64, bounds *Bounds) (Container
 // chain holds the blocks parseBlocks has read so far and what it has
 // decoded from them.
 type chain struct {
-	blocks           []Block
-	streamInfo       StreamInfo
-	vorbisComment    VorbisComment
-	pictures         []Picture
-	sawStreamInfo    bool
-	sawVorbisComment bool
-	sawSeekTable     bool
+	blocks        []Block
+	streamInfo    StreamInfo
+	vorbisComment *VorbisComment
+	pictures      []Picture
+	sawStreamInfo bool
+	sawSeekTable  bool
 }
 
 // decode decodes payload as the next block of blockType and keeps what
@@ -308,15 +289,14 @@ func (c *chain) decode(path string, blockType byte, payload []byte) error {
 		c.streamInfo = si
 		c.sawStreamInfo = true
 	case blockVorbisComment:
-		if c.sawVorbisComment {
+		if c.vorbisComment != nil {
 			return malformed(path, "more than one VORBIS_COMMENT block")
 		}
 		vc, err := decodeVorbisComment(payload)
 		if err != nil {
 			return malformed(path, err.Error())
 		}
-		c.vorbisComment = vc
-		c.sawVorbisComment = true
+		c.vorbisComment = &vc
 	case blockSeekTable:
 		if c.sawSeekTable {
 			return malformed(path, "more than one SEEKTABLE block")

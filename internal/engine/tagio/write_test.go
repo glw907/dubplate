@@ -19,23 +19,23 @@ import (
 func goldenTagSet() TagSet {
 	return TagSet{
 		Album:               new("Al"),
-		Albumartists:        []string{"X", "Y"},
+		AlbumArtists:        []string{"X", "Y"},
 		Artist:              new("A"),
-		Bpm:                 new(120),
+		BPM:                 new(120),
 		Comp:                new(true),
 		Disc:                new(1),
-		Disctotal:           new(2),
+		DiscTotal:           new(2),
 		Title:               new("T"),
 		Track:               new(3),
-		Tracktotal:          new(12),
-		Albumtype:           new("album"),
-		Albumtypes:          []string{"album", "live"},
+		TrackTotal:          new(12),
+		AlbumType:           new("album"),
+		AlbumTypes:          []string{"album", "live"},
 		Year:                new(0),
 		OriginalYear:        new(1999),
 		OriginalMonth:       new(3),
 		OriginalDay:         new(4),
 		Arrangers:           []string{},
-		Catalognum:          new(""),
+		CatalogNum:          new(""),
 		Barcode:             new(""),
 		AcoustIDFingerprint: new("invented-fingerprint-value"),
 		AcoustIDID:          new("11111111-2222-3333-4444-555555555555"),
@@ -48,10 +48,10 @@ func goldenTagSet() TagSet {
 		R128AlbumGain:       new(-2.25),
 		R128TrackGain:       new(-1.5),
 		Remixers:            []string{"Invented Remixer"},
-		RgAlbumGain:         new(-6.5),
-		RgAlbumPeak:         new(0.654321),
-		RgTrackGain:         new(-7.25),
-		RgTrackPeak:         new(0.123456),
+		RGAlbumGain:         new(-6.5),
+		RGAlbumPeak:         new(0.654321),
+		RGTrackGain:         new(-7.25),
+		RGTrackPeak:         new(0.123456),
 		Subtitle:            new("Invented Subtitle"),
 	}
 }
@@ -84,9 +84,9 @@ func blockHeaderAndPayload(t *testing.T, path string, index int) (header, payloa
 	offset := int64(len(flacSignature))
 	for i, b := range c.Blocks {
 		if i == index {
-			return data[offset : offset+4], data[offset+4 : offset+4+int64(b.Length)]
+			return data[offset : offset+4], data[offset+4 : offset+4+int64(len(b.Payload))]
 		}
-		offset += 4 + int64(b.Length)
+		offset += 4 + int64(len(b.Payload))
 	}
 	t.Fatalf("%s: block index %d out of range, chain carries %d blocks", path, index, len(c.Blocks))
 	return nil, nil
@@ -327,7 +327,7 @@ func TestWriteReplacesLowercaseTitleCaseInsensitively(t *testing.T) {
 // members of each colliding pair in one call leaves the plural's
 // comments. All three colliding pairs are covered here at the
 // surviving-comments level that Write owns; tagset_test.go covers
-// Serialize's order only.
+// serialize's order only.
 func TestWriteCollidingPairLeavesPluralComments(t *testing.T) {
 	tests := []struct {
 		name string
@@ -335,8 +335,8 @@ func TestWriteCollidingPairLeavesPluralComments(t *testing.T) {
 		want []Comment
 	}{
 		{
-			name: "Albumtype/Albumtypes",
-			ts:   TagSet{Albumtype: new("album"), Albumtypes: []string{"album", "live"}},
+			name: "AlbumType/AlbumTypes",
+			ts:   TagSet{AlbumType: new("album"), AlbumTypes: []string{"album", "live"}},
 			want: []Comment{
 				{Name: "RELEASETYPE", Value: "album"},
 				{Name: "RELEASETYPE", Value: "live"},
@@ -345,16 +345,16 @@ func TestWriteCollidingPairLeavesPluralComments(t *testing.T) {
 			},
 		},
 		{
-			name: "MBArtistid/MBArtistids",
-			ts:   TagSet{MBArtistid: new("single-id"), MBArtistids: []string{"id-1", "id-2"}},
+			name: "MBArtistID/MBArtistIDs",
+			ts:   TagSet{MBArtistID: new("single-id"), MBArtistIDs: []string{"id-1", "id-2"}},
 			want: []Comment{
 				{Name: "MUSICBRAINZ_ARTISTID", Value: "id-1"},
 				{Name: "MUSICBRAINZ_ARTISTID", Value: "id-2"},
 			},
 		},
 		{
-			name: "MBAlbumartistid/MBAlbumartistids",
-			ts:   TagSet{MBAlbumartistid: new("single-id"), MBAlbumartistids: []string{"id-1", "id-2"}},
+			name: "MBAlbumArtistID/MBAlbumArtistIDs",
+			ts:   TagSet{MBAlbumArtistID: new("single-id"), MBAlbumArtistIDs: []string{"id-1", "id-2"}},
 			want: []Comment{
 				{Name: "MUSICBRAINZ_ALBUMARTISTID", Value: "id-1"},
 				{Name: "MUSICBRAINZ_ALBUMARTISTID", Value: "id-2"},
@@ -430,7 +430,7 @@ func TestWriteBlockChainPaddingPolicy(t *testing.T) {
 	if paddingCount != 1 {
 		t.Errorf("PADDING block count = %d, want 1", paddingCount)
 	}
-	if last.Type != blockPadding || !last.Last || last.Length != paddingSize {
+	if last.Type != blockPadding || !last.Last || len(last.Payload) != paddingSize {
 		t.Errorf("trailing block = %+v, want PADDING, last=true, length=%d", last, paddingSize)
 	}
 }
@@ -917,6 +917,10 @@ func TestWriteRefusalLeavesFileUnchanged(t *testing.T) {
 			if err == nil {
 				t.Fatalf("Write: got nil error, want a refusal")
 			}
+			want := "tagio: " + path + ": picture 0: picture data matches no recognized image format"
+			if err.Error() != want {
+				t.Errorf("Write error = %q, want %q", err, want)
+			}
 			got, readErr := os.ReadFile(path)
 			if readErr != nil {
 				t.Fatalf("read %s after refusal: %v", path, readErr)
@@ -1034,7 +1038,7 @@ func assertSinglePadding(t *testing.T, c Container) {
 	if count != 1 {
 		t.Errorf("PADDING block count = %d, want 1", count)
 	}
-	if last.Type != blockPadding || !last.Last || last.Length != paddingSize {
+	if last.Type != blockPadding || !last.Last || len(last.Payload) != paddingSize {
 		t.Errorf("trailing block = %+v, want PADDING, last=true, length=%d", last, paddingSize)
 	}
 }

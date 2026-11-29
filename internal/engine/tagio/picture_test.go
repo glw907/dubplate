@@ -133,7 +133,7 @@ func TestParsePictureRefusals(t *testing.T) {
 			if !errors.Is(err, ErrMalformedContainer) {
 				t.Errorf("Parse: err = %v, want errors.Is(err, ErrMalformedContainer)", err)
 			}
-			if len(c.Blocks) != 0 || len(c.Pictures) != 0 || len(c.VorbisComment.Comments) != 0 || c.FrameOffset != 0 || c.FrameLength != 0 {
+			if len(c.Blocks) != 0 || len(c.Pictures) != 0 || c.VorbisComment != nil || c.FrameOffset != 0 || c.FrameLength != 0 {
 				t.Errorf("Parse: returned a partly filled container on refusal: %+v", c)
 			}
 		})
@@ -268,7 +268,7 @@ func TestPictureGoldenDecode(t *testing.T) {
 	// The block's own arithmetic: eight u(32) fields (32 bytes) plus
 	// the three variable-length fields sums to the declared length of
 	// 78 (golden.txt PICTURE block). 78 is hard-coded rather than read
-	// back from c.Blocks[2].Length, which is the very value this
+	// back from len(c.Blocks[2].Payload), which is the very value this
 	// assertion exists to catch drifting from a field read at the
 	// wrong offset.
 	const wantPictureBlockLength = 78
@@ -342,21 +342,21 @@ func TestEncodePictureZerosGeometry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encodePicture: %v", err)
 	}
-	if b.Type != blockPicture {
-		t.Fatalf("block type = %d, want %d", b.Type, blockPicture)
+	if b.blockType != blockPicture {
+		t.Fatalf("block type = %d, want %d", b.blockType, blockPicture)
 	}
 
 	const wantMediaType = "image/png"
 	const wantDesc = "cover"
 	geomStart := 4 + 4 + len(wantMediaType) + 4 + len(wantDesc)
-	geometryBytes := b.Payload[geomStart : geomStart+16]
+	geometryBytes := b.payload[geomStart : geomStart+16]
 	for _, by := range geometryBytes {
 		if by != 0 {
 			t.Fatalf("geometry bytes = % x, want all zero", geometryBytes)
 		}
 	}
 
-	got, err := decodePicture(b.Payload, 0)
+	got, err := decodePicture(b.payload, 0)
 	if err != nil {
 		t.Fatalf("decodePicture(encodePicture(p)): %v", err)
 	}

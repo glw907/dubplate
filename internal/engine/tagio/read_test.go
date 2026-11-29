@@ -1,13 +1,22 @@
 package tagio
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
+
+// readTags parses path and projects its tags, the read-back every
+// write test grades.
+func readTags(path string) (TagSet, error) {
+	c, err := Parse(path)
+	if err != nil {
+		return TagSet{}, err
+	}
+	return c.Tags(), nil
+}
 
 // commentsFrom turns "NAME=VALUE" lines into the comment sequence a
 // parse hands the projection, so a case table reads the way
@@ -35,7 +44,7 @@ func runProjectCases(t *testing.T, cases []projectCase) {
 	t.Helper()
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := project(Container{VorbisComment: VorbisComment{Comments: commentsFrom(c.in...)}})
+			got := Container{VorbisComment: &VorbisComment{Comments: commentsFrom(c.in...)}}.Tags()
 			if !reflect.DeepEqual(got, c.want) {
 				t.Errorf("projection differs: %s", diffFields(got, c.want))
 			}
@@ -80,23 +89,23 @@ func show(v reflect.Value) string {
 // comment sequence for the 32 members a value reaches, and its
 // recorded read-back for the four corpus-unreachable cases (year 0
 // with month and day absent, arrangers absent, catalognum absent,
-// barcode absent). No value here is computed by Serialize, by project
+// barcode absent). No value here is computed by serialize, by Tags
 // or by the generator that wrote the golden.
 func goldenProjection() TagSet {
 	return TagSet{
 		AcoustIDFingerprint: new("invented-fingerprint-value"),
 		AcoustIDID:          new("11111111-2222-3333-4444-555555555555"),
 		Album:               new("Al"),
-		Albumartists:        []string{"X", "Y"},
-		Albumtype:           new("album"),
-		Albumtypes:          []string{"album", "live"},
+		AlbumArtists:        []string{"X", "Y"},
+		AlbumType:           new("album"),
+		AlbumTypes:          []string{"album", "live"},
 		Artist:              new("A"),
-		Bpm:                 new(120),
+		BPM:                 new(120),
 		Comments:            new("Invented comment text."),
 		Comp:                new(true),
 		Year:                new(0),
 		Disc:                new(1),
-		Disctotal:           new(2),
+		DiscTotal:           new(2),
 		Encoder:             new("Invented Encoder 1.0"),
 		Genres:              []string{"Ambient", "Drone"},
 		Grouping:            new("Invented Grouping"),
@@ -108,14 +117,14 @@ func goldenProjection() TagSet {
 		R128AlbumGain:       new(-2.25),
 		R128TrackGain:       new(-1.5),
 		Remixers:            []string{"Invented Remixer"},
-		RgAlbumGain:         new(-6.5),
-		RgAlbumPeak:         new(0.654321),
-		RgTrackGain:         new(-7.25),
-		RgTrackPeak:         new(0.123456),
+		RGAlbumGain:         new(-6.5),
+		RGAlbumPeak:         new(0.654321),
+		RGTrackGain:         new(-7.25),
+		RGTrackPeak:         new(0.123456),
 		Subtitle:            new("Invented Subtitle"),
 		Title:               new("T"),
 		Track:               new(3),
-		Tracktotal:          new(12),
+		TrackTotal:          new(12),
 	}
 }
 
@@ -126,9 +135,9 @@ func goldenProjection() TagSet {
 // unchanged when the two members are swapped in the projection, and
 // this comparison does not.
 func TestReadGolden(t *testing.T) {
-	got, err := Read(filepath.Join("testdata", "golden.flac"))
+	got, err := readTags(filepath.Join("testdata", "golden.flac"))
 	if err != nil {
-		t.Fatalf("Read: %v", err)
+		t.Fatalf("readTags: %v", err)
 	}
 	if want := goldenProjection(); !reflect.DeepEqual(got, want) {
 		t.Errorf("golden projection differs: %s", diffFields(got, want))
@@ -143,21 +152,21 @@ func TestReadGolden(t *testing.T) {
 // (mediafile/fields.py:48-54).
 func TestProjectStylePrecedence(t *testing.T) {
 	runProjectCases(t, []projectCase{
-		{"albumartist first style truthy", []string{"ALBUM ARTIST=First", "ALBUM_ARTIST=Second", "ALBUMARTIST=Third"}, TagSet{Albumartist: new("First")}},
-		{"albumartist first style empty", []string{"ALBUM ARTIST=", "ALBUM_ARTIST=Second", "ALBUMARTIST=Third"}, TagSet{Albumartist: new("Second")}},
-		{"albumartist zero in first style", []string{"ALBUM ARTIST=0", "ALBUM_ARTIST=Second"}, TagSet{Albumartist: new("0")}},
+		{"albumartist first style truthy", []string{"ALBUM ARTIST=First", "ALBUM_ARTIST=Second", "ALBUMARTIST=Third"}, TagSet{AlbumArtist: new("First")}},
+		{"albumartist first style empty", []string{"ALBUM ARTIST=", "ALBUM_ARTIST=Second", "ALBUMARTIST=Third"}, TagSet{AlbumArtist: new("Second")}},
+		{"albumartist zero in first style", []string{"ALBUM ARTIST=0", "ALBUM_ARTIST=Second"}, TagSet{AlbumArtist: new("0")}},
 
-		{"albumartists first style truthy", []string{"ALBUMARTISTS=X", "ALBUMARTISTS=Y", "ALBUM_ARTISTS=Z"}, TagSet{Albumartists: []string{"X", "Y"}}},
-		{"albumartists first style has no values", []string{"ALBUM_ARTISTS=Z", "ALBUM ARTISTS=RO"}, TagSet{Albumartists: []string{"Z"}}},
-		{"albumartists zero in first style", []string{"ALBUMARTISTS=0", "ALBUM_ARTISTS=Z"}, TagSet{Albumartists: []string{"0"}}},
+		{"albumartists first style truthy", []string{"ALBUMARTISTS=X", "ALBUMARTISTS=Y", "ALBUM_ARTISTS=Z"}, TagSet{AlbumArtists: []string{"X", "Y"}}},
+		{"albumartists first style has no values", []string{"ALBUM_ARTISTS=Z", "ALBUM ARTISTS=RO"}, TagSet{AlbumArtists: []string{"Z"}}},
+		{"albumartists zero in first style", []string{"ALBUMARTISTS=0", "ALBUM_ARTISTS=Z"}, TagSet{AlbumArtists: []string{"0"}}},
 
-		{"albumstatus first style truthy", []string{"RELEASESTATUS=official", "MUSICBRAINZ_ALBUMSTATUS=bootleg"}, TagSet{Albumstatus: new("official")}},
-		{"albumstatus first style empty", []string{"RELEASESTATUS=", "MUSICBRAINZ_ALBUMSTATUS=bootleg"}, TagSet{Albumstatus: new("bootleg")}},
-		{"albumstatus zero in first style", []string{"RELEASESTATUS=0", "MUSICBRAINZ_ALBUMSTATUS=bootleg"}, TagSet{Albumstatus: new("0")}},
+		{"albumstatus first style truthy", []string{"RELEASESTATUS=official", "MUSICBRAINZ_ALBUMSTATUS=bootleg"}, TagSet{AlbumStatus: new("official")}},
+		{"albumstatus first style empty", []string{"RELEASESTATUS=", "MUSICBRAINZ_ALBUMSTATUS=bootleg"}, TagSet{AlbumStatus: new("bootleg")}},
+		{"albumstatus zero in first style", []string{"RELEASESTATUS=0", "MUSICBRAINZ_ALBUMSTATUS=bootleg"}, TagSet{AlbumStatus: new("0")}},
 
-		{"albumtype first style truthy", []string{"RELEASETYPE=album", "MUSICBRAINZ_ALBUMTYPE=live"}, TagSet{Albumtype: new("album"), Albumtypes: []string{"album"}}},
-		{"albumtype first style empty", []string{"RELEASETYPE=", "MUSICBRAINZ_ALBUMTYPE=live"}, TagSet{Albumtype: new("live"), Albumtypes: []string{""}}},
-		{"albumtype zero in first style", []string{"RELEASETYPE=0", "MUSICBRAINZ_ALBUMTYPE=live"}, TagSet{Albumtype: new("0"), Albumtypes: []string{"0"}}},
+		{"albumtype first style truthy", []string{"RELEASETYPE=album", "MUSICBRAINZ_ALBUMTYPE=live"}, TagSet{AlbumType: new("album"), AlbumTypes: []string{"album"}}},
+		{"albumtype first style empty", []string{"RELEASETYPE=", "MUSICBRAINZ_ALBUMTYPE=live"}, TagSet{AlbumType: new("live"), AlbumTypes: []string{""}}},
+		{"albumtype zero in first style", []string{"RELEASETYPE=0", "MUSICBRAINZ_ALBUMTYPE=live"}, TagSet{AlbumType: new("0"), AlbumTypes: []string{"0"}}},
 
 		{"comments first style truthy", []string{"DESCRIPTION=First", "COMMENT=Second"}, TagSet{Comments: new("First")}},
 		{"comments first style empty", []string{"DESCRIPTION=", "COMMENT=Second"}, TagSet{Comments: new("Second")}},
@@ -167,9 +176,9 @@ func TestProjectStylePrecedence(t *testing.T) {
 		{"disc first style empty", []string{"DISC=", "DISCNUMBER=9"}, TagSet{Disc: new(9)}},
 		{"disc zero in first style", []string{"DISC=0", "DISCNUMBER=9"}, TagSet{Disc: new(0)}},
 
-		{"disctotal first style truthy", []string{"DISCTOTAL=2", "DISCC=7", "TOTALDISCS=8"}, TagSet{Disctotal: new(2)}},
-		{"disctotal first style empty", []string{"DISCTOTAL=", "DISCC=7", "TOTALDISCS=8"}, TagSet{Disctotal: new(7)}},
-		{"disctotal zero in first style", []string{"DISCTOTAL=0", "DISCC=7"}, TagSet{Disctotal: new(0)}},
+		{"disctotal first style truthy", []string{"DISCTOTAL=2", "DISCC=7", "TOTALDISCS=8"}, TagSet{DiscTotal: new(2)}},
+		{"disctotal first style empty", []string{"DISCTOTAL=", "DISCC=7", "TOTALDISCS=8"}, TagSet{DiscTotal: new(7)}},
+		{"disctotal zero in first style", []string{"DISCTOTAL=0", "DISCC=7"}, TagSet{DiscTotal: new(0)}},
 
 		{"encoder first style truthy", []string{"ENCODEDBY=First", "ENCODER=Second"}, TagSet{Encoder: new("First")}},
 		{"encoder first style empty", []string{"ENCODEDBY=", "ENCODER=Second"}, TagSet{Encoder: new("Second")}},
@@ -183,9 +192,9 @@ func TestProjectStylePrecedence(t *testing.T) {
 		{"track first style empty", []string{"TRACK=", "TRACKNUMBER=5"}, TagSet{Track: new(5)}},
 		{"track zero in first style", []string{"TRACK=0", "TRACKNUMBER=5"}, TagSet{Track: new(0)}},
 
-		{"tracktotal first style truthy", []string{"TRACKTOTAL=12", "TRACKC=7", "TOTALTRACKS=8"}, TagSet{Tracktotal: new(12)}},
-		{"tracktotal first style empty", []string{"TRACKTOTAL=", "TRACKC=7", "TOTALTRACKS=8"}, TagSet{Tracktotal: new(7)}},
-		{"tracktotal zero in first style", []string{"TRACKTOTAL=0", "TRACKC=7"}, TagSet{Tracktotal: new(0)}},
+		{"tracktotal first style truthy", []string{"TRACKTOTAL=12", "TRACKC=7", "TOTALTRACKS=8"}, TagSet{TrackTotal: new(12)}},
+		{"tracktotal first style empty", []string{"TRACKTOTAL=", "TRACKC=7", "TOTALTRACKS=8"}, TagSet{TrackTotal: new(7)}},
+		{"tracktotal zero in first style", []string{"TRACKTOTAL=0", "TRACKC=7"}, TagSet{TrackTotal: new(0)}},
 	})
 }
 
@@ -199,8 +208,8 @@ func TestProjectStylePrecedence(t *testing.T) {
 func TestProjectLastStyleRule(t *testing.T) {
 	runProjectCases(t, []projectCase{
 		{"catalognum empty reads absent", []string{"CATALOGNUMBER="}, TagSet{}},
-		{"catalognum value reads back", []string{"CATALOGNUMBER=CAT-1"}, TagSet{Catalognum: new("CAT-1")}},
-		{"catalognum empty falls through to a read-only style", []string{"CATALOGNUMBER=", "CATALOGID=CAT-2"}, TagSet{Catalognum: new("CAT-2")}},
+		{"catalognum value reads back", []string{"CATALOGNUMBER=CAT-1"}, TagSet{CatalogNum: new("CAT-1")}},
+		{"catalognum empty falls through to a read-only style", []string{"CATALOGNUMBER=", "CATALOGID=CAT-2"}, TagSet{CatalogNum: new("CAT-2")}},
 
 		{"barcode empty reads absent", []string{"BARCODE="}, TagSet{}},
 		{"barcode value reads back", []string{"BARCODE=0123456789012"}, TagSet{Barcode: new("0123456789012")}},
@@ -254,13 +263,13 @@ func TestProjectNumericCasts(t *testing.T) {
 		{"r128 positive value", []string{"R128_TRACK_GAIN=256"}, TagSet{R128TrackGain: new(1.0)}},
 		{"r128 unparsable is zero", []string{"R128_TRACK_GAIN=none"}, TagSet{R128TrackGain: new(0.0)}},
 
-		{"replaygain track gain strips dB", []string{"REPLAYGAIN_TRACK_GAIN=-7.50 dB"}, TagSet{RgTrackGain: new(-7.5)}},
-		{"replaygain album gain strips dB", []string{"REPLAYGAIN_ALBUM_GAIN=3.00 dB"}, TagSet{RgAlbumGain: new(3.0)}},
-		{"replaygain gain without the suffix", []string{"REPLAYGAIN_TRACK_GAIN=-7.50"}, TagSet{RgTrackGain: new(-7.5)}},
-		{"replaygain peaks carry no suffix", []string{"REPLAYGAIN_TRACK_PEAK=0.987654", "REPLAYGAIN_ALBUM_PEAK=1.000000"}, TagSet{RgTrackPeak: new(0.987654), RgAlbumPeak: new(1.0)}},
+		{"replaygain track gain strips dB", []string{"REPLAYGAIN_TRACK_GAIN=-7.50 dB"}, TagSet{RGTrackGain: new(-7.5)}},
+		{"replaygain album gain strips dB", []string{"REPLAYGAIN_ALBUM_GAIN=3.00 dB"}, TagSet{RGAlbumGain: new(3.0)}},
+		{"replaygain gain without the suffix", []string{"REPLAYGAIN_TRACK_GAIN=-7.50"}, TagSet{RGTrackGain: new(-7.5)}},
+		{"replaygain peaks carry no suffix", []string{"REPLAYGAIN_TRACK_PEAK=0.987654", "REPLAYGAIN_ALBUM_PEAK=1.000000"}, TagSet{RGTrackPeak: new(0.987654), RGAlbumPeak: new(1.0)}},
 
 		{"int takes a leading numeric prefix", []string{"TRACK=3/12"}, TagSet{Track: new(3)}},
-		{"int without a prefix is zero", []string{"BPM=fast"}, TagSet{Bpm: new(0)}},
+		{"int without a prefix is zero", []string{"BPM=fast"}, TagSet{BPM: new(0)}},
 		{"bool one is true", []string{"COMPILATION=1"}, TagSet{Comp: new(true)}},
 		{"bool zero is false", []string{"COMPILATION=0"}, TagSet{Comp: new(false)}},
 		{"bool unparsable is false", []string{"COMPILATION=yes"}, TagSet{Comp: new(false)}},
@@ -275,8 +284,8 @@ func TestProjectLists(t *testing.T) {
 	runProjectCases(t, []projectCase{
 		{"every value under the key", []string{"GENRE=Ambient", "GENRE=Drone", "GENRE=Field Recording"}, TagSet{Genres: []string{"Ambient", "Drone", "Field Recording"}}},
 		{"one value is a one-element list", []string{"REMIXER=Invented Remixer"}, TagSet{Remixers: []string{"Invented Remixer"}}},
-		{"a single-valued field over a repeated key reads the first value", []string{"MUSICBRAINZ_ARTISTID=first-id", "MUSICBRAINZ_ARTISTID=second-id"}, TagSet{MBArtistid: new("first-id"), MBArtistids: []string{"first-id", "second-id"}}},
-		{"values keep their on-disk order across styles", []string{"ALBUMARTISTS=Y", "ALBUMARTISTS=X"}, TagSet{Albumartists: []string{"Y", "X"}}},
+		{"a single-valued field over a repeated key reads the first value", []string{"MUSICBRAINZ_ARTISTID=first-id", "MUSICBRAINZ_ARTISTID=second-id"}, TagSet{MBArtistID: new("first-id"), MBArtistIDs: []string{"first-id", "second-id"}}},
+		{"values keep their on-disk order across styles", []string{"ALBUMARTISTS=Y", "ALBUMARTISTS=X"}, TagSet{AlbumArtists: []string{"Y", "X"}}},
 	})
 }
 
@@ -315,37 +324,6 @@ func TestProjectReplacesInvalidUTF8(t *testing.T) {
 		{"lone continuation byte", []string{"TITLE=a\x80b"}, TagSet{Title: new("a�b")}},
 		{"truncated three-byte sequence", []string{"GENRE=\xe2\x82"}, TagSet{Genres: []string{"�"}}},
 	})
-}
-
-// TestReadReturnsParseSentinels grades C14 through the exported entry
-// point: a caller branching on either sentinel branches on the same
-// error whether it parsed the container itself or read its tags.
-func TestReadReturnsParseSentinels(t *testing.T) {
-	blocks := wellFormedBlocks()
-	blocks[1].Payload = vorbisCommentPayload("tagio test", []string{"TITLE=A"})
-	second := blocks[1]
-	malformedChain := append([]testBlock{blocks[0], blocks[1], second}, blocks[2:]...)
-
-	tests := []struct {
-		name string
-		data []byte
-		want error
-	}{
-		{"not a FLAC stream", []byte("ID3\x04rest of a tagged MP3"), ErrUnsupportedContainer},
-		{"two VORBIS_COMMENT blocks", buildContainer(malformedChain, nil), ErrMalformedContainer},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ts, err := Read(writeFixture(t, tt.data))
-			if !errors.Is(err, tt.want) {
-				t.Fatalf("Read error = %v, want %v", err, tt.want)
-			}
-			if !reflect.DeepEqual(ts, TagSet{}) {
-				t.Errorf("refused read returned %s, want the zero TagSet", diffFields(ts, TagSet{}))
-			}
-		})
-	}
 }
 
 // TestSafeCastInt grades safe_cast's leading-numeric-prefix rule and

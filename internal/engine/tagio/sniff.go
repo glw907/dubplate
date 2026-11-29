@@ -8,13 +8,14 @@ import (
 )
 
 // Format identifies a container format tagio reads and writes. FLAC is
-// the only one; a second format brings its own constant, and Read and
-// Write then branch on what Sniff reports.
+// the only one; a second format brings its own constant, and Parse
+// and Write then branch on what Sniff reports. The zero Format names no
+// format, so a Sniff failure never reads as a supported one.
 type Format int
 
 const (
 	// FormatFLAC is native FLAC, RFC 9639's own container.
-	FormatFLAC Format = iota
+	FormatFLAC Format = iota + 1
 )
 
 // SupportedFormats returns every Format tagio handles, in ascending
@@ -36,7 +37,7 @@ func Sniff(path string) (Format, error) {
 		return 0, err
 	}
 	defer func() { _ = f.Close() }()
-	if _, err := readSignature(f, path); err != nil {
+	if err := readSignature(f, path); err != nil {
 		return 0, err
 	}
 	return FormatFLAC, nil
@@ -50,18 +51,17 @@ func openFile(path string) (*os.File, error) {
 	return f, nil
 }
 
-// readSignature returns f's leading four bytes, zero past a short read.
-// When they are not FLAC's signature it also returns
-// [ErrUnsupportedContainer], or the read's own error when the read
+// readSignature returns [ErrUnsupportedContainer] when f's leading four
+// bytes are not FLAC's signature, or the read's own error when the read
 // failed short of end of file.
-func readSignature(f *os.File, path string) ([4]byte, error) {
+func readSignature(f *os.File, path string) error {
 	var sig [4]byte
 	n, err := f.ReadAt(sig[:], 0)
 	if n < len(sig) && err != nil && !errors.Is(err, io.EOF) {
-		return sig, fmt.Errorf("tagio: read %s: %w", path, err)
+		return fmt.Errorf("tagio: read %s: %w", path, err)
 	}
 	if string(sig[:]) != flacSignature {
-		return sig, fmt.Errorf("tagio: %s: %w", path, ErrUnsupportedContainer)
+		return fmt.Errorf("tagio: %s: %w", path, ErrUnsupportedContainer)
 	}
-	return sig, nil
+	return nil
 }

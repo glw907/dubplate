@@ -33,16 +33,16 @@ type TagSet struct {
 	AcoustIDFingerprint *string  `json:"acoustid_fingerprint"`
 	AcoustIDID          *string  `json:"acoustid_id"`
 	Album               *string  `json:"album"`
-	Albumartist         *string  `json:"albumartist"`
-	AlbumartistCredit   *string  `json:"albumartist_credit"`
-	AlbumartistSort     *string  `json:"albumartist_sort"`
-	Albumartists        []string `json:"albumartists"`
-	AlbumartistsCredit  []string `json:"albumartists_credit"`
-	AlbumartistsSort    []string `json:"albumartists_sort"`
-	Albumdisambig       *string  `json:"albumdisambig"`
-	Albumstatus         *string  `json:"albumstatus"`
-	Albumtype           *string  `json:"albumtype"`
-	Albumtypes          []string `json:"albumtypes"`
+	AlbumArtist         *string  `json:"albumartist"`
+	AlbumArtistCredit   *string  `json:"albumartist_credit"`
+	AlbumArtistSort     *string  `json:"albumartist_sort"`
+	AlbumArtists        []string `json:"albumartists"`
+	AlbumArtistsCredit  []string `json:"albumartists_credit"`
+	AlbumArtistsSort    []string `json:"albumartists_sort"`
+	AlbumDisambig       *string  `json:"albumdisambig"`
+	AlbumStatus         *string  `json:"albumstatus"`
+	AlbumType           *string  `json:"albumtype"`
+	AlbumTypes          []string `json:"albumtypes"`
 	Arrangers           []string `json:"arrangers"`
 	Artist              *string  `json:"artist"`
 	ArtistCredit        *string  `json:"artist_credit"`
@@ -50,10 +50,10 @@ type TagSet struct {
 	Artists             []string `json:"artists"`
 	ArtistsCredit       []string `json:"artists_credit"`
 	ArtistsSort         []string `json:"artists_sort"`
-	Asin                *string  `json:"asin"`
+	ASIN                *string  `json:"asin"`
 	Barcode             *string  `json:"barcode"`
-	Bpm                 *int     `json:"bpm"`
-	Catalognum          *string  `json:"catalognum"`
+	BPM                 *int     `json:"bpm"`
+	CatalogNum          *string  `json:"catalognum"`
 	Comments            *string  `json:"comments"`
 	Comp                *bool    `json:"comp"`
 	ComposerSort        *string  `json:"composer_sort"`
@@ -63,26 +63,26 @@ type TagSet struct {
 	Month               *int     `json:"month"`
 	Day                 *int     `json:"day"`
 	Disc                *int     `json:"disc"`
-	Disctitle           *string  `json:"disctitle"`
-	Disctotal           *int     `json:"disctotal"`
+	DiscTitle           *string  `json:"disctitle"`
+	DiscTotal           *int     `json:"disctotal"`
 	Encoder             *string  `json:"encoder"`
 	Genres              []string `json:"genres"`
 	Grouping            *string  `json:"grouping"`
 	InitialKey          *string  `json:"initial_key"`
-	Isrc                *string  `json:"isrc"`
+	ISRC                *string  `json:"isrc"`
 	Label               *string  `json:"label"`
 	Language            *string  `json:"language"`
 	Lyricists           []string `json:"lyricists"`
 	Lyrics              *string  `json:"lyrics"`
-	MBAlbumartistid     *string  `json:"mb_albumartistid"`
-	MBAlbumartistids    []string `json:"mb_albumartistids"`
-	MBAlbumid           *string  `json:"mb_albumid"`
-	MBArtistid          *string  `json:"mb_artistid"`
-	MBArtistids         []string `json:"mb_artistids"`
-	MBReleasegroupid    *string  `json:"mb_releasegroupid"`
-	MBReleasetrackid    *string  `json:"mb_releasetrackid"`
-	MBTrackid           *string  `json:"mb_trackid"`
-	MBWorkid            *string  `json:"mb_workid"`
+	MBAlbumArtistID     *string  `json:"mb_albumartistid"`
+	MBAlbumArtistIDs    []string `json:"mb_albumartistids"`
+	MBAlbumID           *string  `json:"mb_albumid"`
+	MBArtistID          *string  `json:"mb_artistid"`
+	MBArtistIDs         []string `json:"mb_artistids"`
+	MBReleaseGroupID    *string  `json:"mb_releasegroupid"`
+	MBReleaseTrackID    *string  `json:"mb_releasetrackid"`
+	MBTrackID           *string  `json:"mb_trackid"`
+	MBWorkID            *string  `json:"mb_workid"`
 	Media               *string  `json:"media"`
 	OriginalYear        *int     `json:"original_year"`
 	OriginalMonth       *int     `json:"original_month"`
@@ -90,13 +90,13 @@ type TagSet struct {
 	R128AlbumGain       *float64 `json:"r128_album_gain"`
 	R128TrackGain       *float64 `json:"r128_track_gain"`
 	Remixers            []string `json:"remixers"`
-	RgAlbumGain         *float64 `json:"rg_album_gain"`
-	RgAlbumPeak         *float64 `json:"rg_album_peak"`
-	RgTrackGain         *float64 `json:"rg_track_gain"`
-	RgTrackPeak         *float64 `json:"rg_track_peak"`
+	RGAlbumGain         *float64 `json:"rg_album_gain"`
+	RGAlbumPeak         *float64 `json:"rg_album_peak"`
+	RGTrackGain         *float64 `json:"rg_track_gain"`
+	RGTrackPeak         *float64 `json:"rg_track_peak"`
 	Script              *string  `json:"script"`
 	Subtitle            *string  `json:"subtitle"`
 	Title               *string  `json:"title"`
 	Track               *int     `json:"track"`
-	Tracktotal          *int     `json:"tracktotal"`
+	TrackTotal          *int     `json:"tracktotal"`
 }

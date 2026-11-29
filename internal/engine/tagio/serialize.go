@@ -6,36 +6,32 @@ import (
 	"strconv"
 )
 
-// KeyWrite is one field's contribution to a write, named by the field's
-// ledger name in Field. Deletes lists a read-only style only when the
+// keyWrite is one field's contribution to a write, named by the field's
+// ledger name in field. deletes lists a read-only style only when the
 // field is absent, because read_only blocks a set but not a delete;
-// Writes covers writable styles only.
-type KeyWrite struct {
-	Field   string
-	Deletes []string
-	Writes  []Comment
+// writes covers writable styles only.
+type keyWrite struct {
+	field   string
+	deletes []string
+	writes  []Comment
 }
 
-// Serialize turns ts into one KeyWrite per field, in the field table's
+// serialize turns ts into one keyWrite per field, in the field table's
 // write order. An absent member deletes every key its field owns; a
 // present one, empty included, deletes the writable keys and writes
 // its comments in their place. The year, month and day members compose
-// into one KeyWrite named for the year, as do the three original_
+// into one keyWrite named for the year, as do the three original_
 // members, because one DATE or ORIGINALDATE comment carries all three
-// components. Two TagSets that Serialize identically write identical
-// comments, so a caller can compare TagSets through its result.
-func Serialize(ts TagSet) []KeyWrite {
-	out := make([]KeyWrite, 0, len(fields))
+// components.
+func serialize(ts TagSet) []keyWrite {
+	out := make([]keyWrite, 0, len(fields))
 	for _, f := range fields {
-		if f.codec.write == nil {
-			continue
-		}
 		writes, present := f.codec.write(&ts, f.styles)
 		if !present {
-			out = append(out, KeyWrite{Field: f.name, Deletes: allKeys(f.styles)})
+			out = append(out, keyWrite{field: f.name, deletes: allKeys(f.styles)})
 			continue
 		}
-		out = append(out, KeyWrite{Field: f.name, Deletes: writableKeys(f.styles), Writes: writes})
+		out = append(out, keyWrite{field: f.name, deletes: writableKeys(f.styles), writes: writes})
 	}
 	return out
 }
@@ -78,8 +74,8 @@ func listComments(styles []style, values []string) []Comment {
 	return out
 }
 
-// formatBool writes comp as "1" or "0", never "true" or "false"
-// (mediafile:535, StorageStyle.serialize).
+// formatBool writes b as "1" or "0", never "true" or "false", as
+// StorageStyle.serialize does.
 func formatBool(b bool) string {
 	if b {
 		return "1"
@@ -89,19 +85,19 @@ func formatBool(b bool) string {
 
 // formatGain writes a ReplayGain gain to two decimal places, the
 // default float_places, with the " dB" suffix that is the only suffix
-// in the FLAC table (mediafile:836, :846).
+// in the FLAC table.
 func formatGain(v float64) string {
 	return fmt.Sprintf("%.2f dB", v)
 }
 
 // formatPeak writes a ReplayGain peak to six decimal places, with no
-// suffix (mediafile:856, :864).
+// suffix.
 func formatPeak(v float64) string {
 	return fmt.Sprintf("%.6f", v)
 }
 
 // formatQ8 writes an R128 gain as an integer string, the value shifted
-// by fraction_bits=8: round(value * 2**8) (mediafile:874, :881;
+// by fraction_bits=8: round(value * 2**8) (mediafile
 // __init__.py:870-884). r128_track_gain = -1.5 writes
 // R128_TRACK_GAIN=-384.
 func formatQ8(v float64) string {
@@ -138,7 +134,7 @@ func dateComments(styles []style, y, m, d int) []Comment {
 	return out
 }
 
-func valueOr(v *int) int {
+func orZero(v *int) int {
 	if v == nil {
 		return 0
 	}

@@ -26,7 +26,7 @@ type VorbisComment struct {
 // little-endian throughout: a vendor length and string, a comment
 // count, then each comment's length and its NAME=VALUE bytes.
 func decodeVorbisComment(payload []byte) (VorbisComment, error) {
-	vendor, rest, err := vorbisField(payload)
+	vendor, rest, err := cutLengthPrefixed(binary.LittleEndian, payload)
 	if err != nil {
 		return VorbisComment{}, fmt.Errorf("vendor string: %w", err)
 	}
@@ -38,7 +38,7 @@ func decodeVorbisComment(payload []byte) (VorbisComment, error) {
 
 	var comments []Comment
 	for i := range count {
-		field, remainder, err := vorbisField(rest)
+		field, remainder, err := cutLengthPrefixed(binary.LittleEndian, rest)
 		if err != nil {
 			return VorbisComment{}, fmt.Errorf("comment %d: %w", i, err)
 		}
@@ -66,20 +66,6 @@ func validateFieldName(name string) error {
 		}
 	}
 	return nil
-}
-
-// vorbisField splits one length-prefixed field off the front of b,
-// checking the declared length against what remains before any slice
-// is taken.
-func vorbisField(b []byte) (field, rest []byte, err error) {
-	if len(b) < 4 {
-		return nil, nil, fmt.Errorf("length field wants 4 bytes, %d remain", len(b))
-	}
-	size := binary.LittleEndian.Uint32(b[:4])
-	if uint64(4)+uint64(size) > uint64(len(b)) {
-		return nil, nil, fmt.Errorf("field declares %d bytes, %d remain", size, len(b)-4)
-	}
-	return b[4 : 4+size], b[4+size:], nil
 }
 
 // encodeVorbisComment lays out a VORBIS_COMMENT payload in the shape
