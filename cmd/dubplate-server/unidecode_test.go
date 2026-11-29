@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/glw907/dubplate/internal/config"
-	"github.com/glw907/dubplate/internal/engine/matcher/unidecode"
+	"github.com/glw907/dubplate/internal/unidecode"
 )
 
 // installTestUnidecodeTable installs a valid table into stateDir by

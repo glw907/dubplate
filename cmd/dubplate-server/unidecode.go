@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/glw907/dubplate/internal/config"
-	"github.com/glw907/dubplate/internal/engine/matcher/unidecode"
+	"github.com/glw907/dubplate/internal/unidecode"
 	"github.com/spf13/cobra"
 )
 

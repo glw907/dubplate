@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/glw907/dubplate/internal/engine/matcher"
-	"github.com/glw907/dubplate/internal/engine/matcher/unidecode/unidecodetest"
+	"github.com/glw907/dubplate/internal/unidecode/unidecodetest"
 )
 
 // TestMain installs the pinned Unidecode transliterator before any

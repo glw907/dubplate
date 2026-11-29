@@ -7,8 +7,8 @@ import (
 	"slices"
 
 	"github.com/glw907/dubplate/internal/engine/matcher"
-	"github.com/glw907/dubplate/internal/engine/matcher/unidecode"
 	"github.com/glw907/dubplate/internal/harness/cassette"
+	"github.com/glw907/dubplate/internal/unidecode"
 )
 
 // CheckCaseWeights asserts that got, a committed case's echoed
