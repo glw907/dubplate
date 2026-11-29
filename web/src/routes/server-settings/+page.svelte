@@ -116,7 +116,7 @@ in a new tab, so the edit survives in this one, and a control to retry it.
       succeeded: async () => {
         // The field just written shows what the server now holds, an edit
         // or not. A failed re-read leaves the list stale, so the field
-        // keeps what the admin sent rather than the value it replaced.
+        // keeps its draft rather than the value the write replaced.
         const written = list.entries.find((setting) => setting.key === key);
         if (!list.refreshFailed && written?.value !== undefined) drafts[key] = written.value;
         // A control that removed itself (the retry button, or a Reset

@@ -92,7 +92,9 @@ marks that field and moves focus to it.
   // The field the last refusal named; typing into it clears the mark.
   let erroredField = $state<Field | null>(null);
   // Each field's `:user-invalid` state, which the browser sets once the
-  // admin has touched it, so the field says what its red border shows.
+  // admin has touched it, so the field says what its red border shows. A
+  // submit the browser blocks fires `invalid` on each refused field, with
+  // no blur or input on the ones never visited.
   let userInvalid = $state<Record<Field, boolean>>({ ...NONE_INVALID });
 
   let pending = $state.raw<{ change: MemberChange; member: Member } | null>(null);
@@ -103,8 +105,14 @@ marks that field and moves focus to it.
     return erroredField === field || userInvalid[field];
   }
 
+  // The address hint names a malformed address, so an empty one, which
+  // `required` alone refuses, shows none.
+  function hinted(field: Field): boolean {
+    return userInvalid[field] && (field !== 'address' || address !== '');
+  }
+
   function describedBy(field: Field): string | undefined {
-    const ids = [(field === 'username' || userInvalid[field]) && HINT_ID[field], erroredField === field && OUTCOME_ID];
+    const ids = [(field === 'username' || hinted(field)) && HINT_ID[field], erroredField === field && OUTCOME_ID];
     return ids.filter(Boolean).join(' ') || undefined;
   }
 
@@ -252,10 +260,11 @@ marks that field and moves focus to it.
           aria-invalid={invalid('address') || undefined}
           aria-describedby={describedBy('address')}
           onblur={(event) => checkField('address', event.currentTarget)}
+          oninvalid={() => (userInvalid.address = true)}
           oninput={(event) => editField('address', event.currentTarget)}
           bind:value={address}
         />
-        {#if userInvalid.address}<p id={HINT_ID.address} class="validator-hint">{API_DETAILS.invalid_address}</p>{/if}
+        {#if hinted('address')}<p id={HINT_ID.address} class="validator-hint">{API_DETAILS.invalid_address}</p>{/if}
       </div>
 
       <div class="fieldset">
@@ -270,10 +279,11 @@ marks that field and moves focus to it.
           aria-invalid={invalid('displayName') || undefined}
           aria-describedby={describedBy('displayName')}
           onblur={(event) => checkField('displayName', event.currentTarget)}
+          oninvalid={() => (userInvalid.displayName = true)}
           oninput={(event) => editField('displayName', event.currentTarget)}
           bind:value={displayName}
         />
-        {#if userInvalid.displayName}<p id={HINT_ID.displayName} class="validator-hint">{API_DETAILS.blank_display_name}</p>{/if}
+        {#if hinted('displayName')}<p id={HINT_ID.displayName} class="validator-hint">{API_DETAILS.blank_display_name}</p>{/if}
       </div>
 
       <div class="fieldset">
@@ -292,6 +302,7 @@ marks that field and moves focus to it.
           aria-invalid={invalid('username') || undefined}
           aria-describedby={describedBy('username')}
           onblur={(event) => checkField('username', event.currentTarget)}
+          oninvalid={() => (userInvalid.username = true)}
           oninput={(event) => editField('username', event.currentTarget)}
           bind:value={username}
         />

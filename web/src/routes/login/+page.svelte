@@ -47,13 +47,15 @@ layout's skip-link target (W3.6).
   // Typing clears a server's `invalid_address` mark; a fresh answer sets it again.
   let addressEdited = $state(false);
   // The field's `:user-invalid` state, which reveals the same hint, so
-  // the field is marked and described by it whichever check failed.
+  // the field is marked and described by it whichever check failed. A
+  // submit the browser blocks fires `invalid`, not blur, on the field.
   let userInvalid = $state(false);
 
   const outcome = $derived<AuthOutcome | null>(result?.kind === 'ok' ? result.value.outcome : null);
   const isMoment = $derived(outcome === 'sent' || outcome === 'requested');
   const addressInvalid = $derived(outcome === 'invalid_address' && !addressEdited);
-  const hintShown = $derived(addressInvalid || userInvalid);
+  // The hint names a malformed address; an empty one fails `required` alone.
+  const hintShown = $derived(addressInvalid || (userInvalid && address !== ''));
   const feedback = $derived<Feedback | null>(result && !isMoment && outcome !== 'invalid_address' ? authFeedback(result) : null);
   const titleState = $derived(isMoment ? TITLES.loginSent : outcome === 'signed_out' ? TITLES.signedOut : TITLES.login);
 
@@ -133,9 +135,10 @@ layout's skip-link target (W3.6).
           autocomplete="email"
           required
           class={['input validator', addressInvalid && 'input-error']}
-          aria-invalid={hintShown ? 'true' : undefined}
+          aria-invalid={addressInvalid || userInvalid ? 'true' : undefined}
           aria-describedby={hintShown ? 'address-hint' : undefined}
           onblur={(event) => (userInvalid = event.currentTarget.matches(':user-invalid'))}
+          oninvalid={() => (userInvalid = true)}
           oninput={(event) => {
             addressEdited = true;
             userInvalid = event.currentTarget.matches(':user-invalid');
@@ -144,8 +147,9 @@ layout's skip-link target (W3.6).
           bind:this={addressInput}
         />
         <!-- DaisyUI shows the hint on the field's own :user-invalid; the
-             server's refusal shows it through `aria-invalid`. -->
-        <p id="address-hint" class="validator-hint hidden">{AUTH_OUTCOMES.invalid_address}</p>
+             server's refusal shows it through `aria-invalid`. An empty
+             field gets none, since `required` alone refuses it. -->
+        {#if hintShown}<p id="address-hint" class="validator-hint hidden">{AUTH_OUTCOMES.invalid_address}</p>{/if}
       </fieldset>
       <button type="submit" class="btn btn-primary" aria-disabled={submitting || undefined}>{TITLES.login}</button>
     </form>

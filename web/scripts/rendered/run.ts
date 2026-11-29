@@ -2887,8 +2887,10 @@ async function loginOutcomeRows(browser: Browser, endpoints: Endpoints): Promise
  * silent: the focus move reads the description, so an announcement would
  * say the line twice. Before any submit, a malformed address typed and
  * left shows the same hint from the browser's own check, and the field
- * is marked and described by it. An Enter submit, which leaves focus in
- * the field, has the line announced.
+ * is marked and described by it, as it is after an Enter submit the
+ * browser blocks; an empty field blocked that way is marked with no hint.
+ * An Enter submit the server answers, which leaves focus in the field,
+ * has the line announced.
  */
 async function loginInvalidAddressReport(visit: Visit, c: LoginCase, endpoints: Endpoints, before: number): Promise<void> {
   const page = visit.page;
@@ -2925,6 +2927,25 @@ async function loginInvalidAddressReport(visit: Visit, c: LoginCase, endpoints: 
   const clientAriaInvalid = await field.getAttribute('aria-invalid');
   const clientDescribedBy = await field.getAttribute('aria-describedby');
 
+  // A submit the browser blocks fires `invalid`, not blur, on the field
+  // that keeps focus. An empty field is marked and shows no format hint;
+  // a malformed one is marked and described by the hint.
+  await page.reload();
+  await page.getByRole('heading', { level: 1 }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+  await page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).press('Enter');
+  const emptyBlocked = await page.evaluate(() => ({
+    invalid: document.querySelector('#address')?.getAttribute('aria-invalid') ?? null,
+    describedBy: document.querySelector('#address')?.getAttribute('aria-describedby') ?? null,
+    hint: document.querySelector('#address-hint') !== null
+  }));
+  await page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill('not-an-address');
+  await page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).press('Enter');
+  const malformedBlocked = await page.evaluate(() => ({
+    invalid: document.querySelector('#address')?.getAttribute('aria-invalid') ?? null,
+    describedBy: document.querySelector('#address')?.getAttribute('aria-describedby') ?? null,
+    focused: document.activeElement?.id === 'address'
+  }));
+
   // Enter submits from the field itself, so focus is already there and a
   // focus move reads nothing: the line is announced instead. The answer
   // is intercepted, once, so the case adds no request to the budget.
@@ -2952,8 +2973,14 @@ async function loginInvalidAddressReport(visit: Visit, c: LoginCase, endpoints: 
       clientHintShown &&
       clientAriaInvalid === 'true' &&
       clientDescribedBy === 'address-hint' &&
+      emptyBlocked.invalid === 'true' &&
+      emptyBlocked.describedBy === null &&
+      !emptyBlocked.hint &&
+      malformedBlocked.invalid === 'true' &&
+      malformedBlocked.describedBy === 'address-hint' &&
+      malformedBlocked.focused &&
       enterSaid.text === AUTH_OUTCOMES.invalid_address,
-    detail: `hint shown ${hintShown} text ${JSON.stringify(hintText)}; #outcome count ${outcomeCount} (want 0); aria-invalid ${JSON.stringify(ariaInvalid)} aria-describedby ${JSON.stringify(describedBy)} focused ${focused}; announced ${JSON.stringify(said.text)} as ${said.politeness} (want none); real request-link POSTs seen ${requestsSeen}; hint shown before submit for a malformed address ${clientHintShown}, aria-invalid ${JSON.stringify(clientAriaInvalid)} aria-describedby ${JSON.stringify(clientDescribedBy)}; announced after an Enter submit ${JSON.stringify(enterSaid.text)} as ${enterSaid.politeness}`
+    detail: `hint shown ${hintShown} text ${JSON.stringify(hintText)}; #outcome count ${outcomeCount} (want 0); aria-invalid ${JSON.stringify(ariaInvalid)} aria-describedby ${JSON.stringify(describedBy)} focused ${focused}; announced ${JSON.stringify(said.text)} as ${said.politeness} (want none); real request-link POSTs seen ${requestsSeen}; hint shown before submit for a malformed address ${clientHintShown}, aria-invalid ${JSON.stringify(clientAriaInvalid)} aria-describedby ${JSON.stringify(clientDescribedBy)}; blocked empty Enter ${JSON.stringify(emptyBlocked)}; blocked malformed Enter ${JSON.stringify(malformedBlocked)}; announced after an Enter submit ${JSON.stringify(enterSaid.text)} as ${enterSaid.politeness}`
   });
 }
 
@@ -3684,14 +3711,6 @@ async function signIn(context: BrowserContext, link: string): Promise<Visit> {
 /** A fresh address the add-member row writes: not on the fixture roster at the run's start. */
 const NEW_MEMBER_ADDRESS = 'new-member@example.test';
 
-/**
- * The admin's add-member flow against the real roster API (R-5cii19's
- * boundary, `internal/auth/admin.go`): sign in, read the fixture
- * roster's two starting members, add a fresh address (`added`, the list
- * grows by one), repeat it (`duplicate_address`), and prove the form
- * carries no control named `admin` and the POST body's key set is a
- * subset of the three write fields.
- */
 /** Whether the add form's address hint is on screen, and its words. */
 async function addressHintState(page: Page): Promise<{ shown: boolean; text: string }> {
   return await page.evaluate(() => {
@@ -3702,6 +3721,14 @@ async function addressHintState(page: Page): Promise<{ shown: boolean; text: str
   });
 }
 
+/**
+ * The admin's add-member flow against the real roster API (R-5cii19's
+ * boundary, `internal/auth/admin.go`): sign in, read the fixture
+ * roster's two starting members, add a fresh address (`added`, the list
+ * grows by one), repeat it (`duplicate_address`), and prove the form
+ * carries no control named `admin` and the POST body's key set is a
+ * subset of the three write fields.
+ */
 async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<void> {
   const id = 'members/add-member';
   const context = await browser.newContext();
@@ -3714,6 +3741,28 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
 
     const adminControlCount = await visit.page.locator('[name="admin"]').count();
     const initialCount = await visit.page.locator('#member-list > li').count();
+
+    // A submit the browser blocks, with every field empty and none
+    // visited: each refused field is marked, the display-name field is
+    // described by its hint, and the empty address shows no format hint.
+    await visit.page.getByRole('button', { name: ADD_MEMBER_SUBMIT, exact: true }).click();
+    await visit.page.locator('#add-display-name[aria-invalid="true"]').waitFor({ timeout: BOOT_TIMEOUT_MS }).catch(() => undefined);
+    const blocked = await visit.page.evaluate(() => {
+      const hint = document.querySelector('#add-display-name-hint');
+      return {
+        addressInvalid: document.querySelector('#add-address')?.getAttribute('aria-invalid') ?? null,
+        addressHint: document.querySelector('#add-address-hint') !== null,
+        nameInvalid: document.querySelector('#add-display-name')?.getAttribute('aria-invalid') ?? null,
+        nameDescribedBy: document.querySelector('#add-display-name')?.getAttribute('aria-describedby') ?? '',
+        nameHintShown: hint !== null && getComputedStyle(hint).visibility === 'visible' && getComputedStyle(hint).display !== 'none'
+      };
+    });
+    const blockedOK =
+      blocked.addressInvalid === 'true' &&
+      !blocked.addressHint &&
+      blocked.nameInvalid === 'true' &&
+      blocked.nameDescribedBy.split(' ').includes('add-display-name-hint') &&
+      blocked.nameHintShown;
 
     // The browser's own check, before any submit: a malformed address
     // typed and left shows the field's hint, in the deck's words, and the
@@ -3820,6 +3869,7 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
         focusedAfterAdd === 'add-address' &&
         addedAnnounced.text === addedMemberLine('New Member') &&
         addedAnnounced.politeness === 'polite' &&
+        blockedOK &&
         hintOK &&
         addressAriaInvalid === 'true' &&
         addressDescribedBy === 'member-outcome' &&
@@ -3832,7 +3882,7 @@ async function membersAddRow(browser: Browser, endpoints: Endpoints): Promise<vo
         focusedAfterDuplicateUsername === 'add-username' &&
         usernameAriaInvalidAfterInput === null &&
         !usernameHasErrorClassAfterInput,
-      detail: `address hint before submit ${JSON.stringify(addressHint)} described by ${JSON.stringify(blurredDescribedBy)}; admin controls ${adminControlCount}; roster rows before ${initialCount} after ${afterAddCount}; POST bodies ${JSON.stringify(bodies)}; invalid fields after add ${JSON.stringify(invalidAfterAdd)}; focused element after add ${JSON.stringify(focusedAfterAdd)}; added line announced ${JSON.stringify(addedAnnounced.text)} as ${addedAnnounced.politeness}; address field aria-invalid ${JSON.stringify(addressAriaInvalid)} aria-describedby ${JSON.stringify(addressDescribedBy)} hint after refusal ${JSON.stringify(hintAfterRefusal)} border ${JSON.stringify(refusedBorder)}; username aria-invalid ${JSON.stringify(usernameAriaInvalid)} aria-describedby ${JSON.stringify(usernameDescribedBy)} input-error ${usernameHasErrorClass} focused ${JSON.stringify(focusedAfterDuplicateUsername)}; after typing aria-invalid ${JSON.stringify(usernameAriaInvalidAfterInput)} input-error ${usernameHasErrorClassAfterInput}`
+      detail: `blocked empty submit ${JSON.stringify(blocked)}; address hint before submit ${JSON.stringify(addressHint)} described by ${JSON.stringify(blurredDescribedBy)}; admin controls ${adminControlCount}; roster rows before ${initialCount} after ${afterAddCount}; POST bodies ${JSON.stringify(bodies)}; invalid fields after add ${JSON.stringify(invalidAfterAdd)}; focused element after add ${JSON.stringify(focusedAfterAdd)}; added line announced ${JSON.stringify(addedAnnounced.text)} as ${addedAnnounced.politeness}; address field aria-invalid ${JSON.stringify(addressAriaInvalid)} aria-describedby ${JSON.stringify(addressDescribedBy)} hint after refusal ${JSON.stringify(hintAfterRefusal)} border ${JSON.stringify(refusedBorder)}; username aria-invalid ${JSON.stringify(usernameAriaInvalid)} aria-describedby ${JSON.stringify(usernameDescribedBy)} input-error ${usernameHasErrorClass} focused ${JSON.stringify(focusedAfterDuplicateUsername)}; after typing aria-invalid ${JSON.stringify(usernameAriaInvalidAfterInput)} input-error ${usernameHasErrorClassAfterInput}`
     });
   } finally {
     await context.close();
