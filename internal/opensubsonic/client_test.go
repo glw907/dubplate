@@ -64,7 +64,7 @@ func TestDoRequest(t *testing.T) {
 		t.Errorf("path = %q, want /sub/rest/getAlbum", first.path)
 	}
 	q := first.query
-	for k, want := range map[string]string{"u": "alice", "v": apiVersion, "c": "harness", "f": "json", "id": "al-1"} {
+	for k, want := range map[string]string{"u": "alice", "v": "1.16.1", "c": "harness", "f": "json", "id": "al-1"} {
 		if q.Get(k) != want {
 			t.Errorf("%s = %q, want %q", k, q.Get(k), want)
 		}
@@ -105,6 +105,7 @@ func TestDoEnvelope(t *testing.T) {
 		status  int
 		body    string
 		want    *Envelope // nil when no envelope parses
+		failure *Error    // the failed envelope's error Do returns, or nil
 		wantErr []string  // substrings of the error; nil when Do succeeds
 	}{
 		{name: "json ok", format: JSON, status: 200, body: okJSON,
@@ -112,10 +113,10 @@ func TestDoEnvelope(t *testing.T) {
 		{name: "xml ok attribute heavy", format: XML, status: 200, body: okXML,
 			want: &Envelope{ServerVersion: "v0.22.0"}},
 		{name: "json failed", format: JSON, status: 200, body: failedJSON,
-			want:    &Envelope{failure: &Error{code: 40, message: "Wrong username or password"}},
+			want: &Envelope{}, failure: &Error{code: 40, message: "Wrong username or password"},
 			wantErr: []string{"subsonic error 40: Wrong username or password"}},
 		{name: "xml failed", format: XML, status: 200, body: failedXML,
-			want:    &Envelope{failure: &Error{code: 70, message: "not found"}},
+			want: &Envelope{}, failure: &Error{code: 70, message: "not found"},
 			wantErr: []string{"subsonic error 70: not found"}},
 		{name: "non-200", format: JSON, status: 503, body: okJSON,
 			wantErr: []string{"http status 503"}},
@@ -146,10 +147,8 @@ func TestDoEnvelope(t *testing.T) {
 					t.Errorf("error %q lacks %q", err, s)
 				}
 			}
-			if tt.want != nil && tt.want.failure != nil {
-				if e, ok := errors.AsType[*Error](err); !ok || *e != *tt.want.failure {
-					t.Errorf("error %v is not the envelope's *Error %v", err, tt.want.failure)
-				}
+			if e, ok := errors.AsType[*Error](err); ok != (tt.failure != nil) || (ok && *e != *tt.failure) {
+				t.Errorf("error %v, want the envelope's *Error %v", err, tt.failure)
 			}
 			if resp == nil {
 				t.Fatal("nil response; the verbatim body is owed even on error")
@@ -160,14 +159,8 @@ func TestDoEnvelope(t *testing.T) {
 			if resp.Header.Get("Content-Type") != "text/plain" {
 				t.Errorf("headers not returned: %v", resp.Header)
 			}
-			if tt.want != nil {
-				got := resp.Envelope
-				if got.ServerVersion != tt.want.ServerVersion {
-					t.Errorf("envelope = %+v, want %+v", got, tt.want)
-				}
-				if (got.failure == nil) != (tt.want.failure == nil) || (got.failure != nil && *got.failure != *tt.want.failure) {
-					t.Errorf("envelope error = %v, want %v", got.failure, tt.want.failure)
-				}
+			if tt.want != nil && resp.Envelope != *tt.want {
+				t.Errorf("envelope = %+v, want %+v", resp.Envelope, *tt.want)
 			}
 		})
 	}
@@ -175,8 +168,9 @@ func TestDoEnvelope(t *testing.T) {
 
 func TestDoBadBaseURL(t *testing.T) {
 	c := &Client{BaseURL: "://bad", HTTP: http.DefaultClient}
-	if _, err := c.Do(context.Background(), "ping", nil, JSON); err == nil {
-		t.Fatal("Do accepted an unparsable base URL")
+	resp, err := c.Do(context.Background(), "ping", nil, JSON)
+	if err == nil || !strings.HasPrefix(err.Error(), "parse base url: ") || resp != nil {
+		t.Fatalf("Do(%q) = %v, %v; want a nil response and a base URL parse error", c.BaseURL, resp, err)
 	}
 }
 
