@@ -284,8 +284,7 @@ func dropKey(environ []string, name string) []string {
 
 // classificationRegistry returns a registry carrying one fixture
 // declaration in every family the wall classifies a DUBPLATE_* name
-// against. Every name is this test's own; no
-// rung's real key appears.
+// against. Every name is this test's own; no production key appears.
 func classificationRegistry() *Registry {
 	reg := NewRegistry()
 	reg.AddWallRow(KeyDecl{Key: "DUBPLATE_CLASSIFY_OWNED", Description: testDescription, Sensitivity: NotSensitive})
@@ -389,8 +388,8 @@ func TestClassificationFamilies(t *testing.T) {
 }
 
 // TestLoad_RegisteredThresholdIsNotUnknown proves the fifth
-// classification branch: a threshold a rung declares in its own file
-// is a declared name, so setting it loads cleanly rather than erroring
+// classification branch: a threshold another package declares is a
+// declared name, so setting it loads cleanly rather than erroring
 // as an unknown key. Without the branch a binary would refuse the very
 // tunable it registered. The negative half is the same registry with
 // the threshold's name changed by one character.
@@ -451,7 +450,7 @@ func TestLoad_StoreHomedSettingIsDeclaredNeverParsed(t *testing.T) {
 
 // fixtureIntegrationClass is a fixture integration class this test
 // declares for itself. It drives Load's generic required-when-enabled
-// resolution (Resolution R5).
+// resolution.
 var fixtureIntegrationClass = IntegrationClass{
 	Name: "fixture",
 	Flag: testKey("DUBPLATE_FIXTURE_ENABLED", NotSensitive),
@@ -469,7 +468,7 @@ var fixtureNoRequiredClass = IntegrationClass{
 	Flag: testKey("DUBPLATE_FIXTURE_NO_REQUIRED_ENABLED", NotSensitive),
 }
 
-// fixtureRegistry returns a registry seeded with rung 1's own
+// fixtureRegistry returns a registry seeded with this package's own
 // declarations plus the two fixture integration classes above.
 func fixtureRegistry() *Registry {
 	reg := NewRegistry()
@@ -602,7 +601,7 @@ func TestLoadIntegrationEnabledIndependentOfResolvedKeys(t *testing.T) {
 // The fixture identity source below is this package's own: every name
 // is a DUBPLATE_TEST_SCRATCH_* scratch name, on
 // TestDoctorCmd_LineCountFollowsRegistry's precedent, so the config
-// core's own tests carry no rung's key.
+// core's own tests carry no production key.
 const (
 	scratchSelector   = "DUBPLATE_TEST_SCRATCH_SOURCE"
 	scratchRequiredA  = "DUBPLATE_TEST_SCRATCH_A_REQUIRED"
@@ -614,8 +613,8 @@ const (
 )
 
 // scratchWindow is a threshold the fixture hook reads back out of the
-// environment snapshot. It stands in for R31's real pair: a threshold
-// resolves at its point of use and Load never reads one, so a hook
+// environment snapshot. It stands in for a production source that
+// checks a threshold against its own keys: a threshold resolves at its point of use and Load never reads one, so a hook
 // handed the resolved source values alone could not see it.
 var scratchWindow = Threshold{
 	Key:         "DUBPLATE_TEST_SCRATCH_WINDOW",
@@ -665,11 +664,9 @@ func scratchSourceRegistry() *Registry {
 	return reg
 }
 
-// TestLoad_RequiresEveryRegisteredOwnedNowRow proves the requirement
-// mechanism (R-5b4): a wall row a rung registers from its own file is
-// required by the registration itself. Rung 1's four rows are unaffected because
-// they are the rows NewRegistry seeds; the rows here are this test's
-// own.
+// TestLoad_RequiresEveryRegisteredOwnedNowRow proves a wall row another
+// package registers is required by the registration itself. The rows
+// here are this test's own, beside the four NewRegistry seeds.
 func TestLoad_RequiresEveryRegisteredOwnedNowRow(t *testing.T) {
 	const scratchOwned = "DUBPLATE_TEST_SCRATCH_OWNED"
 
@@ -722,7 +719,7 @@ func TestLoad_RequiresEveryRegisteredOwnedNowRow(t *testing.T) {
 }
 
 // TestConfig_WallValue proves Load keeps every owned row's value
-// under its name, a row a rung registered included, which no named
+// under its name, a row another package registered included, which no named
 // Config field holds. Fixture: a registry carrying one scratch row, set
 // to a value that differs from every base row.
 func TestConfig_WallValue(t *testing.T) {

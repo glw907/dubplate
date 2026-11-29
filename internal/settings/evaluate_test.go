@@ -103,10 +103,9 @@ func TestEvaluateFacts_TableAbsent(t *testing.T) {
 	}
 }
 
-// TestEvaluate_CorrelatedRuleRefusesBothRows proves the per-key half of
-// Task 5's doctor table: a correlated rule's refusal marks both keys'
-// own outcomes refused, naming both, not only the joined evaluation
-// error.
+// TestEvaluate_CorrelatedRuleRefusesBothRows proves a correlated rule's
+// refusal marks both keys' own outcomes refused, naming both, not only
+// the joined evaluation error, which is what doctor reports per key.
 func TestEvaluate_CorrelatedRuleRefusesBothRows(t *testing.T) {
 	reg := correlatedRegistry()
 	rows := []Row{

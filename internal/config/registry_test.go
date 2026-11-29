@@ -78,10 +78,9 @@ func TestRegistry_AccessorsReturnCopy(t *testing.T) {
 	})
 }
 
-// TestCollisionGate_WithinFamily fires O5 class 1 (a key declared twice
-// within one family) once per family, so mutation 1 (drop the
-// duplicate check from one family's entry point) can be counted
-// per-family rather than as a single pass or fail.
+// TestCollisionGate_WithinFamily declares a key twice within one
+// family, once per family, so a family whose entry point loses its
+// duplicate check fails on its own row.
 func TestCollisionGate_WithinFamily(t *testing.T) {
 	tests := []struct {
 		name string
@@ -138,10 +137,8 @@ func TestCollisionGate_WithinFamily(t *testing.T) {
 	}
 }
 
-// TestCollisionGate_CrossFamily fires O5 class 2: a key declared in
-// one family and also in another. It must fail independently of
-// TestCollisionGate_WithinFamily, proving the two checks are separate
-// (mutation 2).
+// TestCollisionGate_CrossFamily declares a key in one family and again
+// in another, which must panic naming both families.
 func TestCollisionGate_CrossFamily(t *testing.T) {
 	r := NewRegistry()
 	r.addReservedClass(ReservedClass{Name: "test", Keys: []string{"DUBPLATE_TEST_CROSS"}})
@@ -176,12 +173,8 @@ func TestCollisionGate_RequiredCrossFamily(t *testing.T) {
 	}
 }
 
-// TestCollisionGate_MissingPrefix fires O5 class 3: a declared key
-// without the DUBPLATE_ prefix (Resolution R16). The threshold case
-// proves the prefix rule holds for the one family whose entry point
-// can also skip the claim itself (AddThreshold's R5 pairing skip),
-// requirePrefix (registry.go) running unconditionally ahead of that
-// skip.
+// TestCollisionGate_MissingPrefix declares a key without the DUBPLATE_
+// prefix, which must panic naming the key.
 func TestCollisionGate_MissingPrefix(t *testing.T) {
 	tests := []struct {
 		name string
@@ -250,11 +243,10 @@ func TestCollisionGate_KindDefaultMismatch(t *testing.T) {
 	}
 }
 
-// TestCollisionGate_KindStringEmptyDefault fires the KindString half of
-// O5 class 4: an empty Default is KindString's one invalid value,
-// because wall.get's empty-equals-unset convention would otherwise make
-// an empty-string default indistinguishable from no default at all. No
-// real declaration exists yet, so this is a scratch fixture.
+// TestCollisionGate_KindStringEmptyDefault proves an empty Default is
+// KindString's one invalid value, because the empty-equals-unset
+// convention would otherwise make an empty-string default
+// indistinguishable from no default at all.
 func TestCollisionGate_KindStringEmptyDefault(t *testing.T) {
 	msg := panicMessage(t, func() {
 		NewRegistry().AddThreshold(Threshold{Key: "DUBPLATE_TEST_STRING", Description: testDescription, Sensitivity: NotSensitive, Kind: KindString, Default: ""})
@@ -264,8 +256,8 @@ func TestCollisionGate_KindStringEmptyDefault(t *testing.T) {
 	}
 }
 
-// TestCollisionGate_WallRowWithoutPrefix fires O5 class 6: a wall row
-// whose name is not a DUBPLATE_-prefixed key.
+// TestCollisionGate_WallRowWithoutPrefix declares a wall row whose name
+// is not a DUBPLATE_-prefixed key.
 func TestCollisionGate_WallRowWithoutPrefix(t *testing.T) {
 	r := NewRegistry()
 	msg := panicMessage(t, func() {
@@ -279,9 +271,8 @@ func TestCollisionGate_WallRowWithoutPrefix(t *testing.T) {
 	}
 }
 
-// TestCollisionGate_IntegrationFlag fires O5 class 5: an integration
-// class with an empty Flag, or whose Flag also appears in its own
-// Required set.
+// TestCollisionGate_IntegrationFlag declares an integration class with
+// an empty Flag, or whose Flag also appears in its own Required set.
 func TestCollisionGate_IntegrationFlag(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -309,10 +300,9 @@ func TestCollisionGate_IntegrationFlag(t *testing.T) {
 	}
 }
 
-// TestNewRegistry_Independent proves the property Task 4's retirement
-// of the sync.OnceFunc rests on: a registry built from NewRegistry is
-// independent of every other, and registering the same declaration
-// into two separately-constructed registries panics in neither.
+// TestNewRegistry_Independent proves a registry built from NewRegistry
+// is independent of every other: registering the same declaration into
+// two separately-constructed registries panics in neither.
 func TestNewRegistry_Independent(t *testing.T) {
 	r1 := NewRegistry()
 	r2 := NewRegistry()

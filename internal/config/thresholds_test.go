@@ -9,8 +9,8 @@ import (
 )
 
 // TestRegister_AppearsInThresholds proves AddThreshold accumulates in
-// registration order onto a registry a test constructs itself: rung 1
-// registers no package-level threshold, so a test that needs one builds
+// registration order onto a registry a test constructs itself:
+// NewRegistry registers no threshold, so a test that needs one builds
 // its own registry rather than saving and restoring shared state.
 func TestRegister_AppearsInThresholds(t *testing.T) {
 	reg := NewRegistry()

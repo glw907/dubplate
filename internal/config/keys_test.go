@@ -35,13 +35,11 @@ func TestOwnedWall_RequiredNowRows(t *testing.T) {
 // high-entropy neighbor. The same discipline applies to any
 // declaration file that writes a key literal beside a field named Key.
 
-// DUBPLATE_SMTP_HOST no longer has a row here: rung 5 retired the "auth
-// and identity" reserved class it belonged to and declared it instead
-// as the magic-link identity source's own required key
-// (internal/auth). internal/config's own NewRegistry
-// never sees that declaration (the rung 1b registry contract), so its
-// classification as "identity source" is proved against the production
-// registry instead, in cmd/dubplate-server/templatekeys_test.go's
+// DUBPLATE_SMTP_HOST has no row here: it is the magic-link identity
+// source's own required key, which internal/auth declares and this
+// package's NewRegistry never sees, so its classification as "identity
+// source" is proved against the production registry instead, in
+// cmd/dubplate-server/templatekeys_test.go's
 // TestClassifyKey_SMTPHostMovedToIdentitySource.
 func TestReservedClassOf(t *testing.T) {
 	tests := []struct {
@@ -112,8 +110,7 @@ func TestSupersessionOf(t *testing.T) {
 // is declared without appearing in its own class: every name a class
 // claims (its Flag and its Required rows) resolves
 // back to that same class through integrationClassOf, which is what
-// rejectNamespace's acceptance path depends on. Retargeted at the
-// registry's integration family (Resolution R5), driven by
+// rejectNamespace's acceptance path depends on. It runs over
 // fixtureIntegrationClass (config_test.go), the fixture this package's
 // own tests declare.
 func TestIntegrationClassesCoverEveryKey(t *testing.T) {
