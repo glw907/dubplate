@@ -14,10 +14,9 @@ const dataTrackTitle = "[data track]"
 // builtTrack is the matcher's TrackInfo plus the one field the
 // translation needs and the vocabulary deliberately does not carry: the
 // medium's own format string, from which AlbumInfo.Media is derived
-// (beetsplug/musicbrainz.py:654-658). TrackInfo declares itself "the
-// eight fields the track-level distance path reads ... and nothing
-// else" (matcher/info.go:69-72), and per-track media is never read by
-// that path, so it stays here rather than widening the vocabulary.
+// (beetsplug/musicbrainz.py:654-658). The track distance path never
+// reads per-track media, so it stays here rather than widening
+// [matcher.TrackInfo].
 //
 // Info.Index and Info.DataSource are left zero here: Index is assigned
 // by extractTracks across all valid media, and DataSource is the one

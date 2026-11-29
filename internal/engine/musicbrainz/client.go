@@ -28,15 +28,10 @@ const wsPathPrefix = "/ws/2"
 // (beetsplug/_utils/musicbrainz.py:50-67), in its own order, joined with
 // a literal "+" at request time (:634-635).
 //
-// This is deliberately a SECOND definition of a string
-// internal/harness/cassette also carries (maximalReleaseInclude), and it
-// must stay one. cassette.ReleaseLookup is what the capture tool and the
-// synth tool use to PRODUCE a committed request; the committed request
-// log is the expectation and this list is the system under test. One
-// shared definition would make the conformance run's request check a
-// self-derived expectation, which is the anti-pattern that run exists to
-// catch. The two copies are independent on purpose and the conformance
-// run is what proves they agree. The same holds for wsPathPrefix.
+// internal/harness/cassette carries an independent copy on purpose: the
+// recorded requests are built from that copy and checked against this
+// one, so a shared definition would make the check self-derived. The
+// same holds for wsPathPrefix.
 var releaseIncludes = []string{
 	"artists", "media", "recordings", "release-groups", "labels",
 	"artist-credits", "aliases", "recording-level-rels", "work-rels",
@@ -44,9 +39,8 @@ var releaseIncludes = []string{
 	"release-rels", "genres", "tags",
 }
 
-// defaultTimeout is 30s rather than beets' own 10s, for the reason the
-// capture tool's liveFetchTimeout gives: maximal-inc release lookups are
-// large.
+// defaultTimeout is 30s rather than beets' own 10s, because maximal-inc
+// release lookups are large.
 const defaultTimeout = 30 * time.Second
 
 // maxBodyBytes caps a response body well above the largest maximal-inc
@@ -62,12 +56,9 @@ var errBodyTooLarge = fmt.Errorf("response body exceeds the %d MiB cap", maxBody
 // (beetsplug/_utils/requests.py:78-88).
 const maxAttempts = 7
 
-// retryableStatuses is urllib3's status_forcelist: 429, 500,
-// 502, 503, 504. 413 plus a Retry-After header is a sixth retryable
-// case in urllib3 (RETRY_AFTER_STATUS_CODES,
-// urllib3/util/retry.py:202), and it is a deliberate non-port: WS/2
-// never answers 413 to a GET, so the omission is recorded rather than
-// reachable.
+// retryableStatuses is urllib3's status_forcelist: 429, 500, 502, 503,
+// 504. urllib3 also retries 413 with a Retry-After header
+// (urllib3/util/retry.py:202); WS/2 never answers 413 to a GET.
 var retryableStatuses = map[int]bool{
 	http.StatusTooManyRequests:     true,
 	http.StatusInternalServerError: true,
@@ -101,12 +92,8 @@ var errUnavailable = errors.New("musicbrainz unavailable")
 // time.Sleep so a caller's context can cancel the wait.
 var sleep = sleepReal
 
-// ClientConfig configures a [Client]. UserAgent is required and the
-// engine never builds one: MusicBrainz requires an identified client
-// and the identity is site-specific, so it belongs to internal/config
-// and reaches here through cmd/dubplate-server's composition
-// (dubplate-server/<version> ( <contact> ), on cmd/harness/capture.go's
-// own precedent, with the contact from DUBPLATE_ADMIN_EMAIL).
+// ClientConfig configures a [Client]. UserAgent is required: MusicBrainz
+// rejects anonymous clients.
 type ClientConfig struct {
 	BaseURL   string // empty means defaultBaseURL
 	UserAgent string // required

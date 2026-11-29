@@ -18,15 +18,7 @@ import (
 //
 // An ignored type falls through to the NEXT matching alias rather than
 // to nil; the ignored set is lowercased while the locale comparison is
-// not.
-//
-// A nil alias list is legal and selects nothing, which is a deliberate
-// divergence from beets' own recording["aliases"] at
-// musicbrainz.py:589: an absent aliases key raises KeyError there and
-// decodes to a nil slice here. RELEASE_INCLUDES always requests aliases,
-// so the raising branch is unreachable through a well-formed capture,
-// and _key_with_preferred_alias itself reads the same key through
-// .get(..., []) at :161.
+// not. A nil alias list selects nothing.
 func preferredAlias(aliases []alias, tun matcher.Tunables) *alias {
 	for _, locale := range tun.Languages {
 		for i, alias := range aliases {
@@ -53,10 +45,7 @@ func preferredAlias(aliases []alias, tun matcher.Tunables) *alias {
 
 // keyWithPreferredAlias returns the alias name when preferredAlias
 // finds one and fallback otherwise, mirroring
-// _key_with_preferred_alias (musicbrainz.py:158-162). beets calls it at
-// three sites: the release title (:648), the release-group title
-// (:487-489), and the recording title (:443). This port has two
-// callers, because release_group_title is not in matcher.AlbumInfo.
+// _key_with_preferred_alias (musicbrainz.py:158-162).
 func keyWithPreferredAlias(aliases []alias, fallback string, tun matcher.Tunables) string {
 	if alias := preferredAlias(aliases, tun); alias != nil {
 		return alias.Name

@@ -55,9 +55,6 @@ func isTranslSource(r relation) bool {
 // The copy is shallow: merged.Tracks shares the pseudo's backing array,
 // so a caller that mutates a merged track element writes through to the
 // pseudo candidate. A caller that retains both values must clone Tracks.
-//
-// Both arguments are total values, so the KeyError beets can raise on
-// actual[k] (musicbrainz.py:220) has no expression here.
 func MergePseudoRelease(pseudo, actual *matcher.AlbumInfo) *matcher.AlbumInfo {
 	merged := *pseudo
 	merged.Media = actual.Media

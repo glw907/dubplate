@@ -56,11 +56,6 @@ type AlbumSearch struct {
 // (:679-681), in that order. It derives the search terms from items, as
 // tag_album does when no caller passes search_artist or search_name
 // (autotag/match.py:443-446).
-//
-// beets lowers and strips each value twice, in
-// get_search_query_with_filters' comprehension (:750-752) and again in
-// format_search_term (:655). The two passes are idempotent, so
-// formatSearchTerm runs the one.
 func NewAlbumSearch(items []matcher.ItemFields, tun matcher.Tunables) AlbumSearch {
 	likelies, consensus := matcher.MostCommonTags(items)
 	criteria := albumCriteria(likelies, len(items), vaLikely(likelies, consensus, items), tun)
@@ -101,18 +96,8 @@ type criterion struct {
 // albumCriteria is get_album_criteria (beetsplug/musicbrainz.py:714-734).
 // The release name leads, the various-artists id or the artist follows,
 // and one entry per configured extra tag closes, in the operator's own
-// musicbrainz.extra_tags order.
-//
-// The walk iterates tun.ExtraTags and looks the tag up in extraTags,
-// never the reverse, because beets walks its own configured sequence
-// (:697-712) and a Go map walk has no order. A tag repeated in ExtraTags
+// musicbrainz.extra_tags order (:697-712). A tag repeated in ExtraTags
 // yields one criterion, as beets' tag-keyed dict does.
-//
-// The six plurality-valued tags read likelies rather than recomputing a
-// plurality: beets computes them with util.plurality over the same items
-// (:727, util/__init__.py:799-807) that MostCommonTags already
-// reproduces, so a second pass here would be a second implementation of
-// one rule.
 func albumCriteria(likelies matcher.Likelies, itemCount int, isVA bool, tun matcher.Tunables) []criterion {
 	criteria := []criterion{{Field: "release", Value: likelies.Album}}
 	if isVA {
