@@ -134,7 +134,7 @@ func Reset(ctx context.Context, h *store.Handle, reg *config.Registry, environ [
 			res.Source, res.Value = SourceEnvSeed, stored.Value
 			return nil, nil
 		case stored.Source != SourceAdmin:
-			return nil, fmt.Errorf("%s: stored row has unknown source %q", key, stored.Source)
+			return nil, unknownSource(key, stored.Source)
 		}
 		if _, set := config.Lookup(environ, key); set && by.Channel() != identity.ChannelCommandLine {
 			return nil, fmt.Errorf("%w: %s", ErrEnvironmentSets, key)

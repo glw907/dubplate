@@ -275,10 +275,11 @@ func outcome(s config.Setting, environ []string, stored *Row) Outcome {
 	}
 	if stored != nil {
 		if _, err := parse(s.Kind, stored.Value); err != nil {
-			errs = append(errs, resetHint(fmt.Errorf("stored %s value refused: %w", stored.Source, unparseable{text: cmp.Or(s.Validate(stored.Value), err).Error(), err: err}), s.Key, stored))
+			refused := unparseable{text: cmp.Or(s.Validate(stored.Value), err).Error(), err: err}
+			errs = append(errs, resetHint(storedRefusal(stored.Source, refused), s.Key, stored))
 		}
 		if stored.Source != SourceEnvSeed && stored.Source != SourceAdmin {
-			errs = append(errs, fmt.Errorf("%s: stored row has unknown source %q", s.Key, stored.Source))
+			errs = append(errs, unknownSource(s.Key, stored.Source))
 		}
 	}
 	if len(errs) > 0 {
@@ -303,8 +304,8 @@ func outcome(s config.Setting, environ []string, stored *Row) Outcome {
 		o.Value, o.Change = o.Env, ChangeReseed
 		o.Report = fmt.Sprintf("re-seeds from %s to %s from the environment", strconv.Quote(stored.Value), strconv.Quote(o.Env))
 	case o.EnvSet && !equal(s.Kind, o.Env, stored.Value):
-		errs = append(errs, fmt.Errorf("%s: the environment seeds %s but an administrator set %s; unset %s, or set it to %s, or clear the administrator's value by running dubplate-server settings reset %s",
-			s.Key, strconv.Quote(o.Env), strconv.Quote(stored.Value), s.Key, strconv.Quote(stored.Value), s.Key))
+		errs = append(errs, fmt.Errorf("%s: the environment seeds %s but an administrator set %s; unset %s, or set it to %s, or clear the administrator's value by running %s",
+			s.Key, strconv.Quote(o.Env), strconv.Quote(stored.Value), s.Key, strconv.Quote(stored.Value), resetCommand(s.Key)))
 	default:
 		o.Value = stored.Value
 		o.Report = fmt.Sprintf("the administrator's value %s is in force", strconv.Quote(stored.Value))
@@ -316,7 +317,7 @@ func outcome(s config.Setting, environ []string, stored *Row) Outcome {
 	// default at registration.
 	if stored != nil && o.Change == ChangeNone {
 		if err := s.Validate(stored.Value); err != nil {
-			errs = append(errs, resetHint(fmt.Errorf("stored %s value refused: %w", stored.Source, err), s.Key, stored))
+			errs = append(errs, resetHint(storedRefusal(stored.Source, err), s.Key, stored))
 		}
 	}
 	if len(errs) > 0 {
@@ -333,7 +334,22 @@ func resetHint(err error, key string, stored *Row) error {
 	if stored.Source != SourceAdmin {
 		return err
 	}
-	return fmt.Errorf("%w; clear the administrator's value with: dubplate-server settings reset %s", err, key)
+	return fmt.Errorf("%w; clear the administrator's value with: %s", err, resetCommand(key))
+}
+
+// resetCommand is the command line that clears key's administrator row.
+func resetCommand(key string) string {
+	return "dubplate-server settings reset " + key
+}
+
+// storedRefusal is the refusal of a stored row's value, the row's
+// source naming whose value it was.
+func storedRefusal(source Source, err error) error {
+	return fmt.Errorf("stored %s value refused: %w", source, err)
+}
+
+func unknownSource(key string, source Source) error {
+	return fmt.Errorf("%s: stored row has unknown source %q", key, source)
 }
 
 // unparseable is a stored value's refusal: the setting's own text for

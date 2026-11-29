@@ -132,7 +132,7 @@ func (a *Accessor) value(ctx context.Context, s config.Setting) (string, error) 
 		return s.Default, nil
 	}
 	if err := s.Validate(r.Value); err != nil {
-		return "", fmt.Errorf("stored %s value refused: %w", r.Source, err)
+		return "", storedRefusal(r.Source, err)
 	}
 	return r.Value, nil
 }
