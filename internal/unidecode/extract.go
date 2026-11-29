@@ -112,8 +112,8 @@ func readEntry(f *zip.File) ([]byte, error) {
 
 // parseModuleName reports whether entryName lies under unidecode/x, the
 // Go form of tools/unidecode-table/generate.py's module filter, and if
-// so returns the section id that its x[0-9a-f]{3}.py name spells. Any
-// other name under that prefix is refused.
+// so returns the section id that its name spells as x, three lowercase
+// hex digits, and .py. Any other name under that prefix is refused.
 func parseModuleName(entryName string) (section uint16, ok bool, err error) {
 	const prefix = "unidecode/x"
 	rest, found := strings.CutPrefix(entryName, prefix)
