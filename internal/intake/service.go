@@ -129,7 +129,7 @@ func createError(err error) error {
 // caller's to retry; any other error is the server failing and answers
 // internal.
 func writeFault(err error) error {
-	if errors.Is(err, store.ErrBusy) || errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, store.ErrWriteBusy) || errors.Is(err, context.DeadlineExceeded) {
 		return ops.NewError(ops.CodeUnavailable, "the server is busy; try again").WithDetail(ops.DetailBusy)
 	}
 	return err

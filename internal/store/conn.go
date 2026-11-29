@@ -31,9 +31,10 @@ const (
 	sqliteReadOnlyCode = 8
 )
 
-// ErrBusy wraps a failure after which SQLite's write lock stayed held
-// past the busy timeout.
-var ErrBusy = errors.New("store busy")
+// ErrWriteBusy wraps a failure after which SQLite's write lock stayed
+// held past the busy timeout. The store lock's own refusal is
+// [ErrLockBusy].
+var ErrWriteBusy = errors.New("store write lock busy")
 
 // errReadOnly wraps a write that reached a connection SQLite itself
 // refuses to write to.
@@ -230,7 +231,7 @@ func classifyErr(err error) error {
 	}
 	switch se.Code() & 0xff {
 	case sqliteBusyCode:
-		return fmt.Errorf("%w: %v", ErrBusy, err)
+		return fmt.Errorf("%w: %v", ErrWriteBusy, err)
 	case sqliteReadOnlyCode:
 		return fmt.Errorf("%w: %v", errReadOnly, err)
 	default:

@@ -52,7 +52,7 @@ type writeMark struct{}
 // pool's one connection inside this process and the wait on another
 // process's write lock. The wait on that lock also ends at the busy
 // timeout, and a deadline that passes first returns the context's
-// error, not ErrBusy.
+// error, not [ErrWriteBusy].
 //
 // fn receives a context derived from ctx and marked, so an Update
 // called on that context from inside fn fails at once. An Update
