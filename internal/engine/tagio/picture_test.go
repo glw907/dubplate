@@ -268,7 +268,7 @@ func TestPictureGoldenDecode(t *testing.T) {
 	// The block's own arithmetic: eight u(32) fields (32 bytes) plus
 	// the three variable-length fields sums to the declared length of
 	// 78 (golden.txt PICTURE block). 78 is hard-coded rather than read
-	// back from c.Blocks[2].Length, which is the very value this
+	// back from len(c.Blocks[2].Payload), which is the very value this
 	// assertion exists to catch drifting from a field read at the
 	// wrong offset.
 	const wantPictureBlockLength = 78

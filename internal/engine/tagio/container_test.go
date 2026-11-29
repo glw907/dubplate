@@ -98,7 +98,7 @@ func TestParseWellFormedContainer(t *testing.T) {
 		t.Fatalf("got %d blocks, want 4", len(c.Blocks))
 	}
 	reserved := c.Blocks[2]
-	if reserved.Type != 10 || reserved.Length != 3 || string(reserved.Payload) != "\xaa\xbb\xcc" {
+	if reserved.Type != 10 || string(reserved.Payload) != "\xaa\xbb\xcc" {
 		t.Errorf("reserved block did not survive intact: %+v", reserved)
 	}
 	if c.StreamInfo.SampleRate != 44100 || c.StreamInfo.Channels != 2 || c.StreamInfo.BitsPerSample != 16 {
@@ -404,9 +404,9 @@ func TestParseGolden(t *testing.T) {
 		t.Fatalf("got %d blocks, want %d", len(c.Blocks), len(wantTypes))
 	}
 	for i, b := range c.Blocks {
-		if b.Type != wantTypes[i] || b.Last != wantLast[i] || b.Length != wantLengths[i] {
+		if b.Type != wantTypes[i] || b.Last != wantLast[i] || len(b.Payload) != wantLengths[i] {
 			t.Errorf("block %d = {Type:%d Last:%v Length:%d}, want {Type:%d Last:%v Length:%d}",
-				i, b.Type, b.Last, b.Length, wantTypes[i], wantLast[i], wantLengths[i])
+				i, b.Type, b.Last, len(b.Payload), wantTypes[i], wantLast[i], wantLengths[i])
 		}
 	}
 

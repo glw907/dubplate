@@ -44,9 +44,8 @@ var ErrMalformedContainer = errors.New("malformed FLAC container")
 // not the FLAC signature. The intake gate's allowlist branches on it.
 var ErrUnsupportedContainer = errors.New("unsupported container")
 
-// Block is one metadata block, carried by type, declared length and
-// payload, so a block this package does not decode still survives a
-// write unchanged.
+// Block is one metadata block, carried by type and payload, so a block
+// this package does not decode still survives a write unchanged.
 type Block struct {
 	// Type is the block's seven-bit type. Values 0 through 6 are the
 	// types RFC 9639 defines; 7 through 126 are reserved types this
@@ -55,9 +54,8 @@ type Block struct {
 	// Last reports whether this block's header carried the
 	// last-metadata-block flag.
 	Last bool
-	// Length is the block's declared payload length in bytes.
-	Length int
-	// Payload is the block's raw bytes, exactly Length long.
+	// Payload is the block's raw bytes, exactly as long as its header
+	// declared.
 	Payload []byte
 }
 
@@ -258,7 +256,7 @@ func parseBlocks(f *os.File, path string, size int64, bounds *Bounds) (Container
 			return Container{}, err
 		}
 
-		c.blocks = append(c.blocks, Block{Type: blockType, Last: last, Length: int(length), Payload: payload})
+		c.blocks = append(c.blocks, Block{Type: blockType, Last: last, Payload: payload})
 		offset = bodyOffset + length
 	}
 

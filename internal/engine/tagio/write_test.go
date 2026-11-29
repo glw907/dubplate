@@ -84,9 +84,9 @@ func blockHeaderAndPayload(t *testing.T, path string, index int) (header, payloa
 	offset := int64(len(flacSignature))
 	for i, b := range c.Blocks {
 		if i == index {
-			return data[offset : offset+4], data[offset+4 : offset+4+int64(b.Length)]
+			return data[offset : offset+4], data[offset+4 : offset+4+int64(len(b.Payload))]
 		}
-		offset += 4 + int64(b.Length)
+		offset += 4 + int64(len(b.Payload))
 	}
 	t.Fatalf("%s: block index %d out of range, chain carries %d blocks", path, index, len(c.Blocks))
 	return nil, nil
@@ -430,7 +430,7 @@ func TestWriteBlockChainPaddingPolicy(t *testing.T) {
 	if paddingCount != 1 {
 		t.Errorf("PADDING block count = %d, want 1", paddingCount)
 	}
-	if last.Type != blockPadding || !last.Last || last.Length != paddingSize {
+	if last.Type != blockPadding || !last.Last || len(last.Payload) != paddingSize {
 		t.Errorf("trailing block = %+v, want PADDING, last=true, length=%d", last, paddingSize)
 	}
 }
@@ -1034,7 +1034,7 @@ func assertSinglePadding(t *testing.T, c Container) {
 	if count != 1 {
 		t.Errorf("PADDING block count = %d, want 1", count)
 	}
-	if last.Type != blockPadding || !last.Last || last.Length != paddingSize {
+	if last.Type != blockPadding || !last.Last || len(last.Payload) != paddingSize {
 		t.Errorf("trailing block = %+v, want PADDING, last=true, length=%d", last, paddingSize)
 	}
 }
