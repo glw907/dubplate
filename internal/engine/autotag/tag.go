@@ -38,7 +38,7 @@ type Proposal struct {
 func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.ItemFields,
 	tun matcher.Tunables, evalDate time.Time) (*Proposal, error) {
 	if err := tun.Validate(); err != nil {
-		return nil, fmt.Errorf("tag: %w", err)
+		return nil, fmt.Errorf("autotag: %w", err)
 	}
 
 	likelies, consensus := matcher.MostCommonTags(items)
@@ -49,10 +49,10 @@ func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.Item
 			if errors.Is(err, musicbrainz.ErrNotFound) {
 				return nil
 			}
-			return fmt.Errorf("tag: looking up %s: %w", mbid, err)
+			return fmt.Errorf("autotag: looking up %s: %w", mbid, err)
 		}
 		if _, err := cands.Add(tun, items, info, evalDate); err != nil {
-			return fmt.Errorf("tag: %w", err)
+			return fmt.Errorf("autotag: %w", err)
 		}
 		return nil
 	}
@@ -78,7 +78,7 @@ func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.Item
 	// The search (match.py:451-463).
 	ids, err := client.SearchReleaseIDs(ctx, musicbrainz.NewAlbumSearch(items, tun))
 	if err != nil {
-		return nil, fmt.Errorf("tag: searching: %w", err)
+		return nil, fmt.Errorf("autotag: searching: %w", err)
 	}
 	for _, id := range ids {
 		if err := add(id); err != nil {

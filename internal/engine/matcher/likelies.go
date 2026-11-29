@@ -50,7 +50,7 @@ type Consensus struct {
 //
 // distance() itself discards its own copy of consensus
 // (`likelies, _ = get_most_common_tags(items)`, distance.py:442). The
-// tag and musicbrainz packages read it to decide which search
+// autotag and musicbrainz packages read it to decide which search
 // criteria and ID fields every item agrees on.
 //
 // Python's get_most_common_tags filters falsy items before counting
