@@ -15,7 +15,7 @@ import (
 )
 
 // cachedWheelPath returns the workstation's cached wheel, which the
-// install tests pass as the --from file, and fails when it is absent.
+// install tests pass as the wheel file, and fails when it is absent.
 func cachedWheelPath(t *testing.T) string {
 	t.Helper()
 	loadCachedWheel(t)
@@ -39,6 +39,22 @@ func denyNetwork(t *testing.T) InstallOptions {
 	return InstallOptions{Client: client}
 }
 
+// fromFile returns denyNetwork's options set to build from the wheel
+// file at path.
+func fromFile(t *testing.T, path string) InstallOptions {
+	t.Helper()
+	opts := denyNetwork(t)
+	opts.WheelFile = path
+	return opts
+}
+
+// fromCache returns fromFile's options for the workstation's cached
+// wheel.
+func fromCache(t *testing.T) InstallOptions {
+	t.Helper()
+	return fromFile(t, cachedWheelPath(t))
+}
+
 // withGeteuid swaps the package's geteuid seam for f, restoring it at
 // cleanup; no test in this package runs in parallel, so the swap is
 // safe.
@@ -56,16 +72,14 @@ func foreign() int { return os.Geteuid() + 1 }
 // [Install] against the cached wheel, never by copying bytes.
 func installTestTable(t *testing.T, stateDir string) {
 	t.Helper()
-	var stdout bytes.Buffer
-	if err := Install(context.Background(), stateDir, cachedWheelPath(t), &stdout, denyNetwork(t)); err != nil {
+	if _, _, err := Install(context.Background(), stateDir, fromCache(t)); err != nil {
 		t.Fatalf("install test table into %s: %v", stateDir, err)
 	}
 }
 
 func TestUnidecodeInstall_RefusesAbsentStateDir(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "absent")
-	var stdout bytes.Buffer
-	err := Install(context.Background(), stateDir, "", &stdout, denyNetwork(t))
+	_, _, err := Install(context.Background(), stateDir, denyNetwork(t))
 	if err == nil || !strings.Contains(err.Error(), stateDir) {
 		t.Fatalf("error = %v, want a refusal naming %s", err, stateDir)
 	}
@@ -77,8 +91,7 @@ func TestUnidecodeInstall_RefusesAbsentStateDir(t *testing.T) {
 func TestUnidecodeInstall_RefusesForeignStateDirOwner(t *testing.T) {
 	withGeteuid(t, foreign)
 
-	var stdout bytes.Buffer
-	err := Install(context.Background(), t.TempDir(), "", &stdout, denyNetwork(t))
+	_, _, err := Install(context.Background(), t.TempDir(), denyNetwork(t))
 	if err == nil || !strings.Contains(err.Error(), "with the server's environment file loaded") {
 		t.Fatalf("error = %v, want a refusal naming the environment-file fix", err)
 	}
@@ -93,13 +106,12 @@ func TestUnidecodeInstall_OwnershipChecksPrecedeAlreadyInstalled(t *testing.T) {
 	installTestTable(t, stateDir)
 
 	withGeteuid(t, foreign)
-	var stdout bytes.Buffer
-	err := Install(context.Background(), stateDir, "", &stdout, denyNetwork(t))
+	_, already, err := Install(context.Background(), stateDir, denyNetwork(t))
 	if err == nil {
 		t.Fatal("error = nil, want a refusal: ownership checks must run before the already-installed check")
 	}
-	if strings.Contains(stdout.String(), "already installed") {
-		t.Errorf("stdout = %q, want no already-installed message", stdout.String())
+	if already {
+		t.Error("already = true, want false on a refusal")
 	}
 }
 
@@ -124,8 +136,7 @@ func TestUnidecodeInstall_RefusesForeignLeafOwner(t *testing.T) {
 		return real + 1
 	})
 
-	var stdout bytes.Buffer
-	err := Install(context.Background(), stateDir, "", &stdout, denyNetwork(t))
+	_, _, err := Install(context.Background(), stateDir, denyNetwork(t))
 	if err == nil || !strings.Contains(err.Error(), leafPath) || !strings.Contains(err.Error(), "with the server's environment file loaded") {
 		t.Fatalf("error = %v, want a refusal naming %s and the environment-file fix", err, leafPath)
 	}
@@ -164,8 +175,7 @@ func TestUnidecodeInstall_RefusesBadLeafShape(t *testing.T) {
 			leafPath := filepath.Join(stateDir, "unidecode")
 			tt.setup(t, leafPath)
 
-			var stdout bytes.Buffer
-			err := Install(context.Background(), stateDir, "", &stdout, denyNetwork(t))
+			_, _, err := Install(context.Background(), stateDir, denyNetwork(t))
 			if err == nil {
 				t.Fatal("error = nil, want a refusal")
 			}
@@ -192,8 +202,7 @@ func TestUnidecodeInstall_RefusesUnreadableLeaf(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(stateDir, 0o700) })
 
-	var stdout bytes.Buffer
-	err := Install(context.Background(), stateDir, "", &stdout, denyNetwork(t))
+	_, _, err := Install(context.Background(), stateDir, denyNetwork(t))
 	if err == nil || !strings.Contains(err.Error(), filepath.Join(stateDir, "unidecode")) {
 		t.Fatalf("error = %v, want a refusal naming the leaf", err)
 	}
@@ -215,17 +224,18 @@ func TestUnidecodeInstall_AlreadyInstalledMakesNoRequest(t *testing.T) {
 	defer server.Close()
 	client, rt := newTestClient(t, server)
 
-	var stdout bytes.Buffer
-	err := Install(context.Background(), stateDir, "", &stdout, InstallOptions{Client: client})
+	path, already, err := Install(context.Background(), stateDir, InstallOptions{Client: client})
 	if err != nil {
 		t.Fatalf("Install() error = %v, want nil", err)
 	}
 	if rt.requests != 0 {
 		t.Errorf("requests = %d, want 0", rt.requests)
 	}
-	want := "unidecode: already installed at " + filepath.Join(stateDir, "unidecode", TableFileName) + " (version " + Version + ")\n"
-	if got := stdout.String(); got != want {
-		t.Errorf("stdout = %q, want %q", got, want)
+	if !already {
+		t.Error("already = false, want true")
+	}
+	if want := filepath.Join(stateDir, "unidecode", "unidecode-1.4.0.tbl"); path != want {
+		t.Errorf("path = %q, want %q", path, want)
 	}
 }
 
@@ -247,12 +257,12 @@ func TestUnidecodeInstall_ReplacesASymlinkedTable(t *testing.T) {
 		t.Fatalf("symlink table: %v", err)
 	}
 
-	var stdout bytes.Buffer
-	if err := Install(context.Background(), stateDir, cachedWheelPath(t), &stdout, denyNetwork(t)); err != nil {
+	_, already, err := Install(context.Background(), stateDir, fromCache(t))
+	if err != nil {
 		t.Fatalf("Install() error = %v, want nil", err)
 	}
-	if strings.Contains(stdout.String(), "already installed") {
-		t.Errorf("stdout = %q, want an install, not the already-installed line", stdout.String())
+	if already {
+		t.Error("already = true, want an install in the link's place")
 	}
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -281,8 +291,7 @@ func TestUnidecodeInstall_RefusesSymlinkedLeaf(t *testing.T) {
 		t.Fatalf("symlink leaf: %v", err)
 	}
 
-	var stdout bytes.Buffer
-	err := Install(context.Background(), stateDir, cachedWheelPath(t), &stdout, denyNetwork(t))
+	_, _, err := Install(context.Background(), stateDir, fromCache(t))
 	if err == nil || !strings.Contains(err.Error(), leafPath) || !strings.Contains(err.Error(), "not a directory, want a directory") {
 		t.Fatalf("error = %v, want a refusal naming %s as not a directory", err, leafPath)
 	}
@@ -310,8 +319,7 @@ func TestUnidecodeInstall_ReplacesInvalidTable(t *testing.T) {
 		t.Fatalf("write invalid table: %v", err)
 	}
 
-	var stdout bytes.Buffer
-	if err := Install(context.Background(), stateDir, cachedWheelPath(t), &stdout, denyNetwork(t)); err != nil {
+	if _, _, err := Install(context.Background(), stateDir, fromCache(t)); err != nil {
 		t.Fatalf("Install() error = %v, want nil", err)
 	}
 
@@ -340,8 +348,7 @@ func TestUnidecodeInstall_RefusesBadFromPath(t *testing.T) {
 			stateDir := t.TempDir()
 			from := tt.from(t)
 
-			var stdout bytes.Buffer
-			err := Install(context.Background(), stateDir, from, &stdout, denyNetwork(t))
+			_, _, err := Install(context.Background(), stateDir, fromFile(t, from))
 			if err == nil || !strings.Contains(err.Error(), from) {
 				t.Fatalf("error = %v, want a refusal naming %s", err, from)
 			}
@@ -352,7 +359,7 @@ func TestUnidecodeInstall_RefusesBadFromPath(t *testing.T) {
 	}
 }
 
-// TestUnidecodeInstall_RefusesOversizedFromFile proves the --from cap
+// TestUnidecodeInstall_RefusesOversizedFromFile proves the wheel file cap
 // refuses before the file is hashed: a cap check that hashed first
 // would refuse on checksum instead, which the message check below
 // would catch. The file is one byte past the 1 MiB cap.
@@ -370,8 +377,7 @@ func TestUnidecodeInstall_RefusesOversizedFromFile(t *testing.T) {
 		t.Fatalf("close scratch file: %v", err)
 	}
 
-	var stdout bytes.Buffer
-	err = Install(context.Background(), stateDir, fromPath, &stdout, denyNetwork(t))
+	_, _, err = Install(context.Background(), stateDir, fromFile(t, fromPath))
 	if err == nil || !strings.Contains(err.Error(), "exceeds maximum size") || !strings.Contains(err.Error(), fromPath) {
 		t.Fatalf("error = %v, want a size refusal naming %s", err, fromPath)
 	}
@@ -387,8 +393,7 @@ func TestUnidecodeInstall_RefusesWrongFromFile(t *testing.T) {
 		t.Fatalf("write scratch file: %v", err)
 	}
 
-	var stdout bytes.Buffer
-	err := Install(context.Background(), stateDir, fromPath, &stdout, denyNetwork(t))
+	_, _, err := Install(context.Background(), stateDir, fromFile(t, fromPath))
 	if err == nil || !strings.Contains(err.Error(), "checksum mismatch") || !strings.Contains(err.Error(), fromPath) {
 		t.Fatalf("error = %v, want a checksum refusal naming %s", err, fromPath)
 	}
@@ -397,10 +402,10 @@ func TestUnidecodeInstall_RefusesWrongFromFile(t *testing.T) {
 	}
 }
 
-// TestUnidecodeInstall_DownloadRefusalCarriesOfflineGuidance proves a
-// failed download writes nothing and names the wheel's URL, its
-// sha256, and --from.
-func TestUnidecodeInstall_DownloadRefusalCarriesOfflineGuidance(t *testing.T) {
+// TestUnidecodeInstall_DownloadRefusalWrapsErrDownload proves a
+// failed download writes nothing and wraps ErrDownload, which the
+// command turns into the offline guidance.
+func TestUnidecodeInstall_DownloadRefusalWrapsErrDownload(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
@@ -408,15 +413,9 @@ func TestUnidecodeInstall_DownloadRefusalCarriesOfflineGuidance(t *testing.T) {
 	client, _ := newTestClient(t, server)
 
 	stateDir := t.TempDir()
-	var stdout bytes.Buffer
-	err := Install(context.Background(), stateDir, "", &stdout, InstallOptions{Client: client})
-	if err == nil {
-		t.Fatal("error = nil, want a download refusal")
-	}
-	for _, want := range []string{WheelURL, WheelSHA256, "--from"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error = %q, want it to contain %q", err.Error(), want)
-		}
+	_, _, err := Install(context.Background(), stateDir, InstallOptions{Client: client})
+	if !errors.Is(err, ErrDownload) {
+		t.Fatalf("error = %v, want it to wrap ErrDownload", err)
 	}
 	if _, statErr := os.Stat(filepath.Join(stateDir, "unidecode")); !errors.Is(statErr, fs.ErrNotExist) {
 		t.Errorf("leaf exists after a refused download: %v", statErr)
@@ -444,8 +443,7 @@ func TestUnidecodeInstall_FailedDownloadLeavesExistingFileUntouched(t *testing.T
 	defer server.Close()
 	client, _ := newTestClient(t, server)
 
-	var stdout bytes.Buffer
-	err := Install(context.Background(), stateDir, "", &stdout, InstallOptions{Client: client})
+	_, _, err := Install(context.Background(), stateDir, InstallOptions{Client: client})
 	if err == nil {
 		t.Fatal("error = nil, want a download refusal")
 	}
@@ -480,8 +478,7 @@ func TestUnidecodeInstall_Success(t *testing.T) {
 	oldMask := syscall.Umask(0o027)
 	defer syscall.Umask(oldMask)
 
-	var stdout bytes.Buffer
-	err := Install(context.Background(), stateDir, "", &stdout, InstallOptions{Client: client})
+	gotPath, already, err := Install(context.Background(), stateDir, InstallOptions{Client: client})
 	if err != nil {
 		t.Fatalf("Install() error = %v, want nil", err)
 	}
@@ -515,9 +512,8 @@ func TestUnidecodeInstall_Success(t *testing.T) {
 		t.Errorf("Parse(installed table): %v", err)
 	}
 
-	want := "unidecode: installed " + path + " (version " + Version + ")\n"
-	if got := stdout.String(); got != want {
-		t.Errorf("stdout = %q, want %q", got, want)
+	if gotPath != path || already {
+		t.Errorf("Install() = %q, %v, want %q, false", gotPath, already, path)
 	}
 }
 
@@ -527,42 +523,39 @@ func TestUnidecodeInstall_Success(t *testing.T) {
 func TestUnidecodeInstall_CreatesNothingUnderStateDirOnRefusal(t *testing.T) {
 	tests := []struct {
 		name string
-		// setup returns the options and the --from path the row needs.
-		setup func(t *testing.T) (InstallOptions, string)
+		// setup returns the options the row needs.
+		setup func(t *testing.T) InstallOptions
 	}{
-		{"foreign state directory owner", func(t *testing.T) (InstallOptions, string) {
+		{"foreign state directory owner", func(t *testing.T) InstallOptions {
 			withGeteuid(t, foreign)
-			return denyNetwork(t), ""
+			return denyNetwork(t)
 		}},
-		{"absent --from file", func(t *testing.T) (InstallOptions, string) {
-			return denyNetwork(t), filepath.Join(t.TempDir(), "missing.whl")
+		{"absent wheel file", func(t *testing.T) InstallOptions {
+			return fromFile(t, filepath.Join(t.TempDir(), "missing.whl"))
 		}},
-		{"--from directory", func(t *testing.T) (InstallOptions, string) {
-			return denyNetwork(t), t.TempDir()
+		{"wheel file that is a directory", func(t *testing.T) InstallOptions {
+			return fromFile(t, t.TempDir())
 		}},
-		{"--from file that is not the pinned wheel", func(t *testing.T) (InstallOptions, string) {
+		{"wheel file that is not the pinned wheel", func(t *testing.T) InstallOptions {
 			path := filepath.Join(t.TempDir(), "wrong.whl")
 			if err := os.WriteFile(path, []byte("not the pinned wheel"), 0o644); err != nil {
 				t.Fatalf("write scratch file: %v", err)
 			}
-			return denyNetwork(t), path
+			return fromFile(t, path)
 		}},
-		{"refused download", func(t *testing.T) (InstallOptions, string) {
+		{"refused download", func(t *testing.T) InstallOptions {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusNotFound)
 			}))
 			t.Cleanup(server.Close)
 			client, _ := newTestClient(t, server)
-			return InstallOptions{Client: client}, ""
+			return InstallOptions{Client: client}
 		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			stateDir := t.TempDir()
-			opts, from := tt.setup(t)
-
-			var stdout bytes.Buffer
-			if err := Install(context.Background(), stateDir, from, &stdout, opts); err == nil {
+			if _, _, err := Install(context.Background(), stateDir, tt.setup(t)); err == nil {
 				t.Fatal("error = nil, want a refusal")
 			}
 

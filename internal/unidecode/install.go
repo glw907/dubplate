@@ -34,10 +34,19 @@ const (
 
 // InstallOptions carries what [Install] takes from its caller.
 type InstallOptions struct {
-	// Client downloads the pinned wheel when no local wheel is given.
-	// Its Timeout bounds the download.
+	// WheelFile, when set, names a local copy of the pinned wheel to
+	// build from instead of downloading it.
+	WheelFile string
+
+	// Client downloads the pinned wheel when WheelFile is empty. Its
+	// Timeout bounds the download.
 	Client *http.Client
 }
+
+// ErrDownload reports that [Install] could not download the pinned
+// wheel, so a caller can offer the offline route through
+// [InstallOptions.WheelFile].
+var ErrDownload = errors.New("download wheel")
 
 // geteuid reads the effective uid that the state directory's and the
 // leaf's owners must match. A test swaps it to drive the refusals.
@@ -90,9 +99,10 @@ func checkInstalled(stateDir string) error {
 }
 
 // Install builds the pinned table into stateDir's unidecode leaf and
-// writes a line naming it to stdout. The wheel comes from the file
-// at from when from is set, and from the pinned URL over opts.Client
-// otherwise.
+// returns the table's path. already reports that a valid table was
+// there before the call, which then wrote nothing. The wheel comes
+// from opts.WheelFile when it is set, and from the pinned URL over
+// opts.Client otherwise; a failed download wraps [ErrDownload].
 //
 // Every refusal below writes nothing: stateDir absent or owned by
 // another user, and a leaf that exists but is not a directory of mode
@@ -102,73 +112,67 @@ func checkInstalled(stateDir string) error {
 // refuses. Otherwise it obtains the wheel, builds the table, creates
 // the leaf, and writes the table atomically, reading it back through
 // [Parse] before it reports success.
-func Install(ctx context.Context, stateDir, from string, stdout io.Writer, opts InstallOptions) error {
+func Install(ctx context.Context, stateDir string, opts InstallOptions) (path string, already bool, err error) {
 	stateInfo, err := os.Stat(stateDir)
 	if err != nil {
-		return fmt.Errorf("state directory %s: %w", stateDir, err)
+		return "", false, fmt.Errorf("state directory %s: %w", stateDir, err)
 	}
 	if err := checkOwner(stateInfo, stateDir); err != nil {
-		return err
+		return "", false, err
 	}
 
 	leafPath := filepath.Join(stateDir, leafName)
 	leafExists, err := checkLeaf(leafPath)
 	if err != nil {
-		return err
+		return "", false, err
 	}
 
-	path := tablePath(stateDir)
+	path = tablePath(stateDir)
 	if checkInstalled(stateDir) == nil {
-		_, err := fmt.Fprintf(stdout, "unidecode: already installed at %s (version %s)\n", path, Version)
-		return err
+		return path, true, nil
 	}
 
-	table, err := obtainTable(ctx, from, opts.Client)
+	table, err := obtainTable(ctx, opts)
 	if err != nil {
-		return err
+		return "", false, err
 	}
 
 	if !leafExists {
 		// Mkdir's mode is masked by the umask, so the chmod sets it exactly.
 		if err := os.Mkdir(leafPath, leafPerm); err != nil {
-			return fmt.Errorf("create leaf %s: %w", leafPath, err)
+			return "", false, fmt.Errorf("create leaf %s: %w", leafPath, err)
 		}
 		if err := os.Chmod(leafPath, leafPerm); err != nil {
-			return fmt.Errorf("chmod leaf %s: %w", leafPath, err)
+			return "", false, fmt.Errorf("chmod leaf %s: %w", leafPath, err)
 		}
 	}
 	if err := atomicfile.WriteFile(path, table, tablePerm); err != nil {
-		return fmt.Errorf("write table %s: %w", path, err)
+		return "", false, fmt.Errorf("write table %s: %w", path, err)
 	}
 
 	if err := checkInstalled(stateDir); err != nil {
-		return fmt.Errorf("verify written table: %w", err)
+		return "", false, fmt.Errorf("verify written table: %w", err)
 	}
-
-	_, err = fmt.Fprintf(stdout, "unidecode: installed %s (version %s)\n", path, Version)
-	return err
+	return path, false, nil
 }
 
-// obtainTable builds the table from the wheel at from when from is
-// set, or from the pinned wheel downloaded over client otherwise. A
-// download refusal carries the offline guidance: the wheel's URL, its
-// sha256, and --from.
-func obtainTable(ctx context.Context, from string, client *http.Client) ([]byte, error) {
-	if from == "" {
-		wheel, err := Fetch(ctx, client)
+// obtainTable builds the table from opts.WheelFile when it is set, or
+// from the pinned wheel downloaded over opts.Client otherwise.
+func obtainTable(ctx context.Context, opts InstallOptions) ([]byte, error) {
+	if opts.WheelFile == "" {
+		wheel, err := Fetch(ctx, opts.Client)
 		if err != nil {
-			return nil, fmt.Errorf("%w; download the wheel from %s (sha256 %s) and retry with --from, or pass --from directly",
-				err, WheelURL, WheelSHA256)
+			return nil, fmt.Errorf("%w: %w", ErrDownload, err)
 		}
 		return Build(wheel)
 	}
-	wheel, err := readWheelFile(from)
+	wheel, err := readWheelFile(opts.WheelFile)
 	if err != nil {
-		return nil, fmt.Errorf("--from %s: %w", from, err)
+		return nil, fmt.Errorf("wheel file %s: %w", opts.WheelFile, err)
 	}
 	table, err := Build(wheel)
 	if err != nil {
-		return nil, fmt.Errorf("--from %s: %w", from, err)
+		return nil, fmt.Errorf("wheel file %s: %w", opts.WheelFile, err)
 	}
 	return table, nil
 }
