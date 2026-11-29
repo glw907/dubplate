@@ -8,18 +8,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/glw907/dubplate/internal/harness/cassette"
-	"github.com/glw907/dubplate/internal/harness/oracle"
+	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
+	"github.com/glw907/dubplate/internal/harness/corpus/oracle"
 )
 
-// fakeShimPath resolves internal/harness/oracle's own fakeshim
-// fixture relative to this package, the same shim its own tests run
-// against: freeze is a thin wrapper over oracle.Derive, so its own
-// tests need nothing more than the same fake shim proves the adapter
-// against.
+// fakeShimPath resolves the fakeshim fixture of
+// internal/harness/corpus/oracle relative to this package. Freeze is a
+// thin wrapper over oracle.Derive, so its tests run against the same
+// fake shim that proves the adapter.
 func fakeShimPath(t *testing.T) string {
 	t.Helper()
-	path, err := filepath.Abs(filepath.Join("..", "..", "internal", "harness", "oracle", "testdata", "fakeshim"))
+	path, err := filepath.Abs(filepath.Join("..", "..", "internal", "harness", "corpus", "oracle", "testdata", "fakeshim"))
 	if err != nil {
 		t.Fatalf("resolve fakeshim path: %v", err)
 	}
@@ -56,7 +55,7 @@ func seedFreezeCase(t *testing.T, dir string) *cassette.Case {
 
 // stripExpected removes case.json's "expected" key so a test can
 // compare the rest of the document without coupling to the shim's own
-// determinism, already proven in internal/harness/oracle.
+// determinism, already proven in internal/harness/corpus/oracle.
 func stripExpected(t *testing.T, data []byte) string {
 	t.Helper()
 	var m map[string]json.RawMessage
@@ -129,7 +128,7 @@ func TestFreezeRefusesToOverwriteOnMisses(t *testing.T) {
 // re-encode, so freezing an already-normalized case a second time
 // must change nothing about it. "expected" is excluded from the
 // comparison deliberately: the shim's own determinism is
-// internal/harness/oracle's proof (TestShimStdoutIsByteIdentical),
+// internal/harness/corpus/oracle's proof (TestShimStdoutIsByteIdentical),
 // not this test's.
 func TestFreezeIsIdempotentExceptExpected(t *testing.T) {
 	dir := t.TempDir()

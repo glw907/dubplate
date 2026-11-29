@@ -31,7 +31,7 @@ type want struct {
 	message string
 }
 
-func check(t *testing.T, v *Validator, endpoint string, status int, contentType, body string) Result {
+func check(t *testing.T, v *Checker, endpoint string, status int, contentType, body string) Result {
 	t.Helper()
 	res, err := v.Check(context.Background(), endpoint, status, contentType, []byte(body))
 	if err != nil {
@@ -64,7 +64,7 @@ func assertViolations(t *testing.T, res Result, wants []want) {
 // TestProjectionScopeUnit uses the unit schema, where item is a Record in
 // a crate and a Sleeve in a bin, each with its own additions.
 func TestProjectionScopeUnit(t *testing.T) {
-	v := shelfValidator(t, systemRunner(t))
+	v := shelfChecker(t, systemRunner(t))
 	tests := []struct {
 		name     string
 		endpoint string
@@ -127,7 +127,7 @@ func TestProjectionScopeUnit(t *testing.T) {
 // TestRealSeedAlbums validates one getAlbum body from each oracle, with
 // gonic's residual title and album attributes removed by hand.
 func TestRealSeedAlbums(t *testing.T) {
-	v := realValidator(t)
+	v := realChecker(t)
 	for _, name := range []string{"getalbum-navidrome.xml", "getalbum-gonic.xml"} {
 		t.Run(name, func(t *testing.T) {
 			body := string(readFile(t, "testdata/"+name))
@@ -141,7 +141,7 @@ func TestRealSeedAlbums(t *testing.T) {
 // album is a Child under albumList, and mediaType is a Child addition
 // while isCompilation is an AlbumID3 one.
 func TestRealPositionScope(t *testing.T) {
-	v := realValidator(t)
+	v := realChecker(t)
 	tests := []struct {
 		name  string
 		album string
@@ -166,7 +166,7 @@ func TestRealPositionScope(t *testing.T) {
 // runs: xmllint stops at a parent's first unexpected child, so a kept
 // residual would hide the song's bad track.
 func TestRealBehindResidual(t *testing.T) {
-	v := realValidator(t)
+	v := realChecker(t)
 	body := realOpen + `<album id="a" name="n" songCount="1" duration="1" created="2020-01-01T00:00:00Z">` +
 		`<sticker colour="red"/><song id="s" isDir="false" title="t" track="x" titel="t"/></album>` + closeEnv
 	assertViolations(t, check(t, v, "getAlbum", 200, "application/xml", body), []want{
@@ -179,7 +179,7 @@ func TestRealBehindResidual(t *testing.T) {
 // TestRealErrorLocation maps each xmllint line back to the element's
 // ordinal in the original body.
 func TestRealErrorLocation(t *testing.T) {
-	v := realValidator(t)
+	v := realChecker(t)
 	tests := []struct {
 		name     string
 		endpoint string
@@ -237,7 +237,7 @@ func TestUnlocatedError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := shelfValidator(t, run)
+	v := shelfChecker(t, run)
 	body := shelfOpen + `<crate><item id="1"/></crate>` + closeEnv
 	assertViolations(t, check(t, v, "getCrate", 200, "application/xml", body), []want{{0, "", Schema, "Element 'x': bad."}})
 }
@@ -246,7 +246,7 @@ func TestUnlocatedError(t *testing.T) {
 // and version, which other types' additions also name, and drops its own
 // additions.
 func TestEnvelopeSurvives(t *testing.T) {
-	v := realValidator(t)
+	v := realChecker(t)
 	p, err := v.schema.project(readFile(t, "testdata/getalbum-navidrome.xml"))
 	if err != nil {
 		t.Fatal(err)
@@ -278,7 +278,7 @@ func TestEnvelopeSurvives(t *testing.T) {
 }
 
 func TestBinding(t *testing.T) {
-	v := realValidator(t)
+	v := realChecker(t)
 	album := string(readFile(t, "testdata/getalbum-navidrome.xml"))
 	tests := []struct {
 		name        string
@@ -377,7 +377,7 @@ func TestReadBindingNeedsSuccessResponse(t *testing.T) {
 }
 
 func TestDeclaredUnvalidated(t *testing.T) {
-	v := realValidator(t)
+	v := realChecker(t)
 	res := check(t, v, "getOpenSubsonicExtensions", 200, "application/xml", string(seedBody(t, "034-navidrome.xml")))
 	if res.Outcome != Unvalidated || res.Element != "openSubsonicExtensions" || len(res.Violations) != 0 {
 		t.Errorf("result = %+v, want declared unvalidated naming openSubsonicExtensions", res)
@@ -385,7 +385,7 @@ func TestDeclaredUnvalidated(t *testing.T) {
 }
 
 func TestDocumentStates(t *testing.T) {
-	v := realValidator(t)
+	v := realChecker(t)
 	tests := []struct {
 		name string
 		body string
@@ -411,7 +411,7 @@ func TestDocumentStates(t *testing.T) {
 }
 
 func TestCheckErrors(t *testing.T) {
-	v := realValidator(t)
+	v := realChecker(t)
 	tests := []struct {
 		name        string
 		endpoint    string

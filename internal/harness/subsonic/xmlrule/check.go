@@ -75,9 +75,9 @@ type Result struct {
 	Element    string
 }
 
-// Validator checks XML responses against the Subsonic XSD, scoped by the
+// Checker checks XML responses against the Subsonic XSD, scoped by the
 // OpenAPI document's additions, and against each endpoint's binding.
-type Validator struct {
+type Checker struct {
 	schema     *schema
 	schemaPath string
 	// choice holds the payload elements the envelope's type admits.
@@ -86,11 +86,11 @@ type Validator struct {
 	xmllint  *runner
 }
 
-// New returns a validator over the cached XSD and the OpenAPI document in
+// New returns a checker over the cached XSD and the OpenAPI document in
 // openapi, which the caller has verified. It fails when the XSD is not
 // cached or fails its pin, when the document lacks a schema the rename
 // table names, and when xmllint is absent or not the pinned version.
-func New(openapi []byte) (*Validator, error) {
+func New(openapi []byte) (*Checker, error) {
 	xsd, err := Cached()
 	if err != nil {
 		return nil, err
@@ -103,10 +103,10 @@ func New(openapi []byte) (*Validator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newValidator(xsd, path, openapi, renames, run)
+	return newChecker(xsd, path, openapi, renames, run)
 }
 
-func newValidator(xsd []byte, xsdPath string, openapi []byte, renames map[string]string, run *runner) (*Validator, error) {
+func newChecker(xsd []byte, xsdPath string, openapi []byte, renames map[string]string, run *runner) (*Checker, error) {
 	s, err := parseSchema(xsd)
 	if err != nil {
 		return nil, err
@@ -122,7 +122,7 @@ func newValidator(xsd []byte, xsdPath string, openapi []byte, renames map[string
 	if err != nil {
 		return nil, err
 	}
-	return &Validator{
+	return &Checker{
 		schema:     s,
 		schemaPath: xsdPath,
 		choice:     s.choice(envelopeMember),
@@ -135,7 +135,7 @@ func newValidator(xsd []byte, xsdPath string, openapi []byte, renames map[string
 // the endpoint is checked in full besides, so its schema errors are
 // reported with the binding's. A failed xmllint run wraps
 // [ErrToolFailure].
-func (v *Validator) Check(ctx context.Context, endpoint string, status int, contentType string, body []byte) (Result, error) {
+func (v *Checker) Check(ctx context.Context, endpoint string, status int, contentType string, body []byte) (Result, error) {
 	b, ok := v.bindings[endpoint]
 	if !ok {
 		return Result{}, fmt.Errorf("%w: %s", ErrUnknownEndpoint, endpoint)

@@ -24,7 +24,7 @@ UNCACHED_RE := TestServerNeverLinksTheHarnessOrChecker|TestLayerImportsNothingOu
 
 test:
 	go test ./...
-	@out="$$(go test -count=1 -v -run '^($(UNCACHED_RE))$$' ./internal/harness/conform ./internal/opensubsonic ./internal/intake/gate 2>&1)" \
+	@out="$$(go test -count=1 -v -run '^($(UNCACHED_RE))$$' ./internal/harness/corpus/conform ./internal/opensubsonic ./internal/intake/gate 2>&1)" \
 		|| { printf '%s\n' "$$out"; exit 1; }; \
 	for t in $(UNCACHED_TESTS); do \
 		printf '%s\n' "$$out" | grep -q -- "^--- PASS: $$t " \
@@ -34,7 +34,7 @@ test:
 # test-race runs the whole module under the race detector. It sits
 # outside check because it takes over ten minutes; CI runs it as its
 # own step after the gate. The timeout is explicit because
-# internal/harness/conform alone runs about nine minutes under -race,
+# internal/harness/corpus/conform alone runs about nine minutes under -race,
 # close to go test's ten-minute per-binary default.
 test-race:
 	go test -race -count=1 -timeout 30m ./...

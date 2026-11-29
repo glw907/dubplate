@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/glw907/dubplate/internal/harness/cassette"
-	"github.com/glw907/dubplate/internal/harness/synth"
+	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
+	"github.com/glw907/dubplate/internal/harness/corpus/synth"
 )
 
 // writeScratchCase builds a two-track synthetic case via synth.Build,

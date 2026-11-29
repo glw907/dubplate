@@ -3,7 +3,7 @@
 Run manually, from the repo root, under the pinned venv, as
 ``tools/venv/.venv/bin/python3
 internal/engine/tagio/testdata/gen_golden_flac.py``: it copies
-``internal/harness/oracle/testdata/template.flac`` to a scratch path,
+``internal/harness/corpus/oracle/testdata/template.flac`` to a scratch path,
 writes ``INPUT`` through ``MediaFile.update``, adds one small invented
 picture, and (re)writes ``golden.flac`` next to itself. It is never
 invoked again on its own, by anything; ``make derive`` and the

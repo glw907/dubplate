@@ -1,6 +1,6 @@
 # The oracle venv
 
-`internal/harness/oracle/derive_oracle.py` drives real, pinned beets to
+`internal/harness/corpus/oracle/derive_oracle.py` drives real, pinned beets to
 derive the conformance corpus's expected records. This directory pins
 the environment it runs under. Nothing here ships to the box, and the
 repo gate (`bash scripts/check.sh`) never needs it: derivation tests

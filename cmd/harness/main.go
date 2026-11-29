@@ -47,6 +47,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/glw907/dubplate/internal/harness"
 	"github.com/spf13/cobra"
 )
 
@@ -91,7 +92,7 @@ type subsonicPaths struct {
 // defaultSubsonicPaths locates the committed streamer-harness data under
 // the repository root.
 func defaultSubsonicPaths() (subsonicPaths, error) {
-	root, err := repoRoot()
+	root, err := harness.RepoRoot()
 	if err != nil {
 		return subsonicPaths{}, err
 	}

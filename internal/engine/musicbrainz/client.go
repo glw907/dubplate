@@ -28,7 +28,7 @@ const wsPathPrefix = "/ws/2"
 // (beetsplug/_utils/musicbrainz.py:50-67), in its own order, joined with
 // a literal "+" at request time (:634-635).
 //
-// internal/harness/cassette carries an independent copy on purpose: the
+// internal/harness/corpus/cassette carries an independent copy on purpose: the
 // recorded requests are built from that copy and checked against this
 // one, so a shared definition would make the check self-derived. The
 // same holds for wsPathPrefix.

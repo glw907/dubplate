@@ -12,7 +12,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/glw907/dubplate/internal/harness/oracle"
+	"github.com/glw907/dubplate/internal/harness"
+	"github.com/glw907/dubplate/internal/harness/corpus/oracle"
 )
 
 // venvOptions resolves the pinned venv the same way freeze's own
@@ -69,7 +70,7 @@ func copyCaseDir(t *testing.T, src, dst string) {
 func TestFreezeReDerivesACommittedCaseIdempotently(t *testing.T) {
 	opts := venvOptions(t)
 
-	root, err := repoRoot()
+	root, err := harness.RepoRoot()
 	if err != nil {
 		t.Fatalf("locate repo root: %v", err)
 	}

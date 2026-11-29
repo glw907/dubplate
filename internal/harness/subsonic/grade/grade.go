@@ -14,10 +14,10 @@ import (
 	"strings"
 
 	"github.com/glw907/dubplate/internal/harness/subsonic/fixture"
+	"github.com/glw907/dubplate/internal/harness/subsonic/jsonrule"
 	"github.com/glw907/dubplate/internal/harness/subsonic/session"
 	"github.com/glw907/dubplate/internal/harness/subsonic/xmlrule"
 	"github.com/glw907/dubplate/internal/opensubsonic"
-	"github.com/glw907/dubplate/internal/opensubsonic/conformance"
 )
 
 // errLibraryMismatch marks a pair of sources that served different
@@ -426,8 +426,8 @@ func (g *Grader) contractTier(ctx context.Context, s *session.Session, pair [2]s
 
 func (g *Grader) contractJSON(ctx context.Context, req session.Request, resp session.Response, base Finding) []Finding {
 	res := g.contract.json.Check(ctx, http.MethodGet, "/rest/"+req.Endpoint, resp.Status, resp.ContentType, resp.Body)
-	if res.Outcome != conformance.Invalid {
-		if res.Outcome == conformance.Valid {
+	if res.Outcome != jsonrule.Invalid {
+		if res.Outcome == jsonrule.Valid {
 			return nil
 		}
 		base.Values = []string{string(res.Outcome)}
@@ -442,7 +442,7 @@ func (g *Grader) contractJSON(ctx context.Context, req session.Request, resp ses
 		if v.Pointer != "" {
 			f.Path = pointerPath(v.Pointer)
 		}
-		f.Values = []string{at(tree, f.Path).render() + ": " + v.Reason}
+		f.Values = []string{at(tree, f.Path).render() + ": " + v.Message}
 		found = append(found, f)
 	}
 	return found
@@ -457,7 +457,7 @@ func (g *Grader) contractXML(ctx context.Context, req session.Request, resp sess
 	res, err := g.contract.xml.Check(ctx, req.Endpoint, resp.Status, resp.ContentType, resp.Body)
 	switch {
 	case errors.Is(err, xmlrule.ErrUnknownEndpoint):
-		base.Values = []string{string(conformance.NoRoute)}
+		base.Values = []string{string(jsonrule.NoRoute)}
 		return []Finding{base}, false, nil
 	case errors.Is(err, xmlrule.ErrNotXML):
 		return nil, false, nil

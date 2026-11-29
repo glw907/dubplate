@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/glw907/dubplate/internal/harness/subsonic/jsonrule"
 	"github.com/glw907/dubplate/internal/harness/subsonic/session"
-	"github.com/glw907/dubplate/internal/opensubsonic/conformance"
 )
 
 const (
@@ -107,15 +107,15 @@ func TestSeedGetAlbumContract(t *testing.T) {
 			t.Fatalf("request for unexpected album %q", album)
 		}
 		for _, resp := range req.Responses {
-			var want []conformance.Violation
+			var want []jsonrule.Violation
 			var drop []string // pointers whose removal repairs the body
 			switch resp.Source {
 			case "navidrome":
-				want = []conformance.Violation{{Pointer: "/subsonic-response/album/userRating", Reason: navidromeReason}}
+				want = []jsonrule.Violation{{Pointer: "/subsonic-response/album/userRating", Message: navidromeReason}}
 			case "gonic":
 				for i := range n {
 					p := "/subsonic-response/album/song/" + strconv.Itoa(i) + "/replayGain"
-					want = append(want, conformance.Violation{Pointer: p, Reason: gonicReason})
+					want = append(want, jsonrule.Violation{Pointer: p, Message: gonicReason})
 				}
 			default:
 				t.Fatalf("unexpected source %q", resp.Source)
@@ -126,12 +126,12 @@ func TestSeedGetAlbumContract(t *testing.T) {
 			seen[resp.Source]++
 			t.Run(resp.Source+"/"+album, func(t *testing.T) {
 				got := c.json.Check(context.Background(), http.MethodGet, "/rest/getAlbum", resp.Status, resp.ContentType, resp.Body)
-				if got.Outcome != conformance.Invalid || !slices.Equal(got.Violations, want) {
+				if got.Outcome != jsonrule.Invalid || !slices.Equal(got.Violations, want) {
 					t.Fatalf("got %s %+v\nwant %+v", got.Outcome, got.Violations, want)
 				}
 				repaired := removePointers(t, resp.Body, drop)
 				fixed := c.json.Check(context.Background(), http.MethodGet, "/rest/getAlbum", resp.Status, resp.ContentType, repaired)
-				if fixed.Outcome != conformance.Valid {
+				if fixed.Outcome != jsonrule.Valid {
 					t.Errorf("repaired body: %s %+v", fixed.Outcome, fixed.Violations)
 				}
 			})

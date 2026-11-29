@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/glw907/dubplate/internal/harness/cassette"
-	"github.com/glw907/dubplate/internal/harness/stub"
+	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
+	"github.com/glw907/dubplate/internal/harness/corpus/stub"
 	"github.com/spf13/cobra"
 )
 
@@ -51,7 +51,7 @@ const missFileName = "misses.json"
 type fetcher func(ctx context.Context, pathQuery, userAgent string) ([]byte, error)
 
 // doFetch is a test seam, following this repository's existing
-// package-var-override convention (internal/harness/oracle's
+// package-var-override convention (internal/harness/corpus/oracle's
 // loadProfile and caseDir).
 var doFetch fetcher = liveFetch
 

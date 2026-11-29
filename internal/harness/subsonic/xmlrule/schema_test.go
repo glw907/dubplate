@@ -40,24 +40,24 @@ func systemRunner(t *testing.T) *runner {
 	return r
 }
 
-// shelfValidator builds a validator over the unit schema and document,
+// shelfChecker builds a checker over the unit schema and document,
 // validating with run.
-func shelfValidator(t *testing.T, run *runner) *Validator {
+func shelfChecker(t *testing.T, run *runner) *Checker {
 	t.Helper()
 	path, err := filepath.Abs("testdata/shelf.xsd")
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := newValidator(readFile(t, path), path, readFile(t, "testdata/shelf.openapi.json"), shelfRenames, run)
+	v, err := newChecker(readFile(t, path), path, readFile(t, "testdata/shelf.openapi.json"), shelfRenames, run)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return v
 }
 
-// realValidator builds a validator over the cached XSD and the committed
+// realChecker builds a checker over the cached XSD and the committed
 // bundle, through New.
-func realValidator(t *testing.T) *Validator {
+func realChecker(t *testing.T) *Checker {
 	t.Helper()
 	v, err := New(readFile(t, bundlePath))
 	if err != nil {
@@ -69,7 +69,7 @@ func realValidator(t *testing.T) *Validator {
 // TestAdditionsGolden pins each XSD type's additions at the pinned XSD
 // and bundle.
 func TestAdditionsGolden(t *testing.T) {
-	v := realValidator(t)
+	v := realChecker(t)
 	got := make(map[string][]string)
 	for name, typ := range v.schema.types {
 		// A type with no additions is pinned as [], never null.
@@ -92,7 +92,7 @@ func TestAdditionsGolden(t *testing.T) {
 }
 
 func TestAdditionsUnit(t *testing.T) {
-	v := shelfValidator(t, systemRunner(t))
+	v := shelfChecker(t, systemRunner(t))
 	tests := []struct {
 		typ  string
 		want []string
@@ -138,9 +138,9 @@ func TestRenameMissingSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	renames := map[string]string{"Envelope": "EnvelopeBase", "Fault": "Grievance"}
-	_, err = newValidator(readFile(t, path), path, readFile(t, "testdata/shelf.openapi.json"), renames, systemRunner(t))
+	_, err = newChecker(readFile(t, path), path, readFile(t, "testdata/shelf.openapi.json"), renames, systemRunner(t))
 	if err == nil {
-		t.Fatal("newValidator succeeded; want an error naming the missing schema")
+		t.Fatal("newChecker succeeded; want an error naming the missing schema")
 	}
 	for _, want := range []string{"Grievance", "Fault"} {
 		if !strings.Contains(err.Error(), want) {

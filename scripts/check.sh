@@ -722,7 +722,7 @@ fi
 if [ "$mode" != "reduced" ]; then
   leg "ruff (Python)"
   # The repo's only Python is the beets oracle shim
-  # (internal/harness/oracle/derive_oracle.py), which the gate lints but
+  # (internal/harness/corpus/oracle/derive_oracle.py), which the gate lints but
   # never runs: running it would need the venv, and the gate never
   # requires uv or beets. Tracked files only, so an unstaged experiment
   # does not gate; ruff.toml carries the rule set.

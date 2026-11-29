@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/glw907/dubplate/internal/harness/cassette"
-	"github.com/glw907/dubplate/internal/harness/stub"
+	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
+	"github.com/glw907/dubplate/internal/harness/corpus/stub"
 )
 
 // fakeFetch resolves a pathQuery to a canned response or an error,

@@ -9,7 +9,7 @@ network request on its own (see "No network in this doc" below).
 ## What the job does and what it protects against
 
 The differential job drives pinned beets as a subprocess against an estate
-config and a local stub (`internal/harness/stub`), the same invocation shape
+config and a local stub (`internal/harness/corpus/stub`), the same invocation shape
 `oracle.Derive` already uses on the frozen corpus. Its purpose is to catch a
 class of regression the frozen-corpus gate cannot see on its own: a new beets
 version that breaks the **invocation contract**—the config keys it accepts,
@@ -33,11 +33,11 @@ depends on it.
 The job's premise is that everything the harness knows about invoking beets
 lives behind one adapter package. State the premise so it can be checked
 against, not just believed: **when the differential is pointed at a beets
-3.x, only `internal/harness/oracle` should need edits**—its Go driver files
+3.x, only `internal/harness/corpus/oracle` should need edits**—its Go driver files
 and its Python shims (`derive_oracle.py`, `derive_ties.py`,
 `derive_component.py`, and any sibling shim the package gains later)—and
 nothing outside that package. If a beets bump forces a change anywhere else
-(`internal/harness/cassette`, `internal/harness/analysis`, `corpus/`
+(`internal/harness/corpus/cassette`, `internal/harness/corpus/analysis`, `corpus/`
 fixtures themselves), the premise this job is built on has failed, and that
 failure is itself the finding to report: the isolation the harness rung
 promised did not hold, not merely that beets changed.
@@ -64,9 +64,9 @@ a flat per-case figure—beets pays a fixed per-request floor on every
 MusicBrainz call the case's request log replays, not a fixed cost per case.
 
 A full run pays this floor twice, because `DeriveTies` starts its own stub
-and its own Python process (`internal/harness/oracle/ties.go:65` and `:101`)
+and its own Python process (`internal/harness/corpus/oracle/ties.go:65` and `:101`)
 entirely independently of `Derive`'s own stub
-(`internal/harness/oracle/oracle.go:163`), replaying every case's requests a
+(`internal/harness/corpus/oracle/oracle.go:163`), replaying every case's requests a
 second time from a cold state. The two legs are priced separately below and
 then summed, matching the derive-report shape every task in this rung already
 reports against ("corpus derive, ties derive, component derive" broken out,

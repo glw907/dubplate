@@ -30,12 +30,12 @@ const (
 	caseFileFormat = "../../../corpus/cases/%s/case.json"
 	// templatePath is the vendored template FLAC, the fixture
 	// derive_file_tags.py's own per-subject scratch copies came from.
-	templatePath = "../../harness/oracle/testdata/template.flac"
+	templatePath = "../../harness/corpus/oracle/testdata/template.flac"
 )
 
 // ledgerDocument is this test's own local decode of
 // corpus/analysis/file_tags.json's shape. It is declared here rather
-// than imported from internal/harness/analysis because
+// than imported from internal/harness/corpus/analysis because
 // TestEngineNeverImportsHarness (internal/harness/conform/arch_test.go)
 // walks this package's test files too.
 type ledgerDocument struct {
@@ -286,7 +286,7 @@ func compareSubject(subject string, ledger, readBack map[string]any) ([]divergen
 // analysis.AdjudicationEntry's applied-field shape, declared here
 // rather than imported: TestEngineNeverImportsHarness
 // (internal/harness/conform/arch_test.go:141) walks this package's
-// test files too, so an import of internal/harness/analysis from this
+// test files too, so an import of internal/harness/corpus/analysis from this
 // file turns the gate red. It carries only the fields an applied-field
 // row ever needs; disposition and adjudicator are two literals spelled
 // out directly, "pending-adjudication" and "agent", the same

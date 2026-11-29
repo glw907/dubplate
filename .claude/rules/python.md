@@ -1,7 +1,7 @@
 ---
 paths:
-  - "internal/harness/oracle/*.py"
-  - "internal/harness/oracle/testdata/gen_template_flac.py"
+  - "internal/harness/corpus/oracle/*.py"
+  - "internal/harness/corpus/oracle/testdata/gen_template_flac.py"
   - "internal/engine/matcher/testdata/gen_featuring_golden.py"
   - "internal/engine/tagio/testdata/gen_golden_flac.py"
   - "tools/unidecode-table/generate.py"
@@ -9,7 +9,7 @@ paths:
 
 # Python
 
-**Python** (`internal/harness/oracle/*.py`, `internal/engine/matcher/testdata/gen_featuring_golden.py`,
+**Python** (`internal/harness/corpus/oracle/*.py`, `internal/engine/matcher/testdata/gen_featuring_golden.py`,
 `tools/unidecode-table/generate.py`):
 invoke the `python-conventions` skill BEFORE writing any Python. Python
 stays confined to workstation-only derivation and generation tooling;
