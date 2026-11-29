@@ -247,7 +247,7 @@ func (r restorer) stage(ctx context.Context, cfg RestoreConfig, remote remotePat
 			return in, err
 		}
 		if cfg.Library {
-			if err := src.checkLibrary(ctx, root, r.out); err != nil {
+			if err := src.checkRemoteLibrary(ctx, root, r.out); err != nil {
 				return in, err
 			}
 		}
@@ -491,14 +491,14 @@ func refuseSymlinks(root string) error {
 	return nil
 }
 
-// checkLibrary checks the remote library and the library root before
-// the fetch. It refuses a remote with no library/, and a library root
+// checkRemoteLibrary checks the remote library and the library root
+// before the fetch. It refuses a remote with no library/, and a library root
 // whose file system lacks room for the remote tree's bytes, a floor
 // since a backend may report no size for a file. It prints the root,
 // whether it is a mount point, and the free space it read, since an
 // unmounted mount point is an empty directory no check can tell from a
 // root on its parent's file system.
-func (s source) checkLibrary(ctx context.Context, root string, out io.Writer) error {
+func (s source) checkRemoteLibrary(ctx context.Context, root string, out io.Writer) error {
 	dirs, err := s.t.list(ctx, s.remote.join(""), true)
 	if err != nil {
 		return err

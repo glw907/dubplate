@@ -42,12 +42,12 @@ func resolveRoot(root string) (string, error) {
 	return resolved, nil
 }
 
-// checkLibrary runs the guards on the resolved root against h's
+// guardLibrary runs the guards on the resolved root against h's
 // catalog, and returns the --max-delete bound the sync takes. fraction
 // is the caller's own [Job.GuardFraction], already validated
 // structurally; the policy bound on it is the caller's registry to
 // enforce.
-func checkLibrary(ctx context.Context, h *store.Handle, root string, fraction float64) (int, error) {
+func guardLibrary(ctx context.Context, h *store.Handle, root string, fraction float64) (int, error) {
 	var tracks int
 	if err := h.QueryRow(ctx, "SELECT count(*) FROM tracks").Scan(&tracks); err != nil {
 		return 0, fmt.Errorf("count catalog tracks: %w", err)

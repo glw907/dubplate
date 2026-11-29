@@ -180,8 +180,8 @@ func (r *report) walk(ctx context.Context) (map[string]struct{}, error) {
 func (r *report) render(limit int) []byte {
 	var b bytes.Buffer
 	r.head(&b)
-	list(&b, "tracks without a file:", r.unfiled, limit)
-	list(&b, "files without a track:", r.unlisted, limit)
+	writeSection(&b, "tracks without a file:", r.unfiled, limit)
+	writeSection(&b, "files without a track:", r.unlisted, limit)
 	return b.Bytes()
 }
 
@@ -200,9 +200,9 @@ func (r *report) head(b *bytes.Buffer) {
 	}
 }
 
-// list writes title and at most limit of paths, one per line, and a
-// count of the rest. It writes nothing for an empty list.
-func list(b *bytes.Buffer, title string, paths []string, limit int) {
+// writeSection writes title and at most limit of paths, one per line,
+// and a count of the rest. It writes nothing when paths is empty.
+func writeSection(b *bytes.Buffer, title string, paths []string, limit int) {
 	if len(paths) == 0 {
 		return
 	}

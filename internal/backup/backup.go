@@ -122,7 +122,7 @@ func (j Job) Run(ctx context.Context, progress func(phase string) error) (string
 	if err != nil {
 		return "", err
 	}
-	maxDelete, err := checkLibrary(ctx, j.Store, root, j.GuardFraction)
+	maxDelete, err := guardLibrary(ctx, j.Store, root, j.GuardFraction)
 	if err != nil {
 		return "", err
 	}
