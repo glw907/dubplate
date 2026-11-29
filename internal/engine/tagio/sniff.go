@@ -9,12 +9,13 @@ import (
 
 // Format identifies a container format tagio reads and writes. FLAC is
 // the only one; a second format brings its own constant, and Read and
-// Write then branch on what Sniff reports.
+// Write then branch on what Sniff reports. The zero Format names no
+// format, so a Sniff failure never reads as a supported one.
 type Format int
 
 const (
 	// FormatFLAC is native FLAC, RFC 9639's own container.
-	FormatFLAC Format = iota
+	FormatFLAC Format = iota + 1
 )
 
 // SupportedFormats returns every Format tagio handles, in ascending

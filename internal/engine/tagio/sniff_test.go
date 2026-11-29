@@ -78,6 +78,9 @@ func TestSniff(t *testing.T) {
 				if !errors.Is(err, tt.wantErr) {
 					t.Fatalf("Sniff error = %v, want %v", err, tt.wantErr)
 				}
+				if slices.Contains(SupportedFormats(), format) {
+					t.Errorf("Sniff failed yet returned supported format %v", format)
+				}
 				return
 			}
 			if err != nil {
