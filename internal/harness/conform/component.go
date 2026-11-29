@@ -311,8 +311,22 @@ func callAddString(dist *matcher.Distance, key string, elems []json.RawMessage) 
 	if err := json.Unmarshal(elems[1], &s2); err != nil {
 		return fmt.Errorf("add_string: str2: %w", err)
 	}
-	dist.AddString(key, s1, s2)
+	if s1 == nil || s2 == nil {
+		dist.Add(key, noneStringDist(s1, s2))
+		return nil
+	}
+	dist.AddString(key, *s1, *s2)
 	return nil
+}
+
+// noneStringDist is string_dist's score when either side is None: 0.0
+// for two Nones, 1.0 for one. The engine
+// takes plain strings, so the replay scores a null row itself.
+func noneStringDist(s1, s2 *string) float64 {
+	if s1 == nil && s2 == nil {
+		return 0
+	}
+	return 1
 }
 
 func callAddEquality(dist *matcher.Distance, key string, elems []json.RawMessage) error {
@@ -582,7 +596,12 @@ func replayStringDist(row analysis.ComponentRow) ReplayOutcome {
 	if err := json.Unmarshal(row.Output, &want); err != nil {
 		return rowErr(row, fmt.Errorf("output: %w", err))
 	}
-	got := matcher.StringDist(matcher.DefaultTunables(), s1, s2)
+	var got float64
+	if s1 == nil || s2 == nil {
+		got = noneStringDist(s1, s2)
+	} else {
+		got = matcher.StringDist(matcher.DefaultTunables(), *s1, *s2)
+	}
 	return checkFields(row, []fieldCheck{{Name: "distance", Want: want.Distance, Got: got}})
 }
 

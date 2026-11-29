@@ -73,14 +73,14 @@ func addAlbumArtist(dist *Distance, likelies Likelies, info *AlbumInfo) {
 	if info.VA {
 		return
 	}
-	dist.AddString("artist", &likelies.Artist, &info.Artist)
+	dist.AddString("artist", likelies.Artist, info.Artist)
 }
 
 // addAlbumAlbum is distance()'s album component
 // (autotag/distance.py:450-451): always adds, because an album title is
 // never optional the way media, mediums, or country are.
 func addAlbumAlbum(dist *Distance, likelies Likelies, info *AlbumInfo) {
-	dist.AddString("album", &likelies.Album, &info.Album)
+	dist.AddString("album", likelies.Album, info.Album)
 }
 
 // addAlbumMedia is distance()'s media component
@@ -194,7 +194,7 @@ func addAlbumCountry(dist *Distance, preferred []PatternOption, likelies Likelie
 		return
 	}
 	if likelies.Country != "" && info.Country != "" {
-		dist.AddString("country", &likelies.Country, &info.Country)
+		dist.AddString("country", likelies.Country, info.Country)
 	}
 }
 
@@ -220,7 +220,7 @@ func addAlbumLabel(dist *Distance, likelies Likelies, info *AlbumInfo) {
 	if likelies.Label == "" || info.Label == "" {
 		return
 	}
-	dist.AddString("label", &likelies.Label, &info.Label)
+	dist.AddString("label", likelies.Label, info.Label)
 }
 
 // addAlbumCatalogNum is distance()'s catalognum component
@@ -230,7 +230,7 @@ func addAlbumCatalogNum(dist *Distance, likelies Likelies, info *AlbumInfo) {
 	if likelies.CatalogNum == "" || info.CatalogNum == "" {
 		return
 	}
-	dist.AddString("catalognum", &likelies.CatalogNum, &info.CatalogNum)
+	dist.AddString("catalognum", likelies.CatalogNum, info.CatalogNum)
 }
 
 // addAlbumDisambig is distance()'s albumdisambig component
@@ -240,7 +240,7 @@ func addAlbumDisambig(dist *Distance, likelies Likelies, info *AlbumInfo) {
 	if likelies.AlbumDisambig == "" || info.AlbumDisambig == "" {
 		return
 	}
-	dist.AddString("albumdisambig", &likelies.AlbumDisambig, &info.AlbumDisambig)
+	dist.AddString("albumdisambig", likelies.AlbumDisambig, info.AlbumDisambig)
 }
 
 // addAlbumID is distance()'s album_id component

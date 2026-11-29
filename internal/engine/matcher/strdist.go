@@ -6,31 +6,23 @@ import "strings"
 // distance normalized by string length, discounted for the parts of a
 // title that carry little identifying weight.
 //
-// A nil pointer is Python's None. Two nils score 0.0 and one nil scores
-// 1.0, which is beets' own asymmetry: an absent field on both sides is
-// agreement, an absent field on one side is total disagreement. The
-// vocabulary types in info.go never produce a nil, so a nil here comes
-// from a caller modeling an unset source field.
+// beets also accepts None, scoring two Nones 0.0 and one None 1.0. No
+// field this package scores is ever absent, so the Go form takes plain
+// strings.
 //
 // The pipeline runs lowercase, article rotation, SD_REPLACE, then the
 // pattern loop, in that order (distance.py:75-119), and the order is
 // load-bearing at every step. The lowercase happens here and again inside
-// sdStrip after transliteration, and both are needed: see
-// TestStringDistLowercasesBeforeTransliterating.
+// sdStrip after transliteration, and both are needed, because
+// transliteration can turn a capital into different letters than its
+// lowercase form: unidecode maps "Ξ" to "Ks" but "ξ" to "x".
 //
 // The pattern table comes from tun rather than from beetsSDPatterns
 // directly, so [Compat.Apply] selects a table by assignment instead of
 // editing this function.
-func StringDist(tun Tunables, str1, str2 *string) float64 {
-	if str1 == nil && str2 == nil {
-		return 0
-	}
-	if str1 == nil || str2 == nil {
-		return 1
-	}
-
-	a := applySDReplace(rotateEndWords(strings.ToLower(*str1)))
-	b := applySDReplace(rotateEndWords(strings.ToLower(*str2)))
+func StringDist(tun Tunables, str1, str2 string) float64 {
+	a := applySDReplace(rotateEndWords(strings.ToLower(str1)))
+	b := applySDReplace(rotateEndWords(strings.ToLower(str2)))
 
 	baseDist := stringDistBasic(a, b)
 	var penalty float64
@@ -60,8 +52,8 @@ func StringDist(tun Tunables, str1, str2 *string) float64 {
 }
 
 // AddString adds the string distance between str1 and str2 under key
-// (distance.py:350-355). A nil is Python's None; see [StringDist].
-func (d *Distance) AddString(key string, str1, str2 *string) {
+// (distance.py:350-355).
+func (d *Distance) AddString(key, str1, str2 string) {
 	d.Add(key, StringDist(d.tun, str1, str2))
 }
 

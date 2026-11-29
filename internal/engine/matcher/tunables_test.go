@@ -47,7 +47,7 @@ func TestStringDistSeparatesNoBracketDiscount(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			tun := DefaultTunables()
 			tun.StringDistPatterns = tt.patterns
-			got := StringDist(tun, &item, &candidate)
+			got := StringDist(tun, item, candidate)
 			if got != tt.want {
 				t.Errorf("StringDist = %v, want %v", got, tt.want)
 			}

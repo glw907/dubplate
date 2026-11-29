@@ -21,47 +21,44 @@ func TestStringDist(t *testing.T) {
 	tun := DefaultTunables()
 	tests := []struct {
 		name string
-		str1 *string
-		str2 *string
+		str1 string
+		str2 string
 		want float64
 	}{
-		{"both none", nil, nil, 0.0},
-		{"left none", nil, new("Ember Wharf"), 1.0},
-		{"right none", new("Ember Wharf"), nil, 1.0},
-		{"identical", new("Ember Wharf"), new("Ember Wharf"), 0.0},
-		{"case only", new("EMBER WHARF"), new("ember wharf"), 0.0},
-		{"both empty", new(""), new(""), 0.0},
-		{"punctuation only", new("!!!"), new("???"), 0.0},
-		{"transliterated", new("Björk"), new("Bjork"), 0.0},
+		{"identical", "Ember Wharf", "Ember Wharf", 0.0},
+		{"case only", "EMBER WHARF", "ember wharf", 0.0},
+		{"both empty", "", "", 0.0},
+		{"punctuation only", "!!!", "???", 0.0},
+		{"transliterated", "Björk", "Bjork", 0.0},
 
 		// The article rotation, once per SD_END_WORDS entry. The
 		// cascade row rotates twice: "the" first, which leaves a
 		// string ending in ", a" for "a" to rotate in turn, so a port
 		// that stops after the first hit fails it.
-		{"rotate the", new("Northern Lines, The"), new("The Northern Lines"), 0.0},
-		{"rotate a", new("Quiet Season, A"), new("A Quiet Season"), 0.0},
-		{"rotate an", new("Ember Wharf, An"), new("An Ember Wharf"), 0.0},
-		{"rotate cascade", new("Harbour, A, The"), new("The Harbour, A"), 0.0},
+		{"rotate the", "Northern Lines, The", "The Northern Lines", 0.0},
+		{"rotate a", "Quiet Season, A", "A Quiet Season", 0.0},
+		{"rotate an", "Ember Wharf, An", "An Ember Wharf", 0.0},
+		{"rotate cascade", "Harbour, A, The", "The Harbour, A", 0.0},
 
-		{"ampersand", new("Ember & Wharf"), new("Ember and Wharf"), 0.0},
-		{"ampersand mid word", new("R&B"), new("RandB"), 0.0},
+		{"ampersand", "Ember & Wharf", "Ember and Wharf", 0.0},
+		{"ampersand mid word", "R&B", "RandB", 0.0},
 
 		// The six discounts, each fired on its own.
-		{"leading the", new("The Ember Wharf"), new("Ember Wharf"), 0.023076923076923078},
-		{"ep is free", new("Ember Wharf (EP)"), new("Ember Wharf"), 0.0},
-		{"single is free", new("Ember Wharf [Single]"), new("Ember Wharf"), 0.0},
-		{"featuring", new("Ember Wharf featuring Northern Lines"), new("Ember Wharf"), 0.06875},
-		{"feat", new("Ember Wharf feat Northern"), new("Ember Wharf"), 0.05454545454545454},
-		{"parenthetical", new("Ember Wharf (Remix)"), new("Ember Wharf"), 0.09999999999999999},
-		{"bracketed", new("Ember Wharf [Remix]"), new("Ember Wharf"), 0.09999999999999999},
-		{"part", new("Ember Wharf part 2"), new("Ember Wharf"), 0.06666666666666667},
-		{"pt", new("Ember Wharf, pt. 2"), new("Ember Wharf"), 0.046153846153846156},
+		{"leading the", "The Ember Wharf", "Ember Wharf", 0.023076923076923078},
+		{"ep is free", "Ember Wharf (EP)", "Ember Wharf", 0.0},
+		{"single is free", "Ember Wharf [Single]", "Ember Wharf", 0.0},
+		{"featuring", "Ember Wharf featuring Northern Lines", "Ember Wharf", 0.06875},
+		{"feat", "Ember Wharf feat Northern", "Ember Wharf", 0.05454545454545454},
+		{"parenthetical", "Ember Wharf (Remix)", "Ember Wharf", 0.09999999999999999},
+		{"bracketed", "Ember Wharf [Remix]", "Ember Wharf", 0.09999999999999999},
+		{"part", "Ember Wharf part 2", "Ember Wharf", 0.06666666666666667},
+		{"pt", "Ember Wharf, pt. 2", "Ember Wharf", 0.046153846153846156},
 
 		// The featuring trigger needs a word boundary on both sides, so
 		// the "ft" inside "Draft" is not a featuring credit and the two
 		// titles are charged their whole difference. See
 		// TestStringDistFeaturingNeedsAWordBoundary.
-		{"ft inside a word", new("Draft: Ember Wharf"), new("Draft: Northern Lines"), 0.6111111111111112},
+		{"ft inside a word", "Draft: Ember Wharf", "Draft: Northern Lines", 0.6111111111111112},
 
 		// The kept character: the featuring row's rewrite keeps the
 		// rune its boundary group consumed instead of deleting it, so
@@ -70,22 +67,22 @@ func TestStringDist(t *testing.T) {
 		// passed before the rewrite, since Go's ASCII \b holds between
 		// "©" and "f" too; it exists to fail the mutation that drops
 		// the kept group.
-		{"kept character before ft", new("Ember Wharf ©ft. Northern"), new("Ember Wharf ©"), 0.047619047619047616},
+		{"kept character before ft", "Ember Wharf ©ft. Northern", "Ember Wharf ©", 0.047619047619047616},
 
 		// The three solo rows, where one side empties. "the " deletes
 		// to nothing and earns the full 0.1; "(ep)" deletes to nothing
 		// on both sides for a zero delta and earns nothing; ", an"
 		// rotates to "an " and matches no pattern at all, so it stays
 		// at the bare edit distance of 1.0.
-		{"solo the", new("The "), new(""), 0.1},
-		{"solo ep", new("(EP)"), new("(EP)"), 0.0},
-		{"solo an", new(", An"), new(""), 1.0},
+		{"solo the", "The ", "", 0.1},
+		{"solo ep", "(EP)", "(EP)", 0.0},
+		{"solo an", ", An", "", 1.0},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := StringDist(tun, tt.str1, tt.str2); got != tt.want {
-				t.Errorf("StringDist(%s, %s) = %v, want %v", quote(tt.str1), quote(tt.str2), got, tt.want)
+				t.Errorf("StringDist(%q, %q) = %v, want %v", tt.str1, tt.str2, got, tt.want)
 			}
 		})
 	}
@@ -107,7 +104,7 @@ func TestStringDist(t *testing.T) {
 //	add the flat weight instead of weight*delta  0.4
 func TestStringDistPatternLoopAdoptsOnlyOnPositiveDelta(t *testing.T) {
 	const want = 0.09999999999999999
-	got := StringDist(DefaultTunables(), new("The Quiet Season (EP)"), new("Quiet Season (EP) (Remix)"))
+	got := StringDist(DefaultTunables(), "The Quiet Season (EP)", "Quiet Season (EP) (Remix)")
 	if got != want {
 		t.Errorf("StringDist = %v, want %v", got, want)
 	}
@@ -257,7 +254,7 @@ func TestStringDistFeaturingNeedsAWordBoundary(t *testing.T) {
 			t.Run(table.name+"/"+tt.name, func(t *testing.T) {
 				tun := DefaultTunables()
 				tun.StringDistPatterns = table.patterns
-				if got := StringDist(tun, &tt.str1, &tt.str2); got != tt.want {
+				if got := StringDist(tun, tt.str1, tt.str2); got != tt.want {
 					t.Errorf("StringDist(%q, %q) = %v, want %v", tt.str1, tt.str2, got, tt.want)
 				}
 			})
@@ -293,7 +290,7 @@ func TestStringDistFeaturingUppercaseDottedICaseMapping(t *testing.T) {
 		t.Run(table.name, func(t *testing.T) {
 			tun := DefaultTunables()
 			tun.StringDistPatterns = table.patterns
-			if got := StringDist(tun, &str1, &str2); got != wantGo {
+			if got := StringDist(tun, str1, str2); got != wantGo {
 				t.Errorf("StringDist(%q, %q) = %v, want %v (declared divergence from beets' 0.06875; a figure equal to 0.06875 means the divergence was fixed, so update this row and its comment)", str1, str2, got, wantGo)
 			}
 		})
@@ -585,7 +582,7 @@ func TestFeaturingRowWordClassMatchesPythonRanges(t *testing.T) {
 // turns this 0.0 into 1.0, which is the mutation that proves the
 // ordering is real.
 func TestStringDistLowercasesBeforeTransliterating(t *testing.T) {
-	if got := StringDist(DefaultTunables(), new("Ξ"), new("x")); got != 0.0 {
+	if got := StringDist(DefaultTunables(), "Ξ", "x"); got != 0.0 {
 		t.Errorf("StringDist(Ξ, x) = %v, want 0", got)
 	}
 	if got := sdStrip("Ξ"); got != "ks" {
@@ -614,7 +611,7 @@ func TestStringDistDoesNotNormalizeUnicode(t *testing.T) {
 		composed   = "が"
 		decomposed = "が"
 	)
-	if got := StringDist(DefaultTunables(), new(composed), new(decomposed)); got != 0.5 {
+	if got := StringDist(DefaultTunables(), composed, decomposed); got != 0.5 {
 		t.Errorf("StringDist(composed, decomposed) = %v, want 0.5", got)
 	}
 	if got := sdStrip(decomposed); got != "ka" {
@@ -738,8 +735,8 @@ func TestStringDistBasic(t *testing.T) {
 // stand-in.
 func TestAddString(t *testing.T) {
 	dist := NewDistance(DefaultTunables())
-	dist.AddString("album", new("The Ember Wharf"), new("Ember Wharf"))
-	dist.AddString("artist", new("Northern Lines"), new("Northern Lines"))
+	dist.AddString("album", "The Ember Wharf", "Ember Wharf")
+	dist.AddString("artist", "Northern Lines", "Northern Lines")
 
 	const wantAlbum = 0.023076923076923078
 	if got := dist.penalties["album"]; len(got) != 1 || got[0] != wantAlbum {
@@ -774,11 +771,4 @@ func TestLevenshtein(t *testing.T) {
 			}
 		})
 	}
-}
-
-func quote(s *string) string {
-	if s == nil {
-		return "nil"
-	}
-	return strconv.Quote(*s)
 }

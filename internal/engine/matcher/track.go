@@ -49,7 +49,7 @@ func addTrackLength(dist *Distance, grace, maxDiff float64, item ItemFields, inf
 // (autotag/distance.py:401-402): it always adds, because a track's
 // title is never optional the way its length or artist credit are.
 func addTrackTitle(dist *Distance, item ItemFields, info *TrackInfo) {
-	dist.AddString("track_title", &item.Title, &info.Title)
+	dist.AddString("track_title", item.Title, info.Title)
 }
 
 // addTrackArtist is track_distance's artist component
@@ -60,7 +60,7 @@ func addTrackArtist(dist *Distance, item ItemFields, info *TrackInfo, inclArtist
 	if !inclArtist || info.Artist == "" || IsVariousArtistsName(item.Artist) {
 		return
 	}
-	dist.AddString("track_artist", &item.Artist, &info.Artist)
+	dist.AddString("track_artist", item.Artist, info.Artist)
 }
 
 // vaArtists is VA_ARTISTS (autotag/distance.py:29): item artist
