@@ -338,7 +338,7 @@ func TestAdjudicationsLedgerIsWellFormed(t *testing.T) {
 		ids = append(ids, filepath.Base(dir))
 	}
 
-	ledger, err := analysis.LoadAdjudications(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
+	ledger, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
 	if err != nil {
 		t.Fatalf("load adjudications ledger: %v", err)
 	}
@@ -358,12 +358,12 @@ func TestOracleBugsLedgerIsWellFormed(t *testing.T) {
 		ids = append(ids, filepath.Base(dir))
 	}
 
-	adjLedger, err := analysis.LoadAdjudications(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
+	adjLedger, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
 	if err != nil {
 		t.Fatalf("load adjudications ledger: %v", err)
 	}
 
-	bugs, err := analysis.LoadOracleBugs(filepath.Join(root, "corpus", "analysis", "oracle_bugs.json"))
+	bugs, err := analysis.LoadOracleBugLedger(filepath.Join(root, "corpus", "analysis", "oracle_bugs.json"))
 	if err != nil {
 		t.Fatalf("load oracle bugs ledger: %v", err)
 	}
@@ -383,11 +383,11 @@ func TestOracleBugsLedgerIsWellFormed(t *testing.T) {
 func TestDefectFreeBlocksAreWellFormed(t *testing.T) {
 	root := repo
 
-	adjLedger, err := analysis.LoadAdjudications(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
+	adjLedger, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
 	if err != nil {
 		t.Fatalf("load adjudications ledger: %v", err)
 	}
-	bugs, err := analysis.LoadOracleBugs(filepath.Join(root, "corpus", "analysis", "oracle_bugs.json"))
+	bugs, err := analysis.LoadOracleBugLedger(filepath.Join(root, "corpus", "analysis", "oracle_bugs.json"))
 	if err != nil {
 		t.Fatalf("load oracle bugs ledger: %v", err)
 	}

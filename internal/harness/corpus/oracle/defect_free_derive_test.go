@@ -32,13 +32,13 @@ var hypothesisPatternTable = map[string]string{
 // baseline half, and the named table asks for the defect-free figure.
 func defectFreeSubjects(t *testing.T, root string, pattern func(hypothesis string) string) []DefectFreeSubject {
 	t.Helper()
-	bugs, err := analysis.LoadOracleBugs(filepath.Join(root, "corpus", "analysis", "oracle_bugs.json"))
+	bugs, err := analysis.LoadOracleBugLedger(filepath.Join(root, "corpus", "analysis", "oracle_bugs.json"))
 	if err != nil {
-		t.Fatalf("LoadOracleBugs: %v", err)
+		t.Fatalf("LoadOracleBugLedger:%v", err)
 	}
-	adj, err := analysis.LoadAdjudications(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
+	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
 	if err != nil {
-		t.Fatalf("LoadAdjudications: %v", err)
+		t.Fatalf("LoadAdjudicationLedger:%v", err)
 	}
 	adjByCase := make(map[string]analysis.AdjudicationEntry, len(adj.Entries))
 	for _, e := range adj.Entries {
@@ -158,9 +158,9 @@ func TestDefectFreeMatchesTheFirstPopulation(t *testing.T) {
 		t.Fatalf("derived %d defect-free rows, want 4", len(rows))
 	}
 
-	adj, err := analysis.LoadAdjudications(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
+	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
 	if err != nil {
-		t.Fatalf("LoadAdjudications: %v", err)
+		t.Fatalf("LoadAdjudicationLedger:%v", err)
 	}
 	byCase := make(map[string]analysis.AdjudicationEntry, len(adj.Entries))
 	for _, e := range adj.Entries {
@@ -242,9 +242,9 @@ func TestDefectFreeReDeriveCatchesAPerturbation(t *testing.T) {
 	}
 	fresh := rows[0]
 
-	adj, err := analysis.LoadAdjudications(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
+	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
 	if err != nil {
-		t.Fatalf("LoadAdjudications: %v", err)
+		t.Fatalf("LoadAdjudicationLedger:%v", err)
 	}
 	var committed float64
 	found := false
@@ -290,9 +290,9 @@ func TestDefectFreeReDeriveCatchesTheMonkeypatchRemoved(t *testing.T) {
 		t.Fatalf("derived %d rows, want 4", len(rows))
 	}
 
-	adj, err := analysis.LoadAdjudications(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
+	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
 	if err != nil {
-		t.Fatalf("LoadAdjudications: %v", err)
+		t.Fatalf("LoadAdjudicationLedger:%v", err)
 	}
 	byCase := make(map[string]analysis.AdjudicationEntry, len(adj.Entries))
 	for _, e := range adj.Entries {

@@ -292,13 +292,13 @@ func TestAppliedFieldExampleDecodesAndPasses(t *testing.T) {
 // corpus per the fixture discipline.
 func loadDefectFreeFixture(t *testing.T) (*OracleBugLedger, *AdjudicationLedger) {
 	t.Helper()
-	bugs, err := LoadOracleBugs("testdata/defect_free/oracle_bugs.json")
+	bugs, err := LoadOracleBugLedger("testdata/defect_free/oracle_bugs.json")
 	if err != nil {
-		t.Fatalf("LoadOracleBugs: %v", err)
+		t.Fatalf("LoadOracleBugLedger:%v", err)
 	}
-	adj, err := LoadAdjudications("testdata/defect_free/adjudications.json")
+	adj, err := LoadAdjudicationLedger("testdata/defect_free/adjudications.json")
 	if err != nil {
-		t.Fatalf("LoadAdjudications: %v", err)
+		t.Fatalf("LoadAdjudicationLedger:%v", err)
 	}
 	return bugs, adj
 }
@@ -425,21 +425,21 @@ func TestTheCommittedLedgerRoundTripsWithNoKeyGainedOrLost(t *testing.T) {
 	}
 }
 
-func TestLoadAdjudicationsRejectsAnInventedKey(t *testing.T) {
+func TestLoadAdjudicationLedgerRejectsAnInventedKey(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "adjudications.json")
 	if err := os.WriteFile(path, []byte(`{"entries":[],"schema_version":"1"}`), 0o644); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
-	if _, err := LoadAdjudications(path); err == nil {
-		t.Fatal("LoadAdjudications accepted a key nothing parses")
+	if _, err := LoadAdjudicationLedger(path); err == nil {
+		t.Fatal("LoadAdjudicationLedgeraccepted a key nothing parses")
 	}
 }
 
-// TestLoadAdjudicationsRefusesAFieldTheLedgerNoLongerCarries proves a
+// TestLoadAdjudicationLedgerRefusesAFieldTheLedgerNoLongerCarries proves a
 // row carrying a removed field fails at decode, naming the field, so a
 // stale row cannot load as if the field still meant something.
-func TestLoadAdjudicationsRefusesAFieldTheLedgerNoLongerCarries(t *testing.T) {
+func TestLoadAdjudicationLedgerRefusesAFieldTheLedgerNoLongerCarries(t *testing.T) {
 	tests := []struct {
 		name string
 		row  string
@@ -456,9 +456,9 @@ func TestLoadAdjudicationsRefusesAFieldTheLedgerNoLongerCarries(t *testing.T) {
 			if err := os.WriteFile(path, []byte(`{"entries":[`+tt.row+`]}`), 0o644); err != nil {
 				t.Fatalf("write fixture: %v", err)
 			}
-			_, err := LoadAdjudications(path)
+			_, err := LoadAdjudicationLedger(path)
 			if err == nil {
-				t.Fatalf("LoadAdjudications accepted a row carrying %s", tt.want)
+				t.Fatalf("LoadAdjudicationLedgeraccepted a row carrying %s", tt.want)
 			}
 			if !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("error %q does not name %s", err, tt.want)

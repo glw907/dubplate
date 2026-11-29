@@ -148,8 +148,8 @@ func (l *AdjudicationLedger) ByCase() map[string]AdjudicationEntry {
 	return rows
 }
 
-// LoadAdjudications reads corpus/analysis/adjudications.json from path.
-func LoadAdjudications(path string) (*AdjudicationLedger, error) {
+// LoadAdjudicationLedger reads corpus/analysis/adjudications.json from path.
+func LoadAdjudicationLedger(path string) (*AdjudicationLedger, error) {
 	var l AdjudicationLedger
 	if err := readJSON(path, &l); err != nil {
 		return nil, fmt.Errorf("adjudications: %w", err)

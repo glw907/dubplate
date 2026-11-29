@@ -118,13 +118,13 @@ func TestCheckOracleBugs(t *testing.T) {
 // case ids that entry's own probes name.
 func loadProbeRuleFixture(t *testing.T, name string) (*OracleBugLedger, *AdjudicationLedger, []string) {
 	t.Helper()
-	bugs, err := LoadOracleBugs("testdata/oracle_bugs_probe_rule/oracle_bugs.json")
+	bugs, err := LoadOracleBugLedger("testdata/oracle_bugs_probe_rule/oracle_bugs.json")
 	if err != nil {
-		t.Fatalf("LoadOracleBugs: %v", err)
+		t.Fatalf("LoadOracleBugLedger: %v", err)
 	}
-	adj, err := LoadAdjudications("testdata/oracle_bugs_probe_rule/adjudications.json")
+	adj, err := LoadAdjudicationLedger("testdata/oracle_bugs_probe_rule/adjudications.json")
 	if err != nil {
-		t.Fatalf("LoadAdjudications: %v", err)
+		t.Fatalf("LoadAdjudicationLedger:%v", err)
 	}
 	for _, e := range bugs.Entries {
 		if e.ID == name {
@@ -167,13 +167,13 @@ func TestCheckOracleBugsRequiresEveryOracleWrongProbeToResolve(t *testing.T) {
 	}
 }
 
-func TestLoadOracleBugsRejectsAnInventedKey(t *testing.T) {
+func TestLoadOracleBugLedgerRejectsAnInventedKey(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "oracle_bugs.json")
 	if err := os.WriteFile(path, []byte(`{"entries":[],"schema_version":"1"}`), 0o644); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
-	if _, err := LoadOracleBugs(path); err == nil {
-		t.Fatal("LoadOracleBugs accepted a key nothing parses")
+	if _, err := LoadOracleBugLedger(path); err == nil {
+		t.Fatal("LoadOracleBugLedger accepted a key nothing parses")
 	}
 }

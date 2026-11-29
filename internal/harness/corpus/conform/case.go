@@ -245,10 +245,10 @@ func loadLedgers(root string) (ledgers, error) {
 	if led.prox, err = analysis.LoadProximityLedger(filepath.Join(dir, "proximity.json")); err != nil {
 		return ledgers{}, err
 	}
-	if led.adj, err = analysis.LoadAdjudications(filepath.Join(dir, "adjudications.json")); err != nil {
+	if led.adj, err = analysis.LoadAdjudicationLedger(filepath.Join(dir, "adjudications.json")); err != nil {
 		return ledgers{}, err
 	}
-	if led.bugs, err = analysis.LoadOracleBugs(filepath.Join(dir, "oracle_bugs.json")); err != nil {
+	if led.bugs, err = analysis.LoadOracleBugLedger(filepath.Join(dir, "oracle_bugs.json")); err != nil {
 		return ledgers{}, err
 	}
 	return led, nil
@@ -677,7 +677,7 @@ func checkPatternTable(caseID, name string, scored matcher.Compat) error {
 // silently absorbing one is exactly what the sentinel rules exist to
 // prevent.
 func CheckCorrectedCompatMatchesTheLedger(root string) error {
-	bugs, err := analysis.LoadOracleBugs(filepath.Join(root, "corpus", "analysis", "oracle_bugs.json"))
+	bugs, err := analysis.LoadOracleBugLedger(filepath.Join(root, "corpus", "analysis", "oracle_bugs.json"))
 	if err != nil {
 		return err
 	}

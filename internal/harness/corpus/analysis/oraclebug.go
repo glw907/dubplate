@@ -38,8 +38,8 @@ type OracleBugLedger struct {
 	Entries []OracleBugEntry `json:"entries"`
 }
 
-// LoadOracleBugs reads corpus/analysis/oracle_bugs.json from path.
-func LoadOracleBugs(path string) (*OracleBugLedger, error) {
+// LoadOracleBugLedger reads corpus/analysis/oracle_bugs.json from path.
+func LoadOracleBugLedger(path string) (*OracleBugLedger, error) {
 	var l OracleBugLedger
 	if err := readJSON(path, &l); err != nil {
 		return nil, fmt.Errorf("oracle bugs: %w", err)
