@@ -109,7 +109,7 @@ func wantRefusal(t *testing.T, err error, code reject.Code, path string) {
 	if !errors.As(err, &ref) {
 		t.Fatalf("err = %v, want a *ZIPError for %s", err, code)
 	}
-	if ref.Reason.Code != code || string(ref.Path) != path {
+	if ref.Reason.Code != code || ref.Path != path {
 		t.Errorf("refusal = %s at %q, want %s at %q", ref.Reason.Code, ref.Path, code, path)
 	}
 }
@@ -239,7 +239,7 @@ func TestWalkZIPAlbum(t *testing.T) {
 	}
 	var paths []string
 	for _, m := range w.Members {
-		paths = append(paths, string(m.Path))
+		paths = append(paths, m.Path)
 	}
 	want := []string{"Artist/Album/01 Track.FLAC", "Artist/Album/02.flac", "Artist/Album/cover.jpg"}
 	if !slices.Equal(paths, want) {
@@ -275,10 +275,10 @@ func TestWalkZIPSeparateTracksKeepsAudioOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(w.Members) != 2 || string(w.Members[0].Path) != "01.flac" || string(w.Members[1].Path) != "02.flac" {
+	if len(w.Members) != 2 || w.Members[0].Path != "01.flac" || w.Members[1].Path != "02.flac" {
 		t.Errorf("members = %v, want the two tracks", w.Members)
 	}
-	if len(w.Extras) != 1 || string(w.Extras[0]) != "scan/cover.pdf" {
+	if len(w.Extras) != 1 || w.Extras[0] != "scan/cover.pdf" {
 		t.Errorf("extras = %q, want [scan/cover.pdf]", w.Extras)
 	}
 	if w.Total != 6 {
@@ -306,7 +306,7 @@ func TestWalkZIPKeepsNonUTF8NameBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(w.Members) != 1 || !bytes.Equal(w.Members[0].Path, []byte(name)) {
+	if len(w.Members) != 1 || w.Members[0].Path != name {
 		t.Fatalf("members = %v, want the name bytes unchanged", w.Members)
 	}
 	if err := w.Extract(context.Background(), root, "submissions/s1/x", []string{"f1"}); err != nil {

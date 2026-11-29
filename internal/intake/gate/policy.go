@@ -91,8 +91,8 @@ func extension(name string) string {
 }
 
 // FileReason is one file's refusal or warning: the path as the member sent
-// it, in bytes because it need not be valid UTF-8, and the reason it drew.
+// it, empty for a warning about the whole album, and the reason it drew.
 type FileReason struct {
-	Path   []byte
+	Path   string
 	Reason reject.Reason
 }

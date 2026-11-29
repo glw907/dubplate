@@ -93,7 +93,7 @@ func createError(err error) error {
 			rejects.Submission = []reject.Reason{}
 		}
 		for _, f := range manifest.rejects.Files {
-			rejects.Files = append(rejects.Files, ops.FileReason{Path: validUTF8(string(f.Path)), Reason: f.Reason})
+			rejects.Files = append(rejects.Files, ops.FileReason{Path: validUTF8(f.Path), Reason: f.Reason})
 		}
 		return ops.NewError(ops.CodeInvalidRequest, "the manifest was refused").WithRejects(rejects)
 	case errors.As(err, &limit):

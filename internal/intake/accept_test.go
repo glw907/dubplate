@@ -205,15 +205,15 @@ func TestVerdictWritesMembersAndOnlyLowersTheReservation(t *testing.T) {
 		to:       stateMatching,
 		albumKey: key(32, 7),
 		members: []memberVerdict{
-			{id: audioID, path: []byte("CD1/01 \xff.flac"), size: 25, result: gate.FileResult{
+			{id: audioID, path: "CD1/01 \xff.flac", size: 25, result: gate.FileResult{
 				SampleRate: 44100, BitsPerSample: 16, Channels: 2, Samples: 441000,
 				AudioKey: key(16, 9), FileHash: key(32, 8), Disc: 1, Track: 1,
 			}},
-			{id: extraID, path: []byte("scan.jpg"), size: 5},
+			{id: extraID, path: "scan.jpg", size: 5},
 		},
 		warnings: []gate.FileReason{
 			{Reason: reject.Of(reject.NoCoverArt)},
-			{Path: []byte("notes.txt"), Reason: reject.Of(reject.ExtrasDropped)},
+			{Path: "notes.txt", Reason: reject.Of(reject.ExtrasDropped)},
 		},
 	}
 	if err := s.commitVerdict(deadline(t), c.id, v); err != nil {

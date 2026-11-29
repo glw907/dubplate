@@ -267,7 +267,7 @@ func TestRelPathRefusals(t *testing.T) {
 			h := openTestStore(t)
 			sub := seedSubmission(t, h, "uploading", []string{"uploading"}, []int{0})
 
-			if got := gate.ValidPath([]byte(tt.path)); got != tt.wantValid {
+			if got := gate.ValidPath(tt.path); got != tt.wantValid {
 				t.Errorf("ValidPath = %t, want %t", got, tt.wantValid)
 			}
 			err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {

@@ -236,7 +236,7 @@ func TestCreateAnswersEveryManifestReason(t *testing.T) {
 	}
 	var files []string
 	for _, f := range mr.rejects.Files {
-		files = append(files, string(f.Path)+" "+string(f.Reason.Code))
+		files = append(files, f.Path+" "+string(f.Reason.Code))
 	}
 	if want := []string{"../01.flac unsafe_path", "02.mp3 bad_extension"}; !slices.Equal(files, want) {
 		t.Errorf("file reasons = %q, want %q", files, want)

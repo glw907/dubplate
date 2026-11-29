@@ -1,7 +1,6 @@
 package intake
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -166,7 +165,7 @@ type checkingSubmission struct {
 
 type checkedFile struct {
 	id   id.ID
-	path []byte
+	path string
 	role role
 }
 
@@ -221,10 +220,10 @@ func (in *Intake) judgeFiles(ctx context.Context, sub checkingSubmission, p gate
 	var extras []string
 	for _, f := range sub.files {
 		if f.role != roleAudio {
-			extras = append(extras, string(f.path))
+			extras = append(extras, f.path)
 			continue
 		}
-		res, err := gate.CheckFile(ctx, gate.StagedFile{Root: in.root, Name: uploadName(f.id), Path: string(f.path)}, p, sub.unit)
+		res, err := gate.CheckFile(ctx, gate.StagedFile{Root: in.root, Name: uploadName(f.id), Path: f.path}, p, sub.unit)
 		if err != nil {
 			return verdict{}, err
 		}
@@ -250,7 +249,7 @@ func (in *Intake) judgeZIP(ctx context.Context, sub checkingSubmission, lim limi
 	// The archive's own row carries the manifest's path, and a member of the
 	// same name would collide with it on (submission_id, rel_path) when the
 	// verdict commits, which reads as a store fault and never settles.
-	if slices.ContainsFunc(walk.Members, func(m gate.ZIPMember) bool { return bytes.Equal(m.Path, sub.files[0].path) }) {
+	if slices.ContainsFunc(walk.Members, func(m gate.ZIPMember) bool { return m.Path == sub.files[0].path }) {
 		return zipFault(archive, &gate.ZIPError{Reason: reject.Of(reject.UnsafePath), Path: sub.files[0].path})
 	}
 
@@ -278,8 +277,8 @@ func (in *Intake) judgeZIP(ctx context.Context, sub checkingSubmission, lim limi
 	var extras []string
 	for i, m := range walk.Members {
 		member := memberVerdict{id: ids[i], path: m.Path, size: m.Size}
-		if gate.IsAudio(string(m.Path)) {
-			res, err := gate.CheckFile(ctx, gate.StagedFile{Root: in.root, Name: path.Join(dir, names[i]), Path: string(m.Path)},
+		if gate.IsAudio(m.Path) {
+			res, err := gate.CheckFile(ctx, gate.StagedFile{Root: in.root, Name: path.Join(dir, names[i]), Path: m.Path},
 				lim.policy, sub.unit)
 			if err != nil {
 				return verdict{}, err
@@ -287,13 +286,11 @@ func (in *Intake) judgeZIP(ctx context.Context, sub checkingSubmission, lim limi
 			member.result = res
 			results = append(results, res)
 		} else {
-			extras = append(extras, string(m.Path))
+			extras = append(extras, m.Path)
 		}
 		v.members = append(v.members, member)
 	}
-	for _, name := range walk.Extras {
-		extras = append(extras, string(name))
-	}
+	extras = append(extras, walk.Extras...)
 	v.conclude(sub.unit, results, extras)
 	return v, nil
 }

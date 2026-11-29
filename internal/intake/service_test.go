@@ -509,7 +509,7 @@ func TestServiceGetRendersEveryReasonAsItsWording(t *testing.T) {
 	}
 	v := verdict{to: stateRejected, reason: string(reject.IncompleteAlbum), warnings: []gate.FileReason{
 		{Reason: reject.Of(reject.NoCoverArt)},
-		{Path: []byte("scan.jpg"), Reason: reject.Of(reject.ExtrasDropped)},
+		{Path: "scan.jpg", Reason: reject.Of(reject.ExtrasDropped)},
 	}}
 	for i, f := range resp.Files {
 		fv := fileVerdict{id: f.FileID}

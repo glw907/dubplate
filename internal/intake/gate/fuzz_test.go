@@ -5,15 +5,15 @@ import (
 	"testing"
 )
 
-// FuzzValidPath feeds arbitrary bytes to ValidPath. It must never panic,
+// FuzzValidPath feeds arbitrary strings to ValidPath. It must never panic,
 // and a path it accepts must be local by the standard library's own
 // reading, so no accepted member name can climb out of its directory.
 func FuzzValidPath(f *testing.F) {
-	for _, s := range []string{"a/b.flac", "../x", "/abs", "", "a\x00b", "CON", "a//b"} {
-		f.Add([]byte(s))
+	for _, s := range []string{"a/b.flac", "../x", "/abs", "", "a\x00b", "CON", "a//b", "caf\xe9.flac"} {
+		f.Add(s)
 	}
-	f.Fuzz(func(t *testing.T, p []byte) {
-		if ValidPath(p) && !filepath.IsLocal(string(p)) {
+	f.Fuzz(func(t *testing.T, p string) {
+		if ValidPath(p) && !filepath.IsLocal(p) {
 			t.Fatalf("ValidPath accepted %q, which filepath.IsLocal refuses", p)
 		}
 	})
@@ -36,7 +36,7 @@ func FuzzWalkZIP(f *testing.F) {
 			}
 			var sum int64
 			for _, m := range w.Members {
-				if !ValidPath(m.Path) || !filepath.IsLocal(string(m.Path)) {
+				if !ValidPath(m.Path) || !filepath.IsLocal(m.Path) {
 					t.Errorf("unit %s: kept member %q, a path ValidPath or filepath.IsLocal refuses", unit, m.Path)
 				}
 				sum += m.Size

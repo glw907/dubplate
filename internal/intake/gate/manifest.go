@@ -74,7 +74,7 @@ func CheckManifest(m Manifest, p Policy) (Rejects, error) {
 	for _, f := range m.Files {
 		ext := extension(f.Path)
 		if reason, bad := p.pathFault(f.Path, ext, m.Container); bad {
-			r.Files = append(r.Files, FileReason{Path: []byte(f.Path), Reason: reason})
+			r.Files = append(r.Files, FileReason{Path: f.Path, Reason: reason})
 		}
 		if isAudioExt(ext) {
 			audio++
@@ -113,7 +113,7 @@ func CheckManifest(m Manifest, p Policy) (Rejects, error) {
 // meet the extension check.
 func (p Policy) pathFault(name, ext string, c Container) (reject.Reason, bool) {
 	switch {
-	case !ValidPath([]byte(name)):
+	case !ValidPath(name):
 		return reject.Of(reject.UnsafePath), true
 	case strings.Count(name, "/")+1 > p.MaxPathDepth:
 		return reject.Of(reject.PathTooDeep), true

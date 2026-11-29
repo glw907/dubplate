@@ -26,7 +26,7 @@ func TestValidPath(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := ValidPath([]byte(tt.path)); got != tt.want {
+			if got := ValidPath(tt.path); got != tt.want {
 				t.Errorf("ValidPath(%q) = %t, want %t", tt.path, got, tt.want)
 			}
 		})

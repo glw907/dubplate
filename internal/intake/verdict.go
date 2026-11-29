@@ -43,7 +43,7 @@ type fileVerdict struct {
 // gets its row only now: id is the server-minted name it extracted to.
 type memberVerdict struct {
 	id     id.ID
-	path   []byte
+	path   string
 	size   int64
 	result gate.FileResult
 }
@@ -62,7 +62,7 @@ func (v *verdict) conclude(unit gate.Unit, results []gate.FileResult, extras []s
 			v.to = stateAccepted
 		}
 		for _, name := range extras {
-			v.warnings = append(v.warnings, gate.FileReason{Path: []byte(name), Reason: reject.Of(reject.ExtrasDropped)})
+			v.warnings = append(v.warnings, gate.FileReason{Path: name, Reason: reject.Of(reject.ExtrasDropped)})
 		}
 		return
 	}
@@ -126,11 +126,11 @@ func (s *submissions) commitVerdict(ctx context.Context, sub id.ID, v verdict) e
 func writeMembers(ctx context.Context, tx *store.Tx, sub id.ID, members []memberVerdict) error {
 	for _, m := range members {
 		role := roleExtra
-		if gate.IsAudio(string(m.path)) {
+		if gate.IsAudio(m.path) {
 			role = roleAudio
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO submission_files (id, submission_id, rel_path, size, role)
-			VALUES (?, ?, ?, ?, ?)`, m.id, sub, m.path, m.size, role); err != nil {
+			VALUES (?, ?, ?, ?, ?)`, m.id, sub, []byte(m.path), m.size, role); err != nil {
 			return fmt.Errorf("write extracted member: %w", err)
 		}
 		if err := writeResult(ctx, tx, sub, m.id, m.result); err != nil {
@@ -140,10 +140,16 @@ func writeMembers(ctx context.Context, tx *store.Tx, sub id.ID, members []member
 	return nil
 }
 
+// writeWarnings inserts each warning of submission sub. A warning about the
+// whole album has no path and stores its subject NULL.
 func writeWarnings(ctx context.Context, tx *store.Tx, sub id.ID, at int64, warnings []gate.FileReason) error {
 	for _, w := range warnings {
+		var subject any
+		if w.Path != "" {
+			subject = []byte(w.Path)
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO submission_warnings (id, submission_id, code, subject, at)
-			VALUES (?, ?, ?, ?, ?)`, id.New(), sub, string(w.Reason.Code), blob(w.Path), at); err != nil {
+			VALUES (?, ?, ?, ?, ?)`, id.New(), sub, string(w.Reason.Code), subject, at); err != nil {
 			return fmt.Errorf("write warning: %w", err)
 		}
 	}

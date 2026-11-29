@@ -13,15 +13,13 @@ import (
 // leading slash, no empty, ".", or ".." component, no NUL, no backslash,
 // and equal to its own [path.Clean] form. It mirrors the relative-path
 // CHECK on the store's path columns and adds the backslash, which SQL
-// admits. p is bytes, not a string, because a stored path need not be valid
-// UTF-8.
-func ValidPath(p []byte) bool {
-	s := string(p)
-	if s == "" || s[0] == '/' || strings.ContainsAny(s, "\x00\\") || path.Clean(s) != s {
+// admits.
+func ValidPath(p string) bool {
+	if p == "" || p[0] == '/' || strings.ContainsAny(p, "\x00\\") || path.Clean(p) != p {
 		return false
 	}
 	// Clean leaves a lone "." or a leading ".." in place.
-	for part := range strings.SplitSeq(s, "/") {
+	for part := range strings.SplitSeq(p, "/") {
 		if part == "." || part == ".." {
 			return false
 		}

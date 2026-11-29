@@ -63,7 +63,7 @@ func routeCollection(ctx context.Context, tx *store.Tx, log *slog.Logger, route 
 
 	coll = id.New()
 	root := []byte(coll.String())
-	if !gate.ValidPath(root) {
+	if !gate.ValidPath(string(root)) {
 		return id.ID{}, fmt.Errorf("collection root %q is not a valid path", root)
 	}
 	if err := checkNoNesting(ctx, tx, root); err != nil {

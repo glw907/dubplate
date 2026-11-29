@@ -16,19 +16,18 @@ import (
 )
 
 // ZIPError is the verdict that a staged ZIP is refused: the reason, and
-// the member's name as the archive spelled it (bytes, not necessarily UTF-8)
-// when the reason is about one member. Any other error from this file but
-// a cancelled context wraps [ErrCouldNotRun]: a fault of the server's that
-// keeps the archive.
+// the member's name as the archive spelled it when the reason is about one
+// member. Any other error from this file but a cancelled context wraps
+// [ErrCouldNotRun]: a fault of the server's that keeps the archive.
 type ZIPError struct {
 	Reason reject.Reason
-	Path   []byte
+	Path   string
 	cause  error
 }
 
 func (e *ZIPError) Error() string {
 	s := "zip refused: " + string(e.Reason.Code)
-	if e.Path != nil {
+	if e.Path != "" {
 		s += fmt.Sprintf(" at %q", e.Path)
 	}
 	if e.cause != nil {
@@ -41,7 +40,7 @@ func (e *ZIPError) Unwrap() error { return e.cause }
 
 // ZIPMember is one member the walk keeps for extraction.
 type ZIPMember struct {
-	Path []byte // the name as the archive spelled it
+	Path string // the name as the archive spelled it
 	Size int64  // the declared uncompressed size
 	file *zip.File
 }
@@ -52,7 +51,7 @@ type ZIPMember struct {
 // admits, dropped with a warning. It holds the archive open until Close.
 type ZIPArchive struct {
 	Members []ZIPMember
-	Extras  [][]byte
+	Extras  []string
 	Total   int64
 
 	src    *recordedReaderAt
@@ -115,7 +114,7 @@ func walkZIP(ra io.ReaderAt, size int64, p Policy, unit Unit) (*ZIPArchive, erro
 	var overflow, anyAllowed bool
 	for _, f := range zr.File {
 		name, isDir := strings.CutSuffix(f.Name, "/")
-		if !ValidPath([]byte(name)) || f.Mode().Type()&^fs.ModeDir != 0 {
+		if !ValidPath(name) || f.Mode().Type()&^fs.ModeDir != 0 {
 			return nil, unsafeMember(f)
 		}
 		if isDir {
@@ -131,7 +130,7 @@ func walkZIP(ra io.ReaderAt, size int64, p Policy, unit Unit) (*ZIPArchive, erro
 
 		_, allowed := p.admitted(extension(name))
 		if unit == UnitTrack && !allowed {
-			w.Extras = append(w.Extras, []byte(f.Name))
+			w.Extras = append(w.Extras, f.Name)
 			continue
 		}
 		anyAllowed = anyAllowed || allowed
@@ -140,7 +139,7 @@ func walkZIP(ra io.ReaderAt, size int64, p Policy, unit Unit) (*ZIPArchive, erro
 		} else {
 			total += f.UncompressedSize64
 		}
-		w.Members = append(w.Members, ZIPMember{Path: []byte(f.Name), Size: int64(f.UncompressedSize64), file: f})
+		w.Members = append(w.Members, ZIPMember{Path: f.Name, Size: int64(f.UncompressedSize64), file: f})
 	}
 	if overflow || int64(total) > p.MaxAlbumBytes {
 		return nil, &ZIPError{Reason: reject.Of(reject.TooLarge)}
@@ -287,7 +286,7 @@ func archiveFault(src *recordedReaderAt, err error) error {
 }
 
 func unsafeMember(f *zip.File) *ZIPError {
-	return &ZIPError{Reason: reject.Of(reject.UnsafePath), Path: []byte(f.Name)}
+	return &ZIPError{Reason: reject.Of(reject.UnsafePath), Path: f.Name}
 }
 
 // recordedReaderAt keeps the first read error of the staged archive other
