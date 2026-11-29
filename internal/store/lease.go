@@ -31,10 +31,10 @@ const maxKindLen = 64
 
 // An InstanceLease is an exclusive flock(2) on a file in leases/ named
 // by its instance, held from [Handle.TakeInstanceLease] until
-// [InstanceLease.Release]. While it is held, every [Handle.TryLease] of
-// its instance, from any process, reports it held. A process that
-// runs jobs takes one and names its instance as the owner of every job
-// record it inserts; the store handle takes none.
+// [InstanceLease.Release]. While it is held, [Handle.InstanceLeaseHeld]
+// reports its instance held to every process. A process that runs jobs
+// takes one and names its instance as the owner of every job record it
+// inserts; the store handle takes none.
 type InstanceLease struct {
 	file     *os.File
 	instance string
@@ -78,17 +78,18 @@ func (l *InstanceLease) Release() error {
 	return rmErr
 }
 
-// TryLease reports whether instance's lease is held, and removes the
-// file of a lease nobody holds. It locks the file before it removes
-// it, so it never removes a live owner's lease, and it reads a file
-// that vanished after it locked it as not held: another process
-// locked and removed it first, which already proved the owner dead.
-// An instance with no lease file is not held either.
+// InstanceLeaseHeld reports whether instance's lease is held, and
+// removes the file of a lease nobody holds. It locks the file before it
+// removes it, so it never removes a live owner's lease, and it reads a
+// file that vanished after it locked it as not held: another process
+// locked and removed it first, which already proved the owner dead. An
+// instance with no lease file is not held either.
 //
-// A caller tries only instances that a job record names as its owner.
-// Such a record is inserted only after its owner holds its lease, so
-// a lease file created but not yet locked is never tried.
-func (h *Handle) TryLease(instance string) (bool, error) {
+// A caller asks only about instances that a job record names as its
+// owner. Such a record is inserted only after its owner holds its
+// lease, so a lease file created but not yet locked is never asked
+// about.
+func (h *Handle) InstanceLeaseHeld(instance string) (bool, error) {
 	if !validInstance(instance) {
 		return false, fmt.Errorf("try lease: instance %q is not 32 lowercase hex characters", instance)
 	}

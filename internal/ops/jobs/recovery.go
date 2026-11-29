@@ -31,7 +31,7 @@ func (r *Runner) recoverJobs(ctx context.Context) error {
 				}
 				continue
 			}
-			held, err := r.store.TryLease(owner)
+			held, err := r.store.InstanceLeaseHeld(owner)
 			if err != nil {
 				return fmt.Errorf("recover jobs: %w", err)
 			}

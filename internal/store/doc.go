@@ -12,9 +12,9 @@
 //
 // The leaf's leases/ directory holds two kinds of lease, each an
 // exclusive flock(2) on a file there. A process that runs jobs holds
-// an instance lease for its life, and [Handle.TryLease] tells whether
-// the owner a job record names is still alive. A kind lease admits one
-// job of a kind at a time across every process.
+// an instance lease for its life, and [Handle.InstanceLeaseHeld] tells
+// whether the owner a job record names is still alive. A kind lease
+// admits one job of a kind at a time across every process.
 //
 // # Backups
 //
