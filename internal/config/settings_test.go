@@ -14,7 +14,7 @@ func testSetting(key string) Setting {
 		Key:         key,
 		Kind:        KindInt,
 		Default:     "14",
-		Doc:         "an integer",
+		Form:        "an integer",
 		Apply:       ApplyNextOperation,
 		Floor:       "3",
 		Ceiling:     "1000",
@@ -229,13 +229,13 @@ func TestAddThreshold_RefusesASettingKey(t *testing.T) {
 // bounds are the three backup settings' protective ranges (keep 3 to
 // 1000, archive retention 168h to 87600h, guard fraction 0.25 to 1).
 func TestSettingValidate(t *testing.T) {
-	keep := Setting{Key: "DUBPLATE_TEST_KEEP", Description: testDescription, Sensitivity: NotSensitive, Kind: KindInt, Default: "14", Doc: "an integer",
+	keep := Setting{Key: "DUBPLATE_TEST_KEEP", Description: testDescription, Sensitivity: NotSensitive, Kind: KindInt, Default: "14", Form: "an integer",
 		Apply: ApplyNextOperation, Floor: "3", Ceiling: "1000"}
-	retention := Setting{Key: "DUBPLATE_TEST_RETENTION", Description: testDescription, Sensitivity: NotSensitive, Kind: KindDuration, Default: "2160h", Doc: "a duration",
+	retention := Setting{Key: "DUBPLATE_TEST_RETENTION", Description: testDescription, Sensitivity: NotSensitive, Kind: KindDuration, Default: "2160h", Form: "a duration",
 		Apply: ApplyNextOperation, Floor: "168h", Ceiling: "87600h"}
-	fraction := Setting{Key: "DUBPLATE_TEST_FRACTION", Description: testDescription, Sensitivity: NotSensitive, Kind: KindFloat, Default: "0.5", Doc: "a number",
+	fraction := Setting{Key: "DUBPLATE_TEST_FRACTION", Description: testDescription, Sensitivity: NotSensitive, Kind: KindFloat, Default: "0.5", Form: "a number",
 		Apply: ApplyNextOperation, Floor: "0.25", Ceiling: "1"}
-	answer := Setting{Key: "DUBPLATE_TEST_ANSWER", Description: testDescription, Sensitivity: NotSensitive, Kind: KindString, Default: "kind", Doc: "one of kind or generic",
+	answer := Setting{Key: "DUBPLATE_TEST_ANSWER", Description: testDescription, Sensitivity: NotSensitive, Kind: KindString, Default: "kind", Form: "one of kind or generic",
 		Apply: ApplyNextOperation, Values: []string{"kind", "generic"}}
 
 	r := NewRegistry()
@@ -338,7 +338,7 @@ func TestApplyMode_String(t *testing.T) {
 // registry also carries store-homed settings: registering the new
 // family changes nothing about the wall's own tunables.
 func TestThreshold_StillResolvesFromTheEnvironment(t *testing.T) {
-	th := Threshold{Key: "DUBPLATE_TEST_WALL_WINDOW", Description: testDescription, Sensitivity: NotSensitive, Kind: KindDuration, Default: "15m", Doc: "a duration"}
+	th := Threshold{Key: "DUBPLATE_TEST_WALL_WINDOW", Description: testDescription, Sensitivity: NotSensitive, Kind: KindDuration, Default: "15m", Form: "a duration"}
 	r := NewRegistry()
 	r.AddThreshold(th)
 	r.AddSetting(testSetting("DUBPLATE_TEST_SETTING"))
@@ -356,9 +356,9 @@ func TestThreshold_StillResolvesFromTheEnvironment(t *testing.T) {
 // rule can compare, plus a threshold a rule must refuse.
 func ruleRegistry() *Registry {
 	r := NewRegistry()
-	r.AddSetting(Setting{Key: "DUBPLATE_TEST_EXPIRY", Description: testDescription, Sensitivity: NotSensitive, Kind: KindDuration, Default: "15m", Doc: "a duration",
+	r.AddSetting(Setting{Key: "DUBPLATE_TEST_EXPIRY", Description: testDescription, Sensitivity: NotSensitive, Kind: KindDuration, Default: "15m", Form: "a duration",
 		Apply: ApplyNextOperation, Floor: "1m", Ceiling: "24h"})
-	r.AddSetting(Setting{Key: "DUBPLATE_TEST_RETAIN", Description: testDescription, Sensitivity: NotSensitive, Kind: KindDuration, Default: "1h", Doc: "a duration",
+	r.AddSetting(Setting{Key: "DUBPLATE_TEST_RETAIN", Description: testDescription, Sensitivity: NotSensitive, Kind: KindDuration, Default: "1h", Form: "a duration",
 		Apply: ApplyNextOperation, Floor: "1m", Ceiling: "720h"})
 	r.AddThreshold(Threshold{Key: "DUBPLATE_TEST_WALL", Description: testDescription, Sensitivity: NotSensitive, Kind: KindInt, Default: "1"})
 	return r

@@ -310,7 +310,7 @@ func TestEvaluate_ShowsSensitiveValues(t *testing.T) {
 // answerSetting is a closed-set string setting shaped like the
 // unknown-address answer.
 var answerSetting = config.Setting{
-	Key: "DUBPLATE_TEST_ANSWER", Kind: config.KindString, Default: "kind", Doc: "one of kind or generic",
+	Key: "DUBPLATE_TEST_ANSWER", Kind: config.KindString, Default: "kind", Form: "one of kind or generic",
 	Apply: config.ApplyNextOperation, Values: []string{"kind", "generic"},
 	Description: testDescription, Sensitivity: config.NotSensitive,
 }
@@ -384,12 +384,12 @@ func TestApply_StringSetting(t *testing.T) {
 // expiry beside the old retention.
 var (
 	expirySetting = config.Setting{
-		Key: keyExpiry, Kind: config.KindDuration, Default: "15m", Doc: "a Go duration",
+		Key: keyExpiry, Kind: config.KindDuration, Default: "15m", Form: "a Go duration",
 		Apply: config.ApplyNextOperation, Floor: "1m", Ceiling: "87600h",
 		Description: testDescription, Sensitivity: config.NotSensitive,
 	}
 	nonceSetting = config.Setting{
-		Key: keyNonce, Kind: config.KindDuration, Default: "48h", Doc: "a Go duration",
+		Key: keyNonce, Kind: config.KindDuration, Default: "48h", Form: "a Go duration",
 		Apply: config.ApplyNextOperation, Floor: "1m", Ceiling: "87600h",
 		Description: testDescription, Sensitivity: config.NotSensitive,
 	}

@@ -15,7 +15,7 @@ var bindAddrsThreshold = config.Threshold{
 	Key:         "DUBPLATE_SERVE_BIND_ADDRS",
 	Kind:        config.KindString,
 	Default:     "127.0.0.1",
-	Doc:         "a comma-separated list of bind addresses, for example 127.0.0.1,::1",
+	Form:        "a comma-separated list of bind addresses, for example 127.0.0.1,::1",
 	Description: "the addresses the server listens on, comma-separated",
 	Sensitivity: config.Sensitive,
 }
@@ -24,7 +24,7 @@ var portThreshold = config.Threshold{
 	Key:         "DUBPLATE_SERVE_PORT",
 	Kind:        config.KindInt,
 	Default:     "8080",
-	Doc:         "an integer TCP port from 1024 through 65535",
+	Form:        "an integer TCP port from 1024 through 65535",
 	Description: "the TCP port the server listens on",
 	Sensitivity: config.Sensitive,
 }
@@ -59,7 +59,7 @@ var prefixThreshold = config.Threshold{
 	Key:         "DUBPLATE_SERVE_PREFIX",
 	Kind:        config.KindString,
 	Default:     "/dubplate",
-	Doc:         "a single path segment beginning with a separator, for example /dubplate",
+	Form:        "a single path segment beginning with a separator, for example /dubplate",
 	Description: "the single path segment every page lives under",
 	Sensitivity: config.Sensitive,
 }

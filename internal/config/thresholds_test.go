@@ -18,8 +18,8 @@ func TestRegister_AppearsInThresholds(t *testing.T) {
 		t.Fatalf("Thresholds() before AddThreshold = %v, want empty", got)
 	}
 
-	first := Threshold{Key: "DUBPLATE_TEST_FIRST", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "1", Doc: "a positive integer"}
-	second := Threshold{Key: "DUBPLATE_TEST_SECOND", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "2", Doc: "a positive integer"}
+	first := Threshold{Key: "DUBPLATE_TEST_FIRST", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "1", Form: "a positive integer"}
+	second := Threshold{Key: "DUBPLATE_TEST_SECOND", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "2", Form: "a positive integer"}
 	reg.AddThreshold(first)
 	reg.AddThreshold(second)
 
@@ -33,7 +33,7 @@ func TestRegister_AppearsInThresholds(t *testing.T) {
 }
 
 func TestThreshold_Int(t *testing.T) {
-	th := Threshold{Key: "DUBPLATE_TEST_QUIESCENT_MIN", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "10", Doc: "a positive integer number of minutes"}
+	th := Threshold{Key: "DUBPLATE_TEST_QUIESCENT_MIN", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "10", Form: "a positive integer number of minutes"}
 
 	tests := []struct {
 		name    string
@@ -73,8 +73,8 @@ func TestThreshold_Int(t *testing.T) {
 				if err == nil {
 					t.Fatalf("Int() error = nil, want error containing %q", tt.errSub)
 				}
-				if got := err.Error(); !strings.Contains(got, tt.errSub) || !strings.Contains(got, th.Doc) {
-					t.Errorf("Int() error = %q, want it to contain %q and %q", got, tt.errSub, th.Doc)
+				if got := err.Error(); !strings.Contains(got, tt.errSub) || !strings.Contains(got, th.Form) {
+					t.Errorf("Int() error = %q, want it to contain %q and %q", got, tt.errSub, th.Form)
 				}
 				return
 			}
@@ -90,7 +90,7 @@ func TestThreshold_Int(t *testing.T) {
 }
 
 func TestThreshold_Int_InvalidDefaultIsRegistrationError(t *testing.T) {
-	th := Threshold{Key: "DUBPLATE_TEST_BROKEN_DEFAULT", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "not-a-number", Doc: "a positive integer"}
+	th := Threshold{Key: "DUBPLATE_TEST_BROKEN_DEFAULT", Kind: KindInt, Description: testDescription, Sensitivity: NotSensitive, Default: "not-a-number", Form: "a positive integer"}
 
 	_, err := th.Int(nil)
 	if err == nil {
@@ -102,7 +102,7 @@ func TestThreshold_Int_InvalidDefaultIsRegistrationError(t *testing.T) {
 }
 
 func TestThreshold_Duration(t *testing.T) {
-	th := Threshold{Key: "DUBPLATE_TEST_WINDOW", Description: testDescription, Sensitivity: NotSensitive, Kind: KindDuration, Default: "720h", Doc: "a Go duration"}
+	th := Threshold{Key: "DUBPLATE_TEST_WINDOW", Description: testDescription, Sensitivity: NotSensitive, Kind: KindDuration, Default: "720h", Form: "a Go duration"}
 	tests := []struct {
 		name    string
 		environ []string
@@ -121,8 +121,8 @@ func TestThreshold_Duration(t *testing.T) {
 				if err == nil {
 					t.Fatal("Duration() error = nil, want error")
 				}
-				if !strings.Contains(err.Error(), th.Key) || !strings.Contains(err.Error(), th.Doc) {
-					t.Errorf("Duration() error = %q, want it to contain %q and %q", err.Error(), th.Key, th.Doc)
+				if !strings.Contains(err.Error(), th.Key) || !strings.Contains(err.Error(), th.Form) {
+					t.Errorf("Duration() error = %q, want it to contain %q and %q", err.Error(), th.Key, th.Form)
 				}
 				return
 			}
@@ -231,7 +231,7 @@ func TestThresholdKinds(t *testing.T) {
 			key := "DUBPLATE_TEST_" + tt.name
 
 			// unset, valid default.
-			th := Threshold{Key: key, Description: testDescription, Sensitivity: NotSensitive, Kind: tt.kind, Default: tt.validDefault, Doc: tt.doc}
+			th := Threshold{Key: key, Description: testDescription, Sensitivity: NotSensitive, Kind: tt.kind, Default: tt.validDefault, Form: tt.doc}
 			got, err := tt.parse(nil, th)
 			if err != nil {
 				t.Fatalf("unset+valid-default: parse() error = %v, want nil", err)
@@ -253,7 +253,7 @@ func TestThresholdKinds(t *testing.T) {
 			if tt.invalidValue != "" {
 				_, err := tt.parse([]string{key + "=" + tt.invalidValue}, th)
 				if err == nil {
-					t.Fatal("set+invalid-value: parse() error = nil, want error naming the key and Doc")
+					t.Fatal("set+invalid-value: parse() error = nil, want error naming the key and Form")
 				}
 				if !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), tt.doc) {
 					t.Errorf("set+invalid-value: parse() error = %q, want it to contain %q and %q", err.Error(), key, tt.doc)
@@ -262,10 +262,10 @@ func TestThresholdKinds(t *testing.T) {
 
 			// unset, invalid default: a registration bug, naming the
 			// key alone. Distinguishable from the set+invalid-value
-			// case above because it must not name Doc: an environment
+			// case above because it must not name Form: an environment
 			// error explains the accepted form, a registration error
 			// does not, since no environment value is at fault.
-			badDefault := Threshold{Key: key, Description: testDescription, Sensitivity: NotSensitive, Kind: tt.kind, Default: tt.invalidDefault, Doc: tt.doc}
+			badDefault := Threshold{Key: key, Description: testDescription, Sensitivity: NotSensitive, Kind: tt.kind, Default: tt.invalidDefault, Form: tt.doc}
 			_, err = tt.parse(nil, badDefault)
 			if err == nil {
 				t.Fatal("unset+invalid-default: parse() error = nil, want error naming the key alone")
@@ -274,7 +274,7 @@ func TestThresholdKinds(t *testing.T) {
 				t.Errorf("unset+invalid-default: parse() error = %q, want it to contain %q", err.Error(), key)
 			}
 			if tt.invalidValue != "" && strings.Contains(err.Error(), tt.doc) {
-				t.Errorf("unset+invalid-default: parse() error = %q, must not contain Doc %q, or it is indistinguishable from a set+invalid-value error", err.Error(), tt.doc)
+				t.Errorf("unset+invalid-default: parse() error = %q, must not contain Form %q, or it is indistinguishable from a set+invalid-value error", err.Error(), tt.doc)
 			}
 		})
 	}
@@ -311,7 +311,7 @@ func TestThreshold_Bounds(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			th := Threshold{Key: key, Kind: tt.kind, Default: defaults[tt.kind], Doc: "a number", Floor: tt.floor, Ceiling: tt.ceil}
+			th := Threshold{Key: key, Kind: tt.kind, Default: defaults[tt.kind], Form: "a number", Floor: tt.floor, Ceiling: tt.ceil}
 			environ := []string{key + "=" + tt.value}
 			var err error
 			switch tt.kind {
@@ -342,7 +342,7 @@ func TestThreshold_Bounds(t *testing.T) {
 func TestAddThreshold_RefusesADefaultOutsideItsBounds(t *testing.T) {
 	const key = "DUBPLATE_TEST_BOUNDED"
 	th := func(kind Kind, def, floor, ceil string) Threshold {
-		return Threshold{Key: key, Kind: kind, Default: def, Doc: "a number", Floor: floor, Ceiling: ceil,
+		return Threshold{Key: key, Kind: kind, Default: def, Form: "a number", Floor: floor, Ceiling: ceil,
 			Description: testDescription, Sensitivity: NotSensitive}
 	}
 	tests := []struct {
@@ -378,18 +378,18 @@ func TestAddThreshold_RefusesADefaultOutsideItsBounds(t *testing.T) {
 // scales.
 func TestThreshold_FloatRefusesNonFinite(t *testing.T) {
 	const key = "DUBPLATE_TEST_FINITE"
-	th := Threshold{Key: key, Description: testDescription, Sensitivity: NotSensitive, Kind: KindFloat, Default: "0.5", Doc: "a finite number"}
+	th := Threshold{Key: key, Description: testDescription, Sensitivity: NotSensitive, Kind: KindFloat, Default: "0.5", Form: "a finite number"}
 	for _, value := range []string{"NaN", "Inf", "-Inf", "+infinity"} {
 		t.Run(value, func(t *testing.T) {
 			got, err := th.Float([]string{key + "=" + value})
 			if err == nil {
 				t.Fatalf("Float(%s=%s) = %v, want an error", key, value, got)
 			}
-			if !strings.Contains(err.Error(), th.Doc) {
-				t.Errorf("Float(%s=%s) error = %q, want it to name %q", key, value, err, th.Doc)
+			if !strings.Contains(err.Error(), th.Form) {
+				t.Errorf("Float(%s=%s) error = %q, want it to name %q", key, value, err, th.Form)
 			}
 
-			bad := Threshold{Key: key, Description: testDescription, Sensitivity: NotSensitive, Kind: KindFloat, Default: value, Doc: th.Doc}
+			bad := Threshold{Key: key, Description: testDescription, Sensitivity: NotSensitive, Kind: KindFloat, Default: value, Form: th.Form}
 			if got, err := bad.Float(nil); err == nil {
 				t.Errorf("Float with Default %q = %v, want an error", value, got)
 			}
@@ -407,7 +407,7 @@ func TestThreshold_FloatRefusesNonFinite(t *testing.T) {
 func TestThreshold_Value(t *testing.T) {
 	const key = "DUBPLATE_TEST_RESOLVE"
 	threshold := func(kind Kind, def string) Threshold {
-		return Threshold{Key: key, Description: testDescription, Sensitivity: NotSensitive, Kind: kind, Default: def, Doc: "a value"}
+		return Threshold{Key: key, Description: testDescription, Sensitivity: NotSensitive, Kind: kind, Default: def, Form: "a value"}
 	}
 	tests := []struct {
 		name    string
@@ -449,7 +449,7 @@ func TestThreshold_Value(t *testing.T) {
 func TestThreshold_RefusesAReadUnderAnotherKind(t *testing.T) {
 	const key = "DUBPLATE_TEST_KIND"
 	th := func(kind Kind, def string) Threshold {
-		return Threshold{Key: key, Kind: kind, Default: def, Doc: "a value"}
+		return Threshold{Key: key, Kind: kind, Default: def, Form: "a value"}
 	}
 	environ := []string{key + "=5"}
 	tests := []struct {
@@ -497,7 +497,7 @@ func TestAddThreshold_RefusesAMisdeclaredRange(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			th := tt.t
-			th.Key, th.Doc, th.Description, th.Sensitivity = key, "a value", testDescription, NotSensitive
+			th.Key, th.Form, th.Description, th.Sensitivity = key, "a value", testDescription, NotSensitive
 			if msg := panicMessage(t, func() { NewRegistry().AddThreshold(th) }); msg != tt.want {
 				t.Errorf("panic = %q, want %q", msg, tt.want)
 			}

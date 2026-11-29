@@ -64,15 +64,14 @@ type Setting struct {
 	// Default is the value in force while the store holds no row for
 	// Key, in string form.
 	Default string
-	// Doc is the accepted form a refusal reports on a parse failure.
-	Doc     string
+	// Form is the accepted form a refusal reports on a parse failure.
+	Form    string
 	Apply   ApplyMode
 	Floor   string
 	Ceiling string
 	Values  []string
 	// Description says what the setting controls, in a sentence a
-	// member of the group can read. Doc stays the accepted form a
-	// refusal prints.
+	// member of the group can read.
 	Description string
 	// Sensitivity is whether a live change to the value is dangerous, though
 	// it is no secret: a write to a Sensitive setting requires fresh
@@ -193,7 +192,7 @@ func boundedValidator[T cmp.Ordered](s Setting) func(string) error {
 		case errors.Is(err, errNotFinite):
 			return fmt.Errorf("%s: value %q is not a finite number", s.Key, value)
 		case err != nil:
-			return fmt.Errorf("%s: invalid value %q, want %s", s.Key, value, s.Doc)
+			return fmt.Errorf("%s: invalid value %q, want %s", s.Key, value, s.Form)
 		}
 		if phrase, out := bounds.outside(v); out {
 			return fmt.Errorf("%s: value %q is %s", s.Key, value, phrase)

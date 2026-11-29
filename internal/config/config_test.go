@@ -303,7 +303,7 @@ func classificationRegistry() *Registry {
 		Key:         "DUBPLATE_CLASSIFY_THRESHOLD",
 		Kind:        KindInt,
 		Default:     "1",
-		Doc:         "an integer",
+		Form:        "an integer",
 		Description: testDescription,
 		Sensitivity: NotSensitive,
 	})
@@ -316,7 +316,7 @@ func classificationRegistry() *Registry {
 		Key:         "DUBPLATE_CLASSIFY_SETTING",
 		Kind:        KindInt,
 		Default:     "14",
-		Doc:         "an integer",
+		Form:        "an integer",
 		Apply:       ApplyNextOperation,
 		Floor:       "3",
 		Ceiling:     "1000",
@@ -621,7 +621,7 @@ var scratchWindow = Threshold{
 	Key:         "DUBPLATE_TEST_SCRATCH_WINDOW",
 	Kind:        KindDuration,
 	Default:     "1h",
-	Doc:         "a duration",
+	Form:        "a duration",
 	Description: testDescription,
 	Sensitivity: NotSensitive,
 }
@@ -1089,7 +1089,7 @@ func TestLoad_LeavesAreKeyErrors(t *testing.T) {
 }
 
 func TestThreshold_Int_ErrorIsKeyError(t *testing.T) {
-	th := Threshold{Key: "DUBPLATE_TEST_N", Kind: KindInt, Default: "3", Doc: "an integer"}
+	th := Threshold{Key: "DUBPLATE_TEST_N", Kind: KindInt, Default: "3", Form: "an integer"}
 	_, err := th.Int([]string{"DUBPLATE_TEST_N=x"})
 	keyed, ok := errors.AsType[*KeyError](err)
 	if !ok {

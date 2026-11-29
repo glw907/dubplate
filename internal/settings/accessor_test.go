@@ -181,7 +181,7 @@ func TestAccessor_MissingGeneration(t *testing.T) {
 
 // guard is a float setting shaped like the backup guard fraction.
 var guard = config.Setting{
-	Key: "DUBPLATE_TEST_GUARD", Kind: config.KindFloat, Default: "0.5", Doc: "a fraction",
+	Key: "DUBPLATE_TEST_GUARD", Kind: config.KindFloat, Default: "0.5", Form: "a fraction",
 	Apply: config.ApplyNextOperation, Floor: "0.25", Ceiling: "1",
 	Description: testDescription, Sensitivity: config.NotSensitive,
 }

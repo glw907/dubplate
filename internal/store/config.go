@@ -18,7 +18,7 @@ var busyTimeoutThreshold = config.Threshold{
 	Key:         "DUBPLATE_STORE_BUSY_TIMEOUT",
 	Kind:        config.KindDuration,
 	Default:     "15s",
-	Doc:         "a Go duration string, for example 15s",
+	Form:        "a Go duration string, for example 15s",
 	Description: "how long a read waits on another process's write lock",
 	Sensitivity: config.NotSensitive,
 }
@@ -56,7 +56,7 @@ var migrationWaitThreshold = config.Threshold{
 	Key:         "DUBPLATE_STORE_MIGRATION_WAIT",
 	Kind:        config.KindDuration,
 	Default:     "5m",
-	Doc:         "a Go duration string, for example 5m",
+	Form:        "a Go duration string, for example 5m",
 	Description: "how long a start waits for the store lock before it gives up",
 	Sensitivity: config.NotSensitive,
 }
@@ -78,7 +78,7 @@ var LocalSnapshotKeepSetting = config.Setting{
 	Key:         "DUBPLATE_STORE_LOCAL_SNAPSHOT_KEEP",
 	Kind:        config.KindInt,
 	Default:     "3",
-	Doc:         "an integer count of local snapshot copies to keep, for example 3",
+	Form:        "an integer count of local snapshot copies to keep, for example 3",
 	Apply:       config.ApplyNextOperation,
 	Floor:       "1",
 	Ceiling:     "100",

@@ -44,18 +44,18 @@ var errGuardRefused = errors.New("actor is not an admin")
 func writeRegistry() *config.Registry {
 	reg := newRegistry()
 	reg.AddSetting(config.Setting{
-		Key: keySensitive, Kind: config.KindInt, Default: "5", Doc: "an integer",
+		Key: keySensitive, Kind: config.KindInt, Default: "5", Form: "an integer",
 		Apply: config.ApplyImmediately, Floor: "1", Ceiling: "10",
 		Description: testDescription, Sensitivity: config.Sensitive,
 	})
 	reg.AddSetting(config.Setting{
-		Key: keyRestart, Kind: config.KindInt, Default: "5", Doc: "an integer",
+		Key: keyRestart, Kind: config.KindInt, Default: "5", Form: "an integer",
 		Apply: config.ApplyRestart, Floor: "1", Ceiling: "10",
 		Description: testDescription, Sensitivity: config.NotSensitive,
 	})
 	reg.AddWallRow(config.KeyDecl{Key: keyWall, Description: testDescription, Sensitivity: config.Sensitive})
 	reg.AddThreshold(config.Threshold{
-		Key: keyThreshold, Kind: config.KindInt, Default: "3", Doc: "an integer",
+		Key: keyThreshold, Kind: config.KindInt, Default: "3", Form: "an integer",
 		Description: testDescription, Sensitivity: config.NotSensitive,
 	})
 	reg.AddIntegrationClass(config.IntegrationClass{

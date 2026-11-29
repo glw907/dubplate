@@ -33,19 +33,19 @@ var themeMatchThreshold = config.Threshold{
 	Key:         "DUBPLATE_THEME_MATCH",
 	Kind:        config.KindString,
 	Default:     acceptedThemeMatch,
-	Doc:         `exactly "dubplate"`,
+	Form:        `exactly "dubplate"`,
 	Description: "the theme group the server presents",
 	Sensitivity: config.NotSensitive,
 }
 
 // themePaletteThreshold is DUBPLATE_THEME_PALETTE: the theme a visitor
-// without a theme cookie sees. Its Doc string is the operator-facing
+// without a theme cookie sees. Its Form string is the operator-facing
 // text this key's own doctor row and the config wall report.
 var themePaletteThreshold = config.Threshold{
 	Key:         "DUBPLATE_THEME_PALETTE",
 	Kind:        config.KindString,
 	Default:     "system",
-	Doc:         `The theme a visitor without a theme cookie sees. "system" follows the device's light or dark preference between "label" and "label-night", and falls back to "label"; a palette name pins that palette.`,
+	Form:        `The theme a visitor without a theme cookie sees. "system" follows the device's light or dark preference between "label" and "label-night", and falls back to "label"; a palette name pins that palette.`,
 	Description: "the theme a visitor with no saved choice sees",
 	Sensitivity: config.NotSensitive,
 }
@@ -56,7 +56,7 @@ var brandingThreshold = config.Threshold{
 	Key:         "DUBPLATE_BRANDING",
 	Kind:        config.KindString,
 	Default:     notConfigured,
-	Doc:         `"none", or ";"-separated name: value declarations`,
+	Form:        `"none", or ";"-separated name: value declarations`,
 	Description: "the operator's style declarations, applied to every page",
 	Sensitivity: config.NotSensitive,
 }
@@ -67,7 +67,7 @@ var operatorCSSFileThreshold = config.Threshold{
 	Key:         "DUBPLATE_OPERATOR_CSS_FILE",
 	Kind:        config.KindString,
 	Default:     notConfigured,
-	Doc:         `"none", or a path to a .css file`,
+	Form:        `"none", or a path to a .css file`,
 	Description: "the path to the operator's own stylesheet",
 	Sensitivity: config.Sensitive,
 }

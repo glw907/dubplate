@@ -1146,7 +1146,7 @@ func TestDoctorCmd_FloatThreshold(t *testing.T) {
 		Key:     "DUBPLATE_TEST_STRONG_REC_THRESH",
 		Kind:    config.KindFloat,
 		Default: "0.04",
-		Doc:     "a float between 0 and 1",
+		Form:    "a float between 0 and 1",
 
 		Description: testDescription,
 		Sensitivity: config.NotSensitive,

@@ -30,7 +30,7 @@ var describedFamilies = []struct {
 	}},
 	{"setting", func(r *Registry, key, description string, sensitivity Sensitivity) {
 		r.AddSetting(Setting{
-			Key: key, Kind: KindInt, Default: "1", Doc: "an integer", Apply: ApplyImmediately,
+			Key: key, Kind: KindInt, Default: "1", Form: "an integer", Apply: ApplyImmediately,
 			Floor: "0", Ceiling: "9", Description: description, Sensitivity: sensitivity,
 		})
 	}},

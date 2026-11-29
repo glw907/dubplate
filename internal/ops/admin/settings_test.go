@@ -17,7 +17,7 @@ import (
 const keyLimit = "DUBPLATE_TEST_LIMIT"
 
 var limitSetting = config.Setting{
-	Key: keyLimit, Kind: config.KindInt, Default: "5", Doc: "an integer",
+	Key: keyLimit, Kind: config.KindInt, Default: "5", Form: "an integer",
 	Apply: config.ApplyImmediately, Floor: "1", Ceiling: "50",
 	Description: "how many test things at once", Sensitivity: config.NotSensitive,
 }
@@ -39,7 +39,7 @@ func fullRegistry() *config.Registry {
 		Required: []config.KeyDecl{{Key: "DUBPLATE_TEST_SYNC_REMOTE", Description: "where the test sync goes", Sensitivity: config.Sensitive}},
 	})
 	reg.AddThreshold(config.Threshold{
-		Key: "DUBPLATE_TEST_WAIT", Kind: config.KindDuration, Default: "5s", Doc: "a Go duration",
+		Key: "DUBPLATE_TEST_WAIT", Kind: config.KindDuration, Default: "5s", Form: "a Go duration",
 		Description: "how long a test waits", Sensitivity: config.NotSensitive,
 	})
 	reg.AddSetting(lifetimeSetting)

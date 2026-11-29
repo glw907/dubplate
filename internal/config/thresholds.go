@@ -76,7 +76,7 @@ func parseAs[T any](k Kind, s string) (T, error) {
 
 // Threshold describes one behavior tunable read from the environment
 // at its point of use: its key, its Kind, its default value in string
-// form, and, in Doc, the accepted form a refusal reports. Doctor
+// form, and, in Form, the accepted form a refusal reports. Doctor
 // reports each registered threshold with its effective value.
 // Description says what the key controls and Sensitivity whether a
 // change to it needs care; every registered key carries both.
@@ -88,14 +88,14 @@ func parseAs[T any](k Kind, s string) (T, error) {
 // Each reader resolves the key the same way: an unset or empty key
 // reads Default, and a set value is parsed under Kind and checked
 // against the bounds. Every refusal is a [*KeyError] naming Key. A set
-// value that does not parse is refused naming Doc; a reader whose type
+// value that does not parse is refused naming Form; a reader whose type
 // is not the declared Kind, or a Default that does not parse or lies
 // outside the bounds, is refused as a declaration bug.
 type Threshold struct {
 	Key         string
 	Kind        Kind
 	Default     string
-	Doc         string
+	Form        string
 	Description string
 	Sensitivity Sensitivity
 	Floor       string
@@ -185,7 +185,7 @@ func resolve[T cmp.Ordered](environ []string, t Threshold, want Kind) (T, error)
 
 	n, err := parseAs[T](t.Kind, v)
 	if err != nil {
-		return zero, &KeyError{Key: t.Key, Reason: fmt.Sprintf("invalid value %q, want %s", v, t.Doc)}
+		return zero, &KeyError{Key: t.Key, Reason: fmt.Sprintf("invalid value %q, want %s", v, t.Form)}
 	}
 	if phrase, out := bounds.outside(n); out {
 		return zero, &KeyError{Key: t.Key, Reason: fmt.Sprintf("value %q is %s", v, phrase)}

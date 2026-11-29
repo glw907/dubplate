@@ -26,7 +26,7 @@ var reauthWindowSetting = config.Setting{
 	Key:         "DUBPLATE_REAUTH_WINDOW",
 	Kind:        config.KindDuration,
 	Default:     "2h",
-	Doc:         "a Go duration string, for example 2h",
+	Form:        "a Go duration string, for example 2h",
 	Apply:       config.ApplyNextOperation,
 	Floor:       "5m",
 	Ceiling:     "24h",
