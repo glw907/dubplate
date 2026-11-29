@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -119,31 +120,37 @@ func (r *Runner) run(j *job) {
 // whether it did. A record in any other state is left alone and
 // logged: a cancel landed before the job ran.
 func (r *Runner) markRunning(j *job) (bool, error) {
-	ctx, cancel := storeContext(j.ctx)
-	defer cancel()
-	var (
-		ran   bool
-		state string
-	)
-	err := r.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
-		t := r.now().UnixMicro()
-		res, err := tx.Exec(ctx, `UPDATE jobs SET state = 'running', started_at = ?, updated_at = ?
-WHERE id = ? AND state = 'queued'`, t, t, j.id)
-		if err != nil {
-			return fmt.Errorf("mark job running: %w", err)
-		}
-		if ran, err = store.Affected(res); err != nil || ran {
-			return err
-		}
-		return tx.QueryRow(ctx, "SELECT state FROM jobs WHERE id = ?", j.id).Scan(&state)
-	})
+	ran, state, err := r.transition(j, `UPDATE jobs SET started_at = ?, updated_at = ?, state = 'running'
+WHERE id = ? AND state = 'queued'`)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("mark job running: %w", err)
 	}
 	if !ran {
 		r.logger.Info("job ended before it ran", "job", j.id, "state", state)
 	}
 	return ran, nil
+}
+
+// transition runs query, an UPDATE of j's record guarded by the state
+// it moves from, in one write, and reports whether it moved the
+// record. When it did not, state is the state the record holds.
+// query's first two placeholders take the write's time, its last j's
+// id, and args fill those between.
+func (r *Runner) transition(j *job, query string, args ...any) (moved bool, state string, err error) {
+	ctx, cancel := storeContext(j.ctx)
+	defer cancel()
+	err = r.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		t := r.now().UnixMicro()
+		res, err := tx.Exec(ctx, query, slices.Concat([]any{t, t}, args, []any{j.id})...)
+		if err != nil {
+			return err
+		}
+		if moved, err = store.Affected(res); err != nil || moved {
+			return err
+		}
+		return tx.QueryRow(ctx, "SELECT state FROM jobs WHERE id = ?", j.id).Scan(&state)
+	})
+	return moved, state, err
 }
 
 // An outcome is how a job's body ended, as its terminal write records
@@ -176,27 +183,11 @@ func outcomeOf(ctx context.Context, final string, err error) outcome {
 // no longer running, finished by recovery or a queued cancel, is left
 // alone and the refusal logged.
 func (r *Runner) finish(j *job, o outcome) error {
-	ctx, cancel := storeContext(j.ctx)
-	defer cancel()
-	var (
-		done  bool
-		state string
-	)
-	err := r.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
-		t := r.now().UnixMicro()
-		res, err := tx.Exec(ctx, `UPDATE jobs SET state = ?, finished_at = ?, updated_at = ?,
+	done, state, err := r.transition(j, `UPDATE jobs SET finished_at = ?, updated_at = ?, state = ?,
 	progress = coalesce(nullif(?, ''), progress), failure_code = nullif(?, ''), failure_message = nullif(?, '')
-WHERE id = ? AND state = 'running'`, string(o.state), t, t, o.progress, o.code, o.message, j.id)
-		if err != nil {
-			return fmt.Errorf("record job %s: %w", o.state, err)
-		}
-		if done, err = store.Affected(res); err != nil || done {
-			return err
-		}
-		return tx.QueryRow(ctx, "SELECT state FROM jobs WHERE id = ?", j.id).Scan(&state)
-	})
+WHERE id = ? AND state = 'running'`, string(o.state), o.progress, o.code, o.message)
 	if err != nil {
-		return err
+		return fmt.Errorf("record job %s: %w", o.state, err)
 	}
 	if !done {
 		r.logger.Warn("job end refused: record already finished", "job", j.id, "want", string(o.state), "state", state)
