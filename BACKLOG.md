@@ -68,6 +68,10 @@ now milestone `engine`.
 
 ## Open
 
+- [ ] #196 `TestRestore` checks the closing line against the code's own constant: `cmd/dubplate-server/restore_test.go:318`
+  and `:356` build the expected text with `restoreRotation`, the const `restore.go:24` prints, so a reworded or
+  emptied instruction still passes. Compare against the literal text. Found by PR #25's `cmd` read
+  #test (2026-11-29)
 - [ ] #194 Two accepted records cite test files that `harness-shape` (PR #35) moved to `internal/archtest`: record
   0010 at line 28 names `TestConfigurationStaysInConfigFiles` in `internal/settings/layering_test.go`, and record
   0016 at line 39 names `TestSentinelTextIsBare` in `internal/harness/conform/arch_test.go`. Record 0001 forbids

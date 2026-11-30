@@ -29,8 +29,7 @@ The box is unchanged: the dubplate-server binary `d1e93e9`, the serve unit insta
    leaves, brings the existing records into the form `references/repo-files.md` "Decision records" gives, and
    goes to Geoff for approval. BACKLOG #194 (two records cite moved test files) and #195 (`configHolders` from the
    tree) ride with it.
-3. `intake-2` takes #159 after the records plan is approved. PR #25 lists findings its readers left unbuilt
-   under `## For Geoff`, not yet filed in BACKLOG.
+3. `intake-2` takes #159 after the records plan is approved.
 
 Before any deploy that carries `cleanup-store`, check read-only that the box store holds no restore-intent record (#148).
 
