@@ -15,7 +15,8 @@ set -euo pipefail
 #   - at most 200 words in the file, by wc -w;
 #   - "The plainest option" under Context, and "Holding it costs" and
 #     "Undoing it" under Consequences;
-#   - every record it cites is accepted, or names it as a successor.
+#   - every record it cites is accepted, or names it as a successor. A
+#     range ("records 0044 to 0046") cites each number in it.
 #
 # A section is read with its lines joined, so a phrase may break across
 # lines. A superseded or deprecated record is history and takes only the
@@ -52,7 +53,21 @@ for record in "${records[@]}"; do
 done
 
 superseded_re='^Superseded by [0-9]{4}((,| and|, and) [0-9]{4})*$'
-cite_re='[Rr]ecords? [0-9]{4}((,| and|, and) [0-9]{4})*'
+cite_re='[Rr]ecords? [0-9]{4}((,| and|, and| to) [0-9]{4})*'
+
+# cited_numbers prints each record number a citation names, one per line,
+# with every number inside a range.
+cited_numbers() {
+  grep -oE "$cite_re" | awk '{
+    for (i = 1; i <= NF; i++) {
+      if ($i == "to") { range = 1; continue }
+      if ($i !~ /^[0-9]{4},?$/) continue
+      n = $i; sub(/,$/, "", n)
+      if (range) for (k = prev + 1; k < n; k++) printf "%04d\n", k
+      range = 0; prev = n; print n
+    }
+  }'
+}
 problems=0
 for record in "${records[@]}"; do
   name="${record##*/}"
@@ -118,7 +133,7 @@ for record in "${records[@]}"; do
         ! { [[ "$cited_status" =~ $superseded_re ]] && grep -qw "$number" <<<"$cited_status"; }; then
         errs+=("cites record $cited, which is \"$cited_status\"")
       fi
-    done < <(grep -oE "$cite_re" <<<"$body" | grep -oE '[0-9]{4}' | sort -u)
+    done < <(cited_numbers <<<"$body" | sort -u)
   fi
 
   if [ "${#errs[@]}" -gt 0 ]; then
