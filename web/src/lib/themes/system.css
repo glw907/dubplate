@@ -11,13 +11,10 @@
  * Queries 5 section 12.5's negation advice: a future preference value
  * or a browser that cannot evaluate the feature both fall into the
  * light branch rather than into neither. Both are (0,1,0) selectors
- * inside `@layer base`. The built DaisyUI theme blocks are (0,4,1):
- * each is an `:is()` list whose most specific entry is DaisyUI's
- * `:root:has(input...:checked)` picker selector. That gap is safe
- * because every DaisyUI block names only its own theme, never
- * `dubplate-system`, so on a document stamped `dubplate-system` no
- * DaisyUI block matches unless a checked picker input names another
- * theme, a pattern the design language bans.
+ * inside `@layer base`, the same as the built dubplate theme blocks
+ * (`themecontroller: false`). Each of those names only its own theme,
+ * never `dubplate-system`, so none of them matches a document stamped
+ * `dubplate-system`.
  */
 
 @layer base {

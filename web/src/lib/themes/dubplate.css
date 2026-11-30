@@ -7,7 +7,7 @@
  * differs. This file is replaceable data: a later token change lands
  * here, re-checked by G2 and G9, with no markup change.
  *
- * `daisyui@5.7.47`'s theme plugin (`theme/index.js`) takes one theme
+ * `daisyui@5.8.1`'s theme plugin (`theme/index.js`) takes one theme
  * `name` per `@plugin "daisyui/theme"` block and never composes two
  * names into one block, so the match axis is duplicated here once per
  * composed theme. Neither block declares `color-scheme`, so the
@@ -15,6 +15,16 @@
  * "normal"`) applies; each palette file, imported after this one,
  * overrides it with `light` or `dark` at the same selector and
  * specificity, later in source order.
+ *
+ * Every block here and in the palette files sets `themecontroller:
+ * false`, so the plugin emits `[data-theme="<name>"]` alone. By
+ * default it adds a second branch, at specificity (0,4,1), that
+ * matches when a checked picker input names the theme. DL R4.6 bans
+ * that picker and always stamps the theme as an attribute. The branch
+ * could only let a stray checked input outrank an operator's branding.
+ * The stock `light` and `dark` themes the plugin's own `themes` list
+ * names still carry the branch, which matches nothing while the app
+ * renders no picker input.
  *
  * Each font value is quoted. Tailwind 4's `@plugin` block parses an
  * unquoted comma inside a declaration value as a list separator, which
@@ -25,6 +35,7 @@
 
 @plugin "daisyui/theme" {
   name: "dubplate-label";
+  themecontroller: false;
   --radius-selector: 0.25rem;
   --radius-field: 0.25rem;
   --radius-box: 0.25rem;
@@ -40,6 +51,7 @@
 
 @plugin "daisyui/theme" {
   name: "dubplate-label-night";
+  themecontroller: false;
   --radius-selector: 0.25rem;
   --radius-field: 0.25rem;
   --radius-box: 0.25rem;

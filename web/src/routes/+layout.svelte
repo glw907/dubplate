@@ -11,9 +11,14 @@ into regions the browser already tracks.
 <script lang="ts">
   import '../app.css';
   import { announcer } from '#lib/announcer.svelte.js';
+  import type { Snippet } from 'svelte';
   import { SKIP_LINK } from '#lib/copy/deck.js';
 
-  let { children } = $props();
+  interface Props {
+    children: Snippet;
+  }
+
+  let { children }: Props = $props();
 </script>
 
 <a
@@ -22,7 +27,7 @@ into regions the browser already tracks.
   >{SKIP_LINK}</a
 >
 
-<div id="announce-polite" aria-live="polite" class="sr-only">{announcer.polite}</div>
-<div id="announce-assertive" aria-live="assertive" class="sr-only">{announcer.assertive}</div>
+<div id="announce-polite" aria-live="polite" aria-atomic="true" class="sr-only">{announcer.polite}</div>
+<div id="announce-assertive" aria-live="assertive" aria-atomic="true" class="sr-only">{announcer.assertive}</div>
 
 {@render children()}

@@ -11,11 +11,18 @@ inside the mark, and every caller sets its own wordmark text beside it.
 <script lang="ts">
   import { asset } from '$app/paths';
 
-  let { size }: { size: number } = $props();
+  interface Props {
+    /** The pixel size that picks the asset, and the rendered size unless `class` sets another. */
+    size: number;
+    /** Size utilities for a responsive rendered size, which must stay within the band `size` picks. */
+    class?: string;
+  }
+
+  let { size, class: className }: Props = $props();
 
   const src = $derived(
     size >= 56 ? asset('mark/mark-large.svg') : size >= 21 ? asset('mark/mark-medium.svg') : asset('mark/mark-small.svg')
   );
 </script>
 
-<img {src} alt="" width={size} height={size} />
+<img {src} alt="" width={size} height={size} class={className} />

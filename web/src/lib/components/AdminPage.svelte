@@ -1,60 +1,83 @@
 <!--
 @component
-The shell of an admin page that loads one list: the head title, the
-signed-in header, and `main`, the root layout's skip-link target. It
-renders the gate states itself: a non-admin's `refused` shows the
-not-found state, `signedOut` a link to sign in, and `unreachable` the
-page's own title over its failure line with a control to try again.
-`loading` renders the header and an empty `main`; only `ok` renders the
-page's own content.
--->
-<script lang="ts" module>
-  export type Status = 'loading' | 'ok' | 'refused' | 'signedOut' | 'unreachable';
-</script>
+The shell of an admin page that reads one list (`#lib/admin/admin-list.svelte.ts`):
+the head title, the signed-in header, `main` (the root layout's
+skip-link target), and the page's one `h1`. It renders every status but
+`ok` itself. `loading` marks `main` busy and names the wait. A
+non-admin's `refused` shows the not-found state, `signedOut` a link to
+sign in, and `unreachable` the failure line with a control to try
+again. Only `ok` renders the page's content, beneath the heading and,
+when the read after a write failed, the line saying so.
 
+Once the first read has settled, every change of status moves focus to
+the heading (W7.16): the control that started the change has just
+unmounted, and focus left on `body` tells a screen-reader user nothing.
+
+The shell reads the list on mount, not in a `+page.ts` load. A load that
+throws on a later refresh would swap the list and any unsaved drafts for
+the error page, and a load leaves no visible `loading` state to mark
+busy. Hover preloading therefore fetches the page's code and no data.
+-->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
-  import { browser } from '$app/env';
+  import { onMount, type Snippet } from 'svelte';
   import { resolve } from '$app/paths';
+  import type { AdminList, AdminPageStatus } from '#lib/admin/admin-list.svelte.js';
+  import Alert from './Alert.svelte';
   import SiteHeader from './SiteHeader.svelte';
-  import { API_REFUSALS, ERROR_PAGE, ADMIN_RETRY, SIGNED_OUT_SIGN_IN, TITLES } from '#lib/copy/deck.js';
-  import { pageTitle, siteNameFromDocument } from '#lib/copy/title.js';
+  import { API_REFUSALS, LIST_REFRESH_FAILED, LOADING, NOT_FOUND_BODY, RETRY_CONTROL, SIGN_IN_PAGE_LINK, TITLES } from '#lib/copy/deck.js';
+  import { documentTitle } from '#lib/copy/title.js';
 
   interface Props {
-    /** The page's own title: its `h1` when unreachable, and the head title in every state but `refused` and `signedOut`. */
+    /** The page's own title, which `h1` and the head title read in every status but `refused` and `signedOut`. */
     title: string;
-    status: Status;
-    /** The deck line the `unreachable` state shows. */
-    unreachableMessage: string;
-    /** The list load the `unreachable` state's control runs again. */
-    retry: () => void;
+    list: Pick<AdminList<unknown>, 'status' | 'unreachableMessage' | 'refreshFailed' | 'load'>;
     children: Snippet;
   }
 
-  let { title, status, unreachableMessage, retry, children }: Props = $props();
+  let { title, list, children }: Props = $props();
 
-  const siteName = browser ? siteNameFromDocument(document) : '';
+  let heading = $state<HTMLElement | null>(null);
+
+  onMount(() => {
+    void list.load();
+  });
+
+  const headingText = $derived(
+    list.status === 'refused' ? TITLES.notFound : list.status === 'signedOut' ? TITLES.signedOut : title
+  );
+
+  let previous: AdminPageStatus = 'loading';
+  let settled = false;
+  $effect(() => {
+    const current = list.status;
+    if (settled && current !== previous) heading?.focus();
+    if (current !== 'loading') settled = true;
+    previous = current;
+  });
 </script>
 
 <svelte:head>
-  <title>{pageTitle(status === 'refused' ? TITLES.notFound : status === 'signedOut' ? TITLES.signedOut : title, siteName)}</title>
+  <title>{documentTitle(headingText)}</title>
 </svelte:head>
 
 <SiteHeader />
 
-<main id="main" tabindex="-1" class="content-measure flow py-8">
-  {#if status === 'refused'}
-    <h1 class="display page-title text-4xl">{TITLES.notFound}</h1>
-    <p>{ERROR_PAGE.notFoundHeading}</p>
-  {:else if status === 'signedOut'}
-    <h1 class="display page-title text-4xl">{TITLES.signedOut}</h1>
+<main id="main" tabindex="-1" class="content-measure flow py-8" aria-busy={list.status === 'loading' || undefined}>
+  <h1 tabindex="-1" bind:this={heading} class="display page-title text-4xl">{headingText}</h1>
+  {#if list.status === 'loading'}
+    <p><span class="loading loading-spinner" aria-hidden="true"></span><span class="sr-only">{LOADING}</span></p>
+  {:else if list.status === 'refused'}
+    <p>{NOT_FOUND_BODY}</p>
+  {:else if list.status === 'signedOut'}
     <p>{API_REFUSALS.unauthenticated}</p>
-    <a href={resolve('login')} class="btn btn-primary">{SIGNED_OUT_SIGN_IN}</a>
-  {:else if status === 'unreachable'}
-    <h1 class="display page-title text-4xl">{title}</h1>
-    <div class="alert alert-warning">{unreachableMessage}</div>
-    <button type="button" class="btn btn-primary" onclick={retry}>{ADMIN_RETRY}</button>
-  {:else if status === 'ok'}
+    <a href={resolve('login')} class="btn btn-primary">{SIGN_IN_PAGE_LINK}</a>
+  {:else if list.status === 'unreachable'}
+    <Alert tone="warning">{list.unreachableMessage}</Alert>
+    <button type="button" class="btn btn-primary" onclick={() => void list.load()}>{RETRY_CONTROL}</button>
+  {:else}
+    {#if list.refreshFailed}
+      <Alert tone="warning">{LIST_REFRESH_FAILED}</Alert>
+    {/if}
     {@render children()}
   {/if}
 </main>

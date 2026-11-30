@@ -8,10 +8,10 @@
  * fails unless that set is exactly the pinned list below.
  *
  * A `@font-face` rule is an at-rule, not a style rule (CSS has no
- * selector to key it by), so it never enters the scan. A Tailwind
- * `@utility` block is also an at-rule: its body holds no nested
- * `selector { ... }`, so `scanNodes` finds no rule node inside it
- * either. Svelte `<style>` blocks are scoped by the compiler (W5.7)
+ * selector to key it by), so it never enters the scan. Tailwind emits
+ * every `@utility` block into `@layer utilities`, so the scan reads one
+ * as a layer: a `:where(&)` rule nested in it is layered in the built
+ * stylesheet. Svelte `<style>` blocks are scoped by the compiler (W5.7)
  * and are outside this script's subject; `unlayered-font-clobber`
  * (G9) governs those.
  */
@@ -70,7 +70,7 @@ function collect(
     }
     if (node.kind === 'plugin') continue;
     // node.kind === 'at-rule'
-    const nextInsideLayer = insideLayer || node.name === '@layer';
+    const nextInsideLayer = insideLayer || node.name === '@layer' || node.name === '@utility';
     const label = `${node.name}${node.prelude ? ` ${node.prelude}` : ''}`;
     collect(node.children, file, text, nextInsideLayer, insideLayer ? enclosing : label, out);
   }

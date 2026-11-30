@@ -1,9 +1,9 @@
 # Phosphor icons
 
-`SiteHeader.svelte` inlines two Phosphor icons as raw SVG markup, written
-directly in the component template rather than through an HTML-injecting
-directive (no npm dependency either): `sun` and `moon`, for the theme
-toggle's two faces.
+`icons.ts` holds the path data of two Phosphor icons, copied from the
+package's SVG files with no npm dependency: `sun` and `moon`, for the
+theme toggle's two faces. `components/Icon.svelte` draws each as an
+inline SVG.
 
 - Icons: `sun`, `moon`.
 - Weight: bold.

@@ -89,7 +89,7 @@ export const COMPOSED_NAMES = ['dubplate-label', 'dubplate-label-night'] as cons
 export const SYSTEM_NAME = 'dubplate-system';
 
 /** A theme plugin's own authoring metadata: never a completeness-checked name. */
-const PLUGIN_METADATA_KEYS = new Set(['name', 'default', 'prefersdark', 'root']);
+const PLUGIN_METADATA_KEYS = new Set(['name', 'default', 'prefersdark', 'root', 'themecontroller']);
 
 /** DL's fixed exception-marker form: `/* contrast-exception: <var> <ratio>:1 <reason> *\/`. */
 const MARKER_PATTERN = /^\/\*\s*contrast-exception:\s*(--[\w-]+)\s+(\d+(?:\.\d+)?):1\s+(.+?)\s*\*\/$/;
@@ -510,6 +510,11 @@ function checkNoMetadataFlags(where: string, node: PluginNode, violations: strin
     if (node.declarations.some((d) => d.name === key)) {
       violations.push(`g2: ${where} carries a ${key} key`);
     }
+  }
+  // Without it the plugin adds a `theme-controller` selector branch at
+  // (0,4,1), which DL R4.6 keeps out of the bundle.
+  if (!node.declarations.some((d) => d.name === 'themecontroller' && d.value === 'false')) {
+    violations.push(`g2: ${where} does not set themecontroller: false`);
   }
 }
 
