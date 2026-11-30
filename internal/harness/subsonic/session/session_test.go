@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
 // copyValid copies testdata/valid into a fresh directory.
@@ -235,15 +237,15 @@ func TestRoundTripBytes(t *testing.T) {
 func joinAddition(t *testing.T, s *Session) Addition {
 	t.Helper()
 	a := Addition{
-		Name:        "dubplate",
-		Source:      Source{LibraryDigest: "lib-dub", ServerVersion: "dev-1"},
+		Source:      "dubplate",
+		Meta:        Source{LibraryDigest: "lib-dub", ServerVersion: "dev-1"},
 		Resolutions: map[string]string{"album:one": "d-7"},
 		Responses:   map[string]Response{},
 	}
 	for _, req := range s.Requests {
 		body := []byte(`{"subsonic-response":{"status":"ok","version":"1.16.1","serverVersion":"dev-1"}}`)
 		ct := "application/json"
-		if req.Format == "xml" {
+		if req.Format == opensubsonic.XML {
 			body = []byte(`<subsonic-response status="ok" version="1.16.1" serverVersion="dev-1"/>`)
 			ct = "application/xml"
 		}
@@ -284,7 +286,7 @@ func TestJoin(t *testing.T) {
 
 	t.Run("source already present", func(t *testing.T) {
 		a := joinAddition(t, s)
-		a.Name = "gonic"
+		a.Source = "gonic"
 		got, err := s.Join(a)
 		if !errors.Is(err, errSourceExists) || !strings.Contains(err.Error(), "gonic") {
 			t.Errorf("err = %v, want errSourceExists naming gonic", err)
