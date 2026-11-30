@@ -8,7 +8,7 @@ the citation leg of `scripts/check.sh` gates. Nothing a member or an operator se
 
 The structure and cleanup work merged as PRs #18, #19, and #24 to #27; git history and those PR bodies hold the
 detail. Each setting lives in the package that reads it, the health checks sit in the packages that know each fact,
-and 19 decision records in `docs/decisions/` hold the binding rules. The gate runs dupl, gocognit, forbidigo,
+and 60 decision records in `docs/decisions/` (41 accepted) hold the binding rules, each in the one form `scripts/check-records.sh` checks. The gate runs dupl, gocognit, forbidigo,
 `deadcode -test`, a 200-line limit on `CLAUDE.md`, and a status check on each record. Only `commitVerdict` and
 `walkZIP` keep a gocognit exclusion.
 
@@ -20,11 +20,9 @@ The box is unchanged: the dubplate-server binary `d1e93e9`, the serve unit insta
 `roster`, and `unidecode` leaves, one admin member, and `/srv/music/library` (6.6 GB).
 
 ## Next action
-1. The records plan (`docs/specs/2026-11-29-records-plan.md`) is approved (Geoff, 2026-11-30) and its chain
-   launches on his word. Geoff's session, on Sonnet at medium from `~/Projects/dubplate`, runs the launch checks
-   while he is present, then arms
-   `/loop 15m Run one chain tick for docs/specs/2026-11-29-records-plan.md, by building-from-specs "Chains".`
-   BACKLOG #194 and #195 fold into its tasks.
+1. The records plan (`docs/specs/2026-11-29-records-plan.md`) is built: PRs #39 to #41 merged on 2026-11-30. Three gaps
+   from #41 wait for a fix: record 0051's store path holds only on the box, record 0060 says only `internal/backup`
+   runs an outside program, and `CLAUDE.md:34-35` still names the skill's "Gate" section for the import-graph tests.
 2. A full backlog sweep is due (120 open items, 15 swept in 90 days) and runs on Geoff's word.
 3. `intake-2` takes #159; the records plan's approval cleared its start.
 
