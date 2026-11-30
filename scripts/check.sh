@@ -135,19 +135,19 @@ unset "${!DUBPLATE_@}"
 #
 #   deadcode -test   `go tool deadcode -test ./...` prints nothing: no
 #                    function is unreachable from a main or a test
-#                    (docs/decisions/0019-build-for-0-8-deadcode-fails.md).
+#                    (docs/decisions/0049-nothing-is-exported-ahead-of-a-caller.md).
 #   CLAUDE.md length CLAUDE.md is 200 lines or fewer.
-#   record status    every docs/decisions/*.md carries a "## Status"
-#                    heading whose next non-blank line is Proposed,
-#                    Accepted, Deprecated, or "Superseded by NNNN",
-#                    and NNNN names a record in the folder.
+#   decision records scripts/check-records.sh passes: every
+#                    docs/decisions/*.md has a valid status, and each
+#                    accepted or proposed record takes the form
+#                    docs/decisions/0024-records-take-one-form.md sets.
 #
 # The deadcode leg runs in every form but --reduced. It fails on each
 # function `go tool deadcode` finds unreachable from any main that
 # scripts/deadcode-exclusions.txt does not list, and on each listed key
 # that matches no finding, so the file only shrinks. A key is a package
 # path and a function name, one per line, sorted
-# (docs/decisions/0019-build-for-0-8-deadcode-fails.md).
+# (docs/decisions/0050-deadcode-exclusions-only-shrink.md).
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
@@ -383,8 +383,8 @@ load_go_pkg_dirs() {
 classify_path() {
   local p="$1" dir
   case "$p" in
-  scripts/check.sh | scripts/check-state-dir.sh | scripts/vale-comments.sh | \
-    Makefile | .golangci.yml | .gitleaks.toml | \
+  scripts/check.sh | scripts/check-state-dir.sh | scripts/check-records.sh | \
+    scripts/vale-comments.sh | Makefile | .golangci.yml | .gitleaks.toml | \
     .gitleaksignore | .gitignore | .vale.ini | .vale/* | ruff.toml | \
     go.mod | go.sum | web/package.json | web/package-lock.json | \
     web/scripts/gates/* | web/scripts/rendered/* | tools/photos/*)
@@ -967,43 +967,9 @@ else
   echo "check.sh: CLAUDE.md is $claude_md_lines lines (limit $claude_md_max)."
 fi
 
-leg "decision record status"
-# Each record's status is the first non-blank line after its "## Status"
-# heading. A record that is missing it, names another word, or supersedes
-# a record not in the folder fails.
-shopt -s nullglob
-records=(docs/decisions/*.md)
-shopt -u nullglob
-record_problems=0
-for record in "${records[@]}"; do
-  record_status="$(awk '
-    found && NF { print; exit }
-    /^## Status[[:space:]]*$/ { found = 1 }
-  ' "$record")"
-  case "$record_status" in
-  Proposed | Accepted | Deprecated) ;;
-  "Superseded by "[0-9][0-9][0-9][0-9])
-    successor="${record_status#Superseded by }"
-    successor_files=(docs/decisions/"$successor"-*.md)
-    if [ ! -f "${successor_files[0]}" ]; then
-      echo "check.sh: $record: superseded by $successor, which is not in docs/decisions." >&2
-      record_problems=$((record_problems + 1))
-    fi
-    ;;
-  "")
-    echo "check.sh: $record: no status under a \"## Status\" heading." >&2
-    record_problems=$((record_problems + 1))
-    ;;
-  *)
-    echo "check.sh: $record: status \"$record_status\" is not Proposed, Accepted, Deprecated, or Superseded by NNNN." >&2
-    record_problems=$((record_problems + 1))
-    ;;
-  esac
-done
-if [ "$record_problems" -gt 0 ]; then
+leg "decision records"
+if ! bash scripts/check-records.sh; then
   status=1
-else
-  echo "check.sh: ${#records[@]} decision record(s), each with a valid status."
 fi
 
 leg_end

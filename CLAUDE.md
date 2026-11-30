@@ -8,7 +8,7 @@ the web app; the pings Worker lives in `~/Projects/pings`.
 Accepted records in `docs/decisions/` bind every change. Before editing, list the folder and read
 each accepted record whose title touches the work. A proposed record is context, and a superseded
 one is history. A change of mind is a new record that supersedes the old one, never an edit to it
-(record 0001).
+(record 0023).
 
 ## Ledgers
 
@@ -48,8 +48,8 @@ matching path.
   fail). A test's expected value is a literal or an independently computed
   value, never built with the helper the code under test calls: such a test
   cannot fail when the code regresses, because both sides drift together.
-- **Shell** (`scripts/`): ops tooling only (`deploy.sh`, `provision.sh`,
-  `check.sh`, `gate.sh`, `check-state-dir.sh`, `vale-comments.sh`), shellcheck clean,
+- **Shell** (`scripts/`): ops tooling only (`deploy.sh`, `provision.sh`, `check.sh`,
+  `gate.sh`, `check-state-dir.sh`, `check-records.sh`, `vale-comments.sh`), shellcheck clean,
   no behavior tests of its own. The box-side import/backup shell layer is fully retired
   (Go rewrite, 2026-08-31); never add subcommand logic here.
 - **systemd / cloud-init**: invoke the `vps-conventions` skill BEFORE

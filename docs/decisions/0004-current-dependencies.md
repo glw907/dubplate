@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Superseded by 0026 and 0027
 
 ## Context
 

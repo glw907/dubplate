@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Superseded by 0043, 0044, 0045, and 0046
 
 ## Context
 

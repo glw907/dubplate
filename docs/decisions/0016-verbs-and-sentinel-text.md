@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Superseded by 0038 and 0039
 
 ## Context
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Superseded by 0047, 0048, 0049, and 0050
 
 ## Context
 

@@ -55,7 +55,7 @@ linters:
       min-complexity: 30
     forbidigo:
       # The clock reaches a package as a Now function in its
-      # configuration (docs/decisions/0014-clock-reaches-packages-as-now.md),
+      # configuration (docs/decisions/0036-clock-reaches-packages-as-now.md),
       # and every subprocess runs under exec.CommandContext.
       analyze-types: true
       forbid:
