@@ -107,6 +107,17 @@ because few strangers run a live beets import timer and 0.8's switcher path is
 last commit with `internal/engine/shadow` and its verb, plus Owner ruling 1 of the
 2026-10-05 re-plan, Geoff.
 
+### Jellyfin music API
+A second client API, beside OpenSubsonic, that serves the Jellyfin music endpoints from the
+same catalog and the same pre-made copies. A group would want it for Finamp and Jellify,
+the popular music apps that can't reach a Subsonic server. It builds on the streamer's
+catalog, its app passwords, and the copies each track gets at intake. Navidrome ships the
+nearest precedent: an experimental Jellyfin API, off by default, of 87 routes in
+`server/jellyfin/` (Navidrome `c28cbc3`). The streamer spec rejected this API on
+2026-09-07, so taking it up needs a new decision record that supersedes that rejection.
+Source: the 2026-11-29 protocol survey in `docs/research/2026-11-29-ios-streaming.md`,
+"Other standards"; Geoff placed it here for after 0.8, 2026-11-30.
+
 ## Requests
 
 None yet.
