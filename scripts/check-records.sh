@@ -62,9 +62,9 @@ cited_numbers() {
     for (i = 1; i <= NF; i++) {
       if ($i == "to") { range = 1; continue }
       if ($i !~ /^[0-9]{4},?$/) continue
-      n = $i; sub(/,$/, "", n)
+      n = $i; sub(/,$/, "", n); n += 0
       if (range) for (k = prev + 1; k < n; k++) printf "%04d\n", k
-      range = 0; prev = n; print n
+      range = 0; prev = n; printf "%04d\n", n
     }
   }'
 }
