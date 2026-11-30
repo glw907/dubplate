@@ -68,6 +68,9 @@ now milestone `engine`.
 
 ## Open
 
+- [ ] #202 `CLAUDE.md:34-35` says the `dubplate-build` skill's "Gate" section holds the import-graph tests, and PR #41 (`new-records`) moved that paragraph's rule into record 0056, so the pointer now leads nowhere. Repoint it at the record, or at `.golangci.yml:38-39`, which still enforces the broader rule. Found by `new-records` (PR #41) #improvement #infra (2026-11-30)
+- [ ] #201 Record 0060 says only `internal/backup` runs an outside program today. That holds for the server, but the harness and `tools/close-evidence` also run one, and the record's Decision exempts both. Reword the sentence, as a new record that supersedes 0060 (record 0023). Found by `new-records` (PR #41) #improvement #infra (2026-11-30)
+- [ ] #200 Record 0051 says the store is in `/var/lib/dubplate/store/`. In code the root is `<DUBPLATE_STATE_DIR>/store` and the state directory has no default, so the path holds only on the box. State the rule in terms of the state directory, as a new record that supersedes 0051 (record 0023). Found by `new-records` (PR #41) #improvement #store (2026-11-30)
 - [ ] #199 Write the transcoding spec that amends the streamer spec's "Streaming and transcoding"
   (`docs/specs/2026-09-07-streamer-2-0-design.md:511`) from `docs/research/2026-11-29-ios-streaming.md`. Every
   lossy copy is made ahead of time, at intake and in one backfill, and served as a complete file with ranges:
