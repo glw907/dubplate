@@ -25,7 +25,7 @@ import (
 )
 
 var (
-	errSpec        = errors.New("bad session spec")
+	errBadSpec     = errors.New("bad session spec")
 	errUnreachable = errors.New("no earlier response reaches the reference")
 	errAmbiguous   = errors.New("reference matches more than one entity")
 	errBadRef      = errors.New("malformed reference")
@@ -67,17 +67,17 @@ func loadRecordSpec(path string) ([]specRequest, error) {
 	}
 	var spec recordSpec
 	if err := json.Unmarshal(data, &spec, json.RejectUnknownMembers(true)); err != nil {
-		return nil, fmt.Errorf("%w: %s: %w", errSpec, path, err)
+		return nil, fmt.Errorf("%w: %s: %w", errBadSpec, path, err)
 	}
 	if len(spec.Requests) == 0 {
-		return nil, fmt.Errorf("%w: %s lists no requests", errSpec, path)
+		return nil, fmt.Errorf("%w: %s lists no requests", errBadSpec, path)
 	}
 	reqs := make([]session.Request, len(spec.Requests))
 	for i, r := range spec.Requests {
 		reqs[i] = r.sessionRequest()
 	}
 	if err := session.CheckRequests(reqs); err != nil {
-		return nil, fmt.Errorf("%w: %s: %w", errSpec, path, err)
+		return nil, fmt.Errorf("%w: %s: %w", errBadSpec, path, err)
 	}
 	return spec.Requests, nil
 }
@@ -265,12 +265,12 @@ func (r *recorder) record(ctx context.Context, reqs []specRequest, keyed []sessi
 	r.resolved = map[string]string{}
 	r.responses = map[string]session.Response{}
 	for i, req := range reqs {
-		at := fmt.Errorf("%s: request %d (%s)", r.server.Name, i+1, req.Endpoint)
+		at := fmt.Sprintf("%s: request %d (%s)", r.server.Name, i+1, req.Endpoint)
 		q := url.Values{}
 		for _, name := range slices.Sorted(maps.Keys(req.Params)) {
 			id, err := r.resolve(ctx, req.Params[name])
 			if err != nil {
-				return fmt.Errorf("%w: %w", at, err)
+				return fmt.Errorf("%s: %w", at, err)
 			}
 			q.Set(name, id)
 		}
@@ -278,15 +278,15 @@ func (r *recorder) record(ctx context.Context, reqs []specRequest, keyed []sessi
 		// envelope, an *Error, is an answer the session records.
 		resp, err := r.server.Client.Do(ctx, req.Endpoint, q, req.Format)
 		if _, failed := errors.AsType[*opensubsonic.Error](err); err != nil && (resp == nil || !failed) {
-			return fmt.Errorf("%w: %w", at, err)
+			return fmt.Errorf("%s: %w", at, err)
 		}
 		switch v := resp.Envelope.ServerVersion; {
 		case v == "":
-			return fmt.Errorf("%w: %w", at, errNoVersion)
+			return fmt.Errorf("%s: %w", at, errNoVersion)
 		case r.version == "":
 			r.version = v
 		case v != r.version:
-			return fmt.Errorf("%w: serverVersion %q, earlier %q", at, v, r.version)
+			return fmt.Errorf("%s: serverVersion %q, earlier %q", at, v, r.version)
 		}
 		r.responses[keyed[i].Key()] = session.Response{
 			Status:      resp.StatusCode,
@@ -298,7 +298,7 @@ func (r *recorder) record(ctx context.Context, reqs []specRequest, keyed []sessi
 		}
 		var body wireBody
 		if err := json.Unmarshal(resp.Body, &body); err != nil {
-			return fmt.Errorf("%w: decode answer: %w", at, err)
+			return fmt.Errorf("%s: decode answer: %w", at, err)
 		}
 		r.seen = append(r.seen, seenResponse{endpoint: req.Endpoint, id: q.Get("id"), body: body})
 	}
@@ -350,7 +350,7 @@ func (r *recorder) collectionFolder(ctx context.Context, name string) (string, e
 			ids = append(ids, f.id)
 		}
 	}
-	return one("collection:"+name, ids, errNoFolder)
+	return soleID("collection:"+name, ids, errNoFolder)
 }
 
 // listFolders asks the server for its music folders and, for each, the
@@ -416,7 +416,7 @@ func (r *recorder) lookup(ref string) (string, error) {
 	kind, rest, _ := strings.Cut(ref, ":")
 	switch kind {
 	case "artist":
-		return one(ref, r.children("getArtists", "", func(b wireBody) []wireRef {
+		return soleID(ref, r.children("getArtists", "", func(b wireBody) []wireRef {
 			return b.Response.Artists.artists()
 		}, rest, func(c wireRef) string { return c.Name }), errUnreachable)
 	case "album":
@@ -428,7 +428,7 @@ func (r *recorder) lookup(ref string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return one(ref, r.children("getArtist", parent, func(b wireBody) []wireRef {
+		return soleID(ref, r.children("getArtist", parent, func(b wireBody) []wireRef {
 			return b.Response.Artist.Album
 		}, title, func(c wireRef) string { return c.Name }), errUnreachable)
 	case "song":
@@ -440,19 +440,19 @@ func (r *recorder) lookup(ref string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return one(ref, r.children("getAlbum", parent, func(b wireBody) []wireRef {
+		return soleID(ref, r.children("getAlbum", parent, func(b wireBody) []wireRef {
 			return b.Response.Album.Song
 		}, parts[2], func(c wireRef) string { return c.Title }), errUnreachable)
 	case "folder":
 		segments := strings.Split(rest, "/")
-		id, err := one(ref, r.children("getIndexes", "", func(b wireBody) []wireRef {
+		id, err := soleID(ref, r.children("getIndexes", "", func(b wireBody) []wireRef {
 			return b.Response.Indexes.artists()
 		}, segments[0], func(c wireRef) string { return c.Name }), errUnreachable)
 		if err != nil {
 			return "", err
 		}
 		for _, seg := range segments[1:] {
-			id, err = one(ref, r.children("getMusicDirectory", id, func(b wireBody) []wireRef {
+			id, err = soleID(ref, r.children("getMusicDirectory", id, func(b wireBody) []wireRef {
 				return slices.DeleteFunc(slices.Clone(b.Response.Directory.Child), func(c wireRef) bool { return !c.IsDir })
 			}, seg, func(c wireRef) string { return c.Title }), errUnreachable)
 			if err != nil {
@@ -482,8 +482,8 @@ func (r *recorder) children(endpoint, parent string, list func(wireBody) []wireR
 	return ids
 }
 
-// one returns the single id of ids; no id is the error none.
-func one(ref string, ids []string, none error) (string, error) {
+// soleID returns the single id of ids; no id is the error none.
+func soleID(ref string, ids []string, none error) (string, error) {
 	switch len(ids) {
 	case 0:
 		return "", fmt.Errorf("%w: %s", none, ref)
