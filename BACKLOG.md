@@ -93,17 +93,6 @@ now milestone `engine`.
   and `:356` build the expected text with `restoreRotation`, the const `restore.go:24` prints, so a reworded or
   emptied instruction still passes. Compare against the literal text. Found by PR #25's `cmd` read
   #test (2026-11-29)
-- [ ] #194 Two accepted records cite test files that `harness-shape` (PR #35) moved to `internal/archtest`: record
-  0010 at line 28 names `TestConfigurationStaysInConfigFiles` in `internal/settings/layering_test.go`, and record
-  0016 at line 39 names `TestSentinelTextIsBare` in `internal/harness/conform/arch_test.go`. Record 0001 forbids
-  editing an accepted record's text, so the fix is a superseding record, or the form change the records plan gives the
-  15 records (STATUS "Next action" 2). Fold it into that plan's screen. Found by `harness-shape` (PR #35)
-  #arch (2026-11-29)
-- [ ] #195 `configHolders` in `internal/archtest/confighomes_test.go:18` is a hand-kept list of eight packages, so
-  a package that declares settings and is missing from it (`internal/ops/admin` today) is never read against record
-  0010. Build the list from the tree: every package under `internal/` whose `config.go` imports
-  `internal/settings` or `internal/config`. The test then fails for a new package that breaks the rule, and a wrong
-  path cannot pass. Found by `harness-shape` (PR #35) #arch #test (2026-11-29)
 - [ ] #192 A FLAC chain of more than 1024 metadata blocks is refused as `tags_too_large`, whose wording says a tag
   block is too large. `tagio` returns `ErrTagsTooLarge` for the block count
   (`internal/engine/tagio/container.go:147`) and for one oversized tag block alike, and the gate maps both to
@@ -675,6 +664,17 @@ Standing rulings. A sweep skips this section, and only Geoff reopens an entry, b
 
 ## Done
 
+- [x] #195 `configHolders` in `internal/archtest/confighomes_test.go:18` is a hand-kept list of eight packages, so
+  a package that declares settings and is missing from it (`internal/ops/admin` today) is never read against record
+  0010. Build the list from the tree: every package under `internal/` whose `config.go` imports
+  `internal/settings` or `internal/config`. The test then fails for a new package that breaks the rule, and a wrong
+  path cannot pass. Found by `harness-shape` (PR #35) #arch #test (2026-11-29): done: the test walks the tree and `ops/admin` is exempt as a package (PR #39, commit `1f277aff`) *(2026-11-29 → 2026-11-30)*
+- [x] #194 Two accepted records cite test files that `harness-shape` (PR #35) moved to `internal/archtest`: record
+  0010 at line 28 names `TestConfigurationStaysInConfigFiles` in `internal/settings/layering_test.go`, and record
+  0016 at line 39 names `TestSentinelTextIsBare` in `internal/harness/conform/arch_test.go`. Record 0001 forbids
+  editing an accepted record's text, so the fix is a superseding record, or the form change the records plan gives the
+  15 records (STATUS "Next action" 2). Fold it into that plan's screen. Found by `harness-shape` (PR #35)
+  #arch (2026-11-29): done: record 0020 cites the moved `TestConfigurationStaysInConfigFiles` (PR #39, commit `1f277aff`), and record 0039 cites `internal/archtest/source_test.go` for 0016's rule (PR #40, commit `faff7831`) *(2026-11-29 → 2026-11-30)*
 - [x] #185 Fail on a new test-only export: the `deadcode` leg fails on a finding outside its exclusion file.
   Source: Geoff, 2026-11-23 #improvement #gate: done: commit `360712b4` (the architecture cleanup, task 10)
   *(2026-11-23 → 2026-11-30)*
