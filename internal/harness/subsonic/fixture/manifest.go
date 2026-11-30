@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -125,18 +126,23 @@ func (l *Library) readSeeds(dir string) []error {
 
 // checkPaths returns every problem with the paths the albums' covers
 // and tracks declare, and with the seeds they name: a path outside the
-// library root or declared twice, and a seed missing from l.seeds.
+// library root, declared twice, or inside another declared path, and a
+// seed missing from l.seeds.
 func (l *Library) checkPaths() []error {
 	var problems []error
 	paths := make(map[string]bool)
+	var labels []struct{ what, path string }
 	checkPath := func(what, p string) {
 		switch {
 		case !fs.ValidPath(p) || p == ".":
 			problems = append(problems, fmt.Errorf("%s: path is not a relative path inside the library root", what))
+			return
 		case paths[p]:
 			problems = append(problems, fmt.Errorf("%s: path is declared twice", what))
+			return
 		}
 		paths[p] = true
+		labels = append(labels, struct{ what, path string }{what, p})
 	}
 	checkSeed := func(what, name string) {
 		if _, ok := l.seeds[name]; !ok {
@@ -155,6 +161,16 @@ func (l *Library) checkPaths() []error {
 			checkSeed(what, t.Seed)
 			if t.PictureSeed != "" {
 				checkSeed(what+" picture", t.PictureSeed)
+			}
+		}
+	}
+	// A file at one declared path cannot also be a directory holding
+	// another, so the build would fail partway through writing the tree.
+	for _, lp := range labels {
+		for dir := path.Dir(lp.path); dir != "."; dir = path.Dir(dir) {
+			if paths[dir] {
+				problems = append(problems, fmt.Errorf("%s: path is inside %q, which is declared as a file", lp.what, dir))
+				break
 			}
 		}
 	}

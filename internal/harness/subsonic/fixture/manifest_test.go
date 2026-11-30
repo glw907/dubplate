@@ -55,6 +55,7 @@ func TestLoadStates(t *testing.T) {
 		raw    string            // manifest bytes when set, else m is marshalled
 		m      *manifest
 		want   []string // fragments every one of which the error names
+		not    []string // fragments the error must not name
 	}{
 		{
 			name:   "absent manifest",
@@ -101,6 +102,27 @@ func TestLoadStates(t *testing.T) {
 				Albums: []albumEntry{one("x.flac", "n.flac")},
 			},
 			want: []string{`seed "n.flac": no VORBIS_COMMENT block`},
+		},
+		{
+			name:  "one path inside another",
+			files: map[string][]byte{"ok.flac": good},
+			m: &manifest{
+				Seeds: []seedEntry{seedDecl("ok.flac", good)},
+				Albums: []albumEntry{{
+					Cover: &coverEntry{Path: "a", Seed: "ok.flac"},
+					Tracks: []trackEntry{
+						{Path: "a/b.flac", Seed: "ok.flac"},
+						{Path: "x.flac", Seed: "ok.flac"},
+						{Path: "x.flac/y.flac", Seed: "ok.flac"},
+						{Path: "x.flacz", Seed: "ok.flac"},
+					},
+				}},
+			},
+			want: []string{
+				`track a/b.flac: path is inside "a", which is declared as a file`,
+				`track x.flac/y.flac: path is inside "x.flac", which is declared as a file`,
+			},
+			not: []string{"x.flacz"},
 		},
 		{
 			name:  "many bad",
@@ -169,6 +191,11 @@ func TestLoadStates(t *testing.T) {
 			for _, frag := range tt.want {
 				if !strings.Contains(err.Error(), frag) {
 					t.Errorf("error does not name %q:\n%v", frag, err)
+				}
+			}
+			for _, frag := range tt.not {
+				if strings.Contains(err.Error(), frag) {
+					t.Errorf("error names %q:\n%v", frag, err)
 				}
 			}
 		})
