@@ -17,7 +17,7 @@ import (
 
 func loadComponentTable(t *testing.T) *analysis.ComponentTable {
 	t.Helper()
-	path := filepath.Join(repo, "corpus", "analysis", "components.json")
+	path := filepath.Join(repo, "corpus", "analysis")
 	table, err := analysis.LoadComponentTable(path)
 	if err != nil {
 		t.Fatalf("load %s: %v", path, err)
@@ -27,9 +27,9 @@ func loadComponentTable(t *testing.T) *analysis.ComponentTable {
 
 func loadFixtureTable(t *testing.T, name string) *analysis.ComponentTable {
 	t.Helper()
-	table, err := analysis.LoadComponentTable(filepath.Join("testdata", name))
+	table, err := analysis.LoadComponentTable(filepath.Join("testdata", "components", name))
 	if err != nil {
-		t.Fatalf("load testdata/%s: %v", name, err)
+		t.Fatalf("load testdata/components/%s: %v", name, err)
 	}
 	return table
 }
@@ -94,10 +94,10 @@ func TestComponentTableReplaysAllRows(t *testing.T) {
 
 // TestComponentDecoderRejectsUnknownMethod proves the "unknown method
 // is a failure naming the row id, never a skip" rule fires, against a
-// hand-authored fixture (never a corpus case): testdata/unknown_method.json
+// hand-authored fixture (never a corpus case): testdata/components/unknown_method
 // names a method the decoder does not know.
 func TestComponentDecoderRejectsUnknownMethod(t *testing.T) {
-	table := loadFixtureTable(t, "unknown_method.json")
+	table := loadFixtureTable(t, "unknown_method")
 	summary, err := ReplayTable(table, testTransliterate)
 	if err == nil {
 		t.Fatal("expected ReplayTable to report the unknown-method row as a failure")
@@ -114,10 +114,10 @@ func TestComponentDecoderRejectsUnknownMethod(t *testing.T) {
 // TestComponentDecoderRejectsMissingRegexKey proves decodeOption fails
 // naming the row id and the missing key, rather than compiling the
 // empty pattern (which would match every value at position 0):
-// testdata/missing_regex_key.json carries an add_equality option
+// testdata/components/missing_regex_key carries an add_equality option
 // object with "ignorecase" but no "regex".
 func TestComponentDecoderRejectsMissingRegexKey(t *testing.T) {
-	table := loadFixtureTable(t, "missing_regex_key.json")
+	table := loadFixtureTable(t, "missing_regex_key")
 	summary, err := ReplayTable(table, testTransliterate)
 	if err == nil {
 		t.Fatal("expected ReplayTable to report the missing-regex-key row as a failure")
@@ -134,10 +134,10 @@ func TestComponentDecoderRejectsMissingRegexKey(t *testing.T) {
 // TestComponentDecoderRejectsWrongTypeTrackInfoField proves a wrongly
 // typed track_info field fails naming the row id and the field,
 // rather than falling back to the zero value:
-// testdata/wrong_type_track_info.json carries track_info.index as a
+// testdata/components/wrong_type_track_info carries track_info.index as a
 // string where the field is a number.
 func TestComponentDecoderRejectsWrongTypeTrackInfoField(t *testing.T) {
-	table := loadFixtureTable(t, "wrong_type_track_info.json")
+	table := loadFixtureTable(t, "wrong_type_track_info")
 	summary, err := ReplayTable(table, testTransliterate)
 	if err == nil {
 		t.Fatal("expected ReplayTable to report the wrongly typed track_info row as a failure")
@@ -160,8 +160,8 @@ func TestComponentDecoderAddMethodRequiresExactlyOneShape(t *testing.T) {
 		fixture string
 		rowID   string
 	}{
-		{"add_neither_key_nor_weights.json", "fixture/add-neither-key-nor-weights"},
-		{"add_both_key_and_weights.json", "fixture/add-both-key-and-weights"},
+		{"add_neither_key_nor_weights", "fixture/add-neither-key-nor-weights"},
+		{"add_both_key_and_weights", "fixture/add-both-key-and-weights"},
 	} {
 		t.Run(tt.fixture, func(t *testing.T) {
 			table := loadFixtureTable(t, tt.fixture)
@@ -184,13 +184,13 @@ func TestComponentDecoderAddMethodRequiresExactlyOneShape(t *testing.T) {
 // assertion discipline: a row whose output is perturbed by a single
 // ULP fails bit-identity but still agrees within the 1e-12 relative
 // fallback, and the replay must record that as a finding rather than
-// silently treating it as an exact pass. testdata/ulp_mismatch.json is
+// silently treating it as an exact pass. testdata/components/ulp_mismatch is
 // hand-authored: 1.0000000000000002 is math.Nextafter(1, 2), one ULP
 // above the true add_expr(true) result of 1.0.
 func TestComponentReplayRecordsULPNearMiss(t *testing.T) {
-	table := loadFixtureTable(t, "ulp_mismatch.json")
+	table := loadFixtureTable(t, "ulp_mismatch")
 	if len(table.Rows) != 1 {
-		t.Fatalf("testdata/ulp_mismatch.json: got %d rows, want 1", len(table.Rows))
+		t.Fatalf("testdata/components/ulp_mismatch: got %d rows, want 1", len(table.Rows))
 	}
 	outcome := ReplayRow(table.Rows[0], testTransliterate)
 	if outcome.Err != nil {
@@ -203,11 +203,11 @@ func TestComponentReplayRecordsULPNearMiss(t *testing.T) {
 }
 
 // TestComponentDecoderCatchesMethodWithNoRows proves "every decoder
-// method has at least one replayed row" fires: testdata/method_missing.json
+// method has at least one replayed row" fires: testdata/components/method_missing
 // exercises only two of the eleven known methods, so every other
 // method (add_ratio included) has zero replayed rows.
 func TestComponentDecoderCatchesMethodWithNoRows(t *testing.T) {
-	table := loadFixtureTable(t, "method_missing.json")
+	table := loadFixtureTable(t, "method_missing")
 	summary, err := ReplayTable(table, testTransliterate)
 	if err != nil {
 		t.Fatalf("replay: %v", err)
@@ -254,7 +254,7 @@ func TestComponentTableBelowFloorFails(t *testing.T) {
 			Output: json.RawMessage(`{"penalties":[1]}`),
 		}
 	}
-	table := &analysis.ComponentTable{Beets: "2.14.1", ShimVersion: "1", Rows: rows}
+	table := &analysis.ComponentTable{BeetsVersion: "2.14.1", ShimVersion: "1", Rows: rows}
 	if err := analysis.CheckComponentTable(table); err == nil {
 		t.Fatal("CheckComponentTable accepted a table one row below the floor")
 	}

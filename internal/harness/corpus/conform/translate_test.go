@@ -77,11 +77,11 @@ func TestNullabilityPolicyCoversEveryField(t *testing.T) {
 	}
 }
 
-// wantCleanAlbum returns a fully populated LedgerAlbumInfo/matcher.AlbumInfo
+// wantCleanAlbum returns a fully populated BeetsAlbumInfo/matcher.AlbumInfo
 // pair that agree on every field, so each mutation test below can
 // perturb exactly one field from a known-good baseline.
-func wantCleanAlbum() (analysis.LedgerAlbumInfo, *matcher.AlbumInfo) {
-	want := analysis.LedgerAlbumInfo{
+func wantCleanAlbum() (analysis.BeetsAlbumInfo, *matcher.AlbumInfo) {
+	want := analysis.BeetsAlbumInfo{
 		Artist:        new("Fleetwood Mac"),
 		Album:         new("Rumours"),
 		VA:            new(false),
@@ -95,7 +95,7 @@ func wantCleanAlbum() (analysis.LedgerAlbumInfo, *matcher.AlbumInfo) {
 		AlbumDisambig: new(""),
 		AlbumID:       new("1a8c4ac3-6f47-4570-aedb-f1928a0498ea"),
 		DataSource:    new("MusicBrainz"),
-		Tracks: []analysis.LedgerTrackInfo{
+		Tracks: []analysis.BeetsTrackInfo{
 			{
 				Title:       new("Second Hand News"),
 				Artist:      new("Fleetwood Mac"),
@@ -216,7 +216,7 @@ func TestCheckTranslatedAlbumCatchesPerturbedLabel(t *testing.T) {
 // comparison (which would otherwise misreport a shifted list).
 func TestCheckTranslatedAlbumCatchesShortTrackList(t *testing.T) {
 	want, got := wantCleanAlbum()
-	want.Tracks = append(want.Tracks, analysis.LedgerTrackInfo{
+	want.Tracks = append(want.Tracks, analysis.BeetsTrackInfo{
 		Title:       new("Dreams"),
 		Artist:      new("Fleetwood Mac"),
 		Length:      new(257.533),
@@ -385,7 +385,7 @@ func TestProfileKeyDriftGuardFiresOnAnUnknownImportKey(t *testing.T) {
 // pass this fixture silently; this test is what catches that.
 func TestSkippedLedgerRowFailsTheCount(t *testing.T) {
 	root := repo
-	ledger, err := analysis.LoadAlbumInfoLedger(filepath.Join("testdata", "translate", "skipped-row-ledger.json"))
+	ledger, err := analysis.LoadAlbumInfoLedger(filepath.Join("testdata", "translate", "skipped-row"))
 	if err != nil {
 		t.Fatalf("load fixture ledger: %v", err)
 	}
@@ -406,7 +406,7 @@ func TestSkippedLedgerRowFailsTheCount(t *testing.T) {
 // disagreed with none.
 func TestTranslationLedgerGradesCleanly(t *testing.T) {
 	root := repo
-	ledger, err := analysis.LoadAlbumInfoLedger(filepath.Join(root, "corpus", "analysis", "album_info.json"))
+	ledger, err := analysis.LoadAlbumInfoLedger(filepath.Join(root, "corpus", "analysis"))
 	if err != nil {
 		t.Fatalf("load corpus/analysis/album_info.json: %v", err)
 	}

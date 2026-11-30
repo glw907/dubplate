@@ -169,15 +169,15 @@ func TestCheckTieLedger(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := CheckTieLedger(tt.caseIDs, &tt.ledger)
+			err := checkTieLedger(tt.caseIDs, &tt.ledger)
 			if tt.wantHas == "" {
 				if err != nil {
-					t.Fatalf("CheckTieLedger: %v", err)
+					t.Fatalf("checkTieLedger: %v", err)
 				}
 				return
 			}
 			if err == nil {
-				t.Fatalf("CheckTieLedger accepted a ledger with %s", tt.name)
+				t.Fatalf("checkTieLedger accepted a ledger with %s", tt.name)
 			}
 			if !strings.Contains(err.Error(), tt.wantHas) {
 				t.Errorf("error %q does not mention %q", err, tt.wantHas)
@@ -200,10 +200,8 @@ func TestMergeTieDispositionsCarriesEveryHandWrittenField(t *testing.T) {
 		{CaseID: "kept", Disposition: TiePinned, Reason: "both optima agree", Adjudicator: AgentAdjudicator},
 		{CaseID: "gone", Disposition: TieExcluded, Reason: "retired", Adjudicator: "Geoff"},
 	}}
-	got := MergeTieDispositions(derived, prior)
-	if len(got) != 2 {
-		t.Fatalf("MergeTieDispositions returned %d rows, want 2: it carries fields, never rows", len(got))
-	}
+	MergeTieDispositions(derived, prior)
+	got := derived
 	if got[0].Disposition != TiePinned || got[0].Reason == "" || got[0].Adjudicator != AgentAdjudicator {
 		t.Errorf("row %q = %+v, want disposition, reason and adjudicator all carried", got[0].CaseID, got[0])
 	}

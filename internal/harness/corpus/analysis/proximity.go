@@ -10,31 +10,34 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 )
 
-// ProximityEpsilon is the half-width of the band around a
+// proximityEpsilon is the half-width of the band around a
 // recommendation boundary that a case has to fall inside to be flagged.
 // beets compares the strong threshold with a strict "<" and the medium
 // one with "<=" (beets/autotag/match.py, _recommendation), so a case
 // this close to a boundary can change verdict under a
 // comparison-direction disagreement that no float tolerance absorbs.
-const ProximityEpsilon = 1e-6
+const proximityEpsilon = 1e-6
 
-// Proximity statuses, one per case.
+// ProximityStatus is one case's standing against the verdict
+// boundaries.
+type ProximityStatus string
+
 const (
 	// ProximityClear means the record's distances sit clear of every boundary.
-	ProximityClear = "clear"
-	// ProximityFlagged means at least one boundary is within ProximityEpsilon.
-	ProximityFlagged = "flagged"
-	// ProximitySkipped means the record has no candidate to measure, so no
-	// boundary applies. A zero-track candidate release is dropped by beets'
-	// own _add_candidate, which is how a committed record reaches this state.
-	ProximitySkipped = "skipped"
+	ProximityClear ProximityStatus = "clear"
+	// ProximityFlagged means at least one boundary is within proximityEpsilon.
+	ProximityFlagged ProximityStatus = "flagged"
+	// ProximitySkipped means the record has no candidate to measure. beets'
+	// _add_candidate drops a zero-track release, which is how a committed
+	// record reaches this state.
+	ProximitySkipped ProximityStatus = "skipped"
 )
 
 // Proximity is one case's recomputed standing against the verdict
 // boundaries its own record echoed.
 type Proximity struct {
-	Status     string
-	Boundaries []string // threshold keys within ProximityEpsilon, sorted; empty unless Status is ProximityFlagged
+	Status     ProximityStatus
+	Boundaries []string // threshold keys within proximityEpsilon, sorted; empty unless flagged
 }
 
 // ProximityLedger is corpus/analysis/proximity.json: the acknowledgment
@@ -49,22 +52,22 @@ type ProximityLedger struct {
 // without one records that a case was noticed, not why it is allowed to
 // sit on a boundary.
 type ProximityEntry struct {
-	CaseID     string   `json:"case_id"`
-	Status     string   `json:"status"`               // flagged | skipped
-	Boundaries []string `json:"boundaries,omitempty"` // required for a flagged entry, forbidden otherwise
-	Reason     string   `json:"reason"`
+	CaseID     string          `json:"case_id"`
+	Status     ProximityStatus `json:"status"`               // flagged | skipped
+	Boundaries []string        `json:"boundaries,omitempty"` // required for a flagged entry, forbidden otherwise
+	Reason     string          `json:"reason"`
 }
 
-// Flag recomputes exp's proximity to the recommendation boundaries the
+// measureProximity recomputes exp's proximity to the recommendation boundaries the
 // record itself echoed. The thresholds come from the record rather than
 // from a constant here, so a case derived under a profile that moves
 // strong_rec_thresh is measured against the boundary it actually scored
 // under. A record carrying no thresholds at all is an error, not a case
 // measured against zeros.
-func Flag(exp *cassette.Outcome) (Proximity, error) {
+func measureProximity(exp *cassette.Outcome) (Proximity, error) {
 	t := exp.Thresholds
 	if t.StrongRecThresh == 0 && t.MediumRecThresh == 0 && t.RecGapThresh == 0 {
-		return Proximity{}, errors.New("record echoes no thresholds; it predates the schema-2 echo and cannot be flagged")
+		return Proximity{}, errors.New("record echoes no thresholds, so its proximity cannot be measured")
 	}
 	if len(exp.Candidates) == 0 {
 		return Proximity{Status: ProximitySkipped}, nil
@@ -88,26 +91,23 @@ func Flag(exp *cassette.Outcome) (Proximity, error) {
 }
 
 func withinEpsilon(got, want float64) bool {
-	return math.Abs(got-want) <= ProximityEpsilon
+	return math.Abs(got-want) <= proximityEpsilon
 }
 
-// LoadProximityLedger reads corpus/analysis/proximity.json from path.
-func LoadProximityLedger(path string) (*ProximityLedger, error) {
-	var l ProximityLedger
-	if err := readJSON(path, &l); err != nil {
-		return nil, fmt.Errorf("proximity ledger: %w", err)
-	}
-	return &l, nil
+// LoadProximityLedger reads proximity.json from the analysis directory
+// dir.
+func LoadProximityLedger(dir string) (*ProximityLedger, error) {
+	return load[ProximityLedger](dir, proximityFile, "proximity ledger")
 }
 
-// CheckProximityLedger diffs the ledger against got, the flag
+// checkProximityLedger diffs the ledger against got, the flag
 // recomputed from every committed record, keyed by case id. It reports
 // a case flagged or skipped but not listed, a listed case that is no
 // longer either, a listed case whose boundaries have moved, a listed
 // case with no written reason, and an entry naming a case the corpus
 // does not carry. Every disagreement is reported, not just the first,
 // so one gate run names the whole repair.
-func CheckProximityLedger(got map[string]Proximity, l *ProximityLedger) error {
+func checkProximityLedger(got map[string]Proximity, l *ProximityLedger) error {
 	var errs []error
 
 	listed := make(map[string]ProximityEntry, len(l.Entries))

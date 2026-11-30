@@ -239,16 +239,16 @@ func loadLedgers(root string) (ledgers, error) {
 		led ledgers
 		err error
 	)
-	if led.ties, err = analysis.LoadTieLedger(filepath.Join(dir, "ties.json")); err != nil {
+	if led.ties, err = analysis.LoadTieLedger(dir); err != nil {
 		return ledgers{}, err
 	}
-	if led.prox, err = analysis.LoadProximityLedger(filepath.Join(dir, "proximity.json")); err != nil {
+	if led.prox, err = analysis.LoadProximityLedger(dir); err != nil {
 		return ledgers{}, err
 	}
-	if led.adj, err = analysis.LoadAdjudicationLedger(filepath.Join(dir, "adjudications.json")); err != nil {
+	if led.adj, err = analysis.LoadAdjudicationLedger(dir); err != nil {
 		return ledgers{}, err
 	}
-	if led.bugs, err = analysis.LoadOracleBugLedger(filepath.Join(dir, "oracle_bugs.json")); err != nil {
+	if led.bugs, err = analysis.LoadOracleBugLedger(dir); err != nil {
 		return ledgers{}, err
 	}
 	return led, nil
@@ -432,7 +432,7 @@ func gradeCaseVerdict(caseID string, policy casePolicy, wantRec, wantAction stri
 		Suspected:    "TODO",
 		Citation:     "TODO",
 		ReleaseTruth: "TODO",
-		Disposition:  analysis.Pending,
+		Disposition:  analysis.DispositionPending,
 		Reason:       "TODO",
 		Adjudicator:  analysis.AgentAdjudicator,
 		Date:         "TODO",
@@ -677,7 +677,7 @@ func checkPatternTable(caseID, name string, scored matcher.Compat) error {
 // silently absorbing one is exactly what the sentinel rules exist to
 // prevent.
 func CheckCorrectedCompatMatchesTheLedger(root string) error {
-	bugs, err := analysis.LoadOracleBugLedger(filepath.Join(root, "corpus", "analysis", "oracle_bugs.json"))
+	bugs, err := analysis.LoadOracleBugLedger(filepath.Join(root, "corpus", "analysis"))
 	if err != nil {
 		return err
 	}
@@ -701,7 +701,7 @@ func CheckCorrectedCompatMatchesTheLedger(root string) error {
 			errs = append(errs, fmt.Errorf("oracle_bugs.json: no entry %q", chk.hypothesisID))
 			continue
 		}
-		reproducesDefect := e.Disposition != analysis.OracleWrong
+		reproducesDefect := e.Disposition != analysis.DispositionOracleWrong
 		if chk.switchOn != reproducesDefect {
 			errs = append(errs, fmt.Errorf("matcher.CorrectedCompat: %s: switch is %v, but oracle_bugs.json disposition %q implies %v",
 				chk.hypothesisID, chk.switchOn, e.Disposition, reproducesDefect))
@@ -940,17 +940,17 @@ func policyFor(caseID string, ties *analysis.TieLedger, prox *analysis.Proximity
 			continue
 		}
 		switch e.Disposition {
-		case analysis.Pending:
+		case analysis.DispositionPending:
 			p.Compat = widenCompat(p.Compat, e.ID)
-		case analysis.NoCorrectAnswer:
+		case analysis.DispositionNoCorrectAnswer:
 			// No correct answer means no corrected verdict to grade
 			// against, so the defect stays reproduced and the verdict
 			// goes ungraded. The distances are still graded, at the tier
 			// the case's own proximity row set above.
 			p.Compat = widenCompat(p.Compat, e.ID)
 			p.GradeVerdict = false
-		case analysis.OracleWrong:
-			if hasRow && row.Disposition == analysis.OracleWrong {
+		case analysis.DispositionOracleWrong:
+			if hasRow && row.Disposition == analysis.DispositionOracleWrong {
 				p.VerdictFrom = verdictFromAdjudication
 			}
 		}
@@ -958,9 +958,9 @@ func policyFor(caseID string, ties *analysis.TieLedger, prox *analysis.Proximity
 
 	if hasRow {
 		switch row.Disposition {
-		case analysis.NoCorrectAnswer:
+		case analysis.DispositionNoCorrectAnswer:
 			p.GradeVerdict = false
-		case analysis.Pending:
+		case analysis.DispositionPending:
 			p.GradeVerdict = false
 			p.Pending = true
 		}

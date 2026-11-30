@@ -290,7 +290,7 @@ func compareSubject(subject string, ledger, readBack map[string]any) ([]divergen
 // file turns the gate red. It carries only the fields an applied-field
 // row ever needs; disposition and adjudicator are two literals spelled
 // out directly, "pending-adjudication" and "agent", the same
-// strings analysis.Pending and analysis.AgentAdjudicator hold, tied
+// strings analysis.DispositionPending and analysis.AgentAdjudicator hold, tied
 // to them only through testdata/divergence-example.json, which both
 // packages grade against.
 //

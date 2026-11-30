@@ -175,7 +175,7 @@ func TestDefaultGradingLeavesAPendingCaseUngraded(t *testing.T) {
 	led.adj.Entries = append(led.adj.Entries, analysis.AdjudicationEntry{
 		ID:          "adj-" + defaultBranchCase,
 		Subject:     analysis.AdjudicationSubject{CaseID: defaultBranchCase},
-		Disposition: analysis.Pending,
+		Disposition: analysis.DispositionPending,
 	})
 	res, err := gradeCaseDefault(t.Context(), copyCorpusCase(t, defaultBranchCase, nil), led, testTransliterate)
 	if err != nil {

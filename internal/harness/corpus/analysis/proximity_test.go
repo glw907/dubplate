@@ -39,7 +39,7 @@ func TestFlagMeasuresAgainstTheRecordsOwnThresholds(t *testing.T) {
 	tests := []struct {
 		name           string
 		fixture        string
-		wantStatus     string
+		wantStatus     ProximityStatus
 		wantBoundaries []string
 	}{
 		{"clear of every boundary", "records/clear.json", ProximityClear, nil},
@@ -49,7 +49,7 @@ func TestFlagMeasuresAgainstTheRecordsOwnThresholds(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := Flag(loadRecord(t, tt.fixture))
+			got, err := measureProximity(loadRecord(t, tt.fixture))
 			if err != nil {
 				t.Fatalf("Flag: %v", err)
 			}
@@ -68,7 +68,7 @@ func TestFlagMeasuresAgainstTheRecordsOwnThresholds(t *testing.T) {
 // echo has nothing to measure against, and measuring it against zeros
 // would flag every exact match as sitting on a threshold.
 func TestFlagRefusesARecordCarryingNoThresholds(t *testing.T) {
-	_, err := Flag(loadRecord(t, "records/no-thresholds.json"))
+	_, err := measureProximity(loadRecord(t, "records/no-thresholds.json"))
 	if err == nil {
 		t.Fatal("Flag accepted a record with no thresholds")
 	}
@@ -132,15 +132,15 @@ func TestCheckProximityLedger(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := CheckProximityLedger(tt.got, &tt.ledger)
+			err := checkProximityLedger(tt.got, &tt.ledger)
 			if tt.wantHas == "" {
 				if err != nil {
-					t.Fatalf("CheckProximityLedger: %v", err)
+					t.Fatalf("checkProximityLedger: %v", err)
 				}
 				return
 			}
 			if err == nil {
-				t.Fatalf("CheckProximityLedger accepted a ledger that is %s", tt.name)
+				t.Fatalf("checkProximityLedger accepted a ledger that is %s", tt.name)
 			}
 			if !strings.Contains(err.Error(), tt.wantHas) {
 				t.Errorf("error %q does not mention %q", err, tt.wantHas)
@@ -155,7 +155,7 @@ func TestLoadProximityLedgerRejectsAnInventedKey(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"entries":[],"epsilon":1e-6}`), 0o644); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
-	if _, err := LoadProximityLedger(path); err == nil {
+	if _, err := LoadProximityLedger(filepath.Dir(path)); err == nil {
 		t.Fatal("LoadProximityLedger accepted a key nothing parses")
 	}
 }

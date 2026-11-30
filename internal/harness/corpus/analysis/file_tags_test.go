@@ -39,7 +39,7 @@ func fullFileTagLedger() *FileTagLedger {
 		Template:       map[string]any{"length": 0.0, "bitrate": 0},
 	}
 	for _, s := range FileTagSubjects {
-		l.Rows = append(l.Rows, FileTagLedgerRow{
+		l.Rows = append(l.Rows, FileTagRow{
 			CaseID:    s.CaseID,
 			ItemIndex: s.ItemIndex,
 			Values:    map[string]any{"title": "x", "artist": "y"},
@@ -121,11 +121,11 @@ func TestCheckFileTagLedger(t *testing.T) {
 }
 
 // TestLoadFileTagLedgerParsesTheTestdataFixture proves LoadFileTagLedger
-// reads a well-formed, on-disk document covering all twelve named
+// reads a well-formed, on-disk document covering every named
 // subjects and that the loaded ledger then satisfies CheckFileTagLedger
 // against a matching case set, not only the in-code fullFileTagLedger.
 func TestLoadFileTagLedgerParsesTheTestdataFixture(t *testing.T) {
-	l, err := LoadFileTagLedger(filepath.Join("testdata", "file_tags", "good", "file_tags.json"))
+	l, err := LoadFileTagLedger(filepath.Join("testdata", "file_tags", "good"))
 	if err != nil {
 		t.Fatalf("LoadFileTagLedger: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestLoadFileTagLedgerRejectsAnInventedKey(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
-	if _, err := LoadFileTagLedger(path); err == nil {
+	if _, err := LoadFileTagLedger(filepath.Dir(path)); err == nil {
 		t.Fatal("LoadFileTagLedger accepted a key nothing parses")
 	}
 }

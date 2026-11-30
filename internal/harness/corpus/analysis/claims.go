@@ -12,11 +12,11 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 )
 
-// ClaimsFileName is the per-case claims file, a sibling of case.json.
-// The claims deliberately sit outside cassette.Expected: the record
+// claimsFileName is the per-case claims file, a sibling of case.json.
+// The claims deliberately sit outside cassette.Outcome: the record
 // schema is frozen, and a claim is an author's reading of a derived
 // record rather than part of the record itself.
-const ClaimsFileName = "claims.json"
+const claimsFileName = "claims.json"
 
 // Claims is what a case's author asserts about its derived record,
 // written off that record and never invented. It is the check that
@@ -30,7 +30,7 @@ const ClaimsFileName = "claims.json"
 // left empty, it declares the zero-candidate mode: the case's record
 // carries no candidate at all (a zero-track release, dropped by beets'
 // own _add_candidate), so there is no best candidate to name and
-// [CheckClaims] asserts the empty list directly instead of treating
+// [checkClaims] asserts the empty list directly instead of treating
 // zero as a trivially-satisfied lower bound. The remaining optional
 // fields are per family: Assignment, ExtraItemsLen, and ExtraTracksLen
 // for the assignment family, AppliedFields for the per_disc_numbering
@@ -52,14 +52,14 @@ type Claims struct {
 	AppliedFields      map[string]map[string]any `json:"applied_fields,omitempty"`
 }
 
-// LoadClaims reads the claims file in a case directory. A missing file
+// loadClaims reads the claims file in a case directory. A missing file
 // is an error: every committed case carries one. best_album_id is
 // required unless the claims declare [Claims.declaresZeroCandidates],
 // the zero-candidate mode a case whose only candidate was dropped by
 // beets' own _add_candidate has to state instead of naming one.
-func LoadClaims(dir string) (*Claims, error) {
+func loadClaims(dir string) (*Claims, error) {
 	var c Claims
-	if err := readJSON(filepath.Join(dir, ClaimsFileName), &c); err != nil {
+	if err := readJSON(filepath.Join(dir, claimsFileName), &c); err != nil {
 		return nil, fmt.Errorf("claims: %w", err)
 	}
 	if c.BestAlbumID == "" && !c.declaresZeroCandidates() {
@@ -78,12 +78,12 @@ func (c *Claims) declaresZeroCandidates() bool {
 	return c.MinCandidates != nil && *c.MinCandidates == 0 && c.BestAlbumID == ""
 }
 
-// CheckClaims reports every claim exp fails to satisfy. A penalty key
+// checkClaims reports every claim exp fails to satisfy. A penalty key
 // claimed zero must be present in the record at 0.0 rather than absent:
 // beets adds a key at 0.0 and still counts it in the normalizer's
 // denominator, so "added at zero" and "never added" are different facts
 // about a case.
-func CheckClaims(exp *cassette.Outcome, c *Claims) error {
+func checkClaims(exp *cassette.Outcome, c *Claims) error {
 	var errs []error
 	errs = append(errs, checkRecommendation(exp, c)...)
 

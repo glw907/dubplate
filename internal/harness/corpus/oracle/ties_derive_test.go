@@ -78,7 +78,7 @@ func TestTieLedgerMatchesTheCorpus(t *testing.T) {
 		return
 	}
 
-	committed, err := analysis.LoadTieLedger(path)
+	committed, err := analysis.LoadTieLedger(filepath.Dir(path))
 	if err != nil {
 		t.Fatalf("load committed ledger: %v", err)
 	}
@@ -134,8 +134,8 @@ func TestDeriveTiesSkipsARecordWithNoCandidate(t *testing.T) {
 // ledger and a re-measurement has nothing to say about them.
 func writeTieLedger(t *testing.T, path string, entries []analysis.TieEntry) {
 	t.Helper()
-	if prior, err := analysis.LoadTieLedger(path); err == nil {
-		entries = analysis.MergeTieDispositions(entries, prior)
+	if prior, err := analysis.LoadTieLedger(filepath.Dir(path)); err == nil {
+		analysis.MergeTieDispositions(entries, prior)
 	}
 
 	data, err := json.MarshalIndent(analysis.TieLedger{Entries: entries}, "", "  ")

@@ -7,26 +7,33 @@ import (
 	"strings"
 )
 
-// Adjudication dispositions. Pending is legal at every gate this
-// package runs (bash scripts/check.sh); the launch gate, a different
-// gate at a different time, refuses it. OracleWrong carries the
-// adjudicated correct verdict in CorrectedVerdict. OracleCorrect means
-// the crafted case failed to reproduce the suspected defect.
-// NoCorrectAnswer means the input material has no correct MusicBrainz
-// entry at all.
+// Disposition is an owner's ruling on an adjudication or oracle-bug row.
+type Disposition string
+
+// The dispositions. Pending is legal at every gate this package runs;
+// the launch gate refuses it. OracleWrong carries the adjudicated
+// correct verdict in CorrectedVerdict. OracleCorrect means the crafted
+// case failed to reproduce the suspected defect. NoCorrectAnswer means
+// the input material has no correct MusicBrainz entry at all.
 const (
-	Pending         = "pending-adjudication"
-	OracleWrong     = "oracle-wrong"
-	OracleCorrect   = "oracle-correct"
-	NoCorrectAnswer = "no-correct-answer"
+	DispositionPending         Disposition = "pending-adjudication"
+	DispositionOracleWrong     Disposition = "oracle-wrong"
+	DispositionOracleCorrect   Disposition = "oracle-correct"
+	DispositionNoCorrectAnswer Disposition = "no-correct-answer"
 )
 
-// AgentAdjudicator is the reserved, non-human adjudicator value an
-// agent-authored row must carry. disposition is owner-only (only
-// the owner sets it to anything but Pending); a row's adjudicator being
-// this literal sentinel is how the checker tells an agent-authored row
-// from a human-ruled one, since Go has no other way to recognize "a
-// human name."
+func (d Disposition) valid() bool {
+	switch d {
+	case DispositionPending, DispositionOracleWrong, DispositionOracleCorrect, DispositionNoCorrectAnswer:
+		return true
+	}
+	return false
+}
+
+// AgentAdjudicator is the adjudicator value an agent-authored row must
+// carry. Only a human may set a disposition other than
+// [DispositionPending], and this literal is how a checker tells an
+// agent's row from a human's.
 const AgentAdjudicator = "agent"
 
 // AdjudicationSubject is the join key a row's evidence is read against:
@@ -38,41 +45,31 @@ type AdjudicationSubject struct {
 
 // AdjudicationEntry is one divergence row: a corpus case whose derived
 // verdict is suspected wrong against release truth. The oracle's own
-// record (recommendation, action, distance, the best candidate's
-// penalty breakdown) is never re-transcribed here; Subject is the
-// reference back to it.
+// record is never re-transcribed here; Subject is the reference back to
+// it.
 type AdjudicationEntry struct {
 	ID               string              `json:"id"`
 	Subject          AdjudicationSubject `json:"subject"`
 	Suspected        string              `json:"suspected"`     // what is wrong and why, in prose
-	Citation         string              `json:"citation"`      // an issue number, or a finding id such as U1/ft-pattern
+	Citation         string              `json:"citation"`      // an issue number or a finding id
 	ReleaseTruth     string              `json:"release_truth"` // the correct verdict, or a statement that none exists
-	Disposition      string              `json:"disposition"`
-	CorrectedVerdict string              `json:"corrected_verdict,omitempty"` // required when Disposition is OracleWrong
+	Disposition      Disposition         `json:"disposition"`
+	CorrectedVerdict string              `json:"corrected_verdict,omitempty"` // required when Disposition is DispositionOracleWrong
 	Reason           string              `json:"reason"`
 	Adjudicator      string              `json:"adjudicator"`
 	Date             string              `json:"date"`
 
-	// DefectFree is the distance a case scores once the named defect is
-	// removed, derived through pinned beets with one SD_PATTERNS
-	// substitution and nothing else. It is derived data beside the
-	// owner's own corrected_verdict prose, never a disposition and
-	// never a verdict about who is right: it is the expectation an
-	// oracle-wrong case is graded against once its hypothesis's compat
-	// switch defaults off. A pointer because absence is
-	// meaningful and omitempty does not omit a struct value.
+	// DefectFree is the distance the case scores once the named defect
+	// is removed, derived through pinned beets with one SD_PATTERNS
+	// substitution. It is the expectation an oracle-wrong case is graded
+	// against once its hypothesis's compat switch defaults off. It is a
+	// pointer because omitempty does not omit a struct value.
 	DefectFree *DefectFree `json:"defect_free,omitempty"`
 
-	// AppliedField is a writer-conformance divergence that the tag
-	// writer's conformance test stages, never hand-authored. Its route
-	// is staged by that test (a go test
-	// under internal/engine/tagio, which may not import this package
-	// and so builds the same shape over a local struct), copied by
-	// hand into corpus/analysis/adjudications.json, then
-	// adjudicated by the owner like any other row, and it blocks the
-	// launch gate for as long as its disposition stays Pending. A
-	// pointer for the same reason DefectFree is one: omitempty does
-	// not omit a struct value, and absence is meaningful.
+	// AppliedField is a writer-conformance divergence. The tag writer's
+	// conformance test under internal/engine/tagio stages it, it is
+	// copied by hand into this ledger, and it blocks the launch gate
+	// while its disposition stays pending.
 	AppliedField *AppliedField `json:"applied_field,omitempty"`
 }
 
@@ -85,16 +82,11 @@ type DefectFree struct {
 	PatternTable   string  `json:"pattern_table"`
 }
 
-// AppliedField is the writer-conformance divergence block: one item's
-// one field, disagreeing between corpus/analysis/file_tags.json's
-// ledger row and tagio's own write-then-read-back projection at the
-// named commit. LedgerValue and ReadBackValue are already rendered
-// text, in the same shape the conformance instrument's own failure
-// message renders a disagreement (a JSON literal such as `"Rumours"`,
-// `null` or `[]`, or the absent sentinel), never re-decoded to a Go
-// value here: this package has no reason to compare them again, since
-// CheckAdjudications only proves the row is well-formed. See
-// [AdjudicationEntry.AppliedField].
+// AppliedField is one item's one field, disagreeing between the
+// file-tags ledger row and tagio's write-then-read-back projection at
+// Commit. LedgerValue and ReadBackValue are rendered text (a JSON
+// literal or the absent sentinel), never decoded: this package only
+// proves the row is well-formed. See [AdjudicationEntry.AppliedField].
 type AppliedField struct {
 	ItemIndex     int    `json:"item_index"`
 	Field         string `json:"field"`
@@ -104,40 +96,24 @@ type AppliedField struct {
 }
 
 // StringHeuristicHypotheses names the oracle-bug hypotheses whose
-// defect is a defect OF SD_PATTERNS, and therefore the only ones whose
-// corrected expectation a pattern-table swap can express. Of
-// corpus/analysis/oracle_bugs.json's three hypotheses not ruled
-// oracle-correct, the other two are excluded on purpose:
-// bug-nonlatin-alias-selection (oracle-wrong) is a translation defect
-// with no SD_PATTERNS counterfactual, and
-// bug-assignment-rejection-gap (no-correct-answer, as the owner
-// decided on 2026-09-07: pinned beets has no per-pair rejection mechanism
-// at all, so no correct answer exists for the oracle to have produced) is the
-// class with no beets counterfactual at all, so its
-// six adv-assign-* probe cases owe no block.
+// defect lies in SD_PATTERNS, the only ones a pattern-table swap can
+// correct.
 var StringHeuristicHypotheses = []string{"bug-remix-parenthetical"}
 
-// LegalPatternTables is the legal values [DefectFree.PatternTable]
-// carries: the bracket-discount-free table for
-// bug-remix-parenthetical's four adv-remix-* rows. A hand-edit to any
-// other string fails loudly rather than becoming an unreproducible
-// figure. It is exported so internal/harness/corpus/conform checks these very
-// names against the matcher tables they stand for, which this package
-// must not import.
+// LegalPatternTables is the set of values [DefectFree.PatternTable] may
+// carry. The conform package checks each name against the matcher table
+// it stands for, which this package must not import.
 var LegalPatternTables = []string{"SDPatternsNoBracketDiscount"}
 
-// AdjudicationLedger is corpus/analysis/adjudications.json: the general
-// divergence log. Unlike ties.json and proximity.json it is not a
-// coverage ledger over every corpus case; it is an exception log,
-// carrying a row only for a case an author or a batch task suspects the
+// AdjudicationLedger is corpus/analysis/adjudications.json, an
+// exception log: it carries a row only for a case someone suspects the
 // oracle got wrong.
 type AdjudicationLedger struct {
 	Entries []AdjudicationEntry `json:"entries"`
 }
 
 // ByCase indexes the ledger's rows by case id. A row with no case id is
-// left out. The conform package's checkers read it alongside this
-// package's own.
+// left out.
 func (l *AdjudicationLedger) ByCase() map[string]AdjudicationEntry {
 	rows := make(map[string]AdjudicationEntry, len(l.Entries))
 	for _, e := range l.Entries {
@@ -148,25 +124,16 @@ func (l *AdjudicationLedger) ByCase() map[string]AdjudicationEntry {
 	return rows
 }
 
-// LoadAdjudicationLedger reads corpus/analysis/adjudications.json from path.
-func LoadAdjudicationLedger(path string) (*AdjudicationLedger, error) {
-	var l AdjudicationLedger
-	if err := readJSON(path, &l); err != nil {
-		return nil, fmt.Errorf("adjudications: %w", err)
-	}
-	return &l, nil
+// LoadAdjudicationLedger reads adjudications.json from the analysis
+// directory dir.
+func LoadAdjudicationLedger(dir string) (*AdjudicationLedger, error) {
+	return load[AdjudicationLedger](dir, adjudicationsFile, "adjudications")
 }
 
-// CheckAdjudications proves every row is internally consistent and
-// resolves to a committed corpus case: a missing or unrecognized
-// disposition, a row with no written suspicion or no written release
-// truth, and a non-pending disposition set by an agent adjudicator are
-// all reported, not just the first.
-func CheckAdjudications(caseIDs []string, l *AdjudicationLedger) error {
-	known := make(map[string]bool, len(caseIDs))
-	for _, id := range caseIDs {
-		known[id] = true
-	}
+// checkAdjudicationLedger proves every row is internally consistent and
+// resolves to a committed corpus case.
+func checkAdjudicationLedger(caseIDs []string, l *AdjudicationLedger) error {
+	known := caseSet(caseIDs)
 
 	var errs []error
 	seen := make(map[string]bool, len(l.Entries))
@@ -184,83 +151,86 @@ func CheckAdjudications(caseIDs []string, l *AdjudicationLedger) error {
 
 func checkAdjudicationEntry(known map[string]bool, e AdjudicationEntry) []error {
 	var errs []error
+	prefix := "adjudications: " + e.ID
 
 	switch {
 	case e.Subject.CaseID == "":
-		errs = append(errs, fmt.Errorf("adjudications: %s: subject: case_id missing", e.ID))
+		errs = append(errs, fmt.Errorf("%s: subject: case_id missing", prefix))
 	case !known[e.Subject.CaseID]:
-		errs = append(errs, fmt.Errorf("adjudications: %s: subject case_id %q: no such committed case", e.ID, e.Subject.CaseID))
+		errs = append(errs, fmt.Errorf("%s: subject case_id %q: no such committed case", prefix, e.Subject.CaseID))
 	}
 
-	if e.Suspected == "" {
-		errs = append(errs, fmt.Errorf("adjudications: %s: suspected: missing", e.ID))
-	}
-	if e.ReleaseTruth == "" {
-		errs = append(errs, fmt.Errorf("adjudications: %s: release_truth: missing", e.ID))
-	}
-	if e.Reason == "" {
-		errs = append(errs, fmt.Errorf("adjudications: %s: reason: missing", e.ID))
-	}
-	if e.Adjudicator == "" {
-		errs = append(errs, fmt.Errorf("adjudications: %s: adjudicator: missing", e.ID))
-	}
-	if e.Date == "" {
-		errs = append(errs, fmt.Errorf("adjudications: %s: date: missing", e.ID))
+	for _, f := range []struct{ name, value string }{
+		{"suspected", e.Suspected},
+		{"release_truth", e.ReleaseTruth},
+		{"reason", e.Reason},
+		{"adjudicator", e.Adjudicator},
+		{"date", e.Date},
+	} {
+		if f.value == "" {
+			errs = append(errs, fmt.Errorf("%s: %s: missing", prefix, f.name))
+		}
 	}
 
-	switch e.Disposition {
-	case Pending, OracleWrong, OracleCorrect, NoCorrectAnswer:
-	default:
-		errs = append(errs, fmt.Errorf("adjudications: %s: disposition: missing or unrecognized (%q)", e.ID, e.Disposition))
+	ruling := checkRuling(prefix, e.Disposition, e.Adjudicator)
+	errs = append(errs, ruling...)
+	if !e.Disposition.valid() {
 		return errs
 	}
-	if e.Disposition != Pending && e.Adjudicator == AgentAdjudicator {
-		errs = append(errs, fmt.Errorf("adjudications: %s: disposition %q set by adjudicator %q, but only a human name may set anything but %q", e.ID, e.Disposition, e.Adjudicator, Pending))
-	}
-	if e.Disposition == OracleWrong && e.CorrectedVerdict == "" {
-		errs = append(errs, fmt.Errorf("adjudications: %s: disposition %q needs a corrected_verdict", e.ID, OracleWrong))
+	if e.Disposition == DispositionOracleWrong && e.CorrectedVerdict == "" {
+		errs = append(errs, fmt.Errorf("%s: disposition %q needs a corrected_verdict", prefix, DispositionOracleWrong))
 	}
 
-	if e.AppliedField != nil {
-		if e.AppliedField.Field == "" {
-			errs = append(errs, fmt.Errorf("adjudications: %s: applied_field: field: missing", e.ID))
+	if a := e.AppliedField; a != nil {
+		if a.Field == "" {
+			errs = append(errs, fmt.Errorf("%s: applied_field: field: missing", prefix))
 		}
-		if e.AppliedField.Commit == "" {
-			errs = append(errs, fmt.Errorf("adjudications: %s: applied_field: commit: missing", e.ID))
+		if a.Commit == "" {
+			errs = append(errs, fmt.Errorf("%s: applied_field: commit: missing", prefix))
 		}
 	}
 
-	if e.DefectFree != nil {
-		if e.Disposition != OracleWrong {
-			errs = append(errs, fmt.Errorf("adjudications: %s: defect_free block on a row whose disposition is %q, not %q", e.ID, e.Disposition, OracleWrong))
+	if d := e.DefectFree; d != nil {
+		if e.Disposition != DispositionOracleWrong {
+			errs = append(errs, fmt.Errorf("%s: defect_free block on a row whose disposition is %q, not %q", prefix, e.Disposition, DispositionOracleWrong))
 		}
-		if e.DefectFree.Recommendation == "" {
-			errs = append(errs, fmt.Errorf("adjudications: %s: defect_free: recommendation: missing", e.ID))
+		if d.Recommendation == "" {
+			errs = append(errs, fmt.Errorf("%s: defect_free: recommendation: missing", prefix))
 		}
-		if e.DefectFree.Action == "" {
-			errs = append(errs, fmt.Errorf("adjudications: %s: defect_free: action: missing", e.ID))
+		if d.Action == "" {
+			errs = append(errs, fmt.Errorf("%s: defect_free: action: missing", prefix))
 		}
-		if e.DefectFree.PatternTable == "" {
-			errs = append(errs, fmt.Errorf("adjudications: %s: defect_free: pattern_table: missing", e.ID))
+		if d.PatternTable == "" {
+			errs = append(errs, fmt.Errorf("%s: defect_free: pattern_table: missing", prefix))
 		}
-		if e.DefectFree.Distance < 0 || e.DefectFree.Distance > 1 {
-			errs = append(errs, fmt.Errorf("adjudications: %s: defect_free: distance %v outside [0, 1]", e.ID, e.DefectFree.Distance))
+		if d.Distance < 0 || d.Distance > 1 {
+			errs = append(errs, fmt.Errorf("%s: defect_free: distance %v outside [0, 1]", prefix, d.Distance))
 		}
 	}
 	return errs
 }
 
-// CheckDefectFree proves the cross-ledger rule the per-row checker
-// cannot see: every probe case of a [StringHeuristicHypotheses]
-// hypothesis at [OracleWrong] resolves to an adjudication row carrying
-// a defect_free block, and every block's recommendation and action
-// appear verbatim in its row's corrected_verdict. It also forbids the
-// converse: a defect_free block on any row whose case is not a probe
-// of one of those hypotheses (fold, m12), which is what stops a
-// fabricated block on an unrelated oracle-wrong row (the six
-// adv-assign-* rows, say) from passing every check. It reports every
-// failure rather than the first.
-func CheckDefectFree(bugs *OracleBugLedger, adj *AdjudicationLedger) error {
+// checkRuling holds the rule the adjudication and oracle-bug ledgers
+// share: a disposition must be one of the four, and only a human
+// adjudicator may set one other than pending.
+func checkRuling(prefix string, d Disposition, adjudicator string) []error {
+	if !d.valid() {
+		return []error{fmt.Errorf("%s: disposition: missing or unrecognized (%q)", prefix, d)}
+	}
+	if d != DispositionPending && adjudicator == AgentAdjudicator {
+		return []error{fmt.Errorf("%s: disposition %q set by adjudicator %q, but only a human name may set anything but %q", prefix, d, adjudicator, DispositionPending)}
+	}
+	return nil
+}
+
+// checkDefectFree proves the rule across the two ledgers that the
+// per-row checker cannot see. Every probe case of a
+// [StringHeuristicHypotheses] hypothesis ruled oracle-wrong resolves to
+// an adjudication row carrying a defect_free block, and the block's
+// recommendation and action appear verbatim in the row's
+// corrected_verdict. A defect_free block on any other row is refused,
+// so a fabricated block on an unrelated oracle-wrong row cannot pass.
+func checkDefectFree(bugs *OracleBugLedger, adj *AdjudicationLedger) error {
 	byID := make(map[string]OracleBugEntry, len(bugs.Entries))
 	for _, e := range bugs.Entries {
 		byID[e.ID] = e
@@ -276,7 +246,7 @@ func CheckDefectFree(bugs *OracleBugLedger, adj *AdjudicationLedger) error {
 			errs = append(errs, fmt.Errorf("defect_free: hypothesis %q: no such oracle bug entry", hyp))
 			continue
 		}
-		if entry.Disposition != OracleWrong {
+		if entry.Disposition != DispositionOracleWrong {
 			continue
 		}
 		for _, caseID := range entry.ProbeCaseIDs {

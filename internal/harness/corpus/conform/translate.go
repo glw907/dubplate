@@ -80,7 +80,7 @@ func checkNullable[T comparable](caseID, mbid, field string, want *T, got T, pol
 // reports every disagreement rather than the first. caseID and mbid
 // name the row in every message so a failure identifies the release
 // without a second lookup.
-func CheckTranslatedAlbum(caseID, mbid string, want analysis.LedgerAlbumInfo, got *matcher.AlbumInfo) error {
+func CheckTranslatedAlbum(caseID, mbid string, want analysis.BeetsAlbumInfo, got *matcher.AlbumInfo) error {
 	var errs []error
 	add := func(err error) {
 		if err != nil {
@@ -117,7 +117,7 @@ func CheckTranslatedAlbum(caseID, mbid string, want analysis.LedgerAlbumInfo, go
 
 // checkTranslatedTrack compares one track element by element,
 // prefixing every disagreement with its index in the track list.
-func checkTranslatedTrack(caseID, mbid string, i int, want analysis.LedgerTrackInfo, got matcher.TrackInfo) error {
+func checkTranslatedTrack(caseID, mbid string, i int, want analysis.BeetsTrackInfo, got matcher.TrackInfo) error {
 	var errs []error
 	add := func(err error) {
 		if err != nil {

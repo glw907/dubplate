@@ -10,31 +10,23 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 )
 
-// FileTagLedgerRowFloor is the row count corpus/analysis/file_tags.json
-// must not fall below. The ledger is generated over a fixed set of
-// twelve named subjects, so a shrink here means the derivation quietly
-// dropped a subject rather than an edit anyone would notice in review.
-const FileTagLedgerRowFloor = 12
+// fileTagRowFloor is the row count corpus/analysis/file_tags.json
+// must not fall below. Every subject already needs a row, so the floor
+// pins the length of FileTagSubjects: a deleted subject fails here.
+const fileTagRowFloor = 12
 
 // FileTagSubject names one case, and the item within it, the file-tags
-// ledger derives a row for. All twelve named subjects here use item
-// index 0, the case's first item; the type carries the index anyway so
+// ledger derives a row for. Every subject here uses item index 0, the case's first item; the type carries the index anyway so
 // a future subject naming a later item is not a schema change.
 type FileTagSubject struct {
 	CaseID    string
 	ItemIndex int
 }
 
-// FileTagSubjects is the fixed twelve-subject set
-// corpus/analysis/file_tags.json is derived over: five smoke/structural
-// cases plus seven real-catalog cases. The
-// twelfth entry, `real-decoy-mozart-requiem`, replaces the dossier's
-// original `real-decoy-beethoven-symphony-5`: that id never resolved to
-// a committed case (the decoy never surfaced in
-// beets' own 5-result search window and the axis's reserve was already
-// spent, corpus/README.md's "The two-release sub-axis finding"
-// section), so it can never be a file-tags subject. The replacement is
-// recorded in corpus/README.md's file-tags section.
+// FileTagSubjects is the fixed subject set
+// corpus/analysis/file_tags.json is derived over: smoke and structural
+// cases plus real-catalog cases. corpus/README.md's file-tags section
+// records why each was chosen.
 var FileTagSubjects = []FileTagSubject{
 	{CaseID: "clean-match"},
 	{CaseID: "media-uneven-split"},
@@ -61,41 +53,37 @@ var FileTagSubjects = []FileTagSubject{
 // subject. The checks in this file never run a Go writer: they
 // are schema, coverage, and key-membership only.
 type FileTagLedger struct {
-	ShimVersion    string             `json:"shim_version"`
-	BeetsVersion   string             `json:"beets_version"`
-	WritableFields []string           `json:"writable_fields"`
-	ReadonlyFields []string           `json:"readonly_fields"`
-	Template       map[string]any     `json:"template"`
-	Rows           []FileTagLedgerRow `json:"rows"`
+	ShimVersion    string         `json:"shim_version"`
+	BeetsVersion   string         `json:"beets_version"`
+	WritableFields []string       `json:"writable_fields"`
+	ReadonlyFields []string       `json:"readonly_fields"`
+	Template       map[string]any `json:"template"`
+	Rows           []FileTagRow   `json:"rows"`
 }
 
-// FileTagLedgerRow is one subject's write/read-back result. Values
+// FileTagRow is one subject's write/read-back result. Values
 // holds only the writable set; the read-only remainder every read-back
 // reports lives once, in the ledger's own shared Template block.
-type FileTagLedgerRow struct {
+type FileTagRow struct {
 	CaseID    string         `json:"case_id"`
 	ItemIndex int            `json:"item_index"`
 	Values    map[string]any `json:"values"`
 }
 
-// LoadFileTagLedger reads corpus/analysis/file_tags.json from path.
-func LoadFileTagLedger(path string) (*FileTagLedger, error) {
-	var l FileTagLedger
-	if err := readJSON(path, &l); err != nil {
-		return nil, fmt.Errorf("file tag ledger: %w", err)
-	}
-	return &l, nil
+// LoadFileTagLedger reads file_tags.json from the analysis directory
+// dir.
+func LoadFileTagLedger(dir string) (*FileTagLedger, error) {
+	return load[FileTagLedger](dir, fileTagsFile, "file tag ledger")
 }
 
 // CheckFileTagLedger validates the ledger's schema, that every row
-// resolves into a committed corpus case's own Expected.AppliedFields,
-// that every row's value keys sit inside the ledger's own writable-set
-// header (never a second, hand-maintained copy of that list) and never
-// carry a read-only key, that the row set is exactly the twelve named
-// FileTagSubjects, and the row-count floor. cases is every committed
-// corpus case, keyed by id, so a row naming an id outside the twelve
-// subjects is still recognized as a real (but wrong) corpus case rather
-// than reported as unresolvable.
+// resolves into a committed corpus case's Expected.AppliedFields, that
+// every row's value keys sit inside the ledger's writable-set header
+// (never a second, hand-maintained copy of that list) and never carry a
+// read-only key, that the row set is exactly FileTagSubjects, and the
+// row-count floor. cases is every committed corpus case, keyed by id,
+// so a row naming an id outside the subjects is still recognized as a
+// real (but wrong) corpus case rather than reported as unresolvable.
 func CheckFileTagLedger(cases map[string]*cassette.Case, l *FileTagLedger) error {
 	var errs []error
 
@@ -111,8 +99,8 @@ func CheckFileTagLedger(cases map[string]*cassette.Case, l *FileTagLedger) error
 	if len(l.ReadonlyFields) == 0 {
 		errs = append(errs, errors.New("file tag ledger: readonly_fields: missing"))
 	}
-	if len(l.Rows) < FileTagLedgerRowFloor {
-		errs = append(errs, fmt.Errorf("file tag ledger: %d rows, want at least %d", len(l.Rows), FileTagLedgerRowFloor))
+	if len(l.Rows) < fileTagRowFloor {
+		errs = append(errs, fmt.Errorf("file tag ledger: %d rows, want at least %d", len(l.Rows), fileTagRowFloor))
 	}
 
 	writable := make(map[string]bool, len(l.WritableFields))
@@ -141,7 +129,7 @@ func CheckFileTagLedger(cases map[string]*cassette.Case, l *FileTagLedger) error
 		}
 		gotSubjects[row.CaseID] = true
 		if !wantSubjects[row.CaseID] {
-			errs = append(errs, fmt.Errorf("file tag ledger: %s: not one of the twelve named file-tags subjects", row.CaseID))
+			errs = append(errs, fmt.Errorf("file tag ledger: %s: not one of the %d named file-tags subjects", row.CaseID, len(FileTagSubjects)))
 		}
 		if c.Expected == nil {
 			errs = append(errs, fmt.Errorf("file tag ledger: %s: case carries no expected record to resolve against", row.CaseID))

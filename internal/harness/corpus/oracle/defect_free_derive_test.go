@@ -32,11 +32,11 @@ var hypothesisPatternTable = map[string]string{
 // baseline half, and the named table asks for the defect-free figure.
 func defectFreeSubjects(t *testing.T, root string, pattern func(hypothesis string) string) []DefectFreeSubject {
 	t.Helper()
-	bugs, err := analysis.LoadOracleBugLedger(filepath.Join(root, "corpus", "analysis", "oracle_bugs.json"))
+	bugs, err := analysis.LoadOracleBugLedger(filepath.Join(root, "corpus", "analysis"))
 	if err != nil {
 		t.Fatalf("LoadOracleBugLedger:%v", err)
 	}
-	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
+	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis"))
 	if err != nil {
 		t.Fatalf("LoadAdjudicationLedger:%v", err)
 	}
@@ -158,7 +158,7 @@ func TestDefectFreeMatchesTheFirstPopulation(t *testing.T) {
 		t.Fatalf("derived %d defect-free rows, want 4", len(rows))
 	}
 
-	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
+	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis"))
 	if err != nil {
 		t.Fatalf("LoadAdjudicationLedger:%v", err)
 	}
@@ -242,7 +242,7 @@ func TestDefectFreeReDeriveCatchesAPerturbation(t *testing.T) {
 	}
 	fresh := rows[0]
 
-	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
+	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis"))
 	if err != nil {
 		t.Fatalf("LoadAdjudicationLedger:%v", err)
 	}
@@ -290,7 +290,7 @@ func TestDefectFreeReDeriveCatchesTheMonkeypatchRemoved(t *testing.T) {
 		t.Fatalf("derived %d rows, want 4", len(rows))
 	}
 
-	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
+	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis"))
 	if err != nil {
 		t.Fatalf("LoadAdjudicationLedger:%v", err)
 	}
