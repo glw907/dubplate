@@ -99,9 +99,9 @@ func TestRunFetchXSD(t *testing.T) {
 			client, requests := xsdClient(t, tt.status, tt.body)
 
 			var stderr bytes.Buffer
-			err := runFetchXSD(context.Background(), client, &stderr)
+			err := runFetch(context.Background(), xsdFile, client, &stderr)
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("runFetchXSD err = %v, wantErr %v", err, tt.wantErr)
+				t.Fatalf("runFetch err = %v, wantErr %v", err, tt.wantErr)
 			}
 			if *requests != tt.wantRequests {
 				t.Errorf("requests = %d, want %d", *requests, tt.wantRequests)

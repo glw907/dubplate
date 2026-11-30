@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/glw907/dubplate/internal/harness/cassette"
-	"github.com/glw907/dubplate/internal/harness/stub"
+	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
+	"github.com/glw907/dubplate/internal/harness/corpus/stub"
 )
 
 // fakeFetch resolves a pathQuery to a canned response or an error,
@@ -330,13 +330,13 @@ func hasRequest(reqs []cassette.Request, pathQuery string) bool {
 	return false
 }
 
-func writeMissFileFixture(t *testing.T, dir string, misses []stub.Miss) {
+func writeMissFileFixture(t *testing.T, dir string, misses []cassette.Miss) {
 	t.Helper()
 	data, err := json.Marshal(misses)
 	if err != nil {
 		t.Fatalf("marshal misses fixture: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, missFileName), data, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "misses.json"), data, 0o644); err != nil {
 		t.Fatalf("write misses fixture: %v", err)
 	}
 }
@@ -344,7 +344,7 @@ func writeMissFileFixture(t *testing.T, dir string, misses []stub.Miss) {
 func TestRunCaptureMissesAppendsRequestsAndConsumesMissFile(t *testing.T) {
 	dir := t.TempDir()
 	seedValidCase(t, dir)
-	misses := []stub.Miss{
+	misses := []cassette.Miss{
 		{Method: http.MethodGet, PathQuery: "/ws/2/release/first-miss?fmt=json"},
 		{Method: http.MethodGet, PathQuery: "/ws/2/release/second-miss?fmt=json"},
 	}
@@ -384,7 +384,7 @@ func TestRunCaptureMissesAppendsRequestsAndConsumesMissFile(t *testing.T) {
 		}
 	}
 
-	if _, err := os.Stat(filepath.Join(dir, missFileName)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "misses.json")); !os.IsNotExist(err) {
 		t.Errorf("misses.json still present after a successful capture: %v", err)
 	}
 }
@@ -411,7 +411,7 @@ func TestRunCaptureMissesNoOpWithoutMissFile(t *testing.T) {
 func TestRunCaptureMissesLeavesCaseUnchangedOnFetchError(t *testing.T) {
 	dir := t.TempDir()
 	seedValidCase(t, dir)
-	writeMissFileFixture(t, dir, []stub.Miss{{Method: http.MethodGet, PathQuery: "/ws/2/release/broken?fmt=json"}})
+	writeMissFileFixture(t, dir, []cassette.Miss{{Method: http.MethodGet, PathQuery: "/ws/2/release/broken?fmt=json"}})
 
 	f := &fakeFetch{err: errors.New("timeout")}
 	withFetch(t, f)
@@ -427,7 +427,7 @@ func TestRunCaptureMissesLeavesCaseUnchangedOnFetchError(t *testing.T) {
 	if len(c.Requests) != 1 {
 		t.Errorf("Requests = %d, want 1 (unchanged after a failed capture)", len(c.Requests))
 	}
-	if _, err := os.Stat(filepath.Join(dir, missFileName)); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "misses.json")); err != nil {
 		t.Errorf("misses.json missing after a failed capture, want it left in place: %v", err)
 	}
 }
@@ -571,7 +571,7 @@ func TestWrittenCaseRoundTripsThroughLoadCaseAndStub(t *testing.T) {
 	// needs percent-encoding.
 	luceneQuery := `/ws/2/release?fmt=json&query=artist%3A%22Sigur%5C+R%C3%B3s%22`
 	luceneBody := []byte(`{"releases":[]}`)
-	respName, err := writeResponse(dir, 3, luceneBody)
+	respName, err := cassette.WriteResponse(dir, 3, luceneBody)
 	if err != nil {
 		t.Fatalf("writeResponse (lucene): %v", err)
 	}
@@ -579,7 +579,7 @@ func TestWrittenCaseRoundTripsThroughLoadCaseAndStub(t *testing.T) {
 
 	encodedPathQuery := "/ws/2/release/a%2Bb?fmt=json"
 	encodedPathBody := []byte(`{"id":"a+b"}`)
-	respName, err = writeResponse(dir, 4, encodedPathBody)
+	respName, err = cassette.WriteResponse(dir, 4, encodedPathBody)
 	if err != nil {
 		t.Fatalf("writeResponse (encoded path): %v", err)
 	}

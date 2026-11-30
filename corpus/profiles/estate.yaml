@@ -5,7 +5,7 @@
 # do not add a key here without adding it there too.
 #
 # directory and library are box paths, not corpus data: the
-# placeholders below are substituted by internal/harness/oracle at
+# placeholders below are substituted by internal/harness/corpus/oracle at
 # derivation time, pointed at a per-run scratch directory.
 # musicbrainz: is not written here at all; the adapter appends it at
 # derivation time, pointed at the running replay stub instead of the

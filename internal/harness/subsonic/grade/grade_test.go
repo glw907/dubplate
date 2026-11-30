@@ -291,6 +291,27 @@ func TestGradeLocatesAnXMLViolationByItsTreePath(t *testing.T) {
 	}
 }
 
+// TestGradeJSONRootViolationAtTheEnvelope pins where a JSON violation of
+// the whole document lands: jsonrule gives it no path, and the finding
+// keeps the envelope's.
+func TestGradeJSONRootViolationAtTheEnvelope(t *testing.T) {
+	g, err := New(emptyLedger(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := session.Response{Source: "left", Status: 200, ContentType: "application/json", Body: []byte(`<subsonic-response/>`)}
+	s := &session.Session{Requests: []session.Request{{
+		Endpoint: "getAlbum", Format: opensubsonic.JSON, Responses: []session.Response{resp},
+	}}}
+	found, _, err := g.contractTier(context.Background(), s, [2]string{"left", "right"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 1 || found[0].Path != "subsonic-response" {
+		t.Fatalf("findings %+v, want one at subsonic-response", found)
+	}
+}
+
 // TestGradeXMLContractStates covers the states an XML answer can meet in
 // the contract tier. The sessions are built in memory, since the session
 // format refuses a body with no readable envelope.

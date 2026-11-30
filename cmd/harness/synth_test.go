@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/glw907/dubplate/internal/harness/cassette"
+	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 )
 
 // writeSpecFile writes spec (a JSON object) to a scratch file and

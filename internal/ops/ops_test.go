@@ -2,13 +2,7 @@ package ops
 
 import (
 	"encoding/json"
-	"go/parser"
-	"go/token"
-	"path/filepath"
 	"reflect"
-	"slices"
-	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/glw907/dubplate/internal/id"
@@ -110,47 +104,5 @@ func TestAddMemberRequest_HasNoAdminField(t *testing.T) {
 	want := AddMemberRequest{Address: "ann@example.com", DisplayName: "Ann", Username: "ann"}
 	if got != want {
 		t.Fatalf("got %#v, want %#v", got, want)
-	}
-}
-
-// allowedInternalImports are the internal imports internal/ops may
-// carry: identity for the acting [identity.Actor], reject for the
-// reasons the submission operations carry on the wire, and id for the
-// type every wire id carries.
-var allowedInternalImports = []string{
-	"github.com/glw907/dubplate/internal/id",
-	"github.com/glw907/dubplate/internal/identity",
-	"github.com/glw907/dubplate/internal/reject",
-}
-
-// TestImportsOnlyStdlibAndLeafPackages parses every .go file this package
-// declares and fails if any import path's first segment carries a
-// dot, the shape every non-standard-library module path takes
-// (domain-qualified) and no standard-library path ever does, unless
-// the import is exactly one of [allowedInternalImports].
-func TestImportsOnlyStdlibAndLeafPackages(t *testing.T) {
-	files, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatalf("glob *.go: %v", err)
-	}
-	fset := token.NewFileSet()
-	for _, path := range files {
-		f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatalf("parse %s: %v", path, err)
-		}
-		for _, imp := range f.Imports {
-			importPath, err := strconv.Unquote(imp.Path.Value)
-			if err != nil {
-				t.Fatalf("%s: unquote import %s: %v", path, imp.Path.Value, err)
-			}
-			if slices.Contains(allowedInternalImports, importPath) {
-				continue
-			}
-			first, _, _ := strings.Cut(importPath, "/")
-			if strings.Contains(first, ".") {
-				t.Errorf("%s: imports %s, which internal/ops must not", path, importPath)
-			}
-		}
 	}
 }

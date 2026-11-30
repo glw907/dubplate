@@ -167,9 +167,9 @@ func TestGradeNeedsItsFlags(t *testing.T) {
 }
 
 func TestGradeRegistered(t *testing.T) {
-	cmd, _, err := newRootCmd().Find([]string{"grade"})
-	if err != nil || cmd.Name() != "grade" {
-		t.Fatalf("Find(grade) = %v, %v", cmd, err)
+	cmd, _, err := newRootCmd().Find([]string{"subsonic", "grade"})
+	if err != nil || cmd.Name() != "grade" || cmd.Parent().Name() != "subsonic" {
+		t.Fatalf("Find(subsonic grade) = %v, %v", cmd, err)
 	}
 }
 

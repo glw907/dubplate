@@ -16,7 +16,7 @@ References: [clients] is `docs/research/2026-10-06-slice-1-client-demands.md`, [
 
 The method is [base-url]'s "Isolation and the profile hashes", with the changes noted below.
 
-**Stack.** `harness oracle-up` builds the seed fixture library, starts the pinned Navidrome 0.64.2 and gonic v0.22.0
+**Stack.** `harness subsonic reference-up` builds the seed fixture library, starts the pinned Navidrome 0.64.2 and gonic v0.22.0
 containers on it, prints each oracle's loopback URL, user name, and password, and holds until interrupted. A walk types
 those values into the client's add-server form and nowhere else. They are never written to the record, a capture, a
 log excerpt, or a command line in a committed file. A walk against dubplate-server uses the server's own login the same
@@ -60,11 +60,11 @@ capture that shows a user name or a credential is not committed. The record note
 reading the oracle (a `curl` against the oracle's API with the run's credentials, output reduced to counts and titles).
 
 **Teardown.** Stop every client, unload the null sink, remove the Xvfb container and any image built for it, interrupt
-`oracle-up` (it removes the oracle containers), and confirm `podman ps -a --filter label=dubplate-harness-run` is empty.
+`reference-up` (it removes the oracle containers), and confirm `podman ps -a --filter label=dubplate-harness-run` is empty.
 
 **Rules for the record.** A step records pass or fail with the observation. A step that fails against an oracle is
 evidence about that oracle: record it, do not work around it. A client that will not start: record its error and walk
-the other. A failed `oracle-up` stops the walk.
+the other. A failed `reference-up` stops the walk.
 
 ## The flow list
 

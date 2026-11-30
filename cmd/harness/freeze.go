@@ -7,8 +7,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/glw907/dubplate/internal/harness/cassette"
-	"github.com/glw907/dubplate/internal/harness/oracle"
+	"github.com/glw907/dubplate/internal/harness"
+	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
+	"github.com/glw907/dubplate/internal/harness/corpus/oracle"
 	"github.com/spf13/cobra"
 )
 
@@ -52,7 +53,7 @@ func newFreezeCmd() *cobra.Command {
 // runFreeze loads the case at dir, derives it against opts (with Dir
 // set to dir, authoritative over the corpus/cases/<ID> default), and
 // writes the resulting record back through cassette.Case.Write. It
-// refuses to write when the derivation leaves dir/misses.json behind:
+// refuses to write when the derivation leaves a miss file behind:
 // an unanswered request means the case is only half-derived, and
 // freezing it would commit a record the case's own request log cannot
 // reproduce.
@@ -65,10 +66,12 @@ func runFreeze(ctx context.Context, dir string, opts oracle.Options) error {
 	opts.Dir = dir
 	exp, deriveErr := oracle.Derive(ctx, c, opts)
 
-	if _, statErr := os.Stat(filepath.Join(dir, missFileName)); statErr == nil {
-		return fmt.Errorf("freeze %s: derivation left %s behind; the case is only half-derived", dir, missFileName)
-	} else if !os.IsNotExist(statErr) {
-		return fmt.Errorf("freeze %s: check miss file: %w", dir, statErr)
+	misses, missErr := cassette.ReadMisses(dir)
+	if missErr != nil {
+		return fmt.Errorf("freeze %s: %w", dir, missErr)
+	}
+	if len(misses) > 0 {
+		return fmt.Errorf("freeze %s: derivation left %d unanswered request(s) behind; the case is only half-derived", dir, len(misses))
 	}
 	if deriveErr != nil {
 		return fmt.Errorf("freeze %s: %w", dir, deriveErr)
@@ -83,37 +86,15 @@ func runFreeze(ctx context.Context, dir string, opts oracle.Options) error {
 
 // resolveVenv returns the pinned oracle venv path: DUBPLATE_ORACLE_VENV
 // when set, or tools/venv/.venv under the repository root otherwise
-// (tools/venv/README.md), matching internal/harness/oracle's own
+// (tools/venv/README.md), matching internal/harness/corpus/oracle's
 // test-only resolution.
 func resolveVenv() (string, error) {
 	if v := os.Getenv(oracleVenvEnvVar); v != "" {
 		return v, nil
 	}
-	root, err := repoRoot()
+	root, err := harness.RepoRoot()
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(root, "tools", "venv", ".venv"), nil
-}
-
-// repoRoot walks up from the working directory to the nearest
-// ancestor holding go.mod, matching internal/harness/oracle's own
-// helper: harness runs from any working directory, so the venv and
-// case paths it resolves relative to the repo root cannot assume cwd
-// is the module root.
-func repoRoot() (string, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", fmt.Errorf("locate repo root: %w", err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir, nil
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return "", fmt.Errorf("locate repo root: no go.mod above %s", dir)
-		}
-		dir = parent
-	}
 }

@@ -36,7 +36,7 @@ starts the chore, whichever comes first:
   trigger, not a skip.
 - **A `mediafile` bump.** Pass 2d pinned `mediafile` as the corpus's sixth
   reconciled component (`corpus/manifest.json`'s `mediafile` field,
-  `internal/harness/oracle/reconcile.go`'s `pinned` tuple); a `mediafile`
+  `internal/harness/corpus/oracle/reconcile.go`'s `pinned` tuple); a `mediafile`
   release can move which tags a real write actually lands, independent of
   any beets change.
 - **A MusicBrainz schema change noticed as response-shape drift.** If a
@@ -50,7 +50,7 @@ starts the chore, whichever comes first:
 ## Procedure: `Reconcile`'s own contract
 
 The chore's procedure is not a separate design; it is `Reconcile`
-(`internal/harness/oracle/reconcile.go`) run in anger, against a venv that
+(`internal/harness/corpus/oracle/reconcile.go`) run in anger, against a venv that
 may have drifted, with the reconciliation-time question restated as a
 re-capture-time one. `Reconcile`'s own doc comment states why this matters
 in the first place:
@@ -62,13 +62,13 @@ in the first place:
 
 Pass 2d extended the pinned set from five components to six: `beets`,
 `unidecode`, `jellyfish`, `lap`, `numpy`, and now `mediafile`
-(`corpus/manifest.json`; `internal/harness/oracle/reconcile.go`'s `pinned`
+(`corpus/manifest.json`; `internal/harness/corpus/oracle/reconcile.go`'s `pinned`
 tuple and Python `versionProbe`, both). A re-capture event re-pins all six,
 not just whichever one triggered it: run `Reconcile` against the venv first,
 record whatever disagrees, and decide whether the venv's newer versions are
 adopted (new pins written into `corpus/manifest.json`) or held back (the
 venv re-pinned to the old versions) before doing anything else. Only once
-the pins are settled does a re-capture proceed: re-run `harness capture`
+the pins are settled does a re-capture proceed: re-run `harness corpus capture`
 against every case whose fixture needs refreshing (a subset, chosen by
 whichever trigger fired, never blanket unless the trigger was itself
 blanket), then `make derive` to confirm the new pins and responses still

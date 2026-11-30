@@ -7,14 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/glw907/dubplate/internal/harness/cassette"
-	"github.com/glw907/dubplate/internal/harness/stub"
+	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 	"github.com/spf13/cobra"
 )
 
@@ -39,11 +36,6 @@ const mbAPIRoot = "https://musicbrainz.org"
 // inc= release lookups this tool issues.
 const liveFetchTimeout = 30 * time.Second
 
-// missFileName matches internal/harness/oracle's own constant; the
-// two packages agree on it through the file format documented in
-// corpus/README.md, not a shared symbol.
-const missFileName = "misses.json"
-
 // fetcher performs one live GET against the MusicBrainz API and
 // returns the raw response body. liveFetch is the only production
 // implementation; tests substitute one that never touches the network
@@ -51,7 +43,7 @@ const missFileName = "misses.json"
 type fetcher func(ctx context.Context, pathQuery, userAgent string) ([]byte, error)
 
 // doFetch is a test seam, following this repository's existing
-// package-var-override convention (internal/harness/oracle's
+// package-var-override convention (internal/harness/corpus/oracle's
 // loadProfile and caseDir).
 var doFetch fetcher = liveFetch
 
@@ -138,11 +130,8 @@ func userAgent(version, contact string) string {
 // requests in a fresh cassette.Case. The case is otherwise empty:
 // Input, Profile, and EvalDate are a human's job once it is seeded.
 func runCapture(ctx context.Context, version, contact, mbid, outDir string) error {
-	if err := refuseExistingCase(outDir); err != nil {
+	if err := cassette.Create(outDir); err != nil {
 		return fmt.Errorf("capture: %w", err)
-	}
-	if err := os.MkdirAll(filepath.Join(outDir, "responses"), 0o755); err != nil {
-		return fmt.Errorf("create case dir: %w", err)
 	}
 
 	ua := userAgent(version, contact)
@@ -155,7 +144,7 @@ func runCapture(ctx context.Context, version, contact, mbid, outDir string) erro
 		return fmt.Errorf("fetch release %s: %w", mbid, err)
 	}
 
-	respName, err := writeResponse(outDir, 1, body)
+	respName, err := cassette.WriteResponse(outDir, 1, body)
 	if err != nil {
 		return err
 	}
@@ -168,7 +157,7 @@ func runCapture(ctx context.Context, version, contact, mbid, outDir string) erro
 		if err != nil {
 			return fmt.Errorf("fetch pseudo-release follow-up %s: %w", followUp, err)
 		}
-		followRespName, err := writeResponse(outDir, 2, followBody)
+		followRespName, err := cassette.WriteResponse(outDir, 2, followBody)
 		if err != nil {
 			return err
 		}
@@ -177,24 +166,6 @@ func runCapture(ctx context.Context, version, contact, mbid, outDir string) erro
 
 	c := &cassette.Case{ID: filepath.Base(outDir), Requests: requests}
 	return c.Write(outDir)
-}
-
-// refuseExistingCase is the guard behind every verb that seeds a case
-// directory (`capture --out`, `synth --out`): a directory already
-// holding a case.json is never written into, so a seed cannot drop an
-// existing case's Input, Profile, EvalDate, or Expected. The error
-// names the case.json path.
-func refuseExistingCase(outDir string) error {
-	path := filepath.Join(outDir, "case.json")
-	_, err := os.Stat(path)
-	switch {
-	case err == nil:
-		return fmt.Errorf("%s already exists; a seed never overwrites a case", path)
-	case errors.Is(err, os.ErrNotExist):
-		return nil
-	default:
-		return fmt.Errorf("check existing case: %w", err)
-	}
 }
 
 // runCaptureMisses loads the existing case at caseDir, fetches exactly
@@ -208,17 +179,20 @@ func runCaptureMisses(ctx context.Context, version, contact, caseDir string) (in
 		return 0, fmt.Errorf("load case: %w", err)
 	}
 
-	misses, err := readMisses(caseDir)
+	misses, err := cassette.ReadMisses(caseDir)
 	if err != nil {
 		return 0, err
 	}
 	if len(misses) == 0 {
 		return 0, nil
 	}
+	next, err := cassette.NextResponse(caseDir)
+	if err != nil {
+		return 0, err
+	}
 
 	ua := userAgent(version, contact)
 	var pace pacer
-	next := nextResponseNumber(caseDir)
 
 	for _, miss := range misses {
 		pace.wait()
@@ -226,7 +200,7 @@ func runCaptureMisses(ctx context.Context, version, contact, caseDir string) (in
 		if err != nil {
 			return 0, fmt.Errorf("fetch miss %s %s: %w", miss.Method, miss.PathQuery, err)
 		}
-		respName, err := writeResponse(caseDir, next, body)
+		respName, err := cassette.WriteResponse(caseDir, next, body)
 		if err != nil {
 			return 0, err
 		}
@@ -237,58 +211,10 @@ func runCaptureMisses(ctx context.Context, version, contact, caseDir string) (in
 	if err := c.Write(caseDir); err != nil {
 		return 0, err
 	}
-	if err := os.Remove(filepath.Join(caseDir, missFileName)); err != nil && !os.IsNotExist(err) {
-		return 0, fmt.Errorf("remove consumed miss file: %w", err)
+	if err := cassette.WriteMisses(caseDir, nil); err != nil {
+		return 0, err
 	}
 	return len(misses), nil
-}
-
-// readMisses decodes caseDir's miss file, the shape
-// internal/harness/oracle.Derive writes ([]stub.Miss, documented in
-// corpus/README.md). A missing file means there is nothing to
-// capture, not an error.
-func readMisses(caseDir string) ([]stub.Miss, error) {
-	data, err := os.ReadFile(filepath.Join(caseDir, missFileName))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read miss file: %w", err)
-	}
-
-	var misses []stub.Miss
-	if err := json.Unmarshal(data, &misses); err != nil {
-		return nil, fmt.Errorf("parse miss file: %w", err)
-	}
-	return misses, nil
-}
-
-// nextResponseNumber returns one past the highest NNN.json response
-// file already present under dir, or 1 when dir carries none.
-func nextResponseNumber(dir string) int {
-	entries, err := os.ReadDir(filepath.Join(dir, "responses"))
-	if err != nil {
-		return 1
-	}
-	highest := 0
-	for _, e := range entries {
-		if n, convErr := strconv.Atoi(strings.TrimSuffix(e.Name(), ".json")); convErr == nil && n > highest {
-			highest = n
-		}
-	}
-	return highest + 1
-}
-
-// writeResponse writes body verbatim to responses/NNN.json under dir
-// (os.WriteFile, never re-encoded, so the file stays byte-identical to
-// the wire response) and returns the path a case log entry should
-// reference.
-func writeResponse(dir string, n int, body []byte) (string, error) {
-	name := filepath.Join("responses", fmt.Sprintf("%03d.json", n))
-	if err := os.WriteFile(filepath.Join(dir, name), body, 0o644); err != nil {
-		return "", fmt.Errorf("write response %s: %w", name, err)
-	}
-	return name, nil
 }
 
 // releaseRequest returns the canonical GET path+query for a maximal

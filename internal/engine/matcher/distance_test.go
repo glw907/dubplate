@@ -17,7 +17,7 @@ import (
 // testdata/aggregates.json, never computed from this package, so a
 // wrong accumulator cannot agree with them. corpus/analysis/
 // components.json's aggregate rows express the same arithmetic a second
-// time, and internal/harness/conform replays them.
+// time, and internal/harness/corpus/conform replays them.
 type aggregateFixture struct {
 	Name    string             `json:"name"`
 	Why     string             `json:"why"`

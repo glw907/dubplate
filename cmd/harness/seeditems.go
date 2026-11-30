@@ -5,10 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 
-	"github.com/glw907/dubplate/internal/harness/cassette"
-	"github.com/glw907/dubplate/internal/harness/synth"
+	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
+	"github.com/glw907/dubplate/internal/harness/corpus/synth"
 	"github.com/spf13/cobra"
 )
 
@@ -17,7 +16,7 @@ import (
 // Input.Items into case.json, the sanctioned way to author a
 // real-catalog case's items (corpus/README.md, "The seed-items tool").
 // --overrides applies the same
-// field/missing/extra vocabulary `harness synth` already carries, for
+// field/missing/extra vocabulary `harness corpus synth` already carries, for
 // the mistagged and partial-rip axes. --facts switches to a read-only
 // mode: it prints the case's structural facts (release date,
 // release-group first-release-date, disc/track counts, status,
@@ -52,7 +51,7 @@ func newSeedItemsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(cmd.ErrOrStderr(), "projected %d item(s) into %s\n", n, filepath.Join(caseDir, "case.json"))
+			_, err = fmt.Fprintf(cmd.ErrOrStderr(), "projected %d item(s) into case %s\n", n, caseDir)
 			return err
 		},
 	}
@@ -69,19 +68,11 @@ func newSeedItemsCmd() *cobra.Command {
 // first request names, applies any overrides, and writes the result
 // back through cassette.Case.Write. It never sets Profile or EvalDate:
 // those are a human's job once a case is seeded, exactly as
-// `harness capture`'s own doc comment already states.
+// `harness corpus capture`'s own doc comment already states.
 func runSeedItems(dir, overridesPath string) (int, error) {
-	c, err := cassette.LoadCase(dir)
+	c, doc, err := primaryResponse(dir)
 	if err != nil {
-		return 0, fmt.Errorf("load case: %w", err)
-	}
-	if len(c.Requests) == 0 {
-		return 0, fmt.Errorf("seed-items: %s: case carries no requests to project items from", dir)
-	}
-
-	doc, err := os.ReadFile(filepath.Join(dir, c.Requests[0].Response))
-	if err != nil {
-		return 0, fmt.Errorf("read response: %w", err)
+		return 0, err
 	}
 
 	overrides, err := loadOverrides(overridesPath)
@@ -108,17 +99,9 @@ func runSeedItems(dir, overridesPath string) (int, error) {
 // against a case whose Input.Items are already projected without
 // perturbing the case directory at all.
 func runSeedItemsFacts(dir string) (string, error) {
-	c, err := cassette.LoadCase(dir)
+	_, doc, err := primaryResponse(dir)
 	if err != nil {
-		return "", fmt.Errorf("load case: %w", err)
-	}
-	if len(c.Requests) == 0 {
-		return "", fmt.Errorf("seed-items: %s: case carries no requests to read facts from", dir)
-	}
-
-	doc, err := os.ReadFile(filepath.Join(dir, c.Requests[0].Response))
-	if err != nil {
-		return "", fmt.Errorf("read response: %w", err)
+		return "", err
 	}
 
 	facts, err := synth.ExtractFacts(doc)
@@ -126,6 +109,24 @@ func runSeedItemsFacts(dir string) (string, error) {
 		return "", fmt.Errorf("extract facts: %w", err)
 	}
 	return synth.FormatFacts(facts), nil
+}
+
+// primaryResponse loads the case at dir and returns it with the body of
+// the response its first request names, which both seed-items forms
+// read from.
+func primaryResponse(dir string) (*cassette.Case, []byte, error) {
+	c, err := cassette.LoadCase(dir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("load case: %w", err)
+	}
+	if len(c.Requests) == 0 {
+		return nil, nil, fmt.Errorf("seed-items: %s: case carries no requests to read items from", dir)
+	}
+	doc, err := cassette.ReadResponse(dir, c.Requests[0].Response)
+	if err != nil {
+		return nil, nil, err
+	}
+	return c, doc, nil
 }
 
 // loadOverrides reads path as a JSON array of synth.Override entries,

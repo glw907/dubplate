@@ -13,18 +13,18 @@ build:
 build-linux:
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o $(BINARY)-linux-amd64 ./cmd/dubplate-server
 
-# Three tests read the module's source through a `go list` or `go build`
+# Two tests read the module's source through a `go list` or `go build`
 # subprocess, which Go's test cache cannot see, so a cached pass can
 # replay after the source it checks has changed. They also run with
 # -count=1, the idiom `go help test` names for disabling caching. The
-# run is verbose and the recipe fails unless all three report a pass,
-# so a rename cannot leave the guard vacuous.
-UNCACHED_TESTS := TestServerNeverLinksTheHarnessOrChecker TestLayerImportsNothingOutsideItself TestGateBuildsOnEveryPlatform
-UNCACHED_RE := TestServerNeverLinksTheHarnessOrChecker|TestLayerImportsNothingOutsideItself|TestGateBuildsOnEveryPlatform
+# run is verbose and the recipe fails unless both report a pass, so a
+# rename cannot leave the guard vacuous.
+UNCACHED_TESTS := TestLayering TestGateBuildsOnEveryPlatform
+UNCACHED_RE := TestLayering|TestGateBuildsOnEveryPlatform
 
 test:
 	go test ./...
-	@out="$$(go test -count=1 -v -run '^($(UNCACHED_RE))$$' ./internal/harness/conform ./internal/opensubsonic ./internal/intake/gate 2>&1)" \
+	@out="$$(go test -count=1 -v -run '^($(UNCACHED_RE))$$' ./internal/archtest ./internal/intake/gate 2>&1)" \
 		|| { printf '%s\n' "$$out"; exit 1; }; \
 	for t in $(UNCACHED_TESTS); do \
 		printf '%s\n' "$$out" | grep -q -- "^--- PASS: $$t " \
@@ -34,7 +34,7 @@ test:
 # test-race runs the whole module under the race detector. It sits
 # outside check because it takes over ten minutes; CI runs it as its
 # own step after the gate. The timeout is explicit because
-# internal/harness/conform alone runs about nine minutes under -race,
+# internal/harness/corpus/conform alone runs about nine minutes under -race,
 # close to go test's ten-minute per-binary default.
 test-race:
 	go test -race -count=1 -timeout 30m ./...

@@ -14,10 +14,10 @@ import (
 	"strings"
 
 	"github.com/glw907/dubplate/internal/harness/subsonic/fixture"
+	"github.com/glw907/dubplate/internal/harness/subsonic/jsonrule"
 	"github.com/glw907/dubplate/internal/harness/subsonic/session"
 	"github.com/glw907/dubplate/internal/harness/subsonic/xmlrule"
 	"github.com/glw907/dubplate/internal/opensubsonic"
-	"github.com/glw907/dubplate/internal/opensubsonic/conformance"
 )
 
 // errLibraryMismatch marks a pair of sources that served different
@@ -426,8 +426,8 @@ func (g *Grader) contractTier(ctx context.Context, s *session.Session, pair [2]s
 
 func (g *Grader) contractJSON(ctx context.Context, req session.Request, resp session.Response, base Finding) []Finding {
 	res := g.contract.json.Check(ctx, http.MethodGet, "/rest/"+req.Endpoint, resp.Status, resp.ContentType, resp.Body)
-	if res.Outcome != conformance.Invalid {
-		if res.Outcome == conformance.Valid {
+	if res.Outcome != jsonrule.Invalid {
+		if res.Outcome == jsonrule.Valid {
 			return nil
 		}
 		base.Values = []string{string(res.Outcome)}
@@ -439,10 +439,10 @@ func (g *Grader) contractJSON(ctx context.Context, req session.Request, resp ses
 	var found []Finding
 	for _, v := range res.Violations {
 		f := base
-		if v.Pointer != "" {
-			f.Path = pointerPath(v.Pointer)
+		if v.Path != "" {
+			f.Path = v.Path
 		}
-		f.Values = []string{at(tree, f.Path).render() + ": " + v.Reason}
+		f.Values = []string{at(tree, f.Path).render() + ": " + v.Message}
 		found = append(found, f)
 	}
 	return found
@@ -457,7 +457,7 @@ func (g *Grader) contractXML(ctx context.Context, req session.Request, resp sess
 	res, err := g.contract.xml.Check(ctx, req.Endpoint, resp.Status, resp.ContentType, resp.Body)
 	switch {
 	case errors.Is(err, xmlrule.ErrUnknownEndpoint):
-		base.Values = []string{string(conformance.NoRoute)}
+		base.Values = []string{string(jsonrule.NoRoute)}
 		return []Finding{base}, false, nil
 	case errors.Is(err, xmlrule.ErrNotXML):
 		return nil, false, nil
@@ -466,34 +466,16 @@ func (g *Grader) contractXML(ctx context.Context, req session.Request, resp sess
 	case res.Outcome == xmlrule.Unvalidated:
 		return nil, true, nil
 	}
-	// A body whose elements cannot be walked leaves every ordinal at the
-	// envelope.
-	paths, _ := xmlElementPaths(resp.Body)
 	tree, _ := decode(resp.Body, opensubsonic.XML)
 	for _, v := range res.Violations {
 		f := base
-		if v.Source != xmlrule.Document && v.Ordinal >= 2 && v.Ordinal <= len(paths) {
-			f.Path = paths[v.Ordinal-1]
-		}
-		if v.Attr != "" {
-			f.Path += "/" + v.Attr
+		if v.Path != "" {
+			f.Path = v.Path
 		}
 		f.Values = []string{at(tree, f.Path).render() + ": " + v.Message}
 		found = append(found, f)
 	}
 	return found, false, nil
-}
-
-// pointerUnescape undoes RFC 6901 segment escaping.
-var pointerUnescape = strings.NewReplacer("~1", "/", "~0", "~")
-
-// pointerPath turns an RFC 6901 pointer into a finding path.
-func pointerPath(pointer string) string {
-	segs := strings.Split(strings.TrimPrefix(pointer, "/"), "/")
-	for i, s := range segs {
-		segs[i] = pointerUnescape.Replace(s)
-	}
-	return strings.Join(segs, "/")
 }
 
 // at returns the node at path in tree, or nil.

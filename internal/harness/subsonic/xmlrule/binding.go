@@ -166,7 +166,7 @@ type envelope struct {
 func (b binding) check(endpoint string, status int, contentType string, env envelope, choice map[string]bool) []Violation {
 	var out []Violation
 	add := func(format string, args ...any) {
-		out = append(out, Violation{Ordinal: 1, Message: fmt.Sprintf(format, args...), Source: Binding})
+		out = append(out, Violation{Message: fmt.Sprintf(format, args...), Source: Binding, ordinal: 1})
 	}
 	if !b.anyStatus && !b.statuses[status] {
 		add("HTTP status %d is not one %s declares", status, endpoint)

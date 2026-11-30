@@ -56,18 +56,25 @@ var sourceRank = map[Source]int{Document: 0, Binding: 1, Schema: 2, Residual: 3}
 
 // Violation is one place a body departs from the XML contract.
 type Violation struct {
-	// Ordinal is the offending element's 1-based position in the
-	// original body's document order; 1 is the envelope, and 0 means no
-	// element could be located.
-	Ordinal int
-	// Attr is the attribute the violation names, or "".
-	Attr    string
+	// Path locates the offending node in the grader's tree form: element
+	// names from the envelope down, joined by "/", with an index after a
+	// name its siblings repeat, and the attribute last when the violation
+	// names one. An attribute of the envelope, or of an element no walk
+	// could place, hangs off the envelope's name. Path is "" when the
+	// violation names nothing below the envelope.
+	Path    string
 	Message string
 	Source  Source
+	// ordinal is the offending element's 1-based position in the
+	// original body's document order; 1 is the envelope, and 0 means no
+	// element could be located.
+	ordinal int
+	// attr is the attribute the violation names, or "".
+	attr string
 }
 
 // Result is the outcome of one check. Violations is set only for
-// [Invalid], sorted by ordinal; Element names the uncovered payload
+// [Invalid], in document order; Element names the uncovered payload
 // element of an [Unvalidated] body.
 type Result struct {
 	Outcome    Outcome
@@ -75,9 +82,9 @@ type Result struct {
 	Element    string
 }
 
-// Validator checks XML responses against the Subsonic XSD, scoped by the
+// Checker checks XML responses against the Subsonic XSD, scoped by the
 // OpenAPI document's additions, and against each endpoint's binding.
-type Validator struct {
+type Checker struct {
 	schema     *schema
 	schemaPath string
 	// choice holds the payload elements the envelope's type admits.
@@ -86,11 +93,11 @@ type Validator struct {
 	xmllint  *runner
 }
 
-// New returns a validator over the cached XSD and the OpenAPI document in
+// New returns a checker over the cached XSD and the OpenAPI document in
 // openapi, which the caller has verified. It fails when the XSD is not
 // cached or fails its pin, when the document lacks a schema the rename
 // table names, and when xmllint is absent or not the pinned version.
-func New(openapi []byte) (*Validator, error) {
+func New(openapi []byte) (*Checker, error) {
 	xsd, err := Cached()
 	if err != nil {
 		return nil, err
@@ -103,10 +110,10 @@ func New(openapi []byte) (*Validator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newValidator(xsd, path, openapi, renames, run)
+	return newChecker(xsd, path, openapi, renames, run)
 }
 
-func newValidator(xsd []byte, xsdPath string, openapi []byte, renames map[string]string, run *runner) (*Validator, error) {
+func newChecker(xsd []byte, xsdPath string, openapi []byte, renames map[string]string, run *runner) (*Checker, error) {
 	s, err := parseSchema(xsd)
 	if err != nil {
 		return nil, err
@@ -122,7 +129,7 @@ func newValidator(xsd []byte, xsdPath string, openapi []byte, renames map[string
 	if err != nil {
 		return nil, err
 	}
-	return &Validator{
+	return &Checker{
 		schema:     s,
 		schemaPath: xsdPath,
 		choice:     s.choice(envelopeMember),
@@ -135,7 +142,7 @@ func newValidator(xsd []byte, xsdPath string, openapi []byte, renames map[string
 // the endpoint is checked in full besides, so its schema errors are
 // reported with the binding's. A failed xmllint run wraps
 // [ErrToolFailure].
-func (v *Validator) Check(ctx context.Context, endpoint string, status int, contentType string, body []byte) (Result, error) {
+func (v *Checker) Check(ctx context.Context, endpoint string, status int, contentType string, body []byte) (Result, error) {
 	b, ok := v.bindings[endpoint]
 	if !ok {
 		return Result{}, fmt.Errorf("%w: %s", ErrUnknownEndpoint, endpoint)
@@ -145,7 +152,7 @@ func (v *Validator) Check(ctx context.Context, endpoint string, status int, cont
 	}
 	p, err := v.schema.project(body)
 	if derr, ok := errors.AsType[*documentError](err); ok {
-		return invalid([]Violation{{Ordinal: derr.ordinal, Message: derr.msg, Source: Document}}), nil
+		return invalid(body, []Violation{{Message: derr.msg, Source: Document, ordinal: derr.ordinal}}), nil
 	}
 	if err != nil {
 		return Result{}, err
@@ -163,21 +170,40 @@ func (v *Validator) Check(ctx context.Context, endpoint string, status int, cont
 		return Result{}, err
 	}
 	for _, e := range errs {
-		violations = append(violations, Violation{Ordinal: p.lines[e.line], Attr: e.attr, Message: e.msg, Source: Schema})
+		violations = append(violations, Violation{Message: e.msg, Source: Schema, ordinal: p.lines[e.line], attr: e.attr})
 	}
 	violations = append(violations, p.residuals...)
 	if len(violations) == 0 {
 		return Result{Outcome: Valid}, nil
 	}
-	return invalid(violations), nil
+	return invalid(body, violations), nil
 }
 
-func invalid(vs []Violation) Result {
+// invalid sorts vs by ordinal and sets each one's Path from body's
+// element paths. A violation of the document itself names no element,
+// and a body whose elements cannot be walked places none.
+func invalid(body []byte, vs []Violation) Result {
 	slices.SortStableFunc(vs, func(a, b Violation) int {
 		return cmp.Or(
-			cmp.Compare(a.Ordinal, b.Ordinal),
+			cmp.Compare(a.ordinal, b.ordinal),
 			cmp.Compare(sourceRank[a.Source], sourceRank[b.Source]),
 		)
 	})
+	paths, _ := elementPaths(body)
+	for i := range vs {
+		v := &vs[i]
+		elem := ""
+		if v.Source != Document && v.ordinal >= 2 && v.ordinal <= len(paths) {
+			elem = paths[v.ordinal-1]
+		}
+		switch {
+		case v.attr == "":
+			v.Path = elem
+		case elem == "":
+			v.Path = envelopeMember + "/" + v.attr
+		default:
+			v.Path = elem + "/" + v.attr
+		}
+	}
 	return Result{Outcome: Invalid, Violations: vs}
 }

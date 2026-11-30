@@ -12,7 +12,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/glw907/dubplate/internal/harness/oracle"
+	"github.com/glw907/dubplate/internal/harness"
+	"github.com/glw907/dubplate/internal/harness/corpus/oracle"
 )
 
 // venvOptions resolves the pinned venv the same way freeze's own
@@ -64,12 +65,12 @@ func copyCaseDir(t *testing.T, src, dst string) {
 // scratch copy of the committed year-penalty case twice against
 // pinned beets and proves everything but "expected" stays byte-
 // identical, the property Case.Write's Input re-marshal has to hold
-// for `harness freeze` to be safe to run against an already-frozen
+// for `harness corpus freeze` to be safe to run against an already-frozen
 // corpus case.
 func TestFreezeReDerivesACommittedCaseIdempotently(t *testing.T) {
 	opts := venvOptions(t)
 
-	root, err := repoRoot()
+	root, err := harness.RepoRoot()
 	if err != nil {
 		t.Fatalf("locate repo root: %v", err)
 	}

@@ -22,13 +22,16 @@ gate launches Playwright's Chromium for the rendered leg, so it takes the heavy 
 red. Never accept a task on a bare `bash scripts/check.sh`: CI runs that form by design, and the
 gate is the form a task's evidence quotes. `scripts/check.sh`'s header lists every leg.
 
-Two import-graph tests hold the OpenSubsonic layer's boundaries, and a green `go test ./...` runs
-both. The import-boundary test (`internal/opensubsonic/boundary_test.go`) fails if anything under
-`internal/opensubsonic` pulls in a module-internal package outside it, tests included. The no-link
-test (`internal/harness/conform/arch_test.go`) fails if `go list -deps ./cmd/dubplate-server` names
-a package under `internal/harness` or `internal/opensubsonic/conformance`, or any
-`github.com/getkin` path, so the server never links the harness, the contract checker, or
-kin-openapi. The protocol client stays linkable.
+The import rules live in two places, and the gate runs both. A rule about one file's direct imports
+is a depguard rule in `.golangci.yml`: nothing under `internal` outside `internal/harness` imports
+the harness, and `internal/ops` imports only the standard library and three leaf packages. A rule
+over a dependency closure, or one that reads the syntax tree, is a test in `internal/archtest`.
+Its `TestLayering` checks each row of the `layers` table against `go list -deps`. The server row
+fails if `./cmd/dubplate-server` reaches `internal/harness`, any `github.com/getkin` path, or
+tusd's Unix-only file locker, so the server never links the harness, its contract checker, or
+kin-openapi. The opensubsonic row fails if anything under `internal/opensubsonic`, tests included,
+reaches a module package outside it. The same package holds the clock, sentinel-text, and
+configuration-homes checks.
 
 The process-citation leg fails on a shipped Go comment under `cmd` or `internal` that cites a rung,
 task, resolution, or plan line. A wider pattern (contract, ruling, fold, pass, and conductor tags,
@@ -154,8 +157,9 @@ finding whose cost exceeds the risk it removes, with a one-line reason in the pu
   it cannot pass vacuously. A `web/` proof is a named rendered row (`web/scripts/rendered/run.ts`,
   host `cmd/dubplate-server/rendered_test.go`) that says what it intercepts and what it reaches for
   real. `web/` has no component test runner.
-- Layering. A spec names each import edge its packages must not gain, and a test or the two
-  import-graph tests ("Gate") holds each. `internal/webapp/layering_test.go` holds these rows:
+- Layering. A spec names each import edge its packages must not gain, and a depguard rule or a
+  row of the `layers` table in `internal/archtest/layering_test.go` ("Gate") holds each. Besides
+  the server and opensubsonic rows, the table holds these:
   - `internal/webapp` imports none of `auth`, `ops`, `settings`, `store`, or `engine/...`.
   - `internal/fsys` is a leaf: it imports no module package.
   - `internal/doctor` is a leaf, so every package that reports a doctor row can import it.
@@ -163,6 +167,8 @@ finding whose cost exceeds the risk it removes, with a one-line reason in the pu
   - `internal/member` imports neither `auth` nor `serve`: it reaches revocation through its `Revoker`.
   - `internal/settings` imports none of `auth`, `serve`, `member`, `notify`, `intake/...`,
     `backup/...`, or `ops/...`: those packages read their settings through it.
+  - `internal/ops` and `internal/ops/opshttp` import neither `auth` nor `settings`, and
+    `internal/intake` imports no `auth`.
 - Exports follow record 0003.
 - Config keys follow record 0010; `newProductionRegistry` is in `cmd/dubplate-server/main.go`.
 - Skills. Go work runs under `go-conventions`. `web/` work runs under `svelte-conventions`,

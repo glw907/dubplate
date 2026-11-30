@@ -7,7 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/glw907/dubplate/internal/harness/synth"
+	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
+	"github.com/glw907/dubplate/internal/harness/corpus/synth"
 	"github.com/spf13/cobra"
 )
 
@@ -16,7 +17,7 @@ import (
 // the capture-derive loop for every synthetic structural-stratum case
 // (corpus/README.md, "The synth tool"). --out names both the case's
 // own id (its base name) and the directory synth writes into, the
-// same convention `harness capture --out` already uses.
+// same convention `harness corpus capture --out` already uses.
 func newSynthCmd() *cobra.Command {
 	var specPath, out string
 
@@ -47,9 +48,9 @@ func newSynthCmd() *cobra.Command {
 
 // runSynth reads specPath, builds the case it describes, and writes
 // case.json plus responses/001.json under outDir. It refuses to
-// overwrite an existing case.json: `harness synth` seeds a case once,
-// and every edit after that runs through the freeze verb instead,
-// sharing `harness capture --out`'s guard.
+// overwrite an existing case.json: `harness corpus synth` seeds a case
+// once, and every edit after that runs through the freeze verb instead,
+// sharing `harness corpus capture --out`'s guard.
 func runSynth(specPath, outDir string) error {
 	data, err := os.ReadFile(specPath)
 	if err != nil {
@@ -61,21 +62,19 @@ func runSynth(specPath, outDir string) error {
 		return fmt.Errorf("parse spec: %w", err)
 	}
 
-	if err := refuseExistingCase(outDir); err != nil {
-		return fmt.Errorf("synth: %w", err)
-	}
-
 	c, doc, err := synth.Build(filepath.Base(outDir), &spec)
 	if err != nil {
 		return err
 	}
 
-	if err := os.MkdirAll(filepath.Join(outDir, "responses"), 0o755); err != nil {
-		return fmt.Errorf("create case dir: %w", err)
+	if err := cassette.Create(outDir); err != nil {
+		return fmt.Errorf("synth: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(outDir, "responses", "001.json"), doc, 0o644); err != nil {
-		return fmt.Errorf("write release response: %w", err)
+	name, err := cassette.WriteResponse(outDir, 1, doc)
+	if err != nil {
+		return err
 	}
+	c.Requests[0].Response = name
 	if err := c.Write(outDir); err != nil {
 		return fmt.Errorf("write case: %w", err)
 	}
