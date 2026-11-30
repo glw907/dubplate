@@ -4,7 +4,7 @@ Each line is one finding from `docs/research/2026-11-23-architecture-read.md`, q
 sentence; the report holds the full finding and its fix. The task ticks each box as the spec's
 "Done items every task carries" section says.
 
-- [x] P1, medium: `internal/harness/subsonic/grade/contract.go:32` loadContract(dir, sum string) takes the expected checksum as a parameter. (32d43c83)
+- [x] P1, medium: `internal/harness/subsonic/grade/contract.go:32` loadContract(dir, sum string) takes the expected checksum as a parameter. (32d43c83, restored 3b51ea5a)
 - [x] P1, low: `internal/harness/subsonic/fixture/manifest.go:20` errInvalid is an unexported sentinel, and only the same-package test matches it with errors.Is (build_test.go:335). (a2ad523a)
 - [x] P1, low: `internal/harness/subsonic/session/credentials_test.go:14` I found no test-only seams in production code. (29e00e20)
 - [x] P1, low: `internal/harness/subsonic/xmlrule/xmllint.go:52` Every caller of `newRunner(ctx, name)` passes `context.Background()` and "xmllint": xmllint.go:47, xmllint_test.go:68, and xmllint_test.go:73. (b1b7d8f8)
@@ -46,7 +46,7 @@ sentence; the report holds the full finding and its fix. The task ticks each box
 - [x] internal/harness/subsonic/session, low: `internal/harness/subsonic/session/session.go:296` The package uses two verbs for one act. (29e00e20)
 - [x] internal/harness/subsonic/session, low: `internal/harness/subsonic/session/session.go:340` The closure `add := func(format string, args ...any) { problems = append(problems, fmt.Errorf(format, args...)) }` is declared twice, here and in checkRequests at line 302. (29e00e20)
 - [x] internal/harness/subsonic/stack, medium: `internal/harness/subsonic/stack/stack.go:73` logTail names both a const (line 73, the string "20") and a method (line 426). (55b8dac4)
-- [x] internal/harness/subsonic/stack, medium: `internal/harness/subsonic/stack/stack.go:289` The restLibraries bool (line 208) is set by one table member only, and the loop at 289 to 299 ranges over both specs just to find that member. (55b8dac4)
+- [x] internal/harness/subsonic/stack, medium: `internal/harness/subsonic/stack/stack.go:289` The restLibraries bool (line 208) is set by one table member only, and the loop at 289 to 299 ranges over both specs just to find that member. (55b8dac4, restored 3b51ea5a)
 - [x] internal/harness/subsonic/stack, medium: `internal/harness/subsonic/stack/stack.go:450` waitReady writes its own for/select loop on ctx.Done and time.After(pollInterval), the same loop that pollUntil (line 539) already implements and addLibraries uses twice. (55b8dac4)
 - [x] internal/harness/subsonic/stack, low: `internal/harness/subsonic/stack/images.go:15` One artifact has three names: Config.DigestFile (stack.go:103), type images with loadImages (images.go:20, 29), and errImagesFile, whose message says "bad image digest file". (55b8dac4)
 - [x] internal/harness/subsonic/stack, low: `internal/harness/subsonic/stack/stack.go:277` Start copies name, user, password and ref field by field from each spec into an Oracle, and passes s.Oracles[i].container to run (line 281) as a separate argument, even though run already gets sp and runID and could derive the nam ... (55b8dac4)
