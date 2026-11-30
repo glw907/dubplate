@@ -135,23 +135,19 @@ unset "${!DUBPLATE_@}"
 #
 #   deadcode -test   `go tool deadcode -test ./...` prints nothing: no
 #                    function is unreachable from a main or a test
-#                    (docs/decisions/0003-build-for-0-8.md).
+#                    (docs/decisions/0019-build-for-0-8-deadcode-fails.md).
 #   CLAUDE.md length CLAUDE.md is 200 lines or fewer.
 #   record status    every docs/decisions/*.md carries a "## Status"
 #                    heading whose next non-blank line is Proposed,
 #                    Accepted, Deprecated, or "Superseded by NNNN",
 #                    and NNNN names a record in the folder.
 #
-# One leg is a staged warning. It runs on every full invocation, prints
-# its finding count and its first twenty sites, and is flipped to
-# gating by its own environment variable. It is not a
-# `command -v || skip`: the leg always runs and always reports; what the
-# variable controls is whether today's known backlog blocks a commit
-# while it is being worked off.
-#
-#   CHECK_EXPORTED_UNUSED=warn|fail (default warn) functions that
-#       `go tool deadcode` finds unreachable from any main. The leg
-#       stays a warning; a tool failure fails it in every mode.
+# The deadcode leg runs in every form but --reduced. It fails on each
+# function `go tool deadcode` finds unreachable from any main that
+# scripts/deadcode-exclusions.txt does not list, and on each listed key
+# that matches no finding, so the file only shrinks. A key is a package
+# path and a function name, one per line, sorted
+# (docs/decisions/0019-build-for-0-8-deadcode-fails.md).
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
@@ -854,29 +850,42 @@ if [ "$mode" != "reduced" ]; then
     status=1
   fi
 
-  leg "exported identifiers with no consumer (internal/)"
+  leg "functions no main reaches (deadcode)"
   # deadcode, pinned by the tool line in go.mod, reports each function
-  # the program can never reach from a main. A forward hook exported
-  # ahead of its consumer reads as justified in the diff that added it
-  # and as dead weight in the package. It exits 1 on a load error and 0
-  # with findings, so a tool failure fails the leg in every mode, while
-  # findings warn unless CHECK_EXPORTED_UNUSED=fail. Its output prints
-  # whole, with no filter after it.
+  # the program can never reach from a main. It exits 1 on a load error
+  # and 0 with findings. The template prints each finding as its package
+  # path and function name, the key scripts/deadcode-exclusions.txt
+  # uses, so a line move changes no key. A finding the file does not
+  # list fails the leg, and so does a listed key that matches no
+  # finding: the file only shrinks.
   deadcode_rc=0
-  go tool deadcode ./... >"$work_dir/deadcode.txt" 2>"$work_dir/deadcode.err" || deadcode_rc=$?
+  go tool deadcode -f '{{range .Funcs}}{{$.Path}} {{.Name}}{{"\n"}}{{end}}' ./... \
+    >"$work_dir/deadcode.txt" 2>"$work_dir/deadcode.err" || deadcode_rc=$?
+  deadcode_excl="scripts/deadcode-exclusions.txt"
   if [ "$deadcode_rc" -ne 0 ]; then
     cat "$work_dir/deadcode.err" >&2
     echo "check.sh: go tool deadcode failed with exit $deadcode_rc." >&2
     status=1
-  elif [ -s "$work_dir/deadcode.txt" ]; then
-    cat "$work_dir/deadcode.txt" >&2
-    if [ "${CHECK_EXPORTED_UNUSED:-warn}" = "fail" ]; then
-      status=1
-    else
-      echo "check.sh: CHECK_EXPORTED_UNUSED=warn, so this is a warning; set CHECK_EXPORTED_UNUSED=fail to gate on it." >&2
-    fi
+  elif ! LC_ALL=C sort -c -u "$deadcode_excl"; then
+    echo "check.sh: $deadcode_excl must be sorted (LC_ALL=C) with no repeated line." >&2
+    status=1
   else
-    echo "check.sh: deadcode found no unreachable function."
+    LC_ALL=C sort -u "$work_dir/deadcode.txt" >"$work_dir/deadcode.sorted"
+    LC_ALL=C comm -23 "$work_dir/deadcode.sorted" "$deadcode_excl" >"$work_dir/deadcode.new"
+    LC_ALL=C comm -13 "$work_dir/deadcode.sorted" "$deadcode_excl" >"$work_dir/deadcode.stale"
+    if [ -s "$work_dir/deadcode.new" ]; then
+      echo "check.sh: deadcode found $(wc -l <"$work_dir/deadcode.new") function(s) no main reaches and $deadcode_excl does not list:" >&2
+      cat "$work_dir/deadcode.new" >&2
+      status=1
+    fi
+    if [ -s "$work_dir/deadcode.stale" ]; then
+      echo "check.sh: $deadcode_excl lists $(wc -l <"$work_dir/deadcode.stale") key(s) deadcode no longer finds; delete them:" >&2
+      cat "$work_dir/deadcode.stale" >&2
+      status=1
+    fi
+    if [ ! -s "$work_dir/deadcode.new" ] && [ ! -s "$work_dir/deadcode.stale" ]; then
+      echo "check.sh: deadcode findings match the $(wc -l <"$deadcode_excl") line(s) of $deadcode_excl."
+    fi
   fi
 
   leg "govulncheck (known vulnerabilities)"

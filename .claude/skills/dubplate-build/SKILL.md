@@ -169,7 +169,7 @@ finding whose cost exceeds the risk it removes, with a one-line reason in the pu
     `backup/...`, or `ops/...`: those packages read their settings through it.
   - `internal/ops` and `internal/ops/opshttp` import neither `auth` nor `settings`, and
     `internal/intake` imports no `auth`.
-- Exports follow record 0003.
+- Exports follow record 0019.
 - Config keys follow record 0010; `newProductionRegistry` is in `cmd/dubplate-server/main.go`.
 - Skills. Go work runs under `go-conventions`. `web/` work runs under `svelte-conventions`,
   `ts-conventions`, `daisyui`, and the visual identity spec, which every `web/` task reads.
