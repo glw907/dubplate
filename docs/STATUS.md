@@ -8,7 +8,7 @@ the citation leg of `scripts/check.sh` gates. Nothing a member or an operator se
 
 The structure and cleanup work merged as PRs #18, #19, and #24 to #27; git history and those PR bodies hold the
 detail. Each setting lives in the package that reads it, the health checks sit in the packages that know each fact,
-and 15 decision records in `docs/decisions/` hold the binding rules. The gate runs dupl, gocognit, forbidigo,
+and 19 decision records in `docs/decisions/` hold the binding rules. The gate runs dupl, gocognit, forbidigo,
 `deadcode -test`, a 200-line limit on `CLAUDE.md`, and a status check on each record. Only `commitVerdict` and
 `walkZIP` keep a gocognit exclusion.
 
@@ -20,17 +20,15 @@ The box is unchanged: the dubplate-server binary `d1e93e9`, the serve unit insta
 `roster`, and `unidecode` leaves, one admin member, and `/srv/music/library` (6.6 GB).
 
 ## Next action
-1. Restart the architecture cleanup chain (`docs/specs/2026-11-23-architecture-cleanup.md`, approved by Geoff on
-   2026-11-23, serial amendment 2026-11-28). Four of ten tasks are merged: `vocabulary` (#28), `wire-contract`
-   (#29), `server-boundaries` (#30), and `server-access` (#32; #31 is closed). Six remain, in merge order:
-   `server-data`, `engine`, `harness-shape`, `harness-corpus`, `harness-subsonic`, and `web`. The process
-   changes it waited on have merged, so `server-data` launches next. No agent worktree is left, and
-   `claude-worktree-busy` exits 0 here. Check `df -h /tmp` before the start: the gate's `go test` leg once
-   failed on a full tmpfs.
-2. After `web` merges and before `intake-2` starts, write the records plan: a spec that brings dubplate's built
-   choices into `docs/decisions/` by building-from-specs `references/planning-a-system.md`. It screens the
-   choices the cleanup leaves, brings the 15 existing records into the form `references/repo-files.md`
-   "Decision records" gives, and goes to Geoff for approval.
+1. The architecture cleanup (`docs/specs/2026-11-23-architecture-cleanup.md`) is done: all ten tasks merged as PRs
+   #28 to #30, #32 to #38 (#31 is closed). The deadcode leg of `scripts/check.sh` now fails on any finding that
+   `scripts/deadcode-exclusions.txt` does not list, and the 19 records in `docs/decisions/` include 0019, which
+   supersedes 0003. No chain is running and no agent worktree is left.
+2. Write the records plan before `intake-2` starts: a spec that brings dubplate's built choices into
+   `docs/decisions/` by building-from-specs `references/planning-a-system.md`. It screens the choices the cleanup
+   leaves, brings the existing records into the form `references/repo-files.md` "Decision records" gives, and
+   goes to Geoff for approval. BACKLOG #194 (two records cite moved test files) and #195 (`configHolders` from the
+   tree) ride with it.
 3. `intake-2` takes #159 after the records plan is approved. PR #25 lists findings its readers left unbuilt
    under `## For Geoff`, not yet filed in BACKLOG.
 
@@ -47,8 +45,3 @@ Before any deploy that carries `cleanup-store`, check read-only that the box sto
 - One Run-D.M.C. frame (`commons:139197098`) and five maybes wait in `photos/.candidates/` for Geoff's call.
 - TypeScript 7.0.2 and `@types/node` 26.6.x are majors held for Geoff (BACKLOG #130).
 - Geoff accepted on 2026-11-22 that a write under lock contention ends at its deadline on the new driver (#129).
-
-## Launch prompt
-In Geoff's session in `~/Projects/dubplate`, on Sonnet at medium in auto mode, run the launch checks and the usage
-read by building-from-specs "Chains", then arm
-`/loop 15m Run one chain tick for ~/Projects/dubplate/docs/specs/2026-11-23-architecture-cleanup.md, by building-from-specs "Chains".`
