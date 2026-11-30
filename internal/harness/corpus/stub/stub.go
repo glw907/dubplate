@@ -22,25 +22,21 @@ type key struct {
 	pathQuery string
 }
 
+func keyOf(req cassette.Request) key {
+	return key{method: req.Method, pathQuery: req.PathQuery}
+}
+
 // Server replays one [cassette.Case] over HTTP on an ephemeral loopback
 // port. Close it when done; it does not stop itself.
-//
-// It answers from the case's committed request log, which is an
-// expectation: a request the log does not cover is a [cassette.Miss], and a
-// conformance run leaving a non-empty miss list fails.
 type Server struct {
 	listener  net.Listener
-	http      *http.Server
+	srv       *http.Server
 	responses map[key][]byte
-
-	// log is the case's request list verbatim, kept beside the
-	// response map because [Server.Unused] reports in that list's own
-	// order and a map cannot carry it.
-	log []cassette.Request
+	requests  []cassette.Request // the case's log, in order, for [Server.Unused]
 
 	mu     sync.Mutex
 	misses []cassette.Miss
-	hit    map[key]bool
+	hits   map[key]bool
 }
 
 // New reads c's referenced response files from dir (the case's own
@@ -53,7 +49,7 @@ func New(c *cassette.Case, dir string) (*Server, error) {
 		if err != nil {
 			return nil, fmt.Errorf("stub: %w", err)
 		}
-		responses[key{method: req.Method, pathQuery: req.PathQuery}] = body
+		responses[keyOf(req)] = body
 	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -64,22 +60,22 @@ func New(c *cassette.Case, dir string) (*Server, error) {
 	s := &Server{
 		listener:  ln,
 		responses: responses,
-		log:       slices.Clone(c.Requests),
-		hit:       make(map[key]bool, len(c.Requests)),
+		requests:  slices.Clone(c.Requests),
+		hits:      make(map[key]bool, len(c.Requests)),
 	}
-	s.http = &http.Server{Handler: s}
+	s.srv = &http.Server{Handler: http.HandlerFunc(s.serve)}
 	go func() {
 		// http.Server.Serve returns ErrServerClosed once Close stops the
 		// listener; that is the expected exit, not a failure to report.
-		_ = s.http.Serve(ln)
+		_ = s.srv.Serve(ln)
 	}()
 	return s, nil
 }
 
-// ServeHTTP replays the response filed under the request's canonical
+// serve replays the response filed under the request's canonical
 // path+query, or records a [cassette.Miss] and answers 404 if the log
 // lacks it.
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	pathQuery := cassette.CanonicalizePathQuery(r.URL.EscapedPath() + "?" + r.URL.RawQuery)
 	k := key{method: r.Method, pathQuery: pathQuery}
 
@@ -106,7 +102,7 @@ func (s *Server) recordMiss(method, pathQuery string) {
 func (s *Server) recordHit(k key) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.hit[k] = true
+	s.hits[k] = true
 }
 
 // Misses returns every unmatched request the server has received so
@@ -117,21 +113,15 @@ func (s *Server) Misses() []cassette.Miss {
 	return slices.Clone(s.misses)
 }
 
-// Unused returns the logged requests the run never issued, the
-// complement of [Server.Misses], in the case's own log order.
-//
-// Misses alone cannot catch a client that issues FEWER requests than
-// the case's log records: an unissued request leaves no trace at all,
-// so a truncated flow passes a zero-miss check silently. A
-// conformance run therefore fails on a non-empty result here, because
-// a run that skipped a lookup took a different flow than pinned beets
-// took.
+// Unused returns the logged requests the server never received, in log
+// order. It is the complement of [Server.Misses] and catches a client
+// that issues fewer requests than the log records.
 func (s *Server) Unused() []cassette.Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var unused []cassette.Request
-	for _, req := range s.log {
-		if !s.hit[key{method: req.Method, pathQuery: req.PathQuery}] {
+	for _, req := range s.requests {
+		if !s.hits[keyOf(req)] {
 			unused = append(unused, req)
 		}
 	}
@@ -146,5 +136,5 @@ func (s *Server) Addr() string {
 
 // Close shuts the server down and releases its port.
 func (s *Server) Close() error {
-	return s.http.Close()
+	return s.srv.Close()
 }
