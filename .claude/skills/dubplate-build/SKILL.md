@@ -22,15 +22,8 @@ gate launches Playwright's Chromium for the rendered leg, so it takes the heavy 
 red. Never accept a task on a bare `bash scripts/check.sh`: CI runs that form by design, and the
 gate is the form a task's evidence quotes. `scripts/check.sh`'s header lists every leg.
 
-The import rules live in two places, and the gate runs both. A rule about one file's direct imports
-is a depguard rule in `.golangci.yml`: nothing under `internal` outside `internal/harness` imports
-the harness, and `internal/ops` imports only the standard library and three leaf packages. A rule
-over a dependency closure, or one that reads the syntax tree, is a test in `internal/archtest`.
-Its `TestLayering` checks each row of the `layers` table against `go list -deps`. The server row
-fails if `./cmd/dubplate-server` reaches `internal/harness`, any `github.com/getkin` path, or
-tusd's Unix-only file locker, so the server never links the harness, its contract checker, or
-kin-openapi. The opensubsonic row fails if anything under `internal/opensubsonic`, tests included,
-reaches a module package outside it. The same package holds the clock, sentinel-text, and
+The import rules are in record 0056, and the gate runs each as a depguard rule, a row of the `layers`
+table, or a test in `internal/archtest`. The same package holds the clock, sentinel-text, and
 configuration-homes checks.
 
 The process-citation leg fails on a shipped Go comment under `cmd` or `internal` that cites a rung,
@@ -158,7 +151,7 @@ finding whose cost exceeds the risk it removes, with a one-line reason in the pu
   host `cmd/dubplate-server/rendered_test.go`) that says what it intercepts and what it reaches for
   real. `web/` has no component test runner.
 - Layering. A spec names each import edge its packages must not gain, and a depguard rule or a
-  row of the `layers` table in `internal/archtest/layering_test.go` ("Gate") holds each. Besides
+  row of the `layers` table in `internal/archtest/layering_test.go` (record 0056) holds each. Besides
   the server and opensubsonic rows, the table holds these:
   - `internal/webapp` imports none of `auth`, `ops`, `settings`, `store`, or `engine/...`.
   - `internal/fsys` is a leaf: it imports no module package.
