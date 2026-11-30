@@ -20,16 +20,13 @@ The box is unchanged: the dubplate-server binary `d1e93e9`, the serve unit insta
 `roster`, and `unidecode` leaves, one admin member, and `/srv/music/library` (6.6 GB).
 
 ## Next action
-1. The architecture cleanup (`docs/specs/2026-11-23-architecture-cleanup.md`) is done: all ten tasks merged as PRs
-   #28 to #30, #32 to #38 (#31 is closed). The deadcode leg of `scripts/check.sh` now fails on any finding that
-   `scripts/deadcode-exclusions.txt` does not list, and the 19 records in `docs/decisions/` include 0019, which
-   supersedes 0003. No chain is running and no agent worktree is left.
-2. Write the records plan before `intake-2` starts: a spec that brings dubplate's built choices into
-   `docs/decisions/` by building-from-specs `references/planning-a-system.md`. It screens the choices the cleanup
-   leaves, brings the existing records into the form `references/repo-files.md` "Decision records" gives, and
-   goes to Geoff for approval. BACKLOG #194 (two records cite moved test files) and #195 (`configHolders` from the
-   tree) ride with it.
-3. `intake-2` takes #159 after the records plan is approved.
+1. The records plan (`docs/specs/2026-11-29-records-plan.md`) is approved (Geoff, 2026-11-30) and its chain
+   launches on his word. Geoff's session, on Sonnet at medium from `~/Projects/dubplate`, runs the launch checks
+   while he is present, then arms
+   `/loop 15m Run one chain tick for docs/specs/2026-11-29-records-plan.md, by building-from-specs "Chains".`
+   BACKLOG #194 and #195 fold into its tasks.
+2. A full backlog sweep is due (120 open items, 15 swept in 90 days) and runs on Geoff's word.
+3. `intake-2` takes #159; the records plan's approval cleared its start.
 
 Before any deploy that carries `cleanup-store`, check read-only that the box store holds no restore-intent record (#148).
 

@@ -68,6 +68,24 @@ now milestone `engine`.
 
 ## Open
 
+- [ ] #199 Write the transcoding spec that amends the streamer spec's "Streaming and transcoding"
+  (`docs/specs/2026-09-07-streamer-2-0-design.md:511`) from `docs/research/2026-11-29-ios-streaming.md`. Every
+  lossy copy is made ahead of time, at intake and in one backfill, and served as a complete file with ranges:
+  Ogg Opus at 128, 96, and 64 kbps first, MP3 at 256, 192, and 128 kbps as the fallback, with ffmpeg as an
+  outside program and the latest iOS as the floor. It removes the fill-while-read cache, `Accept-Ranges: none`,
+  and offset seeking, names the approved client roster, and carries the research file's device checks. Left
+  alone, the streamer slices build the live-encode design the research replaced. Source: Geoff's transcoding
+  rulings, 2026-11-29 and 2026-11-30, and the records plan (`docs/specs/2026-11-29-records-plan.md`)
+  #milestone:playback #feature (2026-11-30)
+- [ ] #198 Write the spec that retires `internal/backup`, the `dubplate-server backup` verb, and rclone, and drops
+  `flac` from the box's packages (`cloud-init/user-data.yaml:127`), then trims rung 16's backup scope
+  (`docs/specs/2026-10-05-rungs-12-16-replan-design.md`). Geoff ruled on 2026-11-29 that 0.8 leaves backups to
+  the operator. Left alone, the binary ships a verb, a package, and two host tools that 0.8 no longer offers.
+  Source: the records plan (`docs/specs/2026-11-29-records-plan.md`) #improvement #arch (2026-11-30)
+- [ ] #197 `internal/auth/doc.go:12` says "The import test in internal/settings holds that line", but the test
+  is `TestConfigurationStaysInConfigFiles` in `internal/archtest/confighomes_test.go:47` since `harness-shape`
+  (PR #35). Left alone, a reader looking for the rule's check opens the wrong package. Found by the records plan
+  (`docs/specs/2026-11-29-records-plan.md`) #arch (2026-11-30)
 - [ ] #196 `TestRestore` checks the closing line against the code's own constant: `cmd/dubplate-server/restore_test.go:318`
   and `:356` build the expected text with `restoreRotation`, the const `restore.go:24` prints, so a reworded or
   emptied instruction still passes. Compare against the literal text. Found by PR #25's `cmd` read
@@ -114,7 +132,7 @@ now milestone `engine`.
 - [ ] #191 A submission event's `bad_extension` reason can show the FLAC-only wording whatever the collection admits.
   `reject.Lookup` and `reject.Of` (`internal/reject/reject.go:160`) always return it, and only
   `BadExtensionFor` names the formats. Ruled by Geoff on 2026-11-28: every render path names the collection's
-  formats, which closes the event-reason bypass of `reasonReader` that #88 names (`internal/intake/service.go:298`).
+  formats, which closes the event-reason bypass of `reasonReader` (`internal/intake/service.go:298`).
   The difference shows once a collection admits a second format, so it ships with that work or with `intake-2`,
   whichever comes first. Found by PR #33's review (`server-data`, checklist line 21) #bug #upload #milestone:intake (2026-11-28)
 - [ ] #177 The option structs and probe the health-check move added take a zero value unguarded: a nil
@@ -135,12 +153,6 @@ now milestone `engine`.
 - [ ] #182 The unidecode table checks follow symlinks and read without a size cap: `os.Stat` on the state directory and leaf (`internal/engine/matcher/unidecode/install.go:65`, `:74`) and `os.ReadFile` of the table (`doctor.go:17`, `install.go:90`, `:116`). A leaf that is a symlink passes the owner check against its target, and an oversized file is read whole into memory (the wheel download is capped at `fetch.go:39`, the file is not). Use `Lstat` and a limited read. Found by `structure-doctor`'s readers (PR #25) #security (2026-11-23)
 - [ ] #183 The backup remote row prints rclone's last stderr line as-is (`internal/backup/doctor.go:165`), and the unreachable-remote fallback prints the raw error (`:168`). An rclone error line can carry the remote's URL or an account name, and doctor's output is pasted into reports. Print a fixed phrase with the exit status, or scrub the line. Found by `structure-doctor`'s readers (PR #25) #security (2026-11-23)
 - [ ] #184 Two comments are stale after the health-check move: `openOperatorStore`'s doc says "both verbs" (`cmd/dubplate-server/member.go:51-57`) though `add`, `remove`, `demote`, `settings reset` and `list` now open the store through it or `withStore`, and `TestDoctorBoundaryProbe_EndToEnd` says "the shell newServeShell builds" (`cmd/dubplate-server/doctorrows_test.go:362`) though it calls `newServeShellVia` on a fixture tree. Found by `structure-doctor`'s readers (PR #25) #docs (2026-11-23)
-- [ ] #185 Fail on a new test-only export. The `deadcode` warning leg (`scripts/check.sh`, "exported
-  identifiers with no consumer", `CHECK_EXPORTED_UNUSED`) lets a new export that only tests reach land with a
-  warning. Make the leg fail, with today's findings listed as named exclusions that only shrink. That leg's
-  warning status is a recorded rule, so it changes by a new record superseding the one that holds it. Task 10 of
-  `docs/specs/2026-11-23-architecture-cleanup.md` folds it. Source: Geoff, 2026-11-23 and the
-  lean-project-pattern spec's task 2 ceiling rule #improvement #gate *(swept 2026-11-23)*
 - [ ] #148 Restore-seal and intent hardening from `cleanup-store`'s reads (PR #14), none blocking. Before any deploy of this branch, check the box's store leaf for a restore-intent record, because the flat wire shape refuses an old nested one with `restore --resume` refusing it too (or bump `intentFormat` so the refusal names the cause). Pin `SealStage`'s call in `StageFile` with a test, since nothing fails if it is deleted. Make `Record` require a sealed stage, not only a verified one. `SealStage` chmods and opens the stage path before `verifyStage`'s `Lstat`, so lstat first or open with `O_NOFOLLOW`. Comment `RestoreIntent` as the on-disk wire. Refuse `into_nonempty` without `library_root`. #improvement #store *(swept 2026-11-23)*
 - [ ] #149 Lock and bounds tidy-ups from `cleanup-store`'s reads (PR #14), none blocking: document on
   `ServeOptions.MigrationWait` that zero waits on the context alone (`waitLock` with a zero bound is unbounded;
@@ -330,12 +342,8 @@ now milestone `engine`.
   without a rate limit (the session cap counts only `uploading`), concurrent creates of one file truncating the
   member's own upload, and an authorize-versus-tusd-lock race that lets one PATCH write after a cancel (bounded,
   swept). Found by the `intake-1` pass, 2026-10-12 #milestone:intake #security *(swept 2026-11-23)*
-- [ ] #88 `intake-2` cleanups from PR #6's triage: `Limits` (`seam.go:24`) and `limits` (`limits.go:21`) are
-  twin structs; `TestAcquireSharedNonblocking_HeldExclusiveNamesOwnPid` flaked once (its rename is #142); and
-  `sweepNonces` (`cmd/dubplate-server/serve.go:457`) is never joined at teardown. The `TestLayering` pair and
-  the event-reason bypass of `reasonReader` merge into the architecture read's findings at
-  `internal/harness/conform/arch_test.go:1` and `internal/intake/seam.go:244`. The boundary-probe hang is #144.
-  #milestone:intake #test *(swept 2026-11-23)*
+- [ ] #88 `sweepNonces` (`cmd/dubplate-server/servewire.go:324`), started at `servewire.go:173`, is never
+  joined at teardown. The boundary-probe hang is #144. #milestone:intake #test *(swept 2026-11-30)*
 - [ ] #89 The deploy pass owes, from PR #6's triage (items 9 and 14): confirm the legacy `/srv/music/staging` (the
   musicbox estate's, 2000:2000) is empty or absent before the first deploy, since the first sweep cleans anything in
   it as rowless; narrow `/srv/music` in the serve unit's `ReadWritePaths` with `ReadOnlyPaths` or `InaccessiblePaths`
@@ -413,15 +421,11 @@ now milestone `engine`.
   `TestRenderTemplate` (`templatekeys_test.go:191`), and `TestCodes` (`internal/ops/errors_test.go:142`), a
   literal pin that `opshttp/document_test.go:389-396` already covers through `ops.Codes()`. Findings O15 and
   O16, `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #test *(swept 2026-11-23)*
-- [ ] #156 Process tags in the guarded packages. Round `engine` (PR #17) cleared the engine and harness tags
-  and added a wide citation pattern that skips `cmd/dubplate-server`, `internal/serve`, `internal/auth`, and
-  `internal/intake`, which held 53 matching lines on 2026-11-16. Clearing them lets the skip go. Known sites:
-  "(review m5)" at `internal/auth/config.go:99` and `:110`, "(spec:938-944)" at `internal/serve/serve.go:296`
-  and `serve_test.go:74`, "R20" and "R-M" at `internal/serve/server_test.go:132`, `:227`, and
-  `freebind_other.go:11`, and "R-5cii12" at `cmd/dubplate-server/web_test.go:253` and `:460`. The `webapp`
-  exports merge into the architecture read's findings at `internal/webapp/csp.go:63` and
-  `internal/webapp/document.go:391`. Found by `cleanup-ops` T5 and T6, 2026-11-16 #arch #test *(swept
-  2026-11-23)*
+- [ ] #156 The wide process-citation pattern skips `cmd/dubplate-server`, `internal/serve`, `internal/auth`, and
+  `internal/intake` (`scripts/check.sh:825`), but their non-test comments hold no match now, so the skip can
+  go. The remaining tags sit in test files (`internal/auth/{dir,epoch,nonce}_test.go`,
+  `internal/serve/{server,strip,prefix}_test.go`, `cmd/dubplate-server/web_test.go`), which the leg does not
+  scan (#168). #arch #test *(swept 2026-11-30)*
 - [ ] #158 Should `doctor` refuse an over-broad trusted-proxy range? The roster audit's `client_ip` follows the
   trusted-proxy policy, so a range that trusts too many hosts lets an admin write the wrong address into the audit
   log. Raised by the `cleanup-ops` security read, filed on Geoff's pick in the round's close packet, 2026-11-17
@@ -456,8 +460,7 @@ now milestone `engine`.
   `internal/engine/tagio/conform_test.go:355` and `:358`, `internal/engine/tag/tag_test.go:88`,
   `internal/harness/analysis/adjudication_test.go:356` and `:360`. The `config` and `conform` test tags merge
   into the architecture read's findings at `internal/config/thresholds_test.go:145` and
-  `internal/harness/conform/component.go:19`. Found by `engine` (PR #17), 2026-11-17 #test #gate *(swept
-  2026-11-23)*
+  `internal/harness/conform/component.go:19`. Found by `engine` (PR #17), 2026-11-17 #test #gate *(swept 2026-11-30)*
 - [ ] #170 The "must not be nil" function fields are unenforced: `intake.New` (`EarliestAdmin`), `local.New` and
   `backup.Job.validate` (`Now`) panic on first use when a caller leaves one nil. Every caller sets them and the
   convention matches the existing `Now` fields. Decide whether a constructor refuses a nil. `structure-base` (PR #18) kept them as is. Found by `structure-base` (PR #18), 2026-11-20 #improvement *(swept 2026-11-23)*
@@ -476,7 +479,7 @@ now milestone `engine`.
   `os.Environ()` to child verbs (`cmd/dubplate-server/backup_test.go:81`, `restore_test.go:38`,
   `internal/backup/job_test.go:907`, `internal/ops/local/process_test.go:135`). `scripts/check.sh` unsets every
   such name since 2026-11-23, so the gate no longer passes them. Have each of those tests build its child's
-  environment from the names it sets. Found by the 2026-11-22 sweep #test #security (2026-11-22) *(swept 2026-11-23)*
+  environment from the names it sets. Found by the 2026-11-22 sweep #test #security (2026-11-22) *(swept 2026-11-30)*
 - [ ] #188 Let the uploader or an admin settle a held album by pasting its MusicBrainz release link or id. The
   matcher then scores only that release, and the album admits against it when the match holds. On 2026-11-26 beets'
   quiet import on pavilion skipped De La Soul "3 Feet High and Rising (35th Anniversary)" (29 tracks) for no
@@ -669,6 +672,9 @@ Standing rulings. A sweep skips this section, and only Geoff reopens an entry, b
 
 ## Done
 
+- [x] #185 Fail on a new test-only export: the `deadcode` leg fails on a finding outside its exclusion file.
+  Source: Geoff, 2026-11-23 #improvement #gate: done: commit `360712b4` (the architecture cleanup, task 10)
+  *(2026-11-23 → 2026-11-30)*
 - [x] #77 `api request admitted` is logged before the method and path checks, so an unknown operation logs as
   admitted. Take it in a log pass. From PR #4, 2026-10-12 #ops: done: `internal/ops/opshttp/opshttp.go:215-217` (`cleanup-ops`) *(2026-11-23)*
 - [x] #121 The ops seam, residue after `cleanup-ops`: the admit order, the four removed operations, and the audit

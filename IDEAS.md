@@ -118,6 +118,16 @@ nearest precedent: an experimental Jellyfin API, off by default, of 87 routes in
 Source: the 2026-11-29 protocol survey in `docs/research/2026-11-29-ios-streaming.md`,
 "Other standards"; Geoff placed it here for after 0.8, 2026-11-30.
 
+### Scheduled database backup
+A setting that copies the server's database to a local folder on a schedule and keeps the
+last few copies. An operator with no backup in place would want the library's
+metadata kept safe without setting anything else up. The music files stay the operator's
+to back up. Navidrome ships the nearest precedent: `Backup.Path`, `Backup.Schedule`, and
+`Backup.Count`, where the schedule turns off unless all three are set
+(`conf/configuration.go:904`, Navidrome `c28cbc3`). It builds on the store. Source: Geoff's
+backup ruling of 2026-11-29, which left backups to the operator at 0.8 and placed this
+feature after it, recorded in `docs/specs/2026-11-29-records-plan.md`, "Backlog sweep".
+
 ## Requests
 
 None yet.
