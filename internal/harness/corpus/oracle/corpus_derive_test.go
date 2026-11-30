@@ -68,7 +68,9 @@ func TestCorpusReDerivesToItsCommittedRecords(t *testing.T) {
 				t.Skip("case carries no committed expected record; nothing to re-derive against")
 			}
 
-			got, err := Derive(context.Background(), c, opts)
+			caseOpts := opts
+			caseOpts.Dir = dir
+			got, err := Derive(context.Background(), c, caseOpts)
 			if err != nil {
 				t.Fatalf("re-derive %s: %v", id, err)
 			}
@@ -84,8 +86,8 @@ func TestCorpusReDerivesToItsCommittedRecords(t *testing.T) {
 	}
 }
 
-// TestPinnedDateMovesTheRealYearPenalty is the plan's required proof
-// riding the actual smoke corpus: it derives corpus/cases/year-penalty
+// TestPinnedDateMovesTheRealYearPenalty rides the actual smoke
+// corpus: it derives corpus/cases/year-penalty
 // under its committed eval date and again under a different one, and
 // checks the case's own year-penalty component (not just the aggregate
 // distance) moves between them, so the pinned date is causally in the
@@ -101,6 +103,7 @@ func TestPinnedDateMovesTheRealYearPenalty(t *testing.T) {
 		t.Fatalf("locate repo root: %v", err)
 	}
 	dir := filepath.Join(root, "corpus", "cases", "year-penalty")
+	opts.Dir = dir
 
 	near, err := cassette.LoadCase(dir)
 	if err != nil {

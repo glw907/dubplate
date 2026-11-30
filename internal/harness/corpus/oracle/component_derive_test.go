@@ -17,9 +17,8 @@ import (
 // TestComponentTableReDerivesToItsCommittedTable is the assertion the
 // gate cannot make: it re-runs derive_component.py and diffs the result
 // against corpus/analysis/components.json. The gate-resident test
-// checks that table's schema and coverage only, since the Go matcher a
-// row's output will eventually be compared against does not exist until
-// rung 3.
+// checks that table's schema and coverage only; checking the numbers
+// needs beets.
 func TestComponentTableReDerivesToItsCommittedTable(t *testing.T) {
 	opts := venvOptions(t)
 	root, err := harness.RepoRoot()
@@ -28,9 +27,9 @@ func TestComponentTableReDerivesToItsCommittedTable(t *testing.T) {
 	}
 	path := filepath.Join(root, "corpus", "analysis", "components.json")
 
-	raw, err := DeriveComponentTable(context.Background(), opts)
+	raw, err := componentTable(context.Background(), opts)
 	if err != nil {
-		t.Fatalf("DeriveComponentTable: %v", err)
+		t.Fatalf("componentTable: %v", err)
 	}
 	var derived analysis.ComponentTable
 	if err := json.Unmarshal(raw, &derived); err != nil {

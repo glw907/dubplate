@@ -36,11 +36,11 @@ func venvOptions(t *testing.T) Options {
 	return Options{Venv: venv}
 }
 
-// smokeCase loads the checked-in fixture case and points caseDir at
-// it. The fixture is shaped like a smoke corpus case (one album, one
-// release lookup, a live year penalty) but is synthetic: real captures
-// arrive with the corpus itself.
-func smokeCase(t *testing.T, evalDate string) *cassette.Case {
+// smokeCase loads the checked-in fixture case and returns it with
+// opts pointed at its directory. The fixture is shaped like a smoke
+// corpus case (one album, one release lookup, a live year penalty) but
+// is synthetic: real captures arrive with the corpus itself.
+func smokeCase(t *testing.T, opts Options, evalDate string) (*cassette.Case, Options) {
 	t.Helper()
 	dir, err := filepath.Abs(filepath.Join("testdata", "cases", "smoke"))
 	if err != nil {
@@ -51,16 +51,13 @@ func smokeCase(t *testing.T, evalDate string) *cassette.Case {
 		t.Fatalf("load fixture case: %v", err)
 	}
 	c.EvalDate = evalDate
-
-	orig := caseDir
-	caseDir = func(*cassette.Case) (string, error) { return dir, nil }
-	t.Cleanup(func() { caseDir = orig })
-	return c
+	opts.Dir = dir
+	return c, opts
 }
 
 func TestDeriveRunsPinnedBeets(t *testing.T) {
-	c := smokeCase(t, "2024-01-15")
-	exp, err := Derive(context.Background(), c, venvOptions(t))
+	c, opts := smokeCase(t, venvOptions(t), "2024-01-15")
+	exp, err := Derive(context.Background(), c, opts)
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -118,8 +115,7 @@ func TestDeriveRunsPinnedBeets(t *testing.T) {
 // merely on a Go-decoded record, so Python-side key ordering or float
 // formatting drift can actually fail.
 func TestShimStdoutIsByteIdentical(t *testing.T) {
-	c := smokeCase(t, "2024-01-15")
-	opts := venvOptions(t)
+	c, opts := smokeCase(t, venvOptions(t), "2024-01-15")
 
 	first, err := deriveRaw(context.Background(), c, opts)
 	if err != nil {
@@ -143,15 +139,13 @@ func TestShimStdoutIsByteIdentical(t *testing.T) {
 // penalty by the span ending at today's year, so a case derived under
 // a later date scores differently on identical input.
 func TestPinnedDateMovesTheYearPenalty(t *testing.T) {
-	opts := venvOptions(t)
-
-	near := smokeCase(t, "2024-01-15")
+	near, opts := smokeCase(t, venvOptions(t), "2024-01-15")
 	nearExp, err := Derive(context.Background(), near, opts)
 	if err != nil {
 		t.Fatalf("derive at 2024-01-15: %v", err)
 	}
 
-	far := smokeCase(t, "2034-01-15")
+	far, opts := smokeCase(t, venvOptions(t), "2034-01-15")
 	farExp, err := Derive(context.Background(), far, opts)
 	if err != nil {
 		t.Fatalf("derive at 2034-01-15: %v", err)

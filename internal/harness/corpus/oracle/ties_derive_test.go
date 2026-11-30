@@ -65,9 +65,11 @@ func TestTieLedgerMatchesTheCorpus(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadCase(%s): %v", dir, err)
 		}
-		entry, err := DeriveTies(context.Background(), c, opts)
+		caseOpts := opts
+		caseOpts.Dir = dir
+		entry, err := ties(context.Background(), caseOpts, c)
 		if err != nil {
-			t.Fatalf("DeriveTies(%s): %v", c.ID, err)
+			t.Fatalf("ties(%s): %v", c.ID, err)
 		}
 		entries = append(entries, entry)
 	}
@@ -98,7 +100,7 @@ func TestTieLedgerMatchesTheCorpus(t *testing.T) {
 }
 
 // TestDeriveTiesSkipsARecordWithNoCandidate proves the skip path
-// directly, ahead of any family 14 case landing: a case whose derived
+// directly, without a committed case that needs it: a case whose derived
 // record carries no candidate (the shape a zero-track release leaves
 // behind once beets' own _add_candidate drops it) returns a skipped
 // row instead of erroring, and never starts the replay stub or
@@ -111,9 +113,9 @@ func TestDeriveTiesSkipsARecordWithNoCandidate(t *testing.T) {
 		Expected: &cassette.Outcome{Candidates: nil},
 	}
 
-	entry, err := DeriveTies(context.Background(), c, Options{})
+	entry, err := ties(context.Background(), Options{}, c)
 	if err != nil {
-		t.Fatalf("DeriveTies: %v", err)
+		t.Fatalf("ties: %v", err)
 	}
 	if entry.CaseID != c.ID {
 		t.Errorf("case_id = %q, want %q", entry.CaseID, c.ID)

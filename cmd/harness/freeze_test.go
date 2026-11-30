@@ -12,15 +12,16 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/oracle"
 )
 
-// fakeShimPath resolves the fakeshim fixture of
+// fakeVenvPath resolves the fakevenv fixture of
 // internal/harness/corpus/oracle relative to this package. Freeze is a
 // thin wrapper over oracle.Derive, so its tests run against the same
-// fake shim that proves the adapter.
-func fakeShimPath(t *testing.T) string {
+// fake venv, and through it the same fake shim, that proves the
+// adapter.
+func fakeVenvPath(t *testing.T) string {
 	t.Helper()
-	path, err := filepath.Abs(filepath.Join("..", "..", "internal", "harness", "corpus", "oracle", "testdata", "fakeshim"))
+	path, err := filepath.Abs(filepath.Join("..", "..", "internal", "harness", "corpus", "oracle", "testdata", "fakevenv"))
 	if err != nil {
-		t.Fatalf("resolve fakeshim path: %v", err)
+		t.Fatalf("resolve fakevenv path: %v", err)
 	}
 	return path
 }
@@ -74,7 +75,7 @@ func TestFreezeWritesRecordThroughCaseWrite(t *testing.T) {
 	dir := t.TempDir()
 	seedFreezeCase(t, dir)
 
-	if err := runFreeze(context.Background(), dir, oracle.Options{Shim: fakeShimPath(t)}); err != nil {
+	if err := runFreeze(context.Background(), dir, oracle.Options{Venv: fakeVenvPath(t)}); err != nil {
 		t.Fatalf("runFreeze: %v", err)
 	}
 
@@ -102,7 +103,7 @@ func TestFreezeRefusesToOverwriteOnMisses(t *testing.T) {
 	}
 
 	t.Setenv("FAKESHIM_TRIGGER_MISS", "1")
-	err := runFreeze(context.Background(), dir, oracle.Options{Shim: fakeShimPath(t)})
+	err := runFreeze(context.Background(), dir, oracle.Options{Venv: fakeVenvPath(t)})
 	if err == nil {
 		t.Fatal("runFreeze with an unanswered request: got nil error, want one")
 	}
@@ -133,7 +134,7 @@ func TestFreezeRefusesToOverwriteOnMisses(t *testing.T) {
 func TestFreezeIsIdempotentExceptExpected(t *testing.T) {
 	dir := t.TempDir()
 	seedFreezeCase(t, dir)
-	opts := oracle.Options{Shim: fakeShimPath(t)}
+	opts := oracle.Options{Venv: fakeVenvPath(t)}
 
 	if err := runFreeze(context.Background(), dir, opts); err != nil {
 		t.Fatalf("first freeze: %v", err)

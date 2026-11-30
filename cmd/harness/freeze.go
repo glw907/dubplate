@@ -50,13 +50,12 @@ func newFreezeCmd() *cobra.Command {
 	return cmd
 }
 
-// runFreeze loads the case at dir, derives it against opts (with Dir
-// set to dir, authoritative over the corpus/cases/<ID> default), and
-// writes the resulting record back through [cassette.SaveCase]. It
-// refuses to write when the derivation leaves a miss file behind:
-// an unanswered request means the case is only half-derived, and
-// freezing it would commit a record the case's own request log cannot
-// reproduce.
+// runFreeze loads the case at dir, derives it against opts with Dir
+// set to dir, and writes the resulting record back through
+// [cassette.SaveCase]. It refuses to write when the derivation leaves
+// a miss file behind: an unanswered request means the case is only
+// half-derived, and freezing it would commit a record the case's own
+// request log cannot reproduce.
 func runFreeze(ctx context.Context, dir string, opts oracle.Options) error {
 	c, err := cassette.LoadCase(dir)
 	if err != nil {

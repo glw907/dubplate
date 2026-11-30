@@ -19,7 +19,7 @@ import (
 // hypothesisPatternTable names the SD_PATTERNS substitution each
 // analysis.StringHeuristicHypotheses member's probe cases derive their
 // defect-free figure under ([analysis.DefectFree]'s own doc comment):
-// the bracket-discount-free table for bug-remix-parenthetical's four
+// the bracket-discount-free table for bug-remix-parenthetical's
 // adv-remix-* rows.
 var hypothesisPatternTable = map[string]string{
 	"bug-remix-parenthetical": "SDPatternsNoBracketDiscount",
@@ -27,10 +27,10 @@ var hypothesisPatternTable = map[string]string{
 
 // defectFreeSubjects resolves analysis.StringHeuristicHypotheses' probe
 // cases from the real, committed oracle-bug and adjudication ledgers
-// into the four DefectFreeSubjects the ledgers populate. pattern names
+// into the subjects the ledgers populate. pattern names
 // the substitution: an empty string asks for the both-ways check's
 // baseline half, and the named table asks for the defect-free figure.
-func defectFreeSubjects(t *testing.T, root string, pattern func(hypothesis string) string) []DefectFreeSubject {
+func defectFreeSubjects(t *testing.T, root string, pattern func(hypothesis string) string) []defectFreeSubject {
 	t.Helper()
 	bugs, err := analysis.LoadOracleBugLedger(filepath.Join(root, "corpus", "analysis"))
 	if err != nil {
@@ -51,7 +51,7 @@ func defectFreeSubjects(t *testing.T, root string, pattern func(hypothesis strin
 		bugByID[e.ID] = e
 	}
 
-	var subjects []DefectFreeSubject
+	var subjects []defectFreeSubject
 	for _, hyp := range analysis.StringHeuristicHypotheses {
 		entry, ok := bugByID[hyp]
 		if !ok {
@@ -71,7 +71,7 @@ func defectFreeSubjects(t *testing.T, root string, pattern func(hypothesis strin
 			if _, ok := adjByCase[caseID]; !ok {
 				t.Fatalf("adjudications.json carries no row for probe case %s", caseID)
 			}
-			subjects = append(subjects, DefectFreeSubject{
+			subjects = append(subjects, defectFreeSubject{
 				CaseID:       caseID,
 				ReleaseMBID:  c.Expected.Candidates[0].AlbumID,
 				ResponsePath: c.Requests[0].Response,
@@ -83,33 +83,47 @@ func defectFreeSubjects(t *testing.T, root string, pattern func(hypothesis strin
 	return subjects
 }
 
-// deriveDefectFreeRows runs DeriveDefectFree over subjects and decodes
-// its document, rejecting any key the row type has no field for.
-func deriveDefectFreeRows(t *testing.T, opts Options, subjects []DefectFreeSubject) []DefectFreeRow {
+// defectFreeRow is one subject's derived figures, exactly as
+// derive_defect_free.py prints them. Mapping is the re-solved
+// assign_items pairing under the substituted table, item index to
+// track index, so a caller can verify the mapping itself did not
+// change under the substitution rather than assuming it held.
+type defectFreeRow struct {
+	CaseID         string         `json:"case_id"`
+	Distance       float64        `json:"distance"`
+	Recommendation string         `json:"recommendation"`
+	Action         string         `json:"action"`
+	PatternTable   string         `json:"pattern_table"`
+	Mapping        map[string]int `json:"mapping"`
+}
+
+// deriveDefectFreeRows runs defectFree over subjects and decodes its
+// document, rejecting any key the row type has no field for.
+func deriveDefectFreeRows(t *testing.T, opts Options, subjects []defectFreeSubject) []defectFreeRow {
 	t.Helper()
-	raw, err := DeriveDefectFree(context.Background(), opts, subjects)
+	raw, err := defectFree(context.Background(), opts, subjects)
 	if err != nil {
-		t.Fatalf("DeriveDefectFree: %v", err)
+		t.Fatalf("defectFree: %v", err)
 	}
 	var doc struct {
 		ShimVersion  string          `json:"shim_version"`
 		BeetsVersion string          `json:"beets_version"`
-		Rows         []DefectFreeRow `json:"rows"`
+		Rows         []defectFreeRow `json:"rows"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&doc); err != nil {
-		t.Fatalf("decode DeriveDefectFree output: %v", err)
+		t.Fatalf("decode defectFree output: %v", err)
 	}
 	if doc.ShimVersion == "" || doc.BeetsVersion == "" {
-		t.Fatal("DeriveDefectFree document carries no shim_version or beets_version")
+		t.Fatal("defectFree document carries no shim_version or beets_version")
 	}
 	return doc.Rows
 }
 
 // TestDefectFreeReproducesCommittedDistanceBitIdentically is the
-// both-ways check's baseline half (R20, M-a): run with SD_PATTERNS
-// untouched over all four string-heuristic subjects, and every row's
+// both-ways check's baseline half: run with SD_PATTERNS untouched over
+// every string-heuristic subject, and every row's
 // distance must equal the case's own committed candidate distance,
 // bit-identically. A script that cannot reproduce the committed number
 // has not proved its counterfactual half, so the defect-free half below
@@ -140,11 +154,10 @@ func TestDefectFreeReproducesCommittedDistanceBitIdentically(t *testing.T) {
 	}
 }
 
-// TestDefectFreeMatchesTheFirstPopulation is this task's acceptance
-// line for the four rows: every derived defect-free distance,
-// recommendation, action, and pattern_table must equal the block
-// corpus/analysis/adjudications.json commits for that row, and the test
-// reports each pair (R13's one-time numeric half).
+// TestDefectFreeMatchesTheFirstPopulation requires every derived
+// defect-free distance, recommendation, action, and pattern_table to
+// equal the block corpus/analysis/adjudications.json commits for that
+// row, and reports each pair.
 func TestDefectFreeMatchesTheFirstPopulation(t *testing.T) {
 	opts := venvOptions(t)
 	root, err := harness.RepoRoot()
@@ -224,7 +237,7 @@ func TestDefectFreeMatchesTheFirstPopulation(t *testing.T) {
 	}
 }
 
-// TestDefectFreeReDeriveCatchesAPerturbation is named mutation 7: one
+// TestDefectFreeReDeriveCatchesAPerturbation proves that one
 // committed defect_free.distance perturbed by one ULP must make the
 // re-derive diff fire, proving the comparison above has teeth rather
 // than vacuously passing whatever the shim happens to produce.
@@ -271,12 +284,12 @@ func TestDefectFreeReDeriveCatchesAPerturbation(t *testing.T) {
 	}
 }
 
-// TestDefectFreeReDeriveCatchesTheMonkeypatchRemoved is named mutation
-// 8: with the SD_PATTERNS substitution removed (every subject asks for
+// TestDefectFreeReDeriveCatchesTheMonkeypatchRemoved proves that, with
+// the SD_PATTERNS substitution removed (every subject asks for
 // the untouched table, as the both-ways check's baseline half does),
 // every derived distance equals its own baseline rather than its
-// committed defect-free figure, so the re-derive diff fires on all four
-// rows.
+// committed defect-free figure, so the re-derive diff fires on every
+// row.
 func TestDefectFreeReDeriveCatchesTheMonkeypatchRemoved(t *testing.T) {
 	opts := venvOptions(t)
 	root, err := harness.RepoRoot()

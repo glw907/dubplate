@@ -1,78 +1,35 @@
-// Package oracle drives beets against a [cassette.Case]: the adapter
-// half lives here in Go, the shim half in derive_oracle.py alongside
-// it, because the shim is the code that actually knows beets, and a
-// future beets bump must be able to edit only this package. The shim
-// runs under a uv-pinned venv (tools/venv) that the repository gate
-// never requires; [Derive] and [Reconcile] are exercised by the
-// oracle-tagged tests `make derive` runs. Derive owns a run: rendering
-// the case's config profile against a [stub.Server], launching exactly
-// one shim process, and validating the record the shim reports before
-// handing it back as a [cassette.Outcome].
+// Package oracle drives beets against a [cassette.Case]. The Go half
+// here owns a run: the rendered config profile, the replay
+// [stub.Server], and one Python process per call. The scripts beside
+// it own everything that knows beets, so a future beets bump edits
+// only this package. The scripts run under the uv-pinned venv in
+// tools/venv, which the repository gate never requires. The ledger
+// drivers carry the oracle build tag because only the tagged tests
+// that rewrite corpus/analysis call them.
 package oracle
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
 
-	"github.com/glw907/dubplate/internal/harness"
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
-	"github.com/glw907/dubplate/internal/harness/corpus/stub"
 )
 
-// Options carries the pinned Python venv and, for tests, a shim
-// override.
+// Options configures one run.
 type Options struct {
-	Venv string // path to the pinned uv venv; unused when Shim is set
-	Shim string // shim executable path; empty means the package's own shim
-	Dir  string // case directory to derive against, overriding the corpus/cases/<ID> default; authoritative for any directory, staging or committed
-}
-
-// metadataSourcePlugins are the beets plugins that supply match
-// candidates (beetsplug/musicbrainz.py and its siblings); fetchart,
-// embedart, and replaygain never count even if a profile listed them,
-// since they are matching-inert.
-var metadataSourcePlugins = map[string]bool{
-	"musicbrainz": true,
-	"discogs":     true,
-	"spotify":     true,
-	"deezer":      true,
-	"beatport":    true,
-}
-
-// loadProfile reads the named profile's raw YAML from corpus/profiles
-// under the repository root. Tests substitute this var to exercise
-// Derive against profile content the checked-in corpus never carries.
-var loadProfile = func(name string) ([]byte, error) {
-	root, err := harness.RepoRoot()
-	if err != nil {
-		return nil, err
-	}
-	return os.ReadFile(filepath.Join(root, "corpus", "profiles", name+".yaml"))
-}
-
-// caseDir resolves c's on-disk directory, corpus/cases/<ID> under the
-// repository root, the same directory [cassette.LoadCase] read it
-// from. Tests substitute this var to point at a scratch fixture
-// instead of the checked-in corpus.
-var caseDir = func(c *cassette.Case) (string, error) {
-	root, err := harness.RepoRoot()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(root, "corpus", "cases", c.ID), nil
+	Venv string // pinned uv venv whose python3 runs every script
+	Dir  string // case directory the replay stub serves; required by every call that takes a case
 }
 
 // Derive runs the oracle for one case: it renders the case's config
 // profile with the stub's MusicBrainz host substituted, starts a
-// replay [stub.Server] over the case's captured responses, launches
-// exactly one shim process with PYTHONHASHSEED=0 in its environment,
-// and decodes and validates the record before returning it.
+// replay [stub.Server] over the case's captured responses in
+// opts.Dir, launches exactly one derive_oracle.py process with
+// PYTHONHASHSEED=0 in its environment, and decodes and validates the
+// record before returning it. The stub's unanswered requests are left
+// in opts.Dir's miss file whether or not the run succeeds.
 //
 // Derive fails loudly, never silently, when the shim's echoed
 // evaluation date disagrees with c.EvalDate, when the shim omits its
@@ -81,41 +38,47 @@ var caseDir = func(c *cassette.Case) (string, error) {
 // plugin.
 func Derive(ctx context.Context, c *cassette.Case, opts Options) (*cassette.Outcome, error) {
 	raw, err := deriveRaw(ctx, c, opts)
-	if err != nil {
-		return nil, err
+	var exp *cassette.Outcome
+	if err == nil {
+		exp, err = decodeOutcome(raw, c.EvalDate)
 	}
+	if err != nil {
+		return nil, fmt.Errorf("oracle: derive %s: %w", c.ID, err)
+	}
+	return exp, nil
+}
 
+func decodeOutcome(raw []byte, evalDate string) (*cassette.Outcome, error) {
 	var exp cassette.Outcome
 	if err := json.Unmarshal(raw, &exp); err != nil {
-		return nil, fmt.Errorf("oracle: derive %s: decode shim output: %w", c.ID, err)
+		return nil, fmt.Errorf("decode shim output: %w", err)
 	}
-	if exp.EchoedDate != c.EvalDate {
-		return nil, fmt.Errorf("oracle: derive %s: shim echoed date %q, case wants %q", c.ID, exp.EchoedDate, c.EvalDate)
+	if exp.EchoedDate != evalDate {
+		return nil, fmt.Errorf("shim echoed date %q, case wants %q", exp.EchoedDate, evalDate)
 	}
 	if exp.ConfigHash == "" {
-		return nil, fmt.Errorf("oracle: derive %s: shim omitted its config hash", c.ID)
+		return nil, errors.New("shim omitted its config hash")
 	}
-	if err := validateFieldPresent(raw, "thresholds"); err != nil {
-		return nil, fmt.Errorf("oracle: derive %s: %w", c.ID, err)
-	}
-	if err := validateFieldPresent(raw, "weights"); err != nil {
-		return nil, fmt.Errorf("oracle: derive %s: %w", c.ID, err)
+	if err := requireKeys(raw, "thresholds", "weights"); err != nil {
+		return nil, err
 	}
 	return &exp, nil
 }
 
-// validateFieldPresent proves raw's document carried a top-level key
-// named field at all. Both [cassette.Outcome].Thresholds and .Weights
-// decode to their zero value whether the shim omitted the key or
-// reported it empty, so presence is checked against the raw document
-// rather than the decoded struct.
-func validateFieldPresent(raw []byte, field string) error {
+// requireKeys proves raw's document carries each top-level key at all.
+// [cassette.Outcome]'s Thresholds and Weights decode to their zero
+// value whether the shim omitted the key or reported it empty, so
+// presence is checked against the raw document rather than the
+// decoded struct.
+func requireKeys(raw []byte, keys ...string) error {
 	var probe map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &probe); err != nil {
 		return fmt.Errorf("decode shim output: %w", err)
 	}
-	if len(probe[field]) == 0 {
-		return fmt.Errorf("shim omitted its %s", field)
+	for _, k := range keys {
+		if len(probe[k]) == 0 {
+			return fmt.Errorf("shim omitted its %s", k)
+		}
 	}
 	return nil
 }
@@ -124,151 +87,35 @@ func validateFieldPresent(raw []byte, field string) error {
 // unparsed, which is what the determinism proof diffs: a Go-decoded
 // record would hide Python-side key ordering or float formatting drift.
 func deriveRaw(ctx context.Context, c *cassette.Case, opts Options) ([]byte, error) {
-	dir := opts.Dir
-	if dir == "" {
-		var err error
-		dir, err = caseDir(c)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	srv, err := stub.New(c, dir)
-	if err != nil {
-		return nil, fmt.Errorf("oracle: start stub for %s: %w", c.ID, err)
-	}
-	defer func() { _ = srv.Close() }()
-
-	scratch, err := os.MkdirTemp("", "dubplate-oracle-*")
-	if err != nil {
-		return nil, fmt.Errorf("oracle: scratch dir: %w", err)
-	}
-	defer func() { _ = os.RemoveAll(scratch) }()
-
-	profile, err := renderProfile(c.Profile, scratch, filepath.Join(scratch, "library.db"), srv.Addr())
+	s, err := openSession(c, opts.Dir)
 	if err != nil {
 		return nil, err
 	}
-	profilePath := filepath.Join(scratch, "config.yaml")
-	if err := os.WriteFile(profilePath, profile, 0o644); err != nil {
-		return nil, fmt.Errorf("oracle: write rendered profile: %w", err)
-	}
+	defer s.Close()
 
-	inputPath := filepath.Join(scratch, "input.json")
-	if err := writeShimInput(inputPath, c); err != nil {
+	input, err := writeJSON(s.scratch, "input.json", shimInput{CaseID: c.ID, EvalDate: c.EvalDate, Items: c.Input.Items})
+	if err != nil {
 		return nil, err
 	}
 
-	raw, err := runShim(ctx, opts, profilePath, inputPath)
-	// The stub's miss list is collected regardless of runShim's own
-	// outcome: a shim failure is often caused by a request the case
-	// log never covered, so the miss file is diagnostic either way.
-	// A write failure here only surfaces when the shim itself
-	// succeeded; the shim's own error always takes priority.
-	if missErr := cassette.WriteMisses(dir, srv.Misses()); missErr != nil && err == nil {
+	raw, err := runScript(ctx, opts, "derive_oracle.py", s.profile, input)
+	// A shim failure is often caused by a request the case log never
+	// covered, so the miss file is written either way; the shim's own
+	// error takes priority over a failure to write it.
+	if missErr := cassette.WriteMisses(opts.Dir, s.srv.Misses()); missErr != nil && err == nil {
 		err = missErr
 	}
 	if err != nil {
-		return nil, fmt.Errorf("oracle: derive %s: %w", c.ID, err)
+		return nil, err
 	}
 	return raw, nil
 }
 
-// renderProfile loads the named profile, substitutes its box-path
-// placeholders with libDir/libDB and appends a musicbrainz: block
-// pointed at host ({host, https: no, ratelimit: 100}),
-// after checking the profile resolves to exactly one metadata source.
-func renderProfile(name, libDir, libDB, host string) ([]byte, error) {
-	raw, err := loadProfile(name)
-	if err != nil {
-		return nil, fmt.Errorf("oracle: load profile %s: %w", name, err)
-	}
-
-	rendered := strings.NewReplacer(
-		"{{DUBPLATE_LIBRARY_DIR}}", libDir,
-		"{{DUBPLATE_LIBRARY_DB}}", libDB,
-	).Replace(string(raw))
-
-	if n := countMetadataSources(rendered); n != 1 {
-		return nil, fmt.Errorf("oracle: profile %s: rendered plugins line names %d metadata sources, want exactly 1", name, n)
-	}
-
-	rendered += fmt.Sprintf("\nmusicbrainz:\n  host: %q\n  https: no\n  ratelimit: 100\n", host)
-	return []byte(rendered), nil
-}
-
-// countMetadataSources returns how many recognized metadata-source
-// plugins profile's plugins: line names. It returns 0 when the
-// profile carries no plugins: line at all.
-func countMetadataSources(profile string) int {
-	for line := range strings.SplitSeq(profile, "\n") {
-		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "plugins:")
-		if !ok {
-			continue
-		}
-		n := 0
-		for p := range strings.FieldsSeq(rest) {
-			if metadataSourcePlugins[p] {
-				n++
-			}
-		}
-		return n
-	}
-	return 0
-}
-
-// shimInput is the envelope Derive writes for the shim to read: the
-// case's synthetic items plus the evaluation date the shim must pin
-// its own process clock to.
+// shimInput is the envelope derive_oracle.py reads: the case's
+// synthetic items plus the evaluation date the shim pins its own
+// process clock to.
 type shimInput struct {
 	CaseID   string                `json:"case_id"`
 	EvalDate string                `json:"eval_date"`
 	Items    []cassette.ItemFields `json:"items"`
-}
-
-func writeShimInput(path string, c *cassette.Case) error {
-	data, err := json.Marshal(shimInput{CaseID: c.ID, EvalDate: c.EvalDate, Items: c.Input.Items})
-	if err != nil {
-		return fmt.Errorf("oracle: encode shim input: %w", err)
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return fmt.Errorf("oracle: write shim input: %w", err)
-	}
-	return nil
-}
-
-// runShim launches exactly one shim process against the rendered
-// profile and input, returns its stdout verbatim, and reports the
-// shim's stderr on failure.
-func runShim(ctx context.Context, opts Options, profilePath, inputPath string) ([]byte, error) {
-	cmd, err := shimCommand(ctx, opts, profilePath, inputPath)
-	if err != nil {
-		return nil, err
-	}
-	cmd.Env = append(os.Environ(), "PYTHONHASHSEED=0")
-
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("run shim: %w: %s", err, stderr.String())
-	}
-	return stdout.Bytes(), nil
-}
-
-// shimCommand builds the shim invocation: opts.Shim exec'd directly
-// when set (tests point it at testdata/fakeshim), or, when empty, the
-// venv's python3 running derive_oracle.py. The venv branch is covered
-// only by the oracle-tagged tests, since the gate has no venv.
-func shimCommand(ctx context.Context, opts Options, args ...string) (*exec.Cmd, error) {
-	if opts.Shim != "" {
-		return exec.CommandContext(ctx, opts.Shim, args...), nil
-	}
-	root, err := harness.RepoRoot()
-	if err != nil {
-		return nil, err
-	}
-	python := filepath.Join(opts.Venv, "bin", "python3")
-	script := filepath.Join(root, "internal", "harness", "corpus", "oracle", "derive_oracle.py")
-	return exec.CommandContext(ctx, python, append([]string{script}, args...)...), nil
 }

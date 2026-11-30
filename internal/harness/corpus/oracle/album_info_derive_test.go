@@ -18,14 +18,14 @@ import (
 )
 
 // deriveAlbumInfoLedger re-derives every one of analysis.AlbumInfoSubjects'
-// nineteen cases, one process each, and concatenates their rows into a
+// cases, one process each, and concatenates their rows into a
 // single ledger in subject order. The two header fields are the shim's,
 // so they must agree across every process: a run whose subjects
 // disagreed would be a ledger half-derived under two shims.
 //
 // The cases the rows were derived from come back alongside the ledger,
 // keyed by id, so a caller checking the derivation against the corpus
-// does not load the same nineteen cases twice.
+// does not load the same cases twice.
 func deriveAlbumInfoLedger(t *testing.T, opts Options, root string) (*analysis.AlbumInfoLedger, map[string]*cassette.Case) {
 	t.Helper()
 	ledger := &analysis.AlbumInfoLedger{}
@@ -38,9 +38,11 @@ func deriveAlbumInfoLedger(t *testing.T, opts Options, root string) (*analysis.A
 		}
 		cases[s.CaseID] = c
 
-		raw, err := DeriveAlbumInfo(context.Background(), c, opts)
+		caseOpts := opts
+		caseOpts.Dir = dir
+		raw, err := albumInfo(context.Background(), caseOpts, c)
 		if err != nil {
-			t.Fatalf("DeriveAlbumInfo(%s): %v", s.CaseID, err)
+			t.Fatalf("albumInfo(%s): %v", s.CaseID, err)
 		}
 		// DisallowUnknownFields, not a plain Unmarshal: a field the shim
 		// renames would otherwise vanish into a silently dropped key and
