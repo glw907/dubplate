@@ -46,7 +46,7 @@ tier also needs `xmllint` at libxml 2.15.4 on `PATH`, held by `brew pin libxml2`
 messages land in goldens. Eight installed formulae depend on it and are held with it: chafa, ffmpeg,
 gdk-pixbuf, imagemagick, librsvg, libxkbcommon, shared-mime-info, and xdotool.
 
-A libxml2 bump (record 0004) is `brew unpin libxml2 && brew upgrade libxml2`, then regenerate the XML
+A libxml2 bump (record 0027) is `brew unpin libxml2 && brew upgrade libxml2`, then regenerate the XML
 goldens, `brew pin libxml2`, and upgrade the eight held dependents.
 
 ## Fast lane
@@ -127,7 +127,7 @@ during reviews.
   `docs/specs/2026-09-24-visual-identity-design.md` and ask for conformance to it (tokens, inks, the
   component layer, the copy register), graded beside correctness.
 - Every `auth-data` path above: `standards:web-auth-security-reviewer`.
-- `*.go`: the `go-conventions` skill, with record 0002's bar an acceptance dimension.
+- `*.go`: the `go-conventions` skill, with record 0025's bar an acceptance dimension.
 
 Web UI work matches no streamer: dubplate replaces Navidrome at 0.8 and carries its own visual
 identity (Geoff, 2026-09-24), so there are no reference screenshots and no visual-fidelity chain. A
@@ -169,11 +169,11 @@ finding whose cost exceeds the risk it removes, with a one-line reason in the pu
     `backup/...`, or `ops/...`: those packages read their settings through it.
   - `internal/ops` and `internal/ops/opshttp` import neither `auth` nor `settings`, and
     `internal/intake` imports no `auth`.
-- Exports follow record 0019.
-- Config keys follow record 0010; `newProductionRegistry` is in `cmd/dubplate-server/main.go`.
+- Exports follow record 0049.
+- Config keys follow record 0020; `newProductionRegistry` is in `cmd/dubplate-server/main.go`.
 - Skills. Go work runs under `go-conventions`. `web/` work runs under `svelte-conventions`,
   `ts-conventions`, `daisyui`, and the visual identity spec, which every `web/` task reads.
-- Copy words follow record 0006.
+- Copy words follow record 0029.
 - Errata. A frozen, ratified spec gets no errata, and a superseded one gets at most a one-line
   header pointer. A living reference is edited in place by the task that changes what it says. The
   living references are the streamer spec's forward hooks, the visual identity spec, the uploader
@@ -187,7 +187,7 @@ finding whose cost exceeds the risk it removes, with a one-line reason in the pu
   malformed, many-bad) names its report. Each privileged field names every channel that may set it.
   Each proof names the fixture state it needs. A stale spec is the dominant defect class, so a spec is
   read against the code as shipped before a task launches from it.
-- Dependency sweep. Record 0004 holds the policy, the sweep's scope, and when it runs. The sweep
+- Dependency sweep. Records 0026 and 0027 hold the policy, the sweep's scope, and when it runs. The sweep
   is a `dependency-upgrade` run. The binaries' pins live in the `env:` block of
   `.github/workflows/check.yml` and in `web/package.json` (Playwright). The libxml2 bump steps are
   under "Gate". The same task runs `make fuzz FUZZTIME=10m` and takes any open Dependabot pull

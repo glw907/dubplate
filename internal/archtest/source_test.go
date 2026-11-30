@@ -79,7 +79,7 @@ var clockReads = []string{"Now", "Since", "Until"}
 // checkNoClockReads fails, naming the file and position, on each
 // reference under root to time.Now, time.Since, or time.Until, whether a
 // call or a value (f := time.Now). A package that needs the time takes a
-// func() time.Time (record 0014). The walk descends into every
+// func() time.Time (record 0036). The walk descends into every
 // subdirectory, so a package added under root is read without a change
 // here.
 //
@@ -208,7 +208,7 @@ func TestTimeNowCheckDescendsIntoNestedPackages(t *testing.T) {
 }
 
 // prefixedSentinel matches error text that opens with a lowercase
-// package-style prefix and a colon, the form record 0016 retires: a
+// package-style prefix and a colon, the form record 0039 retires: a
 // sentinel's text is a bare phrase, and the wrapping site adds context.
 var prefixedSentinel = regexp.MustCompile(`^[a-z/]+: `)
 
@@ -240,7 +240,7 @@ func checkBareSentinels(root string) error {
 	return parseTree(root, nil, keep, func(fset *token.FileSet, f *ast.File) []error {
 		var errs []error
 		refuse := func(lit *ast.BasicLit, fn string) {
-			errs = append(errs, fmt.Errorf("%s: %s(%s) opens with a package prefix; record 0016 wants a bare phrase",
+			errs = append(errs, fmt.Errorf("%s: %s(%s) opens with a package prefix; record 0039 wants a bare phrase",
 				fset.Position(lit.Pos()), fn, lit.Value))
 		}
 		errorsName, fmtName := importedName(f, "errors"), importedName(f, "fmt")
@@ -308,7 +308,7 @@ func TestDotImportsFailClosed(t *testing.T) {
 
 // TestSentinelTextIsBare checks the real tree: no sentinel built in a
 // non-test file under cmd or internal opens its text with a package
-// prefix (record 0016).
+// prefix (record 0039).
 func TestSentinelTextIsBare(t *testing.T) {
 	for _, dir := range []string{"cmd", "internal"} {
 		if err := checkBareSentinels(filepath.Join(repo, dir)); err != nil {

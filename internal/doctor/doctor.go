@@ -11,7 +11,7 @@ type Row struct {
 	// Status is the row's text, printed after Name. It never carries
 	// the value of a config.Setting registered config.Sensitive, since
 	// doctor's output is pasted into reports. The rule binds the
-	// settings family only (record 0018).
+	// settings family only (record 0046).
 	Status string
 
 	// Failed reports whether the row makes doctor exit nonzero. A row
