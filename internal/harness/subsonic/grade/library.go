@@ -57,11 +57,11 @@ const (
 	entityLibrary entityKind = "library"
 )
 
-// kindOf classifies the object n held by the member name of a response to
+// entityOf classifies the object n held by the member name of a response to
 // endpoint. Only an object with an id is an entity. getIndexes lists
 // folders under the member the other endpoints use for artists, and a
 // directory child is a folder or a song by its isDir flag.
-func kindOf(endpoint, member string, n *node) entityKind {
+func entityOf(endpoint, member string, n *node) entityKind {
 	if n.kind != kindObject || n.fields["id"] == nil {
 		return entityNone
 	}
@@ -99,17 +99,17 @@ type identity struct {
 	problem string
 }
 
-// identCtx carries what an entity's identity depends on beyond its own
+// entityScope carries what an entity's identity depends on beyond its own
 // members: the request's endpoint and id parameter, the source's music
 // folders, and the album or folder enclosing it.
-type identCtx struct {
-	endpoint string
-	param    string
-	folders  map[string]string // the source's collection names by music folder id
-	album    string            // albumKey of the enclosing album, or ""
-	albumArt string            // that album's artist
-	albumNm  string            // that album's title
-	folder   string            // directory path of the enclosing folder, or ""
+type entityScope struct {
+	endpoint    string
+	param       string
+	folders     map[string]string // the source's collection names by music folder id
+	album       string            // albumKey of the enclosing album, or ""
+	albumArtist string            // that album's artist
+	albumTitle  string            // that album's title
+	folder      string            // directory path of the enclosing folder, or ""
 }
 
 // describe is an entity's identity as a finding prints it.
@@ -125,10 +125,10 @@ func (id identity) describe(n *node) string {
 
 // enter returns the context the members of the entity n, resolved to id,
 // see.
-func (c identCtx) enter(id identity, n *node) identCtx {
+func (c entityScope) enter(id identity, n *node) entityScope {
 	switch id.kind {
 	case entityAlbum:
-		c.album, c.albumArt, c.albumNm = id.key, n.field("artist"), n.title()
+		c.album, c.albumArtist, c.albumTitle = id.key, n.field("artist"), n.title()
 	case entityFolder:
 		c.folder = strings.TrimPrefix(id.key, "folder:")
 	}
@@ -136,7 +136,7 @@ func (c identCtx) enter(id identity, n *node) identCtx {
 }
 
 // resolve finds the manifest identity of the entity n.
-func (l *library) resolve(kind entityKind, n *node, ctx identCtx, member string) identity {
+func (l *library) resolve(kind entityKind, n *node, sc entityScope, member string) identity {
 	id := identity{kind: kind}
 	switch kind {
 	case entityArtist:
@@ -154,33 +154,33 @@ func (l *library) resolve(kind entityKind, n *node, ctx identCtx, member string)
 		}
 		id.key = key
 	case entitySong:
-		return l.resolveSong(n, ctx)
+		return l.resolveSong(n, sc)
 	case entityFolder:
-		dir := folderPath(n, ctx, member)
+		dir := folderPath(n, sc, member)
 		if !l.dirs[dir] {
 			id.problem = "no folder " + strconv.Quote(dir) + " in the manifest"
 			return id
 		}
 		id.key = "folder:" + dir
 	case entityLibrary:
-		return l.resolveFolder(n, ctx)
+		return l.resolveLibrary(n, sc)
 	}
 	return id
 }
 
-// resolveFolder finds the collection a music folder stands for. A library
+// resolveLibrary finds the collection a music folder stands for. A library
 // of one collection is that one library whatever the folder, which keeps
 // a single-library grade free of resolutions; otherwise the folder's id
 // must resolve to one of the library's collections. The id decides, never
 // the name, since a server may name a library its own way.
-func (l *library) resolveFolder(n *node, ctx identCtx) identity {
+func (l *library) resolveLibrary(n *node, sc entityScope) identity {
 	id := identity{kind: entityLibrary}
 	if len(l.collections) < 2 {
 		id.key = "library"
 		return id
 	}
 	folder := n.field("id")
-	name, ok := ctx.folders[folder]
+	name, ok := sc.folders[folder]
 	if !ok || !slices.Contains(l.collections, name) {
 		id.problem = "no collection resolves music folder " + strconv.Quote(folder)
 		return id
@@ -192,19 +192,19 @@ func (l *library) resolveFolder(n *node, ctx identCtx) identity {
 // folderPath reads a folder's directory path: a directory response is
 // the folder its request named, a directory child sits under its
 // directory, and an index entry is a top-level folder.
-func folderPath(n *node, ctx identCtx, member string) string {
+func folderPath(n *node, sc entityScope, member string) string {
 	switch member {
 	case "directory":
-		dir, ok := strings.CutPrefix(ctx.param, "folder:")
+		dir, ok := strings.CutPrefix(sc.param, "folder:")
 		if !ok || path.Base(dir) != n.field("name") {
 			return ""
 		}
 		return dir
 	case "child":
-		if ctx.folder == "" {
+		if sc.folder == "" {
 			return ""
 		}
-		return ctx.folder + "/" + n.field("title")
+		return sc.folder + "/" + n.field("title")
 	}
 	return n.field("name")
 }
@@ -213,12 +213,12 @@ func folderPath(n *node, ctx identCtx, member string) string {
 // number when the track number alone leaves several; a song with no track
 // number matches by title instead. The album artist is the enclosing
 // album's, else the song's own album artist members.
-func (l *library) resolveSong(n *node, ctx identCtx) identity {
+func (l *library) resolveSong(n *node, sc entityScope) identity {
 	id := identity{kind: entitySong}
 	album := n.field("album")
 	artist := ""
-	if ctx.album != "" && ctx.albumNm == album {
-		artist = ctx.albumArt
+	if sc.album != "" && sc.albumTitle == album {
+		artist = sc.albumArtist
 	}
 	if artist == "" {
 		artist = n.field("displayAlbumArtist")

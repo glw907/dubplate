@@ -35,127 +35,41 @@ var presenceOnly = []struct{ path, why string }{
 // They compare through the id pairing, never by their literals.
 var idMembers = []string{"id", "parent", "albumId", "artistId", "coverArt"}
 
-// idSpace separates the ids of entities from the ids of cover art, since
-// a server may use one string for an album and for its cover.
-type idSpace uint8
-
-const (
-	spaceEntity idSpace = iota
-	spaceCover
-)
-
-func spaceOf(member string) idSpace {
-	if member == "coverArt" {
-		return spaceCover
-	}
-	return spaceEntity
-}
-
-type tableKey struct {
-	scope string // the subtree row id, or "" for the session-wide table
-	space idSpace
-}
-
-// idTable is the pairing between the two sources' ids in one scope and
-// space, in both directions.
-type idTable struct {
-	fwd, back map[string][]string
-}
-
-// pairing holds every id pair the grader has learned. A pair learned
-// inside a subtree row's scope is filed under that row and is
-// visible only to comparisons inside the same scope.
-type pairing struct {
-	tables   map[tableKey]*idTable
-	reported map[string]bool
-}
-
-func newPairing() *pairing {
-	return &pairing{tables: map[tableKey]*idTable{}, reported: map[string]bool{}}
-}
-
-func (p *pairing) add(scope string, space idSpace, left, right string) {
-	if left == "" || right == "" {
-		return
-	}
-	k := tableKey{scope, space}
-	t := p.tables[k]
-	if t == nil {
-		t = &idTable{fwd: map[string][]string{}, back: map[string][]string{}}
-		p.tables[k] = t
-	}
-	if !slices.Contains(t.fwd[left], right) {
-		t.fwd[left] = append(t.fwd[left], right)
-	}
-	if !slices.Contains(t.back[right], left) {
-		t.back[right] = append(t.back[right], left)
-	}
-}
-
-// partners returns the ids id pairs with from scope: the session-wide
-// pairs and the scope's own.
-func (p *pairing) partners(scope string, space idSpace, id string, forward bool) []string {
-	var out []string
-	for _, s := range slices.Compact([]string{"", scope}) {
-		t := p.tables[tableKey{s, space}]
-		if t == nil {
-			continue
-		}
-		m := t.back
-		if forward {
-			m = t.fwd
-		}
-		for _, v := range m[id] {
-			if !slices.Contains(out, v) {
-				out = append(out, v)
-			}
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
-// once reports whether key is new, recording it.
-func (p *pairing) once(key string) bool {
-	if p.reported[key] {
-		return false
-	}
-	p.reported[key] = true
-	return true
-}
-
 // differ compares the two sources' trees for one request. The same walk
 // runs twice over a session: first with learn set, recording the id pairs
 // every paired entity yields and reporting nothing, then to report, once
 // every pair the session yields is known.
 type differ struct {
-	lib     *library
-	ids     *pairing
-	scopes  []Row // the subtree rows applied to the graded pair
-	learn   bool
-	request string
-	endpt   string
-	format  opensubsonic.Format
-	param   string
-	sources [2]string
-	found   []Finding
+	lib *library
+	ids *pairing
+	// reported holds the identity findings already made in the session,
+	// shared by every differ of one grade.
+	reported map[reportKey]bool
+	scopes   []ledgerRow // the subtree rows applied to the graded pair
+	learn    bool
+	request  string
+	endpoint string
+	format   opensubsonic.Format
+	param    string
+	sources  [2]string
+	found    []finding
 }
 
 func (d *differ) scope(path string) string {
 	for _, r := range d.scopes {
-		if r.selects(d.endpt, d.format, path) {
+		if r.selects(d.endpoint, d.format, path) {
 			return r.ID
 		}
 	}
 	return ""
 }
 
-func (d *differ) report(kind Kind, path string, left, right string) {
+func (d *differ) report(kind findingKind, path string, left, right string) {
 	if d.learn {
 		return
 	}
-	d.found = append(d.found, Finding{
-		Request: d.request, Endpoint: d.endpt, Format: d.format,
+	d.found = append(d.found, finding{
+		Request: d.request, Endpoint: d.endpoint, Format: d.format,
 		Sources: d.sources[:], Kind: kind, Path: path, Values: []string{left, right},
 	})
 }
@@ -168,10 +82,10 @@ func join(path, seg string) string {
 }
 
 // compare diffs the left and right values of member at path.
-func (d *differ) compare(path, member string, a, b *node, ca, cb identCtx) {
+func (d *differ) compare(path, member string, a, b *node, ca, cb entityScope) {
 	if a == nil || b == nil {
 		if a != b {
-			d.report(KindPresence, path, a.render(), b.render())
+			d.report(kindPresence, path, a.render(), b.render())
 		}
 		return
 	}
@@ -179,7 +93,7 @@ func (d *differ) compare(path, member string, a, b *node, ca, cb identCtx) {
 		a, b = wrapSingle(a, b), wrapSingle(b, a)
 	}
 	if a.kind != b.kind || a.form != b.form {
-		d.report(KindType, path, a.render(), b.render())
+		d.report(kindType, path, a.render(), b.render())
 		return
 	}
 	switch a.kind {
@@ -190,8 +104,8 @@ func (d *differ) compare(path, member string, a, b *node, ca, cb identCtx) {
 	default:
 		if slices.Contains(idMembers, member) {
 			d.compareID(path, member, a, b)
-		} else if a.lit != b.lit && !d.presenceOnly(path) {
-			d.report(KindValue, path, a.render(), b.render())
+		} else if a.lit != b.lit && !isPresenceOnly(path) {
+			d.report(kindValue, path, a.render(), b.render())
 		}
 	}
 }
@@ -206,13 +120,13 @@ func wrapSingle(n, other *node) *node {
 	return n
 }
 
-func (d *differ) compareObject(path, member string, a, b *node, ca, cb identCtx) {
-	ka, kb := kindOf(d.endpt, member, a), kindOf(d.endpt, member, b)
+func (d *differ) compareObject(path, member string, a, b *node, ca, cb entityScope) {
+	ka, kb := entityOf(d.endpoint, member, a), entityOf(d.endpoint, member, b)
 	if ka != entityNone || kb != entityNone {
 		ia := d.lib.resolve(ka, a, ca, member)
 		ib := d.lib.resolve(kb, b, cb, member)
 		if ia.key == "" || ia.key != ib.key {
-			d.report(KindIdentity, path, ia.describe(a), ib.describe(b))
+			d.report(kindIdentity, path, ia.describe(a), ib.describe(b))
 			return
 		}
 		if d.learn {
@@ -243,11 +157,11 @@ type elementKey struct {
 // naturalKeys are the members that key a record which is not an entity.
 var naturalKeys = []string{"name", "value", "disc"}
 
-func (d *differ) key(member string, n *node, c identCtx) elementKey {
+func (d *differ) key(member string, n *node, c entityScope) elementKey {
 	if n.kind != kindObject {
 		return elementKey{key: n.canonical()}
 	}
-	if kind := kindOf(d.endpt, member, n); kind != entityNone {
+	if kind := entityOf(d.endpoint, member, n); kind != entityNone {
 		id := d.lib.resolve(kind, n, c, member)
 		if id.key != "" {
 			return elementKey{key: id.key, strict: true}
@@ -266,15 +180,15 @@ func (d *differ) key(member string, n *node, c identCtx) elementKey {
 // An element with no counterpart is a presence finding, a strict key held
 // by more than one element on a side is one identity finding, and on an
 // order-significant path the paired elements must keep one order.
-func (d *differ) compareArray(path, member string, a, b *node, ca, cb identCtx) {
+func (d *differ) compareArray(path, member string, a, b *node, ca, cb entityScope) {
 	var keys [2][]elementKey
 	byKey := map[string][2][]int{}
 	var order []string
-	ctxs := [2]identCtx{ca, cb}
+	sc := [2]entityScope{ca, cb}
 	for side, arr := range [2]*node{a, b} {
 		keys[side] = make([]elementKey, len(arr.items))
 		for i, n := range arr.items {
-			k := d.key(member, n, ctxs[side])
+			k := d.key(member, n, sc[side])
 			keys[side][i] = k
 			g := byKey[k.key]
 			if g[0] == nil && g[1] == nil {
@@ -298,14 +212,14 @@ func (d *differ) compareArray(path, member string, a, b *node, ca, cb identCtx) 
 			pairs = append(pairs, match{g[0][x], g[1][x]})
 		}
 		for _, i := range g[0][n:] {
-			d.report(KindPresence, join(path, strconv.Itoa(i)), a.items[i].render(), "absent")
+			d.report(kindPresence, join(path, strconv.Itoa(i)), a.items[i].render(), "absent")
 		}
 		for _, j := range g[1][n:] {
-			d.report(KindPresence, join(path, strconv.Itoa(j)), "absent", b.items[j].render())
+			d.report(kindPresence, join(path, strconv.Itoa(j)), "absent", b.items[j].render())
 		}
 	}
 	slices.SortFunc(pairs, func(x, y match) int { return cmp.Compare(x.i, y.i) })
-	if d.ordered(path) && !slices.IsSortedFunc(pairs, func(x, y match) int { return cmp.Compare(x.j, y.j) }) {
+	if isOrdered(path) && !slices.IsSortedFunc(pairs, func(x, y match) int { return cmp.Compare(x.j, y.j) }) {
 		left := make([]string, len(pairs))
 		for n, p := range pairs {
 			left[n] = keys[0][p.i].key
@@ -314,14 +228,14 @@ func (d *differ) compareArray(path, member string, a, b *node, ca, cb identCtx) 
 		slices.SortStableFunc(right, func(x, y string) int {
 			return cmp.Compare(byKey[x][1][0], byKey[y][1][0])
 		})
-		d.report(KindOrder, path, strings.Join(left, ", "), strings.Join(right, ", "))
+		d.report(kindOrder, path, strings.Join(left, ", "), strings.Join(right, ", "))
 	}
 	for _, p := range pairs {
 		d.compare(join(path, strconv.Itoa(p.i)), member, a.items[p.i], b.items[p.j], ca, cb)
 	}
 }
 
-func (d *differ) presenceOnly(path string) bool {
+func isPresenceOnly(path string) bool {
 	for _, p := range presenceOnly {
 		if p.path == path {
 			return true
@@ -330,7 +244,7 @@ func (d *differ) presenceOnly(path string) bool {
 	return false
 }
 
-func (d *differ) ordered(path string) bool {
+func isOrdered(path string) bool {
 	for _, o := range orderSignificant {
 		if pathCovers(o.path, path, false) {
 			return true
@@ -345,13 +259,13 @@ func (d *differ) ordered(path string) bool {
 // wherever those ids are compared.
 func (d *differ) ambiguous(path, member, key string, a, b *node, g [2][]int) {
 	if !d.learn {
-		d.report(KindIdentity, path, heldBy(key, len(g[0])), heldBy(key, len(g[1])))
+		d.report(kindIdentity, path, heldBy(key, len(g[0])), heldBy(key, len(g[1])))
 		return
 	}
 	scope := d.scope(path)
 	for _, i := range g[0] {
 		for _, j := range g[1] {
-			if kindOf(d.endpt, member, a.items[i]) != entityNone {
+			if entityOf(d.endpoint, member, a.items[i]) != entityNone {
 				d.ids.add(scope, spaceEntity, a.items[i].field("id"), b.items[j].field("id"))
 			}
 			d.ids.add(scope, spaceCover, a.items[i].field("coverArt"), b.items[j].field("coverArt"))
@@ -373,17 +287,47 @@ func (d *differ) compareID(path, member string, a, b *node) {
 	if slices.Equal(right, []string{b.lit}) && slices.Equal(left, []string{a.lit}) {
 		return
 	}
-	at := scope + "\x00" + strconv.Itoa(int(space)) + "\x00"
+	key := reportKey{scope: scope, space: space}
 	switch {
-	case len(right) > 1 && !d.ids.once(at+"L\x00"+a.lit):
-		return
-	case len(right) <= 1 && len(left) > 1 && !d.ids.once(at+"R\x00"+b.lit):
-		return
-	case len(right) == 0 && len(left) == 0 && !d.ids.once(at+"U\x00"+a.lit+"\x00"+b.lit):
-		return
+	case len(right) > 1:
+		key.side, key.left = sideLeft, a.lit
+	case len(left) > 1:
+		key.side, key.right = sideRight, b.lit
+	case len(right) == 0 && len(left) == 0:
+		key.side, key.left, key.right = sideNeither, a.lit, b.lit
 	}
-	d.report(KindIdentity, path, a.render()+partnersNote(right), b.render()+partnersNote(left))
+	if key.side != sideNone {
+		if d.reported[key] {
+			return
+		}
+		d.reported[key] = true
+	}
+	d.report(kindIdentity, path, a.render()+partnersNote(right), b.render()+partnersNote(left))
 }
+
+// reportKey names one identity finding compareID makes at most once per
+// scope: an id on one side with several partners, or a pair of ids neither
+// of which pairs with anything.
+type reportKey struct {
+	scope       string
+	space       idSpace
+	side        idSide
+	left, right string
+}
+
+// idSide says which of a compared pair of ids is at fault.
+type idSide uint8
+
+const (
+	// sideNone is a reference to the wrong partner, reported every time.
+	sideNone idSide = iota
+	// sideLeft is a left id with several partners.
+	sideLeft
+	// sideRight is a right id with several partners.
+	sideRight
+	// sideNeither is a pair of ids neither of which pairs with anything.
+	sideNeither
+)
 
 func heldBy(key string, n int) string {
 	if n == 1 {

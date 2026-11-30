@@ -50,7 +50,7 @@ func TestEmptyStatesGrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := r.Format()
+	got := r.Bytes()
 	if *update {
 		if err := atomicfile.WriteFile(emptyStatesGolden, got, 0o644); err != nil {
 			t.Fatal(err)
@@ -67,7 +67,7 @@ func TestEmptyStatesGrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(again.Format(), got) {
+	if !bytes.Equal(again.Bytes(), got) {
 		t.Error("a second grade of the same session formats differently")
 	}
 
@@ -77,18 +77,18 @@ func TestEmptyStatesGrade(t *testing.T) {
 	predictions := []struct {
 		name    string
 		request string
-		kind    Kind
+		kind    findingKind
 		path    string
 		row     string
 		present bool
 	}{
-		{"gonic structuredLyrics null", "getLyricsBySongId.json&id=song%3AAlpha+Artist%2FSingle+Disc%2FTogether", KindContract, "subsonic-response/lyricsList/structuredLyrics", "gonic-structuredlyrics-null", true},
-		{"navidrome idle nowPlaying without entry", "getNowPlaying.json", KindContract, "subsonic-response/nowPlaying/entry", "navidrome-nowplaying-entry", true},
-		{"gonic error 70 for getNowPlaying (JSON)", "getNowPlaying.json", KindPresence, "subsonic-response/error", "gonic-nowplaying-error", true},
-		{"gonic error 70 for getNowPlaying (XML)", "getNowPlaying.xml", KindPresence, "subsonic-response/error", "gonic-nowplaying-error", true},
-		{"mixed empty containers: getPlaylists", "getPlaylists.json", KindPresence, "subsonic-response/playlists/playlist", "playlists-empty-container", true},
-		{"mixed empty containers: getInternetRadioStations", "getInternetRadioStations.json", KindPresence, "subsonic-response/internetRadioStations", "", false},
-		{"mixed empty containers: getStarred2", "getStarred2.json", KindPresence, "subsonic-response/starred2", "", false},
+		{"gonic structuredLyrics null", "getLyricsBySongId.json&id=song%3AAlpha+Artist%2FSingle+Disc%2FTogether", kindContract, "subsonic-response/lyricsList/structuredLyrics", "gonic-structuredlyrics-null", true},
+		{"navidrome idle nowPlaying without entry", "getNowPlaying.json", kindContract, "subsonic-response/nowPlaying/entry", "navidrome-nowplaying-entry", true},
+		{"gonic error 70 for getNowPlaying (JSON)", "getNowPlaying.json", kindPresence, "subsonic-response/error", "gonic-nowplaying-error", true},
+		{"gonic error 70 for getNowPlaying (XML)", "getNowPlaying.xml", kindPresence, "subsonic-response/error", "gonic-nowplaying-error", true},
+		{"mixed empty containers: getPlaylists", "getPlaylists.json", kindPresence, "subsonic-response/playlists/playlist", "playlists-empty-container", true},
+		{"mixed empty containers: getInternetRadioStations", "getInternetRadioStations.json", kindPresence, "subsonic-response/internetRadioStations", "", false},
+		{"mixed empty containers: getStarred2", "getStarred2.json", kindPresence, "subsonic-response/starred2", "", false},
 	}
 	for _, p := range predictions {
 		if got := hasFinding(r, p.request, p.kind, p.path, p.row); got != p.present {
@@ -96,7 +96,7 @@ func TestEmptyStatesGrade(t *testing.T) {
 		}
 	}
 
-	l, err := LoadLedger(emptyStatesLedger, sessionsIn)
+	l, err := loadLedger(emptyStatesLedger, sessionsIn)
 	if err != nil {
 		t.Fatal(err)
 	}

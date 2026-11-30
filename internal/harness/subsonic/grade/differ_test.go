@@ -42,19 +42,19 @@ func testLibrary(t *testing.T) *library {
 
 // diffBodies runs the oracle tier alone over one getAlbum request whose
 // two sources answered left and right.
-func diffBodies(t *testing.T, format opensubsonic.Format, left, right []byte) []Finding {
+func diffBodies(t *testing.T, format opensubsonic.Format, left, right []byte) []finding {
 	t.Helper()
 	return diffBodiesIn(t, testLibrary(t), format, left, right)
 }
 
 // diffBodiesIn is diffBodies against the given library.
-func diffBodiesIn(t *testing.T, lib *library, format opensubsonic.Format, left, right []byte) []Finding {
+func diffBodiesIn(t *testing.T, lib *library, format opensubsonic.Format, left, right []byte) []finding {
 	t.Helper()
 	return diffEndpoint(t, lib, "getAlbum", "album:Alpha Artist/Single Disc", format, left, right)
 }
 
 // diffEndpoint is diffBodiesIn for any endpoint and entity reference.
-func diffEndpoint(t *testing.T, lib *library, endpoint, ref string, format opensubsonic.Format, left, right []byte) []Finding {
+func diffEndpoint(t *testing.T, lib *library, endpoint, ref string, format opensubsonic.Format, left, right []byte) []finding {
 	t.Helper()
 	ct := map[opensubsonic.Format]string{opensubsonic.JSON: "application/json", opensubsonic.XML: "application/xml"}[format]
 	s := &session.Session{Requests: []session.Request{{
@@ -157,8 +157,8 @@ func TestDifferPerturbations(t *testing.T) {
 		format opensubsonic.Format
 		left   func(t *testing.T, body []byte) []byte // nil leaves the left body as recorded
 		right  func(t *testing.T, body []byte) []byte
-		empty  bool // grade against a library with no tracks
-		kind   Kind // "" means no finding at all
+		empty  bool        // grade against a library with no tracks
+		kind   findingKind // "" means no finding at all
 		path   string
 		// from, when set, is the recorded body to perturb instead of the
 		// album's, and endpoint and ref name the request it answered.
@@ -169,38 +169,38 @@ func TestDifferPerturbations(t *testing.T) {
 			return editJSON(t, b, func(map[string]any) {})
 		}},
 		{
-			name: "changed value", format: opensubsonic.JSON, kind: KindValue, path: "subsonic-response/album/year",
+			name: "changed value", format: opensubsonic.JSON, kind: kindValue, path: "subsonic-response/album/year",
 			right: func(t *testing.T, b []byte) []byte {
 				return editJSON(t, b, func(a map[string]any) { a["year"] = 2002 })
 			},
 		},
 		{
-			name: "number literal changed, float64 value kept", format: opensubsonic.JSON, kind: KindValue,
+			name: "number literal changed, float64 value kept", format: opensubsonic.JSON, kind: kindValue,
 			path: "subsonic-response/album/songCount",
 			right: func(t *testing.T, b []byte) []byte {
 				return replaceOnce(t, b, `"songCount":3,`, `"songCount":3.0,`)
 			},
 		},
 		{
-			name: "missing field", format: opensubsonic.JSON, kind: KindPresence, path: "subsonic-response/album/sortName",
+			name: "missing field", format: opensubsonic.JSON, kind: kindPresence, path: "subsonic-response/album/sortName",
 			right: func(t *testing.T, b []byte) []byte {
 				return editJSON(t, b, func(a map[string]any) { delete(a, "sortName") })
 			},
 		},
 		{
-			name: "extra field", format: opensubsonic.JSON, kind: KindPresence, path: "subsonic-response/album/extra",
+			name: "extra field", format: opensubsonic.JSON, kind: kindPresence, path: "subsonic-response/album/extra",
 			right: func(t *testing.T, b []byte) []byte {
 				return editJSON(t, b, func(a map[string]any) { a["extra"] = "x" })
 			},
 		},
 		{
-			name: "string for number", format: opensubsonic.JSON, kind: KindType, path: "subsonic-response/album/songCount",
+			name: "string for number", format: opensubsonic.JSON, kind: kindType, path: "subsonic-response/album/songCount",
 			right: func(t *testing.T, b []byte) []byte {
 				return editJSON(t, b, func(a map[string]any) { a["songCount"] = "3" })
 			},
 		},
 		{
-			name: "singleton for array", format: opensubsonic.JSON, kind: KindType, path: "subsonic-response/album/artists",
+			name: "singleton for array", format: opensubsonic.JSON, kind: kindType, path: "subsonic-response/album/artists",
 			right: func(t *testing.T, b []byte) []byte {
 				return editJSON(t, b, func(a map[string]any) {
 					list, _ := a["artists"].([]any)
@@ -209,7 +209,7 @@ func TestDifferPerturbations(t *testing.T) {
 			},
 		},
 		{
-			name: "reordered songs", format: opensubsonic.JSON, kind: KindOrder, path: "subsonic-response/album/song",
+			name: "reordered songs", format: opensubsonic.JSON, kind: kindOrder, path: "subsonic-response/album/song",
 			right: func(t *testing.T, b []byte) []byte {
 				return editJSON(t, b, func(a map[string]any) {
 					list, _ := a["song"].([]any)
@@ -218,7 +218,7 @@ func TestDifferPerturbations(t *testing.T) {
 			},
 		},
 		{
-			name: "an id that pairs twice", format: opensubsonic.JSON, kind: KindIdentity, path: "subsonic-response/album/song/0/id",
+			name: "an id that pairs twice", format: opensubsonic.JSON, kind: kindIdentity, path: "subsonic-response/album/song/0/id",
 			right: func(t *testing.T, b []byte) []byte {
 				return editJSON(t, b, func(a map[string]any) {
 					s := songs(a)
@@ -227,18 +227,18 @@ func TestDifferPerturbations(t *testing.T) {
 			},
 		},
 		{
-			name: "an album the manifest lacks", format: opensubsonic.JSON, kind: KindIdentity, path: "subsonic-response/album",
+			name: "an album the manifest lacks", format: opensubsonic.JSON, kind: kindIdentity, path: "subsonic-response/album",
 			right: func(t *testing.T, b []byte) []byte {
 				return editJSON(t, b, func(a map[string]any) { a["name"] = "Nowhere" })
 			},
 		},
 		{
 			name: "an album against an empty manifest", format: opensubsonic.JSON, empty: true,
-			kind: KindIdentity, path: "subsonic-response/album",
+			kind: kindIdentity, path: "subsonic-response/album",
 			right: func(_ *testing.T, b []byte) []byte { return b },
 		},
 		{
-			name: "song removed", format: opensubsonic.JSON, kind: KindPresence, path: "subsonic-response/album/song/2",
+			name: "song removed", format: opensubsonic.JSON, kind: kindPresence, path: "subsonic-response/album/song/2",
 			right: func(t *testing.T, b []byte) []byte {
 				return editJSON(t, b, func(a map[string]any) {
 					list, _ := a["song"].([]any)
@@ -247,13 +247,13 @@ func TestDifferPerturbations(t *testing.T) {
 			},
 		},
 		{
-			name: "label added", format: opensubsonic.JSON, kind: KindPresence, path: "subsonic-response/album/recordLabels/0",
+			name: "label added", format: opensubsonic.JSON, kind: kindPresence, path: "subsonic-response/album/recordLabels/0",
 			right: func(t *testing.T, b []byte) []byte {
 				return editJSON(t, b, func(a map[string]any) { a["recordLabels"] = []any{map[string]any{"name": "Extra"}} })
 			},
 		},
 		{
-			name: "song duplicated", format: opensubsonic.JSON, kind: KindIdentity, path: "subsonic-response/album/song",
+			name: "song duplicated", format: opensubsonic.JSON, kind: kindIdentity, path: "subsonic-response/album/song",
 			right: func(t *testing.T, b []byte) []byte {
 				return editJSON(t, b, func(a map[string]any) {
 					list, _ := a["song"].([]any)
@@ -271,7 +271,7 @@ func TestDifferPerturbations(t *testing.T) {
 			},
 		},
 		{
-			name: "an album id neither source pairs", format: opensubsonic.JSON, kind: KindIdentity,
+			name: "an album id neither source pairs", format: opensubsonic.JSON, kind: kindIdentity,
 			path: "subsonic-response/album/song/0/albumId",
 			left: func(t *testing.T, b []byte) []byte {
 				return editJSON(t, b, func(a map[string]any) { songs(a)[0]["albumId"] = "u1" })
@@ -288,7 +288,7 @@ func TestDifferPerturbations(t *testing.T) {
 			},
 		},
 		{
-			name: "attribute moved to a child element", format: opensubsonic.XML, kind: KindType, path: "subsonic-response/album/name",
+			name: "attribute moved to a child element", format: opensubsonic.XML, kind: kindType, path: "subsonic-response/album/name",
 			right: func(t *testing.T, b []byte) []byte {
 				b = replaceOnce(t, b, ` name="Single Disc"`, "")
 				return replaceOnce(t, b, `<releaseDate year="2001">`, `<name>Single Disc</name><releaseDate year="2001">`)
@@ -307,19 +307,19 @@ func TestDifferPerturbations(t *testing.T) {
 			},
 		},
 		{
-			name: "serverVersion removed", format: opensubsonic.JSON, kind: KindPresence, path: "subsonic-response/serverVersion",
+			name: "serverVersion removed", format: opensubsonic.JSON, kind: kindPresence, path: "subsonic-response/serverVersion",
 			right: func(t *testing.T, b []byte) []byte {
 				return replaceOnce(t, b, `"serverVersion":"0.64.2 (10114574)",`, "")
 			},
 		},
 		{
-			name: "serverVersion becomes a number", format: opensubsonic.JSON, kind: KindType, path: "subsonic-response/serverVersion",
+			name: "serverVersion becomes a number", format: opensubsonic.JSON, kind: kindType, path: "subsonic-response/serverVersion",
 			right: func(t *testing.T, b []byte) []byte {
 				return replaceOnce(t, b, `"serverVersion":"0.64.2 (10114574)"`, `"serverVersion":9`)
 			},
 		},
 		{
-			name: "version still differs by value", format: opensubsonic.JSON, kind: KindValue, path: "subsonic-response/version",
+			name: "version still differs by value", format: opensubsonic.JSON, kind: kindValue, path: "subsonic-response/version",
 			right: func(t *testing.T, b []byte) []byte {
 				return replaceOnce(t, b, `"version":"1.16.1"`, `"version":"1.15.0"`)
 			},
@@ -337,45 +337,45 @@ func TestDifferPerturbations(t *testing.T) {
 			right: func(*testing.T, []byte) []byte { return failedEnvelope("b", "not found", 70) },
 		},
 		{
-			name: "failed envelope, codes differ", format: opensubsonic.JSON, kind: KindValue, path: "subsonic-response/error/code",
+			name: "failed envelope, codes differ", format: opensubsonic.JSON, kind: kindValue, path: "subsonic-response/error/code",
 			left:  func(*testing.T, []byte) []byte { return failedEnvelope("a", "m", 70) },
 			right: func(*testing.T, []byte) []byte { return failedEnvelope("a", "m", 40) },
 		},
 		{
-			name: "failed envelope, message absent", format: opensubsonic.JSON, kind: KindPresence, path: "subsonic-response/error/message",
+			name: "failed envelope, message absent", format: opensubsonic.JSON, kind: kindPresence, path: "subsonic-response/error/message",
 			left: func(*testing.T, []byte) []byte { return failedEnvelope("a", "m", 70) },
 			right: func(*testing.T, []byte) []byte {
 				return []byte(`{"subsonic-response":{"status":"failed","version":"1.16.1","type":"a","serverVersion":"a-1","openSubsonic":true,"error":{"code":70}}}`)
 			},
 		},
 		{
-			name: "null against an empty object", format: opensubsonic.JSON, kind: KindType, path: "subsonic-response/album/song/0/replayGain",
+			name: "null against an empty object", format: opensubsonic.JSON, kind: kindType, path: "subsonic-response/album/song/0/replayGain",
 			from: gonicMixtape,
 			right: func(t *testing.T, b []byte) []byte {
 				return replaceFirst(t, b, `"replayGain":null`, `"replayGain":{}`)
 			},
 		},
 		{
-			name: "null against an empty array", format: opensubsonic.JSON, kind: KindType, path: "subsonic-response/album/song/0/replayGain",
+			name: "null against an empty array", format: opensubsonic.JSON, kind: kindType, path: "subsonic-response/album/song/0/replayGain",
 			from: gonicMixtape,
 			right: func(t *testing.T, b []byte) []byte {
 				return replaceFirst(t, b, `"replayGain":null`, `"replayGain":[]`)
 			},
 		},
 		{
-			name: "null against an absent member", format: opensubsonic.JSON, kind: KindPresence, path: "subsonic-response/album/song/0/replayGain",
+			name: "null against an absent member", format: opensubsonic.JSON, kind: kindPresence, path: "subsonic-response/album/song/0/replayGain",
 			from: gonicMixtape,
 			right: func(t *testing.T, b []byte) []byte {
 				return replaceFirst(t, b, `,"replayGain":null`, "")
 			},
 		},
 		{
-			name: "an empty object against an empty list", format: opensubsonic.JSON, kind: KindPresence, path: "subsonic-response/playlists/playlist",
+			name: "an empty object against an empty list", format: opensubsonic.JSON, kind: kindPresence, path: "subsonic-response/playlists/playlist",
 			left:  func(*testing.T, []byte) []byte { return jsonEnvelope(`,"playlists":{}`) },
 			right: func(*testing.T, []byte) []byte { return jsonEnvelope(`,"playlists":{"playlist":[]}`) },
 		},
 		{
-			name: "an empty string against no element", format: opensubsonic.JSON, kind: KindPresence,
+			name: "an empty string against no element", format: opensubsonic.JSON, kind: kindPresence,
 			path: "subsonic-response/artist/album/0/releaseTypes/0",
 			from: gonicArtist, endpoint: "getArtist", ref: "artist:Delta Duo",
 			right: func(t *testing.T, b []byte) []byte {
@@ -388,7 +388,7 @@ func TestDifferPerturbations(t *testing.T) {
 			right: func(*testing.T, []byte) []byte { return jsonEnvelope(`,"playlists":{"note":"R & B"}`) },
 		},
 		{
-			name: "a different string is still a value finding", format: opensubsonic.JSON, kind: KindValue,
+			name: "a different string is still a value finding", format: opensubsonic.JSON, kind: kindValue,
 			path:  "subsonic-response/playlists/note",
 			left:  func(*testing.T, []byte) []byte { return jsonEnvelope(`,"playlists":{"note":"R \u0026 B"}`) },
 			right: func(*testing.T, []byte) []byte { return jsonEnvelope(`,"playlists":{"note":"R and B"}`) },
@@ -417,7 +417,7 @@ func TestDifferPerturbations(t *testing.T) {
 			right: func(*testing.T, []byte) []byte { return xmlEnvelope(`<playlists/>`) },
 		},
 		{
-			name: "xml singleton against an array stays one finding", format: opensubsonic.XML, kind: KindPresence,
+			name: "xml singleton against an array stays one finding", format: opensubsonic.XML, kind: kindPresence,
 			path: "subsonic-response/playlists/playlist/1",
 			left: func(*testing.T, []byte) []byte {
 				return xmlEnvelope(`<playlists><playlist name="x"/></playlists>`)
@@ -546,7 +546,7 @@ func TestDecode(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := at(n, tt.path).render(); got != tt.want {
+			if got := n.at(tt.path).render(); got != tt.want {
 				t.Errorf("at %s: %s, want %s", tt.path, got, tt.want)
 			}
 		})

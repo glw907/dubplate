@@ -89,27 +89,31 @@ func TestRunGradeExitRule(t *testing.T) {
 	if err := session.Write(filepath.Join(sessions, "same"), s); err != nil {
 		t.Fatal(err)
 	}
-	row := func(id string, class grade.Class, source, path string) grade.Row {
-		return grade.Row{
-			ID: id, Area: "getAlbum", Class: class, Sources: []string{"navidrome", "copy"},
-			Oracle: "o", Dubplate: "d", Evidence: "e", State: grade.StateActive, Source: source,
-			Pattern:  grade.Pattern{Endpoint: "getAlbum", Format: "json", Path: path},
-			Session:  "same",
-			Versions: map[string]string{"navidrome": version, "copy": version},
+	row := func(id, class, source, path string) map[string]any {
+		r := map[string]any{
+			"id": id, "area": "getAlbum", "class": class, "sources": []string{"navidrome", "copy"},
+			"oracle": "o", "dubplate": "d", "evidence": "e", "state": "active",
+			"pattern":  map[string]string{"endpoint": "getAlbum", "format": "json", "path": path},
+			"session":  "same",
+			"versions": map[string]string{"navidrome": version, "copy": version},
 		}
+		if source != "" {
+			r["source"] = source
+		}
+		return r
 	}
 	userRating := "subsonic-response/album/userRating"
-	covering := []grade.Row{
-		row("navidrome-rating", grade.ClassContract, "navidrome", userRating),
-		row("copy-rating", grade.ClassContract, "copy", userRating),
+	covering := []map[string]any{
+		row("navidrome-rating", "contract", "navidrome", userRating),
+		row("copy-rating", "contract", "copy", userRating),
 	}
 	tests := []struct {
 		name  string
-		rows  []grade.Row
+		rows  []map[string]any
 		stale bool
 	}{
 		{name: "every finding ledgered", rows: covering},
-		{name: "a row matching nothing", rows: append(slices.Clone(covering), row("stale", grade.ClassVolatile, "", "subsonic-response/album/nothing")), stale: true},
+		{name: "a row matching nothing", rows: append(slices.Clone(covering), row("stale", "volatile", "", "subsonic-response/album/nothing")), stale: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -134,7 +138,7 @@ func TestRunGradeExitRule(t *testing.T) {
 			out := filepath.Join(t.TempDir(), "report.txt")
 			err = runGrade(t.Context(), g, filepath.Join(sessions, "same"), [2]string{"navidrome", "copy"}, out, &bytes.Buffer{})
 			if tt.stale {
-				if !errors.Is(err, grade.ErrStaleRow) || errors.Is(err, errUnledgered) {
+				if err == nil || !strings.Contains(err.Error(), `row "stale" on session same: ledger row matches no finding`) || errors.Is(err, errUnledgered) {
 					t.Fatalf("err = %v, want a stale row alone", err)
 				}
 				return
@@ -202,17 +206,17 @@ func TestGradeResolvesLedgerSessionsFromTheCommittedHome(t *testing.T) {
 	if err := session.Write(elsewhere, s); err != nil {
 		t.Fatal(err)
 	}
-	row := grade.Row{
-		ID: "seed-name", Area: "getAlbum", Class: grade.ClassVolatile, Sources: []string{"navidrome", "gonic"},
-		Oracle: "o", Dubplate: "d", Evidence: "e", State: grade.StateActive,
-		Pattern: grade.Pattern{Endpoint: "getAlbum", Format: "json", Path: "subsonic-response/album/name"},
-		Session: "seed",
-		Versions: map[string]string{
+	row := map[string]any{
+		"id": "seed-name", "area": "getAlbum", "class": "volatile", "sources": []string{"navidrome", "gonic"},
+		"oracle": "o", "dubplate": "d", "evidence": "e", "state": "active",
+		"pattern": map[string]string{"endpoint": "getAlbum", "format": "json", "path": "subsonic-response/album/name"},
+		"session": "seed",
+		"versions": map[string]string{
 			"navidrome": s.Sources["navidrome"].ServerVersion,
 			"gonic":     s.Sources["gonic"].ServerVersion,
 		},
 	}
-	raw, err := json.Marshal([]grade.Row{row})
+	raw, err := json.Marshal([]map[string]any{row})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +231,7 @@ func TestGradeResolvesLedgerSessionsFromTheCommittedHome(t *testing.T) {
 		"--out", filepath.Join(t.TempDir(), "report.txt"), "--ledger", ledger,
 	})
 	err = cmd.ExecuteContext(t.Context())
-	if !errors.Is(err, errUnledgered) || errors.Is(err, grade.ErrInvalidLedger) {
+	if !errors.Is(err, errUnledgered) || strings.Contains(err.Error(), "invalid ledger") {
 		t.Fatalf("err = %v, want a graded session with unledgered findings", err)
 	}
 }

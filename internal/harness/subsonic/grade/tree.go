@@ -269,3 +269,24 @@ func readElement(dec *xml.Decoder, start xml.StartElement) (*node, error) {
 		}
 	}
 }
+
+// at returns the node at path beneath n, or nil. A nil n has no nodes.
+func (n *node) at(path string) *node {
+	for seg := range strings.SplitSeq(path, "/") {
+		switch {
+		case n == nil:
+			return nil
+		case n.kind == kindObject:
+			n = n.fields[seg]
+		case n.kind == kindArray:
+			i, err := strconv.Atoi(seg)
+			if err != nil || i < 0 || i >= len(n.items) {
+				return nil
+			}
+			n = n.items[i]
+		default:
+			return nil
+		}
+	}
+	return n
+}
