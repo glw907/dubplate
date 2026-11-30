@@ -10,7 +10,9 @@ import (
 const schemaVersion = "4"
 
 // Manifest pins everything the corpus's meaning depends on. The oracle
-// and conform tests read it to check their pins.
+// and conform tests check the version pins against what they run;
+// ShimVersion and ProfileHashes are recorded for a reader and checked
+// by nothing.
 type Manifest struct {
 	SchemaVersion string            `json:"schema_version"`
 	Beets         string            `json:"beets"` // version and commit

@@ -29,8 +29,8 @@ var hypothesisPatternTable = map[string]string{
 // defectFreeSubjects resolves analysis.StringHeuristicHypotheses' probe
 // cases from the real, committed oracle-bug and adjudication ledgers
 // into the subjects the ledgers populate. pattern names
-// the substitution: an empty string asks for the both-ways check's
-// baseline half, and the named table asks for the defect-free figure.
+// the substitution: an empty string asks for the untouched
+// table (the committed baseline), and the named table asks for the defect-free figure.
 func defectFreeSubjects(t *testing.T, root string, pattern func(hypothesis string) string) []defectFreeSubject {
 	t.Helper()
 	bugs, err := analysis.LoadOracleBugLedger(filepath.Join(root, "corpus", "analysis"))
@@ -117,11 +117,10 @@ func deriveDefectFreeRows(t *testing.T, opts Options, subjects []defectFreeSubje
 	return doc.Rows
 }
 
-// TestDefectFreeReproducesCommittedDistanceBitIdentically is the
-// both-ways check's baseline half: run with SD_PATTERNS untouched over
-// every string-heuristic subject, and every row's
-// distance must equal the case's own committed candidate distance,
-// bit-identically. A script that cannot reproduce the committed number
+// TestDefectFreeReproducesCommittedDistanceBitIdentically runs the
+// script with SD_PATTERNS untouched over every string-heuristic
+// subject, and every row's distance must equal the case's committed
+// candidate distance bit-identically. A script that cannot reproduce the committed number
 // has not proved its counterfactual half, so the defect-free half below
 // is only asserted once this passes.
 func TestDefectFreeReproducesCommittedDistanceBitIdentically(t *testing.T) {
@@ -282,7 +281,7 @@ func TestDefectFreeReDeriveCatchesAPerturbation(t *testing.T) {
 
 // TestDefectFreeReDeriveCatchesTheMonkeypatchRemoved proves that, with
 // the SD_PATTERNS substitution removed (every subject asks for
-// the untouched table, as the both-ways check's baseline half does),
+// the untouched table, as the baseline test does),
 // every derived distance equals its own baseline rather than its
 // committed defect-free figure, so the re-derive diff fires on every
 // row.

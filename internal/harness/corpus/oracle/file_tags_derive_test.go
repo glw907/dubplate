@@ -176,8 +176,8 @@ func deriveFileTagsDoc(t *testing.T, subjects []fileTagSubject) fileTagsDocument
 	return doc
 }
 
-// TestDeriveFileTagsOpensTemplateAsFLAC is the escalation-trigger
-// bar's own proof: a subject that writes and reads back cleanly is
+// TestDeriveFileTagsOpensTemplateAsFLAC proves the vendored template
+// is a real FLAC container: a subject that writes and reads back cleanly is
 // only possible if mediafile actually opened the vendored template as
 // a FLAC container, per mediafile/__init__.py's own FLAC dispatch.
 func TestDeriveFileTagsOpensTemplateAsFLAC(t *testing.T) {

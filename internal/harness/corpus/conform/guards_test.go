@@ -71,11 +71,7 @@ func checkCaseThresholds(caseID string, want matcher.Tunables, got cassette.Thre
 
 // checkUnidecodeVersion asserts that manifest's pinned unidecode
 // version equals the pinned version the binary builds its
-// transliteration table from. This is the one place the corpus's own
-// pin is read back against it, because reading the corpus from the
-// harness is the direction the architectural invariant permits (see
-// the depguard harness rule in .golangci.yml), and reading it from the
-// engine would trip that same rule.
+// transliteration table from.
 func checkUnidecodeVersion(manifest cassette.Manifest) error {
 	if manifest.Unidecode != unidecode.Version {
 		return fmt.Errorf("unidecode version: manifest pins %q, binary pins %q", manifest.Unidecode, unidecode.Version)

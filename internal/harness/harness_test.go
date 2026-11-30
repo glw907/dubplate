@@ -47,7 +47,11 @@ func TestRepoRootFailsWithNoGoModAbove(t *testing.T) {
 	t.Chdir(dir)
 
 	_, err := RepoRoot()
-	if err == nil || !strings.Contains(err.Error(), "no go.mod above") {
-		t.Errorf("RepoRoot() err = %v, want one naming the missing go.mod", err)
+	start, err2 := filepath.EvalSymlinks(dir)
+	if err2 != nil {
+		t.Fatal(err2)
+	}
+	if err == nil || !strings.Contains(err.Error(), "no go.mod above "+start) {
+		t.Errorf("RepoRoot() err = %v, want one naming the missing go.mod above %s", err, start)
 	}
 }

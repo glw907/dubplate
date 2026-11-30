@@ -157,8 +157,8 @@ func releaseLookups(c *cassette.Case) []string {
 // neither of which the committed record carries. PatternTable names
 // the substitution the figures are derived under, one of the legal
 // values DefectFree.PatternTable carries; an empty PatternTable asks
-// the script to leave SD_PATTERNS untouched, the both-ways check's
-// baseline half. ResponsePath is relative to the case directory, and
+// the script to leave SD_PATTERNS untouched, the baseline run that reproduces the
+// committed figures. ResponsePath is relative to the case directory, and
 // defectFree joins it onto that directory before the script reads it.
 type defectFreeSubject struct {
 	CaseID       string `json:"case_id"`

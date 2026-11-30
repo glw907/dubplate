@@ -18,9 +18,9 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 )
 
-// VenvEnvVar names the environment variable that overrides the pinned
+// venvEnvVar names the environment variable that overrides the pinned
 // venv's location (tools/venv/README.md).
-const VenvEnvVar = "DUBPLATE_ORACLE_VENV"
+const venvEnvVar = "DUBPLATE_ORACLE_VENV"
 
 // Options configures one run.
 type Options struct {
@@ -28,11 +28,11 @@ type Options struct {
 	Dir  string // case directory the replay stub serves; required by every call that takes a case
 }
 
-// DefaultVenv returns the pinned venv's path: the value of [VenvEnvVar]
-// when it is set, or tools/venv/.venv under the repository root. It
-// does not check that the venv exists.
+// DefaultVenv returns the pinned venv's path: the value of
+// DUBPLATE_ORACLE_VENV when it is set, or tools/venv/.venv under the
+// repository root. It does not check that the venv exists.
 func DefaultVenv() (string, error) {
-	if v := os.Getenv(VenvEnvVar); v != "" {
+	if v := os.Getenv(venvEnvVar); v != "" {
 		return v, nil
 	}
 	root, err := harness.RepoRoot()

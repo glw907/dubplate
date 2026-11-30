@@ -61,18 +61,16 @@ func replayGenericPenaltyKeysRow(row analysis.ComponentRow) ([]nearMiss, error) 
 // replaySummary is the outcome of replaying an entire component table.
 type replaySummary struct {
 	// countByMethod is the number of rows replayed without failure under
-	// each method. A failed row is not counted, so a decoder that
-	// silently swallows a bad row cannot inflate the total.
+	// each method; a failed row is not counted.
 	countByMethod map[string]int
 	nearMisses    []nearMiss
-	totalRows     int
 }
 
 // replayTable replays every row in t and returns the per-method tally,
 // the near misses, and every row failure joined into one error.
 // Every replayed string comparison runs under testTransliterate.
 func replayTable(t *analysis.ComponentTable) (replaySummary, error) {
-	summary := replaySummary{countByMethod: make(map[string]int), totalRows: len(t.Rows)}
+	summary := replaySummary{countByMethod: make(map[string]int)}
 	var errs []error
 	for _, row := range t.Rows {
 		near, err := replayRow(row)
@@ -573,10 +571,10 @@ type trackDistanceArgs struct {
 
 // metadataSourceSet builds the get_penalty two-plugin stub's loaded-
 // source set: {"Original": 0.5, "Other": penalty}, or just
-// {"Other": penalty} when multiple is false. The fallback dataSourcePenalty
-// resolves to when after names no loaded source is matcher's own
-// defaultDataSourceMismatchPenalty class constant, never the row's own
-// penalty field, so tunablesWithOverrides' shipped default needs no
+// {"Other": penalty} when multiple is false. When after names no loaded
+// source, dataSourcePenalty falls back to matcher's own
+// defaultDataSourceMismatchPenalty constant, never the row's penalty
+// field, so tunablesWithOverrides' shipped default needs no
 // compensation here.
 func metadataSourceSet(penalty float64, multiple bool) map[string]float64 {
 	sources := map[string]float64{"Other": penalty}

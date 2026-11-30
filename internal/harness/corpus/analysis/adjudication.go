@@ -250,7 +250,7 @@ func checkDefectFree(bugs *OracleBugLedger, adj *AdjudicationLedger) error {
 			probeCases[caseID] = true
 			row, ok := rows[caseID]
 			if !ok {
-				errs = append(errs, fmt.Errorf("defect_free: probe case %q (%s): no adjudication row", caseID, hyp))
+				// checkOracleBugLedger reports a probe case with no row.
 				continue
 			}
 			if row.DefectFree == nil {

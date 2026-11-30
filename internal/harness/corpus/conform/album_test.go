@@ -149,10 +149,7 @@ func findReleaseRequest(c *cassette.Case, mbid string) (*cassette.Request, error
 }
 
 // loadRelease decodes the committed response body a release-lookup
-// request for mbid names within c, read from caseDir. No stub, no
-// client, no network: the stub belongs to request grading, and reading a
-// committed response file from the harness is exactly the permitted
-// direction.
+// request for mbid names within c, read from caseDir.
 func loadRelease(caseDir string, c *cassette.Case, mbid string) (*musicbrainz.Release, error) {
 	req, err := findReleaseRequest(c, mbid)
 	if err != nil {

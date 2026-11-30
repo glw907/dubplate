@@ -40,7 +40,10 @@ func applyOverrides(items []cassette.ItemFields, overrides []Override, albumID s
 
 		switch ov.Op {
 		case OpField:
-			merges[ov.Index] = ov.Fields
+			if merges[ov.Index] == nil {
+				merges[ov.Index] = cassette.ItemFields{}
+			}
+			maps.Copy(merges[ov.Index], ov.Fields)
 		case OpMissing:
 			kept[ov.Index] = false
 		case OpExtra:

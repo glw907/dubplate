@@ -29,11 +29,11 @@ func loadRecord(t *testing.T, path string) *cassette.Outcome {
 	return &exp
 }
 
-// TestFlagMeasuresAgainstTheRecordsOwnThresholds runs the flag over the
+// TestFlagMeasuresAgainstTheRecordsOwnThresholds runs measureProximity over the
 // fixture set. records/clear.json and records/on-strong-threshold.json
 // are the same record with one mutation between them, the best
 // distance moved from 0.1 to the echoed strong_rec_thresh, so the pair
-// proves the flag distinguishes them rather than answering one way for
+// proves measureProximity distinguishes them rather than answering one way for
 // every input.
 func TestFlagMeasuresAgainstTheRecordsOwnThresholds(t *testing.T) {
 	tests := []struct {
@@ -51,7 +51,7 @@ func TestFlagMeasuresAgainstTheRecordsOwnThresholds(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := measureProximity(loadRecord(t, tt.fixture))
 			if err != nil {
-				t.Fatalf("Flag: %v", err)
+				t.Fatalf("measureProximity: %v", err)
 			}
 			if got.Status != tt.wantStatus {
 				t.Errorf("status = %q, want %q", got.Status, tt.wantStatus)
@@ -63,14 +63,14 @@ func TestFlagMeasuresAgainstTheRecordsOwnThresholds(t *testing.T) {
 	}
 }
 
-// TestFlagRefusesARecordCarryingNoThresholds proves the flag never
+// TestFlagRefusesARecordCarryingNoThresholds proves measureProximity never
 // falls back to a hardcoded boundary: a record predating the schema-2
 // echo has nothing to measure against, and measuring it against zeros
 // would flag every exact match as sitting on a threshold.
 func TestFlagRefusesARecordCarryingNoThresholds(t *testing.T) {
 	_, err := measureProximity(loadRecord(t, "records/no-thresholds.json"))
 	if err == nil {
-		t.Fatal("Flag accepted a record with no thresholds")
+		t.Fatal("measureProximity accepted a record with no thresholds")
 	}
 	if !strings.Contains(err.Error(), "thresholds") {
 		t.Errorf("error %q does not name the missing thresholds", err)

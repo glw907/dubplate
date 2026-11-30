@@ -277,10 +277,9 @@ func TestWholeCorpusGradesCleanlyInCompatMode(t *testing.T) {
 // extra_items sort key. Its pre-sort order is a Python set order over
 // identity-hashed objects, outside PYTHONHASHSEED's reach, so every
 // committed record is reproducible only while (disc, track, title) is
-// total over that case's extras. It is today, on all 216. The day lane
-// E1 lands a case where it is not, beets' own record stops being
-// reproducible run to run, and this is where that is learned rather
-// than at a flaky gate.
+// total over that case's extras. It is today, on all 216. A case where it
+// is not would make beets' own record vary run to run; this test
+// reports that directly rather than as a flaky gate.
 //
 // extra_tracks needs no such guard: album_info renumbers every track
 // 1..n across the whole release (beetsplug/musicbrainz.py:645-646), so
@@ -310,19 +309,12 @@ func TestNoCommittedCaseHasTwoExtraItemsSharingASortKey(t *testing.T) {
 }
 
 // defaultSummary runs the modeDefault sweep once for the whole package,
-// the same one-run-shared-by-many-tests shape as compatSummary: it
-// re-scores every case's committed candidate set, which is cheap, but
-// there is no reason to pay for it twice.
+// shared like compatSummary.
 var defaultSummary = sync.OnceValues(func() (caseSummary, error) {
 	return gradeCases(context.Background(), modeDefault)
 })
 
 func TestWholeCorpusGradesVerdictsInCompatMode(t *testing.T) {
-	// compatSummary is a package-level sync.OnceValues over
-	// gradeCases(ctx, modeCompat), so TestWholeCorpusGradesCleanlyInCompatMode
-	// and this test share one run rather than paying for the corpus twice.
-	// modeDefault stays its own run and is cheap, because it re-scores
-	// committed candidates and issues no requests.
 	summary, err := compatSummary()
 	if err != nil {
 		t.Fatalf("gradeCases: %v", err)

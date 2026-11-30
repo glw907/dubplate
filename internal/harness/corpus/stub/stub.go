@@ -22,10 +22,6 @@ type key struct {
 	pathQuery string
 }
 
-func newKey(method, pathQuery string) key {
-	return key{method: method, pathQuery: pathQuery}
-}
-
 // Server replays one [cassette.Case] over HTTP on an ephemeral loopback
 // port. Close it when done; it does not stop itself.
 type Server struct {
@@ -49,7 +45,7 @@ func New(c *cassette.Case, dir string) (*Server, error) {
 		if err != nil {
 			return nil, fmt.Errorf("stub: %w", err)
 		}
-		responses[newKey(req.Method, req.PathQuery)] = body
+		responses[key{req.Method, req.PathQuery}] = body
 	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -64,11 +60,7 @@ func New(c *cassette.Case, dir string) (*Server, error) {
 		hits:      make(map[key]bool, len(c.Requests)),
 	}
 	s.srv = &http.Server{Handler: http.HandlerFunc(s.serve)}
-	go func() {
-		// http.Server.Serve returns ErrServerClosed once Close stops the
-		// listener; that is the expected exit, not a failure to report.
-		_ = s.srv.Serve(ln)
-	}()
+	go func() { _ = s.srv.Serve(ln) }()
 	return s, nil
 }
 
@@ -77,20 +69,16 @@ func New(c *cassette.Case, dir string) (*Server, error) {
 // lacks it.
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	pathQuery := cassette.CanonicalizePathQuery(r.URL.EscapedPath() + "?" + r.URL.RawQuery)
-	k := newKey(r.Method, pathQuery)
+	k := key{r.Method, pathQuery}
 
 	if body, ok := s.responses[k]; ok {
 		s.recordHit(k)
-		writeResponse(w, body)
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(body) //nolint:errcheck // best-effort write to a replay stub; the client sees a truncated body either way
 		return
 	}
 	s.recordMiss(r.Method, pathQuery)
 	w.WriteHeader(http.StatusNotFound)
-}
-
-func writeResponse(w http.ResponseWriter, body []byte) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(body) //nolint:errcheck // best-effort write to a replay stub; the client sees a truncated body either way
 }
 
 func (s *Server) recordMiss(method, pathQuery string) {
@@ -122,7 +110,7 @@ func (s *Server) Unused() []cassette.Request {
 	defer s.mu.Unlock()
 	var unused []cassette.Request
 	for _, req := range s.requests {
-		if !s.hits[newKey(req.Method, req.PathQuery)] {
+		if !s.hits[key{req.Method, req.PathQuery}] {
 			unused = append(unused, req)
 		}
 	}

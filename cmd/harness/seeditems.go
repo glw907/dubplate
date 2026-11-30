@@ -13,9 +13,6 @@ import (
 // newSeedItemsCmd builds the seed-items subcommand: it reads a staged
 // case's primary captured response and writes a baseline Input.Items
 // into case.json (corpus/README.md, "The seed-items tool").
-// --overrides perturbs the baseline with synth's field, missing, and
-// extra ops. --facts instead prints the case's structural facts to
-// stdout and writes nothing.
 func newSeedItemsCmd() *cobra.Command {
 	var caseDir, overridesPath string
 	var facts bool

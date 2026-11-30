@@ -24,12 +24,10 @@ func TestCommittedCasesEchoTunablesDefaults(t *testing.T) {
 			continue // not yet derived; nothing to cross-check
 		}
 		checked++
-		// The echo is compared against the case's OWN merged
-		// configuration rather than against DefaultTunables directly.
-		// The two agree today because no committed profile sets a
-		// match: or musicbrainz: key, so the move is
-		// behavior-preserving and closes the drift before a fourth
-		// profile makes it real.
+		// The echo is compared against the case's own merged
+		// configuration rather than against DefaultTunables, so a
+		// profile that sets a match: or musicbrainz: key is expected to
+		// differ from the defaults.
 		want, err := gradeTunables(c.Profile)
 		if err != nil {
 			t.Fatalf("case %s: %v", c.ID, err)

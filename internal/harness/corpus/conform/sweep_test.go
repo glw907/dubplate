@@ -67,32 +67,11 @@ func (s *caseSummary) add(res caseGradeResult) {
 	}
 }
 
-// gradeMode selects which of the two runs a sweep is.
-//
-// Two runs rather than one, and the reason is arithmetic. Both
-// string-heuristic hypotheses are ruled oracle-wrong, so both compat
-// switches default off, and a default-mode run scores every case
-// against a non-beets pattern table and diverges from every committed
-// distance. One run cannot be both bit-identical against the committed
-// records and correct against the adjudicated verdicts.
-//
-// modeDefault takes the ledger's own dispositions. Each probe case of an
-// oracle-wrong hypothesis with a machine-readable defect_free block is
-// graded against that block; no other case's verdict is graded, because
-// no other case has a corrected expectation.
-//
-// modeDefault does not drive autotag.Album. It re-scores each case's own
-// committed candidate set under the corrected table, because a
-// corrected verdict changes the flow: every defect_free probe case logs
-// one lookup and no search and scores strong under compat and medium
-// under the corrected table, so re-running the flow would lose the
-// strong-match early return (match.py:436), issue a search the case
-// never logged, and fail the request-set rule before any defect_free
-// figure was compared. The request-set rule is therefore modeCompat's
-// alone. Re-scoring reproduces the committed figures exactly, because
-// the ladder's medium rung is decided by the minimum distance alone
-// (match.py:288-290) and a candidate set a search would have widened
-// cannot move a medium verdict off medium.
+// gradeMode selects which of the two runs a sweep is. One run cannot be
+// both bit-identical to beets' committed records, which carry the
+// ledgered defects, and correct against the adjudicated verdicts, so
+// modeCompat reproduces the defects and modeDefault grades the corrected
+// behavior.
 type gradeMode int
 
 const (
@@ -355,21 +334,15 @@ func gradeCase(ctx context.Context, dir string, led ledgers) (res caseGradeResul
 // own committed candidates name against the case's own stub, translates
 // each, re-solves the assignment, re-scores the album distance and
 // re-sorts, all under matcher.CorrectedCompat's pattern table, and
-// issues no search. That reproduces the committed defect_free figures
-// exactly (gradeMode's doc comment states why) without ever taking a
-// flow the case's request log does not cover.
+// issues no search. Re-running the flow would lose the strong-match
+// early return (match.py:436) and issue a search the case never logged;
+// re-scoring reproduces the committed defect_free figures because a
+// medium verdict is decided by the minimum distance alone
+// (match.py:288-290).
 //
 // A case whose adjudication row reads pending-adjudication is ungraded
-// and reported pending, as modeCompat's own escape works. Every other
-// case falls into one of three buckets: a case ruled no-correct-answer
-// (policy.gradesVerdict false) has no corrected verdict to grade
-// against and is marked ungraded; a probe of an oracle-wrong hypothesis
-// whose own row agrees (policy.verdictFrom) is graded against its
-// defect_free block when the row carries one, or otherwise marked
-// ungraded, since it has no expressible fix in the Go matcher either;
-// every other case is compared against its own committed (that is,
-// modeCompat) verdict, and a difference is a verdictMoves entry rather
-// than a failure.
+// and reported pending, as modeCompat's own escape works. The switch
+// below sorts every other case.
 func gradeCaseDefault(ctx context.Context, dir string, led ledgers) (res caseGradeResult, err error) {
 	run, err := openCase(dir, led)
 	if err != nil {

@@ -34,9 +34,7 @@ func newFreezeCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&caseDir, "case", "", "case directory to derive and freeze")
-	if err := cmd.MarkFlagRequired("case"); err != nil {
-		panic(err)
-	}
+	requireFlags(cmd, "case")
 	return cmd
 }
 

@@ -138,6 +138,25 @@ func TestBuildAppliesFieldOverride(t *testing.T) {
 	}
 }
 
+func TestBuildMergesTwoFieldOverridesOnOneItem(t *testing.T) {
+	spec := minimalSpec()
+	spec.Overrides = []Override{
+		{Op: OpField, Index: 0, Fields: cassette.ItemFields{"title": "Wrong Title"}},
+		{Op: OpField, Index: 0, Fields: cassette.ItemFields{"year": 1970}},
+	}
+
+	c, _, err := Build("two-field-override-test", spec)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if c.Input.Items[0]["title"] != "Wrong Title" {
+		t.Errorf("title from the first override = %v, want Wrong Title", c.Input.Items[0]["title"])
+	}
+	if c.Input.Items[0]["year"] != 1970 {
+		t.Errorf("year from the second override = %v, want 1970", c.Input.Items[0]["year"])
+	}
+}
+
 func TestBuildAppliesMissingOverride(t *testing.T) {
 	spec := minimalSpec()
 	spec.Overrides = []Override{{Op: OpMissing, Index: 0}}

@@ -299,7 +299,7 @@ func loadDefectFreeFixture(t *testing.T) (*OracleBugLedger, *AdjudicationLedger)
 // TestCheckDefectFree proves the cross-ledger half: a probe case
 // missing its block, an illegal pattern_table value, a categorical
 // mismatch between the block and its row's corrected_verdict, and the
-// forbidden direction (fold, m12), a block on a row whose case is not a
+// forbidden direction, a block on a row whose case is not a
 // probe of a StringHeuristicHypotheses hypothesis.
 func TestCheckDefectFree(t *testing.T) {
 	tests := []struct {
@@ -377,8 +377,8 @@ func TestCheckDefectFree(t *testing.T) {
 // TestTheCommittedLedgerRoundTripsWithNoKeyGainedOrLost proves
 // AdjudicationEntry's field set matches corpus/analysis/adjudications.json
 // exactly: decoding the file into AdjudicationLedger and re-encoding
-// must not gain or lose a key. Byte-for-byte identity is impossible
-// (fold B2): the committed key order puts corrected_verdict after
+// must not gain or lose a key. Byte-for-byte identity is impossible:
+// the committed key order puts corrected_verdict after
 // date while the struct declares it before Reason, and the file's
 // literal angle brackets get escaped by Go's encoder unless
 // SetEscapeHTML(false) is used. So the comparison decodes both the

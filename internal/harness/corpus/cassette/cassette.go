@@ -215,8 +215,7 @@ func ReleaseLookupPathQuery(mbid string) string {
 
 // ReleaseLookupMBID is the inverse of [ReleaseLookupPathQuery]: it
 // returns the release mbid r looks up by id, with ok false when r is
-// not a release lookup or names no mbid. A search request never
-// matches, since its path carries no slash after "release".
+// not a release lookup or names no mbid.
 func (r Request) ReleaseLookupMBID() (mbid string, ok bool) {
 	rest, ok := strings.CutPrefix(r.PathQuery, releaseLookupPrefix)
 	if !ok {

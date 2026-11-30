@@ -32,9 +32,8 @@ func gradeTunables(profile string) (matcher.Tunables, error) {
 }
 
 // mergeProfile applies profile's overlay atop base, in Tunables'
-// defaults-then-profile order. It is a
-// profile-name-to-overlay table, never a YAML parse: go.mod carries no
-// YAML dependency and none may be added. An unrecognized profile name is
+// defaults-then-profile order. It is a profile-name-to-overlay table
+// because the module has no YAML parser. An unrecognized profile name is
 // the failure.
 //
 // stock overlays nothing: corpus/profiles/stock.yaml sets only the
@@ -73,10 +72,9 @@ func withImportKeys(t matcher.Tunables) matcher.Tunables {
 
 // profileKeyAllowlist names every top-level and import: key the three
 // committed profiles (corpus/profiles/*.yaml) use today, each with
-// either its Tunables field or the reason it has none. Dropping the unknown-key rule with the YAML
-// parse would let a future match: key land in a profile without ever
-// reaching the translation, which is the silent-stop the rule existed
-// to catch.
+// either its Tunables field or the reason it has none. A key missing
+// from the list fails, so a new match: key cannot land in a profile
+// without reaching the translation.
 var profileKeyAllowlist = map[string]string{
 	"plugins":                    "no Tunables home: the metadata-source list, not a value the translation reads",
 	"directory":                  "no Tunables home: a box path substituted at derivation time, not corpus data",

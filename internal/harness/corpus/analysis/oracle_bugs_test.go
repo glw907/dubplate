@@ -139,8 +139,7 @@ func TestCheckOracleBugsRequiresEveryOracleWrongProbeToResolve(t *testing.T) {
 	// The rule fires on NOTHING in the committed corpus: every probe
 	// case of every oracle-wrong hypothesis resolves today, and the two
 	// probe cases with no adjudication row sit under oracle-correct
-	// hypotheses. So its proof is this hand-authored pair, per the
-	// spec's assertion discipline.
+	// hypotheses. So its proof is this hand-authored pair.
 	tests := []struct {
 		name    string
 		fixture string // testdata/oracle_bugs_probe_rule/<name>

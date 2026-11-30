@@ -31,9 +31,7 @@ import (
 // Build derives a complete case from spec: the pinned item set (from
 // spec.Media plus spec.Overrides, or spec.Items verbatim), the
 // canonical ID-lookup request log entry, and the WS/2 release document
-// that entry names. id becomes the case's own [cassette.Case.ID], the
-// same convention `harness corpus capture --out <dir>` already uses
-// (filepath.Base of the output directory).
+// that entry names. id becomes the case's [cassette.Case.ID].
 //
 // The returned release document is the exact bytes the request's
 // response should hold. Build never touches disk, so the request's
@@ -71,8 +69,11 @@ func Build(id string, spec *ReleaseSpec) (*cassette.Case, []byte, error) {
 // Write lays out the case [Build] returned as a case directory at dir:
 // doc as the first response, c's one request pointed at it, and c as
 // case.json. Like [cassette.CreateCase], it refuses a dir that already
-// holds a case.
+// holds a case, and a case with other than one request.
 func Write(dir string, c *cassette.Case, doc []byte) error {
+	if len(c.Requests) != 1 {
+		return fmt.Errorf("synth: write: case has %d requests, want 1", len(c.Requests))
+	}
 	if err := cassette.CreateCase(dir); err != nil {
 		return fmt.Errorf("synth: %w", err)
 	}
@@ -154,8 +155,8 @@ func (r trackRow) item() cassette.ItemFields {
 }
 
 // releaseYear returns the calendar year from a release date, or 0 if
-// date does not start with a parseable year. [ReleaseSpec.validate]
-// rejects a malformed spec date before Build calls it.
+// date does not start with a parseable year, as a captured document's
+// date may not.
 func releaseYear(date string) int {
 	year, _, _ := strings.Cut(date, "-")
 	n, err := strconv.Atoi(year)

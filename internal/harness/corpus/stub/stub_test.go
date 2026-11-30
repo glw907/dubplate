@@ -38,9 +38,13 @@ func newTestServer(t *testing.T, pathQuery string, body []byte) *Server {
 	return s
 }
 
+// testClient bounds each request, so a stub that never answers fails
+// the test instead of hanging it.
+var testClient = &http.Client{Timeout: 2 * time.Second}
+
 func get(t *testing.T, addr, path string) *http.Response {
 	t.Helper()
-	resp, err := http.Get("http://" + addr + path) //nolint:gosec // fixed loopback test address
+	resp, err := testClient.Get("http://" + addr + path) //nolint:gosec // fixed loopback test address
 	if err != nil {
 		t.Fatalf("GET %s: %v", path, err)
 	}

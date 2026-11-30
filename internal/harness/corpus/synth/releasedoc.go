@@ -17,9 +17,8 @@ import (
 // [ReleaseSpec] plus each track's mb_trackid, the recording id a
 // captured document carries and a synthetic spec does not. overrides
 // then perturbs that baseline through the same field, missing, and
-// extra vocabulary a synthetic spec uses, so the mistagged and
-// partial-rip axes reach their divergence the same way every other
-// case does. mb_albumid is fenced, as it is for a spec that leaves
+// extra vocabulary a synthetic spec uses. mb_albumid is fenced, as it
+// is for a spec that leaves
 // AllowAlbumIDOverride unset.
 func ProjectItems(doc []byte, overrides []Override) ([]cassette.ItemFields, error) {
 	rel, err := decodeRelease(doc)
@@ -104,8 +103,8 @@ func (p *flexPosition) UnmarshalJSON(data []byte) error {
 
 // releaseDoc is the decode shape of a WS/2 release document, whether
 // captured from the live API or built by [Build]: the fields a baseline
-// item set needs plus the structural facts the fact-verified axes
-// confirm (Status, ReleaseGroup, Aliases). encoding/json drops every
+// item set needs plus Status, ReleaseGroup, and Aliases, which
+// [FactsText] prints. encoding/json drops every
 // other field a maximal `inc=` lookup returns.
 type releaseDoc struct {
 	ID           string          `json:"id"`

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # fakevenv/bin/python3: stands in for the pinned venv's interpreter so
-# the untagged tests can drive Derive and Reconcile without a uv venv.
+# the untagged tests can drive Derive and reconcile without a uv venv.
 #
-# Invoked as `python3 -c <probe> <names...>` (Reconcile's version
+# Invoked as `python3 -c <probe> <names...>` (reconcile's version
 # probe), it ignores the probe and prints one fixed, well-formed
 # component/version JSON map to stdout.
 #

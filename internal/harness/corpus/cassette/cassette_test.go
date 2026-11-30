@@ -124,8 +124,7 @@ func baseCase() *Case {
 
 // writeResponseFiles drops the case's referenced response bodies onto
 // disk directly: SaveCase only persists case.json, so a fixture's
-// bodies are placed independently, the same way the capture tool will
-// place them.
+// bodies are placed independently.
 func writeResponseFiles(t *testing.T, dir string, bodies map[string][]byte) {
 	t.Helper()
 	for name, body := range bodies {
