@@ -68,6 +68,17 @@ now milestone `engine`.
 
 ## Open
 
+- [ ] #194 Two accepted records cite test files that `harness-shape` (PR #35) moved to `internal/archtest`: record
+  0010 at line 28 names `TestConfigurationStaysInConfigFiles` in `internal/settings/layering_test.go`, and record
+  0016 at line 39 names `TestSentinelTextIsBare` in `internal/harness/conform/arch_test.go`. Record 0001 forbids
+  editing an accepted record's text, so the fix is a superseding record, or the form change the records plan gives the
+  15 records (STATUS "Next action" 2). Fold it into that plan's screen. Found by `harness-shape` (PR #35)
+  #arch (2026-11-29)
+- [ ] #195 `configHolders` in `internal/archtest/confighomes_test.go:18` is a hand-kept list of eight packages, so
+  a package that declares settings and is missing from it (`internal/ops/admin` today) is never read against record
+  0010. Build the list from the tree: every package under `internal/` whose `config.go` imports
+  `internal/settings` or `internal/config`. The test then fails for a new package that breaks the rule, and a wrong
+  path cannot pass. Found by `harness-shape` (PR #35) #arch #test (2026-11-29)
 - [ ] #192 A FLAC chain of more than 1024 metadata blocks is refused as `tags_too_large`, whose wording says a tag
   block is too large. `tagio` returns `ErrTagsTooLarge` for the block count
   (`internal/engine/tagio/container.go:147`) and for one oversized tag block alike, and the gate maps both to
