@@ -13,11 +13,10 @@ import (
 // orderSignificant lists the array paths whose element order is part of
 // the response's meaning. Every other array compares as a set of paired
 // elements, since a server may list them in any order.
-var orderSignificant = []struct{ path, why string }{
-	{
-		"subsonic-response/album/song",
-		"an album lists its songs in disc and track order; both pinned oracles do so in the seed session's getAlbum answers",
-	},
+var orderSignificant = []string{
+	// An album lists its songs in disc and track order; both pinned
+	// oracles do so in the seed session's getAlbum answers.
+	"subsonic-response/album/song",
 }
 
 // presenceOnly lists the scalar members that every server fills with its
@@ -25,10 +24,11 @@ var orderSignificant = []struct{ path, why string }{
 // same type and a differing literal is no finding. Ledger row L-08 and
 // the contract's note on the envelope's serverVersion and type give the
 // reason for each.
-var presenceOnly = []struct{ path, why string }{
-	{"subsonic-response/serverVersion", "each server reports its own version"},
-	{"subsonic-response/type", "each server names itself"},
-	{"subsonic-response/error/message", "each server words its failures; the code is what clients branch on"},
+var presenceOnly = []string{
+	"subsonic-response/serverVersion", // each server reports its own version
+	"subsonic-response/type",          // each server names itself
+	// Each server words its failures; the code is what clients branch on.
+	"subsonic-response/error/message",
 }
 
 // idMembers are the members whose value is a server's own opaque id.
@@ -104,7 +104,7 @@ func (d *differ) compare(path, member string, a, b *node, ca, cb entityScope) {
 	default:
 		if slices.Contains(idMembers, member) {
 			d.compareID(path, member, a, b)
-		} else if a.lit != b.lit && !isPresenceOnly(path) {
+		} else if a.lit != b.lit && !slices.Contains(presenceOnly, path) {
 			d.report(kindValue, path, a.render(), b.render())
 		}
 	}
@@ -235,22 +235,8 @@ func (d *differ) compareArray(path, member string, a, b *node, ca, cb entityScop
 	}
 }
 
-func isPresenceOnly(path string) bool {
-	for _, p := range presenceOnly {
-		if p.path == path {
-			return true
-		}
-	}
-	return false
-}
-
 func isOrdered(path string) bool {
-	for _, o := range orderSignificant {
-		if pathCovers(o.path, path, false) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(orderSignificant, func(o string) bool { return pathCovers(o, path, false) })
 }
 
 // ambiguous reports a strict key held by more than one element on a

@@ -424,8 +424,8 @@ func (s *Session) checkResolutions() []error {
 	var p problems
 	used := map[string]bool{}
 	for _, req := range s.Requests {
-		for _, p := range req.Params {
-			used[p.Value] = true
+		for _, param := range req.Params {
+			used[param.Value] = true
 		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(s.Resolutions)) {

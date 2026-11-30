@@ -95,7 +95,7 @@ func (o Oracle) Client(timeout time.Duration) *opensubsonic.Client {
 
 // Stack is the running pair.
 type Stack struct {
-	// Oracles holds Navidrome, then gonic.
+	// Oracles holds one running server per oracle spec, in spec order.
 	Oracles []Oracle
 
 	podman string
@@ -112,6 +112,9 @@ type spec struct {
 	env        []string
 	secretName string // set from the process environment, never argv
 	tmpfs      []string
+	// restLibraries marks an oracle that takes every collection past the
+	// first through its REST API once it is up.
+	restLibraries bool
 }
 
 // oracle returns the Oracle sp starts in run runID, before its port is known.
@@ -147,7 +150,8 @@ func oracleSpecs(cfg Config, pins digestFile, secret string) []spec {
 				"ND_LISTENBRAINZ_ENABLED=false",
 				"ND_SCANNER_SCANONSTARTUP=true",
 			},
-			secretName: "ND_DEVAUTOCREATEADMINPASSWORD",
+			secretName:    "ND_DEVAUTOCREATEADMINPASSWORD",
+			restLibraries: true,
 		},
 		{
 			name: "gonic", ref: pins.Gonic, port: 4747,
@@ -189,7 +193,8 @@ func Start(ctx context.Context, cfg Config) (*Stack, error) {
 	}
 	s := &Stack{podman: bin, secret: secret}
 
-	for i, sp := range oracleSpecs(cfg, pins, secret) {
+	specs := oracleSpecs(cfg, pins, secret)
+	for i, sp := range specs {
 		// The oracle joins s before its container runs, so a partial
 		// start still tears down.
 		s.Oracles = append(s.Oracles, sp.oracle(runID))
@@ -201,10 +206,13 @@ func Start(ctx context.Context, cfg Config) (*Stack, error) {
 		s.Oracles[i].BaseURL = base
 	}
 
-	if len(cfg.Collections) > 1 {
-		nd := s.Oracles[0]
-		if err := s.addLibraries(ctx, cfg, nd); err != nil {
-			err = fmt.Errorf("%s: %w%s", nd.Name, err, s.logTail(ctx, nd.container))
+	for i, sp := range specs {
+		if !sp.restLibraries || len(cfg.Collections) == 1 {
+			continue
+		}
+		o := s.Oracles[i]
+		if err := s.addLibraries(ctx, cfg, o); err != nil {
+			err = fmt.Errorf("%s: %w%s", o.Name, err, s.logTail(ctx, o.container))
 			s.Close(ctx)
 			return nil, err
 		}

@@ -873,17 +873,20 @@ if [ "$mode" != "reduced" ]; then
     LC_ALL=C sort -u "$work_dir/deadcode.txt" >"$work_dir/deadcode.sorted"
     LC_ALL=C comm -23 "$work_dir/deadcode.sorted" "$deadcode_excl" >"$work_dir/deadcode.new"
     LC_ALL=C comm -13 "$work_dir/deadcode.sorted" "$deadcode_excl" >"$work_dir/deadcode.stale"
+    deadcode_bad=0
     if [ -s "$work_dir/deadcode.new" ]; then
       echo "check.sh: deadcode found $(wc -l <"$work_dir/deadcode.new") function(s) no main reaches and $deadcode_excl does not list:" >&2
       cat "$work_dir/deadcode.new" >&2
-      status=1
+      deadcode_bad=1
     fi
     if [ -s "$work_dir/deadcode.stale" ]; then
       echo "check.sh: $deadcode_excl lists $(wc -l <"$work_dir/deadcode.stale") key(s) deadcode no longer finds; delete them:" >&2
       cat "$work_dir/deadcode.stale" >&2
-      status=1
+      deadcode_bad=1
     fi
-    if [ ! -s "$work_dir/deadcode.new" ] && [ ! -s "$work_dir/deadcode.stale" ]; then
+    if [ "$deadcode_bad" -eq 1 ]; then
+      status=1
+    else
       echo "check.sh: deadcode findings match the $(wc -l <"$deadcode_excl") line(s) of $deadcode_excl."
     fi
   fi

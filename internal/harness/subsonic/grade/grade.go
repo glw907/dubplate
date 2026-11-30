@@ -79,7 +79,7 @@ func New(cfg Config) (*Grader, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := loadContract(cfg.OpenAPI)
+	c, err := loadContract(cfg.OpenAPI, pinnedDocSum)
 	if err != nil {
 		return nil, err
 	}
