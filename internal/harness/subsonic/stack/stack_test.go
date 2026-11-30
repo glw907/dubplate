@@ -180,6 +180,13 @@ func (f *fakeOracle) eventIndex(name string) int {
 	return slices.Index(f.events, name)
 }
 
+// recorded returns a copy of every event the oracle saw, in order.
+func (f *fakeOracle) recorded() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.events)
+}
+
 // scan is the scan state an oracleServer reports.
 type scan struct {
 	scanning bool
@@ -195,7 +202,7 @@ func newEnv(t *testing.T, navidromeAddr, gonicAddr string) env {
 	t.Helper()
 	dir := t.TempDir()
 	digests := filepath.Join(dir, "oracles.json")
-	b, err := json.Marshal(images{Navidrome: pinNavidrome, Gonic: pinGonic})
+	b, err := json.Marshal(digestFile{Navidrome: pinNavidrome, Gonic: pinGonic})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,7 +474,7 @@ func TestStartRefusals(t *testing.T) {
 			prep: func(t *testing.T, e *env) {
 				badDigest(t, *e, `{"navidrome":"docker.io/deluan/navidrome:0.64.2","gonic":"`+pinGonic+`"}`)
 			},
-			want:    errNotPinned,
+			want:    errRefNotPinned,
 			mention: []string{"docker.io/deluan/navidrome:0.64.2"},
 		},
 		{
@@ -475,7 +482,7 @@ func TestStartRefusals(t *testing.T) {
 			prep: func(t *testing.T, e *env) {
 				badDigest(t, *e, `{"navidrome":"a:1","gonic":"b:2"}`)
 			},
-			want:    errNotPinned,
+			want:    errRefNotPinned,
 			mention: []string{`"a:1"`, `"b:2"`},
 		},
 		{
@@ -483,32 +490,32 @@ func TestStartRefusals(t *testing.T) {
 			prep: func(t *testing.T, e *env) {
 				badDigest(t, *e, `{"navidrome":"a@sha256:abc","gonic":"`+pinGonic+`"}`)
 			},
-			want: errNotPinned,
+			want: errRefNotPinned,
 		},
 		{
 			name: "digest file absent",
 			prep: func(t *testing.T, e *env) {
 				e.cfg.DigestFile = filepath.Join(filepath.Dir(e.digests), "none.json")
 			},
-			want:    errImagesFile,
+			want:    errDigestFile,
 			mention: []string{"none.json"},
 		},
 		{
 			name:    "digest file empty",
 			prep:    func(t *testing.T, e *env) { badDigest(t, *e, "") },
-			want:    errImagesFile,
+			want:    errDigestFile,
 			mention: []string{"oracles.json"},
 		},
 		{
 			name:    "digest file malformed",
 			prep:    func(t *testing.T, e *env) { badDigest(t, *e, `{"navidrome":`) },
-			want:    errImagesFile,
+			want:    errDigestFile,
 			mention: []string{"oracles.json"},
 		},
 		{
 			name:    "digest file with no members",
 			prep:    func(t *testing.T, e *env) { badDigest(t, *e, "{}") },
-			want:    errImagesFile,
+			want:    errDigestFile,
 			mention: []string{"oracles.json", "no navidrome member", "no gonic member"},
 		},
 		{
@@ -516,12 +523,12 @@ func TestStartRefusals(t *testing.T) {
 			prep: func(t *testing.T, e *env) {
 				badDigest(t, *e, `{"navidrome":"`+pinNavidrome+`","gonic":"`+pinGonic+`","extra":1}`)
 			},
-			want: errImagesFile,
+			want: errDigestFile,
 		},
 		{
 			name: "podman absent",
 			prep: func(t *testing.T, e *env) { podmanName = "podman-absent-from-path" },
-			want: ErrNoPodman, mention: []string{"podman-absent-from-path"},
+			want: errNoPodman, mention: []string{"podman-absent-from-path"},
 		},
 	}
 	for _, tt := range tests {
@@ -665,8 +672,8 @@ func TestImageDigest(t *testing.T) {
 			}
 			got, err := s.ImageDigest(t.Context(), o)
 			if tc.wantErr {
-				if !errors.Is(err, errImageNotPinned) {
-					t.Fatalf("error = %v, want errImageNotPinned", err)
+				if !errors.Is(err, errDigestMismatch) {
+					t.Fatalf("error = %v, want errDigestMismatch", err)
 				}
 				for _, m := range tc.mention {
 					if !strings.Contains(err.Error(), m) {
@@ -682,6 +689,22 @@ func TestImageDigest(t *testing.T) {
 				t.Errorf("digest = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestImageDigestRefusesAForeignOracle(t *testing.T) {
+	e := newEnv(t, oracleServer(t, false, 3), oracleServer(t, false, 3))
+	s, err := Start(t.Context(), e.cfg)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	pinDigest := pinNavidrome[strings.Index(pinNavidrome, "@")+1:]
+	t.Setenv("FAKE_INSPECT_NAVIDROME", `[{"Digest":"`+pinDigest+`","RepoDigests":[]}]`)
+	foreign := s.Oracles[0]
+	foreign.container = "dubplate-oracle-elsewhere-navidrome"
+	got, err := s.ImageDigest(t.Context(), foreign)
+	if err == nil || !strings.Contains(err.Error(), "not one this stack started") {
+		t.Fatalf("ImageDigest = %q, %v; want a refusal naming the foreign oracle", got, err)
 	}
 }
 
@@ -740,7 +763,7 @@ func TestStartMountsEveryCollection(t *testing.T) {
 	ping, login, create, folders := ndOracle.eventIndex("ping"), ndOracle.eventIndex("login"),
 		ndOracle.eventIndex("create"), ndOracle.eventIndex("getMusicFolders")
 	if ping < 0 || ping > login || login > create || create > folders {
-		t.Errorf("navidrome events = %q, want ping, login, create, then the folder check", ndOracle.events)
+		t.Errorf("navidrome events = %q, want ping, login, create, then the folder check", ndOracle.recorded())
 	}
 }
 

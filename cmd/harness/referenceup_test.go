@@ -1,14 +1,12 @@
 package main
 
 import (
-	"errors"
 	"io"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/glw907/dubplate/internal/harness/subsonic/fixture"
-	"github.com/glw907/dubplate/internal/harness/subsonic/stack"
 	"github.com/spf13/cobra"
 )
 
@@ -17,11 +15,8 @@ func TestReferenceUpNamesMissingPodman(t *testing.T) {
 	cmd := newReferenceUpCmd()
 	cmd.SetArgs(nil)
 	err := cmd.ExecuteContext(t.Context())
-	if !errors.Is(err, stack.ErrNoPodman) {
-		t.Fatalf("error = %v, want ErrNoPodman", err)
-	}
-	if !strings.Contains(err.Error(), "podman") {
-		t.Errorf("error %q does not name podman", err)
+	if err == nil || !strings.Contains(err.Error(), "podman") {
+		t.Errorf("error %v does not name podman", err)
 	}
 }
 
