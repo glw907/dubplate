@@ -1,6 +1,7 @@
 package archtest
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -154,7 +155,7 @@ func configPackages(internal string) ([]configPackage, error) {
 		for _, spec := range file.Imports {
 			imported, err := strconv.Unquote(spec.Path.Value)
 			if err != nil {
-				return err
+				return fmt.Errorf("%s: import path %s: %w", path, spec.Path.Value, err)
 			}
 			if imported != configImport && imported != settingsImport {
 				continue
