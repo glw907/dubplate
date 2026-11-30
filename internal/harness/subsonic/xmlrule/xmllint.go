@@ -21,9 +21,9 @@ var (
 	// errVersion reports an xmllint built against another libxml.
 	errVersion = errors.New("xmllint version is not the pinned one")
 
-	// ErrToolFailure reports an xmllint run that ended in neither a
+	// errToolFailure reports an xmllint run that ended in neither a
 	// validation result nor a set of validity errors.
-	ErrToolFailure = errors.New("xmllint failed")
+	errToolFailure = errors.New("xmllint failed")
 )
 
 var (
@@ -41,24 +41,25 @@ type runner struct {
 }
 
 // systemXmllint resolves and checks the xmllint on PATH once per
-// process. The probe runs under a background context: a once cannot
-// carry one caller's cancellation to every later caller.
+// process.
 var systemXmllint = sync.OnceValues(func() (*runner, error) {
-	return newRunner(context.Background(), "xmllint")
+	return newRunner()
 })
 
-// newRunner resolves name through PATH and checks that it reports the
-// pinned libxml version. xmllint --version writes to stderr.
-func newRunner(ctx context.Context, name string) (*runner, error) {
-	path, err := exec.LookPath(name)
+// newRunner resolves xmllint through PATH and checks that it reports the
+// pinned libxml version. The probe runs under a background context: a
+// once cannot carry one caller's cancellation to every later caller.
+// xmllint --version writes to stderr.
+func newRunner() (*runner, error) {
+	path, err := exec.LookPath("xmllint")
 	if err != nil {
-		return nil, fmt.Errorf("xmlrule: resolve %s: %w; install Homebrew's libxml2 and hold it with brew pin libxml2", name, err)
+		return nil, fmt.Errorf("resolve xmllint: %w; install Homebrew's libxml2 and hold it with brew pin libxml2", err)
 	}
 	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, path, "--version")
+	cmd := exec.CommandContext(context.Background(), path, "--version")
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("xmlrule: %s --version: %w: %s", path, err, stderr.Bytes())
+		return nil, fmt.Errorf("%s --version: %w: %s", path, err, stderr.Bytes())
 	}
 	m := versionLine.FindSubmatch(stderr.Bytes())
 	got := "none"
@@ -85,9 +86,9 @@ type schemaError struct {
 // returns its validity errors, none for a valid document. Stderr goes to
 // the runner's own buffer: ExitError.Stderr keeps only a prefix and a
 // suffix of long output.
-func (r *runner) validate(ctx context.Context, schemaPath string, doc []byte) ([]schemaError, error) {
+func (r *runner) validate(ctx context.Context, xsdPath string, doc []byte) ([]schemaError, error) {
 	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, r.path, "--noout", "--schema", schemaPath, "-")
+	cmd := exec.CommandContext(ctx, r.path, "--noout", "--schema", xsdPath, "-")
 	cmd.Stdin = bytes.NewReader(doc)
 	cmd.Stderr = &stderr
 	err := cmd.Run()
@@ -96,7 +97,7 @@ func (r *runner) validate(ctx context.Context, schemaPath string, doc []byte) ([
 	}
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 3 {
-		return nil, fmt.Errorf("%w: %w: %s", ErrToolFailure, err, stderr.Bytes())
+		return nil, fmt.Errorf("%w: %w: %s", errToolFailure, err, stderr.Bytes())
 	}
 	return parseValidity(stderr.String())
 }
@@ -115,7 +116,7 @@ func parseValidity(stderr string) ([]schemaError, error) {
 		if m := validityLine.FindStringSubmatch(line); m != nil {
 			n, err := strconv.Atoi(m[1])
 			if err != nil {
-				return nil, fmt.Errorf("%w: line number in %q: %w", ErrToolFailure, line, err)
+				return nil, fmt.Errorf("%w: line number in %q: %w", errToolFailure, line, err)
 			}
 			errs = append(errs, schemaError{line: n, msg: m[2]})
 			inError = true
@@ -126,12 +127,12 @@ func parseValidity(stderr string) ([]schemaError, error) {
 			continue
 		}
 		if !inError {
-			return nil, fmt.Errorf("%w: unrecognized output %q", ErrToolFailure, line)
+			return nil, fmt.Errorf("%w: unrecognized output %q", errToolFailure, line)
 		}
 		errs[len(errs)-1].msg += "\n" + line
 	}
 	if len(errs) == 0 {
-		return nil, fmt.Errorf("%w: exit 3 with no validity error: %s", ErrToolFailure, stderr)
+		return nil, fmt.Errorf("%w: exit 3 with no validity error: %s", errToolFailure, stderr)
 	}
 	for i := range errs {
 		errs[i].attr = attributeOf(errs[i].msg)

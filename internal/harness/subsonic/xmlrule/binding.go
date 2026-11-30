@@ -117,11 +117,8 @@ func successBranch(env *openapi3.Schema) *openapi3.Schema {
 }
 
 func admitsOK(sc *openapi3.Schema) bool {
-	if status, ok := sc.Properties["status"]; ok && status.Value != nil && slices.Contains(status.Value.Enum, any("ok")) {
-		return true
-	}
-	for _, part := range sc.AllOf {
-		if part.Value != nil && admitsOK(part.Value) {
+	for part := range allOf(sc) {
+		if status := part.Properties["status"]; status != nil && status.Value != nil && slices.Contains(status.Value.Enum, any("ok")) {
 			return true
 		}
 	}
@@ -132,26 +129,12 @@ func admitsOK(sc *openapi3.Schema) bool {
 // marked with whether it is required: its properties, following allOf,
 // other than the envelope's own names.
 func payloadsOf(success *openapi3.Schema, envelopeNames map[string]bool, out map[string]bool) {
-	required := requiredOf(success)
+	req := required(success)
 	for name := range properties(success) {
 		if !envelopeNames[name] {
-			out[name] = required[name]
+			out[name] = req[name]
 		}
 	}
-}
-
-// requiredOf returns the names a schema requires, following allOf.
-func requiredOf(sc *openapi3.Schema) map[string]bool {
-	names := make(map[string]bool)
-	for _, name := range sc.Required {
-		names[name] = true
-	}
-	for _, part := range sc.AllOf {
-		if part.Value != nil {
-			maps.Copy(names, requiredOf(part.Value))
-		}
-	}
-	return names
 }
 
 // envelope is what the binding reads from a body: the root's status
@@ -166,7 +149,7 @@ type envelope struct {
 func (b binding) check(endpoint string, status int, contentType string, env envelope, choice map[string]bool) []Violation {
 	var out []Violation
 	add := func(format string, args ...any) {
-		out = append(out, Violation{Message: fmt.Sprintf(format, args...), Source: Binding, ordinal: 1})
+		out = append(out, Violation{Message: fmt.Sprintf(format, args...), Source: SourceBinding, ordinal: 1})
 	}
 	if !b.anyStatus && !b.statuses[status] {
 		add("HTTP status %d is not one %s declares", status, endpoint)
@@ -200,18 +183,18 @@ func (b binding) check(endpoint string, status int, contentType string, env enve
 	return out
 }
 
-// unvalidated returns the payload element an ok envelope carries that the
-// schema's choice does not declare, or "" when there is none.
-func (b binding) unvalidated(env envelope, choice map[string]bool) string {
+// unvalidated reports whether an ok envelope carries a payload element
+// that the schema's choice does not declare.
+func (b binding) unvalidated(env envelope, choice map[string]bool) bool {
 	if env.status != "ok" {
-		return ""
+		return false
 	}
 	for _, name := range env.children {
 		if _, ok := b.payloads[name]; ok && !choice[name] {
-			return name
+			return true
 		}
 	}
-	return ""
+	return false
 }
 
 // xmlMedia reports whether contentType names an XML media type.

@@ -168,8 +168,8 @@ func (r *Report) Unledgered() int {
 // recorded over other collections than the grader's, naming the session's
 // digest and the collections', and a ledger
 // row adjudicated against another oracle version ([ErrVersionMismatch]).
-// It also refuses when the XML contract tier fails, wrapping
-// [xmlrule.ErrToolFailure], since a report without the tier would pass
+// It also returns the XML contract tier's failure, such as an xmllint
+// run that could not finish, since a report without the tier would pass
 // for a clean one.
 // When an applied row matches nothing it returns the Report and an error
 // wrapping [ErrStaleRow].
@@ -456,13 +456,13 @@ func (g *Grader) contractJSON(req session.Request, resp session.Response, base F
 func (g *Grader) contractXML(ctx context.Context, req session.Request, resp session.Response, base Finding) (found []Finding, unvalidated bool, err error) {
 	res, err := g.contract.xml.Check(ctx, req.Endpoint, resp.Status, resp.ContentType, resp.Body)
 	switch {
-	case errors.Is(err, xmlrule.ErrUnknownEndpoint):
-		base.Values = []string{string(jsonrule.NoRoute)}
-		return []Finding{base}, false, nil
 	case errors.Is(err, xmlrule.ErrNotXML):
 		return nil, false, nil
 	case err != nil:
 		return nil, false, err
+	case res.Outcome == xmlrule.NoRoute:
+		base.Values = []string{string(xmlrule.NoRoute)}
+		return []Finding{base}, false, nil
 	case res.Outcome == xmlrule.Unvalidated:
 		return nil, true, nil
 	}

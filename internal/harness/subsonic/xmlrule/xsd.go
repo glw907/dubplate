@@ -1,12 +1,3 @@
-// Package xmlrule is the XML tier of the OpenSubsonic harness. It checks
-// a recorded XML response against the Subsonic 1.16.1 schema with
-// xmllint, after projecting away the names the OpenSubsonic OpenAPI
-// document adds to each schema type, and binds each response to what its
-// endpoint answers.
-//
-// The schema ships without a license text, so no committed file carries
-// its bytes: it lives in the user cache, pinned by size and sha256, and
-// every consumer reads it through Cached.
 package xmlrule
 
 import (
@@ -52,32 +43,39 @@ var (
 func CachePath() (string, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {
-		return "", fmt.Errorf("xmlrule: locate cache directory: %w", err)
+		return "", fmt.Errorf("locate cache directory: %w", err)
 	}
 	return filepath.Join(dir, "dubplate", xsdFileName), nil
 }
 
 // Cached returns the cached schema's bytes, and only when their sha256
-// matches the pin. An absent file wraps errNotCached and names the
-// make target that fills it; a file with the wrong sum wraps
-// errChecksum and names both sums and the path.
+// matches the pin. The error for an absent file names the path and the
+// make target that fills it; the error for a file with the wrong sum
+// names the path, both sums, and the same target.
 func Cached() ([]byte, error) {
-	path, err := CachePath()
+	_, data, err := cached()
+	return data, err
+}
+
+// cached resolves the cache path once and returns it with the pinned
+// schema's bytes.
+func cached() (path string, data []byte, err error) {
+	path, err = CachePath()
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	data, err := os.ReadFile(path)
+	data, err = os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("%w at %s; run make subsonic-xsd", errNotCached, path)
+		return "", nil, fmt.Errorf("%w at %s; run make subsonic-xsd", errNotCached, path)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("xmlrule: read cached schema: %w", err)
+		return "", nil, fmt.Errorf("read cached schema: %w", err)
 	}
 	if got := sum(data); got != xsdSHA256 {
-		return nil, fmt.Errorf("%w at %s: got %s, want %s; run make subsonic-xsd",
+		return "", nil, fmt.Errorf("%w at %s: got %s, want %s; run make subsonic-xsd",
 			errChecksum, path, got, xsdSHA256)
 	}
-	return data, nil
+	return path, data, nil
 }
 
 // Fetch downloads the pinned schema with client and returns its bytes
@@ -85,19 +83,19 @@ func Cached() ([]byte, error) {
 func Fetch(ctx context.Context, client *http.Client) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, xsdURL, nil)
 	if err != nil {
-		return nil, fmt.Errorf("xmlrule: build schema request: %w", err)
+		return nil, fmt.Errorf("build schema request: %w", err)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("xmlrule: fetch schema: %w", err)
+		return nil, fmt.Errorf("fetch schema: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("xmlrule: fetch schema: unexpected status %s", resp.Status)
+		return nil, fmt.Errorf("fetch schema: unexpected status %s", resp.Status)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, xsdSize+1))
 	if err != nil {
-		return nil, fmt.Errorf("xmlrule: read schema: %w", err)
+		return nil, fmt.Errorf("read schema: %w", err)
 	}
 	if len(data) > xsdSize {
 		return nil, errSize

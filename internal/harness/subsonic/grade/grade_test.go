@@ -405,8 +405,8 @@ func TestGradeEndsOnAnXMLToolFailure(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	r, err := g.Grade(ctx, dir, [2]string{"navidrome", "copy"})
-	if !errors.Is(err, xmlrule.ErrToolFailure) || r != nil {
-		t.Fatalf("Grade = %v, %v; want ErrToolFailure and no report", r, err)
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "xmllint failed") || r != nil {
+		t.Fatalf("Grade = %v, %v; want the cancelled xmllint run and no report", r, err)
 	}
 }
 

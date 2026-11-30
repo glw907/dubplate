@@ -3,6 +3,7 @@ package xmlrule
 import (
 	"encoding/xml"
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 	"strings"
@@ -10,10 +11,10 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
-// renames maps an XSD complex type to its OpenAPI schema where the two
+// subsonicRenames maps an XSD complex type to its OpenAPI schema where the two
 // names differ. An XSD type absent here maps to the OpenAPI schema of the
 // same name, and one with no such schema has no additions.
-var renames = map[string]string{
+var subsonicRenames = map[string]string{
 	"Response":          "SubsonicBaseResponse",
 	"Error":             "SubsonicError",
 	"AlbumWithSongsID3": "AlbumID3WithSongs",
@@ -222,16 +223,45 @@ func (s *schema) addAdditions(doc *openapi3.T, renames map[string]string) error 
 	return nil
 }
 
-// properties returns the property names of an OpenAPI schema, following
-// allOf. kin-openapi has already resolved each $ref into its Value.
-func properties(sc *openapi3.Schema) map[string]bool {
-	names := make(map[string]bool)
-	for name := range sc.Properties {
-		names[name] = true
+// allOf yields sc and then each resolved member of its allOf, depth
+// first. kin-openapi has already resolved each $ref into its Value; a
+// member with none is skipped.
+func allOf(sc *openapi3.Schema) iter.Seq[*openapi3.Schema] {
+	return func(yield func(*openapi3.Schema) bool) {
+		walkAllOf(sc, yield)
+	}
+}
+
+func walkAllOf(sc *openapi3.Schema, yield func(*openapi3.Schema) bool) bool {
+	if !yield(sc) {
+		return false
 	}
 	for _, part := range sc.AllOf {
-		if part != nil && part.Value != nil {
-			maps.Copy(names, properties(part.Value))
+		if part != nil && part.Value != nil && !walkAllOf(part.Value, yield) {
+			return false
+		}
+	}
+	return true
+}
+
+// properties returns the property names of an OpenAPI schema, following
+// allOf.
+func properties(sc *openapi3.Schema) map[string]bool {
+	names := make(map[string]bool)
+	for part := range allOf(sc) {
+		for name := range part.Properties {
+			names[name] = true
+		}
+	}
+	return names
+}
+
+// required returns the names an OpenAPI schema requires, following allOf.
+func required(sc *openapi3.Schema) map[string]bool {
+	names := make(map[string]bool)
+	for part := range allOf(sc) {
+		for _, name := range part.Required {
+			names[name] = true
 		}
 	}
 	return names
