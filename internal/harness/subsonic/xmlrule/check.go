@@ -1,3 +1,12 @@
+// Package xmlrule is the XML tier of the OpenSubsonic harness. It checks
+// a recorded XML response against the Subsonic 1.16.1 schema with
+// xmllint, after projecting away the names the OpenSubsonic OpenAPI
+// document adds to each schema type, and binds each response to what its
+// endpoint answers. It is the XML twin of jsonrule.
+//
+// The schema ships without a license text, so no committed file carries
+// its bytes: it lives in the user cache, pinned by size and sha256, and
+// every consumer reads it through [Cached].
 package xmlrule
 
 import (
@@ -10,15 +19,9 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
-var (
-	// ErrUnknownEndpoint reports an endpoint the OpenAPI document
-	// declares no path for.
-	ErrUnknownEndpoint = errors.New("endpoint not in the openapi document")
-
-	// ErrNotXML reports a binary success the operation declares: it is
-	// not an input to the XML tier.
-	ErrNotXML = errors.New("not an xml response")
-)
+// ErrNotXML reports a binary success the operation declares: it is not
+// an input to the XML tier.
+var ErrNotXML = errors.New("not an xml response")
 
 // Outcome is the result class of one check. Only [Valid] is a pass.
 type Outcome string
@@ -29,6 +32,9 @@ const (
 	Valid Outcome = "valid"
 	// Invalid means the result carries at least one violation.
 	Invalid Outcome = "invalid"
+	// NoRoute means the OpenAPI document declares no path for the
+	// endpoint.
+	NoRoute Outcome = "no-route"
 	// Unvalidated means the body's payload element is outside the
 	// schema's choice, so no authority covers it. It is never a pass.
 	Unvalidated Outcome = "declared-unvalidated"
@@ -38,21 +44,21 @@ const (
 type Source string
 
 const (
-	// Document marks a body the projection cannot walk: empty,
+	// SourceDocument marks a body the projection cannot walk: empty,
 	// malformed, or namespace-prefixed.
-	Document Source = "document"
-	// Binding marks a body that does not fit its endpoint, HTTP status,
-	// or content type.
-	Binding Source = "binding"
-	// Schema marks a validity error xmllint reported.
-	Schema Source = "xmllint"
-	// Residual marks a name declared by neither the schema type at its
-	// position nor that type's OpenAPI counterpart.
-	Residual Source = "residual"
+	SourceDocument Source = "document"
+	// SourceBinding marks a body that does not fit its endpoint, HTTP
+	// status, or content type.
+	SourceBinding Source = "binding"
+	// SourceXSD marks a validity error xmllint reported against the XSD.
+	SourceXSD Source = "xsd"
+	// SourceResidual marks a name declared by neither the schema type at
+	// its position nor that type's OpenAPI counterpart.
+	SourceResidual Source = "residual"
 )
 
 // sourceRank orders violations sharing an ordinal.
-var sourceRank = map[Source]int{Document: 0, Binding: 1, Schema: 2, Residual: 3}
+var sourceRank = map[Source]int{SourceDocument: 0, SourceBinding: 1, SourceXSD: 2, SourceResidual: 3}
 
 // Violation is one place a body departs from the XML contract.
 type Violation struct {
@@ -74,19 +80,17 @@ type Violation struct {
 }
 
 // Result is the outcome of one check. Violations is set only for
-// [Invalid], in document order; Element names the uncovered payload
-// element of an [Unvalidated] body.
+// [Invalid], in document order.
 type Result struct {
 	Outcome    Outcome
 	Violations []Violation
-	Element    string
 }
 
 // Checker checks XML responses against the Subsonic XSD, scoped by the
 // OpenAPI document's additions, and against each endpoint's binding.
 type Checker struct {
-	schema     *schema
-	schemaPath string
+	schema  *schema
+	xsdPath string
 	// choice holds the payload elements the envelope's type admits.
 	choice   map[string]bool
 	bindings map[string]binding
@@ -98,11 +102,7 @@ type Checker struct {
 // cached or fails its pin, when the document lacks a schema the rename
 // table names, and when xmllint is absent or not the pinned version.
 func New(openapi []byte) (*Checker, error) {
-	xsd, err := Cached()
-	if err != nil {
-		return nil, err
-	}
-	path, err := CachePath()
+	xsdPath, xsd, err := cached()
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +110,7 @@ func New(openapi []byte) (*Checker, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newChecker(xsd, path, openapi, renames, run)
+	return newChecker(xsd, xsdPath, openapi, subsonicRenames, run)
 }
 
 func newChecker(xsd []byte, xsdPath string, openapi []byte, renames map[string]string, run *runner) (*Checker, error) {
@@ -130,47 +130,46 @@ func newChecker(xsd []byte, xsdPath string, openapi []byte, renames map[string]s
 		return nil, err
 	}
 	return &Checker{
-		schema:     s,
-		schemaPath: xsdPath,
-		choice:     s.choice(envelopeMember),
-		bindings:   bindings,
-		xmllint:    run,
+		schema:   s,
+		xsdPath:  xsdPath,
+		choice:   s.choice(envelopeMember),
+		bindings: bindings,
+		xmllint:  run,
 	}, nil
 }
 
 // Check validates one XML response to endpoint. A body that does not fit
 // the endpoint is checked in full besides, so its schema errors are
-// reported with the binding's. A failed xmllint run wraps
-// [ErrToolFailure].
-func (v *Checker) Check(ctx context.Context, endpoint string, status int, contentType string, body []byte) (Result, error) {
-	b, ok := v.bindings[endpoint]
+// reported with the binding's. A non-XML answer to a binary endpoint
+// wraps [ErrNotXML]; any other error is a failure of the tier itself,
+// such as an xmllint run that could not finish.
+func (c *Checker) Check(ctx context.Context, endpoint string, status int, contentType string, body []byte) (Result, error) {
+	b, ok := c.bindings[endpoint]
 	if !ok {
-		return Result{}, fmt.Errorf("%w: %s", ErrUnknownEndpoint, endpoint)
+		return Result{Outcome: NoRoute}, nil
 	}
 	if b.binary && !xmlMedia(contentType) {
 		return Result{}, fmt.Errorf("%w: %s answered %q", ErrNotXML, endpoint, contentType)
 	}
-	p, err := v.schema.project(body)
+	p, err := c.schema.project(body)
 	if derr, ok := errors.AsType[*documentError](err); ok {
-		return invalid(body, []Violation{{Message: derr.msg, Source: Document, ordinal: derr.ordinal}}), nil
+		return invalid(body, []Violation{{Message: derr.msg, Source: SourceDocument, ordinal: derr.ordinal}}), nil
 	}
 	if err != nil {
 		return Result{}, err
 	}
 
-	violations := b.check(endpoint, status, contentType, p.env, v.choice)
-	if len(violations) == 0 {
-		if elem := b.unvalidated(p.env, v.choice); elem != "" {
-			return Result{Outcome: Unvalidated, Element: elem}, nil
-		}
+	violations := b.check(endpoint, status, contentType, p.env, c.choice)
+	if len(violations) == 0 && b.unvalidated(p.env, c.choice) {
+		return Result{Outcome: Unvalidated}, nil
 	}
 
-	errs, err := v.xmllint.validate(ctx, v.schemaPath, p.doc)
+	errs, err := c.xmllint.validate(ctx, c.xsdPath, p.doc)
 	if err != nil {
 		return Result{}, err
 	}
 	for _, e := range errs {
-		violations = append(violations, Violation{Message: e.msg, Source: Schema, ordinal: p.lines[e.line], attr: e.attr})
+		violations = append(violations, Violation{Message: e.msg, Source: SourceXSD, ordinal: p.lines[e.line], attr: e.attr})
 	}
 	violations = append(violations, p.residuals...)
 	if len(violations) == 0 {
@@ -193,7 +192,7 @@ func invalid(body []byte, vs []Violation) Result {
 	for i := range vs {
 		v := &vs[i]
 		elem := ""
-		if v.Source != Document && v.ordinal >= 2 && v.ordinal <= len(paths) {
+		if v.Source != SourceDocument && v.ordinal >= 2 && v.ordinal <= len(paths) {
 			elem = paths[v.ordinal-1]
 		}
 		switch {

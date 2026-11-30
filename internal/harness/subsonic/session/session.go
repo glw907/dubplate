@@ -15,10 +15,7 @@
 // URL a response body holds, so a session commits safely.
 //
 // A collection: key in the resolution map names a collection by what an
-// oracle itself answers. The recorder resolves it by artist-set equality,
-// an exact match of the collection's album artists against the artists a
-// getArtists call filtered by each music folder lists, never by the
-// folder's name or its order.
+// oracle itself answers.
 package session
 
 import (
@@ -52,6 +49,17 @@ var (
 	errDirNotEmpty    = errors.New("session directory is not empty")
 	errBodyCredential = errors.New("credential in response body")
 )
+
+// ref addresses one response by its request's index and its own.
+type ref struct{ req, resp int }
+
+// problems collects every problem a check finds, so one error reports
+// them all.
+type problems []error
+
+func (p *problems) addf(format string, args ...any) {
+	*p = append(*p, fmt.Errorf(format, args...))
+}
 
 // authParams are the parameters that carry or select a credential, which
 // no session may hold.
@@ -135,7 +143,7 @@ func bodyName(index int, source string, format opensubsonic.Format) string {
 	return fmt.Sprintf("%03d-%s.%s", index+1, source, format)
 }
 
-// Load reads and validates the session in dir. Every problem found is
+// Load reads and checks the session in dir. Every problem found is
 // reported in one error.
 func Load(dir string) (*Session, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, metaName))
@@ -146,60 +154,61 @@ func Load(dir string) (*Session, error) {
 	if err := json.Unmarshal(raw, &w, json.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("decode %s: %w", filepath.Join(dir, metaName), err)
 	}
-	var problems []error
+	var p problems
 	if w.SchemaVersion != schemaVersion {
-		problems = append(problems, fmt.Errorf("schema_version %d, want %d", w.SchemaVersion, schemaVersion))
+		p.addf("schema_version %d, want %d", w.SchemaVersion, schemaVersion)
 	}
 	s := &Session{Sources: w.Sources, Resolutions: w.Resolutions}
 	referenced := map[string]bool{metaName: true}
-	unread := map[[2]int]bool{} // (request, response) whose body was not read
+	unread := map[ref]bool{} // responses whose body was not read
 	for i, wr := range w.Requests {
 		req := Request{Endpoint: wr.Endpoint, Format: wr.Format, Params: wr.Params}
+		at := requestAt(i, req)
 		for j, resp := range wr.Responses {
 			r := Response{Source: resp.Source, Status: resp.Status, ContentType: resp.ContentType}
+			var err error
 			switch {
 			case !filepath.IsLocal(resp.Body) || filepath.Base(resp.Body) != resp.Body:
-				problems = append(problems, fmt.Errorf("request %d: body %q is not a plain file name", i+1, resp.Body))
-				unread[[2]int{i, j}] = true
+				err = fmt.Errorf("%s: body %q is not a plain file name", at, resp.Body)
 			case referenced[resp.Body]:
-				problems = append(problems, fmt.Errorf("request %d: body file %s named twice", i+1, resp.Body))
-				unread[[2]int{i, j}] = true
+				err = fmt.Errorf("%s: body file %s named twice", at, resp.Body)
 			default:
 				referenced[resp.Body] = true
-				body, err := os.ReadFile(filepath.Join(dir, resp.Body))
-				if err != nil {
-					problems = append(problems, fmt.Errorf("request %d: read body: %w", i+1, err))
-					unread[[2]int{i, j}] = true
+				if r.Body, err = os.ReadFile(filepath.Join(dir, resp.Body)); err != nil {
+					err = fmt.Errorf("%s: read body: %w", at, err)
 				}
-				r.Body = body
+			}
+			if err != nil {
+				p = append(p, err)
+				unread[ref{i, j}] = true
 			}
 			req.Responses = append(req.Responses, r)
 		}
 		s.Requests = append(s.Requests, req)
 	}
-	problems = append(problems, s.validate(unread)...)
+	p = append(p, s.check(unread)...)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("list session directory: %w", err)
 	}
 	for _, e := range entries {
 		if !referenced[e.Name()] {
-			problems = append(problems, fmt.Errorf("file %s is referenced by no response", e.Name()))
+			p.addf("file %s is referenced by no response", e.Name())
 		}
 	}
-	if err := errors.Join(problems...); err != nil {
+	if err := errors.Join(p...); err != nil {
 		return nil, fmt.Errorf("session %s: %w", dir, err)
 	}
 	return s, nil
 }
 
-// Write validates s and writes it to dir, creating the directory. It
+// Write checks s and writes it to dir, creating the directory. It
 // refuses a dir that already holds any file, since bodies written over
 // another session's would sit under that session's metadata. Bodies land
 // first and session.json last, each atomically, so a reader sees a
 // complete session or no metadata.
 func Write(dir string, s *Session) error {
-	if err := errors.Join(s.validate(nil)...); err != nil {
+	if err := errors.Join(s.check(nil)...); err != nil {
 		return fmt.Errorf("session: %w", err)
 	}
 	switch entries, err := os.ReadDir(dir); {
@@ -237,33 +246,35 @@ func Write(dir string, s *Session) error {
 
 // Addition is one source joining a session.
 type Addition struct {
-	Name   string
-	Source Source
+	// Source names the joining source.
+	Source string
+	// Meta records what the source served and who it was.
+	Meta Source
 	// Resolutions maps each symbolic key to the id this source gave it.
 	Resolutions map[string]string
-	// Responses holds the source's answers by [Request.Key]. The Source
-	// field of each is set from Name.
+	// Responses holds the source's answers by [Request.Key]. Join sets
+	// the Source field of each.
 	Responses map[string]Response
 }
 
 // Join returns a copy of s with a added. It refuses a source s already
 // holds and a response to a request s does not hold, naming each; s itself
-// is unchanged. [Write] validates the result.
+// is unchanged. [Write] checks the result.
 func (s *Session) Join(a Addition) (*Session, error) {
-	if _, ok := s.Sources[a.Name]; ok {
-		return nil, fmt.Errorf("join %q: %w", a.Name, errSourceExists)
+	if _, ok := s.Sources[a.Source]; ok {
+		return nil, fmt.Errorf("join %q: %w", a.Source, errSourceExists)
 	}
 	byKey := make(map[string]int, len(s.Requests))
 	for i, req := range s.Requests {
 		byKey[req.Key()] = i
 	}
-	var problems []error
+	var p problems
 	for key := range a.Responses {
 		if _, ok := byKey[key]; !ok {
-			problems = append(problems, fmt.Errorf("source %q, request %s: %w", a.Name, key, errUnknownRequest))
+			p.addf("source %q, request %s: %w", a.Source, key, errUnknownRequest)
 		}
 	}
-	if err := errors.Join(problems...); err != nil {
+	if err := errors.Join(p...); err != nil {
 		return nil, err
 	}
 	joined := &Session{
@@ -272,7 +283,7 @@ func (s *Session) Join(a Addition) (*Session, error) {
 		Requests:    slices.Clone(s.Requests),
 	}
 	maps.Copy(joined.Sources, s.Sources)
-	joined.Sources[a.Name] = a.Source
+	joined.Sources[a.Source] = a.Meta
 	for key, bySource := range s.Resolutions {
 		joined.Resolutions[key] = maps.Clone(bySource)
 	}
@@ -280,11 +291,11 @@ func (s *Session) Join(a Addition) (*Session, error) {
 		if joined.Resolutions[key] == nil {
 			joined.Resolutions[key] = map[string]string{}
 		}
-		joined.Resolutions[key][a.Name] = id
+		joined.Resolutions[key][a.Source] = id
 	}
 	for key, resp := range a.Responses {
 		i := byKey[key]
-		resp.Source = a.Name
+		resp.Source = a.Source
 		joined.Requests[i].Responses = append(slices.Clone(joined.Requests[i].Responses), resp)
 	}
 	return joined, nil
@@ -298,72 +309,70 @@ func CheckRequests(reqs []Request) error {
 }
 
 func checkRequests(reqs []Request) []error {
-	var problems []error
-	add := func(format string, args ...any) { problems = append(problems, fmt.Errorf(format, args...)) }
+	var p problems
 	seen := map[string]bool{}
 	for i, req := range reqs {
 		at := requestAt(i, req)
 		if req.Endpoint == "" || strings.HasSuffix(req.Endpoint, ".view") {
-			add("%s: endpoint is not in canonical form", at)
+			p.addf("%s: endpoint is not in canonical form", at)
 		}
 		if !req.Format.Valid() {
-			add("%s: unknown format %q", at, req.Format)
+			p.addf("%s: unknown format %q", at, req.Format)
 		}
 		if !slices.IsSortedFunc(req.Params, func(a, b Param) int {
 			return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Value, b.Value))
 		}) {
-			add("%s: parameters are not sorted", at)
+			p.addf("%s: parameters are not sorted", at)
 		}
-		for _, p := range req.Params {
-			if slices.Contains(authParams, p.Name) {
-				add("%s: parameter %q: %w", at, p.Name, errAuthParam)
+		for _, param := range req.Params {
+			if slices.Contains(authParams, param.Name) {
+				p.addf("%s: parameter %q: %w", at, param.Name, errAuthParam)
 			}
 		}
 		if key := req.Key(); seen[key] {
-			add("%s: duplicate of an earlier request", at)
+			p.addf("%s: duplicate of an earlier request", at)
 		} else {
 			seen[key] = true
 		}
 	}
-	return problems
+	return p
 }
 
 func requestAt(i int, req Request) string {
 	return "request " + strconv.Itoa(i+1) + " (" + req.Endpoint + ")"
 }
 
-// validate reports every structural problem in s. A response keyed in
+// check reports every structural problem in s. A response keyed in
 // unread by (request, response) index has a body Load could not read, and
 // its envelope goes unchecked so the read error stands alone.
-func (s *Session) validate(unread map[[2]int]bool) []error {
-	var problems []error
+func (s *Session) check(unread map[ref]bool) []error {
+	var p problems
 	if len(s.Requests) == 0 {
-		problems = append(problems, errors.New("no requests"))
+		p.addf("no requests")
 	}
-	problems = append(problems, s.checkSources()...)
-	problems = append(problems, checkRequests(s.Requests)...)
-	problems = append(problems, s.checkResponses(unread)...)
-	return append(problems, s.checkResolutions()...)
+	p = append(p, s.checkSources()...)
+	p = append(p, checkRequests(s.Requests)...)
+	p = append(p, s.checkResponses(unread)...)
+	return append(p, s.checkResolutions()...)
 }
 
 // checkSources reports each source, in name order, whose name is not a
 // plain name or whose library digest or server version is empty.
 func (s *Session) checkSources() []error {
-	var problems []error
-	add := func(format string, args ...any) { problems = append(problems, fmt.Errorf(format, args...)) }
+	var p problems
 	for _, name := range slices.Sorted(maps.Keys(s.Sources)) {
 		src := s.Sources[name]
 		if name == "" || strings.ContainsAny(name, "/\\. ") {
-			add("source name %q is not a plain name", name)
+			p.addf("source name %q is not a plain name", name)
 		}
 		if src.LibraryDigest == "" {
-			add("source %q: empty library digest", name)
+			p.addf("source %q: empty library digest", name)
 		}
 		if src.ServerVersion == "" {
-			add("source %q: empty serverVersion", name)
+			p.addf("source %q: empty serverVersion", name)
 		}
 	}
-	return problems
+	return p
 }
 
 // checkResponses reports, for each request in order, a response from an
@@ -371,9 +380,8 @@ func (s *Session) checkSources() []error {
 // no status or content type. It then reads each body that unread does
 // not mark for a credential, and, when the source is declared with a
 // server version, for an envelope that carries that version.
-func (s *Session) checkResponses(unread map[[2]int]bool) []error {
-	var problems []error
-	add := func(format string, args ...any) { problems = append(problems, fmt.Errorf(format, args...)) }
+func (s *Session) checkResponses(unread map[ref]bool) []error {
+	var p problems
 	for i, req := range s.Requests {
 		at := requestAt(i, req)
 		answered := map[string]bool{}
@@ -381,19 +389,19 @@ func (s *Session) checkResponses(unread map[[2]int]bool) []error {
 			src, declared := s.Sources[resp.Source]
 			switch {
 			case !declared:
-				add("%s: response from undeclared source %q", at, resp.Source)
+				p.addf("%s: response from undeclared source %q", at, resp.Source)
 			case answered[resp.Source]:
-				add("%s: two responses from source %q", at, resp.Source)
+				p.addf("%s: two responses from source %q", at, resp.Source)
 			}
 			answered[resp.Source] = true
 			if resp.Status < 100 || resp.ContentType == "" {
-				add("%s: source %q: status %d, content type %q", at, resp.Source, resp.Status, resp.ContentType)
+				p.addf("%s: source %q: status %d, content type %q", at, resp.Source, resp.Status, resp.ContentType)
 			}
-			if unread[[2]int{i, j}] {
+			if unread[ref{i, j}] {
 				continue
 			}
 			for _, leak := range scanCredentials(resp.Body, req.Format) {
-				add("%s: source %q: %s: %w", at, resp.Source, leak, errBodyCredential)
+				p.addf("%s: source %q: %s: %w", at, resp.Source, leak, errBodyCredential)
 			}
 			if !declared || src.ServerVersion == "" {
 				continue
@@ -401,39 +409,38 @@ func (s *Session) checkResponses(unread map[[2]int]bool) []error {
 			env, err := opensubsonic.ParseEnvelope(resp.Body, req.Format)
 			switch {
 			case err != nil:
-				add("%s: source %q: body has no readable envelope: %v", at, resp.Source, err)
+				p.addf("%s: source %q: body has no readable envelope: %v", at, resp.Source, err)
 			case env.ServerVersion != src.ServerVersion:
-				add("%s: source %q: body serverVersion %q, metadata %q", at, resp.Source, env.ServerVersion, src.ServerVersion)
+				p.addf("%s: source %q: body serverVersion %q, metadata %q", at, resp.Source, env.ServerVersion, src.ServerVersion)
 			}
 		}
 	}
-	return problems
+	return p
 }
 
 // checkResolutions reports, in key order, a resolution key no request
 // passes as a parameter value, and, in source order within a key, a
 // source that is not declared or maps to an empty id.
 func (s *Session) checkResolutions() []error {
-	var problems []error
-	add := func(format string, args ...any) { problems = append(problems, fmt.Errorf(format, args...)) }
+	var p problems
 	used := map[string]bool{}
 	for _, req := range s.Requests {
-		for _, p := range req.Params {
-			used[p.Value] = true
+		for _, param := range req.Params {
+			used[param.Value] = true
 		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(s.Resolutions)) {
 		if !used[key] {
-			add("resolution key %q is used by no request", key)
+			p.addf("resolution key %q is used by no request", key)
 		}
 		for _, name := range slices.Sorted(maps.Keys(s.Resolutions[key])) {
 			if _, ok := s.Sources[name]; !ok {
-				add("resolution %q: undeclared source %q", key, name)
+				p.addf("resolution %q: undeclared source %q", key, name)
 			}
 			if s.Resolutions[key][name] == "" {
-				add("resolution %q: source %q has an empty id", key, name)
+				p.addf("resolution %q: source %q has an empty id", key, name)
 			}
 		}
 	}
-	return problems
+	return p
 }

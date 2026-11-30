@@ -80,13 +80,13 @@ func TestProjectionScopeUnit(t *testing.T) {
 			name:     "a Record addition in a bin is a residual",
 			endpoint: "getBin",
 			body:     shelfOpen + `<bin><item id="1" gloss="matte"/></bin>` + closeEnv,
-			wants:    []want{{3, "gloss", Residual, `"gloss" is declared by neither schema type Sleeve`}},
+			wants:    []want{{3, "gloss", SourceResidual, `"gloss" is declared by neither schema type Sleeve`}},
 		},
 		{
 			name:     "a namespaced attribute is a residual named with its namespace",
 			endpoint: "getCrate",
 			body:     shelfOpen + `<crate><item id="1" xmlns:x="urn:example:other" x:gloss="matte"/></crate>` + closeEnv,
-			wants:    []want{{3, "{urn:example:other}gloss", Residual, `attribute "{urn:example:other}gloss"`}},
+			wants:    []want{{3, "{urn:example:other}gloss", SourceResidual, `attribute "{urn:example:other}gloss"`}},
 		},
 		{
 			name:     "a Sleeve addition in a bin is dropped",
@@ -97,7 +97,7 @@ func TestProjectionScopeUnit(t *testing.T) {
 			name:     "a Sleeve addition in a crate is a residual",
 			endpoint: "getCrate",
 			body:     shelfOpen + `<crate><item id="1" sheen="satin"/></crate>` + closeEnv,
-			wants:    []want{{3, "sheen", Residual, "schema type Record"}},
+			wants:    []want{{3, "sheen", SourceResidual, "schema type Record"}},
 		},
 		{
 			name:     "every level of the extension chain is declared, and element additions drop their subtree",
@@ -114,7 +114,7 @@ func TestProjectionScopeUnit(t *testing.T) {
 			name:     "a declared attribute with a bad value is xmllint's",
 			endpoint: "getCrate",
 			body:     shelfOpen + `<crate><item id="1" size="big"/></crate>` + closeEnv,
-			wants:    []want{{3, "size", Schema, "'big' is not a valid value"}},
+			wants:    []want{{3, "size", SourceXSD, "'big' is not a valid value"}},
 		},
 	}
 	for _, tt := range tests {
@@ -151,7 +151,7 @@ func TestRealPositionScope(t *testing.T) {
 		{
 			"an AlbumID3 addition is a residual",
 			`<album id="1" isDir="true" title="A" isCompilation="true"/>`,
-			[]want{{3, "isCompilation", Residual, "schema type Child"}},
+			[]want{{3, "isCompilation", SourceResidual, "schema type Child"}},
 		},
 	}
 	for _, tt := range tests {
@@ -170,9 +170,9 @@ func TestRealBehindResidual(t *testing.T) {
 	body := realOpen + `<album id="a" name="n" songCount="1" duration="1" created="2020-01-01T00:00:00Z">` +
 		`<sticker colour="red"/><song id="s" isDir="false" title="t" track="x" titel="t"/></album>` + closeEnv
 	assertViolations(t, check(t, v, "getAlbum", 200, "application/xml", body), []want{
-		{3, "", Residual, `element "sticker"`},
-		{4, "track", Schema, "'x' is not a valid value"},
-		{4, "titel", Residual, `attribute "titel"`},
+		{3, "", SourceResidual, `element "sticker"`},
+		{4, "track", SourceXSD, "'x' is not a valid value"},
+		{4, "titel", SourceResidual, `attribute "titel"`},
 	})
 }
 
@@ -192,7 +192,7 @@ func TestRealErrorLocation(t *testing.T) {
 			name:     "the second song of a one-line body",
 			endpoint: "getAlbum",
 			body:     strings.Replace(string(readFile(t, "testdata/getalbum-navidrome.xml")), `track="2"`, `track="x"`, 1),
-			want:     want{8, "track", Schema, "'x' is not a valid value"},
+			want:     want{8, "track", SourceXSD, "'x' is not a valid value"},
 		},
 		{
 			// envelope 1, artist 2, two roles, album 5 with three
@@ -200,14 +200,14 @@ func TestRealErrorLocation(t *testing.T) {
 			name:     "the second album of an indented body",
 			endpoint: "getArtist",
 			body:     strings.Replace(string(seedBody(t, "038-gonic.xml")), `songCount="3"`, `songCount="x"`, 1),
-			want:     want{9, "songCount", Schema, "'x' is not a valid value"},
+			want:     want{9, "songCount", SourceXSD, "'x' is not a valid value"},
 		},
 		{
 			name:     "an element after a multi-line text node",
 			endpoint: "getGenres",
 			body: realOpen + "<genres><genre songCount=\"1\" albumCount=\"1\">Jazz\nFusion\nEra</genre>" +
 				`<genre songCount="x" albumCount="1">Rock</genre></genres>` + closeEnv,
-			want: want{4, "songCount", Schema, "'x' is not a valid value"},
+			want: want{4, "songCount", SourceXSD, "'x' is not a valid value"},
 		},
 	}
 	for _, tt := range tests {
@@ -215,7 +215,7 @@ func TestRealErrorLocation(t *testing.T) {
 			res := check(t, v, tt.endpoint, 200, "application/xml", tt.body)
 			var got []Violation
 			for _, vi := range res.Violations {
-				if vi.Source == Schema {
+				if vi.Source == SourceXSD {
 					got = append(got, vi)
 				}
 			}
@@ -239,7 +239,7 @@ func TestUnlocatedError(t *testing.T) {
 	}
 	v := shelfChecker(t, run)
 	body := shelfOpen + `<crate><item id="1"/></crate>` + closeEnv
-	assertViolations(t, check(t, v, "getCrate", 200, "application/xml", body), []want{{0, "", Schema, "Element 'x': bad."}})
+	assertViolations(t, check(t, v, "getCrate", 200, "application/xml", body), []want{{0, "", SourceXSD, "Element 'x': bad."}})
 }
 
 // TestEnvelopeSurvives proves the projection keeps the envelope's status
@@ -291,20 +291,20 @@ func TestBinding(t *testing.T) {
 		{
 			name: "getAlbum with no payload", endpoint: "getAlbum", status: 200, contentType: "application/xml",
 			body:  realOpen + closeEnv,
-			wants: []want{{1, "", Binding, "lacks its payload element album"}},
+			wants: []want{{1, "", SourceBinding, "lacks its payload element album"}},
 		},
 		{
 			name: "getAlbum carrying artists", endpoint: "getAlbum", status: 200, contentType: "application/xml",
 			body: realOpen + `<artists ignoredArticles="The"/>` + closeEnv,
 			wants: []want{
-				{1, "", Binding, "carries artists, which is not its payload"},
-				{1, "", Binding, "lacks its payload element album"},
+				{1, "", SourceBinding, "carries artists, which is not its payload"},
+				{1, "", SourceBinding, "lacks its payload element album"},
 			},
 		},
 		{
 			name: "an ok ping carrying error", endpoint: "ping", status: 200, contentType: "application/xml",
 			body:  realOpen + `<error code="10"/>` + closeEnv,
-			wants: []want{{1, "", Binding, "carries error, which is not its payload"}},
+			wants: []want{{1, "", SourceBinding, "carries error, which is not its payload"}},
 		},
 		{
 			name: "a ping with no payload", endpoint: "ping", status: 200, contentType: "application/xml",
@@ -313,7 +313,7 @@ func TestBinding(t *testing.T) {
 		{
 			name: "a failed body without error", endpoint: "getAlbum", status: 200, contentType: "application/xml",
 			body:  `<subsonic-response xmlns="http://subsonic.org/restapi" status="failed" version="1.16.1"/>`,
-			wants: []want{{1, "", Binding, "carries no error element"}},
+			wants: []want{{1, "", SourceBinding, "carries no error element"}},
 		},
 		{
 			name: "a failed body with error", endpoint: "getAlbum", status: 200, contentType: "text/xml",
@@ -322,12 +322,12 @@ func TestBinding(t *testing.T) {
 		{
 			name: "an undeclared status", endpoint: "getAlbum", status: 404, contentType: "application/xml",
 			body:  album,
-			wants: []want{{1, "", Binding, "HTTP status 404"}},
+			wants: []want{{1, "", SourceBinding, "HTTP status 404"}},
 		},
 		{
 			name: "a non-XML content type", endpoint: "getAlbum", status: 200, contentType: "application/json",
 			body:  album,
-			wants: []want{{1, "", Binding, `content type "application/json"`}},
+			wants: []want{{1, "", SourceBinding, `content type "application/json"`}},
 		},
 		{
 			name: "an XML content type with a charset", endpoint: "getAlbum", status: 200, contentType: "text/xml; charset=utf-8",
@@ -340,7 +340,7 @@ func TestBinding(t *testing.T) {
 		{
 			name: "an ok envelope from a binary endpoint", endpoint: "getCoverArt", status: 200, contentType: "text/xml",
 			body:  realOpen + closeEnv,
-			wants: []want{{1, "", Binding, "binary body"}},
+			wants: []want{{1, "", SourceBinding, "binary body"}},
 		},
 	}
 	for _, tt := range tests {
@@ -379,8 +379,8 @@ func TestReadBindingNeedsSuccessResponse(t *testing.T) {
 func TestDeclaredUnvalidated(t *testing.T) {
 	v := realChecker(t)
 	res := check(t, v, "getOpenSubsonicExtensions", 200, "application/xml", string(seedBody(t, "034-navidrome.xml")))
-	if res.Outcome != Unvalidated || res.Element != "openSubsonicExtensions" || len(res.Violations) != 0 {
-		t.Errorf("result = %+v, want declared unvalidated naming openSubsonicExtensions", res)
+	if res.Outcome != Unvalidated || len(res.Violations) != 0 {
+		t.Errorf("result = %+v, want declared unvalidated", res)
 	}
 }
 
@@ -391,16 +391,16 @@ func TestDocumentStates(t *testing.T) {
 		body string
 		want want
 	}{
-		{"empty body", "", want{0, "", Document, "empty body"}},
-		{"unclosed element", realOpen + `<album>`, want{0, "", Document, "malformed XML"}},
-		{"mismatched end tag", realOpen + `</album>`, want{0, "", Document, "malformed XML"}},
-		{"no root element", "  \n", want{0, "", Document, "no root element"}},
-		{"a second root", realOpen + closeEnv + realOpen + closeEnv, want{2, "", Document, "second root"}},
-		{"text outside the root", realOpen + closeEnv + "x", want{0, "", Document, "outside the root"}},
+		{"empty body", "", want{0, "", SourceDocument, "empty body"}},
+		{"unclosed element", realOpen + `<album>`, want{0, "", SourceDocument, "malformed XML"}},
+		{"mismatched end tag", realOpen + `</album>`, want{0, "", SourceDocument, "malformed XML"}},
+		{"no root element", "  \n", want{0, "", SourceDocument, "no root element"}},
+		{"a second root", realOpen + closeEnv + realOpen + closeEnv, want{2, "", SourceDocument, "second root"}},
+		{"text outside the root", realOpen + closeEnv + "x", want{0, "", SourceDocument, "outside the root"}},
 		{
 			"a prefixed body",
 			`<sub:subsonic-response xmlns:sub="http://subsonic.org/restapi" status="ok" version="1.16.1"/>`,
-			want{1, "", Document, `prefix "sub" is not supported by the projection`},
+			want{1, "", SourceDocument, `prefix "sub" is not supported by the projection`},
 		},
 	}
 	for _, tt := range tests {
@@ -410,23 +410,16 @@ func TestDocumentStates(t *testing.T) {
 	}
 }
 
-func TestCheckErrors(t *testing.T) {
-	v := realChecker(t)
-	tests := []struct {
-		name        string
-		endpoint    string
-		contentType string
-		want        error
-	}{
-		{"an endpoint the bundle lacks", "getNothing", "application/xml", ErrUnknownEndpoint},
-		{"a binary success", "getCoverArt", "image/jpeg", ErrNotXML},
+func TestCheckNoRoute(t *testing.T) {
+	res := check(t, realChecker(t), "getNothing", 200, "application/xml", string(seedBody(t, "034-navidrome.xml")))
+	if res.Outcome != NoRoute || len(res.Violations) != 0 {
+		t.Errorf("result = %+v, want no-route", res)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := v.Check(context.Background(), tt.endpoint, 200, tt.contentType, []byte("\xff\xd8"))
-			if !errors.Is(err, tt.want) {
-				t.Errorf("err = %v, want %v", err, tt.want)
-			}
-		})
+}
+
+func TestCheckRefusesABinarySuccess(t *testing.T) {
+	_, err := realChecker(t).Check(context.Background(), "getCoverArt", 200, "image/jpeg", []byte("\xff\xd8"))
+	if !errors.Is(err, ErrNotXML) {
+		t.Errorf("err = %v, want ErrNotXML", err)
 	}
 }

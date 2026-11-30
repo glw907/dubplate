@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"encoding/xml"
-	"errors"
-	"io"
 	"net/url"
 	"slices"
 	"strconv"
@@ -23,13 +21,7 @@ type credentialLeak struct {
 }
 
 func (l credentialLeak) String() string {
-	var b strings.Builder
-	b.WriteString(l.path)
-	b.WriteString(": URL query")
-	if len(l.names) > 0 {
-		b.WriteString(" carries credential parameter " + strings.Join(l.names, ", "))
-	}
-	return b.String()
+	return l.path + ": URL query carries credential parameter " + strings.Join(l.names, ", ")
 }
 
 // scanCredentials returns one leak per string leaf of body that holds a
@@ -39,26 +31,26 @@ func (l credentialLeak) String() string {
 func scanCredentials(body []byte, format opensubsonic.Format) []credentialLeak {
 	var leaks []credentialLeak
 	leaf := func(path, s string) {
-		if l, ok := leakIn(s); ok {
-			l.path = path
-			leaks = append(leaks, l)
+		if names := credentialNames(s); len(names) > 0 {
+			leaks = append(leaks, credentialLeak{path: path, names: names})
 		}
 	}
 	if format == opensubsonic.XML {
-		_ = walkXML(body, leaf)
+		walkXML(body, leaf)
 	} else {
-		_ = walkJSON(jsontext.NewDecoder(bytes.NewReader(body)), "", leaf)
+		walkJSON(body, leaf)
 	}
 	return leaks
 }
 
-// leakIn names the credential parameters a leaf carries, when it holds a
-// "?". The whole leaf is split on '?', '&' and ';' rather than parsed as one
-// query, so prose before a URL and a ';'-joined tail both still name their
-// parameters, and a leaf that is not a query names nothing.
-func leakIn(leaf string) (credentialLeak, bool) {
+// credentialNames names the credential parameters a leaf carries, in
+// authParams order, when it holds a "?". The whole leaf is split on '?',
+// '&' and ';' rather than parsed as one query, so prose before a URL and a
+// ';'-joined tail both still name their parameters, and a leaf that is not
+// a query names nothing.
+func credentialNames(leaf string) []string {
 	if !strings.Contains(leaf, "?") {
-		return credentialLeak{}, false
+		return nil
 	}
 	var keys []string
 	for _, field := range strings.FieldsFunc(leaf, func(r rune) bool { return r == '?' || r == '&' || r == ';' }) {
@@ -71,16 +63,23 @@ func leakIn(leaf string) (credentialLeak, bool) {
 		}
 		keys = append(keys, key)
 	}
-	var l credentialLeak
+	var names []string
 	for _, name := range authParams {
 		if slices.Contains(keys, name) {
-			l.names = append(l.names, name)
+			names = append(names, name)
 		}
 	}
-	return l, len(l.names) > 0
+	return names
 }
 
-func walkJSON(dec *jsontext.Decoder, path string, leaf func(path, s string)) error {
+// walkJSON calls leaf on each string in body, and walkXML on each
+// attribute value and run of character data. A body that breaks off ends
+// the walk, and the envelope check reports it.
+func walkJSON(body []byte, leaf func(path, s string)) {
+	_ = walkJSONValue(jsontext.NewDecoder(bytes.NewReader(body)), "", leaf)
+}
+
+func walkJSONValue(dec *jsontext.Decoder, path string, leaf func(path, s string)) error {
 	tok, err := dec.ReadToken()
 	if err != nil {
 		return err
@@ -94,7 +93,7 @@ func walkJSON(dec *jsontext.Decoder, path string, leaf func(path, s string)) err
 			}
 			// A token is void after the next read, so the name is copied
 			// out before the value is read.
-			if err := walkJSON(dec, path+"/"+name.String(), leaf); err != nil {
+			if err := walkJSONValue(dec, path+"/"+name.String(), leaf); err != nil {
 				return err
 			}
 		}
@@ -102,7 +101,7 @@ func walkJSON(dec *jsontext.Decoder, path string, leaf func(path, s string)) err
 		return err
 	case '[':
 		for i := 0; dec.PeekKind() != ']'; i++ {
-			if err := walkJSON(dec, path+"/"+strconv.Itoa(i), leaf); err != nil {
+			if err := walkJSONValue(dec, path+"/"+strconv.Itoa(i), leaf); err != nil {
 				return err
 			}
 		}
@@ -114,16 +113,13 @@ func walkJSON(dec *jsontext.Decoder, path string, leaf func(path, s string)) err
 	return nil
 }
 
-func walkXML(body []byte, leaf func(path, s string)) error {
+func walkXML(body []byte, leaf func(path, s string)) {
 	dec := xml.NewDecoder(bytes.NewReader(body))
 	var stack []string
 	for {
 		tok, err := dec.Token()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
 		if err != nil {
-			return err
+			return
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:

@@ -11,7 +11,7 @@ import (
 	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
-const navidromeArtist = "../data/sessions/seed/007-navidrome.json"
+const navidromeArtist = "testdata/navidrome-artist.json"
 
 func readFile(t *testing.T, path string) []byte {
 	t.Helper()

@@ -17,14 +17,14 @@ func TestInvalidSetsPath(t *testing.T) {
 		v    Violation
 		want string
 	}{
-		{"envelope", Violation{Source: Binding, ordinal: 1}, ""},
-		{"envelope attribute", Violation{Source: Schema, ordinal: 1, attr: "status"}, "subsonic-response/status"},
-		{"child element", Violation{Source: Residual, ordinal: 2}, "subsonic-response/album"},
-		{"repeated element", Violation{Source: Schema, ordinal: 4}, "subsonic-response/album/song/1"},
-		{"repeated element attribute", Violation{Source: Residual, ordinal: 4, attr: "id"}, "subsonic-response/album/song/1/id"},
-		{"document names no element", Violation{Source: Document, ordinal: 3}, ""},
-		{"unlocated attribute", Violation{Source: Schema, ordinal: 0, attr: "id"}, "subsonic-response/id"},
-		{"ordinal past the body", Violation{Source: Schema, ordinal: 9}, ""},
+		{"envelope", Violation{Source: SourceBinding, ordinal: 1}, ""},
+		{"envelope attribute", Violation{Source: SourceXSD, ordinal: 1, attr: "status"}, "subsonic-response/status"},
+		{"child element", Violation{Source: SourceResidual, ordinal: 2}, "subsonic-response/album"},
+		{"repeated element", Violation{Source: SourceXSD, ordinal: 4}, "subsonic-response/album/song/1"},
+		{"repeated element attribute", Violation{Source: SourceResidual, ordinal: 4, attr: "id"}, "subsonic-response/album/song/1/id"},
+		{"document names no element", Violation{Source: SourceDocument, ordinal: 3}, ""},
+		{"unlocated attribute", Violation{Source: SourceXSD, ordinal: 0, attr: "id"}, "subsonic-response/id"},
+		{"ordinal past the body", Violation{Source: SourceXSD, ordinal: 9}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

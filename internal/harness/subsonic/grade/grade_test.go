@@ -33,7 +33,7 @@ func seedConfig(ledger string) Config {
 	return Config{Ledger: ledger, Sessions: sessionsIn, OpenAPI: openapiDir, Manifest: committedManifest, Assignment: committedAssignment}
 }
 
-func hasFinding(r *Report, request string, kind Kind, path, row string) bool {
+func hasFinding(r *Report, request string, kind findingKind, path, row string) bool {
 	for i, f := range r.findings {
 		if f.Request == request && f.Kind == kind && f.Path == path && r.ledger.Matches[i] == row {
 			return true
@@ -53,7 +53,7 @@ func TestSeedGrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := r.Format()
+	got := r.Bytes()
 	if *update {
 		if err := atomicfile.WriteFile(seedGolden, got, 0o644); err != nil {
 			t.Fatal(err)
@@ -71,11 +71,11 @@ func TestSeedGrade(t *testing.T) {
 	if r.Len() != 1645 || r.Unledgered() != 976 {
 		t.Errorf("findings %d, unledgered %d; want 1645 and 976", r.Len(), r.Unledgered())
 	}
-	byKind := map[Kind]int{}
+	byKind := map[findingKind]int{}
 	for _, f := range r.findings {
 		byKind[f.Kind]++
 	}
-	wantKinds := map[Kind]int{KindContract: 134, KindIdentity: 13, KindPresence: 1218, KindType: 35, KindValue: 245}
+	wantKinds := map[findingKind]int{kindContract: 134, kindIdentity: 13, kindPresence: 1218, kindType: 35, kindValue: 245}
 	if !maps.Equal(byKind, wantKinds) {
 		t.Errorf("findings by kind %v, want %v", byKind, wantKinds)
 	}
@@ -83,14 +83,14 @@ func TestSeedGrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(again.Format(), got) {
+	if !bytes.Equal(again.Bytes(), got) {
 		t.Error("a second grade of the same session formats differently")
 	}
 
 	// Navidrome serves the compilation's folder from a path it builds
 	// from tags, where gonic serves the file's own path.
 	compilation := "getMusicDirectory.json&id=folder%3AVarious+Artists%2FMixtape+Volume+One"
-	if !hasFinding(r, compilation, KindValue, "subsonic-response/directory/child/0/path", "folder-view-getmusicdirectory") {
+	if !hasFinding(r, compilation, kindValue, "subsonic-response/directory/child/0/path", "folder-view-getmusicdirectory") {
 		t.Error("no by-construction path finding in the compilation's folder")
 	}
 	contract := []struct{ request, path, row string }{
@@ -98,11 +98,11 @@ func TestSeedGrade(t *testing.T) {
 		{"getAlbum.json&id=album%3AAlpha+Artist%2FSingle+Disc", "subsonic-response/album/song/2/replayGain", "gonic-song-replaygain"},
 	}
 	for _, c := range contract {
-		if !hasFinding(r, c.request, KindContract, c.path, c.row) {
+		if !hasFinding(r, c.request, kindContract, c.path, c.row) {
 			t.Errorf("no contract finding at %s in %s matched by %s", c.path, c.request, c.row)
 		}
 	}
-	l, err := LoadLedger(seedLedger, sessionsIn)
+	l, err := loadLedger(seedLedger, sessionsIn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +376,7 @@ func TestGradeXMLContractStates(t *testing.T) {
 				t.Errorf("unvalidated %v, want %v", unvalidated, tt.unvalidated)
 			}
 			oracle := g.oracleTier(s, pair, nil)
-			if parsed := slices.ContainsFunc(oracle, func(f Finding) bool { return f.Kind == KindParse }); parsed != tt.wantParse {
+			if parsed := slices.ContainsFunc(oracle, func(f finding) bool { return f.Kind == kindParse }); parsed != tt.wantParse {
 				t.Errorf("parse finding present = %v, want %v", parsed, tt.wantParse)
 			}
 		})
@@ -387,7 +387,7 @@ func TestGradeXMLContractStates(t *testing.T) {
 func TestReportListsUnvalidatedBodies(t *testing.T) {
 	r := &Report{unvalidated: map[string]int{"getB right": 1, "getA left": 2}}
 	const want = "declared unvalidated xml bodies:\n  getA left: 2\n  getB right: 1\nledger rows matched:\n"
-	if got := string(r.Format()); !strings.Contains(got, want) {
+	if got := string(r.Bytes()); !strings.Contains(got, want) {
 		t.Errorf("report lacks %q:\n%s", want, got)
 	}
 }
@@ -405,8 +405,8 @@ func TestGradeEndsOnAnXMLToolFailure(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	r, err := g.Grade(ctx, dir, [2]string{"navidrome", "copy"})
-	if !errors.Is(err, xmlrule.ErrToolFailure) || r != nil {
-		t.Fatalf("Grade = %v, %v; want ErrToolFailure and no report", r, err)
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "xmllint failed") || r != nil {
+		t.Fatalf("Grade = %v, %v; want the cancelled xmllint run and no report", r, err)
 	}
 }
 
@@ -429,11 +429,11 @@ func TestGradeXMLRowSuppressesOnlyXML(t *testing.T) {
 			},
 		}
 	}
-	row := activeRow("xml-rating", ClassContract)
-	row.Sources, row.Source, row.Session = []string{"navidrome", "copy"}, "copy", "mixed"
-	row.Versions = map[string]string{"navidrome": gonicVersion, "copy": gonicVersion}
-	row.Pattern = Pattern{Endpoint: "getAlbum", Format: "xml", Path: path}
-	ledger, sessions := writeLedger(t, []Row{row}, "mixed")
+	xmlRow := activeRow("xml-rating", classContract)
+	xmlRow.Sources, xmlRow.Source, xmlRow.Session = []string{"navidrome", "copy"}, "copy", "mixed"
+	xmlRow.Versions = map[string]string{"navidrome": gonicVersion, "copy": gonicVersion}
+	xmlRow.Pattern = pattern{Endpoint: "getAlbum", Format: "xml", Path: path}
+	ledger, sessions := writeLedger(t, []ledgerRow{xmlRow}, "mixed")
 	dir := filepath.Join(t.TempDir(), "mixed")
 	s := &session.Session{
 		Sources: map[string]session.Source{
@@ -457,17 +457,17 @@ func TestGradeXMLRowSuppressesOnlyXML(t *testing.T) {
 	}
 	var xmlMatched, jsonMatched, jsonSeen int
 	for i, f := range r.findings {
-		if f.Kind != KindContract || f.Path != path || f.Sources[0] != "copy" {
+		if f.Kind != kindContract || f.Path != path || f.Sources[0] != "copy" {
 			continue
 		}
 		switch f.Format {
 		case opensubsonic.XML:
-			if r.ledger.Matches[i] == row.ID {
+			if r.ledger.Matches[i] == xmlRow.ID {
 				xmlMatched++
 			}
 		case opensubsonic.JSON:
 			jsonSeen++
-			if r.ledger.Matches[i] == row.ID {
+			if r.ledger.Matches[i] == xmlRow.ID {
 				jsonMatched++
 			}
 		}
@@ -491,7 +491,7 @@ func TestGradeReportsContractOutcomesWithoutViolations(t *testing.T) {
 	}{
 		{"no route", "getNothing", 200, "no-route"},
 		{"undeclared status", "getAlbum", 500, "undeclared-status"},
-		{"no schema", "getAlbum", 304, "no-schema"},
+		{"a response with no content", "getLyricsBySongId", 404, "unvalidated"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -525,7 +525,7 @@ func TestGradeCountsOwedRowsBySlice(t *testing.T) {
 	body := readBody(t, albumJSON)
 	digest := "5c82e274df9df7b57e91df2caa48ff103b6036893cf1e8e6bc187c88d668883c"
 	dir := handSession(t, "same", [2][]byte{body, body}, [2]string{digest, digest})
-	ledger, _ := writeLedger(t, []Row{owedRow("owed", "slice 3")})
+	ledger, _ := writeLedger(t, []ledgerRow{owedRow("owed", "slice 3")})
 	g, err := New(seedConfig(ledger))
 	if err != nil {
 		t.Fatal(err)
@@ -534,7 +534,7 @@ func TestGradeCountsOwedRowsBySlice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(r.Format()); !strings.Contains(got, "owed rows by slice:\n  slice 3: 1\n") {
+	if got := string(r.Bytes()); !strings.Contains(got, "owed rows by slice:\n  slice 3: 1\n") {
 		t.Errorf("report does not list the owed row under its slice:\n%s", got)
 	}
 }
@@ -542,17 +542,17 @@ func TestGradeCountsOwedRowsBySlice(t *testing.T) {
 // TestGradeRefusesAVersionMismatch grades the seed under a row adjudicated
 // against another gonic version than the one the session recorded.
 func TestGradeRefusesAVersionMismatch(t *testing.T) {
-	row := activeRow("old-gonic", ClassVolatile)
+	row := activeRow("old-gonic", classVolatile)
 	row.Session = "seed"
-	row.Pattern = Pattern{Endpoint: "getSong", Format: "any", Path: "subsonic-response/song/created"}
+	row.Pattern = pattern{Endpoint: "getSong", Format: "any", Path: "subsonic-response/song/created"}
 	row.Versions["gonic"] = "0.21.0"
-	ledger, _ := writeLedger(t, []Row{row})
+	ledger, _ := writeLedger(t, []ledgerRow{row})
 	g, err := New(seedConfig(ledger))
 	if err != nil {
 		t.Fatal(err)
 	}
 	r, err := g.Grade(context.Background(), seedSession, pairNG)
-	if !errors.Is(err, ErrVersionMismatch) || r != nil {
+	if !errors.Is(err, errVersionMismatch) || r != nil {
 		t.Fatalf("Grade = %v, %v; want a version refusal and no report", r, err)
 	}
 }
@@ -585,11 +585,11 @@ func TestOracleTierStates(t *testing.T) {
 		format opensubsonic.Format
 		bodies [][]byte // nil drops the second response
 		values []string
-		kind   Kind
+		kind   findingKind
 	}{
-		{"one source answered", opensubsonic.JSON, [][]byte{body}, []string{"status 200", "no response"}, KindMissingSource},
-		{"empty body", opensubsonic.JSON, [][]byte{body, nil}, []string{"parsed", "json: empty body"}, KindParse},
-		{"body does not parse", opensubsonic.XML, [][]byte{broken, broken}, nil, KindParse},
+		{"one source answered", opensubsonic.JSON, [][]byte{body}, []string{"status 200", "no response"}, kindMissingSource},
+		{"empty body", opensubsonic.JSON, [][]byte{body, nil}, []string{"parsed", "json: empty body"}, kindParse},
+		{"body does not parse", opensubsonic.XML, [][]byte{broken, broken}, nil, kindParse},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -608,7 +608,7 @@ func TestOracleTierStates(t *testing.T) {
 				t.Errorf("values %q, want %q", found[0].Values, tt.values)
 			}
 			for _, v := range found[0].Values {
-				if tt.kind == KindParse && tt.values == nil && !strings.HasPrefix(v, "xml: ") {
+				if tt.kind == kindParse && tt.values == nil && !strings.HasPrefix(v, "xml: ") {
 					t.Errorf("parse value %q does not name the format", v)
 				}
 			}
@@ -670,10 +670,10 @@ func scopeSession(t *testing.T) string {
 func TestGradeKeepsScopedPairsInScope(t *testing.T) {
 	dir := scopeSession(t)
 	artist := "getArtist.json&id=artist%3AAlpha+Artist"
-	identities := func(r *Report, request string) []Finding {
-		var out []Finding
+	identities := func(r *Report, request string) []finding {
+		var out []finding
 		for _, f := range r.findings {
-			if f.Request == request && f.Kind == KindIdentity {
+			if f.Request == request && f.Kind == kindIdentity {
 				out = append(out, f)
 			}
 		}
@@ -692,15 +692,15 @@ func TestGradeKeepsScopedPairsInScope(t *testing.T) {
 		t.Fatal("without a scope the folder and artist pairs do not collide; the fixture proves nothing")
 	}
 
-	for _, class := range []Class{ClassByConstruction, ClassUnoracled} {
+	for _, class := range []class{classByConstruction, classUnoracled} {
 		t.Run(string(class), func(t *testing.T) {
-			row := Row{
+			row := ledgerRow{
 				ID: "folder-view", Area: "getMusicDirectory", Class: class, Sources: []string{"navidrome", "gonic"},
-				Oracle: "o", Dubplate: "d", Evidence: "e", State: StateActive,
-				Pattern: Pattern{Endpoint: "getMusicDirectory", Format: "any", Path: "subsonic-response/directory"},
+				Oracle: "o", Dubplate: "d", Evidence: "e", State: stateActive,
+				Pattern: pattern{Endpoint: "getMusicDirectory", Format: "any", Path: "subsonic-response/directory"},
 				Session: "scope", Versions: map[string]string{"navidrome": navidromeVersion, "gonic": gonicVersion},
 			}
-			ledger, _ := writeLedger(t, []Row{row})
+			ledger, _ := writeLedger(t, []ledgerRow{row})
 			cfg := seedConfig(ledger)
 			cfg.Sessions = filepath.Dir(dir)
 			g, err := New(cfg)
@@ -734,7 +734,7 @@ func gradeNamedSessions(t *testing.T, cfg Config) (graded int, err error) {
 	seen := map[string]bool{}
 	var errs []error
 	for _, r := range g.ledger.Rows {
-		if r.State != StateActive {
+		if r.State != stateActive {
 			continue
 		}
 		pair := [2]string{r.Sources[0], r.Sources[1]}
@@ -765,15 +765,15 @@ func TestCommittedLedgerRowsAreLive(t *testing.T) {
 // fixture ledger naming the seed session: one row matches a real finding
 // and one names a field no answer carries.
 func TestGradeNamedSessionsReportsAStaleRow(t *testing.T) {
-	live := Row{
-		ID: "live", Area: "getSong", Class: ClassVolatile, Sources: []string{"navidrome", "gonic"},
-		Oracle: "o", Dubplate: "d", Evidence: "e", State: StateActive,
-		Pattern: Pattern{Endpoint: "getSong", Format: "any", Path: "subsonic-response/song/created"},
+	live := ledgerRow{
+		ID: "live", Area: "getSong", Class: classVolatile, Sources: []string{"navidrome", "gonic"},
+		Oracle: "o", Dubplate: "d", Evidence: "e", State: stateActive,
+		Pattern: pattern{Endpoint: "getSong", Format: "any", Path: "subsonic-response/song/created"},
 		Session: "seed", Versions: map[string]string{"navidrome": navidromeVersion, "gonic": gonicVersion},
 	}
 	dead := live
 	dead.ID, dead.Pattern.Path = "dead", "subsonic-response/nothing"
-	raw, err := json.Marshal([]Row{live, dead})
+	raw, err := json.Marshal([]ledgerRow{live, dead})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -785,13 +785,13 @@ func TestGradeNamedSessionsReportsAStaleRow(t *testing.T) {
 	if n != 1 {
 		t.Errorf("graded %d session pairs, want 1", n)
 	}
-	if !errors.Is(err, ErrStaleRow) || !strings.Contains(err.Error(), `"dead"`) || strings.Contains(err.Error(), `"live"`) {
+	if !errors.Is(err, errStaleRow) || !strings.Contains(err.Error(), `"dead"`) || strings.Contains(err.Error(), `"live"`) {
 		t.Errorf("err = %v, want a stale row naming dead alone", err)
 	}
 }
 
 func TestReportUnledgered(t *testing.T) {
-	r := &Report{ledger: Result{Matches: []string{"a", "", "b", ""}}}
+	r := &Report{ledger: result{Matches: []string{"a", "", "b", ""}}}
 	if got := r.Unledgered(); got != 2 {
 		t.Errorf("Unledgered = %d, want 2", got)
 	}
@@ -808,7 +808,7 @@ func TestGradeReportsABindingViolationAtTheEnvelope(t *testing.T) {
 	const msg = `content type "text/plain" is not application/xml or text/xml`
 	var got []string
 	for _, f := range r.findings {
-		if f.Kind == KindContract && f.Path == "subsonic-response" {
+		if f.Kind == kindContract && f.Path == "subsonic-response" {
 			got = append(got, strings.Join(f.Sources, ",")+" "+strings.Join(f.Values, ","))
 		}
 	}

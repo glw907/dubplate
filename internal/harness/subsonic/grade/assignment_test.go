@@ -458,23 +458,23 @@ func proofSession(t *testing.T) string {
 		return []byte(`{"subsonic-response":{"status":"failed","version":"1.16.1","serverVersion":"` + version +
 			`","error":{"code":` + code + `,"message":"` + msg + `"}}}`)
 	}
-	versions := map[string]string{"navidrome": navidromeVersion, "gonic": gonicVersion, dubplate: dubplateVersion}
+	versions := map[string]string{"navidrome": navidromeVersion, "gonic": gonicVersion, sourceDubplate: dubplateVersion}
 	answers := []struct {
 		endpoint string
 		params   []session.Param
 		by       map[string][]byte
 	}{
 		{"getAlbum", []session.Param{{Name: "id", Value: "album:Alpha Artist/Single Disc"}}, map[string][]byte{
-			"navidrome": body("012", "navidrome"), "gonic": body("012", "gonic"), dubplate: asDubplate(body("012", "gonic")),
+			"navidrome": body("012", "navidrome"), "gonic": body("012", "gonic"), sourceDubplate: asDubplate(body("012", "gonic")),
 		}},
 		{"getIndexes", nil, map[string][]byte{
-			"navidrome": body("005", "navidrome"), "gonic": indexes, dubplate: asDubplate(perturbed),
+			"navidrome": body("005", "navidrome"), "gonic": indexes, sourceDubplate: asDubplate(perturbed),
 		}},
 		{"getMusicFolders", nil, map[string][]byte{
-			"navidrome": body("004", "navidrome"), "gonic": body("004", "gonic"), dubplate: asDubplate(renamedFolder),
+			"navidrome": body("004", "navidrome"), "gonic": body("004", "gonic"), sourceDubplate: asDubplate(renamedFolder),
 		}},
 		{"noSuchEndpoint", nil, map[string][]byte{
-			"navidrome": probe(navidromeVersion, "0", "n"), "gonic": probe(gonicVersion, "10", "g"), dubplate: probe(dubplateVersion, "70", "d"),
+			"navidrome": probe(navidromeVersion, "0", "n"), "gonic": probe(gonicVersion, "10", "g"), sourceDubplate: probe(dubplateVersion, "70", "d"),
 		}},
 	}
 	s := &session.Session{Sources: map[string]session.Source{}}
@@ -500,7 +500,7 @@ func proofSession(t *testing.T) string {
 // the envelope.
 func oracleFindings(r *Report, endpoint string) (all, below int) {
 	for _, f := range r.findings {
-		if f.Endpoint != endpoint || f.Kind == KindContract {
+		if f.Endpoint != endpoint || f.Kind == kindContract {
 			continue
 		}
 		all++
@@ -511,10 +511,10 @@ func oracleFindings(r *Report, endpoint string) (all, below int) {
 	return all, below
 }
 
-func contractFindings(r *Report, endpoint, source string) []Finding {
-	var out []Finding
+func contractFindings(r *Report, endpoint, source string) []finding {
+	var out []finding
 	for _, f := range r.findings {
-		if f.Endpoint == endpoint && f.Kind == KindContract && slices.Equal(f.Sources, []string{source}) {
+		if f.Endpoint == endpoint && f.Kind == kindContract && slices.Equal(f.Sources, []string{source}) {
 			out = append(out, f)
 		}
 	}
@@ -530,7 +530,7 @@ func TestGradeOfDubplateFollowsTheAssignment(t *testing.T) {
 	dir := proofSession(t)
 
 	t.Run("against navidrome", func(t *testing.T) {
-		r, err := g.Grade(t.Context(), dir, [2]string{dubplate, "navidrome"})
+		r, err := g.Grade(t.Context(), dir, [2]string{sourceDubplate, "navidrome"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -542,18 +542,18 @@ func TestGradeOfDubplateFollowsTheAssignment(t *testing.T) {
 				t.Errorf("%s has %d oracle findings, want none", endpoint, all)
 			}
 		}
-		got := contractFindings(r, "getIndexes", dubplate)
+		got := contractFindings(r, "getIndexes", sourceDubplate)
 		if len(got) != 1 || !strings.Contains(got[0].Path, "ignoredArticles") && !strings.Contains(got[0].Values[0], "ignoredArticles") {
 			t.Errorf("dubplate's getIndexes contract findings = %+v, want the one missing ignoredArticles", got)
 		}
 		wantSection := "not assigned to navidrome:\n  getIndexes: 1\n  getMusicFolders: 1\nunmapped:\n  noSuchEndpoint: 1\n"
-		if !strings.Contains(string(r.Format()), wantSection) {
-			t.Errorf("report lacks the skip sections %q:\n%s", wantSection, r.Format())
+		if !strings.Contains(string(r.Bytes()), wantSection) {
+			t.Errorf("report lacks the skip sections %q:\n%s", wantSection, r.Bytes())
 		}
 	})
 
 	t.Run("against gonic", func(t *testing.T) {
-		r, err := g.Grade(t.Context(), dir, [2]string{dubplate, "gonic"})
+		r, err := g.Grade(t.Context(), dir, [2]string{sourceDubplate, "gonic"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -566,8 +566,8 @@ func TestGradeOfDubplateFollowsTheAssignment(t *testing.T) {
 			}
 		}
 		wantSection := "not assigned to gonic:\n  getIndexes: 1\nunmapped:\n  noSuchEndpoint: 1\n"
-		if !strings.Contains(string(r.Format()), wantSection) {
-			t.Errorf("report lacks the skip sections %q:\n%s", wantSection, r.Format())
+		if !strings.Contains(string(r.Bytes()), wantSection) {
+			t.Errorf("report lacks the skip sections %q:\n%s", wantSection, r.Bytes())
 		}
 	})
 
@@ -576,8 +576,8 @@ func TestGradeOfDubplateFollowsTheAssignment(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(r.Format()), "not assigned") || strings.Contains(string(r.Format()), "unmapped") {
-			t.Errorf("an oracle pair's report names the assignment:\n%s", r.Format())
+		if strings.Contains(string(r.Bytes()), "not assigned") || strings.Contains(string(r.Bytes()), "unmapped") {
+			t.Errorf("an oracle pair's report names the assignment:\n%s", r.Bytes())
 		}
 		if all, _ := oracleFindings(r, "getIndexes"); all == 0 {
 			t.Error("the oracle pair's getIndexes was not compared")

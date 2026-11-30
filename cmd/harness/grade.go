@@ -72,7 +72,7 @@ func runGrade(ctx context.Context, g *grade.Grader, sessionDir string, pair [2]s
 	if r == nil {
 		return gradeErr
 	}
-	if err := atomicfile.WriteFile(out, r.Format(), 0o644); err != nil {
+	if err := atomicfile.WriteFile(out, r.Bytes(), 0o644); err != nil {
 		return fmt.Errorf("write report: %w", err)
 	}
 	unledgered := r.Unledgered()

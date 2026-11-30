@@ -170,7 +170,7 @@ func TestMusicFoldersGrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := r.Format()
+	got := r.Bytes()
 	if *update {
 		if err := atomicfile.WriteFile(musicFoldersGolden, got, 0o644); err != nil {
 			t.Fatal(err)
@@ -187,11 +187,11 @@ func TestMusicFoldersGrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(again.Format(), got) {
+	if !bytes.Equal(again.Bytes(), got) {
 		t.Error("a second grade of the same session formats differently")
 	}
 
-	l, err := LoadLedger(musicFoldersLedger, sessionsIn)
+	l, err := loadLedger(musicFoldersLedger, sessionsIn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +254,7 @@ func TestResolveFolder(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			lib := newLibrary(nil, tt.collections)
-			id := lib.resolve(entityLibrary, folder, identCtx{folders: tt.folders}, "musicFolder")
+			id := lib.resolve(entityLibrary, folder, entityScope{folders: tt.folders}, "musicFolder")
 			if got := cmp.Or(id.key, id.problem); got != tt.want {
 				t.Errorf("resolved to %q, want %q", got, tt.want)
 			}

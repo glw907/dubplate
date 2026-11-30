@@ -1,3 +1,14 @@
+// Package grade compares what several servers answered to one recorded
+// session and applies the divergence ledger to the differences found.
+//
+// A finding is one difference, or one failed check, in a session. The
+// ledger adjudicates findings: a row says which differences are known and
+// why, and a row that matches nothing is itself an error, so the ledger
+// cannot outlive the behavior it describes.
+//
+// The golden grades the grader, not the oracles. A ledger row must never
+// name a difference that exists between the oracles alone; only a row naming
+// dubplate as one side is live.
 package grade
 
 import (
@@ -5,8 +16,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,9 +23,7 @@ import (
 	"strings"
 
 	"github.com/glw907/dubplate/internal/harness/subsonic/fixture"
-	"github.com/glw907/dubplate/internal/harness/subsonic/jsonrule"
 	"github.com/glw907/dubplate/internal/harness/subsonic/session"
-	"github.com/glw907/dubplate/internal/harness/subsonic/xmlrule"
 	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
@@ -40,9 +47,9 @@ type Config struct {
 	Ledger, Sessions string
 	// OpenAPI is the directory holding the pinned OpenAPI document.
 	OpenAPI string
-	// Manifest is the fixture manifest the assignment's track shape is
-	// checked against. It is also the one collection a session was served
-	// from when Collections is empty.
+	// Manifest is the shape manifest: the fixture manifest whose albums
+	// the assignment's album shapes must name. When Collections is empty,
+	// it is also the one collection a session was served from.
 	Manifest string
 	// Collections is the ordered list of collections a graded session was
 	// served from, with the names the recording gave them. The grader's
@@ -56,7 +63,7 @@ type Config struct {
 // Grader grades recorded sessions against one ledger, one OpenAPI
 // document, and one fixture library.
 type Grader struct {
-	ledger   *Ledger
+	ledger   *ledger
 	contract *contract
 	lib      *library
 	assign   *assignment
@@ -68,11 +75,11 @@ type Grader struct {
 // New loads everything cfg names. The OpenAPI document must match the
 // pinned sha256.
 func New(cfg Config) (*Grader, error) {
-	l, err := LoadLedger(cfg.Ledger, cfg.Sessions)
+	l, err := loadLedger(cfg.Ledger, cfg.Sessions)
 	if err != nil {
 		return nil, err
 	}
-	c, err := loadContract(cfg.OpenAPI, pinnedDocSum)
+	c, err := loadContract(cfg.OpenAPI)
 	if err != nil {
 		return nil, err
 	}
@@ -84,11 +91,9 @@ func New(cfg Config) (*Grader, error) {
 	if err != nil {
 		return nil, err
 	}
-	shape := built[0].Library
-	if len(cfg.Collections) > 0 {
-		if shape, err = fixture.Load(cfg.Manifest); err != nil {
-			return nil, err
-		}
+	shape, err := fixture.Load(cfg.Manifest)
+	if err != nil {
+		return nil, err
 	}
 	a, err := loadAssignment(cfg.Assignment, shape.Tracks())
 	if err != nil {
@@ -115,44 +120,6 @@ func buildCollections(cols []fixture.Collection) ([]fixture.BuiltCollection, str
 	return fixture.BuildCollections(root, cols)
 }
 
-// Report is one graded session: every finding, sorted, and the ledger
-// applied to them.
-type Report struct {
-	findings []Finding // paired by index with ledger.Matches
-	session  string
-	sources  [2]string
-	ledger   Result
-	// unvalidated counts the XML bodies the contract tier declared
-	// unvalidated, keyed by endpoint and source.
-	unvalidated map[string]int
-	// skips is set when one graded source is dubplate, and says which
-	// requests the assignment kept out of the oracle tier.
-	skips *skips
-}
-
-// skips counts, by endpoint, the requests a grade of dubplate against one
-// oracle did not send to the oracle tier.
-type skips struct {
-	oracle string
-	// notAssigned holds the endpoints the assignment does not grant to
-	// the oracle, and unmapped the endpoints it lacks.
-	notAssigned, unmapped map[string]int
-}
-
-// Len returns the number of findings.
-func (r *Report) Len() int { return len(r.findings) }
-
-// Unledgered returns the number of findings no ledger row covers.
-func (r *Report) Unledgered() int {
-	n := 0
-	for _, m := range r.ledger.Matches {
-		if m == "" {
-			n++
-		}
-	}
-	return n
-}
-
 // Grade grades the session in dir, comparing the two sources in pair.
 // The session's name, the directory's base name, is the name ledger rows
 // use.
@@ -163,16 +130,16 @@ func (r *Report) Unledgered() int {
 // alone and counted in the report. A pair of oracles never consults the
 // assignment.
 //
-// Grade refuses, with no Report, a source the session lacks, two sources
-// recorded over different libraries, naming both digests, a session
-// recorded over other collections than the grader's, naming the session's
-// digest and the collections', and a ledger
-// row adjudicated against another oracle version ([ErrVersionMismatch]).
-// It also refuses when the XML contract tier fails, wrapping
-// [xmlrule.ErrToolFailure], since a report without the tier would pass
-// for a clean one.
-// When an applied row matches nothing it returns the Report and an error
-// wrapping [ErrStaleRow].
+// Grade returns no Report when the grade cannot be trusted. It refuses a
+// source the session lacks. It refuses two sources recorded over different
+// libraries, and names both digests. It refuses a session recorded over
+// other collections than the grader's, and names both digests. It refuses
+// a ledger row adjudicated against another oracle version. It returns the
+// XML contract tier's failure, such as an xmllint run that could not
+// finish, because a report without that tier would pass for a clean one.
+//
+// When an applied row matches nothing, Grade returns the Report and an
+// error naming the stale row.
 func (g *Grader) Grade(ctx context.Context, dir string, pair [2]string) (*Report, error) {
 	s, err := session.Load(dir)
 	if err != nil {
@@ -199,7 +166,7 @@ func (g *Grader) Grade(ctx context.Context, dir string, pair [2]string) (*Report
 		return nil, fmt.Errorf("%w: session %s carries library digest %s, collections %q combine to %s",
 			errCollectionMismatch, name, left, g.lib.collections, g.digest)
 	}
-	var scopes []Row
+	var scopes []ledgerRow
 	for _, r := range g.ledger.Rows {
 		if classRules[r.Class].subtree && r.applies(name, pair) {
 			scopes = append(scopes, r)
@@ -213,8 +180,8 @@ func (g *Grader) Grade(ctx context.Context, dir string, pair [2]string) (*Report
 	}
 	findings = append(findings, contractFound...)
 	slices.SortFunc(findings, compareFindings)
-	res, err := g.ledger.Apply(s, name, pair, findings)
-	if errors.Is(err, ErrVersionMismatch) {
+	res, err := g.ledger.apply(s, name, pair, findings)
+	if errors.Is(err, errVersionMismatch) {
 		return nil, err
 	}
 	return &Report{findings: findings, session: name, sources: pair, ledger: res, unvalidated: unvalidated, skips: skipped}, err
@@ -227,9 +194,9 @@ func (g *Grader) Grade(ctx context.Context, dir string, pair [2]string) (*Report
 func (g *Grader) assigned(s *session.Session, pair [2]string) (*session.Session, *skips) {
 	var oracleSource string
 	switch {
-	case pair[0] == dubplate:
+	case pair[0] == sourceDubplate:
 		oracleSource = pair[1]
-	case pair[1] == dubplate:
+	case pair[1] == sourceDubplate:
 		oracleSource = pair[0]
 	default:
 		return s, nil
@@ -251,7 +218,7 @@ func (g *Grader) assigned(s *session.Session, pair [2]string) (*session.Session,
 	return &view, sk
 }
 
-func compareFindings(a, b Finding) int {
+func compareFindings(a, b finding) int {
 	return cmp.Or(
 		cmp.Compare(a.Request, b.Request),
 		cmp.Compare(a.Path, b.Path),
@@ -261,8 +228,8 @@ func compareFindings(a, b Finding) int {
 	)
 }
 
-// graded is one request's two answers, decoded.
-type graded struct {
+// answerPair is one request's two answers, decoded.
+type answerPair struct {
 	req   session.Request
 	trees [2]*node
 }
@@ -271,11 +238,11 @@ type graded struct {
 // answer first, seeds the id pairing from the session's resolution map,
 // learns every pair the answers yield, and only then compares, so an id
 // first paired by a later request is known to an earlier one.
-func (g *Grader) oracleTier(s *session.Session, pair [2]string, scopes []Row) []Finding {
-	var found []Finding
-	var work []graded
+func (g *Grader) oracleTier(s *session.Session, pair [2]string, scopes []ledgerRow) []finding {
+	var found []finding
+	var work []answerPair
 	for _, req := range s.Requests {
-		base := Finding{Request: req.Key(), Endpoint: req.Endpoint, Format: req.Format, Sources: pair[:]}
+		base := finding{Request: req.Key(), Endpoint: req.Endpoint, Format: req.Format, Sources: pair[:]}
 		var resps [2]*session.Response
 		for i, src := range pair {
 			for k := range req.Responses {
@@ -286,11 +253,11 @@ func (g *Grader) oracleTier(s *session.Session, pair [2]string, scopes []Row) []
 		}
 		if resps[0] == nil || resps[1] == nil {
 			f := base
-			f.Kind, f.Path, f.Values = KindMissingSource, envelopePath, []string{answered(resps[0]), answered(resps[1])}
+			f.Kind, f.Path, f.Values = kindMissingSource, envelopePath, []string{answered(resps[0]), answered(resps[1])}
 			found = append(found, f)
 			continue
 		}
-		var w graded
+		var w answerPair
 		w.req = req
 		var errs [2]error
 		for i, r := range resps {
@@ -298,7 +265,7 @@ func (g *Grader) oracleTier(s *session.Session, pair [2]string, scopes []Row) []
 		}
 		if errs[0] != nil || errs[1] != nil {
 			f := base
-			f.Kind, f.Path, f.Values = KindParse, envelopePath, []string{parseNote(req.Format, errs[0]), parseNote(req.Format, errs[1])}
+			f.Kind, f.Path, f.Values = kindParse, envelopePath, []string{parseNote(req.Format, errs[0]), parseNote(req.Format, errs[1])}
 			found = append(found, f)
 			continue
 		}
@@ -306,9 +273,9 @@ func (g *Grader) oracleTier(s *session.Session, pair [2]string, scopes []Row) []
 	}
 
 	folders := [2]map[string]string{folderCollections(s, pair[0]), folderCollections(s, pair[1])}
-	ids := newPairing()
+	ids, reported := newPairing(), map[reportKey]bool{}
 	for _, w := range work {
-		d := g.differFor(w.req, pair, ids, scopes)
+		d := g.differFor(w.req, pair, ids, reported, scopes)
 		path := payloadPath(w.trees[0])
 		for _, p := range w.req.Params {
 			if bySource, ok := s.Resolutions[p.Value]; ok {
@@ -318,9 +285,9 @@ func (g *Grader) oracleTier(s *session.Session, pair [2]string, scopes []Row) []
 	}
 	for _, learn := range []bool{true, false} {
 		for _, w := range work {
-			d := g.differFor(w.req, pair, ids, scopes)
+			d := g.differFor(w.req, pair, ids, reported, scopes)
 			d.learn = learn
-			ca := identCtx{endpoint: w.req.Endpoint, param: d.param, folders: folders[0]}
+			ca := entityScope{param: d.param, folders: folders[0]}
 			cb := ca
 			cb.folders = folders[1]
 			d.compare("", "", w.trees[0], w.trees[1], ca, cb)
@@ -343,10 +310,10 @@ func folderCollections(s *session.Session, source string) map[string]string {
 	return m
 }
 
-func (g *Grader) differFor(req session.Request, pair [2]string, ids *pairing, scopes []Row) *differ {
+func (g *Grader) differFor(req session.Request, pair [2]string, ids *pairing, reported map[reportKey]bool, scopes []ledgerRow) *differ {
 	d := &differ{
-		lib: g.lib, ids: ids, scopes: scopes,
-		request: req.Key(), endpt: req.Endpoint, format: req.Format, sources: pair,
+		lib: g.lib, ids: ids, reported: reported, scopes: scopes,
+		request: req.Key(), endpoint: req.Endpoint, format: req.Format, sources: pair,
 	}
 	for _, p := range req.Params {
 		if p.Name == "id" {
@@ -387,165 +354,4 @@ func parseNote(format opensubsonic.Format, err error) string {
 		return "parsed"
 	}
 	return string(format) + ": " + err.Error()
-}
-
-// contractTier checks every answer either source of the pair gave against
-// the OpenAPI document: JSON bodies through the OpenAPI checker, XML
-// bodies through the XML tier. Any outcome but valid is a finding
-// carrying that one source, except a body the XML tier declares
-// unvalidated, which is tallied by endpoint and source instead. A failed
-// XML tier ends the check with an error.
-func (g *Grader) contractTier(ctx context.Context, s *session.Session, pair [2]string) ([]Finding, map[string]int, error) {
-	var found []Finding
-	unvalidated := map[string]int{}
-	for _, req := range s.Requests {
-		for _, resp := range req.Responses {
-			if !slices.Contains(pair[:], resp.Source) {
-				continue
-			}
-			base := Finding{
-				Request: req.Key(), Endpoint: req.Endpoint, Format: req.Format,
-				Sources: []string{resp.Source}, Kind: KindContract, Path: envelopePath,
-			}
-			if req.Format != opensubsonic.JSON {
-				fs, skipped, err := g.contractXML(ctx, req, resp, base)
-				if err != nil {
-					return nil, nil, fmt.Errorf("xml contract check of %s from %s: %w", req.Key(), resp.Source, err)
-				}
-				if skipped {
-					unvalidated[req.Endpoint+" "+resp.Source]++
-				}
-				found = append(found, fs...)
-				continue
-			}
-			found = append(found, g.contractJSON(ctx, req, resp, base)...)
-		}
-	}
-	return found, unvalidated, nil
-}
-
-func (g *Grader) contractJSON(ctx context.Context, req session.Request, resp session.Response, base Finding) []Finding {
-	res := g.contract.json.Check(ctx, http.MethodGet, "/rest/"+req.Endpoint, resp.Status, resp.ContentType, resp.Body)
-	if res.Outcome != jsonrule.Invalid {
-		if res.Outcome == jsonrule.Valid {
-			return nil
-		}
-		base.Values = []string{string(res.Outcome)}
-		return []Finding{base}
-	}
-	// A body the contract check judged Invalid may not decode; a nil tree
-	// makes at return nil, which renders as the absent value.
-	tree, _ := decode(resp.Body, opensubsonic.JSON)
-	var found []Finding
-	for _, v := range res.Violations {
-		f := base
-		if v.Path != "" {
-			f.Path = v.Path
-		}
-		f.Values = []string{at(tree, f.Path).render() + ": " + v.Message}
-		found = append(found, f)
-	}
-	return found
-}
-
-// contractXML checks one XML answer. An endpoint the document declares no
-// path for is the no-route finding the JSON tier gives, and a binary
-// endpoint's non-XML answer has nothing for this tier to check. The
-// second result reports a body declared unvalidated. Every other failure
-// of the tier is an error.
-func (g *Grader) contractXML(ctx context.Context, req session.Request, resp session.Response, base Finding) (found []Finding, unvalidated bool, err error) {
-	res, err := g.contract.xml.Check(ctx, req.Endpoint, resp.Status, resp.ContentType, resp.Body)
-	switch {
-	case errors.Is(err, xmlrule.ErrUnknownEndpoint):
-		base.Values = []string{string(jsonrule.NoRoute)}
-		return []Finding{base}, false, nil
-	case errors.Is(err, xmlrule.ErrNotXML):
-		return nil, false, nil
-	case err != nil:
-		return nil, false, err
-	case res.Outcome == xmlrule.Unvalidated:
-		return nil, true, nil
-	}
-	tree, _ := decode(resp.Body, opensubsonic.XML)
-	for _, v := range res.Violations {
-		f := base
-		if v.Path != "" {
-			f.Path = v.Path
-		}
-		f.Values = []string{at(tree, f.Path).render() + ": " + v.Message}
-		found = append(found, f)
-	}
-	return found, false, nil
-}
-
-// at returns the node at path in tree, or nil.
-func at(tree *node, path string) *node {
-	n := tree
-	for seg := range strings.SplitSeq(path, "/") {
-		switch {
-		case n == nil:
-			return nil
-		case n.kind == kindObject:
-			n = n.fields[seg]
-		case n.kind == kindArray:
-			i, err := strconv.Atoi(seg)
-			if err != nil || i < 0 || i >= len(n.items) {
-				return nil
-			}
-			n = n.items[i]
-		default:
-			return nil
-		}
-	}
-	return n
-}
-
-// Format renders the report. Two grades of one session under one ledger
-// format to the same bytes.
-func (r *Report) Format() []byte {
-	var b strings.Builder
-	fmt.Fprintf(&b, "session %s: %s against %s\n", r.session, r.sources[0], r.sources[1])
-	byKind := map[Kind]int{}
-	for _, f := range r.findings {
-		byKind[f.Kind]++
-	}
-	fmt.Fprintf(&b, "findings: %d, unledgered %d\n", len(r.findings), r.Unledgered())
-	for _, k := range slices.Sorted(maps.Keys(byKind)) {
-		fmt.Fprintf(&b, "  %s: %d\n", k, byKind[k])
-	}
-	b.WriteString("declared unvalidated xml bodies:\n")
-	for _, key := range slices.Sorted(maps.Keys(r.unvalidated)) {
-		fmt.Fprintf(&b, "  %s: %d\n", key, r.unvalidated[key])
-	}
-	if r.skips != nil {
-		fmt.Fprintf(&b, "not assigned to %s:\n", r.skips.oracle)
-		for _, endpoint := range slices.Sorted(maps.Keys(r.skips.notAssigned)) {
-			fmt.Fprintf(&b, "  %s: %d\n", endpoint, r.skips.notAssigned[endpoint])
-		}
-		b.WriteString("unmapped:\n")
-		for _, endpoint := range slices.Sorted(maps.Keys(r.skips.unmapped)) {
-			fmt.Fprintf(&b, "  %s: %d\n", endpoint, r.skips.unmapped[endpoint])
-		}
-	}
-	b.WriteString("ledger rows matched:\n")
-	for _, id := range slices.Sorted(maps.Keys(r.ledger.Counts)) {
-		fmt.Fprintf(&b, "  %s: %d\n", id, r.ledger.Counts[id])
-	}
-	b.WriteString("owed rows by slice:\n")
-	for _, slice := range slices.Sorted(maps.Keys(r.ledger.Owed)) {
-		fmt.Fprintf(&b, "  %s: %d\n", slice, r.ledger.Owed[slice])
-	}
-	request := ""
-	for i, f := range r.findings {
-		if f.Request != request {
-			request = f.Request
-			fmt.Fprintf(&b, "\n%s\n", request)
-		}
-		fmt.Fprintf(&b, "  %s %s\n", f.Kind, f.Path)
-		for j, src := range f.Sources {
-			fmt.Fprintf(&b, "    %s: %s\n", src, f.Values[j])
-		}
-		fmt.Fprintf(&b, "    ledger: %s\n", cmp.Or(r.ledger.Matches[i], "unledgered"))
-	}
-	return []byte(b.String())
 }

@@ -16,51 +16,48 @@ import (
 	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
-// dubplate is the source name a session gives the server under test.
-const dubplate = "dubplate"
-
 var (
-	// ErrStaleRow marks an active row that matched no finding in the
+	// errStaleRow marks an active row that matched no finding in the
 	// session it names.
-	ErrStaleRow = errors.New("ledger row matches no finding")
-	// ErrVersionMismatch marks an active row adjudicated against an
+	errStaleRow = errors.New("ledger row matches no finding")
+	// errVersionMismatch marks an active row adjudicated against an
 	// oracle version other than the one the session recorded.
-	ErrVersionMismatch = errors.New("ledger row version differs from the session's")
-	// ErrInvalidLedger marks a ledger the loader refuses; the error
+	errVersionMismatch = errors.New("ledger row version differs from the session's")
+	// errInvalidLedger marks a ledger the loader refuses; the error
 	// carries every problem found.
-	ErrInvalidLedger = errors.New("invalid ledger")
+	errInvalidLedger = errors.New("invalid ledger")
 )
 
-// Class says why a difference is accepted, and so what a row suppresses.
-type Class string
+// class says why a difference is accepted, and so what a row suppresses.
+type class string
 
 const (
-	// ClassByConstruction: an oracle cannot grade this surface. It
+	// classByConstruction: an oracle cannot grade this surface. It
 	// suppresses every oracle-tier kind in its scope.
-	ClassByConstruction Class = "by-construction"
-	// ClassUnoracled: no oracle covers this surface. It suppresses the
-	// same kinds as ClassByConstruction.
-	ClassUnoracled Class = "unoracled"
-	// ClassContract: one source's response violates the OpenAPI document.
+	classByConstruction class = "by-construction"
+	// classUnoracled: no oracle covers this surface. It suppresses the
+	// same kinds as classByConstruction.
+	classUnoracled class = "unoracled"
+	// classContract: one source's response violates the OpenAPI document.
 	// It suppresses the contract kind for that source alone.
-	ClassContract Class = "contract"
-	// ClassVolatile: the value varies per run or per server. It
+	classContract class = "contract"
+	// classVolatile: the value varies per run or per server. It
 	// suppresses the value kind only, so type and presence still compare.
-	ClassVolatile Class = "volatile"
+	classVolatile class = "volatile"
 )
 
-// State says whether a row can match yet.
-type State string
+// state says whether a row can match yet.
+type state string
 
 const (
-	// StateActive rows match findings in a recorded session.
-	StateActive State = "active"
-	// StateOwed rows describe behavior whose test a later slice builds;
+	// stateActive rows match findings in a recorded session.
+	stateActive state = "active"
+	// stateOwed rows describe behavior whose test a later slice builds;
 	// they match nothing and are counted by slice.
-	StateOwed State = "owed"
+	stateOwed state = "owed"
 )
 
-// Pattern selects the findings a row covers: one endpoint, one format
+// pattern selects the findings a row covers: one endpoint, one format
 // ("json", "xml", or "any"), and a field path. A "*" segment stands for
 // exactly one array-index segment; no other wildcard exists.
 //
@@ -69,20 +66,20 @@ const (
 // by-construction or unoracled row covers its path and everything
 // beneath it, since it names a surface no oracle can grade rather than a
 // field.
-type Pattern struct {
+type pattern struct {
 	Endpoint string `json:"endpoint"`
 	Format   string `json:"format"`
 	Path     string `json:"path"`
 }
 
-// Row is one adjudicated divergence.
-type Row struct {
+// ledgerRow is one adjudicated divergence.
+type ledgerRow struct {
 	ID   string `json:"id"`
 	Area string `json:"area"`
 	// Class is the machine class, required of an active row and absent
 	// from an owed one: the suppression it grants is chosen against a
 	// recorded session.
-	Class Class `json:"class,omitempty"`
+	Class class `json:"class,omitempty"`
 	// Divergence is one of [divergences]: why dubplate differs. An owed
 	// row requires it.
 	Divergence string `json:"divergence,omitempty"`
@@ -96,7 +93,7 @@ type Row struct {
 	// Test is the test the row owes, required of an owed row.
 	Test string `json:"test,omitempty"`
 
-	State State `json:"state"`
+	State state `json:"state"`
 	// Source names, for a contract row, the source whose response
 	// violates the document; it is one of Sources.
 	Source string `json:"source,omitempty"`
@@ -106,7 +103,7 @@ type Row struct {
 	// the findings it covers, the committed session that exercises it,
 	// and the serverVersion of each non-dubplate source it was
 	// adjudicated against.
-	Pattern  Pattern           `json:"pattern,omitzero"`
+	Pattern  pattern           `json:"pattern,omitzero"`
 	Session  string            `json:"session,omitempty"`
 	Versions map[string]string `json:"versions,omitempty"`
 }
@@ -117,93 +114,85 @@ var divergences = []string{
 	"oracle-lenient", "oracles-disagree", "feature-absent", "no-oracle", "unspecified-shape",
 }
 
-// Ledger is the loaded divergence ledger.
-type Ledger struct {
-	Rows []Row
+// ledger is the loaded divergence ledger.
+type ledger struct {
+	Rows []ledgerRow
 }
 
-// LoadLedger reads and validates the ledger at path. An active row's
+// loadLedger reads and validates the ledger at path. An active row's
 // session must be a directory under sessionsDir. Every problem found is
 // reported in one error.
-func LoadLedger(path, sessionsDir string) (*Ledger, error) {
+func loadLedger(path, sessionsDir string) (*ledger, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read ledger: %w", err)
 	}
-	var rows []Row
+	var rows []ledgerRow
 	if err := json.Unmarshal(raw, &rows, json.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("decode ledger %s: %w", path, err)
 	}
-	var problems []error
+	var problems problemList
 	seen := make(map[string]bool, len(rows))
 	for i, r := range rows {
-		label := fmt.Sprintf("row %d", i+1)
-		if r.ID != "" {
-			label = fmt.Sprintf("row %q", r.ID)
-		}
+		at := label("row", i, r.ID)
 		if r.ID != "" && seen[r.ID] {
-			problems = append(problems, fmt.Errorf("%s: duplicate id", label))
+			problems.add("%s: duplicate id", at)
 		}
 		seen[r.ID] = true
 		for _, p := range r.problems(sessionsDir) {
-			problems = append(problems, fmt.Errorf("%s: %w", label, p))
+			problems.add("%s: %w", at, p)
 		}
 	}
 	if err := errors.Join(problems...); err != nil {
-		return nil, fmt.Errorf("%w: %s: %w", ErrInvalidLedger, path, err)
+		return nil, fmt.Errorf("%w: %s: %w", errInvalidLedger, path, err)
 	}
-	return &Ledger{Rows: rows}, nil
+	return &ledger{Rows: rows}, nil
 }
 
-func (r Row) problems(sessionsDir string) []error {
-	var ps []error
-	bad := func(format string, args ...any) { ps = append(ps, fmt.Errorf(format, args...)) }
-	for _, c := range []struct{ name, value string }{
-		{"id", r.ID}, {"area", r.Area}, {"oracle", r.Oracle}, {"dubplate", r.Dubplate}, {"evidence", r.Evidence},
-	} {
-		if c.value == "" {
-			bad("empty %s", c.name)
-		}
-	}
+func (r ledgerRow) problems(sessionsDir string) []error {
+	var ps problemList
+	ps.requireSet("",
+		field{"id", r.ID}, field{"area", r.Area}, field{"oracle", r.Oracle},
+		field{"dubplate", r.Dubplate}, field{"evidence", r.Evidence})
 	maxSources := 2
-	if r.State == StateOwed {
+	if r.State == stateOwed {
 		maxSources = 3
 	}
 	if n := len(r.Sources); n < 1 || n > maxSources || slices.Contains(r.Sources, "") || hasDuplicate(r.Sources) {
-		bad("sources %q must be one to %d distinct names", r.Sources, maxSources)
+		ps.add("sources %q must be one to %d distinct names", r.Sources, maxSources)
 	}
 	switch {
-	case r.Class == ClassContract && r.Source == "":
-		bad("contract row names no source")
-	case r.Class == ClassContract && !slices.Contains(r.Sources, r.Source):
-		bad("contract source %q is outside the sources %q", r.Source, r.Sources)
-	case r.Class != ClassContract && r.Source != "":
-		bad("source %q on a %s row", r.Source, r.Class)
+	case r.Class == classContract && r.Source == "":
+		ps.add("contract row names no source")
+	case r.Class == classContract && !slices.Contains(r.Sources, r.Source):
+		ps.add("contract source %q is outside the sources %q", r.Source, r.Sources)
+	case r.Class != classContract && r.Source != "":
+		ps.add("source %q on a %s row", r.Source, r.Class)
 	}
-	if r.Pattern != (Pattern{}) {
+	if r.Pattern != (pattern{}) {
 		ps = append(ps, r.Pattern.problems()...)
 	}
 	switch r.State {
-	case StateOwed:
+	case stateOwed:
 		if r.Slice == "" {
-			bad("owed row names no slice")
+			ps.add("owed row names no slice")
 		}
 		if !slices.Contains(divergences, r.Divergence) {
-			bad("owed row has divergence %q, want one of %q", r.Divergence, divergences)
+			ps.add("owed row has divergence %q, want one of %q", r.Divergence, divergences)
 		}
 		if r.Test == "" {
-			bad("empty test")
+			ps.add("empty test")
 		}
 		if r.Class != "" {
-			bad("owed row carries class %q", r.Class)
+			ps.add("owed row carries class %q", r.Class)
 		}
-		if !slices.Contains(r.Sources, dubplate) {
-			bad("owed row sources %q lack %s", r.Sources, dubplate)
+		if !slices.Contains(r.Sources, sourceDubplate) {
+			ps.add("owed row sources %q lack %s", r.Sources, sourceDubplate)
 		}
-	case StateActive:
+	case stateActive:
 		ps = append(ps, r.activeProblems(sessionsDir)...)
 	default:
-		bad("unknown state %q", r.State)
+		ps.add("unknown state %q", r.State)
 	}
 	return ps
 }
@@ -214,7 +203,7 @@ func hasDuplicate(names []string) bool {
 	return len(slices.Compact(s)) != len(s)
 }
 
-func (p Pattern) problems() []error {
+func (p pattern) problems() []error {
 	var ps []error
 	if p.Endpoint == "" {
 		ps = append(ps, errors.New("pattern has no endpoint"))
@@ -236,7 +225,7 @@ func (p Pattern) problems() []error {
 	return ps
 }
 
-func (r Row) activeProblems(sessionsDir string) []error {
+func (r ledgerRow) activeProblems(sessionsDir string) []error {
 	var ps []error
 	switch _, known := classRules[r.Class]; {
 	case r.Class == "":
@@ -247,7 +236,7 @@ func (r Row) activeProblems(sessionsDir string) []error {
 	if r.Divergence != "" && !slices.Contains(divergences, r.Divergence) {
 		ps = append(ps, fmt.Errorf("unknown divergence %q", r.Divergence))
 	}
-	if r.Pattern == (Pattern{}) {
+	if r.Pattern == (pattern{}) {
 		ps = append(ps, errors.New("active row has an empty pattern"))
 	}
 	if len(r.Sources) != 2 {
@@ -264,20 +253,20 @@ func (r Row) activeProblems(sessionsDir string) []error {
 		}
 	}
 	for _, src := range r.Sources {
-		if src != dubplate && r.Versions[src] == "" {
+		if src != sourceDubplate && r.Versions[src] == "" {
 			ps = append(ps, fmt.Errorf("empty version for %s", src))
 		}
 	}
 	for _, src := range slices.Sorted(maps.Keys(r.Versions)) {
-		if src == dubplate || !slices.Contains(r.Sources, src) {
+		if src == sourceDubplate || !slices.Contains(r.Sources, src) {
 			ps = append(ps, fmt.Errorf("version for %s, which is no oracle source of the row", src))
 		}
 	}
 	return ps
 }
 
-// Result is the ledger applied to one graded session.
-type Result struct {
+// result is the ledger applied to one graded session.
+type result struct {
 	// Matches holds, for each finding in the order given, the id of the
 	// first row that suppresses it, or "" when it is unledgered.
 	Matches []string
@@ -288,25 +277,25 @@ type Result struct {
 	Owed map[string]int
 }
 
-// Apply adjudicates findings from grading the session s, loaded from the
+// apply adjudicates findings from grading the session s, loaded from the
 // directory named name, between the two sources in pair. A row applies
 // only when it names that session and exactly that pair.
 //
-// Apply refuses with [ErrVersionMismatch], returning no Result, when an
+// apply refuses with [errVersionMismatch], returning no result, when an
 // applying row's version for an oracle differs from the version s
 // recorded for it. When an applying row matches no finding it returns the
-// complete Result and an error wrapping [ErrStaleRow], naming each stale
+// complete result and an error wrapping [errStaleRow], naming each stale
 // row.
-func (l *Ledger) Apply(s *session.Session, name string, pair [2]string, findings []Finding) (Result, error) {
-	res := Result{
+func (l *ledger) apply(s *session.Session, name string, pair [2]string, findings []finding) (result, error) {
+	res := result{
 		Matches: make([]string, len(findings)),
 		Counts:  map[string]int{},
 		Owed:    map[string]int{},
 	}
-	var applied []Row
+	var applied []ledgerRow
 	var problems []error
 	for _, r := range l.Rows {
-		if r.State == StateOwed {
+		if r.State == stateOwed {
 			res.Owed[r.Slice]++
 			continue
 		}
@@ -319,12 +308,12 @@ func (l *Ledger) Apply(s *session.Session, name string, pair [2]string, findings
 			want := r.Versions[src]
 			if got := s.Sources[src].ServerVersion; got != want {
 				problems = append(problems, fmt.Errorf("row %q, source %s: ledger %q, session %q: %w",
-					r.ID, src, want, got, ErrVersionMismatch))
+					r.ID, src, want, got, errVersionMismatch))
 			}
 		}
 	}
 	if err := errors.Join(problems...); err != nil {
-		return Result{}, err
+		return result{}, err
 	}
 	for i, f := range findings {
 		for _, r := range applied {
@@ -339,7 +328,7 @@ func (l *Ledger) Apply(s *session.Session, name string, pair [2]string, findings
 	}
 	for _, r := range applied {
 		if res.Counts[r.ID] == 0 {
-			problems = append(problems, fmt.Errorf("row %q on session %s: %w", r.ID, name, ErrStaleRow))
+			problems = append(problems, fmt.Errorf("row %q on session %s: %w", r.ID, name, errStaleRow))
 		}
 	}
 	return res, errors.Join(problems...)
@@ -347,14 +336,14 @@ func (l *Ledger) Apply(s *session.Session, name string, pair [2]string, findings
 
 // applies reports whether r is an active row on the session name and on
 // exactly the sources in pair, in either order.
-func (r Row) applies(name string, pair [2]string) bool {
-	return r.State == StateActive && r.Session == name &&
+func (r ledgerRow) applies(name string, pair [2]string) bool {
+	return r.State == stateActive && r.Session == name &&
 		slices.Equal(slices.Sorted(slices.Values(r.Sources)), slices.Sorted(slices.Values(pair[:])))
 }
 
 // selects reports whether r's pattern names the field at path in a
 // response to endpoint in format.
-func (r Row) selects(endpoint string, format opensubsonic.Format, path string) bool {
+func (r ledgerRow) selects(endpoint string, format opensubsonic.Format, path string) bool {
 	return r.Pattern.Endpoint == endpoint &&
 		(r.Pattern.Format == "any" || r.Pattern.Format == string(format)) &&
 		pathCovers(r.Pattern.Path, path, classRules[r.Class].subtree)
@@ -362,7 +351,7 @@ func (r Row) selects(endpoint string, format opensubsonic.Format, path string) b
 
 // covers reports whether r, an active row on the finding's pair, selects
 // and suppresses f.
-func (r Row) covers(f Finding) bool {
+func (r ledgerRow) covers(f finding) bool {
 	rule, ok := classRules[r.Class]
 	return ok && r.selects(f.Endpoint, f.Format, f.Path) && rule.suppresses(r, f)
 }
@@ -370,22 +359,21 @@ func (r Row) covers(f Finding) bool {
 // classRules holds, for each class, whether a row covers everything
 // beneath its pattern's path and which findings in its scope it
 // suppresses. A class with no entry is unknown.
-var classRules = map[Class]struct {
+var classRules = map[class]struct {
 	subtree    bool
-	suppresses func(Row, Finding) bool
+	suppresses func(ledgerRow, finding) bool
 }{
-	ClassByConstruction: {true, suppressesOracleTier},
-	ClassUnoracled:      {true, suppressesOracleTier},
-	ClassVolatile:       {false, func(_ Row, f Finding) bool { return f.Kind == KindValue }},
-	ClassContract: {false, func(r Row, f Finding) bool {
-		return f.Kind == KindContract && len(f.Sources) == 1 && f.Sources[0] == r.Source
+	classByConstruction: {true, suppressesOracleTier},
+	classUnoracled:      {true, suppressesOracleTier},
+	classVolatile:       {false, func(_ ledgerRow, f finding) bool { return f.Kind == kindValue }},
+	classContract: {false, func(r ledgerRow, f finding) bool {
+		return f.Kind == kindContract && len(f.Sources) == 1 && f.Sources[0] == r.Source
 	}},
 }
 
-// suppressesOracleTier reports whether f is one of the kinds the oracle
-// tier reports.
-func suppressesOracleTier(_ Row, f Finding) bool {
-	return slices.Contains([]Kind{KindValue, KindType, KindPresence, KindOrder, KindIdentity}, f.Kind)
+// suppressesOracleTier reports whether f is one of [oracleTierKinds].
+func suppressesOracleTier(_ ledgerRow, f finding) bool {
+	return slices.Contains(oracleTierKinds, f.Kind)
 }
 
 // pathCovers reports whether path is pattern, or, when subtree is set,

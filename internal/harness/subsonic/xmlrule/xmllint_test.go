@@ -65,12 +65,12 @@ func fakeRunner(t *testing.T, version, stderr string, exit int) (*runner, error)
 	t.Setenv(fakeVersion, version)
 	t.Setenv(fakeStderr, stderrFile)
 	t.Setenv(fakeExit, strconv.Itoa(exit))
-	return newRunner(context.Background(), "xmllint")
+	return newRunner()
 }
 
 func TestNewRunnerAbsent(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	_, err := newRunner(context.Background(), "xmllint")
+	_, err := newRunner()
 	if !errors.Is(err, exec.ErrNotFound) {
 		t.Fatalf("err = %v, want exec.ErrNotFound", err)
 	}
@@ -121,8 +121,8 @@ func TestValidateToolFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			errs, err := r.validate(context.Background(), "unused.xsd", []byte("<a/>"))
-			if !errors.Is(err, ErrToolFailure) {
-				t.Fatalf("errs, err = %v, %v; want ErrToolFailure", errs, err)
+			if !errors.Is(err, errToolFailure) {
+				t.Fatalf("errs, err = %v, %v; want errToolFailure", errs, err)
 			}
 		})
 	}
@@ -207,8 +207,8 @@ func TestParseValidity(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := parseValidity(tt.stderr)
 			if tt.wantErr {
-				if !errors.Is(err, ErrToolFailure) {
-					t.Fatalf("got %v, %v; want ErrToolFailure", got, err)
+				if !errors.Is(err, errToolFailure) {
+					t.Fatalf("got %v, %v; want errToolFailure", got, err)
 				}
 				return
 			}

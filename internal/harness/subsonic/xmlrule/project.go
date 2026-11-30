@@ -100,17 +100,26 @@ func (s *schema) project(body []byte) (*projection, error) {
 			err = w.charData(t)
 		}
 		if err != nil {
-			return nil, err
+			return nil, writeError(err)
 		}
 	}
 	if w.roots == 0 {
 		return nil, &documentError{msg: "malformed XML: no root element"}
 	}
 	if err := w.flush(); err != nil {
-		return nil, fmt.Errorf("write projection: %w", err)
+		return nil, writeError(err)
 	}
 	w.p.doc = w.out.Bytes()
 	return w.p, nil
+}
+
+// writeError passes a documentError through and wraps any other error,
+// which can only come from writing the projected document.
+func writeError(err error) error {
+	if _, ok := errors.AsType[*documentError](err); ok {
+		return err
+	}
+	return fmt.Errorf("write projection: %w", err)
 }
 
 // projector holds the state of one walk by project: the projection it
@@ -173,10 +182,10 @@ func (w *projector) start(t xml.StartElement) error {
 	}
 	start := xml.StartElement{Name: t.Name, Attr: w.p.scopeAttrs(w.ordinal, t.Attr, typ)}
 	if err := w.enc.EncodeToken(start); err != nil {
-		return fmt.Errorf("write projection: %w", err)
+		return err
 	}
 	if err := w.flush(); err != nil {
-		return fmt.Errorf("write projection: %w", err)
+		return err
 	}
 	w.p.lines[w.newlines+1] = w.ordinal
 	w.stack = append(w.stack, typ)
@@ -189,10 +198,7 @@ func (w *projector) end(t xml.EndElement) error {
 		return nil
 	}
 	w.stack = w.stack[:len(w.stack)-1]
-	if err := w.enc.EncodeToken(xml.EndElement{Name: t.Name}); err != nil {
-		return fmt.Errorf("write projection: %w", err)
-	}
-	return nil
+	return w.enc.EncodeToken(xml.EndElement{Name: t.Name})
 }
 
 func (w *projector) charData(t xml.CharData) error {
@@ -202,10 +208,7 @@ func (w *projector) charData(t xml.CharData) error {
 	if len(w.stack) == 0 {
 		return &documentError{msg: "malformed XML: character data outside the root element"}
 	}
-	if err := w.enc.EncodeToken(t); err != nil {
-		return fmt.Errorf("write projection: %w", err)
-	}
-	return nil
+	return w.enc.EncodeToken(t)
 }
 
 // place resolves the type of the element name at ordinal under parent.
@@ -219,7 +222,7 @@ func (p *projection) place(s *schema, parent *complexType, ordinal int, name str
 		return s.resolve(declared), true
 	}
 	if !parent.additions[name] {
-		p.residuals = append(p.residuals, residual(ordinal, "", "element", name, parent))
+		p.residuals = append(p.residuals, residualElement(ordinal, name, parent))
 	}
 	return nil, false
 }
@@ -253,16 +256,27 @@ func (p *projection) scopeAttrs(ordinal int, attrs []xml.Attr, typ *complexType)
 			if a.Name.Space != "" {
 				name = "{" + a.Name.Space + "}" + name
 			}
-			p.residuals = append(p.residuals, residual(ordinal, name, "attribute", name, typ))
+			p.residuals = append(p.residuals, residualAttr(ordinal, name, typ))
 		}
 	}
 	return kept
 }
 
-func residual(ordinal int, attr, kind, name string, typ *complexType) Violation {
-	msg := fmt.Sprintf("%s %q is declared by neither schema type %s nor its OpenAPI counterpart", kind, name, typ.name)
+// residualElement reports a child element name that typ declares
+// neither in the XSD nor in its OpenAPI counterpart.
+func residualElement(ordinal int, name string, typ *complexType) Violation {
+	return Violation{Message: residualMessage("element", name, typ), Source: SourceResidual, ordinal: ordinal}
+}
+
+// residualAttr reports an attribute name that typ declares neither in
+// the XSD nor in its OpenAPI counterpart.
+func residualAttr(ordinal int, name string, typ *complexType) Violation {
+	return Violation{Message: residualMessage("attribute", name, typ), Source: SourceResidual, ordinal: ordinal, attr: name}
+}
+
+func residualMessage(kind, name string, typ *complexType) string {
 	if typ == simpleType {
-		msg = fmt.Sprintf("%s %q sits on an element of simple type, which declares none", kind, name)
+		return fmt.Sprintf("%s %q sits on an element of simple type, which declares none", kind, name)
 	}
-	return Violation{Message: msg, Source: Residual, ordinal: ordinal, attr: attr}
+	return fmt.Sprintf("%s %q is declared by neither schema type %s nor its OpenAPI counterpart", kind, name, typ.name)
 }

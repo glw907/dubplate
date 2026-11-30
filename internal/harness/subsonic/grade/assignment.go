@@ -16,12 +16,6 @@ import (
 // carries every problem found.
 var errInvalidAssignment = errors.New("invalid assignment")
 
-// Source names of the two oracles in a session.
-const (
-	sourceNavidrome = "navidrome"
-	sourceGonic     = "gonic"
-)
-
 // notServed is the slice of an endpoint dubplate answers with error 0.
 const notServed = "not-served-0.8"
 
@@ -33,12 +27,15 @@ const (
 	// oracleBoth: Navidrome is primary and gonic secondary.
 	oracleBoth oracle = "both"
 	// oracleNavidrome: Navidrome alone grades the endpoint.
-	oracleNavidrome oracle = "navidrome"
+	oracleNavidrome oracle = sourceNavidrome
 	// oracleGonic: gonic alone grades the endpoint.
-	oracleGonic oracle = "gonic"
+	oracleGonic oracle = sourceGonic
 	// oracleContractOnly: neither oracle is a fair grader.
 	oracleContractOnly oracle = "contract-only"
 )
+
+// oracles lists every oracle an endpoint entry may name.
+var oracles = []oracle{oracleBoth, oracleNavidrome, oracleGonic, oracleContractOnly}
 
 // grants reports whether o lets the oracle source grade an endpoint.
 func (o oracle) grants(source string) bool {
@@ -89,8 +86,8 @@ type shapeEntry struct {
 	Reason string `json:"reason"`
 }
 
-// unusedShape is an album shape the library cannot hold.
-type unusedShape struct {
+// notApplicableEntry is an album shape the library cannot hold.
+type notApplicableEntry struct {
 	Shape  string `json:"shape"`
 	Reason string `json:"reason"`
 }
@@ -117,11 +114,11 @@ var shapes = map[string]func([]fixture.Track) bool{
 // assignment is the loaded oracle assignment and area list. Only its file
 // sets an endpoint's oracle.
 type assignment struct {
-	Endpoints     []endpointEntry  `json:"endpoints"`
-	Areas         []areaEntry      `json:"areas"`
-	Agreements    []agreementEntry `json:"agreements"`
-	AlbumShapes   []shapeEntry     `json:"album_shapes"`
-	NotApplicable []unusedShape    `json:"not_applicable"`
+	Endpoints     []endpointEntry      `json:"endpoints"`
+	Areas         []areaEntry          `json:"areas"`
+	Agreements    []agreementEntry     `json:"agreements"`
+	AlbumShapes   []shapeEntry         `json:"album_shapes"`
+	NotApplicable []notApplicableEntry `json:"not_applicable"`
 
 	byEndpoint map[string]endpointEntry
 }
@@ -151,95 +148,84 @@ func loadAssignment(path string, tracks []fixture.Track) (*assignment, error) {
 }
 
 func (a *assignment) problems(tracks []fixture.Track) []error {
-	var ps []error
-	bad := func(format string, args ...any) { ps = append(ps, fmt.Errorf(format, args...)) }
-	a.checkEndpoints(bad)
-	a.checkAreas(bad)
-	a.checkAgreements(bad)
-	a.checkShapes(tracks, bad)
+	var ps problemList
+	a.checkEndpoints(&ps)
+	a.checkAreas(&ps)
+	a.checkAgreements(&ps)
+	a.checkShapes(tracks, &ps)
 	return ps
 }
 
-// checkEndpoints passes bad each endpoint entry with an empty or
+// checkEndpoints adds to ps each endpoint entry with an empty or
 // repeated name, an unknown oracle, an empty slice or reason, or an
 // oracle other than contract-only while the endpoint is not served.
-func (a *assignment) checkEndpoints(bad func(format string, args ...any)) {
+func (a *assignment) checkEndpoints(ps *problemList) {
 	seen := map[string]bool{}
 	for i, e := range a.Endpoints {
-		label := fmt.Sprintf("endpoint %d", i+1)
-		if e.Endpoint != "" {
-			label = fmt.Sprintf("endpoint %q", e.Endpoint)
-		}
+		at := label("endpoint", i, e.Endpoint)
 		switch {
 		case e.Endpoint == "":
-			bad("%s: empty name", label)
+			ps.add("%s: empty name", at)
 		case seen[e.Endpoint]:
-			bad("%s: listed twice", label)
+			ps.add("%s: listed twice", at)
 		}
 		seen[e.Endpoint] = true
-		if !slices.Contains([]oracle{oracleBoth, oracleNavidrome, oracleGonic, oracleContractOnly}, e.Oracle) {
-			bad("%s: unknown oracle %q", label, e.Oracle)
+		if !slices.Contains(oracles, e.Oracle) {
+			ps.add("%s: unknown oracle %q", at, e.Oracle)
 		}
 		if e.Slice == "" {
-			bad("%s: empty slice", label)
+			ps.add("%s: empty slice", at)
 		}
 		if e.Reason == "" {
-			bad("%s: empty reason", label)
+			ps.add("%s: empty reason", at)
 		}
 		if e.Slice == notServed && e.Oracle != oracleContractOnly {
-			bad("%s: not served at launch, so oracle %q must be %q", label, e.Oracle, oracleContractOnly)
+			ps.add("%s: not served at launch, so oracle %q must be %q", at, e.Oracle, oracleContractOnly)
 		}
 	}
 }
 
-// checkAreas passes bad each area with an empty or repeated name, or an
+// checkAreas adds to ps each area with an empty or repeated name, or an
 // empty slice or reason.
-func (a *assignment) checkAreas(bad func(format string, args ...any)) {
+func (a *assignment) checkAreas(ps *problemList) {
 	areas := map[string]bool{}
 	for _, ar := range a.Areas {
 		switch {
 		case ar.Name == "":
-			bad("area with no name")
+			ps.add("area with no name")
 		case areas[ar.Name]:
-			bad("area %q: listed twice", ar.Name)
+			ps.add("area %q: listed twice", ar.Name)
 		}
 		areas[ar.Name] = true
 		if ar.Slice == "" || ar.Reason == "" {
-			bad("area %q: empty slice or reason", ar.Name)
+			ps.add("area %q: empty slice or reason", ar.Name)
 		}
 	}
 }
 
-// checkAgreements passes bad each agreement with an empty or repeated
+// checkAgreements adds to ps each agreement with an empty or repeated
 // id, and each of its fields that is empty.
-func (a *assignment) checkAgreements(bad func(format string, args ...any)) {
+func (a *assignment) checkAgreements(ps *problemList) {
 	agreements := map[string]bool{}
 	for i, ag := range a.Agreements {
-		label := fmt.Sprintf("agreement %d", i+1)
+		at := label("agreement", i, ag.ID)
 		switch {
 		case ag.ID == "":
-			bad("%s: empty id", label)
+			ps.add("%s: empty id", at)
 		case agreements[ag.ID]:
-			bad("agreement %q: listed twice", ag.ID)
+			ps.add("%s: listed twice", at)
 		}
 		agreements[ag.ID] = true
-		if ag.ID != "" {
-			label = fmt.Sprintf("agreement %q", ag.ID)
-		}
-		for _, c := range []struct{ name, value string }{
-			{"area", ag.Area}, {"behavior", ag.Behavior}, {"evidence", ag.Evidence}, {"test", ag.Test}, {"slice", ag.Slice},
-		} {
-			if c.value == "" {
-				bad("%s: empty %s", label, c.name)
-			}
-		}
+		ps.requireSet(at,
+			field{"area", ag.Area}, field{"behavior", ag.Behavior}, field{"evidence", ag.Evidence},
+			field{"test", ag.Test}, field{"slice", ag.Slice})
 	}
 }
 
-// checkShapes passes bad each album shape entry whose shape is unknown,
+// checkShapes adds to ps each album shape entry whose shape is unknown,
 // whose album tracks does not hold, or whose album lacks the shape, and
 // each shape entry, applicable or not, with an empty reason.
-func (a *assignment) checkShapes(tracks []fixture.Track, bad func(format string, args ...any)) {
+func (a *assignment) checkShapes(tracks []fixture.Track, ps *problemList) {
 	albums := map[string][]fixture.Track{}
 	for _, t := range tracks {
 		key := t.AlbumArtist + "/" + t.Album
@@ -250,19 +236,19 @@ func (a *assignment) checkShapes(tracks []fixture.Track, bad func(format string,
 		ts, inLibrary := albums[s.Album]
 		switch {
 		case !known:
-			bad("album shape %q: unknown shape", s.Shape)
+			ps.add("album shape %q: unknown shape", s.Shape)
 		case !inLibrary:
-			bad("album shape %q: album %q is not in the manifest", s.Shape, s.Album)
+			ps.add("album shape %q: album %q is not in the manifest", s.Shape, s.Album)
 		case !has(ts):
-			bad("album shape %q: album %q lacks the shape", s.Shape, s.Album)
+			ps.add("album shape %q: album %q lacks the shape", s.Shape, s.Album)
 		}
 		if s.Reason == "" {
-			bad("album shape %q: empty reason", s.Shape)
+			ps.add("album shape %q: empty reason", s.Shape)
 		}
 	}
 	for _, s := range a.NotApplicable {
 		if s.Shape == "" || s.Reason == "" {
-			bad("not-applicable shape %q: empty shape or reason", s.Shape)
+			ps.add("not-applicable shape %q: empty shape or reason", s.Shape)
 		}
 	}
 }

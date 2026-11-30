@@ -152,8 +152,8 @@ func Run(ctx context.Context, cfg Config) error {
 			continue
 		}
 		additions = append(additions, session.Addition{
-			Name: srv.Name,
-			Source: session.Source{
+			Source: srv.Name,
+			Meta: session.Source{
 				LibraryDigest: libraryDigest, ImageDigest: srv.ImageDigest, ServerVersion: rec.version,
 			},
 			Resolutions: rec.resolved,

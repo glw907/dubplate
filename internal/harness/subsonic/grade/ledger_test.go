@@ -26,7 +26,7 @@ var pairNG = [2]string{"navidrome", "gonic"}
 
 // writeLedger writes rows to a ledger file and a sessions directory
 // holding the named session directories, and returns both paths.
-func writeLedger(t *testing.T, rows []Row, sessions ...string) (ledger, sessionsDir string) {
+func writeLedger(t *testing.T, rows []ledgerRow, sessions ...string) (ledger, sessionsDir string) {
 	t.Helper()
 	dir := t.TempDir()
 	sessionsDir = filepath.Join(dir, "sessions")
@@ -48,24 +48,24 @@ func writeLedger(t *testing.T, rows []Row, sessions ...string) (ledger, sessions
 
 // activeRow returns a valid active row for the navidrome and gonic pair on
 // the session "s1" at getAlbum, /album/name.
-func activeRow(id string, class Class) Row {
-	r := Row{
+func activeRow(id string, class class) ledgerRow {
+	r := ledgerRow{
 		ID: id, Area: "getAlbum", Class: class, Sources: []string{"navidrome", "gonic"},
-		Oracle: "o", Dubplate: "d", Evidence: "e", State: StateActive,
-		Pattern:  Pattern{Endpoint: "getAlbum", Format: "json", Path: "album/name"},
+		Oracle: "o", Dubplate: "d", Evidence: "e", State: stateActive,
+		Pattern:  pattern{Endpoint: "getAlbum", Format: "json", Path: "album/name"},
 		Session:  "s1",
 		Versions: map[string]string{"navidrome": navidromeVersion, "gonic": gonicVersion},
 	}
-	if class == ClassContract {
+	if class == classContract {
 		r.Source = "gonic"
 	}
 	return r
 }
 
-func owedRow(id, slice string) Row {
-	return Row{
+func owedRow(id, slice string) ledgerRow {
+	return ledgerRow{
 		ID: id, Area: "getIndexes", Divergence: "by-design", Sources: []string{"dubplate", "navidrome"},
-		Oracle: "o", Dubplate: "d", Evidence: "e", Test: "t", State: StateOwed, Slice: slice,
+		Oracle: "o", Dubplate: "d", Evidence: "e", Test: "t", State: stateOwed, Slice: slice,
 	}
 }
 
@@ -76,35 +76,35 @@ func testSession() *session.Session {
 	}}
 }
 
-func finding(kind Kind, path string, sources ...string) Finding {
+func testFinding(kind findingKind, path string, sources ...string) finding {
 	if sources == nil {
 		sources = []string{"navidrome", "gonic"}
 	}
-	return Finding{
+	return finding{
 		Request: "getAlbum.json", Endpoint: "getAlbum", Format: opensubsonic.JSON,
 		Sources: sources, Kind: kind, Path: path, Values: make([]string, len(sources)),
 	}
 }
 
-var allKinds = []Kind{
-	KindValue, KindType, KindPresence, KindOrder, KindIdentity,
-	KindMissingSource, KindParse, KindContract,
+var allKinds = []findingKind{
+	kindValue, kindType, kindPresence, kindOrder, kindIdentity,
+	kindMissingSource, kindParse, kindContract,
 }
 
 func TestLoadLedgerStates(t *testing.T) {
-	good := activeRow("good", ClassVolatile)
+	good := activeRow("good", classVolatile)
 	tests := []struct {
 		name    string
-		rows    []Row
+		rows    []ledgerRow
 		raw     string // when set, written instead of rows
 		missing bool
 		want    []string // every fragment the error must contain; nil means success
 		wantIs  error
 	}{
-		{name: "empty ledger is valid", rows: []Row{}},
-		{name: "valid mixed ledger", rows: []Row{good, owedRow("owed", "slice 3")}},
-		{name: "owed row with three sources", rows: []Row{
-			func() Row {
+		{name: "empty ledger is valid", rows: []ledgerRow{}},
+		{name: "valid mixed ledger", rows: []ledgerRow{good, owedRow("owed", "slice 3")}},
+		{name: "owed row with three sources", rows: []ledgerRow{
+			func() ledgerRow {
 				r := owedRow("both", "slice 3")
 				r.Sources = []string{"dubplate", "navidrome", "gonic"}
 				return r
@@ -113,40 +113,40 @@ func TestLoadLedgerStates(t *testing.T) {
 		{name: "absent ledger", missing: true, wantIs: fs.ErrNotExist, want: []string{"read ledger"}},
 		{name: "malformed", raw: `[{"id": `, want: []string{"decode ledger"}},
 		{name: "unknown member", raw: `[{"id":"x","bogus":1}]`, want: []string{"decode ledger", "bogus"}},
-		{name: "many bad entries all reported", rows: []Row{
+		{name: "many bad entries all reported", rows: []ledgerRow{
 			good,
 			good, // duplicate id
-			func() Row { r := activeRow("unknown-class", "weird"); return r }(),
-			func() Row { r := activeRow("empty-pattern", ClassVolatile); r.Pattern = Pattern{}; return r }(),
-			func() Row { r := activeRow("no-session", ClassVolatile); r.Session = ""; return r }(),
-			func() Row { r := activeRow("absent-session", ClassVolatile); r.Session = "gone"; return r }(),
-			func() Row { r := activeRow("empty-version", ClassVolatile); r.Versions["gonic"] = ""; return r }(),
-			func() Row { r := activeRow("bad-star", ClassVolatile); r.Pattern.Path = "album/na*me"; return r }(),
-			func() Row { r := activeRow("contract-no-source", ClassContract); r.Source = ""; return r }(),
-			func() Row { r := activeRow("contract-outside", ClassContract); r.Source = "dubplate"; return r }(),
-			func() Row { r := owedRow("owed-no-slice", ""); return r }(),
-			func() Row { r := activeRow("source-on-volatile", ClassVolatile); r.Source = "gonic"; return r }(),
-			func() Row { r := owedRow("owed-no-divergence", "slice 3"); r.Divergence = ""; return r }(),
-			func() Row { r := owedRow("owed-odd-divergence", "slice 3"); r.Divergence = "odd"; return r }(),
-			func() Row { r := owedRow("owed-no-test", "slice 3"); r.Test = ""; return r }(),
-			func() Row { r := owedRow("owed-with-class", "slice 3"); r.Class = ClassVolatile; return r }(),
-			func() Row { r := activeRow("active-no-class", ClassVolatile); r.Class = ""; return r }(),
-			func() Row {
+			func() ledgerRow { r := activeRow("unknown-class", "weird"); return r }(),
+			func() ledgerRow { r := activeRow("empty-pattern", classVolatile); r.Pattern = pattern{}; return r }(),
+			func() ledgerRow { r := activeRow("no-session", classVolatile); r.Session = ""; return r }(),
+			func() ledgerRow { r := activeRow("absent-session", classVolatile); r.Session = "gone"; return r }(),
+			func() ledgerRow { r := activeRow("empty-version", classVolatile); r.Versions["gonic"] = ""; return r }(),
+			func() ledgerRow { r := activeRow("bad-star", classVolatile); r.Pattern.Path = "album/na*me"; return r }(),
+			func() ledgerRow { r := activeRow("contract-no-source", classContract); r.Source = ""; return r }(),
+			func() ledgerRow { r := activeRow("contract-outside", classContract); r.Source = "dubplate"; return r }(),
+			func() ledgerRow { r := owedRow("owed-no-slice", ""); return r }(),
+			func() ledgerRow { r := activeRow("source-on-volatile", classVolatile); r.Source = "gonic"; return r }(),
+			func() ledgerRow { r := owedRow("owed-no-divergence", "slice 3"); r.Divergence = ""; return r }(),
+			func() ledgerRow { r := owedRow("owed-odd-divergence", "slice 3"); r.Divergence = "odd"; return r }(),
+			func() ledgerRow { r := owedRow("owed-no-test", "slice 3"); r.Test = ""; return r }(),
+			func() ledgerRow { r := owedRow("owed-with-class", "slice 3"); r.Class = classVolatile; return r }(),
+			func() ledgerRow { r := activeRow("active-no-class", classVolatile); r.Class = ""; return r }(),
+			func() ledgerRow {
 				r := owedRow("owed-four-sources", "slice 3")
 				r.Sources = []string{"dubplate", "navidrome", "gonic", "melodee"}
 				return r
 			}(),
-			func() Row {
+			func() ledgerRow {
 				r := owedRow("owed-no-dubplate", "slice 3")
 				r.Sources = []string{"navidrome", "gonic"}
 				return r
 			}(),
-			func() Row {
-				r := activeRow("active-three-sources", ClassVolatile)
+			func() ledgerRow {
+				r := activeRow("active-three-sources", classVolatile)
 				r.Sources = []string{"dubplate", "navidrome", "gonic"}
 				return r
 			}(),
-		}, wantIs: ErrInvalidLedger, want: []string{
+		}, wantIs: errInvalidLedger, want: []string{
 			`row "good": duplicate id`, `unknown class "weird"`, "active row has an empty pattern",
 			"active row names no session", `session "gone"`, "empty version for gonic",
 			`uses * inside segment "na*me"`, "contract row names no source",
@@ -170,10 +170,10 @@ func TestLoadLedgerStates(t *testing.T) {
 			case tt.missing:
 				path = filepath.Join(t.TempDir(), "nope.json")
 			}
-			l, err := LoadLedger(path, sessions)
+			l, err := loadLedger(path, sessions)
 			if tt.want == nil {
 				if err != nil {
-					t.Fatalf("LoadLedger: %v", err)
+					t.Fatalf("loadLedger: %v", err)
 				}
 				if len(l.Rows) != len(tt.rows) {
 					t.Fatalf("loaded %d rows, want %d", len(l.Rows), len(tt.rows))
@@ -181,7 +181,7 @@ func TestLoadLedgerStates(t *testing.T) {
 				return
 			}
 			if err == nil {
-				t.Fatal("LoadLedger succeeded")
+				t.Fatal("loadLedger succeeded")
 			}
 			if tt.wantIs != nil && !errors.Is(err, tt.wantIs) {
 				t.Errorf("error %v is not %v", err, tt.wantIs)
@@ -196,16 +196,16 @@ func TestLoadLedgerStates(t *testing.T) {
 }
 
 func TestApplyEmptyLedgerLeavesEveryFindingUnledgered(t *testing.T) {
-	path, sessions := writeLedger(t, []Row{}, "s1")
-	l, err := LoadLedger(path, sessions)
+	path, sessions := writeLedger(t, []ledgerRow{}, "s1")
+	l, err := loadLedger(path, sessions)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var found []Finding
+	var found []finding
 	for _, k := range allKinds {
-		found = append(found, finding(k, "album/name"))
+		found = append(found, testFinding(k, "album/name"))
 	}
-	res, err := l.Apply(testSession(), "s1", pairNG, found)
+	res, err := l.apply(testSession(), "s1", pairNG, found)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,21 +220,21 @@ func TestApplyEmptyLedgerLeavesEveryFindingUnledgered(t *testing.T) {
 // kind at the row's path, so each cell of the class-by-kind table is a
 // distinct finding the row either takes or leaves.
 func TestApplyClassSuppression(t *testing.T) {
-	suppressed := map[Class][]Kind{
-		ClassByConstruction: {KindValue, KindType, KindPresence, KindOrder, KindIdentity},
-		ClassUnoracled:      {KindValue, KindType, KindPresence, KindOrder, KindIdentity},
-		ClassVolatile:       {KindValue},
-		ClassContract:       {KindContract},
+	suppressed := map[class][]findingKind{
+		classByConstruction: {kindValue, kindType, kindPresence, kindOrder, kindIdentity},
+		classUnoracled:      {kindValue, kindType, kindPresence, kindOrder, kindIdentity},
+		classVolatile:       {kindValue},
+		classContract:       {kindContract},
 	}
 	for class, kinds := range suppressed {
 		for _, kind := range allKinds {
 			t.Run(string(class)+"/"+string(kind), func(t *testing.T) {
-				l := &Ledger{Rows: []Row{activeRow("r", class)}}
-				f := finding(kind, "album/name")
-				if kind == KindContract {
-					f = finding(kind, "album/name", "gonic")
+				l := &ledger{Rows: []ledgerRow{activeRow("r", class)}}
+				f := testFinding(kind, "album/name")
+				if kind == kindContract {
+					f = testFinding(kind, "album/name", "gonic")
 				}
-				res, err := l.Apply(testSession(), "s1", pairNG, []Finding{f})
+				res, err := l.apply(testSession(), "s1", pairNG, []finding{f})
 				want := slices.Contains(kinds, kind)
 				if got := res.Matches[0] == "r"; got != want {
 					t.Errorf("suppressed = %t, want %t", got, want)
@@ -249,13 +249,13 @@ func TestApplyClassSuppression(t *testing.T) {
 
 func TestApplyOwedRowSuppressesNothing(t *testing.T) {
 	owed := owedRow("owed", "slice 3")
-	owed.Pattern = Pattern{Endpoint: "getAlbum", Format: "json", Path: "album/name"}
+	owed.Pattern = pattern{Endpoint: "getAlbum", Format: "json", Path: "album/name"}
 	// Everything but its state would make the row apply and match.
 	owed.Session = "s1"
 	owed.Versions = map[string]string{"navidrome": navidromeVersion}
-	l := &Ledger{Rows: []Row{owed, owedRow("owed2", "slice 3"), owedRow("owed3", "slice 6")}}
-	res, err := l.Apply(testSession(), "s1", [2]string{"dubplate", "navidrome"},
-		[]Finding{finding(KindValue, "album/name", "dubplate", "navidrome")})
+	l := &ledger{Rows: []ledgerRow{owed, owedRow("owed2", "slice 3"), owedRow("owed3", "slice 6")}}
+	res, err := l.apply(testSession(), "s1", [2]string{"dubplate", "navidrome"},
+		[]finding{testFinding(kindValue, "album/name", "dubplate", "navidrome")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,26 +275,26 @@ func TestApplyRowMatchesOnlyItsPair(t *testing.T) {
 		name    string
 		pair    [2]string
 		session string
-		finding Finding
-		rows    []Row
+		finding finding
+		rows    []ledgerRow
 		matched bool
 	}{
-		{"same pair either order", [2]string{"gonic", "navidrome"}, "s1", finding(KindValue, "album/name"), []Row{activeRow("r", ClassVolatile)}, true},
-		{"other pair at the same path", [2]string{"dubplate", "gonic"}, "s1", finding(KindValue, "album/name", "dubplate", "gonic"), []Row{activeRow("r", ClassVolatile)}, false},
-		{"other session", pairNG, "s2", finding(KindValue, "album/name"), []Row{activeRow("r", ClassVolatile)}, false},
+		{"same pair either order", [2]string{"gonic", "navidrome"}, "s1", testFinding(kindValue, "album/name"), []ledgerRow{activeRow("r", classVolatile)}, true},
+		{"other pair at the same path", [2]string{"dubplate", "gonic"}, "s1", testFinding(kindValue, "album/name", "dubplate", "gonic"), []ledgerRow{activeRow("r", classVolatile)}, false},
+		{"other session", pairNG, "s2", testFinding(kindValue, "album/name"), []ledgerRow{activeRow("r", classVolatile)}, false},
 		{"contract row on an oracle leaves dubplate's finding", [2]string{"dubplate", "gonic"}, "s1",
-			finding(KindContract, "album/name", "dubplate"), []Row{activeRow("r", ClassContract)}, false},
+			testFinding(kindContract, "album/name", "dubplate"), []ledgerRow{activeRow("r", classContract)}, false},
 		{"contract row for the same source on the same pair", pairNG, "s1",
-			finding(KindContract, "album/name", "gonic"), []Row{activeRow("r", ClassContract)}, true},
+			testFinding(kindContract, "album/name", "gonic"), []ledgerRow{activeRow("r", classContract)}, true},
 		{"contract row leaves the other source's finding", pairNG, "s1",
-			finding(KindContract, "album/name", "navidrome"), []Row{activeRow("r", ClassContract)}, false},
+			testFinding(kindContract, "album/name", "navidrome"), []ledgerRow{activeRow("r", classContract)}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			l := &Ledger{Rows: tt.rows}
+			l := &ledger{Rows: tt.rows}
 			sess := testSession()
 			sess.Sources["dubplate"] = session.Source{ServerVersion: "x"}
-			res, _ := l.Apply(sess, tt.session, tt.pair, []Finding{tt.finding})
+			res, _ := l.apply(sess, tt.session, tt.pair, []finding{tt.finding})
 			if got := res.Matches[0] == "r"; got != tt.matched {
 				t.Errorf("matched = %t, want %t", got, tt.matched)
 			}
@@ -303,24 +303,24 @@ func TestApplyRowMatchesOnlyItsPair(t *testing.T) {
 }
 
 func TestApplyStaleRow(t *testing.T) {
-	l := &Ledger{Rows: []Row{activeRow("live", ClassVolatile), func() Row {
-		r := activeRow("dead", ClassVolatile)
+	l := &ledger{Rows: []ledgerRow{activeRow("live", classVolatile), func() ledgerRow {
+		r := activeRow("dead", classVolatile)
 		r.Pattern.Path = "album/year"
 		return r
 	}()}}
 	// A non-empty findings list that one row matches and the other does not.
-	res, err := l.Apply(testSession(), "s1", pairNG, []Finding{finding(KindValue, "album/name")})
-	if !errors.Is(err, ErrStaleRow) || !strings.Contains(err.Error(), `"dead"`) || strings.Contains(err.Error(), `"live"`) {
+	res, err := l.apply(testSession(), "s1", pairNG, []finding{testFinding(kindValue, "album/name")})
+	if !errors.Is(err, errStaleRow) || !strings.Contains(err.Error(), `"dead"`) || strings.Contains(err.Error(), `"live"`) {
 		t.Fatalf("error = %v, want a stale error naming only dead", err)
 	}
 	if res.Counts["live"] != 1 || res.Counts["dead"] != 0 {
 		t.Errorf("Counts = %v", res.Counts)
 	}
 	// A row on another session is not stale for this one.
-	other := activeRow("elsewhere", ClassVolatile)
+	other := activeRow("elsewhere", classVolatile)
 	other.Session = "s2"
-	l = &Ledger{Rows: []Row{activeRow("live", ClassVolatile), other}}
-	if _, err := l.Apply(testSession(), "s1", pairNG, []Finding{finding(KindValue, "album/name")}); err != nil {
+	l = &ledger{Rows: []ledgerRow{activeRow("live", classVolatile), other}}
+	if _, err := l.apply(testSession(), "s1", pairNG, []finding{testFinding(kindValue, "album/name")}); err != nil {
 		t.Errorf("row on another session reported: %v", err)
 	}
 }
@@ -328,23 +328,23 @@ func TestApplyStaleRow(t *testing.T) {
 func TestApplyVersionPrivileged(t *testing.T) {
 	tests := []struct {
 		name   string
-		mutate func(*Row)
+		mutate func(*ledgerRow)
 		sess   func(*session.Session)
 		bad    bool
 	}{
-		{"equal", func(*Row) {}, func(*session.Session) {}, false},
-		{"ledger version is a prefix of the session's", func(r *Row) { r.Versions["navidrome"] = "0.64.2" }, func(*session.Session) {}, true},
-		{"session version is a prefix of the ledger's", func(*Row) {}, func(s *session.Session) { s.Sources["gonic"] = session.Source{ServerVersion: "0.22"} }, true},
-		{"session recorded no version", func(*Row) {}, func(s *session.Session) { delete(s.Sources, "navidrome") }, true},
+		{"equal", func(*ledgerRow) {}, func(*session.Session) {}, false},
+		{"ledger version is a prefix of the session's", func(r *ledgerRow) { r.Versions["navidrome"] = "0.64.2" }, func(*session.Session) {}, true},
+		{"session version is a prefix of the ledger's", func(*ledgerRow) {}, func(s *session.Session) { s.Sources["gonic"] = session.Source{ServerVersion: "0.22"} }, true},
+		{"session recorded no version", func(*ledgerRow) {}, func(s *session.Session) { delete(s.Sources, "navidrome") }, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			row := activeRow("r", ClassVolatile)
+			row := activeRow("r", classVolatile)
 			tt.mutate(&row)
 			sess := testSession()
 			tt.sess(sess)
-			_, err := (&Ledger{Rows: []Row{row}}).Apply(sess, "s1", pairNG, []Finding{finding(KindValue, "album/name")})
-			if got := errors.Is(err, ErrVersionMismatch); got != tt.bad {
+			_, err := (&ledger{Rows: []ledgerRow{row}}).apply(sess, "s1", pairNG, []finding{testFinding(kindValue, "album/name")})
+			if got := errors.Is(err, errVersionMismatch); got != tt.bad {
 				t.Errorf("mismatch = %t (err %v), want %t", got, err, tt.bad)
 			}
 		})
@@ -352,10 +352,10 @@ func TestApplyVersionPrivileged(t *testing.T) {
 }
 
 func TestLoadLedgerRefusesEmptyVersionBeforeApply(t *testing.T) {
-	row := activeRow("r", ClassVolatile)
+	row := activeRow("r", classVolatile)
 	row.Versions["navidrome"] = ""
-	path, sessions := writeLedger(t, []Row{row}, "s1")
-	if _, err := LoadLedger(path, sessions); err == nil || !strings.Contains(err.Error(), "empty version for navidrome") {
+	path, sessions := writeLedger(t, []ledgerRow{row}, "s1")
+	if _, err := loadLedger(path, sessions); err == nil || !strings.Contains(err.Error(), "empty version for navidrome") {
 		t.Errorf("error = %v", err)
 	}
 }
@@ -392,22 +392,22 @@ func TestPatternWildcard(t *testing.T) {
 // written one level too high leaves the child difference reported.
 func TestRowScopeByClass(t *testing.T) {
 	tests := []struct {
-		class      Class
-		kind       Kind
+		class      class
+		kind       findingKind
 		sources    []string
 		childTaken bool
 	}{
-		{ClassByConstruction, KindValue, nil, true},
-		{ClassUnoracled, KindPresence, nil, true},
-		{ClassVolatile, KindValue, nil, false},
-		{ClassContract, KindContract, []string{"gonic"}, false},
+		{classByConstruction, kindValue, nil, true},
+		{classUnoracled, kindPresence, nil, true},
+		{classVolatile, kindValue, nil, false},
+		{classContract, kindContract, []string{"gonic"}, false},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.class), func(t *testing.T) {
 			row := activeRow("parent", tt.class)
 			row.Pattern.Path = "album"
-			at := func(path string) Finding { return finding(tt.kind, path, tt.sources...) }
-			res, err := (&Ledger{Rows: []Row{row}}).Apply(testSession(), "s1", pairNG, []Finding{at("album"), at("album/name")})
+			at := func(path string) finding { return testFinding(tt.kind, path, tt.sources...) }
+			res, err := (&ledger{Rows: []ledgerRow{row}}).apply(testSession(), "s1", pairNG, []finding{at("album"), at("album/name")})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -424,19 +424,19 @@ func TestRowScopeByClass(t *testing.T) {
 func TestPatternFormatAndEndpoint(t *testing.T) {
 	tests := []struct {
 		name   string
-		mutate func(*Row)
-		f      Finding
+		mutate func(*ledgerRow)
+		f      finding
 		want   bool
 	}{
-		{"any covers xml", func(r *Row) { r.Pattern.Format = "any" }, func() Finding { f := finding(KindValue, "album/name"); f.Format = opensubsonic.XML; return f }(), true},
-		{"json row skips xml", func(*Row) {}, func() Finding { f := finding(KindValue, "album/name"); f.Format = opensubsonic.XML; return f }(), false},
-		{"other endpoint", func(*Row) {}, func() Finding { f := finding(KindValue, "album/name"); f.Endpoint = "getSong"; return f }(), false},
+		{"any covers xml", func(r *ledgerRow) { r.Pattern.Format = "any" }, func() finding { f := testFinding(kindValue, "album/name"); f.Format = opensubsonic.XML; return f }(), true},
+		{"json row skips xml", func(*ledgerRow) {}, func() finding { f := testFinding(kindValue, "album/name"); f.Format = opensubsonic.XML; return f }(), false},
+		{"other endpoint", func(*ledgerRow) {}, func() finding { f := testFinding(kindValue, "album/name"); f.Endpoint = "getSong"; return f }(), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			row := activeRow("r", ClassVolatile)
+			row := activeRow("r", classVolatile)
 			tt.mutate(&row)
-			res, _ := (&Ledger{Rows: []Row{row}}).Apply(testSession(), "s1", pairNG, []Finding{tt.f})
+			res, _ := (&ledger{Rows: []ledgerRow{row}}).apply(testSession(), "s1", pairNG, []finding{tt.f})
 			if got := res.Matches[0] == "r"; got != tt.want {
 				t.Errorf("matched = %t, want %t", got, tt.want)
 			}
@@ -445,10 +445,10 @@ func TestPatternFormatAndEndpoint(t *testing.T) {
 }
 
 func TestApplyCountsEveryOverlappingRow(t *testing.T) {
-	broad := activeRow("broad", ClassByConstruction)
+	broad := activeRow("broad", classByConstruction)
 	broad.Pattern.Path = "album"
-	l := &Ledger{Rows: []Row{broad, activeRow("narrow", ClassVolatile)}}
-	res, err := l.Apply(testSession(), "s1", pairNG, []Finding{finding(KindValue, "album/name"), finding(KindValue, "album/year")})
+	l := &ledger{Rows: []ledgerRow{broad, activeRow("narrow", classVolatile)}}
+	res, err := l.apply(testSession(), "s1", pairNG, []finding{testFinding(kindValue, "album/name"), testFinding(kindValue, "album/year")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,16 +464,16 @@ func TestApplyCountsEveryOverlappingRow(t *testing.T) {
 // ledger's active rows name, found from the rows themselves, so a new
 // session joins the check without an edit here.
 func TestEverySessionAnActiveRowNamesIsStaleChecked(t *testing.T) {
-	r1, r2 := activeRow("a", ClassVolatile), activeRow("b", ClassVolatile)
+	r1, r2 := activeRow("a", classVolatile), activeRow("b", classVolatile)
 	r2.Session = "s2"
-	path, sessions := writeLedger(t, []Row{r1, r2}, "s1", "s2")
-	l, err := LoadLedger(path, sessions)
+	path, sessions := writeLedger(t, []ledgerRow{r1, r2}, "s1", "s2")
+	l, err := loadLedger(path, sessions)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var names []string
 	for _, r := range l.Rows {
-		if r.State == StateActive && !slices.Contains(names, r.Session) {
+		if r.State == stateActive && !slices.Contains(names, r.Session) {
 			names = append(names, r.Session)
 		}
 	}
@@ -482,8 +482,8 @@ func TestEverySessionAnActiveRowNamesIsStaleChecked(t *testing.T) {
 	}
 	for _, name := range names {
 		// One finding that no row covers: every row on the session is stale.
-		_, err := l.Apply(testSession(), name, pairNG, []Finding{finding(KindValue, "album/other")})
-		if !errors.Is(err, ErrStaleRow) {
+		_, err := l.apply(testSession(), name, pairNG, []finding{testFinding(kindValue, "album/other")})
+		if !errors.Is(err, errStaleRow) {
 			t.Errorf("session %s: error = %v, want a stale row", name, err)
 		}
 	}
@@ -496,9 +496,9 @@ const recordPath = "../../../../docs/research/2026-10-06-slice-1-divergence-ledg
 // recordOracles maps the record's Oracle column to the oracle sources it
 // names; dubplate heads every list.
 var recordOracles = map[string][]string{
-	"Both":      {dubplate, "navidrome", "gonic"},
-	"Navidrome": {dubplate, "navidrome"},
-	"gonic":     {dubplate, "gonic"},
+	"Both":      {sourceDubplate, "navidrome", "gonic"},
+	"Navidrome": {sourceDubplate, "navidrome"},
+	"gonic":     {sourceDubplate, "gonic"},
 }
 
 // retiredRows holds the record rows the committed ledger no longer carries,
@@ -576,22 +576,22 @@ func tableLine(cells ...string) string { return "| " + strings.Join(cells, " | "
 // parseRecordRow reads the record's ledger columns (id, area, divergence,
 // oracle, oracle behavior, dubplate behavior, evidence, test owed) into an
 // owed row, leaving its slice to the caller.
-func parseRecordRow(t *testing.T, c []string) Row {
+func parseRecordRow(t *testing.T, c []string) ledgerRow {
 	t.Helper()
 	sources, ok := recordOracles[c[3]]
 	if !ok {
 		t.Fatalf("%s: unknown oracle cell %q", c[0], c[3])
 	}
-	return Row{
+	return ledgerRow{
 		ID: c[0], Area: c[1], Divergence: c[2], Sources: sources,
-		Oracle: c[4], Dubplate: c[5], Evidence: c[6], Test: c[7], State: StateOwed,
+		Oracle: c[4], Dubplate: c[5], Evidence: c[6], Test: c[7], State: stateOwed,
 	}
 }
 
 // renderRecordRow writes r back as the record's table line.
-func renderRecordRow(r Row) string {
+func renderRecordRow(r ledgerRow) string {
 	var oracle string
-	switch others := slices.DeleteFunc(slices.Clone(r.Sources), func(s string) bool { return s == dubplate }); len(others) {
+	switch others := slices.DeleteFunc(slices.Clone(r.Sources), func(s string) bool { return s == sourceDubplate }); len(others) {
 	case 2:
 		oracle = "Both"
 	case 1:
@@ -608,10 +608,10 @@ func renderAgreement(a agreementEntry) string {
 	return tableLine(a.ID, a.Area, a.Behavior, a.Evidence, a.Test)
 }
 
-func recordRows(t *testing.T) []Row {
+func recordRows(t *testing.T) []ledgerRow {
 	t.Helper()
 	cells, _ := recordCells(t, "L-", 8)
-	rows := make([]Row, len(cells))
+	rows := make([]ledgerRow, len(cells))
 	for i, c := range cells {
 		rows[i] = parseRecordRow(t, c)
 	}
@@ -641,10 +641,10 @@ func TestRecordTablesRoundTrip(t *testing.T) {
 
 // expectedRow is the committed form of a record row: the slice computed,
 // the ruled texts in place of the record's.
-func expectedRow(rec Row) (Row, error) {
+func expectedRow(rec ledgerRow) (ledgerRow, error) {
 	slice, err := recordSlice(rec.ID, rec.Test)
 	if err != nil {
-		return Row{}, err
+		return ledgerRow{}, err
 	}
 	rec.Slice = slice
 	for _, rt := range ruledTexts {
@@ -665,9 +665,9 @@ func expectedRow(rec Row) (Row, error) {
 // every record id is a ledger row (by its id, or as id/oracle) or retired,
 // an owed row equals the record's expected form, and an active row names
 // sources the record row names.
-func transcriptionProblems(rows, record []Row, retired map[string]string) []string {
+func transcriptionProblems(rows, record []ledgerRow, retired map[string]string) []string {
 	var ps []string
-	byBase := map[string][]Row{}
+	byBase := map[string][]ledgerRow{}
 	for _, r := range rows {
 		base, _, _ := strings.Cut(r.ID, "/")
 		byBase[base] = append(byBase[base], r)
@@ -690,7 +690,7 @@ func transcriptionProblems(rows, record []Row, retired map[string]string) []stri
 			continue
 		}
 		for _, r := range got {
-			if r.State == StateActive {
+			if r.State == stateActive {
 				for _, src := range r.Sources {
 					if !slices.Contains(rec.Sources, src) {
 						ps = append(ps, fmt.Sprintf("%s: source %s is outside the record's %v", r.ID, src, rec.Sources))
@@ -717,9 +717,9 @@ func transcriptionProblems(rows, record []Row, retired map[string]string) []stri
 }
 
 // transcribe returns the committed form of every record row not retired.
-func transcribe(t *testing.T, record []Row) []Row {
+func transcribe(t *testing.T, record []ledgerRow) []ledgerRow {
 	t.Helper()
-	var rows []Row
+	var rows []ledgerRow
 	for _, rec := range record {
 		if _, gone := retiredRows[rec.ID]; gone {
 			continue
@@ -740,23 +740,23 @@ func TestTranscriptionChecks(t *testing.T) {
 	}
 	tests := []struct {
 		name    string
-		edit    func(rows []Row) []Row
+		edit    func(rows []ledgerRow) []ledgerRow
 		retired map[string]string
 		want    []string // fragments; nil means no problem
 	}{
 		{name: "faithful transcription"},
 		{name: "retired list omits L-35", retired: map[string]string{"L-52": "c"}, want: []string{"L-35: neither committed nor retired"}},
-		{name: "retired row carried", edit: func(rows []Row) []Row { return append(rows, owedRow("L-35", "slice 5")) },
+		{name: "retired row carried", edit: func(rows []ledgerRow) []ledgerRow { return append(rows, owedRow("L-35", "slice 5")) },
 			want: []string{"L-35: carried though retired"}},
-		{name: "row dropped", edit: func(rows []Row) []Row { return rows[1:] }, want: []string{"L-01: neither committed nor retired"}},
-		{name: "Both mapped to one oracle", edit: func(rows []Row) []Row {
-			rows[0].Sources = []string{dubplate, "navidrome"}
+		{name: "row dropped", edit: func(rows []ledgerRow) []ledgerRow { return rows[1:] }, want: []string{"L-01: neither committed nor retired"}},
+		{name: "Both mapped to one oracle", edit: func(rows []ledgerRow) []ledgerRow {
+			rows[0].Sources = []string{sourceDubplate, "navidrome"}
 			return rows
 		}, want: []string{"L-01: sources"}},
-		{name: "test column dropped", edit: func(rows []Row) []Row { rows[1].Test = ""; return rows }, want: []string{"L-02: test"}},
-		{name: "slice moved", edit: func(rows []Row) []Row { rows[0].Slice = "slice 4"; return rows },
+		{name: "test column dropped", edit: func(rows []ledgerRow) []ledgerRow { rows[1].Test = ""; return rows }, want: []string{"L-02: test"}},
+		{name: "slice moved", edit: func(rows []ledgerRow) []ledgerRow { rows[0].Slice = "slice 4"; return rows },
 			want: []string{"L-01: slice = slice 4, want slice 3"}},
-		{name: "ruled text reverted", edit: func(rows []Row) []Row {
+		{name: "ruled text reverted", edit: func(rows []ledgerRow) []ledgerRow {
 			for i, r := range rows {
 				if r.ID == "L-51" {
 					rows[i].Dubplate = record[50].Dubplate
@@ -764,14 +764,14 @@ func TestTranscriptionChecks(t *testing.T) {
 			}
 			return rows
 		}, want: []string{"L-51: dubplate"}},
-		{name: "active pair from the row's sources", edit: func(rows []Row) []Row {
-			r := activeRow("L-01/navidrome", ClassContract)
-			r.Sources, r.Source = []string{dubplate, "navidrome"}, "navidrome"
+		{name: "active pair from the row's sources", edit: func(rows []ledgerRow) []ledgerRow {
+			r := activeRow("L-01/navidrome", classContract)
+			r.Sources, r.Source = []string{sourceDubplate, "navidrome"}, "navidrome"
 			return append(rows, r)
 		}},
-		{name: "active pair against the other oracle", edit: func(rows []Row) []Row {
-			r := activeRow("L-07/navidrome", ClassContract) // L-07 names gonic alone
-			r.Sources, r.Source = []string{dubplate, "navidrome"}, "navidrome"
+		{name: "active pair against the other oracle", edit: func(rows []ledgerRow) []ledgerRow {
+			r := activeRow("L-07/navidrome", classContract) // L-07 names gonic alone
+			r.Sources, r.Source = []string{sourceDubplate, "navidrome"}, "navidrome"
 			return append(rows, r)
 		}, want: []string{"L-07/navidrome: source navidrome is outside"}},
 	}
@@ -805,7 +805,7 @@ func TestTranscriptionChecks(t *testing.T) {
 func TestRuledTextsDifferFromTheRecord(t *testing.T) {
 	record := recordRows(t)
 	for _, rt := range ruledTexts {
-		i := slices.IndexFunc(record, func(r Row) bool { return r.ID == rt.id })
+		i := slices.IndexFunc(record, func(r ledgerRow) bool { return r.ID == rt.id })
 		if i < 0 {
 			t.Fatalf("%s is not in the record", rt.id)
 		}
@@ -817,7 +817,7 @@ func TestRuledTextsDifferFromTheRecord(t *testing.T) {
 }
 
 func TestCommittedLedger(t *testing.T) {
-	l, err := LoadLedger("../data/ledger.json", "../data/sessions")
+	l, err := loadLedger("../data/ledger.json", "../data/sessions")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -826,7 +826,7 @@ func TestCommittedLedger(t *testing.T) {
 		t.Errorf("ledger has %d rows, want %d", got, want)
 	}
 	for _, r := range l.Rows {
-		if !slices.Contains(r.Sources, dubplate) {
+		if !slices.Contains(r.Sources, sourceDubplate) {
 			t.Errorf("row %q does not name dubplate as a source: %v", r.ID, r.Sources)
 		}
 		if r.Divergence == "" || r.Test == "" {
@@ -849,7 +849,7 @@ func TestCommittedLedger(t *testing.T) {
 	}
 	gotOwed := map[string]int{}
 	for _, r := range l.Rows {
-		if r.State == StateOwed {
+		if r.State == stateOwed {
 			gotOwed[r.Slice]++
 		}
 	}
