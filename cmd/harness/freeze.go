@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -26,14 +25,10 @@ func newFreezeCmd() *cobra.Command {
 	var caseDir string
 
 	cmd := &cobra.Command{
-		Use:           "freeze",
-		Short:         "Derive a case and write its expected record back to case.json",
-		SilenceUsage:  true,
-		SilenceErrors: true,
+		Use:   "freeze",
+		Short: "Derive a case and write its expected record back to case.json",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if caseDir == "" {
-				return errors.New("--case is required")
-			}
 			venv, err := resolveVenv()
 			if err != nil {
 				return err
@@ -47,6 +42,9 @@ func newFreezeCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&caseDir, "case", "", "case directory to derive and freeze")
+	if err := cmd.MarkFlagRequired("case"); err != nil {
+		panic(err)
+	}
 	return cmd
 }
 

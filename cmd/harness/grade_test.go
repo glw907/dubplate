@@ -159,10 +159,24 @@ func TestRunGradeRefusalWritesNoReport(t *testing.T) {
 }
 
 func TestGradeNeedsItsFlags(t *testing.T) {
-	cmd := newGradeCmd()
-	cmd.SetArgs([]string{"--session", "x", "--pair", "navidrome"})
-	if err := cmd.ExecuteContext(t.Context()); err == nil || !strings.Contains(err.Error(), "--pair naming two sources") {
-		t.Errorf("err = %v", err)
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"missing out", []string{"--session", "x", "--pair", "navidrome,gonic"}, `required flag(s) "out" not set`},
+		{"one source", []string{"--session", "x", "--out", "r.txt", "--pair", "navidrome"}, "--pair must name two sources"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := newGradeCmd()
+			cmd.SetArgs(tt.args)
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			if err := cmd.ExecuteContext(t.Context()); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("err = %v, want it to contain %q", err, tt.want)
+			}
+		})
 	}
 }
 

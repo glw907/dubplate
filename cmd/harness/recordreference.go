@@ -22,27 +22,21 @@ func newRecordReferenceCmd() *cobra.Command {
 	var lib collectionFlags
 
 	cmd := &cobra.Command{
-		Use:           "record-reference",
-		Short:         "Record the pinned Navidrome and gonic answers to a session spec",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Args:          cobra.NoArgs,
+		Use:   "record-reference",
+		Short: "Record the pinned Navidrome and gonic answers to a session spec",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cols, digests, err := lib.resolve()
+			p, err := defaultSubsonicPaths()
 			if err != nil {
 				return err
 			}
-			if spec == "" || out == "" {
-				p, err := defaultSubsonicPaths()
-				if err != nil {
-					return err
-				}
-				spec = cmp.Or(spec, p.seedSpec)
-				out = cmp.Or(out, p.seedSession)
+			cols, digests, err := lib.resolve(p)
+			if err != nil {
+				return err
 			}
 			return record.Run(cmd.Context(), record.Config{
-				Spec:        spec,
-				Out:         out,
+				Spec:        cmp.Or(spec, p.seedSpec),
+				Out:         cmp.Or(out, p.seedSession),
 				Collections: cols,
 				Start: func(ctx context.Context, built []fixture.BuiltCollection) ([]record.Server, func(), error) {
 					return startStack(ctx, digests, stackCollections(built))

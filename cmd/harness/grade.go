@@ -24,15 +24,13 @@ func newGradeCmd() *cobra.Command {
 	var collectionFlags []string
 
 	cmd := &cobra.Command{
-		Use:           "grade",
-		Short:         "Grade a recorded session between two of its sources",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Args:          cobra.NoArgs,
+		Use:   "grade",
+		Short: "Grade a recorded session between two of its sources",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			sources := strings.Split(pair, ",")
-			if sessionDir == "" || out == "" || len(sources) != 2 {
-				return errors.New("grade needs --session, --out, and --pair naming two sources")
+			if len(sources) != 2 {
+				return errors.New("--pair must name two sources")
 			}
 			p, err := defaultSubsonicPaths()
 			if err != nil {
@@ -62,6 +60,11 @@ func newGradeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&out, "out", "", "file to write the report to")
 	cmd.Flags().StringVar(&ledger, "ledger", "", "divergence ledger (default: the committed one)")
 	cmd.Flags().StringArrayVar(&collectionFlags, "collection", nil, "collection the session was recorded over, as name=manifest; repeat for several (default: the committed manifest)")
+	for _, name := range []string{"session", "pair", "out"} {
+		if err := cmd.MarkFlagRequired(name); err != nil {
+			panic(err)
+		}
+	}
 	return cmd
 }
 

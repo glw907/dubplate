@@ -293,7 +293,7 @@ func TestSpecValidateRejectsMissingFields(t *testing.T) {
 // TestBuildProducesLoadCaseCanonicalRequestLog is the round-trip proof
 // that canonical form comes from cassette's own rule, never a literal
 // re-typed by hand: cassette.LoadCase rejects a case whose path_query
-// is not already canonical (Task 1's frozen validation), and this test
+// is not already canonical, and this test
 // writes Build's own output straight through it with no massaging.
 func TestBuildProducesLoadCaseCanonicalRequestLog(t *testing.T) {
 	c, doc, err := Build("canonical-test", minimalSpec())
@@ -352,7 +352,7 @@ func TestBuildReleaseDocumentIsValidJSON(t *testing.T) {
 
 // TestBuildOriginalDateOverridesTheReleaseGroupDate proves the three
 // shapes OriginalDate expresses: absent keeps the release-group's
-// first-release-date equal to Date (today's behavior), a non-empty
+// first-release-date equal to Date, a non-empty
 // value replaces it, and an explicit empty string empties it (a real
 // "first-release-date": "" in the document), distinct from leaving the
 // field out of the spec at all.

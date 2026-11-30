@@ -13,6 +13,8 @@ package synth
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -63,7 +65,7 @@ func missFileExists(t *testing.T, dir string) bool {
 	if err == nil {
 		return true
 	}
-	if !os.IsNotExist(err) {
+	if !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("stat misses.json: %v", err)
 	}
 	return false

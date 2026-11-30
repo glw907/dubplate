@@ -8,17 +8,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/glw907/dubplate/internal/atomicfile"
 	"github.com/glw907/dubplate/internal/harness/subsonic/xmlrule"
 	"github.com/glw907/dubplate/internal/unidecode"
 	"github.com/spf13/cobra"
 )
-
-// fetchTimeout bounds one pinned-file download. The larger file,
-// Unidecode 1.4.0's wheel, is 235,837 bytes.
-const fetchTimeout = 30 * time.Second
 
 // pinnedFile is one file a fetch verb keeps in the workstation cache,
 // verified against its pin both before a fetch is skipped and after one
@@ -69,12 +64,12 @@ var wheelFile = pinnedFile{
 // readers use rather than downloading on every run. The verb makes no
 // request when the cached file already verifies.
 func newFetchCmd(f pinnedFile) *cobra.Command {
-	client := &http.Client{Timeout: fetchTimeout}
 	return &cobra.Command{
 		Use:   f.use,
 		Short: f.short,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runFetch(cmd.Context(), f, client, cmd.ErrOrStderr())
+			return runFetch(cmd.Context(), f, httpClient, cmd.ErrOrStderr())
 		},
 	}
 }

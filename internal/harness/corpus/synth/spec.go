@@ -1,22 +1,3 @@
-// Package synth turns a compact release spec into a synthetic
-// conformance-corpus case: a single ID-lookup request against an
-// invented MusicBrainz release, and the pinned item set beets matches
-// against it. It is the tool the case-authoring work calls to generate every structural-stratum
-// case, per corpus/README.md's "The synth tool" section.
-//
-// A ReleaseSpec names one release: album, artist, date, country, and a
-// media list of per-medium track lists. [Build] derives the case's
-// item set from that release by default (one item per track, in
-// release order) and then applies the spec's Overrides, so a case
-// expressing "the release's own tracks, with one deliberate
-// divergence" needs only the divergence spelled out, not the whole
-// item set restated. A family that needs a wholly independent item set
-// can supply Items directly instead.
-//
-// Every value Build invents (release, artist, recording, and track
-// ids) is deterministic: the same spec produces byte-identical output
-// on every run, which is what makes a re-run of `harness corpus synth`
-// against an already-authored spec safe.
 package synth
 
 import (
@@ -26,20 +7,15 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 )
 
-// Override operations. See [Override].
-const (
-	OpField   = "field"   // merge Fields into the item at Index
-	OpMissing = "missing" // drop the item at Index entirely
-	OpExtra   = "extra"   // append a brand-new item carrying Fields
-)
+// Op names what an [Override] does to the derived item set.
+type Op string
 
-// mbAlbumIDField is the item field the fencing rule protects: outside
-// family 10, an override may not perturb it, because beets picks the
-// looked-up release id from current_metadata's most-common value
-// across items, and perturbing it on enough items changes which
-// release gets fetched, which is unanswerable under the no-failing-
-// request constraint (corpus/README.md, "The synth tool").
-const mbAlbumIDField = "mb_albumid"
+// Override operations.
+const (
+	OpField   Op = "field"   // merge Fields into the item at Index
+	OpMissing Op = "missing" // drop the item at Index entirely
+	OpExtra   Op = "extra"   // append a brand-new item carrying Fields
+)
 
 // ReleaseSpec is the compact input `harness corpus synth --spec` reads: one
 // invented release, its track lists, and the item-set perturbations a
@@ -62,20 +38,9 @@ type ReleaseSpec struct {
 	// derived item's "year" tag and, absent an OriginalDate override,
 	// the release-group's first-release-date.
 	Date string `json:"date"`
-	// OriginalDate overrides the release-group's own first-release-date,
-	// the value a profile with original_date: yes (estate.yaml) makes
-	// pinned beets read as AlbumInfo.original_year. Absent (nil) keeps
-	// today's behavior: the release-group's first-release-date equals
-	// Date, so there is no divergence between a release's own date and
-	// its group's original date. A non-empty value names an earlier (or
-	// later) original date directly, the shape a reissue case needs to
-	// drive a year-penalty branch (corpus/README.md's "The synth tool").
-	// The empty string is a distinct, explicit value: it emits an empty
-	// release-group first-release-date ("first-release-date": ""), the
-	// "no original date on record" shape beets reads as absent. A
-	// pointer, rather than a bare string, is what lets that explicit
-	// empty string be told apart from the field being left out of the
-	// spec altogether, which a plain string cannot express.
+	// OriginalDate sets the release-group's first-release-date. Nil
+	// means it equals Date, a non-empty value replaces it, and an
+	// explicit "" emits an empty first-release-date.
 	OriginalDate *string `json:"original_date,omitempty"`
 	// Country is the release's WS/2 country code (for example "US").
 	Country string `json:"country"`
@@ -103,10 +68,10 @@ type ReleaseSpec struct {
 	// Overrides perturbs the release-derived item set. Ignored when
 	// Items is set.
 	Overrides []Override `json:"overrides,omitempty"`
-	// AllowAlbumIDOverride lifts the mb_albumid fencing rule. Family
-	// 10 is the only shape that needs this: every other family's cases
-	// terminate under the no-failing-request constraint only because
-	// every item resolves to the same looked-up release.
+	// AllowAlbumIDOverride lifts the mb_albumid fence. Only the
+	// wrong-ID-then-search shape needs it: every other case terminates
+	// under the no-failing-request constraint only because every item
+	// resolves to the same looked-up release.
 	AllowAlbumIDOverride bool `json:"allow_album_id_override,omitempty"`
 }
 
@@ -129,11 +94,18 @@ type Track struct {
 	ArtistCredit string `json:"artist_credit,omitempty"`
 }
 
+// artist returns the track's performer: its own credit, else release.
+func (t Track) artist(release string) string {
+	if t.ArtistCredit != "" {
+		return t.ArtistCredit
+	}
+	return release
+}
+
 // Override perturbs one derived item, or appends a new one that
 // matches no candidate track.
 type Override struct {
-	// Op is one of OpField, OpMissing, or OpExtra.
-	Op string `json:"op"`
+	Op Op `json:"op"`
 	// Index selects the derived item OpField and OpMissing act on
 	// (0-based, in release track order). Unused for OpExtra.
 	Index int `json:"index,omitempty"`
