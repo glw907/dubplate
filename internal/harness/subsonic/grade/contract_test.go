@@ -1,7 +1,6 @@
 package grade
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
@@ -125,12 +124,12 @@ func TestSeedGetAlbumContract(t *testing.T) {
 			}
 			seen[resp.Source]++
 			t.Run(resp.Source+"/"+album, func(t *testing.T) {
-				got := c.json.Check(context.Background(), http.MethodGet, "/rest/getAlbum", resp.Status, resp.ContentType, resp.Body)
+				got := c.json.Check(http.MethodGet, "/rest/getAlbum", resp.Status, resp.ContentType, resp.Body)
 				if got.Outcome != jsonrule.Invalid || !slices.Equal(got.Violations, want) {
 					t.Fatalf("got %s %+v\nwant %+v", got.Outcome, got.Violations, want)
 				}
 				repaired := removePaths(t, resp.Body, drop)
-				fixed := c.json.Check(context.Background(), http.MethodGet, "/rest/getAlbum", resp.Status, resp.ContentType, repaired)
+				fixed := c.json.Check(http.MethodGet, "/rest/getAlbum", resp.Status, resp.ContentType, repaired)
 				if fixed.Outcome != jsonrule.Valid {
 					t.Errorf("repaired body: %s %+v", fixed.Outcome, fixed.Violations)
 				}

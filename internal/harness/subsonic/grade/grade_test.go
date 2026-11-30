@@ -491,7 +491,7 @@ func TestGradeReportsContractOutcomesWithoutViolations(t *testing.T) {
 	}{
 		{"no route", "getNothing", 200, "no-route"},
 		{"undeclared status", "getAlbum", 500, "undeclared-status"},
-		{"no schema", "getAlbum", 304, "no-schema"},
+		{"a response with no content", "getLyricsBySongId", 404, "unvalidated"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

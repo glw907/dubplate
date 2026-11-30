@@ -1,7 +1,6 @@
 package jsonrule
 
 import (
-	"context"
 	"net/http"
 	"os"
 	"slices"
@@ -92,11 +91,21 @@ func TestCheck(t *testing.T) {
 		{name: "endpoint absent", method: http.MethodGet, path: "/rest/nothere", status: 200, contentType: jsonCT, body: `{}`, want: NoRoute},
 		{name: "method absent", method: http.MethodPost, path: "/rest/items", status: 200, contentType: jsonCT, body: `{}`, want: NoRoute},
 		{name: "undeclared status", method: http.MethodGet, path: "/rest/items", status: 500, contentType: jsonCT, body: `{}`, want: UndeclaredStatus},
-		{name: "empty content entry", method: http.MethodGet, path: "/rest/emptycontent", status: 200, contentType: jsonCT, body: `{}`, want: NoSchema},
-		{name: "media type without schema", method: http.MethodGet, path: "/rest/noschema", status: 200, contentType: jsonCT, body: `{}`, want: NoSchema},
-		{name: "301 is never validated", method: http.MethodGet, path: "/rest/redirect", status: 301, contentType: jsonCT, body: `{}`, want: NoSchema},
-		{name: "304 is never validated", method: http.MethodGet, path: "/rest/items", status: 304, contentType: jsonCT, body: ``, want: NoSchema},
-		{name: "HEAD is never validated", method: http.MethodHead, path: "/rest/items", status: 200, contentType: jsonCT, body: `{}`, want: NoSchema},
+		{name: "empty content entry", method: http.MethodGet, path: "/rest/emptycontent", status: 200, contentType: jsonCT, body: `{}`, want: Unvalidated},
+		{name: "media type without schema", method: http.MethodGet, path: "/rest/noschema", status: 200, contentType: jsonCT, body: `{}`, want: Unvalidated},
+		{
+			// kin-openapi's ValidateResponse passes a 301 unread; this
+			// checker validates every declared status.
+			name: "a declared 301 is validated", method: http.MethodGet, path: "/rest/redirect", status: 301, contentType: jsonCT, body: `{}`,
+			want: Invalid, wantPaths: []string{"location"},
+		},
+		{name: "an undeclared 304 is undeclared", method: http.MethodGet, path: "/rest/items", status: 304, contentType: jsonCT, body: ``, want: UndeclaredStatus},
+		{name: "HEAD is never validated", method: http.MethodHead, path: "/rest/items", status: 200, contentType: jsonCT, body: `{}`, want: Unvalidated},
+		{
+			name: "duplicate member names are not JSON", method: http.MethodGet, path: "/rest/items", status: 200, contentType: jsonCT,
+			body: `{"subsonic-response":{"status":"ok","status":"ok"}}`,
+			want: Invalid, wantPaths: []string{""},
+		},
 		{
 			name: "empty body", method: http.MethodGet, path: "/rest/items", status: 200, contentType: jsonCT, body: ``,
 			want: Invalid, wantPaths: []string{""},
@@ -114,7 +123,7 @@ func TestCheck(t *testing.T) {
 	c := newTestChecker(t)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := c.Check(context.Background(), tt.method, tt.path, tt.status, tt.contentType, []byte(tt.body))
+			got := c.Check(tt.method, tt.path, tt.status, tt.contentType, []byte(tt.body))
 			if got.Outcome != tt.want {
 				t.Fatalf("outcome = %q, want %q (violations %+v)", got.Outcome, tt.want, got.Violations)
 			}
@@ -145,7 +154,7 @@ func TestCheckViolationReasons(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := c.Check(context.Background(), http.MethodGet, "/rest/items", 200, tt.contentType, []byte(tt.body))
+			got := c.Check(http.MethodGet, "/rest/items", 200, tt.contentType, []byte(tt.body))
 			if len(got.Violations) != 1 || !strings.Contains(got.Violations[0].Message, tt.wantReason) {
 				t.Errorf("violations = %+v, want one naming %q", got.Violations, tt.wantReason)
 			}

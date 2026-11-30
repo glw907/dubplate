@@ -418,14 +418,14 @@ func (g *Grader) contractTier(ctx context.Context, s *session.Session, pair [2]s
 				found = append(found, fs...)
 				continue
 			}
-			found = append(found, g.contractJSON(ctx, req, resp, base)...)
+			found = append(found, g.contractJSON(req, resp, base)...)
 		}
 	}
 	return found, unvalidated, nil
 }
 
-func (g *Grader) contractJSON(ctx context.Context, req session.Request, resp session.Response, base Finding) []Finding {
-	res := g.contract.json.Check(ctx, http.MethodGet, "/rest/"+req.Endpoint, resp.Status, resp.ContentType, resp.Body)
+func (g *Grader) contractJSON(req session.Request, resp session.Response, base Finding) []Finding {
+	res := g.contract.json.Check(http.MethodGet, "/rest/"+req.Endpoint, resp.Status, resp.ContentType, resp.Body)
 	if res.Outcome != jsonrule.Invalid {
 		if res.Outcome == jsonrule.Valid {
 			return nil
