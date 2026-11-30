@@ -5,8 +5,8 @@ paths:
 
 # Web
 
-**Web** (`web/`): Svelte 5 runes, DaisyUI 5, built and served as record
-0052 says. Clean, idiomatic SvelteKit is the bar, as in the cairn
+**Web** (`web/`): Svelte 5 runes, DaisyUI 5, built and served as
+record 0052 says. Clean, idiomatic SvelteKit is the bar, as in the cairn
 family. Invoke `svelte-conventions` and `ts-conventions` before writing components or TS. `tus-js-client` pinned 4.3.x, from `intake`. Node is workstation
 build-time only; nothing Node ships to the box. The login page was
 the first page built under this rule. Push hard toward the stack's own idiom
