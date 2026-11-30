@@ -65,30 +65,30 @@ func TestComponentTableReplaysAllRows(t *testing.T) {
 		t.Fatalf("corpus/analysis/components.json: %v", err)
 	}
 
-	summary, err := ReplayTable(table, testTransliterate)
+	summary, err := replayTable(table, testTransliterate)
 	if err != nil {
 		t.Fatalf("replay: %v", err)
 	}
 
 	total := 0
-	for _, method := range slices.Sorted(maps.Keys(summary.CountByMethod)) {
-		count := summary.CountByMethod[method]
+	for _, method := range slices.Sorted(maps.Keys(summary.countByMethod)) {
+		count := summary.countByMethod[method]
 		t.Logf("replayed %d rows for method %q", count, method)
 		total += count
 	}
-	if total != summary.TotalRows {
-		t.Fatalf("replayed %d of %d committed rows; a row was silently skipped rather than failed", total, summary.TotalRows)
+	if total != summary.totalRows {
+		t.Fatalf("replayed %d of %d committed rows; a row was silently skipped rather than failed", total, summary.totalRows)
 	}
 
 	for _, method := range missingCoverageMethods(summary) {
 		t.Errorf("decoder method %q has no replayed row", method)
 	}
 
-	if len(summary.NearMisses) == 0 {
+	if len(summary.nearMisses) == 0 {
 		t.Log("near-miss findings: none; every row is bit-identical")
 	}
-	for _, nm := range summary.NearMisses {
-		t.Logf("near-miss finding: %s (%s): %s", nm.RowID, nm.Method, nm.Detail)
+	for _, nm := range summary.nearMisses {
+		t.Logf("near-miss finding: %s %s want %.17g got %.17g", nm.id, nm.field, nm.want, nm.got)
 	}
 }
 
@@ -98,15 +98,15 @@ func TestComponentTableReplaysAllRows(t *testing.T) {
 // names a method the decoder does not know.
 func TestComponentDecoderRejectsUnknownMethod(t *testing.T) {
 	table := loadFixtureTable(t, "unknown_method")
-	summary, err := ReplayTable(table, testTransliterate)
+	summary, err := replayTable(table, testTransliterate)
 	if err == nil {
-		t.Fatal("expected ReplayTable to report the unknown-method row as a failure")
+		t.Fatal("expected replayTable to report the unknown-method row as a failure")
 	}
 	msg := err.Error()
 	if !strings.Contains(msg, "bogus/unknown-method") || !strings.Contains(msg, "add_frobnicate") {
 		t.Errorf("error does not name the row id and the unknown method: %v", err)
 	}
-	if summary.CountByMethod["add_frobnicate"] != 0 {
+	if summary.countByMethod["add_frobnicate"] != 0 {
 		t.Error("an unknown method must never be counted as replayed")
 	}
 }
@@ -118,15 +118,15 @@ func TestComponentDecoderRejectsUnknownMethod(t *testing.T) {
 // object with "ignorecase" but no "regex".
 func TestComponentDecoderRejectsMissingRegexKey(t *testing.T) {
 	table := loadFixtureTable(t, "missing_regex_key")
-	summary, err := ReplayTable(table, testTransliterate)
+	summary, err := replayTable(table, testTransliterate)
 	if err == nil {
-		t.Fatal("expected ReplayTable to report the missing-regex-key row as a failure")
+		t.Fatal("expected replayTable to report the missing-regex-key row as a failure")
 	}
 	msg := err.Error()
 	if !strings.Contains(msg, "fixture/missing-regex-key") || !strings.Contains(msg, "regex") {
 		t.Errorf("error does not name the row id and the missing key: %v", err)
 	}
-	if summary.CountByMethod["add_equality"] != 0 {
+	if summary.countByMethod["add_equality"] != 0 {
 		t.Error("a missing regex key must never be counted as replayed")
 	}
 }
@@ -138,15 +138,15 @@ func TestComponentDecoderRejectsMissingRegexKey(t *testing.T) {
 // string where the field is a number.
 func TestComponentDecoderRejectsWrongTypeTrackInfoField(t *testing.T) {
 	table := loadFixtureTable(t, "wrong_type_track_info")
-	summary, err := ReplayTable(table, testTransliterate)
+	summary, err := replayTable(table, testTransliterate)
 	if err == nil {
-		t.Fatal("expected ReplayTable to report the wrongly typed track_info row as a failure")
+		t.Fatal("expected replayTable to report the wrongly typed track_info row as a failure")
 	}
 	msg := err.Error()
 	if !strings.Contains(msg, "fixture/wrong-type-track-info") || !strings.Contains(msg, "index") {
 		t.Errorf("error does not name the row id and the field: %v", err)
 	}
-	if summary.CountByMethod["track_distance"] != 0 {
+	if summary.countByMethod["track_distance"] != 0 {
 		t.Error("a wrongly typed field must never be counted as replayed")
 	}
 }
@@ -165,15 +165,15 @@ func TestComponentDecoderAddMethodRequiresExactlyOneShape(t *testing.T) {
 	} {
 		t.Run(tt.fixture, func(t *testing.T) {
 			table := loadFixtureTable(t, tt.fixture)
-			summary, err := ReplayTable(table, testTransliterate)
+			summary, err := replayTable(table, testTransliterate)
 			if err == nil {
-				t.Fatal("expected ReplayTable to report the row as a failure")
+				t.Fatal("expected replayTable to report the row as a failure")
 			}
 			msg := err.Error()
 			if !strings.Contains(msg, tt.rowID) || !strings.Contains(msg, "neither key nor weights, or both") {
 				t.Errorf("error does not name the row id and the shape violation: %v", err)
 			}
-			if summary.CountByMethod["add"] != 0 {
+			if summary.countByMethod["add"] != 0 {
 				t.Error("a malformed add row must never be counted as replayed")
 			}
 		})
@@ -192,14 +192,16 @@ func TestComponentReplayRecordsULPNearMiss(t *testing.T) {
 	if len(table.Rows) != 1 {
 		t.Fatalf("testdata/components/ulp_mismatch: got %d rows, want 1", len(table.Rows))
 	}
-	outcome := ReplayRow(table.Rows[0], testTransliterate)
-	if outcome.Err != nil {
-		t.Fatalf("a one-ULP difference is within the 1e-12 fallback and must not fail outright: %v", outcome.Err)
+	near, err := replayRow(table.Rows[0], testTransliterate)
+	if err != nil {
+		t.Fatalf("a one-ULP difference is within the 1e-12 fallback and must not fail outright: %v", err)
 	}
-	if !outcome.NearMiss {
+	if len(near) == 0 {
 		t.Fatal("a one-ULP difference must be recorded as a near-miss finding, not a silent pass")
 	}
-	t.Logf("near-miss finding: %s: %s", outcome.RowID, outcome.Detail)
+	for _, nm := range near {
+		t.Logf("near-miss finding: %s %s want %.17g got %.17g", nm.id, nm.field, nm.want, nm.got)
+	}
 }
 
 // TestComponentDecoderCatchesMethodWithNoRows proves "every decoder
@@ -208,11 +210,11 @@ func TestComponentReplayRecordsULPNearMiss(t *testing.T) {
 // method (add_ratio included) has zero replayed rows.
 func TestComponentDecoderCatchesMethodWithNoRows(t *testing.T) {
 	table := loadFixtureTable(t, "method_missing")
-	summary, err := ReplayTable(table, testTransliterate)
+	summary, err := replayTable(table, testTransliterate)
 	if err != nil {
 		t.Fatalf("replay: %v", err)
 	}
-	if summary.CountByMethod["add_ratio"] != 0 {
+	if summary.countByMethod["add_ratio"] != 0 {
 		t.Fatal("fixture unexpectedly exercises add_ratio; the coverage check needs a method with zero rows to prove it fires")
 	}
 	if len(missingCoverageMethods(summary)) == 0 {
@@ -220,17 +222,17 @@ func TestComponentDecoderCatchesMethodWithNoRows(t *testing.T) {
 	}
 }
 
-// missingCoverageMethods returns, in componentMethods order, every
+// missingCoverageMethods returns, in method order, every
 // decoder method summary replayed zero rows for. Both
 // TestComponentTableReplaysAllRows (against the committed table) and
 // TestComponentDecoderCatchesMethodWithNoRows (against a fixture
 // missing coverage) call this one function, so the fixture proves the
 // real coverage check fires rather than a parallel reimplementation of
 // it.
-func missingCoverageMethods(summary ReplaySummary) []string {
+func missingCoverageMethods(summary replaySummary) []string {
 	var missing []string
-	for _, method := range componentMethods {
-		if summary.CountByMethod[method] == 0 {
+	for _, method := range slices.Sorted(maps.Keys(replayers)) {
+		if summary.countByMethod[method] == 0 {
 			missing = append(missing, method)
 		}
 	}
@@ -320,7 +322,7 @@ func TestArithmeticMutationRawFilterIncludesZeroWeightedKey(t *testing.T) {
 			raw += p
 		}
 		if raw != 0 {
-			mutantItems = append(mutantItems, keyDist{Key: key, Dist: raw})
+			mutantItems = append(mutantItems, keyDist{key: key, dist: raw})
 		}
 	}
 	if len(mutantItems) == len(wantItems) {
@@ -360,7 +362,7 @@ func TestArithmeticMutationWrongSortFailsBothSortedRows(t *testing.T) {
 		})
 		var mutantItems []keyDist
 		for _, item := range mutant {
-			mutantItems = append(mutantItems, keyDist{Key: item.Key, Dist: item.Distance})
+			mutantItems = append(mutantItems, keyDist{key: item.Key, dist: item.Distance})
 		}
 
 		if itemsEqual(mutantItems, wantItems) {
@@ -403,6 +405,6 @@ func TestArithmeticMutationUnguardedDivisionProducesNaN(t *testing.T) {
 // a wrong sort produces something other than the committed order.
 func itemsEqual(a, b []keyDist) bool {
 	return slices.EqualFunc(a, b, func(x, y keyDist) bool {
-		return x.Key == y.Key && x.Dist == y.Dist
+		return x.key == y.key && x.dist == y.dist
 	})
 }

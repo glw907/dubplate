@@ -22,6 +22,45 @@ import (
 // TestMain loads before any test runs.
 var testTransliterate func(rune) (string, bool)
 
+// Floors for the whole-corpus sweep. They are floors rather than exact
+// counts because the corpus keeps gaining cases: a shrink means a case,
+// a candidate or a comparison went missing, which is the failure worth
+// catching, while growth is the corpus doing its job.
+//
+// assignmentFloor is the candidate-bearing cases, and it is never
+// compared bare: an owner ruling can move a case into ties excluded,
+// which legally shrinks the population. The sweep is compared against
+// assignmentFloor - tiesExcluded.
+const (
+	caseFloor        = 216
+	candidateFloor   = 295
+	distanceFloor    = 295
+	assignmentFloor  = 215
+	verdictFloor     = 216
+	trackVectorFloor = 295
+)
+
+// defectFreeFloor is the number of adjudication rows carrying a
+// defect_free block, which is modeDefault's whole graded population.
+const defectFreeFloor = 4
+
+// probeCaseFloor is the number of probe cases across the hypotheses in
+// corpus/analysis/oracle_bugs.json not ruled oracle-correct.
+const probeCaseFloor = 14
+
+// probeCaseOracleCorrectRows is the number of those probe cases whose
+// own adjudication row reads oracle-correct, so they carry no corrected
+// verdict to grade and belong to neither the graded nor the ungraded
+// population. Naming it keeps the accounting assertion readable and
+// shows what goes stale the day the owner rules another row.
+const probeCaseOracleCorrectRows = 2
+
+// tiesExcludedCeiling is the number of ties.json rows dispositioned
+// excluded. It is a ceiling rather than a floor: excluding a case stops
+// grading it and disposition is owner-only, so growth is a hard
+// failure, never a pending row.
+const tiesExcludedCeiling = 0
+
 // TestCheckRequestSetFiresOnAWrongLookupPath proves both halves of the
 // request-set rule on a fixture whose one logged lookup carries a bogus
 // inc= value the client never builds: the client's real request is a
@@ -139,21 +178,21 @@ func TestPolicyForHonorsEveryDispositionRow(t *testing.T) {
 		name string
 		want casePolicy
 	}{
-		{"proximity clear", casePolicy{DistanceCompare: compareEpsilon, GradeAssignment: true, GradeAlbumDistance: true, GradeVerdict: true, ExpectNoCandidate: false, Compat: noCompat, Excluded: false, Pending: false, VerdictFrom: verdictFromRecord}},
-		{"proximity flagged", casePolicy{DistanceCompare: compareBitIdentical, GradeAssignment: true, GradeAlbumDistance: true, GradeVerdict: true, ExpectNoCandidate: false, Compat: noCompat, Excluded: false, Pending: false, VerdictFrom: verdictFromRecord}},
-		{"proximity skipped", casePolicy{DistanceCompare: compareEpsilon, GradeAssignment: false, GradeAlbumDistance: false, GradeVerdict: true, ExpectNoCandidate: true, Compat: noCompat, Excluded: false, Pending: false, VerdictFrom: verdictFromRecord}},
-		{"ties unique", casePolicy{DistanceCompare: compareEpsilon, GradeAssignment: true, GradeAlbumDistance: true, GradeVerdict: true, ExpectNoCandidate: false, Compat: noCompat, Excluded: false, Pending: false, VerdictFrom: verdictFromRecord}},
-		{"ties pinned", casePolicy{DistanceCompare: compareEpsilon, GradeAssignment: true, GradeAlbumDistance: true, GradeVerdict: true, ExpectNoCandidate: false, Compat: noCompat, Excluded: false, Pending: false, VerdictFrom: verdictFromRecord}},
-		{"ties excluded", casePolicy{DistanceCompare: compareEpsilon, GradeAssignment: false, GradeAlbumDistance: false, GradeVerdict: true, ExpectNoCandidate: false, Compat: noCompat, Excluded: true, Pending: false, VerdictFrom: verdictFromRecord}},
-		{"ties skipped", casePolicy{DistanceCompare: compareEpsilon, GradeAssignment: false, GradeAlbumDistance: false, GradeVerdict: true, ExpectNoCandidate: true, Compat: noCompat, Excluded: false, Pending: false, VerdictFrom: verdictFromRecord}},
-		{"oracle bug pending", casePolicy{DistanceCompare: compareEpsilon, GradeAssignment: true, GradeAlbumDistance: true, GradeVerdict: true, ExpectNoCandidate: false, Compat: fullCompat, Excluded: false, Pending: false, VerdictFrom: verdictFromRecord}},
-		{"oracle bug oracle wrong", casePolicy{DistanceCompare: compareEpsilon, GradeAssignment: true, GradeAlbumDistance: true, GradeVerdict: true, ExpectNoCandidate: false, Compat: noCompat, Excluded: false, Pending: false, VerdictFrom: verdictFromAdjudication}},
-		{"oracle bug no correct answer", casePolicy{DistanceCompare: compareEpsilon, GradeAssignment: true, GradeAlbumDistance: true, GradeVerdict: false, ExpectNoCandidate: false, Compat: fullCompat, Excluded: false, Pending: false, VerdictFrom: verdictFromRecord}},
-		{"oracle bug oracle correct", casePolicy{DistanceCompare: compareEpsilon, GradeAssignment: true, GradeAlbumDistance: true, GradeVerdict: true, ExpectNoCandidate: false, Compat: noCompat, Excluded: false, Pending: false, VerdictFrom: verdictFromRecord}},
-		{"adjudication no correct answer", casePolicy{DistanceCompare: compareEpsilon, GradeAssignment: true, GradeAlbumDistance: true, GradeVerdict: false, ExpectNoCandidate: false, Compat: noCompat, Excluded: false, Pending: false, VerdictFrom: verdictFromRecord}},
-		{"adjudication pending", casePolicy{DistanceCompare: compareEpsilon, GradeAssignment: true, GradeAlbumDistance: true, GradeVerdict: false, ExpectNoCandidate: false, Compat: noCompat, Excluded: false, Pending: true, VerdictFrom: verdictFromRecord}},
-		{"case row oracle wrong under a pending hypothesis", casePolicy{DistanceCompare: compareEpsilon, GradeAssignment: true, GradeAlbumDistance: true, GradeVerdict: true, ExpectNoCandidate: false, Compat: fullCompat, Excluded: false, Pending: false, VerdictFrom: verdictFromRecord}},
-		{"probe row oracle correct under an oracle wrong hypothesis", casePolicy{DistanceCompare: compareEpsilon, GradeAssignment: true, GradeAlbumDistance: true, GradeVerdict: true, ExpectNoCandidate: false, Compat: noCompat, Excluded: false, Pending: false, VerdictFrom: verdictFromRecord}},
+		{"proximity clear", casePolicy{compare: compareEpsilon, gradesAssignment: true, gradesDistance: true, gradesVerdict: true, expectNoCandidate: false, compat: noCompat, excluded: false, pending: false, verdictFrom: verdictFromRecord}},
+		{"proximity flagged", casePolicy{compare: compareBitIdentical, gradesAssignment: true, gradesDistance: true, gradesVerdict: true, expectNoCandidate: false, compat: noCompat, excluded: false, pending: false, verdictFrom: verdictFromRecord}},
+		{"proximity skipped", casePolicy{compare: compareEpsilon, gradesAssignment: false, gradesDistance: false, gradesVerdict: true, expectNoCandidate: true, compat: noCompat, excluded: false, pending: false, verdictFrom: verdictFromRecord}},
+		{"ties unique", casePolicy{compare: compareEpsilon, gradesAssignment: true, gradesDistance: true, gradesVerdict: true, expectNoCandidate: false, compat: noCompat, excluded: false, pending: false, verdictFrom: verdictFromRecord}},
+		{"ties pinned", casePolicy{compare: compareEpsilon, gradesAssignment: true, gradesDistance: true, gradesVerdict: true, expectNoCandidate: false, compat: noCompat, excluded: false, pending: false, verdictFrom: verdictFromRecord}},
+		{"ties excluded", casePolicy{compare: compareEpsilon, gradesAssignment: false, gradesDistance: false, gradesVerdict: true, expectNoCandidate: false, compat: noCompat, excluded: true, pending: false, verdictFrom: verdictFromRecord}},
+		{"ties skipped", casePolicy{compare: compareEpsilon, gradesAssignment: false, gradesDistance: false, gradesVerdict: true, expectNoCandidate: true, compat: noCompat, excluded: false, pending: false, verdictFrom: verdictFromRecord}},
+		{"oracle bug pending", casePolicy{compare: compareEpsilon, gradesAssignment: true, gradesDistance: true, gradesVerdict: true, expectNoCandidate: false, compat: fullCompat, excluded: false, pending: false, verdictFrom: verdictFromRecord}},
+		{"oracle bug oracle wrong", casePolicy{compare: compareEpsilon, gradesAssignment: true, gradesDistance: true, gradesVerdict: true, expectNoCandidate: false, compat: noCompat, excluded: false, pending: false, verdictFrom: verdictFromAdjudication}},
+		{"oracle bug no correct answer", casePolicy{compare: compareEpsilon, gradesAssignment: true, gradesDistance: true, gradesVerdict: false, expectNoCandidate: false, compat: fullCompat, excluded: false, pending: false, verdictFrom: verdictFromRecord}},
+		{"oracle bug oracle correct", casePolicy{compare: compareEpsilon, gradesAssignment: true, gradesDistance: true, gradesVerdict: true, expectNoCandidate: false, compat: noCompat, excluded: false, pending: false, verdictFrom: verdictFromRecord}},
+		{"adjudication no correct answer", casePolicy{compare: compareEpsilon, gradesAssignment: true, gradesDistance: true, gradesVerdict: false, expectNoCandidate: false, compat: noCompat, excluded: false, pending: false, verdictFrom: verdictFromRecord}},
+		{"adjudication pending", casePolicy{compare: compareEpsilon, gradesAssignment: true, gradesDistance: true, gradesVerdict: false, expectNoCandidate: false, compat: noCompat, excluded: false, pending: true, verdictFrom: verdictFromRecord}},
+		{"case row oracle wrong under a pending hypothesis", casePolicy{compare: compareEpsilon, gradesAssignment: true, gradesDistance: true, gradesVerdict: true, expectNoCandidate: false, compat: fullCompat, excluded: false, pending: false, verdictFrom: verdictFromRecord}},
+		{"probe row oracle correct under an oracle wrong hypothesis", casePolicy{compare: compareEpsilon, gradesAssignment: true, gradesDistance: true, gradesVerdict: true, expectNoCandidate: false, compat: noCompat, excluded: false, pending: false, verdictFrom: verdictFromRecord}},
 	}
 	if len(tests) != 15 {
 		t.Fatalf("the table carries %d rows; it must carry one per spec disposition row (12), the adjudications-pending path, and both precedence shapes", len(tests))
@@ -161,9 +200,9 @@ func TestPolicyForHonorsEveryDispositionRow(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ties, prox, adj, bugs, caseID := loadPolicyFixture(t, tt.name)
-			got := policyFor(caseID, ties, prox, adj, bugs)
+			got := newLedgers(ties, prox, adj, bugs).policy(caseID)
 			if got != tt.want {
-				t.Errorf("policyFor(%s) = %+v, want %+v", caseID, got, tt.want)
+				t.Errorf("policy(%s) = %+v, want %+v", caseID, got, tt.want)
 			}
 		})
 	}
@@ -172,9 +211,9 @@ func TestPolicyForHonorsEveryDispositionRow(t *testing.T) {
 // gradeFixtureCase loads a single hand-authored case directory under
 // testdata/case/verdict/name (case.json, its responses/, and any of
 // the four analysis ledgers a row has something to say about) and
-// grades it exactly as GradeCases' own ModeCompat sweep would grade
+// grades it exactly as gradeCases' own modeCompat sweep would grade
 // one case, without needing a whole fixture corpus tree.
-func gradeFixtureCase(t *testing.T, name string) (CaseGradeSummary, error) {
+func gradeFixtureCase(t *testing.T, name string) (caseSummary, error) {
 	t.Helper()
 	dir := filepath.Join("testdata", "case", "verdict", strings.ReplaceAll(name, " ", "-"))
 
@@ -186,61 +225,58 @@ func gradeFixtureCase(t *testing.T, name string) (CaseGradeSummary, error) {
 	loadIfPresent(t, dir, "proximity.json", prox)
 	loadIfPresent(t, dir, "adjudications.json", adj)
 	loadIfPresent(t, dir, "oracle_bugs.json", bugs)
-	led := ledgers{ties: ties, prox: prox, adj: adj, bugs: bugs}
+	led := newLedgers(ties, prox, adj, bugs)
 
 	res, err := gradeCase(context.Background(), dir, led, testTransliterate)
 	if err != nil {
-		return CaseGradeSummary{}, err
+		return caseSummary{}, err
 	}
 
-	var summary CaseGradeSummary
-	summary.Verdicts = res.verdicts
-	if res.pending {
-		summary.Pending = append(summary.Pending, res.caseID)
-	}
+	summary := caseSummary{mode: modeCompat}
+	summary.add(res)
 	return summary, nil
 }
 
-// compatSummary runs the ModeCompat sweep once for the whole package,
+// compatSummary runs the modeCompat sweep once for the whole package,
 // because more than one test reads it and the sweep starts a stub and
 // replays a flow per case.
-var compatSummary = sync.OnceValues(func() (CaseGradeSummary, error) {
-	return GradeCases(repo, ModeCompat, testTransliterate)
+var compatSummary = sync.OnceValues(func() (caseSummary, error) {
+	return gradeCases(context.Background(), repo, modeCompat, testTransliterate)
 })
 
 func TestWholeCorpusGradesCleanlyInCompatMode(t *testing.T) {
 	summary, err := compatSummary()
 	if err != nil {
-		t.Fatalf("GradeCases: %v", err)
+		t.Fatalf("gradeCases: %v", err)
 	}
 	// The assignment floor is the only one that moves, and only when an
 	// owner ruling excludes a case. Subtracting those keeps the gate
 	// green on that path and still fires on a shrink from any other cause.
-	assignmentFloor := AssignmentFloor - summary.TiesExcluded
+	assignmentsFloor := assignmentFloor - summary.tiesExcluded
 	for _, f := range []struct {
 		name  string
 		got   int
 		floor int
 	}{
-		{"cases", summary.Cases, CaseFloor},
-		{"candidates", summary.Candidates, CandidateFloor},
-		{"distances", summary.Distances, DistanceFloor},
-		{"track vectors", summary.TrackVectors, TrackVectorFloor},
-		{"assignments", summary.Assignments, assignmentFloor},
+		{"cases", summary.cases, caseFloor},
+		{"candidates", summary.candidates, candidateFloor},
+		{"distances", summary.distances, distanceFloor},
+		{"track vectors", summary.trackVectors, trackVectorFloor},
+		{"assignments", summary.assignments, assignmentsFloor},
 	} {
 		if f.got < f.floor {
 			t.Errorf("compared %d %s, floor is %d (assignments: %d candidate-bearing cases less %d excluded): a comparison went missing",
-				f.got, f.name, f.floor, AssignmentFloor, summary.TiesExcluded)
+				f.got, f.name, f.floor, assignmentFloor, summary.tiesExcluded)
 		}
 	}
-	if summary.TiesExcluded > TiesExcludedCeiling {
-		t.Errorf("ties.json carries %d excluded rows, ceiling is %d; excluding a case stops grading it and disposition is owner-only (spec :292)", summary.TiesExcluded, TiesExcludedCeiling)
+	if summary.tiesExcluded > tiesExcludedCeiling {
+		t.Errorf("ties.json carries %d excluded rows, ceiling is %d; excluding a case stops grading it and disposition is owner-only (spec :292)", summary.tiesExcluded, tiesExcludedCeiling)
 	}
-	for _, nm := range summary.NearMisses {
-		t.Logf("near miss: %s %s want %.17g got %.17g", nm.CaseID, nm.Field, nm.Want, nm.Got)
+	for _, nm := range summary.nearMisses {
+		t.Logf("near miss: %s %s want %.17g got %.17g", nm.id, nm.field, nm.want, nm.got)
 	}
 	t.Logf("compared %d cases, %d candidates, %d album distances, %d track vectors, %d assignments",
-		summary.Cases, summary.Candidates, summary.Distances, summary.TrackVectors, summary.Assignments)
+		summary.cases, summary.candidates, summary.distances, summary.trackVectors, summary.assignments)
 }
 
 // TestNoCommittedCaseHasTwoExtraItemsSharingASortKey guards beets'
@@ -279,30 +315,30 @@ func TestNoCommittedCaseHasTwoExtraItemsSharingASortKey(t *testing.T) {
 	t.Logf("checked the extra-items sort key over %d cases carrying two or more extras", checked)
 }
 
-// defaultSummary runs the ModeDefault sweep once for the whole package,
+// defaultSummary runs the modeDefault sweep once for the whole package,
 // the same one-run-shared-by-many-tests shape as compatSummary: it
 // re-scores every case's committed candidate set, which is cheap
 // (fold B2), but there is no reason to pay for it twice.
-var defaultSummary = sync.OnceValues(func() (CaseGradeSummary, error) {
-	return GradeCases(repo, ModeDefault, testTransliterate)
+var defaultSummary = sync.OnceValues(func() (caseSummary, error) {
+	return gradeCases(context.Background(), repo, modeDefault, testTransliterate)
 })
 
 func TestWholeCorpusGradesVerdictsInCompatMode(t *testing.T) {
 	// compatSummary is a package-level sync.OnceValues over
-	// GradeCases(repoRoot, ModeCompat), so Task 7's sweep test and this
+	// gradeCases(repoRoot, modeCompat), so Task 7's sweep test and this
 	// one share ONE run rather than paying for the corpus twice in the
 	// same package (fold m8). Task 7's test switches to it in the same
-	// change. ModeDefault stays its own run and is cheap, because it
+	// change. modeDefault stays its own run and is cheap, because it
 	// re-scores committed candidates and issues no requests (fold B2).
 	summary, err := compatSummary()
 	if err != nil {
-		t.Fatalf("GradeCases: %v", err)
+		t.Fatalf("gradeCases: %v", err)
 	}
-	if summary.Verdicts < VerdictFloor-len(summary.Pending)-len(summary.Ungraded) {
+	if summary.verdicts < verdictFloor-len(summary.pending)-len(summary.ungraded) {
 		t.Errorf("graded %d verdicts, want at least %d (floor %d less %d pending and %d ungraded)",
-			summary.Verdicts, VerdictFloor-len(summary.Pending)-len(summary.Ungraded), VerdictFloor, len(summary.Pending), len(summary.Ungraded))
+			summary.verdicts, verdictFloor-len(summary.pending)-len(summary.ungraded), verdictFloor, len(summary.pending), len(summary.ungraded))
 	}
-	for _, id := range summary.Pending {
+	for _, id := range summary.pending {
 		t.Logf("pending divergence, verdict ungraded, launch gate refuses: %s", id)
 	}
 }
@@ -310,21 +346,21 @@ func TestWholeCorpusGradesVerdictsInCompatMode(t *testing.T) {
 func TestWholeCorpusGradesTheCorrectedVerdictsInDefaultMode(t *testing.T) {
 	summary, err := defaultSummary()
 	if err != nil {
-		t.Fatalf("GradeCases: %v", err)
+		t.Fatalf("gradeCases: %v", err)
 	}
-	if summary.Verdicts != DefectFreeFloor {
-		t.Errorf("default mode graded %d verdicts, want exactly the %d defect_free rows: no other case has a corrected expectation", summary.Verdicts, DefectFreeFloor)
+	if summary.verdicts != defectFreeFloor {
+		t.Errorf("default mode graded %d verdicts, want exactly the %d defect_free rows: no other case has a corrected expectation", summary.verdicts, defectFreeFloor)
 	}
-	want := ProbeCaseFloor - ProbeCaseOracleCorrectRows
-	if got := len(summary.Ungraded) + summary.Verdicts; got < want {
+	want := probeCaseFloor - probeCaseOracleCorrectRows
+	if got := len(summary.ungraded) + summary.verdicts; got < want {
 		t.Errorf("graded plus ungraded probe cases = %d, want at least %d (%d probe cases less the %d whose own row reads oracle-correct); a probe case fell out of both populations",
-			got, want, ProbeCaseFloor, ProbeCaseOracleCorrectRows)
+			got, want, probeCaseFloor, probeCaseOracleCorrectRows)
 	}
-	t.Logf("default mode moved %d non-probe verdicts: %v", len(summary.VerdictMoves), summary.VerdictMoves)
+	t.Logf("default mode moved %d non-probe verdicts: %v", len(summary.verdictMoves), summary.verdictMoves)
 }
 
-func TestCheckCorrectedCompatMatchesTheLedger(t *testing.T) {
-	if err := CheckCorrectedCompatMatchesTheLedger(repo); err != nil {
+func TestCheckCompatLedger(t *testing.T) {
+	if err := checkCompatLedger(repo); err != nil {
 		t.Errorf("matcher.CorrectedCompat no longer agrees with corpus/analysis/oracle_bugs.json: %v", err)
 	}
 }
@@ -340,11 +376,11 @@ func TestPendingDivergenceLeavesTheGateGreenAndTheVerdictUngraded(t *testing.T) 
 	if err != nil {
 		t.Fatalf("grade: %v", err)
 	}
-	if !slices.Contains(summary.Pending, "fixture-pending") {
-		t.Errorf("Pending = %v, want the case id", summary.Pending)
+	if !slices.Contains(summary.pending, "fixture-pending") {
+		t.Errorf("Pending = %v, want the case id", summary.pending)
 	}
-	if summary.Verdicts != 0 {
-		t.Errorf("graded %d verdicts, want 0: a pending row leaves the verdict ungraded", summary.Verdicts)
+	if summary.verdicts != 0 {
+		t.Errorf("graded %d verdicts, want 0: a pending row leaves the verdict ungraded", summary.verdicts)
 	}
 }
 

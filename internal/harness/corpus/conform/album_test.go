@@ -14,15 +14,6 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 )
 
-// browseMaxTracks is BROWSE_MAXTRACKS (beetsplug/musicbrainz.py:67),
-// the track count beyond which album_for_id switches from a direct
-// release fetch to the paged browse endpoint (:609-613). Issuing that
-// alternate request is the client's work; this guard exists so a corpus
-// case crossing the line is noticed the moment it lands, since nothing
-// else in the pipeline would otherwise notice a lookup silently taking
-// the untested path.
-const browseMaxTracks = 500
-
 // nullPolicy says what a JSON null in the ledger means for one field.
 // It exists because beets' own consumers do not treat them alike: three
 // add_string call sites on the whole distance path are unguarded by a
@@ -33,7 +24,8 @@ type nullPolicy int
 
 const (
 	// nullStrict: a null here is a gate failure. These are the three
-	// unguarded add_string sites (autotag/distance.py:451, :448, :402),
+	// unguarded add_string sites on beets' distance path (artist, album
+	// and track title),
 	// the only shapes in which a real divergence could arrive. The
 	// MusicBrainz translation cannot produce one today, and this is
 	// the check that would catch a source that could.
@@ -58,7 +50,7 @@ func checkNullable[T comparable](caseID, mbid, field string, want *T, got T, pol
 	if want == nil {
 		switch policy {
 		case nullStrict:
-			return fmt.Errorf("case %s: release %s: %s: ledger carries null, which nullStrict forbids", caseID, mbid, field)
+			return fmt.Errorf("case %s: release %s: %s: ledger carries null, which this field forbids, since beets scores it unguarded", caseID, mbid, field)
 		case nullNeverExpected:
 			return fmt.Errorf("case %s: release %s: %s: ledger carries null, which the derivation should never produce", caseID, mbid, field)
 		case nullEqualsZero:
@@ -75,12 +67,12 @@ func checkNullable[T comparable](caseID, mbid, field string, want *T, got T, pol
 	return nil
 }
 
-// CheckTranslatedAlbum compares one ledger row's recorded AlbumInfo
+// checkTranslatedAlbum compares one ledger row's recorded AlbumInfo
 // against the AlbumInfo the Go translation built, field by field, and
 // reports every disagreement rather than the first. caseID and mbid
 // name the row in every message so a failure identifies the release
 // without a second lookup.
-func CheckTranslatedAlbum(caseID, mbid string, want analysis.BeetsAlbumInfo, got *matcher.AlbumInfo) error {
+func checkTranslatedAlbum(caseID, mbid string, want analysis.BeetsAlbumInfo, got *matcher.AlbumInfo) error {
 	var errs []error
 	add := func(err error) {
 		if err != nil {
@@ -135,124 +127,6 @@ func checkTranslatedTrack(caseID, mbid string, i int, want analysis.BeetsTrackIn
 	add(checkNullable(caseID, mbid, prefix+"track_id", want.TrackID, got.TrackID, nullNeverExpected))
 	add(checkNullable(caseID, mbid, prefix+"data_source", want.DataSource, got.DataSource, nullNeverExpected))
 
-	return errors.Join(errs...)
-}
-
-// mergeProfile applies profile's overlay atop base, in Tunables'
-// defaults-then-profile order, the same rule tier 1 follows. It is a
-// profile-name-to-overlay table, never a YAML parse: go.mod carries no
-// YAML dependency and none may be added. An unrecognized profile name is
-// the failure.
-//
-// stock overlays nothing: corpus/profiles/stock.yaml sets only the
-// plugin line. estate and locale both set the three import: keys their
-// files carry, and locale adds Languages and IgnoredAliasTypes.
-// none_rec_action is the one of the three whose value differs from
-// beets' shipped default (config_default.yaml:34 is "ask", both
-// profiles say "skip"), so a merge that stopped at the two locale keys
-// left a value the profile sets reading beets' own. It is unreachable
-// under the conformance sweep's quiet overlay, which is
-// why translate_test.go asserts each merged value against the profile
-// file directly rather than through a sweep.
-func mergeProfile(base matcher.Tunables, profile string) (matcher.Tunables, error) {
-	switch profile {
-	case "stock":
-		return base, nil
-	case "estate":
-		return withImportKeys(base), nil
-	case "locale":
-		base = withImportKeys(base)
-		base.Languages = []string{"ja"}
-		base.IgnoredAliasTypes = []string{}
-		return base, nil
-	default:
-		return matcher.Tunables{}, fmt.Errorf("profile %q is not a recognized profile name (stock, estate, locale)", profile)
-	}
-}
-
-// withImportKeys applies the three import: keys estate.yaml and
-// locale.yaml both set (:17-19 of each).
-func withImportKeys(t matcher.Tunables) matcher.Tunables {
-	t.QuietFallback = matcher.ActionSkip
-	t.NoneRecAction = matcher.ActionSkip
-	t.Timid = false
-	return t
-}
-
-// profileKeyAllowlist names every top-level and import: key the three
-// committed profiles (corpus/profiles/*.yaml) use today, each with
-// either its Tunables field or the reason it has none. Dropping the unknown-key rule with the YAML
-// parse would let a future match: key land in a profile without ever
-// reaching the translation, which is the silent-stop the rule existed
-// to catch.
-var profileKeyAllowlist = map[string]string{
-	"plugins":                    "no Tunables home: the metadata-source list, not a value the translation reads",
-	"directory":                  "no Tunables home: a box path substituted at derivation time, not corpus data",
-	"library":                    "no Tunables home: a box path substituted at derivation time, not corpus data",
-	"original_date":              "no Tunables home by design (M2): read only in AlbumInfo.item_data, never on the distance path",
-	"per_disc_numbering":         "no Tunables home by design (M2): read only in TrackInfo.raw_data, never on the distance path",
-	"import.quiet_fallback":      "matcher.Tunables.QuietFallback",
-	"import.none_rec_action":     "matcher.Tunables.NoneRecAction",
-	"import.timid":               "matcher.Tunables.Timid",
-	"import.languages":           "matcher.Tunables.Languages",
-	"import.ignored_alias_types": "matcher.Tunables.IgnoredAliasTypes",
-}
-
-// checkProfileKeys scans contents (one profile's raw YAML text) line by
-// line, in countMetadataSources' shape (internal/harness/corpus/oracle/oracle.go:235-249),
-// and fails naming any top-level or import: key profileKeyAllowlist
-// does not carry. It never parses YAML; it only recognizes a key line
-// by its leading indentation and a colon, which is all the allowlist
-// needs to catch a future key landing in a profile unnoticed.
-func checkProfileKeys(name, contents string) error {
-	var errs []error
-	inImport := false
-	for line := range strings.SplitSeq(contents, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "-") {
-			continue
-		}
-		indent := len(line) - len(strings.TrimLeft(line, " "))
-		key, _, ok := strings.Cut(trimmed, ":")
-		if !ok {
-			continue
-		}
-		if indent == 0 {
-			inImport = trimmed == "import:"
-			if inImport {
-				continue
-			}
-			if _, allowed := profileKeyAllowlist[key]; !allowed {
-				errs = append(errs, fmt.Errorf("profile %s: top-level key %q is not in the allowlist", name, key))
-			}
-			continue
-		}
-		if inImport {
-			full := "import." + key
-			if _, allowed := profileKeyAllowlist[full]; !allowed {
-				errs = append(errs, fmt.Errorf("profile %s: import key %q is not in the allowlist", name, full))
-			}
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// checkProfileKeyDrift reads every profile in profiles from
-// corpus/profiles under root and runs checkProfileKeys against its
-// committed text.
-func checkProfileKeyDrift(root string, profiles []string) error {
-	var errs []error
-	for _, name := range profiles {
-		path := filepath.Join(root, "corpus", "profiles", name+".yaml")
-		data, err := os.ReadFile(path)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("profile %s: %w", name, err))
-			continue
-		}
-		if err := checkProfileKeys(name, string(data)); err != nil {
-			errs = append(errs, err)
-		}
-	}
 	return errors.Join(errs...)
 }
 
@@ -329,7 +203,7 @@ func gradeLedger(root string, l *analysis.AlbumInfoLedger) (compared int, err er
 			continue
 		}
 
-		if err := CheckTranslatedAlbum(row.CaseID, row.ReleaseMBID, row.Album, got); err != nil {
+		if err := checkTranslatedAlbum(row.CaseID, row.ReleaseMBID, row.Album, got); err != nil {
 			errs = append(errs, err)
 		}
 		compared++
@@ -354,65 +228,9 @@ func gradeLedger(root string, l *analysis.AlbumInfoLedger) (compared int, err er
 			continue
 		}
 		merged := musicbrainz.MergePseudoRelease(got, actualInfo)
-		if err := CheckTranslatedAlbum(row.CaseID, row.ReleaseMBID+" (merged)", *row.Merged, merged); err != nil {
+		if err := checkTranslatedAlbum(row.CaseID, row.ReleaseMBID+" (merged)", *row.Merged, merged); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return compared, errors.Join(errs...)
-}
-
-// checkNoReleaseReachesBrowseThreshold reads every committed corpus
-// case's release-lookup responses under root, sums len(medium.tracks)
-// across a release's own media, and fails naming the case, the
-// release, and the count when any release reaches threshold. This is
-// the one check in the pass that reads outside the fifty ledger rows,
-// because a corpus case crossing BROWSE_MAXTRACKS is exactly the event
-// nobody would otherwise notice.
-func checkNoReleaseReachesBrowseThreshold(root string, threshold int) error {
-	casesRoot := filepath.Join(root, "corpus", "cases")
-	entries, err := os.ReadDir(casesRoot)
-	if err != nil {
-		return fmt.Errorf("read corpus/cases: %w", err)
-	}
-
-	var errs []error
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		dir := filepath.Join(casesRoot, e.Name())
-		c, err := cassette.LoadCase(dir)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("case %s: %w", e.Name(), err))
-			continue
-		}
-		for _, req := range c.Requests {
-			if !strings.HasPrefix(req.PathQuery, cassette.ReleaseLookupPrefix) {
-				continue
-			}
-			data, err := os.ReadFile(filepath.Join(dir, req.Response))
-			if err != nil {
-				errs = append(errs, fmt.Errorf("case %s: read response %s: %w", e.Name(), req.Response, err))
-				continue
-			}
-			var rel struct {
-				ID    string `json:"id"`
-				Media []struct {
-					Tracks []json.RawMessage `json:"tracks"`
-				} `json:"media"`
-			}
-			if err := json.Unmarshal(data, &rel); err != nil {
-				errs = append(errs, fmt.Errorf("case %s: decode response %s: %w", e.Name(), req.Response, err))
-				continue
-			}
-			count := 0
-			for _, m := range rel.Media {
-				count += len(m.Tracks)
-			}
-			if count >= threshold {
-				errs = append(errs, fmt.Errorf("case %s: release %s: %d tracks reaches BROWSE_MAXTRACKS threshold %d", e.Name(), rel.ID, count, threshold))
-			}
-		}
-	}
-	return errors.Join(errs...)
 }

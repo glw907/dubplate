@@ -143,7 +143,7 @@ func wantCleanAlbum() (analysis.BeetsAlbumInfo, *matcher.AlbumInfo) {
 // only be attributed to the perturbation.
 func TestCheckTranslatedAlbumAgreesOnACleanPair(t *testing.T) {
 	want, got := wantCleanAlbum()
-	if err := CheckTranslatedAlbum("clean-match", "1a8c4ac3", want, got); err != nil {
+	if err := checkTranslatedAlbum("clean-match", "1a8c4ac3", want, got); err != nil {
 		t.Fatalf("expected no disagreement on a clean pair: %v", err)
 	}
 }
@@ -155,7 +155,7 @@ func TestCheckTranslatedAlbumStrictNullFires(t *testing.T) {
 	want, got := wantCleanAlbum()
 	want.Album = nil
 
-	err := CheckTranslatedAlbum("clean-match", "1a8c4ac3", want, got)
+	err := checkTranslatedAlbum("clean-match", "1a8c4ac3", want, got)
 	if err == nil {
 		t.Fatal("expected a null album.album to fire the strict policy")
 	}
@@ -173,7 +173,7 @@ func TestCheckTranslatedAlbumLenientNullDoesNotFire(t *testing.T) {
 	want.Media = nil
 	got.Media = ""
 
-	if err := CheckTranslatedAlbum("clean-match", "1a8c4ac3", want, got); err != nil {
+	if err := checkTranslatedAlbum("clean-match", "1a8c4ac3", want, got); err != nil {
 		t.Errorf("expected a null album.media against a Go \"\" not to fire: %v", err)
 	}
 }
@@ -184,7 +184,7 @@ func TestCheckTranslatedAlbumNeverExpectedNullFires(t *testing.T) {
 	want, got := wantCleanAlbum()
 	want.VA = nil
 
-	err := CheckTranslatedAlbum("clean-match", "1a8c4ac3", want, got)
+	err := checkTranslatedAlbum("clean-match", "1a8c4ac3", want, got)
 	if err == nil {
 		t.Fatal("expected a null album.va to fire the never-expected policy")
 	}
@@ -200,7 +200,7 @@ func TestCheckTranslatedAlbumCatchesPerturbedLabel(t *testing.T) {
 	want, got := wantCleanAlbum()
 	got.Label = "Warner Bros" // one character short of "Warner Bros."
 
-	err := CheckTranslatedAlbum("clean-match", "1a8c4ac3", want, got)
+	err := checkTranslatedAlbum("clean-match", "1a8c4ac3", want, got)
 	if err == nil {
 		t.Fatal("expected a perturbed label to fire")
 	}
@@ -228,7 +228,7 @@ func TestCheckTranslatedAlbumCatchesShortTrackList(t *testing.T) {
 	})
 	// got.Tracks stays at length 1; want now carries 2.
 
-	err := CheckTranslatedAlbum("clean-match", "1a8c4ac3", want, got)
+	err := checkTranslatedAlbum("clean-match", "1a8c4ac3", want, got)
 	if err == nil {
 		t.Fatal("expected a short track list to fire")
 	}

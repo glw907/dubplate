@@ -2,7 +2,6 @@ package conform
 
 import (
 	"maps"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,16 +18,9 @@ import (
 // importing anything).
 func corpusCaseDirs(t *testing.T, root string) []string {
 	t.Helper()
-	casesRoot := filepath.Join(root, "corpus", "cases")
-	entries, err := os.ReadDir(casesRoot)
+	dirs, err := caseDirs(root)
 	if err != nil {
-		t.Fatalf("read corpus/cases: %v", err)
-	}
-	var dirs []string
-	for _, e := range entries {
-		if e.IsDir() {
-			dirs = append(dirs, filepath.Join(casesRoot, e.Name()))
-		}
+		t.Fatal(err)
 	}
 	if len(dirs) == 0 {
 		t.Fatal("corpus/cases has no case directories; the smoke corpus is missing")
@@ -63,10 +55,10 @@ func TestCommittedCasesEchoTunablesDefaults(t *testing.T) {
 		if err != nil {
 			t.Fatalf("case %s: %v", c.ID, err)
 		}
-		if err := CheckCaseWeights(c.ID, want.DistanceWeights, c.Expected.Weights); err != nil {
+		if err := checkCaseWeights(c.ID, want.DistanceWeights, c.Expected.Weights); err != nil {
 			t.Error(err)
 		}
-		if err := CheckCaseThresholds(c.ID, want, c.Expected.Thresholds); err != nil {
+		if err := checkCaseThresholds(c.ID, want, c.Expected.Thresholds); err != nil {
 			t.Error(err)
 		}
 	}
@@ -85,7 +77,7 @@ func TestDefaultsCrossCheckCatchesPerturbedWeight(t *testing.T) {
 	mutant := maps.Clone(want)
 	mutant["missing_tracks"] = 0.09
 
-	err := CheckCaseWeights("fixture/perturbed-weight", want, mutant)
+	err := checkCaseWeights("fixture/perturbed-weight", want, mutant)
 	if err == nil {
 		t.Fatal("expected the weights cross-check to fire on a perturbed default")
 	}
@@ -109,7 +101,7 @@ func TestDefaultsCrossCheckCatchesPerturbedThreshold(t *testing.T) {
 		MaxRec:          map[string]string{"missing_tracks": "medium", "unmatched_tracks": "medium"},
 	}
 
-	err := CheckCaseThresholds("fixture/perturbed-threshold", want, got)
+	err := checkCaseThresholds("fixture/perturbed-threshold", want, got)
 	if err == nil {
 		t.Fatal("expected the thresholds cross-check to fire on a perturbed default")
 	}
@@ -128,7 +120,7 @@ func TestUnidecodeCheckAgreesWithCommittedManifest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load corpus/manifest.json: %v", err)
 	}
-	if err := CheckUnidecodeVersion(*manifest); err != nil {
+	if err := checkUnidecodeVersion(*manifest); err != nil {
 		t.Error(err)
 	}
 }
@@ -136,7 +128,7 @@ func TestUnidecodeCheckAgreesWithCommittedManifest(t *testing.T) {
 // TestUnidecodeCheckCatchesStampMismatch proves the pin check fires
 // and names both versions, against a hand-authored stale stamp.
 func TestUnidecodeCheckCatchesStampMismatch(t *testing.T) {
-	err := CheckUnidecodeVersion(cassette.Manifest{Unidecode: "1.3.9"})
+	err := checkUnidecodeVersion(cassette.Manifest{Unidecode: "1.3.9"})
 	if err == nil {
 		t.Fatal("expected the unidecode pin check to fire on a mismatched stamp")
 	}
@@ -193,8 +185,8 @@ func TestDefaultGradingRefusesAWrongPatternTable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadLedgers: %v", err)
 	}
-	if policy := policyFor(id, led.ties, led.prox, led.adj, led.bugs); policy.VerdictFrom != verdictFromAdjudication {
-		t.Fatalf("policy for %s reads its verdict from %v, want the adjudication row", id, policy.VerdictFrom)
+	if policy := led.policy(id); policy.verdictFrom != verdictFromAdjudication {
+		t.Fatalf("policy for %s reads its verdict from %v, want the adjudication row", id, policy.verdictFrom)
 	}
 	var row *analysis.DefectFree
 	for i := range led.adj.Entries {

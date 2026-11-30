@@ -177,6 +177,7 @@ func TestDefaultGradingLeavesAPendingCaseUngraded(t *testing.T) {
 		Subject:     analysis.AdjudicationSubject{CaseID: defaultBranchCase},
 		Disposition: analysis.DispositionPending,
 	})
+	led = newLedgers(led.ties, led.prox, led.adj, led.bugs)
 	res, err := gradeCaseDefault(t.Context(), copyCorpusCase(t, defaultBranchCase, nil), led, testTransliterate)
 	if err != nil {
 		t.Fatalf("gradeCaseDefault = %v, want nil", err)
