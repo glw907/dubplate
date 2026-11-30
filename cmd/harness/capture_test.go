@@ -402,6 +402,28 @@ func TestRunCaptureMissesNoOpWithoutMissFile(t *testing.T) {
 	}
 }
 
+func TestRunCaptureMissesRemovesItsResponsesWhenALaterFetchFails(t *testing.T) {
+	dir := t.TempDir()
+	seedValidCase(t, dir)
+	writeMissFileFixture(t, dir, []cassette.Miss{
+		{Method: http.MethodGet, PathQuery: "/ws/2/release/first?fmt=json"},
+		{Method: http.MethodGet, PathQuery: "/ws/2/release/second?fmt=json"},
+	})
+
+	f := &fakeFetch{responses: map[string][]byte{"/ws/2/release/first?fmt=json": []byte(`{"id":"first"}`)}}
+	withFetch(t, f)
+
+	if _, err := runCaptureMisses(context.Background(), "geoff@example.org", dir); err == nil {
+		t.Fatal("runCaptureMisses with a failing second fetch: got nil error, want one")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "responses", "002.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("responses/002.json after a failed capture: stat err = %v, want it removed", err)
+	}
+	if _, err := cassette.LoadCase(dir); err != nil {
+		t.Fatalf("reload case after a failed capture, which a retry needs: %v", err)
+	}
+}
+
 func TestRunCaptureMissesLeavesCaseUnchangedOnFetchError(t *testing.T) {
 	dir := t.TempDir()
 	seedValidCase(t, dir)

@@ -168,9 +168,16 @@ func runCaptureMisses(ctx context.Context, contact, caseDir string) (int, error)
 	}
 
 	c := capturer{dir: caseDir, userAgent: userAgent(contact), next: next}
+	logged := len(kase.Requests)
 	for _, miss := range misses {
 		req, _, err := c.fetch(ctx, miss.Method, miss.PathQuery)
 		if err != nil {
+			// LoadCase refuses a response file no request names, so the
+			// bodies this run wrote go too, or a retry could not load the
+			// case.
+			for _, r := range kase.Requests[logged:] {
+				_ = os.Remove(filepath.Join(caseDir, r.Response))
+			}
 			return 0, fmt.Errorf("fetch miss %s %s: %w", miss.Method, miss.PathQuery, err)
 		}
 		kase.Requests = append(kase.Requests, req)
