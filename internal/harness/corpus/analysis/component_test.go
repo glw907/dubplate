@@ -7,12 +7,29 @@ import (
 	"testing"
 )
 
+// fullTableMethods pins the method set by hand rather than reading
+// componentMethods, so a method dropped from or added to that list
+// fails the complete-table case instead of moving with it.
+var fullTableMethods = []string{
+	"add",
+	"add_data_source",
+	"add_equality",
+	"add_expr",
+	"add_number",
+	"add_priority",
+	"add_ratio",
+	"add_string",
+	"generic_penalty_keys",
+	"string_dist",
+	"track_distance",
+}
+
 // fullTable builds a table that satisfies every check, so each subtest
 // below can break exactly one thing and attribute the failure to it.
 func fullTable() *ComponentTable {
-	t := &ComponentTable{Beets: "2.14.1", ShimVersion: "1"}
+	t := &ComponentTable{BeetsVersion: "2.14.1", ShimVersion: "1"}
 	for i := range ComponentRowFloor {
-		method := componentMethods[i%len(componentMethods)]
+		method := fullTableMethods[i%len(fullTableMethods)]
 		t.Rows = append(t.Rows, ComponentRow{
 			ID:     fmt.Sprintf("%s/%d", method, i),
 			Method: method,
@@ -63,7 +80,7 @@ func TestCheckComponentTable(t *testing.T) {
 		},
 		{
 			name:    "no beets pin",
-			mutate:  func(tbl *ComponentTable) { tbl.Beets = "" },
+			mutate:  func(tbl *ComponentTable) { tbl.BeetsVersion = "" },
 			wantHas: "beets: missing",
 		},
 	}

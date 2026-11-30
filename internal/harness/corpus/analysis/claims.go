@@ -12,13 +12,11 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 )
 
-// ClaimsFileName is the per-case claims file, a sibling of case.json.
-// The claims deliberately sit outside cassette.Expected: the record
-// schema is frozen, and a claim is an author's reading of a derived
-// record rather than part of the record itself.
-const ClaimsFileName = "claims.json"
+// claimsFileName is the per-case claims file, a sibling of case.json.
+// A claim is an author's reading of a derived record, not part of it.
+const claimsFileName = "claims.json"
 
-// Claims is what a case's author asserts about its derived record,
+// claims is what a case's author asserts about its derived record,
 // written off that record and never invented. It is the check that
 // keeps a degraded case from freezing green: a case whose candidate
 // list collapsed, whose best release changed, or whose family penalty
@@ -26,20 +24,18 @@ const ClaimsFileName = "claims.json"
 // a claim written against the behavior the case exists to exercise can
 // tell the difference.
 //
-// MinCandidates defaults to 1 when absent. Set to 0 with BestAlbumID
-// left empty, it declares the zero-candidate mode: the case's record
-// carries no candidate at all (a zero-track release, dropped by beets'
-// own _add_candidate), so there is no best candidate to name and
-// [CheckClaims] asserts the empty list directly instead of treating
-// zero as a trivially-satisfied lower bound. The remaining optional
-// fields are per family: Assignment, ExtraItemsLen, and ExtraTracksLen
-// for the assignment family, AppliedFields for the per_disc_numbering
-// cases. PenaltyKeysAbsent names keys the best candidate's penalty map
-// must not carry at all, distinct from PenaltyKeysZero: a component
-// gated on a falsy `likelies` value never runs `add_*`, so the key is
-// never added, where a component that runs and finds no distance adds
-// the key at 0.0 and still counts it in the normalizer's denominator.
-type Claims struct {
+// MinCandidates defaults to 1 when absent; 0 with BestAlbumID empty is
+// the zero-candidate mode, which declaresZeroCandidates describes. The
+// remaining optional fields are per family: Assignment, ExtraItemsLen,
+// and ExtraTracksLen for the assignment family, AppliedFields for the
+// per_disc_numbering cases. PenaltyKeysAbsent names keys the best
+// candidate's penalty map must not carry at all, distinct from
+// PenaltyKeysZero, which names keys present at 0.0. A component gated
+// on a falsy `likelies` value never runs `add_*`, so its key is never
+// added, where a component that runs and finds no distance adds the key
+// at 0.0 and still counts it in the normalizer's denominator: "added at
+// zero" and "never added" are different facts about a case.
+type claims struct {
 	MinCandidates      *int                      `json:"min_candidates,omitempty"`
 	BestAlbumID        string                    `json:"best_album_id"`
 	Recommendation     string                    `json:"recommendation"`
@@ -52,14 +48,12 @@ type Claims struct {
 	AppliedFields      map[string]map[string]any `json:"applied_fields,omitempty"`
 }
 
-// LoadClaims reads the claims file in a case directory. A missing file
+// loadClaims reads the claims file in a case directory. A missing file
 // is an error: every committed case carries one. best_album_id is
-// required unless the claims declare [Claims.declaresZeroCandidates],
-// the zero-candidate mode a case whose only candidate was dropped by
-// beets' own _add_candidate has to state instead of naming one.
-func LoadClaims(dir string) (*Claims, error) {
-	var c Claims
-	if err := readJSON(filepath.Join(dir, ClaimsFileName), &c); err != nil {
+// required outside the zero-candidate mode.
+func loadClaims(dir string) (*claims, error) {
+	var c claims
+	if err := readJSON(filepath.Join(dir, claimsFileName), &c); err != nil {
 		return nil, fmt.Errorf("claims: %w", err)
 	}
 	if c.BestAlbumID == "" && !c.declaresZeroCandidates() {
@@ -72,27 +66,22 @@ func LoadClaims(dir string) (*Claims, error) {
 }
 
 // declaresZeroCandidates reports whether c states the zero-candidate
-// claims mode: min_candidates explicitly 0 and no best_album_id, since
-// a record with no candidate has no best one to name.
-func (c *Claims) declaresZeroCandidates() bool {
+// mode: min_candidates explicitly 0 and no best_album_id. The mode is
+// for a case whose record carries no candidate at all (a zero-track
+// release, dropped by beets' own _add_candidate), so there is no best
+// candidate to name. checkClaims then asserts the empty list directly:
+// read as an ordinary lower bound, min 0 would pass any candidate count
+// and wave through a degraded case whose list is nonempty.
+func (c *claims) declaresZeroCandidates() bool {
 	return c.MinCandidates != nil && *c.MinCandidates == 0 && c.BestAlbumID == ""
 }
 
-// CheckClaims reports every claim exp fails to satisfy. A penalty key
-// claimed zero must be present in the record at 0.0 rather than absent:
-// beets adds a key at 0.0 and still counts it in the normalizer's
-// denominator, so "added at zero" and "never added" are different facts
-// about a case.
-func CheckClaims(exp *cassette.Expected, c *Claims) error {
+// checkClaims reports every claim exp fails to satisfy.
+func checkClaims(exp *cassette.Outcome, c *claims) error {
 	var errs []error
 	errs = append(errs, checkRecommendation(exp, c)...)
 
 	if c.declaresZeroCandidates() {
-		// The mode names the record's shape directly rather than folding
-		// into the ordinary "at least minCandidates" check below: min 0 is
-		// trivially satisfied by any candidate count, so without this
-		// explicit assertion the mode would wave through a degraded case
-		// whose candidate list is nonempty but the author never noticed.
 		if len(exp.Candidates) != 0 {
 			errs = append(errs, fmt.Errorf("claims: min_candidates: 0 declares the record carries no candidate, but it carries %d", len(exp.Candidates)))
 		}
@@ -152,7 +141,7 @@ func CheckClaims(exp *cassette.Expected, c *Claims) error {
 
 // checkRecommendation compares exp's recommendation against c's claim,
 // the one check every claims mode makes regardless of candidate count.
-func checkRecommendation(exp *cassette.Expected, c *Claims) []error {
+func checkRecommendation(exp *cassette.Outcome, c *claims) []error {
 	if exp.Recommendation == c.Recommendation {
 		return nil
 	}

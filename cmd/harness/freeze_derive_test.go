@@ -16,12 +16,11 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/oracle"
 )
 
-// venvOptions resolves the pinned venv the same way freeze's own
-// resolveVenv does, failing loudly when tools/venv/.venv was never
-// built.
+// venvOptions resolves the pinned venv the same way freeze does,
+// failing loudly when it was never built.
 func venvOptions(t *testing.T) oracle.Options {
 	t.Helper()
-	venv, err := resolveVenv()
+	venv, err := oracle.DefaultVenv()
 	if err != nil {
 		t.Fatalf("locate repo root: %v", err)
 	}
@@ -64,7 +63,7 @@ func copyCaseDir(t *testing.T, src, dst string) {
 // counterpart to TestFreezeIsIdempotentExceptExpected: it freezes a
 // scratch copy of the committed year-penalty case twice against
 // pinned beets and proves everything but "expected" stays byte-
-// identical, the property Case.Write's Input re-marshal has to hold
+// identical, the property SaveCase's Input re-marshal has to hold
 // for `harness corpus freeze` to be safe to run against an already-frozen
 // corpus case.
 func TestFreezeReDerivesACommittedCaseIdempotently(t *testing.T) {

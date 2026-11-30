@@ -17,8 +17,8 @@ func TestCheckAdjudications(t *testing.T) {
 		Suspected:    "the featuring discount tips the distance under threshold",
 		Citation:     "U1/ft-pattern",
 		ReleaseTruth: "the correct release is a different, unrelated title",
-		Disposition:  Pending,
-		Reason:       "authored this pass; awaiting Geoff's ruling",
+		Disposition:  DispositionPending,
+		Reason:       "authored here; awaiting Geoff's ruling",
 		Adjudicator:  AgentAdjudicator,
 		Date:         "2026-09-03",
 	}
@@ -48,14 +48,14 @@ func TestCheckAdjudications(t *testing.T) {
 	badDisposition.Disposition = "oracle-shrug"
 
 	agentRulesOracleWrong := base
-	agentRulesOracleWrong.Disposition = OracleWrong
+	agentRulesOracleWrong.Disposition = DispositionOracleWrong
 	agentRulesOracleWrong.CorrectedVerdict = "medium"
 
 	humanRulesOracleWrong := agentRulesOracleWrong
 	humanRulesOracleWrong.Adjudicator = "Geoff"
 
 	oracleWrongNoVerdict := base
-	oracleWrongNoVerdict.Disposition = OracleWrong
+	oracleWrongNoVerdict.Disposition = DispositionOracleWrong
 	oracleWrongNoVerdict.Adjudicator = "Geoff"
 
 	tests := []struct {
@@ -76,20 +76,20 @@ func TestCheckAdjudications(t *testing.T) {
 		{"an unrecognized disposition", []string{"clean-match"}, []AdjudicationEntry{badDisposition}, "unrecognized"},
 		{"an agent ruling oracle-wrong", []string{"clean-match"}, []AdjudicationEntry{agentRulesOracleWrong}, "only a human name may set anything but"},
 		{"oracle-wrong with no corrected verdict", []string{"clean-match"}, []AdjudicationEntry{oracleWrongNoVerdict}, "needs a corrected_verdict"},
-		{"an entry with no id", []string{"clean-match"}, []AdjudicationEntry{{Subject: base.Subject, Suspected: base.Suspected, Citation: base.Citation, ReleaseTruth: base.ReleaseTruth, Disposition: Pending, Reason: base.Reason, Adjudicator: base.Adjudicator, Date: base.Date}}, "entry with no id"},
+		{"an entry with no id", []string{"clean-match"}, []AdjudicationEntry{{Subject: base.Subject, Suspected: base.Suspected, Citation: base.Citation, ReleaseTruth: base.ReleaseTruth, Disposition: DispositionPending, Reason: base.Reason, Adjudicator: base.Adjudicator, Date: base.Date}}, "entry with no id"},
 		{"one id listed twice", []string{"clean-match"}, []AdjudicationEntry{base, base}, "listed twice"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := CheckAdjudications(tt.caseIDs, &AdjudicationLedger{Entries: tt.entries})
+			err := checkAdjudicationLedger(tt.caseIDs, &AdjudicationLedger{Entries: tt.entries})
 			if tt.wantHas == "" {
 				if err != nil {
-					t.Fatalf("CheckAdjudications: %v", err)
+					t.Fatalf("checkAdjudicationLedger: %v", err)
 				}
 				return
 			}
 			if err == nil {
-				t.Fatalf("CheckAdjudications accepted a ledger that is %s", tt.name)
+				t.Fatalf("checkAdjudicationLedger accepted a ledger that is %s", tt.name)
 			}
 			if !strings.Contains(err.Error(), tt.wantHas) {
 				t.Errorf("error %q does not mention %q", err, tt.wantHas)
@@ -100,7 +100,7 @@ func TestCheckAdjudications(t *testing.T) {
 
 // TestCheckAdjudications_DefectFreeWithinRowRules extends
 // TestCheckAdjudications with the three rules checkAdjudicationEntry
-// gains for the defect_free block (ruling A / M6): a block on a row
+// gains for the defect_free block: a block on a row
 // whose disposition is not oracle-wrong, a block with an empty field,
 // and a block whose distance sits outside [0, 1].
 func TestCheckAdjudications_DefectFreeWithinRowRules(t *testing.T) {
@@ -110,7 +110,7 @@ func TestCheckAdjudications_DefectFreeWithinRowRules(t *testing.T) {
 		Suspected:        "the featuring discount tips the distance under threshold",
 		Citation:         "U1/ft-pattern",
 		ReleaseTruth:     "the correct release is a different, unrelated title",
-		Disposition:      OracleWrong,
+		Disposition:      DispositionOracleWrong,
 		CorrectedVerdict: "medium, skip; defect-free distance 0.101852",
 		Reason:           "adjudicated",
 		Adjudicator:      "Geoff",
@@ -123,7 +123,7 @@ func TestCheckAdjudications_DefectFreeWithinRowRules(t *testing.T) {
 	withBlock.DefectFree = &block
 
 	blockOnOracleCorrect := oracleWrong
-	blockOnOracleCorrect.Disposition = OracleCorrect
+	blockOnOracleCorrect.Disposition = DispositionOracleCorrect
 	blockOnOracleCorrect.CorrectedVerdict = ""
 	oracleCorrectBlock := goodBlock
 	blockOnOracleCorrect.DefectFree = &oracleCorrectBlock
@@ -168,15 +168,15 @@ func TestCheckAdjudications_DefectFreeWithinRowRules(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := CheckAdjudications([]string{"clean-match"}, &AdjudicationLedger{Entries: []AdjudicationEntry{tt.entry}})
+			err := checkAdjudicationLedger([]string{"clean-match"}, &AdjudicationLedger{Entries: []AdjudicationEntry{tt.entry}})
 			if tt.wantHas == "" {
 				if err != nil {
-					t.Fatalf("CheckAdjudications: %v", err)
+					t.Fatalf("checkAdjudicationLedger: %v", err)
 				}
 				return
 			}
 			if err == nil {
-				t.Fatalf("CheckAdjudications accepted a ledger that is %s", tt.name)
+				t.Fatalf("checkAdjudicationLedger accepted a ledger that is %s", tt.name)
 			}
 			if !strings.Contains(err.Error(), tt.wantHas) {
 				t.Errorf("error %q does not mention %q", err, tt.wantHas)
@@ -186,7 +186,7 @@ func TestCheckAdjudications_DefectFreeWithinRowRules(t *testing.T) {
 }
 
 // TestCheckAdjudications_AppliedFieldWithinRowRules extends
-// TestCheckAdjudications with R7's three rules over the applied_field
+// TestCheckAdjudications with three rules over the applied_field
 // block: legal only on a case-subject row, field and commit both
 // required when the block is present, and the pre-existing
 // agent-may-only-set-pending rule still fires when a block rides along
@@ -197,9 +197,9 @@ func TestCheckAdjudications_AppliedFieldWithinRowRules(t *testing.T) {
 		ID:           "adj-1",
 		Subject:      AdjudicationSubject{CaseID: "clean-match"},
 		Suspected:    "tagio's read-back disagreed with the ledger on one field",
-		Citation:     "rung 8 conformance instrument",
+		Citation:     "tagio conformance test",
 		ReleaseTruth: "the ledger's own value is the truth: rg_track_peak reads 0.9999999",
-		Disposition:  Pending,
+		Disposition:  DispositionPending,
 		Reason:       "staged automatically on a divergence; awaiting the owner's ruling",
 		Adjudicator:  AgentAdjudicator,
 		Date:         "2026-09-08",
@@ -221,7 +221,7 @@ func TestCheckAdjudications_AppliedFieldWithinRowRules(t *testing.T) {
 	emptyCommit.AppliedField = &b2
 
 	blockOnNonPendingAgentRow := base
-	blockOnNonPendingAgentRow.Disposition = OracleWrong
+	blockOnNonPendingAgentRow.Disposition = DispositionOracleWrong
 	blockOnNonPendingAgentRow.CorrectedVerdict = "medium"
 	b3 := goodBlock
 	blockOnNonPendingAgentRow.AppliedField = &b3
@@ -238,15 +238,15 @@ func TestCheckAdjudications_AppliedFieldWithinRowRules(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := CheckAdjudications([]string{"clean-match"}, &AdjudicationLedger{Entries: []AdjudicationEntry{tt.entry}})
+			err := checkAdjudicationLedger([]string{"clean-match"}, &AdjudicationLedger{Entries: []AdjudicationEntry{tt.entry}})
 			if tt.wantHas == "" {
 				if err != nil {
-					t.Fatalf("CheckAdjudications: %v", err)
+					t.Fatalf("checkAdjudicationLedger: %v", err)
 				}
 				return
 			}
 			if err == nil {
-				t.Fatalf("CheckAdjudications accepted a ledger that is %s", tt.name)
+				t.Fatalf("checkAdjudicationLedger accepted a ledger that is %s", tt.name)
 			}
 			if !strings.Contains(err.Error(), tt.wantHas) {
 				t.Errorf("error %q does not mention %q", err, tt.wantHas)
@@ -255,32 +255,25 @@ func TestCheckAdjudications_AppliedFieldWithinRowRules(t *testing.T) {
 	}
 }
 
-// TestAppliedFieldExampleDecodesAndPasses proves R7's committed
-// example, internal/engine/tagio/testdata/divergence-example.json,
-// decodes into AdjudicationEntry and passes CheckAdjudications on its
-// own, with a caller-supplied caseIDs slice standing in for the corpus
-// (CheckAdjudications resolves a case-subject row against the caller's
-// list, adjudication.go:156-159 and :183-185, rather than against the
-// corpus). This is the byte-identical literal
+// TestAppliedFieldExampleDecodesAndPasses proves the committed example,
+// internal/engine/tagio/testdata/divergence-example.json, decodes into
+// AdjudicationEntry and passes checkAdjudicationLedger on its own, with a
+// caller-supplied caseIDs slice standing in for the corpus
+// (checkAdjudicationLedger resolves a case-subject row against the
+// caller's list, never against the corpus). This is the byte-identical literal
 // internal/engine/tagio grades its own emitter against.
 func TestAppliedFieldExampleDecodesAndPasses(t *testing.T) {
-	root := repo
-	path := filepath.Join(root, "internal", "engine", "tagio", "testdata", "divergence-example.json")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read example at %s: %v", path, err)
-	}
-
+	path := filepath.Join(repo, "internal", "engine", "tagio", "testdata", "divergence-example.json")
 	var entry AdjudicationEntry
-	if err := json.Unmarshal(data, &entry); err != nil {
+	if err := readJSON(path, &entry); err != nil {
 		t.Fatalf("decode example at %s: %v", path, err)
 	}
 	if entry.AppliedField == nil {
 		t.Fatalf("example at %s decoded with no applied_field block", path)
 	}
 
-	if err := CheckAdjudications([]string{entry.Subject.CaseID}, &AdjudicationLedger{Entries: []AdjudicationEntry{entry}}); err != nil {
-		t.Errorf("CheckAdjudications rejected the committed example: %v", err)
+	if err := checkAdjudicationLedger([]string{entry.Subject.CaseID}, &AdjudicationLedger{Entries: []AdjudicationEntry{entry}}); err != nil {
+		t.Errorf("checkAdjudicationLedger rejected the committed example: %v", err)
 	}
 }
 
@@ -292,11 +285,11 @@ func TestAppliedFieldExampleDecodesAndPasses(t *testing.T) {
 // corpus per the fixture discipline.
 func loadDefectFreeFixture(t *testing.T) (*OracleBugLedger, *AdjudicationLedger) {
 	t.Helper()
-	bugs, err := LoadOracleBugLedger("testdata/defect_free/oracle_bugs.json")
+	bugs, err := LoadOracleBugLedger("testdata/defect_free")
 	if err != nil {
 		t.Fatalf("LoadOracleBugLedger:%v", err)
 	}
-	adj, err := LoadAdjudicationLedger("testdata/defect_free/adjudications.json")
+	adj, err := LoadAdjudicationLedger("testdata/defect_free")
 	if err != nil {
 		t.Fatalf("LoadAdjudicationLedger:%v", err)
 	}
@@ -306,7 +299,7 @@ func loadDefectFreeFixture(t *testing.T) (*OracleBugLedger, *AdjudicationLedger)
 // TestCheckDefectFree proves the cross-ledger half: a probe case
 // missing its block, an illegal pattern_table value, a categorical
 // mismatch between the block and its row's corrected_verdict, and the
-// forbidden direction (fold, m12), a block on a row whose case is not a
+// forbidden direction, a block on a row whose case is not a
 // probe of a StringHeuristicHypotheses hypothesis.
 func TestCheckDefectFree(t *testing.T) {
 	tests := []struct {
@@ -364,15 +357,15 @@ func TestCheckDefectFree(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			bugs, adj := loadDefectFreeFixture(t)
 			tt.mutate(bugs, adj)
-			err := CheckDefectFree(bugs, adj)
+			err := checkDefectFree(bugs, adj)
 			if tt.wantHas == "" {
 				if err != nil {
-					t.Fatalf("CheckDefectFree: %v", err)
+					t.Fatalf("checkDefectFree: %v", err)
 				}
 				return
 			}
 			if err == nil {
-				t.Fatalf("CheckDefectFree accepted a pair of ledgers where %s", tt.name)
+				t.Fatalf("checkDefectFree accepted a pair of ledgers where %s", tt.name)
 			}
 			if !strings.Contains(err.Error(), tt.wantHas) {
 				t.Errorf("error %q does not contain %q", err, tt.wantHas)
@@ -384,8 +377,8 @@ func TestCheckDefectFree(t *testing.T) {
 // TestTheCommittedLedgerRoundTripsWithNoKeyGainedOrLost proves
 // AdjudicationEntry's field set matches corpus/analysis/adjudications.json
 // exactly: decoding the file into AdjudicationLedger and re-encoding
-// must not gain or lose a key. Byte-for-byte identity is impossible
-// (fold B2): the committed key order puts corrected_verdict after
+// must not gain or lose a key. Byte-for-byte identity is impossible:
+// the committed key order puts corrected_verdict after
 // date while the struct declares it before Reason, and the file's
 // literal angle brackets get escaped by Go's encoder unless
 // SetEscapeHTML(false) is used. So the comparison decodes both the
@@ -431,8 +424,8 @@ func TestLoadAdjudicationLedgerRejectsAnInventedKey(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"entries":[],"schema_version":"1"}`), 0o644); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
-	if _, err := LoadAdjudicationLedger(path); err == nil {
-		t.Fatal("LoadAdjudicationLedgeraccepted a key nothing parses")
+	if _, err := LoadAdjudicationLedger(filepath.Dir(path)); err == nil {
+		t.Fatal("LoadAdjudicationLedger accepted a key nothing parses")
 	}
 }
 
@@ -456,9 +449,9 @@ func TestLoadAdjudicationLedgerRefusesAFieldTheLedgerNoLongerCarries(t *testing.
 			if err := os.WriteFile(path, []byte(`{"entries":[`+tt.row+`]}`), 0o644); err != nil {
 				t.Fatalf("write fixture: %v", err)
 			}
-			_, err := LoadAdjudicationLedger(path)
+			_, err := LoadAdjudicationLedger(filepath.Dir(path))
 			if err == nil {
-				t.Fatalf("LoadAdjudicationLedgeraccepted a row carrying %s", tt.want)
+				t.Fatalf("LoadAdjudicationLedger accepted a row carrying %s", tt.want)
 			}
 			if !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("error %q does not name %s", err, tt.want)

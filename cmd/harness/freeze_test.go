@@ -12,15 +12,16 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/oracle"
 )
 
-// fakeShimPath resolves the fakeshim fixture of
+// fakeVenvPath resolves the fakevenv fixture of
 // internal/harness/corpus/oracle relative to this package. Freeze is a
 // thin wrapper over oracle.Derive, so its tests run against the same
-// fake shim that proves the adapter.
-func fakeShimPath(t *testing.T) string {
+// fake venv, and through it the same fake shim, that proves the
+// adapter.
+func fakeVenvPath(t *testing.T) string {
 	t.Helper()
-	path, err := filepath.Abs(filepath.Join("..", "..", "internal", "harness", "corpus", "oracle", "testdata", "fakeshim"))
+	path, err := filepath.Abs(filepath.Join("..", "..", "internal", "harness", "corpus", "oracle", "testdata", "fakevenv"))
 	if err != nil {
-		t.Fatalf("resolve fakeshim path: %v", err)
+		t.Fatalf("resolve fakevenv path: %v", err)
 	}
 	return path
 }
@@ -47,7 +48,7 @@ func seedFreezeCase(t *testing.T, dir string) *cassette.Case {
 			{Method: "GET", PathQuery: "/release/00000000-0000-0000-0000-000000000000?fmt=json", Response: "responses/001.json"},
 		},
 	}
-	if err := c.Write(dir); err != nil {
+	if err := cassette.SaveCase(dir, c); err != nil {
 		t.Fatalf("write case: %v", err)
 	}
 	return c
@@ -74,7 +75,7 @@ func TestFreezeWritesRecordThroughCaseWrite(t *testing.T) {
 	dir := t.TempDir()
 	seedFreezeCase(t, dir)
 
-	if err := runFreeze(context.Background(), dir, oracle.Options{Shim: fakeShimPath(t)}); err != nil {
+	if err := runFreeze(context.Background(), dir, oracle.Options{Venv: fakeVenvPath(t)}); err != nil {
 		t.Fatalf("runFreeze: %v", err)
 	}
 
@@ -96,13 +97,13 @@ func TestFreezeWritesRecordThroughCaseWrite(t *testing.T) {
 func TestFreezeRefusesToOverwriteOnMisses(t *testing.T) {
 	dir := t.TempDir()
 	c := seedFreezeCase(t, dir)
-	c.Expected = &cassette.Expected{Recommendation: "strong"} // stands in for an already-committed record
-	if err := c.Write(dir); err != nil {
+	c.Expected = &cassette.Outcome{Recommendation: "strong"} // stands in for an already-committed record
+	if err := cassette.SaveCase(dir, c); err != nil {
 		t.Fatalf("seed committed record: %v", err)
 	}
 
 	t.Setenv("FAKESHIM_TRIGGER_MISS", "1")
-	err := runFreeze(context.Background(), dir, oracle.Options{Shim: fakeShimPath(t)})
+	err := runFreeze(context.Background(), dir, oracle.Options{Venv: fakeVenvPath(t)})
 	if err == nil {
 		t.Fatal("runFreeze with an unanswered request: got nil error, want one")
 	}
@@ -123,7 +124,7 @@ func TestFreezeRefusesToOverwriteOnMisses(t *testing.T) {
 	}
 }
 
-// TestFreezeIsIdempotentExceptExpected covers Case.Write's own
+// TestFreezeIsIdempotentExceptExpected covers SaveCase's
 // re-marshal hazard: an ItemFields float loses its .0 spelling on
 // re-encode, so freezing an already-normalized case a second time
 // must change nothing about it. "expected" is excluded from the
@@ -133,7 +134,7 @@ func TestFreezeRefusesToOverwriteOnMisses(t *testing.T) {
 func TestFreezeIsIdempotentExceptExpected(t *testing.T) {
 	dir := t.TempDir()
 	seedFreezeCase(t, dir)
-	opts := oracle.Options{Shim: fakeShimPath(t)}
+	opts := oracle.Options{Venv: fakeVenvPath(t)}
 
 	if err := runFreeze(context.Background(), dir, opts); err != nil {
 		t.Fatalf("first freeze: %v", err)

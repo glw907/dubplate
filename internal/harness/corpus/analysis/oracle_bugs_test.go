@@ -13,10 +13,10 @@ func TestCheckOracleBugs(t *testing.T) {
 		BugClass:         "featuring-pattern false positive",
 		Citation:         "742ebdf69",
 		ProbeCaseIDs:     []string{"clean-match"},
-		Reproduced:       ReproducedNotAttempted,
-		ReproducedReason: "no probe case authored yet; Task 16 authors it",
-		Disposition:      Pending,
-		Reason:           "seeded this pass, ahead of the adversarial stratum",
+		Reproduced:       reproducedNotAttempted,
+		ReproducedReason: "no probe case authored yet",
+		Disposition:      DispositionPending,
+		Reason:           "seeded ahead of the adversarial stratum",
 		Adjudicator:      AgentAdjudicator,
 		Date:             "2026-09-03",
 	}
@@ -37,14 +37,14 @@ func TestCheckOracleBugs(t *testing.T) {
 	badReproduced.Reproduced = "maybe"
 
 	reproducedYesNoRef := base
-	reproducedYesNoRef.Reproduced = ReproducedYes
+	reproducedYesNoRef.Reproduced = reproducedYes
 	reproducedYesNoRef.ReproducedReason = ""
 
 	reproducedYesWithRef := reproducedYesNoRef
 	reproducedYesWithRef.AdjudicationRefs = []string{"adj-1"}
 
 	unknownRef := base
-	unknownRef.Reproduced = ReproducedNo
+	unknownRef.Reproduced = reproducedNo
 	unknownRef.ReproducedReason = ""
 	unknownRef.AdjudicationRefs = []string{"retired-adj"}
 
@@ -61,9 +61,9 @@ func TestCheckOracleBugs(t *testing.T) {
 	badDisposition.Disposition = "oracle-shrug"
 
 	agentRulesOracleCorrect := base
-	agentRulesOracleCorrect.Reproduced = ReproducedNo
+	agentRulesOracleCorrect.Reproduced = reproducedNo
 	agentRulesOracleCorrect.ReproducedReason = ""
-	agentRulesOracleCorrect.Disposition = OracleCorrect
+	agentRulesOracleCorrect.Disposition = DispositionOracleCorrect
 
 	humanRulesOracleCorrect := agentRulesOracleCorrect
 	humanRulesOracleCorrect.Adjudicator = "Geoff"
@@ -94,15 +94,15 @@ func TestCheckOracleBugs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := CheckOracleBugs(tt.caseIDs, tt.adj, &OracleBugLedger{Entries: tt.entries})
+			err := checkOracleBugLedger(tt.caseIDs, tt.adj, &OracleBugLedger{Entries: tt.entries})
 			if tt.wantHas == "" {
 				if err != nil {
-					t.Fatalf("CheckOracleBugs: %v", err)
+					t.Fatalf("checkOracleBugLedger: %v", err)
 				}
 				return
 			}
 			if err == nil {
-				t.Fatalf("CheckOracleBugs accepted a ledger that is %s", tt.name)
+				t.Fatalf("checkOracleBugLedger accepted a ledger that is %s", tt.name)
 			}
 			if !strings.Contains(err.Error(), tt.wantHas) {
 				t.Errorf("error %q does not mention %q", err, tt.wantHas)
@@ -118,11 +118,11 @@ func TestCheckOracleBugs(t *testing.T) {
 // case ids that entry's own probes name.
 func loadProbeRuleFixture(t *testing.T, name string) (*OracleBugLedger, *AdjudicationLedger, []string) {
 	t.Helper()
-	bugs, err := LoadOracleBugLedger("testdata/oracle_bugs_probe_rule/oracle_bugs.json")
+	bugs, err := LoadOracleBugLedger("testdata/oracle_bugs_probe_rule")
 	if err != nil {
 		t.Fatalf("LoadOracleBugLedger: %v", err)
 	}
-	adj, err := LoadAdjudicationLedger("testdata/oracle_bugs_probe_rule/adjudications.json")
+	adj, err := LoadAdjudicationLedger("testdata/oracle_bugs_probe_rule")
 	if err != nil {
 		t.Fatalf("LoadAdjudicationLedger:%v", err)
 	}
@@ -139,8 +139,7 @@ func TestCheckOracleBugsRequiresEveryOracleWrongProbeToResolve(t *testing.T) {
 	// The rule fires on NOTHING in the committed corpus: every probe
 	// case of every oracle-wrong hypothesis resolves today, and the two
 	// probe cases with no adjudication row sit under oracle-correct
-	// hypotheses. So its proof is this hand-authored pair, per the
-	// spec's assertion discipline.
+	// hypotheses. So its proof is this hand-authored pair.
 	tests := []struct {
 		name    string
 		fixture string // testdata/oracle_bugs_probe_rule/<name>
@@ -153,15 +152,15 @@ func TestCheckOracleBugsRequiresEveryOracleWrongProbeToResolve(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			bugs, adj, caseIDs := loadProbeRuleFixture(t, tt.fixture)
-			err := CheckOracleBugs(caseIDs, adj, bugs)
+			err := checkOracleBugLedger(caseIDs, adj, bugs)
 			if tt.wantHas == "" {
 				if err != nil {
-					t.Fatalf("CheckOracleBugs: %v", err)
+					t.Fatalf("checkOracleBugLedger: %v", err)
 				}
 				return
 			}
 			if err == nil || !strings.Contains(err.Error(), tt.wantHas) {
-				t.Fatalf("CheckOracleBugs = %v, want a message containing %q", err, tt.wantHas)
+				t.Fatalf("checkOracleBugLedger = %v, want a message containing %q", err, tt.wantHas)
 			}
 		})
 	}
@@ -173,7 +172,7 @@ func TestLoadOracleBugLedgerRejectsAnInventedKey(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"entries":[],"schema_version":"1"}`), 0o644); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
-	if _, err := LoadOracleBugLedger(path); err == nil {
+	if _, err := LoadOracleBugLedger(filepath.Dir(path)); err == nil {
 		t.Fatal("LoadOracleBugLedger accepted a key nothing parses")
 	}
 }

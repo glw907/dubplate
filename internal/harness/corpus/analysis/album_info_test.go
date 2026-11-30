@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -79,15 +78,15 @@ func fullAlbumInfoLedger() *AlbumInfoLedger {
 	l := &AlbumInfoLedger{ShimVersion: "1", BeetsVersion: "2.14.1"}
 	for _, s := range AlbumInfoSubjects {
 		for n := range albumInfoTestLookups[s.CaseID] {
-			row := AlbumInfoLedgerRow{
+			row := AlbumInfoRow{
 				CaseID:      s.CaseID,
 				ReleaseMBID: albumInfoTestMBID(s.CaseID, n),
-				Album:       LedgerAlbumInfo{Album: new("Album"), Tracks: []LedgerTrackInfo{{Title: new("One")}}},
+				Album:       BeetsAlbumInfo{Album: new("Album"), Tracks: []BeetsTrackInfo{{Title: new("One")}}},
 			}
 			// The pseudo half is the case's first lookup: beets fetches
 			// the pseudo-release, then the actual one it links to.
-			if n == 0 && slices.Contains(AlbumInfoPseudoSubjects, s.CaseID) {
-				row.Merged = &LedgerAlbumInfo{Album: new("Album"), Tracks: []LedgerTrackInfo{{Title: new("One")}}}
+			if n == 0 && s.Pseudo {
+				row.Merged = &BeetsAlbumInfo{Album: new("Album"), Tracks: []BeetsTrackInfo{{Title: new("One")}}}
 			}
 			l.Rows = append(l.Rows, row)
 		}
@@ -129,7 +128,7 @@ func TestCheckAlbumInfoLedger(t *testing.T) {
 			mutate: func(l *AlbumInfoLedger) {
 				l.Rows[0].CaseID = "real-boxset-mahler-complete"
 			},
-			wantHas: "real-boxset-mahler-complete: not one of the nineteen named AlbumInfo subjects",
+			wantHas: "real-boxset-mahler-complete: not one of the 19 named AlbumInfo subjects",
 		},
 		{
 			name: "one of should-reject's six lookups left without a row",
@@ -151,7 +150,7 @@ func TestCheckAlbumInfoLedger(t *testing.T) {
 		{
 			name: "a merged block on a case that carries no pseudo-release",
 			mutate: func(l *AlbumInfoLedger) {
-				l.Rows[0].Merged = &LedgerAlbumInfo{Album: new("Album")}
+				l.Rows[0].Merged = &BeetsAlbumInfo{Album: new("Album")}
 			},
 			wantHas: "clean-match: 1 rows carry a merged block, want none",
 		},
@@ -190,8 +189,8 @@ func TestCheckAlbumInfoLedger(t *testing.T) {
 
 // dropAlbumInfoRows removes up to n of the named case's rows, taking the
 // case's first lookups first so the reported gap is a named mbid.
-func dropAlbumInfoRows(rows []AlbumInfoLedgerRow, caseID string, n int) []AlbumInfoLedgerRow {
-	kept := make([]AlbumInfoLedgerRow, 0, len(rows))
+func dropAlbumInfoRows(rows []AlbumInfoRow, caseID string, n int) []AlbumInfoRow {
+	kept := make([]AlbumInfoRow, 0, len(rows))
 	dropped := 0
 	for _, row := range rows {
 		if row.CaseID == caseID && dropped < n {
@@ -228,12 +227,12 @@ func TestCheckAlbumInfoLedgerRejectsASubjectWithoutARationale(t *testing.T) {
 // CheckAlbumInfoLedger against a matching case set, not only the in-code
 // fullAlbumInfoLedger.
 func TestLoadAlbumInfoLedgerParsesTheTestdataFixture(t *testing.T) {
-	l, err := LoadAlbumInfoLedger(filepath.Join("testdata", "album_info", "good", "album_info.json"))
+	l, err := LoadAlbumInfoLedger(filepath.Join("testdata", "album_info", "good"))
 	if err != nil {
 		t.Fatalf("LoadAlbumInfoLedger: %v", err)
 	}
-	if len(l.Rows) != AlbumInfoLedgerRowFloor {
-		t.Fatalf("rows = %d, want %d", len(l.Rows), AlbumInfoLedgerRowFloor)
+	if len(l.Rows) != albumInfoRowFloor {
+		t.Fatalf("rows = %d, want %d", len(l.Rows), albumInfoRowFloor)
 	}
 	if err := CheckAlbumInfoLedger(fullAlbumInfoCases(), l); err != nil {
 		t.Errorf("CheckAlbumInfoLedger: %v", err)
@@ -245,7 +244,7 @@ func TestLoadAlbumInfoLedgerParsesTheTestdataFixture(t *testing.T) {
 // to different values, which is the whole reason the ledger's scalars
 // are pointers.
 func TestLoadAlbumInfoLedgerKeepsNullDistinctFromEmpty(t *testing.T) {
-	l, err := LoadAlbumInfoLedger(filepath.Join("testdata", "album_info", "null-and-empty", "album_info.json"))
+	l, err := LoadAlbumInfoLedger(filepath.Join("testdata", "album_info", "null-and-empty"))
 	if err != nil {
 		t.Fatalf("LoadAlbumInfoLedger: %v", err)
 	}
@@ -264,7 +263,7 @@ func TestLoadAlbumInfoLedgerRejectsAnInventedKey(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
-	if _, err := LoadAlbumInfoLedger(path); err == nil {
+	if _, err := LoadAlbumInfoLedger(filepath.Dir(path)); err == nil {
 		t.Fatal("LoadAlbumInfoLedger accepted a key nothing parses")
 	}
 }

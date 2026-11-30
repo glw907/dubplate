@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"path/filepath"
 	"strconv"
@@ -19,7 +20,7 @@ import (
 // hypothesisPatternTable names the SD_PATTERNS substitution each
 // analysis.StringHeuristicHypotheses member's probe cases derive their
 // defect-free figure under ([analysis.DefectFree]'s own doc comment):
-// the bracket-discount-free table for bug-remix-parenthetical's four
+// the bracket-discount-free table for bug-remix-parenthetical's
 // adv-remix-* rows.
 var hypothesisPatternTable = map[string]string{
 	"bug-remix-parenthetical": "SDPatternsNoBracketDiscount",
@@ -27,31 +28,26 @@ var hypothesisPatternTable = map[string]string{
 
 // defectFreeSubjects resolves analysis.StringHeuristicHypotheses' probe
 // cases from the real, committed oracle-bug and adjudication ledgers
-// into the four DefectFreeSubjects the ledgers populate. pattern names
-// the substitution: an empty string asks for the both-ways check's
-// baseline half, and the named table asks for the defect-free figure.
-func defectFreeSubjects(t *testing.T, root string, pattern func(hypothesis string) string) []DefectFreeSubject {
+// into the subjects the ledgers populate. pattern names
+// the substitution: an empty string asks for the untouched
+// table (the committed baseline), and the named table asks for the defect-free figure.
+func defectFreeSubjects(t *testing.T, root string, pattern func(hypothesis string) string) []defectFreeSubject {
 	t.Helper()
-	bugs, err := analysis.LoadOracleBugLedger(filepath.Join(root, "corpus", "analysis", "oracle_bugs.json"))
+	bugs, err := analysis.LoadOracleBugLedger(filepath.Join(root, "corpus", "analysis"))
 	if err != nil {
 		t.Fatalf("LoadOracleBugLedger:%v", err)
 	}
-	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
+	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis"))
 	if err != nil {
 		t.Fatalf("LoadAdjudicationLedger:%v", err)
 	}
-	adjByCase := make(map[string]analysis.AdjudicationEntry, len(adj.Entries))
-	for _, e := range adj.Entries {
-		if e.Subject.CaseID != "" {
-			adjByCase[e.Subject.CaseID] = e
-		}
-	}
+	adjByCase := adj.ByCase()
 	bugByID := make(map[string]analysis.OracleBugEntry, len(bugs.Entries))
 	for _, e := range bugs.Entries {
 		bugByID[e.ID] = e
 	}
 
-	var subjects []DefectFreeSubject
+	var subjects []defectFreeSubject
 	for _, hyp := range analysis.StringHeuristicHypotheses {
 		entry, ok := bugByID[hyp]
 		if !ok {
@@ -71,7 +67,7 @@ func defectFreeSubjects(t *testing.T, root string, pattern func(hypothesis strin
 			if _, ok := adjByCase[caseID]; !ok {
 				t.Fatalf("adjudications.json carries no row for probe case %s", caseID)
 			}
-			subjects = append(subjects, DefectFreeSubject{
+			subjects = append(subjects, defectFreeSubject{
 				CaseID:       caseID,
 				ReleaseMBID:  c.Expected.Candidates[0].AlbumID,
 				ResponsePath: c.Requests[0].Response,
@@ -83,35 +79,48 @@ func defectFreeSubjects(t *testing.T, root string, pattern func(hypothesis strin
 	return subjects
 }
 
-// deriveDefectFreeRows runs DeriveDefectFree over subjects and decodes
-// its document, rejecting any key the row type has no field for.
-func deriveDefectFreeRows(t *testing.T, opts Options, subjects []DefectFreeSubject) []DefectFreeRow {
+// defectFreeRow is one subject's derived figures, exactly as
+// derive_defect_free.py prints them. Mapping is the re-solved
+// assign_items pairing under the substituted table, item index to
+// track index, so a caller can verify the mapping itself did not
+// change under the substitution rather than assuming it held.
+type defectFreeRow struct {
+	CaseID         string         `json:"case_id"`
+	Distance       float64        `json:"distance"`
+	Recommendation string         `json:"recommendation"`
+	Action         string         `json:"action"`
+	PatternTable   string         `json:"pattern_table"`
+	Mapping        map[string]int `json:"mapping"`
+}
+
+// deriveDefectFreeRows runs defectFree over subjects and decodes its
+// document, rejecting any key the row type has no field for.
+func deriveDefectFreeRows(t *testing.T, opts Options, subjects []defectFreeSubject) []defectFreeRow {
 	t.Helper()
-	raw, err := DeriveDefectFree(context.Background(), opts, subjects)
+	raw, err := defectFree(context.Background(), opts, subjects)
 	if err != nil {
-		t.Fatalf("DeriveDefectFree: %v", err)
+		t.Fatalf("defectFree: %v", err)
 	}
 	var doc struct {
 		ShimVersion  string          `json:"shim_version"`
 		BeetsVersion string          `json:"beets_version"`
-		Rows         []DefectFreeRow `json:"rows"`
+		Rows         []defectFreeRow `json:"rows"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&doc); err != nil {
-		t.Fatalf("decode DeriveDefectFree output: %v", err)
+		t.Fatalf("decode defectFree output: %v", err)
 	}
 	if doc.ShimVersion == "" || doc.BeetsVersion == "" {
-		t.Fatal("DeriveDefectFree document carries no shim_version or beets_version")
+		t.Fatal("defectFree document carries no shim_version or beets_version")
 	}
 	return doc.Rows
 }
 
-// TestDefectFreeReproducesCommittedDistanceBitIdentically is the
-// both-ways check's baseline half (R20, M-a): run with SD_PATTERNS
-// untouched over all four string-heuristic subjects, and every row's
-// distance must equal the case's own committed candidate distance,
-// bit-identically. A script that cannot reproduce the committed number
+// TestDefectFreeReproducesCommittedDistanceBitIdentically runs the
+// script with SD_PATTERNS untouched over every string-heuristic
+// subject, and every row's distance must equal the case's committed
+// candidate distance bit-identically. A script that cannot reproduce the committed number
 // has not proved its counterfactual half, so the defect-free half below
 // is only asserted once this passes.
 func TestDefectFreeReproducesCommittedDistanceBitIdentically(t *testing.T) {
@@ -140,11 +149,10 @@ func TestDefectFreeReproducesCommittedDistanceBitIdentically(t *testing.T) {
 	}
 }
 
-// TestDefectFreeMatchesTheFirstPopulation is this task's acceptance
-// line for the four rows: every derived defect-free distance,
-// recommendation, action, and pattern_table must equal the block
-// corpus/analysis/adjudications.json commits for that row, and the test
-// reports each pair (R13's one-time numeric half).
+// TestDefectFreeMatchesTheFirstPopulation requires every derived
+// defect-free distance, recommendation, action, and pattern_table to
+// equal the block corpus/analysis/adjudications.json commits for that
+// row, and reports each pair.
 func TestDefectFreeMatchesTheFirstPopulation(t *testing.T) {
 	opts := venvOptions(t)
 	root, err := harness.RepoRoot()
@@ -158,35 +166,20 @@ func TestDefectFreeMatchesTheFirstPopulation(t *testing.T) {
 		t.Fatalf("derived %d defect-free rows, want 4", len(rows))
 	}
 
-	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
+	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis"))
 	if err != nil {
 		t.Fatalf("LoadAdjudicationLedger:%v", err)
 	}
-	byCase := make(map[string]analysis.AdjudicationEntry, len(adj.Entries))
-	for _, e := range adj.Entries {
-		if e.Subject.CaseID != "" {
-			byCase[e.Subject.CaseID] = e
-		}
-	}
+	byCase := adj.ByCase()
 
 	for _, row := range rows {
 		entry, ok := byCase[row.CaseID]
 		if !ok || entry.DefectFree == nil {
 			t.Fatalf("adjudications.json carries no defect_free block for probe case %s", row.CaseID)
 		}
-		want := entry.DefectFree
-		t.Logf("%s: derived distance %v vs committed %v", row.CaseID, row.Distance, want.Distance)
-		if row.Distance != want.Distance {
-			t.Errorf("%s: defect-free distance %v, want committed %v (bit-identical)", row.CaseID, row.Distance, want.Distance)
-		}
-		if row.Recommendation != want.Recommendation {
-			t.Errorf("%s: recommendation %q, want committed %q", row.CaseID, row.Recommendation, want.Recommendation)
-		}
-		if row.Action != want.Action {
-			t.Errorf("%s: action %q, want committed %q", row.CaseID, row.Action, want.Action)
-		}
-		if row.PatternTable != want.PatternTable {
-			t.Errorf("%s: pattern_table %q, want committed %q", row.CaseID, row.PatternTable, want.PatternTable)
+		t.Logf("%s: derived distance %v vs committed %v", row.CaseID, row.Distance, entry.DefectFree.Distance)
+		for _, m := range defectFreeMismatches(row, *entry.DefectFree) {
+			t.Errorf("%s: %s", row.CaseID, m)
 		}
 
 		// The substitution changes track_title distances, not the
@@ -224,10 +217,31 @@ func TestDefectFreeMatchesTheFirstPopulation(t *testing.T) {
 	}
 }
 
-// TestDefectFreeReDeriveCatchesAPerturbation is named mutation 7: one
-// committed defect_free.distance perturbed by one ULP must make the
-// re-derive diff fire, proving the comparison above has teeth rather
-// than vacuously passing whatever the shim happens to produce.
+// defectFreeMismatches lists every way row disagrees with the
+// committed defect_free block want, comparing the distance
+// bit-identically.
+func defectFreeMismatches(row defectFreeRow, want analysis.DefectFree) []string {
+	var m []string
+	if row.Distance != want.Distance {
+		m = append(m, fmt.Sprintf("defect-free distance %v, want committed %v (bit-identical)", row.Distance, want.Distance))
+	}
+	if row.Recommendation != want.Recommendation {
+		m = append(m, fmt.Sprintf("recommendation %q, want committed %q", row.Recommendation, want.Recommendation))
+	}
+	if row.Action != want.Action {
+		m = append(m, fmt.Sprintf("action %q, want committed %q", row.Action, want.Action))
+	}
+	if row.PatternTable != want.PatternTable {
+		m = append(m, fmt.Sprintf("pattern_table %q, want committed %q", row.PatternTable, want.PatternTable))
+	}
+	return m
+}
+
+// TestDefectFreeReDeriveCatchesAPerturbation runs
+// TestDefectFreeMatchesTheFirstPopulation's comparison,
+// [defectFreeMismatches], against a committed defect_free block whose
+// distance is perturbed by one ULP, proving that comparison catches a
+// figure that diverged by the smallest possible amount.
 func TestDefectFreeReDeriveCatchesAPerturbation(t *testing.T) {
 	opts := venvOptions(t)
 	root, err := harness.RepoRoot()
@@ -242,41 +256,35 @@ func TestDefectFreeReDeriveCatchesAPerturbation(t *testing.T) {
 	}
 	fresh := rows[0]
 
-	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
+	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis"))
 	if err != nil {
 		t.Fatalf("LoadAdjudicationLedger:%v", err)
 	}
-	var committed float64
-	found := false
-	for _, e := range adj.Entries {
-		if e.Subject.CaseID == fresh.CaseID && e.DefectFree != nil {
-			committed = e.DefectFree.Distance
-			found = true
-			break
-		}
-	}
-	if !found {
+	entry, ok := adj.ByCase()[fresh.CaseID]
+	if !ok || entry.DefectFree == nil {
 		t.Fatalf("adjudications.json carries no defect_free block for %s", fresh.CaseID)
 	}
-	if fresh.Distance != committed {
-		t.Fatalf("fresh derivation (%v) already diverges from the committed distance (%v) before any perturbation", fresh.Distance, committed)
+	committed := *entry.DefectFree
+	if m := defectFreeMismatches(fresh, committed); len(m) > 0 {
+		t.Fatalf("%s: fresh derivation already diverges from the committed block before any perturbation: %v", fresh.CaseID, m)
 	}
 
-	perturbed := math.Nextafter(committed, committed+1)
-	if perturbed == committed {
+	perturbed := committed
+	perturbed.Distance = math.Nextafter(committed.Distance, committed.Distance+1)
+	if perturbed.Distance == committed.Distance {
 		t.Fatal("math.Nextafter produced no perturbation; the fixture proves nothing")
 	}
-	if fresh.Distance == perturbed {
-		t.Fatalf("a perturbed committed distance (%v) compared equal to the fresh derivation (%v); the re-derive-and-diff assertion has no teeth", perturbed, fresh.Distance)
+	if m := defectFreeMismatches(fresh, perturbed); len(m) == 0 {
+		t.Fatalf("a committed distance perturbed to %v compared equal to the fresh derivation (%v); the re-derive-and-diff assertion has no teeth", perturbed.Distance, fresh.Distance)
 	}
 }
 
-// TestDefectFreeReDeriveCatchesTheMonkeypatchRemoved is named mutation
-// 8: with the SD_PATTERNS substitution removed (every subject asks for
-// the untouched table, as the both-ways check's baseline half does),
+// TestDefectFreeReDeriveCatchesTheMonkeypatchRemoved proves that, with
+// the SD_PATTERNS substitution removed (every subject asks for
+// the untouched table, as the baseline test does),
 // every derived distance equals its own baseline rather than its
-// committed defect-free figure, so the re-derive diff fires on all four
-// rows.
+// committed defect-free figure, so the re-derive diff fires on every
+// row.
 func TestDefectFreeReDeriveCatchesTheMonkeypatchRemoved(t *testing.T) {
 	opts := venvOptions(t)
 	root, err := harness.RepoRoot()
@@ -290,16 +298,11 @@ func TestDefectFreeReDeriveCatchesTheMonkeypatchRemoved(t *testing.T) {
 		t.Fatalf("derived %d rows, want 4", len(rows))
 	}
 
-	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis", "adjudications.json"))
+	adj, err := analysis.LoadAdjudicationLedger(filepath.Join(root, "corpus", "analysis"))
 	if err != nil {
 		t.Fatalf("LoadAdjudicationLedger:%v", err)
 	}
-	byCase := make(map[string]analysis.AdjudicationEntry, len(adj.Entries))
-	for _, e := range adj.Entries {
-		if e.Subject.CaseID != "" {
-			byCase[e.Subject.CaseID] = e
-		}
-	}
+	byCase := adj.ByCase()
 
 	diverged := 0
 	for _, row := range rows {

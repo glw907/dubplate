@@ -2,7 +2,6 @@ package conform
 
 import (
 	"maps"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,60 +12,30 @@ import (
 	"github.com/glw907/dubplate/internal/unidecode"
 )
 
-// corpusCaseDirs lists every case directory under corpus/cases,
-// mirroring internal/harness/corpus_test.go's own helper (unexported
-// and test-only there, so this package reimplements it rather than
-// importing anything).
-func corpusCaseDirs(t *testing.T, root string) []string {
-	t.Helper()
-	casesRoot := filepath.Join(root, "corpus", "cases")
-	entries, err := os.ReadDir(casesRoot)
-	if err != nil {
-		t.Fatalf("read corpus/cases: %v", err)
-	}
-	var dirs []string
-	for _, e := range entries {
-		if e.IsDir() {
-			dirs = append(dirs, filepath.Join(casesRoot, e.Name()))
-		}
-	}
-	if len(dirs) == 0 {
-		t.Fatal("corpus/cases has no case directories; the smoke corpus is missing")
-	}
-	return dirs
-}
-
-// TestCommittedCasesEchoTunablesDefaults is the M1 defaults
-// cross-check's own half that can fire today: every committed case's
+// TestCommittedCasesEchoTunablesDefaults is the defaults cross-check's
+// half that can fire today: every committed case's
 // echoed Weights and Thresholds must equal the tunables the sweep
 // grades that case under, which is gradeTunables' merged result.
 func TestCommittedCasesEchoTunablesDefaults(t *testing.T) {
-	root := repo
 	checked := 0
-	for _, dir := range corpusCaseDirs(t, root) {
-		c, err := cassette.LoadCase(dir)
-		if err != nil {
-			t.Fatalf("load %s: %v", dir, err)
-		}
+	for _, cc := range loadEveryCase(t) {
+		c := cc.c
 		if c.Expected == nil {
 			continue // not yet derived; nothing to cross-check
 		}
 		checked++
-		// The echo is compared against the case's OWN merged
-		// configuration rather than against DefaultTunables directly,
-		// which is what the M1 fold specifies (rung 3 spec, :279).
-		// The two agree today because no committed profile sets a
-		// match: or musicbrainz: key, so the move is
-		// behavior-preserving and closes the drift before a fourth
-		// profile makes it real.
-		want, err := gradeTunables(c.Profile, testTransliterate)
+		// The echo is compared against the case's own merged
+		// configuration rather than against DefaultTunables, so a
+		// profile that sets a match: or musicbrainz: key is expected to
+		// differ from the defaults.
+		want, err := gradeTunables(c.Profile)
 		if err != nil {
 			t.Fatalf("case %s: %v", c.ID, err)
 		}
-		if err := CheckCaseWeights(c.ID, want.DistanceWeights, c.Expected.Weights); err != nil {
+		if err := checkCaseWeights(c.ID, want.DistanceWeights, c.Expected.Weights); err != nil {
 			t.Error(err)
 		}
-		if err := CheckCaseThresholds(c.ID, want, c.Expected.Thresholds); err != nil {
+		if err := checkCaseThresholds(c.ID, want, c.Expected.Thresholds); err != nil {
 			t.Error(err)
 		}
 	}
@@ -85,7 +54,7 @@ func TestDefaultsCrossCheckCatchesPerturbedWeight(t *testing.T) {
 	mutant := maps.Clone(want)
 	mutant["missing_tracks"] = 0.09
 
-	err := CheckCaseWeights("fixture/perturbed-weight", want, mutant)
+	err := checkCaseWeights("fixture/perturbed-weight", want, mutant)
 	if err == nil {
 		t.Fatal("expected the weights cross-check to fire on a perturbed default")
 	}
@@ -96,7 +65,7 @@ func TestDefaultsCrossCheckCatchesPerturbedWeight(t *testing.T) {
 }
 
 // TestDefaultsCrossCheckCatchesPerturbedThreshold proves the
-// thresholds half of the M1 cross-check fires and names the key and
+// thresholds half of the defaults cross-check fires and names the key and
 // both values, against a hand-authored perturbation
 // (0.25 -> 0.09 on medium_rec_thresh) rather than anything read from a
 // committed case.
@@ -109,7 +78,7 @@ func TestDefaultsCrossCheckCatchesPerturbedThreshold(t *testing.T) {
 		MaxRec:          map[string]string{"missing_tracks": "medium", "unmatched_tracks": "medium"},
 	}
 
-	err := CheckCaseThresholds("fixture/perturbed-threshold", want, got)
+	err := checkCaseThresholds("fixture/perturbed-threshold", want, got)
 	if err == nil {
 		t.Fatal("expected the thresholds cross-check to fire on a perturbed default")
 	}
@@ -123,12 +92,11 @@ func TestDefaultsCrossCheckCatchesPerturbedThreshold(t *testing.T) {
 // corpus/manifest.json (read-only) and confirms its pinned unidecode
 // field agrees with the binary's own pinned unidecode version.
 func TestUnidecodeCheckAgreesWithCommittedManifest(t *testing.T) {
-	root := repo
-	manifest, err := cassette.LoadManifest(filepath.Join(root, "corpus", "manifest.json"))
+	manifest, err := cassette.LoadManifest(filepath.Join(repo, "corpus", "manifest.json"))
 	if err != nil {
 		t.Fatalf("load corpus/manifest.json: %v", err)
 	}
-	if err := CheckUnidecodeVersion(*manifest); err != nil {
+	if err := checkUnidecodeVersion(*manifest); err != nil {
 		t.Error(err)
 	}
 }
@@ -136,7 +104,7 @@ func TestUnidecodeCheckAgreesWithCommittedManifest(t *testing.T) {
 // TestUnidecodeCheckCatchesStampMismatch proves the pin check fires
 // and names both versions, against a hand-authored stale stamp.
 func TestUnidecodeCheckCatchesStampMismatch(t *testing.T) {
-	err := CheckUnidecodeVersion(cassette.Manifest{Unidecode: "1.3.9"})
+	err := checkUnidecodeVersion(cassette.Manifest{Unidecode: "1.3.9"})
 	if err == nil {
 		t.Fatal("expected the unidecode pin check to fire on a mismatched stamp")
 	}
@@ -153,12 +121,7 @@ func TestUnidecodeCheckCatchesStampMismatch(t *testing.T) {
 // asserts the projection reads that field as beets' typed default
 // rather than as an absent value.
 func TestItemFieldsProjectionAgreesWithCorpus(t *testing.T) {
-	root := repo
-	dirs := corpusCaseDirs(t, root)
-	c, err := cassette.LoadCase(dirs[0])
-	if err != nil {
-		t.Fatalf("load %s: %v", dirs[0], err)
-	}
+	c := loadEveryCase(t)[0].c
 	if len(c.Input.Items) == 0 {
 		t.Fatalf("case %s: no items", c.ID)
 	}
@@ -188,13 +151,12 @@ func TestEveryLegalPatternTableResolves(t *testing.T) {
 // did not score under, and expects the case to fail naming the table.
 func TestDefaultGradingRefusesAWrongPatternTable(t *testing.T) {
 	const id = "adv-remix-bracket"
-	root := repo
-	led, err := loadLedgers(root)
+	led, err := loadLedgers()
 	if err != nil {
 		t.Fatalf("loadLedgers: %v", err)
 	}
-	if policy := policyFor(id, led.ties, led.prox, led.adj, led.bugs); policy.VerdictFrom != verdictFromAdjudication {
-		t.Fatalf("policy for %s reads its verdict from %v, want the adjudication row", id, policy.VerdictFrom)
+	if policy := led.policy(id); policy.verdictFrom != verdictFromAdjudication {
+		t.Fatalf("policy for %s reads its verdict from %v, want the adjudication row", id, policy.verdictFrom)
 	}
 	var row *analysis.DefectFree
 	for i := range led.adj.Entries {
@@ -205,14 +167,14 @@ func TestDefaultGradingRefusesAWrongPatternTable(t *testing.T) {
 	if row == nil {
 		t.Fatalf("the ledger row for %s carries no defect_free block", id)
 	}
-	dir := filepath.Join(root, "corpus", "cases", id)
+	dir := filepath.Join(repo, "corpus", "cases", id)
 
-	if _, err := gradeCaseDefault(t.Context(), dir, led, testTransliterate); err != nil {
+	if _, err := gradeCaseDefault(t.Context(), dir, led); err != nil {
 		t.Fatalf("gradeCaseDefault with the committed table = %v, want nil", err)
 	}
 
 	row.PatternTable = "BeetsSDPatterns"
-	_, err = gradeCaseDefault(t.Context(), dir, led, testTransliterate)
+	_, err = gradeCaseDefault(t.Context(), dir, led)
 	if err == nil || !strings.Contains(err.Error(), id) || !strings.Contains(err.Error(), "BeetsSDPatterns") {
 		t.Errorf("gradeCaseDefault with a wrong table = %v, want an error naming %s and BeetsSDPatterns", err, id)
 	}

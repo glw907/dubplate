@@ -14,11 +14,8 @@ import (
 // omitted-string example, because beets' true default for that one
 // field is None (see [matcher.ItemFields]): year is used instead.
 //
-// A mutation that returns a sentinel for a missing field, for example
-// intField returning -1 instead of 0, or stringField returning "unset"
-// instead of "", flips this test from pass to fail, because want's
-// omitted members are Go's own zero values and got must match them
-// exactly.
+// want's omitted members are Go's own zero values, so a sentinel for a
+// missing field (-1 for an int, "unset" for a string) fails the test.
 func TestProjectItemFields_TypedDefaults(t *testing.T) {
 	raw := map[string]any{
 		"album":     "Ember Wharf",

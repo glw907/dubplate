@@ -2,37 +2,25 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 
-	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 	"github.com/glw907/dubplate/internal/harness/corpus/synth"
 	"github.com/spf13/cobra"
 )
 
 // newSynthCmd builds the synth subcommand: it reads a compact release
-// spec and emits a ready-to-derive case directory, the input side of
-// the capture-derive loop for every synthetic structural-stratum case
-// (corpus/README.md, "The synth tool"). --out names both the case's
-// own id (its base name) and the directory synth writes into, the
-// same convention `harness corpus capture --out` already uses.
+// spec and writes a ready-to-derive case directory (corpus/README.md,
+// "The synth tool"). The base name of --out is the case's id.
 func newSynthCmd() *cobra.Command {
 	var specPath, out string
 
 	cmd := &cobra.Command{
-		Use:           "synth",
-		Short:         "Generate a synthetic case's case.json and release response from a release spec",
-		SilenceUsage:  true,
-		SilenceErrors: true,
+		Use:   "synth",
+		Short: "Generate a synthetic case's case.json and release response from a release spec",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if specPath == "" {
-				return errors.New("--spec is required")
-			}
-			if out == "" {
-				return errors.New("--out is required")
-			}
 			if err := runSynth(specPath, out); err != nil {
 				return err
 			}
@@ -43,14 +31,13 @@ func newSynthCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&specPath, "spec", "", "release spec file (JSON) to build the case from")
 	cmd.Flags().StringVar(&out, "out", "", "case directory to create")
+	requireFlags(cmd, "spec", "out")
 	return cmd
 }
 
 // runSynth reads specPath, builds the case it describes, and writes
-// case.json plus responses/001.json under outDir. It refuses to
-// overwrite an existing case.json: `harness corpus synth` seeds a case
-// once, and every edit after that runs through the freeze verb instead,
-// sharing `harness corpus capture --out`'s guard.
+// case.json plus responses/001.json under outDir. Like capture, it
+// refuses an outDir that already holds a case.
 func runSynth(specPath, outDir string) error {
 	data, err := os.ReadFile(specPath)
 	if err != nil {
@@ -66,17 +53,5 @@ func runSynth(specPath, outDir string) error {
 	if err != nil {
 		return err
 	}
-
-	if err := cassette.Create(outDir); err != nil {
-		return fmt.Errorf("synth: %w", err)
-	}
-	name, err := cassette.WriteResponse(outDir, 1, doc)
-	if err != nil {
-		return err
-	}
-	c.Requests[0].Response = name
-	if err := c.Write(outDir); err != nil {
-		return fmt.Errorf("write case: %w", err)
-	}
-	return nil
+	return synth.Write(outDir, c, doc)
 }

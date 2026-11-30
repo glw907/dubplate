@@ -5,14 +5,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 )
 
 // variousArtistsMBID is MusicBrainz's own well-known Various Artists
-// artist id: not an invented value, and not a real person or estate
-// identifier (CLAUDE.md's universality rule), but a fixed protocol
-// constant beets' musicbrainz plugin checks release["artist_credit"]'s
-// artist id against to set AlbumInfo.va.
+// artist id: a fixed protocol constant, not an invented value, that
+// beets' musicbrainz plugin checks release["artist_credit"]'s artist
+// id against to set AlbumInfo.va.
 const variousArtistsMBID = "89ad4ac3-39f7-470e-963a-56509c546377"
 
 // pseudoUUID derives a deterministic, invented id in UUID's 8-4-4-4-12
@@ -53,8 +53,7 @@ func singleArtistCredit(name string, va bool) []wsArtistCredit {
 		id = pseudoUUID("artist:" + name)
 	}
 	return []wsArtistCredit{{
-		Name:       name,
-		JoinPhrase: "",
+		Name: name,
 		Artist: wsArtist{
 			ID:       id,
 			Name:     name,
@@ -146,7 +145,8 @@ type wsMedium struct {
 // on internal/harness/corpus/oracle/testdata/cases/smoke/responses/release.json,
 // the proven minimal shape a real derivation accepts, and cross-checked
 // against beetsplug/musicbrainz.py's own album_info/track_info parsing
-// (pinned beets 2.14.1).
+// (pinned beets 2.14.1). No ws type tags a field omitempty, because
+// the proven shape carries every key, empty or null ones included.
 type wsRelease struct {
 	ID                 string               `json:"id"`
 	Title              string               `json:"title"`
@@ -191,36 +191,27 @@ func buildRelease(spec *ReleaseSpec) *wsRelease {
 	for mi, m := range spec.Media {
 		tracks := make([]wsTrack, len(m.Tracks))
 		for ti, tr := range m.Tracks {
-			artist := spec.Artist
-			if tr.ArtistCredit != "" {
-				artist = tr.ArtistCredit
-			}
 			recordingID := pseudoUUID(fmt.Sprintf("%s|recording|%d|%d", spec.MBAlbumID, mi, tr.Position))
 			trackID := pseudoUUID(fmt.Sprintf("%s|track|%d|%d", spec.MBAlbumID, mi, tr.Position))
 			pos := strconv.Itoa(tr.Position)
 			tracks[ti] = wsTrack{
-				ID:           trackID,
-				Position:     pos,
-				Number:       pos,
-				Title:        "",
-				Length:       int(tr.Length * 1000),
-				ArtistCredit: nil,
+				ID:       trackID,
+				Position: pos,
+				Number:   pos,
+				Length:   millis(tr.Length),
 				Recording: wsRecording{
-					ID:             recordingID,
-					Title:          tr.Title,
-					Length:         int(tr.Length * 1000),
-					Disambiguation: "",
-					Video:          false,
-					Aliases:        []string{},
-					ISRCs:          []string{},
-					ArtistCredit:   singleArtistCredit(artist, spec.VariousArtists && tr.ArtistCredit == ""),
+					ID:           recordingID,
+					Title:        tr.Title,
+					Length:       millis(tr.Length),
+					Aliases:      []string{},
+					ISRCs:        []string{},
+					ArtistCredit: singleArtistCredit(tr.artist(spec.Artist), spec.VariousArtists && tr.ArtistCredit == ""),
 				},
 			}
 		}
 		media[mi] = wsMedium{
 			Position:   mi + 1,
 			Format:     m.Format,
-			Title:      "",
 			TrackCount: len(tracks),
 			Tracks:     tracks,
 		}
@@ -231,12 +222,9 @@ func buildRelease(spec *ReleaseSpec) *wsRelease {
 		Title:          spec.Album,
 		Status:         "Official",
 		Disambiguation: spec.Disambiguation,
-		ASIN:           nil,
-		Barcode:        nil,
 		Country:        spec.Country,
 		Date:           spec.Date,
 		Quality:        "normal",
-		Packaging:      nil,
 		TextRepresentation: wsTextRepresentation{
 			Script:   "Latn",
 			Language: "eng",
@@ -248,7 +236,6 @@ func buildRelease(spec *ReleaseSpec) *wsRelease {
 			PrimaryType:      "Album",
 			SecondaryTypes:   []string{},
 			FirstReleaseDate: firstReleaseDate,
-			Disambiguation:   "",
 			Aliases:          []string{},
 		},
 		LabelInfo: labelInfo,
@@ -262,6 +249,18 @@ func buildRelease(spec *ReleaseSpec) *wsRelease {
 		}},
 		Media: media,
 	}
+}
+
+// millis converts a length in seconds to the whole milliseconds WS/2
+// carries, rounding so a value like 1.001 does not come out a
+// millisecond short through float error.
+func millis(sec float64) int {
+	return int(math.Round(sec * 1000))
+}
+
+// seconds is the inverse of [millis], for a document read back.
+func seconds(ms int) float64 {
+	return float64(ms) / 1000
 }
 
 // marshalRelease encodes rel as the verbatim response body a case's

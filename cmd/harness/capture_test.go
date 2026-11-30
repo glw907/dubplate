@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,10 +18,21 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/stub"
 )
 
+// releaseLookupQuery is the query of every release lookup capture logs,
+// written out by hand rather than computed: fmt first, then the maximal
+// inc list with each joining "+" as "%2B".
+const releaseLookupQuery = "?fmt=json&inc=artists%2Bmedia%2Brecordings%2Brelease-groups%2Blabels%2B" +
+	"artist-credits%2Baliases%2Brecording-level-rels%2Bwork-rels%2Bwork-level-rels%2B" +
+	"artist-rels%2Bisrcs%2Burl-rels%2Brelease-rels%2Bgenres%2Btags"
+
+// releaseLookup is the logged path and query of the release lookup for
+// mbid.
+func releaseLookup(mbid string) string {
+	return "/ws/2/release/" + mbid + releaseLookupQuery
+}
+
 // fakeFetch resolves a pathQuery to a canned response or an error,
-// recording every call it saw. Every capture_test.go test installs one
-// through this seam instead of touching the network: no live network
-// in go test, ever.
+// recording every call it saw.
 type fakeFetch struct {
 	responses map[string][]byte
 	err       error
@@ -59,24 +71,6 @@ func withSleep(t *testing.T) *[]time.Duration {
 }
 
 // --- request planning ---
-
-func TestReleaseRequestIsCanonical(t *testing.T) {
-	got := releaseRequest("00000000-0000-0000-0000-000000000000")
-	want := "/ws/2/release/00000000-0000-0000-0000-000000000000?fmt=json&inc=" +
-		"artists%2Bmedia%2Brecordings%2Brelease-groups%2Blabels%2Bartist-credits%2Baliases%2B" +
-		"recording-level-rels%2Bwork-rels%2Bwork-level-rels%2Bartist-rels%2Bisrcs%2Burl-rels%2B" +
-		"release-rels%2Bgenres%2Btags"
-	if got != want {
-		t.Errorf("releaseRequest = %q, want %q", got, want)
-	}
-	// The inc= join is %2B on the wire, never a literal +: a decode
-	// step that treats + as a space would corrupt the logical
-	// +-joined list beets' MusicBrainz client sends (corpus/README.md's
-	// canonicalization rule, item 2).
-	if strings.Contains(got, "+") {
-		t.Errorf("releaseRequest = %q, contains a literal +, want every join percent-escaped to %%2B", got)
-	}
-}
 
 func TestPseudoReleaseFollowUpDetectsBackwardRelation(t *testing.T) {
 	body := []byte(`{
@@ -132,10 +126,10 @@ func TestRunCaptureWritesVerbatimResponseAndCanonicalLog(t *testing.T) {
 	mbid := "00000000-0000-0000-0000-000000000000"
 	body := []byte(`{"id":"00000000-0000-0000-0000-000000000000","status":"Official"}`)
 
-	f := &fakeFetch{responses: map[string][]byte{releaseRequest(mbid): body}}
+	f := &fakeFetch{responses: map[string][]byte{releaseLookup(mbid): body}}
 	withFetch(t, f)
 
-	if err := runCapture(context.Background(), "1.2.3", "geoff@example.org", mbid, filepath.Join(dir, "case-a")); err != nil {
+	if err := runCapture(context.Background(), "geoff@example.org", mbid, filepath.Join(dir, "case-a")); err != nil {
 		t.Fatalf("runCapture: %v", err)
 	}
 
@@ -143,8 +137,8 @@ func TestRunCaptureWritesVerbatimResponseAndCanonicalLog(t *testing.T) {
 		t.Fatal("LoadCase succeeded on a seeded (Profile/EvalDate-less) case; want a validation error until a human fills those in")
 	}
 	reqs := seededRequests(t, filepath.Join(dir, "case-a"))
-	if !hasRequest(reqs, releaseRequest(mbid)) {
-		t.Errorf("case.json requests %+v do not carry the canonical release request %q", reqs, releaseRequest(mbid))
+	if !hasRequest(reqs, releaseLookup(mbid)) {
+		t.Errorf("case.json requests %+v do not carry the canonical release request %q", reqs, releaseLookup(mbid))
 	}
 
 	got, err := os.ReadFile(filepath.Join(dir, "case-a", "responses", "001.json"))
@@ -158,7 +152,7 @@ func TestRunCaptureWritesVerbatimResponseAndCanonicalLog(t *testing.T) {
 	if len(f.calls) != 1 {
 		t.Fatalf("doFetch calls = %d, want 1 (no pseudo-release relation)", len(f.calls))
 	}
-	if f.calls[0].userAgent != "dubplate-harness/1.2.3 ( geoff@example.org )" {
+	if f.calls[0].userAgent != "dubplate-harness/dev ( geoff@example.org )" {
 		t.Errorf("User-Agent = %q, want the identified form", f.calls[0].userAgent)
 	}
 }
@@ -173,18 +167,18 @@ func TestRunCaptureFollowsPseudoReleaseAndCapturesBothResponses(t *testing.T) {
 	actualBody := []byte(`{"id":"actual-release-id","status":"Official"}`)
 
 	f := &fakeFetch{responses: map[string][]byte{
-		releaseRequest(mbid):     pseudoBody,
-		releaseRequest(actualID): actualBody,
+		releaseLookup(mbid):     pseudoBody,
+		releaseLookup(actualID): actualBody,
 	}}
 	withFetch(t, f)
 	calls := withSleep(t)
 
-	if err := runCapture(context.Background(), "1.0.0", "geoff@example.org", mbid, dir); err != nil {
+	if err := runCapture(context.Background(), "geoff@example.org", mbid, dir); err != nil {
 		t.Fatalf("runCapture: %v", err)
 	}
 
 	reqs := seededRequests(t, dir)
-	if !hasRequest(reqs, releaseRequest(mbid)) || !hasRequest(reqs, releaseRequest(actualID)) {
+	if !hasRequest(reqs, releaseLookup(mbid)) || !hasRequest(reqs, releaseLookup(actualID)) {
 		t.Errorf("case.json requests %+v are missing one of the two pseudo-release requests", reqs)
 	}
 
@@ -238,11 +232,11 @@ func TestRunCaptureRefusesAnExistingCase(t *testing.T) {
 	before := dirSnapshot(t, out)
 
 	const mbid = "11111111-1111-1111-1111-111111111111"
-	ff := &fakeFetch{responses: map[string][]byte{releaseRequest(mbid): []byte(`{}`)}}
+	ff := &fakeFetch{responses: map[string][]byte{releaseLookup(mbid): []byte(`{}`)}}
 	withFetch(t, ff)
 	withSleep(t)
 
-	err := runCapture(context.Background(), "1.0.0", "geoff@example.org", mbid, out)
+	err := runCapture(context.Background(), "geoff@example.org", mbid, out)
 	if err == nil {
 		t.Fatal("runCapture into a directory holding case.json: got nil error, want a refusal")
 	}
@@ -268,7 +262,7 @@ func TestRunCaptureSurfacesFetchError(t *testing.T) {
 	f := &fakeFetch{err: errors.New("connection refused")}
 	withFetch(t, f)
 
-	err := runCapture(context.Background(), "1.0.0", "geoff@example.org", "some-id", dir)
+	err := runCapture(context.Background(), "geoff@example.org", "some-id", dir)
 	if err == nil {
 		t.Fatal("runCapture with a failing fetch: got nil error, want one")
 	}
@@ -298,7 +292,7 @@ func seedValidCase(t *testing.T, dir string) {
 			{Method: http.MethodGet, PathQuery: "/ws/2/release/existing?fmt=json", Response: "responses/001.json"},
 		},
 	}
-	if err := c.Write(dir); err != nil {
+	if err := cassette.SaveCase(dir, c); err != nil {
 		t.Fatalf("write case: %v", err)
 	}
 }
@@ -357,7 +351,7 @@ func TestRunCaptureMissesAppendsRequestsAndConsumesMissFile(t *testing.T) {
 	withFetch(t, f)
 	withSleep(t) // pacing is proven separately; this test never waits on real time
 
-	n, err := runCaptureMisses(context.Background(), "1.0.0", "geoff@example.org", dir)
+	n, err := runCaptureMisses(context.Background(), "geoff@example.org", dir)
 	if err != nil {
 		t.Fatalf("runCaptureMisses: %v", err)
 	}
@@ -384,7 +378,7 @@ func TestRunCaptureMissesAppendsRequestsAndConsumesMissFile(t *testing.T) {
 		}
 	}
 
-	if _, err := os.Stat(filepath.Join(dir, "misses.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "misses.json")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("misses.json still present after a successful capture: %v", err)
 	}
 }
@@ -396,7 +390,7 @@ func TestRunCaptureMissesNoOpWithoutMissFile(t *testing.T) {
 	f := &fakeFetch{}
 	withFetch(t, f)
 
-	n, err := runCaptureMisses(context.Background(), "1.0.0", "geoff@example.org", dir)
+	n, err := runCaptureMisses(context.Background(), "geoff@example.org", dir)
 	if err != nil {
 		t.Fatalf("runCaptureMisses: %v", err)
 	}
@@ -408,6 +402,28 @@ func TestRunCaptureMissesNoOpWithoutMissFile(t *testing.T) {
 	}
 }
 
+func TestRunCaptureMissesRemovesItsResponsesWhenALaterFetchFails(t *testing.T) {
+	dir := t.TempDir()
+	seedValidCase(t, dir)
+	writeMissFileFixture(t, dir, []cassette.Miss{
+		{Method: http.MethodGet, PathQuery: "/ws/2/release/first?fmt=json"},
+		{Method: http.MethodGet, PathQuery: "/ws/2/release/second?fmt=json"},
+	})
+
+	f := &fakeFetch{responses: map[string][]byte{"/ws/2/release/first?fmt=json": []byte(`{"id":"first"}`)}}
+	withFetch(t, f)
+
+	if _, err := runCaptureMisses(context.Background(), "geoff@example.org", dir); err == nil {
+		t.Fatal("runCaptureMisses with a failing second fetch: got nil error, want one")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "responses", "002.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("responses/002.json after a failed capture: stat err = %v, want it removed", err)
+	}
+	if _, err := cassette.LoadCase(dir); err != nil {
+		t.Fatalf("reload case after a failed capture, which a retry needs: %v", err)
+	}
+}
+
 func TestRunCaptureMissesLeavesCaseUnchangedOnFetchError(t *testing.T) {
 	dir := t.TempDir()
 	seedValidCase(t, dir)
@@ -416,7 +432,7 @@ func TestRunCaptureMissesLeavesCaseUnchangedOnFetchError(t *testing.T) {
 	f := &fakeFetch{err: errors.New("timeout")}
 	withFetch(t, f)
 
-	if _, err := runCaptureMisses(context.Background(), "1.0.0", "geoff@example.org", dir); err == nil {
+	if _, err := runCaptureMisses(context.Background(), "geoff@example.org", dir); err == nil {
 		t.Fatal("runCaptureMisses with a failing fetch: got nil error, want one")
 	}
 
@@ -435,9 +451,13 @@ func TestRunCaptureMissesLeavesCaseUnchangedOnFetchError(t *testing.T) {
 // --- contact refusal ---
 
 func TestRequireContactMissing(t *testing.T) {
-	_, err := requireContact(nil)
+	t.Setenv(contactEnvVar, "")
+	if err := os.Unsetenv(contactEnvVar); err != nil {
+		t.Fatal(err)
+	}
+	_, err := requireContact()
 	if err == nil {
-		t.Fatal("requireContact(nil): got nil error, want one")
+		t.Fatal("requireContact with the variable unset: got nil error, want one")
 	}
 	if !strings.Contains(err.Error(), contactEnvVar) {
 		t.Errorf("error %q does not name %q", err, contactEnvVar)
@@ -445,14 +465,16 @@ func TestRequireContactMissing(t *testing.T) {
 }
 
 func TestRequireContactEmptyValueTreatedAsUnset(t *testing.T) {
-	_, err := requireContact([]string{contactEnvVar + "="})
+	t.Setenv(contactEnvVar, "")
+	_, err := requireContact()
 	if err == nil {
 		t.Fatal("requireContact with an empty value: got nil error, want one")
 	}
 }
 
 func TestRequireContactPresent(t *testing.T) {
-	got, err := requireContact([]string{"PATH=/usr/bin", contactEnvVar + "=geoff@example.org"})
+	t.Setenv(contactEnvVar, "geoff@example.org")
+	got, err := requireContact()
 	if err != nil {
 		t.Fatalf("requireContact: %v", err)
 	}
@@ -466,7 +488,8 @@ func TestCaptureCmdRefusesWithoutContact(t *testing.T) {
 	withFetch(t, f)
 
 	dir := t.TempDir()
-	cmd := newCaptureCmd(nil, "1.0.0")
+	t.Setenv(contactEnvVar, "")
+	cmd := newCaptureCmd()
 	cmd.SetArgs([]string{"--mbid", "some-id", "--out", filepath.Join(dir, "case")})
 	var stderr bytes.Buffer
 	cmd.SetErr(&stderr)
@@ -484,22 +507,24 @@ func TestCaptureCmdRefusesWithoutContact(t *testing.T) {
 }
 
 func TestCaptureCmdFlagValidation(t *testing.T) {
-	environ := []string{contactEnvVar + "=geoff@example.org"}
+	t.Setenv(contactEnvVar, "geoff@example.org")
 	tests := []struct {
 		name   string
 		args   []string
 		errHas string
 	}{
-		{"neither flag", nil, "one of --mbid or --case is required"},
-		{"both flags", []string{"--mbid", "x", "--case", "y"}, "mutually exclusive"},
-		{"mbid without out", []string{"--mbid", "x"}, "--out is required"},
+		{"neither flag", nil, "at least one of the flags in the group [mbid case] is required"},
+		{"both flags", []string{"--mbid", "x", "--out", "o", "--case", "y"}, "[mbid case] are set none of the others can be"},
+		{"mbid without out", []string{"--mbid", "x"}, "missing [out]"},
+		{"out without mbid", []string{"--case", "y", "--out", "o"}, "missing [mbid]"},
+		{"stray argument", []string{"--case", "y", "extra"}, `unknown command "extra"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := &fakeFetch{}
 			withFetch(t, f)
 
-			cmd := newCaptureCmd(environ, "1.0.0")
+			cmd := newCaptureCmd()
 			cmd.SetArgs(tt.args)
 			var stderr bytes.Buffer
 			cmd.SetErr(&stderr)
@@ -520,16 +545,15 @@ func TestCaptureCmdFlagValidation(t *testing.T) {
 
 // --- writer/loader round trip against the stub's canonical lookup ---
 
-// TestWrittenCaseRoundTripsThroughLoadCaseAndStub is the review's
-// minor 7: a response set produced by this tool's own writer
-// (runCapture plus writeResponse for a manually appended request) must
-// load through cassette.LoadCase and match the stub's canonical
-// lookup byte-for-byte, including a percent-encoded Lucene-escaped
-// search query and a percent-encoded path segment. The latter proves
-// the accepted review finding that the stub must key lookups on the
-// request's raw form (r.URL.EscapedPath()), not Go's already-decoded
-// r.URL.Path: keying on the decoded form would turn "a%2Bb" into
-// "a+b" and this request would come back a 404 instead of a hit.
+// TestWrittenCaseRoundTripsThroughLoadCaseAndStub proves a response set
+// produced by this tool's own writer (runCapture plus WriteResponse for
+// a manually appended request) loads through cassette.LoadCase and
+// matches the stub's canonical lookup byte-for-byte, including a
+// percent-encoded Lucene-escaped search query and a percent-encoded
+// path segment. The stub keys lookups on the request's raw form
+// (r.URL.EscapedPath()), not Go's decoded r.URL.Path: keying on the
+// decoded form would turn "a%2Bb" into "a+b" and this request would
+// come back a 404 instead of a hit.
 func TestWrittenCaseRoundTripsThroughLoadCaseAndStub(t *testing.T) {
 	dir := t.TempDir()
 	mbid := "00000000-0000-0000-0000-000000000000"
@@ -540,13 +564,13 @@ func TestWrittenCaseRoundTripsThroughLoadCaseAndStub(t *testing.T) {
 	actualBody := []byte(`{"id":"actual-release-id","status":"Official"}`)
 
 	f := &fakeFetch{responses: map[string][]byte{
-		releaseRequest(mbid):     pseudoBody,
-		releaseRequest(actualID): actualBody,
+		releaseLookup(mbid):     pseudoBody,
+		releaseLookup(actualID): actualBody,
 	}}
 	withFetch(t, f)
 	withSleep(t) // pacing is proven separately; this test never waits on real time
 
-	if err := runCapture(context.Background(), "1.0.0", "geoff@example.org", mbid, dir); err != nil {
+	if err := runCapture(context.Background(), "geoff@example.org", mbid, dir); err != nil {
 		t.Fatalf("runCapture: %v", err)
 	}
 
@@ -585,7 +609,7 @@ func TestWrittenCaseRoundTripsThroughLoadCaseAndStub(t *testing.T) {
 	}
 	c.Requests = append(c.Requests, cassette.Request{Method: http.MethodGet, PathQuery: encodedPathQuery, Response: respName})
 
-	if err := c.Write(dir); err != nil {
+	if err := cassette.SaveCase(dir, c); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 

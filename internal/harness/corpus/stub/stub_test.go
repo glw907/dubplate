@@ -38,9 +38,13 @@ func newTestServer(t *testing.T, pathQuery string, body []byte) *Server {
 	return s
 }
 
+// testClient bounds each request, so a stub that never answers fails
+// the test instead of hanging it.
+var testClient = &http.Client{Timeout: 2 * time.Second}
+
 func get(t *testing.T, addr, path string) *http.Response {
 	t.Helper()
-	resp, err := http.Get("http://" + addr + path) //nolint:gosec // fixed loopback test address
+	resp, err := testClient.Get("http://" + addr + path) //nolint:gosec // fixed loopback test address
 	if err != nil {
 		t.Fatalf("GET %s: %v", path, err)
 	}
@@ -151,8 +155,10 @@ func TestServerEphemeralPortLifecycle(t *testing.T) {
 	}
 }
 
-func TestUnusedReportsALoggedRequestTheRunNeverIssued(t *testing.T) {
-	dir := filepath.Join("testdata", "unused-fixture")
+// newFixtureServer loads the case at dir and starts a Server for it,
+// closed when the test ends.
+func newFixtureServer(t *testing.T, dir string) (*Server, *cassette.Case) {
+	t.Helper()
 	c, err := cassette.LoadCase(dir)
 	if err != nil {
 		t.Fatalf("LoadCase(%s): %v", dir, err)
@@ -161,7 +167,12 @@ func TestUnusedReportsALoggedRequestTheRunNeverIssued(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	defer func() { _ = srv.Close() }()
+	t.Cleanup(func() { _ = srv.Close() })
+	return srv, c
+}
+
+func TestServerUnusedReportsALoggedRequestTheRunNeverIssued(t *testing.T) {
+	srv, c := newFixtureServer(t, filepath.Join("testdata", "unused-fixture"))
 
 	_ = get(t, srv.Addr(), c.Requests[0].PathQuery).Body.Close()
 
@@ -174,17 +185,8 @@ func TestUnusedReportsALoggedRequestTheRunNeverIssued(t *testing.T) {
 	}
 }
 
-func TestUnusedIsEmptyOnceEveryLoggedRequestIsIssued(t *testing.T) {
-	dir := filepath.Join("testdata", "unused-fixture")
-	c, err := cassette.LoadCase(dir)
-	if err != nil {
-		t.Fatalf("LoadCase(%s): %v", dir, err)
-	}
-	srv, err := New(c, dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	defer func() { _ = srv.Close() }()
+func TestServerUnusedIsEmptyOnceEveryLoggedRequestIsIssued(t *testing.T) {
+	srv, c := newFixtureServer(t, filepath.Join("testdata", "unused-fixture"))
 
 	for _, req := range c.Requests {
 		_ = get(t, srv.Addr(), req.PathQuery).Body.Close()

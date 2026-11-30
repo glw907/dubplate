@@ -7,101 +7,89 @@ import (
 	"slices"
 )
 
-// TieMargin is the cost margin by which a re-solve that forbids one
+// tieMargin is the cost margin by which a re-solve that forbids one
 // assigned pair must exceed the optimum for that optimum to count as
-// unique. It sits three orders of magnitude clear of ProximityEpsilon
-// so a tie verdict can never turn on the same float noise the
-// verdict-boundary flag is watching.
-const TieMargin = 1e-9
+// unique. It sits three orders of magnitude clear of proximityEpsilon,
+// so a tie verdict never turns on the float noise the boundary flag
+// watches.
+const tieMargin = 1e-9
 
-// Tie dispositions, the two ladder entry 2 allows for a tied case.
+// TieDisposition is the ruling a tied case carries.
+type TieDisposition string
+
 const (
-	// TieExcluded means the case is kept out of conformance grading.
-	TieExcluded = "excluded"
-	// TiePinned means the case keeps its recorded mapping as the expectation.
-	TiePinned = "pinned"
+	// TieExcluded keeps the case out of conformance grading.
+	TieExcluded TieDisposition = "excluded"
+	// TiePinned keeps the case's recorded mapping as the expectation.
+	TiePinned TieDisposition = "pinned"
 )
 
-// TieSkipped marks a row for a case whose record carries no candidate
-// to ask the tie question about: a zero-track release is dropped by
-// beets' own _add_candidate before assignment ever runs, so there is
-// no cost matrix to solve. Mirrors ProximitySkipped.
-const TieSkipped = "skipped"
+// TieStatus says whether a row was measured. The empty value is a
+// measured row.
+type TieStatus string
 
-// TieLedger is corpus/analysis/ties.json: one row per corpus case,
-// written by internal/harness/corpus/oracle's derive_ties.py driver, checked
-// here. lapjv picks one optimal assignment; when several assignments
-// share the minimal cost, a Go solver may pick a different one and
-// still score the same assignment cost, because beets recomputes the
-// final per-track distances with incl_artist=va while the assignment
-// objective ignores the track artist. That divergence is why a tied
-// case has to be dispositioned rather than merely noticed.
+// TieSkipped marks a row for a case whose record carries no candidate:
+// beets' _add_candidate drops a zero-track release before assignment
+// runs, so there is no cost matrix to solve.
+const TieSkipped TieStatus = "skipped"
+
+// TieLedger is corpus/analysis/ties.json: one row per corpus case.
+// When several assignments share the minimal cost, lapjv picks one and
+// a Go solver may pick another with the same assignment cost, yet beets
+// rescores the final per-track distances with incl_artist=va. That
+// divergence is why a tied case is dispositioned rather than merely
+// noticed.
 type TieLedger struct {
 	Entries []TieEntry `json:"entries"`
 }
 
 // TieEntry is one case's uniqueness measurement. The costs are
-// recorded, not only the boolean: a case that becomes tied later is
-// then a visible movement in a number rather than a silent flip.
-// OptimalCost is the assignment problem's optimum, BestForbiddenCost
-// the cheapest re-solve that forbids one of the optimum's own pairs,
-// and Difference their gap.
+// recorded, not only the boolean, so a case that becomes tied later
+// shows as a moving number rather than a silent flip. OptimalCost is
+// the optimum, BestForbiddenCost the cheapest re-solve that forbids one
+// of the optimum's own pairs, and Difference their gap.
 //
-// Status is empty for an ordinary measured row and [TieSkipped] for a
-// case whose record carries no candidate to measure: AlbumID,
-// OptimalCost, BestForbiddenCost, Difference, Unique, and Disposition
-// carry no meaning on a skipped row, and Reason takes the place
-// Disposition's reason would otherwise hold, mirroring
-// ProximityEntry's flagged/skipped shape.
+// On a [TieSkipped] row only CaseID, Status, and Reason carry meaning.
 type TieEntry struct {
-	CaseID            string  `json:"case_id"`
-	Status            string  `json:"status,omitempty"`   // "" (measured) | skipped
-	AlbumID           string  `json:"album_id,omitempty"` // the candidate the tie question was asked of, Candidates[0]; empty on a skipped row
-	OptimalCost       float64 `json:"optimal_cost"`
-	BestForbiddenCost float64 `json:"best_forbidden_cost"`
-	Difference        float64 `json:"difference"`
-	Unique            bool    `json:"unique"`
-	Disposition       string  `json:"disposition,omitempty"` // excluded | pinned; required when Unique is false, forbidden on a skipped row
-	Reason            string  `json:"reason,omitempty"`      // required when Disposition is set, or when Status is skipped
+	CaseID            string         `json:"case_id"`
+	Status            TieStatus      `json:"status,omitempty"`
+	AlbumID           string         `json:"album_id,omitempty"` // the candidate measured, Candidates[0]
+	OptimalCost       float64        `json:"optimal_cost"`
+	BestForbiddenCost float64        `json:"best_forbidden_cost"`
+	Difference        float64        `json:"difference"`
+	Unique            bool           `json:"unique"`
+	Disposition       TieDisposition `json:"disposition,omitempty"` // required when Unique is false
+	Reason            string         `json:"reason,omitempty"`      // required with a Disposition, or on a skipped row
 
-	// Adjudicator names who set Disposition, required whenever
-	// Disposition is set. The AgentAdjudicator sentinel is refused for
-	// TieExcluded and ACCEPTED for TiePinned, and the asymmetry is
-	// deliberate rather than an oversight: pinned keeps a case graded
-	// while excluded stops grading it, so only the second can hide a
-	// defect behind a disposition an agent chose. Requiring a human name
-	// on pinned too would force an owner sitting immediately, because
-	// the two committed pinned rows were authored by an agent.
+	// Adjudicator names who set Disposition. TieExcluded needs a human
+	// adjudicator because exclusion stops grading the case; TiePinned
+	// keeps it graded, so an agent may set it.
 	Adjudicator string `json:"adjudicator,omitempty"`
 }
 
-// LoadTieLedger reads corpus/analysis/ties.json from path.
-func LoadTieLedger(path string) (*TieLedger, error) {
-	var l TieLedger
-	if err := readJSON(path, &l); err != nil {
-		return nil, fmt.Errorf("tie ledger: %w", err)
-	}
-	return &l, nil
+// LoadTieLedger reads ties.json from the analysis directory dir.
+func LoadTieLedger(dir string) (*TieLedger, error) {
+	return load[TieLedger](dir, tiesFile, "tie ledger")
 }
 
-// CheckTieLedger proves the ledger covers caseIDs exactly and that
+// checkTieLedger proves the ledger covers caseIDs exactly and that
 // every tied case carries a disposition with a reason. It also checks
 // each row against itself: the recorded difference must be the two
 // recorded costs' gap, and the uniqueness verdict must be that
-// difference measured against TieMargin, so a hand-edited row cannot
+// difference measured against tieMargin, so a hand-edited row cannot
 // claim a uniqueness its own numbers deny.
-func CheckTieLedger(caseIDs []string, l *TieLedger) error {
-	var errs []error
+func checkTieLedger(caseIDs []string, l *TieLedger) error {
+	ids := make([]string, len(l.Entries))
+	for i, e := range l.Entries {
+		ids[i] = e.CaseID
+	}
+	errs := checkUnique("tie ledger", ids)
 
 	listed := make(map[string]bool, len(l.Entries))
-	known := make(map[string]bool, len(caseIDs))
-	for _, id := range caseIDs {
-		known[id] = true
-	}
+	known := stringSet(caseIDs)
 
 	for _, e := range l.Entries {
 		if listed[e.CaseID] {
-			errs = append(errs, fmt.Errorf("tie ledger: %s: listed twice", e.CaseID))
 			continue
 		}
 		listed[e.CaseID] = true
@@ -133,8 +121,8 @@ func checkTieEntry(e TieEntry) []error {
 	if gap := e.BestForbiddenCost - e.OptimalCost; math.Abs(gap-e.Difference) > 1e-12 {
 		errs = append(errs, fmt.Errorf("tie ledger: %s: difference = %v, but the recorded costs differ by %v", e.CaseID, e.Difference, gap))
 	}
-	if want := e.Difference > TieMargin; e.Unique != want {
-		errs = append(errs, fmt.Errorf("tie ledger: %s: unique = %t, but a difference of %v against a %v margin says %t", e.CaseID, e.Unique, e.Difference, TieMargin, want))
+	if want := e.Difference > tieMargin; e.Unique != want {
+		errs = append(errs, fmt.Errorf("tie ledger: %s: unique = %t, but a difference of %v against a %v margin says %t", e.CaseID, e.Unique, e.Difference, tieMargin, want))
 	}
 	if e.Unique {
 		if e.Disposition != "" {
@@ -177,18 +165,12 @@ func checkSkippedTieEntry(e TieEntry) []error {
 	return errs
 }
 
-// MergeTieDispositions carries the hand-written fields a fresh
-// derivation cannot produce (Disposition, Reason and Adjudicator) from
-// prior onto derived, matching by case id, and returns derived.
-//
-// It is untagged and lives here rather than beside the derivation
-// because every file in internal/harness/corpus/oracle is //go:build
-// oracle, so a helper there could never be exercised by scripts/check.sh.
-// derive_ties.py emits six measured fields and never a disposition
-// (internal/harness/corpus/oracle/derive_ties.py:118-126), so without this
-// carry-forward `make derive -update-ledgers` silently erases every
-// hand-written field, and the gate could not see it happen.
-func MergeTieDispositions(derived []TieEntry, prior *TieLedger) []TieEntry {
+// MergeTieDispositions copies the hand-written fields a derivation
+// cannot produce (Disposition, Reason, and Adjudicator) from prior onto
+// derived in place, matching by case id. Without it a re-derivation
+// erases every ruling. It is untagged so the gate exercises it, though
+// its caller sits behind the oracle build tag.
+func MergeTieDispositions(derived []TieEntry, prior *TieLedger) {
 	byCase := make(map[string]TieEntry, len(prior.Entries))
 	for _, e := range prior.Entries {
 		byCase[e.CaseID] = e
@@ -200,5 +182,4 @@ func MergeTieDispositions(derived []TieEntry, prior *TieLedger) []TieEntry {
 			derived[i].Adjudicator = p.Adjudicator
 		}
 	}
-	return derived
 }

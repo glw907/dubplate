@@ -11,20 +11,22 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 )
 
-// fakeShim resolves testdata/fakeshim relative to this package.
-func fakeShim(t *testing.T) string {
+// fakeVenv resolves testdata/fakevenv, whose python3 runs
+// testdata/fakeshim in place of derive_oracle.py, relative to this
+// package.
+func fakeVenv(t *testing.T) string {
 	t.Helper()
-	path, err := filepath.Abs(filepath.Join("testdata", "fakeshim"))
+	path, err := filepath.Abs(filepath.Join("testdata", "fakevenv"))
 	if err != nil {
-		t.Fatalf("resolve fakeshim path: %v", err)
+		t.Fatalf("resolve fakevenv path: %v", err)
 	}
 	return path
 }
 
 // testCase builds a minimal case (one item, one logged request) with
-// its response file written under a fresh case directory, and points
-// caseDir at that directory for the duration of the test.
-func testCase(t *testing.T, evalDate string) *cassette.Case {
+// its response file written under a fresh case directory, and returns
+// it with the options that derive it against the fake venv.
+func testCase(t *testing.T, evalDate string) (*cassette.Case, Options) {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "responses"), 0o755); err != nil {
@@ -46,15 +48,12 @@ func testCase(t *testing.T, evalDate string) *cassette.Case {
 		},
 	}
 
-	orig := caseDir
-	caseDir = func(*cassette.Case) (string, error) { return dir, nil }
-	t.Cleanup(func() { caseDir = orig })
-	return c
+	return c, Options{Venv: fakeVenv(t), Dir: dir}
 }
 
 func TestDeriveHitDecodesExpected(t *testing.T) {
-	c := testCase(t, "2024-01-15")
-	exp, err := Derive(context.Background(), c, Options{Shim: fakeShim(t)})
+	c, opts := testCase(t, "2024-01-15")
+	exp, err := Derive(context.Background(), c, opts)
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -80,8 +79,8 @@ func TestDeriveHitDecodesExpected(t *testing.T) {
 // (a mapping of penalty-key name to recommendation name beside three
 // plain floats) that a flat map[string]float64 cannot represent.
 func TestDeriveDecodesWeightsAndThresholds(t *testing.T) {
-	c := testCase(t, "2024-01-15")
-	exp, err := Derive(context.Background(), c, Options{Shim: fakeShim(t)})
+	c, opts := testCase(t, "2024-01-15")
+	exp, err := Derive(context.Background(), c, opts)
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -108,9 +107,9 @@ func TestDeriveDecodesWeightsAndThresholds(t *testing.T) {
 }
 
 func TestDeriveRejectsMissingThresholds(t *testing.T) {
-	c := testCase(t, "2024-01-15")
+	c, opts := testCase(t, "2024-01-15")
 	t.Setenv("FAKESHIM_OMIT_THRESHOLDS", "1")
-	_, err := Derive(context.Background(), c, Options{Shim: fakeShim(t)})
+	_, err := Derive(context.Background(), c, opts)
 	if err == nil {
 		t.Fatal("Derive with a shim that omits thresholds: got nil error, want one")
 	}
@@ -120,8 +119,8 @@ func TestDeriveRejectsMissingThresholds(t *testing.T) {
 }
 
 func TestDeriveRejectsEchoedDateMismatch(t *testing.T) {
-	c := testCase(t, "2024-06-01") // fakeshim always echoes 2024-01-15
-	_, err := Derive(context.Background(), c, Options{Shim: fakeShim(t)})
+	c, opts := testCase(t, "2024-06-01") // fakeshim always echoes 2024-01-15
+	_, err := Derive(context.Background(), c, opts)
 	if err == nil {
 		t.Fatal("Derive with a date the shim never echoed: got nil error, want one")
 	}
@@ -131,9 +130,9 @@ func TestDeriveRejectsEchoedDateMismatch(t *testing.T) {
 }
 
 func TestDeriveRejectsMissingWeights(t *testing.T) {
-	c := testCase(t, "2024-01-15")
+	c, opts := testCase(t, "2024-01-15")
 	t.Setenv("FAKESHIM_OMIT_WEIGHTS", "1")
-	_, err := Derive(context.Background(), c, Options{Shim: fakeShim(t)})
+	_, err := Derive(context.Background(), c, opts)
 	if err == nil {
 		t.Fatal("Derive with a shim that omits weights: got nil error, want one")
 	}
@@ -143,9 +142,9 @@ func TestDeriveRejectsMissingWeights(t *testing.T) {
 }
 
 func TestDeriveRejectsMissingConfigHash(t *testing.T) {
-	c := testCase(t, "2024-01-15")
+	c, opts := testCase(t, "2024-01-15")
 	t.Setenv("FAKESHIM_OMIT_HASH", "1")
-	_, err := Derive(context.Background(), c, Options{Shim: fakeShim(t)})
+	_, err := Derive(context.Background(), c, opts)
 	if err == nil {
 		t.Fatal("Derive with a shim that omits config_hash: got nil error, want one")
 	}
@@ -154,34 +153,21 @@ func TestDeriveRejectsMissingConfigHash(t *testing.T) {
 	}
 }
 
-func TestDeriveRejectsMultiSourceProfile(t *testing.T) {
-	origProfile := loadProfile
-	loadProfile = func(string) ([]byte, error) {
-		return []byte("plugins: musicbrainz discogs\n"), nil
-	}
-	t.Cleanup(func() { loadProfile = origProfile })
-
-	c := testCase(t, "2024-01-15")
-	_, err := Derive(context.Background(), c, Options{Shim: fakeShim(t)})
+func TestRenderProfileRejectsMultiSourceProfile(t *testing.T) {
+	_, err := renderProfile([]byte("plugins: musicbrainz discogs\n"), "/scratch/lib", "/scratch/lib/library.db", "127.0.0.1:54321")
 	if err == nil {
-		t.Fatal("Derive against a two-source profile: got nil error, want one")
+		t.Fatal("renderProfile of a two-source profile: got nil error, want one")
 	}
 	if !strings.Contains(err.Error(), "metadata sources") {
 		t.Errorf("error %q does not name the metadata-source count", err)
 	}
 }
 
-func TestDeriveRejectsZeroSourceProfile(t *testing.T) {
-	origProfile := loadProfile
-	loadProfile = func(string) ([]byte, error) {
-		return []byte("import:\n  timid: no\n"), nil // no plugins: line at all
-	}
-	t.Cleanup(func() { loadProfile = origProfile })
-
-	c := testCase(t, "2024-01-15")
-	_, err := Derive(context.Background(), c, Options{Shim: fakeShim(t)})
+func TestRenderProfileRejectsZeroSourceProfile(t *testing.T) {
+	// No plugins: line at all.
+	_, err := renderProfile([]byte("import:\n  timid: no\n"), "/scratch/lib", "/scratch/lib/library.db", "127.0.0.1:54321")
 	if err == nil {
-		t.Fatal("Derive against a profile with no plugins: line: got nil error, want one")
+		t.Fatal("renderProfile of a profile with no plugins: line: got nil error, want one")
 	}
 	if !strings.Contains(err.Error(), "metadata sources") {
 		t.Errorf("error %q does not name the metadata-source count", err)
@@ -189,11 +175,11 @@ func TestDeriveRejectsZeroSourceProfile(t *testing.T) {
 }
 
 func TestDeriveLaunchesExactlyOneShimProcess(t *testing.T) {
-	c := testCase(t, "2024-01-15")
+	c, opts := testCase(t, "2024-01-15")
 	callLog := filepath.Join(t.TempDir(), "calls.log")
 	t.Setenv("FAKESHIM_CALL_LOG", callLog)
 
-	if _, err := Derive(context.Background(), c, Options{Shim: fakeShim(t)}); err != nil {
+	if _, err := Derive(context.Background(), c, opts); err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
 
@@ -208,11 +194,11 @@ func TestDeriveLaunchesExactlyOneShimProcess(t *testing.T) {
 }
 
 func TestDeriveSetsPythonHashSeedZero(t *testing.T) {
-	c := testCase(t, "2024-01-15")
+	c, opts := testCase(t, "2024-01-15")
 	envLog := filepath.Join(t.TempDir(), "env.log")
 	t.Setenv("FAKESHIM_ENV_LOG", envLog)
 
-	if _, err := Derive(context.Background(), c, Options{Shim: fakeShim(t)}); err != nil {
+	if _, err := Derive(context.Background(), c, opts); err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
 
@@ -226,7 +212,11 @@ func TestDeriveSetsPythonHashSeedZero(t *testing.T) {
 }
 
 func TestRenderProfileSubstitutesHostAndBoxPaths(t *testing.T) {
-	rendered, err := renderProfile("estate", "/scratch/lib", "/scratch/lib/library.db", "127.0.0.1:54321")
+	raw, err := readProfile("estate")
+	if err != nil {
+		t.Fatalf("readProfile: %v", err)
+	}
+	rendered, err := renderProfile(raw, "/scratch/lib", "/scratch/lib/library.db", "127.0.0.1:54321")
 	if err != nil {
 		t.Fatalf("renderProfile: %v", err)
 	}
@@ -245,7 +235,11 @@ func TestRenderProfileSubstitutesHostAndBoxPaths(t *testing.T) {
 }
 
 func TestRenderProfileStockIsUntouchedByBoxPathSubstitution(t *testing.T) {
-	rendered, err := renderProfile("stock", "/scratch/lib", "/scratch/lib/library.db", "127.0.0.1:54321")
+	raw, err := readProfile("stock")
+	if err != nil {
+		t.Fatalf("readProfile: %v", err)
+	}
+	rendered, err := renderProfile(raw, "/scratch/lib", "/scratch/lib/library.db", "127.0.0.1:54321")
 	if err != nil {
 		t.Fatalf("renderProfile: %v", err)
 	}

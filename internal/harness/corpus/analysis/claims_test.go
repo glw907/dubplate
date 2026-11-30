@@ -27,19 +27,19 @@ func TestCheckClaimsAgainstARealRecord(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c, err := LoadClaims("testdata/claims/" + tt.dir)
+			c, err := loadClaims("testdata/claims/" + tt.dir)
 			if err != nil {
-				t.Fatalf("LoadClaims: %v", err)
+				t.Fatalf("loadClaims: %v", err)
 			}
-			err = CheckClaims(exp, c)
+			err = checkClaims(exp, c)
 			if tt.wantHas == "" {
 				if err != nil {
-					t.Fatalf("CheckClaims: %v", err)
+					t.Fatalf("checkClaims: %v", err)
 				}
 				return
 			}
 			if err == nil {
-				t.Fatalf("CheckClaims accepted claims whose %s", tt.name)
+				t.Fatalf("checkClaims accepted claims whose %s", tt.name)
 			}
 			if !strings.Contains(err.Error(), tt.wantHas) {
 				t.Errorf("error %q does not mention %q", err, tt.wantHas)
@@ -60,9 +60,9 @@ func TestLoadClaimsRejectsUnusableFiles(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := LoadClaims(tt.dir)
+			_, err := loadClaims(tt.dir)
 			if err == nil {
-				t.Fatalf("LoadClaims accepted a case with %s", tt.name)
+				t.Fatalf("loadClaims accepted a case with %s", tt.name)
 			}
 			if !strings.Contains(err.Error(), tt.wantHas) {
 				t.Errorf("error %q does not mention %q", err, tt.wantHas)
@@ -77,13 +77,13 @@ func TestLoadClaimsRejectsUnusableFiles(t *testing.T) {
 // so a committed record with no candidate at all is reachable.
 func TestCheckClaimsRefusesToVerifyAnEmptyCandidateList(t *testing.T) {
 	exp := loadRecord(t, "records/zero-candidates.json")
-	c, err := LoadClaims("testdata/claims/good")
+	c, err := loadClaims("testdata/claims/good")
 	if err != nil {
-		t.Fatalf("LoadClaims: %v", err)
+		t.Fatalf("loadClaims: %v", err)
 	}
-	err = CheckClaims(exp, c)
+	err = checkClaims(exp, c)
 	if err == nil {
-		t.Fatal("CheckClaims accepted claims about a record with no candidates")
+		t.Fatal("checkClaims accepted claims about a record with no candidates")
 	}
 	if !strings.Contains(err.Error(), "no candidate") {
 		t.Errorf("error %q does not name the empty candidate list", err)
@@ -97,24 +97,24 @@ func TestCheckClaimsRefusesToVerifyAnEmptyCandidateList(t *testing.T) {
 // carries a candidate the claim never expected, which is the mutation
 // that proves the mode cannot mask a degraded normal case.
 func TestCheckClaimsZeroCandidateMode(t *testing.T) {
-	c, err := LoadClaims("testdata/claims/zero-candidates")
+	c, err := loadClaims("testdata/claims/zero-candidates")
 	if err != nil {
-		t.Fatalf("LoadClaims: %v", err)
+		t.Fatalf("loadClaims: %v", err)
 	}
 
 	t.Run("a record with genuinely no candidate satisfies the claim", func(t *testing.T) {
 		exp := loadRecord(t, "records/zero-candidates.json")
-		if err := CheckClaims(exp, c); err != nil {
-			t.Fatalf("CheckClaims: %v", err)
+		if err := checkClaims(exp, c); err != nil {
+			t.Fatalf("checkClaims: %v", err)
 		}
 	})
 
 	t.Run("a record carrying a candidate fails the claim", func(t *testing.T) {
 		exp := loadRecord(t, "claims/record.json")
 		exp.Recommendation = "none" // isolate the candidate-count assertion from the unrelated recommendation mismatch
-		err := CheckClaims(exp, c)
+		err := checkClaims(exp, c)
 		if err == nil {
-			t.Fatal("CheckClaims accepted a zero-candidate claim against a record that carries a candidate")
+			t.Fatal("checkClaims accepted a zero-candidate claim against a record that carries a candidate")
 		}
 		if !strings.Contains(err.Error(), "carries 1") {
 			t.Errorf("error %q does not name the candidate count the claim failed to mask", err)
@@ -123,13 +123,13 @@ func TestCheckClaimsZeroCandidateMode(t *testing.T) {
 }
 
 // TestLoadClaimsAllowsZeroCandidateModeWithNoBestAlbumID proves the
-// best_album_id gate LoadClaims otherwise enforces is lifted only when
+// best_album_id gate loadClaims otherwise enforces is lifted only when
 // min_candidates: 0 is declared, not simply whenever the field is
 // absent.
 func TestLoadClaimsAllowsZeroCandidateModeWithNoBestAlbumID(t *testing.T) {
-	c, err := LoadClaims("testdata/claims/zero-candidates")
+	c, err := loadClaims("testdata/claims/zero-candidates")
 	if err != nil {
-		t.Fatalf("LoadClaims rejected a zero-candidate claims file: %v", err)
+		t.Fatalf("loadClaims rejected a zero-candidate claims file: %v", err)
 	}
 	if c.BestAlbumID != "" {
 		t.Errorf("best_album_id = %q, want empty", c.BestAlbumID)

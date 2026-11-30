@@ -27,9 +27,9 @@ type committedCase struct {
 // readCommittedCase reads the already-committed smoke case id's
 // primary response document and its committed Input.Items, the two
 // halves [ProjectItems]' round-trip proof diffs against each other.
-func readCommittedCase(t *testing.T, root, id string) (doc []byte, items []map[string]any) {
+func readCommittedCase(t *testing.T, id string) (doc []byte, items []map[string]any) {
 	t.Helper()
-	dir := filepath.Join(root, "corpus", "cases", id)
+	dir := filepath.Join(repo, "corpus", "cases", id)
 
 	data, err := os.ReadFile(filepath.Join(dir, "case.json"))
 	if err != nil {
@@ -115,10 +115,9 @@ func diffFields(i int, got, want map[string]any) []string {
 }
 
 func TestProjectItemsMatchesCleanMatch(t *testing.T) {
-	root := repo
-	doc, want := readCommittedCase(t, root, "clean-match")
+	doc, want := readCommittedCase(t, "clean-match")
 
-	got, err := ProjectItems(doc, nil, false)
+	got, err := ProjectItems(doc, nil)
 	if err != nil {
 		t.Fatalf("ProjectItems: %v", err)
 	}
@@ -134,10 +133,9 @@ func TestProjectItemsMatchesCleanMatch(t *testing.T) {
 }
 
 func TestProjectItemsMatchesMultiDisc(t *testing.T) {
-	root := repo
-	doc, want := readCommittedCase(t, root, "multi-disc")
+	doc, want := readCommittedCase(t, "multi-disc")
 
-	got, err := ProjectItems(doc, nil, false)
+	got, err := ProjectItems(doc, nil)
 	if err != nil {
 		t.Fatalf("ProjectItems: %v", err)
 	}
@@ -153,10 +151,9 @@ func TestProjectItemsMatchesMultiDisc(t *testing.T) {
 }
 
 func TestProjectItemsMatchesVariousArtists(t *testing.T) {
-	root := repo
-	doc, want := readCommittedCase(t, root, "various-artists")
+	doc, want := readCommittedCase(t, "various-artists")
 
-	got, err := ProjectItems(doc, nil, false)
+	got, err := ProjectItems(doc, nil)
 	if err != nil {
 		t.Fatalf("ProjectItems: %v", err)
 	}
@@ -172,21 +169,20 @@ func TestProjectItemsMatchesVariousArtists(t *testing.T) {
 }
 
 // TestProjectItemsAppliesOverridesLikeYearPenalty proves the overrides
-// reuse (B1's second half): year-penalty's committed items all carry
+// reuse: year-penalty's committed items all carry
 // year: 1978 while the release document itself dates to 1991, a
 // divergence only a per-item field override can produce, and this
 // test drives that exact override list through ProjectItems' overrides
 // parameter rather than assuming the baseline alone would match.
 func TestProjectItemsAppliesOverridesLikeYearPenalty(t *testing.T) {
-	root := repo
-	doc, want := readCommittedCase(t, root, "year-penalty")
+	doc, want := readCommittedCase(t, "year-penalty")
 
 	overrides := make([]Override, len(want))
 	for i := range want {
 		overrides[i] = Override{Op: OpField, Index: i, Fields: map[string]any{"year": 1978}}
 	}
 
-	got, err := ProjectItems(doc, overrides, false)
+	got, err := ProjectItems(doc, overrides)
 	if err != nil {
 		t.Fatalf("ProjectItems: %v", err)
 	}
@@ -202,14 +198,14 @@ func TestProjectItemsAppliesOverridesLikeYearPenalty(t *testing.T) {
 }
 
 func TestProjectItemsRejectsMalformedJSON(t *testing.T) {
-	_, err := ProjectItems([]byte("not json"), nil, false)
+	_, err := ProjectItems([]byte("not json"), nil)
 	if err == nil {
 		t.Fatal("ProjectItems against malformed JSON: got nil error, want one")
 	}
 }
 
 func TestProjectItemsRejectsAMissingID(t *testing.T) {
-	_, err := ProjectItems([]byte(`{"title": "No Id", "media": [{"tracks": [{"position": 1}]}]}`), nil, false)
+	_, err := ProjectItems([]byte(`{"title": "No Id", "media": [{"tracks": [{"position": 1}]}]}`), nil)
 	if err == nil {
 		t.Fatal("ProjectItems against a document with no release id: got nil error, want one")
 	}
@@ -219,7 +215,7 @@ func TestProjectItemsRejectsAMissingID(t *testing.T) {
 }
 
 func TestProjectItemsRejectsEmptyMedia(t *testing.T) {
-	_, err := ProjectItems([]byte(`{"id": "aaaaaaaa-1111-2222-3333-444444444444", "title": "No Media"}`), nil, false)
+	_, err := ProjectItems([]byte(`{"id": "aaaaaaaa-1111-2222-3333-444444444444", "title": "No Media"}`), nil)
 	if err == nil {
 		t.Fatal("ProjectItems against a document with no media: got nil error, want one")
 	}
@@ -229,10 +225,9 @@ func TestProjectItemsRejectsEmptyMedia(t *testing.T) {
 }
 
 func TestProjectItemsPropagatesAnOutOfRangeOverride(t *testing.T) {
-	root := repo
-	doc, _ := readCommittedCase(t, root, "clean-match")
+	doc, _ := readCommittedCase(t, "clean-match")
 
-	_, err := ProjectItems(doc, []Override{{Op: OpField, Index: 999, Fields: map[string]any{"title": "x"}}}, false)
+	_, err := ProjectItems(doc, []Override{{Op: OpField, Index: 999, Fields: map[string]any{"title": "x"}}})
 	if err == nil {
 		t.Fatal("ProjectItems with an out-of-range override index: got nil error, want one")
 	}
@@ -242,130 +237,13 @@ func TestProjectItemsPropagatesAnOutOfRangeOverride(t *testing.T) {
 }
 
 func TestProjectItemsFencesMBAlbumIDOverride(t *testing.T) {
-	root := repo
-	doc, _ := readCommittedCase(t, root, "clean-match")
+	doc, _ := readCommittedCase(t, "clean-match")
 
-	_, err := ProjectItems(doc, []Override{{Op: OpField, Index: 0, Fields: map[string]any{mbAlbumIDField: "forged-id"}}}, false)
+	_, err := ProjectItems(doc, []Override{{Op: OpField, Index: 0, Fields: map[string]any{mbAlbumIDField: "forged-id"}}})
 	if err == nil {
-		t.Fatal("ProjectItems overriding mb_albumid without allowAlbumIDOverride: got nil error, want one")
+		t.Fatal("ProjectItems overriding mb_albumid against the fence: got nil error, want one")
 	}
 	if !strings.Contains(err.Error(), "fenced off") {
 		t.Errorf("error %q does not explain the mb_albumid fence", err)
-	}
-}
-
-// wantYearPenaltyFacts is year-penalty's response document's own
-// structural facts, transcribed by hand from responses/001.json (its
-// release-group's first-release-date agrees with the release's own
-// date, 1991-09-24; the override that diverges Input.Items' year to
-// 1978 lives in case.json, not the captured document): a diff against
-// this literal, not against FormatFacts' own output, is what proves
-// the format matches the document rather than merely itself.
-const wantYearPenaltyFacts = `release date: 1991-09-24
-release-group first-release-date: 1991-09-24
-release status: Official
-discs: 1
-  disc 1: 12 tracks
-aliases:
-  release:
-    none
-  artist-credit "Nirvana":
-    Nirvana (type: Artist name, locale: en)
-    Nirvana US
-    ニルヴァーナ (type: Artist name, locale: ja)
-`
-
-func TestFormatFactsMatchesYearPenalty(t *testing.T) {
-	root := repo
-	doc, _ := readCommittedCase(t, root, "year-penalty")
-
-	facts, err := ExtractFacts(doc)
-	if err != nil {
-		t.Fatalf("ExtractFacts: %v", err)
-	}
-	got := FormatFacts(facts)
-	if got != wantYearPenaltyFacts {
-		t.Errorf("FormatFacts(year-penalty) =\n%s\nwant\n%s", got, wantYearPenaltyFacts)
-	}
-}
-
-// wantMultiDiscFacts is multi-disc's response document's own
-// structural facts (The Wall, two 13-track CDs; a release-group
-// first-release-date of 1979-11-30 against the release's own
-// 1984-09), transcribed by hand for the same reason
-// wantYearPenaltyFacts is.
-const wantMultiDiscFacts = `release date: 1984-09
-release-group first-release-date: 1979-11-30
-release status: Official
-discs: 2
-  disc 1: 13 tracks
-  disc 2: 13 tracks
-aliases:
-  release:
-    none
-  artist-credit "Pink Floyd":
-    Floyd (type: Search hint)
-    Pink Floid (type: Search hint)
-    Pink Floyd (type: Artist name, locale: en)
-    The Pink Floyd (type: Search hint)
-    ピンク・フロイド (type: Artist name, locale: ja)
-    핑크 플로이드 (type: Artist name, locale: ko)
-`
-
-func TestFormatFactsMatchesMultiDisc(t *testing.T) {
-	root := repo
-	doc, _ := readCommittedCase(t, root, "multi-disc")
-
-	facts, err := ExtractFacts(doc)
-	if err != nil {
-		t.Fatalf("ExtractFacts: %v", err)
-	}
-	got := FormatFacts(facts)
-	if got != wantMultiDiscFacts {
-		t.Errorf("FormatFacts(multi-disc) =\n%s\nwant\n%s", got, wantMultiDiscFacts)
-	}
-}
-
-// noAliasesDoc is a hand-written release document that documents no
-// alias at all: no top-level `aliases` entries and no artist-credit
-// entry carrying an `aliases` array, the shape a `harness corpus synth`-built
-// document always has (marshalRelease never writes an aliases field).
-const noAliasesDoc = `{
-  "id": "aaaaaaaa-1111-2222-3333-444444444444",
-  "title": "No Aliases",
-  "date": "2000-01-01",
-  "status": "Official",
-  "release-group": {"first-release-date": "2000-01-01"},
-  "artist-credit": [{"name": "Solo Artist", "artist": {"id": "bbbbbbbb-1111-2222-3333-444444444444"}}],
-  "media": [{"tracks": [{"position": 1, "title": "Only Track", "length": 100000, "recording": {"id": "cccccccc-1111-2222-3333-444444444444"}}]}]
-}`
-
-// wantNoAliasesFacts is noAliasesDoc's structural facts: an explicit
-// "aliases: none" line, never an omitted section, so a document that
-// documents no alias is never indistinguishable from a formatting bug
-// that silently dropped a populated aliases section.
-const wantNoAliasesFacts = `release date: 2000-01-01
-release-group first-release-date: 2000-01-01
-release status: Official
-discs: 1
-  disc 1: 1 tracks
-aliases: none
-`
-
-func TestFormatFactsPrintsExplicitNoneForADocumentWithNoAliases(t *testing.T) {
-	facts, err := ExtractFacts([]byte(noAliasesDoc))
-	if err != nil {
-		t.Fatalf("ExtractFacts: %v", err)
-	}
-	got := FormatFacts(facts)
-	if got != wantNoAliasesFacts {
-		t.Errorf("FormatFacts(no-aliases) =\n%s\nwant\n%s", got, wantNoAliasesFacts)
-	}
-}
-
-func TestExtractFactsRejectsMalformedJSON(t *testing.T) {
-	_, err := ExtractFacts([]byte("not json"))
-	if err == nil {
-		t.Fatal("ExtractFacts against malformed JSON: got nil error, want one")
 	}
 }

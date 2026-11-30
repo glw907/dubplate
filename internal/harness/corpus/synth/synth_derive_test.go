@@ -13,6 +13,8 @@ package synth
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -22,36 +24,18 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/oracle"
 )
 
-// venvOptions resolves the pinned oracle venv, honoring
-// DUBPLATE_ORACLE_VENV per corpus/README.md's freeze section, the same
-// resolution the derivation tests of internal/harness/corpus/oracle use.
+// venvOptions resolves the pinned oracle venv through
+// [oracle.DefaultVenv] and fails when it was never built.
 func venvOptions(t *testing.T) oracle.Options {
 	t.Helper()
-	venv := os.Getenv("DUBPLATE_ORACLE_VENV")
-	if venv == "" {
-		venv = filepath.Join(repo, "tools", "venv", ".venv")
+	venv, err := oracle.DefaultVenv()
+	if err != nil {
+		t.Fatalf("locate repo root: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(venv, "bin", "python3")); err != nil {
 		t.Fatalf("no venv at %s: build it per tools/venv/README.md: %v", venv, err)
 	}
 	return oracle.Options{Venv: venv}
-}
-
-// writeCase writes c's case.json and its release response into dir,
-// the same layout `harness corpus synth` itself produces.
-func writeCase(t *testing.T, dir string, c *cassette.Case, doc []byte) {
-	t.Helper()
-	if err := cassette.Create(dir); err != nil {
-		t.Fatalf("create case dir: %v", err)
-	}
-	name, err := cassette.WriteResponse(dir, 1, doc)
-	if err != nil {
-		t.Fatalf("write release response: %v", err)
-	}
-	c.Requests[0].Response = name
-	if err := c.Write(dir); err != nil {
-		t.Fatalf("write case: %v", err)
-	}
 }
 
 // missFileExists reports whether dir carries a misses.json,
@@ -63,7 +47,7 @@ func missFileExists(t *testing.T, dir string) bool {
 	if err == nil {
 		return true
 	}
-	if !os.IsNotExist(err) {
+	if !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("stat misses.json: %v", err)
 	}
 	return false
@@ -83,7 +67,9 @@ func TestGeneratedCaseRoundTripsThroughRealDerivation(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	writeCase(t, dir, c, doc)
+	if err := Write(dir, c, doc); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
 
 	loaded, err := cassette.LoadCase(dir)
 	if err != nil {
@@ -173,7 +159,9 @@ func derivedYearPenalty(t *testing.T, id string, spec *ReleaseSpec) float64 {
 	}
 
 	dir := t.TempDir()
-	writeCase(t, dir, c, doc)
+	if err := Write(dir, c, doc); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
 
 	loaded, err := cassette.LoadCase(dir)
 	if err != nil {
@@ -228,7 +216,9 @@ func TestMalformedReleaseDocumentFailsLoudly(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	writeCase(t, dir, c, corrupted)
+	if err := Write(dir, c, corrupted); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
 
 	loaded, err := cassette.LoadCase(dir)
 	if err != nil {

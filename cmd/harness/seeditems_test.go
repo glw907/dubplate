@@ -43,16 +43,8 @@ func writeScratchCase(t *testing.T) string {
 	c.Input.Items = nil
 
 	dir := filepath.Join(t.TempDir(), "scratch-case")
-	if err := cassette.Create(dir); err != nil {
-		t.Fatalf("create case dir: %v", err)
-	}
-	name, err := cassette.WriteResponse(dir, 1, doc)
-	if err != nil {
-		t.Fatalf("write response: %v", err)
-	}
-	c.Requests[0].Response = name
-	if err := c.Write(dir); err != nil {
-		t.Fatalf("write case.json: %v", err)
+	if err := synth.Write(dir, c, doc); err != nil {
+		t.Fatalf("synth.Write: %v", err)
 	}
 	return dir
 }
@@ -126,7 +118,7 @@ func TestRunSeedItemsFailsOnAMissingCaseDir(t *testing.T) {
 func TestRunSeedItemsFailsWhenCaseCarriesNoRequests(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "no-requests-case")
 	c := &cassette.Case{ID: "no-requests-case", Profile: "estate", EvalDate: "2024-01-15"}
-	if err := c.Write(dir); err != nil {
+	if err := cassette.SaveCase(dir, c); err != nil {
 		t.Fatalf("write case.json: %v", err)
 	}
 
@@ -202,25 +194,25 @@ func TestRunSeedItemsFactsWritesNothing(t *testing.T) {
 	}
 	before := snapshotCaseDir(t, dir)
 
-	if _, err := runSeedItemsFacts(dir); err != nil {
-		t.Fatalf("runSeedItemsFacts: %v", err)
+	if _, err := runFacts(dir); err != nil {
+		t.Fatalf("runFacts: %v", err)
 	}
 
 	after := snapshotCaseDir(t, dir)
 	if !reflect.DeepEqual(before.content, after.content) {
-		t.Errorf("runSeedItemsFacts changed case dir content: before %v, after %v", before.content, after.content)
+		t.Errorf("runFacts changed case dir content: before %v, after %v", before.content, after.content)
 	}
 	if !reflect.DeepEqual(before.modTime, after.modTime) {
-		t.Errorf("runSeedItemsFacts touched a case dir file's mtime: before %v, after %v", before.modTime, after.modTime)
+		t.Errorf("runFacts touched a case dir file's mtime: before %v, after %v", before.modTime, after.modTime)
 	}
 }
 
 func TestRunSeedItemsFactsReturnsTheFormattedFacts(t *testing.T) {
 	dir := writeScratchCase(t)
 
-	out, err := runSeedItemsFacts(dir)
+	out, err := runFacts(dir)
 	if err != nil {
-		t.Fatalf("runSeedItemsFacts: %v", err)
+		t.Fatalf("runFacts: %v", err)
 	}
 	if !strings.Contains(out, "release date: 1999-03-02") {
 		t.Errorf("facts output %q does not carry the release date", out)

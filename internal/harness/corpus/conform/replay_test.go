@@ -5,175 +5,129 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"regexp"
+	"runtime/debug"
 	"slices"
-	"strings"
 
 	"github.com/glw907/dubplate/internal/engine/matcher"
 	"github.com/glw907/dubplate/internal/harness/corpus/analysis"
 )
 
-// componentMethods is conform's own decoder-method set: the mirror of
-// analysis.CheckComponentTable's coverage check, maintained separately
-// because analysis.componentMethods is unexported and behind the
-// territory wall (fold, M-g). Two independently maintained lists
-// stating the same fact is the point: a disagreement between them is a
-// gate failure, not a silent skip. Every method here must have at
-// least one replayed row (TestComponentTableReplaysAllRows), and every
-// row's method must be one of these (ReplayRow).
-var componentMethods = []string{
-	"add",
-	"add_data_source",
-	"add_equality",
-	"add_expr",
-	"add_number",
-	"add_priority",
-	"add_ratio",
-	"add_string",
-	"generic_penalty_keys",
-	"string_dist",
-	"track_distance",
+// A replayer replays one components.json row against the matcher
+// primitive its method names and compares the result with row.Output.
+// Its errors carry no row prefix; replayRow adds one.
+type replayer func(row analysis.ComponentRow) ([]nearMiss, error)
+
+// replayers is conform's own decoder-method set, keyed by method. It
+// mirrors analysis.CheckComponentTable's coverage check, which this
+// package cannot read, so the two lists are maintained separately on
+// purpose: a disagreement between them is a gate failure, not a silent
+// skip. Every method here must have at least one replayed row, and
+// every row's method must be one of these.
+var replayers = map[string]replayer{
+	"add":                  replayAddMethod,
+	"add_data_source":      replayAddDataSource,
+	"add_equality":         adder(callAddEquality),
+	"add_expr":             adder(callAddExpr),
+	"add_number":           adder(callAddNumber),
+	"add_priority":         adder(callAddPriority),
+	"add_ratio":            adder(callAddRatio),
+	"add_string":           adder(callAddString),
+	"generic_penalty_keys": replayGenericPenaltyKeysRow,
+	"string_dist":          replayStringDist,
+	"track_distance":       replayTrackDistance,
 }
 
-// ReplayOutcome is the result of replaying one components.json row
-// against the matcher primitive its method names.
-type ReplayOutcome struct {
-	// RowID is the row's own id, named in every error this outcome
-	// carries.
-	RowID string
-	// Method is the row's method, once it resolved to one conform
-	// knows; empty when the method itself was unrecognized.
-	Method string
-	// Err is non-nil when the row failed outright: an unknown method,
-	// an unresolvable argument shape, or an output that disagrees with
-	// the committed row beyond the 1e-12 fallback.
-	Err error
-	// NearMiss is true when every field matched only within the
-	// 1e-12 relative fallback and none was bit-identical: a finding to
-	// report, not a failure.
-	NearMiss bool
-	// Detail names the field or fields that were near misses, for the
-	// pass report's finding list.
-	Detail string
+// adder returns the replayer for a method of the adder shape, whose
+// every call goes through call.
+func adder(call adderCall) replayer {
+	return func(row analysis.ComponentRow) ([]nearMiss, error) {
+		var args adderArgs
+		if err := json.Unmarshal(row.Args, &args); err != nil {
+			return nil, fmt.Errorf("args: %w", err)
+		}
+		return replayAdderShape(row, args, call)
+	}
 }
 
-// ReplaySummary is the outcome of replaying an entire component table.
-type ReplaySummary struct {
-	// CountByMethod is the number of rows successfully replayed under
-	// each method conform dispatched to. A row that failed outright is
-	// not counted here, so a decoder that silently swallows a bad row
-	// cannot inflate this total.
-	CountByMethod map[string]int
-	// NearMisses lists every row that matched only within the 1e-12
-	// fallback, which the replay must report rather than absorb.
-	NearMisses []ReplayOutcome
-	// TotalRows is len(table.Rows), for the "nothing was skipped"
-	// check: total replayed must equal this.
-	TotalRows int
+func replayGenericPenaltyKeysRow(row analysis.ComponentRow) ([]nearMiss, error) {
+	var args aggregateArgs
+	if err := json.Unmarshal(row.Args, &args); err != nil {
+		return nil, fmt.Errorf("args: %w", err)
+	}
+	return replayGenericPenaltyKeys(row, args)
 }
 
-// ReplayTable replays every row in t and returns the per-method tally,
-// the near-miss findings, and every row failure joined into one error.
-// A row that fails is excluded from CountByMethod, which is what makes
-// "replayed count == table row count" catch a silently skipped row.
-// translit is the [matcher.Tunables.Transliterate] every replayed
-// string comparison runs under.
-func ReplayTable(t *analysis.ComponentTable, translit func(rune) (string, bool)) (ReplaySummary, error) {
-	summary := ReplaySummary{CountByMethod: make(map[string]int), TotalRows: len(t.Rows)}
+// replaySummary is the outcome of replaying an entire component table.
+type replaySummary struct {
+	// countByMethod is the number of rows replayed without failure under
+	// each method; a failed row is not counted.
+	countByMethod map[string]int
+	nearMisses    []nearMiss
+}
+
+// replayTable replays every row in t and returns the per-method tally,
+// the near misses, and every row failure joined into one error.
+// Every replayed string comparison runs under testTransliterate.
+func replayTable(t *analysis.ComponentTable) (replaySummary, error) {
+	summary := replaySummary{countByMethod: make(map[string]int)}
 	var errs []error
 	for _, row := range t.Rows {
-		outcome := ReplayRow(row, translit)
-		if outcome.Err != nil {
-			errs = append(errs, outcome.Err)
+		near, err := replayRow(row)
+		if err != nil {
+			errs = append(errs, err)
 			continue
 		}
-		summary.CountByMethod[outcome.Method]++
-		if outcome.NearMiss {
-			summary.NearMisses = append(summary.NearMisses, outcome)
-		}
+		summary.countByMethod[row.Method]++
+		summary.nearMisses = append(summary.nearMisses, near...)
 	}
 	return summary, errors.Join(errs...)
 }
 
-// ReplayRow decodes row per its method (dispatching on method, and
-// inside method "add" on the argument shape: eleven methods, twelve
-// shapes), replays it against the matcher, and compares the result
-// against row.Output. An unknown method or an unresolvable shape is a
-// failure naming row.ID, never a skip.
-func ReplayRow(row analysis.ComponentRow, translit func(rune) (string, bool)) (outcome ReplayOutcome) {
+// replayRow replays row through the replayer its method names. An
+// unknown method or an unresolvable shape is a failure naming row.ID,
+// never a skip, and so is a panic, whose stack the error carries.
+func replayRow(row analysis.ComponentRow) (near []nearMiss, err error) {
+	replay, ok := replayers[row.Method]
+	if !ok {
+		return nil, fmt.Errorf("component %s: unknown method %q", row.ID, row.Method)
+	}
 	defer func() {
 		if r := recover(); r != nil {
-			outcome = rowErr(row, fmt.Errorf("panic: %v", r))
+			near, err = nil, fmt.Errorf("component %s: panic: %v\n%s", row.ID, r, debug.Stack())
 		}
 	}()
-
-	if !slices.Contains(componentMethods, row.Method) {
-		return ReplayOutcome{RowID: row.ID, Err: fmt.Errorf("component %s: unknown method %q", row.ID, row.Method)}
+	near, err = replay(row)
+	if err != nil {
+		return nil, fmt.Errorf("component %s: %w", row.ID, err)
 	}
-
-	switch row.Method {
-	case "add":
-		return replayAddMethod(row, translit)
-	case "add_equality", "add_expr", "add_number", "add_priority", "add_ratio", "add_string":
-		var args adderArgs
-		if err := json.Unmarshal(row.Args, &args); err != nil {
-			return rowErr(row, fmt.Errorf("args: %w", err))
-		}
-		return replayAdderShape(row, args, translit)
-	case "generic_penalty_keys":
-		var args aggregateArgs
-		if err := json.Unmarshal(row.Args, &args); err != nil {
-			return rowErr(row, fmt.Errorf("args: %w", err))
-		}
-		return replayGenericPenaltyKeys(row, args)
-	case "string_dist":
-		return replayStringDist(row, translit)
-	case "track_distance":
-		return replayTrackDistance(row, translit)
-	case "add_data_source":
-		return replayAddDataSource(row)
-	default:
-		// Unreachable: componentMethods was checked above, and every
-		// entry in it is handled by one of the cases.
-		return rowErr(row, fmt.Errorf("no dispatcher registered for method %q", row.Method))
-	}
-}
-
-// rowErr returns the failure outcome for row, wrapping err under the
-// "component <id>" prefix every error this package reports carries.
-func rowErr(row analysis.ComponentRow, err error) ReplayOutcome {
-	return ReplayOutcome{RowID: row.ID, Method: row.Method, Err: fmt.Errorf("component %s: %w", row.ID, err)}
+	return near, nil
 }
 
 // replayAddMethod splits method "add"'s two incompatible argument
 // shapes: args.key names the adder shape (a replay of Distance.Add
 // itself), args.weights names the aggregate shape (the raw, max, and
 // normalized arithmetic over a set of added penalties). A row carrying
-// neither, or both, is a failure naming the row id.
-func replayAddMethod(row analysis.ComponentRow, translit func(rune) (string, bool)) ReplayOutcome {
+// neither, or both, is a failure.
+func replayAddMethod(row analysis.ComponentRow) ([]nearMiss, error) {
 	var probe struct {
 		Key     *string             `json:"key"`
 		Weights *map[string]float64 `json:"weights"`
 	}
 	if err := json.Unmarshal(row.Args, &probe); err != nil {
-		return rowErr(row, fmt.Errorf("args: %w", err))
+		return nil, fmt.Errorf("args: %w", err)
 	}
 	switch {
 	case probe.Key != nil && probe.Weights == nil:
-		var args adderArgs
-		if err := json.Unmarshal(row.Args, &args); err != nil {
-			return rowErr(row, fmt.Errorf("args: %w", err))
-		}
-		return replayAdderShape(row, args, translit)
+		return adder(callAdd)(row)
 	case probe.Weights != nil && probe.Key == nil:
 		var args aggregateArgs
 		if err := json.Unmarshal(row.Args, &args); err != nil {
-			return rowErr(row, fmt.Errorf("args: %w", err))
+			return nil, fmt.Errorf("args: %w", err)
 		}
 		return replayAggregateShape(row, args)
 	default:
-		return rowErr(row, errors.New(`method "add" args carry neither key nor weights, or both`))
+		return nil, errors.New(`method "add" args carry neither key nor weights, or both`)
 	}
 }
 
@@ -181,7 +135,7 @@ func replayAddMethod(row analysis.ComponentRow, translit func(rune) (string, boo
 // add_expr, add_number, add_priority, add_ratio, and add_string. Each
 // row is a replay of the full call prefix against a fresh accumulator,
 // and the output is that key's raw penalty slice in append order
-// (derive_component.py:241-254). args.key is the literal penalty key
+// (derive_component.py's adder rows). args.key is the literal penalty key
 // the adder was called with, not a beets weight key, so replay scores
 // against plain default tunables: no view in this shape ever consults
 // a weight.
@@ -199,40 +153,29 @@ type adderOutput struct {
 // elements, to dist under key.
 type adderCall func(dist *matcher.Distance, key string, elems []json.RawMessage) error
 
-var adderCalls = map[string]adderCall{
-	"add":          callAdd,
-	"add_equality": callAddEquality,
-	"add_expr":     callAddExpr,
-	"add_number":   callAddNumber,
-	"add_priority": callAddPriority,
-	"add_ratio":    callAddRatio,
-	"add_string":   callAddString,
-}
-
-func replayAdderShape(row analysis.ComponentRow, args adderArgs, translit func(rune) (string, bool)) ReplayOutcome {
-	call := adderCalls[row.Method]
+func replayAdderShape(row analysis.ComponentRow, args adderArgs, call adderCall) ([]nearMiss, error) {
 	tun := matcher.DefaultTunables()
-	tun.Transliterate = translit
+	tun.Transliterate = testTransliterate
 	dist := matcher.NewDistance(tun)
 	for i, raw := range args.Calls {
 		elems, err := decodeCallElems(raw)
 		if err != nil {
-			return rowErr(row, fmt.Errorf("calls[%d]: %w", i, err))
+			return nil, fmt.Errorf("calls[%d]: %w", i, err)
 		}
 		if err := call(dist, args.Key, elems); err != nil {
-			return rowErr(row, fmt.Errorf("calls[%d]: %w", i, err))
+			return nil, fmt.Errorf("calls[%d]: %w", i, err)
 		}
 	}
 
 	var want adderOutput
 	if err := json.Unmarshal(row.Output, &want); err != nil {
-		return rowErr(row, fmt.Errorf("output: %w", err))
+		return nil, fmt.Errorf("output: %w", err)
 	}
 	checks, err := checkFloatSlice("penalties", want.Penalties, dist.Penalties(args.Key))
 	if err != nil {
-		return rowErr(row, err)
+		return nil, err
 	}
-	return checkFields(row, checks)
+	return checkFields(row.ID, checks)
 }
 
 func decodeCallElems(raw json.RawMessage) ([]json.RawMessage, error) {
@@ -516,99 +459,99 @@ func applyAggregateCalls(dist *matcher.Distance, calls []json.RawMessage) error 
 	return nil
 }
 
-func replayAggregateShape(row analysis.ComponentRow, args aggregateArgs) ReplayOutcome {
+func replayAggregateShape(row analysis.ComponentRow, args aggregateArgs) ([]nearMiss, error) {
 	tun := tunablesWithOverrides(args.Weights)
 	dist := matcher.NewDistance(tun)
 	if err := applyAggregateCalls(dist, args.Calls); err != nil {
-		return rowErr(row, err)
+		return nil, err
 	}
 
 	var want aggregateOutput
 	if err := json.Unmarshal(row.Output, &want); err != nil {
-		return rowErr(row, fmt.Errorf("output: %w", err))
+		return nil, fmt.Errorf("output: %w", err)
 	}
 	wantItems, err := decodeItems(want.Items)
 	if err != nil {
-		return rowErr(row, fmt.Errorf("output.items: %w", err))
+		return nil, fmt.Errorf("output.items: %w", err)
 	}
 
 	checks := []fieldCheck{
-		{Name: "distance", Want: want.Distance, Got: dist.Distance()},
-		{Name: "raw_distance", Want: want.RawDistance, Got: dist.Raw()},
-		{Name: "max_distance", Want: want.MaxDistance, Got: dist.Max()},
+		{name: "distance", want: want.Distance, got: dist.Distance()},
+		{name: "raw_distance", want: want.RawDistance, got: dist.Raw()},
+		{name: "max_distance", want: want.MaxDistance, got: dist.Max()},
 	}
 	perKeyChecks, err := checkFloatMap("per_key", want.PerKey, dist.PerKey())
 	if err != nil {
-		return rowErr(row, err)
+		return nil, err
 	}
 	checks = append(checks, perKeyChecks...)
 
 	gotItems := make([]keyDist, 0, len(want.PerKey))
 	for _, item := range dist.NonzeroItems() {
-		gotItems = append(gotItems, keyDist{Key: item.Key, Dist: item.Distance})
+		gotItems = append(gotItems, keyDist{key: item.Key, dist: item.Distance})
 	}
 	itemChecks, err := checkItems("items", wantItems, gotItems)
 	if err != nil {
-		return rowErr(row, err)
+		return nil, err
 	}
 	checks = append(checks, itemChecks...)
 
-	return checkFields(row, checks)
+	return checkFields(row.ID, checks)
 }
 
-func replayGenericPenaltyKeys(row analysis.ComponentRow, args aggregateArgs) ReplayOutcome {
+func replayGenericPenaltyKeys(row analysis.ComponentRow, args aggregateArgs) ([]nearMiss, error) {
 	tun := tunablesWithOverrides(args.Weights)
 	dist := matcher.NewDistance(tun)
 	if err := applyAggregateCalls(dist, args.Calls); err != nil {
-		return rowErr(row, err)
+		return nil, err
 	}
 
 	var want struct {
 		Keys []string `json:"keys"`
 	}
 	if err := json.Unmarshal(row.Output, &want); err != nil {
-		return rowErr(row, fmt.Errorf("output: %w", err))
+		return nil, fmt.Errorf("output: %w", err)
 	}
 	got := dist.GenericPenaltyNames()
 	if !slices.Equal(want.Keys, got) {
-		return rowErr(row, fmt.Errorf("keys: got %v, want %v", got, want.Keys))
+		return nil, fmt.Errorf("keys: got %v, want %v", got, want.Keys)
 	}
-	return ReplayOutcome{RowID: row.ID, Method: row.Method}
+	return nil, nil
 }
 
 // replayStringDist replays a string_dist row: args is a bare
 // two-element array of possibly-null strings, output is {"distance"}.
-func replayStringDist(row analysis.ComponentRow, translit func(rune) (string, bool)) ReplayOutcome {
+func replayStringDist(row analysis.ComponentRow) ([]nearMiss, error) {
 	elems, err := decodeCallElems(row.Args)
 	if err != nil {
-		return rowErr(row, fmt.Errorf("args: %w", err))
+		return nil, fmt.Errorf("args: %w", err)
 	}
 	if err := wantArity("string_dist", elems, 2); err != nil {
-		return rowErr(row, err)
+		return nil, err
 	}
 	var s1, s2 *string
 	if err := json.Unmarshal(elems[0], &s1); err != nil {
-		return rowErr(row, fmt.Errorf("args[0]: %w", err))
+		return nil, fmt.Errorf("args[0]: %w", err)
 	}
 	if err := json.Unmarshal(elems[1], &s2); err != nil {
-		return rowErr(row, fmt.Errorf("args[1]: %w", err))
+		return nil, fmt.Errorf("args[1]: %w", err)
 	}
 
 	var want struct {
 		Distance float64 `json:"distance"`
 	}
 	if err := json.Unmarshal(row.Output, &want); err != nil {
-		return rowErr(row, fmt.Errorf("output: %w", err))
+		return nil, fmt.Errorf("output: %w", err)
 	}
 	var got float64
 	if s1 == nil || s2 == nil {
 		got = noneStringDist(s1, s2)
 	} else {
 		tun := matcher.DefaultTunables()
-		tun.Transliterate = translit
+		tun.Transliterate = testTransliterate
 		got = matcher.StringDist(tun, *s1, *s2)
 	}
-	return checkFields(row, []fieldCheck{{Name: "distance", Want: want.Distance, Got: got}})
+	return checkFields(row.ID, []fieldCheck{{name: "distance", want: want.Distance, got: got}})
 }
 
 // track_distance's args: incl_artist, item, and track_info always;
@@ -628,10 +571,10 @@ type trackDistanceArgs struct {
 
 // metadataSourceSet builds the get_penalty two-plugin stub's loaded-
 // source set: {"Original": 0.5, "Other": penalty}, or just
-// {"Other": penalty} when multiple is false. The fallback dataSourcePenalty
-// resolves to when after names no loaded source is matcher's own
-// defaultDataSourceMismatchPenalty class constant, never the row's own
-// penalty field, so tunablesWithOverrides' shipped default needs no
+// {"Other": penalty} when multiple is false. When after names no loaded
+// source, dataSourcePenalty falls back to matcher's own
+// defaultDataSourceMismatchPenalty constant, never the row's penalty
+// field, so tunablesWithOverrides' shipped default needs no
 // compensation here.
 func metadataSourceSet(penalty float64, multiple bool) map[string]float64 {
 	sources := map[string]float64{"Other": penalty}
@@ -727,14 +670,14 @@ func floatAny(raw map[string]any, key string) (float64, error) {
 	}
 }
 
-func replayTrackDistance(row analysis.ComponentRow, translit func(rune) (string, bool)) ReplayOutcome {
+func replayTrackDistance(row analysis.ComponentRow) ([]nearMiss, error) {
 	var args trackDistanceArgs
 	if err := json.Unmarshal(row.Args, &args); err != nil {
-		return rowErr(row, fmt.Errorf("args: %w", err))
+		return nil, fmt.Errorf("args: %w", err)
 	}
 
 	tun := tunablesWithOverrides(args.Weights)
-	tun.Transliterate = translit
+	tun.Transliterate = testTransliterate
 	if args.DataSourceMismatchPenalty != nil {
 		multiple := args.MultipleDataSources == nil || *args.MultipleDataSources
 		tun.DataSourcePenalties = metadataSourceSet(*args.DataSourceMismatchPenalty, multiple)
@@ -743,7 +686,7 @@ func replayTrackDistance(row analysis.ComponentRow, translit func(rune) (string,
 	item := projectItemFields(args.Item)
 	info, err := decodeTrackInfo(args.TrackInfo)
 	if err != nil {
-		return rowErr(row, fmt.Errorf("track_info: %w", err))
+		return nil, fmt.Errorf("track_info: %w", err)
 	}
 	dist := matcher.TrackDistance(tun, item, info, args.InclArtist)
 
@@ -752,17 +695,17 @@ func replayTrackDistance(row analysis.ComponentRow, translit func(rune) (string,
 		Penalties map[string][]float64 `json:"penalties"`
 	}
 	if err := json.Unmarshal(row.Output, &want); err != nil {
-		return rowErr(row, fmt.Errorf("output: %w", err))
+		return nil, fmt.Errorf("output: %w", err)
 	}
 
 	got := rawPenaltyMap(dist)
-	checks := []fieldCheck{{Name: "distance", Want: want.Distance, Got: dist.Distance()}}
+	checks := []fieldCheck{{name: "distance", want: want.Distance, got: dist.Distance()}}
 	penaltyChecks, err := checkPenaltyMap("penalties", want.Penalties, got)
 	if err != nil {
-		return rowErr(row, err)
+		return nil, err
 	}
 	checks = append(checks, penaltyChecks...)
-	return checkFields(row, checks)
+	return checkFields(row.ID, checks)
 }
 
 // add_data_source's args: before and after may each be null (Python
@@ -777,10 +720,10 @@ type addDataSourceArgs struct {
 	MultipleDataSources       bool               `json:"multiple_data_sources"`
 }
 
-func replayAddDataSource(row analysis.ComponentRow) ReplayOutcome {
+func replayAddDataSource(row analysis.ComponentRow) ([]nearMiss, error) {
 	var args addDataSourceArgs
 	if err := json.Unmarshal(row.Args, &args); err != nil {
-		return rowErr(row, fmt.Errorf("args: %w", err))
+		return nil, fmt.Errorf("args: %w", err)
 	}
 
 	tun := tunablesWithOverrides(args.Weights)
@@ -793,15 +736,15 @@ func replayAddDataSource(row analysis.ComponentRow) ReplayOutcome {
 		Penalties map[string][]float64 `json:"penalties"`
 	}
 	if err := json.Unmarshal(row.Output, &want); err != nil {
-		return rowErr(row, fmt.Errorf("output: %w", err))
+		return nil, fmt.Errorf("output: %w", err)
 	}
 
 	got := rawPenaltyMap(dist)
 	checks, err := checkPenaltyMap("penalties", want.Penalties, got)
 	if err != nil {
-		return rowErr(row, err)
+		return nil, err
 	}
-	return checkFields(row, checks)
+	return checkFields(row.ID, checks)
 }
 
 func derefOr(s *string, fallback string) string {
@@ -820,13 +763,6 @@ func rawPenaltyMap(dist *matcher.Distance) map[string][]float64 {
 		got[key] = dist.Penalties(key)
 	}
 	return got
-}
-
-// keyDist is one (key, weighted distance) pair, the Go form of one
-// entry in a components.json aggregate row's "items" array.
-type keyDist struct {
-	Key  string
-	Dist float64
 }
 
 // decodeItems decodes an aggregate row's "items" field: a JSON array
@@ -849,128 +785,7 @@ func decodeItems(raw json.RawMessage) ([]keyDist, error) {
 		if !ok {
 			return nil, fmt.Errorf("items[%d]: distance is not a number", i)
 		}
-		items[i] = keyDist{Key: key, Dist: dist}
+		items[i] = keyDist{key: key, dist: dist}
 	}
 	return items, nil
-}
-
-// fieldCheck is one committed value and the value the matcher
-// produced for it, named for the error and the near-miss report a
-// mismatch carries.
-type fieldCheck struct {
-	Name string
-	Want float64
-	Got  float64
-}
-
-// checkFields runs compareFloats over every check, failing outright on
-// the first check beyond the 1e-12 fallback and otherwise reporting a
-// near miss when any check matched only within it.
-func checkFields(row analysis.ComponentRow, checks []fieldCheck) ReplayOutcome {
-	var nearMissFields []string
-	for _, c := range checks {
-		near, err := compareFloats(c.Name, c.Want, c.Got)
-		if err != nil {
-			return rowErr(row, err)
-		}
-		if near {
-			nearMissFields = append(nearMissFields, c.Name)
-		}
-	}
-	outcome := ReplayOutcome{RowID: row.ID, Method: row.Method}
-	if len(nearMissFields) > 0 {
-		outcome.NearMiss = true
-		outcome.Detail = fmt.Sprintf("%s: bit-identity failed but matched within 1e-12 relative tolerance; suspected floating-point operation-order divergence", strings.Join(nearMissFields, ", "))
-	}
-	return outcome
-}
-
-// compareFloats reports whether want and got are bit-identical, and if
-// not, whether they still agree within 1e-12 relative tolerance
-// (the fallback). A row that passes only via the tolerance is not
-// silently treated as bit-identical: near is true and the caller
-// records it as a finding.
-func compareFloats(field string, want, got float64) (near bool, err error) {
-	if want == got {
-		return false, nil
-	}
-	scale := math.Max(math.Abs(want), 1)
-	if math.IsNaN(got) || math.Abs(got-want)/scale > 1e-12 {
-		return false, fmt.Errorf("%s: got %v, want %v", field, got, want)
-	}
-	return true, nil
-}
-
-// checkFloatSlice compares two float64 slices elementwise, failing
-// outright on a length mismatch (a components.json row never omits or
-// adds a penalty) before any float comparison runs.
-func checkFloatSlice(field string, want, got []float64) ([]fieldCheck, error) {
-	if len(want) != len(got) {
-		return nil, fmt.Errorf("%s: got %d values, want %d", field, len(got), len(want))
-	}
-	checks := make([]fieldCheck, len(want))
-	for i := range want {
-		checks[i] = fieldCheck{Name: fmt.Sprintf("%s[%d]", field, i), Want: want[i], Got: got[i]}
-	}
-	return checks, nil
-}
-
-// checkFloatMap compares two key -> float64 maps, failing outright on
-// a key-set mismatch (missing or extra key) before any float
-// comparison runs.
-func checkFloatMap(field string, want, got map[string]float64) ([]fieldCheck, error) {
-	if len(want) != len(got) {
-		return nil, fmt.Errorf("%s: got %d keys, want %d", field, len(got), len(want))
-	}
-	keys := slices.Sorted(maps.Keys(want))
-	checks := make([]fieldCheck, 0, len(keys))
-	for _, key := range keys {
-		gotValue, ok := got[key]
-		if !ok {
-			return nil, fmt.Errorf("%s: missing key %q", field, key)
-		}
-		checks = append(checks, fieldCheck{Name: field + "." + key, Want: want[key], Got: gotValue})
-	}
-	return checks, nil
-}
-
-// checkPenaltyMap compares two key -> []float64 maps (a raw penalty
-// map, track_distance's and add_data_source's own output shape),
-// failing outright on a key-set or per-key length mismatch before any
-// float comparison runs.
-func checkPenaltyMap(field string, want, got map[string][]float64) ([]fieldCheck, error) {
-	if len(want) != len(got) {
-		return nil, fmt.Errorf("%s: got %d keys, want %d", field, len(got), len(want))
-	}
-	var checks []fieldCheck
-	for _, key := range slices.Sorted(maps.Keys(want)) {
-		gotSlice, ok := got[key]
-		if !ok {
-			return nil, fmt.Errorf("%s: missing key %q", field, key)
-		}
-		sub, err := checkFloatSlice(field+"."+key, want[key], gotSlice)
-		if err != nil {
-			return nil, err
-		}
-		checks = append(checks, sub...)
-	}
-	return checks, nil
-}
-
-// checkItems compares two ordered (key, distance) lists (an
-// aggregate row's "items" view), failing outright on a length or key
-// mismatch at any position before any float comparison runs: order is
-// part of the contract (NonzeroItems' sort), not incidental.
-func checkItems(field string, want, got []keyDist) ([]fieldCheck, error) {
-	if len(want) != len(got) {
-		return nil, fmt.Errorf("%s: got %d items, want %d", field, len(got), len(want))
-	}
-	checks := make([]fieldCheck, len(want))
-	for i := range want {
-		if want[i].Key != got[i].Key {
-			return nil, fmt.Errorf("%s[%d]: got key %q, want %q", field, i, got[i].Key, want[i].Key)
-		}
-		checks[i] = fieldCheck{Name: fmt.Sprintf("%s[%d]", field, i), Want: want[i].Dist, Got: got[i].Dist}
-	}
-	return checks, nil
 }

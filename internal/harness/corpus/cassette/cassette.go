@@ -1,29 +1,7 @@
-// Package cassette owns the conformance corpus's fixture schema and its
-// on-disk I/O: one case per directory, a committed request log, pinned
-// synthetic input, and a derived oracle record.
-//
-// A case directory holds case.json (this package's own metadata,
-// encoded through [Case]'s json tags) plus a responses/ directory of
-// verbatim MusicBrainz response bodies. [Request.Response] names those
-// files; nothing in this package embeds a response body inside
-// case.json, so there is no re-encoding step that could corrupt one
-// (encoding/json compacts and HTML-escapes json.RawMessage, which would
-// break byte identity). A derivation that leaves a request unanswered
-// adds misses.json, read and written through [ReadMisses] and
-// [WriteMisses]. Every file in a case directory is written through this
-// package, atomically. [LoadCase] reads each referenced response file
-// only to prove it is readable, and never decodes the body.
-//
-// Canonicalization rule: a [Request.PathQuery] is a path plus its raw,
-// percent-encoded query string, with the query's "&"-joined key=value
-// pairs sorted byte-wise. The rule never decodes and re-encodes a pair:
-// three wire facts documented alongside it in corpus/README.md would not
-// survive that round trip (fmt=json forced on every request, inc=
-// values joining logically with "+" but percent-escaped to "%2B" on the
-// wire, and Lucene escapes in search queries). [LoadCase] rejects a case
-// whose stored PathQuery is not already in this canonical form, so a
-// corpus case can never depend on a lookup silently reordering pairs
-// for it.
+// Package cassette reads and writes the conformance corpus's case
+// directories. A case directory holds case.json, encoded through
+// [Case], and a responses/ directory of verbatim MusicBrainz response
+// bodies. A case references each body by filename and never decodes it.
 package cassette
 
 import (
@@ -45,11 +23,11 @@ const caseFileName = "case.json"
 // Case is one corpus case, loaded from its directory.
 type Case struct {
 	ID       string    `json:"id"`
-	Input    Input     `json:"input"`   // items in pinned order; no file references yet
+	Input    Input     `json:"input"`   // items in pinned order
 	Profile  string    `json:"profile"` // profile name under corpus/profiles ("estate", "stock")
 	EvalDate string    `json:"eval_date"`
-	Requests []Request `json:"requests"`           // the committed request log: an expectation, not scaffolding
-	Expected *Expected `json:"expected,omitempty"` // nil until derived
+	Requests []Request `json:"requests"`
+	Expected *Outcome  `json:"expected,omitempty"` // nil until derived
 }
 
 // Input is the matcher's input: synthetic beets items, file-free.
@@ -59,20 +37,20 @@ type Input struct {
 
 // ItemFields is the field bag one item carries into matching
 // (title, artist, album, track, disc, length, year, mb ids, ...),
-// serialized as a flat JSON object; length is set directly.
+// serialized as a flat JSON object.
 type ItemFields map[string]any
 
-// Request is one logged oracle request in canonical form.
+// Request is one logged reference request.
 type Request struct {
 	Method    string `json:"method"`
-	PathQuery string `json:"path_query"` // path + "?" + query, canonicalized per the README rule
+	PathQuery string `json:"path_query"` // in [CanonicalizePathQuery] form
 	Response  string `json:"response"`   // response filename within the case dir
 }
 
-// Expected is the oracle record the shim emits, decoded.
-type Expected struct {
+// Outcome is the reference record the shim emits for a case, decoded.
+type Outcome struct {
 	Recommendation string             `json:"recommendation"` // strong | medium | low | none
-	Action         string             `json:"action"`         // apply | skip; executed via beets' own quiet-mode mapping
+	Action         string             `json:"action"`         // apply | skip, as beets' quiet mode decides from Recommendation
 	EchoedDate     string             `json:"echoed_date"`    // the date the shim observed; must equal EvalDate
 	ConfigHash     string             `json:"config_hash"`    // hash of the shim's effective config
 	Weights        map[string]float64 `json:"weights"`        // match.distance_weights the run scored under
@@ -85,10 +63,9 @@ type Expected struct {
 }
 
 // Thresholds is match's recommendation-boundary config, echoed
-// verbatim by the shim. MaxRec is not uniformly numeric like the three
-// *_thresh fields: it maps a penalty-key name to the recommendation
-// level it caps a match at (for example "missing_tracks": "medium"),
-// so a flat map[string]float64 cannot decode it.
+// verbatim by the shim. MaxRec maps a penalty-key name to the
+// recommendation level it caps a match at (for example
+// "missing_tracks": "medium").
 type Thresholds struct {
 	StrongRecThresh float64           `json:"strong_rec_thresh"`
 	MediumRecThresh float64           `json:"medium_rec_thresh"`
@@ -105,123 +82,156 @@ type Candidate struct {
 	Tracks    []float64          `json:"tracks"`    // per-track distances, assignment order
 }
 
-// Manifest pins everything the corpus's meaning depends on.
-type Manifest struct {
-	SchemaVersion string            `json:"schema_version"`
-	Beets         string            `json:"beets"` // version and commit
-	Unidecode     string            `json:"unidecode"`
-	Jellyfish     string            `json:"jellyfish"`
-	Lap           string            `json:"lap"`
-	Numpy         string            `json:"numpy"`
-	MediaFile     string            `json:"mediafile"` // the file-tags ledger's write/read-back layer
-	ShimVersion   string            `json:"shim_version"`
-	ProfileHashes map[string]string `json:"profile_hashes"` // profile name -> content hash
-}
-
-// LoadCase reads and validates the case directory at dir: case.json
-// must parse into a [Case] with a non-empty ID, Profile, and EvalDate;
-// every Request's PathQuery must already be in canonical form and name
-// a readable response file under dir.
+// LoadCase reads and validates the case directory at dir. case.json
+// must parse into a [Case] with a non-empty ID, Profile, and EvalDate.
+// Each request must be in canonical form, be the only request with its
+// method and path, and name a readable response file inside dir, and
+// every file under responses/ must be some request's response. Every
+// error names the case.json path.
 func LoadCase(dir string) (*Case, error) {
-	data, err := os.ReadFile(filepath.Join(dir, caseFileName))
+	path := filepath.Join(dir, caseFileName)
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", caseFileName, err)
+		return nil, fmt.Errorf("read case: %w", err)
 	}
 
 	var c Case
 	if err := json.Unmarshal(data, &c); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", caseFileName, err)
+		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
 	if err := c.validate(dir); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return &c, nil
 }
 
-// validate checks case.json's parsed shape and cross-references it
-// against dir's response files. It does not derive or reconcile
-// anything; that is the oracle package's job at derivation time.
 func (c *Case) validate(dir string) error {
 	if c.ID == "" {
-		return errors.New("case.json: id: missing")
+		return errors.New("missing id")
 	}
 	if c.Profile == "" {
-		return errors.New("case.json: profile: missing")
+		return errors.New("missing profile")
 	}
 	if c.EvalDate == "" {
-		return errors.New("case.json: eval_date: missing")
+		return errors.New("missing eval_date")
 	}
 
+	type key struct{ method, pathQuery string }
+	seen := make(map[key]string, len(c.Requests))
+	consumed := make(map[string]bool, len(c.Requests))
 	for i, req := range c.Requests {
 		if req.Method == "" {
-			return fmt.Errorf("case.json: requests[%d]: method: missing", i)
+			return fmt.Errorf("requests[%d]: missing method", i)
 		}
 		if canon := CanonicalizePathQuery(req.PathQuery); canon != req.PathQuery {
-			return fmt.Errorf("case.json: requests[%d]: path_query %q is not canonical, want %q", i, req.PathQuery, canon)
+			return fmt.Errorf("requests[%d]: path_query %q is not canonical, want %q", i, req.PathQuery, canon)
 		}
+		k := key{req.Method, req.PathQuery}
+		if prior, dup := seen[k]; dup {
+			return fmt.Errorf("requests[%d]: %s %s is already logged with response %s", i, req.Method, req.PathQuery, prior)
+		}
+		seen[k] = req.Response
 		if req.Response == "" {
-			return fmt.Errorf("case.json: requests[%d]: response: missing", i)
+			return fmt.Errorf("requests[%d]: missing response", i)
 		}
-		if _, err := ReadResponse(dir, req.Response); err != nil {
-			return fmt.Errorf("case.json: requests[%d]: %w", i, err)
+		if err := checkResponse(dir, req.Response); err != nil {
+			return fmt.Errorf("requests[%d]: %w", i, err)
+		}
+		consumed[filepath.Clean(req.Response)] = true
+	}
+	return checkNoOrphanResponses(dir, consumed)
+}
+
+// checkResponse opens the response file name inside dir and closes it
+// unread. [os.OpenInRoot] refuses a name that escapes dir.
+func checkResponse(dir, name string) error {
+	f, err := os.OpenInRoot(dir, name)
+	if err != nil {
+		return fmt.Errorf("response %s: %w", name, err)
+	}
+	return f.Close()
+}
+
+func checkNoOrphanResponses(dir string, consumed map[string]bool) error {
+	entries, err := listResponses(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		name := filepath.Join(responsesDir, e.Name())
+		if !e.IsDir() && !consumed[name] {
+			return fmt.Errorf("response file %s is no request's response", name)
 		}
 	}
-
 	return nil
 }
 
-// Write encodes c to dir/case.json with a deterministic encoder
-// (encoding/json sorts every map key it serializes, so the same Case
-// always produces the same bytes), atomically, and creates dir if
-// needed. Write never touches response body files; [WriteResponse]
-// writes those, and a case references them by filename only.
-func (c *Case) Write(dir string) error {
+// SaveCase encodes c to dir/case.json atomically, creating dir if
+// needed. encoding/json sorts map keys, so the same Case always encodes
+// to the same bytes. Response bodies are written by [WriteResponse].
+func SaveCase(dir string, c *Case) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create case dir: %w", err)
 	}
 
-	data, err := json.MarshalIndent(c, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode case.json: %w", err)
-	}
-	data = append(data, '\n')
-
-	if err := atomicfile.WriteFile(filepath.Join(dir, caseFileName), data, 0o644); err != nil {
+	if err := writeJSON(filepath.Join(dir, caseFileName), c); err != nil {
 		return fmt.Errorf("write %s: %w", caseFileName, err)
 	}
 	return nil
 }
 
-// ReleaseLookupPrefix is the WS/2 path a release lookup by id starts
+// writeJSON encodes v indented, with a trailing newline, and writes it
+// to path atomically.
+func writeJSON(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode: %w", err)
+	}
+	data = append(data, '\n')
+	return atomicfile.WriteFile(path, data, 0o644)
+}
+
+// releaseLookupPrefix is the WS/2 path a release lookup by id starts
 // with. The search endpoint is /ws/2/release? and never matches it, so
 // the prefix alone separates the two kinds of request a case logs.
-const ReleaseLookupPrefix = "/ws/2/release/"
+const releaseLookupPrefix = "/ws/2/release/"
 
-// maximalReleaseInclude is the release lookup's inc= parameter,
-// mirroring beets' own RELEASE_INCLUDES so a captured or synthetic case
-// never forces a re-capture the first time a future matcher improvement
-// wants a field this run already fetched. The client's releaseIncludes
-// is a second, independent definition: the conformance run is what
-// proves the two agree.
-const maximalReleaseInclude = "artists+media+recordings+release-groups+labels+" +
+// maximalReleaseIncludes mirrors beets' RELEASE_INCLUDES, so a case
+// already holds any field a later matcher change wants. The client's
+// releaseIncludes is a second, independent definition, and the
+// conformance run is what proves the two agree.
+const maximalReleaseIncludes = "artists+media+recordings+release-groups+labels+" +
 	"artist-credits+aliases+recording-level-rels+work-rels+work-level-rels+" +
 	"artist-rels+isrcs+url-rels+release-rels+genres+tags"
 
-// ReleaseLookup returns the canonical path and query of the maximal
-// release lookup for mbid, the request a live capture or a synthetic
-// case logs. The inc= value is percent-encoded as Python's requests
-// library encodes it for beets, so each joining "+" is "%2B" on the wire.
-func ReleaseLookup(mbid string) string {
-	return CanonicalizePathQuery(ReleaseLookupPrefix + mbid +
-		"?fmt=json&inc=" + url.QueryEscape(maximalReleaseInclude))
+// ReleaseLookupPathQuery returns the canonical path and query of the
+// maximal release lookup for mbid. The inc= value is percent-encoded as
+// Python's requests library encodes it for beets, so each joining "+"
+// is "%2B" on the wire.
+func ReleaseLookupPathQuery(mbid string) string {
+	return CanonicalizePathQuery(releaseLookupPrefix + mbid +
+		"?fmt=json&inc=" + url.QueryEscape(maximalReleaseIncludes))
 }
 
-// CanonicalizePathQuery sorts pathQuery's raw, percent-encoded query
-// pairs byte-wise, leaving the path (including any trailing slash) and
-// every pair's own encoding untouched. Two path/query strings that
-// differ only in pair order canonicalize to the same string; any other
-// difference, including a trailing slash, canonicalizes to a different
-// one, so a near-miss variant never silently matches a stored request.
+// ReleaseLookupMBID is the inverse of [ReleaseLookupPathQuery]: it
+// returns the release mbid r looks up by id, with ok false when r is
+// not a release lookup or names no mbid.
+func (r Request) ReleaseLookupMBID() (mbid string, ok bool) {
+	rest, ok := strings.CutPrefix(r.PathQuery, releaseLookupPrefix)
+	if !ok {
+		return "", false
+	}
+	mbid, _, _ = strings.Cut(rest, "?")
+	return mbid, mbid != ""
+}
+
+// CanonicalizePathQuery returns the canonical form of a logged request:
+// the path, untouched, and its raw "&"-joined key=value pairs sorted
+// byte-wise. It never decodes and re-encodes a pair, because the wire
+// forms beets sends ("%2B" inside inc= values, Lucene escapes in search
+// queries) would not survive that round trip. Two strings that differ
+// only in pair order canonicalize alike; any other difference,
+// including a trailing slash, stays a difference.
 func CanonicalizePathQuery(pathQuery string) string {
 	path, query, hasQuery := strings.Cut(pathQuery, "?")
 	if !hasQuery || query == "" {
@@ -230,29 +240,4 @@ func CanonicalizePathQuery(pathQuery string) string {
 	pairs := strings.Split(query, "&")
 	slices.Sort(pairs)
 	return path + "?" + strings.Join(pairs, "&")
-}
-
-// LoadManifest reads and shape-validates the manifest at path: it must
-// parse as a [Manifest] with a non-empty SchemaVersion and Beets pin.
-// The dependency and profile pins a live venv must supply
-// (Unidecode, Jellyfish, Lap, Numpy, ShimVersion, ProfileHashes) are not
-// required here; reconciling them against a real venv is derivation-time
-// work in the oracle package's Reconcile.
-func LoadManifest(path string) (*Manifest, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("read manifest: %w", err)
-	}
-
-	var m Manifest
-	if err := json.Unmarshal(data, &m); err != nil {
-		return nil, fmt.Errorf("parse manifest: %w", err)
-	}
-	if m.SchemaVersion == "" {
-		return nil, errors.New("manifest has no schema_version")
-	}
-	if m.Beets == "" {
-		return nil, errors.New("manifest has no beets version")
-	}
-	return &m, nil
 }

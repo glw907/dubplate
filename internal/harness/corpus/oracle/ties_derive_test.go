@@ -65,9 +65,11 @@ func TestTieLedgerMatchesTheCorpus(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadCase(%s): %v", dir, err)
 		}
-		entry, err := DeriveTies(context.Background(), c, opts)
+		caseOpts := opts
+		caseOpts.Dir = dir
+		entry, err := ties(context.Background(), caseOpts, c)
 		if err != nil {
-			t.Fatalf("DeriveTies(%s): %v", c.ID, err)
+			t.Fatalf("ties(%s): %v", c.ID, err)
 		}
 		entries = append(entries, entry)
 	}
@@ -78,7 +80,7 @@ func TestTieLedgerMatchesTheCorpus(t *testing.T) {
 		return
 	}
 
-	committed, err := analysis.LoadTieLedger(path)
+	committed, err := analysis.LoadTieLedger(filepath.Dir(path))
 	if err != nil {
 		t.Fatalf("load committed ledger: %v", err)
 	}
@@ -98,7 +100,7 @@ func TestTieLedgerMatchesTheCorpus(t *testing.T) {
 }
 
 // TestDeriveTiesSkipsARecordWithNoCandidate proves the skip path
-// directly, ahead of any family 14 case landing: a case whose derived
+// directly, without a committed case that needs it: a case whose derived
 // record carries no candidate (the shape a zero-track release leaves
 // behind once beets' own _add_candidate drops it) returns a skipped
 // row instead of erroring, and never starts the replay stub or
@@ -108,12 +110,12 @@ func TestTieLedgerMatchesTheCorpus(t *testing.T) {
 func TestDeriveTiesSkipsARecordWithNoCandidate(t *testing.T) {
 	c := &cassette.Case{
 		ID:       "no-candidate-test",
-		Expected: &cassette.Expected{Candidates: nil},
+		Expected: &cassette.Outcome{Candidates: nil},
 	}
 
-	entry, err := DeriveTies(context.Background(), c, Options{})
+	entry, err := ties(context.Background(), Options{}, c)
 	if err != nil {
-		t.Fatalf("DeriveTies: %v", err)
+		t.Fatalf("ties: %v", err)
 	}
 	if entry.CaseID != c.ID {
 		t.Errorf("case_id = %q, want %q", entry.CaseID, c.ID)
@@ -134,8 +136,8 @@ func TestDeriveTiesSkipsARecordWithNoCandidate(t *testing.T) {
 // ledger and a re-measurement has nothing to say about them.
 func writeTieLedger(t *testing.T, path string, entries []analysis.TieEntry) {
 	t.Helper()
-	if prior, err := analysis.LoadTieLedger(path); err == nil {
-		entries = analysis.MergeTieDispositions(entries, prior)
+	if prior, err := analysis.LoadTieLedger(filepath.Dir(path)); err == nil {
+		analysis.MergeTieDispositions(entries, prior)
 	}
 
 	data, err := json.MarshalIndent(analysis.TieLedger{Entries: entries}, "", "  ")

@@ -6,15 +6,15 @@ whole subject batch: unlike derive_oracle.py's one-process-per-case
 rule, nothing here renders a profile or otherwise changes beets' config
 between subjects (an empty scratch ``BEETSDIR`` every time, beets' own
 shipped defaults), so the five ``@cached_property`` config reads
-derive_album_info.py's own docstring warns about (T15) never go stale
+derive_album_info.py's own docstring warns about never go stale
 across the batch.
 
 It takes derive_component.py's config shape: no stub, no ``tag_album``,
 and no MusicBrainz response fetched over the network. It **does** read
 the case's own committed release-lookup response, because an album
-distance cannot be computed from scalars alone (ruling A / M6, R19 as
-folded, B1). Per subject it runs four steps in order: ``pin_date`` and
-``MusicBrainzAPI._normalize_data`` over the decoded response body;
+distance cannot be computed from scalars alone. Per subject it runs
+four steps in order: ``pin_date`` and ``MusicBrainzAPI._normalize_data``
+over the decoded response body;
 ``MusicBrainzPlugin.album_info``; ``match.assign_items`` over the
 case's own ``input.items``, re-solved under the substituted table
 rather than read from the committed assignment, because a changed
@@ -25,9 +25,9 @@ The ``SD_PATTERNS`` substitution is a runtime monkeypatch of
 ``beets.autotag.distance.SD_PATTERNS`` (the module object, not the
 ``beets.autotag`` package's own ``distance`` name, which resolves to a
 function), applied and restored per subject, and never touching
-``derive_oracle.py`` or the venv (R20). A subject whose ``pattern_table``
-is empty leaves the table untouched, which is the both-ways check's
-baseline half: the caller runs the same subjects twice, once with no
+``derive_oracle.py`` or the venv. A subject whose ``pattern_table``
+is empty leaves the table untouched, which reproduces the committed
+figures: the caller runs the same subjects twice, once with no
 substitution to reproduce each case's committed distance bit-identically,
 and once with the named table to get the defect-free figure.
 
@@ -90,10 +90,10 @@ def load_plugin() -> Any:
 
 
 def normalized_release(response_path: str, release_mbid: str) -> dict[str, Any]:
-    """Read response_path and run it through the normalizer T2 names.
+    """Read response_path and normalize it as the MusicBrainz client does.
 
-    That is the client's own key/relations normalizer, the half of T2
-    that album_info requires of its input.
+    That is the client's own key/relations normalizer, which album_info
+    requires of its input.
     """
     from beetsplug._utils.musicbrainz import MusicBrainzAPI
 
@@ -161,7 +161,7 @@ def derive(input_path: str) -> dict[str, Any]:
         document = json.load(f)
 
     # An empty BEETSDIR is what puts the run on beets' shipped defaults,
-    # arithmetically equivalent to the estate profile here (fold, m17):
+    # arithmetically equivalent to the estate profile here:
     # no match: key differs, and the action half resolves through
     # quiet_fallback, skip in both.
     with tempfile.TemporaryDirectory(prefix="dubplate-defect-free-") as beetsdir:

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 
 	"github.com/glw907/dubplate/internal/harness"
@@ -18,14 +17,14 @@ import (
 )
 
 // deriveAlbumInfoLedger re-derives every one of analysis.AlbumInfoSubjects'
-// nineteen cases, one process each, and concatenates their rows into a
+// cases, one process each, and concatenates their rows into a
 // single ledger in subject order. The two header fields are the shim's,
 // so they must agree across every process: a run whose subjects
 // disagreed would be a ledger half-derived under two shims.
 //
 // The cases the rows were derived from come back alongside the ledger,
 // keyed by id, so a caller checking the derivation against the corpus
-// does not load the same nineteen cases twice.
+// does not load the same cases twice.
 func deriveAlbumInfoLedger(t *testing.T, opts Options, root string) (*analysis.AlbumInfoLedger, map[string]*cassette.Case) {
 	t.Helper()
 	ledger := &analysis.AlbumInfoLedger{}
@@ -38,9 +37,11 @@ func deriveAlbumInfoLedger(t *testing.T, opts Options, root string) (*analysis.A
 		}
 		cases[s.CaseID] = c
 
-		raw, err := DeriveAlbumInfo(context.Background(), c, opts)
+		caseOpts := opts
+		caseOpts.Dir = dir
+		raw, err := albumInfo(context.Background(), caseOpts, c)
 		if err != nil {
-			t.Fatalf("DeriveAlbumInfo(%s): %v", s.CaseID, err)
+			t.Fatalf("albumInfo(%s): %v", s.CaseID, err)
 		}
 		// DisallowUnknownFields, not a plain Unmarshal: a field the shim
 		// renames would otherwise vanish into a silently dropped key and
@@ -83,39 +84,18 @@ func TestAlbumInfoLedgerMatchesTheCorpus(t *testing.T) {
 		t.Fatalf("the freshly derived ledger does not satisfy its own schema:\n%v", err)
 	}
 
-	data, err := json.MarshalIndent(derived, "", "  ")
+	raw, err := json.Marshal(derived)
 	if err != nil {
-		t.Fatalf("encode album_info.json: %v", err)
+		t.Fatalf("encode derived ledger: %v", err)
 	}
-	data = append(data, '\n')
-
-	if *updateLedgers {
-		if err := os.WriteFile(path, data, 0o644); err != nil {
-			t.Fatalf("write album_info.json: %v", err)
-		}
-		t.Logf("rewrote %s with %d rows", path, len(derived.Rows))
-		return
-	}
-
-	committed, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read committed ledger: %v", err)
-	}
-	// Compared as decoded values, not as bytes: the committed file is
-	// indented for review while the shim prints one line, and both sides
-	// decode to the same doubles either way.
-	if got, want := decodeAny(t, data), decodeAny(t, committed); !reflect.DeepEqual(got, want) {
-		t.Errorf("re-derivation diverges from corpus/analysis/album_info.json; re-run with -update-ledgers to see the new ledger")
-	}
+	checkLedger(t, path, derived, raw)
 }
 
-// TestAlbumInfoLedgerReDerivationCatchesAPerturbation is the fixture
-// with real teeth for the oracle-tagged half. It replays
-// TestAlbumInfoLedgerMatchesTheCorpus's own comparison but with one
-// album title in a copy of the committed bytes perturbed first, proving
-// that comparison would actually catch a committed ledger that diverged
-// from beets by a single value, rather than vacuously accepting whatever
-// the shim happens to produce.
+// TestAlbumInfoLedgerReDerivationCatchesAPerturbation runs
+// TestAlbumInfoLedgerMatchesTheCorpus's comparison, [ledgersEqual],
+// against a copy of the committed ledger with one album title
+// perturbed, proving that comparison catches a ledger that diverged
+// from beets by a single value.
 func TestAlbumInfoLedgerReDerivationCatchesAPerturbation(t *testing.T) {
 	opts := venvOptions(t)
 	root, err := harness.RepoRoot()
@@ -124,7 +104,7 @@ func TestAlbumInfoLedgerReDerivationCatchesAPerturbation(t *testing.T) {
 	}
 
 	derived, _ := deriveAlbumInfoLedger(t, opts, root)
-	data, err := json.MarshalIndent(derived, "", "  ")
+	data, err := json.Marshal(derived)
 	if err != nil {
 		t.Fatalf("encode derived ledger: %v", err)
 	}
@@ -156,7 +136,11 @@ func TestAlbumInfoLedgerReDerivationCatchesAPerturbation(t *testing.T) {
 		t.Fatalf("encode perturbed ledger: %v", err)
 	}
 
-	if got, want := decodeAny(t, data), decodeAny(t, perturbedBytes); reflect.DeepEqual(got, want) {
+	equal, err := ledgersEqual(data, perturbedBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if equal {
 		t.Fatal("a fresh derivation compared equal to a committed ledger perturbed by one value; the re-derive-and-diff assertion has no teeth")
 	}
 }

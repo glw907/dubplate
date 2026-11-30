@@ -21,24 +21,22 @@ var errUnledgered = errors.New("unledgered findings")
 // between two of its sources and writes the report.
 func newGradeCmd() *cobra.Command {
 	var sessionDir, pair, out, ledger string
-	var collectionFlags []string
+	var collectionArgs []string
 
 	cmd := &cobra.Command{
-		Use:           "grade",
-		Short:         "Grade a recorded session between two of its sources",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Args:          cobra.NoArgs,
+		Use:   "grade",
+		Short: "Grade a recorded session between two of its sources",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			sources := strings.Split(pair, ",")
-			if sessionDir == "" || out == "" || len(sources) != 2 {
-				return errors.New("grade needs --session, --out, and --pair naming two sources")
+			if len(sources) != 2 {
+				return errors.New("--pair must name two sources")
 			}
 			p, err := defaultSubsonicPaths()
 			if err != nil {
 				return err
 			}
-			cols, err := parseCollections(collectionFlags)
+			cols, err := parseCollections(collectionArgs)
 			if err != nil {
 				return err
 			}
@@ -61,7 +59,8 @@ func newGradeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&pair, "pair", "", "the two sources to compare, comma-separated")
 	cmd.Flags().StringVar(&out, "out", "", "file to write the report to")
 	cmd.Flags().StringVar(&ledger, "ledger", "", "divergence ledger (default: the committed one)")
-	cmd.Flags().StringArrayVar(&collectionFlags, "collection", nil, "collection the session was recorded over, as name=manifest; repeat for several (default: the committed manifest)")
+	cmd.Flags().StringArrayVar(&collectionArgs, "collection", nil, "collection the session was recorded over, as name=manifest; repeat for several (default: the committed manifest)")
+	requireFlags(cmd, "session", "pair", "out")
 	return cmd
 }
 

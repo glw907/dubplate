@@ -18,17 +18,13 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 )
 
-// venvOptions resolves the pinned venv, honoring DUBPLATE_ORACLE_VENV
-// for a venv built somewhere other than tools/venv/.venv.
+// venvOptions resolves the pinned venv through [DefaultVenv] and fails
+// when it was never built.
 func venvOptions(t *testing.T) Options {
 	t.Helper()
-	venv := os.Getenv("DUBPLATE_ORACLE_VENV")
-	if venv == "" {
-		root, err := harness.RepoRoot()
-		if err != nil {
-			t.Fatalf("locate repo root: %v", err)
-		}
-		venv = filepath.Join(root, "tools", "venv", ".venv")
+	venv, err := DefaultVenv()
+	if err != nil {
+		t.Fatalf("locate repo root: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(venv, "bin", "python3")); err != nil {
 		t.Fatalf("no venv at %s: build it per tools/venv/README.md: %v", venv, err)
@@ -36,11 +32,11 @@ func venvOptions(t *testing.T) Options {
 	return Options{Venv: venv}
 }
 
-// smokeCase loads the checked-in fixture case and points caseDir at
-// it. The fixture is shaped like a smoke corpus case (one album, one
-// release lookup, a live year penalty) but is synthetic: real captures
-// arrive with the corpus itself.
-func smokeCase(t *testing.T, evalDate string) *cassette.Case {
+// smokeCase loads the checked-in fixture case and returns it with
+// opts pointed at its directory. The fixture is shaped like a smoke
+// corpus case (one album, one release lookup, a live year penalty) but
+// is synthetic: real captures arrive with the corpus itself.
+func smokeCase(t *testing.T, opts Options, evalDate string) (*cassette.Case, Options) {
 	t.Helper()
 	dir, err := filepath.Abs(filepath.Join("testdata", "cases", "smoke"))
 	if err != nil {
@@ -51,16 +47,13 @@ func smokeCase(t *testing.T, evalDate string) *cassette.Case {
 		t.Fatalf("load fixture case: %v", err)
 	}
 	c.EvalDate = evalDate
-
-	orig := caseDir
-	caseDir = func(*cassette.Case) (string, error) { return dir, nil }
-	t.Cleanup(func() { caseDir = orig })
-	return c
+	opts.Dir = dir
+	return c, opts
 }
 
 func TestDeriveRunsPinnedBeets(t *testing.T) {
-	c := smokeCase(t, "2024-01-15")
-	exp, err := Derive(context.Background(), c, venvOptions(t))
+	c, opts := smokeCase(t, venvOptions(t), "2024-01-15")
+	exp, err := Derive(context.Background(), c, opts)
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
@@ -118,8 +111,7 @@ func TestDeriveRunsPinnedBeets(t *testing.T) {
 // merely on a Go-decoded record, so Python-side key ordering or float
 // formatting drift can actually fail.
 func TestShimStdoutIsByteIdentical(t *testing.T) {
-	c := smokeCase(t, "2024-01-15")
-	opts := venvOptions(t)
+	c, opts := smokeCase(t, venvOptions(t), "2024-01-15")
 
 	first, err := deriveRaw(context.Background(), c, opts)
 	if err != nil {
@@ -143,15 +135,13 @@ func TestShimStdoutIsByteIdentical(t *testing.T) {
 // penalty by the span ending at today's year, so a case derived under
 // a later date scores differently on identical input.
 func TestPinnedDateMovesTheYearPenalty(t *testing.T) {
-	opts := venvOptions(t)
-
-	near := smokeCase(t, "2024-01-15")
+	near, opts := smokeCase(t, venvOptions(t), "2024-01-15")
 	nearExp, err := Derive(context.Background(), near, opts)
 	if err != nil {
 		t.Fatalf("derive at 2024-01-15: %v", err)
 	}
 
-	far := smokeCase(t, "2034-01-15")
+	far, opts := smokeCase(t, venvOptions(t), "2034-01-15")
 	farExp, err := Derive(context.Background(), far, opts)
 	if err != nil {
 		t.Fatalf("derive at 2034-01-15: %v", err)
@@ -172,8 +162,8 @@ func TestReconcileAcceptsTheCheckedInManifest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load manifest: %v", err)
 	}
-	if err := Reconcile(context.Background(), m, venvOptions(t)); err != nil {
-		t.Errorf("Reconcile: %v", err)
+	if err := reconcile(context.Background(), m, venvOptions(t)); err != nil {
+		t.Errorf("reconcile: %v", err)
 	}
 }
 
@@ -201,9 +191,9 @@ func TestReconcileNamesTheDisagreeingComponent(t *testing.T) {
 			}
 			tt.mutate(m)
 
-			err = Reconcile(context.Background(), m, opts)
+			err = reconcile(context.Background(), m, opts)
 			if err == nil {
-				t.Fatalf("Reconcile accepted a manifest with a %s", tt.name)
+				t.Fatalf("reconcile accepted a manifest with a %s", tt.name)
 			}
 			if !strings.Contains(err.Error(), tt.wantHas) {
 				t.Errorf("error %q does not name %q", err, tt.wantHas)

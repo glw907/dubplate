@@ -21,21 +21,11 @@ import (
 
 // TestCorpusReDerivesToItsCommittedRecords runs Derive against every
 // case under corpus/cases whose Expected is committed and fails on any
-// divergence from that record. This is a deep comparison of the
-// decoded cassette.Expected record, not the shim's raw stdout: a case
-// directory stores only the decoded record in case.json, never the raw
-// bytes the shim originally printed, so there is nothing at the
-// raw-stdout level to diff a re-derivation against here.
-// TestShimStdoutIsByteIdentical and corpus/README.md's second full
-// derivation of the smoke corpus already prove the shim itself is
-// byte-deterministic process to process; this test proves the
-// committed decode still matches what today's pinned venv produces.
-//
-// Each case's own EvalDate drives its derivation (every smoke-corpus
-// case is pinned to its 2026-09-02 capture date, per corpus/README.md),
-// so a divergence here means either the venv drifted from
-// corpus/manifest.json's pins or a case's committed record is stale,
-// not that "today" moved.
+// divergence from that record. It compares decoded records because a
+// case directory stores only the decoded record, never the shim's raw
+// stdout. Each case's own EvalDate drives its derivation, so a
+// divergence means either the venv drifted from corpus/manifest.json's
+// pins or a case's committed record is stale, not that "today" moved.
 func TestCorpusReDerivesToItsCommittedRecords(t *testing.T) {
 	opts := venvOptions(t)
 	root, err := harness.RepoRoot()
@@ -68,7 +58,9 @@ func TestCorpusReDerivesToItsCommittedRecords(t *testing.T) {
 				t.Skip("case carries no committed expected record; nothing to re-derive against")
 			}
 
-			got, err := Derive(context.Background(), c, opts)
+			caseOpts := opts
+			caseOpts.Dir = dir
+			got, err := Derive(context.Background(), c, caseOpts)
 			if err != nil {
 				t.Fatalf("re-derive %s: %v", id, err)
 			}
@@ -84,16 +76,11 @@ func TestCorpusReDerivesToItsCommittedRecords(t *testing.T) {
 	}
 }
 
-// TestPinnedDateMovesTheRealYearPenalty is the plan's required proof
-// riding the actual smoke corpus: it derives corpus/cases/year-penalty
-// under its committed eval date and again under a different one, and
-// checks the case's own year-penalty component (not just the aggregate
-// distance) moves between them, so the pinned date is causally in the
-// verdict on live-captured data. TestPinnedDateMovesTheYearPenalty
-// (derive_test.go) proves the same causality against the synthetic
-// smoke fixture; this test is its real-corpus counterpart, not a
-// replacement, since the synthetic fixture stays useful as a
-// venv-independent-of-corpus-content smoke check.
+// TestPinnedDateMovesTheRealYearPenalty derives
+// corpus/cases/year-penalty under its committed eval date and again
+// under a later one, and checks the case's own year-penalty component,
+// not just the aggregate distance, moves between them, so the pinned
+// date is causally in the verdict on live-captured data.
 func TestPinnedDateMovesTheRealYearPenalty(t *testing.T) {
 	opts := venvOptions(t)
 	root, err := harness.RepoRoot()
@@ -101,6 +88,7 @@ func TestPinnedDateMovesTheRealYearPenalty(t *testing.T) {
 		t.Fatalf("locate repo root: %v", err)
 	}
 	dir := filepath.Join(root, "corpus", "cases", "year-penalty")
+	opts.Dir = dir
 
 	near, err := cassette.LoadCase(dir)
 	if err != nil {
@@ -139,7 +127,6 @@ func TestPinnedDateMovesTheRealYearPenalty(t *testing.T) {
 	// beets divides the year penalty's diff by the span from the
 	// original year to today: a later pinned date widens that span, so
 	// a fixed tag/release mismatch scores a smaller penalty later on.
-	// The directional check below subsumes a plain equality check.
 	if nearYear <= farYear {
 		t.Errorf("year penalty at %s (%v) should exceed year penalty at %s (%v): a later eval date widens the year penalty's span denominator",
 			nearDate, nearYear, far.EvalDate, farYear)

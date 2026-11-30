@@ -59,7 +59,7 @@ func expectedBlock(t *testing.T, doc map[string]any) map[string]any {
 
 func committedLedgers(t *testing.T) ledgers {
 	t.Helper()
-	led, err := loadLedgers(repo)
+	led, err := loadLedgers()
 	if err != nil {
 		t.Fatalf("loadLedgers: %v", err)
 	}
@@ -71,7 +71,7 @@ func committedLedgers(t *testing.T) ledgers {
 // and its verdict stays where its record put it.
 func TestDefaultGradingGradesTheCommittedCase(t *testing.T) {
 	dir := copyCorpusCase(t, defaultBranchCase, nil)
-	res, err := gradeCaseDefault(t.Context(), dir, committedLedgers(t), testTransliterate)
+	res, err := gradeCaseDefault(t.Context(), dir, committedLedgers(t))
 	if err != nil {
 		t.Fatalf("gradeCaseDefault = %v, want nil", err)
 	}
@@ -139,7 +139,7 @@ func TestDefaultGradingReportsEachBrokenInput(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := gradeCaseDefault(t.Context(), tc.dir(t), committedLedgers(t), testTransliterate)
+			_, err := gradeCaseDefault(t.Context(), tc.dir(t), committedLedgers(t))
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Errorf("gradeCaseDefault = %v, want an error containing %q", err, tc.wantErr)
 			}
@@ -156,7 +156,7 @@ func TestDefaultGradingReportsAMovedVerdict(t *testing.T) {
 			dir := copyCorpusCase(t, defaultBranchCase, func(doc map[string]any) {
 				expectedBlock(t, doc)[field] = "moved-" + field
 			})
-			res, err := gradeCaseDefault(t.Context(), dir, committedLedgers(t), testTransliterate)
+			res, err := gradeCaseDefault(t.Context(), dir, committedLedgers(t))
 			if err != nil {
 				t.Fatalf("gradeCaseDefault = %v, want nil: a moved verdict fails nothing", err)
 			}
@@ -175,9 +175,10 @@ func TestDefaultGradingLeavesAPendingCaseUngraded(t *testing.T) {
 	led.adj.Entries = append(led.adj.Entries, analysis.AdjudicationEntry{
 		ID:          "adj-" + defaultBranchCase,
 		Subject:     analysis.AdjudicationSubject{CaseID: defaultBranchCase},
-		Disposition: analysis.Pending,
+		Disposition: analysis.DispositionPending,
 	})
-	res, err := gradeCaseDefault(t.Context(), copyCorpusCase(t, defaultBranchCase, nil), led, testTransliterate)
+	led = newLedgers(led.ties, led.prox, led.adj, led.bugs)
+	res, err := gradeCaseDefault(t.Context(), copyCorpusCase(t, defaultBranchCase, nil), led)
 	if err != nil {
 		t.Fatalf("gradeCaseDefault = %v, want nil", err)
 	}
@@ -213,7 +214,7 @@ func TestDefaultGradingRefusesEachDefectFreeMismatch(t *testing.T) {
 				t.Fatalf("the ledger row for %s carries no defect_free block", id)
 			}
 			tc.edit(row)
-			_, err := gradeCaseDefault(t.Context(), copyCorpusCase(t, id, nil), led, testTransliterate)
+			_, err := gradeCaseDefault(t.Context(), copyCorpusCase(t, id, nil), led)
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Errorf("gradeCaseDefault = %v, want an error containing %q", err, tc.wantErr)
 			}

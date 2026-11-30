@@ -12,41 +12,42 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/analysis"
 )
 
-// fieldNullability is the twenty-one-field nullability policy: every
-// scalar matcher.AlbumInfo and matcher.TrackInfo carries, one line of
-// reason each, so a reader sees why a field tolerates null without
-// reading beets. Three fields are nullStrict, nine nullNeverExpected,
-// nine nullEqualsZero. Nothing but the test below reads it; the policy
-// itself reaches production through each checkNullable call.
-var fieldNullability = []struct {
-	Field  string
-	Policy nullPolicy
-	Reason string
-}{
-	{"album.album", nullStrict, "distance.py:451, unguarded add_string"},
-	{"album.artist", nullStrict, "distance.py:448, guarded only by \"not va\""},
-	{"track.title", nullStrict, "distance.py:402, unguarded add_string"},
-	{"album.va", nullNeverExpected, "a Python bool, never None"},
-	{"album.mediums", nullNeverExpected, "len(...), may be 0, never None"},
-	{"album.album_id", nullNeverExpected, "release[\"id\"], always present"},
-	{"album.data_source", nullNeverExpected, "the literal \"MusicBrainz\""},
-	{"track.index", nullNeverExpected, "written unconditionally by track_info"},
-	{"track.medium_index", nullNeverExpected, "written unconditionally by track_info"},
-	{"track.medium", nullNeverExpected, "written unconditionally by track_info"},
-	{"track.track_id", nullNeverExpected, "written unconditionally by track_info"},
-	{"track.data_source", nullNeverExpected, "written unconditionally by track_info"},
-	{"album.media", nullEqualsZero, "truthiness-guarded, distance.py:455; a single-medium null format really does yield None"},
-	{"album.year", nullEqualsZero, "truthiness-guarded, distance.py:472,480"},
-	{"album.original_year", nullEqualsZero, "truthiness-guarded, distance.py:475,484"},
-	{"album.country", nullEqualsZero, "truthiness-guarded, distance.py:498,501"},
-	{"album.label", nullEqualsZero, "truthiness-guarded, distance.py:505"},
-	{"album.catalognum", nullEqualsZero, "truthiness-guarded, distance.py:509"},
-	{"album.albumdisambig", nullEqualsZero, "truthiness-guarded, distance.py:515"},
-	{"track.length", nullEqualsZero, "truthiness-guarded, distance.py:397"},
-	{"track.artist", nullEqualsZero, "truthiness-guarded, distance.py:404-410"},
+// nullability is one field's entry in fieldNullability.
+type nullability struct {
+	policy nullPolicy
+	reason string
 }
 
-// TestNullabilityPolicyCoversEveryField asserts fieldNullability's row
+// fieldNullability is the policy checkNullable applies to every scalar
+// matcher.AlbumInfo and matcher.TrackInfo carries, keyed by the field
+// name checkTranslatedAlbum and checkTranslatedTrack pass, with one line
+// of reason each, so a reader sees why a field tolerates null without
+// reading beets.
+var fieldNullability = map[string]nullability{
+	"album.album":         {nullStrict, "distance.py:451, unguarded add_string"},
+	"album.artist":        {nullStrict, "distance.py:448, guarded only by \"not va\""},
+	"track.title":         {nullStrict, "distance.py:402, unguarded add_string"},
+	"album.va":            {nullNeverExpected, "a Python bool, never None"},
+	"album.mediums":       {nullNeverExpected, "len(...), may be 0, never None"},
+	"album.album_id":      {nullNeverExpected, "release[\"id\"], always present"},
+	"album.data_source":   {nullNeverExpected, "the literal \"MusicBrainz\""},
+	"track.index":         {nullNeverExpected, "written unconditionally by track_info"},
+	"track.medium_index":  {nullNeverExpected, "written unconditionally by track_info"},
+	"track.medium":        {nullNeverExpected, "written unconditionally by track_info"},
+	"track.track_id":      {nullNeverExpected, "written unconditionally by track_info"},
+	"track.data_source":   {nullNeverExpected, "written unconditionally by track_info"},
+	"album.media":         {nullEqualsZero, "truthiness-guarded, distance.py:455; a single-medium null format really does yield None"},
+	"album.year":          {nullEqualsZero, "truthiness-guarded, distance.py:472,480"},
+	"album.original_year": {nullEqualsZero, "truthiness-guarded, distance.py:475,484"},
+	"album.country":       {nullEqualsZero, "truthiness-guarded, distance.py:498,501"},
+	"album.label":         {nullEqualsZero, "truthiness-guarded, distance.py:505"},
+	"album.catalognum":    {nullEqualsZero, "truthiness-guarded, distance.py:509"},
+	"album.albumdisambig": {nullEqualsZero, "truthiness-guarded, distance.py:515"},
+	"track.length":        {nullEqualsZero, "truthiness-guarded, distance.py:397"},
+	"track.artist":        {nullEqualsZero, "truthiness-guarded, distance.py:404-410"},
+}
+
+// TestNullabilityPolicyCoversEveryField asserts fieldNullability's entry
 // count against reflect.TypeFor[matcher.AlbumInfo]().NumField() - 1 +
 // reflect.TypeFor[matcher.TrackInfo]().NumField(), the "- 1" being
 // AlbumInfo.Tracks (compared as a list, never through the policy). A
@@ -55,12 +56,12 @@ var fieldNullability = []struct {
 func TestNullabilityPolicyCoversEveryField(t *testing.T) {
 	want := reflect.TypeFor[matcher.AlbumInfo]().NumField() - 1 + reflect.TypeFor[matcher.TrackInfo]().NumField()
 	if got := len(fieldNullability); got != want {
-		t.Fatalf("fieldNullability carries %d rows, want %d (AlbumInfo.NumField()-1 + TrackInfo.NumField())", got, want)
+		t.Fatalf("fieldNullability carries %d fields, want %d (AlbumInfo.NumField()-1 + TrackInfo.NumField())", got, want)
 	}
 
 	var strict, never, zero int
-	for _, row := range fieldNullability {
-		switch row.Policy {
+	for field, entry := range fieldNullability {
+		switch entry.policy {
 		case nullStrict:
 			strict++
 		case nullNeverExpected:
@@ -68,8 +69,8 @@ func TestNullabilityPolicyCoversEveryField(t *testing.T) {
 		case nullEqualsZero:
 			zero++
 		}
-		if row.Reason == "" {
-			t.Errorf("field %s carries no reason", row.Field)
+		if entry.reason == "" {
+			t.Errorf("field %s carries no reason", field)
 		}
 	}
 	if strict != 3 || never != 9 || zero != 9 {
@@ -77,11 +78,11 @@ func TestNullabilityPolicyCoversEveryField(t *testing.T) {
 	}
 }
 
-// wantCleanAlbum returns a fully populated LedgerAlbumInfo/matcher.AlbumInfo
+// wantCleanAlbum returns a fully populated BeetsAlbumInfo/matcher.AlbumInfo
 // pair that agree on every field, so each mutation test below can
 // perturb exactly one field from a known-good baseline.
-func wantCleanAlbum() (analysis.LedgerAlbumInfo, *matcher.AlbumInfo) {
-	want := analysis.LedgerAlbumInfo{
+func wantCleanAlbum() (analysis.BeetsAlbumInfo, *matcher.AlbumInfo) {
+	want := analysis.BeetsAlbumInfo{
 		Artist:        new("Fleetwood Mac"),
 		Album:         new("Rumours"),
 		VA:            new(false),
@@ -95,7 +96,7 @@ func wantCleanAlbum() (analysis.LedgerAlbumInfo, *matcher.AlbumInfo) {
 		AlbumDisambig: new(""),
 		AlbumID:       new("1a8c4ac3-6f47-4570-aedb-f1928a0498ea"),
 		DataSource:    new("MusicBrainz"),
-		Tracks: []analysis.LedgerTrackInfo{
+		Tracks: []analysis.BeetsTrackInfo{
 			{
 				Title:       new("Second Hand News"),
 				Artist:      new("Fleetwood Mac"),
@@ -143,19 +144,19 @@ func wantCleanAlbum() (analysis.LedgerAlbumInfo, *matcher.AlbumInfo) {
 // only be attributed to the perturbation.
 func TestCheckTranslatedAlbumAgreesOnACleanPair(t *testing.T) {
 	want, got := wantCleanAlbum()
-	if err := CheckTranslatedAlbum("clean-match", "1a8c4ac3", want, got); err != nil {
+	if err := checkTranslatedAlbum("clean-match", "1a8c4ac3", want, got); err != nil {
 		t.Fatalf("expected no disagreement on a clean pair: %v", err)
 	}
 }
 
-// TestCheckTranslatedAlbumStrictNullFires proves mutation 1: a
+// TestCheckTranslatedAlbumStrictNullFires proves a
 // hand-authored ledger with album.album null fires the strict half,
 // naming the case and the field, regardless of the Go side's value.
 func TestCheckTranslatedAlbumStrictNullFires(t *testing.T) {
 	want, got := wantCleanAlbum()
 	want.Album = nil
 
-	err := CheckTranslatedAlbum("clean-match", "1a8c4ac3", want, got)
+	err := checkTranslatedAlbum("clean-match", "1a8c4ac3", want, got)
 	if err == nil {
 		t.Fatal("expected a null album.album to fire the strict policy")
 	}
@@ -164,27 +165,27 @@ func TestCheckTranslatedAlbumStrictNullFires(t *testing.T) {
 	}
 }
 
-// TestCheckTranslatedAlbumLenientNullDoesNotFire proves mutation 2, a
-// negative assertion: album.media null against a Go "" does not fire,
-// because media is nullEqualsZero. This is the mutation that proves
-// the policy is not uniformly strict.
+// TestCheckTranslatedAlbumLenientNullDoesNotFire is a negative
+// assertion: album.media null against a Go "" does not fire, because
+// media is nullEqualsZero. It proves the policy is not uniformly
+// strict.
 func TestCheckTranslatedAlbumLenientNullDoesNotFire(t *testing.T) {
 	want, got := wantCleanAlbum()
 	want.Media = nil
 	got.Media = ""
 
-	if err := CheckTranslatedAlbum("clean-match", "1a8c4ac3", want, got); err != nil {
+	if err := checkTranslatedAlbum("clean-match", "1a8c4ac3", want, got); err != nil {
 		t.Errorf("expected a null album.media against a Go \"\" not to fire: %v", err)
 	}
 }
 
-// TestCheckTranslatedAlbumNeverExpectedNullFires proves mutation 3:
+// TestCheckTranslatedAlbumNeverExpectedNullFires proves
 // album.va null fires the never-expected policy unconditionally.
 func TestCheckTranslatedAlbumNeverExpectedNullFires(t *testing.T) {
 	want, got := wantCleanAlbum()
 	want.VA = nil
 
-	err := CheckTranslatedAlbum("clean-match", "1a8c4ac3", want, got)
+	err := checkTranslatedAlbum("clean-match", "1a8c4ac3", want, got)
 	if err == nil {
 		t.Fatal("expected a null album.va to fire the never-expected policy")
 	}
@@ -193,30 +194,30 @@ func TestCheckTranslatedAlbumNeverExpectedNullFires(t *testing.T) {
 	}
 }
 
-// TestCheckTranslatedAlbumCatchesPerturbedLabel proves mutation 4: a
+// TestCheckTranslatedAlbumCatchesPerturbedLabel proves a
 // one-character perturbation of album.label fails naming label and
 // both values.
 func TestCheckTranslatedAlbumCatchesPerturbedLabel(t *testing.T) {
 	want, got := wantCleanAlbum()
 	got.Label = "Warner Bros" // one character short of "Warner Bros."
 
-	err := CheckTranslatedAlbum("clean-match", "1a8c4ac3", want, got)
+	err := checkTranslatedAlbum("clean-match", "1a8c4ac3", want, got)
 	if err == nil {
 		t.Fatal("expected a perturbed label to fire")
 	}
 	msg := err.Error()
-	if !strings.Contains(msg, "album.label") || !strings.Contains(msg, "Warner Bros.") || !strings.Contains(msg, "Warner Bros") {
+	if !strings.Contains(msg, "album.label: got Warner Bros, want Warner Bros.") {
 		t.Errorf("error does not name label and both values: %v", err)
 	}
 }
 
-// TestCheckTranslatedAlbumCatchesShortTrackList proves mutation 5: a
+// TestCheckTranslatedAlbumCatchesShortTrackList proves a
 // track list one element short of the ledger's own fires the length
 // mismatch, naming both counts, and does not attempt a per-track
 // comparison (which would otherwise misreport a shifted list).
 func TestCheckTranslatedAlbumCatchesShortTrackList(t *testing.T) {
 	want, got := wantCleanAlbum()
-	want.Tracks = append(want.Tracks, analysis.LedgerTrackInfo{
+	want.Tracks = append(want.Tracks, analysis.BeetsTrackInfo{
 		Title:       new("Dreams"),
 		Artist:      new("Fleetwood Mac"),
 		Length:      new(257.533),
@@ -228,12 +229,12 @@ func TestCheckTranslatedAlbumCatchesShortTrackList(t *testing.T) {
 	})
 	// got.Tracks stays at length 1; want now carries 2.
 
-	err := CheckTranslatedAlbum("clean-match", "1a8c4ac3", want, got)
+	err := checkTranslatedAlbum("clean-match", "1a8c4ac3", want, got)
 	if err == nil {
 		t.Fatal("expected a short track list to fire")
 	}
 	msg := err.Error()
-	if !strings.Contains(msg, "tracks") || !strings.Contains(msg, "1") || !strings.Contains(msg, "2") {
+	if !strings.Contains(msg, "tracks: got 1 tracks, want 2") {
 		t.Errorf("error does not name both track counts: %v", err)
 	}
 }
@@ -297,15 +298,15 @@ func profileImportValue(t *testing.T, profile, key string) string {
 
 // TestMergeProfileCarriesEveryImportKeyTheProfileSets asserts each of
 // the three import: values estate.yaml and locale.yaml set against the
-// profile file itself, one assertion per value (fold M-b).
+// profile file itself, one assertion per value.
 //
 // The sweep cannot make these assertions: gradeTunables forces
 // import.quiet true, and the quiet branch of _summary_judgment is
 // tested first, so all three fields are unreachable through a graded
-// action (contract V16). none_rec_action is the value that actually
-// differs from beets' shipped "ask", and the last assertion pins that
-// difference so a merge reverting to the shipped default fails here
-// rather than nowhere.
+// action. none_rec_action is the value that actually differs from
+// beets' shipped "ask", and the last assertion pins that difference so
+// a merge reverting to the shipped default fails here rather than
+// nowhere.
 func TestMergeProfileCarriesEveryImportKeyTheProfileSets(t *testing.T) {
 	for _, profile := range []string{"estate", "locale"} {
 		t.Run(profile, func(t *testing.T) {
@@ -344,8 +345,7 @@ func TestMergeProfileRejectsUnrecognizedName(t *testing.T) {
 // TestProfileKeyDriftGuardAgreesWithCommittedProfiles proves the real
 // committed profiles carry only allowlisted keys.
 func TestProfileKeyDriftGuardAgreesWithCommittedProfiles(t *testing.T) {
-	root := repo
-	if err := checkProfileKeyDrift(root, []string{"stock", "estate", "locale"}); err != nil {
+	if err := checkProfileKeyDrift(); err != nil {
 		t.Error(err)
 	}
 }
@@ -377,20 +377,19 @@ func TestProfileKeyDriftGuardFiresOnAnUnknownImportKey(t *testing.T) {
 	}
 }
 
-// TestSkippedLedgerRowFailsTheCount proves mutation 6: a fixture ledger
+// TestSkippedLedgerRowFailsTheCount proves a fixture ledger
 // naming a real committed case but a release mbid that case never
 // logged cannot be resolved, so gradeLedger both reports an error and
 // leaves compared short of the ledger's own row count. A row counter
 // hardcoded to len(l.Rows) instead of counting actual comparisons would
 // pass this fixture silently; this test is what catches that.
 func TestSkippedLedgerRowFailsTheCount(t *testing.T) {
-	root := repo
-	ledger, err := analysis.LoadAlbumInfoLedger(filepath.Join("testdata", "translate", "skipped-row-ledger.json"))
+	ledger, err := analysis.LoadAlbumInfoLedger(filepath.Join("testdata", "translate", "skipped-row"))
 	if err != nil {
 		t.Fatalf("load fixture ledger: %v", err)
 	}
 
-	compared, gradeErr := gradeLedger(root, ledger)
+	compared, gradeErr := gradeLedger(ledger)
 	if gradeErr == nil {
 		t.Fatal("expected gradeLedger to report an error for the unresolvable row")
 	}
@@ -399,20 +398,19 @@ func TestSkippedLedgerRowFailsTheCount(t *testing.T) {
 	}
 }
 
-// TestTranslationLedgerGradesCleanly is the pass's own instrument: it
-// reads corpus/analysis/album_info.json, rebuilds every row's AlbumInfo
+// TestTranslationLedgerGradesCleanly reads
+// corpus/analysis/album_info.json, rebuilds every row's AlbumInfo
 // through the Go translation, and asserts the runner compared every
-// row (a skipped row is a failure, tier 0's own mitigation) and
-// disagreed with none.
+// row (a skipped row is a failure, never a quieter pass) and disagreed
+// with none.
 func TestTranslationLedgerGradesCleanly(t *testing.T) {
-	root := repo
-	ledger, err := analysis.LoadAlbumInfoLedger(filepath.Join(root, "corpus", "analysis", "album_info.json"))
+	ledger, err := analysis.LoadAlbumInfoLedger(filepath.Join(repo, "corpus", "analysis"))
 	if err != nil {
 		t.Fatalf("load corpus/analysis/album_info.json: %v", err)
 	}
 
 	start := time.Now()
-	compared, gradeErr := gradeLedger(root, ledger)
+	compared, gradeErr := gradeLedger(ledger)
 	elapsed := time.Since(start)
 	t.Logf("graded %d/%d ledger rows in %s (%s/row)", compared, len(ledger.Rows), elapsed, elapsed/time.Duration(max(len(ledger.Rows), 1)))
 
@@ -425,31 +423,31 @@ func TestTranslationLedgerGradesCleanly(t *testing.T) {
 }
 
 // TestNoCommittedReleaseReachesTheBrowseThreshold is the browse-fallback
-// guard (R9, T16): no committed release-lookup response may sum
+// guard: no committed release-lookup response may sum
 // len(medium.tracks) to browseMaxTracks or more.
 func TestNoCommittedReleaseReachesTheBrowseThreshold(t *testing.T) {
-	root := repo
-	if err := checkNoReleaseReachesBrowseThreshold(root, browseMaxTracks); err != nil {
+	if err := checkNoReleaseReachesBrowseThreshold(browseMaxTracks); err != nil {
 		t.Error(err)
 	}
 }
 
-// TestBrowseThresholdGuardFiresOnLoweredThreshold proves mutation 7:
+// TestBrowseThresholdGuardFiresOnLoweredThreshold proves
 // BROWSE_MAXTRACKS lowered to 400 in a test-local copy fires naming
 // both real-boxset-rachmaninov-complete and its -stock twin, each at
 // 470, proving the guard can see the real corpus rather than passing
 // vacuously.
 func TestBrowseThresholdGuardFiresOnLoweredThreshold(t *testing.T) {
-	root := repo
-	err := checkNoReleaseReachesBrowseThreshold(root, 400)
+	err := checkNoReleaseReachesBrowseThreshold(400)
 	if err == nil {
 		t.Fatal("expected the browse threshold guard to fire at a lowered threshold")
 	}
 	msg := err.Error()
-	if !strings.Contains(msg, "real-boxset-rachmaninov-complete") {
+	// The trailing colon tells the plain case from its -stock twin, whose
+	// id the plain one prefixes.
+	if !strings.Contains(msg, "case real-boxset-rachmaninov-complete: ") {
 		t.Errorf("error does not name real-boxset-rachmaninov-complete: %v", err)
 	}
-	if !strings.Contains(msg, "real-boxset-rachmaninov-complete-stock") {
+	if !strings.Contains(msg, "case real-boxset-rachmaninov-complete-stock: ") {
 		t.Errorf("error does not name real-boxset-rachmaninov-complete-stock: %v", err)
 	}
 	if !strings.Contains(msg, "470") {
