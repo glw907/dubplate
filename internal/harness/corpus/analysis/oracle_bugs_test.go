@@ -14,9 +14,9 @@ func TestCheckOracleBugs(t *testing.T) {
 		Citation:         "742ebdf69",
 		ProbeCaseIDs:     []string{"clean-match"},
 		Reproduced:       reproducedNotAttempted,
-		ReproducedReason: "no probe case authored yet; Task 16 authors it",
+		ReproducedReason: "no probe case authored yet",
 		Disposition:      DispositionPending,
-		Reason:           "seeded this pass, ahead of the adversarial stratum",
+		Reason:           "seeded ahead of the adversarial stratum",
 		Adjudicator:      AgentAdjudicator,
 		Date:             "2026-09-03",
 	}

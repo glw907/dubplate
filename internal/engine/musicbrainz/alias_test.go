@@ -11,7 +11,7 @@ import (
 // primary, an uppercase-JA primary, and a ja alias whose primary flag is
 // null. The expectations are pinned beets' own answers, not this port's.
 //
-// Three of the rows are the mutation proofs the plan names: lowercasing
+// Three of the rows are mutation proofs: lowercasing
 // the locale comparison breaks the JA row, returning nil instead of
 // falling through breaks the ignored-artist-name row, and transposing the
 // two loops breaks the en-before-ja row, because response order would
@@ -226,7 +226,7 @@ func TestParseArtistCreditsPrefersTheAliasName(t *testing.T) {
 }
 
 // TestTranslateAlbumAppliesVariousArtists covers both branches of
-// musicbrainz.py:673-681 and the mutation the plan names: keying the
+// musicbrainz.py:673-681 and one mutation: keying the
 // override on the artist name rather than on the first credited
 // artist's entity id. The third row is that proof, an artist credited as
 // the various-artists string under an ordinary id, which beets leaves

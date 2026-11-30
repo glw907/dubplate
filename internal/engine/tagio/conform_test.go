@@ -351,10 +351,10 @@ func stageDivergenceRow(caseID string, itemIndex int, d divergence, commit, date
 			"tagio's write/read round trip disagreed with corpus/analysis/file_tags.json's ledger row for case %q item %d, field %q",
 			caseID, itemIndex, d.key,
 		),
-		Citation:     "rung 8 conformance instrument, TestConformanceLedgerSubjects",
+		Citation:     "tagio conformance test, TestConformanceLedgerSubjects",
 		ReleaseTruth: fmt.Sprintf("corpus/analysis/file_tags.json's ledger row is the truth: %s reads %s", d.key, d.ledger),
 		Disposition:  "pending-adjudication",
-		Reason:       "staged automatically by the rung 8 conformance instrument on a divergence; the owner adjudicates by hand",
+		Reason:       "staged automatically by the tagio conformance test on a divergence; the owner adjudicates by hand",
 		Adjudicator:  "agent",
 		Date:         date,
 		AppliedField: stagedApplied{

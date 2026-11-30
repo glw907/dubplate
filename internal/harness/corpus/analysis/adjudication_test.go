@@ -18,7 +18,7 @@ func TestCheckAdjudications(t *testing.T) {
 		Citation:     "U1/ft-pattern",
 		ReleaseTruth: "the correct release is a different, unrelated title",
 		Disposition:  DispositionPending,
-		Reason:       "authored this pass; awaiting Geoff's ruling",
+		Reason:       "authored here; awaiting Geoff's ruling",
 		Adjudicator:  AgentAdjudicator,
 		Date:         "2026-09-03",
 	}
@@ -197,7 +197,7 @@ func TestCheckAdjudications_AppliedFieldWithinRowRules(t *testing.T) {
 		ID:           "adj-1",
 		Subject:      AdjudicationSubject{CaseID: "clean-match"},
 		Suspected:    "tagio's read-back disagreed with the ledger on one field",
-		Citation:     "rung 8 conformance instrument",
+		Citation:     "tagio conformance test",
 		ReleaseTruth: "the ledger's own value is the truth: rg_track_peak reads 0.9999999",
 		Disposition:  DispositionPending,
 		Reason:       "staged automatically on a divergence; awaiting the owner's ruling",
@@ -255,13 +255,12 @@ func TestCheckAdjudications_AppliedFieldWithinRowRules(t *testing.T) {
 	}
 }
 
-// TestAppliedFieldExampleDecodesAndPasses proves R7's committed
-// example, internal/engine/tagio/testdata/divergence-example.json,
-// decodes into AdjudicationEntry and passes checkAdjudicationLedger on its
-// own, with a caller-supplied caseIDs slice standing in for the corpus
-// (checkAdjudicationLedger resolves a case-subject row against the caller's
-// list, adjudication.go:156-159 and :183-185, rather than against the
-// corpus). This is the byte-identical literal
+// TestAppliedFieldExampleDecodesAndPasses proves the committed example,
+// internal/engine/tagio/testdata/divergence-example.json, decodes into
+// AdjudicationEntry and passes checkAdjudicationLedger on its own, with a
+// caller-supplied caseIDs slice standing in for the corpus
+// (checkAdjudicationLedger resolves a case-subject row against the
+// caller's list, never against the corpus). This is the byte-identical literal
 // internal/engine/tagio grades its own emitter against.
 func TestAppliedFieldExampleDecodesAndPasses(t *testing.T) {
 	root := repo
