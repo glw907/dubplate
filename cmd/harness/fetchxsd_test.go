@@ -99,7 +99,8 @@ func TestRunFetchXSD(t *testing.T) {
 			client, requests := xsdClient(t, tt.status, tt.body)
 
 			var stderr bytes.Buffer
-			err := runFetch(context.Background(), xsdFile, client, &stderr)
+			withHTTPClient(t, client)
+			err := runFetch(context.Background(), xsdFile, &stderr)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("runFetch err = %v, wantErr %v", err, tt.wantErr)
 			}

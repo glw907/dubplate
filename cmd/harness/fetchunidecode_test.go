@@ -66,6 +66,15 @@ func isolatedCacheDir(t *testing.T) string {
 	return dir
 }
 
+// withHTTPClient installs client as httpClient for the duration of the
+// test.
+func withHTTPClient(t *testing.T, client *http.Client) {
+	t.Helper()
+	orig := httpClient
+	httpClient = client
+	t.Cleanup(func() { httpClient = orig })
+}
+
 func TestRunFetchUnidecodeDownloadsWhenCacheIsEmpty(t *testing.T) {
 	wheel := loadRealCachedWheel(t)
 	isolatedCacheDir(t)
@@ -78,7 +87,8 @@ func TestRunFetchUnidecodeDownloadsWhenCacheIsEmpty(t *testing.T) {
 	client := &http.Client{Transport: rt}
 
 	var stderr bytes.Buffer
-	if err := runFetch(context.Background(), wheelFile, client, &stderr); err != nil {
+	withHTTPClient(t, client)
+	if err := runFetch(context.Background(), wheelFile, &stderr); err != nil {
 		t.Fatalf("runFetch: %v", err)
 	}
 	if rt.requests != 1 {
@@ -118,7 +128,8 @@ func TestRunFetchUnidecodeIsANoOpWhenCacheVerifies(t *testing.T) {
 	client := &http.Client{Transport: rt}
 
 	var stderr bytes.Buffer
-	if err := runFetch(context.Background(), wheelFile, client, &stderr); err != nil {
+	withHTTPClient(t, client)
+	if err := runFetch(context.Background(), wheelFile, &stderr); err != nil {
 		t.Fatalf("runFetch: %v", err)
 	}
 	if rt.requests != 0 {
@@ -146,7 +157,8 @@ func TestRunFetchUnidecodeReplacesAFailingCachedFile(t *testing.T) {
 	client := &http.Client{Transport: rt}
 
 	var stderr bytes.Buffer
-	if err := runFetch(context.Background(), wheelFile, client, &stderr); err != nil {
+	withHTTPClient(t, client)
+	if err := runFetch(context.Background(), wheelFile, &stderr); err != nil {
 		t.Fatalf("runFetch: %v", err)
 	}
 	if rt.requests != 1 {

@@ -13,18 +13,14 @@ import (
 // ProjectItems reads doc, a WS/2 release document's raw bytes (a
 // captured case's responses/001.json, verbatim), and derives the
 // baseline item set a real rip of that release would carry: one item
-// per track, release order, the same shape [Build] derives from a
-// [ReleaseSpec]. overrides then perturbs that baseline through the same
-// field, missing, and extra vocabulary a synthetic spec uses, so the
-// mistagged and partial-rip axes reach their divergence the same way
-// every other case does. mb_albumid is fenced, as it is for a spec
-// that leaves AllowAlbumIDOverride unset.
-//
-// This is the sanctioned reader of a captured response
-// (corpus/README.md, "The seed-items tool"): a captured document
-// carries per-track fields (title, length, recording id) no MBID or
-// axis label can invent, and this is the only code path in the corpus
-// tooling that opens one.
+// per track, release order, the shape [Build] derives from a
+// [ReleaseSpec] plus each track's mb_trackid, the recording id a
+// captured document carries and a synthetic spec does not. overrides
+// then perturbs that baseline through the same field, missing, and
+// extra vocabulary a synthetic spec uses, so the mistagged and
+// partial-rip axes reach their divergence the same way every other
+// case does. mb_albumid is fenced, as it is for a spec that leaves
+// AllowAlbumIDOverride unset.
 func ProjectItems(doc []byte, overrides []Override) ([]cassette.ItemFields, error) {
 	rel, err := decodeRelease(doc)
 	if err != nil {

@@ -20,7 +20,6 @@ import (
 // over the case's captured responses.
 type session struct {
 	scratch string
-	cleanup func() // removes scratch
 	profile string // path of the rendered config.yaml
 	srv     *stub.Server
 }
@@ -35,12 +34,12 @@ func openSession(c *cassette.Case, dir string) (*session, error) {
 	if err != nil {
 		return nil, fmt.Errorf("start stub: %w", err)
 	}
-	scratch, cleanup, err := newScratch()
+	scratch, err := newScratch()
 	if err != nil {
 		_ = srv.Close()
 		return nil, err
 	}
-	s := &session{scratch: scratch, cleanup: cleanup, srv: srv}
+	s := &session{scratch: scratch, srv: srv}
 
 	raw, err := readProfile(c.Profile)
 	if err != nil {
@@ -62,18 +61,18 @@ func openSession(c *cassette.Case, dir string) (*session, error) {
 
 // Close removes the scratch directory and stops the stub.
 func (s *session) Close() {
-	s.cleanup()
+	_ = os.RemoveAll(s.scratch)
 	_ = s.srv.Close()
 }
 
-// newScratch creates a fresh scratch directory. The caller must call
-// cleanup, which removes it and everything under it.
-func newScratch() (dir string, cleanup func(), err error) {
-	dir, err = os.MkdirTemp("", "dubplate-oracle-*")
+// newScratch creates a fresh scratch directory. The caller must
+// remove it with [os.RemoveAll].
+func newScratch() (string, error) {
+	dir, err := os.MkdirTemp("", "dubplate-oracle-*")
 	if err != nil {
-		return "", nil, fmt.Errorf("scratch dir: %w", err)
+		return "", fmt.Errorf("scratch dir: %w", err)
 	}
-	return dir, func() { _ = os.RemoveAll(dir) }, nil
+	return dir, nil
 }
 
 // writeJSON encodes v into dir/name and returns the file's path.

@@ -20,10 +20,6 @@ import (
 // caseFileName is the metadata file inside every case directory.
 const caseFileName = "case.json"
 
-// schemaVersion is the corpus/manifest.json schema this package reads.
-// A bump revalidates the corpus like any other pin change.
-const schemaVersion = "4"
-
 // Case is one corpus case, loaded from its directory.
 type Case struct {
 	ID       string    `json:"id"`
@@ -41,7 +37,7 @@ type Input struct {
 
 // ItemFields is the field bag one item carries into matching
 // (title, artist, album, track, disc, length, year, mb ids, ...),
-// serialized as a flat JSON object; length is set directly.
+// serialized as a flat JSON object.
 type ItemFields map[string]any
 
 // Request is one logged reference request.
@@ -54,7 +50,7 @@ type Request struct {
 // Outcome is the reference record the shim emits for a case, decoded.
 type Outcome struct {
 	Recommendation string             `json:"recommendation"` // strong | medium | low | none
-	Action         string             `json:"action"`         // apply | skip; executed via beets' own quiet-mode mapping
+	Action         string             `json:"action"`         // apply | skip, as beets' quiet mode decides from Recommendation
 	EchoedDate     string             `json:"echoed_date"`    // the date the shim observed; must equal EvalDate
 	ConfigHash     string             `json:"config_hash"`    // hash of the shim's effective config
 	Weights        map[string]float64 `json:"weights"`        // match.distance_weights the run scored under
@@ -84,19 +80,6 @@ type Candidate struct {
 	Distance  float64            `json:"distance"`
 	Penalties map[string]float64 `json:"penalties"` // per-key weighted distances
 	Tracks    []float64          `json:"tracks"`    // per-track distances, assignment order
-}
-
-// Manifest pins everything the corpus's meaning depends on.
-type Manifest struct {
-	SchemaVersion string            `json:"schema_version"`
-	Beets         string            `json:"beets"` // version and commit
-	Unidecode     string            `json:"unidecode"`
-	Jellyfish     string            `json:"jellyfish"`
-	Lap           string            `json:"lap"`
-	Numpy         string            `json:"numpy"`
-	MediaFile     string            `json:"mediafile"` // the file-tags ledger's write/read-back layer
-	ShimVersion   string            `json:"shim_version"`
-	ProfileHashes map[string]string `json:"profile_hashes"` // profile name -> content hash
 }
 
 // LoadCase reads and validates the case directory at dir. case.json
@@ -170,12 +153,9 @@ func checkResponse(dir, name string) error {
 }
 
 func checkNoOrphanResponses(dir string, consumed map[string]bool) error {
-	entries, err := os.ReadDir(filepath.Join(dir, responsesDir))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+	entries, err := listResponses(dir)
 	if err != nil {
-		return fmt.Errorf("list responses: %w", err)
+		return err
 	}
 	for _, e := range entries {
 		name := filepath.Join(responsesDir, e.Name())
@@ -194,22 +174,27 @@ func SaveCase(dir string, c *Case) error {
 		return fmt.Errorf("create case dir: %w", err)
 	}
 
-	data, err := json.MarshalIndent(c, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode case.json: %w", err)
-	}
-	data = append(data, '\n')
-
-	if err := atomicfile.WriteFile(filepath.Join(dir, caseFileName), data, 0o644); err != nil {
+	if err := writeJSON(filepath.Join(dir, caseFileName), c); err != nil {
 		return fmt.Errorf("write %s: %w", caseFileName, err)
 	}
 	return nil
 }
 
-// ReleaseLookupPrefix is the WS/2 path a release lookup by id starts
+// writeJSON encodes v indented, with a trailing newline, and writes it
+// to path atomically.
+func writeJSON(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode: %w", err)
+	}
+	data = append(data, '\n')
+	return atomicfile.WriteFile(path, data, 0o644)
+}
+
+// releaseLookupPrefix is the WS/2 path a release lookup by id starts
 // with. The search endpoint is /ws/2/release? and never matches it, so
 // the prefix alone separates the two kinds of request a case logs.
-const ReleaseLookupPrefix = "/ws/2/release/"
+const releaseLookupPrefix = "/ws/2/release/"
 
 // maximalReleaseIncludes mirrors beets' RELEASE_INCLUDES, so a case
 // already holds any field a later matcher change wants. The client's
@@ -224,7 +209,7 @@ const maximalReleaseIncludes = "artists+media+recordings+release-groups+labels+"
 // Python's requests library encodes it for beets, so each joining "+"
 // is "%2B" on the wire.
 func ReleaseLookupPathQuery(mbid string) string {
-	return CanonicalizePathQuery(ReleaseLookupPrefix + mbid +
+	return CanonicalizePathQuery(releaseLookupPrefix + mbid +
 		"?fmt=json&inc=" + url.QueryEscape(maximalReleaseIncludes))
 }
 
@@ -233,7 +218,7 @@ func ReleaseLookupPathQuery(mbid string) string {
 // not a release lookup or names no mbid. A search request never
 // matches, since its path carries no slash after "release".
 func (r Request) ReleaseLookupMBID() (mbid string, ok bool) {
-	rest, ok := strings.CutPrefix(r.PathQuery, ReleaseLookupPrefix)
+	rest, ok := strings.CutPrefix(r.PathQuery, releaseLookupPrefix)
 	if !ok {
 		return "", false
 	}
@@ -256,27 +241,4 @@ func CanonicalizePathQuery(pathQuery string) string {
 	pairs := strings.Split(query, "&")
 	slices.Sort(pairs)
 	return path + "?" + strings.Join(pairs, "&")
-}
-
-// LoadManifest reads the manifest at path. It must parse as a
-// [Manifest] at the schema version this package reads and name a Beets
-// pin. The venv pins are reconciled against a live venv at derivation
-// time, not here.
-func LoadManifest(path string) (*Manifest, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("read manifest: %w", err)
-	}
-
-	var m Manifest
-	if err := json.Unmarshal(data, &m); err != nil {
-		return nil, fmt.Errorf("parse manifest %s: %w", path, err)
-	}
-	if m.SchemaVersion != schemaVersion {
-		return nil, fmt.Errorf("manifest %s: schema_version %q, want %q", path, m.SchemaVersion, schemaVersion)
-	}
-	if m.Beets == "" {
-		return nil, fmt.Errorf("manifest %s has no beets version", path)
-	}
-	return &m, nil
 }

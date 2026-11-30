@@ -45,6 +45,23 @@ func load[T any](dir, name, label string) (*T, error) {
 	return &v, nil
 }
 
+// checkUnique reports each empty id and each repeat of an id already
+// listed, prefixing every error with label.
+func checkUnique(label string, ids []string) []error {
+	var errs []error
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		switch {
+		case id == "":
+			errs = append(errs, fmt.Errorf("%s: entry with no id", label))
+		case seen[id]:
+			errs = append(errs, fmt.Errorf("%s: %s: listed twice", label, id))
+		}
+		seen[id] = true
+	}
+	return errs
+}
+
 // stringSet returns ss as a set.
 func stringSet(ss []string) map[string]bool {
 	set := make(map[string]bool, len(ss))

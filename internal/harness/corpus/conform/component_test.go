@@ -52,20 +52,20 @@ func mustUnmarshal(t *testing.T, raw json.RawMessage, v any) {
 	}
 }
 
-// TestComponentTableReplaysAllRows is tier 0: every committed row in
+// TestComponentTableReplaysAllRows proves every committed row in
 // corpus/analysis/components.json replays against the matcher and
 // agrees with the committed output. The row floor and per-method
 // coverage are enforced through analysis.CheckComponentTable, which
 // already carries analysis.ComponentRowFloor rather than a second copy
-// of 72 (fold, M-g on the coverage half; conform's own mirror check
-// runs below with its own method list).
+// of 72; conform's own mirror of the coverage check runs below with its
+// own method list.
 func TestComponentTableReplaysAllRows(t *testing.T) {
 	table := loadComponentTable(t)
 	if err := analysis.CheckComponentTable(table); err != nil {
 		t.Fatalf("corpus/analysis/components.json: %v", err)
 	}
 
-	summary, err := replayTable(table, testTransliterate)
+	summary, err := replayTable(table)
 	if err != nil {
 		t.Fatalf("replay: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestComponentTableReplaysAllRows(t *testing.T) {
 // names a method the decoder does not know.
 func TestComponentDecoderRejectsUnknownMethod(t *testing.T) {
 	table := loadFixtureTable(t, "unknown_method")
-	summary, err := replayTable(table, testTransliterate)
+	summary, err := replayTable(table)
 	if err == nil {
 		t.Fatal("expected replayTable to report the unknown-method row as a failure")
 	}
@@ -118,12 +118,12 @@ func TestComponentDecoderRejectsUnknownMethod(t *testing.T) {
 // object with "ignorecase" but no "regex".
 func TestComponentDecoderRejectsMissingRegexKey(t *testing.T) {
 	table := loadFixtureTable(t, "missing_regex_key")
-	summary, err := replayTable(table, testTransliterate)
+	summary, err := replayTable(table)
 	if err == nil {
 		t.Fatal("expected replayTable to report the missing-regex-key row as a failure")
 	}
 	msg := err.Error()
-	if !strings.Contains(msg, "fixture/missing-regex-key") || !strings.Contains(msg, "regex") {
+	if !strings.Contains(msg, "fixture/missing-regex-key") || !strings.Contains(msg, `no "regex" key`) {
 		t.Errorf("error does not name the row id and the missing key: %v", err)
 	}
 	if summary.countByMethod["add_equality"] != 0 {
@@ -138,7 +138,7 @@ func TestComponentDecoderRejectsMissingRegexKey(t *testing.T) {
 // string where the field is a number.
 func TestComponentDecoderRejectsWrongTypeTrackInfoField(t *testing.T) {
 	table := loadFixtureTable(t, "wrong_type_track_info")
-	summary, err := replayTable(table, testTransliterate)
+	summary, err := replayTable(table)
 	if err == nil {
 		t.Fatal("expected replayTable to report the wrongly typed track_info row as a failure")
 	}
@@ -165,7 +165,7 @@ func TestComponentDecoderAddMethodRequiresExactlyOneShape(t *testing.T) {
 	} {
 		t.Run(tt.fixture, func(t *testing.T) {
 			table := loadFixtureTable(t, tt.fixture)
-			summary, err := replayTable(table, testTransliterate)
+			summary, err := replayTable(table)
 			if err == nil {
 				t.Fatal("expected replayTable to report the row as a failure")
 			}
@@ -180,8 +180,8 @@ func TestComponentDecoderAddMethodRequiresExactlyOneShape(t *testing.T) {
 	}
 }
 
-// TestComponentReplayRecordsULPNearMiss proves contract 12's own
-// assertion discipline: a row whose output is perturbed by a single
+// TestComponentReplayRecordsULPNearMiss proves the near-miss
+// discipline: a row whose output is perturbed by a single
 // ULP fails bit-identity but still agrees within the 1e-12 relative
 // fallback, and the replay must record that as a finding rather than
 // silently treating it as an exact pass. testdata/components/ulp_mismatch is
@@ -192,7 +192,7 @@ func TestComponentReplayRecordsULPNearMiss(t *testing.T) {
 	if len(table.Rows) != 1 {
 		t.Fatalf("testdata/components/ulp_mismatch: got %d rows, want 1", len(table.Rows))
 	}
-	near, err := replayRow(table.Rows[0], testTransliterate)
+	near, err := replayRow(table.Rows[0])
 	if err != nil {
 		t.Fatalf("a one-ULP difference is within the 1e-12 fallback and must not fail outright: %v", err)
 	}
@@ -210,15 +210,21 @@ func TestComponentReplayRecordsULPNearMiss(t *testing.T) {
 // method (add_ratio included) has zero replayed rows.
 func TestComponentDecoderCatchesMethodWithNoRows(t *testing.T) {
 	table := loadFixtureTable(t, "method_missing")
-	summary, err := replayTable(table, testTransliterate)
+	summary, err := replayTable(table)
 	if err != nil {
 		t.Fatalf("replay: %v", err)
 	}
 	if summary.countByMethod["add_ratio"] != 0 {
 		t.Fatal("fixture unexpectedly exercises add_ratio; the coverage check needs a method with zero rows to prove it fires")
 	}
-	if len(missingCoverageMethods(summary)) == 0 {
-		t.Fatal("expected the per-method coverage check to flag at least one method with no replayed rows")
+	missing := missingCoverageMethods(summary)
+	if !slices.Contains(missing, "add_ratio") {
+		t.Errorf("missingCoverageMethods = %v, want it to flag add_ratio, which the fixture never exercises", missing)
+	}
+	for _, covered := range []string{"add_expr", "string_dist"} {
+		if slices.Contains(missing, covered) {
+			t.Errorf("missingCoverageMethods = %v, want it to omit %s, which the fixture exercises", missing, covered)
+		}
 	}
 }
 
@@ -240,8 +246,8 @@ func missingCoverageMethods(summary replaySummary) []string {
 }
 
 // TestComponentTableBelowFloorFails proves the row-floor check fires,
-// reusing analysis.ComponentRowFloor rather than a second copy of 72
-// (plan's own instruction). The fixture is built in code rather than
+// reusing analysis.ComponentRowFloor rather than a second copy of 72.
+// The fixture is built in code rather than
 // as a static testdata file: floor-1 rows of trivially valid filler
 // content is a lot of repetition to hand-author as JSON, and the
 // property under test (a row count comparison) needs no realistic row
@@ -262,18 +268,16 @@ func TestComponentTableBelowFloorFails(t *testing.T) {
 	}
 }
 
-// The four arithmetic mutations restated against the rows that pin
-// them (fold, M-b). Task 2 proved each against its own hand-authored
-// fixtures; these tests prove the same four against the committed
-// rows, by computing the wrong arithmetic directly (never by editing
-// matcher's production code) and showing it diverges from the row's
-// committed output.
+// The four arithmetic mutations restated against the committed rows
+// that pin them, each proved by computing the wrong arithmetic directly
+// (never by editing matcher's production code) and showing it diverges
+// from the row's committed output.
 
 // TestArithmeticMutationFixedWeightDenominatorFailsZeroAddedKey proves
 // a denominator counting every configured weight instead of only added
 // penalties diverges from aggregate/zero-added-key's committed
-// max_distance, which is exactly the row the mechanics study's
-// denominator rule (contract 5) pins.
+// max_distance, which is exactly the row that pins the denominator
+// rule: only added penalties count.
 func TestArithmeticMutationFixedWeightDenominatorFailsZeroAddedKey(t *testing.T) {
 	table := loadComponentTable(t)
 	row := findRow(t, table, "aggregate/zero-added-key")
@@ -296,7 +300,7 @@ func TestArithmeticMutationFixedWeightDenominatorFailsZeroAddedKey(t *testing.T)
 // nonzero view filtering on the raw added value, rather than the
 // weighted and normalized one, keeps a key whose weight is 0.0 -
 // diverging from aggregate/all-zero-weights' committed empty items
-// view (port hazard 4).
+// view.
 func TestArithmeticMutationRawFilterIncludesZeroWeightedKey(t *testing.T) {
 	table := loadComponentTable(t)
 	row := findRow(t, table, "aggregate/all-zero-weights")

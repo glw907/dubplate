@@ -114,14 +114,13 @@ const (
 // rule does not reach modeDefault, where a corrected verdict legally
 // changes the flow.
 //
-// translit is the [matcher.Tunables.Transliterate] every case scores
-// under.
-func gradeCases(ctx context.Context, mode gradeMode, translit func(rune) (string, bool)) (caseSummary, error) {
+// Every case scores under testTransliterate.
+func gradeCases(ctx context.Context, mode gradeMode) (caseSummary, error) {
 	led, err := committedLedgerSet()
 	if err != nil {
 		return caseSummary{}, err
 	}
-	dirs, err := caseDirs(repo)
+	dirs, err := caseDirs()
 	if err != nil {
 		return caseSummary{}, err
 	}
@@ -133,7 +132,7 @@ func gradeCases(ctx context.Context, mode gradeMode, translit func(rune) (string
 	summary := caseSummary{mode: mode}
 	var errs []error
 	for _, dir := range dirs {
-		res, err := grade(ctx, dir, led, translit)
+		res, err := grade(ctx, dir, led)
 		if err != nil {
 			errs = append(errs, err)
 		}
@@ -142,9 +141,9 @@ func gradeCases(ctx context.Context, mode gradeMode, translit func(rune) (string
 	return summary, errors.Join(errs...)
 }
 
-// caseDirs lists every case directory under root's corpus/cases.
-func caseDirs(root string) ([]string, error) {
-	casesRoot := filepath.Join(root, "corpus", "cases")
+// caseDirs lists every case directory under corpus/cases.
+func caseDirs() ([]string, error) {
+	casesRoot := filepath.Join(repo, "corpus", "cases")
 	entries, err := os.ReadDir(casesRoot)
 	if err != nil {
 		return nil, fmt.Errorf("read corpus/cases: %w", err)
@@ -169,7 +168,7 @@ type committedCase struct {
 // result is shared, so a test that edits a case or its items loads its own
 // copy instead.
 var committedCases = sync.OnceValues(func() ([]committedCase, error) {
-	dirs, err := caseDirs(repo)
+	dirs, err := caseDirs()
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +188,7 @@ var committedCases = sync.OnceValues(func() ([]committedCase, error) {
 // committedLedgerSet loads the committed ledgers once per test binary for
 // the two sweeps. A test that edits a ledger calls loadLedgers for its own.
 var committedLedgerSet = sync.OnceValues(func() (ledgers, error) {
-	return loadLedgers(repo)
+	return loadLedgers()
 })
 
 // caseGradeResult is one case's contribution to a caseSummary. graded
@@ -250,12 +249,12 @@ func openCase(dir string, led ledgers) (*caseRun, error) {
 // inputs resolves the evaluation date, the tunables the case's profile
 // selects under compat, and the case's items projected into the
 // engine's own field set.
-func (r *caseRun) inputs(translit func(rune) (string, bool), compat matcher.Compat) error {
+func (r *caseRun) inputs(compat matcher.Compat) error {
 	evalDate, err := time.Parse(time.DateOnly, r.c.EvalDate)
 	if err != nil {
 		return fmt.Errorf("case %s: eval_date %q: %w", r.c.ID, r.c.EvalDate, err)
 	}
-	tun, err := gradeTunables(r.c.Profile, translit)
+	tun, err := gradeTunables(r.c.Profile)
 	if err != nil {
 		return fmt.Errorf("case %s: %w", r.c.ID, err)
 	}
@@ -313,7 +312,7 @@ func (r *caseRun) Close() error {
 // and compares every field of its record. It keeps comparing after a
 // disagreement rather than returning the first, so one systemic defect
 // reports its full count in a single run.
-func gradeCase(ctx context.Context, dir string, led ledgers, translit func(rune) (string, bool)) (res caseGradeResult, err error) {
+func gradeCase(ctx context.Context, dir string, led ledgers) (res caseGradeResult, err error) {
 	run, err := openCase(dir, led)
 	if err != nil {
 		return res, err
@@ -324,7 +323,7 @@ func gradeCase(ctx context.Context, dir string, led ledgers, translit func(rune)
 	res.excluded = policy.excluded
 	res.pending = policy.pending
 
-	if err := run.inputs(translit, matcher.FullCompat()); err != nil {
+	if err := run.inputs(matcher.FullCompat()); err != nil {
 		return res, err
 	}
 	if err := run.serve(); err != nil {
@@ -371,7 +370,7 @@ func gradeCase(ctx context.Context, dir string, led ledgers, translit func(rune)
 // every other case is compared against its own committed (that is,
 // modeCompat) verdict, and a difference is a verdictMoves entry rather
 // than a failure.
-func gradeCaseDefault(ctx context.Context, dir string, led ledgers, translit func(rune) (string, bool)) (res caseGradeResult, err error) {
+func gradeCaseDefault(ctx context.Context, dir string, led ledgers) (res caseGradeResult, err error) {
 	run, err := openCase(dir, led)
 	if err != nil {
 		return res, err
@@ -384,7 +383,7 @@ func gradeCaseDefault(ctx context.Context, dir string, led ledgers, translit fun
 		return res, nil
 	}
 
-	if err := run.inputs(translit, widen(matcher.CorrectedCompat(), policy.compat)); err != nil {
+	if err := run.inputs(widen(matcher.CorrectedCompat(), policy.compat)); err != nil {
 		return res, err
 	}
 	if err := run.tun.Validate(); err != nil {

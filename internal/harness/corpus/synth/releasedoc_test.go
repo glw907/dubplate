@@ -27,9 +27,9 @@ type committedCase struct {
 // readCommittedCase reads the already-committed smoke case id's
 // primary response document and its committed Input.Items, the two
 // halves [ProjectItems]' round-trip proof diffs against each other.
-func readCommittedCase(t *testing.T, root, id string) (doc []byte, items []map[string]any) {
+func readCommittedCase(t *testing.T, id string) (doc []byte, items []map[string]any) {
 	t.Helper()
-	dir := filepath.Join(root, "corpus", "cases", id)
+	dir := filepath.Join(repo, "corpus", "cases", id)
 
 	data, err := os.ReadFile(filepath.Join(dir, "case.json"))
 	if err != nil {
@@ -115,8 +115,7 @@ func diffFields(i int, got, want map[string]any) []string {
 }
 
 func TestProjectItemsMatchesCleanMatch(t *testing.T) {
-	root := repo
-	doc, want := readCommittedCase(t, root, "clean-match")
+	doc, want := readCommittedCase(t, "clean-match")
 
 	got, err := ProjectItems(doc, nil)
 	if err != nil {
@@ -134,8 +133,7 @@ func TestProjectItemsMatchesCleanMatch(t *testing.T) {
 }
 
 func TestProjectItemsMatchesMultiDisc(t *testing.T) {
-	root := repo
-	doc, want := readCommittedCase(t, root, "multi-disc")
+	doc, want := readCommittedCase(t, "multi-disc")
 
 	got, err := ProjectItems(doc, nil)
 	if err != nil {
@@ -153,8 +151,7 @@ func TestProjectItemsMatchesMultiDisc(t *testing.T) {
 }
 
 func TestProjectItemsMatchesVariousArtists(t *testing.T) {
-	root := repo
-	doc, want := readCommittedCase(t, root, "various-artists")
+	doc, want := readCommittedCase(t, "various-artists")
 
 	got, err := ProjectItems(doc, nil)
 	if err != nil {
@@ -178,8 +175,7 @@ func TestProjectItemsMatchesVariousArtists(t *testing.T) {
 // test drives that exact override list through ProjectItems' overrides
 // parameter rather than assuming the baseline alone would match.
 func TestProjectItemsAppliesOverridesLikeYearPenalty(t *testing.T) {
-	root := repo
-	doc, want := readCommittedCase(t, root, "year-penalty")
+	doc, want := readCommittedCase(t, "year-penalty")
 
 	overrides := make([]Override, len(want))
 	for i := range want {
@@ -229,8 +225,7 @@ func TestProjectItemsRejectsEmptyMedia(t *testing.T) {
 }
 
 func TestProjectItemsPropagatesAnOutOfRangeOverride(t *testing.T) {
-	root := repo
-	doc, _ := readCommittedCase(t, root, "clean-match")
+	doc, _ := readCommittedCase(t, "clean-match")
 
 	_, err := ProjectItems(doc, []Override{{Op: OpField, Index: 999, Fields: map[string]any{"title": "x"}}})
 	if err == nil {
@@ -242,8 +237,7 @@ func TestProjectItemsPropagatesAnOutOfRangeOverride(t *testing.T) {
 }
 
 func TestProjectItemsFencesMBAlbumIDOverride(t *testing.T) {
-	root := repo
-	doc, _ := readCommittedCase(t, root, "clean-match")
+	doc, _ := readCommittedCase(t, "clean-match")
 
 	_, err := ProjectItems(doc, []Override{{Op: OpField, Index: 0, Fields: map[string]any{mbAlbumIDField: "forged-id"}}})
 	if err == nil {

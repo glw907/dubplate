@@ -3,19 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 
-	"github.com/glw907/dubplate/internal/harness"
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 	"github.com/glw907/dubplate/internal/harness/corpus/oracle"
 	"github.com/spf13/cobra"
 )
-
-// oracleVenvEnvVar overrides the pinned uv venv freeze derives
-// against, matching the variable the oracle-tagged Go tests already
-// honor (tools/venv/README.md).
-const oracleVenvEnvVar = "DUBPLATE_ORACLE_VENV"
 
 // newFreezeCmd builds the freeze subcommand: it derives the case at
 // --case and writes the result back to that directory's case.json,
@@ -29,7 +21,7 @@ func newFreezeCmd() *cobra.Command {
 		Short: "Derive a case and write its expected record back to case.json",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			venv, err := resolveVenv()
+			venv, err := oracle.DefaultVenv()
 			if err != nil {
 				return err
 			}
@@ -79,19 +71,4 @@ func runFreeze(ctx context.Context, dir string, opts oracle.Options) error {
 		return fmt.Errorf("freeze %s: write record: %w", dir, err)
 	}
 	return nil
-}
-
-// resolveVenv returns the pinned oracle venv path: DUBPLATE_ORACLE_VENV
-// when set, or tools/venv/.venv under the repository root otherwise
-// (tools/venv/README.md), matching internal/harness/corpus/oracle's
-// test-only resolution.
-func resolveVenv() (string, error) {
-	if v := os.Getenv(oracleVenvEnvVar); v != "" {
-		return v, nil
-	}
-	root, err := harness.RepoRoot()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(root, "tools", "venv", ".venv"), nil
 }

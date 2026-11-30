@@ -123,19 +123,10 @@ var (
 // resolved from exactly the inputs the real sweep resolves it from. A
 // ledger a row has nothing to say about is omitted from the fixture
 // directory and loads empty.
-func loadPolicyFixture(t *testing.T, name string) (*analysis.TieLedger, *analysis.ProximityLedger,
-	*analysis.AdjudicationLedger, *analysis.OracleBugLedger, string) {
+func loadPolicyFixture(t *testing.T, name string) (ledgers, string) {
 	t.Helper()
 	dir := filepath.Join("testdata", "case", "policy", strings.ReplaceAll(name, " ", "-"))
-
-	ties := &analysis.TieLedger{}
-	prox := &analysis.ProximityLedger{}
-	adj := &analysis.AdjudicationLedger{}
-	bugs := &analysis.OracleBugLedger{}
-	loadIfPresent(t, dir, "ties.json", ties)
-	loadIfPresent(t, dir, "proximity.json", prox)
-	loadIfPresent(t, dir, "adjudications.json", adj)
-	loadIfPresent(t, dir, "oracle_bugs.json", bugs)
+	led := loadFixtureLedgers(t, dir)
 
 	var subject struct {
 		CaseID string `json:"case_id"`
@@ -144,7 +135,22 @@ func loadPolicyFixture(t *testing.T, name string) (*analysis.TieLedger, *analysi
 	if subject.CaseID == "" {
 		t.Fatalf("%s: subject.json names no case id", dir)
 	}
-	return ties, prox, adj, bugs, subject.CaseID
+	return led, subject.CaseID
+}
+
+// loadFixtureLedgers bundles the four analysis ledgers a hand-authored
+// fixture directory carries. A ledger the directory omits loads empty.
+func loadFixtureLedgers(t *testing.T, dir string) ledgers {
+	t.Helper()
+	ties := &analysis.TieLedger{}
+	prox := &analysis.ProximityLedger{}
+	adj := &analysis.AdjudicationLedger{}
+	bugs := &analysis.OracleBugLedger{}
+	loadIfPresent(t, dir, "ties.json", ties)
+	loadIfPresent(t, dir, "proximity.json", prox)
+	loadIfPresent(t, dir, "adjudications.json", adj)
+	loadIfPresent(t, dir, "oracle_bugs.json", bugs)
+	return newLedgers(ties, prox, adj, bugs)
 }
 
 func loadIfPresent(t *testing.T, dir, name string, into any) {
@@ -161,10 +167,9 @@ func loadIfPresent(t *testing.T, dir, name string, into any) {
 	}
 }
 
-// TestPolicyForHonorsEveryDispositionRow walks the rung 3 spec's
-// disposition table (:285-299) row by row, plus the adjudications
-// pending path (:304-314), the half-on Compat shape, and both
-// precedence shapes (:302), against hand-authored ledgers in
+// TestPolicyForHonorsEveryDispositionRow walks the disposition table row
+// by row, plus the adjudications pending path, the half-on Compat
+// shape, and both precedence shapes, against hand-authored ledgers in
 // testdata/case/policy. Eight of the sixteen rows have ZERO committed
 // corpus instances, which is exactly why the fixtures are hand-authored
 // rather than borrowed from a case.
@@ -194,12 +199,12 @@ func TestPolicyForHonorsEveryDispositionRow(t *testing.T) {
 		{"probe row oracle correct under an oracle wrong hypothesis", casePolicy{compare: compareEpsilon, gradesAssignment: true, gradesDistance: true, gradesVerdict: true, expectNoCandidate: false, compat: noCompat, excluded: false, pending: false, verdictFrom: verdictFromRecord}},
 	}
 	if len(tests) != 15 {
-		t.Fatalf("the table carries %d rows; it must carry one per spec disposition row (12), the adjudications-pending path, and both precedence shapes", len(tests))
+		t.Fatalf("the table carries %d rows; it must carry one per disposition row (12), the adjudications-pending path, and both precedence shapes", len(tests))
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ties, prox, adj, bugs, caseID := loadPolicyFixture(t, tt.name)
-			got := newLedgers(ties, prox, adj, bugs).policy(caseID)
+			led, caseID := loadPolicyFixture(t, tt.name)
+			got := led.policy(caseID)
 			if got != tt.want {
 				t.Errorf("policy(%s) = %+v, want %+v", caseID, got, tt.want)
 			}
@@ -216,17 +221,7 @@ func gradeFixtureCase(t *testing.T, name string) (caseSummary, error) {
 	t.Helper()
 	dir := filepath.Join("testdata", "case", "verdict", strings.ReplaceAll(name, " ", "-"))
 
-	ties := &analysis.TieLedger{}
-	prox := &analysis.ProximityLedger{}
-	adj := &analysis.AdjudicationLedger{}
-	bugs := &analysis.OracleBugLedger{}
-	loadIfPresent(t, dir, "ties.json", ties)
-	loadIfPresent(t, dir, "proximity.json", prox)
-	loadIfPresent(t, dir, "adjudications.json", adj)
-	loadIfPresent(t, dir, "oracle_bugs.json", bugs)
-	led := newLedgers(ties, prox, adj, bugs)
-
-	res, err := gradeCase(context.Background(), dir, led, testTransliterate)
+	res, err := gradeCase(context.Background(), dir, loadFixtureLedgers(t, dir))
 	if err != nil {
 		return caseSummary{}, err
 	}
@@ -240,7 +235,7 @@ func gradeFixtureCase(t *testing.T, name string) (caseSummary, error) {
 // because more than one test reads it and the sweep starts a stub and
 // replays a flow per case.
 var compatSummary = sync.OnceValues(func() (caseSummary, error) {
-	return gradeCases(context.Background(), modeCompat, testTransliterate)
+	return gradeCases(context.Background(), modeCompat)
 })
 
 func TestWholeCorpusGradesCleanlyInCompatMode(t *testing.T) {
@@ -269,7 +264,7 @@ func TestWholeCorpusGradesCleanlyInCompatMode(t *testing.T) {
 		}
 	}
 	if summary.tiesExcluded > tiesExcludedCeiling {
-		t.Errorf("ties.json carries %d excluded rows, ceiling is %d; excluding a case stops grading it and disposition is owner-only (spec :292)", summary.tiesExcluded, tiesExcludedCeiling)
+		t.Errorf("ties.json carries %d excluded rows, ceiling is %d; excluding a case stops grading it and disposition is owner-only", summary.tiesExcluded, tiesExcludedCeiling)
 	}
 	for _, nm := range summary.nearMisses {
 		t.Logf("near miss: %s %s want %.17g got %.17g", nm.id, nm.field, nm.want, nm.got)
@@ -316,19 +311,18 @@ func TestNoCommittedCaseHasTwoExtraItemsSharingASortKey(t *testing.T) {
 
 // defaultSummary runs the modeDefault sweep once for the whole package,
 // the same one-run-shared-by-many-tests shape as compatSummary: it
-// re-scores every case's committed candidate set, which is cheap
-// (fold B2), but there is no reason to pay for it twice.
+// re-scores every case's committed candidate set, which is cheap, but
+// there is no reason to pay for it twice.
 var defaultSummary = sync.OnceValues(func() (caseSummary, error) {
-	return gradeCases(context.Background(), modeDefault, testTransliterate)
+	return gradeCases(context.Background(), modeDefault)
 })
 
 func TestWholeCorpusGradesVerdictsInCompatMode(t *testing.T) {
 	// compatSummary is a package-level sync.OnceValues over
-	// gradeCases(repoRoot, modeCompat), so Task 7's sweep test and this
-	// one share ONE run rather than paying for the corpus twice in the
-	// same package (fold m8). Task 7's test switches to it in the same
-	// change. modeDefault stays its own run and is cheap, because it
-	// re-scores committed candidates and issues no requests (fold B2).
+	// gradeCases(ctx, modeCompat), so TestWholeCorpusGradesCleanlyInCompatMode
+	// and this test share one run rather than paying for the corpus twice.
+	// modeDefault stays its own run and is cheap, because it re-scores
+	// committed candidates and issues no requests.
 	summary, err := compatSummary()
 	if err != nil {
 		t.Fatalf("gradeCases: %v", err)
@@ -359,7 +353,7 @@ func TestWholeCorpusGradesTheCorrectedVerdictsInDefaultMode(t *testing.T) {
 }
 
 func TestCheckCompatLedger(t *testing.T) {
-	if err := checkCompatLedger(repo); err != nil {
+	if err := checkCompatLedger(); err != nil {
 		t.Errorf("matcher.CorrectedCompat no longer agrees with corpus/analysis/oracle_bugs.json: %v", err)
 	}
 }
@@ -385,11 +379,11 @@ func TestPendingDivergenceLeavesTheGateGreenAndTheVerdictUngraded(t *testing.T) 
 
 // TestAnUnadjudicatedDivergenceFailsAndPrintsTheRowAHumanMustWrite
 // proves the gate refuses to absorb a mechanical verdict disagreement
-// that carries no adjudication row at all (rung 3 spec, :311).
+// that carries no adjudication row at all.
 func TestAnUnadjudicatedDivergenceFailsAndPrintsTheRowAHumanMustWrite(t *testing.T) {
 	_, err := gradeFixtureCase(t, "unadjudicated")
 	if err == nil {
-		t.Fatal("an unadjudicated verdict divergence passed; a mechanical disagreement is a Go defect until an owner says otherwise (spec :311)")
+		t.Fatal("an unadjudicated verdict divergence passed; a mechanical disagreement is a Go defect until an owner says otherwise")
 	}
 	for _, want := range []string{"fixture-unadjudicated", "pending-adjudication", `"adjudicator": "agent"`} {
 		if !strings.Contains(err.Error(), want) {

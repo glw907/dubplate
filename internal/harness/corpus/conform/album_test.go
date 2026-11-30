@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/glw907/dubplate/internal/engine/matcher"
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
@@ -43,26 +42,31 @@ const (
 )
 
 // checkNullable compares want, a ledger scalar that may be JSON null,
-// against got, the Go translation's own zero-or-real value, per
-// policy. field and the case/release pair name the disagreement so a
-// failure identifies the row without a second lookup.
-func checkNullable[T comparable](caseID, mbid, field string, want *T, got T, policy nullPolicy) error {
+// against got, the Go translation's own zero-or-real value, under the
+// policy fieldNullability gives field. where names the case, the release
+// and, for a track, its index, so a failure identifies the row without a
+// second lookup. A field fieldNullability does not carry is a failure.
+func checkNullable[T comparable](where, field string, want *T, got T) error {
+	entry, ok := fieldNullability[field]
+	if !ok {
+		return fmt.Errorf("%s: %s: no nullability policy for this field", where, field)
+	}
 	if want == nil {
-		switch policy {
+		switch entry.policy {
 		case nullStrict:
-			return fmt.Errorf("case %s: release %s: %s: ledger carries null, which this field forbids, since beets scores it unguarded", caseID, mbid, field)
+			return fmt.Errorf("%s: %s: ledger carries null, which this field forbids, since beets scores it unguarded", where, field)
 		case nullNeverExpected:
-			return fmt.Errorf("case %s: release %s: %s: ledger carries null, which the derivation should never produce", caseID, mbid, field)
+			return fmt.Errorf("%s: %s: ledger carries null, which the derivation should never produce", where, field)
 		case nullEqualsZero:
 			var zero T
 			if got != zero {
-				return fmt.Errorf("case %s: release %s: %s: ledger carries null (compares equal to the Go zero value), got %v", caseID, mbid, field, got)
+				return fmt.Errorf("%s: %s: ledger carries null (compares equal to the Go zero value), got %v", where, field, got)
 			}
 		}
 		return nil
 	}
 	if *want != got {
-		return fmt.Errorf("case %s: release %s: %s: got %v, want %v", caseID, mbid, field, got, *want)
+		return fmt.Errorf("%s: %s: got %v, want %v", where, field, got, *want)
 	}
 	return nil
 }
@@ -80,19 +84,20 @@ func checkTranslatedAlbum(caseID, mbid string, want analysis.BeetsAlbumInfo, got
 		}
 	}
 
-	add(checkNullable(caseID, mbid, "album.artist", want.Artist, got.Artist, nullStrict))
-	add(checkNullable(caseID, mbid, "album.album", want.Album, got.Album, nullStrict))
-	add(checkNullable(caseID, mbid, "album.va", want.VA, got.VA, nullNeverExpected))
-	add(checkNullable(caseID, mbid, "album.media", want.Media, got.Media, nullEqualsZero))
-	add(checkNullable(caseID, mbid, "album.mediums", want.Mediums, got.Mediums, nullNeverExpected))
-	add(checkNullable(caseID, mbid, "album.year", want.Year, got.Year, nullEqualsZero))
-	add(checkNullable(caseID, mbid, "album.original_year", want.OriginalYear, got.OriginalYear, nullEqualsZero))
-	add(checkNullable(caseID, mbid, "album.country", want.Country, got.Country, nullEqualsZero))
-	add(checkNullable(caseID, mbid, "album.label", want.Label, got.Label, nullEqualsZero))
-	add(checkNullable(caseID, mbid, "album.catalognum", want.CatalogNum, got.CatalogNum, nullEqualsZero))
-	add(checkNullable(caseID, mbid, "album.albumdisambig", want.AlbumDisambig, got.AlbumDisambig, nullEqualsZero))
-	add(checkNullable(caseID, mbid, "album.album_id", want.AlbumID, got.AlbumID, nullNeverExpected))
-	add(checkNullable(caseID, mbid, "album.data_source", want.DataSource, got.DataSource, nullNeverExpected))
+	where := fmt.Sprintf("case %s: release %s", caseID, mbid)
+	add(checkNullable(where, "album.artist", want.Artist, got.Artist))
+	add(checkNullable(where, "album.album", want.Album, got.Album))
+	add(checkNullable(where, "album.va", want.VA, got.VA))
+	add(checkNullable(where, "album.media", want.Media, got.Media))
+	add(checkNullable(where, "album.mediums", want.Mediums, got.Mediums))
+	add(checkNullable(where, "album.year", want.Year, got.Year))
+	add(checkNullable(where, "album.original_year", want.OriginalYear, got.OriginalYear))
+	add(checkNullable(where, "album.country", want.Country, got.Country))
+	add(checkNullable(where, "album.label", want.Label, got.Label))
+	add(checkNullable(where, "album.catalognum", want.CatalogNum, got.CatalogNum))
+	add(checkNullable(where, "album.albumdisambig", want.AlbumDisambig, got.AlbumDisambig))
+	add(checkNullable(where, "album.album_id", want.AlbumID, got.AlbumID))
+	add(checkNullable(where, "album.data_source", want.DataSource, got.DataSource))
 
 	if len(want.Tracks) != len(got.Tracks) {
 		errs = append(errs, fmt.Errorf("case %s: release %s: tracks: got %d tracks, want %d", caseID, mbid, len(got.Tracks), len(want.Tracks)))
@@ -116,29 +121,27 @@ func checkTranslatedTrack(caseID, mbid string, i int, want analysis.BeetsTrackIn
 			errs = append(errs, err)
 		}
 	}
-	prefix := fmt.Sprintf("tracks[%d].", i)
+	where := fmt.Sprintf("case %s: release %s: tracks[%d]", caseID, mbid, i)
 
-	add(checkNullable(caseID, mbid, prefix+"title", want.Title, got.Title, nullStrict))
-	add(checkNullable(caseID, mbid, prefix+"artist", want.Artist, got.Artist, nullEqualsZero))
-	add(checkNullable(caseID, mbid, prefix+"length", want.Length, got.Length, nullEqualsZero))
-	add(checkNullable(caseID, mbid, prefix+"index", want.Index, got.Index, nullNeverExpected))
-	add(checkNullable(caseID, mbid, prefix+"medium_index", want.MediumIndex, got.MediumIndex, nullNeverExpected))
-	add(checkNullable(caseID, mbid, prefix+"medium", want.Medium, got.Medium, nullNeverExpected))
-	add(checkNullable(caseID, mbid, prefix+"track_id", want.TrackID, got.TrackID, nullNeverExpected))
-	add(checkNullable(caseID, mbid, prefix+"data_source", want.DataSource, got.DataSource, nullNeverExpected))
+	add(checkNullable(where, "track.title", want.Title, got.Title))
+	add(checkNullable(where, "track.artist", want.Artist, got.Artist))
+	add(checkNullable(where, "track.length", want.Length, got.Length))
+	add(checkNullable(where, "track.index", want.Index, got.Index))
+	add(checkNullable(where, "track.medium_index", want.MediumIndex, got.MediumIndex))
+	add(checkNullable(where, "track.medium", want.Medium, got.Medium))
+	add(checkNullable(where, "track.track_id", want.TrackID, got.TrackID))
+	add(checkNullable(where, "track.data_source", want.DataSource, got.DataSource))
 
 	return errors.Join(errs...)
 }
 
 // findReleaseRequest returns the request in c whose path names a
-// release lookup for mbid: an exact match on the lookup path, or that
-// path followed by "?", since the query string carries fmt and inc
-// parameters the lookup itself does not vary by.
+// release lookup for mbid, whatever its query string, since the query
+// carries fmt and inc parameters the lookup itself does not vary by.
 func findReleaseRequest(c *cassette.Case, mbid string) (*cassette.Request, error) {
-	prefix := cassette.ReleaseLookupPrefix + mbid
 	for i := range c.Requests {
 		req := &c.Requests[i]
-		if req.PathQuery == prefix || strings.HasPrefix(req.PathQuery, prefix+"?") {
+		if got, ok := req.ReleaseLookupMBID(); ok && got == mbid {
 			return req, nil
 		}
 	}
@@ -168,8 +171,8 @@ func loadRelease(caseDir string, c *cassette.Case, mbid string) (*musicbrainz.Re
 
 // gradeLedger rebuilds every row in l through the Go translation and
 // compares it against l's own recorded AlbumInfo, resolving each row's
-// case and release response under root. It returns how many rows it
-// actually compared, not merely visited, so a caller that asserts
+// case and release response in the committed corpus. It returns how
+// many rows it actually compared, not merely visited, so a caller that asserts
 // compared == len(l.Rows) catches a row a broken resolver silently
 // skipped rather than reported. A row carrying a Merged block also
 // grades through musicbrainz.MergePseudoRelease against the actual

@@ -69,12 +69,12 @@ func newFetchCmd(f pinnedFile) *cobra.Command {
 		Short: f.short,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runFetch(cmd.Context(), f, httpClient, cmd.ErrOrStderr())
+			return runFetch(cmd.Context(), f, cmd.ErrOrStderr())
 		},
 	}
 }
 
-func runFetch(ctx context.Context, f pinnedFile, client *http.Client, stderr io.Writer) error {
+func runFetch(ctx context.Context, f pinnedFile, stderr io.Writer) error {
 	path, err := f.path()
 	if err != nil {
 		return err
@@ -84,7 +84,7 @@ func runFetch(ctx context.Context, f pinnedFile, client *http.Client, stderr io.
 		return err
 	}
 
-	data, err := f.fetch(ctx, client)
+	data, err := f.fetch(ctx, httpClient)
 	if err != nil {
 		return fmt.Errorf("fetch %s: %w", f.label, err)
 	}

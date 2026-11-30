@@ -135,15 +135,12 @@ func LoadAdjudicationLedger(dir string) (*AdjudicationLedger, error) {
 func checkAdjudicationLedger(caseIDs []string, l *AdjudicationLedger) error {
 	known := stringSet(caseIDs)
 
-	var errs []error
-	seen := make(map[string]bool, len(l.Entries))
+	ids := make([]string, len(l.Entries))
+	for i, e := range l.Entries {
+		ids[i] = e.ID
+	}
+	errs := checkUnique("adjudications", ids)
 	for _, e := range l.Entries {
-		if e.ID == "" {
-			errs = append(errs, errors.New("adjudication entry with no id"))
-		} else if seen[e.ID] {
-			errs = append(errs, fmt.Errorf("adjudications: %s: listed twice", e.ID))
-		}
-		seen[e.ID] = true
 		errs = append(errs, checkAdjudicationEntry(known, e)...)
 	}
 	return errors.Join(errs...)

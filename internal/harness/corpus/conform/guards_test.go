@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/glw907/dubplate/internal/engine/matcher"
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
@@ -102,7 +101,7 @@ func checkNoReleaseReachesBrowseThreshold(threshold int) error {
 		dir, c := cc.dir, cc.c
 		name := filepath.Base(dir)
 		for _, req := range c.Requests {
-			if !strings.HasPrefix(req.PathQuery, cassette.ReleaseLookupPrefix) {
+			if _, ok := req.ReleaseLookupMBID(); !ok {
 				continue
 			}
 			data, err := os.ReadFile(filepath.Join(dir, req.Response))

@@ -3,9 +3,7 @@
 // [stub.Server], and one Python process per call. The scripts beside
 // it own everything that knows beets, so a future beets bump edits
 // only this package. The scripts run under the uv-pinned venv in
-// tools/venv, which the repository gate never requires. The ledger
-// drivers carry the oracle build tag because only the tagged tests
-// that rewrite corpus/analysis call them.
+// tools/venv, which the repository gate never requires.
 package oracle
 
 import (
@@ -13,14 +11,35 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 
+	"github.com/glw907/dubplate/internal/harness"
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 )
+
+// VenvEnvVar names the environment variable that overrides the pinned
+// venv's location (tools/venv/README.md).
+const VenvEnvVar = "DUBPLATE_ORACLE_VENV"
 
 // Options configures one run.
 type Options struct {
 	Venv string // pinned uv venv whose python3 runs every script
 	Dir  string // case directory the replay stub serves; required by every call that takes a case
+}
+
+// DefaultVenv returns the pinned venv's path: the value of [VenvEnvVar]
+// when it is set, or tools/venv/.venv under the repository root. It
+// does not check that the venv exists.
+func DefaultVenv() (string, error) {
+	if v := os.Getenv(VenvEnvVar); v != "" {
+		return v, nil
+	}
+	root, err := harness.RepoRoot()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, "tools", "venv", ".venv"), nil
 }
 
 // Derive runs the oracle for one case: it renders the case's config

@@ -11,8 +11,8 @@ surface at.
 Every row is a literal argument tuple applied to a real primitive,
 mirroring the parametrize tables in beets' test/autotag/test_distance.py
 at the pinned version. The table records what pinned beets returned; it
-asserts nothing. Its consumer is rung 3's Go matcher, which is what will
-finally compare its own primitives against these outputs.
+asserts nothing. Its consumer is the Go matcher's conformance grader,
+which compares its own primitives against these outputs.
 """
 
 from __future__ import annotations

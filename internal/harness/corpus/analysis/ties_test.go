@@ -202,7 +202,7 @@ func TestMergeTieDispositionsCarriesEveryHandWrittenField(t *testing.T) {
 	}}
 	MergeTieDispositions(derived, prior)
 	got := derived
-	if got[0].Disposition != TiePinned || got[0].Reason == "" || got[0].Adjudicator != AgentAdjudicator {
+	if got[0].Disposition != TiePinned || got[0].Reason != "both optima agree" || got[0].Adjudicator != AgentAdjudicator {
 		t.Errorf("row %q = %+v, want disposition, reason and adjudicator all carried", got[0].CaseID, got[0])
 	}
 	if got[1].Disposition != "" || got[1].Adjudicator != "" {

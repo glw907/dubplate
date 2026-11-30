@@ -396,11 +396,11 @@ const (
 // stageAndReportDivergences stages one row per key-level divergence in
 // found under t.TempDir() and fails loudly, naming the staged path,
 // corpus/analysis/adjudications.json as the row's destination, and the
-// two fields the owner fills once the conductor folds it in
-// (disposition and adjudicator). It writes nothing under corpus/: the
-// fold is the conductor's, into a hand-written ledger
-// (corpus/README.md's adjudication-artifacts section). An agreeing
-// subject (found is empty) stages nothing.
+// two fields the owner fills once a person adds it there (disposition
+// and adjudicator). It writes nothing under corpus/: a person adds the
+// staged row to corpus/analysis/adjudications.json, a hand-written
+// ledger (corpus/README.md's adjudication-artifacts section). An
+// agreeing subject (found is empty) stages nothing.
 func stageAndReportDivergences(t *testing.T, caseID string, itemIndex int, found []divergence) {
 	t.Helper()
 	rows := stageDivergenceRows(caseID, itemIndex, found, instrumentCommit, instrumentDate)
@@ -414,7 +414,7 @@ func stageAndReportDivergences(t *testing.T, caseID string, itemIndex int, found
 		if err := os.WriteFile(path, data, 0o644); err != nil {
 			t.Fatalf("write staged divergence row to %s: %v", path, err)
 		}
-		t.Errorf("staged a writer-conformance divergence row at %s; hand it to the conductor to fold into corpus/analysis/adjudications.json, where the owner fills in disposition and adjudicator:\n%s", path, data)
+		t.Errorf("staged a writer-conformance divergence row at %s; a person adds it to corpus/analysis/adjudications.json, where the owner fills in disposition and adjudicator:\n%s", path, data)
 	}
 }
 
@@ -628,7 +628,7 @@ func TestCompareSubjectNamesEveryDisagreement(t *testing.T) {
 // read-only keys are never compared and the ledger's template block
 // is never a per-subject expectation.
 //
-// A disagreement here is a finding for the conductor, never a
+// A disagreement here is a finding for a person to rule on, never a
 // comparison to relax: the run names every subject, key and pair of
 // values it found, and the gate stays red until the divergence is
 // ruled on.

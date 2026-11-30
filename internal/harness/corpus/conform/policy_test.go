@@ -28,8 +28,8 @@ func newLedgers(ties *analysis.TieLedger, prox *analysis.ProximityLedger,
 	return ledgers{ties: ties, prox: prox, adj: adj, bugs: bugs, adjByCase: adj.ByCase()}
 }
 
-func loadLedgers(root string) (ledgers, error) {
-	dir := filepath.Join(root, "corpus", "analysis")
+func loadLedgers() (ledgers, error) {
+	dir := filepath.Join(repo, "corpus", "analysis")
 	ties, err := analysis.LoadTieLedger(dir)
 	if err != nil {
 		return ledgers{}, err
@@ -221,8 +221,8 @@ func widen(base, by matcher.Compat) matcher.Compat {
 // engine never reads corpus/, so this is the only place the two can be
 // compared, and a disagreement is a hard failure rather than a pending
 // row: a disposition is an owner decision, never one to absorb.
-func checkCompatLedger(root string) error {
-	bugs, err := analysis.LoadOracleBugLedger(filepath.Join(root, "corpus", "analysis"))
+func checkCompatLedger() error {
+	bugs, err := analysis.LoadOracleBugLedger(filepath.Join(repo, "corpus", "analysis"))
 	if err != nil {
 		return err
 	}

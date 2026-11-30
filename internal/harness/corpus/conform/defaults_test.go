@@ -12,8 +12,8 @@ import (
 	"github.com/glw907/dubplate/internal/unidecode"
 )
 
-// TestCommittedCasesEchoTunablesDefaults is the M1 defaults
-// cross-check's own half that can fire today: every committed case's
+// TestCommittedCasesEchoTunablesDefaults is the defaults cross-check's
+// half that can fire today: every committed case's
 // echoed Weights and Thresholds must equal the tunables the sweep
 // grades that case under, which is gradeTunables' merged result.
 func TestCommittedCasesEchoTunablesDefaults(t *testing.T) {
@@ -25,13 +25,12 @@ func TestCommittedCasesEchoTunablesDefaults(t *testing.T) {
 		}
 		checked++
 		// The echo is compared against the case's OWN merged
-		// configuration rather than against DefaultTunables directly,
-		// which is what the M1 fold specifies (rung 3 spec, :279).
+		// configuration rather than against DefaultTunables directly.
 		// The two agree today because no committed profile sets a
 		// match: or musicbrainz: key, so the move is
 		// behavior-preserving and closes the drift before a fourth
 		// profile makes it real.
-		want, err := gradeTunables(c.Profile, testTransliterate)
+		want, err := gradeTunables(c.Profile)
 		if err != nil {
 			t.Fatalf("case %s: %v", c.ID, err)
 		}
@@ -68,7 +67,7 @@ func TestDefaultsCrossCheckCatchesPerturbedWeight(t *testing.T) {
 }
 
 // TestDefaultsCrossCheckCatchesPerturbedThreshold proves the
-// thresholds half of the M1 cross-check fires and names the key and
+// thresholds half of the defaults cross-check fires and names the key and
 // both values, against a hand-authored perturbation
 // (0.25 -> 0.09 on medium_rec_thresh) rather than anything read from a
 // committed case.
@@ -95,8 +94,7 @@ func TestDefaultsCrossCheckCatchesPerturbedThreshold(t *testing.T) {
 // corpus/manifest.json (read-only) and confirms its pinned unidecode
 // field agrees with the binary's own pinned unidecode version.
 func TestUnidecodeCheckAgreesWithCommittedManifest(t *testing.T) {
-	root := repo
-	manifest, err := cassette.LoadManifest(filepath.Join(root, "corpus", "manifest.json"))
+	manifest, err := cassette.LoadManifest(filepath.Join(repo, "corpus", "manifest.json"))
 	if err != nil {
 		t.Fatalf("load corpus/manifest.json: %v", err)
 	}
@@ -155,8 +153,7 @@ func TestEveryLegalPatternTableResolves(t *testing.T) {
 // did not score under, and expects the case to fail naming the table.
 func TestDefaultGradingRefusesAWrongPatternTable(t *testing.T) {
 	const id = "adv-remix-bracket"
-	root := repo
-	led, err := loadLedgers(root)
+	led, err := loadLedgers()
 	if err != nil {
 		t.Fatalf("loadLedgers: %v", err)
 	}
@@ -172,14 +169,14 @@ func TestDefaultGradingRefusesAWrongPatternTable(t *testing.T) {
 	if row == nil {
 		t.Fatalf("the ledger row for %s carries no defect_free block", id)
 	}
-	dir := filepath.Join(root, "corpus", "cases", id)
+	dir := filepath.Join(repo, "corpus", "cases", id)
 
-	if _, err := gradeCaseDefault(t.Context(), dir, led, testTransliterate); err != nil {
+	if _, err := gradeCaseDefault(t.Context(), dir, led); err != nil {
 		t.Fatalf("gradeCaseDefault with the committed table = %v, want nil", err)
 	}
 
 	row.PatternTable = "BeetsSDPatterns"
-	_, err = gradeCaseDefault(t.Context(), dir, led, testTransliterate)
+	_, err = gradeCaseDefault(t.Context(), dir, led)
 	if err == nil || !strings.Contains(err.Error(), id) || !strings.Contains(err.Error(), "BeetsSDPatterns") {
 		t.Errorf("gradeCaseDefault with a wrong table = %v, want an error naming %s and BeetsSDPatterns", err, id)
 	}

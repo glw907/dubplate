@@ -16,8 +16,9 @@ import (
 const fileTagRowFloor = 12
 
 // FileTagSubject names one case, and the item within it, the file-tags
-// ledger derives a row for. Every subject here uses item index 0, the case's first item; the type carries the index anyway so
-// a future subject naming a later item is not a schema change.
+// ledger derives a row for. ItemIndex is the key into the case's
+// Expected.AppliedFields that the oracle derivation selects, so a row
+// matches its subject only on both fields.
 type FileTagSubject struct {
 	CaseID    string
 	ItemIndex int
@@ -47,11 +48,11 @@ var FileTagSubjects = []FileTagSubject{
 // emits by writing each subject's recorded fields into a fresh copy of
 // the vendored template FLAC and reading the result back independently.
 //
-// Its consumer is the pure-Go FLAC tag writer in internal/engine/tagio: WritableFields is
-// the conformance target, and Template holds the read-only remainder
-// every read-back reports from the container itself, never from a
-// subject. The checks in this file never run a Go writer: they
-// are schema, coverage, and key-membership only.
+// Its consumer is the pure-Go FLAC tag writer in internal/engine/tagio:
+// WritableFields is the conformance target, and Template holds the
+// read-only remainder every read-back reports from the container
+// itself, never from a subject. The checks in this file never run a Go
+// writer: they are schema, coverage, and key-membership only.
 type FileTagLedger struct {
 	ShimVersion    string         `json:"shim_version"`
 	BeetsVersion   string         `json:"beets_version"`
@@ -70,9 +71,9 @@ type FileTagRow struct {
 	Values    map[string]any `json:"values"`
 }
 
-// LoadFileTagLedger reads file_tags.json from the analysis directory
+// loadFileTagLedger reads file_tags.json from the analysis directory
 // dir.
-func LoadFileTagLedger(dir string) (*FileTagLedger, error) {
+func loadFileTagLedger(dir string) (*FileTagLedger, error) {
 	return load[FileTagLedger](dir, fileTagsFile, "file tag ledger")
 }
 
@@ -80,10 +81,10 @@ func LoadFileTagLedger(dir string) (*FileTagLedger, error) {
 // resolves into a committed corpus case's Expected.AppliedFields, that
 // every row's value keys sit inside the ledger's writable-set header
 // (never a second, hand-maintained copy of that list) and never carry a
-// read-only key, that the row set is exactly FileTagSubjects, and the
-// row-count floor. cases is every committed corpus case, keyed by id,
-// so a row naming an id outside the subjects is still recognized as a
-// real (but wrong) corpus case rather than reported as unresolvable.
+// read-only key, that each of FileTagSubjects has exactly one row and
+// no row names anything else, and the row-count floor. cases holds
+// every committed case by id, not only the subjects, so a stray row is
+// reported as the wrong case rather than as a missing one.
 func CheckFileTagLedger(cases map[string]*cassette.Case, l *FileTagLedger) error {
 	var errs []error
 
@@ -112,21 +113,36 @@ func CheckFileTagLedger(cases map[string]*cassette.Case, l *FileTagLedger) error
 		}
 	}
 
-	wantSubjects := make(map[string]bool, len(FileTagSubjects))
-	for _, s := range FileTagSubjects {
-		wantSubjects[s.CaseID] = true
-	}
-	gotSubjects := make(map[string]bool, len(l.Rows))
+	rowsBySubject, rowErrs := tallyFileTagRows(cases, l.Rows, writable, readonly)
+	errs = append(errs, rowErrs...)
+	errs = append(errs, checkFileTagSubjects(rowsBySubject)...)
 
-	for i, row := range l.Rows {
+	return errors.Join(errs...)
+}
+
+// tallyFileTagRows counts the rows naming each subject, keyed on case
+// id and item index together. It reports a row whose case is not
+// committed, which it leaves out of the count, and a row that names no
+// subject, does not resolve into its case's applied_fields, or carries
+// a value key outside the writable set.
+func tallyFileTagRows(cases map[string]*cassette.Case, rows []FileTagRow, writable, readonly map[string]bool) (map[FileTagSubject]int, []error) {
+	var errs []error
+	wantSubjects := make(map[FileTagSubject]bool, len(FileTagSubjects))
+	for _, s := range FileTagSubjects {
+		wantSubjects[s] = true
+	}
+	rowsBySubject := make(map[FileTagSubject]int, len(rows))
+
+	for i, row := range rows {
 		c, ok := cases[row.CaseID]
 		if !ok {
 			errs = append(errs, fmt.Errorf("file tag ledger: rows[%d]: case %q is not a committed corpus case", i, row.CaseID))
 			continue
 		}
-		gotSubjects[row.CaseID] = true
-		if !wantSubjects[row.CaseID] {
-			errs = append(errs, fmt.Errorf("file tag ledger: %s: not one of the %d named file-tags subjects", row.CaseID, len(FileTagSubjects)))
+		subject := FileTagSubject{CaseID: row.CaseID, ItemIndex: row.ItemIndex}
+		rowsBySubject[subject]++
+		if !wantSubjects[subject] {
+			errs = append(errs, fmt.Errorf("file tag ledger: %s: item %d is not one of the %d named file-tags subjects", row.CaseID, row.ItemIndex, len(FileTagSubjects)))
 		}
 		if c.Expected == nil {
 			errs = append(errs, fmt.Errorf("file tag ledger: %s: case carries no expected record to resolve against", row.CaseID))
@@ -145,12 +161,21 @@ func CheckFileTagLedger(cases map[string]*cassette.Case, l *FileTagLedger) error
 			}
 		}
 	}
+	return rowsBySubject, errs
+}
 
+// checkFileTagSubjects reports each subject that rowsBySubject does not
+// count exactly once.
+func checkFileTagSubjects(rowsBySubject map[FileTagSubject]int) []error {
+	var errs []error
 	for _, s := range FileTagSubjects {
-		if !gotSubjects[s.CaseID] {
-			errs = append(errs, fmt.Errorf("file tag ledger: missing row for subject %q", s.CaseID))
+		switch n := rowsBySubject[s]; n {
+		case 1:
+		case 0:
+			errs = append(errs, fmt.Errorf("file tag ledger: missing row for subject %q item %d", s.CaseID, s.ItemIndex))
+		default:
+			errs = append(errs, fmt.Errorf("file tag ledger: subject %q item %d has %d rows, want exactly 1", s.CaseID, s.ItemIndex, n))
 		}
 	}
-
-	return errors.Join(errs...)
+	return errs
 }

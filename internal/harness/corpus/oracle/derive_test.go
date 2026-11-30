@@ -18,17 +18,13 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 )
 
-// venvOptions resolves the pinned venv, honoring DUBPLATE_ORACLE_VENV
-// for a venv built somewhere other than tools/venv/.venv.
+// venvOptions resolves the pinned venv through [DefaultVenv] and fails
+// when it was never built.
 func venvOptions(t *testing.T) Options {
 	t.Helper()
-	venv := os.Getenv("DUBPLATE_ORACLE_VENV")
-	if venv == "" {
-		root, err := harness.RepoRoot()
-		if err != nil {
-			t.Fatalf("locate repo root: %v", err)
-		}
-		venv = filepath.Join(root, "tools", "venv", ".venv")
+	venv, err := DefaultVenv()
+	if err != nil {
+		t.Fatalf("locate repo root: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(venv, "bin", "python3")); err != nil {
 		t.Fatalf("no venv at %s: build it per tools/venv/README.md: %v", venv, err)
@@ -166,8 +162,8 @@ func TestReconcileAcceptsTheCheckedInManifest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load manifest: %v", err)
 	}
-	if err := Reconcile(context.Background(), m, venvOptions(t)); err != nil {
-		t.Errorf("Reconcile: %v", err)
+	if err := reconcile(context.Background(), m, venvOptions(t)); err != nil {
+		t.Errorf("reconcile: %v", err)
 	}
 }
 
@@ -195,9 +191,9 @@ func TestReconcileNamesTheDisagreeingComponent(t *testing.T) {
 			}
 			tt.mutate(m)
 
-			err = Reconcile(context.Background(), m, opts)
+			err = reconcile(context.Background(), m, opts)
 			if err == nil {
-				t.Fatalf("Reconcile accepted a manifest with a %s", tt.name)
+				t.Fatalf("reconcile accepted a manifest with a %s", tt.name)
 			}
 			if !strings.Contains(err.Error(), tt.wantHas) {
 				t.Errorf("error %q does not name %q", err, tt.wantHas)

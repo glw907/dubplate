@@ -35,12 +35,12 @@ var pins = []struct {
 const versionProbe = `import json, sys, importlib.metadata as md
 print(json.dumps({n: md.version(n) for n in sys.argv[1:]}))`
 
-// Reconcile compares the manifest's pinned component versions against
+// reconcile compares the manifest's pinned component versions against
 // the venv the shim would actually run under, and reports every
 // component that disagrees by name. An unpinned manifest field counts
 // as a disagreement: the corpus records what beets ran with, and a
 // blank is not a version.
-func Reconcile(ctx context.Context, m *cassette.Manifest, opts Options) error {
+func reconcile(ctx context.Context, m *cassette.Manifest, opts Options) error {
 	installed, err := venvVersions(ctx, opts.Venv)
 	if err != nil {
 		return err
@@ -97,8 +97,8 @@ func TestReconcileAcceptsAMatchingVenvWithAnExtraComponent(t *testing.T) {
 		MediaFile: "0.17.0",
 	}
 
-	if err := Reconcile(context.Background(), m, Options{Venv: fakeVenv(t)}); err != nil {
-		t.Errorf("Reconcile with a matching venv and one unpinned extra component: got error %v, want nil", err)
+	if err := reconcile(context.Background(), m, Options{Venv: fakeVenv(t)}); err != nil {
+		t.Errorf("reconcile with a matching venv and one unpinned extra component: got error %v, want nil", err)
 	}
 }
 
@@ -115,9 +115,9 @@ func TestReconcileCatchesAMediaFileMismatchWithoutTheRealVenv(t *testing.T) {
 		Numpy:     "2.5.3",
 		MediaFile: "0.0.1", // fakevenv always reports 0.17.0
 	}
-	err := Reconcile(context.Background(), m, Options{Venv: fakeVenv(t)})
+	err := reconcile(context.Background(), m, Options{Venv: fakeVenv(t)})
 	if err == nil {
-		t.Fatal("Reconcile with a wrong mediafile pin: got nil error, want one")
+		t.Fatal("reconcile with a wrong mediafile pin: got nil error, want one")
 	}
 	if !strings.Contains(err.Error(), "mediafile") {
 		t.Errorf("error %q does not name mediafile", err)

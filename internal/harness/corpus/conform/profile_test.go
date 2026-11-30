@@ -12,7 +12,7 @@ import (
 
 // gradeTunables is the configuration every conformance sweep runs
 // under: Tunables' beets defaults merged with the case's profile, in
-// that order, with import.quiet forced true and translit installed.
+// that order, with import.quiet forced true and testTransliterate installed.
 //
 // The quiet overlay lives here and outside mergeProfile, because
 // mergeProfile models the three committed profile FILES and
@@ -21,13 +21,13 @@ import (
 // config["import"]["quiet"] = True before calling beets' own mapping because dubplate
 // imports with `beet import -q` and quiet is a CLI flag. Without the
 // overlay every committed action would grade as "ask".
-func gradeTunables(profile string, translit func(rune) (string, bool)) (matcher.Tunables, error) {
+func gradeTunables(profile string) (matcher.Tunables, error) {
 	tun, err := mergeProfile(matcher.DefaultTunables(), profile)
 	if err != nil {
 		return matcher.Tunables{}, err
 	}
 	tun.Quiet = true
-	tun.Transliterate = translit
+	tun.Transliterate = testTransliterate
 	return tun, nil
 }
 
@@ -129,13 +129,20 @@ func checkProfileKeys(name, contents string) error {
 	return errors.Join(errs...)
 }
 
-// checkProfileKeyDrift reads every profile in profiles from
-// corpus/profiles under root and runs checkProfileKeys against its
-// committed text.
-func checkProfileKeyDrift(root string, profiles []string) error {
+// checkProfileKeyDrift runs checkProfileKeys against every committed
+// corpus/profiles/*.yaml, found by glob so a new profile cannot escape
+// the allowlist. Finding no profile at all is a failure.
+func checkProfileKeyDrift() error {
+	paths, err := filepath.Glob(filepath.Join(repo, "corpus", "profiles", "*.yaml"))
+	if err != nil {
+		return fmt.Errorf("glob corpus/profiles: %w", err)
+	}
+	if len(paths) == 0 {
+		return errors.New("corpus/profiles carries no *.yaml profile")
+	}
 	var errs []error
-	for _, name := range profiles {
-		path := filepath.Join(root, "corpus", "profiles", name+".yaml")
+	for _, path := range paths {
+		name := strings.TrimSuffix(filepath.Base(path), ".yaml")
 		data, err := os.ReadFile(path)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("profile %s: %w", name, err))

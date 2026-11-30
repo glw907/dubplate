@@ -11,7 +11,8 @@ import (
 
 // fullFileTagCases builds a committed-corpus stand-in carrying every
 // FileTagSubjects id with a well-formed Expected.AppliedFields entry at
-// item index 0, so fullFileTagLedger's rows all resolve cleanly.
+// item index 0, so fullFileTagLedger's rows all resolve cleanly. Item 1
+// resolves too, so a row naming it fails only as a non-subject.
 func fullFileTagCases() map[string]*cassette.Case {
 	cases := make(map[string]*cassette.Case, len(FileTagSubjects))
 	for _, s := range FileTagSubjects {
@@ -20,6 +21,7 @@ func fullFileTagCases() map[string]*cassette.Case {
 			Expected: &cassette.Outcome{
 				AppliedFields: map[string]any{
 					"0": map[string]any{"title": "x", "artist": "y"},
+					"1": map[string]any{"title": "x", "artist": "y"},
 				},
 			},
 		}
@@ -94,6 +96,20 @@ func TestCheckFileTagLedger(t *testing.T) {
 			wantHas: `missing row for subject "clean-match"`,
 		},
 		{
+			name: "a subject with two rows",
+			mutate: func(l *FileTagLedger) {
+				l.Rows = append(l.Rows, FileTagRow{CaseID: "clean-match", ItemIndex: 0, Values: map[string]any{"title": "x"}})
+			},
+			wantHas: `subject "clean-match" item 0 has 2 rows, want exactly 1`,
+		},
+		{
+			name: "a row whose item index differs from its subject's",
+			mutate: func(l *FileTagLedger) {
+				l.Rows[0].ItemIndex = 1
+			},
+			wantHas: "clean-match: item 1 is not one of the 12 named file-tags subjects",
+		},
+		{
 			name:    "no shim version",
 			mutate:  func(l *FileTagLedger) { l.ShimVersion = "" },
 			wantHas: "shim_version: missing",
@@ -120,14 +136,14 @@ func TestCheckFileTagLedger(t *testing.T) {
 	}
 }
 
-// TestLoadFileTagLedgerParsesTheTestdataFixture proves LoadFileTagLedger
+// TestLoadFileTagLedgerParsesTheTestdataFixture proves loadFileTagLedger
 // reads a well-formed, on-disk document covering every named
 // subjects and that the loaded ledger then satisfies CheckFileTagLedger
 // against a matching case set, not only the in-code fullFileTagLedger.
 func TestLoadFileTagLedgerParsesTheTestdataFixture(t *testing.T) {
-	l, err := LoadFileTagLedger(filepath.Join("testdata", "file_tags", "good"))
+	l, err := loadFileTagLedger(filepath.Join("testdata", "file_tags", "good"))
 	if err != nil {
-		t.Fatalf("LoadFileTagLedger: %v", err)
+		t.Fatalf("loadFileTagLedger: %v", err)
 	}
 	if len(l.Rows) != len(FileTagSubjects) {
 		t.Fatalf("rows = %d, want %d", len(l.Rows), len(FileTagSubjects))
@@ -144,7 +160,7 @@ func TestLoadFileTagLedgerRejectsAnInventedKey(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
-	if _, err := LoadFileTagLedger(filepath.Dir(path)); err == nil {
-		t.Fatal("LoadFileTagLedger accepted a key nothing parses")
+	if _, err := loadFileTagLedger(filepath.Dir(path)); err == nil {
+		t.Fatal("loadFileTagLedger accepted a key nothing parses")
 	}
 }

@@ -43,16 +43,8 @@ func writeScratchCase(t *testing.T) string {
 	c.Input.Items = nil
 
 	dir := filepath.Join(t.TempDir(), "scratch-case")
-	if err := cassette.Create(dir); err != nil {
-		t.Fatalf("create case dir: %v", err)
-	}
-	name, err := cassette.WriteResponse(dir, 1, doc)
-	if err != nil {
-		t.Fatalf("write response: %v", err)
-	}
-	c.Requests[0].Response = name
-	if err := cassette.SaveCase(dir, c); err != nil {
-		t.Fatalf("write case.json: %v", err)
+	if err := synth.Write(dir, c, doc); err != nil {
+		t.Fatalf("synth.Write: %v", err)
 	}
 	return dir
 }

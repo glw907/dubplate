@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"testing"
@@ -21,11 +20,9 @@ import (
 // loadFileTagSubjects reads analysis.FileTagSubjects' named cases off
 // the committed corpus and projects each one's own item, at the
 // subject's recorded index, out of its frozen Expected.AppliedFields.
-// The subject set and which case resolves to which committed row is
-// [analysis.FileTagSubjects]' own concern, not re-decided here; this
-// only turns that list into fileTags' input shape. The cases the subjects were projected from come back
-// alongside them, keyed by id, so a caller checking a derived ledger
-// against the corpus does not read the same cases twice.
+// The cases the subjects were projected from come back alongside them,
+// keyed by id, so a caller checking a derived ledger against the corpus
+// does not read the same cases twice.
 func loadFileTagSubjects(t *testing.T, root string) ([]fileTagSubject, map[string]*cassette.Case) {
 	t.Helper()
 	subjects := make([]fileTagSubject, 0, len(analysis.FileTagSubjects))
@@ -85,38 +82,14 @@ func TestFileTagsLedgerMatchesTheCorpus(t *testing.T) {
 		t.Fatalf("the freshly derived ledger does not satisfy its own schema:\n%v", err)
 	}
 
-	if *updateLedgers {
-		data, err := json.MarshalIndent(derived, "", "  ")
-		if err != nil {
-			t.Fatalf("encode file_tags.json: %v", err)
-		}
-		if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
-			t.Fatalf("write file_tags.json: %v", err)
-		}
-		t.Logf("rewrote %s with %d rows", path, len(derived.Rows))
-		return
-	}
-
-	committed, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read committed ledger: %v", err)
-	}
-	// Compared as decoded values, not as bytes: the committed file is
-	// indented for review while the shim prints one line, and both sides
-	// decode to the same doubles either way.
-	if got, want := decodeAny(t, raw), decodeAny(t, committed); !reflect.DeepEqual(got, want) {
-		t.Errorf("re-derivation diverges from corpus/analysis/file_tags.json; re-run with -update-ledgers to see the new ledger")
-	}
+	checkLedger(t, path, derived, raw)
 }
 
-// TestFileTagsLedgerReDerivationCatchesAPerturbation is the fixture
-// with real teeth for the oracle-tagged half. It replays
-// TestFileTagsLedgerMatchesTheCorpus's own comparison (a fresh
-// derivation, decoded, against the committed file, decoded) but with
-// one value in a copy of the committed bytes perturbed first, proving
-// that comparison would actually catch a committed ledger that
-// diverged from the corpus by a single value, rather than vacuously
-// accepting whatever the shim happens to produce.
+// TestFileTagsLedgerReDerivationCatchesAPerturbation runs
+// TestFileTagsLedgerMatchesTheCorpus's comparison, [ledgersEqual],
+// against a copy of the committed ledger with one title perturbed,
+// proving that comparison catches a ledger that diverged from the
+// corpus by a single value.
 func TestFileTagsLedgerReDerivationCatchesAPerturbation(t *testing.T) {
 	opts := venvOptions(t)
 	root, err := harness.RepoRoot()
@@ -158,15 +131,17 @@ func TestFileTagsLedgerReDerivationCatchesAPerturbation(t *testing.T) {
 		t.Fatalf("encode perturbed ledger: %v", err)
 	}
 
-	if got, want := decodeAny(t, raw), decodeAny(t, perturbedBytes); reflect.DeepEqual(got, want) {
+	equal, err := ledgersEqual(raw, perturbedBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if equal {
 		t.Fatal("a fresh derivation compared equal to a committed ledger perturbed by one value; the re-derive-and-diff assertion has no teeth")
 	}
 }
 
 // fileTagsDocument decodes derive_file_tags.py's document just enough
-// for this package's own tests to inspect it. The gate-resident
-// ledger shape is analysis.FileTagLedger; this is a test-local view,
-// not a second, competing home for it.
+// for this package's own tests to inspect it.
 type fileTagsDocument struct {
 	ShimVersion    string         `json:"shim_version"`
 	BeetsVersion   string         `json:"beets_version"`

@@ -263,15 +263,9 @@ func TestCheckAdjudications_AppliedFieldWithinRowRules(t *testing.T) {
 // caller's list, never against the corpus). This is the byte-identical literal
 // internal/engine/tagio grades its own emitter against.
 func TestAppliedFieldExampleDecodesAndPasses(t *testing.T) {
-	root := repo
-	path := filepath.Join(root, "internal", "engine", "tagio", "testdata", "divergence-example.json")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read example at %s: %v", path, err)
-	}
-
+	path := filepath.Join(repo, "internal", "engine", "tagio", "testdata", "divergence-example.json")
 	var entry AdjudicationEntry
-	if err := json.Unmarshal(data, &entry); err != nil {
+	if err := readJSON(path, &entry); err != nil {
 		t.Fatalf("decode example at %s: %v", path, err)
 	}
 	if entry.AppliedField == nil {

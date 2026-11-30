@@ -45,9 +45,7 @@ func newSeedItemsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&caseDir, "case", "", "staged or committed case directory to project items into")
 	cmd.Flags().StringVar(&overridesPath, "overrides", "", "JSON file of synth.Override entries to perturb the projected baseline")
 	cmd.Flags().BoolVar(&facts, "facts", false, "print the case's structural facts to stdout and write nothing")
-	if err := cmd.MarkFlagRequired("case"); err != nil {
-		panic(err)
-	}
+	requireFlags(cmd, "case")
 	cmd.MarkFlagsMutuallyExclusive("facts", "overrides")
 	return cmd
 }

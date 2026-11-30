@@ -9,40 +9,40 @@ import (
 	"testing"
 )
 
-func TestCreateMakesTheResponsesDir(t *testing.T) {
+func TestCreateCaseMakesTheResponsesDir(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "new-case")
-	if err := Create(dir); err != nil {
-		t.Fatalf("Create: %v", err)
+	if err := CreateCase(dir); err != nil {
+		t.Fatalf("CreateCase: %v", err)
 	}
 	info, err := os.Stat(filepath.Join(dir, "responses"))
 	if err != nil || !info.IsDir() {
-		t.Fatalf("responses dir after Create: info %v, err %v", info, err)
+		t.Fatalf("responses dir after CreateCase: info %v, err %v", info, err)
 	}
 }
 
-func TestCreateRefusesAnExistingCase(t *testing.T) {
+func TestCreateCaseRefusesAnExistingCase(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "case.json")
 	if err := os.WriteFile(path, []byte(`{"id":"kept"}`), 0o644); err != nil {
 		t.Fatalf("seed case.json: %v", err)
 	}
 
-	err := Create(dir)
+	err := CreateCase(dir)
 	if err == nil {
-		t.Fatal("Create over an existing case.json: got nil error, want a refusal")
+		t.Fatal("CreateCase over an existing case.json: got nil error, want a refusal")
 	}
 	if !strings.Contains(err.Error(), path) {
 		t.Errorf("error %q does not name %s", err, path)
 	}
 	if _, statErr := os.Stat(filepath.Join(dir, "responses")); !errors.Is(statErr, os.ErrNotExist) {
-		t.Errorf("Create made responses/ despite refusing: %v", statErr)
+		t.Errorf("CreateCase made responses/ despite refusing: %v", statErr)
 	}
 }
 
 func TestWriteResponseKeepsTheBodyVerbatim(t *testing.T) {
 	dir := t.TempDir()
-	if err := Create(dir); err != nil {
-		t.Fatalf("Create: %v", err)
+	if err := CreateCase(dir); err != nil {
+		t.Fatalf("CreateCase: %v", err)
 	}
 	body := []byte("{\"title\": \"a <b> & c\",\n  \"n\": 1.0}")
 
@@ -63,7 +63,8 @@ func TestWriteResponseKeepsTheBodyVerbatim(t *testing.T) {
 }
 
 func TestReadResponse(t *testing.T) {
-	dir := t.TempDir()
+	base := t.TempDir()
+	dir := filepath.Join(base, "case")
 	if err := os.MkdirAll(filepath.Join(dir, "responses"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +87,13 @@ func TestReadResponse(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "004.json") {
 		t.Errorf("error %q does not name the missing response", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(base, "outside.json"), body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadResponse(dir, filepath.Join("..", "outside.json")); err == nil {
+		t.Errorf("ReadResponse of a name escaping the case = %q, want a refusal", got)
 	}
 }
 

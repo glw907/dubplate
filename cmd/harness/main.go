@@ -17,7 +17,9 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"os"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -25,6 +27,11 @@ import (
 // version is the User-Agent's tool version. A build may set it with
 // -ldflags "-X main.version=...".
 var version = "dev"
+
+// httpClient serves every live request the tool makes, and tests swap
+// it for one that never leaves the machine. The timeout covers the
+// largest response it fetches, a maximal release lookup.
+var httpClient = &http.Client{Timeout: 30 * time.Second}
 
 func main() {
 	cmd := newRootCmd()
@@ -74,4 +81,14 @@ func newSubsonicCmd() *cobra.Command {
 	cmd.AddCommand(newRecordReferenceCmd())
 	cmd.AddCommand(newGradeCmd())
 	return cmd
+}
+
+// requireFlags marks each named flag of cmd required. A name cmd does
+// not define is a programming error, so it panics.
+func requireFlags(cmd *cobra.Command, names ...string) {
+	for _, name := range names {
+		if err := cmd.MarkFlagRequired(name); err != nil {
+			panic(err)
+		}
+	}
 }

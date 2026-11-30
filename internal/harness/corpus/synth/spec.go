@@ -3,6 +3,8 @@ package synth
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"time"
 
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 )
@@ -34,9 +36,9 @@ type ReleaseSpec struct {
 	// MusicBrainz's own well-known Various Artists id, the sole signal
 	// beets' musicbrainz plugin uses to set AlbumInfo.va.
 	VariousArtists bool `json:"various_artists,omitempty"`
-	// Date is the release date, "YYYY-MM-DD"; it also seeds every
-	// derived item's "year" tag and, absent an OriginalDate override,
-	// the release-group's first-release-date.
+	// Date is the release date, "YYYY-MM-DD", "YYYY-MM", or "YYYY"; it
+	// also seeds every derived item's "year" tag and, absent an
+	// OriginalDate override, the release-group's first-release-date.
 	Date string `json:"date"`
 	// OriginalDate sets the release-group's first-release-date. Nil
 	// means it equals Date, a non-empty value replaces it, and an
@@ -126,6 +128,8 @@ func (s *ReleaseSpec) validate() error {
 		return errors.New("spec has no artist")
 	case s.Date == "":
 		return errors.New("spec has no date")
+	case !validDate(s.Date):
+		return fmt.Errorf("spec date %q is not YYYY-MM-DD, YYYY-MM, or YYYY", s.Date)
 	case s.Country == "":
 		return errors.New("spec has no country")
 	case s.MBAlbumID == "":
@@ -147,4 +151,15 @@ func (s *ReleaseSpec) validate() error {
 		}
 	}
 	return nil
+}
+
+// dateLayouts are the release-date precisions a spec may carry, the
+// three MusicBrainz itself records.
+var dateLayouts = []string{"2006-01-02", "2006-01", "2006"}
+
+func validDate(date string) bool {
+	return slices.ContainsFunc(dateLayouts, func(layout string) bool {
+		_, err := time.Parse(layout, date)
+		return err == nil
+	})
 }

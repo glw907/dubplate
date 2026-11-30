@@ -79,14 +79,17 @@ func LoadTieLedger(dir string) (*TieLedger, error) {
 // difference measured against tieMargin, so a hand-edited row cannot
 // claim a uniqueness its own numbers deny.
 func checkTieLedger(caseIDs []string, l *TieLedger) error {
-	var errs []error
+	ids := make([]string, len(l.Entries))
+	for i, e := range l.Entries {
+		ids[i] = e.CaseID
+	}
+	errs := checkUnique("tie ledger", ids)
 
 	listed := make(map[string]bool, len(l.Entries))
 	known := stringSet(caseIDs)
 
 	for _, e := range l.Entries {
 		if listed[e.CaseID] {
-			errs = append(errs, fmt.Errorf("tie ledger: %s: listed twice", e.CaseID))
 			continue
 		}
 		listed[e.CaseID] = true

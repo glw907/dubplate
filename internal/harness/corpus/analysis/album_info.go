@@ -115,15 +115,15 @@ func LoadAlbumInfoLedger(dir string) (*AlbumInfoLedger, error) {
 
 // CheckAlbumInfoLedger validates the ledger's schema and its coverage
 // against the committed corpus, reporting every failure rather than the
-// first. It checks six things: the two header fields are present; every
-// row resolves to a committed case; the row set is exactly
-// AlbumInfoSubjects in both directions, each carrying a rationale; every
-// row's release mbid is a release lookup in that case's own request log
-// and every such lookup has exactly one row; the row-count floor holds;
-// and a merged block sits on exactly the Pseudo subjects, one row
-// each. cases is every committed corpus case, keyed by id, so a row naming an id outside the subject set is
-// still recognized as a real (but wrong) corpus case rather than
-// reported as unresolvable.
+// first. The header fields must be present, every row must resolve to a
+// committed case, and the row set must be exactly AlbumInfoSubjects in
+// both directions, each subject carrying a rationale. Every row's
+// release mbid must be a release lookup in that case's own request log,
+// with exactly one row per lookup; the row-count floor must hold; and a
+// merged block must sit on exactly the Pseudo subjects, one row each.
+// cases is every committed corpus case, keyed by id, so a row naming an
+// id outside the subject set is still recognized as a real (but wrong)
+// corpus case rather than reported as unresolvable.
 func CheckAlbumInfoLedger(cases map[string]*cassette.Case, l *AlbumInfoLedger) error {
 	var errs []error
 
@@ -140,10 +140,10 @@ func CheckAlbumInfoLedger(cases map[string]*cassette.Case, l *AlbumInfoLedger) e
 	wantSubjects, subjectErrs := albumInfoSubjectSet()
 	errs = append(errs, subjectErrs...)
 
-	// The tally counts each case's rows per release mbid, so check 4
-	// can report both a row naming a lookup the case never made and a
-	// lookup no row covers, and check 6 can insist a pseudo case's
-	// merged block sits on exactly one of its rows.
+	// The tally counts each case's rows per release mbid, so the lookup
+	// check can report both a row naming a lookup the case never made
+	// and a lookup no row covers, and the merged-block check can insist
+	// a pseudo case's merged block sits on exactly one of its rows.
 	rowsByCase, mergedByCase, rowErrs := tallyLedgerRows(cases, l.Rows, wantSubjects)
 	errs = append(errs, rowErrs...)
 	errs = append(errs, checkSubjectLookups(cases, rowsByCase)...)

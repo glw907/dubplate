@@ -24,8 +24,7 @@ aliases:
 `
 
 func TestFactsTextMatchesYearPenalty(t *testing.T) {
-	root := repo
-	doc, _ := readCommittedCase(t, root, "year-penalty")
+	doc, _ := readCommittedCase(t, "year-penalty")
 
 	got, err := FactsText(doc)
 	if err != nil {
@@ -60,8 +59,7 @@ aliases:
 `
 
 func TestFactsTextMatchesMultiDisc(t *testing.T) {
-	root := repo
-	doc, _ := readCommittedCase(t, root, "multi-disc")
+	doc, _ := readCommittedCase(t, "multi-disc")
 
 	got, err := FactsText(doc)
 	if err != nil {
@@ -74,8 +72,9 @@ func TestFactsTextMatchesMultiDisc(t *testing.T) {
 
 // noAliasesDoc is a hand-written release document that documents no
 // alias at all: no top-level `aliases` entries and no artist-credit
-// entry carrying an `aliases` array, the shape a `harness corpus synth`-built
-// document always has (marshalRelease never writes an aliases field).
+// entry carrying an `aliases` array. A `harness corpus synth`-built
+// document documents none either: it writes no top-level `aliases`
+// field and an empty `aliases` array on every artist.
 const noAliasesDoc = `{
   "id": "aaaaaaaa-1111-2222-3333-444444444444",
   "title": "No Aliases",

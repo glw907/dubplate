@@ -7,7 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"reflect"
+	"testing"
 
 	"github.com/glw907/dubplate/internal/harness"
 	"github.com/glw907/dubplate/internal/harness/corpus/analysis"
@@ -155,8 +158,8 @@ func releaseLookups(c *cassette.Case) []string {
 // the substitution the figures are derived under, one of the legal
 // values DefectFree.PatternTable carries; an empty PatternTable asks
 // the script to leave SD_PATTERNS untouched, the both-ways check's
-// baseline half. ResponsePath is relative to the case directory; the
-// script reads it joined onto that directory.
+// baseline half. ResponsePath is relative to the case directory, and
+// defectFree joins it onto that directory before the script reads it.
 type defectFreeSubject struct {
 	CaseID       string `json:"case_id"`
 	ResponsePath string `json:"response_path"`
@@ -198,11 +201,11 @@ func defectFree(ctx context.Context, opts Options, subjects []defectFreeSubject)
 		inputs = append(inputs, defectFreeSubjectInput{defectFreeSubject: s, Items: c.Input.Items})
 	}
 
-	scratch, cleanup, err := newScratch()
+	scratch, err := newScratch()
 	if err != nil {
 		return nil, err
 	}
-	defer cleanup()
+	defer func() { _ = os.RemoveAll(scratch) }()
 
 	input, err := writeJSON(scratch, "input.json", struct {
 		Subjects []defectFreeSubjectInput `json:"subjects"`
@@ -234,15 +237,59 @@ func fileTags(ctx context.Context, opts Options, subjects []fileTagSubject) (raw
 			err = fmt.Errorf("oracle: file tags: %w", err)
 		}
 	}()
-	scratch, cleanup, err := newScratch()
+	scratch, err := newScratch()
 	if err != nil {
 		return nil, err
 	}
-	defer cleanup()
+	defer func() { _ = os.RemoveAll(scratch) }()
 
 	input, err := writeJSON(scratch, "input.json", subjects)
 	if err != nil {
 		return nil, err
 	}
 	return runScript(ctx, opts, "derive_file_tags.py", input)
+}
+
+// checkLedger compares raw, a fresh derivation of the ledger committed
+// at path, against that file, or under -update-ledgers rewrites path
+// from ledger instead.
+func checkLedger(t *testing.T, path string, ledger any, raw []byte) {
+	t.Helper()
+	if *updateLedgers {
+		data, err := json.MarshalIndent(ledger, "", "  ")
+		if err != nil {
+			t.Fatalf("encode %s: %v", path, err)
+		}
+		if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+		t.Logf("rewrote %s", path)
+		return
+	}
+
+	committed, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read committed ledger: %v", err)
+	}
+	equal, err := ledgersEqual(raw, committed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !equal {
+		t.Errorf("re-derivation diverges from %s; re-run with -update-ledgers to see the new ledger", path)
+	}
+}
+
+// ledgersEqual reports whether two encodings of a ledger decode to the
+// same value. It compares decoded values, not bytes, because the
+// committed file is indented for review while the shim prints one line.
+func ledgersEqual(derived, committed []byte) (bool, error) {
+	var d, c any
+	if err := json.Unmarshal(derived, &d); err != nil {
+		return false, fmt.Errorf("decode derived ledger: %w", err)
+	}
+	if err := json.Unmarshal(committed, &c); err != nil {
+		return false, fmt.Errorf("decode committed ledger: %w", err)
+	}
+	return reflect.DeepEqual(d, c), nil
 }

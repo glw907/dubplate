@@ -28,11 +28,11 @@ type Miss struct {
 	PathQuery string `json:"path_query"`
 }
 
-// Create prepares dir for a new case. It refuses a directory that
+// CreateCase prepares dir for a new case. It refuses a directory that
 // already holds case.json, so a seed never drops an existing case's
 // Input, Profile, EvalDate, or Expected, and it creates the responses
 // directory a seed writes into. The refusal names the case.json path.
-func Create(dir string) error {
+func CreateCase(dir string) error {
 	path := filepath.Join(dir, caseFileName)
 	_, err := os.Stat(path)
 	switch {
@@ -59,24 +59,40 @@ func WriteResponse(dir string, n int, body []byte) (string, error) {
 }
 
 // ReadResponse returns the verbatim body of the response a
-// [Request.Response] names, read from the case at dir.
+// [Request.Response] names, read from the case at dir. Like LoadCase's
+// check, it refuses a name that escapes dir.
 func ReadResponse(dir, name string) ([]byte, error) {
-	body, err := os.ReadFile(filepath.Join(dir, name))
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("open case dir: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	body, err := root.ReadFile(name)
 	if err != nil {
 		return nil, fmt.Errorf("read response %s: %w", name, err)
 	}
 	return body, nil
 }
 
+// listResponses returns the entries of dir's responses directory, and
+// none when the case has no responses directory.
+func listResponses(dir string) ([]os.DirEntry, error) {
+	entries, err := os.ReadDir(filepath.Join(dir, responsesDir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list responses: %w", err)
+	}
+	return entries, nil
+}
+
 // NextResponse returns one past the highest response number already
 // under dir, or 1 when the case has no responses directory.
 func NextResponse(dir string) (int, error) {
-	entries, err := os.ReadDir(filepath.Join(dir, responsesDir))
-	if errors.Is(err, os.ErrNotExist) {
-		return 1, nil
-	}
+	entries, err := listResponses(dir)
 	if err != nil {
-		return 0, fmt.Errorf("list responses: %w", err)
+		return 0, err
 	}
 	highest := 0
 	for _, e := range entries {
@@ -99,12 +115,7 @@ func WriteMisses(dir string, misses []Miss) error {
 		return nil
 	}
 
-	data, err := json.MarshalIndent(misses, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode miss file: %w", err)
-	}
-	data = append(data, '\n')
-	if err := atomicfile.WriteFile(path, data, 0o644); err != nil {
+	if err := writeJSON(path, misses); err != nil {
 		return fmt.Errorf("write miss file: %w", err)
 	}
 	return nil

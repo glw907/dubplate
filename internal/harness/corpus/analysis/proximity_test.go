@@ -78,54 +78,54 @@ func TestFlagRefusesARecordCarryingNoThresholds(t *testing.T) {
 }
 
 func TestCheckProximityLedger(t *testing.T) {
-	flagged := Proximity{Status: ProximityFlagged, Boundaries: []string{"strong_rec_thresh"}}
-	skipped := Proximity{Status: ProximitySkipped}
-	clear := Proximity{Status: ProximityClear}
+	flagged := proximity{Status: ProximityFlagged, Boundaries: []string{"strong_rec_thresh"}}
+	skipped := proximity{Status: ProximitySkipped}
+	clear := proximity{Status: ProximityClear}
 
 	tests := []struct {
 		name    string
-		got     map[string]Proximity
+		got     map[string]proximity
 		ledger  ProximityLedger
 		wantHas string // empty means the ledger is accepted
 	}{
 		{
 			name:   "acknowledged flag",
-			got:    map[string]Proximity{"rec-boundary": flagged, "clean": clear},
+			got:    map[string]proximity{"rec-boundary": flagged, "clean": clear},
 			ledger: ProximityLedger{Entries: []ProximityEntry{{CaseID: "rec-boundary", Status: ProximityFlagged, Boundaries: []string{"strong_rec_thresh"}, Reason: "parks on the strong boundary by design"}}},
 		},
 		{
 			name:    "flagged but unlisted",
-			got:     map[string]Proximity{"rec-boundary": flagged},
+			got:     map[string]proximity{"rec-boundary": flagged},
 			ledger:  ProximityLedger{},
 			wantHas: "not listed",
 		},
 		{
 			name:    "listed but no longer flagged",
-			got:     map[string]Proximity{"rec-boundary": clear},
+			got:     map[string]proximity{"rec-boundary": clear},
 			ledger:  ProximityLedger{Entries: []ProximityEntry{{CaseID: "rec-boundary", Status: ProximityFlagged, Boundaries: []string{"strong_rec_thresh"}, Reason: "was on the boundary"}}},
 			wantHas: "no longer near any boundary",
 		},
 		{
 			name:    "listed with no reason",
-			got:     map[string]Proximity{"rec-boundary": flagged},
+			got:     map[string]proximity{"rec-boundary": flagged},
 			ledger:  ProximityLedger{Entries: []ProximityEntry{{CaseID: "rec-boundary", Status: ProximityFlagged, Boundaries: []string{"strong_rec_thresh"}}}},
 			wantHas: "no reason",
 		},
 		{
 			name:    "boundaries moved",
-			got:     map[string]Proximity{"rec-boundary": flagged},
+			got:     map[string]proximity{"rec-boundary": flagged},
 			ledger:  ProximityLedger{Entries: []ProximityEntry{{CaseID: "rec-boundary", Status: ProximityFlagged, Boundaries: []string{"rec_gap_thresh"}, Reason: "the gap sits on its threshold"}}},
 			wantHas: "listed boundaries",
 		},
 		{
 			name:    "zero-candidate case unlisted",
-			got:     map[string]Proximity{"admit-zero-tracks": skipped},
+			got:     map[string]proximity{"admit-zero-tracks": skipped},
 			ledger:  ProximityLedger{},
 			wantHas: "skipped",
 		},
 		{
 			name:    "entry names no corpus case",
-			got:     map[string]Proximity{"clean": clear},
+			got:     map[string]proximity{"clean": clear},
 			ledger:  ProximityLedger{Entries: []ProximityEntry{{CaseID: "retired", Status: ProximityFlagged, Boundaries: []string{"strong_rec_thresh"}, Reason: "left over from a deleted case"}}},
 			wantHas: "no such corpus case",
 		},

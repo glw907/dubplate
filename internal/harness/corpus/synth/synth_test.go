@@ -184,7 +184,7 @@ func TestBuildFencesMBAlbumIDOffFieldOverrides(t *testing.T) {
 
 	_, _, err := Build("fenced-test", spec)
 	if err == nil {
-		t.Fatal("Build with an override perturbing mb_albumid outside family 10: got nil error, want one")
+		t.Fatal("Build with an override perturbing mb_albumid outside the wrong-ID-then-search shape: got nil error, want one")
 	}
 	if !strings.Contains(err.Error(), "fenced") {
 		t.Errorf("error %q does not name the fencing rule", err)
@@ -199,7 +199,7 @@ func TestBuildFencesMBAlbumIDOffExtraOverrides(t *testing.T) {
 
 	_, _, err := Build("fenced-extra-test", spec)
 	if err == nil {
-		t.Fatal("Build with an extra override setting its own mb_albumid outside family 10: got nil error, want one")
+		t.Fatal("Build with an extra override setting its own mb_albumid outside the wrong-ID-then-search shape: got nil error, want one")
 	}
 	if !strings.Contains(err.Error(), "fenced") {
 		t.Errorf("error %q does not name the fencing rule", err)
@@ -213,12 +213,12 @@ func TestBuildAllowsMBAlbumIDOverrideWhenFlagSet(t *testing.T) {
 		{Op: OpField, Index: 0, Fields: cassette.ItemFields{"mb_albumid": "bbbbbbbb-0000-0000-0000-000000000000"}},
 	}
 
-	c, _, err := Build("family-10-test", spec)
+	c, _, err := Build("wrong-id-then-search-test", spec)
 	if err != nil {
 		t.Fatalf("Build with AllowAlbumIDOverride set: %v", err)
 	}
 	if c.Input.Items[0]["mb_albumid"] != "bbbbbbbb-0000-0000-0000-000000000000" {
-		t.Errorf("overridden mb_albumid = %v, want the family-10 override value", c.Input.Items[0]["mb_albumid"])
+		t.Errorf("overridden mb_albumid = %v, want the wrong-ID-then-search shape's override value", c.Input.Items[0]["mb_albumid"])
 	}
 }
 
@@ -269,6 +269,7 @@ func TestSpecValidateRejectsMissingFields(t *testing.T) {
 		{"no album", func(s *ReleaseSpec) { s.Album = "" }, "album"},
 		{"no artist", func(s *ReleaseSpec) { s.Artist = "" }, "artist"},
 		{"no date", func(s *ReleaseSpec) { s.Date = "" }, "date"},
+		{"malformed date", func(s *ReleaseSpec) { s.Date = "1999/03/02" }, "is not YYYY-MM-DD, YYYY-MM, or YYYY"},
 		{"no country", func(s *ReleaseSpec) { s.Country = "" }, "country"},
 		{"no mb_albumid", func(s *ReleaseSpec) { s.MBAlbumID = "" }, "mb_albumid"},
 		{"no profile", func(s *ReleaseSpec) { s.Profile = "" }, "profile"},
@@ -302,16 +303,8 @@ func TestBuildProducesLoadCaseCanonicalRequestLog(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	if err := cassette.Create(dir); err != nil {
-		t.Fatalf("create case dir: %v", err)
-	}
-	name, err := cassette.WriteResponse(dir, 1, doc)
-	if err != nil {
-		t.Fatalf("write response: %v", err)
-	}
-	c.Requests[0].Response = name
-	if err := cassette.SaveCase(dir, c); err != nil {
-		t.Fatalf("write case: %v", err)
+	if err := Write(dir, c, doc); err != nil {
+		t.Fatalf("Write: %v", err)
 	}
 
 	loaded, err := cassette.LoadCase(dir)

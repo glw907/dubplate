@@ -18,10 +18,21 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/stub"
 )
 
+// releaseLookupQuery is the query of every release lookup capture logs,
+// written out by hand rather than computed: fmt first, then the maximal
+// inc list with each joining "+" as "%2B".
+const releaseLookupQuery = "?fmt=json&inc=artists%2Bmedia%2Brecordings%2Brelease-groups%2Blabels%2B" +
+	"artist-credits%2Baliases%2Brecording-level-rels%2Bwork-rels%2Bwork-level-rels%2B" +
+	"artist-rels%2Bisrcs%2Burl-rels%2Brelease-rels%2Bgenres%2Btags"
+
+// releaseLookup is the logged path and query of the release lookup for
+// mbid.
+func releaseLookup(mbid string) string {
+	return "/ws/2/release/" + mbid + releaseLookupQuery
+}
+
 // fakeFetch resolves a pathQuery to a canned response or an error,
-// recording every call it saw. Every capture_test.go test installs one
-// through this seam instead of touching the network: no live network
-// in go test, ever.
+// recording every call it saw.
 type fakeFetch struct {
 	responses map[string][]byte
 	err       error
@@ -115,7 +126,7 @@ func TestRunCaptureWritesVerbatimResponseAndCanonicalLog(t *testing.T) {
 	mbid := "00000000-0000-0000-0000-000000000000"
 	body := []byte(`{"id":"00000000-0000-0000-0000-000000000000","status":"Official"}`)
 
-	f := &fakeFetch{responses: map[string][]byte{cassette.ReleaseLookupPathQuery(mbid): body}}
+	f := &fakeFetch{responses: map[string][]byte{releaseLookup(mbid): body}}
 	withFetch(t, f)
 
 	if err := runCapture(context.Background(), "geoff@example.org", mbid, filepath.Join(dir, "case-a")); err != nil {
@@ -126,8 +137,8 @@ func TestRunCaptureWritesVerbatimResponseAndCanonicalLog(t *testing.T) {
 		t.Fatal("LoadCase succeeded on a seeded (Profile/EvalDate-less) case; want a validation error until a human fills those in")
 	}
 	reqs := seededRequests(t, filepath.Join(dir, "case-a"))
-	if !hasRequest(reqs, cassette.ReleaseLookupPathQuery(mbid)) {
-		t.Errorf("case.json requests %+v do not carry the canonical release request %q", reqs, cassette.ReleaseLookupPathQuery(mbid))
+	if !hasRequest(reqs, releaseLookup(mbid)) {
+		t.Errorf("case.json requests %+v do not carry the canonical release request %q", reqs, releaseLookup(mbid))
 	}
 
 	got, err := os.ReadFile(filepath.Join(dir, "case-a", "responses", "001.json"))
@@ -156,8 +167,8 @@ func TestRunCaptureFollowsPseudoReleaseAndCapturesBothResponses(t *testing.T) {
 	actualBody := []byte(`{"id":"actual-release-id","status":"Official"}`)
 
 	f := &fakeFetch{responses: map[string][]byte{
-		cassette.ReleaseLookupPathQuery(mbid):     pseudoBody,
-		cassette.ReleaseLookupPathQuery(actualID): actualBody,
+		releaseLookup(mbid):     pseudoBody,
+		releaseLookup(actualID): actualBody,
 	}}
 	withFetch(t, f)
 	calls := withSleep(t)
@@ -167,7 +178,7 @@ func TestRunCaptureFollowsPseudoReleaseAndCapturesBothResponses(t *testing.T) {
 	}
 
 	reqs := seededRequests(t, dir)
-	if !hasRequest(reqs, cassette.ReleaseLookupPathQuery(mbid)) || !hasRequest(reqs, cassette.ReleaseLookupPathQuery(actualID)) {
+	if !hasRequest(reqs, releaseLookup(mbid)) || !hasRequest(reqs, releaseLookup(actualID)) {
 		t.Errorf("case.json requests %+v are missing one of the two pseudo-release requests", reqs)
 	}
 
@@ -221,7 +232,7 @@ func TestRunCaptureRefusesAnExistingCase(t *testing.T) {
 	before := dirSnapshot(t, out)
 
 	const mbid = "11111111-1111-1111-1111-111111111111"
-	ff := &fakeFetch{responses: map[string][]byte{cassette.ReleaseLookupPathQuery(mbid): []byte(`{}`)}}
+	ff := &fakeFetch{responses: map[string][]byte{releaseLookup(mbid): []byte(`{}`)}}
 	withFetch(t, ff)
 	withSleep(t)
 
@@ -512,16 +523,15 @@ func TestCaptureCmdFlagValidation(t *testing.T) {
 
 // --- writer/loader round trip against the stub's canonical lookup ---
 
-// TestWrittenCaseRoundTripsThroughLoadCaseAndStub is the review's
-// minor 7: a response set produced by this tool's own writer
-// (runCapture plus writeResponse for a manually appended request) must
-// load through cassette.LoadCase and match the stub's canonical
-// lookup byte-for-byte, including a percent-encoded Lucene-escaped
-// search query and a percent-encoded path segment. The latter proves
-// the accepted review finding that the stub must key lookups on the
-// request's raw form (r.URL.EscapedPath()), not Go's already-decoded
-// r.URL.Path: keying on the decoded form would turn "a%2Bb" into
-// "a+b" and this request would come back a 404 instead of a hit.
+// TestWrittenCaseRoundTripsThroughLoadCaseAndStub proves a response set
+// produced by this tool's own writer (runCapture plus WriteResponse for
+// a manually appended request) loads through cassette.LoadCase and
+// matches the stub's canonical lookup byte-for-byte, including a
+// percent-encoded Lucene-escaped search query and a percent-encoded
+// path segment. The stub keys lookups on the request's raw form
+// (r.URL.EscapedPath()), not Go's decoded r.URL.Path: keying on the
+// decoded form would turn "a%2Bb" into "a+b" and this request would
+// come back a 404 instead of a hit.
 func TestWrittenCaseRoundTripsThroughLoadCaseAndStub(t *testing.T) {
 	dir := t.TempDir()
 	mbid := "00000000-0000-0000-0000-000000000000"
@@ -532,8 +542,8 @@ func TestWrittenCaseRoundTripsThroughLoadCaseAndStub(t *testing.T) {
 	actualBody := []byte(`{"id":"actual-release-id","status":"Official"}`)
 
 	f := &fakeFetch{responses: map[string][]byte{
-		cassette.ReleaseLookupPathQuery(mbid):     pseudoBody,
-		cassette.ReleaseLookupPathQuery(actualID): actualBody,
+		releaseLookup(mbid):     pseudoBody,
+		releaseLookup(actualID): actualBody,
 	}}
 	withFetch(t, f)
 	withSleep(t) // pacing is proven separately; this test never waits on real time

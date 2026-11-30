@@ -90,7 +90,7 @@ func TestEveryCorpusCaseSatisfiesItsClaims(t *testing.T) {
 // is not a failure; an unacknowledged flag and a stale acknowledgment
 // both are.
 func TestProximityLedgerAcknowledgesEveryFlaggedCase(t *testing.T) {
-	got := make(map[string]Proximity)
+	got := make(map[string]proximity)
 	for id, c := range corpusCases(t) {
 		if c.Expected == nil {
 			t.Fatalf("case %s carries no expected record to measure", id)
@@ -124,7 +124,7 @@ func TestTieLedgerCoversEveryCorpusCase(t *testing.T) {
 }
 
 func TestFileTagLedgerIsWellFormed(t *testing.T) {
-	ledger, err := LoadFileTagLedger(analysisDir())
+	ledger, err := loadFileTagLedger(analysisDir())
 	if err != nil {
 		t.Fatal(err)
 	}

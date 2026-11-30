@@ -20,6 +20,7 @@
 package synth
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -36,8 +37,7 @@ import (
 //
 // The returned release document is the exact bytes the request's
 // response should hold. Build never touches disk, so the request's
-// Response is left empty: a caller that writes the document sets it to
-// the name [cassette.WriteResponse] returns.
+// Response is left empty until [Write] writes the document.
 func Build(id string, spec *ReleaseSpec) (*cassette.Case, []byte, error) {
 	if err := spec.validate(); err != nil {
 		return nil, nil, err
@@ -66,6 +66,25 @@ func Build(id string, spec *ReleaseSpec) (*cassette.Case, []byte, error) {
 		},
 	}
 	return c, doc, nil
+}
+
+// Write lays out the case [Build] returned as a case directory at dir:
+// doc as the first response, c's one request pointed at it, and c as
+// case.json. Like [cassette.CreateCase], it refuses a dir that already
+// holds a case.
+func Write(dir string, c *cassette.Case, doc []byte) error {
+	if err := cassette.CreateCase(dir); err != nil {
+		return fmt.Errorf("synth: %w", err)
+	}
+	name, err := cassette.WriteResponse(dir, 1, doc)
+	if err != nil {
+		return err
+	}
+	c.Requests[0].Response = name
+	if err := cassette.SaveCase(dir, c); err != nil {
+		return fmt.Errorf("write case: %w", err)
+	}
+	return nil
 }
 
 // buildItems returns spec's pinned item set: spec.Items verbatim when
@@ -134,10 +153,9 @@ func (r trackRow) item() cassette.ItemFields {
 	return item
 }
 
-// releaseYear returns the calendar year from an "YYYY-MM-DD" (or
-// "YYYY") release date, or 0 if date does not start with a parseable
-// year: a malformed spec date is [ReleaseSpec.validate]'s job to
-// reject elsewhere, not this helper's.
+// releaseYear returns the calendar year from a release date, or 0 if
+// date does not start with a parseable year. [ReleaseSpec.validate]
+// rejects a malformed spec date before Build calls it.
 func releaseYear(date string) int {
 	year, _, _ := strings.Cut(date, "-")
 	n, err := strconv.Atoi(year)

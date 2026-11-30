@@ -22,8 +22,8 @@ type key struct {
 	pathQuery string
 }
 
-func keyOf(req cassette.Request) key {
-	return key{method: req.Method, pathQuery: req.PathQuery}
+func newKey(method, pathQuery string) key {
+	return key{method: method, pathQuery: pathQuery}
 }
 
 // Server replays one [cassette.Case] over HTTP on an ephemeral loopback
@@ -49,7 +49,7 @@ func New(c *cassette.Case, dir string) (*Server, error) {
 		if err != nil {
 			return nil, fmt.Errorf("stub: %w", err)
 		}
-		responses[keyOf(req)] = body
+		responses[newKey(req.Method, req.PathQuery)] = body
 	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -77,7 +77,7 @@ func New(c *cassette.Case, dir string) (*Server, error) {
 // lacks it.
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	pathQuery := cassette.CanonicalizePathQuery(r.URL.EscapedPath() + "?" + r.URL.RawQuery)
-	k := key{method: r.Method, pathQuery: pathQuery}
+	k := newKey(r.Method, pathQuery)
 
 	if body, ok := s.responses[k]; ok {
 		s.recordHit(k)
@@ -114,14 +114,15 @@ func (s *Server) Misses() []cassette.Miss {
 }
 
 // Unused returns the logged requests the server never received, in log
-// order. It is the complement of [Server.Misses] and catches a client
-// that issues fewer requests than the log records.
+// order. Where [Server.Misses] reports requests the case never logged,
+// Unused reports logged requests that never arrived, so it catches a
+// client that issues fewer requests than the log records.
 func (s *Server) Unused() []cassette.Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var unused []cassette.Request
 	for _, req := range s.requests {
-		if !s.hits[keyOf(req)] {
+		if !s.hits[newKey(req.Method, req.PathQuery)] {
 			unused = append(unused, req)
 		}
 	}

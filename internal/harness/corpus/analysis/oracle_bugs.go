@@ -58,15 +58,12 @@ func checkOracleBugLedger(caseIDs []string, adj *AdjudicationLedger, l *OracleBu
 	}
 	bySubject := adj.ByCase()
 
-	var errs []error
-	seen := make(map[string]bool, len(l.Entries))
+	ids := make([]string, len(l.Entries))
+	for i, e := range l.Entries {
+		ids[i] = e.ID
+	}
+	errs := checkUnique("oracle bugs", ids)
 	for _, e := range l.Entries {
-		if e.ID == "" {
-			errs = append(errs, errors.New("oracle bug entry with no id"))
-		} else if seen[e.ID] {
-			errs = append(errs, fmt.Errorf("oracle bugs: %s: listed twice", e.ID))
-		}
-		seen[e.ID] = true
 		errs = append(errs, checkOracleBugEntry(known, adjudicationIDs, e)...)
 		if e.Disposition == DispositionOracleWrong {
 			for _, caseID := range e.ProbeCaseIDs {

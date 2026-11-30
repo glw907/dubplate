@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 	"github.com/glw907/dubplate/internal/harness/corpus/synth"
 	"github.com/spf13/cobra"
 )
@@ -32,11 +31,7 @@ func newSynthCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&specPath, "spec", "", "release spec file (JSON) to build the case from")
 	cmd.Flags().StringVar(&out, "out", "", "case directory to create")
-	for _, name := range []string{"spec", "out"} {
-		if err := cmd.MarkFlagRequired(name); err != nil {
-			panic(err)
-		}
-	}
+	requireFlags(cmd, "spec", "out")
 	return cmd
 }
 
@@ -58,17 +53,5 @@ func runSynth(specPath, outDir string) error {
 	if err != nil {
 		return err
 	}
-
-	if err := cassette.Create(outDir); err != nil {
-		return fmt.Errorf("synth: %w", err)
-	}
-	name, err := cassette.WriteResponse(outDir, 1, doc)
-	if err != nil {
-		return err
-	}
-	c.Requests[0].Response = name
-	if err := cassette.SaveCase(outDir, c); err != nil {
-		return fmt.Errorf("write case: %w", err)
-	}
-	return nil
+	return synth.Write(outDir, c, doc)
 }

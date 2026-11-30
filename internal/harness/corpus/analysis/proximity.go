@@ -33,9 +33,9 @@ const (
 	ProximitySkipped ProximityStatus = "skipped"
 )
 
-// Proximity is one case's recomputed standing against the verdict
+// proximity is one case's recomputed standing against the verdict
 // boundaries its own record echoed.
-type Proximity struct {
+type proximity struct {
 	Status     ProximityStatus
 	Boundaries []string // threshold keys within proximityEpsilon, sorted; empty unless flagged
 }
@@ -64,13 +64,13 @@ type ProximityEntry struct {
 // strong_rec_thresh is measured against the boundary it actually scored
 // under. A record carrying no thresholds at all is an error, not a case
 // measured against zeros.
-func measureProximity(exp *cassette.Outcome) (Proximity, error) {
+func measureProximity(exp *cassette.Outcome) (proximity, error) {
 	t := exp.Thresholds
 	if t.StrongRecThresh == 0 && t.MediumRecThresh == 0 && t.RecGapThresh == 0 {
-		return Proximity{}, errors.New("record echoes no thresholds, so its proximity cannot be measured")
+		return proximity{}, errors.New("record echoes no thresholds, so its proximity cannot be measured")
 	}
 	if len(exp.Candidates) == 0 {
-		return Proximity{Status: ProximitySkipped}, nil
+		return proximity{Status: ProximitySkipped}, nil
 	}
 
 	best := exp.Candidates[0].Distance
@@ -85,9 +85,9 @@ func measureProximity(exp *cassette.Outcome) (Proximity, error) {
 		boundaries = append(boundaries, "rec_gap_thresh")
 	}
 	if boundaries == nil {
-		return Proximity{Status: ProximityClear}, nil
+		return proximity{Status: ProximityClear}, nil
 	}
-	return Proximity{Status: ProximityFlagged, Boundaries: boundaries}, nil
+	return proximity{Status: ProximityFlagged, Boundaries: boundaries}, nil
 }
 
 func withinEpsilon(got, want float64) bool {
@@ -107,13 +107,16 @@ func LoadProximityLedger(dir string) (*ProximityLedger, error) {
 // case with no written reason, and an entry naming a case the corpus
 // does not carry. Every disagreement is reported, not just the first,
 // so one gate run names the whole repair.
-func checkProximityLedger(got map[string]Proximity, l *ProximityLedger) error {
-	var errs []error
+func checkProximityLedger(got map[string]proximity, l *ProximityLedger) error {
+	ids := make([]string, len(l.Entries))
+	for i, e := range l.Entries {
+		ids[i] = e.CaseID
+	}
+	errs := checkUnique("proximity ledger", ids)
 
 	listed := make(map[string]ProximityEntry, len(l.Entries))
 	for _, e := range l.Entries {
 		if _, dup := listed[e.CaseID]; dup {
-			errs = append(errs, fmt.Errorf("proximity ledger: %s: listed twice", e.CaseID))
 			continue
 		}
 		listed[e.CaseID] = e

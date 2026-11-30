@@ -17,8 +17,8 @@ by a ``transl-tracklisting`` relation, the merged ``album_for_id``
 result, so the merge is gradeable on its own.
 
 The projection is the fourteen matcher.AlbumInfo fields and the eight
-matcher.TrackInfo fields, and nothing else: rung 3 computes no applied
-field, and the remaining forty-odd AlbumInfo keys are rung 8's surface.
+matcher.TrackInfo fields, and nothing else: the Go matcher computes no
+applied field and reads none of the remaining forty-odd AlbumInfo keys.
 A beets ``None`` is written as JSON null rather than coerced, because
 the null and the empty string are different inputs to the distance path.
 """

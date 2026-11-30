@@ -21,6 +21,7 @@ func TestCanonicalizePathQuery(t *testing.T) {
 		{"literal plus in inc value preserved", "release?fmt=json&inc=artists+media", "release?fmt=json&inc=artists+media"},
 		{"lucene escapes preserved verbatim", `release/?query=artist%3A%22Sigur%5C+R%C3%B3s%22&fmt=json`, `release/?fmt=json&query=artist%3A%22Sigur%5C+R%C3%B3s%22`},
 		{"empty query", "release?", "release"},
+		{"trailing slash survives pair sorting", "release/?b=2&a=1", "release/?a=1&b=2"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -69,19 +70,6 @@ func TestReleaseLookupMBIDInvertsPathQuery(t *testing.T) {
 	mbid, ok := Request{PathQuery: ReleaseLookupPathQuery("f00d")}.ReleaseLookupMBID()
 	if mbid != "f00d" || !ok {
 		t.Errorf("ReleaseLookupMBID of ReleaseLookupPathQuery(\"f00d\") = (%q, %v), want (\"f00d\", true)", mbid, ok)
-	}
-}
-
-// TestCanonicalizePathQueryNearMissesDoNotCollapse proves the
-// canonicalization rule only reorders pairs; it does not treat a
-// trailing-slash variant as the same request just because its query
-// pairs, once sorted, look the same. A lookup keyed on one string never
-// matches a case that stored the other.
-func TestCanonicalizePathQueryNearMissesDoNotCollapse(t *testing.T) {
-	withSlash := CanonicalizePathQuery("release/?b=2&a=1")
-	withoutSlash := CanonicalizePathQuery("release?a=1&b=2")
-	if withSlash == withoutSlash {
-		t.Errorf("CanonicalizePathQuery collapsed a trailing-slash near miss: both produced %q", withSlash)
 	}
 }
 

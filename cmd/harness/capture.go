@@ -24,10 +24,6 @@ const requestInterval = time.Second
 
 const mbAPIRoot = "https://musicbrainz.org"
 
-// httpClient serves every live request the tool makes. The timeout
-// covers the largest response it fetches, a maximal release lookup.
-var httpClient = &http.Client{Timeout: 30 * time.Second}
-
 // doFetch and sleep are swapped by tests, which never touch the network
 // or wait on real time.
 var (
@@ -127,7 +123,7 @@ func (c *capturer) fetch(ctx context.Context, method, pathQuery string) (cassett
 // requests in a fresh cassette.Case. Input, Profile, and EvalDate are
 // left for a human to fill in.
 func runCapture(ctx context.Context, contact, mbid, outDir string) error {
-	if err := cassette.Create(outDir); err != nil {
+	if err := cassette.CreateCase(outDir); err != nil {
 		return fmt.Errorf("capture: %w", err)
 	}
 

@@ -16,12 +16,11 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/oracle"
 )
 
-// venvOptions resolves the pinned venv the same way freeze's own
-// resolveVenv does, failing loudly when tools/venv/.venv was never
-// built.
+// venvOptions resolves the pinned venv the same way freeze does,
+// failing loudly when it was never built.
 func venvOptions(t *testing.T) oracle.Options {
 	t.Helper()
-	venv, err := resolveVenv()
+	venv, err := oracle.DefaultVenv()
 	if err != nil {
 		t.Fatalf("locate repo root: %v", err)
 	}
