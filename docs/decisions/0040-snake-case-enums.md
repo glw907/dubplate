@@ -29,4 +29,4 @@ which is a setting's value an operator types.
 Holding it costs a translation where an outside name has dashes. Undoing it means a migration of
 every stored value. `TestEveryReasonCarriesItsFields` in `internal/reject/reject_test.go` fails on
 a reject code that is not snake_case, and the settings table's `CHECK` refuses a source outside
-`env_seed` and `admin`.
+`env_seed` and `admin`. Review holds the rest of the rule.
