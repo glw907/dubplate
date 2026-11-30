@@ -1,14 +1,12 @@
 package archtest
 
 import (
-	"fmt"
-	"go/parser"
+	"go/ast"
 	"go/token"
-	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -57,11 +55,11 @@ func TestOutsideProgramCheckFiresOnFixture(t *testing.T) {
 		"web/node_modules/x/x.go":        execImport,
 	}
 	for name, src := range files {
-		path := filepath.Join(root, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		file := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -82,54 +80,33 @@ func TestOutsideProgramCheckFiresOnFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(problems) != 2 || !strings.Contains(problems[0], "internal/backup") {
-		t.Fatalf("problems = %q, want the stray file and the stale internal/backup entry", problems)
+		t.Fatalf("problems = %q, want the stale internal/backup entry and the stray file", problems)
 	}
 }
 
-// outsideProgramProblems walks the Go files under root and returns, in
-// path order, one problem for each non-test file that imports os/exec
-// outside execFreePrefixes and execPackages, then one for each
-// execPackages entry with no such file. Dot directories, node_modules,
-// and testdata are skipped.
+// outsideProgramProblems reads the Go files under root and returns, in
+// sorted order, one problem for each non-test file that imports os/exec
+// outside execFreePrefixes and execPackages, and one for each
+// execPackages entry with no such file. Dot directories and node_modules
+// are skipped, with the testdata directories [parseTree] skips.
 func outsideProgramProblems(root string) ([]string, error) {
 	var problems []string
 	importers := map[string]bool{}
-	fset := token.NewFileSet()
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		name := d.Name()
-		if d.IsDir() {
-			if path != root && (strings.HasPrefix(name, ".") || name == "node_modules" || name == "testdata") {
-				return filepath.SkipDir
-			}
+	skipDir := func(dir string) bool {
+		name := filepath.Base(dir)
+		return dir != root && (strings.HasPrefix(name, ".") || name == "node_modules")
+	}
+	keep := func(file string) bool { return !strings.HasSuffix(file, "_test.go") }
+	err := parseTree(root, skipDir, keep, func(fset *token.FileSet, f *ast.File) []error {
+		if importedName(f, "os/exec") == "" {
 			return nil
 		}
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			return nil
-		}
-		file, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+		rel, err := filepath.Rel(root, fset.Position(f.Package).Filename)
 		if err != nil {
-			return err
-		}
-		imports := false
-		for _, spec := range file.Imports {
-			imported, err := strconv.Unquote(spec.Path.Value)
-			if err != nil {
-				return fmt.Errorf("%s: import path %s: %w", path, spec.Path.Value, err)
-			}
-			imports = imports || imported == "os/exec"
-		}
-		if !imports {
-			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
+			return []error{err}
 		}
 		rel = filepath.ToSlash(rel)
-		pkg := filepath.ToSlash(filepath.Dir(rel))
+		pkg := path.Dir(rel)
 		importers[pkg] = true
 		_, listed := execPackages[pkg]
 		free := slices.ContainsFunc(execFreePrefixes, func(prefix string) bool {
