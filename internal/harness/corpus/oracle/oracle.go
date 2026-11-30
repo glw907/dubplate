@@ -7,7 +7,7 @@
 // oracle-tagged tests `make derive` runs. Derive owns a run: rendering
 // the case's config profile against a [stub.Server], launching exactly
 // one shim process, and validating the record the shim reports before
-// handing it back as a [cassette.Expected].
+// handing it back as a [cassette.Outcome].
 package oracle
 
 import (
@@ -79,13 +79,13 @@ var caseDir = func(c *cassette.Case) (string, error) {
 // config hash, its thresholds document, or its weights document, or
 // when the rendered profile does not load exactly one metadata-source
 // plugin.
-func Derive(ctx context.Context, c *cassette.Case, opts Options) (*cassette.Expected, error) {
+func Derive(ctx context.Context, c *cassette.Case, opts Options) (*cassette.Outcome, error) {
 	raw, err := deriveRaw(ctx, c, opts)
 	if err != nil {
 		return nil, err
 	}
 
-	var exp cassette.Expected
+	var exp cassette.Outcome
 	if err := json.Unmarshal(raw, &exp); err != nil {
 		return nil, fmt.Errorf("oracle: derive %s: decode shim output: %w", c.ID, err)
 	}
@@ -105,7 +105,7 @@ func Derive(ctx context.Context, c *cassette.Case, opts Options) (*cassette.Expe
 }
 
 // validateFieldPresent proves raw's document carried a top-level key
-// named field at all. Both [cassette.Expected].Thresholds and .Weights
+// named field at all. Both [cassette.Outcome].Thresholds and .Weights
 // decode to their zero value whether the shim omitted the key or
 // reported it empty, so presence is checked against the raw document
 // rather than the decoded struct.

@@ -51,7 +51,7 @@ func writeScratchCase(t *testing.T) string {
 		t.Fatalf("write response: %v", err)
 	}
 	c.Requests[0].Response = name
-	if err := c.Write(dir); err != nil {
+	if err := cassette.SaveCase(dir, c); err != nil {
 		t.Fatalf("write case.json: %v", err)
 	}
 	return dir
@@ -126,7 +126,7 @@ func TestRunSeedItemsFailsOnAMissingCaseDir(t *testing.T) {
 func TestRunSeedItemsFailsWhenCaseCarriesNoRequests(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "no-requests-case")
 	c := &cassette.Case{ID: "no-requests-case", Profile: "estate", EvalDate: "2024-01-15"}
-	if err := c.Write(dir); err != nil {
+	if err := cassette.SaveCase(dir, c); err != nil {
 		t.Fatalf("write case.json: %v", err)
 	}
 

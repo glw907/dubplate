@@ -298,7 +298,7 @@ func seedValidCase(t *testing.T, dir string) {
 			{Method: http.MethodGet, PathQuery: "/ws/2/release/existing?fmt=json", Response: "responses/001.json"},
 		},
 	}
-	if err := c.Write(dir); err != nil {
+	if err := cassette.SaveCase(dir, c); err != nil {
 		t.Fatalf("write case: %v", err)
 	}
 }
@@ -585,7 +585,7 @@ func TestWrittenCaseRoundTripsThroughLoadCaseAndStub(t *testing.T) {
 	}
 	c.Requests = append(c.Requests, cassette.Request{Method: http.MethodGet, PathQuery: encodedPathQuery, Response: respName})
 
-	if err := c.Write(dir); err != nil {
+	if err := cassette.SaveCase(dir, c); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 

@@ -64,7 +64,7 @@ func copyCaseDir(t *testing.T, src, dst string) {
 // counterpart to TestFreezeIsIdempotentExceptExpected: it freezes a
 // scratch copy of the committed year-penalty case twice against
 // pinned beets and proves everything but "expected" stays byte-
-// identical, the property Case.Write's Input re-marshal has to hold
+// identical, the property SaveCase's Input re-marshal has to hold
 // for `harness corpus freeze` to be safe to run against an already-frozen
 // corpus case.
 func TestFreezeReDerivesACommittedCaseIdempotently(t *testing.T) {

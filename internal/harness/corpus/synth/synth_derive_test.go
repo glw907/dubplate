@@ -49,7 +49,7 @@ func writeCase(t *testing.T, dir string, c *cassette.Case, doc []byte) {
 		t.Fatalf("write release response: %v", err)
 	}
 	c.Requests[0].Response = name
-	if err := c.Write(dir); err != nil {
+	if err := cassette.SaveCase(dir, c); err != nil {
 		t.Fatalf("write case: %v", err)
 	}
 }

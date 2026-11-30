@@ -17,7 +17,7 @@ func fullFileTagCases() map[string]*cassette.Case {
 	for _, s := range FileTagSubjects {
 		cases[s.CaseID] = &cassette.Case{
 			ID: s.CaseID,
-			Expected: &cassette.Expected{
+			Expected: &cassette.Outcome{
 				AppliedFields: map[string]any{
 					"0": map[string]any{"title": "x", "artist": "y"},
 				},

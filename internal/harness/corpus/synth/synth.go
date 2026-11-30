@@ -37,7 +37,7 @@ func Build(id string, spec *ReleaseSpec) (*cassette.Case, []byte, error) {
 		return nil, nil, err
 	}
 
-	pathQuery := cassette.ReleaseLookup(spec.MBAlbumID)
+	pathQuery := cassette.ReleaseLookupPathQuery(spec.MBAlbumID)
 
 	c := &cassette.Case{
 		ID:       id,

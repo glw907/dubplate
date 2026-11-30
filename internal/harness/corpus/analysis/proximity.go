@@ -61,7 +61,7 @@ type ProximityEntry struct {
 // strong_rec_thresh is measured against the boundary it actually scored
 // under. A record carrying no thresholds at all is an error, not a case
 // measured against zeros.
-func Flag(exp *cassette.Expected) (Proximity, error) {
+func Flag(exp *cassette.Outcome) (Proximity, error) {
 	t := exp.Thresholds
 	if t.StrongRecThresh == 0 && t.MediumRecThresh == 0 && t.RecGapThresh == 0 {
 		return Proximity{}, errors.New("record echoes no thresholds; it predates the schema-2 echo and cannot be flagged")

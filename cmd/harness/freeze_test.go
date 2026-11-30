@@ -47,7 +47,7 @@ func seedFreezeCase(t *testing.T, dir string) *cassette.Case {
 			{Method: "GET", PathQuery: "/release/00000000-0000-0000-0000-000000000000?fmt=json", Response: "responses/001.json"},
 		},
 	}
-	if err := c.Write(dir); err != nil {
+	if err := cassette.SaveCase(dir, c); err != nil {
 		t.Fatalf("write case: %v", err)
 	}
 	return c
@@ -96,8 +96,8 @@ func TestFreezeWritesRecordThroughCaseWrite(t *testing.T) {
 func TestFreezeRefusesToOverwriteOnMisses(t *testing.T) {
 	dir := t.TempDir()
 	c := seedFreezeCase(t, dir)
-	c.Expected = &cassette.Expected{Recommendation: "strong"} // stands in for an already-committed record
-	if err := c.Write(dir); err != nil {
+	c.Expected = &cassette.Outcome{Recommendation: "strong"} // stands in for an already-committed record
+	if err := cassette.SaveCase(dir, c); err != nil {
 		t.Fatalf("seed committed record: %v", err)
 	}
 
@@ -123,7 +123,7 @@ func TestFreezeRefusesToOverwriteOnMisses(t *testing.T) {
 	}
 }
 
-// TestFreezeIsIdempotentExceptExpected covers Case.Write's own
+// TestFreezeIsIdempotentExceptExpected covers SaveCase's
 // re-marshal hazard: an ItemFields float loses its .0 spelling on
 // re-encode, so freezing an already-normalized case a second time
 // must change nothing about it. "expected" is excluded from the

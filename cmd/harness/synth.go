@@ -75,7 +75,7 @@ func runSynth(specPath, outDir string) error {
 		return err
 	}
 	c.Requests[0].Response = name
-	if err := c.Write(outDir); err != nil {
+	if err := cassette.SaveCase(outDir, c); err != nil {
 		return fmt.Errorf("write case: %w", err)
 	}
 	return nil

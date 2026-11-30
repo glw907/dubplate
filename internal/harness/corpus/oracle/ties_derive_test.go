@@ -108,7 +108,7 @@ func TestTieLedgerMatchesTheCorpus(t *testing.T) {
 func TestDeriveTiesSkipsARecordWithNoCandidate(t *testing.T) {
 	c := &cassette.Case{
 		ID:       "no-candidate-test",
-		Expected: &cassette.Expected{Candidates: nil},
+		Expected: &cassette.Outcome{Candidates: nil},
 	}
 
 	entry, err := DeriveTies(context.Background(), c, Options{})

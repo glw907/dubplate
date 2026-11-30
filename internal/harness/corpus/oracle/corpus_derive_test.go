@@ -22,7 +22,7 @@ import (
 // TestCorpusReDerivesToItsCommittedRecords runs Derive against every
 // case under corpus/cases whose Expected is committed and fails on any
 // divergence from that record. This is a deep comparison of the
-// decoded cassette.Expected record, not the shim's raw stdout: a case
+// decoded cassette.Outcome record, not the shim's raw stdout: a case
 // directory stores only the decoded record in case.json, never the raw
 // bytes the shim originally printed, so there is nothing at the
 // raw-stdout level to diff a re-derivation against here.

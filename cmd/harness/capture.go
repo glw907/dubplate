@@ -165,7 +165,7 @@ func runCapture(ctx context.Context, version, contact, mbid, outDir string) erro
 	}
 
 	c := &cassette.Case{ID: filepath.Base(outDir), Requests: requests}
-	return c.Write(outDir)
+	return cassette.SaveCase(outDir, c)
 }
 
 // runCaptureMisses loads the existing case at caseDir, fetches exactly
@@ -208,7 +208,7 @@ func runCaptureMisses(ctx context.Context, version, contact, caseDir string) (in
 		c.Requests = append(c.Requests, cassette.Request{Method: miss.Method, PathQuery: miss.PathQuery, Response: respName})
 	}
 
-	if err := c.Write(caseDir); err != nil {
+	if err := cassette.SaveCase(caseDir, c); err != nil {
 		return 0, err
 	}
 	if err := cassette.WriteMisses(caseDir, nil); err != nil {
@@ -221,7 +221,7 @@ func runCaptureMisses(ctx context.Context, version, contact, caseDir string) (in
 // release lookup: fmt=json forced, inc= carrying beets' own full
 // RELEASE_INCLUDES list.
 func releaseRequest(mbid string) string {
-	return cassette.ReleaseLookup(mbid)
+	return cassette.ReleaseLookupPathQuery(mbid)
 }
 
 // pseudoReleaseFollowUp reports the actual release id a Pseudo-Release

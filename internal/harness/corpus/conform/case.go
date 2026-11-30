@@ -790,7 +790,7 @@ func gradePenalties(caseID string, k int, policy casePolicy, want map[string]flo
 // two extra lists. The best candidate is Sorted()[0], matching beets
 // grading its own best candidate: derive_oracle.py records the top
 // element of proposal.candidates (:242-243, :261-263).
-func gradeAssignment(caseID string, policy casePolicy, exp *cassette.Expected, got []matcher.Candidate, res *caseGradeResult) []error {
+func gradeAssignment(caseID string, policy casePolicy, exp *cassette.Outcome, got []matcher.Candidate, res *caseGradeResult) []error {
 	var errs []error
 	if len(got) == 0 {
 		if len(exp.ExtraItems) != 0 || len(exp.ExtraTracks) != 0 {

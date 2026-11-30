@@ -310,7 +310,7 @@ func TestBuildProducesLoadCaseCanonicalRequestLog(t *testing.T) {
 		t.Fatalf("write response: %v", err)
 	}
 	c.Requests[0].Response = name
-	if err := c.Write(dir); err != nil {
+	if err := cassette.SaveCase(dir, c); err != nil {
 		t.Fatalf("write case: %v", err)
 	}
 

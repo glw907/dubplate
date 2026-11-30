@@ -11,18 +11,18 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 )
 
-// loadRecord reads a hand-authored Expected document from testdata.
+// loadRecord reads a hand-authored Outcome document from testdata.
 // These fixtures are never corpus cases: they exist to park a record
 // exactly where a derived one is not expected to sit, which is the only
 // way to prove the flag fires at all while the corpus stays clear of
 // every boundary.
-func loadRecord(t *testing.T, path string) *cassette.Expected {
+func loadRecord(t *testing.T, path string) *cassette.Outcome {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", path))
 	if err != nil {
 		t.Fatalf("read fixture: %v", err)
 	}
-	var exp cassette.Expected
+	var exp cassette.Outcome
 	if err := json.Unmarshal(data, &exp); err != nil {
 		t.Fatalf("parse fixture %s: %v", path, err)
 	}

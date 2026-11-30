@@ -66,7 +66,7 @@ func newSeedItemsCmd() *cobra.Command {
 // valid id, profile, eval date, and request log; freeze.go's own
 // LoadCase precondition), projects Input.Items from the response its
 // first request names, applies any overrides, and writes the result
-// back through cassette.Case.Write. It never sets Profile or EvalDate:
+// back through [cassette.SaveCase]. It never sets Profile or EvalDate:
 // those are a human's job once a case is seeded, exactly as
 // `harness corpus capture`'s own doc comment already states.
 func runSeedItems(dir, overridesPath string) (int, error) {
@@ -86,7 +86,7 @@ func runSeedItems(dir, overridesPath string) (int, error) {
 	}
 
 	c.Input.Items = items
-	if err := c.Write(dir); err != nil {
+	if err := cassette.SaveCase(dir, c); err != nil {
 		return 0, fmt.Errorf("write case: %w", err)
 	}
 	return len(items), nil
@@ -95,7 +95,7 @@ func runSeedItems(dir, overridesPath string) (int, error) {
 // runSeedItemsFacts loads the case at dir and returns its structural
 // facts, deterministically formatted, read from the same primary
 // response runSeedItems projects Input.Items from. It never calls
-// cassette.Case.Write: --facts is read-only by design, so it may run
+// [cassette.SaveCase]: --facts is read-only by design, so it may run
 // against a case whose Input.Items are already projected without
 // perturbing the case directory at all.
 func runSeedItemsFacts(dir string) (string, error) {

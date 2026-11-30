@@ -83,7 +83,7 @@ func (c *Claims) declaresZeroCandidates() bool {
 // beets adds a key at 0.0 and still counts it in the normalizer's
 // denominator, so "added at zero" and "never added" are different facts
 // about a case.
-func CheckClaims(exp *cassette.Expected, c *Claims) error {
+func CheckClaims(exp *cassette.Outcome, c *Claims) error {
 	var errs []error
 	errs = append(errs, checkRecommendation(exp, c)...)
 
@@ -152,7 +152,7 @@ func CheckClaims(exp *cassette.Expected, c *Claims) error {
 
 // checkRecommendation compares exp's recommendation against c's claim,
 // the one check every claims mode makes regardless of candidate count.
-func checkRecommendation(exp *cassette.Expected, c *Claims) []error {
+func checkRecommendation(exp *cassette.Outcome, c *Claims) []error {
 	if exp.Recommendation == c.Recommendation {
 		return nil
 	}
