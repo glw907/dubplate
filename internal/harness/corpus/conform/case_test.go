@@ -96,17 +96,16 @@ func TestCheckRequestSetFiresOnAWrongLookupPath(t *testing.T) {
 	}
 }
 
-// loadEveryCase loads every committed corpus case under root.
-func loadEveryCase(t *testing.T, root string) []*cassette.Case {
+// loadEveryCase returns every committed corpus case, shared across
+// tests, so a caller must not modify what it returns.
+func loadEveryCase(t *testing.T) []committedCase {
 	t.Helper()
-	dirs := corpusCaseDirs(t, root)
-	cases := make([]*cassette.Case, 0, len(dirs))
-	for _, dir := range dirs {
-		c, err := cassette.LoadCase(dir)
-		if err != nil {
-			t.Fatalf("load %s: %v", dir, err)
-		}
-		cases = append(cases, c)
+	cases, err := committedCases()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) == 0 {
+		t.Fatal("corpus/cases has no case directories; the smoke corpus is missing")
 	}
 	return cases
 }
@@ -241,7 +240,7 @@ func gradeFixtureCase(t *testing.T, name string) (caseSummary, error) {
 // because more than one test reads it and the sweep starts a stub and
 // replays a flow per case.
 var compatSummary = sync.OnceValues(func() (caseSummary, error) {
-	return gradeCases(context.Background(), repo, modeCompat, testTransliterate)
+	return gradeCases(context.Background(), modeCompat, testTransliterate)
 })
 
 func TestWholeCorpusGradesCleanlyInCompatMode(t *testing.T) {
@@ -292,9 +291,9 @@ func TestWholeCorpusGradesCleanlyInCompatMode(t *testing.T) {
 // 1..n across the whole release (beetsplug/musicbrainz.py:645-646), so
 // t.index is unique and (index, title) can never tie.
 func TestNoCommittedCaseHasTwoExtraItemsSharingASortKey(t *testing.T) {
-	root := repo
 	checked := 0
-	for _, c := range loadEveryCase(t, root) {
+	for _, cc := range loadEveryCase(t) {
+		c := cc.c
 		if c.Expected == nil || len(c.Expected.ExtraItems) < 2 {
 			continue
 		}
@@ -320,7 +319,7 @@ func TestNoCommittedCaseHasTwoExtraItemsSharingASortKey(t *testing.T) {
 // re-scores every case's committed candidate set, which is cheap
 // (fold B2), but there is no reason to pay for it twice.
 var defaultSummary = sync.OnceValues(func() (caseSummary, error) {
-	return gradeCases(context.Background(), repo, modeDefault, testTransliterate)
+	return gradeCases(context.Background(), modeDefault, testTransliterate)
 })
 
 func TestWholeCorpusGradesVerdictsInCompatMode(t *testing.T) {

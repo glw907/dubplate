@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 )
@@ -249,17 +248,11 @@ func checkMergedBlocks(mergedByCase map[string]int) []error {
 }
 
 // releaseLookups returns the release mbids c's own request log fetches
-// by id, in log order. A search request's path is /ws/2/release? and
-// never carries the trailing slash, so the prefix alone is the filter.
+// by id, in log order, repeats included.
 func releaseLookups(c *cassette.Case) []string {
 	var mbids []string
 	for _, req := range c.Requests {
-		rest, ok := strings.CutPrefix(req.PathQuery, cassette.ReleaseLookupPrefix)
-		if !ok {
-			continue
-		}
-		mbid, _, _ := strings.Cut(rest, "?")
-		if mbid != "" {
+		if mbid, ok := req.ReleaseLookupMBID(); ok {
 			mbids = append(mbids, mbid)
 		}
 	}

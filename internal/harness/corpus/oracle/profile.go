@@ -21,34 +21,32 @@ var metadataSourcePlugins = map[string]bool{
 	"beatport":    true,
 }
 
-// loadProfile reads the named profile's raw YAML from corpus/profiles
-// under the repository root. Tests substitute this var to exercise
-// Derive against profile content the checked-in corpus never carries.
-var loadProfile = func(name string) ([]byte, error) {
+// readProfile reads the named profile's raw YAML from corpus/profiles
+// under the repository root.
+func readProfile(name string) ([]byte, error) {
 	root, err := harness.RepoRoot()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("locate profile %s: %w", name, err)
 	}
-	return os.ReadFile(filepath.Join(root, "corpus", "profiles", name+".yaml"))
-}
-
-// renderProfile loads the named profile, substitutes its box-path
-// placeholders with libDir/libDB and appends a musicbrainz: block
-// pointed at host ({host, https: no, ratelimit: 100}),
-// after checking the profile resolves to exactly one metadata source.
-func renderProfile(name, libDir, libDB, host string) ([]byte, error) {
-	raw, err := loadProfile(name)
+	raw, err := os.ReadFile(filepath.Join(root, "corpus", "profiles", name+".yaml"))
 	if err != nil {
 		return nil, fmt.Errorf("load profile %s: %w", name, err)
 	}
+	return raw, nil
+}
 
+// renderProfile substitutes raw's box-path placeholders with
+// libDir/libDB and appends a musicbrainz: block pointed at host
+// ({host, https: no, ratelimit: 100}), after checking the profile
+// resolves to exactly one metadata source.
+func renderProfile(raw []byte, libDir, libDB, host string) ([]byte, error) {
 	rendered := strings.NewReplacer(
 		"{{DUBPLATE_LIBRARY_DIR}}", libDir,
 		"{{DUBPLATE_LIBRARY_DB}}", libDB,
 	).Replace(string(raw))
 
 	if n := countMetadataSources(rendered); n != 1 {
-		return nil, fmt.Errorf("profile %s: rendered plugins line names %d metadata sources, want exactly 1", name, n)
+		return nil, fmt.Errorf("rendered plugins line names %d metadata sources, want exactly 1", n)
 	}
 
 	rendered += fmt.Sprintf("\nmusicbrainz:\n  host: %q\n  https: no\n  ratelimit: 100\n", host)

@@ -45,11 +45,11 @@ func load[T any](dir, name, label string) (*T, error) {
 	return &v, nil
 }
 
-// caseSet returns ids as a set.
-func caseSet(ids []string) map[string]bool {
-	set := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		set[id] = true
+// stringSet returns ss as a set.
+func stringSet(ss []string) map[string]bool {
+	set := make(map[string]bool, len(ss))
+	for _, s := range ss {
+		set[s] = true
 	}
 	return set
 }

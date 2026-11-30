@@ -175,15 +175,20 @@ func loadRelease(caseDir string, c *cassette.Case, mbid string) (*musicbrainz.Re
 // grades through musicbrainz.MergePseudoRelease against the actual
 // release it targets, the only place that merge is graded against
 // beets rather than a hand-authored fixture.
-func gradeLedger(root string, l *analysis.AlbumInfoLedger) (compared int, err error) {
-	var errs []error
+func gradeLedger(l *analysis.AlbumInfoLedger) (compared int, err error) {
+	cases, loadErr := committedCases()
+	byID := make(map[string]committedCase, len(cases))
+	for _, cc := range cases {
+		byID[filepath.Base(cc.dir)] = cc
+	}
+	errs := []error{loadErr}
 	for _, row := range l.Rows {
-		dir := filepath.Join(root, "corpus", "cases", row.CaseID)
-		c, loadErr := cassette.LoadCase(dir)
-		if loadErr != nil {
-			errs = append(errs, fmt.Errorf("row %s/%s: load case: %w", row.CaseID, row.ReleaseMBID, loadErr))
+		cc, ok := byID[row.CaseID]
+		if !ok {
+			errs = append(errs, fmt.Errorf("row %s/%s: load case: not a committed corpus case", row.CaseID, row.ReleaseMBID))
 			continue
 		}
+		dir, c := cc.dir, cc.c
 
 		rel, relErr := loadRelease(dir, c, row.ReleaseMBID)
 		if relErr != nil {

@@ -2,6 +2,7 @@ package synth
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -23,84 +24,41 @@ func FactsText(doc []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return extractFacts(rel).String(), nil
-}
 
-// facts is the structural fact set the fact-verified axes (reissue and
-// remaster, multi-disc and box-set, non-Latin, two-release) confirm
-// without reading responses/ directly (corpus/README.md, "The
-// seed-items tool").
-type facts struct {
-	date            string
-	groupFirstDate  string
-	status          string
-	discTrackCounts []int
-	releaseAliases  []alias
-	creditAliases   []artistAliases
-}
-
-// artistAliases is one artist-credit entry's documented aliases, under
-// the entry's display name. [extractFacts] omits an entry whose artist
-// carries none.
-type artistAliases struct {
-	artist  string
-	aliases []alias
-}
-
-func extractFacts(rel *releaseDoc) *facts {
-	discs := make([]int, len(rel.Media))
-	for i, m := range rel.Media {
-		discs[i] = len(m.Tracks)
-	}
-
-	var credits []artistAliases
-	for _, c := range rel.ArtistCredit {
-		if len(c.Artist.Aliases) == 0 {
-			continue
-		}
-		credits = append(credits, artistAliases{artist: c.Name, aliases: c.Artist.Aliases})
-	}
-
-	return &facts{
-		date:            rel.Date,
-		groupFirstDate:  rel.ReleaseGroup.FirstReleaseDate,
-		status:          rel.Status,
-		discTrackCounts: discs,
-		releaseAliases:  rel.Aliases,
-		creditAliases:   credits,
-	}
-}
-
-// String renders f in the form [FactsText] documents.
-func (f *facts) String() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "release date: %s\n", f.date)
-	fmt.Fprintf(&b, "release-group first-release-date: %s\n", f.groupFirstDate)
-	fmt.Fprintf(&b, "release status: %s\n", f.status)
-	fmt.Fprintf(&b, "discs: %d\n", len(f.discTrackCounts))
-	for i, n := range f.discTrackCounts {
-		fmt.Fprintf(&b, "  disc %d: %d tracks\n", i+1, n)
+	fmt.Fprintf(&b, "release date: %s\n", rel.Date)
+	fmt.Fprintf(&b, "release-group first-release-date: %s\n", rel.ReleaseGroup.FirstReleaseDate)
+	fmt.Fprintf(&b, "release status: %s\n", rel.Status)
+	fmt.Fprintf(&b, "discs: %d\n", len(rel.Media))
+	for i, m := range rel.Media {
+		fmt.Fprintf(&b, "  disc %d: %d tracks\n", i+1, len(m.Tracks))
 	}
-	f.writeAliases(&b)
-	return b.String()
+	writeAliases(&b, rel)
+	return b.String(), nil
 }
 
 // writeAliases writes a single "aliases: none" line when neither the
 // release nor any artist-credit entry documents an alias, else a header,
 // the release's own list, and one indented block per artist-credit
 // entry that carries an alias.
-func (f *facts) writeAliases(b *strings.Builder) {
-	if len(f.releaseAliases) == 0 && len(f.creditAliases) == 0 {
+func writeAliases(b *strings.Builder, rel *releaseDoc) {
+	creditHasAlias := slices.ContainsFunc(rel.ArtistCredit, func(c docCredit) bool {
+		return len(c.Artist.Aliases) > 0
+	})
+	if len(rel.Aliases) == 0 && !creditHasAlias {
 		b.WriteString("aliases: none\n")
 		return
 	}
 
 	b.WriteString("aliases:\n")
 	b.WriteString("  release:\n")
-	writeAliasList(b, "    ", f.releaseAliases)
-	for _, ac := range f.creditAliases {
-		fmt.Fprintf(b, "  artist-credit %q:\n", ac.artist)
-		writeAliasList(b, "    ", ac.aliases)
+	writeAliasList(b, "    ", rel.Aliases)
+	for _, c := range rel.ArtistCredit {
+		if len(c.Artist.Aliases) == 0 {
+			continue
+		}
+		fmt.Fprintf(b, "  artist-credit %q:\n", c.Name)
+		writeAliasList(b, "    ", c.Artist.Aliases)
 	}
 }
 

@@ -133,7 +133,7 @@ func LoadAdjudicationLedger(dir string) (*AdjudicationLedger, error) {
 // checkAdjudicationLedger proves every row is internally consistent and
 // resolves to a committed corpus case.
 func checkAdjudicationLedger(caseIDs []string, l *AdjudicationLedger) error {
-	known := caseSet(caseIDs)
+	known := stringSet(caseIDs)
 
 	var errs []error
 	seen := make(map[string]bool, len(l.Entries))

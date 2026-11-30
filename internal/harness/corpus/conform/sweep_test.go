@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/glw907/dubplate/internal/engine/autotag"
@@ -115,12 +116,12 @@ const (
 //
 // translit is the [matcher.Tunables.Transliterate] every case scores
 // under.
-func gradeCases(ctx context.Context, root string, mode gradeMode, translit func(rune) (string, bool)) (caseSummary, error) {
-	led, err := loadLedgers(root)
+func gradeCases(ctx context.Context, mode gradeMode, translit func(rune) (string, bool)) (caseSummary, error) {
+	led, err := committedLedgerSet()
 	if err != nil {
 		return caseSummary{}, err
 	}
-	dirs, err := caseDirs(root)
+	dirs, err := caseDirs(repo)
 	if err != nil {
 		return caseSummary{}, err
 	}
@@ -156,6 +157,40 @@ func caseDirs(root string) ([]string, error) {
 	}
 	return dirs, nil
 }
+
+// committedCase is a committed corpus case with the directory it loaded from.
+type committedCase struct {
+	dir string
+	c   *cassette.Case
+}
+
+// committedCases loads every committed corpus case once per test binary.
+// The cases that loaded come back alongside the joined load errors. The
+// result is shared, so a test that edits a case or its items loads its own
+// copy instead.
+var committedCases = sync.OnceValues(func() ([]committedCase, error) {
+	dirs, err := caseDirs(repo)
+	if err != nil {
+		return nil, err
+	}
+	var errs []error
+	cases := make([]committedCase, 0, len(dirs))
+	for _, dir := range dirs {
+		c, err := cassette.LoadCase(dir)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("case %s: %w", filepath.Base(dir), err))
+			continue
+		}
+		cases = append(cases, committedCase{dir: dir, c: c})
+	}
+	return cases, errors.Join(errs...)
+})
+
+// committedLedgerSet loads the committed ledgers once per test binary for
+// the two sweeps. A test that edits a ledger calls loadLedgers for its own.
+var committedLedgerSet = sync.OnceValues(func() (ledgers, error) {
+	return loadLedgers(repo)
+})
 
 // caseGradeResult is one case's contribution to a caseSummary. graded
 // says the case reached its record at all: a case that failed to load,

@@ -41,6 +41,37 @@ func TestReleaseLookupPathQuerySortsPairsAndEscapesPlus(t *testing.T) {
 	}
 }
 
+func TestReleaseLookupMBID(t *testing.T) {
+	tests := []struct {
+		name      string
+		pathQuery string
+		wantMBID  string
+		wantOK    bool
+	}{
+		{"lookup with query", "/ws/2/release/abc-123?fmt=json&inc=media", "abc-123", true},
+		{"lookup without query", "/ws/2/release/abc-123", "abc-123", true},
+		{"search request", "/ws/2/release?fmt=json&query=x", "", false},
+		{"empty mbid", "/ws/2/release/?fmt=json", "", false},
+		{"other endpoint", "/ws/2/recording/abc-123?fmt=json", "", false},
+		{"empty path", "", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mbid, ok := Request{PathQuery: tt.pathQuery}.ReleaseLookupMBID()
+			if mbid != tt.wantMBID || ok != tt.wantOK {
+				t.Errorf("ReleaseLookupMBID(%q) = (%q, %v), want (%q, %v)", tt.pathQuery, mbid, ok, tt.wantMBID, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestReleaseLookupMBIDInvertsPathQuery(t *testing.T) {
+	mbid, ok := Request{PathQuery: ReleaseLookupPathQuery("f00d")}.ReleaseLookupMBID()
+	if mbid != "f00d" || !ok {
+		t.Errorf("ReleaseLookupMBID of ReleaseLookupPathQuery(\"f00d\") = (%q, %v), want (\"f00d\", true)", mbid, ok)
+	}
+}
+
 // TestCanonicalizePathQueryNearMissesDoNotCollapse proves the
 // canonicalization rule only reorders pairs; it does not treat a
 // trailing-slash variant as the same request just because its query

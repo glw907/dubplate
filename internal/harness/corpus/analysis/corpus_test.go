@@ -1,9 +1,12 @@
 package analysis
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
@@ -11,13 +14,22 @@ import (
 
 // corpusCases loads every case directory under corpus/cases, keyed by
 // id. A case that fails to load fails the test, so every caller can
-// assume the map holds only clean loads.
+// assume the map holds only clean loads. The load runs once per test
+// binary, so callers must not modify the returned map or its cases.
 func corpusCases(t *testing.T) map[string]*cassette.Case {
 	t.Helper()
+	cases, err := loadCorpusCases()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cases
+}
+
+var loadCorpusCases = sync.OnceValues(func() (map[string]*cassette.Case, error) {
 	casesRoot := filepath.Join(repo, "corpus", "cases")
 	entries, err := os.ReadDir(casesRoot)
 	if err != nil {
-		t.Fatalf("read corpus/cases: %v", err)
+		return nil, fmt.Errorf("read corpus/cases: %w", err)
 	}
 	cases := make(map[string]*cassette.Case)
 	for _, e := range entries {
@@ -26,15 +38,15 @@ func corpusCases(t *testing.T) map[string]*cassette.Case {
 		}
 		c, err := cassette.LoadCase(filepath.Join(casesRoot, e.Name()))
 		if err != nil {
-			t.Fatalf("LoadCase(%s): %v", e.Name(), err)
+			return nil, fmt.Errorf("LoadCase(%s): %w", e.Name(), err)
 		}
 		cases[e.Name()] = c
 	}
 	if len(cases) == 0 {
-		t.Fatal("corpus/cases has no case directories")
+		return nil, errors.New("corpus/cases has no case directories")
 	}
-	return cases
-}
+	return cases, nil
+})
 
 // corpusCaseIDs returns the committed case ids, sorted.
 func corpusCaseIDs(t *testing.T) []string {

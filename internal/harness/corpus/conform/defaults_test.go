@@ -12,34 +12,14 @@ import (
 	"github.com/glw907/dubplate/internal/unidecode"
 )
 
-// corpusCaseDirs lists every case directory under corpus/cases,
-// mirroring internal/harness/corpus_test.go's own helper (unexported
-// and test-only there, so this package reimplements it rather than
-// importing anything).
-func corpusCaseDirs(t *testing.T, root string) []string {
-	t.Helper()
-	dirs, err := caseDirs(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(dirs) == 0 {
-		t.Fatal("corpus/cases has no case directories; the smoke corpus is missing")
-	}
-	return dirs
-}
-
 // TestCommittedCasesEchoTunablesDefaults is the M1 defaults
 // cross-check's own half that can fire today: every committed case's
 // echoed Weights and Thresholds must equal the tunables the sweep
 // grades that case under, which is gradeTunables' merged result.
 func TestCommittedCasesEchoTunablesDefaults(t *testing.T) {
-	root := repo
 	checked := 0
-	for _, dir := range corpusCaseDirs(t, root) {
-		c, err := cassette.LoadCase(dir)
-		if err != nil {
-			t.Fatalf("load %s: %v", dir, err)
-		}
+	for _, cc := range loadEveryCase(t) {
+		c := cc.c
 		if c.Expected == nil {
 			continue // not yet derived; nothing to cross-check
 		}
@@ -145,12 +125,7 @@ func TestUnidecodeCheckCatchesStampMismatch(t *testing.T) {
 // asserts the projection reads that field as beets' typed default
 // rather than as an absent value.
 func TestItemFieldsProjectionAgreesWithCorpus(t *testing.T) {
-	root := repo
-	dirs := corpusCaseDirs(t, root)
-	c, err := cassette.LoadCase(dirs[0])
-	if err != nil {
-		t.Fatalf("load %s: %v", dirs[0], err)
-	}
+	c := loadEveryCase(t)[0].c
 	if len(c.Input.Items) == 0 {
 		t.Fatalf("case %s: no items", c.ID)
 	}

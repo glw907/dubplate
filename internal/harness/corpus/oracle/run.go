@@ -20,6 +20,7 @@ import (
 // over the case's captured responses.
 type session struct {
 	scratch string
+	cleanup func() // removes scratch
 	profile string // path of the rendered config.yaml
 	srv     *stub.Server
 }
@@ -34,17 +35,22 @@ func openSession(c *cassette.Case, dir string) (*session, error) {
 	if err != nil {
 		return nil, fmt.Errorf("start stub: %w", err)
 	}
-	scratch, err := os.MkdirTemp("", "dubplate-oracle-*")
+	scratch, cleanup, err := newScratch()
 	if err != nil {
 		_ = srv.Close()
-		return nil, fmt.Errorf("scratch dir: %w", err)
+		return nil, err
 	}
-	s := &session{scratch: scratch, srv: srv}
+	s := &session{scratch: scratch, cleanup: cleanup, srv: srv}
 
-	profile, err := renderProfile(c.Profile, scratch, filepath.Join(scratch, "library.db"), srv.Addr())
+	raw, err := readProfile(c.Profile)
 	if err != nil {
 		s.Close()
 		return nil, err
+	}
+	profile, err := renderProfile(raw, scratch, filepath.Join(scratch, "library.db"), srv.Addr())
+	if err != nil {
+		s.Close()
+		return nil, fmt.Errorf("profile %s: %w", c.Profile, err)
 	}
 	s.profile = filepath.Join(scratch, "config.yaml")
 	if err := os.WriteFile(s.profile, profile, 0o644); err != nil {
@@ -56,8 +62,18 @@ func openSession(c *cassette.Case, dir string) (*session, error) {
 
 // Close removes the scratch directory and stops the stub.
 func (s *session) Close() {
-	_ = os.RemoveAll(s.scratch)
+	s.cleanup()
 	_ = s.srv.Close()
+}
+
+// newScratch creates a fresh scratch directory. The caller must call
+// cleanup, which removes it and everything under it.
+func newScratch() (dir string, cleanup func(), err error) {
+	dir, err = os.MkdirTemp("", "dubplate-oracle-*")
+	if err != nil {
+		return "", nil, fmt.Errorf("scratch dir: %w", err)
+	}
+	return dir, func() { _ = os.RemoveAll(dir) }, nil
 }
 
 // writeJSON encodes v into dir/name and returns the file's path.

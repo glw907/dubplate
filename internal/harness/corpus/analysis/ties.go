@@ -82,7 +82,7 @@ func checkTieLedger(caseIDs []string, l *TieLedger) error {
 	var errs []error
 
 	listed := make(map[string]bool, len(l.Entries))
-	known := caseSet(caseIDs)
+	known := stringSet(caseIDs)
 
 	for _, e := range l.Entries {
 		if listed[e.CaseID] {

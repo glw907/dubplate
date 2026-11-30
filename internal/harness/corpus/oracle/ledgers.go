@@ -7,9 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/glw907/dubplate/internal/harness"
 	"github.com/glw907/dubplate/internal/harness/corpus/analysis"
@@ -139,12 +137,8 @@ func releaseLookups(c *cassette.Case) []string {
 	var mbids []string
 	seen := make(map[string]bool, len(c.Requests))
 	for _, req := range c.Requests {
-		rest, ok := strings.CutPrefix(req.PathQuery, cassette.ReleaseLookupPrefix)
-		if !ok {
-			continue
-		}
-		mbid, _, _ := strings.Cut(rest, "?")
-		if mbid == "" || seen[mbid] {
+		mbid, ok := req.ReleaseLookupMBID()
+		if !ok || seen[mbid] {
 			continue
 		}
 		seen[mbid] = true
@@ -161,24 +155,21 @@ func releaseLookups(c *cassette.Case) []string {
 // the substitution the figures are derived under, one of the legal
 // values DefectFree.PatternTable carries; an empty PatternTable asks
 // the script to leave SD_PATTERNS untouched, the both-ways check's
-// baseline half.
+// baseline half. ResponsePath is relative to the case directory; the
+// script reads it joined onto that directory.
 type defectFreeSubject struct {
-	CaseID       string
-	ReleaseMBID  string
-	ResponsePath string
-	EvalDate     string
-	PatternTable string
+	CaseID       string `json:"case_id"`
+	ResponsePath string `json:"response_path"`
+	ReleaseMBID  string `json:"release_mbid"`
+	EvalDate     string `json:"eval_date"`
+	PatternTable string `json:"pattern_table"`
 }
 
 // defectFreeSubjectInput is one subject as the script reads it, with
 // the item set read from the case's own committed input.
 type defectFreeSubjectInput struct {
-	CaseID       string                `json:"case_id"`
-	ResponsePath string                `json:"response_path"`
-	ReleaseMBID  string                `json:"release_mbid"`
-	EvalDate     string                `json:"eval_date"`
-	PatternTable string                `json:"pattern_table"`
-	Items        []cassette.ItemFields `json:"items"`
+	defectFreeSubject
+	Items []cassette.ItemFields `json:"items"`
 }
 
 // defectFree runs derive_defect_free.py over subjects and returns the
@@ -203,21 +194,15 @@ func defectFree(ctx context.Context, opts Options, subjects []defectFreeSubject)
 		if err != nil {
 			return nil, fmt.Errorf("load case %s: %w", s.CaseID, err)
 		}
-		inputs = append(inputs, defectFreeSubjectInput{
-			CaseID:       s.CaseID,
-			ResponsePath: filepath.Join(dir, s.ResponsePath),
-			ReleaseMBID:  s.ReleaseMBID,
-			EvalDate:     s.EvalDate,
-			PatternTable: s.PatternTable,
-			Items:        c.Input.Items,
-		})
+		s.ResponsePath = filepath.Join(dir, s.ResponsePath)
+		inputs = append(inputs, defectFreeSubjectInput{defectFreeSubject: s, Items: c.Input.Items})
 	}
 
-	scratch, err := os.MkdirTemp("", "dubplate-oracle-*")
+	scratch, cleanup, err := newScratch()
 	if err != nil {
-		return nil, fmt.Errorf("scratch dir: %w", err)
+		return nil, err
 	}
-	defer func() { _ = os.RemoveAll(scratch) }()
+	defer cleanup()
 
 	input, err := writeJSON(scratch, "input.json", struct {
 		Subjects []defectFreeSubjectInput `json:"subjects"`
@@ -249,11 +234,11 @@ func fileTags(ctx context.Context, opts Options, subjects []fileTagSubject) (raw
 			err = fmt.Errorf("oracle: file tags: %w", err)
 		}
 	}()
-	scratch, err := os.MkdirTemp("", "dubplate-oracle-*")
+	scratch, cleanup, err := newScratch()
 	if err != nil {
-		return nil, fmt.Errorf("scratch dir: %w", err)
+		return nil, err
 	}
-	defer func() { _ = os.RemoveAll(scratch) }()
+	defer cleanup()
 
 	input, err := writeJSON(scratch, "input.json", subjects)
 	if err != nil {

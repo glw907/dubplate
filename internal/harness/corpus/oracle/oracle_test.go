@@ -153,34 +153,21 @@ func TestDeriveRejectsMissingConfigHash(t *testing.T) {
 	}
 }
 
-func TestDeriveRejectsMultiSourceProfile(t *testing.T) {
-	origProfile := loadProfile
-	loadProfile = func(string) ([]byte, error) {
-		return []byte("plugins: musicbrainz discogs\n"), nil
-	}
-	t.Cleanup(func() { loadProfile = origProfile })
-
-	c, opts := testCase(t, "2024-01-15")
-	_, err := Derive(context.Background(), c, opts)
+func TestRenderProfileRejectsMultiSourceProfile(t *testing.T) {
+	_, err := renderProfile([]byte("plugins: musicbrainz discogs\n"), "/scratch/lib", "/scratch/lib/library.db", "127.0.0.1:54321")
 	if err == nil {
-		t.Fatal("Derive against a two-source profile: got nil error, want one")
+		t.Fatal("renderProfile of a two-source profile: got nil error, want one")
 	}
 	if !strings.Contains(err.Error(), "metadata sources") {
 		t.Errorf("error %q does not name the metadata-source count", err)
 	}
 }
 
-func TestDeriveRejectsZeroSourceProfile(t *testing.T) {
-	origProfile := loadProfile
-	loadProfile = func(string) ([]byte, error) {
-		return []byte("import:\n  timid: no\n"), nil // no plugins: line at all
-	}
-	t.Cleanup(func() { loadProfile = origProfile })
-
-	c, opts := testCase(t, "2024-01-15")
-	_, err := Derive(context.Background(), c, opts)
+func TestRenderProfileRejectsZeroSourceProfile(t *testing.T) {
+	// No plugins: line at all.
+	_, err := renderProfile([]byte("import:\n  timid: no\n"), "/scratch/lib", "/scratch/lib/library.db", "127.0.0.1:54321")
 	if err == nil {
-		t.Fatal("Derive against a profile with no plugins: line: got nil error, want one")
+		t.Fatal("renderProfile of a profile with no plugins: line: got nil error, want one")
 	}
 	if !strings.Contains(err.Error(), "metadata sources") {
 		t.Errorf("error %q does not name the metadata-source count", err)
@@ -225,7 +212,11 @@ func TestDeriveSetsPythonHashSeedZero(t *testing.T) {
 }
 
 func TestRenderProfileSubstitutesHostAndBoxPaths(t *testing.T) {
-	rendered, err := renderProfile("estate", "/scratch/lib", "/scratch/lib/library.db", "127.0.0.1:54321")
+	raw, err := readProfile("estate")
+	if err != nil {
+		t.Fatalf("readProfile: %v", err)
+	}
+	rendered, err := renderProfile(raw, "/scratch/lib", "/scratch/lib/library.db", "127.0.0.1:54321")
 	if err != nil {
 		t.Fatalf("renderProfile: %v", err)
 	}
@@ -244,7 +235,11 @@ func TestRenderProfileSubstitutesHostAndBoxPaths(t *testing.T) {
 }
 
 func TestRenderProfileStockIsUntouchedByBoxPathSubstitution(t *testing.T) {
-	rendered, err := renderProfile("stock", "/scratch/lib", "/scratch/lib/library.db", "127.0.0.1:54321")
+	raw, err := readProfile("stock")
+	if err != nil {
+		t.Fatalf("readProfile: %v", err)
+	}
+	rendered, err := renderProfile(raw, "/scratch/lib", "/scratch/lib/library.db", "127.0.0.1:54321")
 	if err != nil {
 		t.Fatalf("renderProfile: %v", err)
 	}

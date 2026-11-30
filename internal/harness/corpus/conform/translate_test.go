@@ -384,13 +384,12 @@ func TestProfileKeyDriftGuardFiresOnAnUnknownImportKey(t *testing.T) {
 // hardcoded to len(l.Rows) instead of counting actual comparisons would
 // pass this fixture silently; this test is what catches that.
 func TestSkippedLedgerRowFailsTheCount(t *testing.T) {
-	root := repo
 	ledger, err := analysis.LoadAlbumInfoLedger(filepath.Join("testdata", "translate", "skipped-row"))
 	if err != nil {
 		t.Fatalf("load fixture ledger: %v", err)
 	}
 
-	compared, gradeErr := gradeLedger(root, ledger)
+	compared, gradeErr := gradeLedger(ledger)
 	if gradeErr == nil {
 		t.Fatal("expected gradeLedger to report an error for the unresolvable row")
 	}
@@ -412,7 +411,7 @@ func TestTranslationLedgerGradesCleanly(t *testing.T) {
 	}
 
 	start := time.Now()
-	compared, gradeErr := gradeLedger(root, ledger)
+	compared, gradeErr := gradeLedger(ledger)
 	elapsed := time.Since(start)
 	t.Logf("graded %d/%d ledger rows in %s (%s/row)", compared, len(ledger.Rows), elapsed, elapsed/time.Duration(max(len(ledger.Rows), 1)))
 
@@ -428,8 +427,7 @@ func TestTranslationLedgerGradesCleanly(t *testing.T) {
 // guard (R9, T16): no committed release-lookup response may sum
 // len(medium.tracks) to browseMaxTracks or more.
 func TestNoCommittedReleaseReachesTheBrowseThreshold(t *testing.T) {
-	root := repo
-	if err := checkNoReleaseReachesBrowseThreshold(root, browseMaxTracks); err != nil {
+	if err := checkNoReleaseReachesBrowseThreshold(browseMaxTracks); err != nil {
 		t.Error(err)
 	}
 }
@@ -440,8 +438,7 @@ func TestNoCommittedReleaseReachesTheBrowseThreshold(t *testing.T) {
 // 470, proving the guard can see the real corpus rather than passing
 // vacuously.
 func TestBrowseThresholdGuardFiresOnLoweredThreshold(t *testing.T) {
-	root := repo
-	err := checkNoReleaseReachesBrowseThreshold(root, 400)
+	err := checkNoReleaseReachesBrowseThreshold(400)
 	if err == nil {
 		t.Fatal("expected the browse threshold guard to fire at a lowered threshold")
 	}

@@ -51,7 +51,7 @@ func LoadOracleBugLedger(dir string) (*OracleBugLedger, error) {
 // adjudication row. Without that last rule such a case would have no
 // corrected verdict and would go ungraded at the conformance gate.
 func checkOracleBugLedger(caseIDs []string, adj *AdjudicationLedger, l *OracleBugLedger) error {
-	known := caseSet(caseIDs)
+	known := stringSet(caseIDs)
 	adjudicationIDs := make(map[string]bool, len(adj.Entries))
 	for _, e := range adj.Entries {
 		adjudicationIDs[e.ID] = true

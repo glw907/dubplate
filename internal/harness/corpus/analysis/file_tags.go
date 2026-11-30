@@ -103,10 +103,7 @@ func CheckFileTagLedger(cases map[string]*cassette.Case, l *FileTagLedger) error
 		errs = append(errs, fmt.Errorf("file tag ledger: %d rows, want at least %d", len(l.Rows), fileTagRowFloor))
 	}
 
-	writable := make(map[string]bool, len(l.WritableFields))
-	for _, f := range l.WritableFields {
-		writable[f] = true
-	}
+	writable := stringSet(l.WritableFields)
 	readonly := make(map[string]bool, len(l.ReadonlyFields))
 	for _, f := range l.ReadonlyFields {
 		readonly[f] = true

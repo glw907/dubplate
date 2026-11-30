@@ -89,26 +89,18 @@ func sortedKeys(m map[string]float64) []string {
 }
 
 // checkNoReleaseReachesBrowseThreshold reads every committed corpus
-// case's release-lookup responses under root, sums len(medium.tracks)
+// case's release-lookup responses, sums len(medium.tracks)
 // across a release's own media, and fails naming the case, the
 // release, and the count when any release reaches threshold. It reads
 // every case rather than only the ledgered releases, because a corpus
 // case crossing BROWSE_MAXTRACKS is exactly the event nobody would
 // otherwise notice.
-func checkNoReleaseReachesBrowseThreshold(root string, threshold int) error {
-	dirs, err := caseDirs(root)
-	if err != nil {
-		return err
-	}
-
-	var errs []error
-	for _, dir := range dirs {
+func checkNoReleaseReachesBrowseThreshold(threshold int) error {
+	cases, loadErr := committedCases()
+	errs := []error{loadErr}
+	for _, cc := range cases {
+		dir, c := cc.dir, cc.c
 		name := filepath.Base(dir)
-		c, err := cassette.LoadCase(dir)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("case %s: %w", name, err))
-			continue
-		}
 		for _, req := range c.Requests {
 			if !strings.HasPrefix(req.PathQuery, cassette.ReleaseLookupPrefix) {
 				continue
