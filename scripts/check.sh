@@ -130,7 +130,7 @@ unset "${!DUBPLATE_@}"
 # cmd/dubplate-server, internal/serve, internal/auth, and
 # internal/intake. Test files are not scanned. Every hit is named.
 #
-# Three legs hold the lean-project rules and run in every form,
+# Four legs hold the lean-project and tracker rules and run in every form,
 # --reduced included:
 #
 #   deadcode -test   `go tool deadcode -test ./...` prints nothing: no
@@ -141,6 +141,9 @@ unset "${!DUBPLATE_@}"
 #                    docs/decisions/*.md has a valid status, and each
 #                    accepted or proposed record takes the form
 #                    docs/decisions/0024-records-take-one-form.md sets.
+#   backlog          `check-backlog` prints ok for BACKLOG.md and
+#                    BACKLOG-ARCHIVE.md; skipped with a message where the
+#                    standards plugin is not on PATH (CI).
 #
 # The deadcode leg runs in every form but --reduced. It fails on each
 # function `go tool deadcode` finds unreachable from any main that
@@ -970,6 +973,15 @@ fi
 leg "decision records"
 if ! bash scripts/check-records.sh; then
   status=1
+fi
+
+leg "backlog"
+if command -v check-backlog >/dev/null; then
+  if ! check-backlog; then
+    status=1
+  fi
+else
+  echo 'check-backlog: not on PATH, skipped'
 fi
 
 leg_end
