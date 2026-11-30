@@ -9,12 +9,10 @@
 // parent through its merge. The patterns are the package patterns to time,
 // comma separated, defaulting to the whole module.
 //
-// The block reports four numbers: the wall time of one uncached `go test` over
-// the named packages, the test files the range changed, whether the range
-// touched internal/serve or go.mod, and how many of its commits are refactors.
-// Paste the block into the close task's evidence section as printed. A number
-// produced here cannot be misremembered, which is what the fix rounds on the
-// two measured closes were spent discovering.
+// The block reports four facts: the wall time of one uncached `go test` over
+// the named packages, the test files the range changed, which of the watched
+// surfaces the range touched, and how many of its commits are refactors.
+// Paste the block into the close task's evidence section as printed.
 package main
 
 import (
@@ -50,83 +48,112 @@ type config struct {
 }
 
 // refactorSubject matches the commit subjects counted as refactors. The close
-// block reports the match count and the subjects, so a miscount is visible.
+// block quotes it beside the match count and lists the subjects, so a miscount
+// is visible.
 var refactorSubject = regexp.MustCompile(`(?i)\b(refactor|simplif)`)
 
+// watched lists the paths whose change the close block reports.
+var watched = []string{"internal/serve", "go.mod"}
+
 func run(ctx context.Context, cfg config, out io.Writer) error {
+	ev, err := collect(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	_, err = io.WriteString(out, ev.render())
+	return err
+}
+
+// evidence is every fact the close block reports.
+type evidence struct {
+	revRange     string
+	patterns     []string
+	tests        testRun
+	changedTests string
+	// changed holds the paths the range changed under each watched path,
+	// in the order of watched.
+	changed   [][]string
+	subjects  []string
+	refactors []string
+}
+
+func collect(ctx context.Context, cfg config) (evidence, error) {
+	ev := evidence{revRange: cfg.revRange, patterns: splitPatterns(cfg.pkgs)}
 	if cfg.revRange == "" {
-		return errors.New("range is required")
+		return ev, errors.New("range is required")
 	}
-	patterns := splitPatterns(cfg.pkgs)
-	if len(patterns) == 0 {
-		return errors.New("pkgs names no package")
+	if len(ev.patterns) == 0 {
+		return ev, errors.New("pkgs names no package")
 	}
+	var err error
+	if ev.tests, err = timeTests(ctx, cfg.repo, ev.patterns); err != nil {
+		return ev, err
+	}
+	if ev.changedTests, err = git(ctx, cfg.repo, "diff", "--stat", cfg.revRange, "--", "*_test.go"); err != nil {
+		return ev, err
+	}
+	for _, path := range watched {
+		paths, err := changedPaths(ctx, cfg.repo, cfg.revRange, path)
+		if err != nil {
+			return ev, err
+		}
+		ev.changed = append(ev.changed, paths)
+	}
+	if ev.subjects, err = commitSubjects(ctx, cfg.repo, cfg.revRange); err != nil {
+		return ev, err
+	}
+	ev.refactors = refactorSubjects(ev.subjects)
+	return ev, nil
+}
 
-	tests, err := timeTests(ctx, cfg.repo, patterns)
-	if err != nil {
-		return err
-	}
-	changedTests, err := git(ctx, cfg.repo, "diff", "--stat", cfg.revRange, "--", "*_test.go")
-	if err != nil {
-		return err
-	}
-	serve, err := changedPaths(ctx, cfg.repo, cfg.revRange, "internal/serve")
-	if err != nil {
-		return err
-	}
-	gomod, err := changedPaths(ctx, cfg.repo, cfg.revRange, "go.mod")
-	if err != nil {
-		return err
-	}
-	subjects, err := commitSubjects(ctx, cfg.repo, cfg.revRange)
-	if err != nil {
-		return err
-	}
-
+func (ev evidence) render() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "## Close evidence: %s\n\n", cfg.revRange)
-	fmt.Fprintf(&b, "Produced by tools/close-evidence.\n\n")
+	fmt.Fprintf(&b, "## Close evidence: %s\n\n", ev.revRange)
+	b.WriteString("Produced by tools/close-evidence.\n\n")
 
-	fmt.Fprintf(&b, "### Test wall time\n\n")
-	fmt.Fprintf(&b, "`go test -count=1 %s`: %s, %s\n\n", strings.Join(patterns, " "), tests.wall.Round(time.Millisecond), tests.result)
-	if len(tests.packages) == 0 {
-		fmt.Fprintf(&b, "No package reported an elapsed time.\n\n")
+	b.WriteString("### Test wall time\n\n")
+	result := "FAIL"
+	if ev.tests.passed {
+		result = "pass"
+	}
+	fmt.Fprintf(&b, "`go test -count=1 %s`: %s, %s\n\n", strings.Join(ev.patterns, " "), ev.tests.wall.Round(time.Millisecond), result)
+	if len(ev.tests.packages) == 0 {
+		b.WriteString("No package reported an elapsed time.\n\n")
 	} else {
-		fmt.Fprintf(&b, "| package | elapsed |\n| --- | --- |\n")
-		for _, p := range tests.packages {
+		b.WriteString("| package | elapsed |\n| --- | --- |\n")
+		for _, p := range ev.tests.packages {
 			fmt.Fprintf(&b, "| %s | %s |\n", p.name, p.elapsed)
 		}
 		b.WriteString("\n")
 	}
 
-	fmt.Fprintf(&b, "### Test files changed\n\n")
-	b.WriteString(block(changedTests, "No test file changed in the range."))
+	b.WriteString("### Test files changed\n\n")
+	b.WriteString(block(ev.changedTests, "No test file changed in the range."))
 
-	fmt.Fprintf(&b, "### Surfaces touched\n\n")
-	fmt.Fprintf(&b, "- internal/serve: %s\n", touched(serve))
-	fmt.Fprintf(&b, "- go.mod: %s\n\n", touched(gomod))
+	b.WriteString("### Surfaces touched\n\n")
+	for i, path := range watched {
+		fmt.Fprintf(&b, "- %s: %s\n", path, touched(ev.changed[i]))
+	}
+	b.WriteString("\n")
 
-	refactors := filterSubjects(subjects)
-	fmt.Fprintf(&b, "### Refactor commits\n\n")
-	fmt.Fprintf(&b, "%d of %d commits match refactor or simplif.\n", len(refactors), len(subjects))
-	for _, s := range refactors {
+	b.WriteString("### Refactor commits\n\n")
+	fmt.Fprintf(&b, "%d of %d commit subjects match `%s`.\n", len(ev.refactors), len(ev.subjects), refactorSubject)
+	for _, s := range ev.refactors {
 		fmt.Fprintf(&b, "- %s\n", s)
 	}
-
-	_, err = io.WriteString(out, b.String())
-	return err
+	return b.String()
 }
 
 // testRun is one `go test` invocation over the named patterns.
 type testRun struct {
 	wall     time.Duration
-	result   string
+	passed   bool
 	packages []packageTime
 }
 
 type packageTime struct {
 	name    string
-	elapsed string
+	elapsed time.Duration
 }
 
 // timeTests runs the packages once with caching off, so the wall time measures
@@ -138,18 +165,18 @@ func timeTests(ctx context.Context, repo string, patterns []string) (testRun, er
 	cmd.Dir = repo
 	start := time.Now()
 	output, err := cmd.CombinedOutput()
-	run := testRun{
+	tr := testRun{
 		wall:     time.Since(start),
-		result:   "pass",
+		passed:   true,
 		packages: parsePackageTimes(string(output)),
 	}
 	if err != nil {
 		if _, ok := errors.AsType[*exec.ExitError](err); !ok {
 			return testRun{}, fmt.Errorf("run go test: %w", err)
 		}
-		run.result = "FAIL"
+		tr.passed = false
 	}
-	return run, nil
+	return tr, nil
 }
 
 // parsePackageTimes reads the per-package elapsed times off `go test`'s summary
@@ -161,10 +188,11 @@ func parsePackageTimes(output string) []packageTime {
 		if len(fields) < 3 || fields[0] != "ok" {
 			continue
 		}
-		if !strings.HasSuffix(fields[2], "s") {
+		elapsed, err := time.ParseDuration(fields[2])
+		if err != nil {
 			continue
 		}
-		times = append(times, packageTime{name: fields[1], elapsed: fields[2]})
+		times = append(times, packageTime{name: fields[1], elapsed: elapsed})
 	}
 	return times
 }
@@ -173,7 +201,8 @@ func commitSubjects(ctx context.Context, repo, revRange string) ([]string, error
 	return gitLines(ctx, repo, "log", "--format=%h %s", revRange)
 }
 
-func filterSubjects(subjects []string) []string {
+// refactorSubjects returns the subjects refactorSubject matches.
+func refactorSubjects(subjects []string) []string {
 	var matched []string
 	for _, s := range subjects {
 		if refactorSubject.MatchString(s) {

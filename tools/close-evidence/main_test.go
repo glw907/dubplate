@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParsePackageTimes(t *testing.T) {
@@ -18,15 +19,15 @@ func TestParsePackageTimes(t *testing.T) {
 
 	got := parsePackageTimes(output)
 	want := []packageTime{
-		{name: "github.com/glw907/dubplate/internal/config", elapsed: "0.412s"},
-		{name: "github.com/glw907/dubplate/internal/identity", elapsed: "12.003s"},
+		{name: "github.com/glw907/dubplate/internal/config", elapsed: 412 * time.Millisecond},
+		{name: "github.com/glw907/dubplate/internal/identity", elapsed: 12003 * time.Millisecond},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("parsePackageTimes = %v, want %v", got, want)
 	}
 }
 
-func TestFilterSubjects(t *testing.T) {
+func TestRefactorSubjects(t *testing.T) {
 	tests := []struct {
 		name    string
 		subject string
@@ -40,9 +41,9 @@ func TestFilterSubjects(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := filterSubjects([]string{tt.subject})
+			got := refactorSubjects([]string{tt.subject})
 			if (len(got) == 1) != tt.want {
-				t.Errorf("filterSubjects(%q) matched %d, want match=%v", tt.subject, len(got), tt.want)
+				t.Errorf("refactorSubjects(%q) matched %d, want match=%v", tt.subject, len(got), tt.want)
 			}
 		})
 	}
