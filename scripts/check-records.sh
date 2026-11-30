@@ -61,9 +61,7 @@ for record in "${records[@]}"; do
   errs=()
   [[ "$name" =~ ^[0-9]{4}-.+\.md$ ]] || errs+=("its name is not NNNN-<title>.md")
   same=("$dir/$number"-*.md)
-  if [ "${#same[@]}" -gt 1 ]; then
-    errs+=("another record shares the number $number")
-  fi
+  [ "${#same[@]}" -le 1 ] || errs+=("another record shares the number $number")
   form=false
   case "$status" in
   Proposed | Accepted) form=true ;;
@@ -82,24 +80,26 @@ for record in "${records[@]}"; do
   esac
 
   if [ "$form" = true ]; then
-    # One line per field: the headings in order, then each section's
-    # text with its lines joined and its spacing collapsed.
-    fields="$(awk '
+    # One line per field: the headings in order, the Context and
+    # Consequences sections, and the whole record, each with its lines
+    # joined and its spacing collapsed.
+    {
+      read -r headings
+      read -r context
+      read -r consequences
+      read -r body
+    } < <(awk '
+      function norm(t) { gsub(/[[:space:]]+/, " ", t); return t }
+      { all = all " " $0 }
       /^## / { s = $0; sub(/^## /, "", s); sub(/[[:space:]]+$/, "", s); h = h "|" s; next }
-      /^# / { next }
       { text[s] = text[s] " " $0 }
       END {
         print substr(h, 2)
-        for (k in text) { t = text[k]; gsub(/[[:space:]]+/, " ", t); all = all t }
-        t = text["Context"]; gsub(/[[:space:]]+/, " ", t); print t
-        t = text["Consequences"]; gsub(/[[:space:]]+/, " ", t); print t
-        print all
+        print norm(text["Context"])
+        print norm(text["Consequences"])
+        print norm(all)
       }
-    ' "$record")"
-    headings="$(sed -n 1p <<<"$fields")"
-    context="$(sed -n 2p <<<"$fields")"
-    consequences="$(sed -n 3p <<<"$fields")"
-    body="$(sed -n 4p <<<"$fields")"
+    ' "$record")
     [ "$headings" = "Status|Context|Decision|Consequences" ] ||
       errs+=("its headings are \"$headings\", not Status, Context, Decision, Consequences")
     words="$(wc -w <"$record")"
@@ -109,10 +109,12 @@ for record in "${records[@]}"; do
     [[ "$consequences" == *"Undoing it"* ]] || errs+=("no \"Undoing it\" under Consequences")
     while read -r cited; do
       [ "$cited" = "$number" ] && continue
-      cited_status="${status_of[$cited]-}"
-      if [ -z "${status_of[$cited]+set}" ]; then
+      if [[ ! -v status_of[$cited] ]]; then
         errs+=("cites record $cited, which is not in $dir")
-      elif [ "$cited_status" != Accepted ] &&
+        continue
+      fi
+      cited_status="${status_of[$cited]}"
+      if [ "$cited_status" != Accepted ] &&
         ! { [[ "$cited_status" =~ $superseded_re ]] && grep -qw "$number" <<<"$cited_status"; }; then
         errs+=("cites record $cited, which is \"$cited_status\"")
       fi
