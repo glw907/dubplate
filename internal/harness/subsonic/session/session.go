@@ -154,48 +154,49 @@ func Load(dir string) (*Session, error) {
 	if err := json.Unmarshal(raw, &w, json.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("decode %s: %w", filepath.Join(dir, metaName), err)
 	}
-	var problems []error
+	var p problems
 	if w.SchemaVersion != schemaVersion {
-		problems = append(problems, fmt.Errorf("schema_version %d, want %d", w.SchemaVersion, schemaVersion))
+		p.addf("schema_version %d, want %d", w.SchemaVersion, schemaVersion)
 	}
 	s := &Session{Sources: w.Sources, Resolutions: w.Resolutions}
 	referenced := map[string]bool{metaName: true}
 	unread := map[ref]bool{} // responses whose body was not read
 	for i, wr := range w.Requests {
 		req := Request{Endpoint: wr.Endpoint, Format: wr.Format, Params: wr.Params}
+		at := requestAt(i, req)
 		for j, resp := range wr.Responses {
 			r := Response{Source: resp.Source, Status: resp.Status, ContentType: resp.ContentType}
 			var err error
 			switch {
 			case !filepath.IsLocal(resp.Body) || filepath.Base(resp.Body) != resp.Body:
-				err = fmt.Errorf("request %d: body %q is not a plain file name", i+1, resp.Body)
+				err = fmt.Errorf("%s: body %q is not a plain file name", at, resp.Body)
 			case referenced[resp.Body]:
-				err = fmt.Errorf("request %d: body file %s named twice", i+1, resp.Body)
+				err = fmt.Errorf("%s: body file %s named twice", at, resp.Body)
 			default:
 				referenced[resp.Body] = true
 				if r.Body, err = os.ReadFile(filepath.Join(dir, resp.Body)); err != nil {
-					err = fmt.Errorf("request %d: read body: %w", i+1, err)
+					err = fmt.Errorf("%s: read body: %w", at, err)
 				}
 			}
 			if err != nil {
-				problems = append(problems, err)
+				p = append(p, err)
 				unread[ref{i, j}] = true
 			}
 			req.Responses = append(req.Responses, r)
 		}
 		s.Requests = append(s.Requests, req)
 	}
-	problems = append(problems, s.check(unread)...)
+	p = append(p, s.check(unread)...)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("list session directory: %w", err)
 	}
 	for _, e := range entries {
 		if !referenced[e.Name()] {
-			problems = append(problems, fmt.Errorf("file %s is referenced by no response", e.Name()))
+			p.addf("file %s is referenced by no response", e.Name())
 		}
 	}
-	if err := errors.Join(problems...); err != nil {
+	if err := errors.Join(p...); err != nil {
 		return nil, fmt.Errorf("session %s: %w", dir, err)
 	}
 	return s, nil
@@ -267,13 +268,13 @@ func (s *Session) Join(a Addition) (*Session, error) {
 	for i, req := range s.Requests {
 		byKey[req.Key()] = i
 	}
-	var problems []error
+	var p problems
 	for key := range a.Responses {
 		if _, ok := byKey[key]; !ok {
-			problems = append(problems, fmt.Errorf("source %q, request %s: %w", a.Source, key, errUnknownRequest))
+			p.addf("source %q, request %s: %w", a.Source, key, errUnknownRequest)
 		}
 	}
-	if err := errors.Join(problems...); err != nil {
+	if err := errors.Join(p...); err != nil {
 		return nil, err
 	}
 	joined := &Session{

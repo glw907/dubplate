@@ -426,7 +426,7 @@ func assertRemovedWithVolumes(t *testing.T, e env) {
 func TestStartTearsDownOnCancellation(t *testing.T) {
 	// Never finishes scanning, so Start waits until the context is cancelled.
 	e := newEnv(t, oracleServer(t, true, 0), oracleServer(t, true, 0))
-	readyTimeout = time.Minute
+	swap(t, &readyTimeout, time.Minute)
 	ctx, cancel := context.WithCancel(t.Context())
 	go func() {
 		defer cancel()
@@ -527,7 +527,7 @@ func TestStartRefusals(t *testing.T) {
 		},
 		{
 			name: "podman absent",
-			prep: func(t *testing.T, e *env) { podmanName = "podman-absent-from-path" },
+			prep: func(t *testing.T, e *env) { swap(t, &podmanName, "podman-absent-from-path") },
 			want: errNoPodman, mention: []string{"podman-absent-from-path"},
 		},
 	}

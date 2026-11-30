@@ -100,10 +100,9 @@ type identity struct {
 }
 
 // entityScope carries what an entity's identity depends on beyond its own
-// members: the request's endpoint and id parameter, the source's music
-// folders, and the album or folder enclosing it.
+// members: the request's id parameter, the source's music folders, and the
+// album or folder enclosing it.
 type entityScope struct {
-	endpoint    string
 	param       string
 	folders     map[string]string // the source's collection names by music folder id
 	album       string            // albumKey of the enclosing album, or ""

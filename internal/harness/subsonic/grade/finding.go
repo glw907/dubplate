@@ -25,7 +25,10 @@ const (
 	kindContract findingKind = "contract"
 )
 
-// oracleTierKinds are the kinds the oracle tier reports.
+// oracleTierKinds are the oracle-tier kinds a subtree row may suppress.
+// The tier also reports kindMissingSource and kindParse, which stay out:
+// a source that did not answer or an answer that does not decode is never
+// a known divergence.
 var oracleTierKinds = []findingKind{kindValue, kindType, kindPresence, kindOrder, kindIdentity}
 
 // The source names a session gives the server under test and the two

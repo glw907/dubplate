@@ -46,7 +46,10 @@ func TestLoadContract(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			c, err := loadContract(dir, tt.sum)
+			saved := pinnedDocSum
+			pinnedDocSum = tt.sum
+			t.Cleanup(func() { pinnedDocSum = saved })
+			c, err := loadContract(dir)
 			if len(tt.wantErr) == 0 {
 				if err != nil || c == nil {
 					t.Fatalf("loadContract = %v, %v; want a checker", c, err)
@@ -66,7 +69,7 @@ func TestLoadContract(t *testing.T) {
 }
 
 func TestPinnedOpenAPISumMatchesTheCommittedFile(t *testing.T) {
-	if _, err := loadContract(openapiDir, pinnedDocSum); err != nil {
+	if _, err := loadContract(openapiDir); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -76,7 +79,7 @@ func TestPinnedOpenAPISumMatchesTheCommittedFile(t *testing.T) {
 // violations: Navidrome reports an album userRating of 0 (the document
 // says at least 1), and gonic reports a null replayGain on every song.
 func TestSeedGetAlbumContract(t *testing.T) {
-	c, err := loadContract(openapiDir, pinnedDocSum)
+	c, err := loadContract(openapiDir)
 	if err != nil {
 		t.Fatal(err)
 	}

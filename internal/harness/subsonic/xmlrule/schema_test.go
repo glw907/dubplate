@@ -92,7 +92,7 @@ func TestAdditionsGolden(t *testing.T) {
 }
 
 func TestAdditionsUnit(t *testing.T) {
-	v := shelfChecker(t, systemRunner(t))
+	v := shelfChecker(t, nil) // no test here runs xmllint
 	tests := []struct {
 		typ  string
 		want []string
@@ -138,7 +138,7 @@ func TestRenameMissingSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	renames := map[string]string{"Envelope": "EnvelopeBase", "Fault": "Grievance"}
-	_, err = newChecker(readFile(t, path), path, readFile(t, "testdata/shelf.openapi.json"), renames, systemRunner(t))
+	_, err = newChecker(readFile(t, path), path, readFile(t, "testdata/shelf.openapi.json"), renames, nil)
 	if err == nil {
 		t.Fatal("newChecker succeeded; want an error naming the missing schema")
 	}

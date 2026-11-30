@@ -79,7 +79,7 @@ func New(cfg Config) (*Grader, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := loadContract(cfg.OpenAPI, pinnedDocSum)
+	c, err := loadContract(cfg.OpenAPI)
 	if err != nil {
 		return nil, err
 	}
@@ -287,7 +287,7 @@ func (g *Grader) oracleTier(s *session.Session, pair [2]string, scopes []ledgerR
 		for _, w := range work {
 			d := g.differFor(w.req, pair, ids, reported, scopes)
 			d.learn = learn
-			ca := entityScope{endpoint: w.req.Endpoint, param: d.param, folders: folders[0]}
+			ca := entityScope{param: d.param, folders: folders[0]}
 			cb := ca
 			cb.folders = folders[1]
 			d.compare("", "", w.trees[0], w.trees[1], ca, cb)

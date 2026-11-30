@@ -122,7 +122,7 @@ func TestValidateToolFailure(t *testing.T) {
 			}
 			errs, err := r.validate(context.Background(), "unused.xsd", []byte("<a/>"))
 			if !errors.Is(err, errToolFailure) {
-				t.Fatalf("errs, err = %v, %v; want ErrToolFailure", errs, err)
+				t.Fatalf("errs, err = %v, %v; want errToolFailure", errs, err)
 			}
 		})
 	}
@@ -208,7 +208,7 @@ func TestParseValidity(t *testing.T) {
 			got, err := parseValidity(tt.stderr)
 			if tt.wantErr {
 				if !errors.Is(err, errToolFailure) {
-					t.Fatalf("got %v, %v; want ErrToolFailure", got, err)
+					t.Fatalf("got %v, %v; want errToolFailure", got, err)
 				}
 				return
 			}

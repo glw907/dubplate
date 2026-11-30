@@ -36,7 +36,7 @@ const (
 	// suppresses every oracle-tier kind in its scope.
 	classByConstruction class = "by-construction"
 	// classUnoracled: no oracle covers this surface. It suppresses the
-	// same kinds as ClassByConstruction.
+	// same kinds as classByConstruction.
 	classUnoracled class = "unoracled"
 	// classContract: one source's response violates the OpenAPI document.
 	// It suppresses the contract kind for that source alone.
@@ -281,10 +281,10 @@ type result struct {
 // directory named name, between the two sources in pair. A row applies
 // only when it names that session and exactly that pair.
 //
-// apply refuses with [errVersionMismatch], returning no Result, when an
+// apply refuses with [errVersionMismatch], returning no result, when an
 // applying row's version for an oracle differs from the version s
 // recorded for it. When an applying row matches no finding it returns the
-// complete Result and an error wrapping [errStaleRow], naming each stale
+// complete result and an error wrapping [errStaleRow], naming each stale
 // row.
 func (l *ledger) apply(s *session.Session, name string, pair [2]string, findings []finding) (result, error) {
 	res := result{
