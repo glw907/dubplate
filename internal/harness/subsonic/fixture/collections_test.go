@@ -6,27 +6,13 @@ import (
 	"testing"
 )
 
-// seedLibraryDigest is the library digest the committed seed manifest
-// builds to, as the seed session records it.
+// seedLibraryDigest is the digest of the committed manifest's library,
+// which every recording made from it carries.
 const seedLibraryDigest = "5c82e274df9df7b57e91df2caa48ff103b6036893cf1e8e6bc187c88d668883c"
 
 var collectionManifests = []string{
 	"../data/fixture/collection-a.json",
 	"../data/fixture/collection-b.json",
-}
-
-func TestSeedManifestDigestIsUnchanged(t *testing.T) {
-	lib, err := Load(committedManifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := lib.Build(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != seedLibraryDigest {
-		t.Errorf("seed library digest = %s, want %s", got, seedLibraryDigest)
-	}
 }
 
 func TestCollectionManifestsBuildIdentically(t *testing.T) {
@@ -37,11 +23,11 @@ func TestCollectionManifestsBuildIdentically(t *testing.T) {
 				t.Fatal(err)
 			}
 			dirA, dirB := t.TempDir(), t.TempDir()
-			digA, err := lib.Build(dirA)
+			digA, err := lib.build(dirA)
 			if err != nil {
 				t.Fatal(err)
 			}
-			digB, err := lib.Build(dirB)
+			digB, err := lib.build(dirB)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -146,8 +132,8 @@ func TestCombineDigests(t *testing.T) {
 }
 
 func TestBuildCollections(t *testing.T) {
-	// The two committed collections under these names, as the
-	// music-folders session records them.
+	// The digest of the two committed collections under these names,
+	// which every recording made from them carries.
 	const twoDigest = "7e342ed0efcdacc17d1653d0a5f265b6e13062e07f9f4b3eec631a6f929ca433"
 	for _, name := range []string{DefaultCollectionName, "renamed"} {
 		one, digest, err := BuildCollections(t.TempDir(), []Collection{{name, committedManifest}})

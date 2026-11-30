@@ -14,10 +14,6 @@ import (
 	"github.com/glw907/dubplate/internal/engine/tagio"
 )
 
-// errInvalid marks a manifest Load refuses. The error carries every
-// problem found, one per line.
-var errInvalid = errors.New("invalid fixture manifest")
-
 // frontCover is the FLAC PICTURE type of a front cover.
 const frontCover = 3
 
@@ -34,21 +30,22 @@ type seedEntry struct {
 type albumEntry struct {
 	Artist string       `json:"artist"`
 	Title  string       `json:"title"`
-	Cover  *fileEntry   `json:"cover,omitempty"`
+	Cover  *coverEntry  `json:"cover,omitempty"`
 	Tracks []trackEntry `json:"tracks"`
 }
 
-// fileEntry is one image file written verbatim from a seed.
-type fileEntry struct {
+// coverEntry is one album cover file written verbatim from a seed.
+type coverEntry struct {
 	Path string `json:"path"`
 	Seed string `json:"seed"`
 }
 
 type trackEntry struct {
-	Path    string       `json:"path"`
-	Seed    string       `json:"seed"`
-	Tags    tagio.TagSet `json:"tags"`
-	Picture string       `json:"picture,omitempty"`
+	Path string       `json:"path"`
+	Seed string       `json:"seed"`
+	Tags tagio.TagSet `json:"tags"`
+	// PictureSeed names the seed embedded as the track's front cover.
+	PictureSeed string `json:"picture,omitempty"`
 }
 
 // Library is a manifest whose every check has passed, with the seed
@@ -70,22 +67,17 @@ func Load(path string) (*Library, error) {
 	if err := json.Unmarshal(data, &m, json.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("parse manifest %s: %w", path, err)
 	}
-	if len(m.Albums) == 0 {
-		return nil, fmt.Errorf("%w: declares no albums", errInvalid)
-	}
 	lib := &Library{manifest: m, seeds: make(map[string][]byte)}
-	problems := lib.check(filepath.Join(filepath.Dir(path), "seeds"))
+	var problems []error
+	if len(m.Albums) == 0 {
+		problems = append(problems, errors.New("declares no albums"))
+	}
+	problems = append(problems, lib.readSeeds(filepath.Join(filepath.Dir(path), "seeds"))...)
+	problems = append(problems, lib.checkPaths()...)
 	if len(problems) > 0 {
-		return nil, fmt.Errorf("%w: %w", errInvalid, errors.Join(problems...))
+		return nil, fmt.Errorf("invalid manifest %s: %w", path, errors.Join(problems...))
 	}
 	return lib, nil
-}
-
-// check reads the declared seeds from dir into l and returns every
-// problem with the seeds and with the paths that use them.
-func (l *Library) check(dir string) []error {
-	problems := l.readSeeds(dir)
-	return append(problems, l.checkPaths()...)
 }
 
 // readSeeds reads each declared seed from dir into l.seeds and returns
@@ -140,9 +132,9 @@ func (l *Library) checkPaths() []error {
 	checkPath := func(what, p string) {
 		switch {
 		case !fs.ValidPath(p) || p == ".":
-			problems = append(problems, fmt.Errorf("%s: path %q is not a relative path inside the library root", what, p))
+			problems = append(problems, fmt.Errorf("%s: path is not a relative path inside the library root", what))
 		case paths[p]:
-			problems = append(problems, fmt.Errorf("%s: path %q is declared twice", what, p))
+			problems = append(problems, fmt.Errorf("%s: path is declared twice", what))
 		}
 		paths[p] = true
 	}
@@ -161,8 +153,8 @@ func (l *Library) checkPaths() []error {
 			what := "track " + t.Path
 			checkPath(what, t.Path)
 			checkSeed(what, t.Seed)
-			if t.Picture != "" {
-				checkSeed(what+" picture", t.Picture)
+			if t.PictureSeed != "" {
+				checkSeed(what+" picture", t.PictureSeed)
 			}
 		}
 	}

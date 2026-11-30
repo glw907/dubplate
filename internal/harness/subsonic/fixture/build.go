@@ -2,7 +2,9 @@ package fixture
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,11 +13,11 @@ import (
 	"github.com/glw907/dubplate/internal/engine/tagio"
 )
 
-// Build writes l's library under target, creating directories as
+// build writes l's library under target, creating directories as
 // needed. It returns the library digest: the hex sha256 over the sorted
 // lines "path, size, sha256" of every file written, each field
 // tab-separated.
-func (l *Library) Build(target string) (string, error) {
+func (l *Library) build(target string) (string, error) {
 	var written []string
 	put := func(rel string, data []byte) (string, error) {
 		full := filepath.Join(target, filepath.FromSlash(rel))
@@ -40,8 +42,8 @@ func (l *Library) Build(target string) (string, error) {
 				return "", err
 			}
 			var pictures []tagio.Picture
-			if t.Picture != "" {
-				pictures = []tagio.Picture{{Type: frontCover, Data: l.seeds[t.Picture]}}
+			if t.PictureSeed != "" {
+				pictures = []tagio.Picture{{Type: frontCover, Data: l.seeds[t.PictureSeed]}}
 			}
 			if err := tagio.Write(full, t.Tags, pictures, 0o644); err != nil {
 				return "", fmt.Errorf("tag %s: %w", t.Path, err)
@@ -50,14 +52,23 @@ func (l *Library) Build(target string) (string, error) {
 	}
 
 	slices.Sort(written)
-	h := sha256.New()
+	lines := make([]string, 0, len(written))
 	for _, rel := range written {
 		b, err := os.ReadFile(filepath.Join(target, filepath.FromSlash(rel)))
 		if err != nil {
 			return "", fmt.Errorf("read back %s: %w", rel, err)
 		}
-		// hash.Hash.Write never returns an error.
-		_, _ = fmt.Fprintf(h, "%s\t%d\t%x\n", rel, len(b), sha256.Sum256(b))
+		lines = append(lines, fmt.Sprintf("%s\t%d\t%x\n", rel, len(b), sha256.Sum256(b)))
 	}
-	return fmt.Sprintf("%x", h.Sum(nil)), nil
+	return digestLines(lines), nil
+}
+
+// digestLines returns the hex sha256 over lines, in order.
+func digestLines(lines []string) string {
+	h := sha256.New()
+	for _, line := range lines {
+		// hash.Hash.Write never returns an error.
+		_, _ = io.WriteString(h, line)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }

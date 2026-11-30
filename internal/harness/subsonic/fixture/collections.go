@@ -1,7 +1,6 @@
 package fixture
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -20,7 +19,7 @@ type Collection struct {
 // built.
 type BuiltCollection struct {
 	Name string
-	// Dir is the library root Build wrote.
+	// Dir is the library root the build wrote.
 	Dir     string
 	Library *Library
 }
@@ -32,8 +31,8 @@ type BuiltCollection struct {
 // apiece, in list order.
 //
 // A one-collection list's digest is that library's own digest, blind to
-// the collection's name, so a single-library recording carries the digest
-// [Library.Build] reports.
+// the collection's name, so a single-library recording carries the
+// library's own digest.
 func BuildCollections(root string, cols []Collection) ([]BuiltCollection, string, error) {
 	built := make([]BuiltCollection, 0, len(cols))
 	digests := make([]namedDigest, 0, len(cols))
@@ -43,7 +42,7 @@ func BuildCollections(root string, cols []Collection) ([]BuiltCollection, string
 			return nil, "", fmt.Errorf("collection %q: %w", c.Name, err)
 		}
 		dir := filepath.Join(root, strconv.Itoa(i))
-		digest, err := lib.Build(dir)
+		digest, err := lib.build(dir)
 		if err != nil {
 			return nil, "", fmt.Errorf("collection %q: %w", c.Name, err)
 		}
@@ -61,10 +60,9 @@ func combineDigests(ds []namedDigest) string {
 	if len(ds) == 1 {
 		return ds[0].digest
 	}
-	h := sha256.New()
+	lines := make([]string, 0, len(ds))
 	for _, d := range ds {
-		// hash.Hash.Write never returns an error.
-		_, _ = fmt.Fprintf(h, "%q\t%s\n", d.name, d.digest)
+		lines = append(lines, fmt.Sprintf("%q\t%s\n", d.name, d.digest))
 	}
-	return fmt.Sprintf("%x", h.Sum(nil))
+	return digestLines(lines)
 }
