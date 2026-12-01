@@ -1,0 +1,173 @@
+# Backlog archive
+
+> Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
+
+- [x] **#195** `configHolders` in `internal/archtest/confighomes_test.go:18` is a hand-kept list of eight packages, so
+  a package that declares settings and is missing from it (`internal/ops/admin` today) is never read against record
+  0010. Build the list from the tree: every package under `internal/` whose `config.go` imports
+  `internal/settings` or `internal/config`. The test then fails for a new package that breaks the rule, and a wrong
+  path cannot pass. Found by `harness-shape` (PR #35) #arch #test (2026-11-29): done: the test walks the tree and `ops/admin` is exempt as a package (PR #39, commit `1f277aff`) *(2026-11-29 → 2026-11-30)*
+- [x] **#194** Two accepted records cite test files that `harness-shape` (PR #35) moved to `internal/archtest`: record
+  0010 at line 28 names `TestConfigurationStaysInConfigFiles` in `internal/settings/layering_test.go`, and record
+  0016 at line 39 names `TestSentinelTextIsBare` in `internal/harness/conform/arch_test.go`. Record 0001 forbids
+  editing an accepted record's text, so the fix is a superseding record, or the form change the records plan gives the
+  15 records (STATUS "Next action" 2). Fold it into that plan's screen. Found by `harness-shape` (PR #35)
+  #arch (2026-11-29): done: record 0020 cites the moved `TestConfigurationStaysInConfigFiles` (PR #39, commit `1f277aff`), and record 0039 cites `internal/archtest/source_test.go` for 0016's rule (PR #40, commit `faff7831`) *(2026-11-29 → 2026-11-30)*
+- [x] **#185** Fail on a new test-only export: the `deadcode` leg fails on a finding outside its exclusion file.
+  Source: Geoff, 2026-11-23 #improvement #gate: done: commit `360712b4` (the architecture cleanup, task 10)
+  *(2026-11-23 → 2026-11-30)*
+- [x] **#77** `api request admitted` is logged before the method and path checks, so an unknown operation logs as
+  admitted. Take it in a log pass. From PR #4, 2026-10-12 #ops: done: `internal/ops/opshttp/opshttp.go:215-217` (`cleanup-ops`) *(2026-11-23)*
+- [x] **#121** The ops seam, residue after `cleanup-ops`: the admit order, the four removed operations, and the audit
+  actor landed. Still open: the merge of the mount and the handler beyond the order, `Code` as the `errors.Is`
+  target, and O5's merge of the actor types. Findings O1, O4, and O5,
+  `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #ops #arch: duplicate of the 2026-11-23 architecture read's findings in `docs/specs/2026-11-23-architecture-cleanup/server-access.md` (`internal/ops/ops.go:1`, `internal/ops/opshttp/authorize.go:19`) and task 1's `Actor` merge *(2026-11-23)*
+- [x] **#123** `auth` and `serve` trims, residue after `cleanup-ops` and the health-check move: `statusCapture` and the
+  job runner's backup hook are gone. Still open: surface ahead of a caller, the doubled request check, hand-rolled
+  stdlib, and the rest of the smaller items. Findings O3, O8, O9, and O14,
+  `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #arch: duplicate of the 2026-11-23 architecture read's `auth` and `serve` findings in `docs/specs/2026-11-23-architecture-cleanup/server-access.md` *(2026-11-23)*
+- [x] **#140** Doctor still prints "disabled (arrives at rung %d)" for a reserved class (`cmd/dubplate-server/doctor.go:88`, asserted at `doctor_test.go:163`), the phrase `cleanup-store` took out of the config refusal text. Reword both. Found by `cleanup-store` (PR #14) #improvement: duplicate of the 2026-11-23 architecture read's "Rung" in operator output finding (`cmd/dubplate-server/doctor.go:71`), in `docs/specs/2026-11-23-architecture-cleanup/server-boundaries.md` *(2026-11-23)*
+- [x] **#160** `internal/harness/conform/arch_test.go` holds the layering tests for the engine, the server, and the
+  harness in one file. Split it by what each test guards. Left alone by `engine` (PR #17), 2026-11-17 #arch #test: duplicate of the 2026-11-23 architecture read's "Import rules enforced six ways" finding (`internal/harness/conform/arch_test.go:1`), in `docs/specs/2026-11-23-architecture-cleanup/harness-shape.md` *(2026-11-23)*
+- [x] **#165** The `matcher` read's larger findings, left for a pass that touches the matcher's API: a typed `Consensus`
+  struct in place of the likelies map, a typed option for the tunables that still take strings, deleting
+  `QuietImportTunables` (test callers only), and unexporting `SDPatternsNoBracketDiscount`. Found by `engine`
+  (PR #17), 2026-11-17 #arch: duplicate of the 2026-11-23 architecture read's `matcher` findings (`likelies.go:45`, `tunables.go:336`, `tunables.go:358`), in `docs/specs/2026-11-23-architecture-cleanup/engine.md` *(2026-11-23)*
+- [x] **#167** The `musicbrainz` second read (`sound with nits`): thirteen wire types (`Alias`, `CreditPart`, `Artist`,
+  `ReleaseEvent`, `Area`, `LabelInfo`, `Label`, `ReleaseGroup`, `Medium`, `Track`, `Recording`, `Relation`,
+  `RelationTarget`) are exported though nothing outside the package names them, and `AlbumSearch.Query` and `.Limit`
+  have no outside reader. `buildTrack` searches the aliases twice, `credit.go` inlines `keyWithPreferredAlias`, and
+  the `credits` struct only carries an artist id. `AlbumForID` repeats its fetch-then-translate pair, and the
+  `retryAfter == ""` branch is redundant. `doc.go`'s third paragraph and several rebuttal paragraphs describe test
+  process, not behavior, and the comment density reads 0.68 against `net/http/cookiejar`'s 0.35. Found by `engine`
+  (PR #17), 2026-11-17 #arch: duplicate of the 2026-11-23 architecture read's `musicbrainz` findings (`release.go:42`, `query.go:45`, `release.go:15`), in `docs/specs/2026-11-23-architecture-cleanup/engine.md` *(2026-11-23)*
+- [x] **#181** A job handle's length and parse are restated: `handleLen` (`internal/ops/ops.go:94`) copies the length `internal/id` now owns, and `parseID` parses twice, through `ops.ParseHandle` and again with `id.Parse` (`internal/ops/local/jobs.go:373-376`). If `id`'s length changes, the refusal message names the old one. Have `ParseHandle` return the parsed id, or drop `handleLen`. Found by `structure-doctor`'s readers (PR #25) #improvement #arch (2026-11-23): duplicate of the wire-contract task's done item 5 (`parseID` and `handleOf` go), `docs/specs/2026-11-23-architecture-cleanup.md` *(2026-11-23)*
+- [x] **#173** Restart the `structure` milestone's third piece, `structure-doctor`: write a spec under
+  `building-from-specs`, scoped from `structure-doctor-planner-prompt.txt` in
+  `~/Projects/initiatives/dubplate-server/plans/2026-11-17-structure/`. The spec carries #123, #124, #143,
+  #144, #147, and #156, less any the reshape's task 3 closes first. Paused 2026-11-20 and resumed only under
+  `building-from-specs`. #improvement #arch #milestone:structure (2026-11-22) *(swept 2026-11-22)* *(2026-11-22 → 2026-11-23)*
+- [x] **#172** Three comments (one in a test) still name `cmd/dubplate-server/auth.go` as the home of the auth settings, which moved to `internal/auth/config.go` in `structure-keys` (PR #19): `internal/config/config.go:12`, `internal/config/keys.go:68`, and `internal/config/keys_test.go:41`. `internal/notify/notify.go:119`'s "(auth.go)" is go-mail's file and stays. #docs (2026-11-20) *(swept 2026-11-22)* *(2026-11-20 → 2026-11-23)*
+- [x] **#147** One copy of a value parser is left from #118's normalizer copies: `adminAddress` (`cmd/dubplate-server/store.go:299`), `doctor`'s parse of `DUBPLATE_ADMIN_EMAIL`, repeats the `mail.ParseAddress` and lowercase step the config load runs. It reads the one parse instead. Found by `cleanup-store`'s whole-branch review (PR #14) #arch #config *(swept 2026-11-20)* *(2026-11-16 → 2026-11-23)*
+- [x] **#144** Both serve-backed doctor probe tests (`cmd/dubplate-server/doctorprobe_test.go:398` and `:754`) drain `served` in the poll loop's early-exit case, so the cleanup's `<-served` blocks forever after that `Fatalf` (seen when the web build is missing). Record the received error and skip the cleanup read. Found by `cleanup-store`'s T7 (PR #14) #bug #test *(swept 2026-11-22)* *(2026-11-16 → 2026-11-23)*
+- [x] **#143** `TestDoctorBoundaryProbe_TrustedLoopbackEndToEnd` failed once in CI and passed on rerun: `freePort` (`cmd/dubplate-server/doctorprobe_test.go:359`) reserves a port then releases it, so the route answered 200 before the store existed and `denyUnidecodeNetwork` fired. Hold the listener or retry on bind. Found by `cleanup-store` (PR #14) #bug #test *(swept 2026-11-22)* *(2026-11-16 → 2026-11-23)*
+- [x] **#175** Take certifi 2026.10.23 in `tools/venv/requirements.txt` (pinned 2026.7.22). Dependabot alert #1 (critical, 2026-11-23): the pinned certifi bundles emSign root CAs whose intermediate keys are compromised, first patched in 2026.10.18. TLS roots only, so it needs no `make derive`. Split from #132 by the 2026-11-22 sweep #security #infra (2026-11-22) *(2026-11-22 → 2026-11-23)*
+- [x] **#133** `TestBusyTimeout` (`internal/store/conn_test.go:364,385`) failed once on a GitHub runner (run 43815685425, head `dd52636`, whose tree equals the green run on `2b9672a`): both subtests got `database is locked (5) (SQLITE_BUSY)` at `BeginTx`. It is timing-dependent and now gates every PR, so it can turn the check red with no code change. Make it wait on a signal, not a clock. Found by `cleanup-ci` (PR #12) #bug #store (2026-11-16) *(swept 2026-11-22)* *(2026-11-16 → 2026-11-23)*
+- [x] **#129** Take `modernc.org/sqlite` v1.62.0 (held at v1.60.1 with `modernc.org/libc` v1.77.1). `TestUpdateDeadline/shorter_than_the_busy_timeout_waits_the_busy_timeout` fails on every run at `internal/store/write_test.go:601,605` ("operation returned before the 400ms deadline"; "update: begin write: context deadline exceeded, want ErrBusy"): v1.61.0 stops a statement waiting under `busy_timeout` once its context is done and returns the context's error, which reverses the premise of the test's "Measured: SQLite's busy handler does not stop for the driver's interrupt" comment (v1.61.1 does the same for `Tx.Commit`). The bump rewrites that subtest for the new contract, checks what `Update` maps a deadline hit while waiting on a lock to, and takes v1.62.1 (2026-11-13) with the `modernc.org/libc` pin its `go.mod` names. Found by the `cleanup-ci` dependency sweep #bug #infra (2026-11-16) *(swept 2026-11-22)* *(2026-11-16 → 2026-11-23)*
+- [x] **#105** Add `run: allow-serial-runners: true` to `.golangci.yml`: golangci-lint 2.15.0 exits with an error when another run holds its lock, so two worktrees' gates linting at once fail instead of waiting. The rest of the old item landed in PR #13. Finding G8, `docs/research/2026-11-10-whole-repo-review.md` #gate *(swept 2026-11-22)* *(2026-11-10 → 2026-11-23)*
+- [x] **#154** `npm run check --prefix web` fails in a fresh worktree with `File '$app/tsconfig' not found` until `make web-build` generates `.svelte-kit`: have the worktree setup run `svelte-kit sync` or say so in the adapter. Found by `cleanup-web`'s T4 subagent (PR #15) #improvement #gate (2026-11-16) *(swept 2026-11-20)* *(closed by the dubplate reshape, task 2, 2026-11-22)*
+- [x] **#136** Three gate texts outside `cleanup-gate`'s files still describe the old gate: `docs/standing-rules.md:55` and `:105` name `make check` (the gate now splits `make web-build` and `make web`), the adapter's fast-lane paragraph (`.claude/skills/dubplate-pass/SKILL.md:194`) sends a path under `scripts/checks/` to the full form though `check.sh` no longer has that row, and `web/scripts/gates/ai-tells.ts:3` cites cairn's `scripts/checks/` path without saying it is another repo's. Reword each. Found by `cleanup-gate` (PR #13) #improvement #gate (2026-11-16) *(swept 2026-11-20)* *(closed by the dubplate reshape, task 2, 2026-11-22)*
+- [x] **#128** Trim `CLAUDE.md` (13,705 bytes): every session loads the whole file, and the workstation pilots set a size budget for it #improvement #infra #initiative:workstation-refinement (2026-11-11) *(swept 2026-11-20)* *(closed by the dubplate reshape, task 2, 2026-11-22)*
+- [x] **#108** Adapter and process changes: G14, G15, and G19 were `cleanup-ci`'s. G18, the settings
+  allow rules for mandated commands, rides the round's close packet. G16 and G17 stay with `workstation-refinement`
+  (`#initiative:workstation-refinement`). Findings G14 to G19, `docs/research/2026-11-10-whole-repo-review.md`,
+  2026-11-10 #process *(done: G14, G15, and G19 landed in `cleanup-ci`; closed by the reshape sweep, 2026-11-22)*
+- [x] **#157** The `dubplate-pass` `auth-data` path map omits `internal/ops/**`, which holds the `/api/v1` authorization
+  layer (`opshttp`) and the admin seam that writes roster audits, so a pass touching only that tree is not classed
+  `auth-data`. Found by the `cleanup-ops` whole-branch review, 2026-11-16 #arch #process *(swept 2026-11-20)* *(closed by the dubplate reshape, task 2, 2026-11-22)*
+- [x] **#138** `doctor.lookupEnviron` is a one-line delegate to `config.Lookup`: inline it at its callers. Found by `cleanup-store` (PR #14) #arch *(closed by pass structure-keys, PR #19, 2026-11-20)*
+- [x] **#139** `Registry.Superseded` has no production caller, only three tests (`cmd/dubplate-server/intake_test.go:67`, `templatekeys_test.go:95`, `internal/config/registry_test.go:70`): remove it or name the caller that needs it. Found by `cleanup-store` (PR #14) #arch #config *(closed by pass structure-keys, PR #19, 2026-11-20)*
+- [x] **#110** Delete the MusicBrainz limiter, which has no caller and a spacing bug, until a rung meters. Finding E2,
+  `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #arch *(closed by pass engine, 2026-11-17, PR #17)*
+- [x] **#111** tagio: state the 69 fields once, and drop the registry that dispatches over one format. Findings E1 and E5,
+  `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #arch *(closed by pass engine, 2026-11-17, PR #17)*
+- [x] **#112** matcher: straight-line distance functions in place of one component per file, typed tunables, the
+  unexported surface, and strdist's regex cache. Findings E3, E4, E6, and E7,
+  `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #arch *(closed by pass engine, 2026-11-17, PR #17; the
+  typed `Consensus` and option types are filed as new items)*
+- [x] **#113** musicbrainz and unidecode leftovers, with the retried cancelled context and the uncapped response body.
+  Findings E8 and E9, `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #arch *(closed by pass engine,
+  2026-11-17, PR #17)*
+- [x] **#114** Harness trims and the latent pattern-table grading bug; takes #30, #33, and #35 with it. Findings E10 and
+  E11, `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #harness #arch *(closed by pass engine,
+  2026-11-17, PR #17)*
+- [x] **#115** Engine and harness tests that restate or cannot fail, and comments that cite passes and rulings. Findings
+  E12 and E13, `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #test *(closed by pass engine,
+  2026-11-17, PR #17: the citation leg gates)*
+- [x] **#59** Run `make derive` once before the first pass that depends on the matcher or the beets oracle (expected:
+  `pipeline`), and expect no diff. Carried from the alignment pass, 2026-10-11 #harness *(closed by pass engine,
+  2026-11-17, PR #17: `make derive` passes with no diff)*
+- [x] **#19** The add-member hint text uses `opacity-70` on `base-content`
+  (`web/src/routes/members/+page.svelte:323`, and the roster line at `:252`), a contrast the theme gate does not
+  measure. Measure it or use a token with a gated pair. Found by the navidrome-removal close, 2026-10-06
+  #web *(closed by pass cleanup-web, 2026-11-16: the class is gone, the text takes `base-content`)* (commit 3915b94)
+- [x] **#6** Verify the carried SELinux one-time check on the state dir at first deploy. done: `docs/HISTORY.md:8357-8360`
+  records the check as Enforcing with the right labels *(2026-11-16)*
+- [x] **#56** The `id3-tags` reject copy must name a working strip method: duplicate of #83 *(2026-11-16)*
+- [x] **#36** `web/scripts/gates/root-absolute.ts` second `srcset` pattern flags a base64 data URI: duplicate of #57
+  *(2026-11-16)*
+- [x] **#5** provision.sh: `ssh_cidrs_json` exits only its substitution subshell on malformed input: duplicate of #68
+  *(2026-11-16)*
+- [x] **#61** Before the 0.8 release, recheck TypeScript 7: duplicate of #130 *(2026-11-16)*
+- [x] **#122** `AddMember` re-reads the member after the commit, so a failed read answered 500 for a committed add. Finding
+  O6, `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #bug #auth *(2026-11-16, PR #16)*
+- [x] **#119** Store and config tests that cannot fail, and `config`'s process comments. Findings S13 and S14,
+  `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #test *(2026-11-16, PR #14)*
+- [x] **#118** config: one per-kind parser and one exported lookup, `Floor` and `Ceiling` on `Threshold`, and a typed
+  `KeyError`. Takes #78's normalizer copies. Findings S8 to S10, `docs/research/2026-11-10-whole-repo-review.md`,
+  2026-11-10 #config #arch *(2026-11-16, PR #14)*
+- [x] **#117** Store, backup, and settings seams: one pruner, one restore intent, a narrower `Inspect`, two lock entry
+  points, one atomic write, the unused exports, and `%w` in refusals. Findings S2, S4 to S7, S11, and S12,
+  `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #arch *(2026-11-16, PR #14)*
+- [x] **#116** A `--from-file` restore never fsyncs `staging/`, so a power cut can leave a store that refuses every open;
+  give the restore session one seal step. Findings S1 and S3, `docs/research/2026-11-10-whole-repo-review.md`,
+  2026-11-10 #bug #store *(2026-11-16, PR #14)*
+- [x] **#26** The 6d architecture reads' settings accessor held its mutex across a database read (`internal/settings/accessor.go`), and doctor's comment said every refusal `validateMagicLinkSource` returns is keyed while `validateSMTPPort` returned plain errors. The accessor reads the row outside the lock, and every refusal is a `config.KeyError` with the comment gone, so the rest of #26 is closed by #117 and #118. Source: `docs/research/2026-10-07-6d-architecture-reads.md`, "To file". 2026-10-07 #arch *(2026-11-16, PR #14)*
+- [x] **#134** `scripts/check.sh` lines 113-122 still say `CHECK_CITATIONS` flips to fail "at the comment-cleanup task" and `CHECK_EXPORTED_UNUSED` flips once dead surfaces clear. `docs/standing-rules.md` now says the citation leg gates in round `engine` and the exported-unused leg stays a warning. Reword the header to match. Found by `cleanup-ci`'s review (PR #12) #improvement #gate (2026-11-16) *(2026-11-16, PR #13)*
+- [x] **#34** A scoped run that skips the rendered leg launches no browser and could take the light lane, but the lane
+  is chosen before `check.sh` classifies the change, so it queues on the heavy lane. Found by the gate scope pass,
+  2026-10-10 #gate *(2026-11-16, PR #13)*
+- [x] **#67** The gate's process-citation leg misses `R-6c` patterns (staged legs 317/127). Carried from the alignment
+  pass, 2026-10-11 #gate *(2026-11-16, PR #13)*
+- [x] **#69** `scripts/check.sh` still says "boundary gate", a retired term. Found by the alignment pass, PR #2 #gate *(2026-11-16, PR #13)*
+- [x] **#104** Cut the gate's run time: per-leg timing first, then the rendered matrix, gitleaks over ignored trees, the
+  web build on a scoped run, the lane choice (with #34), and Vale under scope. Findings G1 to G6,
+  `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #gate *(2026-11-16, PR #13)*
+- [x] **#97** PR test CI. A workflow runs `bash scripts/check.sh` on every `pull_request`
+  (`.github/workflows/check.yml`) #gate #initiative:dubplate-server *(2026-11-15, PR #12)*
+- [x] **#70** `docs/standing-rules.md` "Gate legs" named old rung ids and said two legs gate at a comment-cleanup task;
+  it now names who holds each duty #gate *(2026-11-15, PR #12)*
+- [x] **#127** The re-plan sitting, for Geoff's rulings before `pipeline` is planned: replace rung 10's beets migrator
+  with a folder-admit verb, run streamer slices 3 and 5 first with a private deploy, and the three scope candidates
+  for after 0.8. Findings P1 to P3, `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #plan: closed
+  2026-11-15: answered by Geoff's rulings of 2026-11-15 (the folder-admit command replaces the migrator, no private
+  deploy, the three candidates sit after 0.8)
+- [x] **#7** Create the Navidrome group accounts (owed; per-contributor intake is the uploader's job, but listeners still
+  need logins) #onboarding: closed 2026-11-10: Navidrome is retired, and members sign in through dubplate
+- [x] **#3** Fix STATUS/runbook wording: musicbox-navidrome was called a "pull" check; KV shows all four checks are push
+  (the box's navidrome-check timer drives it) #infra: closed 2026-11-10: the musicbox checks and Navidrome are retired
+- [x] **#102** Fix the three errcheck findings golangci-lint 2.15.0 raises on a bare `<-exited` receive:
+  `cmd/dubplate-server/backup_test.go:904`, `internal/ops/local/process_test.go:149`, and
+  `internal/ops/opshttp/contract_test.go:949`. They fail `make lint` in `scripts/gate.sh` on a
+  branch that touches no Go file (found 2026-10-17): each receive now logs the killed child's expected exit error instead of dropping it, 2026-10-17 #infra #initiative:approval-packets
+- [x] **#55** The first migration after `0005` carried R-6d4's keep limit and joined the older-store table map: `0006`
+  adds its tables to `olderstore_test.go`'s map and an undo list for the column and index; R-6d4's keep limit stands as
+  6d recorded it, since no measured case asks to change `ServeOptions.Keep`, closed by `intake-1` (T4), 2026-10-12
+  #store #rung:intake
+- [x] **#71** The rung 7 spec's 7c cited HISTORY line 898 for the 5c-iv handoff: repointed to #57, closed by `intake-1`
+  (T13), 2026-10-12 #rung:intake
+- [x] **#12** `member add --help` now marks `--name` and `--username` "(required)": closed by the `admin-api-1` pass
+  (T7), 2026-10-11 #security
+- [x] **#17** The members page maps every add refusal detail, `invalid_address` included, to its field for the invalid
+  state and the focus (`FIELD_FOR_DETAIL`): `admin-api-1` T9, 2026-10-11 #web
+- [x] **#21** `deck-coverage.ts` reads its one Go outcome source and checks only that the parse is non-empty and names
+  `signed_out`, with no exact count: `admin-api-1` T11, 2026-10-11 #web
+- [x] **#23** The roster API is retired and the pages read `/api/v1`'s JSON refusals first, so a 403 no longer shows the
+  cross-site copy: `admin-api-1` T9 and T11, 2026-10-11 #web
+- [x] **#25** The seed rule wraps the parse error, never a nil `Validate`: `admin-api-1` T4, 2026-10-11 #config
+- [x] **#51** The admin write path: the last-admin guard, removal with the epoch bump and demotion on the actor's
+  `UserID`, and `settings reset` for an admin row that refuses `serve`'s start: `admin-api-1` T3 to T8, 2026-10-11
+  #auth
+- [x] **#53** The roster line's blank-username conditionals, the unreachable `duplicate_principal` mapping, and the
+  fixture-roster comments are gone with the roster API: `admin-api-1` T9 and T11, 2026-10-11 #web
+- [x] **#1** Write the Go-rewrite retrospective: closed under lean ruling 8: history is git and PR bodies, 2026-10-11
+  #infra
+- [x] **#11** Resolve the docker compose leg's `command -v docker` skip: retired with the leg
+  itself (`d1e93e9` removed the compose leg from `scripts/check.sh`), 2026-10-05 #infra
+- [x] **#29** The session credential scan treated every string leaf holding `?` as a URL query: it now splits the leaf
+  on `?`, `&` and `;`, reads only `key=value` fields, and refuses nothing for prose (`be9abf5`), 2026-10-10 #harness
+- [x] **#22** `harness capture` overwrote an existing case with no existence check: capture and synth now share one
+  overwrite guard (`e561c32`, slice 2b Task 1), 2026-10-10 #harness
+- [x] **#27** `check.sh --scope-changed` ran the rendered leg for a harness-only change: the conform and rendered scopes
+  are derived apart (`e561c32`, slice 2b Task 1), 2026-10-10 #gate
+- [x] **#131** Take `@types/node` 26.6.6: landed in the structure round's sweep, Geoff's ruling of 2026-11-20, 2026-11-16 #infra *(closed by pass structure-base, 2026-11-20)*
