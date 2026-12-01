@@ -2,6 +2,76 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#202** `CLAUDE.md:34-35` says the `dubplate-build` skill's "Gate" section holds the import-graph tests, and PR
+  #41 (`new-records`) moved that paragraph's rule into record 0056, so the pointer now leads nowhere. Repoint it at
+  the record, or at `.golangci.yml:38-39`, which still enforces the broader rule. Found by `new-records` (PR #41)
+  #improvement #infra *(2026-11-30 → 2026-11-30)*
+  Done: the skill's "Gate" section names record 0056 and `internal/archtest`, so the `CLAUDE.md` pointer resolves
+  (`.claude/skills/dubplate-build/SKILL.md:25-27`, commit `777d861d`).
+- [x] **#178** `member list` reads the roster on `cmd.Context()` with no deadline
+  (`cmd/dubplate-server/member.go:210`) while it holds the store open in write mode, so a stalled read keeps the write
+  handle and the operator's terminal until interrupted; only the open is bounded (`:202`). Bound the read as `add`,
+  `remove` and `demote` are, or say why it is exempt. Found by `structure-doctor`'s readers (PR #25) #improvement
+  #auth *(2026-11-23 → 2026-11-30)*
+  Done: `member list` runs through `withStore`, which bounds the open and the read (`cmd/dubplate-server/member.go:64`,
+  commit `516ad49a`).
+- [x] **#179** `doctor` prints "disabled" for an integration class whose flag fails to parse
+  (`cmd/dubplate-server/doctor.go:123`): `class.Enabled`'s error is dropped, so a malformed value reads as an
+  intentional off. Print the refusal, as the other rows do. Found by `structure-doctor`'s readers (PR #25)
+  #improvement *(2026-11-23 → 2026-11-30)*
+  Done: `integrationStatus` prints "invalid:" with the refusal (`cmd/dubplate-server/doctor.go:219`, commit `a806cf75`).
+- [x] **#180** The setting rows echo the raw environment value of any setting
+  (`cmd/dubplate-server/doctorrows.go:110-112`, `env %q not checked against the store`), including one marked
+  `Sensitive`, which `settingTraits` only labels (`:119`). No registry setting is `Sensitive` today, so nothing leaks
+  yet; the first one that is would print its secret to doctor's output and any log of it. Redact the value for a
+  `Sensitive` setting. Found by `structure-doctor`'s readers (PR #25) #security *(2026-11-23 → 2026-11-30)*
+  Done: a `Sensitive` setting value prints as withheld (`internal/settings/doctor.go:96`, commit `5a406f71`).
+- [x] **#182** The unidecode table checks follow symlinks and read without a size cap: `os.Stat` on the state
+  directory and leaf (`internal/engine/matcher/unidecode/install.go:65`, `:74`) and `os.ReadFile` of the table
+  (`doctor.go:17`, `install.go:90`, `:116`). A leaf that is a symlink passes the owner check against its target, and
+  an oversized file is read whole into memory (the wheel download is capped at `fetch.go:39`, the file is not). Use
+  `Lstat` and a limited read. Found by `structure-doctor`'s readers (PR #25) #security *(2026-11-23 → 2026-11-30)*
+  Done: the table read uses `O_NOFOLLOW` and is capped at `maxTableSize` (`internal/unidecode/install.go:55,91`, commit
+  `7fce4cbe`).
+- [x] **#183** The backup remote row prints rclone's last stderr line as-is (`internal/backup/doctor.go:165`), and the
+  unreachable-remote fallback prints the raw error (`:168`). An rclone error line can carry the remote's URL or an
+  account name, and doctor's output is pasted into reports. Print a fixed phrase with the exit status, or scrub the
+  line. Found by `structure-doctor`'s readers (PR #25) #security *(2026-11-23 → 2026-11-30)*
+  Done: the features probe prints a fixed phrase and the exit code, never stderr (`internal/backup/doctor.go:237`,
+  commit `dd44e31a`).
+- [x] **#184** Two comments are stale after the health-check move: `openOperatorStore`'s doc says "both verbs"
+  (`cmd/dubplate-server/member.go:51-57`) though `add`, `remove`, `demote`, `settings reset` and `list` now open the
+  store through it or `withStore`, and `TestDoctorBoundaryProbe_EndToEnd` says "the shell newServeShell builds"
+  (`cmd/dubplate-server/doctorrows_test.go:362`) though it calls `newServeShellVia` on a fixture tree. Found by
+  `structure-doctor`'s readers (PR #25) #docs *(2026-11-23 → 2026-11-30)*
+  Done: the doc says "every operator verb", and the test builds through `newServeShell`
+  (`cmd/dubplate-server/member.go:38`).
+- [x] **#24** `auth.RunSweep` (`internal/auth/nonce.go:132`) logs a failed sweep's `err.Error()`, which can wrap a
+  setting read's text; give it the `SettingError` fixed-reason treatment 6d gave the gate and handlers. Found by the
+  6d segment C fold, 2026-10-07 #auth *(closed 2026-11-30)*
+  Done: `RunSweep` logs `settingFailureReason` instead of the error text (`internal/auth/nonce.go:84`, commit
+  `607a0b58`).
+- [x] **#32** `fixture`'s `checkPath` misses a file path that is a directory prefix of another (`a/x.flac` and
+  `a/x.flac/y.flac`): `Load` accepts the manifest and `Build` then fails at `MkdirAll`. Refuse it at load. Found by
+  slice 2b's architecture read of `fixture`, 2026-10-10 #harness *(closed 2026-11-30)*
+  Done: `checkPaths` refuses nested declared paths (`internal/harness/subsonic/fixture/manifest.go:167`, commit
+  `0f6a064a`).
+- [x] **#161** The `internal/harness/oracle` scaffold (`album_info.go`, `component.go`, `defect_free.go` beside their
+  `_derive_test.go` files and three `derive_*.py` shims) was left alone by `engine`. Read the review's finding on it
+  before cutting. Found by `engine` (PR #17), 2026-11-17 #harness #arch *(closed 2026-11-30)*
+  Done: the oracle scaffold was folded and the drivers share one session (commit `ec1cc288`).
+- [x] **#162** `corpus/README.md:42-46` and `:2013` still describe `Case.Extra`, which `engine` removed. Rewrite both
+  paragraphs. Found by `engine` (PR #17), 2026-11-17 #harness #docs *(closed 2026-11-30)*
+  Done: both `Case.Extra` paragraphs were rewritten (`corpus/README.md:2018`, commit `c2bfccdb`).
+- [x] **#16** A username may equal another member's address. The roster refuses a username another row holds
+  (`internal/auth/roster.go:465-471`, `ErrDuplicateUsername`), and `usernamePattern` (`:38`) admits `@`, but nothing
+  refuses a username equal to another member's address, so an audit row can read as that address. Refuse the collision
+  on write and at load, with the `duplicate_principal` code (#48). #security #milestone:playback *(closed 2026-11-30)*
+  Done: duplicate of #48.
+- [x] **#174** A full backlog sweep is still due: 96 open items carry no sweep stamp. The 2026-11-22 sweep covered the
+  20 items that bear on development friction. Run `standards:backlog-sweep` over the rest, oldest first, 40 per run,
+  and apply its verdicts. Found by the reshape's scoped sweep #improvement #process *(2026-11-22 → 2026-11-30)*
+  Done: this sweep: each of the 123 open items received a verdict, landed 2026-11-30.
 - [x] **#195** `configHolders` in `internal/archtest/confighomes_test.go:18` is a hand-kept list of eight packages, so
   a package that declares settings and is missing from it (`internal/ops/admin` today) is never read against record
   0010. Build the list from the tree: every package under `internal/` whose `config.go` imports
