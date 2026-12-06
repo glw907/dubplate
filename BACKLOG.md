@@ -759,6 +759,10 @@ Items that wait for work on a named path.
 
 Swept first. Each sweep places these items or drops them.
 
+- [ ] **#203** Make dubplate's non-secret server settings literals in the env template `#improvement` `#infra` *(2026-12-06)*
+  Geoff's shell stopped loading `~/.local/secrets` (workstation PR #324, task `launch-env` of the 2026-12-06 secrets-env spec), so a value comes only from a caller that sources the file. `env/dubplate-server.env.template` takes each bare `NAME=` row from the workstation store, among them non-secret rows such as `DUBPLATE_SMTP_HOST`, `DUBPLATE_SMTP_PORT`, `DUBPLATE_R2_BUCKET`, and `DUBPLATE_ADMIN_EMAIL`. Left alone, those values stay in the secrets store, and `deploy.sh` aborts naming each one the store ever drops. Fix: write them into the template as literals.
+  Placement: unplaced.
+
 
 ## Won't do
 
