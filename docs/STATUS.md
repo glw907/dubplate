@@ -22,17 +22,16 @@ orpheus, the household's shared server, whose host contract household-it's `role
 comes from this workstation."), and the pavilion Navidrome, a stopgap, retires once dubplate launches.
 
 ## Next action
-1. The plan-ready spec (`docs/specs/2026-12-07-plan-ready.md`, approved 2026-12-07) runs as a chain of two Ask
-   tasks: `orpheus-facts`, then `plan-ready`. Geoff's session arms
-   `/loop 15m Run one chain tick for docs/specs/2026-12-07-plan-ready.md, by building-from-specs "Chains".`
-   Until `orpheus-facts` merges, `CLAUDE.md` and the build skill still name the retired server as production.
-2. After `plan-ready` merges, the `intake` spec opens with #92's three rulings and the readiness file
-   `docs/research/2026-12-07-intake-readiness.md`.
+1. The plan-ready spec (`docs/specs/2026-12-07-plan-ready.md`) is built: PRs #44 and #45 merged on 2026-12-07 and
+   2026-12-08. Every milestone opens with an entry naming what it builds from, what amends it, what it needs, and what
+   it waits on. `launch` targets orpheus.
+2. `intake` is next and waits on nothing. Its spec starts from `docs/research/2026-12-07-intake-readiness.md`, which
+   finds the design's match probe resting on a deleted rate limiter (#159), and from #92, which Geoff ruled on
+   2026-12-08.
 
 ## Open decisions
 - The repo is public on GitHub and stays so (Geoff, 2026-11-10). Open under it: BACKLOG #96's question of whether
   the Unidecode-derived table in git history needs a lawyer's reading or a history rewrite.
-- `intake-2`'s first task is the three rulings of #92.
 - R-6d21 overrides the settings-home rule that the server never reads its environment. Geoff may reopen it;
   nothing waits on it.
 - The 0.8 and 0.9 launches are FLAC-only. Whether the group needs a non-FLAC format sooner is still open.

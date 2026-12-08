@@ -2,6 +2,18 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#210** Geoff: does streamer slice 8's TLS listener still ship in 0.8 now that Caddy fronts dubplate on
+  orpheus? #98 records the move: "Five setup pieces moved into 0.8 (2026-09-24; re-keyed from "2.0", Geoff,
+  2026-09-25): the TLS listener, the Navidrome import (moved after 0.8, Geoff 2026-11-20), arm64 builds, `dubplate
+  init`, and `dubplate upgrade`". The streamer spec gives the unit `CAP_NET_BIND_SERVICE` in TLS mode only
+  (`docs/specs/2026-09-07-streamer-2-0-design.md:934`), and household-it's Caddy site proxies `127.0.0.1:8080` on
+  orpheus. Left open, slice 8 builds a listener the group's host never uses, or drops one a stranger's install needs.
+  `queue`'s entry waits on this. Source: the plan-ready spec (`docs/specs/2026-12-07-plan-ready.md`) #question
+  #streamer #milestone:queue (2026-12-07)
+  *(closed 2026-12-08)*
+  Done: Geoff ruled on 2026-12-08 ("I accept all four") that the TLS listener leaves 0.8: the group runs behind
+  Caddy on orpheus, so its first user is a stranger's install, and it moves to #98 (packaging) with its
+  `CAP_NET_BIND_SERVICE` and certificate leaf. `init` and `upgrade` stay in slice 8 until `queue`'s spec weighs them.
 - [x] **#10** provision.sh refuses to run (even `--check`) when `FIREWALL_SSH_CIDRS` is unset, but the SSH allowlist
   was DECLINED 2026-08-31 (no stable workstation IP), so a fresh provision is impossible without setting a variable
   whose policy answer is "unrestricted". Reconcile with a stated decision; do not drive-by edit the guard #onboarding

@@ -85,7 +85,7 @@ now milestone `engine`.
 Builds from: `docs/specs/2026-10-10-rung-7-intake-design.md` (frozen); `docs/research/passb-copy-final.md` (living).
 Amended by: #57, #83, #84, #85, and #159, and the readiness read `docs/research/2026-12-07-intake-readiness.md`, which
 finds the design's match probe resting on a deleted rate limiter (its S6). Needs: nothing, since `intake-1` landed.
-Waits on: #92's three rulings, which open the spec.
+Waits on: nothing; Geoff ruled #92 on 2026-12-08.
 
 - [ ] **#216** The matcher checks one contract three ways. `Tunables.Validate` resolves `Required` and compiles the
   preferred patterns (`internal/engine/matcher/tunables.go:286-297`), `Candidates.Add` resolves `Required` again and
@@ -210,14 +210,16 @@ Waits on: #92's three rulings, which open the spec.
 - [ ] **#88** `sweepNonces` (`cmd/dubplate-server/servewire.go:324`), started at `servewire.go:173`, is never joined
   at teardown. The boundary-probe hang is #144. #milestone:intake #test *(swept 2026-11-30)*
   Placement: milestone intake.
-- [ ] **#92** `intake-2`'s first task, three rulings Geoff left open in PR #6's triage (items 5 to 7, disposition
-  "now"): keep or drop the minimum-block-size rule in `internal/intake/gate/decode.go:103` (it buys no security, since
-  an attacker declares a minimum of 0 or 1, and it can refuse a rare stream-copied file), then add the two missing
-  tests, a clean file whose short final frame is below STREAMINFO's minimum and a long silent track under the PCM
-  budget; whether `DUBPLATE_INTAKE_MAX_ALBUM_BYTES`, `..._MAX_PICTURE_BYTES`, `..._MAX_TAG_BYTES`, and
-  `..._CHECK_WORKERS` become Sensitive (a mark joins only by a ruling); and whether the sign-in endpoint's
-  `DUBPLATE_UNKNOWN_ADDRESS_ANSWER` default moves from `kind` to `generic`, since `kind` tells an outsider which
-  addresses are members. Found by the `intake-1` pass, 2026-10-12 #milestone:intake #security *(swept 2026-11-30)*
+- [ ] **#92** `intake-2`'s first task, the three rulings from PR #6's triage (items 5 to 7), which Geoff ruled on
+  2026-12-08 ("I accept all four"). Drop the minimum-block-size rule in `internal/intake/gate/decode.go:103`: it buys
+  no security, since an attacker declares a minimum of 0 or 1, and it can refuse a stream-copied file with a short
+  frame mid-stream. Then add the two missing tests, a clean file whose short final frame is below STREAMINFO's minimum
+  and a long silent track under the PCM budget. `DUBPLATE_INTAKE_MAX_ALBUM_BYTES`, `..._MAX_PICTURE_BYTES`,
+  `..._MAX_TAG_BYTES`, and `..._CHECK_WORKERS` stay `NotSensitive`: each has a ceiling in code, and none is a secret.
+  `DUBPLATE_UNKNOWN_ADDRESS_ANSWER`'s default moves from `kind` to `generic`, so an outsider can't learn which
+  addresses are members (OWASP's Authentication Cheat Sheet); the `generic` reply says a link is on its way if the
+  address belongs to a member. Found by the `intake-1` pass, 2026-10-12 #milestone:intake #security *(swept
+  2026-11-30)*
   Placement: milestone intake.
 - [ ] **#159** The MusicBrainz client has no request pacing: `engine` deleted the limiter, and the public service
   wants about one request a second; `internal/engine/musicbrainz/retry.go` holds only the retry policy. `intake`'s
@@ -337,21 +339,11 @@ and #44. Needs: `catalog`. Waits on: no open ruling; #199 carries Geoff's transc
 
 Builds from: `docs/specs/2026-09-07-streamer-2-0-design.md` slices 7 and 8, `:921-944` (frozen, its forward hooks
 living); `docs/specs/2026-09-02-greenfield-server-build.md` rungs 11 and 13, `:933-938` and `:976-982` (frozen).
-Amended by: #188 and #50, and Geoff's 2026-11-20 ruling, recorded in #98, which moved slice 8's Navidrome import after
-0.8. Needs: `catalog`, and it lands before streamer slice 7, which reads the decision queue. Waits on: #210, whether
-slice 8's TLS listener and `CAP_NET_BIND_SERVICE` still ship in 0.8 with Caddy in front on orpheus.
+Amended by: #188 and #50, and Geoff's rulings recorded in #98: 2026-11-20 moved slice 8's Navidrome import after
+0.8, and 2026-12-08 moved its TLS listener after 0.8 (archived #210). Needs: `catalog`, and it lands before streamer slice 7, which reads the decision queue. Waits on: nothing.
 
-- [ ] **#210** Geoff: does streamer slice 8's TLS listener still ship in 0.8 now that Caddy fronts dubplate on
-  orpheus? #98 records the move: "Five setup pieces moved into 0.8 (2026-09-24; re-keyed from "2.0", Geoff,
-  2026-09-25): the TLS listener, the Navidrome import (moved after 0.8, Geoff 2026-11-20), arm64 builds, `dubplate
-  init`, and `dubplate upgrade`". The streamer spec gives the unit `CAP_NET_BIND_SERVICE` in TLS mode only
-  (`docs/specs/2026-09-07-streamer-2-0-design.md:934`), and household-it's Caddy site proxies `127.0.0.1:8080` on
-  orpheus. Left open, slice 8 builds a listener the group's host never uses, or drops one a stranger's install needs.
-  `queue`'s entry waits on this. Source: the plan-ready spec (`docs/specs/2026-12-07-plan-ready.md`) #question
-  #streamer #milestone:queue (2026-12-07)
-  Placement: milestone queue.
-- [ ] **#50** Streamer slice 8 takes group 2 in trailers, `CAP_NET_BIND_SERVICE`, and command naming. Carried from the
-  alignment pass, 2026-10-11 #streamer #milestone:queue *(swept 2026-11-30)*
+- [ ] **#50** Streamer slice 8 takes group 2 in trailers and command naming. `CAP_NET_BIND_SERVICE` left with the TLS listener
+  (#98, Geoff, 2026-12-08). Carried from the alignment pass, 2026-10-11 #streamer #milestone:queue *(swept 2026-11-30)*
   Placement: milestone queue.
 - [ ] **#188** Let the uploader or an admin settle a held album by pasting its MusicBrainz release link or id. The
   matcher then scores only that release, and the album admits against it when the match holds. On 2026-11-26 beets'
@@ -862,7 +854,8 @@ Items that wait for work on a named path.
   in agent memory (distribution model: binary-as-installer vs clone floor; cloud-init generation; existing-box
   bootstrap; pre-setup-VPS option map). It packages the shape that ships: `cmd/` now holds only the server and the
   harness (`9d0dc5f9`), so the organizer ordering and the two-binary shape no longer apply. Five setup pieces moved
-  into 0.8 (2026-09-24; re-keyed from "2.0", Geoff, 2026-09-25): the TLS listener, the Navidrome import (moved after
+  into 0.8 (2026-09-24; re-keyed from "2.0", Geoff, 2026-09-25): the TLS listener (moved after 0.8 with its
+  `CAP_NET_BIND_SERVICE` and certificate leaf, Geoff 2026-12-08; packaging builds it), the Navidrome import (moved after
   0.8, Geoff 2026-11-20), arm64 builds, `dubplate init`, and `dubplate upgrade`; packaging builds on them rather than
   owning them. The `oss-pair` write-up below doubles as its demand test. Carried option (Geoff, 2026-09-03): evaluate
   a Wails desktop app as a third head on the shared engine: the existing Svelte UI in each OS's own webview (native
