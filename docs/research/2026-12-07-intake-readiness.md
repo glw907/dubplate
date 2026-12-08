@@ -75,12 +75,12 @@ The package takes an upload from tus receipt to a committed verdict. The reader 
 `cmd/dubplate-server`, none on the deadcode exclusion list, and comment density at 0.234 against `database/sql`'s
 0.424. Its best passages are the one-slot wake channel over the store as the work queue (`submission.go:101-103`,
 `:126-131`), tusd's `MaxSize` set to the setting's ceiling, not its live value (`tus.go:78-83`), and the ordered
-refusals in `ServeHTTP` (`tuswrap.go:209-229`).
+refusals in `ServeHTTP` (`tuswrap.go:71-108`).
 
 | Finding | Where | Item |
 | --- | --- | --- |
 | Test-only seams: `freeBytes` and `sync` fields that production always fills with one function, and an exported `Config.Now` | `submission.go:96-110`, `intake.go:35` | #211 |
-| Staging paths are built by hand, and the layout helpers live in `worker.go` | `worker.go:137-154`, `:281`, `startup.go:102`, `:169`, `cleanup.go:72`, `:163`, `:184`, `:206`, `receipt.go:37`, `:90` | #212 |
+| Staging paths are built by hand, and the layout helpers live in `worker.go` | `worker.go:137-148`, `:281`, `startup.go:102`, `:169`, `cleanup.go:72`, `:163`, `:184`, `:206`, `receipt.go:37`, `:90` | #212 |
 | `Register` repeats the fifteen settings as a second list, its doc counts them, the read closures repeat, and one comment cites a planning document | `config.go:47-295`, `:118`, `:359-408` | #213 |
 | `tus.go` and `tuswrap.go` split one type by build order, not by concern | `tus.go`, `tuswrap.go` | #214 |
 | `contains` and `within` are one predicate written twice | `config.go:447`, `collection.go:101` | #215 |

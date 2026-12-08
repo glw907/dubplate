@@ -548,7 +548,7 @@ Items that wait for work on a named path.
 - [ ] **#212** `internal/intake` builds staging paths by hand: a member's name joined onto its submission's
   directory at `startup.go:102`, `cleanup.go:206`, and `worker.go:281`, the submission directory at `cleanup.go:72`
   and `:184`, and the `.info` suffix at `receipt.go:37`, `startup.go:169`, and `cleanup.go:163`. The layout helpers
-  live in `worker.go:137-154` and `syncPath` in `receipt.go:90`. Move them into a `staging.go` with one helper per name
+  live in `worker.go:137-148` and `syncPath` in `receipt.go:90`. Move them into a `staging.go` with one helper per name
   (`submissionDir`, `extractDir`, `memberName`, `uploadName`, `infoName`) and call it everywhere. Left alone, a layout
   change misses a copy and cleanup deletes the wrong path. Found by `plan-ready`'s architecture read #improvement
   #arch (2026-12-07)
