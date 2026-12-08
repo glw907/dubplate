@@ -2,6 +2,17 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#10** provision.sh refuses to run (even `--check`) when `FIREWALL_SSH_CIDRS` is unset, but the SSH allowlist
+  was DECLINED 2026-08-31 (no stable workstation IP), so a fresh provision is impossible without setting a variable
+  whose policy answer is "unrestricted". Reconcile with a stated decision; do not drive-by edit the guard #onboarding
+  *(closed 2026-12-07)*
+  Done: duplicate of #205, which deletes `scripts/provision.sh`.
+- [x] **#68** provision.sh: compute the allowed CIDRs once at top level so errexit applies. Today an all-blank
+  `FIREWALL_SSH_CIDRS` falls through to jq's failure (`ssh_cidrs_json`, `scripts/provision.sh:130`), and `hcloud
+  firewall create` may get an empty rules file. A behavior change. Found by the alignment pass, PR #2 #onboarding
+  *(closed 2026-12-07)*
+  Done: duplicate of #205, which deletes `scripts/provision.sh`.
+
 - [x] **#202** `CLAUDE.md:34-35` says the `dubplate-build` skill's "Gate" section holds the import-graph tests, and PR
   #41 (`new-records`) moved that paragraph's rule into record 0056, so the pointer now leads nowhere. Repoint it at
   the record, or at `.golangci.yml:38-39`, which still enforces the broader rule. Found by `new-records` (PR #41)

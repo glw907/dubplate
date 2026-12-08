@@ -1,7 +1,8 @@
 # dubplate
 
-This repo holds the `dubplate-server` Go binary, its VPS provisioning (cloud-init and systemd), and
-the web app; the pings Worker lives in `~/Projects/pings`.
+This repo holds the `dubplate-server` Go binary, its systemd units and deploy script, and the web app;
+the pings Worker lives in `~/Projects/pings`. The binary's 0.8 host is orpheus, which household-it
+lays down and manages (`~/Projects/household-it`, role `dubplate-host`).
 
 ## Decisions
 
@@ -50,15 +51,16 @@ matching path.
   cannot fail when the code regresses, because both sides drift together.
 - **Shell** (`scripts/`): ops tooling only (`deploy.sh`, `provision.sh`, `check.sh`,
   `gate.sh`, `check-state-dir.sh`, `check-records.sh`, `vale-comments.sh`), shellcheck clean,
-  no behavior tests of its own. The box-side import/backup shell layer is fully retired
+  no behavior tests of its own. The host-side import/backup shell layer is fully retired
   (Go rewrite, 2026-08-31); never add subcommand logic here.
 - **systemd / cloud-init**: invoke the `vps-conventions` skill BEFORE
   touching `systemd/`, `cloud-init/`, or deploy/provision scripts. Units
   are code, hardened (`NoNewPrivileges`,
   `PrivateTmp`, `ProtectSystem` with explicit `ReadWritePaths`), verified by
   the gate. A `ReadWritePaths` entry must exist on the host before the unit
-  starts (deploy.sh pre-creates). cloud-init runs at first boot only;
-  converging a live box is deploy.sh's job.
+  starts (deploy.sh pre-creates). household-it's `dubplate-host` role lays
+  down orpheus's user, directories, and Caddy site; converging dubplate's
+  part of the host is deploy.sh's job.
 - **Cloudflare**: API-first with `$CLOUDFLARE_API_TOKEN` (script must
   `source ~/.local/secrets`). The tunnel and its DNS are deleted (Geoff,
   2026-10-05). See `.claude/instructions/api-access.md`.
@@ -75,11 +77,12 @@ matching path.
 ## Safety rails
 
 - Before a session enters a worktree, it runs `claude-worktree-busy <path>`.
-- The box (`5.78.148.42`) is production: no writes without a quiet-box check; read-only ssh only during reviews.
+- orpheus is shared household production, managed by household-it: dubplate writes there only through
+  `scripts/deploy.sh`, after a quiet-box check, and reviews use read-only ssh as `geoff`.
 - Never commit secrets, `.env` values, or `~/.local/secrets` content.
   The gate's gitleaks leg scans for them, but it misses a value that
   looks ordinary; review a diff by eye before staging anything that might
   carry one.
 - Deploys go through `scripts/deploy.sh` (idempotent; it checks by
-  default, and `--apply` writes, only from a clean committed tree). Never edit the box by hand and call it done: the repo
+  default, and `--apply` writes, only from a clean committed tree). Never edit orpheus by hand and call it done: the repo
   is the source of truth.
