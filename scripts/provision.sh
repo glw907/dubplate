@@ -112,7 +112,7 @@ resolve_image() {
 }
 
 firewall_exists() {
-  hcloud firewall list -o columns=name | grep -qx "$FIREWALL_NAME"
+  grep -qx "$FIREWALL_NAME" < <(hcloud firewall list -o columns=name)
 }
 
 # Renders FIREWALL_SSH_CIDRS (comma-separated, whitespace around entries
@@ -177,15 +177,15 @@ firewall_rule_present() {
 }
 
 volume_exists() {
-  hcloud volume list -o columns=name | grep -qx "$VOLUME_NAME"
+  grep -qx "$VOLUME_NAME" < <(hcloud volume list -o columns=name)
 }
 
 server_exists() {
-  hcloud server list -o columns=name | grep -qx "$SERVER_NAME"
+  grep -qx "$SERVER_NAME" < <(hcloud server list -o columns=name)
 }
 
 ssh_key_exists() {
-  hcloud ssh-key list -o columns=name | grep -qx "$SSH_KEY_NAME"
+  grep -qx "$SSH_KEY_NAME" < <(hcloud ssh-key list -o columns=name)
 }
 
 image="$(resolve_image)"
