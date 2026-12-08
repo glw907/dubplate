@@ -82,6 +82,22 @@ now milestone `engine`.
 
 ### intake
 
+Builds from: `docs/specs/2026-10-10-rung-7-intake-design.md` (frozen); `docs/research/passb-copy-final.md` (living).
+Amended by: #57, #83, #84, #85, and #159, and the readiness read `docs/research/2026-12-07-intake-readiness.md`, which
+finds the design's match probe resting on a deleted rate limiter (its S6). Needs: nothing, since `intake-1` landed.
+Waits on: #92's three rulings, which open the spec.
+
+- [ ] **#216** The matcher checks one contract three ways. `Tunables.Validate` resolves `Required` and compiles the
+  preferred patterns (`internal/engine/matcher/tunables.go:286-297`), `Candidates.Add` resolves `Required` again and
+  returns an error (`candidate.go:97-105`), and `distanceForAlbum` recompiles both pattern sets for every candidate
+  (`album.go:33-41`), while `ActionFor` assumes validation passed. The twenty penalty keys are bare strings repeated
+  across `DefaultTunables`, every component, and `MaxRec`, and `Validate` (`tunables.go:275`) never checks that
+  `DistanceWeights` covers them, so a missing or misspelled weight panics mid-score (`distance.go:365`) instead of
+  being refused where an operator sees it. Validate and compile once in `NewCandidates(tun) (*Candidates, error)`,
+  drop `Add`'s error, and check the weights against one key table. `intake-2`'s match probe is the first production
+  caller. Found by `plan-ready`'s architecture read of `internal/engine/matcher` #bug #pipeline #milestone:intake
+  (2026-12-07)
+  Placement: milestone intake.
 - [ ] **#130** Take TypeScript 7.0.2 (held at 6.0.3). Geoff ruled it into the structure round's sweep, 2026-11-20, but
   both peer ranges exclude 7 that day: `svelte-check` 4.7.8 declares `typescript: ^5.0.0 || ^6.0.0`, and
   `@sveltejs/kit` 3.4.0 declares the optional peer `typescript: ^6.0.0`. Unblock: a `svelte-check` and a
@@ -94,7 +110,7 @@ now milestone `engine`.
   (2026-11-16) *(swept 2026-11-30)*
   Placement: milestone intake.
 - [ ] **#192** A FLAC chain of more than 1024 metadata blocks is refused as `tags_too_large`, whose wording says a tag
-  block is too large. `tagio` returns `ErrTagsTooLarge` for the block count (`internal/engine/tagio/container.go:147`)
+  block is too large. `tagio` returns `ErrTagsTooLarge` for the block count (`internal/engine/tagio/container.go:150-151`)
   and for one oversized tag block alike, and the gate maps both to `tags_too_large`
   (`internal/intake/gate/file.go:189`). Ruled by Geoff on 2026-11-29 ("go with your recommendations"): refuse a chain
   over the block bound as `corrupt`, with no new reject code, since a real album never carries that many blocks. Split
@@ -112,8 +128,8 @@ now milestone `engine`.
   Placement: milestone intake.
 - [ ] **#189** A separate-tracks ZIP and a loose upload treat the same MP3 differently. `walkZIP`
   (`internal/intake/gate/zip.go:132`) drops a member outside the allowlist as an extra with an `extras_dropped`
-  warning, so an MP3 in a ZIP passes with a warning. A loose MP3 is refused with `bad_extension`
-  (`internal/intake/gate/manifest.go:72`). A ZIP holding only MP3s is refused as `no_audio`, though it holds music.
+  warning, so an MP3 in a ZIP passes with a warning. A loose MP3 is refused with `bad_extension` by `pathFault`
+  (`internal/intake/gate/manifest.go:127-129`). A ZIP holding only MP3s is refused as `no_audio`, though it holds music.
   Ruled by Geoff on 2026-11-28 (his "go with your recommendations"): a recognised music file in a format the allowlist
   doesn't admit is a `bad_extension` refusal in a ZIP too, and `no_audio` means an archive with no music file of any
   known extension. The gate's accept path is an `auth-data` path, so the work gets a failing-first test and a mutation
@@ -147,7 +163,7 @@ now milestone `engine`.
   `web-auth-security-reviewer` read, and the error page's onward link (a11y S9); a Continue link on the signed-in
   interstitial and the header wordmark's target (N1); the masked "Sign in as a***@" line (security L4); and the phone
   gutter `clamp()` with the interstitials' identity lockup. The favicon lists and the scheme-change toggle merge into
-  the architecture read's findings at the `webapp` icons table and `SiteHeader.svelte:46`. Carried from the alignment
+  the architecture read's findings at the `webapp` icons table and the theme toggle (`SiteHeader.svelte:34`, `:67-69`). Carried from the alignment
   pass, 2026-10-11 #web #milestone:intake *(swept 2026-11-30)*
   Placement: milestone intake.
 - [ ] **#58** The uploader takes the theme and component-layer pass's S13 and a11y S7: picked images live at stable
@@ -171,9 +187,9 @@ now milestone `engine`.
   clauses through `matching` and `route_unlisted`; AC 26's `route_unlisted` column and its `pushed-back` and
   `match-unavailable` rows; AC 27's `matching` half; the `matching` stall rule and the startup re-queue of `matching`
   (a passing album waits in `matching` with no exit until the probe lands, so `intake-1` must not deploy before
-  `intake-2`); `RequireMember`, the page gate, which is not yet written and lands with the uploader page; the album's
-  route at create, and the separate tracks' entered artist and title (`entered_artist`, `entered_title` are NULL),
-  which land with the form. Found by the `intake-1` pass, 2026-10-12 #milestone:intake *(swept 2026-11-30)*
+  `intake-2`); `RequireMember`, the page gate, which is not yet written and lands with the uploader page; and the
+  separate tracks' entered artist and title (`entered_artist`, `entered_title` are NULL), which land with the form.
+  The album's route at create has landed (`internal/intake/submission.go:173-176`). Found by the `intake-1` pass, 2026-10-12 #milestone:intake *(swept 2026-11-30)*
   Placement: milestone intake.
 - [ ] **#85** `intake-3` carries the visual identity spec's records the intake spec moved: the catalog line's format
   (VI:243-244), and the list view, filtering, album page, and phone layouts in "Open for rung 7" (VI:370-391), which
@@ -181,10 +197,11 @@ now milestone `engine`.
   Placement: milestone intake.
 - [ ] **#87** `intake-2` hardening from `intake-1`'s PR #6 triage (items 1 to 4 and 12): a directory-bytes cap for the
   ZIP walk (`zip.NewReader` allocates each header's name, extra, and comment, up to 192 KB each, after the count
-  passes); tusd's own 500 on a filestore fault carries the staging path to the member, which needs a wrapped
-  `ResponseWriter` or a datastore wrapper; a backstop that moves a submission to `check-unfinished` after N
-  consecutive verdict-commit failures (the one reachable cause, a member named like its archive, is closed); a
-  decode-level `recover` that returns `corrupt`, since no panic is known in mewkiz/flac v1.0.14; and `store_url`'s
+  passes); tusd's own 500 on a filestore fault carries the staging path to the member, which needs a
+  datastore wrapper, since the wrapper deliberately wraps no `ResponseWriter` (`internal/intake/tuswrap.go:68-70`); a
+  backstop that moves a submission to `check-unfinished` after N consecutive verdict-commit failures (the one reachable
+  cause, a member named like its archive, is closed); whether a decoder panic should end in `corrupt`, where
+  `judgeContained` (`internal/intake/worker.go:116-124`) now ends it in `check-unfinished`; and `store_url`'s
   case-insensitive `LIKE`, an unbounded `source_note`, manifest work under the store write lock before the `MaxFiles`
   check, create and cancel without a rate limit (the session cap counts only `uploading`), concurrent creates of one
   file truncating the member's own upload, and an authorize-versus-tusd-lock race that lets one PATCH write after a
@@ -203,8 +220,10 @@ now milestone `engine`.
   addresses are members. Found by the `intake-1` pass, 2026-10-12 #milestone:intake #security *(swept 2026-11-30)*
   Placement: milestone intake.
 - [ ] **#159** The MusicBrainz client has no request pacing: `engine` deleted the limiter, and the public service
-  wants about one request a second (`internal/engine/musicbrainz/retry.go:28`). `intake`'s match probe is the first
-  pass to call it, so decide the pacing there. Two more parts wait on that pass's config work: production wiring of
+  wants about one request a second; `internal/engine/musicbrainz/retry.go` holds only the retry policy. `intake`'s
+  match probe is the first pass to call it, so decide the pacing there. The intake design's probe
+  (`docs/specs/2026-10-10-rung-7-intake-design.md:714-718`, acceptance criterion `:1197`) still names
+  `musicbrainz.ClassUserPresent` and `limiter.go`, both gone, so the pacing decision replaces that part of it. Two more parts wait on that pass's config work: production wiring of
   `Tunables.Transliterate` (`internal/engine/matcher/tunables.go:166`), and the `Tunables` split, since `musicbrainz`
   shares three of its fields with the matcher (accepted by Geoff, 2026-11-29). Found by `engine` (PR #17), 2026-11-17
   #arch #milestone:intake *(swept 2026-11-30)*
@@ -215,6 +234,13 @@ now milestone `engine`.
   Placement: milestone intake.
 
 ### catalog
+
+Builds from: `docs/specs/2026-09-02-greenfield-server-build.md` rungs 9 and 10, `:887-932` (frozen);
+`docs/specs/2026-10-10-rung-14a-admin-api-design.md` "Deferred to 14b", `:627` (frozen); the streamer spec's forward
+hooks 2, 3, 11, and 13, `docs/specs/2026-09-07-streamer-2-0-design.md` (hooks living), which
+`docs/specs/2026-10-05-rungs-12-16-replan-design.md` assigns to rung 9 at `:110-111` (frozen). Amended by: #86, #91,
+and #74; and #207, since the folder-admit command's first input is pavilion's `~/Music`, so rung 10's no-move diff
+reads that library, not the retired host's. Needs: `intake`'s accepted state. Waits on: none.
 
 - [ ] **#52** `serve`'s job runner, its instance lease, and job recovery go to the first pass whose page starts a job
   over HTTP (`admin-api` spec `:638`). `admin-api-1` is not that pass: its mount answers the three job operations
@@ -249,6 +275,11 @@ now milestone `engine`.
   Placement: milestone catalog.
 
 ### playback
+
+Builds from: `docs/specs/2026-09-07-streamer-2-0-design.md` slices 3 to 6, `:903-920` (frozen, its forward hooks
+living); `docs/roster-walk.md` (living). Amended by: #199, the transcoding spec that replaces the live-encode design,
+and #44. Needs: `catalog`. Waits on: no open ruling; #199 carries Geoff's transcoding rulings of 2026-11-29 and
+2026-11-30.
 
 - [ ] **#199** Write the transcoding spec that amends the streamer spec's "Streaming and transcoding"
   (`docs/specs/2026-09-07-streamer-2-0-design.md:511`) from `docs/research/2026-11-29-ios-streaming.md`. Every lossy
@@ -304,6 +335,21 @@ now milestone `engine`.
 
 ### queue
 
+Builds from: `docs/specs/2026-09-07-streamer-2-0-design.md` slices 7 and 8, `:921-944` (frozen, its forward hooks
+living); `docs/specs/2026-09-02-greenfield-server-build.md` rungs 11 and 13, `:933-938` and `:976-982` (frozen).
+Amended by: #188 and #50, and Geoff's 2026-11-20 ruling, recorded in #98, which moved slice 8's Navidrome import after
+0.8. Needs: `catalog`, and it lands before streamer slice 7, which reads the decision queue. Waits on: #210, whether
+slice 8's TLS listener and `CAP_NET_BIND_SERVICE` still ship in 0.8 with Caddy in front on orpheus.
+
+- [ ] **#210** Geoff: does streamer slice 8's TLS listener still ship in 0.8 now that Caddy fronts dubplate on
+  orpheus? #98 records the move: "Five setup pieces moved into 0.8 (2026-09-24; re-keyed from "2.0", Geoff,
+  2026-09-25): the TLS listener, the Navidrome import (moved after 0.8, Geoff 2026-11-20), arm64 builds, `dubplate
+  init`, and `dubplate upgrade`". The streamer spec gives the unit `CAP_NET_BIND_SERVICE` in TLS mode only
+  (`docs/specs/2026-09-07-streamer-2-0-design.md:934`), and household-it's Caddy site proxies `127.0.0.1:8080` on
+  orpheus. Left open, slice 8 builds a listener the group's host never uses, or drops one a stranger's install needs.
+  `queue`'s entry waits on this. Source: the plan-ready spec (`docs/specs/2026-12-07-plan-ready.md`) #question
+  #streamer #milestone:queue (2026-12-07)
+  Placement: milestone queue.
 - [ ] **#50** Streamer slice 8 takes group 2 in trailers, `CAP_NET_BIND_SERVICE`, and command naming. Carried from the
   alignment pass, 2026-10-11 #streamer #milestone:queue *(swept 2026-11-30)*
   Placement: milestone queue.
@@ -320,8 +366,18 @@ now milestone `engine`.
 
 ### library
 
+Builds from: `docs/specs/2026-09-24-visual-identity-design.md` "Open for rung 7", `:370` (living);
+`docs/specs/2026-09-12-web-surface-standard.md` (living); `docs/archive/plans/2026-10-11-dubplate-alignment.md`,
+`:83` (frozen). Amended by: #60, whose filter and facets land here (Geoff, 2026-11-20), and #85, whose VI:370-391 half
+moves to "the web pass after rung 9". Needs: `catalog`. Waits on: none.
 
 ### launch
+
+Builds from: `docs/specs/2026-10-05-rungs-12-16-replan-design.md` rungs 15 to 17, `:150-179` (frozen);
+`docs/specs/2026-09-02-greenfield-server-build.md` rungs 15 to 17 (frozen); `docs/server-runbook.md` (living, the
+operator doc tasks edit in place); `~/Projects/household-it/roles/dubplate-host/contract.txt` (living, household-it's).
+Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by the launch bar's part 1. Waits on:
+#209 and #39; no cutover ruling is open.
 
 - [ ] **#198** Write the spec that retires `internal/backup`, the `dubplate-server backup` verb, and rclone, then
   trims rung 16's backup scope (`docs/specs/2026-10-05-rungs-12-16-replan-design.md`). Geoff ruled on 2026-11-29 that
@@ -455,6 +511,54 @@ now milestone `engine`.
 
 Items that wait for work on a named path.
 
+- [ ] **#218** `internal/engine/matcher`'s comments run at 0.63 comment lines per code line against `regexp/syntax`'s
+  0.19. Most component docs restate the guard the next lines show (`track.go:33-107`, `album.go:62-264`), several
+  rebut alternatives nobody wrote (`info.go:3-9`, `tunables.go:10-19`, `:185-205`, `strdist.go:18-19`), and
+  `strdist.go:196-215` is one 20-line chain that reads better as two paragraphs. Keep each beets citation and drop
+  the restatement. `Likelies`, `Consensus`, and the `MostCommonTags` literal are three parallel thirteen-row lists
+  (`likelies.go:3-75`), so a row left out of the literal stays zero silently; a generic `Likely[T]` removes two of
+  them. Left alone, the docs drift from the guards they restate. Found by `plan-ready`'s architecture read
+  #improvement #arch (2026-12-07)
+  Placement: on touch `internal/engine/matcher/`.
+- [ ] **#217** `internal/engine/matcher` exports a conformance surface nothing says is one. The `Distance`
+  construction API, `StringDist`, `TrackDistance`, `CompilePatternOption`, and `DefaultTunables`
+  (`distance.go:60-335`, `strdist.go:22`, `track.go:21`, `tunables.go:217`) are reached only from
+  `internal/harness/corpus/conform` and engine tests. Say so in `doc.go`, or have the replay drive only the production
+  entry points. Delete `CorrectedCompat` (`tunables.go:201-205`), which returns `Compat`'s zero value to tests only.
+  Make `Distance.Tracks` (`distance.go:38-42`) unexported behind an accessor, since only tests write it outside
+  `addAlbumTracks`. Move `absInt` (`album.go:174`) beside its other caller in `distance.go`. Left alone, each new
+  replay hardens the surface. Found by `plan-ready`'s architecture read #improvement #arch (2026-12-07)
+  Placement: on touch `internal/engine/matcher/`.
+- [ ] **#215** `internal/intake` writes one "equals or sits beneath" predicate twice: `contains` (`config.go:447`),
+  lexically over host paths, and `within` (`collection.go:297`), by byte prefix over stored roots. Give them one name
+  and place, or have `within` say why a byte prefix is correct for roots `gate.ValidPath` approved. Left alone, a fix
+  to one misses the other. Found by `plan-ready`'s architecture read #improvement #arch (2026-12-07)
+  Placement: on touch `internal/intake/`.
+- [ ] **#214** `internal/intake/tus.go` and `tuswrap.go` split one type, `tusMount`, by the order it was built in.
+  Merge them, or split them into the mount with its tusd callbacks and a `tusauth.go` holding `Verifier`,
+  `ServeHTTP`, `authorize`, and the refusals, so each file name says what it owns. Left alone, a reader looks in the
+  wrong file for the authorization. Found by `plan-ready`'s architecture read #improvement #arch (2026-12-07)
+  Placement: on touch `internal/intake/`.
+- [ ] **#213** `internal/intake/config.go` lists its fifteen settings twice, as named vars (`:47-254`) and again in
+  `Register` (`:279-295`), and `Register`'s doc (`:273`) states the count. Declare the list once and range over it,
+  and drop the count. `windowsFrom` and `limitsFrom` (`:359-408`) repeat a keep-the-first-failed-read closure, and
+  `:118` cites a planning document where a reason belongs. Left alone, a setting added to one list and not the other
+  never registers. Found by `plan-ready`'s architecture read #improvement #arch (2026-12-07)
+  Placement: on touch `internal/intake/`.
+- [ ] **#212** `internal/intake` spells the staging layout by hand in about seven places: a member's path at
+  `startup.go:102`, `cleanup.go:206`, and `worker.go:281`, the submission directory at `cleanup.go:72` and `:184`, and
+  the `.info` suffix at `receipt.go:21`, `startup.go:169`, and `cleanup.go:163`. The layout helpers live in
+  `worker.go:137-154` and `syncPath` in `receipt.go:388`. Move them into a `staging.go` with one helper per name
+  (`submissionDir`, `extractDir`, `memberName`, `uploadName`, `infoName`) and call it everywhere. Left alone, a layout
+  change misses a copy and cleanup deletes the wrong path. Found by `plan-ready`'s architecture read #improvement
+  #arch (2026-12-07)
+  Placement: on touch `internal/intake/`.
+- [ ] **#211** `internal/intake` keeps test-only seams in production types: `submissions.freeBytes` and `.sync`
+  (`submission.go:96-110`), which the one constructor always fills with `fsys.FreeBytes` and `syncPath`, and the
+  exported `Config.Now` (`intake.go:35`), which the wiring always sets to `time.Now`. Use package-level vars a test
+  swaps and an unexported `now`, or state in one line why the tests need per-instance seams. Left alone, the binary's
+  wiring carries a test concern. Found by `plan-ready`'s architecture read #improvement #arch (2026-12-07)
+  Placement: on touch `internal/intake/`.
 - [ ] **#208** Geoff, 2026-12-07: "Retire the pavilion Navidrome once dubplate launches." The ruling names only the
   Navidrome service on pavilion. The service lives in the workstation dotfiles, so Geoff's session files its
   retirement there at launch, and no dubplate task edits it. Source: Geoff's ruling, filed by the plan-ready research
