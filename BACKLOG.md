@@ -530,7 +530,7 @@ Items that wait for work on a named path.
   replay hardens the surface. Found by `plan-ready`'s architecture read #improvement #arch (2026-12-07)
   Placement: on touch `internal/engine/matcher/`.
 - [ ] **#215** `internal/intake` writes one "equals or sits beneath" predicate twice: `contains` (`config.go:447`),
-  lexically over host paths, and `within` (`collection.go:297`), by byte prefix over stored roots. Give them one name
+  lexically over host paths, and `within` (`collection.go:101`), by byte prefix over stored roots. Give them one name
   and place, or have `within` say why a byte prefix is correct for roots `gate.ValidPath` approved. Left alone, a fix
   to one misses the other. Found by `plan-ready`'s architecture read #improvement #arch (2026-12-07)
   Placement: on touch `internal/intake/`.
@@ -545,10 +545,10 @@ Items that wait for work on a named path.
   `:118` cites a planning document where a reason belongs. Left alone, a setting added to one list and not the other
   never registers. Found by `plan-ready`'s architecture read #improvement #arch (2026-12-07)
   Placement: on touch `internal/intake/`.
-- [ ] **#212** `internal/intake` spells the staging layout by hand in about seven places: a member's path at
-  `startup.go:102`, `cleanup.go:206`, and `worker.go:281`, the submission directory at `cleanup.go:72` and `:184`, and
-  the `.info` suffix at `receipt.go:21`, `startup.go:169`, and `cleanup.go:163`. The layout helpers live in
-  `worker.go:137-154` and `syncPath` in `receipt.go:388`. Move them into a `staging.go` with one helper per name
+- [ ] **#212** `internal/intake` builds staging paths by hand: a member's name joined onto its submission's
+  directory at `startup.go:102`, `cleanup.go:206`, and `worker.go:281`, the submission directory at `cleanup.go:72`
+  and `:184`, and the `.info` suffix at `receipt.go:37`, `startup.go:169`, and `cleanup.go:163`. The layout helpers
+  live in `worker.go:137-154` and `syncPath` in `receipt.go:90`. Move them into a `staging.go` with one helper per name
   (`submissionDir`, `extractDir`, `memberName`, `uploadName`, `infoName`) and call it everywhere. Left alone, a layout
   change misses a copy and cleanup deletes the wrong path. Found by `plan-ready`'s architecture read #improvement
   #arch (2026-12-07)

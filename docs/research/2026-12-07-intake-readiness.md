@@ -44,7 +44,7 @@ Notes on the rows that hold:
 - #191: `reasonReader` is at `internal/intake/service.go:297-300`, within the cited comment.
 - #88: `sweepNonces` (`servewire.go:324`) is started with a bare `go` and nothing waits for it. The design names no
   nonce sweep; its row is the nearest section, the background work.
-- #92: the four intake keys are `config.NotSensitive` (`internal/intake/config.go:52`, `:93`, `:107`, `:244`), and
+- #92: the four intake keys are `config.NotSensitive` (`internal/intake/config.go:60`, `:101`, `:115`, `:252`), and
   `DUBPLATE_UNKNOWN_ADDRESS_ANSWER` defaults to `kind` (`internal/auth/config.go:233-235`). All three rulings are open.
 - #126: the ZIP walk still refuses only an exact duplicate (`zip.go:126-129`); nothing compares one name as the prefix
   of another.
@@ -80,10 +80,10 @@ refusals in `ServeHTTP` (`tuswrap.go:209-229`).
 | Finding | Where | Item |
 | --- | --- | --- |
 | Test-only seams: `freeBytes` and `sync` fields that production always fills with one function, and an exported `Config.Now` | `submission.go:96-110`, `intake.go:35` | #211 |
-| The staging layout is spelled out by hand in about seven places, and the layout helpers live in `worker.go` | `worker.go:137-154`, `startup.go:102`, `cleanup.go:72`, `:184`, `:206`, `receipt.go:21`, `:388` | #212 |
+| Staging paths are built by hand, and the layout helpers live in `worker.go` | `worker.go:137-154`, `:281`, `startup.go:102`, `:169`, `cleanup.go:72`, `:163`, `:184`, `:206`, `receipt.go:37`, `:90` | #212 |
 | `Register` repeats the fifteen settings as a second list, its doc counts them, the read closures repeat, and one comment cites a planning document | `config.go:47-295`, `:118`, `:359-408` | #213 |
 | `tus.go` and `tuswrap.go` split one type by build order, not by concern | `tus.go`, `tuswrap.go` | #214 |
-| `contains` and `within` are one predicate written twice | `config.go:447`, `collection.go:297` | #215 |
+| `contains` and `within` are one predicate written twice | `config.go:447`, `collection.go:101` | #215 |
 
 One more finding needs no item: `kept` and `stagedSet` state the retention rule twice, and `TestStagedSetIsKept`
 already guards the direction that matters.
