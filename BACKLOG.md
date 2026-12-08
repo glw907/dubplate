@@ -229,7 +229,7 @@ Waits on: #92's three rulings, which open the spec.
   #arch #milestone:intake *(swept 2026-11-30)*
   Placement: milestone intake.
 - [ ] **#126** `intake-2` also takes prefix-duplicate names, which still pass the gate
-  (`internal/intake/gate/zip.go:127-130`). Finding I2 of `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10;
+  (`internal/intake/gate/zip.go:126-129`). Finding I2 of `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10;
   I1 and I3 landed (`3cd0a2e8`, `b187adbf`, `18b67e90`, `8adfb380`) #milestone:intake *(swept 2026-11-30)*
   Placement: milestone intake.
 

@@ -39,7 +39,7 @@ Notes on the rows that hold:
   the network.
 - #132: every pin the item names is still the older one (confuse 2.3.0, jellyfish 1.2.1, lap 0.5.13, numpy 2.5.4,
   platformdirs 4.13.0, pyrate-limiter 4.5.0).
-- #193: `candidate.go:50-53` now documents the divergence in a comment; the check itself is unchanged.
+- #193: `candidate.go:49-53` now documents the divergence in a comment; the check itself is unchanged.
 - #190: `joinFormats` is still at `internal/reject/reject.go:193`.
 - #191: `reasonReader` is at `internal/intake/service.go:297-300`, within the cited comment.
 - #88: `sweepNonces` (`servewire.go:324`) is started with a bare `go` and nothing waits for it. The design names no
@@ -60,7 +60,7 @@ Notes on the rows that hold:
 | S3 | #87 | Wants "a decode-level `recover` that returns `corrupt`", and names a wrapped `ResponseWriter` as one fix for tusd's 500 | A recover landed one level up: `judgeContained` (`internal/intake/worker.go:116-124`) turns a panic into `gate.ErrCouldNotRun`, which ends the submission in `check_unfinished`, not `corrupt`. `tuswrap.go:68-70` says the wrapper wraps no `ResponseWriter` because tusd extends deadlines through `http.ResponseController`, so only the datastore wrapper remains |
 | S4 | #57 | The scheme-change toggle merges into the architecture read's findings "at ... `SiteHeader.svelte:46`" | `:46` is now the sign-out redirect; the theme toggle is `SiteHeader.svelte:34` and `:67-69` |
 | S5 | #84 | `intake-2` carries "the album's route at create" | The route is set at create: `submissions.create` picks `routeDefault` or `routeUnlisted` by the verdict unit (`internal/intake/submission.go:173-176`). The rest of the item holds; `RequireMember` has no definition anywhere |
-| S6 | #159 | The public service's one-request-a-second note is at `internal/engine/musicbrainz/retry.go:28` | `retry.go` no longer carries the note, and `:28` is the `sleep` variable. The design's match probe (`design:714-718`, acceptance criterion at `design:1197`) rests on `musicbrainz.ClassUserPresent` and `limiter.go:16-21`, which the `engine` milestone deleted: `ClassUserPresent` has no hit under `internal/`. The pacing decision the item asks for must replace that part of the design |
+| S6 | #159 | The public service's one-request-a-second note is at `internal/engine/musicbrainz/retry.go:28` | `retry.go` no longer carries the note, and `:28` is the last line of the `sleep` variable's doc comment. The design's match probe (`design:714-718`, acceptance criterion at `design:1197`) rests on `musicbrainz.ClassUserPresent` and `limiter.go:16-21`, which the `engine` milestone deleted: `ClassUserPresent` has no hit under `internal/`. The pacing decision the item asks for must replace that part of the design |
 
 ## Architecture reads
 
@@ -102,7 +102,7 @@ two string-distance tables sharing their compiled rows (`strdist.go:186-194`, `t
 | Finding | Where | Item |
 | --- | --- | --- |
 | One contract checked three ways, and `Validate` never checks `DistanceWeights` against the penalty keys, so a missing weight panics mid-score | `tunables.go:226-297`, `candidate.go:97-105`, `album.go:33-41`, `distance.go:365` | #216 |
-| A conformance surface reached only from tests, `CorrectedCompat` returning the zero value, the exported `Distance.Tracks`, and `absInt` in the wrong file | `distance.go:38-335`, `strdist.go:22`, `track.go:21`, `tunables.go:201-217`, `album.go:174` | #217 |
+| A conformance surface reached only from tests, `CorrectedCompat` returning the zero value, the exported `Distance.Tracks`, and `absInt` in the wrong file | `distance.go:38-335`, `strdist.go:22`, `track.go:21`, `tunables.go:201-205`, `:217`, `album.go:174` | #217 |
 | Comments that restate guards or rebut alternatives, and the three parallel `Likelies` lists | `track.go:33-107`, `album.go:62-264`, `info.go:3-9`, `strdist.go:196-215`, `likelies.go:3-75` | #218 |
 
 #216 goes under `intake`, since `intake-2`'s probe is the first production caller and a mistyped weight there panics
