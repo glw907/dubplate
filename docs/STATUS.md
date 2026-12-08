@@ -13,20 +13,21 @@ and 60 decision records in `docs/decisions/` (41 accepted) hold the binding rule
 `walkZIP` keep a gocognit exclusion.
 
 `intake-1` is the last product work on master. A passing album waits in `matching` with no exit until
-`intake-2`'s match probe lands. The run order is in BACKLOG, "Milestones to 0.8". Work still to do sits in BACKLOG
-under its `#milestone:<name>` tag.
+`intake-2`'s match probe lands. The run order is in BACKLOG, "Milestones". The 2026-11-30 sweep (PR #43) placed every
+open item, and `check-backlog` prints ok.
 
-The box is unchanged: the dubplate-server binary `d1e93e9`, the serve unit installed and disabled, the `auth`,
-`roster`, and `unidecode` leaves, one admin member, and `/srv/music/library` (6.6 GB).
+The retired `musicbox` server is gone: Hetzner lists only `orpheus` and `ward` (2026-12-07). dubplate 0.8 runs on
+orpheus, the household's shared server, whose host contract household-it's `roles/dubplate-host/` lays down
+(Geoff, 2026-12-07). dubplate has no unit there yet. The 0.8 library comes from pavilion's `~/Music` ("The music
+comes from this workstation."), and the pavilion Navidrome, a stopgap, retires once dubplate launches.
 
 ## Next action
-1. The records plan (`docs/specs/2026-11-29-records-plan.md`) is built: PRs #39 to #41 merged on 2026-11-30. Three gaps
-   from #41 wait for a fix: record 0051's store path holds only on the box, record 0060 says only `internal/backup`
-   runs an outside program, and `CLAUDE.md:34-35` still names the skill's "Gate" section for the import-graph tests.
-2. A full backlog sweep is due (120 open items, 15 swept in 90 days) and runs on Geoff's word.
-3. `intake-2` takes #159; the records plan's approval cleared its start.
-
-Before any deploy that carries `cleanup-store`, check read-only that the box store holds no restore-intent record (#148).
+1. The plan-ready spec (`docs/specs/2026-12-07-plan-ready.md`, approved 2026-12-07) runs as a chain of two Ask
+   tasks: `orpheus-facts`, then `plan-ready`. Geoff's session arms
+   `/loop 15m Run one chain tick for docs/specs/2026-12-07-plan-ready.md, by building-from-specs "Chains".`
+   Until `orpheus-facts` merges, `CLAUDE.md` and the build skill still name the retired server as production.
+2. After `plan-ready` merges, the `intake` spec opens with #92's three rulings and the readiness file
+   `docs/research/2026-12-07-intake-readiness.md`.
 
 ## Open decisions
 - The repo is public on GitHub and stays so (Geoff, 2026-11-10). Open under it: BACKLOG #96's question of whether
@@ -35,7 +36,7 @@ Before any deploy that carries `cleanup-store`, check read-only that the box sto
 - R-6d21 overrides the settings-home rule that the server never reads its environment. Geoff may reopen it;
   nothing waits on it.
 - The 0.8 and 0.9 launches are FLAC-only. Whether the group needs a non-FLAC format sooner is still open.
-- The gate unsets the workstation's 16 `DUBPLATE_*` exports; a bare `go test` still passes them (BACKLOG #176).
+- The shell exports one `DUBPLATE_*` name since 2026-12-06; the gate still unsets them all (BACKLOG #176).
 - One Run-D.M.C. frame (`commons:139197098`) and five maybes wait in `photos/.candidates/` for Geoff's call.
 - TypeScript 7.0.2 and `@types/node` 26.6.x are majors held for Geoff (BACKLOG #130).
 - Geoff accepted on 2026-11-22 that a write under lock contention ends at its deadline on the new driver (#129).
