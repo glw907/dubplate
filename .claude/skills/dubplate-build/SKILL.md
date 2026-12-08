@@ -109,8 +109,8 @@ the tus wrapper, the gate over member-supplied bytes, and the worker: the upload
 
 `runner`: `scripts/`, `.claude/`, and `.github/`. `ordinary`: everything else.
 
-The box (`5.78.148.42`) is production: no writes without a quiet-box check, and only read-only ssh
-during reviews.
+orpheus is shared household production, managed by household-it: dubplate writes there only through
+`scripts/deploy.sh`, after a quiet-box check, and reviews use read-only ssh as `geoff`.
 
 ## Reviewers by path
 

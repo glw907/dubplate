@@ -35,8 +35,8 @@ and the `/api/v1` submission operations).
 1. **`intake`**. A member uploads an album and sees its verdict: the match probe, the uploader page, and resume. Ends
    in Geoff's uploader sitting. Takes `intake-2` and `intake-3`; #92's three rulings open the spec; #126.
 2. **`catalog`**. An accepted album enters the library: collection writes, the admission pipeline, the catalog, and
-   the folder-admit command that brings in music already on disk. Takes the old `admin-api-2`, `pipeline`, and
-   `migration`.
+   the folder-admit command that brings in music already on disk, including pavilion's `~/Music` (#207). Takes the
+   old `admin-api-2`, `pipeline`, and `migration`.
 3. **`playback`**. A client signs in and plays a track: streamer slices 3 to 6. Takes the first part of the old
    `streamer`.
 4. **`queue`**. An admin settles a held album: the decision queue under `strict`, streamer slices 7 and 8 without
@@ -44,8 +44,9 @@ and the `/api/v1` submission operations).
    `streamer`.
 5. **`library`**. A member browses the library on the web: the album page, the grid and list, filtering, and buy
    links. Takes the old `library-web-1`.
-6. **`launch`**. 0.8.0 on the box: deploy and hardening fixes, the whole-system check, the first launch with Geoff's
-   sitting, and the clean-up after it. Takes the old `integration`, `cutover`, and `closeout`; #106 and #107.
+6. **`launch`**. 0.8.0 on orpheus, household-it's shared server: deploy and hardening fixes, the whole-system check,
+   the first launch with Geoff's sitting, and the clean-up after it. Takes the old `integration`, `cutover`, and
+   `closeout`; #106 and #107.
 
 `catalog` needs `intake`'s accepted state. `playback`, `queue`, and `library` each need the catalog, and `queue` comes
 before streamer slice 7, which reads it. Each milestone's carried work is the
@@ -322,27 +323,23 @@ now milestone `engine`.
 
 ### launch
 
-- [ ] **#198** Write the spec that retires `internal/backup`, the `dubplate-server backup` verb, and rclone, and drops
-  `flac` from the box's packages (`cloud-init/user-data.yaml:127`), then trims rung 16's backup scope
-  (`docs/specs/2026-10-05-rungs-12-16-replan-design.md`). Geoff ruled on 2026-11-29 that 0.8 leaves backups to the
-  operator. Left alone, the binary ships a verb, a package, and two host tools that 0.8 no longer offers. Source: the
-  records plan (`docs/specs/2026-11-29-records-plan.md`) #improvement #arch (2026-11-30) *(swept 2026-11-30)*
+- [ ] **#198** Write the spec that retires `internal/backup`, the `dubplate-server backup` verb, and rclone, then
+  trims rung 16's backup scope (`docs/specs/2026-10-05-rungs-12-16-replan-design.md`). Geoff ruled on 2026-11-29 that
+  0.8 leaves backups to the operator. The retired host's `flac` package line goes with `cloud-init/` in #205.
+  household-it's `roles/dubplate-host/install.sh:8-9` still says dubplate's backup wants rclone v1.74.3 or later, a
+  note for household-it once this lands. Left alone, the binary ships a verb and two host tools that 0.8 no longer
+  offers. Source: the records plan (`docs/specs/2026-11-29-records-plan.md`) #improvement #arch (2026-11-30) *(swept
+  2026-12-07)*
   Placement: milestone launch.
-- [ ] **#148** Restore-seal and intent hardening from `cleanup-store`'s reads (PR #14), none blocking. Before any
-  deploy of this branch, check the box's store leaf for a restore-intent record, because the flat wire shape refuses
-  an old nested one with `restore --resume` refusing it too (or bump `intentFormat` so the refusal names the cause).
+- [ ] **#148** Restore-seal and intent hardening from `cleanup-store`'s reads (PR #14), none blocking. household-it's
+  role creates orpheus's store leaf fresh (`roles/dubplate-host/install.sh:18`), so no old store should carry a
+  restore-intent record there; inferred from the role, not checked on the host. At the first deploy, look read-only
+  that the leaf is empty, because the flat wire shape refuses an old nested intent with `restore --resume` refusing it
+  too (or bump `intentFormat` so the refusal names the cause).
   Pin `SealStage`'s call in `StageFile` with a test, since nothing fails if it is deleted. Make `Record` require a
   sealed stage, not only a verified one. `SealStage` chmods and opens the stage path before `verifyStage`'s `Lstat`,
   so lstat first or open with `O_NOFOLLOW`. Comment `RestoreIntent` as the on-disk wire. Refuse `into_nonempty`
-  without `library_root`. #improvement #store *(swept 2026-11-30)*
-  Placement: milestone launch.
-- [ ] **#2** Clear the two stale `musicbox-ping-failure@` failed units on the box (`systemctl reset-failed`; cosmetic,
-  pre-fix 404 era; box write needs sanction) #infra *(swept 2026-11-30)*
-  Placement: milestone launch.
-- [ ] **#10** provision.sh refuses to run (even `--check`) when `FIREWALL_SSH_CIDRS` is unset, but the SSH allowlist
-  was DECLINED 2026-08-31 (no stable workstation IP), so a fresh provision is impossible without setting a variable
-  whose policy answer is "unrestricted". Reconcile with a stated decision; do not drive-by edit the guard #onboarding
-  *(swept 2026-11-30)*
+  without `library_root`. #improvement #store *(swept 2026-12-07)*
   Placement: milestone launch.
 - [ ] **#9** Geoff: review the two seed albums parked in `/srv/music/review/2026-08-31/geoff/` (Aim "Hinterland
   (Remastered)", illuminati hotties "POWER", plus a TV Girl zine PDF) #pipeline *(swept 2026-11-30)*
@@ -353,11 +350,6 @@ now milestone `engine`.
   with the link. Changes the link contract the mail, the page, and consumption share. The runbook mitigation (drop the
   query from the access log) landed in 5d-ii. From UNI-5d L1, 2026-10-05 #security *(swept 2026-11-30)*
   Placement: milestone launch.
-- [ ] **#68** provision.sh: compute the allowed CIDRs once at top level so errexit applies. Today an all-blank
-  `FIREWALL_SSH_CIDRS` falls through to jq's failure (`ssh_cidrs_json`, `scripts/provision.sh:130`), and `hcloud
-  firewall create` may get an empty rules file. A behavior change. Found by the alignment pass, PR #2 #onboarding
-  *(swept 2026-11-30)*
-  Placement: milestone launch.
 - [ ] **#103** Offer a local snapshot command for host backups (`dubplate-server snapshot --to DIR`) The media server
   backs up `/var/lib/dubplate` nightly with restic. Today it stops dubplate for a few seconds, copies `auth` and
   `store` with rsync, and restarts it, because the store cannot be copied while open. A command that writes a
@@ -365,19 +357,24 @@ now milestone `engine`.
   stop and restart. Source: glw907/servers#5 (pass 2, task M6) and the self-hosting design's "Media, at 03:00".
   2026-10-20 #infra #initiative:self-hosting *(swept 2026-11-30)*
   Placement: milestone launch.
-- [ ] **#37** The first deploy of the store-backed binary takes the runbook's 6d upgrade ("Upgrade a box that holds a
-  roster file"). The same launch work: enabling the serve unit; criterion 14's `runuser` and holder clauses from the
-  store spec, with the settings-home pass's Ruling 2 (`deploy.sh` halts on `check`'s nonzero exit before it restarts
-  `serve`); secrets in every `music`-uid verb's environment; and SMTP from the box. Carried from the alignment pass,
-  2026-10-11 #infra #milestone:launch *(swept 2026-11-30)*
+- [ ] **#37** The first deploy of the store-backed binary on orpheus follows the runbook's "Install order", not its
+  6d upgrade: household-it's role lays down no roster file, and household-it says dubplate has no unit on orpheus yet
+  (`docs/systems/servers.md:124`). Inferred, not checked on the host; the deploy confirms it read-only. The same
+  launch work: enabling the serve unit; criterion 14's `runuser` and holder clauses from the store spec, with the
+  settings-home pass's Ruling 2 (`deploy.sh` halts on `check`'s nonzero exit before it restarts `serve`); secrets in
+  every `music`-uid verb's environment; and SMTP from orpheus. Carried from the alignment pass, 2026-10-11 #infra
+  #milestone:launch *(swept 2026-12-07)*
   Placement: milestone launch.
-- [ ] **#38** Drive the `systemd-run` sandboxed `member add` and `doctor` on the box, which the store identity pass's
-  smoke never exercised, and walk the remaining runbook lines against the live box. Carried from the alignment pass,
-  2026-10-11 #infra #milestone:launch *(swept 2026-11-30)*
+- [ ] **#38** Drive the `systemd-run` sandboxed `member add` and `doctor` on orpheus, which the store identity pass's
+  smoke never exercised, and walk the remaining runbook lines against orpheus. Carried from the alignment pass,
+  2026-10-11 #infra #milestone:launch *(swept 2026-12-07)*
   Placement: milestone launch.
 - [ ] **#39** Before launch, settle the archive's second copy, per-collection relocation, and store identity (R9's
-  option b, whose text stays in the store spec). Carried from the alignment pass, 2026-10-11 #infra #milestone:launch
-  *(swept 2026-11-30)*
+  option b, whose text stays in the store spec). The tar on the retired host is gone. The copies left are the `.age`
+  file `docs/HISTORY.md:660-666` records (`~/.local/share/dubplate/archive/musicbox-retired-2026-10-05.tar.gz.age`,
+  absent on pavilion, thinkpad-x1 unchecked) and R2's `state/navidrome.db` with the snapshots under `_archive/state/`.
+  The second copy is the operator's to make, since 0.8 leaves backups to the operator (#198). Carried from the
+  alignment pass, 2026-10-11 #infra #milestone:launch *(swept 2026-12-07)*
   Placement: milestone launch.
 - [ ] **#40** Amperfy's roster walk (`docs/roster-walk.md`) is the attended gate before launch. Tempus's walk ran on
   2026-10-10 (`1f4f232`, 11 of 11 flows). Carried from the alignment pass, 2026-10-11 #streamer #milestone:launch
@@ -388,17 +385,17 @@ now milestone `engine`.
   The runbook already carries the re-run-removals line. Carried from the `admin-api` spec fold, 2026-10-10 #infra
   #milestone:launch *(swept 2026-11-30)*
   Placement: milestone launch.
-- [ ] **#89** The deploy pass owes, from PR #6's triage (items 9 and 14): confirm the legacy `/srv/music/staging` (the
-  musicbox estate's, 2000:2000) is empty or absent before the first deploy, since the first sweep cleans anything in
-  it as rowless; narrow `/srv/music` in the serve unit's `ReadWritePaths` with `ReadOnlyPaths` or `InaccessiblePaths`
-  for the `music` user's home and legacy directories; `install -d` re-applies owner and mode to an existing library
+- [ ] **#89** The deploy pass owes, from PR #6's triage (items 9 and 14): confirm orpheus's `/srv/music/staging`, the
+  fresh directory household-it's role creates (`roles/dubplate-host/install.sh:16`), is empty before the first deploy,
+  since the first sweep cleans anything in it as rowless; narrow `/srv/music` in the serve unit's `ReadWritePaths`
+  with `ReadOnlyPaths` or `InaccessiblePaths` for any directory beside the library and staging; `install -d` re-applies owner and mode to an existing library
   root; the state-dir leg's `deploy.sh` check is a substring `grep` (a commented-out line passes); `backup`,
   `restore`, and `member` apply only the lexical staging-versus-library check, and staging is never checked against
-  `DUBPLATE_STATE_DIR`. Found by the `intake-1` pass, 2026-10-12 #ops #milestone:launch *(swept 2026-11-30)*
+  `DUBPLATE_STATE_DIR`. Found by the `intake-1` pass, 2026-10-12 #ops #milestone:launch *(swept 2026-12-07)*
   Placement: milestone launch.
 - [ ] **#106** `deploy.sh` leaves the unit and the binary owned by the sender's uid, and its check-mode rsync compares
-  size and mtime; `provision.sh` falls back to an image the cloud-init cannot boot. Findings G9 and G10,
-  `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #bug #infra #milestone:launch *(swept 2026-11-30)*
+  size and mtime. Finding G9, `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #bug #infra
+  #milestone:launch *(swept 2026-12-07)*
   Placement: milestone launch.
 - [ ] **#107** Move `deploy.sh`'s hand-copied hardening to a unit the gate verifies, add a `systemd-analyze security`
   leg, and close the serve unit's hardening gaps. Finding G13, `docs/research/2026-11-10-whole-repo-review.md`,
@@ -410,10 +407,59 @@ now milestone `engine`.
   token nits landed. Findings W4 and W5, `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #web
   #milestone:launch *(swept 2026-11-30)*
   Placement: milestone launch.
+- [ ] **#203** Make dubplate's non-secret server settings literals in the env template. Geoff's shell stopped loading
+  `~/.local/secrets` (workstation PR #324, task `launch-env` of the 2026-12-06 secrets-env spec), so a value comes
+  only from a caller that sources the file. `env/dubplate-server.env.template` takes each bare `NAME=` row from the
+  workstation store, among them non-secret rows such as `DUBPLATE_SMTP_HOST`, `DUBPLATE_SMTP_PORT`,
+  `DUBPLATE_R2_BUCKET`, and `DUBPLATE_ADMIN_EMAIL`. `deploy.sh:85-88` sources the store itself, so nothing is broken
+  now. Left alone, those values stay in the secrets store, and `deploy.sh` aborts naming each one the store ever
+  drops. Fix: write them into the template as literals. #improvement #infra (2026-12-06) *(swept 2026-12-07)*
+  Placement: milestone launch.
+- [ ] **#204** Point `scripts/deploy.sh` at orpheus. It still reads `HCLOUD_TOKEN`, which the store no longer holds,
+  looks up `hcloud server ip musicbox` (`:92-96`), and connects as `root@$HOST` (`:102`), which orpheus refuses
+  (household-it sets `PermitRootLogin no`). Resolve the host with `HCLOUD_TOKEN_SERVERS` or a fixed name, ssh as
+  `geoff` with `sudo`, and skip what household-it's `roles/dubplate-host/contract.txt` already lays down. Render the
+  trusted-proxy rows for the Caddy front: the role writes them to `/etc/dubplate/trusted-proxy.env`, which the serve
+  unit never reads, and the template sets `DUBPLATE_TRUSTED_PROXY_ENABLED=false`, which keys every member on Caddy's
+  one address. Read the steps against Debian 13, which orpheus runs. Runbook `:832` ("HOST defaults to the
+  maintainers' server") follows. Source: the plan-ready research (`docs/research/2026-12-07-plan-ready.md`) #infra
+  #bug (2026-12-07)
+  Placement: milestone launch.
+- [ ] **#205** Delete `scripts/provision.sh`, `scripts/firewall-rules.json`, and `cloud-init/`: household-it lays
+  down orpheus, so nothing here provisions a host. Take the `scripts/check.sh` lines that name them (`:18`, `:110`,
+  `:410-411`) and the `CLAUDE.md` mentions in the shell list and the systemd rule with them, and the README's "Kept
+  identifiers" line once #204 lands too. This moots #10, #68, and #106's image-fallback finding (G10). No allow rule
+  in `.claude/settings.json` names them. Source: the plan-ready research (`docs/research/2026-12-07-plan-ready.md`)
+  #infra #cleanup (2026-12-07)
+  Placement: milestone launch.
+- [ ] **#206** Match `docs/server-runbook.md`'s install order to household-it's `roles/dubplate-host/contract.txt`, so
+  a renumbered step fails a check, and settle which file carries the trusted-proxy rows (the role's
+  `/etc/dubplate/trusted-proxy.env` or the template's rows in `server.env`). The role's `contract.txt:1` and
+  `install.sh:2-3` cite different steps today. Source: the plan-ready research
+  (`docs/research/2026-12-07-plan-ready.md`) #infra #docs (2026-12-07)
+  Placement: milestone launch.
+- [ ] **#207** Bring pavilion's `~/Music` into dubplate on orpheus with `catalog`'s folder-admit command.
+  Geoff, 2026-12-07: "The music comes from this workstation."
+  The folder is a copy of the `music-library` R2 bucket's `library/` made on 2026-11-24, and the workstation's
+  `music-backup` copies it back each night. The ruling replaces household-it's 2026-10-20 one that music moves from
+  the bucket. How the files reach orpheus is the launch spec's call. Source: Geoff's ruling, filed by the plan-ready
+  research (`docs/research/2026-12-07-plan-ready.md`) #infra #initiative:dubplate-server (2026-12-07)
+  Placement: milestone launch.
+- [ ] **#209** Launch waits on household-it #31: household-it's backup stores `/var/lib/servers/dubplate-staging` and
+  its restore requires `/var/lib/dubplate`, a gap that stays latent until dubplate has a unit on orpheus. Check it is
+  closed before the first deploy. Source: the plan-ready research (`docs/research/2026-12-07-plan-ready.md`) #infra
+  (2026-12-07)
+  Placement: milestone launch.
 
 ## On touch
 
 Items that wait for work on a named path.
+
+- [ ] **#208** Geoff, 2026-12-07: "Retire the pavilion Navidrome once dubplate launches." The ruling names only the
+  Navidrome service on pavilion. The service lives in the workstation dotfiles, so Geoff's session files its
+  retirement there at launch, and no dubplate task edits it. Source: Geoff's ruling, filed by the plan-ready research
+  (`docs/research/2026-12-07-plan-ready.md`) #infra #initiative:dubplate-server (2026-12-07)
+  Placement: trigger 0.8.0 launch.
 
 - [ ] **#201** Record 0060 says only `internal/backup` runs an outside program today. That holds for the server, but
   the harness and `tools/close-evidence` also run one, and the record's Decision exempts both. Reword the sentence, as
@@ -421,9 +467,9 @@ Items that wait for work on a named path.
   *(swept 2026-11-30)*
   Placement: trigger the #198 retirement spec.
 - [ ] **#200** Record 0051 says the store is in `/var/lib/dubplate/store/`. In code the root is
-  `<DUBPLATE_STATE_DIR>/store` and the state directory has no default, so the path holds only on the box. State the
-  rule in terms of the state directory, as a new record that supersedes 0051 (record 0023). Found by `new-records` (PR
-  #41) #improvement #store (2026-11-30) *(swept 2026-11-30)*
+  `<DUBPLATE_STATE_DIR>/store` and the state directory has no default, so the path holds only where the state
+  directory is `/var/lib/dubplate`, as on orpheus. State the rule in terms of the state directory, as a new record that
+  supersedes 0051 (record 0023). Found by `new-records` (PR #41) #improvement #store (2026-11-30) *(swept 2026-12-07)*
   Placement: trigger next records pass.
 - [ ] **#197** `internal/auth/doc.go:12` says "The import test in internal/settings holds that line", but the test is
   `TestConfigurationStaysInConfigFiles` in `internal/archtest/confighomes_test.go:47` since `harness-shape` (PR #35).
@@ -759,14 +805,14 @@ Items that wait for work on a named path.
 
 Swept first. Each sweep places these items or drops them.
 
-- [ ] **#203** Make dubplate's non-secret server settings literals in the env template `#improvement` `#infra` *(2026-12-06)*
-  Geoff's shell stopped loading `~/.local/secrets` (workstation PR #324, task `launch-env` of the 2026-12-06 secrets-env spec), so a value comes only from a caller that sources the file. `env/dubplate-server.env.template` takes each bare `NAME=` row from the workstation store, among them non-secret rows such as `DUBPLATE_SMTP_HOST`, `DUBPLATE_SMTP_PORT`, `DUBPLATE_R2_BUCKET`, and `DUBPLATE_ADMIN_EMAIL`. Left alone, those values stay in the secrets store, and `deploy.sh` aborts naming each one the store ever drops. Fix: write them into the template as literals.
-  Placement: unplaced.
 
 
 ## Won't do
 
 Standing rulings. A sweep skips this section, and only Geoff reopens an entry, by moving it back.
+
+- **#2** Clear the two stale `musicbox-ping-failure@` failed units: the units went with the retired `musicbox`
+  host, so nothing is left to clear (the plan-ready sweep, approved with its spec, 2026-12-07)
 
 - **#49** Streamer slice 7 covers the streamer database in a restore: record 0051 makes the store one file, which a
   restore swaps whole (`docs/decisions/0051-the-store-is-one-sqlite-file.md:18`) (Geoff, 2026-11-30)
