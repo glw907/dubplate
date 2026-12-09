@@ -1,23 +1,6 @@
 package gate
 
-import (
-	"testing"
-
-	"github.com/glw907/dubplate/internal/reject"
-)
-
-// checkTrack stages data as a separate track and returns the gate's code,
-// failing the test on an error that is not a verdict.
-func checkTrack(t *testing.T, data []byte) reject.Code {
-	t.Helper()
-	f := stage(t, data)
-	f.Path = "t.flac"
-	res, err := CheckFile(t.Context(), f, testPolicy(), UnitTrack)
-	if err != nil {
-		t.Fatalf("CheckFile error = %v, want a verdict", err)
-	}
-	return res.Code
-}
+import "testing"
 
 // TestDecodeAdmitsAShortFrameMidStream holds #92's ruling: a stream-copied
 // file can carry a frame shorter than STREAMINFO's minimum before its last,
@@ -26,7 +9,7 @@ func checkTrack(t *testing.T, data []byte) reject.Code {
 func TestDecodeAdmitsAShortFrameMidStream(t *testing.T) {
 	c := &clip{rate: 44100, bits: 16, channels: 2, seed: 50, sizes: []int{1024, 1024, 100, 1024, 1024}}
 	data := patchMinBlockSize(c.encode(t), 1024)
-	if got := checkTrack(t, data); got != "" {
+	if got := check(t, data, testPolicy(), UnitTrack).Code; got != "" {
 		t.Errorf("verdict = %q, want a pass", got)
 	}
 }
@@ -36,7 +19,7 @@ func TestDecodeAdmitsAShortFrameMidStream(t *testing.T) {
 func TestDecodeAdmitsAShortFinalFrame(t *testing.T) {
 	c := &clip{rate: 44100, bits: 16, channels: 2, seed: 51, sizes: []int{1024, 1024, 1024, 100}}
 	data := patchMinBlockSize(c.encode(t), 1024)
-	if got := checkTrack(t, data); got != "" {
+	if got := check(t, data, testPolicy(), UnitTrack).Code; got != "" {
 		t.Errorf("verdict = %q, want a pass", got)
 	}
 }
@@ -56,12 +39,7 @@ func TestDecodeAdmitsALongSilentTrack(t *testing.T) {
 	if len(data) > 1<<20 {
 		t.Fatalf("fixture is %d bytes, want a compressed silent track under 1 MiB", len(data))
 	}
-	f := stage(t, data)
-	f.Path = "t.flac"
-	res, err := CheckFile(t.Context(), f, testPolicy(), UnitTrack)
-	if err != nil {
-		t.Fatalf("CheckFile error = %v, want a verdict", err)
-	}
+	res := check(t, data, testPolicy(), UnitTrack)
 	if res.Code != "" || res.Samples != total {
 		t.Errorf("verdict = %q over %d samples, want a pass over %d", res.Code, res.Samples, total)
 	}

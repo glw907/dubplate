@@ -107,7 +107,7 @@ func (c *clip) encode(t testing.TB) []byte {
 	var pcm [][]int32
 	var zeros []int32
 	if c.silent {
-		zeros = make([]int32, slices.Max(append([]int{0}, sizes...)))
+		zeros = make([]int32, slices.Max(sizes))
 	} else {
 		pcm = c.pcm()
 	}

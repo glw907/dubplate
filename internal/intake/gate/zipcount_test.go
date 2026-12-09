@@ -197,10 +197,11 @@ func TestDirectoryStarts(t *testing.T) {
 // 130 entries are about 8.46 MB of directory and 128 about 8.33 MB, under
 // the cap's 8,388,608 bytes.
 func TestDirectoryBytes(t *testing.T) {
+	comment := strings.Repeat("c", 65000)
 	commented := func(t *testing.T, n int) []byte {
 		f := newZIPFixture(t)
 		for i := range n {
-			h := &zip.FileHeader{Name: fmt.Sprintf("%03d.flac", i), Method: zip.Store, Comment: strings.Repeat("c", 65000)}
+			h := &zip.FileHeader{Name: fmt.Sprintf("%03d.flac", i), Method: zip.Store, Comment: comment}
 			w, err := f.w.CreateHeader(h)
 			if err != nil {
 				t.Fatal(err)
