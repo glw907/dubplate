@@ -128,6 +128,10 @@ func (f *fakeSubmissions) RetrySubmission(_ context.Context, actor identity.Acto
 	return answer[ops.RetrySubmissionResponse](f.answers, &f.calls, ops.OpRetrySubmission, actor, req)
 }
 
+func (f *fakeSubmissions) RouteUnlisted(_ context.Context, actor identity.Actor, req ops.RouteUnlistedRequest) (ops.RouteUnlistedResponse, error) {
+	return answer[ops.RouteUnlistedResponse](f.answers, &f.calls, ops.OpRouteUnlisted, actor, req)
+}
+
 func (f *fakeSubmissions) CancelSubmission(_ context.Context, actor identity.Actor, req ops.CancelSubmissionRequest) (ops.CancelSubmissionResponse, error) {
 	return answer[ops.CancelSubmissionResponse](f.answers, &f.calls, ops.OpCancelSubmission, actor, req)
 }
@@ -164,6 +168,7 @@ func submissionSuccesses() map[ops.Op]fakeAnswer {
 			{SubmissionID: testID, State: "uploading", VerdictUnit: "album", CreatedAt: annAnchor, UpdatedAt: annAnchor}}}},
 		ops.OpGetSubmission:    {resp: testSubmission},
 		ops.OpRetrySubmission:  {resp: ops.RetrySubmissionResponse(testSubmission)},
+		ops.OpRouteUnlisted:    {resp: ops.RouteUnlistedResponse(testSubmission)},
 		ops.OpCancelSubmission: {resp: ops.CancelSubmissionResponse(testSubmission)},
 	}
 }

@@ -106,6 +106,7 @@ func (in *Intake) check(ctx context.Context, sub id.ID) {
 	case errors.Is(err, errWrongState):
 		// Settled already, by the reservation's own refusal or another
 		// writer; the bytes it left are cleanup's.
+		in.failures.clear(sub)
 	case errors.Is(err, gate.ErrCouldNotRun):
 		log.Warn("intake: a check could not run", "error", err)
 		if err := in.unfinish(ctx, sub); err != nil {
@@ -119,8 +120,12 @@ func (in *Intake) check(ctx context.Context, sub id.ID) {
 		err := in.subs.commitVerdict(ctx, sub, v)
 		if err != nil && !errors.Is(err, errWrongState) {
 			log.Error("intake: commit a verdict", "error", err)
+			// The archive's members are scratch until a verdict, so the
+			// check gives up as one that could not run.
+			in.backstop(ctx, sub, err, log, in.unfinish)
 			return
 		}
+		in.failures.clear(sub)
 		if err == nil && v.to == stateMatching {
 			in.subs.poke()
 		}
@@ -128,6 +133,64 @@ func (in *Intake) check(ctx context.Context, sub id.ID) {
 	if err := in.cleanSubmission(ctx, sub); err != nil {
 		log.Error("intake: clean up after a verdict", "error", err)
 	}
+}
+
+// maxCommitFailures is how many times in a row one submission's verdict
+// or probe may fail to commit before the worker stops trying.
+const maxCommitFailures = 3
+
+// commitFailures counts, for each submission, the verdict and probe
+// commits that failed in a row since the process started. A busy store
+// is not counted: its write is retried at the next wake as it always
+// was. Any other failure that repeats is a fault no retry clears, and
+// without a limit the next wake would meet it again forever.
+type commitFailures struct {
+	mu sync.Mutex
+	n  map[id.ID]int
+}
+
+// failed counts err against sub and reports whether sub has now failed
+// maxCommitFailures times. A busy store is not counted: an error wrapping
+// [store.ErrWriteBusy], or a context's error, which a write gets when its
+// wait for the write connection outlasts writeWait, or when the worker
+// stops mid-write. Store.Update returns the context's error, not
+// ErrWriteBusy, when the deadline passes first.
+func (c *commitFailures) failed(sub id.ID, err error) bool {
+	if errors.Is(err, store.ErrWriteBusy) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.n == nil {
+		c.n = make(map[id.ID]int)
+	}
+	c.n[sub]++
+	return c.n[sub] >= maxCommitFailures
+}
+
+// clear forgets sub's failures once a commit of it lands or finds it
+// moved on.
+func (c *commitFailures) clear(sub id.ID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.n, sub)
+}
+
+// backstop counts err, a failed verdict or probe commit, against sub.
+// Once the count reaches its limit, it runs giveUp, the move that ends
+// the job as one that could not run, and starts the count again. A
+// giveUp that fails too is logged and left for the sweep's next wake.
+func (in *Intake) backstop(ctx context.Context, sub id.ID, err error, log *slog.Logger,
+	giveUp func(context.Context, id.ID) error) {
+	if !in.failures.failed(sub, err) {
+		return
+	}
+	log.Error("intake: a commit failed too often; giving up on it")
+	if err := giveUp(ctx, sub); err != nil {
+		log.Error("intake: record a job whose commit kept failing", "error", err)
+		return
+	}
+	in.failures.clear(sub)
 }
 
 // judgeContained is judge with a panic in a decoder or the ZIP reader, on a

@@ -167,6 +167,52 @@ func (s *Service) RetrySubmission(ctx context.Context, actor identity.Actor, req
 	return ops.RetrySubmissionResponse(status), err
 }
 
+// RouteUnlisted implements [ops.Submissions].
+func (s *Service) RouteUnlisted(ctx context.Context, actor identity.Actor, req ops.RouteUnlistedRequest) (ops.RouteUnlistedResponse, error) {
+	form, err := enteredForm(req)
+	if err != nil {
+		return ops.RouteUnlistedResponse{}, err
+	}
+	status, err := s.act(ctx, actor.UserID(), req.SubmissionID,
+		func(ctx context.Context, uploader identity.UserID, sub id.ID) error {
+			return s.subs.routeUnlisted(ctx, uploader, sub, form)
+		})
+	return ops.RouteUnlistedResponse(status), err
+}
+
+// maxEnteredName is the longest entered artist or album, in bytes.
+const maxEnteredName = 512
+
+// enteredForm checks route_unlisted's form and returns it with each name
+// trimmed of surrounding space.
+func enteredForm(req ops.RouteUnlistedRequest) (entered, error) {
+	form := entered{artist: strings.TrimSpace(req.EnteredArtist), album: strings.TrimSpace(req.EnteredAlbum), year: req.EnteredYear}
+	if err := enteredName(form.artist, "entered_artist", ops.DetailBlankEnteredArtist, ops.DetailLongEnteredArtist); err != nil {
+		return entered{}, err
+	}
+	if err := enteredName(form.album, "entered_album", ops.DetailBlankEnteredAlbum, ops.DetailLongEnteredAlbum); err != nil {
+		return entered{}, err
+	}
+	if form.year != nil && (*form.year < 1000 || *form.year > 9999) {
+		return entered{}, ops.NewError(ops.CodeInvalidRequest, "entered_year must be from 1000 to 9999").
+			WithDetail(ops.DetailEnteredYear)
+	}
+	return form, nil
+}
+
+// enteredName refuses a trimmed name that is empty, under the blank
+// detail, or past maxEnteredName bytes, under the long one.
+func enteredName(name, field string, blank, long ops.Detail) error {
+	switch {
+	case name == "":
+		return ops.NewError(ops.CodeInvalidRequest, field+" must not be empty").WithDetail(blank)
+	case len(name) > maxEnteredName:
+		return ops.NewError(ops.CodeInvalidRequest,
+			fmt.Sprintf("%s must be at most %d bytes", field, maxEnteredName)).WithDetail(long)
+	}
+	return nil
+}
+
 // CancelSubmission implements [ops.Submissions].
 func (s *Service) CancelSubmission(ctx context.Context, actor identity.Actor, req ops.CancelSubmissionRequest) (ops.CancelSubmissionResponse, error) {
 	status, err := s.act(ctx, actor.UserID(), req.SubmissionID, s.subs.cancel)

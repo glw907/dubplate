@@ -51,20 +51,20 @@ func NewCandidates(tun Tunables) (*Candidates, error) {
 // gate 1 already drops a zero-track candidate.
 //
 // beets tests getattr(info, req_tag) is None (match.py:355-359). Go has
-// no None, so every field here is checked against its zero value
-// instead. For va this diverges: beets declares va: bool = False and
-// never None (hooks.py:302,332), so required: [va] filters nothing in
-// beets and drops every non-VA release here. The three int fields
-// (year, original_year, mediums) diverge the same way wherever beets
-// holds 0 rather than None.
+// no None, so a string field here is checked against its zero value.
+// The va field never filters. beets declares va: bool = False and never
+// None (hooks.py:302,332), so required: [va] keeps every release there.
+// Go cannot tell a 0 in year, original_year, or mediums from an absent
+// value. Those three never filter either: dropping a release beets may
+// keep is the worse error.
 var requiredFields = map[string]func(*AlbumInfo) bool{
 	"artist":        func(i *AlbumInfo) bool { return i.Artist == "" },
 	"album":         func(i *AlbumInfo) bool { return i.Album == "" },
-	"va":            func(i *AlbumInfo) bool { return !i.VA },
+	"va":            neverMissing,
 	"media":         func(i *AlbumInfo) bool { return i.Media == "" },
-	"mediums":       func(i *AlbumInfo) bool { return i.Mediums == 0 },
-	"year":          func(i *AlbumInfo) bool { return i.Year == 0 },
-	"original_year": func(i *AlbumInfo) bool { return i.OriginalYear == 0 },
+	"mediums":       neverMissing,
+	"year":          neverMissing,
+	"original_year": neverMissing,
 	"country":       func(i *AlbumInfo) bool { return i.Country == "" },
 	"label":         func(i *AlbumInfo) bool { return i.Label == "" },
 	"catalognum":    func(i *AlbumInfo) bool { return i.CatalogNum == "" },
@@ -72,6 +72,8 @@ var requiredFields = map[string]func(*AlbumInfo) bool{
 	"album_id":      func(i *AlbumInfo) bool { return i.AlbumID == "" },
 	"data_source":   func(i *AlbumInfo) bool { return i.DataSource == "" },
 }
+
+func neverMissing(*AlbumInfo) bool { return false }
 
 // Add scores info against items and admits it, reporting whether it was
 // admitted under the accumulator's tunables. A drop is not an error:

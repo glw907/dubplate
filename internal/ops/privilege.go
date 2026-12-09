@@ -45,6 +45,7 @@ var privileges = map[Op]Privilege{
 	OpListSubmissions:  PrivilegeMember,
 	OpGetSubmission:    PrivilegeMember,
 	OpRetrySubmission:  PrivilegeMember,
+	OpRouteUnlisted:    PrivilegeMember,
 	OpCancelSubmission: PrivilegeMember,
 }
 

@@ -275,3 +275,38 @@ func candidatesWithAlternatingDistances(t *testing.T, ids ...string) *Candidates
 	}
 	return c
 }
+
+// TestRequiredFieldsFollowBeets holds Geoff's ruling on #193: beets tests
+// a required field against None, and va is a bool that is never None,
+// while year, original_year, and mediums hold 0 where Go cannot tell 0
+// from absent. Requiring any of the four filters nothing, so a non-VA
+// release, and one with the field at 0, is kept.
+//
+// Mutation: requiredFields["va"] tests !i.VA again.
+func TestRequiredFieldsFollowBeets(t *testing.T) {
+	items := []ItemFields{{Title: "one", Track: 1, Length: 100}}
+	tracks := []TrackInfo{{Title: "one", Index: 1, Length: 100}}
+	tests := []struct {
+		field string
+		info  *AlbumInfo
+	}{
+		{"va", &AlbumInfo{Album: "a", AlbumID: "id-va", DataSource: "MusicBrainz", VA: false,
+			Year: 1999, OriginalYear: 1999, Mediums: 1, Tracks: tracks}},
+		{"year", &AlbumInfo{Album: "a", AlbumID: "id-year", DataSource: "MusicBrainz", Year: 0,
+			OriginalYear: 1999, Mediums: 1, Tracks: tracks}},
+		{"original_year", &AlbumInfo{Album: "a", AlbumID: "id-original-year", DataSource: "MusicBrainz", Year: 1999,
+			OriginalYear: 0, Mediums: 1, Tracks: tracks}},
+		{"mediums", &AlbumInfo{Album: "a", AlbumID: "id-mediums", DataSource: "MusicBrainz", Year: 1999,
+			OriginalYear: 1999, Mediums: 0, Tracks: tracks}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.field, func(t *testing.T) {
+			tun := testTunables()
+			tun.Required = []string{tt.field}
+			c := mustCandidates(t, tun)
+			if !c.Add(items, tt.info, evalDate) {
+				t.Errorf("required = [%s] dropped a release beets keeps", tt.field)
+			}
+		})
+	}
+}

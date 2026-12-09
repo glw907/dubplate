@@ -15,6 +15,7 @@ const (
 	OpListSubmissions  Op = "list_submissions"
 	OpGetSubmission    Op = "get_submission"
 	OpRetrySubmission  Op = "retry_submission"
+	OpRouteUnlisted    Op = "route_unlisted"
 	OpCancelSubmission Op = "cancel_submission"
 )
 
@@ -128,6 +129,20 @@ type RetrySubmissionRequest GetSubmissionRequest
 // A RetrySubmissionResponse carries the submission after the retry.
 type RetrySubmissionResponse GetSubmissionResponse
 
+// A RouteUnlistedRequest names the pushed-back album
+// [Submissions.RouteUnlisted] sends to "Unlisted music", with the names
+// the member enters for it. EnteredYear is nil when the member gives
+// none.
+type RouteUnlistedRequest struct {
+	SubmissionID  id.ID  `json:"submission_id"`
+	EnteredArtist string `json:"entered_artist"`
+	EnteredAlbum  string `json:"entered_album"`
+	EnteredYear   *int   `json:"entered_year,omitempty"`
+}
+
+// A RouteUnlistedResponse carries the submission after the route.
+type RouteUnlistedResponse GetSubmissionResponse
+
 // A CancelSubmissionRequest names the submission
 // [Submissions.CancelSubmission] ends.
 type CancelSubmissionRequest GetSubmissionRequest
@@ -152,10 +167,17 @@ type Submissions interface {
 	GetSubmission(ctx context.Context, actor identity.Actor, req GetSubmissionRequest) (GetSubmissionResponse, error)
 
 	// RetrySubmission moves a submission whose check could not run back
-	// to checking.
+	// to checking, and an album MusicBrainz could not place or did not
+	// answer for back to matching.
 	RetrySubmission(ctx context.Context, actor identity.Actor, req RetrySubmissionRequest) (RetrySubmissionResponse, error)
 
-	// CancelSubmission ends a submission that is uploading or whose
-	// check could not run.
+	// RouteUnlisted accepts a pushed-back album into "Unlisted music"
+	// under the names the member enters, with no second upload, unless
+	// that collection already holds it. A bad name answers
+	// [CodeInvalidRequest] with the field's [Detail].
+	RouteUnlisted(ctx context.Context, actor identity.Actor, req RouteUnlistedRequest) (RouteUnlistedResponse, error)
+
+	// CancelSubmission ends a submission that is uploading, whose check
+	// could not run, or that waits on the member after its match.
 	CancelSubmission(ctx context.Context, actor identity.Actor, req CancelSubmissionRequest) (CancelSubmissionResponse, error)
 }

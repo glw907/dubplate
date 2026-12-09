@@ -335,3 +335,24 @@ func TestStagedSetIsKept(t *testing.T) {
 		}
 	}
 }
+
+// TestRestartProbesAMatchingAlbum is AC 27's matching restart: an album
+// left in matching when the process stopped is probed by the next start's
+// workers and reaches its outcome.
+//
+// Mutation: the worker's queue reads checking alone.
+func TestRestartProbesAMatchingAlbum(t *testing.T) {
+	f := newIntakeFixture(t)
+	sub := f.matchingAlbum(t, member(t, f.h), false, strongAlbum(t))
+
+	g := f.restart(t)
+	g.in.cfg.Probe.Client = newMBFake(t, &mbFake{releases: probeReleases()}).client(t)
+	if err := g.in.Start(deadline(t)); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	if got := g.await(t, sub, "matching"); got != "accepted" {
+		t.Fatalf("state after the restart = %q (%s), want accepted", got, eventKinds(t, g.h, sub))
+	}
+	assertStatesMatchEvents(t, g.h)
+}

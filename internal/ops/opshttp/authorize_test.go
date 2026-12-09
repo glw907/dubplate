@@ -48,6 +48,7 @@ func submissionCalls() []seamCall {
 		{ops.OpListSubmissions, ops.ListSubmissionsRequest{}},
 		{ops.OpGetSubmission, ops.GetSubmissionRequest{SubmissionID: testID}},
 		{ops.OpRetrySubmission, ops.RetrySubmissionRequest{SubmissionID: testID}},
+		{ops.OpRouteUnlisted, ops.RouteUnlistedRequest{SubmissionID: testID, EnteredArtist: "A", EnteredAlbum: "B"}},
 		{ops.OpCancelSubmission, ops.CancelSubmissionRequest{SubmissionID: testID}},
 	}
 }

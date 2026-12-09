@@ -23,6 +23,7 @@ func TestPrivilegeOf(t *testing.T) {
 		{OpListSubmissions, PrivilegeMember, true},
 		{OpGetSubmission, PrivilegeMember, true},
 		{OpRetrySubmission, PrivilegeMember, true},
+		{OpRouteUnlisted, PrivilegeMember, true},
 		{OpCancelSubmission, PrivilegeMember, true},
 		{"start_backup", 0, false},
 		{"job_status", 0, false},
@@ -71,6 +72,7 @@ func TestSubmissionOperationNames(t *testing.T) {
 		OpListSubmissions:  "list_submissions",
 		OpGetSubmission:    "get_submission",
 		OpRetrySubmission:  "retry_submission",
+		OpRouteUnlisted:    "route_unlisted",
 		OpCancelSubmission: "cancel_submission",
 	}
 	for got, literal := range want {

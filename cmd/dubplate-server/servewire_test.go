@@ -10,6 +10,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/ops/jobs"
+	"github.com/glw907/dubplate/internal/serve"
 	"github.com/glw907/dubplate/internal/settings"
 	"github.com/glw907/dubplate/internal/store"
 	"github.com/glw907/dubplate/internal/unidecode"
@@ -82,6 +83,43 @@ func TestServeWiresTheProbe(t *testing.T) {
 				t.Errorf("the tunables fail Validate: %v", err)
 			}
 		})
+	}
+}
+
+// TestServeJoinsTheNonceSweep: Close returns only after the nonce
+// sweep's goroutine has exited. The sweep is mid-interval when Close
+// runs, since its interval is an hour, so a Close that does not join it
+// returns with the goroutine still waiting on its ticker.
+//
+// Mutation: Close neither cancels nor waits for the sweep.
+func TestServeJoinsTheNonceSweep(t *testing.T) {
+	environ := rosterAPIEnviron(t)
+	cfg, err := config.Load(environ, productionRegistry())
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
+	listen, err := serve.ParseConfig(environ)
+	if err != nil {
+		t.Fatalf("serve.ParseConfig: %v", err)
+	}
+	srv, err := newServeShell(t.Context(), environ, productionRegistry(), listen.Prefix, listen.BindAddrs, cfg, discardTestLogger())
+	if err != nil {
+		t.Fatalf("newServeShell: %v", err)
+	}
+	select {
+	case <-srv.nonceSweepDone:
+		t.Fatal("the nonce sweep exited before Close")
+	default:
+	}
+
+	if err := srv.Close(); err != nil {
+		t.Fatalf("close the serve build: %v", err)
+	}
+
+	select {
+	case <-srv.nonceSweepDone:
+	default:
+		t.Fatal("Close returned while the nonce sweep still ran")
 	}
 }
 

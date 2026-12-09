@@ -66,17 +66,31 @@ type probeOutcome struct {
 // probe matches matching submission sub against MusicBrainz and commits
 // the outcome. A cancelled ctx commits nothing, so the submission stays
 // matching for the next start; a store fault leaves it for the next
-// wake.
+// wake, until the backstop stops it.
 func (in *Intake) probe(ctx context.Context, sub id.ID) {
 	log := in.cfg.Log.With("submission", sub.String())
 	out, err := in.match(ctx, sub, log)
-	if ctx.Err() != nil || errors.Is(err, errWrongState) {
+	if ctx.Err() != nil {
 		return
 	}
-	if err := in.subs.commitProbe(ctx, sub, out); err != nil {
-		if !errors.Is(err, errWrongState) {
-			log.Error("intake: commit a match", "error", err)
-		}
+	if errors.Is(err, errWrongState) {
+		in.failures.clear(sub)
+		return
+	}
+	err = in.subs.commitProbe(ctx, sub, out)
+	if err != nil && !errors.Is(err, errWrongState) {
+		log.Error("intake: commit a match", "error", err)
+		// A probe gives up as match_unavailable, never check_unfinished:
+		// from matching on, an archive's staged bytes are its members,
+		// and check_unfinished stages the archive itself. The member's
+		// retry probes again over the bytes matching kept.
+		in.backstop(ctx, sub, err, log, func(ctx context.Context, sub id.ID) error {
+			return in.subs.commitProbe(ctx, sub, probeOutcome{to: stateMatchUnavailable})
+		})
+		return
+	}
+	in.failures.clear(sub)
+	if err != nil {
 		return
 	}
 	if err := in.cleanSubmission(ctx, sub); err != nil {

@@ -218,6 +218,7 @@ var requestSamples = map[ops.Op]string{
 	ops.OpListSubmissions:  `{}`,
 	ops.OpGetSubmission:    `{"submission_id":"` + testHandle + `"}`,
 	ops.OpRetrySubmission:  `{"submission_id":"` + testHandle + `"}`,
+	ops.OpRouteUnlisted:    `{"submission_id":"` + testHandle + `","entered_artist":"A","entered_album":"B","entered_year":1977}`,
 	ops.OpCancelSubmission: `{"submission_id":"` + testHandle + `"}`,
 }
 
@@ -540,10 +541,11 @@ func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 		"SubmissionSummary":        {ops.SubmissionSummary{}},
 		"ListSubmissionsResponse":  {ops.ListSubmissionsResponse{}},
 		"SubmissionRequest":        {ops.GetSubmissionRequest{}, ops.RetrySubmissionRequest{}, ops.CancelSubmissionRequest{}},
+		"RouteUnlistedRequest":     {ops.RouteUnlistedRequest{}},
 		"SubmissionEvent":          {ops.SubmissionEvent{}},
 		"SubmissionFile":           {ops.SubmissionFile{}},
 		"SubmissionWarning":        {ops.SubmissionWarning{}},
-		"SubmissionResponse":       {ops.GetSubmissionResponse{}, ops.RetrySubmissionResponse{}, ops.CancelSubmissionResponse{}},
+		"SubmissionResponse":       {ops.GetSubmissionResponse{}, ops.RetrySubmissionResponse{}, ops.RouteUnlistedResponse{}, ops.CancelSubmissionResponse{}},
 	}
 	// Each of these has no struct of its own: a pattern-checked string, a
 	// nullable wrapper, or the error body the next block checks.

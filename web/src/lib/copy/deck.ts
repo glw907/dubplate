@@ -199,7 +199,12 @@ export const API_DETAILS = {
   busy: 'That didn’t go through. Try again.',
   store_url: 'That link doesn’t look right. Use the full address of the page where you got the music, starting with https://.',
   extra: 'Separate tracks take music files only. Leave out the scans and other files, or upload the whole album instead.',
-  manifest: 'The list of files has a mistake: a file is listed twice, or one has a size that can’t be right. Pick the files again.'
+  manifest: 'The list of files has a mistake: a file is listed twice, or one has a size that can’t be right. Pick the files again.',
+  blank_entered_artist: 'Enter the artist’s name as it appears on the album.',
+  long_entered_artist: 'That artist name is too long. Use the name as it appears on the album.',
+  blank_entered_album: 'Enter the album’s title as it appears on the cover.',
+  long_entered_album: 'That title is too long. Use the title as it appears on the cover.',
+  entered_year: 'Enter the year the album came out, such as 1977. If you’re not sure, leave it blank.'
 } as const;
 
 /** The sign-in link a refusal that needs a fresh sign-in offers. */

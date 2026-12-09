@@ -32,6 +32,9 @@ func TestServeHTTPRoutesSubmissionOperations(t *testing.T) {
 			func(*testing.T) any { return submissionSuccesses()[ops.OpListSubmissions].resp }},
 		{ops.OpGetSubmission, idBody, ops.GetSubmissionRequest{SubmissionID: testID},
 			func(*testing.T) any { return testSubmission }},
+		{ops.OpRouteUnlisted, `{"submission_id":"` + testHandle + `","entered_artist":"A","entered_album":"B","entered_year":1977}`,
+			ops.RouteUnlistedRequest{SubmissionID: testID, EnteredArtist: "A", EnteredAlbum: "B", EnteredYear: new(1977)},
+			func(*testing.T) any { return testSubmission }},
 		{ops.OpRetrySubmission, idBody, ops.RetrySubmissionRequest{SubmissionID: testID},
 			func(*testing.T) any { return testSubmission }},
 		{ops.OpCancelSubmission, idBody, ops.CancelSubmissionRequest{SubmissionID: testID},
@@ -120,6 +123,7 @@ func TestServeHTTPSubmissionBodyCaps(t *testing.T) {
 		{"a body one byte over 8 MiB on create_submission", ops.OpCreateSubmission, paddedObject(8<<20 + 1), http.StatusBadRequest},
 		{"a body one byte over 4 KiB on get_submission", ops.OpGetSubmission, paddedObject(defaultBodyCap + 1), http.StatusBadRequest},
 		{"a body one byte over 4 KiB on retry_submission", ops.OpRetrySubmission, paddedObject(defaultBodyCap + 1), http.StatusBadRequest},
+		{"a body one byte over 4 KiB on route_unlisted", ops.OpRouteUnlisted, paddedObject(defaultBodyCap + 1), http.StatusBadRequest},
 		{"a body one byte over 4 KiB on cancel_submission", ops.OpCancelSubmission, paddedObject(defaultBodyCap + 1), http.StatusBadRequest},
 		{"a body one byte over 4 KiB on list_submissions", ops.OpListSubmissions, paddedObject(defaultBodyCap + 1), http.StatusBadRequest},
 	}

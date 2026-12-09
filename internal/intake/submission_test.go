@@ -202,10 +202,10 @@ func TestStatesMatchTheSharedVocabulary(t *testing.T) {
 	}
 }
 
-// TestRetryAndCancelFromEveryState is AC 26's table for the states this
-// pass emits: retry leaves check_unfinished alone, cancel leaves
-// uploading and check_unfinished, and every other cell is a conflict
-// that changes nothing.
+// TestRetryAndCancelFromEveryState is AC 26's table under the service:
+// retry leaves check_unfinished for checking and the two probe states for
+// matching, cancel leaves uploading, check_unfinished, and the two probe
+// states, and every other cell is a conflict that changes nothing.
 func TestRetryAndCancelFromEveryState(t *testing.T) {
 	type action struct {
 		name string
@@ -214,9 +214,12 @@ func TestRetryAndCancelFromEveryState(t *testing.T) {
 		moves map[state]state
 	}
 	actions := []action{
-		{name: "retry", run: (*submissions).retry, moves: map[state]state{stateCheckUnfinished: stateChecking}},
+		{name: "retry", run: (*submissions).retry, moves: map[state]state{
+			stateCheckUnfinished: stateChecking, statePushedBack: stateMatching, stateMatchUnavailable: stateMatching,
+		}},
 		{name: "cancel", run: (*submissions).cancel, moves: map[state]state{
 			stateUploading: stateCancelled, stateCheckUnfinished: stateCancelled,
+			statePushedBack: stateCancelled, stateMatchUnavailable: stateCancelled,
 		}},
 	}
 	for _, a := range actions {

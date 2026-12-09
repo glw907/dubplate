@@ -246,14 +246,32 @@ func roleOf(c gate.Container, path string) role {
 	return roleExtra
 }
 
-// retry moves the uploader's check_unfinished submission back to
-// checking and pokes the worker.
+// heldStates are the states that wait on the member: retry and cancel
+// leave each, and the sweep expires each held past the hold.
+var heldStates = []state{stateCheckUnfinished, statePushedBack, stateMatchUnavailable}
+
+// retryTo is where retry sends a submission from each held state: a
+// check that could not run is checked again, and an album whose match
+// was not taken is matched again.
+var retryTo = map[state]state{
+	stateCheckUnfinished:  stateChecking,
+	statePushedBack:       stateMatching,
+	stateMatchUnavailable: stateMatching,
+}
+
+// retry moves the uploader's submission on by retryTo and pokes the
+// worker.
 func (s *submissions) retry(ctx context.Context, uploader identity.UserID, sub id.ID) error {
 	err := s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		if err := owned(ctx, tx, uploader, sub); err != nil {
+		current, err := ownedState(ctx, tx, uploader, sub)
+		if err != nil {
 			return err
 		}
-		return move(ctx, tx, sub, at, stateChecking, "", stateCheckUnfinished)
+		to, ok := retryTo[current]
+		if !ok {
+			return fmt.Errorf("%w: retry from %s", errWrongState, current)
+		}
+		return move(ctx, tx, sub, at, to, "", current)
 	})
 	if err != nil {
 		return err
@@ -262,14 +280,52 @@ func (s *submissions) retry(ctx context.Context, uploader identity.UserID, sub i
 	return nil
 }
 
-// cancel ends the uploader's submission while it uploads or waits on a
-// check that could not run.
-func (s *submissions) cancel(ctx context.Context, uploader identity.UserID, sub id.ID) error {
+// entered is route_unlisted's form, its names trimmed. year is nil when
+// the member gives none.
+type entered struct {
+	artist, album string
+	year          *int
+}
+
+// routeUnlisted moves the uploader's pushed-back album into the unlisted
+// route's collection under form's names, clearing the match it was
+// pushed back over, and accepts it there unless accept finds a twin. The
+// staged bytes stay where they are.
+func (s *submissions) routeUnlisted(ctx context.Context, uploader identity.UserID, sub id.ID, form entered) error {
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		if err := owned(ctx, tx, uploader, sub); err != nil {
+		current, err := ownedState(ctx, tx, uploader, sub)
+		if err != nil {
 			return err
 		}
-		return move(ctx, tx, sub, at, stateCancelled, "", stateUploading, stateCheckUnfinished)
+		if current != statePushedBack {
+			return fmt.Errorf("%w: route_unlisted from %s", errWrongState, current)
+		}
+		coll, err := routeCollection(ctx, tx, s.log, routeUnlisted, s.earliestAdmin)
+		if err != nil {
+			return err
+		}
+		// database/sql binds a nil *int as NULL and any other as its value.
+		if _, err := tx.Exec(ctx, `UPDATE submissions SET collection_id = ?, entered_artist = ?, entered_album = ?,
+			entered_year = ?, mb_release_id = NULL, match_candidate = NULL WHERE id = ?`,
+			coll, form.artist, form.album, form.year, sub); err != nil {
+			return fmt.Errorf("route to the unlisted collection: %w", err)
+		}
+		to, reason, err := accept(ctx, tx, sub)
+		if err != nil {
+			return err
+		}
+		return move(ctx, tx, sub, at, to, reason, statePushedBack)
+	})
+}
+
+// cancel ends the uploader's submission while it uploads, waits on a
+// check that could not run, or waits on the member after its match.
+func (s *submissions) cancel(ctx context.Context, uploader identity.UserID, sub id.ID) error {
+	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
+		if _, err := ownedState(ctx, tx, uploader, sub); err != nil {
+			return err
+		}
+		return move(ctx, tx, sub, at, stateCancelled, "", append([]state{stateUploading}, heldStates...)...)
 	})
 }
 
@@ -281,17 +337,18 @@ func (s *submissions) expire(ctx context.Context, sub id.ID, reason string, from
 	})
 }
 
-// owned returns errNotFound unless uploader uploaded submission sub, so
-// another member's id reads as an unknown one.
-func owned(ctx context.Context, tx *store.Tx, uploader identity.UserID, sub id.ID) error {
-	var n int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM submissions WHERE id = ? AND user_id = ?`, sub, uploader).Scan(&n); err != nil {
-		return fmt.Errorf("read submission owner: %w", err)
+// ownedState is submission sub's state, or errNotFound unless uploader
+// uploaded it, so another member's id reads as an unknown one.
+func ownedState(ctx context.Context, tx *store.Tx, uploader identity.UserID, sub id.ID) (state, error) {
+	var current state
+	err := tx.QueryRow(ctx, `SELECT state FROM submissions WHERE id = ? AND user_id = ?`, sub, uploader).Scan(&current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", errNotFound
 	}
-	if n == 0 {
-		return errNotFound
+	if err != nil {
+		return "", fmt.Errorf("read submission state: %w", err)
 	}
-	return nil
+	return current, nil
 }
 
 // move compare-and-sets submission sub from one of from to to and
