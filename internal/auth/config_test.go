@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/settings"
+	"github.com/glw907/dubplate/internal/store"
 )
 
 // fixtureSecretAtFloor and fixtureSecretBelowFloor are built rather
@@ -382,5 +384,46 @@ func TestSettingFailureReason(t *testing.T) {
 				t.Errorf("settingFailureReason() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestUnknownAddressDefaultsToGeneric proves the unknown-address
+// answer in force with no stored row answers a stranger exactly as a
+// member: the reader comes from [ConfigFrom] over an empty settings
+// store, so the registry default alone decides the answer.
+func TestUnknownAddressDefaultsToGeneric(t *testing.T) {
+	reg := config.NewRegistry()
+	store.Register(reg)
+	Register(reg)
+	cfg, err := config.Load(magicLinkEnviron(), reg)
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
+	ac, err := ConfigFrom(cfg, settings.NewAccessor(newUsersStore(t), reg))
+	if err != nil {
+		t.Fatalf("ConfigFrom: %v", err)
+	}
+	generic, err := ac.GenericAnswer(t.Context())
+	if err != nil {
+		t.Fatalf("GenericAnswer: %v", err)
+	}
+	if !generic {
+		t.Errorf("GenericAnswer over an unset setting = false, want true")
+	}
+
+	fx := newHandlerFixture(t, fixtureOptions{genericReader: ac.GenericAnswer})
+	member := serveOne(fx.handlers.RequestLink, post("/login", peerIPPort, requestLinkBody("member@example.com")))
+	if m := fx.mail.waitCall(t); m.to != "member@example.com" {
+		t.Errorf("mail to %q, want member@example.com", m.to)
+	}
+	stranger := serveOne(fx.handlers.RequestLink, post("/login", peerIPPort, requestLinkBody("stranger@example.com")))
+	if got, want := responseOf(stranger), responseOf(member); !reflect.DeepEqual(got, want) {
+		t.Errorf("stranger answered %+v, member %+v", got, want)
+	}
+	if strings.Contains(stranger.Body.String(), "admin@example.com") {
+		t.Errorf("the stranger's answer %s names the admin contact", stranger.Body.String())
+	}
+	if got := fx.mail.count(); got != 1 {
+		t.Errorf("mail sent %d times, want 1 (the stranger is sent none)", got)
 	}
 }

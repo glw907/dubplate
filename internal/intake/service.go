@@ -17,8 +17,12 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// maxStoreURL is the longest store URL a submission keeps, in bytes.
-const maxStoreURL = 2048
+// maxStoreURL and maxSourceNote are the longest store URL and source
+// note a submission keeps, in bytes.
+const (
+	maxStoreURL   = 2048
+	maxSourceNote = 2048
+)
 
 // A Service is the member-facing submission operations over the store. It
 // implements [ops.Submissions], taking the caller only from the
@@ -42,10 +46,21 @@ func (s *Service) CreateSubmission(ctx context.Context, actor identity.Actor, re
 		return ops.CreateSubmissionResponse{}, ops.NewError(ops.CodeInvalidRequest,
 			fmt.Sprintf("store_url must be an absolute https URL with a host, at most %d bytes", maxStoreURL)).
 			WithDetail(ops.DetailStoreURL)
+	case len(req.SourceNote) > maxSourceNote:
+		return ops.CreateSubmissionResponse{}, ops.NewError(ops.CodeInvalidRequest,
+			fmt.Sprintf("source_note must be at most %d bytes", maxSourceNote))
 	}
 	lim, err := s.limits(ctx)
 	if err != nil {
 		return ops.CreateSubmissionResponse{}, fmt.Errorf("read intake limits: %w", err)
+	}
+	// A manifest past the file count is refused for that alone before
+	// create waits on the write lock, so an oversized manifest costs the
+	// lock nothing. One within the count is checked whole under the lock.
+	if len(req.Files) > lim.policy.MaxFiles {
+		return ops.CreateSubmissionResponse{}, createError(&manifestError{rejects: gate.Rejects{
+			Submission: []reject.Reason{reject.Of(reject.TooManyFiles)},
+		}})
 	}
 
 	m := gate.Manifest{Unit: unit, Container: container, Source: req.Source}
@@ -67,13 +82,15 @@ func (s *Service) CreateSubmission(ctx context.Context, actor identity.Actor, re
 }
 
 // validStoreURL reports whether raw is empty, which stores nothing, or
-// an absolute https URL with a host within [maxStoreURL] bytes.
+// an absolute https URL with a host within [maxStoreURL] bytes. The
+// prefix is checked byte for byte, as the store's CHECK means it:
+// url.Parse lower-cases the scheme, and the CHECK's LIKE ignores case.
 func validStoreURL(raw string) bool {
 	if raw == "" {
 		return true
 	}
 	u, err := url.Parse(raw)
-	return err == nil && len(raw) <= maxStoreURL && u.Scheme == "https" && u.Hostname() != ""
+	return err == nil && len(raw) <= maxStoreURL && strings.HasPrefix(raw, "https://") && u.Hostname() != ""
 }
 
 // createError maps what create returns to the wire: a client's malformed
@@ -213,23 +230,30 @@ func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.I
 	out.SubmissionID, out.CreatedAt, out.UpdatedAt = sub, store.TimeFromMicros(createdAt), store.TimeFromMicros(updatedAt)
 
 	reasons := &reasonReader{svc: s, collection: coll}
-	out.Events, err = store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (ops.SubmissionEvent, error) {
+	events, err := store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (storedEvent, error) {
 		var at int64
-		var reason sql.NullString
-		var ev ops.SubmissionEvent
-		if err := rows.Scan(&at, &ev.Kind, &reason); err != nil {
+		var ev storedEvent
+		if err := rows.Scan(&at, &ev.Kind, &ev.reason); err != nil {
 			return ev, err
 		}
 		ev.At = store.TimeFromMicros(at)
-		// The column carries no CHECK, so a text that names no code is
-		// an event with no reason rather than an error.
-		if r, ok := reject.Lookup(reject.Code(reason.String)); ok {
-			ev.Reason = &r
-		}
 		return ev, nil
 	}, `SELECT at, kind, reason FROM submission_events WHERE submission_id = ? ORDER BY seq`, sub)
 	if err != nil {
 		return out, fmt.Errorf("read submission events: %w", err)
+	}
+	out.Events = make([]ops.SubmissionEvent, 0, len(events))
+	for _, ev := range events {
+		// The column carries no CHECK, so a text that names no code is
+		// an event with no reason rather than an error.
+		if _, ok := reject.Lookup(reject.Code(ev.reason.String)); ok {
+			r, err := reasons.read(ctx, ev.reason.String)
+			if err != nil {
+				return out, err
+			}
+			ev.Reason = &r
+		}
+		out.Events = append(out.Events, ev.SubmissionEvent)
 	}
 
 	files, err := store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (storedFile, error) {
@@ -282,8 +306,14 @@ func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.I
 	return out, nil
 }
 
-// storedFile and storedWarning carry a row's stored code beside the
-// wire value, which is rendered once the query's rows are closed.
+// storedEvent, storedFile, and storedWarning carry a row's stored code
+// beside the wire value, which is rendered once the query's rows are
+// closed.
+type storedEvent struct {
+	ops.SubmissionEvent
+	reason sql.NullString
+}
+
 type storedFile struct {
 	ops.SubmissionFile
 	verdict sql.NullString
