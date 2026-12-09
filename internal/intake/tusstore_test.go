@@ -195,6 +195,34 @@ func (faultyUpload) GetInfo(context.Context) (handler.FileInfo, error) {
 func (faultyUpload) GetReader(context.Context) (io.ReadCloser, error) { return nil, errStagingPath }
 func (faultyUpload) FinishUpload(context.Context) error               { return errStagingPath }
 
+// createFaultStore holds no upload, and its create fails with
+// errStagingPath, as a full disk fails the filestore's create.
+type createFaultStore struct{}
+
+func (createFaultStore) NewUpload(context.Context, handler.FileInfo) (handler.Upload, error) {
+	return nil, errStagingPath
+}
+
+func (createFaultStore) GetUpload(context.Context, string) (handler.Upload, error) {
+	return nil, handler.ErrNotFound
+}
+
+// TestTusStoreCreateFaultNamesNoPath proves a create the store fails
+// answers errTusInternal, naming no path, and the log keeps the fault.
+func TestTusStoreCreateFaultNamesNoPath(t *testing.T) {
+	var logs bytes.Buffer
+	s := newTusStore(createFaultStore{}, slog.New(slog.NewJSONHandler(&logs, nil)))
+
+	_, err := s.NewUpload(t.Context(), handler.FileInfo{ID: "0123", Size: 10})
+
+	if !errors.Is(err, errTusInternal) || strings.Contains(err.Error(), "/srv/staging") {
+		t.Errorf("error = %v, want errTusInternal naming no path", err)
+	}
+	if !strings.Contains(logs.String(), "/srv/staging") {
+		t.Errorf("log %q does not keep the fault", logs.String())
+	}
+}
+
 // TestTusStoreUploadFaultsNameNoPath proves every method of an upload
 // the wrapper returns answers errTusInternal for a store fault, and the
 // log keeps the fault.

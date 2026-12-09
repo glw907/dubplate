@@ -496,8 +496,8 @@ example one.
 `DUBPLATE_UNKNOWN_ADDRESS_ANSWER` is `generic` by default, and the second value
 is `kind`. The default gives a member and a stranger the same answer, which says
 a link is on its way if the address belongs to a member, so it hides who is a
-member. `kind` answers the two differently. Three facts about `kind` follow from
-how the limits compose.
+member. `kind` answers the two differently. Three facts follow from how `kind`
+and the limits compose.
 
 #### The kind answer reveals two things
 

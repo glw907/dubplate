@@ -16,7 +16,8 @@ import (
 // the wrapper logs each such error and hands tusd errTusInternal in its
 // place. It also serializes creates of one upload id and refuses one
 // whose upload exists: the filestore creates with O_TRUNC, so a second
-// create would empty an upload the first one filled.
+// create would empty an upload the first one filled. The lock is the
+// store's, so one staging directory takes one tusStore.
 type tusStore struct {
 	store handler.DataStore
 	log   *slog.Logger
