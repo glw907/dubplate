@@ -177,23 +177,34 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	}
 	routes.Register(tusRouteName, tusMount)
 
-	go sweepNonces(ctx, nonces, shell.Logger())
-	return &server{shell: shell, store: h, intake: in}, nil
+	sweepCtx, stopSweep := context.WithCancel(ctx)
+	sweepDone := make(chan struct{})
+	go func() {
+		defer close(sweepDone)
+		sweepNonces(sweepCtx, nonces, shell.Logger())
+	}()
+	return &server{shell: shell, store: h, intake: in, stopNonceSweep: stopSweep, nonceSweepDone: sweepDone}, nil
 }
 
 // A server is what newServeShell builds: the shell, the store it holds
-// open, and intake, whose work runs against that store.
+// open, intake, whose work runs against that store, and the nonce
+// sweep's stop and its done channel, which closes once the sweep has
+// returned.
 type server struct {
-	shell  *serve.Shell
-	store  *store.Handle
-	intake *intake.Intake
+	shell          *serve.Shell
+	store          *store.Handle
+	intake         *intake.Intake
+	stopNonceSweep context.CancelFunc
+	nonceSweepDone <-chan struct{}
 }
 
-// Close tears the build down in the one safe order: intake's context is
-// cancelled and its workers and sweep waited for, then its lease is
-// released, and only then is the store closed, so no verdict or cleanup
-// runs against a closing store.
+// Close tears the build down in the one safe order: the nonce sweep is
+// stopped and waited for, intake's context is cancelled and its workers
+// and sweep waited for, then its lease is released, and only then is the
+// store closed, so no sweep, verdict, or cleanup outlives Close.
 func (s *server) Close() error {
+	s.stopNonceSweep()
+	<-s.nonceSweepDone
 	return errors.Join(s.intake.Close(), s.store.Close())
 }
 
