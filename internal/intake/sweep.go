@@ -107,10 +107,6 @@ func (in *Intake) expireIdle(ctx context.Context, window time.Duration) error {
 	return errors.Join(errs...)
 }
 
-// heldStates are the states that wait on the member, each for at most
-// the hold.
-var heldStates = []state{stateCheckUnfinished, statePushedBack, stateMatchUnavailable}
-
 // expireHeld expires each submission that has waited on the member past
 // hold.
 func (in *Intake) expireHeld(ctx context.Context, hold time.Duration) error {

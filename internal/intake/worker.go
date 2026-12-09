@@ -119,12 +119,9 @@ func (in *Intake) check(ctx context.Context, sub id.ID) {
 		err := in.subs.commitVerdict(ctx, sub, v)
 		if err != nil && !errors.Is(err, errWrongState) {
 			log.Error("intake: commit a verdict", "error", err)
-			if in.failures.failed(sub, err) {
-				log.Error("intake: a verdict failed to commit too often; the check could not finish")
-				if err := in.unfinish(ctx, sub); err != nil {
-					log.Error("intake: record a check whose verdict could not commit", "error", err)
-				}
-			}
+			// The archive's members are scratch until a verdict, so the
+			// check gives up as one that could not run.
+			in.backstop(ctx, sub, err, log, in.unfinish)
 			return
 		}
 		in.failures.clear(sub)
@@ -173,6 +170,23 @@ func (c *commitFailures) clear(sub id.ID) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.n, sub)
+}
+
+// backstop counts err, a failed verdict or probe commit, against sub.
+// Once the count reaches its limit, it runs giveUp, the move that ends
+// the job as one that could not run, and starts the count again. A
+// giveUp that fails too is logged and left for the sweep's next wake.
+func (in *Intake) backstop(ctx context.Context, sub id.ID, err error, log *slog.Logger,
+	giveUp func(context.Context, id.ID) error) {
+	if !in.failures.failed(sub, err) {
+		return
+	}
+	log.Error("intake: a commit failed too often; giving up on it")
+	if err := giveUp(ctx, sub); err != nil {
+		log.Error("intake: record a job whose commit kept failing", "error", err)
+		return
+	}
+	in.failures.clear(sub)
 }
 
 // judgeContained is judge with a panic in a decoder or the ZIP reader, on a

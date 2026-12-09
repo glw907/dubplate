@@ -187,18 +187,27 @@ const maxEnteredName = 512
 // trimmed of surrounding space.
 func enteredForm(req ops.RouteUnlistedRequest) (entered, error) {
 	form := entered{artist: strings.TrimSpace(req.EnteredArtist), album: strings.TrimSpace(req.EnteredAlbum), year: req.EnteredYear}
-	switch {
-	case form.artist == "" || len(form.artist) > maxEnteredName:
-		return entered{}, ops.NewError(ops.CodeInvalidRequest,
-			fmt.Sprintf("entered_artist must be non-empty and at most %d bytes", maxEnteredName)).WithDetail(ops.DetailEnteredArtist)
-	case form.album == "" || len(form.album) > maxEnteredName:
-		return entered{}, ops.NewError(ops.CodeInvalidRequest,
-			fmt.Sprintf("entered_album must be non-empty and at most %d bytes", maxEnteredName)).WithDetail(ops.DetailEnteredAlbum)
-	case form.year != nil && (*form.year < 1000 || *form.year > 9999):
+	if err := enteredName(form.artist, ops.DetailEnteredArtist); err != nil {
+		return entered{}, err
+	}
+	if err := enteredName(form.album, ops.DetailEnteredAlbum); err != nil {
+		return entered{}, err
+	}
+	if form.year != nil && (*form.year < 1000 || *form.year > 9999) {
 		return entered{}, ops.NewError(ops.CodeInvalidRequest, "entered_year must be from 1000 to 9999").
 			WithDetail(ops.DetailEnteredYear)
 	}
 	return form, nil
+}
+
+// enteredName refuses a trimmed name that is empty or past
+// maxEnteredName bytes, under the field the detail names.
+func enteredName(name string, field ops.Detail) error {
+	if name == "" || len(name) > maxEnteredName {
+		return ops.NewError(ops.CodeInvalidRequest,
+			fmt.Sprintf("%s must be non-empty and at most %d bytes", field, maxEnteredName)).WithDetail(field)
+	}
+	return nil
 }
 
 // CancelSubmission implements [ops.Submissions].

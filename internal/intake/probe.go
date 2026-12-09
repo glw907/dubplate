@@ -66,7 +66,7 @@ type probeOutcome struct {
 // probe matches matching submission sub against MusicBrainz and commits
 // the outcome. A cancelled ctx commits nothing, so the submission stays
 // matching for the next start; a store fault leaves it for the next
-// wake, until the backstop in giveUpMatch stops it.
+// wake, until the backstop stops it.
 func (in *Intake) probe(ctx context.Context, sub id.ID) {
 	log := in.cfg.Log.With("submission", sub.String())
 	out, err := in.match(ctx, sub, log)
@@ -76,7 +76,13 @@ func (in *Intake) probe(ctx context.Context, sub id.ID) {
 	err = in.subs.commitProbe(ctx, sub, out)
 	if err != nil && !errors.Is(err, errWrongState) {
 		log.Error("intake: commit a match", "error", err)
-		in.giveUpMatch(ctx, sub, err, log)
+		// A probe gives up as match_unavailable, never check_unfinished:
+		// from matching on, an archive's staged bytes are its members,
+		// and check_unfinished stages the archive itself. The member's
+		// retry probes again over the bytes matching kept.
+		in.backstop(ctx, sub, err, log, func(ctx context.Context, sub id.ID) error {
+			return in.subs.commitProbe(ctx, sub, probeOutcome{to: stateMatchUnavailable})
+		})
 		return
 	}
 	in.failures.clear(sub)
@@ -85,22 +91,6 @@ func (in *Intake) probe(ctx context.Context, sub id.ID) {
 	}
 	if err := in.cleanSubmission(ctx, sub); err != nil {
 		log.Error("intake: clean up after a match", "error", err)
-	}
-}
-
-// giveUpMatch counts err, a failed probe commit, against matching
-// submission sub. Once the count reaches its limit, it moves sub to
-// match_unavailable, where the member's retry probes again over the
-// bytes matching kept. It never uses check_unfinished: from matching on,
-// an archive's staged bytes are its members, and that state stages the
-// archive itself.
-func (in *Intake) giveUpMatch(ctx context.Context, sub id.ID, err error, log *slog.Logger) {
-	if !in.failures.failed(sub, err) {
-		return
-	}
-	log.Error("intake: a match failed to commit too often; it is unavailable")
-	if err := in.subs.commitProbe(ctx, sub, probeOutcome{to: stateMatchUnavailable}); err != nil {
-		log.Error("intake: record a match that could not commit", "error", err)
 	}
 }
 

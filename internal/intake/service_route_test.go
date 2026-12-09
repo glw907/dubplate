@@ -67,7 +67,6 @@ func TestServiceRouteUnlistedLandsInUnlistedMusic(t *testing.T) {
 //
 // Mutation: the form takes a name of 513 bytes.
 func TestServiceRouteUnlistedRefusesABadForm(t *testing.T) {
-	year := func(y int) *int { return &y }
 	long := strings.Repeat("a", 513)
 	tests := []struct {
 		name   string
@@ -79,11 +78,11 @@ func TestServiceRouteUnlistedRefusesABadForm(t *testing.T) {
 		{"a 513-byte artist", ops.RouteUnlistedRequest{EnteredArtist: long, EnteredAlbum: "Album"}, ops.DetailEnteredArtist},
 		{"an empty album", ops.RouteUnlistedRequest{EnteredArtist: "Artist"}, ops.DetailEnteredAlbum},
 		{"a 513-byte album", ops.RouteUnlistedRequest{EnteredArtist: "Artist", EnteredAlbum: long}, ops.DetailEnteredAlbum},
-		{"year 999", ops.RouteUnlistedRequest{EnteredArtist: "Artist", EnteredAlbum: "Album", EnteredYear: year(999)}, ops.DetailEnteredYear},
-		{"year 10000", ops.RouteUnlistedRequest{EnteredArtist: "Artist", EnteredAlbum: "Album", EnteredYear: year(10000)}, ops.DetailEnteredYear},
-		{"no fault, at the low bounds", ops.RouteUnlistedRequest{EnteredArtist: strings.Repeat("a", 512), EnteredAlbum: "Album", EnteredYear: year(1000)}, ""},
+		{"year 999", ops.RouteUnlistedRequest{EnteredArtist: "Artist", EnteredAlbum: "Album", EnteredYear: new(999)}, ops.DetailEnteredYear},
+		{"year 10000", ops.RouteUnlistedRequest{EnteredArtist: "Artist", EnteredAlbum: "Album", EnteredYear: new(10000)}, ops.DetailEnteredYear},
+		{"no fault, at the low bounds", ops.RouteUnlistedRequest{EnteredArtist: strings.Repeat("a", 512), EnteredAlbum: "Album", EnteredYear: new(1000)}, ""},
 		{"no fault, with no year", ops.RouteUnlistedRequest{EnteredArtist: "Artist", EnteredAlbum: strings.Repeat("a", 512)}, ""},
-		{"no fault, at the top year", ops.RouteUnlistedRequest{EnteredArtist: "Artist", EnteredAlbum: "Album", EnteredYear: year(9999)}, ""},
+		{"no fault, at the top year", ops.RouteUnlistedRequest{EnteredArtist: "Artist", EnteredAlbum: "Album", EnteredYear: new(9999)}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
