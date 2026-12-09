@@ -98,14 +98,6 @@ Waits on: nothing; Geoff ruled #92 on 2026-12-08.
   so the bump re-runs `make derive` and checks the oracle goldens. The certifi pin is #175. #improvement #infra
   (2026-11-16) *(swept 2026-11-30)*
   Placement: milestone intake.
-- [ ] **#193** `required: [va]` in the matcher's tunables drops every non-VA release, where beets filters nothing.
-  beets tests a required field against `None`, and `va` is a `bool` that defaults to `False`, never `None`. The Go
-  check is `!i.VA` (`internal/engine/matcher/candidate.go:57`). The `year`, `original_year`, and `mediums` fields
-  diverge the same way where beets holds 0 rather than `None`. Ruled by Geoff on 2026-11-29: make `va` match beets, so
-  requiring it filters nothing, and settle the three integer fields the same way in the same change. It rides with
-  `intake-2`'s match probe, the first caller that sets `required`. Found by PR #34's review (`engine`) #bug #pipeline
-  #milestone:intake (2026-11-29) *(swept 2026-11-30)*
-  Placement: milestone intake.
 - [ ] **#8** tus-js-client 5.0 watch item: `web/package.json` pins 4.3.1. Record the 5.0 upgrade verdict at the intake
   round's uploader pass, under the dependency-upgrade sweep. #upload #milestone:intake *(swept 2026-11-30)*
   Placement: milestone intake.
@@ -150,32 +142,6 @@ Waits on: nothing; Geoff ruled #92 on 2026-12-08.
 - [ ] **#85** `intake-3` carries the visual identity spec's records the intake spec moved: the catalog line's format
   (VI:243-244), and the list view, filtering, album page, and phone layouts in "Open for rung 7" (VI:370-391), which
   move to the web pass after rung 9; and the sitting rules' two items. #milestone:intake *(swept 2026-11-30)*
-  Placement: milestone intake.
-- [ ] **#87** `intake-2` hardening from `intake-1`'s PR #6 triage (items 1 to 4 and 12): a directory-bytes cap for the
-  ZIP walk (`zip.NewReader` allocates each header's name, extra, and comment, up to 192 KB each, after the count
-  passes); tusd's own 500 on a filestore fault carries the staging path to the member, which needs a
-  datastore wrapper, since the wrapper deliberately wraps no `ResponseWriter` (`internal/intake/tuswrap.go:68-70`); a
-  backstop that moves a submission to `check-unfinished` after N consecutive verdict-commit failures (the one reachable
-  cause, a member named like its archive, is closed); whether a decoder panic should end in `corrupt`, where
-  `judgeContained` (`internal/intake/worker.go:116-124`) now ends it in `check-unfinished`; and `store_url`'s
-  case-insensitive `LIKE`, an unbounded `source_note`, manifest work under the store write lock before the `MaxFiles`
-  check, create and cancel without a rate limit (the session cap counts only `uploading`), concurrent creates of one
-  file truncating the member's own upload, and an authorize-versus-tusd-lock race that lets one PATCH write after a
-  cancel (bounded, swept). Found by the `intake-1` pass, 2026-10-12 #milestone:intake #security *(swept 2026-11-30)*
-  Placement: milestone intake.
-- [ ] **#88** `sweepNonces` (`cmd/dubplate-server/servewire.go:324`), started at `servewire.go:173`, is never joined
-  at teardown. The boundary-probe hang is #144. #milestone:intake #test *(swept 2026-11-30)*
-  Placement: milestone intake.
-- [ ] **#92** `intake-2`'s first task, the three rulings from PR #6's triage (items 5 to 7), which Geoff ruled on
-  2026-12-08 ("I accept all four"). Drop the minimum-block-size rule in `internal/intake/gate/decode.go:103`: it buys
-  no security, since an attacker declares a minimum of 0 or 1, and it can refuse a stream-copied file with a short
-  frame mid-stream. Then add the two missing tests, a clean file whose short final frame is below STREAMINFO's minimum
-  and a long silent track under the PCM budget. `DUBPLATE_INTAKE_MAX_ALBUM_BYTES`, `..._MAX_PICTURE_BYTES`,
-  `..._MAX_TAG_BYTES`, and `..._CHECK_WORKERS` stay `NotSensitive`: each has a ceiling in code, and none is a secret.
-  `DUBPLATE_UNKNOWN_ADDRESS_ANSWER`'s default moves from `kind` to `generic`, so an outsider can't learn which
-  addresses are members (OWASP's Authentication Cheat Sheet); the `generic` reply says a link is on its way if the
-  address belongs to a member. Found by the `intake-1` pass, 2026-10-12 #milestone:intake #security *(swept
-  2026-11-30)*
   Placement: milestone intake.
 - [ ] **#159** The MusicBrainz client has no request pacing: `engine` deleted the limiter, and the public service
   wants about one request a second; `internal/engine/musicbrainz/retry.go` holds only the retry policy. `intake`'s
@@ -862,6 +828,14 @@ Items that wait for work on a named path.
 ## Unplaced
 
 Swept first. Each sweep places these items or drops them.
+
+- [ ] **#219** A commit that always outlasts its write wait retries without limit. The intake backstop (`internal/intake/worker.go`)
+  skips a busy store on purpose, `Store.Update` returns the context's error when its write wait runs out
+  (`internal/store/write.go:40-44`), and so a store that stays busy leaves a submission in its state with no exit
+  but the sweep's stall mail. Make a timed-out write wrap `store.ErrWriteBusy`, then give the backstop a limit for
+  busy failures. Geoff accepted the unbounded retry on 2026-12-09 for now. Found by `probe-states` (PR #49)
+  #bug #intake (2026-12-09)
+  Placement: unplaced.
 
 
 
