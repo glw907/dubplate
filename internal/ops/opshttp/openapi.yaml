@@ -269,9 +269,11 @@ paths:
       description: >-
         Valid only from pushed_back, and the bytes are not sent again. The
         album is accepted in "Unlisted music", or rejected when that
-        collection already holds it. A missing, blank, or over-long
-        entered_artist or entered_album, or an entered_year outside 1000 to
-        9999, answers invalid_request with the field's name as its detail.
+        collection already holds it. A missing or blank entered_artist or
+        entered_album answers invalid_request with detail
+        blank_entered_artist or blank_entered_album, one past 512 bytes with
+        long_entered_artist or long_entered_album, and an entered_year
+        outside 1000 to 9999 with entered_year.
         Answers conflict from any other state.
       requestBody:
         required: true
@@ -400,8 +402,10 @@ components:
                 - store_url
                 - extra
                 - manifest
-                - entered_artist
-                - entered_album
+                - blank_entered_artist
+                - long_entered_artist
+                - blank_entered_album
+                - long_entered_album
                 - entered_year
             rejects: { $ref: "#/components/schemas/Rejects" }
     UserID:

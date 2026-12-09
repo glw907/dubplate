@@ -187,10 +187,10 @@ const maxEnteredName = 512
 // trimmed of surrounding space.
 func enteredForm(req ops.RouteUnlistedRequest) (entered, error) {
 	form := entered{artist: strings.TrimSpace(req.EnteredArtist), album: strings.TrimSpace(req.EnteredAlbum), year: req.EnteredYear}
-	if err := enteredName(form.artist, ops.DetailEnteredArtist); err != nil {
+	if err := enteredName(form.artist, "entered_artist", ops.DetailBlankEnteredArtist, ops.DetailLongEnteredArtist); err != nil {
 		return entered{}, err
 	}
-	if err := enteredName(form.album, ops.DetailEnteredAlbum); err != nil {
+	if err := enteredName(form.album, "entered_album", ops.DetailBlankEnteredAlbum, ops.DetailLongEnteredAlbum); err != nil {
 		return entered{}, err
 	}
 	if form.year != nil && (*form.year < 1000 || *form.year > 9999) {
@@ -200,12 +200,15 @@ func enteredForm(req ops.RouteUnlistedRequest) (entered, error) {
 	return form, nil
 }
 
-// enteredName refuses a trimmed name that is empty or past
-// maxEnteredName bytes, under the field the detail names.
-func enteredName(name string, field ops.Detail) error {
-	if name == "" || len(name) > maxEnteredName {
+// enteredName refuses a trimmed name that is empty, under the blank
+// detail, or past maxEnteredName bytes, under the long one.
+func enteredName(name, field string, blank, long ops.Detail) error {
+	switch {
+	case name == "":
+		return ops.NewError(ops.CodeInvalidRequest, field+" must not be empty").WithDetail(blank)
+	case len(name) > maxEnteredName:
 		return ops.NewError(ops.CodeInvalidRequest,
-			fmt.Sprintf("%s must be non-empty and at most %d bytes", field, maxEnteredName)).WithDetail(field)
+			fmt.Sprintf("%s must be at most %d bytes", field, maxEnteredName)).WithDetail(long)
 	}
 	return nil
 }

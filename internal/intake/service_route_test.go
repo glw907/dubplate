@@ -108,6 +108,7 @@ func TestServiceRouteUnlistedLandsInUnlistedMusic(t *testing.T) {
 // year is no fault.
 //
 // Mutation: the form takes a name of 513 bytes.
+// Mutation: a too-long name answers the blank key.
 func TestServiceRouteUnlistedRefusesABadForm(t *testing.T) {
 	long := strings.Repeat("a", 513)
 	tests := []struct {
@@ -115,11 +116,12 @@ func TestServiceRouteUnlistedRefusesABadForm(t *testing.T) {
 		req    ops.RouteUnlistedRequest
 		detail ops.Detail
 	}{
-		{"an empty artist", ops.RouteUnlistedRequest{EnteredAlbum: "Album"}, ops.DetailEnteredArtist},
-		{"a blank artist", ops.RouteUnlistedRequest{EnteredArtist: " \t ", EnteredAlbum: "Album"}, ops.DetailEnteredArtist},
-		{"a 513-byte artist", ops.RouteUnlistedRequest{EnteredArtist: long, EnteredAlbum: "Album"}, ops.DetailEnteredArtist},
-		{"an empty album", ops.RouteUnlistedRequest{EnteredArtist: "Artist"}, ops.DetailEnteredAlbum},
-		{"a 513-byte album", ops.RouteUnlistedRequest{EnteredArtist: "Artist", EnteredAlbum: long}, ops.DetailEnteredAlbum},
+		{"an empty artist", ops.RouteUnlistedRequest{EnteredAlbum: "Album"}, ops.DetailBlankEnteredArtist},
+		{"a blank artist", ops.RouteUnlistedRequest{EnteredArtist: " \t ", EnteredAlbum: "Album"}, ops.DetailBlankEnteredArtist},
+		{"a 513-byte artist", ops.RouteUnlistedRequest{EnteredArtist: long, EnteredAlbum: "Album"}, ops.DetailLongEnteredArtist},
+		{"an empty album", ops.RouteUnlistedRequest{EnteredArtist: "Artist"}, ops.DetailBlankEnteredAlbum},
+		{"a blank album", ops.RouteUnlistedRequest{EnteredArtist: "Artist", EnteredAlbum: "  "}, ops.DetailBlankEnteredAlbum},
+		{"a 513-byte album", ops.RouteUnlistedRequest{EnteredArtist: "Artist", EnteredAlbum: long}, ops.DetailLongEnteredAlbum},
 		{"year 999", ops.RouteUnlistedRequest{EnteredArtist: "Artist", EnteredAlbum: "Album", EnteredYear: new(999)}, ops.DetailEnteredYear},
 		{"year 10000", ops.RouteUnlistedRequest{EnteredArtist: "Artist", EnteredAlbum: "Album", EnteredYear: new(10000)}, ops.DetailEnteredYear},
 		{"no fault, at the low bounds", ops.RouteUnlistedRequest{EnteredArtist: strings.Repeat("a", 512), EnteredAlbum: "Album", EnteredYear: new(1000)}, ""},
