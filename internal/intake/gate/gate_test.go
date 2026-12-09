@@ -84,6 +84,11 @@ func TestPrefixDuplicate(t *testing.T) {
 		{"file first", []string{"a.flac", "a.flac/b.flac"}, []string{"a.flac/b.flac=unsafe_path"}},
 		{"file last", []string{"a.flac/b.flac", "a.flac"}, []string{"a.flac/b.flac=unsafe_path"}},
 		{"a name that only begins with another", []string{"a.flac", "a.flac2/b.flac"}, nil},
+		// The depth check runs first, so the prefix walk never meets more
+		// directories than MaxPathDepth allows: a path of megabytes and
+		// thousands of slashes is refused in one linear pass, never one map
+		// lookup per slash, each hashing the prefix (#126's review).
+		{"a path too deep under a file", []string{"a", "a/b/c/d.flac"}, []string{"a/b/c/d.flac=path_too_deep"}},
 	}
 	for _, tt := range manifestCases {
 		t.Run("manifest: "+tt.name, func(t *testing.T) {

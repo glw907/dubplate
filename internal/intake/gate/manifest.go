@@ -59,10 +59,10 @@ var sources = []string{"bought", "cd", "vinyl", "free_download", "own_recording"
 // every reason rather than stopping at the first. It returns an error, and
 // no reasons, for a manifest that is malformed rather than refused.
 //
-// A file's reason is the first of: unsafe_path, path_too_deep, then, for
-// loose files, bad_extension. A path under another file's name is
-// unsafe_path, whichever the manifest lists first. Extras count toward the
-// album's size.
+// A file's reason is the first of: unsafe_path for a name [ValidPath]
+// refuses, path_too_deep, unsafe_path for a path under another file's name
+// whichever the manifest lists first, then, for loose files, bad_extension.
+// Extras count toward the album's size.
 func CheckManifest(m Manifest, p Policy) (Rejects, error) {
 	seen := make(map[string]bool, len(m.Files))
 	for _, f := range m.Files {
@@ -118,15 +118,23 @@ func CheckManifest(m Manifest, p Policy) (Rejects, error) {
 }
 
 // pathFault returns the reason a declared path is refused, and false when
-// it passes. files is every declared path, so a path under another file's
-// name is refused, never the shorter file. A ZIP's one path is never a
-// music file, so only loose files meet the extension check.
+// it passes. files is every declared path. A path under another file's
+// name is refused, never the shorter file.
+//
+// The depth check comes first. A manifest path has no length cap and is
+// judged under the store's write lock, and the prefix check costs a map
+// lookup per slash; past MaxPathDepth slashes it never runs.
+//
+// A ZIP's one path is never a music file. Only loose files meet the
+// extension check.
 func (p Policy) pathFault(name, ext string, c Container, files map[string]bool) (reject.Reason, bool) {
 	switch {
-	case !ValidPath(name), underFile(name, files):
+	case !ValidPath(name):
 		return reject.Of(reject.UnsafePath), true
 	case strings.Count(name, "/")+1 > p.MaxPathDepth:
 		return reject.Of(reject.PathTooDeep), true
+	case underFile(name, files):
+		return reject.Of(reject.UnsafePath), true
 	case c == ContainerFiles && isAudioExt(ext):
 		if _, ok := p.admitted(ext); !ok {
 			return reject.BadExtensionFor(p.Allowlist), true
