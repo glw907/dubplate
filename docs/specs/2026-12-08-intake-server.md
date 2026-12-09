@@ -1,6 +1,6 @@
 # Spec: intake's server half
 
-Status: proposed
+Status: approved. Geoff approved it on 2026-12-08 ("approved.").
 
 ## Intent
 
