@@ -190,6 +190,26 @@ func TestDirectoryStarts(t *testing.T) {
 	}
 }
 
+// BenchmarkWalkZIPDeepNames is the prefix check's worst archive under the
+// directory cap: 127 member names of 65,000 bytes, each "a/" repeated, so
+// each name holds 32,500 slashes. A check that hashes every prefix again
+// does about 10^11 bytes of work on it.
+func BenchmarkWalkZIPDeepNames(b *testing.B) {
+	f := newZIPFixture(b)
+	deep := strings.Repeat("a/", 32_499)
+	for i := range 127 {
+		f.file(fmt.Sprintf("%s%03d.flac", deep, i), "a")
+	}
+	data := f.bytes()
+	p := zipPolicy()
+	p.MaxFiles = 200
+	for b.Loop() {
+		if _, err := walkZIP(bytes.NewReader(data), int64(len(data)), p, UnitAlbum); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 // TestDirectoryBytes holds #87's directory cap: an archive whose central
 // directory runs past 8 MiB is unpack_failed before archive/zip allocates a
 // name, extra field, or comment, though its entry count is within MaxFiles

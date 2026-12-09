@@ -112,10 +112,10 @@ func walkZIP(ra io.ReaderAt, size int64, p Policy, unit Unit) (*ZIPArchive, erro
 
 	// Every file's name, gathered first, so a name under a file's is refused
 	// whichever the directory lists first.
-	files := make(map[string]bool, len(zr.File))
+	files := newFileSet(len(zr.File))
 	for _, f := range zr.File {
 		if !strings.HasSuffix(f.Name, "/") {
-			files[f.Name] = true
+			files.add(f.Name)
 		}
 	}
 
@@ -299,12 +299,12 @@ func archiveFault(src *recordedReaderAt, err error) error {
 // is name with any trailing slash cut: a regular file or an empty
 // directory, under a valid name that no file in files claims as one of its
 // directories.
-func storable(f *zip.File, name string, isDir bool, files map[string]bool) bool {
+func storable(f *zip.File, name string, isDir bool, files fileSet) bool {
 	switch {
-	case !ValidPath(name), f.Mode().Type()&^fs.ModeDir != 0, underFile(name, files):
+	case !ValidPath(name), f.Mode().Type()&^fs.ModeDir != 0, files.underFile(name):
 		return false
 	case isDir:
-		return f.UncompressedSize64 == 0 && !files[name]
+		return f.UncompressedSize64 == 0 && !files.has(name)
 	}
 	return true
 }

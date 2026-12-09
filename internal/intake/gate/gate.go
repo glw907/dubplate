@@ -7,7 +7,9 @@ package gate
 import (
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -60,14 +62,46 @@ func ValidPath(p string) bool {
 	return true
 }
 
-// underFile reports whether one of name's directories is itself a name in
-// files. The library could not store both: a.flac/b.flac needs a.flac to
-// be a directory, and the file holds that name.
-func underFile(name string, files map[string]bool) bool {
+// fileSet is the set of file names a submission declares, for the check
+// that no name sits under another's: the library could not store both
+// a.flac and a.flac/b.flac, since the second needs a.flac to be a
+// directory.
+//
+// It is keyed by a seeded hash, so [fileSet.underFile] hashes a name once,
+// byte by byte, reading the hash at each slash, and compares strings only
+// when a hash matches. A map of strings would hash each prefix whole, and a
+// name of thousands of slashes would cost the square of its length.
+type fileSet struct {
+	seed   maphash.Seed
+	byHash map[uint64][]string
+}
+
+func newFileSet(n int) fileSet {
+	return fileSet{seed: maphash.MakeSeed(), byHash: make(map[uint64][]string, n)}
+}
+
+func (s fileSet) add(name string) {
+	h := maphash.String(s.seed, name)
+	s.byHash[h] = append(s.byHash[h], name)
+}
+
+func (s fileSet) has(name string) bool {
+	return s.holds(maphash.String(s.seed, name), name)
+}
+
+func (s fileSet) holds(h uint64, name string) bool {
+	return slices.Contains(s.byHash[h], name)
+}
+
+// underFile reports whether one of name's directories is a name in s.
+func (s fileSet) underFile(name string) bool {
+	var h maphash.Hash
+	h.SetSeed(s.seed)
 	for i := range len(name) {
-		if name[i] == '/' && files[name[:i]] {
+		if name[i] == '/' && s.holds(h.Sum64(), name[:i]) {
 			return true
 		}
+		_ = h.WriteByte(name[i])
 	}
 	return false
 }
