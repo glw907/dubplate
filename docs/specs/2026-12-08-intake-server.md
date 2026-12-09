@@ -134,7 +134,7 @@ Every task is neutral on the forward hooks, 23 and 24 included: all are pure Go,
 | ZIP directory bytes | task 2: an 8 MiB cap, the create body cap (`internal/ops/opshttp/opshttp.go:23-25`), counted in `skipHeader`'s pass (`gate/zipcount.go:76-88`) before `zip.NewReader`; past it, `unpack_failed` |
 | tusd's 500 carrying the staging path | task 3: tusd puts a plain error's text in the 500's body (`pkg/handler/unrouted_handler.go:1288-1290`, v2 in the module cache), so a datastore wrapper over the filestore logs a store error and returns a `handler.Error` with no path |
 | concurrent creates of one file | task 3: the same wrapper serializes `NewUpload` per id and refuses one whose upload exists |
-| the verdict-commit backstop | task 4: three consecutive failed commits of one submission move it to `check_unfinished` |
+| the verdict-commit backstop | task 4: three failed commits of one submission, busy aside, move it to `check_unfinished` (task 4's table) |
 | a decoder panic | ruled, no code: it stays `check_unfinished` (`worker.go:116-124`, pinned by `worker_fault_test.go:55`). A panic is the server's defect, and `corrupt` would delete the bytes; task 4 lists the clause closed |
 | `store_url`'s case-insensitive `LIKE` | task 3: refuse a URL whose text does not begin `https://` byte for byte, so Go agrees with the CHECK (`0006_intake.sql:21`) |
 | an unbounded `source_note` | task 3: refuse past 2,048 bytes with `invalid_request`, as `maxStoreURL` (`service.go:21`) |
@@ -160,12 +160,15 @@ Scoped to `### intake` and the On touch items the files match. `check-backlog --
 
 ## Tasks
 
-Stops: `probe-pace`, Geoff's merge, which `probe-states` waits on; `gate-fixes` and `intake-hardening`, Geoff's
-merges, which nothing waits on; then `probe-states`, which nothing waits on.
+Stops: `gate-fixes`, then `intake-hardening`, then `probe-pace`, Geoff's merges in that order, so `probe-states`,
+which waits on `probe-pace`, branches from a master holding task 3's `service.go`; then `probe-states`, which nothing
+waits on.
 
 Every task is `auth-data`: Opus, test-first, mutation proofs (`dubplate-build` "Conventions"), and the reviewers
 `standards:diff-reviewer` and `standards:web-auth-security-reviewer`. Member uploads are the only outside input, and
-the gate trusts none of their bytes. `T` is the task's name; `B` is `$(git merge-base origin/master HEAD)`.
+the gate trusts none of their bytes. A test that passes at the start commit is proved by a named mutation that makes
+it fail, recorded under `## Proofs`, never by an invented failure. `T` is the task's name; `B` is
+`$(git merge-base origin/master HEAD)`.
 
 | Every task | Command | Today | When it holds |
 | --- | --- | --- | --- |
@@ -173,10 +176,10 @@ the gate trusts none of their bytes. `T` is the task's name; `B` is `$(git merge
 | CI passes | `gh pr checks <n>` | no pull request | exit 0 |
 | Changes stay in Files | `mapfile -t x < <(files "$T" \| sed 's/^/:(exclude,glob)/'); git diff --name-only "$B" -- . "${x[@]}"`, with `files` from block O | nothing | nothing |
 | The ledgers are untouched | `git diff --name-only "$B" -- BACKLOG.md BACKLOG-ARCHIVE.md docs/STATUS.md` | nothing | nothing |
-| The exclusions only shrink | `git diff "$B" -- scripts/deadcode-exclusions.txt \| grep -c '^+[^+]'` | `0` | `0` |
-| No test reaches the network | `unshare -rn sh -c 'ip link set lo up && GOTOOLCHAIN=local GOPROXY=off go test -count=1 ./internal/intake/... ./internal/engine/...'` | seven `ok` lines, exit 0 | every line `ok`, exit 0 |
-| Tasks 1 to 3 share no file | block O; with `probe-states` for `gate-fixes` it prints shared paths | nothing | nothing |
-| The body carries the proofs and the items | `gh pr view <n> --json body --jq .body \| grep -cE '^## (Backlog\|Proofs)$'` | no pull request | `2` |
+| The exclusions only shrink, and nothing is kept alive by hand | `git diff "$B" -- scripts/deadcode-exclusions.txt \| grep -c '^+[^+]'; git diff "$B" -- '*.go' \| grep -cE '^\+.*var _ = '`; the gate's deadcode leg fails a new export only tests reach (record 0049) | `0`, `0` | `0`, `0` |
+| No test reaches the network | `u=$(id -u); unshare -rn sh -c "ip link set lo up && exec unshare --map-user=$u --map-group=$u -U env GOTOOLCHAIN=local GOPROXY=off go test -count=1 ./internal/intake/... ./internal/engine/... ./cmd/dubplate-server/"` (the inner namespace drops root's file powers, which the doctor tests need) | eight `ok` lines, exit 0 | every line `ok`, exit 0. Each package that builds a `musicbrainz.Client` replaces `http.DefaultTransport` in its `TestMain` (`cmd/dubplate-server/backup_test.go` holds that package's) with one that fails the run on any dial but the loopback test server, and each outage test asserts the fake server logged every attempt, so a live call failing in the namespace cannot pass as an outage |
+| Planning check, run before launch: tasks 1 to 3 share no file | block O; with `probe-states` for `gate-fixes` it prints shared paths | nothing | nothing |
+| `## Backlog` and `## Proofs` each hold lines | `gh pr view <n> --json body --jq .body \| awk '/^## /{h=$0; next} NF&&h=="## Backlog"{b++} NF&&h=="## Proofs"{p++} END{print b+0, p+0}'` | no pull request | two numbers, each at least `1` |
 
 `## Backlog` lists the items and clauses closed, for the merging session to move. `## Proofs` lists each acceptance
 test failing at the start commit and each mutation with the test it failed. Block O:
@@ -197,7 +200,7 @@ for the shared heavy lane, where a full gate took 3 to 5 minutes and waited up t
 
 Name: probe-pace
 Tier: ask
-Files: `internal/engine/musicbrainz/**`, `internal/engine/matcher/**`, `internal/engine/autotag/**`, `internal/harness/corpus/conform/sweep_test.go`, `internal/unidecode/install.go`, `internal/unidecode/install_test.go`, `internal/intake/probe.go`, `internal/intake/probe_test.go`, `internal/intake/intake.go`, `internal/intake/intake_test.go`, `internal/intake/submission_test.go`, `internal/intake/stateevent_test.go`, `internal/intake/limits_test.go`, `internal/intake/worker.go`, `internal/intake/worker_test.go`, `internal/intake/submission.go`, `internal/intake/accept.go`, `internal/intake/cleanup.go`, `internal/intake/startup.go`, `internal/intake/startup_test.go`, `internal/intake/sweep_test.go`, `cmd/dubplate-server/servewire.go`, `cmd/dubplate-server/servewire_test.go`, `cmd/dubplate-server/intake_test.go`, `scripts/deadcode-exclusions.txt`
+Files: `internal/engine/musicbrainz/**`, `internal/engine/matcher/**`, `internal/engine/autotag/**`, `internal/harness/corpus/conform/sweep_test.go`, `internal/harness/corpus/conform/testmain_test.go`, `internal/unidecode/install.go`, `internal/unidecode/install_test.go`, `internal/intake/probe.go`, `internal/intake/probe_test.go`, `internal/intake/testmain_test.go`, `internal/intake/intake.go`, `internal/intake/intake_test.go`, `internal/intake/submission_test.go`, `internal/intake/stateevent_test.go`, `internal/intake/limits_test.go`, `internal/intake/worker.go`, `internal/intake/worker_test.go`, `internal/intake/submission.go`, `internal/intake/accept.go`, `internal/intake/cleanup.go`, `internal/intake/startup.go`, `internal/intake/startup_test.go`, `internal/intake/sweep_test.go`, `cmd/dubplate-server/servewire.go`, `cmd/dubplate-server/servewire_test.go`, `cmd/dubplate-server/intake_test.go`, `cmd/dubplate-server/backup_test.go`, `scripts/deadcode-exclusions.txt`
 Parent: none
 
 The first commit wires `serve` to `autotag.Album` and deletes the exclusion lines that stop matching: by record
@@ -214,6 +217,9 @@ The first commit wires `serve` to `autotag.Album` and deletes the exclusion line
   and `Transliterate` from a new `unidecode.Load`, built from `checkInstalled` (`install.go:77`). With no valid
   table, `serve` starts, and the probe answers `match_unavailable`, logged at error naming
   `dubplate-server unidecode install`.
+- `match_candidate` is a struct of `internal/intake`'s own with explicit snake_case JSON tags, never a marshalled
+  engine type: the release id, the total distance, each penalty key's value, and each item's index paired with its
+  track's position. It holds no `AlbumInfo`; rung 9 fetches the release by `mb_release_id` and never matches again.
 - The worker's queue (`worker.go:70-73`) lists `checking` and `matching`. The probe reads the album's kept audio
   files with `tagio.ParseBounded` under the intake caps, projects them (table below), and runs `autotag.Album` under
   a 180-second deadline with `evalDate` from `Now`.
@@ -222,7 +228,7 @@ The first commit wires `serve` to `autotag.Album` and deletes the exclusion line
 
 | Outcome | State, by compare-and-set from `matching` | Stored |
 | --- | --- | --- |
-| `ActionApply` | `accepted`, or `rejected` by `accept` (`already_in_library`) | `mb_release_id`, `match_candidate` (the candidate's `AlbumInfo` and distance as JSON), `match_evaluated_at` |
+| `ActionApply` | `accepted`, or `rejected` by `accept` (`already_in_library`) | `mb_release_id`, `match_candidate`, `match_evaluated_at` |
 | another action, or no candidates | `pushed_back` | `match_candidate` for the top candidate when one exists, `match_evaluated_at` |
 | `ErrUnavailable`, or the deadline passing | `match_unavailable`, logged at warn | nothing |
 | another error, or no table | `match_unavailable`, logged at error | nothing |
@@ -236,10 +242,10 @@ The first commit wires `serve` to `autotag.Album` and deletes the exclusion line
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
-| 1 | Every attempt waits its turn, and a cancelled wait frees it | `go test ./internal/engine/musicbrainz/ -run 'TestClientPace' -v` | `[no tests to run]` | `--- PASS` for `TestClientPacesEveryAttempt`, `TestClientPacesRetries`, `TestClientPaceWaitCancels`, each over an `httptest` server and a fake `Now`, the retry case answering 503 then 200 |
+| 1 | Every attempt waits its turn, and a cancelled wait frees it | `go test ./internal/engine/musicbrainz/ -run 'TestClientPace' -v` | `[no tests to run]` | `--- PASS` for `TestClientPacesEveryAttempt`, `TestClientPacesRetries`, `TestClientPaceWaitCancels`, each over an `httptest` server and a fake `Now`, the retry case answering 503 then 200; after a cancelled wait, the next reservation's delay is no longer than before it |
 | 2 | One weight table, checked once | `go test ./internal/engine/matcher/ -run 'TestNewCandidates' -v` | `[no tests to run]` | `--- PASS` for `TestNewCandidatesRefusesAMissingWeight`, `TestNewCandidatesRefusesAnUnknownRequired`, each over `DefaultTunables` with one key removed or added |
-| 3 | Each outcome reaches its state, and probes share one pace | `go test ./internal/intake/ -run 'TestProbe' -v` | `[no tests to run]` | `--- PASS` for `TestProbeAcceptsAStrongMatch`, `TestProbePushesBackAWeakMatch`, `TestProbePushesBackNoCandidates`, `TestProbeOutageIsMatchUnavailable`, `TestProbeErrorIsMatchUnavailable`, `TestProbeDeadlineIsMatchUnavailable`, `TestProbeShutdownCommitsNothing`, `TestProbesShareOnePace`, over a fake transport answering a strong match, a weak match, no candidates, and 503s, with a loose album and a ZIP album in `matching` |
-| 4 | `serve` wires one paced client, quiet tunables, and the table | `go test ./cmd/dubplate-server/ -run 'TestServeWiresTheProbe' -v` | `[no tests to run]` | `--- PASS: TestServeWiresTheProbe`, over a state directory with the table installed and one without |
+| 3 | Each outcome reaches its state and stores its fields, and probes share one pace | `go test ./internal/intake/ -run 'TestProbe' -v` | `[no tests to run]` | `--- PASS` for `TestProbeAcceptsAStrongMatch`, `TestProbeStoresTheCandidate` (reads the columns back and asserts each field for the strong and the weak match), `TestProbePushesBackAWeakMatch`, `TestProbePushesBackNoCandidates`, `TestProbeOutageIsMatchUnavailable`, `TestProbeErrorIsMatchUnavailable`, `TestProbeDeadlineIsMatchUnavailable`, `TestProbeShutdownCommitsNothing`, `TestProbesShareOnePace` (two or more workers at once, a fake `Now`, a visible interval, and every gap between requests at the fake transport at least the interval), over a fake transport answering a strong match, a weak match, no candidates, and 503s, with a loose album and a ZIP album in `matching` |
+| 4 | `serve` wires one paced client, quiet tunables, and the table | `go test ./cmd/dubplate-server/ -run 'TestServeWiresTheProbe' -v` | `[no tests to run]` | `--- PASS: TestServeWiresTheProbe`, over a state directory with the table installed and one without, asserting `Quiet`, a one-second interval, the User-Agent string, and one client instance across every worker |
 | 5 | The engine's exclusions shrink | `grep -cE 'internal/engine/(matcher\|musicbrainz\|autotag) ' scripts/deadcode-exclusions.txt` | `124` | `5` or fewer |
 
 Minutes: 85, by #27's rate for about 1,000 changed lines plus queueing. Time clause: 170 minutes.
@@ -262,9 +268,9 @@ The directory cap of #87 is in its table, and CI fuzzes the gate (`.github/workf
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
-| 1 | The block-size rule is gone | `grep -c MinBlockSize internal/intake/gate/decode.go` | `2` | `0` |
-| 2 | #92's three files pass | `go test ./internal/intake/gate/ -run 'TestDecodeAdmits' -v` | `[no tests to run]` | `--- PASS` for `TestDecodeAdmitsAShortFrameMidStream`, `TestDecodeAdmitsAShortFinalFrame`, `TestDecodeAdmitsALongSilentTrack`, over generated FLACs: a stream-copied short frame mid-stream, a short last frame, and a silent track of 20 minutes or more |
-| 3 | #126, #189, #192, and the cap hold | `go test ./internal/intake/gate/ -run 'TestPrefixDuplicate\|TestUnadmittedMusic\|TestTooManyBlocks\|TestDirectoryBytes' -v` | `[no tests to run]` | `--- PASS` for each of the four, over a ZIP and a manifest holding `a.flac` and `a.flac/b.flac`, a separate-tracks ZIP of MP3s, a chain of 1,025 blocks, and a directory past 8 MiB |
+| 1 | The block-size rule is gone | `grep -c 'prevBlock < si.MinBlockSize' internal/intake/gate/decode.go`, the condition at `decode.go:103` | `1` | `0` |
+| 2 | #92's three files pass | `go test ./internal/intake/gate/ -run 'TestDecodeAdmits' -v` | `[no tests to run]` | `--- PASS` for `TestDecodeAdmitsAShortFrameMidStream`, `TestDecodeAdmitsAShortFinalFrame`, `TestDecodeAdmitsALongSilentTrack`, over generated FLACs: a short frame mid-stream under a STREAMINFO minimum above it (its failure at the start commit recorded), a short last frame, and a silent track of 20 minutes or more |
+| 3 | #126, #189, #192, and the cap hold | `go test ./internal/intake/gate/ -run 'TestPrefixDuplicate\|TestUnadmittedMusic\|TestTooManyBlocks\|TestDirectoryBytes' -v` | `[no tests to run]` | `--- PASS` for each of the four, over a ZIP and a manifest holding `a.flac` and `a.flac/b.flac`, a separate-tracks ZIP of MP3s, a chain of 1,025 blocks, and a directory past 8 MiB that is otherwise valid and within `MaxFiles` (today's walk admits it; it passes after only while the cap holds) |
 
 Minutes: 60, by #26's rate for about 500 lines plus queueing. Time clause: 120 minutes.
 
@@ -283,11 +289,11 @@ formats, which closes the event-reason bypass of `reasonReader`"; the event loop
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
-| 1 | The default is `generic` | `grep -c 'Default:     "generic"' internal/auth/config.go` | `0` | `1` |
-| 2 | The runbook no longer names `kind` the default | ``grep -c 'is `kind` by default' docs/server-runbook.md`` | `1` | `0` |
+| 1 | The setting's own default is `generic` | `grep -A3 'Key:         "DUBPLATE_UNKNOWN_ADDRESS_ANSWER"' internal/auth/config.go \| grep -c 'Default:     "generic"'` | `0` | `1` |
+| 2 | The runbook names `generic` the default, and nothing names `kind` | ``grep -c '`DUBPLATE_UNKNOWN_ADDRESS_ANSWER` is `generic` by default' docs/server-runbook.md; grep -c 'is `kind` by default' docs/server-runbook.md`` | `0`, `1` | `1`, `0` |
 | 3 | The default answers a stranger as a member | `go test ./internal/auth/ -run 'TestUnknownAddressDefaultsToGeneric' -v` | `[no tests to run]` | `--- PASS`, over an unset setting, a roster member, and a stranger |
-| 4 | Event reasons name the formats, and create refuses early and exactly | `go test ./internal/intake/ -run 'TestServiceEventReason\|TestServiceCreateRefuses' -v` | `[no tests to run]` | `--- PASS` for `TestServiceEventReasonNamesTheFormats`, `TestServiceCreateRefusesAnUppercaseScheme`, `TestServiceCreateRefusesALongSourceNote`, `TestServiceCreateRefusesTooManyFilesUnlocked`, over a collection admitting FLAC and WAV with a `bad_extension` event, `HTTPS://` and `https://` URLs, a 2,049-byte note, and a manifest one past `MaxFiles` with the write lock held |
-| 5 | A store fault names no path, and one file has one upload | `go test ./internal/intake/ -run 'TestTusStore' -v` | `[no tests to run]` | `--- PASS` for `TestTusStoreFaultNamesNoPath`, `TestTusStoreConcurrentCreates`, over a filestore whose directory is gone and two creates of one file at once |
+| 4 | Event reasons name the formats, and create refuses early and exactly | `go test ./internal/intake/ -run 'TestServiceEventReason\|TestServiceCreateRefuses' -v` | `[no tests to run]` | `--- PASS` for `TestServiceEventReasonNamesTheFormats`, `TestServiceCreateRefusesAnUppercaseScheme`, `TestServiceCreateRefusesALongSourceNote`, `TestServiceCreateRefusesTooManyFilesUnlocked`, over a collection admitting FLAC and WAV with a `bad_extension` event, `HTTPS://` and `https://` URLs, a 2,049-byte note, and a manifest one past `MaxFiles` sent while the test holds the store's write lock: the call returns, with `too_many_files` its only code |
+| 5 | A store fault names no path, and one file has one upload | `go test ./internal/intake/ -run 'TestTusStore' -v` | `[no tests to run]` | `--- PASS` for `TestTusStoreFaultNamesNoPath`, `TestTusStoreConcurrentCreates`, over a filestore whose directory is gone, with the 500's body read from tusd's handler over `httptest` and the staging path absent, and two creates of one file whose `NewUpload` calls a barrier in a fake store makes overlap |
 
 Minutes: 60, by #26's rate for about 450 lines plus queueing. Time clause: 120 minutes.
 
@@ -295,23 +301,29 @@ Minutes: 60, by #26's rate for about 450 lines plus queueing. Time clause: 120 m
 
 Name: probe-states
 Tier: ask
-Files: `internal/intake/service*.go`, `internal/intake/submission*.go`, `internal/intake/sweep*.go`, `internal/intake/startup*.go`, `internal/intake/worker*.go`, `internal/intake/accept*.go`, `internal/intake/probe*.go`, `internal/intake/intake*.go`, `internal/intake/stateevent_test.go`, `internal/ops/submissions.go`, `internal/ops/privilege.go`, `internal/ops/*_test.go`, `internal/ops/opshttp/**`, `internal/engine/matcher/candidate.go`, `internal/engine/matcher/candidate_test.go`, `cmd/dubplate-server/servewire.go`, `cmd/dubplate-server/servewire_test.go`, `cmd/dubplate-server/apisubmissions_test.go`
+Files: `internal/intake/service*.go`, `internal/intake/submission*.go`, `internal/intake/sweep*.go`, `internal/intake/startup*.go`, `internal/intake/worker*.go`, `internal/intake/accept*.go`, `internal/intake/probe*.go`, `internal/intake/intake*.go`, `internal/intake/stateevent_test.go`, `internal/ops/submissions.go`, `internal/ops/details.go`, `internal/ops/privilege.go`, `internal/ops/*_test.go`, `internal/ops/opshttp/**`, `internal/engine/matcher/candidate.go`, `internal/engine/matcher/candidate_test.go`, `cmd/dubplate-server/servewire.go`, `cmd/dubplate-server/servewire_test.go`, `cmd/dubplate-server/apisubmissions_test.go`
 Parent: probe-pace
 
-It adds `route_unlisted`, which takes the album form (artist, album, year) from `pushed_back` to `accepted` in
-"Unlisted music", or `rejected` as a duplicate, with no second upload. Retry moves `pushed_back` and
+It adds `route_unlisted` (table below) from `pushed_back` to `accepted` in "Unlisted music", or `rejected` as a
+duplicate, with no second upload. Retry moves `pushed_back` and
 `match_unavailable` to `matching`; cancel and the hold expiry take both. The stall rule (`sweep.go:127-166`) covers
 `matching`, with the mail's wording unchanged. #88 joins `sweepNonces` (`servewire.go:173`, `:324`) at teardown. #193, Geoff
 on 2026-11-29: "make `va` match beets, so requiring it filters nothing, and settle the three integer fields the same
-way in the same change" (`candidate.go:54-68`). #87's backstop is in its table.
+way in the same change" (`candidate.go:54-68`).
+
+| Piece | Rule |
+| --- | --- |
+| `route_unlisted`'s form | `entered_artist` and `entered_album` required, each non-empty after trimming and at most 512 bytes; `entered_year` optional, an integer from 1000 to 9999. A bad field answers `invalid_request` with the detail named for it (new `ops.Detail` values), as `store_url` does, with no member copy. `openapi.yaml` names the three fields and details |
+| `route_unlisted`'s move | sets `collection_id` to the unlisted route's collection, writes `entered_artist`, `entered_album`, `entered_year`, and clears `mb_release_id` and `match_candidate` |
+| #87's backstop | an in-memory count per submission, reset by a restart, of failed verdict and probe commits whose error does not wrap `store.ErrWriteBusy` (`internal/store/conn.go:28`); busy keeps today's retry. The third failure moves the submission to `check_unfinished`; if that commit fails, the worker logs at error and leaves it for the sweep. The test injects the fault as a trigger it creates in the fixture's store that aborts the move, in `worker_fault_test.go`'s pattern, and drives the count with a wrapped `ErrWriteBusy` that never trips it |
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
-| 1 | The operation is in the vocabulary and the contract | `grep -c route_unlisted internal/ops/submissions.go internal/ops/opshttp/openapi.yaml` | `:0` for each | at least `:1` for each |
-| 2 | The action table covers the new states | `grep -cE 'statePushedBack\|stateMatchUnavailable' internal/intake/service_test.go` | `0` | at least `2`, and `TestServiceActionsFromEveryState` passes |
-| 3 | Races, stall, restart, hold, and backstop hold | `go test ./internal/intake/ -run 'TestRace\|TestSweepStallsAMatchingAlbum\|TestRestartProbesAMatchingAlbum\|TestSweepExpiresHeldProbeStates\|TestCheckUnfinishesAfterThreeFailedCommits' -v` | `[no tests to run]` | `--- PASS` for each, over two identical albums racing through each of `matching` and `route_unlisted`, a stalled `matching` album with two live admins, a restart with one album in `matching`, both new states past the hold, and a commit failing three times |
-| 4 | The nonce sweep is joined | `go test ./cmd/dubplate-server/ -run 'TestServeJoinsTheNonceSweep' -v` | `[no tests to run]` | `--- PASS`, over a started server closed with the sweep mid-tick |
-| 5 | Required fields follow beets | `go test ./internal/engine/matcher/ -run 'TestRequiredFieldsFollowBeets' -v` | `[no tests to run]` | `--- PASS`, over non-VA releases with year, original year, and mediums at 0 |
+| 1 | The operation is in the vocabulary and the contract | `go doc ./internal/ops OpRouteUnlisted; grep -v '^ *#' internal/ops/opshttp/openapi.yaml \| grep -cE 'route_unlisted\|entered_artist\|entered_album\|entered_year'` | `doc: no symbol OpRouteUnlisted`, `0` | the constant's line, at least `4` |
+| 2 | The action table covers the new states, in literal cells | `grep -v '^\s*//' internal/intake/service_test.go \| grep -cE 'statePushedBack\|stateMatchUnavailable'` | `0` | at least `2`, and `TestServiceActionsFromEveryState` passes with its expected moves written as literals, never read from the code's transitions |
+| 3 | Races, stall, restart, hold, and backstop hold | `go test ./internal/intake/ -run 'TestRace\|TestSweepStallsAMatchingAlbum\|TestRestartProbesAMatchingAlbum\|TestSweepExpiresHeldProbeStates\|TestCheckUnfinishesAfterThreeFailedCommits' -v` | `[no tests to run]` | `--- PASS` for each, over two identical albums racing through each of `matching` and `route_unlisted` with a barrier forcing overlap, a stalled `matching` album with two live admins, a restart with one album in `matching` (proved by a named mutation, since it passes at the start), both new states past the hold, and a commit failing three times |
+| 4 | The nonce sweep is joined | `go test ./cmd/dubplate-server/ -run 'TestServeJoinsTheNonceSweep' -v` | `[no tests to run]` | `--- PASS`, over a started server closed with the sweep mid-tick, the test reading a done channel that shows the sweep goroutine exited before `Close` returned |
+| 5 | Required fields follow beets | `go test ./internal/engine/matcher/ -run 'TestRequiredFieldsFollowBeets' -v` | `[no tests to run]` | `--- PASS`, with `required` naming `va`, `year`, `original_year`, and `mediums`, each a case asserting a non-VA release, or one with that field at 0, is kept |
 
 Minutes: 90, by #27's rate for about 1,000 lines. Time clause: 180 minutes. If it runs long, the pull request lists
 the #88 join and the backstop as unmet under `## For Geoff`, and both stay open in the backlog.
@@ -327,12 +339,13 @@ By `building-from-specs` "Chains", Geoff's session arms
 - AC 25 becomes "probes in one process share one pace"; the design stays frozen.
 - `Transliterate` stays in task 1: `Validate` refuses a nil one (`tunables.go:282-284`), and `Album` validates first
   (`autotag.go:40`).
-- The cut keeps task 1 at 85 minutes and moves #193 to task 4. The `Tunables` split, next in the cut order, would
-  push task 4 past 90 minutes, so it stays in the backlog for Geoff to place; nothing in this spec needs it.
+- The cut keeps task 1 at 85 minutes and moves #193 to task 4; the `Tunables` split would push task 4 past 90, so
+  it stays in the backlog for Geoff to place.
 - Production tunables set `Quiet`, since `ActionFor` yields `ActionApply` only there.
-- The queue reads `matching` from the store, so task 4's restart item is a test.
-- The User-Agent names the project, as beets does, so no setting is added.
+- The queue reads `matching` from the store; the User-Agent names the project, as beets does.
 - A missing table keeps `serve` running; the doctor row (`internal/unidecode/doctor.go:13`) fails.
 - #191 joins task 3, which owns `service.go`; #88 joins task 4, since task 1 owns `servewire.go`.
 - #190 is not built: no channel saves a collection allowlist.
-- Tasks 3 and 4 both edit `service.go` and `service_test.go`, in different functions.
+- Tasks 3 and 4 both edit `service.go` and `service_test.go`; the merge order puts task 3 first.
+- `match_candidate` is intake's own snake_case struct with no `AlbumInfo`; rung 9 re-fetches by release id.
+- The backstop counts in memory and skips busy errors; the form takes 512-byte names and years 1000 to 9999.
