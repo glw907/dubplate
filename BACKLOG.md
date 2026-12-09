@@ -87,17 +87,6 @@ Amended by: #57, #83, #84, #85, and #159, and the readiness read `docs/research/
 finds the design's match probe resting on a deleted rate limiter (its S6). Needs: nothing, since `intake-1` landed.
 Waits on: nothing; Geoff ruled #92 on 2026-12-08.
 
-- [ ] **#216** The matcher checks one contract three ways. `Tunables.Validate` resolves `Required` and compiles the
-  preferred patterns (`internal/engine/matcher/tunables.go:286-297`), `Candidates.Add` resolves `Required` again and
-  returns an error (`candidate.go:97-105`), and `distanceForAlbum` recompiles both pattern sets for every candidate
-  (`album.go:33-41`), while `ActionFor` assumes validation passed. The twenty penalty keys are bare strings repeated
-  across `DefaultTunables`, every component, and `MaxRec`, and `Validate` (`tunables.go:275`) never checks that
-  `DistanceWeights` covers them, so a missing or misspelled weight panics mid-score (`distance.go:365`) instead of
-  being refused where an operator sees it. Validate and compile once in `NewCandidates(tun) (*Candidates, error)`,
-  drop `Add`'s error, and check the weights against one key table. `intake-2`'s match probe is the first production
-  caller. Found by `plan-ready`'s architecture read of `internal/engine/matcher` #bug #pipeline #milestone:intake
-  (2026-12-07)
-  Placement: milestone intake.
 - [ ] **#130** Take TypeScript 7.0.2 (held at 6.0.3). Geoff ruled it into the structure round's sweep, 2026-11-20, but
   both peer ranges exclude 7 that day: `svelte-check` 4.7.8 declares `typescript: ^5.0.0 || ^6.0.0`, and
   `@sveltejs/kit` 3.4.0 declares the optional peer `typescript: ^6.0.0`. Unblock: a `svelte-check` and a
@@ -109,15 +98,6 @@ Waits on: nothing; Geoff ruled #92 on 2026-12-08.
   so the bump re-runs `make derive` and checks the oracle goldens. The certifi pin is #175. #improvement #infra
   (2026-11-16) *(swept 2026-11-30)*
   Placement: milestone intake.
-- [ ] **#192** A FLAC chain of more than 1024 metadata blocks is refused as `tags_too_large`, whose wording says a tag
-  block is too large. `tagio` returns `ErrTagsTooLarge` for the block count (`internal/engine/tagio/container.go:150-151`)
-  and for one oversized tag block alike, and the gate maps both to `tags_too_large`
-  (`internal/intake/gate/file.go:189`). Ruled by Geoff on 2026-11-29 ("go with your recommendations"): refuse a chain
-  over the block bound as `corrupt`, with no new reject code, since a real album never carries that many blocks. Split
-  the block-count error from `ErrTagsTooLarge` and map it in `codeOf`. The gate's accept path is an `auth-data` path,
-  so the work gets a failing-first test and a mutation proof. Found by PR #34's review (`engine`) #bug #upload
-  #milestone:intake (2026-11-29) *(swept 2026-11-30)*
-  Placement: milestone intake.
 - [ ] **#193** `required: [va]` in the matcher's tunables drops every non-VA release, where beets filters nothing.
   beets tests a required field against `None`, and `va` is a `bool` that defaults to `False`, never `None`. The Go
   check is `!i.VA` (`internal/engine/matcher/candidate.go:57`). The `year`, `original_year`, and `mediums` fields
@@ -125,23 +105,6 @@ Waits on: nothing; Geoff ruled #92 on 2026-12-08.
   requiring it filters nothing, and settle the three integer fields the same way in the same change. It rides with
   `intake-2`'s match probe, the first caller that sets `required`. Found by PR #34's review (`engine`) #bug #pipeline
   #milestone:intake (2026-11-29) *(swept 2026-11-30)*
-  Placement: milestone intake.
-- [ ] **#189** A separate-tracks ZIP and a loose upload treat the same MP3 differently. `walkZIP`
-  (`internal/intake/gate/zip.go:132`) drops a member outside the allowlist as an extra with an `extras_dropped`
-  warning, so an MP3 in a ZIP passes with a warning. A loose MP3 is refused with `bad_extension` by `pathFault`
-  (`internal/intake/gate/manifest.go:127-129`). A ZIP holding only MP3s is refused as `no_audio`, though it holds music.
-  Ruled by Geoff on 2026-11-28 (his "go with your recommendations"): a recognised music file in a format the allowlist
-  doesn't admit is a `bad_extension` refusal in a ZIP too, and `no_audio` means an archive with no music file of any
-  known extension. The gate's accept path is an `auth-data` path, so the work gets a failing-first test and a mutation
-  proof. Found by PR #33's review (`server-data`, checklist line 100) #bug #upload #milestone:intake (2026-11-28)
-  *(swept 2026-11-30)*
-  Placement: milestone intake.
-- [ ] **#191** A submission event's `bad_extension` reason can show the FLAC-only wording whatever the collection
-  admits. `reject.Lookup` and `reject.Of` (`internal/reject/reject.go:160`) always return it, and only
-  `BadExtensionFor` names the formats. Ruled by Geoff on 2026-11-28: every render path names the collection's formats,
-  which closes the event-reason bypass of `reasonReader` (`internal/intake/service.go:298`). The difference shows once
-  a collection admits a second format, so it ships with that work or with `intake-2`, whichever comes first. Found by
-  PR #33's review (`server-data`, checklist line 21) #bug #upload #milestone:intake (2026-11-28) *(swept 2026-11-30)*
   Placement: milestone intake.
 - [ ] **#8** tus-js-client 5.0 watch item: `web/package.json` pins 4.3.1. Record the 5.0 upgrade verdict at the intake
   round's uploader pass, under the dependency-upgrade sweep. #upload #milestone:intake *(swept 2026-11-30)*
@@ -222,10 +185,6 @@ Waits on: nothing; Geoff ruled #92 on 2026-12-08.
   `Tunables.Transliterate` (`internal/engine/matcher/tunables.go:166`), and the `Tunables` split, since `musicbrainz`
   shares three of its fields with the matcher (accepted by Geoff, 2026-11-29). Found by `engine` (PR #17), 2026-11-17
   #arch #milestone:intake *(swept 2026-11-30)*
-  Placement: milestone intake.
-- [ ] **#126** `intake-2` also takes prefix-duplicate names, which still pass the gate
-  (`internal/intake/gate/zip.go:126-129`). Finding I2 of `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10;
-  I1 and I3 landed (`3cd0a2e8`, `b187adbf`, `18b67e90`, `8adfb380`) #milestone:intake *(swept 2026-11-30)*
   Placement: milestone intake.
 
 ### catalog
