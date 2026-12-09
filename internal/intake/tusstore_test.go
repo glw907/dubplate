@@ -169,6 +169,65 @@ func TestTusStoreConcurrentCreates(t *testing.T) {
 	}
 }
 
+// errStagingPath is a store fault that names a staging path, as the
+// filestore's own errors do.
+var errStagingPath = errors.New("open /srv/staging/tus/0123: input/output error")
+
+// faultyStore holds one upload, each of whose methods fails with
+// errStagingPath.
+type faultyStore struct{}
+
+func (faultyStore) NewUpload(context.Context, handler.FileInfo) (handler.Upload, error) {
+	return faultyUpload{}, nil
+}
+
+func (faultyStore) GetUpload(context.Context, string) (handler.Upload, error) {
+	return faultyUpload{}, nil
+}
+
+type faultyUpload struct{}
+
+func (faultyUpload) WriteChunk(context.Context, int64, io.Reader) (int64, error) {
+	return 0, errStagingPath
+}
+func (faultyUpload) GetInfo(context.Context) (handler.FileInfo, error) {
+	return handler.FileInfo{}, errStagingPath
+}
+func (faultyUpload) GetReader(context.Context) (io.ReadCloser, error) { return nil, errStagingPath }
+func (faultyUpload) FinishUpload(context.Context) error               { return errStagingPath }
+
+// TestTusStoreUploadFaultsNameNoPath proves every method of an upload
+// the wrapper returns answers errTusInternal for a store fault, and the
+// log keeps the fault.
+func TestTusStoreUploadFaultsNameNoPath(t *testing.T) {
+	var logs bytes.Buffer
+	s := newTusStore(faultyStore{}, slog.New(slog.NewJSONHandler(&logs, nil)))
+	upload, err := s.GetUpload(t.Context(), "0123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	for _, tt := range []struct {
+		name string
+		call func() error
+	}{
+		{"WriteChunk", func() error { _, err := upload.WriteChunk(ctx, 0, strings.NewReader("x")); return err }},
+		{"GetInfo", func() error { _, err := upload.GetInfo(ctx); return err }},
+		{"GetReader", func() error { _, err := upload.GetReader(ctx); return err }},
+		{"FinishUpload", func() error { return upload.FinishUpload(ctx) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			logs.Reset()
+			if err := tt.call(); !errors.Is(err, errTusInternal) || strings.Contains(err.Error(), "/srv/staging") {
+				t.Errorf("error = %v, want errTusInternal naming no path", err)
+			}
+			if !strings.Contains(logs.String(), "/srv/staging") {
+				t.Errorf("log %q does not keep the fault", logs.String())
+			}
+		})
+	}
+}
+
 // TestTusStoreMountedFaultNamesNoPath proves the mount composes the
 // wrapper. A created upload's .info is pointed at a path under its own
 // binary file, so the filestore's stat fails with an error that names
