@@ -155,6 +155,55 @@ func TestStartupReconcilesArchivesByTheirStagedSet(t *testing.T) {
 	assertStatesMatchEvents(t, f.h)
 }
 
+// TestStartupTreatsTheProbeStatesAsMatching: a ZIP album the probe left
+// in pushed_back or match_unavailable is staged as matching staged it.
+// A truncated member expires it, a whole one keeps it, and its archive,
+// should it reappear, is not kept.
+//
+// Mutations: stagedSet's archive-member clause omits the two states, so
+// the truncated album is not expired; kept keeps an archive in them.
+func TestStartupTreatsTheProbeStatesAsMatching(t *testing.T) {
+	for _, st := range []state{statePushedBack, stateMatchUnavailable} {
+		t.Run(string(st), func(t *testing.T) {
+			f := newIntakeFixture(t)
+			m := member(t, f.h)
+			probed := func(archive []byte) createdSubmission {
+				c := f.checkingWith(t, m, zipped(gate.UnitAlbum, archive), archive)
+				f.in.check(deadline(t), c.id)
+				if err := f.s.commitProbe(deadline(t), c.id, probeOutcome{to: st}); err != nil {
+					t.Fatalf("fixture: %v", err)
+				}
+				return c
+			}
+			whole, cut := twoTrackZIP(t), twoTrackZIP(t)
+			kept, truncated := probed(whole), probed(cut)
+			member := xOf(truncated.id, membersOf(t, f.h, truncated.id)["02.flac"])
+			f.write(t, member, f.read(t, member)[:10])
+			f.stageUpload(t, kept.files[0].id, whole)
+
+			if err := f.in.startup(deadline(t)); err != nil {
+				t.Fatalf("startup: %v", err)
+			}
+
+			if got := stateOf(t, f.h, truncated.id); got != "expired" {
+				t.Errorf("a %s ZIP with a truncated member = %q, want expired", st, got)
+			}
+			if got := stateOf(t, f.h, kept.id); got != string(st) {
+				t.Errorf("a whole %s ZIP = %q, want %s", st, got, st)
+			}
+			for path, id := range membersOf(t, f.h, kept.id) {
+				if !f.exists(t, xOf(kept.id, id)) {
+					t.Errorf("a whole %s ZIP lost member %s", st, path)
+				}
+			}
+			if f.exists(t, tusOf(kept.files[0].id)) {
+				t.Errorf("a %s ZIP's archive is still staged", st)
+			}
+			assertStatesMatchEvents(t, f.h)
+		})
+	}
+}
+
 // TestStartupCleansUpAndReceives covers the startup pass's other steps:
 // a submissions/ directory with no row and a rejected submission's
 // leftover bytes go; an unreceived upload whose .info is torn loses both
