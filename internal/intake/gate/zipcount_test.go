@@ -222,6 +222,25 @@ func TestDirectoryBytes(t *testing.T) {
 		}
 		wantRefusal(t, err, reject.UnpackFailed, "")
 	})
+	// An end record that understates the directory's size by a byte claims a
+	// one-byte prefix. The prefixed start lands inside a header, and
+	// archive/zip reads from the unprefixed one, the second start, where the
+	// whole directory sits.
+	t.Run("past the cap, at the unprefixed start", func(t *testing.T) {
+		data := commented(t, 130)
+		end := len(data) - directoryEndLen
+		binary.LittleEndian.PutUint32(data[end+12:], binary.LittleEndian.Uint32(data[end+12:])-1)
+		dirOffset := int64(binary.LittleEndian.Uint32(data[end+16:]))
+		starts, _, err := directoryStarts(bytes.NewReader(data), int64(len(data)))
+		if err != nil || !slices.Equal(starts, []int64{dirOffset + 1, dirOffset}) {
+			t.Fatalf("directoryStarts = %v, %v, want the prefixed start, then %d", starts, err, dirOffset)
+		}
+		_, w, err := walkStaged(t, data, p, UnitAlbum)
+		if w != nil {
+			t.Fatal("WalkZIP returned a walk, want a refusal")
+		}
+		wantRefusal(t, err, reject.UnpackFailed, "")
+	})
 	t.Run("under the cap", func(t *testing.T) {
 		_, w, err := walkStaged(t, commented(t, 128), p, UnitAlbum)
 		if err != nil {
