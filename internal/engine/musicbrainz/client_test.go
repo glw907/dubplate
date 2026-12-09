@@ -243,8 +243,8 @@ func TestExtractReleaseIDRejectsJunkAndIssuesNoRequest(t *testing.T) {
 	})
 	c := newTestClient(t, rt)
 
-	if _, err := c.release(context.Background(), "not-a-release-id"); err == nil {
-		t.Fatal("release(junk id) = nil error, want one")
+	if _, err := c.release(context.Background(), "not-a-release-id"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("release(junk id) = %v, want an error wrapping ErrNotFound, album_for_id's None", err)
 	}
 	if requests != 0 {
 		t.Errorf("requests = %d, want 0: a junk id must cost no request, exactly as album_for_id costs none", requests)

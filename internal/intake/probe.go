@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"path"
 	"path/filepath"
+	"runtime/debug"
 	"time"
 
 	"github.com/glw907/dubplate/internal/engine/autotag"
@@ -86,7 +87,21 @@ func (in *Intake) probe(ctx context.Context, sub id.ID) {
 // match runs the probe for sub and returns the outcome to commit,
 // logging why when it is match_unavailable. Its only error wraps
 // errWrongState, for a submission no longer matching.
-func (in *Intake) match(ctx context.Context, sub id.ID, log *slog.Logger) (probeOutcome, error) {
+//
+// A panic in the probe, on a member's tags or MusicBrainz's answer, is
+// match_unavailable: it would otherwise end the process, and the next
+// start would probe the same album to end it again.
+func (in *Intake) match(ctx context.Context, sub id.ID, log *slog.Logger) (out probeOutcome, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Error("intake: a probe panicked", "panic", r, "stack", string(debug.Stack()))
+			out, err = probeOutcome{to: stateMatchUnavailable}, nil
+		}
+	}()
+	return in.matchUncontained(ctx, sub, log)
+}
+
+func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Logger) (probeOutcome, error) {
 	p := in.cfg.Probe
 	unavailable := probeOutcome{to: stateMatchUnavailable}
 	why := p.Unavailable

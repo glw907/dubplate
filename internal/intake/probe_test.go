@@ -470,6 +470,51 @@ func TestProbeErrorIsMatchUnavailable(t *testing.T) {
 	})
 }
 
+// An album id in the tags that is no release id costs no lookup and
+// stops nothing: the search runs, as beets' album_for_id returns None
+// and tag_album searches on.
+//
+// Mutation: release returns its malformed-id error unwrapped, so the
+// probe stops before the search and answers match_unavailable.
+func TestProbeSearchesPastAMalformedAlbumID(t *testing.T) {
+	fake := newMBFake(t, &mbFake{releases: probeReleases(), search: []string{weakRelease}})
+	f, _ := probeFixture(t, fake)
+	tracks := taggedAlbum(t, "Someone Else", "Another Record", [2]string{"MUSICBRAINZ_ALBUMID", "not-a-release-id"})
+	sub := f.matchingAlbum(t, member(t, f.h), false, tracks)
+
+	f.in.probe(deadline(t), sub)
+
+	if got := stateOf(t, f.h, sub); got != "pushed_back" {
+		t.Fatalf("state = %q, want pushed_back", got)
+	}
+	want := []string{"/ws/2/release", "/ws/2/release/" + weakRelease}
+	if got := fake.requests(); !slices.Equal(got, want) {
+		t.Errorf("requests = %q, want %q", got, want)
+	}
+}
+
+// A panic inside a probe, on a member's tags or MusicBrainz's answer,
+// is the server's fault: the album answers match_unavailable, logged at
+// error with the stack, and the process goes on.
+//
+// Mutation: match runs without its recover, so the panic ends the test
+// binary.
+func TestProbeContainsAPanic(t *testing.T) {
+	fake := newMBFake(t, &mbFake{releases: probeReleases()})
+	f, rec := probeFixture(t, fake)
+	f.in.cfg.Probe.Tunables.Transliterate = func(rune) (string, bool) { panic("transliterate") }
+	sub := f.matchingAlbum(t, member(t, f.h), false, strongAlbum(t))
+
+	f.in.probe(deadline(t), sub)
+
+	if got := stateOf(t, f.h, sub); got != "match_unavailable" {
+		t.Fatalf("state = %q, want match_unavailable", got)
+	}
+	if got := rec.levels("a probe panicked"); !slices.Equal(got, []slog.Level{slog.LevelError}) {
+		t.Errorf("log levels = %v, want one error", got)
+	}
+}
+
 // A probe past its deadline is match_unavailable, logged at warn.
 //
 // Mutation: the probe runs under the worker's context, so it waits on

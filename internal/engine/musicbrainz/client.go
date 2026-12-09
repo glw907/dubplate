@@ -190,11 +190,13 @@ func (c *Client) searchRequestURL(s albumSearch) string {
 
 // release fetches and decodes one release at beets' maximal inc= set,
 // mirroring get_release (beetsplug/_utils/musicbrainz.py:687-690). A
-// malformed mbid costs no request, as in beets.
+// malformed mbid costs no request and wraps [ErrNotFound], since
+// album_for_id's invalid-MBID branch returns None for it as for a 404.
 func (c *Client) release(ctx context.Context, mbid string) (*Release, error) {
 	id, ok := extractReleaseID(mbid)
 	if !ok {
-		return nil, fmt.Errorf("musicbrainz: %q does not contain a release id beets' own extraction would recognize", mbid)
+		return nil, fmt.Errorf("musicbrainz: %q does not contain a release id beets' own extraction would recognize: %w",
+			mbid, ErrNotFound)
 	}
 
 	body, err := c.doWithRetry(ctx, c.releaseRequestURL(id))
