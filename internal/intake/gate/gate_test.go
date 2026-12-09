@@ -2,6 +2,7 @@ package gate
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/glw907/dubplate/internal/reject"
@@ -38,6 +39,12 @@ func TestValidPath(t *testing.T) {
 	}
 }
 
+// Ancestor names that end at and run past maphash's 128-byte buffer.
+var (
+	long128 = strings.Repeat("x", 128)
+	long300 = strings.Repeat("y", 300)
+)
+
 // TestPrefixDuplicate holds #126: a name that is a file and also a
 // directory of another name is unsafe_path, in a ZIP's walk and in a
 // manifest alike, and the refusal names the longer path whichever comes
@@ -55,6 +62,11 @@ func TestPrefixDuplicate(t *testing.T) {
 		{"a directory entry, then the file", []string{"a.flac/", "a.flac"}, "a.flac/"},
 		{"a name that only begins with another", []string{"a.flac", "a.flac2/b.flac"}, ""},
 		{"a directory entry and its files", []string{"a/", "a/b.flac", "a/c.flac"}, ""},
+		// fileSet reads a running hash at each slash; these ancestors end at,
+		// and run past, maphash's 128-byte buffer, where a streamed hash
+		// that disagreed with maphash.String would let the name through.
+		{"a 128-byte file, then a file under it", []string{long128, long128 + "/b.flac"}, long128 + "/b.flac"},
+		{"a 300-byte file, then a file under it", []string{long300, long300 + "/b.flac"}, long300 + "/b.flac"},
 	}
 	for _, tt := range zipCases {
 		t.Run("zip: "+tt.name, func(t *testing.T) {
@@ -84,10 +96,9 @@ func TestPrefixDuplicate(t *testing.T) {
 		{"file first", []string{"a.flac", "a.flac/b.flac"}, []string{"a.flac/b.flac=unsafe_path"}},
 		{"file last", []string{"a.flac/b.flac", "a.flac"}, []string{"a.flac/b.flac=unsafe_path"}},
 		{"a name that only begins with another", []string{"a.flac", "a.flac2/b.flac"}, nil},
-		// The depth check runs first, so the prefix walk never meets more
-		// directories than MaxPathDepth allows: a path of megabytes and
-		// thousands of slashes is refused in one linear pass, never one map
-		// lookup per slash, each hashing the prefix (#126's review).
+		{"a 300-byte file last", []string{long300 + "/b.flac", long300}, []string{long300 + "/b.flac=unsafe_path"}},
+		// The depth check runs before the prefix check, so a path that is
+		// both too deep and under a file draws path_too_deep.
 		{"a path too deep under a file", []string{"a", "a/b/c/d.flac"}, []string{"a/b/c/d.flac=path_too_deep"}},
 	}
 	for _, tt := range manifestCases {
