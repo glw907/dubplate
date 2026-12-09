@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/mewkiz/flac"
@@ -25,7 +26,9 @@ type clip struct {
 	rate     uint32
 	bits     uint8
 	channels int
-	blocks   int // frames of blockSize samples per channel
+	blocks   int   // frames of blockSize samples per channel
+	sizes    []int // when set, each frame's samples per channel in place of blocks
+	silent   bool  // every sample 0, each subframe written constant
 	seed     uint64
 	tags     [][2]string
 	picture  int // bytes of each PICTURE block's data; 0 carries none
@@ -44,14 +47,30 @@ func (c *clip) pcm() [][]int32 {
 	}
 	rng := rand.New(rand.NewPCG(c.seed, c.seed^0x9e3779b97f4a7c15))
 	limit := int32(1) << (c.bits - 1)
+	total := 0
+	for _, n := range c.frameSizes() {
+		total += n
+	}
 	c.samples = make([][]int32, c.channels)
 	for ch := range c.samples {
-		c.samples[ch] = make([]int32, c.blocks*blockSize)
+		c.samples[ch] = make([]int32, total)
 		for i := range c.samples[ch] {
 			c.samples[ch][i] = rng.Int32N(2*limit) - limit
 		}
 	}
 	return c.samples
+}
+
+// frameSizes returns each frame's samples per channel.
+func (c *clip) frameSizes() []int {
+	if c.sizes != nil {
+		return c.sizes
+	}
+	sizes := make([]int, c.blocks)
+	for i := range sizes {
+		sizes[i] = blockSize
+	}
+	return sizes
 }
 
 // audioMD5 is RFC 9639 section 8.2's checksum over samples, computed here
@@ -79,7 +98,19 @@ func audioMD5(bits uint8, samples [][]int32) []byte {
 // STREAMINFO's MD5 and sample count on Close (encode.go).
 func (c *clip) encode(t testing.TB) []byte {
 	t.Helper()
-	pcm := c.pcm()
+	if c.channels == 0 {
+		c.channels = 2
+	}
+	sizes := c.frameSizes()
+	// A silent clip never materializes its samples: every frame reads a
+	// prefix of one zero slice, so a long track costs no memory.
+	var pcm [][]int32
+	var zeros []int32
+	if c.silent {
+		zeros = make([]int32, slices.Max(sizes))
+	} else {
+		pcm = c.pcm()
+	}
 	path := filepath.Join(t.TempDir(), "clip.flac")
 	f, err := os.Create(path)
 	if err != nil {
@@ -109,20 +140,24 @@ func (c *clip) encode(t testing.TB) []byte {
 		t.Fatal(err)
 	}
 	enc.EnablePredictionAnalysis(false) // keep subframes verbatim, so a test can place bytes
-	for b := range c.blocks {
+	off := 0
+	for _, n := range sizes {
 		fr := &frame.Frame{
-			HasFixedBlockSize: true, BlockSize: blockSize, SampleRate: c.rate,
+			HasFixedBlockSize: true, BlockSize: uint16(n), SampleRate: c.rate,
 			Channels: channelLayout(c.channels), BitsPerSample: c.bits}
 		for ch := range c.channels {
-			fr.Subframes = append(fr.Subframes, &frame.Subframe{
-				Pred:     frame.PredVerbatim,
-				NSamples: blockSize,
-				Samples:  pcm[ch][b*blockSize : (b+1)*blockSize],
-			})
+			sf := &frame.Subframe{Pred: frame.PredVerbatim, NSamples: n}
+			if c.silent {
+				sf.Pred, sf.Samples = frame.PredConstant, zeros[:n]
+			} else {
+				sf.Samples = pcm[ch][off : off+n]
+			}
+			fr.Subframes = append(fr.Subframes, sf)
 		}
 		if err := enc.WriteFrame(fr); err != nil {
 			t.Fatal(err)
 		}
+		off += n
 	}
 	if err := enc.Close(); err != nil {
 		t.Fatal(err)

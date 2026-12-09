@@ -47,8 +47,8 @@ type ZIPMember struct {
 
 // ZIPArchive is a staged ZIP whose central directory passed the walk.
 // Members and Total are what [ZIPArchive.Extract] will write; Extras are
-// the names a separate-tracks ZIP carried in no format the allowlist
-// admits, dropped with a warning. It holds the archive open until Close.
+// the names of files a separate-tracks ZIP carried that are not music,
+// dropped with a warning. It holds the archive open until Close.
 type ZIPArchive struct {
 	Members []ZIPMember
 	Extras  []string
@@ -59,17 +59,19 @@ type ZIPArchive struct {
 }
 
 // WalkZIP judges the staged archive name under root without writing a byte.
-// It counts the central directory's headers against p.MaxFiles before
-// archive/zip reads it, refuses a member the library could not store
-// (a symlink or other special file, a name [ValidPath] refuses, a directory
-// with content, a duplicate name) with unsafe_path, sums the members'
-// declared sizes against p.MaxAlbumBytes (too_large), and requires a
-// member in a format the allowlist admits (no_audio). A separate-tracks
+// It counts the central directory's headers against p.MaxFiles, and its
+// bytes against [maxDirectoryBytes], before archive/zip reads it. It
+// refuses a member the library could not store (a symlink or other special
+// file, a name [ValidPath] refuses, a directory with content, a duplicate
+// name, a name under a file's name) with unsafe_path, and a music file in a
+// format the allowlist does not admit with bad_extension. It sums the
+// members' declared sizes against p.MaxAlbumBytes (too_large), and requires
+// a member in a format the allowlist admits (no_audio). A separate-tracks
 // archive keeps those members only.
 //
-// The refusals are *[ZIPError]; an archive archive/zip cannot open is
-// unpack_failed. A read error on the staged archive wraps
-// [ErrCouldNotRun].
+// The refusals are *[ZIPError]; an archive archive/zip cannot open, or one
+// whose directory runs past the cap, is unpack_failed. A read error on the
+// staged archive wraps [ErrCouldNotRun].
 func WalkZIP(root *os.Root, name string, p Policy, unit Unit) (*ZIPArchive, error) {
 	f, err := root.Open(name)
 	if err != nil {
@@ -108,27 +110,34 @@ func walkZIP(ra io.ReaderAt, size int64, p Policy, unit Unit) (*ZIPArchive, erro
 		return nil, &ZIPError{Reason: reject.Of(reject.TooManyFiles)}
 	}
 
+	// Every file's name, gathered first, so a name under a file's is refused
+	// whichever the directory lists first.
+	files := newFileSet(len(zr.File))
+	for _, f := range zr.File {
+		if !strings.HasSuffix(f.Name, "/") {
+			files.add(f.Name)
+		}
+	}
+
 	w := &ZIPArchive{src: src}
 	seen := make(map[string]bool, len(zr.File))
 	var total uint64
 	var overflow, anyAllowed bool
 	for _, f := range zr.File {
 		name, isDir := strings.CutSuffix(f.Name, "/")
-		if !ValidPath(name) || f.Mode().Type()&^fs.ModeDir != 0 {
+		if !storable(f, name, isDir, files) || seen[f.Name] {
 			return nil, unsafeMember(f)
 		}
 		if isDir {
-			if f.UncompressedSize64 != 0 {
-				return nil, unsafeMember(f)
-			}
 			continue
-		}
-		if seen[f.Name] {
-			return nil, unsafeMember(f)
 		}
 		seen[f.Name] = true
 
-		_, allowed := p.admitted(extension(name))
+		ext := extension(name)
+		_, allowed := p.admitted(ext)
+		if !allowed && isAudioExt(ext) {
+			return nil, &ZIPError{Reason: reject.BadExtensionFor(p.Allowlist), Path: f.Name}
+		}
 		if unit == UnitTrack && !allowed {
 			w.Extras = append(w.Extras, f.Name)
 			continue
@@ -152,8 +161,9 @@ func walkZIP(ra io.ReaderAt, size int64, p Policy, unit Unit) (*ZIPArchive, erro
 }
 
 // countDirectory refuses an archive whose central directory, by its end
-// records or by its headers, holds more than maxFiles entries, before
-// archive/zip allocates one entry per header.
+// records or by its headers, holds more than maxFiles entries, or whose
+// headers run past [maxDirectoryBytes], before archive/zip allocates one
+// entry per header and each header's name, extra field, and comment.
 func countDirectory(src *recordedReaderAt, size int64, maxFiles int) error {
 	starts, records, err := directoryStarts(src, size)
 	if err != nil {
@@ -163,12 +173,12 @@ func countDirectory(src *recordedReaderAt, size int64, maxFiles int) error {
 		return &ZIPError{Reason: reject.Of(reject.TooManyFiles)}
 	}
 	for _, start := range starts {
-		over := exceedsHeaders(src, size, start, maxFiles)
+		code := scanHeaders(src, size, start, maxFiles)
 		if src.err != nil {
 			return archiveFault(src, nil)
 		}
-		if over {
-			return &ZIPError{Reason: reject.Of(reject.TooManyFiles)}
+		if code != "" {
+			return &ZIPError{Reason: reject.Of(code)}
 		}
 	}
 	return nil
@@ -283,6 +293,20 @@ func archiveFault(src *recordedReaderAt, err error) error {
 		return couldNotRun("read staged archive", src.err)
 	}
 	return &ZIPError{Reason: reject.Of(reject.UnpackFailed), cause: err}
+}
+
+// storable reports whether the library could store member f, whose name
+// is name with any trailing slash cut: a regular file or an empty
+// directory, under a valid name that no file in files claims as one of its
+// directories.
+func storable(f *zip.File, name string, isDir bool, files fileSet) bool {
+	switch {
+	case !ValidPath(name), f.Mode().Type()&^fs.ModeDir != 0, files.underFile(name):
+		return false
+	case isDir:
+		return f.UncompressedSize64 == 0 && !files.has(name)
+	}
+	return true
 }
 
 func unsafeMember(f *zip.File) *ZIPError {

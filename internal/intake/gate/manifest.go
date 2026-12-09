@@ -59,20 +59,22 @@ var sources = []string{"bought", "cd", "vinyl", "free_download", "own_recording"
 // every reason rather than stopping at the first. It returns an error, and
 // no reasons, for a manifest that is malformed rather than refused.
 //
-// A file's reason is the first of: unsafe_path, path_too_deep, then, for
-// loose files, bad_extension. Extras count toward the album's size.
+// A file's reason is the first of: unsafe_path for a name [ValidPath]
+// refuses, path_too_deep, unsafe_path for a path under another file's name
+// whichever the manifest lists first, then, for loose files, bad_extension.
+// Extras count toward the album's size.
 func CheckManifest(m Manifest, p Policy) (Rejects, error) {
-	seen := make(map[string]bool, len(m.Files))
+	files := newFileSet(len(m.Files))
 	for _, f := range m.Files {
 		switch {
 		case f.Size < 0:
 			return Rejects{}, fmt.Errorf("%w: %q has a negative size", ErrMalformedManifest, f.Path)
-		case seen[f.Path]:
+		case files.has(f.Path):
 			return Rejects{}, fmt.Errorf("%w: %q appears twice", ErrMalformedManifest, f.Path)
 		case m.Unit == UnitTrack && m.Container == ContainerFiles && !isAudioExt(extension(f.Path)):
 			return Rejects{}, fmt.Errorf("%w: %q", ErrExtraInTracks, f.Path)
 		}
-		seen[f.Path] = true
+		files.add(f.Path)
 	}
 
 	var r Rejects
@@ -80,7 +82,7 @@ func CheckManifest(m Manifest, p Policy) (Rejects, error) {
 	tooLarge, audio := false, 0
 	for _, f := range m.Files {
 		ext := extension(f.Path)
-		if reason, bad := p.pathFault(f.Path, ext, m.Container); bad {
+		if reason, bad := p.pathFault(f.Path, ext, m.Container, files); bad {
 			r.Files = append(r.Files, FileReason{Path: f.Path, Reason: reason})
 		}
 		if isAudioExt(ext) {
@@ -116,14 +118,17 @@ func CheckManifest(m Manifest, p Policy) (Rejects, error) {
 }
 
 // pathFault returns the reason a declared path is refused, and false when
-// it passes. A ZIP's one path is never a music file, so only loose files
-// meet the extension check.
-func (p Policy) pathFault(name, ext string, c Container) (reject.Reason, bool) {
+// it passes. files is every declared path. A path under another file's
+// name is refused, never the shorter file. A ZIP's one path is never a
+// music file. Only loose files meet the extension check.
+func (p Policy) pathFault(name, ext string, c Container, files fileSet) (reject.Reason, bool) {
 	switch {
 	case !ValidPath(name):
 		return reject.Of(reject.UnsafePath), true
 	case strings.Count(name, "/")+1 > p.MaxPathDepth:
 		return reject.Of(reject.PathTooDeep), true
+	case files.underFile(name):
+		return reject.Of(reject.UnsafePath), true
 	case c == ContainerFiles && isAudioExt(ext):
 		if _, ok := p.admitted(ext); !ok {
 			return reject.BadExtensionFor(p.Allowlist), true

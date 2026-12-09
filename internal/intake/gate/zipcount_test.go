@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/glw907/dubplate/internal/reject"
@@ -138,9 +139,9 @@ func TestWalkZIPCountsCentralDirectoryHeaders(t *testing.T) {
 	}
 }
 
-// TestExceedsHeaders holds the count at its boundary, on an
+// TestScanHeaders holds the count at its boundary, on an
 // archive the standard reader would hold in memory header by header.
-func TestExceedsHeaders(t *testing.T) {
+func TestScanHeaders(t *testing.T) {
 	data := manyEntries(t, countLimit+1)
 	r := &recordedReaderAt{r: bytes.NewReader(data)}
 	starts, _, err := directoryStarts(r, int64(len(data)))
@@ -148,11 +149,11 @@ func TestExceedsHeaders(t *testing.T) {
 		t.Fatalf("directoryStarts = %v, %v, want one offset", starts, err)
 	}
 	start := starts[0]
-	if !exceedsHeaders(r, int64(len(data)), start, countLimit) {
-		t.Error("exceedsHeaders = false, want true for one header over the limit")
+	if got := scanHeaders(r, int64(len(data)), start, countLimit); got != reject.TooManyFiles {
+		t.Errorf("scanHeaders = %q, want too_many_files for one header over the limit", got)
 	}
-	if exceedsHeaders(r, int64(len(data)), start, countLimit+1) {
-		t.Error("exceedsHeaders = true at exactly the limit")
+	if got := scanHeaders(r, int64(len(data)), start, countLimit+1); got != "" {
+		t.Errorf("scanHeaders = %q at exactly the limit, want none", got)
 	}
 	if zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data))); err != nil || len(zr.File) != countLimit+1 {
 		t.Errorf("the standard reader reads %d entries, %v: the fixture is not what the test says", len(zr.File), err)
@@ -187,4 +188,86 @@ func TestDirectoryStarts(t *testing.T) {
 			}
 		})
 	}
+}
+
+// BenchmarkWalkZIPDeepNames is the prefix check's worst archive under the
+// directory cap: 127 member names of 65,000 bytes, each "a/" repeated, so
+// each name holds 32,500 slashes. A check that hashes every prefix again
+// does about 10^11 bytes of work on it.
+func BenchmarkWalkZIPDeepNames(b *testing.B) {
+	f := newZIPFixture(b)
+	deep := strings.Repeat("a/", 32_499)
+	for i := range 127 {
+		f.file(fmt.Sprintf("%s%03d.flac", deep, i), "a")
+	}
+	data := f.bytes()
+	p := zipPolicy()
+	p.MaxFiles = 200
+	for b.Loop() {
+		if _, err := walkZIP(bytes.NewReader(data), int64(len(data)), p, UnitAlbum); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// TestDirectoryBytes holds #87's directory cap: an archive whose central
+// directory runs past 8 MiB is unpack_failed before archive/zip allocates a
+// name, extra field, or comment, though its entry count is within MaxFiles
+// and every member is valid. Each entry carries a 65,000-byte comment, so
+// 130 entries are about 8.46 MB of directory and 128 about 8.33 MB, under
+// the cap's 8,388,608 bytes.
+func TestDirectoryBytes(t *testing.T) {
+	comment := strings.Repeat("c", 65000)
+	commented := func(t *testing.T, n int) []byte {
+		f := newZIPFixture(t)
+		for i := range n {
+			h := &zip.FileHeader{Name: fmt.Sprintf("%03d.flac", i), Method: zip.Store, Comment: comment}
+			w, err := f.w.CreateHeader(h)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Write([]byte("a")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return f.bytes()
+	}
+	p := zipPolicy()
+	p.MaxFiles = 200
+
+	t.Run("past the cap", func(t *testing.T) {
+		_, w, err := walkStaged(t, commented(t, 130), p, UnitAlbum)
+		if w != nil {
+			t.Fatal("WalkZIP returned a walk, want a refusal")
+		}
+		wantRefusal(t, err, reject.UnpackFailed, "")
+	})
+	// An end record that understates the directory's size by a byte claims a
+	// one-byte prefix. The prefixed start lands inside a header, and
+	// archive/zip reads from the unprefixed one, the second start, where the
+	// whole directory sits.
+	t.Run("past the cap, at the unprefixed start", func(t *testing.T) {
+		data := commented(t, 130)
+		end := len(data) - directoryEndLen
+		binary.LittleEndian.PutUint32(data[end+12:], binary.LittleEndian.Uint32(data[end+12:])-1)
+		dirOffset := int64(binary.LittleEndian.Uint32(data[end+16:]))
+		starts, _, err := directoryStarts(bytes.NewReader(data), int64(len(data)))
+		if err != nil || !slices.Equal(starts, []int64{dirOffset + 1, dirOffset}) {
+			t.Fatalf("directoryStarts = %v, %v, want the prefixed start, then %d", starts, err, dirOffset)
+		}
+		_, w, err := walkStaged(t, data, p, UnitAlbum)
+		if w != nil {
+			t.Fatal("WalkZIP returned a walk, want a refusal")
+		}
+		wantRefusal(t, err, reject.UnpackFailed, "")
+	})
+	t.Run("under the cap", func(t *testing.T) {
+		_, w, err := walkStaged(t, commented(t, 128), p, UnitAlbum)
+		if err != nil {
+			t.Fatalf("WalkZIP = %v, want a pass", err)
+		}
+		if len(w.Members) != 128 {
+			t.Errorf("members = %d, want 128", len(w.Members))
+		}
+	})
 }

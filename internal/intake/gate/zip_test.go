@@ -528,3 +528,46 @@ func rootDir(t *testing.T, root *os.Root) string {
 	t.Helper()
 	return root.Name()
 }
+
+// TestUnadmittedMusic holds #189: a music file in a format the allowlist
+// does not admit is bad_extension in a ZIP, as it is loose, for either
+// unit, and the reason names the formats the allowlist holds. A ZIP holding
+// only such files is refused for them, never as no_audio. The allowlist
+// names a format the table has no row for, so the rendered reason differs
+// from FLAC's own and a reason built any other way is caught.
+func TestUnadmittedMusic(t *testing.T) {
+	p := zipPolicy()
+	p.Allowlist = []string{"flac", "wav"}
+	tests := []struct {
+		name  string
+		unit  Unit
+		names []string
+		where string
+	}{
+		{"a separate-tracks ZIP of MP3s", UnitTrack, []string{"01.mp3", "02.mp3"}, "01.mp3"},
+		{"a separate-tracks ZIP with one MP3", UnitTrack, []string{"01.flac", "cover.pdf", "02.MP3"}, "02.MP3"},
+		{"an album ZIP with one M4A", UnitAlbum, []string{"01.flac", "02.m4a", "cover.jpg"}, "02.m4a"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newZIPFixture(t)
+			for _, n := range tt.names {
+				f.file(n, "a")
+			}
+			_, w, err := walkStaged(t, f.bytes(), p, tt.unit)
+			if w != nil {
+				t.Fatal("WalkZIP returned a walk, want a refusal")
+			}
+			wantRefusal(t, err, reject.BadExtension, tt.where)
+			var ref *ZIPError
+			if errors.As(err, &ref) && ref.Reason != reject.BadExtensionFor(p.Allowlist) {
+				t.Errorf("reason = %+v, want the one rendered for %q", ref.Reason, p.Allowlist)
+			}
+		})
+	}
+	t.Run("an archive with no music file of any kind is no_audio", func(t *testing.T) {
+		data := newZIPFixture(t).file("cover.jpg", "a").file("notes.txt", "b").bytes()
+		_, _, err := walkStaged(t, data, p, UnitTrack)
+		wantRefusal(t, err, reject.NoAudio, "")
+	})
+}

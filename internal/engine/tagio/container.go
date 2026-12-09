@@ -124,8 +124,12 @@ type Bounds struct {
 }
 
 // ErrTagsTooLarge marks a VORBIS_COMMENT block whose declared length
-// exceeds [Bounds].TagBytes, or a chain of more than 1024 blocks.
+// exceeds [Bounds].TagBytes.
 var ErrTagsTooLarge = errors.New("tag block too large")
+
+// ErrTooManyBlocks marks a chain of more than 1024 metadata blocks, which
+// no real file carries.
+var ErrTooManyBlocks = errors.New("metadata chain holds too many blocks")
 
 // ErrPictureTooLarge marks a PICTURE block whose declared length
 // exceeds [Bounds].PictureBytes, or a chain whose declared lengths
@@ -148,7 +152,7 @@ const maxBlocks = 1024
 func (b Bounds) admit(path string, blockType byte, length, total int64, blocks int) error {
 	switch {
 	case blocks > maxBlocks:
-		return fmt.Errorf("tagio: %s: %w: the chain holds more than %d blocks", path, ErrTagsTooLarge, maxBlocks)
+		return fmt.Errorf("tagio: %s: %w: more than %d", path, ErrTooManyBlocks, maxBlocks)
 	case blockType == blockVorbisComment && length > b.TagBytes:
 		return fmt.Errorf("tagio: %s: %w: a tag block declares %d bytes, the cap is %d", path, ErrTagsTooLarge, length, b.TagBytes)
 	case blockType == blockPicture && length > b.PictureBytes:
@@ -161,8 +165,8 @@ func (b Bounds) admit(path string, blockType byte, length, total int64, blocks i
 
 // ParseBounded is [Parse] with each block's declared length checked
 // against bounds before its payload is allocated: a Vorbis comment
-// block over TagBytes, or a chain of more than 1024 blocks, answers
-// [ErrTagsTooLarge], and a picture block over PictureBytes, or a chain
+// block over TagBytes answers [ErrTagsTooLarge], a chain of more than
+// 1024 blocks [ErrTooManyBlocks], and a picture block over PictureBytes, or a chain
 // totalling more than four times PictureBytes, answers
 // [ErrPictureTooLarge]. A block that is both too large and runs past
 // the end of the file answers the bound's error, not
