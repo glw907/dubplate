@@ -2,6 +2,7 @@ package intake
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -148,11 +149,13 @@ func collectionNameOf(t *testing.T, h *store.Handle, sub id.ID) string {
 // connection runs out.
 //
 // Mutations: the count takes a busy failure as any other; the count takes
-// a write wait that ran out as any other.
+// a write wait that ran out as any other; the count takes a shutdown as
+// any other.
 func TestCheckUnfinishesAfterThreeFailedCommits(t *testing.T) {
 	busies := []error{
 		fmt.Errorf("commit a verdict: %w", store.ErrWriteBusy),
 		fmt.Errorf("commit a verdict: %w", context.DeadlineExceeded),
+		fmt.Errorf("commit a verdict: %w", context.Canceled),
 	}
 
 	t.Run("verdict", func(t *testing.T) {
@@ -222,5 +225,54 @@ func TestCheckUnfinishesAfterThreeFailedCommits(t *testing.T) {
 			}
 			assertStatesMatchEvents(t, f.h)
 		})
+	})
+}
+
+// TestBackstopForgetsASubmissionThatMovedOn: a check or probe that finds
+// its submission already moved on drops the failures counted against it,
+// so a count of two left from before cannot trip the backstop on the
+// next single failure.
+//
+// Mutations: check keeps the count when judge finds the submission moved
+// on; probe keeps it when match does.
+func TestBackstopForgetsASubmissionThatMovedOn(t *testing.T) {
+	fault := errors.New("injected fault")
+	seed := func(f *intakeFixture, sub id.ID) {
+		for range maxCommitFailures - 1 {
+			if f.in.failures.failed(sub, fault) {
+				t.Fatal("the seed tripped the backstop")
+			}
+		}
+	}
+
+	t.Run("check", func(t *testing.T) {
+		f := newIntakeFixture(t)
+		tracks := twoTrackAlbum(t)
+		c := f.checkingWith(t, member(t, f.h), albumOf(tracks...), tracks...)
+		seed(f, c.id)
+		if err := f.in.unfinish(deadline(t), c.id); err != nil {
+			t.Fatalf("move the check on: %v", err)
+		}
+
+		f.in.check(deadline(t), c.id)
+
+		if f.in.failures.failed(c.id, fault) {
+			t.Error("one failure tripped the backstop: the count outlived the move")
+		}
+	})
+
+	t.Run("probe", func(t *testing.T) {
+		f := newIntakeFixture(t)
+		sub := f.matchingAlbum(t, member(t, f.h), false, twoTrackAlbum(t))
+		seed(f, sub)
+		if err := f.s.commitProbe(deadline(t), sub, probeOutcome{to: statePushedBack}); err != nil {
+			t.Fatalf("move the probe on: %v", err)
+		}
+
+		f.in.probe(deadline(t), sub)
+
+		if f.in.failures.failed(sub, fault) {
+			t.Error("one failure tripped the backstop: the count outlived the move")
+		}
 	})
 }
