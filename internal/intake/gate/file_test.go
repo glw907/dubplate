@@ -144,7 +144,6 @@ func TestCheckFile_Verdicts(t *testing.T) {
 		// disagree with STREAMINFO would otherwise pass the CD-quality floor.
 		{"frames deeper than STREAMINFO says", patchStreamInfo((&clip{rate: 44100, bits: 24, channels: 2, blocks: 2, seed: 30}).encode(t), new(uint64(16)), new(uint64(0)), make([]byte, 16)), ".flac", p, reject.Corrupt},
 		{"frames wider than STREAMINFO says", patchStreamInfo(patchChannels(cleanBytes, 1), nil, new(uint64(0)), make([]byte, 16)), ".flac", p, reject.Corrupt},
-		{"frames smaller than STREAMINFO's minimum block size", patchStreamInfo(patchMinBlockSize(cleanBytes, 2*blockSize), nil, new(uint64(0)), make([]byte, 16)), ".flac", p, reject.Corrupt},
 		{"a rate above 768 kHz", patchRate(cleanBytes, 1_000_000), ".flac", p, reject.UnsupportedFLAC},
 		{"176.4 kHz, which the decoder has no test files for", patchRate(cleanBytes, 176400), ".flac", p, reject.UnsupportedFLAC},
 		{"frames larger than STREAMINFO's maximum block size", patchStreamInfo(patchMaxBlockSize(cleanBytes, blockSize/2), nil, new(uint64(0)), make([]byte, 16)), ".flac", p, reject.Corrupt},
@@ -346,6 +345,7 @@ func TestVerdictOf(t *testing.T) {
 		{"malformed, wrapped", fmt.Errorf("read: %w", tagio.ErrMalformedContainer), reject.Corrupt, true},
 		{"unsupported", tagio.ErrUnsupportedContainer, reject.BadExtension, true},
 		{"tags too large", tagio.ErrTagsTooLarge, reject.TagsTooLarge, true},
+		{"too many blocks", tagio.ErrTooManyBlocks, reject.Corrupt, true},
 		{"picture too large", tagio.ErrPictureTooLarge, reject.PictureTooLarge, true},
 		{"a path error", &fs.PathError{Op: "open", Path: "x", Err: syscall.EIO}, "", false},
 		{"an unrelated error", errors.New("boom"), "", false},
@@ -499,5 +499,48 @@ func TestRecordedReader_WrappedEOFIsTheEnd(t *testing.T) {
 	err := r.fault(errors.New("flac: truncated frame"))
 	if !errors.Is(err, errUndecodable) || errors.Is(err, ErrCouldNotRun) {
 		t.Errorf("fault = %v, want errUndecodable and not ErrCouldNotRun", err)
+	}
+}
+
+// withPaddingBlocks returns a copy of a FLAC whose only metadata block is
+// STREAMINFO with n empty PADDING blocks after it, the last flag moved to
+// the final one, so the chain holds n+1 blocks.
+func withPaddingBlocks(t *testing.T, data []byte, n int) []byte {
+	t.Helper()
+	if data[4]&0x80 == 0 {
+		t.Fatal("fixture carries more than STREAMINFO")
+	}
+	const end = streamInfoPayload + 34
+	out := append([]byte(nil), data[:end]...)
+	out[4] &^= 0x80
+	for i := range n {
+		header := byte(1) // PADDING
+		if i == n-1 {
+			header |= 0x80
+		}
+		out = append(out, header, 0, 0, 0)
+	}
+	return append(out, data[end:]...)
+}
+
+// TestTooManyBlocks holds #192: a chain over tagio's 1024-block bound is
+// corrupt, never tags_too_large, whose wording blames one tag block.
+func TestTooManyBlocks(t *testing.T) {
+	clean := cd(60, 2).encode(t)
+	tests := []struct {
+		name   string
+		blocks int
+		want   reject.Code
+	}{
+		{"1024 blocks", 1024, ""},
+		{"1025 blocks", 1025, reject.Corrupt},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res := check(t, withPaddingBlocks(t, clean, tt.blocks-1), testPolicy(), UnitTrack)
+			if res.Code != tt.want {
+				t.Errorf("verdict = %q, want %q", res.Code, tt.want)
+			}
+		})
 	}
 }

@@ -59,3 +59,15 @@ func ValidPath(p string) bool {
 	}
 	return true
 }
+
+// underFile reports whether one of name's directories is itself a name in
+// files. The library could not store both: a.flac/b.flac needs a.flac to
+// be a directory, and the file holds that name.
+func underFile(name string, files map[string]bool) bool {
+	for i := range len(name) {
+		if name[i] == '/' && files[name[:i]] {
+			return true
+		}
+	}
+	return false
+}

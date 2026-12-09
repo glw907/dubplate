@@ -541,16 +541,18 @@ func TestParseBoundedCapsTheBlockCount(t *testing.T) {
 			t.Errorf("ParseBounded = %d blocks, %v, want %d and no error", len(got.blocks), err, maxBlocks)
 		}
 	})
+	// The count is its own refusal: a long chain of empty blocks carries no
+	// tag at all, so ErrTagsTooLarge would misname it.
 	t.Run("one block more is refused", func(t *testing.T) {
 		_, err := ParseBounded(writeFixture(t, chainOf(maxBlocks+1)), bounds)
-		if !errors.Is(err, ErrTagsTooLarge) {
-			t.Errorf("error = %v, want ErrTagsTooLarge", err)
+		if !errors.Is(err, ErrTooManyBlocks) || errors.Is(err, ErrTagsTooLarge) {
+			t.Errorf("error = %v, want ErrTooManyBlocks alone", err)
 		}
 	})
 	t.Run("a hundred thousand empty blocks are refused at the cap", func(t *testing.T) {
 		_, err := ParseBounded(writeFixture(t, chainOf(100_000)), bounds)
-		if !errors.Is(err, ErrTagsTooLarge) {
-			t.Errorf("error = %v, want ErrTagsTooLarge", err)
+		if !errors.Is(err, ErrTooManyBlocks) || errors.Is(err, ErrTagsTooLarge) {
+			t.Errorf("error = %v, want ErrTooManyBlocks alone", err)
 		}
 	})
 	t.Run("Parse, which carries no bounds, still reads the long chain", func(t *testing.T) {

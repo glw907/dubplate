@@ -67,6 +67,10 @@ type decodeLimits struct {
 // count, when it states one, past lim.maxSamples, or the decoded PCM past
 // the budget.
 //
+// A frame shorter than STREAMINFO's minimum block size passes wherever it
+// falls. A stream-copied file carries one mid-stream, and the rule would buy
+// nothing: the minimum is the file's own claim, and a hostile file states 1.
+//
 // Neither decoder's error says whose fault it was (mewkiz/flac returns its
 // bit reader's error raw), so decode classifies by its own I/O: a read that
 // failed with anything but io.EOF is [ErrCouldNotRun] whatever the decoder
@@ -82,7 +86,6 @@ func decode(ctx context.Context, r io.Reader, size int64, si tagio.StreamInfo, l
 	key := md5.New()
 	var samples uint64
 	var pcm int64
-	var prevBlock uint16 // the block size of the frame before this one
 	pcmPerSample := int64(si.Channels) * int64((si.BitsPerSample+7)/8)
 	for {
 		if err := ctx.Err(); err != nil {
@@ -98,12 +101,6 @@ func decode(ctx context.Context, r io.Reader, size int64, si tagio.StreamInfo, l
 		if err := headerAgrees(fr, si); err != nil {
 			return decoded{}, err
 		}
-		// Only the last frame may be shorter than STREAMINFO's minimum, and
-		// this frame is the proof the one before it was not the last.
-		if prevBlock != 0 && si.MinBlockSize != 0 && prevBlock < si.MinBlockSize {
-			return decoded{}, fmt.Errorf("%w: a frame of %d samples before the last, STREAMINFO's minimum is %d", errUndecodable, prevBlock, si.MinBlockSize)
-		}
-		prevBlock = fr.BlockSize
 		samples += uint64(fr.BlockSize)
 		pcm += int64(fr.BlockSize) * pcmPerSample
 		switch {

@@ -177,12 +177,13 @@ func codeOrError(res FileResult, err error) (FileResult, error) {
 	return res, nil
 }
 
-// codeOf classifies a tagio error: the four sentinels are reasons to
+// codeOf classifies a tagio error: the five sentinels are reasons to
 // refuse the file, and anything else, a wrapped *fs.PathError among them, says the
-// server could not read it.
+// server could not read it. A chain past the block bound is corrupt: its
+// blocks may carry no tag at all, so tags_too_large would misname it.
 func codeOf(err error) (reject.Code, bool) {
 	switch {
-	case errors.Is(err, tagio.ErrMalformedContainer):
+	case errors.Is(err, tagio.ErrMalformedContainer), errors.Is(err, tagio.ErrTooManyBlocks):
 		return reject.Corrupt, true
 	case errors.Is(err, tagio.ErrUnsupportedContainer):
 		return reject.BadExtension, true

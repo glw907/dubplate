@@ -60,7 +60,9 @@ var sources = []string{"bought", "cd", "vinyl", "free_download", "own_recording"
 // no reasons, for a manifest that is malformed rather than refused.
 //
 // A file's reason is the first of: unsafe_path, path_too_deep, then, for
-// loose files, bad_extension. Extras count toward the album's size.
+// loose files, bad_extension. A path under another file's name is
+// unsafe_path, whichever the manifest lists first. Extras count toward the
+// album's size.
 func CheckManifest(m Manifest, p Policy) (Rejects, error) {
 	seen := make(map[string]bool, len(m.Files))
 	for _, f := range m.Files {
@@ -80,7 +82,7 @@ func CheckManifest(m Manifest, p Policy) (Rejects, error) {
 	tooLarge, audio := false, 0
 	for _, f := range m.Files {
 		ext := extension(f.Path)
-		if reason, bad := p.pathFault(f.Path, ext, m.Container); bad {
+		if reason, bad := p.pathFault(f.Path, ext, m.Container, seen); bad {
 			r.Files = append(r.Files, FileReason{Path: f.Path, Reason: reason})
 		}
 		if isAudioExt(ext) {
@@ -116,11 +118,12 @@ func CheckManifest(m Manifest, p Policy) (Rejects, error) {
 }
 
 // pathFault returns the reason a declared path is refused, and false when
-// it passes. A ZIP's one path is never a music file, so only loose files
-// meet the extension check.
-func (p Policy) pathFault(name, ext string, c Container) (reject.Reason, bool) {
+// it passes. files is every declared path, so a path under another file's
+// name is refused, never the shorter file. A ZIP's one path is never a
+// music file, so only loose files meet the extension check.
+func (p Policy) pathFault(name, ext string, c Container, files map[string]bool) (reject.Reason, bool) {
 	switch {
-	case !ValidPath(name):
+	case !ValidPath(name), underFile(name, files):
 		return reject.Of(reject.UnsafePath), true
 	case strings.Count(name, "/")+1 > p.MaxPathDepth:
 		return reject.Of(reject.PathTooDeep), true

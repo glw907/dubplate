@@ -36,6 +36,8 @@ import (
 	"bufio"
 	"encoding/binary"
 	"io"
+
+	"github.com/glw907/dubplate/internal/reject"
 )
 
 // Record layouts from the ZIP application note, as archive/zip names them.
@@ -50,42 +52,58 @@ const (
 	directory64EndLen        = 56
 )
 
-// exceedsHeaders reports whether the central directory at start holds more
-// than limit headers, reading them in constant memory. It stops where
-// [zip.NewReader] stops: at the first record that is not a complete header.
-// The end record's entry count is no measure of the directory, because
-// archive/zip compares it only modulo 65536 and a zip64 record can claim any
-// number; [directoryStarts] returns it for the other bound, the allocation
-// archive/zip makes from it.
+// maxDirectoryBytes caps the central directory's headers, each with its
+// name, extra field, and comment, all of which archive/zip allocates. It
+// is the create body cap: a manifest that names the most files the count
+// setting allows fits in it, and so does an honest archive's directory.
+const maxDirectoryBytes = 8 << 20
+
+// scanHeaders reads the central directory at start in constant memory and
+// returns too_many_files when it holds more than limit headers,
+// unpack_failed when its headers run past [maxDirectoryBytes], and "" for
+// neither. It stops where [zip.NewReader] stops: at the first record that
+// is not a complete header. The end record's entry count is no measure of
+// the directory, because archive/zip compares it only modulo 65536 and a
+// zip64 record can claim any number; [directoryStarts] returns it for the
+// other bound, the allocation archive/zip makes from it.
 //
-// A read error ends the count early like a short directory; the caller
+// A read error ends the scan early like a short directory; the caller
 // consults its recorded reader to tell the two apart.
-func exceedsHeaders(r io.ReaderAt, size, start int64, limit int) bool {
+func scanHeaders(r io.ReaderAt, size, start int64, limit int) reject.Code {
 	br := bufio.NewReader(io.NewSectionReader(r, start, size-start))
-	for headers := 1; skipHeader(br) == nil; headers++ {
-		if headers > limit {
-			return true
+	var read int64
+	for headers := 1; ; headers++ {
+		n, err := skipHeader(br)
+		if err != nil {
+			return ""
+		}
+		read += n
+		switch {
+		case headers > limit:
+			return reject.TooManyFiles
+		case read > maxDirectoryBytes:
+			return reject.UnpackFailed
 		}
 	}
-	return false
 }
 
 // skipHeader consumes one central-directory header and the name, extra
-// field, and comment it carries. It fails as readDirectoryHeader does: with
-// [zip.ErrFormat] on a wrong signature and a read error on a short record.
-func skipHeader(br *bufio.Reader) error {
+// field, and comment it carries, and returns the bytes it consumed. It
+// fails as readDirectoryHeader does: with [zip.ErrFormat] on a wrong
+// signature and a read error on a short record.
+func skipHeader(br *bufio.Reader) (int64, error) {
 	var h [directoryHeaderLen]byte
 	if _, err := io.ReadFull(br, h[:]); err != nil {
-		return err
+		return 0, err
 	}
 	if binary.LittleEndian.Uint32(h[:]) != directoryHeaderSignature {
-		return zip.ErrFormat
+		return 0, zip.ErrFormat
 	}
 	n := int(binary.LittleEndian.Uint16(h[28:])) +
 		int(binary.LittleEndian.Uint16(h[30:])) +
 		int(binary.LittleEndian.Uint16(h[32:]))
 	_, err := br.Discard(n)
-	return err
+	return int64(directoryHeaderLen + n), err
 }
 
 // directoryStarts returns the offsets where [zip.NewReader] may read the
@@ -150,7 +168,7 @@ func directoryStarts(r io.ReaderAt, size int64) (starts []int64, records uint64,
 	if base > 0 {
 		off := int64(dirOffset)
 		br := bufio.NewReader(io.NewSectionReader(r, off, size-off))
-		if skipHeader(br) == nil {
+		if _, err := skipHeader(br); err == nil {
 			return []int64{start, off}, records, nil
 		}
 	}

@@ -1,6 +1,11 @@
 package gate
 
-import "testing"
+import (
+	"slices"
+	"testing"
+
+	"github.com/glw907/dubplate/internal/reject"
+)
 
 func TestValidPath(t *testing.T) {
 	tests := []struct {
@@ -28,6 +33,70 @@ func TestValidPath(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := ValidPath(tt.path); got != tt.want {
 				t.Errorf("ValidPath(%q) = %t, want %t", tt.path, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestPrefixDuplicate holds #126: a name that is a file and also a
+// directory of another name is unsafe_path, in a ZIP's walk and in a
+// manifest alike, and the refusal names the longer path whichever comes
+// first. A name that merely begins with another (a.flac2/) is no conflict.
+func TestPrefixDuplicate(t *testing.T) {
+	zipCases := []struct {
+		name  string
+		names []string
+		where string // empty for a pass
+	}{
+		{"file, then a file under it", []string{"a.flac", "a.flac/b.flac"}, "a.flac/b.flac"},
+		{"a file under it, then the file", []string{"a.flac/b.flac", "a.flac"}, "a.flac/b.flac"},
+		{"a file two levels under", []string{"x/a", "x/a/b/c.flac"}, "x/a/b/c.flac"},
+		{"file, then a directory entry of its name", []string{"a.flac", "a.flac/"}, "a.flac/"},
+		{"a directory entry, then the file", []string{"a.flac/", "a.flac"}, "a.flac/"},
+		{"a name that only begins with another", []string{"a.flac", "a.flac2/b.flac"}, ""},
+		{"a directory entry and its files", []string{"a/", "a/b.flac", "a/c.flac"}, ""},
+	}
+	for _, tt := range zipCases {
+		t.Run("zip: "+tt.name, func(t *testing.T) {
+			f := newZIPFixture(t)
+			for _, n := range tt.names {
+				f.file(n, "")
+			}
+			_, w, err := walkStaged(t, f.bytes(), zipPolicy(), UnitAlbum)
+			if tt.where == "" {
+				if err != nil {
+					t.Fatalf("WalkZIP = %v, want a pass", err)
+				}
+				return
+			}
+			if w != nil {
+				t.Fatal("WalkZIP returned a walk, want a refusal")
+			}
+			wantRefusal(t, err, reject.UnsafePath, tt.where)
+		})
+	}
+
+	manifestCases := []struct {
+		name  string
+		paths []string
+		want  []string
+	}{
+		{"file first", []string{"a.flac", "a.flac/b.flac"}, []string{"a.flac/b.flac=unsafe_path"}},
+		{"file last", []string{"a.flac/b.flac", "a.flac"}, []string{"a.flac/b.flac=unsafe_path"}},
+		{"a name that only begins with another", []string{"a.flac", "a.flac2/b.flac"}, nil},
+	}
+	for _, tt := range manifestCases {
+		t.Run("manifest: "+tt.name, func(t *testing.T) {
+			var files []ManifestFile
+			for _, p := range tt.paths {
+				files = append(files, mf(p, 10))
+			}
+			r, err := CheckManifest(album("cd", files...), testPolicy())
+			if err != nil {
+				t.Fatalf("CheckManifest error = %v, want a reject reason, never a malformed manifest", err)
+			}
+			if got := fileCodes(r); !slices.Equal(got, tt.want) {
+				t.Errorf("file reasons = %q, want %q", got, tt.want)
 			}
 		})
 	}
