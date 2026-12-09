@@ -470,6 +470,45 @@ func TestProbeErrorIsMatchUnavailable(t *testing.T) {
 	})
 }
 
+// The probe projects every tag the matcher reads into its field, and
+// each file's length from the gate's row: 4 frames of 1024 samples at
+// 44.1 kHz. An untagged field stays zero, and no file names a data
+// source.
+//
+// Mutations: the length query yields 0; Label reads CatalogNum's tag.
+func TestProbeProjectsEveryField(t *testing.T) {
+	fake := newMBFake(t, &mbFake{releases: probeReleases()})
+	f, _ := probeFixture(t, fake)
+	tracks := taggedAlbum(t, "Probe Artist", "Probe Album",
+		[2]string{"ALBUMARTIST", "Probe Album Artist"}, [2]string{"DATE", "1979"}, [2]string{"DISCTOTAL", "1"},
+		[2]string{"MUSICBRAINZ_ALBUMID", strongRelease}, [2]string{"LABEL", "Harbour"},
+		[2]string{"BARCODE", "0123456789012"}, [2]string{"CATALOGNUMBER", "HB-001"},
+		[2]string{"RELEASECOUNTRY", "GB"}, [2]string{"MEDIA", "CD"},
+		[2]string{"MUSICBRAINZ_ALBUMCOMMENT", "first press"}, [2]string{"MUSICBRAINZ_TRACKID", "rec-x"},
+		[2]string{"DISCNUMBER", "1"}, [2]string{"COMPILATION", "1"})
+	sub := f.matchingAlbum(t, member(t, f.h), false, tracks)
+
+	items, err := f.in.probeItems(deadline(t), sub)
+	if err != nil {
+		t.Fatalf("probeItems: %v", err)
+	}
+	want := matcher.ItemFields{
+		Artist: "Probe Artist", Album: "Probe Album", AlbumArtist: "Probe Album Artist", Year: 1979, DiscTotal: 1,
+		MBAlbumID: strongRelease, Label: "Harbour", Barcode: "0123456789012", CatalogNum: "HB-001", Country: "GB",
+		Media: "CD", AlbumDisambig: "first press", Length: 4096.0 / 44100.0, Title: "Track One", Track: 1,
+		MBTrackID: "rec-x", Disc: 1, Comp: true,
+	}
+	if len(items) != 2 {
+		t.Fatalf("%d items, want 2", len(items))
+	}
+	if items[0] != want {
+		t.Errorf("item 0 = %+v\nwant     %+v", items[0], want)
+	}
+	if items[1].Title != "Track Two" || items[1].Track != 2 {
+		t.Errorf("item 1 = %q #%d, want Track Two #2, in rel_path order", items[1].Title, items[1].Track)
+	}
+}
+
 // An album id in the tags that is no release id costs no lookup and
 // stops nothing: the search runs, as beets' album_for_id returns None
 // and tag_album searches on.

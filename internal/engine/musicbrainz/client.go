@@ -120,13 +120,34 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		baseURL = defaultBaseURL
 	}
 
-	return &Client{
+	c := &Client{
 		baseURL:   baseURL,
 		userAgent: cfg.UserAgent,
-		http:      &http.Client{Timeout: defaultTimeout},
 		now:       cfg.Now,
 		pace:      rate.NewLimiter(rate.Every(cfg.Interval), 1),
-	}, nil
+	}
+	// defaultTimeout bounds the wait for a turn as well as the request:
+	// at one request a second, a turn waits a second for each caller
+	// ahead of it.
+	c.http = &http.Client{Timeout: defaultTimeout, Transport: pacedTransport{c: c}}
+	return c, nil
+}
+
+// pacedTransport sends each request, retries included, through
+// [http.DefaultTransport] once the client's pace admits it. Taking the
+// turn here rather than before [http.Client.Do] leaves one call between
+// the turn and the request leaving, where Do's own work, slower and
+// uneven under load, would let two requests leave less than the
+// interval apart.
+type pacedTransport struct {
+	c *Client
+}
+
+func (t pacedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := t.c.awaitTurn(req.Context()); err != nil {
+		return nil, err
+	}
+	return http.DefaultTransport.RoundTrip(req)
 }
 
 // awaitTurn waits until the pace admits one request, and returns the
@@ -295,7 +316,7 @@ func (c *Client) albumInfo(ctx context.Context, mbid string, tun matcher.Tunable
 }
 
 // doWithRetry issues one GET at requestURL, retrying as beets' own
-// policy does, each attempt waiting its turn at the pace. It returns
+// policy does, each attempt waiting its turn in pacedTransport. It returns
 // the response body on a 200, ErrNotFound on a 404, an error wrapping
 // ErrUnavailable when the retries are spent, and a generic error for
 // any other status. A context that ends before or between attempts
@@ -304,9 +325,6 @@ func (c *Client) doWithRetry(ctx context.Context, requestURL string) ([]byte, er
 	var lastErr error
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if err := c.awaitTurn(ctx); err != nil {
 			return nil, err
 		}
 

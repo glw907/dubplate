@@ -166,7 +166,9 @@ func TestClientPaceWaitCancels(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var cancelled time.Duration
 	stubSleep(t, func(ctx context.Context, d time.Duration) error {
-		cancelled = d
+		if cancelled == 0 { // the first wait is the turn; a backoff wait may follow
+			cancelled = d
+		}
 		cancel()
 		return ctx.Err()
 	})

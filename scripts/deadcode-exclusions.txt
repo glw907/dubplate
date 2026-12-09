@@ -3,7 +3,6 @@ github.com/glw907/dubplate/internal/engine/matcher CorrectedCompat
 github.com/glw907/dubplate/internal/engine/matcher Distance.AddedKeys
 github.com/glw907/dubplate/internal/engine/matcher Distance.GenericPenaltyNames
 github.com/glw907/dubplate/internal/engine/matcher Distance.Penalties
-github.com/glw907/dubplate/internal/engine/matcher Tunables.Validate
 github.com/glw907/dubplate/internal/harness/corpus/analysis AdjudicationLedger.ByCase
 github.com/glw907/dubplate/internal/harness/corpus/analysis CheckAlbumInfoLedger
 github.com/glw907/dubplate/internal/harness/corpus/analysis CheckComponentTable
