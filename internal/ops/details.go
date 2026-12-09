@@ -21,4 +21,7 @@ const (
 	DetailStoreURL           Detail = "store_url"
 	DetailExtra              Detail = "extra"
 	DetailManifest           Detail = "manifest"
+	DetailEnteredArtist      Detail = "entered_artist"
+	DetailEnteredAlbum       Detail = "entered_album"
+	DetailEnteredYear        Detail = "entered_year"
 )

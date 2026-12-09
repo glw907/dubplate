@@ -239,8 +239,11 @@ paths:
   /retry_submission:
     post:
       operationId: retry_submission
-      summary: Send a submission whose check could not run back to its check.
-      description: Answers conflict from any other state.
+      summary: Send a submission whose check could not run back to its check, or an album whose match was not taken back to its match.
+      description: >-
+        From check_unfinished the submission is checked again; from
+        pushed_back or match_unavailable the album is matched again. Answers
+        conflict from any other state.
       requestBody:
         required: true
         content:
@@ -259,11 +262,40 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "500": { $ref: "#/components/responses/Internal" }
         "503": { $ref: "#/components/responses/Unavailable" }
+  /route_unlisted:
+    post:
+      operationId: route_unlisted
+      summary: Accept a pushed-back album into "Unlisted music" under the names the member enters.
+      description: >-
+        Valid only from pushed_back, and the bytes are not sent again. The
+        album is accepted in "Unlisted music", or rejected when that
+        collection already holds it. A missing, blank, or over-long
+        entered_artist or entered_album, or an entered_year outside 1000 to
+        9999, answers invalid_request with the field's name as its detail.
+        Answers conflict from any other state.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RouteUnlistedRequest" }
+      responses:
+        "200":
+          description: The submission after the route.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SubmissionResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /cancel_submission:
     post:
       operationId: cancel_submission
-      summary: End a submission that is uploading or whose check could not run.
-      description: Answers conflict from any other state.
+      summary: End a submission that is uploading, whose check could not run, or whose match was not taken.
+      description: Valid from uploading, check_unfinished, pushed_back, and match_unavailable. Answers conflict from any other state.
       requestBody:
         required: true
         content:
@@ -368,6 +400,9 @@ components:
                 - store_url
                 - extra
                 - manifest
+                - entered_artist
+                - entered_album
+                - entered_year
             rejects: { $ref: "#/components/schemas/Rejects" }
     UserID:
       type: string
@@ -544,6 +579,20 @@ components:
       required: [submission_id]
       properties:
         submission_id: { $ref: "#/components/schemas/SubmissionID" }
+    RouteUnlistedRequest:
+      type: object
+      required: [submission_id, entered_artist, entered_album]
+      properties:
+        submission_id: { $ref: "#/components/schemas/SubmissionID" }
+        entered_artist:
+          type: string
+          minLength: 1
+          description: Non-empty after trimming surrounding space, and at most 512 bytes.
+        entered_album:
+          type: string
+          minLength: 1
+          description: Non-empty after trimming surrounding space, and at most 512 bytes.
+        entered_year: { type: integer, minimum: 1000, maximum: 9999 }
     SubmissionEvent:
       type: object
       required: [at, kind]

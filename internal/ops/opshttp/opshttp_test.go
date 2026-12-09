@@ -500,6 +500,7 @@ func TestServeHTTPAdmitsByGrant(t *testing.T) {
 		{ops.OpListSubmissions, `{}`, http.StatusOK},
 		{ops.OpGetSubmission, submissionBody, http.StatusOK},
 		{ops.OpRetrySubmission, submissionBody, http.StatusOK},
+		{ops.OpRouteUnlisted, `{"submission_id":"` + testHandle + `","entered_artist":"A","entered_album":"B"}`, http.StatusOK},
 		{ops.OpCancelSubmission, submissionBody, http.StatusOK},
 	}
 	for _, tt := range tests {

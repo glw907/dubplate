@@ -39,9 +39,34 @@ type mbFake struct {
 	search   []string
 	status   int
 	silent   bool
+	// arrive, when set, holds each request until its count has arrived.
+	arrive *barrier
 
 	mu    sync.Mutex
 	paths []string
+}
+
+// A barrier holds every caller of wait until n callers have arrived, then
+// lets every caller through.
+type barrier struct {
+	mu      sync.Mutex
+	n       int
+	arrived chan struct{}
+}
+
+func newBarrier(n int) *barrier { return &barrier{n: n, arrived: make(chan struct{})} }
+
+func (b *barrier) wait(ctx context.Context) {
+	b.mu.Lock()
+	b.n--
+	if b.n == 0 {
+		close(b.arrived)
+	}
+	b.mu.Unlock()
+	select {
+	case <-b.arrived:
+	case <-ctx.Done():
+	}
 }
 
 func newMBFake(t *testing.T, fake *mbFake) *mbFake {
@@ -61,6 +86,9 @@ func (m *mbFake) serve(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	m.paths = append(m.paths, r.URL.Path)
 	m.mu.Unlock()
+	if m.arrive != nil {
+		m.arrive.wait(r.Context())
+	}
 	switch {
 	case m.silent:
 		<-r.Context().Done()

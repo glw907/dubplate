@@ -119,8 +119,15 @@ func (in *Intake) check(ctx context.Context, sub id.ID) {
 		err := in.subs.commitVerdict(ctx, sub, v)
 		if err != nil && !errors.Is(err, errWrongState) {
 			log.Error("intake: commit a verdict", "error", err)
+			if in.failures.failed(sub, err) {
+				log.Error("intake: a verdict failed to commit too often; the check could not finish")
+				if err := in.unfinish(ctx, sub); err != nil {
+					log.Error("intake: record a check whose verdict could not commit", "error", err)
+				}
+			}
 			return
 		}
+		in.failures.clear(sub)
 		if err == nil && v.to == stateMatching {
 			in.subs.poke()
 		}
@@ -128,6 +135,44 @@ func (in *Intake) check(ctx context.Context, sub id.ID) {
 	if err := in.cleanSubmission(ctx, sub); err != nil {
 		log.Error("intake: clean up after a verdict", "error", err)
 	}
+}
+
+// maxCommitFailures is how many times in a row one submission's verdict
+// or probe may fail to commit before the worker stops trying.
+const maxCommitFailures = 3
+
+// commitFailures counts, for each submission, the verdict and probe
+// commits that failed in a row since the process started. A busy store
+// is not counted: its write is retried at the next wake as it always
+// was. Any other failure that repeats is a fault no retry clears, and
+// without a limit the next wake would meet it again forever.
+type commitFailures struct {
+	mu sync.Mutex
+	n  map[id.ID]int
+}
+
+// failed counts err against sub and reports whether sub has now failed
+// maxCommitFailures times. An error wrapping [store.ErrWriteBusy] is not
+// counted.
+func (c *commitFailures) failed(sub id.ID, err error) bool {
+	if errors.Is(err, store.ErrWriteBusy) {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.n == nil {
+		c.n = make(map[id.ID]int)
+	}
+	c.n[sub]++
+	return c.n[sub] >= maxCommitFailures
+}
+
+// clear forgets sub's failures once a commit of it lands or finds it
+// moved on.
+func (c *commitFailures) clear(sub id.ID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.n, sub)
 }
 
 // judgeContained is judge with a panic in a decoder or the ZIP reader, on a

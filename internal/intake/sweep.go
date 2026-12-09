@@ -31,11 +31,12 @@ func (in *Intake) sweepEvery(ctx context.Context) {
 
 // sweep is one pass, in order: receive the uploads whose last byte
 // landed with no receipt, expire the uploads idle past the resume
-// window and the checks held past the hold, clean up, so an expiry's
-// bytes go in the sweep that expired it, wake the workers, so a check a
-// store fault left in checking runs again, and record a stall for each
-// check past STALL_AFTER, mailing the live admins once the record
-// commits. Each step's failure is logged and the next step runs.
+// window and the submissions held past the hold, clean up, so an
+// expiry's bytes go in the sweep that expired it, wake the workers, so a
+// check or probe a store fault left in place runs again, and record a
+// stall for each check or probe past STALL_AFTER, mailing the live
+// admins once the record commits. Each step's failure is logged and the
+// next step runs.
 func (in *Intake) sweep(ctx context.Context) {
 	log := in.cfg.Log
 	w, err := in.cfg.Settings.windows(ctx)
@@ -106,17 +107,22 @@ func (in *Intake) expireIdle(ctx context.Context, window time.Duration) error {
 	return errors.Join(errs...)
 }
 
-// expireHeld expires each check that could not run and has waited past
-// hold for a retry.
+// heldStates are the states that wait on the member, each for at most
+// the hold.
+var heldStates = []state{stateCheckUnfinished, statePushedBack, stateMatchUnavailable}
+
+// expireHeld expires each submission that has waited on the member past
+// hold.
 func (in *Intake) expireHeld(ctx context.Context, hold time.Duration) error {
 	subs, err := store.QueryAll(ctx, in.cfg.Store, scanID,
-		`SELECT id FROM submissions WHERE state = ? AND updated_at < ?`, stateCheckUnfinished, in.cfg.Now().Add(-hold).UnixMicro())
+		`SELECT id FROM submissions WHERE state IN (`+sqlStates(heldStates)+`) AND updated_at < ?`,
+		in.cfg.Now().Add(-hold).UnixMicro())
 	if err != nil {
-		return fmt.Errorf("read held checks: %w", err)
+		return fmt.Errorf("read held submissions: %w", err)
 	}
 	var errs []error
 	for _, sub := range subs {
-		err := in.subs.expire(ctx, sub, "held past the hold", stateCheckUnfinished)
+		err := in.subs.expire(ctx, sub, "held past the hold", heldStates...)
 		if err != nil && !errors.Is(err, errWrongState) {
 			errs = append(errs, err)
 		}
@@ -124,19 +130,19 @@ func (in *Intake) expireHeld(ctx context.Context, hold time.Duration) error {
 	return errors.Join(errs...)
 }
 
-// markStalled records a stalled event for each submission in checking
-// since before after ago, once per stay: the submission's latest event
-// is the checking event that began it until the stall is recorded, so
-// the record survives a restart and is never repeated. The events land
-// in one Update, and markStalled returns the ids it marked.
+// markStalled records a stalled event for each submission in checking or
+// matching since before after ago, once per stay: the submission's
+// latest event is the one that began the stay until the stall is
+// recorded, so the record survives a restart and is never repeated. The
+// events land in one Update, and markStalled returns the ids it marked.
 func (in *Intake) markStalled(ctx context.Context, after time.Duration) ([]id.ID, error) {
 	cutoff := in.cfg.Now().Add(-after).UnixMicro()
 	var marked []id.ID
 	err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 		rows, err := tx.Query(ctx, `SELECT e.submission_id FROM submission_events e JOIN submissions s ON s.id = e.submission_id
-			WHERE s.state = ?1 AND e.kind = ?1 AND e.at < ?2
+			WHERE s.state IN (?1, ?2) AND e.kind = s.state AND e.at < ?3
 			AND e.seq = (SELECT max(seq) FROM submission_events WHERE submission_id = e.submission_id)
-			ORDER BY e.at, e.submission_id`, stateChecking, cutoff)
+			ORDER BY e.at, e.submission_id`, stateChecking, stateMatching, cutoff)
 		if err != nil {
 			return fmt.Errorf("read long checks: %w", err)
 		}

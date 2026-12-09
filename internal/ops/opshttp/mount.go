@@ -76,6 +76,7 @@ func NewMount(admin ops.Admin, subs ops.Submissions, prefix serve.Prefix, verify
 	handle(m, ops.OpListSubmissions, subs.ListSubmissions)
 	handle(m, ops.OpGetSubmission, subs.GetSubmission)
 	handle(m, ops.OpRetrySubmission, subs.RetrySubmission)
+	handle(m, ops.OpRouteUnlisted, subs.RouteUnlisted)
 	handle(m, ops.OpCancelSubmission, subs.CancelSubmission)
 	return m, nil
 }

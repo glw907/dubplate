@@ -167,6 +167,40 @@ func (s *Service) RetrySubmission(ctx context.Context, actor identity.Actor, req
 	return ops.RetrySubmissionResponse(status), err
 }
 
+// RouteUnlisted implements [ops.Submissions].
+func (s *Service) RouteUnlisted(ctx context.Context, actor identity.Actor, req ops.RouteUnlistedRequest) (ops.RouteUnlistedResponse, error) {
+	form, err := enteredForm(req)
+	if err != nil {
+		return ops.RouteUnlistedResponse{}, err
+	}
+	status, err := s.act(ctx, actor.UserID(), req.SubmissionID,
+		func(ctx context.Context, uploader identity.UserID, sub id.ID) error {
+			return s.subs.routeUnlisted(ctx, uploader, sub, form)
+		})
+	return ops.RouteUnlistedResponse(status), err
+}
+
+// maxEnteredName is the longest entered artist or album, in bytes.
+const maxEnteredName = 512
+
+// enteredForm checks route_unlisted's form and returns it with each name
+// trimmed of surrounding space.
+func enteredForm(req ops.RouteUnlistedRequest) (entered, error) {
+	form := entered{artist: strings.TrimSpace(req.EnteredArtist), album: strings.TrimSpace(req.EnteredAlbum), year: req.EnteredYear}
+	switch {
+	case form.artist == "" || len(form.artist) > maxEnteredName:
+		return entered{}, ops.NewError(ops.CodeInvalidRequest,
+			fmt.Sprintf("entered_artist must be non-empty and at most %d bytes", maxEnteredName)).WithDetail(ops.DetailEnteredArtist)
+	case form.album == "" || len(form.album) > maxEnteredName:
+		return entered{}, ops.NewError(ops.CodeInvalidRequest,
+			fmt.Sprintf("entered_album must be non-empty and at most %d bytes", maxEnteredName)).WithDetail(ops.DetailEnteredAlbum)
+	case form.year != nil && (*form.year < 1000 || *form.year > 9999):
+		return entered{}, ops.NewError(ops.CodeInvalidRequest, "entered_year must be from 1000 to 9999").
+			WithDetail(ops.DetailEnteredYear)
+	}
+	return form, nil
+}
+
 // CancelSubmission implements [ops.Submissions].
 func (s *Service) CancelSubmission(ctx context.Context, actor identity.Actor, req ops.CancelSubmissionRequest) (ops.CancelSubmissionResponse, error) {
 	status, err := s.act(ctx, actor.UserID(), req.SubmissionID, s.subs.cancel)

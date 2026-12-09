@@ -161,6 +161,9 @@ func TestDetailConstants(t *testing.T) {
 		"DetailStoreURL":           "store_url",
 		"DetailExtra":              "extra",
 		"DetailManifest":           "manifest",
+		"DetailEnteredArtist":      "entered_artist",
+		"DetailEnteredAlbum":       "entered_album",
+		"DetailEnteredYear":        "entered_year",
 	}
 	f, err := parser.ParseFile(token.NewFileSet(), "details.go", nil, 0)
 	if err != nil {

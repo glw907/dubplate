@@ -66,21 +66,41 @@ type probeOutcome struct {
 // probe matches matching submission sub against MusicBrainz and commits
 // the outcome. A cancelled ctx commits nothing, so the submission stays
 // matching for the next start; a store fault leaves it for the next
-// wake.
+// wake, until the backstop in giveUpMatch stops it.
 func (in *Intake) probe(ctx context.Context, sub id.ID) {
 	log := in.cfg.Log.With("submission", sub.String())
 	out, err := in.match(ctx, sub, log)
 	if ctx.Err() != nil || errors.Is(err, errWrongState) {
 		return
 	}
-	if err := in.subs.commitProbe(ctx, sub, out); err != nil {
-		if !errors.Is(err, errWrongState) {
-			log.Error("intake: commit a match", "error", err)
-		}
+	err = in.subs.commitProbe(ctx, sub, out)
+	if err != nil && !errors.Is(err, errWrongState) {
+		log.Error("intake: commit a match", "error", err)
+		in.giveUpMatch(ctx, sub, err, log)
+		return
+	}
+	in.failures.clear(sub)
+	if err != nil {
 		return
 	}
 	if err := in.cleanSubmission(ctx, sub); err != nil {
 		log.Error("intake: clean up after a match", "error", err)
+	}
+}
+
+// giveUpMatch counts err, a failed probe commit, against matching
+// submission sub. Once the count reaches its limit, it moves sub to
+// match_unavailable, where the member's retry probes again over the
+// bytes matching kept. It never uses check_unfinished: from matching on,
+// an archive's staged bytes are its members, and that state stages the
+// archive itself.
+func (in *Intake) giveUpMatch(ctx context.Context, sub id.ID, err error, log *slog.Logger) {
+	if !in.failures.failed(sub, err) {
+		return
+	}
+	log.Error("intake: a match failed to commit too often; it is unavailable")
+	if err := in.subs.commitProbe(ctx, sub, probeOutcome{to: stateMatchUnavailable}); err != nil {
+		log.Error("intake: record a match that could not commit", "error", err)
 	}
 }
 

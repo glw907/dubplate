@@ -92,7 +92,7 @@ func mustHex(t *testing.T, s string) []byte {
 }
 
 // TestAPI_MemberReachesTheSubmissionOperationsAndNoAdminOne proves a
-// plain member's session meets all five submission operations and is
+// plain member's session meets all six submission operations and is
 // refused every admin operation (AC13, AC29).
 func TestAPI_MemberReachesTheSubmissionOperationsAndNoAdminOne(t *testing.T) {
 	a := newSubmissionHarness(t)
@@ -109,6 +109,10 @@ func TestAPI_MemberReachesTheSubmissionOperationsAndNoAdminOne(t *testing.T) {
 	}
 	if rec := a.call("retry_submission", member, idBody); rec.Code != http.StatusConflict {
 		t.Errorf("a member's retry of a cancelled submission = %d %s, want 409: the member reaches the operation and the state refuses it", rec.Code, rec.Body)
+	}
+	routeBody := `{"submission_id":"` + sub.String() + `","entered_artist":"A","entered_album":"B"}`
+	if rec := a.call("route_unlisted", member, routeBody); rec.Code != http.StatusConflict {
+		t.Errorf("a member's route_unlisted of a cancelled submission = %d %s, want 409: the member reaches the operation and the state refuses it", rec.Code, rec.Body)
 	}
 
 	for op, body := range map[string]string{
@@ -131,7 +135,7 @@ func TestAPI_MemberReachesTheSubmissionOperationsAndNoAdminOne(t *testing.T) {
 // session reaches no submission operation (AC29).
 func TestAPI_SignedOutSubmissionCallsAre401(t *testing.T) {
 	a := newSubmissionHarness(t)
-	for _, op := range []string{"create_submission", "list_submissions", "get_submission", "retry_submission", "cancel_submission"} {
+	for _, op := range []string{"create_submission", "list_submissions", "get_submission", "retry_submission", "route_unlisted", "cancel_submission"} {
 		if rec := a.call(op, "", `{}`); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s with no session = %d, want 401", op, rec.Code)
 		}
@@ -143,20 +147,23 @@ func TestAPI_SignedOutSubmissionCallsAre401(t *testing.T) {
 }
 
 // TestAPI_AnotherMembersSubmissionIsAnUnknownOne proves, with two
-// members holding one submission each, that a member's get, retry, and
-// cancel on the other's id answer the byte-identical 404 an unknown id
-// does, that list shows only the caller's own, and that nothing of the
-// other's changed (AC13, AC29).
+// members holding one submission each, that a member's get, retry,
+// route_unlisted, and cancel on the other's id answer the byte-identical
+// 404 an unknown id does, that list shows only the caller's own, and that
+// nothing of the other's changed (AC13, AC29). Each body carries the
+// route form, which the other operations ignore, so route_unlisted meets
+// the id and not a refused form.
 func TestAPI_AnotherMembersSubmissionIsAnUnknownOne(t *testing.T) {
 	a := newSubmissionHarness(t)
 	member, bo := a.session("member@example.com", time.Now()), a.session("bo@example.com", time.Now())
 	memberID, boID := a.createdID(member), a.createdID(bo)
 	unknown := strings.Repeat("ab", 16)
 
-	for _, op := range []string{"get_submission", "retry_submission", "cancel_submission"} {
+	form := `,"entered_artist":"A","entered_album":"B"}`
+	for _, op := range []string{"get_submission", "retry_submission", "route_unlisted", "cancel_submission"} {
 		t.Run(op, func(t *testing.T) {
-			other := a.call(op, member, `{"submission_id":"`+boID.String()+`"}`)
-			missing := a.call(op, member, `{"submission_id":"`+unknown+`"}`)
+			other := a.call(op, member, `{"submission_id":"`+boID.String()+`"`+form)
+			missing := a.call(op, member, `{"submission_id":"`+unknown+`"`+form)
 			if other.Code != http.StatusNotFound || missing.Code != http.StatusNotFound {
 				t.Fatalf("another member's id = %d, an unknown id = %d, want both 404", other.Code, missing.Code)
 			}

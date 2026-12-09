@@ -650,13 +650,27 @@ func TestServiceAVerdictItCannotRenderIsNotAPass(t *testing.T) {
 	}
 }
 
-// TestServiceActionsFromEveryState holds each of retry and cancel against
-// each journey state: the one move the transition table gives it, or
-// conflict, with the answer carrying the submission as it then stands.
+// TestServiceActionsFromEveryState is AC 26's table: each of retry,
+// route_unlisted, and cancel against each journey state, the one move the
+// design's transition table gives it, or conflict, with the answer
+// carrying the submission as it then stands. Each move is written here
+// as a literal, never read from the code's transitions.
 func TestServiceActionsFromEveryState(t *testing.T) {
 	moves := map[string]map[state]state{
-		"retry":  {stateCheckUnfinished: stateChecking},
-		"cancel": {stateUploading: stateCancelled, stateCheckUnfinished: stateCancelled},
+		"retry": {
+			stateCheckUnfinished:  stateChecking,
+			statePushedBack:       stateMatching,
+			stateMatchUnavailable: stateMatching,
+		},
+		"route_unlisted": {
+			statePushedBack: stateAccepted,
+		},
+		"cancel": {
+			stateUploading:        stateCancelled,
+			stateCheckUnfinished:  stateCancelled,
+			statePushedBack:       stateCancelled,
+			stateMatchUnavailable: stateCancelled,
+		},
 	}
 	for action, table := range moves {
 		for _, from := range states {
@@ -668,11 +682,17 @@ func TestServiceActionsFromEveryState(t *testing.T) {
 
 				var gotState string
 				var err error
-				if action == "retry" {
+				switch action {
+				case "retry":
 					var resp ops.RetrySubmissionResponse
 					resp, err = seam.RetrySubmission(deadline(t), actorOf(uploader), ops.RetrySubmissionRequest{SubmissionID: wire})
 					gotState = resp.State
-				} else {
+				case "route_unlisted":
+					var resp ops.RouteUnlistedResponse
+					resp, err = seam.RouteUnlisted(deadline(t), actorOf(uploader), ops.RouteUnlistedRequest{
+						SubmissionID: wire, EnteredArtist: "Artist", EnteredAlbum: "Album"})
+					gotState = resp.State
+				default:
 					var resp ops.CancelSubmissionResponse
 					resp, err = seam.CancelSubmission(deadline(t), actorOf(uploader), ops.CancelSubmissionRequest{SubmissionID: wire})
 					gotState = resp.State

@@ -280,3 +280,76 @@ func waitFor(t *testing.T, cond func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// TestSweepStallsAMatchingAlbum: the stall rule covers matching as it
+// covers checking. Two sweeps over an album matching past STALL_AFTER
+// record one stalled event, keep it matching, and send each of the two
+// live admins one mail, worded as a stalled check's.
+//
+// Mutation: markStalled reads checking alone.
+func TestSweepStallsAMatchingAlbum(t *testing.T) {
+	f := newIntakeFixture(t)
+	m := member(t, f.h)
+	sub := f.matchingAlbum(t, m, false, twoTrackAlbum(t))
+	f.clock.advance(testWindows.stallAfter + time.Minute)
+
+	f.in.sweep(deadline(t))
+	f.in.sweep(deadline(t))
+
+	if got := eventsOf(t, f.h, sub); !slices.Equal(got, []string{"uploading", "checking", "matching", "stalled"}) {
+		t.Errorf("events = %q, want one stalled event after matching", got)
+	}
+	if got := stateOf(t, f.h, sub); got != "matching" {
+		t.Errorf("state = %q, want matching: a stall is an event, not a state", got)
+	}
+	var to []string
+	for _, mail := range f.mail.mails() {
+		to = append(to, mail.to)
+		if mail.subject != "Uploads stalled while being checked" {
+			t.Errorf("subject = %q, want the stalled check's", mail.subject)
+		}
+		want := "1 uploads have been checking for longer than 30m0s. The server is still checking them; " +
+			"if they stay stalled, its log names the cause.\n\nSubmissions:\n" + hex.EncodeToString(sub[:]) + "\n"
+		if mail.body != want {
+			t.Errorf("body = %q, want %q", mail.body, want)
+		}
+	}
+	if !slices.Equal(to, []string{"ann@example.invalid", "bo@example.invalid"}) {
+		t.Errorf("mailed %q, want each live admin once", to)
+	}
+	assertStatesMatchEvents(t, f.h)
+}
+
+// TestSweepExpiresHeldProbeStates: pushed_back and match_unavailable each
+// expire once held past the hold, and each held inside it is left.
+//
+// Mutation: expireHeld reads check_unfinished alone.
+func TestSweepExpiresHeldProbeStates(t *testing.T) {
+	f := newIntakeFixture(t)
+	m := member(t, f.h)
+	held := []state{statePushedBack, stateMatchUnavailable}
+	long := map[state]createdSubmission{}
+	for _, st := range held {
+		long[st] = inState(t, f.s, m, st, 10)
+	}
+	f.clock.advance(testWindows.hold + time.Hour)
+	short := map[state]createdSubmission{}
+	for _, st := range held {
+		short[st] = inState(t, f.s, m, st, 10)
+	}
+
+	f.in.sweep(deadline(t))
+
+	for _, st := range held {
+		if got := stateOf(t, f.h, long[st].id); got != "expired" {
+			t.Errorf("%s past the hold = %q, want expired", st, got)
+		}
+		if _, reason := lastEvent(t, f.h, long[st].id); reason != "held past the hold" {
+			t.Errorf("%s expiry reason = %q, want held past the hold", st, reason)
+		}
+		if got := stateOf(t, f.h, short[st].id); got != string(st) {
+			t.Errorf("%s inside the hold = %q, want %s", st, got, st)
+		}
+	}
+	assertStatesMatchEvents(t, f.h)
+}
