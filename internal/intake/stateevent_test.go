@@ -18,7 +18,7 @@ import (
 // "stalled" is an event kind and never a state, so it is absent on
 // purpose.
 var journeyStates = []string{
-	"uploading", "checking", "check_unfinished", "matching",
+	"uploading", "checking", "check_unfinished", "matching", "pushed_back", "match_unavailable",
 	"accepted", "rejected", "cancelled", "expired",
 }
 

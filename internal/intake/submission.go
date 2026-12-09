@@ -26,15 +26,20 @@ const (
 	stateChecking        state = "checking"
 	stateCheckUnfinished state = "check_unfinished"
 	stateMatching        state = "matching"
-	stateAccepted        state = "accepted"
-	stateRejected        state = "rejected"
-	stateCancelled       state = "cancelled"
-	stateExpired         state = "expired"
+	// statePushedBack holds an album MusicBrainz matched too weakly, or
+	// not at all, for the member to name.
+	statePushedBack state = "pushed_back"
+	// stateMatchUnavailable holds an album whose probe could not run.
+	stateMatchUnavailable state = "match_unavailable"
+	stateAccepted         state = "accepted"
+	stateRejected         state = "rejected"
+	stateCancelled        state = "cancelled"
+	stateExpired          state = "expired"
 )
 
 // states is every state a submission can hold, in journey order.
 var states = []state{
-	stateUploading, stateChecking, stateCheckUnfinished, stateMatching,
+	stateUploading, stateChecking, stateCheckUnfinished, stateMatching, statePushedBack, stateMatchUnavailable,
 	stateAccepted, stateRejected, stateCancelled, stateExpired,
 }
 

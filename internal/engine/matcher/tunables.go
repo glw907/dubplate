@@ -272,12 +272,35 @@ func DefaultTunables() Tunables {
 	return tun
 }
 
-// Validate resolves every name-typed and pattern-typed field once, so a
+// penaltyKeys is every key a distance component adds a penalty under,
+// each of which match.distance_weights must weigh
+// (config_default.yaml:175-194).
+var penaltyKeys = []string{
+	"data_source", "artist", "album", "media", "mediums", "year", "country", "label", "catalognum",
+	"albumdisambig", "album_id", "tracks", "missing_tracks", "unmatched_tracks", "track_title",
+	"track_artist", "track_index", "track_length", "track_id", "medium",
+}
+
+// preferredPatterns is match.preferred's media and country patterns,
+// compiled.
+type preferredPatterns struct {
+	media, countries []PatternOption
+}
+
+// Validate resolves every name-typed and pattern-typed field, and checks
+// that DistanceWeights weighs exactly the keys the components add, so a
 // malformed configuration fails where an operator can see it rather
 // than inside a scoring run. It reports every problem rather than the
 // first. [ActionFor] assumes its Tunables passed it.
 func (t Tunables) Validate() error {
+	_, err := t.compile()
+	return err
+}
+
+// compile is Validate, returning the preferred patterns it compiled.
+func (t Tunables) compile() (preferredPatterns, error) {
 	var errs []error
+	var pref preferredPatterns
 
 	if t.Transliterate == nil {
 		errs = append(errs, fmt.Errorf("transliterate: nil: %w", errInvalidTunable))
@@ -289,11 +312,23 @@ func (t Tunables) Validate() error {
 		}
 	}
 
-	if _, err := compileMediaPatterns(t.Preferred.Media); err != nil {
+	var err error
+	if pref.media, err = compileMediaPatterns(t.Preferred.Media); err != nil {
 		errs = append(errs, err)
 	}
-	if _, err := compileCountryPatterns(t.Preferred.Countries); err != nil {
+	if pref.countries, err = compileCountryPatterns(t.Preferred.Countries); err != nil {
 		errs = append(errs, err)
+	}
+
+	for _, key := range penaltyKeys {
+		if _, ok := t.DistanceWeights[key]; !ok {
+			errs = append(errs, fmt.Errorf("distance_weights: %q: no weight: %w", key, errInvalidTunable))
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(t.DistanceWeights)) {
+		if !slices.Contains(penaltyKeys, key) {
+			errs = append(errs, fmt.Errorf("distance_weights: %q: not a penalty key: %w", key, errInvalidTunable))
+		}
 	}
 
 	// Sorted keys keep the joined error's order reproducible.
@@ -310,5 +345,8 @@ func (t Tunables) Validate() error {
 		errs = append(errs, fmt.Errorf("import.none_rec_action: %q: %w", t.NoneRecAction, errInvalidTunable))
 	}
 
-	return errors.Join(errs...)
+	if err := errors.Join(errs...); err != nil {
+		return preferredPatterns{}, err
+	}
+	return pref, nil
 }

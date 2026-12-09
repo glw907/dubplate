@@ -17,21 +17,26 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// work runs CheckWorkers checks at a time until ctx ends. The store is
-// the queue: each wake lists the checking submissions and hands each one
-// no worker holds to a worker. A check that commits nothing, on a store
-// fault, waits for the next wake, which the sweep sends every interval.
+// work runs CheckWorkers checks and probes at a time until ctx ends. The
+// store is the queue: each wake lists the checking and matching
+// submissions and hands each one no worker holds to a worker. A job
+// that commits nothing, on a store fault, waits for the next wake, which
+// the sweep sends every interval.
 func (in *Intake) work(ctx context.Context) {
-	jobs := make(chan id.ID)
+	jobs := make(chan queued)
 	var mu sync.Mutex
 	held := make(map[id.ID]bool)
 	var workers sync.WaitGroup
 	for range in.cfg.Settings.checkWorkers {
 		workers.Go(func() {
-			for sub := range jobs {
-				in.check(ctx, sub)
+			for job := range jobs {
+				if job.state == stateMatching {
+					in.probe(ctx, job.id)
+				} else {
+					in.check(ctx, job.id)
+				}
 				mu.Lock()
-				delete(held, sub)
+				delete(held, job.id)
 				mu.Unlock()
 			}
 		})
@@ -44,16 +49,16 @@ func (in *Intake) work(ctx context.Context) {
 		if err != nil && ctx.Err() == nil {
 			in.cfg.Log.Error("intake: read the check queue", "error", err)
 		}
-		for _, sub := range subs {
+		for _, job := range subs {
 			mu.Lock()
-			busy := held[sub]
-			held[sub] = true
+			busy := held[job.id]
+			held[job.id] = true
 			mu.Unlock()
 			if busy {
 				continue
 			}
 			select {
-			case jobs <- sub:
+			case jobs <- job:
 			case <-ctx.Done():
 				return
 			}
@@ -66,10 +71,22 @@ func (in *Intake) work(ctx context.Context) {
 	}
 }
 
-// queue lists the checking submissions, longest waiting first.
-func (in *Intake) queue(ctx context.Context) ([]id.ID, error) {
-	return store.QueryAll(ctx, in.cfg.Store, scanID,
-		`SELECT id FROM submissions WHERE state = ? ORDER BY updated_at, id`, stateChecking)
+// queued is one submission waiting for a worker, in the state that
+// says which job it waits for.
+type queued struct {
+	id    id.ID
+	state state
+}
+
+// queue lists the checking and matching submissions, the checks first,
+// since a probe waits on MusicBrainz's pace and a check waits on nothing,
+// and each longest waiting first.
+func (in *Intake) queue(ctx context.Context) ([]queued, error) {
+	return store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (queued, error) {
+		var q queued
+		return q, rows.Scan(&q.id, &q.state)
+	}, `SELECT id, state FROM submissions WHERE state IN (?, ?) ORDER BY state = ?, updated_at, id`,
+		stateChecking, stateMatching, stateMatching)
 }
 
 // check runs the gate over checking submission sub and commits its
@@ -99,9 +116,13 @@ func (in *Intake) check(ctx context.Context, sub id.ID) {
 		log.Error("intake: a check could not read the store", "error", err)
 		return
 	default:
-		if err := in.subs.commitVerdict(ctx, sub, v); err != nil && !errors.Is(err, errWrongState) {
+		err := in.subs.commitVerdict(ctx, sub, v)
+		if err != nil && !errors.Is(err, errWrongState) {
 			log.Error("intake: commit a verdict", "error", err)
 			return
+		}
+		if err == nil && v.to == stateMatching {
+			in.subs.poke()
 		}
 	}
 	if err := in.cleanSubmission(ctx, sub); err != nil {

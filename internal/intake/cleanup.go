@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -138,7 +139,7 @@ func kept(st state, unit gate.Unit, r role, failed bool) bool {
 	case st.terminal():
 		return false
 	case r == roleArchive:
-		return st != stateMatching && st != stateAccepted
+		return !slices.Contains([]state{stateMatching, statePushedBack, stateMatchUnavailable, stateAccepted}, st)
 	}
 	return !failed || st != stateAccepted || unit != gate.UnitTrack
 }

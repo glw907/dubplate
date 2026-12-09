@@ -17,6 +17,8 @@ import (
 	"github.com/glw907/dubplate/internal/auth"
 	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/config"
+	"github.com/glw907/dubplate/internal/engine/matcher"
+	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/intake"
 	"github.com/glw907/dubplate/internal/intake/volume"
@@ -28,6 +30,7 @@ import (
 	"github.com/glw907/dubplate/internal/serve"
 	"github.com/glw907/dubplate/internal/settings"
 	"github.com/glw907/dubplate/internal/store"
+	"github.com/glw907/dubplate/internal/unidecode"
 )
 
 // newServeShell builds the shell the serve verb runs, owning prefix, and
@@ -135,7 +138,11 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 		Settings: acc,
 		Send:     mailer.Send, Now: time.Now, Logger: shell.Logger(),
 	})
-	in, err = newIntake(ctx, h, cfg, acc, allowlist, roster, mailer.Send, shell.Logger())
+	probe, err := newProbeWiring(cfg.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	in, err = newIntake(ctx, h, cfg, acc, allowlist, roster, mailer.Send, probe.probe(), shell.Logger())
 	if err != nil {
 		return nil, err
 	}
@@ -354,10 +361,12 @@ func apiVerifier(cfg auth.VerifyConfig) opshttp.Verifier {
 
 // newIntake builds the server's intake over h for the staging directory
 // cfg names: its limits and windows read through acc at each use, its
-// sweep interval and worker count read once here, and its stall mail
-// sent through send to the live admins roster lists.
+// sweep interval and worker count read once here, its stall mail sent
+// through send to the live admins roster lists, and its albums matched
+// through probe.
 func newIntake(ctx context.Context, h *store.Handle, cfg *config.Config, acc *settings.Accessor, allowlist []string,
-	roster *member.Roster, send func(ctx context.Context, to, subject, body string) error, logger *slog.Logger) (*intake.Intake, error) {
+	roster *member.Roster, send func(ctx context.Context, to, subject, body string) error, probe intake.Probe,
+	logger *slog.Logger) (*intake.Intake, error) {
 	intakeSettings, err := intake.SettingsFrom(ctx, acc, allowlist)
 	if err != nil {
 		return nil, err
@@ -368,7 +377,60 @@ func newIntake(ctx context.Context, h *store.Handle, cfg *config.Config, acc *se
 		Settings:      intakeSettings,
 		Admins:        liveAdminAddresses(roster),
 		Send:          send,
+		Probe:         probe,
 	})
+}
+
+// probeDeadline bounds one album's match probe: at most 13 requests an
+// album across eight workers is 104 seconds at MusicBrainz's one request
+// a second, and one run of retries adds 31.
+const probeDeadline = 180 * time.Second
+
+// mbUserAgent identifies the server to MusicBrainz in its documented
+// form, naming the project as beets does.
+const mbUserAgent = "dubplate/%s ( https://github.com/glw907/dubplate )"
+
+// probeWiring is the match probe as serve builds it: the process's one
+// paced MusicBrainz client, the config it was built from, and the
+// tunables every probe scores under. unavailable is why no probe can
+// run, when the transliteration table is missing or invalid.
+type probeWiring struct {
+	clientConfig musicbrainz.ClientConfig
+	client       *musicbrainz.Client
+	tunables     matcher.Tunables
+	unavailable  error
+}
+
+// newProbeWiring builds the probe for the state directory stateDir. A
+// missing or invalid transliteration table refuses nothing: serve
+// starts, and each probe answers match_unavailable until the table is
+// installed and serve restarts.
+func newProbeWiring(stateDir string) (probeWiring, error) {
+	w := probeWiring{clientConfig: musicbrainz.ClientConfig{
+		UserAgent: fmt.Sprintf(mbUserAgent, version),
+		Now:       time.Now,
+		Interval:  time.Second,
+	}}
+	var err error
+	if w.client, err = musicbrainz.NewClient(w.clientConfig); err != nil {
+		return probeWiring{}, err
+	}
+	// Quiet is beets' import.quiet: only a quiet import applies a strong
+	// match without asking.
+	w.tunables = matcher.DefaultTunables()
+	w.tunables.Quiet = true
+	table, err := unidecode.Load(stateDir)
+	if err != nil {
+		w.unavailable = fmt.Errorf("load the transliteration table: %w; run dubplate-server unidecode install, then restart", err)
+		return w, nil
+	}
+	w.tunables.Transliterate = table.Lookup
+	return w, nil
+}
+
+// probe is the intake's probe over w.
+func (w probeWiring) probe() intake.Probe {
+	return intake.Probe{Client: w.client, Tunables: w.tunables, Unavailable: w.unavailable, Deadline: probeDeadline}
 }
 
 // liveAdminAddresses reads the stall mail's recipients from roster at

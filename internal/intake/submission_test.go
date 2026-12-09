@@ -135,6 +135,11 @@ func inState(t *testing.T, s *submissions, uploader identity.UserID, st state, s
 		case stateChecking:
 		case stateMatching, stateCheckUnfinished:
 			err = s.commitVerdict(ctx, c.id, passing(c, st))
+		case statePushedBack, stateMatchUnavailable:
+			// Only the probe leaves matching for these.
+			if err = s.commitVerdict(ctx, c.id, passing(c, stateMatching)); err == nil {
+				err = s.commitProbe(ctx, c.id, probeOutcome{to: st})
+			}
 		case stateAccepted:
 			// An album moves to accepted only through accept, which reads
 			// the target collection; this one holds no twin.

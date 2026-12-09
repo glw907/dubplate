@@ -251,11 +251,14 @@ func (r *caseRun) inputs(compat matcher.Compat) error {
 const gradeUserAgent = "dubplate-conform/0 ( offline-conformance-run )"
 
 // gradeClient builds the client a sweep replays one case through, with
-// the case's own stub as the base URL.
+// the case's own stub as the base URL. Its pace is a nanosecond, since
+// the stub has no rate to keep.
 func gradeClient(addr string) (*musicbrainz.Client, error) {
 	return musicbrainz.NewClient(musicbrainz.ClientConfig{
 		BaseURL:   "http://" + addr,
 		UserAgent: gradeUserAgent,
+		Now:       time.Now,
+		Interval:  time.Nanosecond,
 	})
 }
 
@@ -411,11 +414,14 @@ func gradeCaseDefault(ctx context.Context, dir string, led ledgers) (res caseGra
 // rescoreCommitted looks up each of the case's committed candidates
 // through run's client and adds it to a fresh candidate set under run's
 // tunables. A candidate the stub answers 404 for is reported in skipped
-// and left out. Any other failed lookup or add ends the re-score and is
-// returned as err.
+// and left out. Any other failed lookup, or tunables NewCandidates
+// refuses, ends the re-score and is returned as err.
 func rescoreCommitted(ctx context.Context, run *caseRun) (cands *matcher.Candidates, skipped []error, err error) {
 	c := run.c
-	cands = matcher.NewCandidates()
+	cands, err = matcher.NewCandidates(run.tun)
+	if err != nil {
+		return nil, nil, fmt.Errorf("case %s: re-score: %w", c.ID, err)
+	}
 	for _, w := range c.Expected.Candidates {
 		info, err := run.client.AlbumForID(ctx, w.AlbumID, run.tun)
 		if err != nil {
@@ -428,9 +434,7 @@ func rescoreCommitted(ctx context.Context, run *caseRun) (cands *matcher.Candida
 			}
 			return nil, skipped, fmt.Errorf("case %s: re-score: look up %s: %w", c.ID, w.AlbumID, err)
 		}
-		if _, err := cands.Add(run.tun, run.items, info, run.evalDate); err != nil {
-			return nil, skipped, fmt.Errorf("case %s: re-score: %w", c.ID, err)
-		}
+		cands.Add(run.items, info, run.evalDate)
 	}
 	return cands, skipped, nil
 }

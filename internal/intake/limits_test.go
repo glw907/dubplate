@@ -546,13 +546,14 @@ func TestUseCountsOpenSubmissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// uploading 1, checking 2, check_unfinished 4, matching 8, accepted 16;
-	// rejected 32, cancelled 64, and expired 128 stop counting.
-	if use != 1000+1+2+4+8+16 {
-		t.Errorf("use = %d, want 1031", use)
+	// uploading 1, checking 2, check_unfinished 4, matching 8, pushed_back
+	// 16, match_unavailable 32, accepted 64; rejected 128, cancelled 256,
+	// and expired 512 stop counting.
+	if use != 1000+1+2+4+8+16+32+64 {
+		t.Errorf("use = %d, want 1127", use)
 	}
 
-	override(t, h, m, 1100, nil, nil)
+	override(t, h, m, 1196, nil, nil)
 	if _, err := s.create(deadline(t), m, album(70), testLimits()); limitCode(t, err) != reject.OverQuota {
 		t.Errorf("a create one byte over the quota: error = %v, want over_quota", err)
 	}

@@ -68,20 +68,27 @@ func tablePath(stateDir string) string {
 	return filepath.Join(leafPath(stateDir), tableFileName)
 }
 
-// checkInstalled reports whether stateDir's unidecode leaf is a
-// directory, not a symlink, holding a table that is a regular file, not
-// a symlink, that reads within maxTableSize and verifies through
-// [Parse]. A missing file, leaf, or state directory satisfies
-// errors.Is(err, fs.ErrNotExist). It never touches the network and
-// creates nothing.
+// checkInstalled reports whether stateDir holds a table [Load] would
+// return.
 func checkInstalled(stateDir string) error {
+	_, err := Load(stateDir)
+	return err
+}
+
+// Load reads the table [Install] wrote under stateDir. It refuses
+// unless stateDir's unidecode leaf is a directory, not a symlink,
+// holding a table that is a regular file, not a symlink, that reads
+// within maxTableSize and verifies through [Parse]. A missing file,
+// leaf, or state directory satisfies errors.Is(err, fs.ErrNotExist).
+// It never touches the network and creates nothing.
+func Load(stateDir string) (*Table, error) {
 	leaf := leafPath(stateDir)
 	leafInfo, err := os.Lstat(leaf)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !leafInfo.IsDir() {
-		return fmt.Errorf("%s: not a directory", leaf)
+		return nil, fmt.Errorf("%s: not a directory", leaf)
 	}
 
 	// The type check reads the open descriptor, so it and the read meet
@@ -90,27 +97,28 @@ func checkInstalled(stateDir string) error {
 	path := tablePath(stateDir)
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, syscall.ELOOP) {
-		return fmt.Errorf("%s: not a regular file", path)
+		return nil, fmt.Errorf("%s: not a regular file", path)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s: not a regular file", path)
+		return nil, fmt.Errorf("%s: not a regular file", path)
 	}
 	data, err := readCapped(f, maxTableSize, errTableTooLarge)
 	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	if _, err := Parse(data); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+	table, err := Parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return nil
+	return table, nil
 }
 
 // Install builds the pinned table into stateDir's unidecode leaf and

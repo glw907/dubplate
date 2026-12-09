@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -14,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -85,7 +89,39 @@ func TestMain(m *testing.M) {
 	if raw := os.Getenv(restoreVerbChildEnv); raw != "" {
 		os.Exit(runRestoreChild(raw))
 	}
-	os.Exit(m.Run())
+	refused := guardNetwork()
+	code := m.Run()
+	if refused.Load() {
+		code = 1
+	}
+	os.Exit(code)
+}
+
+// guardNetwork replaces [http.DefaultTransport], which serve's
+// MusicBrainz client sends through, with one that refuses every dial
+// but a loopback address and reports whether it refused one, so a
+// probe can never reach live MusicBrainz from a test.
+func guardNetwork() *atomic.Bool {
+	var refused atomic.Bool
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		panic("http.DefaultTransport is not an *http.Transport")
+	}
+	tr := base.Clone()
+	tr.Proxy = nil
+	var dialer net.Dialer
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, _, err := net.SplitHostPort(addr)
+		ip, perr := netip.ParseAddr(host)
+		if err != nil || perr != nil || !ip.IsLoopback() {
+			refused.Store(true)
+			fmt.Fprintf(os.Stderr, "a test dialed %s %s, past loopback\n", network, addr)
+			return nil, fmt.Errorf("dial %s: tests reach only loopback", addr)
+		}
+		return dialer.DialContext(ctx, network, addr)
+	}
+	http.DefaultTransport = tr
+	return &refused
 }
 
 // backupStandIn is the stand-in rclone's whole life: it records its

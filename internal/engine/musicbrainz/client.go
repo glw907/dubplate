@@ -11,7 +11,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"golang.org/x/time/rate"
 
 	"github.com/glw907/dubplate/internal/engine/matcher"
 )
@@ -63,32 +66,53 @@ var releaseIDPattern = regexp.MustCompile(`\w{8}(?:-\w{4}){3}-\w{12}`)
 // caller can tell a deleted release from a real failure.
 var ErrNotFound = errors.New("not found")
 
-// errUnavailable reports that every retry was spent on a retryable
+// ErrUnavailable reports that every retry was spent on a retryable
 // status or a transport error, 429 and 503 alike. It is the shape of
 // beets' RetryError, which is not an HTTPError and so is never mapped
 // to a beets exception (beetsplug/_utils/requests.py:78-89).
-var errUnavailable = errors.New("unavailable")
+var ErrUnavailable = errors.New("unavailable")
 
-// ClientConfig configures a [Client]. UserAgent is required: MusicBrainz
-// rejects anonymous clients.
+// ClientConfig configures a [Client]. Every field but BaseURL is
+// required: MusicBrainz rejects anonymous clients and answers 503 past
+// about one request a second from one address.
 type ClientConfig struct {
 	BaseURL   string // empty means defaultBaseURL
-	UserAgent string // required
+	UserAgent string
+	// Now is the clock the pace reads.
+	Now func() time.Time
+	// Interval is the least time between two requests the client sends,
+	// retries included.
+	Interval time.Duration
 }
 
-// Client is a MusicBrainz WS/2 client that retries as beets does.
+// Client is a MusicBrainz WS/2 client that paces and retries as beets
+// does. A Client is safe for concurrent use, and its callers share one
+// pace.
 type Client struct {
 	baseURL   string
 	userAgent string
 	http      *http.Client
+	now       func() time.Time
+	pace      *rate.Limiter
+	// clock holds each read of now together with the pace calls that
+	// use it. A Limiter given an instant before its last one counts no
+	// time as passed but schedules from the earlier instant, so two
+	// callers that read the clock in one order and reserve in the other
+	// would be scheduled less than the interval apart.
+	clock sync.Mutex
 }
 
 // NewClient validates cfg and returns a client. It fails rather than
-// defaulting on a missing UserAgent, because MusicBrainz requires an
-// identified client.
+// defaulting on a missing field, because MusicBrainz requires an
+// identified, paced client.
 func NewClient(cfg ClientConfig) (*Client, error) {
-	if cfg.UserAgent == "" {
+	switch {
+	case cfg.UserAgent == "":
 		return nil, errors.New("ClientConfig.UserAgent is required")
+	case cfg.Now == nil:
+		return nil, errors.New("ClientConfig.Now is required")
+	case cfg.Interval <= 0:
+		return nil, fmt.Errorf("ClientConfig.Interval %v: want a positive interval", cfg.Interval)
 	}
 
 	baseURL := cfg.BaseURL
@@ -96,11 +120,60 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		baseURL = defaultBaseURL
 	}
 
-	return &Client{
+	c := &Client{
 		baseURL:   baseURL,
 		userAgent: cfg.UserAgent,
-		http:      &http.Client{Timeout: defaultTimeout},
-	}, nil
+		now:       cfg.Now,
+		pace:      rate.NewLimiter(rate.Every(cfg.Interval), 1),
+	}
+	// defaultTimeout bounds the wait for a turn as well as the request:
+	// at one request a second, a turn waits a second for each caller
+	// ahead of it.
+	c.http = &http.Client{Timeout: defaultTimeout, Transport: pacedTransport{c: c}}
+	return c, nil
+}
+
+// pacedTransport sends each request, retries included, through
+// [http.DefaultTransport] once the client's pace admits it. Taking the
+// turn here rather than before [http.Client.Do] leaves one call between
+// the turn and the request leaving, where Do's own work, slower and
+// uneven under load, would let two requests leave less than the
+// interval apart.
+type pacedTransport struct {
+	c *Client
+}
+
+func (t pacedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := t.c.awaitTurn(req.Context()); err != nil {
+		return nil, err
+	}
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+// awaitTurn waits until the pace admits one request, and returns the
+// context's error when ctx ends first.
+//
+// A turn is kept only when it is due at once. One that is not is given
+// back before the wait and reserved again after it, so each kept turn
+// is counted from when its request really went: a timer fires late by
+// a varying amount, and turns counted from the instants they were due
+// would let two requests go less than the interval apart.
+func (c *Client) awaitTurn(ctx context.Context) error {
+	for {
+		c.clock.Lock()
+		now := c.now()
+		turn := c.pace.ReserveN(now, 1)
+		delay := turn.DelayFrom(now)
+		if delay <= 0 {
+			c.clock.Unlock()
+			return nil
+		}
+		turn.CancelAt(now)
+		c.clock.Unlock()
+		if err := sleep(ctx, delay); err != nil {
+			return err
+		}
+	}
 }
 
 // extractReleaseID mirrors _extract_id (beets/util/id_extractors.py:20):
@@ -138,11 +211,13 @@ func (c *Client) searchRequestURL(s albumSearch) string {
 
 // release fetches and decodes one release at beets' maximal inc= set,
 // mirroring get_release (beetsplug/_utils/musicbrainz.py:687-690). A
-// malformed mbid costs no request, as in beets.
+// malformed mbid costs no request and wraps [ErrNotFound], since
+// album_for_id's invalid-MBID branch returns None for it as for a 404.
 func (c *Client) release(ctx context.Context, mbid string) (*Release, error) {
 	id, ok := extractReleaseID(mbid)
 	if !ok {
-		return nil, fmt.Errorf("musicbrainz: %q does not contain a release id beets' own extraction would recognize", mbid)
+		return nil, fmt.Errorf("musicbrainz: %q does not contain a release id beets' own extraction would recognize: %w",
+			mbid, ErrNotFound)
 	}
 
 	body, err := c.doWithRetry(ctx, c.releaseRequestURL(id))
@@ -241,11 +316,11 @@ func (c *Client) albumInfo(ctx context.Context, mbid string, tun matcher.Tunable
 }
 
 // doWithRetry issues one GET at requestURL, retrying as beets' own
-// policy does. It returns the response body on a 200, ErrNotFound on a
-// 404, an error wrapping errUnavailable when the retries are spent, and
-// a generic error for any other status. A context that ends before or
-// between attempts returns the context's own error, never
-// errUnavailable.
+// policy does, each attempt waiting its turn in pacedTransport. It returns
+// the response body on a 200, ErrNotFound on a 404, an error wrapping
+// ErrUnavailable when the retries are spent, and a generic error for
+// any other status. A context that ends before or between attempts
+// returns the context's own error, never ErrUnavailable.
 func (c *Client) doWithRetry(ctx context.Context, requestURL string) ([]byte, error) {
 	var lastErr error
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
@@ -289,7 +364,7 @@ func (c *Client) doWithRetry(ctx context.Context, requestURL string) ([]byte, er
 			return nil, err
 		}
 	}
-	return nil, fmt.Errorf("musicbrainz: %w: %w", errUnavailable, lastErr)
+	return nil, fmt.Errorf("musicbrainz: %w: %w", ErrUnavailable, lastErr)
 }
 
 // readBody reads and closes resp's body, failing on one over
