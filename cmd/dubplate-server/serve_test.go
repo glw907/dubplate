@@ -560,10 +560,13 @@ func handlersConfigFor(prefix serve.Prefix, ac auth.Config) auth.HandlersConfig 
 
 // requestedLink posts a link request for address to the handlers hc
 // configures, with h's roster and a sender that captures the mail, and
-// returns the one mail's body and the https link it carries.
+// returns the one mail's body and the https link it carries. It answers
+// kind whatever the setting, because only the kind answer sends before
+// it responds, so the mail is in hand when the response returns.
 func requestedLink(t *testing.T, hc auth.HandlersConfig, h *store.Handle, address string) (string, *url.URL) {
 	t.Helper()
 	var mailed []string
+	hc.GenericAnswer = func(context.Context) (bool, error) { return false, nil }
 	hc.Roster = member.NewRoster(h, nil, nil, nil)
 	hc.Limiter = auth.NewLimiter(auth.Limits{LinkRequestsPerAddress: 10, LinkRequestsPerClient: 10, ConsumptionAttemptsPerClient: 10, LinkMailCeiling: 10})
 	hc.ClientIP = func(*http.Request) string { return "192.0.2.50" }
@@ -1029,8 +1032,8 @@ func TestNewServeShell_RequestLinkRefusesDefaultIgnorableAddress(t *testing.T) {
 	if err := json.Unmarshal(plainRec.Body.Bytes(), &plainGot); err != nil {
 		t.Fatalf("json.Unmarshal(%s): %v", plainRec.Body.String(), err)
 	}
-	if plainGot.Outcome != "unknown" {
-		t.Errorf("plain address outcome = %q, want %q", plainGot.Outcome, "unknown")
+	if plainGot.Outcome != "requested" {
+		t.Errorf("plain address outcome = %q, want %q", plainGot.Outcome, "requested")
 	}
 
 	for _, tt := range defaultIgnorableRoutingRows {
@@ -2145,15 +2148,15 @@ func TestNewServeShell_AdminRowRaisesTheCapThroughARefresh(t *testing.T) {
 
 // TestNewServeShell_RequestReadsTheSeededAnswer is spec criterion 12's
 // request half: a request handled after the start reads the value the
-// seed put in force. With the unknown-address answer seeded generic, a
-// stranger's link request answers requested, where the default kind
-// answer names it unknown.
+// seed put in force. With the unknown-address answer seeded kind, a
+// stranger's link request answers unknown, where the default generic
+// answer says requested.
 func TestNewServeShell_RequestReadsTheSeededAnswer(t *testing.T) {
 	for _, tt := range []struct {
 		answer, want string
 	}{
-		{"", "unknown"},
-		{"generic", "requested"},
+		{"", "requested"},
+		{"kind", "unknown"},
 	} {
 		t.Run(cmp.Or(tt.answer, "the default"), func(t *testing.T) {
 			environ := rosterAPIEnviron(t)

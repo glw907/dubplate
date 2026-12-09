@@ -493,16 +493,17 @@ example one.
 
 ### The mail ceiling and the unknown-address answer
 
-`DUBPLATE_UNKNOWN_ADDRESS_ANSWER` is `kind` by default, and the second value is
-`generic`. The default answers a member and a stranger differently, and `generic`
-is the setting that hides who is a member: under it both get the same answer.
-Three facts about the default follow from how the limits compose.
+`DUBPLATE_UNKNOWN_ADDRESS_ANSWER` is `generic` by default, and the second value
+is `kind`. The default gives a member and a stranger the same answer, which says
+a link is on its way if the address belongs to a member, so it hides who is a
+member. `kind` answers the two differently. Three facts about `kind` follow from
+how the limits compose.
 
 #### The kind answer reveals two things
 
 For an address that no member holds, it returns the first admin's name and
 address. It also tells a stranger whether an address is a member: a known
-address gets a sent answer, an unknown one gets the admin contact. Choose
+address gets a sent answer, an unknown one gets the admin contact. Keep
 `generic` if who is among the members is private.
 
 #### The enumeration bound is per client only

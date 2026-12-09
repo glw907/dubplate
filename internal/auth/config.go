@@ -227,12 +227,12 @@ var authRequestBodyCapSetting = config.Setting{
 }
 
 // unknownAddressAnswerSetting is the answer to a login request for an
-// address no member holds: "kind" says so, and
-// "generic" answers exactly as for a member.
+// address no member holds: "generic", the default, answers exactly as
+// for a member, so the answer reveals no membership; "kind" says so.
 var unknownAddressAnswerSetting = config.Setting{
 	Key:         "DUBPLATE_UNKNOWN_ADDRESS_ANSWER",
 	Kind:        config.KindString,
-	Default:     "kind",
+	Default:     "generic",
 	Form:        "one of kind or generic",
 	Apply:       config.ApplyNextOperation,
 	Values:      []string{"kind", "generic"},

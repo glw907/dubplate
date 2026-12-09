@@ -63,7 +63,7 @@ func newTusMount(s *submissions, locker *memorylocker.MemoryLocker, floor settin
 	files := filestore.New(filepath.Join(s.staging, tusDir))
 	files.DirModePerm, files.FileModePerm = 0o750, 0o640
 	composer := handler.NewStoreComposer()
-	composer.UseCore(files)
+	composer.UseCore(newTusStore(files, s.log))
 	locker.UseIn(composer)
 
 	m := &tusMount{

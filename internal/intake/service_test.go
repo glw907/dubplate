@@ -699,3 +699,165 @@ func TestServiceActionsFromEveryState(t *testing.T) {
 		}
 	}
 }
+
+// TestServiceEventReasonNamesTheFormats proves an event's bad_extension
+// reason renders through the submission's effective allowlist, as a
+// file's verdict does, and never as the FLAC-only wording.
+func TestServiceEventReasonNamesTheFormats(t *testing.T) {
+	h, seam := newTestService(t)
+	uploader := member(t, h)
+	seam.limits = func(context.Context) (limits, error) {
+		l := testLimits()
+		l.policy.Allowlist = []string{"flac", "wav"}
+		return l, nil
+	}
+	resp := mustCreateVia(t, seam, uploader, albumRequest(1))
+	if err := seam.subs.receive(deadline(t), resp.Files[0].FileID); err != nil {
+		t.Fatal(err)
+	}
+	if err := seam.subs.commitVerdict(deadline(t), resp.SubmissionID, verdict{to: stateRejected, reason: "bad_extension"}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := seam.GetSubmission(deadline(t), actorOf(uploader), ops.GetSubmissionRequest{SubmissionID: resp.SubmissionID})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	last := got.Events[len(got.Events)-1]
+	if last.Kind != "rejected" {
+		t.Fatalf("last event kind = %q, want rejected", last.Kind)
+	}
+	want := wording{"bad_extension", "wrong format",
+		"This isn't one of the formats the library keeps (FLAC or WAV).",
+		"Get a copy in one of these formats and upload that instead."}
+	if !equalWording(last.Reason, want) {
+		t.Errorf("event reason = %+v, want %+v", last.Reason, want)
+	}
+}
+
+// TestServiceCreateRefusesAnUppercaseScheme proves Go's check agrees
+// byte for byte with the store's CHECK, which takes only a URL that
+// begins "https://": url.Parse lower-cases the scheme it reads, so a
+// parsed check alone admits "HTTPS://".
+func TestServiceCreateRefusesAnUppercaseScheme(t *testing.T) {
+	tests := []struct {
+		url string
+		ok  bool
+	}{
+		{"https://store.example/album", true},
+		{"HTTPS://store.example/album", false},
+		{"Https://store.example/album", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.url, func(t *testing.T) {
+			h, seam := newTestService(t)
+			uploader := member(t, h)
+			req := albumRequest(1)
+			req.StoreURL = tt.url
+
+			_, err := seam.CreateSubmission(deadline(t), actorOf(uploader), req)
+
+			if tt.ok {
+				if err != nil {
+					t.Fatalf("CreateSubmission: %v", err)
+				}
+				return
+			}
+			e := opsError(t, err)
+			if e.Code != ops.CodeInvalidRequest || e.Detail != ops.DetailStoreURL {
+				t.Errorf("error = %+v, want invalid_request with detail store_url", e)
+			}
+			if n := countSubmissions(t, h); n != 0 {
+				t.Errorf("a refused create wrote %d submissions", n)
+			}
+		})
+	}
+}
+
+// TestServiceCreateRefusesALongSourceNote proves a source note past
+// 2,048 bytes is refused before anything is written, and one at the
+// bound is kept whole.
+func TestServiceCreateRefusesALongSourceNote(t *testing.T) {
+	tests := []struct {
+		name string
+		size int
+		ok   bool
+	}{
+		{"2048 bytes", 2048, true},
+		{"2049 bytes", 2049, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, seam := newTestService(t)
+			uploader := member(t, h)
+			req := albumRequest(1)
+			req.SourceNote = strings.Repeat("n", tt.size)
+
+			resp, err := seam.CreateSubmission(deadline(t), actorOf(uploader), req)
+
+			if tt.ok {
+				if err != nil {
+					t.Fatalf("CreateSubmission: %v", err)
+				}
+				var note string
+				if err := h.QueryRow(deadline(t), `SELECT source_note FROM submissions WHERE id = ?`, resp.SubmissionID[:]).Scan(&note); err != nil {
+					t.Fatal(err)
+				}
+				if len(note) != tt.size {
+					t.Errorf("stored note is %d bytes, want %d", len(note), tt.size)
+				}
+				return
+			}
+			if e := opsError(t, err); e.Code != ops.CodeInvalidRequest {
+				t.Errorf("code = %q, want invalid_request", e.Code)
+			}
+			if n := countSubmissions(t, h); n != 0 {
+				t.Errorf("a refused create wrote %d submissions", n)
+			}
+		})
+	}
+}
+
+// TestServiceCreateRefusesTooManyFilesUnlocked proves a manifest past
+// MaxFiles is refused before create waits on the write lock: the test
+// holds the lock for the whole call, so a refusal that reached the
+// store would wait out its deadline and answer busy instead.
+func TestServiceCreateRefusesTooManyFilesUnlocked(t *testing.T) {
+	h, seam := newTestService(t)
+	uploader := member(t, h)
+	maxFiles := testLimits().policy.MaxFiles
+
+	held, release := make(chan struct{}), make(chan struct{})
+	lockCtx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- h.Update(lockCtx, func(context.Context, *store.Tx) error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+
+	ctx, cancelCall := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancelCall()
+	_, err := seam.CreateSubmission(ctx, actorOf(uploader), albumRequest(maxFiles+1))
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("holding write: %v", err)
+	}
+
+	e := opsError(t, err)
+	if e.Code != ops.CodeInvalidRequest {
+		t.Fatalf("code = %q, want invalid_request", e.Code)
+	}
+	if e.Rejects == nil || len(e.Rejects.Submission) != 1 || e.Rejects.Submission[0].Code != reject.TooManyFiles ||
+		e.Rejects.Files == nil || len(e.Rejects.Files) != 0 {
+		t.Errorf("rejects = %+v, want too_many_files alone and an empty file list", e.Rejects)
+	}
+	if n := countSubmissions(t, h); n != 0 {
+		t.Errorf("a refused create wrote %d submissions", n)
+	}
+}
