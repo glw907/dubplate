@@ -3,12 +3,54 @@ package intake
 import (
 	"context"
 	"database/sql"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/store"
 )
+
+// TestServiceRouteUnlistedRefusesAnotherMembersAlbum: route_unlisted on
+// another member's pushed-back album answers exactly as an unknown id
+// does, and leaves that album's collection, names, and state as they
+// were.
+//
+// Mutation: ownedState reads the submission without its uploader.
+func TestServiceRouteUnlistedRefusesAnotherMembersAlbum(t *testing.T) {
+	h, seam := newTestService(t)
+	ann, bo := member(t, h), member(t, h)
+	bos := inState(t, seam.subs, bo, statePushedBack, 10)
+	unknown := mustParseID(t, "ffffffffffffffffffffffffffffffff")
+	route := func(sub id.ID) *ops.Error {
+		_, err := seam.RouteUnlisted(deadline(t), actorOf(ann), ops.RouteUnlistedRequest{
+			SubmissionID: sub, EnteredArtist: "Artist", EnteredAlbum: "Album"})
+		return opsError(t, err)
+	}
+
+	other, missing := route(bos.id), route(unknown)
+
+	if other.Code != ops.CodeNotFound {
+		t.Fatalf("another member's album answered %q, want not_found", other.Code)
+	}
+	if !reflect.DeepEqual(other, missing) {
+		t.Errorf("another member's album answered %+v, an unknown id %+v: they must be identical", other, missing)
+	}
+	if got := stateOf(t, h, bos.id); got != "pushed_back" {
+		t.Errorf("state = %q, want pushed_back", got)
+	}
+	if got := collectionNameOf(t, h, bos.id); got != "Library" {
+		t.Errorf("collection = %q, want Library", got)
+	}
+	var artist sql.NullString
+	if err := h.QueryRow(deadline(t), `SELECT entered_artist FROM submissions WHERE id = ?`, bos.id).Scan(&artist); err != nil {
+		t.Fatal(err)
+	}
+	if artist.Valid {
+		t.Errorf("entered_artist = %q, want NULL", artist.String)
+	}
+}
 
 // TestServiceRouteUnlistedLandsInUnlistedMusic is AC 26's landing: a
 // pushed-back album routed with the form is accepted in "Unlisted music"

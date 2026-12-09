@@ -110,20 +110,37 @@ func (in *Intake) expireIdle(ctx context.Context, window time.Duration) error {
 // expireHeld expires each submission that has waited on the member past
 // hold.
 func (in *Intake) expireHeld(ctx context.Context, hold time.Duration) error {
+	cutoff := in.cfg.Now().Add(-hold).UnixMicro()
 	subs, err := store.QueryAll(ctx, in.cfg.Store, scanID,
-		`SELECT id FROM submissions WHERE state IN (`+sqlStates(heldStates)+`) AND updated_at < ?`,
-		in.cfg.Now().Add(-hold).UnixMicro())
+		`SELECT id FROM submissions WHERE state IN (`+sqlStates(heldStates)+`) AND updated_at < ?`, cutoff)
 	if err != nil {
 		return fmt.Errorf("read held submissions: %w", err)
 	}
 	var errs []error
 	for _, sub := range subs {
-		err := in.subs.expire(ctx, sub, "held past the hold", heldStates...)
+		err := in.subs.expireHeldSince(ctx, sub, cutoff)
 		if err != nil && !errors.Is(err, errWrongState) {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// expireHeldSince expires held submission sub if it has held its state
+// since before cutoff, in microseconds. The check is made again under the
+// write: a retry that lands between expireHeld's read and this write
+// starts a new hold, and that hold is not expired.
+func (s *submissions) expireHeldSince(ctx context.Context, sub id.ID, cutoff int64) error {
+	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
+		var since int64
+		if err := tx.QueryRow(ctx, `SELECT updated_at FROM submissions WHERE id = ?`, sub).Scan(&since); err != nil {
+			return fmt.Errorf("read the hold's start: %w", err)
+		}
+		if since >= cutoff {
+			return fmt.Errorf("%w: %s began a new hold", errWrongState, sub)
+		}
+		return move(ctx, tx, sub, at, stateExpired, "held past the hold", heldStates...)
+	})
 }
 
 // markStalled records a stalled event for each submission in checking or

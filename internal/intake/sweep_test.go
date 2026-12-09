@@ -3,6 +3,7 @@ package intake
 import (
 	"bytes"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -350,6 +351,27 @@ func TestSweepExpiresHeldProbeStates(t *testing.T) {
 		if got := stateOf(t, f.h, short[st].id); got != string(st) {
 			t.Errorf("%s inside the hold = %q, want %s", st, got, st)
 		}
+	}
+	assertStatesMatchEvents(t, f.h)
+}
+
+// TestSweepHoldExpiryRereadsTheHold: a submission whose hold began at or
+// after the cutoff the sweep read, as one a retry and a second probe sent
+// back to pushed_back meanwhile, is not expired by that sweep's write.
+//
+// Mutation: expireHeldSince moves without reading updated_at.
+func TestSweepHoldExpiryRereadsTheHold(t *testing.T) {
+	f := newIntakeFixture(t)
+	c := inState(t, f.s, member(t, f.h), statePushedBack, 10)
+	cutoff := f.clock.Now().UnixMicro()
+
+	err := f.s.expireHeldSince(deadline(t), c.id, cutoff)
+
+	if !errors.Is(err, errWrongState) {
+		t.Errorf("error = %v, want errWrongState", err)
+	}
+	if got := stateOf(t, f.h, c.id); got != "pushed_back" {
+		t.Errorf("state = %q, want pushed_back: a fresh hold expired", got)
 	}
 	assertStatesMatchEvents(t, f.h)
 }

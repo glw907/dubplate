@@ -143,11 +143,17 @@ func collectionNameOf(t *testing.T, h *store.Handle, sub id.ID) string {
 // check_unfinished, with its bytes kept for a retry, and a probe whose
 // commit is refused three times moves the album to match_unavailable,
 // whose retry probes again over the same kept bytes. A busy store counts
-// for nothing: any number of busy failures leaves the count where it was.
+// for nothing: any number of busy failures leaves the count where it was,
+// whether the store reports the lock held or the write's wait for the
+// connection runs out.
 //
-// Mutation: the count takes a busy failure as any other.
+// Mutations: the count takes a busy failure as any other; the count takes
+// a write wait that ran out as any other.
 func TestCheckUnfinishesAfterThreeFailedCommits(t *testing.T) {
-	busy := fmt.Errorf("commit a verdict: %w", store.ErrWriteBusy)
+	busies := []error{
+		fmt.Errorf("commit a verdict: %w", store.ErrWriteBusy),
+		fmt.Errorf("commit a verdict: %w", context.DeadlineExceeded),
+	}
 
 	t.Run("verdict", func(t *testing.T) {
 		f := newIntakeFixture(t)
@@ -155,8 +161,10 @@ func TestCheckUnfinishesAfterThreeFailedCommits(t *testing.T) {
 		tracks := twoTrackAlbum(t)
 		c := f.checkingWith(t, m, albumOf(tracks...), tracks...)
 		for range 5 {
-			if f.in.failures.failed(c.id, busy) {
-				t.Fatal("a busy store tripped the backstop")
+			for _, busy := range busies {
+				if f.in.failures.failed(c.id, busy) {
+					t.Fatalf("a busy store (%v) tripped the backstop", busy)
+				}
 			}
 		}
 		abortMovesTo(t, f.h, "matching")
@@ -188,8 +196,10 @@ func TestCheckUnfinishesAfterThreeFailedCommits(t *testing.T) {
 			f, _ := probeFixture(t, fake)
 			sub := f.matchingAlbum(t, member(t, f.h), zip, strongAlbum(t))
 			for range 5 {
-				if f.in.failures.failed(sub, busy) {
-					t.Fatal("a busy store tripped the backstop")
+				for _, busy := range busies {
+					if f.in.failures.failed(sub, busy) {
+						t.Fatalf("a busy store (%v) tripped the backstop", busy)
+					}
 				}
 			}
 			abortMovesTo(t, f.h, "accepted", "rejected", "pushed_back")

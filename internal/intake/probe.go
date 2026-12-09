@@ -70,7 +70,11 @@ type probeOutcome struct {
 func (in *Intake) probe(ctx context.Context, sub id.ID) {
 	log := in.cfg.Log.With("submission", sub.String())
 	out, err := in.match(ctx, sub, log)
-	if ctx.Err() != nil || errors.Is(err, errWrongState) {
+	if ctx.Err() != nil {
+		return
+	}
+	if errors.Is(err, errWrongState) {
+		in.failures.clear(sub)
 		return
 	}
 	err = in.subs.commitProbe(ctx, sub, out)

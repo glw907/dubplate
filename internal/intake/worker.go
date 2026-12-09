@@ -106,6 +106,7 @@ func (in *Intake) check(ctx context.Context, sub id.ID) {
 	case errors.Is(err, errWrongState):
 		// Settled already, by the reservation's own refusal or another
 		// writer; the bytes it left are cleanup's.
+		in.failures.clear(sub)
 	case errors.Is(err, gate.ErrCouldNotRun):
 		log.Warn("intake: a check could not run", "error", err)
 		if err := in.unfinish(ctx, sub); err != nil {
@@ -149,10 +150,13 @@ type commitFailures struct {
 }
 
 // failed counts err against sub and reports whether sub has now failed
-// maxCommitFailures times. An error wrapping [store.ErrWriteBusy] is not
-// counted.
+// maxCommitFailures times. A busy store is not counted: an error wrapping
+// [store.ErrWriteBusy], or a context's error, which a write gets when its
+// wait for the write connection outlasts writeWait, or when the worker
+// stops mid-write. Store.Update returns the context's error, not
+// ErrWriteBusy, when the deadline passes first.
 func (c *commitFailures) failed(sub id.ID, err error) bool {
-	if errors.Is(err, store.ErrWriteBusy) {
+	if errors.Is(err, store.ErrWriteBusy) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return false
 	}
 	c.mu.Lock()
