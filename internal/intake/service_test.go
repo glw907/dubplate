@@ -839,7 +839,11 @@ func TestServiceCreateRefusesTooManyFilesUnlocked(t *testing.T) {
 			return nil
 		})
 	}()
-	<-held
+	select {
+	case <-held:
+	case err := <-done:
+		t.Fatalf("the write ended before it held the lock: %v", err)
+	}
 
 	ctx, cancelCall := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancelCall()

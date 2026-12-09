@@ -3,7 +3,6 @@ package intake
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -103,7 +102,7 @@ func (s *overlapStore) NewUpload(_ context.Context, info handler.FileInfo) (hand
 
 	select {
 	case <-s.second:
-	case <-time.After(300 * time.Millisecond):
+	case <-time.After(50 * time.Millisecond):
 	}
 
 	s.mu.Lock()
@@ -238,7 +237,7 @@ func TestTusStoreMountedFaultNamesNoPath(t *testing.T) {
 	c := mustCreate(t, f.s, m, album(4), testLimits())
 	mustStatus(t, "create", f.do(t, createRequest(m, c, 0, 4, nil)), http.StatusCreated)
 
-	name := filepath.Join(f.s.staging, "tus", hex.EncodeToString(c.files[0].id[:]))
+	name := filepath.Join(f.s.staging, tusOf(c.files[0].id))
 	raw, err := os.ReadFile(name + ".info")
 	if err != nil {
 		t.Fatal(err)

@@ -96,7 +96,9 @@ func (s *tusStore) fault(op, upload string, err error) error {
 }
 
 // A tusUpload is one upload of a [tusStore], each of whose errors passes
-// through the store's fault.
+// through the store's fault. It hides the filestore upload's optional
+// interfaces (termination, concatenation, deferred length), which the
+// mount leaves off; enabling one means forwarding it here.
 type tusUpload struct {
 	upload handler.Upload
 	store  *tusStore

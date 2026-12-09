@@ -42,7 +42,6 @@ type tusMount struct {
 	base   string
 	verify Verifier
 	floor  settings.Reader[int64]
-	files  filestore.FileStore
 	tusd   http.Handler
 }
 
@@ -71,7 +70,6 @@ func newTusMount(s *submissions, locker *memorylocker.MemoryLocker, floor settin
 		base:   cfg.Prefix + "/tus",
 		verify: cfg.Verify,
 		floor:  floor,
-		files:  files,
 	}
 	tusd, err := handler.NewHandler(handler.Config{
 		StoreComposer: composer,
@@ -97,8 +95,9 @@ func newTusMount(s *submissions, locker *memorylocker.MemoryLocker, floor settin
 }
 
 // checkCreate admits a creation only for an unreceived file of the
-// member's own uploading submission that has no upload yet, at exactly
-// the size the manifest declared. It names the upload by the file id
+// member's own uploading submission, at exactly the size the manifest
+// declared; the [tusStore] refuses a file that already has an upload,
+// under a lock this hook runs outside. It names the upload by the file id
 // and stores none of the client's metadata, so no key the client sends
 // reaches .info. Another member's file answers as a file that does not
 // exist.
@@ -127,18 +126,7 @@ func (m *tusMount) checkCreate(hook handler.HookEvent) (handler.HTTPResponse, ha
 	if hook.Upload.Size != size {
 		return handler.HTTPResponse{}, handler.FileInfoChanges{}, errTusSizeDiffers
 	}
-
-	// The filestore creates with O_TRUNC, so a second creation would
-	// empty the upload the first one filled.
-	upload := file.String()
-	switch _, err := m.files.GetUpload(ctx, upload); {
-	case err == nil:
-		return handler.HTTPResponse{}, handler.FileInfoChanges{}, errTusUploadExists
-	case !errors.Is(err, handler.ErrNotFound):
-		m.subs.log.Error("tus creation could not read its upload", "file", upload, "error", err)
-		return handler.HTTPResponse{}, handler.FileInfoChanges{}, errTusCouldNotCheck
-	}
-	return handler.HTTPResponse{}, handler.FileInfoChanges{ID: upload, MetaData: handler.MetaData{}}, nil
+	return handler.HTTPResponse{}, handler.FileInfoChanges{ID: file.String(), MetaData: handler.MetaData{}}, nil
 }
 
 // receive runs receipt for an upload that has just finished. Its id is
