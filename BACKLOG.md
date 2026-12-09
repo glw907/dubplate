@@ -136,13 +136,6 @@ Waits on: nothing; Geoff ruled #92 on 2026-12-08.
   proof. Found by PR #33's review (`server-data`, checklist line 100) #bug #upload #milestone:intake (2026-11-28)
   *(swept 2026-11-30)*
   Placement: milestone intake.
-- [ ] **#190** A collection whose allowlist shares no format with the library's renders "This isn't one of the formats
-  the library keeps ()." `narrow` (`internal/intake/limits.go:222`) leaves an empty list and `joinFormats`
-  (`internal/reject/reject.go:193`) returns an empty string for it. Ruled by Geoff on 2026-11-28: refuse the
-  collection where its allowlist is saved, so no collection holds a list the library can't admit, and invent no
-  member-facing copy for the state. Found by PR #33's review (`server-data`, checklist line 114) #bug #upload
-  #milestone:intake (2026-11-28) *(swept 2026-11-30)*
-  Placement: milestone intake.
 - [ ] **#191** A submission event's `bad_extension` reason can show the FLAC-only wording whatever the collection
   admits. `reject.Lookup` and `reject.Of` (`internal/reject/reject.go:160`) always return it, and only
   `BadExtensionFor` names the formats. Ruled by Geoff on 2026-11-28: every render path names the collection's formats,
@@ -244,6 +237,15 @@ hooks 2, 3, 11, and 13, `docs/specs/2026-09-07-streamer-2-0-design.md` (hooks li
 and #74; and #207, since the folder-admit command's first input is pavilion's `~/Music`, so rung 10's no-move diff
 reads that library, not the retired host's. Needs: `intake`'s accepted state. Waits on: none.
 
+- [ ] **#190** A collection whose allowlist shares no format with the library's renders "This isn't one of the formats
+  the library keeps ()." `narrow` (`internal/intake/limits.go:222`) leaves an empty list and `joinFormats`
+  (`internal/reject/reject.go:193`) returns an empty string for it. Ruled by Geoff on 2026-11-28: refuse the
+  collection where its allowlist is saved, so no collection holds a list the library can't admit, and invent no
+  member-facing copy for the state. Found by PR #33's review (`server-data`, checklist line 114) #bug #upload
+  #milestone:catalog (2026-11-28). Moved to `catalog` on 2026-12-08: nothing saves `admission_format_allowlist`
+  today (`internal/intake/collection.go:72` inserts it NULL), so the refusal lands with `catalog`'s collection
+  writes (spec `docs/specs/2026-12-08-intake-server.md`) *(swept 2026-11-30)*
+  Placement: milestone catalog.
 - [ ] **#52** `serve`'s job runner, its instance lease, and job recovery go to the first pass whose page starts a job
   over HTTP (`admin-api` spec `:638`). `admin-api-1` is not that pass: its mount answers the three job operations
   `unavailable`. Carried from the `admin-api` spec fold, 2026-10-10 #ops #milestone:catalog *(swept 2026-11-30)*

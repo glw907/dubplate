@@ -22,12 +22,14 @@ orpheus, the household's shared server, whose host contract household-it's `role
 comes from this workstation."), and the pavilion Navidrome, a stopgap, retires once dubplate launches.
 
 ## Next action
-1. The plan-ready spec (`docs/specs/2026-12-07-plan-ready.md`) is built: PRs #44 and #45 merged on 2026-12-07 and
-   2026-12-08. Every milestone opens with an entry naming what it builds from, what amends it, what it needs, and what
-   it waits on. `launch` targets orpheus.
-2. `intake` is next and waits on nothing. Its spec starts from `docs/research/2026-12-07-intake-readiness.md`, which
-   finds the design's match probe resting on a deleted rate limiter (#159), and from #92, which Geoff ruled on
-   2026-12-08.
+1. `intake`'s server half is approved (`docs/specs/2026-12-08-intake-server.md`, Geoff, 2026-12-08). Tasks
+   `probe-pace`, `gate-fixes`, and `intake-hardening` launch together; `probe-states` launches once `probe-pace`
+   merges. Geoff merges in the order `gate-fixes`, `intake-hardening`, `probe-pace`, since `probe-states` and
+   `intake-hardening` both edit `internal/intake/service.go`.
+2. Launch prompt: Geoff starts a session from the main checkout with `claude-as chain` and arms
+   `/loop 15m Run one chain tick for docs/specs/2026-12-08-intake-server.md, by building-from-specs "Chains".`
+3. `intake`'s web half (the uploader page, the copy, #57, #58, #83, #85) waits for a daytime brainstorm with UI
+   prototyping. #135 lands in the daytime, after a count of the Go comments the Vale grammar would flag.
 
 ## Open decisions
 - The repo is public on GitHub and stays so (Geoff, 2026-11-10). Open under it: BACKLOG #96's question of whether
