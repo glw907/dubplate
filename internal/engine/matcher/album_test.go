@@ -175,11 +175,7 @@ func TestDistanceForAlbumComposition(t *testing.T) {
 
 func mustDistanceForAlbum(t *testing.T, items []ItemFields, info *AlbumInfo, pairs []albumPair, evalDate time.Time) *Distance {
 	t.Helper()
-	dist, err := distanceForAlbum(items, info, pairs, testTunables(), evalDate)
-	if err != nil {
-		t.Fatalf("distanceForAlbum: %v", err)
-	}
-	return dist
+	return distanceForAlbum(items, info, pairs, testTunables(), preferredPatterns{}, evalDate)
 }
 
 func TestAddAlbumArtist(t *testing.T) {
@@ -491,10 +487,7 @@ func TestAlbumBothSetComponents(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dist, err := distanceForAlbum([]ItemFields{tt.item}, &tt.info, nil, testTunables(), evalDate)
-			if err != nil {
-				t.Fatalf("distanceForAlbum: %v", err)
-			}
+			dist := distanceForAlbum([]ItemFields{tt.item}, &tt.info, nil, testTunables(), preferredPatterns{}, evalDate)
 			if got := dist.penalties[tt.key]; !slices.Equal(got, tt.want) {
 				t.Errorf("%s added %v, want %v", tt.key, got, tt.want)
 			}

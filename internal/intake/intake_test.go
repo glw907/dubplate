@@ -103,7 +103,9 @@ func newIntakeFixture(t *testing.T) *intakeFixture {
 }
 
 // reopenIntake builds a second Intake over h and staging, as a restart
-// does: a new process over the same store and directory.
+// does: a new process over the same store and directory. Its probe asks
+// a MusicBrainz that never answers, so an album stays matching until
+// the Intake closes; a probe test sets its own.
 func reopenIntake(t *testing.T, h *store.Handle, staging string, clock *testClock) *intakeFixture {
 	t.Helper()
 	mail := &mailFake{h: h, admins: []string{"ann@example.invalid", "bo@example.invalid"}}
@@ -117,6 +119,7 @@ func reopenIntake(t *testing.T, h *store.Handle, staging string, clock *testCloc
 			sweepInterval: time.Hour, checkWorkers: 1,
 		},
 		Admins: mail.addresses, Send: mail.send,
+		Probe: Probe{Client: silentMB(t).client(t), Tunables: probeTunables(), Deadline: time.Hour},
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)

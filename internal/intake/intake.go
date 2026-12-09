@@ -44,6 +44,9 @@ type Config struct {
 	Admins func(ctx context.Context) ([]string, error)
 	// Send mails one address.
 	Send func(ctx context.Context, to, subject, body string) error
+	// Probe matches each album that passed the gate. With no Client, each
+	// probe answers match_unavailable.
+	Probe Probe
 }
 
 // windows are the sweep's windows.

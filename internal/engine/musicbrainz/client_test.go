@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -57,13 +58,28 @@ func stubSleep(t *testing.T, fn func(context.Context, time.Duration) error) {
 	t.Cleanup(func() { sleep = orig })
 }
 
-// newTestClient builds a Client over a scripted transport whose
-// backoff never waits.
+// steppingClock returns a clock that moves an hour at every read, so a
+// one-second pace never makes its reader wait.
+func steppingClock() func() time.Time {
+	var mu sync.Mutex
+	at := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	return func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		at = at.Add(time.Hour)
+		return at
+	}
+}
+
+// newTestClient builds a Client over a scripted transport whose pace
+// and backoff never wait.
 func newTestClient(t *testing.T, rt http.RoundTripper) *Client {
 	t.Helper()
 	c, err := NewClient(ClientConfig{
 		BaseURL:   "http://stub.invalid",
 		UserAgent: "dubplate-test/0 ( test )",
+		Now:       steppingClock(),
+		Interval:  time.Second,
 	})
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
@@ -138,7 +154,7 @@ func TestSearchReleaseIDsReportsAnUndecodableBody(t *testing.T) {
 }
 
 // Mutation 4: exhausted retries return ErrNotFound instead of
-// errUnavailable.
+// ErrUnavailable.
 func TestReleaseRetryExhaustionReturnsUnavailable(t *testing.T) {
 	rt := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader(""))}, nil
@@ -146,8 +162,8 @@ func TestReleaseRetryExhaustionReturnsUnavailable(t *testing.T) {
 	c := newTestClient(t, rt)
 
 	_, err := c.release(context.Background(), releaseFixtureID)
-	if !errors.Is(err, errUnavailable) {
-		t.Fatalf("release() = %v, want an error wrapping errUnavailable", err)
+	if !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("release() = %v, want an error wrapping ErrUnavailable", err)
 	}
 }
 
@@ -436,8 +452,8 @@ func TestReleaseStopsWhenTheContextEndsDuringARequest(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("release() = %v, want an error wrapping context.Canceled", err)
 	}
-	if errors.Is(err, errUnavailable) {
-		t.Errorf("release() = %v, want the context's error and never errUnavailable", err)
+	if errors.Is(err, ErrUnavailable) {
+		t.Errorf("release() = %v, want the context's error and never ErrUnavailable", err)
 	}
 	if requests != 1 {
 		t.Errorf("requests = %d, want 1: a cancelled context must not be retried", requests)

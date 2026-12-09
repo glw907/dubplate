@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -84,12 +85,22 @@ func statusServer(t *testing.T, status int) *httptest.Server {
 	return srv
 }
 
-// clientFor builds a *musicbrainz.Client against srv.
+// clientFor builds a *musicbrainz.Client against srv, on a clock that
+// moves an hour at every read, so its one-second pace never waits.
 func clientFor(t *testing.T, srv *httptest.Server) *musicbrainz.Client {
 	t.Helper()
+	var mu sync.Mutex
+	at := evalDate
 	c, err := musicbrainz.NewClient(musicbrainz.ClientConfig{
 		BaseURL:   srv.URL,
 		UserAgent: "dubplate-test/0 ( test )",
+		Now: func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			at = at.Add(time.Hour)
+			return at
+		},
+		Interval: time.Second,
 	})
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)

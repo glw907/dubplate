@@ -28,26 +28,17 @@ type albumPair struct {
 // The year component's ratio branches divide by a span ending at
 // evalDate's year.
 //
-// The only error is an uncompilable preferred pattern, the same error
-// [Tunables.Validate] returns at config load.
-func distanceForAlbum(items []ItemFields, info *AlbumInfo, pairs []albumPair, tun Tunables, evalDate time.Time) (*Distance, error) {
-	media, err := compileMediaPatterns(tun.Preferred.Media)
-	if err != nil {
-		return nil, err
-	}
-	countries, err := compileCountryPatterns(tun.Preferred.Countries)
-	if err != nil {
-		return nil, err
-	}
-
+// pref is tun.Preferred's patterns, compiled.
+func distanceForAlbum(items []ItemFields, info *AlbumInfo, pairs []albumPair, tun Tunables, pref preferredPatterns,
+	evalDate time.Time) *Distance {
 	likelies, _ := MostCommonTags(items)
 	dist := NewDistance(tun)
 	addAlbumArtist(dist, likelies, info)
 	addAlbumTitle(dist, likelies, info)
-	addAlbumMedia(dist, media, likelies, info)
+	addAlbumMedia(dist, pref.media, likelies, info)
 	addAlbumMediums(dist, likelies, info)
 	addAlbumYear(dist, tun.Preferred.OriginalYear, likelies, info, evalDate.Year())
-	addAlbumCountry(dist, countries, likelies, info)
+	addAlbumCountry(dist, pref.countries, likelies, info)
 	addIfBothSet(dist, "label", likelies.Label, info.Label)
 	addIfBothSet(dist, "catalognum", likelies.CatalogNum, info.CatalogNum)
 	addIfBothSet(dist, "albumdisambig", likelies.AlbumDisambig, info.AlbumDisambig)
@@ -56,7 +47,7 @@ func distanceForAlbum(items []ItemFields, info *AlbumInfo, pairs []albumPair, tu
 	addAlbumMissingTracks(dist, info, pairs)
 	addAlbumUnmatchedTracks(dist, items, pairs)
 	addAlbumDataSource(dist, likelies, info)
-	return dist, nil
+	return dist
 }
 
 // addAlbumArtist is distance()'s artist component

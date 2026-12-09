@@ -37,12 +37,12 @@ type Proposal struct {
 // returned wrapped.
 func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.ItemFields,
 	tun matcher.Tunables, evalDate time.Time) (*Proposal, error) {
-	if err := tun.Validate(); err != nil {
+	cands, err := matcher.NewCandidates(tun)
+	if err != nil {
 		return nil, fmt.Errorf("autotag: %w", err)
 	}
 
 	likelies, consensus := matcher.MostCommonTags(items)
-	cands := matcher.NewCandidates()
 	add := func(mbid string) error {
 		info, err := client.AlbumForID(ctx, mbid, tun)
 		if err != nil {
@@ -51,9 +51,7 @@ func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.Item
 			}
 			return fmt.Errorf("autotag: looking up %s: %w", mbid, err)
 		}
-		if _, err := cands.Add(tun, items, info, evalDate); err != nil {
-			return fmt.Errorf("autotag: %w", err)
-		}
+		cands.Add(items, info, evalDate)
 		return nil
 	}
 

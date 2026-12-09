@@ -1,14 +1,89 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"io/fs"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/ops/jobs"
 	"github.com/glw907/dubplate/internal/settings"
 	"github.com/glw907/dubplate/internal/store"
+	"github.com/glw907/dubplate/internal/unidecode"
 )
+
+// TestServeWiresTheProbe: serve builds one client paced at one request a
+// second under the project's User-Agent, quiet tunables, and the
+// installed table's transliterator; with no table, serve still builds,
+// and every probe is told why it cannot run.
+//
+// Mutation: newProbeWiring leaves Quiet false.
+func TestServeWiresTheProbe(t *testing.T) {
+	installed := t.TempDir()
+	wheel, err := unidecode.WheelCachePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := unidecode.Install(context.Background(), installed, unidecode.InstallOptions{WheelFile: wheel}); err != nil {
+		t.Fatalf("install the table: %v", err)
+	}
+
+	tests := []struct {
+		name     string
+		stateDir string
+		table    bool
+	}{
+		{name: "table installed", stateDir: installed, table: true},
+		{name: "no table", stateDir: t.TempDir()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w, err := newProbeWiring(tt.stateDir)
+			if err != nil {
+				t.Fatalf("newProbeWiring: %v", err)
+			}
+			if got, want := w.clientConfig.UserAgent, "dubplate/dev ( https://github.com/glw907/dubplate )"; got != want {
+				t.Errorf("User-Agent = %q, want %q", got, want)
+			}
+			if w.clientConfig.Interval != time.Second || w.clientConfig.Now == nil || w.clientConfig.BaseURL != "" {
+				t.Errorf("client config = %+v, want a one-second interval on a clock, at MusicBrainz itself", w.clientConfig)
+			}
+			if !w.tunables.Quiet {
+				t.Error("tunables are not quiet, so no match is ever applied")
+			}
+			first, second := w.probe(), w.probe()
+			if w.client == nil || first.Client != w.client || second.Client != w.client {
+				t.Error("the probe does not carry the one client serve built")
+			}
+			if first.Deadline != 180*time.Second {
+				t.Errorf("deadline = %v, want 180s", first.Deadline)
+			}
+
+			if !tt.table {
+				if w.tunables.Transliterate != nil {
+					t.Error("a transliterator with no table")
+				}
+				if !errors.Is(first.Unavailable, fs.ErrNotExist) ||
+					!strings.Contains(first.Unavailable.Error(), "dubplate-server unidecode install") {
+					t.Errorf("Unavailable = %v, want the missing table and the install verb", first.Unavailable)
+				}
+				return
+			}
+			if first.Unavailable != nil {
+				t.Errorf("Unavailable = %v, want nil", first.Unavailable)
+			}
+			if got, ok := w.tunables.Transliterate('é'); !ok || got != "e" {
+				t.Errorf("Transliterate('é') = %q, %v; want \"e\", true", got, ok)
+			}
+			if err := w.tunables.Validate(); err != nil {
+				t.Errorf("the tunables fail Validate: %v", err)
+			}
+		})
+	}
+}
 
 // TestLocalSnapshotKeep is the keep decision's table: one subtest per
 // state, over a store.Report built by hand and the real store registry. The first row's fixture

@@ -68,6 +68,26 @@ func withGeteuid(t *testing.T, f func() int) {
 // foreign is a geteuid that names a uid other than the process's.
 func foreign() int { return os.Geteuid() + 1 }
 
+// Load returns the installed table, so its lookup transliterates, and
+// refuses a state directory with none as missing.
+//
+// Mutation: Load returns a nil table with a nil error.
+func TestLoad(t *testing.T) {
+	stateDir := t.TempDir()
+	if _, err := Load(stateDir); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Load(no table) = %v, want an error wrapping fs.ErrNotExist", err)
+	}
+
+	installTestTable(t, stateDir)
+	table, err := Load(stateDir)
+	if err != nil {
+		t.Fatalf("Load(installed) = %v, want nil", err)
+	}
+	if got, ok := table.Lookup('é'); !ok || got != "e" {
+		t.Errorf("Lookup('é') = %q, %v; want \"e\", true", got, ok)
+	}
+}
+
 // installTestTable installs a valid table into stateDir by running
 // [Install] against the cached wheel, never by copying bytes.
 func installTestTable(t *testing.T, stateDir string) {

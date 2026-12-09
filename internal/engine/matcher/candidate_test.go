@@ -17,23 +17,33 @@ import (
 // test rolling its own.
 var evalDate = time.Date(2024, time.January, 1, 0, 0, 0, 0, time.UTC)
 
+// mustCandidates is NewCandidates over tun, failing t on a refusal.
+func mustCandidates(t *testing.T, tun Tunables) *Candidates {
+	t.Helper()
+	c, err := NewCandidates(tun)
+	if err != nil {
+		t.Fatalf("NewCandidates: %v", err)
+	}
+	return c
+}
+
 func TestAddDropsAZeroTrackDuplicateAndLeavesTheAdmittedCandidateIntact(t *testing.T) {
 	// Gate 1 runs before gate 2 in beets (match.py:345-352), but the
 	// order is not observable through Add on a zero-track duplicate:
-	// both gates return (false, nil) with no side effect, so a port
+	// both gates return false with no side effect, so a port
 	// that swapped them would report the same result here and the
 	// admitted candidate would survive untouched either way. This test
 	// pins the outcome for a zero-track duplicate, not the gate order.
-	c := NewCandidates()
+	c := mustCandidates(t, testTunables())
 	items := []ItemFields{{Title: "one", Track: 1, Length: 100}}
 	good := &AlbumInfo{Album: "a", AlbumID: "id-1", DataSource: "MusicBrainz",
 		Tracks: []TrackInfo{{Title: "one", Index: 1, Length: 100}}}
 	empty := &AlbumInfo{Album: "a", AlbumID: "id-1", DataSource: "MusicBrainz"}
-	if ok, err := c.Add(testTunables(), items, good, evalDate); err != nil || !ok {
-		t.Fatalf("Add(good) = %t, %v; want true, nil", ok, err)
+	if !c.Add(items, good, evalDate) {
+		t.Fatal("Add(good) = false, want true")
 	}
-	if ok, err := c.Add(testTunables(), items, empty, evalDate); err != nil || ok {
-		t.Fatalf("Add(zero-track duplicate) = %t, %v; want false, nil", ok, err)
+	if c.Add(items, empty, evalDate) {
+		t.Fatal("Add(zero-track duplicate) = true, want false")
 	}
 	if n := len(c.All()); n != 1 {
 		t.Fatalf("len(All()) = %d, want 1", n)
@@ -44,7 +54,7 @@ func TestAddDropsAZeroTrackDuplicateAndLeavesTheAdmittedCandidateIntact(t *testi
 }
 
 func TestAddDropsADuplicateIdentity(t *testing.T) {
-	c := NewCandidates()
+	c := mustCandidates(t, testTunables())
 	items := []ItemFields{{Title: "one", Track: 1, Length: 100}}
 	tracks := []TrackInfo{{Title: "one", Index: 1, Length: 100}}
 	first := &AlbumInfo{Album: "a", AlbumID: "id-1", DataSource: "MusicBrainz", Tracks: tracks}
@@ -61,8 +71,8 @@ func TestAddDropsADuplicateIdentity(t *testing.T) {
 		info *AlbumInfo
 		want bool
 	}{{first, true}, {same, false}, {other, true}, {noID, true}, {noID2, true}} {
-		if ok, err := c.Add(testTunables(), items, tt.info, evalDate); err != nil || ok != tt.want {
-			t.Errorf("Add(%s) = %t, %v; want %t, nil", tt.info.Album, ok, err, tt.want)
+		if ok := c.Add(items, tt.info, evalDate); ok != tt.want {
+			t.Errorf("Add(%s) = %t, want %t", tt.info.Album, ok, tt.want)
 		}
 	}
 	if n := len(c.All()); n != 3 {
@@ -78,34 +88,21 @@ func TestAddAppliesRequiredAgainstTheZeroValue(t *testing.T) {
 	tun.Required = []string{"label"}
 	items := []ItemFields{{Title: "one", Track: 1, Length: 100}}
 	tracks := []TrackInfo{{Title: "one", Index: 1, Length: 100}}
-	c := NewCandidates()
+	c := mustCandidates(t, tun)
 	missing := &AlbumInfo{Album: "a", AlbumID: "id-1", DataSource: "MusicBrainz", Tracks: tracks}
 	present := &AlbumInfo{Album: "b", AlbumID: "id-2", DataSource: "MusicBrainz", Label: "Harbour", Tracks: tracks}
-	if ok, _ := c.Add(tun, items, missing, evalDate); ok {
+	if c.Add(items, missing, evalDate) {
 		t.Error("a candidate with no label was admitted under required = [label]")
 	}
-	if ok, err := c.Add(tun, items, present, evalDate); err != nil || !ok {
-		t.Errorf("Add(present) = %t, %v; want true, nil", ok, err)
+	if !c.Add(items, present, evalDate) {
+		t.Error("Add(present) = false, want true")
 	}
 }
 
-func TestAddRejectsAnUnknownRequiredFieldName(t *testing.T) {
-	tun := testTunables()
-	tun.Required = []string{"nosuchfield"}
-	c := NewCandidates()
-	items := []ItemFields{{Title: "one", Track: 1, Length: 100}}
-	info := &AlbumInfo{Album: "a", AlbumID: "id-1", DataSource: "MusicBrainz",
-		Tracks: []TrackInfo{{Title: "one", Index: 1, Length: 100}}}
-	_, err := c.Add(tun, items, info, evalDate)
-	if !errors.Is(err, errInvalidTunable) {
-		t.Errorf("Add with required = [nosuchfield] returned %v, want an error wrapping errInvalidTunable; beets raises AttributeError here and crashes the import (match.py:357)", err)
-	}
-}
-
-// TestAddReportsABadPatternAsValidateDoes proves a Tunables value that
-// skipped Validate fails Add with the error Validate would have given,
-// rather than scoring with the pattern dropped.
-func TestAddReportsABadPatternAsValidateDoes(t *testing.T) {
+// TestNewCandidatesReportsABadPatternAsValidateDoes proves a bad
+// preferred pattern is refused where the accumulator is built, with the
+// error Validate gives, rather than scored with the pattern dropped.
+func TestNewCandidatesReportsABadPatternAsValidateDoes(t *testing.T) {
 	tests := []struct {
 		name string
 		mut  func(*Tunables)
@@ -113,19 +110,16 @@ func TestAddReportsABadPatternAsValidateDoes(t *testing.T) {
 		{"preferred media", func(t *Tunables) { t.Preferred.Media = []string{"("} }},
 		{"preferred countries", func(t *Tunables) { t.Preferred.Countries = []string{"("} }},
 	}
-	items := []ItemFields{{Title: "one", Track: 1, Length: 100}}
-	info := &AlbumInfo{Album: "a", AlbumID: "id-1", DataSource: "MusicBrainz", Media: "CD", Country: "US",
-		Tracks: []TrackInfo{{Title: "one", Index: 1, Length: 100}}}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tun := testTunables()
 			tt.mut(&tun)
-			ok, err := NewCandidates().Add(tun, items, info, evalDate)
-			if ok || !errors.Is(err, errInvalidTunable) {
-				t.Fatalf("Add = %t, %v; want false and an error wrapping errInvalidTunable", ok, err)
+			c, err := NewCandidates(tun)
+			if c != nil || !errors.Is(err, errInvalidTunable) {
+				t.Fatalf("NewCandidates = %v, %v; want nil and an error wrapping errInvalidTunable", c, err)
 			}
 			if want := tun.Validate().Error(); err.Error() != want {
-				t.Errorf("Add error = %q, want Validate's %q", err, want)
+				t.Errorf("NewCandidates error = %q, want Validate's %q", err, want)
 			}
 		})
 	}
@@ -141,12 +135,8 @@ func TestAddAppliesIgnoredAgainstTheNonzeroView(t *testing.T) {
 	tun := testTunables()
 	tun.Ignored = []string{"media"}
 	items, info := ignoredFixture(t) // testdata/candidate/ignored-zero-media.json
-	c := NewCandidates()
-	ok, err := c.Add(tun, items, info, evalDate)
-	if err != nil {
-		t.Fatalf("Add: %v", err)
-	}
-	if !ok {
+	c := mustCandidates(t, tun)
+	if !c.Add(items, info, evalDate) {
 		t.Fatal("candidate dropped on a media penalty of exactly 0.0; ignored reads the nonzero view")
 	}
 	if !slices.Contains(c.All()[0].Dist.AddedKeys(), "media") {
@@ -249,8 +239,8 @@ func ignoredFixture(t *testing.T) ([]ItemFields, *AlbumInfo) {
 // can distinguish their order.
 func candidatesWithEqualDistances(t *testing.T, ids ...string) *Candidates {
 	t.Helper()
-	c := NewCandidates()
 	tun := testTunables()
+	c := mustCandidates(t, tun)
 	for _, id := range ids {
 		dist := NewDistance(tun)
 		dist.Add("album", 0.5)
@@ -269,8 +259,8 @@ func candidatesWithEqualDistances(t *testing.T, ids ...string) *Candidates {
 // preserving each group's insertion order.
 func candidatesWithAlternatingDistances(t *testing.T, ids ...string) *Candidates {
 	t.Helper()
-	c := NewCandidates()
 	tun := testTunables()
+	c := mustCandidates(t, tun)
 	for i, id := range ids {
 		dist := NewDistance(tun)
 		if i%2 == 0 {

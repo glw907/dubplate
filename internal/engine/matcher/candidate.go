@@ -2,7 +2,6 @@ package matcher
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"time"
 )
@@ -23,6 +22,8 @@ type Candidate struct {
 // add into the same set, so the duplicate rule and the insertion order
 // [Candidates.Sorted] falls back on span both.
 type Candidates struct {
+	tun   Tunables
+	pref  preferredPatterns
 	order []identity
 	byID  map[identity]Candidate
 }
@@ -34,9 +35,14 @@ type identity struct {
 	AlbumID string
 }
 
-// NewCandidates returns an empty accumulator.
-func NewCandidates() *Candidates {
-	return &Candidates{byID: make(map[identity]Candidate)}
+// NewCandidates returns an empty accumulator that scores under tun, or
+// [Tunables.Validate]'s error when tun does not pass it.
+func NewCandidates(tun Tunables) (*Candidates, error) {
+	pref, err := tun.compile()
+	if err != nil {
+		return nil, err
+	}
+	return &Candidates{tun: tun, pref: pref, byID: make(map[identity]Candidate)}, nil
 }
 
 // requiredFields resolves match.required's accepted names to a check
@@ -68,9 +74,8 @@ var requiredFields = map[string]func(*AlbumInfo) bool{
 }
 
 // Add scores info against items and admits it, reporting whether it was
-// admitted. A drop is not an error: beets logs at debug and returns
-// (match.py:345-375). It returns an error only for a malformed Tunables
-// value Validate would also have caught.
+// admitted under the accumulator's tunables. A drop is not an error:
+// beets logs at debug and returns (match.py:345-375).
 //
 // The five gates run in beets' fixed order (match.py:345-375), and
 // gate 3 (required) runs before the solve so a rejected candidate never
@@ -82,41 +87,34 @@ var requiredFields = map[string]func(*AlbumInfo) bool{
 // only through an empty album id, because gate 2 drops a duplicate with
 // a non-empty one (match.py:350). order is appended to only when the
 // identity is new, to keep it in step with byID.
-func (c *Candidates) Add(tun Tunables, items []ItemFields, info *AlbumInfo, evalDate time.Time) (bool, error) {
+func (c *Candidates) Add(items []ItemFields, info *AlbumInfo, evalDate time.Time) bool {
 	if len(info.Tracks) == 0 { // gate 1: zero-track drop (match.py:345-347)
-		return false, nil
+		return false
 	}
 
 	id := identity{Source: info.DataSource, AlbumID: info.AlbumID}
 	if info.AlbumID != "" { // gate 2: duplicate drop (match.py:350-352)
 		if _, seen := c.byID[id]; seen {
-			return false, nil
+			return false
 		}
 	}
 
-	for _, name := range tun.Required { // gate 3: match.required (match.py:355-359)
-		isZero, ok := requiredFields[name]
-		if !ok {
-			return false, fmt.Errorf("required: %q: %w", name, errInvalidTunable)
-		}
-		if isZero(info) {
-			return false, nil
+	for _, name := range c.tun.Required { // gate 3: match.required (match.py:355-359)
+		if requiredFields[name](info) {
+			return false
 		}
 	}
 
-	assignment := assignItems(tun, items, info.Tracks)
+	assignment := assignItems(c.tun, items, info.Tracks)
 	pairs := albumPairsFor(assignment, items, info)
-	dist, err := distanceForAlbum(items, info, pairs, tun, evalDate) // gate 4: score
-	if err != nil {
-		return false, err
-	}
+	dist := distanceForAlbum(items, info, pairs, c.tun, c.pref, evalDate) // gate 4: score
 
 	// gate 5: match.ignored reads the nonzero view of [Distance]
 	// (match.py:370, distance.py:191-206, 250-251).
 	nonzero := dist.nonzeroKeys()
-	for _, name := range tun.Ignored {
+	for _, name := range c.tun.Ignored {
 		if slices.Contains(nonzero, name) {
-			return false, nil
+			return false
 		}
 	}
 
@@ -124,7 +122,7 @@ func (c *Candidates) Add(tun Tunables, items []ItemFields, info *AlbumInfo, eval
 		c.order = append(c.order, id)
 	}
 	c.byID[id] = Candidate{Info: info, Dist: dist, Assignment: assignment}
-	return true, nil
+	return true
 }
 
 // All returns the admitted candidates in insertion order.
