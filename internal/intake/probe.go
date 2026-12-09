@@ -143,9 +143,9 @@ func candidateOf(c matcher.Candidate) *matchCandidate {
 
 // probeFile is one kept audio file of a matching album.
 type probeFile struct {
-	name       string
-	samples    int64
-	sampleRate int64
+	name string
+	// length is the stream's length in seconds, from the gate's row.
+	length float64
 }
 
 // probeItems reads matching submission sub's kept audio files, in
@@ -157,7 +157,7 @@ func (in *Intake) probeItems(ctx context.Context, sub id.ID) ([]matcher.ItemFiel
 		var f probeFile
 		var file id.ID
 		var container gate.Container
-		if err := rows.Scan(&file, &container, &f.samples, &f.sampleRate); err != nil {
+		if err := rows.Scan(&file, &container, &f.length); err != nil {
 			return f, err
 		}
 		f.name = uploadName(file)
@@ -165,7 +165,7 @@ func (in *Intake) probeItems(ctx context.Context, sub id.ID) ([]matcher.ItemFiel
 			f.name = path.Join(extractDir(sub), file.String())
 		}
 		return f, nil
-	}, `SELECT f.id, s.container, f.samples, f.sample_rate FROM submission_files f
+	}, `SELECT f.id, s.container, coalesce(CAST(f.samples AS REAL) / f.sample_rate, 0) FROM submission_files f
 		JOIN submissions s ON s.id = f.submission_id
 		WHERE s.id = ? AND s.state = ? AND f.role = ? AND f.verdict IS NULL ORDER BY f.rel_path`,
 		sub, stateMatching, roleAudio)
@@ -187,19 +187,15 @@ func (in *Intake) probeItems(ctx context.Context, sub id.ID) ([]matcher.ItemFiel
 		if err != nil {
 			return nil, fmt.Errorf("read tags: %w", err)
 		}
-		items[i] = itemFields(c.Tags(), f.samples, f.sampleRate)
+		items[i] = itemFields(c.Tags(), f.length)
 	}
 	return items, nil
 }
 
-// itemFields projects one file's tags and stream facts into the
-// matcher's fields. An absent tag is the field's zero value, and a file
-// carries no data source.
-func itemFields(ts tagio.TagSet, samples, sampleRate int64) matcher.ItemFields {
-	var length float64
-	if sampleRate > 0 {
-		length = float64(samples) / float64(sampleRate)
-	}
+// itemFields projects one file's tags and its length in seconds into
+// the matcher's fields. An absent tag is the field's zero value, and a
+// file carries no data source.
+func itemFields(ts tagio.TagSet, length float64) matcher.ItemFields {
 	return matcher.ItemFields{
 		Artist:        deref(ts.Artist),
 		Album:         deref(ts.Album),
