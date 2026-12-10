@@ -2369,7 +2369,10 @@ async function linkRows(browser: Browser, endpoints: Endpoints): Promise<void> {
  * here element for element (the fieldset, the legend, the frame, and one
  * label per answer around a visually hidden radio, its icon, its text,
  * and its check); `uploader-ready` asserts the real component. Every
- * class is a literal in this file so Tailwind's scan emits it.
+ * class is a literal in this file so Tailwind's scan emits it, which is
+ * also how the specimen's primary toggle and warning-ink status line
+ * (`controls.html`'s "Switches and marks" and "Messages") reach the
+ * bundle before a page uses them.
  */
 const SPEC = {
   choiceGroup: 'rendered-cs-choice-group',
@@ -2425,7 +2428,9 @@ function specimenMarkup(): string {
     `<input id="${SPEC.field}" type="text" class="input" aria-label="${SPEC.field}">`,
     `<input id="${SPEC.placeholderField}" type="text" class="input" placeholder="A store name" aria-label="${SPEC.placeholderField}">`,
     ...SPEC_ALERTS.map((a) => `<div id="${SPEC.alert(a.tone)}" role="status" class="${a.className}"><p>A ${a.tone} message</p></div>`),
-    `<div class="flex flex-wrap gap-2">${buttons.join('')}</div>`
+    `<div class="flex flex-wrap gap-2">${buttons.join('')}</div>`,
+    `<input type="checkbox" class="toggle toggle-primary" checked aria-label="rendered-cs-toggle">`,
+    `<p class="text-ink-warning">A status line in the warning ink</p>`
   ].join('');
 }
 
