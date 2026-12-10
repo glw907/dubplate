@@ -443,21 +443,17 @@
    * (the button's printed shadow, the flat buttons' none, the inputs'
    * inset) so the halo replaces it while focused.
    */
-  :where(.alert :focus-visible) {
+  :where(.alert :focus-visible:not(:is(.input, .select, .textarea) *)) {
     box-shadow: 0 0 0 6px var(--color-base-100);
   }
 
   /*
    * A field in an alert draws its ring on the field itself, which for
-   * a `<label class="input">` is the label around the focused input:
-   * the halo goes there, and the bare input inside keeps none.
+   * a `<label class="input">` is the label around the focused input,
+   * so the halo goes on the field and never on the input inside it.
    */
   :where(.alert :is(.input, .select, .textarea, .file-input):focus-within) {
     box-shadow: 0 0 0 6px var(--color-base-100);
-  }
-
-  :where(.alert :is(.input, .select, .textarea) :focus-visible) {
-    box-shadow: none;
   }
 
   /*

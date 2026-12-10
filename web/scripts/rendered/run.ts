@@ -1325,12 +1325,12 @@ function fixtureMarkup(): string {
 }
 
 /**
- * Appends the closed set to the booted page's `main`, under a wrapper
- * with room above it so a focus ring's outer edge never samples
- * outside the viewport. Nothing here ships; the elements exist only
+ * Appends the closed set (or `markup`) to the booted page's `main`,
+ * under a wrapper with room above it so a focus ring's outer edge never
+ * samples outside the viewport. Nothing here ships; the elements exist only
  * for this run.
  */
-async function injectFixtureControls(page: Page): Promise<void> {
+async function injectFixtureControls(page: Page, markup = fixtureMarkup()): Promise<void> {
   await page.evaluate((markup: string) => {
     const main = document.querySelector('main');
     if (main === null) throw new Error('no <main> to inject the fixture set into');
@@ -1345,7 +1345,7 @@ async function injectFixtureControls(page: Page): Promise<void> {
     wrap.style.alignItems = 'flex-start';
     wrap.innerHTML = markup;
     main.append(wrap);
-  }, fixtureMarkup());
+  }, markup);
 }
 
 /**
@@ -1381,16 +1381,17 @@ const FIXTURE_VIEWPORT = { width: 1280, height: 4000 };
 
 /**
  * Opens `served` under `state` in a new context, injects the closed
- * set, and reports whether the fixture stands: the document carries
- * the expected stamp and the set fits the viewport unscrolled. Every
- * component row checks it before measuring.
+ * set (or `markup`, such as the control specimen), and reports whether
+ * the fixture stands: the document carries the expected stamp and the
+ * set fits the viewport unscrolled. Every component row checks it
+ * before measuring.
  */
 async function openThemedFixture(
   browser: Browser,
   endpoints: Endpoints,
   state: ThemeState,
   served: ServedPage = PAGES[0],
-  options: { reducedMotion?: 'reduce' } = {}
+  { markup, ...options }: { reducedMotion?: 'reduce'; markup?: string } = {}
 ): Promise<{ context: BrowserContext; visit: Visit; stamped: boolean; problem: string }> {
   const host = new URL(endpoints.base).hostname;
   const context = await browser.newContext({ colorScheme: state.scheme, viewport: FIXTURE_VIEWPORT, ...options });
@@ -1398,7 +1399,7 @@ async function openThemedFixture(
     await context.addCookies([{ name: THEME_COOKIE, value: state.cookie, domain: host, path: '/', secure: true }]);
   }
   const visit = await openBooted(context, endpoints.base, served);
-  await injectFixtureControls(visit.page);
+  await injectFixtureControls(visit.page, markup);
   const { stamp, height } = await visit.page.evaluate(() => ({
     stamp: document.documentElement.dataset.theme ?? '(none)',
     height: document.documentElement.scrollHeight
@@ -2428,39 +2429,6 @@ function specimenMarkup(): string {
   ].join('');
 }
 
-/**
- * Opens the login page under `state` and appends the control specimen
- * to its `main`, at the fixture viewport so a rect and a screenshot
- * clip share one coordinate space.
- */
-async function openSpecimen(
-  browser: Browser,
-  endpoints: Endpoints,
-  state: ThemeState
-): Promise<{ context: BrowserContext; visit: Visit; stamped: boolean; problem: string }> {
-  const host = new URL(endpoints.base).hostname;
-  const context = await browser.newContext({ colorScheme: state.scheme, viewport: FIXTURE_VIEWPORT });
-  if (state.cookie !== null) {
-    await context.addCookies([{ name: THEME_COOKIE, value: state.cookie, domain: host, path: '/', secure: true }]);
-  }
-  const visit = await openBooted(context, endpoints.base, PAGES[0]);
-  await visit.page.evaluate((markup: string) => {
-    const main = document.querySelector('main');
-    if (main === null) throw new Error('no <main> to inject the control specimen into');
-    const wrap = document.createElement('div');
-    wrap.style.marginTop = '40px';
-    wrap.style.display = 'flex';
-    wrap.style.flexDirection = 'column';
-    wrap.style.gap = '24px';
-    wrap.style.alignItems = 'flex-start';
-    wrap.innerHTML = markup;
-    main.append(wrap);
-  }, specimenMarkup());
-  const stamp = await visit.page.evaluate(() => document.documentElement.dataset.theme ?? '(none)');
-  const stamped = stamp === state.stamp;
-  return { context, visit, stamped, problem: stamped ? '' : `the document is stamped ${stamp}, want ${state.stamp}` };
-}
-
 /** Whether two painted colors agree within `tolerance` on every channel. */
 function nearRGBA(a: RGBA, b: RGBA, tolerance = 2): boolean {
   return a.every((byte, i) => Math.abs(byte - b[i]) <= tolerance);
@@ -2486,54 +2454,212 @@ async function groundOf(page: Page, elementId: string): Promise<RGBA> {
 const CHOSEN_TINT = { label: '#f1d9c2', 'label-night': '#2b1d19' } as const;
 
 /**
- * `component/choice-group/chosen`: in both palettes, the chosen answer
- * (the fixture's first, checked in the markup) paints the 10 percent
- * primary tint and shows its check, its icon and check both set in
+ * The field fill's contrast against the page, per palette (VI's surface
+ * ladder: 1.11:1 by day, 1.23:1 at night), and the placeholder's on the
+ * fill, computed outside the browser on 2026-12-10 from VI's palette
+ * tables: base-100 mixed 45 and 91 percent into white in OKLab, and
+ * base-content at 66 percent alpha composited over that fill. The
+ * placeholder value is VI's ruled recipe ("5.4:1 on the field"), so a
+ * row holds it within 0.1 as well as at the 4.5:1 floor: Chromium
+ * resolves the mix 0.06 to 0.07 under the outside computation, and
+ * the old 62 percent sits 0.6 under it.
+ */
+const FIELD_FILL_RATIO = { label: 1.11, 'label-night': 1.23 } as const;
+const PLACEHOLDER_RATIO = { label: 5.37, 'label-night': 5.83 } as const;
+
+/** One palette's verdict for a specimen row: whether it stood up its fixture state, and whether the property held. */
+interface Verdict {
+  fixture: boolean;
+  property: boolean;
+  detail: string;
+}
+
+/**
+ * `component/choice-group/chosen`, one palette: the chosen answer (the
+ * fixture's first, checked in the markup) paints the 10 percent primary
+ * tint and shows its check, its icon and check both set in
  * `--ink-primary`, while a resting answer paints the frame's base-100,
  * keeps its icon in base-content, and hides its check. The fixture
  * state is the first radio reading `:checked`.
  */
-async function choiceGroupChosenRow(browser: Browser, endpoints: Endpoints): Promise<void> {
-  const id = 'component/choice-group/chosen';
-  const details: string[] = [];
-  let fixture = true;
-  let property = true;
-  for (const state of COOKIE_STATES) {
-    const { context, visit, stamped, problem } = await openSpecimen(browser, endpoints, state);
-    try {
-      const checked = await visit.page.locator(`#${SPEC.radio(0)}`).isChecked();
-      if (!stamped || !checked) {
-        fixture = false;
-        details.push(`${state.palette}: ${problem || 'the first answer is not checked'}`);
-        continue;
+async function chosenVerdict(p: Page, palette: 'label' | 'label-night'): Promise<Verdict> {
+  if (!(await p.locator(`#${SPEC.radio(0)}`).isChecked())) {
+    return { fixture: false, property: false, detail: `${palette}: the first answer is not checked` };
+  }
+  const inked = async (sel: string) => paintedColor(p, await p.locator(sel).evaluate((el) => getComputedStyle(el).color));
+  const tint = await groundOf(p, SPEC.choice(0));
+  const resting = await groundOf(p, SPEC.choice(1));
+  const icon = await inked(`#${SPEC.choice(0)} > svg`);
+  const check = await inked(`#${SPEC.check(0)}`);
+  const restingIcon = await inked(`#${SPEC.choice(1)} > svg`);
+  const checkShown = await p.locator(`#${SPEC.check(0)}`).isVisible();
+  const restingCheck = await p.locator(`#${SPEC.check(1)}`).isVisible();
+  const property =
+    nearRGBA(tint, hexRGBA(CHOSEN_TINT[palette])) &&
+    sameRGBA(icon, hexRGBA(INK_PRIMARY[palette])) &&
+    sameRGBA(check, hexRGBA(INK_PRIMARY[palette])) &&
+    sameRGBA(restingIcon, hexRGBA(BASE_CONTENT[palette])) &&
+    nearRGBA(resting, hexRGBA(BASE_100[palette])) &&
+    checkShown &&
+    !restingCheck;
+  return {
+    fixture: true,
+    property,
+    detail: `${palette}: tint [${tint.join(',')}] want ${CHOSEN_TINT[palette]}; icon [${icon.join(',')}] and check [${check.join(',')}] want ${INK_PRIMARY[palette]}; resting icon [${restingIcon.join(',')}] want ${BASE_CONTENT[palette]}; resting [${resting.join(',')}] want ${BASE_100[palette]}; check shown ${checkShown}, resting check shown ${restingCheck}`
+  };
+}
+
+/**
+ * `component/field-fill/<light|dark>`: an empty `.input`'s background
+ * paints the field fill, whose contrast with the page's base-100 is
+ * VI's ratio within 0.02, so the field sits a step lighter than the
+ * page.
+ */
+async function fieldFillVerdict(p: Page, palette: 'label' | 'label-night'): Promise<Verdict> {
+  const fill = await paintedProperty(p, SPEC.field, 'background-color');
+  const ratio = contrastRatio(fill, hexRGBA(BASE_100[palette]));
+  const want = FIELD_FILL_RATIO[palette];
+  return {
+    fixture: true,
+    property: fill[3] === 255 && Math.abs(ratio - want) <= 0.02,
+    detail: `fill [${fill.join(',')}] at ${ratio.toFixed(3)}:1 on ${BASE_100[palette]} (want ${want}:1 within 0.02, opaque)`
+  };
+}
+
+/**
+ * `component/placeholder-contrast/<light|dark>`: an `.input`'s
+ * placeholder, painted over the field's own fill, clears 4.5:1 and sits
+ * at VI's ruled ratio. The fixture state is the placeholder showing
+ * (the field is empty).
+ */
+async function placeholderVerdict(p: Page, palette: 'label' | 'label-night'): Promise<Verdict> {
+  const field = p.locator(`#${SPEC.placeholderField}`);
+  if (!(await field.evaluate((el) => el.matches(':placeholder-shown')))) {
+    return { fixture: false, property: false, detail: 'the placeholder is not shown' };
+  }
+  const { fill, text } = await field.evaluate((el) => ({
+    fill: getComputedStyle(el).backgroundColor,
+    text: getComputedStyle(el, '::placeholder').color
+  }));
+  const ground = await paintedColor(p, fill);
+  const composited = over(await paintedColor(p, text), ground);
+  const ratio = contrastRatio(composited, ground);
+  const want = PLACEHOLDER_RATIO[palette];
+  return {
+    fixture: true,
+    property: ratio >= TEXT_FLOOR && Math.abs(ratio - want) <= 0.1,
+    detail: `placeholder ${text} over fill ${fill}: [${composited.join(',')}] on [${ground.join(',')}] at ${ratio.toFixed(2)}:1 (want ${TEXT_FLOOR}:1 or better and ${want}:1 within 0.1)`
+  };
+}
+
+/**
+ * `component/alert-tint`, one palette: every tinted alert
+ * (`Alert.svelte`'s `alert-soft`, plain and per status) is a panel, not
+ * a fill: its background sits within 1.2:1 of base-100, its border
+ * paints the tone's ink (the base keyline for the plain one), and its
+ * text paints base-content at 4.5:1 or better on the panel.
+ */
+async function alertTintVerdict(p: Page, palette: 'label' | 'label-night'): Promise<Verdict> {
+  const problems: string[] = [];
+  const measured: string[] = [];
+  for (const a of SPEC_ALERTS) {
+    const elId = SPEC.alert(a.tone);
+    const bg = await paintedProperty(p, elId, 'background-color');
+    const border = await paintedProperty(p, elId, 'border-top-color');
+    const text = await paintedProperty(p, elId, 'color');
+    const wantBorder = a.status === null ? SURFACE_EXPECTED.keylineBase[palette] : statusInk(palette, a.status);
+    const panel = contrastRatio(bg, hexRGBA(BASE_100[palette]));
+    const legible = contrastRatio(text, bg);
+    measured.push(`${palette} ${a.tone}: panel ${panel.toFixed(2)}:1, text ${legible.toFixed(2)}:1`);
+    if (bg[3] !== 255 || panel > 1.2) problems.push(`${palette} ${a.tone}: background [${bg.join(',')}] at ${panel.toFixed(2)}:1 to base-100 (want a tint within 1.2:1)`);
+    if (!sameRGBA(border, hexRGBA(wantBorder))) problems.push(`${palette} ${a.tone}: border [${border.join(',')}] (want ${wantBorder})`);
+    if (!sameRGBA(text, hexRGBA(BASE_CONTENT[palette])) || legible < TEXT_FLOOR) {
+      problems.push(`${palette} ${a.tone}: text [${text.join(',')}] at ${legible.toFixed(2)}:1 (want ${BASE_CONTENT[palette]}, ${TEXT_FLOOR}:1 or better)`);
+    }
+  }
+  return { fixture: true, property: problems.length === 0, detail: (problems.length === 0 ? measured : problems).join('; ') };
+}
+
+/**
+ * `component/btn-dash-contrast`, one palette: every dash, outline, and
+ * ghost button, plain and per status, paints its resting text in the
+ * status's ink (base-content for a status with none) at 4.5:1 or better
+ * on base-100. A hovered status outline button fills, and its border
+ * then takes the fill keyline, never the ink. It hovers, so it runs
+ * last on its page.
+ */
+async function btnDashVerdict(p: Page, palette: 'label' | 'label-night'): Promise<Verdict> {
+  const problems: string[] = [];
+  const ground = hexRGBA(BASE_100[palette]);
+  let count = 0;
+  for (const b of UNFILLED_BUTTONS) {
+    for (const s of [null, ...STATUSES]) {
+      const elId = SPEC.button(b.kind, s);
+      const text = await paintedProperty(p, elId, 'color');
+      const want = statusInk(palette, s);
+      const ratio = contrastRatio(text, ground);
+      count++;
+      if (!sameRGBA(text, hexRGBA(want)) || ratio < TEXT_FLOOR) {
+        problems.push(`${palette} ${elId}: text [${text.join(',')}] at ${ratio.toFixed(2)}:1 (want ${want}, ${TEXT_FLOOR}:1 or better)`);
       }
-      const p = visit.page;
-      const tint = await groundOf(p, SPEC.choice(0));
-      const inked = async (sel: string) =>
-        paintedColor(p, await p.locator(sel).evaluate((el) => getComputedStyle(el).color));
-      const icon = await inked(`#${SPEC.choice(0)} > svg`);
-      const check = await inked(`#${SPEC.check(0)}`);
-      const restingIcon = await inked(`#${SPEC.choice(1)} > svg`);
-      const resting = await groundOf(p, SPEC.choice(1));
-      const checkShown = await p.locator(`#${SPEC.check(0)}`).isVisible();
-      const restingCheck = await p.locator(`#${SPEC.check(1)}`).isVisible();
-      const ok =
-        nearRGBA(tint, hexRGBA(CHOSEN_TINT[state.palette])) &&
-        sameRGBA(icon, hexRGBA(INK_PRIMARY[state.palette])) &&
-        sameRGBA(check, hexRGBA(INK_PRIMARY[state.palette])) &&
-        sameRGBA(restingIcon, hexRGBA(BASE_CONTENT[state.palette])) &&
-        nearRGBA(resting, hexRGBA(BASE_100[state.palette])) &&
-        checkShown &&
-        !restingCheck;
-      property = property && ok;
-      details.push(
-        `${state.palette}: tint [${tint.join(',')}] want ${CHOSEN_TINT[state.palette]}; icon [${icon.join(',')}] and check [${check.join(',')}] want ${INK_PRIMARY[state.palette]}; resting icon [${restingIcon.join(',')}] want ${BASE_CONTENT[state.palette]}; resting [${resting.join(',')}] want ${BASE_100[state.palette]}; check shown ${checkShown}, resting check shown ${restingCheck}`
-      );
+    }
+  }
+  const hoverId = SPEC.button('outline', 'primary');
+  await p.locator(`#${hoverId}`).hover();
+  // DaisyUI transitions a button's border over 0.2s; read it settled.
+  await p.waitForTimeout(300);
+  if (!(await p.locator(`#${hoverId}`).evaluate((el) => el.matches(':hover')))) {
+    return { fixture: false, property: false, detail: `${palette} ${hoverId} never reached :hover` };
+  }
+  const hoverBorder = await paintedProperty(p, hoverId, 'border-top-color');
+  const wantFill = SURFACE_EXPECTED.keylineFill[palette];
+  if (!sameRGBA(hoverBorder, hexRGBA(wantFill))) {
+    problems.push(`${palette} ${hoverId} hovered border [${hoverBorder.join(',')}] (want ${wantFill})`);
+  }
+  return {
+    fixture: true,
+    property: problems.length === 0,
+    detail: problems.length === 0 ? `${palette}: ${count} resting button texts at their inks; hovered outline border at the fill keyline` : problems.join('; ')
+  };
+}
+
+/** Folds one row's per-palette verdicts into the single report a palette-free row ID makes. */
+function joinVerdicts(verdicts: Verdict[]): Verdict {
+  const fixture = verdicts.every((v) => v.fixture);
+  return { fixture, property: fixture && verdicts.every((v) => v.property), detail: verdicts.map((v) => v.detail).join('; ') };
+}
+
+/**
+ * The control system's read-only rows, on one specimen page per palette:
+ * `component/field-fill/<scheme>` and `component/placeholder-contrast/<scheme>`
+ * report per palette, and `component/choice-group/chosen`,
+ * `component/alert-tint`, and `component/btn-dash-contrast` each fold
+ * both palettes into one row. Every row's fixture state needs the
+ * document stamped with its palette first.
+ */
+async function controlSpecimenRows(browser: Browser, endpoints: Endpoints): Promise<void> {
+  const folded: Record<'chosen' | 'alert' | 'btn', Verdict[]> = { chosen: [], alert: [], btn: [] };
+  for (const state of COOKIE_STATES) {
+    const palette = state.palette;
+    const { context, visit, stamped, problem } = await openThemedFixture(browser, endpoints, state, PAGES[0], {
+      markup: specimenMarkup()
+    });
+    try {
+      const unstamped: Verdict = { fixture: false, property: false, detail: `${palette}: ${problem}` };
+      const run = (check: (p: Page, palette: 'label' | 'label-night') => Promise<Verdict>) =>
+        stamped ? check(visit.page, palette) : Promise.resolve(unstamped);
+      await report({ id: `component/field-fill/${state.scheme}`, ...(await run(fieldFillVerdict)) });
+      await report({ id: `component/placeholder-contrast/${state.scheme}`, ...(await run(placeholderVerdict)) });
+      folded.chosen.push(await run(chosenVerdict));
+      folded.alert.push(await run(alertTintVerdict));
+      folded.btn.push(await run(btnDashVerdict));
     } finally {
       await context.close();
     }
   }
-  await report({ id, fixture, property: fixture && property, detail: details.join('; ') });
+  await report({ id: 'component/choice-group/chosen', ...joinVerdicts(folded.chosen) });
+  await report({ id: 'component/alert-tint', ...joinVerdicts(folded.alert) });
+  await report({ id: 'component/btn-dash-contrast', ...joinVerdicts(folded.btn) });
 }
 
 /**
@@ -2543,7 +2669,9 @@ async function choiceGroupChosenRow(browser: Browser, endpoints: Endpoints): Pro
  */
 async function choiceGroupKeysRow(browser: Browser, endpoints: Endpoints): Promise<void> {
   const id = 'component/choice-group/keys';
-  const { context, visit, stamped, problem } = await openSpecimen(browser, endpoints, COOKIE_STATES[0]);
+  const { context, visit, stamped, problem } = await openThemedFixture(browser, endpoints, COOKIE_STATES[0], PAGES[0], {
+    markup: specimenMarkup()
+  });
   try {
     const p = visit.page;
     await p.locator(`#${SPEC.choice(0)}`).click();
@@ -2580,202 +2708,6 @@ async function choiceGroupKeysRow(browser: Browser, endpoints: Endpoints): Promi
   } finally {
     await context.close();
   }
-}
-
-/**
- * The field fill's contrast against the page, per palette (VI's surface
- * ladder: 1.11:1 by day, 1.23:1 at night), and the placeholder's on the
- * fill, computed outside the browser on 2026-12-10 from VI's palette
- * tables: base-100 mixed 45 and 91 percent into white in OKLab, and
- * base-content at 66 percent alpha composited over that fill. The
- * placeholder value is VI's ruled recipe ("5.4:1 on the field"), so a
- * row holds it within 0.1 as well as at the 4.5:1 floor: Chromium's
- * canvas composites 0.06 to 0.07 under the outside computation, and
- * the old 62 percent sits 0.6 under it.
- */
-const FIELD_FILL_RATIO = { label: 1.11, 'label-night': 1.23 } as const;
-const PLACEHOLDER_RATIO = { label: 5.37, 'label-night': 5.83 } as const;
-
-/**
- * `component/field-fill/<light|dark>`: an empty `.input`'s background
- * paints the field fill, whose contrast with the page's base-100 is
- * VI's ratio within 0.02, so the field sits a step lighter than the
- * page. The fixture state is the stamped palette.
- */
-async function fieldFillRows(browser: Browser, endpoints: Endpoints): Promise<void> {
-  for (const state of COOKIE_STATES) {
-    const id = `component/field-fill/${state.scheme}`;
-    const { context, visit, stamped, problem } = await openSpecimen(browser, endpoints, state);
-    try {
-      if (!stamped) {
-        await report({ id, fixture: false, property: false, detail: problem });
-        continue;
-      }
-      const fill = await paintedProperty(visit.page, SPEC.field, 'background-color');
-      const ratio = contrastRatio(fill, hexRGBA(BASE_100[state.palette]));
-      const want = FIELD_FILL_RATIO[state.palette];
-      await report({
-        id,
-        fixture: true,
-        property: fill[3] === 255 && Math.abs(ratio - want) <= 0.02,
-        detail: `fill [${fill.join(',')}] at ${ratio.toFixed(3)}:1 on ${BASE_100[state.palette]} (want ${want}:1 within 0.02, opaque)`
-      });
-    } finally {
-      await context.close();
-    }
-  }
-}
-
-/**
- * `component/placeholder-contrast/<light|dark>`: an `.input`'s
- * placeholder, composited over the field's own painted fill the way the
- * browser paints it, clears 4.5:1 and sits at VI's ruled ratio. The
- * fixture state is the placeholder showing (the field is empty).
- */
-async function placeholderContrastRows(browser: Browser, endpoints: Endpoints): Promise<void> {
-  for (const state of COOKIE_STATES) {
-    const id = `component/placeholder-contrast/${state.scheme}`;
-    const { context, visit, stamped, problem } = await openSpecimen(browser, endpoints, state);
-    try {
-      const shown = await visit.page.locator(`#${SPEC.placeholderField}`).evaluate((el) => el.matches(':placeholder-shown'));
-      if (!stamped || !shown) {
-        await report({ id, fixture: false, property: false, detail: `${problem}; placeholder shown ${shown}` });
-        continue;
-      }
-      const { fill, text } = await visit.page.evaluate((elId: string) => {
-        const el = document.getElementById(elId);
-        if (el === null) throw new Error(`no element #${elId}`);
-        return { fill: getComputedStyle(el).backgroundColor, text: getComputedStyle(el, '::placeholder').color };
-      }, SPEC.placeholderField);
-      const composited = await visit.page.evaluate(
-        ({ ground, ink }): RGBA => {
-          const canvas = document.createElement('canvas');
-          canvas.width = 1;
-          canvas.height = 1;
-          const ctx = canvas.getContext('2d', { colorSpace: 'srgb' });
-          if (ctx === null) throw new Error('the canvas has no 2d context');
-          ctx.fillStyle = ground;
-          ctx.fillRect(0, 0, 1, 1);
-          ctx.fillStyle = ink;
-          ctx.fillRect(0, 0, 1, 1);
-          const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1, { colorSpace: 'srgb' }).data;
-          return [r, g, b, a];
-        },
-        { ground: fill, ink: text }
-      );
-      const ground = await paintedColor(visit.page, fill);
-      const ratio = contrastRatio(composited, ground);
-      const want = PLACEHOLDER_RATIO[state.palette];
-      await report({
-        id,
-        fixture: true,
-        property: ratio >= TEXT_FLOOR && Math.abs(ratio - want) <= 0.1,
-        detail: `placeholder ${text} over fill ${fill}: [${composited.join(',')}] on [${ground.join(',')}] at ${ratio.toFixed(2)}:1 (want ${TEXT_FLOOR}:1 or better and ${want}:1 within 0.1)`
-      });
-    } finally {
-      await context.close();
-    }
-  }
-}
-
-/**
- * `component/alert-tint`: in both palettes, every tinted alert
- * (`Alert.svelte`'s `alert-soft`, plain and per status) is a panel,
- * not a fill: its background sits within 1.2:1 of base-100, its border
- * paints the tone's ink (the base keyline for the plain one), and its
- * text paints base-content at 4.5:1 or better on the panel.
- */
-async function alertTintRow(browser: Browser, endpoints: Endpoints): Promise<void> {
-  const id = 'component/alert-tint';
-  const problems: string[] = [];
-  const measured: string[] = [];
-  let fixture = true;
-  for (const state of COOKIE_STATES) {
-    const { context, visit, stamped, problem } = await openSpecimen(browser, endpoints, state);
-    try {
-      if (!stamped) {
-        fixture = false;
-        problems.push(problem);
-        continue;
-      }
-      for (const a of SPEC_ALERTS) {
-        const elId = SPEC.alert(a.tone);
-        const bg = await paintedProperty(visit.page, elId, 'background-color');
-        const border = await paintedProperty(visit.page, elId, 'border-top-color');
-        const text = await paintedProperty(visit.page, elId, 'color');
-        const wantBorder = a.status === null ? SURFACE_EXPECTED.keylineBase[state.palette] : statusInk(state.palette, a.status);
-        const panel = contrastRatio(bg, hexRGBA(BASE_100[state.palette]));
-        const legible = contrastRatio(text, bg);
-        measured.push(`${state.palette} ${a.tone}: panel ${panel.toFixed(2)}:1, text ${legible.toFixed(2)}:1`);
-        if (bg[3] !== 255 || panel > 1.2) problems.push(`${state.palette} ${a.tone}: background [${bg.join(',')}] at ${panel.toFixed(2)}:1 to base-100 (want a tint within 1.2:1)`);
-        if (!sameRGBA(border, hexRGBA(wantBorder))) problems.push(`${state.palette} ${a.tone}: border [${border.join(',')}] (want ${wantBorder})`);
-        if (!sameRGBA(text, hexRGBA(BASE_CONTENT[state.palette])) || legible < TEXT_FLOOR) {
-          problems.push(`${state.palette} ${a.tone}: text [${text.join(',')}] at ${legible.toFixed(2)}:1 (want ${BASE_CONTENT[state.palette]}, ${TEXT_FLOOR}:1 or better)`);
-        }
-      }
-    } finally {
-      await context.close();
-    }
-  }
-  await report({ id, fixture, property: fixture && problems.length === 0, detail: problems.length === 0 ? measured.join('; ') : problems.join('; ') });
-}
-
-/**
- * `component/btn-dash-contrast`: in both palettes, every dash, outline,
- * and ghost button, plain and per status, paints its resting text in
- * the status's ink (base-content for a status with none) at 4.5:1 or
- * better on base-100. A hovered status outline button fills, and its
- * border then takes the fill keyline, never the ink.
- */
-async function btnDashContrastRow(browser: Browser, endpoints: Endpoints): Promise<void> {
-  const id = 'component/btn-dash-contrast';
-  const problems: string[] = [];
-  let count = 0;
-  let fixture = true;
-  for (const state of COOKIE_STATES) {
-    const { context, visit, stamped, problem } = await openSpecimen(browser, endpoints, state);
-    try {
-      if (!stamped) {
-        fixture = false;
-        problems.push(problem);
-        continue;
-      }
-      const ground = hexRGBA(BASE_100[state.palette]);
-      for (const b of UNFILLED_BUTTONS) {
-        for (const s of [null, ...STATUSES]) {
-          const elId = SPEC.button(b.kind, s);
-          const text = await paintedProperty(visit.page, elId, 'color');
-          const want = statusInk(state.palette, s);
-          const ratio = contrastRatio(text, ground);
-          count++;
-          if (!sameRGBA(text, hexRGBA(want)) || ratio < TEXT_FLOOR) {
-            problems.push(`${state.palette} ${elId}: text [${text.join(',')}] at ${ratio.toFixed(2)}:1 (want ${want}, ${TEXT_FLOOR}:1 or better)`);
-          }
-        }
-      }
-      const hoverId = SPEC.button('outline', 'primary');
-      await visit.page.locator(`#${hoverId}`).hover();
-      // DaisyUI transitions a button's border over 0.2s; read it settled.
-      await visit.page.waitForTimeout(300);
-      const hovered = await visit.page.locator(`#${hoverId}`).evaluate((el) => el.matches(':hover'));
-      const hoverBorder = await paintedProperty(visit.page, hoverId, 'border-top-color');
-      const wantFill = SURFACE_EXPECTED.keylineFill[state.palette];
-      if (!hovered) {
-        fixture = false;
-        problems.push(`${state.palette} ${hoverId} never reached :hover`);
-      } else if (!sameRGBA(hoverBorder, hexRGBA(wantFill))) {
-        problems.push(`${state.palette} ${hoverId} hovered border [${hoverBorder.join(',')}] (want ${wantFill})`);
-      }
-    } finally {
-      await context.close();
-    }
-  }
-  await report({
-    id,
-    fixture,
-    property: fixture && problems.length === 0,
-    detail: problems.length === 0 ? `${count} resting button texts at their inks, 4.5:1 or better; hovered outline borders take the fill keyline` : problems.join('; ')
-  });
 }
 
 /**
@@ -6976,12 +6908,8 @@ async function main(): Promise<void> {
     await badgeRows(browser, endpoints);
     await inputStateRows(browser, endpoints);
     await linkRows(browser, endpoints);
-    await choiceGroupChosenRow(browser, endpoints);
+    await controlSpecimenRows(browser, endpoints);
     await choiceGroupKeysRow(browser, endpoints);
-    await fieldFillRows(browser, endpoints);
-    await placeholderContrastRows(browser, endpoints);
-    await alertTintRow(browser, endpoints);
-    await btnDashContrastRow(browser, endpoints);
     await utilityWinsRow(browser, endpoints);
     await fontRows(browser, endpoints);
     await pageTitleRow(browser, endpoints);

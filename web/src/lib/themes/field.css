@@ -2,33 +2,37 @@
  * The field fill: the one surface token a recessed control (a text
  * input, a select, a textarea, the file input) paints under its rule
  * and inset shadow (visual identity spec, "Refinement", the surface
- * ladder and control tiers). Each palette declares it once, as
- * base-100 mixed toward white: 45 percent base-100 by day and 91
- * percent at night, which measure 1.11:1 and 1.23:1 against the page.
- * The 2px rule, not the fill, marks the control.
+ * ladder and control tiers). It is base-100 mixed toward white: 45
+ * percent base-100 by day and 91 percent at night, which measure
+ * 1.11:1 and 1.23:1 against the page. The 2px rule, not the fill,
+ * marks the control.
  *
  * It lives in its own file, beside the surface tokens rather than in
  * `surface.css`, because G2 holds that file and `system.css` to exact
- * sets of names. `dubplate-system` takes both values through
- * `light-dark()`, which reads the `color-scheme` that `system.css`
- * already switches, since the bundle keeps one `prefers-color-scheme`
- * block (`theme-bundle.ts`). Literal colors live here because G1
- * exempts `lib/themes/` alone.
+ * sets of names. The two steps are stated once, and each palette picks
+ * its own. `dubplate-system` picks through `light-dark()`, which reads
+ * the `color-scheme` that `system.css` already switches, since the
+ * bundle keeps one `prefers-color-scheme` block (`theme-bundle.ts`).
+ * Literal colors live here because G1 exempts `lib/themes/` alone.
  */
 
 @layer base {
+  [data-theme="dubplate-label"],
+  [data-theme="dubplate-label-night"],
+  [data-theme="dubplate-system"] {
+    --field-fill-day: color-mix(in oklab, var(--color-base-100) 45%, white);
+    --field-fill-night: color-mix(in oklab, var(--color-base-100) 91%, white);
+  }
+
   [data-theme="dubplate-label"] {
-    --field-fill: color-mix(in oklab, var(--color-base-100) 45%, white);
+    --field-fill: var(--field-fill-day);
   }
 
   [data-theme="dubplate-label-night"] {
-    --field-fill: color-mix(in oklab, var(--color-base-100) 91%, white);
+    --field-fill: var(--field-fill-night);
   }
 
   [data-theme="dubplate-system"] {
-    --field-fill: light-dark(
-      color-mix(in oklab, var(--color-base-100) 45%, white),
-      color-mix(in oklab, var(--color-base-100) 91%, white)
-    );
+    --field-fill: light-dark(var(--field-fill-day), var(--field-fill-night));
   }
 }
