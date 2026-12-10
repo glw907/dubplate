@@ -2,7 +2,6 @@ package pictures
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -91,9 +90,9 @@ func (s *Store) fillOnce(ctx context.Context, staging string, log *slog.Logger) 
 		if a.ReleaseID != "" && releases[a.ReleaseID] {
 			continue
 		}
-		n, found, err := coverFromFiles(ctx, a, log)
+		n, err := coverFromFiles(ctx, a, log)
 		if err == nil {
-			err = s.writeCover(ctx, a, n, found)
+			err = s.writeCover(ctx, a, n)
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -140,10 +139,9 @@ func (s *Store) coverKeys(ctx context.Context) (map[string]bool, map[id.ID]bool,
 // coverFromFiles finds a's cover among its own files: an extra named
 // cover, folder, or front, in that order, then the first audio file's
 // front-cover picture. A candidate that is no usable image is skipped.
-// It reports found false when no candidate is usable, and an error only
-// for a failure that ends this round, such as ctx ending or a read that
-// fails.
-func coverFromFiles(ctx context.Context, a intake.AcceptedAlbum, log *slog.Logger) (normalized, bool, error) {
+// It returns nil when no candidate is usable, and an error only for a
+// failure that ends this round, such as ctx ending or a read that fails.
+func coverFromFiles(ctx context.Context, a intake.AcceptedAlbum, log *slog.Logger) (*normalized, error) {
 	for _, want := range coverNames {
 		for _, extra := range a.Extras {
 			base := path.Base(extra.Name)
@@ -152,50 +150,50 @@ func coverFromFiles(ctx context.Context, a intake.AcceptedAlbum, log *slog.Logge
 			}
 			data, err := readCapped(extra.Path)
 			if err != nil {
-				return normalized{}, false, err
+				return nil, err
 			}
-			if n, ok, err := tryNormalize(ctx, data, a.Submission, extra.Name, log); ok || err != nil {
-				return n, ok, err
+			if n, err := tryNormalize(ctx, data, a.Submission, extra.Name, log); n != nil || err != nil {
+				return n, err
 			}
 		}
 	}
 	if a.Audio == "" {
-		return normalized{}, false, nil
+		return nil, nil
 	}
 	c, err := tagio.ParseBounded(a.Audio, tagio.Bounds{TagBytes: maxTagBytes, PictureBytes: maxBytes})
 	if errors.Is(err, fs.ErrNotExist) {
-		return normalized{}, false, nil
+		return nil, nil
 	}
 	if err != nil {
 		log.Info("cover fill passed over an audio file", "submission", a.Submission.String(), "error", err)
-		return normalized{}, false, nil
+		return nil, nil
 	}
 	for _, p := range c.Pictures {
 		if p.Type != frontCover {
 			continue
 		}
-		if n, ok, err := tryNormalize(ctx, p.Data, a.Submission, "embedded front cover", log); ok || err != nil {
-			return n, ok, err
+		if n, err := tryNormalize(ctx, p.Data, a.Submission, "embedded front cover", log); n != nil || err != nil {
+			return n, err
 		}
 	}
-	return normalized{}, false, nil
+	return nil, nil
 }
 
 // tryNormalize normalizes one candidate. A refusal of the image is
-// logged and reported as not found; only ctx's error is returned.
-func tryNormalize(ctx context.Context, data []byte, sub id.ID, what string, log *slog.Logger) (normalized, bool, error) {
+// logged and answers nil; only ctx's error is returned.
+func tryNormalize(ctx context.Context, data []byte, sub id.ID, what string, log *slog.Logger) (*normalized, error) {
 	if data == nil {
-		return normalized{}, false, nil
+		return nil, nil
 	}
 	n, err := normalize(ctx, data)
 	switch {
 	case err == nil:
-		return n, true, nil
+		return &n, nil
 	case ctx.Err() != nil:
-		return normalized{}, false, err
+		return nil, err
 	}
 	log.Info("cover fill passed over a file", "submission", sub.String(), "file", what, "error", err)
-	return normalized{}, false, nil
+	return nil, nil
 }
 
 // readCapped reads at most one byte past maxBytes of the file at path,
@@ -218,13 +216,11 @@ func readCapped(path string) ([]byte, error) {
 }
 
 // writeCover writes a's cover row: found with n's picture, stored
-// first so no row names a missing file, or none. A row another writer
-// already holds for a's key is left alone.
-func (s *Store) writeCover(ctx context.Context, a intake.AcceptedAlbum, n normalized, found bool) error {
-	var sum [sha256.Size]byte
-	if found {
-		var err error
-		if sum, err = s.writeFile(n); err != nil {
+// first so no row names a missing file, or none when n is nil. A row
+// another writer already holds for a's key is left alone.
+func (s *Store) writeCover(ctx context.Context, a intake.AcceptedAlbum, n *normalized) error {
+	if n != nil {
+		if err := s.writeFile(*n); err != nil {
 			return err
 		}
 	}
@@ -238,8 +234,8 @@ func (s *Store) writeCover(ctx context.Context, a intake.AcceptedAlbum, n normal
 	defer cancel()
 	return s.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
 		state, source, picture := stateNone, any(nil), any(nil)
-		if found {
-			pid, err := s.insertPicture(ctx, tx, sum, n)
+		if n != nil {
+			pid, err := s.insertPicture(ctx, tx, *n)
 			if err != nil {
 				return err
 			}

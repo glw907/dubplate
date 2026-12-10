@@ -1,7 +1,9 @@
 package pictures
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"os"
@@ -23,12 +25,15 @@ func (s *Store) Handler(prefix string) http.Handler {
 		}
 		rest, ok := strings.CutPrefix(r.URL.Path, base)
 		name, jpg := strings.CutSuffix(rest, ".jpg")
-		if !ok || !jpg || !isHash(name) {
+		hash, err := hex.DecodeString(name)
+		// Only the lowercase spelling names a picture, so each has one
+		// URL and one ETag.
+		if !ok || !jpg || err != nil || len(hash) != sha256.Size || name != strings.ToLower(name) {
 			http.NotFound(w, r)
 			return
 		}
 		var one int
-		err := s.h.QueryRow(r.Context(), `SELECT 1 FROM pictures WHERE hash = unhex(?)`, name).Scan(&one)
+		err = s.h.QueryRow(r.Context(), `SELECT 1 FROM pictures WHERE hash = ?`, hash).Scan(&one)
 		if errors.Is(err, sql.ErrNoRows) {
 			http.NotFound(w, r)
 			return
@@ -37,7 +42,7 @@ func (s *Store) Handler(prefix string) http.Handler {
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 			return
 		}
-		f, err := os.Open(s.path(name))
+		f, err := os.Open(s.path(hex.EncodeToString(hash)))
 		if err != nil {
 			http.NotFound(w, r)
 			return
@@ -51,17 +56,4 @@ func (s *Store) Handler(prefix string) http.Handler {
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		http.ServeContent(w, r, "", time.Time{}, f)
 	})
-}
-
-// isHash reports whether s is a SHA-256 in lowercase hex.
-func isHash(s string) bool {
-	if len(s) != 64 {
-		return false
-	}
-	for _, c := range s {
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }

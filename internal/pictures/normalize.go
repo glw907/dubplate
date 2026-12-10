@@ -3,6 +3,7 @@ package pictures
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"image"
@@ -47,9 +48,10 @@ var codecs = map[string]codec{
 }
 
 // normalized is a stored picture's bytes, a JPEG this package encoded,
-// and its size in pixels.
+// their SHA-256, and the picture's size in pixels.
 type normalized struct {
 	jpeg          []byte
+	hash          [sha256.Size]byte
 	width, height int
 }
 
@@ -107,7 +109,7 @@ func normalize(ctx context.Context, data []byte) (normalized, error) {
 	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: quality}); err != nil {
 		return normalized{}, fmt.Errorf("encode picture: %w", err)
 	}
-	return normalized{jpeg: buf.Bytes(), width: w, height: h}, nil
+	return normalized{jpeg: buf.Bytes(), hash: sha256.Sum256(buf.Bytes()), width: w, height: h}, nil
 }
 
 // scaledSize is w x h with its longer side brought down to storedSide,
