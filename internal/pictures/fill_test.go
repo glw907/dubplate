@@ -352,6 +352,30 @@ func TestFillWaitsForTheDecodeGate(t *testing.T) {
 	}
 }
 
+// TestFillTriesOneFileAName proves the fill decodes at most the first
+// extra of each cover name, so an album of many cover files can't hold
+// the decode slot. Fixture: the first cover.jpg is no image and a
+// second one is, so trying both would take the second.
+func TestFillTriesOneFileAName(t *testing.T) {
+	f := newFillFixture(t)
+	sub := id.ID{0x01}
+	f.album(t, sub, f.a, "accepted", "", 10,
+		file{rel: "a/cover.jpg", role: "extra", data: []byte("not a picture")},
+		file{rel: "b/cover.jpg", role: "extra", data: solid(t, 800, 800, red)},
+		file{rel: "folder.jpg", role: "extra", data: solid(t, 800, 800, yellow)},
+	)
+	if err := f.s.fillOnce(t.Context(), f.staging, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatalf("fillOnce() error = %v", err)
+	}
+	rows := f.covers(t)
+	if len(rows) != 1 || rows[0].state != "found" {
+		t.Fatalf("covers = %+v, want one found row", rows)
+	}
+	if got := f.storedColor(t, rows[0].hash); !near(got, yellow) {
+		t.Errorf("stored picture's color = %v, want the folder's %v", got, yellow)
+	}
+}
+
 // TestFillSkipsAnAlbumItCannotRead proves an album whose staged cover
 // can't be read gets no row in this round and holds up no album
 // accepted after it. Fixture: the first album's cover.jpg is staged as

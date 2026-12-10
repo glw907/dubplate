@@ -136,9 +136,10 @@ func (s *Store) coverKeys(ctx context.Context) (map[string]bool, map[id.ID]bool,
 	return releases, unlisted, nil
 }
 
-// coverFromFiles finds a's cover among its own files: an extra named
-// cover, folder, or front, in that order, then the first audio file's
-// front-cover picture. A candidate that is no usable image is skipped.
+// coverFromFiles finds a's cover among its own files: the first extra
+// named cover, then folder, then front, then the first audio file's
+// first front-cover picture. At most four candidates are decoded, and
+// one that is no usable image is skipped.
 // It returns nil when no candidate is usable, and an error only for a
 // failure that ends this round, such as ctx ending or a read that fails.
 func coverFromFiles(ctx context.Context, a intake.AcceptedAlbum, log *slog.Logger) (*normalized, error) {
@@ -155,6 +156,9 @@ func coverFromFiles(ctx context.Context, a intake.AcceptedAlbum, log *slog.Logge
 			if n, err := tryNormalize(ctx, data, a.Submission, extra.Name, log); n != nil || err != nil {
 				return n, err
 			}
+			// Only the first file of each name is tried, so an album
+			// of many cover files holds the decode slot a bounded time.
+			break
 		}
 	}
 	if a.Audio == "" {
@@ -169,11 +173,8 @@ func coverFromFiles(ctx context.Context, a intake.AcceptedAlbum, log *slog.Logge
 		return nil, nil
 	}
 	for _, p := range c.Pictures {
-		if p.Type != frontCover {
-			continue
-		}
-		if n, err := tryNormalize(ctx, p.Data, a.Submission, "embedded front cover", log); n != nil || err != nil {
-			return n, err
+		if p.Type == frontCover {
+			return tryNormalize(ctx, p.Data, a.Submission, "embedded front cover", log)
 		}
 	}
 	return nil, nil

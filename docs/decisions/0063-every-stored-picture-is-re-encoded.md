@@ -12,8 +12,8 @@ The standard library decodes JPEG and PNG but neither decodes WebP nor scales we
 
 ## Decision
 
-Every picture is checked against byte and pixel limits from its header, decoded, scaled, and
-stored as a JPEG the server's own encoder wrote, so the serving route has one content type and no
+Every picture is checked against byte and pixel limits and a 256 MB decode-memory estimate from its
+header, decoded, scaled, and stored as a JPEG the server's own encoder wrote, so the serving route has one content type and no
 stored byte came from outside. `golang.org/x/image` decodes WebP and scales with
 `draw.CatmullRom`. `disintegration/imaging` and `nfnt/resize` are unmaintained, and an outside
 program is declined by record 0060.
