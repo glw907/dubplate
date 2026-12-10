@@ -12,10 +12,11 @@ and 60 decision records in `docs/decisions/` (41 accepted) hold the binding rule
 `deadcode -test`, a 200-line limit on `CLAUDE.md`, and a status check on each record. Only `commitVerdict` and
 `walkZIP` keep a gocognit exclusion.
 
-`intake`'s server half is on master (PRs #46 to #49, 2026-12-09): the gate fixes, the hardening, the paced MusicBrainz
-probe, and the probe's states with `route_unlisted`. A passing album leaves `matching` for `accepted`, `pushed_back`,
-or `match_unavailable`. The run order is in BACKLOG, "Milestones". The 2026-11-30 sweep (PR #43) placed every
-open item, and `check-backlog` prints ok.
+`intake`'s server half is on master (PRs #46 to #49, 2026-12-09). Its web half and artist photos and album covers
+(#187) are one approved spec, `docs/specs/2026-12-09-intake-web-and-pictures.md` (Geoff, 2026-12-10): 24 tasks in six
+merge stops, with the design in `docs/research/2026-12-09-uploader-mockup/` (`COMPOSITION.md` and `controls.html`
+rule every surface) and its rulings in `docs/research/2026-12-09-uploader-brainstorm.md`. The 2026-11-30 sweep
+(PR #43) placed every open item, and the spec's sweep edits are applied.
 
 The retired `musicbox` server is gone: Hetzner lists only `orpheus` and `ward` (2026-12-07). dubplate 0.8 runs on
 orpheus, the household's shared server, whose host contract household-it's `roles/dubplate-host/` lays down
@@ -23,11 +24,15 @@ orpheus, the household's shared server, whose host contract household-it's `role
 comes from this workstation."), and the pavilion Navidrome, a stopgap, retires once dubplate launches.
 
 ## Next action
-1. `intake`'s web half (the uploader page, the copy, #57, #58, #83, #85, and #84's client halves and `RequireMember`)
-   joins artist photos (#187) in one spec. A fresh brainstorm launched with `claude-as brainstorm` starts from
-   `docs/research/2026-12-09-uploader-brainstorm.md` and its mockup, and opens on who may add an artist's photo.
-2. #219 (bound the busy retry) and #159's `Tunables` split are open; neither blocks the web half.
-3. #135 lands in the daytime, after a count of the Go comments the Vale grammar would flag.
+1. Run the chain for `docs/specs/2026-12-09-intake-web-and-pictures.md`. Geoff starts a session with `claude-as chain`
+   in this checkout on master, and it runs the launch checks and the usage read, then arms
+   `/loop 15m Run one chain tick for docs/specs/2026-12-09-intake-web-and-pictures.md, by building-from-specs "Chains", with a usage ceiling of 95 percent.`
+   Overnight, `spec-amendments` merges by itself and `control-system`, `intake-names`, `picture-settings`, and
+   `picture-store` end as ready pull requests; Geoff merges them in the spec's `Stops:` order.
+2. The spec's "Steps for Geoff's session" go through `claude-infra`: the Survey line in `.claude/rules/web.md`, and
+   `internal/pictures/**` in `dubplate-build`'s risk map and Ask-only list. Neither blocks tonight's five tasks.
+3. #219 (bound the busy retry) and #159's `Tunables` split are open; #135 lands in the daytime, after a count of the
+   Go comments the Vale grammar would flag.
 
 ## Open decisions
 - The repo is public on GitHub and stays so (Geoff, 2026-11-10). Open under it: BACKLOG #96's question of whether

@@ -92,30 +92,34 @@ Waits on: nothing; Geoff ruled #92 on 2026-12-08.
   `@sveltejs/kit` 3.4.0 declares the optional peer `typescript: ^6.0.0`. Unblock: a `svelte-check` and a
   `@sveltejs/kit` release whose peer ranges admit 7 #improvement #infra #milestone:intake (2026-11-16)
   *(swept 2026-11-30)*
+  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`, task(s) `dependency-sweep` (2026-12-10).
   Placement: milestone intake.
 - [ ] **#132** Recompile `tools/venv/requirements.txt` for its other newer pins (confuse 2.3.1, jellyfish 1.3.0, lap
   0.5.14, numpy 2.5.5, platformdirs 4.14.5, pyrate-limiter 4.5.1). jellyfish is a minor that beets uses for matching,
   so the bump re-runs `make derive` and checks the oracle goldens. The certifi pin is #175. #improvement #infra
   (2026-11-16) *(swept 2026-11-30)*
+  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`, task(s) `dependency-sweep` (2026-12-10).
   Placement: milestone intake.
 - [ ] **#8** tus-js-client 5.0 watch item: `web/package.json` pins 4.3.1. Record the 5.0 upgrade verdict at the intake
   round's uploader pass, under the dependency-upgrade sweep. #upload #milestone:intake *(swept 2026-11-30)*
+  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`, task(s) `dependency-sweep` (2026-12-10).
   Placement: milestone intake.
 - [ ] **#57** Web carries for `intake-3`, from the `auth` string-deck pass (the intake spec's 7c section points here):
-  Ruling 5's four items; W12.4's remaining rules; W4.10's 44px promotion; both palettes' placeholder opacity; the
-  outline, dash, and status-ghost text fix (DaisyUI's `--btn-rest-fg` and `--btn-color`), with a text-contrast row
-  covering `.btn-dash`; the three latent items from the theme and component-layer pass (the ink border over the
-  outline hover fill, a wrapped `<label class="input">` in a status alert, and root-absolute's second `srcset` pattern
-  (`web/scripts/gates/root-absolute.ts:35`), which flags a base64 data URI (`,/9j/`) as root-absolute: skip `data:`
-  candidates, which absorbs #36); the styled 404 with the admin gate's refusal through the same handler, under a
-  `web-auth-security-reviewer` read, and the error page's onward link (a11y S9); a Continue link on the signed-in
-  interstitial and the header wordmark's target (N1); the masked "Sign in as a***@" line (security L4); and the phone
-  gutter `clamp()` with the interstitials' identity lockup. The favicon lists and the scheme-change toggle merge into
-  the architecture read's findings at the `webapp` icons table and the theme toggle (`SiteHeader.svelte:34`, `:67-69`). Carried from the alignment
-  pass, 2026-10-11 #web #milestone:intake *(swept 2026-11-30)*
+  Ruling 5's large sleeve and face (`library`); W4.10's 44px tier and the other nine W12.4 rules; the masked "Sign in
+  as a***@" line (security L4) and the interstitial identity lockup (`launch`). The favicon lists and the
+  scheme-change toggle merge into the architecture read's findings at the `webapp` icons table and the theme toggle
+  (`SiteHeader.svelte:34`, `:67-69`). Carried from the alignment pass, 2026-10-11 #web #milestone:intake
+  *(swept 2026-11-30)*
+  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`: `control-system` takes the
+  placeholders, the ghost, outline, and dash text, the outline hover, `label.input` in an alert, `root-absolute`'s
+  `data:` case, and the phone gutter; `page-shells` takes the styled 404, the Continue link, the wordmark's target,
+  and W12.4's `guarded-reachable`; `uploader-ready` takes `file-input-present` (2026-12-10).
   Placement: milestone intake.
 - [ ] **#58** The uploader takes the theme and component-layer pass's S13 and a11y S7: picked images live at stable
   paths. Carried from the alignment pass, 2026-10-11 #web #milestone:intake *(swept 2026-11-30)*
+  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`, task(s)
+  `control-system` (the input shadow, the night keyline, and the mono utilities) and `uploader-ready` (picked photos
+  at `web/src/lib/photos/`) (2026-12-10).
   Placement: milestone intake.
 - [ ] **#83** `intake-2`'s copy read owes the redrafts `intake-1` recorded and did not write. PCF
   (`passb-copy-final.md`): the retry line (`:124-126`) for owner ruling 7; the three Navidrome strings (`:105`,
@@ -127,7 +131,10 @@ Waits on: nothing; Geoff ruled #92 on 2026-12-08.
   24-bit"), which the gate now also answers for 176.4 kHz and for rates above 768 kHz, where a member told to
   re-export at a depth they already have gets no help, `could-not-check`'s "Try again" against the retry path, the
   "{n} tracks are {label}" alert template that reads badly with several labels, and the three `API_DETAILS` lines
-  `intake-1` T10 drafted in `web/src/lib/copy/deck.ts` (`store_url`, `extra`, `manifest`). Found by the `intake-1`
+  `intake-1` T10 drafted in `web/src/lib/copy/deck.ts` (`store_url`, `extra`, `manifest`). Two contract reasons
+  join the list, which Geoff sent here: "This FLAC is...", which reads oddly under a count such as "2 of 8 tracks",
+  and "Download this album as FLAC", which is wrong for a member who ripped a CD or a record. The page ships the
+  `deck`'s strings, and where the `deck` and PCF differ, the `deck` wins. Found by the `intake-1`
   pass, 2026-10-12 #milestone:intake #copy *(swept 2026-11-30)*
   Placement: milestone intake.
 - [ ] **#84** `intake-2`'s planner carries these `intake-1` left out by design: AC 11's two client halves (a dropped
@@ -138,10 +145,15 @@ Waits on: nothing; Geoff ruled #92 on 2026-12-08.
   `intake-2`); `RequireMember`, the page gate, which is not yet written and lands with the uploader page; and the
   separate tracks' entered artist and title (`entered_artist`, `entered_title` are NULL), which land with the form.
   The album's route at create has landed (`internal/intake/submission.go:173-176`). Found by the `intake-1` pass, 2026-10-12 #milestone:intake *(swept 2026-11-30)*
+  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`, task(s) `intake-names` (track names),
+  `page-shells` (`RequireMember`), and `uploader-sending` (AC 11's client halves) (2026-12-10).
   Placement: milestone intake.
 - [ ] **#85** `intake-3` carries the visual identity spec's records the intake spec moved: the catalog line's format
-  (VI:243-244), and the list view, filtering, album page, and phone layouts in "Open for rung 7" (VI:370-391), which
+  (VI:243-244), and the list view, filtering, album page, and phone grid in "Open for rung 7" (VI:370-391), which
   move to the web pass after rung 9; and the sitting rules' two items. #milestone:intake *(swept 2026-11-30)*
+  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`: the phone header, alerts, and motion are folded
+  into its tasks (2026-12-10). The catalog line, list view, filtering, album page, and phone grid stay open for the
+  `library` milestone.
   Placement: milestone intake.
 - [ ] **#159** The MusicBrainz client has no request pacing: `engine` deleted the limiter, and the public service
   wants about one request a second; `internal/engine/musicbrainz/retry.go` holds only the retry policy. `intake`'s
@@ -533,6 +545,8 @@ Items that wait for work on a named path.
   `try/finally` with no catch: a mutation then shows as an aborted run with no per-row failures, so "these capture
   rows must fail" proofs cannot name rows. Catch per row and report it. Found by `cleanup-web`'s T2 and T4 mutation
   runs (PR #15) #test #web #gate (2026-11-16) *(swept 2026-11-30)*
+  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`, task(s) `page-shells` and
+  `spec-amendments` (2026-12-10).
   Placement: on touch `web/scripts/rendered/run.ts`.
 - [ ] **#153** `TestRoutes_EveryPageHasAUniqueTitle` matches `<AdminPage title={...}>` only when `title` is the first
   prop and nothing asserts `AdminPage.svelte` itself renders a `<title>`; add that assertion. Found by `cleanup-web`'s
@@ -620,6 +634,8 @@ Items that wait for work on a named path.
 - [ ] **#73** Doc correction: the visual identity spec's "Copy" section
   (`docs/specs/2026-09-24-visual-identity-design.md:338`) still carries the old note about W's section 19. The
   `internal/serve` typo is gone (`93c2fd7d`). Found by the alignment pass, PR #2 *(swept 2026-11-30)*
+  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`, task(s) `page-shells` and
+  `spec-amendments` (2026-12-10).
   Placement: on touch `docs/specs/2026-09-24-visual-identity-design.md`.
 - [ ] **#76** After a restore, an epoch lost with the auth leaf revives a removed member. The runbook's "After a
   restore" step covers it by process until a code fix. From PR #4, 2026-10-12 #auth *(swept 2026-11-30)*
@@ -701,6 +717,7 @@ Items that wait for work on a named path.
   than the pavilion fill, which only works around Navidrome (Geoff, 2026-11-25). The pavilion fill's probes, source
   counts, and design calls are in `docs/research/2026-11-25-artist-image-sources.md`, and its design is the
   workstation spec `docs/specs/2026-11-24-artist-photos-design.md`. *(swept 2026-11-30)*
+  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`, task(s) the picture tasks (2026-12-10).
   Placement: trigger 0.8.0 launch.
 - [ ] **#93** The built-in streamer (`streamer`): the `playback` and `queue` milestones carry the slice work, and only
   the play-queue UI requirement is unique to this item. The web player needs a strong play-queue interface
@@ -842,6 +859,16 @@ Swept first. Each sweep places these items or drops them.
   Nothing reads the names yet; refuse them (and bidi overrides) before the first reader, the uploader page or an
   admin view, lands. Both reviewers of PR #49 suggested filing it. Found by `probe-states` (PR #49)
   #security #intake (2026-12-09)
+  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`, task(s) `intake-names` (2026-12-10).
+  Placement: unplaced.
+
+- [ ] **#221** Picture source TIDAL is deferred (Geoff, 2026-12-10). It is one adapter file in `internal/pictures`,
+  one name and its fields in `internal/tokens`' closed set, one name in the two source lists, and one setup page from
+  the template, by `docs/specs/2026-12-09-intake-web-and-pictures.md`. Its task starts with a recorded live probe and
+  needs the operator's developer app: get a client-credentials token from `https://auth.tidal.com/v1/oauth2/token`,
+  then read `GET /albums?filter[barcodeId]=<barcode>` and `GET /artists/<id>/relationships/profileArt`. Open: whether
+  registering an app is free. Apple Music is dropped: its terms allow artwork only with Apple Music playback.
+  Evidence: `docs/research/2026-12-09-picture-sources.md`. #feature #pictures (2026-12-10)
   Placement: unplaced.
 
 
