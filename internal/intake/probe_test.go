@@ -331,6 +331,7 @@ func TestProbeAcceptRefusesADuplicate(t *testing.T) {
 // shape, and only an accepted one carries its release's credits.
 //
 // Mutation: commitProbe writes match_candidate NULL.
+// Mutation: the probe stores credits for an album it pushes back.
 func TestProbeStoresTheCandidate(t *testing.T) {
 	tests := []struct {
 		name        string

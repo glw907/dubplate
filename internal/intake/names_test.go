@@ -550,8 +550,8 @@ func researchAlbum(t *testing.T) [][]byte {
 // match made, beside the release's names.
 //
 // Mutation: the probe stores no credits.
-// Mutation: the probe stores another release's credits.
-// Mutation: the probe looks the release up a second time for its credits.
+// Mutation: the candidate keeps no release names.
+// Mutation: AlbumForID looks the release up a second time for its credits.
 func TestProbeStoresTheCredits(t *testing.T) {
 	type artist = struct {
 		ID   string `json:"id"`
