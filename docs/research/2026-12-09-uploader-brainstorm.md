@@ -192,5 +192,11 @@ holds: `docs/research/2026-08-31-uploader-ux-practices.md`, `2026-08-31-uploader
   first message.
 - Open with the artist-photo question above, then show the artist-photo interface in the mockup before writing it
   up: Geoff reviews design by seeing it.
+- Reserve the collection picker's place. At 0.8 a member never picks a collection: matched albums go into
+  "Library", and "Unlisted music" is reached only through the unlisted route (the October design, `:671-706`). The
+  picker stays hidden while one collection is pickable (W7.19). 14b, the first operation that can make a second
+  pickable collection, brings a member's default collection and a per-upload override. Its natural place is the
+  "Ready to upload" panel, as one answer for the batch with a per-album override, like the source question. Show
+  where it goes in the mockup so 14b adds it without a redesign.
 - Launch with `claude-as brainstorm`, which consults the advisor twice: before recommending an approach, and before
   briefing the spec writer.
