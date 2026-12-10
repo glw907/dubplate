@@ -38,7 +38,7 @@ var (
 type codec struct {
 	config func(io.Reader) (image.Config, error)
 	decode func(io.Reader) (image.Image, error)
-	cost   func([]byte, image.Config) int64
+	cost   func([]byte, image.Config) (int64, error)
 }
 
 // codecs holds the accepted formats by the media type
@@ -91,7 +91,14 @@ func normalize(ctx context.Context, data []byte) (normalized, error) {
 		return normalized{}, fmt.Errorf("%w: %v", errDamaged, err)
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxSide || cfg.Height > maxSide ||
-		cfg.Width*cfg.Height > maxPixels || c.cost(data, cfg) > maxDecodeBytes {
+		cfg.Width*cfg.Height > maxPixels {
+		return normalized{}, errTooManyPixels
+	}
+	cost, err := c.cost(data, cfg)
+	if err != nil {
+		return normalized{}, fmt.Errorf("%w: %v", errDamaged, err)
+	}
+	if cost > maxDecodeBytes {
 		return normalized{}, errTooManyPixels
 	}
 

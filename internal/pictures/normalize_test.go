@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -75,6 +76,37 @@ func readTestdata(t *testing.T, name string) []byte {
 	return data
 }
 
+// junkBeforeFrame inserts one 0x00 byte before data's SOF2 marker. Go's
+// decoder skips such a byte between markers and still decodes the file
+// progressively.
+func junkBeforeFrame(t *testing.T, data []byte) []byte {
+	t.Helper()
+	i := bytes.Index(data, []byte{0xff, 0xc2})
+	if i < 0 {
+		t.Fatal("the fixture has no SOF2 marker")
+	}
+	return slices.Concat(data[:i], []byte{0x00}, data[i:])
+}
+
+// chunkBeforeIHDR inserts an ancillary chunk, with its CRC, between
+// data's PNG signature and its IHDR chunk, which Go's decoder ignores.
+func chunkBeforeIHDR(t *testing.T, data []byte) []byte {
+	t.Helper()
+	chunk := []byte{0, 0, 0, 4, 'p', 'r', 'V', 't', 1, 2, 3, 4, 0, 0, 0, 0}
+	binary.BigEndian.PutUint32(chunk[12:], crc32.ChecksumIEEE(chunk[4:12]))
+	return slices.Concat(data[:8], chunk, data[8:])
+}
+
+// manyScanMarkers puts 101 start-of-scan marker pairs in a comment
+// segment just after data's SOI, so the bytes of the file hold more than
+// the rule admits while the image itself decodes.
+func manyScanMarkers(t *testing.T, data []byte) []byte {
+	t.Helper()
+	body := bytes.Repeat([]byte{0xff, 0xda}, 101)
+	segment := []byte{0xff, 0xfe, byte((len(body) + 2) >> 8), byte(len(body) + 2)}
+	return slices.Concat(data[:2], segment, body, data[2:])
+}
+
 func TestNormalizeRefuses(t *testing.T) {
 	var gifBuf bytes.Buffer
 	if err := gif.Encode(&gifBuf, gradient(600, 600), nil); err != nil {
@@ -105,6 +137,14 @@ func TestNormalizeRefuses(t *testing.T) {
 		// channel.
 		{name: "a progressive JPEG past the decode budget", data: readTestdata(t, "progressive.jpg"), want: errTooManyPixels},
 		{name: "a 16-bit PNG past the decode budget", data: readTestdata(t, "deep.png"), want: errTooManyPixels},
+		{name: "a progressive JPEG with a junk byte before its frame", data: junkBeforeFrame(t, readTestdata(t, "progressive.jpg")), want: errTooManyPixels},
+		// The decoder allocates for a gray PNG as if it carried
+		// transparency, which a tRNS chunk can add at four times the
+		// bytes, so gray is charged as RGBA.
+		{name: "a 16-bit gray PNG past the decode budget", data: readTestdata(t, "gray16.png"), want: errTooManyPixels},
+		{name: "a CMYK JPEG past the decode budget", data: readTestdata(t, "cmyk.jpg"), want: errTooManyPixels},
+		{name: "a PNG with a chunk before IHDR", data: chunkBeforeIHDR(t, encodePNG(t, gradient(600, 600))), want: errDamaged},
+		{name: "a JPEG with more scan markers than any real file", data: manyScanMarkers(t, encodeJPEG(t, gradient(600, 600))), want: errDamaged},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
