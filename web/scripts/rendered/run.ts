@@ -73,6 +73,7 @@ import {
   unknownAddressLine
 } from '../../src/lib/copy/deck.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
+import { ICONS, type IconName } from '../../src/lib/icons.ts';
 
 const INSTALL_HINT = 'npx --prefix web playwright install chromium';
 
@@ -1223,6 +1224,7 @@ const FIXTURE = {
   alertControls: 'rendered-fx-alert-controls',
   alertButton: 'rendered-fx-alert-btn',
   alertInput: 'rendered-fx-alert-input',
+  alertWrappedInput: 'rendered-fx-alert-wrapped-input',
   proseLink: 'rendered-fx-prose-link',
   badgeUtility: 'rendered-fx-badge-utility',
   display: 'rendered-fx-display',
@@ -1312,7 +1314,7 @@ function fixtureMarkup(): string {
     `<div><input id="${f.validator}" type="text" class="input validator" aria-invalid="true" aria-label="${f.validator}"><p id="${f.validatorHint}" class="validator-hint">fixture hint</p></div>`,
     `<div id="${f.card}" class="card"><div class="card-body">fixture card</div></div>`,
     ...ALERTS.map((a) => `<div id="${a.id}" class="${a.className}">fixture alert <a class="link" href="#rendered-fx">${a.id}</a></div>`),
-    `<div id="${f.alertControls}" class="alert alert-info">${button(f.alertButton, 'btn')}<input id="${f.alertInput}" type="text" class="input" aria-label="${f.alertInput}"></div>`,
+    `<div id="${f.alertControls}" class="alert alert-info">${button(f.alertButton, 'btn')}<input id="${f.alertInput}" type="text" class="input" aria-label="${f.alertInput}"><label id="${f.alertWrappedInput}" class="input"><span>alert wrapped</span><input type="text"></label></div>`,
     `<p>Body text with <a id="${f.proseLink}" class="link text-ink-primary" href="#rendered-fx">a link</a> in it.</p>`,
     ...STATUS_LINKS.map((l) => `<a id="${l.id}" class="${l.className}" href="#rendered-fx">${l.id}</a>`),
     ...BADGES.map((b) => `<span id="${b.id}" class="${b.className}">${b.status ?? 'plain'}</span>`),
@@ -1749,6 +1751,9 @@ async function focusRows(browser: Browser, endpoints: Endpoints): Promise<void> 
         }
         if ((await visit.page.getByRole('textbox', { name: FIXTURE.alertInput, exact: true }).count()) === 0) {
           missingRoles.push(FIXTURE.alertInput);
+        }
+        if ((await visit.page.getByRole('textbox', { name: 'alert wrapped', exact: true }).count()) === 0) {
+          missingRoles.push(FIXTURE.alertWrappedInput);
         }
         if (missingRoles.length > 0) {
           await report({ id, fixture: false, property: false, detail: `missing by role: ${missingRoles.join(', ')}` });
@@ -2354,6 +2359,461 @@ async function linkRows(browser: Browser, endpoints: Endpoints): Promise<void> {
       await context.close();
     }
   }
+}
+
+/**
+ * The control specimen: the markup of the controls the visual identity
+ * spec's control system adds, injected into a booted page's `main`.
+ * No page renders `ChoiceGroup.svelte` yet, so its markup is repeated
+ * here element for element (the fieldset, the legend, the frame, and one
+ * label per answer around a visually hidden radio, its icon, its text,
+ * and its check); `uploader-ready` asserts the real component. Every
+ * class is a literal in this file so Tailwind's scan emits it.
+ */
+const SPEC = {
+  choiceGroup: 'rendered-cs-choice-group',
+  choice: (n: number) => `rendered-cs-choice-${n}`,
+  radio: (n: number) => `rendered-cs-radio-${n}`,
+  check: (n: number) => `rendered-cs-check-${n}`,
+  field: 'rendered-cs-field',
+  placeholderField: 'rendered-cs-placeholder-field',
+  alert: (tone: string) => `rendered-cs-alert-${tone}`,
+  button: (kind: string, status: Status | null) => `rendered-cs-${kind}-${status ?? 'plain'}`
+} as const;
+
+/** The specimen choice group's answers: three of the upload's source answers, the first one chosen. */
+const SPEC_CHOICES: { value: string; label: string; icon: IconName }[] = [
+  { value: 'bought', label: 'Paid download', icon: 'download-simple' },
+  { value: 'free_download', label: 'Free download', icon: 'tag' },
+  { value: 'cd', label: 'My CD', icon: 'disc' }
+];
+
+/** The tinted alerts the alert row reads, with the ink each tone's border must paint (`null`: the base keyline). */
+const SPEC_ALERTS: { tone: string; className: string; status: Status | null }[] = [
+  { tone: 'plain', className: 'alert alert-soft', status: null },
+  { tone: 'info', className: 'alert alert-soft alert-info', status: 'info' },
+  { tone: 'success', className: 'alert alert-soft alert-success', status: 'success' },
+  { tone: 'warning', className: 'alert alert-soft alert-warning', status: 'warning' },
+  { tone: 'error', className: 'alert alert-soft alert-error', status: 'error' }
+];
+
+/** The unfilled button kinds whose resting text DaisyUI paints in the raw fill. */
+const UNFILLED_BUTTONS: { kind: string; className: string }[] = [
+  { kind: 'dash', className: 'btn btn-dash' },
+  { kind: 'outline', className: 'btn btn-outline' },
+  { kind: 'ghost', className: 'btn btn-ghost' }
+];
+
+function specimenIcon(name: IconName): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="18" height="18" viewBox="0 0 256 256" fill="currentColor"><path d="${ICONS[name]}"></path></svg>`;
+}
+
+function specimenMarkup(): string {
+  const answers = SPEC_CHOICES.map(
+    (c, n) =>
+      `<label id="${SPEC.choice(n)}" class="choice"><input id="${SPEC.radio(n)}" type="radio" class="sr-only" name="rendered-cs-source" value="${c.value}"${n === 0 ? ' checked' : ''}>${specimenIcon(c.icon)}<span>${c.label}</span><span id="${SPEC.check(n)}" class="choice-check">${specimenIcon('check')}</span></label>`
+  ).join('');
+  const buttons = UNFILLED_BUTTONS.flatMap((b) =>
+    [null, ...STATUSES].map((s) => {
+      const cls = s === null ? b.className : `${b.className} btn-${s}`;
+      return `<button id="${SPEC.button(b.kind, s)}" class="${cls}">${b.kind} ${s ?? 'plain'}</button>`;
+    })
+  );
+  return [
+    `<fieldset class="fieldset"><legend class="fieldset-legend">Where did these files come from?</legend><div id="${SPEC.choiceGroup}" class="choice-group">${answers}</div></fieldset>`,
+    `<input id="${SPEC.field}" type="text" class="input" aria-label="${SPEC.field}">`,
+    `<input id="${SPEC.placeholderField}" type="text" class="input" placeholder="A store name" aria-label="${SPEC.placeholderField}">`,
+    ...SPEC_ALERTS.map((a) => `<div id="${SPEC.alert(a.tone)}" role="status" class="${a.className}"><p>A ${a.tone} message</p></div>`),
+    `<div class="flex flex-wrap gap-2">${buttons.join('')}</div>`
+  ].join('');
+}
+
+/**
+ * Opens the login page under `state` and appends the control specimen
+ * to its `main`, at the fixture viewport so a rect and a screenshot
+ * clip share one coordinate space.
+ */
+async function openSpecimen(
+  browser: Browser,
+  endpoints: Endpoints,
+  state: ThemeState
+): Promise<{ context: BrowserContext; visit: Visit; stamped: boolean; problem: string }> {
+  const host = new URL(endpoints.base).hostname;
+  const context = await browser.newContext({ colorScheme: state.scheme, viewport: FIXTURE_VIEWPORT });
+  if (state.cookie !== null) {
+    await context.addCookies([{ name: THEME_COOKIE, value: state.cookie, domain: host, path: '/', secure: true }]);
+  }
+  const visit = await openBooted(context, endpoints.base, PAGES[0]);
+  await visit.page.evaluate((markup: string) => {
+    const main = document.querySelector('main');
+    if (main === null) throw new Error('no <main> to inject the control specimen into');
+    const wrap = document.createElement('div');
+    wrap.style.marginTop = '40px';
+    wrap.style.display = 'flex';
+    wrap.style.flexDirection = 'column';
+    wrap.style.gap = '24px';
+    wrap.style.alignItems = 'flex-start';
+    wrap.innerHTML = markup;
+    main.append(wrap);
+  }, specimenMarkup());
+  const stamp = await visit.page.evaluate(() => document.documentElement.dataset.theme ?? '(none)');
+  const stamped = stamp === state.stamp;
+  return { context, visit, stamped, problem: stamped ? '' : `the document is stamped ${stamp}, want ${state.stamp}` };
+}
+
+/** Whether two painted colors agree within `tolerance` on every channel. */
+function nearRGBA(a: RGBA, b: RGBA, tolerance = 2): boolean {
+  return a.every((byte, i) => Math.abs(byte - b[i]) <= tolerance);
+}
+
+/** The pixel `dx` CSS pixels inside `elementId`'s left edge, at its vertical middle (the rule a chosen answer draws). */
+async function pixelInside(page: Page, elementId: string, dx: number): Promise<RGBA> {
+  const r = await page.locator(`#${elementId}`).boundingBox();
+  if (r === null) throw new Refusal(`#${elementId} has no box`);
+  return paintedPixelAt(page, Math.floor(r.x + dx), Math.floor(r.y + r.height / 2));
+}
+
+/**
+ * The pixel at the horizontal middle of `elementId`, 9px below its top
+ * edge: inside the answer's ground, clear of its 2px rule, of the
+ * focus ring 4 to 6px in, and of the vertically centered text and icons.
+ */
+async function groundOf(page: Page, elementId: string): Promise<RGBA> {
+  const r = await page.locator(`#${elementId}`).boundingBox();
+  if (r === null) throw new Refusal(`#${elementId} has no box`);
+  return paintedPixelAt(page, Math.floor(r.x + r.width / 2), Math.floor(r.y + 9));
+}
+
+/**
+ * The 10 percent primary tint a chosen answer paints, per palette:
+ * `--color-primary` mixed 10 percent into base-100 in OKLab, computed
+ * outside the browser from VI's palette tables (#c1352b into #f4ead3
+ * and into #1c1916) on 2026-12-10.
+ */
+const CHOSEN_TINT = { label: '#f1d9c2', 'label-night': '#2b1d19' } as const;
+
+/**
+ * `component/choice-group/chosen`: in both palettes, the chosen answer
+ * (the fixture's first, checked in the markup) paints the 10 percent
+ * primary tint, draws its 2px `--ink-primary` rule inside the frame,
+ * and shows its check, while a resting answer paints the frame's
+ * base-100 and hides its check. The fixture state is the first radio
+ * reading `:checked`.
+ */
+async function choiceGroupChosenRow(browser: Browser, endpoints: Endpoints): Promise<void> {
+  const id = 'component/choice-group/chosen';
+  const details: string[] = [];
+  let fixture = true;
+  let property = true;
+  for (const state of COOKIE_STATES) {
+    const { context, visit, stamped, problem } = await openSpecimen(browser, endpoints, state);
+    try {
+      const checked = await visit.page.locator(`#${SPEC.radio(0)}`).isChecked();
+      if (!stamped || !checked) {
+        fixture = false;
+        details.push(`${state.palette}: ${problem || 'the first answer is not checked'}`);
+        continue;
+      }
+      const p = visit.page;
+      const tint = await groundOf(p, SPEC.choice(0));
+      const rule = await pixelInside(p, SPEC.choice(0), 1);
+      const resting = await groundOf(p, SPEC.choice(1));
+      const checkShown = await p.locator(`#${SPEC.check(0)}`).isVisible();
+      const restingCheck = await p.locator(`#${SPEC.check(1)}`).isVisible();
+      const ok =
+        nearRGBA(tint, hexRGBA(CHOSEN_TINT[state.palette])) &&
+        nearRGBA(rule, hexRGBA(INK_PRIMARY[state.palette])) &&
+        nearRGBA(resting, hexRGBA(BASE_100[state.palette])) &&
+        checkShown &&
+        !restingCheck;
+      property = property && ok;
+      details.push(
+        `${state.palette}: tint [${tint.join(',')}] want ${CHOSEN_TINT[state.palette]}; rule [${rule.join(',')}] want ${INK_PRIMARY[state.palette]}; resting [${resting.join(',')}] want ${BASE_100[state.palette]}; check shown ${checkShown}, resting check shown ${restingCheck}`
+      );
+    } finally {
+      await context.close();
+    }
+  }
+  await report({ id, fixture, property: fixture && property, detail: details.join('; ') });
+}
+
+/**
+ * `component/choice-group/keys`: the group is native radios, so arrow
+ * keys move the choice and the chosen recipe follows it. The fixture
+ * state is the first answer focused by a click on its label.
+ */
+async function choiceGroupKeysRow(browser: Browser, endpoints: Endpoints): Promise<void> {
+  const id = 'component/choice-group/keys';
+  const { context, visit, stamped, problem } = await openSpecimen(browser, endpoints, COOKIE_STATES[0]);
+  try {
+    const p = visit.page;
+    await p.locator(`#${SPEC.choice(0)}`).click();
+    const focused = await p.evaluate(() => document.activeElement?.id ?? '');
+    if (!stamped || focused !== SPEC.radio(0)) {
+      await report({ id, fixture: false, property: false, detail: `${problem}; focused ${JSON.stringify(focused)} (want ${SPEC.radio(0)})` });
+      return;
+    }
+    const state = async () =>
+      p.evaluate(
+        (ids: string[]) => ({
+          active: document.activeElement?.id ?? '',
+          checked: ids.filter((i) => (document.getElementById(i) as HTMLInputElement | null)?.checked)
+        }),
+        SPEC_CHOICES.map((_, n) => SPEC.radio(n))
+      );
+    await p.keyboard.press('ArrowDown');
+    const down = await state();
+    const tintMoved = nearRGBA(await groundOf(p, SPEC.choice(1)), hexRGBA(CHOSEN_TINT.label));
+    await p.keyboard.press('ArrowUp');
+    const up = await state();
+    const ok =
+      down.active === SPEC.radio(1) &&
+      down.checked.join() === SPEC.radio(1) &&
+      tintMoved &&
+      up.active === SPEC.radio(0) &&
+      up.checked.join() === SPEC.radio(0);
+    await report({
+      id,
+      fixture: true,
+      property: ok,
+      detail: `ArrowDown: focus ${down.active}, checked ${down.checked.join()}, tint moved ${tintMoved}; ArrowUp: focus ${up.active}, checked ${up.checked.join()}`
+    });
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * The field fill's contrast against the page, per palette (VI's surface
+ * ladder: 1.11:1 by day, 1.23:1 at night), and the placeholder's on the
+ * fill, computed outside the browser on 2026-12-10 from VI's palette
+ * tables: base-100 mixed 45 and 91 percent into white in OKLab, and
+ * base-content at 66 percent alpha composited over that fill. The
+ * placeholder value is VI's ruled recipe ("5.4:1 on the field"), so a
+ * row holds it within 0.1 as well as at the 4.5:1 floor: Chromium's
+ * canvas composites 0.06 to 0.07 under the outside computation, and
+ * the old 62 percent sits 0.6 under it.
+ */
+const FIELD_FILL_RATIO = { label: 1.11, 'label-night': 1.23 } as const;
+const PLACEHOLDER_RATIO = { label: 5.37, 'label-night': 5.83 } as const;
+
+/**
+ * `component/field-fill/<light|dark>`: an empty `.input`'s background
+ * paints the field fill, whose contrast with the page's base-100 is
+ * VI's ratio within 0.02, so the field sits a step lighter than the
+ * page. The fixture state is the stamped palette.
+ */
+async function fieldFillRows(browser: Browser, endpoints: Endpoints): Promise<void> {
+  for (const state of COOKIE_STATES) {
+    const id = `component/field-fill/${state.scheme}`;
+    const { context, visit, stamped, problem } = await openSpecimen(browser, endpoints, state);
+    try {
+      if (!stamped) {
+        await report({ id, fixture: false, property: false, detail: problem });
+        continue;
+      }
+      const fill = await paintedProperty(visit.page, SPEC.field, 'background-color');
+      const ratio = contrastRatio(fill, hexRGBA(BASE_100[state.palette]));
+      const want = FIELD_FILL_RATIO[state.palette];
+      await report({
+        id,
+        fixture: true,
+        property: fill[3] === 255 && Math.abs(ratio - want) <= 0.02,
+        detail: `fill [${fill.join(',')}] at ${ratio.toFixed(3)}:1 on ${BASE_100[state.palette]} (want ${want}:1 within 0.02, opaque)`
+      });
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+/**
+ * `component/placeholder-contrast/<light|dark>`: an `.input`'s
+ * placeholder, composited over the field's own painted fill the way the
+ * browser paints it, clears 4.5:1 and sits at VI's ruled ratio. The
+ * fixture state is the placeholder showing (the field is empty).
+ */
+async function placeholderContrastRows(browser: Browser, endpoints: Endpoints): Promise<void> {
+  for (const state of COOKIE_STATES) {
+    const id = `component/placeholder-contrast/${state.scheme}`;
+    const { context, visit, stamped, problem } = await openSpecimen(browser, endpoints, state);
+    try {
+      const shown = await visit.page.locator(`#${SPEC.placeholderField}`).evaluate((el) => el.matches(':placeholder-shown'));
+      if (!stamped || !shown) {
+        await report({ id, fixture: false, property: false, detail: `${problem}; placeholder shown ${shown}` });
+        continue;
+      }
+      const { fill, text } = await visit.page.evaluate((elId: string) => {
+        const el = document.getElementById(elId);
+        if (el === null) throw new Error(`no element #${elId}`);
+        return { fill: getComputedStyle(el).backgroundColor, text: getComputedStyle(el, '::placeholder').color };
+      }, SPEC.placeholderField);
+      const composited = await visit.page.evaluate(
+        ({ ground, ink }): RGBA => {
+          const canvas = document.createElement('canvas');
+          canvas.width = 1;
+          canvas.height = 1;
+          const ctx = canvas.getContext('2d', { colorSpace: 'srgb' });
+          if (ctx === null) throw new Error('the canvas has no 2d context');
+          ctx.fillStyle = ground;
+          ctx.fillRect(0, 0, 1, 1);
+          ctx.fillStyle = ink;
+          ctx.fillRect(0, 0, 1, 1);
+          const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1, { colorSpace: 'srgb' }).data;
+          return [r, g, b, a];
+        },
+        { ground: fill, ink: text }
+      );
+      const ground = await paintedColor(visit.page, fill);
+      const ratio = contrastRatio(composited, ground);
+      const want = PLACEHOLDER_RATIO[state.palette];
+      await report({
+        id,
+        fixture: true,
+        property: ratio >= TEXT_FLOOR && Math.abs(ratio - want) <= 0.1,
+        detail: `placeholder ${text} over fill ${fill}: [${composited.join(',')}] on [${ground.join(',')}] at ${ratio.toFixed(2)}:1 (want ${TEXT_FLOOR}:1 or better and ${want}:1 within 0.1)`
+      });
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+/**
+ * `component/alert-tint`: in both palettes, every tinted alert
+ * (`Alert.svelte`'s `alert-soft`, plain and per status) is a panel,
+ * not a fill: its background sits within 1.2:1 of base-100, its border
+ * paints the tone's ink (the base keyline for the plain one), and its
+ * text paints base-content at 4.5:1 or better on the panel.
+ */
+async function alertTintRow(browser: Browser, endpoints: Endpoints): Promise<void> {
+  const id = 'component/alert-tint';
+  const problems: string[] = [];
+  const measured: string[] = [];
+  let fixture = true;
+  for (const state of COOKIE_STATES) {
+    const { context, visit, stamped, problem } = await openSpecimen(browser, endpoints, state);
+    try {
+      if (!stamped) {
+        fixture = false;
+        problems.push(problem);
+        continue;
+      }
+      for (const a of SPEC_ALERTS) {
+        const elId = SPEC.alert(a.tone);
+        const bg = await paintedProperty(visit.page, elId, 'background-color');
+        const border = await paintedProperty(visit.page, elId, 'border-top-color');
+        const text = await paintedProperty(visit.page, elId, 'color');
+        const wantBorder = a.status === null ? SURFACE_EXPECTED.keylineBase[state.palette] : statusInk(state.palette, a.status);
+        const panel = contrastRatio(bg, hexRGBA(BASE_100[state.palette]));
+        const legible = contrastRatio(text, bg);
+        measured.push(`${state.palette} ${a.tone}: panel ${panel.toFixed(2)}:1, text ${legible.toFixed(2)}:1`);
+        if (bg[3] !== 255 || panel > 1.2) problems.push(`${state.palette} ${a.tone}: background [${bg.join(',')}] at ${panel.toFixed(2)}:1 to base-100 (want a tint within 1.2:1)`);
+        if (!sameRGBA(border, hexRGBA(wantBorder))) problems.push(`${state.palette} ${a.tone}: border [${border.join(',')}] (want ${wantBorder})`);
+        if (!sameRGBA(text, hexRGBA(BASE_CONTENT[state.palette])) || legible < TEXT_FLOOR) {
+          problems.push(`${state.palette} ${a.tone}: text [${text.join(',')}] at ${legible.toFixed(2)}:1 (want ${BASE_CONTENT[state.palette]}, ${TEXT_FLOOR}:1 or better)`);
+        }
+      }
+    } finally {
+      await context.close();
+    }
+  }
+  await report({ id, fixture, property: fixture && problems.length === 0, detail: problems.length === 0 ? measured.join('; ') : problems.join('; ') });
+}
+
+/**
+ * `component/btn-dash-contrast`: in both palettes, every dash, outline,
+ * and ghost button, plain and per status, paints its resting text in
+ * the status's ink (base-content for a status with none) at 4.5:1 or
+ * better on base-100. A hovered status outline button fills, and its
+ * border then takes the fill keyline, never the ink.
+ */
+async function btnDashContrastRow(browser: Browser, endpoints: Endpoints): Promise<void> {
+  const id = 'component/btn-dash-contrast';
+  const problems: string[] = [];
+  let count = 0;
+  let fixture = true;
+  for (const state of COOKIE_STATES) {
+    const { context, visit, stamped, problem } = await openSpecimen(browser, endpoints, state);
+    try {
+      if (!stamped) {
+        fixture = false;
+        problems.push(problem);
+        continue;
+      }
+      const ground = hexRGBA(BASE_100[state.palette]);
+      for (const b of UNFILLED_BUTTONS) {
+        for (const s of [null, ...STATUSES]) {
+          const elId = SPEC.button(b.kind, s);
+          const text = await paintedProperty(visit.page, elId, 'color');
+          const want = statusInk(state.palette, s);
+          const ratio = contrastRatio(text, ground);
+          count++;
+          if (!sameRGBA(text, hexRGBA(want)) || ratio < TEXT_FLOOR) {
+            problems.push(`${state.palette} ${elId}: text [${text.join(',')}] at ${ratio.toFixed(2)}:1 (want ${want}, ${TEXT_FLOOR}:1 or better)`);
+          }
+        }
+      }
+      const hoverId = SPEC.button('outline', 'primary');
+      await visit.page.locator(`#${hoverId}`).hover();
+      // DaisyUI transitions a button's border over 0.2s; read it settled.
+      await visit.page.waitForTimeout(300);
+      const hovered = await visit.page.locator(`#${hoverId}`).evaluate((el) => el.matches(':hover'));
+      const hoverBorder = await paintedProperty(visit.page, hoverId, 'border-top-color');
+      const wantFill = SURFACE_EXPECTED.keylineFill[state.palette];
+      if (!hovered) {
+        fixture = false;
+        problems.push(`${state.palette} ${hoverId} never reached :hover`);
+      } else if (!sameRGBA(hoverBorder, hexRGBA(wantFill))) {
+        problems.push(`${state.palette} ${hoverId} hovered border [${hoverBorder.join(',')}] (want ${wantFill})`);
+      }
+    } finally {
+      await context.close();
+    }
+  }
+  await report({
+    id,
+    fixture,
+    property: fixture && problems.length === 0,
+    detail: problems.length === 0 ? `${count} resting button texts at their inks, 4.5:1 or better; hovered outline borders take the fill keyline` : problems.join('; ')
+  });
+}
+
+/**
+ * `header/wordmark-phone`: the signed-in header keeps the mark and the
+ * wordmark at phone widths (VI revision 1.4), each painted whole inside
+ * the viewport at 320 and 390px in both color schemes. Reuses the
+ * header's signed-in session cookie.
+ */
+async function headerWordmarkPhoneRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
+  const id = 'header/wordmark-phone';
+  const details: string[] = [];
+  let property = true;
+  for (const width of [320, 390]) {
+    for (const scheme of ['light', 'dark'] as const) {
+      const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme });
+      try {
+        const visit = await openMembers(context, endpoints, session);
+        const shown = await visit.page.evaluate(() => {
+          const painted = (el: Element | null) => {
+            if (el === null) return false;
+            const r = el.getBoundingClientRect();
+            const s = getComputedStyle(el);
+            return s.display !== 'none' && s.visibility === 'visible' && r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= window.innerWidth;
+          };
+          return {
+            mark: painted(document.querySelector('.site-header .navbar-start img')),
+            wordmark: painted(document.querySelector('.site-header .navbar-start .display'))
+          };
+        });
+        property = property && shown.mark && shown.wordmark;
+        details.push(`${width}px ${scheme}: mark ${shown.mark}, wordmark ${shown.wordmark}`);
+      } finally {
+        await context.close();
+      }
+    }
+  }
+  await report({ id, fixture: true, property, detail: details.join('; ') });
 }
 
 /**
@@ -6517,6 +6977,12 @@ async function main(): Promise<void> {
     await badgeRows(browser, endpoints);
     await inputStateRows(browser, endpoints);
     await linkRows(browser, endpoints);
+    await choiceGroupChosenRow(browser, endpoints);
+    await choiceGroupKeysRow(browser, endpoints);
+    await fieldFillRows(browser, endpoints);
+    await placeholderContrastRows(browser, endpoints);
+    await alertTintRow(browser, endpoints);
+    await btnDashContrastRow(browser, endpoints);
     await utilityWinsRow(browser, endpoints);
     await fontRows(browser, endpoints);
     await pageTitleRow(browser, endpoints);
@@ -6542,6 +7008,7 @@ async function main(): Promise<void> {
     await rulingFourRow(browser, endpoints, headerSession);
     await layoutContentMeasureRow(browser, endpoints, headerSession);
     await headerWordmarkClearanceRow(browser, endpoints, headerSession);
+    await headerWordmarkPhoneRow(browser, endpoints, headerSession);
     await membersListRowsRow(browser, endpoints, headerSession);
     await membersUnreachableRow(browser, endpoints, headerSession);
     await membersMalformedRosterRows(browser, endpoints, headerSession);

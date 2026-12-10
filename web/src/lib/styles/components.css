@@ -109,7 +109,8 @@
 @utility content-measure {
   :where(&) {
     --content-measure: 40rem;
-    --content-gutter: 2rem;
+    /* 16px at 320px, 32px from 640px, so a phone keeps its width for content. */
+    --content-gutter: clamp(1rem, 5vw, 2rem);
     max-width: var(--content-measure);
     margin-inline: auto;
     padding-inline: var(--content-gutter);
@@ -140,6 +141,60 @@
 
   :where(&) > :where(.page-title + section) {
     margin-top: var(--flow-space, 1.5rem);
+  }
+}
+
+/*
+ * The mono sizes and trackings (VI's "Refinement": three sizes only).
+ * `mono-label` is the badge's 11px label caps, `mono-catalog` the 12px
+ * catalog line, `mono-data` the 13px tracklist numbers and durations,
+ * and `mono-film` the film edge's 11px print at the wider tracking.
+ */
+@utility mono-label {
+  :where(&) {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+}
+
+@utility mono-catalog {
+  :where(&) {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+}
+
+@utility mono-data {
+  :where(&) {
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@utility mono-film {
+  :where(&) {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+}
+
+/*
+ * The one slide (VI's "Motion"): the record sliding home in 300 ms.
+ * The element sets the property it moves; W9.3's kill switch
+ * (`daisyui-overrides.css`) stops it under reduced motion.
+ */
+@utility slide-home {
+  :where(&) {
+    transition-property: translate, left, transform;
+    transition-duration: 300ms;
+    transition-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
   }
 }
 
@@ -253,6 +308,7 @@
       .btn-error
     ) {
     border-color: var(--keyline-fill);
+    --btn-filled-keyline: var(--keyline-fill);
   }
 
   :where(.alert) {
@@ -268,6 +324,29 @@
    */
   :where(.btn-outline, .btn-dash) {
     border-color: var(--btn-ink, var(--color-base-content));
+  }
+
+  /*
+   * DaisyUI 5.8.1 sets an unfilled button's resting text from
+   * `--btn-rest-fg`, falling back to `--btn-color`, the raw fill
+   * (`daisyui/components/button.css`): `label`'s secondary and warning
+   * fills measure 1.83:1 as text. Pointing `--btn-rest-fg` at the same
+   * ink the border reads gives outline, dash, and ghost text the
+   * measured ink at rest. A hovered or focused button fills, and its
+   * text then takes `--btn-fg`, the fill's own content color.
+   */
+  :where(.btn-outline, .btn-dash, .btn-ghost) {
+    --btn-rest-fg: var(--btn-ink, var(--color-base-content));
+  }
+
+  /*
+   * A hovered, focused, or pressed outline or dash button takes its
+   * status fill, so its edge becomes a filled object's keyline rather
+   * than the ink drawn over the fill. A plain one fills with a base
+   * color and keeps the base keyline.
+   */
+  :where(.btn-outline, .btn-dash):where(:hover, :focus-visible, :active) {
+    border-color: var(--btn-filled-keyline, var(--keyline-base));
   }
 
   :where(.btn-primary) {
@@ -324,15 +403,34 @@
   /*
    * Controls carry a 2px base-content keyline (VI's component layer);
    * DaisyUI draws the selection controls' edges at 20% to 50% of
-   * base-content, under 3:1 on every base. Inputs add a faint inset
-   * shadow over the control border.
+   * base-content, under 3:1 on every base.
    */
   :where(.input, .select, .textarea, .file-input, .checkbox, .radio, .toggle) {
     border-color: var(--keyline-base);
   }
 
-  :where(.input, .select, .textarea) {
+  /*
+   * The recessed tier, to type or open (VI's control tiers): fields,
+   * selects, and the file input take the rule above, a faint inset
+   * shadow, and the field fill, a step lighter than the page
+   * (`lib/themes/field.css`). The rule, not the fill, marks the
+   * control, so the night keyline stays the base keyline.
+   */
+  :where(.input, .select, .textarea, .file-input) {
+    background-color: var(--field-fill);
     box-shadow: inset 0 1px 2px color-mix(in oklab, var(--keyline-base) 20%, transparent);
+  }
+
+  /*
+   * Placeholder text is base-content at 66 percent, 5.4:1 on the field
+   * fill; the 62 percent of the first identity table measured 4.49:1.
+   * DaisyUI fades a wrapped input's placeholder through `opacity`, and
+   * Chromium's own default is a fixed gray, so both are reset here.
+   */
+  :where(.input, .textarea)::placeholder,
+  :where(.input, .textarea) :where(input, textarea)::placeholder {
+    color: color-mix(in oklab, var(--color-base-content) 66%, transparent);
+    opacity: 1;
   }
 
   /*
@@ -347,6 +445,47 @@
    */
   :where(.alert :focus-visible) {
     box-shadow: 0 0 0 6px var(--color-base-100);
+  }
+
+  /*
+   * A field in an alert draws its ring on the field itself, which for
+   * a `<label class="input">` is the label around the focused input:
+   * the halo goes there, and the bare input inside keeps none.
+   */
+  :where(.alert :is(.input, .select, .textarea, .file-input):focus-within) {
+    box-shadow: 0 0 0 6px var(--color-base-100);
+  }
+
+  :where(.alert :is(.input, .select, .textarea) :focus-visible) {
+    box-shadow: none;
+  }
+
+  /*
+   * A tinted alert (VI's "Refinement": solid red stays the primary
+   * action's). DaisyUI's `alert-soft` mixes the status fill 8 percent
+   * into base-100 and sets its text in the raw fill; text here takes
+   * base-content, and the border takes the tone's ink, so a status
+   * with no ink (the plain alert) borders in the base keyline.
+   */
+  :where(.alert-soft) {
+    color: var(--color-base-content);
+    --alert-border-color: var(--alert-ink, var(--keyline-base));
+  }
+
+  :where(.alert-info) {
+    --alert-ink: var(--ink-info);
+  }
+
+  :where(.alert-success) {
+    --alert-ink: var(--ink-accent);
+  }
+
+  :where(.alert-warning) {
+    --alert-ink: var(--ink-warning);
+  }
+
+  :where(.alert-error) {
+    --alert-ink: var(--ink-error);
   }
 
   /*
@@ -515,11 +654,10 @@
   }
 
   /*
-   * Refinement: body copy and selection (display type and the
-   * page-title rule are the recipe utilities above). The mono sizes and trackings beyond the badge's own
-   * (catalog line, tracklist, film edge) and the tab, list-row, and
-   * figure cursor rules are not written yet: no page renders those
-   * surfaces, so nothing could check them.
+   * Refinement: body copy and selection (display type, the
+   * page-title rule, and the mono sizes are the recipe utilities
+   * above). The tab, list-row, and figure cursor rules are not written
+   * yet: no page renders those surfaces, so nothing could check them.
    */
   :where(p, .alert) {
     text-wrap: pretty;
@@ -544,6 +682,80 @@
   ::selection {
     background-color: var(--selection-ground);
     color: var(--color-base-content);
+  }
+
+  /*
+   * The level tier, to choose (VI's "One frame" and "State recipes"),
+   * which `ChoiceGroup.svelte` renders: one choice control takes one
+   * 2px keyline frame, flat, with a hairline between its answers. Each
+   * answer is a label around a visually hidden native radio, so the
+   * browser keeps the group's arrow keys and its one tab stop. A
+   * chosen answer draws an `--ink-primary` rule inside the frame over
+   * a 10 percent primary tint and shows its check; a hovered one takes
+   * a 6 percent ink tint; a disabled one fades. The focus ring sits
+   * inside the frame, so a neighbor never covers it.
+   */
+  :where(.choice-group) {
+    display: grid;
+    border: var(--border) solid var(--keyline-base);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-100);
+    overflow: hidden;
+  }
+
+  :where(.choice) {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding-inline: 0.75rem;
+    cursor: pointer;
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.2;
+  }
+
+  :where(.choice + .choice) {
+    border-top: 1px solid color-mix(in oklab, var(--keyline-base) 30%, transparent);
+  }
+
+  :where(.choice > svg) {
+    flex: none;
+  }
+
+  :where(.choice-check) {
+    display: none;
+    margin-inline-start: auto;
+    color: var(--ink-primary);
+  }
+
+  :where(.choice:has(:checked)) {
+    background-color: color-mix(in oklab, var(--color-primary) 10%, var(--color-base-100));
+    box-shadow: inset 0 0 0 2px var(--ink-primary);
+  }
+
+  :where(.choice:has(:checked) > svg) {
+    color: var(--ink-primary);
+  }
+
+  :where(.choice:has(:checked) .choice-check) {
+    display: inline-flex;
+  }
+
+  :where(.choice:has(:focus-visible)) {
+    outline: 2px solid var(--ink-primary);
+    outline-offset: -6px;
+  }
+
+  @media (hover: hover) {
+    :where(.choice:not(:has(:checked, :disabled)):hover) {
+      background-color: color-mix(in oklab, var(--color-base-content) 6%, var(--color-base-100));
+    }
+  }
+
+  :where(.choice:has(:disabled)) {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   /*
