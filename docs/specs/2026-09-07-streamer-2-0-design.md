@@ -493,7 +493,8 @@ request. The cover-art endpoint resizes on demand with `golang.org/x/image`, enc
 JPEG otherwise, and writes each variant into the same content-keyed cache the transcoder uses under (art hash, size,
 format). Variants are immutable, served with a one-year cache lifetime and an ETag. A missing cover returns a generated
 placeholder, never a 404. `getCoverArt` accepts the dedicated coverArt id and, for legacy clients, an entity id under
-the same lookup rule. Artist images are on the 2.1 list.
+the same lookup rule. Amended 2026-12-10: artist photos arrive with the intake web and pictures spec (`internal/pictures`,
+task `artist-rows`).
 
 ### Search
 

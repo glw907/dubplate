@@ -9,7 +9,7 @@ identity work on 2026-09-25; the items under "Open for rung 7" were shown but no
 rule citation, and the header focus ring's halo. The `cleanup-web` pass (2026-11-16) rewrote the touch-target rule: a plain
 `.btn` carries the 44px target, and `.btn-sm` is not paired with `min-h-11`. Revision 1.4 (2026-12-09) takes the
 control system and the setup-page rule from the uploader mockup's composition spec ("Refinement"
-below) and settles the items that "Open for rung 7" listed as shown but not ruled. This spec authors the look that the web surface standard
+below) and settles three items that "Open for rung 7" listed. This spec authors the look that the web surface standard
 (`2026-09-12-web-surface-standard.md`, W below) leaves open in W1.1 ("Rung 7 authors the look"),
 and it lands inside the mechanisms the design-language standard
 (`2026-09-07-design-language-standard.md`, DL below) already fixes. It decides the palette, the
@@ -380,6 +380,8 @@ These remain for rung 7, whose uploader and album pages are already Geoff's sche
 review. Each follows the rules above. Geoff ruled the phone header, the tinted alerts, and the
 theme cross-fade (revision 1.4): the phone header keeps the mark and the wordmark until
 navigation arrives, the alerts are in "Refinement", and the cross-fade is in its Motion row.
+The list view below was shown but not ruled, so rung 7 presents it for a verdict rather than
+building it as settled.
 
 - A library list view beside the grid: a Grid and List switch, and a catalog-index list with
   mono column heads and a catalog-number column.
