@@ -34,7 +34,8 @@ type layer struct {
 // which wraps its handlers from cmd/dubplate-server. The operation
 // vocabulary and its HTTP projection sit below auth and settings. The
 // settings reader sits below every package that reads its settings
-// through it.
+// through it. The picture store sits below the gate and the shell that
+// mount its route, and above intake and the engine, whose facts it reads.
 var layers = []layer{
 	{
 		name:    "server",
@@ -72,7 +73,18 @@ var layers = []layer{
 	},
 	{name: "ops", pattern: "./internal/ops", forbidden: internal("auth$", "settings$")},
 	{name: "opshttp", pattern: "./internal/ops/opshttp", forbidden: internal("auth$", "settings$")},
-	{name: "intake", pattern: "./internal/intake", forbidden: internal("auth$")},
+	{name: "intake", pattern: "./internal/intake", forbidden: internal("auth$", "pictures")},
+	{
+		name:    "pictures",
+		pattern: "./internal/pictures",
+		forbidden: internal(
+			"auth$", "serve$", "webapp", "backup", "ops/opshttp",
+		),
+	},
+	{name: "engine/autotag", pattern: "./internal/engine/autotag", forbidden: internal("pictures")},
+	{name: "engine/matcher", pattern: "./internal/engine/matcher", forbidden: internal("pictures")},
+	{name: "engine/musicbrainz", pattern: "./internal/engine/musicbrainz", forbidden: internal("pictures")},
+	{name: "engine/tagio", pattern: "./internal/engine/tagio", forbidden: internal("pictures")},
 }
 
 // internal prefixes each entry with the module's internal path.

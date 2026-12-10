@@ -1,0 +1,390 @@
+package pictures
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/glw907/dubplate/internal/engine/tagio"
+	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/store"
+)
+
+// openTestPictures opens a store in a fresh state directory with its
+// pictures leaf, and the Store over both.
+func openTestPictures(t *testing.T) (*Store, *store.Handle, string) {
+	t.Helper()
+	stateDir := t.TempDir()
+	h, err := store.OpenServe(t.Context(), stateDir, store.ServeOptions{
+		BusyTimeout:   5 * time.Second,
+		MigrationWait: 30 * time.Second,
+		Keep:          1,
+		Logger:        slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = h.Close() })
+	if err := os.Mkdir(filepath.Join(stateDir, "pictures"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(stateDir, h, func() time.Time { return time.UnixMicro(1_700_000_000_000_000) })
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	return s, h, stateDir
+}
+
+func exec(t *testing.T, h *store.Handle, query string, args ...any) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	err := h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, query, args...)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+}
+
+// solid is a w x h JPEG of one color, so a stored picture's source can
+// be told by its color alone.
+func solid(t *testing.T, w, h int, c color.Color) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.Set(x, y, c)
+		}
+	}
+	return encodeJPEG(t, img)
+}
+
+var (
+	red    = color.RGBA{R: 220, A: 255}
+	blue   = color.RGBA{B: 220, A: 255}
+	green  = color.RGBA{G: 200, A: 255}
+	yellow = color.RGBA{R: 230, G: 220, A: 255}
+)
+
+// fillFixture is a store, its staging directory, and two members, in
+// which a test seeds submissions as intake leaves them.
+type fillFixture struct {
+	s          *Store
+	h          *store.Handle
+	stateDir   string
+	staging    string
+	collection id.ID
+	a, b       id.ID
+}
+
+func newFillFixture(t *testing.T) *fillFixture {
+	t.Helper()
+	s, h, stateDir := openTestPictures(t)
+	f := &fillFixture{s: s, h: h, stateDir: stateDir, staging: t.TempDir(), collection: id.New(), a: id.New(), b: id.New()}
+	for i, m := range []id.ID{f.a, f.b} {
+		exec(t, h, `INSERT INTO users (id, address, display_name, username, admin, created_at, updated_at)
+			VALUES (?, ?, 'Member', ?, 0, ?, ?)`, m, m.String()+"@example.invalid", m.String(), i, i)
+	}
+	exec(t, h, `INSERT INTO collections (id, name, root_path, user_id, visibility, writer)
+		VALUES (?, 'Library', ?, ?, 'group', 'server')`, f.collection, []byte("library"), f.a)
+	if err := os.Mkdir(filepath.Join(f.staging, "tus"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// file is one kept file of a seeded submission and its staged bytes.
+type file struct {
+	rel  string
+	role string
+	data []byte
+}
+
+// album seeds an album submission sub by member in state st, accepted
+// at acceptedAt, with files staged as tus uploads.
+func (f *fillFixture) album(t *testing.T, sub, member id.ID, st, release string, acceptedAt int64, files ...file) {
+	t.Helper()
+	var mb any
+	if release != "" {
+		mb = release
+	}
+	exec(t, f.h, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state, source,
+		declared_bytes, reserved_bytes, mb_release_id, created_at, updated_at)
+		VALUES (?, ?, ?, 'album', 'files', ?, 'own_recording', 1, 1, ?, 1, 1)`, sub, member, f.collection, st, mb)
+	exec(t, f.h, `INSERT INTO submission_events (id, submission_id, seq, at, kind) VALUES (?, ?, 1, ?, ?)`,
+		id.New(), sub, acceptedAt, st)
+	for _, fl := range files {
+		fid := id.New()
+		exec(t, f.h, `INSERT INTO submission_files (id, submission_id, rel_path, size, role) VALUES (?, ?, ?, ?, ?)`,
+			fid, sub, []byte(fl.rel), len(fl.data), fl.role)
+		if err := os.WriteFile(filepath.Join(f.staging, "tus", fid.String()), fl.data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// flacWith returns the fixture FLAC with pictures as its only PICTURE
+// blocks.
+func flacWith(t *testing.T, pictures ...tagio.Picture) []byte {
+	t.Helper()
+	src, err := os.ReadFile(filepath.Join("testdata", "track.flac"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "track.flac")
+	if err := os.WriteFile(path, src, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := tagio.Parse(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pictures == nil {
+		pictures = []tagio.Picture{}
+	}
+	if err := tagio.Write(path, c.Tags(), pictures, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// coverRow is one covers row as the test reads it back.
+type coverRow struct {
+	release, state, source string
+	unlisted, submission   []byte
+	user                   []byte
+	hash                   []byte
+}
+
+func (f *fillFixture) covers(t *testing.T) []coverRow {
+	t.Helper()
+	rows, err := store.QueryAll(t.Context(), f.h, func(rows *sql.Rows) (coverRow, error) {
+		var r coverRow
+		var release, source sql.NullString
+		err := rows.Scan(&release, &r.unlisted, &r.submission, &r.user, &r.state, &source, &r.hash)
+		r.release, r.source = release.String, source.String
+		return r, err
+	}, `SELECT c.mb_release_id, c.unlisted_submission_id, c.submission_id, c.user_id, c.state, c.source, p.hash
+		FROM covers c LEFT JOIN pictures p ON p.id = c.picture_id ORDER BY c.submission_id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+// storedColor reads the stored file a row's hash names, checks that it
+// is that hash's bytes, and returns its center pixel.
+func (f *fillFixture) storedColor(t *testing.T, hash []byte) color.RGBA {
+	t.Helper()
+	name := hex.EncodeToString(hash)
+	data, err := os.ReadFile(filepath.Join(f.stateDir, "pictures", name[:2], name+".jpg"))
+	if err != nil {
+		t.Fatalf("read the stored picture: %v", err)
+	}
+	if sum := sha256.Sum256(data); !bytes.Equal(sum[:], hash) {
+		t.Fatalf("stored file hashes to %x, its row names %x", sum, hash)
+	}
+	img, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("decode the stored picture: %v", err)
+	}
+	b := img.Bounds()
+	r, g, bl, _ := img.At(b.Dx()/2, b.Dy()/2).RGBA()
+	return color.RGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(bl >> 8), A: 255}
+}
+
+// near reports whether two colors are within JPEG's loss of each other.
+func near(a, b color.RGBA) bool {
+	d := func(x, y uint8) int { return max(int(x), int(y)) - min(int(x), int(y)) }
+	return d(a.R, b.R) <= 8 && d(a.G, b.G) <= 8 && d(a.B, b.B) <= 8
+}
+
+func TestFillTakesTheUploadedCover(t *testing.T) {
+	f := newFillFixture(t)
+	frontCover := func(c color.Color) tagio.Picture { return tagio.Picture{Type: 3, Data: solid(t, 600, 600, c)} }
+
+	withExtra := id.ID{0x01}
+	f.album(t, withExtra, f.a, "accepted", "", 10,
+		file{rel: "01.flac", role: "audio", data: flacWith(t, frontCover(blue))},
+		file{rel: "back.jpg", role: "extra", data: solid(t, 700, 700, green)},
+		file{rel: "scans/Cover.JPG", role: "extra", data: solid(t, 800, 800, red)},
+	)
+	byName := id.ID{0x02}
+	f.album(t, byName, f.a, "accepted", "", 11,
+		file{rel: "01.flac", role: "audio", data: flacWith(t)},
+		file{rel: "cover.jpg", role: "extra", data: []byte("not a picture at all")},
+		file{rel: "front.png", role: "extra", data: encodePNG(t, gradient(700, 700))},
+		file{rel: "folder.jpg", role: "extra", data: solid(t, 700, 700, yellow)},
+	)
+	embedded := id.ID{0x03}
+	f.album(t, embedded, f.b, "accepted", "", 12,
+		file{rel: "01.flac", role: "audio", data: flacWith(t, tagio.Picture{Type: 4, Data: solid(t, 600, 600, green)}, frontCover(blue))},
+		file{rel: "notes.txt", role: "extra", data: []byte("liner notes")},
+	)
+	neither := id.ID{0x04}
+	f.album(t, neither, f.b, "accepted", "", 13, file{rel: "01.flac", role: "audio", data: flacWith(t)})
+	pushedBack := id.ID{0x05}
+	f.album(t, pushedBack, f.a, "pushed_back", "", 14,
+		file{rel: "cover.jpg", role: "extra", data: solid(t, 800, 800, red)})
+
+	// Two uploads of one release: later has the smaller id and is listed
+	// first by id, but reached accepted second.
+	const release = "b1a9c0e9-d987-4042-ae91-78d6a3267d69"
+	earlier, later := id.ID{0x7f}, id.ID{0x06}
+	f.album(t, earlier, f.b, "accepted", release, 20, file{rel: "cover.jpg", role: "extra", data: solid(t, 800, 800, red)})
+	f.album(t, later, f.a, "accepted", release, 30, file{rel: "cover.jpg", role: "extra", data: solid(t, 800, 800, blue)})
+
+	if err := f.s.fillOnce(t.Context(), f.staging, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatalf("fillOnce() error = %v", err)
+	}
+	rows := f.covers(t)
+	bySub := map[id.ID]coverRow{}
+	for _, r := range rows {
+		bySub[id.ID(r.submission)] = r
+	}
+	if len(rows) != 5 {
+		t.Errorf("covers holds %d rows, want 5: one per accepted album and one per release", len(rows))
+	}
+
+	tests := []struct {
+		name  string
+		sub   id.ID
+		state string
+		color color.RGBA
+	}{
+		{name: "a cover extra wins over the embedded cover", sub: withExtra, state: "found", color: red},
+		{name: "folder ranks after a cover that is no image, front after folder", sub: byName, state: "found", color: yellow},
+		{name: "only an embedded front cover", sub: embedded, state: "found", color: blue},
+		{name: "neither", sub: neither, state: "none"},
+		{name: "the earlier accepted upload of a release", sub: earlier, state: "found", color: red},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, ok := bySub[tt.sub]
+			if !ok {
+				t.Fatalf("no covers row names submission %s", tt.sub)
+			}
+			if r.state != tt.state {
+				t.Fatalf("state = %q, want %q", r.state, tt.state)
+			}
+			if tt.state == "none" {
+				if r.hash != nil || r.source != "" {
+					t.Errorf("a none row names picture %x from %q, want neither", r.hash, r.source)
+				}
+				return
+			}
+			if r.source != "files" {
+				t.Errorf("source = %q, want files", r.source)
+			}
+			if got := f.storedColor(t, r.hash); !near(got, tt.color) {
+				t.Errorf("stored picture's color = %v, want near %v", got, tt.color)
+			}
+		})
+	}
+
+	t.Run("one row a release, naming the earlier accepted event's member", func(t *testing.T) {
+		if _, ok := bySub[later]; ok {
+			t.Error("the later upload of the release has its own row")
+		}
+		r := bySub[earlier]
+		if r.release != release || r.unlisted != nil {
+			t.Errorf("release row keys = %q, %x; want the release id alone", r.release, r.unlisted)
+		}
+		if !bytes.Equal(r.user, f.b[:]) {
+			t.Errorf("user_id = %x, want the earlier upload's member %x", r.user, f.b)
+		}
+	})
+	t.Run("an unlisted album is keyed by its submission", func(t *testing.T) {
+		r := bySub[withExtra]
+		if r.release != "" || !bytes.Equal(r.unlisted, withExtra[:]) || !bytes.Equal(r.user, f.a[:]) {
+			t.Errorf("row keys = %q, %x, user %x; want the submission %x and its member", r.release, r.unlisted, r.user, withExtra)
+		}
+	})
+	t.Run("a pushed-back album has no row", func(t *testing.T) {
+		if _, ok := bySub[pushedBack]; ok {
+			t.Error("the pushed-back album has a covers row")
+		}
+	})
+	t.Run("a second fill writes nothing", func(t *testing.T) {
+		if err := f.s.fillOnce(t.Context(), f.staging, slog.New(slog.DiscardHandler)); err != nil {
+			t.Fatalf("fillOnce() error = %v", err)
+		}
+		if again := f.covers(t); len(again) != len(rows) {
+			t.Errorf("covers holds %d rows after a second fill, want %d", len(again), len(rows))
+		}
+	})
+}
+
+// TestFillWaitsForTheDecodeGate proves the fill's decode takes the
+// process's one slot under the fill's context.
+func TestFillWaitsForTheDecodeGate(t *testing.T) {
+	f := newFillFixture(t)
+	f.album(t, id.ID{0x01}, f.a, "accepted", "", 10, file{rel: "cover.jpg", role: "extra", data: solid(t, 800, 800, red)})
+	release, err := acquireDecode(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if err := f.s.fillOnce(ctx, f.staging, slog.New(slog.DiscardHandler)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("fillOnce() under a held slot = %v, want the context's deadline", err)
+	}
+	if rows := f.covers(t); len(rows) != 0 {
+		t.Errorf("covers holds %d rows after a fill that never decoded, want 0", len(rows))
+	}
+}
+
+// TestFillSkipsAnAlbumItCannotRead proves an album whose staged cover
+// can't be read gets no row in this round and holds up no album
+// accepted after it. Fixture: the first album's cover.jpg is staged as
+// a directory, so its read fails.
+func TestFillSkipsAnAlbumItCannotRead(t *testing.T) {
+	f := newFillFixture(t)
+	broken, fine := id.ID{0x01}, id.ID{0x02}
+	f.album(t, broken, f.a, "accepted", "", 10, file{rel: "cover.jpg", role: "extra", data: []byte("placeholder")})
+	f.album(t, fine, f.a, "accepted", "", 20, file{rel: "cover.jpg", role: "extra", data: solid(t, 800, 800, red)})
+	staged, err := filepath.Glob(filepath.Join(f.staging, "tus", "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range staged {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != "placeholder" {
+			continue
+		}
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.s.fillOnce(t.Context(), f.staging, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatalf("fillOnce() error = %v", err)
+	}
+	rows := f.covers(t)
+	if len(rows) != 1 || !bytes.Equal(rows[0].submission, fine[:]) || rows[0].state != "found" {
+		t.Errorf("covers = %+v, want one found row for the readable album alone", rows)
+	}
+}

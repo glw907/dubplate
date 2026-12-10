@@ -31,6 +31,7 @@ var migrationTables = map[int][]string{
 	4: {"settings", "settings_audit", "settings_generation"},
 	5: {"move_intents", "device_credentials", "group_quota", "member_quota", "member_preferences", "member_overrides"},
 	6: {"submission_warnings", "submission_events", "submission_files", "submissions"},
+	8: {"covers", "pictures"},
 }
 
 // migrationUndo names, per migration file's version, the statements

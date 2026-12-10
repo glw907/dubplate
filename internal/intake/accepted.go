@@ -1,0 +1,102 @@
+package intake
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"path"
+	"path/filepath"
+
+	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/identity"
+	"github.com/glw907/dubplate/internal/intake/gate"
+	"github.com/glw907/dubplate/internal/store"
+)
+
+// An AcceptedAlbum is an album submission in state accepted, with the
+// kept files a cover can come from.
+type AcceptedAlbum struct {
+	Submission id.ID
+	Uploader   identity.UserID
+	// ReleaseID is the MusicBrainz release the album matched, or empty
+	// for an album on the unlisted route.
+	ReleaseID string
+	// Extras are the kept extra files, in rel_path order.
+	Extras []StagedFile
+	// Audio is the staged path of the first kept audio file in rel_path
+	// order, or empty when none is kept.
+	Audio string
+}
+
+// A StagedFile is one kept file of a submission: the path the member
+// gave it and where it sits under staging.
+type StagedFile struct {
+	Name string
+	Path string
+}
+
+// AcceptedAlbums returns each accepted album submission h holds, in the
+// order the albums reached accepted, with its files' paths under
+// staging. want sees each album's submission and release id first, and
+// an album it refuses is left out before its files are read.
+func AcceptedAlbums(ctx context.Context, h *store.Handle, staging string, want func(sub id.ID, releaseID string) bool) ([]AcceptedAlbum, error) {
+	type row struct {
+		album     AcceptedAlbum
+		container gate.Container
+	}
+	rows, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (row, error) {
+		var r row
+		return r, rows.Scan(&r.album.Submission, &r.album.Uploader, &r.album.ReleaseID, &r.container)
+	}, `SELECT s.id, s.user_id, coalesce(s.mb_release_id, ''), s.container FROM submissions s
+		WHERE s.state = ? AND s.verdict_unit = ?
+		ORDER BY (SELECT min(e.at) FROM submission_events e WHERE e.submission_id = s.id AND e.kind = ?), s.id`,
+		stateAccepted, gate.UnitAlbum, stateAccepted)
+	if err != nil {
+		return nil, fmt.Errorf("read accepted albums: %w", err)
+	}
+	var albums []AcceptedAlbum
+	for _, r := range rows {
+		if !want(r.album.Submission, r.album.ReleaseID) {
+			continue
+		}
+		a, err := withFiles(ctx, h, staging, r.album, r.container)
+		if err != nil {
+			return nil, err
+		}
+		albums = append(albums, a)
+	}
+	return albums, nil
+}
+
+// withFiles fills a's extras and first audio file from its kept files,
+// staged as tus uploads or as members of its extracted archive.
+func withFiles(ctx context.Context, h *store.Handle, staging string, a AcceptedAlbum, container gate.Container) (AcceptedAlbum, error) {
+	type file struct {
+		id   id.ID
+		rel  []byte
+		role role
+	}
+	files, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (file, error) {
+		var f file
+		return f, rows.Scan(&f.id, &f.rel, &f.role)
+	}, `SELECT id, rel_path, role FROM submission_files
+		WHERE submission_id = ? AND role IN (?, ?) AND verdict IS NULL ORDER BY rel_path`,
+		a.Submission, roleAudio, roleExtra)
+	if err != nil {
+		return a, fmt.Errorf("read files of accepted album %s: %w", a.Submission, err)
+	}
+	for _, f := range files {
+		name := uploadName(f.id)
+		if container == gate.ContainerZip {
+			name = path.Join(extractDir(a.Submission), f.id.String())
+		}
+		staged := filepath.Join(staging, filepath.FromSlash(name))
+		switch {
+		case f.role == roleExtra:
+			a.Extras = append(a.Extras, StagedFile{Name: string(f.rel), Path: staged})
+		case a.Audio == "":
+			a.Audio = staged
+		}
+	}
+	return a, nil
+}
