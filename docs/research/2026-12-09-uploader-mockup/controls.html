@@ -31,7 +31,7 @@ const icon = k => `<svg viewBox="0 0 256 256" width="18" height="18" fill="curre
 const cell = (html, cap) => `<div class="cell">${html}<p class="cap">${cap}</p></div>`;
 let n = 0;
 const choice = (label, k, { checked = false, cls = '', disabled = false } = {}) => { n++; return `<label class="choice ${cls}"><input type="radio" name="c${n}" class="sr-only" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${icon(k)}<span>${label}</span></label>`; };
-const pick = (img, { checked = false, cls = '' } = {}) => { n++; return `<label class="tile ${cls} w-28"><input type="radio" name="p${n}" class="sr-only" ${checked ? 'checked' : ''}><span class="tile-frame"><img class="printed block w-full aspect-square object-cover" src="${img}" alt=""></span></label>`; };
+const pick = (img, { checked = false, cls = '' } = {}) => { n++; return `<label class="tile ${cls} w-28"><input type="radio" name="p${n}" class="sr-only" ${checked ? 'checked' : ''}><span class="tile-frame printed overflow-hidden"><img class="block w-full aspect-square object-cover" src="${img}" alt=""></span></label>`; };
 const MILLIE = 'img/artists/millie-small-arrives-at-schiphol.webp';
 function sheet(theme) {
   return `

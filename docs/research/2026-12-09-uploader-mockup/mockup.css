@@ -66,13 +66,14 @@
 
 /* A picture to choose: the printed square whose rule turns primary when chosen, with a check in its corner. */
 .tile-frame { display: block; position: relative; border-radius: 2px; }
-.tile:has(input:checked) .tile-frame > .printed { border-color: var(--ink-primary); box-shadow: 3px 3px 0 0 var(--ink-primary); }
+.tile:has(input:checked) .tile-frame { border-color: var(--ink-primary); box-shadow: 3px 3px 0 0 var(--ink-primary); overflow: visible; }
+.tile:has(input:checked) .tile-frame > img { clip-path: inset(0); }
 .tile:has(input:checked) .tile-frame::after { content: ''; position: absolute; top: -.5rem; right: -.5rem; width: 1.5rem; height: 1.5rem;
   border-radius: 50%; background: var(--ink-primary) no-repeat center / 14px
   url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='square'%3E%3Cpath d='M4 12.5l5 5L20 7'/%3E%3C/svg%3E"); }
 .tile:has(input:focus-visible) .tile-frame, .tile.is-focus .tile-frame { outline: 2px solid var(--ink-primary); outline-offset: 4px; }
-@media (hover: hover) { .tile:not(:has(:checked)):hover .tile-frame > .printed { filter: brightness(1.06); } }
-.tile.is-hover:not(:has(:checked)) .tile-frame > .printed { filter: brightness(1.06); }
+@media (hover: hover) { .tile:not(:has(:checked)):hover .tile-frame > img { filter: brightness(1.06); } }
+.tile.is-hover:not(:has(:checked)) .tile-frame > img { filter: brightness(1.06); }
 
 /* One choice control, one frame: the answers share the 2px keyline frame, with hairlines between them. */
 .choice-group { display: grid; border: var(--border) solid var(--keyline-base); border-radius: var(--radius-field); background: var(--color-base-100); overflow: hidden; }

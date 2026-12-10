@@ -2735,6 +2735,9 @@
   :where(.divide-base-300 > :not(:last-child)) {
     border-color: var(--color-base-300);
   }
+  .overflow-hidden {
+    overflow: hidden;
+  }
   .rounded-box {
     border-radius: var(--radius-box);
   }

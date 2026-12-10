@@ -128,7 +128,7 @@ const STAND = ['jamaican-sound-system-coventry', 'jah-shaka-sound-system-reds-st
 
 function tile(name, img, caption, { checked = false, now = false, cls = '', credit = '' } = {}) {
   return `<label class="tile"><input type="radio" name="pick" class="sr-only" ${checked ? 'checked' : ''}>
-    <span class="tile-frame">${img ? `<img class="printed block ${cls}" src="${img}" alt="">` : `<span class="printed pt-blank" aria-hidden="true"></span>`}</span>
+    <span class="tile-frame printed overflow-hidden">${img ? `<img class="block ${cls}" src="${img}" alt="">` : `<span class="pt-blank" aria-hidden="true"></span>`}</span>
     <span class="text-sm leading-snug [text-wrap:pretty]"><span class="block font-semibold">${name}</span><span class="block opacity-80">${caption}</span>${credit ? `<a class="link block" href="#">${credit}</a>` : ''}${now ? `<span class="flex items-center gap-1 font-semibold text-ink-success">${icon('check')}${C.pk_in_use}</span>` : ''}</span></label>`;
 }
 function picker({ head, kind = 'photo', tiles = '', searching = false, none = '', changed = false }) {
@@ -159,8 +159,8 @@ Object.assign(ROWS, {
     + tile('TIDAL', MILLIE, '750&nbsp;×&nbsp;750', { checked: true, cls: 'silver object-[30%_20%]' })
     + tile(C.pk_album_cover, cv + 'millie-small-arrives-at-schiphol.webp', 'My Boy Lollipop') }) },
   pickCover: { ...MATCHED_MILLIE, more: picker({ head: C.pk_cover_head, kind: 'cover', tiles:
-      tile(C.pk_from_files, cv + 'millie-small-arrives-at-schiphol.webp', '600&nbsp;×&nbsp;600', { checked: true, now: true })
-    + tile('Cover Art Archive', cv + 'rough-trade-notting-hill.webp', '1,425&nbsp;×&nbsp;1,425')
+      tile('Cover Art Archive', cv + 'millie-small-arrives-at-schiphol.webp', '1,425&nbsp;×&nbsp;1,425', { checked: true, now: true })
+    + tile(C.pk_from_files, cv + 'rough-trade-notting-hill.webp', '600&nbsp;×&nbsp;600')
     + tile('Discogs', cv + 'the-skatalites-live-at-fabrik-hamburg.webp', '600&nbsp;×&nbsp;600', { credit: 'Data provided by Discogs' })
     + tile('TIDAL', cv + 'rough-trade-notting-hill.webp', '1,280&nbsp;×&nbsp;1,280', { cls: 'silver' }) }) },
   pickNone: { artist: 'Various artists', album: 'Tighten Up, Volume 2', art: cv + 'rough-trade-notting-hill.webp', stage: 3, tone: 'good', status: C.st_matched,
@@ -307,9 +307,9 @@ const SCENES = {
   'pick-none': () => `${intro(true)}${list(['pickNone'], { overall: '', wake: false })}`,
   'collection-14b': () => `${intro(true)}${selection({ albums: [['Heart of the Congos', '10 files, 412 MB'], ['Kind of Blue', '5 files, 301 MB']], collections: true })}`,
   'art-sources': () => { document.title = 'Covers and photos · dubplate mockup'; return `<h1 class="display page-title text-4xl">${C.as_title}</h1><p class="[text-wrap:pretty]">${C.as_intro}</p>
-      ${sourceList(C.as_covers, ['files', 'caa', 'discogs', 'tidal', 'deezer', 'spotify', 'apple'])}
+      ${sourceList(C.as_covers, ['caa', 'files', 'discogs', 'tidal', 'deezer', 'spotify', 'apple'])}
       ${sourceList(C.as_photos, ['commons', 'discogs', 'tidal', 'deezer', 'spotify', 'apple'], C.as_last)}
-      ${termsList(['files', 'caa', 'commons', 'discogs', 'tidal', 'deezer', 'spotify', 'apple'])}`; },
+      ${termsList(['caa', 'files', 'commons', 'discogs', 'tidal', 'deezer', 'spotify', 'apple'])}`; },
   'every-state': () => `${intro(true)}${list(['nomatch', 'rejected', 'unavailable', 'unfinished', 'paused', 'stopped', 'uploading', 'uploading2', 'waiting', 'checking', 'matching', 'slow', 'matched', 'unlisted', 'duplicate'],
       { need: [['u-perry', 'Black Ark Dubplates, Vol. 2 wasn’t found'], ['u-misty', 'Live at the Counter Eurovision has 2 tracks below CD quality']], earlier: true })}`,
 };

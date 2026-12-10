@@ -44,15 +44,15 @@ Two sizes carry all body text: `text-base` for names and the page intro, and `te
 - Each album is a `list-row` in a `list`. The row holds the name and size, an "Add as" `select` with three answers
   (An album, Unlisted music, Separate tracks), and a `dropdown` menu for the rarer actions: a different source and
   removing the album. The loose "Add as unlisted music instead" button goes; the select carries that route.
-- The source question is a `fieldset` with a `fieldset-legend` and a hint. Its seven answers are picture tiles
-  (Geoff, 2026-12-09, after a select, a button group, and a sentence were shown): radio inputs inside labels, each
-  with a Phosphor bold icon at 18 px and a short label. Phone: one column. Tablet width and up: two columns. A tile is
-  a thin `border-base-content/25` field at `min-h-11` with medium-weight text. The chosen tile takes a primary border,
-  a 10 percent primary tint, and a primary icon, and its text keeps its weight, so it never changes width. Stacking
-  follows the design-system consensus that vertical lists scan best (USWDS, GOV.UK, Maersk, Spectrum).
+- The source question is a `fieldset` with a `fieldset-legend` and a hint. Its seven answers sit in one choice
+  group (Geoff, 2026-12-09, after a select, a button group, a sentence, separate tiles, and three label treatments
+  were shown): one 2px keyline frame, hairlines between the answers, a Phosphor bold icon at 18 px beside each short
+  label, and the chosen answer tinted with a check. One column at every width. "The control system" below gives
+  the recipe.
 - The labels are short, parallel answers to "Where did this music come from?": Paid download, Free download, My CD,
-  My vinyl or tape, My recording, A gift, Other. They replace the group-scale spec's seven answer texts as labels only;
-  the stored answers are unchanged. Geoff allowed the rewording ("This will probably mean massaging the text").
+  My vinyl or tape, My recording, A gift, Other. Geoff allowed the rewording ("This will probably mean massaging the
+  text"). The stored values stay the seven in `internal/intake/gate/manifest.go:56`; `free_download` narrows from
+  "free or name-your-price" to free, since a name-your-price album the member paid for is a paid download.
 - The store-name field appears only after "Bought as a download". The note field appears only after "Other". That's
   what the October design asks for.
 - When 14b adds collections, "Add to" is a second `select` beside the source question.
