@@ -22,16 +22,6 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// withPicturesLeaf creates the pictures leaf under stateDir, as deploy.sh
-// does before serve starts, and returns stateDir.
-func withPicturesLeaf(t *testing.T, stateDir string) string {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Join(stateDir, "pictures"), 0o700); err != nil {
-		t.Fatalf("create the pictures leaf: %v", err)
-	}
-	return stateDir
-}
-
 // seedAcceptedAlbum writes an accepted, unlisted album submission by
 // the member at address, with one extra, cover.jpg, staged as a tus
 // upload under staging, and returns the submission's id.
@@ -197,16 +187,31 @@ func TestPictureRouteAnswers(t *testing.T) {
 }
 
 // TestServeRefusesAMissingPicturesLeaf: serve over a state directory
-// with no pictures leaf refuses, naming the leaf, as it refuses with no
-// staging, since its sandbox would not let it create one.
+// with no pictures leaf that it may not write refuses, naming the leaf.
+// That is the deployed case: the serve unit's sandbox makes the state
+// directory read-only and grants only the leaves deploy.sh created.
+// Over a writable state directory serve creates the leaf, as auth.Open
+// creates its own. Fixture: the auth and store leaves exist, the
+// pictures leaf does not, and the state directory is then made
+// read-only.
 func TestServeRefusesAMissingPicturesLeaf(t *testing.T) {
 	environ := serveAuthEnviron(t)
+	stateDir := environValue(environ, "DUBPLATE_STATE_DIR")
 	requireServeStarts(t, environ)
+	if info, err := os.Stat(filepath.Join(stateDir, "pictures")); err != nil || !info.IsDir() {
+		t.Fatalf("serve over a writable state directory left no pictures leaf: %v", err)
+	}
 
 	environ = serveAuthEnviron(t)
-	leaf := filepath.Join(environValue(environ, "DUBPLATE_STATE_DIR"), "pictures")
-	if err := os.Remove(leaf); err != nil {
+	stateDir = environValue(environ, "DUBPLATE_STATE_DIR")
+	for _, leaf := range []string{"auth", "store"} {
+		if err := os.Mkdir(filepath.Join(stateDir, leaf), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(stateDir, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	requireServeRefuses(t, environ, leaf, "does not exist")
+	t.Cleanup(func() { _ = os.Chmod(stateDir, 0o700) })
+	requireServeRefuses(t, environ, filepath.Join(stateDir, "pictures"), "does not exist")
 }

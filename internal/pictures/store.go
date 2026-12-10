@@ -27,16 +27,18 @@ type Store struct {
 	now func() time.Time
 }
 
-// Open returns the Store over h and stateDir's pictures leaf. The leaf
-// must already be a directory: deployment creates it, and Open refuses
-// rather than creating one the service's sandbox would not let it
-// write.
+// Open returns the Store over h and stateDir's pictures leaf, creating
+// the leaf when stateDir lets it, as auth.Open creates its own. Deployed,
+// the service's sandbox makes stateDir read-only and grants only the
+// leaves deploy.sh created, so a leaf deployment never made is refused
+// rather than created.
 func Open(stateDir string, h *store.Handle, now func() time.Time) (*Store, error) {
 	dir := filepath.Join(stateDir, leafName)
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return nil, fmt.Errorf("pictures leaf %s does not exist and can't be created (%v); deployment creates it", dir, err)
+	}
 	info, err := os.Stat(dir)
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return nil, fmt.Errorf("pictures leaf %s does not exist; deployment creates it", dir)
 	case err != nil:
 		return nil, fmt.Errorf("pictures leaf: %w", err)
 	case !info.IsDir():

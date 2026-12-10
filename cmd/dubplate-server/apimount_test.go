@@ -508,7 +508,7 @@ func TestAPI_NoNonStoreValueReachesTheWire(t *testing.T) {
 		if err := os.MkdirAll(stateDir, 0o700); err != nil {
 			t.Fatalf("create the sentinel state directory: %v", err)
 		}
-		environ = replaceKey(environ, "DUBPLATE_STATE_DIR", withPicturesLeaf(t, stateDir))
+		environ = replaceKey(environ, "DUBPLATE_STATE_DIR", stateDir)
 		for name, value := range envSentinels {
 			environ = replaceKey(environ, name, value)
 		}

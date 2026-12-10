@@ -157,7 +157,6 @@ func TestRestoreCmd_ConfigLoadFails(t *testing.T) {
 func TestRestoreCmd_SnapshotWithIntegrationDisabled(t *testing.T) {
 	environ := serveAuthEnviron(t)
 	stateDir := environValue(environ, "DUBPLATE_STATE_DIR")
-	before := readDirNames(t, stateDir)
 	code, err := restoreRunFor(context.Background(), environ, restoreFlags{snapshot: "latest"}, io.Discard, io.Discard)
 	if code != 1 {
 		t.Errorf("exit = %d, want 1; error: %v", code, err)
@@ -165,8 +164,8 @@ func TestRestoreCmd_SnapshotWithIntegrationDisabled(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "backup integration is disabled (DUBPLATE_BACKUP_ENABLED)") {
 		t.Errorf("error = %v, want it to name DUBPLATE_BACKUP_ENABLED", err)
 	}
-	if names := readDirNames(t, stateDir); !slices.Equal(names, before) {
-		t.Errorf("state directory holds %v, want only what it held before, %v", names, before)
+	if names := readDirNames(t, stateDir); len(names) != 0 {
+		t.Errorf("state directory holds %v, want nothing created", names)
 	}
 }
 

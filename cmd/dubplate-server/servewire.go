@@ -64,8 +64,8 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 		}
 		err = errors.Join(err, h.Close())
 	}()
-	// Like staging, the pictures leaf is the deployment's to create,
-	// since the unit's sandbox grants only leaves that already exist.
+	// Deployed, the unit's sandbox grants only leaves that already exist,
+	// so a pictures leaf deploy.sh never made refuses here.
 	pics, err := pictures.Open(cfg.StateDir, h, time.Now)
 	if err != nil {
 		return nil, err

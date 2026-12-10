@@ -54,12 +54,9 @@ func serveAuthEnviron(t *testing.T) []string {
 
 // withMusicVolume returns environ with the library root and staging
 // pointed at two directories it creates under one t.TempDir(), so they
-// share a filesystem and a mount, as serve's startup check requires. It
-// also creates the pictures leaf under environ's state directory, which
-// serve refuses to start without.
+// share a filesystem and a mount, as serve's startup check requires.
 func withMusicVolume(t *testing.T, environ []string) []string {
 	t.Helper()
-	withPicturesLeaf(t, environValue(environ, "DUBPLATE_STATE_DIR"))
 	music := t.TempDir()
 	library := filepath.Join(music, "library")
 	staging := filepath.Join(music, "staging")

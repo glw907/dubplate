@@ -275,8 +275,8 @@ run_remote "install -d -o music -g music -m 0755 $DUBPLATE_LIB_DIR"
 # it:
 #   auth      dubplate-server-serve.service (sign-in nonce and epoch stores)
 #   store     dubplate-server-serve.service (the member and settings store)
-#   pictures  dubplate-server-serve.service (the stored covers; serve refuses
-#             to start without it, as it does without staging)
+#   pictures  dubplate-server-serve.service (the stored covers; serve can't
+#             create it inside the sandbox and refuses to start without it)
 # The unidecode leaf is not listed: no unit is granted it, and it is
 # pre-created on its own just below. 0700 matches what auth.Open requires
 # of its leaf (and leafDirPerm in internal/store of the store leaf)
