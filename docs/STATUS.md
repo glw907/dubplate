@@ -12,8 +12,9 @@ and 60 decision records in `docs/decisions/` (41 accepted) hold the binding rule
 `deadcode -test`, a 200-line limit on `CLAUDE.md`, and a status check on each record. Only `commitVerdict` and
 `walkZIP` keep a gocognit exclusion.
 
-`intake-1` is the last product work on master. A passing album waits in `matching` with no exit until
-`intake-2`'s match probe lands. The run order is in BACKLOG, "Milestones". The 2026-11-30 sweep (PR #43) placed every
+`intake`'s server half is on master (PRs #46 to #49, 2026-12-09): the gate fixes, the hardening, the paced MusicBrainz
+probe, and the probe's states with `route_unlisted`. A passing album leaves `matching` for `accepted`, `pushed_back`,
+or `match_unavailable`. The run order is in BACKLOG, "Milestones". The 2026-11-30 sweep (PR #43) placed every
 open item, and `check-backlog` prints ok.
 
 The retired `musicbox` server is gone: Hetzner lists only `orpheus` and `ward` (2026-12-07). dubplate 0.8 runs on
@@ -22,14 +23,10 @@ orpheus, the household's shared server, whose host contract household-it's `role
 comes from this workstation."), and the pavilion Navidrome, a stopgap, retires once dubplate launches.
 
 ## Next action
-1. `intake`'s server half is approved (`docs/specs/2026-12-08-intake-server.md`, Geoff, 2026-12-08). Tasks
-   `probe-pace`, `gate-fixes`, and `intake-hardening` launch together; `probe-states` launches once `probe-pace`
-   merges. Geoff merges in the order `gate-fixes`, `intake-hardening`, `probe-pace`, since `probe-states` and
-   `intake-hardening` both edit `internal/intake/service.go`.
-2. Launch prompt: Geoff starts a session from the main checkout with `claude-as chain` and arms
-   `/loop 15m Run one chain tick for docs/specs/2026-12-08-intake-server.md, by building-from-specs "Chains".`
-3. `intake`'s web half (the uploader page, the copy, #57, #58, #83, #85) waits for a daytime brainstorm with UI
-   prototyping. #135 lands in the daytime, after a count of the Go comments the Vale grammar would flag.
+1. `intake`'s web half (the uploader page, the copy, #57, #58, #83, #85, and #84's client halves and `RequireMember`)
+   waits for a daytime brainstorm with UI prototyping. The deck already holds the `route_unlisted` error lines.
+2. #219 (bound the busy retry) and #159's `Tunables` split are open; neither blocks the web half.
+3. #135 lands in the daytime, after a count of the Go comments the Vale grammar would flag.
 
 ## Open decisions
 - The repo is public on GitHub and stays so (Geoff, 2026-11-10). Open under it: BACKLOG #96's question of whether
