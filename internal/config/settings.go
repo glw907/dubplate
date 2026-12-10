@@ -137,21 +137,27 @@ func buildValidator(s Setting) func(string) error {
 	}
 }
 
-// setValidator returns a check that a value is one of s.Values,
-// panicking when the set is empty or s carries a floor or ceiling,
-// which no string compares against.
-func setValidator(s Setting) func(string) error {
+// closedSet returns a copy of s.Values and its names joined for a
+// refusal, panicking when the set is empty or s carries a floor or
+// ceiling, which no name compares against.
+func closedSet(s Setting) (values []string, set string) {
 	if len(s.Values) == 0 {
-		panic(fmt.Sprintf("%s: KindString setting declared with no allowed values", s.Key))
+		panic(fmt.Sprintf("%s: %v setting declared with no allowed values", s.Key, s.Kind))
 	}
 	if s.Floor != "" || s.Ceiling != "" {
-		panic(fmt.Sprintf("%s: KindString setting declared with a floor or ceiling; its bound is Values", s.Key))
+		panic(fmt.Sprintf("%s: %v setting declared with a floor or ceiling; its bound is Values", s.Key, s.Kind))
 	}
-	values := slices.Clone(s.Values)
-	set := strings.Join(values, ", ")
+	values = slices.Clone(s.Values)
+	return values, strings.Join(values, ", ")
+}
+
+// setValidator returns a check that a value is one of s.Values.
+func setValidator(s Setting) func(string) error {
+	key := s.Key
+	values, set := closedSet(s)
 	return func(value string) error {
 		if !slices.Contains(values, value) {
-			return &KeyError{Key: s.Key, Reason: fmt.Sprintf("value %q is not one of %s", value, set)}
+			return &KeyError{Key: key, Reason: fmt.Sprintf("value %q is not one of %s", value, set)}
 		}
 		return nil
 	}
@@ -159,27 +165,21 @@ func setValidator(s Setting) func(string) error {
 
 // listValidator returns a check that a value is a comma-joined list of
 // names from s.Values, none twice, the empty string being the empty
-// list. It panics when the set is empty, a name in it is empty, holds
-// a comma, or appears twice, or s carries a floor or ceiling.
+// list. Beyond [closedSet]'s checks, it panics when a name in the set
+// is empty, holds a comma, or appears twice.
 func listValidator(s Setting) func(string) error {
-	if len(s.Values) == 0 {
-		panic(fmt.Sprintf("%s: KindList setting declared with no allowed values", s.Key))
-	}
-	if s.Floor != "" || s.Ceiling != "" {
-		panic(fmt.Sprintf("%s: KindList setting declared with a floor or ceiling; its bound is Values", s.Key))
-	}
-	values := slices.Clone(s.Values)
+	key := s.Key
+	values, set := closedSet(s)
 	for i, v := range values {
 		switch {
 		case v == "":
-			panic(fmt.Sprintf("%s: KindList setting declares an empty allowed value", s.Key))
+			panic(fmt.Sprintf("%s: KindList setting declares an empty allowed value", key))
 		case strings.Contains(v, ","):
-			panic(fmt.Sprintf("%s: allowed value %q holds a comma, which joins a list", s.Key, v))
+			panic(fmt.Sprintf("%s: allowed value %q holds a comma, which joins a list", key, v))
 		case slices.Contains(values[:i], v):
-			panic(fmt.Sprintf("%s: allowed value %q declared twice", s.Key, v))
+			panic(fmt.Sprintf("%s: allowed value %q declared twice", key, v))
 		}
 	}
-	set := strings.Join(values, ", ")
 	return func(value string) error {
 		if value == "" {
 			return nil
@@ -187,10 +187,10 @@ func listValidator(s Setting) func(string) error {
 		names := strings.Split(value, ",")
 		for i, name := range names {
 			if !slices.Contains(values, name) {
-				return &KeyError{Key: s.Key, Reason: fmt.Sprintf("name %q is not one of %s", name, set)}
+				return &KeyError{Key: key, Reason: fmt.Sprintf("name %q is not one of %s", name, set)}
 			}
 			if slices.Contains(names[:i], name) {
-				return &KeyError{Key: s.Key, Reason: fmt.Sprintf("name %q is listed twice", name)}
+				return &KeyError{Key: key, Reason: fmt.Sprintf("name %q is listed twice", name)}
 			}
 		}
 		return nil
