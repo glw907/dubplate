@@ -66,15 +66,33 @@ func tagName(name string) string {
 	return name
 }
 
+// releaseName is a name MusicBrainz gave, as intake stores it: valid
+// UTF-8 with every control and bidi control taken out, and cut to
+// maxEnteredName bytes on a rune boundary. A release title may carry a
+// direction mark, so the mark goes rather than the name.
+func releaseName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if !printableName(string(r)) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(name, "\uFFFD"))
+	for len(name) > maxEnteredName {
+		_, size := utf8.DecodeLastRuneInString(name)
+		name = name[:len(name)-size]
+	}
+	return strings.TrimSpace(name)
+}
+
 // shownColumns select, over submissions s and its collection c, the
 // artist, album, and route a reader shows. The names are the release's,
 // from match_candidate, once the album has a release, and the entered
-// ones otherwise, as they are while a stored candidate is not JSON. The
-// route is "unlisted" for "Unlisted music" and "" for any other
-// collection.
+// ones otherwise, as they are while a stored candidate is not JSON or,
+// stored before candidates carried names, names none. The route is
+// "unlisted" for "Unlisted music" and "" for any other collection.
 const shownColumns = `
 	CASE WHEN coalesce(s.mb_release_id, '') != '' AND json_valid(s.match_candidate)
-		THEN coalesce(json_extract(s.match_candidate, '$.artist'), '') ELSE coalesce(s.entered_artist, '') END,
+		THEN coalesce(json_extract(s.match_candidate, '$.artist'), s.entered_artist, '') ELSE coalesce(s.entered_artist, '') END,
 	CASE WHEN coalesce(s.mb_release_id, '') != '' AND json_valid(s.match_candidate)
-		THEN coalesce(json_extract(s.match_candidate, '$.album'), '') ELSE coalesce(s.entered_album, '') END,
+		THEN coalesce(json_extract(s.match_candidate, '$.album'), s.entered_album, '') ELSE coalesce(s.entered_album, '') END,
 	CASE WHEN c.intake_route = '` + string(routeUnlisted) + `' THEN c.intake_route ELSE '' END`

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/ops"
@@ -625,5 +626,88 @@ func TestProbeStoresTheCredits(t *testing.T) {
 				t.Errorf("credits = %+v\nwant %+v", mc.Credits, tt.want)
 			}
 		})
+	}
+}
+
+// TestProbeCleansTheReleaseNames: MusicBrainz's names are stored with
+// every control and bidi control taken out and cut to 512 bytes on a
+// rune boundary, for the candidate and for each credited artist.
+//
+// Mutation: candidateOf stores the release's names as MusicBrainz sent them.
+// Mutation: storedCreditsOf stores each artist's name as MusicBrainz sent it.
+func TestProbeCleansTheReleaseNames(t *testing.T) {
+	fake := newMBFake(t, &mbFake{search: []string{weakRelease}, releases: map[string]string{
+		weakRelease: releaseJSON(weakRelease, "Probe\u202e Art\u0085ist", strings.Repeat("é", 300), "Track One", "Track Two"),
+	}})
+	f, _ := probeFixture(t, fake)
+	sub := f.matchingAlbum(t, member(t, f.h), false, weakAlbum(t))
+
+	f.in.probe(deadline(t), sub)
+
+	var mc struct {
+		Artist string `json:"artist"`
+		Album  string `json:"album"`
+	}
+	if err := json.Unmarshal([]byte(matchOf(t, f, sub).candidate.String), &mc); err != nil {
+		t.Fatal(err)
+	}
+	if mc.Artist != "Probe Artist" || mc.Album != strings.Repeat("é", 256) {
+		t.Errorf("candidate names = %q, %q; want %q and 256 é", mc.Artist, mc.Album, "Probe Artist")
+	}
+
+	got := storedCreditsOf(musicbrainz.Credits{Artists: []musicbrainz.CreditedArtist{
+		{ID: "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11", Name: "Port\u2066is\u200fhead\n"},
+	}})
+	if len(got.Artists) != 1 || got.Artists[0].Name != "Portishead" {
+		t.Errorf("credited artists = %+v, want Portishead", got.Artists)
+	}
+}
+
+// TestProbeLeavesABadTagUnfilled: a pushed-back album with no hints
+// takes no tag holding a bidi control or past 512 bytes as its name.
+//
+// Mutation: the probe fills a name from a tag without checking it.
+func TestProbeLeavesABadTagUnfilled(t *testing.T) {
+	fake := newMBFake(t, &mbFake{releases: probeReleases(), search: []string{weakRelease}})
+	f, _ := probeFixture(t, fake)
+	seam := f.in.Service()
+	m := member(t, f.h)
+	data := taggedAlbum(t, "Some\u202eone", strings.Repeat("a", 513))
+	req := requestOf(ops.CreateSubmissionRequest{VerdictUnit: "album", Container: "files", Source: "bought"}, data...)
+	sub := f.checkedVia(t, seam, m, req, data...)
+
+	f.in.probe(deadline(t), sub)
+
+	if got := stateOf(t, f.h, sub); got != "pushed_back" {
+		t.Fatalf("state = %q, want pushed_back", got)
+	}
+	if got := namesOf(t, seam, m, sub); got != [3]string{"", "", ""} {
+		t.Errorf("names = %q, want none", got)
+	}
+}
+
+// TestCreateUnlistedRefusesATwin: an album created on the unlisted route
+// still meets accept, so a second copy of one already in "Unlisted music"
+// is rejected as already_in_library.
+//
+// Mutation: the verdict's move to accepted skips accept.
+func TestCreateUnlistedRefusesATwin(t *testing.T) {
+	f := newIntakeFixture(t)
+	seam := f.in.Service()
+	m := member(t, f.h)
+	data := twoTrackAlbum(t)
+	req := requestOf(unlistedAlbum("Artist", "Album"), data...)
+
+	first := f.checkedVia(t, seam, m, req, data...)
+	second := f.checkedVia(t, seam, m, req, data...)
+
+	if got := stateOf(t, f.h, first); got != "accepted" {
+		t.Fatalf("first state = %q, want accepted", got)
+	}
+	if got := stateOf(t, f.h, second); got != "rejected" {
+		t.Fatalf("second state = %q, want rejected", got)
+	}
+	if _, reason := lastEvent(t, f.h, second); reason != "already_in_library" {
+		t.Errorf("reason = %q, want already_in_library", reason)
 	}
 }

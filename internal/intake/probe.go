@@ -74,7 +74,7 @@ func storedCreditsOf(c musicbrainz.Credits) *storedCredits {
 	sc := &storedCredits{Barcode: c.Barcode, Artists: make([]storedArtist, len(c.Artists)),
 		DiscogsIDs: append([]string{}, c.DiscogsIDs...)}
 	for i, a := range c.Artists {
-		sc.Artists[i] = storedArtist{ID: a.ID, Name: a.Name}
+		sc.Artists[i] = storedArtist{ID: a.ID, Name: releaseName(a.Name)}
 	}
 	return sc
 }
@@ -196,7 +196,7 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 
 // candidateOf is c as match_candidate stores it.
 func candidateOf(c matcher.Candidate) *matchCandidate {
-	mc := &matchCandidate{ReleaseID: c.Info.AlbumID, Artist: c.Info.Artist, Album: c.Info.Album,
+	mc := &matchCandidate{ReleaseID: c.Info.AlbumID, Artist: releaseName(c.Info.Artist), Album: releaseName(c.Info.Album),
 		Distance: c.Dist.Distance(), Penalties: c.Dist.PerKey(), Pairs: make([]matchPair, len(c.Assignment.Pairs))}
 	for i, p := range c.Assignment.Pairs {
 		mc.Pairs[i] = matchPair{Item: p.Item, Track: c.Info.Tracks[p.Track].Index}

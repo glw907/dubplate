@@ -146,8 +146,13 @@ func TestAlbumForIDReturnsTheCredits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AlbumForID: %v", err)
 	}
-	if got.Barcode != "042282855329" || len(got.DiscogsIDs) != 2 {
-		t.Errorf("credits = %+v, want the release's barcode and two Discogs ids", got)
+	want := Credits{
+		Barcode:    "042282855329",
+		Artists:    []CreditedArtist{{ID: "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11", Name: "Portishead"}},
+		DiscogsIDs: []string{"581216", "6654135"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("credits = %+v, want %+v", got, want)
 	}
 	if n := requests.Load(); n != 1 {
 		t.Errorf("requests = %d, want 1", n)
