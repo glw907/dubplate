@@ -837,6 +837,13 @@ Swept first. Each sweep places these items or drops them.
   #bug #intake (2026-12-09)
   Placement: unplaced.
 
+- [ ] **#220** Entered names refuse no control or bidi characters. `route_unlisted` checks `entered_artist` and
+  `entered_album` for blank and for 512 bytes, where `invalid_display_name` also refuses tabs and line breaks.
+  Nothing reads the names yet; refuse them (and bidi overrides) before the first reader, the uploader page or an
+  admin view, lands. Both reviewers of PR #49 suggested filing it. Found by `probe-states` (PR #49)
+  #security #intake (2026-12-09)
+  Placement: unplaced.
+
 
 
 ## Won't do
