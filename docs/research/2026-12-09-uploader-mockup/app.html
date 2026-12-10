@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dubplate-label">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add music · dubplate mockup</title>
+<link rel="stylesheet" href="css/app.css">
+<script src="copy.js"></script>
+<style>
+  /* Mockup-only: the silver print, the film edge, and the small sleeve, none of them in the component layer yet. */
+  .silver { filter: grayscale(1) sepia(.28) contrast(1.08) brightness(.96); }
+  .film { background: #0b0a09; padding: 1.25rem .75rem; }
+  .film-ink { color: color-mix(in oklab, var(--color-secondary) 85%, #0b0a09); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; }
+  .drop-target { border: 2px dashed var(--color-base-content); border-radius: var(--radius-box); }
+  .drag-cover { position: fixed; inset: .75rem; border: 3px dashed var(--ink-primary); border-radius: var(--radius-box);
+    background: color-mix(in oklab, var(--color-base-100) 88%, transparent); z-index: 50; display: grid; place-items: center; }
+  .printed { border: 2px solid var(--color-base-content); border-radius: 2px;
+    box-shadow: 3px 3px 0 0 color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent); }
+  .sl { --s: 3.5rem; --peek: 1.35rem; position: relative; width: calc(var(--s) + var(--peek)); height: var(--s); flex: none; }
+  .sl .rec { position: absolute; top: 6%; width: calc(var(--s) * .88); height: calc(var(--s) * .88); left: calc(var(--s) * .06 + var(--peek) * var(--out, 1)); transition: left 700ms cubic-bezier(.2,.7,.2,1); }
+  .sl .rec img { width: 100%; height: 100%; display: block; }
+  .sl .jacket { position: absolute; top: 0; left: 0; width: var(--s); height: var(--s); overflow: hidden; }
+  .sl .jacket img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .stage-0 { --out: 1; } .stage-1 { --out: .66; } .stage-2 { --out: .36; } .stage-3 { --out: 0; }
+  .blank .jacket { background: var(--color-base-300); display: grid; place-items: center; }
+  .blank .jacket::after { content: ''; width: 40%; aspect-ratio: 1; border-radius: 50%; background: #0b0a09; box-shadow: inset 0 0 0 .3rem #f3e8cf; }
+  .bar { height: 4px; background: color-mix(in oklab, var(--color-base-content) 15%, transparent); overflow: hidden; }
+  .bar-fill { height: 100%; background: var(--color-primary); }
+  .bar-busy { background: repeating-linear-gradient(90deg, var(--color-primary) 0 12px, transparent 12px 20px); opacity: .55; }
+  .need { box-shadow: inset 4px 0 0 0 var(--ink-warning); }
+  .bad { box-shadow: inset 4px 0 0 0 var(--ink-error); }
+  .gap-flag { outline: 2px dotted var(--ink-warning); outline-offset: 3px; }
+  @media (prefers-reduced-motion: reduce) { .sl .rec { transition: none; } }
+</style>
+</head>
+<body class="min-h-screen bg-base-100 text-base-content">
+
+<header class="site-header bg-neutral text-neutral-content">
+  <div class="navbar content-measure h-16 gap-2 xs:gap-4">
+    <nav class="navbar-start">
+      <a href="#" class="flex min-h-11 items-center gap-1 text-neutral-content xs:gap-2">
+        <img src="mark/mark-medium.svg" alt="" width="32" height="32" class="size-6 xs:size-8">
+        <span id="wordmark" class="display text-xl xs:text-2xl">dubplate</span>
+      </a>
+    </nav>
+    <div class="navbar-end gap-1 xs:gap-2">
+      <button type="button" class="btn btn-ghost px-2 text-neutral-content xs:px-4">Sign out</button>
+      <label class="swap h-11 w-11"><input type="checkbox" aria-label="Dark theme">
+        <span class="swap-off text-neutral-content">☀</span><span class="swap-on text-neutral-content">☾</span></label>
+    </div>
+  </div>
+</header>
+
+<main id="main" class="content-measure flow py-8"></main>
+<div id="cover"></div>
+
+<script>
+const q = new URLSearchParams(location.search);
+const scene = q.get('scene') || 'every-state';
+const ios = q.get('ios') === '1';
+const solid = q.get('alerts') === 'solid';
+const gaps = q.get('gaps') !== '0';
+document.documentElement.dataset.theme = q.get('theme') === 'night' ? 'dubplate-label-night' : 'dubplate-label';
+if (q.get('hdr') === 'mark') document.getElementById('wordmark').classList.add('max-xs:sr-only');
+
+const btn = (t, c = '') => `<button type="button" class="btn ${c}">${t}</button>`;
+const gap = (html, why, cls = '') => gaps ? `<div class="gap-flag ${cls}" title="Needs a server change: ${why}">${html}</div>` : html;
+const cancelBtn = `<button type="button" class="btn btn-ghost px-3 hidden @md:inline-flex">${C.cancel}</button><button type="button" class="btn btn-ghost btn-square @md:hidden" aria-label="Cancel this upload"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.25" stroke-linecap="square"/></svg></button>`;
+
+// A page-level alert in one of the two looks the identity spec left open.
+function alert(kind, heading, body, actions = '') {
+  const cls = solid ? `alert alert-${kind}` : `alert alert-soft alert-${kind} border-${kind} text-base-content`;
+  return `<div role="${kind === 'error' ? 'alert' : 'status'}" class="${cls} grid-flow-row grid-cols-1 justify-items-start text-start gap-2">
+    <p class="font-semibold ${solid ? '' : 'text-ink-' + kind}">${heading}</p><div class="[text-wrap:pretty]">${body}</div>
+    ${actions ? `<div class="flex flex-wrap gap-2">${actions}</div>` : ''}</div>`;
+}
+
+function sleeve(a) {
+  return `<div class="sl stage-${a.stage} ${a.art ? '' : 'blank'}" aria-hidden="true"><div class="rec"><img src="mark/mark-medium.svg" alt=""></div>
+    <div class="jacket printed">${a.art ? `<img src="${a.art}" alt="">` : ''}</div></div>`;
+}
+
+// One upload: the sleeve, the names, one status line, an optional bar, and what the member can do.
+function row(a) {
+  const ink = { need: 'text-ink-warning font-semibold', bad: 'text-ink-error font-semibold', good: 'text-ink-success font-semibold' }[a.tone] || '';
+  const bar = a.bar === undefined ? '' : a.bar === 'busy'
+    ? `<div class="bar mt-2"><div class="bar-fill bar-busy w-full"></div></div>`
+    : `<div class="bar mt-2"><div class="bar-fill" style="width:${a.bar}%"></div></div>`;
+  const names = `<p class="font-semibold leading-snug line-clamp-2">${a.artist}</p><p class="leading-snug line-clamp-2">${a.album}</p>`;
+  return `<li class="@container ${a.tone === 'need' ? 'need' : a.tone === 'bad' ? 'bad' : ''}" id="${a.id || ''}">
+    <div class="flex items-start gap-3 p-4 @md:gap-4">${sleeve(a)}
+      <div class="min-w-0 flex-1">${gap(names, 'no upload carries an artist or album name today')}
+        <p class="mt-1 text-sm ${ink}">${a.status}</p>${bar}</div>
+      ${a.cancel ? `<div class="shrink-0">${cancelBtn}</div>` : ''}</div>
+    ${a.more ? `<div class="px-4 pb-4 @md:pl-[6.85rem] flow [--flow-space:.75rem] text-sm [text-wrap:pretty]">${a.more}</div>` : ''}</li>`;
+}
+
+const cv = 'img/covers/';
+const PERRY = { id: 'u-perry', artist: 'Lee “Scratch” Perry', album: 'Black Ark Dubplates, Vol. 2', stage: 2, tone: 'need', status: C.st_nomatch };
+const ROWS = {
+  nomatch: { ...PERRY, more: `<p>${C.nomatch_more}</p><div class="flex flex-wrap gap-2">${btn(C.add_unlisted, 'btn-primary')}${btn(C.other_ways)}</div>` },
+  nomatchOpen: { ...PERRY, more: `<p>${C.nomatch_more}</p><div class="flex flex-wrap gap-2">${btn(C.add_unlisted, 'btn-primary')}${btn(C.other_ways + ' ▴', 'btn-active')}</div>
+      <div class="rounded-box border border-base-300 p-4 flow [--flow-space:.75rem]"><p>${C.published_more}</p>
+      <div class="flex flex-wrap gap-2">${btn(C.fix_names)}${btn(C.look_again)}<a class="btn btn-ghost" href="#">${C.add_mb} ↗</a>${btn(C.cancel_upload, 'btn-ghost')}</div></div>` },
+  nomatchForm: { ...PERRY, more: `<form class="rounded-box border border-base-300 p-4 flow [--flow-space:.75rem]"><h3 class="display text-xl">${C.form_head}</h3><p>${C.form_what}</p>
+      <fieldset class="fieldset"><label class="fieldset-label" for="ua">${C.f_artist}</label><input id="ua" class="input w-full" value="Lee “Scratch” Perry"></fieldset>
+      <fieldset class="fieldset"><label class="fieldset-label" for="ub">${C.f_album}</label><input id="ub" class="input w-full" value="Black Ark Dubplates, Vol. 2"></fieldset>
+      <fieldset class="fieldset"><label class="fieldset-label" for="uy">${C.f_year}</label><input id="uy" class="input w-32" inputmode="numeric"></fieldset>
+      <p class="opacity-80">${C.form_filled}</p><div class="flex flex-wrap gap-2">${btn(C.add_unlisted, 'btn-primary')}${btn(C.back, 'btn-ghost')}</div></form>` },
+  rejected: { id: 'u-misty', artist: 'Misty in Roots', album: 'Live at the Counter Eurovision', stage: 1, tone: 'bad', status: C.st_rejected,
+    more: `<p>${C.rejected_more}</p><p>${C.reason_below}</p><div class="flex flex-wrap gap-2">${btn(C.show_tracks)}${btn(C.dismiss, 'btn-ghost')}</div>` },
+  duplicate: { artist: 'The Congos', album: 'Heart of the Congos', stage: 2, tone: 'bad', status: C.st_duplicate,
+    more: `<p>${C.duplicate_more}</p><div class="flex flex-wrap gap-2">${btn(C.dismiss, 'btn-ghost')}</div>` },
+  unavailable: { artist: 'Max Romeo', album: 'War Ina Babylon', stage: 2, tone: 'need', status: C.st_unavailable,
+    more: `<p>${C.unavailable_more}</p><div class="flex flex-wrap gap-2">${btn(C.look_again, 'btn-primary')}${btn(C.cancel_upload, 'btn-ghost')}</div>` },
+  unfinished: { artist: 'Junior Murvin', album: 'Police and Thieves', stage: 1, tone: 'need', status: C.st_unfinished,
+    more: `<p>${C.unfinished_more}</p><div class="flex flex-wrap gap-2">${btn(C.check_again, 'btn-primary')}${btn(C.cancel_upload, 'btn-ghost')}</div>` },
+  stopped: { artist: 'Augustus Pablo', album: 'King Tubbys Meets Rockers Uptown', stage: 0, tone: 'need', status: C.st_stopped, bar: 64, cancel: true,
+    more: `<p>${C.stopped_more}</p><div class="flex flex-wrap gap-2">${btn(C.resume, 'btn-primary')}</div>` },
+  paused: { artist: 'Prince Far I', album: 'Under Heavy Manners', stage: 0, tone: 'need', status: C.st_paused, bar: 40, cancel: true,
+    more: `<p>${C.paused_more}</p><div class="flex flex-wrap gap-2">${btn(C.pick_again, 'btn-primary')}</div>` },
+  mismatch: { artist: 'Prince Far I', album: 'Under Heavy Manners', stage: 0, tone: 'bad', status: C.st_paused, bar: 40, cancel: true,
+    more: `<p>${C.mismatch}</p><div class="flex flex-wrap gap-2">${btn(C.pick_again, 'btn-primary')}</div>` },
+  uploading: { artist: 'The Skatalites', album: 'Ska Authentic', art: cv + 'the-skatalites-live-at-fabrik-hamburg.webp', stage: 0, status: C.st_uploading, bar: 56, cancel: true },
+  uploading2: { artist: 'Culture', album: 'Two Sevens Clash', stage: 0, status: 'Uploading, 70 of 388 MB', bar: 18, cancel: true },
+  waiting: { artist: 'The Slits', album: 'Cut', art: cv + 'rough-trade-notting-hill.webp', stage: 0, status: C.st_waiting, cancel: true },
+  checking: { artist: 'Junior Murvin', album: 'Police and Thieves', stage: 1, status: C.st_checking, bar: 'busy' },
+  checkingZip: { artist: 'Culture', album: 'Two Sevens Clash', stage: 1, status: C.st_checking_zip, bar: 'busy' },
+  matching: { artist: 'The Congos', album: 'Heart of the Congos', stage: 2, status: C.st_matching, bar: 'busy' },
+  slow: { artist: 'Big Youth', album: 'Screaming Target', stage: 1, status: C.st_slow, bar: 'busy', more: `<p>${C.slow_more}</p>` },
+  matched: { artist: 'Millie Small', album: 'My Boy Lollipop', art: cv + 'millie-small-arrives-at-schiphol.webp', stage: 3, tone: 'good', status: C.st_matched },
+  unlisted: { artist: 'Lee “Scratch” Perry', album: 'Black Ark Dubplates, Vol. 2', stage: 3, tone: 'good', status: C.st_unlisted },
+};
+const EARLIER = [['Ruts', 'The Crack', C.e_in], ['Burning Spear', 'Marcus Garvey', C.e_cancelled], ['The Abyssinians', 'Satta Massagana', C.e_expired]];
+
+function intro(compact = false) {
+  const target = ios
+    ? `<div class="drop-target p-6 text-center flow [--flow-space:.75rem]"><button type="button" class="btn btn-primary">${C.choose_ios}</button>
+        <p class="text-sm">${C.ios_hint}</p><button type="button" class="btn btn-ghost">${C.what_can}</button></div>`
+    : `<div class="drop-target ${compact ? 'p-5' : 'p-8'} text-center flow [--flow-space:.75rem]"><p class="display text-xl">${C.drop_heading}</p><p class="text-sm">${C.drop_or}</p>
+        <div class="flex flex-wrap justify-center gap-2">${btn(C.choose_files, 'btn-primary')}${btn(C.choose_folder)}</div>
+        <p class="text-sm opacity-80">${C.drop_hint}</p></div>`;
+  return `<h1 class="display page-title text-4xl">${C.title}</h1><p class="[text-wrap:pretty]">${ios ? C.intro_ios : C.intro}</p>${target}`;
+}
+
+function list(keys, { overall = C.overall, need = [], earlier = false, wake = true } = {}) {
+  return `<section class="flow [--flow-space:1rem]">
+    <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"><h2 class="display text-2xl">${C.your_uploads}</h2>${overall ? `<p class="text-sm">${overall}</p>` : ''}</div>
+    ${need.length ? alert('warning', need.length === 1 ? '1 upload needs you' : `${need.length} uploads need you`, `<ul class="list-disc pl-5 text-sm">${need.map(([id, t]) => `<li><a class="link" href="#${id}">${t}</a></li>`).join('')}</ul>`) : ''}
+    <ul class="list bg-base-100 divide-y divide-base-300">${keys.map(k => row(ROWS[k])).join('')}</ul>
+    ${earlier ? `<details class="text-sm" open><summary class="cursor-pointer min-h-11 flex items-center font-semibold">${C.earlier} (3)</summary>
+      <ul class="divide-y divide-base-300">${EARLIER.map(([a, t, s]) => `<li class="flex flex-wrap justify-between gap-x-3 py-2"><span>${a}, <i>${t}</i></span><span class="opacity-80">${s}</span></li>`).join('')}</ul></details>` : ''}
+    ${wake ? `<label class="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" class="toggle toggle-primary" checked> ${C.wake}</label>` : ''}</section>`;
+}
+
+const SOURCES = ['src_bought', 'src_cd', 'src_vinyl', 'src_free', 'src_own', 'src_gift', 'src_other'];
+function selection({ albums, kind = 'album', unlisted = false }) {
+  const rows = albums.map(([name, meta]) => `<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
+      <span class="basis-full sm:basis-auto sm:flex-1 min-w-0"><span class="block font-semibold truncate">${name}</span><span class="text-sm opacity-80">${meta}</span></span>
+      <select class="select w-auto" aria-label="What ${name} is"><option ${kind === 'album' ? 'selected' : ''}>${C.kind_album}</option><option ${kind === 'tracks' ? 'selected' : ''}>${C.kind_tracks}</option></select>
+      ${albums.length > 1 ? `<button type="button" class="btn btn-ghost px-2">${C.diff_source}</button>` : ''}<button type="button" class="btn btn-ghost px-2">${C.remove}</button></li>`).join('');
+  const tracksForm = kind === 'tracks' ? gap(`<fieldset class="flow [--flow-space:.75rem]"><legend class="font-semibold">${C.tracks_head}</legend><p class="text-sm">${C.tracks_what}</p>
+      ${[['Desmond Dekker', 'Israelites'], ['Toots & the Maytals', 'Pressure Drop'], ['Dawn Penn', 'You Don’t Love Me (No, No, No)']].map(([a, t], i) => `<div class="grid gap-2 sm:grid-cols-2"><input class="input w-full" value="${a}" aria-label="Track ${i + 1} artist"><input class="input w-full" value="${t}" aria-label="Track ${i + 1} title"></div>`).join('')}
+    </fieldset>`, 'create_submission takes no per-track artist or title') : '';
+  const unlistedForm = unlisted ? gap(`<div class="flow [--flow-space:.75rem] rounded-box border border-base-300 p-4"><p class="font-semibold">${C.unlisted_head}</p><p class="text-sm">${C.unlisted_what}</p>
+      <div class="grid gap-2 sm:grid-cols-[1fr_1fr_6rem]"><input class="input w-full" aria-label="Artist" value="Linton Kwesi Johnson"><input class="input w-full" aria-label="Album" value="Live at the Rainbow, 1981"><input class="input w-full" aria-label="Year" placeholder="Year"></div></div>`, 'create_submission takes no route or names') : '';
+  const button = albums.length > 1 ? C.upload_n : kind === 'tracks' ? C.upload_tracks : C.upload_one;
+  return `<section class="card bg-base-100"><div class="card-body gap-4 p-4 sm:p-6"><h2 class="display text-2xl">${C.ready}</h2>
+    <ul class="divide-y divide-base-300">${rows}</ul>${tracksForm}${unlistedForm}
+    ${kind === 'album' && !unlisted ? `<button type="button" class="btn btn-ghost self-start px-2">${C.unlisted_instead}</button>` : ''}
+    <fieldset class="flow [--flow-space:.5rem]"><legend class="font-semibold">${C.source_q}</legend><p class="text-sm opacity-80">${C.source_hint}</p>
+      <div class="grid gap-x-4 sm:grid-cols-2">${SOURCES.map((k, i) => `<label class="flex min-h-11 items-center gap-3"><input type="radio" name="src" class="radio radio-primary" ${i === 0 ? 'checked' : ''}> ${C[k]}</label>`).join('')}</div>
+      <label class="fieldset-label mt-2" for="store">${C.store_label}</label><input id="store" class="input w-full" placeholder="${C.store_ph}"></fieldset>
+    <div class="flex flex-wrap gap-2">${btn(button, 'btn-primary')}${btn(C.start_over, 'btn-ghost')}</div></div></section>`;
+}
+
+const SCENES = {
+  'first-visit': () => `${intro()}<figure class="flow [--flow-space:.75rem]"><div class="film"><p class="film-ink font-mono pb-2">Notting Hill Carnival sound system float, 1989</p>
+      <img class="silver block w-full" src="img/notting-hill-carnival-sound-system-float.webp" alt=""><p class="film-ink font-mono pt-2">Commons uploader, CC BY 4.0</p></div>
+      <figcaption class="display text-2xl">${C.empty}</figcaption></figure>`,
+  'drag-over': () => { document.getElementById('cover').innerHTML = `<div class="drag-cover"><p class="display text-3xl text-center px-6">${C.drag_cover}</p></div>`; return `${intro(true)}${list(['matched'], { overall: C.all_done, wake: false })}`; },
+  'wrong-files': () => `${intro(true)}${alert('error', C.wrong_head, `<p>${C.wrong_body}</p><p class="mt-2 text-sm">${C.wrong_next}</p>`)}`,
+  'before-upload': () => `${intro(true)}${selection({ albums: [['Heart of the Congos', '10 files, 412 MB'], ['Two Sevens Clash.zip', 'A .zip, 388 MB']] })}`,
+  'unlisted-at-selection': () => `${intro(true)}${selection({ albums: [['LKJ Rainbow 81', '12 files, 520 MB']], unlisted: true })}`,
+  'separate-tracks': () => `${intro(true)}${selection({ albums: [['Rocksteady singles', '3 files, 96 MB']], kind: 'tracks' })}`,
+  'batch-sending': () => `${intro(true)}${list(['uploading', 'uploading2', 'waiting'], { earlier: true })}`,
+  'trouble': () => `${intro(true)}${list(['stopped', 'unfinished', 'unavailable'], { overall: 'Uploading 1 album, 228 of 356 MB' })}`,
+  'resume': () => `${intro(true)}${list(['paused', 'mismatch'], { overall: '' })}`,
+  'signed-out': () => `${intro(true)}${alert('error', C.signed_out_head, C.signed_out, btn(C.sign_in_again, 'btn-primary'))}${list(['paused'], { overall: '', wake: false })}`,
+  'checking-matching': () => `${intro(true)}${list(['checking', 'checkingZip', 'matching', 'slow'], { overall: '', wake: false })}`,
+  'matched': () => `${intro(true)}${list(['matched', 'unlisted'], { overall: C.all_done, earlier: true, wake: false })}`,
+  'push-back': () => `${intro(true)}${list(['nomatch'], { overall: '', wake: false })}`,
+  'push-back-published': () => `${intro(true)}${list(['nomatchOpen'], { overall: '', wake: false })}`,
+  'push-back-unlisted': () => `${intro(true)}${list(['nomatchForm'], { overall: '', wake: false })}`,
+  'rejected': () => `${intro(true)}${list(['rejected', 'duplicate'], { overall: '', wake: false })}`,
+  'history': () => `${intro(true)}${list(['matched'], { overall: C.all_done, earlier: true, wake: false })}`,
+  'every-state': () => `${intro(true)}${list(['nomatch', 'rejected', 'unavailable', 'unfinished', 'paused', 'stopped', 'uploading', 'uploading2', 'waiting', 'checking', 'matching', 'slow', 'matched', 'unlisted', 'duplicate'],
+      { need: [['u-perry', 'Black Ark Dubplates, Vol. 2: not found on MusicBrainz'], ['u-misty', 'Live at the Counter Eurovision: 2 of 8 tracks are below CD quality']], earlier: true })}`,
+};
+document.getElementById('main').innerHTML = (SCENES[scene] || SCENES['every-state'])();
+</script>
+</body>
+</html>

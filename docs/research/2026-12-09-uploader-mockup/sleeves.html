@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dubplate-label">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sleeve options · dubplate mockup</title>
+<link rel="stylesheet" href="css/app.css">
+<style>
+  @font-face { font-family: 'Permanent Marker'; src: url('fonts/PermanentMarker-Regular.ttf'); font-display: swap; }
+  .catalog { font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+  .printed { border: 2px solid var(--color-base-content); border-radius: 2px;
+    box-shadow: 3px 3px 0 0 color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent); }
+  .cover-img { object-fit: cover; display: block; }
+
+  /* A: the dense-list square. */
+  .thumb { width: 3.5rem; height: 3.5rem; flex: none; position: relative; overflow: hidden; }
+  .thumb-blank { background: var(--color-base-300); display: grid; place-items: center; }
+  .thumb-blank::after { content: ''; width: 38%; aspect-ratio: 1; border-radius: 50%;
+    background: color-mix(in oklab, var(--color-secondary) 35%, #f6efdf); border: 1px solid color-mix(in oklab, var(--color-base-content) 30%, transparent); }
+
+  /* B and C: the sleeve with its record. */
+  .sl { --s: 5.5rem; --peek: 1.6rem; position: relative; width: calc(var(--s) + var(--peek)); height: var(--s); flex: none; }
+  .sl .rec { position: absolute; top: 5%; left: calc(var(--s) * .05 + var(--peek)); width: 90%; width: calc(var(--s) * .9); height: calc(var(--s) * .9); transition: left 700ms cubic-bezier(.2,.7,.2,1); }
+  .sl .rec img { width: 100%; height: 100%; display: block; }
+  .sl .jacket { position: absolute; inset: 0 auto 0 0; width: var(--s); height: var(--s); overflow: hidden; }
+  .sl.blank .rec { left: calc(var(--s) * .05); }
+  .diecut { background: var(--color-base-300); position: relative; }
+  .diecut .hole { position: absolute; inset: 22%; border-radius: 50%; background: #0b0a09;
+    box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--color-base-content) 35%, transparent); display: grid; place-items: center; }
+  .diecut .lbl { width: 72%; aspect-ratio: 1; border-radius: 50%; background: #f3e8cf; color: #1d1b18; display: grid; place-items: center;
+    font-family: 'Permanent Marker', cursive; font-size: calc(var(--s) * .105); line-height: 1; text-align: center; padding: 10%; overflow: hidden; transform: rotate(-8deg); }
+  .diecut .hole { inset: 16%; }
+  /* C: how far the record sits out of its sleeve says how far the upload has got. */
+  .stage-0 .rec { left: calc(var(--s) * .05 + var(--peek)); }
+  .stage-1 .rec { left: calc(var(--s) * .05 + var(--peek) * .66); }
+  .stage-2 .rec { left: calc(var(--s) * .05 + var(--peek) * .33); }
+  .stage-3 .rec { left: calc(var(--s) * .05); }
+  .sl.c { --peek: 2.4rem; }
+  @media (prefers-reduced-motion: reduce) { .sl .rec { transition: none; } }
+
+  @container (max-width: 28rem) { .sl { --s: 4.5rem; --peek: 1.15rem; } .sl.c { --peek: 1.7rem; } .thumb { width: 3rem; height: 3rem; } }
+  .opt-head { max-width: 62rem; }
+  .row { display: flex; gap: 2rem; align-items: flex-start; flex-wrap: wrap; }
+  .col-desk { width: 40rem; } .col-phone { width: 22.375rem; }
+</style>
+</head>
+<body class="bg-base-200 text-base-content">
+<main class="px-8 py-8 flow [--flow-space:3rem]" id="main"></main>
+<script>
+const q = new URLSearchParams(location.search);
+document.documentElement.dataset.theme = q.get('theme') === 'night' ? 'dubplate-label-night' : 'dubplate-label';
+
+const ALBUMS = [
+  { artist: 'The Skatalites', album: 'Ska Authentic', meta: '12&nbsp;tracks&nbsp;· 380&nbsp;MB&nbsp;· files', art: 'img/covers/the-skatalites-live-at-fabrik-hamburg.webp', stage: 0, badge: ['sending', 'badge-primary'], line: '212 MB confirmed of 380 MB' },
+  { artist: 'Lee “Scratch” Perry', album: 'Black Ark Dubplates, Vol. 2', meta: '14&nbsp;tracks&nbsp;· 402&nbsp;MB&nbsp;· files', art: null, stage: 2, badge: ['matching', ''], line: 'Checking MusicBrainz, just a moment.' },
+  { artist: 'Millie Small', album: 'My Boy Lollipop', meta: '12&nbsp;tracks&nbsp;· 296&nbsp;MB&nbsp;· zip', art: 'img/covers/millie-small-arrives-at-schiphol.webp', stage: 3, badge: ['matched', 'badge-success'], line: 'Matched: Millie Small – My Boy Lollipop (1964). You can close this page now.' },
+];
+const STEPS = ['Sent', 'Checked', 'Matched', 'In the library'];
+const steps = done => `<ul class="steps w-full">${STEPS.map((s, i) => `<li class="step ${i <= done ? 'step-primary' : ''}"${i < done ? ' data-content="✓"' : ''}>${s}</li>`).join('')}</ul>`;
+const badge = ([t, c]) => `<span class="badge badge-outline ${c} catalog shrink-0">${t}</span>`;
+
+function marker(a) { const w = a.album.replace(/[,.]/g, '').split(' ').slice(0, 2); return `<span class="lbl">${w.join('<br>')}</span>`; }
+
+const PICTURES = {
+  A: a => a.art
+    ? `<div class="thumb printed"><img class="cover-img w-full h-full" src="${a.art}" alt=""></div>`
+    : `<div class="thumb printed thumb-blank"></div>`,
+  B: a => a.art
+    ? `<div class="sl"><div class="rec"><img src="mark/mark-large.svg" alt=""></div><div class="jacket printed"><img class="cover-img w-full h-full" src="${a.art}" alt=""></div></div>`
+    : `<div class="sl blank"><div class="rec"><img src="mark/mark-large.svg" alt=""></div><div class="jacket printed diecut"><div class="hole">${marker(a)}</div></div></div>`,
+  C: a => a.art
+    ? `<div class="sl c stage-${a.stage}" data-stage><div class="rec"><img src="mark/mark-large.svg" alt=""></div><div class="jacket printed"><img class="cover-img w-full h-full" src="${a.art}" alt=""></div></div>`
+    : `<div class="sl c blank"><div class="rec"><img src="mark/mark-large.svg" alt=""></div><div class="jacket printed diecut"><div class="hole">${marker(a)}</div></div></div>`,
+  D: () => '',
+};
+
+function card(opt, a) {
+  return `<article class="card bg-base-100 @container"><div class="card-body gap-3 p-4">
+    <div class="flex items-start gap-3 @md:gap-4">${PICTURES[opt](a)}
+      <div class="min-w-0 flex-1"><p class="font-semibold leading-snug line-clamp-2">${a.artist}</p>
+        <p class="leading-snug line-clamp-2">${a.album}</p><p class="catalog mt-1 opacity-80">${a.meta}</p>
+        <div class="@md:hidden mt-2">${badge(a.badge)}</div></div>
+      <div class="hidden @md:block">${badge(a.badge)}</div></div>
+    ${steps(a.stage)}<p class="text-sm">${a.line}</p></div></article>`;
+}
+
+const OPTIONS = [
+  ['A', 'A small square, as in a list', 'The identity spec’s rule for dense lists: the plain cover, 56 px, printed edge. With no cover, a stone square with a small cream label. The words lead; the picture only helps you spot the album.'],
+  ['B', 'The sleeve and its record', 'The library grid’s look, scaled to the card at 88 px: the cover as a sleeve with the record peeking out. With no cover, the die-cut test-pressing sleeve the spec describes, the title handwritten on the label through the hole. The record is the same at every stage.'],
+  ['C', 'The record goes home', 'Option B, where the record shows how far the upload has got: well out while sending, sliding in at each stage, and all the way into the sleeve once it’s in the library. It moves only when the stage changes, and not at all under reduced motion. Press “Play the stages” to watch one card.'],
+  ['D', 'No picture', 'Text only. The shortest cards, and nothing to get wrong when an upload has no cover.'],
+];
+
+document.getElementById('main').innerHTML = `
+  <header class="opt-head flow [--flow-space:.5rem]"><h1 class="display page-title text-4xl">What the upload card shows for an album</h1>
+  <p>Each option shows three uploads: one with a cover, one without, and one finished. Desktop on the left, phone on the right. The covers are stand-ins cut from the period photos, since real album art can’t go in a mockup that may be committed.</p></header>
+  ${OPTIONS.map(([k, name, why]) => `<section class="flow [--flow-space:1rem]">
+    <div class="opt-head"><h2 class="display text-2xl">${k}. ${name}</h2><p class="mt-1 [text-wrap:pretty]">${why}</p>
+      ${k === 'C' ? '<button type="button" class="btn btn-primary mt-3" id="play">Play the stages</button>' : ''}</div>
+    <div class="row"><div class="col-desk flow [--flow-space:1rem]">${ALBUMS.map(a => card(k, a)).join('')}</div>
+      <div class="col-phone flow [--flow-space:1rem]">${ALBUMS.map(a => card(k, a)).join('')}</div></div></section>`).join('')}`;
+
+// C's demo: walk the first card with a cover through its four stages.
+document.getElementById('play').addEventListener('click', () => {
+  const el = document.querySelectorAll('[data-stage]')[0];
+  const cardEl = el.closest('.card-body');
+  let s = 0;
+  const step = () => {
+    el.className = el.className.replace(/stage-\d/, 'stage-' + s);
+    cardEl.querySelector('.steps').outerHTML = steps(s);
+    if (s++ < 3) setTimeout(step, 1100);
+  };
+  step();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Uploader mockup · dubplate</title>
+<style>
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: #e9e6e0; color: #1d1b18; display: grid; grid-template-columns: 19rem 1fr; height: 100vh; }
+  nav { overflow: auto; background: #fbfaf7; border-right: 1px solid #ccc6bb; padding: 1rem; }
+  nav h1 { font-size: 1rem; margin: 0 0 .25rem; }
+  nav p.lede { margin: 0 0 1rem; color: #555; font-size: 13px; }
+  nav h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #6b6458; margin: 1rem 0 .25rem; }
+  nav button.scene { display: block; width: 100%; text-align: left; padding: .4rem .5rem; border: 0; background: none; border-radius: 4px; font: inherit; cursor: pointer; }
+  nav button.scene[aria-current="true"] { background: #1d1b18; color: #fbfaf7; }
+  .controls { display: grid; gap: .5rem; margin-bottom: 1rem; }
+  .controls fieldset { border: 1px solid #ccc6bb; border-radius: 4px; padding: .35rem .5rem; margin: 0; }
+  .controls legend { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: #6b6458; }
+  .controls label { margin-right: .75rem; white-space: nowrap; }
+  section.stage { overflow: auto; padding: 1rem 1.5rem; }
+  .note { max-width: 70rem; background: #fbfaf7; border: 1px solid #ccc6bb; border-radius: 4px; padding: .6rem .9rem; margin-bottom: 1rem; }
+  .note h3 { margin: 0 0 .25rem; font-size: 1rem; }
+  .note ul { margin: .25rem 0 0; padding-left: 1.1rem; }
+  .gapkey { display: inline-block; outline: 2px dotted #a36a00; outline-offset: 2px; padding: 0 .25rem; }
+  .frames { display: flex; gap: 1.5rem; align-items: flex-start; }
+  .frame h4 { margin: 0 0 .35rem; font-size: 12px; color: #6b6458; font-weight: 600; }
+  .frame h4 a { color: inherit; }
+  .phone iframe { width: 390px; height: 844px; }
+  .desk { width: 806px; height: 563px; overflow: hidden; }
+  .desk iframe { width: 1280px; height: 894px; transform: scale(.63); transform-origin: 0 0; }
+  iframe { border: 1px solid #8a8378; background: #fff; display: block; }
+</style>
+</head>
+<body>
+<nav>
+  <h1>Uploader mockup</h1>
+  <p class="lede">Built from the app’s real theme and component CSS. Throwaway: nothing here is app code. Every string, with its source and reasons: <a href="copy.html" target="_blank">the copy sheet</a>.</p>
+  <div class="controls">
+    <fieldset><legend>Palette</legend>
+      <label><input type="radio" name="theme" value="day" checked> Label</label>
+      <label><input type="radio" name="theme" value="night"> Label night</label></fieldset>
+    <fieldset><legend>Phone header</legend>
+      <label><input type="radio" name="hdr" value="word" checked> Mark and wordmark</label>
+      <label><input type="radio" name="hdr" value="mark"> Mark alone</label></fieldset>
+    <fieldset><legend>Error and warning alerts</legend>
+      <label><input type="radio" name="alerts" value="tint" checked> Tinted panel</label>
+      <label><input type="radio" name="alerts" value="solid"> Solid fill</label></fieldset>
+    <fieldset><legend>Server gaps</legend>
+      <label><input type="checkbox" name="gaps" checked> Outline what the server can’t supply yet</label></fieldset>
+  </div>
+  <div id="scenes"></div>
+</nav>
+<section class="stage">
+  <div class="note" id="note"></div>
+  <div class="frames">
+    <div class="frame phone"><h4>Phone, 390 px, iPhone copy · <a id="open-phone" target="_blank">open</a></h4><iframe id="phone" title="Phone view"></iframe></div>
+    <div class="frame"><h4>Desktop, 1280 px, shown at 63% · <a id="open-desk" target="_blank">open full size</a></h4><div class="desk"><iframe id="desk" title="Desktop view"></iframe></div></div>
+  </div>
+</section>
+<script>
+const GROUPS = [
+  ['Start', [
+    ['first-visit', 'First visit', 'The page with nothing uploaded yet: the drop target, then the empty-library photo and its line.', []],
+    ['drag-over', 'Dragging files over', 'The whole page takes the drop.', []],
+    ['wrong-files', 'Wrong kind of files', 'Refused before anything uploads, because the files are named first.', []],
+  ]],
+  ['Before upload', [
+    ['before-upload', 'Two albums dropped', 'Each folder or .zip is one album. The source question is asked once for the batch.', []],
+    ['unlisted-at-selection', 'Unlisted from the start', 'For music MusicBrainz will never have.', ['Server gap: create_submission takes no route or names.']],
+    ['separate-tracks', 'Separate tracks', 'Each track gets its own artist and title.', ['Server gap: nowhere to send each track’s names.']],
+  ]],
+  ['Uploading', [
+    ['batch-sending', 'A batch uploading', 'Two uploading and one waiting its turn; up to three upload at once.', []],
+    ['trouble', 'Stopped or stuck', 'A dropped connection, a check that didn’t finish, and a lookup that couldn’t run. Nothing is lost in any of them.', []],
+    ['resume', 'Resume after closing', 'A closed page loses the files, so the member picks them again.', []],
+    ['signed-out', 'Signed out', 'The sign-in expired mid-upload.', []],
+  ]],
+  ['After upload', [
+    ['checking-matching', 'Checking and looking up', 'The record slides further in at each stage; a slow stage says so.', []],
+    ['matched', 'Matched', 'A match, an unlisted album, and the all-done line.', []],
+    ['push-back', 'Not found', 'Unlisted music first, then the fixes for a published album.', []],
+    ['push-back-published', 'Not found, published album', 'The fixes, in the order a person tries them.', []],
+    ['push-back-unlisted', 'Not found, adding as unlisted', 'The form opens in the row; nothing uploads again.', []],
+    ['rejected', 'Didn’t go in', 'A failed check and a duplicate. Each stays at the top until dismissed.', []],
+  ]],
+  ['Overview', [
+    ['history', 'Earlier uploads', 'Finished uploads fold into one line each.', []],
+    ['every-state', 'Every state at once', 'All the rows, with the summary of what needs you on top.', []],
+  ]],
+];
+const state = { scene: 'first-visit', theme: 'day', hdr: 'word', alerts: 'tint', gaps: true };
+const nav = document.getElementById('scenes');
+for (const [g, items] of GROUPS) {
+  nav.insertAdjacentHTML('beforeend', `<h2>${g}</h2>`);
+  for (const [id, label] of items) nav.insertAdjacentHTML('beforeend', `<button class="scene" data-id="${id}">${label}</button>`);
+}
+function url(extra) {
+  const p = new URLSearchParams({ scene: state.scene, theme: state.theme, hdr: state.hdr, alerts: state.alerts, gaps: state.gaps ? '1' : '0', ...extra });
+  return 'app.html?' + p;
+}
+function render() {
+  for (const b of nav.querySelectorAll('button.scene')) b.setAttribute('aria-current', String(b.dataset.id === state.scene));
+  const item = GROUPS.flatMap(([, i]) => i).find(([id]) => id === state.scene);
+  document.getElementById('note').innerHTML = `<h3>${item[1]}</h3><p style="margin:0">${item[2]}</p>${item[3].length ? `<ul>${item[3].map(n => `<li>${n}</li>`).join('')}</ul>` : ''}
+    ${state.gaps ? '<p style="margin:.4rem 0 0;font-size:12px"><span class="gapkey">Dotted outline</span> marks a part the server can’t supply yet.</p>' : ''}`;
+  const p = url({ ios: '1' }), d = url({});
+  document.getElementById('phone').src = p; document.getElementById('desk').src = d;
+  document.getElementById('open-phone').href = p; document.getElementById('open-desk').href = d;
+  history.replaceState(null, '', '?' + new URLSearchParams({ scene: state.scene, theme: state.theme, hdr: state.hdr, alerts: state.alerts }));
+}
+nav.addEventListener('click', e => { const b = e.target.closest('button.scene'); if (b) { state.scene = b.dataset.id; render(); } });
+document.querySelector('.controls').addEventListener('change', e => { const t = e.target; state[t.name] = t.type === 'checkbox' ? t.checked : t.value; render(); });
+const init = new URLSearchParams(location.search);
+for (const k of ['scene', 'theme', 'hdr', 'alerts']) if (init.get(k)) { state[k] = init.get(k); const r = document.querySelector(`input[name="${k}"][value="${state[k]}"]`); if (r) r.checked = true; }
+render();
+</script>
+</body>
+</html>

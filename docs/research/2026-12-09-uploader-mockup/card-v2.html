@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dubplate-label">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upload card, round 2 · dubplate mockup</title>
+<link rel="stylesheet" href="css/app.css">
+<style>
+  @font-face { font-family: 'Permanent Marker'; src: url('fonts/PermanentMarker-Regular.ttf'); font-display: swap; }
+  .catalog { font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+  .printed { border: 2px solid var(--color-base-content); border-radius: 2px;
+    box-shadow: 3px 3px 0 0 color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent); }
+  /* The small sleeve: a 56px square whose record slides home stage by stage. */
+  .sl { --s: 3.5rem; --peek: 1.35rem; position: relative; width: calc(var(--s) + var(--peek)); height: var(--s); flex: none; }
+  .sl .rec { position: absolute; top: 6%; width: calc(var(--s) * .88); height: calc(var(--s) * .88); left: calc(var(--s) * .06 + var(--peek) * var(--out, 1));
+    transition: left 700ms cubic-bezier(.2,.7,.2,1); }
+  .sl .rec img { width: 100%; height: 100%; display: block; }
+  .sl .jacket { position: absolute; top: 0; left: 0; width: var(--s); height: var(--s); overflow: hidden; }
+  .sl .jacket img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .stage-0 { --out: 1; } .stage-1 { --out: .66; } .stage-2 { --out: .36; } .stage-3 { --out: 0; }
+  .blank .jacket { background: var(--color-base-300); display: grid; place-items: center; }
+  .blank .jacket::after { content: ''; width: 40%; aspect-ratio: 1; border-radius: 50%; background: #0b0a09;
+    box-shadow: inset 0 0 0 .3rem #f3e8cf; }
+  @media (prefers-reduced-motion: reduce) { .sl .rec, .bar-fill { transition: none; } }
+  .bar { height: 4px; background: color-mix(in oklab, var(--color-base-content) 15%, transparent); border-radius: 0; overflow: hidden; }
+  .bar-fill { height: 100%; background: var(--color-primary); transition: width 400ms linear; }
+  .bar-busy { background: repeating-linear-gradient(90deg, var(--color-primary) 0 12px, transparent 12px 20px); opacity: .55; }
+  .need { box-shadow: inset 4px 0 0 0 var(--ink-warning); }
+  .bad { box-shadow: inset 4px 0 0 0 var(--ink-error); }
+  .row { display: flex; gap: 2.5rem; align-items: flex-start; flex-wrap: wrap; }
+  .col-desk { width: 40rem; } .col-phone { width: 20.375rem; }
+</style>
+</head>
+<body class="bg-base-200 text-base-content">
+<main class="px-8 py-8 flow [--flow-space:2rem]" id="main"></main>
+<script>
+const q = new URLSearchParams(location.search);
+document.documentElement.dataset.theme = q.get('theme') === 'night' ? 'dubplate-label-night' : 'dubplate-label';
+const btn = (t, c = '') => `<button type="button" class="btn ${c}">${t}</button>`;
+const cancel = '<button type="button" class="btn btn-ghost px-3 hidden @md:inline-flex">Cancel</button><button type="button" class="btn btn-ghost btn-square @md:hidden" aria-label="Cancel this upload"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.25" stroke-linecap="square"/></svg></button>';
+
+function sleeve(a) {
+  return `<div class="sl stage-${a.stage} ${a.art ? '' : 'blank'}" aria-hidden="true"><div class="rec"><img src="mark/mark-medium.svg" alt=""></div>
+    <div class="jacket printed">${a.art ? `<img src="${a.art}" alt="">` : ''}</div></div>`;
+}
+
+// One upload: the sleeve, the names, one status line, an optional bar, and whatever the member can do.
+function item(a) {
+  const tone = a.tone === 'need' ? 'need' : a.tone === 'bad' ? 'bad' : '';
+  const status = `<p class="text-sm ${a.tone === 'need' ? 'text-ink-warning font-semibold' : a.tone === 'bad' ? 'text-ink-error font-semibold' : a.tone === 'good' ? 'text-ink-success font-semibold' : ''}">${a.status}</p>`;
+  const bar = a.bar === undefined ? '' : a.bar === 'busy'
+    ? `<div class="bar mt-2"><div class="bar-fill bar-busy" style="width:100%"></div></div>`
+    : `<div class="bar mt-2"><div class="bar-fill" style="width:${a.bar}%"></div></div>`;
+  return `<li class="@container ${tone}" id="${a.id || ''}"><div class="flex items-start gap-3 p-4 @md:gap-4">${sleeve(a)}
+      <div class="min-w-0 flex-1">
+        <p class="font-semibold leading-snug line-clamp-2">${a.artist}</p>
+        <p class="leading-snug line-clamp-2">${a.album}</p>
+        <div class="mt-1">${status}</div>${bar}
+      </div>
+      ${a.action ? `<div class="shrink-0" data-action>${a.action}</div>` : ''}</div>
+      ${a.more ? `<div class="px-4 pb-4 @md:pl-[6.85rem] flow [--flow-space:.75rem]">${a.more}</div>` : ''}</li>`;
+}
+
+const covers = 'img/covers/';
+const ACTIVE = [
+  { id: 'u-perry', artist: 'Lee “Scratch” Perry', album: 'Black Ark Dubplates, Vol. 2', stage: 2, tone: 'need', status: 'No match on MusicBrainz',
+    more: `<p class="text-sm [text-wrap:pretty]">MusicBrainz didn’t find this album, so it can’t go into the main library as it is. If MusicBrainz will never know it, such as a home recording or a bootleg, add it as unlisted music under the names you give it.</p>
+      <div class="flex flex-wrap gap-2">${btn('Add as unlisted music', 'btn-primary')}${btn('Other ways to fix it')}</div>` },
+  { id: 'u-misty', artist: 'Misty in Roots', album: 'Live at the Counter Eurovision', stage: 1, tone: 'bad', status: '2 of 8 tracks are below CD quality',
+    more: `<p class="text-sm [text-wrap:pretty]">Albums go in whole, so this one can’t go in. <span class="font-semibold">Next:</span> get a CD-quality or better FLAC of tracks 3 and 5 and upload the album again.</p>
+      <div class="flex flex-wrap gap-2">${btn('Show the tracks')}${btn('Dismiss', 'btn-ghost')}</div>` },
+  { id: 'demo', artist: 'The Skatalites', album: 'Ska Authentic', art: covers + 'the-skatalites-live-at-fabrik-hamburg.webp', stage: 0, status: 'Sending, 212 of 380 MB', bar: 56, action: cancel },
+  { artist: 'Culture', album: 'Two Sevens Clash', stage: 0, status: 'Sending, 70 of 388 MB', bar: 18, action: cancel },
+  { artist: 'The Slits', album: 'Cut', art: covers + 'rough-trade-notting-hill.webp', stage: 0, status: 'Waiting for a free slot', action: cancel },
+  { artist: 'Junior Murvin', album: 'Police and Thieves', stage: 1, status: 'Checking the files', bar: 'busy' },
+  { artist: 'Millie Small', album: 'My Boy Lollipop', art: covers + 'millie-small-arrives-at-schiphol.webp', stage: 3, tone: 'good', status: 'Matched. It goes into the library shortly.' },
+];
+const EARLIER = [['Ruts', 'The Crack', 'In the library'], ['Burning Spear', 'Marcus Garvey', 'Cancelled'], ['The Abyssinians', 'Satta Massagana', 'Expired, files cleared']];
+
+function page() {
+  return `<section class="flow [--flow-space:1rem]">
+    <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"><h2 class="display text-2xl">Your uploads</h2>
+      <p class="text-sm">Sending 3 albums: 282 of 1,149 MB so far</p></div>
+    <div role="status" class="alert alert-soft alert-warning border-warning text-base-content grid-flow-row grid-cols-1 justify-items-start text-start">
+      <p class="font-semibold text-ink-warning">2 uploads need you</p>
+      <ul class="list-disc pl-5 text-sm"><li><a class="link" href="#u-perry">Black Ark Dubplates, Vol. 2: no match on MusicBrainz</a></li>
+        <li><a class="link" href="#u-misty">Live at the Counter Eurovision: 2 tracks below CD quality</a></li></ul></div>
+    <ul class="list bg-base-100 divide-y divide-base-300">${ACTIVE.map(item).join('')}</ul>
+    <details class="text-sm"><summary class="cursor-pointer min-h-11 flex items-center catalog">Earlier (3)</summary>
+      <ul class="divide-y divide-base-300">${EARLIER.map(([a, t, s]) => `<li class="flex flex-wrap justify-between gap-x-3 py-2"><span>${a} · ${t}</span><span class="opacity-80">${s}</span></li>`).join('')}</ul></details>
+    <label class="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" class="toggle toggle-primary" checked> Keep my screen awake while sending</label>
+  </section>`;
+}
+
+document.getElementById('main').innerHTML = `
+  <header class="flow [--flow-space:.5rem] max-w-[62rem]"><h1 class="display page-title text-4xl">The upload list, round 2</h1>
+    <p class="[text-wrap:pretty]">Built from the prior-art study: each upload is a compact row (Uppy, Ant Design, FilePond), one status line and a thin bar replace the four-step row, problems open in place, and a summary at the top links to anything that needs you (the UK government’s error-summary pattern). Your small square carries the stage: the record slides home as the upload moves along. Press “Play one upload” to watch the Skatalites row go from sending to matched.</p>
+    <button type="button" class="btn btn-primary" id="play">Play one upload</button></header>
+  <div class="row"><div class="col-desk">${page()}</div><div class="col-phone">${page()}</div></div>`;
+
+// The demo: walk each copy of the Skatalites row from sending to matched.
+document.getElementById('play').addEventListener('click', () => {
+  for (const li of document.querySelectorAll('li#demo')) {
+    const sl = li.querySelector('.sl'), st = li.querySelector('p.text-sm'), fill = li.querySelector('.bar-fill');
+    const set = (stage, text, cls, w, busy) => { sl.className = sl.className.replace(/stage-\d/, 'stage-' + stage); st.textContent = text; st.className = 'text-sm ' + cls;
+      if (fill) { fill.style.width = w + '%'; fill.classList.toggle('bar-busy', !!busy); fill.parentElement.style.display = w === null ? 'none' : ''; } };
+    let mb = 212;
+    const tick = setInterval(() => { mb = Math.min(380, mb + 34); set(0, `Sending, ${mb} of 380 MB`, '', mb / 380 * 100); if (mb >= 380) { clearInterval(tick);
+      setTimeout(() => { set(1, 'Checking the files', '', 100, true); const act = li.querySelector('[data-action]'); if (act) act.remove(); }, 500);
+      setTimeout(() => set(2, 'Matching on MusicBrainz', '', 100, true), 2300);
+      setTimeout(() => set(3, 'Matched. It goes into the library shortly.', 'text-ink-success font-semibold', null), 4100); } }, 250);
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Uploader copy · dubplate mockup</title>
+<script src="copy.js"></script>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; background: #fbfaf7; color: #1d1b18; margin: 0; padding: 2rem; }
+  main { max-width: 70rem; margin: 0 auto; }
+  h1 { margin: 0 0 .25rem; } p.lede { margin: 0 0 1.5rem; max-width: 50rem; }
+  h2 { margin: 2rem 0 .5rem; font-size: 1.1rem; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; vertical-align: top; padding: .45rem .6rem; border-bottom: 1px solid #ddd6ca; }
+  th { font-size: 12px; color: #6b6458; font-weight: 600; }
+  td.text { width: 42%; } td.src { width: 7rem; white-space: nowrap; } td.why { color: #4a453d; font-size: 14px; }
+  .tag { display: inline-block; padding: 0 .4rem; border: 1px solid; border-radius: 3px; font-size: 12px; }
+  .contract { color: #1d5c34; } .PCF { color: #1d3f5c; } .redraft { color: #8a4b00; } .new { color: #6b2a75; }
+  .legend span { margin-right: 1rem; }
+</style>
+</head>
+<body><main>
+<h1>Uploader copy</h1>
+<p class="lede">Every string on the upload page, in the order a member meets it. The register is Microsoft’s style for end users, which the identity spec names: plain, warm, second person, no puns. The web standard keeps “MusicBrainz” to the no-match screen and keeps developer words off the page. Contract strings stay word for word.</p>
+<p class="legend"><span class="tag contract">contract</span> verbatim from the reject reasons or the group-scale spec
+<span class="tag PCF">PCF</span> verbatim from the 2026-09-01 copy contract
+<span class="tag redraft">redraft</span> a PCF string rewritten
+<span class="tag new">new</span> no earlier string</p>
+<div id="t"></div>
+</main>
+<script>
+document.getElementById('t').innerHTML = DECK.map(([group, rows]) => `<h2>${group}</h2><table><thead><tr><th>Text</th><th>Source</th><th>Why it reads this way</th></tr></thead><tbody>${
+  rows.map(([, text, src, why]) => `<tr><td class="text">${text}</td><td class="src"><span class="tag ${src}">${src}</span></td><td class="why">${why}</td></tr>`).join('')}</tbody></table>`).join('');
+</script>
+</body>
+</html>

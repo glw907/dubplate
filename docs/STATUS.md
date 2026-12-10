@@ -24,7 +24,8 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
 
 ## Next action
 1. `intake`'s web half (the uploader page, the copy, #57, #58, #83, #85, and #84's client halves and `RequireMember`)
-   waits for a daytime brainstorm with UI prototyping. The deck already holds the `route_unlisted` error lines.
+   joins artist photos (#187) in one spec. A fresh brainstorm launched with `claude-as brainstorm` starts from
+   `docs/research/2026-12-09-uploader-brainstorm.md` and its mockup, and opens on who may add an artist's photo.
 2. #219 (bound the busy retry) and #159's `Tunables` split are open; neither blocks the web half.
 3. #135 lands in the daytime, after a count of the Go comments the Vale grammar would flag.
 
