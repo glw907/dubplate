@@ -368,7 +368,7 @@ and the depth system. The ledgers and the refined specimen are in
 | Interaction | Tabs and header links get a hover state; tabs, album figures, and list rows take a pointer cursor. Header nav links and the theme toggle meet 44px. |
 | Motion | The record slides home in 300 ms. The theme cross-fade and the indeterminate progress bar are the only other motion. Under `prefers-reduced-motion: reduce`, all of it stops, the button press included. |
 | Control tiers | Three tiers, by what a person does. Raised, to press: buttons and the printed card with its hard shadow. Level, to choose: the 2px keyline rule, flat, with no fill and no shadow. Recessed, to type or open: fields, selects, and the file input, with the rule, the inset shadow, and the field fill. |
-| One frame | One choice control takes one frame. A group of answers shares one 2px keyline frame with hairlines between the answers, as every framed list takes the printed object rule. Separate boxed tiles stack into a heavy column. |
+| One frame | One choice control takes one frame. A group of answers shares one 2px keyline frame with hairlines between the answers. Separate boxed tiles stack into a heavy column. |
 | State recipes | One recipe per state. Chosen: the rule turns `--ink-primary` over a 10 percent primary tint, with a check where the answer sits in a group. Focus: the 2px `--ink-primary` outline at a 2px offset. Hover: a 6 percent ink tint. Disabled: faded, with a not-allowed cursor. A chosen picture keeps its printed frame, which turns primary with its shadow and gains a check in the corner. |
 | Surface ladder | In OKLab lightness. By day, the row panel (base-200) sits 0.041 below the page and the field 0.034 above it. At night, the field sits about twice the day step above the page and 0.040 above the night panel, which is lighter than the page. The field fill is base-100 mixed 45 percent into white by day and 91 percent at night: 1.11:1 and 1.23:1 against the page (Geoff chose the second of three steps, 2026-12-09). The 2px rule, not the fill, marks the control. |
 | Alerts | Tinted panels with a border in the tone's ink. Solid red stays reserved for the primary action. |
@@ -378,8 +378,8 @@ and the depth system. The ledgers and the refined specimen are in
 
 These remain for rung 7, whose uploader and album pages are already Geoff's scheduled design
 review. Each follows the rules above. Geoff ruled the phone header, the tinted alerts, and the
-theme cross-fade (revision 1.4): the phone header keeps the mark and the wordmark until
-navigation arrives, the alerts are in "Refinement", and the cross-fade is in its Motion row.
+theme cross-fade (revision 1.4). The phone header keeps the mark and the wordmark until
+navigation arrives; "Refinement" holds the alerts and the cross-fade.
 The list view below was shown but not ruled, so rung 7 presents it for a verdict rather than
 building it as settled.
 
@@ -395,7 +395,7 @@ building it as settled.
   inscription in the record's run-out area naming who added the album and when, the way
   pressing plants etch matrix numbers into the dead wax.
 - Phone layouts: the top-peek album grid and the stacked login.
-- Motion: the record's turn (W5.10). Every animation stops under `prefers-reduced-motion`.
+- Motion: the record's turn (W5.10).
 
 The photo curation pass is separate from rung 7. Its inputs are the research reports named at
 the top of this spec, including the photographer outreach list, whose strongest leads for the
