@@ -690,10 +690,11 @@
    * 2px keyline frame, flat, with a hairline between its answers. Each
    * answer is a label around a visually hidden native radio, so the
    * browser keeps the group's arrow keys and its one tab stop. A
-   * chosen answer draws an `--ink-primary` rule inside the frame over
-   * a 10 percent primary tint and shows its check; a hovered one takes
-   * a 6 percent ink tint; a disabled one fades. The focus ring sits
-   * inside the frame, so a neighbor never covers it.
+   * chosen answer takes a 10 percent primary tint, and its icon and
+   * check turn `--ink-primary`; a hovered one takes a 6 percent ink
+   * tint; a disabled one fades. The focus ring is the only primary
+   * rule, drawn inside the frame so a neighbor never covers it, which
+   * keeps focus distinct from the chosen answer.
    */
   :where(.choice-group) {
     display: grid;
@@ -731,7 +732,6 @@
 
   :where(.choice:has(:checked)) {
     background-color: color-mix(in oklab, var(--color-primary) 10%, var(--color-base-100));
-    box-shadow: inset 0 0 0 2px var(--ink-primary);
   }
 
   :where(.choice:has(:checked) > svg) {
@@ -744,7 +744,7 @@
 
   :where(.choice:has(:focus-visible)) {
     outline: 2px solid var(--ink-primary);
-    outline-offset: -6px;
+    outline-offset: -4px;
   }
 
   @media (hover: hover) {

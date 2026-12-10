@@ -2466,17 +2466,10 @@ function nearRGBA(a: RGBA, b: RGBA, tolerance = 2): boolean {
   return a.every((byte, i) => Math.abs(byte - b[i]) <= tolerance);
 }
 
-/** The pixel `dx` CSS pixels inside `elementId`'s left edge, at its vertical middle (the rule a chosen answer draws). */
-async function pixelInside(page: Page, elementId: string, dx: number): Promise<RGBA> {
-  const r = await page.locator(`#${elementId}`).boundingBox();
-  if (r === null) throw new Refusal(`#${elementId} has no box`);
-  return paintedPixelAt(page, Math.floor(r.x + dx), Math.floor(r.y + r.height / 2));
-}
-
 /**
  * The pixel at the horizontal middle of `elementId`, 9px below its top
- * edge: inside the answer's ground, clear of its 2px rule, of the
- * focus ring 4 to 6px in, and of the vertically centered text and icons.
+ * edge: inside the answer's ground, clear of the focus ring 4 to 6px
+ * in and of the vertically centered text and icons.
  */
 async function groundOf(page: Page, elementId: string): Promise<RGBA> {
   const r = await page.locator(`#${elementId}`).boundingBox();
@@ -2495,10 +2488,10 @@ const CHOSEN_TINT = { label: '#f1d9c2', 'label-night': '#2b1d19' } as const;
 /**
  * `component/choice-group/chosen`: in both palettes, the chosen answer
  * (the fixture's first, checked in the markup) paints the 10 percent
- * primary tint, draws its 2px `--ink-primary` rule inside the frame,
- * and shows its check, while a resting answer paints the frame's
- * base-100 and hides its check. The fixture state is the first radio
- * reading `:checked`.
+ * primary tint and shows its check, its icon and check both set in
+ * `--ink-primary`, while a resting answer paints the frame's base-100,
+ * keeps its icon in base-content, and hides its check. The fixture
+ * state is the first radio reading `:checked`.
  */
 async function choiceGroupChosenRow(browser: Browser, endpoints: Endpoints): Promise<void> {
   const id = 'component/choice-group/chosen';
@@ -2516,19 +2509,25 @@ async function choiceGroupChosenRow(browser: Browser, endpoints: Endpoints): Pro
       }
       const p = visit.page;
       const tint = await groundOf(p, SPEC.choice(0));
-      const rule = await pixelInside(p, SPEC.choice(0), 1);
+      const inked = async (sel: string) =>
+        paintedColor(p, await p.locator(sel).evaluate((el) => getComputedStyle(el).color));
+      const icon = await inked(`#${SPEC.choice(0)} > svg`);
+      const check = await inked(`#${SPEC.check(0)}`);
+      const restingIcon = await inked(`#${SPEC.choice(1)} > svg`);
       const resting = await groundOf(p, SPEC.choice(1));
       const checkShown = await p.locator(`#${SPEC.check(0)}`).isVisible();
       const restingCheck = await p.locator(`#${SPEC.check(1)}`).isVisible();
       const ok =
         nearRGBA(tint, hexRGBA(CHOSEN_TINT[state.palette])) &&
-        nearRGBA(rule, hexRGBA(INK_PRIMARY[state.palette])) &&
+        sameRGBA(icon, hexRGBA(INK_PRIMARY[state.palette])) &&
+        sameRGBA(check, hexRGBA(INK_PRIMARY[state.palette])) &&
+        sameRGBA(restingIcon, hexRGBA(BASE_CONTENT[state.palette])) &&
         nearRGBA(resting, hexRGBA(BASE_100[state.palette])) &&
         checkShown &&
         !restingCheck;
       property = property && ok;
       details.push(
-        `${state.palette}: tint [${tint.join(',')}] want ${CHOSEN_TINT[state.palette]}; rule [${rule.join(',')}] want ${INK_PRIMARY[state.palette]}; resting [${resting.join(',')}] want ${BASE_100[state.palette]}; check shown ${checkShown}, resting check shown ${restingCheck}`
+        `${state.palette}: tint [${tint.join(',')}] want ${CHOSEN_TINT[state.palette]}; icon [${icon.join(',')}] and check [${check.join(',')}] want ${INK_PRIMARY[state.palette]}; resting icon [${restingIcon.join(',')}] want ${BASE_CONTENT[state.palette]}; resting [${resting.join(',')}] want ${BASE_100[state.palette]}; check shown ${checkShown}, resting check shown ${restingCheck}`
       );
     } finally {
       await context.close();
