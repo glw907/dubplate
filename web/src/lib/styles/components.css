@@ -417,7 +417,7 @@
    * control, so the night keyline stays the base keyline.
    */
   :where(.input, .select, .textarea, .file-input) {
-    background-color: var(--field-fill);
+    background-color: var(--field-fill, var(--color-base-100));
     box-shadow: inset 0 1px 2px color-mix(in oklab, var(--keyline-base) 20%, transparent);
   }
 
@@ -434,10 +434,28 @@
   }
 
   /*
-   * A colored fill (every status alert) sits under 3:1 against the
-   * ring, so a focusable inside one takes a page-colored halo under
-   * it: 6px of base-100 fills the offset gap and reaches 2px past the
-   * ring's outer edge (W9.1's halo, the mechanism VI gives the header).
+   * A disabled field keeps DaisyUI's disabled look (base-200, flat, a
+   * faded placeholder), which the recessed recipe above would otherwise
+   * repaint as an enabled field. The selectors are DaisyUI 5.8.1's own
+   * (`daisyui/components/input.css`).
+   */
+  :where(.input, .select, .textarea, .file-input):where(:disabled, [disabled], :has(> :disabled), fieldset:disabled *) {
+    background-color: var(--color-base-200);
+    box-shadow: none;
+    cursor: not-allowed;
+  }
+
+  :where(.input, .textarea):where(:disabled, [disabled], :has(> :disabled), fieldset:disabled *)::placeholder,
+  :where(.input, .textarea):where(:has(> :disabled), fieldset:disabled *) ::placeholder {
+    opacity: 0.5;
+  }
+
+  /*
+   * A colored fill (a solid status alert; `Alert.svelte`'s tinted
+   * panels sit near base-100) can sit under 3:1 against the ring, so a
+   * focusable inside one takes a page-colored halo under it: 6px of
+   * base-100 fills the offset gap and reaches 2px past the ring's outer
+   * edge (W9.1's halo, the mechanism VI gives the header).
    * Every rule here shares zero specificity, so the later declaration
    * wins: this one sits after each `box-shadow` a focusable carries
    * (the button's printed shadow, the flat buttons' none, the inputs'
@@ -685,22 +703,22 @@
    * which `ChoiceGroup.svelte` renders: one choice control takes one
    * 2px keyline frame, flat, with a hairline between its answers. Each
    * answer is a label around a visually hidden native radio, so the
-   * browser keeps the group's arrow keys and its one tab stop. A
-   * chosen answer takes a 10 percent primary tint, and its icon and
-   * check turn `--ink-primary`; a hovered one takes a 6 percent ink
-   * tint; a disabled one fades. The focus ring is the only primary
-   * rule, drawn inside the frame so a neighbor never covers it, which
-   * keeps focus distinct from the chosen answer.
+   * browser keeps the group's arrow keys and its one tab stop. A chosen
+   * answer's rule turns `--ink-primary`, drawn inside the frame over a
+   * 10 percent primary tint, and its icon and check take the ink; a
+   * hovered one takes a 6 percent ink tint; a disabled one fades. Focus
+   * is the one ring, 2px outside the answer and painted over its
+   * neighbors, so it never reads as the chosen rule.
    */
   :where(.choice-group) {
     display: grid;
     border: var(--border) solid var(--keyline-base);
     border-radius: var(--radius-field);
     background-color: var(--color-base-100);
-    overflow: hidden;
   }
 
   :where(.choice) {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 0.5rem;
@@ -710,6 +728,17 @@
     font-size: 0.875rem;
     font-weight: 500;
     line-height: 1.2;
+  }
+
+  /* The frame's inner corners, so a tinted first or last answer stays inside them. */
+  :where(.choice-group > .choice:first-child) {
+    border-start-start-radius: calc(var(--radius-field) - var(--border));
+    border-start-end-radius: calc(var(--radius-field) - var(--border));
+  }
+
+  :where(.choice-group > .choice:last-child) {
+    border-end-start-radius: calc(var(--radius-field) - var(--border));
+    border-end-end-radius: calc(var(--radius-field) - var(--border));
   }
 
   :where(.choice + .choice) {
@@ -728,6 +757,7 @@
 
   :where(.choice:has(:checked)) {
     background-color: color-mix(in oklab, var(--color-primary) 10%, var(--color-base-100));
+    box-shadow: inset 0 0 0 var(--border) var(--ink-primary);
   }
 
   :where(.choice:has(:checked) > svg) {
@@ -739,8 +769,9 @@
   }
 
   :where(.choice:has(:focus-visible)) {
+    z-index: 1;
     outline: 2px solid var(--ink-primary);
-    outline-offset: -4px;
+    outline-offset: 2px;
   }
 
   @media (hover: hover) {

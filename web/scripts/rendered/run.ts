@@ -1448,6 +1448,9 @@ const BASE_CONTENT = { label: '#1f1b16', 'label-night': '#efe4cc' } as const;
 /** `--color-base-100`, the plain page background surrounding the fixture set. */
 const BASE_100 = { label: '#f4ead3', 'label-night': '#1c1916' } as const;
 
+/** `--color-base-200`, the row panel's ground and a disabled field's (VI's palette tables). */
+const BASE_200 = { label: '#eadcbc', 'label-night': '#24201c' } as const;
+
 /** sRGB relative luminance (WCAG 2.2), from 0-255 channel bytes. */
 function srgbToLinear(channel: number): number {
   const c = channel / 255;
@@ -2380,6 +2383,7 @@ const SPEC = {
   radio: (n: number) => `rendered-cs-radio-${n}`,
   check: (n: number) => `rendered-cs-check-${n}`,
   field: 'rendered-cs-field',
+  disabledField: 'rendered-cs-disabled-field',
   placeholderField: 'rendered-cs-placeholder-field',
   alert: (tone: string) => `rendered-cs-alert-${tone}`,
   button: (kind: string, status: Status | null) => `rendered-cs-${kind}-${status ?? 'plain'}`
@@ -2426,6 +2430,7 @@ function specimenMarkup(): string {
   return [
     `<fieldset class="fieldset"><legend class="fieldset-legend">Where did these files come from?</legend><div id="${SPEC.choiceGroup}" class="choice-group">${answers}</div></fieldset>`,
     `<input id="${SPEC.field}" type="text" class="input" aria-label="${SPEC.field}">`,
+    `<input id="${SPEC.disabledField}" type="text" class="input" disabled aria-label="${SPEC.disabledField}">`,
     `<input id="${SPEC.placeholderField}" type="text" class="input" placeholder="A store name" aria-label="${SPEC.placeholderField}">`,
     ...SPEC_ALERTS.map((a) => `<div id="${SPEC.alert(a.tone)}" role="status" class="${a.className}"><p>A ${a.tone} message</p></div>`),
     `<div class="flex flex-wrap gap-2">${buttons.join('')}</div>`,
@@ -2441,13 +2446,20 @@ function nearRGBA(a: RGBA, b: RGBA, tolerance = 2): boolean {
 
 /**
  * The pixel at the horizontal middle of `elementId`, 9px below its top
- * edge: inside the answer's ground, clear of the focus ring 4 to 6px
- * in and of the vertically centered text and icons.
+ * edge: inside the answer's ground, clear of the chosen rule and of the
+ * vertically centered text and icons.
  */
 async function groundOf(page: Page, elementId: string): Promise<RGBA> {
   const r = await page.locator(`#${elementId}`).boundingBox();
   if (r === null) throw new Refusal(`#${elementId} has no box`);
   return paintedPixelAt(page, Math.floor(r.x + r.width / 2), Math.floor(r.y + 9));
+}
+
+/** The pixel 1px inside `elementId`'s left edge at its vertical middle, where a chosen answer draws its rule. */
+async function ruleOf(page: Page, elementId: string): Promise<RGBA> {
+  const r = await page.locator(`#${elementId}`).boundingBox();
+  if (r === null) throw new Refusal(`#${elementId} has no box`);
+  return paintedPixelAt(page, Math.floor(r.x + 1), Math.floor(r.y + r.height / 2));
 }
 
 /**
@@ -2481,11 +2493,12 @@ interface Verdict {
 
 /**
  * `component/choice-group/chosen`, one palette: the chosen answer (the
- * fixture's first, checked in the markup) paints the 10 percent primary
- * tint and shows its check, its icon and check both set in
- * `--ink-primary`, while a resting answer paints the frame's base-100,
- * keeps its icon in base-content, and hides its check. The fixture
- * state is the first radio reading `:checked`.
+ * fixture's first, checked in the markup) draws its `--ink-primary`
+ * rule inside the frame over the 10 percent primary tint and shows its
+ * check, its icon and check both set in the ink, while a resting answer
+ * paints the frame's base-100, keeps its icon in base-content, and
+ * hides its check. The fixture state is the first radio reading
+ * `:checked`.
  */
 async function chosenVerdict(p: Page, palette: 'label' | 'label-night'): Promise<Verdict> {
   if (!(await p.locator(`#${SPEC.radio(0)}`).isChecked())) {
@@ -2493,6 +2506,7 @@ async function chosenVerdict(p: Page, palette: 'label' | 'label-night'): Promise
   }
   const inked = async (sel: string) => paintedColor(p, await p.locator(sel).evaluate((el) => getComputedStyle(el).color));
   const tint = await groundOf(p, SPEC.choice(0));
+  const rule = await ruleOf(p, SPEC.choice(0));
   const resting = await groundOf(p, SPEC.choice(1));
   const icon = await inked(`#${SPEC.choice(0)} > svg`);
   const check = await inked(`#${SPEC.check(0)}`);
@@ -2501,6 +2515,7 @@ async function chosenVerdict(p: Page, palette: 'label' | 'label-night'): Promise
   const restingCheck = await p.locator(`#${SPEC.check(1)}`).isVisible();
   const property =
     nearRGBA(tint, hexRGBA(CHOSEN_TINT[palette])) &&
+    nearRGBA(rule, hexRGBA(INK_PRIMARY[palette])) &&
     sameRGBA(icon, hexRGBA(INK_PRIMARY[palette])) &&
     sameRGBA(check, hexRGBA(INK_PRIMARY[palette])) &&
     sameRGBA(restingIcon, hexRGBA(BASE_CONTENT[palette])) &&
@@ -2510,7 +2525,7 @@ async function chosenVerdict(p: Page, palette: 'label' | 'label-night'): Promise
   return {
     fixture: true,
     property,
-    detail: `${palette}: tint [${tint.join(',')}] want ${CHOSEN_TINT[palette]}; icon [${icon.join(',')}] and check [${check.join(',')}] want ${INK_PRIMARY[palette]}; resting icon [${restingIcon.join(',')}] want ${BASE_CONTENT[palette]}; resting [${resting.join(',')}] want ${BASE_100[palette]}; check shown ${checkShown}, resting check shown ${restingCheck}`
+    detail: `${palette}: tint [${tint.join(',')}] want ${CHOSEN_TINT[palette]}; rule [${rule.join(',')}] want ${INK_PRIMARY[palette]}; icon [${icon.join(',')}] and check [${check.join(',')}] want ${INK_PRIMARY[palette]}; resting icon [${restingIcon.join(',')}] want ${BASE_CONTENT[palette]}; resting [${resting.join(',')}] want ${BASE_100[palette]}; check shown ${checkShown}, resting check shown ${restingCheck}`
   };
 }
 
@@ -2518,16 +2533,23 @@ async function chosenVerdict(p: Page, palette: 'label' | 'label-night'): Promise
  * `component/field-fill/<light|dark>`: an empty `.input`'s background
  * paints the field fill, whose contrast with the page's base-100 is
  * VI's ratio within 0.02, so the field sits a step lighter than the
- * page.
+ * page, while a disabled one keeps DaisyUI's base-200 ground and no
+ * inset shadow.
  */
 async function fieldFillVerdict(p: Page, palette: 'label' | 'label-night'): Promise<Verdict> {
   const fill = await paintedProperty(p, SPEC.field, 'background-color');
   const ratio = contrastRatio(fill, hexRGBA(BASE_100[palette]));
   const want = FIELD_FILL_RATIO[palette];
+  const disabled = await paintedProperty(p, SPEC.disabledField, 'background-color');
+  const disabledShadow = await computedProperty(p, SPEC.disabledField, 'box-shadow');
   return {
     fixture: true,
-    property: fill[3] === 255 && Math.abs(ratio - want) <= 0.02,
-    detail: `fill [${fill.join(',')}] at ${ratio.toFixed(3)}:1 on ${BASE_100[palette]} (want ${want}:1 within 0.02, opaque)`
+    property:
+      fill[3] === 255 &&
+      Math.abs(ratio - want) <= 0.02 &&
+      sameRGBA(disabled, hexRGBA(BASE_200[palette])) &&
+      disabledShadow === 'none',
+    detail: `fill [${fill.join(',')}] at ${ratio.toFixed(3)}:1 on ${BASE_100[palette]} (want ${want}:1 within 0.02, opaque); disabled [${disabled.join(',')}] shadow ${disabledShadow} (want ${BASE_200[palette]}, none)`
   };
 }
 
@@ -2560,9 +2582,10 @@ async function placeholderVerdict(p: Page, palette: 'label' | 'label-night'): Pr
 /**
  * `component/alert-tint`, one palette: every tinted alert
  * (`Alert.svelte`'s `alert-soft`, plain and per status) is a panel, not
- * a fill: its background sits within 1.2:1 of base-100, its border
- * paints the tone's ink (the base keyline for the plain one), and its
- * text paints base-content at 4.5:1 or better on the panel.
+ * a fill: its background is tinted off base-100 and sits within 1.2:1
+ * of it, its border paints the tone's ink (the base keyline for the
+ * plain one), and its text paints base-content at 4.5:1 or better on
+ * the panel.
  */
 async function alertTintVerdict(p: Page, palette: 'label' | 'label-night'): Promise<Verdict> {
   const problems: string[] = [];
@@ -2576,7 +2599,9 @@ async function alertTintVerdict(p: Page, palette: 'label' | 'label-night'): Prom
     const panel = contrastRatio(bg, hexRGBA(BASE_100[palette]));
     const legible = contrastRatio(text, bg);
     measured.push(`${palette} ${a.tone}: panel ${panel.toFixed(2)}:1, text ${legible.toFixed(2)}:1`);
-    if (bg[3] !== 255 || panel > 1.2) problems.push(`${palette} ${a.tone}: background [${bg.join(',')}] at ${panel.toFixed(2)}:1 to base-100 (want a tint within 1.2:1)`);
+    if (bg[3] !== 255 || panel > 1.2 || sameRGBA(bg, hexRGBA(BASE_100[palette]))) {
+      problems.push(`${palette} ${a.tone}: background [${bg.join(',')}] at ${panel.toFixed(2)}:1 to base-100 (want a tint, not base-100, within 1.2:1)`);
+    }
     if (!sameRGBA(border, hexRGBA(wantBorder))) problems.push(`${palette} ${a.tone}: border [${border.join(',')}] (want ${wantBorder})`);
     if (!sameRGBA(text, hexRGBA(BASE_CONTENT[palette])) || legible < TEXT_FLOOR) {
       problems.push(`${palette} ${a.tone}: text [${text.join(',')}] at ${legible.toFixed(2)}:1 (want ${BASE_CONTENT[palette]}, ${TEXT_FLOOR}:1 or better)`);
@@ -2635,36 +2660,39 @@ function joinVerdicts(verdicts: Verdict[]): Verdict {
 }
 
 /**
- * The control system's read-only rows, on one specimen page per palette:
- * `component/field-fill/<scheme>` and `component/placeholder-contrast/<scheme>`
- * report per palette, and `component/choice-group/chosen`,
- * `component/alert-tint`, and `component/btn-dash-contrast` each fold
- * both palettes into one row. Every row's fixture state needs the
- * document stamped with its palette first.
+ * The control system's rows that read a resting page, on one specimen
+ * page per stamp: both cookie stamps and the `system` stamp in either
+ * preference, since `system` reaches the field fill through its own
+ * `light-dark()` declaration. `component/field-fill/<scheme>` and
+ * `component/placeholder-contrast/<scheme>` each fold the two stamps of
+ * their scheme, and `component/choice-group/chosen`,
+ * `component/alert-tint`, and `component/btn-dash-contrast` fold all
+ * four. Every row's fixture state needs the document stamped first.
  */
 async function controlSpecimenRows(browser: Browser, endpoints: Endpoints): Promise<void> {
-  const folded: Record<'chosen' | 'alert' | 'btn', Verdict[]> = { chosen: [], alert: [], btn: [] };
-  for (const state of COOKIE_STATES) {
+  const folded = new Map<string, Verdict[]>();
+  const fold = (id: string, v: Verdict) => folded.set(id, [...(folded.get(id) ?? []), v]);
+  for (const state of ALL_STATES) {
     const palette = state.palette;
     const { context, visit, stamped, problem } = await openThemedFixture(browser, endpoints, state, PAGES[0], {
       markup: specimenMarkup()
     });
     try {
-      const unstamped: Verdict = { fixture: false, property: false, detail: `${palette}: ${problem}` };
-      const run = (check: (p: Page, palette: 'label' | 'label-night') => Promise<Verdict>) =>
-        stamped ? check(visit.page, palette) : Promise.resolve(unstamped);
-      await report({ id: `component/field-fill/${state.scheme}`, ...(await run(fieldFillVerdict)) });
-      await report({ id: `component/placeholder-contrast/${state.scheme}`, ...(await run(placeholderVerdict)) });
-      folded.chosen.push(await run(chosenVerdict));
-      folded.alert.push(await run(alertTintVerdict));
-      folded.btn.push(await run(btnDashVerdict));
+      const unstamped: Verdict = { fixture: false, property: false, detail: `${state.id}: ${problem}` };
+      const run = async (check: (p: Page, palette: 'label' | 'label-night') => Promise<Verdict>): Promise<Verdict> => {
+        const v = stamped ? await check(visit.page, palette) : unstamped;
+        return { ...v, detail: `${state.id}: ${v.detail}` };
+      };
+      fold(`component/field-fill/${state.scheme}`, await run(fieldFillVerdict));
+      fold(`component/placeholder-contrast/${state.scheme}`, await run(placeholderVerdict));
+      fold('component/choice-group/chosen', await run(chosenVerdict));
+      fold('component/alert-tint', await run(alertTintVerdict));
+      fold('component/btn-dash-contrast', await run(btnDashVerdict));
     } finally {
       await context.close();
     }
   }
-  await report({ id: 'component/choice-group/chosen', ...joinVerdicts(folded.chosen) });
-  await report({ id: 'component/alert-tint', ...joinVerdicts(folded.alert) });
-  await report({ id: 'component/btn-dash-contrast', ...joinVerdicts(folded.btn) });
+  for (const [id, verdicts] of folded) await report({ id, ...joinVerdicts(verdicts) });
 }
 
 /**
