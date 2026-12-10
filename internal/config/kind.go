@@ -19,6 +19,10 @@ const (
 	KindDuration
 	KindFloat
 	KindString
+	// KindList is a comma-joined list of names drawn from a setting's
+	// closed set, in the order the list gives them. Only a setting
+	// takes it, since the set it is checked against is the setting's.
+	KindList
 )
 
 // String returns k's name, or "Kind(N)" for a kind no one named, the
@@ -33,6 +37,8 @@ func (k Kind) String() string {
 		return "KindFloat"
 	case KindString:
 		return "KindString"
+	case KindList:
+		return "KindList"
 	default:
 		return fmt.Sprintf("Kind(%d)", int(k))
 	}
@@ -42,8 +48,10 @@ func (k Kind) String() string {
 var errUnnamedKind = errors.New("kind has no parser")
 
 // Parse reads s under k, returning an int, a time.Duration, a finite
-// float64, or s itself for KindString, so two values parsed under one
-// kind compare with ==. A float refuses NaN and both infinities, which
+// float64, or s itself for KindString and KindList, so two values
+// parsed under one kind compare with == and two lists are equal only
+// in the same order. Parse checks no list against its set; the
+// setting's validator does. A float refuses NaN and both infinities, which
 // strconv.ParseFloat accepts by name.
 func (k Kind) Parse(s string) (any, error) {
 	switch k {
@@ -53,7 +61,7 @@ func (k Kind) Parse(s string) (any, error) {
 		return time.ParseDuration(s)
 	case KindFloat:
 		return parseFiniteFloat(s)
-	case KindString:
+	case KindString, KindList:
 		return s, nil
 	default:
 		return nil, fmt.Errorf("%v: %w", k, errUnnamedKind)
