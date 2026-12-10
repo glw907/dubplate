@@ -185,7 +185,8 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 		out.candidate = candidateOf(proposal.Candidates[0])
 	}
 	if proposal.Action == matcher.ActionApply {
-		out.to, out.releaseID = stateAccepted, out.candidate.ReleaseID
+		// An accepted album is named by its release, so it takes no tags.
+		out.to, out.releaseID, out.tagArtist, out.tagAlbum = stateAccepted, out.candidate.ReleaseID, "", ""
 		if c, ok := proposal.Credits[out.releaseID]; ok {
 			out.candidate.Credits = storedCreditsOf(c)
 		}
@@ -304,16 +305,11 @@ func (s *submissions) commitProbe(ctx context.Context, sub id.ID, out probeOutco
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 		if out.to != stateMatchUnavailable {
 			if _, err := tx.Exec(ctx, `UPDATE submissions SET mb_release_id = ?, match_candidate = ?,
-				match_evaluated_at = ? WHERE id = ? AND state = ?`,
-				nullable(out.releaseID), candidate, out.at.UnixMicro(), sub, stateMatching); err != nil {
-				return fmt.Errorf("write match: %w", err)
-			}
-		}
-		if out.to == statePushedBack {
-			if _, err := tx.Exec(ctx, `UPDATE submissions SET entered_artist = coalesce(nullif(entered_artist, ''), ?),
+				match_evaluated_at = ?, entered_artist = coalesce(nullif(entered_artist, ''), ?),
 				entered_album = coalesce(nullif(entered_album, ''), ?) WHERE id = ? AND state = ?`,
-				nullable(out.tagArtist), nullable(out.tagAlbum), sub, stateMatching); err != nil {
-				return fmt.Errorf("fill entered names: %w", err)
+				nullable(out.releaseID), candidate, out.at.UnixMicro(), nullable(out.tagArtist), nullable(out.tagAlbum),
+				sub, stateMatching); err != nil {
+				return fmt.Errorf("write match: %w", err)
 			}
 		}
 		to, reason := out.to, ""

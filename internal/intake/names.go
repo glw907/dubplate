@@ -1,8 +1,6 @@
 package intake
 
 import (
-	"database/sql"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"unicode"
@@ -53,14 +51,8 @@ func printableName(name string) bool {
 		return false
 	}
 	return !strings.ContainsFunc(name, func(r rune) bool {
-		switch {
-		case unicode.Is(unicode.Cc, r),
-			r == '\u061c', r == '\u200e', r == '\u200f',
-			r >= '\u202a' && r <= '\u202e',
-			r >= '\u2066' && r <= '\u2069':
-			return true
-		}
-		return false
+		return unicode.Is(unicode.Cc, r) || r == '\u061c' || r == '\u200e' || r == '\u200f' ||
+			(r >= '\u202a' && r <= '\u202e') || (r >= '\u2066' && r <= '\u2069')
 	})
 }
 
@@ -74,37 +66,15 @@ func tagName(name string) string {
 	return name
 }
 
-// nameColumns are the columns a reader names a submission by, from
-// submissions s and its collection c, in [storedNames.dest]'s order.
-const nameColumns = `s.mb_release_id, s.match_candidate, s.entered_artist, s.entered_album, c.intake_route`
-
-// storedNames are a submission's nameColumns.
-type storedNames struct {
-	releaseID, candidate, artist, album, route sql.NullString
-}
-
-func (n *storedNames) dest() []any {
-	return []any{&n.releaseID, &n.candidate, &n.artist, &n.album, &n.route}
-}
-
-// shown are the artist, album, and route a reader shows. The names are
-// the release's, from match_candidate, once the album has a release, and
-// the entered ones otherwise; a candidate that does not decode shows the
-// entered ones. The route is "unlisted" for "Unlisted music" and "" for
-// any other collection.
-func (n storedNames) shown() (artist, album, route string) {
-	artist, album = n.artist.String, n.album.String
-	if n.releaseID.String != "" {
-		var r struct {
-			Artist string `json:"artist"`
-			Album  string `json:"album"`
-		}
-		if err := json.Unmarshal([]byte(n.candidate.String), &r); err == nil {
-			artist, album = r.Artist, r.Album
-		}
-	}
-	if n.route.String == string(routeUnlisted) {
-		route = string(routeUnlisted)
-	}
-	return artist, album, route
-}
+// shownColumns select, over submissions s and its collection c, the
+// artist, album, and route a reader shows. The names are the release's,
+// from match_candidate, once the album has a release, and the entered
+// ones otherwise, as they are while a stored candidate is not JSON. The
+// route is "unlisted" for "Unlisted music" and "" for any other
+// collection.
+const shownColumns = `
+	CASE WHEN coalesce(s.mb_release_id, '') != '' AND json_valid(s.match_candidate)
+		THEN coalesce(json_extract(s.match_candidate, '$.artist'), '') ELSE coalesce(s.entered_artist, '') END,
+	CASE WHEN coalesce(s.mb_release_id, '') != '' AND json_valid(s.match_candidate)
+		THEN coalesce(json_extract(s.match_candidate, '$.album'), '') ELSE coalesce(s.entered_album, '') END,
+	CASE WHEN c.intake_route = '` + string(routeUnlisted) + `' THEN c.intake_route ELSE '' END`

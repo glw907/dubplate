@@ -45,12 +45,14 @@ func creditsOf(rel *Release) Credits {
 	if barcodePattern.MatchString(rel.Barcode) {
 		c.Barcode = rel.Barcode
 	}
+	seen := make(map[string]bool)
 	addArtists := func(parts []creditPart) {
 		for _, p := range parts {
 			id := p.Artist.ID
-			if !mbidPattern.MatchString(id) || slices.ContainsFunc(c.Artists, func(a CreditedArtist) bool { return a.ID == id }) {
+			if !mbidPattern.MatchString(id) || seen[id] {
 				continue
 			}
+			seen[id] = true
 			c.Artists = append(c.Artists, CreditedArtist{ID: id, Name: p.Artist.Name})
 		}
 	}
