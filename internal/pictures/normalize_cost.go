@@ -30,17 +30,14 @@ var (
 // progressive file the coefficient blocks, 64 int32 values for every 64
 // pixels of each component. A file it can't show is baseline is
 // charged as progressive. A three-component file is charged its RGBA
-// copy unless a JFIF header precedes the first scan, since an Adobe
-// segment after it can make the decoder build one.
+// copy whatever its header says, since segments after the first scan
+// (an Adobe transform, or a second APP0 that clears the decoder's JFIF
+// flag) can make the decoder build one.
 func jpegCost(data []byte, cfg image.Config) (int64, error) {
 	if bytes.Count(data, []byte{0xff, 0xda}) > maxScans {
 		return 0, errTooManyScans
 	}
-	h := readJPEGHeader(data)
-	base, progressive := int64(7), int64(12)
-	if h.jfif {
-		base = 3
-	}
+	base, progressive := int64(7), int64(12) // YCbCr or RGB, with the RGBA copy
 	switch cfg.ColorModel {
 	case color.GrayModel:
 		base, progressive = 1, 4
@@ -52,30 +49,22 @@ func jpegCost(data []byte, cfg image.Config) (int64, error) {
 		base, progressive = 7, 12
 	}
 	perPixel := base
-	if !h.baseline {
+	if !baselineJPEG(data) {
 		perPixel += progressive
 	}
 	return int64(cfg.Width) * int64(cfg.Height) * perPixel, nil
 }
 
-// A jpegHeader is what the marker walk learns before the first scan.
-type jpegHeader struct {
-	// baseline is true when the segments lead from SOI, in step, to a
-	// frame header that is not progressive: SOF2, SOF6, SOF10, and SOF14
-	// are. Any byte the walk can't read as a marker leaves it false,
-	// since Go's decoder skips such bytes and may still find a
-	// progressive frame past them.
-	baseline bool
-	// jfif is true when a JFIF APP0 segment came before the frame.
-	jfif bool
-}
-
-func readJPEGHeader(data []byte) jpegHeader {
-	var h jpegHeader
+// baselineJPEG reports whether data's marker segments lead from SOI, in
+// step, to a frame header that is not progressive: SOF2, SOF6, SOF10,
+// and SOF14 are. Any byte the walk can't read as a marker answers
+// false, since Go's decoder skips such bytes and may still find a
+// progressive frame past them.
+func baselineJPEG(data []byte) bool {
 	i := 2 // past SOI
 	for i+4 <= len(data) {
 		if data[i] != 0xff {
-			return h
+			return false
 		}
 		marker := data[i+1]
 		switch {
@@ -86,21 +75,17 @@ func readJPEGHeader(data []byte) jpegHeader {
 			i += 2 // RSTn and TEM carry no length
 			continue
 		case marker == 0x00, marker == 0xda:
-			return h
+			return false
 		case marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 && marker != 0xc8 && marker != 0xcc:
-			h.baseline = marker != 0xc2 && marker != 0xc6 && marker != 0xca && marker != 0xce
-			return h
+			return marker != 0xc2 && marker != 0xc6 && marker != 0xca && marker != 0xce
 		}
 		length := int(data[i+2])<<8 | int(data[i+3])
 		if length < 2 {
-			return h
-		}
-		if marker == 0xe0 && bytes.HasPrefix(data[i+4:], []byte("JFIF\x00")) {
-			h.jfif = true
+			return false
 		}
 		i += 2 + length
 	}
-	return h
+	return false
 }
 
 // pngCost estimates a PNG decode by the bytes a pixel of its output
