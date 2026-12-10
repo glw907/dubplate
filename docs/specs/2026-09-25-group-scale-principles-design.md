@@ -511,13 +511,16 @@ goes to `IDEAS.md` the same way.
 
 Rung 7's uploader asks where the music came from. The options are:
 
-- Bought as a download (with an optional store name or link)
-- Ripped from my CD
-- Ripped from my vinyl or cassette
-- Free or name-your-price download
-- My own recording
-- Gift (a CD, a record, or a gifted download)
+- Paid download (with an optional store name or link)
+- My CD
+- My vinyl or tape
+- Free download
+- My recording
+- A gift (a CD, a record, or a gifted download)
 - Other (with an optional note)
+
+These are the short labels the uploader shows (amended 2026-12-10). The stored values are
+unchanged. `free_download` means free: a name-your-price album the member paid for is `bought`.
 
 The uploader asks once per upload, and each album in the batch can override the answer on the
 review list the uploader already shows. A mirror records the member's answer when each mirrored

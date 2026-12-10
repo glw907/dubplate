@@ -1,13 +1,15 @@
 # dubplate visual identity
 
-Status: revision 1.3, 2026-09-25, drafted from a live design session with Geoff. It awaits his
+Status: revision 1.4, 2026-12-09, drafted from a live design session with Geoff. It awaits his
 review. Revision 1.1 answers the 5c-ii accessibility review's warnings 4-6: a complete ink layer
 that passes on every surface, one focus-ring color, and the toggle's mechanism. Revision 1.2 folds
 in the craft fixes from a three-lens refinement audit ("Refinement" below). Geoff closed the
 identity work on 2026-09-25; the items under "Open for rung 7" were shown but not ruled. Revision
 1.3 lands three owed errata (2026-09-25): Permanent Marker's license, a mistyped design-language
-rule citation, and the header focus ring's halo. Revision 1.4 (2026-11-16, the `cleanup-web` pass) rewrites the touch-target rule: a plain
-`.btn` carries the 44px target, and `.btn-sm` is not paired with `min-h-11`. This spec authors the look that the web surface standard
+rule citation, and the header focus ring's halo. The `cleanup-web` pass (2026-11-16) rewrote the touch-target rule: a plain
+`.btn` carries the 44px target, and `.btn-sm` is not paired with `min-h-11`. Revision 1.4 (2026-12-09) takes the
+control system and the setup-page rule from the uploader mockup's composition spec ("Refinement"
+below) and settles the items that "Open for rung 7" listed as shown but not ruled. This spec authors the look that the web surface standard
 (`2026-09-12-web-surface-standard.md`, W below) leaves open in W1.1 ("Rung 7 authors the look"),
 and it lands inside the mechanisms the design-language standard
 (`2026-09-07-design-language-standard.md`, DL below) already fixes. It decides the palette, the
@@ -335,8 +337,7 @@ heading is the group's name, such as "The Hollies Road library", with "Sign in w
 We'll send you a link." beneath it. Headings and empty states use plain sentences, such as
 "Recently added" and "No albums yet." W1.4's refusals stand: a reject reason, a security notice,
 or a destructive confirm is never playful. Ruling 4 withdraws W1.3's vocabulary illustrations
-("Nothing cut yet", "Pressed and filed"). W's section 19 owes an entry recording that amendment
-when this spec is ratified.
+("Nothing cut yet", "Pressed and filed").
 
 Copy never hardcodes the admin's name. When it sends a member to the admin, it names the first
 admin on the roster, by the display name and address the unknown-address answer carries, and with
@@ -363,19 +364,23 @@ and the depth system. The ledgers and the refined specimen are in
 | Framed objects | Every framed list takes the printed object rule (2px base-content border, 3px shadow). Three radius values: 2px for printed covers and thumbnails, `.25rem` for controls and cards, 0 for rules and the film edge. |
 | Dark keylines | On `label-night`, base-surface objects (default buttons, cards, lists) take a `#706a5f` keyline (base-content 40% into base-100, 3.26:1); color-filled objects (primary buttons, alerts) take black. |
 | Selection | `::selection` is highlighter gold: `color-mix(in oklab, var(--color-secondary) 45%, var(--color-base-100))` with base-content text. |
-| Placeholders | On `label`, placeholder text at 62% opacity, so it reads above 4.5:1. |
+| Placeholders | Placeholder text is base-content at 66 percent in both palettes (5.4:1 on the field), replacing the earlier 62 percent, which measured 4.49:1. |
 | Interaction | Tabs and header links get a hover state; tabs, album figures, and list rows take a pointer cursor. Header nav links and the theme toggle meet 44px. |
-| Motion | Under `prefers-reduced-motion: reduce`, the record slide and the button press stop. |
+| Motion | The record slides home in 300 ms. The theme cross-fade and the indeterminate progress bar are the only other motion. Under `prefers-reduced-motion: reduce`, all of it stops, the button press included. |
+| Control tiers | Three tiers, by what a person does. Raised, to press: buttons and the printed card with its hard shadow. Level, to choose: the 2px keyline rule, flat, with no fill and no shadow. Recessed, to type or open: fields, selects, and the file input, with the rule, the inset shadow, and the field fill. |
+| One frame | One choice control takes one frame. A group of answers shares one 2px keyline frame with hairlines between the answers, as every framed list takes the printed object rule. Separate boxed tiles stack into a heavy column. |
+| State recipes | One recipe per state. Chosen: the rule turns `--ink-primary` over a 10 percent primary tint, with a check where the answer sits in a group. Focus: the 2px `--ink-primary` outline at a 2px offset. Hover: a 6 percent ink tint. Disabled: faded, with a not-allowed cursor. A chosen picture keeps its printed frame, which turns primary with its shadow and gains a check in the corner. |
+| Surface ladder | In OKLab lightness. By day, the row panel (base-200) sits 0.041 below the page and the field 0.034 above it. At night, the field sits about twice the day step above the page and 0.040 above the night panel, which is lighter than the page. The field fill is base-100 mixed 45 percent into white by day and 91 percent at night: 1.11:1 and 1.23:1 against the page (Geoff chose the second of three steps, 2026-12-09). The 2px rule, not the fill, marks the control. |
+| Alerts | Tinted panels with a border in the tone's ink. Solid red stays reserved for the primary action. |
+| Setup pages | Every outside service that needs an account gets its own page, "Set up <service>", reached from **Set up** or **Change** on Covers and photos (Geoff, 2026-12-10). It is a page, not a dialog, because the admin leaves dubplate for the service's site mid-task and a credential change may send them through a fresh sign-in. Every page has the same seven parts, in order: a back link to Covers and photos; the title with one sentence on what dubplate does with the service and what it takes; a sign-in check on arrival, a warning alert when the last sign-in is too old to save a credential; the source's license note in a row panel with its terms link; numbered steps in the admin lists' mono number column, one action a step, with the service's own screen labels in bold, links that leave dubplate marked with an icon and "opens in a new tab" for screen readers, a read-only value joined to a **Copy** button, side notes in muted text, and each gotcha as a tinted warning at its step; "Connect it", the fields with their expected shapes as hints, then **Save and check**, which tries the credential with the service before saving, and **Cancel**; and errors at the field when the browser can tell, or as an error alert above the fields when the service refuses. Success returns to Covers and photos with a success alert. Connecting never turns a source on. |
 
 ## Open for rung 7
 
 These remain for rung 7, whose uploader and album pages are already Geoff's scheduled design
-review. Each follows the rules above. The first three were mocked and shown in the refinement
-round but not ruled, so rung 7 presents them for a verdict rather than building them as settled:
+review. Each follows the rules above. Geoff ruled the phone header, the tinted alerts, and the
+theme cross-fade (revision 1.4): the phone header keeps the mark and the wordmark until
+navigation arrives, the alerts are in "Refinement", and the cross-fade is in its Motion row.
 
-- The phone header: the mark alone on phones (the wordmark stays on the login page).
-- Error alerts as a tinted panel with an error keyline, reserving solid red for the primary
-  action.
 - A library list view beside the grid: a Grid and List switch, and a catalog-index list with
   mono column heads and a catalog-number column.
 - Library filtering, designed from the prior-art study at
@@ -388,8 +393,7 @@ round but not ruled, so rung 7 presents them for a verdict rather than building 
   inscription in the record's run-out area naming who added the album and when, the way
   pressing plants etch matrix numbers into the dead wax.
 - Phone layouts: the top-peek album grid and the stacked login.
-- Motion: the record's slide and turn, and the theme cross-fade (W5.10). Every animation stops
-  under `prefers-reduced-motion`.
+- Motion: the record's turn (W5.10). Every animation stops under `prefers-reduced-motion`.
 
 The photo curation pass is separate from rung 7. Its inputs are the research reports named at
 the top of this spec, including the photographer outreach list, whose strongest leads for the
