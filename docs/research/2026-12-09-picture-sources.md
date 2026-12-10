@@ -135,3 +135,29 @@ its closed beta can reach it.
   ([NN/g](https://nngroup.com/articles/animation-duration)).
 - GOV.UK's error summary is an error-colored border over the normal text color, with no fill
   ([govuk-frontend](https://github.com/alphagov/govuk-frontend/blob/main/packages/govuk-frontend/src/govuk/components/error-summary/_mixin.scss)).
+
+## Spotify probe, 2026-12-10
+
+Geoff created a Personal-tier Web API app ("dubplate") on 2026-12-10; its client ID and secret are in the workstation
+age store as `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`. Spotify Soloist, launched 2026-08-13, is a different
+product: "a headless Spotify client" whose key "Spotify Soloist sends ... during Spotify Connect login"
+([Soloist](https://developer.spotify.com/documentation/soloist)); it grants no catalog access.
+
+The probe, signing in with client credentials (`POST https://accounts.spotify.com/api/token`,
+`grant_type=client_credentials`):
+
+| Request | Answer |
+| --- | --- |
+| token | 200 |
+| `GET /v1/artists/4Z8W4fKeB5YxbusRsdQVPb` | 200, `images` at 640 × 640, 320 × 320, 160 × 160 |
+| `GET /v1/albums/<id>` | 200, `images` at 640 × 640, 300 × 300, 64 × 64; `external_ids` holds `upc` |
+| `GET /v1/search?q=upc:<that upc>&type=album` | 200, one album |
+
+So the Personal tier still returns artist images and covers, and finds an album by barcode. The first paste of the
+secret stored the dashboard's masked dots, and Spotify answered `invalid_client` ("Invalid client secret"); the
+secret must be revealed before it's copied.
+
+Spotify's create-app form, as Geoff saw it on 2026-12-10: App name (required), App description (required), Website,
+Redirect URIs (required; typed, then **Add**), and the box "I understand and agree with Spotify's Developer Terms of
+Service and Design Guidelines". After saving, the app's **Basic Information** page shows **Credentials**: Client ID,
+Web API tier (Personal), and the Client secret masked as dots, plus a list of App scopes dubplate doesn't use.

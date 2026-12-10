@@ -41,6 +41,7 @@ document.documentElement.dataset.theme = q.get('theme') === 'night' ? 'dubplate-
 if (q.get('hdr') === 'mark') document.getElementById('wordmark').classList.add('max-xs:sr-only');
 
 const btn = (t, c = '') => `<button type="button" class="btn ${c}">${t}</button>`;
+const newTab = `<span class="sr-only"> (${C.su_new_tab})</span><svg class="inline -mt-0.5 ms-0.5" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="square" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M17 14v5H5V7h5"/></svg>`;
 const ICON = { check: '<path d="M4 12.5l5 5L20 7"/>', caret: '<path d="M6 9l6 6 6-6"/>' };
 const icon = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true">${ICON[n]}</svg>`;
 const gap = (html, why, cls = '') => gaps ? `<div class="gap-flag ${cls}" title="Needs a server change: ${why}">${html}</div>` : html;
@@ -172,11 +173,9 @@ const SRC = {
   files: ['Uploaded files', 'on', C.t_files],
   caa: ['Cover Art Archive', 'on', C.t_caa],
   commons: ['Wikimedia Commons', 'on', C.t_commons],
-  discogs: ['Discogs', 'on', C.t_discogs, C.as_token_saved, C.as_change_token],
+  discogs: ['Discogs', 'on', C.t_discogs, 'account'],
   deezer: ['Deezer', 'off', C.t_deezer],
-  tidal: ['TIDAL', 'on', C.t_tidal, C.as_app_saved, C.as_change_app],
-  spotify: ['Spotify', 'unset', C.t_spotify],
-  apple: ['Apple Music', 'unset', C.t_apple],
+  spotify: ['Spotify', q.get('spotify') === 'connected' ? 'off' : 'unset', C.t_spotify, 'account'],
 };
 const arrow = (d, label, off) => `<button type="button" class="btn btn-ghost btn-square" aria-label="${label}" ${off ? 'disabled' : ''}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="${d === 'up' ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'}" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="square"/></svg></button>`;
 function sourceList(heading, keys, last = '') {
@@ -194,16 +193,57 @@ function sourceList(heading, keys, last = '') {
 }
 function termsList(keys) {
   const items = keys.map(k => {
-    const [name, state, terms, saved, change] = SRC[k];
-    const account = state === 'unset' ? `<span class="text-sm opacity-80">${C.as_not_set_up}</span>${btn(C.as_set_up)}`
-      : saved ? `<span class="text-sm opacity-80">${saved}</span>${ghost(change)}` : '';
-    const link = k === 'files' ? '' : `<a class="link inline-flex min-h-11 items-center text-sm" href="#">${C.as_read_terms} ↗</a>`;
+    const [name, state, terms, needs] = SRC[k];
+    const account = !needs ? '' : state === 'unset'
+      ? `<span class="text-sm opacity-80">${C.as_not_set_up}</span><a class="btn" href="app.html?scene=setup-${k}">${C.as_set_up_link}</a>`
+      : `<span class="flex items-center gap-1 text-sm font-semibold text-ink-success">${icon('check')}${C.as_connected}</span><a class="btn btn-ghost px-2.5" href="app.html?scene=setup-${k}&saved=1">${C.as_change_link}</a>`;
+    const link = k === 'files' ? '' : `<a class="link inline-flex min-h-11 items-center text-sm" href="#" target="_blank" rel="noopener">${C.as_read_terms}${newTab}</a>`;
     return `<li class="py-4"><div class="flow [--flow-space:.25rem]">
       <h3 class="font-semibold">${name}</h3><p class="text-sm max-w-prose [text-wrap:pretty]">${terms}</p>
       ${account || link ? `<div class="flex flex-wrap items-center gap-x-3">${account}${link}</div>` : ''}</div></li>`;
   }).join('');
   return `<section class="flow [--flow-space:.75rem]"><h2 class="display text-2xl">${C.as_sources_head}</h2><p class="[text-wrap:pretty]">${C.as_sources_intro}</p>
     <ul class="divide-y divide-base-300 border-y border-base-300">${items}</ul></section>`;
+}
+
+// A setup page: one per service that needs an account, every one the same anatomy.
+const caretLeft = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>`;
+const ext = html => html.replace('</a>', `${newTab}</a>`).replace('<a class="link"', '<a class="link" target="_blank" rel="noopener"');
+const warnNote = t => `<div role="note" class="alert alert-soft alert-warning border-warning text-base-content text-sm py-2 px-3">${t}</div>`;
+const copyValue = (v, label) => `<div class="join w-full sm:w-auto"><input readonly class="input join-item min-w-0 flex-1 font-mono text-[13px] sm:w-72" value="${v}" aria-label="${label}"><button type="button" class="btn join-item" aria-label="${C.su_copy} ${label}">${C.su_copy}</button></div>`;
+function step(n, body, extra = '') {
+  return `<li class="grid grid-cols-[2ch_minmax(0,1fr)] gap-x-3 py-3"><span class="font-mono text-[13px] tabular-nums text-end leading-6" aria-hidden="true">${n}</span>
+    <div class="flow [--flow-space:.5rem] [text-wrap:pretty]"><p>${body}</p>${extra}</div></li>`;
+}
+function field(id, label, hint, { type = 'text', error = '', value = '' } = {}) {
+  return `<label class="flex flex-col gap-1" for="${id}"><span class="font-semibold">${label}</span>
+    <input id="${id}" type="${type}" class="input w-full sm:max-w-md ${error ? 'input-error' : ''}" autocomplete="off" spellcheck="false" ${value ? `value="${value}"` : ''} ${error ? `aria-invalid="true" aria-describedby="${id}-err"` : `aria-describedby="${id}-hint"`}>
+    ${error ? `<span id="${id}-err" class="text-sm font-semibold text-ink-error">${error}</span>` : `<span id="${id}-hint" class="text-sm opacity-80">${hint}</span>`}</label>`;
+}
+const SETUPS = {
+  spotify: { title: C.su_spotify_title, purpose: C.su_spotify_purpose, terms: C.t_spotify, stepsHead: C.su_steps_head,
+    steps: [step(1, ext(C.su_sp_1)), step(2, C.su_sp_2), step(3, C.su_sp_3), step(4, C.su_sp_4, copyValue('http://127.0.0.1:3000/callback', 'the redirect address') + `<p class="text-sm opacity-80">${C.su_sp_4_note}</p>`),
+      step(5, C.su_sp_5), step(6, C.su_sp_6, `<p class="text-sm opacity-80">${C.su_sp_6_note}</p>`), step(7, C.su_sp_7, warnNote(C.su_sp_7_warn))],
+    fields: o => field('sp-id', C.su_client_id, C.su_client_id_hint, { value: o.filled ? '8e256fadc60948f6828d58da0dd0f544' : '' })
+      + field('sp-secret', C.su_client_secret, C.su_client_secret_hint, { type: 'password', error: o.dots ? C.su_dots_error : '', value: o.filled ? '••••••••••••••••••••••••••••••••' : '' }) },
+  discogs: { title: C.su_discogs_title, purpose: C.su_discogs_purpose, terms: C.t_discogs, stepsHead: C.su_steps_head_token,
+    steps: [step(1, ext(C.su_dc_1)), step(2, C.su_dc_2, warnNote(C.su_dc_2_warn)), step(3, C.su_dc_3)],
+    fields: o => field('dc-token', C.su_token, C.su_token_hint, { type: 'password', value: o.saved ? '••••••••' : '' }) },
+};
+function setupPage(k, o = {}) {
+  const sv = SETUPS[k];
+  document.title = `${sv.title} · dubplate mockup`;
+  return `<nav aria-label="Breadcrumb"><a class="link inline-flex min-h-11 items-center gap-1 text-sm" href="app.html?scene=art-sources">${caretLeft}${C.su_back}</a></nav>
+    <h1 class="display page-title text-4xl">${sv.title}</h1>
+    <p class="[text-wrap:pretty]">${sv.purpose}</p>
+    ${o.stale ? alert('warning', C.su_fresh_head, `<p class="text-sm">${C.su_fresh_body}</p>`, btn(C.su_sign_in, 'btn-primary')) : ''}
+    <div class="rounded-box bg-base-200 p-4 text-sm flow [--flow-space:.25rem]"><p>${sv.terms}</p><a class="link inline-flex min-h-11 items-center" href="#" target="_blank" rel="noopener">${C.as_read_terms}${newTab}</a></div>
+    <section class="flow [--flow-space:.5rem]"><h2 class="display text-2xl">${sv.stepsHead}</h2>
+      <ol class="divide-y divide-base-300 border-y border-base-300">${sv.steps.join('')}</ol></section>
+    <section class="flow [--flow-space:.75rem]"><h2 class="display text-2xl">${C.su_connect_head}</h2>
+      ${o.refused ? alert('error', C.su_refused_head, `<p class="text-sm">${C.su_refused_body}</p>`) : ''}
+      <form class="flow [--flow-space:1rem]" onsubmit="return false">${sv.fields(o)}
+        <div class="flex flex-wrap gap-2">${btn(C.su_save, 'btn-primary')}<a class="btn btn-ghost" href="app.html?scene=art-sources">${C.su_cancel}</a></div></form></section>`;
 }
 
 const EARLIER = [['Ruts', 'The Crack', C.e_in], ['Burning Spear', 'Marcus Garvey', C.e_cancelled], ['The Abyssinians', 'Satta Massagana', C.e_expired]];
@@ -307,9 +347,16 @@ const SCENES = {
   'pick-none': () => `${intro(true)}${list(['pickNone'], { overall: '', wake: false })}`,
   'collection-14b': () => `${intro(true)}${selection({ albums: [['Heart of the Congos', '10 files, 412 MB'], ['Kind of Blue', '5 files, 301 MB']], collections: true })}`,
   'art-sources': () => { document.title = 'Covers and photos · dubplate mockup'; return `<h1 class="display page-title text-4xl">${C.as_title}</h1><p class="[text-wrap:pretty]">${C.as_intro}</p>
-      ${sourceList(C.as_covers, ['caa', 'files', 'discogs', 'tidal', 'deezer', 'spotify', 'apple'])}
-      ${sourceList(C.as_photos, ['commons', 'discogs', 'tidal', 'deezer', 'spotify', 'apple'], C.as_last)}
-      ${termsList(['caa', 'files', 'commons', 'discogs', 'tidal', 'deezer', 'spotify', 'apple'])}`; },
+      ${q.get('spotify') === 'connected' ? alert('success', C.su_connected, '') : ''}
+      ${sourceList(C.as_covers, ['caa', 'files', 'discogs', 'deezer', 'spotify'])}
+      ${sourceList(C.as_photos, ['commons', 'discogs', 'deezer', 'spotify'], C.as_last)}
+      ${termsList(['caa', 'files', 'commons', 'discogs', 'deezer', 'spotify'])}`; },
+  'art-sources-connected': () => { history.replaceState(null, '', location.pathname + '?' + new URLSearchParams({ ...Object.fromEntries(q), spotify: 'connected' })); q.set('spotify', 'connected'); SRC.spotify[1] = 'off'; return SCENES['art-sources'](); },
+  'setup-spotify': () => setupPage('spotify'),
+  'setup-spotify-stale': () => setupPage('spotify', { stale: true }),
+  'setup-spotify-dots': () => setupPage('spotify', { filled: true, dots: true }),
+  'setup-spotify-refused': () => setupPage('spotify', { filled: true, refused: true }),
+  'setup-discogs': () => setupPage('discogs', { saved: q.get('saved') === '1' }),
   'every-state': () => `${intro(true)}${list(['nomatch', 'rejected', 'unavailable', 'unfinished', 'paused', 'stopped', 'uploading', 'uploading2', 'waiting', 'checking', 'matching', 'slow', 'matched', 'unlisted', 'duplicate'],
       { need: [['u-perry', 'Black Ark Dubplates, Vol. 2 wasn’t found'], ['u-misty', 'Live at the Counter Eurovision has 2 tracks below CD quality']], earlier: true })}`,
 };

@@ -91,3 +91,27 @@ for every dubplate surface, not only this page.
 - Alerts are tinted panels with a border in the tone's ink; solid red stays reserved for the primary action.
 - The record slides home in 300 ms. The theme cross-fade and the indeterminate progress bar are the only other
   motion, and all of it stops under `prefers-reduced-motion`.
+
+## Setup pages
+
+Every outside service that needs an account gets its own page, "Set up <service>", reached from **Set up** or
+**Change** on Covers and photos (Geoff, 2026-12-10: "Make sure our UI design has a thoughtful and consistant way to
+provide directions"). A page, not a dialog or a panel, because the admin leaves dubplate for the service's site
+mid-task and a credential change may send them through a fresh sign-in by email; a page has an address to come back
+to and can be linked from a doctor row. Carbon: don't use a modal "if additional information outside the modal needs
+to be consulted"; NN/g: modals "force users away from the tasks they were working on". Every page has the same
+anatomy, in this order:
+
+1. A back link to Covers and photos (a left caret and its name).
+2. The title, "Set up <service>", and one sentence: what dubplate does with the service, then what it takes.
+3. A sign-in check on arrival: when the last sign-in is too old to save a credential, a warning alert asks for one
+   first, before the admin does the work.
+4. The source's license note in a row panel, with its terms link.
+5. Numbered steps under a display heading, in the admin lists' mono number column: one action a step (Microsoft
+   procedure style), the service's own screen labels in bold, links that leave dubplate marked with an icon and
+   "opens in a new tab" for screen readers, a value to type as a read-only field joined to a **Copy** button, a
+   side note in muted text, and each gotcha as a tinted warning at the step it belongs to.
+6. "Connect it": the fields, each with its expected shape as a hint, then **Save and check**, which tries the
+   credential with the service before saving, and **Cancel**.
+7. Errors at the field when the browser can tell (the masked dots), or as an error alert above the fields when the
+   service refuses. Success returns to Covers and photos with a success alert; connecting never turns a source on.

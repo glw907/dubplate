@@ -100,6 +100,16 @@ const GROUPS = [
   ]],
   ['Admin and later', [
     ['art-sources', 'Covers and photos (admin)', 'The admin’s order for covers and for photos, each source with its switch and license note. This server has a Discogs token and a TIDAL app; Spotify and Apple aren’t set up, and Deezer is off.', ['Shown at the uploader’s width; the real page uses the admin page shell.']],
+    ['art-sources-connected', 'Covers and photos, after connecting', 'Back from setting up Spotify: a confirmation, and the source waits, off, for the admin to turn it on beside its terms.', []],
+  ]],
+  ['Setup pages (admin)', [
+    ['setup-spotify', 'Set up Spotify', 'One page per service that needs an account, every one the same: back link, purpose, terms, numbered steps in the service’s own words, then the fields and Save and check.', []],
+    ['setup-spotify-stale', 'Set up Spotify, sign in first', 'The last sign-in is too old to save a credential, so the page asks before the admin does the work.', []],
+    ['setup-spotify-dots', 'Set up Spotify, dots pasted', 'The browser catches the masked dots before anything is sent.', []],
+    ['setup-spotify-refused', 'Set up Spotify, refused', 'Spotify turned the credentials down when dubplate checked them.', []],
+    ['setup-discogs', 'Set up Discogs', 'The same template with one field.', []],
+  ]],
+  ['Later', [
     ['collection-14b', 'Collection picker (14b)', 'Where 14b adds the collection: one answer for the batch, with a per-album override beside “Different source”. Hidden at 0.8.', ['Arrives with 14b, the first operation that can make a second pickable collection.']],
   ]],
   ['Overview', [

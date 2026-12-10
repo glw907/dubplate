@@ -6,7 +6,7 @@
 // SRC=<group|tiles|select|sentence> picks the source question's layout (default group).
 //
 // Known false positives, filtered from the summary line: a radio or toggle input whose wrapping label is the
-// target ("INPUT", "<input> Use"), a screen-reader-only legend or label ("<legend>", "<span> Artist",
+// target ("INPUT", "<input> Use"), a screen-reader-only legend or label ("<legend>", "<span> Artist", "(opens in a new tab)",
 // "<span> Title"), and the Discogs credit link, a 24 px inline target that meets WCAG 2.2's minimum.
 import { createRequire } from 'node:module';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -20,7 +20,7 @@ await mkdir(out, { recursive: true });
 const SCENES = ['first-visit', 'drag-over', 'wrong-files', 'before-upload', 'unlisted-at-selection', 'separate-tracks',
   'batch-sending', 'trouble', 'resume', 'signed-out', 'checking-matching', 'matched', 'push-back', 'push-back-published',
   'push-back-unlisted', 'rejected', 'history', 'every-state', 'pic-finding', 'pic-found', 'pic-compilation', 'pic-unlisted',
-  'pick-photo', 'pick-cover', 'pick-none', 'art-sources', 'collection-14b'].filter(s => !only || only.includes(s));
+  'pick-photo', 'pick-cover', 'pick-none', 'art-sources', 'art-sources-connected', 'setup-spotify', 'setup-spotify-stale', 'setup-spotify-dots', 'setup-spotify-refused', 'setup-discogs', 'collection-14b'].filter(s => !only || only.includes(s));
 const WIDTHS = [[390, 844, '1'], [1280, 900, '0']];
 const THEMES = ['day', 'night'];
 
@@ -33,7 +33,7 @@ for (const scene of SCENES) for (const [w, h, ios] of WIDTHS) for (const theme o
   await page.goto(`http://127.0.0.1:8742/app.html?scene=${scene}&theme=${theme}&ios=${ios}&gaps=0&source=${process.env.SRC || 'group'}`);
   await page.waitForLoadState('networkidle');
   const name = `${scene}-${w}-${theme}`;
-  if (theme === 'day' || scene.startsWith('pic') || scene.startsWith('pick') || scene === 'art-sources')
+  if (theme === 'day' || scene.startsWith('pic') || scene.startsWith('pick') || scene.startsWith('art-sources') || scene.startsWith('setup'))
     await page.screenshot({ path: `${out}/${name}.png`, fullPage: true });
   const m = await page.evaluate(() => {
     const vw = document.documentElement.clientWidth;
@@ -61,7 +61,7 @@ for (const scene of SCENES) for (const [w, h, ios] of WIDTHS) for (const theme o
 }
 await browser.close();
 await writeFile(`${out}/report.json`, JSON.stringify(report, null, 1));
-const FALSE = /INPUT|<input> Use|<legend>|<span> (Artist|Title)|Data provided/;
+const FALSE = /INPUT|<input> Use|<legend>|<span> (Artist|Title|\(opens in a new tab\))|Data provided/;
 const real = report.flatMap(r => [...r.errors, ...r.issues.filter(i => !FALSE.test(i))].map(i => `${r.name}: ${i}`));
 for (const line of real) console.log(line);
 console.log(`scenes captured: ${report.length}; real defects: ${real.length}`);
