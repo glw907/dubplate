@@ -107,6 +107,33 @@ func manyScanMarkers(t *testing.T, data []byte) []byte {
 	return slices.Concat(data[:2], segment, body, data[2:])
 }
 
+// TestJPEGCostFailsClosed pins the rates a three-component JPEG is
+// charged: the YCbCr rate only when a JFIF header precedes the first
+// scan, since an Adobe segment after it can make the decoder build an
+// RGBA copy the header never showed.
+func TestJPEGCostFailsClosed(t *testing.T) {
+	cfg := image.Config{ColorModel: color.YCbCrModel, Width: 1000, Height: 1000}
+	baseline := encodeJPEG(t, gradient(8, 8)) // Go's encoder writes no JFIF header
+	jfif := slices.Concat(baseline[:2],
+		[]byte{0xff, 0xe0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00, 1, 1, 0, 0, 1, 0, 1, 0, 0}, baseline[2:])
+	tests := []struct {
+		name string
+		data []byte
+		want int64
+	}{
+		{name: "baseline with no JFIF header", data: baseline, want: 7_000_000},
+		{name: "baseline with a JFIF header", data: jfif, want: 3_000_000},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := jpegCost(tt.data, cfg)
+			if err != nil || got != tt.want {
+				t.Errorf("jpegCost() = %d, %v; want %d", got, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestNormalizeRefuses(t *testing.T) {
 	var gifBuf bytes.Buffer
 	if err := gif.Encode(&gifBuf, gradient(600, 600), nil); err != nil {
