@@ -20,8 +20,13 @@ Then open `http://127.0.0.1:8742/` in Chromium.
 | `copy.html` | Every string on the page, with its source and the reason it reads as it does |
 | `sleeves.html` | Round 1 of the album picture: options A to D |
 | `card-v2.html` | Round 2 of the upload row, after the prior-art study, with a "Play one upload" demo |
+| `compare-source.html` | The source question as picture tiles and as a sentence, side by side at phone and desktop width |
+| `tiles-probe.html` | Three label treatments for the picture tiles; Geoff picked the first, one column on a phone |
 
-`copy.js` is the copy deck both `app.html` and `copy.html` read.
+`COMPOSITION.md` rules the page's composition: which daisyUI component carries each part, the type scale, and the
+spacing scale. `src-icons.js` holds the Phosphor bold icons (MIT) for the source tiles.
+
+`copy.js` is the copy deck that `app.html`, `copy.html`, and `tiles-probe.html` read.
 
 ## Rebuild the CSS
 

@@ -6,32 +6,8 @@
 <title>Add music · dubplate mockup</title>
 <link rel="stylesheet" href="css/app.css">
 <script src="copy.js"></script>
-<style>
-  /* Mockup-only: the silver print, the film edge, and the small sleeve, none of them in the component layer yet. */
-  .silver { filter: grayscale(1) sepia(.28) contrast(1.08) brightness(.96); }
-  .film { background: #0b0a09; padding: 1.25rem .75rem; }
-  .film-ink { color: color-mix(in oklab, var(--color-secondary) 85%, #0b0a09); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; }
-  .drop-target { border: 2px dashed var(--color-base-content); border-radius: var(--radius-box); }
-  .drag-cover { position: fixed; inset: .75rem; border: 3px dashed var(--ink-primary); border-radius: var(--radius-box);
-    background: color-mix(in oklab, var(--color-base-100) 88%, transparent); z-index: 50; display: grid; place-items: center; }
-  .printed { border: 2px solid var(--color-base-content); border-radius: 2px;
-    box-shadow: 3px 3px 0 0 color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent); }
-  .sl { --s: 3.5rem; --peek: 1.35rem; position: relative; width: calc(var(--s) + var(--peek)); height: var(--s); flex: none; }
-  .sl .rec { position: absolute; top: 6%; width: calc(var(--s) * .88); height: calc(var(--s) * .88); left: calc(var(--s) * .06 + var(--peek) * var(--out, 1)); transition: left 700ms cubic-bezier(.2,.7,.2,1); }
-  .sl .rec img { width: 100%; height: 100%; display: block; }
-  .sl .jacket { position: absolute; top: 0; left: 0; width: var(--s); height: var(--s); overflow: hidden; }
-  .sl .jacket img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .stage-0 { --out: 1; } .stage-1 { --out: .66; } .stage-2 { --out: .36; } .stage-3 { --out: 0; }
-  .blank .jacket { background: var(--color-base-300); display: grid; place-items: center; }
-  .blank .jacket::after { content: ''; width: 40%; aspect-ratio: 1; border-radius: 50%; background: #0b0a09; box-shadow: inset 0 0 0 .3rem #f3e8cf; }
-  .bar { height: 4px; background: color-mix(in oklab, var(--color-base-content) 15%, transparent); overflow: hidden; }
-  .bar-fill { height: 100%; background: var(--color-primary); }
-  .bar-busy { background: repeating-linear-gradient(90deg, var(--color-primary) 0 12px, transparent 12px 20px); opacity: .55; }
-  .need { box-shadow: inset 4px 0 0 0 var(--ink-warning); }
-  .bad { box-shadow: inset 4px 0 0 0 var(--ink-error); }
-  .gap-flag { outline: 2px dotted var(--ink-warning); outline-offset: 3px; }
-  @media (prefers-reduced-motion: reduce) { .sl .rec { transition: none; } }
-</style>
+<script src="src-icons.js"></script>
+<link rel="stylesheet" href="mockup.css">
 </head>
 <body class="min-h-screen bg-base-100 text-base-content">
 
@@ -60,10 +36,13 @@ const scene = q.get('scene') || 'every-state';
 const ios = q.get('ios') === '1';
 const solid = q.get('alerts') === 'solid';
 const gaps = q.get('gaps') !== '0';
+if (q.get('fields') === 'page') document.documentElement.classList.add('fields-page');
 document.documentElement.dataset.theme = q.get('theme') === 'night' ? 'dubplate-label-night' : 'dubplate-label';
 if (q.get('hdr') === 'mark') document.getElementById('wordmark').classList.add('max-xs:sr-only');
 
 const btn = (t, c = '') => `<button type="button" class="btn ${c}">${t}</button>`;
+const ICON = { check: '<path d="M4 12.5l5 5L20 7"/>', caret: '<path d="M6 9l6 6 6-6"/>' };
+const icon = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true">${ICON[n]}</svg>`;
 const gap = (html, why, cls = '') => gaps ? `<div class="gap-flag ${cls}" title="Needs a server change: ${why}">${html}</div>` : html;
 const cancelBtn = `<button type="button" class="btn btn-ghost px-3 hidden @md:inline-flex">${C.cancel}</button><button type="button" class="btn btn-ghost btn-square @md:hidden" aria-label="Cancel this upload"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.25" stroke-linecap="square"/></svg></button>`;
 
@@ -80,47 +59,51 @@ function sleeve(a) {
     <div class="jacket printed">${a.art ? `<img src="${a.art}" alt="">` : ''}</div></div>`;
 }
 
-// One upload: the sleeve, the names, one status line, an optional bar, and what the member can do.
+// One upload: the sleeve, the names, one status line, an optional bar, and a detail panel when the row says more.
 function row(a) {
   const ink = { need: 'text-ink-warning font-semibold', bad: 'text-ink-error font-semibold', good: 'text-ink-success font-semibold' }[a.tone] || '';
   const bar = a.bar === undefined ? '' : a.bar === 'busy'
-    ? `<div class="bar mt-2"><div class="bar-fill bar-busy w-full"></div></div>`
-    : `<div class="bar mt-2"><div class="bar-fill" style="width:${a.bar}%"></div></div>`;
-  const names = `<p class="font-semibold leading-snug line-clamp-2">${a.artist}</p><p class="leading-snug line-clamp-2">${a.album}</p>`;
+    ? `<progress class="progress progress-primary mt-2 h-1 block" aria-label="${a.status}"></progress>`
+    : `<progress class="progress progress-primary mt-2 h-1 block" value="${a.bar}" max="100" aria-label="${a.status}"></progress>`;
+  const names = `<p class="font-semibold leading-snug">${a.artist}</p><p class="leading-snug">${a.album}</p>`;
   return `<li class="@container ${a.tone === 'need' ? 'need' : a.tone === 'bad' ? 'bad' : ''}" id="${a.id || ''}">
     <div class="flex items-start gap-3 p-4 @md:gap-4">${sleeve(a)}
       <div class="min-w-0 flex-1">${gap(names, 'no upload carries an artist or album name today')}
-        <p class="mt-1 text-sm ${ink}">${a.status}</p>${bar}</div>
-      ${a.cancel ? `<div class="shrink-0">${cancelBtn}</div>` : ''}</div>
-    ${a.more ? `<div class="px-4 pb-4 @md:pl-[6.85rem] flow [--flow-space:.75rem] text-sm [text-wrap:pretty]">${a.more}</div>` : ''}</li>`;
+        <p class="mt-1 text-sm tabular-nums [text-wrap:pretty] ${ink}">${a.status.replace(/ (MB|of)\b/g, '&nbsp;$1').replace(/of (\d)/g, 'of&nbsp;$1')}</p>${bar}</div>
+      ${a.cancel ? `<div class="shrink-0 -mr-2 -mt-2">${cancelBtn}</div>` : ''}</div>
+    ${a.more ? `<div class="mx-4 mb-4 -mt-1 @md:ml-[6.85rem] rounded-box bg-base-200 p-3 flow [--flow-space:.5rem] text-sm [text-wrap:pretty]">${a.more}</div>` : ''}</li>`;
 }
+const acts = (...b) => { const lead = b[0].includes('btn-ghost'); if (lead) b[0] = b[0].replace('btn btn-ghost', 'btn btn-ghost px-2.5'); return `<div class="flex flex-wrap gap-2 pt-1 ${lead ? '-ml-3' : ''}">${b.join('')}</div>`; };
+const primary = t => btn(t, 'btn-primary');
+const ghost = t => btn(t, 'btn-ghost');
 
 const cv = 'img/covers/';
 const PERRY = { id: 'u-perry', artist: 'Lee “Scratch” Perry', album: 'Black Ark Dubplates, Vol. 2', stage: 2, tone: 'need', status: C.st_nomatch };
 const ROWS = {
-  nomatch: { ...PERRY, more: `<p>${C.nomatch_more}</p><div class="flex flex-wrap gap-2">${btn(C.add_unlisted, 'btn-primary')}${btn(C.other_ways)}</div>` },
-  nomatchOpen: { ...PERRY, more: `<p>${C.nomatch_more}</p><div class="flex flex-wrap gap-2">${btn(C.add_unlisted, 'btn-primary')}${btn(C.other_ways + ' ▴', 'btn-active')}</div>
-      <div class="rounded-box border border-base-300 p-4 flow [--flow-space:.75rem]"><p>${C.published_more}</p>
-      <div class="flex flex-wrap gap-2">${btn(C.fix_names)}${btn(C.look_again)}<a class="btn btn-ghost" href="#">${C.add_mb} ↗</a>${btn(C.cancel_upload, 'btn-ghost')}</div></div>` },
-  nomatchForm: { ...PERRY, more: `<form class="rounded-box border border-base-300 p-4 flow [--flow-space:.75rem]"><h3 class="display text-xl">${C.form_head}</h3><p>${C.form_what}</p>
-      <fieldset class="fieldset"><label class="fieldset-label" for="ua">${C.f_artist}</label><input id="ua" class="input w-full" value="Lee “Scratch” Perry"></fieldset>
-      <fieldset class="fieldset"><label class="fieldset-label" for="ub">${C.f_album}</label><input id="ub" class="input w-full" value="Black Ark Dubplates, Vol. 2"></fieldset>
-      <fieldset class="fieldset"><label class="fieldset-label" for="uy">${C.f_year}</label><input id="uy" class="input w-32" inputmode="numeric"></fieldset>
-      <p class="opacity-80">${C.form_filled}</p><div class="flex flex-wrap gap-2">${btn(C.add_unlisted, 'btn-primary')}${btn(C.back, 'btn-ghost')}</div></form>` },
+  nomatch: { ...PERRY, more: `<p>${C.nomatch_more}</p>${acts(primary(C.add_unlisted), ghost(`${C.other_ways} ${icon('caret')}`))}` },
+  nomatchOpen: { ...PERRY, more: `<p>${C.nomatch_more}</p>${acts(primary(C.add_unlisted), ghost(`${C.other_ways} ${icon('caret', 'caret-open')}`))}
+      <div class="border-t border-base-300 pt-3 flow [--flow-space:.5rem]"><p>${C.published_more}</p>
+      ${acts(btn(C.fix_names), btn(C.look_again), `<a class="btn btn-ghost" href="#">${C.add_mb} ↗</a>`, ghost(C.cancel_upload))}</div>` },
+  nomatchForm: { ...PERRY, more: `<form class="flow [--flow-space:.5rem]"><h3 class="font-semibold text-base [text-wrap:balance]">${C.form_head}</h3><p>${C.form_what}</p>
+      <fieldset class="fieldset text-sm gap-3 p-0"><legend class="sr-only">${C.form_head}</legend>
+        <label class="flex flex-col gap-1"><span class="font-semibold">${C.f_artist}</span><input class="input w-full" value="Lee “Scratch” Perry"></label>
+        <label class="flex flex-col gap-1"><span class="font-semibold">${C.f_album}</span><input class="input w-full" value="Black Ark Dubplates, Vol. 2"></label>
+        <label class="flex flex-col gap-1"><span class="font-semibold">${C.f_year}</span><input class="input w-32" inputmode="numeric"></label>
+        <p class="text-sm opacity-80 whitespace-normal">${C.form_filled}</p></fieldset>${acts(primary(C.add_unlisted), ghost(C.back))}</form>` },
   rejected: { id: 'u-misty', artist: 'Misty in Roots', album: 'Live at the Counter Eurovision', stage: 1, tone: 'bad', status: C.st_rejected,
-    more: `<p>${C.rejected_more}</p><p>${C.reason_below}</p><div class="flex flex-wrap gap-2">${btn(C.show_tracks)}${btn(C.dismiss, 'btn-ghost')}</div>` },
+    more: `<p>${C.rejected_more}</p><p>${C.reason_below}</p>${acts(btn(C.show_tracks), ghost(C.dismiss))}` },
   duplicate: { artist: 'The Congos', album: 'Heart of the Congos', stage: 2, tone: 'bad', status: C.st_duplicate,
-    more: `<p>${C.duplicate_more}</p><div class="flex flex-wrap gap-2">${btn(C.dismiss, 'btn-ghost')}</div>` },
+    more: `<p>${C.duplicate_more}</p>${acts(ghost(C.dismiss))}` },
   unavailable: { artist: 'Max Romeo', album: 'War Ina Babylon', stage: 2, tone: 'need', status: C.st_unavailable,
-    more: `<p>${C.unavailable_more}</p><div class="flex flex-wrap gap-2">${btn(C.look_again, 'btn-primary')}${btn(C.cancel_upload, 'btn-ghost')}</div>` },
+    more: `<p>${C.unavailable_more}</p>${acts(primary(C.look_again), ghost(C.cancel_upload))}` },
   unfinished: { artist: 'Junior Murvin', album: 'Police and Thieves', stage: 1, tone: 'need', status: C.st_unfinished,
-    more: `<p>${C.unfinished_more}</p><div class="flex flex-wrap gap-2">${btn(C.check_again, 'btn-primary')}${btn(C.cancel_upload, 'btn-ghost')}</div>` },
+    more: `<p>${C.unfinished_more}</p>${acts(primary(C.check_again), ghost(C.cancel_upload))}` },
   stopped: { artist: 'Augustus Pablo', album: 'King Tubbys Meets Rockers Uptown', stage: 0, tone: 'need', status: C.st_stopped, bar: 64, cancel: true,
-    more: `<p>${C.stopped_more}</p><div class="flex flex-wrap gap-2">${btn(C.resume, 'btn-primary')}</div>` },
+    more: `<p>${C.stopped_more}</p>${acts(primary(C.resume))}` },
   paused: { artist: 'Prince Far I', album: 'Under Heavy Manners', stage: 0, tone: 'need', status: C.st_paused, bar: 40, cancel: true,
-    more: `<p>${C.paused_more}</p><div class="flex flex-wrap gap-2">${btn(C.pick_again, 'btn-primary')}</div>` },
+    more: `<p>${C.paused_more}</p>${acts(primary(C.pick_again))}` },
   mismatch: { artist: 'Prince Far I', album: 'Under Heavy Manners', stage: 0, tone: 'bad', status: C.st_paused, bar: 40, cancel: true,
-    more: `<p>${C.mismatch}</p><div class="flex flex-wrap gap-2">${btn(C.pick_again, 'btn-primary')}</div>` },
+    more: `<p>${C.mismatch}</p>${acts(primary(C.pick_again))}` },
   uploading: { artist: 'The Skatalites', album: 'Ska Authentic', art: cv + 'the-skatalites-live-at-fabrik-hamburg.webp', stage: 0, status: C.st_uploading, bar: 56, cancel: true },
   uploading2: { artist: 'Culture', album: 'Two Sevens Clash', stage: 0, status: 'Uploading, 70 of 388 MB', bar: 18, cancel: true },
   waiting: { artist: 'The Slits', album: 'Cut', art: cv + 'rough-trade-notting-hill.webp', stage: 0, status: C.st_waiting, cancel: true },
@@ -131,6 +114,98 @@ const ROWS = {
   matched: { artist: 'Millie Small', album: 'My Boy Lollipop', art: cv + 'millie-small-arrives-at-schiphol.webp', stage: 3, tone: 'good', status: C.st_matched },
   unlisted: { artist: 'Lee “Scratch” Perry', album: 'Black Ark Dubplates, Vol. 2', stage: 3, tone: 'good', status: C.st_unlisted },
 };
+// Pictures. The photos are stand-ins from the repo's photo set; only Millie Small's is the person named.
+const ar = 'img/artists/';
+const MILLIE = ar + 'millie-small-arrives-at-schiphol.webp';
+const thumb = (src, size = 'size-10', extra = '') => src
+  ? `<img class="printed pt ${size} ${extra}" src="${src}" alt="">`
+  : `<span class="printed pt pt-blank ${size}" aria-hidden="true"></span>`;
+const quiet = t => `<button type="button" class="btn btn-ghost px-2">${t}</button>`;
+const busy = `<div class="bar mt-1"><div class="bar-fill bar-busy w-full"></div></div>`;
+const STAND = ['jamaican-sound-system-coventry', 'jah-shaka-sound-system-reds-stage', 'sound-system-at-notting-hill-carnival', 'notting-hill-carnival-crowd',
+  'float-notting-hill-carnival-2007', 'corner-named-for-coxsone-dodds-sound-system-career-kingston', 'the-skatalites-live-njoki-summer-festival',
+  'bob-marley-the-wailers-live-in-zurich', 'millie-small-arrives-at-schiphol'].map(f => ar + f + '.webp');
+
+function tile(name, img, caption, { checked = false, now = false, cls = '', credit = '' } = {}) {
+  return `<label class="tile"><input type="radio" name="pick" class="sr-only" ${checked ? 'checked' : ''}>
+    <span class="tile-frame">${img ? `<img class="printed block ${cls}" src="${img}" alt="">` : `<span class="printed pt-blank" aria-hidden="true"></span>`}</span>
+    <span class="text-sm leading-snug [text-wrap:pretty]"><span class="block font-semibold">${name}</span><span class="block opacity-80">${caption}</span>${credit ? `<a class="link block" href="#">${credit}</a>` : ''}${now ? `<span class="flex items-center gap-1 font-semibold text-ink-success">${icon('check')}${C.pk_in_use}</span>` : ''}</span></label>`;
+}
+function picker({ head, kind = 'photo', tiles = '', searching = false, none = '', changed = false }) {
+  const photo = kind === 'photo';
+  return `<div class="flow [--flow-space:.75rem]"><h3 class="font-semibold text-base [text-wrap:balance]">${head}</h3>
+    ${none ? `<p>${none}</p>` : `<p>${photo ? C.pk_shared_photo : C.pk_shared_cover}</p>`}
+    ${tiles ? `<fieldset class="min-w-0"><legend class="sr-only">${head}</legend><div class="grid gap-3 grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] max-w-xl">${tiles}</div></fieldset>` : ''}
+    ${searching ? `<div class="max-w-xs" role="status">${C.pk_searching}<progress class="progress progress-primary mt-1 h-1 block"></progress></div>` : ''}
+    <fieldset class="fieldset text-sm p-0"><legend class="fieldset-legend pt-0">${C.pk_upload}</legend>
+      <input type="file" accept=".jpg,.jpeg,.png,.webp" class="file-input w-full max-w-sm"><p class="text-sm opacity-80 whitespace-normal">${C.pk_upload_hint}</p></fieldset>
+    ${none ? acts(ghost(C.pk_keep_album)) : acts(btn(photo ? C.pk_use_photo : C.pk_use_cover, changed ? 'btn-primary' : 'btn-primary" disabled aria-disabled="true'), ghost(photo ? C.pk_keep_photo : C.pk_keep_cover))}</div>`;
+}
+const MATCHED_MILLIE = { artist: 'Millie Small', album: 'My Boy Lollipop', art: cv + 'millie-small-arrives-at-schiphol.webp', stage: 3, tone: 'good', status: C.st_matched };
+const NAMES = ['The Pioneers', 'Desmond Dekker', 'Toots and the Maytals', 'The Melodians', 'Joe White', 'The Ethiopians', 'Lynn Taitt', 'Alton Ellis', 'Millie Small'];
+const actions = (...b) => acts(...b.map(ghost));
+Object.assign(ROWS, {
+  picFinding: { ...MATCHED_MILLIE, more: `<div class="flex items-start gap-3">${thumb('')}<div class="flex-1 min-w-0"><p>${C.pic_new}</p><p class="opacity-80">${C.pic_finding}</p><progress class="progress progress-primary mt-1 h-1 block"></progress></div></div>` },
+  picFound: { ...MATCHED_MILLIE, more: `<div class="flex items-start gap-3">${thumb(MILLIE)}<p class="flex-1">${C.pic_new}</p></div>${actions(C.pic_change_photo, C.pic_change_cover)}` },
+  picComp: { artist: 'Various artists', album: 'Tighten Up, Volume 2', art: cv + 'rough-trade-notting-hill.webp', stage: 3, tone: 'good', status: C.st_matched,
+    more: `<p>${C.pic_comp}</p><ul class="flex flex-wrap gap-2" aria-label="Photos found">${STAND.map((s, i) => `<li><img class="printed pt size-9" src="${s}" alt="${NAMES[i]}" title="${NAMES[i]}"></li>`).join('')}</ul>
+      <p>${C.pic_comp_rest} ${['The Upsetters', 'Joe Higgs', 'The Gaylads', 'Lloyd Robinson', 'Tommy McCook'].map(n => `<a class="link whitespace-nowrap" href="#">${n}</a>`).join(', ')}</p>${actions(C.pic_change_cover)}` },
+  picFallback: { artist: 'Prince Far I', album: 'Under Heavy Manners', stage: 3, tone: 'good', status: C.st_matched,
+    more: `<div class="flex items-start gap-3">${thumb('')}<p class="flex-1 [text-wrap:pretty]">${C.pic_fallback}</p></div>${actions(C.pic_add)}` },
+  picUnlisted: { artist: 'Linton Kwesi Johnson', album: 'Live at the Rainbow, 1981', stage: 3, tone: 'good', status: C.st_unlisted,
+    more: `<div class="flex items-start gap-3">${thumb('')}<p class="flex-1 [text-wrap:pretty]">${C.pic_unlisted}</p></div>${actions(C.pic_add, C.pic_change_cover)}` },
+  pickPhoto: { ...MATCHED_MILLIE, more: picker({ head: C.pk_photo_head, searching: true, changed: true, tiles:
+      tile('Wikimedia Commons', MILLIE, 'Photo: Harry Pot, CC BY-SA 3.0 NL', { now: true })
+    + tile('TIDAL', MILLIE, '750&nbsp;×&nbsp;750', { checked: true, cls: 'silver object-[30%_20%]' })
+    + tile(C.pk_album_cover, cv + 'millie-small-arrives-at-schiphol.webp', 'My Boy Lollipop') }) },
+  pickCover: { ...MATCHED_MILLIE, more: picker({ head: C.pk_cover_head, kind: 'cover', tiles:
+      tile(C.pk_from_files, cv + 'millie-small-arrives-at-schiphol.webp', '600&nbsp;×&nbsp;600', { checked: true, now: true })
+    + tile('Cover Art Archive', cv + 'rough-trade-notting-hill.webp', '1,425&nbsp;×&nbsp;1,425')
+    + tile('Discogs', cv + 'the-skatalites-live-at-fabrik-hamburg.webp', '600&nbsp;×&nbsp;600', { credit: 'Data provided by Discogs' })
+    + tile('TIDAL', cv + 'rough-trade-notting-hill.webp', '1,280&nbsp;×&nbsp;1,280', { cls: 'silver' }) }) },
+  pickNone: { artist: 'Various artists', album: 'Tighten Up, Volume 2', art: cv + 'rough-trade-notting-hill.webp', stage: 3, tone: 'good', status: C.st_matched,
+    more: picker({ head: 'Choose a photo of Joe Higgs', none: C.pk_none }) },
+});
+
+// The admin's source order, one list per kind of picture. This server has a Discogs token and a TIDAL app.
+const SRC = {
+  files: ['Uploaded files', 'on', C.t_files],
+  caa: ['Cover Art Archive', 'on', C.t_caa],
+  commons: ['Wikimedia Commons', 'on', C.t_commons],
+  discogs: ['Discogs', 'on', C.t_discogs, C.as_token_saved, C.as_change_token],
+  deezer: ['Deezer', 'off', C.t_deezer],
+  tidal: ['TIDAL', 'on', C.t_tidal, C.as_app_saved, C.as_change_app],
+  spotify: ['Spotify', 'unset', C.t_spotify],
+  apple: ['Apple Music', 'unset', C.t_apple],
+};
+const arrow = (d, label, off) => `<button type="button" class="btn btn-ghost btn-square" aria-label="${label}" ${off ? 'disabled' : ''}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="${d === 'up' ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'}" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="square"/></svg></button>`;
+function sourceList(heading, keys, last = '') {
+  const rows = keys.map((k, i) => {
+    const [name, state] = SRC[k];
+    return `<li class="list-row items-center gap-x-2 py-1 pr-1">
+      <span class="w-[2ch] text-end font-mono text-[13px] tabular-nums">${i + 1}</span>
+      <div class="min-w-0 leading-snug"><span class="font-semibold">${name}</span>${state === 'unset' ? `<span class="block text-sm opacity-80">${C.as_not_set_up}</span>` : ''}</div>
+      ${arrow('up', `${C.as_up}: ${name}`, i === 0)}${arrow('down', `${C.as_down}: ${name}`, i === keys.length - 1)}
+      <label class="grid min-h-11 min-w-12 cursor-pointer place-items-center"><input type="checkbox" class="toggle toggle-primary" aria-label="Use ${name}" ${state === 'on' ? 'checked' : ''} ${state === 'unset' ? 'disabled' : ''}></label>
+    </li>`;
+  }).join('');
+  return `<section class="flow [--flow-space:.75rem]"><h2 class="display text-2xl">${heading}</h2>
+    <ol class="list bg-base-100">${rows}</ol>${last ? `<p class="text-sm [text-wrap:pretty]">${last}</p>` : ''}</section>`;
+}
+function termsList(keys) {
+  const items = keys.map(k => {
+    const [name, state, terms, saved, change] = SRC[k];
+    const account = state === 'unset' ? `<span class="text-sm opacity-80">${C.as_not_set_up}</span>${btn(C.as_set_up)}`
+      : saved ? `<span class="text-sm opacity-80">${saved}</span>${ghost(change)}` : '';
+    const link = k === 'files' ? '' : `<a class="link inline-flex min-h-11 items-center text-sm" href="#">${C.as_read_terms} ↗</a>`;
+    return `<li class="py-4"><div class="flow [--flow-space:.25rem]">
+      <h3 class="font-semibold">${name}</h3><p class="text-sm max-w-prose [text-wrap:pretty]">${terms}</p>
+      ${account || link ? `<div class="flex flex-wrap items-center gap-x-3">${account}${link}</div>` : ''}</div></li>`;
+  }).join('');
+  return `<section class="flow [--flow-space:.75rem]"><h2 class="display text-2xl">${C.as_sources_head}</h2><p class="[text-wrap:pretty]">${C.as_sources_intro}</p>
+    <ul class="divide-y divide-base-300 border-y border-base-300">${items}</ul></section>`;
+}
+
 const EARLIER = [['Ruts', 'The Crack', C.e_in], ['Burning Spear', 'Marcus Garvey', C.e_cancelled], ['The Abyssinians', 'Satta Massagana', C.e_expired]];
 
 function intro(compact = false) {
@@ -140,38 +215,67 @@ function intro(compact = false) {
     : `<div class="drop-target ${compact ? 'p-5' : 'p-8'} text-center flow [--flow-space:.75rem]"><p class="display text-xl">${C.drop_heading}</p><p class="text-sm">${C.drop_or}</p>
         <div class="flex flex-wrap justify-center gap-2">${btn(C.choose_files, 'btn-primary')}${btn(C.choose_folder)}</div>
         <p class="text-sm opacity-80">${C.drop_hint}</p></div>`;
-  return `<h1 class="display page-title text-4xl">${C.title}</h1><p class="[text-wrap:pretty]">${ios ? C.intro_ios : C.intro}</p>${target}`;
+  return `<h1 class="display page-title text-4xl">${C.title}</h1><p class="[text-wrap:pretty]">${C.intro}${ios ? ` ${C.intro_ios}` : ''}</p>${target}`;
 }
 
 function list(keys, { overall = C.overall, need = [], earlier = false, wake = true } = {}) {
   return `<section class="flow [--flow-space:1rem]">
-    <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"><h2 class="display text-2xl">${C.your_uploads}</h2>${overall ? `<p class="text-sm">${overall}</p>` : ''}</div>
+    <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"><h2 class="display text-2xl">${C.your_uploads}</h2>${overall ? `<p class="text-sm tabular-nums">${overall.replace(/ (MB)\b/g, '&nbsp;$1').replace(/of (\d)/g, 'of&nbsp;$1')}</p>` : ''}</div>
     ${need.length ? alert('warning', need.length === 1 ? '1 upload needs you' : `${need.length} uploads need you`, `<ul class="list-disc pl-5 text-sm">${need.map(([id, t]) => `<li><a class="link" href="#${id}">${t}</a></li>`).join('')}</ul>`) : ''}
     <ul class="list bg-base-100 divide-y divide-base-300">${keys.map(k => row(ROWS[k])).join('')}</ul>
-    ${earlier ? `<details class="text-sm" open><summary class="cursor-pointer min-h-11 flex items-center font-semibold">${C.earlier} (3)</summary>
-      <ul class="divide-y divide-base-300">${EARLIER.map(([a, t, s]) => `<li class="flex flex-wrap justify-between gap-x-3 py-2"><span>${a}, <i>${t}</i></span><span class="opacity-80">${s}</span></li>`).join('')}</ul></details>` : ''}
-    ${wake ? `<label class="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" class="toggle toggle-primary" checked> ${C.wake}</label>` : ''}</section>`;
+    ${earlier ? `<details class="text-sm" open><summary class="cursor-pointer min-h-11 flex items-center gap-2 font-semibold">${C.earlier} (3)${icon('caret', 'caret transition-transform')}</summary>
+      <ul class="divide-y divide-base-300">${EARLIER.map(([a, t, s]) => `<li class="flex flex-wrap justify-between gap-x-3 py-2"><span>${a}, ${t}</span><span class="opacity-80">${s}</span></li>`).join('')}</ul></details>` : ''}
+    ${wake ? `<label class="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><input type="checkbox" class="toggle toggle-primary" checked> ${C.wake}</label>` : ''}</section>`;
 }
 
 const SOURCES = ['src_bought', 'src_cd', 'src_vinyl', 'src_free', 'src_own', 'src_gift', 'src_other'];
-function selection({ albums, kind = 'album', unlisted = false }) {
-  const rows = albums.map(([name, meta]) => `<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
-      <span class="basis-full sm:basis-auto sm:flex-1 min-w-0"><span class="block font-semibold truncate">${name}</span><span class="text-sm opacity-80">${meta}</span></span>
-      <select class="select w-auto" aria-label="What ${name} is"><option ${kind === 'album' ? 'selected' : ''}>${C.kind_album}</option><option ${kind === 'tracks' ? 'selected' : ''}>${C.kind_tracks}</option></select>
-      ${albums.length > 1 ? `<button type="button" class="btn btn-ghost px-2">${C.diff_source}</button>` : ''}<button type="button" class="btn btn-ghost px-2">${C.remove}</button></li>`).join('');
-  const tracksForm = kind === 'tracks' ? gap(`<fieldset class="flow [--flow-space:.75rem]"><legend class="font-semibold">${C.tracks_head}</legend><p class="text-sm">${C.tracks_what}</p>
-      ${[['Desmond Dekker', 'Israelites'], ['Toots & the Maytals', 'Pressure Drop'], ['Dawn Penn', 'You Don’t Love Me (No, No, No)']].map(([a, t], i) => `<div class="grid gap-2 sm:grid-cols-2"><input class="input w-full" value="${a}" aria-label="Track ${i + 1} artist"><input class="input w-full" value="${t}" aria-label="Track ${i + 1} title"></div>`).join('')}
+
+const sourceStyle = ['buttons', 'select', 'sentence', 'tiles'].includes(q.get('source')) ? q.get('source') : 'group';
+const srcIcon = k => `<svg viewBox="0 0 256 256" width="18" height="18" fill="currentColor" aria-hidden="true">${SRC_ICON[k]}</svg>`;
+const moreIcon = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>`;
+function selection({ albums, addAs = 'album', collections = false }) {
+  const many = albums.length > 1;
+  const rows = albums.map(([name, meta]) => `<li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+      <div class="min-w-0"><p class="font-semibold leading-snug">${name}</p><p class="text-sm opacity-80">${meta}</p></div>
+      <select class="select col-span-2 row-start-2 w-full sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:w-44" aria-label="Add ${name} as">${['kind_album', 'kind_unlisted', 'kind_tracks'].map(k => `<option ${k === 'kind_' + addAs ? 'selected' : ''}>${C[k]}</option>`).join('')}</select>
+      <div class="dropdown dropdown-end"><button type="button" class="btn btn-ghost btn-square" aria-label="More for ${name}">${moreIcon}</button>
+        <ul class="dropdown-content menu printed bg-base-100 z-10 w-52 p-2">${many ? `<li><button type="button">${C.diff_source}</button></li>` : ''}${collections && many ? `<li><button type="button">${C.col_diff}</button></li>` : ''}<li><button type="button">${C.remove}</button></li></ul></div></li>`).join('');
+  const tracksForm = addAs === 'tracks' ? gap(`<fieldset class="fieldset text-sm gap-2 p-0"><legend class="fieldset-legend">${C.tracks_head}</legend><p class="text-sm opacity-80 whitespace-normal">${C.tracks_what}</p>
+      ${[['Desmond Dekker', 'Israelites'], ['Toots & the Maytals', 'Pressure Drop'], ['Dawn Penn', 'You Don’t Love Me (No, No, No)']].map(([a, t], i) => `<fieldset class="grid gap-2 sm:grid-cols-[2.5rem_1fr_1fr] sm:items-end"><legend class="sr-only">Track ${i + 1}</legend><span class="font-mono text-[13px] sm:pb-3" aria-hidden="true">${String(i + 1).padStart(2, '0')}</span>
+        <label class="flex flex-col gap-1"><span class="font-semibold ${i ? 'sm:sr-only' : ''}">${C.f_artist}</span><input class="input w-full" value="${a}"></label>
+        <label class="flex flex-col gap-1"><span class="font-semibold ${i ? 'sm:sr-only' : ''}">${C.f_title}</span><input class="input w-full" value="${t}"></label></fieldset>`).join('')}
     </fieldset>`, 'create_submission takes no per-track artist or title') : '';
-  const unlistedForm = unlisted ? gap(`<div class="flow [--flow-space:.75rem] rounded-box border border-base-300 p-4"><p class="font-semibold">${C.unlisted_head}</p><p class="text-sm">${C.unlisted_what}</p>
-      <div class="grid gap-2 sm:grid-cols-[1fr_1fr_6rem]"><input class="input w-full" aria-label="Artist" value="Linton Kwesi Johnson"><input class="input w-full" aria-label="Album" value="Live at the Rainbow, 1981"><input class="input w-full" aria-label="Year" placeholder="Year"></div></div>`, 'create_submission takes no route or names') : '';
-  const button = albums.length > 1 ? C.upload_n : kind === 'tracks' ? C.upload_tracks : C.upload_one;
-  return `<section class="card bg-base-100"><div class="card-body gap-4 p-4 sm:p-6"><h2 class="display text-2xl">${C.ready}</h2>
-    <ul class="divide-y divide-base-300">${rows}</ul>${tracksForm}${unlistedForm}
-    ${kind === 'album' && !unlisted ? `<button type="button" class="btn btn-ghost self-start px-2">${C.unlisted_instead}</button>` : ''}
-    <fieldset class="flow [--flow-space:.5rem]"><legend class="font-semibold">${C.source_q}</legend><p class="text-sm opacity-80">${C.source_hint}</p>
-      <div class="grid gap-x-4 sm:grid-cols-2">${SOURCES.map((k, i) => `<label class="flex min-h-11 items-center gap-3"><input type="radio" name="src" class="radio radio-primary" ${i === 0 ? 'checked' : ''}> ${C[k]}</label>`).join('')}</div>
-      <label class="fieldset-label mt-2" for="store">${C.store_label}</label><input id="store" class="input w-full" placeholder="${C.store_ph}"></fieldset>
-    <div class="flex flex-wrap gap-2">${btn(button, 'btn-primary')}${btn(C.start_over, 'btn-ghost')}</div></div></section>`;
+  const unlistedForm = addAs === 'unlisted' ? gap(`<fieldset class="fieldset text-sm gap-2 p-0"><legend class="fieldset-legend">${C.unlisted_head}</legend><p class="text-sm opacity-80 whitespace-normal">${C.unlisted_what}</p>
+      <div class="grid gap-3 sm:grid-cols-[1fr_1.5fr_6rem]"><label class="flex flex-col gap-1"><span class="font-semibold">${C.f_artist}</span><input class="input w-full" value="Linton Kwesi Johnson"></label>
+        <label class="flex flex-col gap-1"><span class="font-semibold">${C.f_album}</span><input class="input w-full" value="Live at the Rainbow, 1981"></label>
+        <label class="flex flex-col gap-1"><span class="font-semibold">${C.f_year}</span><input class="input w-full" inputmode="numeric"></label></div></fieldset>`, 'create_submission takes no route or names') : '';
+  const store = `<label class="flex flex-col gap-1"><span class="font-semibold">${C.store_label}</span><input class="input w-full sm:max-w-md" placeholder="${C.store_ph}"></label>`;
+  let source;
+  if (sourceStyle === 'tiles' || sourceStyle === 'group') {
+    const TILES = [['tl_paid', 'src_bought'], ['tl_free', 'src_free'], ['tl_cd', 'src_cd'], ['tl_vinyl', 'src_vinyl'], ['tl_own', 'src_own'], ['tl_gift', 'src_gift'], ['tl_other', 'src_other']];
+    source = `<fieldset class="fieldset text-sm gap-2 p-0 min-w-0"><legend class="fieldset-legend">${C.source_q}</legend>
+      <div class="${sourceStyle === 'group' ? 'choice-group' : 'grid grid-cols-1 gap-1.5 sm:grid-cols-2 sm:gap-2'}">${TILES.map(([t, k], i) => `<label class="choice"><input type="radio" name="src" class="sr-only" ${i === 0 ? 'checked' : ''}>${srcIcon(k)}<span>${C[t]}</span></label>`).join('')}</div>
+      <p class="text-sm opacity-80 whitespace-normal">${C.source_hint}</p>${store}</fieldset>`;
+  } else if (sourceStyle === 'sentence') {
+    const inline = 'select w-auto max-w-full h-auto min-h-11 border-0 border-b-2 border-base-content rounded-none bg-transparent shadow-none ps-1 text-lg font-semibold';
+    source = `<fieldset class="fieldset text-sm gap-2 p-0 min-w-0"><legend class="fieldset-legend">${C.source_q}</legend>
+      <p class="text-lg leading-loose [text-wrap:pretty]">I <select class="${inline}" aria-label="${C.source_q}">${['s_bought', 's_cd', 's_vinyl', 's_free', 's_own', 's_gift', 's_other'].map((k, i) => `<option ${i === 0 ? 'selected' : ''}>${C[k]}</option>`).join('')}</select>
+        ${C.s_from} <input class="input w-48 max-w-full h-auto min-h-11 border-0 border-b-2 border-base-content rounded-none bg-transparent shadow-none px-1 text-lg" aria-label="${C.store_label.replace(/<[^>]+>/g, '')}" placeholder="${C.s_store_ph}">.</p>
+      <p class="text-sm opacity-80 whitespace-normal">${C.source_hint}</p></fieldset>`;
+  } else {
+    const answers = sourceStyle === 'buttons'
+      ? `<div class="flex flex-wrap gap-2">${SOURCES.map((k, i) => `<input type="radio" name="src" class="btn h-auto min-h-11 max-w-full whitespace-normal py-2 text-start" aria-label="${C[k]}" ${i === 0 ? 'checked' : ''}>`).join('')}</div>`
+      : `<select class="select w-full sm:max-w-xs" aria-label="${C.source_q}">${SOURCES.map((k, i) => `<option ${i === 0 ? 'selected' : ''}>${C[k]}</option>`).join('')}</select>`;
+    source = `<fieldset class="fieldset text-sm gap-2 p-0"><legend class="fieldset-legend">${C.source_q}</legend>${answers}<p class="text-sm opacity-80 whitespace-normal">${C.source_hint}</p>
+      <div class="mt-1">${store}</div></fieldset>`;
+  }
+  const collection = collections ? gap(`<fieldset class="fieldset text-sm gap-2 p-0"><legend class="fieldset-legend">${C.col_q}</legend>
+      <select class="select w-full sm:max-w-xs" aria-label="${C.col_q}"><option>Library</option><option>Dad’s jazz shelf</option></select></fieldset>`, 'arrives with 14b; hidden while one collection is pickable') : '';
+  const button = many ? C.upload_n : addAs === 'tracks' ? C.upload_tracks : C.upload_one;
+  return `<section class="card printed bg-base-100"><div class="card-body gap-4 p-4 sm:p-6"><h2 class="display text-2xl">${C.ready}</h2>
+    <ul class="divide-y divide-base-300 border-y border-base-300">${rows}</ul>${tracksForm}${unlistedForm}
+    ${source}${collection}
+    <div class="card-actions">${primary(button)}${ghost(C.start_over)}</div></div></section>`;
 }
 
 const SCENES = {
@@ -181,8 +285,8 @@ const SCENES = {
   'drag-over': () => { document.getElementById('cover').innerHTML = `<div class="drag-cover"><p class="display text-3xl text-center px-6">${C.drag_cover}</p></div>`; return `${intro(true)}${list(['matched'], { overall: C.all_done, wake: false })}`; },
   'wrong-files': () => `${intro(true)}${alert('error', C.wrong_head, `<p>${C.wrong_body}</p><p class="mt-2 text-sm">${C.wrong_next}</p>`)}`,
   'before-upload': () => `${intro(true)}${selection({ albums: [['Heart of the Congos', '10 files, 412 MB'], ['Two Sevens Clash.zip', 'A .zip, 388 MB']] })}`,
-  'unlisted-at-selection': () => `${intro(true)}${selection({ albums: [['LKJ Rainbow 81', '12 files, 520 MB']], unlisted: true })}`,
-  'separate-tracks': () => `${intro(true)}${selection({ albums: [['Rocksteady singles', '3 files, 96 MB']], kind: 'tracks' })}`,
+  'unlisted-at-selection': () => `${intro(true)}${selection({ albums: [['LKJ Rainbow 81', '12 files, 520 MB']], addAs: 'unlisted' })}`,
+  'separate-tracks': () => `${intro(true)}${selection({ albums: [['Rocksteady singles', '3 files, 96 MB']], addAs: 'tracks' })}`,
   'batch-sending': () => `${intro(true)}${list(['uploading', 'uploading2', 'waiting'], { earlier: true })}`,
   'trouble': () => `${intro(true)}${list(['stopped', 'unfinished', 'unavailable'], { overall: 'Uploading 1 album, 228 of 356 MB' })}`,
   'resume': () => `${intro(true)}${list(['paused', 'mismatch'], { overall: '' })}`,
@@ -194,8 +298,20 @@ const SCENES = {
   'push-back-unlisted': () => `${intro(true)}${list(['nomatchForm'], { overall: '', wake: false })}`,
   'rejected': () => `${intro(true)}${list(['rejected', 'duplicate'], { overall: '', wake: false })}`,
   'history': () => `${intro(true)}${list(['matched'], { overall: C.all_done, earlier: true, wake: false })}`,
+  'pic-finding': () => `${intro(true)}${list(['picFinding'], { overall: '', wake: false })}`,
+  'pic-found': () => `${intro(true)}${list(['picFound', 'picFallback'], { overall: C.all_done, wake: false })}`,
+  'pic-compilation': () => `${intro(true)}${list(['picComp'], { overall: C.all_done, wake: false })}`,
+  'pic-unlisted': () => `${intro(true)}${list(['picUnlisted'], { overall: C.all_done, wake: false })}`,
+  'pick-photo': () => `${intro(true)}${list(['pickPhoto'], { overall: '', wake: false })}`,
+  'pick-cover': () => `${intro(true)}${list(['pickCover'], { overall: '', wake: false })}`,
+  'pick-none': () => `${intro(true)}${list(['pickNone'], { overall: '', wake: false })}`,
+  'collection-14b': () => `${intro(true)}${selection({ albums: [['Heart of the Congos', '10 files, 412 MB'], ['Kind of Blue', '5 files, 301 MB']], collections: true })}`,
+  'art-sources': () => { document.title = 'Covers and photos · dubplate mockup'; return `<h1 class="display page-title text-4xl">${C.as_title}</h1><p class="[text-wrap:pretty]">${C.as_intro}</p>
+      ${sourceList(C.as_covers, ['files', 'caa', 'discogs', 'tidal', 'deezer', 'spotify', 'apple'])}
+      ${sourceList(C.as_photos, ['commons', 'discogs', 'tidal', 'deezer', 'spotify', 'apple'], C.as_last)}
+      ${termsList(['files', 'caa', 'commons', 'discogs', 'tidal', 'deezer', 'spotify', 'apple'])}`; },
   'every-state': () => `${intro(true)}${list(['nomatch', 'rejected', 'unavailable', 'unfinished', 'paused', 'stopped', 'uploading', 'uploading2', 'waiting', 'checking', 'matching', 'slow', 'matched', 'unlisted', 'duplicate'],
-      { need: [['u-perry', 'Black Ark Dubplates, Vol. 2: not found on MusicBrainz'], ['u-misty', 'Live at the Counter Eurovision: 2 of 8 tracks are below CD quality']], earlier: true })}`,
+      { need: [['u-perry', 'Black Ark Dubplates, Vol. 2 wasn’t found'], ['u-misty', 'Live at the Counter Eurovision has 2 tracks below CD quality']], earlier: true })}`,
 };
 document.getElementById('main').innerHTML = (SCENES[scene] || SCENES['every-state'])();
 </script>

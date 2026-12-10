@@ -200,3 +200,46 @@ holds: `docs/research/2026-08-31-uploader-ux-practices.md`, `2026-08-31-uploader
   where it goes in the mockup so 14b adds it without a redesign.
 - Launch with `claude-as brainstorm`, which consults the advisor twice: before recommending an approach, and before
   briefing the spec writer.
+
+## Rulings from the second session, 2026-12-09
+
+The second brainstorm, launched with `claude-as brainstorm`, took the open questions above. Geoff's rulings, in the
+order he gave them:
+
+1. **Who changes an artist's photo:** option 2. The member whose accepted upload first carried an artist may change
+   that artist's photo, and admins may change any. The same member may change their album's cover.
+2. **One shared picture.** "yes, one shared photo per artist." Every member sees the same photo and the same cover. A
+   member's own choice in a personal library is wanted later ("a user should be able to have their preferred art for
+   their personal libary"); no 0.8 milestone makes a personal library, so it joins the streamer spec's forward-hook
+   list (record 0047).
+3. **Sources.** An admin adds Spotify or Apple with their own account; TIDAL was looked at and joins as optional;
+   Amazon is out (closed beta). Geoff then picked "3": dubplate keeps pictures from every source, and following
+   each source's terms is the operator's call, with "a license note to the admin interface for each art source"
+   ("In general, dubplate's users will have purchased the music"). Evidence: `2026-12-09-picture-sources.md`.
+4. **An admin-set order with fallbacks**, "for both album and artist art", one order per kind.
+5. **Album covers work like artist photos** ("I think so"): every enabled source, the admin's order, and the uploader
+   may pick another.
+6. **The Jellyfin model** ("yes"): walk the order at match time and keep the first picture found; the picker searches
+   every enabled source live, through the server, when a member opens it, and keeps only the picture picked.
+7. **The source question** is picture tiles (after a select, a button group, and a sentence were shown), one column
+   on a phone and two from tablet width, with short labels: Paid download, Free download, My CD, My vinyl or tape,
+   My recording, A gift, Other. "This will probably mean massaging the text." The stored answers stay the seven of
+   the group-scale spec; only the labels change.
+8. **The identity spec's open items:** "yes, go with all three": the phone header keeps the mark and the wordmark
+   (revisit when navigation arrives), alerts are tinted panels with an error border, and the record's slide stays,
+   at 300 ms, beside the theme cross-fade and the moving bar while the server checks; every animation stops under
+   reduced motion.
+9. **Composition.** Geoff found the first pass too tall and scattered ("we're not making effective use of all the UI
+   options of our local css libary"). `2026-12-09-uploader-mockup/COMPOSITION.md` rules the rework, and a felt-only
+   polish round followed.
+10. **Input fill.** Text fields, selects, and the file input take a fill one step lighter than the page. After 1.15:1
+    looked too bright ("C seems aggressively bright"), Geoff picked B: 1.11:1 by day and 1.23:1 at night ("yes, lock
+    in B"), an even step against the row panel's darker one. Choice answers stay on the page color.
+11. **Coherence rules.** "Artistic coherence and good designs should rule the day," since "we're setting interface
+    rules that will be used throughout." `COMPOSITION.md` "The control system" and `controls.html` hold the rules.
+12. **The source answers sit in one frame** ("The one-frame group seems better"): one 2px keyline frame, hairlines
+    between the answers, the chosen answer tinted with a check. It replaces the separate tiles of item 7.
+
+The copy review's flags that need Geoff's ruling, held for the spec: "FLAC" in the page intro (W8.2 allows it only in
+reject reasons), the contract reason "This FLAC is…" under a count, and "Download this album as FLAC" for a member
+who ripped a CD or a record. The last two join #83's redraft list.

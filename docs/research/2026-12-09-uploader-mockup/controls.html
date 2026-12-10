@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dubplate-label">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control specimen sheet · dubplate mockup</title>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="mockup.css">
+<script src="copy.js"></script>
+<script src="src-icons.js"></script>
+<style>
+  body { margin: 0; }
+  .sheet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .col { padding: 2rem; display: grid; gap: 2rem; align-content: start; }
+  .spec h2 { font-weight: 600; font-size: 1rem; margin-bottom: .25rem; }
+  .spec > p { font-size: .875rem; opacity: .8; margin-bottom: .75rem; max-width: 34rem; }
+  .row { display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: flex-start; }
+  .cap { font-size: .75rem; opacity: .8; margin-top: .35rem; }
+  .cell { display: grid; align-content: start; }
+</style>
+</head>
+<body>
+<header class="bg-neutral text-neutral-content px-8 py-5">
+  <h1 class="display text-3xl">dubplate controls</h1>
+  <p class="mt-1 max-w-3xl">Every control the upload page and the admin page use, in both palettes and every state. Three tiers by what a person does: raised to press, level to choose, recessed to type or open. One recipe each for chosen, focus, hover, and disabled.</p>
+</header>
+<div class="sheet"><div class="col" data-theme="dubplate-label" id="day"></div><div class="col" data-theme="dubplate-label-night" id="night"></div></div>
+<script>
+const sleeve = (art, stage) => `<div class="sl stage-${stage} ${art ? '' : 'blank'}" aria-hidden="true"><div class="rec"><img src="mark/mark-medium.svg" alt=""></div><div class="jacket printed">${art ? `<img src="${art}" alt="">` : ''}</div></div>`;
+const icon = k => `<svg viewBox="0 0 256 256" width="18" height="18" fill="currentColor" aria-hidden="true">${SRC_ICON[k]}</svg>`;
+const cell = (html, cap) => `<div class="cell">${html}<p class="cap">${cap}</p></div>`;
+let n = 0;
+const choice = (label, k, { checked = false, cls = '', disabled = false } = {}) => { n++; return `<label class="choice ${cls}"><input type="radio" name="c${n}" class="sr-only" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${icon(k)}<span>${label}</span></label>`; };
+const pick = (img, { checked = false, cls = '' } = {}) => { n++; return `<label class="tile ${cls} w-28"><input type="radio" name="p${n}" class="sr-only" ${checked ? 'checked' : ''}><span class="tile-frame"><img class="printed block w-full aspect-square object-cover" src="${img}" alt=""></span></label>`; };
+const MILLIE = 'img/artists/millie-small-arrives-at-schiphol.webp';
+function sheet(theme) {
+  return `
+  <section class="spec"><h2>Surfaces</h2><p>The page is the sleeve stock. A framed object sits on it with a 2px rule and the hard printed shadow. A panel inside a row is a shade darker. A field is a shade lighter and recessed.</p>
+    <div class="row">
+      ${cell(`<div class="card printed bg-base-100 w-40 h-20"></div>`, 'Framed object')}
+      ${cell(`<div class="rounded-box bg-base-200 w-40 h-20"></div>`, 'Panel in a row')}
+      ${cell(`<input class="input w-40" value="A field">`, 'Field')}
+    </div></section>
+  <section class="spec"><h2>Field step</h2><p>How much lighter a field is than the page. Day steps are paired with night steps about twice as large, as Material pairs its tones 98 to 90 and 6 to 22.</p>
+    <div class="row">
+      ${cell(`<div class="field-a"><input class="input w-36" placeholder="A store name"></div>`, theme === 'day' ? 'A: 1.07:1' : 'A: 1.16:1')}
+      ${cell(`<div class="field-b"><input class="input w-36" placeholder="A store name"></div>`, theme === 'day' ? 'B: 1.11:1 (ruled)' : 'B: 1.23:1 (ruled)')}
+      ${cell(`<div class="field-c"><input class="input w-36" placeholder="A store name"></div>`, theme === 'day' ? 'C: 1.14:1' : 'C: 1.30:1')}
+    </div></section>
+  <section class="spec"><h2>Raised: to press</h2><p>Buttons. The primary is the page's one solid red; a quiet action has no rule.</p>
+    <div class="row">
+      ${cell(`<button class="btn btn-primary">Upload 2 albums</button>`, 'Primary')}
+      ${cell(`<button class="btn">Check again</button>`, 'Default')}
+      ${cell(`<button class="btn btn-ghost">Start over</button>`, 'Quiet')}
+      ${cell(`<button class="btn btn-primary outline-2 outline-offset-2 outline-[var(--ink-primary)]">Focus</button>`, 'Focus')}
+      ${cell(`<button class="btn btn-primary" disabled>Use this photo</button>`, 'Disabled')}
+    </div></section>
+  <section class="spec"><h2>Recessed: to type or open</h2><p>Fields, selects, and the file input share the rule, the inset shadow, and the field fill.</p>
+    <div class="row">
+      ${cell(`<input class="input w-44" placeholder="A store name or link">`, 'Empty')}
+      ${cell(`<input class="input w-44" value="Bandcamp">`, 'Filled')}
+      ${cell(`<select class="select w-40"><option>An album</option></select>`, 'Select')}
+      ${cell(`<input type="file" class="file-input w-64">`, 'File input')}
+      ${cell(`<input class="input input-error w-44" value="Live at the Rainbow">`, 'Error')}
+    </div></section>
+  <section class="spec"><h2>Level: separate tiles</h2><p>Each answer its own tile, each with the 2px rule every control carries. Chosen turns the rule red over a light red tint.</p>
+    <div class="grid grid-cols-2 gap-2 max-w-md">
+      ${choice('Paid download', 'src_bought', { checked: true })}${choice('Free download', 'src_free')}
+      ${choice('My CD', 'src_cd', { cls: 'is-hover' })}${choice('My vinyl or tape', 'src_vinyl', { cls: 'is-focus' })}
+      ${choice('A gift', 'src_gift', { checked: true, cls: 'is-focus' })}${choice('Other', 'src_other', { disabled: true })}
+    </div><p class="cap">Chosen · Resting · Hover · Focus · Chosen and focused · Disabled</p></section>
+  <section class="spec"><h2>Level: one choice, one frame</h2><p>The same answers as one control: one 2px frame, hairlines between, the chosen answer tinted with a check.</p>
+    <div class="choice-group max-w-xs">
+      ${choice('Paid download', 'src_bought', { checked: true })}${choice('Free download', 'src_free')}${choice('My CD', 'src_cd', { cls: 'is-hover' })}
+      ${choice('My vinyl or tape', 'src_vinyl', { cls: 'is-focus' })}${choice('A gift', 'src_gift')}${choice('Other', 'src_other')}
+    </div><p class="cap">Chosen · Resting · Hover · Focus · Resting · Resting</p></section>
+  <section class="spec"><h2>Level: to choose a picture</h2><p>A picture keeps its printed frame. Chosen turns the frame and its shadow red and adds a check.</p>
+    <div class="row">
+      ${cell(pick(MILLIE), 'Resting')}${cell(pick(MILLIE, { cls: 'is-hover' }), 'Hover')}
+      ${cell(pick(MILLIE, { checked: true }), 'Chosen')}${cell(pick(MILLIE, { cls: 'is-focus' }), 'Focus')}
+    </div></section>
+  <section class="spec"><h2>Switches and marks</h2><p>Small controls keep daisyUI's own form, on the keyline.</p>
+    <div class="row items-center">
+      ${cell(`<input type="checkbox" class="toggle toggle-primary" checked>`, 'On')}
+      ${cell(`<input type="checkbox" class="toggle toggle-primary">`, 'Off')}
+      ${cell(`<input type="checkbox" class="toggle toggle-primary" disabled>`, 'Disabled')}
+      ${cell(`<span class="badge badge-outline badge-success">Ready</span>`, 'Badge')}
+      ${cell(`<span class="text-sm font-semibold text-ink-warning">Can’t look up albums</span>`, 'Status ink')}
+    </div></section>
+  <section class="spec"><h2>Messages</h2><p>Alerts are tinted with a rule in the tone’s ink. Solid red is never a message.</p>
+    <div role="status" class="alert alert-soft alert-warning border-warning text-base-content grid-flow-row grid-cols-1 justify-items-start text-start gap-1 max-w-md"><p class="font-semibold text-ink-warning">1 upload needs you</p><p class="text-sm">Black Ark Dubplates, Vol. 2 wasn’t found</p></div>
+  </section>
+  <section class="spec"><h2>An upload row</h2><p>The sleeve, the names, the status, and a panel for anything more.</p>
+    <ul class="list printed bg-base-100 max-w-md"><li><div class="flex items-start gap-3 p-4">${sleeve('img/covers/millie-small-arrives-at-schiphol.webp', 3)}<div><p class="font-semibold">Millie Small</p><p>My Boy Lollipop</p><p class="mt-1 text-sm font-semibold text-ink-success">Found. It’s on its way into the library.</p></div></div>
+      <div class="mx-4 mb-4 rounded-box bg-base-200 p-3 text-sm flow [--flow-space:.5rem]"><p>Millie Small is new to the library.</p><div class="flex flex-wrap gap-2 -ml-3"><button class="btn btn-ghost px-2.5">Change photo</button><button class="btn btn-ghost">Change cover</button></div></div></li></ul>
+  </section>`;
+}
+document.getElementById('day').innerHTML = sheet('day');
+document.getElementById('night').innerHTML = sheet('night');
+</script>
+</body>
+</html>

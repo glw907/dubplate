@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dubplate-label">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Source tiles: three label treatments · dubplate mockup</title>
+<link rel="stylesheet" href="css/app.css">
+<script src="copy.js"></script>
+<script src="src-icons.js"></script>
+<style>
+  .probe-col { display: grid; gap: .5rem; align-content: start; }
+  .phone { width: 290px; } .desk { width: 524px; }
+  .tile { display: flex; cursor: pointer; border: 1px solid color-mix(in oklab, var(--color-base-content) 25%, transparent);
+    border-radius: var(--radius-field); background: var(--color-base-100); font-size: .875rem; line-height: 1.2; font-weight: 500; }
+  .tile:has(:checked) { border-color: var(--color-primary); background: color-mix(in oklab, var(--color-primary) 10%, var(--color-base-100));
+    box-shadow: inset 0 0 0 1px var(--color-primary); }
+  .tile:has(:checked) .ic { color: var(--color-primary); opacity: 1; }
+  .tile:has(:focus-visible) { outline: 2px solid var(--color-base-content); outline-offset: 2px; }
+  .ic { opacity: .8; flex: none; }
+  .row-tile { align-items: center; gap: .5rem; padding: 0 .75rem; min-height: 2.75rem; }
+  .stack-tile { flex-direction: column; align-items: center; justify-content: center; gap: .35rem; padding: .6rem .4rem; min-height: 4.25rem; text-align: center; text-wrap: balance; }
+</style>
+</head>
+<body class="bg-base-100 text-base-content p-6">
+<h1 class="display text-3xl">Source tiles: three label treatments</h1>
+<p class="mt-2 max-w-3xl">Each column shows one treatment at the real width of the group on an iPhone (290 px) and on a desktop (524 px). The answers and icons are the same in all three. Only the layout and the type change.</p>
+<div class="mt-6 flex flex-wrap gap-10" id="slate"></div>
+<script>
+const TILES = [['tl_paid', 'src_bought'], ['tl_free', 'src_free'], ['tl_cd', 'src_cd'], ['tl_vinyl', 'src_vinyl'], ['tl_own', 'src_own'], ['tl_gift', 'src_gift'], ['tl_other', 'src_other']];
+const icon = (k, n) => `<svg class="ic" viewBox="0 0 256 256" width="${n}" height="${n}" fill="currentColor" aria-hidden="true">${SRC_ICON[k]}</svg>`;
+let g = 0;
+function group(kind, cols) {
+  g++;
+  return `<div class="grid gap-1.5 ${cols}" role="radiogroup" aria-label="${C.source_q}">${TILES.map(([t, k], i) =>
+    `<label class="tile ${kind === 'stack' ? 'stack-tile' : 'row-tile'}"><input type="radio" name="g${g}" class="sr-only" ${i === 0 ? 'checked' : ''}>${icon(k, kind === 'stack' ? 22 : 18)}<span>${C[t]}</span></label>`).join('')}</div>`;
+}
+const V = [
+  ['1. One column on a phone', 'Every label on one line. Two columns from the tablet width up.', ['row', 'grid-cols-1'], ['row', 'grid-cols-2']],
+  ['2. Icon above, label below', 'Centred, balanced wraps. Two columns on a phone, four on a desktop.', ['stack', 'grid-cols-2'], ['stack', 'grid-cols-4']],
+  ['3. Two columns, even type', 'Medium weight throughout, no bold when chosen, labels wrap inside an even row.', ['row', 'grid-cols-2 auto-rows-fr'], ['row', 'grid-cols-2']],
+];
+document.getElementById('slate').innerHTML = V.map(([h, d, ph, dk]) => `<section class="probe-col">
+  <h2 class="font-semibold text-lg">${h}</h2><p class="text-sm opacity-80 max-w-[290px]">${d}</p>
+  <p class="text-xs font-mono opacity-80 mt-2">Phone</p><div class="phone"><p class="text-sm font-semibold mb-2">${C.source_q}</p>${group(...ph)}</div>
+  <p class="text-xs font-mono opacity-80 mt-4">Desktop</p><div class="desk"><p class="text-sm font-semibold mb-2">${C.source_q}</p>${group(...dk)}</div></section>`).join('');
+</script>
+</body>
+</html>

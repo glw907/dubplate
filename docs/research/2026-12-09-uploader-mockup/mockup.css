@@ -1,0 +1,87 @@
+/* Mockup-only styles shared by app.html and controls.html. None of this is app code. */
+/* Mockup-only: the silver print, the film edge, and the small sleeve, none of them in the component layer yet. */
+  .silver { filter: grayscale(1) sepia(.28) contrast(1.08) brightness(.96); }
+  .film { background: #0b0a09; padding: 1.25rem .75rem; }
+  .film-ink { color: color-mix(in oklab, var(--color-secondary) 85%, #0b0a09); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; }
+  .drop-target { border: 2px dashed var(--color-base-content); border-radius: var(--radius-box); }
+  .drag-cover { position: fixed; inset: .75rem; border: 3px dashed var(--ink-primary); border-radius: var(--radius-box);
+    background: color-mix(in oklab, var(--color-base-100) 96%, transparent); z-index: 50; display: grid; place-items: center; }
+  .printed { border: 2px solid var(--color-base-content); border-radius: 2px;
+    box-shadow: 3px 3px 0 0 color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent); }
+  .sl { --s: 3.5rem; --peek: 1.35rem; position: relative; width: calc(var(--s) + var(--peek)); height: var(--s); flex: none; }
+  .sl .rec { position: absolute; top: 6%; width: calc(var(--s) * .88); height: calc(var(--s) * .88); left: calc(var(--s) * .06 + var(--peek) * var(--out, 1)); transition: left 300ms cubic-bezier(.2,.7,.2,1); }
+  .sl .rec img { width: 100%; height: 100%; display: block; }
+  .sl .jacket { position: absolute; top: 0; left: 0; width: var(--s); height: var(--s); overflow: hidden; }
+  .sl .jacket img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .stage-0 { --out: 1; } .stage-1 { --out: .66; } .stage-2 { --out: .36; } .stage-3 { --out: 0; }
+  .blank .jacket { background: var(--color-base-300); display: grid; place-items: center; }
+  .blank .jacket::after { content: ''; width: 40%; aspect-ratio: 1; border-radius: 50%; background: #0b0a09; box-shadow: inset 0 0 0 .3rem #f3e8cf; }
+  .bar { height: 4px; background: color-mix(in oklab, var(--color-base-content) 15%, transparent); overflow: hidden; }
+  .bar-fill { height: 100%; background: var(--color-primary); }
+  .bar-busy { background: repeating-linear-gradient(90deg, var(--color-primary) 0 12px, transparent 12px 20px); opacity: .55; }
+  .need { box-shadow: inset 4px 0 0 0 var(--ink-warning); }
+  .bad { box-shadow: inset 4px 0 0 0 var(--ink-error); }
+  .gap-flag { outline: 2px dotted var(--ink-warning); outline-offset: 3px; }
+  @media (prefers-reduced-motion: reduce) { .sl .rec { transition: none; } }
+  /* Pictures: a printed square for an artist, and the picker's tiles. */
+  .pt { object-fit: cover; flex: none; }
+  .pt-blank { background: var(--color-base-300); display: grid; place-items: center; }
+  .pt-blank::after { content: ''; width: 40%; aspect-ratio: 1; border-radius: 50%; background: #0b0a09; box-shadow: inset 0 0 0 .2rem #f3e8cf; }
+  .tile { display: grid; gap: .4rem; align-content: start; cursor: pointer; }
+  .tile img, .tile .pt-blank { width: 100%; aspect-ratio: 1; object-fit: cover; }
+  .tile-frame { display: block; }
+  main > section + section, main > * + section { margin-top: 2.5rem; }
+  details[open] > summary .caret, .caret-open { transform: rotate(180deg); }
+  .input::placeholder { color: color-mix(in oklab, var(--color-base-content) 66%, transparent); }
+  .btn-disabled, .btn:disabled { cursor: not-allowed; }
+
+/*
+ * The control system: three tiers by what a person does.
+ *   Raised, to press: buttons (the theme's printed button).
+ *   Level, to choose: .choice and .pick, a 2px keyline rule, flat, no fill, no shadow.
+ *   Recessed, to type or open: fields and selects, the keyline rule, the inset shadow, and the field fill.
+ * One recipe per state: chosen turns the rule --ink-primary over a 10% primary tint; focus is the identity's 2px
+ * --ink-primary outline at a 2px offset; hover is a 6% ink tint; disabled fades.
+ * `.is-hover` and `.is-focus` mirror the live states for the specimen sheet.
+ */
+/* The field fill: base-100 mixed toward white by --field-mix, computed on each field so a wrapper can set its own step. */
+:root, [data-theme=dubplate-label] { --field-mix: 45%; }
+[data-theme=dubplate-label-night] { --field-mix: 91%; }
+:is(.input, .select, .textarea, .file-input) { background-color: color-mix(in oklab, var(--color-base-100) var(--field-mix), white); }
+.fields-page, .fields-page [data-theme] { --field-mix: 100% !important; }
+.field-a { --field-mix: 60%; } [data-theme=dubplate-label-night] .field-a { --field-mix: 93%; }
+.field-b { --field-mix: 45%; } [data-theme=dubplate-label-night] .field-b { --field-mix: 91%; }
+.field-c { --field-mix: 30%; } [data-theme=dubplate-label-night] .field-c { --field-mix: 89%; }
+
+.choice { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding: 0 .75rem; cursor: pointer;
+  border: var(--border) solid var(--keyline-base); border-radius: var(--radius-field); background: var(--color-base-100);
+  font-size: .875rem; font-weight: 500; line-height: 1.2; }
+.choice > svg { flex: none; opacity: .8; }
+.choice:has(:checked) { border-color: var(--ink-primary); background: color-mix(in oklab, var(--color-primary) 10%, var(--color-base-100)); }
+.choice:has(:checked) > svg { color: var(--ink-primary); opacity: 1; }
+.choice:has(:focus-visible), .choice.is-focus { outline: 2px solid var(--ink-primary); outline-offset: 2px; }
+.choice:has(:disabled) { opacity: .5; cursor: not-allowed; }
+@media (hover: hover) { .choice:not(:has(:checked)):hover { background: color-mix(in oklab, var(--color-base-content) 6%, var(--color-base-100)); } }
+.choice.is-hover:not(:has(:checked)) { background: color-mix(in oklab, var(--color-base-content) 6%, var(--color-base-100)); }
+
+/* A picture to choose: the printed square whose rule turns primary when chosen, with a check in its corner. */
+.tile-frame { display: block; position: relative; border-radius: 2px; }
+.tile:has(input:checked) .tile-frame > .printed { border-color: var(--ink-primary); box-shadow: 3px 3px 0 0 var(--ink-primary); }
+.tile:has(input:checked) .tile-frame::after { content: ''; position: absolute; top: -.5rem; right: -.5rem; width: 1.5rem; height: 1.5rem;
+  border-radius: 50%; background: var(--ink-primary) no-repeat center / 14px
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='square'%3E%3Cpath d='M4 12.5l5 5L20 7'/%3E%3C/svg%3E"); }
+.tile:has(input:focus-visible) .tile-frame, .tile.is-focus .tile-frame { outline: 2px solid var(--ink-primary); outline-offset: 4px; }
+@media (hover: hover) { .tile:not(:has(:checked)):hover .tile-frame > .printed { filter: brightness(1.06); } }
+.tile.is-hover:not(:has(:checked)) .tile-frame > .printed { filter: brightness(1.06); }
+
+/* One choice control, one frame: the answers share the 2px keyline frame, with hairlines between them. */
+.choice-group { display: grid; border: var(--border) solid var(--keyline-base); border-radius: var(--radius-field); background: var(--color-base-100); overflow: hidden; }
+.choice-group > .choice { border: 0; border-radius: 0; }
+.choice-group > .choice + .choice { border-top: 1px solid color-mix(in oklab, var(--keyline-base) 30%, transparent); }
+.choice-group > .choice:has(:checked) { border-color: color-mix(in oklab, var(--keyline-base) 30%, transparent); }
+.choice-group > .choice:has(:checked)::after { content: ''; margin-left: auto; width: 1.125rem; height: 1.125rem; flex: none; background: var(--ink-primary);
+  mask: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='square'%3E%3Cpath d='M4 12.5l5 5L20 7'/%3E%3C/svg%3E"); }
+.choice-group > .choice:has(:focus-visible), .choice-group > .choice.is-focus { outline-offset: -4px; }
+@media (min-width: 40rem) { .choice-group.two-up { grid-template-columns: 1fr 1fr; }
+  .choice-group.two-up > .choice:nth-child(2) { border-top: 0; }
+  .choice-group.two-up > .choice:nth-child(even) { border-left: 1px solid color-mix(in oklab, var(--keyline-base) 30%, transparent); } }

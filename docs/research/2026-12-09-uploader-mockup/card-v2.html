@@ -13,7 +13,7 @@
   /* The small sleeve: a 56px square whose record slides home stage by stage. */
   .sl { --s: 3.5rem; --peek: 1.35rem; position: relative; width: calc(var(--s) + var(--peek)); height: var(--s); flex: none; }
   .sl .rec { position: absolute; top: 6%; width: calc(var(--s) * .88); height: calc(var(--s) * .88); left: calc(var(--s) * .06 + var(--peek) * var(--out, 1));
-    transition: left 700ms cubic-bezier(.2,.7,.2,1); }
+    transition: left 300ms cubic-bezier(.2,.7,.2,1); }
   .sl .rec img { width: 100%; height: 100%; display: block; }
   .sl .jacket { position: absolute; top: 0; left: 0; width: var(--s); height: var(--s); overflow: hidden; }
   .sl .jacket img { width: 100%; height: 100%; object-fit: cover; display: block; }

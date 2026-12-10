@@ -43,6 +43,14 @@
     <fieldset><legend>Error and warning alerts</legend>
       <label><input type="radio" name="alerts" value="tint" checked> Tinted panel</label>
       <label><input type="radio" name="alerts" value="solid"> Solid fill</label></fieldset>
+    <fieldset><legend>Source question</legend>
+      <label><input type="radio" name="source" value="group" checked> One frame</label>
+      <label><input type="radio" name="source" value="tiles"> Separate tiles</label>
+      <label><input type="radio" name="source" value="select"> A select</label>
+      <label><input type="radio" name="source" value="sentence"> A sentence</label></fieldset>
+    <fieldset><legend>Input fill</legend>
+      <label><input type="radio" name="fields" value="fill" checked> A touch off the page</label>
+      <label><input type="radio" name="fields" value="page"> Same as the page</label></fieldset>
     <fieldset><legend>Server gaps</legend>
       <label><input type="checkbox" name="gaps" checked> Outline what the server can’t supply yet</label></fieldset>
   </div>
@@ -81,19 +89,32 @@ const GROUPS = [
     ['push-back-unlisted', 'Not found, adding as unlisted', 'The form opens in the row; nothing uploads again.', []],
     ['rejected', 'Didn’t go in', 'A failed check and a duplicate. Each stays at the top until dismissed.', []],
   ]],
+  ['Pictures', [
+    ['pic-finding', 'Looking for a photo', 'The album matched and brought in a new artist. The server walks the admin’s order for the artist’s photo.', ['Photos in these scenes are stand-ins from the repo’s photo set; only Millie Small’s shows the person named.']],
+    ['pic-found', 'Photo found, and the fallback', 'A new artist with a photo, and one with none anywhere, shown with an album cover instead.', []],
+    ['pic-compilation', 'A compilation', 'Counts the new artists and the photos found, and lists the rest as links to their pickers.', []],
+    ['pic-unlisted', 'Unlisted music', 'Nothing can look unlisted artists up, so only a photo added by hand reaches them.', []],
+    ['pick-photo', 'Changing a photo', 'Opens in the row and searches every source that’s on. Results arrive as each source answers.', ['The uploader can change photos for artists their upload brought in; admins for any artist.']],
+    ['pick-cover', 'Changing a cover', 'The same picker for the album’s cover; the cover from the files is one choice among the sources.', []],
+    ['pick-none', 'No photo anywhere', 'No source has one. The album cover stays until someone uploads a photo.', []],
+  ]],
+  ['Admin and later', [
+    ['art-sources', 'Covers and photos (admin)', 'The admin’s order for covers and for photos, each source with its switch and license note. This server has a Discogs token and a TIDAL app; Spotify and Apple aren’t set up, and Deezer is off.', ['Shown at the uploader’s width; the real page uses the admin page shell.']],
+    ['collection-14b', 'Collection picker (14b)', 'Where 14b adds the collection: one answer for the batch, with a per-album override beside “Different source”. Hidden at 0.8.', ['Arrives with 14b, the first operation that can make a second pickable collection.']],
+  ]],
   ['Overview', [
     ['history', 'Earlier uploads', 'Finished uploads fold into one line each.', []],
     ['every-state', 'Every state at once', 'All the rows, with the summary of what needs you on top.', []],
   ]],
 ];
-const state = { scene: 'first-visit', theme: 'day', hdr: 'word', alerts: 'tint', gaps: true };
+const state = { scene: 'first-visit', theme: 'day', hdr: 'word', alerts: 'tint', source: 'group', fields: 'fill', gaps: true };
 const nav = document.getElementById('scenes');
 for (const [g, items] of GROUPS) {
   nav.insertAdjacentHTML('beforeend', `<h2>${g}</h2>`);
   for (const [id, label] of items) nav.insertAdjacentHTML('beforeend', `<button class="scene" data-id="${id}">${label}</button>`);
 }
 function url(extra) {
-  const p = new URLSearchParams({ scene: state.scene, theme: state.theme, hdr: state.hdr, alerts: state.alerts, gaps: state.gaps ? '1' : '0', ...extra });
+  const p = new URLSearchParams({ scene: state.scene, theme: state.theme, hdr: state.hdr, alerts: state.alerts, source: state.source, fields: state.fields, gaps: state.gaps ? '1' : '0', ...extra });
   return 'app.html?' + p;
 }
 function render() {
@@ -104,12 +125,12 @@ function render() {
   const p = url({ ios: '1' }), d = url({});
   document.getElementById('phone').src = p; document.getElementById('desk').src = d;
   document.getElementById('open-phone').href = p; document.getElementById('open-desk').href = d;
-  history.replaceState(null, '', '?' + new URLSearchParams({ scene: state.scene, theme: state.theme, hdr: state.hdr, alerts: state.alerts }));
+  history.replaceState(null, '', '?' + new URLSearchParams({ scene: state.scene, theme: state.theme, hdr: state.hdr, alerts: state.alerts, source: state.source }));
 }
 nav.addEventListener('click', e => { const b = e.target.closest('button.scene'); if (b) { state.scene = b.dataset.id; render(); } });
 document.querySelector('.controls').addEventListener('change', e => { const t = e.target; state[t.name] = t.type === 'checkbox' ? t.checked : t.value; render(); });
 const init = new URLSearchParams(location.search);
-for (const k of ['scene', 'theme', 'hdr', 'alerts']) if (init.get(k)) { state[k] = init.get(k); const r = document.querySelector(`input[name="${k}"][value="${state[k]}"]`); if (r) r.checked = true; }
+for (const k of ['scene', 'theme', 'hdr', 'alerts', 'source', 'fields']) if (init.get(k)) { state[k] = init.get(k); const r = document.querySelector(`input[name="${k}"][value="${state[k]}"]`); if (r) r.checked = true; }
 render();
 </script>
 </body>
