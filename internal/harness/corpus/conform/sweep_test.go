@@ -423,7 +423,7 @@ func rescoreCommitted(ctx context.Context, run *caseRun) (cands *matcher.Candida
 		return nil, nil, fmt.Errorf("case %s: re-score: %w", c.ID, err)
 	}
 	for _, w := range c.Expected.Candidates {
-		info, err := run.client.AlbumForID(ctx, w.AlbumID, run.tun)
+		info, _, err := run.client.AlbumForID(ctx, w.AlbumID, run.tun)
 		if err != nil {
 			if errors.Is(err, musicbrainz.ErrNotFound) {
 				// A committed candidate implies the lookup it was

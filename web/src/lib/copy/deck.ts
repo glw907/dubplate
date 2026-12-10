@@ -202,8 +202,13 @@ export const API_DETAILS = {
   manifest: 'The list of files has a mistake: a file is listed twice, or one has a size that can’t be right. Pick the files again.',
   blank_entered_artist: 'Enter the artist’s name as it appears on the album.',
   long_entered_artist: 'That artist name is too long. Use the name as it appears on the album.',
+  invalid_entered_artist: 'That artist name has characters it can’t use, such as tabs or line breaks.',
   blank_entered_album: 'Enter the album’s title as it appears on the cover.',
   long_entered_album: 'That title is too long. Use the title as it appears on the cover.',
+  invalid_entered_album: 'That title has characters it can’t use, such as tabs or line breaks.',
+  blank_entered_title: 'Enter the track’s title.',
+  long_entered_title: 'That title is too long.',
+  invalid_entered_title: 'That title has characters it can’t use, such as tabs or line breaks.',
   entered_year: 'Enter the year the album came out, such as 1977. If you’re not sure, leave it blank.'
 } as const;
 

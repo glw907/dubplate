@@ -141,6 +141,20 @@ type submissionRequest struct {
 	// sourceNote and storeURL are optional, and empty stores NULL. The
 	// [Service] has already refused a store URL that is not https.
 	sourceNote, storeURL string
+	// route is routeUnlisted for an album the member sends there; any
+	// other album takes the main route, and separate tracks always take
+	// the unlisted one.
+	route intakeRoute
+	// entered holds the album's names, and files each manifest file's,
+	// in manifest order, as [Service] checked them. An empty name stores
+	// NULL.
+	entered entered
+	files   []fileNames
+}
+
+// fileNames are the names a member gives one file.
+type fileNames struct {
+	artist, title string
 }
 
 // createdSubmission is a new submission's id and its files' ids, which
@@ -171,12 +185,13 @@ func (e *manifestError) Error() string {
 // reasons come back as a [*manifestError], the first failing limit as a
 // [*limitError], and a malformed manifest as the gate's error.
 //
-// An album takes the main route and separate tracks the unlisted one.
-// Free space is read before the Update, the last thing create does
-// outside it, so no syscall runs under the write lock.
+// An album takes the main route unless n names the unlisted one, and
+// separate tracks always take the unlisted one. Free space is read
+// before the Update, the last thing create does outside it, so no
+// syscall runs under the write lock.
 func (s *submissions) create(ctx context.Context, uploader identity.UserID, n submissionRequest, lim limits) (createdSubmission, error) {
 	route := routeDefault
-	if n.manifest.Unit == gate.UnitTrack {
+	if n.manifest.Unit == gate.UnitTrack || n.route == routeUnlisted {
 		route = routeUnlisted
 	}
 	free := s.readFree()
@@ -209,18 +224,26 @@ func (s *submissions) create(ctx context.Context, uploader identity.UserID, n su
 		}
 
 		c = createdSubmission{id: id.New()}
+		// database/sql binds a nil *int as NULL and any other as its value.
 		_, err = tx.Exec(ctx, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state,
-			source, source_note, store_url, declared_bytes, reserved_bytes, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			source, source_note, store_url, entered_artist, entered_album, entered_year,
+			declared_bytes, reserved_bytes, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			c.id, uploader, coll, string(n.manifest.Unit), string(n.manifest.Container), stateUploading,
-			n.manifest.Source, nullable(n.sourceNote), nullable(n.storeURL), total, total, at, at)
+			n.manifest.Source, nullable(n.sourceNote), nullable(n.storeURL),
+			nullable(n.entered.artist), nullable(n.entered.album), n.entered.year, total, total, at, at)
 		if err != nil {
 			return fmt.Errorf("write submission: %w", err)
 		}
-		for _, f := range n.manifest.Files {
+		for i, f := range n.manifest.Files {
 			file := createdFile{id: id.New(), path: f.Path}
-			_, err := tx.Exec(ctx, `INSERT INTO submission_files (id, submission_id, rel_path, size, role)
-				VALUES (?, ?, ?, ?, ?)`, file.id, c.id, []byte(f.Path), f.Size, roleOf(n.manifest.Container, f.Path))
+			var names fileNames
+			if i < len(n.files) {
+				names = n.files[i]
+			}
+			_, err := tx.Exec(ctx, `INSERT INTO submission_files (id, submission_id, rel_path, size, role,
+				entered_artist, entered_title) VALUES (?, ?, ?, ?, ?, ?, ?)`, file.id, c.id, []byte(f.Path), f.Size,
+				roleOf(n.manifest.Container, f.Path), nullable(names.artist), nullable(names.title))
 			if err != nil {
 				return fmt.Errorf("write submission file: %w", err)
 			}

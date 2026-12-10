@@ -281,25 +281,30 @@ func (c *Client) searchReleaseIDs(ctx context.Context, s albumSearch) ([]string,
 // escapes the plugin, and maybe_handle_plugin_error logs it and yields
 // nothing (beets/metadata_plugins.py:62-76): the ID lookup adds no
 // candidate and the search still runs.
-func (c *Client) AlbumForID(ctx context.Context, mbid string, tun matcher.Tunables) (*matcher.AlbumInfo, error) {
+//
+// Beside the info it returns the [Credits] of the release mbid looked
+// up, from the same request. A pseudo-release's credits are its own,
+// since the info keeps the pseudo-release's id.
+func (c *Client) AlbumForID(ctx context.Context, mbid string, tun matcher.Tunables) (*matcher.AlbumInfo, Credits, error) {
 	rel, info, err := c.albumInfo(ctx, mbid, tun)
 	if err != nil {
-		return nil, err
+		return nil, Credits{}, err
 	}
+	credits := creditsOf(rel)
 
 	// An absent status decodes to "" and reads as a non-pseudo release,
 	// where beets' direct index (beetsplug/musicbrainz.py:785) raises
 	// KeyError and drops the plugin's whole candidate list.
 	targetID, ok := PseudoReleaseTarget(rel)
 	if !ok {
-		return info, nil
+		return info, credits, nil
 	}
 
 	_, actualInfo, err := c.albumInfo(ctx, targetID, tun)
 	if err != nil {
-		return nil, fmt.Errorf("musicbrainz: fetching pseudo-release %s's actual release %s: %w", rel.ID, targetID, err)
+		return nil, Credits{}, fmt.Errorf("musicbrainz: fetching pseudo-release %s's actual release %s: %w", rel.ID, targetID, err)
 	}
-	return MergePseudoRelease(info, actualInfo), nil
+	return MergePseudoRelease(info, actualInfo), credits, nil
 }
 
 // albumInfo fetches one release and translates it.

@@ -50,6 +50,10 @@ func (s *Service) CreateSubmission(ctx context.Context, actor identity.Actor, re
 		return ops.CreateSubmissionResponse{}, ops.NewError(ops.CodeInvalidRequest,
 			fmt.Sprintf("source_note must be at most %d bytes", maxSourceNote))
 	}
+	n, err := createNames(req, unit, container)
+	if err != nil {
+		return ops.CreateSubmissionResponse{}, err
+	}
 	lim, err := s.limits(ctx)
 	if err != nil {
 		return ops.CreateSubmissionResponse{}, fmt.Errorf("read intake limits: %w", err)
@@ -63,13 +67,12 @@ func (s *Service) CreateSubmission(ctx context.Context, actor identity.Actor, re
 		}})
 	}
 
-	m := gate.Manifest{Unit: unit, Container: container, Source: req.Source}
+	n.manifest = gate.Manifest{Unit: unit, Container: container, Source: req.Source}
 	for _, f := range req.Files {
-		m.Files = append(m.Files, gate.ManifestFile{Path: f.Path, Size: f.Size})
+		n.manifest.Files = append(n.manifest.Files, gate.ManifestFile{Path: f.Path, Size: f.Size})
 	}
-	c, err := s.subs.create(ctx, actor.UserID(), submissionRequest{
-		manifest: m, sourceNote: req.SourceNote, storeURL: req.StoreURL,
-	}, lim)
+	n.sourceNote, n.storeURL = req.SourceNote, req.StoreURL
+	c, err := s.subs.create(ctx, actor.UserID(), n, lim)
 	if err != nil {
 		return ops.CreateSubmissionResponse{}, createError(err)
 	}
@@ -79,6 +82,55 @@ func (s *Service) CreateSubmission(ctx context.Context, actor identity.Actor, re
 		resp.Files = append(resp.Files, ops.CreatedFile{Path: f.path, FileID: f.id})
 	}
 	return resp, nil
+}
+
+// createNames checks create's route and every name it carries, and
+// returns them as the request create takes, with no manifest yet. An
+// album takes the unlisted route only when it names it, and then needs
+// an artist and an album. Separate tracks always take it, and each
+// loose music file needs an artist and a title: a ZIP's one file is the
+// archive, and any other file is refused as an extra.
+func createNames(req ops.CreateSubmissionRequest, unit gate.Unit, container gate.Container) (submissionRequest, error) {
+	var n submissionRequest
+	switch {
+	case req.Route == "" && unit == gate.UnitTrack:
+		n.route = routeUnlisted
+	case req.Route == "":
+		n.route = routeDefault
+	case req.Route == string(routeUnlisted) && unit == gate.UnitAlbum:
+		n.route = routeUnlisted
+	default:
+		return n, ops.NewError(ops.CodeInvalidRequest, `route must be "" or, for an album, "unlisted"`)
+	}
+	required := n.route == routeUnlisted && unit == gate.UnitAlbum
+	var err error
+	if n.entered.artist, err = artistField.check(req.EnteredArtist, required); err != nil {
+		return n, err
+	}
+	if n.entered.album, err = albumField.check(req.EnteredAlbum, required); err != nil {
+		return n, err
+	}
+	if n.entered.year = req.EnteredYear; !validYear(n.entered.year) {
+		return n, yearError()
+	}
+	n.files = make([]fileNames, len(req.Files))
+	for i, f := range req.Files {
+		track := unit == gate.UnitTrack && container == gate.ContainerFiles && gate.IsAudio(f.Path)
+		if n.files[i].artist, err = artistField.check(f.EnteredArtist, track); err != nil {
+			return n, err
+		}
+		if n.files[i].title, err = titleField.check(f.EnteredTitle, track); err != nil {
+			return n, err
+		}
+	}
+	return n, nil
+}
+
+// validYear reports whether year is absent or from 1000 to 9999.
+func validYear(year *int) bool { return year == nil || (*year >= 1000 && *year <= 9999) }
+
+func yearError() error {
+	return ops.NewError(ops.CodeInvalidRequest, "entered_year must be from 1000 to 9999").WithDetail(ops.DetailEnteredYear)
 }
 
 // validStoreURL reports whether raw is empty, which stores nothing, or
@@ -140,13 +192,17 @@ func (s *Service) ListSubmissions(ctx context.Context, actor identity.Actor, _ o
 	list, err := store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (ops.SubmissionSummary, error) {
 		var createdAt, updatedAt int64
 		var sum ops.SubmissionSummary
-		if err := rows.Scan(&sum.SubmissionID, &sum.State, &sum.VerdictUnit, &createdAt, &updatedAt); err != nil {
+		var names storedNames
+		if err := rows.Scan(append([]any{&sum.SubmissionID, &sum.State, &sum.VerdictUnit, &createdAt, &updatedAt},
+			names.dest()...)...); err != nil {
 			return sum, err
 		}
 		sum.CreatedAt, sum.UpdatedAt = store.TimeFromMicros(createdAt), store.TimeFromMicros(updatedAt)
+		sum.Artist, sum.Album, sum.Route = names.shown()
 		return sum, nil
-	}, `SELECT id, state, verdict_unit, created_at, updated_at FROM submissions
-		WHERE user_id = ? ORDER BY created_at DESC, id DESC`, uploader)
+	}, `SELECT s.id, s.state, s.verdict_unit, s.created_at, s.updated_at, `+nameColumns+`
+		FROM submissions s JOIN collections c ON c.id = s.collection_id
+		WHERE s.user_id = ? ORDER BY s.created_at DESC, s.id DESC`, uploader)
 	if err != nil {
 		return ops.ListSubmissionsResponse{}, fmt.Errorf("list submissions: %w", err)
 	}
@@ -180,37 +236,21 @@ func (s *Service) RouteUnlisted(ctx context.Context, actor identity.Actor, req o
 	return ops.RouteUnlistedResponse(status), err
 }
 
-// maxEnteredName is the longest entered artist or album, in bytes.
-const maxEnteredName = 512
-
 // enteredForm checks route_unlisted's form and returns it with each name
 // trimmed of surrounding space.
 func enteredForm(req ops.RouteUnlistedRequest) (entered, error) {
-	form := entered{artist: strings.TrimSpace(req.EnteredArtist), album: strings.TrimSpace(req.EnteredAlbum), year: req.EnteredYear}
-	if err := enteredName(form.artist, "entered_artist", ops.DetailBlankEnteredArtist, ops.DetailLongEnteredArtist); err != nil {
+	form := entered{year: req.EnteredYear}
+	var err error
+	if form.artist, err = artistField.check(req.EnteredArtist, true); err != nil {
 		return entered{}, err
 	}
-	if err := enteredName(form.album, "entered_album", ops.DetailBlankEnteredAlbum, ops.DetailLongEnteredAlbum); err != nil {
+	if form.album, err = albumField.check(req.EnteredAlbum, true); err != nil {
 		return entered{}, err
 	}
-	if form.year != nil && (*form.year < 1000 || *form.year > 9999) {
-		return entered{}, ops.NewError(ops.CodeInvalidRequest, "entered_year must be from 1000 to 9999").
-			WithDetail(ops.DetailEnteredYear)
+	if !validYear(form.year) {
+		return entered{}, yearError()
 	}
 	return form, nil
-}
-
-// enteredName refuses a trimmed name that is empty, under the blank
-// detail, or past maxEnteredName bytes, under the long one.
-func enteredName(name, field string, blank, long ops.Detail) error {
-	switch {
-	case name == "":
-		return ops.NewError(ops.CodeInvalidRequest, field+" must not be empty").WithDetail(blank)
-	case len(name) > maxEnteredName:
-		return ops.NewError(ops.CodeInvalidRequest,
-			fmt.Sprintf("%s must be at most %d bytes", field, maxEnteredName)).WithDetail(long)
-	}
-	return nil
 }
 
 // CancelSubmission implements [ops.Submissions].
@@ -264,9 +304,12 @@ func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.I
 	var out ops.GetSubmissionResponse
 	var coll id.ID
 	var createdAt, updatedAt int64
-	err := s.subs.store.QueryRow(ctx, `SELECT state, verdict_unit, container, source, collection_id, created_at, updated_at
-		FROM submissions WHERE id = ? AND user_id = ?`, sub, uploader).
-		Scan(&out.State, &out.VerdictUnit, &out.Container, &out.Source, &coll, &createdAt, &updatedAt)
+	var names storedNames
+	err := s.subs.store.QueryRow(ctx, `SELECT s.state, s.verdict_unit, s.container, s.source, s.collection_id,
+		s.created_at, s.updated_at, `+nameColumns+`
+		FROM submissions s JOIN collections c ON c.id = s.collection_id WHERE s.id = ? AND s.user_id = ?`, sub, uploader).
+		Scan(append([]any{&out.State, &out.VerdictUnit, &out.Container, &out.Source, &coll, &createdAt, &updatedAt},
+			names.dest()...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, notFound()
 	}
@@ -274,6 +317,7 @@ func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.I
 		return out, fmt.Errorf("read submission: %w", err)
 	}
 	out.SubmissionID, out.CreatedAt, out.UpdatedAt = sub, store.TimeFromMicros(createdAt), store.TimeFromMicros(updatedAt)
+	out.Artist, out.Album, out.Route = names.shown()
 
 	reasons := &reasonReader{svc: s, collection: coll}
 	events, err := store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (storedEvent, error) {
@@ -305,13 +349,13 @@ func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.I
 	files, err := store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (storedFile, error) {
 		var f storedFile
 		var path []byte
-		if err := rows.Scan(&f.FileID, &path, &f.Size, &f.Received, &f.verdict); err != nil {
+		if err := rows.Scan(&f.FileID, &path, &f.Size, &f.Received, &f.verdict, &f.EnteredArtist, &f.EnteredTitle); err != nil {
 			return f, err
 		}
 		f.Path = validUTF8(string(path))
 		return f, nil
-	}, `SELECT id, rel_path, size, received_at IS NOT NULL, verdict FROM submission_files
-		WHERE submission_id = ? ORDER BY rel_path`, sub)
+	}, `SELECT id, rel_path, size, received_at IS NOT NULL, verdict, coalesce(entered_artist, ''),
+		coalesce(entered_title, '') FROM submission_files WHERE submission_id = ? ORDER BY rel_path`, sub)
 	if err != nil {
 		return out, fmt.Errorf("read submission files: %w", err)
 	}
