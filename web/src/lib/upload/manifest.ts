@@ -49,10 +49,10 @@ const CONTROL_BYTE = /[\u0000-\u001f\u007f]/;
 const BAD_ESCAPE = /%(?![0-9a-fA-F]{2})/;
 // Characters `url.Parse` refuses in a host (a tab or newline is already
 // a control byte), and the userinfo characters it takes.
-const BAD_HOST = /[\\ {}|^`[\]]/;
+const BAD_HOST = /[\\ {}|^`[]/;
 const USERINFO = /^[A-Za-z0-9\-._:~!$&'()*+,;=%@]*$/;
 // A bracketed host is an IPv6 address, with an optional escaped zone.
-const IPV6 = /^\[[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(%25[^\]]*)?\]$/;
+const IPV6 = /^\[[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(%25[^\]]+)?\]$/;
 // In a host, an escape must be `%25` or stand for a byte of 0x80 or more.
 const HOST_ESCAPE = /%(?!25|[89a-fA-F][0-9a-fA-F])/;
 
