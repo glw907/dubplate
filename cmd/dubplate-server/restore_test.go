@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -870,7 +871,8 @@ func plantBackedUpPictures(t *testing.T, fix restoreFixture) []string {
 	var names []string
 	updateStore(t, fix.stateDir, func(ctx context.Context, tx *store.Tx) error {
 		for _, seed := range []byte{0x3c, 0xe7} {
-			raw := bytes.Repeat([]byte{seed}, 32)
+			sum := sha256.Sum256(backedUpPicture(seed))
+			raw := sum[:]
 			if _, err := tx.Exec(ctx, `INSERT INTO pictures (id, hash, width, height, bytes, created_at)
 VALUES (?, ?, 1500, 1500, 100, 1)`, id.New(), raw); err != nil {
 				return err
@@ -879,12 +881,12 @@ VALUES (?, ?, 1500, 1500, 100, 1)`, id.New(), raw); err != nil {
 		}
 		return nil
 	})
-	for _, rel := range names {
+	for i, rel := range names {
 		p := filepath.Join(leaf, rel)
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(p, []byte(rel), 0o600); err != nil {
+		if err := os.WriteFile(p, backedUpPicture([]byte{0x3c, 0xe7}[i]), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -927,8 +929,14 @@ VALUES (?, ?, 1500, 1500, 100, 1)`, id.New(), raw); err != nil {
 	return names
 }
 
+// backedUpPicture is the file a seed's backed-up picture holds; its
+// SHA-256 names it, as the store names each file it writes.
+func backedUpPicture(seed byte) []byte {
+	return []byte(fmt.Sprintf("backed-up picture %02x", seed))
+}
+
 // pictureFiles lists the files under stateDir's pictures leaf, each
-// checked to hold its own path, sorted; an absent leaf lists none.
+// checked to hash to its name, sorted; an absent leaf lists none.
 func pictureFiles(t *testing.T, stateDir string) []string {
 	t.Helper()
 	leaf := filepath.Join(stateDir, "pictures")
@@ -944,8 +952,12 @@ func pictureFiles(t *testing.T, stateDir string) []string {
 		if err != nil {
 			return err
 		}
-		if b, err := os.ReadFile(p); err != nil || string(b) != rel {
-			t.Errorf("leaf file %s holds %q (%v), want %q", rel, b, err, rel)
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if sum := sha256.Sum256(b); fmt.Sprintf("%x/%x.jpg", sum[:1], sum) != filepath.ToSlash(rel) {
+			t.Errorf("leaf file %s holds %q, whose hash is not its name", rel, b)
 		}
 		files = append(files, rel)
 		return nil

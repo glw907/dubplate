@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 
 	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/store"
@@ -48,11 +49,46 @@ func guard(root string, files, tracks int, fraction float64) (int, error) {
 // pictureArgs are the flags every rclone run over the pictures leaf
 // carries. The include filter passes only the names the store writes,
 // <2 hex>/<64 hex>.jpg, so no other file crosses in either direction.
-// The rest pin, against any RCLONE_* variable in the environment,
-// that no link is followed or made and no remote metadata sets a mode.
+// The rest pin that no link is followed or made and no remote metadata
+// sets a mode. [transport.runPictures] appends them.
 var pictureArgs = []string{
 	"--include", "/{{[0-9a-f]{2}}}/{{[0-9a-f]{64}}}.jpg",
-	"--copy-links=false", "--links=false", "--metadata=false",
+	"--copy-links=false", "--links=false", "--local-links=false", "--metadata=false",
+}
+
+// storedName matches a leaf path the pictures store writes,
+// <2 hex>/<64 hex>.jpg, and captures the directory and the hash.
+var storedName = regexp.MustCompile(`^([0-9a-f]{2})/([0-9a-f]{64})\.jpg$`)
+
+// storedHash returns the hash a leaf path names, and false for a path
+// the store never writes, its directory included.
+func storedHash(rel string) (string, bool) {
+	m := storedName.FindStringSubmatch(filepath.ToSlash(rel))
+	if m == nil || m[1] != m[2][:2] {
+		return "", false
+	}
+	return m[2], true
+}
+
+// countPictures counts the files under leaf named as the store names
+// them. A stray file never crosses the sync's include filter, so it
+// must not count toward the guard either.
+func countPictures(leaf string) (int, error) {
+	n := 0
+	err := filepath.WalkDir(leaf, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		rel, err := filepath.Rel(leaf, p)
+		if err != nil {
+			return err
+		}
+		if _, ok := storedHash(rel); ok {
+			n++
+		}
+		return nil
+	})
+	return n, err
 }
 
 // A picturesSync is the pictures step a run owes: the leaf it syncs
@@ -94,7 +130,7 @@ func guardPictures(ctx context.Context, h *store.Handle, leaf string, fraction f
 	if err := refuseSymlinks(leaf, "back up the pictures"); err != nil {
 		return picturesSync{}, fail(codePicturesUnreadable, "%v", err)
 	}
-	files, err := countFiles(leaf)
+	files, err := countPictures(leaf)
 	if err != nil {
 		return picturesSync{}, fail(codePicturesUnreadable, "read pictures leaf %s: %v", leaf, err)
 	}

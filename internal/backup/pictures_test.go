@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -122,6 +123,8 @@ func TestBackupCarriesThePictures(t *testing.T) {
 	plantTokens(t, stateDir)
 	// A name the store never writes stays on the server, and an
 	// environment that tells rclone to follow links changes nothing.
+	// TestRunPicturesScrubsTheEnvironment covers the variables that
+	// would also break the run's other steps.
 	writeTree(t, leaf, "notes.html")
 	t.Setenv("RCLONE_COPY_LINKS", "true")
 	t.Setenv("RCLONE_LOCAL_COPY_LINKS", "true")
@@ -171,7 +174,7 @@ func TestBackupCarriesThePictures(t *testing.T) {
 		if !slices.Contains(a, remote+"/archive/"+stamps[0]+"/pictures") {
 			t.Errorf("pictures sync %q names no backup directory under the run's archive", a)
 		}
-		for _, flag := range []string{"--copy-links=false", "--links=false", "--metadata=false", "/{{[0-9a-f]{2}}}/{{[0-9a-f]{64}}}.jpg"} {
+		for _, flag := range []string{"--copy-links=false", "--links=false", "--local-links=false", "--metadata=false", "/{{[0-9a-f]{2}}}/{{[0-9a-f]{64}}}.jpg"} {
 			if !slices.Contains(a, flag) {
 				t.Errorf("pictures sync %q lacks %s", a, flag)
 			}
@@ -219,6 +222,7 @@ func TestPicturesGuard(t *testing.T) {
 		name     string
 		rows     int
 		files    int
+		strays   int // files under names the store never writes
 		noLeaf   bool
 		wantCode string
 		// wantSync is the --max-delete the pictures sync must carry,
@@ -227,6 +231,7 @@ func TestPicturesGuard(t *testing.T) {
 	}{
 		{name: "ten rows, an empty leaf", rows: 10, files: 0, wantCode: "pictures_short"},
 		{name: "ten rows, four files", rows: 10, files: 4, wantCode: "pictures_short"},
+		{name: "ten rows, four files and six strays", rows: 10, files: 4, strays: 6, wantCode: "pictures_short"},
 		{name: "ten rows, ten files", rows: 10, files: 10, wantSync: "10"},
 		{name: "no rows, no files", rows: 0, files: 0},
 		{name: "no rows, no leaf", rows: 0, noLeaf: true},
@@ -248,6 +253,9 @@ func TestPicturesGuard(t *testing.T) {
 			}
 			for i := range tt.files {
 				writeTree(t, leaf, rels[i])
+			}
+			for i := range tt.strays {
+				writeTree(t, leaf, fmt.Sprintf("ab/stray-%d.jpg.partial", i))
 			}
 			remote := "teststand:" + t.TempDir()
 

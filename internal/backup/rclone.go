@@ -33,6 +33,35 @@ type transport struct {
 	// store lock, or a restore's exclusive store lock. A nil inherit
 	// passes none.
 	inherit func() ([]*os.File, error)
+
+	// scrub, when set, hands the child the environment without any
+	// RCLONE_* variable but the RCLONE_CONFIG ones, which name the
+	// remote. See [transport.runPictures].
+	scrub bool
+}
+
+// runPictures runs rclone over the pictures leaf: args with
+// [pictureArgs] appended, under a scrubbed environment. An
+// RCLONE_INCLUDE, RCLONE_FILTER, or RCLONE_LOCAL_LINKS in the
+// environment adds to a run's flags rather than yielding to them, so it
+// could widen the name filter or make links; scrubbed, only the run's
+// own flags apply.
+func (t transport) runPictures(ctx context.Context, args ...string) error {
+	t.scrub = true
+	return t.run(ctx, nil, append(args, pictureArgs...)...)
+}
+
+// scrubbedEnv returns environ without its RCLONE_* entries, keeping
+// those that start RCLONE_CONFIG.
+func scrubbedEnv(environ []string) []string {
+	var out []string
+	for _, kv := range environ {
+		if strings.HasPrefix(kv, "RCLONE_") && !strings.HasPrefix(kv, "RCLONE_CONFIG") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
 }
 
 // newTransport finds rclone on PATH for a transport whose child holds
@@ -71,6 +100,9 @@ func (t transport) run(ctx context.Context, stdout io.Writer, args ...string) (e
 	cmd.Stdout = stdout
 	cmd.Stderr = &stderr
 	cmd.ExtraFiles = files
+	if t.scrub {
+		cmd.Env = scrubbedEnv(os.Environ())
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	cmd.WaitDelay = waitDelay

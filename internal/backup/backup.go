@@ -148,10 +148,9 @@ func (j Job) Run(ctx context.Context, progress func(phase string) error) (string
 		if err := progress("syncing the pictures"); err != nil {
 			return "", err
 		}
-		args := append([]string{"sync", pics.leaf, remote.join("pictures"),
-			"--backup-dir", remote.join("archive/" + stamp + "/pictures"),
-			"--max-delete", strconv.Itoa(pics.maxDelete)}, pictureArgs...)
-		err = t.run(ctx, nil, args...)
+		err = t.runPictures(ctx, "sync", pics.leaf, remote.join("pictures"),
+			"--backup-dir", remote.join("archive/"+stamp+"/pictures"),
+			"--max-delete", strconv.Itoa(pics.maxDelete))
 		if err != nil {
 			return "", err
 		}

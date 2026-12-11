@@ -2,10 +2,14 @@ package backup
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 )
 
 // copyPictures copies the remote's pictures/ into the pictures leaf,
@@ -16,7 +20,9 @@ import (
 // The copy never replaces a local file: each is named by the hash of
 // its bytes, so the copy already in the leaf is the one to trust, and
 // the remote's bytes are outside input. It takes only the names the
-// store writes (see [pictureArgs]).
+// store writes (see [pictureArgs]), and after the copy it removes each
+// file whose bytes do not hash to its name, so no byte the server's
+// encoder did not write is ever served (record 0063).
 func (r restorer) copyPictures(ctx context.Context, t transport, remote remotePath) error {
 	src := remote.join("pictures")
 	entries, err := t.list(ctx, src, false)
@@ -34,11 +40,76 @@ func (r restorer) copyPictures(ctx context.Context, t transport, remote remotePa
 	if err := refuseSymlinks(r.pictures, "restore the pictures"); err != nil {
 		return err
 	}
-	args := append([]string{"copy", src, r.pictures, "--ignore-existing"}, pictureArgs...)
-	if err := t.run(ctx, nil, args...); err != nil {
+	if err := t.runPictures(ctx, "copy", src, r.pictures, "--ignore-existing"); err != nil {
 		return fmt.Errorf("restore the pictures into %s: %w", r.pictures, codeErr(err))
 	}
+	return r.dropUnverified()
+}
+
+// dropUnverified removes each entry in the pictures leaf that the
+// store could not have written: anything but a directory or a regular
+// file, a name outside <2 hex>/<64 hex>.jpg, or bytes whose SHA-256 is
+// not the name. It narrows what stays to the store's modes, 0700 for a
+// directory and 0600 for a file, since rclone creates both under the
+// umask. A resume runs it again, so a stop between the copy and this
+// check leaves nothing unchecked.
+func (r restorer) dropUnverified() error {
+	var bad []string
+	err := filepath.WalkDir(r.pictures, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return os.Chmod(p, 0o700)
+		}
+		if !d.Type().IsRegular() {
+			bad = append(bad, p)
+			return nil
+		}
+		rel, err := filepath.Rel(r.pictures, p)
+		if err != nil {
+			return err
+		}
+		want, ok := storedHash(rel)
+		if ok {
+			got, err := fileHash(p)
+			if err != nil {
+				return err
+			}
+			ok = got == want
+		}
+		if !ok {
+			bad = append(bad, p)
+			return nil
+		}
+		return os.Chmod(p, 0o600)
+	})
+	if err != nil {
+		return fmt.Errorf("restore the pictures: check the copied files: %w", err)
+	}
+	for _, p := range bad {
+		if err := os.Remove(p); err != nil {
+			return fmt.Errorf("restore the pictures: remove an unverified file: %w", err)
+		}
+		if err := r.say("removed %s: the store could not have written it, since it is not a file under a picture's name or its bytes do not hash to that name", quotePath(p)); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// fileHash returns the SHA-256 of the file at p, in lowercase hex.
+func fileHash(p string) (string, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // makeLeaf creates the pictures leaf at mode 0700 when it is absent,
