@@ -400,7 +400,7 @@ func (r restorer) library(ctx context.Context, in store.RestoreIntent) error {
 	if in.IntoNonempty || r.resumed {
 		// A resume never ran checkRoot, and a link may have been made
 		// since any run's check, while the fetch, quiesce, and swap ran.
-		if err := refuseSymlinks(root); err != nil {
+		if err := refuseSymlinks(root, "restore the library"); err != nil {
 			return err
 		}
 		displaced = displacedPath(root, r.sess.Stamp())

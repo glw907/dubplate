@@ -214,8 +214,8 @@ func TestRestorePicturesLeafRefusals(t *testing.T) {
 			stateDir := t.TempDir()
 			tt.setup(t, filepath.Join(stateDir, "pictures"))
 			out, err := libraryRestore(t, stateDir, remote, t.TempDir(), false)
-			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Fatalf("Restore() = %v, want an error naming %q\n%s", err, tt.want, out)
+			if err == nil || !strings.HasPrefix(err.Error(), "restore the pictures: ") || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("Restore() = %v, want a pictures error naming %q\n%s", err, tt.want, out)
 			}
 		})
 	}

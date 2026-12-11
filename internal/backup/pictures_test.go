@@ -202,12 +202,13 @@ func readRemote(t *testing.T, p string) string {
 // TestPicturesGuard is picture-backup's second claim: with rows in
 // pictures, a leaf holding fewer files than the guard fraction of them
 // is refused before rclone starts, and a leaf that holds them, or no
-// rows and no files, runs.
+// rows and no files, or no leaf at all, runs with no pictures sync.
 func TestPicturesGuard(t *testing.T) {
 	tests := []struct {
 		name     string
 		rows     int
 		files    int
+		noLeaf   bool
 		wantCode string
 		// wantSync is the --max-delete the pictures sync must carry,
 		// or "" when no pictures sync may run.
@@ -217,6 +218,7 @@ func TestPicturesGuard(t *testing.T) {
 		{name: "ten rows, four files", rows: 10, files: 4, wantCode: "pictures_short"},
 		{name: "ten rows, ten files", rows: 10, files: 10, wantSync: "10"},
 		{name: "no rows, no files", rows: 0, files: 0},
+		{name: "no rows, no leaf", rows: 0, noLeaf: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -228,8 +230,10 @@ func TestPicturesGuard(t *testing.T) {
 			writeTree(t, lib, "artist/one.flac")
 			rels := plantPictures(t, h, seeds(tt.rows)...)
 			leaf := filepath.Join(stateDir, "pictures")
-			if err := os.Mkdir(leaf, 0o700); err != nil {
-				t.Fatal(err)
+			if !tt.noLeaf {
+				if err := os.Mkdir(leaf, 0o700); err != nil {
+					t.Fatal(err)
+				}
 			}
 			for i := range tt.files {
 				writeTree(t, leaf, rels[i])
@@ -308,24 +312,6 @@ func TestPicturesLeafRefusals(t *testing.T) {
 				t.Errorf("the stand-in saw %q, want no call", argvs)
 			}
 		})
-	}
-}
-
-// TestPicturesAbsentLeafNoRows proves a run over no rows and no leaf
-// skips the pictures step and succeeds: nothing is owed to the remote.
-func TestPicturesAbsentLeafNoRows(t *testing.T) {
-	s := useStandin(t, standinConfig{})
-	stateDir := newStateDir(t)
-	h := openWrite(t, stateDir)
-	plantTracks(t, h, 1)
-	lib := t.TempDir()
-	writeTree(t, lib, "artist/one.flac")
-	remote := "teststand:" + t.TempDir()
-
-	st := runPicturesBackup(t, h, remote, lib, filepath.Join(stateDir, "pictures"))
-	wantState(t, st, ops.JobSucceeded, "")
-	if i := indexOf(s.invocations(t), "sync", remote+"/pictures"); i >= 0 {
-		t.Errorf("a pictures sync ran over no leaf and no rows")
 	}
 }
 

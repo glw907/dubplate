@@ -30,7 +30,7 @@ func (r restorer) copyPictures(ctx context.Context, t transport, remote remotePa
 	}
 	// rclone's copy writes through a symlinked directory, which could
 	// lead it out of the leaf.
-	if err := refuseSymlinks(r.pictures); err != nil {
+	if err := refuseSymlinks(r.pictures, "restore the pictures"); err != nil {
 		return err
 	}
 	if err := t.run(ctx, nil, "copy", src, r.pictures); err != nil {
