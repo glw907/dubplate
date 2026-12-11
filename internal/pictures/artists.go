@@ -14,10 +14,6 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// variousArtists is MusicBrainz's special-purpose artist that a
-// compilation credits. It has no photo to find, so it gets no row.
-const variousArtists = "89ad4ac3-39f7-470e-963a-56509c546377"
-
 // statePending is an artist row no walk has looked at yet.
 const statePending = "pending"
 
@@ -80,7 +76,9 @@ func (s *Store) writeArtists(ctx context.Context, sub intake.AcceptedSubmission)
 		now := s.now().UnixMicro()
 		if sub.ReleaseID != "" {
 			for _, a := range sub.Credited {
-				if a.ID == variousArtists || a.ID == "" || a.Name == "" {
+				// Various Artists, which a compilation credits, has no photo
+				// to find, so it gets no row.
+				if a.ID == musicbrainz.VariousArtistsID || a.ID == "" || a.Name == "" {
 					continue
 				}
 				if err := carry(ctx, tx, sub, a.ID, a.Name, now); err != nil {

@@ -136,7 +136,7 @@ func (f *artistFixture) seed(t *testing.T, s submission) {
 		id.New(), sub, s.at, s.st)
 	for i, name := range s.tracks {
 		exec(t, f.h, `INSERT INTO submission_files (id, submission_id, rel_path, size, role, entered_artist)
-			VALUES (?, ?, ?, 1, 'audio', ?)`, id.New(), sub, []byte(fmt.Sprintf("%02d.flac", i+1)), name)
+			VALUES (?, ?, ?, 1, 'audio', ?)`, id.New(), sub, fmt.Appendf(nil, "%02d.flac", i+1), name)
 	}
 }
 

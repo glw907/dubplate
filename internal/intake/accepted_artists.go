@@ -53,8 +53,7 @@ func AcceptedSubmissions(ctx context.Context, h *store.Handle, want func(sub id.
 		var r row
 		return r, rows.Scan(&r.sub.Submission, &r.sub.Uploader, &r.sub.ReleaseID, &r.candidate, &r.entered)
 	}, `SELECT s.id, s.user_id, coalesce(s.mb_release_id, ''), coalesce(s.match_candidate, ''),
-		coalesce(s.entered_artist, '') FROM submissions s WHERE s.state = ?
-		ORDER BY (SELECT min(e.at) FROM submission_events e WHERE e.submission_id = s.id AND e.kind = ?), s.id`,
+		coalesce(s.entered_artist, '') FROM submissions s WHERE s.state = ? `+acceptedOrder,
 		stateAccepted, stateAccepted)
 	if err != nil {
 		return nil, fmt.Errorf("read accepted submissions: %w", err)

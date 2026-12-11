@@ -12,7 +12,9 @@ const backgroundShare = 4
 
 // A backgroundTurn is one background attempt admitted to take the next
 // turn. While the client holds one, no foreground caller takes a turn.
-type backgroundTurn struct{}
+// Turns are told apart by pointer, and pointers to distinct zero-size
+// values may compare equal, so the struct is not empty.
+type backgroundTurn struct{ _ byte }
 
 type backgroundKey struct{}
 
@@ -81,6 +83,9 @@ func (c *Client) admitBackground(ctx context.Context) (*backgroundTurn, error) {
 // releaseTurn gives back t when its request never took it, as when the
 // request failed before it was sent.
 func (c *Client) releaseTurn(t *backgroundTurn) {
+	if t == nil {
+		return
+	}
 	c.clock.Lock()
 	defer c.clock.Unlock()
 	if c.lane.admitted == t {

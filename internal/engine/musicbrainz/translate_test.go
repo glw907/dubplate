@@ -112,7 +112,7 @@ func TestTranslateAlbum_VariousArtistsOverwritesArtistFields(t *testing.T) {
 	rel := &Release{
 		ID:           "rel-va",
 		Title:        "VA Album",
-		ArtistCredit: []creditPart{simpleCreditPart(variousArtistsID, "Ignored Credit Name")},
+		ArtistCredit: []creditPart{simpleCreditPart(VariousArtistsID, "Ignored Credit Name")},
 		Media: []medium{{
 			Position: 1,
 			Format:   new("CD"),
