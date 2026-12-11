@@ -82,9 +82,16 @@ the members page.
   // The switch flips before the write answers. Once it has, the switch
   // shows what the server holds, so a refused write, or a press made
   // while another write was in flight, flips back.
+  // Turning off a source with no token disables its switch under focus,
+  // which drops focus to `body`, so focus moves to the row's enabled
+  // move button.
   async function use(kind: Kind, source: Source, box: HTMLInputElement): Promise<void> {
     if (await sources.use(kind, source, box.checked)) wrote = true;
     box.checked = sources.rows(kind).find((row) => row.source === source)?.on ?? false;
+    await tick();
+    if (!box.disabled) return;
+    const up = document.getElementById(buttonId(kind, source, -1));
+    (up instanceof HTMLButtonElement && !up.disabled ? up : document.getElementById(buttonId(kind, source, 1)))?.focus();
   }
 
   // A keyed swap moves one row's element, and moving an element blurs

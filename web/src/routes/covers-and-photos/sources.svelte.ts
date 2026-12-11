@@ -10,7 +10,7 @@ import { listSourceTokens, type SourceToken } from '#lib/api/tokens.js';
 import type { Failure } from '#lib/api/request.js';
 import type { AdminPageStatus, Notice } from '#lib/admin/admin-list.svelte.js';
 import { clearAnnouncements } from '#lib/announcer.svelte.js';
-import { announceFeedback, failureFeedback, isSignedOut, needsReauthentication } from '#lib/feedback.js';
+import { announceFeedback, failureFeedback, isSignedOut } from '#lib/feedback.js';
 import { SOURCE_NAMES } from '#lib/copy/covers.js';
 
 /** The kind of picture an order list ranks. */
@@ -190,10 +190,8 @@ export function createSources(): Sources {
         return false;
       }
       const feedback = failureFeedback(result);
-      const retry = async (): Promise<void> => {
-        await write(key, value);
-      };
-      notice = { ...feedback, reauthenticate: needsReauthentication(result) ? { retry } : null };
+      // No picture setting is sensitive, so a write never asks for a fresh sign-in.
+      notice = { ...feedback, reauthenticate: null };
       announceFeedback(feedback);
       return false;
     } finally {

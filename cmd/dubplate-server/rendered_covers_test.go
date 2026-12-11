@@ -11,6 +11,7 @@ var renderedCoversRows = []renderedRow{
 	{id: "covers/reorder", consumptions: 1},
 	{id: "covers/move-focus", consumptions: 1},
 	{id: "covers/toggle", consumptions: 1},
+	{id: "covers/clear-without-token", consumptions: 1},
 	{id: "covers/token-state", consumptions: 1},
 	{id: "covers/connected-alert", consumptions: 1},
 	{id: "covers/no-token-field", consumptions: 1},

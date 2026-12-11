@@ -109,16 +109,24 @@ async function settingWrites(page: Page, act: () => Promise<void>): Promise<{ bo
   return { bodies, status };
 }
 
+/** Posts `body` to the settings operation `op` through the page's own session, and answers the status. */
+async function settingCall(page: Page, op: 'set_setting' | 'reset_setting', body: object): Promise<number> {
+  return page.evaluate(
+    async ([o, b]) => {
+      const response = await fetch(new URL(`api/v1/${o}`, document.baseURI), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(b)
+      });
+      return response.status;
+    },
+    [op, body] as const
+  );
+}
+
 /** Puts `key` back to its default through the page's own session, so a row leaves no write behind. */
 async function resetSetting(page: Page, key: string): Promise<number> {
-  return page.evaluate(async (k) => {
-    const response = await fetch(new URL('api/v1/reset_setting', document.baseURI), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key: k })
-    });
-    return response.status;
-  }, key);
+  return settingCall(page, 'reset_setting', { key });
 }
 
 /**
@@ -265,6 +273,37 @@ export async function coversRows(kit: Kit): Promise<void> {
         nowOn === false &&
         alerts === 0,
       detail: `was on ${wasOn}; set_setting bodies ${JSON.stringify(writes.bodies)} (${writes.status}); now on ${nowOn}; alerts ${alerts}; reset ${reset}`
+    };
+  });
+
+  // Discogs left on with no token saved (its token cleared after it was
+  // turned on) keeps a live switch, so the admin can turn it off. Turning
+  // it off disables the switch under focus, and focus moves to the row's
+  // Move up button rather than to `body`. Nothing is intercepted: the
+  // real server has no Discogs token.
+  await guardedRow(kit, 'covers/clear-without-token', async (context) => {
+    await kit.signIn(context, 'admin');
+    const seed = await kit.visit(context, 'covers-and-photos');
+    const seeded = await settingCall(seed.page, 'set_setting', { key: COVER_SOURCES, value: 'cover_art_archive,files,discogs' });
+    await seed.page.close();
+    const { page, ready } = await openCovers(kit, context, '', false);
+    const toggle = orderList(page, ORDER_HEADINGS.cover).getByRole('checkbox', { name: 'Use Discogs', exact: true });
+    const { result, reset } = await resettingAfter(page, COVER_SOURCES, async () => {
+      const before = await switchStates(page, 'Use Discogs', 'disabled');
+      const writes = await settingWrites(page, () => toggle.click({ timeout: WRITE_TIMEOUT_MS }));
+      const focused = await page.evaluate(() => document.activeElement?.id ?? '');
+      return { before, writes, focused, after: await switchStates(page, 'Use Discogs', 'disabled') };
+    });
+    const { before, writes, focused, after } = result;
+    const body = writes.bodies[0] ?? {};
+    return {
+      fixture: ready && seeded === 200 && reset === 200 && JSON.stringify(before) === '[false,true]',
+      property:
+        writes.status === 200 &&
+        body.value === 'cover_art_archive,files' &&
+        JSON.stringify(after) === '[true,true]' &&
+        focused === 'cover-discogs-up',
+      detail: `seeded ${seeded}; switches disabled before ${JSON.stringify(before)}; set_setting bodies ${JSON.stringify(writes.bodies)} (${writes.status}); after ${JSON.stringify(after)}; focused #${focused}; reset ${reset}`
     };
   });
 
