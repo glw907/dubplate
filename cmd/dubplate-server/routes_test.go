@@ -16,12 +16,14 @@ import (
 )
 
 // A routeClass says who may reach a route: anyone, any signed-in
-// member, or an admin.
+// member, any signed-in member behind a 404 for everyone else, or an
+// admin.
 type routeClass int
 
 const (
 	routePublic routeClass = iota + 1
 	routeSession
+	routeMember
 	routeAdmin
 )
 
@@ -59,6 +61,7 @@ var routeInventory = map[string]routeRow{
 
 	apiRouteName:            {class: routeSession, method: http.MethodPost, path: "/api/v1/list_submissions"},
 	tusRouteName:            {class: routeSession, method: http.MethodPost, path: "/" + tusRouteName + "/"},
+	picturesRouteName:       {class: routeMember, method: http.MethodGet, path: "/" + picturesRouteName + "/" + strings.Repeat("0", 64) + ".jpg"},
 	webapp.MembersRouteName: {class: routeAdmin, method: http.MethodGet, path: "/" + webapp.MembersRouteName},
 
 	webapp.ServerSettingsRouteName: {class: routeAdmin, method: http.MethodGet, path: "/" + webapp.ServerSettingsRouteName},
@@ -78,9 +81,9 @@ func (r recordingRegistrar) Register(name string, h http.Handler) {
 
 // TestRouteInventory proves the table names exactly the routes the real
 // serve build registers, and that an unauthenticated request is refused
-// on every session and admin row: a session route answers 401, an admin
-// route answers the gate's 404, and a signed-in non-admin meets that
-// same 404 on an admin route.
+// on every session, member, and admin row: a session route answers 401,
+// a member or admin route answers the shell's 404, and a signed-in
+// non-admin meets that same 404 on an admin route.
 func TestRouteInventory(t *testing.T) {
 	environ := rosterAPIEnviron(t)
 	cfg, err := config.Load(environ, productionRegistry())
@@ -139,6 +142,10 @@ func TestRouteInventory(t *testing.T) {
 		case routeSession:
 			if rec := send(""); rec.Code != http.StatusUnauthorized {
 				t.Errorf("%s: an unauthenticated request = %d, want 401", name, rec.Code)
+			}
+		case routeMember:
+			if rec := send(""); rec.Code != http.StatusNotFound || rec.Body.String() != wantNotFoundBody {
+				t.Errorf("%s: an unauthenticated request = %d %.60q, want the shell's 404", name, rec.Code, rec.Body)
 			}
 		case routeAdmin:
 			for who, session := range map[string]string{"an unauthenticated request": "", "a signed-in non-admin": member} {

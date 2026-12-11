@@ -27,6 +27,7 @@ import (
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/ops/admin"
 	"github.com/glw907/dubplate/internal/ops/opshttp"
+	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/serve"
 	"github.com/glw907/dubplate/internal/settings"
 	"github.com/glw907/dubplate/internal/store"
@@ -63,6 +64,12 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 		}
 		err = errors.Join(err, h.Close())
 	}()
+	// Deployed, the unit's sandbox grants only leaves that already exist,
+	// so a pictures leaf deploy.sh never made refuses here.
+	pics, err := pictures.Open(cfg.StateDir, h, time.Now)
+	if err != nil {
+		return nil, err
+	}
 	// The seed applies before anything reads a setting.
 	if err := applySettingsSeed(ctx, h, reg, environ, logger); err != nil {
 		return nil, err
@@ -169,6 +176,7 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	}
 	registerWebRoutes(routes, webRoutes)
 	registerAdminRoutes(routes, webRoutes, adminConfig)
+	registerPictureRoutes(routes, pics, prefix.String(), adminConfig)
 
 	// Intake starts last, once nothing else can refuse, because it holds
 	// its lease until Close.
@@ -176,6 +184,7 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 		return nil, err
 	}
 	routes.Register(tusRouteName, tusMount)
+	stopFill := startFill(ctx, pics, cfg.WallValue(intake.StagingKey), shell.Logger())
 
 	sweepCtx, stopSweep := context.WithCancel(ctx)
 	sweepDone := make(chan struct{})
@@ -183,28 +192,31 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 		defer close(sweepDone)
 		sweepNonces(sweepCtx, nonces, shell.Logger())
 	}()
-	return &server{shell: shell, store: h, intake: in, stopNonceSweep: stopSweep, nonceSweepDone: sweepDone}, nil
+	return &server{shell: shell, store: h, intake: in, stopNonceSweep: stopSweep, nonceSweepDone: sweepDone, stopFill: stopFill}, nil
 }
 
 // A server is what newServeShell builds: the shell, the store it holds
-// open, intake, whose work runs against that store, and the nonce
-// sweep's stop and its done channel, which closes once the sweep has
-// returned.
+// open, intake, whose work runs against that store, the nonce sweep's
+// stop and its done channel, which closes once the sweep has returned,
+// and the cover fill's stop, which returns once the fill has.
 type server struct {
 	shell          *serve.Shell
 	store          *store.Handle
 	intake         *intake.Intake
 	stopNonceSweep context.CancelFunc
 	nonceSweepDone <-chan struct{}
+	stopFill       func()
 }
 
-// Close tears the build down in the one safe order: the nonce sweep is
-// stopped and waited for, intake's context is cancelled and its workers
-// and sweep waited for, then its lease is released, and only then is the
-// store closed, so no sweep, verdict, or cleanup outlives Close.
+// Close tears the build down in the one safe order: the nonce sweep and
+// the cover fill are stopped and waited for, intake's context is
+// cancelled and its workers and sweep waited for, then its lease is
+// released, and only then is the store closed, so no sweep, verdict,
+// cleanup, or cover write outlives Close.
 func (s *server) Close() error {
 	s.stopNonceSweep()
 	<-s.nonceSweepDone
+	s.stopFill()
 	return errors.Join(s.intake.Close(), s.store.Close())
 }
 

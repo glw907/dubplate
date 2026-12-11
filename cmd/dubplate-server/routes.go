@@ -1,9 +1,12 @@
 package main
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/glw907/dubplate/internal/auth"
+	"github.com/glw907/dubplate/internal/ops"
+	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/serve"
 	"github.com/glw907/dubplate/internal/webapp"
 )
@@ -21,6 +24,10 @@ const (
 	// with a JSON 404. That is also why tus cannot live under api.
 	apiRouteName = "api"
 	tusRouteName = "tus"
+
+	// The stored pictures answer GET outside the API, since a picture
+	// is neither JSON nor a write.
+	picturesRouteName = "pictures"
 )
 
 type registrar interface {
@@ -59,6 +66,31 @@ func registerWebRoutes(routes registrar, wr webapp.Routes) {
 func registerAdminRoutes(routes registrar, wr webapp.Routes, admin auth.VerifyConfig) {
 	routes.Register(webapp.MembersRouteName, auth.RequireAdmin(admin, wr.Members))
 	routes.Register(webapp.ServerSettingsRouteName, auth.RequireAdmin(admin, wr.ServerSettings))
+}
+
+// registerPictureRoutes mounts the stored pictures behind a member's
+// session.
+func registerPictureRoutes(routes registrar, s *pictures.Store, prefix string, cfg auth.VerifyConfig) {
+	routes.Register(picturesRouteName, membersOnly(cfg, s.Handler(prefix)))
+}
+
+// membersOnly admits a request whose session verifies as any member. A
+// visitor with no valid session meets the shell's 404 whatever the
+// method or path, as an unknown picture does, so the route tells a
+// stranger nothing; a server failure answers 500.
+func membersOnly(cfg auth.VerifyConfig, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := auth.VerifyRequest(cfg, w, r)
+		switch {
+		case errors.Is(err, ops.CodeUnauthenticated):
+			http.NotFound(w, r)
+			return
+		case err != nil:
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func methodOnly(method string, h http.Handler) http.Handler {

@@ -301,6 +301,7 @@ var migrationHashes = map[string]string{
 	"0005_routed.sql":     "e3eeb662f78b5142f23729d69fc59db332fc04305f1618269347e06a5d2a8a4c",
 	"0006_intake.sql":     "e688d90185ae70c7ced94f775124d7e599961f50fa050a7f1b83c3378f728b38",
 	"0007_snake_case.sql": "e062bcc40080d381813dd635786a8185e61f21306fcc7116d1785d64604101c4",
+	"0008_pictures.sql":   "d929c1b132877f5cc1843adcc2217fb56fc2636ddb496dd4ba0779626c513f83",
 }
 
 // TestSchemaMigrationHashPins asserts readMigrations, which every
