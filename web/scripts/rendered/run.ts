@@ -36,6 +36,7 @@ import {
   CONFIRM_CANCEL,
   CONFIRM_DEMOTE,
   CONFIRM_REMOVE,
+  CONTINUE_LINK,
   CROSS_ORIGIN_REFUSED,
   EMAIL_ADDRESS_LABEL,
   GENERIC_FAILURE,
@@ -73,7 +74,13 @@ import {
   unknownAddressLine
 } from '../../src/lib/copy/deck.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
+import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
 import { ICONS, type IconName } from '../../src/lib/icons.ts';
+import { coversRows } from './covers.ts';
+import { picturesRows } from './pictures.ts';
+import type { Arrival, Kit } from './rows.ts';
+import { setupRows } from './setup.ts';
+import { uploadRows } from './upload.ts';
 
 const INSTALL_HINT = 'npx --prefix web playwright install chromium';
 
@@ -4389,6 +4396,110 @@ async function membersNonAdminRow(browser: Browser, endpoints: Endpoints): Promi
   }
 }
 
+/**
+ * `auth/interstitial/continue`: once a member is signed in, the
+ * consumption page offers Continue, and it leads to the upload page,
+ * which boots. Spends one minted member link.
+ */
+async function interstitialContinueRow(browser: Browser, endpoints: Endpoints): Promise<void> {
+  const id = 'auth/interstitial/continue';
+  const context = await browser.newContext();
+  try {
+    const visit = await signIn(context, await mintCaptureLink(endpoints, 'member'));
+    const link = visit.page.getByRole('link', { name: CONTINUE_LINK, exact: true });
+    const present = (await link.count()) === 1;
+    const href = present ? new URL((await link.getAttribute('href')) ?? '', visit.page.url()).href : '';
+    const want = new URL('upload', endpoints.base).href;
+    if (present) await link.click();
+    const arrived = present
+      ? await visit.page
+          .getByRole('heading', { level: 1, name: UPLOAD_TITLE, exact: true })
+          .waitFor({ timeout: BOOT_TIMEOUT_MS })
+          .then(() => true)
+          .catch(() => false)
+      : false;
+    await report({
+      id,
+      fixture: present,
+      property: href === want && arrived && visit.page.url() === want,
+      detail: `Continue present ${present}; href ${href}, want ${want}; upload heading shown ${arrived}; on ${visit.page.url()}`
+    });
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * `header/wordmark-target`: the signed-in header's wordmark links to the
+ * upload page, every member's landing, from an admin page as from any
+ * other. Reuses the header rows' session.
+ */
+async function headerWordmarkTargetRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
+  const id = 'header/wordmark-target';
+  const context = await browser.newContext();
+  try {
+    const visit = await openMembers(context, endpoints, session);
+    const wordmark = visit.page.locator('.site-header nav a');
+    const count = await wordmark.count();
+    const href = count === 1 ? new URL((await wordmark.getAttribute('href')) ?? '', visit.page.url()).href : '';
+    const want = new URL('upload', endpoints.base).href;
+    await report({
+      id,
+      fixture: count === 1,
+      property: href === want,
+      detail: `wordmark links ${count}; href ${href}, want ${want}`
+    });
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * The pieces of this harness a page's row module uses (`rows.ts`), so
+ * each page keeps its rows in its own module.
+ */
+function rowKit(browser: Browser, endpoints: Endpoints): Kit {
+  return {
+    browser,
+    base: endpoints.base,
+    siteName: endpoints.siteName,
+    report: (row) => report(row),
+    async signIn(context, kind) {
+      const visit = await signIn(context, await mintCaptureLink(endpoints, kind));
+      return visit.page;
+    },
+    async visit(context, path, notFound = false): Promise<Arrival> {
+      const page = await context.newPage();
+      const url = new URL(path, endpoints.base).href;
+      const visit: Visit = {
+        url,
+        page,
+        consoleErrors: [],
+        violations: [],
+        expectedBlock: null,
+        expectsAuthErrorStatus: false,
+        // A document that answers 404 on purpose makes Chromium log its
+        // failed load, the line this flag forgives.
+        expectsRouterNotFound: notFound
+      };
+      page.on('console', (msg) => {
+        if (msg.type() !== 'error') return;
+        visit.consoleErrors.push(`${msg.text()} (${msg.location().url})`);
+      });
+      page.on('pageerror', (err) => visit.consoleErrors.push(err.message));
+      visits.push(visit);
+      const response = await page.goto(url, { waitUntil: 'load' });
+      const from = response?.request().redirectedFrom() ?? null;
+      const fromResponse = from === null ? null : await from.response();
+      return {
+        page,
+        status: response?.status() ?? null,
+        redirect: from === null ? null : { url: from.url(), status: fromResponse?.status() ?? null }
+      };
+    }
+  };
+}
+
 const SESSION_COOKIE_NAME = '__Host-dubplate_session';
 
 /**
@@ -5890,7 +6001,7 @@ async function headerStructureRow(browser: Browser, endpoints: Endpoints, sessio
           navbar: bar?.classList.contains('navbar') ?? false,
           start: header !== null && header.querySelector('.navbar-start') !== null,
           end: header !== null && header.querySelector('.navbar-end') !== null,
-          homeInNav: homeLink !== null && new URL((homeLink as HTMLAnchorElement).href).pathname.endsWith('/members'),
+          homeInNav: homeLink !== null && new URL((homeLink as HTMLAnchorElement).href).pathname.endsWith('/upload'),
           signOut: signOut !== undefined,
           height: header === null ? 0 : header.getBoundingClientRect().height,
           busy: document.querySelector('main')?.getAttribute('aria-busy') === 'true'
@@ -6256,10 +6367,11 @@ interface CaptureState {
   arrange(context: BrowserContext, endpoints: Endpoints, rosterBaseline: number): Promise<CaptureArrangement>;
   /**
    * True for a state whose arrangement is not the hydrated app at all
-   * (`error/not-found`'s native-fallback plain-text 404, which carries
-   * no control): the secondary-control guard, the overflow floor, and
-   * the touch-target floor, including its nonzero-count assertion, do
-   * not apply to a response with no application UI.
+   * (`error/not-found`'s served not-found document, which carries no
+   * control but one inline link): the secondary-control guard, the
+   * overflow floor, and the touch-target floor, including its
+   * nonzero-count assertion, do not apply to a response with no
+   * application UI.
    */
   skipUIFloors?: boolean;
   /** True for a state whose page has no HTML head, so Chromium probes `/favicon.ico` (see {@link report}). */
@@ -6662,17 +6774,11 @@ const CAPTURE_STATES: CaptureState[] = [
   {
     id: 'error/not-found',
     skipUIFloors: true,
-    faviconProbeExpected: true,
-    // A path this build's router has no entry for is not an "intent"
-    // SvelteKit's client can resolve (only login, login/link, and
-    // members are in its manifest, this being a fully prerendered,
-    // `strict: true` static build with no fallback route), so its own
-    // `server_fallback` takes the native-navigation branch
-    // (`@sveltejs/kit` 2.70.3, `client.js`'s `server_fallback`) rather
-    // than rendering `+error.svelte` client-side: this state is
-    // therefore the real served answer for that case, `Terminator`'s
-    // plain `http.NotFound` (`internal/serve/prefix.go`), not the
-    // Svelte-rendered not-found page.
+    // A path this build's router has no entry for takes the client
+    // router's native-navigation branch (`server_fallback`) rather than
+    // rendering `+error.svelte`, so this state is the real served
+    // answer for that case: the shell's styled not-found document
+    // (`internal/webapp/notfound.go`), which runs no script.
     async arrange(context, endpoints) {
       const visit = await openBooted(context, endpoints.base, PAGES[1]);
       visit.expectsRouterNotFound = true;
@@ -6693,9 +6799,9 @@ const CAPTURE_STATES: CaptureState[] = [
         visit.page.click('#rendered-capture-notfound-nav')
       ]);
       visit.page.off('response', onResponse);
-      const bodyText = ((await visit.page.evaluate(() => document.body.textContent ?? '')) ?? '').trim();
-      const ok = status === 404 && bodyText === '404 page not found';
-      return { page: visit.page, ok, detail: `native-fallback status ${status}; body ${JSON.stringify(bodyText)}` };
+      const heading = ((await visit.page.locator('h1').first().textContent().catch(() => null)) ?? '').trim();
+      const ok = status === 404 && heading === TITLES.notFound;
+      return { page: visit.page, ok, detail: `native-fallback status ${status}; heading ${JSON.stringify(heading)}` };
     }
   }
 ];
@@ -6959,6 +7065,7 @@ async function main(): Promise<void> {
     await interstitialRefusedReloadRows(browser, endpoints);
     await interstitialRefusedRow(browser, endpoints);
     await interstitialFulfilledRows(browser, endpoints);
+    await interstitialContinueRow(browser, endpoints);
     await membersAddRow(browser, endpoints);
     await membersNonAdminRow(browser, endpoints);
     const headerSession = await establishSession(browser, endpoints.membersHeaderLink);
@@ -6969,6 +7076,7 @@ async function main(): Promise<void> {
     await layoutContentMeasureRow(browser, endpoints, headerSession);
     await headerWordmarkClearanceRow(browser, endpoints, headerSession);
     await headerWordmarkPhoneRow(browser, endpoints, headerSession);
+    await headerWordmarkTargetRow(browser, endpoints, headerSession);
     await membersListRowsRow(browser, endpoints, headerSession);
     await membersUnreachableRow(browser, endpoints, headerSession);
     await membersMalformedRosterRows(browser, endpoints, headerSession);
@@ -6991,6 +7099,11 @@ async function main(): Promise<void> {
     await settingsReauthenticateWriteRow(browser, endpoints, headerSession);
     await signOutInFlightRow(browser, endpoints, headerSession);
     await signOutRows(browser, endpoints, headerSession);
+    const kit = rowKit(browser, endpoints);
+    await uploadRows(kit);
+    await coversRows(kit);
+    await picturesRows(kit);
+    await setupRows(kit);
     await settleGuardSelfTestRow(browser, endpoints);
     await captureRows(browser, endpoints);
     refuseUnclean();

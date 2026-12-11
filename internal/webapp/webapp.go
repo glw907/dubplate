@@ -6,7 +6,8 @@
 // internal/serve is how a request reaches the process; this package is
 // what the web app answers once it has. [New] takes resolved values and
 // reads no configuration of its own, and no handler here gates a
-// request: the caller wraps the members and server settings documents
+// request: the caller wraps the upload document in the member gate and
+// the members, server settings, covers and photos, and setup documents
 // in the admin gate.
 package webapp
 
@@ -26,16 +27,19 @@ import (
 // settings document is not "settings", a name kept for the member
 // preferences page.
 const (
-	LoginRouteName          = "login"
-	MembersRouteName        = "members"
-	ServerSettingsRouteName = "server-settings"
-	AssetsRouteName         = "_app"
-	FontsRouteName          = "fonts"
-	FaviconSVGRouteName     = "favicon.svg"
-	FaviconPNGRouteName     = "favicon.png"
-	MarkRouteName           = "mark"
-	BrandingRouteName       = "branding.css"
-	OperatorCSSRouteName    = "operator.css"
+	LoginRouteName           = "login"
+	MembersRouteName         = "members"
+	ServerSettingsRouteName  = "server-settings"
+	UploadRouteName          = "upload"
+	CoversAndPhotosRouteName = "covers-and-photos"
+	SetUpRouteName           = "set-up"
+	AssetsRouteName          = "_app"
+	FontsRouteName           = "fonts"
+	FaviconSVGRouteName      = "favicon.svg"
+	FaviconPNGRouteName      = "favicon.png"
+	MarkRouteName            = "mark"
+	BrandingRouteName        = "branding.css"
+	OperatorCSSRouteName     = "operator.css"
 )
 
 // Config is what [New] builds the routes from. Only [FromEnviron]
@@ -74,18 +78,25 @@ type Config struct {
 
 // Routes are the http.Handlers [New] builds, each answering under its
 // own subtree name. OperatorCSS is nil when no operator stylesheet is
-// configured, which leaves its path to the shell's 404. Members and
-// ServerSettings are documents with no gate of their own, so neither
-// is ever mounted except behind the admin gate.
+// configured, which leaves its path to the shell's 404. Upload,
+// Members, ServerSettings, CoversAndPhotos, and SetUp are documents
+// with no gate of their own, so none is ever mounted except behind its
+// gate. NotFound answers 404 with the not-found document; it is the
+// answer for an unclaimed path, a gate's refusal, and a document
+// router's miss alike, so the three are one document byte for byte.
 type Routes struct {
-	Login          http.Handler
-	Members        http.Handler
-	ServerSettings http.Handler
-	Assets         http.Handler
-	Fonts          http.Handler
-	Icons          http.Handler
-	Branding       http.Handler
-	OperatorCSS    http.Handler
+	Login           http.Handler
+	Upload          http.Handler
+	Members         http.Handler
+	ServerSettings  http.Handler
+	CoversAndPhotos http.Handler
+	SetUp           http.Handler
+	NotFound        http.Handler
+	Assets          http.Handler
+	Fonts           http.Handler
+	Icons           http.Handler
+	Branding        http.Handler
+	OperatorCSS     http.Handler
 }
 
 // New reads the build tree build and returns the routes. It builds
@@ -147,7 +158,7 @@ func New(build fs.FS, cfg Config) (Routes, error) {
 		vc := variantConfig{
 			match:       cfg.match,
 			palettes:    palettes,
-			tierHrefs:   tierHrefs(d.name, hasOperatorCSS),
+			tierHrefs:   tierHrefs(relativeRoot(d.name), hasOperatorCSS),
 			siteName:    cfg.SiteName,
 			themeColors: colors,
 			icons:       icons,
@@ -174,7 +185,25 @@ func New(build fs.FS, cfg Config) (Routes, error) {
 			logger:         cfg.Logger,
 		})
 	}
-	notFound := documentNotFoundHandler(cfg.Logger)
+	notFoundVariants, err := notFoundDocument(notFoundConfig{
+		prefix:    cfg.Prefix,
+		siteName:  cfg.SiteName,
+		bundleCSS: stylesheetHrefs(docs[0].raw),
+		variant: variantConfig{
+			match:       cfg.match,
+			palettes:    palettes,
+			tierHrefs:   tierHrefs(cfg.Prefix+"/", hasOperatorCSS),
+			siteName:    cfg.SiteName,
+			robots:      authRobots,
+			themeColors: colors,
+			icons:       icons,
+		},
+	})
+	if err != nil {
+		return Routes{}, fmt.Errorf("webapp: %w", err)
+	}
+	notFound := notFoundHandler(notFoundVariants, cfg.palette, cfg.Logger)
+	routes.NotFound = notFound
 	for dst, group := range groups {
 		*dst = exactPaths(group, notFound)
 	}

@@ -21,6 +21,14 @@ type Shell struct {
 	mux      *http.ServeMux
 	subtrees map[string]struct{}
 
+	// notFound answers a path no subtree claims; nil answers
+	// [http.NotFoundHandler]'s plain text.
+	notFound http.Handler
+
+	// root names the subtree the prefix root redirects to, or "" when
+	// the root answers like any unclaimed path.
+	root string
+
 	hsts bool
 
 	// forwardedWarning makes the direct-mode warning once per shell,
@@ -69,6 +77,40 @@ func (s *Shell) Register(name string, h http.Handler) {
 	pattern := s.prefix.String() + "/" + name
 	s.mux.Handle(pattern, h)
 	s.mux.Handle(pattern+"/", h)
+}
+
+// SetNotFound sets the handler that answers every path no registered
+// subtree claims, in place of [http.NotFoundHandler]. A gate that hands
+// its refusals to the same handler then answers exactly what an
+// unregistered path does. It panics when called twice or after
+// [Shell.Handler], since both are the binary's own wiring.
+func (s *Shell) SetNotFound(h http.Handler) {
+	if s.handlerBuilt {
+		panic("serve: not-found handler set after Handler; it belongs to construction")
+	}
+	if s.notFound != nil {
+		panic("serve: not-found handler already set")
+	}
+	s.notFound = h
+}
+
+// RedirectRoot makes a GET or HEAD of the prefix root, with or without
+// its trailing separator, answer 303 See Other to the subtree name,
+// which no subtree can claim for itself. Any other method at the root
+// answers as an unclaimed path does. It panics on a name
+// [Shell.Register] would refuse, when called twice, or after
+// [Shell.Handler].
+func (s *Shell) RedirectRoot(name string) {
+	if reason := subtreeNameRefusal(name); reason != "" {
+		panic(fmt.Sprintf("serve: root target %q: %s", name, reason))
+	}
+	if s.handlerBuilt {
+		panic("serve: root redirect set after Handler; it belongs to construction")
+	}
+	if s.root != "" {
+		panic("serve: root redirect already set")
+	}
+	s.root = name
 }
 
 // subtreeNameRefusal reports why name may not be a subtree, or "" when
@@ -167,16 +209,26 @@ func refuseEchoMethods(next http.Handler) http.Handler {
 }
 
 // dispatch serves a request with the registered subtree that claims its
-// path and answers every other path with [http.NotFoundHandler].
+// path, redirects the prefix root when [Shell.RedirectRoot] named a
+// target, and answers every other path with the not-found handler.
 func (s *Shell) dispatch() http.Handler {
-	notFound := http.NotFoundHandler()
+	notFound := s.notFound
+	if notFound == nil {
+		notFound = http.NotFoundHandler()
+	}
+	root := s.prefix.String()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h, pattern := s.mux.Handler(r)
-		if pattern == "" {
-			notFound.ServeHTTP(w, r)
+		if pattern != "" {
+			h.ServeHTTP(w, r)
 			return
 		}
-		h.ServeHTTP(w, r)
+		isRoot := r.URL.Path == root || r.URL.Path == root+"/"
+		if s.root != "" && isRoot && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			http.Redirect(w, r, root+"/"+s.root, http.StatusSeeOther)
+			return
+		}
+		notFound.ServeHTTP(w, r)
 	})
 }
 

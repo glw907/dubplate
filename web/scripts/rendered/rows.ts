@@ -1,0 +1,99 @@
+/**
+ * What a page's row module (`upload.ts`, `covers.ts`, `pictures.ts`,
+ * `setup.ts`) takes from `run.ts`: the browser, the served base, and
+ * the harness's own reporting, sign-in, and visit tracking, so a module
+ * shares no file with its siblings and imports nothing back from
+ * `run.ts`.
+ */
+import type { Browser, BrowserContext, Page } from 'playwright';
+
+/** One row's report, as `run.ts` writes it to stdout. */
+export interface RowResult {
+  id: string;
+  fixture: boolean;
+  property: boolean;
+  detail: string;
+}
+
+/** A page load a row made, the status its final document answered, and the redirect that led there. */
+export interface Arrival {
+  page: Page;
+  status: number | null;
+  /** The request the browser was redirected from, with that answer's status, or null for none. */
+  redirect: { url: string; status: number | null } | null;
+}
+
+/** The harness pieces a page's rows use. */
+export interface Kit {
+  browser: Browser;
+  /** The served app's base: the owned prefix with a trailing slash. */
+  base: string;
+  /** The fixture's site name, which every page title carries. */
+  siteName: string;
+  report(row: RowResult): Promise<void>;
+  /**
+   * Signs `context` in as the fixture's admin or member through a freshly
+   * minted link, spending one consumption, and returns the signed-in page.
+   */
+  signIn(context: BrowserContext, kind: 'admin' | 'member'): Promise<Page>;
+  /**
+   * Opens `path` under the base in a new page of `context`, following any
+   * redirect and refusing no status, and tracks the page for the run's
+   * console and policy sweep. `notFound` marks a page that answers 404 on
+   * purpose, so Chromium's failed-load line for it is not read as a fault.
+   */
+  visit(context: BrowserContext, path: string, notFound?: boolean): Promise<Arrival>;
+}
+
+/** How long a booted page has to show its `h1`. */
+export const HEADING_TIMEOUT_MS = 10_000;
+
+/**
+ * Runs one row in a fresh browser context and reports it. A throw (a
+ * locator timeout, a closed page) reports the row as failed with the
+ * error's message rather than ending the whole run, so one broken row
+ * never hides the rows after it.
+ */
+export async function guardedRow(
+  kit: Kit,
+  id: string,
+  body: (context: BrowserContext) => Promise<Omit<RowResult, 'id'>>
+): Promise<void> {
+  const context = await kit.browser.newContext();
+  let result: Omit<RowResult, 'id'>;
+  try {
+    result = await body(context);
+  } catch (err) {
+    const text = err instanceof Error ? err.message : String(err);
+    result = { fixture: false, property: false, detail: `the row threw: ${text}` };
+  } finally {
+    await context.close();
+  }
+  await kit.report({ id, ...result });
+}
+
+/** Whether `page` shows `name` as its one `h1` within the boot timeout. */
+export async function showsHeading(page: Page, name: string): Promise<boolean> {
+  return page
+    .getByRole('heading', { level: 1, name, exact: true })
+    .waitFor({ timeout: HEADING_TIMEOUT_MS })
+    .then(() => true)
+    .catch(() => false);
+}
+
+/**
+ * Proves a page is the server's styled not-found document: its `h1` is
+ * `heading`, the bundle's display face renders it, and its sign-in link
+ * resolves under the base, so the document is the app's own and not the
+ * 19 bytes of plain text the shell once answered.
+ */
+export async function styledNotFound(kit: Kit, arrival: Arrival, heading: string): Promise<{ ok: boolean; detail: string }> {
+  const shown = await showsHeading(arrival.page, heading);
+  const face = shown
+    ? await arrival.page.getByRole('heading', { level: 1 }).evaluate((el) => getComputedStyle(el).fontFamily)
+    : '';
+  const signIn = await arrival.page.locator('main a').first().getAttribute('href').catch(() => null);
+  const signInResolved = signIn === null ? '' : new URL(signIn, arrival.page.url()).href;
+  const ok = arrival.status === 404 && shown && face.includes('Alfa Slab One') && signInResolved === new URL('login', kit.base).href;
+  return { ok, detail: `status ${arrival.status}; heading shown ${shown}; face ${JSON.stringify(face)}; sign-in link ${signInResolved}` };
+}

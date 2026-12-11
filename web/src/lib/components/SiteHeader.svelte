@@ -2,7 +2,8 @@
 @component
 The signed-in header (visual identity spec, "Themes"): a neutral bar,
 a stock DaisyUI `navbar` at a pinned height, carrying the mark and
-wordmark as a link back to the members page inside the `nav` landmark,
+wordmark as a link to the upload page, every member's landing, inside
+the `nav` landmark,
 then the sign-out control and the theme toggle. Every header
 foreground reads `--color-neutral-content`, since `base-content` measures 1.00:1 on the
 `label` bar. The toggle is a stock DaisyUI `swap`, driven only by its
@@ -56,7 +57,7 @@ live region.
 <header class="site-header bg-neutral text-neutral-content">
   <div class="navbar content-measure h-16 gap-2 xs:gap-4">
     <nav class="navbar-start">
-      <a href={resolve('members')} class="flex min-h-11 items-center gap-1 text-neutral-content xs:gap-2">
+      <a href={resolve('upload')} class="flex min-h-11 items-center gap-1 text-neutral-content xs:gap-2">
         <Mark size={32} class="size-6 xs:size-8" />
         <span class="display text-xl xs:text-2xl">dubplate</span>
       </a>

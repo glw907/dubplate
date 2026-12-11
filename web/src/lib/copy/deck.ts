@@ -17,6 +17,12 @@
  * both rules against every string this module exports.
  */
 
+/**
+ * The consumption page's link onward once the member is signed in, to
+ * the upload page, every member's landing.
+ */
+export const CONTINUE_LINK = 'Continue';
+
 /** The login page's subline, under the group's name heading. */
 export const LOGIN_SUBLINE = 'Sign in with your email. We’ll send you a link.';
 

@@ -12,9 +12,8 @@ takes focus when the confirm answer moves the page into a terminal state
 token is not a transition, so the page leaves focus where the browser
 put it.
 
-The `signed_in` state offers no link onward: the consume answer does not
-say whether the member is an admin, and the members page answers not
-found to anyone else.
+The `signed_in` state offers one link onward, Continue, to the upload
+page: every member's landing, which any signed-in member may open.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
@@ -24,7 +23,7 @@ found to anyone else.
   import { takeLinkToken } from '#lib/auth/link-token.js';
   import { clearAnnouncements } from '#lib/announcer.svelte.js';
   import { announceFeedback, authFeedback, type Feedback } from '#lib/feedback.js';
-  import { AUTH_OUTCOMES, INTERSTITIAL_CONTROL, INTERSTITIAL_STATEMENT, LINK_TOKEN_MISSING, REFUSED_LINK, TITLES } from '#lib/copy/deck.js';
+  import { AUTH_OUTCOMES, CONTINUE_LINK, INTERSTITIAL_CONTROL, INTERSTITIAL_STATEMENT, LINK_TOKEN_MISSING, REFUSED_LINK, TITLES } from '#lib/copy/deck.js';
   import { documentTitle } from '#lib/copy/title.js';
 
   const token = takeLinkToken();
@@ -74,6 +73,7 @@ found to anyone else.
 
   {#if terminal === 'signed_in'}
     <p id="outcome">{AUTH_OUTCOMES.signed_in}</p>
+    <a href={resolve('upload')} class="btn btn-primary">{CONTINUE_LINK}</a>
   {:else if terminal === 'refused'}
     <p id="outcome">
       {REFUSED_LINK.before}<a href={resolve('login')} class="link link-primary">{REFUSED_LINK.linkText}</a

@@ -86,9 +86,16 @@ type renderedRow struct {
 // renderedManifest is every row the browser script must report. A row
 // the script never reports, a row it reports that is not here, and a
 // row reported without its fixture-state result each fail. It is
-// renderedBaseManifest plus the capture matrix's own rows
-// (renderedCaptureRows).
-var renderedManifest = append(append([]renderedRow(nil), renderedBaseManifest...), renderedCaptureRows()...)
+// renderedBaseManifest, each page's own rows from its own file, and the
+// capture matrix's own rows (renderedCaptureRows).
+var renderedManifest = slices.Concat(
+	renderedBaseManifest,
+	renderedUploadRows,
+	renderedCoversRows,
+	renderedPicturesRows,
+	renderedSetupRows,
+	renderedCaptureRows(),
+)
 
 // renderedBaseManifest is every row the harness reported before the
 // capture matrix.
@@ -267,6 +274,8 @@ var renderedBaseManifest = []renderedRow{
 	{id: "header/sign-out/not-ok"},
 	{id: "header/sign-out/not-found"},
 	{id: "harness/settle-guard"},
+	{id: "auth/interstitial/continue", consumptions: 1},
+	{id: "header/wordmark-target"},
 }
 
 // renderedCaptureWidths are W4.1's five CSS-pixel widths the capture
