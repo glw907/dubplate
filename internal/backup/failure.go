@@ -8,16 +8,20 @@ import (
 // The failure codes a job record carries. They are stored, and job
 // records outlive a release, so a code's text never changes.
 const (
-	codeJobInvalid        = "job_invalid"
-	codeRcloneMissing     = "rclone_missing"
-	codeRemoteInvalid     = "remote_invalid"
-	codeSnapshotFailed    = "snapshot_failed"
-	codeReferenceFailed   = "reference_failed"
-	codeLibraryMissing    = "library_missing"
-	codeLibraryInvalid    = "library_invalid"
-	codeLibraryUnreadable = "library_unreadable"
-	codeLibraryEmpty      = "library_empty"
-	codeLibraryShort      = "library_short"
+	codeJobInvalid         = "job_invalid"
+	codeRcloneMissing      = "rclone_missing"
+	codeRemoteInvalid      = "remote_invalid"
+	codeSnapshotFailed     = "snapshot_failed"
+	codeReferenceFailed    = "reference_failed"
+	codeLibraryMissing     = "library_missing"
+	codeLibraryInvalid     = "library_invalid"
+	codeLibraryUnreadable  = "library_unreadable"
+	codeLibraryEmpty       = "library_empty"
+	codeLibraryShort       = "library_short"
+	codePicturesMissing    = "pictures_missing"
+	codePicturesInvalid    = "pictures_invalid"
+	codePicturesUnreadable = "pictures_unreadable"
+	codePicturesShort      = "pictures_short"
 
 	// codeRcloneExit and codeRcloneSignal prefix rclone's exit status
 	// and the lowercase name of the signal that killed it.

@@ -65,6 +65,10 @@ type BackupConfig struct {
 	// LibraryRoot is the library tree a backup syncs.
 	LibraryRoot string
 
+	// PicturesDir is the pictures leaf a backup syncs after the
+	// library.
+	PicturesDir string
+
 	// Policy returns the backup keys' values in force. A backup start
 	// reads it before it queues a record, so a read error fails the
 	// start naming the key and leaves no job record; it must not be

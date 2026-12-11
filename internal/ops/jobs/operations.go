@@ -52,6 +52,7 @@ func (r *Runner) backupBinder(ctx context.Context) (binder, error) {
 			RunID:       jobID.String(),
 			Remote:      r.backup.Remote,
 			LibraryRoot: r.backup.LibraryRoot,
+			PicturesDir: r.backup.PicturesDir,
 			Policy:      policy,
 			Logger:      r.logger,
 			Now:         r.now,

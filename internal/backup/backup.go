@@ -39,6 +39,10 @@ type Job struct {
 	// resolved once, at the run's start.
 	LibraryRoot string
 
+	// PicturesDir is the pictures leaf to sync, an absolute path. It is
+	// the one directory of the state directory a run carries.
+	PicturesDir string
+
 	// Policy is the run's guard and prune values, as [PolicyFrom]
 	// reads them.
 	Policy Policy
@@ -126,6 +130,10 @@ func (j Job) Run(ctx context.Context, progress func(phase string) error) (string
 	if err != nil {
 		return "", err
 	}
+	pics, err := guardPictures(ctx, j.Store, j.PicturesDir, j.Policy.GuardFraction)
+	if err != nil {
+		return "", err
+	}
 
 	if err := progress("syncing the library"); err != nil {
 		return "", err
@@ -135,6 +143,17 @@ func (j Job) Run(ctx context.Context, progress func(phase string) error) (string
 		"--max-delete", strconv.Itoa(maxDelete))
 	if err != nil {
 		return "", err
+	}
+	if pics.leaf != "" {
+		if err := progress("syncing the pictures"); err != nil {
+			return "", err
+		}
+		err = t.run(ctx, nil, "sync", pics.leaf, remote.join("pictures"),
+			"--backup-dir", remote.join("archive/"+stamp+"/pictures"),
+			"--max-delete", strconv.Itoa(pics.maxDelete))
+		if err != nil {
+			return "", err
+		}
 	}
 	synced := j.Now().UTC().Format(time.RFC3339)
 

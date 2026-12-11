@@ -2,8 +2,13 @@ package backup
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 
+	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -38,4 +43,53 @@ func guard(root string, files, tracks int, fraction float64) (int, error) {
 		return 0, fail(codeLibraryShort, "library root %s holds %d files, fewer than %g of the catalog's %d tracks", root, files, fraction, tracks)
 	}
 	return tracks, nil
+}
+
+// A picturesSync is the pictures step a run owes: the leaf it syncs
+// and the sync's --max-delete bound. A run with an empty leaf field
+// owes no pictures step.
+type picturesSync struct {
+	leaf      string
+	maxDelete int
+}
+
+// guardPictures runs the guards on the pictures leaf against the
+// store's pictures rows, mirroring the library's. A leaf holding fewer
+// files than fraction of the rows is refused, so a lost leaf never
+// moves the remote's copy into the archive. With no rows and no files
+// there is nothing to carry, and the step is skipped.
+//
+// The leaf is read with Lstat and never resolved: a symlinked leaf
+// could lead the sync to the rest of the state directory, which holds
+// the tokens leaf, so it is refused.
+func guardPictures(ctx context.Context, h *store.Handle, leaf string, fraction float64) (picturesSync, error) {
+	if !filepath.IsAbs(leaf) {
+		return picturesSync{}, fail(codePicturesInvalid, "pictures leaf %q is not an absolute path", leaf)
+	}
+	rows, err := pictures.Stored(ctx, h)
+	if err != nil {
+		return picturesSync{}, err
+	}
+	info, err := os.Lstat(leaf)
+	switch {
+	case errors.Is(err, fs.ErrNotExist) && rows == 0:
+		return picturesSync{}, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return picturesSync{}, fail(codePicturesMissing, "pictures leaf %s does not exist, and the store names %d pictures", leaf, rows)
+	case err != nil:
+		return picturesSync{}, fail(codePicturesUnreadable, "read pictures leaf %s: %v", leaf, err)
+	case !info.IsDir():
+		return picturesSync{}, fail(codePicturesUnreadable, "pictures leaf %s is not a directory: its mode is %v", leaf, info.Mode())
+	}
+	files, err := countFiles(leaf)
+	if err != nil {
+		return picturesSync{}, fail(codePicturesUnreadable, "read pictures leaf %s: %v", leaf, err)
+	}
+	if rows == 0 && files == 0 {
+		return picturesSync{}, nil
+	}
+	if float64(files) < fraction*float64(rows) {
+		return picturesSync{}, fail(codePicturesShort, "pictures leaf %s holds %d files, fewer than %g of the store's %d pictures", leaf, files, fraction, rows)
+	}
+	return picturesSync{leaf: leaf, maxDelete: rows}, nil
 }

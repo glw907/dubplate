@@ -169,6 +169,17 @@ func newRunner(t *testing.T, h *store.Handle, remote, root string, logs *syncBuf
 // under policy, closed at cleanup before h.
 func newRunnerWithBackup(t *testing.T, h *store.Handle, remote, root string, logs *syncBuffer, policy backup.Policy) *jobs.Runner {
 	t.Helper()
+	return openRunner(t, h, jobs.BackupConfig{
+		Enabled: true, Remote: remote, LibraryRoot: root,
+		PicturesDir: filepath.Join(t.TempDir(), "pictures"),
+		Policy:      policyReader(policy),
+	}, logs)
+}
+
+// openRunner opens a production runner over h with backup configured
+// by b, closed at cleanup before h.
+func openRunner(t *testing.T, h *store.Handle, b jobs.BackupConfig, logs *syncBuffer) *jobs.Runner {
+	t.Helper()
 	logger := slog.New(slog.DiscardHandler)
 	if logs != nil {
 		logger = slog.New(slog.NewTextHandler(logs, nil))
@@ -177,11 +188,8 @@ func newRunnerWithBackup(t *testing.T, h *store.Handle, remote, root string, log
 		Now:       time.Now,
 		Store:     h,
 		Retention: defaultRetention,
-		Backup: jobs.BackupConfig{
-			Enabled: true, Remote: remote, LibraryRoot: root,
-			Policy: policyReader(policy),
-		},
-		Logger: logger,
+		Backup:    b,
+		Logger:    logger,
 	})
 	if err != nil {
 		t.Fatalf("jobs.New: %v", err)

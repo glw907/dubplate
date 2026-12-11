@@ -792,3 +792,167 @@ func firstOr(lines []string) string {
 	}
 	return lines[0]
 }
+
+// TestRestoreBringsThePicturesBack runs the backup verb over a leaf
+// whose store names two pictures, then the restore verb into a fresh
+// state directory: the pictures leaf holds each file the restored
+// rows name, and nothing of the tokens leaf comes back. A second
+// restore, stopped after the library copy and before the pictures
+// copy by a pictures/ the remote cannot read, owes the library, and
+// its resume ends the same.
+func TestRestoreBringsThePicturesBack(t *testing.T) {
+	fix := backedUpLeaf(t)
+	remoteDir := strings.TrimPrefix(environValue(fix.environ, "DUBPLATE_BACKUP_REMOTE"), "restoretest:")
+	names := plantBackedUpPictures(t, fix)
+
+	for _, stopped := range []bool{false, true} {
+		name := "whole"
+		if stopped {
+			name = "resumed after a stop between the copies"
+		}
+		t.Run(name, func(t *testing.T) {
+			fresh := t.TempDir()
+			root := t.TempDir()
+			environ := replaceKey(replaceKey(fix.childEnviron(filepath.Dir(fix.rclone)), "DUBPLATE_STATE_DIR", fresh), "DUBPLATE_LIBRARY_ROOT", root)
+
+			if stopped {
+				pics := filepath.Join(remoteDir, "pictures")
+				if err := os.Chmod(pics, 0o000); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chmod(pics, 0o755) })
+				code, _, stderr := runRestoreVerb(t, environ, "--snapshot", "latest", "--library")
+				if code == 0 {
+					t.Fatalf("a restore over an unreadable pictures/ exited 0")
+				}
+				if reason := recordReason(t, fresh); !strings.Contains(reason, "(state library)") {
+					t.Fatalf("the record after the stop: %q, want it to owe the library; stderr:\n%s", reason, stderr)
+				}
+				assertLibrary(t, root)
+				if got := pictureFiles(t, fresh); len(got) != 0 {
+					t.Fatalf("the leaf holds %q before the pictures copy ran, want nothing", got)
+				}
+				if err := os.Chmod(pics, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if code, _, stderr := runRestoreVerb(t, environ, "--resume"); code != 0 {
+					t.Fatalf("resume exit = %d, want 0; stderr:\n%s", code, stderr)
+				}
+			} else if code, _, stderr := runRestoreVerb(t, environ, "--snapshot", "latest", "--library"); code != 0 {
+				t.Fatalf("exit = %d, want 0; stderr:\n%s", code, stderr)
+			}
+
+			assertLibrary(t, root)
+			assertRestored(t, fresh)
+			if got := pictureFiles(t, fresh); !slices.Equal(got, names) {
+				t.Errorf("the pictures leaf holds %q, want the rows' %q", got, names)
+			}
+			if _, err := os.Lstat(filepath.Join(fresh, "tokens")); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("the fresh state directory's tokens leaf: %v, want none", err)
+			}
+		})
+	}
+}
+
+// pictureTokenMarker is the token the fixture's tokens leaf holds.
+const pictureTokenMarker = "discogs-token-marker-0a9b8c7d"
+
+// plantBackedUpPictures adds two pictures rows and their files to the
+// fixture's leaf, and a tokens leaf holding a marker, puts the library
+// files back, runs the backup verb again, and returns the rows' leaf paths, sorted. It fails the
+// test when the remote holds the marker.
+func plantBackedUpPictures(t *testing.T, fix restoreFixture) []string {
+	t.Helper()
+	leaf := filepath.Join(fix.stateDir, "pictures")
+	if err := os.MkdirAll(leaf, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	updateStore(t, fix.stateDir, func(ctx context.Context, tx *store.Tx) error {
+		for _, seed := range []byte{0x3c, 0xe7} {
+			raw := bytes.Repeat([]byte{seed}, 32)
+			if _, err := tx.Exec(ctx, `INSERT INTO pictures (id, hash, width, height, bytes, created_at)
+VALUES (?, ?, 1500, 1500, 100, 1)`, id.New(), raw); err != nil {
+				return err
+			}
+			names = append(names, fmt.Sprintf("%x/%x.jpg", raw[:1], raw))
+		}
+		return nil
+	})
+	for _, rel := range names {
+		p := filepath.Join(leaf, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(rel), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// backedUpLeaf emptied the library root after its backup; this
+	// backup needs the tracks back to pass the library guard.
+	for rel, body := range restoreFixtureFiles {
+		p := filepath.Join(fix.root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tokens := filepath.Join(fix.stateDir, "tokens")
+	if err := os.Mkdir(tokens, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tokens, "discogs"), []byte(pictureTokenMarker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := backupRunFor(context.Background(), fix.environ, io.Discard); code != 0 {
+		t.Fatalf("the backup with pictures exit = %d: %v", code, err)
+	}
+	remoteDir := strings.TrimPrefix(environValue(fix.environ, "DUBPLATE_BACKUP_REMOTE"), "restoretest:")
+	err := filepath.WalkDir(remoteDir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err == nil && bytes.Contains(b, []byte(pictureTokenMarker)) {
+			t.Errorf("remote file %s carries the token marker", p)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// pictureFiles lists the files under stateDir's pictures leaf, each
+// checked to hold its own path, sorted; an absent leaf lists none.
+func pictureFiles(t *testing.T, stateDir string) []string {
+	t.Helper()
+	leaf := filepath.Join(stateDir, "pictures")
+	var files []string
+	err := filepath.WalkDir(leaf, func(p string, d fs.DirEntry, err error) error {
+		if p == leaf && errors.Is(err, fs.ErrNotExist) {
+			return filepath.SkipAll
+		}
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		rel, err := filepath.Rel(leaf, p)
+		if err != nil {
+			return err
+		}
+		if b, err := os.ReadFile(p); err != nil || string(b) != rel {
+			t.Errorf("leaf file %s holds %q (%v), want %q", rel, b, err, rel)
+		}
+		files = append(files, rel)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk %s: %v", leaf, err)
+	}
+	slices.Sort(files)
+	return files
+}
