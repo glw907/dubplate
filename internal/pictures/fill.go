@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 	"github.com/glw907/dubplate/internal/engine/tagio"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/intake"
@@ -49,16 +50,21 @@ const sourceFiles = "files"
 // connection.
 const writeWait = 10 * time.Second
 
-// RunFill gives each accepted album a cover row, at once and then every
-// five seconds until ctx ends. staging is intake's staging directory,
-// where an accepted album's files stay. A failed round is logged and
-// tried again at the next tick.
-func (s *Store) RunFill(ctx context.Context, staging string, log *slog.Logger) {
+// RunFill gives each accepted album a cover row and each accepted
+// upload's artists their rows and links, at once and then every five
+// seconds until ctx ends. staging is intake's staging directory, where
+// an accepted album's files stay, and mb is the process's one
+// MusicBrainz client, whose background lane the links lookups take. A
+// failed round is logged and tried again at the next tick.
+func (s *Store) RunFill(ctx context.Context, staging string, mb *musicbrainz.Client, log *slog.Logger) {
 	ticker := time.NewTicker(fillInterval)
 	defer ticker.Stop()
 	for {
 		if err := s.fillOnce(ctx, staging, log); err != nil && ctx.Err() == nil {
 			log.Error("cover fill failed", "error", err)
+		}
+		if err := s.fillArtists(ctx, mb, log); err != nil && ctx.Err() == nil {
+			log.Error("artist fill held", "error", err)
 		}
 		select {
 		case <-ctx.Done():

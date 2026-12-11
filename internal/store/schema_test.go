@@ -294,14 +294,15 @@ func TestSchemaForeignKeyRefusals(t *testing.T) {
 // file, a trailing newline included, then fails this table instead of
 // every existing store's ledger check at its next start.
 var migrationHashes = map[string]string{
-	"0001_ledger.sql":     "9c0accd382e16f0a546ade4e76231c2235977e27bfc30106f69fa4516566291a",
-	"0002_jobs.sql":       "d91729ec63c3fa4132f4af9fc19325d2077a135f4116d7bdd13178a6bfa2e1d5",
-	"0003_catalog.sql":    "42834b8f62df9727bea686bbc02030f1b9af0de2a6c61a59050be72399c7b7fd",
-	"0004_settings.sql":   "9d312b17c391dc7e4a4059ac2c302d4affa381b5955fc1038dedb099e74bfc1f",
-	"0005_routed.sql":     "e3eeb662f78b5142f23729d69fc59db332fc04305f1618269347e06a5d2a8a4c",
-	"0006_intake.sql":     "e688d90185ae70c7ced94f775124d7e599961f50fa050a7f1b83c3378f728b38",
-	"0007_snake_case.sql": "e062bcc40080d381813dd635786a8185e61f21306fcc7116d1785d64604101c4",
-	"0008_pictures.sql":   "d929c1b132877f5cc1843adcc2217fb56fc2636ddb496dd4ba0779626c513f83",
+	"0001_ledger.sql":        "9c0accd382e16f0a546ade4e76231c2235977e27bfc30106f69fa4516566291a",
+	"0002_jobs.sql":          "d91729ec63c3fa4132f4af9fc19325d2077a135f4116d7bdd13178a6bfa2e1d5",
+	"0003_catalog.sql":       "42834b8f62df9727bea686bbc02030f1b9af0de2a6c61a59050be72399c7b7fd",
+	"0004_settings.sql":      "9d312b17c391dc7e4a4059ac2c302d4affa381b5955fc1038dedb099e74bfc1f",
+	"0005_routed.sql":        "e3eeb662f78b5142f23729d69fc59db332fc04305f1618269347e06a5d2a8a4c",
+	"0006_intake.sql":        "e688d90185ae70c7ced94f775124d7e599961f50fa050a7f1b83c3378f728b38",
+	"0007_snake_case.sql":    "e062bcc40080d381813dd635786a8185e61f21306fcc7116d1785d64604101c4",
+	"0008_pictures.sql":      "d929c1b132877f5cc1843adcc2217fb56fc2636ddb496dd4ba0779626c513f83",
+	"0009_artist_photos.sql": "a3c5826777c2ef26e3787715a02799ac3ddf6973fb19e6e63277075d1403a5bd",
 }
 
 // TestSchemaMigrationHashPins asserts readMigrations, which every

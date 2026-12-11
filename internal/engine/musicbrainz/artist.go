@@ -1,0 +1,81 @@
+package musicbrainz
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+)
+
+// maxLinkBytes bounds one stored link's address, and maxLinkType its
+// relation type. MusicBrainz's longest URLs are well under the first.
+const (
+	maxLinkBytes = 2048
+	maxLinkType  = 64
+)
+
+// maxLinks bounds the links one artist answers, so a hostile body can't
+// grow the row that stores them without limit.
+const maxLinks = 100
+
+// An ArtistLink is one URL relation of an artist: its MusicBrainz type,
+// such as "discogs" or "free streaming", and its address. Both are
+// MusicBrainz's text: a reader parses the address for the one id it
+// wants and trusts nothing else in it.
+type ArtistLink struct {
+	Type string `json:"type"`
+	URL  string `json:"url"`
+}
+
+// ArtistLinks returns the URL relations of the MusicBrainz artist id,
+// in the order MusicBrainz lists them, from one url-rels lookup in the
+// client's background lane. An image relation is never read. A
+// relation whose address is not an absolute http or https URL, or is
+// past maxLinkBytes, is dropped, as is any past the first maxLinks.
+//
+// An id that is no MusicBrainz artist id costs no request and wraps
+// [ErrNotFound], as a 404 does. The lookup waits for its turn as
+// record 0067 sets: while a foreground caller waits and fewer than four
+// foreground turns have passed since the last background one, bounded
+// only by ctx.
+func (c *Client) ArtistLinks(ctx context.Context, artistID string) ([]ArtistLink, error) {
+	if !mbidPattern.MatchString(artistID) {
+		return nil, fmt.Errorf("musicbrainz: %q is no artist id: %w", artistID, ErrNotFound)
+	}
+	body, err := c.doWithRetry(withBackground(ctx), c.wsURL("/artist/"+artistID, url.Values{
+		"fmt": {"json"},
+		"inc": {"url-rels"},
+	}))
+	if err != nil {
+		return nil, err
+	}
+	var decoded struct {
+		Relations []relation `json:"relations"`
+	}
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		return nil, fmt.Errorf("musicbrainz: decoding artist %s: %w: %w", artistID, err, errMalformed)
+	}
+	var links []ArtistLink
+	for _, r := range decoded.Relations {
+		if len(links) == maxLinks {
+			break
+		}
+		if l, ok := linkOf(r); ok {
+			links = append(links, l)
+		}
+	}
+	return links, nil
+}
+
+// linkOf is r as a link, or false for an image relation or one whose
+// type or address can't be stored.
+func linkOf(r relation) (ArtistLink, bool) {
+	if r.URL == nil || r.Type == "" || r.Type == "image" || len(r.Type) > maxLinkType || len(r.URL.Resource) > maxLinkBytes {
+		return ArtistLink{}, false
+	}
+	u, err := url.Parse(r.URL.Resource)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return ArtistLink{}, false
+	}
+	return ArtistLink{Type: r.Type, URL: r.URL.Resource}, true
+}
