@@ -12,9 +12,11 @@ const backgroundShare = 4
 
 // A backgroundTurn is one background attempt admitted to take the next
 // turn. While the client holds one, no foreground caller takes a turn.
-// Turns are told apart by pointer, and pointers to distinct zero-size
-// values may compare equal, so the struct is not empty.
-type backgroundTurn struct{ _ byte }
+// spent is set, under the client's clock, once the attempt has taken
+// its turn: a redirect's later hop then waits as a foreground request
+// does. Turns are told apart by pointer, which the field also keeps
+// sound, since pointers to distinct zero-size values may compare equal.
+type backgroundTurn struct{ spent bool }
 
 type backgroundKey struct{}
 

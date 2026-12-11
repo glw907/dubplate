@@ -128,10 +128,12 @@ func carry(ctx context.Context, tx *store.Tx, sub intake.AcceptedSubmission, mbi
 }
 
 // fillLinks looks up the links of each artist row that has none, in
-// the order the rows were written. A lookup that MusicBrainz answers,
-// even with a 404 or a body that is no artist, stores what it found, an
-// empty list at worst, so the queue moves on. An outage, or ctx ending,
-// returns at once and leaves the row at the head of the queue.
+// the order the rows were written. A lookup MusicBrainz answers stores
+// what it found, and a 404 stores an empty list, so the queue moves on.
+// Any other failure of one lookup, such as a 403 or a body that is no
+// artist, leaves that row queued for the next round and goes on to the
+// next row. An outage, or ctx ending, returns at once and leaves the
+// row at the head of the queue.
 //
 // The order is the rowid's. A restore's VACUUM INTO may renumber
 // rowids, which reorders only the lookups still waiting.
@@ -154,9 +156,12 @@ func (s *Store) fillLinks(ctx context.Context, mb *musicbrainz.Client, log *slog
 			return ctx.Err()
 		case errors.Is(err, musicbrainz.ErrUnavailable):
 			return fmt.Errorf("look up links of artist %s: %w", q.mbid, err)
-		case err != nil:
+		case errors.Is(err, musicbrainz.ErrNotFound):
 			log.Info("artist fill stored no links", "artist", q.mbid, "error", err)
 			links = nil
+		case err != nil:
+			log.Warn("artist links lookup failed, kept queued", "artist", q.mbid, "error", err)
+			continue
 		}
 		if err := s.writeLinks(ctx, q.row, links); err != nil {
 			return err

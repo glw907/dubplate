@@ -23,12 +23,13 @@ import (
 
 // The artists of the fixtures: Portishead, as research's artist body
 // names it, a second credited artist, and two that only an upload that
-// never reached accepted credits.
+// never reached accepted credits, and one MusicBrainz refuses with a 403.
 const (
 	portishead = "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11"
 	beth       = "5e3dd4a5-4b8e-4c50-9d2e-6d1e7d0d6a11"
 	cancelled  = "0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e"
 	rejected   = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+	forbidden  = "9e8d7c6b-5a49-4382-b1a0-f9e8d7c6b5a4"
 )
 
 // trackArtist is the literal id of the compilation's nth track artist.
@@ -201,7 +202,7 @@ func (f *artistFixture) carriers(t *testing.T) map[string][]string {
 }
 
 // mbServer is a fake MusicBrainz: Portishead answers research's artist
-// body, any other artist a 404, and every request 503 while down is
+// body, forbidden a 403, any other artist a 404, and every request 503 while down is
 // set. It records each artist path it answers.
 type mbServer struct {
 	*httptest.Server
@@ -222,6 +223,8 @@ func newMBServer(t *testing.T) *mbServer {
 		case down:
 			w.Header().Set("Retry-After", "0")
 			w.WriteHeader(http.StatusServiceUnavailable)
+		case r.URL.Path == "/ws/2/artist/"+forbidden:
+			w.WriteHeader(http.StatusForbidden)
 		case r.URL.Path == "/ws/2/artist/"+portishead:
 			w.Write([]byte(`{"id":"` + portishead + `","name":"Portishead","relations":[` + //nolint:errcheck // best-effort write to a test stub
 				`{"type":"discogs","target-type":"url","url":{"resource":"https://www.discogs.com/artist/2774"}},` +
@@ -479,5 +482,44 @@ func TestCoversDoNotWaitForLinks(t *testing.T) {
 			t.Fatalf("cover rows while a links lookup waits = %d, want 2: the second album's cover waited", len(rows))
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// A lookup that fails for one artist, short of an outage, leaves that
+// artist queued and holds none of the artists behind it. Only a 404
+// stores an artist with no links.
+//
+// Mutation: fillLinks stores empty links on any error but an outage,
+// so the 403 empties forbidden's links for good.
+// Mutation: fillLinks returns on any error, so the 403 holds Portishead
+// and Beth Gibbons behind it.
+func TestFillKeepsAFailedLookupQueued(t *testing.T) {
+	f := newArtistFixture(t)
+	f.seed(t, submission{id: subA, member: memberA, unit: "album", st: "accepted", at: 100,
+		credits: [][2]string{{forbidden, "Refused"}, {portishead, "Portishead"}, {beth, "Beth Gibbons"}}})
+
+	for round := range 2 {
+		if err := f.s.fillArtists(t.Context(), f.mb, discardLog); err != nil {
+			t.Fatalf("fillArtists round %d: %v", round, err)
+		}
+	}
+	want := map[string]string{
+		forbidden: "",
+		portishead: `[{"type":"discogs","url":"https://www.discogs.com/artist/2774"},` +
+			`{"type":"free streaming","url":"https://www.deezer.com/artist/1069"},` +
+			`{"type":"wikidata","url":"https://www.wikidata.org/wiki/Q191352"}]`,
+		beth: `[]`,
+	}
+	if got := f.storedLinks(t); !maps.Equal(got, want) {
+		t.Errorf("links =\n%q\nwant\n%q", got, want)
+	}
+	var asked int
+	for _, p := range f.srv.requested() {
+		if p == "/ws/2/artist/"+forbidden {
+			asked++
+		}
+	}
+	if asked != 2 {
+		t.Errorf("forbidden was looked up %d times in two rounds, want 2: it stays queued", asked)
 	}
 }

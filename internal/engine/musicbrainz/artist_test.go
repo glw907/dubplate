@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const portisheadID = "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11"
@@ -133,4 +134,35 @@ func TestArtistLinksRefusals(t *testing.T) {
 			t.Errorf("ArtistLinks = %v, want a decode error", err)
 		}
 	})
+}
+
+// A redirected lookup reaches its answer: the hop after the redirect
+// waits for a turn as a foreground request does, since the lookup's one
+// admitted turn is spent.
+//
+// Mutation: awaitTurn holds a spent turn as the lookup's own, so the
+// hop never takes a turn and the lookup ends with its context.
+func TestArtistLinksFollowsARedirect(t *testing.T) {
+	body := readClientTestdataFile("artist_url_rels.json")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ws/2/artist/"+portisheadID {
+			http.Redirect(w, r, "/ws/2/artist/moved?"+r.URL.RawQuery, http.StatusMovedPermanently)
+			return
+		}
+		w.Write(body) //nolint:errcheck // best-effort write to a test stub
+	}))
+	t.Cleanup(srv.Close)
+	c, clock := pacedClient(t, srv)
+	var log paceLog
+	logSleep(t, &log, clock)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	links, err := c.ArtistLinks(ctx, portisheadID)
+	if err != nil {
+		t.Fatalf("ArtistLinks through a redirect = %v, want success", err)
+	}
+	if len(links) != 6 {
+		t.Errorf("ArtistLinks through a redirect = %d links, want the fixture's 6", len(links))
+	}
 }

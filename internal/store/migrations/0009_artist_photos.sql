@@ -14,7 +14,7 @@ CREATE TABLE artist_photos (
 	name TEXT NOT NULL CHECK (length(name) > 0),
 	submission_id BLOB NOT NULL REFERENCES submissions (id),
 	user_id BLOB REFERENCES users (id),
-	links TEXT CHECK (links IS NULL OR json_valid(links)),
+	links TEXT CHECK (links IS NULL OR (json_valid(links) AND json_type(links) = 'array')),
 	links_at INTEGER,
 	picture_id BLOB REFERENCES pictures (id),
 	state TEXT NOT NULL,

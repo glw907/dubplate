@@ -166,11 +166,14 @@ func (t pacedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 // would let two requests go less than the interval apart.
 func (c *Client) awaitTurn(ctx context.Context) error {
 	bg, _ := ctx.Value(turnKey{}).(*backgroundTurn)
-	if bg == nil {
-		c.clock.Lock()
-		c.lane.waiting++
-		c.clock.Unlock()
+	c.clock.Lock()
+	if bg != nil && bg.spent {
+		bg = nil
 	}
+	if bg == nil {
+		c.lane.waiting++
+	}
+	c.clock.Unlock()
 	for {
 		c.clock.Lock()
 		now := c.now()
@@ -182,6 +185,7 @@ func (c *Client) awaitTurn(ctx context.Context) error {
 		}
 		if delay <= 0 && mayGo {
 			if bg != nil {
+				bg.spent = true
 				c.lane.admitted = nil
 				c.lane.sinceBackground = 0
 			} else {

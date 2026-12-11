@@ -302,7 +302,7 @@ var migrationHashes = map[string]string{
 	"0006_intake.sql":        "e688d90185ae70c7ced94f775124d7e599961f50fa050a7f1b83c3378f728b38",
 	"0007_snake_case.sql":    "e062bcc40080d381813dd635786a8185e61f21306fcc7116d1785d64604101c4",
 	"0008_pictures.sql":      "d929c1b132877f5cc1843adcc2217fb56fc2636ddb496dd4ba0779626c513f83",
-	"0009_artist_photos.sql": "a3c5826777c2ef26e3787715a02799ac3ddf6973fb19e6e63277075d1403a5bd",
+	"0009_artist_photos.sql": "46d174015b009065a6d1ee7ecf6dd86d75a59ee3faa590efeb52a5403b9907dc",
 }
 
 // TestSchemaMigrationHashPins asserts readMigrations, which every
@@ -560,4 +560,26 @@ func TestSchemaSettingsGenerationSingleton(t *testing.T) {
 			t.Errorf("code = %d, want %d", code, sqlitePrimaryKeyCode)
 		}
 	})
+}
+
+// TestSchemaArtistLinksAreAnArray proves artist_photos.links holds only
+// a JSON array: an object or a bare string is valid JSON, and the CHECK
+// still refuses it, so no reader meets links in another shape.
+//
+// Mutation: the CHECK keeps only json_valid, so the object is admitted
+// and the insert fails on another constraint instead.
+func TestSchemaArtistLinksAreAnArray(t *testing.T) {
+	for _, links := range []string{`{}`, `"https://example.com"`} {
+		t.Run(links, func(t *testing.T) {
+			_, h := fullyMigratedStore(t)
+			_, err := h.write.ExecContext(context.Background(),
+				`INSERT INTO artist_photos (id, mb_artist_id, name, submission_id, links, links_at, state, updated_at)
+				VALUES (?, '8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11', 'Portishead', ?, ?, 1, 'pending', 1)`,
+				id.New(), id.New(), links)
+			assertErrNames(t, err, "CHECK constraint failed")
+			if code := sqliteCode(err); code != sqliteCheckCode {
+				t.Errorf("code = %d, want %d", code, sqliteCheckCode)
+			}
+		})
+	}
 }
