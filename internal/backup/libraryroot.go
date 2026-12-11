@@ -82,7 +82,7 @@ func checkRoot(root, displaced string, intoNonempty bool) error {
 		}
 		return nil
 	}
-	if err := refuseSymlinks(root); err != nil {
+	if err := refuseSymlinks(root, "restore the library"); err != nil {
 		return err
 	}
 	switch _, err := os.Lstat(displaced); {
@@ -95,7 +95,7 @@ func checkRoot(root, displaced string, intoNonempty bool) error {
 }
 
 // refuseSymlinks refuses root when a symlink sits anywhere under it,
-// naming the first the walk meets. rclone v1.74.3 lists a symlinked
+// naming the first the walk meets, its error prefixed with step. rclone v1.74.3 lists a symlinked
 // directory as absent, so a copy writes the remote's file through the
 // link and never moves the local one into the backup directory, and it
 // replaces a symlinked file with a regular one. Either way a local file
@@ -107,11 +107,11 @@ func checkRoot(root, displaced string, intoNonempty bool) error {
 // could go unseen: rclone's copy leaves such a directory unread when
 // the remote holds no directory of that name, and fails on it when the
 // remote does.
-func refuseSymlinks(root string) error {
+func refuseSymlinks(root, step string) error {
 	lostFound := filepath.Join(root, "lost+found")
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrPermission) {
-			return fmt.Errorf("%s cannot be read, so the restore cannot check it for symlinks: make it readable by the user the restore runs as, or move it out of the library root", quotePath(p))
+			return fmt.Errorf("%s cannot be read, so it cannot be checked for symlinks: make it readable by the user the restore or backup runs as, or move it out of the tree", quotePath(p))
 		}
 		if err != nil {
 			return err
@@ -120,12 +120,12 @@ func refuseSymlinks(root string) error {
 			return fs.SkipDir
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
-			return fmt.Errorf("%s is a symlink: a library copy writes through a symlink without displacing the local file; replace the link with what it names, or remove it", quotePath(p))
+			return fmt.Errorf("%s is a symlink: a copy writes through a symlink without displacing the local file; replace the link with what it names, or remove it", quotePath(p))
 		}
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("restore the library: %w", err)
+		return fmt.Errorf("%s: %w", step, err)
 	}
 	return nil
 }

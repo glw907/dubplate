@@ -767,8 +767,8 @@ document with no `theme-color` meta and writes one warning at startup.
 
 ## Backup
 
-`dubplate-server backup` syncs the library to an rclone remote and sends a
-database snapshot after it. These prerequisites sit outside the binary, so
+`dubplate-server backup` syncs the library and the stored pictures to an
+rclone remote, then sends a database snapshot. These prerequisites sit outside the binary, so
 `doctor` and the unit file are where you meet them.
 
 1. Set `KillMode=mixed` for any unit that runs rclone. With the default
@@ -818,7 +818,87 @@ database snapshot after it. These prerequisites sit outside the binary, so
    off, 75 when a backup is already running, and 130 when canceled by any
    means.
 
+### What a backup carries
+
+A run sends three things, in this order:
+
+1. The library tree, to `library/`.
+2. The pictures leaf, `/var/lib/dubplate/pictures`, to `pictures/`. A picture
+   a member uploaded can't be fetched again, so the backup carries every
+   stored picture, covers and photos alike.
+3. A store snapshot, to `snapshots/<stamp>.db`.
+
+A file the pictures sync replaces or deletes moves to
+`archive/<stamp>/pictures/` on the remote, under the same run's archive
+directory as the library's, and the archive prune removes both together.
+
+The pictures step has its own guard, read before rclone starts:
+
+- With rows in the store's `pictures` table, a leaf that holds fewer pictures
+  than the guard fraction (`DUBPLATE_BACKUP_GUARD_FRACTION`) of them fails the
+  run with `pictures_short`, so a lost leaf never moves the remote's copy into
+  the archive. Only a file under a name the store writes counts as a picture.
+- A leaf that is missing while rows name pictures fails with
+  `pictures_missing`. A leaf that is a symlink, holds one, or is not a
+  directory fails with `pictures_unreadable`.
+- With no rows and no files, the run skips the step.
+
+The sync's `--max-delete` is the row count, so the exit-7 remedy in step 4
+applies to `pictures/` as it does to `library/`. After the state directory was
+lost and rebuilt, an exit 7 on `pictures/` means the run would archive the
+remote's only copy of the old pictures: stop and restore instead of retrying.
+
+The pictures sync and the restore's copy pass only the names the store writes,
+`<2 hex>/<64 hex>.jpg`, and pin `--copy-links=false`, `--links=false`,
+`--local-links=false`, and `--metadata=false`. Every rclone run over the
+pictures, the restore's listing of `pictures/` included, runs without any
+`RCLONE_*` variable from the environment except the `RCLONE_CONFIG` ones that
+name the remote, since a variable such as `RCLONE_INCLUDE` adds to a flag
+rather than yielding to it. Two kinds of `RCLONE_CONFIG` variable are dropped
+too. One holding a dot, such as `RCLONE_CONFIG_VAULT_GLOBAL.MAX_DELETE`, would set
+an option over every run on that remote. One under `RCLONE_CONFIG_LOCAL_` would
+set the local backend's options, because rclone reads a plain path as the remote
+`local`, unless it configures a remote such as `local_nas` whose
+`RCLONE_CONFIG_LOCAL_NAS_TYPE` is set beside another of its keys. A `global.` or `override.` key in the
+rclone config file still applies, since that file is the operator's own. The library sync and the
+store's runs still take the whole environment, so a remote that needs
+`RCLONE_PASSWORD_COMMAND` or any other variable outside `RCLONE_CONFIG` works
+for the library and fails the pictures step: define the remote through
+`RCLONE_CONFIG_<NAME>_*`, as the setup above does.
+
+Nothing else under the state directory leaves the server. The `tokens` leaf,
+which holds the picture sources' account tokens, is never read, listed, or
+sent: a token stays on the server where an admin saved it.
+
 ### After a restore
+
+A library restore (`--library`) copies the remote's `pictures/` into the
+pictures leaf after the library. When the state directory has no leaf, the
+restore creates it at mode 0700, so run the restore as the service's user,
+`music`, and the leaf it creates is the service's. A `--resume` runs the
+pictures copy again, and rclone skips each file already in place. The restore
+refuses a leaf that is a symlink or holds one. A remote written before backups
+carried the pictures holds no `pictures/`: the restore says so and goes on,
+and the fill finds each album's cover again from its uploaded files. The copy
+never replaces a picture already in the leaf.
+
+The restore treats the remote's bytes as outside input. A symlink in the leaf
+stops the restore before the copy. Before the copy and again after it, the
+restore removes each file in the leaf the store could not have written: a name
+outside `<2 hex>/<64 hex>.jpg`, a file whose SHA-256 is not its name, or a
+symlink the copy left. It prints a line for each one it removes, and sets
+what stays to the store's modes, 0700 for a directory and 0600 for a file. A
+damaged local picture is removed before the copy, so the copy brings the
+remote's good one back. A picture the remote holds only damaged is removed
+after it: a cover comes back through the fill, and a photo a member uploaded is
+lost until the member uploads it again. A restore without `--library`
+leaves the leaf as it finds it, so on a new server the restored rows name
+pictures the leaf lacks, and the next backup fails with `pictures_missing` or
+`pictures_short` until a `--library` restore brings them back.
+
+A restore brings back no token, since no backup holds one. After a restore, an
+admin enters each picture source's token again on the web, on the page where
+it was first saved. Until then, a source that needs a token finds nothing.
 
 A restore brings back the member and settings tables as they stood when the
 snapshot was taken, and nothing else undoes a removal or a demotion made after

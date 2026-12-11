@@ -5,6 +5,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/config"
+	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/settings"
 )
 
@@ -35,12 +36,14 @@ func RetentionFrom(acc *settings.Accessor) settings.Reader[time.Duration] {
 
 // BackupConfigFrom builds the backup job's configuration from cfg and
 // acc: the flag and the remote through the integration class, the
-// library root through its owned wall row, and the policy through acc.
+// library root through its owned wall row, the pictures leaf under the
+// state directory, and the policy through acc.
 func BackupConfigFrom(cfg *config.Config, acc *settings.Accessor) BackupConfig {
 	return BackupConfig{
 		Enabled:     cfg.IntegrationEnabled(backup.Class.Name),
 		Remote:      cfg.IntegrationValue(backup.Class.Name, backup.RemoteKey),
 		LibraryRoot: cfg.LibraryRoot,
+		PicturesDir: pictures.Dir(cfg.StateDir),
 		Policy:      backup.PolicyFrom(acc),
 	}
 }

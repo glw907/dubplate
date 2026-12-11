@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -23,7 +24,8 @@ const (
 	stepSwapped       = "swapped"        // the incoming store in db/, every rename synced
 	stepReferenced    = "referenced"     // the backup reference rewritten
 	stepLibraryOwed   = "library-owed"   // the record owing the library copy
-	stepCopied        = "copied"         // the library copied
+	stepLibraryCopied = "library-copied" // the library copied, the pictures not yet
+	stepCopied        = "copied"         // the library and the pictures copied
 	stepReconcileOwed = "reconcile-owed" // the record owing the report, or owing serve
 	stepReported      = "reported"       // the report written
 )
@@ -169,7 +171,7 @@ func Restore(ctx context.Context, cfg RestoreConfig) (err error) {
 	}
 	defer func() { err = errors.Join(err, sess.Close()) }()
 
-	r := restorer{sess: sess, out: cfg.Out, resumed: cfg.Resume, root: cfg.LibraryRoot}
+	r := restorer{sess: sess, out: cfg.Out, resumed: cfg.Resume, root: cfg.LibraryRoot, pictures: pictures.Dir(cfg.StateDir)}
 	if cfg.Resume {
 		return r.resume(ctx)
 	}
@@ -198,6 +200,11 @@ type restorer struct {
 	// root is the configured library root, which the report reads when
 	// the restore owes no library half.
 	root string
+
+	// pictures is the pictures leaf the library step copies the
+	// remote's pictures/ into. It comes from the state directory, so
+	// the record carries no state for it.
+	pictures string
 }
 
 // rclone returns a transport whose rclone inherits the session's
@@ -358,7 +365,9 @@ func (r restorer) advance(ctx context.Context, in store.RestoreIntent) error {
 }
 
 // library copies the remote's library/ into the library root the
-// record names, and advances the record. It re-resolves the
+// record names, then the remote's pictures/ into the pictures leaf,
+// and advances the record. A resume runs both copies again, each
+// skipping what is already in place. It re-resolves the
 // root, refusing one that is gone or now resolves elsewhere, but never
 // re-checks that the root is empty: the record proves the check passed
 // before any copy, and a copy this restore began and was stopped fills
@@ -391,7 +400,7 @@ func (r restorer) library(ctx context.Context, in store.RestoreIntent) error {
 	if in.IntoNonempty || r.resumed {
 		// A resume never ran checkRoot, and a link may have been made
 		// since any run's check, while the fetch, quiesce, and swap ran.
-		if err := refuseSymlinks(root); err != nil {
+		if err := refuseSymlinks(root, "restore the library"); err != nil {
 			return err
 		}
 		displaced = displacedPath(root, r.sess.Stamp())
@@ -407,6 +416,10 @@ func (r restorer) library(ctx context.Context, in store.RestoreIntent) error {
 		if err := removeIfEmpty(displaced); err != nil {
 			return err
 		}
+	}
+	stepHook(stepLibraryCopied)
+	if err := r.copyPictures(ctx, t, remote); err != nil {
+		return err
 	}
 	stepHook(stepCopied)
 	return r.advance(ctx, in)

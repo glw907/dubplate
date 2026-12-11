@@ -56,8 +56,8 @@ VALUES (?, ?, 'env_seed', ?, 'fixture', 1)`, key, value, value)
 
 // TestBackupConfigFrom proves the assembler fills each field of the
 // backup configuration from its own source: the flag and the remote
-// from the loaded wall, the library root from its wall row, and the
-// policy from the store, each of its values a stored non-default one
+// from the loaded wall, the library root from its wall row, the
+// pictures leaf under the state directory, and the policy from the store, each of its values a stored non-default one
 // so a value read from the wrong key shows.
 func TestBackupConfigFrom(t *testing.T) {
 	_, h := newStore(t)
@@ -89,6 +89,9 @@ func TestBackupConfigFrom(t *testing.T) {
 	}
 	if got.LibraryRoot != "/srv/music/library" {
 		t.Errorf("LibraryRoot = %q, want %q", got.LibraryRoot, "/srv/music/library")
+	}
+	if got.PicturesDir != "/var/lib/dubplate/pictures" {
+		t.Errorf("PicturesDir = %q, want %q", got.PicturesDir, "/var/lib/dubplate/pictures")
 	}
 	want := backup.Policy{GuardFraction: 0.9, SnapshotKeep: 3, ArchiveRetention: 168 * time.Hour}
 	if p, err := got.Policy(t.Context()); err != nil || p != want {

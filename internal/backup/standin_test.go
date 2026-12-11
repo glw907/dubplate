@@ -177,6 +177,7 @@ func runChild(dir string) int {
 			Enabled:     true,
 			Remote:      os.Getenv(childRemoteEnv),
 			LibraryRoot: os.Getenv(childRootEnv),
+			PicturesDir: filepath.Join(dir, "pictures"),
 			Policy:      policyReader(defaultPolicy),
 		},
 		Logger: logger,

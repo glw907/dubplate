@@ -33,6 +33,90 @@ type transport struct {
 	// store lock, or a restore's exclusive store lock. A nil inherit
 	// passes none.
 	inherit func() ([]*os.File, error)
+
+	// scrub, when set, hands the child the environment [scrubbedEnv]
+	// returns. See [transport.scrubbed].
+	scrub bool
+}
+
+// scrubbed returns t with a scrubbed environment, for every run over
+// the pictures: an RCLONE_INCLUDE, RCLONE_FILTER, or RCLONE_LOCAL_LINKS
+// in the environment adds to a run's flags rather than yielding to
+// them, so it could widen the name filter, empty a listing, or make
+// links.
+func (t transport) scrubbed() transport {
+	t.scrub = true
+	return t
+}
+
+// runPictures runs rclone over the pictures leaf, scrubbed, with
+// [pictureArgs] appended to args.
+func (t transport) runPictures(ctx context.Context, args ...string) error {
+	return t.scrubbed().run(ctx, nil, append(args, pictureArgs...)...)
+}
+
+// scrubbedEnv returns environ without its RCLONE_* entries, keeping the
+// RCLONE_CONFIG ones, which name the remote, with two exceptions.
+//
+// A key holding a dot goes: rclone reads RCLONE_CONFIG_<NAME>_GLOBAL.<opt>
+// and RCLONE_CONFIG_<NAME>_OVERRIDE.<opt> as options over every run on
+// that remote, --max-delete and link handling among them, and no
+// option's own name holds one.
+//
+// A key under RCLONE_CONFIG_LOCAL_ stays only when it configures a
+// remote named local_<p> whose RCLONE_CONFIG_LOCAL_<p>_TYPE is set
+// beside another of its keys.
+// rclone reads a plain path as the remote "local", so any other such key
+// would set the local backend's own options.
+func scrubbedEnv(environ []string) []string {
+	keys := make(map[string]bool, len(environ))
+	for _, kv := range environ {
+		key, _, _ := strings.Cut(kv, "=")
+		keys[key] = true
+	}
+	var out []string
+	for _, kv := range environ {
+		key, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(key, "RCLONE_") && !keptRcloneKey(key, keys) {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
+}
+
+// keptRcloneKey reports whether scrubbedEnv keeps the RCLONE_* key,
+// given every key the environment holds.
+func keptRcloneKey(key string, keys map[string]bool) bool {
+	if !strings.HasPrefix(key, "RCLONE_CONFIG") || strings.Contains(key, ".") {
+		return false
+	}
+	rest, ok := strings.CutPrefix(key, "RCLONE_CONFIG_LOCAL_")
+	if !ok {
+		return true
+	}
+	for i := range len(rest) {
+		if rest[i] != '_' {
+			continue
+		}
+		prefix := "RCLONE_CONFIG_LOCAL_" + rest[:i] + "_"
+		if keys[prefix+"TYPE"] && (key != prefix+"TYPE" || holdsOther(keys, prefix, key)) {
+			return true
+		}
+	}
+	return false
+}
+
+// holdsOther reports whether keys holds a key under prefix other than
+// key. A TYPE key alone can't vouch for its remote, since
+// RCLONE_CONFIG_LOCAL_TIME_TYPE is also the local backend's time_type.
+func holdsOther(keys map[string]bool, prefix, key string) bool {
+	for k := range keys {
+		if k != key && strings.HasPrefix(k, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // newTransport finds rclone on PATH for a transport whose child holds
@@ -71,6 +155,9 @@ func (t transport) run(ctx context.Context, stdout io.Writer, args ...string) (e
 	cmd.Stdout = stdout
 	cmd.Stderr = &stderr
 	cmd.ExtraFiles = files
+	if t.scrub {
+		cmd.Env = scrubbedEnv(os.Environ())
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	cmd.WaitDelay = waitDelay
