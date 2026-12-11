@@ -11,8 +11,10 @@ import (
 	"image/color"
 	"image/jpeg"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -94,6 +96,9 @@ func newFillFixture(t *testing.T) *fillFixture {
 	t.Helper()
 	s, h, stateDir := openTestPictures(t)
 	f := &fillFixture{s: s, h: h, stateDir: stateDir, staging: t.TempDir(), collection: id.New(), a: id.New(), b: id.New()}
+	// The default plan asks the Cover Art Archive first; a fake one that
+	// holds no cover leaves the files source to decide each test.
+	useFakeHosts(t, http.NotFoundHandler())
 	for i, m := range []id.ID{f.a, f.b} {
 		exec(t, h, `INSERT INTO users (id, address, display_name, username, admin, created_at, updated_at)
 			VALUES (?, ?, 'Member', ?, 0, ?, ?)`, m, m.String()+"@example.invalid", m.String(), i, i)
@@ -376,11 +381,12 @@ func TestFillTriesOneFileAName(t *testing.T) {
 	}
 }
 
-// TestFillSkipsAnAlbumItCannotRead proves an album whose staged cover
-// can't be read gets no row in this round and holds up no album
-// accepted after it. Fixture: the first album's cover.jpg is staged as
-// a directory, so its read fails.
-func TestFillSkipsAnAlbumItCannotRead(t *testing.T) {
+// TestFillPassesOverFilesItCannotRead proves an album whose staged
+// cover can't be read is a failed files source: its walk keeps nothing
+// and leaves a none row, and holds up no album accepted after it.
+// Fixture: the first album's cover.jpg is staged as a directory, so its
+// read fails.
+func TestFillPassesOverFilesItCannotRead(t *testing.T) {
 	f := newFillFixture(t)
 	broken, fine := id.ID{0x01}, id.ID{0x02}
 	f.album(t, broken, f.a, "accepted", "", 10, file{rel: "cover.jpg", role: "extra", data: []byte("placeholder")})
@@ -408,7 +414,122 @@ func TestFillSkipsAnAlbumItCannotRead(t *testing.T) {
 		t.Fatalf("fillOnce() error = %v", err)
 	}
 	rows := f.covers(t)
-	if len(rows) != 1 || !bytes.Equal(rows[0].submission, fine[:]) || rows[0].state != "found" {
-		t.Errorf("covers = %+v, want one found row for the readable album alone", rows)
+	if len(rows) != 2 || !bytes.Equal(rows[0].submission, broken[:]) || rows[0].state != "none" ||
+		!bytes.Equal(rows[1].submission, fine[:]) || rows[1].state != "found" {
+		t.Errorf("covers = %+v, want a none row for the unreadable album and a found row for the other", rows)
+	}
+}
+
+// TestFillKeepsAWalkedCover proves the cover fill walks the admin's
+// sources: a matched album takes the Cover Art Archive's picture, with
+// its source and page, ahead of its own files, and a refused fetch
+// stores no byte. Fixture: a fake archive that holds one release's cover
+// and redirects another release off its hosts.
+func TestFillKeepsAWalkedCover(t *testing.T) {
+	f := newFillFixture(t)
+	const offsite = "11111111-2222-3333-4444-555555555555"
+	cover := solid(t, 1200, 1200, blue)
+	useFakeHosts(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/release/" + caaRelease + "/front-1200":
+			_, _ = w.Write(cover)
+		case "/release/" + offsite + "/front-1200":
+			http.Redirect(w, r, "https://images.example/cover.jpg", http.StatusTemporaryRedirect)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	walked, refused := id.ID{0x01}, id.ID{0x02}
+	f.album(t, walked, f.a, "accepted", caaRelease, 10, file{rel: "cover.jpg", role: "extra", data: solid(t, 800, 800, red)})
+	f.album(t, refused, f.a, "accepted", offsite, 20)
+	if err := f.s.fillOnce(t.Context(), f.staging, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatalf("fillOnce() error = %v", err)
+	}
+	var source, page string
+	var credit, license sql.NullString
+	if err := f.h.QueryRow(t.Context(), `SELECT source, credit, license, source_url FROM covers WHERE submission_id = ?`, walked).
+		Scan(&source, &credit, &license, &page); err != nil {
+		t.Fatal(err)
+	}
+	if source != "cover_art_archive" || credit.Valid || license.Valid ||
+		page != "https://musicbrainz.org/release/76df3287-6cda-33eb-8e9a-044b5e15ffdd/cover-art" {
+		t.Errorf("walked cover = %q, credit %v, license %v, page %q; want the archive's, with its page", source, credit, license, page)
+	}
+	rows := f.covers(t)
+	if len(rows) != 2 || !near(f.storedColor(t, rows[0].hash), blue) {
+		t.Fatalf("covers = %+v, want the archive's blue cover first", rows)
+	}
+	if rows[1].state != "none" || rows[1].hash != nil {
+		t.Errorf("the refused release's row = %+v, want none", rows[1])
+	}
+	var pictures int
+	if err := f.h.QueryRow(t.Context(), `SELECT count(*) FROM pictures`).Scan(&pictures); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := filepath.Glob(filepath.Join(f.stateDir, "pictures", "*", "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pictures != 1 || len(stored) != 1 {
+		t.Errorf("%d picture rows and %d files, want the one walked cover alone", pictures, len(stored))
+	}
+}
+
+// TestFillWalksPhotos proves the photo fill walks each artist row once
+// its links are stored, and an unlisted one at once, keeping the
+// source's credit, license, and page; that an unlisted artist, with no
+// link, keeps none; and that a row still waiting on its links is left
+// pending. Fixture: three rows, a fake Commons in place of the adapter.
+func TestFillWalksPhotos(t *testing.T) {
+	f := newFillFixture(t)
+	var calls []string
+	useAdapters(t, map[string]fakeSource{"wikimedia_commons": {
+		name: "wikimedia_commons", calls: &calls,
+		cands: []candidate{{data: solid(t, 600, 450, green), credit: "Photo: Black Kite, CC BY-SA 3.0", license: "CC BY-SA 3.0",
+			sourceURL: "https://commons.wikimedia.org/wiki/File:Portishead_Wolverhampton_20080413-1.jpg"}},
+	}})
+	sub := id.ID{0x01}
+	f.album(t, sub, f.a, "accepted", "", 10)
+	linked, unlisted, waiting := id.ID{0x0a}, id.ID{0x0b}, id.ID{0x0c}
+	exec(t, f.h, `INSERT INTO artist_photos (id, mb_artist_id, name, submission_id, user_id, links, links_at, state, updated_at)
+		VALUES (?, ?, 'Portishead', ?, ?, ?, 1, 'pending', 1)`, linked, portishead, sub, f.a,
+		`[{"type":"wikidata","url":"https://www.wikidata.org/wiki/Q191352"}]`)
+	exec(t, f.h, `INSERT INTO artist_photos (id, mb_artist_id, name, submission_id, user_id, state, updated_at)
+		VALUES (?, NULL, 'Beth Gibbons', ?, ?, 'pending', 1)`, unlisted, sub, f.a)
+	exec(t, f.h, `INSERT INTO artist_photos (id, mb_artist_id, name, submission_id, user_id, state, updated_at)
+		VALUES (?, '00000000-0000-0000-0000-000000000001', 'Adrian Utley', ?, ?, 'pending', 1)`, waiting, sub, f.a)
+
+	if err := f.s.fillPhotos(t.Context(), f.s.newWalker(slog.New(slog.DiscardHandler))); err != nil {
+		t.Fatalf("fillPhotos() error = %v", err)
+	}
+	type photo struct {
+		state                         string
+		source, credit, license, page sql.NullString
+		hash                          []byte
+	}
+	read := func(row id.ID) photo {
+		t.Helper()
+		var p photo
+		if err := f.h.QueryRow(t.Context(), `SELECT a.state, a.source, a.credit, a.license, a.source_url, p.hash
+			FROM artist_photos a LEFT JOIN pictures p ON p.id = a.picture_id WHERE a.id = ?`, row).
+			Scan(&p.state, &p.source, &p.credit, &p.license, &p.page, &p.hash); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if p := read(linked); p.state != "found" || p.source.String != "wikimedia_commons" ||
+		p.credit.String != "Photo: Black Kite, CC BY-SA 3.0" || p.license.String != "CC BY-SA 3.0" ||
+		p.page.String != "https://commons.wikimedia.org/wiki/File:Portishead_Wolverhampton_20080413-1.jpg" ||
+		!near(f.storedColor(t, p.hash), green) {
+		t.Errorf("linked artist = %+v, want Commons' green photo with its credit, license, and page", p)
+	}
+	if p := read(unlisted); p.state != "none" || p.hash != nil || p.source.Valid {
+		t.Errorf("unlisted artist = %+v, want none", p)
+	}
+	if p := read(waiting); p.state != "pending" {
+		t.Errorf("artist waiting on links = %+v, want pending", p)
+	}
+	if !slices.Equal(calls, []string{"wikimedia_commons"}) {
+		t.Errorf("sources called = %q, want Commons once, for the linked artist", calls)
 	}
 }
