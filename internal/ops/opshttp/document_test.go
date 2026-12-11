@@ -214,6 +214,10 @@ var requestSamples = map[ops.Op]string{
 	ops.OpSetSetting:   `{"key":"DUBPLATE_REAUTH_WINDOW","value":"3h"}`,
 	ops.OpResetSetting: `{"key":"DUBPLATE_REAUTH_WINDOW"}`,
 
+	ops.OpListSourceTokens: `{}`,
+	ops.OpSetSourceToken:   `{"source":"discogs","values":{"token":"AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd"}}`,
+	ops.OpClearSourceToken: `{"source":"discogs"}`,
+
 	ops.OpCreateSubmission: `{"verdict_unit":"album","container":"files","files":[{"path":"a/1.flac","size":10}],"source":"vinyl","source_note":"n","store_url":"https://x.example/a"}`,
 	ops.OpListSubmissions:  `{}`,
 	ops.OpGetSubmission:    `{"submission_id":"` + testHandle + `"}`,
@@ -519,7 +523,7 @@ func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 	d := loadDocument(t, false)
 	parity := map[string][]any{
 		"Empty":                {ops.RemoveMemberResponse{}, ops.DemoteMemberResponse{}},
-		"EmptyRequest":         {ops.ListMembersRequest{}, ops.ListSettingsRequest{}, ops.ListSubmissionsRequest{}},
+		"EmptyRequest":         {ops.ListMembersRequest{}, ops.ListSettingsRequest{}, ops.ListSubmissionsRequest{}, ops.ListSourceTokensRequest{}},
 		"Member":               {ops.Member{}},
 		"ListMembersResponse":  {ops.ListMembersResponse{}},
 		"AddMemberRequest":     {ops.AddMemberRequest{}},
@@ -530,6 +534,11 @@ func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 		"SetSettingRequest":    {ops.SetSettingRequest{}},
 		"ResetSettingRequest":  {ops.ResetSettingRequest{}},
 		"SettingWriteResponse": {ops.SetSettingResponse{}, ops.ResetSettingResponse{}},
+
+		"SourceToken":              {ops.SourceToken{}, ops.SetSourceTokenResponse{}, ops.ClearSourceTokenResponse{}},
+		"ListSourceTokensResponse": {ops.ListSourceTokensResponse{}},
+		"SetSourceTokenRequest":    {ops.SetSourceTokenRequest{}},
+		"SourceTokenRequest":       {ops.ClearSourceTokenRequest{}},
 
 		"Reason":                   {reject.Reason{}},
 		"Rejects":                  {ops.Rejects{}},
@@ -734,6 +743,9 @@ func TestDocument_MalformedRequestsFailTheDocument(t *testing.T) {
 		{ops.OpRemoveMember, `{"user_id":"0123456789ABCDEF0123456789ABCDEF"}`},
 		{ops.OpSetSetting, `{"key":"K"}`},
 		{ops.OpSetSetting, `{"key":7,"value":"x"}`},
+		{ops.OpSetSourceToken, `{"source":"discogs"}`},
+		{ops.OpSetSourceToken, `{"source":"discogs","values":{"token":7}}`},
+		{ops.OpClearSourceToken, `{}`},
 	} {
 		if err := d.checkRequest(t.Context(), tt.op, tt.body); err == nil {
 			t.Errorf("%s accepted the malformed request %s", tt.op, tt.body)

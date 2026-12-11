@@ -38,6 +38,9 @@ func adminCalls() []seamCall {
 		{ops.OpListSettings, ops.ListSettingsRequest{}},
 		{ops.OpSetSetting, ops.SetSettingRequest{Key: "K", Value: "v"}},
 		{ops.OpResetSetting, ops.ResetSettingRequest{Key: "K"}},
+		{ops.OpListSourceTokens, ops.ListSourceTokensRequest{}},
+		{ops.OpSetSourceToken, ops.SetSourceTokenRequest{Source: "discogs", Values: map[string]string{"token": "t"}}},
+		{ops.OpClearSourceToken, ops.ClearSourceTokenRequest{Source: "discogs"}},
 	}
 }
 

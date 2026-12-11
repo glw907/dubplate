@@ -2,6 +2,7 @@ package webapp
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"html"
 	"log/slog"
@@ -45,21 +46,26 @@ type document struct {
 }
 
 // documents returns every document the build emits and the server
-// serves. A document is no-cache by default: the stamp and the tier
-// links are fixed at startup, so a cache may keep it and revalidate.
-// The consumption document is no-store because its URL carried a
-// sign-in token. The members and server settings documents are
-// no-store because they answer only behind the admin gate, as the API
-// they read from does.
+// serves. A document is no-cache by default: the
+// stamp and the tier links are fixed at startup, so a cache may keep it
+// and revalidate. The consumption document is no-store because its URL
+// carried a sign-in token. Every other document is no-store because it
+// answers only behind a gate, as the API it reads from does.
 func documents() []document {
 	login := func(r *Routes) *http.Handler { return &r.Login }
+	upload := func(r *Routes) *http.Handler { return &r.Upload }
 	members := func(r *Routes) *http.Handler { return &r.Members }
 	serverSettings := func(r *Routes) *http.Handler { return &r.ServerSettings }
+	coversAndPhotos := func(r *Routes) *http.Handler { return &r.CoversAndPhotos }
+	setUp := func(r *Routes) *http.Handler { return &r.SetUp }
 	return []document{
 		{name: "login.html", route: "/" + LoginRouteName, cacheControl: "no-cache", noIndex: true, dest: login},
 		{name: "login/link.html", route: "/" + LoginRouteName + "/link", cacheControl: "no-store", noIndex: true, dest: login},
+		{name: "upload.html", route: "/" + UploadRouteName, cacheControl: "no-store", dest: upload},
 		{name: "members.html", route: "/" + MembersRouteName, cacheControl: "no-store", dest: members},
 		{name: "server-settings.html", route: "/" + ServerSettingsRouteName, cacheControl: "no-store", dest: serverSettings},
+		{name: "covers-and-photos.html", route: "/" + CoversAndPhotosRouteName, cacheControl: "no-store", dest: coversAndPhotos},
+		{name: "set-up.html", route: "/" + SetUpRouteName, cacheControl: "no-store", dest: setUp},
 	}
 }
 
@@ -202,16 +208,21 @@ func headAnchor(name string, raw []byte) (int, error) {
 	return anchor, nil
 }
 
-// tierHrefs returns the tier links for the document at docPath inside
-// the build tree: the branding stylesheet always, and the operator
-// stylesheet when one is configured. Each href is relative to the
-// document's own URL, as the build's own links are, so the same
-// document resolves them under any prefix.
-func tierHrefs(docPath string, hasOperatorCSS bool) []string {
-	root := "./"
+// relativeRoot returns the prefix's own directory as a reference
+// relative to the document at docPath inside the build tree, as the
+// build's own links are written, so the same document resolves it under
+// any prefix.
+func relativeRoot(docPath string) string {
 	if depth := strings.Count(docPath, "/"); depth > 0 {
-		root = strings.Repeat("../", depth)
+		return strings.Repeat("../", depth)
 	}
+	return "./"
+}
+
+// tierHrefs returns the tier links under root, the prefix's own
+// directory as a document references it: the branding stylesheet
+// always, and the operator stylesheet when one is configured.
+func tierHrefs(root string, hasOperatorCSS bool) []string {
 	hrefs := []string{root + BrandingRouteName}
 	if hasOperatorCSS {
 		hrefs = append(hrefs, root+OperatorCSSRouteName)
@@ -274,9 +285,17 @@ type documentConfig struct {
 	// logger takes the record [logDocumentRequest] writes for each
 	// answer.
 	logger *slog.Logger
+
+	// status is the status a served variant answers with, 0 for 200.
+	status int
+
+	// anyMethod serves the document to every method rather than
+	// answering 405 to all but GET and HEAD.
+	anyMethod bool
 }
 
 // documentHandler returns an http.Handler serving GET and HEAD only,
+// or every method when cfg.anyMethod is set, with cfg.status,
 // answering the variant named by the [themeCookieName] cookie when its
 // value is an exact key of cfg.variants, and the default variant
 // otherwise. cfg.defaultPalette must be a key of cfg.variants: that
@@ -298,7 +317,7 @@ func documentHandler(cfg documentConfig) http.Handler {
 		panic(fmt.Sprintf("webapp: documentHandler: default palette %q has no variant", cfg.defaultPalette))
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !allowGetHead(w, r) {
+		if !cfg.anyMethod && !allowGetHead(w, r) {
 			logDocumentRequest(cfg.logger, r, http.StatusMethodNotAllowed)
 			return
 		}
@@ -313,18 +332,10 @@ func documentHandler(cfg documentConfig) http.Handler {
 		h.Set("Cache-Control", cfg.cacheControl)
 		h.Set("Content-Security-Policy", cfg.csp)
 		h.Set("Vary", "Cookie")
+		status := cmp.Or(cfg.status, http.StatusOK)
+		w.WriteHeader(status)
 		_, _ = w.Write(cfg.variants[palette])
-		logDocumentRequest(cfg.logger, r, http.StatusOK)
-	})
-}
-
-// documentNotFoundHandler returns the 404 a documents' router answers
-// a path it holds no document for with, logged as [documentHandler]
-// logs its own answers.
-func documentNotFoundHandler(logger *slog.Logger) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.NotFound(w, r)
-		logDocumentRequest(logger, r, http.StatusNotFound)
+		logDocumentRequest(cfg.logger, r, status)
 	})
 }
 

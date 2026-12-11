@@ -684,3 +684,173 @@ func TestVerifyRequest_ServerFailuresAreNotRefusals(t *testing.T) {
 		})
 	}
 }
+
+// memberSignIn is the sign-in page RequireMember sends a refused
+// request to in these tests.
+const memberSignIn = "/dubplate/login"
+
+// TestRequireMember proves the member gate sends a request with no
+// valid session to the sign-in page with 303 and no cookie, admits any
+// verified member to next, and refreshes the session cookie only on a
+// same-origin request. The member rows are old enough that the seam
+// refreshes them, so a gate that set the cookie regardless of origin,
+// or before its check, fails them.
+func TestRequireMember(t *testing.T) {
+	tests := []struct {
+		name        string
+		session     func(t *testing.T) string
+		site        string
+		wantAdmit   bool
+		wantRefresh bool
+	}{
+		{name: "no session", session: func(*testing.T) string { return "" }, site: "same-origin"},
+		{
+			name:    "a removed member's session",
+			session: func(t *testing.T) string { return mintAt(t, currentFixture, "gone@example.com", verifierBirth) },
+			site:    "same-origin",
+		},
+		{
+			name:    "a forged session",
+			session: func(t *testing.T) string { return mintAt(t, foreignFixture, "member@example.com", verifierBirth) },
+			site:    "same-origin",
+		},
+		{
+			name:        "a member, same-origin",
+			session:     func(t *testing.T) string { return mintAt(t, currentFixture, "member@example.com", verifierBirth) },
+			site:        "same-origin",
+			wantAdmit:   true,
+			wantRefresh: true,
+		},
+		{
+			name:      "a member, cross-site",
+			session:   func(t *testing.T) string { return mintAt(t, currentFixture, "member@example.com", verifierBirth) },
+			site:      "cross-site",
+			wantAdmit: true,
+		},
+		{
+			name:      "a member, no fetch metadata",
+			session:   func(t *testing.T) string { return mintAt(t, currentFixture, "member@example.com", verifierBirth) },
+			wantAdmit: true,
+		},
+		{
+			name:        "an admin, same-origin",
+			session:     func(t *testing.T) string { return mintAt(t, currentFixture, "admin@example.com", verifierBirth) },
+			site:        "same-origin",
+			wantAdmit:   true,
+			wantRefresh: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fx := newAdminFixture(t)
+			r := rosterRequest(http.MethodGet, "/dubplate/upload", tt.session(t), "")
+			if tt.site != "" {
+				r.Header.Set("Sec-Fetch-Site", tt.site)
+			}
+			next := &recordingHandler{}
+			w := serveOne(RequireMember(fx.cfg, memberSignIn, next), r)
+			cookies := w.Header().Values("Set-Cookie")
+
+			if !tt.wantAdmit {
+				if w.Code != http.StatusSeeOther {
+					t.Errorf("status = %d, want 303", w.Code)
+				}
+				if got := w.Header().Get("Location"); got != memberSignIn {
+					t.Errorf("Location = %q, want %q", got, memberSignIn)
+				}
+				if got := w.Header().Get("Cache-Control"); got != "no-store" {
+					t.Errorf("Cache-Control = %q, want no-store", got)
+				}
+				if len(cookies) > 0 {
+					t.Errorf("a refused request set a cookie: %q", cookies)
+				}
+				if next.reached {
+					t.Error("the gate admitted a refused request to the wrapped handler")
+				}
+				if len(fx.logs.records(t)) == 0 {
+					t.Error("the refusal logged nothing")
+				}
+				for _, addr := range fixtureAddresses {
+					if strings.Contains(fx.logs.text(), addr) {
+						t.Errorf("a refusal log carries the address %s", addr)
+					}
+				}
+				return
+			}
+
+			if !next.reached || w.Code != http.StatusTeapot {
+				t.Fatalf("status = %d, reached %v, want the admitted handler's 418", w.Code, next.reached)
+			}
+			if !tt.wantRefresh {
+				if len(cookies) > 0 {
+					t.Errorf("a %q request refreshed the session: %q", tt.site, cookies)
+				}
+				return
+			}
+			if len(cookies) != 1 {
+				t.Fatalf("Set-Cookie = %q, want one refreshed session", cookies)
+			}
+			c, err := http.ParseSetCookie(cookies[0])
+			if err != nil {
+				t.Fatalf("ParseSetCookie: %v", err)
+			}
+			sess, err := VerifySession([]byte(currentFixture), nil, c.Value, gateNow, verifierCap)
+			if err != nil {
+				t.Fatalf("VerifySession(refreshed): %v", err)
+			}
+			if want := verifierBirth.Add(40 * 24 * time.Hour); !sess.ExpiresAt.Equal(want) {
+				t.Errorf("refreshed expiry = %v, want %v", sess.ExpiresAt, want)
+			}
+		})
+	}
+}
+
+// TestRequireMember_ServerFailure proves a roster lookup the store
+// fails answers 500, never the sign-in redirect: a member whose roster
+// read failed is not signed out.
+func TestRequireMember_ServerFailure(t *testing.T) {
+	fx := newAdminFixture(t)
+	if err := fx.users.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+	r := rosterRequest(http.MethodGet, "/dubplate/upload", mintAt(t, currentFixture, "member@example.com", verifierBirth), "")
+	next := &recordingHandler{}
+	w := serveOne(RequireMember(fx.cfg, memberSignIn, next), r)
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500", w.Code)
+	}
+	if loc := w.Header().Get("Location"); loc != "" {
+		t.Errorf("Location = %q, want none", loc)
+	}
+	if next.reached || len(w.Header().Values("Set-Cookie")) > 0 {
+		t.Errorf("reached %v, Set-Cookie %q; want neither", next.reached, w.Header().Values("Set-Cookie"))
+	}
+}
+
+// TestRequireAdmin_RefusedHandler proves a configured NotFound handler
+// answers every refusal in place of http.NotFound, with no cookie, so
+// the gate's 404 and an unclaimed path's can be one document.
+func TestRequireAdmin_RefusedHandler(t *testing.T) {
+	for name, session := range map[string]func(*testing.T, adminFixture) string{
+		"no session":  func(*testing.T, adminFixture) string { return "" },
+		"a non-admin": nonAdminRefreshing,
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newAdminFixture(t)
+			cfg := fx.cfg
+			cfg.NotFound = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte("styled"))
+			})
+			r := rosterRequest(http.MethodGet, "/dubplate/members", session(t, fx), "")
+			r.Header.Set("Sec-Fetch-Site", "same-origin")
+			w := serveOne(RequireAdmin(cfg, &recordingHandler{}), r)
+			if w.Code != http.StatusNotFound || w.Body.String() != "styled" {
+				t.Errorf("answer = %d %q, want the configured 404", w.Code, w.Body)
+			}
+			if c := w.Header().Values("Set-Cookie"); len(c) > 0 {
+				t.Errorf("the refusal set a cookie: %q", c)
+			}
+		})
+	}
+}

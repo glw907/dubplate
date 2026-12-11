@@ -592,16 +592,19 @@ func requestLogBuildFS() fstest.MapFS {
 			`<link href="` + css + `" rel="stylesheet"></head></html>`)}
 	}
 	return fstest.MapFS{
-		"login.html":           doc("./_app/0.css"),
-		"login/link.html":      doc("../_app/0.css"),
-		"members.html":         doc("./_app/0.css"),
-		"server-settings.html": doc("./_app/0.css"),
-		"_app/0.css":           &fstest.MapFile{Data: []byte(`[data-theme=dubplate-system]{color-scheme:light;--color-neutral:#111}`)},
-		"_app/version.json":    &fstest.MapFile{Data: []byte(`{"version":"1"}`)},
-		"fonts/face.woff2":     &fstest.MapFile{Data: []byte("woff2 bytes")},
-		"favicon.svg":          &fstest.MapFile{Data: []byte("<svg/>")},
-		"favicon.png":          &fstest.MapFile{Data: []byte("png bytes")},
-		"mark/mark-small.svg":  &fstest.MapFile{Data: []byte("<svg/>")},
+		"login.html":             doc("./_app/0.css"),
+		"login/link.html":        doc("../_app/0.css"),
+		"members.html":           doc("./_app/0.css"),
+		"server-settings.html":   doc("./_app/0.css"),
+		"upload.html":            doc("./_app/0.css"),
+		"covers-and-photos.html": doc("./_app/0.css"),
+		"set-up.html":            doc("./_app/0.css"),
+		"_app/0.css":             &fstest.MapFile{Data: []byte(`[data-theme=dubplate-system]{color-scheme:light;--color-neutral:#111}`)},
+		"_app/version.json":      &fstest.MapFile{Data: []byte(`{"version":"1"}`)},
+		"fonts/face.woff2":       &fstest.MapFile{Data: []byte("woff2 bytes")},
+		"favicon.svg":            &fstest.MapFile{Data: []byte("<svg/>")},
+		"favicon.png":            &fstest.MapFile{Data: []byte("png bytes")},
+		"mark/mark-small.svg":    &fstest.MapFile{Data: []byte("<svg/>")},
 	}
 }
 

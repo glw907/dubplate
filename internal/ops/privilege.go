@@ -41,6 +41,10 @@ var privileges = map[Op]Privilege{
 	OpSetSetting:   PrivilegeAdmin,
 	OpResetSetting: PrivilegeAdmin,
 
+	OpListSourceTokens: PrivilegeAdmin,
+	OpSetSourceToken:   PrivilegeAdmin,
+	OpClearSourceToken: PrivilegeAdmin,
+
 	OpCreateSubmission: PrivilegeMember,
 	OpListSubmissions:  PrivilegeMember,
 	OpGetSubmission:    PrivilegeMember,

@@ -1138,9 +1138,9 @@ func TestNewServeShell_HeaderStepOnEveryResponse(t *testing.T) {
 		{name: "normalization 400", method: http.MethodGet, target: "/dubplate/login/../login", status: http.StatusBadRequest},
 		{name: "origin 403", method: http.MethodPost, target: "/dubplate/request-link", status: http.StatusForbidden},
 		{name: "echo method 405", method: http.MethodTrace, target: "/dubplate/login", status: http.StatusMethodNotAllowed},
-		{name: "unclaimed subtree 404", method: http.MethodGet, target: "/dubplate/no-such-subtree", status: http.StatusNotFound},
-		{name: "gate 404", method: http.MethodGet, target: "/dubplate/members", status: http.StatusNotFound},
-		{name: "outside the prefix 404", method: http.MethodGet, target: "/elsewhere", status: http.StatusNotFound},
+		{name: "unclaimed subtree 404", method: http.MethodGet, target: "/dubplate/no-such-subtree", status: http.StatusNotFound, cache: "no-cache", document: true},
+		{name: "gate 404", method: http.MethodGet, target: "/dubplate/members", status: http.StatusNotFound, cache: "no-cache", document: true},
+		{name: "outside the prefix 404", method: http.MethodGet, target: "/elsewhere", status: http.StatusNotFound, cache: "no-cache", document: true},
 	}
 	configs := []struct {
 		publicURL string
@@ -1207,10 +1207,13 @@ func TestNewServeShell_HeaderStepOnEveryResponse(t *testing.T) {
 // servedDocuments maps each document the build must emit to the path
 // under the default prefix that serves it.
 var servedDocuments = map[string]string{
-	"login.html":           "/dubplate/login",
-	"login/link.html":      "/dubplate/login/link",
-	"members.html":         "/dubplate/members",
-	"server-settings.html": "/dubplate/server-settings",
+	"login.html":             "/dubplate/login",
+	"login/link.html":        "/dubplate/login/link",
+	"members.html":           "/dubplate/members",
+	"server-settings.html":   "/dubplate/server-settings",
+	"upload.html":            "/dubplate/upload",
+	"covers-and-photos.html": "/dubplate/covers-and-photos",
+	"set-up.html":            "/dubplate/set-up",
 }
 
 // checkDocumentSet reports a failure unless buildFS's documents are
@@ -1254,6 +1257,9 @@ func webFSHandler(environ []string, stateDir string, buildFS fs.FS) (http.Handle
 	registerWebRoutes(shell, routes)
 	shell.Register(webapp.MembersRouteName, routes.Members)
 	shell.Register(webapp.ServerSettingsRouteName, routes.ServerSettings)
+	shell.Register(webapp.UploadRouteName, routes.Upload)
+	shell.Register(webapp.CoversAndPhotosRouteName, routes.CoversAndPhotos)
+	shell.Register(webapp.SetUpRouteName, routes.SetUp)
 	return shell.Handler(), nil
 }
 
@@ -1450,10 +1456,13 @@ func checkServedTiersAndCache(t *testing.T, buildFS fs.FS) []string {
 	}
 
 	wantCache := map[string]string{
-		"login.html":           "no-cache",
-		"login/link.html":      "no-store",
-		"members.html":         "no-store",
-		"server-settings.html": "no-store",
+		"login.html":             "no-cache",
+		"login/link.html":        "no-store",
+		"members.html":           "no-store",
+		"server-settings.html":   "no-store",
+		"upload.html":            "no-store",
+		"covers-and-photos.html": "no-store",
+		"set-up.html":            "no-store",
 	}
 	var failures []string
 	var bundleStylesheet string
