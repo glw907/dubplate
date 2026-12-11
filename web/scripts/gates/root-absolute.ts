@@ -27,12 +27,11 @@ const SCANNED_EXTENSIONS = ['.svelte', '.ts', '.js', '.html'];
  * Each opening quote may follow a Svelte expression brace, so
  * `href={'/x'}` and ``href={`/x`}`` count as well as `href="/x"`. Each
  * match runs on to the URL's end, so a failure names the URL. A
- * `srcset` lists candidates separated by commas, so its second pattern
- * catches a root-absolute URL in any later candidate.
+ * `srcset` is read by {@link srcsetViolations} instead, candidate by
+ * candidate.
  */
 const SOURCE_PATTERNS: RegExp[] = [
-  /\b(?:href|src|srcset|action|formaction)\s*=\s*\{?\s*["'`]\/[^"'`\s]*/g,
-  /\bsrcset\s*=\s*\{?\s*["'`][^"'`]*,\s*\/[^"'`\s]*/g,
+  /\b(?:href|src|action|formaction)\s*=\s*\{?\s*["'`]\/[^"'`\s]*/g,
   /\b(?:fetch|goto|sendBeacon|window\.open|location\.assign|location\.replace)\s*\(\s*["'`]\/[^"'`\s]*/g,
   /\bnew\s+(?:URL|Request)\s*\(\s*["'`]\/[^"'`\s]*/g,
   /\blocation(?:\.href)?\s*=\s*["'`]\/[^"'`\s]*/g
@@ -58,8 +57,90 @@ function scan(path: string, contents: string, patterns: RegExp[]): Violation[] {
   return violations;
 }
 
+const SRCSET_VALUE = /\bsrcset\s*=\s*\{?\s*["'`]([^"'`]*)/g;
+
+/**
+ * The URL of each candidate in a `srcset` value, split as the HTML
+ * standard's srcset parser does: a URL runs to the next whitespace, so
+ * the comma inside a `data:` URL (`data:image/jpeg;base64,/9j/...`) is
+ * part of that URL and never starts a candidate. A URL that ends in
+ * commas ends its candidate; otherwise its descriptors run to the next
+ * comma outside parentheses.
+ */
+function srcsetURLs(value: string): string[] {
+  const urls: string[] = [];
+  let i = 0;
+  while (i < value.length) {
+    while (i < value.length && (/\s/.test(value[i]) || value[i] === ',')) i++;
+    if (i >= value.length) break;
+    let end = i;
+    while (end < value.length && !/\s/.test(value[end])) end++;
+    let url = value.slice(i, end);
+    i = end;
+    if (url.endsWith(',')) {
+      url = url.replace(/,+$/, '');
+    } else {
+      let depth = 0;
+      while (i < value.length && (depth > 0 || value[i] !== ',')) {
+        if (value[i] === '(') depth++;
+        if (value[i] === ')') depth = Math.max(0, depth - 1);
+        i++;
+      }
+    }
+    if (url !== '') urls.push(url);
+  }
+  return urls;
+}
+
+/**
+ * A root-absolute URL in any `srcset` candidate. A value that
+ * interpolates (`${...}`) cannot be split until it renders, since the
+ * expression may end in a descriptor, so it also fails on any comma
+ * followed by `/`.
+ */
+function srcsetViolations(path: string, contents: string): Violation[] {
+  const violations: Violation[] = [];
+  contents.split('\n').forEach((line, i) => {
+    for (const m of line.matchAll(SRCSET_VALUE)) {
+      for (const url of srcsetURLs(m[1])) {
+        if (url.startsWith('/')) violations.push({ path, line: i + 1, match: `srcset candidate ${url}` });
+      }
+      if (m[1].includes('${') && /,\s*\//.test(m[1])) {
+        violations.push({ path, line: i + 1, match: `interpolated srcset ${m[1]}` });
+      }
+    }
+  });
+  return violations;
+}
+
+/**
+ * The parser's own cases, each with its expected candidate URLs as a
+ * literal, checked before every scan: web/ has no unit-test runner, so
+ * the gate proves its parser on each run instead.
+ */
+const SRCSET_CASES: { value: string; want: string[] }[] = [
+  { value: 'a.png 1x, /b.png 2x', want: ['a.png', '/b.png'] },
+  { value: ',/a.jpg 1x', want: ['/a.jpg'] },
+  { value: ' , /a.jpg 1x', want: ['/a.jpg'] },
+  { value: ' /a.jpg 1x', want: ['/a.jpg'] },
+  { value: 'data:image/jpeg;base64,/9j/AAA 1x', want: ['data:image/jpeg;base64,/9j/AAA'] },
+  { value: 'data:image/png;base64,/9j/x, /bad.png 2x', want: ['data:image/png;base64,/9j/x', '/bad.png'] },
+  { value: 'a.png,/b.png', want: ['a.png,/b.png'] },
+  { value: 'a.png (max-width: 1, 2) 1x, /b.png', want: ['a.png', '/b.png'] }
+];
+
+function checkSrcsetParser(): void {
+  for (const c of SRCSET_CASES) {
+    const got = srcsetURLs(c.value);
+    if (JSON.stringify(got) !== JSON.stringify(c.want)) {
+      fail(`root-absolute: srcset ${JSON.stringify(c.value)} split as ${JSON.stringify(got)}, want ${JSON.stringify(c.want)}`);
+    }
+  }
+}
+
 function scanSource(path: string, contents: string): Violation[] {
-  return scan(path, stripComments(path, contents), SOURCE_PATTERNS);
+  const stripped = stripComments(path, contents);
+  return [...scan(path, stripped, SOURCE_PATTERNS), ...srcsetViolations(path, stripped)];
 }
 
 function scanBuiltCSS(path: string, contents: string): Violation[] {
@@ -67,6 +148,7 @@ function scanBuiltCSS(path: string, contents: string): Violation[] {
 }
 
 function main(): void {
+  checkSrcsetParser();
   const sources = walk(SRC_ROOT).filter((rel) => SCANNED_EXTENSIONS.some((ext) => rel.endsWith(ext)));
   if (sources.length === 0) {
     fail(`root-absolute: ${SRC_ROOT} holds no markup or script; an empty iteration is not a pass.`);

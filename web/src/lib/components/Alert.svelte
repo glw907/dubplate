@@ -1,7 +1,9 @@
 <!--
 @component
 A DaisyUI alert in a feedback line's tone: the one place a `Tone` from
-`#lib/feedback.ts` becomes an alert class. A status takes no modifier.
+`#lib/feedback.ts` becomes an alert class. Every tone is a tinted panel
+(`alert-soft`) bordered in the tone's ink, since solid red is reserved
+for the primary action; a status takes no color modifier.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -16,6 +18,6 @@ A DaisyUI alert in a feedback line's tone: the one place a `Tone` from
   let { tone, id, children }: Props = $props();
 </script>
 
-<div {id} class={['alert', tone === 'warning' && 'alert-warning', tone === 'error' && 'alert-error']}>
+<div {id} class={['alert alert-soft', tone === 'warning' && 'alert-warning', tone === 'error' && 'alert-error']}>
   {@render children()}
 </div>
