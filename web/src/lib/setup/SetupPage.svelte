@@ -21,7 +21,7 @@ doesn't list, or a non-admin's refusal, is the not-found state, since
 the client router can render the page with no request to the server.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import Alert from '#lib/components/Alert.svelte';
@@ -91,8 +91,14 @@ the client router can render the page with no request to the server.
 
   // An admin who signed in again in another tab comes back to this one,
   // so the sign-in check reads again when the tab shows.
-  function onVisibilityChange(): void {
-    if (document.visibilityState === 'visible') void setup.recheck();
+  // A recheck that clears a sign-in alert unmounts its link, which may
+  // hold focus; focus then goes to the first field rather than `body`.
+  async function onVisibilityChange(): Promise<void> {
+    if (document.visibilityState !== 'visible') return;
+    const held = document.activeElement?.closest('[data-sign-in-alert]') !== null && document.activeElement !== null;
+    await setup.recheck();
+    await tick();
+    if (held && !document.activeElement?.closest('main')) document.getElementById(fieldId(details.fields[0]))?.focus();
   }
 
   // Once the first read has settled, a change of status moves focus to
@@ -121,7 +127,7 @@ the client router can render the page with no request to the server.
   // no token holds, so each value is trimmed before its check.
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    if (setup.busy) return;
+    if (locked) return;
     const trimmed: Record<string, string> = {};
     const found: Partial<Record<FieldName, ShapeProblem>> = {};
     for (const field of details.fields) {
@@ -141,12 +147,19 @@ the client router can render the page with no request to the server.
   // A write's yes leaves for "Covers and photos". A no leaves its outcome
   // above the fields, which an alert role or the live region announces,
   // so focus stays on the control that was pressed.
+  // Once a write succeeds the page is leaving, and a press during the
+  // navigation must not send the write again.
+  let leaving = $state(false);
+  const locked = $derived(setup.busy || leaving);
+
   async function finish(done: boolean, href: string): Promise<void> {
-    if (done) await goto(href);
+    if (!done) return;
+    leaving = true;
+    await goto(href);
   }
 
   async function remove(): Promise<void> {
-    if (setup.busy) return;
+    if (locked) return;
     await finish(await setup.remove(), coversHref);
   }
 </script>
@@ -154,6 +167,7 @@ the client router can render the page with no request to the server.
 {#snippet titledAlert(tone: 'warning' | 'error', role: 'alert' | undefined, head: string, body: string, signIn: boolean)}
   <div
     {role}
+    data-sign-in-alert={signIn || undefined}
     class={[
       'alert alert-soft grid-flow-row grid-cols-1 justify-items-start gap-2 text-start',
       tone === 'warning' ? 'alert-warning' : 'alert-error'
@@ -167,7 +181,7 @@ the client router can render the page with no request to the server.
   </div>
 {/snippet}
 
-<svelte:document onvisibilitychange={onVisibilityChange} />
+<svelte:document onvisibilitychange={() => void onVisibilityChange()} />
 
 <SiteHeader />
 
@@ -278,12 +292,12 @@ the client router can render the page with no request to the server.
           </div>
         {/each}
         <div class="flex flex-wrap gap-2">
-          <button type="submit" class="btn btn-primary" aria-disabled={setup.busy || undefined}
+          <button type="submit" class="btn btn-primary" aria-disabled={locked || undefined}
             >{#if setup.busy}<span class="loading loading-spinner loading-sm" aria-hidden="true"></span>{/if}{SAVE_AND_CHECK}</button
           >
           <a class="btn btn-ghost" href={coversHref}>{SETUP_CANCEL}</a>
           {#if setup.saved}
-            <button type="button" class="btn" aria-disabled={setup.busy || undefined} onclick={() => void remove()}
+            <button type="button" class="btn" aria-disabled={locked || undefined} onclick={() => void remove()}
               >{REMOVE_TOKEN}</button
             >
           {/if}

@@ -83,8 +83,11 @@ export function createSetup(service: Service): Setup {
   }
 
   async function recheck(): Promise<void> {
-    if (status !== 'ok' || fresh) return;
+    // A write in flight answers for the sign-in itself, and a recheck
+    // that lands after it must not undo what it set.
+    if (status !== 'ok' || fresh || busy) return;
     const result = await listSourceTokens();
+    if (busy) return;
     if (result.kind !== 'ok') {
       if (isSignedOut(result) || (result.kind === 'refused' && result.code === 'forbidden')) fail(result);
       return;

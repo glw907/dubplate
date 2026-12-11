@@ -413,17 +413,21 @@ export async function setupRows(kit: Kit): Promise<void> {
       .waitFor({ timeout: WRITE_TIMEOUT_MS })
       .then(() => true)
       .catch(() => false);
-    // The first read answered fresh, so the recheck reads the same fixture's fresh sign-in.
+    // The admin left from the alert's own link, so it holds focus.
+    await page.locator('[data-sign-in-alert] a').focus({ timeout: WRITE_TIMEOUT_MS });
+    // The first read answered fresh, so the recheck reads the same fixture's
+    // fresh sign-in. Headless Chromium reports the page visible.
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     const gone = await page
       .getByText(FRESH_HEAD, { exact: true })
       .waitFor({ state: 'detached', timeout: WRITE_TIMEOUT_MS })
       .then(() => true)
       .catch(() => false);
+    const focused = await page.evaluate(() => document.activeElement?.id ?? '');
     return {
       fixture: ready && before,
-      property: gone && unexpected().length === 0,
-      detail: `sign-in alert shown ${before}, gone after the recheck ${gone}; other console errors ${JSON.stringify(unexpected())}`
+      property: gone && focused === 'spotify-client-id' && unexpected().length === 0,
+      detail: `sign-in alert shown ${before}, gone after the recheck ${gone}; focused #${focused}; other console errors ${JSON.stringify(unexpected())}`
     };
   });
 
