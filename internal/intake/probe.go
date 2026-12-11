@@ -37,20 +37,46 @@ type Probe struct {
 }
 
 // matchCandidate is the proposal's top candidate as match_candidate
-// stores it. It holds no release metadata: the import fetches the
-// release again by mb_release_id.
+// stores it. Of the release it keeps only the names a reader shows and,
+// for an accepted album, the credits a picture source keys on: the
+// import fetches the release again by mb_release_id.
 type matchCandidate struct {
 	ReleaseID string             `json:"release_id"`
+	Artist    string             `json:"artist"`
+	Album     string             `json:"album"`
 	Distance  float64            `json:"distance"`
 	Penalties map[string]float64 `json:"penalties"`
 	// Pairs pairs each kept audio file, by its index in rel_path order,
 	// with the release track it matched, by that track's position.
-	Pairs []matchPair `json:"pairs"`
+	Pairs   []matchPair    `json:"pairs"`
+	Credits *storedCredits `json:"credits,omitempty"`
 }
 
 type matchPair struct {
 	Item  int `json:"item"`
 	Track int `json:"track"`
+}
+
+// storedCredits are a release's [musicbrainz.Credits] as match_candidate
+// stores them.
+type storedCredits struct {
+	Barcode    string         `json:"barcode"`
+	Artists    []storedArtist `json:"artists"`
+	DiscogsIDs []string       `json:"discogs_ids"`
+}
+
+type storedArtist struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func storedCreditsOf(c musicbrainz.Credits) *storedCredits {
+	sc := &storedCredits{Barcode: c.Barcode, Artists: make([]storedArtist, len(c.Artists)),
+		DiscogsIDs: append([]string{}, c.DiscogsIDs...)}
+	for i, a := range c.Artists {
+		sc.Artists[i] = storedArtist{ID: a.ID, Name: releaseName(a.Name)}
+	}
+	return sc
 }
 
 // probeOutcome is what one probe commits from matching.
@@ -61,6 +87,9 @@ type probeOutcome struct {
 	releaseID string
 	candidate *matchCandidate
 	at        time.Time
+	// tagArtist and tagAlbum are the names the files' tags agree on most,
+	// which a pushed-back album takes where it has no entered name.
+	tagArtist, tagAlbum string
 }
 
 // probe matches matching submission sub against MusicBrainz and commits
@@ -150,20 +179,25 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 		return unavailable, nil
 	}
 
-	out := probeOutcome{to: statePushedBack, at: evalDate}
+	likelies, _ := matcher.MostCommonTags(items)
+	out := probeOutcome{to: statePushedBack, at: evalDate, tagArtist: tagName(likelies.Artist), tagAlbum: tagName(likelies.Album)}
 	if len(proposal.Candidates) > 0 {
 		out.candidate = candidateOf(proposal.Candidates[0])
 	}
 	if proposal.Action == matcher.ActionApply {
-		out.to, out.releaseID = stateAccepted, out.candidate.ReleaseID
+		// An accepted album is named by its release, so it takes no tags.
+		out.to, out.releaseID, out.tagArtist, out.tagAlbum = stateAccepted, out.candidate.ReleaseID, "", ""
+		if c, ok := proposal.Credits[out.releaseID]; ok {
+			out.candidate.Credits = storedCreditsOf(c)
+		}
 	}
 	return out, nil
 }
 
 // candidateOf is c as match_candidate stores it.
 func candidateOf(c matcher.Candidate) *matchCandidate {
-	mc := &matchCandidate{ReleaseID: c.Info.AlbumID, Distance: c.Dist.Distance(), Penalties: c.Dist.PerKey(),
-		Pairs: make([]matchPair, len(c.Assignment.Pairs))}
+	mc := &matchCandidate{ReleaseID: c.Info.AlbumID, Artist: releaseName(c.Info.Artist), Album: releaseName(c.Info.Album),
+		Distance: c.Dist.Distance(), Penalties: c.Dist.PerKey(), Pairs: make([]matchPair, len(c.Assignment.Pairs))}
 	for i, p := range c.Assignment.Pairs {
 		mc.Pairs[i] = matchPair{Item: p.Item, Track: c.Info.Tracks[p.Track].Index}
 	}
@@ -256,8 +290,9 @@ func deref[T any](p *T) T {
 }
 
 // commitProbe writes out for matching submission sub in one Update: the
-// match columns an outcome stores, then the move. A submission that left
-// matching meanwhile fails the move, and none of it lands.
+// match columns an outcome stores, the tags' names for a pushed-back
+// album where it has no entered name, then the move. A submission that
+// left matching meanwhile fails the move, and none of it lands.
 func (s *submissions) commitProbe(ctx context.Context, sub id.ID, out probeOutcome) error {
 	var candidate any
 	if out.candidate != nil {
@@ -270,8 +305,10 @@ func (s *submissions) commitProbe(ctx context.Context, sub id.ID, out probeOutco
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 		if out.to != stateMatchUnavailable {
 			if _, err := tx.Exec(ctx, `UPDATE submissions SET mb_release_id = ?, match_candidate = ?,
-				match_evaluated_at = ? WHERE id = ? AND state = ?`,
-				nullable(out.releaseID), candidate, out.at.UnixMicro(), sub, stateMatching); err != nil {
+				match_evaluated_at = ?, entered_artist = coalesce(nullif(entered_artist, ''), ?),
+				entered_album = coalesce(nullif(entered_album, ''), ?) WHERE id = ? AND state = ?`,
+				nullable(out.releaseID), candidate, out.at.UnixMicro(), nullable(out.tagArtist), nullable(out.tagAlbum),
+				sub, stateMatching); err != nil {
 				return fmt.Errorf("write match: %w", err)
 			}
 		}
