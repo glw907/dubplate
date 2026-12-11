@@ -5,7 +5,8 @@ turns each on or off, one list for album covers and one for artist
 photos, then reads each source's terms beside its account state. A move
 or a switch saves at once. The page holds no token field: a source that
 takes one links to its setup page, and its switches stay disabled until
-the server reports a token saved. Arriving with `?connected=<source>`
+the server reports a token saved; one left on after its token was
+cleared can still be turned off. Arriving with `?connected=<source>`
 from a setup page shows that source's success line, and the source
 stays off until the admin turns it on.
 
@@ -41,6 +42,7 @@ the members page.
     TERMS_INTRO,
     USE_SOURCE
   } from '#lib/copy/covers.js';
+  import { announce } from '#lib/announcer.svelte.js';
   import { createSources, type Kind, type Source } from './sources.svelte.js';
 
   const NOTICE_ID = 'covers-outcome';
@@ -48,12 +50,26 @@ the members page.
 
   const sources = createSources();
 
+  // The line leaves at the first write, which is the admin acting on it.
+  let wrote = $state(false);
+
+  // A hand-typed address can't claim a source the server reports without a token.
   const arrived = $derived(page.url.searchParams.get('connected'));
   const connectedLine = $derived(
-    arrived !== null && Object.hasOwn(CONNECTED_LINES, arrived) && sources.lists(arrived)
+    !wrote && arrived !== null && Object.hasOwn(CONNECTED_LINES, arrived) && sources.lists(arrived) && sources.connected(arrived)
       ? CONNECTED_LINES[arrived as keyof typeof CONNECTED_LINES]
       : null
   );
+
+  // The success line renders with its text already in place once the
+  // read settles, which a screen reader may not speak, so it goes
+  // through the layout's live region as well.
+  let spoken = false;
+  $effect(() => {
+    if (connectedLine === null || spoken) return;
+    spoken = true;
+    announce(connectedLine, 'polite');
+  });
 
   function buttonId(kind: Kind, source: Source, step: -1 | 1): string {
     return `${kind}-${source}-${step < 0 ? 'up' : 'down'}`;
@@ -67,20 +83,26 @@ the members page.
   // shows what the server holds, so a refused write, or a press made
   // while another write was in flight, flips back.
   async function use(kind: Kind, source: Source, box: HTMLInputElement): Promise<void> {
-    await sources.use(kind, source, box.checked);
+    if (await sources.use(kind, source, box.checked)) wrote = true;
     box.checked = sources.rows(kind).find((row) => row.source === source)?.on ?? false;
   }
 
-  // The row moves under the pressed button, which keeps focus unless the
-  // move reached the end of the list and disabled it; focus then goes to
-  // the row's other button, never to `body`.
+  // A keyed swap moves one row's element, and moving an element blurs
+  // whatever it holds, so the pressed button takes focus back after
+  // every move. When the move reached the list's end and disabled it,
+  // focus goes to the row's other button, never to `body`. The new
+  // position is announced, since the button's name doesn't change.
   async function move(kind: Kind, source: Source, step: -1 | 1): Promise<void> {
-    await sources.move(kind, source, step);
+    const saved = await sources.move(kind, source, step);
     await tick();
     const pressed = document.getElementById(buttonId(kind, source, step));
-    if (pressed instanceof HTMLButtonElement && pressed.disabled) {
-      document.getElementById(buttonId(kind, source, step < 0 ? 1 : -1))?.focus();
-    }
+    const target =
+      pressed instanceof HTMLButtonElement && !pressed.disabled ? pressed : document.getElementById(buttonId(kind, source, step < 0 ? 1 : -1));
+    target?.focus();
+    if (!saved) return;
+    wrote = true;
+    const position = sources.rows(kind).findIndex((row) => row.source === source) + 1;
+    announce(`${SOURCE_NAMES[source]}: ${position}`, 'polite');
   }
 </script>
 
@@ -113,11 +135,11 @@ the members page.
         {#each rows as row, i (row.source)}
           {@const name = SOURCE_NAMES[row.source]}
           <li class="list-row items-center gap-x-2 py-1 pr-1">
-            <span class="w-[2ch] text-end font-mono text-[13px] tabular-nums">{i + 1}</span>
+            <span class="w-[2ch] text-end font-mono text-[13px] tabular-nums" aria-hidden="true">{i + 1}</span>
             <div class="min-w-0 leading-snug">
               <span class="font-semibold">{name}</span>
               {#if row.connected === false}
-                <span class="block text-sm opacity-80">{NOT_SET_UP}</span>
+                <span id="{kind}-{row.source}-state" class="block text-sm opacity-80">{NOT_SET_UP}</span>
               {/if}
             </div>
             <button
@@ -125,6 +147,8 @@ the members page.
               id={buttonId(kind, row.source, -1)}
               class="btn btn-ghost btn-square"
               aria-label="{MOVE_UP}: {name}"
+              aria-describedby="{kind}-heading"
+              aria-disabled={sources.busy || undefined}
               disabled={i === 0}
               onclick={() => void move(kind, row.source, -1)}>{@render chevron('up')}</button
             >
@@ -133,6 +157,8 @@ the members page.
               id={buttonId(kind, row.source, 1)}
               class="btn btn-ghost btn-square"
               aria-label="{MOVE_DOWN}: {name}"
+              aria-describedby="{kind}-heading"
+              aria-disabled={sources.busy || undefined}
               disabled={i === rows.length - 1}
               onclick={() => void move(kind, row.source, 1)}>{@render chevron('down')}</button
             >
@@ -141,8 +167,10 @@ the members page.
                 type="checkbox"
                 class="toggle toggle-primary"
                 aria-label="{USE_SOURCE} {name}"
+                aria-describedby={row.connected === false ? `${kind}-heading ${kind}-${row.source}-state` : `${kind}-heading`}
+                aria-disabled={sources.busy || undefined}
                 checked={row.on}
-                disabled={row.connected === false}
+                disabled={row.connected === false && !row.on}
                 onchange={(event) => void use(kind, row.source, event.currentTarget)}
               />
             </label>

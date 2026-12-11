@@ -48,7 +48,11 @@ const CATALOG: Record<Kind, readonly Source[]> = {
 };
 
 // A source that takes a token is listed only when `list_source_tokens`
-// names it, so Spotify appears once the server knows it.
+// names it, so Spotify appears once the server knows it. That holds only
+// while the token set and the picture settings' closed set
+// (`internal/pictures/config.go`) gain a source together: a source the
+// token list names and the settings refuse would make every write here
+// refused.
 const TOKEN_SOURCES: readonly Source[] = ['discogs', 'spotify'];
 
 // Each source's terms page, from `docs/research/2026-12-09-picture-sources.md`,
@@ -83,10 +87,16 @@ export interface Sources {
   /** Whether the page lists `source`, so a line may name it. */
   lists(source: string): source is Source;
   load(): Promise<void>;
-  /** Swaps `source` with its neighbour above (`-1`) or below (`1`) in `kind`'s order. */
-  move(kind: Kind, source: Source, step: -1 | 1): Promise<void>;
-  /** Turns `source` on or off for `kind`. */
-  use(kind: Kind, source: Source, on: boolean): Promise<void>;
+  /**
+   * Swaps `source` with its neighbour above (`-1`) or below (`1`) in
+   * `kind`'s order, and answers whether the server saved it. A press while
+   * another write is in flight saves nothing.
+   */
+  move(kind: Kind, source: Source, step: -1 | 1): Promise<boolean>;
+  /** Turns `source` on or off for `kind`, and answers whether the server saved it. */
+  use(kind: Kind, source: Source, on: boolean): Promise<boolean>;
+  /** Whether `source` has a token saved, for a source that takes one. */
+  connected(source: Source): boolean | null;
 }
 
 /** Builds the page's controller; nothing is read until {@link Sources.load}. */
@@ -148,8 +158,8 @@ export function createSources(): Sources {
 
   // A refusal leaves the lists as they were and says why; a signed-out
   // answer hands the page to the shell's sign-in state.
-  async function write(key: string, value: string): Promise<void> {
-    if (busy) return;
+  async function write(key: string, value: string): Promise<boolean> {
+    if (busy) return false;
     busy = true;
     notice = null;
     clearAnnouncements();
@@ -157,15 +167,19 @@ export function createSources(): Sources {
       const result = await setSetting(key, value);
       if (result.kind === 'ok') {
         values = { ...values, [key]: value };
-        return;
+        return true;
       }
       if (isSignedOut(result)) {
         status = 'signedOut';
-        return;
+        return false;
       }
       const feedback = failureFeedback(result);
-      notice = { ...feedback, reauthenticate: needsReauthentication(result) ? { retry: () => write(key, value) } : null };
+      const retry = async (): Promise<void> => {
+        await write(key, value);
+      };
+      notice = { ...feedback, reauthenticate: needsReauthentication(result) ? { retry } : null };
       announceFeedback(feedback);
+      return false;
     } finally {
       busy = false;
     }
@@ -179,19 +193,19 @@ export function createSources(): Sources {
     return [...written, ...kept].join(',');
   }
 
-  async function move(kind: Kind, source: Source, step: -1 | 1): Promise<void> {
+  async function move(kind: Kind, source: Source, step: -1 | 1): Promise<boolean> {
     const order = listed(kind);
     const from = order.indexOf(source);
     const to = from + step;
-    if (from < 0 || to < 0 || to >= order.length) return;
+    if (from < 0 || to < 0 || to >= order.length) return false;
     [order[from], order[to]] = [order[to], order[from]];
-    await write(KEYS[kind].order, joined(kind, KEYS[kind].order, order));
+    return write(KEYS[kind].order, joined(kind, KEYS[kind].order, order));
   }
 
-  async function use(kind: Kind, source: Source, on: boolean): Promise<void> {
+  async function use(kind: Kind, source: Source, on: boolean): Promise<boolean> {
     const current = names(values[KEYS[kind].on]);
     const next = listed(kind).filter((name) => (name === source ? on : current.includes(name)));
-    await write(KEYS[kind].on, joined(kind, KEYS[kind].on, next));
+    return write(KEYS[kind].on, joined(kind, KEYS[kind].on, next));
   }
 
   return {
@@ -215,6 +229,7 @@ export function createSources(): Sources {
     },
     rows,
     lists,
+    connected,
     load,
     move,
     use

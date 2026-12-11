@@ -9,6 +9,7 @@ var renderedCoversRows = []renderedRow{
 	{id: "covers/boots", consumptions: 1},
 	{id: "covers/non-admin", consumptions: 1},
 	{id: "covers/reorder", consumptions: 1},
+	{id: "covers/move-focus", consumptions: 1},
 	{id: "covers/toggle", consumptions: 1},
 	{id: "covers/token-state", consumptions: 1},
 	{id: "covers/connected-alert", consumptions: 1},

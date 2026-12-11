@@ -118,6 +118,30 @@ async function resetSetting(page: Page, key: string): Promise<number> {
   }, key);
 }
 
+/**
+ * Runs `body`, then puts `key` back to its default even when `body`
+ * throws, so a row that fails after its write still leaves the shared
+ * server's settings as the later rows and captures expect them.
+ */
+async function resettingAfter<T>(page: Page, key: string, body: () => Promise<T>): Promise<{ result: T; reset: number }> {
+  let result: T;
+  try {
+    result = await body();
+  } catch (err) {
+    // A dead page can't reset either; the row is red whatever happens here.
+    await resetSetting(page, key).catch(() => 0);
+    throw err;
+  }
+  return { result, reset: await resetSetting(page, key) };
+}
+
+/** The text the layout's polite live region holds once an announcement has landed. */
+async function politeAnnouncement(page: Page): Promise<string> {
+  // `announce` writes 100ms after its call; this waits past it.
+  await page.waitForTimeout(300);
+  return ((await page.locator('#announce-polite').textContent()) ?? '').trim();
+}
+
 /** Every row this module reports, as `rendered_covers_test.go` lists them. */
 export async function coversRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'covers/boots', async (context) => {
@@ -152,14 +176,18 @@ export async function coversRows(kit: Kit): Promise<void> {
   // intercepted.
   await guardedRow(kit, 'covers/reorder', async (context) => {
     const { page, ready } = await openCovers(kit, context);
-    const before = ready ? await orderNames(page, ORDER_HEADINGS.cover) : [];
-    const writes = await settingWrites(page, () => page.getByRole('button', { name: 'Move up: Uploaded files', exact: true }).click({ timeout: WRITE_TIMEOUT_MS }));
-    await page.reload({ waitUntil: 'load' });
-    await orderList(page, ORDER_HEADINGS.cover)
-      .waitFor({ timeout: LISTS_TIMEOUT_MS })
-      .catch(() => undefined);
-    const after = await orderNames(page, ORDER_HEADINGS.cover);
-    const reset = await resetSetting(page, COVER_ORDER);
+    const { result, reset } = await resettingAfter(page, COVER_ORDER, async () => {
+      const before = ready ? await orderNames(page, ORDER_HEADINGS.cover) : [];
+      const writes = await settingWrites(page, () =>
+        page.getByRole('button', { name: 'Move up: Uploaded files', exact: true }).click({ timeout: WRITE_TIMEOUT_MS })
+      );
+      await page.reload({ waitUntil: 'load' });
+      await orderList(page, ORDER_HEADINGS.cover)
+        .waitFor({ timeout: LISTS_TIMEOUT_MS })
+        .catch(() => undefined);
+      return { before, writes, after: await orderNames(page, ORDER_HEADINGS.cover) };
+    });
+    const { before, writes, after } = result;
     const wantBefore = ['Cover Art Archive', 'Uploaded files', 'Discogs', 'Deezer'];
     const wantAfter = ['Uploaded files', 'Cover Art Archive', 'Discogs', 'Deezer'];
     const body = writes.bodies[0] ?? {};
@@ -175,17 +203,45 @@ export async function coversRows(kit: Kit): Promise<void> {
     };
   });
 
+  // Pressing "Move down" on the first cover source moves its row to
+  // second, which moves the row's element. The pressed button holds focus
+  // after the move, and the polite live region names the source and its
+  // new place. Nothing is intercepted.
+  await guardedRow(kit, 'covers/move-focus', async (context) => {
+    const { page, ready } = await openCovers(kit, context);
+    const { result, reset } = await resettingAfter(page, COVER_ORDER, async () => {
+      const writes = await settingWrites(page, () =>
+        page.getByRole('button', { name: 'Move down: Cover Art Archive', exact: true }).click({ timeout: WRITE_TIMEOUT_MS })
+      );
+      await page.waitForTimeout(100);
+      const focused = await page.evaluate(() => document.activeElement?.id ?? '');
+      return { writes, focused, announced: await politeAnnouncement(page), order: await orderNames(page, ORDER_HEADINGS.cover) };
+    });
+    const { writes, focused, announced, order } = result;
+    return {
+      fixture: ready && reset === 200,
+      property:
+        writes.status === 200 &&
+        JSON.stringify(order) === JSON.stringify(['Uploaded files', 'Cover Art Archive', 'Discogs', 'Deezer']) &&
+        focused === 'cover-cover_art_archive-down' &&
+        announced === 'Cover Art Archive: 2',
+      detail: `write ${writes.status}; order ${JSON.stringify(order)}; focused #${focused}; polite region ${JSON.stringify(announced)}; reset ${reset}`
+    };
+  });
+
   // Turning "Uploaded files" off writes the cover sources with the
   // Cover Art Archive alone, and the write asks for no sign-in. Nothing
   // is intercepted.
   await guardedRow(kit, 'covers/toggle', async (context) => {
     const { page, ready } = await openCovers(kit, context);
     const toggle = orderList(page, ORDER_HEADINGS.cover).getByRole('checkbox', { name: 'Use Uploaded files', exact: true });
-    const wasOn = ready && (await toggle.isChecked({ timeout: WRITE_TIMEOUT_MS }).catch(() => false));
-    const writes = await settingWrites(page, () => toggle.click({ timeout: WRITE_TIMEOUT_MS }));
-    const nowOn = await toggle.isChecked({ timeout: WRITE_TIMEOUT_MS }).catch(() => null);
-    const alerts = await page.locator('main .alert').count();
-    const reset = await resetSetting(page, COVER_SOURCES);
+    const { result, reset } = await resettingAfter(page, COVER_SOURCES, async () => {
+      const wasOn = ready && (await toggle.isChecked({ timeout: WRITE_TIMEOUT_MS }).catch(() => false));
+      const writes = await settingWrites(page, () => toggle.click({ timeout: WRITE_TIMEOUT_MS }));
+      const nowOn = await toggle.isChecked({ timeout: WRITE_TIMEOUT_MS }).catch(() => null);
+      return { wasOn, writes, nowOn, alerts: await page.locator('main .alert').count() };
+    });
+    const { wasOn, writes, nowOn, alerts } = result;
     const body = writes.bodies[0] ?? {};
     return {
       fixture: ready && wasOn && reset === 200,
@@ -236,7 +292,12 @@ export async function coversRows(kit: Kit): Promise<void> {
   // Spotify's switches are off.
   await guardedRow(kit, 'covers/connected-alert', async (context) => {
     await interceptTokens(context, 'covers-spotify-connected');
+    let arrivalWrites = 0;
+    context.on('request', (request) => {
+      if (request.url().endsWith('/api/v1/set_setting')) arrivalWrites += 1;
+    });
     const { page, ready } = await openCovers(kit, context, '?connected=spotify');
+    const announced = await politeAnnouncement(page);
     const alert = (await page.locator('main [role="status"].alert').allTextContents()).map((t) => t.trim());
     const switches = page.getByRole('checkbox', { name: 'Use Spotify', exact: true });
     const checked = await switches.evaluateAll((boxes) => boxes.map((box) => (box as HTMLInputElement).checked));
@@ -245,8 +306,10 @@ export async function coversRows(kit: Kit): Promise<void> {
       property:
         JSON.stringify(alert) === JSON.stringify(['Spotify is connected. Turn it on in the lists below when you’re ready.']) &&
         alert[0] === CONNECTED_LINES.spotify &&
-        JSON.stringify(checked) === '[false,false]',
-      detail: `alerts ${JSON.stringify(alert)}; Spotify switches checked ${JSON.stringify(checked)}`
+        JSON.stringify(checked) === '[false,false]' &&
+        announced === CONNECTED_LINES.spotify &&
+        arrivalWrites === 0,
+      detail: `alerts ${JSON.stringify(alert)}; Spotify switches checked ${JSON.stringify(checked)}; polite region ${JSON.stringify(announced)}; set_setting requests on arrival ${arrivalWrites}`
     };
   });
 
