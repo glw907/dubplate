@@ -58,7 +58,17 @@ operation as signed out reads as the deck's signed-out line.
 
   const empty = $derived(albums.length === 0 && uploads.list.length === 0 && refused.length === 0 && failure === null);
 
-  // A pick or drop waits while an upload runs: what is sent is fixed at Upload.
+  async function pickFiles(files: File[]): Promise<void> {
+    try {
+      await add(albumsFromFiles(files));
+    } catch {
+      failure = failureFeedback({ kind: 'failed' });
+      announceFeedback(failure);
+    }
+  }
+
+  // A pick or drop is not taken while an upload runs: what is sent is
+  // fixed at Upload, and the picker buttons and the drop cover are off.
   async function add(picked: PickedAlbum[]): Promise<void> {
     if (picked.length === 0 || busy) return;
     refused = [];
@@ -148,9 +158,11 @@ operation as signed out reads as the deck's signed-out line.
           if (field !== null) {
             errors[album.id] = { ...errors[album.id], [field]: failureText(failed) };
           } else if (failed.kind === 'refused' && (failed.detail === 'manifest' || failed.detail === 'extra')) {
-            // A mistake in this album's own file list stops only this album.
-            failure = { text: `${album.name}: ${failureText(failed)}`, tone: 'error' };
-            announceFeedback(failure);
+            // A mistake in this album's own file list stops only this album;
+            // each such album adds its own line.
+            const line = `${album.name}: ${failureText(failed)}`;
+            failure = { text: failure ? `${failure.text} ${line}` : line, tone: 'error' };
+            announceFeedback({ text: line, tone: 'error' });
           } else {
             // A limit or a check the server could not make names its own
             // reason; the album stays on the list to try again.
@@ -180,8 +192,11 @@ operation as signed out reads as the deck's signed-out line.
     return event.dataTransfer?.types.includes('Files') ?? false;
   }
 
+  // While an upload runs, a file drag shows no cover and the pointer
+  // says no drop; the page still takes the drop, so the browser never
+  // opens the file in place of the page.
   function dragEnter(event: DragEvent): void {
-    if (!carriesFiles(event)) return;
+    if (!carriesFiles(event) || busy) return;
     event.preventDefault();
     depth += 1;
     dragging = true;
@@ -191,8 +206,8 @@ operation as signed out reads as the deck's signed-out line.
   function dragOver(event: DragEvent): void {
     if (!carriesFiles(event)) return;
     event.preventDefault();
-    dragging = true;
-    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    if (event.dataTransfer) event.dataTransfer.dropEffect = busy ? 'none' : 'copy';
+    if (!busy) dragging = true;
   }
 
   function dragEnd(): void {
@@ -216,73 +231,74 @@ operation as signed out reads as the deck's signed-out line.
     if (!carriesFiles(event) || !event.dataTransfer) return;
     event.preventDefault();
     dragEnd();
+    if (busy) return;
     try {
-        await add(await albumsFromDrop(event.dataTransfer));
-      } catch {
-        failure = failureFeedback({ kind: 'failed' });
-        announceFeedback(failure);
-      }
+      await add(await albumsFromDrop(event.dataTransfer));
+    } catch {
+      failure = failureFeedback({ kind: 'failed' });
+      announceFeedback(failure);
     }
-  </script>
+  }
+</script>
 
-  <svelte:head>
-    <title>{documentTitle(UPLOAD_TITLE)}</title>
-  </svelte:head>
+<svelte:head>
+  <title>{documentTitle(UPLOAD_TITLE)}</title>
+</svelte:head>
 
-  <svelte:window ondragenter={dragEnter} ondragover={dragOver} ondragleave={dragLeave} ondrop={dropped} ondragend={dragEnd} onblur={dragEnd} />
+<svelte:window ondragenter={dragEnter} ondragover={dragOver} ondragleave={dragLeave} ondrop={dropped} ondragend={dragEnd} onblur={dragEnd} />
 
-  <SiteHeader />
+<SiteHeader />
 
-  <main id="main" tabindex="-1" class="content-measure flow py-8">
-    <h1 class="display page-title text-4xl">{UPLOAD_TITLE}</h1>
-    <p class="[text-wrap:pretty]">
-      {INTRO.lead}<b>{INTRO.format}</b>{INTRO.middle}<b>{INTRO.size}</b>{INTRO.tail}
-      {#if ios}{INTRO_IOS.lead}<b>{INTRO_IOS.zip}</b>{INTRO_IOS.tail}{/if}
-    </p>
-    <DropTarget compact={!empty} {ios} {busy} onpick={(files) => void add(albumsFromFiles(files))} />
+<main id="main" tabindex="-1" class="content-measure flow py-8">
+  <h1 class="display page-title text-4xl">{UPLOAD_TITLE}</h1>
+  <p class="[text-wrap:pretty]">
+    {INTRO.lead}<b>{INTRO.format}</b>{INTRO.middle}<b>{INTRO.size}</b>{INTRO.tail}
+    {#if ios}{INTRO_IOS.lead}<b>{INTRO_IOS.zip}</b>{INTRO_IOS.tail}{/if}
+  </p>
+  <DropTarget compact={!empty} {ios} {busy} onpick={(files) => void pickFiles(files)} />
 
-    {#if refused.length > 0}
-      <WrongFiles {refused} />
-    {/if}
-    {#if failure}
-      <Alert tone={failure.tone}><p>{failure.text}</p></Alert>
-    {/if}
-    {#if albums.length > 0}
-      <ReadyList
-        {albums}
-        {batch}
-        {errors}
-        {batchSourceMissing}
-        {busy}
-        onremove={(album) => void removeAlbum(album)}
-        onstartover={() => void startOver()}
-        onupload={() => void upload()}
-      />
-    {/if}
-    {#if empty}
-      <div class="flow [--flow-space:.75rem]">
-        <FilmPhoto photo={CARNIVAL_FLOAT} />
-        <p class="display text-2xl">{EMPTY}</p>
-      </div>
-    {/if}
-  </main>
-
-  {#if dragging}
-    <div class="drag-cover" aria-hidden="true">
-      <p class="display px-6 text-center text-3xl">{DROP.cover}</p>
+  {#if refused.length > 0}
+    <WrongFiles {refused} />
+  {/if}
+  {#if failure}
+    <Alert tone={failure.tone}><p>{failure.text}</p></Alert>
+  {/if}
+  {#if albums.length > 0}
+    <ReadyList
+      {albums}
+      {batch}
+      {errors}
+      {batchSourceMissing}
+      {busy}
+      onremove={(album) => void removeAlbum(album)}
+      onstartover={() => void startOver()}
+      onupload={() => void upload()}
+    />
+  {/if}
+  {#if empty}
+    <div class="flow [--flow-space:.75rem]">
+      <FilmPhoto photo={CARNIVAL_FLOAT} />
+      <p class="display text-2xl">{EMPTY}</p>
     </div>
   {/if}
+</main>
 
-  <style>
-    .drag-cover {
-      position: fixed;
-      inset: 0.75rem;
-      z-index: 50;
-      display: grid;
-      place-items: center;
-      border: 3px dashed var(--ink-primary);
-      border-radius: var(--radius-box);
-      background-color: color-mix(in oklab, var(--color-base-100) 96%, transparent);
-      pointer-events: none;
-    }
-  </style>
+{#if dragging}
+  <div class="drag-cover" aria-hidden="true">
+    <p class="display px-6 text-center text-3xl">{DROP.cover}</p>
+  </div>
+{/if}
+
+<style>
+  .drag-cover {
+    position: fixed;
+    inset: 0.75rem;
+    z-index: 50;
+    display: grid;
+    place-items: center;
+    border: 3px dashed var(--ink-primary);
+    border-radius: var(--radius-box);
+    background-color: color-mix(in oklab, var(--color-base-100) 96%, transparent);
+    pointer-events: none;
+  }
+</style>

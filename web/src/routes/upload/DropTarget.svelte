@@ -17,7 +17,7 @@ hidden, and each pick reaches `onpick` with its files.
     compact: boolean;
     /** Whether the page runs on an iPhone or iPad. */
     ios: boolean;
-    /** Whether an upload runs, during which a pick waits. */
+    /** Whether an upload runs, during which the buttons open no picker. */
     busy: boolean;
     onpick: (files: File[]) => void;
   }

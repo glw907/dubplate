@@ -76,6 +76,10 @@ const endpoint = uploadPath.slice(0, -UPLOAD_PAGE.length) + 'api/v1/create_submi
 
 const SUBMISSION_ID = /^[0-9a-f]{32}$/;
 
+// A create answers in well under a second; one that hangs past this is
+// read as a network failure, so the page's lock always releases.
+const CREATE_TIMEOUT_MS = 30_000;
+
 function reasonOf(value: unknown): Reason | undefined {
   if (!isRecord(value)) return undefined;
   const { code, label, friendly, next_step: nextStep } = value;
@@ -153,7 +157,12 @@ async function jsonBody(response: Response): Promise<unknown> {
 export async function createSubmission(s: NewSubmission): Promise<CreateResult> {
   let response: Response;
   try {
-    response = await fetch(endpoint, { method: 'POST', body: JSON.stringify(wireOf(s)), headers: { 'Content-Type': 'application/json' } });
+    response = await fetch(endpoint, {
+      method: 'POST',
+      body: JSON.stringify(wireOf(s)),
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(CREATE_TIMEOUT_MS)
+    });
   } catch {
     return { kind: 'failure', failure: { kind: 'network_failure' }, reasons: [] };
   }

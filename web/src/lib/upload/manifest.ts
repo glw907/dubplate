@@ -116,8 +116,11 @@ export function requestFor(album: PickedAlbum, batch: SourceAnswer): { request: 
  * track first, so only a rule the two disagree on reaches here.
  */
 export function fieldOfDetail(detail: string, album: PickedAlbum): string | null {
+  // A field the album's kind does not show takes no error: the refusal
+  // falls through to the page's alert instead.
+  if (album.kind === 'album') return null;
   const field = /^(?:blank|long|invalid)_entered_(artist|album|title)$/.exec(detail)?.[1];
-  if (detail === 'entered_year') return 'year';
+  if (detail === 'entered_year') return album.kind === 'unlisted' ? 'year' : null;
   if (field === undefined) return null;
   if (album.kind === 'tracks') return field === 'album' ? null : `${field}-0`;
   return field === 'title' ? null : field;
