@@ -34,29 +34,36 @@ type transport struct {
 	// passes none.
 	inherit func() ([]*os.File, error)
 
-	// scrub, when set, hands the child the environment without any
-	// RCLONE_* variable but the RCLONE_CONFIG ones, which name the
-	// remote. See [transport.runPictures].
+	// scrub, when set, hands the child the environment [scrubbedEnv]
+	// returns. See [transport.scrubbed].
 	scrub bool
 }
 
-// runPictures runs rclone over the pictures leaf: args with
-// [pictureArgs] appended, under a scrubbed environment. An
-// RCLONE_INCLUDE, RCLONE_FILTER, or RCLONE_LOCAL_LINKS in the
-// environment adds to a run's flags rather than yielding to them, so it
-// could widen the name filter or make links; scrubbed, only the run's
-// own flags apply.
-func (t transport) runPictures(ctx context.Context, args ...string) error {
+// scrubbed returns t with a scrubbed environment, for every run over
+// the pictures: an RCLONE_INCLUDE, RCLONE_FILTER, or RCLONE_LOCAL_LINKS
+// in the environment adds to a run's flags rather than yielding to
+// them, so it could widen the name filter, empty a listing, or make
+// links.
+func (t transport) scrubbed() transport {
 	t.scrub = true
-	return t.run(ctx, nil, append(args, pictureArgs...)...)
+	return t
 }
 
-// scrubbedEnv returns environ without its RCLONE_* entries, keeping
-// those that start RCLONE_CONFIG.
+// runPictures runs rclone over the pictures leaf, scrubbed, with
+// [pictureArgs] appended to args.
+func (t transport) runPictures(ctx context.Context, args ...string) error {
+	return t.scrubbed().run(ctx, nil, append(args, pictureArgs...)...)
+}
+
+// scrubbedEnv returns environ without its RCLONE_* entries, keeping the
+// RCLONE_CONFIG ones, which name the remote, but not the
+// RCLONE_CONFIG_LOCAL_ ones: rclone reads a plain path as the remote
+// "local", so those would set the local backend's options, link
+// following among them.
 func scrubbedEnv(environ []string) []string {
 	var out []string
 	for _, kv := range environ {
-		if strings.HasPrefix(kv, "RCLONE_") && !strings.HasPrefix(kv, "RCLONE_CONFIG") {
+		if strings.HasPrefix(kv, "RCLONE_") && (!strings.HasPrefix(kv, "RCLONE_CONFIG") || strings.HasPrefix(kv, "RCLONE_CONFIG_LOCAL_")) {
 			continue
 		}
 		out = append(out, kv)

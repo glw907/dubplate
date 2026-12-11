@@ -281,6 +281,30 @@ func TestRestorePicturesKeepsALocalFile(t *testing.T) {
 	}
 }
 
+// TestRestorePicturesReplacesADamagedLocalFile proves a local picture
+// whose bytes no longer hash to its name is removed before the copy,
+// so the copy brings the remote's good one in its place.
+func TestRestorePicturesReplacesADamagedLocalFile(t *testing.T) {
+	snap, rels := pictureSnapshot(t, 0xab)
+	remote, dir := snapshotRemote(t, snap)
+	writeTree(t, filepath.Join(dir, "library"), "artist/album/one.flac")
+	writePictures(t, filepath.Join(dir, "pictures"), 0xab)
+	stateDir := t.TempDir()
+	leaf := filepath.Join(stateDir, "pictures")
+	if err := os.MkdirAll(filepath.Join(leaf, filepath.Dir(rels[0])), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(leaf, rels[0]), []byte("decayed bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := libraryRestore(t, stateDir, remote, t.TempDir(), false); err != nil {
+		t.Fatalf("Restore(): %v\n%s", err, out)
+	}
+	if got, want := readFile(t, filepath.Join(leaf, rels[0])), "picture ab"; got != want {
+		t.Errorf("the picture holds %q after the restore, want the remote's %q", got, want)
+	}
+}
+
 // TestRestorePicturesDropsUnverifiedFiles proves the remote's bytes
 // are outside input: a file whose bytes do not hash to its name is
 // removed after the copy and named in the output, and the file beside
@@ -417,6 +441,7 @@ func TestRunPicturesScrubsTheEnvironment(t *testing.T) {
 	t.Setenv("RCLONE_INCLUDE", "**")
 	t.Setenv("RCLONE_FILTER", "+ **")
 	t.Setenv("RCLONE_LOCAL_LINKS", "true")
+	t.Setenv("RCLONE_CONFIG_LOCAL_COPY_LINKS", "true")
 	t.Setenv("RCLONE_CONFIG_VAULT_TYPE", "crypt")
 	t.Setenv("RCLONE_CONFIG", "/etc/rclone.conf")
 	tr := transport{bin: bin}
@@ -425,7 +450,7 @@ func TestRunPicturesScrubsTheEnvironment(t *testing.T) {
 		t.Fatalf("runPictures(): %v", err)
 	}
 	env := readFile(t, envOut)
-	for _, gone := range []string{"RCLONE_INCLUDE=", "RCLONE_FILTER=", "RCLONE_LOCAL_LINKS="} {
+	for _, gone := range []string{"RCLONE_INCLUDE=", "RCLONE_FILTER=", "RCLONE_LOCAL_LINKS=", "RCLONE_CONFIG_LOCAL_COPY_LINKS="} {
 		if strings.Contains(env, gone) {
 			t.Errorf("a pictures run's environment holds %s", gone)
 		}
@@ -448,5 +473,32 @@ func TestRunPicturesScrubsTheEnvironment(t *testing.T) {
 	}
 	if env := readFile(t, envOut); !strings.Contains(env, "RCLONE_INCLUDE=**") {
 		t.Errorf("an ordinary run lost RCLONE_INCLUDE from its environment")
+	}
+}
+
+// TestCopyPicturesListsScrubbed proves the restore's listing of the
+// remote's pictures/ runs under the scrubbed environment too, so an
+// RCLONE_EXCLUDE cannot empty it and skip the copy.
+func TestCopyPicturesListsScrubbed(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "rclone")
+	script := "#!/bin/sh\nif [ \"$1\" = lsjson ]; then env > \"$DUBPLATE_ENV_OUT\"; echo '[{\"Name\":\"ab\",\"IsDir\":true,\"Size\":-1}]'; fi\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	envOut := filepath.Join(dir, "env")
+	t.Setenv("DUBPLATE_ENV_OUT", envOut)
+	t.Setenv("RCLONE_EXCLUDE", "**")
+	remote, err := parseRemote("vault:backups")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	r := restorer{out: &out, pictures: filepath.Join(t.TempDir(), "pictures")}
+	if err := r.copyPictures(ctxFor(t), transport{bin: bin}, remote); err != nil {
+		t.Fatalf("copyPictures(): %v\n%s", err, out.String())
+	}
+	if env := readFile(t, envOut); env == "" || strings.Contains(env, "RCLONE_EXCLUDE=") {
+		t.Errorf("the listing ran with RCLONE_EXCLUDE in its environment, or never ran:\n%s", env)
 	}
 }

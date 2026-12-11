@@ -17,13 +17,16 @@ import (
 // remote that holds no pictures/, written before backups carried them,
 // is said and passed over.
 //
-// The copy never replaces a local file: each is named by the hash of
-// its bytes, so the copy already in the leaf is the one to trust, and
-// the remote's bytes are outside input. It takes only the names the
-// store writes (see [pictureArgs]), and after the copy it removes each
-// file whose bytes do not hash to its name, so no byte the server's
-// encoder did not write is ever served (record 0063).
+// The copy takes only the names the store writes (see [pictureArgs])
+// and never replaces a local file. Before it, a local file whose bytes
+// no longer hash to its name is removed, so the copy fetches the
+// remote's in its place; after it, each file the remote sent is held to
+// the same check. The check catches a damaged or misnamed file. It
+// cannot tell the server's own encoder from a hostile remote that names
+// its bytes by their hash, but such a remote also supplies the
+// snapshot, and with it every row.
 func (r restorer) copyPictures(ctx context.Context, t transport, remote remotePath) error {
+	t = t.scrubbed()
 	src := remote.join("pictures")
 	entries, err := t.list(ctx, src, false)
 	if err != nil {
@@ -40,13 +43,16 @@ func (r restorer) copyPictures(ctx context.Context, t transport, remote remotePa
 	if err := refuseSymlinks(r.pictures, "restore the pictures"); err != nil {
 		return err
 	}
+	if err := r.dropUnverified(); err != nil {
+		return err
+	}
 	if err := t.runPictures(ctx, "copy", src, r.pictures, "--ignore-existing"); err != nil {
 		return fmt.Errorf("restore the pictures into %s: %w", r.pictures, codeErr(err))
 	}
 	return r.dropUnverified()
 }
 
-// dropUnverified removes each entry in the pictures leaf that the
+// dropUnverified removes each file in the pictures leaf that the
 // store could not have written: anything but a directory or a regular
 // file, a name outside <2 hex>/<64 hex>.jpg, or bytes whose SHA-256 is
 // not the name. It narrows what stays to the store's modes, 0700 for a
