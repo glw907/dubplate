@@ -5,7 +5,7 @@
  * names are what the client supplied).
  */
 import { vorbisComments } from './flac-tags.js';
-import { extensionOf, type PickedAlbum } from './picked.svelte.js';
+import { extensionOf, withoutExtension, type PickedAlbum } from './picked.svelte.js';
 
 const YEAR = /\b(1\d{3}|2\d{3})\b/;
 // "01 ", "01. ", "01 - ", "1-02 " at the front of a track's file name.
@@ -13,9 +13,7 @@ const TRACK_NUMBER = /^\s*(\d{1,2}[-.])?\d{1,3}\s*[-.)]?\s+/;
 const SEPARATOR = ' - ';
 
 function stem(path: string): string {
-  const name = path.slice(path.lastIndexOf('/') + 1);
-  const ext = extensionOf(name);
-  return ext ? name.slice(0, -ext.length) : name;
+  return withoutExtension(path.slice(path.lastIndexOf('/') + 1));
 }
 
 /** "Artist - Title" split at its first separator, or the whole as the title. */
@@ -45,15 +43,14 @@ export async function prefill(album: PickedAlbum): Promise<void> {
   if (album.album === '') album.album = tags.get('ALBUM') ?? fromName.title;
   if (album.year === '') album.year = YEAR.exec(tags.get('DATE') ?? tags.get('YEAR') ?? '')?.[1] ?? '';
 
-  const tracks = [];
-  for (const f of audio) {
-    const t = f === first ? tags : await tagsOf(f.file);
-    const named = split(stem(f.path).replace(TRACK_NUMBER, ''));
-    tracks.push({
-      path: f.path,
-      artist: t.get('ARTIST') ?? (named.artist || album.artist),
-      title: t.get('TITLE') ?? named.title
-    });
-  }
-  album.tracks = tracks;
+  // Track names matter only where separate tracks can apply, and each
+  // file's tags are a few small reads, so they are read together.
+  if (!album.canSplit) return;
+  album.tracks = await Promise.all(
+    audio.map(async (f) => {
+      const t = f === first ? tags : await tagsOf(f.file);
+      const named = split(stem(f.path).replace(TRACK_NUMBER, ''));
+      return { path: f.path, artist: t.get('ARTIST') ?? (named.artist || album.artist), title: t.get('TITLE') ?? named.title };
+    })
+  );
 }

@@ -51,6 +51,12 @@ interface Payload {
 
 const flacFile = (name: string, tags?: Record<string, string>): Payload => ({ name, mimeType: 'audio/flac', buffer: flac(tags) });
 
+/** The "Ready to upload" heading, present while albums wait to be sent. */
+const readyHeading = (page: Page) => page.getByRole('heading', { level: 2, name: READY.heading });
+
+/** Every album row's "Add as" select. */
+const kindSelect = (page: Page) => page.locator('#ready-heading ~ ul select');
+
 /** Signs the member in and opens the page; whether it booted, and a detail. */
 async function openUpload(kit: Kit, context: BrowserContext): Promise<{ page: Page; ok: boolean; detail: string }> {
   await kit.signIn(context, 'member');
@@ -91,7 +97,7 @@ async function openUntracked(kit: Kit, context: BrowserContext): Promise<{ page:
 /** Picks `files` through the file input and waits for "Ready to upload". */
 async function pick(page: Page, files: Payload[]): Promise<void> {
   await page.setInputFiles('#upload-files', files);
-  await page.getByRole('heading', { level: 2, name: READY.heading }).waitFor({ timeout: WAIT_MS });
+  await readyHeading(page).waitFor({ timeout: WAIT_MS });
 }
 
 /**
@@ -191,7 +197,7 @@ async function op(page: Page, kit: Kit, name: string, body: object): Promise<{ s
  * cancels it. The read-backs come in the order the page sent them.
  */
 async function readBackAndCancel(page: Page, kit: Kit, log: CreateLog): Promise<Record<string, unknown>[]> {
-  await page.getByRole('heading', { level: 2, name: READY.heading }).waitFor({ state: 'detached', timeout: WAIT_MS });
+  await readyHeading(page).waitFor({ state: 'detached', timeout: WAIT_MS });
   // Each answer's body is read in its own event handler, so the last id may land just after the list goes.
   for (let waited = 0; log.ids.length < log.bodies.length && waited < WAIT_MS; waited += 100) {
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -205,6 +211,10 @@ async function readBackAndCancel(page: Page, kit: Kit, log: CreateLog): Promise<
 }
 
 const json = (v: unknown): string => JSON.stringify(v);
+
+/** Whether `got` holds every field of `want` at the same value. */
+const matches = (got: Record<string, unknown> | undefined, want: Record<string, unknown>): boolean =>
+  got !== undefined && Object.entries(want).every(([k, v]) => got[k] === v);
 
 /** Every row this module reports, as `rendered_upload_test.go` lists them. */
 export async function uploadRows(kit: Kit): Promise<void> {
@@ -303,17 +313,11 @@ export async function uploadRows(kit: Kit): Promise<void> {
       entered_album: 'Heart of the Congos'
     };
     const wantZip = { source: 'cd', route: 'unlisted', container: 'zip', entered_artist: 'Culture', entered_album: 'Two Sevens Clash' };
-    const matches = (got: Record<string, unknown> | undefined, want: Record<string, string>) =>
-      got !== undefined && Object.entries(want).every(([k, v]) => got[k] === v);
     const stored = read.map((r) => ({ source: r.source, route: r.route, artist: r.artist, album: r.album }));
     const storedOK =
       read.length === 2 &&
-      read[0].source === 'bought' &&
-      read[0].route === 'unlisted' &&
-      read[0].artist === 'The Congos' &&
-      read[1].source === 'cd' &&
-      read[1].route === 'unlisted' &&
-      read[1].artist === 'Culture';
+      matches(read[0], { source: 'bought', route: 'unlisted', artist: 'The Congos' }) &&
+      matches(read[1], { source: 'cd', route: 'unlisted', artist: 'Culture' });
     return {
       fixture: ok && count === 2,
       property: sent.bodies.length === 2 && matches(loose, wantLoose) && matches(zip, wantZip) && zip.store_url === undefined && storedOK,
@@ -328,7 +332,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
     const { page, ok, detail } = await openUpload(kit, context);
     const sent = createLog(page);
     await pick(page, [flacFile('01 Inglan Is a Bitch.flac', { ARTIST: 'LKJ', ALBUM: 'Rainbow 81' }), flacFile('02 Sonny’s Lettah.flac')]);
-    await page.locator('#ready-heading ~ ul select').selectOption('unlisted');
+    await kindSelect(page).selectOption('unlisted');
     await filled(page, 'main input[id$="-artist"]');
     await page.getByLabel(/^Artist/).fill('Linton Kwesi Johnson');
     await page.getByLabel(/^Album/).fill('Live at the Rainbow, 1981');
@@ -338,8 +342,8 @@ export async function uploadRows(kit: Kit): Promise<void> {
     const [read] = await readBackAndCancel(page, kit, sent);
     const body = sent.bodies[0] ?? {};
     const want = { route: 'unlisted', source: 'own_recording', entered_artist: 'Linton Kwesi Johnson', entered_album: 'Live at the Rainbow, 1981', entered_year: 1981, verdict_unit: 'album' };
-    const sentOK = Object.entries(want).every(([k, v]) => body[k] === v);
-    const storedOK = read?.route === 'unlisted' && read.artist === 'Linton Kwesi Johnson' && read.album === 'Live at the Rainbow, 1981' && read.source === 'own_recording';
+    const sentOK = matches(body, want);
+    const storedOK = matches(read, { route: 'unlisted', artist: 'Linton Kwesi Johnson', album: 'Live at the Rainbow, 1981', source: 'own_recording' });
     return {
       fixture: ok,
       property: sent.bodies.length === 1 && sentOK && storedOK,
@@ -354,7 +358,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
     const { page, ok, detail } = await openUpload(kit, context);
     const sent = createLog(page);
     await pick(page, [flacFile('01.flac', { ARTIST: 'Desmond Dekker', TITLE: 'Israelites' }), flacFile('02 Toots and the Maytals - Pressure Drop.flac')]);
-    await page.locator('#ready-heading ~ ul select').selectOption('tracks');
+    await kindSelect(page).selectOption('tracks');
     await filled(page, 'main input[id$="-title-1"]');
     await page.locator('main input[id$="-title-0"]').fill('Israelites (single)');
     await answer(page, 'gift');
@@ -370,7 +374,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
       body.verdict_unit === 'track' &&
       body.route === '' &&
       body.source === 'gift' &&
-      want.every((w, i) => Object.entries(w).every(([k, v]) => files[i]?.[k] === v));
+      want.every((w, i) => matches(files[i], w));
     const storedFiles = ((read?.files ?? []) as Record<string, unknown>[]).map((f) => ({ path: f.path, artist: f.entered_artist, title: f.entered_title }));
     const storedOK =
       read?.route === 'unlisted' &&
@@ -425,8 +429,8 @@ export async function uploadRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'upload/prefill-from-tags', async (context) => {
     const { page, ok, detail } = await openUpload(kit, context);
     await dropOn(page, 'main h1', [dropFile(flacFile('track.flac', { ARTIST: 'Dawn Penn', ALBUM: 'No, No, No', TITLE: 'You Don’t Love Me', DATE: '1994-03-01' }))]);
-    await page.getByRole('heading', { level: 2, name: READY.heading }).waitFor({ timeout: WAIT_MS });
-    const select = page.locator('#ready-heading ~ ul select');
+    await readyHeading(page).waitFor({ timeout: WAIT_MS });
+    const select = kindSelect(page);
     await select.selectOption('unlisted');
     await filled(page, 'main input[id$="-artist"]');
     const tagged = {
@@ -438,8 +442,8 @@ export async function uploadRows(kit: Kit): Promise<void> {
     const taggedTitle = await page.locator('main input[id$="-title-0"]').inputValue();
     await page.getByRole('button', { name: READY.startOver }).click();
     await dropOn(page, 'main h1', [dropFile(flacFile('03 Phyllis Dillon - Perfidia.flac'))]);
-    await page.getByRole('heading', { level: 2, name: READY.heading }).waitFor({ timeout: WAIT_MS });
-    await page.locator('#ready-heading ~ ul select').selectOption('tracks');
+    await readyHeading(page).waitFor({ timeout: WAIT_MS });
+    await kindSelect(page).selectOption('tracks');
     await filled(page, 'main input[id$="-title-0"]');
     const named = {
       artist: await page.locator('main input[id$="-artist-0"]').inputValue(),
@@ -547,10 +551,10 @@ export async function uploadRows(kit: Kit): Promise<void> {
     await drag(page, 'main', ['dragenter', 'dragover'], [], 'some text');
     const textCover = await cover.count();
     await drag(page, 'main', ['drop'], [], 'some text');
-    const textList = await page.getByRole('heading', { level: 2, name: READY.heading }).count();
+    const textList = await readyHeading(page).count();
     const url = page.url();
     await dropOn(page, 'main h1', file);
-    const taken = await page.getByRole('heading', { level: 2, name: READY.heading }).waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
+    const taken = await readyHeading(page).waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
     const name = await page.locator('#ready-heading ~ ul li p').first().textContent();
     const afterCover = await cover.count();
     return {
@@ -569,7 +573,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
     const alert = page.getByRole('alert').filter({ hasText: WRONG.heading });
     const shown = await alert.waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
     const text = shown ? ((await alert.textContent()) ?? '') : '';
-    const list = await page.getByRole('heading', { level: 2, name: READY.heading }).count();
+    const list = await readyHeading(page).count();
     return {
       fixture: ok,
       property: shown && text.includes(`3${WRONG.notFlacTail}`) && text.includes(WRONG.next) && list === 0 && unexpected.length === 0,
@@ -583,7 +587,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
     const { page, ok, detail } = await openUpload(kit, context);
     const sent = createLog(page);
     await pick(page, [flacFile('Perfidia.flac')]);
-    await page.locator('#ready-heading ~ ul select').selectOption('unlisted');
+    await kindSelect(page).selectOption('unlisted');
     await filled(page, 'main input[id$="-album"]');
     await page.getByLabel(/^Artist/).fill('');
     await page.getByLabel(/^Year/).fill('81');
@@ -604,7 +608,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
 async function arrangeWrongFiles(page: Page): Promise<void> {
   const mp3 = (name: string): Payload => ({ name, mimeType: 'audio/mpeg', buffer: Buffer.from('ID3') });
   await pick(page, [mp3('01 Funky Kingston.mp3'), mp3('02 Pressure Drop.mp3'), mp3('03 Time Tough.mp3')]);
-  await page.locator('#ready-heading ~ ul select').selectOption('unlisted');
+  await kindSelect(page).selectOption('unlisted');
   await page.getByLabel(/^Artist/).fill('Toots and the Maytals');
   await page.getByLabel(/^Album/).fill('Funky Kingston');
   await answer(page, 'bought');
@@ -672,7 +676,7 @@ export const uploadCaptures: PageCapture[] = [
   }),
   scene('upload-unlisted', async (page) => {
     await pickLoose(page, 'LKJ Rainbow 81', 12);
-    await page.locator('#ready-heading ~ ul select').selectOption('unlisted');
+    await kindSelect(page).selectOption('unlisted');
     await page.getByLabel(/^Artist/).fill('Linton Kwesi Johnson');
     await page.getByLabel(/^Album/).fill('Live at the Rainbow, 1981');
     await answer(page, 'bought');
@@ -683,7 +687,7 @@ export const uploadCaptures: PageCapture[] = [
       page,
       SINGLES.map(([artist, title], n) => flacFile(n === 0 ? 'Rocksteady singles.flac' : `0${n + 1}.flac`, { ARTIST: artist, TITLE: title }))
     );
-    await page.locator('#ready-heading ~ ul select').selectOption('tracks');
+    await kindSelect(page).selectOption('tracks');
     await filled(page, 'main input[id$="-title-2"]');
     await answer(page, 'bought');
     return 'three loose files as separate tracks';

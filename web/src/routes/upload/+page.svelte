@@ -41,7 +41,9 @@ operation as signed out reads as the deck's signed-out line.
   const ios = isAppleTouch();
 
   let albums = $state<PickedAlbum[]>([]);
-  let batch = $state<SourceAnswer>({ source: undefined, storeURL: '', note: '' });
+  const blankAnswer = (): SourceAnswer => ({ source: undefined, storeURL: '', note: '' });
+
+  let batch = $state<SourceAnswer>(blankAnswer());
   let errors = $state<Record<string, FieldErrors>>({});
   let batchSourceMissing = $state(false);
   let refused = $state<Rejects[]>([]);
@@ -69,7 +71,7 @@ operation as signed out reads as the deck's signed-out line.
     albums = [];
     errors = {};
     batchSourceMissing = false;
-    batch = { source: undefined, storeURL: '', note: '' };
+    batch = blankAnswer();
   }
 
   // A radio group takes focus through its first radio, the group's tab stop.

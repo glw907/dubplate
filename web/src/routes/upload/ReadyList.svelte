@@ -51,27 +51,23 @@ and the upload button, which names what it will send.
     return `${n}${n === 1 ? READY.file : READY.files}, ${size}`;
   }
 
-  function choose(album: PickedAlbum, kind: Kind): void {
-    album.kind = kind;
-  }
+  // Each row's menu, open or closed. A closed menu renders no items, so
+  // its buttons never reach the layout: at 320 px the capture matrix
+  // measured one while closed.
+  const opened = $state<Record<string, boolean>>({});
 
-  function ownSource(album: PickedAlbum, menu: HTMLDetailsElement): void {
+  function ownSource(album: PickedAlbum): void {
     album.source = batch.source;
     album.storeURL = batch.storeURL;
     album.note = batch.note;
     album.ownSource = true;
-    menu.open = false;
+    opened[album.id] = false;
   }
 
-  function remove(album: PickedAlbum, menu: HTMLDetailsElement): void {
-    menu.open = false;
+  function remove(album: PickedAlbum): void {
+    opened[album.id] = false;
     onremove(album);
   }
-
-  const menus: Record<string, HTMLDetailsElement> = {};
-  // A closed menu renders no items, so its buttons never reach the
-  // layout: at 320 px the capture matrix measured one while closed.
-  const opened = $state<Record<string, boolean>>({});
 </script>
 
 <section class="card bg-base-100" aria-labelledby="ready-heading">
@@ -89,7 +85,7 @@ and the upload button, which names what it will send.
               class="select col-span-2 row-start-2 w-full sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:w-44"
               aria-label={`${READY.addAs} ${album.name}`}
               value={album.kind}
-              onchange={(e) => choose(album, e.currentTarget.value as Kind)}
+              onchange={(e) => (album.kind = e.currentTarget.value as Kind)}
             >
               <option value="album">{KINDS.album}</option>
               <option value="unlisted">{KINDS.unlisted}</option>
@@ -97,17 +93,17 @@ and the upload button, which names what it will send.
                 <option value="tracks">{KINDS.tracks}</option>
               {/if}
             </select>
-            <details class="dropdown dropdown-end" bind:this={menus[album.id]} bind:open={opened[album.id]}>
+            <details class="dropdown dropdown-end" bind:open={opened[album.id]}>
               <summary class="btn btn-square btn-ghost" aria-label={`${READY.more} ${album.name}`}>
                 <Icon name="dots-three" size={20} />
               </summary>
               {#if opened[album.id]}
-              <ul class="dropdown-content menu z-10 w-60 rounded-box border-2 border-base-content bg-base-100 p-2">
-                {#if many && !album.ownSource}
-                  <li><button type="button" class="min-h-11" onclick={() => ownSource(album, menus[album.id])}>{READY.differentSource}</button></li>
-                {/if}
-                <li><button type="button" class="min-h-11" onclick={() => remove(album, menus[album.id])}>{READY.remove}</button></li>
-              </ul>
+                <ul class="dropdown-content menu z-10 w-60 rounded-box border-2 border-base-content bg-base-100 p-2">
+                  {#if many && !album.ownSource}
+                    <li><button type="button" class="min-h-11" onclick={() => ownSource(album)}>{READY.differentSource}</button></li>
+                  {/if}
+                  <li><button type="button" class="min-h-11" onclick={() => remove(album)}>{READY.remove}</button></li>
+                </ul>
               {/if}
             </details>
           </div>

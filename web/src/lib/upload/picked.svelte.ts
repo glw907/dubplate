@@ -32,11 +32,11 @@ export function extensionOf(name: string): string {
   return dot <= 0 ? '' : name.slice(dot).toLowerCase();
 }
 
-export function isAudio(path: string): boolean {
+function isAudio(path: string): boolean {
   return AUDIO.includes(extensionOf(path));
 }
 
-export function isZip(name: string): boolean {
+function isZip(name: string): boolean {
   return extensionOf(name) === '.zip';
 }
 
@@ -49,6 +49,8 @@ export class PickedAlbum {
   readonly container: 'files' | 'zip';
   readonly files: PickedFile[];
   readonly size: number;
+  /** The files separate tracks send: the music files alone. */
+  readonly audio: PickedFile[];
 
   kind = $state<Kind>('album');
   /** Whether this album answers the source question for itself. */
@@ -66,11 +68,7 @@ export class PickedAlbum {
     this.container = container;
     this.files = files;
     this.size = files.reduce((sum, f) => sum + f.file.size, 0);
-  }
-
-  /** The files separate tracks send: the music files alone. */
-  get audio(): PickedFile[] {
-    return this.files.filter((f) => isAudio(f.path));
+    this.audio = files.filter((f) => isAudio(f.path));
   }
 
   /** Whether "Separate tracks" can apply: loose music files, never a .zip, whose contents the page cannot name. */
@@ -85,7 +83,8 @@ function folderName(file: File): string | null {
   return slash > 0 ? rel.slice(0, slash) : null;
 }
 
-function withoutExtension(name: string): string {
+/** `name` without its extension. */
+export function withoutExtension(name: string): string {
   const ext = extensionOf(name);
   return ext ? name.slice(0, -ext.length) : name;
 }
@@ -125,13 +124,20 @@ function readBatch(reader: FileSystemDirectoryReader): Promise<FileSystemEntry[]
   return new Promise((resolve, reject) => reader.readEntries(resolve, reject));
 }
 
-// `readEntries` answers in batches and an empty one at the end, so it is read until empty.
+// `readEntries` answers in batches and an empty one at the end, so it is
+// read until empty. A batch's files are fetched together, in their order.
 async function folderFiles(dir: FileSystemDirectoryEntry, prefix: string, into: PickedFile[]): Promise<void> {
   const reader = dir.createReader();
   for (let batch = await readBatch(reader); batch.length > 0; batch = await readBatch(reader)) {
-    for (const entry of batch) {
-      if (entry.isDirectory) await folderFiles(entry as FileSystemDirectoryEntry, `${prefix}${entry.name}/`, into);
-      else into.push({ path: `${prefix}${entry.name}`, file: await entryFile(entry as FileSystemFileEntry) });
+    const files = await Promise.all(
+      batch.map(async (entry) =>
+        entry.isDirectory ? null : { path: `${prefix}${entry.name}`, file: await entryFile(entry as FileSystemFileEntry) }
+      )
+    );
+    for (const [n, entry] of batch.entries()) {
+      const file = files[n];
+      if (file !== null) into.push(file);
+      else await folderFiles(entry as FileSystemDirectoryEntry, `${prefix}${entry.name}/`, into);
     }
   }
 }

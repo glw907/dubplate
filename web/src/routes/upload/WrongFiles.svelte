@@ -19,9 +19,11 @@ own `friendly` line. A reason met twice is said once.
   const others = $derived(unique(reasons.filter((r) => r.code !== NOT_FLAC)));
   const steps = $derived(unique(reasons).filter((r) => r.nextStep !== ''));
 
+  // The first reason of each code, in order.
   function unique(list: Reason[]): Reason[] {
-    const seen = new Set<string>();
-    return list.filter((r) => !seen.has(r.code) && seen.add(r.code) !== undefined);
+    const first = new Map<string, Reason>();
+    for (const r of list) if (!first.has(r.code)) first.set(r.code, r);
+    return [...first.values()];
   }
 </script>
 

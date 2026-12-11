@@ -47,6 +47,7 @@ export function requestFor(album: PickedAlbum, batch: SourceAnswer): { request: 
 
   let request: NewSubmission;
   if (album.kind === 'tracks') {
+    const sizes = new Map(album.files.map((f) => [f.path, f.file.size]));
     album.tracks.forEach((t, n) => {
       if (t.artist.trim() === '') errors[`artist-${n}`] = API_DETAILS.blank_entered_artist;
       if (t.title.trim() === '') errors[`title-${n}`] = API_DETAILS.blank_entered_title;
@@ -57,7 +58,7 @@ export function requestFor(album: PickedAlbum, batch: SourceAnswer): { request: 
       route: '',
       files: album.tracks.map((t) => ({
         path: t.path,
-        size: album.files.find((f) => f.path === t.path)?.file.size ?? 0,
+        size: sizes.get(t.path) ?? 0,
         enteredArtist: t.artist.trim(),
         enteredTitle: t.title.trim()
       }))
@@ -65,8 +66,10 @@ export function requestFor(album: PickedAlbum, batch: SourceAnswer): { request: 
   } else {
     const files = album.files.map((f) => ({ path: f.path, size: f.file.size }));
     if (album.kind === 'unlisted') {
-      if (album.artist.trim() === '') errors.artist = API_DETAILS.blank_entered_artist;
-      if (album.album.trim() === '') errors.album = API_DETAILS.blank_entered_album;
+      const artist = album.artist.trim();
+      const title = album.album.trim();
+      if (artist === '') errors.artist = API_DETAILS.blank_entered_artist;
+      if (title === '') errors.album = API_DETAILS.blank_entered_album;
       const year = album.year.trim();
       const value = Number(year);
       if (year !== '' && (!YEAR.test(year) || value < 1000)) errors.year = API_DETAILS.entered_year;
@@ -75,8 +78,8 @@ export function requestFor(album: PickedAlbum, batch: SourceAnswer): { request: 
         verdictUnit: 'album',
         route: 'unlisted',
         files,
-        enteredArtist: album.artist.trim(),
-        enteredAlbum: album.album.trim(),
+        enteredArtist: artist,
+        enteredAlbum: title,
         enteredYear: year === '' ? undefined : value
       };
     } else {

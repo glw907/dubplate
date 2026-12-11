@@ -4,7 +4,7 @@ The names an album sent to Unlisted music, or as separate tracks,
 goes in under: the unlisted form (artist, album, year) or "Name each
 track" (an artist and a title a track). Both fill from the files
 before the member sees them, and the member corrects them. A field's
-error replaces its hint and joins its description. `label`, when
+error shows under it and joins its description. `label`, when
 given, names the album the form belongs to on a list of several.
 -->
 <script lang="ts">
@@ -23,10 +23,26 @@ given, names the album the form belongs to on a list of several.
   const id = (field: string): string => `${album.id}-${field}`;
 </script>
 
-{#snippet error(field: string)}
-  {#if errors[field]}
-    <span id={id(`${field}-error`)} class="text-sm font-semibold whitespace-normal text-ink-error">{errors[field]}</span>
-  {/if}
+<!-- One labelled field, keyed by `key` for its id and its error line. -->
+{#snippet field(key: string, label: string, value: string, set: (v: string) => void, opts: { hideLabel?: boolean; optional?: boolean; numeric?: boolean } = {})}
+  <label class="flex flex-col gap-1" for={id(key)}>
+    <span class={['font-semibold', opts.hideLabel && 'sm:sr-only']}>
+      {label}{#if opts.optional}{' '}<span class="opacity-80">{SOURCE.optional}</span>{/if}
+    </span>
+    <input
+      id={id(key)}
+      class="input w-full"
+      inputmode={opts.numeric ? 'numeric' : undefined}
+      {value}
+      oninput={(e) => set(e.currentTarget.value)}
+      autocomplete="off"
+      aria-invalid={errors[key] ? 'true' : undefined}
+      aria-describedby={errors[key] ? id(`${key}-error`) : undefined}
+    />
+    {#if errors[key]}
+      <span id={id(`${key}-error`)} class="text-sm font-semibold whitespace-normal text-ink-error">{errors[key]}</span>
+    {/if}
+  </label>
 {/snippet}
 
 {#if album.kind === 'unlisted'}
@@ -34,43 +50,9 @@ given, names the album the form belongs to on a list of several.
     <legend class="fieldset-legend">{NAMES.unlistedHeading}{#if label}<span class="sr-only">: {label}</span>{/if}</legend>
     <p class="text-sm whitespace-normal opacity-80">{NAMES.unlistedWhat}</p>
     <div class="grid gap-3 sm:grid-cols-[1fr_1.5fr_6rem]">
-      <label class="flex flex-col gap-1" for={id('artist')}>
-        <span class="font-semibold">{NAMES.artist}</span>
-        <input
-          id={id('artist')}
-          class="input w-full"
-          bind:value={album.artist}
-          autocomplete="off"
-          aria-invalid={errors.artist ? 'true' : undefined}
-          aria-describedby={errors.artist ? id('artist-error') : undefined}
-        />
-        {@render error('artist')}
-      </label>
-      <label class="flex flex-col gap-1" for={id('album')}>
-        <span class="font-semibold">{NAMES.album}</span>
-        <input
-          id={id('album')}
-          class="input w-full"
-          bind:value={album.album}
-          autocomplete="off"
-          aria-invalid={errors.album ? 'true' : undefined}
-          aria-describedby={errors.album ? id('album-error') : undefined}
-        />
-        {@render error('album')}
-      </label>
-      <label class="flex flex-col gap-1" for={id('year')}>
-        <span class="font-semibold">{NAMES.year} <span class="opacity-80">{SOURCE.optional}</span></span>
-        <input
-          id={id('year')}
-          class="input w-full"
-          inputmode="numeric"
-          bind:value={album.year}
-          autocomplete="off"
-          aria-invalid={errors.year ? 'true' : undefined}
-          aria-describedby={errors.year ? id('year-error') : undefined}
-        />
-        {@render error('year')}
-      </label>
+      {@render field('artist', NAMES.artist, album.artist, (v) => (album.artist = v))}
+      {@render field('album', NAMES.album, album.album, (v) => (album.album = v))}
+      {@render field('year', NAMES.year, album.year, (v) => (album.year = v), { optional: true, numeric: true })}
     </div>
   </fieldset>
 {:else if album.kind === 'tracks'}
@@ -81,30 +63,8 @@ given, names the album the form belongs to on a list of several.
       <fieldset class="grid min-w-0 gap-2 sm:grid-cols-[2.5rem_1fr_1fr] sm:items-start">
         <legend class="sr-only">{NAMES.track} {n + 1}</legend>
         <span class="mono-data sm:pt-3" aria-hidden="true">{String(n + 1).padStart(2, '0')}</span>
-        <label class="flex flex-col gap-1" for={id(`artist-${n}`)}>
-          <span class={['font-semibold', n > 0 && 'sm:sr-only']}>{NAMES.artist}</span>
-          <input
-            id={id(`artist-${n}`)}
-            class="input w-full"
-            bind:value={track.artist}
-            autocomplete="off"
-            aria-invalid={errors[`artist-${n}`] ? 'true' : undefined}
-            aria-describedby={errors[`artist-${n}`] ? id(`artist-${n}-error`) : undefined}
-          />
-          {@render error(`artist-${n}`)}
-        </label>
-        <label class="flex flex-col gap-1" for={id(`title-${n}`)}>
-          <span class={['font-semibold', n > 0 && 'sm:sr-only']}>{NAMES.title}</span>
-          <input
-            id={id(`title-${n}`)}
-            class="input w-full"
-            bind:value={track.title}
-            autocomplete="off"
-            aria-invalid={errors[`title-${n}`] ? 'true' : undefined}
-            aria-describedby={errors[`title-${n}`] ? id(`title-${n}-error`) : undefined}
-          />
-          {@render error(`title-${n}`)}
-        </label>
+        {@render field(`artist-${n}`, NAMES.artist, track.artist, (v) => (track.artist = v), { hideLabel: n > 0 })}
+        {@render field(`title-${n}`, NAMES.title, track.title, (v) => (track.title = v), { hideLabel: n > 0 })}
       </fieldset>
     {/each}
   </fieldset>
