@@ -30,8 +30,10 @@ type ArtistLink struct {
 // ArtistLinks returns the URL relations of the MusicBrainz artist id,
 // in the order MusicBrainz lists them, from one url-rels lookup in the
 // client's background lane. An image relation is never read. A
-// relation whose address is not an absolute http or https URL, or is
-// past maxLinkBytes, is dropped, as is any past the first maxLinks.
+// relation whose address is not an absolute http or https URL, carries
+// userinfo, or is past maxLinkBytes is dropped, as is any past the
+// first maxLinks. A reader still matches the parsed host exactly and
+// trusts no Type as a claim about the address.
 //
 // An id that is no MusicBrainz artist id costs no request and wraps
 // [ErrNotFound], as a 404 does. The lookup waits for its turn as
@@ -74,7 +76,7 @@ func linkOf(r relation) (ArtistLink, bool) {
 		return ArtistLink{}, false
 	}
 	u, err := url.Parse(r.URL.Resource)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
 		return ArtistLink{}, false
 	}
 	return ArtistLink{Type: r.Type, URL: r.URL.Resource}, true

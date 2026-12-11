@@ -5,7 +5,9 @@
 -- submission_id and user_id name the first accepted upload to carry the
 -- artist and its member; user_id is NULL for a row no member brought.
 -- links is the JSON array of the artist's MusicBrainz URL relations,
--- written once at links_at, and NULL until then. The picture columns
+-- written once at links_at, and NULL until then. links_tries counts the
+-- lookups that failed short of an outage, and links_retry_at is the
+-- instant the next may run, NULL before the first failure. The picture columns
 -- are covers' (0008_pictures.sql), and as there, state and source carry
 -- no CHECK: Go validates both against closed vocabularies.
 CREATE TABLE artist_photos (
@@ -16,6 +18,8 @@ CREATE TABLE artist_photos (
 	user_id BLOB REFERENCES users (id),
 	links TEXT CHECK (links IS NULL OR (json_valid(links) AND json_type(links) = 'array')),
 	links_at INTEGER,
+	links_tries INTEGER NOT NULL DEFAULT 0 CHECK (links_tries >= 0),
+	links_retry_at INTEGER,
 	picture_id BLOB REFERENCES pictures (id),
 	state TEXT NOT NULL,
 	source TEXT,

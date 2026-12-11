@@ -486,17 +486,47 @@ func TestCoversDoNotWaitForLinks(t *testing.T) {
 }
 
 // A lookup that fails for one artist, short of an outage, leaves that
-// artist queued and holds none of the artists behind it. Only a 404
-// stores an artist with no links.
+// artist queued and holds none of the artists behind it. The row waits
+// out a backoff that doubles with each failure before it is tried
+// again, and it is never given up. Only a 404 stores an artist with no
+// links. The store's clock is fixed at 1_700_000_000_000_000 µs.
 //
 // Mutation: fillLinks stores empty links on any error but an outage,
 // so the 403 empties forbidden's links for good.
 // Mutation: fillLinks returns on any error, so the 403 holds Portishead
 // and Beth Gibbons behind it.
+// Mutation: the queue ignores links_retry_at, so the second round asks
+// for forbidden again at once.
+// Mutation: the backoff does not double, so the second failure's retry
+// is 5s after the clock rather than 10s.
 func TestFillKeepsAFailedLookupQueued(t *testing.T) {
 	f := newArtistFixture(t)
 	f.seed(t, submission{id: subA, member: memberA, unit: "album", st: "accepted", at: 100,
 		credits: [][2]string{{forbidden, "Refused"}, {portishead, "Portishead"}, {beth, "Beth Gibbons"}}})
+	asked := func() int {
+		var n int
+		for _, p := range f.srv.requested() {
+			if p == "/ws/2/artist/"+forbidden {
+				n++
+			}
+		}
+		return n
+	}
+	retry := func() (tries int, at int64) {
+		t.Helper()
+		type row struct {
+			tries int
+			at    sql.NullInt64
+		}
+		got, err := store.QueryAll(t.Context(), f.h, func(rows *sql.Rows) (row, error) {
+			var r row
+			return r, rows.Scan(&r.tries, &r.at)
+		}, `SELECT links_tries, links_retry_at FROM artist_photos WHERE mb_artist_id = ?`, forbidden)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("read forbidden's retry: %v, %d rows", err, len(got))
+		}
+		return got[0].tries, got[0].at.Int64
+	}
 
 	for round := range 2 {
 		if err := f.s.fillArtists(t.Context(), f.mb, discardLog); err != nil {
@@ -513,13 +543,115 @@ func TestFillKeepsAFailedLookupQueued(t *testing.T) {
 	if got := f.storedLinks(t); !maps.Equal(got, want) {
 		t.Errorf("links =\n%q\nwant\n%q", got, want)
 	}
-	var asked int
-	for _, p := range f.srv.requested() {
-		if p == "/ws/2/artist/"+forbidden {
-			asked++
+	if n := asked(); n != 1 {
+		t.Errorf("forbidden was looked up %d times in two rounds inside its backoff, want 1", n)
+	}
+	if tries, at := retry(); tries != 1 || at != 1_700_000_005_000_000 {
+		t.Errorf("after one failure, tries %d retry at %d, want 1 and 1_700_000_005_000_000", tries, at)
+	}
+
+	exec(t, f.h, `UPDATE artist_photos SET links_retry_at = 0 WHERE mb_artist_id = ?`, forbidden)
+	if err := f.s.fillArtists(t.Context(), f.mb, discardLog); err != nil {
+		t.Fatalf("fillArtists once the backoff passed: %v", err)
+	}
+	if n := asked(); n != 2 {
+		t.Errorf("forbidden was looked up %d times, want 2: once its backoff passed, it is tried again", n)
+	}
+	if tries, at := retry(); tries != 2 || at != 1_700_000_010_000_000 {
+		t.Errorf("after two failures, tries %d retry at %d, want 2 and 1_700_000_010_000_000", tries, at)
+	}
+	if got := f.storedLinks(t)[forbidden]; got != "" {
+		t.Errorf("forbidden's links = %q, want none stored", got)
+	}
+}
+
+// The links backoff doubles from fillInterval and stops at an hour.
+//
+// Mutation: linksBackoff has no ceiling, so the twentieth failure waits
+// past a month.
+func TestLinksBackoff(t *testing.T) {
+	tests := []struct {
+		tries int
+		want  time.Duration
+	}{
+		{0, 5 * time.Second},
+		{1, 10 * time.Second},
+		{9, 2560 * time.Second},
+		{10, time.Hour},
+		{20, time.Hour},
+		{70, time.Hour},
+	}
+	for _, tt := range tests {
+		if got := linksBackoff(tt.tries); got != tt.want {
+			t.Errorf("linksBackoff(%d) = %v, want %v", tt.tries, got, tt.want)
 		}
 	}
-	if asked != 2 {
-		t.Errorf("forbidden was looked up %d times in two rounds, want 2: it stays queued", asked)
+}
+
+// A submission whose rows fail to write ends the round, so a later
+// upload of the same artist can't take the first carrier's place; the
+// next round writes both in accepted order.
+//
+// Mutation: fillArtists logs a failed write and goes on, so subB
+// becomes Portishead's first carrier.
+func TestFillHoldsTheRoundOnAFailedWrite(t *testing.T) {
+	f := newArtistFixture(t)
+	f.seed(t, submission{id: subA, member: memberA, unit: "album", st: "accepted", at: 100,
+		credits: [][2]string{{portishead, "Portishead"}}})
+	f.seed(t, submission{id: subB, member: memberB, unit: "album", st: "accepted", at: 200,
+		credits: [][2]string{{portishead, "Portishead"}}})
+	// A trigger takes no bound parameters, so subA is a blob literal.
+	exec(t, f.h, `CREATE TRIGGER hold_a BEFORE INSERT ON artist_photos
+		WHEN NEW.submission_id = X'`+subA+`' BEGIN SELECT RAISE(ABORT, 'held'); END`)
+
+	if err := f.s.fillArtists(t.Context(), f.mb, discardLog); err == nil {
+		t.Fatal("fillArtists with subA's write refused = nil, want its error")
+	}
+	if rows := f.rows(t); len(rows) != 0 {
+		t.Errorf("rows after a refused write = %v, want none", rows)
+	}
+
+	exec(t, f.h, `DROP TRIGGER hold_a`)
+	if err := f.s.fillArtists(t.Context(), f.mb, discardLog); err != nil {
+		t.Fatalf("fillArtists once the write succeeds: %v", err)
+	}
+	want := []artistRow{{artist: "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11", submission: subA, user: memberA}}
+	if got := f.rows(t); !slices.Equal(got, want) {
+		t.Errorf("rows = %v, want %v", got, want)
+	}
+}
+
+// One round looks up at most maxLookupsARound artists, so a long queue
+// never holds the next round's rows for long.
+//
+// Mutation: fillLinks walks the whole queue in one round.
+func TestFillCapsLookupsARound(t *testing.T) {
+	f := newArtistFixture(t)
+	var credits [][2]string
+	for n := 1; n <= 14; n++ {
+		credits = append(credits, [2]string{trackArtist(n), fmt.Sprintf("Track Artist %d", n)})
+	}
+	f.seed(t, submission{id: subComp, member: memberA, unit: "album", st: "accepted", at: 300, credits: credits})
+	stored := func() int {
+		var n int
+		for _, l := range f.storedLinks(t) {
+			if l != "" {
+				n++
+			}
+		}
+		return n
+	}
+
+	if err := f.s.fillArtists(t.Context(), f.mb, discardLog); err != nil {
+		t.Fatalf("fillArtists: %v", err)
+	}
+	if n := stored(); n != 12 {
+		t.Errorf("artists with links after one round = %d, want 12", n)
+	}
+	if err := f.s.fillArtists(t.Context(), f.mb, discardLog); err != nil {
+		t.Fatalf("fillArtists: %v", err)
+	}
+	if n := stored(); n != 14 {
+		t.Errorf("artists with links after two rounds = %d, want 14", n)
 	}
 }

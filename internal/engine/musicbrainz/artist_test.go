@@ -71,12 +71,15 @@ func TestArtistLinks(t *testing.T) {
 //
 // Mutation: linkOf accepts any scheme, so the javascript: address is
 // kept.
+// Mutation: linkOf accepts userinfo, so the address that names Discogs
+// before its real host is kept.
 func TestArtistLinksDropsWhatItCannotTrust(t *testing.T) {
 	long := "https://example.com/" + strings.Repeat("a", maxLinkBytes)
 	body := `{"id":"` + portisheadID + `","relations":[
 		{"type":"official homepage","target-type":"url","url":{"resource":"javascript:alert(1)"}},
 		{"type":"official homepage","target-type":"url","url":{"resource":"javascript://example.com/%0aalert(1)"}},
 		{"type":"official homepage","target-type":"url","url":{"resource":"/relative/path"}},
+		{"type":"official homepage","target-type":"url","url":{"resource":"https://www.discogs.com@evil.example/artist/1"}},
 		{"type":"official homepage","target-type":"url","url":{"resource":"https://"}},
 		{"type":"official homepage","target-type":"url","url":{"resource":"` + long + `"}},
 		{"type":"","target-type":"url","url":{"resource":"https://example.com/untyped"}},
