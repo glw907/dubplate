@@ -51,8 +51,44 @@ const BAD_ESCAPE = /%(?![0-9a-fA-F]{2})/;
 // a control byte), and the userinfo characters it takes.
 const BAD_HOST = /[\\ {}|^`[]/;
 const USERINFO = /^[A-Za-z0-9\-._:~!$&'()*+,;=%@]*$/;
-// A bracketed host is an IPv6 address, with an optional escaped zone.
-const IPV6 = /^\[[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(%25[^\]]+)?\]$/;
+// The characters a host takes as they are (Go's `shouldEscape` for a host).
+const HOST_PLAIN = /^[A-Za-z0-9\-_.~!$&'()*+,;=:[\]<>"]$/;
+
+/**
+ * Whether an IPv6 zone holds an escape Go's encodeZone rule refuses: one
+ * other than `%25` or `%20` that stands for a character a host would
+ * need escaped.
+ */
+function badZoneEscape(zone: string): boolean {
+  for (const m of zone.matchAll(/%([0-9a-fA-F]{2})/g)) {
+    const code = parseInt(m[1], 16);
+    if (code === 0x25 || code === 0x20) continue;
+    if (code >= 0x80 || !HOST_PLAIN.test(String.fromCharCode(code))) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether `host`, in brackets, is an IPv6 address with an optional
+ * escaped zone, as Go's `url.Parse` takes it. The browser's own IPv6
+ * parser judges the address, which agrees with Go's; the zone follows
+ * Go's character and escape rules.
+ */
+function badBracketed(host: string): boolean {
+  if (!host.endsWith(']')) return true;
+  const inner = host.slice(1, -1);
+  const z = inner.indexOf('%25');
+  const addr = z === -1 ? inner : inner.slice(0, z);
+  if (!addr.includes(':')) return true;
+  try {
+    new URL(`https://[${addr}]/`);
+  } catch {
+    return true;
+  }
+  if (z === -1) return false;
+  const zone = inner.slice(z + 3);
+  return zone === '' || BAD_HOST.test(zone) || BAD_ESCAPE.test(zone) || badZoneEscape(zone);
+}
 // In a host, an escape must be `%25` or stand for a byte of 0x80 or more.
 const HOST_ESCAPE = /%(?!25|[89a-fA-F][0-9a-fA-F])/;
 
@@ -70,7 +106,7 @@ function linkProblem(link: string): boolean {
   const host = colon > close ? hostPort.slice(0, colon) : hostPort;
   const port = colon > close ? hostPort.slice(colon + 1) : '';
   if (port !== '' && !/^\d+$/.test(port)) return true;
-  if (host.startsWith('[')) return !IPV6.test(host) || afterQueryEscape(link);
+  if (host.startsWith('[')) return badBracketed(host) || afterQueryEscape(link);
   if (host === '' || host.includes(':') || BAD_HOST.test(host) || HOST_ESCAPE.test(host)) return true;
   return afterQueryEscape(link);
 }
