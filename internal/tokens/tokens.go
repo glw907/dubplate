@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/glw907/dubplate/internal/atomicfile"
@@ -163,40 +164,66 @@ func (s Store) Write(name string, values map[string]string) error {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return fmt.Errorf("create the tokens leaf: %w", err)
 	}
+	// A copy an earlier crash stranded may hold the token this write
+	// replaces, so it goes before the new one lands.
+	if _, err := s.sweep(name); err != nil {
+		return err
+	}
 	return s.write(filepath.Join(s.dir, name), FileMode, func(w io.Writer) error {
 		_, err := w.Write(append(data, '\n'))
 		return err
 	})
 }
 
-// Clear removes source's file, and any temp file a write that a crash
-// stopped before its rename left beside it, which may hold a token too.
-// Clearing a source with none is no error.
+// Clear removes source's file, then any temp file a crash left before
+// its rename, which may hold a token too. It removes the live file
+// first, so a stray it can't remove never keeps the token being
+// revoked. Clearing a source with none is no error.
 func (s Store) Clear(name string) error {
 	if err := s.known(name); err != nil {
 		return err
 	}
-	// The pattern is atomicfile's temp name; name is from the closed set,
-	// so it carries no glob metacharacter.
-	stranded, err := filepath.Glob(filepath.Join(s.dir, name+".tmp-*"))
-	if err != nil {
-		return fmt.Errorf("list stranded temp files: %w", err)
+	err := os.Remove(filepath.Join(s.dir, name))
+	removed := err == nil
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return fmt.Errorf("remove the token file: %w", err)
 	}
-	removed := false
-	for _, path := range append(stranded, filepath.Join(s.dir, name)) {
-		err := os.Remove(path)
-		switch {
-		case errors.Is(err, os.ErrNotExist):
-		case err != nil:
-			return fmt.Errorf("remove the token file: %w", err)
-		default:
-			removed = true
+	swept, sweepErr := s.sweep(name)
+	if removed || swept {
+		if err := atomicfile.SyncDir(s.dir); err != nil {
+			return errors.Join(sweepErr, err)
 		}
 	}
-	if !removed {
-		return nil
+	return sweepErr
+}
+
+// sweep removes each temp file atomicfile names after source's file,
+// <name>.tmp-*, that a crash stranded before its rename, and reports
+// whether it removed any. It lists the leaf rather than globbing a path,
+// so nothing in the state directory's own name is read as a pattern.
+func (s Store) sweep(name string) (bool, error) {
+	entries, err := os.ReadDir(s.dir)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("list the tokens leaf: %w", err)
 	}
-	return atomicfile.SyncDir(s.dir)
+	var removed bool
+	var errs []error
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), name+".tmp-") {
+			continue
+		}
+		if err := os.Remove(filepath.Join(s.dir, e.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, fmt.Errorf("remove a stranded temp file: %w", err))
+			continue
+		}
+		removed = true
+	}
+	return removed, errors.Join(errs...)
 }
 
 // Mode returns the permission bits of source's file and reports whether

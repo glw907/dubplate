@@ -388,6 +388,74 @@ func TestTokensClearRemovesAStrandedCopy(t *testing.T) {
 	}
 }
 
+// TestTokensReplaceRemovesAStrandedCopy proves a save sweeps a temp
+// file an earlier crash left, so rotating a token by saving a new one
+// leaves no copy of the old.
+func TestTokensReplaceRemovesAStrandedCopy(t *testing.T) {
+	useService(t, discogsTakes(goodToken))
+	state := t.TempDir()
+	leaf := Leaf(state)
+	dir := filepath.Join(state, "tokens")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stranded := filepath.Join(dir, "discogs.tmp-654321")
+	if err := os.WriteFile(stranded, []byte(`{"token":"old"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := save(t, leaf, "discogs", map[string]string{"token": goodToken}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stranded); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the stranded copy survived a save: %v", err)
+	}
+}
+
+// TestTokensClearRemovesTheTokenWhenAStrayStays plants a stray that
+// can't be removed, a non-empty directory under the temp name, and
+// proves the live token is gone though Clear reports the stray.
+func TestTokensClearRemovesTheTokenWhenAStrayStays(t *testing.T) {
+	useService(t, discogsTakes(goodToken))
+	state := t.TempDir()
+	leaf := Leaf(state)
+	if err := save(t, leaf, "discogs", map[string]string{"token": goodToken}); err != nil {
+		t.Fatal(err)
+	}
+	stuck := filepath.Join(state, "tokens", "discogs.tmp-stuck")
+	if err := os.MkdirAll(filepath.Join(stuck, "inside"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := leaf.Clear("discogs"); err == nil {
+		t.Error("Clear = nil, want the stray's error")
+	}
+	if set, err := isSet(leaf, "discogs"); err != nil || set {
+		t.Errorf("after Clear the token is set = %v, %v; want gone", set, err)
+	}
+}
+
+// TestTokensSweepReadsNoPatternInTheStateDirectory puts a glob
+// metacharacter in the state directory's name and proves a clear still
+// removes the stray.
+func TestTokensSweepReadsNoPatternInTheStateDirectory(t *testing.T) {
+	useService(t, discogsTakes(goodToken))
+	state := filepath.Join(t.TempDir(), "dub[1")
+	leaf := Leaf(state)
+	if err := save(t, leaf, "discogs", map[string]string{"token": goodToken}); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(state, "tokens")
+	stranded := filepath.Join(dir, "discogs.tmp-1")
+	if err := os.WriteFile(stranded, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := leaf.Clear("discogs"); err != nil {
+		t.Fatalf("Clear under a state directory named with [ = %v", err)
+	}
+	if _, err := os.Stat(stranded); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the stray survived: %v", err)
+	}
+}
+
 // TestTokensModeRefusesALink plants a symbolic link at the token path,
 // pointing at a 0600 file, and proves Mode refuses it rather than
 // reporting the target's mode.
