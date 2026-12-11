@@ -29,6 +29,7 @@ import (
 	"github.com/glw907/dubplate/internal/intake"
 	"github.com/glw907/dubplate/internal/ops/admin"
 	"github.com/glw907/dubplate/internal/ops/jobs"
+	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/serve"
 	"github.com/glw907/dubplate/internal/store"
 	"github.com/glw907/dubplate/internal/webapp"
@@ -105,6 +106,7 @@ func newProductionRegistry() *config.Registry {
 	serve.RegisterTrustedProxy(reg)
 	admin.Register(reg)
 	intake.Register(reg)
+	pictures.Register(reg)
 	return reg
 }
 

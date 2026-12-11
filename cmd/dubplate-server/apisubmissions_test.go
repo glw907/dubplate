@@ -369,7 +369,7 @@ func TestAPI_ManifestFaultsHaveTheirDetails(t *testing.T) {
 	a := newSubmissionHarness(t)
 	member := a.session("member@example.com", time.Now())
 	for name, tt := range map[string]struct{ body, detail string }{
-		"a scan in separate tracks": {`{"verdict_unit":"track","container":"files","source":"cd","files":[{"path":"01.flac","size":1},{"path":"scan.jpg","size":1}]}`, "extra"},
+		"a scan in separate tracks": {`{"verdict_unit":"track","container":"files","source":"cd","files":[{"path":"01.flac","size":1,"entered_artist":"A","entered_title":"T"},{"path":"scan.jpg","size":1}]}`, "extra"},
 		"a duplicate path":          {`{"verdict_unit":"album","container":"files","source":"cd","files":[{"path":"01.flac","size":1},{"path":"01.flac","size":1}]}`, "manifest"},
 		"a negative size":           {`{"verdict_unit":"album","container":"files","source":"cd","files":[{"path":"01.flac","size":-1}]}`, "manifest"},
 	} {
@@ -382,6 +382,40 @@ func TestAPI_ManifestFaultsHaveTheirDetails(t *testing.T) {
 				t.Errorf("code %q detail %q, want invalid_request and %q", code, detail, tt.detail)
 			}
 		})
+	}
+}
+
+// TestAPI_CreateTakesTheRouteAndTheNames proves create_submission's
+// route and names cross the wire: an unlisted album reads back with its
+// route and names, and a name holding a bidi control, sent as a JSON
+// escape, answers its field's detail.
+//
+// Mutation: the decoder drops route.
+func TestAPI_CreateTakesTheRouteAndTheNames(t *testing.T) {
+	a := newSubmissionHarness(t)
+	member := a.session("member@example.com", time.Now())
+	rec := a.call("create_submission", member, `{"verdict_unit":"album","container":"files","source":"cd","route":"unlisted",
+		"entered_artist":"Nico","entered_album":"Chelsea Girl","entered_year":1967,"files":[{"path":"01.flac","size":1}]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create = %d %s, want 200", rec.Code, rec.Body)
+	}
+	var created ops.CreateSubmissionResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	rec = a.call("get_submission", member, `{"submission_id":"`+created.SubmissionID.String()+`"}`)
+	var got ops.GetSubmissionResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("get = %d %s: %v", rec.Code, rec.Body, err)
+	}
+	if got.Route != "unlisted" || got.Artist != "Nico" || got.Album != "Chelsea Girl" {
+		t.Errorf("get = route %q, %q by %q; want unlisted, Chelsea Girl by Nico", got.Route, got.Album, got.Artist)
+	}
+
+	rec = a.call("create_submission", member, `{"verdict_unit":"album","container":"files","source":"cd",
+		"entered_artist":"Ni\u202eco","files":[{"path":"01.flac","size":1}]}`)
+	if code, detail, _ := errorBody(t, rec); rec.Code != http.StatusBadRequest || code != "invalid_request" || detail != "invalid_entered_artist" {
+		t.Errorf("a bidi control = %d %q %q, want 400 invalid_request invalid_entered_artist", rec.Code, code, detail)
 	}
 }
 

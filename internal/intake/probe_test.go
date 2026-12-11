@@ -328,9 +328,10 @@ func TestProbeAcceptRefusesADuplicate(t *testing.T) {
 // Each outcome stores its columns: a strong match its release id, its
 // candidate, and when it ran; a weak match its candidate and when it
 // ran, but no release id. The candidate is intake's own snake_case
-// shape.
+// shape, and only an accepted one carries its release's credits.
 //
 // Mutation: commitProbe writes match_candidate NULL.
+// Mutation: the probe stores credits for an album it pushes back.
 func TestProbeStoresTheCandidate(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -339,9 +340,12 @@ func TestProbeStoresTheCandidate(t *testing.T) {
 		releaseID   string
 		candidateID string
 		zeroAlbum   bool
+		keys        []string
 	}{
-		{name: "strong", tracks: strongAlbum, releaseID: strongRelease, candidateID: strongRelease, zeroAlbum: true},
-		{name: "weak", tracks: weakAlbum, search: []string{weakRelease}, candidateID: weakRelease},
+		{name: "strong", tracks: strongAlbum, releaseID: strongRelease, candidateID: strongRelease, zeroAlbum: true,
+			keys: []string{"album", "artist", "credits", "distance", "pairs", "penalties", "release_id"}},
+		{name: "weak", tracks: weakAlbum, search: []string{weakRelease}, candidateID: weakRelease,
+			keys: []string{"album", "artist", "distance", "pairs", "penalties", "release_id"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -362,7 +366,7 @@ func TestProbeStoresTheCandidate(t *testing.T) {
 			if err := json.Unmarshal([]byte(got.candidate.String), &raw); err != nil {
 				t.Fatalf("match_candidate %q: %v", got.candidate.String, err)
 			}
-			if keys := slices.Sorted(maps.Keys(raw)); !slices.Equal(keys, []string{"distance", "pairs", "penalties", "release_id"}) {
+			if keys := slices.Sorted(maps.Keys(raw)); !slices.Equal(keys, tt.keys) {
 				t.Errorf("match_candidate keys = %q", keys)
 			}
 			var mc struct {

@@ -244,7 +244,10 @@ type checkingSubmission struct {
 	container gate.Container
 	// allowlist is the collection's admission_format_allowlist.
 	allowlist sql.NullString
-	files     []checkedFile
+	// route is the collection's intake_route, NULL for one the server
+	// does not route to.
+	route sql.NullString
+	files []checkedFile
 }
 
 type checkedFile struct {
@@ -277,9 +280,9 @@ func (in *Intake) judge(ctx context.Context, subID id.ID) (verdict, error) {
 // while it is checking, and returns errWrongState when it is not.
 func (in *Intake) readChecking(ctx context.Context, subID id.ID) (checkingSubmission, error) {
 	sub := checkingSubmission{id: subID}
-	err := in.cfg.Store.QueryRow(ctx, `SELECT s.verdict_unit, s.container, c.admission_format_allowlist
+	err := in.cfg.Store.QueryRow(ctx, `SELECT s.verdict_unit, s.container, c.admission_format_allowlist, c.intake_route
 		FROM submissions s JOIN collections c ON c.id = s.collection_id WHERE s.id = ? AND s.state = ?`,
-		subID, stateChecking).Scan(&sub.unit, &sub.container, &sub.allowlist)
+		subID, stateChecking).Scan(&sub.unit, &sub.container, &sub.allowlist, &sub.route)
 	if errors.Is(err, sql.ErrNoRows) {
 		return checkingSubmission{}, fmt.Errorf("%w: %s is not checking", errWrongState, subID)
 	}
@@ -314,7 +317,7 @@ func (in *Intake) judgeFiles(ctx context.Context, sub checkingSubmission, p gate
 		v.files = append(v.files, fileVerdict{id: f.id, result: res})
 		results = append(results, res)
 	}
-	v.conclude(sub.unit, results, extras)
+	v.conclude(sub.unit, sub.route.String == string(routeUnlisted), results, extras)
 	return v, nil
 }
 
@@ -375,7 +378,7 @@ func (in *Intake) judgeZIP(ctx context.Context, sub checkingSubmission, lim limi
 		v.members = append(v.members, member)
 	}
 	extras = append(extras, walk.Extras...)
-	v.conclude(sub.unit, results, extras)
+	v.conclude(sub.unit, sub.route.String == string(routeUnlisted), results, extras)
 	return v, nil
 }
 

@@ -250,6 +250,9 @@ func TestServiceCreateClientFaults(t *testing.T) {
 	}{
 		{"a separate-tracks manifest naming a scan", func(r *ops.CreateSubmissionRequest) {
 			r.VerdictUnit = "track"
+			for i := range r.Files {
+				r.Files[i].EnteredArtist, r.Files[i].EnteredTitle = "Artist", "Title"
+			}
 			r.Files = append(r.Files, ops.ManifestFile{Path: "scan.jpg", Size: 5})
 		}, ops.DetailExtra},
 		{"a duplicate path", func(r *ops.CreateSubmissionRequest) {
