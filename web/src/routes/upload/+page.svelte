@@ -74,7 +74,8 @@ operation as signed out reads as the deck's signed-out line.
     refused = [];
     failure = null;
     albums.push(...picked);
-    for (const a of picked) a.ready = prefill(a);
+    // A read that throws costs its tags only, so Upload's wait never fails.
+    for (const a of picked) a.ready = prefill(a).catch(() => undefined);
     await Promise.all(picked.map((a) => a.ready));
   }
 
@@ -142,6 +143,10 @@ operation as signed out reads as the deck's signed-out line.
     busy = true;
     failure = null;
     const nowRefused: Rejects[] = [];
+    // The alert's lines, one an album whose file list was refused, then
+    // any reason that stopped the run; announced once, after the run.
+    const lines: string[] = [];
+    let stop: Feedback | null = null;
     try {
       for (const { album, plan } of plans) {
         if (!('request' in plan)) continue;
@@ -160,15 +165,12 @@ operation as signed out reads as the deck's signed-out line.
           } else if (failed.kind === 'refused' && (failed.detail === 'manifest' || failed.detail === 'extra')) {
             // A mistake in this album's own file list stops only this album;
             // each such album adds its own line.
-            const line = `${album.name}: ${failureText(failed)}`;
-            failure = { text: failure ? `${failure.text} ${line}` : line, tone: 'error' };
-            announceFeedback({ text: line, tone: 'error' });
+            lines.push(`${album.name}: ${failureText(failed)}`);
           } else {
             // A limit or a check the server could not make names its own
             // reason; the album stays on the list to try again.
             const reason = result.reasons[0];
-            failure = reason ? { text: `${reason.friendly} ${reason.nextStep}`.trim(), tone: 'warning' } : failureFeedback(failed);
-            announceFeedback(failure);
+            stop = reason ? { text: `${reason.friendly} ${reason.nextStep}`.trim(), tone: 'warning' } : failureFeedback(failed);
             break;
           }
         }
@@ -177,9 +179,14 @@ operation as signed out reads as the deck's signed-out line.
       refused = nowRefused;
       busy = false;
     }
-    if (Object.keys(errors).length > 0) {
-      // Focus goes to the field, so a refusal beside it is announced.
-      if (nowRefused.length > 0) announceFeedback({ text: WRONG.heading, tone: 'error' });
+    const text = [...lines, ...(stop ? [stop.text] : [])].join(' ');
+    failure = text ? { text, tone: lines.length > 0 ? 'error' : (stop?.tone ?? 'warning') } : null;
+    const fieldErrors = Object.keys(errors).length > 0;
+    // One announcement: the alert's text, with the refusal's heading when
+    // focus goes to a field and not to the refusal.
+    const spoken = [fieldErrors && nowRefused.length > 0 ? WRONG.heading : '', text].filter(Boolean).join(' ');
+    if (spoken) announceFeedback({ text: spoken, tone: failure?.tone ?? 'error' });
+    if (fieldErrors) {
       await focusFirstError();
     } else if (nowRefused.length > 0) {
       await focusAfter('#upload-refused');
@@ -207,7 +214,13 @@ operation as signed out reads as the deck's signed-out line.
     if (!carriesFiles(event)) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = busy ? 'none' : 'copy';
-    if (!busy) dragging = true;
+    if (busy) {
+      dragging = false;
+      return;
+    }
+    // A drag that entered while busy was never counted; count it now.
+    if (depth === 0) depth = 1;
+    dragging = true;
   }
 
   function dragEnd(): void {
