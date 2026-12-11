@@ -24,6 +24,7 @@ var renderedUploadRows = []renderedRow{
 	{id: "upload/remove-focus", consumptions: 1},
 	{id: "upload/limit-keeps-album", consumptions: 1},
 	{id: "upload/track-name-rule", consumptions: 1},
+	{id: "upload/store-link-rule", consumptions: 1},
 }
 
 // renderedUploadCaptures are the page's own capture-matrix states, which

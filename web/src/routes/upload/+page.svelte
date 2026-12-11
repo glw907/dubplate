@@ -31,7 +31,7 @@ operation as signed out reads as the deck's signed-out line.
   import SiteHeader from '#lib/components/SiteHeader.svelte';
   import { createSubmission, type Rejects } from '#lib/api/submissions.js';
   import { documentTitle } from '#lib/copy/title.js';
-  import { DROP, EMPTY, INTRO, INTRO_IOS, UPLOAD_TITLE, WRONG } from '#lib/copy/upload.js';
+  import { DROP, EMPTY, INTRO, INTRO_IOS, READY, UPLOAD_TITLE, WRONG } from '#lib/copy/upload.js';
   import { announce } from '#lib/announcer.svelte.js';
   import { announceFeedback, failureFeedback, failureText, type Feedback } from '#lib/feedback.js';
   import FilmPhoto from '#lib/photos/FilmPhoto.svelte';
@@ -51,6 +51,10 @@ operation as signed out reads as the deck's signed-out line.
   let batch = $state(new SourceAnswer());
   let errors = $state<Record<string, FieldErrors>>({});
   let batchSourceMissing = $state(false);
+  let checked = $state(false);
+  // Runs finished so far: a pick that began before the last run ended
+  // must not clear that run's alerts.
+  let runs = 0;
   let refused = $state<Rejects[]>([]);
   let failure = $state<Feedback | null>(null);
   let busy = $state(false);
@@ -61,7 +65,8 @@ operation as signed out reads as the deck's signed-out line.
 
   async function pickFiles(files: File[]): Promise<void> {
     try {
-      await add(albumsFromFiles(files));
+      const since = runs;
+      await add(albumsFromFiles(files), since);
     } catch {
       failure = failureFeedback({ kind: 'failed' });
       announceFeedback(failure);
@@ -75,14 +80,16 @@ operation as signed out reads as the deck's signed-out line.
   // What is sent is fixed at Upload, so albums that arrive while an upload
   // runs are held and appended once it ends. A new pick otherwise clears
   // the last run's alerts.
-  async function add(picked: PickedAlbum[]): Promise<void> {
+  async function add(picked: PickedAlbum[], since = runs): Promise<void> {
     if (picked.length === 0) return;
     if (busy) {
       held.push(...picked);
       return;
     }
-    refused = [];
-    failure = null;
+    if (since === runs) {
+      refused = [];
+      failure = null;
+    }
     await append(picked);
   }
 
@@ -131,6 +138,7 @@ operation as signed out reads as the deck's signed-out line.
     refused = [];
     failure = null;
     batchSourceMissing = false;
+    checked = false;
     batch = new SourceAnswer();
     await focusAfter(null);
   }
@@ -153,6 +161,7 @@ operation as signed out reads as the deck's signed-out line.
     try {
       await send();
     } finally {
+      runs += 1;
       releaseHeld();
     }
   }
@@ -168,6 +177,7 @@ operation as signed out reads as the deck's signed-out line.
     for (const { album, plan } of plans) if ('errors' in plan) found[album.id] = plan.errors;
     errors = found;
     batchSourceMissing = batch.source === undefined && albums.some((a) => !a.ownSource);
+    checked = true;
     if (Object.keys(found).length > 0) {
       await focusFirstError();
       return;
@@ -216,7 +226,10 @@ operation as signed out reads as the deck's signed-out line.
     const fieldErrors = Object.keys(errors).length > 0;
     // One announcement: the alert's text, with the refusal's heading when
     // focus goes to a field and not to the refusal.
-    const spoken = [fieldErrors && nowRefused.length > 0 ? WRONG.heading : '', text].filter(Boolean).join(' ');
+    // Albums held during the run rejoin the list after it; the run's one
+    // line says so, since a second announcement would cancel the first.
+    const waiting = held.length === 0 ? '' : held.length === 1 ? READY.heldOne : `${held.length}${READY.heldMany}`;
+    const spoken = [fieldErrors && nowRefused.length > 0 ? WRONG.heading : '', text, waiting].filter(Boolean).join(' ');
     // When focus moves, the line is spoken politely, after what the
     // focused group or field reads; assertive only when focus stays.
     const focusMoves = fieldErrors || nowRefused.length > 0 || albums.length === 0;
@@ -281,7 +294,8 @@ operation as signed out reads as the deck's signed-out line.
     dragEnd();
     if (busy) return;
     try {
-      await add(await albumsFromDrop(event.dataTransfer));
+      const since = runs;
+      await add(await albumsFromDrop(event.dataTransfer), since);
     } catch {
       failure = failureFeedback({ kind: 'failed' });
       announceFeedback(failure);
@@ -317,6 +331,7 @@ operation as signed out reads as the deck's signed-out line.
       {batch}
       {errors}
       {batchSourceMissing}
+      {checked}
       {busy}
       onremove={(album) => void removeAlbum(album)}
       onstartover={() => void startOver()}

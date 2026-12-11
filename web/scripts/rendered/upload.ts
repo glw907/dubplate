@@ -643,6 +643,27 @@ export async function uploadRows(kit: Kit): Promise<void> {
     };
   });
 
+  // A store link the server would refuse is caught at its own field
+  // before any album is sent, once for the batch.
+  await guardedRow(kit, 'upload/store-link-rule', async (context) => {
+    const { page, ok, detail } = await openUpload(kit, context);
+    const sent = createLog(page);
+    await pick(page, [flacFile('LKJ - Rainbow.flac'), { name: 'Culture - Two Sevens Clash.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') }]);
+    const selects = kindSelect(page);
+    for (let n = 0; n < (await selects.count()); n++) await selects.nth(n).selectOption('unlisted');
+    await answer(page, 'bought');
+    await page.locator('#source-store').fill('shop.example.test/album');
+    await page.getByRole('button', { name: `${READY.uploadLead}2${READY.albums}`, exact: true }).click();
+    const lines = await page.getByText(API_DETAILS.store_url, { exact: true }).count();
+    const mark = await page.locator('#source-store').getAttribute('aria-invalid');
+    const focused = await page.evaluate(() => document.activeElement?.id ?? '');
+    return {
+      fixture: ok,
+      property: lines === 1 && mark === 'true' && focused === 'source-store' && sent.bodies.length === 0,
+      detail: `${detail}; store errors shown ${lines}; aria-invalid ${mark}; focused #${focused}; creates sent ${sent.bodies.length}`
+    };
+  });
+
   // A refused manifest (#228's twin is proved in Go): three MP3s sent to
   // Unlisted music come back as not FLAC, and the page says so in the
   // deck's words with the reason's own next step, with the list gone.

@@ -70,7 +70,9 @@ export const READY = {
   track: ' track',
   files: ' files',
   file: ' file',
-  zip: 'A .zip'
+  zip: 'A .zip',
+  heldOne: '1 more album is ready to upload.',
+  heldMany: ' more albums are ready to upload.'
 };
 
 /** The three answers to "Add as" (deck `kind_*`). */

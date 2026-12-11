@@ -27,8 +27,10 @@ async function tagsOf(file: File): Promise<Map<string, string>> {
 // a name that carries one and the member could not see it in the field.
 const UNSEEN = /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
 
-// The server's longest name, in bytes of UTF-8; a longer tag is passed
-// over, as the server's own tag reading does (`internal/intake/names.go`).
+// The server's longest name, in bytes of UTF-8; a tag longer than this
+// once cleaned is passed over. The server's own tag reading measures the
+// raw tag and also passes over one holding a control character, so the
+// two can differ on a dirty tag; the member corrects what the page fills.
 const MAX_NAME_BYTES = 512;
 const encoder = new TextEncoder();
 

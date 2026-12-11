@@ -16,7 +16,7 @@ and the menus' actions do nothing.
   import { tick } from 'svelte';
   import Icon from '#lib/components/Icon.svelte';
   import { KINDS, READY, SOURCE } from '#lib/copy/upload.js';
-  import type { FieldErrors } from '#lib/upload/manifest.js';
+  import { storeProblem, type FieldErrors } from '#lib/upload/manifest.js';
   import { SourceAnswer, type PickedAlbum } from '#lib/upload/picked.svelte.js';
   import AlbumNames from './AlbumNames.svelte';
   import SourceFields from './SourceFields.svelte';
@@ -28,13 +28,15 @@ and the menus' actions do nothing.
     errors: Record<string, FieldErrors>;
     /** Whether the batch's own source question is unanswered for an album that needs it. */
     batchSourceMissing: boolean;
+    /** Whether Upload has checked the answers, so a bad store link shows its error. */
+    checked: boolean;
     busy: boolean;
     onremove: (album: PickedAlbum) => void;
     onstartover: () => void;
     onupload: () => void;
   }
 
-  let { albums, batch, errors, batchSourceMissing, busy, onremove, onstartover, onupload }: Props = $props();
+  let { albums, batch, errors, batchSourceMissing, checked, busy, onremove, onstartover, onupload }: Props = $props();
 
   const many = $derived(albums.length > 1);
   // The batch's question shows while any album still takes its answer.
@@ -169,6 +171,7 @@ and the menus' actions do nothing.
                 name={`source-${album.id}`}
                 context={album.name}
                 error={errors[album.id]?.source && album.own.source === undefined ? SOURCE.required : ''}
+                storeError={errors[album.id]?.store ? storeProblem(album.own) : ''}
               />
             </div>
           {/if}
@@ -179,7 +182,12 @@ and the menus' actions do nothing.
       <AlbumNames {album} errors={errors[album.id] ?? {}} label={many ? album.name : ''} />
     {/each}
     {#if askBatch}
-      <SourceFields answer={batch} name="source" error={batchSourceMissing && batch.source === undefined ? SOURCE.required : ''} />
+      <SourceFields
+        answer={batch}
+        name="source"
+        error={batchSourceMissing && batch.source === undefined ? SOURCE.required : ''}
+        storeError={checked ? storeProblem(batch) : ''}
+      />
     {/if}
     </fieldset>
     <div class="card-actions">

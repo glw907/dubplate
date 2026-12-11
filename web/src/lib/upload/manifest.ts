@@ -9,7 +9,7 @@ import { API_DETAILS } from '#lib/copy/deck.js';
 import type { PickedAlbum, SourceAnswer } from './picked.svelte.js';
 
 /**
- * A field's error, keyed by the field: `source`, `artist`, `album`,
+ * A field's error, keyed by the field: `source`, `store`, `artist`, `album`,
  * `year`, or a track's `artist-<n>` and `title-<n>`.
  */
 export type FieldErrors = Record<string, string>;
@@ -37,6 +37,29 @@ function nameError(value: string, field: NameField): string | undefined {
   return undefined;
 }
 
+// The server's rule for a store link (`create_submission`): an absolute
+// https address with a host, at most 2048 bytes.
+const MAX_LINK_BYTES = 2048;
+
+/**
+ * The deck's line for `answer`'s store link, or empty when the server
+ * would take it: a link is checked only after "Paid download", and an
+ * empty one is no link at all.
+ */
+export function storeProblem(answer: SourceAnswer): string {
+  if (answer.source !== 'bought') return '';
+  const link = answer.storeURL.trim();
+  if (link === '') return '';
+  let ok = false;
+  try {
+    const url = new URL(link);
+    ok = url.protocol === 'https:' && url.host !== '';
+  } catch {
+    ok = false;
+  }
+  return ok && encoder.encode(link).length <= MAX_LINK_BYTES ? '' : API_DETAILS.store_url;
+}
+
 function check(errors: FieldErrors, key: string, value: string, field: NameField): void {
   const error = nameError(value, field);
   if (error !== undefined) errors[key] = error;
@@ -56,6 +79,8 @@ export function requestFor(album: PickedAlbum, batch: SourceAnswer): { request: 
   const errors: FieldErrors = {};
   const answer = answerFor(album, batch);
   if (answer.source === undefined) errors.source = 'source';
+  const store = storeProblem(answer);
+  if (store) errors.store = store;
 
   const base = {
     container: album.container,

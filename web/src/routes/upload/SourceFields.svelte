@@ -17,9 +17,11 @@ design asks for. `name` keeps each group's radios and field ids apart.
     error: string;
     /** The album an album's own question belongs to, named to screen readers. */
     context?: string;
+    /** What is wrong with the store link, or empty. */
+    storeError?: string;
   }
 
-  let { answer, name, error, context = '' }: Props = $props();
+  let { answer, name, error, context = '', storeError = '' }: Props = $props();
 </script>
 
 <ChoiceGroup
@@ -35,8 +37,18 @@ design asks for. `name` keeps each group's radios and field ids apart.
   {#if answer.source === 'bought'}
     <label class="mt-1 flex flex-col gap-1" for={`${name}-store`}>
       <span class="font-semibold">{SOURCE.storeLabel} <span class="opacity-80">{SOURCE.optional}</span></span>
-      <input id={`${name}-store`} class="input w-full sm:max-w-md" placeholder={SOURCE.storePlaceholder} bind:value={answer.storeURL} />
+      <input
+        id={`${name}-store`}
+        class="input w-full sm:max-w-md"
+        placeholder={SOURCE.storePlaceholder}
+        bind:value={answer.storeURL}
+        aria-invalid={storeError ? 'true' : undefined}
+        aria-describedby={storeError ? `${name}-store-error` : undefined}
+      />
     </label>
+    {#if storeError}
+      <p id={`${name}-store-error`} class="text-sm font-semibold whitespace-normal text-ink-error">{storeError}</p>
+    {/if}
   {:else if answer.source === 'other'}
     <label class="mt-1 flex flex-col gap-1" for={`${name}-note`}>
       <span class="font-semibold">{SOURCE.noteLabel} <span class="opacity-80">{SOURCE.optional}</span></span>
