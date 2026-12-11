@@ -107,7 +107,7 @@ and the menus' actions do nothing.
 
 <svelte:window onpointerdown={outside} onfocusin={outside} />
 
-<section class="card bg-base-100" aria-labelledby="ready-heading">
+<section class="card bg-base-100" aria-labelledby="ready-heading" aria-busy={busy}>
   <div class="card-body gap-4 p-4 sm:p-6">
     <h2 id="ready-heading" class="display text-2xl">{READY.heading}</h2>
     <!-- `contents` keeps the card's own gaps; `disabled` reaches every control inside. -->
@@ -122,7 +122,7 @@ and the menus' actions do nothing.
             </div>
             <select
               class="select col-span-2 row-start-2 w-full sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:w-44"
-              aria-label={`${READY.addAs} ${album.name}`}
+              aria-label={`${album.name}: ${READY.addAs}`}
               bind:value={album.kind}
             >
               <option value="album">{KINDS.album}</option>
@@ -145,7 +145,7 @@ and the menus' actions do nothing.
                 <Icon name="dots-three" size={20} />
               </summary>
               {#if opened[album.id]}
-                <ul class="dropdown-content menu z-10 w-60 rounded-box border-2 border-base-content bg-base-100 p-2">
+                <ul class="dropdown-content menu z-10 w-60 rounded-box border-2 border-[var(--keyline-base)] bg-base-100 p-2">
                   {#if many && !album.ownSource}
                     <li>
                       <button type="button" class="min-h-11" onclick={() => ownSource(album)} onkeydown={(e) => closeOnEscape(e, album)}>

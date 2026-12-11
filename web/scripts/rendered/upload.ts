@@ -530,7 +530,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
     const answers = await page.locator('main select').first().locator('option').allTextContents();
     return {
       fixture: ok,
-      property: selects.length === 2 && selects.every((l) => l.startsWith(`${READY.addAs} `)) && addTo === 0 && answers.join('|') === [KINDS.album, KINDS.unlisted, KINDS.tracks].join('|'),
+      property: selects.length === 2 && selects.every((l) => l.endsWith(`: ${READY.addAs}`)) && addTo === 0 && answers.join('|') === [KINDS.album, KINDS.unlisted, KINDS.tracks].join('|'),
       detail: `${detail}; selects ${json(selects)}; "Add to" ${addTo}; first select's answers ${json(answers)}`
     };
   });
@@ -616,6 +616,30 @@ export async function uploadRows(kit: Kit): Promise<void> {
       property:
         sent.bodies.length === 4 && sent.ids.length === 3 && shown && text !== '' && left.length === 1 && left[0].includes('Max Romeo') && refusal === 0 && unexpected.length === 0,
       detail: `${detail}; albums ${count}; sent ${sent.bodies.length}, created ${sent.ids.length}; warning ${json(text)}; left on the list ${json(left)}; refusal alert ${refusal}; console errors past the refusals ${json(unexpected)}`
+    };
+  });
+
+  // The server's name rule holds on every track before sending: a tab in
+  // the second track's title is refused at that track's own field.
+  await guardedRow(kit, 'upload/track-name-rule', async (context) => {
+    const { page, ok, detail } = await openUpload(kit, context);
+    const sent = createLog(page);
+    await pick(page, [flacFile('01 Dawn Penn - No No No.flac'), flacFile('02 Phyllis Dillon - Perfidia.flac')]);
+    await kindSelect(page).selectOption('tracks');
+    await filled(page, 'main input[id$="-title-1"]');
+    await page.locator('main input[id$="-title-1"]').fill('Perfidia\tlive');
+    await answer(page, 'gift');
+    await page.getByRole('button', { name: `${READY.uploadLead}2${READY.tracks}`, exact: true }).click();
+    const marks = await page.evaluate(() => ({
+      first: document.querySelector('main input[id$="-title-0"]')?.getAttribute('aria-invalid') ?? null,
+      second: document.querySelector('main input[id$="-title-1"]')?.getAttribute('aria-invalid') ?? null,
+      focused: document.activeElement?.id ?? ''
+    }));
+    const line = await page.getByText(API_DETAILS.invalid_entered_title, { exact: true }).count();
+    return {
+      fixture: ok,
+      property: marks.first === null && marks.second === 'true' && marks.focused.endsWith('-title-1') && line === 1 && sent.bodies.length === 0,
+      detail: `${detail}; marks ${json(marks)}; error lines ${line}; creates sent ${sent.bodies.length}`
     };
   });
 

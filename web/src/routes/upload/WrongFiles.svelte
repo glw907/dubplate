@@ -29,9 +29,14 @@ reads on arrival.
   }
 </script>
 
-<div id="upload-refused" tabindex="-1" role="group" aria-labelledby="upload-refused-heading" class="alert alert-soft alert-error">
+<div id="upload-refused" tabindex="-1" role="group"
+  aria-labelledby="upload-refused-heading"
+  aria-describedby="upload-refused-body"
+  class="alert alert-soft alert-error"
+>
   <div class="flow [--flow-space:.5rem] text-pretty">
     <p id="upload-refused-heading" class="font-semibold text-ink-error">{WRONG.heading}</p>
+    <div id="upload-refused-body" class="flow [--flow-space:.5rem]">
     {#if notFlac > 0}
       <p>{notFlac === 1 ? WRONG.oneNotFlac : `${notFlac}${WRONG.notFlacTail}`}</p>
     {/if}
@@ -41,5 +46,6 @@ reads on arrival.
     {#each steps as reason (reason.code)}
       <p class="text-sm"><b>{WRONG.next}</b> {reason.nextStep}</p>
     {/each}
+    </div>
   </div>
 </div>

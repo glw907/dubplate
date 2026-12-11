@@ -16,6 +16,32 @@ export type FieldErrors = Record<string, string>;
 
 const YEAR = /^\d{4}$/;
 
+// The server's rule for an entered name (`create_submission` in
+// `openapi.yaml`): at most 512 bytes of UTF-8, with no Unicode control
+// character and no bidi control.
+const MAX_NAME_BYTES = 512;
+const FORBIDDEN = /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
+const encoder = new TextEncoder();
+
+type NameField = 'artist' | 'album' | 'title';
+
+/**
+ * The deck's line for `value` as a name in `field`, or `undefined` when
+ * the server would take it, so a track's refusal lands on that track's
+ * own field rather than on whichever field the server's detail names.
+ */
+function nameError(value: string, field: NameField): string | undefined {
+  if (value === '') return API_DETAILS[`blank_entered_${field}`];
+  if (encoder.encode(value).length > MAX_NAME_BYTES) return API_DETAILS[`long_entered_${field}`];
+  if (FORBIDDEN.test(value)) return API_DETAILS[`invalid_entered_${field}`];
+  return undefined;
+}
+
+function check(errors: FieldErrors, key: string, value: string, field: NameField): void {
+  const error = nameError(value, field);
+  if (error !== undefined) errors[key] = error;
+}
+
 /** The source answer that applies to `album`: its own when it has one, else the batch's. */
 export function answerFor(album: PickedAlbum, batch: SourceAnswer): SourceAnswer {
   return album.own ?? batch;
@@ -42,8 +68,8 @@ export function requestFor(album: PickedAlbum, batch: SourceAnswer): { request: 
   if (album.kind === 'tracks') {
     const sizes = new Map(album.files.map((f) => [f.path, f.file.size]));
     album.tracks.forEach((t, n) => {
-      if (t.artist.trim() === '') errors[`artist-${n}`] = API_DETAILS.blank_entered_artist;
-      if (t.title.trim() === '') errors[`title-${n}`] = API_DETAILS.blank_entered_title;
+      check(errors, `artist-${n}`, t.artist.trim(), 'artist');
+      check(errors, `title-${n}`, t.title.trim(), 'title');
     });
     request = {
       ...base,
@@ -61,8 +87,8 @@ export function requestFor(album: PickedAlbum, batch: SourceAnswer): { request: 
     if (album.kind === 'unlisted') {
       const artist = album.artist.trim();
       const title = album.album.trim();
-      if (artist === '') errors.artist = API_DETAILS.blank_entered_artist;
-      if (title === '') errors.album = API_DETAILS.blank_entered_album;
+      check(errors, 'artist', artist, 'artist');
+      check(errors, 'album', title, 'album');
       const year = album.year.trim();
       const value = Number(year);
       if (year !== '' && (!YEAR.test(year) || value < 1000)) errors.year = API_DETAILS.entered_year;
@@ -86,7 +112,8 @@ export function requestFor(album: PickedAlbum, batch: SourceAnswer): { request: 
  * The field a refused name's detail belongs to, read from the detail's
  * own name (`blank_entered_artist` and its kin), or `null` for a refusal
  * no one field owns. A track's detail names no track, so it lands on the
- * first track with that field.
+ * first track; {@link requestFor} applies the server's rule to every
+ * track first, so only a rule the two disagree on reaches here.
  */
 export function fieldOfDetail(detail: string, album: PickedAlbum): string | null {
   const field = /^(?:blank|long|invalid)_entered_(artist|album|title)$/.exec(detail)?.[1];

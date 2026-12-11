@@ -31,7 +31,7 @@ operation as signed out reads as the deck's signed-out line.
   import SiteHeader from '#lib/components/SiteHeader.svelte';
   import { createSubmission, type Rejects } from '#lib/api/submissions.js';
   import { documentTitle } from '#lib/copy/title.js';
-  import { DROP, EMPTY, INTRO, INTRO_IOS, UPLOAD_TITLE } from '#lib/copy/upload.js';
+  import { DROP, EMPTY, INTRO, INTRO_IOS, UPLOAD_TITLE, WRONG } from '#lib/copy/upload.js';
   import { announceFeedback, failureFeedback, failureText, type Feedback } from '#lib/feedback.js';
   import FilmPhoto from '#lib/photos/FilmPhoto.svelte';
   import { CARNIVAL_FLOAT } from '#lib/photos/index.js';
@@ -58,8 +58,9 @@ operation as signed out reads as the deck's signed-out line.
 
   const empty = $derived(albums.length === 0 && uploads.list.length === 0 && refused.length === 0 && failure === null);
 
+  // A pick or drop waits while an upload runs: what is sent is fixed at Upload.
   async function add(picked: PickedAlbum[]): Promise<void> {
-    if (picked.length === 0) return;
+    if (picked.length === 0 || busy) return;
     refused = [];
     failure = null;
     albums.push(...picked);
@@ -116,10 +117,11 @@ operation as signed out reads as the deck's signed-out line.
   async function upload(): Promise<void> {
     if (busy) return;
     busy = true;
-    await Promise.all(albums.map((a) => a.ready));
+    const sending = [...albums];
+    await Promise.all(sending.map((a) => a.ready));
     busy = false;
     const found: Record<string, FieldErrors> = {};
-    const plans = albums.map((album) => ({ album, plan: requestFor(album, batch) }));
+    const plans = sending.map((album) => ({ album, plan: requestFor(album, batch) }));
     for (const { album, plan } of plans) if ('errors' in plan) found[album.id] = plan.errors;
     errors = found;
     batchSourceMissing = batch.source === undefined && albums.some((a) => !a.ownSource);
@@ -130,34 +132,42 @@ operation as signed out reads as the deck's signed-out line.
     busy = true;
     failure = null;
     const nowRefused: Rejects[] = [];
-    for (const { album, plan } of plans) {
-      // An album taken off the list since Upload was pressed is not sent.
-      if (!('request' in plan) || !albums.includes(album)) continue;
-      const result = await createSubmission(plan.request);
-      if (result.kind === 'ok') {
-        uploads.add(album.name, plan.request, album.files, result.value);
-        forget(album);
-      } else if (result.kind === 'refused_manifest') {
-        nowRefused.push(result.rejects);
-        forget(album);
-      } else {
-        const failed = result.failure;
-        const field = failed.kind === 'refused' ? fieldOfDetail(failed.detail, album) : null;
-        if (field !== null) {
-          errors[album.id] = { ...errors[album.id], [field]: failureText(failed) };
+    try {
+      for (const { album, plan } of plans) {
+        if (!('request' in plan)) continue;
+        const result = await createSubmission(plan.request);
+        if (result.kind === 'ok') {
+          uploads.add(album.name, plan.request, album.files, result.value);
+          forget(album);
+        } else if (result.kind === 'refused_manifest') {
+          nowRefused.push(result.rejects);
+          forget(album);
         } else {
-          // A limit or a check the server could not make names its own
-          // reason; the album stays on the list to try again.
-          const reason = result.reasons[0];
-          failure = reason ? { text: `${reason.friendly} ${reason.nextStep}`.trim(), tone: 'warning' } : failureFeedback(failed);
-          announceFeedback(failure);
-          break;
+          const failed = result.failure;
+          const field = failed.kind === 'refused' ? fieldOfDetail(failed.detail, album) : null;
+          if (field !== null) {
+            errors[album.id] = { ...errors[album.id], [field]: failureText(failed) };
+          } else if (failed.kind === 'refused' && (failed.detail === 'manifest' || failed.detail === 'extra')) {
+            // A mistake in this album's own file list stops only this album.
+            failure = { text: `${album.name}: ${failureText(failed)}`, tone: 'error' };
+            announceFeedback(failure);
+          } else {
+            // A limit or a check the server could not make names its own
+            // reason; the album stays on the list to try again.
+            const reason = result.reasons[0];
+            failure = reason ? { text: `${reason.friendly} ${reason.nextStep}`.trim(), tone: 'warning' } : failureFeedback(failed);
+            announceFeedback(failure);
+            break;
+          }
         }
       }
+    } finally {
+      refused = nowRefused;
+      busy = false;
     }
-    refused = nowRefused;
-    busy = false;
     if (Object.keys(errors).length > 0) {
+      // Focus goes to the field, so a refusal beside it is announced.
+      if (nowRefused.length > 0) announceFeedback({ text: WRONG.heading, tone: 'error' });
       await focusFirstError();
     } else if (nowRefused.length > 0) {
       await focusAfter('#upload-refused');
@@ -177,9 +187,11 @@ operation as signed out reads as the deck's signed-out line.
     dragging = true;
   }
 
+  // A drag still over the page shows the cover, whatever the leaves counted.
   function dragOver(event: DragEvent): void {
     if (!carriesFiles(event)) return;
     event.preventDefault();
+    dragging = true;
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
   }
 
@@ -188,11 +200,15 @@ operation as signed out reads as the deck's signed-out line.
     dragging = false;
   }
 
-  // A leave toward nothing has left the window: some browsers skip the
-  // matching leaves then, so the count would never reach zero.
+  // A leave toward nothing at the window's edge has left the window:
+  // some browsers skip the matching leaves then, so the count would never
+  // reach zero. WebKit also leaves `relatedTarget` empty between children,
+  // so an empty one inside the window only counts down.
   function dragLeave(event: DragEvent): void {
     if (!carriesFiles(event)) return;
-    depth = event.relatedTarget === null ? 0 : Math.max(0, depth - 1);
+    const { clientX: x, clientY: y } = event;
+    const atEdge = x <= 0 || y <= 0 || x >= window.innerWidth || y >= window.innerHeight;
+    depth = event.relatedTarget === null && atEdge ? 0 : Math.max(0, depth - 1);
     if (depth === 0) dragging = false;
   }
 
@@ -201,72 +217,72 @@ operation as signed out reads as the deck's signed-out line.
     event.preventDefault();
     dragEnd();
     try {
-      await add(await albumsFromDrop(event.dataTransfer));
-    } catch {
-      failure = failureFeedback({ kind: 'failed' });
-      announceFeedback(failure);
+        await add(await albumsFromDrop(event.dataTransfer));
+      } catch {
+        failure = failureFeedback({ kind: 'failed' });
+        announceFeedback(failure);
+      }
     }
-  }
-</script>
+  </script>
 
-<svelte:head>
-  <title>{documentTitle(UPLOAD_TITLE)}</title>
-</svelte:head>
+  <svelte:head>
+    <title>{documentTitle(UPLOAD_TITLE)}</title>
+  </svelte:head>
 
-<svelte:window ondragenter={dragEnter} ondragover={dragOver} ondragleave={dragLeave} ondrop={dropped} ondragend={dragEnd} onblur={dragEnd} />
+  <svelte:window ondragenter={dragEnter} ondragover={dragOver} ondragleave={dragLeave} ondrop={dropped} ondragend={dragEnd} onblur={dragEnd} />
 
-<SiteHeader />
+  <SiteHeader />
 
-<main id="main" tabindex="-1" class="content-measure flow py-8">
-  <h1 class="display page-title text-4xl">{UPLOAD_TITLE}</h1>
-  <p class="[text-wrap:pretty]">
-    {INTRO.lead}<b>{INTRO.format}</b>{INTRO.middle}<b>{INTRO.size}</b>{INTRO.tail}
-    {#if ios}{INTRO_IOS.lead}<b>{INTRO_IOS.zip}</b>{INTRO_IOS.tail}{/if}
-  </p>
-  <DropTarget compact={!empty} {ios} onpick={(files) => void add(albumsFromFiles(files))} />
+  <main id="main" tabindex="-1" class="content-measure flow py-8">
+    <h1 class="display page-title text-4xl">{UPLOAD_TITLE}</h1>
+    <p class="[text-wrap:pretty]">
+      {INTRO.lead}<b>{INTRO.format}</b>{INTRO.middle}<b>{INTRO.size}</b>{INTRO.tail}
+      {#if ios}{INTRO_IOS.lead}<b>{INTRO_IOS.zip}</b>{INTRO_IOS.tail}{/if}
+    </p>
+    <DropTarget compact={!empty} {ios} {busy} onpick={(files) => void add(albumsFromFiles(files))} />
 
-  {#if refused.length > 0}
-    <WrongFiles {refused} />
-  {/if}
-  {#if failure}
-    <Alert tone={failure.tone}><p>{failure.text}</p></Alert>
-  {/if}
-  {#if albums.length > 0}
-    <ReadyList
-      {albums}
-      {batch}
-      {errors}
-      {batchSourceMissing}
-      {busy}
-      onremove={(album) => void removeAlbum(album)}
-      onstartover={() => void startOver()}
-      onupload={() => void upload()}
-    />
-  {/if}
-  {#if empty}
-    <div class="flow [--flow-space:.75rem]">
-      <FilmPhoto photo={CARNIVAL_FLOAT} />
-      <p class="display text-2xl">{EMPTY}</p>
+    {#if refused.length > 0}
+      <WrongFiles {refused} />
+    {/if}
+    {#if failure}
+      <Alert tone={failure.tone}><p>{failure.text}</p></Alert>
+    {/if}
+    {#if albums.length > 0}
+      <ReadyList
+        {albums}
+        {batch}
+        {errors}
+        {batchSourceMissing}
+        {busy}
+        onremove={(album) => void removeAlbum(album)}
+        onstartover={() => void startOver()}
+        onupload={() => void upload()}
+      />
+    {/if}
+    {#if empty}
+      <div class="flow [--flow-space:.75rem]">
+        <FilmPhoto photo={CARNIVAL_FLOAT} />
+        <p class="display text-2xl">{EMPTY}</p>
+      </div>
+    {/if}
+  </main>
+
+  {#if dragging}
+    <div class="drag-cover" aria-hidden="true">
+      <p class="display px-6 text-center text-3xl">{DROP.cover}</p>
     </div>
   {/if}
-</main>
 
-{#if dragging}
-  <div class="drag-cover" aria-hidden="true">
-    <p class="display px-6 text-center text-3xl">{DROP.cover}</p>
-  </div>
-{/if}
-
-<style>
-  .drag-cover {
-    position: fixed;
-    inset: 0.75rem;
-    z-index: 50;
-    display: grid;
-    place-items: center;
-    border: 3px dashed var(--ink-primary);
-    border-radius: var(--radius-box);
-    background-color: color-mix(in oklab, var(--color-base-100) 96%, transparent);
-    pointer-events: none;
-  }
-</style>
+  <style>
+    .drag-cover {
+      position: fixed;
+      inset: 0.75rem;
+      z-index: 50;
+      display: grid;
+      place-items: center;
+      border: 3px dashed var(--ink-primary);
+      border-radius: var(--radius-box);
+      background-color: color-mix(in oklab, var(--color-base-100) 96%, transparent);
+      pointer-events: none;
+    }
+  </style>

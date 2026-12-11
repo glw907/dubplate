@@ -78,12 +78,13 @@ a follow-on field that belongs to the same question.
     aria-labelledby={legendId}
     aria-describedby={describedBy}
     aria-invalid={error ? 'true' : undefined}
+    aria-required={required ? 'true' : undefined}
   >
     {#each choices as choice (choice.value)}
       <label class="choice">
         <input
           type="radio"
-          class="absolute inset-0 m-0 size-full cursor-pointer appearance-none opacity-0"
+          class="absolute inset-0 m-0 size-full cursor-pointer appearance-none opacity-0 disabled:cursor-not-allowed"
           {name}
           value={choice.value}
           {required}

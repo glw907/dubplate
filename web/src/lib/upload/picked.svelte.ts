@@ -140,7 +140,8 @@ function folderName(file: File): string | null {
  * is its own album; every other loose file joins one album named for the
  * first of them, placed where that first file was.
  */
-export function albumsFromFiles(files: File[]): PickedAlbum[] {
+export function albumsFromFiles(picked: File[]): PickedAlbum[] {
+  const files = picked.filter((f) => !isJunk(f.webkitRelativePath || f.name));
   const groups = new Map<string, { name: string; container: 'files' | 'zip'; files: PickedFile[] }>();
   const LOOSE = 'loose';
   for (const file of files) {
@@ -157,7 +158,7 @@ export function albumsFromFiles(files: File[]): PickedAlbum[] {
       groups.set(LOOSE, group);
     }
   }
-  return [...groups.values()].map((g) => new PickedAlbum(g.name, g.container, g.files));
+  return [...groups.values()].map((g) => new PickedAlbum(g.name, g.container, g.files)).filter((a) => a.files.length > 0);
 }
 
 function entryFile(entry: FileSystemFileEntry): Promise<File> {
@@ -180,7 +181,9 @@ async function folderFiles(dir: FileSystemDirectoryEntry, prefix: string, into: 
     );
     for (const [n, entry] of batch.entries()) {
       const file = files[n];
-      if (file !== null) into.push(file);
+      if (file !== null) {
+        if (!isJunk(file.path)) into.push(file);
+      }
       else await folderFiles(entry as FileSystemDirectoryEntry, `${prefix}${entry.name}/`, into);
     }
   }

@@ -22,9 +22,16 @@ async function tagsOf(file: File): Promise<Map<string, string>> {
   }
 }
 
-/** Replaces `current` with `tag` while `current` still reads `named`, the file name's value. */
+// A tag is outside input: the control and bidi characters a tagger can
+// leave (a trailing NUL, a CR/LF) are taken out, since the server refuses
+// a name that carries one and the member could not see it in the field.
+const UNSEEN = /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
+
+/** Replaces `current` with `tag`, cleaned, while `current` still reads `named`, the file name's value. */
 function upgraded(current: string, named: string, tag: string | undefined): string {
-  return tag !== undefined && current === named ? tag : current;
+  if (tag === undefined || current !== named) return current;
+  const clean = tag.replace(UNSEEN, '').trim();
+  return clean === '' ? current : clean;
 }
 
 /** Reads `album`'s tags and fills each name the member has not changed. */

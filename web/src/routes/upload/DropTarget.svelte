@@ -17,10 +17,16 @@ hidden, and each pick reaches `onpick` with its files.
     compact: boolean;
     /** Whether the page runs on an iPhone or iPad. */
     ios: boolean;
+    /** Whether an upload runs, during which a pick waits. */
+    busy: boolean;
     onpick: (files: File[]) => void;
   }
 
-  let { compact, ios, onpick }: Props = $props();
+  let { compact, ios, busy, onpick }: Props = $props();
+
+  function open(input: HTMLInputElement | undefined): void {
+    if (!busy) input?.click();
+  }
 
   let filesInput: HTMLInputElement | undefined = $state();
   let folderInput: HTMLInputElement | undefined = $state();
@@ -46,7 +52,7 @@ hidden, and each pick reaches `onpick` with its files.
 />
 {#if ios}
   <div class="drop-target flow p-6 text-center [--flow-space:.75rem]">
-    <button id="upload-choose" type="button" class="btn btn-primary" onclick={() => filesInput?.click()}>{IOS.choose}</button>
+    <button id="upload-choose" type="button" class="btn btn-primary" aria-disabled={busy ? 'true' : undefined} onclick={() => open(filesInput)}>{IOS.choose}</button>
     <p class="text-sm">
       {IOS.hintLead}<b>{IOS.hintMore}</b>{IOS.hintMiddle}<b>{IOS.hintSelect}</b>{IOS.hintTail}
     </p>
@@ -61,8 +67,8 @@ hidden, and each pick reaches `onpick` with its files.
     <p class="display text-xl">{DROP.heading}</p>
     <p class="text-sm">{DROP.or}</p>
     <div class="flex flex-wrap justify-center gap-2">
-      <button id="upload-choose" type="button" class="btn btn-primary" onclick={() => filesInput?.click()}>{DROP.chooseFiles}</button>
-      <button type="button" class="btn" onclick={() => folderInput?.click()}>{DROP.chooseFolder}</button>
+      <button id="upload-choose" type="button" class="btn btn-primary" aria-disabled={busy ? 'true' : undefined} onclick={() => open(filesInput)}>{DROP.chooseFiles}</button>
+      <button type="button" class="btn" aria-disabled={busy ? 'true' : undefined} onclick={() => open(folderInput)}>{DROP.chooseFolder}</button>
     </div>
     <p class="text-sm opacity-80">{DROP.hint}</p>
   </div>
