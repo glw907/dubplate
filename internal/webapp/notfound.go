@@ -81,23 +81,13 @@ func notFoundDocument(cfg notFoundConfig) (map[string][]byte, error) {
 // method that an unclaimed path would not. defaultPalette must be a key
 // of variants.
 func notFoundHandler(variants map[string][]byte, defaultPalette string, logger *slog.Logger) http.Handler {
-	if _, ok := variants[defaultPalette]; !ok {
-		panic(fmt.Sprintf("webapp: notFoundHandler: default palette %q has no variant", defaultPalette))
-	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body := variants[defaultPalette]
-		if cookie, err := r.Cookie(themeCookieName); err == nil {
-			if v, ok := variants[cookie.Value]; ok {
-				body = v
-			}
-		}
-		h := w.Header()
-		h.Set("Content-Type", "text/html; charset=utf-8")
-		h.Set("Cache-Control", "no-cache")
-		h.Set("Content-Security-Policy", notFoundCSP)
-		h.Set("Vary", "Cookie")
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write(body)
-		logDocumentRequest(logger, r, http.StatusNotFound)
+	return documentHandler(documentConfig{
+		variants:       variants,
+		defaultPalette: defaultPalette,
+		cacheControl:   "no-cache",
+		csp:            notFoundCSP,
+		logger:         logger,
+		status:         http.StatusNotFound,
+		anyMethod:      true,
 	})
 }

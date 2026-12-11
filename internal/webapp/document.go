@@ -2,6 +2,7 @@ package webapp
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"html"
 	"log/slog"
@@ -285,9 +286,17 @@ type documentConfig struct {
 	// logger takes the record [logDocumentRequest] writes for each
 	// answer.
 	logger *slog.Logger
+
+	// status is the status a served variant answers with, 0 for 200.
+	status int
+
+	// anyMethod serves the document to every method rather than
+	// answering 405 to all but GET and HEAD.
+	anyMethod bool
 }
 
 // documentHandler returns an http.Handler serving GET and HEAD only,
+// or every method when cfg.anyMethod is set, with cfg.status,
 // answering the variant named by the [themeCookieName] cookie when its
 // value is an exact key of cfg.variants, and the default variant
 // otherwise. cfg.defaultPalette must be a key of cfg.variants: that
@@ -309,7 +318,7 @@ func documentHandler(cfg documentConfig) http.Handler {
 		panic(fmt.Sprintf("webapp: documentHandler: default palette %q has no variant", cfg.defaultPalette))
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !allowGetHead(w, r) {
+		if !cfg.anyMethod && !allowGetHead(w, r) {
 			logDocumentRequest(cfg.logger, r, http.StatusMethodNotAllowed)
 			return
 		}
@@ -324,8 +333,10 @@ func documentHandler(cfg documentConfig) http.Handler {
 		h.Set("Cache-Control", cfg.cacheControl)
 		h.Set("Content-Security-Policy", cfg.csp)
 		h.Set("Vary", "Cookie")
+		status := cmp.Or(cfg.status, http.StatusOK)
+		w.WriteHeader(status)
 		_, _ = w.Write(cfg.variants[palette])
-		logDocumentRequest(cfg.logger, r, http.StatusOK)
+		logDocumentRequest(cfg.logger, r, status)
 	})
 }
 

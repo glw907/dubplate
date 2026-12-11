@@ -41,6 +41,10 @@ type VerifyConfig struct {
 // cookie is set only after the admin check, so a non-admin's 404
 // carries no Set-Cookie.
 func RequireAdmin(cfg VerifyConfig, next http.Handler) http.Handler {
+	notFound := cfg.NotFound
+	if notFound == nil {
+		notFound = http.NotFoundHandler()
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := cfg.check(r)
 		if c.reason == "" && !c.v.Admin {
@@ -48,11 +52,7 @@ func RequireAdmin(cfg VerifyConfig, next http.Handler) http.Handler {
 		}
 		if c.reason != "" {
 			cfg.Logger.Log(r.Context(), c.level, "admin gate refused", "reason", c.reason, "client_ip", cfg.ClientIP(r))
-			if cfg.NotFound == nil {
-				http.NotFound(w, r)
-				return
-			}
-			cfg.NotFound.ServeHTTP(w, r)
+			notFound.ServeHTTP(w, r)
 			return
 		}
 		c.setRefreshed(w)

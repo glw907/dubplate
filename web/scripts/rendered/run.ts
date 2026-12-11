@@ -78,7 +78,7 @@ import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
 import { ICONS, type IconName } from '../../src/lib/icons.ts';
 import { coversRows } from './covers.ts';
 import { picturesRows } from './pictures.ts';
-import type { Arrival, Kit } from './rows.ts';
+import { guardedRow, showsHeading, type Arrival, type Kit } from './rows.ts';
 import { setupRows } from './setup.ts';
 import { uploadRows } from './upload.ts';
 
@@ -330,19 +330,10 @@ async function launch(): Promise<Browser> {
 }
 
 /**
- * Opens `path` under the base URL in a new page of `context`, refusing
- * a server that does not answer, a status outside 2xx, and a final URL
- * that differs from the one requested (a redirect the harness would
- * otherwise follow and judge the wrong page by). A mailed link's URL
- * may also settle with its query stripped, since the client hook
- * removes the token from the address bar as the app starts. Returns
- * the visit and the served document's bytes.
+ * Opens a new page of `context` for `url` without loading it, and tracks
+ * it for the run's final console and policy sweep ({@link refuseUnclean}).
  */
-async function open(
-  context: BrowserContext,
-  url: string,
-  waitUntil: 'load' | 'domcontentloaded'
-): Promise<{ visit: Visit; body: string }> {
+async function track(context: BrowserContext, url: string): Promise<Visit> {
   const page = await context.newPage();
   const visit: Visit = {
     url,
@@ -359,6 +350,25 @@ async function open(
   });
   page.on('pageerror', (err) => visit.consoleErrors.push(err.message));
   visits.push(visit);
+  return visit;
+}
+
+/**
+ * Opens `path` under the base URL in a new page of `context`, refusing
+ * a server that does not answer, a status outside 2xx, and a final URL
+ * that differs from the one requested (a redirect the harness would
+ * otherwise follow and judge the wrong page by). A mailed link's URL
+ * may also settle with its query stripped, since the client hook
+ * removes the token from the address bar as the app starts. Returns
+ * the visit and the served document's bytes.
+ */
+async function open(
+  context: BrowserContext,
+  url: string,
+  waitUntil: 'load' | 'domcontentloaded'
+): Promise<{ visit: Visit; body: string }> {
+  const visit = await track(context, url);
+  const page = visit.page;
 
   let response;
   try {
@@ -4401,32 +4411,21 @@ async function membersNonAdminRow(browser: Browser, endpoints: Endpoints): Promi
  * consumption page offers Continue, and it leads to the upload page,
  * which boots. Spends one minted member link.
  */
-async function interstitialContinueRow(browser: Browser, endpoints: Endpoints): Promise<void> {
-  const id = 'auth/interstitial/continue';
-  const context = await browser.newContext();
-  try {
-    const visit = await signIn(context, await mintCaptureLink(endpoints, 'member'));
-    const link = visit.page.getByRole('link', { name: CONTINUE_LINK, exact: true });
+async function interstitialContinueRow(kit: Kit): Promise<void> {
+  await guardedRow(kit, 'auth/interstitial/continue', async (context) => {
+    const page = await kit.signIn(context, 'member');
+    const link = page.getByRole('link', { name: CONTINUE_LINK, exact: true });
     const present = (await link.count()) === 1;
-    const href = present ? new URL((await link.getAttribute('href')) ?? '', visit.page.url()).href : '';
-    const want = new URL('upload', endpoints.base).href;
+    const href = present ? new URL((await link.getAttribute('href')) ?? '', page.url()).href : '';
+    const want = new URL('upload', kit.base).href;
     if (present) await link.click();
-    const arrived = present
-      ? await visit.page
-          .getByRole('heading', { level: 1, name: UPLOAD_TITLE, exact: true })
-          .waitFor({ timeout: BOOT_TIMEOUT_MS })
-          .then(() => true)
-          .catch(() => false)
-      : false;
-    await report({
-      id,
+    const arrived = present && (await showsHeading(page, UPLOAD_TITLE));
+    return {
       fixture: present,
-      property: href === want && arrived && visit.page.url() === want,
-      detail: `Continue present ${present}; href ${href}, want ${want}; upload heading shown ${arrived}; on ${visit.page.url()}`
-    });
-  } finally {
-    await context.close();
-  }
+      property: href === want && arrived && page.url() === want,
+      detail: `Continue present ${present}; href ${href}, want ${want}; upload heading shown ${arrived}; on ${page.url()}`
+    };
+  });
 }
 
 /**
@@ -4434,24 +4433,15 @@ async function interstitialContinueRow(browser: Browser, endpoints: Endpoints): 
  * upload page, every member's landing, from an admin page as from any
  * other. Reuses the header rows' session.
  */
-async function headerWordmarkTargetRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
-  const id = 'header/wordmark-target';
-  const context = await browser.newContext();
-  try {
+async function headerWordmarkTargetRow(kit: Kit, endpoints: Endpoints, session: Cookie): Promise<void> {
+  await guardedRow(kit, 'header/wordmark-target', async (context) => {
     const visit = await openMembers(context, endpoints, session);
     const wordmark = visit.page.locator('.site-header nav a');
     const count = await wordmark.count();
     const href = count === 1 ? new URL((await wordmark.getAttribute('href')) ?? '', visit.page.url()).href : '';
-    const want = new URL('upload', endpoints.base).href;
-    await report({
-      id,
-      fixture: count === 1,
-      property: href === want,
-      detail: `wordmark links ${count}; href ${href}, want ${want}`
-    });
-  } finally {
-    await context.close();
-  }
+    const want = new URL('upload', kit.base).href;
+    return { fixture: count === 1, property: href === want, detail: `wordmark links ${count}; href ${href}, want ${want}` };
+  });
 }
 
 /**
@@ -4469,26 +4459,12 @@ function rowKit(browser: Browser, endpoints: Endpoints): Kit {
       return visit.page;
     },
     async visit(context, path, notFound = false): Promise<Arrival> {
-      const page = await context.newPage();
-      const url = new URL(path, endpoints.base).href;
-      const visit: Visit = {
-        url,
-        page,
-        consoleErrors: [],
-        violations: [],
-        expectedBlock: null,
-        expectsAuthErrorStatus: false,
-        // A document that answers 404 on purpose makes Chromium log its
-        // failed load, the line this flag forgives.
-        expectsRouterNotFound: notFound
-      };
-      page.on('console', (msg) => {
-        if (msg.type() !== 'error') return;
-        visit.consoleErrors.push(`${msg.text()} (${msg.location().url})`);
-      });
-      page.on('pageerror', (err) => visit.consoleErrors.push(err.message));
-      visits.push(visit);
-      const response = await page.goto(url, { waitUntil: 'load' });
+      const visit = await track(context, new URL(path, endpoints.base).href);
+      // A document that answers 404 on purpose makes Chromium log its
+      // failed load, the line this flag forgives.
+      visit.expectsRouterNotFound = notFound;
+      const page = visit.page;
+      const response = await page.goto(visit.url, { waitUntil: 'load' });
       const from = response?.request().redirectedFrom() ?? null;
       const fromResponse = from === null ? null : await from.response();
       return {
@@ -7029,6 +7005,7 @@ async function main(): Promise<void> {
   PAGES[1].heading = TITLES.loginLinkRefused;
   prefixWatch = { log: endpoints.requestLog, prefix: new URL(endpoints.base).pathname, seen: 0 };
   const browser = await launch();
+  const kit = rowKit(browser, endpoints);
   try {
     await firstPaintRows(browser, endpoints);
     await g7ComputedRows(browser, endpoints);
@@ -7065,7 +7042,7 @@ async function main(): Promise<void> {
     await interstitialRefusedReloadRows(browser, endpoints);
     await interstitialRefusedRow(browser, endpoints);
     await interstitialFulfilledRows(browser, endpoints);
-    await interstitialContinueRow(browser, endpoints);
+    await interstitialContinueRow(kit);
     await membersAddRow(browser, endpoints);
     await membersNonAdminRow(browser, endpoints);
     const headerSession = await establishSession(browser, endpoints.membersHeaderLink);
@@ -7076,7 +7053,7 @@ async function main(): Promise<void> {
     await layoutContentMeasureRow(browser, endpoints, headerSession);
     await headerWordmarkClearanceRow(browser, endpoints, headerSession);
     await headerWordmarkPhoneRow(browser, endpoints, headerSession);
-    await headerWordmarkTargetRow(browser, endpoints, headerSession);
+    await headerWordmarkTargetRow(kit, endpoints, headerSession);
     await membersListRowsRow(browser, endpoints, headerSession);
     await membersUnreachableRow(browser, endpoints, headerSession);
     await membersMalformedRosterRows(browser, endpoints, headerSession);
@@ -7099,7 +7076,6 @@ async function main(): Promise<void> {
     await settingsReauthenticateWriteRow(browser, endpoints, headerSession);
     await signOutInFlightRow(browser, endpoints, headerSession);
     await signOutRows(browser, endpoints, headerSession);
-    const kit = rowKit(browser, endpoints);
     await uploadRows(kit);
     await coversRows(kit);
     await picturesRows(kit);
