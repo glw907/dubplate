@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
@@ -56,16 +57,35 @@ const writeWait = 10 * time.Second
 // an accepted album's files stay, and mb is the process's one
 // MusicBrainz client, whose background lane the links lookups take. A
 // failed round is logged and tried again at the next tick.
+//
+// Covers and artists fill in separate loops, so a links lookup waiting
+// on MusicBrainz never holds up a cover.
 func (s *Store) RunFill(ctx context.Context, staging string, mb *musicbrainz.Client, log *slog.Logger) {
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		every(ctx, func() {
+			if err := s.fillOnce(ctx, staging, log); err != nil && ctx.Err() == nil {
+				log.Error("cover fill failed", "error", err)
+			}
+		})
+	})
+	wg.Go(func() {
+		every(ctx, func() {
+			if err := s.fillArtists(ctx, mb, log); err != nil && ctx.Err() == nil {
+				log.Error("artist fill held", "error", err)
+			}
+		})
+	})
+	wg.Wait()
+}
+
+// every runs round at once and then at each fillInterval tick, until
+// ctx ends.
+func every(ctx context.Context, round func()) {
 	ticker := time.NewTicker(fillInterval)
 	defer ticker.Stop()
 	for {
-		if err := s.fillOnce(ctx, staging, log); err != nil && ctx.Err() == nil {
-			log.Error("cover fill failed", "error", err)
-		}
-		if err := s.fillArtists(ctx, mb, log); err != nil && ctx.Err() == nil {
-			log.Error("artist fill held", "error", err)
-		}
+		round()
 		select {
 		case <-ctx.Done():
 			return

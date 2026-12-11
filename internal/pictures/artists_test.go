@@ -414,3 +414,70 @@ func TestFillArtistsStopsWithItsContext(t *testing.T) {
 		t.Fatalf("fillArtists = %v, want context.Canceled", err)
 	}
 }
+
+// A links lookup MusicBrainz never answers holds only the links queue:
+// an album accepted while it waits still gets its cover row at the
+// next tick.
+//
+// Mutation: RunFill runs fillArtists in the cover fill's loop, so the
+// held lookup holds the second album's cover.
+func TestCoversDoNotWaitForLinks(t *testing.T) {
+	f := newFillFixture(t)
+	arrived := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case arrived <- struct{}{}:
+		default:
+		}
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+	mb, err := musicbrainz.NewClient(musicbrainz.ClientConfig{
+		BaseURL:   srv.URL,
+		UserAgent: "dubplate-test/0 ( test )",
+		Now:       time.Now,
+		Interval:  time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+
+	const release = "76df3287-6cda-33eb-8e9a-044b5e15ffdd"
+	first, second := id.ID{0x01}, id.ID{0x02}
+	f.album(t, first, f.a, "accepted", release, 10, file{rel: "cover.jpg", role: "extra", data: solid(t, 600, 600, red)})
+	exec(t, f.h, `UPDATE submissions SET match_candidate = ? WHERE id = ?`,
+		`{"release_id":"`+release+`","credits":{"barcode":"","artists":[{"id":"`+portishead+`","name":"Portishead"}],"discogs_ids":[]}}`,
+		first)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.s.RunFill(ctx, f.staging, mb, discardLog)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	select {
+	case <-arrived:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the fill never looked up Portishead's links")
+	}
+
+	f.album(t, second, f.b, "accepted", "", 20, file{rel: "cover.jpg", role: "extra", data: solid(t, 600, 600, blue)})
+	deadline := time.Now().Add(3 * fillInterval)
+	for {
+		rows := f.covers(t)
+		if len(rows) == 2 {
+			if got := id.ID(rows[1].submission); got != second {
+				t.Errorf("second cover row's submission = %s, want %s", got, second)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("cover rows while a links lookup waits = %d, want 2: the second album's cover waited", len(rows))
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
