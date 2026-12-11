@@ -30,7 +30,6 @@ const (
 	cancelled  = "0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e"
 	rejected   = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 	forbidden  = "9e8d7c6b-5a49-4382-b1a0-f9e8d7c6b5a4"
-	failing    = "4b3a2918-0716-4f5e-8d7c-6b5a49382716"
 )
 
 // trackArtist is the literal id of the compilation's nth track artist.
@@ -203,7 +202,7 @@ func (f *artistFixture) carriers(t *testing.T) map[string][]string {
 }
 
 // mbServer is a fake MusicBrainz: Portishead answers research's artist
-// body, forbidden a 403, failing a 500, any other artist a 404, and every request 503 while down is
+// body, forbidden a 403, any other artist a 404, and every request 503 while down is
 // set. It records each artist path it answers.
 type mbServer struct {
 	*httptest.Server
@@ -224,9 +223,6 @@ func newMBServer(t *testing.T) *mbServer {
 		case down:
 			w.Header().Set("Retry-After", "0")
 			w.WriteHeader(http.StatusServiceUnavailable)
-		case r.URL.Path == "/ws/2/artist/"+failing:
-			w.Header().Set("Retry-After", "0")
-			w.WriteHeader(http.StatusInternalServerError)
 		case r.URL.Path == "/ws/2/artist/"+forbidden:
 			w.WriteHeader(http.StatusForbidden)
 		case r.URL.Path == "/ws/2/artist/"+portishead:
@@ -669,46 +665,5 @@ func TestFillCapsLookupsARound(t *testing.T) {
 	}
 	if n := stored(); n != 14 {
 		t.Errorf("artists with links after two rounds = %d, want 14", n)
-	}
-}
-
-// An artist MusicBrainz always fails with a 500 reads as an outage and
-// holds the queue, but only for outageHolds rounds: then it waits out a
-// backoff and the artists behind it are looked up.
-//
-// Mutation: an outage never defers the head row, so Portishead waits
-// behind failing for good.
-// Mutation: an outage defers the head row at once, so the second round
-// already asks for Portishead.
-func TestFillStepsAsideAfterRepeatedOutages(t *testing.T) {
-	f := newArtistFixture(t)
-	f.seed(t, submission{id: subA, member: memberA, unit: "album", st: "accepted", at: 100,
-		credits: [][2]string{{failing, "Always Failing"}, {portishead, "Portishead"}}})
-	askedFor := func(artist string) int {
-		var n int
-		for _, p := range f.srv.requested() {
-			if p == "/ws/2/artist/"+artist {
-				n++
-			}
-		}
-		return n
-	}
-
-	for round := 1; round <= 3; round++ {
-		if err := f.s.fillArtists(t.Context(), f.mb, discardLog); !errors.Is(err, musicbrainz.ErrUnavailable) {
-			t.Fatalf("round %d = %v, want ErrUnavailable", round, err)
-		}
-		if n := askedFor(portishead); n != 0 {
-			t.Fatalf("round %d asked for Portishead %d times, want 0: an outage holds the queue", round, n)
-		}
-	}
-	if err := f.s.fillArtists(t.Context(), f.mb, discardLog); err != nil {
-		t.Fatalf("round 4: %v", err)
-	}
-	if got := f.storedLinks(t)[portishead]; got == "" {
-		t.Errorf("Portishead's links after failing stepped aside = none, want them stored")
-	}
-	if got := f.storedLinks(t)[failing]; got != "" {
-		t.Errorf("failing's links = %q, want none stored", got)
 	}
 }

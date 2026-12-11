@@ -182,7 +182,6 @@ func (c *Client) awaitTurn(ctx context.Context) error {
 		if delay <= 0 && c.lane.foregroundMayGo() {
 			c.lane.waiting--
 			c.lane.sinceBackground++
-			c.lane.lastForeground = now
 			c.clock.Unlock()
 			return nil
 		}
