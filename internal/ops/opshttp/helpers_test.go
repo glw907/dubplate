@@ -112,6 +112,18 @@ func (f *fakeAdmin) ResetSetting(_ context.Context, actor identity.Actor, req op
 	return answer[ops.ResetSettingResponse](f.answers, &f.calls, ops.OpResetSetting, actor, req)
 }
 
+func (f *fakeAdmin) ListSourceTokens(_ context.Context, actor identity.Actor, req ops.ListSourceTokensRequest) (ops.ListSourceTokensResponse, error) {
+	return answer[ops.ListSourceTokensResponse](f.answers, &f.calls, ops.OpListSourceTokens, actor, req)
+}
+
+func (f *fakeAdmin) SetSourceToken(_ context.Context, actor identity.Actor, req ops.SetSourceTokenRequest) (ops.SetSourceTokenResponse, error) {
+	return answer[ops.SetSourceTokenResponse](f.answers, &f.calls, ops.OpSetSourceToken, actor, req)
+}
+
+func (f *fakeAdmin) ClearSourceToken(_ context.Context, actor identity.Actor, req ops.ClearSourceTokenRequest) (ops.ClearSourceTokenResponse, error) {
+	return answer[ops.ClearSourceTokenResponse](f.answers, &f.calls, ops.OpClearSourceToken, actor, req)
+}
+
 func (f *fakeSubmissions) CreateSubmission(_ context.Context, actor identity.Actor, req ops.CreateSubmissionRequest) (ops.CreateSubmissionResponse, error) {
 	return answer[ops.CreateSubmissionResponse](f.answers, &f.calls, ops.OpCreateSubmission, actor, req)
 }
@@ -183,6 +195,10 @@ func adminSuccesses() map[ops.Op]fakeAnswer {
 		ops.OpListSettings: {resp: ops.ListSettingsResponse{Settings: []ops.SettingEntry{{Key: "DUBPLATE_REAUTH_WINDOW", Home: "store", Description: "d", Apply: "next_operation", Sensitivity: "sensitive"}}}},
 		ops.OpSetSetting:   {resp: ops.SetSettingResponse{Key: "DUBPLATE_REAUTH_WINDOW", Apply: "next_operation", Source: "admin"}},
 		ops.OpResetSetting: {resp: ops.ResetSettingResponse{Key: "DUBPLATE_REAUTH_WINDOW", Apply: "next_operation", Source: "env_seed"}},
+
+		ops.OpListSourceTokens: {resp: ops.ListSourceTokensResponse{Fresh: true, Tokens: []ops.SourceToken{{Source: "discogs", Set: true}}}},
+		ops.OpSetSourceToken:   {resp: ops.SetSourceTokenResponse{Source: "discogs", Set: true}},
+		ops.OpClearSourceToken: {resp: ops.ClearSourceTokenResponse{Source: "discogs", Set: false}},
 	}
 }
 

@@ -129,7 +129,7 @@ func TestMount_MemberReachesOnlyTheSubmissions(t *testing.T) {
 	if rec := f.send(http.MethodPost, mountPrefix+"/api/v1/list_submissions", `{}`); rec.Code != http.StatusOK {
 		t.Fatalf("list_submissions status = %d, body %s", rec.Code, rec.Body)
 	}
-	for _, name := range []string{"list_members", "add_member", "remove_member", "demote_member", "list_settings", "set_setting", "reset_setting"} {
+	for _, name := range []string{"list_members", "add_member", "remove_member", "demote_member", "list_settings", "set_setting", "reset_setting", "list_source_tokens", "set_source_token", "clear_source_token"} {
 		rec := f.send(http.MethodPost, mountPrefix+"/api/v1/"+name, `{}`)
 		if rec.Code != http.StatusForbidden {
 			t.Errorf("%s status = %d, want 403", name, rec.Code)

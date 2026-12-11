@@ -171,6 +171,73 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "500": { $ref: "#/components/responses/Internal" }
         "503": { $ref: "#/components/responses/Unavailable" }
+  /list_source_tokens:
+    post:
+      operationId: list_source_tokens
+      summary: List the picture sources that take a token, and whether each has one saved.
+      description: >-
+        fresh says whether the caller's sign-in is recent enough for
+        set_source_token and clear_source_token now, so a page can ask for a
+        sign-in before an admin types a token. No answer carries a token.
+      requestBody: { $ref: "#/components/requestBodies/Empty" }
+      responses:
+        "200":
+          description: Every source that takes a token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListSourceTokensResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /set_source_token:
+    post:
+      operationId: set_source_token
+      summary: Check a picture source's token with its service, and save it on the service's yes.
+      description: >-
+        Needs a recent sign-in. values names each value the source takes:
+        token, 40 letters and digits, for discogs. A source no token belongs
+        to, values of the wrong shape, or values the service refuses answer
+        invalid_request; a service that gives no clear answer answers
+        unavailable. Neither saves anything, and no answer or refusal carries
+        the token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetSourceTokenRequest" }
+      responses:
+        "200":
+          description: The token saved.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SourceToken" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /clear_source_token:
+    post:
+      operationId: clear_source_token
+      summary: Remove a picture source's saved token.
+      description: Needs a recent sign-in. Clearing a source with no token saved succeeds.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SourceTokenRequest" }
+      responses:
+        "200":
+          description: The token removed, or none was saved.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SourceToken" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /create_submission:
     post:
       operationId: create_submission
@@ -508,6 +575,33 @@ components:
         source:
           type: string
           enum: [admin, env_seed, environment, default]
+    SourceToken:
+      type: object
+      required: [source, set]
+      properties:
+        source: { type: string }
+        set: { type: boolean }
+    ListSourceTokensResponse:
+      type: object
+      required: [fresh, tokens]
+      properties:
+        fresh: { type: boolean }
+        tokens:
+          type: array
+          items: { $ref: "#/components/schemas/SourceToken" }
+    SetSourceTokenRequest:
+      type: object
+      required: [source, values]
+      properties:
+        source: { type: string }
+        values:
+          type: object
+          additionalProperties: { type: string }
+    SourceTokenRequest:
+      type: object
+      required: [source]
+      properties:
+        source: { type: string }
     Reason:
       type: object
       required: [code, label, friendly, next_step]
