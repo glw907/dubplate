@@ -74,19 +74,21 @@ func seedAlbums(t *testing.T, h *store.Handle, staging string, cover []byte, add
 
 // seedArtist writes an artist photo row first carried by sub, by the
 // member at address, keyed by mbid or, when mbid is empty, by sub and
-// name, and returns its id.
+// name, and returns its id. A matched row carries its links already, an
+// empty list, so the running server's fill never looks it up on
+// MusicBrainz.
 func seedArtist(t *testing.T, h *store.Handle, sub id.ID, address, mbid, name string) id.ID {
 	t.Helper()
 	row := id.New()
-	var key any
+	var key, links, linksAt any
 	if mbid != "" {
-		key = mbid
+		key, links, linksAt = mbid, "[]", 1
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	err := h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO artist_photos (id, mb_artist_id, name, submission_id, user_id, state, updated_at)
-			VALUES (?, ?, ?, ?, (SELECT id FROM users WHERE address = ?), 'none', 1)`, row, key, name, sub, address); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO artist_photos (id, mb_artist_id, name, submission_id, user_id, state, links, links_at, updated_at)
+			VALUES (?, ?, ?, ?, (SELECT id FROM users WHERE address = ?), 'none', ?, ?, 1)`, row, key, name, sub, address, links, linksAt); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO artist_carriers (id, submission_id, artist_photo_id) VALUES (?, ?, ?)`, id.New(), sub, row)
@@ -191,6 +193,10 @@ func TestUploadPictureRefusesWithoutTheRight(t *testing.T) {
 			t.Errorf("an admin's get_submission_pictures of bo's album = %d %.200s, want 200", rec.Code, rec.Body)
 		}
 	})
+	// The fill runs every five seconds. Outlasting one more round shows it
+	// never looks the matched artist up, since TestMain fails the run on
+	// any dial past loopback.
+	time.Sleep(6 * time.Second)
 }
 
 // coverImage is an 800 x 800 PNG cover.
