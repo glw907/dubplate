@@ -926,6 +926,38 @@ Swept first. Each sweep places these items or drops them.
   Placement: unplaced.
 
 
+- [ ] **#233** An upload sync can move remote originals into the archive after a total state-directory loss. `#bug` `#backup` *(2026-12-11)*
+  The pictures backup (`picture-backup`, PR #58) runs `sync` with `--max-delete` set to the row count. After the state
+  directory is lost, a fresh store's rows match the empty leaf, so the guard protects nothing, and the sync moves the
+  remote originals into `archive/<stamp>/pictures/` until retention deletes them. An upload cannot be fetched again.
+  Use `--max-delete 0` for `pictures/`, or `copy --ignore-existing` in place of `sync`; either one undoes the spec's
+  archive-on-replace step. The runbook says to stop and restore on an exit 7 for `pictures/`, which is the stopgap.
+  Geoff merged #58 as built on 2026-12-11.
+  Placement: unplaced.
+
+- [ ] **#234** An accepted upload that expires keeps its first-carrier right. `#improvement` `#pictures` *(2026-12-11)*
+  Startup expires an accepted upload whose staged files are gone. `picture-ops` builds the grant check, and it should
+  require a carrier that is still accepted. Decide the rule when `picture-ops` starts. Found by `artist-rows`
+  (PR #59).
+  Placement: unplaced.
+
+- [ ] **#235** A lookup probe that pauses longer than an interval loses its next turn. `#improvement` `#pictures` *(2026-12-11)*
+  Record 0067 lets a lookup take any due turn that no member waits for. The security reviewer measured half the turns
+  beside a probe that pauses 1.3 seconds. A new record would count a member request as waiting until its response
+  lands. Found by `artist-rows` (PR #59).
+  Placement: unplaced.
+
+- [ ] **#236** One artist that MusicBrainz always fails holds the links queue. `#improvement` `#pictures` *(2026-12-11)*
+  A 500 reads as an outage, which the spec says holds the queue. The alternative lets the row step aside after three
+  rounds, which changes the spec's step 4 and claim 3 of `artist-rows`. Found by `artist-rows` (PR #59).
+  Placement: unplaced.
+
+- [ ] **#237** Accepted order can differ from commit order, so a later upload can become first carrier. `#bug` `#intake` *(2026-12-11)*
+  `submissions.update` stamps the time before it waits up to 10 seconds for the write lock. Stamp it inside the write
+  in `internal/intake/submission.go`. Found by `artist-rows` (PR #59).
+  Placement: unplaced.
+
+
 
 ## Won't do
 
