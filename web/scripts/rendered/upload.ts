@@ -44,12 +44,12 @@ export async function uploadRows(kit: Kit): Promise<void> {
 
 /**
  * The page's own capture-matrix states, as `rendered_upload_test.go`
- * lists them. `upload/first-visit` is the mockup's `first-visit` scene,
+ * lists them. `upload-first-visit` is the mockup's `first-visit` scene,
  * of which this shell renders the title alone.
  */
 export const uploadCaptures: PageCapture[] = [
   {
-    id: 'upload/first-visit',
+    id: 'upload-first-visit',
     async arrange(context, kit) {
       await kit.signIn(context, 'member');
       const arrival = await kit.visit(context, 'upload');

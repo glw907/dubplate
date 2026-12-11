@@ -14,5 +14,5 @@ var renderedUploadRows = []renderedRow{
 // web/scripts/rendered/upload.ts arranges. Each renders at every capture
 // width in both schemes.
 var renderedUploadCaptures = []renderedCaptureState{
-	{id: "upload/first-visit", consumptions: 1},
+	{id: "upload-first-visit", consumptions: 1},
 }
