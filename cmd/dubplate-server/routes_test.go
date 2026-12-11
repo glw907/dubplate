@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -16,14 +17,15 @@ import (
 )
 
 // A routeClass says who may reach a route: anyone, any signed-in
-// member, any signed-in member behind a 404 for everyone else, or an
-// admin.
+// member, any signed-in member behind a 404 for everyone else, any
+// signed-in member behind a redirect to the sign-in page, or an admin.
 type routeClass int
 
 const (
 	routePublic routeClass = iota + 1
 	routeSession
 	routeMember
+	routeMemberPage
 	routeAdmin
 )
 
@@ -63,8 +65,11 @@ var routeInventory = map[string]routeRow{
 	tusRouteName:            {class: routeSession, method: http.MethodPost, path: "/" + tusRouteName + "/"},
 	picturesRouteName:       {class: routeMember, method: http.MethodGet, path: "/" + picturesRouteName + "/" + strings.Repeat("0", 64) + ".jpg"},
 	webapp.MembersRouteName: {class: routeAdmin, method: http.MethodGet, path: "/" + webapp.MembersRouteName},
+	webapp.UploadRouteName:  {class: routeMemberPage, method: http.MethodGet, path: "/" + webapp.UploadRouteName},
+	webapp.SetUpRouteName:   {class: routeAdmin, method: http.MethodGet, path: "/" + webapp.SetUpRouteName + "?service=discogs"},
 
-	webapp.ServerSettingsRouteName: {class: routeAdmin, method: http.MethodGet, path: "/" + webapp.ServerSettingsRouteName},
+	webapp.ServerSettingsRouteName:  {class: routeAdmin, method: http.MethodGet, path: "/" + webapp.ServerSettingsRouteName},
+	webapp.CoversAndPhotosRouteName: {class: routeAdmin, method: http.MethodGet, path: "/" + webapp.CoversAndPhotosRouteName},
 }
 
 // A recordingRegistrar forwards every registration to its shell and
@@ -82,8 +87,10 @@ func (r recordingRegistrar) Register(name string, h http.Handler) {
 // TestRouteInventory proves the table names exactly the routes the real
 // serve build registers, and that an unauthenticated request is refused
 // on every session, member, and admin row: a session route answers 401,
-// a member or admin route answers the shell's 404, and a signed-in
-// non-admin meets that same 404 on an admin route.
+// a member route answers the plain 404, a member page answers 303 to
+// the sign-in page, an admin route answers the styled 404 an unclaimed
+// path answers, and a signed-in non-admin meets that same 404 on an
+// admin route.
 func TestRouteInventory(t *testing.T) {
 	environ := rosterAPIEnviron(t)
 	cfg, err := config.Load(environ, productionRegistry())
@@ -123,6 +130,8 @@ func TestRouteInventory(t *testing.T) {
 
 	handler := srv.shell.Handler()
 	member := mintServeSession(t, environ, rosterMemberAddress, time.Now())
+	unclaimed := httptest.NewRecorder()
+	handler.ServeHTTP(unclaimed, httptest.NewRequest(http.MethodGet, prefix.String()+"/no-such-route", nil))
 	for name, row := range routeInventory {
 		if row.class == routePublic || !slices.Contains(registered, name) {
 			continue
@@ -147,11 +156,16 @@ func TestRouteInventory(t *testing.T) {
 			if rec := send(""); rec.Code != http.StatusNotFound || rec.Body.String() != wantNotFoundBody {
 				t.Errorf("%s: an unauthenticated request = %d %.60q, want the shell's 404", name, rec.Code, rec.Body)
 			}
+		case routeMemberPage:
+			rec := send("")
+			if want := prefix.String() + "/" + webapp.LoginRouteName; rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != want {
+				t.Errorf("%s: an unauthenticated request = %d to %q, want 303 to %q", name, rec.Code, rec.Header().Get("Location"), want)
+			}
 		case routeAdmin:
 			for who, session := range map[string]string{"an unauthenticated request": "", "a signed-in non-admin": member} {
 				rec := send(session)
-				if rec.Code != http.StatusNotFound || rec.Body.String() != wantNotFoundBody {
-					t.Errorf("%s: %s = %d %.60q, want the gate's 404", name, who, rec.Code, rec.Body)
+				if rec.Code != http.StatusNotFound || rec.Body.String() != unclaimed.Body.String() {
+					t.Errorf("%s: %s = %d %.60q, want the unclaimed path's 404", name, who, rec.Code, rec.Body)
 				}
 			}
 		}
@@ -178,7 +192,8 @@ func inventoryMismatches(inventory map[string]routeRow, registered []string) []s
 // TestServerSettingsRoute_ServesAdminsOnly proves the settings document
 // answers a verified admin with the page, never cached, and answers a
 // signed-in non-admin, a visitor with no session, and a forged one the
-// gate's 404. The inventory pins the class on the same route.
+// gate's 404, which is the unclaimed path's. The inventory pins the
+// class on the same route.
 func TestServerSettingsRoute_ServesAdminsOnly(t *testing.T) {
 	environ := rosterAPIEnviron(t)
 	shell, err := buildServeShell(t, environ)
@@ -199,14 +214,132 @@ func TestServerSettingsRoute_ServesAdminsOnly(t *testing.T) {
 	if got := admin.Header().Get("Cache-Control"); got != "no-store" {
 		t.Errorf("Cache-Control = %q, want no-store", got)
 	}
+	unclaimed := httptest.NewRecorder()
+	handler.ServeHTTP(unclaimed, sessionRequest(http.MethodGet, "/dubplate/no-such-route", "", "", ""))
 	for who, session := range map[string]string{
 		"a non-admin":  mintServeSession(t, environ, rosterMemberAddress, time.Now()),
 		"no session":   "",
 		"a forged one": "not-a-session",
 	} {
 		rec := get(session)
-		if rec.Code != http.StatusNotFound || rec.Body.String() != wantNotFoundBody {
+		if rec.Code != http.StatusNotFound || rec.Body.String() != unclaimed.Body.String() {
 			t.Errorf("%s: GET = %d %.60q, want the gate's 404", who, rec.Code, rec.Body)
+		}
+	}
+}
+
+// TestNotFoundIsOneDocument proves an unclaimed path, a path outside the
+// prefix, a document router's miss, and the admin gate's refusal of a
+// member answer one 404: status, headers, and body byte for byte. The
+// body is the web error document, with its doctype and its title, and
+// never the 19 bytes http.NotFound writes, so a gate that fell back to
+// http.NotFound fails here even though its status matches.
+func TestNotFoundIsOneDocument(t *testing.T) {
+	environ := rosterAPIEnviron(t)
+	shell, err := buildServeShell(t, environ)
+	if err != nil {
+		t.Fatalf("buildServeShell: %v", err)
+	}
+	handler := shell.Handler()
+	member := mintServeSession(t, environ, rosterMemberAddress, time.Now())
+	get := func(target, session string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, sessionRequest(http.MethodGet, target, session, "same-origin", ""))
+		return rec
+	}
+
+	want := get("/dubplate/no-such-page", "")
+	if want.Code != http.StatusNotFound {
+		t.Fatalf("an unclaimed path = %d, want 404", want.Code)
+	}
+	if got := want.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
+		t.Errorf("Content-Type = %q, want text/html", got)
+	}
+	body := want.Body.String()
+	if body == "404 page not found\n" {
+		t.Fatal("the 404 is http.NotFound's plain text, not the web error document")
+	}
+	if !strings.HasPrefix(body, "<!doctype html>") {
+		t.Errorf("body opens %.40q, want <!doctype html>", body)
+	}
+	if !strings.Contains(body, "<title>Page not found") || !strings.Contains(body, "<h1") {
+		t.Errorf("body carries no not-found title and heading: %.400q", body)
+	}
+	if c := want.Header().Values("Set-Cookie"); len(c) > 0 {
+		t.Errorf("the 404 set a cookie: %q", c)
+	}
+
+	for _, tt := range []struct {
+		name, target, session string
+	}{
+		{name: "a member asks for members", target: "/dubplate/members", session: member},
+		{name: "a member asks for server settings", target: "/dubplate/server-settings", session: member},
+		{name: "a member asks for covers and photos", target: "/dubplate/covers-and-photos", session: member},
+		{name: "a member asks for a setup page", target: "/dubplate/set-up?service=discogs", session: member},
+		{name: "a visitor asks for members", target: "/dubplate/members"},
+		{name: "a deeper path under a document", target: "/dubplate/login/other"},
+		{name: "a path outside the prefix", target: "/elsewhere"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := get(tt.target, tt.session)
+			if got.Code != want.Code {
+				t.Errorf("status = %d, want %d", got.Code, want.Code)
+			}
+			if got.Body.String() != body {
+				t.Errorf("body differs from the unclaimed path's:\n%.300q\nwant\n%.300q", got.Body, body)
+			}
+			if !reflect.DeepEqual(got.Header(), want.Header()) {
+				t.Errorf("headers = %v, want the unclaimed path's %v", got.Header(), want.Header())
+			}
+		})
+	}
+}
+
+// TestRootRedirectsToUpload proves the prefix root, with or without its
+// trailing separator, answers 303 to the upload page, and that the
+// upload page itself answers a member with its document and a visitor
+// with 303 to the sign-in page.
+func TestRootRedirectsToUpload(t *testing.T) {
+	environ := rosterAPIEnviron(t)
+	shell, err := buildServeShell(t, environ)
+	if err != nil {
+		t.Fatalf("buildServeShell: %v", err)
+	}
+	handler := shell.Handler()
+	send := func(method, target, session string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, sessionRequest(method, target, session, "same-origin", ""))
+		return rec
+	}
+	for _, target := range []string{"/dubplate", "/dubplate/"} {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			rec := send(method, target, "")
+			if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/dubplate/upload" {
+				t.Errorf("%s %s = %d to %q, want 303 to /dubplate/upload", method, target, rec.Code, rec.Header().Get("Location"))
+			}
+		}
+	}
+
+	member := send(http.MethodGet, "/dubplate/upload", mintServeSession(t, environ, rosterMemberAddress, time.Now()))
+	if member.Code != http.StatusOK || !strings.HasPrefix(member.Body.String(), "<!doctype html>") {
+		t.Errorf("a member's GET of upload = %d %.60q, want the page", member.Code, member.Body)
+	}
+	if got := member.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("upload Cache-Control = %q, want no-store", got)
+	}
+	visitor := send(http.MethodGet, "/dubplate/upload", "")
+	if visitor.Code != http.StatusSeeOther || visitor.Header().Get("Location") != "/dubplate/login" {
+		t.Errorf("a visitor's GET of upload = %d to %q, want 303 to /dubplate/login", visitor.Code, visitor.Header().Get("Location"))
+	}
+	if c := visitor.Header().Values("Set-Cookie"); len(c) > 0 {
+		t.Errorf("the redirect set a cookie: %q", c)
+	}
+
+	admin := mintServeSession(t, environ, rosterAdminAddress, time.Now())
+	for _, target := range []string{"/dubplate/covers-and-photos", "/dubplate/set-up?service=discogs"} {
+		rec := send(http.MethodGet, target, admin)
+		if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), "<!doctype html>") {
+			t.Errorf("an admin's GET of %s = %d %.60q, want the page", target, rec.Code, rec.Body)
 		}
 	}
 }

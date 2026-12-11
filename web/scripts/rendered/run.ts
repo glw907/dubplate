@@ -36,6 +36,7 @@ import {
   CONFIRM_CANCEL,
   CONFIRM_DEMOTE,
   CONFIRM_REMOVE,
+  CONTINUE_LINK,
   CROSS_ORIGIN_REFUSED,
   EMAIL_ADDRESS_LABEL,
   GENERIC_FAILURE,
@@ -73,7 +74,13 @@ import {
   unknownAddressLine
 } from '../../src/lib/copy/deck.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
+import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
 import { ICONS, type IconName } from '../../src/lib/icons.ts';
+import { coversCaptures, coversRows } from './covers.ts';
+import { picturesCaptures, picturesRows } from './pictures.ts';
+import { guardedRow, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
+import { setupCaptures, setupRows } from './setup.ts';
+import { uploadCaptures, uploadRows } from './upload.ts';
 
 const INSTALL_HINT = 'npx --prefix web playwright install chromium';
 
@@ -323,19 +330,10 @@ async function launch(): Promise<Browser> {
 }
 
 /**
- * Opens `path` under the base URL in a new page of `context`, refusing
- * a server that does not answer, a status outside 2xx, and a final URL
- * that differs from the one requested (a redirect the harness would
- * otherwise follow and judge the wrong page by). A mailed link's URL
- * may also settle with its query stripped, since the client hook
- * removes the token from the address bar as the app starts. Returns
- * the visit and the served document's bytes.
+ * Opens a new page of `context` for `url` without loading it, and tracks
+ * it for the run's final console and policy sweep ({@link refuseUnclean}).
  */
-async function open(
-  context: BrowserContext,
-  url: string,
-  waitUntil: 'load' | 'domcontentloaded'
-): Promise<{ visit: Visit; body: string }> {
+async function track(context: BrowserContext, url: string): Promise<Visit> {
   const page = await context.newPage();
   const visit: Visit = {
     url,
@@ -352,6 +350,25 @@ async function open(
   });
   page.on('pageerror', (err) => visit.consoleErrors.push(err.message));
   visits.push(visit);
+  return visit;
+}
+
+/**
+ * Opens `path` under the base URL in a new page of `context`, refusing
+ * a server that does not answer, a status outside 2xx, and a final URL
+ * that differs from the one requested (a redirect the harness would
+ * otherwise follow and judge the wrong page by). A mailed link's URL
+ * may also settle with its query stripped, since the client hook
+ * removes the token from the address bar as the app starts. Returns
+ * the visit and the served document's bytes.
+ */
+async function open(
+  context: BrowserContext,
+  url: string,
+  waitUntil: 'load' | 'domcontentloaded'
+): Promise<{ visit: Visit; body: string }> {
+  const visit = await track(context, url);
+  const page = visit.page;
 
   let response;
   try {
@@ -4389,6 +4406,76 @@ async function membersNonAdminRow(browser: Browser, endpoints: Endpoints): Promi
   }
 }
 
+/**
+ * `auth/interstitial/continue`: once a member is signed in, the
+ * consumption page offers Continue, and it leads to the upload page,
+ * which boots. Spends one minted member link.
+ */
+async function interstitialContinueRow(kit: Kit): Promise<void> {
+  await guardedRow(kit, 'auth/interstitial/continue', async (context) => {
+    const page = await kit.signIn(context, 'member');
+    const link = page.getByRole('link', { name: CONTINUE_LINK, exact: true });
+    const present = (await link.count()) === 1;
+    const href = present ? new URL((await link.getAttribute('href')) ?? '', page.url()).href : '';
+    const want = new URL('upload', kit.base).href;
+    if (present) await link.click();
+    const arrived = present && (await showsHeading(page, UPLOAD_TITLE));
+    return {
+      fixture: present,
+      property: href === want && arrived && page.url() === want,
+      detail: `Continue present ${present}; href ${href}, want ${want}; upload heading shown ${arrived}; on ${page.url()}`
+    };
+  });
+}
+
+/**
+ * `header/wordmark-target`: the signed-in header's wordmark links to the
+ * upload page, every member's landing, from an admin page as from any
+ * other. Reuses the header rows' session.
+ */
+async function headerWordmarkTargetRow(kit: Kit, endpoints: Endpoints, session: Cookie): Promise<void> {
+  await guardedRow(kit, 'header/wordmark-target', async (context) => {
+    const visit = await openMembers(context, endpoints, session);
+    const wordmark = visit.page.locator('.site-header nav a');
+    const count = await wordmark.count();
+    const href = count === 1 ? new URL((await wordmark.getAttribute('href')) ?? '', visit.page.url()).href : '';
+    const want = new URL('upload', kit.base).href;
+    return { fixture: count === 1, property: href === want, detail: `wordmark links ${count}; href ${href}, want ${want}` };
+  });
+}
+
+/**
+ * The pieces of this harness a page's row module uses (`rows.ts`), so
+ * each page keeps its rows in its own module.
+ */
+function rowKit(browser: Browser, endpoints: Endpoints): Kit {
+  return {
+    browser,
+    base: endpoints.base,
+    siteName: endpoints.siteName,
+    report: (row) => report(row),
+    async signIn(context, kind) {
+      const visit = await signIn(context, await mintCaptureLink(endpoints, kind));
+      return visit.page;
+    },
+    async visit(context, path, notFound = false): Promise<Arrival> {
+      const visit = await track(context, new URL(path, endpoints.base).href);
+      // A document that answers 404 on purpose makes Chromium log its
+      // failed load, the line this flag forgives.
+      visit.expectsRouterNotFound = notFound;
+      const page = visit.page;
+      const response = await page.goto(visit.url, { waitUntil: 'load' });
+      const from = response?.request().redirectedFrom() ?? null;
+      const fromResponse = from === null ? null : await from.response();
+      return {
+        page,
+        status: response?.status() ?? null,
+        redirect: from === null ? null : { url: from.url(), status: fromResponse?.status() ?? null }
+      };
+    }
+  };
+}
+
 const SESSION_COOKIE_NAME = '__Host-dubplate_session';
 
 /**
@@ -5890,7 +5977,7 @@ async function headerStructureRow(browser: Browser, endpoints: Endpoints, sessio
           navbar: bar?.classList.contains('navbar') ?? false,
           start: header !== null && header.querySelector('.navbar-start') !== null,
           end: header !== null && header.querySelector('.navbar-end') !== null,
-          homeInNav: homeLink !== null && new URL((homeLink as HTMLAnchorElement).href).pathname.endsWith('/members'),
+          homeInNav: homeLink !== null && new URL((homeLink as HTMLAnchorElement).href).pathname.endsWith('/upload'),
           signOut: signOut !== undefined,
           height: header === null ? 0 : header.getBoundingClientRect().height,
           busy: document.querySelector('main')?.getAttribute('aria-busy') === 'true'
@@ -6002,8 +6089,8 @@ async function themeToggleRows(browser: Browser, endpoints: Endpoints, session: 
 
 /**
  * The capture matrix's own five CSS-pixel widths (W4.1) and two
- * emulated color-scheme preferences: every one of the twenty-one
- * {@link CAPTURE_STATES} is rendered at all ten combinations.
+ * emulated color-scheme preferences: every capture state is rendered
+ * at all ten combinations.
  */
 const CAPTURE_WIDTHS = [320, 390, 768, 1440, 2560] as const;
 const CAPTURE_SCHEMES = ['light', 'dark'] as const;
@@ -6256,10 +6343,11 @@ interface CaptureState {
   arrange(context: BrowserContext, endpoints: Endpoints, rosterBaseline: number): Promise<CaptureArrangement>;
   /**
    * True for a state whose arrangement is not the hydrated app at all
-   * (`error/not-found`'s native-fallback plain-text 404, which carries
-   * no control): the secondary-control guard, the overflow floor, and
-   * the touch-target floor, including its nonzero-count assertion, do
-   * not apply to a response with no application UI.
+   * (`error/not-found`'s served not-found document, which carries no
+   * control but one inline link): the secondary-control guard, the
+   * overflow floor, and the touch-target floor, including its
+   * nonzero-count assertion, do not apply to a response with no
+   * application UI.
    */
   skipUIFloors?: boolean;
   /** True for a state whose page has no HTML head, so Chromium probes `/favicon.ico` (see {@link report}). */
@@ -6662,17 +6750,11 @@ const CAPTURE_STATES: CaptureState[] = [
   {
     id: 'error/not-found',
     skipUIFloors: true,
-    faviconProbeExpected: true,
-    // A path this build's router has no entry for is not an "intent"
-    // SvelteKit's client can resolve (only login, login/link, and
-    // members are in its manifest, this being a fully prerendered,
-    // `strict: true` static build with no fallback route), so its own
-    // `server_fallback` takes the native-navigation branch
-    // (`@sveltejs/kit` 2.70.3, `client.js`'s `server_fallback`) rather
-    // than rendering `+error.svelte` client-side: this state is
-    // therefore the real served answer for that case, `Terminator`'s
-    // plain `http.NotFound` (`internal/serve/prefix.go`), not the
-    // Svelte-rendered not-found page.
+    // A path this build's router has no entry for takes the client
+    // router's native-navigation branch (`server_fallback`) rather than
+    // rendering `+error.svelte`, so this state is the real served
+    // answer for that case: the shell's styled not-found document
+    // (`internal/webapp/notfound.go`), which runs no script.
     async arrange(context, endpoints) {
       const visit = await openBooted(context, endpoints.base, PAGES[1]);
       visit.expectsRouterNotFound = true;
@@ -6693,9 +6775,9 @@ const CAPTURE_STATES: CaptureState[] = [
         visit.page.click('#rendered-capture-notfound-nav')
       ]);
       visit.page.off('response', onResponse);
-      const bodyText = ((await visit.page.evaluate(() => document.body.textContent ?? '')) ?? '').trim();
-      const ok = status === 404 && bodyText === '404 page not found';
-      return { page: visit.page, ok, detail: `native-fallback status ${status}; body ${JSON.stringify(bodyText)}` };
+      const heading = ((await visit.page.locator('h1').first().textContent().catch(() => null)) ?? '').trim();
+      const ok = status === 404 && heading === TITLES.notFound;
+      return { page: visit.page, ok, detail: `native-fallback status ${status}; heading ${JSON.stringify(heading)}` };
     }
   }
 ];
@@ -6813,9 +6895,24 @@ async function composeContactSheet(browser: Browser, cells: { width: number; sch
 }
 
 /**
+ * Each page module's own capture states, in the order
+ * `renderedCaptureStates` (`rendered_test.go`) lists them, as matrix
+ * states.
+ */
+function pageCaptureStates(kit: Kit): CaptureState[] {
+  const pages: PageCapture[] = [...uploadCaptures, ...coversCaptures, ...picturesCaptures, ...setupCaptures];
+  return pages.map((capture) => ({
+    id: capture.id,
+    skipUIFloors: capture.skipUIFloors,
+    arrange: (context) => capture.arrange(context, kit)
+  }));
+}
+
+/**
  * The capture matrix: every one of {@link CAPTURE_STATES}' twenty-one
- * page states, at every {@link CAPTURE_WIDTHS} width in both
- * {@link CAPTURE_SCHEMES}, 210 captures from 42 browser contexts. Each
+ * shared page states and each page module's own, at every
+ * {@link CAPTURE_WIDTHS} width in both {@link CAPTURE_SCHEMES}, from one
+ * browser context per state and scheme. Each
  * state and scheme resets the fixture roster to its baseline, opens one
  * schemed context, and stands up and asserts the state once; each width
  * then resizes that page and settles it ({@link settleCapture}) before
@@ -6825,10 +6922,10 @@ async function composeContactSheet(browser: Browser, cells: { width: number; sch
  * 1440) each write their own PNG; the other three compose into one
  * contact sheet per state.
  */
-async function captureRows(browser: Browser, endpoints: Endpoints): Promise<void> {
+async function captureRows(browser: Browser, endpoints: Endpoints, kit: Kit): Promise<void> {
   await mkdir(CAPTURE_DIR, { recursive: true });
   let contexts = 0;
-  for (const state of CAPTURE_STATES) {
+  for (const state of [...CAPTURE_STATES, ...pageCaptureStates(kit)]) {
     const slug = state.id.replace(/\//g, '-');
     const dir = path.join(CAPTURE_DIR, slug);
     await mkdir(dir, { recursive: true });
@@ -6838,12 +6935,14 @@ async function captureRows(browser: Browser, endpoints: Endpoints): Promise<void
       const rosterBaseline = await resetCaptureRoster(endpoints);
       const context = await browser.newContext({ viewport: { width: CAPTURE_WIDTHS[0], height: CAPTURE_HEIGHT }, colorScheme: scheme });
       contexts += 1;
+      const reported = new Set<number>();
       try {
         const arranged = await state.arrange(context, endpoints, rosterBaseline);
         for (const width of CAPTURE_WIDTHS) {
           const id = `capture/${state.id}/${width}/${scheme}`;
           if (!arranged.ok) {
             await report({ id, fixture: false, property: false, detail: arranged.detail }, reportOptions);
+            reported.add(width);
             continue;
           }
           await arranged.page.setViewportSize({ width, height: CAPTURE_HEIGHT });
@@ -6860,6 +6959,7 @@ async function captureRows(browser: Browser, endpoints: Endpoints): Promise<void
               { id, fixture: true, property: unsettled === null, detail: `${arranged.detail}; ${settled}; UI floors skipped (no application UI)` },
               reportOptions
             );
+            reported.add(width);
           } else {
             const secondary = await secondaryControlViolations(arranged.page);
             const overflow = width === 320 || width === 390 ? await overflowReport(arranged.page) : null;
@@ -6881,7 +6981,16 @@ async function captureRows(browser: Browser, endpoints: Endpoints): Promise<void
               },
               reportOptions
             );
+            reported.add(width);
           }
+        }
+      } catch (err) {
+        // A throw (a locator timeout, a closed page) fails this state's
+        // remaining cells in this scheme rather than ending the run.
+        for (const width of CAPTURE_WIDTHS) {
+          if (reported.has(width)) continue;
+          const id = `capture/${state.id}/${width}/${scheme}`;
+          await report({ id, fixture: false, property: false, detail: `the capture threw: ${message(err)}` }, reportOptions);
         }
       } finally {
         await context.close();
@@ -6890,8 +6999,10 @@ async function captureRows(browser: Browser, endpoints: Endpoints): Promise<void
     // The sheet keeps its width-major order, each width's light cell
     // before its dark one, though the cells arrive scheme by scheme.
     sheetCells.sort((a, b) => a.width - b.width || CAPTURE_SCHEMES.indexOf(a.scheme) - CAPTURE_SCHEMES.indexOf(b.scheme));
-    const sheet = await composeContactSheet(browser, sheetCells);
-    await writeFile(path.join(dir, 'contact-sheet.png'), sheet);
+    if (sheetCells.length > 0) {
+      const sheet = await composeContactSheet(browser, sheetCells);
+      await writeFile(path.join(dir, 'contact-sheet.png'), sheet);
+    }
   }
   // stderr, since every stdout line must parse as a row (`parseRows`,
   // `rendered_test.go`).
@@ -6923,80 +7034,114 @@ async function main(): Promise<void> {
   PAGES[1].heading = TITLES.loginLinkRefused;
   prefixWatch = { log: endpoints.requestLog, prefix: new URL(endpoints.base).pathname, seen: 0 };
   const browser = await launch();
+  const kit = rowKit(browser, endpoints);
   try {
-    await firstPaintRows(browser, endpoints);
-    await g7ComputedRows(browser, endpoints);
-    await g10Rows(browser, endpoints);
-    await cspCleanRows(browser, endpoints);
-    await violationListenerRow(browser, endpoints);
-    await themeColorRows(browser, endpoints);
-    await iconRows(browser, endpoints);
-    await clientNavigationRow(browser, endpoints);
-    await noFaviconProbeRow(endpoints);
-    await focusRows(browser, endpoints);
-    await pressedRows(browser, endpoints);
-    await pressedFlatRow(browser, endpoints);
-    await killSwitchRow(browser, endpoints);
-    await surfaceRows(browser, endpoints);
-    await badgeRows(browser, endpoints);
-    await inputStateRows(browser, endpoints);
-    await linkRows(browser, endpoints);
-    await controlSpecimenRows(browser, endpoints);
-    await choiceGroupKeysRow(browser, endpoints);
-    await utilityWinsRow(browser, endpoints);
-    await fontRows(browser, endpoints);
-    await pageTitleRow(browser, endpoints);
-    await staticMarkupRows(browser, endpoints);
-    await siteNameHeadingRow(browser, endpoints);
-    await loginOutcomeRows(browser, endpoints);
-    await loginSingleOutcomeRow(browser, endpoints);
-    await loginFallbackRows(browser, endpoints);
-    await loginRepeatOutcomeRow(browser, endpoints);
-    await loginBusyFocusRow(browser, endpoints);
-    await loginDifferentAddressFocusRow(browser, endpoints);
-    await interstitialOrderingRows(browser, endpoints);
-    await interstitialSignedInRow(browser, endpoints);
-    await interstitialRefusedReloadRows(browser, endpoints);
-    await interstitialRefusedRow(browser, endpoints);
-    await interstitialFulfilledRows(browser, endpoints);
-    await membersAddRow(browser, endpoints);
-    await membersNonAdminRow(browser, endpoints);
-    const headerSession = await establishSession(browser, endpoints.membersHeaderLink);
-    await typographyLadderRow(browser, endpoints, headerSession);
-    await membersFocusRows(browser, endpoints, headerSession);
-    await headerContrastRow(browser, endpoints, headerSession);
-    await rulingFourRow(browser, endpoints, headerSession);
-    await layoutContentMeasureRow(browser, endpoints, headerSession);
-    await headerWordmarkClearanceRow(browser, endpoints, headerSession);
-    await headerWordmarkPhoneRow(browser, endpoints, headerSession);
-    await membersListRowsRow(browser, endpoints, headerSession);
-    await membersUnreachableRow(browser, endpoints, headerSession);
-    await membersMalformedRosterRows(browser, endpoints, headerSession);
-    await themeToggleRows(browser, endpoints, headerSession);
-    await headerStructureRow(browser, endpoints, headerSession);
-    await signOutContrastRows(browser, endpoints, headerSession);
-    await membersInheritedOutcomeRow(browser, endpoints, headerSession);
-    await membersRefusalRows(browser, endpoints, headerSession);
-    await membersSignedOutWriteRow(browser, endpoints, headerSession);
-    await membersAddRefusalFocusRows(browser, endpoints, headerSession);
-    await membersConfirmStepRow(browser, endpoints, headerSession);
-    await membersRemoveRow(browser, endpoints, headerSession);
-    await membersReauthenticateRetryRow(browser, endpoints, headerSession);
-    await membersLastAdminRow(browser, endpoints, headerSession);
-    await settingsKeysRow(browser, endpoints, headerSession);
-    await settingsRestartValueRow(browser, endpoints, headerSession);
-    await settingsFromMembersRow(browser, endpoints, headerSession);
-    await settingsEnvironmentSetRow(browser, endpoints, headerSession);
-    await settingsInvalidValueRow(browser, endpoints, headerSession);
-    await settingsReauthenticateWriteRow(browser, endpoints, headerSession);
-    await signOutInFlightRow(browser, endpoints, headerSession);
-    await signOutRows(browser, endpoints, headerSession);
-    await settleGuardSelfTestRow(browser, endpoints);
-    await captureRows(browser, endpoints);
+    await step('firstPaintRows', () => firstPaintRows(browser, endpoints));
+    await step('g7ComputedRows', () => g7ComputedRows(browser, endpoints));
+    await step('g10Rows', () => g10Rows(browser, endpoints));
+    await step('cspCleanRows', () => cspCleanRows(browser, endpoints));
+    await step('violationListenerRow', () => violationListenerRow(browser, endpoints));
+    await step('themeColorRows', () => themeColorRows(browser, endpoints));
+    await step('iconRows', () => iconRows(browser, endpoints));
+    await step('clientNavigationRow', () => clientNavigationRow(browser, endpoints));
+    await step('noFaviconProbeRow', () => noFaviconProbeRow(endpoints));
+    await step('focusRows', () => focusRows(browser, endpoints));
+    await step('pressedRows', () => pressedRows(browser, endpoints));
+    await step('pressedFlatRow', () => pressedFlatRow(browser, endpoints));
+    await step('killSwitchRow', () => killSwitchRow(browser, endpoints));
+    await step('surfaceRows', () => surfaceRows(browser, endpoints));
+    await step('badgeRows', () => badgeRows(browser, endpoints));
+    await step('inputStateRows', () => inputStateRows(browser, endpoints));
+    await step('linkRows', () => linkRows(browser, endpoints));
+    await step('controlSpecimenRows', () => controlSpecimenRows(browser, endpoints));
+    await step('choiceGroupKeysRow', () => choiceGroupKeysRow(browser, endpoints));
+    await step('utilityWinsRow', () => utilityWinsRow(browser, endpoints));
+    await step('fontRows', () => fontRows(browser, endpoints));
+    await step('pageTitleRow', () => pageTitleRow(browser, endpoints));
+    await step('staticMarkupRows', () => staticMarkupRows(browser, endpoints));
+    await step('siteNameHeadingRow', () => siteNameHeadingRow(browser, endpoints));
+    await step('loginOutcomeRows', () => loginOutcomeRows(browser, endpoints));
+    await step('loginSingleOutcomeRow', () => loginSingleOutcomeRow(browser, endpoints));
+    await step('loginFallbackRows', () => loginFallbackRows(browser, endpoints));
+    await step('loginRepeatOutcomeRow', () => loginRepeatOutcomeRow(browser, endpoints));
+    await step('loginBusyFocusRow', () => loginBusyFocusRow(browser, endpoints));
+    await step('loginDifferentAddressFocusRow', () => loginDifferentAddressFocusRow(browser, endpoints));
+    await step('interstitialOrderingRows', () => interstitialOrderingRows(browser, endpoints));
+    await step('interstitialSignedInRow', () => interstitialSignedInRow(browser, endpoints));
+    await step('interstitialRefusedReloadRows', () => interstitialRefusedReloadRows(browser, endpoints));
+    await step('interstitialRefusedRow', () => interstitialRefusedRow(browser, endpoints));
+    await step('interstitialFulfilledRows', () => interstitialFulfilledRows(browser, endpoints));
+    await step('interstitialContinueRow', () => interstitialContinueRow(kit));
+    await step('membersAddRow', () => membersAddRow(browser, endpoints));
+    await step('membersNonAdminRow', () => membersNonAdminRow(browser, endpoints));
+    // The header rows share one admin session. When it cannot be
+    // stood up, they never report, and the Go side names each one.
+    const headerSession = await step('establishSession', () => establishSession(browser, endpoints.membersHeaderLink));
+    if (headerSession !== undefined) {
+      await step('typographyLadderRow', () => typographyLadderRow(browser, endpoints, headerSession));
+      await step('membersFocusRows', () => membersFocusRows(browser, endpoints, headerSession));
+      await step('headerContrastRow', () => headerContrastRow(browser, endpoints, headerSession));
+      await step('rulingFourRow', () => rulingFourRow(browser, endpoints, headerSession));
+      await step('layoutContentMeasureRow', () => layoutContentMeasureRow(browser, endpoints, headerSession));
+      await step('headerWordmarkClearanceRow', () => headerWordmarkClearanceRow(browser, endpoints, headerSession));
+      await step('headerWordmarkPhoneRow', () => headerWordmarkPhoneRow(browser, endpoints, headerSession));
+      await step('headerWordmarkTargetRow', () => headerWordmarkTargetRow(kit, endpoints, headerSession));
+      await step('membersListRowsRow', () => membersListRowsRow(browser, endpoints, headerSession));
+      await step('membersUnreachableRow', () => membersUnreachableRow(browser, endpoints, headerSession));
+      await step('membersMalformedRosterRows', () => membersMalformedRosterRows(browser, endpoints, headerSession));
+      await step('themeToggleRows', () => themeToggleRows(browser, endpoints, headerSession));
+      await step('headerStructureRow', () => headerStructureRow(browser, endpoints, headerSession));
+      await step('signOutContrastRows', () => signOutContrastRows(browser, endpoints, headerSession));
+      await step('membersInheritedOutcomeRow', () => membersInheritedOutcomeRow(browser, endpoints, headerSession));
+      await step('membersRefusalRows', () => membersRefusalRows(browser, endpoints, headerSession));
+      await step('membersSignedOutWriteRow', () => membersSignedOutWriteRow(browser, endpoints, headerSession));
+      await step('membersAddRefusalFocusRows', () => membersAddRefusalFocusRows(browser, endpoints, headerSession));
+      await step('membersConfirmStepRow', () => membersConfirmStepRow(browser, endpoints, headerSession));
+      await step('membersRemoveRow', () => membersRemoveRow(browser, endpoints, headerSession));
+      await step('membersReauthenticateRetryRow', () => membersReauthenticateRetryRow(browser, endpoints, headerSession));
+      await step('membersLastAdminRow', () => membersLastAdminRow(browser, endpoints, headerSession));
+      await step('settingsKeysRow', () => settingsKeysRow(browser, endpoints, headerSession));
+      await step('settingsRestartValueRow', () => settingsRestartValueRow(browser, endpoints, headerSession));
+      await step('settingsFromMembersRow', () => settingsFromMembersRow(browser, endpoints, headerSession));
+      await step('settingsEnvironmentSetRow', () => settingsEnvironmentSetRow(browser, endpoints, headerSession));
+      await step('settingsInvalidValueRow', () => settingsInvalidValueRow(browser, endpoints, headerSession));
+      await step('settingsReauthenticateWriteRow', () => settingsReauthenticateWriteRow(browser, endpoints, headerSession));
+      await step('signOutInFlightRow', () => signOutInFlightRow(browser, endpoints, headerSession));
+      await step('signOutRows', () => signOutRows(browser, endpoints, headerSession));
+    }
+    await step('uploadRows', () => uploadRows(kit));
+    await step('coversRows', () => coversRows(kit));
+    await step('picturesRows', () => picturesRows(kit));
+    await step('setupRows', () => setupRows(kit));
+    await step('settleGuardSelfTestRow', () => settleGuardSelfTestRow(browser, endpoints));
+    await step('captureRows', () => captureRows(browser, endpoints, kit));
     refuseUnclean();
     await refuseLateLeaks(endpoints);
   } finally {
     await browser.close();
+  }
+  if (thrownSteps.length > 0) {
+    throw new Error(`${thrownSteps.length} row steps threw: ${thrownSteps.join(', ')}`);
+  }
+}
+
+/** The name of each {@link step} that threw, in run order. */
+const thrownSteps: string[] = [];
+
+/**
+ * Runs one of `main`'s row steps. A throw (a locator timeout, a closed
+ * page) is written to stderr and recorded rather than ending the run, so
+ * one broken row never hides the rows after it (BACKLOG #152). The rows
+ * the step never reported fail on the Go side by name, and the run
+ * exits non-zero once every step has run.
+ */
+async function step<T>(name: string, run: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await run();
+  } catch (err) {
+    thrownSteps.push(name);
+    process.stderr.write(`rendered: ${name} threw: ${message(err)}\n`);
+    return undefined;
   }
 }
 

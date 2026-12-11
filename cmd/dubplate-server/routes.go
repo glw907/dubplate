@@ -59,13 +59,25 @@ func registerWebRoutes(routes registrar, wr webapp.Routes) {
 	}
 }
 
-// registerAdminRoutes mounts wr's two admin documents behind
+// registerAdminRoutes mounts wr's admin documents behind
 // [auth.RequireAdmin], outside the method and path checks, so a
 // non-admin meets the gate's 404 whatever the method or path and only
-// a verified admin meets a 405.
+// a verified admin meets a 405. The gate's 404 is wr's not-found
+// document, the one an unclaimed path answers.
 func registerAdminRoutes(routes registrar, wr webapp.Routes, admin auth.VerifyConfig) {
+	admin.NotFound = wr.NotFound
 	routes.Register(webapp.MembersRouteName, auth.RequireAdmin(admin, wr.Members))
 	routes.Register(webapp.ServerSettingsRouteName, auth.RequireAdmin(admin, wr.ServerSettings))
+	routes.Register(webapp.CoversAndPhotosRouteName, auth.RequireAdmin(admin, wr.CoversAndPhotos))
+	routes.Register(webapp.SetUpRouteName, auth.RequireAdmin(admin, wr.SetUp))
+}
+
+// registerMemberRoutes mounts the upload document behind
+// [auth.RequireMember], which sends a visitor with no session to the
+// sign-in page, and makes the prefix root land there.
+func registerMemberRoutes(shell *serve.Shell, routes registrar, wr webapp.Routes, prefix string, cfg auth.VerifyConfig) {
+	routes.Register(webapp.UploadRouteName, auth.RequireMember(cfg, prefix+"/"+webapp.LoginRouteName, wr.Upload))
+	shell.RedirectRoot(webapp.UploadRouteName)
 }
 
 // registerPictureRoutes mounts the stored pictures behind a member's
@@ -75,9 +87,9 @@ func registerPictureRoutes(routes registrar, s *pictures.Store, prefix string, c
 }
 
 // membersOnly admits a request whose session verifies as any member. A
-// visitor with no valid session meets the shell's 404 whatever the
-// method or path, as an unknown picture does, so the route tells a
-// stranger nothing; a server failure answers 500.
+// visitor with no valid session meets http.NotFound's plain text
+// whatever the method or path, as an unknown picture does; a server
+// failure answers 500.
 func membersOnly(cfg auth.VerifyConfig, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, err := auth.VerifyRequest(cfg, w, r)

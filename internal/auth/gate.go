@@ -11,8 +11,8 @@ import (
 	"github.com/glw907/dubplate/internal/ops"
 )
 
-// VerifyConfig is what [RequireAdmin] and [VerifyRequest] need. Every
-// field is required.
+// VerifyConfig is what [RequireAdmin], [RequireMember], and
+// [VerifyRequest] need. Every field but NotFound is required.
 type VerifyConfig struct {
 	Verifier Verifier
 
@@ -23,12 +23,17 @@ type VerifyConfig struct {
 	Now func() time.Time
 
 	Logger *slog.Logger
+
+	// NotFound answers each request [RequireAdmin] refuses. Nil answers
+	// with [http.NotFound].
+	NotFound http.Handler
 }
 
 // RequireAdmin admits a request to next only when its session verifies
 // as an identity holding the admin flag. Every other request gets
-// exactly what [http.NotFound] answers, with no cookie, so a gated path
-// tells a non-admin nothing an unregistered path would not.
+// exactly what cfg.NotFound answers, with no cookie, so a gated path
+// tells a non-admin nothing an unregistered path would not when the
+// shell answers an unregistered path with the same handler.
 //
 // The session is refreshed only when Sec-Fetch-Site is exactly
 // same-origin: the shell's cross-origin check admits every GET, so
@@ -36,6 +41,10 @@ type VerifyConfig struct {
 // cookie is set only after the admin check, so a non-admin's 404
 // carries no Set-Cookie.
 func RequireAdmin(cfg VerifyConfig, next http.Handler) http.Handler {
+	notFound := cfg.NotFound
+	if notFound == nil {
+		notFound = http.NotFoundHandler()
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := cfg.check(r)
 		if c.reason == "" && !c.v.Admin {
@@ -43,10 +52,34 @@ func RequireAdmin(cfg VerifyConfig, next http.Handler) http.Handler {
 		}
 		if c.reason != "" {
 			cfg.Logger.Log(r.Context(), c.level, "admin gate refused", "reason", c.reason, "client_ip", cfg.ClientIP(r))
-			http.NotFound(w, r)
+			notFound.ServeHTTP(w, r)
 			return
 		}
 		c.setRefreshed(w)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// RequireMember admits a request to next when its session verifies as
+// any member, refreshing the session under the same same-origin rule as
+// [RequireAdmin]. A request with no valid session answers 303 See Other
+// to signIn with no cookie: a member page's existence says nothing the
+// public sign-in page does not. A server failure answers 500, since a
+// member whose roster read failed is not signed out.
+func RequireMember(cfg VerifyConfig, signIn string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := VerifyRequest(cfg, w, r)
+		switch {
+		case errors.Is(err, ops.CodeUnauthenticated):
+			// The same URL answers a member 200, so no cache may keep
+			// the redirect for anyone.
+			w.Header().Set("Cache-Control", "no-store")
+			http.Redirect(w, r, signIn, http.StatusSeeOther)
+			return
+		case err != nil:
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
 }

@@ -37,8 +37,8 @@ const renderedPrefix = "/rendered"
 
 // renderedScriptTimeout bounds one run of the browser script, at more
 // than twice its measured wall time (TestRendered takes about 137s on an
-// idle machine, the capture matrix dominating it, with 42 browser
-// contexts for its 210 manifest rows) and under renderedMagicLinkExpiry, so a late capture
+// idle machine, the capture matrix dominating it, with one browser
+// context per capture state and scheme) and under renderedMagicLinkExpiry, so a late capture
 // never meets an expired link. The Makefile's RENDERED_TIMEOUT sits
 // above it plus the missing-browser run, and below the expiry too.
 const renderedScriptTimeout = 13 * time.Minute
@@ -86,9 +86,16 @@ type renderedRow struct {
 // renderedManifest is every row the browser script must report. A row
 // the script never reports, a row it reports that is not here, and a
 // row reported without its fixture-state result each fail. It is
-// renderedBaseManifest plus the capture matrix's own rows
-// (renderedCaptureRows).
-var renderedManifest = append(append([]renderedRow(nil), renderedBaseManifest...), renderedCaptureRows()...)
+// renderedBaseManifest, each page's own rows from its own file, and the
+// capture matrix's own rows (renderedCaptureRows).
+var renderedManifest = slices.Concat(
+	renderedBaseManifest,
+	renderedUploadRows,
+	renderedCoversRows,
+	renderedPicturesRows,
+	renderedSetupRows,
+	renderedCaptureRows(),
+)
 
 // renderedBaseManifest is every row the harness reported before the
 // capture matrix.
@@ -267,6 +274,8 @@ var renderedBaseManifest = []renderedRow{
 	{id: "header/sign-out/not-ok"},
 	{id: "header/sign-out/not-found"},
 	{id: "harness/settle-guard"},
+	{id: "auth/interstitial/continue", consumptions: 1},
+	{id: "header/wordmark-target"},
 }
 
 // renderedCaptureWidths are W4.1's five CSS-pixel widths the capture
@@ -277,16 +286,31 @@ var renderedCaptureWidths = []int{320, 390, 768, 1440, 2560}
 // the capture matrix renders every state under.
 var renderedCaptureSchemes = []string{"light", "dark"}
 
-// renderedCaptureStates is the capture matrix's twenty-one page states, as
-// Go literals. linkRequests and consumptions are per scheme, not per
-// state: the harness opens one browser context, and so one session, for
-// each state and scheme, and takes all five widths inside it, so a state
-// that signs in mints and consumes one link per scheme.
-var renderedCaptureStates = []struct {
+// A renderedCaptureState is one page state the capture matrix renders.
+// linkRequests and consumptions are per scheme, not per state: the
+// harness opens one browser context, and so one session, for each state
+// and scheme, and takes all five widths inside it, so a state that signs
+// in mints and consumes one link per scheme.
+type renderedCaptureState struct {
 	id           string
 	linkRequests int
 	consumptions int
-}{
+}
+
+// renderedCaptureStates is every state the capture matrix renders: the
+// shared states below, then each page's own from its own row file, in
+// the order web/scripts/rendered/run.ts renders them.
+var renderedCaptureStates = slices.Concat(
+	renderedBaseCaptureStates,
+	renderedUploadCaptures,
+	renderedCoversCaptures,
+	renderedPicturesCaptures,
+	renderedSetupCaptures,
+)
+
+// renderedBaseCaptureStates are the capture matrix's twenty-one shared
+// page states, as Go literals.
+var renderedBaseCaptureStates = []renderedCaptureState{
 	{id: "login/empty"},
 	{id: "login/sent"},
 	{id: "login/unknown-with-admin", linkRequests: 1},
@@ -311,8 +335,8 @@ var renderedCaptureStates = []struct {
 }
 
 // renderedCaptureRows expands renderedCaptureStates over every width and
-// scheme into the capture matrix's own 210 manifest rows (21 states by
-// 5 widths by 2 schemes), each ID "capture/<state>/<width>/<scheme>".
+// scheme into the capture matrix's own manifest rows, each ID
+// "capture/<state>/<width>/<scheme>".
 // A state's spend lands on its first-width rows, where the script
 // stands the state up for each scheme.
 func renderedCaptureRows() []renderedRow {
@@ -981,11 +1005,12 @@ func TestRendered(t *testing.T) {
 	if err != nil {
 		t.Errorf("the browser script exited: %v\n%s", err, stderr)
 	}
-	// One context per state and scheme: 21 states by 2 schemes.
+	// One context per state and scheme.
+	wantContexts := len(renderedCaptureStates) * len(renderedCaptureSchemes)
 	if n, err := parseCaptureContexts(stderr); err != nil {
 		t.Errorf("capture contexts: %v", err)
-	} else if n != 42 {
-		t.Errorf("the capture matrix opened %d browser contexts, want 42", n)
+	} else if n != wantContexts {
+		t.Errorf("the capture matrix opened %d browser contexts, want %d", n, wantContexts)
 	}
 	checkSpendReconciliation(t, log)
 

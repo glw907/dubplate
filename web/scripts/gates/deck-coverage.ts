@@ -10,15 +10,18 @@
  *    in `API_DETAILS`, and every wire `Code` in `internal/ops/errors.go` has
  *    one in `API_REFUSALS`, so an error detail or code the server can answer
  *    never ships with no copy.
- * 2. No deck string (nor a title) carries `<`, `>`, `&`, a straight
- *    apostrophe (U+0027), or a straight double quote (U+0022).
+ * 2. No string any copy module exports (`deck.ts` and every page's own
+ *    module beside it under `src/lib/copy`), nor a title, carries `<`,
+ *    `>`, `&`, a straight apostrophe (U+0027), or a straight double
+ *    quote (U+0022).
  * 3. No sign-out line claims "everywhere" or "revoked": this device's
  *    session ends, not every session.
  * 4. No `{@html` anywhere in `web/src`: every deck consumer renders
  *    by text interpolation.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { stripComments } from './g1.ts';
 import { fail, isMainModule, walk } from './lib.ts';
 import * as deck from '../../src/lib/copy/deck.ts';
@@ -33,6 +36,30 @@ import {
 import { pageTitle } from '../../src/lib/copy/title.ts';
 
 const SRC_ROOT = 'src';
+const COPY_ROOT = join(SRC_ROOT, 'lib', 'copy');
+
+/**
+ * The modules under `src/lib/copy` that hold no copy of their own:
+ * `title.ts` composes titles from the deck's strings and reads the
+ * served document.
+ */
+const NOT_COPY = new Set(['title.ts']);
+
+/**
+ * Every copy module's export namespace, keyed by file name, read from
+ * the folder itself, so a page's new module is checked without an edit
+ * here.
+ */
+async function copyModules(): Promise<Map<string, Record<string, unknown>>> {
+  const modules = new Map<string, Record<string, unknown>>();
+  const names = readdirSync(COPY_ROOT)
+    .filter((name) => name.endsWith('.ts') && !NOT_COPY.has(name))
+    .sort();
+  for (const name of names) {
+    modules.set(name, (await import(pathToFileURL(join(COPY_ROOT, name)).href)) as Record<string, unknown>);
+  }
+  return modules;
+}
 const HANDLERS_PATH = join('..', 'internal', 'auth', 'handlers.go');
 const DETAILS_PATH = join('..', 'internal', 'ops', 'details.go');
 const ERRORS_PATH = join('..', 'internal', 'ops', 'errors.go');
@@ -130,29 +157,32 @@ const EXTRA_FUNCTION_SAMPLES: Record<string, () => string> = {
 
 /**
  * Every plain-text export, every dictionary export flattened one
- * level, and every function export's sample, walked from `deck.ts`'s
- * own module namespace rather than a hand-kept list of its names,
+ * level, and every function export's sample, walked from each copy
+ * module's own namespace rather than a hand-kept list of its names,
  * so an added string or dictionary is covered without a second edit
- * here.
+ * here. A key names its module when the module is not `deck.ts`.
  */
-function deckLeaves(): Leaf[] {
+function deckLeaves(modules: Map<string, Record<string, unknown>>): Leaf[] {
   const leaves: Leaf[] = [];
-  for (const [name, value] of Object.entries(deck)) {
+  const exports = [...modules].flatMap(([file, namespace]) =>
+    Object.entries(namespace).map(([name, value]) => [file === 'deck.ts' ? name : `${file}:${name}`, name, value] as const)
+  );
+  for (const [key, name, value] of exports) {
     if (typeof value === 'string') {
-      leaves.push({ key: name, value });
+      leaves.push({ key, value });
     } else if (typeof value === 'function') {
       const sample = FUNCTION_SAMPLES[name];
       if (!sample) {
-        fail(`deck-coverage: deck.ts exports a function "${name}" with no FUNCTION_SAMPLES entry to walk it.`);
+        fail(`deck-coverage: ${key} is an exported function with no FUNCTION_SAMPLES entry to walk it.`);
       } else {
-        leaves.push({ key: `${name}(sample)`, value: sample() });
+        leaves.push({ key: `${key}(sample)`, value: sample() });
       }
     } else if (typeof value === 'object' && value !== null) {
-      for (const [key, leaf] of Object.entries(value as Record<string, unknown>)) {
+      for (const [field, leaf] of Object.entries(value as Record<string, unknown>)) {
         if (typeof leaf !== 'string') {
-          fail(`deck-coverage: deck.ts export "${name}.${key}" is not a string; every dictionary export must be flat.`);
+          fail(`deck-coverage: export "${key}.${field}" is not a string; every dictionary export must be flat.`);
         }
-        leaves.push({ key: `${name}.${key}`, value: leaf });
+        leaves.push({ key: `${key}.${field}`, value: leaf as string });
       }
     }
   }
@@ -249,7 +279,7 @@ function checkNoAtHtml(files: string[]): void {
   }
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const files = walk(SRC_ROOT);
   if (files.length === 0) {
     fail(`deck-coverage: ${SRC_ROOT} holds no file; an empty iteration is not a pass.`);
@@ -259,7 +289,11 @@ function main(): void {
   checkAPICoverage();
   checkRequiredTitles();
 
-  const leaves = deckLeaves();
+  const modules = await copyModules();
+  if (!modules.has('deck.ts')) {
+    fail(`deck-coverage: ${COPY_ROOT} holds no deck.ts; the walk would check nothing.`);
+  }
+  const leaves = deckLeaves(modules);
   if (leaves.length === 0) {
     fail('deck-coverage: the deck exports no string; an empty iteration is not a pass.');
   }
@@ -269,10 +303,10 @@ function main(): void {
   checkPageTitleEmptySiteName();
 
   process.stdout.write(
-    `deck-coverage: passed, ${leaves.length} deck value(s) checked, ${files.length} src file(s) scanned for {@html}.\n`
+    `deck-coverage: passed, ${leaves.length} value(s) from ${modules.size} copy module(s) checked, ${files.length} src file(s) scanned for {@html}.\n`
   );
 }
 
 if (isMainModule(import.meta.url)) {
-  main();
+  await main();
 }
