@@ -20,6 +20,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/engine/tagio"
 	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/intake"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -413,6 +414,13 @@ func TestFillPassesOverFilesItCannotRead(t *testing.T) {
 	if err := f.s.fillOnce(t.Context(), f.staging, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatalf("fillOnce() error = %v", err)
 	}
+	t.Run("the files source fails rather than finding nothing", func(t *testing.T) {
+		src := newFiles(sourceDeps{log: slog.New(slog.DiscardHandler)})
+		got, err := src.find(t.Context(), target{kind: kindCover, extras: []intake.StagedFile{{Name: "cover.jpg", Path: f.staging}}}, modeWalk)
+		if err == nil || got != nil {
+			t.Errorf("find over an unreadable cover.jpg = %v, %v; want a failure", got, err)
+		}
+	})
 	rows := f.covers(t)
 	if len(rows) != 2 || !bytes.Equal(rows[0].submission, broken[:]) || rows[0].state != "none" ||
 		!bytes.Equal(rows[1].submission, fine[:]) || rows[1].state != "found" {
