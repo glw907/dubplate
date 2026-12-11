@@ -46,8 +46,10 @@ var tableOwners = map[string]tableOwner{
 	"settings_audit":      {dir: "internal/settings"},
 	"settings_generation": {dir: "internal/settings"},
 
-	"pictures": {dir: "internal/pictures"},
-	"covers":   {dir: "internal/pictures"},
+	"pictures":        {dir: "internal/pictures"},
+	"covers":          {dir: "internal/pictures"},
+	"artist_photos":   {dir: "internal/pictures"},
+	"artist_carriers": {dir: "internal/pictures"},
 
 	"migrations": {dir: "internal/store"},
 

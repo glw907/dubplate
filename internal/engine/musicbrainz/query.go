@@ -101,7 +101,7 @@ type criterion struct {
 func albumCriteria(likelies matcher.Likelies, itemCount int, isVA bool, tun matcher.Tunables) []criterion {
 	criteria := []criterion{{Field: "release", Value: likelies.Album}}
 	if isVA {
-		criteria = append(criteria, criterion{Field: "arid", Value: variousArtistsID})
+		criteria = append(criteria, criterion{Field: "arid", Value: VariousArtistsID})
 	} else {
 		criteria = append(criteria, criterion{Field: "artist", Value: likelies.Artist})
 	}

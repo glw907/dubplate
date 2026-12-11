@@ -188,7 +188,7 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 		return nil, err
 	}
 	routes.Register(tusRouteName, tusMount)
-	stopFill := startFill(ctx, pics, cfg.WallValue(intake.StagingKey), shell.Logger())
+	stopFill := startFill(ctx, pics, cfg.WallValue(intake.StagingKey), probe.client, shell.Logger())
 
 	sweepCtx, stopSweep := context.WithCancel(ctx)
 	sweepDone := make(chan struct{})

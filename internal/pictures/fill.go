@@ -11,8 +11,10 @@ import (
 	"os"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 	"github.com/glw907/dubplate/internal/engine/tagio"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/intake"
@@ -49,17 +51,41 @@ const sourceFiles = "files"
 // connection.
 const writeWait = 10 * time.Second
 
-// RunFill gives each accepted album a cover row, at once and then every
-// five seconds until ctx ends. staging is intake's staging directory,
-// where an accepted album's files stay. A failed round is logged and
-// tried again at the next tick.
-func (s *Store) RunFill(ctx context.Context, staging string, log *slog.Logger) {
+// RunFill gives each accepted album a cover row and each accepted
+// upload's artists their rows and links, at once and then every five
+// seconds until ctx ends. staging is intake's staging directory, where
+// an accepted album's files stay, and mb is the process's one
+// MusicBrainz client, whose background lane the links lookups take. A
+// failed round is logged and tried again at the next tick.
+//
+// Covers and artists fill in separate loops, so a links lookup waiting
+// on MusicBrainz never holds up a cover.
+func (s *Store) RunFill(ctx context.Context, staging string, mb *musicbrainz.Client, log *slog.Logger) {
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		every(ctx, func() {
+			if err := s.fillOnce(ctx, staging, log); err != nil && ctx.Err() == nil {
+				log.Error("cover fill failed", "error", err)
+			}
+		})
+	})
+	wg.Go(func() {
+		every(ctx, func() {
+			if err := s.fillArtists(ctx, mb, log); err != nil && ctx.Err() == nil {
+				log.Error("artist fill held", "error", err)
+			}
+		})
+	})
+	wg.Wait()
+}
+
+// every runs round at once and then at each fillInterval tick, until
+// ctx ends.
+func every(ctx context.Context, round func()) {
 	ticker := time.NewTicker(fillInterval)
 	defer ticker.Stop()
 	for {
-		if err := s.fillOnce(ctx, staging, log); err != nil && ctx.Err() == nil {
-			log.Error("cover fill failed", "error", err)
-		}
+		round()
 		select {
 		case <-ctx.Done():
 			return

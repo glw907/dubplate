@@ -39,7 +39,7 @@ func TranslateAlbum(rel *Release, tun matcher.Tunables) (*matcher.AlbumInfo, err
 	// The various-artists override is keyed on the first credited
 	// artist's id, never on its name (musicbrainz.py:673-681).
 	artist := parseArtistCredits(rel.ArtistCredit, tun)
-	va := rel.ArtistCredit[0].Artist.ID == variousArtistsID
+	va := rel.ArtistCredit[0].Artist.ID == VariousArtistsID
 	if va {
 		artist = tun.VAName
 	}

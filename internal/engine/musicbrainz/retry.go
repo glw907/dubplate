@@ -39,8 +39,15 @@ func sleepReal(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// maxBackoff is the longest wait between attempts: urllib3's ceiling on
+// its computed backoff. urllib3 honors a Retry-After header in full;
+// this client caps the header at maxBackoff too, since the header is
+// outside input.
+const maxBackoff = 120 * time.Second
+
 // retryWait picks the wait before the next attempt: a delta-seconds
-// Retry-After header wins over the computed backoff, and an HTTP-date
+// Retry-After header wins over the computed backoff, up to maxBackoff,
+// so one header cannot park a caller for hours. An HTTP-date
 // Retry-After falls through to the computed backoff untouched:
 // reducing an HTTP date to a duration needs the current time, which the
 // engine never reads, and the computed backoff is already a
@@ -50,6 +57,9 @@ func retryWait(retryAfter string, attempt int) time.Duration {
 	seconds, err := strconv.Atoi(strings.TrimSpace(retryAfter))
 	if err != nil || seconds < 0 {
 		return backoff(attempt)
+	}
+	if seconds > int(maxBackoff/time.Second) {
+		return maxBackoff
 	}
 	return time.Duration(seconds) * time.Second
 }
@@ -62,5 +72,5 @@ func backoff(attempt int) time.Duration {
 	if attempt <= 1 {
 		return 0
 	}
-	return min(500*time.Millisecond*time.Duration(1<<(attempt-1)), 120*time.Second)
+	return min(500*time.Millisecond*time.Duration(1<<(attempt-1)), maxBackoff)
 }
