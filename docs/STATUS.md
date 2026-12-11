@@ -24,11 +24,10 @@ orpheus, the household's shared server, whose host contract household-it's `role
 comes from this workstation."), and the pavilion Navidrome, a stopgap, retires once dubplate launches.
 
 ## Next action
-1. Run the chain for `docs/specs/2026-12-09-intake-web-and-pictures.md`. Geoff starts a session with `claude-as chain`
-   in this checkout on master, and it runs the launch checks and the usage read, then arms
-   `/loop 15m Run one chain tick for docs/specs/2026-12-09-intake-web-and-pictures.md, by building-from-specs "Chains", with a usage ceiling of 95 percent.`
-   Overnight, `spec-amendments` merges by itself and `control-system`, `intake-names`, `picture-settings`, and
-   `picture-store` end as ready pull requests; Geoff merges them in the spec's `Stops:` order.
+1. The chain for `docs/specs/2026-12-09-intake-web-and-pictures.md` runs overnight on 2026-12-11. Five tasks are
+   merged, and the other 19 build under the spec's "Geoff's rulings, 2026-12-11": the chain session merges each
+   clean pull request itself, and any other one waits for Geoff with its children. To restart the chain, his session
+   arms `/loop 15m Run one chain tick for docs/specs/2026-12-09-intake-web-and-pictures.md, by building-from-specs "Chains", with a usage ceiling of 95 percent and the spec's overnight merge ruling of 2026-12-11.`
 2. The spec's "Steps for Geoff's session" go through `claude-infra`: the Survey line in `.claude/rules/web.md`, and
    `internal/pictures/**` in `dubplate-build`'s risk map and Ask-only list. Neither blocks tonight's five tasks.
 3. #219 (bound the busy retry) and #159's `Tunables` split are open; #135 lands in the daytime, after a count of the

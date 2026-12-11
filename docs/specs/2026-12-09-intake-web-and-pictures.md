@@ -191,7 +191,7 @@ Every name is snake_case (record 0040), and every operation is one POST (record 
 
 | Image rule | Value |
 | --- | --- |
-| Accepted | JPEG, PNG, or WebP by magic bytes; at most 10 MB; each side at most 10,000 px; at most 40 megapixels |
+| Accepted | JPEG, PNG, or WebP by magic bytes; at most 10 MB; each side at most 10,000 px; at most 40 megapixels, or too large to process within the 256 MiB decode budget (Geoff, 2026-12-11) |
 | Stored | re-encoded JPEG, quality 90, the longer side at most 1,500 px, alpha flattened onto white |
 | The decode gate | `picture-store`'s `normalize` holds the process's one decode slot, and the fill, `upload_picture`, and `search_pictures` all pass through it. A caller waits for the slot under its own context: the fill under the server's, and an operation under a 10-second deadline that `picture-ops` sets, past which it answers `unavailable` with the existing detail `busy` |
 | A walked cover | the first with a shorter side of 1,000 px or more; failing that, the largest with 500 px or more |
@@ -276,9 +276,49 @@ the last update he said "You can update the spec, and then we're gtg."
 | The source tasks' tier; the Cover Art Archive inside `source-walk` | Ask; accepted |
 | W4.10's 44 px error tier | stays in #57 |
 
+## Geoff's rulings, 2026-12-11
+
+Geoff asked to "organize the remaining items in the chain so that it complete overnight", and answered two
+questions. Asked whether the chain session may merge a task's pull request itself tonight when the review verdict is
+accept, it has zero open findings and zero unmet items, CI is green, and the body has no `## For Geoff` section, he
+chose "Yes, clean PRs merge". He kept the usage ceiling at 95 percent.
+
+- The ruling covers the night of 2026-12-11 and the chain session launched for it. Each task stays `Tier: ask`.
+- At a tick, a ready task (`references/chains.md` "A tick" step 3) whose body holds no `## For Geoff` and no
+  `## Before merge` merges by `building-from-specs` "Merging" steps 2 to 5, with this ruling standing for
+  Geoff's "Merge". Any other pull request waits for him, and its children wait with it.
+- A conflicting pull request merges master into its branch only when `git merge-tree --write-tree` exits 0, and it
+  merges after its gate and CI pass on the new head. Otherwise it waits for Geoff.
+- `page-shells`, `artist-rows`, and `picture-backup` were stopped mid-task on 2026-12-11 with WIP commits pushed
+  to `worktree-<name>`. Each relaunches under its own name, by `references/launching.md` "A send-back launch"
+  step 4. Its goal tells it to fetch, run `git checkout -B worktree-<name> origin/worktree-<name>`, merge
+  `origin/master`, finish the WIP commit's work, and push only to that branch. `page-shells` and `picture-backup`
+  keep their draft pull requests, #57 and #58, and `artist-rows` opens one.
+
+Asked how to get clean pull requests from the most tasks, Geoff chose three changes for tonight. He also ruled on
+two questions the merged tasks left open. Each task session follows these rules, and its goal names this section.
+
+- A product or taste call with no precedent goes under `## Decisions`, with the option taken, the option passed
+  over, and what reversing it would undo. It no longer goes under `## For Geoff`, and Geoff reads these calls in
+  the morning. A sign-in or data call is still flagged for him, as `building-from-specs` "In place of a question"
+  says.
+- A finding still open after the second read gets another fix and another read, for as many rounds as the time
+  clause allows. It goes under `## For Geoff` only when the clause is reached.
+- A finding that is already a `BACKLOG.md` item outside the task's goal goes under `## Findings outside the task`,
+  with its number. Examples are #224 (invisible characters in a name) and #229 (credits from a pseudo-release).
+- Large images (#226): the decode budget stays at 256 MiB, and the image rule adds "or too large to process".
+  `picture-ops` gives the budget refusal a sentinel of its own, apart from `errTooManyPixels`, and words the
+  refusal a member sees. `uploader-pictures` shows that wording. Geoff reviews the string with the drafted
+  refusals at the uploader sitting.
+- Library twins (#228): an album sent straight to "Unlisted music" is refused when the Library already holds it.
+  `uploader-ready` adds that clause to `accept`, which uses the existing `reject.AlreadyInLibrary`, and proves it
+  with a rendered row.
+- `ChoiceGroup` (#232), a call Claude made: `uploader-ready` gives it an optional error prop and an optional hint
+  prop, wired to `aria-describedby` and `aria-invalid`, for the required source question.
+
 ## Tasks
 
-Stops: overnight, `spec-amendments` merges with no word from Geoff and `control-system` launches behind it, while `intake-names`, `picture-settings`, and `picture-store` launch at the first tick; the night ends with those four as ready pull requests. Stop 1: `intake-names`, `picture-settings`, `control-system`, then `picture-store`, Geoff's merges in that order, which `page-shells`, `artist-rows`, `picture-backup`, and `source-tokens` wait on. Stop 2: `picture-backup`; `source-tokens`; `page-shells`, which `uploader-ready`, `covers-admin`, and `setup-pages` wait on; then `artist-rows`, which `picture-ops` and `source-walk` wait on. Stop 3: `picture-ops`; `uploader-ready`, which `uploader-sending` waits on; `covers-admin`; `setup-pages`; then `source-walk`, which `picture-search`, `walk-retry`, `wikimedia-commons`, `deezer`, `discogs`, and `spotify` wait on. Stop 4: `uploader-sending`, which `uploader-verdicts` waits on; `walk-retry`; the four sources; then `picture-search`, which `uploader-pictures` waits on. Stop 5: `uploader-pictures`, then `uploader-verdicts`, which `dependency-sweep` waits on. Stop 6: `dependency-sweep`, then Geoff's uploader sitting.
+Stops: the first five tasks merged on 2026-12-10, and the rest build overnight from 2026-12-11 under the ruling above. At each tick a free slot goes to the first launchable task in this order, which puts the longest path first: `page-shells`, `artist-rows`, `picture-backup`, `source-tokens`; `uploader-ready`, `source-walk`, `setup-pages`, `covers-admin`, `picture-ops`; `uploader-sending`, `picture-search`, `walk-retry`, `spotify`, `discogs`, `deezer`, `wikimedia-commons`; `uploader-verdicts`, `uploader-pictures`; then `dependency-sweep`. Ready pull requests merge in the same order. A pull request held for Geoff holds its children, the rest of the chain goes on, and Geoff's uploader sitting follows `dependency-sweep`.
 
 Where a child needs more of a stop than its parent, its parent is the last of those merges: `page-shells` and
 `artist-rows` branch from a master that holds all of stop 1, `picture-search` from one that holds `picture-ops`, and

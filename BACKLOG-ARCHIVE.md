@@ -2,6 +2,13 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#220** Entered names refuse no control or bidi characters. `route_unlisted` checks `entered_artist` and
+  `entered_album` for blank and for 512 bytes, where `invalid_display_name` also refuses tabs and line breaks.
+  Nothing reads the names yet; refuse them (and bidi overrides) before the first reader, the uploader page or an
+  admin view, lands. Both reviewers of PR #49 suggested filing it. Found by `probe-states` (PR #49)
+  #security #intake (2026-12-09)
+  Done: `intake-names` (PR #52, merged 2026-12-10) refuses control and bidi characters in every entered name at create and at `route_unlisted`.
+
 - [x] **#193** `required: [va]` in the matcher's tunables drops every non-VA release, where beets filters nothing.
   beets tests a required field against `None`, and `va` is a `bool` that defaults to `False`, never `None`. The Go
   check is `!i.VA` (`internal/engine/matcher/candidate.go:57`). The `year`, `original_year`, and `mediums` fields
