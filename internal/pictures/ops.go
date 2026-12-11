@@ -87,27 +87,36 @@ type subject struct {
 	album   bool
 }
 
+// accepted reads sub from intake's accepted submissions, or nil when it
+// is not accepted.
+func (v *Service) accepted(ctx context.Context, sub id.ID) (*intake.AcceptedSubmission, error) {
+	accepted, err := intake.AcceptedSubmissions(ctx, v.store.h, func(x id.ID) bool { return x == sub })
+	if err != nil || len(accepted) == 0 {
+		return nil, err
+	}
+	return &accepted[0], nil
+}
+
 // subject resolves sub for actor. A member names only their own
-// submission, and any other answers not_found; an admin names any. A
-// submission not yet accepted answers conflict, once intake's service
-// has shown the caller holds it.
+// submission, and any other answers not_found; an admin names any. This
+// is whether the caller may see the submission at all, and canChange
+// still decides each of its pictures. A submission not yet accepted
+// answers conflict, once intake's service has shown the caller holds it.
 func (v *Service) subject(ctx context.Context, actor identity.Actor, admin bool, sub id.ID) (subject, error) {
-	h := v.store.h
-	accepted, err := intake.AcceptedSubmissions(ctx, h, func(x id.ID) bool { return x == sub })
+	a, err := v.accepted(ctx, sub)
 	if err != nil {
 		return subject{}, err
 	}
-	if len(accepted) == 0 {
+	if a == nil {
 		if _, err := v.subs.GetSubmission(ctx, actor, ops.GetSubmissionRequest{SubmissionID: sub}); err != nil {
 			return subject{}, err
 		}
 		return subject{}, ops.NewError(ops.CodeConflict, "the submission is not in the library yet")
 	}
-	a := accepted[0]
 	if !admin && a.Uploader != actor.UserID() {
 		return subject{}, ops.NewError(ops.CodeNotFound, "no such submission")
 	}
-	albums, err := intake.AcceptedAlbums(ctx, h, "", func(x id.ID, _ string) bool { return x == sub })
+	albums, err := intake.AcceptedAlbums(ctx, v.store.h, "", func(x id.ID, _ string) bool { return x == sub })
 	if err != nil {
 		return subject{}, err
 	}
@@ -133,6 +142,24 @@ func (v *Service) cover(ctx context.Context, release string, sub id.ID) (*pictur
 	return &r, nil
 }
 
+// coverPicture is sub's cover as the caller sees it, with its picture's
+// hash, nil while it has none: none for separate tracks, which have no
+// cover, and looking until the fill writes the album's row.
+func (v *Service) coverPicture(ctx context.Context, sub subject, admin bool, caller identity.UserID) (ops.Picture, []byte, error) {
+	if !sub.album {
+		return ops.Picture{State: ops.PictureNone}, nil, nil
+	}
+	row, err := v.cover(ctx, sub.release, sub.id)
+	if err != nil {
+		return ops.Picture{}, nil, err
+	}
+	if row == nil {
+		return ops.Picture{State: ops.PictureLooking}, nil, nil
+	}
+	p, err := row.picture(admin, caller)
+	return p, row.hash, err
+}
+
 // An artistPicture is an artist photo row with the name the row carries and
 // the submission that first carried it.
 type artistPicture struct {
@@ -148,21 +175,10 @@ func (v *Service) GetSubmissionPictures(ctx context.Context, actor identity.Acto
 	if err != nil {
 		return ops.GetSubmissionPicturesResponse{}, err
 	}
-	resp := ops.GetSubmissionPicturesResponse{Cover: ops.Picture{State: ops.PictureNone}, Artists: []ops.ArtistPicture{}}
-	if sub.album {
-		row, err := v.cover(ctx, sub.release, sub.id)
-		switch {
-		case err != nil:
-			return ops.GetSubmissionPicturesResponse{}, err
-		case row == nil:
-			resp.Cover = ops.Picture{State: ops.PictureLooking}
-		default:
-			if resp.Cover, err = row.picture(admin, caller); err != nil {
-				return ops.GetSubmissionPicturesResponse{}, err
-			}
-		}
+	cover, coverHash, err := v.coverPicture(ctx, sub, admin, caller)
+	if err != nil {
+		return ops.GetSubmissionPicturesResponse{}, err
 	}
-
 	artists, err := store.QueryAll(ctx, v.store.h, func(rows *sql.Rows) (artistPicture, error) {
 		var a artistPicture
 		return a, scanPicture(rows, &a.pictureRow, &a.name, &a.carrier)
@@ -171,14 +187,25 @@ func (v *Service) GetSubmissionPictures(ctx context.Context, actor identity.Acto
 	if err != nil {
 		return ops.GetSubmissionPicturesResponse{}, fmt.Errorf("read the artists of %s: %w", sub.id, err)
 	}
+	// Each carrier's cover is read once, and this submission's is the
+	// one already read above.
+	carrierCovers := map[id.ID][]byte{sub.id: coverHash}
+	resp := ops.GetSubmissionPicturesResponse{Cover: cover, Artists: make([]ops.ArtistPicture, 0, len(artists))}
 	for _, a := range artists {
 		p, err := a.picture(admin, caller)
 		if err != nil {
 			return ops.GetSubmissionPicturesResponse{}, err
 		}
 		if p.State == ops.PictureNone {
-			if p, err = v.fallback(ctx, p, a.carrier); err != nil {
-				return ops.GetSubmissionPicturesResponse{}, err
+			hash, seen := carrierCovers[a.carrier]
+			if !seen {
+				if hash, err = v.carrierCover(ctx, a.carrier); err != nil {
+					return ops.GetSubmissionPicturesResponse{}, err
+				}
+				carrierCovers[a.carrier] = hash
+			}
+			if hash != nil {
+				p.State, p.Hash = ops.PictureFallback, new(hex.EncodeToString(hash))
 			}
 		}
 		resp.Artists = append(resp.Artists, ops.ArtistPicture{
@@ -189,20 +216,19 @@ func (v *Service) GetSubmissionPictures(ctx context.Context, actor identity.Acto
 	return resp, nil
 }
 
-// fallback is p, an artist with no photo, shown with the cover of
-// carrier, the album that first carried the artist, when that cover has
-// a picture.
-func (v *Service) fallback(ctx context.Context, p ops.Picture, carrier id.ID) (ops.Picture, error) {
-	accepted, err := intake.AcceptedSubmissions(ctx, v.store.h, func(x id.ID) bool { return x == carrier })
-	if err != nil || len(accepted) == 0 {
-		return p, err
+// carrierCover is the hash of the cover of carrier, the album that
+// first carried an artist, which the artist is shown with while it has
+// no photo, or nil when that cover has no picture.
+func (v *Service) carrierCover(ctx context.Context, carrier id.ID) ([]byte, error) {
+	a, err := v.accepted(ctx, carrier)
+	if err != nil || a == nil {
+		return nil, err
 	}
-	row, err := v.cover(ctx, accepted[0].ReleaseID, carrier)
-	if err != nil || row == nil || row.hash == nil {
-		return p, err
+	row, err := v.cover(ctx, a.ReleaseID, carrier)
+	if err != nil || row == nil {
+		return nil, err
 	}
-	p.State, p.Hash = ops.PictureFallback, new(hex.EncodeToString(row.hash))
-	return p, nil
+	return row.hash, nil
 }
 
 // A target is the row an upload changes: a cover's, or else an
@@ -225,10 +251,10 @@ func (v *Service) target(ctx context.Context, actor identity.Actor, admin bool, 
 			return target{}, ops.NewError(ops.CodeConflict, "separate tracks have no cover")
 		}
 		row, err := v.cover(ctx, sub.release, sub.id)
-		switch {
-		case err != nil:
+		if err != nil {
 			return target{}, err
-		case row == nil:
+		}
+		if row == nil {
 			return target{}, ops.NewError(ops.CodeConflict, "the library has not looked for this album's cover yet")
 		}
 		return target{cover: true, row: *row}, nil
@@ -264,10 +290,8 @@ func (v *Service) UploadPicture(ctx context.Context, actor identity.Actor, grant
 	if err := v.setPicture(ctx, t, n); err != nil {
 		return ops.UploadPictureResponse{}, err
 	}
-	t.row.state, t.row.hash = stateFound, n.hash[:]
-	t.row.source, t.row.credit, t.row.license, t.row.sourceAt = new(sourceUpload), nil, nil, nil
-	p, err := t.row.picture(admin, caller)
-	return ops.UploadPictureResponse{Picture: p}, err
+	return ops.UploadPictureResponse{Picture: ops.Picture{State: ops.PictureFound, Hash: new(hex.EncodeToString(n.hash[:])),
+		Source: new(sourceUpload), CanChange: true}}, nil
 }
 
 // normalizeUpload checks a member's image and returns it re-encoded,
