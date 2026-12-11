@@ -8,19 +8,15 @@
  * cancels it, so the fixture member's three open uploads stay free for
  * the next row.
  *
- * Files reach the page three ways: the file input, through Playwright's
- * `setInputFiles`; the folder input, from a temporary folder on disk; and
- * a drop, as a `DataTransfer` built in the page and dispatched as the
- * drag events a real drag fires. The FLAC files are generated here: the
+ * Files reach the page two ways: the file input, through Playwright's
+ * `setInputFiles`, and a drop, as a `DataTransfer` built in the page and
+ * dispatched as the drag events a real drag fires. The FLAC files are generated here: the
  * `fLaC` marker, a STREAMINFO block, and a Vorbis comment block when the
  * row names tags, which is all the page's tag reader reads.
  */
-import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import type { BrowserContext, Page, Request } from 'playwright';
 import { API_DETAILS } from '../../src/lib/copy/deck.ts';
-import { DROP, IOS, INTRO_IOS, KINDS, READY, SOURCE, SOURCE_LABELS, UPLOAD_TITLE, WRONG } from '../../src/lib/copy/upload.ts';
+import { DROP, IOS, INTRO_IOS, KINDS, READY, SOURCE, UPLOAD_TITLE, WRONG } from '../../src/lib/copy/upload.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
 import { guardedRow, showsHeading, type Kit, type PageCapture } from './rows.ts';
 
@@ -63,6 +59,35 @@ async function openUpload(kit: Kit, context: BrowserContext): Promise<{ page: Pa
   return { page: arrival.page, ok: arrival.status === 200 && shown, detail: `status ${arrival.status}; heading shown ${shown}` };
 }
 
+/**
+ * The console line Chromium logs for the refused manifest's deliberate
+ * 400; the message's location names `create_submission`.
+ */
+const REFUSED_CREATE = 'Failed to load resource: the server responded with a status of 400 (Bad Request)';
+
+/**
+ * Signs the member in and opens the page outside the harness's visit
+ * tracking, for a state that draws a deliberate 400: the harness's sweep
+ * forgives a refused `/api/v1` call only on visits a page module cannot
+ * mark. The page keeps the same rule itself: `unexpected` gathers every
+ * console error and page error but that one 400, and the caller fails
+ * on any.
+ */
+async function openUntracked(kit: Kit, context: BrowserContext): Promise<{ page: Page; ok: boolean; detail: string; unexpected: string[] }> {
+  await kit.signIn(context, 'member');
+  const page = await context.newPage();
+  const unexpected: string[] = [];
+  page.on('console', (m) => {
+    const expected = m.text() === REFUSED_CREATE && m.location().url.endsWith('/api/v1/create_submission');
+    if (m.type() === 'error' && !expected) unexpected.push(`${m.text()} (${m.location().url})`);
+  });
+  page.on('pageerror', (e) => unexpected.push(e.message));
+  const response = await page.goto(new URL('upload', kit.base).href, { waitUntil: 'load' });
+  const shown = await showsHeading(page, UPLOAD_TITLE);
+  const status = response?.status() ?? null;
+  return { page, ok: status === 200 && shown, detail: `status ${status}; heading shown ${shown}`, unexpected };
+}
+
 /** Picks `files` through the file input and waits for "Ready to upload". */
 async function pick(page: Page, files: Payload[]): Promise<void> {
   await page.setInputFiles('#upload-files', files);
@@ -70,20 +95,14 @@ async function pick(page: Page, files: Payload[]): Promise<void> {
 }
 
 /**
- * Picks a folder named `name` through the folder input, from a
- * temporary folder of `count` FLAC files, which it removes after.
+ * Picks `count` loose FLAC files as one album, the first named `name`,
+ * which names the album. The folder picker cannot stand a scene up here:
+ * Playwright's folder upload, which works against a bare page, hangs in
+ * this harness's context.
  */
-async function pickFolder(page: Page, name: string, count: number, tags?: (n: number) => Record<string, string>): Promise<void> {
-  const root = await mkdtemp(path.join(tmpdir(), 'dubplate-upload-'));
-  try {
-    const dir = path.join(root, name);
-    await mkdir(dir);
-    for (let n = 1; n <= count; n++) await writeFile(path.join(dir, `${String(n).padStart(2, '0')}.flac`), flac(tags?.(n)));
-    await page.setInputFiles('#upload-folder', dir);
-    await page.getByRole('heading', { level: 2, name: READY.heading }).waitFor({ timeout: WAIT_MS });
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+async function pickLoose(page: Page, name: string, count: number): Promise<void> {
+  const files = Array.from({ length: count }, (_, n) => flacFile(n === 0 ? `${name}.flac` : `${String(n + 1).padStart(2, '0')}.flac`));
+  await pick(page, files);
 }
 
 /** A file as the page builds it for a drop: its name and its bytes as numbers, which cross into the page. */
@@ -117,9 +136,13 @@ async function dropOn(page: Page, selector: string, files: DropFile[]): Promise<
   await drag(page, selector, ['dragenter', 'dragover', 'drop'], files);
 }
 
-/** Chooses an answer of the batch's source question by its label. */
-async function answer(page: Page, label: string): Promise<void> {
-  await page.locator('fieldset', { has: page.locator('#source-legend') }).getByText(label, { exact: true }).click();
+/**
+ * Chooses an answer of the batch's source question by its stored value.
+ * Each radio lies over its whole answer, so a pointer lands on the radio
+ * itself, as Playwright's check does.
+ */
+async function answer(page: Page, value: string): Promise<void> {
+  await page.locator(`input[name="source"][value="${value}"]`).check();
 }
 
 /** Waits until `locator`'s input holds a non-empty value, the prefill's mark. */
@@ -262,10 +285,10 @@ export async function uploadRows(kit: Kit): Promise<void> {
     const zipRow = rows.filter({ hasText: 'Two Sevens Clash.zip' });
     await zipRow.locator('summary').click();
     await zipRow.getByRole('button', { name: READY.differentSource }).click();
-    await zipRow.getByText(SOURCE_LABELS.cd, { exact: true }).click();
+    await zipRow.locator('input[type="radio"][value="cd"]').check();
     const zipNames = page.locator('fieldset', { hasText: 'Two Sevens Clash.zip' });
     await zipNames.getByLabel('Artist').fill('Culture');
-    await answer(page, SOURCE_LABELS.bought);
+    await answer(page, 'bought');
     await page.locator('#source-store').fill('https://shop.example.test/heart-of-the-congos');
     const label = `${READY.uploadLead}2${READY.albums}`;
     await page.getByRole('button', { name: label, exact: true }).click();
@@ -310,7 +333,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
     await page.getByLabel(/^Artist/).fill('Linton Kwesi Johnson');
     await page.getByLabel(/^Album/).fill('Live at the Rainbow, 1981');
     await page.getByLabel(/^Year/).fill('1981');
-    await answer(page, SOURCE_LABELS.own_recording);
+    await answer(page, 'own_recording');
     await page.getByRole('button', { name: READY.uploadOne, exact: true }).click();
     const [read] = await readBackAndCancel(page, kit, sent);
     const body = sent.bodies[0] ?? {};
@@ -334,7 +357,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
     await page.locator('#ready-heading ~ ul select').selectOption('tracks');
     await filled(page, 'main input[id$="-title-1"]');
     await page.locator('main input[id$="-title-0"]').fill('Israelites (single)');
-    await answer(page, SOURCE_LABELS.gift);
+    await answer(page, 'gift');
     await page.getByRole('button', { name: `${READY.uploadLead}2${READY.tracks}`, exact: true }).click();
     const [read] = await readBackAndCancel(page, kit, sent);
     const body = sent.bodies[0] ?? {};
@@ -367,7 +390,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
     const group = page.locator('fieldset', { has: page.locator('#source-legend') });
     const labels = group.locator('label.choice');
     const before = await labels.nth(0).evaluate((l) => getComputedStyle(l).backgroundColor);
-    await answer(page, SOURCE_LABELS.bought);
+    await answer(page, 'bought');
     const chosen = await labels.nth(0).evaluate((l) => ({
       checked: (l.querySelector('input') as HTMLInputElement).checked,
       check: getComputedStyle(l.querySelector('.choice-check') as Element).display,
@@ -541,7 +564,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
   // Unlisted music come back as not FLAC, and the page says so in the
   // deck's words with the reason's own next step, with the list gone.
   await guardedRow(kit, 'upload/refused-manifest', async (context) => {
-    const { page, ok, detail } = await openUpload(kit, context);
+    const { page, ok, detail, unexpected } = await openUntracked(kit, context);
     await arrangeWrongFiles(page);
     const alert = page.getByRole('alert').filter({ hasText: WRONG.heading });
     const shown = await alert.waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
@@ -549,8 +572,8 @@ export async function uploadRows(kit: Kit): Promise<void> {
     const list = await page.getByRole('heading', { level: 2, name: READY.heading }).count();
     return {
       fixture: ok,
-      property: shown && text.includes(`3${WRONG.notFlacTail}`) && text.includes(WRONG.next) && list === 0,
-      detail: `${detail}; alert shown ${shown}: ${json(text)}; ready list ${list}`
+      property: shown && text.includes(`3${WRONG.notFlacTail}`) && text.includes(WRONG.next) && list === 0 && unexpected.length === 0,
+      detail: `${detail}; alert shown ${shown}: ${json(text)}; ready list ${list}; console errors past the refusal ${json(unexpected)}`
     };
   });
 
@@ -564,7 +587,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
     await filled(page, 'main input[id$="-album"]');
     await page.getByLabel(/^Artist/).fill('');
     await page.getByLabel(/^Year/).fill('81');
-    await answer(page, SOURCE_LABELS.other);
+    await answer(page, 'other');
     await page.getByRole('button', { name: READY.uploadOne, exact: true }).click();
     const artistError = await page.getByText(API_DETAILS.blank_entered_artist, { exact: true }).count();
     const yearError = await page.getByText(API_DETAILS.entered_year, { exact: true }).count();
@@ -584,7 +607,7 @@ async function arrangeWrongFiles(page: Page): Promise<void> {
   await page.locator('#ready-heading ~ ul select').selectOption('unlisted');
   await page.getByLabel(/^Artist/).fill('Toots and the Maytals');
   await page.getByLabel(/^Album/).fill('Funky Kingston');
-  await answer(page, SOURCE_LABELS.bought);
+  await answer(page, 'bought');
   await page.getByRole('button', { name: READY.uploadOne, exact: true }).click();
   await page.getByRole('alert').filter({ hasText: WRONG.heading }).waitFor({ timeout: WAIT_MS });
 }
@@ -627,33 +650,42 @@ export const uploadCaptures: PageCapture[] = [
     await page.locator('.drag-cover').waitFor({ timeout: WAIT_MS });
     return 'a file drag over the page';
   }),
-  scene('upload-wrong-files', async (page) => {
-    await arrangeWrongFiles(page);
-    return 'three MP3s refused';
-  }),
+  {
+    id: 'upload-wrong-files',
+    async arrange(context, kit) {
+      const opened = await openUntracked(kit, context);
+      if (!opened.ok) return opened;
+      await arrangeWrongFiles(opened.page);
+      return {
+        page: opened.page,
+        ok: opened.unexpected.length === 0,
+        detail: `${opened.detail}; three MP3s refused; console errors past the refusal ${json(opened.unexpected)}`
+      };
+    }
+  },
   scene('upload-before-upload', async (page) => {
-    await pickFolder(page, 'Heart of the Congos', 10);
+    await pickLoose(page, 'Heart of the Congos', 10);
     await page.setInputFiles('#upload-files', [{ name: 'Two Sevens Clash.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') }]);
     await page.locator('#ready-heading ~ ul > li').nth(1).waitFor({ timeout: WAIT_MS });
-    await answer(page, SOURCE_LABELS.bought);
-    return 'a folder and a .zip picked';
+    await answer(page, 'bought');
+    return 'loose files and a .zip picked';
   }),
   scene('upload-unlisted', async (page) => {
-    await pickFolder(page, 'LKJ Rainbow 81', 12);
+    await pickLoose(page, 'LKJ Rainbow 81', 12);
     await page.locator('#ready-heading ~ ul select').selectOption('unlisted');
     await page.getByLabel(/^Artist/).fill('Linton Kwesi Johnson');
     await page.getByLabel(/^Album/).fill('Live at the Rainbow, 1981');
-    await answer(page, SOURCE_LABELS.bought);
-    return 'one folder as Unlisted music';
+    await answer(page, 'bought');
+    return 'one album of loose files as Unlisted music';
   }),
   scene('upload-tracks', async (page) => {
     await pick(
       page,
-      SINGLES.map(([artist, title], n) => flacFile(`0${n + 1}.flac`, { ARTIST: artist, TITLE: title }))
+      SINGLES.map(([artist, title], n) => flacFile(n === 0 ? 'Rocksteady singles.flac' : `0${n + 1}.flac`, { ARTIST: artist, TITLE: title }))
     );
     await page.locator('#ready-heading ~ ul select').selectOption('tracks');
     await filled(page, 'main input[id$="-title-2"]');
-    await answer(page, SOURCE_LABELS.bought);
+    await answer(page, 'bought');
     return 'three loose files as separate tracks';
   })
 ];

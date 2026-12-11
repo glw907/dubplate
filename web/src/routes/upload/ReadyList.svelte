@@ -69,6 +69,9 @@ and the upload button, which names what it will send.
   }
 
   const menus: Record<string, HTMLDetailsElement> = {};
+  // A closed menu renders no items, so its buttons never reach the
+  // layout: at 320 px the capture matrix measured one while closed.
+  const opened = $state<Record<string, boolean>>({});
 </script>
 
 <section class="card bg-base-100" aria-labelledby="ready-heading">
@@ -94,16 +97,18 @@ and the upload button, which names what it will send.
                 <option value="tracks">{KINDS.tracks}</option>
               {/if}
             </select>
-            <details class="dropdown dropdown-end" bind:this={menus[album.id]}>
+            <details class="dropdown dropdown-end" bind:this={menus[album.id]} bind:open={opened[album.id]}>
               <summary class="btn btn-square btn-ghost" aria-label={`${READY.more} ${album.name}`}>
                 <Icon name="dots-three" size={20} />
               </summary>
+              {#if opened[album.id]}
               <ul class="dropdown-content menu z-10 w-60 rounded-box border-2 border-base-content bg-base-100 p-2">
                 {#if many && !album.ownSource}
                   <li><button type="button" class="min-h-11" onclick={() => ownSource(album, menus[album.id])}>{READY.differentSource}</button></li>
                 {/if}
                 <li><button type="button" class="min-h-11" onclick={() => remove(album, menus[album.id])}>{READY.remove}</button></li>
               </ul>
+              {/if}
             </details>
           </div>
           {#if album.ownSource}

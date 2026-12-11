@@ -62,7 +62,7 @@ field that belongs to the same question.
   const describedBy = $derived([error ? errorId : '', hint ? hintId : ''].filter(Boolean).join(' ') || undefined);
 </script>
 
-<fieldset class="fieldset min-w-0" {disabled}>
+<fieldset class="fieldset min-w-0 gap-2 p-0 text-sm" {disabled}>
   <legend id={legendId} class="fieldset-legend">{legend}</legend>
   {#if error}
     <p id={errorId} class="text-sm font-semibold whitespace-normal text-ink-error">{error}</p>
