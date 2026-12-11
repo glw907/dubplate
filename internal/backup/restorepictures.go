@@ -13,9 +13,10 @@ import (
 // remote that holds no pictures/, written before backups carried them,
 // is said and passed over.
 //
-// The copy takes no backup directory. Each file is named by the hash
-// of its bytes, so a local file the copy replaces is one whose bytes no
-// longer match its name.
+// The copy never replaces a local file: each is named by the hash of
+// its bytes, so the copy already in the leaf is the one to trust, and
+// the remote's bytes are outside input. It takes only the names the
+// store writes (see [pictureArgs]).
 func (r restorer) copyPictures(ctx context.Context, t transport, remote remotePath) error {
 	src := remote.join("pictures")
 	entries, err := t.list(ctx, src, false)
@@ -33,7 +34,8 @@ func (r restorer) copyPictures(ctx context.Context, t transport, remote remotePa
 	if err := refuseSymlinks(r.pictures, "restore the pictures"); err != nil {
 		return err
 	}
-	if err := t.run(ctx, nil, "copy", src, r.pictures); err != nil {
+	args := append([]string{"copy", src, r.pictures, "--ignore-existing"}, pictureArgs...)
+	if err := t.run(ctx, nil, args...); err != nil {
 		return fmt.Errorf("restore the pictures into %s: %w", r.pictures, codeErr(err))
 	}
 	return nil

@@ -844,7 +844,15 @@ The pictures step has its own guard, read before rclone starts:
 - With no rows and no files, the run skips the step.
 
 The sync's `--max-delete` is the row count, so the exit-7 remedy in step 4
-applies to `pictures/` as it does to `library/`.
+applies to `pictures/` as it does to `library/`. After the state directory was
+lost and rebuilt, an exit 7 on `pictures/` means the run would archive the
+remote's only copy of the old pictures: stop and restore instead of retrying.
+
+The pictures sync and the restore's copy pass only the names the store writes,
+`<2 hex>/<64 hex>.jpg`. Each also pins `--copy-links=false`, `--links=false`, and
+`--metadata=false`, so an `RCLONE_*` variable in the environment can't make
+rclone follow a link out of the leaf. A backup refuses a leaf that holds a
+symlink.
 
 Nothing else under the state directory leaves the server. The `tokens` leaf,
 which holds the picture sources' account tokens, is never read, listed, or
@@ -859,8 +867,11 @@ restore creates it at mode 0700, so run the restore as the service's user,
 pictures copy again, and rclone skips each file already in place. The restore
 refuses a leaf that is a symlink or holds one. A remote written before backups
 carried the pictures holds no `pictures/`: the restore says so and goes on,
-and the fill finds each album's cover again from its uploaded files. A restore
-without `--library` leaves the leaf as it finds it.
+and the fill finds each album's cover again from its uploaded files. The copy
+never replaces a picture already in the leaf. A restore without `--library`
+leaves the leaf as it finds it, so on a new server the restored rows name
+pictures the leaf lacks, and the next backup fails with `pictures_missing` or
+`pictures_short` until a `--library` restore brings them back.
 
 A restore brings back no token, since no backup holds one. After a restore, an
 admin enters each picture source's token again on the web, on the page where

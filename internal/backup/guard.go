@@ -45,6 +45,16 @@ func guard(root string, files, tracks int, fraction float64) (int, error) {
 	return tracks, nil
 }
 
+// pictureArgs are the flags every rclone run over the pictures leaf
+// carries. The include filter passes only the names the store writes,
+// <2 hex>/<64 hex>.jpg, so no other file crosses in either direction.
+// The rest pin, against any RCLONE_* variable in the environment,
+// that no link is followed or made and no remote metadata sets a mode.
+var pictureArgs = []string{
+	"--include", "/{{[0-9a-f]{2}}}/{{[0-9a-f]{64}}}.jpg",
+	"--copy-links=false", "--links=false", "--metadata=false",
+}
+
 // A picturesSync is the pictures step a run owes: the leaf it syncs
 // and the sync's --max-delete bound. A run with an empty leaf field
 // owes no pictures step.
@@ -59,9 +69,9 @@ type picturesSync struct {
 // moves the remote's copy into the archive. With no rows and no files
 // there is nothing to carry, and the step is skipped.
 //
-// The leaf is read with Lstat and never resolved: a symlinked leaf
-// could lead the sync to the rest of the state directory, which holds
-// the tokens leaf, so it is refused.
+// The leaf is read with Lstat and never resolved: a symlinked leaf, or
+// a symlink inside it, could lead the sync to the rest of the state
+// directory, which holds the tokens leaf, so either is refused.
 func guardPictures(ctx context.Context, h *store.Handle, leaf string, fraction float64) (picturesSync, error) {
 	if !filepath.IsAbs(leaf) {
 		return picturesSync{}, fail(codePicturesInvalid, "pictures leaf %q is not an absolute path", leaf)
@@ -80,6 +90,9 @@ func guardPictures(ctx context.Context, h *store.Handle, leaf string, fraction f
 		return picturesSync{}, fail(codePicturesUnreadable, "read pictures leaf %s: %v", leaf, err)
 	case !info.IsDir():
 		return picturesSync{}, fail(codePicturesUnreadable, "pictures leaf %s is not a directory: its mode is %v", leaf, info.Mode())
+	}
+	if err := refuseSymlinks(leaf, "back up the pictures"); err != nil {
+		return picturesSync{}, fail(codePicturesUnreadable, "%v", err)
 	}
 	files, err := countFiles(leaf)
 	if err != nil {

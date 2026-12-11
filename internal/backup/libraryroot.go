@@ -111,7 +111,7 @@ func refuseSymlinks(root, step string) error {
 	lostFound := filepath.Join(root, "lost+found")
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrPermission) {
-			return fmt.Errorf("%s cannot be read, so the restore cannot check it for symlinks: make it readable by the user the restore runs as, or move it out of the library root", quotePath(p))
+			return fmt.Errorf("%s cannot be read, so it cannot be checked for symlinks: make it readable by the user the restore or backup runs as, or move it out of the tree", quotePath(p))
 		}
 		if err != nil {
 			return err

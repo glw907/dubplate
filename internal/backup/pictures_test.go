@@ -120,6 +120,12 @@ func TestBackupCarriesThePictures(t *testing.T) {
 	leaf := filepath.Join(stateDir, "pictures")
 	writeTree(t, leaf, cover, photo)
 	plantTokens(t, stateDir)
+	// A name the store never writes stays on the server, and an
+	// environment that tells rclone to follow links changes nothing.
+	writeTree(t, leaf, "notes.html")
+	t.Setenv("RCLONE_COPY_LINKS", "true")
+	t.Setenv("RCLONE_LOCAL_COPY_LINKS", "true")
+	t.Setenv("RCLONE_METADATA", "true")
 	// The remote already holds an older cover under the same name,
 	// longer than the new one so the sync sees it differ.
 	stale := "an older cover, replaced by this run"
@@ -164,6 +170,11 @@ func TestBackupCarriesThePictures(t *testing.T) {
 		}
 		if !slices.Contains(a, remote+"/archive/"+stamps[0]+"/pictures") {
 			t.Errorf("pictures sync %q names no backup directory under the run's archive", a)
+		}
+		for _, flag := range []string{"--copy-links=false", "--links=false", "--metadata=false", "/{{[0-9a-f]{2}}}/{{[0-9a-f]{64}}}.jpg"} {
+			if !slices.Contains(a, flag) {
+				t.Errorf("pictures sync %q lacks %s", a, flag)
+			}
 		}
 	}
 	for _, a := range argvs {
@@ -273,8 +284,9 @@ func TestPicturesGuard(t *testing.T) {
 
 // TestPicturesLeafRefusals proves a run refuses a pictures leaf it
 // cannot trust before rclone starts: an absent leaf while rows name
-// pictures, and a leaf that is a symlink, which could lead the sync to
-// the rest of the state directory.
+// pictures, a leaf that is a symlink or holds one, either of which
+// could lead the sync to the rest of the state directory, and a leaf
+// that is a file.
 func TestPicturesLeafRefusals(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -285,6 +297,14 @@ func TestPicturesLeafRefusals(t *testing.T) {
 		{name: "absent with rows", rows: 2, setup: func(*testing.T, string, string) {}, wantCode: "pictures_missing"},
 		{name: "a symlink to the state directory", rows: 0, setup: func(t *testing.T, stateDir, leaf string) {
 			if err := os.Symlink(stateDir, leaf); err != nil {
+				t.Fatal(err)
+			}
+		}, wantCode: "pictures_unreadable"},
+		{name: "a symlink in the leaf", rows: 0, setup: func(t *testing.T, stateDir, leaf string) {
+			if err := os.MkdirAll(filepath.Join(leaf, "ab"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(stateDir, "tokens", "discogs"), filepath.Join(leaf, "ab", "link.jpg")); err != nil {
 				t.Fatal(err)
 			}
 		}, wantCode: "pictures_unreadable"},

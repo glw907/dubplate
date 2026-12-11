@@ -123,6 +123,9 @@ func TestRestoreBringsThePicturesBack(t *testing.T) {
 			files := []string{"artist/album/one.flac"}
 			writeTree(t, filepath.Join(dir, "library"), files...)
 			writeTree(t, filepath.Join(dir, "pictures"), rels...)
+			// A remote file the store could never have written stays
+			// on the remote.
+			writeTree(t, filepath.Join(dir, "pictures"), "evil.html", "ab/notes.txt")
 			stateDir := t.TempDir()
 			root := t.TempDir()
 
@@ -218,5 +221,32 @@ func TestRestorePicturesLeafRefusals(t *testing.T) {
 				t.Fatalf("Restore() = %v, want a pictures error naming %q\n%s", err, tt.want, out)
 			}
 		})
+	}
+}
+
+// TestRestorePicturesKeepsALocalFile proves the copy never replaces a
+// picture already in the leaf: a file is named by the hash of its
+// bytes, so the local copy is the one to trust.
+func TestRestorePicturesKeepsALocalFile(t *testing.T) {
+	snap, rels := pictureSnapshot(t, 0xab)
+	remote, dir := snapshotRemote(t, snap)
+	writeTree(t, filepath.Join(dir, "library"), "artist/album/one.flac")
+	if err := os.MkdirAll(filepath.Join(dir, "pictures", filepath.Dir(rels[0])), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "pictures", rels[0]), []byte("the remote's other bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stateDir := t.TempDir()
+	leaf := filepath.Join(stateDir, "pictures")
+	if err := os.Mkdir(leaf, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, leaf, rels...)
+	if out, err := libraryRestore(t, stateDir, remote, t.TempDir(), false); err != nil {
+		t.Fatalf("Restore(): %v\n%s", err, out)
+	}
+	if got := readFile(t, filepath.Join(leaf, rels[0])); got != rels[0] {
+		t.Errorf("the local picture holds %q after the restore, want its own %q", got, rels[0])
 	}
 }
