@@ -36,13 +36,16 @@ var (
 	// ErrRefused is the service answering that the values are wrong.
 	ErrRefused = errors.New("the service refused the values")
 
-	// ErrNoLeaf is a store made from an empty state directory.
-	ErrNoLeaf = errors.New("no state directory names the tokens leaf")
-
 	// ErrUnavailable is a service that gave no clear answer: no
 	// response, a throttle, a server error, or a redirect.
 	ErrUnavailable = errors.New("the service did not answer")
 )
+
+// errNoLeaf is a store made from an empty state directory.
+var errNoLeaf = errors.New("no state directory names the tokens leaf")
+
+// FileMode is the only mode a token file may hold: the server's alone.
+const FileMode = 0o600
 
 // checkTimeout bounds one check with a service, so a save waits at most
 // this long before it answers unavailable.
@@ -92,7 +95,7 @@ type Store struct {
 
 // Leaf returns the tokens leaf under stateDir. It touches nothing on
 // disk until a write. An empty stateDir gives a store that refuses every
-// read and write with [ErrNoLeaf], rather than one rooted in the working
+// read and write, rather than one rooted in the working
 // directory.
 func Leaf(stateDir string) Store {
 	if stateDir == "" {
@@ -147,7 +150,7 @@ func (s Store) Write(name string, values map[string]string) error {
 		return err
 	}
 	if s.dir == "" {
-		return ErrNoLeaf
+		return errNoLeaf
 	}
 	data, err := json.Marshal(values)
 	if err != nil {
@@ -156,7 +159,7 @@ func (s Store) Write(name string, values map[string]string) error {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return fmt.Errorf("create the tokens leaf: %w", err)
 	}
-	return s.write(filepath.Join(s.dir, name), 0o600, func(w io.Writer) error {
+	return s.write(filepath.Join(s.dir, name), FileMode, func(w io.Writer) error {
 		_, err := w.Write(append(data, '\n'))
 		return err
 	})
@@ -164,11 +167,8 @@ func (s Store) Write(name string, values map[string]string) error {
 
 // Clear removes source's file. Clearing a source with none is no error.
 func (s Store) Clear(name string) error {
-	if _, ok := sources[name]; !ok {
-		return ErrUnknownSource
-	}
-	if s.dir == "" {
-		return ErrNoLeaf
+	if err := s.known(name); err != nil {
+		return err
 	}
 	err := os.Remove(filepath.Join(s.dir, name))
 	switch {
@@ -180,20 +180,11 @@ func (s Store) Clear(name string) error {
 	return atomicfile.SyncDir(s.dir)
 }
 
-// IsSet reports whether source has a file.
-func (s Store) IsSet(name string) (bool, error) {
-	_, ok, err := s.Mode(name)
-	return ok, err
-}
-
 // Mode returns the permission bits of source's file and reports whether
 // it has one.
 func (s Store) Mode(name string) (os.FileMode, bool, error) {
-	if _, ok := sources[name]; !ok {
-		return 0, false, ErrUnknownSource
-	}
-	if s.dir == "" {
-		return 0, false, ErrNoLeaf
+	if err := s.known(name); err != nil {
+		return 0, false, err
 	}
 	info, err := os.Stat(filepath.Join(s.dir, name))
 	switch {
@@ -203,6 +194,18 @@ func (s Store) Mode(name string) (os.FileMode, bool, error) {
 		return 0, false, fmt.Errorf("read the token file: %w", err)
 	}
 	return info.Mode().Perm(), true, nil
+}
+
+// known refuses a source outside the closed set and a store with no
+// leaf, the two guards every file operation shares.
+func (s Store) known(name string) error {
+	if _, ok := sources[name]; !ok {
+		return ErrUnknownSource
+	}
+	if s.dir == "" {
+		return errNoLeaf
+	}
+	return nil
 }
 
 // shaped returns name's source when it is in the closed set and values

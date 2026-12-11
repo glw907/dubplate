@@ -86,6 +86,12 @@ func save(t *testing.T, leaf Store, name string, values map[string]string) error
 	return leaf.Write(name, values)
 }
 
+// isSet reports whether name has a token file.
+func isSet(leaf Store, name string) (bool, error) {
+	_, set, err := leaf.Mode(name)
+	return set, err
+}
+
 // fileMode returns path's permission bits.
 func fileMode(t *testing.T, path string) os.FileMode {
 	t.Helper()
@@ -102,7 +108,7 @@ func TestTokensSaveReplaceClear(t *testing.T) {
 	leaf := Leaf(state)
 	path := filepath.Join(state, "tokens", "discogs")
 
-	if set, err := leaf.IsSet("discogs"); err != nil || set {
+	if set, err := isSet(leaf, "discogs"); err != nil || set {
 		t.Fatalf("IsSet before a save = %v, %v; want false", set, err)
 	}
 	if err := save(t, leaf, "discogs", map[string]string{"token": goodToken}); err != nil {
@@ -121,7 +127,7 @@ func TestTokensSaveReplaceClear(t *testing.T) {
 	if want := `{"token":"` + goodToken + `"}` + "\n"; string(data) != want {
 		t.Errorf("the token file holds %q, want %q", data, want)
 	}
-	if set, err := leaf.IsSet("discogs"); err != nil || !set {
+	if set, err := isSet(leaf, "discogs"); err != nil || !set {
 		t.Errorf("IsSet after a save = %v, %v; want true", set, err)
 	}
 
@@ -144,7 +150,7 @@ func TestTokensSaveReplaceClear(t *testing.T) {
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("after Clear the file's stat = %v, want not exist", err)
 	}
-	if set, err := leaf.IsSet("discogs"); err != nil || set {
+	if set, err := isSet(leaf, "discogs"); err != nil || set {
 		t.Errorf("IsSet after Clear = %v, %v; want false", set, err)
 	}
 	if err := leaf.Clear("discogs"); err != nil {
@@ -189,7 +195,7 @@ func TestTokensRefuseTheWrongShape(t *testing.T) {
 	if err := leaf.Clear("tidal"); !errors.Is(err, ErrUnknownSource) {
 		t.Errorf("Clear of an unknown source = %v, want ErrUnknownSource", err)
 	}
-	if _, err := leaf.IsSet("tidal"); !errors.Is(err, ErrUnknownSource) {
+	if _, err := isSet(leaf, "tidal"); !errors.Is(err, ErrUnknownSource) {
 		t.Errorf("IsSet of an unknown source = %v, want ErrUnknownSource", err)
 	}
 }
@@ -333,14 +339,14 @@ func TestTokensNeedALeaf(t *testing.T) {
 	useService(t, discogsTakes(goodToken))
 	t.Chdir(t.TempDir())
 	leaf := Leaf("")
-	if err := leaf.Write("discogs", map[string]string{"token": goodToken}); !errors.Is(err, ErrNoLeaf) {
-		t.Errorf("Write = %v, want ErrNoLeaf", err)
+	if err := leaf.Write("discogs", map[string]string{"token": goodToken}); !errors.Is(err, errNoLeaf) {
+		t.Errorf("Write = %v, want errNoLeaf", err)
 	}
-	if err := leaf.Clear("discogs"); !errors.Is(err, ErrNoLeaf) {
-		t.Errorf("Clear = %v, want ErrNoLeaf", err)
+	if err := leaf.Clear("discogs"); !errors.Is(err, errNoLeaf) {
+		t.Errorf("Clear = %v, want errNoLeaf", err)
 	}
-	if _, err := leaf.IsSet("discogs"); !errors.Is(err, ErrNoLeaf) {
-		t.Errorf("IsSet = %v, want ErrNoLeaf", err)
+	if _, err := isSet(leaf, "discogs"); !errors.Is(err, errNoLeaf) {
+		t.Errorf("IsSet = %v, want errNoLeaf", err)
 	}
 	if _, err := os.Stat("tokens"); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a store with no state directory made ./tokens: %v", err)

@@ -26,7 +26,7 @@ func (s *Service) ListSourceTokens(ctx context.Context, actor identity.Actor, _ 
 	}
 	list := []ops.SourceToken{}
 	for _, name := range tokens.Sources() {
-		set, err := s.tokens.IsSet(name)
+		_, set, err := s.tokens.Mode(name)
 		if err != nil {
 			return ops.ListSourceTokensResponse{}, fmt.Errorf("read the %s token's state: %w", name, err)
 		}
