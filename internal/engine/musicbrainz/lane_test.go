@@ -191,7 +191,9 @@ func TestBackgroundYields(t *testing.T) {
 
 		release := make(chan struct{})
 		endHold := sync.OnceFunc(func() { close(release) })
-		held := make(chan struct{})
+		// held has room for the signal, so the held caller never drops it
+		// before the test is ready to receive.
+		held := make(chan struct{}, 1)
 		var mu sync.Mutex
 		var waited time.Duration
 		var deadlines int
