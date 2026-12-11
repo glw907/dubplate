@@ -1,0 +1,101 @@
+/**
+ * Turns one picked album and the batch's answers into the
+ * `create_submission` request, or into the field errors that stop it.
+ * The server checks every name again (record 0065); these checks only
+ * say what is wrong before a round trip.
+ */
+import type { NewSubmission, Source } from '#lib/api/submissions.js';
+import { API_DETAILS } from '#lib/copy/deck.js';
+import type { PickedAlbum } from './picked.svelte.js';
+
+/** The batch's answer to the source question, which an album may override. */
+export interface SourceAnswer {
+  source: Source | undefined;
+  storeURL: string;
+  note: string;
+}
+
+/**
+ * A field's error, keyed by the field: `source`, `artist`, `album`,
+ * `year`, or a track's `artist-<n>` and `title-<n>`.
+ */
+export type FieldErrors = Record<string, string>;
+
+const YEAR = /^\d{4}$/;
+
+/** The source answer that applies to `album`: its own when it has one, else the batch's. */
+export function answerFor(album: PickedAlbum, batch: SourceAnswer): SourceAnswer {
+  return album.ownSource ? { source: album.source, storeURL: album.storeURL, note: album.note } : batch;
+}
+
+/**
+ * The request for `album`, or the errors that keep it from being sent.
+ * The store link goes only with a paid download and the note only with
+ * "Other", the answers that show those fields.
+ */
+export function requestFor(album: PickedAlbum, batch: SourceAnswer): { request: NewSubmission } | { errors: FieldErrors } {
+  const errors: FieldErrors = {};
+  const answer = answerFor(album, batch);
+  if (answer.source === undefined) errors.source = 'source';
+
+  const base = {
+    container: album.container,
+    source: answer.source ?? 'other',
+    storeURL: answer.source === 'bought' ? answer.storeURL.trim() : undefined,
+    sourceNote: answer.source === 'other' ? answer.note.trim() : undefined
+  } as const;
+
+  let request: NewSubmission;
+  if (album.kind === 'tracks') {
+    album.tracks.forEach((t, n) => {
+      if (t.artist.trim() === '') errors[`artist-${n}`] = API_DETAILS.blank_entered_artist;
+      if (t.title.trim() === '') errors[`title-${n}`] = API_DETAILS.blank_entered_title;
+    });
+    request = {
+      ...base,
+      verdictUnit: 'track',
+      route: '',
+      files: album.tracks.map((t) => ({
+        path: t.path,
+        size: album.files.find((f) => f.path === t.path)?.file.size ?? 0,
+        enteredArtist: t.artist.trim(),
+        enteredTitle: t.title.trim()
+      }))
+    };
+  } else {
+    const files = album.files.map((f) => ({ path: f.path, size: f.file.size }));
+    if (album.kind === 'unlisted') {
+      if (album.artist.trim() === '') errors.artist = API_DETAILS.blank_entered_artist;
+      if (album.album.trim() === '') errors.album = API_DETAILS.blank_entered_album;
+      const year = album.year.trim();
+      const value = Number(year);
+      if (year !== '' && (!YEAR.test(year) || value < 1000)) errors.year = API_DETAILS.entered_year;
+      request = {
+        ...base,
+        verdictUnit: 'album',
+        route: 'unlisted',
+        files,
+        enteredArtist: album.artist.trim(),
+        enteredAlbum: album.album.trim(),
+        enteredYear: year === '' ? undefined : value
+      };
+    } else {
+      request = { ...base, verdictUnit: 'album', route: '', files };
+    }
+  }
+  return Object.keys(errors).length > 0 ? { errors } : { request };
+}
+
+/**
+ * The field a refused name's detail belongs to, read from the detail's
+ * own name (`blank_entered_artist` and its kin), or `null` for a refusal
+ * no one field owns. A track's detail names no track, so it lands on the
+ * first track with that field.
+ */
+export function fieldOfDetail(detail: string, album: PickedAlbum): string | null {
+  const field = /^(?:blank|long|invalid)_entered_(artist|album|title)$/.exec(detail)?.[1];
+  if (detail === 'entered_year') return 'year';
+  if (field === undefined) return null;
+  if (album.kind === 'tracks') return field === 'album' ? null : `${field}-0`;
+  return field === 'title' ? null : field;
+}

@@ -1,0 +1,128 @@
+<!--
+@component
+"Ready to upload": the albums picked and not yet sent, as COMPOSITION.md
+"Before upload" composes them. Each row holds the album's name and size,
+the "Add as" select, and a menu with the rarer actions: a source of its
+own (offered on a list of several) and removing it. Under the rows come
+the name forms an album's answer calls for, the batch's source question,
+and the upload button, which names what it will send.
+-->
+<script lang="ts">
+  import Icon from '#lib/components/Icon.svelte';
+  import { KINDS, READY, SOURCE } from '#lib/copy/upload.js';
+  import type { FieldErrors, SourceAnswer } from '#lib/upload/manifest.js';
+  import type { Kind, PickedAlbum } from '#lib/upload/picked.svelte.js';
+  import AlbumNames from './AlbumNames.svelte';
+  import SourceFields from './SourceFields.svelte';
+
+  interface Props {
+    albums: PickedAlbum[];
+    batch: SourceAnswer;
+    /** Each album's field errors, by album id. */
+    errors: Record<string, FieldErrors>;
+    /** Whether the batch's own source question is unanswered for an album that needs it. */
+    batchSourceMissing: boolean;
+    busy: boolean;
+    onremove: (album: PickedAlbum) => void;
+    onstartover: () => void;
+    onupload: () => void;
+  }
+
+  let { albums, batch, errors, batchSourceMissing, busy, onremove, onstartover, onupload }: Props = $props();
+
+  const many = $derived(albums.length > 1);
+  // The batch's question shows while any album still takes its answer.
+  const askBatch = $derived(albums.some((a) => !a.ownSource));
+  const uploadLabel = $derived.by(() => {
+    if (many) return `${READY.uploadLead}${albums.length}${READY.albums}`;
+    const only = albums[0];
+    if (only?.kind === 'tracks') {
+      const n = only.tracks.length;
+      return `${READY.uploadLead}${n}${n === 1 ? READY.track : READY.tracks}`;
+    }
+    return READY.uploadOne;
+  });
+
+  const MB = 1_000_000;
+  function meta(album: PickedAlbum): string {
+    const size = `${Math.max(1, Math.round(album.size / MB)).toLocaleString('en-US')} MB`;
+    if (album.container === 'zip') return `${READY.zip}, ${size}`;
+    const n = album.files.length;
+    return `${n}${n === 1 ? READY.file : READY.files}, ${size}`;
+  }
+
+  function choose(album: PickedAlbum, kind: Kind): void {
+    album.kind = kind;
+  }
+
+  function ownSource(album: PickedAlbum, menu: HTMLDetailsElement): void {
+    album.source = batch.source;
+    album.storeURL = batch.storeURL;
+    album.note = batch.note;
+    album.ownSource = true;
+    menu.open = false;
+  }
+
+  function remove(album: PickedAlbum, menu: HTMLDetailsElement): void {
+    menu.open = false;
+    onremove(album);
+  }
+
+  const menus: Record<string, HTMLDetailsElement> = {};
+</script>
+
+<section class="card bg-base-100" aria-labelledby="ready-heading">
+  <div class="card-body gap-4 p-4 sm:p-6">
+    <h2 id="ready-heading" class="display text-2xl">{READY.heading}</h2>
+    <ul class="divide-y divide-base-300 border-y border-base-300">
+      {#each albums as album (album.id)}
+        <li class="py-3">
+          <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+            <div class="min-w-0">
+              <p class="leading-snug font-semibold break-words">{album.name}</p>
+              <p class="text-sm opacity-80">{meta(album)}</p>
+            </div>
+            <select
+              class="select col-span-2 row-start-2 w-full sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:w-44"
+              aria-label={`${READY.addAs} ${album.name}`}
+              value={album.kind}
+              onchange={(e) => choose(album, e.currentTarget.value as Kind)}
+            >
+              <option value="album">{KINDS.album}</option>
+              <option value="unlisted">{KINDS.unlisted}</option>
+              {#if album.canSplit}
+                <option value="tracks">{KINDS.tracks}</option>
+              {/if}
+            </select>
+            <details class="dropdown dropdown-end" bind:this={menus[album.id]}>
+              <summary class="btn btn-square btn-ghost" aria-label={`${READY.more} ${album.name}`}>
+                <Icon name="dots-three" size={20} />
+              </summary>
+              <ul class="dropdown-content menu z-10 w-60 rounded-box border-2 border-base-content bg-base-100 p-2">
+                {#if many && !album.ownSource}
+                  <li><button type="button" class="min-h-11" onclick={() => ownSource(album, menus[album.id])}>{READY.differentSource}</button></li>
+                {/if}
+                <li><button type="button" class="min-h-11" onclick={() => remove(album, menus[album.id])}>{READY.remove}</button></li>
+              </ul>
+            </details>
+          </div>
+          {#if album.ownSource}
+            <div class="mt-3">
+              <SourceFields answer={album} name={`source-${album.id}`} error={errors[album.id]?.source ? SOURCE.required : ''} />
+            </div>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+    {#each albums as album (album.id)}
+      <AlbumNames {album} errors={errors[album.id] ?? {}} label={many ? album.name : ''} />
+    {/each}
+    {#if askBatch}
+      <SourceFields answer={batch} name="source" error={batchSourceMissing ? SOURCE.required : ''} />
+    {/if}
+    <div class="card-actions">
+      <button type="button" class="btn btn-primary" aria-disabled={busy ? 'true' : undefined} onclick={onupload}>{uploadLabel}</button>
+      <button type="button" class="btn btn-ghost" onclick={onstartover}>{READY.startOver}</button>
+    </div>
+  </div>
+</section>

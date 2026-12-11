@@ -3,12 +3,21 @@
 One question with one answer, drawn as one frame (the visual identity
 spec's level tier): a DaisyUI `fieldset` whose `legend` asks the
 question, then one row per answer, each a label around a native radio.
-The radios stay in the page, visually hidden, so the browser keeps the
-group's single tab stop, its arrow keys, and its required check; the
-label carries the focus ring and the chosen state. `value` is bindable
+The radios stay in the page, each laid over its whole answer at zero
+opacity, so the browser keeps the group's single tab stop, its arrow
+keys, and its required check, and a radio's own box is the answer's
+full tap target; the label carries the focus ring and the chosen state. `value` is bindable
 and holds the chosen answer's value, or `undefined` before a choice.
+
+An `error` renders between the legend and the answers, GOV.UK's place
+for it, and a `hint` after them. The answers sit in an explicit radio
+group, which carries both lines as its description and an error as
+`aria-invalid`: ARIA gives that state to the radio group, never the
+radio. `children` renders last, inside the fieldset, for a follow-on
+field that belongs to the same question.
 -->
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import Icon from './Icon.svelte';
   import type { IconName } from '#lib/icons.js';
 
@@ -28,21 +37,58 @@ and holds the chosen answer's value, or `undefined` before a choice.
     value?: string;
     required?: boolean;
     disabled?: boolean;
+    /** Why the answer is wanted, shown under the answers. */
+    hint?: string;
+    /** What is wrong with the answer, or empty when nothing is. */
+    error?: string;
+    children?: Snippet;
   }
 
-  let { legend, name, choices, value = $bindable(), required = false, disabled = false }: Props = $props();
+  let {
+    legend,
+    name,
+    choices,
+    value = $bindable(),
+    required = false,
+    disabled = false,
+    hint = '',
+    error = '',
+    children
+  }: Props = $props();
+
+  const legendId = $derived(`${name}-legend`);
+  const hintId = $derived(`${name}-hint`);
+  const errorId = $derived(`${name}-error`);
+  const describedBy = $derived([error ? errorId : '', hint ? hintId : ''].filter(Boolean).join(' ') || undefined);
 </script>
 
-<fieldset class="fieldset" {disabled}>
-  <legend class="fieldset-legend">{legend}</legend>
-  <div class="choice-group">
+<fieldset class="fieldset min-w-0" {disabled}>
+  <legend id={legendId} class="fieldset-legend">{legend}</legend>
+  {#if error}
+    <p id={errorId} class="text-sm font-semibold whitespace-normal text-ink-error">{error}</p>
+  {/if}
+  <div class="choice-group" role="radiogroup"
+    aria-labelledby={legendId}
+    aria-describedby={describedBy}
+    aria-invalid={error ? 'true' : undefined}>
     {#each choices as choice (choice.value)}
       <label class="choice">
-        <input type="radio" class="sr-only" {name} value={choice.value} {required} bind:group={value} />
+        <input
+          type="radio"
+          class="absolute inset-0 m-0 size-full cursor-pointer appearance-none opacity-0"
+          {name}
+          value={choice.value}
+          {required}
+          bind:group={value}
+        />
         <Icon name={choice.icon} size={18} />
         <span>{choice.label}</span>
         <span class="choice-check"><Icon name="check" size={18} /></span>
       </label>
     {/each}
   </div>
+  {#if hint}
+    <p id={hintId} class="text-sm whitespace-normal opacity-80">{hint}</p>
+  {/if}
+  {@render children?.()}
 </fieldset>
