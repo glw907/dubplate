@@ -283,18 +283,18 @@ export async function coversRows(kit: Kit): Promise<void> {
   // real server has no Discogs token.
   await guardedRow(kit, 'covers/clear-without-token', async (context) => {
     await kit.signIn(context, 'admin');
+    // The seed page stays open until the reset, which covers the seed itself.
     const seed = await kit.visit(context, 'covers-and-photos');
-    const seeded = await settingCall(seed.page, 'set_setting', { key: COVER_SOURCES, value: 'cover_art_archive,files,discogs' });
-    await seed.page.close();
-    const { page, ready } = await openCovers(kit, context, '', false);
-    const toggle = orderList(page, ORDER_HEADINGS.cover).getByRole('checkbox', { name: 'Use Discogs', exact: true });
-    const { result, reset } = await resettingAfter(page, COVER_SOURCES, async () => {
+    const { result, reset } = await resettingAfter(seed.page, COVER_SOURCES, async () => {
+      const seeded = await settingCall(seed.page, 'set_setting', { key: COVER_SOURCES, value: 'cover_art_archive,files,discogs' });
+      const { page, ready } = await openCovers(kit, context, '', false);
+      const toggle = orderList(page, ORDER_HEADINGS.cover).getByRole('checkbox', { name: 'Use Discogs', exact: true });
       const before = await switchStates(page, 'Use Discogs', 'disabled');
       const writes = await settingWrites(page, () => toggle.click({ timeout: WRITE_TIMEOUT_MS }));
       const focused = await page.evaluate(() => document.activeElement?.id ?? '');
-      return { before, writes, focused, after: await switchStates(page, 'Use Discogs', 'disabled') };
+      return { seeded, ready, before, writes, focused, after: await switchStates(page, 'Use Discogs', 'disabled') };
     });
-    const { before, writes, focused, after } = result;
+    const { seeded, ready, before, writes, focused, after } = result;
     const body = writes.bodies[0] ?? {};
     return {
       fixture: ready && seeded === 200 && reset === 200 && JSON.stringify(before) === '[false,true]',
