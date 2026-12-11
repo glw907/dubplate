@@ -132,8 +132,9 @@ func toUnlisted(t *testing.T, h *store.Handle, s *submissions, sub id.ID) {
 }
 
 // TestAcceptCountsTheLibraryOneWay: an album in Unlisted music refuses
-// no later copy sent to the Library, though a Library album refuses an
-// unlisted copy.
+// no later copy sent to the Library, and a Library album refuses no copy
+// in a collection outside intake's two; only an unlisted copy is refused
+// by the Library's.
 func TestAcceptCountsTheLibraryOneWay(t *testing.T) {
 	h, s := newTestSubmissions(t)
 	m := member(t, h)
@@ -154,6 +155,28 @@ func TestAcceptCountsTheLibraryOneWay(t *testing.T) {
 	}
 	if got := stateOf(t, h, library.id); got != "accepted" {
 		t.Errorf("the Library copy = %q, want accepted past an unlisted twin", got)
+	}
+
+	// A collection no intake route names, beside the Library's copy.
+	shelf, v := checkedAlbum(t, s, m, stateAccepted, k)
+	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+		coll := id.New()
+		if _, err := tx.Exec(ctx, `INSERT INTO collections (id, name, root_path, user_id, visibility, writer, intake_route)
+			SELECT ?, 'A shelf', ?, user_id, visibility, writer, NULL FROM collections WHERE intake_route = 'default'`,
+			coll, []byte(coll.String())); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE submissions SET collection_id = ? WHERE id = ?`, coll, shelf.id)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.commitVerdict(deadline(t), shelf.id, v); err != nil {
+		t.Fatal(err)
+	}
+	if got := stateOf(t, h, shelf.id); got != "accepted" {
+		t.Errorf("a copy in a collection outside intake's = %q, want accepted past the Library's twin", got)
 	}
 	assertStatesMatchEvents(t, h)
 }
