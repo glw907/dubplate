@@ -97,14 +97,33 @@ func chunkBeforeIHDR(t *testing.T, data []byte) []byte {
 	return slices.Concat(data[:8], chunk, data[8:])
 }
 
-// manyScanMarkers puts 101 start-of-scan marker pairs in a comment
-// segment just after data's SOI, so the bytes of the file hold more than
-// the rule admits while the image itself decodes.
-func manyScanMarkers(t *testing.T, data []byte) []byte {
+// scanMarkersInComment puts 101 start-of-scan marker pairs in a comment
+// segment just after data's SOI. They are payload bytes the decoder
+// never reads as markers, so the file is no more costly than before.
+func scanMarkersInComment(t *testing.T, data []byte) []byte {
 	t.Helper()
 	body := bytes.Repeat([]byte{0xff, 0xda}, 101)
 	segment := []byte{0xff, 0xfe, byte((len(body) + 2) >> 8), byte(len(body) + 2)}
 	return slices.Concat(data[:2], segment, body, data[2:])
+}
+
+// scanMarkersAfterScan appends 101 start-of-scan marker pairs to data,
+// past its first scan, so the bytes of the file hold more than the rule
+// admits while the image itself decodes.
+func scanMarkersAfterScan(t *testing.T, data []byte) []byte {
+	t.Helper()
+	return slices.Concat(data, bytes.Repeat([]byte{0xff, 0xda}, 101))
+}
+
+// junkBetweenSegments inserts padding bytes, none of them 0xFF, before
+// data's first DQT segment. Go's decoder skips them, as libjpeg does.
+func junkBetweenSegments(t *testing.T, data []byte) []byte {
+	t.Helper()
+	i := bytes.Index(data, []byte{0xff, 0xdb})
+	if i < 0 {
+		t.Fatal("the fixture has no DQT marker")
+	}
+	return slices.Concat(data[:i], []byte{0x00, 0x20, 0x00}, data[i:])
 }
 
 // TestJPEGCostFailsClosed pins the rate a three-component JPEG is
@@ -124,6 +143,8 @@ func TestJPEGCostFailsClosed(t *testing.T) {
 	}{
 		{name: "baseline with no JFIF header", data: baseline, want: 7_000_000},
 		{name: "baseline with a JFIF header", data: jfif, want: 7_000_000},
+		{name: "baseline with padding between segments", data: junkBetweenSegments(t, baseline), want: 7_000_000},
+		{name: "baseline with scan markers in a comment", data: scanMarkersInComment(t, baseline), want: 7_000_000},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -172,7 +193,7 @@ func TestNormalizeRefuses(t *testing.T) {
 		{name: "a 16-bit gray PNG past the decode budget", data: readTestdata(t, "gray16.png"), want: errTooManyPixels},
 		{name: "a CMYK JPEG past the decode budget", data: readTestdata(t, "cmyk.jpg"), want: errTooManyPixels},
 		{name: "a PNG with a chunk before IHDR", data: chunkBeforeIHDR(t, encodePNG(t, gradient(600, 600))), want: errDamaged},
-		{name: "a JPEG with more scan markers than any real file", data: manyScanMarkers(t, encodeJPEG(t, gradient(600, 600))), want: errDamaged},
+		{name: "a JPEG with more scan markers than any real file", data: scanMarkersAfterScan(t, encodeJPEG(t, gradient(600, 600))), want: errDamaged},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

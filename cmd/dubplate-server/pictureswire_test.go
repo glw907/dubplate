@@ -202,6 +202,11 @@ func TestServeRefusesAMissingPicturesLeaf(t *testing.T) {
 		t.Fatalf("serve over a writable state directory left no pictures leaf: %v", err)
 	}
 
+	// Root writes through a 0500 directory, so the refusal can't be
+	// staged for it.
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores the read-only state directory")
+	}
 	environ = serveAuthEnviron(t)
 	stateDir = environValue(environ, "DUBPLATE_STATE_DIR")
 	for _, leaf := range []string{"auth", "store"} {

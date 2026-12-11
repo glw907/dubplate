@@ -19,6 +19,11 @@ import (
 // stored pictures.
 const leafName = "pictures"
 
+// leafPerm is the widest mode the pictures leaf may have. Pictures are
+// served to members only, so the files stay private to the service, and
+// deploy.sh creates the leaf at this mode.
+const leafPerm = 0o700
+
 // A Store holds the library's pictures: each a JPEG file under the
 // pictures leaf, named by its SHA-256, beside its row in the store.
 type Store struct {
@@ -31,10 +36,11 @@ type Store struct {
 // the leaf when stateDir lets it, as auth.Open creates its own. Deployed,
 // the service's sandbox makes stateDir read-only and grants only the
 // leaves deploy.sh created, so a leaf deployment never made is refused
-// rather than created.
+// rather than created. A leaf wider than leafPerm is refused too, since
+// os.Mkdir leaves an existing directory's mode alone.
 func Open(stateDir string, h *store.Handle, now func() time.Time) (*Store, error) {
 	dir := filepath.Join(stateDir, leafName)
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := os.Mkdir(dir, leafPerm); err != nil && !errors.Is(err, fs.ErrExist) {
 		return nil, fmt.Errorf("pictures leaf %s does not exist and can't be created (%v); deployment creates it", dir, err)
 	}
 	info, err := os.Stat(dir)
@@ -43,6 +49,8 @@ func Open(stateDir string, h *store.Handle, now func() time.Time) (*Store, error
 		return nil, fmt.Errorf("pictures leaf: %w", err)
 	case !info.IsDir():
 		return nil, fmt.Errorf("pictures leaf %s is not a directory", dir)
+	case info.Mode().Perm()&^leafPerm != 0:
+		return nil, fmt.Errorf("pictures leaf %s has mode %o, want at most %o", dir, info.Mode().Perm(), leafPerm)
 	}
 	return &Store{h: h, dir: dir, now: now}, nil
 }

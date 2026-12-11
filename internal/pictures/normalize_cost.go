@@ -34,7 +34,8 @@ var (
 // (an Adobe transform, or a second APP0 that clears the decoder's JFIF
 // flag) can make the decoder build one.
 func jpegCost(data []byte, cfg image.Config) (int64, error) {
-	if bytes.Count(data, []byte{0xff, 0xda}) > maxScans {
+	baseline, scan := walkJPEG(data)
+	if bytes.Count(data[scan:], []byte{0xff, 0xda}) > maxScans {
 		return 0, errTooManyScans
 	}
 	base, progressive := int64(7), int64(12) // YCbCr or RGB, with the RGBA copy
@@ -49,43 +50,62 @@ func jpegCost(data []byte, cfg image.Config) (int64, error) {
 		base, progressive = 7, 12
 	}
 	perPixel := base
-	if !baselineJPEG(data) {
+	if !baseline {
 		perPixel += progressive
 	}
 	return int64(cfg.Width) * int64(cfg.Height) * perPixel, nil
 }
 
-// baselineJPEG reports whether data's marker segments lead from SOI, in
-// step, to a frame header that is not progressive: SOF2, SOF6, SOF10,
-// and SOF14 are. Any byte the walk can't read as a marker answers
-// false, since Go's decoder skips such bytes and may still find a
-// progressive frame past them.
-func baselineJPEG(data []byte) bool {
+// walkJPEG steps through data's marker segments from SOI as Go's
+// decoder does: it skips a byte that is not 0xFF, an FF 00 pair, and
+// fill bytes, and reads a length for every marker but RSTn. It reports
+// whether the frame header it reaches is not progressive (SOF2, SOF6,
+// SOF10, and SOF14 are), and the offset of the first start-of-scan
+// marker, so that a marker's bytes inside an APP payload are never
+// counted as a scan. A walk that ends before a frame answers false, and
+// one that ends before a scan answers offset 0, so the whole file is
+// counted.
+func walkJPEG(data []byte) (baseline bool, scan int) {
 	i := 2 // past SOI
-	for i+4 <= len(data) {
-		if data[i] != 0xff {
-			return false
+	for {
+		for i < len(data) && data[i] != 0xff {
+			i++
+		}
+		if i+1 >= len(data) {
+			return baseline, 0
 		}
 		marker := data[i+1]
+		if marker == 0x00 {
+			i += 2
+			continue
+		}
+		i += 2
+		for marker == 0xff {
+			if i >= len(data) {
+				return baseline, 0
+			}
+			marker = data[i]
+			i++
+		}
 		switch {
-		case marker == 0xff:
-			i++ // a fill byte
+		case marker == 0xd9: // EOI
+			return baseline, 0
+		case marker >= 0xd0 && marker <= 0xd7: // RSTn carries no length
 			continue
-		case marker >= 0xd0 && marker <= 0xd7, marker == 0x01:
-			i += 2 // RSTn and TEM carry no length
-			continue
-		case marker == 0x00, marker == 0xda:
-			return false
+		case marker == 0xda:
+			return baseline, i - 2
 		case marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 && marker != 0xc8 && marker != 0xcc:
-			return marker != 0xc2 && marker != 0xc6 && marker != 0xca && marker != 0xce
+			baseline = marker != 0xc2 && marker != 0xc6 && marker != 0xca && marker != 0xce
 		}
-		length := int(data[i+2])<<8 | int(data[i+3])
+		if i+2 > len(data) {
+			return baseline, 0
+		}
+		length := int(data[i])<<8 | int(data[i+1])
 		if length < 2 {
-			return false
+			return baseline, 0
 		}
-		i += 2 + length
+		i += length
 	}
-	return false
 }
 
 // pngCost estimates a PNG decode by the bytes a pixel of its output
