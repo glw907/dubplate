@@ -857,3 +857,90 @@ func TestDirectModeWarnsOnceOnForwardedFromLocalPeer(t *testing.T) {
 		})
 	}
 }
+
+// TestShell_SetNotFound proves an unclaimed path under the prefix and a
+// path outside it both reach the not-found handler, and a claimed path
+// does not.
+func TestShell_SetNotFound(t *testing.T) {
+	prefix, err := newPrefix("/p")
+	if err != nil {
+		t.Fatalf("newPrefix: %v", err)
+	}
+	s := NewShell(prefix, TrustedProxyConfig{}, nil)
+	s.Register("page", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))
+	s.SetNotFound(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte("styled"))
+	}))
+	h := s.Handler()
+	for target, want := range map[string]string{"/p/nowhere": "styled", "/elsewhere": "styled", "/p": "styled"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		if rec.Code != http.StatusNotFound || rec.Body.String() != want {
+			t.Errorf("%s = %d %q, want 404 %q", target, rec.Code, rec.Body, want)
+		}
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/p/page", nil))
+	if rec.Code != http.StatusTeapot {
+		t.Errorf("/p/page = %d, want the subtree's 418", rec.Code)
+	}
+}
+
+// TestShell_RedirectRoot proves a GET or HEAD of the prefix root, with
+// or without its separator, answers 303 to the named subtree, and any
+// other method there answers as an unclaimed path does.
+func TestShell_RedirectRoot(t *testing.T) {
+	prefix, err := newPrefix("/p")
+	if err != nil {
+		t.Fatalf("newPrefix: %v", err)
+	}
+	s := NewShell(prefix, TrustedProxyConfig{}, nil)
+	s.RedirectRoot("upload")
+	h := s.Handler()
+	for _, target := range []string{"/p", "/p/"} {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(method, target, nil))
+			if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/p/upload" {
+				t.Errorf("%s %s = %d to %q, want 303 to /p/upload", method, target, rec.Code, rec.Header().Get("Location"))
+			}
+			if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("%s %s: Cache-Control = %q, want no-store", method, target, got)
+			}
+		}
+	}
+	rec := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/p", nil)
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	h.ServeHTTP(rec, r)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("POST /p = %d, want 404", rec.Code)
+	}
+}
+
+// TestShell_RedirectRootRefusals proves a target Register would refuse,
+// a second call, and a call after Handler each panic.
+func TestShell_RedirectRootRefusals(t *testing.T) {
+	prefix, err := newPrefix("/p")
+	if err != nil {
+		t.Fatalf("newPrefix: %v", err)
+	}
+	for name, call := range map[string]func(s *Shell){
+		"a separator": func(s *Shell) { s.RedirectRoot("a/b") },
+		"twice":       func(s *Shell) { s.RedirectRoot("a"); s.RedirectRoot("b") },
+		"after Handler": func(s *Shell) {
+			s.Handler()
+			s.RedirectRoot("a")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Error("no panic")
+				}
+			}()
+			call(NewShell(prefix, TrustedProxyConfig{}, nil))
+		})
+	}
+}

@@ -28,11 +28,13 @@ RestartSec=5
 # unit's own stop timeout sits above it as the backstop.
 TimeoutStopSec=30
 
-# Why the grant is three leaves and one volume directory: serve writes its
+# Why the grant is four leaves and one volume directory: serve writes its
 # sign-in state under auth.DirPath (DUBPLATE_STATE_DIR plus /auth), its
 # member and settings store under the store leaf (DUBPLATE_STATE_DIR plus
-# /store), and the stored covers under the pictures leaf (DUBPLATE_STATE_DIR
-# plus /pictures), and nothing else under the state directory. The last
+# /store), the stored covers under the pictures leaf (DUBPLATE_STATE_DIR
+# plus /pictures), and the picture sources' tokens under the tokens leaf
+# (DUBPLATE_STATE_DIR plus /tokens), and nothing else under the state
+# directory. The last
 # entry, /srv/music, is the music
 # volume's directory, the common parent of DUBPLATE_STAGING_DIR and
 # DUBPLATE_LIBRARY_ROOT. One entry rather than two because rename(2) fails
@@ -42,13 +44,13 @@ TimeoutStopSec=30
 # staging-to-library rename inside one mount. Each entry carries no "-" or "+" prefix:
 # systemd.exec(5) says a "-" prefixed path is ignored when it does not
 # exist, which would turn a missing pre-create into EROFS at first write
-# in place of the namespace failure at start. deploy.sh pre-creates the three
+# in place of the namespace failure at start. deploy.sh pre-creates the four
 # leaves, staging, and the library root before the unit ever starts; without them startup fails with
 # "Failed to set up mount namespacing", systemd's own error for a
 # ReadWritePaths= entry that does not exist on the host yet. scripts/
 # check.sh gates the entries, the template's state directory, staging and
 # library rows, and deploy.sh's pre-creates staying in agreement.
-ReadWritePaths=/var/lib/dubplate/auth /var/lib/dubplate/store /var/lib/dubplate/pictures /srv/music
+ReadWritePaths=/var/lib/dubplate/auth /var/lib/dubplate/store /var/lib/dubplate/pictures /var/lib/dubplate/tokens /srv/music
 
 # --- hardening ---
 # The process never gains privilege through setuid or file capabilities.

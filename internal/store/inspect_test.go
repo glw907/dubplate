@@ -86,8 +86,8 @@ func TestInspect_HotWAL(t *testing.T) {
 		wantPending []string
 	}{
 		{name: "absent", wantState: StateAbsent},
-		{name: "older", through: 1, child: "older", wantState: StateOlder, wantVersion: 2, wantPending: []string{"0003_catalog.sql", "0004_settings.sql", "0005_routed.sql", "0006_intake.sql", "0007_snake_case.sql", "0008_pictures.sql"}},
-		{name: "newer", through: binaryHead, child: "newer", wantState: StateNewer, wantVersion: 9},
+		{name: "older", through: 1, child: "older", wantState: StateOlder, wantVersion: 2, wantPending: []string{"0003_catalog.sql", "0004_settings.sql", "0005_routed.sql", "0006_intake.sql", "0007_snake_case.sql", "0008_pictures.sql", "0009_artist_photos.sql"}},
+		{name: "newer", through: binaryHead, child: "newer", wantState: StateNewer, wantVersion: 10},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

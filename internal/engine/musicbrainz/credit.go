@@ -6,9 +6,9 @@ import (
 	"github.com/glw907/dubplate/internal/engine/matcher"
 )
 
-// variousArtistsID is MusicBrainz's own special-purpose artist entity
+// VariousArtistsID is MusicBrainz's own special-purpose artist entity
 // for various-artists releases (beetsplug/musicbrainz.py:43).
-const variousArtistsID = "89ad4ac3-39f7-470e-963a-56509c546377"
+const VariousArtistsID = "89ad4ac3-39f7-470e-963a-56509c546377"
 
 // parseArtistCredits flattens an artist-credit array into the artist
 // string, mirroring _parse_artist_credits

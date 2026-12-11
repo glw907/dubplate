@@ -1,0 +1,102 @@
+package intake
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/identity"
+	"github.com/glw907/dubplate/internal/store"
+)
+
+// An AcceptedSubmission is a submission in state accepted, album or
+// tracks, with the artists it carries.
+type AcceptedSubmission struct {
+	Submission id.ID
+	Uploader   identity.UserID
+	// ReleaseID is the MusicBrainz release the submission matched, or
+	// empty for one on the unlisted route.
+	ReleaseID string
+	// Credited are the matched release's artists, then each track's, as
+	// the probe stored them in match_candidate. They are MusicBrainz's
+	// text, and empty for a submission with no release or no stored
+	// credits.
+	Credited []CreditedArtist
+	// Entered are the distinct artist names the member entered, for a
+	// submission with no release. The name given for the whole upload
+	// comes first, then each kept audio file's in rel_path order. Each is
+	// trimmed, and none is empty.
+	Entered []string
+}
+
+// A CreditedArtist is one artist a matched release credits: its
+// MusicBrainz id and name.
+type CreditedArtist struct {
+	ID   string
+	Name string
+}
+
+// AcceptedSubmissions returns each accepted submission h holds, in the
+// order the submissions reached accepted. want sees each submission
+// first, and one it refuses is left out before its names are read.
+func AcceptedSubmissions(ctx context.Context, h *store.Handle, want func(sub id.ID) bool) ([]AcceptedSubmission, error) {
+	type row struct {
+		sub       AcceptedSubmission
+		candidate string
+		entered   string
+	}
+	rows, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (row, error) {
+		var r row
+		return r, rows.Scan(&r.sub.Submission, &r.sub.Uploader, &r.sub.ReleaseID, &r.candidate, &r.entered)
+	}, `SELECT s.id, s.user_id, coalesce(s.mb_release_id, ''), coalesce(s.match_candidate, ''),
+		coalesce(s.entered_artist, '') FROM submissions s WHERE s.state = ? `+acceptedOrder,
+		stateAccepted, stateAccepted)
+	if err != nil {
+		return nil, fmt.Errorf("read accepted submissions: %w", err)
+	}
+	var subs []AcceptedSubmission
+	for _, r := range rows {
+		if !want(r.sub.Submission) {
+			continue
+		}
+		if r.sub.ReleaseID != "" {
+			r.sub.Credited = creditedIn(r.candidate)
+			subs = append(subs, r.sub)
+			continue
+		}
+		tracks, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (string, error) {
+			var name string
+			return name, rows.Scan(&name)
+		}, `SELECT entered_artist FROM submission_files WHERE submission_id = ? AND role = ? AND verdict IS NULL
+			AND entered_artist IS NOT NULL ORDER BY rel_path`, r.sub.Submission, roleAudio)
+		if err != nil {
+			return nil, fmt.Errorf("read entered artists of %s: %w", r.sub.Submission, err)
+		}
+		for _, name := range append([]string{r.entered}, tracks...) {
+			if name = strings.TrimSpace(name); name != "" && !slices.Contains(r.sub.Entered, name) {
+				r.sub.Entered = append(r.sub.Entered, name)
+			}
+		}
+		subs = append(subs, r.sub)
+	}
+	return subs, nil
+}
+
+// creditedIn is the credited artists a stored match_candidate holds. A
+// candidate the probe wrote before it stored credits, or one that
+// doesn't decode, holds none.
+func creditedIn(candidate string) []CreditedArtist {
+	var mc matchCandidate
+	if json.Unmarshal([]byte(candidate), &mc) != nil || mc.Credits == nil {
+		return nil
+	}
+	out := make([]CreditedArtist, 0, len(mc.Credits.Artists))
+	for _, a := range mc.Credits.Artists {
+		out = append(out, CreditedArtist(a))
+	}
+	return out
+}

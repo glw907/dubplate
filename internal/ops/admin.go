@@ -131,6 +131,44 @@ type ResetSettingRequest struct {
 // when the reset takes effect, and the source in force afterwards.
 type ResetSettingResponse SetSettingResponse
 
+// A ListSourceTokensRequest lists the picture sources that take a
+// token. It carries no fields.
+type ListSourceTokensRequest struct{}
+
+// A SourceToken names one picture source that takes a token and
+// whether one is saved for it. It never carries the token.
+type SourceToken struct {
+	Source string `json:"source"`
+	Set    bool   `json:"set"`
+}
+
+// A ListSourceTokensResponse carries every source that takes a token,
+// and Fresh, whether the caller's sign-in passes the re-authentication
+// gate now, so a page can ask for a sign-in before the admin types a
+// token rather than after.
+type ListSourceTokensResponse struct {
+	Fresh  bool          `json:"fresh"`
+	Tokens []SourceToken `json:"tokens"`
+}
+
+// A SetSourceTokenRequest names a source and the values its service
+// takes, by name: "token" for Discogs.
+type SetSourceTokenRequest struct {
+	Source string            `json:"source"`
+	Values map[string]string `json:"values"`
+}
+
+// A SetSourceTokenResponse names the source saved.
+type SetSourceTokenResponse SourceToken
+
+// A ClearSourceTokenRequest names the source whose token is removed.
+type ClearSourceTokenRequest struct {
+	Source string `json:"source"`
+}
+
+// A ClearSourceTokenResponse names the source cleared.
+type ClearSourceTokenResponse SourceToken
+
 // The admin operations.
 const (
 	OpListMembers  Op = "list_members"
@@ -140,10 +178,14 @@ const (
 	OpListSettings Op = "list_settings"
 	OpSetSetting   Op = "set_setting"
 	OpResetSetting Op = "reset_setting"
+
+	OpListSourceTokens Op = "list_source_tokens"
+	OpSetSourceToken   Op = "set_source_token"
+	OpClearSourceToken Op = "clear_source_token"
 )
 
-// An Admin is what a caller reaches the member and settings operations
-// through. A method that cannot answer returns an error wrapping an
+// An Admin is what a caller reaches the member, settings, and source
+// token operations through. A method that cannot answer returns an error wrapping an
 // [*Error]. Each call is admin only; the authorizing layer enforces it
 // before any method runs.
 type Admin interface {
@@ -168,4 +210,14 @@ type Admin interface {
 
 	// ResetSetting removes a store-homed key's admin value.
 	ResetSetting(ctx context.Context, actor identity.Actor, req ResetSettingRequest) (ResetSettingResponse, error)
+
+	// ListSourceTokens reports which picture sources have a token saved.
+	ListSourceTokens(ctx context.Context, actor identity.Actor, req ListSourceTokensRequest) (ListSourceTokensResponse, error)
+
+	// SetSourceToken checks a source's values with its service and saves
+	// them on its yes.
+	SetSourceToken(ctx context.Context, actor identity.Actor, req SetSourceTokenRequest) (SetSourceTokenResponse, error)
+
+	// ClearSourceToken removes a source's saved token.
+	ClearSourceToken(ctx context.Context, actor identity.Actor, req ClearSourceTokenRequest) (ClearSourceTokenResponse, error)
 }

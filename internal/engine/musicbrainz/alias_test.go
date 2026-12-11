@@ -241,14 +241,14 @@ func TestTranslateAlbumAppliesVariousArtists(t *testing.T) {
 	}{
 		{
 			name:       "the various-artists id fires the override",
-			credit:     []creditPart{newCreditPart("", variousArtistsID, "Assorted Credits & ")},
+			credit:     []creditPart{newCreditPart("", VariousArtistsID, "Assorted Credits & ")},
 			vaName:     "Various Artists",
 			wantArtist: "Various Artists",
 			wantVA:     true,
 		},
 		{
 			name:       "the override writes the configured name",
-			credit:     []creditPart{newCreditPart("", variousArtistsID, "Assorted Credits & ")},
+			credit:     []creditPart{newCreditPart("", VariousArtistsID, "Assorted Credits & ")},
 			vaName:     "Sundry Performers",
 			wantArtist: "Sundry Performers",
 			wantVA:     true,
@@ -264,7 +264,7 @@ func TestTranslateAlbumAppliesVariousArtists(t *testing.T) {
 			name: "the id on a later credit does not fire it",
 			credit: []creditPart{
 				newCreditPart(" & ", "artist-ordinary", "A"),
-				newCreditPart("", variousArtistsID, "B"),
+				newCreditPart("", VariousArtistsID, "B"),
 			},
 			vaName:     "Sundry Performers",
 			wantArtist: "A & B",
@@ -297,7 +297,7 @@ func TestTranslateAlbumAppliesVariousArtists(t *testing.T) {
 // the corpus would show only as a moved album artist penalty.
 func TestVariousArtistsID(t *testing.T) {
 	const want = "89ad4ac3-39f7-470e-963a-56509c546377"
-	if variousArtistsID != want {
-		t.Errorf("variousArtistsID = %q, want %q", variousArtistsID, want)
+	if VariousArtistsID != want {
+		t.Errorf("VariousArtistsID = %q, want %q", VariousArtistsID, want)
 	}
 }

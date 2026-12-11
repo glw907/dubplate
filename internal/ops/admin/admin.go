@@ -1,12 +1,12 @@
-// Package admin implements [ops.Admin] for serve: the member and
-// settings operations an admin reaches over the cookie mount, over the
-// roster in internal/auth and the settings write path in
-// internal/settings.
+// Package admin implements [ops.Admin] for serve: the member, settings,
+// and source token operations an admin reaches over the cookie mount,
+// over the roster in internal/auth, the settings write path in
+// internal/settings, and the tokens leaf in internal/tokens.
 //
 // The [Service] adds what the network channel needs beyond those write
 // paths, which the command line shares: the re-authentication gate,
-// which holds a sensitive settings write and every member write to a
-// session signed in within the window; the sensitive-change notice to
+// which holds a sensitive settings write, every member write, and every
+// token write to a session signed in within the window; the sensitive-change notice to
 // every live admin; and the mapping of each write's refusal to the
 // wire code and detail a page branches on. Whether the actor is still
 // an admin is decided inside each write's own transaction, never here.
@@ -26,6 +26,7 @@ import (
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/settings"
 	"github.com/glw907/dubplate/internal/store"
+	"github.com/glw907/dubplate/internal/tokens"
 )
 
 // writeWait bounds how long a write waits for the store's write
@@ -41,7 +42,8 @@ type Config struct {
 	Store    *store.Handle
 	Registry *config.Registry
 	// Environ is the serving process's environment, as [os.Environ]
-	// lists it, which a settings write is checked against.
+	// lists it, which a settings write is checked against. Its state
+	// directory holds the picture sources' tokens leaf.
 	Environ []string
 	Roster  *member.Roster
 
@@ -63,6 +65,7 @@ type Service struct {
 	cfg         Config
 	window      settings.Reader[time.Duration]
 	sensitivity map[string]config.Sensitivity
+	tokens      tokens.Store
 }
 
 var _ ops.Admin = (*Service)(nil)
@@ -73,7 +76,11 @@ func New(cfg Config) *Service {
 	for _, s := range cfg.Registry.Settings() {
 		sensitivity[s.Key] = s.Sensitivity
 	}
-	return &Service{cfg: cfg, window: cfg.Settings.DurationReader(reauthWindowSetting), sensitivity: sensitivity}
+	stateDir, _ := config.Lookup(cfg.Environ, config.StateDirKey)
+	return &Service{
+		cfg: cfg, window: cfg.Settings.DurationReader(reauthWindowSetting), sensitivity: sensitivity,
+		tokens: tokens.Leaf(stateDir),
+	}
 }
 
 // requireFresh is the re-authentication gate: it refuses unless actor's

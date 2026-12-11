@@ -20,7 +20,7 @@ type layer struct {
 	withTests bool
 	// within, when set, is the only part of the module the closure may
 	// reach.
-	within string
+	within []string
 	// forbidden lists the paths the closure may not reach, inside the
 	// module or outside it.
 	forbidden []string
@@ -36,6 +36,8 @@ type layer struct {
 // settings reader sits below every package that reads its settings
 // through it. The picture store sits below the gate and the shell that
 // mount its route, and above intake and the engine, whose facts it reads.
+// The tokens leaf reaches nothing but the atomic writer, so no token can
+// travel into the store, a setting, or a backup through an import.
 var layers = []layer{
 	{
 		name:    "server",
@@ -51,7 +53,7 @@ var layers = []layer{
 		name:      "opensubsonic",
 		pattern:   "./internal/opensubsonic/...",
 		withTests: true,
-		within:    module + "internal/opensubsonic",
+		within:    []string{module + "internal/opensubsonic"},
 	},
 	{
 		name:    "webapp",
@@ -60,8 +62,9 @@ var layers = []layer{
 			"auth$", "ops$", "settings$", "store$", "engine",
 		),
 	},
-	{name: "fsys", pattern: "./internal/fsys", within: module + "internal/fsys$"},
-	{name: "doctor", pattern: "./internal/doctor", within: module + "internal/doctor$"},
+	{name: "fsys", pattern: "./internal/fsys", within: []string{module + "internal/fsys$"}},
+	{name: "doctor", pattern: "./internal/doctor", within: []string{module + "internal/doctor$"}},
+	{name: "tokens", pattern: "./internal/tokens", within: []string{module + "internal/tokens$", module + "internal/atomicfile$"}},
 	{name: "auth", pattern: "./internal/auth", forbidden: internal("serve$")},
 	{name: "member", pattern: "./internal/member", forbidden: internal("auth$", "serve$")},
 	{
@@ -124,7 +127,8 @@ func covers(entry, path string) bool {
 func (l layer) violations(paths []string) []string {
 	var bad []string
 	for _, p := range paths {
-		outside := l.within != "" && strings.HasPrefix(p, module) && !covers(l.within, p)
+		outside := len(l.within) > 0 && strings.HasPrefix(p, module) &&
+			!slices.ContainsFunc(l.within, func(w string) bool { return covers(w, p) })
 		if (outside || slices.ContainsFunc(l.forbidden, func(f string) bool { return covers(f, p) })) &&
 			!slices.Contains(bad, p) {
 			bad = append(bad, p)
@@ -169,8 +173,9 @@ func TestLayering(t *testing.T) {
 // pass what it allows.
 func TestLayerCheckFiresOnItsOwnListing(t *testing.T) {
 	server := layer{forbidden: []string{module + "internal/harness", "github.com/getkin"}}
-	protocol := layer{within: module + "internal/opensubsonic"}
-	leaf := layer{within: module + "internal/fsys$"}
+	protocol := layer{within: []string{module + "internal/opensubsonic"}}
+	leaf := layer{within: []string{module + "internal/fsys$"}}
+	pair := layer{within: []string{module + "internal/tokens$", module + "internal/atomicfile$"}}
 	exact := layer{forbidden: internal("auth$", "engine")}
 	tests := []struct {
 		name    string
@@ -233,6 +238,17 @@ func TestLayerCheckFiresOnItsOwnListing(t *testing.T) {
 			layer:   protocol,
 			listing: []string{module + "internal/config [" + module + "internal/opensubsonic.test]", module + "internal/config"},
 			want:    []string{module + "internal/config"},
+		},
+		{
+			name:    "a leaf with two packages within reaches both",
+			layer:   pair,
+			listing: []string{module + "internal/tokens", module + "internal/atomicfile", "net/http"},
+		},
+		{
+			name:    "a leaf with two packages within reaches nothing else",
+			layer:   pair,
+			listing: []string{module + "internal/tokens", module + "internal/store", module + "internal/atomicfile/sub"},
+			want:    []string{module + "internal/store", module + "internal/atomicfile/sub"},
 		},
 		{
 			name:    "a leaf reaches no package under it",

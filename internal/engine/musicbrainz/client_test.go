@@ -514,3 +514,32 @@ func TestReleaseBoundsTheResponseBody(t *testing.T) {
 		})
 	}
 }
+
+// A delta-seconds Retry-After past the computed backoff's ceiling waits
+// the ceiling, so one header cannot park a caller for hours.
+//
+// Mutation: retryWait returns the header's seconds uncapped.
+func TestRetryAfterIsCappedAtTheBackoffCeiling(t *testing.T) {
+	var attempts int
+	rt := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		attempts++
+		if attempts == 1 {
+			return &http.Response{
+				StatusCode: 503,
+				Header:     http.Header{"Retry-After": {"86400"}},
+				Body:       io.NopCloser(strings.NewReader("")),
+			}, nil
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(releaseFixture))}, nil
+	})
+	c := newTestClient(t, rt)
+	var slept []time.Duration
+	stubSleep(t, func(_ context.Context, d time.Duration) error { slept = append(slept, d); return nil })
+
+	if _, err := c.release(context.Background(), releaseFixtureID); err != nil {
+		t.Fatalf("release: %v", err)
+	}
+	if want := []time.Duration{120 * time.Second}; !slices.Equal(slept, want) {
+		t.Errorf("slept = %v, want %v (the backoff ceiling)", slept, want)
+	}
+}

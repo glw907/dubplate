@@ -35,6 +35,11 @@ type StagedFile struct {
 	Path string
 }
 
+// acceptedOrder orders a query's submissions s by the instant each
+// reached accepted, so every reader agrees on which upload came first
+// (record 0066). It takes stateAccepted as its one argument.
+const acceptedOrder = `ORDER BY (SELECT min(e.at) FROM submission_events e WHERE e.submission_id = s.id AND e.kind = ?), s.id`
+
 // AcceptedAlbums returns each accepted album submission h holds, in the
 // order the albums reached accepted, with its files' paths under
 // staging. want sees each album's submission and release id first, and
@@ -48,8 +53,7 @@ func AcceptedAlbums(ctx context.Context, h *store.Handle, staging string, want f
 		var r row
 		return r, rows.Scan(&r.album.Submission, &r.album.Uploader, &r.album.ReleaseID, &r.container)
 	}, `SELECT s.id, s.user_id, coalesce(s.mb_release_id, ''), s.container FROM submissions s
-		WHERE s.state = ? AND s.verdict_unit = ?
-		ORDER BY (SELECT min(e.at) FROM submission_events e WHERE e.submission_id = s.id AND e.kind = ?), s.id`,
+		WHERE s.state = ? AND s.verdict_unit = ? `+acceptedOrder,
 		stateAccepted, gate.UnitAlbum, stateAccepted)
 	if err != nil {
 		return nil, fmt.Errorf("read accepted albums: %w", err)

@@ -17,6 +17,7 @@ import (
 	"github.com/glw907/dubplate/internal/intake"
 	"github.com/glw907/dubplate/internal/member"
 	"github.com/glw907/dubplate/internal/ops/jobs"
+	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/serve"
 	"github.com/glw907/dubplate/internal/settings"
 	"github.com/glw907/dubplate/internal/store"
@@ -68,7 +69,7 @@ func runDoctor(ctx context.Context, environ []string, reg *config.Registry, stdo
 		serve.DoctorRows(ctx, environ, cfg),
 		webDoctorRows(environ, cfg),
 		intake.DoctorRows(cfg, report, volume),
-		settings.DoctorRows(environ, reg, report, stored),
+		settingRows(environ, reg, report, stored),
 	)
 
 	failed := loadErr != nil
@@ -82,6 +83,17 @@ func runDoctor(ctx context.Context, environ []string, reg *config.Registry, stdo
 		return errors.New("configuration is incomplete")
 	}
 	return nil
+}
+
+// settingRows returns the settings rows, with the picture source switch
+// lists refined by their tokens' state.
+func settingRows(environ []string, reg *config.Registry, report store.Report, stored settings.Facts) []doctor.Row {
+	rows := settings.DoctorRows(environ, reg, report, stored)
+	tokens := pictures.CheckTokens(environ, reg, report, stored)
+	for i, row := range rows {
+		rows[i] = tokens.Refine(row)
+	}
+	return rows
 }
 
 // registryRows returns the rows reg declares: the owned wall, the

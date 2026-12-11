@@ -174,8 +174,12 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	if err != nil {
 		return nil, err
 	}
+	// An unclaimed path and the admin gate's refusal answer the one
+	// not-found document.
+	shell.SetNotFound(webRoutes.NotFound)
 	registerWebRoutes(routes, webRoutes)
 	registerAdminRoutes(routes, webRoutes, adminConfig)
+	registerMemberRoutes(shell, routes, webRoutes, prefix.String(), adminConfig)
 	registerPictureRoutes(routes, pics, prefix.String(), adminConfig)
 
 	// Intake starts last, once nothing else can refuse, because it holds
@@ -184,7 +188,7 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 		return nil, err
 	}
 	routes.Register(tusRouteName, tusMount)
-	stopFill := startFill(ctx, pics, cfg.WallValue(intake.StagingKey), shell.Logger())
+	stopFill := startFill(ctx, pics, cfg.WallValue(intake.StagingKey), probe.client, shell.Logger())
 
 	sweepCtx, stopSweep := context.WithCancel(ctx)
 	sweepDone := make(chan struct{})
