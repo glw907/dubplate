@@ -588,14 +588,19 @@ func TestLinksBackoff(t *testing.T) {
 	}
 }
 
-// A submission whose rows fail to write ends the round, so a later
-// upload of the same artist can't take the first carrier's place; the
-// next round writes both in accepted order.
+// A submission whose rows fail to write holds the submissions after
+// it, so a later upload of the same artist can't take the first
+// carrier's place; the next round writes both in accepted order. A row
+// written before the failure still gets its links.
 //
 // Mutation: fillArtists logs a failed write and goes on, so subB
 // becomes Portishead's first carrier.
+// Mutation: fillArtists returns on a failed write before the links
+// lookups, so Beth Gibbons gets none.
 func TestFillHoldsTheRoundOnAFailedWrite(t *testing.T) {
 	f := newArtistFixture(t)
+	f.seed(t, submission{id: subComp, member: memberB, unit: "album", st: "accepted", at: 50,
+		credits: [][2]string{{beth, "Beth Gibbons"}}})
 	f.seed(t, submission{id: subA, member: memberA, unit: "album", st: "accepted", at: 100,
 		credits: [][2]string{{portishead, "Portishead"}}})
 	f.seed(t, submission{id: subB, member: memberB, unit: "album", st: "accepted", at: 200,
@@ -607,15 +612,22 @@ func TestFillHoldsTheRoundOnAFailedWrite(t *testing.T) {
 	if err := f.s.fillArtists(t.Context(), f.mb, discardLog); err == nil {
 		t.Fatal("fillArtists with subA's write refused = nil, want its error")
 	}
-	if rows := f.rows(t); len(rows) != 0 {
-		t.Errorf("rows after a refused write = %v, want none", rows)
+	held := []artistRow{{artist: "5e3dd4a5-4b8e-4c50-9d2e-6d1e7d0d6a11", submission: subComp, user: memberB}}
+	if got := f.rows(t); !slices.Equal(got, held) {
+		t.Errorf("rows after a refused write = %v, want only the earlier upload's %v", got, held)
+	}
+	if got := f.storedLinks(t)[beth]; got != "[]" {
+		t.Errorf("Beth Gibbons' links after a refused write = %q, want [] from her lookup", got)
 	}
 
 	exec(t, f.h, `DROP TRIGGER hold_a`)
 	if err := f.s.fillArtists(t.Context(), f.mb, discardLog); err != nil {
 		t.Fatalf("fillArtists once the write succeeds: %v", err)
 	}
-	want := []artistRow{{artist: "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11", submission: subA, user: memberA}}
+	want := []artistRow{
+		{artist: "5e3dd4a5-4b8e-4c50-9d2e-6d1e7d0d6a11", submission: subComp, user: memberB},
+		{artist: "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11", submission: subA, user: memberA},
+	}
 	if got := f.rows(t); !slices.Equal(got, want) {
 		t.Errorf("rows = %v, want %v", got, want)
 	}

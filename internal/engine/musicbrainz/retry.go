@@ -39,8 +39,10 @@ func sleepReal(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// maxBackoff is the longest wait between attempts, urllib3's own
-// ceiling, which also caps a Retry-After header.
+// maxBackoff is the longest wait between attempts: urllib3's ceiling on
+// its computed backoff. urllib3 honors a Retry-After header in full;
+// this client caps the header at maxBackoff too, since the header is
+// outside input.
 const maxBackoff = 120 * time.Second
 
 // retryWait picks the wait before the next attempt: a delta-seconds

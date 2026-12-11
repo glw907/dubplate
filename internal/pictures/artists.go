@@ -23,9 +23,10 @@ const statePending = "pending"
 // first upload to carry its artist (record 0066). It then looks up the
 // links of each artist that has none yet, oldest row first.
 //
-// A submission whose rows fail to write ends the round with its error,
-// since a later submission written in its place could take its first
-// carrier's right. A MusicBrainz outage holds the links queue where it
+// A submission whose rows fail to write holds every submission after
+// it, since a later one written in its place could take its first
+// carrier's right; the rows already written still get their links, and
+// the round returns the write's error. A MusicBrainz outage holds the links queue where it
 // stands and returns the error wrapping [musicbrainz.ErrUnavailable];
 // the rows are written either way.
 func (s *Store) fillArtists(ctx context.Context, mb *musicbrainz.Client, log *slog.Logger) error {
@@ -37,15 +38,17 @@ func (s *Store) fillArtists(ctx context.Context, mb *musicbrainz.Client, log *sl
 	if err != nil {
 		return err
 	}
+	var held error
 	for _, sub := range subs {
 		if err := s.writeArtists(ctx, sub); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return fmt.Errorf("write the artists of %s: %w", sub.Submission, err)
+			held = fmt.Errorf("write the artists of %s: %w", sub.Submission, err)
+			break
 		}
 	}
-	return s.fillLinks(ctx, mb, log)
+	return errors.Join(held, s.fillLinks(ctx, mb, log))
 }
 
 // carriedSubmissions is every submission that carries an artist row.

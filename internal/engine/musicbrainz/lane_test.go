@@ -281,6 +281,64 @@ func TestBackgroundYields(t *testing.T) {
 			oneInFive(t, seed)
 		})
 	}
+
+	// Mutation: admitBackground admits an attempt when no foreground
+	// caller waits and claims the next turn, so it takes the turn a
+	// lone caller's next request, still being prepared, comes for.
+	for seed := range uint64(4) {
+		t.Run(fmt.Sprintf("one turn in five beside one caller that pauses between requests, order %d", seed), func(t *testing.T) {
+			oneCallerPausing(t, seed)
+		})
+	}
+}
+
+// oneCallerPausing runs one foreground caller that pauses three tenths
+// of an interval after each request, as a probe does while it reads a
+// response, beside one background caller, for 100 intervals. The
+// background lane still takes one turn in five, never more.
+func oneCallerPausing(t *testing.T, seed uint64) {
+	const intervals = 100
+	v := newVirtualTime(2, intervals*time.Second, seed)
+	stubSleep(t, v.sleep)
+	srv, arrivals := laneServer(t, v.Now)
+	c := laneClient(t, srv, v.Now)
+
+	go func() {
+		defer v.done()
+		for search(context.Background(), c) == nil {
+			if v.sleep(context.Background(), 300*time.Millisecond) != nil {
+				return
+			}
+		}
+	}()
+	go func() {
+		defer v.done()
+		for {
+			if _, err := c.ArtistLinks(context.Background(), portisheadID); err != nil {
+				return
+			}
+		}
+	}()
+	v.run()
+
+	var background, foreground int
+	for _, a := range arrivals() {
+		if !a.at.Before(v.end) {
+			continue
+		}
+		if a.background {
+			background++
+		} else {
+			foreground++
+		}
+	}
+	if background > intervals/5 {
+		t.Errorf("background requests = %d beside %d foreground, want at most %d: the lane took a lone caller's turns",
+			background, foreground, intervals/5)
+	}
+	if background == 0 {
+		t.Errorf("background requests = 0, want its share")
+	}
 }
 
 // oneInFive runs three foreground callers that never stop and one

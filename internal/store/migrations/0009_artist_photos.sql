@@ -27,7 +27,8 @@ CREATE TABLE artist_photos (
 	license TEXT,
 	source_url TEXT CHECK (source_url IS NULL OR source_url LIKE 'https://%'),
 	updated_at INTEGER NOT NULL,
-	CHECK ((links IS NULL) = (links_at IS NULL))
+	CHECK ((links IS NULL) = (links_at IS NULL)),
+	CHECK ((links_tries = 0) = (links_retry_at IS NULL))
 ) STRICT;
 
 CREATE UNIQUE INDEX artist_photos_unlisted ON artist_photos (submission_id, name) WHERE mb_artist_id IS NULL;

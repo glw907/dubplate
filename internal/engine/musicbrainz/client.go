@@ -155,9 +155,10 @@ func (t pacedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // awaitTurn waits until the pace admits one request, and returns the
-// context's error when ctx ends first. A background request takes the
-// turn its attempt was admitted to; a foreground one yields to it, and
-// to a queued lookup that has yielded its share (record 0067).
+// context's error when ctx ends first. A background request took its
+// turn when its attempt was admitted and waits no more; a foreground
+// one yields to a queued lookup that has yielded its share (record
+// 0067).
 //
 // A turn is kept only when it is due at once. One that is not is given
 // back before the wait and reserved again after it, so each kept turn
@@ -165,33 +166,22 @@ func (t pacedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 // a varying amount, and turns counted from the instants they were due
 // would let two requests go less than the interval apart.
 func (c *Client) awaitTurn(ctx context.Context) error {
-	bg, _ := ctx.Value(turnKey{}).(*backgroundTurn)
 	c.clock.Lock()
-	if bg != nil && bg.spent {
-		bg = nil
+	if bg, _ := ctx.Value(turnKey{}).(*backgroundTurn); bg != nil && !bg.spent {
+		bg.spent = true
+		c.clock.Unlock()
+		return nil
 	}
-	if bg == nil {
-		c.lane.waiting++
-	}
+	c.lane.waiting++
 	c.clock.Unlock()
 	for {
 		c.clock.Lock()
 		now := c.now()
 		turn := c.pace.ReserveN(now, 1)
 		delay := turn.DelayFrom(now)
-		mayGo := c.lane.foregroundMayGo()
-		if bg != nil {
-			mayGo = c.lane.admitted == bg
-		}
-		if delay <= 0 && mayGo {
-			if bg != nil {
-				bg.spent = true
-				c.lane.admitted = nil
-				c.lane.sinceBackground = 0
-			} else {
-				c.lane.waiting--
-				c.lane.sinceBackground++
-			}
+		if delay <= 0 && c.lane.foregroundMayGo() {
+			c.lane.waiting--
+			c.lane.sinceBackground++
 			c.clock.Unlock()
 			return nil
 		}
@@ -201,11 +191,9 @@ func (c *Client) awaitTurn(ctx context.Context) error {
 		}
 		c.clock.Unlock()
 		if err := sleep(ctx, delay); err != nil {
-			if bg == nil {
-				c.clock.Lock()
-				c.lane.waiting--
-				c.clock.Unlock()
-			}
+			c.clock.Lock()
+			c.lane.waiting--
+			c.clock.Unlock()
 			return err
 		}
 	}
@@ -369,24 +357,21 @@ func (c *Client) doWithRetry(ctx context.Context, requestURL string) ([]byte, er
 		}
 
 		reqCtx := ctx
-		var turn *backgroundTurn
 		if isBackground(ctx) {
 			t, err := c.admitBackground(ctx)
 			if err != nil {
 				return nil, err
 			}
-			turn, reqCtx = t, context.WithValue(ctx, turnKey{}, t)
+			reqCtx = context.WithValue(ctx, turnKey{}, t)
 		}
 		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, requestURL, nil)
 		if err != nil {
-			c.releaseTurn(turn)
 			return nil, fmt.Errorf("musicbrainz: building request: %w", err)
 		}
 		req.Header.Set("User-Agent", c.userAgent)
 
 		var wait time.Duration
 		resp, err := c.http.Do(req)
-		c.releaseTurn(turn)
 		if err != nil {
 			lastErr = err
 			wait = backoff(attempt)

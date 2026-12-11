@@ -302,7 +302,7 @@ var migrationHashes = map[string]string{
 	"0006_intake.sql":        "e688d90185ae70c7ced94f775124d7e599961f50fa050a7f1b83c3378f728b38",
 	"0007_snake_case.sql":    "e062bcc40080d381813dd635786a8185e61f21306fcc7116d1785d64604101c4",
 	"0008_pictures.sql":      "d929c1b132877f5cc1843adcc2217fb56fc2636ddb496dd4ba0779626c513f83",
-	"0009_artist_photos.sql": "1b5d78c0c58b3505bc5880d06f88f9cfb5a8502c290d4ac65f2442d4b814d754",
+	"0009_artist_photos.sql": "e5ece622f09adbe45de16e4d2f0f939f2c4e04ff5332dc459a5e2485a48828d8",
 }
 
 // TestSchemaMigrationHashPins asserts readMigrations, which every
@@ -576,6 +576,32 @@ func TestSchemaArtistLinksAreAnArray(t *testing.T) {
 				`INSERT INTO artist_photos (id, mb_artist_id, name, submission_id, links, links_at, state, updated_at)
 				VALUES (?, '8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11', 'Portishead', ?, ?, 1, 'pending', 1)`,
 				id.New(), id.New(), links)
+			assertErrNames(t, err, "CHECK constraint failed")
+			if code := sqliteCode(err); code != sqliteCheckCode {
+				t.Errorf("code = %d, want %d", code, sqliteCheckCode)
+			}
+		})
+	}
+}
+
+// TestSchemaArtistLinksRetryPairs proves a failed lookup's count and its
+// retry instant are set together: a count with no instant, or an
+// instant with no count, is refused.
+//
+// Mutation: the CHECK tying links_tries to links_retry_at is dropped,
+// so each insert fails on another constraint instead.
+func TestSchemaArtistLinksRetryPairs(t *testing.T) {
+	for _, pair := range []struct {
+		name  string
+		tries any
+		retry any
+	}{{"a count with no instant", 1, nil}, {"an instant with no count", 0, 5}} {
+		t.Run(pair.name, func(t *testing.T) {
+			_, h := fullyMigratedStore(t)
+			_, err := h.write.ExecContext(context.Background(),
+				`INSERT INTO artist_photos (id, mb_artist_id, name, submission_id, links_tries, links_retry_at, state, updated_at)
+				VALUES (?, '8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11', 'Portishead', ?, ?, ?, 'pending', 1)`,
+				id.New(), id.New(), pair.tries, pair.retry)
 			assertErrNames(t, err, "CHECK constraint failed")
 			if code := sqliteCode(err); code != sqliteCheckCode {
 				t.Errorf("code = %d, want %d", code, sqliteCheckCode)
