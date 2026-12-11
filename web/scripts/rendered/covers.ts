@@ -1,12 +1,122 @@
 /**
- * The "Covers and photos" page's rendered rows. Each reaches the real
- * server: the admin gate, the page's document, and the styled not-found
- * document the gate answers anyone else with. Nothing is intercepted.
+ * The "Covers and photos" page's rendered rows and capture states. Each
+ * reaches the real server: the admin gate, the page's document,
+ * `list_settings`, and `set_setting`. A row or a state that needs a token
+ * saved intercepts `list_source_tokens` alone, answering one of the JSON
+ * files under `fixtures/list_source_tokens/`, since the fixture server
+ * can save no token without calling Discogs. A row that writes a setting
+ * resets it before it ends, so no later row or capture meets its write.
  */
-import { COVERS_TITLE } from '../../src/lib/copy/covers.ts';
+import { fileURLToPath } from 'node:url';
+import type { BrowserContext, Page, Request } from 'playwright';
+import { CONNECTED, CONNECTED_LINES, COVERS_TITLE, NOT_SET_UP, ORDER_HEADINGS, SET_UP_LINK, CHANGE_LINK } from '../../src/lib/copy/covers.ts';
 import { TITLES } from '../../src/lib/copy/deck.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
 import { SESSION_COOKIE, guardedRow, showsHeading, styledNotFound, type Kit, type PageCapture } from './rows.ts';
+
+const COVER_ORDER = 'DUBPLATE_PICTURES_COVER_ORDER';
+const COVER_SOURCES = 'DUBPLATE_PICTURES_COVER_SOURCES';
+
+/** How long the page has to render its lists after its heading shows. */
+const LISTS_TIMEOUT_MS = 10_000;
+
+/** How long a press has to find its control, and a write to be answered. */
+const WRITE_TIMEOUT_MS = 5_000;
+
+/** The path of one `list_source_tokens` fixture this page's rows answer with. */
+function tokensFixture(name: string): string {
+  return fileURLToPath(new URL(`./fixtures/list_source_tokens/${name}.json`, import.meta.url));
+}
+
+/** Answers every `list_source_tokens` call `context` makes with the fixture `name`. */
+async function interceptTokens(context: BrowserContext, name: string): Promise<void> {
+  await context.route('**/api/v1/list_source_tokens', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', path: tokensFixture(name) })
+  );
+}
+
+/**
+ * Opens the page at `query`, signing in as the admin first unless
+ * `context` already holds a session, and waits for both order lists.
+ */
+async function openCovers(
+  kit: Kit,
+  context: BrowserContext,
+  query = '',
+  signIn = true
+): Promise<{ page: Page; status: number | null; ready: boolean }> {
+  if (signIn) await kit.signIn(context, 'admin');
+  const arrival = await kit.visit(context, `covers-and-photos${query}`);
+  const shown = await showsHeading(arrival.page, COVERS_TITLE);
+  const lists = await arrival.page
+    .locator('ol.list')
+    .nth(1)
+    .waitFor({ timeout: LISTS_TIMEOUT_MS })
+    .then(() => true)
+    .catch(() => false);
+  return { page: arrival.page, status: arrival.status, ready: arrival.status === 200 && shown && lists };
+}
+
+/** The order list headed `heading`. */
+function orderList(page: Page, heading: string) {
+  return page.locator('section', { has: page.getByRole('heading', { level: 2, name: heading, exact: true }) }).locator('ol.list');
+}
+
+/** The source names `heading`'s list shows, top to bottom. */
+async function orderNames(page: Page, heading: string): Promise<string[]> {
+  return orderList(page, heading).locator('li.list-row .font-semibold').allTextContents();
+}
+
+/** The parsed JSON body of a `set_setting` request. */
+function settingBody(request: Request): { key?: unknown; value?: unknown } {
+  try {
+    return JSON.parse(request.postData() ?? '') as { key?: unknown; value?: unknown };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Presses `act` and returns every `set_setting` request the page sent
+ * and the status of the first answer, or null when none came. A press
+ * that throws (a control the page lacks) ends the wait at once.
+ */
+async function settingWrites(page: Page, act: () => Promise<void>): Promise<{ bodies: { key?: unknown; value?: unknown }[]; status: number | null }> {
+  const bodies: { key?: unknown; value?: unknown }[] = [];
+  const listener = (request: Request): void => {
+    if (request.method() === 'POST' && request.url().endsWith('/api/v1/set_setting')) bodies.push(settingBody(request));
+  };
+  page.on('request', listener);
+  const answered = page
+    .waitForResponse((response) => response.url().endsWith('/api/v1/set_setting'), { timeout: WRITE_TIMEOUT_MS })
+    .then(
+      (response) => response.status(),
+      () => null
+    );
+  try {
+    await act();
+  } catch {
+    page.off('request', listener);
+    return { bodies, status: null };
+  }
+  const status = await answered;
+  // A second write a slip might send would leave within this beat.
+  await page.waitForTimeout(250);
+  page.off('request', listener);
+  return { bodies, status };
+}
+
+/** Puts `key` back to its default through the page's own session, so a row leaves no write behind. */
+async function resetSetting(page: Page, key: string): Promise<number> {
+  return page.evaluate(async (k) => {
+    const response = await fetch(new URL('api/v1/reset_setting', document.baseURI), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: k })
+    });
+    return response.status;
+  }, key);
+}
 
 /** Every row this module reports, as `rendered_covers_test.go` lists them. */
 export async function coversRows(kit: Kit): Promise<void> {
@@ -36,7 +146,156 @@ export async function coversRows(kit: Kit): Promise<void> {
       detail: `${notFound.detail}; page title rendered ${leaked} times`
     };
   });
+
+  // Moving "Uploaded files" up once writes the whole cover order to the
+  // real server, and a reload reads the same order back. Nothing is
+  // intercepted.
+  await guardedRow(kit, 'covers/reorder', async (context) => {
+    const { page, ready } = await openCovers(kit, context);
+    const before = ready ? await orderNames(page, ORDER_HEADINGS.cover) : [];
+    const writes = await settingWrites(page, () => page.getByRole('button', { name: 'Move up: Uploaded files', exact: true }).click({ timeout: WRITE_TIMEOUT_MS }));
+    await page.reload({ waitUntil: 'load' });
+    await orderList(page, ORDER_HEADINGS.cover)
+      .waitFor({ timeout: LISTS_TIMEOUT_MS })
+      .catch(() => undefined);
+    const after = await orderNames(page, ORDER_HEADINGS.cover);
+    const reset = await resetSetting(page, COVER_ORDER);
+    const wantBefore = ['Cover Art Archive', 'Uploaded files', 'Discogs', 'Deezer'];
+    const wantAfter = ['Uploaded files', 'Cover Art Archive', 'Discogs', 'Deezer'];
+    const body = writes.bodies[0] ?? {};
+    return {
+      fixture: ready && JSON.stringify(before) === JSON.stringify(wantBefore) && reset === 200,
+      property:
+        writes.bodies.length === 1 &&
+        body.key === COVER_ORDER &&
+        body.value === 'files,cover_art_archive,discogs,deezer' &&
+        writes.status === 200 &&
+        JSON.stringify(after) === JSON.stringify(wantAfter),
+      detail: `before ${JSON.stringify(before)}; set_setting bodies ${JSON.stringify(writes.bodies)} (${writes.status}); after reload ${JSON.stringify(after)}; reset ${reset}`
+    };
+  });
+
+  // Turning "Uploaded files" off writes the cover sources with the
+  // Cover Art Archive alone, and the write asks for no sign-in. Nothing
+  // is intercepted.
+  await guardedRow(kit, 'covers/toggle', async (context) => {
+    const { page, ready } = await openCovers(kit, context);
+    const toggle = orderList(page, ORDER_HEADINGS.cover).getByRole('checkbox', { name: 'Use Uploaded files', exact: true });
+    const wasOn = ready && (await toggle.isChecked({ timeout: WRITE_TIMEOUT_MS }).catch(() => false));
+    const writes = await settingWrites(page, () => toggle.click({ timeout: WRITE_TIMEOUT_MS }));
+    const nowOn = await toggle.isChecked({ timeout: WRITE_TIMEOUT_MS }).catch(() => null);
+    const alerts = await page.locator('main .alert').count();
+    const reset = await resetSetting(page, COVER_SOURCES);
+    const body = writes.bodies[0] ?? {};
+    return {
+      fixture: ready && wasOn && reset === 200,
+      property:
+        writes.bodies.length === 1 &&
+        body.key === COVER_SOURCES &&
+        body.value === 'cover_art_archive' &&
+        writes.status === 200 &&
+        nowOn === false &&
+        alerts === 0,
+      detail: `was on ${wasOn}; set_setting bodies ${JSON.stringify(writes.bodies)} (${writes.status}); now on ${nowOn}; alerts ${alerts}; reset ${reset}`
+    };
+  });
+
+  // The real server has no Discogs token: the terms list reads "Not set
+  // up" and links "Set up", and Discogs' switches are disabled. Over a
+  // fixture whose Discogs token is set, it reads "Connected" and links
+  // "Change", and the switches are live. Each link opens the setup page.
+  await guardedRow(kit, 'covers/token-state', async (context) => {
+    const want = '/rendered/set-up?service=discogs';
+    const realPage = await openCovers(kit, context);
+    const real = await accountState(realPage.page, SET_UP_LINK);
+    const realDisabled = await realPage.page.getByRole('checkbox', { name: 'Use Discogs', exact: true }).evaluateAll((boxes) =>
+      boxes.map((box) => (box as HTMLInputElement).disabled)
+    );
+    await realPage.page.close();
+    await interceptTokens(context, 'covers-discogs-connected');
+    const fixturePage = await openCovers(kit, context, '', false);
+    const saved = await accountState(fixturePage.page, CHANGE_LINK);
+    const savedDisabled = await fixturePage.page.getByRole('checkbox', { name: 'Use Discogs', exact: true }).evaluateAll((boxes) =>
+      boxes.map((box) => (box as HTMLInputElement).disabled)
+    );
+    return {
+      fixture: realPage.ready && fixturePage.ready,
+      property:
+        real.state === NOT_SET_UP &&
+        real.link === want &&
+        JSON.stringify(realDisabled) === '[true,true]' &&
+        saved.state === CONNECTED &&
+        saved.link === want &&
+        JSON.stringify(savedDisabled) === '[false,false]',
+      detail: `real server: ${JSON.stringify(real)}, switches disabled ${JSON.stringify(realDisabled)}; saved fixture: ${JSON.stringify(saved)}, switches disabled ${JSON.stringify(savedDisabled)}; want link ${want}`
+    };
+  });
+
+  // Back from Spotify's setup page over a fixture that lists Spotify
+  // with a token saved: the success line names Spotify, and both of
+  // Spotify's switches are off.
+  await guardedRow(kit, 'covers/connected-alert', async (context) => {
+    await interceptTokens(context, 'covers-spotify-connected');
+    const { page, ready } = await openCovers(kit, context, '?connected=spotify');
+    const alert = (await page.locator('main [role="status"].alert').allTextContents()).map((t) => t.trim());
+    const switches = page.getByRole('checkbox', { name: 'Use Spotify', exact: true });
+    const checked = await switches.evaluateAll((boxes) => boxes.map((box) => (box as HTMLInputElement).checked));
+    return {
+      fixture: ready && checked.length === 2,
+      property:
+        JSON.stringify(alert) === JSON.stringify(['Spotify is connected. Turn it on in the lists below when you’re ready.']) &&
+        alert[0] === CONNECTED_LINES.spotify &&
+        JSON.stringify(checked) === '[false,false]',
+      detail: `alerts ${JSON.stringify(alert)}; Spotify switches checked ${JSON.stringify(checked)}`
+    };
+  });
+
+  // The page holds no field a token could be typed into.
+  await guardedRow(kit, 'covers/no-token-field', async (context) => {
+    const { page, ready } = await openCovers(kit, context);
+    const fields = await page.locator('main input:not([type="checkbox"]), main textarea, main [contenteditable]').count();
+    const switches = await page.locator('main input[type="checkbox"]').count();
+    return {
+      fixture: ready && switches > 0,
+      property: fields === 0,
+      detail: `text fields ${fields}; switches ${switches}`
+    };
+  });
 }
 
-/** The page's own capture-matrix states, as `rendered_covers_test.go` lists them. */
-export const coversCaptures: PageCapture[] = [];
+/** Discogs' account line in the terms list: its state text and the address its `linkText` link opens. */
+async function accountState(page: Page, linkText: string): Promise<{ state: string; link: string }> {
+  const item = page.locator('li', { has: page.getByRole('heading', { level: 3, name: 'Discogs', exact: true }) });
+  const state = ((await item.locator('.flex > span').first().textContent({ timeout: WRITE_TIMEOUT_MS }).catch(() => '')) ?? '').trim();
+  const href = await item.getByRole('link', { name: linkText, exact: true }).getAttribute('href', { timeout: WRITE_TIMEOUT_MS }).catch(() => null);
+  if (href === null) return { state, link: '' };
+  const url = new URL(href, page.url());
+  return { state, link: url.pathname + url.search };
+}
+
+/**
+ * Stands the page up over the `list_source_tokens` fixture `fixture`,
+ * from the real server's default settings, for one capture state.
+ */
+async function arrangeCovers(context: BrowserContext, kit: Kit, fixture: string, query = '') {
+  await interceptTokens(context, fixture);
+  const { page, status, ready } = await openCovers(kit, context, query);
+  return { page, ok: ready, detail: `status ${status}; lists ready ${ready}; list_source_tokens from ${fixture}.json` };
+}
+
+/**
+ * The page's own capture-matrix states, as `rendered_covers_test.go`
+ * lists them: the mockup's `art-sources` scene, where Discogs has a
+ * token and Spotify has none, and `art-sources-connected`, the return
+ * from Spotify's setup page.
+ */
+export const coversCaptures: PageCapture[] = [
+  {
+    id: 'covers-art-sources',
+    arrange: (context, kit) => arrangeCovers(context, kit, 'covers-spotify-not-set-up')
+  },
+  {
+    id: 'covers-art-sources-connected',
+    arrange: (context, kit) => arrangeCovers(context, kit, 'covers-spotify-connected', '?connected=spotify')
+  }
+];
