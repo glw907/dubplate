@@ -47,10 +47,12 @@ const MAX_LINK_BYTES = 2048;
 const CONTROL_BYTE = /[\u0000-\u001f\u007f]/;
 // A `%` not followed by two hex digits, which `url.Parse` refuses outside the query.
 const BAD_ESCAPE = /%(?![0-9a-fA-F]{2})/;
-// Characters `url.Parse` refuses in a host, and whitespace anywhere in
-// the authority.
-const BAD_HOST = /[\\\s{}|^`]/;
-const SPACE = /\s/;
+// Characters `url.Parse` refuses in a host (a tab or newline is already
+// a control byte), and the userinfo characters it takes.
+const BAD_HOST = /[\\ {}|^`[\]]/;
+const USERINFO = /^[A-Za-z0-9\-._:~!$&'()*+,;=%@]*$/;
+// A bracketed host is an IPv6 address, with an optional escaped zone.
+const IPV6 = /^\[[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(%25[^\]]*)?\]$/;
 // In a host, an escape must be `%25` or stand for a byte of 0x80 or more.
 const HOST_ESCAPE = /%(?!25|[89a-fA-F][0-9a-fA-F])/;
 
@@ -60,15 +62,21 @@ function linkProblem(link: string): boolean {
   const rest = link.slice('https://'.length);
   const end = rest.search(/[/?#]/);
   const authority = end === -1 ? rest : rest.slice(0, end);
-  const hostPort = authority.slice(authority.lastIndexOf('@') + 1);
+  const at = authority.lastIndexOf('@');
+  if (at !== -1 && !USERINFO.test(authority.slice(0, at))) return true;
+  const hostPort = authority.slice(at + 1);
   const colon = hostPort.lastIndexOf(':');
-  const bracketed = hostPort.startsWith('[');
-  const host = colon > hostPort.lastIndexOf(']') ? hostPort.slice(0, colon) : hostPort;
-  const port = colon > hostPort.lastIndexOf(']') ? hostPort.slice(colon + 1) : '';
-  if (host === '' || SPACE.test(authority) || BAD_HOST.test(host) || HOST_ESCAPE.test(host)) return true;
-  if (bracketed && !host.endsWith(']')) return true;
+  const close = hostPort.lastIndexOf(']');
+  const host = colon > close ? hostPort.slice(0, colon) : hostPort;
+  const port = colon > close ? hostPort.slice(colon + 1) : '';
   if (port !== '' && !/^\d+$/.test(port)) return true;
-  // Outside the query, a `%` must open an escape; `url.Parse` leaves the query raw.
+  if (host.startsWith('[')) return !IPV6.test(host) || afterQueryEscape(link);
+  if (host === '' || host.includes(':') || BAD_HOST.test(host) || HOST_ESCAPE.test(host)) return true;
+  return afterQueryEscape(link);
+}
+
+// Outside the query, a `%` must open an escape; `url.Parse` leaves the query raw.
+function afterQueryEscape(link: string): boolean {
   const query = link.indexOf('?');
   const hash = link.indexOf('#');
   const beforeQuery = link.slice(0, query === -1 ? (hash === -1 ? link.length : hash) : query);
