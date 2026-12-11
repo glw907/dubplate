@@ -42,7 +42,7 @@ func setList(t *testing.T, h *store.Handle, key, value string) {
 	t.Helper()
 	reg := config.NewRegistry()
 	Register(reg)
-	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	now := testNow
 	admin := identity.NetworkActor(identity.Identity{
 		Address: "admin@example.org", UserID: identity.UserID(id.New()), Username: "admin", Channel: identity.ChannelCookie,
 	}, now, "192.0.2.1")

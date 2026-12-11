@@ -158,6 +158,8 @@ func keepCandidate(ctx context.Context, name string, c candidate, log *slog.Logg
 	n, err := normalize(ctx, c.data)
 	switch {
 	case err == nil:
+		// The source's bytes are done with once normalized.
+		c.data = nil
 		return &kept{pic: n, source: name, cand: c}, nil
 	case ctx.Err() != nil:
 		return nil, err

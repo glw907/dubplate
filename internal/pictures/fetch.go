@@ -36,8 +36,6 @@ var (
 // sends each host at most one request a second, across every source and
 // walk that shares it. It is safe for concurrent use.
 type fetcher struct {
-	// transport is nil in service, which sends through
-	// http.DefaultTransport as it stands at each request.
 	transport http.RoundTripper
 	timeout   time.Duration
 	now       func() time.Time
@@ -49,9 +47,10 @@ type fetcher struct {
 	next map[string]time.Time
 }
 
-// newFetcher returns a fetcher that paces hosts by now.
+// newFetcher returns a fetcher that paces hosts by now and sends
+// through http.DefaultTransport as it stands now.
 func newFetcher(now func() time.Time) *fetcher {
-	return &fetcher{timeout: fetchTimeout, now: now, sleep: sleepCtx, next: map[string]time.Time{}}
+	return &fetcher{transport: http.DefaultTransport, timeout: fetchTimeout, now: now, sleep: sleepCtx, next: map[string]time.Time{}}
 }
 
 // sleepCtx waits d, or until ctx ends.
@@ -167,9 +166,5 @@ func (p pacer) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err := p.f.pace(req.Context(), strings.ToLower(req.URL.Hostname())); err != nil {
 		return nil, err
 	}
-	rt := p.f.transport
-	if rt == nil {
-		rt = http.DefaultTransport
-	}
-	return rt.RoundTrip(req)
+	return p.f.transport.RoundTrip(req)
 }

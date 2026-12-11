@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -53,50 +52,39 @@ func fakeTransport(t *testing.T, handler http.Handler) *http.Transport {
 	tr.TLSClientConfig = &tls.Config{RootCAs: base.TLSClientConfig.RootCAs, ServerName: "example.com"}
 	addr := srv.Listener.Addr().String()
 	var d net.Dialer
-	tr.DialContext = func(ctx context.Context, network, to string) (net.Conn, error) {
-		// A loopback address, such as another test server's, is dialed
-		// as given.
-		if host, _, err := net.SplitHostPort(to); err == nil {
-			if ip, err := netip.ParseAddr(host); err == nil && ip.IsLoopback() {
-				return d.DialContext(ctx, network, to)
-			}
-		}
+	tr.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return d.DialContext(ctx, network, addr)
 	}
 	t.Cleanup(tr.CloseIdleConnections)
 	return tr
 }
 
+// testNow is the instant the test clocks start at.
+var testNow = time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+
 // fakeHosts returns a fetcher over fakeTransport, on a fake clock.
 func fakeHosts(t *testing.T, handler http.Handler) (*fetcher, *fakeClock) {
 	t.Helper()
-	tr := fakeTransport(t, handler)
-	clk := &fakeClock{now: time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)}
+	clk := &fakeClock{now: testNow}
 	f := newFetcher(clk.Now)
-	f.transport, f.sleep = tr, clk.sleep
+	f.transport, f.sleep = fakeTransport(t, handler), clk.sleep
 	return f, clk
 }
 
-// useFakeHosts swaps [http.DefaultTransport], which a fetcher in service
-// sends through, for fakeTransport over handler, and the process's
-// fetcher for a fresh one on a fake clock, until t ends. A fill the test
-// runs then reaches the fake hosts and waits on no real second. No test
-// in this package runs in parallel, which makes the swaps safe.
+// useFakeHosts makes the process's fetcher one over fakeHosts until t
+// ends, so a fill the test runs reaches the fake hosts and waits on no
+// real second. No test in this package runs in parallel, which makes
+// the swap safe.
 func useFakeHosts(t *testing.T, handler http.Handler) {
 	t.Helper()
-	orig := http.DefaultTransport
-	http.DefaultTransport = fakeTransport(t, handler)
-	clk := &fakeClock{now: time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)}
-	f := newFetcher(clk.Now)
-	f.sleep = clk.sleep
+	f, _ := fakeHosts(t, handler)
 	processFetchMu.Lock()
-	origFetch := processFetch
+	orig := processFetch
 	processFetch = f
 	processFetchMu.Unlock()
 	t.Cleanup(func() {
-		http.DefaultTransport = orig
 		processFetchMu.Lock()
-		processFetch = origFetch
+		processFetch = orig
 		processFetchMu.Unlock()
 	})
 }

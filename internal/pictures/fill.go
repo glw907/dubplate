@@ -167,29 +167,17 @@ func (s *Store) coverKeys(ctx context.Context) (map[string]bool, map[id.ID]bool,
 	return releases, unlisted, nil
 }
 
-// writeCover writes a's cover row: found with k's picture, stored
-// first so no row names a missing file, and its source's credit,
-// license, and page; or none when k is nil. A row another writer
-// already holds for a's key is left alone.
+// writeCover writes a's cover row: found with k's picture and its
+// source's credit, license, and page, or none when k is nil. A row
+// another writer already holds for a's key is left alone.
 func (s *Store) writeCover(ctx context.Context, a intake.AcceptedAlbum, k *kept) error {
-	if k != nil {
-		if err := s.writeFile(k.pic); err != nil {
-			return err
-		}
-	}
 	var release, unlisted any
 	if a.ReleaseID != "" {
 		release = a.ReleaseID
 	} else {
 		unlisted = a.Submission
 	}
-	ctx, cancel := context.WithTimeout(ctx, writeWait)
-	defer cancel()
-	return s.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
-		p, err := s.pictureColumns(ctx, tx, k)
-		if err != nil {
-			return err
-		}
+	return s.writePicture(ctx, k, func(ctx context.Context, tx *store.Tx, p pictureColumns) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO covers (id, mb_release_id, unlisted_submission_id, submission_id, user_id,
 			picture_id, state, source, credit, license, source_url, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT DO NOTHING`,
@@ -206,6 +194,26 @@ func (s *Store) writeCover(ctx context.Context, a intake.AcceptedAlbum, k *kept)
 type pictureColumns struct {
 	picture, source, credit, license, sourceURL any
 	state                                       string
+}
+
+// writePicture stores k's file, when k is not nil, first so no row
+// names a missing file, then runs write with the columns that name it,
+// in one store write.
+func (s *Store) writePicture(ctx context.Context, k *kept, write func(context.Context, *store.Tx, pictureColumns) error) error {
+	if k != nil {
+		if err := s.writeFile(k.pic); err != nil {
+			return err
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, writeWait)
+	defer cancel()
+	return s.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		p, err := s.pictureColumns(ctx, tx, k)
+		if err != nil {
+			return err
+		}
+		return write(ctx, tx, p)
+	})
 }
 
 // pictureColumns inserts k's picture row, when k is not nil, and returns
@@ -273,22 +281,10 @@ func (s *Store) fillPhotos(ctx context.Context, w walker) error {
 	return nil
 }
 
-// writePhoto sets the pending artist row's picture to k's, stored first
-// so no row names a missing file, or to none when k is nil. A row a walk
-// already set is left alone.
+// writePhoto sets the pending artist row's picture to k's, or to none
+// when k is nil. A row a walk already set is left alone.
 func (s *Store) writePhoto(ctx context.Context, row id.ID, k *kept) error {
-	if k != nil {
-		if err := s.writeFile(k.pic); err != nil {
-			return err
-		}
-	}
-	ctx, cancel := context.WithTimeout(ctx, writeWait)
-	defer cancel()
-	return s.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
-		p, err := s.pictureColumns(ctx, tx, k)
-		if err != nil {
-			return err
-		}
+	return s.writePicture(ctx, k, func(ctx context.Context, tx *store.Tx, p pictureColumns) error {
 		if _, err := tx.Exec(ctx, `UPDATE artist_photos SET picture_id = ?, state = ?, source = ?, credit = ?, license = ?,
 			source_url = ?, updated_at = ? WHERE id = ? AND state = ?`,
 			p.picture, p.state, p.source, p.credit, p.license, p.sourceURL, s.now().UnixMicro(), row, statePending); err != nil {
