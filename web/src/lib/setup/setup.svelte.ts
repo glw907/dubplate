@@ -4,8 +4,8 @@
  * recent enough to save one, and the save and the removal.
  */
 import { clearSourceToken, setSourceToken } from '#lib/api/token-setup.js';
-import { listSourceTokens } from '#lib/api/tokens.js';
-import type { Failure } from '#lib/api/request.js';
+import { listSourceTokens, type SourceToken } from '#lib/api/tokens.js';
+import type { Failure, Result } from '#lib/api/request.js';
 import type { AdminPageStatus } from '#lib/admin/admin-list.svelte.js';
 import { clearAnnouncements } from '#lib/announcer.svelte.js';
 import { announceFeedback, failureFeedback, isSignedOut, needsReauthentication, type Feedback } from '#lib/feedback.js';
@@ -22,8 +22,6 @@ export type Outcome = { kind: 'refused' } | { kind: 'reauthenticate' } | { kind:
 export interface Setup {
   readonly status: AdminPageStatus;
   readonly unreachableMessage: string;
-  /** Always false: the page reads once, and a write leaves it. */
-  readonly refreshFailed: boolean;
   /** Whether the admin's sign-in passes the re-authentication gate, as of the last read. */
   readonly fresh: boolean;
   /** Whether the source has a token saved. */
@@ -88,7 +86,7 @@ export function createSetup(service: Service): Setup {
   // A write's refusal stays on the page; a signed-out answer hands the
   // page to the shell's sign-in state, which drops what was typed, as
   // every admin page does once the session is gone.
-  function refuse(failure: Failure, invalid: 'refused' | 'failed'): void {
+  function refuse(failure: Failure, serviceMayRefuse: boolean): void {
     if (isSignedOut(failure)) {
       status = 'signedOut';
       return;
@@ -98,7 +96,7 @@ export function createSetup(service: Service): Setup {
       outcome = { kind: 'reauthenticate' };
       return;
     }
-    if (invalid === 'refused' && failure.kind === 'refused' && failure.code === 'invalid_request') {
+    if (serviceMayRefuse && failure.kind === 'refused' && failure.code === 'invalid_request') {
       outcome = { kind: 'refused' };
       return;
     }
@@ -107,7 +105,7 @@ export function createSetup(service: Service): Setup {
     announceFeedback(feedback);
   }
 
-  async function write(call: () => ReturnType<typeof setSourceToken>, invalid: 'refused' | 'failed'): Promise<boolean> {
+  async function write(call: () => Promise<Result<SourceToken>>, serviceMayRefuse: boolean): Promise<boolean> {
     if (busy) return false;
     busy = true;
     outcome = null;
@@ -115,7 +113,7 @@ export function createSetup(service: Service): Setup {
     try {
       const result = await call();
       if (result.kind === 'ok') return true;
-      refuse(result, invalid);
+      refuse(result, serviceMayRefuse);
       return false;
     } finally {
       busy = false;
@@ -128,9 +126,6 @@ export function createSetup(service: Service): Setup {
     },
     get unreachableMessage() {
       return unreachableMessage;
-    },
-    get refreshFailed() {
-      return false;
     },
     get fresh() {
       return fresh;
@@ -148,7 +143,7 @@ export function createSetup(service: Service): Setup {
     recheck,
     // The browser has checked each value's shape, so an `invalid_request`
     // here is the service's no.
-    save: (values) => write(() => setSourceToken(service, values), 'refused'),
-    remove: () => write(() => clearSourceToken(service), 'failed')
+    save: (values) => write(() => setSourceToken(service, values), true),
+    remove: () => write(() => clearSourceToken(service), false)
   };
 }

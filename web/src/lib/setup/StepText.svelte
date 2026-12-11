@@ -15,8 +15,10 @@ run as plain text rather than a link to nowhere.
   }
 
   let { text, href }: Props = $props();
+
+  const parts = $derived(runs(text));
 </script>
 
-{#each runs(text) as run, i (i)}{#if run.kind === 'bold'}<b>{run.text}</b>{:else if run.kind === 'italic'}<i
+{#each parts as run, i (i)}{#if run.kind === 'bold'}<b>{run.text}</b>{:else if run.kind === 'italic'}<i
       >{run.text}</i
     >{:else if run.kind === 'link' && href}<ExternalLink {href}>{run.text}</ExternalLink>{:else}{run.text}{/if}{/each}

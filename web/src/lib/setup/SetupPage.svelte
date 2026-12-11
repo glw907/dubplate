@@ -70,6 +70,7 @@ the client router can render the page with no request to the server.
   const setup = createSetup(service);
 
   const coversHref = resolve('covers-and-photos');
+  const OUTCOME_ID = 'setup-outcome';
 
   let values = $state<Partial<Record<FieldName, string>>>({});
   let problems = $state<Partial<Record<FieldName, ShapeProblem>>>({});
@@ -136,35 +137,42 @@ the client router can render the page with no request to the server.
       document.getElementById(fieldId(first))?.focus();
       return;
     }
-    if (await setup.save(trimmed)) {
-      await goto(`${coversHref}?connected=${encodeURIComponent(service)}`);
+    await finish(await setup.save(trimmed), `${coversHref}?connected=${encodeURIComponent(service)}`);
+  }
+
+  // A write's yes leaves for "Covers and photos"; a no moves focus to
+  // the outcome it left, so a keyboard or screen-reader user meets it.
+  async function finish(done: boolean, href: string): Promise<void> {
+    if (done) {
+      await goto(href);
       return;
     }
     await tick();
-    document.getElementById('setup-outcome')?.focus();
+    document.getElementById(OUTCOME_ID)?.focus();
   }
 
   async function remove(): Promise<void> {
-    if (await setup.remove()) {
-      await goto(coversHref);
-      return;
-    }
-    await tick();
-    document.getElementById('setup-outcome')?.focus();
+    await finish(await setup.remove(), coversHref);
   }
 </script>
 
-{#snippet signInAgain()}
-  <a href={resolve('login')} target="_blank" rel="noopener" class="btn btn-primary"
-    >{REAUTH_SIGN_IN}<span class="sr-only"> {OPENS_IN_NEW_TAB}</span></a
+{#snippet titledAlert(tone: 'warning' | 'error', role: 'status' | 'alert', head: string, body: string, signIn: boolean, id?: string)}
+  <div
+    {id}
+    {role}
+    tabindex="-1"
+    class={[
+      'alert alert-soft grid-flow-row grid-cols-1 justify-items-start gap-2 text-start',
+      tone === 'warning' ? 'alert-warning' : 'alert-error'
+    ]}
   >
-{/snippet}
-
-{#snippet freshAlert(role: 'status' | 'alert', id?: string)}
-  <div {id} {role} tabindex="-1" class="alert alert-soft alert-warning grid-flow-row grid-cols-1 justify-items-start gap-2 text-start">
-    <p class="text-ink-warning font-semibold">{FRESH_HEAD}</p>
-    <p class="text-sm [text-wrap:pretty]">{FRESH_BODY}</p>
-    <div class="flex flex-wrap gap-2">{@render signInAgain()}</div>
+    <p class={['font-semibold', tone === 'warning' ? 'text-ink-warning' : 'text-ink-error']}>{head}</p>
+    <p class="text-sm [text-wrap:pretty]">{body}</p>
+    {#if signIn}
+      <a href={resolve('login')} target="_blank" rel="noopener" class="btn btn-primary"
+        >{REAUTH_SIGN_IN}<span class="sr-only"> {OPENS_IN_NEW_TAB}</span></a
+      >
+    {/if}
   </div>
 {/snippet}
 
@@ -203,7 +211,7 @@ the client router can render the page with no request to the server.
     <p class="[text-wrap:pretty]">{details.purpose}</p>
 
     {#if !setup.fresh && setup.outcome?.kind !== 'reauthenticate'}
-      {@render freshAlert('status')}
+      {@render titledAlert('warning', 'status', FRESH_HEAD, FRESH_BODY, true)}
     {/if}
 
     <div class="rounded-box bg-base-200 flow p-4 text-sm [--flow-space:.25rem]">
@@ -239,19 +247,11 @@ the client router can render the page with no request to the server.
     <section class="flow mt-10 [--flow-space:.75rem]" aria-labelledby="setup-connect">
       <h2 id="setup-connect" class="display text-2xl">{CONNECT_HEADING}</h2>
       {#if setup.outcome?.kind === 'refused'}
-        <div
-          id="setup-outcome"
-          role="alert"
-          tabindex="-1"
-          class="alert alert-soft alert-error grid-flow-row grid-cols-1 justify-items-start gap-2 text-start"
-        >
-          <p class="text-ink-error font-semibold">{details.refused.head}</p>
-          <p class="text-sm [text-wrap:pretty]">{details.refused.body}</p>
-        </div>
+        {@render titledAlert('error', 'alert', details.refused.head, details.refused.body, false, OUTCOME_ID)}
       {:else if setup.outcome?.kind === 'reauthenticate'}
-        {@render freshAlert('alert', 'setup-outcome')}
+        {@render titledAlert('warning', 'alert', FRESH_HEAD, FRESH_BODY, true, OUTCOME_ID)}
       {:else if setup.outcome?.kind === 'failed'}
-        <div id="setup-outcome" tabindex="-1">
+        <div id={OUTCOME_ID} tabindex="-1">
           <Alert tone={setup.outcome.feedback.tone}>{setup.outcome.feedback.text}</Alert>
         </div>
       {/if}
