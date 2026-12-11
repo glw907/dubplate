@@ -1,6 +1,7 @@
 package pictures
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -146,7 +147,9 @@ func TestFetchRefusesAnUnlistedHost(t *testing.T) {
 		}
 	})
 	f, _ := fakeHosts(t, mux)
-	f.timeout = 300 * time.Millisecond
+	// Only the slow-body case runs on a short deadline; the rest get one
+	// long enough for an 11 MB body under the race detector.
+	const longDeadline = 30 * time.Second
 	// Cleanup runs last in first out, so the slow handler is released
 	// before the server closes.
 	t.Cleanup(func() { close(release) })
@@ -155,6 +158,7 @@ func TestFetchRefusesAnUnlistedHost(t *testing.T) {
 		name, url string
 		want      error
 		never     string
+		deadline  time.Duration
 	}{
 		{name: "a redirect to another host", url: "https://coverartarchive.org/elsewhere", want: errHostRefused, never: "evil.example"},
 		{name: "an unlisted host at the start", url: "https://evil.example/image.jpg", want: errHostRefused, never: "evil.example"},
@@ -165,13 +169,15 @@ func TestFetchRefusesAnUnlistedHost(t *testing.T) {
 		{name: "a host not in ASCII", url: "https://ia\u0131.archive.org/image.jpg", want: errHostRefused},
 		{name: "a sixth hop", url: "https://coverartarchive.org/hops/6", want: errTooManyHops},
 		{name: "an 11 MB body", url: "https://coverartarchive.org/large", want: errTooManyBytes},
-		{name: "a slow body past the deadline", url: "https://coverartarchive.org/slow", want: context.DeadlineExceeded},
+		{name: "a slow body past the deadline", url: "https://coverartarchive.org/slow", want: context.DeadlineExceeded,
+			deadline: 300 * time.Millisecond},
 	}
 	for _, tt := range refusals {
 		t.Run(tt.name, func(t *testing.T) {
 			mu.Lock()
 			reached = nil
 			mu.Unlock()
+			f.timeout = cmp.Or(tt.deadline, longDeadline)
 			got, err := f.get(t.Context(), hosts, tt.url, nil)
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("get(%s) error = %v, want %v", tt.url, err, tt.want)
@@ -189,6 +195,7 @@ func TestFetchRefusesAnUnlistedHost(t *testing.T) {
 		})
 	}
 
+	f.timeout = longDeadline
 	t.Run("a body that ends cleanly at the deadline", func(t *testing.T) {
 		cut := newFetcher(func() time.Time { return testNow })
 		cut.timeout = 100 * time.Millisecond
