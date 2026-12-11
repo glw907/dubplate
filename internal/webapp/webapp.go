@@ -17,6 +17,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"slices"
 )
 
 // The subtree names, under the owned prefix, that the routes [New]
@@ -185,10 +186,16 @@ func New(build fs.FS, cfg Config) (Routes, error) {
 			logger:         cfg.Logger,
 		})
 	}
+	// The login document sits at the build root, so its stylesheet
+	// links are relative to the root.
+	login := slices.IndexFunc(docs, func(d document) bool { return d.name == "login.html" })
+	if login < 0 {
+		return Routes{}, errors.New("the build's documents list no login.html to take the not-found document's stylesheets from")
+	}
 	notFoundVariants, err := notFoundDocument(notFoundConfig{
 		prefix:    cfg.Prefix,
 		siteName:  cfg.SiteName,
-		bundleCSS: stylesheetHrefs(rootDocument(docs).raw),
+		bundleCSS: stylesheetHrefs(docs[login].raw),
 		variant: variantConfig{
 			match:       cfg.match,
 			palettes:    palettes,
@@ -230,17 +237,6 @@ func New(build fs.FS, cfg Config) (Routes, error) {
 		routes.OperatorCSS = stylesheetHandler(cfg.Prefix+"/"+OperatorCSSRouteName, cfg.operatorCSS)
 	}
 	return routes, nil
-}
-
-// rootDocument returns the login document, which sits at the build
-// root, so its stylesheet links are relative to the root.
-func rootDocument(docs []document) document {
-	for _, d := range docs {
-		if d.name == "login.html" {
-			return d
-		}
-	}
-	panic("webapp: documents() lists no login.html")
 }
 
 // isPlaceholderOnly reports whether build's root directory holds
