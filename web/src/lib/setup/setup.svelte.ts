@@ -54,6 +54,8 @@ export function createSetup(service: Service): Setup {
   let saved = $state(false);
   let busy = $state(false);
   let outcome = $state.raw<Outcome>(null);
+  // Counts the writes begun, so a recheck can tell one overlapped its read.
+  let writes = 0;
 
   function fail(failure: Failure): void {
     if (failure.kind === 'refused' && failure.code === 'forbidden') {
@@ -83,11 +85,13 @@ export function createSetup(service: Service): Setup {
   }
 
   async function recheck(): Promise<void> {
-    // A write in flight answers for the sign-in itself, and a recheck
-    // that lands after it must not undo what it set.
+    // A write answers for the sign-in itself, so a recheck that overlapped
+    // any write, even one that started and ended during its read, drops
+    // its older answer.
     if (status !== 'ok' || fresh || busy) return;
+    const before = writes;
     const result = await listSourceTokens();
-    if (busy) return;
+    if (busy || writes !== before) return;
     if (result.kind !== 'ok') {
       if (isSignedOut(result) || (result.kind === 'refused' && result.code === 'forbidden')) fail(result);
       return;
@@ -121,6 +125,7 @@ export function createSetup(service: Service): Setup {
   async function write(call: () => Promise<Result<SourceToken>>, serviceMayRefuse: boolean): Promise<boolean> {
     if (busy) return false;
     busy = true;
+    writes += 1;
     outcome = null;
     clearAnnouncements();
     try {

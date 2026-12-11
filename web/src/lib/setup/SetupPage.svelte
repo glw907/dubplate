@@ -95,10 +95,11 @@ the client router can render the page with no request to the server.
   // hold focus; focus then goes to the first field rather than `body`.
   async function onVisibilityChange(): Promise<void> {
     if (document.visibilityState !== 'visible') return;
-    const held = document.activeElement?.closest('[data-sign-in-alert]') !== null && document.activeElement !== null;
+    const focused = document.activeElement;
+    const held = focused?.closest('[data-sign-in-alert]') != null;
     await setup.recheck();
     await tick();
-    if (held && !document.activeElement?.closest('main')) document.getElementById(fieldId(details.fields[0]))?.focus();
+    if (held && !focused?.isConnected) document.getElementById(fieldId(details.fields[0]))?.focus();
   }
 
   // Once the first read has settled, a change of status moves focus to
@@ -155,7 +156,12 @@ the client router can render the page with no request to the server.
   async function finish(done: boolean, href: string): Promise<void> {
     if (!done) return;
     leaving = true;
-    await goto(href);
+    try {
+      await goto(href);
+    } catch {
+      // A navigation that failed or was replaced leaves the page in use.
+      leaving = false;
+    }
   }
 
   async function remove(): Promise<void> {
