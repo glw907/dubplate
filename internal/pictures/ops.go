@@ -118,12 +118,12 @@ func (v *Service) subject(ctx context.Context, actor identity.Actor, admin bool,
 // release or unlisted when release is empty, or nil when the fill has
 // written none yet.
 func (v *Service) cover(ctx context.Context, release string, sub id.ID) (*pictureRow, error) {
-	query, key := pictureColumns+` FROM covers r LEFT JOIN pictures p ON p.id = r.picture_id WHERE r.mb_release_id = ?`, any(release)
+	where, arg := `r.mb_release_id = ?`, any(release)
 	if release == "" {
-		query, key = pictureColumns+` FROM covers r LEFT JOIN pictures p ON p.id = r.picture_id WHERE r.unlisted_submission_id = ?`, sub
+		where, arg = `r.unlisted_submission_id = ?`, sub
 	}
 	var r pictureRow
-	err := scanPicture(v.store.h.QueryRow(ctx, query, key), &r)
+	err := scanPicture(v.store.h.QueryRow(ctx, pictureColumns+` FROM covers r LEFT JOIN pictures p ON p.id = r.picture_id WHERE `+where, arg), &r)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
