@@ -44,6 +44,10 @@ var (
 // errNoLeaf is a store made from an empty state directory.
 var errNoLeaf = errors.New("no state directory names the tokens leaf")
 
+// errNotRegular is a token path that holds a link, a directory, or
+// anything else but a plain file.
+var errNotRegular = errors.New("the token path is not a regular file")
+
 // FileMode is the only mode a token file may hold: the server's alone.
 const FileMode = 0o600
 
@@ -165,33 +169,51 @@ func (s Store) Write(name string, values map[string]string) error {
 	})
 }
 
-// Clear removes source's file. Clearing a source with none is no error.
+// Clear removes source's file, and any temp file a write that a crash
+// stopped before its rename left beside it, which may hold a token too.
+// Clearing a source with none is no error.
 func (s Store) Clear(name string) error {
 	if err := s.known(name); err != nil {
 		return err
 	}
-	err := os.Remove(filepath.Join(s.dir, name))
-	switch {
-	case errors.Is(err, os.ErrNotExist):
+	// The pattern is atomicfile's temp name; name is from the closed set,
+	// so it carries no glob metacharacter.
+	stranded, err := filepath.Glob(filepath.Join(s.dir, name+".tmp-*"))
+	if err != nil {
+		return fmt.Errorf("list stranded temp files: %w", err)
+	}
+	removed := false
+	for _, path := range append(stranded, filepath.Join(s.dir, name)) {
+		err := os.Remove(path)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+		case err != nil:
+			return fmt.Errorf("remove the token file: %w", err)
+		default:
+			removed = true
+		}
+	}
+	if !removed {
 		return nil
-	case err != nil:
-		return fmt.Errorf("remove the token file: %w", err)
 	}
 	return atomicfile.SyncDir(s.dir)
 }
 
 // Mode returns the permission bits of source's file and reports whether
-// it has one.
+// it has one. It refuses anything but a regular file, a symbolic link
+// included, since only a file this package wrote is the server's own.
 func (s Store) Mode(name string) (os.FileMode, bool, error) {
 	if err := s.known(name); err != nil {
 		return 0, false, err
 	}
-	info, err := os.Stat(filepath.Join(s.dir, name))
+	info, err := os.Lstat(filepath.Join(s.dir, name))
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return 0, false, nil
 	case err != nil:
 		return 0, false, fmt.Errorf("read the token file: %w", err)
+	case !info.Mode().IsRegular():
+		return 0, false, errNotRegular
 	}
 	return info.Mode().Perm(), true, nil
 }

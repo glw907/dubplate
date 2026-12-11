@@ -353,6 +353,62 @@ func TestTokensNeedALeaf(t *testing.T) {
 	}
 }
 
+// TestTokensClearRemovesAStrandedCopy plants the temp file a crash
+// before the rename would leave, holding an older token, and proves a
+// clear removes it with the token file.
+func TestTokensClearRemovesAStrandedCopy(t *testing.T) {
+	useService(t, discogsTakes(goodToken))
+	state := t.TempDir()
+	leaf := Leaf(state)
+	if err := save(t, leaf, "discogs", map[string]string{"token": goodToken}); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(state, "tokens")
+	stranded := filepath.Join(dir, "discogs.tmp-123456")
+	if err := os.WriteFile(stranded, []byte(`{"token":"`+goodToken+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "discogsx")
+	if err := os.WriteFile(other, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := leaf.Clear("discogs"); err != nil {
+		t.Fatalf("Clear: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if len(names) != 1 || names[0] != "discogsx" {
+		t.Errorf("after Clear the leaf holds %v, want only discogsx", names)
+	}
+}
+
+// TestTokensModeRefusesALink plants a symbolic link at the token path,
+// pointing at a 0600 file, and proves Mode refuses it rather than
+// reporting the target's mode.
+func TestTokensModeRefusesALink(t *testing.T) {
+	state := t.TempDir()
+	dir := filepath.Join(state, "tokens")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(state, "elsewhere")
+	if err := os.WriteFile(target, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, "discogs")); err != nil {
+		t.Fatal(err)
+	}
+	if _, set, err := Leaf(state).Mode("discogs"); !errors.Is(err, errNotRegular) || set {
+		t.Errorf("Mode over a link = %v, %v; want errNotRegular", set, err)
+	}
+}
+
 func TestTokensSources(t *testing.T) {
 	if got := Sources(); len(got) != 1 || got[0] != "discogs" {
 		t.Errorf("Sources = %v, want [discogs]", got)
