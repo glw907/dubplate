@@ -39,6 +39,9 @@ and the menus' actions do nothing.
   let { albums, batch, errors, batchSourceMissing, checked, busy, onremove, onstartover, onupload }: Props = $props();
 
   const many = $derived(albums.length > 1);
+  // The batch's link shows its error once a check flagged it on an album
+  // that takes the batch's answer, and clears as the member fixes it.
+  const batchStoreFlagged = $derived(checked && albums.some((a) => !a.ownSource && errors[a.id]?.store));
   // The batch's question shows while any album still takes its answer.
   const askBatch = $derived(albums.some((a) => !a.ownSource));
   const uploadLabel = $derived.by(() => {
@@ -186,7 +189,7 @@ and the menus' actions do nothing.
         answer={batch}
         name="source"
         error={batchSourceMissing && batch.source === undefined ? SOURCE.required : ''}
-        storeError={checked ? storeProblem(batch) : ''}
+        storeError={batchStoreFlagged ? storeProblem(batch) : ''}
       />
     {/if}
     </fieldset>

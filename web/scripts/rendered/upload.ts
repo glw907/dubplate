@@ -657,10 +657,14 @@ export async function uploadRows(kit: Kit): Promise<void> {
     const lines = await page.getByText(API_DETAILS.store_url, { exact: true }).count();
     const mark = await page.locator('#source-store').getAttribute('aria-invalid');
     const focused = await page.evaluate(() => document.activeElement?.id ?? '');
+    // A capital scheme, as a phone keyboard types it, which the server refuses.
+    await page.locator('#source-store').fill('Https://shop.example.test/album');
+    await page.getByRole('button', { name: `${READY.uploadLead}2${READY.albums}`, exact: true }).click();
+    const capital = await page.getByText(API_DETAILS.store_url, { exact: true }).count();
     return {
       fixture: ok,
-      property: lines === 1 && mark === 'true' && focused === 'source-store' && sent.bodies.length === 0,
-      detail: `${detail}; store errors shown ${lines}; aria-invalid ${mark}; focused #${focused}; creates sent ${sent.bodies.length}`
+      property: lines === 1 && mark === 'true' && focused === 'source-store' && capital === 1 && sent.bodies.length === 0,
+      detail: `${detail}; store errors shown ${lines}; aria-invalid ${mark}; focused #${focused}; capital-scheme errors ${capital}; creates sent ${sent.bodies.length}`
     };
   });
 

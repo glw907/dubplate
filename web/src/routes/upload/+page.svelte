@@ -65,8 +65,7 @@ operation as signed out reads as the deck's signed-out line.
 
   async function pickFiles(files: File[]): Promise<void> {
     try {
-      const since = runs;
-      await add(albumsFromFiles(files), since);
+      await add(albumsFromFiles(files));
     } catch {
       failure = failureFeedback({ kind: 'failed' });
       announceFeedback(failure);
@@ -156,12 +155,16 @@ operation as signed out reads as the deck's signed-out line.
 
   // The form locks while busy, and Upload waits for every album's tags,
   // so what is sent is what the member sees.
+  /** The line saying how many held albums wait, or empty. */
+  function waitingLine(): string {
+    return held.length === 0 ? '' : held.length === 1 ? READY.heldOne : `${held.length}${READY.heldMany}`;
+  }
+
   // Every way out of a run releases the albums held during it.
   async function upload(): Promise<void> {
     try {
       await send();
     } finally {
-      runs += 1;
       releaseHeld();
     }
   }
@@ -180,9 +183,15 @@ operation as signed out reads as the deck's signed-out line.
     checked = true;
     if (Object.keys(found).length > 0) {
       await focusFirstError();
+      // Albums held during the tag wait rejoin after this return; say so
+      // politely, after what the focused field reads.
+      const waiting = waitingLine();
+      if (waiting) announce(waiting, 'polite');
       return;
     }
     busy = true;
+    // A run that sends counts; a pick begun before it keeps its alerts.
+    runs += 1;
     failure = null;
     const nowRefused: Rejects[] = [];
     // The alert's lines, one an album whose file list was refused, then
@@ -228,7 +237,7 @@ operation as signed out reads as the deck's signed-out line.
     // focus goes to a field and not to the refusal.
     // Albums held during the run rejoin the list after it; the run's one
     // line says so, since a second announcement would cancel the first.
-    const waiting = held.length === 0 ? '' : held.length === 1 ? READY.heldOne : `${held.length}${READY.heldMany}`;
+    const waiting = waitingLine();
     const spoken = [fieldErrors && nowRefused.length > 0 ? WRONG.heading : '', text, waiting].filter(Boolean).join(' ');
     // When focus moves, the line is spoken politely, after what the
     // focused group or field reads; assertive only when focus stays.

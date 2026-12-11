@@ -37,9 +37,13 @@ function nameError(value: string, field: NameField): string | undefined {
   return undefined;
 }
 
-// The server's rule for a store link (`create_submission`): an absolute
-// https address with a host, at most 2048 bytes.
+// The server's rule for a store link (`validStoreURL` in
+// `internal/intake/service.go`): the text starts with `https://` exactly,
+// parses with a host and no control byte, and runs at most 2048 bytes.
 const MAX_LINK_BYTES = 2048;
+const CONTROL_BYTE = /[\u0000-\u001f\u007f]/;
+// A `%` not followed by two hex digits, which Go's `url.Parse` refuses.
+const BAD_ESCAPE = /%(?![0-9a-fA-F]{2})/;
 
 /**
  * The deck's line for `answer`'s store link, or empty when the server
@@ -50,10 +54,9 @@ export function storeProblem(answer: SourceAnswer): string {
   if (answer.source !== 'bought') return '';
   const link = answer.storeURL.trim();
   if (link === '') return '';
-  let ok = false;
+  let ok = link.startsWith('https://') && !CONTROL_BYTE.test(link) && !BAD_ESCAPE.test(link);
   try {
-    const url = new URL(link);
-    ok = url.protocol === 'https:' && url.host !== '';
+    ok = ok && new URL(link).host !== '';
   } catch {
     ok = false;
   }

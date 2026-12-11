@@ -41,6 +41,9 @@ design asks for. `name` keeps each group's radios and field ids apart.
         id={`${name}-store`}
         class="input w-full sm:max-w-md"
         placeholder={SOURCE.storePlaceholder}
+        inputmode="url"
+        autocapitalize="off"
+        spellcheck="false"
         bind:value={answer.storeURL}
         aria-invalid={storeError ? 'true' : undefined}
         aria-describedby={storeError ? `${name}-store-error` : undefined}
