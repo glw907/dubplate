@@ -1,26 +1,200 @@
 <!--
 @component
-The "Covers and photos" admin page's shell: the head title, the
-signed-in header, and `main` (the root layout's skip-link target) with
-the page's one `h1`. The server serves the document only behind the
-admin gate, which answers anyone else with the styled not-found
-document. That gate covers a document load only: the client router can
-render this page with no request to the server (a link inside the app,
-or Back after signing out), so the page that fills this shell must treat
-its API's refusals as `AdminPage` does for members.
+"Covers and photos": where an admin orders the picture sources and
+turns each on or off, one list for album covers and one for artist
+photos, then reads each source's terms beside its account state. A move
+or a switch saves at once. The page holds no token field: a source that
+takes one links to its setup page, and its switches stay disabled until
+the server reports a token saved. Arriving with `?connected=<source>`
+from a setup page shows that source's success line, and the source
+stays off until the admin turns it on.
+
+The server serves the document only behind the admin gate, but the
+client router can render this page with no request to the server, so
+`AdminPage` renders a refused, signed-out, or failed read as it does for
+the members page.
 -->
 <script lang="ts">
-  import SiteHeader from '#lib/components/SiteHeader.svelte';
-  import { COVERS_TITLE } from '#lib/copy/covers.js';
-  import { documentTitle } from '#lib/copy/title.js';
+  import { tick } from 'svelte';
+  import { resolve } from '$app/paths';
+  import { page } from '$app/state';
+  import AdminPage from '#lib/components/AdminPage.svelte';
+  import Icon from '#lib/components/Icon.svelte';
+  import WriteNotice from '#lib/components/WriteNotice.svelte';
+  import { OPENS_IN_NEW_TAB } from '#lib/copy/deck.js';
+  import {
+    CHANGE_LINK,
+    CONNECTED,
+    CONNECTED_LINES,
+    COVERS_INTRO,
+    COVERS_TITLE,
+    MOVE_DOWN,
+    MOVE_UP,
+    NOT_SET_UP,
+    ORDER_HEADINGS,
+    PHOTO_FALLBACK,
+    READ_TERMS,
+    SET_UP_LINK,
+    SOURCE_NAMES,
+    SOURCE_TERMS,
+    TERMS_HEADING,
+    TERMS_INTRO,
+    USE_SOURCE
+  } from '#lib/copy/covers.js';
+  import { createSources, type Kind, type Source } from './sources.svelte.js';
+
+  const NOTICE_ID = 'covers-outcome';
+  const KINDS: readonly Kind[] = ['cover', 'photo'];
+
+  const sources = createSources();
+
+  const arrived = $derived(page.url.searchParams.get('connected'));
+  const connectedLine = $derived(
+    arrived !== null && Object.hasOwn(CONNECTED_LINES, arrived) && sources.lists(arrived)
+      ? CONNECTED_LINES[arrived as keyof typeof CONNECTED_LINES]
+      : null
+  );
+
+  function buttonId(kind: Kind, source: Source, step: -1 | 1): string {
+    return `${kind}-${source}-${step < 0 ? 'up' : 'down'}`;
+  }
+
+  function setUpHref(source: Source): string {
+    return `${resolve('set-up')}?service=${encodeURIComponent(source)}`;
+  }
+
+  // The switch flips before the write answers. Once it has, the switch
+  // shows what the server holds, so a refused write, or a press made
+  // while another write was in flight, flips back.
+  async function use(kind: Kind, source: Source, box: HTMLInputElement): Promise<void> {
+    await sources.use(kind, source, box.checked);
+    box.checked = sources.rows(kind).find((row) => row.source === source)?.on ?? false;
+  }
+
+  // The row moves under the pressed button, which keeps focus unless the
+  // move reached the end of the list and disabled it; focus then goes to
+  // the row's other button, never to `body`.
+  async function move(kind: Kind, source: Source, step: -1 | 1): Promise<void> {
+    await sources.move(kind, source, step);
+    await tick();
+    const pressed = document.getElementById(buttonId(kind, source, step));
+    if (pressed instanceof HTMLButtonElement && pressed.disabled) {
+      document.getElementById(buttonId(kind, source, step < 0 ? 1 : -1))?.focus();
+    }
+  }
 </script>
 
-<svelte:head>
-  <title>{documentTitle(COVERS_TITLE)}</title>
-</svelte:head>
+{#snippet chevron(direction: 'up' | 'down')}
+  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"
+    ><path
+      d={direction === 'up' ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'}
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.25"
+      stroke-linecap="square"
+    /></svg
+  >
+{/snippet}
 
-<SiteHeader />
+<AdminPage title={COVERS_TITLE} list={sources}>
+  <p class="[text-wrap:pretty]">{COVERS_INTRO}</p>
+  {#if connectedLine}
+    <div role="status" class="alert alert-soft alert-success">
+      <p class="text-ink-success font-semibold">{connectedLine}</p>
+    </div>
+  {/if}
+  <WriteNotice notice={sources.notice} id={NOTICE_ID} />
 
-<main id="main" tabindex="-1" class="content-measure flow py-8">
-  <h1 class="display page-title text-4xl">{COVERS_TITLE}</h1>
-</main>
+  {#each KINDS as kind (kind)}
+    {@const rows = sources.rows(kind)}
+    <section class="flow mt-10 [--flow-space:.75rem]" aria-labelledby="{kind}-heading">
+      <h2 id="{kind}-heading" class="display text-2xl">{ORDER_HEADINGS[kind]}</h2>
+      <ol class="list bg-base-100">
+        {#each rows as row, i (row.source)}
+          {@const name = SOURCE_NAMES[row.source]}
+          <li class="list-row items-center gap-x-2 py-1 pr-1">
+            <span class="w-[2ch] text-end font-mono text-[13px] tabular-nums">{i + 1}</span>
+            <div class="min-w-0 leading-snug">
+              <span class="font-semibold">{name}</span>
+              {#if row.connected === false}
+                <span class="block text-sm opacity-80">{NOT_SET_UP}</span>
+              {/if}
+            </div>
+            <button
+              type="button"
+              id={buttonId(kind, row.source, -1)}
+              class="btn btn-ghost btn-square"
+              aria-label="{MOVE_UP}: {name}"
+              disabled={i === 0}
+              onclick={() => void move(kind, row.source, -1)}>{@render chevron('up')}</button
+            >
+            <button
+              type="button"
+              id={buttonId(kind, row.source, 1)}
+              class="btn btn-ghost btn-square"
+              aria-label="{MOVE_DOWN}: {name}"
+              disabled={i === rows.length - 1}
+              onclick={() => void move(kind, row.source, 1)}>{@render chevron('down')}</button
+            >
+            <label class="grid min-h-11 min-w-12 cursor-pointer place-items-center">
+              <input
+                type="checkbox"
+                class="toggle toggle-primary"
+                aria-label="{USE_SOURCE} {name}"
+                checked={row.on}
+                disabled={row.connected === false}
+                onchange={(event) => void use(kind, row.source, event.currentTarget)}
+              />
+            </label>
+          </li>
+        {/each}
+      </ol>
+      {#if kind === 'photo'}
+        <p class="text-sm [text-wrap:pretty]">{PHOTO_FALLBACK}</p>
+      {/if}
+    </section>
+  {/each}
+
+  <section class="flow mt-10 [--flow-space:.75rem]" aria-labelledby="terms-heading">
+    <h2 id="terms-heading" class="display text-2xl">{TERMS_HEADING}</h2>
+    <p class="[text-wrap:pretty]">{TERMS_INTRO}</p>
+    <ul class="divide-base-300 border-base-300 divide-y border-y">
+      {#each sources.terms as row (row.source)}
+        <li class="py-4">
+          <div class="flow [--flow-space:.25rem]">
+            <h3 class="font-semibold">{SOURCE_NAMES[row.source]}</h3>
+            <p class="max-w-prose text-sm [text-wrap:pretty]">{SOURCE_TERMS[row.source]}</p>
+            {#if row.connected !== null || row.terms !== null}
+              <div class="flex flex-wrap items-center gap-x-3">
+                {#if row.connected === false}
+                  <span class="text-sm opacity-80">{NOT_SET_UP}</span>
+                  <a class="btn" href={setUpHref(row.source)}>{SET_UP_LINK}</a>
+                {:else if row.connected}
+                  <span class="text-ink-success flex items-center gap-1 text-sm font-semibold"
+                    ><Icon name="check" size={16} />{CONNECTED}</span
+                  >
+                  <a class="btn btn-ghost px-2.5" href={setUpHref(row.source)}>{CHANGE_LINK}</a>
+                {/if}
+                {#if row.terms !== null}
+                  <a class="link inline-flex min-h-11 items-center text-sm" href={row.terms} target="_blank" rel="noopener"
+                    >{READ_TERMS}<span class="sr-only"> {OPENS_IN_NEW_TAB}</span><svg
+                      class="ms-0.5 -mt-0.5 inline"
+                      viewBox="0 0 24 24"
+                      width="14"
+                      height="14"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.25"
+                      stroke-linecap="square"
+                      aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M17 14v5H5V7h5" /></svg
+                    ></a
+                  >
+                {/if}
+              </div>
+            {/if}
+          </div>
+        </li>
+      {/each}
+    </ul>
+  </section>
+</AdminPage>
