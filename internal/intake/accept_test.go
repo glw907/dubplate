@@ -325,3 +325,33 @@ func TestVerdictWritesMembersAndOnlyLowersTheReservation(t *testing.T) {
 	}
 	assertStatesMatchEvents(t, h)
 }
+
+// TestRouteUnlistedRefusesALibraryTwin is #228 on the push-back path: an
+// album routed to Unlisted music after its match was pushed back is
+// refused when the Library already holds it, as one sent there straight
+// is.
+func TestRouteUnlistedRefusesALibraryTwin(t *testing.T) {
+	h, s := newTestSubmissions(t)
+	m := member(t, h)
+	k := key(32, 0xc4)
+
+	library, v := checkedAlbum(t, s, m, stateAccepted, k)
+	if err := s.commitVerdict(deadline(t), library.id, v); err != nil {
+		t.Fatal(err)
+	}
+	pushed := inState(t, s, m, statePushedBack, 10, 20)
+	if err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE submissions SET album_key = ? WHERE id = ?`, k, pushed.id)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.routeUnlisted(deadline(t), m, pushed.id, entered{artist: "The Artist", album: "The Album"}); err != nil {
+		t.Fatalf("routeUnlisted: %v", err)
+	}
+	if got, reason := stateOf(t, h, pushed.id), lastReason(t, h, pushed.id); got != "rejected" || reason != "already_in_library" {
+		t.Errorf("the routed twin = %q (%q), want rejected already_in_library", got, reason)
+	}
+	assertStatesMatchEvents(t, h)
+}
