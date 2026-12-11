@@ -300,7 +300,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
     await zipRow.locator('summary').click();
     await zipRow.getByRole('button', { name: READY.differentSource }).click();
     await zipRow.locator('input[type="radio"][value="cd"]').check();
-    const zipNames = page.locator('fieldset', { hasText: 'Two Sevens Clash.zip' });
+    const zipNames = page.getByRole('group', { name: /Unlisted music.*Two Sevens Clash\.zip/ });
     await zipNames.getByLabel('Artist').fill('Culture');
     await answer(page, 'bought');
     await page.locator('#source-store').fill('https://shop.example.test/heart-of-the-congos');
@@ -702,11 +702,11 @@ const SINGLES = [
  */
 export const uploadCaptures: PageCapture[] = [
   scene('upload-first-visit', async (page) => {
-    await page.locator('figure img').evaluate((img: HTMLImageElement) => img.decode());
+    await page.locator('main .film img').evaluate((img: HTMLImageElement) => img.decode());
     return 'empty state photo decoded';
   }),
   scene('upload-drag-over', async (page) => {
-    await page.locator('figure img').evaluate((img: HTMLImageElement) => img.decode());
+    await page.locator('main .film img').evaluate((img: HTMLImageElement) => img.decode());
     await drag(page, 'main', ['dragenter', 'dragover'], [dropFile(flacFile('a.flac'))]);
     await page.locator('.drag-cover').waitFor({ timeout: WAIT_MS });
     return 'a file drag over the page';
