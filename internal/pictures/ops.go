@@ -27,12 +27,6 @@ const minUploadSide = 500
 // sourceUpload names a picture a member uploaded as its source.
 const sourceUpload = "upload"
 
-// The tables whose rows hold a picture.
-const (
-	tableCovers = "covers"
-	tablePhotos = "artist_photos"
-)
-
 // pictureColumns are the columns scanPicture reads, from a picture row
 // r joined to its picture p.
 const pictureColumns = `SELECT r.id, r.user_id, r.state, r.source, r.credit, r.license, r.source_url, p.hash`
@@ -211,9 +205,10 @@ func (v *Service) fallback(ctx context.Context, p ops.Picture, carrier id.ID) (o
 	return p, nil
 }
 
-// A target is the row an upload changes.
+// A target is the row an upload changes: a cover's, or else an
+// artist photo's.
 type target struct {
-	table string
+	cover bool
 	row   pictureRow
 }
 
@@ -236,7 +231,7 @@ func (v *Service) target(ctx context.Context, actor identity.Actor, admin bool, 
 		case row == nil:
 			return target{}, ops.NewError(ops.CodeConflict, "the library has not looked for this album's cover yet")
 		}
-		return target{table: tableCovers, row: *row}, nil
+		return target{cover: true, row: *row}, nil
 	case req.Kind == "photo" && req.ArtistID != nil && req.SubmissionID == nil:
 		var r pictureRow
 		err := scanPicture(v.store.h.QueryRow(ctx, pictureColumns+` FROM artist_photos r LEFT JOIN pictures p ON p.id = r.picture_id
@@ -247,7 +242,7 @@ func (v *Service) target(ctx context.Context, actor identity.Actor, admin bool, 
 		if err != nil {
 			return target{}, fmt.Errorf("read artist %s: %w", *req.ArtistID, err)
 		}
-		return target{table: tablePhotos, row: r}, nil
+		return target{row: r}, nil
 	}
 	return target{}, ops.NewError(ops.CodeInvalidRequest, "a cover names its submission_id and a photo its artist_id")
 }
@@ -325,15 +320,21 @@ func (v *Service) setPicture(ctx context.Context, t target, n normalized) error 
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE `+t.table+` SET picture_id = ?, state = ?, source = ?, credit = NULL, license = NULL,
-			source_url = NULL, updated_at = ? WHERE id = ?`, pid, stateFound, sourceUpload, v.store.now().UnixMicro(), t.row.id)
+		args := []any{pid, stateFound, sourceUpload, v.store.now().UnixMicro(), t.row.id}
+		if t.cover {
+			_, err = tx.Exec(ctx, `UPDATE covers SET picture_id = ?, state = ?, source = ?, credit = NULL, license = NULL,
+				source_url = NULL, updated_at = ? WHERE id = ?`, args...)
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE artist_photos SET picture_id = ?, state = ?, source = ?, credit = NULL, license = NULL,
+			source_url = NULL, updated_at = ? WHERE id = ?`, args...)
 		return err
 	})
 	if errors.Is(err, store.ErrWriteBusy) || errors.Is(err, context.DeadlineExceeded) {
 		return ops.NewError(ops.CodeUnavailable, "the server is busy; try again").WithDetail(ops.DetailBusy)
 	}
 	if err != nil {
-		return fmt.Errorf("set the picture of %s %s: %w", t.table, t.row.id, err)
+		return fmt.Errorf("set the picture of row %s: %w", t.row.id, err)
 	}
 	return nil
 }
