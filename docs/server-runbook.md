@@ -854,10 +854,13 @@ The pictures sync and the restore's copy pass only the names the store writes,
 pictures, the restore's listing of `pictures/` included, runs without any
 `RCLONE_*` variable from the environment except the `RCLONE_CONFIG` ones that
 name the remote, since a variable such as `RCLONE_INCLUDE` adds to a flag
-rather than yielding to it. A variable that sets one of the local backend's
-options through `RCLONE_CONFIG_LOCAL_<option>` is dropped too, because rclone
-reads a plain path as the remote `local`. A remote named `local_nas` keeps its
-`RCLONE_CONFIG_LOCAL_NAS_*` configuration. The library sync and the
+rather than yielding to it. Two kinds of `RCLONE_CONFIG` variable are dropped
+too. One holding a dot, such as `RCLONE_CONFIG_VAULT_GLOBAL.MAX_DELETE`, would set
+an option over every run on that remote. One under `RCLONE_CONFIG_LOCAL_` would
+set the local backend's options, because rclone reads a plain path as the remote
+`local`, unless it configures a remote such as `local_nas` whose
+`RCLONE_CONFIG_LOCAL_NAS_TYPE` is set beside another of its keys. A `global.` or `override.` key in the
+rclone config file still applies, since that file is the operator's own. The library sync and the
 store's runs still take the whole environment, so a remote that needs
 `RCLONE_PASSWORD_COMMAND` or any other variable outside `RCLONE_CONFIG` works
 for the library and fails the pictures step: define the remote through

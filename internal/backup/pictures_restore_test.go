@@ -443,6 +443,10 @@ func TestRunPicturesScrubsTheEnvironment(t *testing.T) {
 	t.Setenv("RCLONE_LOCAL_LINKS", "true")
 	t.Setenv("RCLONE_CONFIG_LOCAL_COPY_LINKS", "true")
 	t.Setenv("RCLONE_CONFIG_LOCAL_NAS_TYPE", "sftp")
+	t.Setenv("RCLONE_CONFIG_LOCAL_NAS_HOST", "nas.example")
+	t.Setenv("RCLONE_CONFIG_LOCAL_TIME_TYPE", "ctime")
+	t.Setenv("RCLONE_CONFIG_LOCAL_GLOBAL.MAX_DELETE", "-1")
+	t.Setenv("RCLONE_CONFIG_VAULT_OVERRIDE.LINKS", "true")
 	t.Setenv("RCLONE_CONFIG_VAULT_TYPE", "crypt")
 	t.Setenv("RCLONE_CONFIG", "/etc/rclone.conf")
 	tr := transport{bin: bin}
@@ -451,12 +455,13 @@ func TestRunPicturesScrubsTheEnvironment(t *testing.T) {
 		t.Fatalf("runPictures(): %v", err)
 	}
 	env := readFile(t, envOut)
-	for _, gone := range []string{"RCLONE_INCLUDE=", "RCLONE_FILTER=", "RCLONE_LOCAL_LINKS=", "RCLONE_CONFIG_LOCAL_COPY_LINKS="} {
+	for _, gone := range []string{"RCLONE_INCLUDE=", "RCLONE_FILTER=", "RCLONE_LOCAL_LINKS=", "RCLONE_CONFIG_LOCAL_COPY_LINKS=",
+		"RCLONE_CONFIG_LOCAL_TIME_TYPE=", "RCLONE_CONFIG_LOCAL_GLOBAL.MAX_DELETE=", "RCLONE_CONFIG_VAULT_OVERRIDE.LINKS="} {
 		if strings.Contains(env, gone) {
 			t.Errorf("a pictures run's environment holds %s", gone)
 		}
 	}
-	for _, kept := range []string{"RCLONE_CONFIG_VAULT_TYPE=crypt", "RCLONE_CONFIG_LOCAL_NAS_TYPE=sftp", "RCLONE_CONFIG=/etc/rclone.conf", "DUBPLATE_ENV_OUT="} {
+	for _, kept := range []string{"RCLONE_CONFIG_VAULT_TYPE=crypt", "RCLONE_CONFIG_LOCAL_NAS_TYPE=sftp", "RCLONE_CONFIG_LOCAL_NAS_HOST=nas.example", "RCLONE_CONFIG=/etc/rclone.conf", "DUBPLATE_ENV_OUT="} {
 		if !strings.Contains(env, kept) {
 			t.Errorf("a pictures run's environment lacks %s", kept)
 		}
