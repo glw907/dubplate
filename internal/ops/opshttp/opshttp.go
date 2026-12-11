@@ -27,10 +27,11 @@ var bodyCaps = map[ops.Op]int64{
 }
 
 // bodySlots holds the operations whose bodies the mount reads only a
-// few at a time. An upload_picture body is held two or three times over
-// while its image waits for the server's one decode slot, so two at a
-// time keep those copies near 100 MB however many members send at once.
-// A request past the bound answers busy before its body is read.
+// few at a time, one at a time for each member. An upload_picture body
+// is held two or three times over while its image waits for the
+// server's one decode slot, so two at a time keep those copies near
+// 100 MB however many members send at once. A request past the bound
+// answers busy before its body is read.
 var bodySlots = map[ops.Op]int{
 	ops.OpUploadPicture: 2,
 }

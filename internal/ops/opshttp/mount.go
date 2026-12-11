@@ -36,9 +36,8 @@ type mount struct {
 	verify Verifier
 	log    *slog.Logger
 	routes map[ops.Op]route
-	// slots holds, for each operation bodySlots names, one token for
-	// each body the mount may be reading or handling at once.
-	slots map[ops.Op]chan struct{}
+	// gates bounds each operation bodySlots names.
+	gates map[ops.Op]*bodyGate
 }
 
 // NewMount returns the handler for the cookie mount's subtree api,
@@ -68,9 +67,9 @@ func NewMount(admin ops.Admin, subs ops.Submissions, pics ops.Pictures, prefix s
 	case pics == nil:
 		return nil, errors.New("picture operations are nil")
 	}
-	m := &mount{base: prefix.String() + "/api/v1/", verify: verify, log: log, routes: map[ops.Op]route{}, slots: map[ops.Op]chan struct{}{}}
+	m := &mount{base: prefix.String() + "/api/v1/", verify: verify, log: log, routes: map[ops.Op]route{}, gates: map[ops.Op]*bodyGate{}}
 	for op, n := range bodySlots {
-		m.slots[op] = make(chan struct{}, n)
+		m.gates[op] = newBodyGate(n)
 	}
 	handle(m, ops.OpListMembers, admin.ListMembers)
 	handle(m, ops.OpAddMember, admin.AddMember)
@@ -105,8 +104,8 @@ func handle[Req, Resp any](m *mount, op ops.Op, call func(context.Context, ident
 
 // handleGranted registers op's route on m. The route admits the caller
 // before it reads the body, so a caller without op's privilege learns
-// nothing from the body's shape, takes one of op's slots when bodySlots
-// bounds it, then decodes a Req, calls the
+// nothing from the body's shape, takes a place at op's gate when
+// bodySlots bounds it, then decodes a Req, calls the
 // operation as the verified actor with the privilege the verifier
 // granted, and answers the result. It panics on an op [ops.PrivilegeOf]
 // does not know, which no request can cause.
@@ -115,20 +114,19 @@ func handleGranted[Req, Resp any](m *mount, op ops.Op, call func(context.Context
 	if !ok {
 		panic("opshttp: operation " + string(op) + " has no privilege")
 	}
-	slots := m.slots[op]
+	gate := m.gates[op]
 	m.routes[op] = func(w http.ResponseWriter, r *http.Request, actor identity.Actor, granted ops.Privilege) {
 		if err := admit(op, required, actor, granted); err != nil {
 			m.respond(w, op, nil, err)
 			return
 		}
-		if slots != nil {
-			select {
-			case slots <- struct{}{}:
-				defer func() { <-slots }()
-			default:
+		if gate != nil {
+			release, ok := gate.take(actor.UserID())
+			if !ok {
 				m.respond(w, op, nil, ops.NewError(ops.CodeUnavailable, "too many uploads at once; try again").WithDetail(ops.DetailBusy))
 				return
 			}
+			defer release()
 		}
 		var req Req
 		if !decode(w, r, &req, bodyCap(op)) {
