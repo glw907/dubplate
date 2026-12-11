@@ -42,8 +42,9 @@ function nameError(value: string, field: NameField): string | undefined {
 // parses with a host and no control byte, and runs at most 2048 bytes.
 const MAX_LINK_BYTES = 2048;
 const CONTROL_BYTE = /[\u0000-\u001f\u007f]/;
-// A `%` not followed by two hex digits, which Go's `url.Parse` refuses.
-const BAD_ESCAPE = /%(?![0-9a-fA-F]{2})/;
+// A `%` not followed by two hex digits, or any `%` in the host, both of
+// which Go's `url.Parse` refuses.
+const BAD_ESCAPE = /%(?![0-9a-fA-F]{2})|^https:\/\/[^/?#]*%/;
 
 /**
  * The deck's line for `answer`'s store link, or empty when the server
