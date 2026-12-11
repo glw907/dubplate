@@ -46,8 +46,7 @@ type document struct {
 }
 
 // documents returns every document the build emits and the server
-// serves, the login document first, since [New] reads the bundle's
-// stylesheet links from it. A document is no-cache by default: the
+// serves. A document is no-cache by default: the
 // stamp and the tier links are fixed at startup, so a cache may keep it
 // and revalidate. The consumption document is no-store because its URL
 // carried a sign-in token. Every other document is no-store because it

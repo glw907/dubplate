@@ -758,6 +758,9 @@ func TestRequireMember(t *testing.T) {
 				if got := w.Header().Get("Location"); got != memberSignIn {
 					t.Errorf("Location = %q, want %q", got, memberSignIn)
 				}
+				if got := w.Header().Get("Cache-Control"); got != "no-store" {
+					t.Errorf("Cache-Control = %q, want no-store", got)
+				}
 				if len(cookies) > 0 {
 					t.Errorf("a refused request set a cookie: %q", cookies)
 				}

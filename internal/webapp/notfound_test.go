@@ -99,11 +99,20 @@ func TestNotFoundHandler(t *testing.T) {
 	}
 }
 
-// TestNotFoundDocument_NoBundleCSS proves a build with no stylesheet to
-// link refuses, rather than serving an unstyled 404.
-func TestNotFoundDocument_NoBundleCSS(t *testing.T) {
-	_, err := notFoundDocument(notFoundConfig{prefix: "/p", variant: variantConfig{match: "dubplate", palettes: []string{"label"}}})
-	if err == nil {
-		t.Fatal("notFoundDocument with no bundle stylesheet succeeded")
+// TestNotFoundDocument_RefusesUnusableCSS proves a build with no
+// stylesheet to link, or one whose link is not relative to the build
+// root, refuses rather than serving an unstyled 404.
+func TestNotFoundDocument_RefusesUnusableCSS(t *testing.T) {
+	for name, hrefs := range map[string][]string{
+		"none":          nil,
+		"absolute":      {"/_app/0.css"},
+		"a level above": {"../_app/0.css"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := notFoundDocument(notFoundConfig{prefix: "/p", bundleCSS: hrefs, variant: variantConfig{match: "dubplate", palettes: []string{"label"}}})
+			if err == nil {
+				t.Fatal("notFoundDocument succeeded")
+			}
+		})
 	}
 }

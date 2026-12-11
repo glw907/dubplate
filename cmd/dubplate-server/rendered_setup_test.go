@@ -9,3 +9,8 @@ var renderedSetupRows = []renderedRow{
 	{id: "setup/boots", consumptions: 1},
 	{id: "setup/non-admin", consumptions: 1},
 }
+
+// renderedSetupCaptures are the page's own capture-matrix states, which
+// web/scripts/rendered/setup.ts arranges. Each renders at every capture
+// width in both schemes.
+var renderedSetupCaptures []renderedCaptureState

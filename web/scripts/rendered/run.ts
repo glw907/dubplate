@@ -76,11 +76,11 @@ import {
 import { pageTitle } from '../../src/lib/copy/title.ts';
 import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
 import { ICONS, type IconName } from '../../src/lib/icons.ts';
-import { coversRows } from './covers.ts';
-import { picturesRows } from './pictures.ts';
-import { guardedRow, showsHeading, type Arrival, type Kit } from './rows.ts';
-import { setupRows } from './setup.ts';
-import { uploadRows } from './upload.ts';
+import { coversCaptures, coversRows } from './covers.ts';
+import { picturesCaptures, picturesRows } from './pictures.ts';
+import { guardedRow, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
+import { setupCaptures, setupRows } from './setup.ts';
+import { uploadCaptures, uploadRows } from './upload.ts';
 
 const INSTALL_HINT = 'npx --prefix web playwright install chromium';
 
@@ -6895,8 +6895,22 @@ async function composeContactSheet(browser: Browser, cells: { width: number; sch
 }
 
 /**
+ * Each page module's own capture states, in the order
+ * `renderedCaptureStates` (`rendered_test.go`) lists them, as matrix
+ * states.
+ */
+function pageCaptureStates(kit: Kit): CaptureState[] {
+  const pages: PageCapture[] = [...uploadCaptures, ...coversCaptures, ...picturesCaptures, ...setupCaptures];
+  return pages.map((capture) => ({
+    id: capture.id,
+    skipUIFloors: capture.skipUIFloors,
+    arrange: (context) => capture.arrange(context, kit)
+  }));
+}
+
+/**
  * The capture matrix: every one of {@link CAPTURE_STATES}' twenty-one
- * page states, at every {@link CAPTURE_WIDTHS} width in both
+ * shared page states and each page module's own, at every {@link CAPTURE_WIDTHS} width in both
  * {@link CAPTURE_SCHEMES}, 210 captures from 42 browser contexts. Each
  * state and scheme resets the fixture roster to its baseline, opens one
  * schemed context, and stands up and asserts the state once; each width
@@ -6907,10 +6921,10 @@ async function composeContactSheet(browser: Browser, cells: { width: number; sch
  * 1440) each write their own PNG; the other three compose into one
  * contact sheet per state.
  */
-async function captureRows(browser: Browser, endpoints: Endpoints): Promise<void> {
+async function captureRows(browser: Browser, endpoints: Endpoints, kit: Kit): Promise<void> {
   await mkdir(CAPTURE_DIR, { recursive: true });
   let contexts = 0;
-  for (const state of CAPTURE_STATES) {
+  for (const state of [...CAPTURE_STATES, ...pageCaptureStates(kit)]) {
     const slug = state.id.replace(/\//g, '-');
     const dir = path.join(CAPTURE_DIR, slug);
     await mkdir(dir, { recursive: true });
@@ -6920,12 +6934,14 @@ async function captureRows(browser: Browser, endpoints: Endpoints): Promise<void
       const rosterBaseline = await resetCaptureRoster(endpoints);
       const context = await browser.newContext({ viewport: { width: CAPTURE_WIDTHS[0], height: CAPTURE_HEIGHT }, colorScheme: scheme });
       contexts += 1;
+      const reported = new Set<number>();
       try {
         const arranged = await state.arrange(context, endpoints, rosterBaseline);
         for (const width of CAPTURE_WIDTHS) {
           const id = `capture/${state.id}/${width}/${scheme}`;
           if (!arranged.ok) {
             await report({ id, fixture: false, property: false, detail: arranged.detail }, reportOptions);
+            reported.add(width);
             continue;
           }
           await arranged.page.setViewportSize({ width, height: CAPTURE_HEIGHT });
@@ -6942,6 +6958,7 @@ async function captureRows(browser: Browser, endpoints: Endpoints): Promise<void
               { id, fixture: true, property: unsettled === null, detail: `${arranged.detail}; ${settled}; UI floors skipped (no application UI)` },
               reportOptions
             );
+            reported.add(width);
           } else {
             const secondary = await secondaryControlViolations(arranged.page);
             const overflow = width === 320 || width === 390 ? await overflowReport(arranged.page) : null;
@@ -6963,7 +6980,16 @@ async function captureRows(browser: Browser, endpoints: Endpoints): Promise<void
               },
               reportOptions
             );
+            reported.add(width);
           }
+        }
+      } catch (err) {
+        // A throw (a locator timeout, a closed page) fails this state's
+        // remaining cells in this scheme rather than ending the run.
+        for (const width of CAPTURE_WIDTHS) {
+          if (reported.has(width)) continue;
+          const id = `capture/${state.id}/${width}/${scheme}`;
+          await report({ id, fixture: false, property: false, detail: `the capture threw: ${message(err)}` }, reportOptions);
         }
       } finally {
         await context.close();
@@ -6972,8 +6998,10 @@ async function captureRows(browser: Browser, endpoints: Endpoints): Promise<void
     // The sheet keeps its width-major order, each width's light cell
     // before its dark one, though the cells arrive scheme by scheme.
     sheetCells.sort((a, b) => a.width - b.width || CAPTURE_SCHEMES.indexOf(a.scheme) - CAPTURE_SCHEMES.indexOf(b.scheme));
-    const sheet = await composeContactSheet(browser, sheetCells);
-    await writeFile(path.join(dir, 'contact-sheet.png'), sheet);
+    if (sheetCells.length > 0) {
+      const sheet = await composeContactSheet(browser, sheetCells);
+      await writeFile(path.join(dir, 'contact-sheet.png'), sheet);
+    }
   }
   // stderr, since every stdout line must parse as a row (`parseRows`,
   // `rendered_test.go`).
@@ -7081,7 +7109,7 @@ async function main(): Promise<void> {
     await picturesRows(kit);
     await setupRows(kit);
     await settleGuardSelfTestRow(browser, endpoints);
-    await captureRows(browser, endpoints);
+    await captureRows(browser, endpoints, kit);
     refuseUnclean();
     await refuseLateLeaks(endpoints);
   } finally {

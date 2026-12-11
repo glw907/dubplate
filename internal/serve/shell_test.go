@@ -905,6 +905,9 @@ func TestShell_RedirectRoot(t *testing.T) {
 			if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/p/upload" {
 				t.Errorf("%s %s = %d to %q, want 303 to /p/upload", method, target, rec.Code, rec.Header().Get("Location"))
 			}
+			if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("%s %s: Cache-Control = %q, want no-store", method, target, got)
+			}
 		}
 	}
 	rec := httptest.NewRecorder()

@@ -4,7 +4,10 @@ The "Covers and photos" admin page's shell: the head title, the
 signed-in header, and `main` (the root layout's skip-link target) with
 the page's one `h1`. The server serves the document only behind the
 admin gate, which answers anyone else with the styled not-found
-document, so the shell never meets a non-admin.
+document. That gate covers a document load only: the client router can
+render this page with no request to the server (a link inside the app,
+or Back after signing out), so the page that fills this shell must treat
+its API's refusals as `AdminPage` does for members.
 -->
 <script lang="ts">
   import SiteHeader from '#lib/components/SiteHeader.svelte';

@@ -19,7 +19,8 @@
 
 /**
  * The consumption page's link onward once the member is signed in, to
- * the upload page, every member's landing.
+ * the upload page, every member's landing. The mockup's deck has no line
+ * for it; the string comes from BACKLOG #57's Continue link.
  */
 export const CONTINUE_LINK = 'Continue';
 

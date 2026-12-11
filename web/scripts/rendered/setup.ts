@@ -4,9 +4,9 @@
  * gate answers anyone else with. Nothing is intercepted.
  */
 import { TITLES } from '../../src/lib/copy/deck.ts';
-import { SETUP_SERVICES, setUpTitle } from '../../src/lib/copy/setup.ts';
+import { SETUP_TITLES } from '../../src/lib/copy/setup.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
-import { guardedRow, showsHeading, styledNotFound, type Kit } from './rows.ts';
+import { SESSION_COOKIE, guardedRow, showsHeading, styledNotFound, type Kit, type PageCapture } from './rows.ts';
 
 /** Every row this module reports, as `rendered_setup_test.go` lists them. */
 export async function setupRows(kit: Kit): Promise<void> {
@@ -15,7 +15,7 @@ export async function setupRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'setup/boots', async (context) => {
     await kit.signIn(context, 'admin');
     const arrival = await kit.visit(context, 'set-up?service=discogs');
-    const heading = setUpTitle(SETUP_SERVICES.discogs);
+    const heading = SETUP_TITLES.discogs;
     const shown = await showsHeading(arrival.page, heading);
     const title = await arrival.page.title();
     const want = pageTitle(heading, kit.siteName);
@@ -30,6 +30,10 @@ export async function setupRows(kit: Kit): Promise<void> {
     await kit.signIn(context, 'member');
     const arrival = await kit.visit(context, 'set-up?service=discogs', true);
     const notFound = await styledNotFound(kit, arrival, TITLES.notFound);
-    return { fixture: arrival.status !== null, property: notFound.ok, detail: notFound.detail };
+    const signedIn = (await context.cookies()).some((c) => c.name === SESSION_COOKIE);
+    return { fixture: signedIn, property: notFound.ok, detail: `member session ${signedIn}; ${notFound.detail}` };
   });
 }
+
+/** The page's own capture-matrix states, as `rendered_setup_test.go` lists them. */
+export const setupCaptures: PageCapture[] = [];

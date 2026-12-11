@@ -5,7 +5,7 @@
  */
 import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
-import { guardedRow, showsHeading, type Kit } from './rows.ts';
+import { guardedRow, showsHeading, type Kit, type PageCapture } from './rows.ts';
 
 /** Every row this module reports, as `rendered_upload_test.go` lists them. */
 export async function uploadRows(kit: Kit): Promise<void> {
@@ -41,3 +41,6 @@ export async function uploadRows(kit: Kit): Promise<void> {
     };
   });
 }
+
+/** The page's own capture-matrix states, as `rendered_upload_test.go` lists them. */
+export const uploadCaptures: PageCapture[] = [];

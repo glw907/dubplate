@@ -9,3 +9,8 @@ var renderedCoversRows = []renderedRow{
 	{id: "covers/boots", consumptions: 1},
 	{id: "covers/non-admin", consumptions: 1},
 }
+
+// renderedCoversCaptures are the page's own capture-matrix states, which
+// web/scripts/rendered/covers.ts arranges. Each renders at every capture
+// width in both schemes.
+var renderedCoversCaptures []renderedCaptureState

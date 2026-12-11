@@ -6,7 +6,7 @@
 import { COVERS_TITLE } from '../../src/lib/copy/covers.ts';
 import { TITLES } from '../../src/lib/copy/deck.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
-import { guardedRow, showsHeading, styledNotFound, type Kit } from './rows.ts';
+import { SESSION_COOKIE, guardedRow, showsHeading, styledNotFound, type Kit, type PageCapture } from './rows.ts';
 
 /** Every row this module reports, as `rendered_covers_test.go` lists them. */
 export async function coversRows(kit: Kit): Promise<void> {
@@ -31,9 +31,12 @@ export async function coversRows(kit: Kit): Promise<void> {
     const notFound = await styledNotFound(kit, arrival, TITLES.notFound);
     const leaked = await arrival.page.getByText(COVERS_TITLE).count();
     return {
-      fixture: arrival.status !== null,
+      fixture: (await context.cookies()).some((c) => c.name === SESSION_COOKIE),
       property: notFound.ok && leaked === 0,
       detail: `${notFound.detail}; page title rendered ${leaked} times`
     };
   });
 }
+
+/** The page's own capture-matrix states, as `rendered_covers_test.go` lists them. */
+export const coversCaptures: PageCapture[] = [];

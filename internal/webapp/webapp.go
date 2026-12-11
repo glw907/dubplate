@@ -188,7 +188,7 @@ func New(build fs.FS, cfg Config) (Routes, error) {
 	notFoundVariants, err := notFoundDocument(notFoundConfig{
 		prefix:    cfg.Prefix,
 		siteName:  cfg.SiteName,
-		bundleCSS: stylesheetHrefs(docs[0].raw),
+		bundleCSS: stylesheetHrefs(rootDocument(docs).raw),
 		variant: variantConfig{
 			match:       cfg.match,
 			palettes:    palettes,
@@ -230,6 +230,17 @@ func New(build fs.FS, cfg Config) (Routes, error) {
 		routes.OperatorCSS = stylesheetHandler(cfg.Prefix+"/"+OperatorCSSRouteName, cfg.operatorCSS)
 	}
 	return routes, nil
+}
+
+// rootDocument returns the login document, which sits at the build
+// root, so its stylesheet links are relative to the root.
+func rootDocument(docs []document) document {
+	for _, d := range docs {
+		if d.name == "login.html" {
+			return d
+		}
+	}
+	panic("webapp: documents() lists no login.html")
 }
 
 // isPlaceholderOnly reports whether build's root directory holds

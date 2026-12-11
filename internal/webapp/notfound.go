@@ -30,7 +30,8 @@ type notFoundConfig struct {
 	siteName string
 
 	// bundleCSS are the build's own stylesheet links, as a prerendered
-	// document at the build root writes them, relative to the prefix.
+	// document at the build root writes them: each opens "./", or the
+	// document is refused.
 	bundleCSS []string
 
 	// variant is every other value a document variant carries. Its
@@ -63,7 +64,11 @@ func notFoundDocument(cfg notFoundConfig) (map[string][]byte, error) {
 	raw.WriteString(`<meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer">`)
 	fmt.Fprintf(&raw, `<title>%s</title>`, html.EscapeString(title))
 	for _, href := range cfg.bundleCSS {
-		fmt.Fprintf(&raw, `<link href="%s" rel="stylesheet">`, html.EscapeString(cfg.prefix+"/"+strings.TrimPrefix(href, "./")))
+		rel, ok := strings.CutPrefix(href, "./")
+		if !ok {
+			return nil, fmt.Errorf("the not-found document's bundle stylesheet %q is not relative to the build root", href)
+		}
+		fmt.Fprintf(&raw, `<link href="%s" rel="stylesheet">`, html.EscapeString(cfg.prefix+"/"+rel))
 	}
 	raw.WriteString(`</head><body><main id="main" class="content-measure flow py-8">`)
 	fmt.Fprintf(&raw, `<h1 class="display page-title text-4xl">%s</h1>`, html.EscapeString(notFoundTitle))

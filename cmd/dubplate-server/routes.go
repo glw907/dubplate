@@ -87,9 +87,9 @@ func registerPictureRoutes(routes registrar, s *pictures.Store, prefix string, c
 }
 
 // membersOnly admits a request whose session verifies as any member. A
-// visitor with no valid session meets the shell's 404 whatever the
-// method or path, as an unknown picture does, so the route tells a
-// stranger nothing; a server failure answers 500.
+// visitor with no valid session meets http.NotFound's plain text
+// whatever the method or path, as an unknown picture does; a server
+// failure answers 500.
 func membersOnly(cfg auth.VerifyConfig, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, err := auth.VerifyRequest(cfg, w, r)

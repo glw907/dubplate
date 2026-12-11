@@ -33,7 +33,6 @@ import {
   TITLES,
   unknownAddressLine
 } from '../../src/lib/copy/deck.ts';
-import { SETUP_SERVICES, setUpTitle } from '../../src/lib/copy/setup.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
 
 const SRC_ROOT = 'src';
@@ -130,7 +129,6 @@ function checkRequiredTitles(): void {
 const FUNCTION_SAMPLES: Record<string, () => string> = {
   unknownAddressLine: () => unknownAddressLine({ displayName: 'Root Admin', address: 'admin@example.test' }),
   memberCountLine: () => deck.memberCountLine(2),
-  setUpTitle: () => setUpTitle(SETUP_SERVICES.discogs),
   addedMemberLine: () => deck.addedMemberLine('New Member'),
   environmentValueLine: () => deck.environmentValueLine('4m0s'),
   nextStartLine: () => deck.nextStartLine('30'),

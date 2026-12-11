@@ -225,6 +225,7 @@ func (s *Shell) dispatch() http.Handler {
 		}
 		isRoot := r.URL.Path == root || r.URL.Path == root+"/"
 		if s.root != "" && isRoot && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			w.Header().Set("Cache-Control", "no-store")
 			http.Redirect(w, r, root+"/"+s.root, http.StatusSeeOther)
 			return
 		}

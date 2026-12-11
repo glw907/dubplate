@@ -3,9 +3,11 @@
 The upload page's shell, the signed-in member's landing page: the head
 title, the signed-in header, and `main` (the root layout's skip-link
 target) with the page's one `h1`. The server serves the document only
-behind the member gate, which answers a visitor with no session by
-sending them to the sign-in page, so the shell reads nothing to decide
-who is signed in.
+behind the member gate, which sends a visitor with no session to the
+sign-in page. That gate covers a document load only: the client router
+can render this page with no request to the server (the wordmark, the
+Continue link, or Back after signing out), so the page that fills this
+shell must treat its API's `unauthenticated` refusal as signed out.
 -->
 <script lang="ts">
   import SiteHeader from '#lib/components/SiteHeader.svelte';

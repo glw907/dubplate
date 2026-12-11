@@ -45,6 +45,26 @@ export interface Kit {
   visit(context: BrowserContext, path: string, notFound?: boolean): Promise<Arrival>;
 }
 
+/**
+ * One of a page's own capture-matrix states. The matrix renders it at
+ * every capture width in both schemes, from one context per scheme, and
+ * its id matches the page's `rendered<Page>Captures` list in Go.
+ */
+export interface PageCapture {
+  id: string;
+  /** True for a state with no application UI, so the matrix's UI floors do not apply. */
+  skipUIFloors?: boolean;
+  /**
+   * Stands the state up in `context`, a fresh context in one scheme, and
+   * returns the page to capture, whether the state was reached, and a
+   * detail naming what was checked.
+   */
+  arrange(context: BrowserContext, kit: Kit): Promise<{ page: Page; ok: boolean; detail: string }>;
+}
+
+/** The session cookie a signed-in context carries (`internal/auth/session.go`). */
+export const SESSION_COOKIE = '__Host-dubplate_session';
+
 /** How long a booted page has to show its `h1`. */
 export const HEADING_TIMEOUT_MS = 10_000;
 

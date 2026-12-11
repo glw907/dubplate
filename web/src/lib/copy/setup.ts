@@ -1,20 +1,17 @@
 /**
  * The setup pages' strings: one page for each picture source that needs
  * an account, "Set up <service>" (the mockup's `COMPOSITION.md`, "Setup
- * pages"). It follows `deck.ts`'s rules, and `deck-coverage.ts` checks
- * every export.
+ * pages"), word for word from the uploader mockup's deck
+ * (`docs/research/2026-12-09-uploader-mockup/copy.js`). It follows
+ * `deck.ts`'s rules, and `deck-coverage.ts` checks every export.
  */
 
 /**
- * The name each source with a setup page shows, keyed by the `service`
- * value the page's address carries.
+ * Each setup page's title and `h1` (deck `su_discogs_title` and
+ * `su_spotify_title`), keyed by the `service` value the page's address
+ * carries.
  */
-export const SETUP_SERVICES = {
-  discogs: 'Discogs',
-  spotify: 'Spotify'
+export const SETUP_TITLES = {
+  discogs: 'Set up Discogs',
+  spotify: 'Set up Spotify'
 } as const;
-
-/** The title and `h1` of the setup page for `service`, a value of {@link SETUP_SERVICES}. */
-export function setUpTitle(service: string): string {
-  return `Set up ${service}`;
-}

@@ -286,16 +286,31 @@ var renderedCaptureWidths = []int{320, 390, 768, 1440, 2560}
 // the capture matrix renders every state under.
 var renderedCaptureSchemes = []string{"light", "dark"}
 
-// renderedCaptureStates is the capture matrix's twenty-one page states, as
-// Go literals. linkRequests and consumptions are per scheme, not per
-// state: the harness opens one browser context, and so one session, for
-// each state and scheme, and takes all five widths inside it, so a state
-// that signs in mints and consumes one link per scheme.
-var renderedCaptureStates = []struct {
+// A renderedCaptureState is one page state the capture matrix renders.
+// linkRequests and consumptions are per scheme, not per state: the
+// harness opens one browser context, and so one session, for each state
+// and scheme, and takes all five widths inside it, so a state that signs
+// in mints and consumes one link per scheme.
+type renderedCaptureState struct {
 	id           string
 	linkRequests int
 	consumptions int
-}{
+}
+
+// renderedCaptureStates is every state the capture matrix renders: the
+// shared states below, then each page's own from its own row file, in
+// the order web/scripts/rendered/run.ts renders them.
+var renderedCaptureStates = slices.Concat(
+	renderedBaseCaptureStates,
+	renderedUploadCaptures,
+	renderedCoversCaptures,
+	renderedPicturesCaptures,
+	renderedSetupCaptures,
+)
+
+// renderedBaseCaptureStates are the capture matrix's twenty-one shared
+// page states, as Go literals.
+var renderedBaseCaptureStates = []renderedCaptureState{
 	{id: "login/empty"},
 	{id: "login/sent"},
 	{id: "login/unknown-with-admin", linkRequests: 1},

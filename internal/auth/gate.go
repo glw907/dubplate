@@ -71,6 +71,9 @@ func RequireMember(cfg VerifyConfig, signIn string, next http.Handler) http.Hand
 		_, err := VerifyRequest(cfg, w, r)
 		switch {
 		case errors.Is(err, ops.CodeUnauthenticated):
+			// The same URL answers a member 200, so no cache may keep
+			// the redirect for anyone.
+			w.Header().Set("Cache-Control", "no-store")
 			http.Redirect(w, r, signIn, http.StatusSeeOther)
 			return
 		case err != nil:
