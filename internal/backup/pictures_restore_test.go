@@ -442,6 +442,7 @@ func TestRunPicturesScrubsTheEnvironment(t *testing.T) {
 	t.Setenv("RCLONE_FILTER", "+ **")
 	t.Setenv("RCLONE_LOCAL_LINKS", "true")
 	t.Setenv("RCLONE_CONFIG_LOCAL_COPY_LINKS", "true")
+	t.Setenv("RCLONE_CONFIG_LOCAL_NAS_TYPE", "sftp")
 	t.Setenv("RCLONE_CONFIG_VAULT_TYPE", "crypt")
 	t.Setenv("RCLONE_CONFIG", "/etc/rclone.conf")
 	tr := transport{bin: bin}
@@ -455,7 +456,7 @@ func TestRunPicturesScrubsTheEnvironment(t *testing.T) {
 			t.Errorf("a pictures run's environment holds %s", gone)
 		}
 	}
-	for _, kept := range []string{"RCLONE_CONFIG_VAULT_TYPE=crypt", "RCLONE_CONFIG=/etc/rclone.conf", "DUBPLATE_ENV_OUT="} {
+	for _, kept := range []string{"RCLONE_CONFIG_VAULT_TYPE=crypt", "RCLONE_CONFIG_LOCAL_NAS_TYPE=sftp", "RCLONE_CONFIG=/etc/rclone.conf", "DUBPLATE_ENV_OUT="} {
 		if !strings.Contains(env, kept) {
 			t.Errorf("a pictures run's environment lacks %s", kept)
 		}

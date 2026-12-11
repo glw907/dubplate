@@ -854,8 +854,10 @@ The pictures sync and the restore's copy pass only the names the store writes,
 pictures, the restore's listing of `pictures/` included, runs without any
 `RCLONE_*` variable from the environment except the `RCLONE_CONFIG` ones that
 name the remote, since a variable such as `RCLONE_INCLUDE` adds to a flag
-rather than yielding to it. `RCLONE_CONFIG_LOCAL_*` is dropped too, because
-rclone reads a plain path as the remote `local`. The library sync and the
+rather than yielding to it. A variable that sets one of the local backend's
+options through `RCLONE_CONFIG_LOCAL_<option>` is dropped too, because rclone
+reads a plain path as the remote `local`. A remote named `local_nas` keeps its
+`RCLONE_CONFIG_LOCAL_NAS_*` configuration. The library sync and the
 store's runs still take the whole environment, so a remote that needs
 `RCLONE_PASSWORD_COMMAND` or any other variable outside `RCLONE_CONFIG` works
 for the library and fails the pictures step: define the remote through
@@ -877,10 +879,11 @@ carried the pictures holds no `pictures/`: the restore says so and goes on,
 and the fill finds each album's cover again from its uploaded files. The copy
 never replaces a picture already in the leaf.
 
-The restore treats the remote's bytes as outside input. Before the copy and
-again after it, it removes each file in the leaf the store could not have
-written: a symlink, a name outside `<2 hex>/<64 hex>.jpg`, or a file whose
-SHA-256 is not its name. It prints a line for each one it removes, and sets
+The restore treats the remote's bytes as outside input. A symlink in the leaf
+stops the restore before the copy. Before the copy and again after it, the
+restore removes each file in the leaf the store could not have written: a name
+outside `<2 hex>/<64 hex>.jpg`, a file whose SHA-256 is not its name, or a
+symlink the copy left. It prints a line for each one it removes, and sets
 what stays to the store's modes, 0700 for a directory and 0600 for a file. A
 damaged local picture is removed before the copy, so the copy brings the
 remote's good one back. A picture the remote holds only damaged is removed

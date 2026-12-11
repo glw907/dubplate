@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -55,15 +56,33 @@ func (t transport) runPictures(ctx context.Context, args ...string) error {
 	return t.scrubbed().run(ctx, nil, append(args, pictureArgs...)...)
 }
 
+// localOptions are the local backend's options, as rclone v1.75.2's
+// "rclone help backend local" lists them. rclone reads a plain path as
+// the remote "local", so RCLONE_CONFIG_LOCAL_<option> would set them.
+var localOptions = []string{
+	"CASE_INSENSITIVE", "CASE_SENSITIVE", "COPY_LINKS", "DESCRIPTION", "ENCODING",
+	"FATAL_IF_NO_SPACE", "HASHES", "LINKS", "METADATA_RESTORE_SPECIAL_BITS",
+	"NO_CHECK_UPDATED", "NO_CLONE", "NO_PREALLOCATE", "NO_SET_MODTIME", "NO_SPARSE",
+	"NOUNC", "ONE_FILE_SYSTEM", "SKIP_LINKS", "SKIP_SPECIALS", "TIME_TYPE",
+	"UNICODE_NORMALIZATION", "ZERO_SIZE_LINKS",
+}
+
 // scrubbedEnv returns environ without its RCLONE_* entries, keeping the
-// RCLONE_CONFIG ones, which name the remote, but not the
-// RCLONE_CONFIG_LOCAL_ ones: rclone reads a plain path as the remote
-// "local", so those would set the local backend's options, link
-// following among them.
+// RCLONE_CONFIG ones, which name the remote, but not one that sets a
+// [localOptions] option of the remote "local". A remote whose own name
+// starts with local_, such as local_nas, keeps its configuration.
 func scrubbedEnv(environ []string) []string {
 	var out []string
 	for _, kv := range environ {
-		if strings.HasPrefix(kv, "RCLONE_") && (!strings.HasPrefix(kv, "RCLONE_CONFIG") || strings.HasPrefix(kv, "RCLONE_CONFIG_LOCAL_")) {
+		key, _, _ := strings.Cut(kv, "=")
+		if !strings.HasPrefix(key, "RCLONE_") {
+			out = append(out, kv)
+			continue
+		}
+		if !strings.HasPrefix(key, "RCLONE_CONFIG") {
+			continue
+		}
+		if opt, ok := strings.CutPrefix(key, "RCLONE_CONFIG_LOCAL_"); ok && slices.Contains(localOptions, opt) {
 			continue
 		}
 		out = append(out, kv)

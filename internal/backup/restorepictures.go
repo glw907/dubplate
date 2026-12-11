@@ -91,13 +91,13 @@ func (r restorer) dropUnverified() error {
 		return os.Chmod(p, 0o600)
 	})
 	if err != nil {
-		return fmt.Errorf("restore the pictures: check the copied files: %w", err)
+		return fmt.Errorf("restore the pictures: check the pictures leaf: %w", err)
 	}
 	for _, p := range bad {
 		if err := os.Remove(p); err != nil {
 			return fmt.Errorf("restore the pictures: remove an unverified file: %w", err)
 		}
-		if err := r.say("removed %s: the store could not have written it, since it is not a file under a picture's name or its bytes do not hash to that name", quotePath(p)); err != nil {
+		if err := r.say("removed %s from the pictures leaf: the store could not have written it, since it is not a file under a picture's name or its bytes do not hash to that name", quotePath(p)); err != nil {
 			return err
 		}
 	}
