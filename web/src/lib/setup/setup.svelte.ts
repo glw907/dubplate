@@ -29,7 +29,12 @@ export interface Setup {
   readonly busy: boolean;
   readonly outcome: Outcome;
   load(): Promise<void>;
-  /** Reads the sign-in check again without touching the page's status, for an admin back from signing in. */
+  /**
+   * Reads the sign-in check again, for an admin back from signing in in
+   * another tab. A fresh sign-in clears the sign-in alert a refused save
+   * left; a session that ended or lost its admin meanwhile takes the
+   * page's status as a first read would.
+   */
   recheck(): Promise<void>;
   /** Saves `values` once the service accepts them, and answers whether it did. */
   save(values: Record<string, string>): Promise<boolean>;
@@ -80,12 +85,17 @@ export function createSetup(service: Service): Setup {
   async function recheck(): Promise<void> {
     if (status !== 'ok' || fresh) return;
     const result = await listSourceTokens();
-    if (result.kind === 'ok') fresh = result.value.fresh;
+    if (result.kind !== 'ok') {
+      if (isSignedOut(result) || (result.kind === 'refused' && result.code === 'forbidden')) fail(result);
+      return;
+    }
+    fresh = result.value.fresh;
+    if (fresh && outcome?.kind === 'reauthenticate') outcome = null;
   }
 
   // A write's refusal stays on the page; a signed-out answer hands the
-  // page to the shell's sign-in state, which drops what was typed, as
-  // every admin page does once the session is gone.
+  // page to the shell's sign-in state, which unmounts the form, as every
+  // admin page does once the session is gone.
   function refuse(failure: Failure, serviceMayRefuse: boolean): void {
     if (isSignedOut(failure)) {
       status = 'signedOut';

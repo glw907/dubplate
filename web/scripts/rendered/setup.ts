@@ -59,6 +59,13 @@ async function intercept(context: BrowserContext, operation: Operation, name: st
   );
 }
 
+/** A write log for a row's detail line, with every typed value replaced by its length. */
+function redacted(log: WriteLog): string {
+  return JSON.stringify(log.writes, (key, value: unknown) =>
+    typeof value === 'string' && ['token', 'client_id', 'client_secret'].includes(key) ? `<${value.length} characters>` : value
+  );
+}
+
 /** Every write request a page sends, by operation, with its parsed body. */
 interface WriteLog {
   writes: { operation: string; body: unknown }[];
@@ -225,7 +232,7 @@ export async function setupRows(kit: Kit): Promise<void> {
     return {
       fixture: ready,
       property: note === DOTS_ERROR && invalid === 'true' && focused === 'spotify-client-secret' && log.writes.length === 0,
-      detail: `secret note ${JSON.stringify(note)}; aria-invalid ${invalid}; focused #${focused}; writes ${JSON.stringify(log.writes)}`
+      detail: `secret note ${JSON.stringify(note)}; aria-invalid ${invalid}; focused #${focused}; writes ${redacted(log)}`
     };
   });
 
@@ -249,7 +256,7 @@ export async function setupRows(kit: Kit): Promise<void> {
         errorInk &&
         idNote.invalid === null &&
         log.writes.length === 0,
-      detail: `secret note ${JSON.stringify(note)} in error ink ${errorInk}; aria-invalid ${invalid}; Client ID aria-invalid ${idNote.invalid}; writes ${JSON.stringify(log.writes)}`
+      detail: `secret note ${JSON.stringify(note)} in error ink ${errorInk}; aria-invalid ${invalid}; Client ID aria-invalid ${idNote.invalid}; writes ${redacted(log)}`
     };
   });
 
@@ -282,7 +289,7 @@ export async function setupRows(kit: Kit): Promise<void> {
         unexpected().length === 0 &&
         kept === SPOTIFY_ID &&
         JSON.stringify(body) === JSON.stringify({ source: 'spotify', values: { client_id: SPOTIFY_ID, client_secret: SPOTIFY_REVEALED } }),
-      detail: `alert head ${JSON.stringify(head)}; above the fields ${above}; Client ID kept ${JSON.stringify(kept)}; writes ${JSON.stringify(log.writes)}; other console errors ${JSON.stringify(unexpected())}`
+      detail: `alert head ${JSON.stringify(head)}; above the fields ${above}; Client ID kept ${JSON.stringify(kept)}; writes ${redacted(log)}; other console errors ${JSON.stringify(unexpected())}`
     };
   });
 
@@ -353,7 +360,7 @@ export async function setupRows(kit: Kit): Promise<void> {
         landed &&
         url.pathname + url.search === '/rendered/covers-and-photos' &&
         offered === 0,
-      detail: `writes ${JSON.stringify(log.writes)}; landed ${landed} at ${url.pathname + url.search}; Remove token on an unsaved page ${offered}`
+      detail: `writes ${redacted(log)}; landed ${landed} at ${url.pathname + url.search}; Remove token on an unsaved page ${offered}`
     };
   });
 
@@ -363,10 +370,60 @@ export async function setupRows(kit: Kit): Promise<void> {
     const { page, ready } = await openSetup(kit, context, 'spotify');
     const saved = await page.getByRole('button', { name: REMOVE_TOKEN, exact: true }).count();
     const filled = await page.locator('main form input').evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
+    // The secret stays a password field that password managers are told to leave alone.
+    const secret = await page.getByLabel(FIELD_LABELS.client_secret, { exact: true }).evaluate((input) => ({
+      type: input.getAttribute('type'),
+      ignored: ['data-1p-ignore', 'data-lpignore', 'data-bwignore', 'data-protonpass-ignore'].every((name) => input.hasAttribute(name))
+    }));
     return {
       fixture: ready && saved === 1 && filled.length === 2,
-      property: filled.every((value) => value === ''),
-      detail: `Remove token shown ${saved}; field values ${JSON.stringify(filled)}`
+      property: filled.every((value) => value === '') && secret.type === 'password' && secret.ignored,
+      detail: `Remove token shown ${saved}; field values ${JSON.stringify(filled)}; secret field ${JSON.stringify(secret)}`
+    };
+  });
+
+  // Dots in a field no service hides, the Discogs token, take the
+  // field's hint as their error, not the Spotify secret's dots line, and
+  // nothing is sent.
+  await guardedRow(kit, 'setup/dots-only-where-masked', async (context) => {
+    await intercept(context, 'list_source_tokens', 'setup-discogs-not-set-up');
+    await intercept(context, 'set_source_token', 'setup-spotify-saved');
+    const log = logWrites(context);
+    const { page, ready } = await openSetup(kit, context, 'discogs');
+    await page.getByLabel(FIELD_LABELS.token, { exact: true }).fill(DOTS, { timeout: WRITE_TIMEOUT_MS });
+    await page.getByRole('button', { name: SAVE_AND_CHECK, exact: true }).click({ timeout: WRITE_TIMEOUT_MS });
+    await page.waitForTimeout(250);
+    const { note, invalid } = await fieldNote(page, FIELD_LABELS.token);
+    return {
+      fixture: ready,
+      property: note === FIELD_HINTS.token && invalid === 'true' && log.writes.length === 0,
+      detail: `token note ${JSON.stringify(note)}; aria-invalid ${invalid}; writes ${redacted(log)}`
+    };
+  });
+
+  // After a save refused for an old sign-in, an admin who signs in again
+  // in another tab and comes back finds the sign-in alert gone.
+  await guardedRow(kit, 'setup/recheck-clears-sign-in', async (context) => {
+    await intercept(context, 'list_source_tokens', 'setup-spotify-not-set-up');
+    await intercept(context, 'set_source_token', 'setup-reauthenticate', 403);
+    const { page, ready, unexpected } = await openRefusedSetup(kit, context);
+    await fillSpotify(page, SPOTIFY_REVEALED);
+    const before = await page
+      .getByText(FRESH_HEAD, { exact: true })
+      .waitFor({ timeout: WRITE_TIMEOUT_MS })
+      .then(() => true)
+      .catch(() => false);
+    // The first read answered fresh, so the recheck reads the same fixture's fresh sign-in.
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    const gone = await page
+      .getByText(FRESH_HEAD, { exact: true })
+      .waitFor({ state: 'detached', timeout: WRITE_TIMEOUT_MS })
+      .then(() => true)
+      .catch(() => false);
+    return {
+      fixture: ready && before,
+      property: gone && unexpected().length === 0,
+      detail: `sign-in alert shown ${before}, gone after the recheck ${gone}; other console errors ${JSON.stringify(unexpected())}`
     };
   });
 
@@ -380,15 +437,16 @@ export async function setupRows(kit: Kit): Promise<void> {
     await button.click({ timeout: WRITE_TIMEOUT_MS });
     // The label changes once the clipboard write resolves, after the click returns.
     await page
-      .waitForFunction((want) => document.querySelector('main .join button')?.textContent?.trim() === want, COPIED_VALUE, {
+      .waitForFunction((want) => document.querySelector('main .join button')?.textContent?.trim() === want, `${COPIED_VALUE} the redirect address`, {
         timeout: WRITE_TIMEOUT_MS
       })
       .catch(() => undefined);
-    const label = ((await button.textContent()) ?? '').trim();
+    // The name follows the label, so the button is read by place, not by its old name.
+    const label = ((await page.locator('main .join button').textContent()) ?? '').trim();
     const clipboard = await page.evaluate(() => navigator.clipboard.readText());
     return {
       fixture: ready && field === REDIRECT,
-      property: clipboard === REDIRECT && label === COPIED_VALUE,
+      property: clipboard === REDIRECT && label === `${COPIED_VALUE} the redirect address`,
       detail: `field ${JSON.stringify(field)}; clipboard ${JSON.stringify(clipboard)}; button reads ${JSON.stringify(label)}`
     };
   });
@@ -407,7 +465,7 @@ export async function setupRows(kit: Kit): Promise<void> {
         anchors.map((a) => ({
           href: a.getAttribute('href') ?? '',
           rel: a.getAttribute('rel'),
-          hidden: a.querySelector('.sr-only')?.textContent?.trim() ?? ''
+          hidden: a.querySelector('.sr-only')?.textContent ?? ''
         }))
       );
       found.push(...links.map((link) => ({ service, ...link })));
@@ -415,7 +473,8 @@ export async function setupRows(kit: Kit): Promise<void> {
     const external = found.filter((link) => link.href.startsWith('https://'));
     return {
       fixture: ready && external.length === 4,
-      property: found.every((link) => link.rel === 'noopener' && link.hidden === OPENS_IN_NEW_TAB),
+      // The note keeps its leading space, so the name reads "dashboard (opens in a new tab)".
+      property: found.every((link) => link.rel === 'noopener' && link.hidden === ` ${OPENS_IN_NEW_TAB}`),
       detail: `links ${JSON.stringify(found)}`
     };
   });

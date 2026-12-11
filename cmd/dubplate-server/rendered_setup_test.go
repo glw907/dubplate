@@ -17,6 +17,8 @@ var renderedSetupRows = []renderedRow{
 	{id: "setup/saved-returns", consumptions: 1},
 	{id: "setup/remove-token", consumptions: 1},
 	{id: "setup/never-filled", consumptions: 1},
+	{id: "setup/dots-only-where-masked", consumptions: 1},
+	{id: "setup/recheck-clears-sign-in", consumptions: 1},
 	{id: "setup/copy-button", consumptions: 1},
 	{id: "setup/leaving-links", consumptions: 1},
 	{id: "setup/one-template", consumptions: 1},

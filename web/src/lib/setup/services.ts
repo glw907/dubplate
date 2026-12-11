@@ -44,6 +44,12 @@ export interface Field {
   hint: string;
   /** A secret is typed into a password field, so it never shows on screen. */
   secret: boolean;
+  /**
+   * Whether the service shows this value hidden as dots until it is
+   * revealed, so a pasted run of dots earns the dots error rather than
+   * the hint. Only Spotify's Client secret does.
+   */
+  masked: boolean;
   /** The shape the browser checks before anything is sent; the server checks it again. */
   shape: RegExp;
 }
@@ -84,7 +90,7 @@ export const SERVICES: Record<Service, SetupService> = {
       { text: SETUP_STEPS.su_dc_2, warning: SETUP_STEPS.su_dc_2_warn },
       { text: SETUP_STEPS.su_dc_3 }
     ],
-    fields: [{ name: 'token', label: FIELD_LABELS.token, hint: FIELD_HINTS.token, secret: true, shape: ALNUM_40 }],
+    fields: [{ name: 'token', label: FIELD_LABELS.token, hint: FIELD_HINTS.token, secret: true, masked: false, shape: ALNUM_40 }],
     refused: { head: REFUSED_HEADS.discogs, body: REFUSED_BODIES.discogs }
   },
   spotify: {
@@ -103,8 +109,15 @@ export const SERVICES: Record<Service, SetupService> = {
       { text: SETUP_STEPS.su_sp_7, warning: SETUP_STEPS.su_sp_7_warn }
     ],
     fields: [
-      { name: 'client_id', label: FIELD_LABELS.client_id, hint: FIELD_HINTS.client_id, secret: false, shape: HEX_32 },
-      { name: 'client_secret', label: FIELD_LABELS.client_secret, hint: FIELD_HINTS.client_secret, secret: true, shape: HEX_32 }
+      { name: 'client_id', label: FIELD_LABELS.client_id, hint: FIELD_HINTS.client_id, secret: false, masked: false, shape: HEX_32 },
+      {
+        name: 'client_secret',
+        label: FIELD_LABELS.client_secret,
+        hint: FIELD_HINTS.client_secret,
+        secret: true,
+        masked: true,
+        shape: HEX_32
+      }
     ],
     refused: { head: REFUSED_HEADS.spotify, body: REFUSED_BODIES.spotify }
   }
@@ -125,5 +138,5 @@ export type ShapeProblem = 'dots' | 'shape' | null;
 /** Checks one value, already trimmed, against `field`'s shape. */
 export function shapeProblem(field: Field, value: string): ShapeProblem {
   if (field.shape.test(value)) return null;
-  return DOTS.test(value) ? 'dots' : 'shape';
+  return field.masked && DOTS.test(value) ? 'dots' : 'shape';
 }

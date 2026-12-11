@@ -13,12 +13,15 @@ another's starts a fresh page with nothing typed carried across.
   import { NOT_FOUND_BODY, TITLES } from '#lib/copy/deck.js';
   import { documentTitle } from '#lib/copy/title.js';
   import SetupPage from '#lib/setup/SetupPage.svelte';
-  import { isService } from '#lib/setup/services.js';
+  import { SERVICES, isService } from '#lib/setup/services.js';
 
   const service = $derived(page.url.searchParams.get('service') ?? '');
 
   // The page's own heading for its status, which the head title carries.
-  let setupHeading = $state<string>(TITLES.notFound);
+  // It starts at the service's title so the first paint reads right; the
+  // keyed page sets it again for its status.
+  // svelte-ignore state_referenced_locally
+  let setupHeading = $state<string>(isService(service) ? SERVICES[service].title : TITLES.notFound);
 </script>
 
 <svelte:head>

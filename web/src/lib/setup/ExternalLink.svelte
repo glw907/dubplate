@@ -18,7 +18,7 @@ from the hidden note, so neither is surprised by the tab.
 </script>
 
 <a class={className} {href} target="_blank" rel="noopener"
-  >{@render children()}<span class="sr-only"> {OPENS_IN_NEW_TAB}</span><svg
+  >{@render children()}<span class="sr-only">{` ${OPENS_IN_NEW_TAB}`}</span><svg
     class="ms-0.5 -mt-0.5 inline"
     viewBox="0 0 24 24"
     width="14"

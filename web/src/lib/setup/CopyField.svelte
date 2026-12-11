@@ -2,8 +2,8 @@
 @component
 A value the admin types on another service's screen: a read-only field
 joined to a copy control, which reads "Copied" for two seconds after a
-copy. Where the browser refuses the clipboard, the press selects the
-field's text instead, so the admin can copy it by hand.
+copy. Where the browser refuses the clipboard, the press focuses and
+selects the field's text instead, so the admin can copy it by hand.
 -->
 <script lang="ts">
   import { announce } from '#lib/announcer.svelte.js';
@@ -19,12 +19,15 @@ field's text instead, so the admin can copy it by hand.
 
   const COPIED_MS = 2_000;
 
-  let copied = $state(false);
+  // Each copy stamps a new press, so a second copy within two seconds
+  // restarts the "Copied" timer rather than inheriting the first one's.
+  let press = $state(0);
+  const copied = $derived(press > 0);
   let field = $state<HTMLInputElement | null>(null);
 
   $effect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => (copied = false), COPIED_MS);
+    if (press === 0) return;
+    const timer = setTimeout(() => (press = 0), COPIED_MS);
     return () => clearTimeout(timer);
   });
 
@@ -32,10 +35,11 @@ field's text instead, so the admin can copy it by hand.
     try {
       await navigator.clipboard.writeText(value);
     } catch {
+      field?.focus();
       field?.select();
       return;
     }
-    copied = true;
+    press += 1;
     announce(COPIED_VALUE, 'polite');
   }
 </script>
@@ -48,7 +52,8 @@ field's text instead, so the admin can copy it by hand.
     {value}
     aria-label={label}
   />
-  <button type="button" class="btn join-item" aria-label="{COPY_VALUE} {label}" onclick={() => void copy()}
-    >{copied ? COPIED_VALUE : COPY_VALUE}</button
+  <!-- The name starts with the visible word, so a voice command that says "Copied" still finds it. -->
+  <button type="button" class="btn join-item" onclick={() => void copy()}
+    >{copied ? COPIED_VALUE : COPY_VALUE}<span class="sr-only">{` ${label}`}</span></button
   >
 </div>

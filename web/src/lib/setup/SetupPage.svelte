@@ -21,7 +21,7 @@ doesn't list, or a non-admin's refusal, is the not-found state, since
 the client router can render the page with no request to the server.
 -->
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import Alert from '#lib/components/Alert.svelte';
@@ -30,7 +30,6 @@ the client router can render the page with no request to the server.
     API_REFUSALS,
     LOADING,
     NOT_FOUND_BODY,
-    OPENS_IN_NEW_TAB,
     REAUTH_SIGN_IN,
     RETRY_CONTROL,
     SIGN_IN_PAGE_LINK,
@@ -70,7 +69,6 @@ the client router can render the page with no request to the server.
   const setup = createSetup(service);
 
   const coversHref = resolve('covers-and-photos');
-  const OUTCOME_ID = 'setup-outcome';
 
   let values = $state<Partial<Record<FieldName, string>>>({});
   let problems = $state<Partial<Record<FieldName, ShapeProblem>>>({});
@@ -80,6 +78,9 @@ the client router can render the page with no request to the server.
     setup.status === 'refused' ? TITLES.notFound : setup.status === 'signedOut' ? TITLES.signedOut : details.title
   );
 
+  // The route owns the head title (a Go test reads it from the route's
+  // own file), so the heading travels up through the bindable prop; no
+  // derived value can reach the parent.
   $effect(() => {
     heading = headingText;
   });
@@ -90,13 +91,9 @@ the client router can render the page with no request to the server.
 
   // An admin who signed in again in another tab comes back to this one,
   // so the sign-in check reads again when the tab shows.
-  $effect(() => {
-    const onShow = (): void => {
-      if (document.visibilityState === 'visible') void setup.recheck();
-    };
-    document.addEventListener('visibilitychange', onShow);
-    return () => document.removeEventListener('visibilitychange', onShow);
-  });
+  function onVisibilityChange(): void {
+    if (document.visibilityState === 'visible') void setup.recheck();
+  }
 
   // Once the first read has settled, a change of status moves focus to
   // the heading, as `AdminPage` does (W7.16).
@@ -124,6 +121,7 @@ the client router can render the page with no request to the server.
   // no token holds, so each value is trimmed before its check.
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (setup.busy) return;
     const trimmed: Record<string, string> = {};
     const found: Partial<Record<FieldName, ShapeProblem>> = {};
     for (const field of details.fields) {
@@ -140,27 +138,22 @@ the client router can render the page with no request to the server.
     await finish(await setup.save(trimmed), `${coversHref}?connected=${encodeURIComponent(service)}`);
   }
 
-  // A write's yes leaves for "Covers and photos"; a no moves focus to
-  // the outcome it left, so a keyboard or screen-reader user meets it.
+  // A write's yes leaves for "Covers and photos". A no leaves its outcome
+  // above the fields, which an alert role or the live region announces,
+  // so focus stays on the control that was pressed.
   async function finish(done: boolean, href: string): Promise<void> {
-    if (done) {
-      await goto(href);
-      return;
-    }
-    await tick();
-    document.getElementById(OUTCOME_ID)?.focus();
+    if (done) await goto(href);
   }
 
   async function remove(): Promise<void> {
+    if (setup.busy) return;
     await finish(await setup.remove(), coversHref);
   }
 </script>
 
-{#snippet titledAlert(tone: 'warning' | 'error', role: 'status' | 'alert', head: string, body: string, signIn: boolean, id?: string)}
+{#snippet titledAlert(tone: 'warning' | 'error', role: 'alert' | undefined, head: string, body: string, signIn: boolean)}
   <div
-    {id}
     {role}
-    tabindex="-1"
     class={[
       'alert alert-soft grid-flow-row grid-cols-1 justify-items-start gap-2 text-start',
       tone === 'warning' ? 'alert-warning' : 'alert-error'
@@ -169,12 +162,12 @@ the client router can render the page with no request to the server.
     <p class={['font-semibold', tone === 'warning' ? 'text-ink-warning' : 'text-ink-error']}>{head}</p>
     <p class="text-sm [text-wrap:pretty]">{body}</p>
     {#if signIn}
-      <a href={resolve('login')} target="_blank" rel="noopener" class="btn btn-primary"
-        >{REAUTH_SIGN_IN}<span class="sr-only"> {OPENS_IN_NEW_TAB}</span></a
-      >
+      <ExternalLink href={resolve('login')} class="btn btn-primary">{REAUTH_SIGN_IN}</ExternalLink>
     {/if}
   </div>
 {/snippet}
+
+<svelte:document onvisibilitychange={onVisibilityChange} />
 
 <SiteHeader />
 
@@ -211,7 +204,7 @@ the client router can render the page with no request to the server.
     <p class="[text-wrap:pretty]">{details.purpose}</p>
 
     {#if !setup.fresh && setup.outcome?.kind !== 'reauthenticate'}
-      {@render titledAlert('warning', 'status', FRESH_HEAD, FRESH_BODY, true)}
+      {@render titledAlert('warning', undefined, FRESH_HEAD, FRESH_BODY, true)}
     {/if}
 
     <div class="rounded-box bg-base-200 flow p-4 text-sm [--flow-space:.25rem]">
@@ -221,7 +214,8 @@ the client router can render the page with no request to the server.
 
     <section class="flow mt-10 [--flow-space:.5rem]" aria-labelledby="setup-steps">
       <h2 id="setup-steps" class="display text-2xl">{details.stepsHeading}</h2>
-      <ol class="divide-base-300 border-base-300 divide-y border-y">
+      <!-- Preflight's list-style: none makes Safari drop the list's semantics, and the numbers are hidden. -->
+      <ol role="list" class="divide-base-300 border-base-300 divide-y border-y">
         {#each details.steps as step, i (i)}
           <li class="grid grid-cols-[2ch_minmax(0,1fr)] gap-x-3 py-3">
             <span class="text-end font-mono text-[13px] leading-6 tabular-nums" aria-hidden="true">{i + 1}</span>
@@ -247,13 +241,11 @@ the client router can render the page with no request to the server.
     <section class="flow mt-10 [--flow-space:.75rem]" aria-labelledby="setup-connect">
       <h2 id="setup-connect" class="display text-2xl">{CONNECT_HEADING}</h2>
       {#if setup.outcome?.kind === 'refused'}
-        {@render titledAlert('error', 'alert', details.refused.head, details.refused.body, false, OUTCOME_ID)}
+        {@render titledAlert('error', 'alert', details.refused.head, details.refused.body, false)}
       {:else if setup.outcome?.kind === 'reauthenticate'}
-        {@render titledAlert('warning', 'alert', FRESH_HEAD, FRESH_BODY, true, OUTCOME_ID)}
+        {@render titledAlert('warning', 'alert', FRESH_HEAD, FRESH_BODY, true)}
       {:else if setup.outcome?.kind === 'failed'}
-        <div id={OUTCOME_ID} tabindex="-1">
-          <Alert tone={setup.outcome.feedback.tone}>{setup.outcome.feedback.text}</Alert>
-        </div>
+        <Alert tone={setup.outcome.feedback.tone}>{setup.outcome.feedback.text}</Alert>
       {/if}
       <form class="flow [--flow-space:1rem]" novalidate onsubmit={(event) => void submit(event)}>
         {#each details.fields as field (field.name)}
@@ -270,7 +262,13 @@ the client router can render the page with no request to the server.
               spellcheck="false"
               aria-invalid={error !== null || undefined}
               aria-describedby="{id}-note"
+              data-1p-ignore
+              data-lpignore="true"
+              data-bwignore
+              data-protonpass-ignore
+              data-form-type="other"
               bind:value={values[field.name]}
+              oninput={() => (problems[field.name] = null)}
             />
             {#if error !== null}
               <span id="{id}-note" class="text-ink-error text-sm font-semibold">{error}</span>
@@ -280,7 +278,9 @@ the client router can render the page with no request to the server.
           </div>
         {/each}
         <div class="flex flex-wrap gap-2">
-          <button type="submit" class="btn btn-primary" aria-disabled={setup.busy || undefined}>{SAVE_AND_CHECK}</button>
+          <button type="submit" class="btn btn-primary" aria-disabled={setup.busy || undefined}
+            >{#if setup.busy}<span class="loading loading-spinner loading-sm" aria-hidden="true"></span>{/if}{SAVE_AND_CHECK}</button
+          >
           <a class="btn btn-ghost" href={coversHref}>{SETUP_CANCEL}</a>
           {#if setup.saved}
             <button type="button" class="btn" aria-disabled={setup.busy || undefined} onclick={() => void remove()}
