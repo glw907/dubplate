@@ -185,14 +185,15 @@ func operationNames(t *testing.T) []ops.Op {
 // so a name the table admits always has a route behind it.
 func TestRoutesCoverThePrivilegeTable(t *testing.T) {
 	var declared []ops.Op
-	for _, file := range []string{"../admin.go", "../submissions.go"} {
+	for _, file := range []string{"../admin.go", "../submissions.go", "../pictures.go"} {
 		for _, name := range goConstants(t, file, "Op") {
 			declared = append(declared, ops.Op(name))
 		}
 	}
 	slices.Sort(declared)
-	if !slices.Contains(declared, ops.OpListMembers) || !slices.Contains(declared, ops.OpCancelSubmission) {
-		t.Fatalf("read %v from package ops, want the Op constants of both files", declared)
+	if !slices.Contains(declared, ops.OpListMembers) || !slices.Contains(declared, ops.OpCancelSubmission) ||
+		!slices.Contains(declared, ops.OpUploadPicture) {
+		t.Fatalf("read %v from package ops, want the Op constants of all three files", declared)
 	}
 	if got := operationNames(t); !slices.Equal(got, declared) {
 		t.Errorf("routes = %v, want %v", got, declared)
@@ -224,6 +225,9 @@ var requestSamples = map[ops.Op]string{
 	ops.OpRetrySubmission:  `{"submission_id":"` + testHandle + `"}`,
 	ops.OpRouteUnlisted:    `{"submission_id":"` + testHandle + `","entered_artist":"A","entered_album":"B","entered_year":1977}`,
 	ops.OpCancelSubmission: `{"submission_id":"` + testHandle + `"}`,
+
+	ops.OpGetSubmissionPictures: `{"submission_id":"` + testHandle + `"}`,
+	ops.OpUploadPicture:         `{"kind":"photo","artist_id":"` + testHandle + `","image":"/9j/4AAQ"}`,
 }
 
 // TestDocument_PathsMatchTheCatalogBothWays proves every operation the
@@ -555,10 +559,17 @@ func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 		"SubmissionFile":           {ops.SubmissionFile{}},
 		"SubmissionWarning":        {ops.SubmissionWarning{}},
 		"SubmissionResponse":       {ops.GetSubmissionResponse{}, ops.RetrySubmissionResponse{}, ops.RouteUnlistedResponse{}, ops.CancelSubmissionResponse{}},
+
+		"SubmissionPicturesRequest": {ops.GetSubmissionPicturesRequest{}},
+		"Picture":                   {ops.Picture{}},
+		"ArtistPicture":             {ops.ArtistPicture{}},
+		"SubmissionPictures":        {ops.GetSubmissionPicturesResponse{}},
+		"UploadPictureRequest":      {ops.UploadPictureRequest{}},
+		"UploadPictureResponse":     {ops.UploadPictureResponse{}},
 	}
 	// Each of these has no struct of its own: a pattern-checked string, a
 	// nullable wrapper, or the error body the next block checks.
-	notStructs := []string{"Handle", "UserID", "SubmissionID", "NullableReason", "ErrorBody"}
+	notStructs := []string{"Handle", "UserID", "SubmissionID", "NullableReason", "ErrorBody", "PictureHash", "NullableString"}
 	for name := range d.doc.Components.Schemas {
 		if _, ok := parity[name]; !ok && !slices.Contains(notStructs, name) {
 			t.Errorf("document schema %s has no Go type in the parity map", name)
@@ -633,6 +644,8 @@ func exchange(t *testing.T, op ops.Op, body string, err error) *httptest.Respons
 		switch {
 		case f.subs.answers[op] != fakeAnswer{}:
 			f.subs.answers[op] = fakeAnswer{err: err}
+		case f.pics.answers[op] != fakeAnswer{}:
+			f.pics.answers[op] = fakeAnswer{err: err}
 		default:
 			f.admin.answers[op] = fakeAnswer{err: err}
 		}
@@ -746,6 +759,9 @@ func TestDocument_MalformedRequestsFailTheDocument(t *testing.T) {
 		{ops.OpSetSourceToken, `{"source":"discogs"}`},
 		{ops.OpSetSourceToken, `{"source":"discogs","values":{"token":7}}`},
 		{ops.OpClearSourceToken, `{}`},
+		{ops.OpGetSubmissionPictures, `{}`},
+		{ops.OpUploadPicture, `{"kind":"poster","artist_id":"` + testHandle + `","image":"/9j/4AAQ"}`},
+		{ops.OpUploadPicture, `{"kind":"photo","artist_id":"` + testHandle + `"}`},
 	} {
 		if err := d.checkRequest(t.Context(), tt.op, tt.body); err == nil {
 			t.Errorf("%s accepted the malformed request %s", tt.op, tt.body)

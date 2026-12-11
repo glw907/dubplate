@@ -184,14 +184,14 @@ func TestNormalizeRefuses(t *testing.T) {
 		// about 200 KB, and each would cost more than the decode budget:
 		// three components with progressive coefficients, and 16 bits a
 		// channel.
-		{name: "a progressive JPEG past the decode budget", data: readTestdata(t, "progressive.jpg"), want: errTooManyPixels},
-		{name: "a 16-bit PNG past the decode budget", data: readTestdata(t, "deep.png"), want: errTooManyPixels},
-		{name: "a progressive JPEG with a junk byte before its frame", data: junkBeforeFrame(t, readTestdata(t, "progressive.jpg")), want: errTooManyPixels},
+		{name: "a progressive JPEG past the decode budget", data: readTestdata(t, "progressive.jpg"), want: errTooComplex},
+		{name: "a 16-bit PNG past the decode budget", data: readTestdata(t, "deep.png"), want: errTooComplex},
+		{name: "a progressive JPEG with a junk byte before its frame", data: junkBeforeFrame(t, readTestdata(t, "progressive.jpg")), want: errTooComplex},
 		// The decoder allocates for a gray PNG as if it carried
 		// transparency, which a tRNS chunk can add at four times the
 		// bytes, so gray is charged as RGBA.
-		{name: "a 16-bit gray PNG past the decode budget", data: readTestdata(t, "gray16.png"), want: errTooManyPixels},
-		{name: "a CMYK JPEG past the decode budget", data: readTestdata(t, "cmyk.jpg"), want: errTooManyPixels},
+		{name: "a 16-bit gray PNG past the decode budget", data: readTestdata(t, "gray16.png"), want: errTooComplex},
+		{name: "a CMYK JPEG past the decode budget", data: readTestdata(t, "cmyk.jpg"), want: errTooComplex},
 		{name: "a PNG with a chunk before IHDR", data: chunkBeforeIHDR(t, encodePNG(t, gradient(600, 600))), want: errDamaged},
 		{name: "a JPEG with more scan markers than any real file", data: scanMarkersAfterScan(t, encodeJPEG(t, gradient(600, 600))), want: errDamaged},
 	}
