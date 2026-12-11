@@ -23,12 +23,12 @@ given, names the album the form belongs to on a list of several.
   const id = (field: string): string => `${album.id}-${field}`;
 </script>
 
-<!-- One labelled field, keyed by `key` for its id and its error line. -->
-{#snippet field(key: string, label: string, value: string, set: (v: string) => void, opts: { hideLabel?: boolean; optional?: boolean; numeric?: boolean } = {})}
-  <label class="flex flex-col gap-1" for={id(key)}>
-    <span class={['font-semibold', opts.hideLabel && 'sm:sr-only']}>
-      {label}{#if opts.optional}{' '}<span class="opacity-80">{SOURCE.optional}</span>{/if}
-    </span>
+<!-- One labelled field, keyed by `key` for its id and its error line, which sits outside the label so it is never part of the name. -->
+{#snippet field(key: string, text: string, value: string, set: (v: string) => void, opts: { hideLabel?: boolean; optional?: boolean; numeric?: boolean } = {})}
+  <div class="flex flex-col gap-1">
+    <label for={id(key)} class={['font-semibold', opts.hideLabel && 'sm:sr-only']}>
+      {text}{#if opts.optional}{' '}<span class="opacity-80">{SOURCE.optional}</span>{/if}
+    </label>
     <input
       id={id(key)}
       class="input w-full"
@@ -40,9 +40,9 @@ given, names the album the form belongs to on a list of several.
       aria-describedby={errors[key] ? id(`${key}-error`) : undefined}
     />
     {#if errors[key]}
-      <span id={id(`${key}-error`)} class="text-sm font-semibold whitespace-normal text-ink-error">{errors[key]}</span>
+      <p id={id(`${key}-error`)} class="text-sm font-semibold whitespace-normal text-ink-error">{errors[key]}</p>
     {/if}
-  </label>
+  </div>
 {/snippet}
 
 {#if album.kind === 'unlisted'}

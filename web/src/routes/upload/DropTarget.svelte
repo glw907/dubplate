@@ -46,7 +46,7 @@ hidden, and each pick reaches `onpick` with its files.
 />
 {#if ios}
   <div class="drop-target flow p-6 text-center [--flow-space:.75rem]">
-    <button type="button" class="btn btn-primary" onclick={() => filesInput?.click()}>{IOS.choose}</button>
+    <button id="upload-choose" type="button" class="btn btn-primary" onclick={() => filesInput?.click()}>{IOS.choose}</button>
     <p class="text-sm">
       {IOS.hintLead}<b>{IOS.hintMore}</b>{IOS.hintMiddle}<b>{IOS.hintSelect}</b>{IOS.hintTail}
     </p>
@@ -61,7 +61,7 @@ hidden, and each pick reaches `onpick` with its files.
     <p class="display text-xl">{DROP.heading}</p>
     <p class="text-sm">{DROP.or}</p>
     <div class="flex flex-wrap justify-center gap-2">
-      <button type="button" class="btn btn-primary" onclick={() => filesInput?.click()}>{DROP.chooseFiles}</button>
+      <button id="upload-choose" type="button" class="btn btn-primary" onclick={() => filesInput?.click()}>{DROP.chooseFiles}</button>
       <button type="button" class="btn" onclick={() => folderInput?.click()}>{DROP.chooseFolder}</button>
     </div>
     <p class="text-sm opacity-80">{DROP.hint}</p>

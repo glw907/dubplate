@@ -21,6 +21,7 @@ var renderedUploadRows = []renderedRow{
 	{id: "upload/drop-states", consumptions: 1},
 	{id: "upload/refused-manifest", consumptions: 1},
 	{id: "upload/name-error", consumptions: 1},
+	{id: "upload/remove-focus", consumptions: 1},
 }
 
 // renderedUploadCaptures are the page's own capture-matrix states, which

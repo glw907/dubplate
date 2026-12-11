@@ -8,7 +8,7 @@ design asks for. `name` keeps each group's radios and field ids apart.
 <script lang="ts">
   import ChoiceGroup from '#lib/components/ChoiceGroup.svelte';
   import { SOURCE } from '#lib/copy/upload.js';
-  import type { SourceAnswer } from '#lib/upload/manifest.js';
+  import type { SourceAnswer } from '#lib/upload/picked.svelte.js';
   import { SOURCE_CHOICES } from '#lib/upload/sources.js';
 
   interface Props {

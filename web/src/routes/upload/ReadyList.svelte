@@ -6,12 +6,16 @@ the "Add as" select, and a menu with the rarer actions: a source of its
 own (offered on a list of several) and removing it. Under the rows come
 the name forms an album's answer calls for, the batch's source question,
 and the upload button, which names what it will send.
+
+Each row's menu is a DaisyUI details dropdown. Escape closes it and
+returns focus to its button, and opening one closes the others.
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import Icon from '#lib/components/Icon.svelte';
   import { KINDS, READY, SOURCE } from '#lib/copy/upload.js';
-  import type { FieldErrors, SourceAnswer } from '#lib/upload/manifest.js';
-  import type { Kind, PickedAlbum } from '#lib/upload/picked.svelte.js';
+  import type { FieldErrors } from '#lib/upload/manifest.js';
+  import { SourceAnswer, type PickedAlbum } from '#lib/upload/picked.svelte.js';
   import AlbumNames from './AlbumNames.svelte';
   import SourceFields from './SourceFields.svelte';
 
@@ -56,12 +60,27 @@ and the upload button, which names what it will send.
   // measured one while closed.
   const opened = $state<Record<string, boolean>>({});
 
-  function ownSource(album: PickedAlbum): void {
-    album.source = batch.source;
-    album.storeURL = batch.storeURL;
-    album.note = batch.note;
-    album.ownSource = true;
+  const menuId = (album: PickedAlbum): string => `${album.id}-menu`;
+
+  function toggled(album: PickedAlbum, open: boolean): void {
+    if (!open) return;
+    for (const id of Object.keys(opened)) if (id !== album.id) opened[id] = false;
+  }
+
+  function closeOnEscape(event: KeyboardEvent, album: PickedAlbum): void {
+    if (event.key !== 'Escape' || !opened[album.id]) return;
+    event.preventDefault();
     opened[album.id] = false;
+    document.querySelector<HTMLElement>(`#${menuId(album)}`)?.focus();
+  }
+
+  // The album's own question takes focus on its first answer, where the
+  // pressed menu item was.
+  async function ownSource(album: PickedAlbum): Promise<void> {
+    album.own = SourceAnswer.from(batch);
+    opened[album.id] = false;
+    await tick();
+    document.querySelector<HTMLElement>(`input[name="source-${album.id}"]`)?.focus();
   }
 
   function remove(album: PickedAlbum): void {
@@ -84,8 +103,7 @@ and the upload button, which names what it will send.
             <select
               class="select col-span-2 row-start-2 w-full sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:w-44"
               aria-label={`${READY.addAs} ${album.name}`}
-              value={album.kind}
-              onchange={(e) => (album.kind = e.currentTarget.value as Kind)}
+              bind:value={album.kind}
             >
               <option value="album">{KINDS.album}</option>
               <option value="unlisted">{KINDS.unlisted}</option>
@@ -93,23 +111,40 @@ and the upload button, which names what it will send.
                 <option value="tracks">{KINDS.tracks}</option>
               {/if}
             </select>
-            <details class="dropdown dropdown-end" bind:open={opened[album.id]}>
-              <summary class="btn btn-square btn-ghost" aria-label={`${READY.more} ${album.name}`}>
+            <details
+              class="dropdown dropdown-end"
+              bind:open={opened[album.id]}
+              ontoggle={(e) => toggled(album, e.currentTarget.open)}
+            >
+              <summary
+                id={menuId(album)}
+                class="btn btn-square btn-ghost"
+                aria-label={`${READY.more} ${album.name}`}
+                onkeydown={(e) => closeOnEscape(e, album)}
+              >
                 <Icon name="dots-three" size={20} />
               </summary>
               {#if opened[album.id]}
                 <ul class="dropdown-content menu z-10 w-60 rounded-box border-2 border-base-content bg-base-100 p-2">
                   {#if many && !album.ownSource}
-                    <li><button type="button" class="min-h-11" onclick={() => ownSource(album)}>{READY.differentSource}</button></li>
+                    <li>
+                      <button type="button" class="min-h-11" onclick={() => ownSource(album)} onkeydown={(e) => closeOnEscape(e, album)}>
+                        {READY.differentSource}
+                      </button>
+                    </li>
                   {/if}
-                  <li><button type="button" class="min-h-11" onclick={() => remove(album)}>{READY.remove}</button></li>
+                  <li>
+                    <button type="button" class="min-h-11" onclick={() => remove(album)} onkeydown={(e) => closeOnEscape(e, album)}>
+                      {READY.remove}
+                    </button>
+                  </li>
                 </ul>
               {/if}
             </details>
           </div>
-          {#if album.ownSource}
+          {#if album.own}
             <div class="mt-3">
-              <SourceFields answer={album} name={`source-${album.id}`} error={errors[album.id]?.source ? SOURCE.required : ''} />
+              <SourceFields answer={album.own} name={`source-${album.id}`} error={errors[album.id]?.source ? SOURCE.required : ''} />
             </div>
           {/if}
         </li>
@@ -123,7 +158,7 @@ and the upload button, which names what it will send.
     {/if}
     <div class="card-actions">
       <button type="button" class="btn btn-primary" aria-disabled={busy ? 'true' : undefined} onclick={onupload}>{uploadLabel}</button>
-      <button type="button" class="btn btn-ghost" onclick={onstartover}>{READY.startOver}</button>
+      <button type="button" class="btn btn-ghost" aria-disabled={busy ? 'true' : undefined} onclick={onstartover}>{READY.startOver}</button>
     </div>
   </div>
 </section>

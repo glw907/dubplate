@@ -121,19 +121,22 @@ const dropFile = (p: Payload): DropFile => ({ name: p.name, bytes: Array.from(p.
 
 /**
  * Fires `events` at `selector` with one `DataTransfer` built in the
- * page, holding `files` or, with none, the text `text`.
+ * page, holding `files` or, with none, the text `text`. `toward` names
+ * the element a `dragleave` moves to, as a real one inside the page
+ * does; without it the leave moves toward nothing, out of the window.
  */
-async function drag(page: Page, selector: string, events: string[], files: DropFile[], text = ''): Promise<void> {
+async function drag(page: Page, selector: string, events: string[], files: DropFile[], text = '', toward = ''): Promise<void> {
   await page.evaluate(
-    ({ selector, events, files, text }) => {
+    ({ selector, events, files, text, toward }) => {
       const data = new DataTransfer();
       for (const f of files) data.items.add(new File([new Uint8Array(f.bytes)], f.name, { type: 'audio/flac' }));
       if (files.length === 0) data.setData('text/plain', text);
       const target = document.querySelector(selector);
       if (target === null) throw new Error(`no ${selector} to drag over`);
-      for (const type of events) target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+      const relatedTarget = toward ? document.querySelector(toward) : null;
+      for (const type of events) target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, relatedTarget }));
     },
-    { selector, events, files, text }
+    { selector, events, files, text, toward }
   );
 }
 
@@ -340,14 +343,15 @@ export async function uploadRows(kit: Kit): Promise<void> {
     await answer(page, 'own_recording');
     await page.getByRole('button', { name: READY.uploadOne, exact: true }).click();
     const [read] = await readBackAndCancel(page, kit, sent);
+    const focused = await page.evaluate(() => document.activeElement?.id ?? '');
     const body = sent.bodies[0] ?? {};
     const want = { route: 'unlisted', source: 'own_recording', entered_artist: 'Linton Kwesi Johnson', entered_album: 'Live at the Rainbow, 1981', entered_year: 1981, verdict_unit: 'album' };
     const sentOK = matches(body, want);
     const storedOK = matches(read, { route: 'unlisted', artist: 'Linton Kwesi Johnson', album: 'Live at the Rainbow, 1981', source: 'own_recording' });
     return {
       fixture: ok,
-      property: sent.bodies.length === 1 && sentOK && storedOK,
-      detail: `${detail}; sent ${json(sent.bodies)}; stored ${json(read && { route: read.route, artist: read.artist, album: read.album, source: read.source })}`
+      property: sent.bodies.length === 1 && sentOK && storedOK && focused === 'upload-choose',
+      detail: `${detail}; sent ${json(sent.bodies)}; stored ${json(read && { route: read.route, artist: read.artist, album: read.album, source: read.source })}; focus after on #${focused}`
     };
   });
 
@@ -391,7 +395,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'upload/choice-group', async (context) => {
     const { page, ok, detail } = await openUpload(kit, context);
     await pick(page, [flacFile('Pressure Drop.flac')]);
-    const group = page.locator('fieldset', { has: page.locator('#source-legend') });
+    const group = page.locator('[role="radiogroup"][aria-labelledby="source-legend"]');
     const labels = group.locator('label.choice');
     const before = await labels.nth(0).evaluate((l) => getComputedStyle(l).backgroundColor);
     await answer(page, 'bought');
@@ -544,7 +548,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
     const over = await cover.isVisible();
     const coverText = await cover.textContent();
     await drag(page, 'main h1', ['dragenter'], file);
-    await drag(page, 'main', ['dragleave'], file);
+    await drag(page, 'main', ['dragleave'], file, '', 'main h1');
     const trapped = await cover.isVisible();
     await drag(page, 'main h1', ['dragleave'], file);
     const left = await cover.count();
@@ -564,20 +568,45 @@ export async function uploadRows(kit: Kit): Promise<void> {
     };
   });
 
+  // Focus never drops to the page: Remove moves it to the next row's
+  // menu button, and Start over to the picker button.
+  await guardedRow(kit, 'upload/remove-focus', async (context) => {
+    const { page, ok, detail } = await openUpload(kit, context);
+    await pick(page, [flacFile('Perfidia.flac'), { name: 'Two Sevens Clash.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') }]);
+    const rows = page.locator('#ready-heading ~ ul > li');
+    const count = await rows.count();
+    await rows.first().locator('summary').click();
+    await page.getByRole('button', { name: READY.remove, exact: true }).click();
+    const afterRemove = await page.evaluate(() => {
+      const el = document.activeElement;
+      return { tag: el?.tagName ?? '', label: el?.getAttribute('aria-label') ?? '' };
+    });
+    const left = await rows.count();
+    await page.getByRole('button', { name: READY.startOver, exact: true }).click();
+    const afterStartOver = await page.evaluate(() => document.activeElement?.id ?? '');
+    return {
+      fixture: ok && count === 2,
+      property: left === 1 && afterRemove.tag === 'SUMMARY' && afterRemove.label === `${READY.more} Two Sevens Clash.zip` && afterStartOver === 'upload-choose',
+      detail: `${detail}; rows ${count} then ${left}; focus after Remove ${json(afterRemove)}; after Start over #${afterStartOver}`
+    };
+  });
+
   // A refused manifest (#228's twin is proved in Go): three MP3s sent to
   // Unlisted music come back as not FLAC, and the page says so in the
   // deck's words with the reason's own next step, with the list gone.
   await guardedRow(kit, 'upload/refused-manifest', async (context) => {
     const { page, ok, detail, unexpected } = await openUntracked(kit, context);
     await arrangeWrongFiles(page);
-    const alert = page.getByRole('alert').filter({ hasText: WRONG.heading });
+    const alert = page.locator('#upload-refused');
     const shown = await alert.waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
     const text = shown ? ((await alert.textContent()) ?? '') : '';
     const list = await readyHeading(page).count();
+    const focused = await page.evaluate(() => document.activeElement?.id ?? '');
     return {
       fixture: ok,
-      property: shown && text.includes(`3${WRONG.notFlacTail}`) && text.includes(WRONG.next) && list === 0 && unexpected.length === 0,
-      detail: `${detail}; alert shown ${shown}: ${json(text)}; ready list ${list}; console errors past the refusal ${json(unexpected)}`
+      property:
+        shown && text.includes(`3${WRONG.notFlacTail}`) && text.includes(WRONG.next) && list === 0 && focused === 'upload-refused' && unexpected.length === 0,
+      detail: `${detail}; alert shown ${shown}: ${json(text)}; ready list ${list}; focus on #${focused}; console errors past the refusal ${json(unexpected)}`
     };
   });
 
@@ -613,7 +642,7 @@ async function arrangeWrongFiles(page: Page): Promise<void> {
   await page.getByLabel(/^Album/).fill('Funky Kingston');
   await answer(page, 'bought');
   await page.getByRole('button', { name: READY.uploadOne, exact: true }).click();
-  await page.getByRole('alert').filter({ hasText: WRONG.heading }).waitFor({ timeout: WAIT_MS });
+  await page.locator('#upload-refused').waitFor({ timeout: WAIT_MS });
 }
 
 /** A capture's arrangement: open the page, then stand the scene up in it. */

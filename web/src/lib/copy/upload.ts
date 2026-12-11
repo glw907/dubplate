@@ -80,7 +80,12 @@ export const KINDS = {
   tracks: 'Separate tracks'
 };
 
-/** The source question (deck `source_q`, `source_hint`, `store_*`), and the two strings the deck lacks. */
+/**
+ * The source question (deck `source_q`, `source_hint`, `store_*`), with
+ * the note field's label and the required answer's error, which the
+ * deck lacks. Every string here that the deck lacks is listed in the
+ * pull request that added it, for the uploader sitting.
+ */
 export const SOURCE = {
   question: 'Where did this music come from?',
   hint: 'One answer covers everything here. The group asks so the library holds only music its members own.',

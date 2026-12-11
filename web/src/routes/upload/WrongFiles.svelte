@@ -27,9 +27,9 @@ own `friendly` line. A reason met twice is said once.
   }
 </script>
 
-<div role="alert" class="alert alert-soft alert-error grid-flow-row grid-cols-1 justify-items-start gap-2 text-start">
-  <p class="font-semibold text-ink-error">{WRONG.heading}</p>
+<div id="upload-refused" tabindex="-1" class="alert alert-soft alert-error">
   <div class="flow [--flow-space:.5rem] [text-wrap:pretty]">
+    <p class="font-semibold text-ink-error">{WRONG.heading}</p>
     {#if notFlac > 0}
       <p>{notFlac === 1 ? WRONG.oneNotFlac : `${notFlac}${WRONG.notFlacTail}`}</p>
     {/if}

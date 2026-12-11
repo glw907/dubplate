@@ -1,8 +1,10 @@
 <!--
 @component
 One question with one answer, drawn as one frame (the visual identity
-spec's level tier): a DaisyUI `fieldset` whose `legend` asks the
-question, then one row per answer, each a label around a native radio.
+spec's level tier): DaisyUI's `fieldset` layout with its legend line
+asking the question, then one row per answer, each a label around a
+native radio. The question is one named radio group, never a fieldset
+wrapped around a radio group, so a screen reader names it once.
 The radios stay in the page, each laid over its whole answer at zero
 opacity, so the browser keeps the group's single tab stop, its arrow
 keys, and its required check, and a radio's own box is the answer's
@@ -10,11 +12,11 @@ full tap target; the label carries the focus ring and the chosen state. `value` 
 and holds the chosen answer's value, or `undefined` before a choice.
 
 An `error` renders between the legend and the answers, GOV.UK's place
-for it, and a `hint` after them. The answers sit in an explicit radio
-group, which carries both lines as its description and an error as
-`aria-invalid`: ARIA gives that state to the radio group, never the
-radio. `children` renders last, inside the fieldset, for a follow-on
-field that belongs to the same question.
+for it, and a `hint` after them. The radio group and each radio carry
+both lines as their description, so the error is read wherever focus
+lands, and the group carries an error as `aria-invalid`: ARIA gives that
+state to the radio group, never the radio. `children` renders last, for
+a follow-on field that belongs to the same question.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -62,15 +64,18 @@ field that belongs to the same question.
   const describedBy = $derived([error ? errorId : '', hint ? hintId : ''].filter(Boolean).join(' ') || undefined);
 </script>
 
-<fieldset class="fieldset min-w-0 gap-2 p-0 text-sm" {disabled}>
-  <legend id={legendId} class="fieldset-legend">{legend}</legend>
+<div class="fieldset min-w-0 gap-2 p-0 text-sm">
+  <p id={legendId} class="fieldset-legend">{legend}</p>
   {#if error}
     <p id={errorId} class="text-sm font-semibold whitespace-normal text-ink-error">{error}</p>
   {/if}
-  <div class="choice-group" role="radiogroup"
+  <div
+    class="choice-group"
+    role="radiogroup"
     aria-labelledby={legendId}
     aria-describedby={describedBy}
-    aria-invalid={error ? 'true' : undefined}>
+    aria-invalid={error ? 'true' : undefined}
+  >
     {#each choices as choice (choice.value)}
       <label class="choice">
         <input
@@ -79,6 +84,8 @@ field that belongs to the same question.
           {name}
           value={choice.value}
           {required}
+          {disabled}
+          aria-describedby={describedBy}
           bind:group={value}
         />
         <Icon name={choice.icon} size={18} />
@@ -91,4 +98,4 @@ field that belongs to the same question.
     <p id={hintId} class="text-sm whitespace-normal opacity-80">{hint}</p>
   {/if}
   {@render children?.()}
-</fieldset>
+</div>

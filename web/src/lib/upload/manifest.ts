@@ -4,16 +4,9 @@
  * The server checks every name again (record 0065); these checks only
  * say what is wrong before a round trip.
  */
-import type { NewSubmission, Source } from '#lib/api/submissions.js';
+import type { NewSubmission } from '#lib/api/submissions.js';
 import { API_DETAILS } from '#lib/copy/deck.js';
-import type { PickedAlbum } from './picked.svelte.js';
-
-/** The batch's answer to the source question, which an album may override. */
-export interface SourceAnswer {
-  source: Source | undefined;
-  storeURL: string;
-  note: string;
-}
+import type { PickedAlbum, SourceAnswer } from './picked.svelte.js';
 
 /**
  * A field's error, keyed by the field: `source`, `artist`, `album`,
@@ -25,7 +18,7 @@ const YEAR = /^\d{4}$/;
 
 /** The source answer that applies to `album`: its own when it has one, else the batch's. */
 export function answerFor(album: PickedAlbum, batch: SourceAnswer): SourceAnswer {
-  return album.ownSource ? { source: album.source, storeURL: album.storeURL, note: album.note } : batch;
+  return album.own ?? batch;
 }
 
 /**

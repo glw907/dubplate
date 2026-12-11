@@ -5,6 +5,7 @@
  * every answer the page asks about it before upload.
  */
 import type { Source } from '#lib/api/submissions.js';
+import { albumFromName, extensionOf, trackFromName, withoutExtension } from './names.js';
 
 /** How an album goes in: "Add as" (deck `kind_*`). */
 export type Kind = 'album' | 'unlisted' | 'tracks';
@@ -15,22 +16,48 @@ export interface PickedFile {
   file: File;
 }
 
-/** A track's names, as "Name each track" holds them. */
-export interface TrackNames {
-  path: string;
-  artist: string;
-  title: string;
+/**
+ * One answer to the source question: the batch's, or an album's own.
+ * A class, so a page can pass it down and bind into it without owning a
+ * proxy across components.
+ */
+export class SourceAnswer {
+  source = $state<Source | undefined>();
+  storeURL = $state('');
+  note = $state('');
+
+  /** A copy of `other`, the starting point for an album's own answer. */
+  static from(other: SourceAnswer): SourceAnswer {
+    const copy = new SourceAnswer();
+    copy.source = other.source;
+    copy.storeURL = other.storeURL;
+    copy.note = other.note;
+    return copy;
+  }
+}
+
+/**
+ * A track's names, as "Name each track" holds them. `named` keeps what
+ * the file name gave, so the tags replace only a field the member left
+ * as it was.
+ */
+export class TrackNames {
+  readonly path: string;
+  readonly named: { artist: string; title: string };
+  artist = $state('');
+  title = $state('');
+
+  constructor(path: string) {
+    this.path = path;
+    this.named = trackFromName(path);
+    this.artist = this.named.artist;
+    this.title = this.named.title;
+  }
 }
 
 // The music extensions the server reads as audio (`internal/intake/gate/policy.go`):
 // separate tracks send these alone, since the server refuses an extra there.
 const AUDIO = ['.flac', '.mp3', '.m4a', '.ogg', '.opus', '.wav', '.aiff'];
-
-/** A file name's extension, lower case with its dot, or empty. */
-export function extensionOf(name: string): string {
-  const dot = name.lastIndexOf('.');
-  return dot <= 0 ? '' : name.slice(dot).toLowerCase();
-}
 
 function isAudio(path: string): boolean {
   return AUDIO.includes(extensionOf(path));
@@ -52,16 +79,17 @@ export class PickedAlbum {
   /** The files separate tracks send: the music files alone. */
   readonly audio: PickedFile[];
 
+  /** What the album's own name gave its unlisted names, for the tags to replace while untouched. */
+  readonly named: { artist: string; album: string };
+  /** Each music file's names, filled from its file name at once and from its tags once read. */
+  readonly tracks: TrackNames[];
+
   kind = $state<Kind>('album');
-  /** Whether this album answers the source question for itself. */
-  ownSource = $state(false);
-  source = $state<Source | undefined>();
-  storeURL = $state('');
-  note = $state('');
+  /** The album's own source answer, which applies once `ownSource` is set. */
+  own = $state<SourceAnswer | null>(null);
   artist = $state('');
   album = $state('');
   year = $state('');
-  tracks = $state<TrackNames[]>([]);
 
   constructor(name: string, container: 'files' | 'zip', files: PickedFile[]) {
     this.name = name;
@@ -69,6 +97,15 @@ export class PickedAlbum {
     this.files = files;
     this.size = files.reduce((sum, f) => sum + f.file.size, 0);
     this.audio = files.filter((f) => isAudio(f.path));
+    this.named = albumFromName(name);
+    this.artist = this.named.artist;
+    this.album = this.named.album;
+    this.tracks = container === 'files' ? this.audio.map((f) => new TrackNames(f.path)) : [];
+  }
+
+  /** Whether this album answers the source question for itself. */
+  get ownSource(): boolean {
+    return this.own !== null;
   }
 
   /** Whether "Separate tracks" can apply: loose music files, never a .zip, whose contents the page cannot name. */
@@ -81,12 +118,6 @@ function folderName(file: File): string | null {
   const rel = file.webkitRelativePath;
   const slash = rel.indexOf('/');
   return slash > 0 ? rel.slice(0, slash) : null;
-}
-
-/** `name` without its extension. */
-export function withoutExtension(name: string): string {
-  const ext = extensionOf(name);
-  return ext ? name.slice(0, -ext.length) : name;
 }
 
 /**
@@ -143,7 +174,8 @@ async function folderFiles(dir: FileSystemDirectoryEntry, prefix: string, into: 
 }
 
 /**
- * The albums one drop makes, by {@link albumsFromFiles}' rules. A dropped
+ * The albums one drop makes, by {@link albumsFromFiles}' rules and in
+ * the drop's order. A dropped
  * folder is walked through its entry; a drop that carries no entries (a
  * browser without the entry API, or a drop built by script) is read as
  * loose files. The entries are taken before the first await, since the
@@ -156,7 +188,9 @@ export async function albumsFromDrop(data: DataTransfer): Promise<PickedAlbum[]>
   if (entries.length === 0 || entries.some((e) => e.entry === null)) {
     return albumsFromFiles(Array.from(data.files));
   }
-  const albums: PickedAlbum[] = [];
+  // Folders and loose files keep the drop's order; the loose files form
+  // their album where the first of them was.
+  const albums: (PickedAlbum | 'loose')[] = [];
   const loose: File[] = [];
   for (const { entry, file } of entries) {
     if (entry?.isDirectory) {
@@ -164,8 +198,9 @@ export async function albumsFromDrop(data: DataTransfer): Promise<PickedAlbum[]>
       await folderFiles(entry as FileSystemDirectoryEntry, '', files);
       if (files.length > 0) albums.push(new PickedAlbum(entry.name, 'files', files));
     } else if (file !== null) {
+      if (loose.length === 0) albums.push('loose');
       loose.push(file);
     }
   }
-  return [...albums, ...albumsFromFiles(loose)];
+  return albums.flatMap((a) => (a === 'loose' ? albumsFromFiles(loose) : [a]));
 }

@@ -15,6 +15,10 @@ the browser. Entering and leaving the page's children fires a
 the drag has left the page. A file dropped anywhere is taken here, so
 the browser never opens it in place of the page.
 
+Focus never drops to the page: a removed row hands it to the next row's
+menu, Start over and a finished upload to the picker button, and a
+refusal to its alert, which the layout's live region also announces.
+
 The server serves the document only behind the member gate, but the
 client router can render this page with no request (the wordmark, the
 Continue link, or Back after signing out), so a refusal of the
@@ -22,15 +26,16 @@ operation as signed out reads as the deck's signed-out line.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
+  import Alert from '#lib/components/Alert.svelte';
   import SiteHeader from '#lib/components/SiteHeader.svelte';
   import { createSubmission, type Rejects } from '#lib/api/submissions.js';
   import { documentTitle } from '#lib/copy/title.js';
-  import { DROP, EMPTY, INTRO, INTRO_IOS, UPLOAD_TITLE } from '#lib/copy/upload.js';
-  import { announceFeedback, failureFeedback, failureText } from '#lib/feedback.js';
+  import { DROP, EMPTY, INTRO, INTRO_IOS, UPLOAD_TITLE, WRONG } from '#lib/copy/upload.js';
+  import { announceFeedback, failureFeedback, failureText, type Feedback } from '#lib/feedback.js';
   import FilmPhoto from '#lib/photos/FilmPhoto.svelte';
   import { CARNIVAL_FLOAT } from '#lib/photos/index.js';
-  import { fieldOfDetail, requestFor, type FieldErrors, type SourceAnswer } from '#lib/upload/manifest.js';
-  import { albumsFromDrop, albumsFromFiles, type PickedAlbum } from '#lib/upload/picked.svelte.js';
+  import { fieldOfDetail, requestFor, type FieldErrors } from '#lib/upload/manifest.js';
+  import { albumsFromDrop, albumsFromFiles, SourceAnswer, type PickedAlbum } from '#lib/upload/picked.svelte.js';
   import { isAppleTouch } from '#lib/upload/platform.js';
   import { prefill } from '#lib/upload/prefill.js';
   import { uploads } from '#lib/upload/uploads.svelte.js';
@@ -41,37 +46,54 @@ operation as signed out reads as the deck's signed-out line.
   const ios = isAppleTouch();
 
   let albums = $state<PickedAlbum[]>([]);
-  const blankAnswer = (): SourceAnswer => ({ source: undefined, storeURL: '', note: '' });
-
-  let batch = $state<SourceAnswer>(blankAnswer());
+  let batch = $state(new SourceAnswer());
   let errors = $state<Record<string, FieldErrors>>({});
   let batchSourceMissing = $state(false);
   let refused = $state<Rejects[]>([]);
-  let failure = $state('');
+  let failure = $state<Feedback | null>(null);
   let busy = $state(false);
   let dragging = $state(false);
   let depth = 0;
 
-  const empty = $derived(albums.length === 0 && uploads.list.length === 0 && refused.length === 0 && failure === '');
+  const empty = $derived(albums.length === 0 && uploads.list.length === 0 && refused.length === 0 && failure === null);
 
   async function add(picked: PickedAlbum[]): Promise<void> {
     if (picked.length === 0) return;
     refused = [];
-    failure = '';
+    failure = null;
     albums.push(...picked);
     await Promise.all(picked.map((a) => prefill(a)));
   }
 
-  function drop(album: PickedAlbum): void {
+  function forget(album: PickedAlbum): void {
     albums = albums.filter((a) => a !== album);
     delete errors[album.id];
   }
 
-  function startOver(): void {
+  // Focus goes where the member's next step is: a selector's element
+  // after the page settles, else the picker button.
+  async function focusAfter(selector: string | null): Promise<void> {
+    await tick();
+    const target = (selector && document.querySelector<HTMLElement>(selector)) || document.querySelector<HTMLElement>('#upload-choose');
+    target?.focus();
+  }
+
+  // The row after the removed one takes focus, or the one before, or the picker button.
+  async function removeAlbum(album: PickedAlbum): Promise<void> {
+    if (busy) return;
+    const at = albums.indexOf(album);
+    forget(album);
+    const next = albums[at] ?? albums[at - 1];
+    await focusAfter(next ? `#${next.id}-menu` : null);
+  }
+
+  async function startOver(): Promise<void> {
+    if (busy) return;
     albums = [];
     errors = {};
     batchSourceMissing = false;
-    batch = blankAnswer();
+    batch = new SourceAnswer();
+    await focusAfter(null);
   }
 
   // A radio group takes focus through its first radio, the group's tab stop.
@@ -93,32 +115,40 @@ operation as signed out reads as the deck's signed-out line.
       return;
     }
     busy = true;
-    failure = '';
+    failure = null;
     const nowRefused: Rejects[] = [];
     for (const { album, plan } of plans) {
-      if (!('request' in plan)) continue;
+      // An album taken off the list since Upload was pressed is not sent.
+      if (!('request' in plan) || !albums.includes(album)) continue;
       const result = await createSubmission(plan.request);
       if (result.kind === 'ok') {
         uploads.add(album, result.value);
-        drop(album);
+        forget(album);
       } else if (result.kind === 'refused_manifest') {
         nowRefused.push(result.rejects);
-        drop(album);
+        forget(album);
       } else {
         const failed = result.failure;
         const field = failed.kind === 'refused' ? fieldOfDetail(failed.detail, album) : null;
         if (field !== null) {
           errors[album.id] = { ...errors[album.id], [field]: failureText(failed) };
         } else {
-          failure = failureText(failed);
-          announceFeedback(failureFeedback(failed));
+          failure = failureFeedback(failed);
+          announceFeedback(failure);
           break;
         }
       }
     }
     refused = nowRefused;
     busy = false;
-    if (Object.keys(errors).length > 0) await focusFirstError();
+    if (Object.keys(errors).length > 0) {
+      await focusFirstError();
+    } else if (nowRefused.length > 0) {
+      announceFeedback({ text: WRONG.heading, tone: 'error' });
+      await focusAfter('#upload-refused');
+    } else if (albums.length === 0) {
+      await focusAfter(null);
+    }
   }
 
   function carriesFiles(event: DragEvent): boolean {
@@ -138,18 +168,29 @@ operation as signed out reads as the deck's signed-out line.
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
   }
 
+  function dragEnd(): void {
+    depth = 0;
+    dragging = false;
+  }
+
+  // A leave toward nothing has left the window: some browsers skip the
+  // matching leaves then, so the count would never reach zero.
   function dragLeave(event: DragEvent): void {
     if (!carriesFiles(event)) return;
-    depth = Math.max(0, depth - 1);
+    depth = event.relatedTarget === null ? 0 : Math.max(0, depth - 1);
     if (depth === 0) dragging = false;
   }
 
   async function dropped(event: DragEvent): Promise<void> {
     if (!carriesFiles(event) || !event.dataTransfer) return;
     event.preventDefault();
-    depth = 0;
-    dragging = false;
-    await add(await albumsFromDrop(event.dataTransfer));
+    dragEnd();
+    try {
+      await add(await albumsFromDrop(event.dataTransfer));
+    } catch {
+      failure = failureFeedback({ kind: 'failed' });
+      announceFeedback(failure);
+    }
   }
 </script>
 
@@ -157,7 +198,7 @@ operation as signed out reads as the deck's signed-out line.
   <title>{documentTitle(UPLOAD_TITLE)}</title>
 </svelte:head>
 
-<svelte:window ondragenter={dragEnter} ondragover={dragOver} ondragleave={dragLeave} ondrop={dropped} />
+<svelte:window ondragenter={dragEnter} ondragover={dragOver} ondragleave={dragLeave} ondrop={dropped} ondragend={dragEnd} onblur={dragEnd} />
 
 <SiteHeader />
 
@@ -173,7 +214,7 @@ operation as signed out reads as the deck's signed-out line.
     <WrongFiles {refused} />
   {/if}
   {#if failure}
-    <div role="alert" class="alert alert-soft alert-warning"><p>{failure}</p></div>
+    <Alert tone={failure.tone}><p>{failure.text}</p></Alert>
   {/if}
   {#if albums.length > 0}
     <ReadyList
@@ -182,8 +223,8 @@ operation as signed out reads as the deck's signed-out line.
       {errors}
       {batchSourceMissing}
       {busy}
-      onremove={drop}
-      onstartover={startOver}
+      onremove={(album) => void removeAlbum(album)}
+      onstartover={() => void startOver()}
       onupload={() => void upload()}
     />
   {/if}
