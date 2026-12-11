@@ -15,11 +15,13 @@ import (
 
 // A Proposal is the matcher's answer for one album: beets' Proposal
 // (autotag/match.py:247-249) plus the action beets' own quiet-mode
-// mapping would take.
+// mapping would take. Credits holds each looked-up release's credits by
+// its release id, the candidate's Info.AlbumID.
 type Proposal struct {
 	Candidates     []matcher.Candidate // ascending distance, stable
 	Recommendation matcher.Recommendation
 	Action         matcher.Action
+	Credits        map[string]musicbrainz.Credits
 }
 
 // Album is tag_album (autotag/match.py:383-468).
@@ -43,8 +45,9 @@ func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.Item
 	}
 
 	likelies, consensus := matcher.MostCommonTags(items)
+	credits := make(map[string]musicbrainz.Credits)
 	add := func(mbid string) error {
-		info, err := client.AlbumForID(ctx, mbid, tun)
+		info, c, err := client.AlbumForID(ctx, mbid, tun)
 		if err != nil {
 			if errors.Is(err, musicbrainz.ErrNotFound) {
 				return nil
@@ -52,6 +55,7 @@ func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.Item
 			return fmt.Errorf("autotag: looking up %s: %w", mbid, err)
 		}
 		cands.Add(items, info, evalDate)
+		credits[info.AlbumID] = c
 		return nil
 	}
 
@@ -63,7 +67,7 @@ func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.Item
 
 		// beets recommends on the insertion-order list here
 		// (match.py:430); with at most one candidate the order is moot.
-		if p := propose(tun, cands.All()); !tun.Timid && p.Recommendation == matcher.RecStrong {
+		if p := propose(tun, cands.All(), credits); !tun.Timid && p.Recommendation == matcher.RecStrong {
 			return p, nil
 		}
 	}
@@ -79,12 +83,12 @@ func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.Item
 		}
 	}
 
-	return propose(tun, cands.Sorted()), nil
+	return propose(tun, cands.Sorted(), credits), nil
 }
 
-// propose returns the Proposal for cands: its recommendation and the
-// action quiet mode maps that recommendation to.
-func propose(tun matcher.Tunables, cands []matcher.Candidate) *Proposal {
+// propose returns the Proposal for cands: its recommendation, the
+// action quiet mode maps that recommendation to, and credits.
+func propose(tun matcher.Tunables, cands []matcher.Candidate, credits map[string]musicbrainz.Credits) *Proposal {
 	rec := matcher.Recommend(tun, cands)
-	return &Proposal{Candidates: cands, Recommendation: rec, Action: matcher.ActionFor(tun, rec)}
+	return &Proposal{Candidates: cands, Recommendation: rec, Action: matcher.ActionFor(tun, rec), Credits: credits}
 }

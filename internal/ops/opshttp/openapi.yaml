@@ -182,7 +182,15 @@ paths:
         refusal by a reject reason answers 400 with error.rejects, every
         failing file listed with its reason. A limit (uploads paused, too
         many uploads open, over a quota, no space) answers 409 with the same
-        field, and a free-space read that fails answers 503.
+        field, and a free-space read that fails answers 503. An album with
+        route "unlisted" lands in "Unlisted music", needs entered_artist and
+        entered_album, and is accepted once its check passes, with no match.
+        Each loose music file of separate tracks needs entered_artist and
+        entered_title. A name that is missing where needed answers
+        invalid_request with detail blank_entered_artist,
+        blank_entered_album, or blank_entered_title; one past 512 bytes with
+        the field's long_ detail; and one holding a control character or a
+        bidi control with the field's invalid_ detail.
       requestBody:
         required: true
         content:
@@ -272,8 +280,10 @@ paths:
         collection already holds it. A missing or blank entered_artist or
         entered_album answers invalid_request with detail
         blank_entered_artist or blank_entered_album, one past 512 bytes with
-        long_entered_artist or long_entered_album, and an entered_year
-        outside 1000 to 9999 with entered_year.
+        long_entered_artist or long_entered_album, one holding a control
+        character or a bidi control with invalid_entered_artist or
+        invalid_entered_album, and an entered_year outside 1000 to 9999
+        with entered_year.
         Answers conflict from any other state.
       requestBody:
         required: true
@@ -404,8 +414,13 @@ components:
                 - manifest
                 - blank_entered_artist
                 - long_entered_artist
+                - invalid_entered_artist
                 - blank_entered_album
                 - long_entered_album
+                - invalid_entered_album
+                - blank_entered_title
+                - long_entered_title
+                - invalid_entered_title
                 - entered_year
             rejects: { $ref: "#/components/schemas/Rejects" }
     UserID:
@@ -530,6 +545,8 @@ components:
       properties:
         path: { type: string }
         size: { type: integer, format: int64 }
+        entered_artist: { type: string, description: "Trimmed of surrounding space, at most 512 bytes, with no control character (Unicode Cc) and no bidi control (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069)." }
+        entered_title: { type: string, description: "Trimmed of surrounding space, at most 512 bytes, with no control character (Unicode Cc) and no bidi control (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069)." }
     CreateSubmissionRequest:
       type: object
       required: [verdict_unit, container, files, source]
@@ -546,6 +563,13 @@ components:
         source: { type: string }
         source_note: { type: string }
         store_url: { type: string, maxLength: 2048 }
+        route:
+          type: string
+          enum: ["", unlisted]
+          description: Only an album names "unlisted"; separate tracks always take that route.
+        entered_artist: { type: string, description: "Trimmed of surrounding space, at most 512 bytes, with no control character (Unicode Cc) and no bidi control (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069)." }
+        entered_album: { type: string, description: "Trimmed of surrounding space, at most 512 bytes, with no control character (Unicode Cc) and no bidi control (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069)." }
+        entered_year: { type: integer, minimum: 1000, maximum: 9999 }
     CreatedFile:
       type: object
       required: [path, file_id]
@@ -562,13 +586,16 @@ components:
           items: { $ref: "#/components/schemas/CreatedFile" }
     SubmissionSummary:
       type: object
-      required: [submission_id, state, verdict_unit, created_at, updated_at]
+      required: [submission_id, state, verdict_unit, artist, album, route, created_at, updated_at]
       properties:
         submission_id: { $ref: "#/components/schemas/SubmissionID" }
         state: { type: string }
         verdict_unit:
           type: string
           enum: [album, track]
+        artist: { type: string, description: "The matched release's name once the album has one, and before then the name the member entered or, where it entered none, the one the probe read from the files' tags." }
+        album: { type: string, description: "The matched release's name once the album has one, and before then the name the member entered or, where it entered none, the one the probe read from the files' tags." }
+        route: { type: string, enum: ["", unlisted], description: "unlisted for Unlisted music, and empty for the main route." }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     ListSubmissionsResponse:
@@ -606,13 +633,19 @@ components:
         reason: { $ref: "#/components/schemas/Reason" }
     SubmissionFile:
       type: object
-      required: [file_id, path, size, received, reason]
+      required: [file_id, path, size, received, reason, entered_artist, entered_title]
       properties:
         file_id: { $ref: "#/components/schemas/SubmissionID" }
         path: { type: string }
         size: { type: integer, format: int64 }
         received: { type: boolean }
         reason: { $ref: "#/components/schemas/NullableReason" }
+        entered_artist:
+          type: string
+          description: The member's name for the file's artist, or empty when it gave none.
+        entered_title:
+          type: string
+          description: The member's name for the file's title, or empty when it gave none.
     SubmissionWarning:
       type: object
       required: [reason, subject]
@@ -624,13 +657,16 @@ components:
             - { type: "null" }
     SubmissionResponse:
       type: object
-      required: [submission_id, state, verdict_unit, container, source, created_at, updated_at, events, files, warnings]
+      required: [submission_id, state, verdict_unit, artist, album, route, container, source, created_at, updated_at, events, files, warnings]
       properties:
         submission_id: { $ref: "#/components/schemas/SubmissionID" }
         state: { type: string }
         verdict_unit:
           type: string
           enum: [album, track]
+        artist: { type: string, description: "The matched release's name once the album has one, and before then the name the member entered or, where it entered none, the one the probe read from the files' tags." }
+        album: { type: string, description: "The matched release's name once the album has one, and before then the name the member entered or, where it entered none, the one the probe read from the files' tags." }
+        route: { type: string, enum: ["", unlisted], description: "unlisted for Unlisted music, and empty for the main route." }
         container:
           type: string
           enum: [files, zip]

@@ -52,10 +52,11 @@ type memberVerdict struct {
 // file, and extras, the paths of the rest. An album with a failing file
 // is rejected and its per-file verdicts say why; one whose files all
 // pass meets the album checks, and passing them waits in matching with
-// its key and warnings. Separate tracks are accepted while one passes,
-// and the extras a separate-tracks archive dropped are named in a
-// warning each.
-func (v *verdict) conclude(unit gate.Unit, results []gate.FileResult, extras []string) {
+// its key and warnings, or, on the unlisted route, which MusicBrainz
+// never matches, is accepted. Separate tracks are accepted while one
+// passes, and the extras a separate-tracks archive dropped are named in
+// a warning each.
+func (v *verdict) conclude(unit gate.Unit, unlisted bool, results []gate.FileResult, extras []string) {
 	if unit == gate.UnitTrack {
 		v.to = stateRejected
 		if slices.ContainsFunc(results, func(r gate.FileResult) bool { return r.Code == "" }) {
@@ -76,6 +77,9 @@ func (v *verdict) conclude(unit gate.Unit, results []gate.FileResult, extras []s
 		return
 	}
 	v.to, v.albumKey = stateMatching, album.Key
+	if unlisted {
+		v.to = stateAccepted
+	}
 	for _, code := range album.Warnings {
 		v.warnings = append(v.warnings, gate.FileReason{Reason: reject.Of(code)})
 	}

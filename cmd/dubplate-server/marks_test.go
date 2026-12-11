@@ -152,3 +152,48 @@ func TestProductionRegistry_AdminEmailDescriptionNamesItsSeedRole(t *testing.T) 
 	}
 	t.Fatal("DUBPLATE_ADMIN_EMAIL is not an owned wall row")
 }
+
+// TestPictureSettingsAreRegistered pins the four picture-source lists
+// the production registry declares: each a list over its kind's
+// sources, read at the next operation, and none sensitive, so an admin
+// turns a source on or reorders the walk with no fresh sign-in.
+func TestPictureSettingsAreRegistered(t *testing.T) {
+	coverSources := []string{"cover_art_archive", "files", "discogs", "deezer"}
+	photoSources := []string{"wikimedia_commons", "discogs", "deezer"}
+	want := []struct {
+		key, def string
+		values   []string
+	}{
+		{"DUBPLATE_PICTURES_COVER_ORDER", "cover_art_archive,files,discogs,deezer", coverSources},
+		{"DUBPLATE_PICTURES_PHOTO_ORDER", "wikimedia_commons,discogs,deezer", photoSources},
+		{"DUBPLATE_PICTURES_COVER_SOURCES", "cover_art_archive,files", coverSources},
+		{"DUBPLATE_PICTURES_PHOTO_SOURCES", "wikimedia_commons", photoSources},
+	}
+	reg := newProductionRegistry()
+	for _, w := range want {
+		t.Run(w.key, func(t *testing.T) {
+			s, ok := reg.Setting(w.key)
+			if !ok {
+				t.Fatalf("%s is not a registered setting", w.key)
+			}
+			if s.Kind != config.KindList {
+				t.Errorf("Kind = %v, want KindList", s.Kind)
+			}
+			if s.Default != w.def {
+				t.Errorf("Default = %q, want %q", s.Default, w.def)
+			}
+			if !slices.Equal(s.Values, w.values) {
+				t.Errorf("Values = %v, want %v", s.Values, w.values)
+			}
+			if s.Sensitivity != config.NotSensitive {
+				t.Errorf("Sensitivity = %v, want NotSensitive", s.Sensitivity)
+			}
+			if s.Apply != config.ApplyNextOperation {
+				t.Errorf("Apply = %v, want next operation", s.Apply)
+			}
+			if err := s.Validate(w.def); err != nil {
+				t.Errorf("Validate(default) = %v, want nil", err)
+			}
+		})
+	}
+}

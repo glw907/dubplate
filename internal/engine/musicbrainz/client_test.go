@@ -308,7 +308,7 @@ func TestAlbumForIDMergesThePseudoAndActualRelease(t *testing.T) {
 	})
 	c := newTestClient(t, rt)
 
-	info, err := c.AlbumForID(context.Background(), pseudoID, matcher.DefaultTunables())
+	info, _, err := c.AlbumForID(context.Background(), pseudoID, matcher.DefaultTunables())
 	if err != nil {
 		t.Fatalf("AlbumForID: %v", err)
 	}
@@ -340,7 +340,7 @@ func TestAlbumForIDReportsAMissingPseudoReleaseTargetAsNotFound(t *testing.T) {
 	})
 	c := newTestClient(t, rt)
 
-	info, err := c.AlbumForID(context.Background(), pseudoID, matcher.DefaultTunables())
+	info, _, err := c.AlbumForID(context.Background(), pseudoID, matcher.DefaultTunables())
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("AlbumForID() = %v, %v, want an error wrapping ErrNotFound", info, err)
 	}
@@ -372,7 +372,7 @@ func TestAlbumForIDKeepsTheActualReleaseErrorChain(t *testing.T) {
 	})
 	c := newTestClient(t, rt)
 
-	_, err := c.AlbumForID(ctx, pseudoID, matcher.DefaultTunables())
+	_, _, err := c.AlbumForID(ctx, pseudoID, matcher.DefaultTunables())
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("AlbumForID() = %v, want an error wrapping context.Canceled", err)
 	}

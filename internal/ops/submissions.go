@@ -21,9 +21,15 @@ const (
 
 // A ManifestFile is one file a member declares when creating a
 // submission.
+//
+// EnteredArtist and EnteredTitle are the names the member gives the
+// file. Every file of a "track" submission needs both, and an album's
+// file may carry them as hints.
 type ManifestFile struct {
-	Path string `json:"path"`
-	Size int64  `json:"size"`
+	Path          string `json:"path"`
+	Size          int64  `json:"size"`
+	EnteredArtist string `json:"entered_artist,omitempty"`
+	EnteredTitle  string `json:"entered_title,omitempty"`
 }
 
 // A CreateSubmissionRequest declares a submission before any byte is
@@ -41,6 +47,17 @@ type CreateSubmissionRequest struct {
 	Source     string `json:"source"`
 	SourceNote string `json:"source_note,omitempty"`
 	StoreURL   string `json:"store_url,omitempty"`
+	// Route is "" for the main route or "unlisted" for "Unlisted music",
+	// and only an album names it: separate tracks always take the
+	// unlisted route.
+	Route string `json:"route,omitempty"`
+	// EnteredArtist, EnteredAlbum, and EnteredYear are the member's names
+	// for an album. The unlisted route requires the first two, and the
+	// main route takes them as hints. EnteredYear is nil when the member
+	// gives none.
+	EnteredArtist string `json:"entered_artist,omitempty"`
+	EnteredAlbum  string `json:"entered_album,omitempty"`
+	EnteredYear   *int   `json:"entered_year,omitempty"`
 }
 
 // A CreatedFile is the id a declared file uploads under.
@@ -60,11 +77,18 @@ type CreateSubmissionResponse struct {
 // no fields.
 type ListSubmissionsRequest struct{}
 
-// A SubmissionSummary is one row of the caller's list.
+// A SubmissionSummary is one row of the caller's list. Artist and Album
+// are the matched release's names once the album has a release, and
+// otherwise the names the member entered or the probe read from the
+// files' tags. Route is "" for the main route and "unlisted" for
+// "Unlisted music".
 type SubmissionSummary struct {
 	SubmissionID id.ID     `json:"submission_id"`
 	State        string    `json:"state"`
 	VerdictUnit  string    `json:"verdict_unit"`
+	Artist       string    `json:"artist"`
+	Album        string    `json:"album"`
+	Route        string    `json:"route"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
 }
@@ -91,12 +115,17 @@ type SubmissionEvent struct {
 
 // A SubmissionFile is one file's progress and the reason it was
 // refused. Reason is nil for a file that passed or has no answer yet.
+//
+// EnteredArtist and EnteredTitle are the names the member gave the
+// file, empty when it gave none.
 type SubmissionFile struct {
-	FileID   id.ID          `json:"file_id"`
-	Path     string         `json:"path"`
-	Size     int64          `json:"size"`
-	Received bool           `json:"received"`
-	Reason   *reject.Reason `json:"reason"`
+	FileID        id.ID          `json:"file_id"`
+	Path          string         `json:"path"`
+	Size          int64          `json:"size"`
+	Received      bool           `json:"received"`
+	Reason        *reject.Reason `json:"reason"`
+	EnteredArtist string         `json:"entered_artist"`
+	EnteredTitle  string         `json:"entered_title"`
 }
 
 // A SubmissionWarning is a reason that never blocks. Subject is the
@@ -108,11 +137,15 @@ type SubmissionWarning struct {
 
 // A GetSubmissionResponse carries one of the caller's submissions with
 // its journey, its files, and its warnings. A path or name that is not
-// valid UTF-8 is rendered with the replacement character.
+// valid UTF-8 is rendered with the replacement character. Artist,
+// Album, and Route read as [SubmissionSummary]'s do.
 type GetSubmissionResponse struct {
 	SubmissionID id.ID               `json:"submission_id"`
 	State        string              `json:"state"`
 	VerdictUnit  string              `json:"verdict_unit"`
+	Artist       string              `json:"artist"`
+	Album        string              `json:"album"`
+	Route        string              `json:"route"`
 	Container    string              `json:"container"`
 	Source       string              `json:"source"`
 	CreatedAt    time.Time           `json:"created_at"`

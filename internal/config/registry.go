@@ -340,8 +340,8 @@ func (r *Registry) IdentitySources() []IdentitySource {
 //
 // Registration builds s's validator from its bounds and panics on a
 // declaration that could never be read: a kind with no bound, a bound
-// that does not parse or a floor above the ceiling, a KindString
-// setting with no allowed values or a bound of another kind, a default
+// that does not parse or a floor above the ceiling, a KindString or
+// KindList setting with no allowed values or a bound of another kind, a default
 // that does not parse or falls outside the bounds, an apply mode
 // left at its zero value or set to one no one named, or a missing
 // description or sensitivity.

@@ -1130,7 +1130,8 @@ one-line how, because a member genuinely has to learn it, and a
 collection is a product concept once a deployment has more than one. A
 third context: a reject reason names the formats a member's files must be in
 ("FLAC", and "ID3 tags" in the `id3-tags` reason), because the member has to
-act on the name. The rule bars the word anywhere else.
+act on the name. A fourth context: the upload page's intro, because a member must act on the word before
+uploading (Geoff, 2026-12-10). The rule bars the word anywhere else.
 "beets" and "matcher" never reach a member. Chatty filler is refused, and
 so is a string implying the system has intentions about a member's files,
 which is the honesty rule under cairn's personification ban and does not

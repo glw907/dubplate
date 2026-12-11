@@ -39,7 +39,8 @@ func (t Threshold) decl() KeyDecl {
 	return KeyDecl{Key: t.Key, Description: t.Description, Sensitivity: t.Sensitivity}
 }
 
-// validateThreshold panics if t's Kind names no parser, its Default
+// validateThreshold panics if t's Kind names no parser or is KindList,
+// which only a setting takes, its Default
 // does not parse under Kind, a KindString threshold carries a bound no
 // string compares against, or a bound does not parse, is out of order,
 // or excludes the Default. Each is a registration bug, never an
@@ -50,6 +51,8 @@ func validateThreshold(t Threshold) {
 	switch {
 	case errors.Is(err, errUnnamedKind):
 		panic(fmt.Sprintf("%s: unnamed threshold kind %v", t.Key, t.Kind))
+	case t.Kind == KindList:
+		panic(fmt.Sprintf("%s: a threshold cannot be KindList; a list is a setting's kind", t.Key))
 	case err != nil, t.Kind == KindString && t.Default == "":
 		panic(fmt.Sprintf("%s: invalid default %q", t.Key, t.Default))
 	case t.Kind == KindString && (t.Floor != "" || t.Ceiling != ""):

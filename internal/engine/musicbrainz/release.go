@@ -25,6 +25,7 @@ type Release struct {
 	Disambiguation string         `json:"disambiguation"`
 	Country        *string        `json:"country"`
 	Date           string         `json:"date"`
+	Barcode        string         `json:"barcode"`
 	Aliases        []alias        `json:"aliases"`
 	ArtistCredit   []creditPart   `json:"artist-credit"`
 	ReleaseEvents  []releaseEvent `json:"release-events"`
@@ -147,12 +148,19 @@ func (n *wireInt) UnmarshalJSON(data []byte) error {
 }
 
 // relation is one entry of a release's generic relations array. Release
-// is nil on any relation whose target is not a release.
+// is nil on any relation whose target is not a release, and URL on any
+// whose target is not a URL.
 type relation struct {
 	TargetType string          `json:"target-type"`
 	Type       string          `json:"type"`
 	Direction  string          `json:"direction"`
 	Release    *relationTarget `json:"release"`
+	URL        *relationURL    `json:"url"`
+}
+
+// relationURL is a URL relation's target.
+type relationURL struct {
+	Resource string `json:"resource"`
 }
 
 // relationTarget is a relation's target entity.

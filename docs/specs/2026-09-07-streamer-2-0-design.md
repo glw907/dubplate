@@ -493,7 +493,8 @@ request. The cover-art endpoint resizes on demand with `golang.org/x/image`, enc
 JPEG otherwise, and writes each variant into the same content-keyed cache the transcoder uses under (art hash, size,
 format). Variants are immutable, served with a one-year cache lifetime and an ETag. A missing cover returns a generated
 placeholder, never a 404. `getCoverArt` accepts the dedicated coverArt id and, for legacy clients, an entity id under
-the same lookup rule. Artist images are on the 2.1 list.
+the same lookup rule. Amended 2026-12-10: artist photos arrive with the intake web and pictures spec (`internal/pictures`,
+task `artist-rows`).
 
 ### Search
 
@@ -957,7 +958,9 @@ Each hook names the rung whose plan weighs it. That plan states per task whether
 2. Folded sort key on the catalog row, rung 6 schema, computed at rung 9's tagging. The projector and the search index
    agree on folding without re-deriving it. The key prefers the sort tags of hook 13.
 3. Art blob recorded at admit, rung 6 schema and rung 9 admission. The admitted cover is stored content-addressed with
-   its hash on the row, and embedded pictures are extracted once, never at serve time.
+   its hash on the row, and embedded pictures are extracted once, never at serve time. Amended 2026-12-10: `internal/pictures`
+   builds the store (the intake web and pictures spec, task `picture-store`), and the catalog still owes the hash on the
+   album row.
 4. Play history as timestamped events, rung 6 schema. Any event-shaped table carries a timestamp and an event kind,
    never a bare counter.
 5. A stable identity, rung 5 and rung 6. Rung 6 mints a durable surrogate user id that per-user rows key on, and rung 5
@@ -1049,6 +1052,12 @@ Each hook names the rung whose plan weighs it. That plan states per task whether
     second sign-in method without rework, because a LAN install may have no mail relay for magic links. 0.8 builds
     neither the LAN sign-in nor the container image; it only keeps both possible. Added 2026-10-10 (Geoff: the
     standalone home install ships at 0.9, and 0.8 is built ready for it).
+25. The chosen cover written into the files members download, milestone `catalog`. The picture a library keeps for an
+    album is embedded in the audio files a member downloads, so the file and the library agree. Added 2026-12-10 (the
+    intake web and pictures spec).
+26. A member's own picture in a personal library, no 0.8 milestone. A member who keeps a library of their own may hold
+    a picture that differs from the group's one picture. 0.8 keeps one picture for everyone and only avoids a shape
+    that forbids this. Added 2026-12-10 (the intake web and pictures spec).
 
 ## Prior art
 
@@ -1091,7 +1100,7 @@ santhosh-tekuri/jsonschema) are architecture 2.0 chose against or already covers
 
 ## The 2.1 list
 
-Scrobbling (ListenBrainz, Last.fm); ratings; artist images; lyrics beyond the launch stub; transcode pre-warming per
+Scrobbling (ListenBrainz, Last.fm); ratings; lyrics beyond the launch stub; transcode pre-warming per
 profile; the first-party web player; metrics; an edit-distance search rerank built on `matcher.StringDist`; acoustic
 fingerprinting for untagged uploads; a DAP export profile in the local binary (path template, sanitizer, transcode rule,
 art writer, playlist writer), gated on a real device in the group; jukebox mode, if ever.

@@ -35,11 +35,13 @@ func (f *tusFixture) submitThroughTus(t *testing.T, seam *Service, m identity.Us
 	return resp
 }
 
-// tracksRequest declares separate tracks named 01.flac, 02.flac, ...
+// tracksRequest declares separate tracks named 01.flac, 02.flac, ...,
+// each with the artist and title a track needs.
 func tracksRequest(data ...[]byte) ops.CreateSubmissionRequest {
 	req := ops.CreateSubmissionRequest{VerdictUnit: "track", Container: "files", Source: "bought"}
 	for i, d := range data {
-		req.Files = append(req.Files, ops.ManifestFile{Path: "0" + strconv.Itoa(i+1) + ".flac", Size: int64(len(d))})
+		req.Files = append(req.Files, ops.ManifestFile{Path: "0" + strconv.Itoa(i+1) + ".flac", Size: int64(len(d)),
+			EnteredArtist: "Artist", EnteredTitle: "Track " + strconv.Itoa(i+1)})
 	}
 	return req
 }
