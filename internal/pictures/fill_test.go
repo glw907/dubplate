@@ -506,6 +506,13 @@ func TestFillWalksPhotos(t *testing.T) {
 		VALUES (?, NULL, 'Beth Gibbons', ?, ?, 'pending', 1)`, unlisted, sub, f.a)
 	exec(t, f.h, `INSERT INTO artist_photos (id, mb_artist_id, name, submission_id, user_id, state, updated_at)
 		VALUES (?, '00000000-0000-0000-0000-000000000001', 'Adrian Utley', ?, ?, 'pending', 1)`, waiting, sub, f.a)
+	// A row whose links don't decode, written before the linked one, must
+	// not hold it up. The schema checks that links is a JSON array, so
+	// the fixture is an array of the wrong shape.
+	exec(t, f.h, `UPDATE artist_photos SET rowid = 0 WHERE id = ?`, linked)
+	broken := id.ID{0x09}
+	exec(t, f.h, `INSERT INTO artist_photos (rowid, id, mb_artist_id, name, submission_id, user_id, links, links_at, state, updated_at)
+		VALUES (-1, ?, '00000000-0000-0000-0000-000000000002', 'Geoff Barrow', ?, ?, '[1, 2]', 1, 'pending', 1)`, broken, sub, f.a)
 
 	if err := f.s.fillPhotos(t.Context(), f.s.newWalker(slog.New(slog.DiscardHandler))); err != nil {
 		t.Fatalf("fillPhotos() error = %v", err)
@@ -533,6 +540,9 @@ func TestFillWalksPhotos(t *testing.T) {
 	}
 	if p := read(unlisted); p.state != "none" || p.hash != nil || p.source.Valid {
 		t.Errorf("unlisted artist = %+v, want none", p)
+	}
+	if p := read(broken); p.state != "none" {
+		t.Errorf("artist with undecodable links = %+v, want none", p)
 	}
 	if p := read(waiting); p.state != "pending" {
 		t.Errorf("artist waiting on links = %+v, want pending", p)

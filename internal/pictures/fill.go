@@ -261,10 +261,11 @@ func (s *Store) fillPhotos(ctx context.Context, w walker) error {
 	}
 	for _, q := range queue {
 		t := target{kind: kindPhoto, name: q.name}
-		if q.links.Valid {
-			if err := json.Unmarshal([]byte(q.links.String), &t.links); err != nil {
-				return fmt.Errorf("decode the links of artist row %s: %w", q.row, err)
-			}
+		// A row whose links don't decode walks with none, so it ends at
+		// none rather than holding the queue behind it.
+		if q.links.Valid && json.Unmarshal([]byte(q.links.String), &t.links) != nil {
+			w.log.Warn("photo fill read no links from an artist row", "artist_row", q.row.String())
+			t.links = nil
 		}
 		steps, err := w.steps(ctx, kindPhoto)
 		if err != nil {

@@ -118,6 +118,12 @@ func TestFetchRefusesAnUnlistedHost(t *testing.T) {
 				return
 			}
 			http.Redirect(w, r, fmt.Sprintf("https://ia800.us.archive.org/hops/%d", left-1), http.StatusFound)
+		case r.URL.Path == "/drop":
+			if hj, ok := w.(http.Hijacker); ok {
+				if conn, _, err := hj.Hijack(); err == nil {
+					_ = conn.Close()
+				}
+			}
 		case r.URL.Path == "/large":
 			_, _ = w.Write(make([]byte, 11_000_000))
 		case r.URL.Path == "/slow":
@@ -148,6 +154,7 @@ func TestFetchRefusesAnUnlistedHost(t *testing.T) {
 		{name: "a redirect to http", url: "https://coverartarchive.org/plain", want: errHostRefused},
 		{name: "a port", url: "https://coverartarchive.org:8443/image.jpg", want: errHostRefused},
 		{name: "a host that only ends in a listed name", url: "https://notarchive.org/image.jpg", want: errHostRefused},
+		{name: "a host not in ASCII", url: "https://ia\u0131.archive.org/image.jpg", want: errHostRefused},
 		{name: "a sixth hop", url: "https://coverartarchive.org/hops/6", want: errTooManyHops},
 		{name: "an 11 MB body", url: "https://coverartarchive.org/large", want: errTooManyBytes},
 		{name: "a slow body past the deadline", url: "https://coverartarchive.org/slow", want: context.DeadlineExceeded},
@@ -174,6 +181,16 @@ func TestFetchRefusesAnUnlistedHost(t *testing.T) {
 		})
 	}
 
+	t.Run("a failed request quotes no address", func(t *testing.T) {
+		const secret = "token=SecretLookingValue"
+		_, err := f.get(t.Context(), hosts, "https://coverartarchive.org/drop?"+secret, nil)
+		if err == nil {
+			t.Fatal("get over a dropped connection succeeded")
+		}
+		if strings.Contains(err.Error(), "SecretLookingValue") || strings.Contains(err.Error(), "/drop") {
+			t.Errorf("error %q quotes the address", err)
+		}
+	})
 	t.Run("five hops and a listed subdomain are followed", func(t *testing.T) {
 		got, err := f.get(t.Context(), hosts, "https://coverartarchive.org/hops/5", nil)
 		if err != nil || got.status != http.StatusOK || string(got.body) != "image" {

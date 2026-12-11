@@ -258,14 +258,29 @@ var errMalformed = errors.New("the token file does not hold the source's values"
 // name exactly the source's values, each of its shape, so a caller sends
 // only values a save could have written. No error quotes the file.
 func (s Store) Values(name string) (map[string]string, bool, error) {
-	if _, set, err := s.Mode(name); err != nil || !set {
+	if err := s.known(name); err != nil {
 		return nil, false, err
 	}
-	f, err := os.Open(filepath.Join(s.dir, name))
+	path := filepath.Join(s.dir, name)
+	before, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil, false, nil
+	case err != nil:
+		return nil, false, fmt.Errorf("read the token file: %w", err)
+	case !before.Mode().IsRegular():
+		return nil, false, errNotRegular
+	}
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, false, fmt.Errorf("open the token file: %w", err)
 	}
 	defer func() { _ = f.Close() }()
+	// The file opened must be the one checked, so a link swapped in
+	// between the two is refused.
+	if after, err := f.Stat(); err != nil || !os.SameFile(before, after) {
+		return nil, false, errNotRegular
+	}
 	data, err := io.ReadAll(io.LimitReader(f, maxFileBytes+1))
 	if err != nil {
 		return nil, false, fmt.Errorf("read the token file: %w", err)

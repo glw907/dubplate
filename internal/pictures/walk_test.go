@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -140,6 +141,17 @@ func TestWalkKeepsTheFirst(t *testing.T) {
 			wantCalls: []string{"deezer", "wikimedia_commons"}, wantSource: "wikimedia_commons", wantColor: yellow,
 		},
 		{
+			name: "a source's fifth candidate is not taken", kind: kindCover,
+			order: "files", on: "files",
+			fakes: map[string]fakeSource{
+				"files": {cands: []candidate{
+					pic(t, 100, 100, red, "a"), pic(t, 100, 100, red, "b"), pic(t, 100, 100, red, "c"),
+					pic(t, 100, 100, red, "d"), pic(t, 1200, 1200, blue, "e"),
+				}},
+			},
+			wantCalls: []string{"files"},
+		},
+		{
 			name: "a failing source is skipped and named", kind: kindCover,
 			order: "cover_art_archive,files", on: "cover_art_archive,files",
 			fakes: map[string]fakeSource{
@@ -230,5 +242,46 @@ func TestWalkFollowsLinkedIdsOnly(t *testing.T) {
 	res, err = walk(t.Context(), linked, steps, discard)
 	if err != nil || res.kept == nil || !slices.Equal(calls, []string{"wikimedia_commons"}) {
 		t.Errorf("walk with a link = kept %v, %v, calls %q; want the source asked and its photo kept", res.kept, err, calls)
+	}
+}
+
+// TestWalkCleansTheText proves a kept picture's credit, license, and
+// page are stored only when they pass: plain text within its length,
+// and an https page. A source's text is outside input.
+func TestWalkCleansTheText(t *testing.T) {
+	discard := slog.New(slog.DiscardHandler)
+	long := strings.Repeat("a", 301)
+	tests := []struct {
+		name                    string
+		credit, license, page   string
+		wantCredit, wantLicense string
+		wantPage                string
+	}{
+		{name: "plain text kept", credit: "Photo: Black Kite, CC BY-SA 3.0", license: "CC BY-SA 3.0",
+			page:       "https://commons.wikimedia.org/wiki/File:A.jpg",
+			wantCredit: "Photo: Black Kite, CC BY-SA 3.0", wantLicense: "CC BY-SA 3.0", wantPage: "https://commons.wikimedia.org/wiki/File:A.jpg"},
+		{name: "a line break", credit: "Photo:\nsomeone", license: "CC\tBY", page: "https://example.org/a\nb"},
+		{name: "a bidi control", credit: "Photo: \u202esomeone", license: "\u2066CC", page: "https://example.org/\u200f"},
+		{name: "too long", credit: long, license: long, page: "https://example.org/" + strings.Repeat("a", 2048)},
+		{name: "not https", credit: "ok", license: "ok", page: "http://example.org/a", wantCredit: "ok", wantLicense: "ok"},
+		{name: "userinfo", page: "https://user:pass@example.org/a"},
+		{name: "no host", page: "https:///a"},
+		{name: "invalid UTF-8", credit: "\xff", license: "\xfe"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := candidate{data: solid(t, 600, 600, red), credit: tt.credit, license: tt.license, sourceURL: tt.page}
+			k, err := keepCandidate(t.Context(), "files", c, discard)
+			if err != nil || k == nil {
+				t.Fatalf("keepCandidate = %v, %v; want the picture kept", k, err)
+			}
+			if k.cand.credit != tt.wantCredit || k.cand.license != tt.wantLicense || k.cand.sourceURL != tt.wantPage {
+				t.Errorf("kept credit %q, license %q, page %q; want %q, %q, %q",
+					k.cand.credit, k.cand.license, k.cand.sourceURL, tt.wantCredit, tt.wantLicense, tt.wantPage)
+			}
+			if k.cand.data != nil {
+				t.Error("the kept picture still holds the source's bytes")
+			}
+		})
 	}
 }

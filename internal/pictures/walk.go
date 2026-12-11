@@ -6,9 +6,12 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/glw907/dubplate/internal/tokens"
 )
@@ -22,6 +25,9 @@ const (
 	coverFloor = 500
 	photoFloor = 300
 )
+
+// maxCandidates is the most candidates a walk takes from one source.
+const maxCandidates = 4
 
 // A step is one source of a walk, by its settings name.
 type step struct {
@@ -124,7 +130,9 @@ func walk(ctx context.Context, t target, steps []step, log *slog.Logger) (walkRe
 			res.failed = append(res.failed, st.name)
 			continue
 		}
-		for _, c := range cands {
+		// A source answers at most maxCandidates, so a walk holds a
+		// bounded number of images.
+		for _, c := range cands[:min(len(cands), maxCandidates)] {
 			short, ok := shorterSide(c.data)
 			switch {
 			case !ok:
@@ -158,14 +166,60 @@ func keepCandidate(ctx context.Context, name string, c candidate, log *slog.Logg
 	n, err := normalize(ctx, c.data)
 	switch {
 	case err == nil:
-		// The source's bytes are done with once normalized.
-		c.data = nil
+		// The source's bytes are done with once normalized, and its text
+		// is outside input, kept only when it passes.
+		c.data, c.credit, c.license, c.sourceURL = nil, cleanText(c.credit), cleanText(c.license), cleanURL(c.sourceURL)
 		return &kept{pic: n, source: name, cand: c}, nil
 	case ctx.Err() != nil:
 		return nil, err
 	}
 	log.Info("picture walk passed over a candidate", "source", name, "error", err)
 	return nil, nil
+}
+
+// maxTextBytes and maxURLBytes bound a stored credit or license and a
+// stored source page.
+const (
+	maxTextBytes = 300
+	maxURLBytes  = 2048
+)
+
+// cleanText returns s when it is plain text of at most maxTextBytes,
+// and empty otherwise, so a source's bad credit is dropped rather than
+// stored or allowed to fail the row's write.
+func cleanText(s string) string {
+	if len(s) > maxTextBytes || !plainText(s) {
+		return ""
+	}
+	return s
+}
+
+// cleanURL returns s when it is plain text of at most maxURLBytes and
+// an absolute https URL with a host and no userinfo, and empty
+// otherwise.
+func cleanURL(s string) string {
+	if len(s) > maxURLBytes || !plainText(s) {
+		return ""
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return ""
+	}
+	return s
+}
+
+// plainText reports whether s is valid UTF-8 with no control character
+// or bidi control, the rule an entered name keeps.
+func plainText(s string) bool {
+	if !utf8.ValidString(s) {
+		return false
+	}
+	for _, r := range s {
+		if unicode.Is(unicode.Cc, r) || unicode.Is(unicode.Bidi_Control, r) {
+			return false
+		}
+	}
+	return true
 }
 
 // shorterSide reads the shorter side of data's image from its header,

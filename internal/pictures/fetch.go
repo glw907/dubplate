@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // The fetcher's limits.
@@ -106,9 +107,12 @@ func (f *fetcher) get(ctx context.Context, hosts []string, rawURL string, header
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		// The error names the URL, never a header, so a token sent as
-		// one stays out of it.
-		return fetched{}, fmt.Errorf("fetch a picture: %w", err)
+		// The client's error quotes the URL, query and all, so only its
+		// cause is kept, and no token an address carries reaches a log.
+		if ue, ok := errors.AsType[*url.Error](err); ok {
+			err = ue.Err
+		}
+		return fetched{}, fmt.Errorf("fetch a picture from %s: %w", u.Hostname(), err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
@@ -122,12 +126,20 @@ func (f *fetcher) get(ctx context.Context, hosts []string, rawURL string, header
 }
 
 // allowed reports whether u is an https URL with no port and no
-// userinfo, on one of hosts.
+// userinfo, on one of hosts, named in ASCII.
 func allowed(hosts []string, u *url.URL) bool {
 	if u.Scheme != "https" || u.User != nil || u.Port() != "" {
 		return false
 	}
-	host := strings.ToLower(u.Hostname())
+	host := u.Hostname()
+	// A host of other than ASCII is refused, so no case folding can make
+	// the name checked here differ from the one the transport dials.
+	for i := range len(host) {
+		if host[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	host = strings.ToLower(host)
 	for _, h := range hosts {
 		if host == h || (strings.HasPrefix(h, ".") && strings.HasSuffix(host, h)) {
 			return true
