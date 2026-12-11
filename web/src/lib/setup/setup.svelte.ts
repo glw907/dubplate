@@ -1,0 +1,154 @@
+/**
+ * The controller behind a setup page: whether the server lists the
+ * page's source, whether a token is saved, whether the admin's sign-in is
+ * recent enough to save one, and the save and the removal.
+ */
+import { clearSourceToken, setSourceToken } from '#lib/api/token-setup.js';
+import { listSourceTokens } from '#lib/api/tokens.js';
+import type { Failure } from '#lib/api/request.js';
+import type { AdminPageStatus } from '#lib/admin/admin-list.svelte.js';
+import { clearAnnouncements } from '#lib/announcer.svelte.js';
+import { announceFeedback, failureFeedback, isSignedOut, needsReauthentication, type Feedback } from '#lib/feedback.js';
+import type { Service } from './services.js';
+
+/**
+ * What the last save or removal left to show: the service's refusal, a
+ * sign-in too old to write, or any other failure's line. Null when there
+ * is nothing to show.
+ */
+export type Outcome = { kind: 'refused' } | { kind: 'reauthenticate' } | { kind: 'failed'; feedback: Feedback } | null;
+
+/** The rune-backed state {@link createSetup} returns. */
+export interface Setup {
+  readonly status: AdminPageStatus;
+  readonly unreachableMessage: string;
+  /** Always false: the page reads once, and a write leaves it. */
+  readonly refreshFailed: boolean;
+  /** Whether the admin's sign-in passes the re-authentication gate, as of the last read. */
+  readonly fresh: boolean;
+  /** Whether the source has a token saved. */
+  readonly saved: boolean;
+  readonly busy: boolean;
+  readonly outcome: Outcome;
+  load(): Promise<void>;
+  /** Reads the sign-in check again without touching the page's status, for an admin back from signing in. */
+  recheck(): Promise<void>;
+  /** Saves `values` once the service accepts them, and answers whether it did. */
+  save(values: Record<string, string>): Promise<boolean>;
+  /** Clears the saved token, and answers whether the server did. */
+  remove(): Promise<boolean>;
+}
+
+/**
+ * Builds the controller for `service`'s page; nothing is read until
+ * {@link Setup.load}. A service the server doesn't list, such as Spotify
+ * before its adapter ships, reads as `refused`, the not-found state.
+ */
+export function createSetup(service: Service): Setup {
+  let status = $state<AdminPageStatus>('loading');
+  let unreachableMessage = $state('');
+  let fresh = $state(true);
+  let saved = $state(false);
+  let busy = $state(false);
+  let outcome = $state.raw<Outcome>(null);
+
+  function fail(failure: Failure): void {
+    if (failure.kind === 'refused' && failure.code === 'forbidden') {
+      status = 'refused';
+    } else if (isSignedOut(failure)) {
+      status = 'signedOut';
+    } else {
+      const feedback = failureFeedback(failure);
+      unreachableMessage = feedback.text;
+      status = 'unreachable';
+      announceFeedback(feedback);
+    }
+  }
+
+  async function load(): Promise<void> {
+    status = 'loading';
+    const result = await listSourceTokens();
+    if (result.kind !== 'ok') return fail(result);
+    const token = result.value.tokens.find((entry) => entry.source === service);
+    if (token === undefined) {
+      status = 'refused';
+      return;
+    }
+    fresh = result.value.fresh;
+    saved = token.set;
+    status = 'ok';
+  }
+
+  async function recheck(): Promise<void> {
+    if (status !== 'ok' || fresh) return;
+    const result = await listSourceTokens();
+    if (result.kind === 'ok') fresh = result.value.fresh;
+  }
+
+  // A write's refusal stays on the page; a signed-out answer hands the
+  // page to the shell's sign-in state, which drops what was typed, as
+  // every admin page does once the session is gone.
+  function refuse(failure: Failure, invalid: 'refused' | 'failed'): void {
+    if (isSignedOut(failure)) {
+      status = 'signedOut';
+      return;
+    }
+    if (needsReauthentication(failure)) {
+      fresh = false;
+      outcome = { kind: 'reauthenticate' };
+      return;
+    }
+    if (invalid === 'refused' && failure.kind === 'refused' && failure.code === 'invalid_request') {
+      outcome = { kind: 'refused' };
+      return;
+    }
+    const feedback = failureFeedback(failure);
+    outcome = { kind: 'failed', feedback };
+    announceFeedback(feedback);
+  }
+
+  async function write(call: () => ReturnType<typeof setSourceToken>, invalid: 'refused' | 'failed'): Promise<boolean> {
+    if (busy) return false;
+    busy = true;
+    outcome = null;
+    clearAnnouncements();
+    try {
+      const result = await call();
+      if (result.kind === 'ok') return true;
+      refuse(result, invalid);
+      return false;
+    } finally {
+      busy = false;
+    }
+  }
+
+  return {
+    get status() {
+      return status;
+    },
+    get unreachableMessage() {
+      return unreachableMessage;
+    },
+    get refreshFailed() {
+      return false;
+    },
+    get fresh() {
+      return fresh;
+    },
+    get saved() {
+      return saved;
+    },
+    get busy() {
+      return busy;
+    },
+    get outcome() {
+      return outcome;
+    },
+    load,
+    recheck,
+    // The browser has checked each value's shape, so an `invalid_request`
+    // here is the service's no.
+    save: (values) => write(() => setSourceToken(service, values), 'refused'),
+    remove: () => write(() => clearSourceToken(service), 'failed')
+  };
+}
