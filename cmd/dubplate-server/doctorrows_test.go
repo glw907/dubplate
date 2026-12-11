@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -411,5 +412,62 @@ func TestDoctorBoundaryProbe_TrustedLoopbackEndToEnd(t *testing.T) {
 	want := "127.0.0.1 refused (a trusted proxy, identity only); " + wantAllTrustedUnproven + "; " + wantProbeTrailer
 	if got := rows["boundary probe"]; got != want {
 		t.Errorf("boundary probe row = %q, want %q", got, want)
+	}
+}
+
+// TestDoctorTokenRow runs doctor with Discogs turned on or off for
+// covers and its token file absent, saved, or readable by others, and
+// reads the cover switch list's row, which owns the token's fault. The
+// environment's seed turns Discogs on: the store holds no row yet, so
+// the list in force is the one serve's next start seeds.
+func TestDoctorTokenRow(t *testing.T) {
+	const token = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd"
+	const listRow = "DUBPLATE_PICTURES_COVER_SOURCES"
+	on := "DUBPLATE_PICTURES_COVER_SOURCES=cover_art_archive,files,discogs"
+	tests := []struct {
+		name    string
+		env     []string
+		mode    os.FileMode // zero writes no token
+		wantRow string
+		wantErr bool
+	}{
+		{"Discogs on with no token", []string{on}, 0,
+			`"cover_art_archive,files" (source default, next operation); store holds no settings yet; env "cover_art_archive,files,discogs" seeds at serve's next start; discogs is on but has no token: set it up on Covers and photos`, true},
+		{"Discogs on with a token", []string{on}, 0o600,
+			`"cover_art_archive,files" (source default, next operation); store holds no settings yet; env "cover_art_archive,files,discogs" seeds at serve's next start; discogs token set`, false},
+		{"Discogs off with none", nil, 0,
+			`"cover_art_archive,files" (source default, next operation); store holds no settings yet`, false},
+		{"a token file at 0644", []string{on}, 0o644,
+			`"cover_art_archive,files" (source default, next operation); store holds no settings yet; env "cover_art_archive,files,discogs" seeds at serve's next start; discogs token file mode 0644, want 0600`, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			environ := withEnv(doctorEnviron(t), tt.env...)
+			if tt.mode != 0 {
+				dir := filepath.Join(environValue(environ, "DUBPLATE_STATE_DIR"), "tokens")
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				path := filepath.Join(dir, "discogs")
+				if err := os.WriteFile(path, []byte(`{"token":"`+token+`"}`+"\n"), tt.mode); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(path, tt.mode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rows, _, err := doctorRows(t, environ)
+			if got := rows[listRow]; got != tt.wantRow {
+				t.Errorf("row %s = %q, want %q", listRow, got, tt.wantRow)
+			}
+			if failed := err != nil; failed != tt.wantErr {
+				t.Errorf("doctor's error = %v, want failure %v", err, tt.wantErr)
+			}
+			for key, status := range rows {
+				if strings.Contains(key+status, token) {
+					t.Errorf("row %s carries the token", key)
+				}
+			}
+		})
 	}
 }

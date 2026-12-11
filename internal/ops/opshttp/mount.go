@@ -71,6 +71,9 @@ func NewMount(admin ops.Admin, subs ops.Submissions, prefix serve.Prefix, verify
 	handle(m, ops.OpListSettings, admin.ListSettings)
 	handle(m, ops.OpSetSetting, admin.SetSetting)
 	handle(m, ops.OpResetSetting, admin.ResetSetting)
+	handle(m, ops.OpListSourceTokens, admin.ListSourceTokens)
+	handle(m, ops.OpSetSourceToken, admin.SetSourceToken)
+	handle(m, ops.OpClearSourceToken, admin.ClearSourceToken)
 
 	handle(m, ops.OpCreateSubmission, subs.CreateSubmission)
 	handle(m, ops.OpListSubmissions, subs.ListSubmissions)
