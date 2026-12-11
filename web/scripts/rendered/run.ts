@@ -6089,8 +6089,8 @@ async function themeToggleRows(browser: Browser, endpoints: Endpoints, session: 
 
 /**
  * The capture matrix's own five CSS-pixel widths (W4.1) and two
- * emulated color-scheme preferences: every one of the twenty-one
- * {@link CAPTURE_STATES} is rendered at all ten combinations.
+ * emulated color-scheme preferences: every capture state is rendered
+ * at all ten combinations.
  */
 const CAPTURE_WIDTHS = [320, 390, 768, 1440, 2560] as const;
 const CAPTURE_SCHEMES = ['light', 'dark'] as const;
@@ -6910,8 +6910,9 @@ function pageCaptureStates(kit: Kit): CaptureState[] {
 
 /**
  * The capture matrix: every one of {@link CAPTURE_STATES}' twenty-one
- * shared page states and each page module's own, at every {@link CAPTURE_WIDTHS} width in both
- * {@link CAPTURE_SCHEMES}, 210 captures from 42 browser contexts. Each
+ * shared page states and each page module's own, at every
+ * {@link CAPTURE_WIDTHS} width in both {@link CAPTURE_SCHEMES}, from one
+ * browser context per state and scheme. Each
  * state and scheme resets the fixture roster to its baseline, opens one
  * schemed context, and stands up and asserts the state once; each width
  * then resizes that page and settles it ({@link settleCapture}) before

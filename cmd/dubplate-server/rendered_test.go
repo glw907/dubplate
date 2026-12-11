@@ -37,8 +37,8 @@ const renderedPrefix = "/rendered"
 
 // renderedScriptTimeout bounds one run of the browser script, at more
 // than twice its measured wall time (TestRendered takes about 137s on an
-// idle machine, the capture matrix dominating it, with 42 browser
-// contexts for its 210 manifest rows) and under renderedMagicLinkExpiry, so a late capture
+// idle machine, the capture matrix dominating it, with one browser
+// context per capture state and scheme) and under renderedMagicLinkExpiry, so a late capture
 // never meets an expired link. The Makefile's RENDERED_TIMEOUT sits
 // above it plus the missing-browser run, and below the expiry too.
 const renderedScriptTimeout = 13 * time.Minute
@@ -335,8 +335,8 @@ var renderedBaseCaptureStates = []renderedCaptureState{
 }
 
 // renderedCaptureRows expands renderedCaptureStates over every width and
-// scheme into the capture matrix's own 210 manifest rows (21 states by
-// 5 widths by 2 schemes), each ID "capture/<state>/<width>/<scheme>".
+// scheme into the capture matrix's own manifest rows, each ID
+// "capture/<state>/<width>/<scheme>".
 // A state's spend lands on its first-width rows, where the script
 // stands the state up for each scheme.
 func renderedCaptureRows() []renderedRow {
@@ -1005,11 +1005,12 @@ func TestRendered(t *testing.T) {
 	if err != nil {
 		t.Errorf("the browser script exited: %v\n%s", err, stderr)
 	}
-	// One context per state and scheme: 21 states by 2 schemes.
+	// One context per state and scheme.
+	wantContexts := len(renderedCaptureStates) * len(renderedCaptureSchemes)
 	if n, err := parseCaptureContexts(stderr); err != nil {
 		t.Errorf("capture contexts: %v", err)
-	} else if n != 42 {
-		t.Errorf("the capture matrix opened %d browser contexts, want 42", n)
+	} else if n != wantContexts {
+		t.Errorf("the capture matrix opened %d browser contexts, want %d", n, wantContexts)
 	}
 	checkSpendReconciliation(t, log)
 

@@ -13,4 +13,6 @@ var renderedUploadRows = []renderedRow{
 // renderedUploadCaptures are the page's own capture-matrix states, which
 // web/scripts/rendered/upload.ts arranges. Each renders at every capture
 // width in both schemes.
-var renderedUploadCaptures []renderedCaptureState
+var renderedUploadCaptures = []renderedCaptureState{
+	{id: "upload/first-visit", consumptions: 1},
+}
