@@ -108,25 +108,41 @@ export function createSources(): Sources {
   let values = $state.raw<Record<string, string | undefined>>({});
   let accounts = $state.raw<SourceToken[]>([]);
 
+  // Whether each source the server names in `list_source_tokens` has a token saved.
+  const saved = $derived(new Map(accounts.map((account) => [account.source, account.set])));
+
   function connected(source: Source): boolean | null {
-    if (!TOKEN_SOURCES.includes(source)) return null;
-    return accounts.find((account) => account.source === source)?.set ?? false;
+    return TOKEN_SOURCES.includes(source) ? (saved.get(source) ?? false) : null;
   }
 
   function lists(source: string): source is Source {
-    if (!Object.hasOwn(SOURCE_NAMES, source)) return false;
-    return !TOKEN_SOURCES.includes(source as Source) || accounts.some((account) => account.source === source);
+    return Object.hasOwn(SOURCE_NAMES, source) && (!TOKEN_SOURCES.includes(source as Source) || saved.has(source));
   }
 
-  function listed(kind: Kind): Source[] {
+  function listedFor(kind: Kind): Source[] {
     const catalog = CATALOG[kind];
     const named = names(values[KEYS[kind].order]).filter((name): name is Source => (catalog as readonly string[]).includes(name));
     return [...named, ...catalog.filter((source) => !named.includes(source))].filter(lists);
   }
 
+  // Each kind's listed order, derived once per change of the settings or the token state.
+  const listedBy = $derived({ cover: listedFor('cover'), photo: listedFor('photo') });
+
+  function listed(kind: Kind): Source[] {
+    return [...listedBy[kind]];
+  }
+
+  const rowsBy = $derived(
+    Object.fromEntries(
+      (['cover', 'photo'] as const).map((kind) => {
+        const on = names(values[KEYS[kind].on]);
+        return [kind, listedBy[kind].map((source) => ({ source, on: on.includes(source), connected: connected(source) }))];
+      })
+    ) as Record<Kind, OrderRow[]>
+  );
+
   function rows(kind: Kind): OrderRow[] {
-    const on = names(values[KEYS[kind].on]);
-    return listed(kind).map((source) => ({ source, on: on.includes(source), connected: connected(source) }));
+    return rowsBy[kind];
   }
 
   const terms = $derived(

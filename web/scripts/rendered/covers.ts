@@ -67,10 +67,13 @@ async function orderNames(page: Page, heading: string): Promise<string[]> {
   return orderList(page, heading).locator('li.list-row .font-semibold').allTextContents();
 }
 
+/** A `set_setting` request's JSON body, as the page sent it. */
+type SettingBody = { key?: unknown; value?: unknown };
+
 /** The parsed JSON body of a `set_setting` request. */
-function settingBody(request: Request): { key?: unknown; value?: unknown } {
+function settingBody(request: Request): SettingBody {
   try {
-    return JSON.parse(request.postData() ?? '') as { key?: unknown; value?: unknown };
+    return JSON.parse(request.postData() ?? '') as SettingBody;
   } catch {
     return {};
   }
@@ -81,8 +84,8 @@ function settingBody(request: Request): { key?: unknown; value?: unknown } {
  * and the status of the first answer, or null when none came. A press
  * that throws (a control the page lacks) ends the wait at once.
  */
-async function settingWrites(page: Page, act: () => Promise<void>): Promise<{ bodies: { key?: unknown; value?: unknown }[]; status: number | null }> {
-  const bodies: { key?: unknown; value?: unknown }[] = [];
+async function settingWrites(page: Page, act: () => Promise<void>): Promise<{ bodies: SettingBody[]; status: number | null }> {
+  const bodies: SettingBody[] = [];
   const listener = (request: Request): void => {
     if (request.method() === 'POST' && request.url().endsWith('/api/v1/set_setting')) bodies.push(settingBody(request));
   };
@@ -137,9 +140,19 @@ async function resettingAfter<T>(page: Page, key: string, body: () => Promise<T>
 
 /** The text the layout's polite live region holds once an announcement has landed. */
 async function politeAnnouncement(page: Page): Promise<string> {
-  // `announce` writes 100ms after its call; this waits past it.
-  await page.waitForTimeout(300);
+  await page
+    .waitForFunction(() => (document.getElementById('announce-polite')?.textContent ?? '').trim() !== '', null, {
+      timeout: WRITE_TIMEOUT_MS
+    })
+    .catch(() => undefined);
   return ((await page.locator('#announce-polite').textContent()) ?? '').trim();
+}
+
+/** One property of every switch named `name`, in both order lists, top list first. */
+async function switchStates(page: Page, name: string, property: 'checked' | 'disabled'): Promise<boolean[]> {
+  return page
+    .getByRole('checkbox', { name, exact: true })
+    .evaluateAll((boxes, p) => boxes.map((box) => (box as HTMLInputElement)[p as 'checked' | 'disabled']), property);
 }
 
 /** Every row this module reports, as `rendered_covers_test.go` lists them. */
@@ -213,7 +226,6 @@ export async function coversRows(kit: Kit): Promise<void> {
       const writes = await settingWrites(page, () =>
         page.getByRole('button', { name: 'Move down: Cover Art Archive', exact: true }).click({ timeout: WRITE_TIMEOUT_MS })
       );
-      await page.waitForTimeout(100);
       const focused = await page.evaluate(() => document.activeElement?.id ?? '');
       return { writes, focused, announced: await politeAnnouncement(page), order: await orderNames(page, ORDER_HEADINGS.cover) };
     });
@@ -264,16 +276,12 @@ export async function coversRows(kit: Kit): Promise<void> {
     const want = '/rendered/set-up?service=discogs';
     const realPage = await openCovers(kit, context);
     const real = await accountState(realPage.page, SET_UP_LINK);
-    const realDisabled = await realPage.page.getByRole('checkbox', { name: 'Use Discogs', exact: true }).evaluateAll((boxes) =>
-      boxes.map((box) => (box as HTMLInputElement).disabled)
-    );
+    const realDisabled = await switchStates(realPage.page, 'Use Discogs', 'disabled');
     await realPage.page.close();
     await interceptTokens(context, 'covers-discogs-connected');
     const fixturePage = await openCovers(kit, context, '', false);
     const saved = await accountState(fixturePage.page, CHANGE_LINK);
-    const savedDisabled = await fixturePage.page.getByRole('checkbox', { name: 'Use Discogs', exact: true }).evaluateAll((boxes) =>
-      boxes.map((box) => (box as HTMLInputElement).disabled)
-    );
+    const savedDisabled = await switchStates(fixturePage.page, 'Use Discogs', 'disabled');
     return {
       fixture: realPage.ready && fixturePage.ready,
       property:
@@ -299,13 +307,11 @@ export async function coversRows(kit: Kit): Promise<void> {
     const { page, ready } = await openCovers(kit, context, '?connected=spotify');
     const announced = await politeAnnouncement(page);
     const alert = (await page.locator('main [role="status"].alert').allTextContents()).map((t) => t.trim());
-    const switches = page.getByRole('checkbox', { name: 'Use Spotify', exact: true });
-    const checked = await switches.evaluateAll((boxes) => boxes.map((box) => (box as HTMLInputElement).checked));
+    const checked = await switchStates(page, 'Use Spotify', 'checked');
     return {
       fixture: ready && checked.length === 2,
       property:
         JSON.stringify(alert) === JSON.stringify(['Spotify is connected. Turn it on in the lists below when you’re ready.']) &&
-        alert[0] === CONNECTED_LINES.spotify &&
         JSON.stringify(checked) === '[false,false]' &&
         announced === CONNECTED_LINES.spotify &&
         arrivalWrites === 0,
