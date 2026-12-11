@@ -100,3 +100,18 @@ func creditedIn(candidate string) []CreditedArtist {
 	}
 	return out
 }
+
+// releaseIDsIn is the barcode and Discogs release ids a stored
+// match_candidate holds, none for one stored before credits were or one
+// that doesn't decode.
+func releaseIDsIn(candidate string) (string, []string) {
+	var mc matchCandidate
+	if json.Unmarshal([]byte(candidate), &mc) != nil || mc.Credits == nil {
+		return "", nil
+	}
+	var discogs []string
+	if len(mc.Credits.DiscogsIDs) > 0 {
+		discogs = mc.Credits.DiscogsIDs
+	}
+	return mc.Credits.Barcode, discogs
+}
