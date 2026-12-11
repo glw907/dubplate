@@ -315,12 +315,16 @@ func (v *Service) normalizeUpload(ctx context.Context, data []byte) (normalized,
 		return normalized{}, ctx.Err()
 	case errors.Is(err, context.DeadlineExceeded):
 		return normalized{}, ops.NewError(ops.CodeUnavailable, "another picture is being processed; try again").WithDetail(ops.DetailBusy)
-	case errors.Is(err, errTooManyBytes), errors.Is(err, errTooManyPixels):
-		return normalized{}, refusal(ops.DetailPictureTooLarge, err.Error())
-	case errors.Is(err, errTooComplex):
-		return normalized{}, refusal(ops.DetailPictureTooComplex, err.Error())
+	case errors.Is(err, errTooManyBytes):
+		return normalized{}, refusal(ops.DetailPictureTooLarge, errTooManyBytes.Error())
+	// A member reads the file's size in megabytes, so a picture of too
+	// many pixels is worded as one too large to process, beside the one
+	// whose decode would cost too much.
+	case errors.Is(err, errTooManyPixels), errors.Is(err, errTooComplex):
+		return normalized{}, refusal(ops.DetailPictureTooComplex, "image is too large to process")
+	// The reason is fixed, so no decoder's text reaches the member.
 	case errors.Is(err, errFormat), errors.Is(err, errDamaged):
-		return normalized{}, refusal(ops.DetailPictureFormat, err.Error())
+		return normalized{}, refusal(ops.DetailPictureFormat, "not a JPEG, PNG, or WebP image that can be read")
 	}
 	return normalized{}, err
 }

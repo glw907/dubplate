@@ -26,6 +26,15 @@ var bodyCaps = map[ops.Op]int64{
 	ops.OpUploadPicture:    14 << 20,
 }
 
+// bodySlots holds the operations whose bodies the mount reads only a
+// few at a time. An upload_picture body is held two or three times over
+// while its image waits for the server's one decode slot, so two at a
+// time keep those copies near 100 MB however many members send at once.
+// A request past the bound answers busy before its body is read.
+var bodySlots = map[ops.Op]int{
+	ops.OpUploadPicture: 2,
+}
+
 // bodyCap is the largest body op reads, in bytes.
 func bodyCap(op ops.Op) int64 {
 	if limit, ok := bodyCaps[op]; ok {

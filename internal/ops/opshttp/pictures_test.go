@@ -144,3 +144,36 @@ func TestPictureOperationsReceiveTheGrantedPrivilege(t *testing.T) {
 		}
 	}
 }
+
+// TestUploadPictureBodiesAreBounded proves the mount reads at most two
+// upload_picture bodies at once: a third answers busy before its body
+// reaches the operation, and a freed slot admits the next.
+func TestUploadPictureBodiesAreBounded(t *testing.T) {
+	f := newFixture(t, admitAnn())
+	slots := f.m.slots[ops.OpUploadPicture]
+	if cap(slots) != 2 {
+		t.Fatalf("upload_picture slots = %d, want 2", cap(slots))
+	}
+	slots <- struct{}{}
+	slots <- struct{}{}
+	rec := f.post(ops.OpUploadPicture, requestSamples[ops.OpUploadPicture])
+	if code, _, _ := errorAnswer(t, rec); rec.Code != http.StatusServiceUnavailable || code != ops.CodeUnavailable {
+		t.Fatalf("a third upload = %d %s, want 503 unavailable", rec.Code, rec.Body)
+	}
+	if detail, _ := errorDetailOf(t, rec); detail != string(ops.DetailBusy) {
+		t.Errorf("detail = %q, want busy", detail)
+	}
+	if n := operationCalls(f); n != 0 {
+		t.Fatalf("a refused upload reached the seam %d times", n)
+	}
+	<-slots
+	if rec := f.post(ops.OpUploadPicture, requestSamples[ops.OpUploadPicture]); rec.Code != http.StatusOK {
+		t.Fatalf("an upload with a slot free = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if len(slots) != 1 {
+		t.Errorf("slots held after the upload = %d, want the one the test holds", len(slots))
+	}
+	if f.m.slots[ops.OpGetSubmissionPictures] != nil {
+		t.Error("get_submission_pictures is bounded, want only upload_picture")
+	}
+}

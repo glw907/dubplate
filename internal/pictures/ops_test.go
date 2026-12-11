@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -349,7 +350,7 @@ func TestUploadPictureRefusesABadImage(t *testing.T) {
 		{"no image at all", nil, ops.DetailPictureFormat},
 		{"a truncated PNG", whole[:len(whole)/2], ops.DetailPictureFormat},
 		{"one byte past 10 MB", oversize, ops.DetailPictureTooLarge},
-		{"41 megapixels", pngDeclaring(t, 6403, 6403), ops.DetailPictureTooLarge},
+		{"41 megapixels", pngDeclaring(t, 6403, 6403), ops.DetailPictureTooComplex},
 		{"a 16-bit PNG past the decode budget", readTestdata(t, "deep.png"), ops.DetailPictureTooComplex},
 		{"a progressive JPEG past the decode budget", readTestdata(t, "progressive.jpg"), ops.DetailPictureTooComplex},
 		{"499 px tall", encodePNG(t, gradient(800, 499)), ops.DetailPictureTooSmall},
@@ -362,6 +363,9 @@ func TestUploadPictureRefusesABadImage(t *testing.T) {
 			opsErr, ok := errors.AsType[*ops.Error](err)
 			if !ok || opsErr.Code != ops.CodeInvalidRequest || opsErr.Detail != tt.want {
 				t.Fatalf("UploadPicture() error = %v, want invalid_request with %s", err, tt.want)
+			}
+			if strings.Contains(opsErr.Reason, ": ") {
+				t.Errorf("reason %q carries a wrapped error's text, want the fixed reason", opsErr.Reason)
 			}
 			if state, source, hash := f.photoOf(t, row); state != "none" || source.Valid || hash != nil {
 				t.Errorf("row = %s %v %x after a refusal, want it unchanged", state, source, hash)
@@ -402,5 +406,36 @@ func TestUploadPictureGivesUpOnAHeldGate(t *testing.T) {
 	}
 	if got := f.s.Service(nil).wait; got != 10*time.Second {
 		t.Errorf("an operation's wait = %v, want 10s", got)
+	}
+}
+
+// TestUploadPictureRefusesASharedRow proves a member who carries a
+// picture's album or artist, but did not bring it in, may not change
+// it, and that a row no member brought in is an admin's alone.
+func TestUploadPictureRefusesASharedRow(t *testing.T) {
+	f := newOpsFixture(t)
+	exec(t, f.h, `UPDATE artist_photos SET user_id = NULL WHERE mb_artist_id = ?`, trackArtist(1))
+	orphan := f.artistID(t, trackArtist(1), "")
+	subB, portisheadRow := mustID(t, subB), f.artistID(t, portishead, "")
+	image := encodePNG(t, gradient(600, 600))
+	for _, tt := range []struct {
+		name string
+		as   string
+		req  ops.UploadPictureRequest
+	}{
+		{"the cover of a release another member brought in", memberB, ops.UploadPictureRequest{Kind: "cover", SubmissionID: &subB, Image: image}},
+		{"the photo of an artist another member brought in", memberB, ops.UploadPictureRequest{Kind: "photo", ArtistID: &portisheadRow, Image: image}},
+		{"a photo no member brought in", memberB, ops.UploadPictureRequest{Kind: "photo", ArtistID: &orphan, Image: image}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := f.v.UploadPicture(t.Context(), actor(t, tt.as), ops.PrivilegeMember, tt.req)
+			if got := ops.CodeOf(err); got != ops.CodeForbidden {
+				t.Errorf("UploadPicture() code = %s (%v), want forbidden", got, err)
+			}
+		})
+	}
+	if _, err := f.v.UploadPicture(t.Context(), actor(t, memberB), ops.PrivilegeAdmin,
+		ops.UploadPictureRequest{Kind: "photo", ArtistID: &orphan, Image: image}); err != nil {
+		t.Errorf("an admin's upload to a row no member brought in = %v, want it set", err)
 	}
 }
