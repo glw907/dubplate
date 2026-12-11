@@ -103,7 +103,8 @@ export async function showsHeading(page: Page, name: string): Promise<boolean> {
 
 /**
  * Proves a page is the server's styled not-found document: its `h1` is
- * `heading`, the bundle's display face renders it, and its sign-in link
+ * `heading`, the bundle's display face renders it, `main` keeps the
+ * content measure, the sign-in link takes the link ink, and the link
  * resolves under the base, so the document is the app's own and not the
  * 19 bytes of plain text the shell once answered.
  */
@@ -114,6 +115,25 @@ export async function styledNotFound(kit: Kit, arrival: Arrival, heading: string
     : '';
   const signIn = await arrival.page.locator('main a').first().getAttribute('href').catch(() => null);
   const signInResolved = signIn === null ? '' : new URL(signIn, arrival.page.url()).href;
-  const ok = arrival.status === 404 && shown && face.includes('Alfa Slab One') && signInResolved === new URL('login', kit.base).href;
-  return { ok, detail: `status ${arrival.status}; heading shown ${shown}; face ${JSON.stringify(face)}; sign-in link ${signInResolved}` };
+  // The Go document's classes reach the bundle only through the Svelte
+  // error page's use of them, so the row checks the measure and the
+  // link ink they paint, not their names.
+  const styled = await arrival.page
+    .locator('main')
+    .evaluate((main) => {
+      const link = main.querySelector('a');
+      return {
+        measure: getComputedStyle(main).maxWidth,
+        linkInk: link === null ? '' : getComputedStyle(link).color,
+        bodyInk: getComputedStyle(document.body).color
+      };
+    })
+    .catch(() => ({ measure: '', linkInk: '', bodyInk: '' }));
+  const painted = styled.measure !== '' && styled.measure !== 'none' && styled.linkInk !== '' && styled.linkInk !== styled.bodyInk;
+  const ok =
+    arrival.status === 404 && shown && face.includes('Alfa Slab One') && painted && signInResolved === new URL('login', kit.base).href;
+  return {
+    ok,
+    detail: `status ${arrival.status}; heading shown ${shown}; face ${JSON.stringify(face)}; main max-width ${styled.measure}; link ink ${styled.linkInk} on body ink ${styled.bodyInk}; sign-in link ${signInResolved}`
+  };
 }

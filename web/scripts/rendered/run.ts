@@ -7035,85 +7035,112 @@ async function main(): Promise<void> {
   const browser = await launch();
   const kit = rowKit(browser, endpoints);
   try {
-    await firstPaintRows(browser, endpoints);
-    await g7ComputedRows(browser, endpoints);
-    await g10Rows(browser, endpoints);
-    await cspCleanRows(browser, endpoints);
-    await violationListenerRow(browser, endpoints);
-    await themeColorRows(browser, endpoints);
-    await iconRows(browser, endpoints);
-    await clientNavigationRow(browser, endpoints);
-    await noFaviconProbeRow(endpoints);
-    await focusRows(browser, endpoints);
-    await pressedRows(browser, endpoints);
-    await pressedFlatRow(browser, endpoints);
-    await killSwitchRow(browser, endpoints);
-    await surfaceRows(browser, endpoints);
-    await badgeRows(browser, endpoints);
-    await inputStateRows(browser, endpoints);
-    await linkRows(browser, endpoints);
-    await controlSpecimenRows(browser, endpoints);
-    await choiceGroupKeysRow(browser, endpoints);
-    await utilityWinsRow(browser, endpoints);
-    await fontRows(browser, endpoints);
-    await pageTitleRow(browser, endpoints);
-    await staticMarkupRows(browser, endpoints);
-    await siteNameHeadingRow(browser, endpoints);
-    await loginOutcomeRows(browser, endpoints);
-    await loginSingleOutcomeRow(browser, endpoints);
-    await loginFallbackRows(browser, endpoints);
-    await loginRepeatOutcomeRow(browser, endpoints);
-    await loginBusyFocusRow(browser, endpoints);
-    await loginDifferentAddressFocusRow(browser, endpoints);
-    await interstitialOrderingRows(browser, endpoints);
-    await interstitialSignedInRow(browser, endpoints);
-    await interstitialRefusedReloadRows(browser, endpoints);
-    await interstitialRefusedRow(browser, endpoints);
-    await interstitialFulfilledRows(browser, endpoints);
-    await interstitialContinueRow(kit);
-    await membersAddRow(browser, endpoints);
-    await membersNonAdminRow(browser, endpoints);
-    const headerSession = await establishSession(browser, endpoints.membersHeaderLink);
-    await typographyLadderRow(browser, endpoints, headerSession);
-    await membersFocusRows(browser, endpoints, headerSession);
-    await headerContrastRow(browser, endpoints, headerSession);
-    await rulingFourRow(browser, endpoints, headerSession);
-    await layoutContentMeasureRow(browser, endpoints, headerSession);
-    await headerWordmarkClearanceRow(browser, endpoints, headerSession);
-    await headerWordmarkPhoneRow(browser, endpoints, headerSession);
-    await headerWordmarkTargetRow(kit, endpoints, headerSession);
-    await membersListRowsRow(browser, endpoints, headerSession);
-    await membersUnreachableRow(browser, endpoints, headerSession);
-    await membersMalformedRosterRows(browser, endpoints, headerSession);
-    await themeToggleRows(browser, endpoints, headerSession);
-    await headerStructureRow(browser, endpoints, headerSession);
-    await signOutContrastRows(browser, endpoints, headerSession);
-    await membersInheritedOutcomeRow(browser, endpoints, headerSession);
-    await membersRefusalRows(browser, endpoints, headerSession);
-    await membersSignedOutWriteRow(browser, endpoints, headerSession);
-    await membersAddRefusalFocusRows(browser, endpoints, headerSession);
-    await membersConfirmStepRow(browser, endpoints, headerSession);
-    await membersRemoveRow(browser, endpoints, headerSession);
-    await membersReauthenticateRetryRow(browser, endpoints, headerSession);
-    await membersLastAdminRow(browser, endpoints, headerSession);
-    await settingsKeysRow(browser, endpoints, headerSession);
-    await settingsRestartValueRow(browser, endpoints, headerSession);
-    await settingsFromMembersRow(browser, endpoints, headerSession);
-    await settingsEnvironmentSetRow(browser, endpoints, headerSession);
-    await settingsInvalidValueRow(browser, endpoints, headerSession);
-    await settingsReauthenticateWriteRow(browser, endpoints, headerSession);
-    await signOutInFlightRow(browser, endpoints, headerSession);
-    await signOutRows(browser, endpoints, headerSession);
-    await uploadRows(kit);
-    await coversRows(kit);
-    await picturesRows(kit);
-    await setupRows(kit);
-    await settleGuardSelfTestRow(browser, endpoints);
-    await captureRows(browser, endpoints, kit);
+    await step('firstPaintRows', () => firstPaintRows(browser, endpoints));
+    await step('g7ComputedRows', () => g7ComputedRows(browser, endpoints));
+    await step('g10Rows', () => g10Rows(browser, endpoints));
+    await step('cspCleanRows', () => cspCleanRows(browser, endpoints));
+    await step('violationListenerRow', () => violationListenerRow(browser, endpoints));
+    await step('themeColorRows', () => themeColorRows(browser, endpoints));
+    await step('iconRows', () => iconRows(browser, endpoints));
+    await step('clientNavigationRow', () => clientNavigationRow(browser, endpoints));
+    await step('noFaviconProbeRow', () => noFaviconProbeRow(endpoints));
+    await step('focusRows', () => focusRows(browser, endpoints));
+    await step('pressedRows', () => pressedRows(browser, endpoints));
+    await step('pressedFlatRow', () => pressedFlatRow(browser, endpoints));
+    await step('killSwitchRow', () => killSwitchRow(browser, endpoints));
+    await step('surfaceRows', () => surfaceRows(browser, endpoints));
+    await step('badgeRows', () => badgeRows(browser, endpoints));
+    await step('inputStateRows', () => inputStateRows(browser, endpoints));
+    await step('linkRows', () => linkRows(browser, endpoints));
+    await step('controlSpecimenRows', () => controlSpecimenRows(browser, endpoints));
+    await step('choiceGroupKeysRow', () => choiceGroupKeysRow(browser, endpoints));
+    await step('utilityWinsRow', () => utilityWinsRow(browser, endpoints));
+    await step('fontRows', () => fontRows(browser, endpoints));
+    await step('pageTitleRow', () => pageTitleRow(browser, endpoints));
+    await step('staticMarkupRows', () => staticMarkupRows(browser, endpoints));
+    await step('siteNameHeadingRow', () => siteNameHeadingRow(browser, endpoints));
+    await step('loginOutcomeRows', () => loginOutcomeRows(browser, endpoints));
+    await step('loginSingleOutcomeRow', () => loginSingleOutcomeRow(browser, endpoints));
+    await step('loginFallbackRows', () => loginFallbackRows(browser, endpoints));
+    await step('loginRepeatOutcomeRow', () => loginRepeatOutcomeRow(browser, endpoints));
+    await step('loginBusyFocusRow', () => loginBusyFocusRow(browser, endpoints));
+    await step('loginDifferentAddressFocusRow', () => loginDifferentAddressFocusRow(browser, endpoints));
+    await step('interstitialOrderingRows', () => interstitialOrderingRows(browser, endpoints));
+    await step('interstitialSignedInRow', () => interstitialSignedInRow(browser, endpoints));
+    await step('interstitialRefusedReloadRows', () => interstitialRefusedReloadRows(browser, endpoints));
+    await step('interstitialRefusedRow', () => interstitialRefusedRow(browser, endpoints));
+    await step('interstitialFulfilledRows', () => interstitialFulfilledRows(browser, endpoints));
+    await step('interstitialContinueRow', () => interstitialContinueRow(kit));
+    await step('membersAddRow', () => membersAddRow(browser, endpoints));
+    await step('membersNonAdminRow', () => membersNonAdminRow(browser, endpoints));
+    // The header rows share one admin session. When it cannot be
+    // stood up, they never report, and the Go side names each one.
+    const headerSession = await step('establishSession', () => establishSession(browser, endpoints.membersHeaderLink));
+    if (headerSession !== undefined) {
+      await step('typographyLadderRow', () => typographyLadderRow(browser, endpoints, headerSession));
+      await step('membersFocusRows', () => membersFocusRows(browser, endpoints, headerSession));
+      await step('headerContrastRow', () => headerContrastRow(browser, endpoints, headerSession));
+      await step('rulingFourRow', () => rulingFourRow(browser, endpoints, headerSession));
+      await step('layoutContentMeasureRow', () => layoutContentMeasureRow(browser, endpoints, headerSession));
+      await step('headerWordmarkClearanceRow', () => headerWordmarkClearanceRow(browser, endpoints, headerSession));
+      await step('headerWordmarkPhoneRow', () => headerWordmarkPhoneRow(browser, endpoints, headerSession));
+      await step('headerWordmarkTargetRow', () => headerWordmarkTargetRow(kit, endpoints, headerSession));
+      await step('membersListRowsRow', () => membersListRowsRow(browser, endpoints, headerSession));
+      await step('membersUnreachableRow', () => membersUnreachableRow(browser, endpoints, headerSession));
+      await step('membersMalformedRosterRows', () => membersMalformedRosterRows(browser, endpoints, headerSession));
+      await step('themeToggleRows', () => themeToggleRows(browser, endpoints, headerSession));
+      await step('headerStructureRow', () => headerStructureRow(browser, endpoints, headerSession));
+      await step('signOutContrastRows', () => signOutContrastRows(browser, endpoints, headerSession));
+      await step('membersInheritedOutcomeRow', () => membersInheritedOutcomeRow(browser, endpoints, headerSession));
+      await step('membersRefusalRows', () => membersRefusalRows(browser, endpoints, headerSession));
+      await step('membersSignedOutWriteRow', () => membersSignedOutWriteRow(browser, endpoints, headerSession));
+      await step('membersAddRefusalFocusRows', () => membersAddRefusalFocusRows(browser, endpoints, headerSession));
+      await step('membersConfirmStepRow', () => membersConfirmStepRow(browser, endpoints, headerSession));
+      await step('membersRemoveRow', () => membersRemoveRow(browser, endpoints, headerSession));
+      await step('membersReauthenticateRetryRow', () => membersReauthenticateRetryRow(browser, endpoints, headerSession));
+      await step('membersLastAdminRow', () => membersLastAdminRow(browser, endpoints, headerSession));
+      await step('settingsKeysRow', () => settingsKeysRow(browser, endpoints, headerSession));
+      await step('settingsRestartValueRow', () => settingsRestartValueRow(browser, endpoints, headerSession));
+      await step('settingsFromMembersRow', () => settingsFromMembersRow(browser, endpoints, headerSession));
+      await step('settingsEnvironmentSetRow', () => settingsEnvironmentSetRow(browser, endpoints, headerSession));
+      await step('settingsInvalidValueRow', () => settingsInvalidValueRow(browser, endpoints, headerSession));
+      await step('settingsReauthenticateWriteRow', () => settingsReauthenticateWriteRow(browser, endpoints, headerSession));
+      await step('signOutInFlightRow', () => signOutInFlightRow(browser, endpoints, headerSession));
+      await step('signOutRows', () => signOutRows(browser, endpoints, headerSession));
+    }
+    await step('uploadRows', () => uploadRows(kit));
+    await step('coversRows', () => coversRows(kit));
+    await step('picturesRows', () => picturesRows(kit));
+    await step('setupRows', () => setupRows(kit));
+    await step('settleGuardSelfTestRow', () => settleGuardSelfTestRow(browser, endpoints));
+    await step('captureRows', () => captureRows(browser, endpoints, kit));
     refuseUnclean();
     await refuseLateLeaks(endpoints);
   } finally {
     await browser.close();
+  }
+  if (thrownSteps.length > 0) {
+    throw new Error(`${thrownSteps.length} row steps threw: ${thrownSteps.join(', ')}`);
+  }
+}
+
+/** The name of each {@link step} that threw, in run order. */
+const thrownSteps: string[] = [];
+
+/**
+ * Runs one of `main`'s row steps. A throw (a locator timeout, a closed
+ * page) is written to stderr and recorded rather than ending the run, so
+ * one broken row never hides the rows after it (BACKLOG #152). The rows
+ * the step never reported fail on the Go side by name, and the run
+ * exits non-zero once every step has run.
+ */
+async function step<T>(name: string, run: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await run();
+  } catch (err) {
+    thrownSteps.push(name);
+    process.stderr.write(`rendered: ${name} threw: ${message(err)}\n`);
+    return undefined;
   }
 }
 
