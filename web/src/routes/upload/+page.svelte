@@ -73,7 +73,8 @@ operation as signed out reads as the deck's signed-out line.
   let held: PickedAlbum[] = [];
 
   // What is sent is fixed at Upload, so albums that arrive while an upload
-  // runs are held and added after it.
+  // runs are held and appended once it ends. A new pick otherwise clears
+  // the last run's alerts.
   async function add(picked: PickedAlbum[]): Promise<void> {
     if (picked.length === 0) return;
     if (busy) {
@@ -82,10 +83,23 @@ operation as signed out reads as the deck's signed-out line.
     }
     refused = [];
     failure = null;
+    await append(picked);
+  }
+
+  /** Puts `picked` on the list and reads its tags, leaving the alerts as they are. */
+  async function append(picked: PickedAlbum[]): Promise<void> {
     albums.push(...picked);
     // A read that throws costs its tags only, so Upload's wait never fails.
     for (const a of picked) a.ready = prefill(a).catch(() => undefined);
     await Promise.all(picked.map((a) => a.ready));
+  }
+
+  // Held albums join the list after a run has settled its alerts and focus.
+  function releaseHeld(): void {
+    if (held.length === 0 || busy) return;
+    const later = held;
+    held = [];
+    void append(later);
   }
 
   function forget(album: PickedAlbum): void {
@@ -134,7 +148,16 @@ operation as signed out reads as the deck's signed-out line.
 
   // The form locks while busy, and Upload waits for every album's tags,
   // so what is sent is what the member sees.
+  // Every way out of a run releases the albums held during it.
   async function upload(): Promise<void> {
+    try {
+      await send();
+    } finally {
+      releaseHeld();
+    }
+  }
+
+  async function send(): Promise<void> {
     if (busy) return;
     busy = true;
     const sending = [...albums];
@@ -187,11 +210,6 @@ operation as signed out reads as the deck's signed-out line.
     } finally {
       refused = nowRefused;
       busy = false;
-    }
-    if (held.length > 0) {
-      const later = held;
-      held = [];
-      void add(later);
     }
     const text = [...lines, ...(stop ? [stop.text] : [])].join(' ');
     failure = text ? { text, tone: lines.length > 0 ? 'error' : (stop?.tone ?? 'warning') } : null;
