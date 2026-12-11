@@ -14,6 +14,13 @@
 
 Live defects, worked before the next milestone.
 
+- [ ] **#222** `TestAPI_NoNonStoreValueReachesTheWire` fails now and then. `#bug` `#infra` *(2026-12-10)*
+  It scans every `/api/v1` answer for the serve port's digits (`DUBPLATE_SERVE_PORT`, "7391" in one run), and a random
+  32-hex submission id can hold them (`cmd/dubplate-server/apimount_test.go:593`). One gate run failed and a fresh rerun
+  passed on the same tree. Left alone, a red gate that clears on rerun trains everyone to rerun it. Pick a port the
+  test's ids can't contain, or match the port as a whole token. Found by the Go 1.27.5 pin (PR #55).
+  Placement: now.
+
 - [ ] **#135** The Vale leg reads no Go comment. `.vale.ini` has no `Grammars = go` and nothing runs `vale sync`, so
   `scripts/vale-comments.sh` prints `W101 grammar "go" is not installed` and then `vale-comments: clean` over an em
   dash in a Go comment (Vale 3.27.0, the CI pin too). With `Grammars = go` and a sync, a scratch config flags
@@ -442,6 +449,21 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 
 Items that wait for work on a named path.
 
+- [ ] **#230** The picture fill retries every five seconds until the walk has a backoff. `#improvement` `#pipeline` *(2026-12-10)*
+  Per-album retry backoff belongs to `walk-retry`, so `picture-store` ships without it, and a source that keeps failing is
+  asked again every five seconds. Geoff accepted that on 2026-12-10. Found by `picture-store` (PR #53).
+  Placement: trigger `walk-retry` lands.
+
+- [ ] **#231** Run `component/choice-group/keys` in both cookie palettes. `#improvement` `#infra` *(2026-12-10)*
+  The row runs once, in the first palette, and checks `CHOSEN_TINT.label`, so a night-only tint regression goes unseen.
+  The fix is in PR #54's comments, not on master. Found by `control-system` (PR #54).
+  Placement: on touch `web/scripts/rendered/run.ts`.
+
+- [ ] **#232** Decide whether `ChoiceGroup` takes an error or hint prop. `#feature` `#upload` *(2026-12-10)*
+  It would wire `aria-describedby` and `aria-invalid`. The spec names no such prop, and `uploader-ready` is the first page
+  that needs one. Found by `control-system` (PR #54).
+  Placement: on touch `web/src/lib/components/ChoiceGroup.svelte`.
+
 - [ ] **#218** `internal/engine/matcher`'s comments run at 0.63 comment lines per code line against `regexp/syntax`'s
   0.19. Most component docs restate the guard the next lines show (`track.go:33-107`, `album.go:62-264`), several
   rebut alternatives nobody wrote (`info.go:3-9`, `tunables.go:10-19`, `:185-205`, `strdist.go:18-19`), and
@@ -846,20 +868,52 @@ Items that wait for work on a named path.
 
 Swept first. Each sweep places these items or drops them.
 
+- [ ] **#223** One control-and-bidi predicate for every display name. `#improvement` `#upload` *(2026-12-10)*
+  `internal/config`'s site name, `internal/identity`, and intake each keep their own refusal list, and the site name's
+  list lacks U+061C, U+200E, and U+200F. Left apart, a character added to one list stays legal in the others. Found by
+  `intake-names` (PR #52).
+  Placement: unplaced.
+
+- [ ] **#224** A name of invisible characters, or with U+2028 or U+2029, passes the non-empty rule. `#bug` `#upload` `#security` *(2026-12-10)*
+  U+200B, U+2060, and U+FEFF count as text, so an entered artist or title can look blank in the uploader and the
+  admin. Refuse names with no visible character and the two separators. Found by `intake-names` (PR #52).
+  Placement: unplaced.
+
+- [ ] **#225** The web gate misses four ways to name an image. `#improvement` `#infra` *(2026-12-10)*
+  `imagesrcset`, attribute names in another case, `poster=`, and a `srcset` split across lines pass the root-absolute
+  check. No file in `web/src` uses `srcset` today; the first one that does would pass unchecked. Found by
+  `control-system` (PR #54), which found the gaps predate it.
+  Placement: unplaced.
+
+- [ ] **#226** The decode budget refuses images the 40-megapixel rule accepts. `#bug` `#upload` *(2026-12-10)*
+  `internal/pictures` fails closed on a 256 MiB decode estimate: a color JPEG over about 38 megapixels, a progressive
+  one over about 14, and a 16-bit PNG or lossless WebP over about 33 are refused. Either amend the rule to name the
+  budget, or keep 40 megapixels and raise the budget toward 1 GB a decode; a sentinel apart from `errTooManyPixels` lets
+  `picture-ops` word the refusal. Geoff accepted the shipped budget on 2026-12-10. Found by `picture-store` (PR #53).
+  Placement: unplaced.
+
+- [ ] **#227** The serve unit has no `MemoryMax=` and its env template no `GOMEMLIMIT`. `#improvement` `#infra` *(2026-12-10)*
+  A picture decode can peak near 450 MB on orpheus, which the household shares. Setting both needs orpheus's RAM and a
+  row in `env/dubplate-server.env.template`. Found by `picture-store` (PR #53).
+  Placement: unplaced.
+
+- [ ] **#228** An album sent straight to "Unlisted music" skips the Library's duplicate check. `#improvement` `#upload` *(2026-12-10)*
+  `accept` allows duplicates across collections, so a Library album's copy is accepted on the unlisted route. Counting
+  the Library's twins too is a one-clause change in `accept`. Found by `intake-names` (PR #52).
+  Placement: unplaced.
+
+- [ ] **#229** A pseudo-release match stores credits that lack the barcode and Discogs links. `#improvement` `#pipeline` *(2026-12-10)*
+  `AlbumForID` returns the looked-up release's credits, and a pseudo-release has neither, so the Deezer and Discogs
+  picture lookups will miss on those albums. Prefer the real release's credits when a match is a pseudo-release. Found
+  by `intake-names` (PR #52).
+  Placement: unplaced.
+
 - [ ] **#219** A commit that always outlasts its write wait retries without limit. The intake backstop (`internal/intake/worker.go`)
   skips a busy store on purpose, `Store.Update` returns the context's error when its write wait runs out
   (`internal/store/write.go:40-44`), and so a store that stays busy leaves a submission in its state with no exit
   but the sweep's stall mail. Make a timed-out write wrap `store.ErrWriteBusy`, then give the backstop a limit for
   busy failures. Geoff accepted the unbounded retry on 2026-12-09 for now. Found by `probe-states` (PR #49)
   #bug #intake (2026-12-09)
-  Placement: unplaced.
-
-- [ ] **#220** Entered names refuse no control or bidi characters. `route_unlisted` checks `entered_artist` and
-  `entered_album` for blank and for 512 bytes, where `invalid_display_name` also refuses tabs and line breaks.
-  Nothing reads the names yet; refuse them (and bidi overrides) before the first reader, the uploader page or an
-  admin view, lands. Both reviewers of PR #49 suggested filing it. Found by `probe-states` (PR #49)
-  #security #intake (2026-12-09)
-  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`, task(s) `intake-names` (2026-12-10).
   Placement: unplaced.
 
 - [ ] **#221** Picture source TIDAL is deferred (Geoff, 2026-12-10). It is one adapter file in `internal/pictures`,
