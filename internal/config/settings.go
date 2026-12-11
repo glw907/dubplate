@@ -48,15 +48,17 @@ func (m ApplyMode) String() string {
 //
 // Floor and Ceiling are the inclusive bounds of a KindInt,
 // KindDuration, or KindFloat setting, in string form, parsed under
-// Kind. Values is a KindString setting's bound instead: the closed set
-// of values it accepts, compared byte for byte. [Registry.AddSetting]
+// Kind. Values is a KindString or KindList setting's bound instead:
+// the closed set of values a string accepts, or of names a list may
+// hold, compared byte for byte. A list names each at most once, may be
+// empty, and keeps its order. [Registry.AddSetting]
 // builds the setting's validator from whichever bound its kind takes,
 // so every refusal and every report prints a bound from the same data
 // the check compares against.
 type Setting struct {
 	Key string
 	// Kind names the parser the value is read through: KindInt,
-	// KindDuration, KindFloat, or KindString.
+	// KindDuration, KindFloat, KindString, or KindList.
 	Kind Kind
 	// Default is the value in force while the store holds no row for
 	// Key, in string form.
@@ -116,8 +118,8 @@ type CorrelatedRule struct {
 // bound, its bounds do not parse or are out of order, or it carries
 // the bound of another kind.
 func buildValidator(s Setting) func(string) error {
-	if s.Kind != KindString && len(s.Values) > 0 {
-		panic(fmt.Sprintf("%s: a %v setting carries allowed values, which only a KindString setting takes", s.Key, s.Kind))
+	if s.Kind != KindString && s.Kind != KindList && len(s.Values) > 0 {
+		panic(fmt.Sprintf("%s: a %v setting carries allowed values, which only a KindString or KindList setting takes", s.Key, s.Kind))
 	}
 	switch s.Kind {
 	case KindInt:
@@ -128,26 +130,68 @@ func buildValidator(s Setting) func(string) error {
 		return boundedValidator[float64](s)
 	case KindString:
 		return setValidator(s)
+	case KindList:
+		return listValidator(s)
 	default:
-		panic(fmt.Sprintf("%s: setting kind %v has no bounds, want KindInt, KindDuration, KindFloat, or KindString", s.Key, s.Kind))
+		panic(fmt.Sprintf("%s: setting kind %v has no bounds, want KindInt, KindDuration, KindFloat, KindString, or KindList", s.Key, s.Kind))
 	}
 }
 
-// setValidator returns a check that a value is one of s.Values,
-// panicking when the set is empty or s carries a floor or ceiling,
-// which no string compares against.
-func setValidator(s Setting) func(string) error {
+// closedSet returns a copy of s.Values and its names joined for a
+// refusal, panicking when the set is empty or s carries a floor or
+// ceiling, which no name compares against.
+func closedSet(s Setting) (values []string, set string) {
 	if len(s.Values) == 0 {
-		panic(fmt.Sprintf("%s: KindString setting declared with no allowed values", s.Key))
+		panic(fmt.Sprintf("%s: %v setting declared with no allowed values", s.Key, s.Kind))
 	}
 	if s.Floor != "" || s.Ceiling != "" {
-		panic(fmt.Sprintf("%s: KindString setting declared with a floor or ceiling; its bound is Values", s.Key))
+		panic(fmt.Sprintf("%s: %v setting declared with a floor or ceiling; its bound is Values", s.Key, s.Kind))
 	}
-	values := slices.Clone(s.Values)
-	set := strings.Join(values, ", ")
+	values = slices.Clone(s.Values)
+	return values, strings.Join(values, ", ")
+}
+
+// setValidator returns a check that a value is one of s.Values.
+func setValidator(s Setting) func(string) error {
+	key := s.Key
+	values, set := closedSet(s)
 	return func(value string) error {
 		if !slices.Contains(values, value) {
-			return &KeyError{Key: s.Key, Reason: fmt.Sprintf("value %q is not one of %s", value, set)}
+			return &KeyError{Key: key, Reason: fmt.Sprintf("value %q is not one of %s", value, set)}
+		}
+		return nil
+	}
+}
+
+// listValidator returns a check that a value is a comma-joined list of
+// names from s.Values, none twice, the empty string being the empty
+// list. Beyond [closedSet]'s checks, it panics when a name in the set
+// is empty, holds a comma, or appears twice.
+func listValidator(s Setting) func(string) error {
+	key := s.Key
+	values, set := closedSet(s)
+	for i, v := range values {
+		switch {
+		case v == "":
+			panic(fmt.Sprintf("%s: KindList setting declares an empty allowed value", key))
+		case strings.Contains(v, ","):
+			panic(fmt.Sprintf("%s: allowed value %q holds a comma, which joins a list", key, v))
+		case slices.Contains(values[:i], v):
+			panic(fmt.Sprintf("%s: allowed value %q declared twice", key, v))
+		}
+	}
+	return func(value string) error {
+		if value == "" {
+			return nil
+		}
+		names := strings.Split(value, ",")
+		for i, name := range names {
+			if !slices.Contains(values, name) {
+				return &KeyError{Key: key, Reason: fmt.Sprintf("name %q is not one of %s", name, set)}
+			}
+			if slices.Contains(names[:i], name) {
+				return &KeyError{Key: key, Reason: fmt.Sprintf("name %q is listed twice", name)}
+			}
 		}
 		return nil
 	}
