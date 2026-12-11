@@ -60,9 +60,9 @@ given, names the album the form belongs to on a list of several.
     <legend class="fieldset-legend">{NAMES.tracksHeading}{#if label}<span class="sr-only">: {label}</span>{/if}</legend>
     <p class="text-sm whitespace-normal opacity-80">{NAMES.tracksWhat}</p>
     {#each album.tracks as track, n (track.path)}
-      <fieldset class="grid min-w-0 gap-2 sm:grid-cols-[2.5rem_1fr_1fr] sm:items-start">
+      <fieldset class="grid min-w-0 gap-2 sm:grid-cols-[2.5rem_1fr_1fr] sm:items-end">
         <legend class="sr-only">{NAMES.track} {n + 1}</legend>
-        <span class="mono-data sm:pt-3" aria-hidden="true">{String(n + 1).padStart(2, '0')}</span>
+        <span class="mono-data sm:pb-3" aria-hidden="true">{String(n + 1).padStart(2, '0')}</span>
         {@render field(`artist-${n}`, NAMES.artist, track.artist, (v) => (track.artist = v), { hideLabel: n > 0 })}
         {@render field(`title-${n}`, NAMES.title, track.title, (v) => (track.title = v), { hideLabel: n > 0 })}
       </fieldset>

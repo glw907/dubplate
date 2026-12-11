@@ -4,7 +4,9 @@ The alert for uploads the server refused before any byte was sent
 (deck `wrong_*`): "Nothing was uploaded", then what was wrong in the
 reasons' own words, then each reason's next step. Files that aren't
 FLAC are counted in the deck's sentence; any other reason speaks its
-own `friendly` line. A reason met twice is said once.
+own `friendly` line. A reason met twice is said once. The page moves
+focus here after a refusal, so it is a named group a screen reader
+reads on arrival.
 -->
 <script lang="ts">
   import type { Reason, Rejects } from '#lib/api/submissions.js';
@@ -27,9 +29,9 @@ own `friendly` line. A reason met twice is said once.
   }
 </script>
 
-<div id="upload-refused" tabindex="-1" class="alert alert-soft alert-error">
-  <div class="flow [--flow-space:.5rem] [text-wrap:pretty]">
-    <p class="font-semibold text-ink-error">{WRONG.heading}</p>
+<div id="upload-refused" tabindex="-1" role="group" aria-labelledby="upload-refused-heading" class="alert alert-soft alert-error">
+  <div class="flow [--flow-space:.5rem] text-pretty">
+    <p id="upload-refused-heading" class="font-semibold text-ink-error">{WRONG.heading}</p>
     {#if notFlac > 0}
       <p>{notFlac === 1 ? WRONG.oneNotFlac : `${notFlac}${WRONG.notFlacTail}`}</p>
     {/if}

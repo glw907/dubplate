@@ -8,8 +8,9 @@ const SEPARATOR = ' - ';
 // "01 ", "01. ", "01 - ", "1-02 " at the front of a track's file name.
 const TRACK_NUMBER = /^\s*(\d{1,2}[-.])?\d{1,3}\s*[-.)]?\s+/;
 
-/** A file name's extension, lower case with its dot, or empty. */
-export function extensionOf(name: string): string {
+/** The extension of a path's last segment, lower case with its dot, or empty. */
+export function extensionOf(path: string): string {
+  const name = path.slice(path.lastIndexOf('/') + 1);
   const dot = name.lastIndexOf('.');
   return dot <= 0 ? '' : name.slice(dot).toLowerCase();
 }

@@ -17,7 +17,8 @@ the browser never opens it in place of the page.
 
 Focus never drops to the page: a removed row hands it to the next row's
 menu, Start over and a finished upload to the picker button, and a
-refusal to its alert, which the layout's live region also announces.
+refusal to its alert, a named group a screen reader reads whole on
+arrival. While an upload runs, the list's controls are disabled.
 
 The server serves the document only behind the member gate, but the
 client router can render this page with no request (the wordmark, the
@@ -30,7 +31,7 @@ operation as signed out reads as the deck's signed-out line.
   import SiteHeader from '#lib/components/SiteHeader.svelte';
   import { createSubmission, type Rejects } from '#lib/api/submissions.js';
   import { documentTitle } from '#lib/copy/title.js';
-  import { DROP, EMPTY, INTRO, INTRO_IOS, UPLOAD_TITLE, WRONG } from '#lib/copy/upload.js';
+  import { DROP, EMPTY, INTRO, INTRO_IOS, UPLOAD_TITLE } from '#lib/copy/upload.js';
   import { announceFeedback, failureFeedback, failureText, type Feedback } from '#lib/feedback.js';
   import FilmPhoto from '#lib/photos/FilmPhoto.svelte';
   import { CARNIVAL_FLOAT } from '#lib/photos/index.js';
@@ -62,7 +63,8 @@ operation as signed out reads as the deck's signed-out line.
     refused = [];
     failure = null;
     albums.push(...picked);
-    await Promise.all(picked.map((a) => prefill(a)));
+    for (const a of picked) a.ready = prefill(a);
+    await Promise.all(picked.map((a) => a.ready));
   }
 
   function forget(album: PickedAlbum): void {
@@ -91,20 +93,31 @@ operation as signed out reads as the deck's signed-out line.
     if (busy) return;
     albums = [];
     errors = {};
+    refused = [];
+    failure = null;
     batchSourceMissing = false;
     batch = new SourceAnswer();
     await focusAfter(null);
   }
 
-  // A radio group takes focus through its first radio, the group's tab stop.
+  // A radio group takes focus through its chosen radio, else its first:
+  // the group's one tab stop.
   async function focusFirstError(): Promise<void> {
     await tick();
     const first = document.querySelector<HTMLElement>('main [aria-invalid="true"]');
-    (first?.matches('[role="radiogroup"]') ? first.querySelector<HTMLElement>('input') : first)?.focus();
+    const radio = first?.matches('[role="radiogroup"]')
+      ? (first.querySelector<HTMLElement>('input:checked') ?? first.querySelector<HTMLElement>('input'))
+      : first;
+    radio?.focus();
   }
 
+  // The form locks while busy, and Upload waits for every album's tags,
+  // so what is sent is what the member sees.
   async function upload(): Promise<void> {
     if (busy) return;
+    busy = true;
+    await Promise.all(albums.map((a) => a.ready));
+    busy = false;
     const found: Record<string, FieldErrors> = {};
     const plans = albums.map((album) => ({ album, plan: requestFor(album, batch) }));
     for (const { album, plan } of plans) if ('errors' in plan) found[album.id] = plan.errors;
@@ -122,7 +135,7 @@ operation as signed out reads as the deck's signed-out line.
       if (!('request' in plan) || !albums.includes(album)) continue;
       const result = await createSubmission(plan.request);
       if (result.kind === 'ok') {
-        uploads.add(album, result.value);
+        uploads.add(album.name, plan.request, album.files, result.value);
         forget(album);
       } else if (result.kind === 'refused_manifest') {
         nowRefused.push(result.rejects);
@@ -133,7 +146,10 @@ operation as signed out reads as the deck's signed-out line.
         if (field !== null) {
           errors[album.id] = { ...errors[album.id], [field]: failureText(failed) };
         } else {
-          failure = failureFeedback(failed);
+          // A limit or a check the server could not make names its own
+          // reason; the album stays on the list to try again.
+          const reason = result.reasons[0];
+          failure = reason ? { text: `${reason.friendly} ${reason.nextStep}`.trim(), tone: 'warning' } : failureFeedback(failed);
           announceFeedback(failure);
           break;
         }
@@ -144,7 +160,6 @@ operation as signed out reads as the deck's signed-out line.
     if (Object.keys(errors).length > 0) {
       await focusFirstError();
     } else if (nowRefused.length > 0) {
-      announceFeedback({ text: WRONG.heading, tone: 'error' });
       await focusAfter('#upload-refused');
     } else if (albums.length === 0) {
       await focusAfter(null);
@@ -229,10 +244,10 @@ operation as signed out reads as the deck's signed-out line.
     />
   {/if}
   {#if empty}
-    <figure class="flow [--flow-space:.75rem]">
+    <div class="flow [--flow-space:.75rem]">
       <FilmPhoto photo={CARNIVAL_FLOAT} />
-      <figcaption class="display text-2xl">{EMPTY}</figcaption>
-    </figure>
+      <p class="display text-2xl">{EMPTY}</p>
+    </div>
   {/if}
 </main>
 

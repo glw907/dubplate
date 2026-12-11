@@ -15,13 +15,16 @@ design asks for. `name` keeps each group's radios and field ids apart.
     answer: SourceAnswer;
     name: string;
     error: string;
+    /** The album an album's own question belongs to, named to screen readers. */
+    context?: string;
   }
 
-  let { answer, name, error }: Props = $props();
+  let { answer, name, error, context = '' }: Props = $props();
 </script>
 
 <ChoiceGroup
   legend={SOURCE.question}
+  {context}
   {name}
   choices={SOURCE_CHOICES}
   bind:value={answer.source}

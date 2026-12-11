@@ -67,6 +67,15 @@ function isZip(name: string): boolean {
   return extensionOf(name) === '.zip';
 }
 
+// Files an operating system leaves beside music (macOS's AppleDouble
+// `._` twins and folder cache, Windows's thumbnails and folder settings),
+// which are never part of an album.
+const JUNK = /^(\._.*|\.DS_Store|Thumbs\.db|desktop\.ini)$/i;
+
+function isJunk(path: string): boolean {
+  return JUNK.test(path.slice(path.lastIndexOf('/') + 1));
+}
+
 let nextId = 0;
 
 /** One album on the "Ready to upload" list. */
@@ -84,6 +93,9 @@ export class PickedAlbum {
   /** Each music file's names, filled from its file name at once and from its tags once read. */
   readonly tracks: TrackNames[];
 
+  /** Settles once the album's tags are read; Upload waits for it. */
+  ready: Promise<void> = Promise.resolve();
+
   kind = $state<Kind>('album');
   /** The album's own source answer, which applies once `ownSource` is set. */
   own = $state<SourceAnswer | null>(null);
@@ -91,7 +103,8 @@ export class PickedAlbum {
   album = $state('');
   year = $state('');
 
-  constructor(name: string, container: 'files' | 'zip', files: PickedFile[]) {
+  constructor(name: string, container: 'files' | 'zip', picked: PickedFile[]) {
+    const files = picked.filter((f) => !isJunk(f.path));
     this.name = name;
     this.container = container;
     this.files = files;

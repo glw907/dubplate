@@ -39,6 +39,8 @@ a follow-on field that belongs to the same question.
     value?: string;
     required?: boolean;
     disabled?: boolean;
+    /** What the question is about, added to its name for screen readers alone, where one page asks it more than once. */
+    context?: string;
     /** Why the answer is wanted, shown under the answers. */
     hint?: string;
     /** What is wrong with the answer, or empty when nothing is. */
@@ -53,6 +55,7 @@ a follow-on field that belongs to the same question.
     value = $bindable(),
     required = false,
     disabled = false,
+    context = '',
     hint = '',
     error = '',
     children
@@ -65,7 +68,7 @@ a follow-on field that belongs to the same question.
 </script>
 
 <div class="fieldset min-w-0 gap-2 p-0 text-sm">
-  <p id={legendId} class="fieldset-legend">{legend}</p>
+  <p id={legendId} class="fieldset-legend">{legend}{#if context}<span class="sr-only">: {context}</span>{/if}</p>
   {#if error}
     <p id={errorId} class="text-sm font-semibold whitespace-normal text-ink-error">{error}</p>
   {/if}

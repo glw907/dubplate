@@ -55,7 +55,7 @@ const flacFile = (name: string, tags?: Record<string, string>): Payload => ({ na
 const readyHeading = (page: Page) => page.getByRole('heading', { level: 2, name: READY.heading });
 
 /** Every album row's "Add as" select. */
-const kindSelect = (page: Page) => page.locator('#ready-heading ~ ul select');
+const kindSelect = (page: Page) => page.locator('#ready-heading ~ fieldset ul select');
 
 /** Signs the member in and opens the page; whether it booted, and a detail. */
 async function openUpload(kit: Kit, context: BrowserContext): Promise<{ page: Page; ok: boolean; detail: string }> {
@@ -66,17 +66,18 @@ async function openUpload(kit: Kit, context: BrowserContext): Promise<{ page: Pa
 }
 
 /**
- * The console line Chromium logs for the refused manifest's deliberate
- * 400; the message's location names `create_submission`.
+ * The console lines Chromium logs for `create_submission`'s deliberate
+ * refusals, a refused manifest's 400 and a limit's 409; the message's
+ * location names the operation.
  */
-const REFUSED_CREATE = 'Failed to load resource: the server responded with a status of 400 (Bad Request)';
+const REFUSED_CREATE = /^Failed to load resource: the server responded with a status of (400 \(Bad Request\)|409 \(Conflict\))$/;
 
 /**
  * Signs the member in and opens the page outside the harness's visit
- * tracking, for a state that draws a deliberate 400: the harness's sweep
+ * tracking, for a state that draws a deliberate refusal: the harness's sweep
  * forgives a refused `/api/v1` call only on visits a page module cannot
  * mark. The page keeps the same rule itself: `unexpected` gathers every
- * console error and page error but that one 400, and the caller fails
+ * console error and page error but those refusals, and the caller fails
  * on any.
  */
 async function openUntracked(kit: Kit, context: BrowserContext): Promise<{ page: Page; ok: boolean; detail: string; unexpected: string[] }> {
@@ -84,7 +85,7 @@ async function openUntracked(kit: Kit, context: BrowserContext): Promise<{ page:
   const page = await context.newPage();
   const unexpected: string[] = [];
   page.on('console', (m) => {
-    const expected = m.text() === REFUSED_CREATE && m.location().url.endsWith('/api/v1/create_submission');
+    const expected = REFUSED_CREATE.test(m.text()) && m.location().url.endsWith('/api/v1/create_submission');
     if (m.type() === 'error' && !expected) unexpected.push(`${m.text()} (${m.location().url})`);
   });
   page.on('pageerror', (e) => unexpected.push(e.message));
@@ -291,7 +292,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
       flacFile('02.flac'),
       { name: 'Two Sevens Clash.zip', mimeType: 'application/zip', buffer: Buffer.from('PK\u0005\u0006' + '\u0000'.repeat(18)) }
     ]);
-    const rows = page.locator('#ready-heading ~ ul > li');
+    const rows = page.locator('#ready-heading ~ fieldset ul > li');
     const count = await rows.count();
     for (let n = 0; n < count; n++) await rows.nth(n).locator('select').selectOption('unlisted');
     await page.waitForFunction(() => Array.from(document.querySelectorAll<HTMLInputElement>('main input[id$="-artist"]')).some((i) => i.value === 'The Congos'), undefined, { timeout: WAIT_MS });
@@ -559,7 +560,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
     const url = page.url();
     await dropOn(page, 'main h1', file);
     const taken = await readyHeading(page).waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
-    const name = await page.locator('#ready-heading ~ ul li p').first().textContent();
+    const name = await page.locator('#ready-heading ~ fieldset ul li p').first().textContent();
     const afterCover = await cover.count();
     return {
       fixture: ok && idle === 0,
@@ -573,7 +574,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'upload/remove-focus', async (context) => {
     const { page, ok, detail } = await openUpload(kit, context);
     await pick(page, [flacFile('Perfidia.flac'), { name: 'Two Sevens Clash.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') }]);
-    const rows = page.locator('#ready-heading ~ ul > li');
+    const rows = page.locator('#ready-heading ~ fieldset ul > li');
     const count = await rows.count();
     await rows.first().locator('summary').click();
     await page.getByRole('button', { name: READY.remove, exact: true }).click();
@@ -588,6 +589,33 @@ export async function uploadRows(kit: Kit): Promise<void> {
       fixture: ok && count === 2,
       property: left === 1 && afterRemove.tag === 'SUMMARY' && afterRemove.label === `${READY.more} Two Sevens Clash.zip` && afterStartOver === 'upload-choose',
       detail: `${detail}; rows ${count} then ${left}; focus after Remove ${json(afterRemove)}; after Start over #${afterStartOver}`
+    };
+  });
+
+  // A limit is no refusal of the files: with the member's three open
+  // uploads taken by the first three albums, the fourth is answered 409
+  // and stays on the list, under the reason's own words.
+  await guardedRow(kit, 'upload/limit-keeps-album', async (context) => {
+    const { page, ok, detail, unexpected } = await openUntracked(kit, context);
+    const sent = createLog(page);
+    const zip = (name: string): Payload => ({ name, mimeType: 'application/zip', buffer: Buffer.from('PK') });
+    await pick(page, ['The Congos - Heart of the Congos.zip', 'Culture - Two Sevens Clash.zip', 'Junior Murvin - Police and Thieves.zip', 'Max Romeo - War Ina Babylon.zip'].map(zip));
+    const selects = kindSelect(page);
+    const count = await selects.count();
+    for (let n = 0; n < count; n++) await selects.nth(n).selectOption('unlisted');
+    await answer(page, 'bought');
+    await page.getByRole('button', { name: `${READY.uploadLead}4${READY.albums}`, exact: true }).click();
+    const warning = page.locator('main .alert-warning');
+    const shown = await warning.waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
+    const text = shown ? ((await warning.textContent()) ?? '').trim() : '';
+    const left = await page.locator('#ready-heading ~ fieldset ul > li').allTextContents();
+    const refusal = await page.locator('#upload-refused').count();
+    for (const id of sent.ids) await op(page, kit, 'cancel_submission', { submission_id: id });
+    return {
+      fixture: ok && count === 4,
+      property:
+        sent.bodies.length === 4 && sent.ids.length === 3 && shown && text !== '' && left.length === 1 && left[0].includes('Max Romeo') && refusal === 0 && unexpected.length === 0,
+      detail: `${detail}; albums ${count}; sent ${sent.bodies.length}, created ${sent.ids.length}; warning ${json(text)}; left on the list ${json(left)}; refusal alert ${refusal}; console errors past the refusals ${json(unexpected)}`
     };
   });
 
@@ -661,7 +689,7 @@ function scene(id: string, build: (page: Page) => Promise<string>): PageCapture 
 /** The tracks of the `separate-tracks` scene, as the mockup names them. */
 const SINGLES = [
   ['Desmond Dekker', 'Israelites'],
-  ['Toots and the Maytals', 'Pressure Drop'],
+  ['Toots & the Maytals', 'Pressure Drop'],
   ['Dawn Penn', 'You Don’t Love Me (No, No, No)']
 ];
 
@@ -699,7 +727,7 @@ export const uploadCaptures: PageCapture[] = [
   scene('upload-before-upload', async (page) => {
     await pickLoose(page, 'Heart of the Congos', 10);
     await page.setInputFiles('#upload-files', [{ name: 'Two Sevens Clash.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') }]);
-    await page.locator('#ready-heading ~ ul > li').nth(1).waitFor({ timeout: WAIT_MS });
+    await page.locator('#ready-heading ~ fieldset ul > li').nth(1).waitFor({ timeout: WAIT_MS });
     await answer(page, 'bought');
     return 'loose files and a .zip picked';
   }),

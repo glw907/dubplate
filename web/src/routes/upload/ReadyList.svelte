@@ -8,7 +8,9 @@ the name forms an album's answer calls for, the batch's source question,
 and the upload button, which names what it will send.
 
 Each row's menu is a DaisyUI details dropdown. Escape closes it and
-returns focus to its button, and opening one closes the others.
+returns focus to its button; opening one, or a pointer or focus landing
+outside it, closes it. While an upload runs, every control is disabled,
+and the menus' actions do nothing.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
@@ -67,6 +69,16 @@ returns focus to its button, and opening one closes the others.
     for (const id of Object.keys(opened)) if (id !== album.id) opened[id] = false;
   }
 
+  // A pointer or focus landing outside an open menu closes it.
+  function outside(event: Event): void {
+    const target = event.target instanceof Node ? event.target : null;
+    for (const id of Object.keys(opened)) {
+      if (!opened[id]) continue;
+      const menu = document.getElementById(`${id}-menu`)?.closest('details');
+      if (menu && target && !menu.contains(target)) opened[id] = false;
+    }
+  }
+
   function closeOnEscape(event: KeyboardEvent, album: PickedAlbum): void {
     if (event.key !== 'Escape' || !opened[album.id]) return;
     event.preventDefault();
@@ -77,21 +89,29 @@ returns focus to its button, and opening one closes the others.
   // The album's own question takes focus on its first answer, where the
   // pressed menu item was.
   async function ownSource(album: PickedAlbum): Promise<void> {
+    if (busy) return;
     album.own = SourceAnswer.from(batch);
     opened[album.id] = false;
     await tick();
-    document.querySelector<HTMLElement>(`input[name="source-${album.id}"]`)?.focus();
+    const name = `source-${album.id}`;
+    (document.querySelector<HTMLElement>(`input[name="${name}"]:checked`) ?? document.querySelector<HTMLElement>(`input[name="${name}"]`))?.focus();
   }
 
   function remove(album: PickedAlbum): void {
+    if (busy) return;
     opened[album.id] = false;
+    delete opened[album.id];
     onremove(album);
   }
 </script>
 
+<svelte:window onpointerdown={outside} onfocusin={outside} />
+
 <section class="card bg-base-100" aria-labelledby="ready-heading">
   <div class="card-body gap-4 p-4 sm:p-6">
     <h2 id="ready-heading" class="display text-2xl">{READY.heading}</h2>
+    <!-- `contents` keeps the card's own gaps; `disabled` reaches every control inside. -->
+    <fieldset class="contents" disabled={busy}>
     <ul class="divide-y divide-base-300 border-y border-base-300">
       {#each albums as album (album.id)}
         <li class="py-3">
@@ -144,7 +164,12 @@ returns focus to its button, and opening one closes the others.
           </div>
           {#if album.own}
             <div class="mt-3">
-              <SourceFields answer={album.own} name={`source-${album.id}`} error={errors[album.id]?.source ? SOURCE.required : ''} />
+              <SourceFields
+                answer={album.own}
+                name={`source-${album.id}`}
+                context={album.name}
+                error={errors[album.id]?.source && album.own.source === undefined ? SOURCE.required : ''}
+              />
             </div>
           {/if}
         </li>
@@ -154,8 +179,9 @@ returns focus to its button, and opening one closes the others.
       <AlbumNames {album} errors={errors[album.id] ?? {}} label={many ? album.name : ''} />
     {/each}
     {#if askBatch}
-      <SourceFields answer={batch} name="source" error={batchSourceMissing ? SOURCE.required : ''} />
+      <SourceFields answer={batch} name="source" error={batchSourceMissing && batch.source === undefined ? SOURCE.required : ''} />
     {/if}
+    </fieldset>
     <div class="card-actions">
       <button type="button" class="btn btn-primary" aria-disabled={busy ? 'true' : undefined} onclick={onupload}>{uploadLabel}</button>
       <button type="button" class="btn btn-ghost" aria-disabled={busy ? 'true' : undefined} onclick={onstartover}>{READY.startOver}</button>

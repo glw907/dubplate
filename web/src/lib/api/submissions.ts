@@ -57,14 +57,16 @@ export interface Rejects {
 }
 
 /**
- * What `create_submission` answered: the created submission; a refusal
- * by reject reason (400) or by a limit (409) with the reasons the server
- * listed; or any other {@link Failure}.
+ * What `create_submission` answered: the created submission; a manifest
+ * refused by reject reason (400), whose files will not go in as they
+ * are; or any other {@link Failure}, with the reasons the server listed
+ * for a limit (409) or a check it could not make (503), which leave the
+ * album to try again.
  */
 export type CreateResult =
   | { kind: 'ok'; value: CreatedSubmission }
   | { kind: 'refused_manifest'; failure: Failure; rejects: Rejects }
-  | { kind: 'failure'; failure: Failure };
+  | { kind: 'failure'; failure: Failure; reasons: Reason[] };
 
 // The operation sits at the base's root beside the pages, as in
 // `request.ts`, read off this page's own resolved path.
@@ -144,25 +146,25 @@ async function jsonBody(response: Response): Promise<unknown> {
 }
 
 /**
- * Declares one upload. A refusal that lists reasons (`error.rejects`)
+ * Declares one upload. A 400 that lists reasons (`error.rejects`)
  * answers `refused_manifest`; any other failure answers `failure`, read
- * as `request.ts` reads one.
+ * as `request.ts` reads one, with any reasons it listed.
  */
 export async function createSubmission(s: NewSubmission): Promise<CreateResult> {
   let response: Response;
   try {
     response = await fetch(endpoint, { method: 'POST', body: JSON.stringify(wireOf(s)), headers: { 'Content-Type': 'application/json' } });
   } catch {
-    return { kind: 'failure', failure: { kind: 'network_failure' } };
+    return { kind: 'failure', failure: { kind: 'network_failure' }, reasons: [] };
   }
   const body = await jsonBody(response);
   if (response.ok) {
     const value = createdOf(body);
-    return value === undefined ? { kind: 'failure', failure: { kind: 'failed' } } : { kind: 'ok', value };
+    return value === undefined ? { kind: 'failure', failure: { kind: 'failed' }, reasons: [] } : { kind: 'ok', value };
   }
   const error = isRecord(body) && isRecord(body.error) ? body.error : null;
   if (error === null || typeof error.code !== 'string') {
-    return { kind: 'failure', failure: response.status === 403 ? { kind: 'cross_origin' } : { kind: 'failed' } };
+    return { kind: 'failure', failure: response.status === 403 ? { kind: 'cross_origin' } : { kind: 'failed' }, reasons: [] };
   }
   const failure: Failure = {
     kind: 'refused',
@@ -171,5 +173,6 @@ export async function createSubmission(s: NewSubmission): Promise<CreateResult> 
     detail: typeof error.detail === 'string' ? error.detail : ''
   };
   const rejects = rejectsOf(error.rejects);
-  return rejects === null ? { kind: 'failure', failure } : { kind: 'refused_manifest', failure, rejects };
+  if (rejects !== null && response.status === 400) return { kind: 'refused_manifest', failure, rejects };
+  return { kind: 'failure', failure, reasons: rejects === null ? [] : [...rejects.submission, ...rejects.files.map((f) => f.reason)] };
 }
