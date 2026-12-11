@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -97,6 +98,7 @@ func TestFetchRefusesAnUnlistedHost(t *testing.T) {
 	hosts := []string{"coverartarchive.org", "archive.org", ".archive.org"}
 	var mu sync.Mutex
 	var reached []string
+	release := make(chan struct{})
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
@@ -132,9 +134,12 @@ func TestFetchRefusesAnUnlistedHost(t *testing.T) {
 			if fl, ok := w.(http.Flusher); ok {
 				fl.Flush()
 			}
+			// The body ends cleanly only after 3 s, ten times the
+			// fetcher's deadline, so a read that ends sooner was ended by
+			// the deadline, and one that waits it out fails the case.
 			select {
-			case <-r.Context().Done():
-			case <-time.After(5 * time.Second):
+			case <-release:
+			case <-time.After(3 * time.Second):
 			}
 		default:
 			_, _ = w.Write([]byte("image"))
@@ -142,6 +147,9 @@ func TestFetchRefusesAnUnlistedHost(t *testing.T) {
 	})
 	f, _ := fakeHosts(t, mux)
 	f.timeout = 300 * time.Millisecond
+	// Cleanup runs last in first out, so the slow handler is released
+	// before the server closes.
+	t.Cleanup(func() { close(release) })
 
 	refusals := []struct {
 		name, url string
@@ -181,6 +189,15 @@ func TestFetchRefusesAnUnlistedHost(t *testing.T) {
 		})
 	}
 
+	t.Run("a body that ends cleanly at the deadline", func(t *testing.T) {
+		cut := newFetcher(func() time.Time { return testNow })
+		cut.timeout = 100 * time.Millisecond
+		cut.transport = cutShort{}
+		got, err := cut.get(t.Context(), hosts, "https://coverartarchive.org/cut", nil)
+		if !errors.Is(err, context.DeadlineExceeded) || got.body != nil {
+			t.Errorf("get = %d bytes, %v; want the deadline and no body", len(got.body), err)
+		}
+	})
 	t.Run("a failed request quotes no address", func(t *testing.T) {
 		const secret = "token=SecretLookingValue"
 		_, err := f.get(t.Context(), hosts, "https://coverartarchive.org/drop?"+secret, nil)
@@ -231,4 +248,26 @@ func TestFetchPacesAHost(t *testing.T) {
 	if got := arrived["archive.org"]; len(got) != 1 || !got[0].Equal(caa[1]) {
 		t.Errorf("another host's request arrived at %v, want it unheld at %v", got, caa[1])
 	}
+}
+
+// cutShort answers every request with a body that reports a clean end
+// the moment the request's context ends, as a connection closed at the
+// deadline can.
+type cutShort struct{}
+
+func (cutShort) RoundTrip(r *http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Request: r,
+		Body: io.NopCloser(&endsAtDeadline{ctx: r.Context()})}, nil
+}
+
+type endsAtDeadline struct{ ctx context.Context }
+
+func (e *endsAtDeadline) Read([]byte) (int, error) {
+	// It ends after 2 s at the latest, so a fetcher with no deadline
+	// fails the case rather than hanging it.
+	select {
+	case <-e.ctx.Done():
+	case <-time.After(2 * time.Second):
+	}
+	return 0, io.EOF
 }

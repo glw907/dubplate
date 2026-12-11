@@ -116,6 +116,11 @@ func (f *fetcher) get(ctx context.Context, hosts []string, rawURL string, header
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	if err == nil {
+		// A body cut short at the deadline can read as complete, so the
+		// deadline is checked again once the read ends.
+		err = ctx.Err()
+	}
 	switch {
 	case err != nil:
 		return fetched{}, fmt.Errorf("read a picture answer: %w", err)
