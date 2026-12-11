@@ -52,8 +52,8 @@ operation as signed out reads as the deck's signed-out line.
   let errors = $state<Record<string, FieldErrors>>({});
   let batchSourceMissing = $state(false);
   let checked = $state(false);
-  // Runs finished so far: a pick that began before the last run ended
-  // must not clear that run's alerts.
+  // Runs that began sending: a pick that began before a run started
+  // sending must not clear that run's alerts.
   let runs = 0;
   let refused = $state<Rejects[]>([]);
   let failure = $state<Feedback | null>(null);

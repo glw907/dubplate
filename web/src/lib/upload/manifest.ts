@@ -39,12 +39,42 @@ function nameError(value: string, field: NameField): string | undefined {
 
 // The server's rule for a store link (`validStoreURL` in
 // `internal/intake/service.go`): the text starts with `https://` exactly,
-// parses with a host and no control byte, and runs at most 2048 bytes.
+// Go's `url.Parse` takes it with a host, it holds no control byte, and it
+// runs at most 2048 bytes. The checks below follow `url.Parse` on the
+// authority directly, since the browser's own parser forgives forms Go
+// refuses (a backslash, extra slashes) and refuses some Go takes.
 const MAX_LINK_BYTES = 2048;
 const CONTROL_BYTE = /[\u0000-\u001f\u007f]/;
-// A `%` not followed by two hex digits, or any `%` in the host, both of
-// which Go's `url.Parse` refuses.
-const BAD_ESCAPE = /%(?![0-9a-fA-F]{2})|^https:\/\/[^/?#]*%/;
+// A `%` not followed by two hex digits, which `url.Parse` refuses outside the query.
+const BAD_ESCAPE = /%(?![0-9a-fA-F]{2})/;
+// Characters `url.Parse` refuses in a host, and whitespace anywhere in
+// the authority.
+const BAD_HOST = /[\\\s{}|^`]/;
+const SPACE = /\s/;
+// In a host, an escape must be `%25` or stand for a byte of 0x80 or more.
+const HOST_ESCAPE = /%(?!25|[89a-fA-F][0-9a-fA-F])/;
+
+function linkProblem(link: string): boolean {
+  if (!link.startsWith('https://') || CONTROL_BYTE.test(link)) return true;
+  if (encoder.encode(link).length > MAX_LINK_BYTES) return true;
+  const rest = link.slice('https://'.length);
+  const end = rest.search(/[/?#]/);
+  const authority = end === -1 ? rest : rest.slice(0, end);
+  const hostPort = authority.slice(authority.lastIndexOf('@') + 1);
+  const colon = hostPort.lastIndexOf(':');
+  const bracketed = hostPort.startsWith('[');
+  const host = colon > hostPort.lastIndexOf(']') ? hostPort.slice(0, colon) : hostPort;
+  const port = colon > hostPort.lastIndexOf(']') ? hostPort.slice(colon + 1) : '';
+  if (host === '' || SPACE.test(authority) || BAD_HOST.test(host) || HOST_ESCAPE.test(host)) return true;
+  if (bracketed && !host.endsWith(']')) return true;
+  if (port !== '' && !/^\d+$/.test(port)) return true;
+  // Outside the query, a `%` must open an escape; `url.Parse` leaves the query raw.
+  const query = link.indexOf('?');
+  const hash = link.indexOf('#');
+  const beforeQuery = link.slice(0, query === -1 ? (hash === -1 ? link.length : hash) : query);
+  const fragment = hash === -1 ? '' : link.slice(hash + 1);
+  return BAD_ESCAPE.test(beforeQuery) || BAD_ESCAPE.test(fragment);
+}
 
 /**
  * The deck's line for `answer`'s store link, or empty when the server
@@ -55,13 +85,7 @@ export function storeProblem(answer: SourceAnswer): string {
   if (answer.source !== 'bought') return '';
   const link = answer.storeURL.trim();
   if (link === '') return '';
-  let ok = link.startsWith('https://') && !CONTROL_BYTE.test(link) && !BAD_ESCAPE.test(link);
-  try {
-    ok = ok && new URL(link).host !== '';
-  } catch {
-    ok = false;
-  }
-  return ok && encoder.encode(link).length <= MAX_LINK_BYTES ? '' : API_DETAILS.store_url;
+  return linkProblem(link) ? API_DETAILS.store_url : '';
 }
 
 function check(errors: FieldErrors, key: string, value: string, field: NameField): void {
