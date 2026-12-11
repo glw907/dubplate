@@ -32,6 +32,7 @@ operation as signed out reads as the deck's signed-out line.
   import { createSubmission, type Rejects } from '#lib/api/submissions.js';
   import { documentTitle } from '#lib/copy/title.js';
   import { DROP, EMPTY, INTRO, INTRO_IOS, UPLOAD_TITLE, WRONG } from '#lib/copy/upload.js';
+  import { announce } from '#lib/announcer.svelte.js';
   import { announceFeedback, failureFeedback, failureText, type Feedback } from '#lib/feedback.js';
   import FilmPhoto from '#lib/photos/FilmPhoto.svelte';
   import { CARNIVAL_FLOAT } from '#lib/photos/index.js';
@@ -67,10 +68,18 @@ operation as signed out reads as the deck's signed-out line.
     }
   }
 
-  // A pick or drop is not taken while an upload runs: what is sent is
-  // fixed at Upload, and the picker buttons and the drop cover are off.
+  // Albums picked while an upload runs (a folder walk that ends after
+  // Upload is pressed); they join the list once the upload finishes.
+  let held: PickedAlbum[] = [];
+
+  // What is sent is fixed at Upload, so albums that arrive while an upload
+  // runs are held and added after it.
   async function add(picked: PickedAlbum[]): Promise<void> {
-    if (picked.length === 0 || busy) return;
+    if (picked.length === 0) return;
+    if (busy) {
+      held.push(...picked);
+      return;
+    }
     refused = [];
     failure = null;
     albums.push(...picked);
@@ -162,9 +171,9 @@ operation as signed out reads as the deck's signed-out line.
           const field = failed.kind === 'refused' ? fieldOfDetail(failed.detail, album) : null;
           if (field !== null) {
             errors[album.id] = { ...errors[album.id], [field]: failureText(failed) };
-          } else if (failed.kind === 'refused' && (failed.detail === 'manifest' || failed.detail === 'extra')) {
-            // A mistake in this album's own file list stops only this album;
-            // each such album adds its own line.
+          } else if (failed.kind === 'refused' && failed.status === 400) {
+            // A request this album's own answers made wrong (its file list,
+            // its store link) stops only this album, under its name.
             lines.push(`${album.name}: ${failureText(failed)}`);
           } else {
             // A limit or a check the server could not make names its own
@@ -179,13 +188,21 @@ operation as signed out reads as the deck's signed-out line.
       refused = nowRefused;
       busy = false;
     }
+    if (held.length > 0) {
+      const later = held;
+      held = [];
+      void add(later);
+    }
     const text = [...lines, ...(stop ? [stop.text] : [])].join(' ');
     failure = text ? { text, tone: lines.length > 0 ? 'error' : (stop?.tone ?? 'warning') } : null;
     const fieldErrors = Object.keys(errors).length > 0;
     // One announcement: the alert's text, with the refusal's heading when
     // focus goes to a field and not to the refusal.
     const spoken = [fieldErrors && nowRefused.length > 0 ? WRONG.heading : '', text].filter(Boolean).join(' ');
-    if (spoken) announceFeedback({ text: spoken, tone: failure?.tone ?? 'error' });
+    // When focus moves, the line is spoken politely, after what the
+    // focused group or field reads; assertive only when focus stays.
+    const focusMoves = fieldErrors || nowRefused.length > 0 || albums.length === 0;
+    if (spoken) announce(spoken, focusMoves ? 'polite' : 'assertive');
     if (fieldErrors) {
       await focusFirstError();
     } else if (nowRefused.length > 0) {

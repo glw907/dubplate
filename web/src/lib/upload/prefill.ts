@@ -27,11 +27,16 @@ async function tagsOf(file: File): Promise<Map<string, string>> {
 // a name that carries one and the member could not see it in the field.
 const UNSEEN = /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
 
+// The server's longest name, in bytes of UTF-8; a longer tag is passed
+// over, as the server's own tag reading does (`internal/intake/names.go`).
+const MAX_NAME_BYTES = 512;
+const encoder = new TextEncoder();
+
 /** Replaces `current` with `tag`, cleaned, while `current` still reads `named`, the file name's value. */
 function upgraded(current: string, named: string, tag: string | undefined): string {
   if (tag === undefined || current !== named) return current;
   const clean = tag.replace(UNSEEN, '').trim();
-  return clean === '' ? current : clean;
+  return clean === '' || encoder.encode(clean).length > MAX_NAME_BYTES ? current : clean;
 }
 
 /** Reads `album`'s tags and fills each name the member has not changed. */
