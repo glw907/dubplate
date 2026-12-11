@@ -2,12 +2,18 @@ package musicbrainz
 
 import (
 	"context"
+	"time"
 )
 
 // backgroundShare is how many foreground turns a background lookup
 // yields to before it takes the next one, so steady intake leaves the
 // background lane one turn in five (record 0067).
 const backgroundShare = 4
+
+// foregroundQuiet is how many intervals must pass with no foreground
+// turn before a background lookup takes an idle turn, so a probe that
+// pauses between requests to read a response keeps its next turn.
+const foregroundQuiet = 2
 
 // A backgroundTurn is the pace turn one background attempt took when it
 // was admitted. Its request's first awaitTurn spends it and waits no
@@ -38,6 +44,8 @@ type lane struct {
 	sinceBackground int
 	// queued counts the background lookups waiting to be admitted.
 	queued int
+	// lastForeground is when a foreground caller last took a turn.
+	lastForeground time.Time
 }
 
 // foregroundMayGo reports whether a foreground caller may take a due
@@ -50,10 +58,10 @@ func (l *lane) foregroundMayGo() bool {
 // and takes it. It runs before the request is built, so its wait sits
 // outside the client's timeout and is bounded only by ctx. An attempt
 // goes ahead only at an instant the pace has a turn due, and then only
-// when no foreground caller waits for it, or when it has yielded
-// backgroundShare foreground turns. A foreground caller between two
-// requests holds no turn, and the attempt takes none it will come for:
-// one due at once, while it prepares its next request, it is not.
+// when it has yielded backgroundShare foreground turns, or when no
+// foreground caller waits and none has taken a turn for foregroundQuiet
+// intervals. A foreground caller between two requests holds no turn,
+// and the quiet keeps the attempt off the turn it will come for next.
 func (c *Client) admitBackground(ctx context.Context) (*backgroundTurn, error) {
 	c.clock.Lock()
 	c.lane.queued++
@@ -64,7 +72,8 @@ func (c *Client) admitBackground(ctx context.Context) (*backgroundTurn, error) {
 		turn := c.pace.ReserveN(now, 1)
 		delay := turn.DelayFrom(now)
 		l := &c.lane
-		if delay <= 0 && (l.waiting == 0 || l.sinceBackground >= backgroundShare) {
+		idle := l.waiting == 0 && now.Sub(l.lastForeground) >= foregroundQuiet*c.interval
+		if delay <= 0 && (idle || l.sinceBackground >= backgroundShare) {
 			l.queued--
 			l.sinceBackground = 0
 			c.clock.Unlock()

@@ -130,6 +130,10 @@ func carry(ctx context.Context, tx *store.Tx, sub intake.AcceptedSubmission, mbi
 	return nil
 }
 
+// outageHolds is how many rounds in a row one artist's lookup may hold
+// the links queue with an outage before it steps aside.
+const outageHolds = 3
+
 // maxLookupsARound bounds one round's links lookups, so a long queue
 // holds the next round's rows for a minute at most, at the background
 // lane's share of one request a second.
@@ -142,7 +146,7 @@ const maxLookupsARound = 12
 // a 403 or a body that is no artist, leaves that row queued behind a
 // backoff, linksBackoff, and goes on to the next row; no row is given
 // up. An outage, or ctx ending, returns at once and leaves the row at
-// the head of the queue.
+// the head of the queue, for outageHolds rounds at most.
 //
 // The order is the rowid's. A restore's VACUUM INTO may renumber
 // rowids, which reorders only the lookups still waiting.
@@ -167,13 +171,23 @@ func (s *Store) fillLinks(ctx context.Context, mb *musicbrainz.Client, log *slog
 		case ctx.Err() != nil:
 			return ctx.Err()
 		case errors.Is(err, musicbrainz.ErrUnavailable):
+			// An outage holds the queue, but a row that has held it
+			// through outageHolds rounds may be one artist MusicBrainz
+			// always fails, so it then waits out a backoff and steps aside.
+			wait := time.Duration(0)
+			if q.tries+1 >= outageHolds {
+				wait = linksBackoff(q.tries)
+			}
+			if derr := s.deferLinks(ctx, q.row, q.tries, wait); derr != nil {
+				return derr
+			}
 			return fmt.Errorf("look up links of artist %s: %w", q.mbid, err)
 		case errors.Is(err, musicbrainz.ErrNotFound):
 			log.Info("artist fill stored no links", "artist", q.mbid, "error", err)
 			links = nil
 		case err != nil:
 			log.Warn("artist links lookup failed, kept queued", "artist", q.mbid, "error", err)
-			if err := s.deferLinks(ctx, q.row, q.tries); err != nil {
+			if err := s.deferLinks(ctx, q.row, q.tries, linksBackoff(q.tries)); err != nil {
 				return err
 			}
 			continue
@@ -196,14 +210,14 @@ func linksBackoff(tries int) time.Duration {
 }
 
 // deferLinks records a failed lookup of the artist row, which had
-// failed tries times before, and sets when it may be tried again.
-func (s *Store) deferLinks(ctx context.Context, row id.ID, tries int) error {
+// failed tries times before, and sets it to be tried again after wait.
+func (s *Store) deferLinks(ctx context.Context, row id.ID, tries int, wait time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, writeWait)
 	defer cancel()
 	return s.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
 		now := s.now()
 		if _, err := tx.Exec(ctx, `UPDATE artist_photos SET links_tries = ?, links_retry_at = ?, updated_at = ?
-			WHERE id = ? AND links_at IS NULL`, tries+1, now.Add(linksBackoff(tries)).UnixMicro(), now.UnixMicro(), row); err != nil {
+			WHERE id = ? AND links_at IS NULL`, tries+1, now.Add(wait).UnixMicro(), now.UnixMicro(), row); err != nil {
 			return fmt.Errorf("defer artist links: %w", err)
 		}
 		return nil

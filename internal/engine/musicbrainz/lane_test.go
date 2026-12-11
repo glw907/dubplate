@@ -285,18 +285,23 @@ func TestBackgroundYields(t *testing.T) {
 	// Mutation: admitBackground admits an attempt when no foreground
 	// caller waits and claims the next turn, so it takes the turn a
 	// lone caller's next request, still being prepared, comes for.
-	for seed := range uint64(4) {
-		t.Run(fmt.Sprintf("one turn in five beside one caller that pauses between requests, order %d", seed), func(t *testing.T) {
-			oneCallerPausing(t, seed)
-		})
+	// Mutation: admitBackground admits at any due turn no foreground
+	// caller waits for, so it takes the idle turn inside a pause longer
+	// than an interval.
+	for _, pause := range []time.Duration{300 * time.Millisecond, 1300 * time.Millisecond, 1700 * time.Millisecond} {
+		for seed := range uint64(4) {
+			t.Run(fmt.Sprintf("one turn in five beside one caller that pauses %v between requests, order %d", pause, seed), func(t *testing.T) {
+				oneCallerPausing(t, pause, seed)
+			})
+		}
 	}
 }
 
-// oneCallerPausing runs one foreground caller that pauses three tenths
-// of an interval after each request, as a probe does while it reads a
-// response, beside one background caller, for 100 intervals. The
-// background lane still takes one turn in five, never more.
-func oneCallerPausing(t *testing.T, seed uint64) {
+// oneCallerPausing runs one foreground caller that pauses for pause
+// after each request, as a probe does while it reads a response, beside
+// one background caller, for 100 intervals. The background lane still
+// takes one turn in five, never more.
+func oneCallerPausing(t *testing.T, pause time.Duration, seed uint64) {
 	const intervals = 100
 	v := newVirtualTime(2, intervals*time.Second, seed)
 	stubSleep(t, v.sleep)
@@ -306,7 +311,7 @@ func oneCallerPausing(t *testing.T, seed uint64) {
 	go func() {
 		defer v.done()
 		for search(context.Background(), c) == nil {
-			if v.sleep(context.Background(), 300*time.Millisecond) != nil {
+			if v.sleep(context.Background(), pause) != nil {
 				return
 			}
 		}
