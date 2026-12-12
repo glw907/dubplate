@@ -32,6 +32,9 @@ type fakeDeezer struct {
 	status map[string]int
 	images map[string][]byte
 	seen   []deezerRequest
+	// unplanned records that a request reached a path the test did not
+	// plan, so a failure case can't pass on the fake's own 418.
+	unplanned bool
 }
 
 func (d *fakeDeezer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -57,6 +60,7 @@ func (d *fakeDeezer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(img)
 		return
 	}
+	d.unplanned = true
 	http.Error(w, "unexpected", http.StatusTeapot)
 }
 
@@ -64,7 +68,7 @@ func (d *fakeDeezer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (d *fakeDeezer) reset(api map[string]string, status map[string]int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.api, d.status, d.seen = api, status, nil
+	d.api, d.status, d.seen, d.unplanned = api, status, nil, false
 }
 
 func (d *fakeDeezer) requests() []string {
@@ -224,6 +228,7 @@ func TestDeezer(t *testing.T) {
 		{"no data for the artist", linked, deezerArtistReq, "nodata.json"},
 		{"no data for the barcode", cover, deezerAlbumReq, "nodata.json"},
 		{"an artist with no picture", linked, deezerArtistReq, "nopicture.json"},
+		{"an artist with no picture on the older image host", linked, deezerArtistReq, "nopicture-old-host.json"},
 		{"a 404", linked, deezerArtistReq, ""},
 	} {
 		t.Run("a clean nothing: "+tt.name, func(t *testing.T) {
@@ -269,8 +274,21 @@ func TestDeezer(t *testing.T) {
 			if got, err := src.find(t.Context(), tt.t, modePicker); !errors.Is(err, errSourceFailed) || got != nil {
 				t.Errorf("find = %v, %v; want errSourceFailed", got, err)
 			}
+			fake.mu.Lock()
+			defer fake.mu.Unlock()
+			if fake.unplanned {
+				t.Errorf("requests %+v reached a path the case did not plan", fake.seen)
+			}
 		})
 	}
+
+	t.Run("a spent quota fails on its error code", func(t *testing.T) {
+		fake.reset(map[string]string{deezerAlbumReq: deezerFixture(t, "quota.json")}, nil)
+		_, err := src.find(t.Context(), cover, modeWalk)
+		if err == nil || err.Error() != "the source did not answer cleanly: deezer answered error code 4" {
+			t.Errorf("find error = %v, want the quota's code named", err)
+		}
+	})
 
 	t.Run("an image that answers 404 is a clean nothing", func(t *testing.T) {
 		fake.reset(map[string]string{deezerArtistReq: deezerFixture(t, "artist.json")},
