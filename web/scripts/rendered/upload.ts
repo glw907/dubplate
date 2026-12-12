@@ -1214,6 +1214,24 @@ async function sendingRows(kit: Kit): Promise<void> {
     };
   });
 
+  // A page signed out mid-session finishes once the member signs in
+  // again elsewhere: while the list answers 401 the alert shows, and the
+  // next good read clears it with the page still open.
+  await guardedRow(kit, 'upload/signed-out-recovers', async (context) => {
+    await interceptList(context, 'signed-out', true);
+    const { page, ok, detail, unexpected } = await openUntracked(kit, context, TUS_NOISE);
+    const alert = page.getByText(SENDING.signedOutHeading, { exact: true });
+    const shown = await alert.waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
+    // The session never ended: letting the real list answer stands in for signing in again.
+    await context.unrouteAll({ behavior: 'ignoreErrors' });
+    const cleared = await alert.waitFor({ state: 'detached', timeout: SEND_MS }).then(() => true, () => false);
+    return {
+      fixture: ok && shown,
+      property: cleared && unexpected.length === 0,
+      detail: `${detail}; alert shown ${shown}; cleared by a good read ${cleared}; console ${json(unexpected)}`
+    };
+  });
+
   // After a reload, a main-route album the server has no names for yet
   // (its check reads the tags only once the bytes are in) goes by its
   // first file's name, so the member knows which files to pick again.

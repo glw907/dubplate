@@ -41,6 +41,10 @@ export const SENDING_AT_ONCE = 3;
 // row's state follows the server's.
 const REFRESH_MS = 3_000;
 
+// How often a signed-out page reads the list, so a member who signs in
+// again in another tab finishes here.
+const SIGNED_OUT_REFRESH_MS = 15_000;
+
 /** States whose journey has ended; the list leaves them out. */
 const ENDED: State[] = ['rejected', 'cancelled', 'expired'];
 
@@ -94,6 +98,8 @@ export class Upload {
   art = $state<string | null>(null);
   /** Whether a cancel is on its way to the server. */
   cancelling = $state(false);
+  /** Whether the row left the list, so no later file of it starts. */
+  left = false;
   /** The in-flight tus uploads, each with the way to settle its send when it is aborted. */
   sends: { upload: tus.Upload; reject: (error: Error) => void }[] = [];
 
@@ -166,6 +172,13 @@ class Uploads {
    * clears it, so a member who signs in again finishes here.
    */
   signedOut = $state(false);
+  /**
+   * Whether this page's first list read since it opened has answered,
+   * or the member has added an upload here: until then the list may
+   * still hold rows from before a sign-out in this tab, which are not
+   * shown.
+   */
+  current = $state(false);
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** Whether the page is open, so the list is read again in a moment. */
   private watching = false;
@@ -191,6 +204,7 @@ class Uploads {
     row.files = created.files.map(({ path, fileId }) => new UploadFile(fileId, path, sizes.get(path) ?? 0, false, byPath.get(path) ?? null));
     row.phase = 'waiting';
     this.list.unshift(row);
+    this.current = true;
     void this.drawArt(row, sent.container, picked);
     this.pump();
     this.schedule();
@@ -209,7 +223,13 @@ class Uploads {
   /** Stops reading the list when the page closes; sends already running go on. */
   leave(): void {
     this.watching = false;
+    this.current = false;
     clearTimeout(this.timer);
+  }
+
+  /** Reads the list at once when a signed-out page shows again, so a member back from signing in finishes here. */
+  async shown(): Promise<void> {
+    if (this.watching && this.signedOut && !document.hidden) await this.refresh();
   }
 
   /**
@@ -219,11 +239,14 @@ class Uploads {
    */
   private schedule(): void {
     clearTimeout(this.timer);
-    if (!this.watching || this.signedOut || this.list.every((r) => r.state === 'accepted')) return;
-    this.timer = setTimeout(() => {
-      if (document.hidden) this.schedule();
-      else void this.refresh();
-    }, REFRESH_MS);
+    if (!this.watching || this.list.every((r) => r.state === 'accepted')) return;
+    this.timer = setTimeout(
+      () => {
+        if (document.hidden) this.schedule();
+        else void this.refresh();
+      },
+      this.signedOut ? SIGNED_OUT_REFRESH_MS : REFRESH_MS
+    );
   }
 
   /** Takes in a failed call's answer: a 401 signs the page out. */
@@ -231,11 +254,15 @@ class Uploads {
     if (isSignedOut(failure)) this.signOut();
   }
 
-  /** Stops every send: the server has said the session is gone. */
+  /**
+   * Stops every send: the server has said the session is gone. The
+   * page's alert says so; the list is still read, slowly, so the rows
+   * start again once the member signs in.
+   */
   private signOut(): void {
-    if (!this.signedOut) announce(`${SENDING.signedOutHeading}. ${SENDING.signedOut}`, 'assertive');
     this.signedOut = true;
-    clearTimeout(this.timer);
+    // A list read already on its way answered for the session that ended.
+    this.reads += 1;
     for (const row of this.list) {
       stopSends(row);
       if (row.phase === 'sending' || row.phase === 'waiting') row.phase = 'stopped';
@@ -266,30 +293,38 @@ class Uploads {
       Promise.all(result.value.filter((s) => !before.has(s.submissionId) && ADOPTABLE.includes(s.state)).map((s) => this.adopt(s))),
       Promise.all(this.list.filter((r) => r.phase === 'paused' && r.files.length === 0).map((r) => this.readFiles(r)))
     ]);
+    if (read !== this.reads) return;
+    const changes: string[] = [];
     for (const row of this.list) {
       const summary = listed.get(row.submissionId);
-      if (summary) this.merge(row, summary);
+      if (summary && this.merge(row, summary)) changes.push(`${nameOf(row)}: ${viewOf(row).status}`);
     }
+    // One announcement a read, so a second row's change never cuts off the first's.
+    if (changes.length > 0) announce(changes.join('. '), 'polite');
     const gone = this.list.filter((r) => (before.has(r.submissionId) && !listed.has(r.submissionId)) || ENDED.includes(r.state));
-    for (const row of gone) stopSends(row);
+    for (const row of gone) {
+      row.left = true;
+      stopSends(row);
+    }
     const have = new Set(this.list.map((r) => r.submissionId));
     this.list = [...this.list.filter((r) => !gone.includes(r)), ...adopted.filter((r) => !have.has(r.submissionId))];
+    this.current = true;
     if (wasSignedOut) this.pump();
     this.schedule();
   }
 
   /**
    * Brings a row the server listed up to date, keeping what this page
-   * entered when the server has no names yet, and says a new state
-   * politely.
+   * entered when the server has no names yet. Whether the row's state
+   * moved on, for the read's one announcement, is the answer.
    */
-  private merge(row: Upload, summary: SubmissionSummary): void {
+  private merge(row: Upload, summary: SubmissionSummary): boolean {
     const changed = row.state !== summary.state;
     if (changed && summary.state !== 'uploading') row.phase = 'idle';
     row.state = summary.state;
     if (summary.artist) row.artist = summary.artist;
     if (summary.album) row.album = summary.album;
-    if (changed && row.phase === 'idle') announce(`${nameOf(row)}: ${viewOf(row).status}`, 'polite');
+    return changed && row.phase === 'idle';
   }
 
   /** A row the page did not create: an upload from before a reload, or from another device. */
@@ -348,7 +383,7 @@ class Uploads {
     try {
       for (const f of row.files) {
         if (f.received || f.file === null) continue;
-        if (row.cancelling || this.signedOut) throw new Aborted();
+        if (row.cancelling || row.left || this.signedOut) throw new Aborted();
         try {
           await this.sendFile(row, f, f.file);
         } catch (error) {
@@ -412,9 +447,13 @@ class Uploads {
     });
   }
 
-  /** Sends a stopped row again from where the server's bytes end. */
+  /**
+   * Sends a stopped row again from where the server's bytes end. While
+   * the page is signed out the row waits its turn, and starts once the
+   * member signs in again.
+   */
   resume(row: Upload): void {
-    if (row.phase !== 'stopped' || this.signedOut) return;
+    if (row.phase !== 'stopped') return;
     row.phase = 'waiting';
     this.pump();
   }
@@ -423,11 +462,11 @@ class Uploads {
    * Binds re-picked `files` to a paused row by path and size. A file
    * that is none of the row's names the row's mismatch and binds
    * nothing; otherwise each binds to its unreceived file, and the row
-   * waits its turn once every unreceived file has its bytes. Whether the
+   * waits its turn once every unreceived file has its bytes (while the
+   * page is signed out, until the member signs in again). Whether the
    * row now waits is the answer.
    */
   pickAgain(row: Upload, files: File[]): boolean {
-    if (this.signedOut) return false;
     const open = new Map(row.files.filter((f) => !f.received).map((f) => [f.path, f]));
     const all = new Map(row.files.map((f) => [f.path, f]));
     const bound: [UploadFile, File][] = [];

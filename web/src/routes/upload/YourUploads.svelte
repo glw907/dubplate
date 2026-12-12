@@ -14,7 +14,7 @@ a good re-pick) focus the row itself.
 <script lang="ts">
   import { tick } from 'svelte';
   import { announce } from '#lib/announcer.svelte.js';
-  import { LIST, SENDING } from '#lib/copy/upload.js';
+  import { LIST } from '#lib/copy/upload.js';
   import { failureText } from '#lib/feedback.js';
   import UploadRow from '#lib/upload/rows/UploadRow.svelte';
   import { countOf, needsDecision, viewOf } from '#lib/upload/rows/status.js';
@@ -69,10 +69,10 @@ a good re-pick) focus the row itself.
   function pick(row: Upload, files: File[]): void {
     if (uploads.pickAgain(row, files)) {
       void focusRow(row);
-    } else if (row.mismatch !== null) {
-      const count = row.files.length;
-      const tail = count === 1 ? SENDING.mismatchTailOne : SENDING.mismatchTail;
-      announce(`${SENDING.mismatchLead}${row.mismatch}${SENDING.mismatchMiddle}${count}${tail}`, 'assertive');
+    } else {
+      // A mismatch, or some files still missing: the row's panel says which, and so does this.
+      const detail = document.getElementById(`upload-${row.submissionId}-detail`)?.textContent?.trim();
+      if (detail) announce(detail, row.mismatch !== null ? 'assertive' : 'polite');
     }
   }
 </script>
@@ -98,7 +98,7 @@ a good re-pick) focus the row itself.
   {/if}
   <ul class="list divide-y divide-base-300 bg-base-100">
     {#each uploads.list as row (row.submissionId)}
-      <UploadRow {row} signedOut={uploads.signedOut} onresume={resume} onpick={pick} oncancel={(r) => void cancel(r)} />
+      <UploadRow {row} onresume={resume} onpick={pick} oncancel={(r) => void cancel(r)} />
     {/each}
   </ul>
   {#if showWake}

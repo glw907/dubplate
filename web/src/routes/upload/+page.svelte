@@ -64,7 +64,7 @@ operation as signed out reads as the deck's signed-out line.
   let depth = 0;
 
   const empty = $derived(
-    albums.length === 0 && uploads.list.length === 0 && refused.length === 0 && failure === null && !uploads.signedOut
+    albums.length === 0 && !(uploads.current && uploads.list.length > 0) && refused.length === 0 && failure === null && !uploads.signedOut
   );
 
   onMount(() => {
@@ -328,6 +328,8 @@ operation as signed out reads as the deck's signed-out line.
   <title>{documentTitle(UPLOAD_TITLE)}</title>
 </svelte:head>
 
+<svelte:document onvisibilitychange={() => void uploads.shown()} />
+
 <svelte:window ondragenter={dragEnter} ondragover={dragOver} ondragleave={dragLeave} ondrop={dropped} ondragend={dragEnd} onblur={dragEnd} />
 
 <SiteHeader />
@@ -368,7 +370,7 @@ operation as signed out reads as the deck's signed-out line.
       onupload={() => void upload()}
     />
   {/if}
-  {#if uploads.list.length > 0}
+  {#if uploads.current && uploads.list.length > 0}
     <YourUploads />
   {/if}
   {#if empty}

@@ -28,6 +28,8 @@ export class WakeSwitch {
         return;
       }
       if (this.wanted) {
+        // A second request that crossed this one leaves one lock, not two.
+        if (this.lock !== null && !this.lock.released) await this.lock.release().catch(() => undefined);
         this.lock = lock;
       } else {
         await lock.release().catch(() => undefined);

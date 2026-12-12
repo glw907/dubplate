@@ -9,8 +9,7 @@ up with the names, and on a narrow one it spans the row.
 
 A stopped row offers Resume; a paused row (the page closed while it
 sent) asks for the same files again, and names a picked file that is
-none of them. While the page is signed out, neither offers its action.
-An accepted row holds its pictures. The row itself takes focus (the
+none of them. An accepted row holds its pictures. The row itself takes focus (the
 "need you" links and an action that ends its panel land there), and
 each action is described by the album's name, so rows' buttons tell
 apart.
@@ -24,8 +23,6 @@ apart.
 
   interface Props {
     row: Upload;
-    /** Whether the page is signed out, which holds back Resume and the re-pick. */
-    signedOut: boolean;
     /** Sends a stopped row again. */
     onresume: (row: Upload) => void;
     /** Binds files picked again to a paused row. */
@@ -34,7 +31,7 @@ apart.
     oncancel: (row: Upload) => void;
   }
 
-  let { row, signedOut, onresume, onpick, oncancel }: Props = $props();
+  let { row, onresume, onpick, oncancel }: Props = $props();
 
   const view = $derived(viewOf(row));
   const canCancel = $derived(row.state === 'uploading' && row.phase !== 'idle');
@@ -57,7 +54,7 @@ apart.
   }
 </script>
 
-<li class={['@container', view.tone === 'need' && 'need', view.tone === 'bad' && 'bad']} {id} tabindex="-1">
+<li class={['@container', view.tone === 'need' && 'need', view.tone === 'bad' && 'bad']} {id} tabindex="-1" aria-labelledby={nameId}>
   <div class="flex items-start gap-3 p-4 @md:gap-4">
     <Sleeve art={row.art} stage={view.stage} />
     <div class="min-w-0 flex-1">
@@ -112,11 +109,9 @@ apart.
     <div class="flow mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm [--flow-space:.5rem] [text-wrap:pretty] @md:ml-[6.85rem]">
       {#if row.phase === 'stopped'}
         <p id={detailId}>{SENDING.stoppedLead}<b>{SENDING.stoppedResume}</b>{SENDING.stoppedTail}</p>
-        {#if !signedOut}
-          <div class="flex flex-wrap gap-2 pt-1">
-            <button type="button" class="btn btn-primary" aria-describedby={nameId} onclick={() => onresume(row)}>{SENDING.resume}</button>
-          </div>
-        {/if}
+        <div class="flex flex-wrap gap-2 pt-1">
+          <button type="button" class="btn btn-primary" aria-describedby={nameId} onclick={() => onresume(row)}>{SENDING.resume}</button>
+        </div>
       {:else}
         {#if row.mismatch !== null}
           <p id={detailId}>
@@ -131,14 +126,12 @@ apart.
               : SENDING.pausedTail}
           </p>
         {/if}
-        {#if !signedOut}
-          <input bind:this={input} type="file" multiple class="hidden" onchange={picked} />
-          <div class="flex flex-wrap gap-2 pt-1">
-            <button type="button" class="btn btn-primary" aria-describedby={`${nameId} ${detailId}`} onclick={() => input?.click()}>
-              {SENDING.pickAgain}
-            </button>
-          </div>
-        {/if}
+        <input bind:this={input} type="file" multiple class="hidden" onchange={picked} />
+        <div class="flex flex-wrap gap-2 pt-1">
+          <button type="button" class="btn btn-primary" aria-describedby={`${nameId} ${detailId}`} onclick={() => input?.click()}>
+            {SENDING.pickAgain}
+          </button>
+        </div>
       {/if}
     </div>
   {/if}
