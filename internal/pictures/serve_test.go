@@ -2,6 +2,7 @@ package pictures
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"image/color"
@@ -14,6 +15,8 @@ import (
 	"testing"
 
 	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/identity"
+	"github.com/glw907/dubplate/internal/ops"
 )
 
 // storedPicture fills one album whose cover is a red JPEG and returns
@@ -135,4 +138,40 @@ func TestPictureRouteHandler(t *testing.T) {
 			t.Errorf("GET of a file with no row = %d, want 404", rec.Code)
 		}
 	})
+}
+
+// TestCandidateRouteRechecksTheRight proves the candidates route asks
+// canChange at each request: a candidate an admin found for another
+// member's photo is refused once the viewer is no longer an admin, and
+// a request with no viewer is refused. Fixture: the ops fixture,
+// populated, whose Portishead photo is memberA's, and an admin search
+// by memberB through a fake Wikimedia Commons.
+func TestCandidateRouteRechecksTheRight(t *testing.T) {
+	f := newOpsFixture(t)
+	useFreshCandidates(t, f)
+	var calls []searchCall
+	useSearchSource(t, "wikimedia_commons", searchSource{calls: &calls, cands: []candidate{{data: solid(t, 900, 900, yellow)}}})
+	row := f.artistID(t, portishead, "")
+	got, err := f.v.SearchPictures(t.Context(), actor(t, memberB), ops.PrivilegeAdmin,
+		ops.SearchPicturesRequest{Kind: "photo", ArtistID: &row, Source: "wikimedia_commons"})
+	if err != nil || len(got.Candidates) == 0 {
+		t.Fatalf("SearchPictures() = %+v, %v", got, err)
+	}
+	path := "/dubplate/pictures/candidates/" + got.Candidates[0].CandidateID + ".jpg"
+	viewer := Viewer{UserID: identity.UserID(mustID(t, memberB)), Admin: true}
+	send := func(ctx context.Context) int {
+		rec := httptest.NewRecorder()
+		f.s.Handler("/dubplate").ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
+		return rec.Code
+	}
+	if code := send(WithViewer(t.Context(), viewer)); code != http.StatusOK {
+		t.Fatalf("the admin's GET = %d, want 200", code)
+	}
+	viewer.Admin = false
+	if code := send(WithViewer(t.Context(), viewer)); code != http.StatusNotFound {
+		t.Errorf("the demoted searcher's GET = %d, want 404", code)
+	}
+	if code := send(t.Context()); code != http.StatusNotFound {
+		t.Errorf("a GET with no viewer = %d, want 404", code)
+	}
 }
