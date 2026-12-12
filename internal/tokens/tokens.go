@@ -90,16 +90,23 @@ var sources = map[string]source{
 			"client_secret": regexp.MustCompile(`^[0-9A-Fa-f]{32}$`),
 		},
 		request: func(ctx context.Context, values map[string]string) (*http.Request, error) {
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://accounts.spotify.com/api/token",
-				strings.NewReader("grant_type=client_credentials"))
-			if err != nil {
-				return nil, err
-			}
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.SetBasicAuth(values["client_id"], values["client_secret"])
-			return req, nil
+			return SpotifyGrant(ctx, values["client_id"], values["client_secret"])
 		},
 	},
+}
+
+// SpotifyGrant returns the request that asks Spotify's account service
+// for a client-credentials token for the client id and secret: the save
+// check sends it, and so does the picture source that uses the grant.
+func SpotifyGrant(ctx context.Context, id, secret string) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://accounts.spotify.com/api/token",
+		strings.NewReader("grant_type=client_credentials"))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.SetBasicAuth(id, secret)
+	return req, nil
 }
 
 // Sources returns the sources that take a token, sorted.

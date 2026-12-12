@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/glw907/dubplate/internal/tokens"
 )
 
 // spotifyHosts are Spotify's account service, its Web API, and its
@@ -97,8 +99,8 @@ func (s spotify) find(ctx context.Context, t target, _ mode) ([]candidate, error
 	case r.status != http.StatusOK:
 		return nil, fmt.Errorf("%w: spotify status %d", errSourceFailed, r.status)
 	}
-	entity, found, err := spotifyAnswer(t.kind, r.body)
-	if err != nil || !found || len(entity.Images) == 0 {
+	entity, err := spotifyAnswer(t.kind, r.body)
+	if err != nil || len(entity.Images) == 0 {
 		return nil, err
 	}
 	img, err := s.fetch.get(ctx, spotifyHosts, entity.Images[0].URL, acceptImages)
@@ -114,16 +116,16 @@ func (s spotify) find(ctx context.Context, t target, _ mode) ([]candidate, error
 	return []candidate{{data: img.body, credit: "Spotify", sourceURL: spotifyPage(entity.ExternalURLs.Spotify)}}, nil
 }
 
-// spotifyAnswer reads an artist, or a search's first album, from body,
-// and reports whether there was one. A search with no album is a clean
+// spotifyAnswer reads an artist, or a search's first album, from body.
+// A search with no album answers an entity with no images, a clean
 // nothing; a body that is not the answer's shape is a failure.
-func spotifyAnswer(k kind, body []byte) (spotifyEntity, bool, error) {
+func spotifyAnswer(k kind, body []byte) (spotifyEntity, error) {
 	if k == kindPhoto {
 		var artist spotifyEntity
 		if err := json.Unmarshal(body, &artist); err != nil {
-			return spotifyEntity{}, false, fmt.Errorf("%w: spotify artist: %v", errSourceFailed, err)
+			return spotifyEntity{}, fmt.Errorf("%w: spotify artist: %v", errSourceFailed, err)
 		}
-		return artist, true, nil
+		return artist, nil
 	}
 	var search struct {
 		Albums *struct {
@@ -131,15 +133,15 @@ func spotifyAnswer(k kind, body []byte) (spotifyEntity, bool, error) {
 		} `json:"albums"`
 	}
 	if err := json.Unmarshal(body, &search); err != nil {
-		return spotifyEntity{}, false, fmt.Errorf("%w: spotify search: %v", errSourceFailed, err)
+		return spotifyEntity{}, fmt.Errorf("%w: spotify search: %v", errSourceFailed, err)
 	}
 	if search.Albums == nil {
-		return spotifyEntity{}, false, fmt.Errorf("%w: spotify search answered no albums", errSourceFailed)
+		return spotifyEntity{}, fmt.Errorf("%w: spotify search answered no albums", errSourceFailed)
 	}
 	if len(search.Albums.Items) == 0 {
-		return spotifyEntity{}, false, nil
+		return spotifyEntity{}, nil
 	}
-	return search.Albums.Items[0], true, nil
+	return search.Albums.Items[0], nil
 }
 
 // spotifyArtistID returns the Spotify id of the first of t's links whose
@@ -170,9 +172,10 @@ func spotifyPage(raw string) string {
 }
 
 // A grantCache keeps the one client-credentials grant the saved pair was
-// given, until it expires or the pair changes. It is safe for concurrent
-// use, and a caller that finds it empty while another asks waits for
-// that grant rather than asking twice.
+// given, until it expires or the pair changes; a zero expires means none
+// is kept. It is safe for concurrent use, and a caller that finds it
+// empty while another asks waits for that grant rather than asking
+// twice.
 type grantCache struct {
 	mu      sync.Mutex
 	pair    string
@@ -184,16 +187,16 @@ type grantCache struct {
 // and search.
 var spotifyGrants = &grantCache{}
 
-// get returns the kept grant for values while it is unexpired by f's
-// clock, and asks Spotify for a new one otherwise.
+// get returns the kept grant for values while f's clock says it is
+// unexpired, and asks Spotify for a new one otherwise.
 func (c *grantCache) get(ctx context.Context, f *fetcher, values map[string]string) (string, error) {
 	pair := values["client_id"] + "\x00" + values["client_secret"]
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.pair == pair && c.bearer != "" && f.now().Before(c.expires) {
+	if c.pair == pair && f.now().Before(c.expires) {
 		return c.bearer, nil
 	}
-	c.pair, c.bearer = "", ""
+	c.expires = time.Time{}
 	bearer, life, err := askSpotifyGrant(ctx, f, values["client_id"], values["client_secret"])
 	if err != nil {
 		return "", err
@@ -207,7 +210,7 @@ func (c *grantCache) drop(bearer string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.bearer == bearer {
-		c.pair, c.bearer = "", ""
+		c.expires = time.Time{}
 	}
 }
 
@@ -219,14 +222,11 @@ func (c *grantCache) drop(bearer string) {
 func askSpotifyGrant(ctx context.Context, f *fetcher, id, secret string) (string, time.Duration, error) {
 	ctx, cancel := context.WithTimeout(ctx, f.timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://accounts.spotify.com/api/token",
-		strings.NewReader("grant_type=client_credentials"))
+	req, err := tokens.SpotifyGrant(ctx, id, secret)
 	if err != nil {
 		return "", 0, fmt.Errorf("build the spotify grant request: %w", err)
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("User-Agent", fetchUserAgent)
-	req.SetBasicAuth(id, secret)
 	client := &http.Client{
 		Transport:     pacer{f},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -252,9 +252,10 @@ func askSpotifyGrant(ctx context.Context, f *fetcher, id, secret string) (string
 		TokenType   string `json:"token_type"`
 		ExpiresIn   int    `json:"expires_in"`
 	}
-	if json.Unmarshal(body, &grant) != nil || !strings.EqualFold(grant.TokenType, "bearer") ||
-		!grantShape.MatchString(grant.AccessToken) || time.Duration(grant.ExpiresIn)*time.Second <= grantEarly {
+	err = json.Unmarshal(body, &grant)
+	life := time.Duration(grant.ExpiresIn) * time.Second
+	if err != nil || !strings.EqualFold(grant.TokenType, "bearer") || !grantShape.MatchString(grant.AccessToken) || life <= grantEarly {
 		return "", 0, fmt.Errorf("%w: spotify gave no usable grant", errSourceFailed)
 	}
-	return grant.AccessToken, time.Duration(grant.ExpiresIn) * time.Second, nil
+	return grant.AccessToken, life, nil
 }

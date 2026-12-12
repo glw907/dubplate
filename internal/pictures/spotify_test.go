@@ -71,7 +71,7 @@ type spotifyRequest struct {
 func (f *fakeSpotify) set(token, api string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.tokenState, f.apiState, f.sent = token, api, nil
+	f.tokenState, f.apiState, f.sent, f.grants = token, api, nil, 0
 }
 
 func (f *fakeSpotify) requests() []spotifyRequest {
@@ -262,9 +262,6 @@ func TestSpotify(t *testing.T) {
 	t.Run("the token is kept until it expires", func(t *testing.T) {
 		freshSpotifyGrants(t)
 		fake.set("", "")
-		fake.mu.Lock()
-		fake.grants = 0
-		fake.mu.Unlock()
 		for range 2 {
 			if _, err := src.find(t.Context(), photo, modeWalk); err != nil {
 				t.Fatal(err)
