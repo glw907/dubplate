@@ -53,7 +53,7 @@ and `go mod tidy`.
 | @types/node | 26.6.6 | 26.6.12 | taken |
 | typescript | 6.0.3 | 6.0.3 | held: 7.0.2 is a major (#130, below) |
 | tus-js-client | 4.3.1 | 4.3.1 | held: 4.3.1 is the newest stable; 5.0 is a prerelease (#8, below) |
-| eslint-plugin-tsdoc | 0.5.4 | 0.5.4 | held: newest; see the `minimatch` advisory under "Held" |
+| eslint-plugin-tsdoc | 0.5.4 | 0.5.4 | held: newest; it carries the `minimatch` advisory under "Held" |
 
 The exact pins were rewritten with `npm install --save-exact`, then `npm dedupe`. The lockfile
 moved these transitive packages as well: `devalue` 5.9.4 to 6.0.4 (pulled by kit 3.5.0 and svelte
@@ -72,10 +72,10 @@ moved these transitive packages as well: `devalue` 5.9.4 to 6.0.4 (pulled by kit
 | platformdirs | 4.13.0 | 4.14.10 | taken |
 | pyrate-limiter | 4.5.0 | 4.6.0 | taken |
 | pyyaml | 6.0.3 | 6.0.4 | taken |
-| jellyfish | 1.2.1 | 1.2.1 | held: 1.3.0 re-derives the corpus bit-identically, but `corpus/manifest.json` records 1.2.1 and sits outside the task's files (#132, below) |
-| lap | 0.5.13 | 0.5.13 | held: 0.5.14, same reason |
-| numpy | 2.5.4 | 2.5.4 | held: 2.5.5, same reason |
-| beets | 2.14.1 | 2.14.1 | held: 2.15.0 changes autotagger matching, and its pin lives in `requirements.in`, outside the task's files |
+| jellyfish | 1.2.1 | 1.2.1 | held: 1.3.0 needs `corpus/manifest.json` moved with it (#132, below) |
+| lap | 0.5.13 | 0.5.13 | held: 0.5.14 needs `corpus/manifest.json` moved with it (#132) |
+| numpy | 2.5.4 | 2.5.4 | held: 2.5.5 needs `corpus/manifest.json` moved with it (#132) |
+| beets | 2.14.1 | 2.14.1 | held: 2.15.0 needs a corpus revalidation (#132) |
 
 The lock was recompiled with `uv pip compile --upgrade-package <name>` for each taken row, which
 leaves every other line as it was.
@@ -95,7 +95,7 @@ downloaded archives and agree with the upstream checksum files (`golangci-lint`,
 | Node (`setup-node`) | 26.13.1 | 26.15.0 | taken; a security release |
 | gitleaks | 8.30.1 | 8.30.1 | held: newest |
 | libxml2 | 2.15.4 | 2.15.4 | held: newest on download.gnome.org; `brew pin libxml2` stays |
-| rclone | 1.75.2 | 1.75.2 | held: 1.76.1 exists, but the local gate runs Fedora's `rclone-1.75.2-2.fc45`, and the workflow's rule is that each pin matches the local gate |
+| rclone | 1.75.2 | 1.75.2 | held: 1.76.1 exists, but the local gate runs Fedora's `rclone-1.75.2-2.fc45`, and the workflow's rule is that each pin matches the local gate. Unblock: the Bluefin image's `rclone` package reaches 1.76 |
 | Go (`setup-go`) | 1.27.5 | 1.27.5 | held: newest |
 
 ## Verdicts on the backlog items
@@ -204,10 +204,9 @@ One leverage option was found outside the pins. vale 3.29 can pin a style packag
 
 ## Held
 
-- `typescript` 7: #130 above.
-- `tus-js-client` 5.0: #8 above.
-- jellyfish, lap, numpy, and beets: #132 above.
-- rclone 1.76.1: unblock when the Bluefin image's `rclone` package reaches 1.76.
+The tables above give each held pin's reason, and the three verdicts give the unblock conditions
+for #8, #130, and #132. One hold has no pin row:
+
 - `minimatch` advisories GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 (Dependabot #2 and #4):
   `eslint-plugin-tsdoc` 0.5.4, the newest, pins `@typescript-eslint/utils ~8.56.0`, which carries
   `minimatch` 10.2.6. npm's only fix is `npm audit fix --force`, a downgrade to 0.4.0, which the
