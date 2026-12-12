@@ -239,7 +239,7 @@ class Uploads {
    */
   private schedule(): void {
     clearTimeout(this.timer);
-    if (!this.watching || this.list.every((r) => r.state === 'accepted')) return;
+    if (!this.watching || (!this.signedOut && this.list.every((r) => r.state === 'accepted'))) return;
     this.timer = setTimeout(
       () => {
         if (document.hidden) this.schedule();
@@ -260,13 +260,18 @@ class Uploads {
    * start again once the member signs in.
    */
   private signOut(): void {
-    this.signedOut = true;
     // A list read already on its way answered for the session that ended.
     this.reads += 1;
-    for (const row of this.list) {
-      stopSends(row);
-      if (row.phase === 'sending' || row.phase === 'waiting') row.phase = 'stopped';
+    // Only the change into the state stops sends: a row resumed while
+    // signed out keeps waiting through each later 401.
+    if (!this.signedOut) {
+      this.signedOut = true;
+      for (const row of this.list) {
+        stopSends(row);
+        if (row.phase === 'sending' || row.phase === 'waiting') row.phase = 'stopped';
+      }
     }
+    this.schedule();
   }
 
   /**
@@ -286,14 +291,13 @@ class Uploads {
       this.schedule();
       return;
     }
-    const wasSignedOut = this.signedOut;
-    this.signedOut = false;
     const listed = new Map(result.value.map((s) => [s.submissionId, s]));
     const [adopted] = await Promise.all([
       Promise.all(result.value.filter((s) => !before.has(s.submissionId) && ADOPTABLE.includes(s.state)).map((s) => this.adopt(s))),
       Promise.all(this.list.filter((r) => r.phase === 'paused' && r.files.length === 0).map((r) => this.readFiles(r)))
     ]);
     if (read !== this.reads) return;
+    this.signedOut = false;
     const changes: string[] = [];
     for (const row of this.list) {
       const summary = listed.get(row.submissionId);
@@ -309,7 +313,7 @@ class Uploads {
     const have = new Set(this.list.map((r) => r.submissionId));
     this.list = [...this.list.filter((r) => !gone.includes(r)), ...adopted.filter((r) => !have.has(r.submissionId))];
     this.current = true;
-    if (wasSignedOut) this.pump();
+    this.pump();
     this.schedule();
   }
 
