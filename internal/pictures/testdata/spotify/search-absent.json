@@ -1,0 +1,11 @@
+{
+  "albums": {
+    "href": "https://api.spotify.com/v1/search?offset=0&limit=1&query=upc%3A042282855329&type=album",
+    "limit": 1,
+    "next": null,
+    "offset": 0,
+    "previous": null,
+    "total": 0,
+    "items": []
+  }
+}

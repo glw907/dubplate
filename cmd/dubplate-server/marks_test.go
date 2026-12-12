@@ -158,14 +158,14 @@ func TestProductionRegistry_AdminEmailDescriptionNamesItsSeedRole(t *testing.T) 
 // sources, read at the next operation, and none sensitive, so an admin
 // turns a source on or reorders the walk with no fresh sign-in.
 func TestPictureSettingsAreRegistered(t *testing.T) {
-	coverSources := []string{"cover_art_archive", "files", "discogs", "deezer"}
-	photoSources := []string{"wikimedia_commons", "discogs", "deezer"}
+	coverSources := []string{"cover_art_archive", "files", "discogs", "deezer", "spotify"}
+	photoSources := []string{"wikimedia_commons", "discogs", "deezer", "spotify"}
 	want := []struct {
 		key, def string
 		values   []string
 	}{
-		{"DUBPLATE_PICTURES_COVER_ORDER", "cover_art_archive,files,discogs,deezer", coverSources},
-		{"DUBPLATE_PICTURES_PHOTO_ORDER", "wikimedia_commons,discogs,deezer", photoSources},
+		{"DUBPLATE_PICTURES_COVER_ORDER", "cover_art_archive,files,discogs,deezer,spotify", coverSources},
+		{"DUBPLATE_PICTURES_PHOTO_ORDER", "wikimedia_commons,discogs,deezer,spotify", photoSources},
 		{"DUBPLATE_PICTURES_COVER_SOURCES", "cover_art_archive,files", coverSources},
 		{"DUBPLATE_PICTURES_PHOTO_SOURCES", "wikimedia_commons", photoSources},
 	}

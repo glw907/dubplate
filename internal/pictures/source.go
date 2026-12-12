@@ -92,4 +92,5 @@ var adapters = map[string]func(sourceDeps) source{
 	"wikimedia_commons": newCommons,
 	"discogs":           newDiscogs,
 	"deezer":            newDeezer,
+	"spotify":           newSpotify,
 }

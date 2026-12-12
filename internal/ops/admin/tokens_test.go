@@ -105,8 +105,9 @@ func TestSourceTokens_AFreshAdminSavesListsAndClears(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !list.Fresh || len(list.Tokens) != 1 || list.Tokens[0] != (ops.SourceToken{Source: "discogs", Set: false}) {
-		t.Fatalf("list before a save = %+v, want fresh and discogs unset", list)
+	if !list.Fresh || len(list.Tokens) != 2 || list.Tokens[0] != (ops.SourceToken{Source: "discogs", Set: false}) ||
+		list.Tokens[1] != (ops.SourceToken{Source: "spotify", Set: false}) {
+		t.Fatalf("list before a save = %+v, want fresh and discogs and spotify unset", list)
 	}
 
 	before := snapshot(t, f.h)
