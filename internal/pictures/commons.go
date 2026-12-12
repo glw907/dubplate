@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Commons' hosts: Wikidata, which names an artist's image, Commons,
@@ -29,13 +31,18 @@ var (
 	// text, so it is checked before it joins a query, and held to ten
 	// digits, past which Wikidata refuses it as malformed.
 	wikidataItemPath = regexp.MustCompile(`^/wiki/(Q[1-9][0-9]{0,9})$`)
-	// tagPattern is one HTML tag, which the Artist field carries.
-	tagPattern = regexp.MustCompile(`<[^>]*>`)
+	// tagPattern is one HTML tag, which the Artist field carries, read
+	// past a ">" inside a quoted attribute.
+	tagPattern = regexp.MustCompile(`<(?:[^>"']|"[^"]*"|'[^']*')*>`)
 )
 
 // commonsTitleChars are characters MediaWiki allows in no title. A file
 // name that holds one would ask Commons for some other page, or several.
 const commonsTitleChars = "#<>[]|{}"
+
+// commonsThumbHost is the host Commons now names a scaled image on. The
+// upload host serves the same path, so the adapter fetches it there.
+const commonsThumbHost = "thumb.wikimedia.org"
 
 // commons is the Wikimedia Commons photo source. It needs no account:
 // the artist's Wikidata item names its image (property P18), and
@@ -62,15 +69,44 @@ func (s commons) find(ctx context.Context, t target, _ mode) ([]candidate, error
 	if !found {
 		return nil, err
 	}
-	data, found, err := s.image(ctx, info.thumbURL)
-	if !found {
+	credit, ok := commonsCredit(info.artist, info.license)
+	if !ok {
+		return nil, nil
+	}
+	data, err := s.image(ctx, info.thumbURL)
+	if err != nil {
 		return nil, err
 	}
-	credit := "Photo: " + info.license
-	if info.artist != "" {
-		credit = "Photo: " + info.artist + ", " + info.license
-	}
 	return []candidate{{data: data, credit: credit, license: info.license, sourceURL: info.page}}, nil
+}
+
+// commonsCredit returns "Photo: <artist>, <license>", or "Photo:
+// <license>" for a file that names no author, within the walk's
+// maxTextBytes, past which the walk would store the photo with no
+// credit at all. An artist too long to fit is cut on a character and
+// marked with an ellipsis. It reports false when even the license does
+// not fit.
+func commonsCredit(artist, license string) (string, bool) {
+	base := "Photo: " + license
+	if len(base) > maxTextBytes {
+		return "", false
+	}
+	full := "Photo: " + artist + ", " + license
+	switch {
+	case artist == "":
+		return base, true
+	case len(full) <= maxTextBytes:
+		return full, true
+	}
+	const ellipsis = "…"
+	n := maxTextBytes - len(full) + len(artist) - len(ellipsis)
+	if n <= 0 {
+		return base, true
+	}
+	for !utf8.RuneStart(artist[n]) {
+		n--
+	}
+	return "Photo: " + artist[:n] + ellipsis + ", " + license, true
 }
 
 // wikidataItem returns the item id of the first of t's links that is an
@@ -101,7 +137,7 @@ func wikidataItem(t target) (string, bool) {
 func (s commons) imageName(ctx context.Context, item string) (string, error) {
 	var r struct {
 		Error  *mediaWikiError `json:"error"`
-		Claims struct {
+		Claims *struct {
 			P18 []struct {
 				Rank     string `json:"rank"`
 				MainSnak struct {
@@ -122,6 +158,9 @@ func (s commons) imageName(ctx context.Context, item string) (string, error) {
 			return "", nil
 		}
 		return "", r.Error.failure("wikidata")
+	}
+	if r.Claims == nil {
+		return "", fmt.Errorf("%w: wikidata answered no claims", errSourceFailed)
 	}
 	var normal string
 	for _, c := range r.Claims.P18 {
@@ -158,8 +197,8 @@ type commonsFile struct {
 }
 
 // imageInfo describes the file name. It reports false with no error for
-// a file Commons does not hold, and for one with no license, which
-// cannot be credited as its license asks. It asks for the two metadata
+// a file Commons does not hold or a name it refuses as a title, and for
+// one with no license, which cannot be credited as its license asks. It asks for the two metadata
 // fields it reads, since a file's full metadata runs to kilobytes.
 func (s commons) imageInfo(ctx context.Context, name string) (commonsFile, bool, error) {
 	type field struct {
@@ -171,6 +210,7 @@ func (s commons) imageInfo(ctx context.Context, name string) (commonsFile, bool,
 			Pages map[string]struct {
 				Title     string  `json:"title"`
 				Missing   *string `json:"missing"`
+				Invalid   *string `json:"invalid"`
 				ImageInfo []struct {
 					ThumbURL    string `json:"thumburl"`
 					ExtMetadata struct {
@@ -200,15 +240,22 @@ func (s commons) imageInfo(ctx context.Context, name string) (commonsFile, bool,
 		return commonsFile{}, false, fmt.Errorf("%w: commons answered %d pages for one file", errSourceFailed, len(r.Query.Pages))
 	}
 	for _, p := range r.Query.Pages {
-		if p.Missing != nil {
+		if p.Missing != nil || p.Invalid != nil {
 			return commonsFile{}, false, nil
 		}
 		if len(p.ImageInfo) == 0 || p.ImageInfo[0].ThumbURL == "" || !strings.HasPrefix(p.Title, "File:") {
 			return commonsFile{}, false, fmt.Errorf("%w: commons answered no image for the file", errSourceFailed)
 		}
 		ii := p.ImageInfo[0]
+		thumb, err := url.Parse(ii.ThumbURL)
+		if err != nil {
+			return commonsFile{}, false, fmt.Errorf("%w: commons answered an unreadable image address", errSourceFailed)
+		}
+		if strings.EqualFold(thumb.Host, commonsThumbHost) {
+			thumb.Host = commonsUploadHosts[0]
+		}
 		f := commonsFile{
-			thumbURL: ii.ThumbURL,
+			thumbURL: thumb.String(),
 			artist:   plainHTML(ii.ExtMetadata.Artist.Value),
 			license:  plainHTML(ii.ExtMetadata.LicenseShortName.Value),
 			page:     commonsPage(p.Title),
@@ -226,10 +273,17 @@ func commonsPage(title string) string {
 }
 
 // plainHTML returns the text of an HTML fragment: its tags removed, its
-// entities decoded, and each run of white space one space, so a credit
-// keeps no line break the walk would refuse.
+// entities decoded, each run of white space one space, and every other
+// control character and bidi control dropped, so the credit holds
+// nothing the walk's plainText refuses.
 func plainHTML(s string) string {
-	return strings.Join(strings.Fields(html.UnescapeString(tagPattern.ReplaceAllString(s, " "))), " ")
+	s = strings.Map(func(r rune) rune {
+		if !unicode.IsSpace(r) && (unicode.Is(unicode.Cc, r) || unicode.Is(unicode.Bidi_Control, r)) {
+			return -1
+		}
+		return r
+	}, html.UnescapeString(tagPattern.ReplaceAllString(s, " ")))
+	return strings.Join(strings.Fields(s), " ")
 }
 
 // A mediaWikiError is the error object Wikidata and Commons answer, with
@@ -259,21 +313,21 @@ func (s commons) api(ctx context.Context, hosts []string, rawURL string, v any) 
 	return nil
 }
 
-// image fetches the file's image. It reports false for a 404, a file
-// removed since Commons described it. An address off the upload host is
-// a failure, so a walk tries again if Commons moves its images.
-func (s commons) image(ctx context.Context, rawURL string) ([]byte, bool, error) {
+// image fetches the file's image. Any status but 200 is a failure, a
+// 404 among them: Commons described the file a moment before, so a
+// missing image is more likely a thumbnail not yet rendered than a file
+// removed. An address off the upload host is a failure too, so a walk
+// tries again if Commons moves its images.
+func (s commons) image(ctx context.Context, rawURL string) ([]byte, error) {
 	r, err := s.fetch.get(ctx, commonsUploadHosts, rawURL, acceptImages)
 	switch {
 	case err != nil:
-		return nil, false, err
-	case r.status == http.StatusNotFound:
-		return nil, false, nil
+		return nil, err
 	case r.status != http.StatusOK:
-		return nil, false, fmt.Errorf("%w: commons image status %d", errSourceFailed, r.status)
+		return nil, fmt.Errorf("%w: commons image status %d", errSourceFailed, r.status)
 	}
 	if _, ok := codecs[http.DetectContentType(r.body)]; !ok {
-		return nil, false, fmt.Errorf("%w: commons answered no image", errSourceFailed)
+		return nil, fmt.Errorf("%w: commons answered no image", errSourceFailed)
 	}
-	return r.body, true, nil
+	return r.body, nil
 }

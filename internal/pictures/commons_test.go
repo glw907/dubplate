@@ -64,8 +64,9 @@ func TestCommons(t *testing.T) {
 		{Type: "wikidata", URL: "https://www.wikidata.org/wiki/Q191352"},
 	}}
 	unlinked := target{kind: kindPhoto, name: "Portishead", links: linked.links[:2]}
+	claims := commonsFixture(t, "claims.json")
 	found := map[string]string{
-		commonsClaimsReq: commonsFixture(t, "claims.json"),
+		commonsClaimsReq: claims,
 		commonsInfoReq:   commonsFixture(t, "imageinfo.json"),
 	}
 
@@ -134,6 +135,11 @@ func TestCommons(t *testing.T) {
 			{"entities and line breaks", `"Artist":{"value":"<span>Black\n  Kite</span> &amp; <b>Friends</b>"}`, "Photo: Black Kite & Friends, CC BY-SA 3.0"},
 			{"no Artist field", `"Artist":null`, "Photo: CC BY-SA 3.0"},
 			{"an Artist of tags alone", `"Artist":{"value":"<img src=\"x\">"}`, "Photo: CC BY-SA 3.0"},
+			{"a bidi control as an entity", `"Artist":{"value":"Black&#x202E; Kite&#x200F;\u0007"}`, "Photo: Black Kite, CC BY-SA 3.0"},
+			{"a \">\" inside a quoted attribute", `"Artist":{"value":"<a title=\"x>y\" href='a>b'>Black Kite</a>"}`, "Photo: Black Kite, CC BY-SA 3.0"},
+			{"an artist too long to fit", `"Artist":{"value":"` + strings.Repeat("a", 280) + `é"}`, "Photo: " + strings.Repeat("a", 276) + "…, CC BY-SA 3.0"},
+			{"an artist cut inside a character", `"Artist":{"value":"` + strings.Repeat("a", 273) + `éééé"}`, "Photo: " + strings.Repeat("a", 273) + "é…, CC BY-SA 3.0"},
+			{"an artist that just fits", `"Artist":{"value":"` + strings.Repeat("a", 279) + `"}`, "Photo: " + strings.Repeat("a", 279) + ", CC BY-SA 3.0"},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				fake.reset(map[string]string{commonsClaimsReq: commonsFixture(t, "claims.json"), commonsInfoReq: commonsInfo(t, artist, tt.artist)}, nil)
@@ -184,6 +190,7 @@ func TestCommons(t *testing.T) {
 		{"a file name no title may hold", map[string]string{commonsClaimsReq: `{"claims":{"P18":[{"mainsnak":{"datavalue":{"value":"Portishead.jpg|Main Page","type":"string"}}}]}}`}, []string{commonsClaimsReq}},
 		{"a file name with a control character", map[string]string{commonsClaimsReq: `{"claims":{"P18":[{"mainsnak":{"datavalue":{"value":"Portishead\u0000.jpg","type":"string"}}}]}}`}, []string{commonsClaimsReq}},
 		{"a file Commons does not hold", map[string]string{commonsClaimsReq: commonsFixture(t, "claims.json"), commonsInfoReq: commonsFixture(t, "missing.json")}, []string{commonsClaimsReq, commonsInfoReq}},
+		{"a name Commons refuses as a title", map[string]string{commonsClaimsReq: commonsFixture(t, "claims.json"), commonsInfoReq: commonsFixture(t, "invalid.json")}, []string{commonsClaimsReq, commonsInfoReq}},
 		{"a file with no license", map[string]string{commonsClaimsReq: commonsFixture(t, "claims.json"),
 			commonsInfoReq: commonsInfo(t, `"LicenseShortName":{"value":"CC BY-SA 3.0","source":"commons-desc-page","hidden":""}`, `"LicenseShortName":{"value":"<span></span>"}`)},
 			[]string{commonsClaimsReq, commonsInfoReq}},
@@ -199,17 +206,30 @@ func TestCommons(t *testing.T) {
 		})
 	}
 
-	t.Run("a clean nothing: an image that answers 404", func(t *testing.T) {
-		fake.reset(found, map[string]int{commonsImg: http.StatusNotFound})
-		if got, err := src.find(t.Context(), linked, modeWalk); err != nil || got != nil {
-			t.Errorf("find = %v, %v; want a clean nothing", got, err)
+	t.Run("a scaled image named on the thumbnail host is fetched from the upload host", func(t *testing.T) {
+		const path = "/wikipedia/commons/thumb/2/21/Pierre-Auguste_Renoir%2C_Le_Moulin_de_la_Galette.jpg/1280px-Pierre-Auguste_Renoir%2C_Le_Moulin_de_la_Galette.jpg?utm_source=commons.wikimedia.org&utm_content=thumbnail"
+		fake.reset(map[string]string{commonsClaimsReq: claims, commonsInfoReq: commonsInfo(t, "https://"+commonsImg, "https://thumb.wikimedia.org"+path)}, nil)
+		fake.images["upload.wikimedia.org"+path] = portrait
+		defer delete(fake.images, "upload.wikimedia.org"+path)
+		if got, err := src.find(t.Context(), linked, modeWalk); err != nil || len(got) != 1 {
+			t.Fatalf("find = %d candidates, %v; want one", len(got), err)
 		}
-		if want := []string{commonsClaimsReq, commonsInfoReq, commonsImg}; !slices.Equal(fake.requests(), want) {
+		if want := []string{commonsClaimsReq, commonsInfoReq, "upload.wikimedia.org" + path}; !slices.Equal(fake.requests(), want) {
 			t.Errorf("requests = %q, want %q", fake.requests(), want)
 		}
 	})
 
-	claims := commonsFixture(t, "claims.json")
+	t.Run("a license too long to credit is a clean nothing", func(t *testing.T) {
+		long := strings.Repeat("L", 294)
+		fake.reset(map[string]string{commonsClaimsReq: claims, commonsInfoReq: commonsInfo(t, `"value":"CC BY-SA 3.0"`, `"value":"`+long+`"`)}, nil)
+		if got, err := src.find(t.Context(), linked, modeWalk); err != nil || got != nil {
+			t.Errorf("find = %v, %v; want a clean nothing", got, err)
+		}
+		if want := []string{commonsClaimsReq, commonsInfoReq}; !slices.Equal(fake.requests(), want) {
+			t.Errorf("requests = %q, want no image fetched", fake.requests())
+		}
+	})
+
 	for _, tt := range []struct {
 		name   string
 		api    map[string]string
@@ -218,6 +238,8 @@ func TestCommons(t *testing.T) {
 		{"a 503 from Wikidata", nil, map[string]int{commonsClaimsReq: http.StatusServiceUnavailable}},
 		{"a 429 from Wikidata", nil, map[string]int{commonsClaimsReq: http.StatusTooManyRequests}},
 		{"a 404 from Wikidata", nil, map[string]int{commonsClaimsReq: http.StatusNotFound}},
+		{"an empty answer from Wikidata", map[string]string{commonsClaimsReq: `{}`}, nil},
+		{"a null answer from Wikidata", map[string]string{commonsClaimsReq: `null`}, nil},
 		{"a malformed body from Wikidata", map[string]string{commonsClaimsReq: `{"claims":{"P18":[`}, nil},
 		{"claims of another shape", map[string]string{commonsClaimsReq: `{"claims":{"P18":"Portishead.jpg"}}`}, nil},
 		{"an image that is no file name", map[string]string{commonsClaimsReq: `{"claims":{"P18":[{"mainsnak":{"datavalue":{"value":{"id":"Q1"},"type":"wikibase-entityid"}}}]}}`}, nil},
@@ -232,6 +254,7 @@ func TestCommons(t *testing.T) {
 		{"imageinfo with no scaled image", map[string]string{commonsClaimsReq: claims, commonsInfoReq: commonsInfo(t, `"thumburl":"https://`+commonsImg+`",`, "")}, nil},
 		{"a page that is no file", map[string]string{commonsClaimsReq: claims, commonsInfoReq: commonsInfo(t, `"title":"File:`, `"title":"Main Page`)}, nil},
 		{"an image that answers 503", found, map[string]int{commonsImg: http.StatusServiceUnavailable}},
+		{"an image that answers 404", found, map[string]int{commonsImg: http.StatusNotFound}},
 		{"an image that is no image", map[string]string{commonsClaimsReq: claims, commonsInfoReq: commonsFixture(t, "imageinfo.json"), commonsImg: "<!doctype html>"}, map[string]int{}},
 	} {
 		t.Run("a failure: "+tt.name, func(t *testing.T) {
@@ -246,6 +269,27 @@ func TestCommons(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a failure: a 429 that carries a well-formed answer", func(t *testing.T) {
+		// Wikidata answers 429 with a body that would otherwise name the
+		// image, and Commons and the upload host answer as they should,
+		// so only the status can make this a failure.
+		fake.reset(found, nil)
+		busy := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Host != "www.wikidata.org" {
+				fake.ServeHTTP(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(claims))
+		})
+		f, _ := fakeHosts(t, busy)
+		busySrc := newCommons(sourceDeps{fetch: f, log: slog.New(slog.DiscardHandler)})
+		if got, err := busySrc.find(t.Context(), linked, modeWalk); !errors.Is(err, errSourceFailed) || got != nil {
+			t.Errorf("find = %v, %v; want errSourceFailed", got, err)
+		}
+	})
 
 	t.Run("a failure names Wikidata's error code", func(t *testing.T) {
 		fake.reset(map[string]string{commonsClaimsReq: commonsFixture(t, "paraminvalid.json")}, nil)
