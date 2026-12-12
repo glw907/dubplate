@@ -245,6 +245,56 @@ func (s Store) Mode(name string) (os.FileMode, bool, error) {
 	return info.Mode().Perm(), true, nil
 }
 
+// maxFileBytes bounds a token file's read; a real one is under 200
+// bytes.
+const maxFileBytes = 4 << 10
+
+// errMalformed is a token file that holds no values of its source's
+// shape. It quotes nothing of the file.
+var errMalformed = errors.New("the token file does not hold the source's values")
+
+// Values returns source's saved values and reports whether it has a
+// file. It refuses anything but a regular file, and a file that does not
+// name exactly the source's values, each of its shape, so a caller sends
+// only values a save could have written. No error quotes the file.
+func (s Store) Values(name string) (map[string]string, bool, error) {
+	if err := s.known(name); err != nil {
+		return nil, false, err
+	}
+	path := filepath.Join(s.dir, name)
+	before, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil, false, nil
+	case err != nil:
+		return nil, false, fmt.Errorf("read the token file: %w", err)
+	case !before.Mode().IsRegular():
+		return nil, false, errNotRegular
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false, fmt.Errorf("open the token file: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	// The file opened must be the one checked, so a link swapped in
+	// between the two is refused.
+	if after, err := f.Stat(); err != nil || !os.SameFile(before, after) {
+		return nil, false, errNotRegular
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxFileBytes+1))
+	if err != nil {
+		return nil, false, fmt.Errorf("read the token file: %w", err)
+	}
+	var values map[string]string
+	if len(data) > maxFileBytes || json.Unmarshal(data, &values) != nil {
+		return nil, true, errMalformed
+	}
+	if _, err := shaped(name, values); err != nil {
+		return nil, true, errMalformed
+	}
+	return values, true, nil
+}
+
 // known refuses a source outside the closed set and a store with no
 // leaf, the two guards every file operation shares.
 func (s Store) known(name string) error {

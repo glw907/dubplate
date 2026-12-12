@@ -21,6 +21,11 @@ type AcceptedAlbum struct {
 	// ReleaseID is the MusicBrainz release the album matched, or empty
 	// for an album on the unlisted route.
 	ReleaseID string
+	// Barcode and DiscogsIDs are the matched release's barcode and
+	// Discogs release ids, as the probe stored them in match_candidate,
+	// and empty when it stored none. They are MusicBrainz's text.
+	Barcode    string
+	DiscogsIDs []string
 	// Extras are the kept extra files, in rel_path order.
 	Extras []StagedFile
 	// Audio is the staged path of the first kept audio file in rel_path
@@ -48,11 +53,13 @@ func AcceptedAlbums(ctx context.Context, h *store.Handle, staging string, want f
 	type row struct {
 		album     AcceptedAlbum
 		container gate.Container
+		candidate string
 	}
 	rows, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (row, error) {
 		var r row
-		return r, rows.Scan(&r.album.Submission, &r.album.Uploader, &r.album.ReleaseID, &r.container)
-	}, `SELECT s.id, s.user_id, coalesce(s.mb_release_id, ''), s.container FROM submissions s
+		return r, rows.Scan(&r.album.Submission, &r.album.Uploader, &r.album.ReleaseID, &r.container, &r.candidate)
+	}, `SELECT s.id, s.user_id, coalesce(s.mb_release_id, ''), s.container, coalesce(s.match_candidate, '')
+		FROM submissions s
 		WHERE s.state = ? AND s.verdict_unit = ? `+acceptedOrder,
 		stateAccepted, gate.UnitAlbum, stateAccepted)
 	if err != nil {
@@ -62,6 +69,9 @@ func AcceptedAlbums(ctx context.Context, h *store.Handle, staging string, want f
 	for _, r := range rows {
 		if !want(r.album.Submission, r.album.ReleaseID) {
 			continue
+		}
+		if r.album.ReleaseID != "" {
+			r.album.Barcode, r.album.DiscogsIDs = releaseIDsIn(r.candidate)
 		}
 		a, err := withFiles(ctx, h, staging, r.album, r.container)
 		if err != nil {

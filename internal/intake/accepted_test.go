@@ -168,3 +168,55 @@ func TestAcceptedAlbums(t *testing.T) {
 		t.Errorf("filter saw releases %q, want %q", asked, want)
 	}
 }
+
+// TestAcceptedAlbumsCarryTheReleaseIds proves a matched album carries
+// the barcode and Discogs release ids the probe stored in its
+// match_candidate, which a picture source keys a cover on. Fixture
+// states: stored credits, a candidate stored before credits were, one
+// that doesn't decode, and an unlisted album.
+func TestAcceptedAlbumsCarryTheReleaseIds(t *testing.T) {
+	h := openTestStore(t)
+	m := identity.UserID(insertUser(t, h, userSpec{createdAt: 1}))
+	c := seedAcceptedCollection(t, h, m)
+	const release = "76df3287-6cda-33eb-8e9a-044b5e15ffdd"
+	withCredits, older, damaged, unlisted, edited := id.ID{0x01}, id.ID{0x02}, id.ID{0x03}, id.ID{0x04}, id.ID{0x05}
+	seedAccepted(t, h, m, c, withCredits, "album", "files", stateAccepted, release, 10)
+	seedAccepted(t, h, m, c, older, "album", "files", stateAccepted, release, 20)
+	seedAccepted(t, h, m, c, damaged, "album", "files", stateAccepted, release, 30)
+	seedAccepted(t, h, m, c, unlisted, "album", "files", stateAccepted, "", 40)
+	seedAccepted(t, h, m, c, edited, "album", "files", stateAccepted, release, 50)
+	for sub, candidate := range map[id.ID]string{
+		withCredits: `{"release_id":"` + release + `","credits":{"barcode":"042282855329","artists":[],"discogs_ids":["581216","6654135"]}}`,
+		older:       `{"release_id":"` + release + `"}`,
+		damaged:     `{"release_id":`,
+		edited:      `{"release_id":"` + release + `","credits":{"barcode":"0422/../x","artists":[],"discogs_ids":["581216","1?a=b",""]}}`,
+	} {
+		err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE submissions SET match_candidate = ? WHERE id = ?`, candidate, sub)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := AcceptedAlbums(t.Context(), h, t.TempDir(), func(id.ID, string) bool { return true })
+	if err != nil {
+		t.Fatalf("AcceptedAlbums() error = %v", err)
+	}
+	if len(got) != 5 {
+		t.Fatalf("AcceptedAlbums() = %d albums, want 5", len(got))
+	}
+	if a := got[4]; a.Barcode != "" || !slices.Equal(a.DiscogsIDs, []string{"581216"}) {
+		t.Errorf("album with an edited candidate = barcode %q, Discogs %q; want no barcode and 581216 alone", a.Barcode, a.DiscogsIDs)
+	}
+	got = got[:4]
+	if a := got[0]; a.Barcode != "042282855329" || !slices.Equal(a.DiscogsIDs, []string{"581216", "6654135"}) {
+		t.Errorf("album with credits = barcode %q, Discogs %q; want 042282855329 and 581216, 6654135", a.Barcode, a.DiscogsIDs)
+	}
+	for _, a := range got[1:] {
+		if a.Barcode != "" || a.DiscogsIDs != nil {
+			t.Errorf("album %s = barcode %q, Discogs %q; want neither", a.Submission, a.Barcode, a.DiscogsIDs)
+		}
+	}
+}

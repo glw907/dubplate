@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -100,3 +101,32 @@ func creditedIn(candidate string) []CreditedArtist {
 	}
 	return out
 }
+
+// releaseIDsIn is the barcode and Discogs release ids a stored
+// match_candidate holds, none for one stored before credits were or one
+// that doesn't decode, and none of a shape other than digits.
+func releaseIDsIn(candidate string) (string, []string) {
+	var mc matchCandidate
+	if json.Unmarshal([]byte(candidate), &mc) != nil || mc.Credits == nil {
+		return "", nil
+	}
+	// The probe stored digits only, and each is checked again here, since
+	// a source puts them in a request path.
+	barcode := mc.Credits.Barcode
+	if !storedBarcode.MatchString(barcode) {
+		barcode = ""
+	}
+	var discogs []string
+	for _, d := range mc.Credits.DiscogsIDs {
+		if storedDiscogsID.MatchString(d) {
+			discogs = append(discogs, d)
+		}
+	}
+	return barcode, discogs
+}
+
+// The shapes of a stored barcode and Discogs release id.
+var (
+	storedBarcode   = regexp.MustCompile(`^[0-9]{1,32}$`)
+	storedDiscogsID = regexp.MustCompile(`^[0-9]{1,20}$`)
+)
