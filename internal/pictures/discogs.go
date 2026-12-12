@@ -18,7 +18,7 @@ import (
 // the API host and an image address never reaches the API.
 var (
 	discogsHosts     = []string{"api.discogs.com", "i.discogs.com"}
-	discogsAPIHost   = discogsHosts[:1]
+	discogsAPIHost   = discogsHosts[:1:1]
 	discogsImageHost = discogsHosts[1:]
 )
 
@@ -84,8 +84,14 @@ func (s discogs) find(ctx context.Context, t target, m mode) ([]candidate, error
 	if err != nil {
 		return nil, err
 	}
-	// The walk takes at most maxCandidates too, but only once they are
-	// fetched, and each image waits its paced turn on the image host.
+	// An address off the image host is passed over before the cap, so
+	// such addresses cannot crowd out the real images. The walk takes at
+	// most maxCandidates too, but only once they are fetched, and each
+	// image waits its paced turn on the image host.
+	images = slices.DeleteFunc(images, func(img discogsImage) bool {
+		u, err := url.Parse(img.URI)
+		return err != nil || !allowed(discogsImageHost, u)
+	})
 	var cands []candidate
 	for _, img := range images[:min(len(images), maxCandidates)] {
 		data, ok, err := s.image(ctx, img.URI)
@@ -209,13 +215,9 @@ func (s discogs) api(ctx context.Context, rawURL string, v any) (bool, error) {
 }
 
 // image fetches one image without the token, which the image host does
-// not need. It reports false for a 404 or an address off the image
-// host, so one missing image passes over to the next.
+// not need. It reports false for a 404, so one missing image passes
+// over to the next.
 func (s discogs) image(ctx context.Context, rawURL string) ([]byte, bool, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil || !allowed(discogsImageHost, u) {
-		return nil, false, nil
-	}
 	r, err := s.fetch.get(ctx, discogsImageHost, rawURL, acceptImages)
 	switch {
 	case err != nil:

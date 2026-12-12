@@ -149,6 +149,11 @@ func TestDiscogs(t *testing.T) {
 		if want := []string{"api.discogs.com", "i.discogs.com"}; !slices.Equal(discogsHosts, want) {
 			t.Errorf("discogsHosts = %q, want %q", discogsHosts, want)
 		}
+		// The API's list has no spare room, so growing it can never
+		// write over the image host behind it.
+		if cap(discogsAPIHost) != 1 {
+			t.Errorf("cap(discogsAPIHost) = %d, want 1", cap(discogsAPIHost))
+		}
 	})
 
 	found := []struct {
@@ -322,15 +327,16 @@ func TestDiscogs(t *testing.T) {
 		}
 	})
 
-	t.Run("an image address off the image host is passed over", func(t *testing.T) {
+	t.Run("image addresses off the image host are passed over before the cap", func(t *testing.T) {
 		d.set("offhost", "")
 		got, err := src.find(t.Context(), portishead, modeWalk)
-		if err != nil || len(got) != 1 || !bytes.Equal(got[0].data, d.images["/artist-2774-secondary.jpg"]) {
-			t.Fatalf("find = %d candidates, %v; want the one image on i.discogs.com", len(got), err)
+		if err != nil || len(got) != 2 || !bytes.Equal(got[0].data, d.images["/artist-2774-secondary.jpg"]) || !bytes.Equal(got[1].data, d.images["/many-1.jpg"]) {
+			t.Fatalf("find = %d candidates, %v; want the two images on i.discogs.com", len(got), err)
 		}
 		want := []discogsRequest{
 			{hostPath: "api.discogs.com/artists/2774", auth: wantAuth},
 			{hostPath: "i.discogs.com/artist-2774-secondary.jpg"},
+			{hostPath: "i.discogs.com/many-1.jpg"},
 		}
 		if seen := d.requests(); !slices.Equal(seen, want) {
 			t.Errorf("requests = %+v, want %+v", seen, want)
