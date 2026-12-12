@@ -1,12 +1,142 @@
 /**
  * The upload page's strings, word for word from the uploader mockup's
  * deck (`docs/research/2026-12-09-uploader-mockup/copy.js`), where the
- * deck outranks the older copy contract.
+ * deck outranks the older copy contract. `INTRO` is the wording the
+ * intake spec's "The wire" gives it.
  *
  * It has the same two readers as `deck.ts`, the page and the rendered
  * harness under Node's type-stripping loader, so it imports nothing and
- * every value is plain text. `deck-coverage.ts` checks every export.
+ * every value is plain text. `deck-coverage.ts` checks every export, and
+ * every export is a string or a flat dictionary of strings: a deck
+ * string with bold words is split at them, and a counted string at its
+ * count, so the page composes them and no export is a function.
  */
 
 /** The page's title and `h1` (deck `title`). */
 export const UPLOAD_TITLE = 'Add music';
+
+/** The page's opening line (deck `intro`), split around its two bold runs. */
+export const INTRO = {
+  lead: 'The library keeps ',
+  format: 'lossless FLAC',
+  middle: ', CD quality or better. Upload whole albums as a folder, a .zip, or the files themselves, up to ',
+  size: '4 GB',
+  tail: ' each. The library finds a cover for each album.'
+};
+
+/** The line an iPhone or iPad adds to the intro (deck `intro_ios`), split around its bold run. */
+export const INTRO_IOS = {
+  lead: 'On an iPhone or iPad, a ',
+  zip: '.zip',
+  tail: ' of the album is easiest, but choosing the files works too.'
+};
+
+/** The drop target and its buttons (deck `drop_*`, `choose_*`, `drag_cover`). */
+export const DROP = {
+  heading: 'Drop albums anywhere on this page',
+  or: 'or',
+  chooseFiles: 'Choose files',
+  chooseFolder: 'Choose a folder',
+  hint: 'Each folder or .zip becomes one album. Loose files go in together as one album.',
+  cover: 'Drop to upload'
+};
+
+/** The iPhone and iPad path (deck `choose_ios`, `ios_hint`, `what_can`), the hint split around its bold runs. */
+export const IOS = {
+  choose: 'Choose from Files',
+  hintLead: 'To pick several songs at once, tap ',
+  hintMore: '⋯',
+  hintMiddle: ' in the picker, then ',
+  hintSelect: 'Select',
+  hintTail: '.',
+  whatCan: 'What can I upload?'
+};
+
+/** The empty state's line beside its photo (deck `empty`). */
+export const EMPTY = 'No albums yet. Upload the first one.';
+
+/** The list of albums picked and not yet sent (deck "Before upload"). */
+export const READY = {
+  heading: 'Ready to upload',
+  addAs: 'Add as',
+  more: 'More for',
+  differentSource: 'Choose a different source',
+  remove: 'Remove',
+  startOver: 'Start over',
+  uploadOne: 'Upload the album',
+  uploadLead: 'Upload ',
+  albums: ' albums',
+  tracks: ' tracks',
+  track: ' track',
+  files: ' files',
+  file: ' file',
+  zip: 'A .zip',
+  heldOne: '1 more album is ready to upload.',
+  heldMany: ' more albums are ready to upload.'
+};
+
+/** The three answers to "Add as" (deck `kind_*`). */
+export const KINDS = {
+  album: 'An album',
+  unlisted: 'Unlisted music',
+  tracks: 'Separate tracks'
+};
+
+/**
+ * The source question (deck `source_q`, `source_hint`, `store_*`), with
+ * the note field's label and the required answer's error, which the
+ * deck lacks. Every string here that the deck lacks is listed in the
+ * pull request that added it, for the uploader sitting.
+ */
+export const SOURCE = {
+  question: 'Where did this music come from?',
+  hint: 'One answer covers everything here. The group asks so the library holds only music its members own.',
+  storeLabel: 'Where you bought it',
+  optional: '(optional)',
+  storePlaceholder: 'A store name or link',
+  noteLabel: 'A note',
+  required: 'Choose where this music came from.'
+};
+
+/**
+ * The source question's seven short answers (deck `tl_*`), keyed by the
+ * value `create_submission` stores (`internal/intake/gate/manifest.go`),
+ * in the order the page shows them.
+ */
+export const SOURCE_LABELS = {
+  bought: 'Paid download',
+  free_download: 'Free download',
+  cd: 'My CD',
+  vinyl: 'My vinyl or tape',
+  own_recording: 'My recording',
+  gift: 'A gift',
+  other: 'Other'
+};
+
+/** The two name forms (deck `unlisted_*`, `tracks_*`, `f_*`). */
+export const NAMES = {
+  unlistedHeading: 'Unlisted music',
+  unlistedWhat:
+    'For music that isn’t a published album, such as a live recording, a demo, or a mixtape. It goes into its own section of the library under the names you give it.',
+  tracksHeading: 'Name each track',
+  tracksWhat:
+    'Separate tracks go into Unlisted music under the names you give them. The names come from your files. Fix anything that’s wrong.',
+  artist: 'Artist',
+  album: 'Album',
+  title: 'Title',
+  year: 'Year',
+  track: 'Track'
+};
+
+/**
+ * A refused manifest (deck `wrong_*`): the heading, the not-FLAC body
+ * split at its count, and the label before a reason's next step. The
+ * deck words the body for more than one file; `oneNotFlac` is its
+ * singular.
+ */
+export const WRONG = {
+  heading: 'Nothing was uploaded',
+  notFlacTail: ' of these files aren’t FLAC, and the library keeps only lossless FLAC. Albums go in whole, so the upload didn’t start.',
+  oneNotFlac: '1 of these files isn’t FLAC, and the library keeps only lossless FLAC. Albums go in whole, so the upload didn’t start.',
+  next: 'Next:'
+};

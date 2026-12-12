@@ -8,11 +8,33 @@ package main
 var renderedUploadRows = []renderedRow{
 	{id: "upload/boots", consumptions: 1},
 	{id: "upload/signed-out"},
+	{id: "upload/source-required", consumptions: 1},
+	{id: "upload/create", consumptions: 1},
+	{id: "upload/create-unlisted", consumptions: 1},
+	{id: "upload/create-tracks", consumptions: 1},
+	{id: "upload/choice-group", consumptions: 1},
+	{id: "upload/prefill-from-tags", consumptions: 1},
+	{id: "upload/ios-choose-from-files", consumptions: 1},
+	{id: "upload/accept-list", consumptions: 1},
+	{id: "upload/file-input-present", consumptions: 1},
+	{id: "upload/no-collection-picker", consumptions: 1},
+	{id: "upload/drop-states", consumptions: 1},
+	{id: "upload/refused-manifest", consumptions: 1},
+	{id: "upload/name-error", consumptions: 1},
+	{id: "upload/remove-focus", consumptions: 1},
+	{id: "upload/limit-keeps-album", consumptions: 1},
+	{id: "upload/track-name-rule", consumptions: 1},
+	{id: "upload/store-link-rule", consumptions: 1},
 }
 
 // renderedUploadCaptures are the page's own capture-matrix states, which
 // web/scripts/rendered/upload.ts arranges. Each renders at every capture
-// width in both schemes.
+// width in both schemes, and each is a scene of the uploader mockup.
 var renderedUploadCaptures = []renderedCaptureState{
 	{id: "upload-first-visit", consumptions: 1},
+	{id: "upload-drag-over", consumptions: 1},
+	{id: "upload-wrong-files", consumptions: 1},
+	{id: "upload-before-upload", consumptions: 1},
+	{id: "upload-unlisted", consumptions: 1},
+	{id: "upload-tracks", consumptions: 1},
 }

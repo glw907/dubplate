@@ -1,11 +1,224 @@
 /**
- * The upload page's rendered rows. Each reaches the real server: the
- * member gate, the upload document, and the sign-in page behind it.
- * Nothing is intercepted.
+ * The upload page's rendered rows and capture states. Every row reaches
+ * the real server: the member gate, the upload document, and, for the
+ * rows that upload, the real `create_submission`, always on the unlisted
+ * route (or as separate tracks, which the server routes there), so no
+ * row starts a MusicBrainz lookup. Nothing is intercepted. A row that
+ * creates a submission reads it back through `get_submission` and then
+ * cancels it, so the fixture member's three open uploads stay free for
+ * the next row.
+ *
+ * Files reach the page two ways: the file input, through Playwright's
+ * `setInputFiles`, and a drop, as a `DataTransfer` built in the page and
+ * dispatched as the drag events a real drag fires. The FLAC files are generated here: the
+ * `fLaC` marker, a STREAMINFO block, and a Vorbis comment block when the
+ * row names tags, which is all the page's tag reader reads.
  */
-import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
+import type { BrowserContext, Page, Request } from 'playwright';
+import { API_DETAILS } from '../../src/lib/copy/deck.ts';
+import { DROP, IOS, INTRO_IOS, KINDS, READY, SOURCE, UPLOAD_TITLE, WRONG } from '../../src/lib/copy/upload.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
 import { guardedRow, showsHeading, type Kit, type PageCapture } from './rows.ts';
+
+/** An iPhone's Safari, as `ios-choose-from-files` presents itself. */
+const IPHONE_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+
+const WAIT_MS = 10_000;
+
+/** A FLAC file's bytes: the marker, STREAMINFO, and a Vorbis comment block when `tags` is given. */
+function flac(tags?: Record<string, string>): Buffer {
+  const header = (last: boolean, type: number, length: number): Buffer =>
+    Buffer.from([(last ? 0x80 : 0) | type, (length >> 16) & 0xff, (length >> 8) & 0xff, length & 0xff]);
+  const streaminfo = Buffer.alloc(34);
+  if (tags === undefined) return Buffer.concat([Buffer.from('fLaC'), header(true, 0, 34), streaminfo]);
+  const u32 = (n: number): Buffer => {
+    const b = Buffer.alloc(4);
+    b.writeUInt32LE(n);
+    return b;
+  };
+  const vendor = Buffer.from('dubplate rendered');
+  const comments = Object.entries(tags).map(([k, v]) => Buffer.from(`${k}=${v}`));
+  const body = Buffer.concat([u32(vendor.length), vendor, u32(comments.length), ...comments.flatMap((c) => [u32(c.length), c])]);
+  return Buffer.concat([Buffer.from('fLaC'), header(false, 0, 34), streaminfo, header(true, 4, body.length), body]);
+}
+
+interface Payload {
+  name: string;
+  mimeType: string;
+  buffer: Buffer;
+}
+
+const flacFile = (name: string, tags?: Record<string, string>): Payload => ({ name, mimeType: 'audio/flac', buffer: flac(tags) });
+
+/** The "Ready to upload" heading, present while albums wait to be sent. */
+const readyHeading = (page: Page) => page.getByRole('heading', { level: 2, name: READY.heading });
+
+/** Every album row's "Add as" select. */
+const kindSelect = (page: Page) => page.locator('#ready-heading ~ fieldset ul select');
+
+/** Signs the member in and opens the page; whether it booted, and a detail. */
+async function openUpload(kit: Kit, context: BrowserContext): Promise<{ page: Page; ok: boolean; detail: string }> {
+  await kit.signIn(context, 'member');
+  const arrival = await kit.visit(context, 'upload');
+  const shown = await showsHeading(arrival.page, UPLOAD_TITLE);
+  return { page: arrival.page, ok: arrival.status === 200 && shown, detail: `status ${arrival.status}; heading shown ${shown}` };
+}
+
+/**
+ * The console lines Chromium logs for `create_submission`'s deliberate
+ * refusals, a refused manifest's 400 and a limit's 409; the message's
+ * location names the operation.
+ */
+const REFUSED_CREATE = /^Failed to load resource: the server responded with a status of (400 \(Bad Request\)|409 \(Conflict\))$/;
+
+/**
+ * Signs the member in and opens the page outside the harness's visit
+ * tracking, for a state that draws a deliberate refusal: the harness's sweep
+ * forgives a refused `/api/v1` call only on visits a page module cannot
+ * mark. The page keeps the same rule itself: `unexpected` gathers every
+ * console error and page error but those refusals, and the caller fails
+ * on any.
+ */
+async function openUntracked(kit: Kit, context: BrowserContext): Promise<{ page: Page; ok: boolean; detail: string; unexpected: string[] }> {
+  await kit.signIn(context, 'member');
+  const page = await context.newPage();
+  const unexpected: string[] = [];
+  page.on('console', (m) => {
+    const expected = REFUSED_CREATE.test(m.text()) && m.location().url.endsWith('/api/v1/create_submission');
+    if (m.type() === 'error' && !expected) unexpected.push(`${m.text()} (${m.location().url})`);
+  });
+  page.on('pageerror', (e) => unexpected.push(e.message));
+  const response = await page.goto(new URL('upload', kit.base).href, { waitUntil: 'load' });
+  const shown = await showsHeading(page, UPLOAD_TITLE);
+  const status = response?.status() ?? null;
+  return { page, ok: status === 200 && shown, detail: `status ${status}; heading shown ${shown}`, unexpected };
+}
+
+/** Picks `files` through the file input and waits for "Ready to upload". */
+async function pick(page: Page, files: Payload[]): Promise<void> {
+  await page.setInputFiles('#upload-files', files);
+  await readyHeading(page).waitFor({ timeout: WAIT_MS });
+}
+
+/**
+ * Picks `count` loose FLAC files as one album, the first named `name`,
+ * which names the album. The folder picker cannot stand a scene up here:
+ * Playwright's folder upload, which works against a bare page, hangs in
+ * this harness's context.
+ */
+async function pickLoose(page: Page, name: string, count: number): Promise<void> {
+  const files = Array.from({ length: count }, (_, n) => flacFile(n === 0 ? `${name}.flac` : `${String(n + 1).padStart(2, '0')}.flac`));
+  await pick(page, files);
+}
+
+/** A file as the page builds it for a drop: its name and its bytes as numbers, which cross into the page. */
+interface DropFile {
+  name: string;
+  bytes: number[];
+}
+
+const dropFile = (p: Payload): DropFile => ({ name: p.name, bytes: Array.from(p.buffer) });
+
+/**
+ * Fires `events` at `selector` with one `DataTransfer` built in the
+ * page, holding `files` or, with none, the text `text`. `toward` names
+ * the element a `dragleave` moves to, as a real one inside the page
+ * does; without it the leave moves toward nothing, out of the window.
+ */
+async function drag(page: Page, selector: string, events: string[], files: DropFile[], text = '', toward = ''): Promise<void> {
+  await page.evaluate(
+    ({ selector, events, files, text, toward }) => {
+      const data = new DataTransfer();
+      for (const f of files) data.items.add(new File([new Uint8Array(f.bytes)], f.name, { type: 'audio/flac' }));
+      if (files.length === 0) data.setData('text/plain', text);
+      const target = document.querySelector(selector);
+      if (target === null) throw new Error(`no ${selector} to drag over`);
+      const relatedTarget = toward ? document.querySelector(toward) : null;
+      for (const type of events) target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, relatedTarget }));
+    },
+    { selector, events, files, text, toward }
+  );
+}
+
+/** Drops `files` on `selector`, as a drag that enters, moves, and lets go. */
+async function dropOn(page: Page, selector: string, files: DropFile[]): Promise<void> {
+  await drag(page, selector, ['dragenter', 'dragover', 'drop'], files);
+}
+
+/**
+ * Chooses an answer of the batch's source question by its stored value.
+ * Each radio lies over its whole answer, so a pointer lands on the radio
+ * itself, as Playwright's check does.
+ */
+async function answer(page: Page, value: string): Promise<void> {
+  await page.locator(`input[name="source"][value="${value}"]`).check();
+}
+
+/** Waits until `locator`'s input holds a non-empty value, the prefill's mark. */
+async function filled(page: Page, selector: string): Promise<void> {
+  await page.waitForFunction((s) => (document.querySelector<HTMLInputElement>(s)?.value ?? '') !== '', selector, { timeout: WAIT_MS });
+}
+
+/**
+ * The browser's log of every `create_submission` the page sends from
+ * now on: each request body, parsed, and each submission id the server
+ * answered, in the order the answers arrive.
+ */
+interface CreateLog {
+  bodies: Record<string, unknown>[];
+  ids: string[];
+}
+
+function createLog(page: Page): CreateLog {
+  const log: CreateLog = { bodies: [], ids: [] };
+  const isCreate = (r: Request) => r.method() === 'POST' && r.url().endsWith('/api/v1/create_submission');
+  page.on('request', (request) => {
+    if (isCreate(request)) log.bodies.push(JSON.parse(request.postData() ?? 'null') as Record<string, unknown>);
+  });
+  page.on('response', async (response) => {
+    if (!isCreate(response.request()) || !response.ok()) return;
+    const body = (await response.json()) as { submission_id?: string };
+    if (typeof body.submission_id === 'string') log.ids.push(body.submission_id);
+  });
+  return log;
+}
+
+/** Posts one `/api/v1` operation from the page, with its session; the status and the parsed answer. */
+async function op(page: Page, kit: Kit, name: string, body: object): Promise<{ status: number; body: Record<string, unknown> }> {
+  return page.evaluate(
+    async ({ url, body }) => {
+      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      return { status: r.status, body: (await r.json()) as Record<string, unknown> };
+    },
+    { url: new URL(`api/v1/${name}`, kit.base).href, body }
+  );
+}
+
+/**
+ * Waits for the page to answer its uploads (the ready list gone), reads
+ * each submission the log saw created back from the server, then
+ * cancels it. The read-backs come in the order the page sent them.
+ */
+async function readBackAndCancel(page: Page, kit: Kit, log: CreateLog): Promise<Record<string, unknown>[]> {
+  await readyHeading(page).waitFor({ state: 'detached', timeout: WAIT_MS });
+  // Each answer's body is read in its own event handler, so the last id may land just after the list goes.
+  for (let waited = 0; log.ids.length < log.bodies.length && waited < WAIT_MS; waited += 100) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const read: Record<string, unknown>[] = [];
+  for (const id of log.ids) {
+    read.push((await op(page, kit, 'get_submission', { submission_id: id })).body);
+    await op(page, kit, 'cancel_submission', { submission_id: id });
+  }
+  return read;
+}
+
+const json = (v: unknown): string => JSON.stringify(v);
+
+/** Whether `got` holds every field of `want` at the same value. */
+const matches = (got: Record<string, unknown> | undefined, want: Record<string, unknown>): boolean =>
+  got !== undefined && Object.entries(want).every(([k, v]) => got[k] === v);
 
 /** Every row this module reports, as `rendered_upload_test.go` lists them. */
 export async function uploadRows(kit: Kit): Promise<void> {
@@ -40,21 +253,549 @@ export async function uploadRows(kit: Kit): Promise<void> {
       detail: `cookies before ${cookies.length}; redirect ${JSON.stringify(hop)}; landed on ${arrival.page.url()} (${arrival.status}), want ${wantURL}; sign-in heading shown ${shown}`
     };
   });
+
+  // Upload with the source question unanswered: nothing is sent, the
+  // question shows its error, its radio group is invalid and described
+  // by the error, and focus lands on the group's first radio.
+  await guardedRow(kit, 'upload/source-required', async (context) => {
+    const { page, ok, detail } = await openUpload(kit, context);
+    const sent = createLog(page);
+    await pick(page, [flacFile('Pressure Drop.flac')]);
+    await page.getByRole('button', { name: READY.uploadOne, exact: true }).click();
+    const error = page.getByText(SOURCE.required, { exact: true });
+    const shown = await error.waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
+    const group = await page.locator('[role="radiogroup"]').evaluate((g) => ({
+      invalid: g.getAttribute('aria-invalid'),
+      describedBy: g.getAttribute('aria-describedby') ?? '',
+      errorId: document.querySelector('#source-error')?.id ?? ''
+    }));
+    const focused = await page.evaluate(() => {
+      const el = document.activeElement as HTMLInputElement | null;
+      return el?.type === 'radio' && el.name === 'source' && el.closest('[role="radiogroup"]')?.querySelector('input') === el;
+    });
+    return {
+      fixture: ok,
+      property: shown && group.invalid === 'true' && group.describedBy.split(' ').includes('source-error') && focused && sent.bodies.length === 0,
+      detail: `${detail}; error shown ${shown}; group ${json(group)}; first radio focused ${focused}; creates sent ${sent.bodies.length}`
+    };
+  });
+
+  // A batch of two, both to Unlisted music: loose FLACs and a .zip. The
+  // batch answers "Paid download" with a store link; the .zip takes its
+  // own source through "Choose a different source". Each request carries
+  // its own answer, and the server stores each.
+  await guardedRow(kit, 'upload/create', async (context) => {
+    const { page, ok, detail } = await openUpload(kit, context);
+    const sent = createLog(page);
+    await pick(page, [
+      flacFile('01.flac', { ARTIST: 'The Congos', ALBUM: 'Heart of the Congos' }),
+      flacFile('02.flac'),
+      { name: 'Two Sevens Clash.zip', mimeType: 'application/zip', buffer: Buffer.from('PK\u0005\u0006' + '\u0000'.repeat(18)) }
+    ]);
+    const rows = page.locator('#ready-heading ~ fieldset ul > li');
+    const count = await rows.count();
+    for (let n = 0; n < count; n++) await rows.nth(n).locator('select').selectOption('unlisted');
+    await page.waitForFunction(() => Array.from(document.querySelectorAll<HTMLInputElement>('main input[id$="-artist"]')).some((i) => i.value === 'The Congos'), undefined, { timeout: WAIT_MS });
+    const zipRow = rows.filter({ hasText: 'Two Sevens Clash.zip' });
+    await zipRow.locator('summary').click();
+    await zipRow.getByRole('button', { name: READY.differentSource }).click();
+    await zipRow.locator('input[type="radio"][value="cd"]').check();
+    const zipNames = page.getByRole('group', { name: /Unlisted music.*Two Sevens Clash\.zip/ });
+    await zipNames.getByLabel('Artist').fill('Culture');
+    await answer(page, 'bought');
+    await page.locator('#source-store').fill('https://shop.example.test/heart-of-the-congos');
+    const label = `${READY.uploadLead}2${READY.albums}`;
+    await page.getByRole('button', { name: label, exact: true }).click();
+    const read = await readBackAndCancel(page, kit, sent);
+    const [loose, zip] = sent.bodies;
+    const wantLoose = {
+      source: 'bought',
+      store_url: 'https://shop.example.test/heart-of-the-congos',
+      route: 'unlisted',
+      container: 'files',
+      entered_artist: 'The Congos',
+      entered_album: 'Heart of the Congos'
+    };
+    const wantZip = { source: 'cd', route: 'unlisted', container: 'zip', entered_artist: 'Culture', entered_album: 'Two Sevens Clash' };
+    const stored = read.map((r) => ({ source: r.source, route: r.route, artist: r.artist, album: r.album }));
+    const storedOK =
+      read.length === 2 &&
+      matches(read[0], { source: 'bought', route: 'unlisted', artist: 'The Congos' }) &&
+      matches(read[1], { source: 'cd', route: 'unlisted', artist: 'Culture' });
+    return {
+      fixture: ok && count === 2,
+      property: sent.bodies.length === 2 && matches(loose, wantLoose) && matches(zip, wantZip) && zip.store_url === undefined && storedOK,
+      detail: `${detail}; rows ${count}; sent ${json(sent.bodies)}; stored ${json(stored)}`
+    };
+  });
+
+  // One album to Unlisted music, its names prefilled from the tags and
+  // then changed: the request and the stored submission carry the
+  // member's literals, the year as a number.
+  await guardedRow(kit, 'upload/create-unlisted', async (context) => {
+    const { page, ok, detail } = await openUpload(kit, context);
+    const sent = createLog(page);
+    await pick(page, [flacFile('01 Inglan Is a Bitch.flac', { ARTIST: 'LKJ', ALBUM: 'Rainbow 81' }), flacFile('02 Sonny’s Lettah.flac')]);
+    await kindSelect(page).selectOption('unlisted');
+    await filled(page, 'main input[id$="-artist"]');
+    await page.getByLabel(/^Artist/).fill('Linton Kwesi Johnson');
+    await page.getByLabel(/^Album/).fill('Live at the Rainbow, 1981');
+    await page.getByLabel(/^Year/).fill('1981');
+    await answer(page, 'own_recording');
+    await page.getByRole('button', { name: READY.uploadOne, exact: true }).click();
+    const [read] = await readBackAndCancel(page, kit, sent);
+    const focused = await page.evaluate(() => document.activeElement?.id ?? '');
+    const body = sent.bodies[0] ?? {};
+    const want = { route: 'unlisted', source: 'own_recording', entered_artist: 'Linton Kwesi Johnson', entered_album: 'Live at the Rainbow, 1981', entered_year: 1981, verdict_unit: 'album' };
+    const sentOK = matches(body, want);
+    const storedOK = matches(read, { route: 'unlisted', artist: 'Linton Kwesi Johnson', album: 'Live at the Rainbow, 1981', source: 'own_recording' });
+    return {
+      fixture: ok,
+      property: sent.bodies.length === 1 && sentOK && storedOK && focused === 'upload-choose',
+      detail: `${detail}; sent ${json(sent.bodies)}; stored ${json(read && { route: read.route, artist: read.artist, album: read.album, source: read.source })}; focus after on #${focused}`
+    };
+  });
+
+  // Separate tracks: each track's names fill from its tags or its file
+  // name, one is changed, and each file carries its names. The request
+  // names no route, and the server files the tracks under Unlisted music.
+  await guardedRow(kit, 'upload/create-tracks', async (context) => {
+    const { page, ok, detail } = await openUpload(kit, context);
+    const sent = createLog(page);
+    await pick(page, [flacFile('01.flac', { ARTIST: 'Desmond Dekker', TITLE: 'Israelites' }), flacFile('02 Toots and the Maytals - Pressure Drop.flac')]);
+    await kindSelect(page).selectOption('tracks');
+    await filled(page, 'main input[id$="-title-1"]');
+    await page.locator('main input[id$="-title-0"]').fill('Israelites (single)');
+    await answer(page, 'gift');
+    await page.getByRole('button', { name: `${READY.uploadLead}2${READY.tracks}`, exact: true }).click();
+    const [read] = await readBackAndCancel(page, kit, sent);
+    const body = sent.bodies[0] ?? {};
+    const files = (body.files ?? []) as Record<string, unknown>[];
+    const want = [
+      { path: '01.flac', entered_artist: 'Desmond Dekker', entered_title: 'Israelites (single)' },
+      { path: '02 Toots and the Maytals - Pressure Drop.flac', entered_artist: 'Toots and the Maytals', entered_title: 'Pressure Drop' }
+    ];
+    const sentOK =
+      body.verdict_unit === 'track' &&
+      body.route === '' &&
+      body.source === 'gift' &&
+      want.every((w, i) => matches(files[i], w));
+    const storedFiles = ((read?.files ?? []) as Record<string, unknown>[]).map((f) => ({ path: f.path, artist: f.entered_artist, title: f.entered_title }));
+    const storedOK =
+      read?.route === 'unlisted' &&
+      want.every((w) => storedFiles.some((f) => f.path === w.path && f.artist === w.entered_artist && f.title === w.entered_title));
+    return {
+      fixture: ok,
+      property: sent.bodies.length === 1 && sentOK && storedOK,
+      detail: `${detail}; sent ${json(sent.bodies)}; stored route ${json(read?.route)}, files ${json(storedFiles)}`
+    };
+  });
+
+  // The real ChoiceGroup: a chosen answer shows its check and takes the
+  // primary tint, and the arrow keys move the choice within the group.
+  await guardedRow(kit, 'upload/choice-group', async (context) => {
+    const { page, ok, detail } = await openUpload(kit, context);
+    await pick(page, [flacFile('Pressure Drop.flac')]);
+    const group = page.locator('[role="radiogroup"][aria-labelledby="source-legend"]');
+    const labels = group.locator('label.choice');
+    const before = await labels.nth(0).evaluate((l) => getComputedStyle(l).backgroundColor);
+    await answer(page, 'bought');
+    const chosen = await labels.nth(0).evaluate((l) => ({
+      checked: (l.querySelector('input') as HTMLInputElement).checked,
+      check: getComputedStyle(l.querySelector('.choice-check') as Element).display,
+      ground: getComputedStyle(l).backgroundColor
+    }));
+    const other = await labels.nth(1).evaluate((l) => getComputedStyle(l).backgroundColor);
+    const otherCheck = await labels.nth(1).evaluate((l) => getComputedStyle(l.querySelector('.choice-check') as Element).display);
+    await page.keyboard.press('ArrowDown');
+    const moved = await page.evaluate(() => {
+      const el = document.activeElement as HTMLInputElement | null;
+      return { value: el?.value, checked: el?.checked === true };
+    });
+    const store = await page.locator('#source-store').count();
+    return {
+      fixture: ok,
+      property:
+        chosen.checked &&
+        chosen.check !== 'none' &&
+        otherCheck === 'none' &&
+        chosen.ground !== before &&
+        chosen.ground !== other &&
+        moved.value === 'free_download' &&
+        moved.checked &&
+        store === 0,
+      detail: `${detail}; unchosen ground ${before}; chosen ${json(chosen)}; neighbor ground ${other}, check ${otherCheck}; after ArrowDown ${json(moved)}; store field ${store}`
+    };
+  });
+
+  // A dropped FLAC whose comments name an artist, an album, and a title
+  // fills the forms with those literals; after "Start over", one with no
+  // comments fills them from its file name.
+  await guardedRow(kit, 'upload/prefill-from-tags', async (context) => {
+    const { page, ok, detail } = await openUpload(kit, context);
+    await dropOn(page, 'main h1', [dropFile(flacFile('track.flac', { ARTIST: 'Dawn Penn', ALBUM: 'No, No, No', TITLE: 'You Don’t Love Me', DATE: '1994-03-01' }))]);
+    await readyHeading(page).waitFor({ timeout: WAIT_MS });
+    const select = kindSelect(page);
+    await select.selectOption('unlisted');
+    await filled(page, 'main input[id$="-artist"]');
+    const tagged = {
+      artist: await page.getByLabel(/^Artist/).inputValue(),
+      album: await page.getByLabel(/^Album/).inputValue(),
+      year: await page.getByLabel(/^Year/).inputValue()
+    };
+    await select.selectOption('tracks');
+    const taggedTitle = await page.locator('main input[id$="-title-0"]').inputValue();
+    await page.getByRole('button', { name: READY.startOver }).click();
+    await dropOn(page, 'main h1', [dropFile(flacFile('03 Phyllis Dillon - Perfidia.flac'))]);
+    await readyHeading(page).waitFor({ timeout: WAIT_MS });
+    await kindSelect(page).selectOption('tracks');
+    await filled(page, 'main input[id$="-title-0"]');
+    const named = {
+      artist: await page.locator('main input[id$="-artist-0"]').inputValue(),
+      title: await page.locator('main input[id$="-title-0"]').inputValue()
+    };
+    return {
+      fixture: ok,
+      property:
+        tagged.artist === 'Dawn Penn' &&
+        tagged.album === 'No, No, No' &&
+        tagged.year === '1994' &&
+        taggedTitle === 'You Don’t Love Me' &&
+        named.artist === 'Phyllis Dillon' &&
+        named.title === 'Perfidia',
+      detail: `${detail}; from tags ${json(tagged)}, title ${json(taggedTitle)}; from the file name ${json(named)}`
+    };
+  });
+
+  // Under an iPhone's user agent: "Choose from Files", its hint, the
+  // intro's iPhone line, and no folder button or folder input.
+  await guardedRow(kit, 'upload/ios-choose-from-files', async () => {
+    const context = await kit.browser.newContext({ userAgent: IPHONE_UA, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const { page, ok, detail } = await openUpload(kit, context);
+      const choose = await page.getByRole('button', { name: IOS.choose, exact: true }).count();
+      const hint = await page.getByText(IOS.hintLead.trim()).count();
+      const intro = await page.getByText(INTRO_IOS.lead.trim()).count();
+      const folderButton = await page.getByRole('button', { name: DROP.chooseFolder }).count();
+      const folderInput = await page.locator('input[webkitdirectory]').count();
+      const desktopFiles = await page.getByRole('button', { name: DROP.chooseFiles, exact: true }).count();
+      return {
+        fixture: ok,
+        property: choose === 1 && hint === 1 && intro === 1 && folderButton === 0 && folderInput === 0 && desktopFiles === 0,
+        detail: `${detail}; Choose from Files ${choose}; hint ${hint}; intro line ${intro}; folder buttons ${folderButton}, inputs ${folderInput}; desktop Choose files ${desktopFiles}`
+      };
+    } finally {
+      await context.close();
+    }
+  });
+
+  // The picker keeps FLAC files and .zip files, several at a time.
+  await guardedRow(kit, 'upload/accept-list', async (context) => {
+    const { page, ok, detail } = await openUpload(kit, context);
+    const input = await page.locator('#upload-files').evaluate((i: HTMLInputElement) => ({ type: i.type, accept: i.accept, multiple: i.multiple }));
+    return {
+      fixture: ok,
+      property: input.type === 'file' && input.accept === '.flac,.zip' && input.multiple,
+      detail: `${detail}; input ${json(input)}`
+    };
+  });
+
+  // W6.10's single-pointer path: a real file input sits in the page, and
+  // each button opens the browser's own picker through it.
+  await guardedRow(kit, 'upload/file-input-present', async (context) => {
+    const { page, ok, detail } = await openUpload(kit, context);
+    const inputs = await page.locator('input[type="file"]').count();
+    const files = page.waitForEvent('filechooser', { timeout: WAIT_MS });
+    await page.getByRole('button', { name: DROP.chooseFiles, exact: true }).click();
+    const filesChooser = await files;
+    const filesId = await filesChooser.element().evaluate((i) => (i as HTMLInputElement).id);
+    const folder = page.waitForEvent('filechooser', { timeout: WAIT_MS });
+    await page.getByRole('button', { name: DROP.chooseFolder, exact: true }).click();
+    const folderChooser = await folder;
+    const folderId = await folderChooser.element().evaluate((i) => (i as HTMLInputElement).id);
+    return {
+      fixture: ok,
+      property: inputs === 2 && filesId === 'upload-files' && filesChooser.isMultiple() && folderId === 'upload-folder',
+      detail: `${detail}; file inputs ${inputs}; Choose files opens #${filesId} (multiple ${filesChooser.isMultiple()}); Choose a folder opens #${folderId}`
+    };
+  });
+
+  // "Add to" stays hidden while one collection can be picked: the only
+  // selects on the page are each album's "Add as".
+  await guardedRow(kit, 'upload/no-collection-picker', async (context) => {
+    const { page, ok, detail } = await openUpload(kit, context);
+    await pick(page, [flacFile('a.flac'), { name: 'b.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') }]);
+    const selects = await page.locator('main select').evaluateAll((list) => list.map((s) => s.getAttribute('aria-label') ?? ''));
+    const addTo = await page.getByText('Add to', { exact: true }).count();
+    const answers = await page.locator('main select').first().locator('option').allTextContents();
+    return {
+      fixture: ok,
+      property: selects.length === 2 && selects.every((l) => l.endsWith(`: ${READY.addAs}`)) && addTo === 0 && answers.join('|') === [KINDS.album, KINDS.unlisted, KINDS.tracks].join('|'),
+      detail: `${detail}; selects ${json(selects)}; "Add to" ${addTo}; first select's answers ${json(answers)}`
+    };
+  });
+
+  // The drop target's states (W7.19): idle; a file drag shows the cover;
+  // leaving a child keeps it (the dragleave trap); leaving the page hides
+  // it; a text drag shows nothing and its drop changes nothing; a file
+  // dropped outside the dashed target, on the title, is taken, and the
+  // browser stays on the page.
+  await guardedRow(kit, 'upload/drop-states', async (context) => {
+    const { page, ok, detail } = await openUpload(kit, context);
+    const cover = page.locator('.drag-cover');
+    const file = [dropFile(flacFile('Perfidia.flac'))];
+    const idle = await cover.count();
+    await drag(page, 'main', ['dragenter'], file);
+    const over = await cover.isVisible();
+    const coverText = await cover.textContent();
+    await drag(page, 'main h1', ['dragenter'], file);
+    await drag(page, 'main', ['dragleave'], file, '', 'main h1');
+    const trapped = await cover.isVisible();
+    await drag(page, 'main h1', ['dragleave'], file);
+    const left = await cover.count();
+    await drag(page, 'main', ['dragenter', 'dragover'], [], 'some text');
+    const textCover = await cover.count();
+    await drag(page, 'main', ['drop'], [], 'some text');
+    const textList = await readyHeading(page).count();
+    const url = page.url();
+    await dropOn(page, 'main h1', file);
+    const taken = await readyHeading(page).waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
+    const name = await page.locator('#ready-heading ~ fieldset ul li p').first().textContent();
+    const afterCover = await cover.count();
+    return {
+      fixture: ok && idle === 0,
+      property: over && coverText?.trim() === DROP.cover && trapped && left === 0 && textCover === 0 && textList === 0 && taken && name === 'Perfidia' && afterCover === 0 && page.url() === url,
+      detail: `${detail}; idle cover ${idle}; over ${over} (${json(coverText)}); after leaving a child ${trapped}; after leaving ${left}; text drag cover ${textCover}, list after its drop ${textList}; file dropped on the title taken ${taken} as ${json(name)}, cover after ${afterCover}; url kept ${page.url() === url}`
+    };
+  });
+
+  // Focus never drops to the page: Remove moves it to the next row's
+  // menu button, and Start over to the picker button.
+  await guardedRow(kit, 'upload/remove-focus', async (context) => {
+    const { page, ok, detail } = await openUpload(kit, context);
+    await pick(page, [flacFile('Perfidia.flac'), { name: 'Two Sevens Clash.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') }]);
+    const rows = page.locator('#ready-heading ~ fieldset ul > li');
+    const count = await rows.count();
+    await rows.first().locator('summary').click();
+    await page.getByRole('button', { name: READY.remove, exact: true }).click();
+    const afterRemove = await page.evaluate(() => {
+      const el = document.activeElement;
+      return { tag: el?.tagName ?? '', label: el?.getAttribute('aria-label') ?? '' };
+    });
+    const left = await rows.count();
+    await page.getByRole('button', { name: READY.startOver, exact: true }).click();
+    const afterStartOver = await page.evaluate(() => document.activeElement?.id ?? '');
+    return {
+      fixture: ok && count === 2,
+      property: left === 1 && afterRemove.tag === 'SUMMARY' && afterRemove.label === `${READY.more} Two Sevens Clash.zip` && afterStartOver === 'upload-choose',
+      detail: `${detail}; rows ${count} then ${left}; focus after Remove ${json(afterRemove)}; after Start over #${afterStartOver}`
+    };
+  });
+
+  // A limit is no refusal of the files: with the member's three open
+  // uploads taken by the first three albums, the fourth is answered 409
+  // and stays on the list, under the reason's own words.
+  await guardedRow(kit, 'upload/limit-keeps-album', async (context) => {
+    const { page, ok, detail, unexpected } = await openUntracked(kit, context);
+    const sent = createLog(page);
+    const zip = (name: string): Payload => ({ name, mimeType: 'application/zip', buffer: Buffer.from('PK') });
+    await pick(page, ['The Congos - Heart of the Congos.zip', 'Culture - Two Sevens Clash.zip', 'Junior Murvin - Police and Thieves.zip', 'Max Romeo - War Ina Babylon.zip'].map(zip));
+    const selects = kindSelect(page);
+    const count = await selects.count();
+    for (let n = 0; n < count; n++) await selects.nth(n).selectOption('unlisted');
+    await answer(page, 'bought');
+    await page.getByRole('button', { name: `${READY.uploadLead}4${READY.albums}`, exact: true }).click();
+    const warning = page.locator('main .alert-warning');
+    const shown = await warning.waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
+    const text = shown ? ((await warning.textContent()) ?? '').trim() : '';
+    const left = await page.locator('#ready-heading ~ fieldset ul > li').allTextContents();
+    const refusal = await page.locator('#upload-refused').count();
+    for (const id of sent.ids) await op(page, kit, 'cancel_submission', { submission_id: id });
+    return {
+      fixture: ok && count === 4,
+      property:
+        sent.bodies.length === 4 && sent.ids.length === 3 && shown && text !== '' && left.length === 1 && left[0].includes('Max Romeo') && refusal === 0 && unexpected.length === 0,
+      detail: `${detail}; albums ${count}; sent ${sent.bodies.length}, created ${sent.ids.length}; warning ${json(text)}; left on the list ${json(left)}; refusal alert ${refusal}; console errors past the refusals ${json(unexpected)}`
+    };
+  });
+
+  // The server's name rule holds on every track before sending: a tab in
+  // the second track's title is refused at that track's own field.
+  await guardedRow(kit, 'upload/track-name-rule', async (context) => {
+    const { page, ok, detail } = await openUpload(kit, context);
+    const sent = createLog(page);
+    await pick(page, [flacFile('01 Dawn Penn - No No No.flac'), flacFile('02 Phyllis Dillon - Perfidia.flac')]);
+    await kindSelect(page).selectOption('tracks');
+    await filled(page, 'main input[id$="-title-1"]');
+    await page.locator('main input[id$="-title-1"]').fill('Perfidia\tlive');
+    await answer(page, 'gift');
+    await page.getByRole('button', { name: `${READY.uploadLead}2${READY.tracks}`, exact: true }).click();
+    const marks = await page.evaluate(() => ({
+      first: document.querySelector('main input[id$="-title-0"]')?.getAttribute('aria-invalid') ?? null,
+      second: document.querySelector('main input[id$="-title-1"]')?.getAttribute('aria-invalid') ?? null,
+      focused: document.activeElement?.id ?? ''
+    }));
+    const line = await page.getByText(API_DETAILS.invalid_entered_title, { exact: true }).count();
+    return {
+      fixture: ok,
+      property: marks.first === null && marks.second === 'true' && marks.focused.endsWith('-title-1') && line === 1 && sent.bodies.length === 0,
+      detail: `${detail}; marks ${json(marks)}; error lines ${line}; creates sent ${sent.bodies.length}`
+    };
+  });
+
+  // A store link the server would refuse is caught at its own field
+  // before any album is sent, once for the batch.
+  await guardedRow(kit, 'upload/store-link-rule', async (context) => {
+    const { page, ok, detail } = await openUpload(kit, context);
+    const sent = createLog(page);
+    await pick(page, [flacFile('LKJ - Rainbow.flac'), { name: 'Culture - Two Sevens Clash.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') }]);
+    const selects = kindSelect(page);
+    for (let n = 0; n < (await selects.count()); n++) await selects.nth(n).selectOption('unlisted');
+    await answer(page, 'bought');
+    await page.locator('#source-store').fill('shop.example.test/album');
+    await page.getByRole('button', { name: `${READY.uploadLead}2${READY.albums}`, exact: true }).click();
+    const lines = await page.getByText(API_DETAILS.store_url, { exact: true }).count();
+    const mark = await page.locator('#source-store').getAttribute('aria-invalid');
+    const focused = await page.evaluate(() => document.activeElement?.id ?? '');
+    // A capital scheme, as a phone keyboard types it, which the server refuses.
+    await page.locator('#source-store').fill('Https://shop.example.test/album');
+    await page.getByRole('button', { name: `${READY.uploadLead}2${READY.albums}`, exact: true }).click();
+    const capital = await page.getByText(API_DETAILS.store_url, { exact: true }).count();
+    return {
+      fixture: ok,
+      property: lines === 1 && mark === 'true' && focused === 'source-store' && capital === 1 && sent.bodies.length === 0,
+      detail: `${detail}; store errors shown ${lines}; aria-invalid ${mark}; focused #${focused}; capital-scheme errors ${capital}; creates sent ${sent.bodies.length}`
+    };
+  });
+
+  // A refused manifest (#228's twin is proved in Go): three MP3s sent to
+  // Unlisted music come back as not FLAC, and the page says so in the
+  // deck's words with the reason's own next step, with the list gone.
+  await guardedRow(kit, 'upload/refused-manifest', async (context) => {
+    const { page, ok, detail, unexpected } = await openUntracked(kit, context);
+    await arrangeWrongFiles(page);
+    const alert = page.locator('#upload-refused');
+    const shown = await alert.waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
+    const text = shown ? ((await alert.textContent()) ?? '') : '';
+    const list = await readyHeading(page).count();
+    const focused = await page.evaluate(() => document.activeElement?.id ?? '');
+    return {
+      fixture: ok,
+      property:
+        shown && text.includes(`3${WRONG.notFlacTail}`) && text.includes(WRONG.next) && list === 0 && focused === 'upload-refused' && unexpected.length === 0,
+      detail: `${detail}; alert shown ${shown}: ${json(text)}; ready list ${list}; focus on #${focused}; console errors past the refusal ${json(unexpected)}`
+    };
+  });
+
+  // A refused name lands at its field: a year the server's rule refuses
+  // is caught before sending, with the deck's line for it.
+  await guardedRow(kit, 'upload/name-error', async (context) => {
+    const { page, ok, detail } = await openUpload(kit, context);
+    const sent = createLog(page);
+    await pick(page, [flacFile('Perfidia.flac')]);
+    await kindSelect(page).selectOption('unlisted');
+    await filled(page, 'main input[id$="-album"]');
+    await page.getByLabel(/^Artist/).fill('');
+    await page.getByLabel(/^Year/).fill('81');
+    await answer(page, 'other');
+    await page.getByRole('button', { name: READY.uploadOne, exact: true }).click();
+    const artistError = await page.getByText(API_DETAILS.blank_entered_artist, { exact: true }).count();
+    const yearError = await page.getByText(API_DETAILS.entered_year, { exact: true }).count();
+    const focused = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.id ?? '');
+    return {
+      fixture: ok,
+      property: artistError === 1 && yearError === 1 && focused.endsWith('-artist') && sent.bodies.length === 0,
+      detail: `${detail}; artist error ${artistError}; year error ${yearError}; focused #${focused}; creates sent ${sent.bodies.length}`
+    };
+  });
 }
+
+/** Three MP3s as one album to Unlisted music, named, from a paid download, then Upload. */
+async function arrangeWrongFiles(page: Page): Promise<void> {
+  const mp3 = (name: string): Payload => ({ name, mimeType: 'audio/mpeg', buffer: Buffer.from('ID3') });
+  await pick(page, [mp3('01 Funky Kingston.mp3'), mp3('02 Pressure Drop.mp3'), mp3('03 Time Tough.mp3')]);
+  await kindSelect(page).selectOption('unlisted');
+  await page.getByLabel(/^Artist/).fill('Toots and the Maytals');
+  await page.getByLabel(/^Album/).fill('Funky Kingston');
+  await answer(page, 'bought');
+  await page.getByRole('button', { name: READY.uploadOne, exact: true }).click();
+  await page.locator('#upload-refused').waitFor({ timeout: WAIT_MS });
+}
+
+/** A capture's arrangement: open the page, then stand the scene up in it. */
+function scene(id: string, build: (page: Page) => Promise<string>): PageCapture {
+  return {
+    id,
+    async arrange(context, kit) {
+      const opened = await openUpload(kit, context);
+      if (!opened.ok) return opened;
+      const detail = await build(opened.page);
+      return { page: opened.page, ok: true, detail: `${opened.detail}; ${detail}` };
+    }
+  };
+}
+
+/** The tracks of the `separate-tracks` scene, as the mockup names them. */
+const SINGLES = [
+  ['Desmond Dekker', 'Israelites'],
+  ['Toots & the Maytals', 'Pressure Drop'],
+  ['Dawn Penn', 'You Don’t Love Me (No, No, No)']
+];
 
 /**
  * The page's own capture-matrix states, as `rendered_upload_test.go`
- * lists them. `upload-first-visit` is the mockup's `first-visit` scene,
- * of which this shell renders the title alone.
+ * lists them, each a scene of the uploader mockup: `first-visit`,
+ * `drag-over`, `wrong-files`, `before-upload`, `unlisted-at-selection`,
+ * and `separate-tracks`. Each answers the source question "Paid
+ * download", as every mockup scene with a list does.
  */
 export const uploadCaptures: PageCapture[] = [
+  scene('upload-first-visit', async (page) => {
+    await page.locator('main .film img').evaluate((img: HTMLImageElement) => img.decode());
+    return 'empty state photo decoded';
+  }),
+  scene('upload-drag-over', async (page) => {
+    await page.locator('main .film img').evaluate((img: HTMLImageElement) => img.decode());
+    await drag(page, 'main', ['dragenter', 'dragover'], [dropFile(flacFile('a.flac'))]);
+    await page.locator('.drag-cover').waitFor({ timeout: WAIT_MS });
+    return 'a file drag over the page';
+  }),
   {
-    id: 'upload-first-visit',
+    id: 'upload-wrong-files',
     async arrange(context, kit) {
-      await kit.signIn(context, 'member');
-      const arrival = await kit.visit(context, 'upload');
-      const shown = await showsHeading(arrival.page, UPLOAD_TITLE);
-      return { page: arrival.page, ok: arrival.status === 200 && shown, detail: `status ${arrival.status}; heading shown ${shown}` };
+      const opened = await openUntracked(kit, context);
+      if (!opened.ok) return opened;
+      await arrangeWrongFiles(opened.page);
+      return {
+        page: opened.page,
+        ok: opened.unexpected.length === 0,
+        detail: `${opened.detail}; three MP3s refused; console errors past the refusal ${json(opened.unexpected)}`
+      };
     }
-  }
+  },
+  scene('upload-before-upload', async (page) => {
+    await pickLoose(page, 'Heart of the Congos', 10);
+    await page.setInputFiles('#upload-files', [{ name: 'Two Sevens Clash.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') }]);
+    await page.locator('#ready-heading ~ fieldset ul > li').nth(1).waitFor({ timeout: WAIT_MS });
+    await answer(page, 'bought');
+    return 'loose files and a .zip picked';
+  }),
+  scene('upload-unlisted', async (page) => {
+    await pickLoose(page, 'LKJ Rainbow 81', 12);
+    await kindSelect(page).selectOption('unlisted');
+    await page.getByLabel(/^Artist/).fill('Linton Kwesi Johnson');
+    await page.getByLabel(/^Album/).fill('Live at the Rainbow, 1981');
+    await answer(page, 'bought');
+    return 'one album of loose files as Unlisted music';
+  }),
+  scene('upload-tracks', async (page) => {
+    await pick(
+      page,
+      SINGLES.map(([artist, title], n) => flacFile(n === 0 ? 'Rocksteady singles.flac' : `0${n + 1}.flac`, { ARTIST: artist, TITLE: title }))
+    );
+    await kindSelect(page).selectOption('tracks');
+    await filled(page, 'main input[id$="-title-2"]');
+    await answer(page, 'bought');
+    return 'three loose files as separate tracks';
+  })
 ];

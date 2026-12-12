@@ -68,8 +68,8 @@ func checkedAlbum(t *testing.T, s *submissions, m identity.UserID, to state, alb
 
 // TestAcceptRefusesADuplicateAlbum is AC 23's album clauses: the same
 // album accepted twice into one collection is refused the second time,
-// one waiting in matching blocks nothing, and the same album accepted
-// into the unlisted collection is not a duplicate of the Library's.
+// one waiting in matching blocks nothing, and the same album sent to
+// Unlisted music is refused while the Library holds it (#228).
 func TestAcceptRefusesADuplicateAlbum(t *testing.T) {
 	h, s := newTestSubmissions(t)
 	m := member(t, h)
@@ -102,25 +102,81 @@ func TestAcceptRefusesADuplicateAlbum(t *testing.T) {
 		t.Errorf("second album = %q (%q), want rejected already_in_library", got, reason)
 	}
 
-	// The same album on the unlisted route, its collection set by direct
-	// write because the album's unlisted route lands with intake-2.
+	// The same album sent to Unlisted music while the Library holds it.
 	unlisted, v := checkedAlbum(t, s, m, stateAccepted, k)
+	toUnlisted(t, h, s, unlisted.id)
+	if err := s.commitVerdict(deadline(t), unlisted.id, v); err != nil {
+		t.Fatal(err)
+	}
+	if got, reason := stateOf(t, h, unlisted.id), lastReason(t, h, unlisted.id); got != "rejected" || reason != "already_in_library" {
+		t.Errorf("the unlisted twin = %q (%q), want rejected already_in_library while the Library holds it", got, reason)
+	}
+	assertStatesMatchEvents(t, h)
+}
+
+// toUnlisted moves submission sub into the unlisted collection by direct
+// write, so a test reaches accept without the create path.
+func toUnlisted(t *testing.T, h *store.Handle, s *submissions, sub id.ID) {
+	t.Helper()
 	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
 		coll, err := routeCollection(ctx, tx, s.log, routeUnlisted, testEarliestAdmin)
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE submissions SET collection_id = ? WHERE id = ?`, coll, unlisted.id)
+		_, err = tx.Exec(ctx, `UPDATE submissions SET collection_id = ? WHERE id = ?`, coll, sub)
 		return err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// TestAcceptCountsTheLibraryOneWay: an album in Unlisted music refuses
+// no later copy sent to the Library, and a Library album refuses no copy
+// in a collection outside intake's two; only an unlisted copy is refused
+// by the Library's.
+func TestAcceptCountsTheLibraryOneWay(t *testing.T) {
+	h, s := newTestSubmissions(t)
+	m := member(t, h)
+	k := key(32, 0xb2)
+
+	unlisted, v := checkedAlbum(t, s, m, stateAccepted, k)
+	toUnlisted(t, h, s, unlisted.id)
 	if err := s.commitVerdict(deadline(t), unlisted.id, v); err != nil {
 		t.Fatal(err)
 	}
 	if got := stateOf(t, h, unlisted.id); got != "accepted" {
-		t.Errorf("the unlisted twin = %q, want accepted", got)
+		t.Fatalf("the unlisted album = %q, want accepted with no Library twin", got)
+	}
+
+	library, v := checkedAlbum(t, s, m, stateAccepted, k)
+	if err := s.commitVerdict(deadline(t), library.id, v); err != nil {
+		t.Fatal(err)
+	}
+	if got := stateOf(t, h, library.id); got != "accepted" {
+		t.Errorf("the Library copy = %q, want accepted past an unlisted twin", got)
+	}
+
+	// A collection no intake route names, beside the Library's copy.
+	shelf, v := checkedAlbum(t, s, m, stateAccepted, k)
+	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+		coll := id.New()
+		if _, err := tx.Exec(ctx, `INSERT INTO collections (id, name, root_path, user_id, visibility, writer, intake_route)
+			SELECT ?, 'A shelf', ?, user_id, visibility, writer, NULL FROM collections WHERE intake_route = 'default'`,
+			coll, []byte(coll.String())); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE submissions SET collection_id = ? WHERE id = ?`, coll, shelf.id)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.commitVerdict(deadline(t), shelf.id, v); err != nil {
+		t.Fatal(err)
+	}
+	if got := stateOf(t, h, shelf.id); got != "accepted" {
+		t.Errorf("a copy in a collection outside intake's = %q, want accepted past the Library's twin", got)
 	}
 	assertStatesMatchEvents(t, h)
 }
@@ -266,6 +322,36 @@ func TestVerdictWritesMembersAndOnlyLowersTheReservation(t *testing.T) {
 	}
 	if want := []string{"extras_dropped:notes.txt", "no_cover_art:"}; !slices.Equal(warnings, want) {
 		t.Errorf("warnings = %q, want %q", warnings, want)
+	}
+	assertStatesMatchEvents(t, h)
+}
+
+// TestRouteUnlistedRefusesALibraryTwin is #228 on the push-back path: an
+// album routed to Unlisted music after its match was pushed back is
+// refused when the Library already holds it, as one sent there straight
+// is.
+func TestRouteUnlistedRefusesALibraryTwin(t *testing.T) {
+	h, s := newTestSubmissions(t)
+	m := member(t, h)
+	k := key(32, 0xc4)
+
+	library, v := checkedAlbum(t, s, m, stateAccepted, k)
+	if err := s.commitVerdict(deadline(t), library.id, v); err != nil {
+		t.Fatal(err)
+	}
+	pushed := inState(t, s, m, statePushedBack, 10, 20)
+	if err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE submissions SET album_key = ? WHERE id = ?`, k, pushed.id)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.routeUnlisted(deadline(t), m, pushed.id, entered{artist: "The Artist", album: "The Album"}); err != nil {
+		t.Fatalf("routeUnlisted: %v", err)
+	}
+	if got, reason := stateOf(t, h, pushed.id), lastReason(t, h, pushed.id); got != "rejected" || reason != "already_in_library" {
+		t.Errorf("the routed twin = %q (%q), want rejected already_in_library", got, reason)
 	}
 	assertStatesMatchEvents(t, h)
 }
