@@ -21,19 +21,21 @@ row stays, with its reason.
 | github.com/tus/tusd/v2 | v2.10.2 | v2.10.4 | taken |
 | modernc.org/sqlite | v1.63.0 | v1.64.0 | taken |
 | golang.org/x/exp | v0.0.0-20261120182113-8801fbdfac81 | v0.0.0-20261211212107-2c960c75c82f | taken |
-| modernc.org/libc (indirect) | v1.80.1 | v1.80.1 | held: v1.83.2 exists, but sqlite v1.64.0's `go.mod` names v1.80.1, and the driver requires a downstream `go.mod` to match it |
+| modernc.org/libc (indirect) | v1.80.1 | v1.80.1 | held: v1.83.2 exists, but sqlite v1.64.0's `go.mod` names v1.80.1, and the driver requires a downstream `go.mod` to match it. Unblock: a sqlite release whose `go.mod` names a newer libc |
 | modernc.org/memory (indirect) | v1.12.1 | v1.12.1 | held: the version libc v1.80.1's `go.mod` names, for the same reason |
 | golang.org/x/crypto (indirect) | v0.58.0 | v0.61.0 | taken |
 | golang.org/x/mod (indirect) | v0.43.0 | v0.44.0 | taken |
 | golang.org/x/tools (indirect) | v0.53.0 | v0.54.0 | taken |
-| golang.org/x/telemetry (indirect) | v0.0.0-20261116191925-e77a43154acb | v0.0.0-20261209163622-71384a4e5764 | taken |
+| golang.org/x/telemetry (indirect) | v0.0.0-20261116191925-e77a43154acb | v0.0.0-20261211134055-24ec0bb290ec | taken |
+| golang.org/x/vuln (indirect; the `govulncheck` tool) | v1.10.0 | v1.11.0 | taken; `go tool govulncheck ./...` reports "No vulnerabilities found." |
 | github.com/spf13/pflag (indirect) | v1.0.10 | v1.1.0 | taken |
 | github.com/go-openapi/jsonpointer (indirect) | v1.0.2 | v1.0.4 | taken |
 | github.com/ncruces/go-strftime (indirect) | v1.1.0 | v1.2.1 | taken |
 | github.com/mewkiz/pkg (indirect) | v0.0.0-20250417130911-3f050ff8c56d | v0.0.0-20261125230257-7bcffafe131e | taken |
 
-The update ran as `go get -u -t ./...`, then `go get modernc.org/libc@v1.80.1 modernc.org/memory@v1.12.1`
-and `go mod tidy`.
+The update ran as `go get -u -t ./...` and `go get -u tool` (the first skips the `tool` block's
+modules), then `go get modernc.org/libc@v1.80.1 modernc.org/memory@v1.12.1` and `go mod tidy`.
+After it, `go list -m -u all` names no line of `go.mod` but the two holds.
 
 ### Web (`web/package.json`, exact pins)
 
@@ -200,7 +202,7 @@ covered it.
   matters when the hold lifts.
 
 One leverage option was found outside the pins. vale 3.29 can pin a style package by digest, and
-`.vale.ini` pulls the Survey package unpinned. It is listed for the backlog, not taken.
+`.vale.ini` pulls the Survey package unpinned. It goes to the backlog through the pull request, not taken here.
 
 ## Held
 
