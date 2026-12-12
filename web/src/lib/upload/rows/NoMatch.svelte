@@ -174,7 +174,9 @@ line under its field, and the field joins it to its description.
       <button type="button" class="btn" aria-describedby={nameId} aria-disabled={row.acting} onclick={() => onfixnames(row)}>{NO_MATCH.fixNames}</button>
       <button type="button" class="btn" aria-describedby={nameId} aria-disabled={row.acting} onclick={() => onretry(row)}>{WAITING.lookAgain}</button>
       <ExternalLink class="btn btn-ghost" href={MUSICBRAINZ_ADD}>{NO_MATCH.addToMusicBrainz}</ExternalLink>
-      <button type="button" class="btn btn-ghost" aria-describedby={nameId} onclick={() => oncancel(row)}>{WAITING.cancelUpload}</button>
+      <button type="button" class="btn btn-ghost" aria-describedby={nameId} aria-disabled={row.acting} onclick={() => oncancel(row)}>
+        {WAITING.cancelUpload}
+      </button>
     </div>
   </div>
 {/if}
