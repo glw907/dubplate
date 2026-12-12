@@ -30,6 +30,7 @@ var (
 	errTooManyBytes  = errors.New("image is over 10 MB")
 	errFormat        = errors.New("not a JPEG, PNG, or WebP image")
 	errTooManyPixels = errors.New("image is over 10,000 px a side or 40 megapixels")
+	errTooComplex    = errors.New("image would take too much memory to decode")
 	errDamaged       = errors.New("image is damaged")
 )
 
@@ -99,7 +100,7 @@ func normalize(ctx context.Context, data []byte) (normalized, error) {
 		return normalized{}, fmt.Errorf("%w: %v", errDamaged, err)
 	}
 	if cost > maxDecodeBytes {
-		return normalized{}, errTooManyPixels
+		return normalized{}, errTooComplex
 	}
 
 	release, err := acquireDecode(ctx)

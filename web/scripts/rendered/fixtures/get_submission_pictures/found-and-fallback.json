@@ -1,0 +1,37 @@
+{
+  "cover": {
+    "state": "found",
+    "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "source": "cover_art_archive",
+    "credit": null,
+    "license": null,
+    "source_url": null,
+    "can_change": true
+  },
+  "artists": [
+    {
+      "artist_id": "0123456789abcdef0123456789abcdef",
+      "name": "Millie Small",
+      "new": true,
+      "state": "found",
+      "hash": "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752",
+      "source": "wikimedia_commons",
+      "credit": "A. Photographer",
+      "license": "CC BY-SA 4.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Millie_Small.jpg",
+      "can_change": true
+    },
+    {
+      "artist_id": "fedcba9876543210fedcba9876543210",
+      "name": "Prince Far I",
+      "new": false,
+      "state": "fallback",
+      "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "source": null,
+      "credit": null,
+      "license": null,
+      "source_url": null,
+      "can_change": false
+    }
+  ]
+}

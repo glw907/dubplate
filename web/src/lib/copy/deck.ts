@@ -216,7 +216,11 @@ export const API_DETAILS = {
   blank_entered_title: 'Enter the track’s title.',
   long_entered_title: 'That title is too long.',
   invalid_entered_title: 'That title has characters it can’t use, such as tabs or line breaks.',
-  entered_year: 'Enter the year the album came out, such as 1977. If you’re not sure, leave it blank.'
+  entered_year: 'Enter the year the album came out, such as 1977. If you’re not sure, leave it blank.',
+  picture_format: 'Use a JPEG, PNG, or WebP image.',
+  picture_too_large: 'That image is too big. Use one under 10 MB.',
+  picture_too_complex: 'That image is too large to process. Try a smaller copy of it.',
+  picture_too_small: 'That image is too small. Use one at least 500 × 500 pixels.'
 } as const;
 
 /** The sign-in link a refusal that needs a fresh sign-in offers. */

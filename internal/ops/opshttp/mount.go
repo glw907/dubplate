@@ -36,6 +36,8 @@ type mount struct {
 	verify Verifier
 	log    *slog.Logger
 	routes map[ops.Op]route
+	// gates bounds each operation bodySlots names.
+	gates map[ops.Op]*bodyGate
 }
 
 // NewMount returns the handler for the cookie mount's subtree api,
@@ -48,9 +50,9 @@ type mount struct {
 //
 // Every operation runs as the actor verify admits and never as a field
 // of the request. prefix is the shell's owned prefix. NewMount fails on
-// a nil admin or submissions implementation, verifier, or logger, and
-// on the zero Prefix.
-func NewMount(admin ops.Admin, subs ops.Submissions, prefix serve.Prefix, verify Verifier, log *slog.Logger) (http.Handler, error) {
+// a nil admin, submissions, or pictures implementation, verifier, or
+// logger, and on the zero Prefix.
+func NewMount(admin ops.Admin, subs ops.Submissions, pics ops.Pictures, prefix serve.Prefix, verify Verifier, log *slog.Logger) (http.Handler, error) {
 	switch {
 	case verify == nil:
 		return nil, errors.New("verifier is nil")
@@ -62,8 +64,13 @@ func NewMount(admin ops.Admin, subs ops.Submissions, prefix serve.Prefix, verify
 		return nil, errors.New("admin operations are nil")
 	case subs == nil:
 		return nil, errors.New("submission operations are nil")
+	case pics == nil:
+		return nil, errors.New("picture operations are nil")
 	}
-	m := &mount{base: prefix.String() + "/api/v1/", verify: verify, log: log, routes: map[ops.Op]route{}}
+	m := &mount{base: prefix.String() + "/api/v1/", verify: verify, log: log, routes: map[ops.Op]route{}, gates: map[ops.Op]*bodyGate{}}
+	for op, n := range bodySlots {
+		m.gates[op] = newBodyGate(n)
+	}
 	handle(m, ops.OpListMembers, admin.ListMembers)
 	handle(m, ops.OpAddMember, admin.AddMember)
 	handle(m, ops.OpRemoveMember, admin.RemoveMember)
@@ -81,29 +88,51 @@ func NewMount(admin ops.Admin, subs ops.Submissions, prefix serve.Prefix, verify
 	handle(m, ops.OpRetrySubmission, subs.RetrySubmission)
 	handle(m, ops.OpRouteUnlisted, subs.RouteUnlisted)
 	handle(m, ops.OpCancelSubmission, subs.CancelSubmission)
+
+	handleGranted(m, ops.OpGetSubmissionPictures, pics.GetSubmissionPictures)
+	handleGranted(m, ops.OpUploadPicture, pics.UploadPicture)
 	return m, nil
 }
 
-// handle registers op's route on m. The route admits the caller before
-// it reads the body, so a caller without op's privilege learns nothing
-// from the body's shape, then decodes a Req, calls the operation as the
-// verified actor, and answers the result. It panics on an op
-// [ops.PrivilegeOf] does not know, which no request can cause.
+// handle registers op's route on m, for an operation whose answer does
+// not turn on the privilege the caller holds.
 func handle[Req, Resp any](m *mount, op ops.Op, call func(context.Context, identity.Actor, Req) (Resp, error)) {
+	handleGranted(m, op, func(ctx context.Context, actor identity.Actor, _ ops.Privilege, req Req) (Resp, error) {
+		return call(ctx, actor, req)
+	})
+}
+
+// handleGranted registers op's route on m. The route admits the caller
+// before it reads the body, so a caller without op's privilege learns
+// nothing from the body's shape, takes a place at op's gate when
+// bodySlots bounds it, then decodes a Req, calls the
+// operation as the verified actor with the privilege the verifier
+// granted, and answers the result. It panics on an op [ops.PrivilegeOf]
+// does not know, which no request can cause.
+func handleGranted[Req, Resp any](m *mount, op ops.Op, call func(context.Context, identity.Actor, ops.Privilege, Req) (Resp, error)) {
 	required, ok := ops.PrivilegeOf(op)
 	if !ok {
 		panic("opshttp: operation " + string(op) + " has no privilege")
 	}
+	gate := m.gates[op]
 	m.routes[op] = func(w http.ResponseWriter, r *http.Request, actor identity.Actor, granted ops.Privilege) {
 		if err := admit(op, required, actor, granted); err != nil {
 			m.respond(w, op, nil, err)
 			return
 		}
+		if gate != nil {
+			release, ok := gate.take(actor.UserID())
+			if !ok {
+				m.respond(w, op, nil, ops.NewError(ops.CodeUnavailable, "too many uploads at once; try again").WithDetail(ops.DetailBusy))
+				return
+			}
+			defer release()
+		}
 		var req Req
 		if !decode(w, r, &req, bodyCap(op)) {
 			return
 		}
-		resp, err := call(r.Context(), actor, req)
+		resp, err := call(r.Context(), actor, granted, req)
 		m.respond(w, op, resp, err)
 	}
 }
