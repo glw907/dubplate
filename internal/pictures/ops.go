@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -34,16 +35,22 @@ const pictureSelect = `SELECT r.id, r.user_id, r.state, r.source, r.credit, r.li
 // A Service answers the picture operations, [ops.Pictures], over a
 // [Store].
 type Service struct {
-	store *Store
-	subs  ops.Submissions
-	wait  time.Duration
+	store    *Store
+	subs     ops.Submissions
+	staging  string
+	log      *slog.Logger
+	wait     time.Duration
+	searches chan struct{}
 }
 
 // Service returns the picture operations over s. subs is intake's
 // submission operations, which tell a member's own submission that is
-// not yet accepted from another member's.
-func (s *Store) Service(subs ops.Submissions) *Service {
-	return &Service{store: s, subs: subs, wait: decodeWait}
+// not yet accepted from another member's. staging is intake's staging
+// directory, where an accepted album's files stay for the files source
+// to read.
+func (s *Store) Service(subs ops.Submissions, staging string, log *slog.Logger) *Service {
+	return &Service{store: s, subs: subs, staging: staging, log: log, wait: decodeWait,
+		searches: make(chan struct{}, maxSearches)}
 }
 
 // A pictureRow is a cover or artist photo row with its picture's hash,
@@ -231,19 +238,27 @@ func (v *Service) carrierCover(ctx context.Context, carrier id.ID) ([]byte, erro
 	return row.hash, nil
 }
 
-// A changeTarget is the row an upload changes: a cover's, or else an
-// artist photo's.
+// A changeTarget is the row an operation changes: a cover's, with the
+// album it belongs to, or else an artist photo's, with the artist's
+// name, its stored links, and the submission that first carried it.
 type changeTarget struct {
-	cover bool
-	row   pictureRow
+	cover   bool
+	row     pictureRow
+	sub     subject
+	name    string
+	links   sql.NullString
+	carrier id.ID
 }
 
-// target resolves the row req names for actor: a cover by its album's
-// submission, or a photo by its artist.
-func (v *Service) target(ctx context.Context, actor identity.Actor, admin bool, req ops.UploadPictureRequest) (changeTarget, error) {
+// key is the row t changes, as a candidate names it.
+func (t changeTarget) key() rowKey { return rowKey{cover: t.cover, row: t.row.id} }
+
+// target resolves the row a request names for actor: a cover by its
+// album's submission, or a photo by its artist.
+func (v *Service) target(ctx context.Context, actor identity.Actor, admin bool, kind string, subID, artistID *id.ID) (changeTarget, error) {
 	switch {
-	case req.Kind == "cover" && req.SubmissionID != nil && req.ArtistID == nil:
-		sub, err := v.subject(ctx, actor, admin, *req.SubmissionID)
+	case kind == "cover" && subID != nil && artistID == nil:
+		sub, err := v.subject(ctx, actor, admin, *subID)
 		if err != nil {
 			return changeTarget{}, err
 		}
@@ -257,37 +272,35 @@ func (v *Service) target(ctx context.Context, actor identity.Actor, admin bool, 
 		if row == nil {
 			return changeTarget{}, ops.NewError(ops.CodeConflict, "the library has not looked for this album's cover yet")
 		}
-		return changeTarget{cover: true, row: *row}, nil
-	case req.Kind == "photo" && req.ArtistID != nil && req.SubmissionID == nil:
-		var r pictureRow
-		err := scanPicture(v.store.h.QueryRow(ctx, pictureSelect+` FROM artist_photos r LEFT JOIN pictures p ON p.id = r.picture_id
-			WHERE r.id = ?`, *req.ArtistID), &r)
+		return changeTarget{cover: true, row: *row, sub: sub}, nil
+	case kind == "photo" && artistID != nil && subID == nil:
+		var t changeTarget
+		err := scanPicture(v.store.h.QueryRow(ctx, pictureSelect+`, r.name, r.links, r.submission_id
+			FROM artist_photos r LEFT JOIN pictures p ON p.id = r.picture_id WHERE r.id = ?`, *artistID),
+			&t.row, &t.name, &t.links, &t.carrier)
 		if errors.Is(err, sql.ErrNoRows) {
 			return changeTarget{}, ops.NewError(ops.CodeNotFound, "no such artist")
 		}
 		if err != nil {
-			return changeTarget{}, fmt.Errorf("read artist %s: %w", *req.ArtistID, err)
+			return changeTarget{}, fmt.Errorf("read artist %s: %w", *artistID, err)
 		}
-		return changeTarget{row: r}, nil
+		return t, nil
 	}
 	return changeTarget{}, ops.NewError(ops.CodeInvalidRequest, "a cover names its submission_id and a photo its artist_id")
 }
 
 // UploadPicture implements [ops.Pictures].
 func (v *Service) UploadPicture(ctx context.Context, actor identity.Actor, granted ops.Privilege, req ops.UploadPictureRequest) (ops.UploadPictureResponse, error) {
-	admin, caller := granted == ops.PrivilegeAdmin, actor.UserID()
-	t, err := v.target(ctx, actor, admin, req)
+	admin := granted == ops.PrivilegeAdmin
+	t, err := v.changeable(ctx, actor, admin, req.Kind, req.SubmissionID, req.ArtistID)
 	if err != nil {
 		return ops.UploadPictureResponse{}, err
-	}
-	if !canChange(admin, caller, t.row.owner) {
-		return ops.UploadPictureResponse{}, ops.NewError(ops.CodeForbidden, "only the member who brought it in, or an admin, may change this picture")
 	}
 	n, err := v.normalizeUpload(ctx, req.Image)
 	if err != nil {
 		return ops.UploadPictureResponse{}, err
 	}
-	if err := v.setPicture(ctx, t, n); err != nil {
+	if err := v.setPicture(ctx, t, n, sourceUpload, cleaned{}); err != nil {
 		return ops.UploadPictureResponse{}, err
 	}
 	return ops.UploadPictureResponse{Picture: ops.Picture{State: ops.PictureFound, Hash: new(hex.EncodeToString(n.hash[:])),
@@ -305,16 +318,12 @@ func (v *Service) normalizeUpload(ctx context.Context, data []byte) (normalized,
 			}
 		}
 	}
-	waitCtx, cancel := context.WithTimeout(ctx, v.wait)
-	defer cancel()
-	n, err := normalize(waitCtx, data)
+	n, err := v.normalize(ctx, data)
 	switch {
 	case err == nil:
 		return n, nil
-	case ctx.Err() != nil:
-		return normalized{}, ctx.Err()
-	case errors.Is(err, context.DeadlineExceeded):
-		return normalized{}, ops.NewError(ops.CodeUnavailable, "another picture is being processed; try again").WithDetail(ops.DetailBusy)
+	case errors.Is(err, ops.CodeUnavailable), ctx.Err() != nil:
+		return normalized{}, err
 	case errors.Is(err, errTooManyBytes):
 		return normalized{}, refusal(ops.DetailPictureTooLarge, errTooManyBytes.Error())
 	// A member reads the file's size in megabytes, so a picture of too
@@ -329,15 +338,52 @@ func (v *Service) normalizeUpload(ctx context.Context, data []byte) (normalized,
 	return normalized{}, err
 }
 
+// normalize re-encodes data, waiting at most v.wait for the decode slot,
+// past which it answers unavailable with detail busy. It returns ctx's
+// error when ctx ends, and normalize's refusal otherwise.
+func (v *Service) normalize(ctx context.Context, data []byte) (normalized, error) {
+	waitCtx, cancel := context.WithTimeout(ctx, v.wait)
+	defer cancel()
+	n, err := normalize(waitCtx, data)
+	switch {
+	case err == nil:
+		return n, nil
+	case ctx.Err() != nil:
+		return normalized{}, ctx.Err()
+	case errors.Is(err, context.DeadlineExceeded):
+		return normalized{}, ops.NewError(ops.CodeUnavailable, "another picture is being processed; try again").WithDetail(ops.DetailBusy)
+	}
+	return normalized{}, err
+}
+
+// changeable resolves the row a request names, as target does, and
+// refuses a caller who may not change its picture.
+func (v *Service) changeable(ctx context.Context, actor identity.Actor, admin bool, kind string, subID, artistID *id.ID) (changeTarget, error) {
+	t, err := v.target(ctx, actor, admin, kind, subID, artistID)
+	if err != nil {
+		return changeTarget{}, err
+	}
+	if !canChange(admin, actor.UserID(), t.row.owner) {
+		return changeTarget{}, ops.NewError(ops.CodeForbidden, "only the member who brought it in, or an admin, may change this picture")
+	}
+	return t, nil
+}
+
 // refusal is an image the server can't take.
 func refusal(detail ops.Detail, reason string) error {
 	return ops.NewError(ops.CodeInvalidRequest, reason).WithDetail(detail)
 }
 
-// setPicture stores n and makes it t's picture, with the uploader as
-// its source and no credit, in one write. The file is written first, so
-// no row names a missing one.
-func (v *Service) setPicture(ctx context.Context, t changeTarget, n normalized) error {
+// cleaned is a picture's credit, license, and page, each already passed
+// through cleanText or cleanURL, and each empty when unknown.
+type cleaned struct {
+	credit, license, page string
+}
+
+// setPicture stores n and makes it t's picture, with source and c as
+// its source, credit, license, and page, in one write. The file is
+// written first, so no row names a missing one.
+func (v *Service) setPicture(ctx context.Context, t changeTarget, n normalized, source string, c cleaned) error {
 	if err := v.store.writeFile(n); err != nil {
 		return err
 	}
@@ -348,14 +394,14 @@ func (v *Service) setPicture(ctx context.Context, t changeTarget, n normalized) 
 		if err != nil {
 			return err
 		}
-		args := []any{pid, stateFound, sourceUpload, v.store.now().UnixMicro(), t.row.id}
+		args := []any{pid, stateFound, source, nullIfEmpty(c.credit), nullIfEmpty(c.license), nullIfEmpty(c.page),
+			v.store.now().UnixMicro(), t.row.id}
+		table := "artist_photos"
 		if t.cover {
-			_, err = tx.Exec(ctx, `UPDATE covers SET picture_id = ?, state = ?, source = ?, credit = NULL, license = NULL,
-				source_url = NULL, updated_at = ? WHERE id = ?`, args...)
-			return err
+			table = "covers"
 		}
-		_, err = tx.Exec(ctx, `UPDATE artist_photos SET picture_id = ?, state = ?, source = ?, credit = NULL, license = NULL,
-			source_url = NULL, updated_at = ? WHERE id = ?`, args...)
+		_, err = tx.Exec(ctx, `UPDATE `+table+` SET picture_id = ?, state = ?, source = ?, credit = ?, license = ?,
+			source_url = ?, updated_at = ? WHERE id = ?`, args...)
 		return err
 	})
 	if errors.Is(err, store.ErrWriteBusy) || errors.Is(err, context.DeadlineExceeded) {

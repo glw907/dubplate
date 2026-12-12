@@ -86,13 +86,13 @@ func registerPictureRoutes(routes registrar, s *pictures.Store, prefix string, c
 	routes.Register(picturesRouteName, membersOnly(cfg, s.Handler(prefix)))
 }
 
-// membersOnly admits a request whose session verifies as any member. A
-// visitor with no valid session meets http.NotFound's plain text
-// whatever the method or path, as an unknown picture does; a server
-// failure answers 500.
+// membersOnly admits a request whose session verifies as any member,
+// and hands next the member as a [pictures.Viewer]. A visitor with no
+// valid session meets http.NotFound's plain text whatever the method or
+// path, as an unknown picture does; a server failure answers 500.
 func membersOnly(cfg auth.VerifyConfig, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, err := auth.VerifyRequest(cfg, w, r)
+		v, err := auth.VerifyRequest(cfg, w, r)
 		switch {
 		case errors.Is(err, ops.CodeUnauthenticated):
 			http.NotFound(w, r)
@@ -101,7 +101,7 @@ func membersOnly(cfg auth.VerifyConfig, next http.Handler) http.Handler {
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(pictures.WithViewer(r.Context(), pictures.Viewer{UserID: v.Identity.UserID, Admin: v.Admin})))
 	})
 }
 
