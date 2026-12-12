@@ -65,6 +65,13 @@ var migrationUndo = map[int][]string{
 		"ALTER TABLE submissions RENAME COLUMN user_id TO uploader",
 	},
 	6: {"DROP INDEX collections_intake_route", "ALTER TABLE collections DROP COLUMN intake_route"},
+	// next_try_at's CHECK names tries, so it goes first.
+	10: {
+		"ALTER TABLE covers DROP COLUMN walked_plan", "ALTER TABLE covers DROP COLUMN next_try_at",
+		"ALTER TABLE covers DROP COLUMN tries",
+		"ALTER TABLE artist_photos DROP COLUMN walked_plan", "ALTER TABLE artist_photos DROP COLUMN next_try_at",
+		"ALTER TABLE artist_photos DROP COLUMN tries",
+	},
 }
 
 // storeDBPath is the store database file under stateDir.
