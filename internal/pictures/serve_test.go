@@ -175,3 +175,71 @@ func TestCandidateRouteRechecksTheRight(t *testing.T) {
 		t.Errorf("a GET with no viewer = %d, want 404", code)
 	}
 }
+
+// TestCandidateRouteIsTheSearchersOwn proves the candidates route
+// answers a candidate to the member whose search found it, with no
+// caching and each header the wire names, and the one 404 to another
+// member, to an admin who did not search, to a request with no viewer,
+// and for an unknown id.
+// TestCandidateRouteIsTheSearchersOwn in the command proves the same
+// through a running server's sessions. Fixture: the ops fixture,
+// populated, and memberA's search of their own unlisted cover through a
+// fake files source.
+func TestCandidateRouteIsTheSearchersOwn(t *testing.T) {
+	f := newOpsFixture(t)
+	useFreshCandidates(t, f)
+	var calls []searchCall
+	useSearchSource(t, "files", searchSource{calls: &calls, cands: []candidate{{data: solid(t, 900, 900, yellow)}}})
+	got, err := f.v.SearchPictures(t.Context(), actor(t, memberA), ops.PrivilegeMember,
+		ops.SearchPicturesRequest{Kind: "cover", SubmissionID: coverOf(t, subUnlistA), Source: "files"})
+	if err != nil || len(got.Candidates) != 1 {
+		t.Fatalf("SearchPictures() = %+v, %v", got, err)
+	}
+	cid := got.Candidates[0].CandidateID
+	send := func(ctx context.Context, name string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		f.s.Handler("/dubplate").ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/dubplate/pictures/candidates/"+name, nil))
+		return rec
+	}
+	owner := WithViewer(t.Context(), Viewer{UserID: identity.UserID(mustID(t, memberA))})
+	rec := send(owner, cid+".jpg")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the searcher's GET = %d, want 200", rec.Code)
+	}
+	want, err := normalize(t.Context(), solid(t, 900, 900, yellow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(sha256Of(rec.Body.Bytes()), want.hash[:]) {
+		t.Errorf("body hashes to %x, want the re-encoded candidate %x", sha256Of(rec.Body.Bytes()), want.hash)
+	}
+	for k, v := range map[string]string{
+		"Content-Type": "image/jpeg", "Cache-Control": "no-store", "ETag": `"` + cid + `"`,
+		"Content-Security-Policy": "default-src 'none'; sandbox", "Cross-Origin-Resource-Policy": "same-origin",
+	} {
+		if got := rec.Header().Get(k); got != v {
+			t.Errorf("%s = %q, want %q", k, got, v)
+		}
+	}
+	other := WithViewer(t.Context(), Viewer{UserID: identity.UserID(mustID(t, memberB))})
+	for name, tt := range map[string]struct {
+		ctx  context.Context
+		name string
+	}{
+		"another member":              {other, cid + ".jpg"},
+		"an admin who did not search": {WithViewer(t.Context(), Viewer{UserID: identity.UserID(mustID(t, memberB)), Admin: true}), cid + ".jpg"},
+		"no viewer":                   {t.Context(), cid + ".jpg"},
+		"an unknown id":               {owner, strings.Repeat("A", 26) + ".jpg"},
+		"no .jpg on the id":           {owner, cid},
+	} {
+		if code := send(tt.ctx, tt.name).Code; code != http.StatusNotFound {
+			t.Errorf("%s: GET = %d, want 404", name, code)
+		}
+	}
+}
+
+// sha256Of is data's SHA-256.
+func sha256Of(data []byte) []byte {
+	sum := sha256.Sum256(data)
+	return sum[:]
+}

@@ -36,19 +36,19 @@ func (v *Service) SearchPictures(ctx context.Context, actor identity.Actor, gran
 	if err != nil {
 		return ops.SearchPicturesResponse{}, err
 	}
-	// The fallback asks neither the source nor the decode slot, so it is
-	// read before the search takes a place.
+	release, err := v.acquireSearch(ctx)
+	if err != nil {
+		return ops.SearchPicturesResponse{}, err
+	}
+	defer release()
+	// The fallback's bytes are read under the search's place, so a member
+	// who posts many searches at once holds no more than the places allow.
 	var fb *cached
 	if t.kind() == kindPhoto {
 		if fb, err = v.fallback(ctx, t); err != nil {
 			return ops.SearchPicturesResponse{}, err
 		}
 	}
-	release, err := v.acquireSearch(ctx)
-	if err != nil {
-		return ops.SearchPicturesResponse{}, err
-	}
-	defer release()
 	st, err := v.sourceTarget(ctx, t)
 	if err != nil {
 		return ops.SearchPicturesResponse{}, err
@@ -74,7 +74,10 @@ func (v *Service) SearchPictures(ctx context.Context, actor identity.Actor, gran
 			continue
 		}
 		n, err := v.normalize(ctx, c.data)
-		if errors.Is(err, ops.CodeUnavailable) || ctx.Err() != nil {
+		if ctx.Err() != nil {
+			return ops.SearchPicturesResponse{}, ctx.Err()
+		}
+		if errors.Is(err, ops.CodeUnavailable) {
 			return ops.SearchPicturesResponse{}, err
 		}
 		if err != nil {
@@ -82,7 +85,7 @@ func (v *Service) SearchPictures(ctx context.Context, actor identity.Actor, gran
 			continue
 		}
 		resp.Candidates = append(resp.Candidates, hold(cache, actor.UserID(), t, cached{pic: n, source: req.Source,
-			cleaned: cleaned{credit: cleanText(c.credit), license: cleanText(c.license), page: cleanURL(c.sourceURL)}}))
+			credit: cleanText(c.credit), license: cleanText(c.license), page: cleanURL(c.sourceURL)}))
 	}
 	if fb != nil {
 		resp.Candidates = append(resp.Candidates, hold(cache, actor.UserID(), t, *fb))
@@ -194,11 +197,14 @@ func (v *Service) fallback(ctx context.Context, t changeTarget) (*cached, error)
 	if err := v.store.h.QueryRow(ctx, `SELECT width, height FROM pictures WHERE hash = ?`, row.hash).Scan(&n.width, &n.height); err != nil {
 		return nil, fmt.Errorf("read the fallback picture's size: %w", err)
 	}
+	// A stored file that is gone leaves the search without its fallback,
+	// as the picture route answers such a file as absent.
 	if n.jpeg, err = os.ReadFile(v.store.path(hex.EncodeToString(row.hash))); err != nil {
-		return nil, fmt.Errorf("read the fallback picture: %w", err)
+		v.log.Warn("picture search found no file for the fallback cover", "error", err)
+		return nil, nil
 	}
 	return &cached{pic: n, source: strOr(row.source), fallback: true,
-		cleaned: cleaned{credit: strOr(row.credit), license: strOr(row.license), page: strOr(row.sourceAt)}}, nil
+		credit: strOr(row.credit), license: strOr(row.license), page: strOr(row.sourceAt)}, nil
 }
 
 // SetPicture implements [ops.Pictures]. The caller's right is checked

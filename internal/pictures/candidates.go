@@ -74,17 +74,20 @@ var candidatesOf = func(s *Store) *candidateCache {
 	return processCandidates
 }
 
-// put holds c and returns its id. A picture already held for c's owner
-// and row answers the id it has, so a candidate offered again, as the
+// put holds c and returns its id. The same candidate held already, the
+// same picture from the same source with the same credit for c's owner
+// and row, answers the id it has, so a candidate offered again, as the
 // fallback is in every photo search, keeps one id; it starts its life
-// again either way.
+// again either way. One picture from two sources is two candidates, so
+// each pick stores the credit its own source gave.
 func (cc *candidateCache) put(c cached) string {
 	cc.mu.Lock()
 	defer cc.mu.Unlock()
 	now := cc.now()
 	cc.expire(now)
 	if i := slices.IndexFunc(cc.held, func(h *cached) bool {
-		return h.owner == c.owner && h.target == c.target && h.pic.hash == c.pic.hash
+		return h.owner == c.owner && h.target == c.target && h.pic.hash == c.pic.hash &&
+			h.source == c.source && h.cleaned == c.cleaned && h.fallback == c.fallback
 	}); i >= 0 {
 		h := cc.held[i]
 		h.at = now

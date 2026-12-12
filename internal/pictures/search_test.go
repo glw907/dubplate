@@ -330,3 +330,45 @@ func TestSetPictureKeepsThePick(t *testing.T) {
 		t.Errorf("Portishead's photo = %s %v %x, want found from files with the red cover %s", state, source, hash, *red)
 	}
 }
+
+// TestSetPictureKeepsTheShownCredit proves one picture two sources
+// answered is two candidates, so a pick stores the credit shown with it,
+// never the other source's. Fixture: the ops fixture, populated, with
+// fake files and Cover Art Archive sources answering the same image
+// under different credits.
+func TestSetPictureKeepsTheShownCredit(t *testing.T) {
+	f := newOpsFixture(t)
+	useFreshCandidates(t, f)
+	var calls []searchCall
+	same := solid(t, 900, 900, yellow)
+	useSearchSource(t, "files", searchSource{calls: &calls, cands: []candidate{{data: same}}})
+	useSearchSource(t, "cover_art_archive", searchSource{calls: &calls, cands: []candidate{
+		{data: same, credit: "Front, Cover Art Archive", sourceURL: "https://example.org/caa"},
+	}})
+	a := actor(t, memberA)
+	search := func(source string) ops.Candidate {
+		t.Helper()
+		got, err := f.v.SearchPictures(t.Context(), a, ops.PrivilegeMember,
+			ops.SearchPicturesRequest{Kind: "cover", SubmissionID: coverOf(t, subUnlistA), Source: source})
+		if err != nil || len(got.Candidates) != 1 {
+			t.Fatalf("SearchPictures(%s) = %+v, %v", source, got, err)
+		}
+		return got.Candidates[0]
+	}
+	files, caa := search("files"), search("cover_art_archive")
+	if files.CandidateID == caa.CandidateID {
+		t.Fatalf("both sources answered candidate %s, want one each", files.CandidateID)
+	}
+	if caa.Credit == nil || *caa.Credit != "Front, Cover Art Archive" {
+		t.Fatalf("the archive's candidate = %+v, want its credit shown", caa)
+	}
+	got, err := f.v.SetPicture(t.Context(), a, ops.PrivilegeMember,
+		ops.SetPictureRequest{Kind: "cover", SubmissionID: coverOf(t, subUnlistA), CandidateID: caa.CandidateID})
+	if err != nil {
+		t.Fatalf("SetPicture() error = %v", err)
+	}
+	if got.Picture.Source == nil || *got.Picture.Source != "cover_art_archive" || got.Picture.Credit == nil ||
+		*got.Picture.Credit != "Front, Cover Art Archive" {
+		t.Errorf("SetPicture() = %+v, want the archive's source and credit, as shown", got.Picture)
+	}
+}
