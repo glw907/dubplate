@@ -4,13 +4,13 @@ beets==2.14.1
     # via -r tools/venv/requirements.in
 certifi==2026.11.20
     # via requests
-charset-normalizer==3.5.2
+charset-normalizer==3.5.3
     # via requests
-confuse==2.3.0
+confuse==2.3.1
     # via beets
 filetype==1.2.0
     # via mediafile
-idna==3.20
+idna==3.22
     # via requests
 jellyfish==1.2.1
     # via beets
@@ -24,13 +24,13 @@ numpy==2.5.4
     # via
     #   beets
     #   lap
-packaging==26.3
+packaging==26.4
     # via beets
-platformdirs==4.13.0
+platformdirs==4.14.10
     # via beets
-pyrate-limiter==4.5.0
+pyrate-limiter==4.6.0
     # via requests-ratelimiter
-pyyaml==6.0.3
+pyyaml==6.0.4
     # via
     #   beets
     #   confuse
