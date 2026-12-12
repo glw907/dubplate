@@ -104,21 +104,13 @@ func (s *Store) fillCovers(ctx context.Context, staging string, w walker) error 
 	if err != nil {
 		return err
 	}
-	releases, unlisted, err := s.coverKeys(ctx)
-	if err != nil {
-		return err
-	}
-	againRelease, againUnlisted, err := s.coversToWalkAgain(ctx, plan)
+	rows, err := s.coverRows(ctx, plan)
 	if err != nil {
 		return err
 	}
 	albums, err := intake.AcceptedAlbums(ctx, s.h, staging, func(sub id.ID, release string) bool {
-		if release != "" {
-			_, again := againRelease[release]
-			return !releases[release] || again
-		}
-		_, again := againUnlisted[sub]
-		return !unlisted[sub] || again
+		r, ok := rows.of(release, sub)
+		return !ok || r.again
 	})
 	if err != nil {
 		return err
@@ -128,10 +120,7 @@ func (s *Store) fillCovers(ctx context.Context, staging string, w walker) error 
 		if a.ReleaseID != "" && walked[a.ReleaseID] {
 			continue
 		}
-		prior, again := againUnlisted[a.Submission]
-		if a.ReleaseID != "" {
-			prior, again = againRelease[a.ReleaseID]
-		}
+		row, _ := rows.of(a.ReleaseID, a.Submission)
 		steps, err := w.steps(ctx, kindCover)
 		if err != nil {
 			return err
@@ -140,9 +129,10 @@ func (s *Store) fillCovers(ctx context.Context, staging string, w walker) error 
 			extras: a.Extras, audio: a.Audio}
 		res, err := walk(ctx, t, steps, w.log.With("submission", a.Submission.String()))
 		if err == nil {
-			rec := s.record(res, prior, plan)
-			if again {
-				err = s.rewriteCover(ctx, a, res.kept, rec)
+			rec := s.record(res, row.prior, plan)
+			if row.again {
+				key, v := coverKey(a)
+				err = s.updatePicture(ctx, "covers", key, v, stateNone, res.kept, rec)
 			} else if err = s.writeCover(ctx, a, res.kept); err == nil {
 				err = s.recordCover(ctx, a, res.kept, rec)
 			}
@@ -163,62 +153,65 @@ func (s *Store) fillCovers(ctx context.Context, staging string, w walker) error 
 	return nil
 }
 
-// coversToWalkAgain reads the key of each none cover row whose try has
-// come due or whose last walk ran under a plan other than plan, each
-// with the failed walks it carries into its next walk: by release id,
-// and by the submission of an unlisted album.
-func (s *Store) coversToWalkAgain(ctx context.Context, plan string) (map[string]int, map[id.ID]int, error) {
+// A coverWalk is what the fill needs of a cover row: whether to walk it
+// again, as a none row whose try has come due or whose last walk ran
+// under another plan, and the failed walks it carries into that walk.
+type coverWalk struct {
+	again bool
+	prior int
+}
+
+// coverRows holds the cover rows by key: by release id, and by the
+// submission of an unlisted album.
+type coverRows struct {
+	releases map[string]coverWalk
+	unlisted map[id.ID]coverWalk
+}
+
+// of returns the row of an album's key, its release id or, when that is
+// empty, its submission, and reports whether the row exists.
+func (c coverRows) of(release string, sub id.ID) (coverWalk, bool) {
+	if release != "" {
+		r, ok := c.releases[release]
+		return r, ok
+	}
+	r, ok := c.unlisted[sub]
+	return r, ok
+}
+
+// coverRows reads every cover row's key and whether a walk under plan
+// takes it again.
+func (s *Store) coverRows(ctx context.Context, plan string) (coverRows, error) {
 	type row struct {
 		release  sql.NullString
 		unlisted *id.ID
+		state    string
 		tries    int
+		next     sql.NullInt64
 		walked   *string
 	}
 	rows, err := store.QueryAll(ctx, s.h, func(rows *sql.Rows) (row, error) {
 		var r row
-		return r, rows.Scan(&r.release, &r.unlisted, &r.tries, &r.walked)
-	}, `SELECT mb_release_id, unlisted_submission_id, tries, walked_plan FROM covers
-		WHERE state = ? AND (next_try_at <= ? OR walked_plan IS NOT ?)`, stateNone, s.now().UnixMicro(), plan)
+		return r, rows.Scan(&r.release, &r.unlisted, &r.state, &r.tries, &r.next, &r.walked)
+	}, `SELECT mb_release_id, unlisted_submission_id, state, tries, next_try_at, walked_plan FROM covers`)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read the covers to walk again: %w", err)
+		return coverRows{}, fmt.Errorf("read the cover rows: %w", err)
 	}
-	releases, unlisted := map[string]int{}, map[id.ID]int{}
+	now := s.now().UnixMicro()
+	c := coverRows{releases: map[string]coverWalk{}, unlisted: map[id.ID]coverWalk{}}
 	for _, r := range rows {
-		prior := priorTries(r.tries, r.walked, plan)
+		cr := coverWalk{
+			again: r.state == stateNone && ((r.next.Valid && r.next.Int64 <= now) || r.walked == nil || *r.walked != plan),
+			prior: priorTries(r.tries, r.walked, plan),
+		}
 		if r.release.Valid {
-			releases[r.release.String] = prior
+			c.releases[r.release.String] = cr
 		}
 		if r.unlisted != nil {
-			unlisted[*r.unlisted] = prior
+			c.unlisted[*r.unlisted] = cr
 		}
 	}
-	return releases, unlisted, nil
-}
-
-// coverKeys reads the key of every cover row: the release ids, and the
-// submissions of unlisted albums.
-func (s *Store) coverKeys(ctx context.Context) (map[string]bool, map[id.ID]bool, error) {
-	type key struct {
-		release  sql.NullString
-		unlisted *id.ID
-	}
-	keys, err := store.QueryAll(ctx, s.h, func(rows *sql.Rows) (key, error) {
-		var k key
-		return k, rows.Scan(&k.release, &k.unlisted)
-	}, `SELECT mb_release_id, unlisted_submission_id FROM covers`)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read cover keys: %w", err)
-	}
-	releases, unlisted := map[string]bool{}, map[id.ID]bool{}
-	for _, k := range keys {
-		if k.release.Valid {
-			releases[k.release.String] = true
-		}
-		if k.unlisted != nil {
-			unlisted[*k.unlisted] = true
-		}
-	}
-	return releases, unlisted, nil
+	return c, nil
 }
 
 // writeCover writes a's cover row: found with k's picture and its
@@ -273,18 +266,18 @@ func coverKey(a intake.AcceptedAlbum) (string, any) {
 	return "unlisted_submission_id", a.Submission
 }
 
-// rewriteCover sets the none cover row of a's key from a walk again: to
-// k's picture, or to none when k is nil, with rec's retry columns. A row
-// another writer set in the meantime, as a member's upload does, is left
-// alone.
-func (s *Store) rewriteCover(ctx context.Context, a intake.AcceptedAlbum, k *kept, rec walkRecord) error {
-	key, v := coverKey(a)
+// updatePicture sets the picture of the row of table whose column key
+// is v to k's, or to none when k is nil, with rec's retry columns, while
+// the row still holds was, the state the walk read. A row another writer
+// set in the meantime, as a member's upload does, is left alone. table
+// and key are the code's own names, never input.
+func (s *Store) updatePicture(ctx context.Context, table, key string, v any, was string, k *kept, rec walkRecord) error {
 	return s.writePicture(ctx, k, func(ctx context.Context, tx *store.Tx, p pictureColumns) error {
-		if _, err := tx.Exec(ctx, `UPDATE covers SET picture_id = ?, state = ?, source = ?, credit = ?, license = ?,
+		if _, err := tx.Exec(ctx, `UPDATE `+table+` SET picture_id = ?, state = ?, source = ?, credit = ?, license = ?,
 			source_url = ?, tries = ?, next_try_at = ?, walked_plan = ?, updated_at = ? WHERE `+key+` = ? AND state = ?`,
 			p.picture, p.state, p.source, p.credit, p.license, p.sourceURL, rec.tries, rec.next, rec.plan,
-			s.now().UnixMicro(), v, stateNone); err != nil {
-			return fmt.Errorf("set the cover of %s again: %w", a.Submission, err)
+			s.now().UnixMicro(), v, was); err != nil {
+			return fmt.Errorf("set the picture of a %s row: %w", table, err)
 		}
 		return nil
 	})
@@ -387,25 +380,10 @@ func (s *Store) fillPhotos(ctx context.Context, w walker) error {
 		if err != nil {
 			return err
 		}
-		if err := s.writePhoto(ctx, q.row, q.state, res.kept, s.record(res, priorTries(q.tries, q.walked, plan), plan)); err != nil {
+		rec := s.record(res, priorTries(q.tries, q.walked, plan), plan)
+		if err := s.updatePicture(ctx, "artist_photos", "id", q.row, q.state, res.kept, rec); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// writePhoto sets the artist row's picture to k's, or to none when k is
-// nil, with rec's retry columns, while the row still holds was, the
-// state the walk read. A row another writer set in the meantime, as a
-// member's upload does, is left alone.
-func (s *Store) writePhoto(ctx context.Context, row id.ID, was string, k *kept, rec walkRecord) error {
-	return s.writePicture(ctx, k, func(ctx context.Context, tx *store.Tx, p pictureColumns) error {
-		if _, err := tx.Exec(ctx, `UPDATE artist_photos SET picture_id = ?, state = ?, source = ?, credit = ?, license = ?,
-			source_url = ?, tries = ?, next_try_at = ?, walked_plan = ?, updated_at = ? WHERE id = ? AND state = ?`,
-			p.picture, p.state, p.source, p.credit, p.license, p.sourceURL, rec.tries, rec.next, rec.plan,
-			s.now().UnixMicro(), row, was); err != nil {
-			return fmt.Errorf("set the photo of artist row %s: %w", row, err)
-		}
-		return nil
-	})
 }
