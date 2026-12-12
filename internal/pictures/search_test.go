@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"maps"
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -370,5 +371,33 @@ func TestSetPictureKeepsTheShownCredit(t *testing.T) {
 	if got.Picture.Source == nil || *got.Picture.Source != "cover_art_archive" || got.Picture.Credit == nil ||
 		*got.Picture.Credit != "Front, Cover Art Archive" {
 		t.Errorf("SetPicture() = %+v, want the archive's source and credit, as shown", got.Picture)
+	}
+}
+
+// TestSearchPicturesGoesOnWithoutAMissingFallback proves a fallback
+// cover whose stored file is gone leaves the photo search without it,
+// as the picture route answers such a file as absent. Fixture: the ops
+// fixture, populated, with subA's red cover file removed from disk.
+func TestSearchPicturesGoesOnWithoutAMissingFallback(t *testing.T) {
+	f := newOpsFixture(t)
+	useFreshCandidates(t, f)
+	var calls []searchCall
+	useSearchSource(t, "wikimedia_commons", searchSource{calls: &calls, cands: []candidate{{data: solid(t, 600, 600, yellow)}}})
+	redHash := *f.hashOf(t, solid(t, 800, 800, red))
+	n, err := normalize(t.Context(), solid(t, 800, 800, red))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(f.s.path(hex.EncodeToString(n.hash[:]))); err != nil {
+		t.Fatalf("remove the red cover %s: %v", redHash, err)
+	}
+	row := f.artistID(t, portishead, "")
+	got, err := f.v.SearchPictures(t.Context(), actor(t, memberA), ops.PrivilegeMember,
+		ops.SearchPicturesRequest{Kind: "photo", ArtistID: &row, Source: "wikimedia_commons"})
+	if err != nil {
+		t.Fatalf("SearchPictures() error = %v, want the search to go on", err)
+	}
+	if len(got.Candidates) != 1 || got.Candidates[0].Fallback {
+		t.Errorf("candidates = %+v, want the source's one and no fallback", got.Candidates)
 	}
 }

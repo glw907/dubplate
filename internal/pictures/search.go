@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"slices"
 
@@ -199,9 +200,13 @@ func (v *Service) fallback(ctx context.Context, t changeTarget) (*cached, error)
 	}
 	// A stored file that is gone leaves the search without its fallback,
 	// as the picture route answers such a file as absent.
-	if n.jpeg, err = os.ReadFile(v.store.path(hex.EncodeToString(row.hash))); err != nil {
-		v.log.Warn("picture search found no file for the fallback cover", "error", err)
+	n.jpeg, err = os.ReadFile(v.store.path(hex.EncodeToString(row.hash)))
+	if errors.Is(err, fs.ErrNotExist) {
+		v.log.Warn("picture search found no file for the fallback cover", "picture", hex.EncodeToString(row.hash))
 		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the fallback picture: %w", err)
 	}
 	return &cached{pic: n, source: strOr(row.source), fallback: true,
 		credit: strOr(row.credit), license: strOr(row.license), page: strOr(row.sourceAt)}, nil
