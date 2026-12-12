@@ -1,0 +1,39 @@
+{
+  "submission_id": "5d0c0000000000000000000000000010",
+  "state": "uploading",
+  "verdict_unit": "album",
+  "artist": "Prince Far I",
+  "album": "Under Heavy Manners",
+  "route": "unlisted",
+  "created_at": "2026-12-11T20:14:03Z",
+  "updated_at": "2026-12-11T20:31:47Z",
+  "container": "files",
+  "source": "cd",
+  "events": [
+    {
+      "at": "2026-12-11T20:14:03Z",
+      "kind": "uploading"
+    }
+  ],
+  "files": [
+    {
+      "file_id": "5d0c0010000000000000000000000000",
+      "path": "01 Heavy Manners.flac",
+      "size": 40000000,
+      "received": false,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c0010000000000000000000000001",
+      "path": "02 Crime Don’t Pay.flac",
+      "size": 40000000,
+      "received": false,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    }
+  ],
+  "warnings": []
+}
