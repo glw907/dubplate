@@ -393,6 +393,65 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "500": { $ref: "#/components/responses/Internal" }
         "503": { $ref: "#/components/responses/Unavailable" }
+  /get_submission_pictures:
+    post:
+      operationId: get_submission_pictures
+      summary: Read an accepted submission's cover and the photo of each artist it carries.
+      description: >-
+        Another member's submission answers not_found, as an unknown id
+        does, and one not yet accepted answers conflict. An admin reads any
+        accepted submission. can_change says whether the caller may change
+        each picture: an admin may change any, and a member the cover or
+        photo of an album or artist their upload first brought in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SubmissionPicturesRequest" }
+      responses:
+        "200":
+          description: The submission's pictures.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SubmissionPictures" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /upload_picture:
+    post:
+      operationId: upload_picture
+      summary: Set an album's cover or an artist's photo from an image the caller sends.
+      description: >-
+        A cover names its album's submission_id, and a photo its artist_id
+        from get_submission_pictures. image is a JPEG, PNG, or WebP of at
+        most 10 MB, base64, at least 500 x 500 px; the server stores it
+        re-encoded. A picture the caller may not change answers forbidden,
+        and a submission of another member not_found. A refused image
+        answers invalid_request with detail picture_format,
+        picture_too_large, picture_too_complex, or picture_too_small. A
+        decode that can't start within 10 seconds answers unavailable with
+        detail busy.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UploadPictureRequest" }
+      responses:
+        "200":
+          description: The picture as it now stands.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadPictureResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 components:
   requestBodies:
     Empty:
@@ -489,6 +548,10 @@ components:
                 - long_entered_title
                 - invalid_entered_title
                 - entered_year
+                - picture_format
+                - picture_too_large
+                - picture_too_complex
+                - picture_too_small
             rejects: { $ref: "#/components/schemas/Rejects" }
     UserID:
       type: string
@@ -776,3 +839,70 @@ components:
         warnings:
           type: array
           items: { $ref: "#/components/schemas/SubmissionWarning" }
+    SubmissionPicturesRequest:
+      type: object
+      required: [submission_id]
+      properties:
+        submission_id: { $ref: "#/components/schemas/SubmissionID" }
+    PictureHash:
+      description: A stored picture's SHA-256 in lowercase hex, served at <prefix>/pictures/<hash>.jpg; null while there is none.
+      oneOf:
+        - { type: string, pattern: "^[0-9a-f]{64}$" }
+        - { type: "null" }
+    NullableString:
+      oneOf:
+        - { type: string }
+        - { type: "null" }
+    Picture:
+      type: object
+      required: [state, hash, source, credit, license, source_url, can_change]
+      properties:
+        state:
+          type: string
+          enum: [looking, found, none]
+        hash: { $ref: "#/components/schemas/PictureHash" }
+        source: { $ref: "#/components/schemas/NullableString" }
+        credit: { $ref: "#/components/schemas/NullableString" }
+        license: { $ref: "#/components/schemas/NullableString" }
+        source_url: { $ref: "#/components/schemas/NullableString" }
+        can_change: { type: boolean }
+    ArtistPicture:
+      type: object
+      required: [artist_id, name, new, state, hash, source, credit, license, source_url, can_change]
+      properties:
+        artist_id: { type: string, pattern: "^[0-9a-f]{32}$" }
+        name: { type: string }
+        new: { type: boolean, description: "This submission was the first accepted upload to carry the artist." }
+        state:
+          type: string
+          enum: [looking, found, fallback, none]
+          description: "fallback is an artist with no photo, shown with the cover of the album that first carried it, whose hash this is."
+        hash: { $ref: "#/components/schemas/PictureHash" }
+        source: { $ref: "#/components/schemas/NullableString" }
+        credit: { $ref: "#/components/schemas/NullableString" }
+        license: { $ref: "#/components/schemas/NullableString" }
+        source_url: { $ref: "#/components/schemas/NullableString" }
+        can_change: { type: boolean }
+    SubmissionPictures:
+      type: object
+      required: [cover, artists]
+      properties:
+        cover: { $ref: "#/components/schemas/Picture" }
+        artists:
+          type: array
+          items: { $ref: "#/components/schemas/ArtistPicture" }
+    UploadPictureRequest:
+      type: object
+      required: [kind, image]
+      properties:
+        kind:
+          type: string
+          enum: [cover, photo]
+        submission_id: { $ref: "#/components/schemas/SubmissionID" }
+        artist_id: { type: string, pattern: "^[0-9a-f]{32}$" }
+        image: { type: string, format: byte }
+    UploadPictureResponse:
+      type: object
+      required: [picture]
+      properties:
+        picture: { $ref: "#/components/schemas/Picture" }

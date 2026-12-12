@@ -958,6 +958,43 @@ Swept first. Each sweep places these items or drops them.
   Placement: unplaced.
 
 
+- [ ] **#238** Replaced pictures are never removed, so a member can fill the disk and the backup. `#bug` `#pictures` *(2026-12-11)*
+  `picture-ops` (PR #67) stores each uploaded picture and nothing deletes one a later upload replaces. A member can
+  fill orpheus's disk and the pictures backup. Add a cleanup of replaced pictures or a per-member quota; the spec names
+  neither. Found by `picture-ops` (security review, M2).
+  Placement: unplaced.
+
+- [ ] **#239** An admin changes any picture without a fresh sign-in. `#improvement` `#pictures` *(2026-12-11)*
+  `picture-ops` (PR #67) lets an admin change any picture with no fresh sign-in. Decide whether that change needs a
+  sign-in inside the reauth window. Found by `picture-ops` (security review, L3).
+  Placement: unplaced.
+
+- [ ] **#240** A store link given once for the whole batch is refused once per album, with no field marked. `#bug` `#upload` *(2026-12-11)*
+  The page should check the link and the note before sending and map `store_url` to its field. Found by
+  `uploader-ready` (PR #62; svelte warning, security low).
+  Placement: unplaced.
+
+- [ ] **#241** A folder walk that ends after a run has finished clears that run's alerts. `#bug` `#upload` *(2026-12-11)*
+  A refused album can vanish without a trace. Whether a pick clears alerts should follow when the pick began. Found by
+  `uploader-ready` (PR #62; security medium).
+  Placement: unplaced.
+
+- [ ] **#242** Albums held during a run rejoin the list with no announcement. `#bug` `#upload` `#a11y` *(2026-12-11)*
+  Announce the rejoin in the upload page's live region. Found by `uploader-ready` (PR #62; a11y warning).
+  Placement: unplaced.
+
+- [ ] **#243** The prefill's 512-byte check measures after control characters are stripped, the server's tag reading before. `#bug` `#upload` *(2026-12-11)*
+  The comment in the prefill claims parity. Measure before stripping, as the tag reading does. Found by
+  `uploader-ready` (PR #62; security low).
+  Placement: unplaced.
+
+- [ ] **#244** The Library-twin refusal has no rendered row. `#improvement` `#upload` *(2026-12-11)*
+  `uploader-ready` (PR #62) proves the #228 clause in `accept` with three Go tests. A rendered row needs a tus upload
+  of a FLAC that passes the gate and a Library twin that no test may fetch from MusicBrainz, so `uploader-sending` or
+  `uploader-verdicts` should seed a twin and add the row.
+  Placement: unplaced.
+
+
 
 ## Won't do
 

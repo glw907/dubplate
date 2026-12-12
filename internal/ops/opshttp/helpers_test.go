@@ -67,6 +67,14 @@ type fakeSubmissions struct {
 	calls   []fakeCall
 }
 
+// A fakePictures is the picture seam's counterpart to fakeAdmin. It
+// also records the privilege each call was granted.
+type fakePictures struct {
+	answers map[ops.Op]fakeAnswer
+	calls   []fakeCall
+	granted []ops.Privilege
+}
+
 func answer[T any](answers map[ops.Op]fakeAnswer, calls *[]fakeCall, op ops.Op, actor identity.Actor, req any) (T, error) {
 	*calls = append(*calls, fakeCall{op: op, actor: actor, req: req})
 	var zero T
@@ -146,6 +154,37 @@ func (f *fakeSubmissions) RouteUnlisted(_ context.Context, actor identity.Actor,
 
 func (f *fakeSubmissions) CancelSubmission(_ context.Context, actor identity.Actor, req ops.CancelSubmissionRequest) (ops.CancelSubmissionResponse, error) {
 	return answer[ops.CancelSubmissionResponse](f.answers, &f.calls, ops.OpCancelSubmission, actor, req)
+}
+
+func (f *fakePictures) GetSubmissionPictures(_ context.Context, actor identity.Actor, granted ops.Privilege, req ops.GetSubmissionPicturesRequest) (ops.GetSubmissionPicturesResponse, error) {
+	f.granted = append(f.granted, granted)
+	return answer[ops.GetSubmissionPicturesResponse](f.answers, &f.calls, ops.OpGetSubmissionPictures, actor, req)
+}
+
+func (f *fakePictures) UploadPicture(_ context.Context, actor identity.Actor, granted ops.Privilege, req ops.UploadPictureRequest) (ops.UploadPictureResponse, error) {
+	f.granted = append(f.granted, granted)
+	return answer[ops.UploadPictureResponse](f.answers, &f.calls, ops.OpUploadPicture, actor, req)
+}
+
+// testHash is a stored picture's name: a SHA-256 in lowercase hex.
+const testHash = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+
+// pictureSuccesses configures every picture operation to succeed, with
+// one of each picture state.
+func pictureSuccesses() map[ops.Op]fakeAnswer {
+	found := ops.Picture{State: ops.PictureFound, Hash: new(testHash), Source: new("upload"), CanChange: true}
+	return map[ops.Op]fakeAnswer{
+		ops.OpGetSubmissionPictures: {resp: ops.GetSubmissionPicturesResponse{
+			Cover: found,
+			Artists: []ops.ArtistPicture{
+				{ArtistID: testID, Name: "Millie Small", New: true, State: ops.PictureFallback, Hash: new(testHash), CanChange: true},
+				{ArtistID: testID, Name: "Joe Higgs", State: ops.PictureFound, Hash: new(testHash), Source: new("wikimedia_commons"),
+					Credit: new("A. Photographer"), License: new("CC BY-SA 4.0"), SourceURL: new("https://commons.wikimedia.org/wiki/File:J.jpg")},
+				{ArtistID: testID, Name: "Prince Far I", State: ops.PictureLooking},
+			},
+		}},
+		ops.OpUploadPicture: {resp: ops.UploadPictureResponse{Picture: found}},
+	}
 }
 
 // testSubmission is a submission status every fixture's get, retry, and
@@ -235,6 +274,7 @@ type fixture struct {
 	m        *mount
 	admin    *fakeAdmin
 	subs     *fakeSubmissions
+	pics     *fakePictures
 	verified int
 	log      *bytes.Buffer
 }
@@ -245,13 +285,14 @@ func newFixture(t *testing.T, decide Verifier) *fixture {
 	f := &fixture{
 		admin: &fakeAdmin{answers: adminSuccesses()},
 		subs:  &fakeSubmissions{answers: submissionSuccesses()},
+		pics:  &fakePictures{answers: pictureSuccesses()},
 		log:   &bytes.Buffer{},
 	}
 	verify := func(w http.ResponseWriter, r *http.Request) (identity.Actor, ops.Privilege, error) {
 		f.verified++
 		return decide(w, r)
 	}
-	h, err := NewMount(f.admin, f.subs, testPrefix(t), verify, slog.New(slog.NewTextHandler(f.log, nil)))
+	h, err := NewMount(f.admin, f.subs, f.pics, testPrefix(t), verify, slog.New(slog.NewTextHandler(f.log, nil)))
 	if err != nil {
 		t.Fatalf("NewMount: %v", err)
 	}
@@ -263,10 +304,10 @@ func newFixture(t *testing.T, decide Verifier) *fixture {
 	return f
 }
 
-// operationCalls is the number of calls both seams under f have
+// operationCalls is the number of calls the seams under f have
 // received.
 func operationCalls(f *fixture) int {
-	return len(f.admin.calls) + len(f.subs.calls)
+	return len(f.admin.calls) + len(f.subs.calls) + len(f.pics.calls)
 }
 
 // do sends one request to target, which follows the mount's v1 base
