@@ -132,7 +132,7 @@ func (s *Store) fillCovers(ctx context.Context, staging string, w walker) error 
 			rec := s.record(res, row.prior, plan)
 			if row.again {
 				key, v := coverKey(a)
-				err = s.updatePicture(ctx, "covers", key, v, stateNone, res.kept, rec)
+				err = s.updatePicture(ctx, `UPDATE covers`+pictureUpdate+key+` = ? AND state = ?`, v, stateNone, res.kept, rec)
 			} else if err = s.writeCover(ctx, a, res.kept); err == nil {
 				err = s.recordCover(ctx, a, res.kept, rec)
 			}
@@ -266,18 +266,20 @@ func coverKey(a intake.AcceptedAlbum) (string, any) {
 	return "unlisted_submission_id", a.Submission
 }
 
-// updatePicture sets the picture of the row of table whose column key
-// is v to k's, or to none when k is nil, with rec's retry columns, while
-// the row still holds was, the state the walk read. A row another writer
-// set in the meantime, as a member's upload does, is left alone. table
-// and key are the code's own names, never input.
-func (s *Store) updatePicture(ctx context.Context, table, key string, v any, was string, k *kept, rec walkRecord) error {
+// pictureUpdate is the body of the statement that sets a walked row's
+// picture and walk record, between its table and its key column.
+const pictureUpdate = ` SET picture_id = ?, state = ?, source = ?, credit = ?, license = ?, source_url = ?,
+	tries = ?, next_try_at = ?, walked_plan = ?, updated_at = ? WHERE `
+
+// updatePicture runs update, a pictureUpdate statement keyed by v and
+// guarded on was, the state the walk read, to set the row's picture to
+// k's, or to none when k is nil, with rec's walk record. A row another
+// writer set in the meantime, as a member's upload does, is left alone.
+func (s *Store) updatePicture(ctx context.Context, update string, v any, was string, k *kept, rec walkRecord) error {
 	return s.writePicture(ctx, k, func(ctx context.Context, tx *store.Tx, p pictureColumns) error {
-		if _, err := tx.Exec(ctx, `UPDATE `+table+` SET picture_id = ?, state = ?, source = ?, credit = ?, license = ?,
-			source_url = ?, tries = ?, next_try_at = ?, walked_plan = ?, updated_at = ? WHERE `+key+` = ? AND state = ?`,
-			p.picture, p.state, p.source, p.credit, p.license, p.sourceURL, rec.tries, rec.next, rec.plan,
-			s.now().UnixMicro(), v, was); err != nil {
-			return fmt.Errorf("set the picture of a %s row: %w", table, err)
+		if _, err := tx.Exec(ctx, update, p.picture, p.state, p.source, p.credit, p.license, p.sourceURL,
+			rec.tries, rec.next, rec.plan, s.now().UnixMicro(), v, was); err != nil {
+			return fmt.Errorf("set a walked picture: %w", err)
 		}
 		return nil
 	})
@@ -381,7 +383,7 @@ func (s *Store) fillPhotos(ctx context.Context, w walker) error {
 			return err
 		}
 		rec := s.record(res, priorTries(q.tries, q.walked, plan), plan)
-		if err := s.updatePicture(ctx, "artist_photos", "id", q.row, q.state, res.kept, rec); err != nil {
+		if err := s.updatePicture(ctx, `UPDATE artist_photos`+pictureUpdate+`id = ? AND state = ?`, q.row, q.state, res.kept, rec); err != nil {
 			return err
 		}
 	}
