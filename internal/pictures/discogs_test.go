@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -70,8 +71,14 @@ func (d *fakeDiscogs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"/releases/581216": "release.json",
 		"/database/search": "search.json",
 	}
-	if state == "noimages" {
-		fixture[r.URL.Path] = "noimages.json"
+	// These states answer one fixture for whatever entity is asked.
+	if name, ok := map[string]string{
+		"noimages":    "noimages.json",
+		"many":        "many.json",
+		"offhost":     "offhost.json",
+		"foreignpage": "foreignpage.json",
+	}[state]; ok {
+		fixture[r.URL.Path] = name
 		state = "found"
 	}
 	switch state {
@@ -101,6 +108,8 @@ func (d *fakeDiscogs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"id":2774,"images":[{"type":"primary"`))
 	case "offsite":
 		http.Redirect(w, r, "https://images.example/portishead.jpg", http.StatusFound)
+	case "toimagehost":
+		http.Redirect(w, r, "https://i.discogs.com/artist-2774-primary.jpg", http.StatusFound)
 	default:
 		http.Error(w, "unexpected", http.StatusTeapot)
 	}
@@ -120,6 +129,9 @@ func TestDiscogs(t *testing.T) {
 		"/search-2774.jpg":           solid(t, 400, 400, red),
 		"/search-46183.jpg":          solid(t, 300, 300, blue),
 	}}
+	for i := range 6 {
+		d.images["/many-"+strconv.Itoa(i)+".jpg"] = solid(t, 500+i, 500, green)
+	}
 	f, _ := fakeHosts(t, d)
 	src := newDiscogs(sourceDeps{fetch: f, values: map[string]string{"token": discogsTestToken}, log: slog.New(slog.DiscardHandler)})
 	const wantAuth = "Discogs token=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd"
@@ -289,6 +301,75 @@ func TestDiscogs(t *testing.T) {
 			_, err := src.find(t.Context(), portishead, modePicker)
 			if err == nil || strings.Contains(err.Error(), discogsTestToken) {
 				t.Errorf("%s: error %v; want one that does not quote the token", state, err)
+			}
+		}
+	})
+	t.Run("at most four images are fetched, the primary first", func(t *testing.T) {
+		d.set("many", "")
+		got, err := src.find(t.Context(), portishead, modeWalk)
+		if err != nil || len(got) != 4 {
+			t.Fatalf("find = %d candidates, %v; want four", len(got), err)
+		}
+		want := []discogsRequest{
+			{hostPath: "api.discogs.com/artists/2774", auth: wantAuth},
+			{hostPath: "i.discogs.com/many-2.jpg"},
+			{hostPath: "i.discogs.com/many-0.jpg"},
+			{hostPath: "i.discogs.com/many-1.jpg"},
+			{hostPath: "i.discogs.com/many-3.jpg"},
+		}
+		if seen := d.requests(); !slices.Equal(seen, want) {
+			t.Errorf("requests = %+v, want %+v", seen, want)
+		}
+	})
+
+	t.Run("an image address off the image host is passed over", func(t *testing.T) {
+		d.set("offhost", "")
+		got, err := src.find(t.Context(), portishead, modeWalk)
+		if err != nil || len(got) != 1 || !bytes.Equal(got[0].data, d.images["/artist-2774-secondary.jpg"]) {
+			t.Fatalf("find = %d candidates, %v; want the one image on i.discogs.com", len(got), err)
+		}
+		want := []discogsRequest{
+			{hostPath: "api.discogs.com/artists/2774", auth: wantAuth},
+			{hostPath: "i.discogs.com/artist-2774-secondary.jpg"},
+		}
+		if seen := d.requests(); !slices.Equal(seen, want) {
+			t.Errorf("requests = %+v, want %+v", seen, want)
+		}
+	})
+
+	t.Run("a page off Discogs's site is dropped", func(t *testing.T) {
+		d.set("foreignpage", "")
+		got, err := src.find(t.Context(), portishead, modeWalk)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("find = %d candidates, %v; want one", len(got), err)
+		}
+		if got[0].sourceURL != "" || got[0].credit != "Data provided by Discogs" {
+			t.Errorf("candidate page %q, credit %q; want no page and Discogs's credit", got[0].sourceURL, got[0].credit)
+		}
+	})
+
+	t.Run("the API's redirect to the image host is refused", func(t *testing.T) {
+		d.set("toimagehost", "")
+		got, err := src.find(t.Context(), portishead, modeWalk)
+		if !errors.Is(err, errHostRefused) || got != nil {
+			t.Errorf("find = %d candidates, %v; want errHostRefused", len(got), err)
+		}
+		want := []discogsRequest{{hostPath: "api.discogs.com/artists/2774", auth: wantAuth}}
+		if seen := d.requests(); !slices.Equal(seen, want) {
+			t.Errorf("requests = %+v, want %+v", seen, want)
+		}
+	})
+
+	t.Run("a token of the wrong shape sends nothing", func(t *testing.T) {
+		for _, token := range []string{"", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abc", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789ab\r\n"} {
+			d.set("found", "")
+			bad := newDiscogs(sourceDeps{fetch: f, values: map[string]string{"token": token}, log: slog.New(slog.DiscardHandler)})
+			got, err := bad.find(t.Context(), portishead, modePicker)
+			if !errors.Is(err, errSourceFailed) || got != nil {
+				t.Errorf("token %q: find = %d candidates, %v; want errSourceFailed", token, len(got), err)
+			}
+			if seen := d.requests(); len(seen) != 0 {
+				t.Errorf("token %q: requests = %+v, want none", token, seen)
 			}
 		}
 	})

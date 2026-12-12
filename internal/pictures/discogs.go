@@ -13,8 +13,19 @@ import (
 	"strings"
 )
 
-// discogsHosts are Discogs's API and its image host.
-var discogsHosts = []string{"api.discogs.com", "i.discogs.com"}
+// discogsHosts are Discogs's API and its image host. Each request is
+// held to the one it needs, so a redirect never carries the token off
+// the API host and an image address never reaches the API.
+var (
+	discogsHosts     = []string{"api.discogs.com", "i.discogs.com"}
+	discogsAPIHost   = discogsHosts[:1]
+	discogsImageHost = discogsHosts[1:]
+)
+
+// discogsPageHost is where an entity's page lives. A page Discogs
+// answers on any other host is dropped rather than shown as the
+// picture's source.
+var discogsPageHost = []string{"www.discogs.com"}
 
 // discogsCredit is the attribution Discogs's API terms ask for beside
 // its data.
@@ -139,8 +150,12 @@ func (s discogs) entity(ctx context.Context, path string) ([]discogsImage, error
 	slices.SortStableFunc(e.Images, func(a, b discogsImage) int {
 		return cmp.Compare(rankPrimary(a.Type), rankPrimary(b.Type))
 	})
+	page := ""
+	if u, err := url.Parse(e.URI); err == nil && allowed(discogsPageHost, u) {
+		page = e.URI
+	}
 	for i := range e.Images {
-		e.Images[i].page = e.URI
+		e.Images[i].page = page
 	}
 	return e.Images, nil
 }
@@ -176,7 +191,7 @@ func (s discogs) search(ctx context.Context, name string) ([]discogsImage, error
 // does not decode, is a failure.
 func (s discogs) api(ctx context.Context, rawURL string, v any) (bool, error) {
 	header := http.Header{"Authorization": {"Discogs token=" + s.token}, "Accept": {"application/json"}}
-	r, err := s.fetch.get(ctx, discogsHosts, rawURL, header)
+	r, err := s.fetch.get(ctx, discogsAPIHost, rawURL, header)
 	switch {
 	case err != nil:
 		return false, err
@@ -185,21 +200,23 @@ func (s discogs) api(ctx context.Context, rawURL string, v any) (bool, error) {
 	case r.status != http.StatusOK:
 		return false, fmt.Errorf("%w: discogs status %d", errSourceFailed, r.status)
 	}
-	if err := json.Unmarshal(r.body, v); err != nil {
-		return false, fmt.Errorf("%w: discogs answered a malformed body: %v", errSourceFailed, err)
+	// The decoder's error quotes the body, which is outside input, so
+	// none of it reaches the log.
+	if json.Unmarshal(r.body, v) != nil {
+		return false, fmt.Errorf("%w: discogs answered a malformed body", errSourceFailed)
 	}
 	return true, nil
 }
 
 // image fetches one image without the token, which the image host does
-// not need. It reports false for a 404 or an address off Discogs's
-// hosts, so one missing image passes over to the next.
+// not need. It reports false for a 404 or an address off the image
+// host, so one missing image passes over to the next.
 func (s discogs) image(ctx context.Context, rawURL string) ([]byte, bool, error) {
 	u, err := url.Parse(rawURL)
-	if err != nil || !allowed(discogsHosts, u) {
+	if err != nil || !allowed(discogsImageHost, u) {
 		return nil, false, nil
 	}
-	r, err := s.fetch.get(ctx, discogsHosts, rawURL, acceptImages)
+	r, err := s.fetch.get(ctx, discogsImageHost, rawURL, acceptImages)
 	switch {
 	case err != nil:
 		return nil, false, err
