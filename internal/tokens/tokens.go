@@ -82,6 +82,24 @@ var sources = map[string]source{
 			return req, nil
 		},
 	},
+	// Spotify grants a client-credentials token only to a good pair, so
+	// asking for one is the check.
+	"spotify": {
+		values: map[string]*regexp.Regexp{
+			"client_id":     regexp.MustCompile(`^[0-9A-Fa-f]{32}$`),
+			"client_secret": regexp.MustCompile(`^[0-9A-Fa-f]{32}$`),
+		},
+		request: func(ctx context.Context, values map[string]string) (*http.Request, error) {
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://accounts.spotify.com/api/token",
+				strings.NewReader("grant_type=client_credentials"))
+			if err != nil {
+				return nil, err
+			}
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.SetBasicAuth(values["client_id"], values["client_secret"])
+			return req, nil
+		},
+	},
 }
 
 // Sources returns the sources that take a token, sorted.
