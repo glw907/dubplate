@@ -16,7 +16,9 @@
  */
 import type { BrowserContext, Page, Request } from 'playwright';
 import { API_DETAILS } from '../../src/lib/copy/deck.ts';
-import { DROP, IOS, INTRO_IOS, KINDS, READY, SOURCE, UPLOAD_TITLE, WRONG } from '../../src/lib/copy/upload.ts';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { DROP, IOS, INTRO_IOS, KINDS, LIST, READY, SENDING, SOURCE, STATES, UPLOAD_TITLE, WRONG } from '../../src/lib/copy/upload.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
 import { guardedRow, showsHeading, type Kit, type PageCapture } from './rows.ts';
 
@@ -77,15 +79,21 @@ const REFUSED_CREATE = /^Failed to load resource: the server responded with a st
  * tracking, for a state that draws a deliberate refusal: the harness's sweep
  * forgives a refused `/api/v1` call only on visits a page module cannot
  * mark. The page keeps the same rule itself: `unexpected` gathers every
- * console error and page error but those refusals, and the caller fails
- * on any.
+ * console error and page error but those refusals and any line
+ * `alsoExpected` accepts (a tus request a row holds or breaks on
+ * purpose), and the caller fails on any.
  */
-async function openUntracked(kit: Kit, context: BrowserContext): Promise<{ page: Page; ok: boolean; detail: string; unexpected: string[] }> {
+async function openUntracked(
+  kit: Kit,
+  context: BrowserContext,
+  alsoExpected: (text: string, url: string) => boolean = () => false
+): Promise<{ page: Page; ok: boolean; detail: string; unexpected: string[] }> {
   await kit.signIn(context, 'member');
   const page = await context.newPage();
   const unexpected: string[] = [];
   page.on('console', (m) => {
-    const expected = REFUSED_CREATE.test(m.text()) && m.location().url.endsWith('/api/v1/create_submission');
+    const expected =
+      (REFUSED_CREATE.test(m.text()) && m.location().url.endsWith('/api/v1/create_submission')) || alsoExpected(m.text(), m.location().url);
     if (m.type() === 'error' && !expected) unexpected.push(`${m.text()} (${m.location().url})`);
   });
   page.on('pageerror', (e) => unexpected.push(e.message));
@@ -182,6 +190,18 @@ function createLog(page: Page): CreateLog {
     if (typeof body.submission_id === 'string') log.ids.push(body.submission_id);
   });
   return log;
+}
+
+/**
+ * Holds every tus request `context` makes, so a row that proves the
+ * create keeps its uploads open and sends no bytes: a real send would
+ * finish a small file and free the member's slot mid-row, and its first
+ * HEAD answers 404 for an upload not yet made.
+ */
+async function holdSends(context: BrowserContext): Promise<void> {
+  await context.route('**/tus/**', () => {
+    // Held until the context closes.
+  });
 }
 
 /** Posts one `/api/v1` operation from the page, with its session; the status and the parsed answer. */
@@ -285,6 +305,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
   // own source through "Choose a different source". Each request carries
   // its own answer, and the server stores each.
   await guardedRow(kit, 'upload/create', async (context) => {
+    await holdSends(context);
     const { page, ok, detail } = await openUpload(kit, context);
     const sent = createLog(page);
     await pick(page, [
@@ -333,6 +354,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
   // then changed: the request and the stored submission carry the
   // member's literals, the year as a number.
   await guardedRow(kit, 'upload/create-unlisted', async (context) => {
+    await holdSends(context);
     const { page, ok, detail } = await openUpload(kit, context);
     const sent = createLog(page);
     await pick(page, [flacFile('01 Inglan Is a Bitch.flac', { ARTIST: 'LKJ', ALBUM: 'Rainbow 81' }), flacFile('02 Sonny’s Lettah.flac')]);
@@ -360,6 +382,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
   // name, one is changed, and each file carries its names. The request
   // names no route, and the server files the tracks under Unlisted music.
   await guardedRow(kit, 'upload/create-tracks', async (context) => {
+    await holdSends(context);
     const { page, ok, detail } = await openUpload(kit, context);
     const sent = createLog(page);
     await pick(page, [flacFile('01.flac', { ARTIST: 'Desmond Dekker', TITLE: 'Israelites' }), flacFile('02 Toots and the Maytals - Pressure Drop.flac')]);
@@ -596,6 +619,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
   // uploads taken by the first three albums, the fourth is answered 409
   // and stays on the list, under the reason's own words.
   await guardedRow(kit, 'upload/limit-keeps-album', async (context) => {
+    await holdSends(context);
     const { page, ok, detail, unexpected } = await openUntracked(kit, context);
     const sent = createLog(page);
     const zip = (name: string): Payload => ({ name, mimeType: 'application/zip', buffer: Buffer.from('PK') });
@@ -708,6 +732,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
       detail: `${detail}; artist error ${artistError}; year error ${yearError}; focused #${focused}; creates sent ${sent.bodies.length}`
     };
   });
+  await sendingRows(kit);
 }
 
 /** Three MP3s as one album to Unlisted music, named, from a paid download, then Upload. */
@@ -749,7 +774,7 @@ const SINGLES = [
  * and `separate-tracks`. Each answers the source question "Paid
  * download", as every mockup scene with a list does.
  */
-export const uploadCaptures: PageCapture[] = [
+const readyCaptures: PageCapture[] = [
   scene('upload-first-visit', async (page) => {
     await page.locator('main .film img').evaluate((img: HTMLImageElement) => img.decode());
     return 'empty state photo decoded';
@@ -799,3 +824,617 @@ export const uploadCaptures: PageCapture[] = [
     return 'three loose files as separate tracks';
   })
 ];
+
+// ---------------------------------------------------------------------
+// "Your uploads": the bytes in flight.
+
+/** How long a real upload has to reach the state a row waits for. */
+const SEND_MS = 30_000;
+
+/** The CRC-8 a FLAC frame header ends with (polynomial 0x07). */
+function crc8(bytes: Uint8Array): number {
+  let c = 0;
+  for (const b of bytes) {
+    c ^= b;
+    for (let i = 0; i < 8; i++) c = c & 0x80 ? ((c << 1) ^ 0x07) & 0xff : (c << 1) & 0xff;
+  }
+  return c;
+}
+
+/** The CRC-16 a FLAC frame ends with (polynomial 0x8005). */
+function crc16(bytes: Uint8Array): number {
+  let c = 0;
+  for (const b of bytes) {
+    c ^= b << 8;
+    for (let i = 0; i < 8; i++) c = c & 0x8000 ? ((c << 1) ^ 0x8005) & 0xffff : (c << 1) & 0xffff;
+  }
+  return c;
+}
+
+/**
+ * A FLAC file the server's gate accepts: 44.1 kHz, 16-bit mono,
+ * STREAMINFO with no MD5 and no total (both optional), a Vorbis comment
+ * block with `tags`, and four 4,096-sample frames of a 440 Hz tone, each
+ * a verbatim subframe, so every byte is placed here and the decoder reads
+ * it as written.
+ */
+function decodableFlac(tags: Record<string, string>): Buffer {
+  const BLOCK = 4096;
+  const RATE = 44100;
+  const header = (last: boolean, type: number, length: number): Buffer =>
+    Buffer.from([(last ? 0x80 : 0) | type, (length >> 16) & 0xff, (length >> 8) & 0xff, length & 0xff]);
+  const streaminfo = Buffer.alloc(34);
+  streaminfo.writeUInt16BE(BLOCK, 0);
+  streaminfo.writeUInt16BE(BLOCK, 2);
+  // The rate's 20 bits, then channels less one (0), then bits less one (15) across two bytes.
+  streaminfo[10] = (RATE >> 12) & 0xff;
+  streaminfo[11] = (RATE >> 4) & 0xff;
+  streaminfo[12] = ((RATE & 0xf) << 4) | (15 >> 4);
+  streaminfo[13] = (15 & 0xf) << 4;
+  const u32 = (n: number): Buffer => {
+    const b = Buffer.alloc(4);
+    b.writeUInt32LE(n);
+    return b;
+  };
+  const vendor = Buffer.from('dubplate rendered');
+  const comments = Object.entries(tags).map(([k, v]) => Buffer.from(`${k}=${v}`));
+  const vorbis = Buffer.concat([u32(vendor.length), vendor, u32(comments.length), ...comments.flatMap((c) => [u32(c.length), c])]);
+  const frames: Buffer[] = [];
+  for (let n = 0; n < 4; n++) {
+    // Sync and fixed blocking; 4,096 samples (0xc) at 44.1 kHz (0x9); mono, 16 bits; frame number n.
+    const head = Buffer.from([0xff, 0xf8, 0xc9, 0x08, n]);
+    const body = Buffer.alloc(1 + BLOCK * 2);
+    body[0] = 0x02; // a verbatim subframe
+    for (let i = 0; i < BLOCK; i++) {
+      body.writeInt16BE(Math.round(8000 * Math.sin(((n * BLOCK + i) * 2 * Math.PI * 440) / RATE)), 1 + i * 2);
+    }
+    const frame = Buffer.concat([head, Buffer.from([crc8(head)]), body]);
+    const crc = crc16(frame);
+    frames.push(Buffer.concat([frame, Buffer.from([crc >> 8, crc & 0xff])]));
+  }
+  return Buffer.concat([Buffer.from('fLaC'), header(false, 0, 34), streaminfo, header(true, 4, vorbis.length), vorbis, ...frames]);
+}
+
+/** A FLAC-named file of `bytes` bytes whose contents never reach the server: the marker, STREAMINFO, and padding. */
+function sizedFile(name: string, bytes: number): Payload {
+  const head = flac();
+  return { name, mimeType: 'audio/flac', buffer: Buffer.concat([head, Buffer.alloc(Math.max(0, bytes - head.length))]) };
+}
+
+/** The mockup's cover for The Skatalites, as a loose `cover.webp`. */
+async function skatalitesCover(): Promise<Payload> {
+  const path = fileURLToPath(new URL('../../../docs/research/2026-12-09-uploader-mockup/img/covers/the-skatalites-live-at-fabrik-hamburg.webp', import.meta.url));
+  return { name: 'cover.webp', mimeType: 'image/webp', buffer: await readFile(path) };
+}
+
+/** The open states a member may cancel. */
+const CANCELLABLE = ['uploading', 'check_unfinished', 'pushed_back', 'match_unavailable'];
+
+/**
+ * Cancels every upload the member still has open, so the next real
+ * create has the member's three slots: rows and scenes that hold a send
+ * leave their uploads open behind them.
+ */
+async function clearOpen(page: Page, kit: Kit): Promise<number> {
+  const listed = await op(page, kit, 'list_submissions', {});
+  const rows = Array.isArray(listed.body.submissions) ? (listed.body.submissions as { submission_id: string; state: string }[]) : [];
+  let cancelled = 0;
+  for (const r of rows) {
+    if (!CANCELLABLE.includes(r.state)) continue;
+    if ((await op(page, kit, 'cancel_submission', { submission_id: r.submission_id })).status === 200) cancelled += 1;
+  }
+  return cancelled;
+}
+
+/**
+ * Picks `files` as one album, sends it to Unlisted music as `artist` and
+ * `album` with the source "A gift", and waits for "Ready to upload" to
+ * go: the album was created and handed to "Your uploads".
+ */
+async function uploadUnlisted(page: Page, files: Payload[], artist: string, album: string): Promise<void> {
+  await pick(page, files);
+  await kindSelect(page).selectOption('unlisted');
+  await page.getByLabel(/^Artist/).fill(artist);
+  await page.getByLabel(/^Album/).fill(album);
+  await answer(page, 'gift');
+  await page.getByRole('button', { name: READY.uploadOne, exact: true }).click();
+  await readyHeading(page).waitFor({ state: 'detached', timeout: WAIT_MS });
+}
+
+/** "Your uploads"' rows. */
+const uploadRowsOf = (page: Page) => page.locator('section[aria-labelledby="uploads-heading"] ul.list > li');
+
+/** The status line of every row, in order. */
+async function statusLines(page: Page): Promise<string[]> {
+  return uploadRowsOf(page).locator('p.text-sm').allTextContents().then((t) => t.map((s) => s.trim()));
+}
+
+/** Whether a tus request: the mount sits at the base's `tus/`. */
+const isTus = (url: string): boolean => new URL(url).pathname.includes('/tus/');
+
+/** The console lines a held or broken tus request and a deliberate 401 draw. */
+const TUS_NOISE = (text: string, url: string): boolean =>
+  (isTus(url) && /^Failed to load resource/.test(text)) ||
+  (url.endsWith('/api/v1/list_submissions') && /status of 401/.test(text));
+
+/** Polls `get_submission` from the page until the submission's state is one of `want`; the last answer. */
+async function awaitState(page: Page, kit: Kit, id: string, want: string[]): Promise<Record<string, unknown>> {
+  let last: Record<string, unknown> = {};
+  for (let waited = 0; waited < SEND_MS; waited += 250) {
+    last = (await op(page, kit, 'get_submission', { submission_id: id })).body;
+    if (want.includes(String(last.state))) return last;
+    await page.waitForTimeout(250);
+  }
+  return last;
+}
+
+/** Every file of a `get_submission` answer was received. */
+const allReceived = (body: Record<string, unknown>): boolean =>
+  Array.isArray(body.files) && body.files.length > 0 && (body.files as { received: boolean }[]).every((f) => f.received);
+
+/** The submission ids a page's `create_submission` calls answered, in order, and the files each reserved. */
+function createdLog(page: Page): { ids: string[]; files: Map<string, string> } {
+  const log = { ids: [] as string[], files: new Map<string, string>() };
+  page.on('response', async (response) => {
+    if (!response.url().endsWith('/api/v1/create_submission') || !response.ok()) return;
+    const body = (await response.json()) as { submission_id: string; files: { path: string; file_id: string }[] };
+    log.ids.push(body.submission_id);
+    for (const f of body.files) log.files.set(f.file_id, f.path);
+  });
+  return log;
+}
+
+/** Waits until `count` creates have answered. */
+async function createsAnswered(page: Page, log: { ids: string[] }, count: number): Promise<void> {
+  for (let waited = 0; log.ids.length < count && waited < WAIT_MS; waited += 100) await page.waitForTimeout(100);
+}
+
+/** Puts the member's open-upload limit to `value`, as the admin, through a context of its own; the status. */
+async function setSessions(kit: Kit, value: string | null): Promise<number> {
+  const context = await kit.browser.newContext();
+  try {
+    const page = await kit.signIn(context, 'admin');
+    const [name, body] = value === null
+      ? ['reset_setting', { key: 'DUBPLATE_INTAKE_SESSIONS_PER_MEMBER' }]
+      : ['set_setting', { key: 'DUBPLATE_INTAKE_SESSIONS_PER_MEMBER', value }];
+    return (await op(page, kit, name as string, body)).status;
+  } finally {
+    await context.close();
+  }
+}
+
+/** The rows of "Your uploads" this module reports, as `rendered_upload_test.go` lists them. */
+async function sendingRows(kit: Kit): Promise<void> {
+  // A decodable FLAC and its cover go to Unlisted music through the real
+  // tus mount, and the server takes it in: `get_submission` answers
+  // `accepted` with every file received. The sleeve shows the album's
+  // own cover, drawn from the loose `cover.webp` as a `data:` URL.
+  await guardedRow(kit, 'upload/sends-an-album', async (context) => {
+    const { page, ok, detail, unexpected } = await openUntracked(kit, context, TUS_NOISE);
+    const cleared = await clearOpen(page, kit);
+    const log = createdLog(page);
+    const tus: string[] = [];
+    page.on('request', (r) => {
+      if (isTus(r.url())) tus.push(r.method());
+    });
+    const track = { name: '01 Perfidia.flac', mimeType: 'audio/flac', buffer: decodableFlac({ TRACKNUMBER: '1', ARTIST: 'Phyllis Dillon', TITLE: 'Perfidia' }) };
+    await uploadUnlisted(page, [track, await skatalitesCover()], 'Phyllis Dillon', 'Perfidia Sessions');
+    await createsAnswered(page, log, 1);
+    const id = log.ids[0] ?? '';
+    const read = id ? await awaitState(page, kit, id, ['accepted', 'rejected']) : {};
+    const art = await uploadRowsOf(page).first().locator('img[src^="data:image/jpeg"]').count();
+    const line = page.getByText(STATES.acceptedUnlisted, { exact: true });
+    const shown = await line.waitFor({ timeout: SEND_MS }).then(() => true, () => false);
+    return {
+      fixture: ok && id !== '',
+      property: read.state === 'accepted' && allReceived(read) && tus.includes('PATCH') && art === 1 && shown && unexpected.length === 0,
+      detail: `${detail}; cleared ${cleared}; submission ${id}; state ${json(read.state)}; files ${json(read.files)}; tus requests ${json(tus)}; sleeve art ${art}; accepted line shown ${shown}; console ${json(unexpected)}`
+    };
+  });
+
+  // With the member's limit raised to four, four albums sent at once:
+  // three send their bytes and the fourth reads "Waiting its turn". The
+  // bytes are held at the tus mount so the sends stay in flight.
+  await guardedRow(kit, 'upload/session-cap', async (context) => {
+    const raised = await setSessions(kit, '4');
+    try {
+      const { page, ok, detail } = await openUntracked(kit, context, TUS_NOISE);
+      const cleared = await clearOpen(page, kit);
+      const log = createdLog(page);
+      await context.route('**/tus/**', () => {
+        // Held: the send stays in flight until the context closes.
+      });
+      const zips = ['Culture - Two Sevens Clash', 'The Congos - Heart of the Congos', 'Junior Murvin - Police and Thieves', 'Max Romeo - War Ina Babylon'];
+      await pick(page, zips.map((n) => ({ name: `${n}.zip`, mimeType: 'application/zip', buffer: Buffer.from('PK') })));
+      const selects = kindSelect(page);
+      for (let n = 0; n < (await selects.count()); n++) await selects.nth(n).selectOption('unlisted');
+      await answer(page, 'gift');
+      await page.getByRole('button', { name: `${READY.uploadLead}4${READY.albums}`, exact: true }).click();
+      await createsAnswered(page, log, 4);
+      await page.waitForFunction(() => document.querySelectorAll('section[aria-labelledby="uploads-heading"] ul.list > li').length === 4, undefined, { timeout: WAIT_MS }).catch(() => undefined);
+      const lines = await statusLines(page);
+      const uploading = lines.filter((l) => l.startsWith(SENDING.uploadingLead)).length;
+      const waiting = lines.filter((l) => l === SENDING.waiting).length;
+      await clearOpen(page, kit);
+      return {
+        fixture: ok && raised === 200 && log.ids.length === 4,
+        property: uploading === 3 && waiting === 1,
+        detail: `${detail}; limit raised ${raised}; cleared ${cleared}; created ${log.ids.length}; status lines ${json(lines)}`
+      };
+    } finally {
+      await setSessions(kit, null);
+    }
+  });
+
+  // One PATCH reaches the server and its answer is lost on the way back;
+  // the client asks where the upload stands and finishes: every file is
+  // received and the row moves on from uploading.
+  await guardedRow(kit, 'upload/dropped-response', async (context) => {
+    const { page, ok, detail, unexpected } = await openUntracked(kit, context, TUS_NOISE);
+    const cleared = await clearOpen(page, kit);
+    const log = createdLog(page);
+    const seen: string[] = [];
+    let dropped = 0;
+    await context.route('**/tus/**', async (route) => {
+      const method = route.request().method();
+      seen.push(method);
+      if (method === 'PATCH' && dropped === 0) {
+        dropped += 1;
+        await route.fetch();
+        await route.abort('connectionreset');
+        return;
+      }
+      await route.continue();
+    });
+    await uploadUnlisted(page, [flacFile('01 Pressure Drop.flac')], 'Toots and the Maytals', 'Funky Kingston');
+    await createsAnswered(page, log, 1);
+    const id = log.ids[0] ?? '';
+    const read = id ? await awaitState(page, kit, id, ['checking', 'rejected', 'accepted', 'check_unfinished']) : {};
+    const lines = await statusLines(page);
+    const afterDrop = seen.slice(seen.indexOf('PATCH') + 1);
+    return {
+      fixture: ok && id !== '' && dropped === 1,
+      property: allReceived(read) && afterDrop.includes('HEAD') && !lines.includes(SENDING.stopped) && unexpected.length === 0,
+      detail: `${detail}; cleared ${cleared}; tus requests ${json(seen)}; state ${json(read.state)}; files ${json(read.files)}; status lines ${json(lines)}; console ${json(unexpected)}`
+    };
+  });
+
+  // The create's answer is lost: the server made the upload, the client
+  // never heard. The client asks the file's own URL again, finds it, and
+  // sends there; the file is received.
+  await guardedRow(kit, 'upload/lost-201', async (context) => {
+    const { page, ok, detail, unexpected } = await openUntracked(kit, context, TUS_NOISE);
+    const cleared = await clearOpen(page, kit);
+    const log = createdLog(page);
+    const seen: string[] = [];
+    let lost = 0;
+    await context.route('**/tus/**', async (route) => {
+      const r = route.request();
+      seen.push(`${r.method()} ${new URL(r.url()).pathname.split('/').pop()}`);
+      if (r.method() === 'POST' && lost === 0) {
+        lost += 1;
+        await route.fetch();
+        await route.abort('connectionreset');
+        return;
+      }
+      await route.continue();
+    });
+    await uploadUnlisted(page, [flacFile('01 Israelites.flac')], 'Desmond Dekker', 'Israelites');
+    await createsAnswered(page, log, 1);
+    const id = log.ids[0] ?? '';
+    const read = id ? await awaitState(page, kit, id, ['checking', 'rejected', 'accepted', 'check_unfinished']) : {};
+    const fileId = [...log.files.keys()][0] ?? '';
+    const posts = seen.filter((s) => s.startsWith('POST')).length;
+    const afterLoss = seen.slice(seen.findIndex((s) => s.startsWith('POST')) + 1);
+    return {
+      fixture: ok && id !== '' && lost === 1,
+      property: allReceived(read) && posts === 1 && afterLoss.includes(`HEAD ${fileId}`) && afterLoss.includes(`PATCH ${fileId}`) && unexpected.length === 0,
+      detail: `${detail}; cleared ${cleared}; file ${fileId}; tus requests ${json(seen)}; state ${json(read.state)}; files ${json(read.files)}; console ${json(unexpected)}`
+    };
+  });
+
+  // A reload mid-send: the row comes back from the server as "Paused when
+  // the page closed", the member picks the same file, and it binds by
+  // path and size and finishes at its own URL, with no second create.
+  await guardedRow(kit, 'upload/resume-after-reload', async (context) => {
+    const { page, ok, detail, unexpected } = await openUntracked(kit, context, TUS_NOISE);
+    const cleared = await clearOpen(page, kit);
+    const log = createdLog(page);
+    await context.route('**/tus/**', () => {
+      // Held until the row is paused after the reload.
+    });
+    const file = flacFile('01 Satta Massagana.flac');
+    await uploadUnlisted(page, [file], 'The Abyssinians', 'Satta Massagana');
+    await createsAnswered(page, log, 1);
+    const id = log.ids[0] ?? '';
+    let creates = 0;
+    page.on('request', (r) => {
+      if (r.url().endsWith('/api/v1/create_submission')) creates += 1;
+    });
+    await page.reload({ waitUntil: 'load' });
+    const row = page.locator(`#upload-${id}`);
+    const paused = await row.getByText(SENDING.paused, { exact: true }).waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
+    if (!paused) {
+      return { fixture: false, property: false, detail: `${detail}; no paused row after the reload; list ${json(await statusLines(page))}; console ${json(unexpected)}` };
+    }
+    // Released only now: a held request let go before the reload would reach the server and finish the file.
+    await context.unrouteAll({ behavior: 'ignoreErrors' });
+    await row.locator('input[type="file"]').setInputFiles([file]);
+    const read = id ? await awaitState(page, kit, id, ['checking', 'rejected', 'accepted', 'check_unfinished']) : {};
+    return {
+      fixture: ok && id !== '',
+      property: paused && allReceived(read) && creates === 0 && unexpected.length === 0,
+      detail: `${detail}; cleared ${cleared}; paused after reload ${paused}; state ${json(read.state)}; files ${json(read.files)}; creates after reload ${creates}; console ${json(unexpected)}`
+    };
+  });
+
+  // A paused row given a file that is none of its own names that file in
+  // the deck's words and sends nothing.
+  await guardedRow(kit, 'upload/mismatch', async (context) => {
+    const { page, ok, detail, unexpected } = await openUntracked(kit, context, TUS_NOISE);
+    const cleared = await clearOpen(page, kit);
+    const log = createdLog(page);
+    await context.route('**/tus/**', () => {
+      // Held throughout: the row never sends.
+    });
+    await uploadUnlisted(page, [flacFile('01 Marcus Garvey.flac'), flacFile('02 Slavery Days.flac')], 'Burning Spear', 'Marcus Garvey');
+    await createsAnswered(page, log, 1);
+    const id = log.ids[0] ?? '';
+    await page.reload({ waitUntil: 'load' });
+    const row = page.locator(`#upload-${id}`);
+    await row.getByText(SENDING.paused, { exact: true }).waitFor({ timeout: WAIT_MS });
+    const tus: string[] = [];
+    page.on('request', (r) => {
+      if (isTus(r.url())) tus.push(r.method());
+    });
+    await row.locator('input[type="file"]').setInputFiles([flacFile('Shining Star (live).flac')]);
+    const want = `${SENDING.mismatchLead}Shining Star (live).flac${SENDING.mismatchMiddle}2${SENDING.mismatchTail}`;
+    const named = await row.getByText(want, { exact: true }).waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
+    await page.waitForTimeout(500);
+    await clearOpen(page, kit);
+    return {
+      fixture: ok && id !== '',
+      property: named && tus.length === 0 && unexpected.length === 0,
+      detail: `${detail}; cleared ${cleared}; mismatch named ${named} (${json(want)}); tus requests after the pick ${json(tus)}; console ${json(unexpected)}`
+    };
+  });
+
+  // Cancel on a row in flight posts `cancel_submission`, the row leaves
+  // the list, focus moves to the picker button (the list is empty), and the server reads
+  // the upload as cancelled. At 390 px the action is the × named
+  // "Cancel this upload".
+  await guardedRow(kit, 'upload/cancel', async (context) => {
+    const { page, ok, detail, unexpected } = await openUntracked(kit, context, TUS_NOISE);
+    const cleared = await clearOpen(page, kit);
+    const log = createdLog(page);
+    await context.route('**/tus/**', () => {
+      // Held: the send stays in flight.
+    });
+    await uploadUnlisted(page, [flacFile('01 Cherry Oh Baby.flac')], 'Eric Donaldson', 'Cherry Oh Baby');
+    await createsAnswered(page, log, 1);
+    const id = log.ids[0] ?? '';
+    const row = page.locator(`#upload-${id}`);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const narrow = await row.getByRole('button', { name: LIST.cancelNarrow, exact: true }).isVisible();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const posted = page.waitForRequest((r) => r.url().endsWith('/api/v1/cancel_submission'), { timeout: WAIT_MS });
+    await row.getByRole('button', { name: LIST.cancel, exact: true }).click();
+    const body = JSON.parse((await posted).postData() ?? '{}') as { submission_id?: string };
+    const gone = await row.waitFor({ state: 'detached', timeout: WAIT_MS }).then(() => true, () => false);
+    const focused = await page.evaluate(() => document.activeElement?.id ?? '');
+    const read = (await op(page, kit, 'get_submission', { submission_id: id })).body;
+    return {
+      fixture: ok && id !== '',
+      property: narrow && body.submission_id === id && gone && focused === 'upload-choose' && read.state === 'cancelled' && unexpected.length === 0,
+      detail: `${detail}; cleared ${cleared}; narrow × shown ${narrow}; posted ${json(body)}; row gone ${gone}; focus #${focused}; state ${json(read.state)}; console ${json(unexpected)}`
+    };
+  });
+
+  // Under reduced motion the record's slide is cut to the page's 0.01 ms;
+  // with motion it slides in 300 ms, so the row can fail.
+  await guardedRow(kit, 'upload/reduced-motion', async (context) => {
+    const durations: Record<string, string> = {};
+    for (const motion of ['no-preference', 'reduce'] as const) {
+      const ctx = motion === 'reduce' ? await kit.browser.newContext({ reducedMotion: 'reduce' }) : context;
+      try {
+        const page = await arrangeFixtures(kit, ctx, 'resume');
+        durations[motion] = await page.locator('.record').first().evaluate((el) => getComputedStyle(el).transitionDuration);
+      } finally {
+        if (ctx !== context) await ctx.close();
+      }
+    }
+    // The page's reduced-motion rule (`daisyui-overrides.css`) cuts every transition to 0.01 ms.
+    const seconds = (d: string | undefined): number => (d === undefined ? NaN : parseFloat(d));
+    return {
+      fixture: durations['no-preference'] === '0.3s',
+      property: seconds(durations.reduce) <= 0.00001,
+      detail: `transition durations ${json(durations)}`
+    };
+  });
+}
+
+/** The path of one fixture file of `operation`. */
+function fixturePath(operation: string, name: string): string {
+  return fileURLToPath(new URL(`./fixtures/${operation}/${name}.json`, import.meta.url));
+}
+
+/** Each `get_submission` fixture, keyed by the submission id it answers for. */
+async function submissionFixtures(): Promise<Map<string, string>> {
+  const byId = new Map<string, string>();
+  for (const name of ['under-heavy-manners', 'under-heavy-manners-again']) {
+    const body = await readFile(fixturePath('get_submission', name), 'utf8');
+    byId.set((JSON.parse(body) as { submission_id: string }).submission_id, body);
+  }
+  return byId;
+}
+
+/**
+ * Answers `list_submissions` from the fixture `list` (the first call
+ * only, when `then401` is set, after which the session reads as gone)
+ * and `get_submission` from the fixture for the id posted. The rest
+ * reach the real server.
+ */
+async function interceptList(context: BrowserContext, list: string, then401 = false): Promise<void> {
+  const body = await readFile(fixturePath('list_submissions', list), 'utf8');
+  const details = await submissionFixtures();
+  let calls = 0;
+  await context.route('**/api/v1/list_submissions', (route) => {
+    calls += 1;
+    if (then401 && calls > 1) {
+      return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: { code: 'unauthenticated' } }) });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body });
+  });
+  await context.route('**/api/v1/get_submission', (route) => {
+    const id = (JSON.parse(route.request().postData() ?? '{}') as { submission_id?: string }).submission_id ?? '';
+    const answer = details.get(id);
+    return answer === undefined ? route.continue() : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
+  });
+}
+
+/** Opens the page over the `list_submissions` fixture `list` and waits for its rows. */
+async function arrangeFixtures(kit: Kit, context: BrowserContext, list: string): Promise<Page> {
+  await interceptList(context, list);
+  const { page } = await openUntracked(kit, context, TUS_NOISE);
+  await uploadRowsOf(page).first().waitFor({ timeout: WAIT_MS });
+  return page;
+}
+
+/** A capture whose page opens outside the visit tracking, for scenes that hold or break a request on purpose. */
+function untrackedScene(id: string, build: (page: Page, context: BrowserContext, kit: Kit) => Promise<string>, before?: (context: BrowserContext) => Promise<void>): PageCapture {
+  return {
+    id,
+    async arrange(context, kit) {
+      if (before) await before(context);
+      const opened = await openUntracked(kit, context, TUS_NOISE);
+      if (!opened.ok) return opened;
+      const detail = await build(opened.page, context, kit);
+      return { page: opened.page, ok: opened.unexpected.length === 0, detail: `${opened.detail}; ${detail}; console ${json(opened.unexpected)}` };
+    }
+  };
+}
+
+/**
+ * Holds each tus upload at the share of its file `shares` gives, by
+ * path: the HEAD answers that offset, and the PATCH that follows never
+ * answers, so the row shows that progress and stays in flight. A file
+ * `shares` does not name is held at nothing.
+ */
+async function holdAt(context: BrowserContext, log: { files: Map<string, string> }, sizes: Map<string, number>, shares: Map<string, number>): Promise<void> {
+  await context.route('**/tus/**', async (route) => {
+    const r = route.request();
+    if (r.method() !== 'HEAD') return; // Held.
+    const fileId = new URL(r.url()).pathname.split('/').pop() ?? '';
+    // The create's answer is read in its own handler, which may land just after this HEAD leaves.
+    for (let waited = 0; !log.files.has(fileId) && waited < WAIT_MS; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
+    const path = log.files.get(fileId) ?? '';
+    const size = sizes.get(path) ?? 0;
+    const offset = Math.floor(size * (shares.get(path) ?? 0));
+    await route.fulfill({
+      status: 200,
+      headers: { 'Tus-Resumable': '1.0.0', 'Upload-Offset': String(offset), 'Upload-Length': String(size), 'Cache-Control': 'no-store' }
+    });
+  });
+}
+
+/** Answers `list_submissions` with the real list and the trouble fixture's two held rows after it. */
+async function withHeldRows(context: BrowserContext): Promise<void> {
+  const extra = JSON.parse(await readFile(fixturePath('list_submissions', 'trouble'), 'utf8')) as { submissions: unknown[] };
+  await context.route('**/api/v1/list_submissions', async (route) => {
+    const real = await route.fetch();
+    const body = (await real.json()) as { submissions: unknown[] };
+    await route.fulfill({ response: real, json: { submissions: [...body.submissions, ...extra.submissions] } });
+  });
+}
+
+/** Cancels the member's open uploads, then reloads, so the list starts with none of them. */
+async function freshList(page: Page, kit: Kit): Promise<number> {
+  const cleared = await clearOpen(page, kit);
+  await page.reload({ waitUntil: 'load' });
+  await showsHeading(page, UPLOAD_TITLE);
+  return cleared;
+}
+
+/** Sends `albums` one after another to Unlisted music, each one file and an optional cover, and waits for every create. */
+async function sendAlbums(page: Page, log: { ids: string[] }, albums: { artist: string; album: string; files: Payload[] }[]): Promise<void> {
+  for (const [n, a] of albums.entries()) {
+    await uploadUnlisted(page, a.files, a.artist, a.album);
+    await createsAnswered(page, log, n + 1);
+  }
+}
+
+/**
+ * "Your uploads"' capture states, each a scene of the uploader mockup:
+ * `batch-sending` (real creates, the sends held at the mockup's shares),
+ * `trouble` (one real send whose connection keeps dropping, beside two
+ * fixture rows the server holds for the member), `resume` and
+ * `signed-out` (fixture rows the page holds no files for).
+ */
+const sendingCaptures: PageCapture[] = [
+  untrackedScene('upload-batch-sending', async (page, context, kit) => {
+    const cleared = await freshList(page, kit);
+    const log = createdLog(page);
+    const files = {
+      skatalites: sizedFile('01 Ska Authentic.flac', 3_800_000),
+      culture: sizedFile('01 Two Sevens Clash.flac', 3_880_000),
+      slits: sizedFile('01 Cut.flac', 2_500_000)
+    };
+    const sizes = new Map(Object.values(files).map((f) => [f.name, f.buffer.length]));
+    await holdAt(context, log, sizes, new Map([[files.skatalites.name, 0.56], [files.culture.name, 0.18]]));
+    await sendAlbums(page, log, [
+      { artist: 'The Slits', album: 'Cut', files: [files.slits] },
+      { artist: 'Culture', album: 'Two Sevens Clash', files: [files.culture] },
+      { artist: 'The Skatalites', album: 'Ska Authentic', files: [files.skatalites, await skatalitesCover()] }
+    ]);
+    await page.waitForFunction(() => document.querySelectorAll('section[aria-labelledby="uploads-heading"] progress[value]').length >= 2, undefined, { timeout: WAIT_MS });
+    await page.locator('img[src^="data:image/jpeg"]').first().waitFor({ timeout: WAIT_MS });
+    return `cleared ${cleared}; three albums sending, held at 56, 18, and 0 percent; status ${json(await statusLines(page))}`;
+  }),
+  untrackedScene(
+    'upload-trouble',
+    async (page, context, kit) => {
+      const cleared = await clearOpen(page, kit);
+      await withHeldRows(context);
+      await page.reload({ waitUntil: 'load' });
+      await uploadRowsOf(page).first().waitFor({ timeout: WAIT_MS });
+      const log = createdLog(page);
+      const file = sizedFile('01 King Tubbys Meets Rockers Uptown.flac', 3_560_000);
+      await context.route('**/tus/**', async (route) => {
+        const r = route.request();
+        if (r.method() === 'HEAD') {
+          await route.fulfill({
+            status: 200,
+            headers: { 'Tus-Resumable': '1.0.0', 'Upload-Offset': String(Math.floor(file.buffer.length * 0.64)), 'Upload-Length': String(file.buffer.length), 'Cache-Control': 'no-store' }
+          });
+          return;
+        }
+        await route.abort('internetdisconnected');
+      });
+      await sendAlbums(page, log, [{ artist: 'Augustus Pablo', album: 'King Tubbys Meets Rockers Uptown', files: [file] }]);
+      await page.getByText(SENDING.stopped, { exact: true }).waitFor({ timeout: SEND_MS });
+      return `cleared ${cleared}; one send stopped after its retries, beside the trouble fixture's two rows`;
+    },
+  ),
+  untrackedScene(
+    'upload-resume',
+    async (page) => {
+      const rows = uploadRowsOf(page);
+      await rows.nth(1).waitFor({ timeout: WAIT_MS });
+      await rows.nth(1).locator('input[type="file"]').setInputFiles([flacFile('Shining Star (live).flac')]);
+      await rows.nth(1).getByText(/isn’t part of this upload/).waitFor({ timeout: WAIT_MS });
+      return 'two paused rows from the resume fixture, the second given a file that is none of its own';
+    },
+    (context) => interceptList(context, 'resume')
+  ),
+  untrackedScene(
+    'upload-signed-out',
+    async (page) => {
+      await page.getByText(SENDING.signedOutHeading, { exact: true }).waitFor({ timeout: WAIT_MS });
+      return 'a paused row from the signed-out fixture, then a list read answered 401';
+    },
+    (context) => interceptList(context, 'signed-out', true)
+  )
+];
+
+/** The page's capture states: the ones before upload, then "Your uploads"'. */
+export const uploadCaptures: PageCapture[] = [...readyCaptures, ...sendingCaptures];

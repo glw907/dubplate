@@ -4,7 +4,7 @@ The upload page down to the Upload button: the intro, the drop target
 with its picker buttons, the albums picked and their answers ("Ready to
 upload"), and the empty state's photo while nothing is picked or sent.
 Upload sends one `create_submission` an album and hands each answer to
-the page's upload list (`#lib/upload/uploads.svelte.ts`), which the
+the page's upload list (`#lib/upload/store.svelte.ts`), which the
 sending side drives; an album the server refuses leaves the list for
 the "Nothing was uploaded" alert.
 
@@ -26,24 +26,26 @@ Continue link, or Back after signing out), so a refusal of the
 operation as signed out reads as the deck's signed-out line.
 -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import { resolve } from '$app/paths';
   import Alert from '#lib/components/Alert.svelte';
   import SiteHeader from '#lib/components/SiteHeader.svelte';
   import { createSubmission, type Rejects } from '#lib/api/submissions.js';
   import { documentTitle } from '#lib/copy/title.js';
-  import { DROP, EMPTY, INTRO, INTRO_IOS, READY, UPLOAD_TITLE, WRONG } from '#lib/copy/upload.js';
+  import { DROP, EMPTY, INTRO, INTRO_IOS, READY, SENDING, UPLOAD_TITLE, WRONG } from '#lib/copy/upload.js';
   import { announce } from '#lib/announcer.svelte.js';
-  import { announceFeedback, failureFeedback, failureText, type Feedback } from '#lib/feedback.js';
+  import { announceFeedback, failureFeedback, failureText, isSignedOut, type Feedback } from '#lib/feedback.js';
   import FilmPhoto from '#lib/photos/FilmPhoto.svelte';
   import { CARNIVAL_FLOAT } from '#lib/photos/index.js';
   import { fieldOfDetail, requestFor, type FieldErrors } from '#lib/upload/manifest.js';
   import { albumsFromDrop, albumsFromFiles, SourceAnswer, type PickedAlbum } from '#lib/upload/picked.svelte.js';
   import { isAppleTouch } from '#lib/upload/platform.js';
   import { prefill } from '#lib/upload/prefill.js';
-  import { uploads } from '#lib/upload/uploads.svelte.js';
+  import { uploads } from '#lib/upload/store.svelte.js';
   import DropTarget from './DropTarget.svelte';
   import ReadyList from './ReadyList.svelte';
   import WrongFiles from './WrongFiles.svelte';
+  import YourUploads from './YourUploads.svelte';
 
   const ios = isAppleTouch();
 
@@ -61,7 +63,13 @@ operation as signed out reads as the deck's signed-out line.
   let dragging = $state(false);
   let depth = 0;
 
-  const empty = $derived(albums.length === 0 && uploads.list.length === 0 && refused.length === 0 && failure === null);
+  const empty = $derived(
+    albums.length === 0 && uploads.list.length === 0 && refused.length === 0 && failure === null && !uploads.signedOut
+  );
+
+  onMount(() => {
+    void uploads.load();
+  });
 
   async function pickFiles(files: File[]): Promise<void> {
     try {
@@ -205,6 +213,9 @@ operation as signed out reads as the deck's signed-out line.
         if (result.kind === 'ok') {
           uploads.add(album.name, plan.request, album.files, result.value);
           forget(album);
+        } else if (result.kind === 'failure' && isSignedOut(result.failure)) {
+          uploads.signedOut = true;
+          break;
         } else if (result.kind === 'refused_manifest') {
           nowRefused.push(result.rejects);
           forget(album);
@@ -328,6 +339,15 @@ operation as signed out reads as the deck's signed-out line.
   </p>
   <DropTarget compact={!empty} {ios} {busy} onpick={(files) => void pickFiles(files)} />
 
+  {#if uploads.signedOut}
+    <div role="alert" class="alert alert-soft alert-error">
+      <div class="flow [--flow-space:.5rem] text-pretty">
+        <p class="font-semibold text-ink-error">{SENDING.signedOutHeading}</p>
+        <p>{SENDING.signedOut}</p>
+        <div class="flex flex-wrap gap-2"><a class="btn btn-primary" href={resolve('login')}>{SENDING.signInAgain}</a></div>
+      </div>
+    </div>
+  {/if}
   {#if refused.length > 0}
     <WrongFiles {refused} />
   {/if}
@@ -346,6 +366,9 @@ operation as signed out reads as the deck's signed-out line.
       onstartover={() => void startOver()}
       onupload={() => void upload()}
     />
+  {/if}
+  {#if uploads.list.length > 0}
+    <YourUploads />
   {/if}
   {#if empty}
     <div class="flow [--flow-space:.75rem]">

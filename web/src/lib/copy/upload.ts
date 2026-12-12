@@ -140,3 +140,69 @@ export const WRONG = {
   oneNotFlac: '1 of these files isn’t FLAC, and the library keeps only lossless FLAC. Albums go in whole, so the upload didn’t start.',
   next: 'Next:'
 };
+
+/**
+ * "Your uploads" (deck "The list"): the heading, the overall line split
+ * at its counts, the summary of uploads that need the member split at
+ * its count, the screen switch, the fold, and Cancel, whose narrow form
+ * is a × named `cancelNarrow`.
+ */
+export const LIST = {
+  heading: 'Your uploads',
+  overallLead: 'Uploading ',
+  overallAlbums: ' albums, ',
+  overallAlbum: ' album, ',
+  of: ' of ',
+  mb: ' MB',
+  allDone: 'All done. You can close this page.',
+  needOne: '1 upload needs you',
+  needMany: ' uploads need you',
+  wake: 'Keep my screen on while uploading',
+  earlier: 'Earlier',
+  cancel: 'Cancel',
+  cancelNarrow: 'Cancel this upload'
+};
+
+/**
+ * A row while its bytes are in flight (deck "Uploading"), each counted
+ * or bold string split where the page composes it. `pausedMade` and
+ * `pausedTail` hold `paused_more` around its byte count and file count,
+ * and `mismatch*` hold `mismatch` around the file it names.
+ */
+export const SENDING = {
+  uploadingLead: 'Uploading, ',
+  waiting: 'Waiting its turn',
+  stopped: 'Stopped, nothing lost',
+  stoppedLead: 'The connection dropped. Check that you’re online, then select ',
+  stoppedResume: 'Resume',
+  stoppedTail: '. It picks up where it left off.',
+  resume: 'Resume',
+  paused: 'Paused when the page closed',
+  pausedMade: ' MB made it. To finish, choose the same ',
+  pausedTail: ' files again.',
+  pausedTailOne: ' file again.',
+  pickAgain: 'Choose the files again',
+  mismatchLead: '“',
+  mismatchMiddle: '” isn’t part of this upload. Choose the same ',
+  mismatchTail: ' files as before.',
+  mismatchTailOne: ' file as before.',
+  signedOutHeading: 'You’re signed out',
+  signedOut: 'Sign in again to continue. Your uploads stay on this page, and you can finish each one here.',
+  signInAgain: 'Sign in again'
+};
+
+/**
+ * The status line of a row the server has taken past its bytes (deck
+ * `st_*`), keyed by the submission's state (`internal/intake/submission.go`);
+ * `checkingZip` is a `.zip`'s `checking` line.
+ */
+export const STATES = {
+  checking: 'Checking the files',
+  checkingZip: 'Unpacking and checking the files',
+  check_unfinished: 'The check didn’t finish',
+  matching: 'Looking up the album',
+  match_unavailable: 'Can’t look up albums right now',
+  pushed_back: 'Not found on MusicBrainz',
+  accepted: 'Found. It’s on its way into the library.',
+  acceptedUnlisted: 'On its way into Unlisted music'
+};
