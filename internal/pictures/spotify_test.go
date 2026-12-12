@@ -52,10 +52,14 @@ type fakeSpotify struct {
 
 	mu sync.Mutex
 	// tokenState is the token endpoint's answer: "", a grant; or
-	// "refused", "down".
+	// "refused", "down", "redirect", "long" (a grant stating a lifetime
+	// of decades).
 	tokenState string
 	// apiState is the API's answer: "", the fixtures; or "down",
-	// "throttled", "malformed", "offsite", "expired".
+	// "throttled", "malformed", "offsite", "expired", "to-image" (a
+	// redirect to the image host), "off-host-image" and "api-image" (an
+	// artist whose image is on another host, or on the API's), "no-artist"
+	// (an empty object).
 	apiState string
 	sent     []spotifyRequest
 	grants   int
@@ -97,9 +101,16 @@ func (f *fakeSpotify) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case tokenState == "down":
 			http.Error(w, "down", http.StatusServiceUnavailable)
+		case tokenState == "redirect":
+			http.Redirect(w, r, "https://accounts.spotify.com/elsewhere", http.StatusFound)
 		case tokenState == "refused" || id != spotifyValues["client_id"] || secret != spotifyValues["client_secret"]:
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte(`{"error":"invalid_client"}`))
+		case tokenState == "long":
+			f.mu.Lock()
+			f.grants++
+			f.mu.Unlock()
+			_, _ = w.Write([]byte(`{"access_token":"fixture-token","token_type":"Bearer","expires_in":999999999999}`))
 		default:
 			f.mu.Lock()
 			f.grants++
@@ -120,6 +131,14 @@ func (f *fakeSpotify) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(`{"images":[{"url":`))
 		case apiState == "offsite":
 			http.Redirect(w, r, "https://images.example/artist.json", http.StatusFound)
+		case apiState == "to-image":
+			http.Redirect(w, r, "https://i.scdn.co/image/640px", http.StatusFound)
+		case apiState == "off-host-image":
+			_, _ = w.Write([]byte(`{"id":"` + spotifyArtist + `","external_urls":{"spotify":"` + spotifyArtistLink + `"},"images":[{"url":"https://images.example/x.jpg","width":640,"height":640}]}`))
+		case apiState == "api-image":
+			_, _ = w.Write([]byte(`{"id":"` + spotifyArtist + `","external_urls":{"spotify":"` + spotifyArtistLink + `"},"images":[{"url":"https://api.spotify.com/v1/me","width":640,"height":640}]}`))
+		case apiState == "no-artist":
+			_, _ = w.Write([]byte(`{}`))
 		case r.URL.Path == "/v1/artists/"+spotifyArtist:
 			_, _ = w.Write(spotifyFixture(f.t, "artist"))
 		case r.URL.Path == "/v1/search" && r.URL.Query().Get("q") == "upc:"+spotifyBarcode:
@@ -139,6 +158,13 @@ func (f *fakeSpotify) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "unexpected host", http.StatusTeapot)
 	}
+}
+
+// advance moves clk on by d.
+func advance(clk *fakeClock, d time.Duration) {
+	clk.mu.Lock()
+	clk.now = clk.now.Add(d)
+	clk.mu.Unlock()
 }
 
 // freshSpotifyGrants gives the test an empty token cache, so no grant
@@ -270,14 +296,55 @@ func TestSpotify(t *testing.T) {
 		if fake.grants != 1 {
 			t.Errorf("grants after two finds = %d, want one", fake.grants)
 		}
-		clk.mu.Lock()
-		clk.now = clk.now.Add(time.Hour)
-		clk.mu.Unlock()
+		// The grant states an hour and is dropped a minute early: still
+		// kept at 58 minutes, asked for again at 59 and a half.
+		advance(clk, 58*time.Minute)
+		if _, err := src.find(t.Context(), photo, modeWalk); err != nil {
+			t.Fatal(err)
+		}
+		if fake.grants != 1 {
+			t.Errorf("grants at 58 minutes = %d, want one", fake.grants)
+		}
+		advance(clk, 90*time.Second)
 		if _, err := src.find(t.Context(), photo, modeWalk); err != nil {
 			t.Fatal(err)
 		}
 		if fake.grants != 2 {
-			t.Errorf("grants after the hour = %d, want two", fake.grants)
+			t.Errorf("grants at 59 and a half minutes = %d, want two", fake.grants)
+		}
+	})
+
+	t.Run("a stated lifetime past an hour is capped", func(t *testing.T) {
+		freshSpotifyGrants(t)
+		fake.set("long", "")
+		if _, err := src.find(t.Context(), photo, modeWalk); err != nil {
+			t.Fatal(err)
+		}
+		advance(clk, time.Hour)
+		if _, err := src.find(t.Context(), photo, modeWalk); err != nil {
+			t.Fatal(err)
+		}
+		if fake.grants != 2 {
+			t.Errorf("grants after an hour of a grant stating decades = %d, want two", fake.grants)
+		}
+	})
+
+	t.Run("a changed secret is asked for its own grant", func(t *testing.T) {
+		freshSpotifyGrants(t)
+		fake.set("", "")
+		if _, err := src.find(t.Context(), photo, modeWalk); err != nil {
+			t.Fatal(err)
+		}
+		other := newSpotify(sourceDeps{fetch: f, values: map[string]string{
+			"client_id": spotifyValues["client_id"], "client_secret": "00000000000000000000000000000000",
+		}, log: slog.New(slog.DiscardHandler)})
+		fake.set("", "")
+		if _, err := other.find(t.Context(), photo, modeWalk); !errors.Is(err, errSourceFailed) {
+			t.Errorf("find with a secret Spotify refuses = %v, want errSourceFailed", err)
+		}
+		sent := fake.requests()
+		if len(sent) != 1 || sent[0].host != "accounts.spotify.com" || sent[0].basicSecret != "00000000000000000000000000000000" {
+			t.Errorf("requests = %+v, want one grant request with the new secret and the kept grant unused", sent)
 		}
 	})
 
@@ -290,6 +357,8 @@ func TestSpotify(t *testing.T) {
 		{"a 429", "", "throttled"},
 		{"a malformed body", "", "malformed"},
 		{"an expired token", "", "expired"},
+		{"a redirected grant", "redirect", ""},
+		{"a body with no artist", "", "no-artist"},
 	}
 	for _, tt := range failures {
 		t.Run("a failure: "+tt.name, func(t *testing.T) {
@@ -336,6 +405,20 @@ func TestSpotify(t *testing.T) {
 			}
 		}
 	})
+
+	for _, state := range []string{"to-image", "off-host-image", "api-image"} {
+		t.Run("the bearer's request and the image's each keep to their host: "+state, func(t *testing.T) {
+			fake.set("", state)
+			if got, err := src.find(t.Context(), photo, modeWalk); !errors.Is(err, errHostRefused) || got != nil {
+				t.Errorf("find = %v, %v; want errHostRefused", got, err)
+			}
+			for _, s := range fake.requests() {
+				if s.host == "i.scdn.co" || s.host == "images.example" || s.path == "/v1/me" {
+					t.Errorf("request to %s%s, want none past the API", s.host, s.path)
+				}
+			}
+		})
+	}
 
 	t.Run("no saved pair is a failure", func(t *testing.T) {
 		fake.set("", "")

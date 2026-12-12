@@ -17,8 +17,14 @@ import (
 )
 
 // spotifyHosts are Spotify's account service, its Web API, and its
-// image host.
+// image host. Each request reaches only its own one, so the bearer the
+// API takes never follows a redirect to another.
 var spotifyHosts = []string{"accounts.spotify.com", "api.spotify.com", "i.scdn.co"}
+
+var (
+	spotifyAPIHost   = spotifyHosts[1:2]
+	spotifyImageHost = spotifyHosts[2:3]
+)
 
 var (
 	// spotifyArtistPath is the path of an artist's open.spotify.com page,
@@ -36,6 +42,10 @@ var (
 // dropped, so no request leaves with one that lapses on the way.
 const grantEarly = time.Minute
 
+// grantMaxLife caps the lifetime a grant states, which is outside input.
+// Spotify grants an hour.
+const grantMaxLife = time.Hour
+
 // spotify is the Spotify cover and photo source. It signs in with the
 // saved client id and secret for a client-credentials token, which it
 // keeps until it expires; finds a photo by the artist's linked Spotify
@@ -52,6 +62,7 @@ func newSpotify(d sourceDeps) source { return spotify{fetch: d.fetch, values: d.
 // A spotifyEntity is the part of an artist or an album the adapter
 // reads. Spotify lists images largest first.
 type spotifyEntity struct {
+	ID           string `json:"id"`
 	ExternalURLs struct {
 		Spotify string `json:"spotify"`
 	} `json:"external_urls"`
@@ -84,7 +95,7 @@ func (s spotify) find(ctx context.Context, t target, _ mode) ([]candidate, error
 	if err != nil {
 		return nil, err
 	}
-	r, err := s.fetch.get(ctx, spotifyHosts, "https://api.spotify.com"+path,
+	r, err := s.fetch.get(ctx, spotifyAPIHost, "https://api.spotify.com"+path,
 		http.Header{"Authorization": {"Bearer " + bearer}, "Accept": {"application/json"}})
 	switch {
 	case err != nil:
@@ -103,7 +114,7 @@ func (s spotify) find(ctx context.Context, t target, _ mode) ([]candidate, error
 	if err != nil || len(entity.Images) == 0 {
 		return nil, err
 	}
-	img, err := s.fetch.get(ctx, spotifyHosts, entity.Images[0].URL, acceptImages)
+	img, err := s.fetch.get(ctx, spotifyImageHost, entity.Images[0].URL, acceptImages)
 	switch {
 	case err != nil:
 		return nil, err
@@ -124,6 +135,11 @@ func spotifyAnswer(k kind, body []byte) (spotifyEntity, error) {
 		var artist spotifyEntity
 		if err := json.Unmarshal(body, &artist); err != nil {
 			return spotifyEntity{}, fmt.Errorf("%w: spotify artist: %v", errSourceFailed, err)
+		}
+		// An artist with no images is a clean nothing; a body with no id
+		// is no artist at all.
+		if artist.ID == "" {
+			return spotifyEntity{}, fmt.Errorf("%w: spotify answered no artist", errSourceFailed)
 		}
 		return artist, nil
 	}
@@ -241,6 +257,10 @@ func askSpotifyGrant(ctx context.Context, f *fetcher, id, secret string) (string
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err == nil {
+		// A body cut short at the deadline can read as complete.
+		err = ctx.Err()
+	}
 	if err != nil {
 		return "", 0, fmt.Errorf("read the spotify grant: %w", err)
 	}
@@ -253,7 +273,10 @@ func askSpotifyGrant(ctx context.Context, f *fetcher, id, secret string) (string
 		ExpiresIn   int    `json:"expires_in"`
 	}
 	err = json.Unmarshal(body, &grant)
-	life := time.Duration(grant.ExpiresIn) * time.Second
+	life := grantMaxLife
+	if grant.ExpiresIn < int(grantMaxLife/time.Second) {
+		life = time.Duration(grant.ExpiresIn) * time.Second
+	}
 	if err != nil || !strings.EqualFold(grant.TokenType, "bearer") || !grantShape.MatchString(grant.AccessToken) || life <= grantEarly {
 		return "", 0, fmt.Errorf("%w: spotify gave no usable grant", errSourceFailed)
 	}
