@@ -27,9 +27,9 @@ const minUploadSide = 500
 // sourceUpload names a picture a member uploaded as its source.
 const sourceUpload = "upload"
 
-// pictureColumns are the columns scanPicture reads, from a picture row
+// pictureSelect are the columns scanPicture reads, from a picture row
 // r joined to its picture p.
-const pictureColumns = `SELECT r.id, r.user_id, r.state, r.source, r.credit, r.license, r.source_url, p.hash`
+const pictureSelect = `SELECT r.id, r.user_id, r.state, r.source, r.credit, r.license, r.source_url, p.hash`
 
 // A Service answers the picture operations, [ops.Pictures], over a
 // [Store].
@@ -57,7 +57,7 @@ type pictureRow struct {
 	hash                              []byte
 }
 
-// scanPicture reads pictureColumns into r, then any columns after them
+// scanPicture reads pictureSelect into r, then any columns after them
 // into extra.
 func scanPicture(sc interface{ Scan(...any) error }, r *pictureRow, extra ...any) error {
 	return sc.Scan(append([]any{&r.id, &r.owner, &r.state, &r.source, &r.credit, &r.license, &r.sourceAt, &r.hash}, extra...)...)
@@ -132,7 +132,7 @@ func (v *Service) cover(ctx context.Context, release string, sub id.ID) (*pictur
 		where, arg = `r.unlisted_submission_id = ?`, sub
 	}
 	var r pictureRow
-	err := scanPicture(v.store.h.QueryRow(ctx, pictureColumns+` FROM covers r LEFT JOIN pictures p ON p.id = r.picture_id WHERE `+where, arg), &r)
+	err := scanPicture(v.store.h.QueryRow(ctx, pictureSelect+` FROM covers r LEFT JOIN pictures p ON p.id = r.picture_id WHERE `+where, arg), &r)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -182,7 +182,7 @@ func (v *Service) GetSubmissionPictures(ctx context.Context, actor identity.Acto
 	artists, err := store.QueryAll(ctx, v.store.h, func(rows *sql.Rows) (artistPicture, error) {
 		var a artistPicture
 		return a, scanPicture(rows, &a.pictureRow, &a.name, &a.carrier)
-	}, pictureColumns+`, r.name, r.submission_id FROM artist_photos r JOIN artist_carriers c ON c.artist_photo_id = r.id
+	}, pictureSelect+`, r.name, r.submission_id FROM artist_photos r JOIN artist_carriers c ON c.artist_photo_id = r.id
 		LEFT JOIN pictures p ON p.id = r.picture_id WHERE c.submission_id = ? ORDER BY c.rowid`, sub.id)
 	if err != nil {
 		return ops.GetSubmissionPicturesResponse{}, fmt.Errorf("read the artists of %s: %w", sub.id, err)
@@ -231,46 +231,46 @@ func (v *Service) carrierCover(ctx context.Context, carrier id.ID) ([]byte, erro
 	return row.hash, nil
 }
 
-// A target is the row an upload changes: a cover's, or else an
+// A changeTarget is the row an upload changes: a cover's, or else an
 // artist photo's.
-type target struct {
+type changeTarget struct {
 	cover bool
 	row   pictureRow
 }
 
 // target resolves the row req names for actor: a cover by its album's
 // submission, or a photo by its artist.
-func (v *Service) target(ctx context.Context, actor identity.Actor, admin bool, req ops.UploadPictureRequest) (target, error) {
+func (v *Service) target(ctx context.Context, actor identity.Actor, admin bool, req ops.UploadPictureRequest) (changeTarget, error) {
 	switch {
 	case req.Kind == "cover" && req.SubmissionID != nil && req.ArtistID == nil:
 		sub, err := v.subject(ctx, actor, admin, *req.SubmissionID)
 		if err != nil {
-			return target{}, err
+			return changeTarget{}, err
 		}
 		if !sub.album {
-			return target{}, ops.NewError(ops.CodeConflict, "separate tracks have no cover")
+			return changeTarget{}, ops.NewError(ops.CodeConflict, "separate tracks have no cover")
 		}
 		row, err := v.cover(ctx, sub.release, sub.id)
 		if err != nil {
-			return target{}, err
+			return changeTarget{}, err
 		}
 		if row == nil {
-			return target{}, ops.NewError(ops.CodeConflict, "the library has not looked for this album's cover yet")
+			return changeTarget{}, ops.NewError(ops.CodeConflict, "the library has not looked for this album's cover yet")
 		}
-		return target{cover: true, row: *row}, nil
+		return changeTarget{cover: true, row: *row}, nil
 	case req.Kind == "photo" && req.ArtistID != nil && req.SubmissionID == nil:
 		var r pictureRow
-		err := scanPicture(v.store.h.QueryRow(ctx, pictureColumns+` FROM artist_photos r LEFT JOIN pictures p ON p.id = r.picture_id
+		err := scanPicture(v.store.h.QueryRow(ctx, pictureSelect+` FROM artist_photos r LEFT JOIN pictures p ON p.id = r.picture_id
 			WHERE r.id = ?`, *req.ArtistID), &r)
 		if errors.Is(err, sql.ErrNoRows) {
-			return target{}, ops.NewError(ops.CodeNotFound, "no such artist")
+			return changeTarget{}, ops.NewError(ops.CodeNotFound, "no such artist")
 		}
 		if err != nil {
-			return target{}, fmt.Errorf("read artist %s: %w", *req.ArtistID, err)
+			return changeTarget{}, fmt.Errorf("read artist %s: %w", *req.ArtistID, err)
 		}
-		return target{row: r}, nil
+		return changeTarget{row: r}, nil
 	}
-	return target{}, ops.NewError(ops.CodeInvalidRequest, "a cover names its submission_id and a photo its artist_id")
+	return changeTarget{}, ops.NewError(ops.CodeInvalidRequest, "a cover names its submission_id and a photo its artist_id")
 }
 
 // UploadPicture implements [ops.Pictures].
@@ -337,7 +337,7 @@ func refusal(detail ops.Detail, reason string) error {
 // setPicture stores n and makes it t's picture, with the uploader as
 // its source and no credit, in one write. The file is written first, so
 // no row names a missing one.
-func (v *Service) setPicture(ctx context.Context, t target, n normalized) error {
+func (v *Service) setPicture(ctx context.Context, t changeTarget, n normalized) error {
 	if err := v.store.writeFile(n); err != nil {
 		return err
 	}

@@ -90,7 +90,7 @@ func newOpsFixture(t *testing.T) *opsFixture {
 			t.Fatal(err)
 		}
 		a := intake.AcceptedAlbum{Submission: mustID(t, c.sub), Uploader: identity.UserID(mustID(t, c.member)), ReleaseID: c.release}
-		if err := f.s.writeCover(t.Context(), a, &n); err != nil {
+		if err := f.s.writeCover(t.Context(), a, &kept{pic: n, source: "files"}); err != nil {
 			t.Fatal(err)
 		}
 	}
