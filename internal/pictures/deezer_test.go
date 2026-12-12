@@ -254,6 +254,10 @@ func TestDeezer(t *testing.T) {
 		{"a malformed search", unlinked, map[string]string{deezerSearchReq: `<!doctype html>`}, nil},
 		{"a search of another shape", unlinked, map[string]string{deezerSearchReq: `{"data":"Portishead"}`}, nil},
 		{"an empty artist", linked, map[string]string{deezerArtistReq: `{}`}, nil},
+		{"an artist with a picture and no id", linked, map[string]string{deezerArtistReq: `{"picture_xl":"https://` + deezerPortisheadImg + `"}`}, nil},
+		{"an artist with no picture field", linked, map[string]string{deezerArtistReq: `{"id":1069}`}, nil},
+		{"an album whose cover is null", cover, map[string]string{deezerAlbumReq: `{"id":302127,"cover_xl":null}`}, nil},
+		{"a search entry with no picture field", unlinked, map[string]string{deezerSearchReq: `{"data":[{"id":1069}]}`}, nil},
 		{"a null album", cover, map[string]string{deezerAlbumReq: `null`}, nil},
 		{"an image that answers 503", linked, map[string]string{deezerArtistReq: deezerFixture(t, "artist.json")},
 			map[string]int{deezerPortisheadImg: http.StatusServiceUnavailable}},
@@ -267,6 +271,17 @@ func TestDeezer(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("an image that answers 404 is a clean nothing", func(t *testing.T) {
+		fake.reset(map[string]string{deezerArtistReq: deezerFixture(t, "artist.json")},
+			map[string]int{deezerPortisheadImg: http.StatusNotFound})
+		if got, err := src.find(t.Context(), linked, modeWalk); err != nil || got != nil {
+			t.Errorf("find = %v, %v; want a clean nothing", got, err)
+		}
+		if want := []string{deezerArtistReq, deezerPortisheadImg}; !slices.Equal(fake.requests(), want) {
+			t.Errorf("requests = %q, want %q", fake.requests(), want)
+		}
+	})
 
 	t.Run("a redirect off Deezer's hosts is refused", func(t *testing.T) {
 		fake.reset(map[string]string{deezerArtistReq: deezerFixture(t, "artist.json")},

@@ -42,11 +42,13 @@ type deezer struct{ fetch *fetcher }
 func newDeezer(d sourceDeps) source { return deezer{fetch: d.fetch} }
 
 // deezerEntity is an artist or an album as the API answers it, or one
-// entry of a search. Only one of the two image fields is set.
+// entry of a search. Only one of the two image fields is set. Each is a
+// pointer, so a field Deezer stops sending reads as a failure, never as
+// no picture.
 type deezerEntity struct {
-	ID        int64  `json:"id"`
-	PictureXL string `json:"picture_xl"`
-	CoverXL   string `json:"cover_xl"`
+	ID        int64   `json:"id"`
+	PictureXL *string `json:"picture_xl"`
+	CoverXL   *string `json:"cover_xl"`
 }
 
 // A deezerImage is one image to fetch and the page its candidate links.
@@ -57,32 +59,38 @@ type deezerImage struct {
 
 func (s deezer) find(ctx context.Context, t target, m mode) ([]candidate, error) {
 	var images []deezerImage
+	var err error
 	switch {
 	case t.kind == kindCover && deezerBarcode.MatchString(t.barcode):
-		e, found, err := s.entity(ctx, "album/upc:"+t.barcode)
+		e, found, ferr := s.entity(ctx, "album/upc:"+t.barcode)
 		if !found {
-			return nil, err
+			return nil, ferr
 		}
-		images = deezerImages(images, e.CoverXL, "album", e.ID)
+		images, err = deezerImages(images, e.CoverXL, "album", e.ID)
 	case t.kind == kindPhoto:
 		if id, ok := deezerArtist(t); ok {
-			e, found, err := s.entity(ctx, "artist/"+id)
+			e, found, ferr := s.entity(ctx, "artist/"+id)
 			if !found {
-				return nil, err
+				return nil, ferr
 			}
-			images = deezerImages(images, e.PictureXL, "artist", e.ID)
+			images, err = deezerImages(images, e.PictureXL, "artist", e.ID)
 		} else if m == modePicker && t.name != "" {
 			var r struct {
 				Data []deezerEntity `json:"data"`
 			}
 			q := url.Values{"q": {t.name}, "limit": {strconv.Itoa(maxCandidates)}}
-			if found, err := s.api(ctx, "https://api.deezer.com/search/artist?"+q.Encode(), &r); !found {
-				return nil, err
+			if found, ferr := s.api(ctx, "https://api.deezer.com/search/artist?"+q.Encode(), &r); !found {
+				return nil, ferr
 			}
 			for _, e := range r.Data {
-				images = deezerImages(images, e.PictureXL, "artist", e.ID)
+				if images, err = deezerImages(images, e.PictureXL, "artist", e.ID); err != nil {
+					break
+				}
 			}
 		}
+	}
+	if err != nil {
+		return nil, err
 	}
 	// The search asks for at most maxCandidates, and this holds Deezer
 	// to it.
@@ -118,19 +126,24 @@ func deezerArtist(t target) (string, bool) {
 	return "", false
 }
 
-// deezerImages appends the image at uri, linking the entity's page under
-// section, unless uri names none. Deezer names a missing picture by an
-// address with an empty image id, so a path with an empty segment is no
-// picture.
-func deezerImages(images []deezerImage, uri, section string, id int64) []deezerImage {
+// deezerImages appends the image at field, linking the entity's page
+// under section, unless the field names none. Deezer names a missing
+// picture by an address with an empty image id, so a path with an empty
+// segment is no picture. A field the answer left out, or null, is a
+// failure.
+func deezerImages(images []deezerImage, field *string, section string, id int64) ([]deezerImage, error) {
+	if field == nil {
+		return images, fmt.Errorf("%w: deezer answered no image field", errSourceFailed)
+	}
+	uri := *field
 	if u, err := url.Parse(uri); uri == "" || (err == nil && strings.Contains(u.Path, "//")) {
-		return images
+		return images, nil
 	}
 	var page string
 	if id > 0 {
 		page = "https://www.deezer.com/" + section + "/" + strconv.FormatInt(id, 10)
 	}
-	return append(images, deezerImage{uri: uri, page: page})
+	return append(images, deezerImage{uri: uri, page: page}), nil
 }
 
 // entity reads the artist or album at path. An answer that names no
