@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -69,6 +70,10 @@ func (d *fakeDiscogs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"/releases/581216": "release.json",
 		"/database/search": "search.json",
 	}
+	if state == "noimages" {
+		fixture[r.URL.Path] = "noimages.json"
+		state = "found"
+	}
 	switch state {
 	case "found":
 		name, ok := fixture[r.URL.Path]
@@ -82,13 +87,6 @@ func (d *fakeDiscogs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(body)
-	case "noimages":
-		body, err := os.ReadFile("testdata/discogs/noimages.json")
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
 		_, _ = w.Write(body)
 	case "absent":
 		http.NotFound(w, r)
@@ -141,76 +139,69 @@ func TestDiscogs(t *testing.T) {
 		}
 	})
 
-	t.Run("an artist's photo, the primary image first", func(t *testing.T) {
-		d.set("found", "")
-		got, err := src.find(t.Context(), portishead, modeWalk)
-		if err != nil || len(got) != 2 {
-			t.Fatalf("find = %d candidates, %v; want two", len(got), err)
-		}
-		if !bytes.Equal(got[0].data, d.images["/artist-2774-primary.jpg"]) || !bytes.Equal(got[1].data, d.images["/artist-2774-secondary.jpg"]) {
-			t.Error("candidates are not the primary image, then the secondary")
-		}
-		for _, c := range got {
-			if c.credit != "Data provided by Discogs" || c.license != "" || c.sourceURL != "https://www.discogs.com/artist/2774-Portishead" {
-				t.Errorf("candidate credit %q, license %q, page %q; want Discogs's credit, no license, and the artist's uri", c.credit, c.license, c.sourceURL)
+	found := []struct {
+		name   string
+		target target
+		mode   mode
+		images []string
+		pages  []string
+		want   []discogsRequest
+	}{
+		{
+			name:   "an artist's photo, the primary image first",
+			target: portishead,
+			mode:   modeWalk,
+			images: []string{"/artist-2774-primary.jpg", "/artist-2774-secondary.jpg"},
+			pages:  []string{"https://www.discogs.com/artist/2774-Portishead", "https://www.discogs.com/artist/2774-Portishead"},
+			want: []discogsRequest{
+				{hostPath: "api.discogs.com/artists/2774", auth: wantAuth},
+				{hostPath: "i.discogs.com/artist-2774-primary.jpg"},
+				{hostPath: "i.discogs.com/artist-2774-secondary.jpg"},
+			},
+		},
+		{
+			name:   "a release's cover, the primary image first",
+			target: dummy,
+			mode:   modeWalk,
+			images: []string{"/release-581216-front.jpg", "/release-581216-back.jpg"},
+			pages:  []string{"https://www.discogs.com/release/581216-Portishead-Dummy", "https://www.discogs.com/release/581216-Portishead-Dummy"},
+			want: []discogsRequest{
+				{hostPath: "api.discogs.com/releases/581216", auth: wantAuth},
+				{hostPath: "i.discogs.com/release-581216-front.jpg"},
+				{hostPath: "i.discogs.com/release-581216-back.jpg"},
+			},
+		},
+		{
+			name:   "a search by name in picker mode",
+			target: unlinked,
+			mode:   modePicker,
+			images: []string{"/search-2774.jpg", "/search-46183.jpg"},
+			pages:  []string{"https://www.discogs.com/artist/2774", "https://www.discogs.com/artist/46183"},
+			want: []discogsRequest{
+				{hostPath: "api.discogs.com/database/search", query: "q=Portishead&type=artist", auth: wantAuth},
+				{hostPath: "i.discogs.com/search-2774.jpg"},
+				{hostPath: "i.discogs.com/search-46183.jpg"},
+			},
+		},
+	}
+	for _, tt := range found {
+		t.Run(tt.name, func(t *testing.T) {
+			d.set("found", "")
+			got, err := src.find(t.Context(), tt.target, tt.mode)
+			if err != nil || len(got) != len(tt.images) {
+				t.Fatalf("find = %d candidates, %v; want %d", len(got), err, len(tt.images))
 			}
-		}
-		want := []discogsRequest{
-			{hostPath: "api.discogs.com/artists/2774", auth: wantAuth},
-			{hostPath: "i.discogs.com/artist-2774-primary.jpg"},
-			{hostPath: "i.discogs.com/artist-2774-secondary.jpg"},
-		}
-		if seen := d.requests(); !slices.Equal(seen, want) {
-			t.Errorf("requests = %+v, want %+v", seen, want)
-		}
-	})
-
-	t.Run("a release's cover, the primary image first", func(t *testing.T) {
-		d.set("found", "")
-		got, err := src.find(t.Context(), dummy, modeWalk)
-		if err != nil || len(got) != 2 {
-			t.Fatalf("find = %d candidates, %v; want two", len(got), err)
-		}
-		if !bytes.Equal(got[0].data, d.images["/release-581216-front.jpg"]) || !bytes.Equal(got[1].data, d.images["/release-581216-back.jpg"]) {
-			t.Error("candidates are not the primary image, then the secondary")
-		}
-		for _, c := range got {
-			if c.credit != "Data provided by Discogs" || c.license != "" || c.sourceURL != "https://www.discogs.com/release/581216-Portishead-Dummy" {
-				t.Errorf("candidate credit %q, license %q, page %q; want Discogs's credit, no license, and the release's uri", c.credit, c.license, c.sourceURL)
+			for i, c := range got {
+				if !bytes.Equal(c.data, d.images[tt.images[i]]) || c.credit != "Data provided by Discogs" || c.license != "" || c.sourceURL != tt.pages[i] {
+					t.Errorf("candidate %d: credit %q, license %q, page %q; want %s with Discogs's credit, no license, and page %s",
+						i, c.credit, c.license, c.sourceURL, tt.images[i], tt.pages[i])
+				}
 			}
-		}
-		want := []discogsRequest{
-			{hostPath: "api.discogs.com/releases/581216", auth: wantAuth},
-			{hostPath: "i.discogs.com/release-581216-front.jpg"},
-			{hostPath: "i.discogs.com/release-581216-back.jpg"},
-		}
-		if seen := d.requests(); !slices.Equal(seen, want) {
-			t.Errorf("requests = %+v, want %+v", seen, want)
-		}
-	})
-
-	t.Run("a search by name in picker mode", func(t *testing.T) {
-		d.set("found", "")
-		got, err := src.find(t.Context(), unlinked, modePicker)
-		if err != nil || len(got) != 2 {
-			t.Fatalf("find = %d candidates, %v; want two", len(got), err)
-		}
-		pages := []string{"https://www.discogs.com/artist/2774", "https://www.discogs.com/artist/46183"}
-		images := []string{"/search-2774.jpg", "/search-46183.jpg"}
-		for i, c := range got {
-			if !bytes.Equal(c.data, d.images[images[i]]) || c.credit != "Data provided by Discogs" || c.license != "" || c.sourceURL != pages[i] {
-				t.Errorf("candidate %d: credit %q, license %q, page %q; want %s with Discogs's credit and page %s", i, c.credit, c.license, c.sourceURL, images[i], pages[i])
+			if seen := d.requests(); !slices.Equal(seen, tt.want) {
+				t.Errorf("requests = %+v, want %+v", seen, tt.want)
 			}
-		}
-		want := []discogsRequest{
-			{hostPath: "api.discogs.com/database/search", query: "q=Portishead&type=artist", auth: wantAuth},
-			{hostPath: "i.discogs.com/search-2774.jpg"},
-			{hostPath: "i.discogs.com/search-46183.jpg"},
-		}
-		if seen := d.requests(); !slices.Equal(seen, want) {
-			t.Errorf("requests = %+v, want %+v", seen, want)
-		}
-	})
+		})
+	}
 
 	t.Run("picker mode with a linked id looks it up and searches nothing", func(t *testing.T) {
 		d.set("found", "")
@@ -296,7 +287,7 @@ func TestDiscogs(t *testing.T) {
 		for _, state := range []string{"down", "refused", "malformed", "offsite"} {
 			d.set(state, "")
 			_, err := src.find(t.Context(), portishead, modePicker)
-			if err == nil || bytes.Contains([]byte(err.Error()), []byte(discogsTestToken)) {
+			if err == nil || strings.Contains(err.Error(), discogsTestToken) {
 				t.Errorf("%s: error %v; want one that does not quote the token", state, err)
 			}
 		}

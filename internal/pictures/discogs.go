@@ -42,16 +42,18 @@ type discogs struct {
 
 func newDiscogs(d sourceDeps) source { return discogs{fetch: d.fetch, token: d.values["token"]} }
 
-// A discogsImageRef is one image as the API lists it.
-type discogsImageRef struct {
+// A discogsImage is one image as the API lists it, and the page its
+// candidate links.
+type discogsImage struct {
 	Type string `json:"type"`
 	URI  string `json:"uri"`
+	page string
 }
 
 // discogsEntity is an artist or a release as the API answers it.
 type discogsEntity struct {
-	URI    string            `json:"uri"`
-	Images []discogsImageRef `json:"images"`
+	URI    string         `json:"uri"`
+	Images []discogsImage `json:"images"`
 }
 
 // discogsSearch is a database search's answer.
@@ -63,43 +65,46 @@ type discogsSearch struct {
 	} `json:"results"`
 }
 
-// A discogsImage is one image to fetch and the page its candidate
-// links.
-type discogsImage struct {
-	uri  string
-	page string
-}
-
 func (s discogs) find(ctx context.Context, t target, m mode) ([]candidate, error) {
 	if !discogsSavedShape.MatchString(s.token) {
 		return nil, fmt.Errorf("%w: discogs has no usable token", errSourceFailed)
 	}
-	var images []discogsImage
-	var err error
-	switch {
-	case t.kind == kindCover && len(t.discogsIDs) > 0 && discogsID.MatchString(t.discogsIDs[0]):
-		images, err = s.entity(ctx, "releases/"+t.discogsIDs[0])
-	case t.kind == kindPhoto:
-		if id, ok := discogsArtist(t); ok {
-			images, err = s.entity(ctx, "artists/"+id)
-		} else if m == modePicker && t.name != "" {
-			images, err = s.search(ctx, t.name)
-		}
-	}
+	images, err := s.lookup(ctx, t, m)
 	if err != nil {
 		return nil, err
 	}
+	// The walk takes at most maxCandidates too, but only once they are
+	// fetched, and each image waits its paced turn on the image host.
 	var cands []candidate
 	for _, img := range images[:min(len(images), maxCandidates)] {
-		data, ok, err := s.image(ctx, img.uri)
-		switch {
-		case err != nil:
+		data, ok, err := s.image(ctx, img.URI)
+		if err != nil {
 			return nil, err
-		case ok:
+		}
+		if ok {
 			cands = append(cands, candidate{data: data, credit: discogsCredit, sourceURL: img.page})
 		}
 	}
 	return cands, nil
+}
+
+// lookup answers the images t's linked release or artist holds, or, in
+// picker mode, those of the artists a search by t's name finds.
+func (s discogs) lookup(ctx context.Context, t target, m mode) ([]discogsImage, error) {
+	switch t.kind {
+	case kindCover:
+		if len(t.discogsIDs) > 0 && discogsID.MatchString(t.discogsIDs[0]) {
+			return s.entity(ctx, "releases/"+t.discogsIDs[0])
+		}
+	case kindPhoto:
+		if id, ok := discogsArtist(t); ok {
+			return s.entity(ctx, "artists/"+id)
+		}
+		if m == modePicker && t.name != "" {
+			return s.search(ctx, t.name)
+		}
+	}
+	return nil, nil
 }
 
 // discogsArtist returns the artist id of the first of t's links that is
@@ -131,14 +136,13 @@ func (s discogs) entity(ctx context.Context, path string) ([]discogsImage, error
 		return nil, err
 	}
 	// The stable sort keeps Discogs's order among the rest.
-	slices.SortStableFunc(e.Images, func(a, b discogsImageRef) int {
+	slices.SortStableFunc(e.Images, func(a, b discogsImage) int {
 		return cmp.Compare(rankPrimary(a.Type), rankPrimary(b.Type))
 	})
-	images := make([]discogsImage, 0, len(e.Images))
-	for _, img := range e.Images {
-		images = append(images, discogsImage{uri: img.URI, page: e.URI})
+	for i := range e.Images {
+		e.Images[i].page = e.URI
 	}
-	return images, nil
+	return e.Images, nil
 }
 
 func rankPrimary(imageType string) int {
@@ -162,7 +166,7 @@ func (s discogs) search(ctx context.Context, name string) ([]discogsImage, error
 		if res.Type != "artist" || res.CoverImage == "" {
 			continue
 		}
-		images = append(images, discogsImage{uri: res.CoverImage, page: "https://www.discogs.com/artist/" + strconv.FormatInt(res.ID, 10)})
+		images = append(images, discogsImage{URI: res.CoverImage, page: "https://www.discogs.com/artist/" + strconv.FormatInt(res.ID, 10)})
 	}
 	return images, nil
 }
