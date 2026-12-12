@@ -12,6 +12,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/store"
+	"github.com/glw907/dubplate/internal/tokens"
 )
 
 // useFetcher makes f the process's fetcher until t ends. No test in
@@ -69,7 +70,7 @@ func TestWalkRetriesAFailure(t *testing.T) {
 
 	// archive serves the fake Cover Art Archive with answer and counts
 	// the requests it takes.
-	archive := func(t *testing.T, answer string) (func() int, *fetcher) {
+	archive := func(t *testing.T, answer string) func() int {
 		t.Helper()
 		var mu sync.Mutex
 		asks := 0
@@ -90,7 +91,7 @@ func TestWalkRetriesAFailure(t *testing.T) {
 		}))
 		f.timeout = 50 * time.Millisecond
 		useFetcher(t, f)
-		return func() int { mu.Lock(); defer mu.Unlock(); return asks }, f
+		return func() int { mu.Lock(); defer mu.Unlock(); return asks }
 	}
 	fill := func(t *testing.T, f *fillFixture) {
 		t.Helper()
@@ -104,7 +105,7 @@ func TestWalkRetriesAFailure(t *testing.T) {
 			f := newFillFixture(t)
 			clk := &fakeClock{now: testNow}
 			f.s.now = clk.Now
-			asks, _ := archive(t, fault)
+			asks := archive(t, fault)
 			f.album(t, id.ID{0x01}, f.a, "accepted", caaRelease, 10)
 
 			fill(t, f)
@@ -137,6 +138,14 @@ func TestWalkRetriesAFailure(t *testing.T) {
 			if n := asks(); n != 9 {
 				t.Errorf("a resting row was walked again: %d asks, want 9", n)
 			}
+
+			// A new plan ends the rest and starts the schedule afresh.
+			setList(t, f.h, coverOrderSetting.Key, "files,cover_art_archive,discogs,deezer")
+			fill(t, f)
+			due := clk.Now().Add(time.Minute).UnixMicro()
+			if r := readRetry(t, f.h, "covers", "mb_release_id", caaRelease); asks() != 10 || r.tries != 1 || r.next.Int64 != due {
+				t.Errorf("after a new plan: %d asks and %+v, want 10 asks, tries 1, next try at %d", asks(), r, due)
+			}
 		})
 	}
 
@@ -144,7 +153,7 @@ func TestWalkRetriesAFailure(t *testing.T) {
 		f := newFillFixture(t)
 		clk := &fakeClock{now: testNow}
 		f.s.now = clk.Now
-		asks, _ := archive(t, "404")
+		asks := archive(t, "404")
 		f.album(t, id.ID{0x01}, f.a, "accepted", caaRelease, 10)
 		fill(t, f)
 		if r := readRetry(t, f.h, "covers", "mb_release_id", caaRelease); r.state != "none" || r.tries != 0 || r.next.Valid {
@@ -161,7 +170,7 @@ func TestWalkRetriesAFailure(t *testing.T) {
 		f := newFillFixture(t)
 		clk := &fakeClock{now: testNow}
 		f.s.now = clk.Now
-		asks, _ := archive(t, "503")
+		asks := archive(t, "503")
 		f.album(t, id.ID{0x01}, f.a, "accepted", caaRelease, 10,
 			file{rel: "cover.jpg", role: "extra", data: solid(t, 800, 800, red)})
 		fill(t, f)
@@ -244,8 +253,8 @@ func useSources(t *testing.T, srcs map[string]source) {
 
 // TestWalkAgainOnANewPlan proves a row a walk left with no picture, a
 // none cover and an artist on the fallback, is walked again once the
-// source lists change, by a reorder or a source turned on, and that a
-// found row and an unchanged plan walk nothing. Fixture states: a
+// source lists change, by a reorder or a source turned on, or a token
+// is saved, and that a found row and an unchanged plan walk nothing. Fixture states: a
 // matched album whose cover the archive holds, an unlisted album no
 // source has a cover for, an artist with a photo, and an artist with
 // none carried by the album with a cover, so it shows that cover. Every
@@ -262,8 +271,9 @@ func TestWalkAgainOnANewPlan(t *testing.T) {
 			}
 			return nil
 		}},
-		"files":  recordingSource{name: "files", calls: &calls, answer: nothing},
-		"deezer": recordingSource{name: "deezer", calls: &calls, answer: nothing},
+		"files":   recordingSource{name: "files", calls: &calls, answer: nothing},
+		"deezer":  recordingSource{name: "deezer", calls: &calls, answer: nothing},
+		"discogs": recordingSource{name: "discogs", calls: &calls, answer: nothing},
 		"wikimedia_commons": recordingSource{name: "wikimedia_commons", calls: &calls, answer: func(tg target) []candidate {
 			if tg.name == "Portishead" {
 				return []candidate{pic(t, 600, 450, green, "commons")}
@@ -316,6 +326,17 @@ func TestWalkAgainOnANewPlan(t *testing.T) {
 	round("after a source is turned on", []string{"cover_art_archive:unlisted", "deezer:unlisted", "files:unlisted",
 		"wikimedia_commons:Beth Gibbons"})
 	round("the new plan again", nil)
+
+	setList(t, f.h, coverSourcesSetting.Key, "cover_art_archive,files,deezer,discogs")
+	round("after Discogs is turned on with no token", []string{"cover_art_archive:unlisted", "deezer:unlisted", "files:unlisted",
+		"wikimedia_commons:Beth Gibbons"})
+	round("Discogs still with no token", nil)
+	if err := tokens.Leaf(f.stateDir).Write("discogs", map[string]string{"token": "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd"}); err != nil {
+		t.Fatal(err)
+	}
+	round("after Discogs' token is saved", []string{"cover_art_archive:unlisted", "deezer:unlisted", "discogs:unlisted",
+		"files:unlisted", "wikimedia_commons:Beth Gibbons"})
+	round("the token's plan again", nil)
 
 	if r := readRetry(t, f.h, "covers", "mb_release_id", caaRelease); r.state != "found" {
 		t.Errorf("the matched album's cover = %+v, want found", r)
