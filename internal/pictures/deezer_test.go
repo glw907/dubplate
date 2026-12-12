@@ -252,6 +252,7 @@ func TestDeezer(t *testing.T) {
 		{"a malformed body", linked, map[string]string{deezerArtistReq: `{"id":1069,"picture_xl":`}, nil},
 		{"a spent quota", cover, map[string]string{deezerAlbumReq: deezerFixture(t, "quota.json")}, nil},
 		{"a malformed search", unlinked, map[string]string{deezerSearchReq: `<!doctype html>`}, nil},
+		{"a search of another shape", unlinked, map[string]string{deezerSearchReq: `{"data":"Portishead"}`}, nil},
 		{"an image that answers 503", linked, map[string]string{deezerArtistReq: deezerFixture(t, "artist.json")},
 			map[string]int{deezerPortisheadImg: http.StatusServiceUnavailable}},
 		{"an image that is no image", cover, map[string]string{deezerAlbumReq: deezerFixture(t, "album.json"), deezerDummyImg: "<!doctype html>"},

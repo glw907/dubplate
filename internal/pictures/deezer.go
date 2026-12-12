@@ -41,24 +41,12 @@ type deezer struct {
 
 func newDeezer(d sourceDeps) source { return deezer{fetch: d.fetch, log: d.log} }
 
-// deezerError is the error object Deezer answers in place of an entity.
-type deezerError struct {
-	Code int `json:"code"`
-}
-
 // deezerEntity is an artist or an album as the API answers it, or one
 // entry of a search. Only one of the two image fields is set.
 type deezerEntity struct {
-	ID        int64        `json:"id"`
-	PictureXL string       `json:"picture_xl"`
-	CoverXL   string       `json:"cover_xl"`
-	Error     *deezerError `json:"error"`
-}
-
-// deezerSearch is an artist search's answer.
-type deezerSearch struct {
-	Data  []deezerEntity `json:"data"`
-	Error *deezerError   `json:"error"`
+	ID        int64  `json:"id"`
+	PictureXL string `json:"picture_xl"`
+	CoverXL   string `json:"cover_xl"`
 }
 
 // A deezerImage is one image to fetch and the page its candidate links.
@@ -69,20 +57,35 @@ type deezerImage struct {
 
 func (s deezer) find(ctx context.Context, t target, m mode) ([]candidate, error) {
 	var images []deezerImage
-	var err error
 	switch {
 	case t.kind == kindCover && deezerBarcode.MatchString(t.barcode):
-		images, err = s.entity(ctx, "album/upc:"+t.barcode, "album")
+		var e deezerEntity
+		if found, err := s.api(ctx, "https://api.deezer.com/album/upc:"+t.barcode, &e); !found {
+			return nil, err
+		}
+		images = deezerImages(images, e.CoverXL, "album", e.ID)
 	case t.kind == kindPhoto:
 		if id, ok := deezerArtist(t); ok {
-			images, err = s.entity(ctx, "artist/"+id, "artist")
+			var e deezerEntity
+			if found, err := s.api(ctx, "https://api.deezer.com/artist/"+id, &e); !found {
+				return nil, err
+			}
+			images = deezerImages(images, e.PictureXL, "artist", e.ID)
 		} else if m == modePicker && t.name != "" {
-			images, err = s.search(ctx, t.name)
+			var r struct {
+				Data []deezerEntity `json:"data"`
+			}
+			q := url.Values{"q": {t.name}, "limit": {strconv.Itoa(maxCandidates)}}
+			if found, err := s.api(ctx, "https://api.deezer.com/search/artist?"+q.Encode(), &r); !found {
+				return nil, err
+			}
+			for _, e := range r.Data {
+				images = deezerImages(images, e.PictureXL, "artist", e.ID)
+			}
 		}
 	}
-	if err != nil {
-		return nil, err
-	}
+	// The search asks for at most maxCandidates, and this holds Deezer
+	// to it.
 	var cands []candidate
 	for _, img := range images[:min(len(images), maxCandidates)] {
 		data, ok, err := s.image(ctx, img.uri)
@@ -115,72 +118,25 @@ func deezerArtist(t target) (string, bool) {
 	return "", false
 }
 
-// entity answers the image of the artist or album at path, linking its
-// page under section. Deezer's "no data" is a clean nothing.
-func (s deezer) entity(ctx context.Context, path, section string) ([]deezerImage, error) {
-	var e deezerEntity
-	if found, err := s.api(ctx, "https://api.deezer.com/"+path, &e); !found {
-		return nil, err
-	}
-	if found, err := deezerAnswered(e.Error); !found {
-		return nil, err
-	}
-	return deezerImages(section, e), nil
-}
-
-// search answers the picture of each artist a name search finds, at
-// most maxCandidates, each linking that artist's page.
-func (s deezer) search(ctx context.Context, name string) ([]deezerImage, error) {
-	var r deezerSearch
-	q := url.Values{"q": {name}, "limit": {strconv.Itoa(maxCandidates)}}
-	if found, err := s.api(ctx, "https://api.deezer.com/search/artist?"+q.Encode(), &r); !found {
-		return nil, err
-	}
-	if found, err := deezerAnswered(r.Error); !found {
-		return nil, err
-	}
-	var images []deezerImage
-	for _, e := range r.Data {
-		images = append(images, deezerImages("artist", e)...)
-	}
-	return images, nil
-}
-
-// deezerAnswered reports whether an answer carries data. Deezer's "no
-// data" answers false and no error; any other error object is a
-// failure.
-func deezerAnswered(e *deezerError) (bool, error) {
-	switch {
-	case e == nil:
-		return true, nil
-	case e.Code == deezerNoData:
-		return false, nil
-	default:
-		return false, fmt.Errorf("%w: deezer answered error code %d", errSourceFailed, e.Code)
-	}
-}
-
-// deezerImages answers e's image, or none when it has none. Deezer names
-// a missing picture by an address with an empty image id, so a path with
-// an empty segment is no picture.
-func deezerImages(section string, e deezerEntity) []deezerImage {
-	uri := e.PictureXL
-	if section == "album" {
-		uri = e.CoverXL
-	}
+// deezerImages appends the image at uri, linking the entity's page under
+// section, unless uri names none. Deezer names a missing picture by an
+// address with an empty image id, so a path with an empty segment is no
+// picture.
+func deezerImages(images []deezerImage, uri, section string, id int64) []deezerImage {
 	if u, err := url.Parse(uri); uri == "" || (err == nil && strings.Contains(u.Path, "//")) {
-		return nil
+		return images
 	}
 	var page string
-	if e.ID > 0 {
-		page = "https://www.deezer.com/" + section + "/" + strconv.FormatInt(e.ID, 10)
+	if id > 0 {
+		page = "https://www.deezer.com/" + section + "/" + strconv.FormatInt(id, 10)
 	}
-	return []deezerImage{{uri: uri, page: page}}
+	return append(images, deezerImage{uri: uri, page: page})
 }
 
 // api sends GET rawURL and decodes the answer into v. It reports false
-// for a 404. Any other status but 200, and a body that does not decode,
-// is a failure.
+// with no error for a 404 and for Deezer's "no data", which it answers
+// with a 200 and an error object. Any other status but 200, any other
+// error object, and a body that does not decode, are failures.
 func (s deezer) api(ctx context.Context, rawURL string, v any) (bool, error) {
 	r, err := s.fetch.get(ctx, deezerHosts, rawURL, http.Header{"Accept": {"application/json"}})
 	switch {
@@ -191,8 +147,23 @@ func (s deezer) api(ctx context.Context, rawURL string, v any) (bool, error) {
 	case r.status != http.StatusOK:
 		return false, fmt.Errorf("%w: deezer status %d", errSourceFailed, r.status)
 	}
-	if err := json.Unmarshal(r.body, v); err != nil {
+	var answer struct {
+		Error *struct {
+			Code int `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(r.body, &answer); err != nil {
 		return false, fmt.Errorf("%w: deezer answered a malformed body: %v", errSourceFailed, err)
+	}
+	switch {
+	case answer.Error == nil:
+	case answer.Error.Code == deezerNoData:
+		return false, nil
+	default:
+		return false, fmt.Errorf("%w: deezer answered error code %d", errSourceFailed, answer.Error.Code)
+	}
+	if err := json.Unmarshal(r.body, v); err != nil {
+		return false, fmt.Errorf("%w: deezer answered an unexpected body: %v", errSourceFailed, err)
 	}
 	return true, nil
 }
