@@ -7,7 +7,7 @@
  * `refused_manifest` with every reason the server listed.
  */
 import { resolve } from '$app/paths';
-import { isRecord, type Failure } from './request.js';
+import { isRecord, oneOf, post, type Failure, type Result } from './request.js';
 
 /** The seven answers to where the music came from, as `create_submission` takes them. */
 export const SOURCES = ['bought', 'free_download', 'cd', 'vinyl', 'own_recording', 'gift', 'other'] as const;
@@ -184,4 +184,106 @@ export async function createSubmission(s: NewSubmission): Promise<CreateResult> 
   const rejects = rejectsOf(error.rejects);
   if (rejects !== null && response.status === 400) return { kind: 'refused_manifest', failure, rejects };
   return { kind: 'failure', failure, reasons: rejects === null ? [] : [...rejects.submission, ...rejects.files.map((f) => f.reason)] };
+}
+
+/** Every state a submission can hold, in journey order (`internal/intake/submission.go`). */
+export const STATES = [
+  'uploading',
+  'checking',
+  'check_unfinished',
+  'matching',
+  'pushed_back',
+  'match_unavailable',
+  'accepted',
+  'rejected',
+  'cancelled',
+  'expired'
+] as const;
+
+export type State = (typeof STATES)[number];
+
+/** One row of `list_submissions`: the member's own submission, newest first. */
+export interface SubmissionSummary {
+  submissionId: string;
+  state: State;
+  verdictUnit: 'album' | 'track';
+  artist: string;
+  album: string;
+  route: '' | 'unlisted';
+}
+
+/** One file of `get_submission`: its id, its path and size, and whether its bytes arrived. */
+export interface SubmissionFile {
+  fileId: string;
+  path: string;
+  size: number;
+  received: boolean;
+}
+
+/** What `get_submission` and `cancel_submission` answer, read down to what the list uses. */
+export interface Submission extends SubmissionSummary {
+  container: 'files' | 'zip';
+  files: SubmissionFile[];
+}
+
+function summaryOf(v: unknown): SubmissionSummary | undefined {
+  if (!isRecord(v)) return undefined;
+  const { submission_id: id, state, verdict_unit: unit, artist, album, route } = v;
+  if (typeof id !== 'string' || !SUBMISSION_ID.test(id) || !oneOf(STATES, state)) return undefined;
+  if ((unit !== 'album' && unit !== 'track') || typeof artist !== 'string' || typeof album !== 'string') return undefined;
+  if (route !== '' && route !== 'unlisted') return undefined;
+  return { submissionId: id, state, verdictUnit: unit, artist, album, route };
+}
+
+function fileOf(v: unknown): SubmissionFile | undefined {
+  if (!isRecord(v)) return undefined;
+  const { file_id: fileId, path, size, received } = v;
+  if (typeof fileId !== 'string' || !SUBMISSION_ID.test(fileId) || typeof path !== 'string') return undefined;
+  if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0 || typeof received !== 'boolean') return undefined;
+  return { fileId, path, size, received };
+}
+
+function submissionOf(body: Record<string, unknown>, ok: boolean): Submission | undefined {
+  const summary = ok ? summaryOf(body) : undefined;
+  if (summary === undefined || (body.container !== 'files' && body.container !== 'zip') || !Array.isArray(body.files)) return undefined;
+  const files: SubmissionFile[] = [];
+  for (const f of body.files) {
+    const file = fileOf(f);
+    if (file === undefined) return undefined;
+    files.push(file);
+  }
+  return { ...summary, container: body.container, files };
+}
+
+/** Lists the member's own submissions, newest first. */
+export function listSubmissions(): Promise<Result<SubmissionSummary[]>> {
+  return post('api/v1/list_submissions', {}, (body, ok) => {
+    if (!ok || !Array.isArray(body.submissions)) return undefined;
+    const rows: SubmissionSummary[] = [];
+    for (const r of body.submissions) {
+      const row = summaryOf(r);
+      if (row === undefined) return undefined;
+      rows.push(row);
+    }
+    return rows;
+  });
+}
+
+/** Reads one of the member's submissions with its files. */
+export function getSubmission(submissionId: string): Promise<Result<Submission>> {
+  return post('api/v1/get_submission', { submission_id: submissionId }, submissionOf);
+}
+
+/** Ends one of the member's submissions that is still uploading or waits on them. */
+export function cancelSubmission(submissionId: string): Promise<Result<Submission>> {
+  return post('api/v1/cancel_submission', { submission_id: submissionId }, submissionOf);
+}
+
+/**
+ * The tus mount's base URL, beside the pages under the runtime base
+ * (`internal/intake/tus.go`), with its trailing slash. A file uploads
+ * at this base plus its file id.
+ */
+export function tusBase(): string {
+  return new URL(uploadPath.slice(0, -UPLOAD_PAGE.length) + 'tus/', location.origin).href;
 }

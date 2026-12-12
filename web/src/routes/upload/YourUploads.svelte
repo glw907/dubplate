@@ -1,0 +1,112 @@
+<!--
+@component
+"Your uploads": the heading with the overall line while bytes are to
+send, the summary of uploads that wait on the member's decision (each a
+link to its row), the rows, and the screen switch while any row has
+bytes to send, paused ones included, where the browser can hold the
+screen on.
+
+Focus never drops to the page. A cancelled row leaves the list and
+focus moves to the heading, or to the picker button when the list is
+gone; a refused cancel and an action that ends a row's panel (Resume,
+a good re-pick) focus the row itself.
+-->
+<script lang="ts">
+  import { tick } from 'svelte';
+  import { announce } from '#lib/announcer.svelte.js';
+  import { LIST } from '#lib/copy/upload.js';
+  import { failureText } from '#lib/feedback.js';
+  import UploadRow from '#lib/upload/rows/UploadRow.svelte';
+  import { countOf, needsDecision, viewOf } from '#lib/upload/rows/status.js';
+  import { uploads, type Upload } from '#lib/upload/store.svelte.js';
+  import { WakeSwitch } from '#lib/upload/wake.svelte.js';
+
+  const wake = new WakeSwitch();
+
+  /** Rows whose bytes are still on their way: sending, waiting, or stopped. */
+  const onTheirWay = $derived(uploads.list.filter((r) => r.phase === 'sending' || r.phase === 'waiting' || r.phase === 'stopped'));
+  const overall = $derived.by(() => {
+    if (onTheirWay.length === 0) return '';
+    const arrived = onTheirWay.reduce((n, r) => n + r.arrived, 0);
+    const total = onTheirWay.reduce((n, r) => n + r.total, 0);
+    const albums = onTheirWay.length === 1 ? `1${LIST.overallAlbum}` : `${onTheirWay.length}${LIST.overallAlbums}`;
+    return `${LIST.overallLead}${albums}${countOf(arrived, total)}`;
+  });
+  const need = $derived(uploads.list.filter(needsDecision));
+  // The switch shows while any row has bytes still to send, paused rows
+  // included, and goes once the page is signed out.
+  const showWake = $derived(wake.supported && !uploads.signedOut && uploads.list.some((r) => r.phase !== 'idle'));
+  const sending = $derived(uploads.list.some((r) => r.phase === 'sending' || r.phase === 'waiting'));
+
+  $effect(() => {
+    void wake.hold(sending);
+  });
+  // The section goes with the last row, mid-send or not, so the lock goes with it.
+  $effect(() => () => void wake.hold(false));
+
+  async function focusRow(row: Upload): Promise<void> {
+    await tick();
+    document.getElementById(`upload-${row.submissionId}`)?.focus();
+  }
+
+  async function cancel(row: Upload): Promise<void> {
+    const failure = await uploads.cancel(row);
+    if (failure) {
+      announce(failureText(failure), 'assertive');
+      await focusRow(row);
+      return;
+    }
+    // The heading goes with the last row, so focus falls back to the picker button.
+    await tick();
+    (document.querySelector<HTMLElement>('#uploads-heading') ?? document.querySelector<HTMLElement>('#upload-choose'))?.focus();
+  }
+
+  function resume(row: Upload): void {
+    uploads.resume(row);
+    void focusRow(row);
+  }
+
+  async function pick(row: Upload, files: File[]): Promise<void> {
+    if (uploads.pickAgain(row, files)) {
+      await focusRow(row);
+    } else {
+      // The panel's line changes on the next render; read it after.
+      await tick();
+      // A mismatch, or some files still missing: the row's panel says which, and so does this.
+      const detail = document.getElementById(`upload-${row.submissionId}-detail`)?.textContent?.trim();
+      if (detail) announce(detail, row.mismatch !== null ? 'assertive' : 'polite');
+    }
+  }
+</script>
+
+<svelte:document onvisibilitychange={() => void wake.visible()} />
+
+<section class="flow mt-8 [--flow-space:1rem]" aria-labelledby="uploads-heading">
+  <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+    <h2 id="uploads-heading" tabindex="-1" class="display text-2xl">{LIST.heading}</h2>
+    {#if overall}<p class="text-sm tabular-nums">{overall}</p>{/if}
+  </div>
+  {#if need.length > 0}
+    <div class="alert alert-soft alert-warning">
+      <div class="flow [--flow-space:.5rem]">
+        <p class="font-semibold text-ink-warning">{need.length === 1 ? LIST.needOne : `${need.length}${LIST.needMany}`}</p>
+        <ul class="list-disc pl-5 text-sm">
+          {#each need as row (row.submissionId)}
+            <li><a class="link" href={`#upload-${row.submissionId}`}>{row.album || row.name}: {viewOf(row).status}</a></li>
+          {/each}
+        </ul>
+      </div>
+    </div>
+  {/if}
+  <ul class="list divide-y divide-base-300 bg-base-100">
+    {#each uploads.list as row (row.submissionId)}
+      <UploadRow {row} onresume={resume} onpick={(r, files) => void pick(r, files)} oncancel={(r) => void cancel(r)} />
+    {/each}
+  </ul>
+  {#if showWake}
+    <label class="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+      <input type="checkbox" class="toggle toggle-primary" bind:checked={wake.on} />
+      {LIST.wake}
+    </label>
+  {/if}
+</section>

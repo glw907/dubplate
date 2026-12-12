@@ -1,0 +1,102 @@
+{
+  "submission_id": "7a1c0e5b9d2f48a6b3c1e0f9a8d7c6b6",
+  "state": "uploading",
+  "verdict_unit": "album",
+  "artist": "Prince Far I",
+  "album": "Under Heavy Manners",
+  "route": "unlisted",
+  "container": "files",
+  "source": "vinyl",
+  "created_at": "2026-12-11T20:14:03Z",
+  "updated_at": "2026-12-11T20:31:47Z",
+  "events": [
+    {
+      "at": "2026-12-11T20:14:03Z",
+      "kind": "uploading"
+    }
+  ],
+  "files": [
+    {
+      "file_id": "7a1c0e5b9d2f48a6b3c1e0f900000000",
+      "path": "01 Heavy Manners.flac",
+      "size": 27750000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "7a1c0e5b9d2f48a6b3c1e0f900000001",
+      "path": "02 Crime Don’t Pay.flac",
+      "size": 27750000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "7a1c0e5b9d2f48a6b3c1e0f900000002",
+      "path": "03 Idlers Corner.flac",
+      "size": 27750000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "7a1c0e5b9d2f48a6b3c1e0f900000003",
+      "path": "04 Prince Far I Version.flac",
+      "size": 27750000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "7a1c0e5b9d2f48a6b3c1e0f900000004",
+      "path": "05 Shine Eye Gal.flac",
+      "size": 33400000,
+      "received": false,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "7a1c0e5b9d2f48a6b3c1e0f900000005",
+      "path": "06 Big Fight.flac",
+      "size": 33400000,
+      "received": false,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "7a1c0e5b9d2f48a6b3c1e0f900000006",
+      "path": "07 Deck of Cards.flac",
+      "size": 33400000,
+      "received": false,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "7a1c0e5b9d2f48a6b3c1e0f900000007",
+      "path": "08 Plant Up.flac",
+      "size": 33400000,
+      "received": false,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "7a1c0e5b9d2f48a6b3c1e0f900000008",
+      "path": "09 Concrete Castle King.flac",
+      "size": 33400000,
+      "received": false,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    }
+  ],
+  "warnings": []
+}

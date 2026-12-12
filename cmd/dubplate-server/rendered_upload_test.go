@@ -25,6 +25,18 @@ var renderedUploadRows = []renderedRow{
 	{id: "upload/limit-keeps-album", consumptions: 1},
 	{id: "upload/track-name-rule", consumptions: 1},
 	{id: "upload/store-link-rule", consumptions: 1},
+	{id: "upload/sends-an-album", consumptions: 1},
+	// The admin signs in twice, to raise the member's limit and to put it back.
+	{id: "upload/session-cap", consumptions: 3},
+	{id: "upload/dropped-response", consumptions: 1},
+	{id: "upload/lost-201", consumptions: 1},
+	{id: "upload/resume-after-reload", consumptions: 1},
+	{id: "upload/mismatch", consumptions: 1},
+	{id: "upload/cancel", consumptions: 1},
+	{id: "upload/unnamed-paused", consumptions: 1},
+	{id: "upload/signed-out-recovers", consumptions: 1},
+	// One context with motion and one without.
+	{id: "upload/reduced-motion", consumptions: 2},
 }
 
 // renderedUploadCaptures are the page's own capture-matrix states, which
@@ -37,4 +49,8 @@ var renderedUploadCaptures = []renderedCaptureState{
 	{id: "upload-before-upload", consumptions: 1},
 	{id: "upload-unlisted", consumptions: 1},
 	{id: "upload-tracks", consumptions: 1},
+	{id: "upload-batch-sending", consumptions: 1},
+	{id: "upload-trouble", consumptions: 1},
+	{id: "upload-resume", consumptions: 1},
+	{id: "upload-signed-out", consumptions: 1},
 }
