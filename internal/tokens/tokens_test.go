@@ -522,3 +522,62 @@ func TestTokenIsNeverShown(t *testing.T) {
 		})
 	}
 }
+
+// TestTokensValues proves a saved token reads back as its values, an
+// unsaved one reads as absent, and a file that is no token, of the wrong
+// shape, or a link is refused with an error that quotes none of it.
+// Fixture states: saved, absent, malformed, wrong shape, linked.
+func TestTokensValues(t *testing.T) {
+	useService(t, discogsTakes(goodToken))
+	leaf := Leaf(t.TempDir())
+
+	if values, set, err := leaf.Values("discogs"); err != nil || set || values != nil {
+		t.Fatalf("Values before a save = %v, %v, %v; want nil, false, nil", values, set, err)
+	}
+	if err := save(t, leaf, "discogs", map[string]string{"token": goodToken}); err != nil {
+		t.Fatal(err)
+	}
+	values, set, err := leaf.Values("discogs")
+	if err != nil || !set || len(values) != 1 || values["token"] != goodToken {
+		t.Fatalf("Values after a save = %v, %v, %v; want the saved token", values, set, err)
+	}
+	if _, _, err := leaf.Values("spotify"); !errors.Is(err, ErrUnknownSource) {
+		t.Errorf("Values of a source outside the set = %v, want ErrUnknownSource", err)
+	}
+
+	const secret = "zzSecretLookingTextThatMustNeverBeQuoted"
+	path := filepath.Join(leaf.dir, "discogs")
+	for name, body := range map[string]string{
+		"not JSON":        secret + "\n",
+		"the wrong shape": `{"token":"` + secret + `!"}` + "\n",
+		"an extra value":  `{"token":"` + goodToken + `","other":"` + secret + `"}` + "\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(body), FileMode); err != nil {
+				t.Fatal(err)
+			}
+			values, set, err := leaf.Values("discogs")
+			if err == nil || values != nil {
+				t.Fatalf("Values = %v, %v, %v; want a refusal", values, set, err)
+			}
+			if strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), goodToken) {
+				t.Errorf("the refusal %q quotes the file", err)
+			}
+		})
+	}
+	t.Run("a link", func(t *testing.T) {
+		target := filepath.Join(t.TempDir(), "elsewhere")
+		if err := os.WriteFile(target, []byte(`{"token":"`+goodToken+`"}`), FileMode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+		if values, _, err := leaf.Values("discogs"); !errors.Is(err, errNotRegular) || values != nil {
+			t.Errorf("Values through a link = %v, %v; want errNotRegular", values, err)
+		}
+	})
+}
