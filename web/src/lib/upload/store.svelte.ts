@@ -143,7 +143,7 @@ export class Upload {
    * list first named it. Such a row stays above "Earlier" once it is
    * accepted.
    */
-  fresh = false;
+  fresh = $state(false);
   /** Whether the row left the list, so no later file of it starts. */
   left = false;
   /** The in-flight tus uploads, each with the way to settle its send when it is aborted. */
@@ -242,16 +242,16 @@ class Uploads {
    * The rows above "Earlier": every refusal not yet dismissed first,
    * then each upload under way or accepted while this page watched it.
    */
-  get rows(): Upload[] {
-    const onTop = this.list.filter((r) => this.refusedOnTop(r));
-    return [...onTop, ...this.list.filter((r) => isOpen(r.state) || (r.state === 'accepted' && r.fresh))];
-  }
+  rows = $derived.by(() => [
+    ...this.list.filter((r) => this.refusedOnTop(r)),
+    ...this.list.filter((r) => isOpen(r.state) || (r.state === 'accepted' && r.fresh))
+  ]);
 
   /** The finished uploads, folded into "Earlier". */
-  get earlier(): Upload[] {
+  earlier = $derived.by(() => {
     const rows = new Set(this.rows);
     return this.list.filter((r) => !rows.has(r));
-  }
+  });
 
   /**
    * Records the album named `name`, sent as `sent`, as created by
@@ -389,12 +389,14 @@ class Uploads {
   }
 
   /**
-   * Reads each open row past its bytes for its latest event, and each
-   * refusal not yet read for its reasons.
+   * Reads each row the server is checking or looking up for its latest
+   * event (a stall happens only there), and each refusal not yet read
+   * for its reasons. A row that waits on the member changes only by an
+   * action, whose answer the row takes in.
    */
   private async readJourneys(): Promise<void> {
     const due = this.list.filter(
-      (r) => (isOpen(r.state) && r.state !== 'uploading' && r.phase === 'idle') || (r.state === 'rejected' && r.detail === null)
+      (r) => ((r.state === 'checking' || r.state === 'matching') && r.phase === 'idle') || (r.state === 'rejected' && r.detail === null)
     );
     await Promise.all(
       due.map(async (row) => {
@@ -408,14 +410,14 @@ class Uploads {
     );
   }
 
-  /** Takes in what the server answered for one row: its state, its latest event, and a refusal's reasons. */
+  /**
+   * Takes in what the server answered for one row: what the list says,
+   * then its container, its latest event, and a refusal's reasons.
+   */
   private takeJourney(row: Upload, s: Submission): void {
-    if (s.state !== row.state && s.state !== 'uploading') row.phase = 'idle';
-    row.state = s.state;
+    this.merge(row, s);
     row.container = s.container;
     row.stalled = s.events.at(-1)?.kind === 'stalled';
-    if (s.artist) row.artist = s.artist;
-    if (s.album) row.album = s.album;
     if (s.state === 'rejected') row.detail = s;
   }
 

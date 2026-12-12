@@ -14,7 +14,7 @@
  * `fLaC` marker, a STREAMINFO block, and a Vorbis comment block when the
  * row names tags, which is all the page's tag reader reads.
  */
-import type { BrowserContext, Page, Request } from 'playwright';
+import type { BrowserContext, Page, Request, Route } from 'playwright';
 import { API_DETAILS } from '../../src/lib/copy/deck.ts';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -26,6 +26,7 @@ import {
   INTRO_IOS,
   KINDS,
   LIST,
+  NAMES,
   NO_MATCH,
   READY,
   REFUSED,
@@ -77,22 +78,23 @@ const readyHeading = (page: Page) => page.getByRole('heading', { level: 2, name:
 const kindSelect = (page: Page) => page.locator('#ready-heading ~ fieldset ul select');
 
 /** The states a journey ends in, which "Earlier" holds. */
-const FINISHED = ['accepted', 'rejected', 'cancelled', 'expired'];
+const EARLIER_STATES = ['accepted', 'rejected', 'cancelled', 'expired'];
 
 /**
  * Leaves out of the real `list_submissions` every finished upload made
- * before now. The fixture member's earlier rows leave finished uploads
- * behind them, and "Earlier" would show however many there were; an
- * upload this row or scene makes stays listed.
+ * before now, and lists `extra` after the rest. The fixture member's
+ * earlier rows leave finished uploads behind them, and "Earlier" would
+ * show however many there were; an upload this row or scene makes stays
+ * listed.
  */
-async function hideFinishedBefore(context: BrowserContext): Promise<void> {
+async function hideFinishedBefore(context: BrowserContext, extra: unknown[] = []): Promise<void> {
   const since = Date.now();
   await context.route('**/api/v1/list_submissions', async (route) => {
     const real = await route.fetch();
     if (!real.ok()) return route.fulfill({ response: real });
     const body = (await real.json()) as { submissions: { state: string; created_at: string }[] };
-    const kept = body.submissions.filter((s) => !FINISHED.includes(s.state) || Date.parse(s.created_at) >= since);
-    return route.fulfill({ response: real, json: { submissions: kept } });
+    const kept = body.submissions.filter((s) => !EARLIER_STATES.includes(s.state) || Date.parse(s.created_at) >= since);
+    return route.fulfill({ response: real, json: { submissions: [...kept, ...extra] } });
   });
 }
 
@@ -1315,6 +1317,10 @@ async function sendingRows(kit: Kit): Promise<void> {
   });
 }
 
+/** The submission id a request to one submission's operation posted. */
+const submissionIdOf = (route: Route): string =>
+  (JSON.parse(route.request().postData() ?? '{}') as { submission_id?: string }).submission_id ?? '';
+
 /** The path of one fixture file of `operation`. */
 function fixturePath(operation: string, name: string): string {
   return fileURLToPath(new URL(`./fixtures/${operation}/${name}.json`, import.meta.url));
@@ -1354,7 +1360,7 @@ async function interceptList(context: BrowserContext, list: string, then401 = fa
     return route.fulfill({ status: 200, contentType: 'application/json', body });
   });
   await context.route('**/api/v1/get_submission', (route) => {
-    const id = (JSON.parse(route.request().postData() ?? '{}') as { submission_id?: string }).submission_id ?? '';
+    const id = submissionIdOf(route);
     const answer = details.get(id);
     return answer === undefined ? route.continue() : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
   });
@@ -1412,17 +1418,11 @@ async function holdAt(context: BrowserContext, log: { files: Map<string, string>
  */
 async function withHeldRows(context: BrowserContext): Promise<void> {
   const extra = JSON.parse(await readFile(fixturePath('list_submissions', 'trouble'), 'utf8')) as { submissions: unknown[] };
-  const since = Date.now();
-  await context.route('**/api/v1/list_submissions', async (route) => {
-    const real = await route.fetch();
-    const body = (await real.json()) as { submissions: { state: string; created_at: string }[] };
-    const kept = body.submissions.filter((s) => !FINISHED.includes(s.state) || Date.parse(s.created_at) >= since);
-    await route.fulfill({ response: real, json: { submissions: [...kept, ...extra.submissions] } });
-  });
+  await hideFinishedBefore(context, extra.submissions);
   // The held rows are read on their own too; the real server holds neither.
   const details = await submissionFixtures();
   await context.route('**/api/v1/get_submission', (route) => {
-    const id = (JSON.parse(route.request().postData() ?? '{}') as { submission_id?: string }).submission_id ?? '';
+    const id = submissionIdOf(route);
     const answer = details.get(id);
     return answer === undefined ? route.continue() : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
   });
@@ -1582,7 +1582,7 @@ async function interceptJourney(context: BrowserContext, journey: Journey): Prom
     return route.fulfill({ status: 200, contentType: 'application/json', body: moved ? after : before });
   });
   await context.route('**/api/v1/get_submission', (route) => {
-    const id = (JSON.parse(route.request().postData() ?? '{}') as { submission_id?: string }).submission_id ?? '';
+    const id = submissionIdOf(route);
     const answer = (moved ? movedReads.get(id) : undefined) ?? reads.get(id);
     return answer === undefined
       ? route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'not_found' } }) })
@@ -1811,11 +1811,11 @@ async function verdictRows(kit: Kit): Promise<void> {
     });
     const row = rowOf(page, FIXTURE.pushedBack);
     await row.getByRole('button', { name: NO_MATCH.addUnlisted, exact: true }).click();
-    const artist = row.getByLabel(NO_MATCH.artist, { exact: true });
+    const artist = row.getByLabel(NAMES.artist, { exact: true });
     const filledArtist = await artist.inputValue();
-    const filledAlbum = await row.getByLabel(NO_MATCH.album, { exact: true }).inputValue();
-    await row.getByLabel(NO_MATCH.album, { exact: true }).fill('Black Ark Dubplates');
-    await row.getByLabel(new RegExp(`^${NO_MATCH.year}`)).fill('1978');
+    const filledAlbum = await row.getByLabel(NAMES.album, { exact: true }).inputValue();
+    await row.getByLabel(NAMES.album, { exact: true }).fill('Black Ark Dubplates');
+    await row.getByLabel(new RegExp(`^${NAMES.year}`)).fill('1978');
     await row.getByRole('button', { name: NO_MATCH.addUnlisted, exact: true }).click();
     const done = await shows(row, STATUS_LINES.acceptedUnlisted);
     const want = { submission_id: FIXTURE.pushedBack, entered_artist: 'Lee “Scratch” Perry', entered_album: 'Black Ark Dubplates', entered_year: 1978 };
@@ -1841,7 +1841,7 @@ async function verdictRows(kit: Kit): Promise<void> {
     await row.getByRole('button', { name: NO_MATCH.addUnlisted, exact: true }).click();
     await row.getByRole('button', { name: NO_MATCH.addUnlisted, exact: true }).click();
     const line = await shows(row, API_DETAILS.invalid_entered_artist);
-    const field = await row.getByLabel(NO_MATCH.artist, { exact: true }).evaluate((el) => {
+    const field = await row.getByLabel(NAMES.artist, { exact: true }).evaluate((el) => {
       const describedBy = el.getAttribute('aria-describedby') ?? '';
       return {
         invalid: el.getAttribute('aria-invalid'),

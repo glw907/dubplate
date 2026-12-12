@@ -11,7 +11,7 @@ line under its field, and the field joins it to its description.
   import { tick } from 'svelte';
   import type { Failure } from '#lib/api/request.js';
   import { API_DETAILS, OPENS_IN_NEW_TAB } from '#lib/copy/deck.js';
-  import { NO_MATCH, SOURCE, WAITING } from '#lib/copy/upload.js';
+  import { NAMES, NO_MATCH, SOURCE, WAITING } from '#lib/copy/upload.js';
   import { failureText } from '#lib/feedback.js';
   import { announce } from '#lib/announcer.svelte.js';
   import type { Upload } from '../store.svelte.js';
@@ -93,7 +93,7 @@ line under its field, and the field joins it to its description.
       return;
     }
     const field = failure.kind === 'refused' ? fieldOf(failure.detail) : null;
-    if (field !== null && failure.kind === 'refused') {
+    if (field !== null) {
       errors = { [field]: failureText(failure) };
       await focusFirstError();
     } else {
@@ -135,9 +135,9 @@ line under its field, and the field joins it to its description.
     <p>{NO_MATCH.formWhat}</p>
     <fieldset class="fieldset gap-3 p-0 text-sm">
       <legend class="sr-only">{NO_MATCH.formHead}</legend>
-      {@render field('artist', NO_MATCH.artist, artist, (v) => (artist = v))}
-      {@render field('album', NO_MATCH.album, album, (v) => (album = v))}
-      {@render field('year', NO_MATCH.year, year, (v) => (year = v), true)}
+      {@render field('artist', NAMES.artist, artist, (v) => (artist = v))}
+      {@render field('album', NAMES.album, album, (v) => (album = v))}
+      {@render field('year', NAMES.year, year, (v) => (year = v), true)}
       <p class="text-sm whitespace-normal opacity-80">{NO_MATCH.formFilled}</p>
     </fieldset>
     <div class="flex flex-wrap gap-2 pt-1">

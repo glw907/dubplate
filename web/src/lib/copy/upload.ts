@@ -226,7 +226,7 @@ export const WAITING = {
 /**
  * An album MusicBrainz didn't find (deck "No match"): the panel, the
  * fold of other fixes, and the form that sends it to Unlisted music,
- * whose year label takes `SOURCE.optional` after it.
+ * whose fields take the `NAMES` labels.
  */
 export const NO_MATCH = {
   more: 'MusicBrainz is the free music database the library uses to name and file albums, and it couldn’t find this one. If it’s a home recording, a bootleg, or anything else MusicBrainz won’t have, add it as unlisted music.',
@@ -239,9 +239,6 @@ export const NO_MATCH = {
   formHead: 'Add as unlisted music',
   formWhat: 'It goes into Unlisted music under the names you enter here. You don’t need to upload it again.',
   formFilled: 'The names come from your files. Fix anything that’s wrong.',
-  artist: 'Artist',
-  album: 'Album',
-  year: 'Year',
   back: 'Back'
 };
 

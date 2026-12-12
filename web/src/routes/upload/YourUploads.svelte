@@ -123,7 +123,7 @@ a route to Unlisted music) focus the row itself.
         <p class="font-semibold text-ink-warning">{need.length === 1 ? LIST.needOne : `${need.length}${LIST.needMany}`}</p>
         <ul class="list-disc pl-5 text-sm">
           {#each need as row (row.submissionId)}
-            <li><a class="link inline-block py-1" href={`#upload-${row.submissionId}`}>{row.album || row.name}: {viewOf(row).status}</a></li>
+            <li><a class="link py-1.5" href={`#upload-${row.submissionId}`}>{row.album || row.name}: {viewOf(row).status}</a></li>
           {/each}
         </ul>
       </div>

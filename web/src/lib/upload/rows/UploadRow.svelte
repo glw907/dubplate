@@ -19,7 +19,7 @@ each action is described by the album's name, so rows' buttons tell
 apart.
 -->
 <script lang="ts">
-  import { LIST, SENDING, STATUS_LINES, WAITING } from '#lib/copy/upload.js';
+  import { LIST, SENDING, WAITING } from '#lib/copy/upload.js';
   import RowPictures from '../RowPictures.svelte';
   import type { Upload } from '../store.svelte.js';
   import NoMatch from './NoMatch.svelte';
@@ -47,19 +47,18 @@ apart.
 
   let { row, onresume, onpick, oncancel, onretry, onfixnames, ondismiss, onsettled }: Props = $props();
 
-  /** The panel of a row that waits on a check or a lookup the member can try again, or null. */
-  const waiting = $derived(
-    row.phase !== 'idle'
-      ? null
-      : row.state === 'check_unfinished'
-        ? { more: WAITING.unfinishedMore, again: WAITING.checkAgain }
-        : row.state === 'match_unavailable'
-          ? { more: WAITING.unavailableMore, again: WAITING.lookAgain }
-          : null
-  );
+  /** The detail panel a row past its bytes opens, or null: the bytes' own panel speaks while there are bytes to send. */
+  const panel = $derived.by(() => {
+    if (row.phase !== 'idle') return null;
+    if (row.state === 'check_unfinished') return { kind: 'waiting', more: WAITING.unfinishedMore, again: WAITING.checkAgain } as const;
+    if (row.state === 'match_unavailable') return { kind: 'waiting', more: WAITING.unavailableMore, again: WAITING.lookAgain } as const;
+    if (row.stalled && (row.state === 'checking' || row.state === 'matching')) return { kind: 'slow' } as const;
+    if (row.state === 'pushed_back') return { kind: 'no-match' } as const;
+    if (row.state === 'rejected') return { kind: 'refused' } as const;
+    return null;
+  });
 
   const view = $derived(viewOf(row));
-  const slow = $derived(row.phase === 'idle' && view.status === STATUS_LINES.slow);
   const canCancel = $derived(row.state === 'uploading' && row.phase !== 'idle');
   const fileCount = $derived(row.files.length);
   const id = $derived(`upload-${row.submissionId}`);
@@ -161,21 +160,21 @@ apart.
       {/if}
     </div>
   {/if}
-  {#if row.phase === 'idle' && (waiting !== null || slow || row.state === 'pushed_back' || row.state === 'rejected')}
+  {#if panel !== null}
     <div class="flow mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm [--flow-space:.5rem] [text-wrap:pretty] @md:ml-[6.85rem]">
-      {#if waiting !== null}
-        <p>{waiting.more}</p>
+      {#if panel.kind === 'waiting'}
+        <p>{panel.more}</p>
         <div class="flex flex-wrap gap-2 pt-1">
           <button type="button" class="btn btn-primary" aria-describedby={nameId} aria-disabled={row.acting} onclick={() => onretry(row)}>
-            {waiting.again}
+            {panel.again}
           </button>
           <button type="button" class="btn btn-ghost" aria-describedby={nameId} aria-disabled={row.cancelling} onclick={cancel}>
             {WAITING.cancelUpload}
           </button>
         </div>
-      {:else if slow}
+      {:else if panel.kind === 'slow'}
         <p>{WAITING.slowMore}</p>
-      {:else if row.state === 'pushed_back'}
+      {:else if panel.kind === 'no-match'}
         <NoMatch {row} {nameId} {onretry} oncancel={cancel} {onfixnames} {onsettled} />
       {:else}
         <Refused {row} {nameId} {ondismiss} />
