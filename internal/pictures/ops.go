@@ -396,11 +396,12 @@ func (v *Service) setPicture(ctx context.Context, t changeTarget, n normalized, 
 		}
 		args := []any{pid, stateFound, source, nullIfEmpty(c.credit), nullIfEmpty(c.license), nullIfEmpty(c.page),
 			v.store.now().UnixMicro(), t.row.id}
-		table := "artist_photos"
 		if t.cover {
-			table = "covers"
+			_, err = tx.Exec(ctx, `UPDATE covers SET picture_id = ?, state = ?, source = ?, credit = ?, license = ?,
+				source_url = ?, updated_at = ? WHERE id = ?`, args...)
+			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE `+table+` SET picture_id = ?, state = ?, source = ?, credit = ?, license = ?,
+		_, err = tx.Exec(ctx, `UPDATE artist_photos SET picture_id = ?, state = ?, source = ?, credit = ?, license = ?,
 			source_url = ?, updated_at = ? WHERE id = ?`, args...)
 		return err
 	})
