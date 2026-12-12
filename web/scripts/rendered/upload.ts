@@ -1654,7 +1654,13 @@ async function earlierLines(page: Page): Promise<string[]> {
 }
 
 /** The counted line of the misty fixture: 2 of its 8 tracks are below CD quality. */
-const MISTY_LINE = `2${REFUSED.of}8${REFUSED.tracksAre}below CD quality`;
+const MISTY_LINE = '2 of 8 tracks are below CD quality';
+
+/**
+ * The name the misty fixture goes by: a main-route album refused at the
+ * check, which the server has no names for, named by its first file.
+ */
+const MISTY_NAME = '01 Man Kind';
 
 /**
  * A journey scene: the page over `journey`, then `build` stands the rest
@@ -1732,17 +1738,17 @@ const verdictCaptures: PageCapture[] = [
  * no bytes for the uploading one, so it reads as paused, and the
  * cancelled and expired ones fold into "Earlier".
  */
-const STATE_ROWS: { state: string; id: string; line: string; actions: string[]; earlier?: string }[] = [
-  { state: 'uploading', id: FIXTURE.uploading, line: SENDING.paused, actions: [SENDING.pickAgain] },
-  { state: 'checking', id: FIXTURE.checking, line: STATUS_LINES.checking, actions: [] },
-  { state: 'check_unfinished', id: FIXTURE.unfinished, line: STATUS_LINES.check_unfinished, actions: [WAITING.checkAgain, WAITING.cancelUpload] },
-  { state: 'matching', id: FIXTURE.matching, line: STATUS_LINES.matching, actions: [] },
-  { state: 'pushed_back', id: FIXTURE.pushedBack, line: STATUS_LINES.pushed_back, actions: [NO_MATCH.addUnlisted, NO_MATCH.otherWays] },
-  { state: 'match_unavailable', id: FIXTURE.unavailable, line: STATUS_LINES.match_unavailable, actions: [WAITING.lookAgain, WAITING.cancelUpload] },
-  { state: 'accepted', id: FIXTURE.millie, line: STATUS_LINES.accepted, actions: [] },
-  { state: 'rejected', id: FIXTURE.misty, line: MISTY_LINE, actions: [`${REFUSED.showLead}8${REFUSED.showTracks}`, REFUSED.dismiss] },
-  { state: 'cancelled', id: '', line: EARLIER.cancelled, actions: [], earlier: 'Burning Spear, Marcus Garvey' },
-  { state: 'expired', id: '', line: EARLIER.expired, actions: [], earlier: 'The Abyssinians, Satta Massagana' }
+const STATE_ROWS: { state: string; id: string; name: string; line: string; stage: number; actions: string[]; earlier?: string }[] = [
+  { state: 'uploading', id: FIXTURE.uploading, name: 'Prince Far I / Under Heavy Manners', line: 'Paused when the page closed', stage: 0, actions: ['Choose the files again'] },
+  { state: 'checking', id: FIXTURE.checking, name: 'Junior Murvin / Police and Thieves', line: 'Checking the files', stage: 1, actions: [] },
+  { state: 'check_unfinished', id: FIXTURE.unfinished, name: 'Junior Murvin / Police and Thieves', line: 'The check didn’t finish', stage: 1, actions: ['Check again', 'Cancel the upload'] },
+  { state: 'matching', id: FIXTURE.matching, name: '01 Fisherman', line: 'Looking up the album', stage: 2, actions: [] },
+  { state: 'pushed_back', id: FIXTURE.pushedBack, name: 'Lee “Scratch” Perry / Black Ark Dubplates, Vol. 2', line: 'Not found on MusicBrainz', stage: 2, actions: ['Add as unlisted music', 'It’s a published album'] },
+  { state: 'match_unavailable', id: FIXTURE.unavailable, name: '01 War Ina Babylon', line: 'Can’t look up albums right now', stage: 2, actions: ['Look it up again', 'Cancel the upload'] },
+  { state: 'accepted', id: FIXTURE.millie, name: 'Millie Small / My Boy Lollipop', line: 'Found. It’s on its way into the library.', stage: 3, actions: [] },
+  { state: 'rejected', id: FIXTURE.misty, name: MISTY_NAME, line: MISTY_LINE, stage: 1, actions: ['Show the 8 tracks', 'Dismiss'] },
+  { state: 'cancelled', id: '', name: '', line: 'Cancelled', stage: 0, actions: [], earlier: 'Burning Spear, Marcus Garvey' },
+  { state: 'expired', id: '', name: '', line: 'Expired. It waited too long, so the library deleted its files.', stage: 0, actions: [], earlier: 'The Abyssinians, Satta Massagana' }
 ];
 
 /** The verdicts' rows: a row a state, then the actions a row past its bytes offers. */
@@ -1765,10 +1771,26 @@ async function verdictRows(kit: Kit): Promise<void> {
       const found: string[] = [];
       for (const name of want.actions) if ((await row.getByRole('button', { name, exact: true }).count()) === 1) found.push(name);
       const buttons = await row.getByRole('button').allTextContents();
+      const name = (await row.locator('[id$="-name"] p').allTextContents()).map((t) => t.trim()).join(' / ');
+      const stage = await row.locator('.sleeve').getAttribute('class');
+      const staged = (stage ?? '').split(' ').includes(`stage-${want.stage}`);
+      // A refusal gives its reason in the server's words and lists its tracks with theirs.
+      let refusal = true;
+      let refusalDetail = '';
+      if (want.state === 'rejected') {
+        const reason = await shows(row, 'This FLAC is below CD quality. Next: Get a CD-quality or better FLAC and upload that instead.');
+        await row.getByRole('button', { name: 'Show the 8 tracks', exact: true }).click();
+        const tracks = await row.locator(`#upload-${want.id}-tracks li`).evaluateAll((items) =>
+          items.filter((li) => (li as HTMLElement).offsetParent !== null).map((li) => Array.from(li.children, (c) => c.textContent?.trim() ?? '').join(' | '))
+        );
+        const refused = tracks.filter((t) => t.endsWith(' | below CD quality'));
+        refusal = reason && tracks.length === 8 && refused.length === 2 && refused[0] === '03 Almighty I.flac | below CD quality';
+        refusalDetail = `; reason shown ${reason}; tracks shown ${json(tracks)}`;
+      }
       return {
         fixture: ok,
-        property: shown && found.length === want.actions.length && unexpected.length === 0,
-        detail: `${detail}; line ${json(want.line)} shown ${shown}; actions found ${json(found)} of ${json(want.actions)}; buttons ${json(buttons.map((b) => b.trim()))}; console ${json(unexpected)}`
+        property: shown && name === want.name && staged && refusal && found.length === want.actions.length && unexpected.length === 0,
+        detail: `${detail}; name ${json(name)}, want ${json(want.name)}; line ${json(want.line)} shown ${shown}; sleeve ${json(stage)}, want stage-${want.stage}${refusalDetail}; actions found ${json(found)} of ${json(want.actions)}; buttons ${json(buttons.map((b) => b.trim()))}; console ${json(unexpected)}`
       };
     });
   }
@@ -1879,7 +1901,7 @@ async function verdictRows(kit: Kit): Promise<void> {
     const back = await rowOf(page, FIXTURE.misty).count();
     await openEarlier(page);
     const lines = await earlierLines(page);
-    const want = `Misty in Roots, Live at the Counter Eurovision | ${MISTY_LINE}`;
+    const want = `${MISTY_NAME} | ${MISTY_LINE}`;
     return {
       fixture: ok,
       property: left && focused === 'uploads-heading' && back === 0 && lines.includes(want) && unexpected.length === 0,
@@ -1887,9 +1909,10 @@ async function verdictRows(kit: Kit): Promise<void> {
     };
   });
 
-  // The summary above the list links to each upload that waits on the
-  // member, the pushed-back album and each refusal, in the row's own
-  // words; following a link focuses its row.
+  // With two or more uploads waiting on the member, the summary above the
+  // list links to each, the refusal and the pushed-back album, in the
+  // row's own words; the twin of what the library holds asks nothing and
+  // is left out. Following a link focuses its row.
   await guardedRow(kit, 'upload/summary-links', async (context) => {
     const { page, ok, detail, unexpected } = await openJourney(kit, context, { list: 'every-state' });
     const summary = page.locator('section[aria-labelledby="uploads-heading"] .alert');
@@ -1898,15 +1921,14 @@ async function verdictRows(kit: Kit): Promise<void> {
     const heading = (await summary.locator('p.font-semibold').textContent())?.trim() ?? '';
     const links = await summary.locator('a').evaluateAll((as) => as.map((a) => ({ href: a.getAttribute('href'), text: a.textContent?.trim() })));
     const want = [
-      { href: `#upload-${FIXTURE.misty}`, text: `Live at the Counter Eurovision: ${MISTY_LINE}` },
-      { href: `#upload-${FIXTURE.duplicate}`, text: `Heart of the Congos: ${REFUSED.duplicate}` },
-      { href: `#upload-${FIXTURE.pushedBack}`, text: `Black Ark Dubplates, Vol. 2: ${STATUS_LINES.pushed_back}` }
+      { href: `#upload-${FIXTURE.misty}`, text: `${MISTY_NAME}: ${MISTY_LINE}` },
+      { href: `#upload-${FIXTURE.pushedBack}`, text: 'Black Ark Dubplates, Vol. 2: Not found on MusicBrainz' }
     ];
     await summary.locator(`a[href="#upload-${FIXTURE.pushedBack}"]`).click();
     const focused = await page.evaluate(() => document.activeElement?.id ?? '');
     return {
       fixture: ok,
-      property: heading === `3${LIST.needMany}` && json(links) === json(want) && focused === `upload-${FIXTURE.pushedBack}` && unexpected.length === 0,
+      property: heading === '2 uploads need you' && json(links) === json(want) && focused === `upload-${FIXTURE.pushedBack}` && unexpected.length === 0,
       detail: `${detail}; heading ${json(heading)}; links ${json(links)}, want ${json(want)}; focus after the link #${focused}; console ${json(unexpected)}`
     };
   });

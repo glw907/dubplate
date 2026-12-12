@@ -30,13 +30,16 @@ a route to Unlisted music) focus the row itself.
   /** Rows whose bytes are still on their way: sending, waiting, or stopped. */
   const onTheirWay = $derived(uploads.list.filter((r) => r.phase === 'sending' || r.phase === 'waiting' || r.phase === 'stopped'));
   const overall = $derived.by(() => {
-    if (onTheirWay.length === 0) return uploads.rows.every((r) => r.state === 'accepted') ? LIST.allDone : '';
+    if (onTheirWay.length === 0) return uploads.rows.length > 0 && uploads.rows.every((r) => r.state === 'accepted') ? LIST.allDone : '';
     const arrived = onTheirWay.reduce((n, r) => n + r.arrived, 0);
     const total = onTheirWay.reduce((n, r) => n + r.total, 0);
     const albums = onTheirWay.length === 1 ? `1${LIST.overallAlbum}` : `${onTheirWay.length}${LIST.overallAlbums}`;
     return `${LIST.overallLead}${albums}${countOf(arrived, total)}`;
   });
   const need = $derived(uploads.rows.filter(needsDecision));
+  // The summary is a way among several rows that need the member; one
+  // such row already sits at the top of the list, as the mockup sets it.
+  const showNeed = $derived(need.length > 1);
   // The switch shows while any row has bytes still to send, paused rows
   // included, and goes once the page is signed out.
   const showWake = $derived(wake.supported && !uploads.signedOut && uploads.list.some((r) => r.phase !== 'idle'));
@@ -60,12 +63,14 @@ a route to Unlisted music) focus the row itself.
   }
 
   async function retry(row: Upload): Promise<void> {
+    if (row.acting || row.cancelling) return;
     const failure = await uploads.retry(row);
     if (failure) announce(failureText(failure), 'assertive');
     await focusRow(row);
   }
 
   async function fixNames(row: Upload): Promise<void> {
+    if (row.acting || row.cancelling) return;
     const failure = await uploads.cancel(row);
     if (failure) {
       announce(failureText(failure), 'assertive');
@@ -117,7 +122,7 @@ a route to Unlisted music) focus the row itself.
     <h2 id="uploads-heading" tabindex="-1" class="display text-2xl">{LIST.heading}</h2>
     {#if overall}<p class="text-sm tabular-nums">{overall}</p>{/if}
   </div>
-  {#if need.length > 0}
+  {#if showNeed}
     <div class="alert alert-soft alert-warning">
       <div class="flow [--flow-space:.5rem]">
         <p class="font-semibold text-ink-warning">{need.length === 1 ? LIST.needOne : `${need.length}${LIST.needMany}`}</p>

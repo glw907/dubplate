@@ -39,7 +39,7 @@ import {
 import type { Failure, Result } from '#lib/api/request.js';
 import { announce } from '#lib/announcer.svelte.js';
 import { SENDING } from '#lib/copy/upload.js';
-import { isSignedOut } from '#lib/feedback.js';
+import { failureText, isSignedOut } from '#lib/feedback.js';
 import { withoutExtension } from './names.js';
 import type { Kind, PickedFile } from './picked.svelte.js';
 import { viewOf } from './rows/status.js';
@@ -134,6 +134,14 @@ export class Upload {
   cancelling = $state(false);
   /** Whether a retry or a route to Unlisted music is on its way to the server. */
   acting = $state(false);
+  /** The line saying why the member's last action on this row was refused, or empty. */
+  error = $state('');
+  /**
+   * Counts the answers this row has taken from the member's own actions;
+   * a read of its journey sent before one of them is dropped, since it
+   * answers for an older state.
+   */
+  epoch = 0;
   /** Whether the submission's latest event is `stalled`: its step is taking longer than it should. */
   stalled = $state(false);
   /** A refused upload's journey and files, read once for its reasons; null until then. */
@@ -203,6 +211,20 @@ function stopSends(row: Upload): void {
     reject(new Aborted());
   }
   row.sends = [];
+}
+
+/**
+ * Whether the row has nothing to go by: a main-route album the server
+ * has no names for until its lookup commits, adopted after a reload.
+ */
+function unnamed(row: Upload): boolean {
+  return !row.artist && !row.album && !row.name;
+}
+
+/** Names an unnamed row by its first file, as the ready list named loose files. */
+function nameFromFiles(row: Upload, s: Submission): void {
+  const first = s.files[0]?.path ?? '';
+  if (unnamed(row) && first) row.name = withoutExtension(first.slice(first.lastIndexOf('/') + 1));
 }
 
 /** The name a row goes by in an announcement. */
@@ -308,7 +330,8 @@ class Uploads {
    */
   private schedule(): void {
     clearTimeout(this.timer);
-    if (!this.watching || (!this.signedOut && this.list.every((r) => !isOpen(r.state) && r.phase === 'idle'))) return;
+    const settled = (r: Upload) => !isOpen(r.state) && r.phase === 'idle' && !(r.state === 'rejected' && r.detail === null);
+    if (!this.watching || (!this.signedOut && this.list.every(settled))) return;
     this.timer = setTimeout(
       () => {
         if (document.hidden) this.schedule();
@@ -368,13 +391,11 @@ class Uploads {
     ]);
     if (read !== this.reads) return;
     this.signedOut = false;
-    const changes: string[] = [];
+    const changed = new Set<Upload>();
     for (const row of this.list) {
       const summary = listed.get(row.submissionId);
-      if (summary && this.merge(row, summary)) changes.push(`${nameOf(row)}: ${viewOf(row).status}`);
+      if (summary && this.merge(row, summary)) changed.add(row);
     }
-    // One announcement a read, so a second row's change never cuts off the first's.
-    if (changes.length > 0) announce(changes.join('. '), 'polite');
     const gone = this.list.filter((r) => before.has(r.submissionId) && !listed.has(r.submissionId));
     for (const row of [...gone, ...this.list.filter((r) => ENDED.includes(r.state))]) {
       row.left = true;
@@ -385,7 +406,12 @@ class Uploads {
     this.current = true;
     this.pump();
     this.schedule();
-    await this.readJourneys();
+    for (const row of await this.readJourneys(read)) changed.add(row);
+    // One announcement a read, made once the journeys are in, so a
+    // refusal is heard with its reason and a second row's change never
+    // cuts off the first's.
+    const lines = [...changed].filter((r) => this.list.includes(r)).map((r) => `${nameOf(r)}: ${viewOf(r).status}`);
+    if (lines.length > 0) announce(lines.join('. '), 'polite');
   }
 
   /**
@@ -394,31 +420,48 @@ class Uploads {
    * for its reasons. A row that waits on the member changes only by an
    * action, whose answer the row takes in.
    */
-  private async readJourneys(): Promise<void> {
+  private async readJourneys(read: number): Promise<Upload[]> {
     const due = this.list.filter(
-      (r) => ((r.state === 'checking' || r.state === 'matching') && r.phase === 'idle') || (r.state === 'rejected' && r.detail === null)
+      (r) =>
+        ((r.state === 'checking' || r.state === 'matching') && r.phase === 'idle' && !r.acting && !r.cancelling) ||
+        (r.state === 'rejected' && r.detail === null) ||
+        unnamed(r)
     );
+    const changed: Upload[] = [];
     await Promise.all(
       due.map(async (row) => {
-        const read = await getSubmission(row.submissionId);
-        if (read.kind !== 'ok') {
-          this.noteFailure(read);
+        const epoch = row.epoch;
+        const answer = await getSubmission(row.submissionId);
+        // A newer list read, a sign-out, or the member's own action has
+        // moved past what this read answers for.
+        if (read !== this.reads || epoch !== row.epoch) return;
+        if (answer.kind !== 'ok') {
+          this.noteFailure(answer);
           return;
         }
-        this.takeJourney(row, read.value);
+        const wasStalled = row.stalled;
+        const wasRefused = row.state === 'rejected' && row.detail !== null;
+        if (!this.takeJourney(row, answer.value)) return;
+        const refused = row.state === 'rejected' && row.detail !== null;
+        if (row.stalled !== wasStalled || (refused && !wasRefused)) changed.push(row);
       })
     );
+    return changed;
   }
 
   /**
    * Takes in what the server answered for one row: what the list says,
    * then its container, its latest event, and a refusal's reasons.
    */
-  private takeJourney(row: Upload, s: Submission): void {
+  private takeJourney(row: Upload, s: Submission): boolean {
+    // An answer for another submission is not this row's.
+    if (s.submissionId !== row.submissionId) return false;
     this.merge(row, s);
     row.container = s.container;
     row.stalled = s.events.at(-1)?.kind === 'stalled';
     if (s.state === 'rejected') row.detail = s;
+    nameFromFiles(row, s);
+    return true;
   }
 
   /**
@@ -429,8 +472,11 @@ class Uploads {
   private merge(row: Upload, summary: SubmissionSummary): boolean {
     const changed = row.state !== summary.state;
     if (changed && summary.state !== 'uploading') row.phase = 'idle';
-    // A stall belongs to the step it happened in.
-    if (changed) row.stalled = false;
+    // A stall, and a refused action's line, belong to the step they happened in.
+    if (changed) {
+      row.stalled = false;
+      row.error = '';
+    }
     row.state = summary.state;
     if (summary.artist) row.artist = summary.artist;
     if (summary.album) row.album = summary.album;
@@ -472,8 +518,7 @@ class Uploads {
   private takeFiles(row: Upload, s: Submission): void {
     row.container = s.container;
     row.files = s.files.map((f) => new UploadFile(f.fileId, f.path, f.size, f.received, null));
-    const first = s.files[0]?.path ?? '';
-    if (!row.artist && !row.album && !row.name) row.name = withoutExtension(first.slice(first.lastIndexOf('/') + 1));
+    nameFromFiles(row, s);
   }
 
   /** How many rows are sending now. */
@@ -547,16 +592,19 @@ class Uploads {
   }
 
   private async act(row: Upload, call: () => Promise<Result<Submission>>): Promise<Failure | null> {
-    if (row.acting) return null;
+    if (row.acting || row.cancelling) return null;
     row.acting = true;
+    row.error = '';
     const result = await call();
     row.acting = false;
+    row.epoch += 1;
     if (result.kind !== 'ok') {
       this.noteFailure(result);
+      row.error = failureText(result);
       return result;
     }
+    if (!this.takeJourney(row, result.value)) return { kind: 'failed' };
     row.kind = kindOf(result.value.verdictUnit, result.value.route);
-    this.takeJourney(row, result.value);
     announce(`${nameOf(row)}: ${viewOf(row).status}`, 'polite');
     this.schedule();
     return null;
@@ -645,8 +693,9 @@ class Uploads {
    * refusal leaves the row to send again; a 401 signs the page out.
    */
   async cancel(row: Upload): Promise<Failure | null> {
-    if (row.cancelling) return null;
+    if (row.cancelling || row.acting) return null;
     row.cancelling = true;
+    row.error = '';
     stopSends(row);
     const result = await cancelSubmission(row.submissionId);
     row.cancelling = false;
@@ -656,6 +705,7 @@ class Uploads {
       return null;
     }
     this.noteFailure(result);
+    row.error = failureText(result);
     if (row.phase === 'sending') row.phase = 'stopped';
     this.pump();
     return result;

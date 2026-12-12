@@ -162,6 +162,7 @@ apart.
   {/if}
   {#if panel !== null}
     <div class="flow mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm [--flow-space:.5rem] [text-wrap:pretty] @md:ml-[6.85rem]">
+      {#if row.error}<p class="font-semibold text-ink-error">{row.error}</p>{/if}
       {#if panel.kind === 'waiting'}
         <p>{panel.more}</p>
         <div class="flex flex-wrap gap-2 pt-1">

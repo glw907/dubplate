@@ -10,7 +10,8 @@ line under its field, and the field joins it to its description.
 <script lang="ts">
   import { tick } from 'svelte';
   import type { Failure } from '#lib/api/request.js';
-  import { API_DETAILS, OPENS_IN_NEW_TAB } from '#lib/copy/deck.js';
+  import { API_DETAILS } from '#lib/copy/deck.js';
+  import ExternalLink from '#lib/setup/ExternalLink.svelte';
   import { NAMES, NO_MATCH, SOURCE, WAITING } from '#lib/copy/upload.js';
   import { failureText } from '#lib/feedback.js';
   import { announce } from '#lib/announcer.svelte.js';
@@ -94,6 +95,8 @@ line under its field, and the field joins it to its description.
     }
     const field = failure.kind === 'refused' ? fieldOf(failure.detail) : null;
     if (field !== null) {
+      // The field's own line says it; the row's line would repeat it.
+      row.error = '';
       errors = { [field]: failureText(failure) };
       await focusFirstError();
     } else {
@@ -168,11 +171,9 @@ line under its field, and the field joins it to its description.
   <div id={`${id}-published`} class="flow border-t border-base-300 pt-3 [--flow-space:.5rem]" hidden={!published}>
     <p>{NO_MATCH.publishedMore}</p>
     <div class="flex flex-wrap gap-2 pt-1">
-      <button type="button" class="btn" aria-describedby={nameId} onclick={() => onfixnames(row)}>{NO_MATCH.fixNames}</button>
+      <button type="button" class="btn" aria-describedby={nameId} aria-disabled={row.acting} onclick={() => onfixnames(row)}>{NO_MATCH.fixNames}</button>
       <button type="button" class="btn" aria-describedby={nameId} aria-disabled={row.acting} onclick={() => onretry(row)}>{WAITING.lookAgain}</button>
-      <a class="btn btn-ghost" href={MUSICBRAINZ_ADD} target="_blank" rel="noopener noreferrer">
-        {NO_MATCH.addToMusicBrainz}<span aria-hidden="true"> ↗</span><span class="sr-only"> {OPENS_IN_NEW_TAB}</span>
-      </a>
+      <ExternalLink class="btn btn-ghost" href={MUSICBRAINZ_ADD}>{NO_MATCH.addToMusicBrainz}</ExternalLink>
       <button type="button" class="btn btn-ghost" aria-describedby={nameId} onclick={() => oncancel(row)}>{WAITING.cancelUpload}</button>
     </div>
   </div>

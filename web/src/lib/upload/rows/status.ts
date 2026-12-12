@@ -162,8 +162,9 @@ export function viewOf(row: Upload): RowView {
 
 /**
  * Whether a row on top waits on the member, so the summary above the
- * list links to it: an album MusicBrainz didn't find, or a refusal.
+ * list can link to it: an album MusicBrainz didn't find, or a refusal
+ * the member can act on. A twin of what the library holds asks nothing.
  */
 export function needsDecision(row: Upload): boolean {
-  return row.state === 'pushed_back' || row.state === 'rejected';
+  return row.state === 'pushed_back' || (row.state === 'rejected' && refusalOf(row)?.duplicate !== true);
 }
