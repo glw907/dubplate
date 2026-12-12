@@ -87,6 +87,7 @@ a route to Unlisted music) focus the row itself.
   }
 
   async function cancel(row: Upload): Promise<void> {
+    if (row.acting || row.cancelling) return;
     const failure = await uploads.cancel(row);
     if (failure) {
       announce(failureText(failure), 'assertive');

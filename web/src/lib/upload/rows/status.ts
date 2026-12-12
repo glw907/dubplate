@@ -166,5 +166,8 @@ export function viewOf(row: Upload): RowView {
  * the member can act on. A twin of what the library holds asks nothing.
  */
 export function needsDecision(row: Upload): boolean {
-  return row.state === 'pushed_back' || (row.state === 'rejected' && refusalOf(row)?.duplicate !== true);
+  if (row.state === 'pushed_back') return true;
+  // Until its reasons arrive, a refusal can't say whether it asks anything.
+  const refusal = row.state === 'rejected' ? refusalOf(row) : null;
+  return refusal !== null && !refusal.duplicate;
 }

@@ -75,7 +75,7 @@ apart.
 
   // A cancel on its way keeps focus on its button: aria-disabled, not disabled.
   function cancel(): void {
-    if (!row.cancelling) oncancel(row);
+    if (!row.cancelling && !row.acting) oncancel(row);
   }
 </script>
 
@@ -169,7 +169,13 @@ apart.
           <button type="button" class="btn btn-primary" aria-describedby={nameId} aria-disabled={row.acting} onclick={() => onretry(row)}>
             {panel.again}
           </button>
-          <button type="button" class="btn btn-ghost" aria-describedby={nameId} aria-disabled={row.cancelling} onclick={cancel}>
+          <button
+            type="button"
+            class="btn btn-ghost"
+            aria-describedby={nameId}
+            aria-disabled={row.cancelling || row.acting}
+            onclick={cancel}
+          >
             {WAITING.cancelUpload}
           </button>
         </div>

@@ -90,11 +90,15 @@ const EARLIER_STATES = ['accepted', 'rejected', 'cancelled', 'expired'];
 async function hideFinishedBefore(context: BrowserContext, extra: unknown[] = []): Promise<void> {
   const since = Date.now();
   await context.route('**/api/v1/list_submissions', async (route) => {
-    const real = await route.fetch();
-    if (!real.ok()) return route.fulfill({ response: real });
-    const body = (await real.json()) as { submissions: { state: string; created_at: string }[] };
-    const kept = body.submissions.filter((s) => !EARLIER_STATES.includes(s.state) || Date.parse(s.created_at) >= since);
-    return route.fulfill({ response: real, json: { submissions: [...kept, ...extra] } });
+    try {
+      const real = await route.fetch();
+      if (!real.ok()) return await route.fulfill({ response: real });
+      const body = (await real.json()) as { submissions: { state: string; created_at: string }[] };
+      const kept = body.submissions.filter((s) => !EARLIER_STATES.includes(s.state) || Date.parse(s.created_at) >= since);
+      return await route.fulfill({ response: real, json: { submissions: [...kept, ...extra] } });
+    } catch {
+      // The page or its context closed while the read was out; nobody waits for the answer.
+    }
   });
 }
 

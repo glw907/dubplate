@@ -377,6 +377,9 @@ class Uploads {
   private async refresh(): Promise<void> {
     const read = ++this.reads;
     const before = new Set(this.list.map((r) => r.submissionId));
+    // A row the member acts on while this read is out takes the action's
+    // answer, which is newer than anything this read can say of it.
+    const epochs = new Map(this.list.map((r) => [r, r.epoch]));
     const result = await listSubmissions();
     if (read !== this.reads) return;
     if (result.kind !== 'ok') {
@@ -394,7 +397,8 @@ class Uploads {
     const changed = new Set<Upload>();
     for (const row of this.list) {
       const summary = listed.get(row.submissionId);
-      if (summary && this.merge(row, summary)) changed.add(row);
+      const acted = epochs.has(row) && epochs.get(row) !== row.epoch;
+      if (summary && !acted && !row.acting && this.merge(row, summary)) changed.add(row);
     }
     const gone = this.list.filter((r) => before.has(r.submissionId) && !listed.has(r.submissionId));
     for (const row of [...gone, ...this.list.filter((r) => ENDED.includes(r.state))]) {
@@ -410,7 +414,10 @@ class Uploads {
     // One announcement a read, made once the journeys are in, so a
     // refusal is heard with its reason and a second row's change never
     // cuts off the first's.
-    const lines = [...changed].filter((r) => this.list.includes(r)).map((r) => `${nameOf(r)}: ${viewOf(r).status}`);
+    // A refusal whose reasons did not arrive is heard once they do.
+    const lines = [...changed]
+      .filter((r) => this.list.includes(r) && !(r.state === 'rejected' && r.detail === null))
+      .map((r) => `${nameOf(r)}: ${viewOf(r).status}`);
     if (lines.length > 0) announce(lines.join('. '), 'polite');
   }
 
@@ -512,6 +519,8 @@ class Uploads {
       this.noteFailure(read);
       return;
     }
+    // An answer for another submission is not this row's.
+    if (read.value.submissionId !== row.submissionId) return;
     this.takeFiles(row, read.value);
   }
 
@@ -603,7 +612,11 @@ class Uploads {
       row.error = failureText(result);
       return result;
     }
-    if (!this.takeJourney(row, result.value)) return { kind: 'failed' };
+    if (!this.takeJourney(row, result.value)) {
+      const failure: Failure = { kind: 'failed' };
+      row.error = failureText(failure);
+      return failure;
+    }
     row.kind = kindOf(result.value.verdictUnit, result.value.route);
     announce(`${nameOf(row)}: ${viewOf(row).status}`, 'polite');
     this.schedule();
