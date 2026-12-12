@@ -122,8 +122,8 @@ func TestDeezer(t *testing.T) {
 	cover := target{kind: kindCover, releaseID: caaRelease, barcode: "042282855329"}
 
 	t.Run("the hosts are the wire's", func(t *testing.T) {
-		if want := []string{"api.deezer.com", "cdn-images.dzcdn.net"}; !slices.Equal(deezerHosts, want) {
-			t.Errorf("deezerHosts = %q, want %q", deezerHosts, want)
+		if got, want := slices.Concat(deezerAPIHosts, deezerImageHosts), []string{"api.deezer.com", "cdn-images.dzcdn.net"}; !slices.Equal(got, want) {
+			t.Errorf("the API and image hosts = %q, want %q", got, want)
 		}
 	})
 
@@ -253,6 +253,8 @@ func TestDeezer(t *testing.T) {
 		{"a spent quota", cover, map[string]string{deezerAlbumReq: deezerFixture(t, "quota.json")}, nil},
 		{"a malformed search", unlinked, map[string]string{deezerSearchReq: `<!doctype html>`}, nil},
 		{"a search of another shape", unlinked, map[string]string{deezerSearchReq: `{"data":"Portishead"}`}, nil},
+		{"an empty artist", linked, map[string]string{deezerArtistReq: `{}`}, nil},
+		{"a null album", cover, map[string]string{deezerAlbumReq: `null`}, nil},
 		{"an image that answers 503", linked, map[string]string{deezerArtistReq: deezerFixture(t, "artist.json")},
 			map[string]int{deezerPortisheadImg: http.StatusServiceUnavailable}},
 		{"an image that is no image", cover, map[string]string{deezerAlbumReq: deezerFixture(t, "album.json"), deezerDummyImg: "<!doctype html>"},
@@ -277,13 +279,27 @@ func TestDeezer(t *testing.T) {
 		}
 	})
 
-	t.Run("an image named off Deezer's hosts is passed over", func(t *testing.T) {
-		fake.reset(map[string]string{deezerArtistReq: `{"id":1069,"picture_xl":"https://images.example/stolen.jpg"}`}, nil)
-		if got, err := src.find(t.Context(), linked, modeWalk); err != nil || got != nil {
+	for _, addr := range []string{"https://images.example/stolen.jpg", "https://api.deezer.com/user/me"} {
+		t.Run("an image named off the image host is refused: "+addr, func(t *testing.T) {
+			fake.reset(map[string]string{deezerArtistReq: `{"id":1069,"picture_xl":"` + addr + `"}`}, nil)
+			if got, err := src.find(t.Context(), linked, modeWalk); !errors.Is(err, errHostRefused) || got != nil {
+				t.Errorf("find = %v, %v; want errHostRefused", got, err)
+			}
+			if want := []string{deezerArtistReq}; !slices.Equal(fake.requests(), want) {
+				t.Errorf("requests = %q, want the API alone", fake.requests())
+			}
+		})
+	}
+
+	t.Run("a name stays inside the query", func(t *testing.T) {
+		const req = "api.deezer.com/search/artist?limit=4&q=AC%2FDC+%26+Co%3F%23x"
+		fake.reset(map[string]string{req: `{"data":[]}`}, nil)
+		odd := target{kind: kindPhoto, name: "AC/DC & Co?#x", links: unlinked.links}
+		if got, err := src.find(t.Context(), odd, modePicker); err != nil || got != nil {
 			t.Errorf("find = %v, %v; want a clean nothing", got, err)
 		}
-		if want := []string{deezerArtistReq}; !slices.Equal(fake.requests(), want) {
-			t.Errorf("requests = %q, want the API alone", fake.requests())
+		if want := []string{req}; !slices.Equal(fake.requests(), want) {
+			t.Errorf("requests = %q, want %q", fake.requests(), want)
 		}
 	})
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -12,8 +11,12 @@ import (
 	"strings"
 )
 
-// deezerHosts are Deezer's API and its image host.
-var deezerHosts = []string{"api.deezer.com", "cdn-images.dzcdn.net"}
+// Deezer's hosts: its API, and the host its answers name images on.
+// Each request may reach only the one it needs.
+var (
+	deezerAPIHosts   = []string{"api.deezer.com"}
+	deezerImageHosts = []string{"cdn-images.dzcdn.net"}
+)
 
 // deezerNoData is the code of the error Deezer answers, with a 200, for
 // an id or a barcode it holds nothing for. Every other error it answers
@@ -34,12 +37,9 @@ var (
 // MusicBrainz linked. In picker mode an artist with no linked id is
 // searched for by name. It credits no one, since Deezer asks for no
 // credit, and links the album's or the artist's page.
-type deezer struct {
-	fetch *fetcher
-	log   *slog.Logger
-}
+type deezer struct{ fetch *fetcher }
 
-func newDeezer(d sourceDeps) source { return deezer{fetch: d.fetch, log: d.log} }
+func newDeezer(d sourceDeps) source { return deezer{fetch: d.fetch} }
 
 // deezerEntity is an artist or an album as the API answers it, or one
 // entry of a search. Only one of the two image fields is set.
@@ -59,15 +59,15 @@ func (s deezer) find(ctx context.Context, t target, m mode) ([]candidate, error)
 	var images []deezerImage
 	switch {
 	case t.kind == kindCover && deezerBarcode.MatchString(t.barcode):
-		var e deezerEntity
-		if found, err := s.api(ctx, "https://api.deezer.com/album/upc:"+t.barcode, &e); !found {
+		e, found, err := s.entity(ctx, "album/upc:"+t.barcode)
+		if !found {
 			return nil, err
 		}
 		images = deezerImages(images, e.CoverXL, "album", e.ID)
 	case t.kind == kindPhoto:
 		if id, ok := deezerArtist(t); ok {
-			var e deezerEntity
-			if found, err := s.api(ctx, "https://api.deezer.com/artist/"+id, &e); !found {
+			e, found, err := s.entity(ctx, "artist/"+id)
+			if !found {
 				return nil, err
 			}
 			images = deezerImages(images, e.PictureXL, "artist", e.ID)
@@ -133,12 +133,26 @@ func deezerImages(images []deezerImage, uri, section string, id int64) []deezerI
 	return append(images, deezerImage{uri: uri, page: page})
 }
 
+// entity reads the artist or album at path. An answer that names no
+// entity is a failure, since Deezer says it holds none with its "no
+// data" error.
+func (s deezer) entity(ctx context.Context, path string) (deezerEntity, bool, error) {
+	var e deezerEntity
+	if found, err := s.api(ctx, "https://api.deezer.com/"+path, &e); !found {
+		return e, false, err
+	}
+	if e.ID <= 0 {
+		return e, false, fmt.Errorf("%w: deezer answered no entity", errSourceFailed)
+	}
+	return e, true, nil
+}
+
 // api sends GET rawURL and decodes the answer into v. It reports false
 // with no error for a 404 and for Deezer's "no data", which it answers
 // with a 200 and an error object. Any other status but 200, any other
 // error object, and a body that does not decode, are failures.
 func (s deezer) api(ctx context.Context, rawURL string, v any) (bool, error) {
-	r, err := s.fetch.get(ctx, deezerHosts, rawURL, http.Header{"Accept": {"application/json"}})
+	r, err := s.fetch.get(ctx, deezerAPIHosts, rawURL, http.Header{"Accept": {"application/json"}})
 	switch {
 	case err != nil:
 		return false, err
@@ -168,16 +182,11 @@ func (s deezer) api(ctx context.Context, rawURL string, v any) (bool, error) {
 	return true, nil
 }
 
-// image fetches one image. It reports false for a 404, and for an
-// address off Deezer's hosts, which it logs, so one missing image passes
-// over to the next.
+// image fetches one image. It reports false for a 404, so one missing
+// image passes over to the next. An address off the image host is a
+// failure, so a walk tries again if Deezer moves its images.
 func (s deezer) image(ctx context.Context, rawURL string) ([]byte, bool, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil || !allowed(deezerHosts, u) {
-		s.log.Warn("deezer named an image off its hosts")
-		return nil, false, nil
-	}
-	r, err := s.fetch.get(ctx, deezerHosts, rawURL, acceptImages)
+	r, err := s.fetch.get(ctx, deezerImageHosts, rawURL, acceptImages)
 	switch {
 	case err != nil:
 		return nil, false, err
