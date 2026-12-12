@@ -26,8 +26,12 @@ import {
   type SubmissionSummary
 } from '#lib/api/submissions.js';
 import type { Failure } from '#lib/api/request.js';
+import { announce } from '#lib/announcer.svelte.js';
+import { SENDING } from '#lib/copy/upload.js';
 import { isSignedOut } from '#lib/feedback.js';
+import { withoutExtension } from './names.js';
 import type { Kind, PickedFile } from './picked.svelte.js';
+import { viewOf } from './rows/status.js';
 import { sleeveArt } from './sleeve-art.js';
 
 /** How many submissions send their bytes at once. */
@@ -60,7 +64,7 @@ export class UploadFile {
   readonly size: number;
   received = $state(false);
   file = $state<File | null>(null);
-  /** Bytes the server has confirmed during this page's send. */
+  /** Bytes of the file sent so far, counted from its start, during this page's send. */
   sent = $state(0);
 
   constructor(fileId: string, path: string, size: number, received: boolean, file: File | null) {
@@ -90,8 +94,8 @@ export class Upload {
   art = $state<string | null>(null);
   /** Whether a cancel is on its way to the server. */
   cancelling = $state(false);
-  /** The in-flight tus uploads, aborted on a cancel or a sign-out. */
-  inFlight: tus.Upload[] = [];
+  /** The in-flight tus uploads, each with the way to settle its send when it is aborted. */
+  sends: { upload: tus.Upload; reject: (error: Error) => void }[] = [];
 
   constructor(submissionId: string) {
     this.submissionId = submissionId;
@@ -130,24 +134,50 @@ function byName(files: UploadFile[], file: File): UploadFile | null {
 }
 
 /** Whether a tus failure is the server's 401: the session is gone. */
-function unauthorized(error: Error): boolean {
+function unauthorized(error: unknown): boolean {
   return error instanceof tus.DetailedError && error.originalResponse?.getStatus() === 401;
+}
+
+/** A send this page stopped itself, by a cancel, a sign-out, or the row leaving the list. */
+class Aborted extends Error {}
+
+/**
+ * Stops every send of `row`. tus-js-client calls no handler after an
+ * abort, so each send's promise is settled here, as {@link Aborted}.
+ */
+function stopSends(row: Upload): void {
+  for (const { upload, reject } of row.sends) {
+    void upload.abort(false);
+    reject(new Aborted());
+  }
+  row.sends = [];
+}
+
+/** The name a row goes by in an announcement. */
+function nameOf(row: Upload): string {
+  return row.album || row.name;
 }
 
 class Uploads {
   list = $state<Upload[]>([]);
-  /** Whether the server has answered that this browser is signed out; {@link noteFailure} sets it. */
+  /**
+   * Whether the server has answered that this browser is signed out;
+   * {@link noteFailure} sets it, and the next list read that succeeds
+   * clears it, so a member who signs in again finishes here.
+   */
   signedOut = $state(false);
-  /** Whether the list has been read from the server once. */
-  loaded = $state(false);
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether the page is open, so the list is read again in a moment. */
+  private watching = false;
+  /** The number of the latest list read; an older answer is dropped. */
+  private reads = 0;
 
   /**
-   * Records the album named `name`, sent as `sent`, as created by `created`, from the
-   * request rather than the form, so the record is what the server holds.
-   * Each file the server named is paired with the picked file at the same
-   * path; the server names only the paths it was sent, so a pairing never
-   * fails. The new row waits its turn, then sends.
+   * Records the album named `name`, sent as `sent`, as created by
+   * `created`, from the request rather than the form, so the record is
+   * what the server holds. Each file the server named is paired with the
+   * picked file at the same path; the server names only the paths it was
+   * sent, so a pairing never fails. The new row waits its turn, then sends.
    */
   add(name: string, sent: NewSubmission, picked: PickedFile[], created: CreatedSubmission): void {
     const byPath = new Map(picked.map((f) => [f.path, f.file]));
@@ -167,21 +197,33 @@ class Uploads {
   }
 
   private async drawArt(row: Upload, container: 'files' | 'zip', picked: PickedFile[]): Promise<void> {
-    const art = await sleeveArt(container, picked);
-    row.art = art;
+    row.art = await sleeveArt(container, picked);
   }
 
-  /** Reads the member's list from the server and merges it in, then keeps reading while a row is open. */
+  /** Reads the member's list from the server and keeps reading it while the page is open. */
   async load(): Promise<void> {
+    this.watching = true;
     await this.refresh();
-    this.loaded = true;
   }
 
-  /** Reads the list again in a moment while some row's state can still change: every row but an accepted one. */
+  /** Stops reading the list when the page closes; sends already running go on. */
+  leave(): void {
+    this.watching = false;
+    clearTimeout(this.timer);
+  }
+
+  /**
+   * Reads the list again in a moment while the page is open and some
+   * row's state can still change (every row but an accepted one). A
+   * hidden page waits until it shows.
+   */
   private schedule(): void {
     clearTimeout(this.timer);
-    if (this.signedOut || this.list.every((r) => r.state === 'accepted')) return;
-    this.timer = setTimeout(() => void this.refresh(), REFRESH_MS);
+    if (!this.watching || this.signedOut || this.list.every((r) => r.state === 'accepted')) return;
+    this.timer = setTimeout(() => {
+      if (document.hidden) this.schedule();
+      else void this.refresh();
+    }, REFRESH_MS);
   }
 
   /** Takes in a failed call's answer: a 401 signs the page out. */
@@ -191,62 +233,98 @@ class Uploads {
 
   /** Stops every send: the server has said the session is gone. */
   private signOut(): void {
+    if (!this.signedOut) announce(`${SENDING.signedOutHeading}. ${SENDING.signedOut}`, 'assertive');
     this.signedOut = true;
     clearTimeout(this.timer);
     for (const row of this.list) {
-      for (const t of row.inFlight) void t.abort(false);
-      row.inFlight = [];
+      stopSends(row);
       if (row.phase === 'sending' || row.phase === 'waiting') row.phase = 'stopped';
     }
   }
 
+  /**
+   * Reads the list and merges it in: each listed row is brought up to
+   * date, an open one the page does not hold is adopted, and a row the
+   * server no longer lists, or whose journey ended, leaves with its sends
+   * stopped. The merge is into the list as it stands after the reads, so
+   * a row added meanwhile stays.
+   */
   private async refresh(): Promise<void> {
+    const read = ++this.reads;
+    const before = new Set(this.list.map((r) => r.submissionId));
     const result = await listSubmissions();
+    if (read !== this.reads) return;
     if (result.kind !== 'ok') {
       this.noteFailure(result);
       this.schedule();
       return;
     }
-    const before = new Set(this.list.map((r) => r.submissionId));
-    const adopted = await Promise.all(
-      result.value.filter((s) => !before.has(s.submissionId) && ADOPTABLE.includes(s.state)).map((s) => this.adopt(s))
-    );
-    // Merged into the list as it stands after the reads, so a row added meanwhile stays.
+    const wasSignedOut = this.signedOut;
+    this.signedOut = false;
     const listed = new Map(result.value.map((s) => [s.submissionId, s]));
+    const [adopted] = await Promise.all([
+      Promise.all(result.value.filter((s) => !before.has(s.submissionId) && ADOPTABLE.includes(s.state)).map((s) => this.adopt(s))),
+      Promise.all(this.list.filter((r) => r.phase === 'paused' && r.files.length === 0).map((r) => this.readFiles(r)))
+    ]);
     for (const row of this.list) {
       const summary = listed.get(row.submissionId);
       if (summary) this.merge(row, summary);
     }
+    const gone = this.list.filter((r) => (before.has(r.submissionId) && !listed.has(r.submissionId)) || ENDED.includes(r.state));
+    for (const row of gone) stopSends(row);
     const have = new Set(this.list.map((r) => r.submissionId));
-    this.list = [...this.list, ...adopted.filter((r) => !have.has(r.submissionId))].filter((r) => !ENDED.includes(r.state));
+    this.list = [...this.list.filter((r) => !gone.includes(r)), ...adopted.filter((r) => !have.has(r.submissionId))];
+    if (wasSignedOut) this.pump();
     this.schedule();
   }
 
-  /** Brings a row the server listed up to date, keeping what this page entered when the server has no names yet. */
+  /**
+   * Brings a row the server listed up to date, keeping what this page
+   * entered when the server has no names yet, and says a new state
+   * politely.
+   */
   private merge(row: Upload, summary: SubmissionSummary): void {
-    if (row.state !== summary.state && summary.state !== 'uploading') row.phase = 'idle';
+    const changed = row.state !== summary.state;
+    if (changed && summary.state !== 'uploading') row.phase = 'idle';
     row.state = summary.state;
     if (summary.artist) row.artist = summary.artist;
     if (summary.album) row.album = summary.album;
+    if (changed && row.phase === 'idle') announce(`${nameOf(row)}: ${viewOf(row).status}`, 'polite');
   }
 
   /** A row the page did not create: an upload from before a reload, or from another device. */
   private async adopt(summary: SubmissionSummary): Promise<Upload> {
     const row = new Upload(summary.submissionId);
     row.kind = kindOf(summary.verdictUnit, summary.route);
-    this.merge(row, summary);
+    row.state = summary.state;
+    row.artist = summary.artist;
+    row.album = summary.album;
     if (summary.state === 'uploading') {
       row.phase = 'paused';
-      const read = await getSubmission(summary.submissionId);
-      if (read.kind === 'ok') this.takeFiles(row, read.value);
-      else this.noteFailure(read);
+      await this.readFiles(row);
     }
     return row;
+  }
+
+  /**
+   * Reads a paused row's files from the server. A row with no names yet
+   * (a main-route album before its check reads the tags) goes by its
+   * first file's name, as the ready list named loose files.
+   */
+  private async readFiles(row: Upload): Promise<void> {
+    const read = await getSubmission(row.submissionId);
+    if (read.kind !== 'ok') {
+      this.noteFailure(read);
+      return;
+    }
+    this.takeFiles(row, read.value);
   }
 
   private takeFiles(row: Upload, s: Submission): void {
     row.container = s.container;
     row.files = s.files.map((f) => new UploadFile(f.fileId, f.path, f.size, f.received, null));
+    const first = s.files[0]?.path ?? '';
+    if (!row.artist && !row.album && !row.name) row.name = withoutExtension(first.slice(first.lastIndexOf('/') + 1));
   }
 
   /** How many rows are sending now. */
@@ -257,52 +335,46 @@ class Uploads {
   /** Starts waiting rows, oldest first, while fewer than {@link SENDING_AT_ONCE} send. */
   private pump(): void {
     if (this.signedOut) return;
-    const waiting = this.list.filter((r) => r.phase === 'waiting').reverse();
+    const waiting = this.list.filter((r) => r.phase === 'waiting' && !r.cancelling).reverse();
     for (const row of waiting) {
       if (this.sending >= SENDING_AT_ONCE) return;
       void this.send(row);
     }
   }
 
-  /** Sends each of the row's unreceived files in turn, then reads the row back. */
+  /** Sends each of the row's unreceived files in turn, then reads the list back. */
   private async send(row: Upload): Promise<void> {
     row.phase = 'sending';
     try {
       for (const f of row.files) {
         if (f.received || f.file === null) continue;
+        if (row.cancelling || this.signedOut) throw new Aborted();
         try {
           await this.sendFile(row, f, f.file);
         } catch (error) {
           // A final answer lost on its way back leaves the client unsure;
           // the server may hold every byte already.
-          if (!(error instanceof Error && unauthorized(error)) && !row.cancelling && (await this.receivedOnServer(row, f))) {
-            f.received = true;
-            continue;
-          }
-          throw error;
+          if (error instanceof Aborted || unauthorized(error) || !(await this.receivedOnServer(row, f))) throw error;
         }
         f.received = true;
       }
       if (row.files.every((f) => f.received)) {
         row.phase = 'idle';
-        const read = await getSubmission(row.submissionId);
-        if (read.kind === 'ok') {
-          row.state = read.value.state;
-        } else {
-          this.noteFailure(read);
-        }
+        void this.refresh();
       } else {
         row.phase = 'paused';
       }
     } catch (error) {
-      if (row.cancelling) return;
-      if (error instanceof Error && unauthorized(error)) {
+      // Whoever aborted the send has set the row's phase.
+      if (error instanceof Aborted) return;
+      if (unauthorized(error)) {
         this.signOut();
-      } else if (row.phase === 'sending') {
+      } else {
         row.phase = 'stopped';
+        announce(`${nameOf(row)}: ${SENDING.stopped}`, 'polite');
       }
     } finally {
-      row.inFlight = [];
+      row.sends = [];
       this.pump();
       this.schedule();
     }
@@ -318,6 +390,8 @@ class Uploads {
    * Sends one file at its own tus URL, the base plus its file id. The
    * client asks that URL first and creates the upload only when the
    * server has none, which covers a lost create answer and a reload.
+   * `chunkSize` keeps its default, one request a file, as the intake
+   * design reads tus-js-client's own advice.
    */
   private sendFile(row: Upload, f: UploadFile, file: File): Promise<void> {
     return new Promise((resolve, reject) => {
@@ -333,7 +407,7 @@ class Uploads {
         onSuccess: () => resolve(),
         onError: (error) => reject(error)
       });
-      row.inFlight.push(upload);
+      row.sends.push({ upload, reject });
       upload.start();
     });
   }
@@ -349,9 +423,11 @@ class Uploads {
    * Binds re-picked `files` to a paused row by path and size. A file
    * that is none of the row's names the row's mismatch and binds
    * nothing; otherwise each binds to its unreceived file, and the row
-   * waits its turn once every unreceived file has its bytes.
+   * waits its turn once every unreceived file has its bytes. Whether the
+   * row now waits is the answer.
    */
-  pickAgain(row: Upload, files: File[]): void {
+  pickAgain(row: Upload, files: File[]): boolean {
+    if (this.signedOut) return false;
     const open = new Map(row.files.filter((f) => !f.received).map((f) => [f.path, f]));
     const all = new Map(row.files.map((f) => [f.path, f]));
     const bound: [UploadFile, File][] = [];
@@ -359,28 +435,27 @@ class Uploads {
       const known = all.get(pathOf(file)) ?? byName(row.files, file);
       if (!known || known.size !== file.size) {
         row.mismatch = file.name;
-        return;
+        return false;
       }
       const target = open.get(known.path);
       if (target) bound.push([target, file]);
     }
     row.mismatch = null;
     for (const [target, file] of bound) target.file = file;
-    if (row.files.every((f) => f.received || f.file !== null)) {
-      row.phase = 'waiting';
-      this.pump();
-    }
+    if (!row.files.every((f) => f.received || f.file !== null)) return false;
+    row.phase = 'waiting';
+    this.pump();
+    return true;
   }
 
   /**
    * Ends the row's upload on the server and takes it off the list. A
-   * refusal leaves the row as it was; a 401 signs the page out.
+   * refusal leaves the row to send again; a 401 signs the page out.
    */
   async cancel(row: Upload): Promise<Failure | null> {
     if (row.cancelling) return null;
     row.cancelling = true;
-    for (const t of row.inFlight) await t.abort(false);
-    row.inFlight = [];
+    stopSends(row);
     const result = await cancelSubmission(row.submissionId);
     row.cancelling = false;
     if (result.kind === 'ok') {
@@ -390,6 +465,7 @@ class Uploads {
     }
     this.noteFailure(result);
     if (row.phase === 'sending') row.phase = 'stopped';
+    this.pump();
     return result;
   }
 }

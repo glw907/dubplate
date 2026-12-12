@@ -12,15 +12,25 @@ export class WakeSwitch {
   private lock: WakeLockSentinel | null = null;
   private wanted = false;
 
-  /** Holds the lock while `active` and the switch is on, and lets it go otherwise. */
+  /**
+   * Holds the lock while `active` and the switch is on, and lets it go
+   * otherwise. A release asked for while a request is still on its way
+   * lets go of that lock once it arrives.
+   */
   async hold(active: boolean): Promise<void> {
     this.wanted = active && this.on && this.supported;
     if (this.wanted && (this.lock === null || this.lock.released)) {
+      let lock: WakeLockSentinel;
       try {
-        this.lock = await navigator.wakeLock.request('screen');
+        lock = await navigator.wakeLock.request('screen');
       } catch {
         // A refusal (a hidden page, a battery saver) costs the lock only.
-        this.lock = null;
+        return;
+      }
+      if (this.wanted) {
+        this.lock = lock;
+      } else {
+        await lock.release().catch(() => undefined);
       }
     } else if (!this.wanted && this.lock !== null) {
       const lock = this.lock;

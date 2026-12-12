@@ -69,6 +69,7 @@ operation as signed out reads as the deck's signed-out line.
 
   onMount(() => {
     void uploads.load();
+    return () => uploads.leave();
   });
 
   async function pickFiles(files: File[]): Promise<void> {

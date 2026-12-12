@@ -11,6 +11,8 @@ import { extensionOf, withoutExtension } from './names.js';
 import type { PickedFile } from './picked.svelte.js';
 
 const SIDE = 112;
+// A loose cover past this size is not one the page decodes for a 56 px sleeve.
+const MAX_COVER_BYTES = 8 << 20;
 const NAMES = ['cover', 'folder', 'front'];
 const IMAGES = ['.jpg', '.jpeg', '.png', '.webp'];
 
@@ -55,7 +57,7 @@ export async function sleeveArt(container: 'files' | 'zip', files: PickedFile[])
   if (container === 'zip') return null;
   try {
     const loose = looseCover(files);
-    if (loose) return await drawn(loose);
+    if (loose) return loose.size <= MAX_COVER_BYTES ? await drawn(loose) : null;
     const first = [...files].sort((a, b) => a.path.localeCompare(b.path)).find((f) => extensionOf(f.path) === '.flac');
     const picture = first ? await frontPicture(first.file) : null;
     return picture ? await drawn(picture) : null;

@@ -16,7 +16,8 @@
  */
 import type { BrowserContext, Page, Request } from 'playwright';
 import { API_DETAILS } from '../../src/lib/copy/deck.ts';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DROP, IOS, INTRO_IOS, KINDS, LIST, READY, SENDING, SOURCE, STATUS_LINES, UPLOAD_TITLE, WRONG } from '../../src/lib/copy/upload.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
@@ -1213,6 +1214,21 @@ async function sendingRows(kit: Kit): Promise<void> {
     };
   });
 
+  // After a reload, a main-route album the server has no names for yet
+  // (its check reads the tags only once the bytes are in) goes by its
+  // first file's name, so the member knows which files to pick again.
+  await guardedRow(kit, 'upload/unnamed-paused', async (context) => {
+    const page = await arrangeFixtures(kit, context, 'unnamed');
+    const row = uploadRowsOf(page).first();
+    const names = (await row.locator('[id$="-name"]').innerText()).trim();
+    const paused = await row.getByText(SENDING.paused, { exact: true }).count();
+    return {
+      fixture: paused === 1,
+      property: names === '01 Heavy Manners',
+      detail: `paused rows ${paused}; the row's name ${json(names)}`
+    };
+  });
+
   // Under reduced motion the record's slide is cut to the page's 0.01 ms;
   // with motion it slides in 300 ms, so the row can fail.
   await guardedRow(kit, 'upload/reduced-motion', async (context) => {
@@ -1244,8 +1260,9 @@ function fixturePath(operation: string, name: string): string {
 /** Each `get_submission` fixture, keyed by the submission id it answers for. */
 async function submissionFixtures(): Promise<Map<string, string>> {
   const byId = new Map<string, string>();
-  for (const name of ['under-heavy-manners', 'under-heavy-manners-again']) {
-    const body = await readFile(fixturePath('get_submission', name), 'utf8');
+  const dir = fileURLToPath(new URL('./fixtures/get_submission/', import.meta.url));
+  for (const file of await readdir(dir)) {
+    const body = await readFile(path.join(dir, file), 'utf8');
     byId.set((JSON.parse(body) as { submission_id: string }).submission_id, body);
   }
   return byId;

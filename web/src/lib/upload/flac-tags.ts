@@ -81,8 +81,8 @@ function readComments(block: Uint8Array, into: Map<string, string>): Map<string,
 
 const PICTURE = 6;
 const FRONT_COVER = 3;
-// A picture block past this size is not one the page reads for a 56 px sleeve.
-const MAX_PICTURE_BLOCK = 16 << 20;
+// A picture block past this size is not one the page decodes for a 56 px sleeve.
+const MAX_PICTURE_BLOCK = 4 << 20;
 
 /**
  * The image of the file's first front-cover picture block (type 6,
