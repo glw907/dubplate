@@ -196,7 +196,7 @@ export const SENDING = {
  * `st_*`), keyed by the submission's state (`internal/intake/submission.go`);
  * `checkingZip` is a `.zip`'s `checking` line.
  */
-export const STATES = {
+export const STATUS_LINES = {
   checking: 'Checking the files',
   checkingZip: 'Unpacking and checking the files',
   check_unfinished: 'The check didn’t finish',

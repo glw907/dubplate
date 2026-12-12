@@ -7,7 +7,7 @@
  * `blob:`. A .zip answers null: the page never opens one.
  */
 import { frontPicture } from './flac-tags.js';
-import { extensionOf } from './names.js';
+import { extensionOf, withoutExtension } from './names.js';
 import type { PickedFile } from './picked.svelte.js';
 
 const SIDE = 112;
@@ -15,9 +15,7 @@ const NAMES = ['cover', 'folder', 'front'];
 const IMAGES = ['.jpg', '.jpeg', '.png', '.webp'];
 
 function stem(path: string): string {
-  const name = path.slice(path.lastIndexOf('/') + 1);
-  const dot = name.lastIndexOf('.');
-  return (dot > 0 ? name.slice(0, dot) : name).toLowerCase();
+  return withoutExtension(path.slice(path.lastIndexOf('/') + 1)).toLowerCase();
 }
 
 /** The loose image the album's files name as its cover, by {@link NAMES}' order. */

@@ -214,7 +214,7 @@ operation as signed out reads as the deck's signed-out line.
           uploads.add(album.name, plan.request, album.files, result.value);
           forget(album);
         } else if (result.kind === 'failure' && isSignedOut(result.failure)) {
-          uploads.signedOut = true;
+          uploads.noteFailure(result.failure);
           break;
         } else if (result.kind === 'refused_manifest') {
           nowRefused.push(result.rejects);

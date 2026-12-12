@@ -41,6 +41,13 @@ const REFRESH_MS = 3_000;
 const ENDED: State[] = ['rejected', 'cancelled', 'expired'];
 
 /**
+ * The states of a row the page did not create that the list takes in:
+ * every open one. An accepted upload from before the page loaded is
+ * finished, and not this list's.
+ */
+const ADOPTABLE: State[] = ['uploading', 'checking', 'check_unfinished', 'matching', 'pushed_back', 'match_unavailable'];
+
+/**
  * Where a row's bytes stand on this page. `idle` is a row with nothing
  * left to send, whose server state speaks for it.
  */
@@ -99,11 +106,6 @@ export class Upload {
   get arrived(): number {
     return this.files.reduce((n, f) => n + (f.received ? f.size : f.sent), 0);
   }
-
-  /** Whether some bytes are still to send. */
-  get unsent(): boolean {
-    return this.state === 'uploading' && this.files.some((f) => !f.received);
-  }
 }
 
 function kindOf(unit: 'album' | 'track', route: '' | 'unlisted'): Kind {
@@ -134,7 +136,7 @@ function unauthorized(error: Error): boolean {
 
 class Uploads {
   list = $state<Upload[]>([]);
-  /** Whether the server has answered that this browser is signed out. */
+  /** Whether the server has answered that this browser is signed out; {@link noteFailure} sets it. */
   signedOut = $state(false);
   /** Whether the list has been read from the server once. */
   loaded = $state(false);
@@ -166,7 +168,7 @@ class Uploads {
 
   private async drawArt(row: Upload, container: 'files' | 'zip', picked: PickedFile[]): Promise<void> {
     const art = await sleeveArt(container, picked);
-    if (row.art === null) row.art = art;
+    row.art = art;
   }
 
   /** Reads the member's list from the server and merges it in, then keeps reading while a row is open. */
@@ -175,13 +177,15 @@ class Uploads {
     this.loaded = true;
   }
 
+  /** Reads the list again in a moment while some row's state can still change: every row but an accepted one. */
   private schedule(): void {
     clearTimeout(this.timer);
-    if (this.signedOut || this.list.length === 0) return;
+    if (this.signedOut || this.list.every((r) => r.state === 'accepted')) return;
     this.timer = setTimeout(() => void this.refresh(), REFRESH_MS);
   }
 
-  private fail(failure: Failure): void {
+  /** Takes in a failed call's answer: a 401 signs the page out. */
+  noteFailure(failure: Failure): void {
     if (isSignedOut(failure)) this.signOut();
   }
 
@@ -199,22 +203,22 @@ class Uploads {
   private async refresh(): Promise<void> {
     const result = await listSubmissions();
     if (result.kind !== 'ok') {
-      this.fail(result);
-      if (!this.signedOut) this.schedule();
+      this.noteFailure(result);
+      this.schedule();
       return;
     }
-    const known = new Map(this.list.map((r) => [r.submissionId, r]));
-    const next: Upload[] = [];
-    for (const summary of result.value) {
-      const row = known.get(summary.submissionId);
-      if (row) {
-        this.merge(row, summary);
-        if (!ENDED.includes(row.state)) next.push(row);
-      } else if (!ENDED.includes(summary.state) && summary.state !== 'accepted') {
-        next.push(await this.adopt(summary));
-      }
+    const before = new Set(this.list.map((r) => r.submissionId));
+    const adopted = await Promise.all(
+      result.value.filter((s) => !before.has(s.submissionId) && ADOPTABLE.includes(s.state)).map((s) => this.adopt(s))
+    );
+    // Merged into the list as it stands after the reads, so a row added meanwhile stays.
+    const listed = new Map(result.value.map((s) => [s.submissionId, s]));
+    for (const row of this.list) {
+      const summary = listed.get(row.submissionId);
+      if (summary) this.merge(row, summary);
     }
-    this.list = next;
+    const have = new Set(this.list.map((r) => r.submissionId));
+    this.list = [...this.list, ...adopted.filter((r) => !have.has(r.submissionId))].filter((r) => !ENDED.includes(r.state));
     this.schedule();
   }
 
@@ -235,7 +239,7 @@ class Uploads {
       row.phase = 'paused';
       const read = await getSubmission(summary.submissionId);
       if (read.kind === 'ok') this.takeFiles(row, read.value);
-      else this.fail(read);
+      else this.noteFailure(read);
     }
     return row;
   }
@@ -285,7 +289,7 @@ class Uploads {
         if (read.kind === 'ok') {
           row.state = read.value.state;
         } else {
-          this.fail(read);
+          this.noteFailure(read);
         }
       } else {
         row.phase = 'paused';
@@ -384,7 +388,7 @@ class Uploads {
       this.pump();
       return null;
     }
-    this.fail(result);
+    this.noteFailure(result);
     if (row.phase === 'sending') row.phase = 'stopped';
     return result;
   }

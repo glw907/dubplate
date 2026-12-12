@@ -28,23 +28,27 @@ async function bytes(file: Blob, start: number, length: number): Promise<Uint8Ar
  */
 export async function vorbisComments(file: Blob): Promise<Map<string, string>> {
   const comments = new Map<string, string>();
+  for await (const block of blocks(file, VORBIS_COMMENT, MAX_COMMENT_BLOCK)) return readComments(block, comments);
+  return comments;
+}
+
+/**
+ * The body of each metadata block of `type` no longer than `maxLength`,
+ * in file order, read a block at a time. A file that is not FLAC, is cut
+ * short, or runs past {@link MAX_BLOCKS} blocks ends the walk.
+ */
+async function* blocks(file: Blob, type: number, maxLength: number): AsyncGenerator<Uint8Array> {
   const head = await bytes(file, 0, 4);
-  if (String.fromCharCode(...head) !== MAGIC) return comments;
+  if (String.fromCharCode(...head) !== MAGIC) return;
   let offset = 4;
   for (let n = 0; n < MAX_BLOCKS; n++) {
     const header = await bytes(file, offset, 4);
-    if (header.length < 4) return comments;
-    const last = (header[0] & 0x80) !== 0;
-    const type = header[0] & 0x7f;
+    if (header.length < 4) return;
     const length = (header[1] << 16) | (header[2] << 8) | header[3];
-    if (type === VORBIS_COMMENT) {
-      if (length > MAX_COMMENT_BLOCK) return comments;
-      return readComments(await bytes(file, offset + 4, length), comments);
-    }
-    if (last) return comments;
+    if ((header[0] & 0x7f) === type && length <= maxLength) yield await bytes(file, offset + 4, length);
+    if ((header[0] & 0x80) !== 0) return;
     offset += 4 + length;
   }
-  return comments;
 }
 
 function readComments(block: Uint8Array, into: Map<string, string>): Map<string, string> {
@@ -89,21 +93,9 @@ const MAX_PICTURE_BLOCK = 16 << 20;
  * bytes.
  */
 export async function frontPicture(file: Blob): Promise<Blob | null> {
-  const head = await bytes(file, 0, 4);
-  if (String.fromCharCode(...head) !== MAGIC) return null;
-  let offset = 4;
-  for (let n = 0; n < MAX_BLOCKS; n++) {
-    const header = await bytes(file, offset, 4);
-    if (header.length < 4) return null;
-    const last = (header[0] & 0x80) !== 0;
-    const type = header[0] & 0x7f;
-    const length = (header[1] << 16) | (header[2] << 8) | header[3];
-    if (type === PICTURE && length <= MAX_PICTURE_BLOCK) {
-      const picture = readPicture(await bytes(file, offset + 4, length));
-      if (picture !== null) return picture;
-    }
-    if (last) return null;
-    offset += 4 + length;
+  for await (const block of blocks(file, PICTURE, MAX_PICTURE_BLOCK)) {
+    const picture = readPicture(block);
+    if (picture !== null) return picture;
   }
   return null;
 }

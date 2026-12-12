@@ -18,7 +18,7 @@ import type { BrowserContext, Page, Request } from 'playwright';
 import { API_DETAILS } from '../../src/lib/copy/deck.ts';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { DROP, IOS, INTRO_IOS, KINDS, LIST, READY, SENDING, SOURCE, STATES, UPLOAD_TITLE, WRONG } from '../../src/lib/copy/upload.ts';
+import { DROP, IOS, INTRO_IOS, KINDS, LIST, READY, SENDING, SOURCE, STATUS_LINES, UPLOAD_TITLE, WRONG } from '../../src/lib/copy/upload.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
 import { guardedRow, showsHeading, type Kit, type PageCapture } from './rows.ts';
 
@@ -176,18 +176,21 @@ async function filled(page: Page, selector: string): Promise<void> {
 interface CreateLog {
   bodies: Record<string, unknown>[];
   ids: string[];
+  /** The path each reserved file id names. */
+  files: Map<string, string>;
 }
 
 function createLog(page: Page): CreateLog {
-  const log: CreateLog = { bodies: [], ids: [] };
+  const log: CreateLog = { bodies: [], ids: [], files: new Map() };
   const isCreate = (r: Request) => r.method() === 'POST' && r.url().endsWith('/api/v1/create_submission');
   page.on('request', (request) => {
     if (isCreate(request)) log.bodies.push(JSON.parse(request.postData() ?? 'null') as Record<string, unknown>);
   });
   page.on('response', async (response) => {
     if (!isCreate(response.request()) || !response.ok()) return;
-    const body = (await response.json()) as { submission_id?: string };
+    const body = (await response.json()) as { submission_id?: string; files?: { path: string; file_id: string }[] };
     if (typeof body.submission_id === 'string') log.ids.push(body.submission_id);
+    for (const f of body.files ?? []) log.files.set(f.file_id, f.path);
   });
   return log;
 }
@@ -972,18 +975,6 @@ async function awaitState(page: Page, kit: Kit, id: string, want: string[]): Pro
 const allReceived = (body: Record<string, unknown>): boolean =>
   Array.isArray(body.files) && body.files.length > 0 && (body.files as { received: boolean }[]).every((f) => f.received);
 
-/** The submission ids a page's `create_submission` calls answered, in order, and the files each reserved. */
-function createdLog(page: Page): { ids: string[]; files: Map<string, string> } {
-  const log = { ids: [] as string[], files: new Map<string, string>() };
-  page.on('response', async (response) => {
-    if (!response.url().endsWith('/api/v1/create_submission') || !response.ok()) return;
-    const body = (await response.json()) as { submission_id: string; files: { path: string; file_id: string }[] };
-    log.ids.push(body.submission_id);
-    for (const f of body.files) log.files.set(f.file_id, f.path);
-  });
-  return log;
-}
-
 /** Waits until `count` creates have answered. */
 async function createsAnswered(page: Page, log: { ids: string[] }, count: number): Promise<void> {
   for (let waited = 0; log.ids.length < count && waited < WAIT_MS; waited += 100) await page.waitForTimeout(100);
@@ -1012,7 +1003,7 @@ async function sendingRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'upload/sends-an-album', async (context) => {
     const { page, ok, detail, unexpected } = await openUntracked(kit, context, TUS_NOISE);
     const cleared = await clearOpen(page, kit);
-    const log = createdLog(page);
+    const log = createLog(page);
     const tus: string[] = [];
     page.on('request', (r) => {
       if (isTus(r.url())) tus.push(r.method());
@@ -1023,7 +1014,7 @@ async function sendingRows(kit: Kit): Promise<void> {
     const id = log.ids[0] ?? '';
     const read = id ? await awaitState(page, kit, id, ['accepted', 'rejected']) : {};
     const art = await uploadRowsOf(page).first().locator('img[src^="data:image/jpeg"]').count();
-    const line = page.getByText(STATES.acceptedUnlisted, { exact: true });
+    const line = page.getByText(STATUS_LINES.acceptedUnlisted, { exact: true });
     const shown = await line.waitFor({ timeout: SEND_MS }).then(() => true, () => false);
     return {
       fixture: ok && id !== '',
@@ -1040,10 +1031,8 @@ async function sendingRows(kit: Kit): Promise<void> {
     try {
       const { page, ok, detail } = await openUntracked(kit, context, TUS_NOISE);
       const cleared = await clearOpen(page, kit);
-      const log = createdLog(page);
-      await context.route('**/tus/**', () => {
-        // Held: the send stays in flight until the context closes.
-      });
+      const log = createLog(page);
+      await holdSends(context);
       const zips = ['Culture - Two Sevens Clash', 'The Congos - Heart of the Congos', 'Junior Murvin - Police and Thieves', 'Max Romeo - War Ina Babylon'];
       await pick(page, zips.map((n) => ({ name: `${n}.zip`, mimeType: 'application/zip', buffer: Buffer.from('PK') })));
       const selects = kindSelect(page);
@@ -1072,7 +1061,7 @@ async function sendingRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'upload/dropped-response', async (context) => {
     const { page, ok, detail, unexpected } = await openUntracked(kit, context, TUS_NOISE);
     const cleared = await clearOpen(page, kit);
-    const log = createdLog(page);
+    const log = createLog(page);
     const seen: string[] = [];
     let dropped = 0;
     await context.route('**/tus/**', async (route) => {
@@ -1105,7 +1094,7 @@ async function sendingRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'upload/lost-201', async (context) => {
     const { page, ok, detail, unexpected } = await openUntracked(kit, context, TUS_NOISE);
     const cleared = await clearOpen(page, kit);
-    const log = createdLog(page);
+    const log = createLog(page);
     const seen: string[] = [];
     let lost = 0;
     await context.route('**/tus/**', async (route) => {
@@ -1139,10 +1128,8 @@ async function sendingRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'upload/resume-after-reload', async (context) => {
     const { page, ok, detail, unexpected } = await openUntracked(kit, context, TUS_NOISE);
     const cleared = await clearOpen(page, kit);
-    const log = createdLog(page);
-    await context.route('**/tus/**', () => {
-      // Held until the row is paused after the reload.
-    });
+    const log = createLog(page);
+    await holdSends(context);
     const file = flacFile('01 Satta Massagana.flac');
     await uploadUnlisted(page, [file], 'The Abyssinians', 'Satta Massagana');
     await createsAnswered(page, log, 1);
@@ -1173,10 +1160,8 @@ async function sendingRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'upload/mismatch', async (context) => {
     const { page, ok, detail, unexpected } = await openUntracked(kit, context, TUS_NOISE);
     const cleared = await clearOpen(page, kit);
-    const log = createdLog(page);
-    await context.route('**/tus/**', () => {
-      // Held throughout: the row never sends.
-    });
+    const log = createLog(page);
+    await holdSends(context);
     await uploadUnlisted(page, [flacFile('01 Marcus Garvey.flac'), flacFile('02 Slavery Days.flac')], 'Burning Spear', 'Marcus Garvey');
     await createsAnswered(page, log, 1);
     const id = log.ids[0] ?? '';
@@ -1206,10 +1191,8 @@ async function sendingRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'upload/cancel', async (context) => {
     const { page, ok, detail, unexpected } = await openUntracked(kit, context, TUS_NOISE);
     const cleared = await clearOpen(page, kit);
-    const log = createdLog(page);
-    await context.route('**/tus/**', () => {
-      // Held: the send stays in flight.
-    });
+    const log = createLog(page);
+    await holdSends(context);
     await uploadUnlisted(page, [flacFile('01 Cherry Oh Baby.flac')], 'Eric Donaldson', 'Cherry Oh Baby');
     await createsAnswered(page, log, 1);
     const id = log.ids[0] ?? '';
@@ -1373,7 +1356,7 @@ async function sendAlbums(page: Page, log: { ids: string[] }, albums: { artist: 
 const sendingCaptures: PageCapture[] = [
   untrackedScene('upload-batch-sending', async (page, context, kit) => {
     const cleared = await freshList(page, kit);
-    const log = createdLog(page);
+    const log = createLog(page);
     const files = {
       skatalites: sizedFile('01 Ska Authentic.flac', 3_800_000),
       culture: sizedFile('01 Two Sevens Clash.flac', 3_880_000),
@@ -1397,7 +1380,7 @@ const sendingCaptures: PageCapture[] = [
       await withHeldRows(context);
       await page.reload({ waitUntil: 'load' });
       await uploadRowsOf(page).first().waitFor({ timeout: WAIT_MS });
-      const log = createdLog(page);
+      const log = createLog(page);
       const file = sizedFile('01 King Tubbys Meets Rockers Uptown.flac', 3_560_000);
       await context.route('**/tus/**', async (route) => {
         const r = route.request();

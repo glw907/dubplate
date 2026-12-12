@@ -3,7 +3,7 @@
  * progress bar, and how far home its record sits, read from where the
  * row's bytes stand on this page and its state on the server.
  */
-import { LIST, SENDING, STATES } from '#lib/copy/upload.js';
+import { LIST, SENDING, STATUS_LINES } from '#lib/copy/upload.js';
 import type { Upload } from '../store.svelte.js';
 
 /** A status line's tone: one that needs the member, one that failed, one that went in, or none. */
@@ -50,17 +50,17 @@ export function viewOf(row: Upload): RowView {
   switch (row.state) {
     case 'uploading':
     case 'checking':
-      return { status: row.container === 'zip' ? STATES.checkingZip : STATES.checking, tone: '', bar: 'busy', stage: 1 };
+      return { status: row.container === 'zip' ? STATUS_LINES.checkingZip : STATUS_LINES.checking, tone: '', bar: 'busy', stage: 1 };
     case 'check_unfinished':
-      return { status: STATES.check_unfinished, tone: 'need', bar: null, stage: 1 };
+      return { status: STATUS_LINES.check_unfinished, tone: 'need', bar: null, stage: 1 };
     case 'matching':
-      return { status: STATES.matching, tone: '', bar: 'busy', stage: 2 };
+      return { status: STATUS_LINES.matching, tone: '', bar: 'busy', stage: 2 };
     case 'match_unavailable':
-      return { status: STATES.match_unavailable, tone: 'need', bar: null, stage: 2 };
+      return { status: STATUS_LINES.match_unavailable, tone: 'need', bar: null, stage: 2 };
     case 'pushed_back':
-      return { status: STATES.pushed_back, tone: 'need', bar: null, stage: 2 };
+      return { status: STATUS_LINES.pushed_back, tone: 'need', bar: null, stage: 2 };
     case 'accepted':
-      return { status: row.kind === 'album' ? STATES.accepted : STATES.acceptedUnlisted, tone: 'good', bar: null, stage: 3 };
+      return { status: row.kind === 'album' ? STATUS_LINES.accepted : STATUS_LINES.acceptedUnlisted, tone: 'good', bar: null, stage: 3 };
     default:
       return { status: '', tone: '', bar: null, stage: 0 };
   }
