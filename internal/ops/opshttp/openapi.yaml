@@ -452,6 +452,68 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "500": { $ref: "#/components/responses/Internal" }
         "503": { $ref: "#/components/responses/Unavailable" }
+  /search_pictures:
+    post:
+      operationId: search_pictures
+      summary: Ask one picture source for candidates for an album's cover or an artist's photo.
+      description: >-
+        The target is named as upload_picture names it, and source is a
+        source turned on for the kind; a client posts once for each
+        source, so results show as each answers. Each candidate is
+        re-encoded and held for the caller alone for 15 minutes, served at
+        <prefix>/pictures/candidates/<candidate_id>.jpg, and nothing is
+        stored until set_picture. A photo search also offers the cover of
+        the album that first carried the artist, marked fallback, with
+        one candidate_id across searches. A picture the caller may not
+        change answers forbidden before any source is asked, and a
+        submission of another member not_found. A source not turned on
+        answers invalid_request, and one that does not answer cleanly
+        unavailable. A search or a decode that can't start within 10
+        seconds answers unavailable with detail busy.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SearchPicturesRequest" }
+      responses:
+        "200":
+          description: The candidates the source found, an empty list when it found none.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchPicturesResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /set_picture:
+    post:
+      operationId: set_picture
+      summary: Make a candidate from the caller's own search the picture.
+      description: >-
+        The target is named as search_pictures named it. A candidate that
+        is gone, another member's, or found for another target answers
+        not_found, and a picture the caller may not change forbidden.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetPictureRequest" }
+      responses:
+        "200":
+          description: The picture as it now stands.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SetPictureResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 components:
   requestBodies:
     Empty:
@@ -902,6 +964,49 @@ components:
         artist_id: { type: string, pattern: "^[0-9a-f]{32}$" }
         image: { type: string, format: byte }
     UploadPictureResponse:
+      type: object
+      required: [picture]
+      properties:
+        picture: { $ref: "#/components/schemas/Picture" }
+    SearchPicturesRequest:
+      type: object
+      required: [kind, source]
+      properties:
+        kind:
+          type: string
+          enum: [cover, photo]
+        submission_id: { $ref: "#/components/schemas/SubmissionID" }
+        artist_id: { type: string, pattern: "^[0-9a-f]{32}$" }
+        source: { type: string, pattern: "^[a-z_]{1,64}$" }
+    Candidate:
+      type: object
+      required: [candidate_id, width, height, credit, license, in_use, fallback]
+      properties:
+        candidate_id: { type: string, pattern: "^[A-Z2-7]{26}$" }
+        width: { type: integer, minimum: 1 }
+        height: { type: integer, minimum: 1 }
+        credit: { $ref: "#/components/schemas/NullableString" }
+        license: { $ref: "#/components/schemas/NullableString" }
+        in_use: { type: boolean, description: "The picture the row shows now." }
+        fallback: { type: boolean, description: "The cover of the album that first carried the artist, offered as its photo." }
+    SearchPicturesResponse:
+      type: object
+      required: [candidates]
+      properties:
+        candidates:
+          type: array
+          items: { $ref: "#/components/schemas/Candidate" }
+    SetPictureRequest:
+      type: object
+      required: [kind, candidate_id]
+      properties:
+        kind:
+          type: string
+          enum: [cover, photo]
+        submission_id: { $ref: "#/components/schemas/SubmissionID" }
+        artist_id: { type: string, pattern: "^[0-9a-f]{32}$" }
+        candidate_id: { type: string, pattern: "^[A-Z2-7]{26}$" }
+    SetPictureResponse:
       type: object
       required: [picture]
       properties:
