@@ -29,9 +29,14 @@ const (
 // connection.
 const writeWait = 10 * time.Second
 
-// maxPhotoWalksARound bounds one round's photo walks, so a long queue
-// lets the round end and its errors surface.
-const maxPhotoWalksARound = 12
+// maxPhotoWalksARound bounds one round's photo walks, and
+// maxCoverWalksAgainARound the cover rows one round walks again, so a
+// long queue or a new plan's backfill lets the round end and its errors
+// surface.
+const (
+	maxPhotoWalksARound      = 12
+	maxCoverWalksAgainARound = 12
+)
 
 // RunFill gives each accepted album a cover row and each accepted
 // upload's artists their rows, links, and photos, at once and then every
@@ -95,9 +100,10 @@ func (s *Store) fillOnce(ctx context.Context, staging string, log *slog.Logger) 
 // fillCovers walks a cover for each accepted album that has no cover row
 // and writes the row, in the order the albums were accepted, so the
 // first upload of a release is the one its row names. A walk that keeps
-// nothing writes a none row. It also walks again each none row whose
-// try has come due or whose plan differs from the one in force, through
-// the first accepted upload of its key. It returns an error only when
+// nothing writes a none row. After those it walks again up to
+// maxCoverWalksAgainARound none rows whose try has come due or whose
+// plan differs from the one in force, through the first accepted upload
+// of each key. It returns an error only when
 // the albums, the rows, or the plan can't be read, or ctx ends.
 func (s *Store) fillCovers(ctx context.Context, staging string, w walker) error {
 	plan, err := w.plan.digest(ctx)
@@ -115,11 +121,7 @@ func (s *Store) fillCovers(ctx context.Context, staging string, w walker) error 
 	if err != nil {
 		return err
 	}
-	walked := map[string]bool{}
-	for _, a := range albums {
-		if a.ReleaseID != "" && walked[a.ReleaseID] {
-			continue
-		}
+	for _, a := range coverQueue(albums, rows) {
 		row, _ := rows.of(a.ReleaseID, a.Submission)
 		steps, err := w.steps(ctx, kindCover)
 		if err != nil {
@@ -144,13 +146,32 @@ func (s *Store) fillCovers(ctx context.Context, staging string, w walker) error 
 			// One album's failure leaves its row unwritten for the next
 			// round and holds up none of the albums after it.
 			w.log.Error("cover fill skipped an album", "submission", a.Submission.String(), "error", err)
-			continue
-		}
-		if a.ReleaseID != "" {
-			walked[a.ReleaseID] = true
 		}
 	}
 	return nil
+}
+
+// coverQueue orders one round's cover walks: each album whose key has
+// no row, then up to maxCoverWalksAgainARound albums whose row is walked
+// again, each in accepted order and each key once, so the first
+// accepted upload of a release is the one walked.
+func coverQueue(albums []intake.AcceptedAlbum, rows coverRows) []intake.AcceptedAlbum {
+	var fresh, again []intake.AcceptedAlbum
+	seen := map[string]bool{}
+	for _, a := range albums {
+		if a.ReleaseID != "" {
+			if seen[a.ReleaseID] {
+				continue
+			}
+			seen[a.ReleaseID] = true
+		}
+		if _, ok := rows.of(a.ReleaseID, a.Submission); !ok {
+			fresh = append(fresh, a)
+		} else if len(again) < maxCoverWalksAgainARound {
+			again = append(again, a)
+		}
+	}
+	return append(fresh, again...)
 }
 
 // A coverWalk is what the fill needs of a cover row: whether to walk it

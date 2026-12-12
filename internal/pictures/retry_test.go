@@ -345,3 +345,106 @@ func TestWalkAgainOnANewPlan(t *testing.T) {
 		t.Errorf("the artist with a photo = %+v, want found", r)
 	}
 }
+
+// TestWalkAgainLeavesAMembersPicture proves a walk again never
+// overwrites a picture a member set while the walk was fetching: the
+// write is guarded on the none state the walk read. Fixture states: a
+// none cover and a none artist row, a new plan that takes both again,
+// and fake sources that set each row as a member's upload does before
+// answering a picture of their own.
+func TestWalkAgainLeavesAMembersPicture(t *testing.T) {
+	discard := slog.New(slog.DiscardHandler)
+	f := newFillFixture(t)
+	var calls []string
+	sub, row := id.ID{0x01}, id.ID{0x0a}
+	upload := false
+	useSources(t, map[string]source{
+		"cover_art_archive": recordingSource{name: "cover_art_archive", calls: &calls, answer: func(target) []candidate {
+			if !upload {
+				return nil
+			}
+			exec(t, f.h, `UPDATE covers SET state = 'found', source = 'upload' WHERE unlisted_submission_id = ?`, sub)
+			return []candidate{pic(t, 1200, 1200, blue, "caa")}
+		}},
+		"files": recordingSource{name: "files", calls: &calls, answer: func(target) []candidate { return nil }},
+		"wikimedia_commons": recordingSource{name: "wikimedia_commons", calls: &calls, answer: func(target) []candidate {
+			if !upload {
+				return nil
+			}
+			exec(t, f.h, `UPDATE artist_photos SET state = 'found', source = 'upload' WHERE id = ?`, row)
+			return []candidate{pic(t, 600, 450, green, "commons")}
+		}},
+	})
+	f.album(t, sub, f.a, "accepted", "", 10)
+	exec(t, f.h, `INSERT INTO artist_photos (id, mb_artist_id, name, submission_id, user_id, links, links_at, state, updated_at)
+		VALUES (?, ?, 'Portishead', ?, ?, ?, 1, 'pending', 1)`, row, portishead, sub, f.a,
+		`[{"type":"wikidata","url":"https://www.wikidata.org/wiki/Q191352"}]`)
+	round := func() {
+		t.Helper()
+		if err := f.s.fillOnce(t.Context(), f.staging, discard); err != nil {
+			t.Fatalf("fillOnce() error = %v", err)
+		}
+		if err := f.s.fillPhotos(t.Context(), f.s.newWalker(discard)); err != nil {
+			t.Fatalf("fillPhotos() error = %v", err)
+		}
+	}
+	round()
+	upload = true
+	setList(t, f.h, coverOrderSetting.Key, "files,cover_art_archive,discogs,deezer")
+	round()
+	if len(calls) != 6 {
+		t.Fatalf("sources were asked %q, want both rows walked twice", calls)
+	}
+	for _, r := range []struct{ table, key string }{{"covers", "unlisted_submission_id"}, {"artist_photos", "id"}} {
+		v := any(sub)
+		if r.table == "artist_photos" {
+			v = row
+		}
+		var state, source string
+		var picture []byte
+		if err := f.h.QueryRow(t.Context(), `SELECT state, source, picture_id FROM `+r.table+` WHERE `+r.key+` = ?`, v).
+			Scan(&state, &source, &picture); err != nil {
+			t.Fatal(err)
+		}
+		if state != "found" || source != "upload" || picture != nil {
+			t.Errorf("%s row after the walk = %s from %s, picture %x; want the member's upload untouched", r.table, state, source, picture)
+		}
+	}
+}
+
+// TestWalkAgainIsBoundedARound proves a cover round walks at most
+// twelve rows again, after every album that has no row yet, so a new
+// plan's backfill never holds up a new upload's cover. Fixture states:
+// fourteen unlisted albums at none, a reorder that takes them all
+// again, and a matched album accepted after them with no row.
+func TestWalkAgainIsBoundedARound(t *testing.T) {
+	discard := slog.New(slog.DiscardHandler)
+	f := newFillFixture(t)
+	var calls []string
+	nothing := func(target) []candidate { return nil }
+	useSources(t, map[string]source{
+		"cover_art_archive": recordingSource{name: "cover_art_archive", calls: &calls, answer: nothing},
+		"files":             recordingSource{name: "files", calls: &calls, answer: nothing},
+	})
+	for i := range 14 {
+		f.album(t, id.ID{0x01, byte(i)}, f.a, "accepted", "", int64(10+i))
+	}
+	fill := func() {
+		t.Helper()
+		calls = nil
+		if err := f.s.fillOnce(t.Context(), f.staging, discard); err != nil {
+			t.Fatalf("fillOnce() error = %v", err)
+		}
+	}
+	fill()
+	f.album(t, id.ID{0x02}, f.a, "accepted", caaRelease, 100)
+	setList(t, f.h, coverOrderSetting.Key, "files,cover_art_archive,discogs,deezer")
+	fill()
+	if len(calls) != 26 || calls[0] != "files:"+caaRelease {
+		t.Fatalf("the round after the reorder asked %d sources, first %q; want 26, the new album first", len(calls), calls[:1])
+	}
+	fill()
+	if len(calls) != 4 {
+		t.Errorf("the next round asked %d sources, want 4: the two rows the first round left", len(calls))
+	}
+}
