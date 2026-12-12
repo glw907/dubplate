@@ -36,6 +36,14 @@ func (v *Service) SearchPictures(ctx context.Context, actor identity.Actor, gran
 	if err != nil {
 		return ops.SearchPicturesResponse{}, err
 	}
+	// The fallback asks neither the source nor the decode slot, so it is
+	// read before the search takes a place.
+	var fb *cached
+	if t.kind() == kindPhoto {
+		if fb, err = v.fallback(ctx, t); err != nil {
+			return ops.SearchPicturesResponse{}, err
+		}
+	}
 	release, err := v.acquireSearch(ctx)
 	if err != nil {
 		return ops.SearchPicturesResponse{}, err
@@ -54,7 +62,7 @@ func (v *Service) SearchPictures(ctx context.Context, actor identity.Actor, gran
 		return ops.SearchPicturesResponse{}, ops.NewError(ops.CodeUnavailable, "the source did not answer; try again")
 	}
 	floor := coverFloor
-	if !t.cover {
+	if t.kind() == kindPhoto {
 		floor = photoFloor
 	}
 	cache := candidatesOf(v.store)
@@ -73,18 +81,11 @@ func (v *Service) SearchPictures(ctx context.Context, actor identity.Actor, gran
 			v.log.Info("picture search passed over a candidate", "source", req.Source, "error", err)
 			continue
 		}
-		resp.Candidates = append(resp.Candidates, hold(cache, actor.UserID(), t, cached{
-			pic: n, source: req.Source, credit: cleanText(c.credit), license: cleanText(c.license), page: cleanURL(c.sourceURL),
-		}))
+		resp.Candidates = append(resp.Candidates, hold(cache, actor.UserID(), t, cached{pic: n, source: req.Source,
+			cleaned: cleaned{credit: cleanText(c.credit), license: cleanText(c.license), page: cleanURL(c.sourceURL)}}))
 	}
-	if !t.cover {
-		fb, err := v.fallback(ctx, t)
-		if err != nil {
-			return ops.SearchPicturesResponse{}, err
-		}
-		if fb != nil {
-			resp.Candidates = append(resp.Candidates, hold(cache, actor.UserID(), t, *fb))
-		}
+	if fb != nil {
+		resp.Candidates = append(resp.Candidates, hold(cache, actor.UserID(), t, *fb))
 	}
 	return resp, nil
 }
@@ -98,6 +99,7 @@ func hold(cache *candidateCache, owner identity.UserID, t changeTarget, c cached
 		Credit: nonEmpty(c.credit), License: nonEmpty(c.license), InUse: inUse, Fallback: c.fallback}
 }
 
+// nonEmpty is s as the wire carries an optional string: nil when empty.
 func nonEmpty(s string) *string {
 	if s == "" {
 		return nil
@@ -105,14 +107,22 @@ func nonEmpty(s string) *string {
 	return &s
 }
 
+// strOr is the string p points to, or empty when p is nil.
+func strOr(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
 // searchSource builds the source named name when it is turned on for
 // t's kind, in the plan a walk would ask, and refuses it otherwise.
 func (v *Service) searchSource(ctx context.Context, t changeTarget, name string) (source, error) {
-	k, noun := kindPhoto, "photos"
-	if t.cover {
-		k, noun = kindCover, "covers"
+	noun := "photos"
+	if t.kind() == kindCover {
+		noun = "covers"
 	}
-	plan, err := newPlanner(v.store.h, tokens.Leaf(v.store.stateDir())).sources(ctx, k)
+	plan, err := newPlanner(v.store.h, tokens.Leaf(v.store.stateDir())).sources(ctx, t.kind())
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +146,7 @@ func (v *Service) acquireSearch(ctx context.Context) (func(), error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, ops.NewError(ops.CodeUnavailable, "too many picture searches at once; try again").WithDetail(ops.DetailBusy)
+		return nil, busy("too many picture searches at once; try again")
 	}
 }
 
@@ -144,7 +154,7 @@ func (v *Service) acquireSearch(ctx context.Context) (func(), error) {
 // release ids and staged files for a cover, or the artist's name and
 // stored links for a photo.
 func (v *Service) sourceTarget(ctx context.Context, t changeTarget) (target, error) {
-	if !t.cover {
+	if t.kind() == kindPhoto {
 		st := target{kind: kindPhoto, name: t.name}
 		// A row whose links don't decode searches with none, which
 		// leaves an adapter its search by name.
@@ -187,14 +197,8 @@ func (v *Service) fallback(ctx context.Context, t changeTarget) (*cached, error)
 	if n.jpeg, err = os.ReadFile(v.store.path(hex.EncodeToString(row.hash))); err != nil {
 		return nil, fmt.Errorf("read the fallback picture: %w", err)
 	}
-	deref := func(p *string) string {
-		if p == nil {
-			return ""
-		}
-		return *p
-	}
-	return &cached{pic: n, source: deref(row.source), credit: deref(row.credit), license: deref(row.license),
-		page: deref(row.sourceAt), fallback: true}, nil
+	return &cached{pic: n, source: strOr(row.source), fallback: true,
+		cleaned: cleaned{credit: strOr(row.credit), license: strOr(row.license), page: strOr(row.sourceAt)}}, nil
 }
 
 // SetPicture implements [ops.Pictures]. The caller's right is checked
@@ -209,7 +213,7 @@ func (v *Service) SetPicture(ctx context.Context, actor identity.Actor, granted 
 	if !ok || c.target != t.key() {
 		return ops.SetPictureResponse{}, ops.NewError(ops.CodeNotFound, "no such candidate; search again")
 	}
-	if err := v.setPicture(ctx, t, c.pic, c.source, cleaned{credit: c.credit, license: c.license, page: c.page}); err != nil {
+	if err := v.setPicture(ctx, t, c.pic, c.source, c.cleaned); err != nil {
 		return ops.SetPictureResponse{}, err
 	}
 	return ops.SetPictureResponse{Picture: ops.Picture{State: ops.PictureFound, Hash: new(hex.EncodeToString(c.pic.hash[:])),

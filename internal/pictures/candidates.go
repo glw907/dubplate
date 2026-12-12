@@ -28,14 +28,12 @@ type rowKey struct {
 // license, and page. fallback marks the cover of the album that first
 // carried an artist, offered as the artist's photo.
 type cached struct {
-	id       string
-	owner    identity.UserID
-	target   rowKey
-	pic      normalized
-	source   string
-	credit   string
-	license  string
-	page     string
+	id     string
+	owner  identity.UserID
+	target rowKey
+	pic    normalized
+	source string
+	cleaned
 	fallback bool
 	at       time.Time
 }

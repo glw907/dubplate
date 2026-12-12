@@ -253,6 +253,14 @@ type changeTarget struct {
 // key is the row t changes, as a candidate names it.
 func (t changeTarget) key() rowKey { return rowKey{cover: t.cover, row: t.row.id} }
 
+// kind is what t's row holds: a cover or a photo.
+func (t changeTarget) kind() kind {
+	if t.cover {
+		return kindCover
+	}
+	return kindPhoto
+}
+
 // target resolves the row a request names for actor: a cover by its
 // album's submission, or a photo by its artist.
 func (v *Service) target(ctx context.Context, actor identity.Actor, admin bool, kind string, subID, artistID *id.ID) (changeTarget, error) {
@@ -351,9 +359,14 @@ func (v *Service) normalize(ctx context.Context, data []byte) (normalized, error
 	case ctx.Err() != nil:
 		return normalized{}, ctx.Err()
 	case errors.Is(err, context.DeadlineExceeded):
-		return normalized{}, ops.NewError(ops.CodeUnavailable, "another picture is being processed; try again").WithDetail(ops.DetailBusy)
+		return normalized{}, busy("another picture is being processed; try again")
 	}
 	return normalized{}, err
+}
+
+// busy is an operation that could not start within its wait.
+func busy(reason string) error {
+	return ops.NewError(ops.CodeUnavailable, reason).WithDetail(ops.DetailBusy)
 }
 
 // changeable resolves the row a request names, as target does, and
