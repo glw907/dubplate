@@ -5,11 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
-	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -22,9 +20,8 @@ var (
 	commonsUploadHosts = []string{"upload.wikimedia.org"}
 )
 
-// wikidataNoEntity is the code of the error Wikidata answers, with a
-// 200, for an item it does not hold. Every other error it answers that
-// way is a failure.
+// wikidataNoEntity is the code of the error Wikidata answers for an
+// item it does not hold. Every other error code is a failure.
 const wikidataNoEntity = "no-such-entity"
 
 var (
@@ -77,8 +74,10 @@ func (s commons) find(ctx context.Context, t target, _ mode) ([]candidate, error
 }
 
 // wikidataItem returns the item id of the first of t's links that is an
-// item page on Wikidata. The links are MusicBrainz's text, so the host
-// is matched exactly.
+// item page on Wikidata, on its own host or the bare name that redirects
+// there. The links are MusicBrainz's text, so the host is matched
+// exactly. The id alone is kept, and every request goes to
+// wikidataHosts.
 func wikidataItem(t target) (string, bool) {
 	for _, l := range t.links {
 		u, err := url.Parse(l.URL)
@@ -101,6 +100,7 @@ func wikidataItem(t target) (string, bool) {
 // and never a deprecated one.
 func (s commons) imageName(ctx context.Context, item string) (string, error) {
 	var r struct {
+		Error  *mediaWikiError `json:"error"`
 		Claims struct {
 			P18 []struct {
 				Rank     string `json:"rank"`
@@ -114,8 +114,14 @@ func (s commons) imageName(ctx context.Context, item string) (string, error) {
 		} `json:"claims"`
 	}
 	q := url.Values{"action": {"wbgetclaims"}, "entity": {item}, "property": {"P18"}, "format": {"json"}}
-	if found, err := s.api(ctx, wikidataHosts, "https://www.wikidata.org/w/api.php?"+q.Encode(), &r); !found {
+	if err := s.api(ctx, wikidataHosts, "https://www.wikidata.org/w/api.php?"+q.Encode(), &r); err != nil {
 		return "", err
+	}
+	if r.Error != nil {
+		if r.Error.Code == wikidataNoEntity {
+			return "", nil
+		}
+		return "", r.Error.failure("wikidata")
 	}
 	var normal string
 	for _, c := range r.Claims.P18 {
@@ -151,63 +157,65 @@ type commonsFile struct {
 	page     string
 }
 
-// commonsPageInfo is one page of Commons' answer to imageinfo.
-type commonsPageInfo struct {
-	Title     string  `json:"title"`
-	Missing   *string `json:"missing"`
-	ImageInfo []struct {
-		ThumbURL    string `json:"thumburl"`
-		ExtMetadata struct {
-			LicenseShortName *commonsField `json:"LicenseShortName"`
-			Artist           *commonsField `json:"Artist"`
-		} `json:"extmetadata"`
-	} `json:"imageinfo"`
-}
-
-// commonsField is one field of a file's extmetadata.
-type commonsField struct {
-	Value string `json:"value"`
-}
-
 // imageInfo describes the file name. It reports false with no error for
 // a file Commons does not hold, and for one with no license, which
-// cannot be credited as its license asks.
+// cannot be credited as its license asks. It asks for the two metadata
+// fields it reads, since a file's full metadata runs to kilobytes.
 func (s commons) imageInfo(ctx context.Context, name string) (commonsFile, bool, error) {
+	type field struct {
+		Value string `json:"value"`
+	}
 	var r struct {
+		Error *mediaWikiError `json:"error"`
 		Query struct {
-			Pages map[string]commonsPageInfo `json:"pages"`
+			Pages map[string]struct {
+				Title     string  `json:"title"`
+				Missing   *string `json:"missing"`
+				ImageInfo []struct {
+					ThumbURL    string `json:"thumburl"`
+					ExtMetadata struct {
+						LicenseShortName field `json:"LicenseShortName"`
+						Artist           field `json:"Artist"`
+					} `json:"extmetadata"`
+				} `json:"imageinfo"`
+			} `json:"pages"`
 		} `json:"query"`
 	}
 	q := url.Values{
-		"action":     {"query"},
-		"titles":     {"File:" + name},
-		"prop":       {"imageinfo"},
-		"iiprop":     {"extmetadata|size|url|mime"},
-		"iiurlwidth": {"1200"},
-		"format":     {"json"},
+		"action":              {"query"},
+		"titles":              {"File:" + name},
+		"prop":                {"imageinfo"},
+		"iiprop":              {"extmetadata|url"},
+		"iiextmetadatafilter": {"LicenseShortName|Artist"},
+		"iiurlwidth":          {"1200"},
+		"format":              {"json"},
 	}
-	if found, err := s.api(ctx, commonsAPIHosts, "https://commons.wikimedia.org/w/api.php?"+q.Encode(), &r); !found {
+	if err := s.api(ctx, commonsAPIHosts, "https://commons.wikimedia.org/w/api.php?"+q.Encode(), &r); err != nil {
 		return commonsFile{}, false, err
+	}
+	if r.Error != nil {
+		return commonsFile{}, false, r.Error.failure("commons")
 	}
 	if len(r.Query.Pages) != 1 {
 		return commonsFile{}, false, fmt.Errorf("%w: commons answered %d pages for one file", errSourceFailed, len(r.Query.Pages))
 	}
-	p := slices.Collect(maps.Values(r.Query.Pages))[0]
-	if p.Missing != nil {
-		return commonsFile{}, false, nil
+	for _, p := range r.Query.Pages {
+		if p.Missing != nil {
+			return commonsFile{}, false, nil
+		}
+		if len(p.ImageInfo) == 0 || p.ImageInfo[0].ThumbURL == "" || !strings.HasPrefix(p.Title, "File:") {
+			return commonsFile{}, false, fmt.Errorf("%w: commons answered no image for the file", errSourceFailed)
+		}
+		ii := p.ImageInfo[0]
+		f := commonsFile{
+			thumbURL: ii.ThumbURL,
+			artist:   plainHTML(ii.ExtMetadata.Artist.Value),
+			license:  plainHTML(ii.ExtMetadata.LicenseShortName.Value),
+			page:     commonsPage(p.Title),
+		}
+		return f, f.license != "", nil
 	}
-	if len(p.ImageInfo) == 0 || p.ImageInfo[0].ThumbURL == "" || !strings.HasPrefix(p.Title, "File:") {
-		return commonsFile{}, false, fmt.Errorf("%w: commons answered no image for the file", errSourceFailed)
-	}
-	ii := p.ImageInfo[0]
-	f := commonsFile{thumbURL: ii.ThumbURL, page: commonsPage(p.Title)}
-	if m := ii.ExtMetadata.LicenseShortName; m != nil {
-		f.license = plainHTML(m.Value)
-	}
-	if m := ii.ExtMetadata.Artist; m != nil {
-		f.artist = plainHTML(m.Value)
-	}
-	return f, f.license != "", nil
+	return commonsFile{}, false, nil // unreachable: the map holds one page
 }
 
 // commonsPage returns the page of the file title, spelled as Commons
@@ -224,38 +232,31 @@ func plainHTML(s string) string {
 	return strings.Join(strings.Fields(html.UnescapeString(tagPattern.ReplaceAllString(s, " "))), " ")
 }
 
-// api sends GET rawURL to one of hosts and decodes the answer into v.
-// It reports false with no error for Wikidata's "no such entity", which
-// Wikidata answers with a 200 and an error object. Any status but 200,
-// any other error object, Commons' included, and a body that does not
-// decode, are failures.
-func (s commons) api(ctx context.Context, hosts []string, rawURL string, v any) (bool, error) {
+// A mediaWikiError is the error object Wikidata and Commons answer, with
+// a 200, in place of a result.
+type mediaWikiError struct {
+	Code string `json:"code"`
+}
+
+func (e *mediaWikiError) failure(host string) error {
+	return fmt.Errorf("%w: %s answered error code %q", errSourceFailed, host, e.Code)
+}
+
+// api sends GET rawURL to one of hosts and decodes the answer into v,
+// whose error field the caller reads. Any status but 200, and a body
+// that does not decode, are failures.
+func (s commons) api(ctx context.Context, hosts []string, rawURL string, v any) error {
 	r, err := s.fetch.get(ctx, hosts, rawURL, http.Header{"Accept": {"application/json"}})
 	switch {
 	case err != nil:
-		return false, err
+		return err
 	case r.status != http.StatusOK:
-		return false, fmt.Errorf("%w: %s status %d", errSourceFailed, hosts[0], r.status)
-	}
-	var answer struct {
-		Error *struct {
-			Code string `json:"code"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(r.body, &answer); err != nil {
-		return false, fmt.Errorf("%w: %s answered a malformed body: %v", errSourceFailed, hosts[0], err)
-	}
-	switch {
-	case answer.Error == nil:
-	case answer.Error.Code == wikidataNoEntity && hosts[0] == wikidataHosts[0]:
-		return false, nil
-	default:
-		return false, fmt.Errorf("%w: %s answered error code %q", errSourceFailed, hosts[0], answer.Error.Code)
+		return fmt.Errorf("%w: %s status %d", errSourceFailed, hosts[0], r.status)
 	}
 	if err := json.Unmarshal(r.body, v); err != nil {
-		return false, fmt.Errorf("%w: %s answered an unexpected body: %v", errSourceFailed, hosts[0], err)
+		return fmt.Errorf("%w: %s answered a body of another shape: %v", errSourceFailed, hosts[0], err)
 	}
-	return true, nil
+	return nil
 }
 
 // image fetches the file's image. It reports false for a 404, a file

@@ -30,7 +30,7 @@ func commonsFixture(t *testing.T, name string) string {
 // test.
 const (
 	commonsClaimsReq = "www.wikidata.org/w/api.php?action=wbgetclaims&entity=Q191352&format=json&property=P18"
-	commonsInfoReq   = "commons.wikimedia.org/w/api.php?action=query&format=json&iiprop=extmetadata%7Csize%7Curl%7Cmime&iiurlwidth=1200&prop=imageinfo&titles=File%3APortishead+Wolverhampton+20080413-1.jpg"
+	commonsInfoReq   = "commons.wikimedia.org/w/api.php?action=query&format=json&iiextmetadatafilter=LicenseShortName%7CArtist&iiprop=extmetadata%7Curl&iiurlwidth=1200&prop=imageinfo&titles=File%3APortishead+Wolverhampton+20080413-1.jpg"
 	commonsImg       = "upload.wikimedia.org/wikipedia/commons/b/bd/Portishead_Wolverhampton_20080413-1.jpg"
 	commonsPortrait  = "https://commons.wikimedia.org/wiki/File:Portishead_Wolverhampton_20080413-1.jpg"
 	commonsAgent     = "dubplate-server (https://github.com/glw907/dubplate)"
@@ -115,7 +115,7 @@ func TestCommons(t *testing.T) {
 	})
 
 	t.Run("a normal statement when none is preferred", func(t *testing.T) {
-		const liveReq = "commons.wikimedia.org/w/api.php?action=query&format=json&iiprop=extmetadata%7Csize%7Curl%7Cmime&iiurlwidth=1200&prop=imageinfo&titles=File%3APortishead+live.jpg"
+		const liveReq = "commons.wikimedia.org/w/api.php?action=query&format=json&iiextmetadatafilter=LicenseShortName%7CArtist&iiprop=extmetadata%7Curl&iiurlwidth=1200&prop=imageinfo&titles=File%3APortishead+live.jpg"
 		ranked := strings.Replace(commonsFixture(t, "ranked.json"), `"preferred"`, `"deprecated"`, 1)
 		fake.reset(map[string]string{commonsClaimsReq: ranked, liveReq: commonsFixture(t, "missing.json")}, nil)
 		if got, err := src.find(t.Context(), linked, modeWalk); err != nil || got != nil {
@@ -149,7 +149,7 @@ func TestCommons(t *testing.T) {
 	})
 
 	t.Run("a file name stays inside the query", func(t *testing.T) {
-		const req = "commons.wikimedia.org/w/api.php?action=query&format=json&iiprop=extmetadata%7Csize%7Curl%7Cmime&iiurlwidth=1200&prop=imageinfo&titles=File%3AAC%2FDC+%26+Co%3F.jpg"
+		const req = "commons.wikimedia.org/w/api.php?action=query&format=json&iiextmetadatafilter=LicenseShortName%7CArtist&iiprop=extmetadata%7Curl&iiurlwidth=1200&prop=imageinfo&titles=File%3AAC%2FDC+%26+Co%3F.jpg"
 		claims := strings.Replace(commonsFixture(t, "claims.json"), "Portishead Wolverhampton 20080413-1.jpg", "AC/DC & Co?.jpg", 1)
 		fake.reset(map[string]string{commonsClaimsReq: claims, req: commonsFixture(t, "missing.json")}, nil)
 		if got, err := src.find(t.Context(), linked, modeWalk); err != nil || got != nil {
@@ -250,7 +250,7 @@ func TestCommons(t *testing.T) {
 	t.Run("a failure names Wikidata's error code", func(t *testing.T) {
 		fake.reset(map[string]string{commonsClaimsReq: commonsFixture(t, "paraminvalid.json")}, nil)
 		_, err := src.find(t.Context(), linked, modeWalk)
-		if err == nil || err.Error() != `the source did not answer cleanly: www.wikidata.org answered error code "param-invalid"` {
+		if err == nil || err.Error() != `the source did not answer cleanly: wikidata answered error code "param-invalid"` {
 			t.Errorf("find error = %v, want the code named", err)
 		}
 	})
