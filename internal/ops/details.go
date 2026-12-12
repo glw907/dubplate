@@ -31,4 +31,8 @@ const (
 	DetailLongEnteredTitle     Detail = "long_entered_title"
 	DetailInvalidEnteredTitle  Detail = "invalid_entered_title"
 	DetailEnteredYear          Detail = "entered_year"
+	DetailPictureFormat        Detail = "picture_format"
+	DetailPictureTooLarge      Detail = "picture_too_large"
+	DetailPictureTooComplex    Detail = "picture_too_complex"
+	DetailPictureTooSmall      Detail = "picture_too_small"
 )

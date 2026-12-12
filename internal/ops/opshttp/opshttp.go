@@ -19,9 +19,21 @@ const defaultBodyCap = 4 << 10
 
 // bodyCaps holds the operations whose honest body outgrows
 // defaultBodyCap. A create_submission manifest names up to 2000 files,
-// the most the file count setting allows, at 4 KiB a path.
+// the most the file count setting allows, at 4 KiB a path, and an
+// upload_picture image of 10 MB is under 13.4 MB as base64.
 var bodyCaps = map[ops.Op]int64{
 	ops.OpCreateSubmission: 8 << 20,
+	ops.OpUploadPicture:    14 << 20,
+}
+
+// bodySlots holds the operations whose bodies the mount reads only a
+// few at a time, one at a time for each member. An upload_picture body
+// is held two or three times over while its image waits for the
+// server's one decode slot, so two at a time keep those copies near
+// 100 MB however many members send at once. A request past the bound
+// answers busy before its body is read.
+var bodySlots = map[ops.Op]int{
+	ops.OpUploadPicture: 2,
 }
 
 // bodyCap is the largest body op reads, in bytes.

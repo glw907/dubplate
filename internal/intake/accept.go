@@ -15,11 +15,12 @@ import (
 // reason. It reads and writes through the caller's transaction, the one
 // that writes the move, so of two twins the second to commit is refused.
 //
-// An album whose key equals an accepted submission's is rejected. A
-// separate track whose audio key equals a passing track of an accepted
-// submission gets already_in_library, the others go on, and a
-// submission left with no passing track is rejected. Duplicates in
-// other collections are allowed.
+// An album whose key equals an accepted submission's is rejected, and so
+// is an album bound for Unlisted music whose key the Library already
+// holds. A separate track whose audio key equals a passing track of an
+// accepted submission gets already_in_library, the others go on, and a
+// submission left with no passing track is rejected. Other duplicates
+// across collections are allowed.
 func accept(ctx context.Context, tx *store.Tx, sub id.ID) (state, string, error) {
 	var coll id.ID
 	var unit gate.Unit
@@ -30,9 +31,14 @@ func accept(ctx context.Context, tx *store.Tx, sub id.ID) (state, string, error)
 
 	if unit == gate.UnitAlbum {
 		var twins int
-		err := tx.QueryRow(ctx, `SELECT count(*) FROM submissions s JOIN submissions twin
-			ON twin.collection_id = s.collection_id AND twin.album_key = s.album_key
-			WHERE s.id = ? AND twin.id != s.id AND twin.state = ?`, sub, stateAccepted).Scan(&twins)
+		err := tx.QueryRow(ctx, `SELECT count(*) FROM submissions s
+			JOIN collections home ON home.id = s.collection_id
+			JOIN submissions twin ON twin.album_key = s.album_key
+			JOIN collections shelf ON shelf.id = twin.collection_id
+			WHERE s.id = ?1 AND twin.id != s.id AND twin.state = ?2
+				AND (twin.collection_id = s.collection_id
+					OR (home.intake_route = ?3 AND shelf.intake_route = ?4))`,
+			sub, stateAccepted, string(routeUnlisted), string(routeDefault)).Scan(&twins)
 		if err != nil {
 			return "", "", fmt.Errorf("find a twin album: %w", err)
 		}
