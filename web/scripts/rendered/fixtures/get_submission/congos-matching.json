@@ -1,0 +1,47 @@
+{
+  "submission_id": "5d0c0000000000000000000000000003",
+  "state": "matching",
+  "verdict_unit": "album",
+  "artist": "The Congos",
+  "album": "Heart of the Congos",
+  "route": "",
+  "created_at": "2026-12-11T20:14:03Z",
+  "updated_at": "2026-12-11T20:31:47Z",
+  "container": "files",
+  "source": "cd",
+  "events": [
+    {
+      "at": "2026-12-11T20:14:03Z",
+      "kind": "uploading"
+    },
+    {
+      "at": "2026-12-11T20:14:03Z",
+      "kind": "checking"
+    },
+    {
+      "at": "2026-12-11T20:14:03Z",
+      "kind": "matching"
+    }
+  ],
+  "files": [
+    {
+      "file_id": "5d0c0003000000000000000000000000",
+      "path": "01 Fisherman.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c0003000000000000000000000001",
+      "path": "02 Congoman.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    }
+  ],
+  "warnings": []
+}

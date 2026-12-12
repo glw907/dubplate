@@ -1,0 +1,55 @@
+{
+  "submission_id": "5d0c000000000000000000000000000a",
+  "state": "accepted",
+  "verdict_unit": "album",
+  "artist": "Lee “Scratch” Perry",
+  "album": "Black Ark Dubplates",
+  "route": "unlisted",
+  "created_at": "2026-12-11T20:14:03Z",
+  "updated_at": "2026-12-11T20:31:47Z",
+  "container": "files",
+  "source": "cd",
+  "events": [
+    {
+      "at": "2026-12-11T20:14:03Z",
+      "kind": "uploading"
+    },
+    {
+      "at": "2026-12-11T20:14:03Z",
+      "kind": "checking"
+    },
+    {
+      "at": "2026-12-11T20:14:03Z",
+      "kind": "matching"
+    },
+    {
+      "at": "2026-12-11T20:14:03Z",
+      "kind": "pushed_back"
+    },
+    {
+      "at": "2026-12-11T20:14:03Z",
+      "kind": "accepted"
+    }
+  ],
+  "files": [
+    {
+      "file_id": "5d0c000a000000000000000000000000",
+      "path": "01 Dub Plate One.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c000a000000000000000000000001",
+      "path": "02 Dub Plate Two.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    }
+  ],
+  "warnings": []
+}

@@ -1,0 +1,51 @@
+{
+  "submission_id": "3e9b5c1a7f2d4e6a8b0c2d4e6f8a0b2d",
+  "state": "match_unavailable",
+  "verdict_unit": "album",
+  "artist": "Max Romeo",
+  "album": "War Ina Babylon",
+  "route": "",
+  "container": "files",
+  "source": "cd",
+  "created_at": "2026-12-11T20:14:03Z",
+  "updated_at": "2026-12-11T20:31:47Z",
+  "events": [
+    {
+      "at": "2026-12-11T20:14:03Z",
+      "kind": "uploading"
+    },
+    {
+      "at": "2026-12-11T20:14:03Z",
+      "kind": "checking"
+    },
+    {
+      "at": "2026-12-11T20:14:03Z",
+      "kind": "matching"
+    },
+    {
+      "at": "2026-12-11T20:14:03Z",
+      "kind": "match_unavailable"
+    }
+  ],
+  "files": [
+    {
+      "file_id": "3e9b5c1a7f2d4e6a8b0c2d4e6f8a0000",
+      "path": "01 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "3e9b5c1a7f2d4e6a8b0c2d4e6f8a0001",
+      "path": "02 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    }
+  ],
+  "warnings": []
+}

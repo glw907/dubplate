@@ -1,0 +1,24 @@
+{
+  "submissions": [
+    {
+      "submission_id": "5d0c000000000000000000000000000b",
+      "state": "rejected",
+      "verdict_unit": "album",
+      "artist": "Misty in Roots",
+      "album": "Live at the Counter Eurovision",
+      "route": "",
+      "created_at": "2026-12-11T20:14:03Z",
+      "updated_at": "2026-12-11T20:31:47Z"
+    },
+    {
+      "submission_id": "5d0c000000000000000000000000000c",
+      "state": "rejected",
+      "verdict_unit": "album",
+      "artist": "The Congos",
+      "album": "Heart of the Congos",
+      "route": "",
+      "created_at": "2026-12-11T20:14:03Z",
+      "updated_at": "2026-12-11T20:31:47Z"
+    }
+  ]
+}

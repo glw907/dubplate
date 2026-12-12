@@ -1,0 +1,111 @@
+{
+  "submission_id": "5d0c000000000000000000000000000b",
+  "state": "rejected",
+  "verdict_unit": "album",
+  "artist": "Misty in Roots",
+  "album": "Live at the Counter Eurovision",
+  "route": "",
+  "created_at": "2026-12-11T20:14:03Z",
+  "updated_at": "2026-12-11T20:31:47Z",
+  "container": "files",
+  "source": "cd",
+  "events": [
+    {
+      "at": "2026-12-11T20:14:03Z",
+      "kind": "uploading"
+    },
+    {
+      "at": "2026-12-11T20:14:03Z",
+      "kind": "checking"
+    },
+    {
+      "at": "2026-12-11T20:14:03Z",
+      "kind": "rejected"
+    }
+  ],
+  "files": [
+    {
+      "file_id": "5d0c000b000000000000000000000000",
+      "path": "01 Man Kind.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c000b000000000000000000000001",
+      "path": "02 Ghetto of the City.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c000b000000000000000000000002",
+      "path": "03 Almighty I.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": {
+        "code": "below_cd_quality",
+        "label": "below CD quality",
+        "friendly": "This FLAC is below CD quality.",
+        "next_step": "Get a CD-quality or better FLAC and upload that instead."
+      },
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c000b000000000000000000000003",
+      "path": "04 How Long Jah.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c000b000000000000000000000004",
+      "path": "05 See Them a Come.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c000b000000000000000000000005",
+      "path": "06 Judgement Time.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": {
+        "code": "below_cd_quality",
+        "label": "below CD quality",
+        "friendly": "This FLAC is below CD quality.",
+        "next_step": "Get a CD-quality or better FLAC and upload that instead."
+      },
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c000b000000000000000000000006",
+      "path": "07 Introducing Misty.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c000b000000000000000000000007",
+      "path": "08 Sodom.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    }
+  ],
+  "warnings": []
+}

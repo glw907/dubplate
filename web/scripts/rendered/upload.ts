@@ -19,7 +19,23 @@ import { API_DETAILS } from '../../src/lib/copy/deck.ts';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DROP, IOS, INTRO_IOS, KINDS, LIST, READY, SENDING, SOURCE, STATUS_LINES, UPLOAD_TITLE, WRONG } from '../../src/lib/copy/upload.ts';
+import {
+  DROP,
+  EARLIER,
+  IOS,
+  INTRO_IOS,
+  KINDS,
+  LIST,
+  NO_MATCH,
+  READY,
+  REFUSED,
+  SENDING,
+  SOURCE,
+  STATUS_LINES,
+  UPLOAD_TITLE,
+  WAITING,
+  WRONG
+} from '../../src/lib/copy/upload.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
 import { guardedRow, showsHeading, type Kit, type PageCapture } from './rows.ts';
 
@@ -60,8 +76,32 @@ const readyHeading = (page: Page) => page.getByRole('heading', { level: 2, name:
 /** Every album row's "Add as" select. */
 const kindSelect = (page: Page) => page.locator('#ready-heading ~ fieldset ul select');
 
-/** Signs the member in and opens the page; whether it booted, and a detail. */
+/** The states a journey ends in, which "Earlier" holds. */
+const FINISHED = ['accepted', 'rejected', 'cancelled', 'expired'];
+
+/**
+ * Leaves out of the real `list_submissions` every finished upload made
+ * before now. The fixture member's earlier rows leave finished uploads
+ * behind them, and "Earlier" would show however many there were; an
+ * upload this row or scene makes stays listed.
+ */
+async function hideFinishedBefore(context: BrowserContext): Promise<void> {
+  const since = Date.now();
+  await context.route('**/api/v1/list_submissions', async (route) => {
+    const real = await route.fetch();
+    if (!real.ok()) return route.fulfill({ response: real });
+    const body = (await real.json()) as { submissions: { state: string; created_at: string }[] };
+    const kept = body.submissions.filter((s) => !FINISHED.includes(s.state) || Date.parse(s.created_at) >= since);
+    return route.fulfill({ response: real, json: { submissions: kept } });
+  });
+}
+
+/**
+ * Signs the member in and opens the page over the member's real list,
+ * its earlier finished uploads left out; whether it booted, and a detail.
+ */
 async function openUpload(kit: Kit, context: BrowserContext): Promise<{ page: Page; ok: boolean; detail: string }> {
+  await hideFinishedBefore(context);
   await kit.signIn(context, 'member');
   const arrival = await kit.visit(context, 'upload');
   const shown = await showsHeading(arrival.page, UPLOAD_TITLE);
@@ -82,13 +122,17 @@ const REFUSED_CREATE = /^Failed to load resource: the server responded with a st
  * mark. The page keeps the same rule itself: `unexpected` gathers every
  * console error and page error but those refusals and any line
  * `alsoExpected` accepts (a tus request a row holds or breaks on
- * purpose), and the caller fails on any.
+ * purpose), and the caller fails on any. Over the real list, `real`,
+ * the member's earlier finished uploads are left out; a caller that
+ * answers the list from a fixture passes false.
  */
 async function openUntracked(
   kit: Kit,
   context: BrowserContext,
-  alsoExpected: (text: string, url: string) => boolean = () => false
+  alsoExpected: (text: string, url: string) => boolean = () => false,
+  real = true
 ): Promise<{ page: Page; ok: boolean; detail: string; unexpected: string[] }> {
+  if (real) await hideFinishedBefore(context);
   await kit.signIn(context, 'member');
   const page = await context.newPage();
   const unexpected: string[] = [];
@@ -737,6 +781,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
     };
   });
   await sendingRows(kit);
+  await verdictRows(kit);
 }
 
 /** Three MP3s as one album to Unlisted music, named, from a paid download, then Upload. */
@@ -1219,7 +1264,7 @@ async function sendingRows(kit: Kit): Promise<void> {
   // next good read clears it with the page still open.
   await guardedRow(kit, 'upload/signed-out-recovers', async (context) => {
     await interceptList(context, 'signed-out', true);
-    const { page, ok, detail, unexpected } = await openUntracked(kit, context, TUS_NOISE);
+    const { page, ok, detail, unexpected } = await openUntracked(kit, context, TUS_NOISE, false);
     const alert = page.getByText(SENDING.signedOutHeading, { exact: true });
     const shown = await alert.waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
     // The session never ended: letting the real list answer stands in for signing in again.
@@ -1275,11 +1320,16 @@ function fixturePath(operation: string, name: string): string {
   return fileURLToPath(new URL(`./fixtures/${operation}/${name}.json`, import.meta.url));
 }
 
-/** Each `get_submission` fixture, keyed by the submission id it answers for. */
-async function submissionFixtures(): Promise<Map<string, string>> {
+/**
+ * Each `get_submission` fixture, keyed by the submission id it answers
+ * for; with `after`, the ones named `*-after.json`, which answer once a
+ * scene's journey has moved on, and otherwise every other one.
+ */
+async function submissionFixtures(after = false): Promise<Map<string, string>> {
   const byId = new Map<string, string>();
   const dir = fileURLToPath(new URL('./fixtures/get_submission/', import.meta.url));
   for (const file of await readdir(dir)) {
+    if (file.endsWith('-after.json') !== after) continue;
     const body = await readFile(path.join(dir, file), 'utf8');
     byId.set((JSON.parse(body) as { submission_id: string }).submission_id, body);
   }
@@ -1313,7 +1363,7 @@ async function interceptList(context: BrowserContext, list: string, then401 = fa
 /** Opens the page over the `list_submissions` fixture `list` and waits for its rows. */
 async function arrangeFixtures(kit: Kit, context: BrowserContext, list: string): Promise<Page> {
   await interceptList(context, list);
-  const { page } = await openUntracked(kit, context, TUS_NOISE);
+  const { page } = await openUntracked(kit, context, TUS_NOISE, false);
   await uploadRowsOf(page).first().waitFor({ timeout: WAIT_MS });
   return page;
 }
@@ -1324,7 +1374,7 @@ function untrackedScene(id: string, build: (page: Page, context: BrowserContext,
     id,
     async arrange(context, kit) {
       if (before) await before(context);
-      const opened = await openUntracked(kit, context, TUS_NOISE);
+      const opened = await openUntracked(kit, context, TUS_NOISE, before === undefined);
       if (!opened.ok) return opened;
       const detail = await build(opened.page, context, kit);
       return { page: opened.page, ok: opened.unexpected.length === 0, detail: `${opened.detail}; ${detail}; console ${json(opened.unexpected)}` };
@@ -1355,13 +1405,26 @@ async function holdAt(context: BrowserContext, log: { files: Map<string, string>
   });
 }
 
-/** Answers `list_submissions` with the real list and the trouble fixture's two held rows after it. */
+/**
+ * Answers `list_submissions` with the real list, its earlier finished
+ * uploads left out, and the trouble fixture's two held rows after it,
+ * and `get_submission` for those two from their fixtures.
+ */
 async function withHeldRows(context: BrowserContext): Promise<void> {
   const extra = JSON.parse(await readFile(fixturePath('list_submissions', 'trouble'), 'utf8')) as { submissions: unknown[] };
+  const since = Date.now();
   await context.route('**/api/v1/list_submissions', async (route) => {
     const real = await route.fetch();
-    const body = (await real.json()) as { submissions: unknown[] };
-    await route.fulfill({ response: real, json: { submissions: [...body.submissions, ...extra.submissions] } });
+    const body = (await real.json()) as { submissions: { state: string; created_at: string }[] };
+    const kept = body.submissions.filter((s) => !FINISHED.includes(s.state) || Date.parse(s.created_at) >= since);
+    await route.fulfill({ response: real, json: { submissions: [...kept, ...extra.submissions] } });
+  });
+  // The held rows are read on their own too; the real server holds neither.
+  const details = await submissionFixtures();
+  await context.route('**/api/v1/get_submission', (route) => {
+    const id = (JSON.parse(route.request().postData() ?? '{}') as { submission_id?: string }).submission_id ?? '';
+    const answer = details.get(id);
+    return answer === undefined ? route.continue() : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
   });
 }
 
@@ -1454,5 +1517,400 @@ const sendingCaptures: PageCapture[] = [
   )
 ];
 
-/** The page's capture states: the ones before upload, then "Your uploads"'. */
-export const uploadCaptures: PageCapture[] = [...readyCaptures, ...sendingCaptures];
+/** The id of the verdict fixtures' submission `n` (`fixtures/list_submissions/*.json`). */
+const fixtureId = (n: number): string => `5d0c${'0'.repeat(24)}${n.toString(16).padStart(4, '0')}`;
+
+/** The verdict fixtures' submissions, by the number in their id. */
+const FIXTURE = {
+  checking: fixtureId(1),
+  matching: fixtureId(3),
+  stalled: fixtureId(4),
+  millie: fixtureId(5),
+  perryUnlisted: fixtureId(6),
+  pushedBack: fixtureId(10),
+  misty: fixtureId(11),
+  duplicate: fixtureId(12),
+  unavailable: fixtureId(13),
+  unfinished: fixtureId(14),
+  uploading: fixtureId(16)
+};
+
+/** The operations a journey scene answers from a fixture besides the list and the reads. */
+type JourneyOp = 'retry_submission' | 'route_unlisted';
+
+interface Journey {
+  /** The `list_submissions` fixture the page reads first. */
+  list: string;
+  /**
+   * What moves the journey on: the page's second list read, or a post of
+   * one operation. From then the list reads `<list>-after` and each
+   * `get_submission` its `-after` fixture where one exists.
+   */
+  moveOn?: 'read' | JourneyOp;
+  /** The fixture each operation answers with. */
+  answers?: Partial<Record<JourneyOp, string>>;
+}
+
+/** Each body the page posted to an intercepted operation. */
+type Posted = Record<JourneyOp, Record<string, unknown>[]>;
+
+/**
+ * Answers the upload list, every `get_submission`, and the operations
+ * `journey` names from fixture files, so a scene can stand up a state no
+ * rendered server reaches (a lookup needs MusicBrainz). Nothing else is
+ * intercepted. A read of a submission no fixture names answers 404, which
+ * the page logs and the row fails on.
+ */
+async function interceptJourney(context: BrowserContext, journey: Journey): Promise<Posted> {
+  const before = await readFile(fixturePath('list_submissions', journey.list), 'utf8');
+  const after = journey.moveOn ? await readFile(fixturePath('list_submissions', `${journey.list}-after`), 'utf8') : before;
+  const reads = await submissionFixtures();
+  // A moved-on read answers only for a submission the moved-on list
+  // shows in that read's state, so the two never disagree.
+  const movedStates = new Map(
+    (JSON.parse(after) as { submissions: { submission_id: string; state: string }[] }).submissions.map((r) => [r.submission_id, r.state])
+  );
+  const movedReads = new Map(
+    [...(await submissionFixtures(true))].filter(([id, body]) => movedStates.get(id) === (JSON.parse(body) as { state: string }).state)
+  );
+  const posted: Posted = { retry_submission: [], route_unlisted: [] };
+  let moved = false;
+  let lists = 0;
+  await context.route('**/api/v1/list_submissions', (route) => {
+    lists += 1;
+    if (journey.moveOn === 'read' && lists > 1) moved = true;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: moved ? after : before });
+  });
+  await context.route('**/api/v1/get_submission', (route) => {
+    const id = (JSON.parse(route.request().postData() ?? '{}') as { submission_id?: string }).submission_id ?? '';
+    const answer = (moved ? movedReads.get(id) : undefined) ?? reads.get(id);
+    return answer === undefined
+      ? route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'not_found' } }) })
+      : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
+  });
+  for (const [op, name] of Object.entries(journey.answers ?? {}) as [JourneyOp, string][]) {
+    const body = await readFile(fixturePath(op, name), 'utf8');
+    const status = (JSON.parse(body) as { error?: unknown }).error === undefined ? 200 : 400;
+    await context.route(`**/api/v1/${op}`, (route) => {
+      posted[op].push(JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>);
+      if (journey.moveOn === op && status === 200) moved = true;
+      return route.fulfill({ status, contentType: 'application/json', body });
+    });
+  }
+  return posted;
+}
+
+/** The console line a refused `route_unlisted` fixture draws. */
+const REFUSED_ROUTE = (text: string, url: string): boolean =>
+  url.endsWith('/api/v1/route_unlisted') && /status of 400/.test(text);
+
+/** Opens the page over `journey` and waits for its first row; the page, its posts, and the console's unexpected lines. */
+async function openJourney(
+  kit: Kit,
+  context: BrowserContext,
+  journey: Journey,
+  alsoExpected: (text: string, url: string) => boolean = () => false
+): Promise<{ page: Page; ok: boolean; detail: string; unexpected: string[]; posted: Posted }> {
+  const posted = await interceptJourney(context, journey);
+  const opened = await openUntracked(kit, context, (t, u) => TUS_NOISE(t, u) || alsoExpected(t, u), false);
+  const shown = await uploadRowsOf(opened.page)
+    .first()
+    .waitFor({ timeout: WAIT_MS })
+    .then(() => true, () => false);
+  return { ...opened, ok: opened.ok && shown, detail: `${opened.detail}; first row shown ${shown}`, posted };
+}
+
+/** The row of submission `id`. */
+const rowOf = (page: Page, id: string) => page.locator(`#upload-${id}`);
+
+/** Whether `text` shows, exactly, inside `scope` within the wait. */
+const shows = (scope: Page | ReturnType<Page['locator']>, text: string, timeout = WAIT_MS): Promise<boolean> =>
+  scope
+    .getByText(text, { exact: true })
+    .first()
+    .waitFor({ timeout })
+    .then(() => true, () => false);
+
+/**
+ * Holds every indeterminate bar still, so the capture can settle: its
+ * animation runs forever. Reduced motion would stop it, but the page's
+ * reduced-motion rule gives every element a short transition, and the
+ * capture's resizes then start one on each.
+ */
+async function holdBars(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    for (const a of document.getAnimations()) if (a.effect instanceof KeyframeEffect && a.effect.target?.matches('progress')) a.pause();
+  });
+}
+
+/** Opens the "Earlier" fold. */
+async function openEarlier(page: Page): Promise<void> {
+  await page.locator('details.earlier > summary').click();
+}
+
+/** The "Earlier" fold's lines, each its names and how it ended. */
+async function earlierLines(page: Page): Promise<string[]> {
+  return page.locator('details.earlier li').evaluateAll((items) => items.map((li) => Array.from(li.children, (c) => c.textContent?.trim() ?? '').join(' | ')));
+}
+
+/** The counted line of the misty fixture: 2 of its 8 tracks are below CD quality. */
+const MISTY_LINE = `2${REFUSED.of}8${REFUSED.tracksAre}below CD quality`;
+
+/**
+ * A journey scene: the page over `journey`, then `build` stands the rest
+ * up and says whether the scene's state was reached.
+ */
+function journeyScene(id: string, journey: Journey, build: (page: Page) => Promise<{ reached: boolean; detail: string }>): PageCapture {
+  return {
+    id,
+    async arrange(context, kit) {
+      const opened = await openJourney(kit, context, journey);
+      if (!opened.ok) return opened;
+      const { reached, detail } = await build(opened.page);
+      return { page: opened.page, ok: reached && opened.unexpected.length === 0, detail: `${opened.detail}; ${detail}; console ${json(opened.unexpected)}` };
+    }
+  };
+}
+
+/**
+ * The verdicts' capture states, each a scene of the uploader mockup. Each
+ * answers `list_submissions` and `get_submission` from fixture files and
+ * reaches nothing else; `matched`, `history`, and `every-state` move on
+ * at the page's second list read, so their albums are accepted while the
+ * page watches.
+ */
+const verdictCaptures: PageCapture[] = [
+  journeyScene('upload-checking-matching', { list: 'checking-matching' }, async (page) => {
+    const slow = await shows(page, STATUS_LINES.slow);
+    const zip = await shows(page, STATUS_LINES.checkingZip);
+    await holdBars(page);
+    return { reached: slow && zip, detail: `checking, a .zip checking, matching, and a stalled check; slow line ${slow}; zip line ${zip}; status ${json(await statusLines(page))}` };
+  }),
+  journeyScene('upload-matched', { list: 'matched', moveOn: 'read' }, async (page) => {
+    const found = await shows(page, STATUS_LINES.accepted, SEND_MS);
+    const unlisted = await shows(page, STATUS_LINES.acceptedUnlisted, SEND_MS);
+    await openEarlier(page);
+    return { reached: found && unlisted, detail: `two albums accepted while the page watched, and three earlier; found ${found}; unlisted ${unlisted}` };
+  }),
+  journeyScene('upload-push-back', { list: 'push-back' }, async (page) => {
+    const more = await shows(page, NO_MATCH.more);
+    return { reached: more, detail: `an album MusicBrainz didn't find; panel shown ${more}` };
+  }),
+  journeyScene('upload-push-back-published', { list: 'push-back' }, async (page) => {
+    await page.getByRole('button', { name: NO_MATCH.otherWays }).click();
+    const more = await shows(page, NO_MATCH.publishedMore);
+    return { reached: more, detail: `"It's a published album" unfolded; other fixes shown ${more}` };
+  }),
+  journeyScene('upload-push-back-unlisted', { list: 'push-back' }, async (page) => {
+    await rowOf(page, FIXTURE.pushedBack).getByRole('button', { name: NO_MATCH.addUnlisted }).click();
+    const form = await shows(page, NO_MATCH.formWhat);
+    return { reached: form, detail: `the unlisted form open; shown ${form}` };
+  }),
+  journeyScene('upload-rejected', { list: 'rejected' }, async (page) => {
+    const counted = await shows(page, MISTY_LINE);
+    const twin = await shows(page, REFUSED.duplicate);
+    return { reached: counted && twin, detail: `two refusals on top; counted line ${counted}; twin line ${twin}` };
+  }),
+  journeyScene('upload-history', { list: 'history', moveOn: 'read' }, async (page) => {
+    const found = await shows(page, STATUS_LINES.accepted, SEND_MS);
+    await openEarlier(page);
+    return { reached: found, detail: `one album accepted while the page watched, and three earlier; found ${found}` };
+  }),
+  journeyScene('upload-every-state', { list: 'every-state', moveOn: 'read' }, async (page) => {
+    const found = await shows(page, STATUS_LINES.accepted, SEND_MS);
+    const slow = await shows(page, STATUS_LINES.slow);
+    await openEarlier(page);
+    await holdBars(page);
+    return { reached: found && slow, detail: `every server state, and three earlier; found ${found}; slow ${slow}; status ${json(await statusLines(page))}` };
+  })
+];
+
+/**
+ * One row a state of the journey (`STATES` in `submissions.ts`), each
+ * over the `states` fixture, which holds a submission in every state;
+ * its accepted album moves on at the second list read. The page holds
+ * no bytes for the uploading one, so it reads as paused, and the
+ * cancelled and expired ones fold into "Earlier".
+ */
+const STATE_ROWS: { state: string; id: string; line: string; actions: string[]; earlier?: string }[] = [
+  { state: 'uploading', id: FIXTURE.uploading, line: SENDING.paused, actions: [SENDING.pickAgain] },
+  { state: 'checking', id: FIXTURE.checking, line: STATUS_LINES.checking, actions: [] },
+  { state: 'check_unfinished', id: FIXTURE.unfinished, line: STATUS_LINES.check_unfinished, actions: [WAITING.checkAgain, WAITING.cancelUpload] },
+  { state: 'matching', id: FIXTURE.matching, line: STATUS_LINES.matching, actions: [] },
+  { state: 'pushed_back', id: FIXTURE.pushedBack, line: STATUS_LINES.pushed_back, actions: [NO_MATCH.addUnlisted, NO_MATCH.otherWays] },
+  { state: 'match_unavailable', id: FIXTURE.unavailable, line: STATUS_LINES.match_unavailable, actions: [WAITING.lookAgain, WAITING.cancelUpload] },
+  { state: 'accepted', id: FIXTURE.millie, line: STATUS_LINES.accepted, actions: [] },
+  { state: 'rejected', id: FIXTURE.misty, line: MISTY_LINE, actions: [`${REFUSED.showLead}8${REFUSED.showTracks}`, REFUSED.dismiss] },
+  { state: 'cancelled', id: '', line: EARLIER.cancelled, actions: [], earlier: 'Burning Spear, Marcus Garvey' },
+  { state: 'expired', id: '', line: EARLIER.expired, actions: [], earlier: 'The Abyssinians, Satta Massagana' }
+];
+
+/** The verdicts' rows: a row a state, then the actions a row past its bytes offers. */
+async function verdictRows(kit: Kit): Promise<void> {
+  for (const want of STATE_ROWS) {
+    await guardedRow(kit, `upload/state/${want.state}`, async (context) => {
+      const { page, ok, detail, unexpected } = await openJourney(kit, context, { list: 'states', moveOn: 'read' });
+      if (want.earlier !== undefined) {
+        await openEarlier(page);
+        const lines = await earlierLines(page);
+        const line = `${want.earlier} | ${want.line}`;
+        return {
+          fixture: ok,
+          property: lines.includes(line) && unexpected.length === 0,
+          detail: `${detail}; earlier ${json(lines)}, want ${json(line)}; console ${json(unexpected)}`
+        };
+      }
+      const row = rowOf(page, want.id);
+      const shown = await shows(row, want.line, want.state === 'accepted' ? SEND_MS : WAIT_MS);
+      const found: string[] = [];
+      for (const name of want.actions) if ((await row.getByRole('button', { name, exact: true }).count()) === 1) found.push(name);
+      const buttons = await row.getByRole('button').allTextContents();
+      return {
+        fixture: ok,
+        property: shown && found.length === want.actions.length && unexpected.length === 0,
+        detail: `${detail}; line ${json(want.line)} shown ${shown}; actions found ${json(found)} of ${json(want.actions)}; buttons ${json(buttons.map((b) => b.trim()))}; console ${json(unexpected)}`
+      };
+    });
+  }
+
+  // "Check again" on a check that didn't finish posts `retry_submission`
+  // for that submission; the row reads "Checking the files" and takes focus.
+  await guardedRow(kit, 'upload/retry', async (context) => {
+    const { page, ok, detail, unexpected, posted } = await openJourney(kit, context, {
+      list: 'unfinished',
+      moveOn: 'retry_submission',
+      answers: { retry_submission: 'check-again' }
+    });
+    const row = rowOf(page, FIXTURE.unfinished);
+    await row.getByRole('button', { name: WAITING.checkAgain, exact: true }).click();
+    const checking = await shows(row, STATUS_LINES.checking);
+    const focused = await page.evaluate(() => document.activeElement?.id ?? '');
+    const gone = await row.getByRole('button', { name: WAITING.checkAgain, exact: true }).count();
+    return {
+      fixture: ok,
+      property:
+        posted.retry_submission.length === 1 &&
+        posted.retry_submission[0].submission_id === FIXTURE.unfinished &&
+        checking &&
+        gone === 0 &&
+        focused === `upload-${FIXTURE.unfinished}` &&
+        unexpected.length === 0,
+      detail: `${detail}; posted ${json(posted.retry_submission)}; checking line ${checking}; Check again left ${gone}; focus #${focused}; console ${json(unexpected)}`
+    };
+  });
+
+  // "Add as unlisted music" opens the form filled from the names the
+  // server read; the member changes the album and adds a year, and the
+  // post carries those literals. The row reads as on its way into
+  // Unlisted music. The operation itself is held by its own Go tests.
+  await guardedRow(kit, 'upload/route-unlisted', async (context) => {
+    const { page, ok, detail, unexpected, posted } = await openJourney(kit, context, {
+      list: 'push-back',
+      moveOn: 'route_unlisted',
+      answers: { route_unlisted: 'to-unlisted' }
+    });
+    const row = rowOf(page, FIXTURE.pushedBack);
+    await row.getByRole('button', { name: NO_MATCH.addUnlisted, exact: true }).click();
+    const artist = row.getByLabel(NO_MATCH.artist, { exact: true });
+    const filledArtist = await artist.inputValue();
+    const filledAlbum = await row.getByLabel(NO_MATCH.album, { exact: true }).inputValue();
+    await row.getByLabel(NO_MATCH.album, { exact: true }).fill('Black Ark Dubplates');
+    await row.getByLabel(new RegExp(`^${NO_MATCH.year}`)).fill('1978');
+    await row.getByRole('button', { name: NO_MATCH.addUnlisted, exact: true }).click();
+    const done = await shows(row, STATUS_LINES.acceptedUnlisted);
+    const want = { submission_id: FIXTURE.pushedBack, entered_artist: 'Lee “Scratch” Perry', entered_album: 'Black Ark Dubplates', entered_year: 1978 };
+    const body = posted.route_unlisted[0] ?? {};
+    return {
+      fixture: ok && filledArtist === 'Lee “Scratch” Perry' && filledAlbum === 'Black Ark Dubplates, Vol. 2',
+      property: posted.route_unlisted.length === 1 && json(body) === json(want) && done && unexpected.length === 0,
+      detail: `${detail}; filled ${json([filledArtist, filledAlbum])}; posted ${json(posted.route_unlisted)}, want ${json(want)}; unlisted line ${done}; console ${json(unexpected)}`
+    };
+  });
+
+  // A refused route names its field: the server's detail lands as that
+  // field's line under it, the field reads invalid and is described by
+  // it, focus moves there, and the row still waits on the member.
+  await guardedRow(kit, 'upload/route-unlisted-refused', async (context) => {
+    const { page, ok, detail, unexpected, posted } = await openJourney(
+      kit,
+      context,
+      { list: 'push-back', answers: { route_unlisted: 'refused-artist' } },
+      REFUSED_ROUTE
+    );
+    const row = rowOf(page, FIXTURE.pushedBack);
+    await row.getByRole('button', { name: NO_MATCH.addUnlisted, exact: true }).click();
+    await row.getByRole('button', { name: NO_MATCH.addUnlisted, exact: true }).click();
+    const line = await shows(row, API_DETAILS.invalid_entered_artist);
+    const field = await row.getByLabel(NO_MATCH.artist, { exact: true }).evaluate((el) => {
+      const describedBy = el.getAttribute('aria-describedby') ?? '';
+      return {
+        invalid: el.getAttribute('aria-invalid'),
+        description: describedBy ? (document.getElementById(describedBy)?.textContent ?? '') : '',
+        focused: document.activeElement === el
+      };
+    });
+    const waits = await shows(row, STATUS_LINES.pushed_back);
+    return {
+      fixture: ok,
+      property:
+        posted.route_unlisted.length === 1 &&
+        line &&
+        field.invalid === 'true' &&
+        field.description === API_DETAILS.invalid_entered_artist &&
+        field.focused &&
+        waits &&
+        unexpected.length === 0,
+      detail: `${detail}; posted ${posted.route_unlisted.length}; error line ${line}; field ${json(field)}; still pushed back ${waits}; console ${json(unexpected)}`
+    };
+  });
+
+  // Dismiss moves a refusal to "Earlier" and focus to the heading; after a
+  // reload the browser still holds the dismissal, so the refusal sits in
+  // "Earlier" with its counted line and no longer on top.
+  await guardedRow(kit, 'upload/dismiss-persists', async (context) => {
+    const { page, ok, detail, unexpected } = await openJourney(kit, context, { list: 'rejected' });
+    const row = rowOf(page, FIXTURE.misty);
+    await shows(row, MISTY_LINE);
+    await row.getByRole('button', { name: REFUSED.dismiss, exact: true }).click();
+    const left = await row.waitFor({ state: 'detached', timeout: WAIT_MS }).then(() => true, () => false);
+    const focused = await page.evaluate(() => document.activeElement?.id ?? '');
+    await page.reload({ waitUntil: 'load' });
+    await rowOf(page, FIXTURE.duplicate).waitFor({ timeout: WAIT_MS });
+    const back = await rowOf(page, FIXTURE.misty).count();
+    await openEarlier(page);
+    const lines = await earlierLines(page);
+    const want = `Misty in Roots, Live at the Counter Eurovision | ${MISTY_LINE}`;
+    return {
+      fixture: ok,
+      property: left && focused === 'uploads-heading' && back === 0 && lines.includes(want) && unexpected.length === 0,
+      detail: `${detail}; left the rows ${left}; focus #${focused}; on top after reload ${back}; earlier ${json(lines)}, want ${json(want)}; console ${json(unexpected)}`
+    };
+  });
+
+  // The summary above the list links to each upload that waits on the
+  // member, the pushed-back album and each refusal, in the row's own
+  // words; following a link focuses its row.
+  await guardedRow(kit, 'upload/summary-links', async (context) => {
+    const { page, ok, detail, unexpected } = await openJourney(kit, context, { list: 'every-state' });
+    const summary = page.locator('section[aria-labelledby="uploads-heading"] .alert');
+    await summary.waitFor({ timeout: WAIT_MS });
+    await shows(page, MISTY_LINE);
+    const heading = (await summary.locator('p.font-semibold').textContent())?.trim() ?? '';
+    const links = await summary.locator('a').evaluateAll((as) => as.map((a) => ({ href: a.getAttribute('href'), text: a.textContent?.trim() })));
+    const want = [
+      { href: `#upload-${FIXTURE.misty}`, text: `Live at the Counter Eurovision: ${MISTY_LINE}` },
+      { href: `#upload-${FIXTURE.duplicate}`, text: `Heart of the Congos: ${REFUSED.duplicate}` },
+      { href: `#upload-${FIXTURE.pushedBack}`, text: `Black Ark Dubplates, Vol. 2: ${STATUS_LINES.pushed_back}` }
+    ];
+    await summary.locator(`a[href="#upload-${FIXTURE.pushedBack}"]`).click();
+    const focused = await page.evaluate(() => document.activeElement?.id ?? '');
+    return {
+      fixture: ok,
+      property: heading === `3${LIST.needMany}` && json(links) === json(want) && focused === `upload-${FIXTURE.pushedBack}` && unexpected.length === 0,
+      detail: `${detail}; heading ${json(heading)}; links ${json(links)}, want ${json(want)}; focus after the link #${focused}; console ${json(unexpected)}`
+    };
+  });
+}
+
+/** The page's capture states: the ones before upload, then "Your uploads"', then the verdicts'. */
+export const uploadCaptures: PageCapture[] = [...readyCaptures, ...sendingCaptures, ...verdictCaptures];

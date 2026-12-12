@@ -1,0 +1,57 @@
+{
+  "submission_id": "5d0c000000000000000000000000000f",
+  "state": "uploading",
+  "verdict_unit": "album",
+  "artist": "Augustus Pablo",
+  "album": "King Tubbys Meets Rockers Uptown",
+  "route": "",
+  "created_at": "2026-12-11T20:14:03Z",
+  "updated_at": "2026-12-11T20:31:47Z",
+  "container": "files",
+  "source": "cd",
+  "events": [
+    {
+      "at": "2026-12-11T20:14:03Z",
+      "kind": "uploading"
+    }
+  ],
+  "files": [
+    {
+      "file_id": "5d0c000f000000000000000000000000",
+      "path": "01 Keep On Dubbing.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c000f000000000000000000000001",
+      "path": "02 Young Generation Dub.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c000f000000000000000000000002",
+      "path": "03 Each One Dub.flac",
+      "size": 40000000,
+      "received": false,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c000f000000000000000000000003",
+      "path": "04 555 Dub Street.flac",
+      "size": 40000000,
+      "received": false,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    }
+  ],
+  "warnings": []
+}

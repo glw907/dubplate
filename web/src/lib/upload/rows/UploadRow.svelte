@@ -9,15 +9,21 @@ up with the names, and on a narrow one it spans the row.
 
 A stopped row offers Resume; a paused row (the page closed while it
 sent) asks for the same files again, and names a picked file that is
-none of them. An accepted row holds its pictures. The row itself takes focus (the
+none of them. Past the bytes, a check that didn't finish and a lookup
+that couldn't run each offer one try again and Cancel the upload; a
+stalled step says nothing needs doing; an album MusicBrainz didn't find
+opens its fixes (`NoMatch`); and a refusal gives its reasons
+(`Refused`). An accepted row holds its pictures. The row itself takes focus (the
 "need you" links and an action that ends its panel land there), and
 each action is described by the album's name, so rows' buttons tell
 apart.
 -->
 <script lang="ts">
-  import { LIST, SENDING } from '#lib/copy/upload.js';
+  import { LIST, SENDING, STATUS_LINES, WAITING } from '#lib/copy/upload.js';
   import RowPictures from '../RowPictures.svelte';
   import type { Upload } from '../store.svelte.js';
+  import NoMatch from './NoMatch.svelte';
+  import Refused from './Refused.svelte';
   import Sleeve from './Sleeve.svelte';
   import { megabytes, viewOf } from './status.js';
 
@@ -29,11 +35,31 @@ apart.
     onpick: (row: Upload, files: File[]) => void;
     /** Ends the row's upload. */
     oncancel: (row: Upload) => void;
+    /** Tries a check or a lookup again. */
+    onretry: (row: Upload) => void;
+    /** Ends a pushed-back upload so the member can send it again with fixed names. */
+    onfixnames: (row: Upload) => void;
+    /** Moves a refusal to "Earlier". */
+    ondismiss: (row: Upload) => void;
+    /** Moves focus to the row once an action ends its panel. */
+    onsettled: (row: Upload) => void;
   }
 
-  let { row, onresume, onpick, oncancel }: Props = $props();
+  let { row, onresume, onpick, oncancel, onretry, onfixnames, ondismiss, onsettled }: Props = $props();
+
+  /** The panel of a row that waits on a check or a lookup the member can try again, or null. */
+  const waiting = $derived(
+    row.phase !== 'idle'
+      ? null
+      : row.state === 'check_unfinished'
+        ? { more: WAITING.unfinishedMore, again: WAITING.checkAgain }
+        : row.state === 'match_unavailable'
+          ? { more: WAITING.unavailableMore, again: WAITING.lookAgain }
+          : null
+  );
 
   const view = $derived(viewOf(row));
+  const slow = $derived(row.phase === 'idle' && view.status === STATUS_LINES.slow);
   const canCancel = $derived(row.state === 'uploading' && row.phase !== 'idle');
   const fileCount = $derived(row.files.length);
   const id = $derived(`upload-${row.submissionId}`);
@@ -132,6 +158,27 @@ apart.
             {SENDING.pickAgain}
           </button>
         </div>
+      {/if}
+    </div>
+  {/if}
+  {#if row.phase === 'idle' && (waiting !== null || slow || row.state === 'pushed_back' || row.state === 'rejected')}
+    <div class="flow mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm [--flow-space:.5rem] [text-wrap:pretty] @md:ml-[6.85rem]">
+      {#if waiting !== null}
+        <p>{waiting.more}</p>
+        <div class="flex flex-wrap gap-2 pt-1">
+          <button type="button" class="btn btn-primary" aria-describedby={nameId} aria-disabled={row.acting} onclick={() => onretry(row)}>
+            {waiting.again}
+          </button>
+          <button type="button" class="btn btn-ghost" aria-describedby={nameId} aria-disabled={row.cancelling} onclick={cancel}>
+            {WAITING.cancelUpload}
+          </button>
+        </div>
+      {:else if slow}
+        <p>{WAITING.slowMore}</p>
+      {:else if row.state === 'pushed_back'}
+        <NoMatch {row} {nameId} {onretry} oncancel={cancel} {onfixnames} {onsettled} />
+      {:else}
+        <Refused {row} {nameId} {ondismiss} />
       {/if}
     </div>
   {/if}

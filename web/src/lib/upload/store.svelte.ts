@@ -10,22 +10,33 @@
  * page holds no files for is paused, and the member picks the files
  * again: each binds to the submission's file list by path and size, and
  * uploads at that file's own tus URL, so no second reservation or upload
- * slot is taken. A finished upload that failed (`rejected`, `expired`)
- * and an accepted one from before the page loaded are not this list's.
+ * slot is taken.
+ *
+ * Past its bytes, each open row's journey is read from `get_submission`
+ * on the same beat, for the `stalled` event and, once, for a refused
+ * upload's reasons. The member answers a row that waits on them here:
+ * a check or a lookup tried again, a pushed-back album sent to Unlisted
+ * music, a refusal dismissed. Finished uploads stay on the list, and
+ * {@link Uploads.rows} and {@link Uploads.earlier} divide it: the
+ * uploads still under way, the ones that finished while this page
+ * watched, and each refusal not yet dismissed, against "Earlier".
  */
 import * as tus from 'tus-js-client';
 import {
   cancelSubmission,
   getSubmission,
   listSubmissions,
+  retrySubmission,
+  routeUnlisted,
   tusBase,
+  type UnlistedNames,
   type CreatedSubmission,
   type NewSubmission,
   type State,
   type Submission,
   type SubmissionSummary
 } from '#lib/api/submissions.js';
-import type { Failure } from '#lib/api/request.js';
+import type { Failure, Result } from '#lib/api/request.js';
 import { announce } from '#lib/announcer.svelte.js';
 import { SENDING } from '#lib/copy/upload.js';
 import { isSignedOut } from '#lib/feedback.js';
@@ -45,15 +56,38 @@ const REFRESH_MS = 3_000;
 // again in another tab finishes here.
 const SIGNED_OUT_REFRESH_MS = 15_000;
 
-/** States whose journey has ended; the list leaves them out. */
+/** States whose journey has ended with nothing more to send or decide. */
 const ENDED: State[] = ['rejected', 'cancelled', 'expired'];
 
-/**
- * The states of a row the page did not create that the list takes in:
- * every open one. An accepted upload from before the page loaded is
- * finished, and not this list's.
- */
-const ADOPTABLE: State[] = ['uploading', 'checking', 'check_unfinished', 'matching', 'pushed_back', 'match_unavailable'];
+/** States a journey ends in: the ended ones and `accepted`. */
+const FINISHED: State[] = ['accepted', ...ENDED];
+
+/** Whether a submission in `state` is still under way. */
+export function isOpen(state: State): boolean {
+  return !FINISHED.includes(state);
+}
+
+/** The browser's record of the refusals the member dismissed, by submission id. */
+const DISMISSED_KEY = 'dubplate.upload.dismissed';
+
+// Browser storage can be absent or refuse a read or write (a private
+// window, blocked site data); a dismissal then lasts only this visit.
+function readDismissed(): Set<string> {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? '[]');
+    return new Set(Array.isArray(stored) ? stored.filter((v): v is string => typeof v === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeDismissed(ids: Set<string>): void {
+  try {
+    localStorage.setItem(DISMISSED_KEY, JSON.stringify([...ids]));
+  } catch {
+    // Kept for this visit only.
+  }
+}
 
 /**
  * Where a row's bytes stand on this page. `idle` is a row with nothing
@@ -98,6 +132,18 @@ export class Upload {
   art = $state<string | null>(null);
   /** Whether a cancel is on its way to the server. */
   cancelling = $state(false);
+  /** Whether a retry or a route to Unlisted music is on its way to the server. */
+  acting = $state(false);
+  /** Whether the submission's latest event is `stalled`: its step is taking longer than it should. */
+  stalled = $state(false);
+  /** A refused upload's journey and files, read once for its reasons; null until then. */
+  detail = $state<Submission | null>(null);
+  /**
+   * Whether the page saw the row under way: added here, or open when the
+   * list first named it. Such a row stays above "Earlier" once it is
+   * accepted.
+   */
+  fresh = false;
   /** Whether the row left the list, so no later file of it starts. */
   left = false;
   /** The in-flight tus uploads, each with the way to settle its send when it is aborted. */
@@ -184,6 +230,28 @@ class Uploads {
   private watching = false;
   /** The number of the latest list read; an older answer is dropped. */
   private reads = 0;
+  /** The refusals the member dismissed, which the browser keeps. */
+  private dismissed = $state(readDismissed());
+
+  /** Whether `row` is a refusal the member has not dismissed, which stays at the top. */
+  private refusedOnTop(row: Upload): boolean {
+    return row.state === 'rejected' && !this.dismissed.has(row.submissionId);
+  }
+
+  /**
+   * The rows above "Earlier": every refusal not yet dismissed first,
+   * then each upload under way or accepted while this page watched it.
+   */
+  get rows(): Upload[] {
+    const onTop = this.list.filter((r) => this.refusedOnTop(r));
+    return [...onTop, ...this.list.filter((r) => isOpen(r.state) || (r.state === 'accepted' && r.fresh))];
+  }
+
+  /** The finished uploads, folded into "Earlier". */
+  get earlier(): Upload[] {
+    const rows = new Set(this.rows);
+    return this.list.filter((r) => !rows.has(r));
+  }
 
   /**
    * Records the album named `name`, sent as `sent`, as created by
@@ -203,6 +271,7 @@ class Uploads {
     row.album = sent.enteredAlbum ?? '';
     row.files = created.files.map(({ path, fileId }) => new UploadFile(fileId, path, sizes.get(path) ?? 0, false, byPath.get(path) ?? null));
     row.phase = 'waiting';
+    row.fresh = true;
     this.list.unshift(row);
     this.current = true;
     void this.drawArt(row, sent.container, picked);
@@ -234,12 +303,12 @@ class Uploads {
 
   /**
    * Reads the list again in a moment while the page is open and some
-   * row's state can still change (every row but an accepted one). A
-   * hidden page waits until it shows.
+   * row's state can still change (one under way, or one with bytes this
+   * page still holds). A hidden page waits until it shows.
    */
   private schedule(): void {
     clearTimeout(this.timer);
-    if (!this.watching || (!this.signedOut && this.list.every((r) => r.state === 'accepted'))) return;
+    if (!this.watching || (!this.signedOut && this.list.every((r) => !isOpen(r.state) && r.phase === 'idle'))) return;
     this.timer = setTimeout(
       () => {
         if (document.hidden) this.schedule();
@@ -276,10 +345,11 @@ class Uploads {
 
   /**
    * Reads the list and merges it in: each listed row is brought up to
-   * date, an open one the page does not hold is adopted, and a row the
-   * server no longer lists, or whose journey ended, leaves with its sends
-   * stopped. The merge is into the list as it stands after the reads, so
-   * a row added meanwhile stays.
+   * date, one the page does not hold is adopted, a row the server no
+   * longer lists leaves, and a row whose journey ended has its sends
+   * stopped. Each open row past its bytes, and each refusal not yet
+   * read, is then read on its own. The merge is into the list as it
+   * stands after the reads, so a row added meanwhile stays.
    */
   private async refresh(): Promise<void> {
     const read = ++this.reads;
@@ -293,7 +363,7 @@ class Uploads {
     }
     const listed = new Map(result.value.map((s) => [s.submissionId, s]));
     const [adopted] = await Promise.all([
-      Promise.all(result.value.filter((s) => !before.has(s.submissionId) && ADOPTABLE.includes(s.state)).map((s) => this.adopt(s))),
+      Promise.all(result.value.filter((s) => !before.has(s.submissionId)).map((s) => this.adopt(s))),
       Promise.all(this.list.filter((r) => r.phase === 'paused' && r.files.length === 0).map((r) => this.readFiles(r)))
     ]);
     if (read !== this.reads) return;
@@ -305,8 +375,8 @@ class Uploads {
     }
     // One announcement a read, so a second row's change never cuts off the first's.
     if (changes.length > 0) announce(changes.join('. '), 'polite');
-    const gone = this.list.filter((r) => (before.has(r.submissionId) && !listed.has(r.submissionId)) || ENDED.includes(r.state));
-    for (const row of gone) {
+    const gone = this.list.filter((r) => before.has(r.submissionId) && !listed.has(r.submissionId));
+    for (const row of [...gone, ...this.list.filter((r) => ENDED.includes(r.state))]) {
       row.left = true;
       stopSends(row);
     }
@@ -315,6 +385,38 @@ class Uploads {
     this.current = true;
     this.pump();
     this.schedule();
+    await this.readJourneys();
+  }
+
+  /**
+   * Reads each open row past its bytes for its latest event, and each
+   * refusal not yet read for its reasons.
+   */
+  private async readJourneys(): Promise<void> {
+    const due = this.list.filter(
+      (r) => (isOpen(r.state) && r.state !== 'uploading' && r.phase === 'idle') || (r.state === 'rejected' && r.detail === null)
+    );
+    await Promise.all(
+      due.map(async (row) => {
+        const read = await getSubmission(row.submissionId);
+        if (read.kind !== 'ok') {
+          this.noteFailure(read);
+          return;
+        }
+        this.takeJourney(row, read.value);
+      })
+    );
+  }
+
+  /** Takes in what the server answered for one row: its state, its latest event, and a refusal's reasons. */
+  private takeJourney(row: Upload, s: Submission): void {
+    if (s.state !== row.state && s.state !== 'uploading') row.phase = 'idle';
+    row.state = s.state;
+    row.container = s.container;
+    row.stalled = s.events.at(-1)?.kind === 'stalled';
+    if (s.artist) row.artist = s.artist;
+    if (s.album) row.album = s.album;
+    if (s.state === 'rejected') row.detail = s;
   }
 
   /**
@@ -325,17 +427,23 @@ class Uploads {
   private merge(row: Upload, summary: SubmissionSummary): boolean {
     const changed = row.state !== summary.state;
     if (changed && summary.state !== 'uploading') row.phase = 'idle';
+    // A stall belongs to the step it happened in.
+    if (changed) row.stalled = false;
     row.state = summary.state;
     if (summary.artist) row.artist = summary.artist;
     if (summary.album) row.album = summary.album;
     return changed && row.phase === 'idle';
   }
 
-  /** A row the page did not create: an upload from before a reload, or from another device. */
+  /**
+   * A row the page did not create: an upload from before a reload, from
+   * another device, or one that finished before the page opened.
+   */
   private async adopt(summary: SubmissionSummary): Promise<Upload> {
     const row = new Upload(summary.submissionId);
     row.kind = kindOf(summary.verdictUnit, summary.route);
     row.state = summary.state;
+    row.fresh = isOpen(summary.state);
     row.artist = summary.artist;
     row.album = summary.album;
     if (summary.state === 'uploading') {
@@ -417,6 +525,45 @@ class Uploads {
       this.pump();
       this.schedule();
     }
+  }
+
+  /**
+   * Sends a row whose check didn't finish back to its check, or one
+   * whose lookup couldn't run or found nothing back to its lookup. A
+   * refusal is the answer, for the row to say; a 401 signs the page out.
+   */
+  async retry(row: Upload): Promise<Failure | null> {
+    return this.act(row, () => retrySubmission(row.submissionId));
+  }
+
+  /**
+   * Takes a pushed-back album into Unlisted music under `names`. A
+   * refusal is the answer, whose detail names the field it was about.
+   */
+  async routeUnlisted(row: Upload, names: UnlistedNames): Promise<Failure | null> {
+    return this.act(row, () => routeUnlisted(row.submissionId, names));
+  }
+
+  private async act(row: Upload, call: () => Promise<Result<Submission>>): Promise<Failure | null> {
+    if (row.acting) return null;
+    row.acting = true;
+    const result = await call();
+    row.acting = false;
+    if (result.kind !== 'ok') {
+      this.noteFailure(result);
+      return result;
+    }
+    row.kind = kindOf(result.value.verdictUnit, result.value.route);
+    this.takeJourney(row, result.value);
+    announce(`${nameOf(row)}: ${viewOf(row).status}`, 'polite');
+    this.schedule();
+    return null;
+  }
+
+  /** Moves a refusal to "Earlier"; the browser keeps the dismissal, since the server holds nothing for it. */
+  dismiss(row: Upload): void {
+    this.dismissed = new Set([...this.dismissed, row.submissionId]);
+    writeDismissed(this.dismissed);
   }
 
   /** Whether the server reads `f` as received, after a send that failed. */
