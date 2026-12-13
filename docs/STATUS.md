@@ -36,7 +36,8 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    "Use this cover" should draw disabled when nothing changed, as the mockup does; the build keeps it live.
 4. At `launch`, Geoff enters the Discogs token on "Covers and photos"; no template row or shell step carries it.
 5. #219 (bound the busy retry) and #159's `Tunables` split are open; #135 lands in the daytime, after a count of the
-   Go comments the Vale grammar would flag. #245 to #248 and #234 to #244 hold the minor findings the chain filed.
+   Go comments the Vale grammar would flag. #233 to #318 hold the findings and proposals the chain's reviews and task pull requests raised;
+   none is placed yet.
 
 ## Open decisions
 - The repo is public on GitHub and stays so (Geoff, 2026-11-10). Open under it: BACKLOG #96's question of whether

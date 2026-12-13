@@ -99,17 +99,17 @@ Waits on: nothing; Geoff ruled #92 on 2026-12-08.
   `@sveltejs/kit` 3.4.0 declares the optional peer `typescript: ^6.0.0`. Unblock: a `svelte-check` and a
   `@sveltejs/kit` release whose peer ranges admit 7 #improvement #infra #milestone:intake (2026-11-16)
   *(swept 2026-11-30)*
-  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`, task(s) `dependency-sweep` (2026-12-10).
+  `dependency-sweep` (PR #77, 2026-12-12) records the verdict: TypeScript stays at 6.0.3. 7.0.2 is the newest stable,
+  `typescript-eslint` 8.75.0 caps below 6.1, and `svelte-check` and `@sveltejs/kit` admit 7 only from 7.1.0. Unblock:
+  TypeScript 7.1.0 stable and a `typescript-eslint` release that admits it.
   Placement: milestone intake.
 - [ ] **#132** Recompile `tools/venv/requirements.txt` for its other newer pins (confuse 2.3.1, jellyfish 1.3.0, lap
   0.5.14, numpy 2.5.5, platformdirs 4.14.5, pyrate-limiter 4.5.1). jellyfish is a minor that beets uses for matching,
   so the bump re-runs `make derive` and checks the oracle goldens. The certifi pin is #175. #improvement #infra
   (2026-11-16) *(swept 2026-11-30)*
-  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`, task(s) `dependency-sweep` (2026-12-10).
-  Placement: milestone intake.
-- [ ] **#8** tus-js-client 5.0 watch item: `web/package.json` pins 4.3.1. Record the 5.0 upgrade verdict at the intake
-  round's uploader pass, under the dependency-upgrade sweep. #upload #milestone:intake *(swept 2026-11-30)*
-  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`, task(s) `dependency-sweep` (2026-12-10).
+  `dependency-sweep` (PR #77, 2026-12-12) took the pins that move alone. Still held: jellyfish 1.3.0, lap 0.5.14, and
+  numpy 2.5.5 each need `corpus/manifest.json` (lines 5 to 7) moved with them. beets 2.15.0 needs a corpus
+  revalidation, filed as its own item.
   Placement: milestone intake.
 - [ ] **#57** Web carries for `intake-3`, from the `auth` string-deck pass (the intake spec's 7c section points here):
   Ruling 5's large sleeve and face (`library`); W4.10's 44px tier and the other nine W12.4 rules; the masked "Sign in
@@ -117,16 +117,12 @@ Waits on: nothing; Geoff ruled #92 on 2026-12-08.
   scheme-change toggle merge into the architecture read's findings at the `webapp` icons table and the theme toggle
   (`SiteHeader.svelte:34`, `:67-69`). Carried from the alignment pass, 2026-10-11 #web #milestone:intake
   *(swept 2026-11-30)*
-  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`: `control-system` takes the
-  placeholders, the ghost, outline, and dash text, the outline hover, `label.input` in an alert, `root-absolute`'s
-  `data:` case, and the phone gutter; `page-shells` takes the styled 404, the Continue link, the wordmark's target,
-  and W12.4's `guarded-reachable`; `uploader-ready` takes `file-input-present` (2026-12-10).
-  Placement: milestone intake.
-- [ ] **#58** The uploader takes the theme and component-layer pass's S13 and a11y S7: picked images live at stable
-  paths. Carried from the alignment pass, 2026-10-11 #web #milestone:intake *(swept 2026-11-30)*
-  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`, task(s)
-  `control-system` (the input shadow, the night keyline, and the mono utilities) and `uploader-ready` (picked photos
-  at `web/src/lib/photos/`) (2026-12-10).
+  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`: `control-system` (PR #54), `page-shells` (PR #57),
+  and `uploader-ready` (PR #62) built the placeholders, the ghost, outline, and dash text, the outline hover,
+  `label.input` in an alert, `root-absolute`'s `data:` case, the phone gutter, the styled 404, the Continue link, the
+  wordmark's target, `guarded-reachable`, and `file-input-present` (2026-12-13). Still open: Ruling 5's large sleeve
+  and face, W4.10's 44px tier and the other W12.4 rules no task took, the masked "Sign in as a***@" line, the
+  interstitial identity lockup, and the favicon and scheme-change items above.
   Placement: milestone intake.
 - [ ] **#83** `intake-2`'s copy read owes the redrafts `intake-1` recorded and did not write. PCF
   (`passb-copy-final.md`): the retry line (`:124-126`) for owner ruling 7; the three Navidrome strings (`:105`,
@@ -144,22 +140,11 @@ Waits on: nothing; Geoff ruled #92 on 2026-12-08.
   `deck`'s strings, and where the `deck` and PCF differ, the `deck` wins. Found by the `intake-1`
   pass, 2026-10-12 #milestone:intake #copy *(swept 2026-11-30)*
   Placement: milestone intake.
-- [ ] **#84** `intake-2`'s planner carries these `intake-1` left out by design: AC 11's two client halves (a dropped
-  response ending in the client's success, a lost 201 ending in an upload through `uploadUrl`); AC 23's two race
-  clauses through `matching` and `route_unlisted`; AC 26's `route_unlisted` column and its `pushed-back` and
-  `match-unavailable` rows; AC 27's `matching` half; the `matching` stall rule and the startup re-queue of `matching`
-  (a passing album waits in `matching` with no exit until the probe lands, so `intake-1` must not deploy before
-  `intake-2`); `RequireMember`, the page gate, which is not yet written and lands with the uploader page; and the
-  separate tracks' entered artist and title (`entered_artist`, `entered_title` are NULL), which land with the form.
-  The album's route at create has landed (`internal/intake/submission.go:173-176`). Found by the `intake-1` pass, 2026-10-12 #milestone:intake *(swept 2026-11-30)*
-  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`, task(s) `intake-names` (track names),
-  `page-shells` (`RequireMember`), and `uploader-sending` (AC 11's client halves) (2026-12-10).
-  Placement: milestone intake.
 - [ ] **#85** `intake-3` carries the visual identity spec's records the intake spec moved: the catalog line's format
   (VI:243-244), and the list view, filtering, album page, and phone grid in "Open for rung 7" (VI:370-391), which
   move to the web pass after rung 9; and the sitting rules' two items. #milestone:intake *(swept 2026-11-30)*
-  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`: the phone header, alerts, and motion are folded
-  into its tasks (2026-12-10). The catalog line, list view, filtering, album page, and phone grid stay open for the
+  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`: the phone header, alerts, and motion are done in
+  its merged tasks (2026-12-13). The catalog line, list view, filtering, album page, and phone grid stay open for the
   `library` milestone.
   Placement: milestone intake.
 - [ ] **#159** The MusicBrainz client has no request pacing: `engine` deleted the limiter, and the public service
@@ -563,13 +548,6 @@ Items that wait for work on a named path.
   network-failure alert (now `alert-warning`) is unexercised. Found by `cleanup-web`'s planning and T1 review (PR #15)
   #test #web (2026-11-16) *(swept 2026-11-30)*
   Placement: on touch `web/scripts/rendered/run.ts`.
-- [ ] **#152** A throw in one rendered row (a locator timeout) kills the whole script, because the rows use
-  `try/finally` with no catch: a mutation then shows as an aborted run with no per-row failures, so "these capture
-  rows must fail" proofs cannot name rows. Catch per row and report it. Found by `cleanup-web`'s T2 and T4 mutation
-  runs (PR #15) #test #web #gate (2026-11-16) *(swept 2026-11-30)*
-  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`, task(s) `page-shells` and
-  `spec-amendments` (2026-12-10).
-  Placement: on touch `web/scripts/rendered/run.ts`.
 - [ ] **#153** `TestRoutes_EveryPageHasAUniqueTitle` matches `<AdminPage title={...}>` only when `title` is the first
   prop and nothing asserts `AdminPage.svelte` itself renders a `<title>`; add that assertion. Found by `cleanup-web`'s
   T4 review (PR #15) #test #web (2026-11-16) *(swept 2026-11-30)*
@@ -653,12 +631,6 @@ Items that wait for work on a named path.
   images. Carried from the alignment pass, 2026-10-11 #photos (see #99) #initiative:dubplate-server
   *(swept 2026-11-30)*
   Placement: trigger next photo round (#99).
-- [ ] **#73** Doc correction: the visual identity spec's "Copy" section
-  (`docs/specs/2026-09-24-visual-identity-design.md:338`) still carries the old note about W's section 19. The
-  `internal/serve` typo is gone (`93c2fd7d`). Found by the alignment pass, PR #2 *(swept 2026-11-30)*
-  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`, task(s) `page-shells` and
-  `spec-amendments` (2026-12-10).
-  Placement: on touch `docs/specs/2026-09-24-visual-identity-design.md`.
 - [ ] **#76** After a restore, an epoch lost with the auth leaf revives a removed member. The runbook's "After a
   restore" step covers it by process until a code fix. From PR #4, 2026-10-12 #auth *(swept 2026-11-30)*
   Placement: on touch `internal/backup/restore.go`.
@@ -724,23 +696,6 @@ Items that wait for work on a named path.
   such name since 2026-11-23, so the gate no longer passes them. Have each of those tests build its child's
   environment from the names it sets. Found by the 2026-11-22 sweep #test #security (2026-11-22) *(swept 2026-11-30)*
   Placement: on touch `internal/backup/job_test.go`.
-- [ ] **#187** Artist images, with a way to fill them `#feature` `#pipeline` *(2026-11-24)* The streamer spec leaves
-  artist images out (`docs/specs/2026-09-07-streamer-2-0-design.md:1094`). The pavilion Navidrome showed the gap on
-  2026-11-24: 165 track artists had no image, chiefly the track artists of compilations, who have no folder of their
-  own and whom Deezer often misses. Every one carried a MusicBrainz ID, which is the key a fill needs (MusicBrainz URL
-  links to Wikidata's image, Bandcamp, Discogs). To consider: where dubplate keeps an artist image apart from album
-  folders, which sources it reads and in what order, and how an owner supplies one by hand when no source has it.
-  dubplate will need a Discogs token or a Spotify app for artist info: the keyless sources (Deezer, Wikidata,
-  Bandcamp) miss most underground compilation artists, and TheAudioDB's free key no longer looks artists up by
-  MusicBrainz ID (Geoff, 2026-11-24). Consider only sources dubplate can reach through an API (Geoff, 2026-11-24):
-  MusicBrainz, Wikidata and Commons, Discogs (token), Deezer, the Spotify Web API (free app), and the Apple Music API
-  (paid developer account). Bandcamp, Apple's web pages, social avatars, and Beatport (partner-only API) are page
-  scrapes. Raised by Geoff during the Fresh Tracks work. dubplate needs to solve this in its catalog, more formally
-  than the pavilion fill, which only works around Navidrome (Geoff, 2026-11-25). The pavilion fill's probes, source
-  counts, and design calls are in `docs/research/2026-11-25-artist-image-sources.md`, and its design is the
-  workstation spec `docs/specs/2026-11-24-artist-photos-design.md`. *(swept 2026-11-30)*
-  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`, task(s) the picture tasks (2026-12-10).
-  Placement: trigger 0.8.0 launch.
 - [ ] **#93** The built-in streamer (`streamer`): the `playback` and `queue` milestones carry the slice work, and only
   the play-queue UI requirement is unique to this item. The web player needs a strong play-queue interface
   (Geoff, 2026-09-24): now playing, up next, reorder, and add from album, track, or filter results, designed from a
@@ -1025,6 +980,355 @@ Swept first. Each sweep places these items or drops them.
   enabled self and reads `aria-disabled` as pending, so `uploader-pictures` (PR #79) keeps the button live and the
   visual verifier graded the four `pick-cover` cells STRUCTURAL. Geoff merged it as built on 2026-12-13. To match the
   mockup, let the settle check pass a natively disabled primary button, then draw it disabled.
+  Placement: unplaced.
+
+- [ ] **#250** An empty environment value reads as unset, so the environment can't turn every picture source off.
+  #improvement #config *(2026-12-13)*
+  The web can. Decide whether the environment needs a way to say "none". Found by `picture-settings` (PR #51).
+  Placement: unplaced.
+
+- [ ] **#251** A sensitive list setting would leak a name through a `doctor` refusal. #improvement #config
+  *(2026-12-13)*
+  No list setting is sensitive today. Settle the rule before one is. Found by `picture-settings` (PR #51).
+  Placement: unplaced.
+
+- [ ] **#252** The backup does not compare the library root with the state directory. #improvement #backup
+  *(2026-12-13)*
+  Check the two paths against each other where the backup reads them, so one can't sit inside the other. Found by
+  `picture-backup` (PR #58), "Findings outside the task".
+  Placement: unplaced.
+
+- [ ] **#253** The pictures leaf's `lost+found` and the restore copy's size have no rule. #improvement #backup
+  *(2026-12-13)*
+  A `lost+found` in the pictures leaf fails closed today, and the restore copy has no `--max-size`. Decide both. Found
+  by `picture-backup` (PR #58).
+  Placement: unplaced.
+
+- [ ] **#254** An accepted upload that carries no artist is read again every round, forever. #bug #pictures
+  *(2026-12-13)*
+  Examples are an upload credited only to Various Artists, a probe stored before credits existed, and an unlisted
+  upload with no names. A "done" marker would stop it. Found by `artist-rows` (PR #59).
+  Placement: unplaced.
+
+- [ ] **#255** An outage retries the head row of the links queue every round, with no backoff between rounds.
+  #improvement #pictures *(2026-12-13)*
+  Found by `artist-rows` (PR #59).
+  Placement: unplaced.
+
+- [ ] **#256** A single 404 from MusicBrainz stores an empty links list for good. #bug #pictures *(2026-12-13)*
+  Replication lag on a new artist is one cause. Tell a 404 that will stay from one that won't. Found by `artist-rows`
+  (PR #59).
+  Placement: unplaced.
+
+- [ ] **#257** The token read must open the file without following a link. #security #pictures *(2026-12-13)*
+  Use an `O_NOFOLLOW` open, or `Lstat` plus an `fstat` comparison. Without it, the link refusal covers `doctor` but
+  not the reader. Check `source-walk`'s reader before closing. Found by `source-tokens` (PR #60).
+  Placement: unplaced.
+
+- [ ] **#258** `list_source_tokens` fails as a whole when a token path holds a link or a directory. #improvement #web
+  *(2026-12-13)*
+  `covers-admin` and `setup-pages` should still offer "Remove token" when the list errors, since `clear_source_token`
+  repairs it. Found by `source-tokens` (PR #60).
+  Placement: unplaced.
+
+- [ ] **#259** `guardNetwork` is copied into eight `TestMain`s. #refactor #test *(2026-12-13)*
+  One test-support package would leave one guard to change. Found by `source-tokens` (PR #60).
+  Placement: unplaced.
+
+- [ ] **#260** `request.ts`'s `post()` drops `error.rejects`, so `submissions.ts` keeps its own fetch. #feature #web
+  *(2026-12-13)*
+  A `refused` result that carries the error body would let it reuse `post()` and its hash-routing guard. Found by
+  `uploader-ready` (PR #62).
+  Placement: unplaced.
+
+- [ ] **#261** The rendered `Kit` cannot mark a visit as expecting a 4xx. #improvement #rendered *(2026-12-13)*
+  `upload/refused-manifest`, `upload/limit-keeps-album`, the `wrong-files` scene, and the setup refusal rows open
+  untracked pages. A `visit` option in `rows.ts` that forgives the expected console line would put them back under the
+  shared sweep. Found by `uploader-ready` (PR #62) and `setup-pages` (PR #65).
+  Placement: unplaced.
+
+- [ ] **#262** The capture matrix measures an `sr-only` input as a 1 px target. #improvement #rendered *(2026-12-13)*
+  Measuring a radio through its label would let `ChoiceGroup` go back to `sr-only`. Found by `uploader-ready` (PR
+  #62).
+  Placement: unplaced.
+
+- [ ] **#263** `create_submission` has no idempotency key. #feature #upload *(2026-12-13)*
+  A create whose answer is lost leaves an orphan, and a retry makes a second one. Check `uploader-sending` before
+  closing. Found by `uploader-ready` (PR #62).
+  Placement: unplaced.
+
+- [ ] **#264** The module-level upload list survives a client-side sign-out. #bug #upload *(2026-12-13)*
+  Clear it on sign-out before the page renders it. Check `uploader-sending` before closing. Found by `uploader-ready`
+  (PR #62).
+  Placement: unplaced.
+
+- [ ] **#265** `uploads.add` drops a server file id that has no picked match instead of failing the album.
+  #improvement #upload *(2026-12-13)*
+  Found by `uploader-ready` (PR #62).
+  Placement: unplaced.
+
+- [ ] **#266** Separate tracks bound for Unlisted music are not checked against the Library's tracks. #feature #upload
+  *(2026-12-13)*
+  #228 names albums only. Found by `uploader-ready` (PR #62).
+  Placement: unplaced.
+
+- [ ] **#267** `submissions.album_key` has no index, so the twin lookup scans the table under the write lock.
+  #improvement #store *(2026-12-13)*
+  Found by `uploader-ready` (PR #62).
+  Placement: unplaced.
+
+- [ ] **#268** The sleeve and print tokens are missing: a vinyl-black token, the silver print's vignette and grain,
+  and the film edge from the photo manifest. #feature #web *(2026-12-13)*
+  Found by `uploader-ready` (PR #62).
+  Placement: unplaced.
+
+- [ ] **#269** Two loose files of one name in one pick make a duplicate manifest path. #improvement #upload
+  *(2026-12-13)*
+  Found by `uploader-ready` (PR #62).
+  Placement: unplaced.
+
+- [ ] **#270** On Android, "Choose a folder" opens the ordinary file picker. #improvement #upload *(2026-12-13)*
+  Found by `uploader-ready` (PR #62).
+  Placement: unplaced.
+
+- [ ] **#271** An album's files keep the order the browser lists them, so a compilation with no album-artist tag takes
+  its artist from an arbitrary track. #bug #upload *(2026-12-13)*
+  Sort by path. Found by `uploader-ready` (PR #62).
+  Placement: unplaced.
+
+- [ ] **#272** A dropped folder is walked whole and every track's tags are read at once. #improvement #upload
+  *(2026-12-13)*
+  Stop past the server's file limit and read a few tracks at a time. Found by `uploader-ready` (PR #62).
+  Placement: unplaced.
+
+- [ ] **#273** `create_submission` checks a source note's length but not the printable rule that names get.
+  #improvement #upload *(2026-12-13)*
+  Found by `uploader-ready` (PR #62).
+  Placement: unplaced.
+
+- [ ] **#274** `Alert.svelte` and `feedback.ts` have no success tone. #feature #web *(2026-12-13)*
+  The covers page's connected line should go through the component layer. Found by `covers-admin` (PR #63).
+  Placement: unplaced.
+
+- [ ] **#275** `web/src/lib/icons.ts` lacks caret-up, caret-down, and arrow-square-out. #improvement #web
+  *(2026-12-13)*
+  Use them for the covers page's inline chevrons and external-link icon. Found by `covers-admin` (PR #63).
+  Placement: unplaced.
+
+- [ ] **#276** `settingWrites`, `politeAnnouncement`, and `resettingAfter` sit in `web/scripts/rendered/covers.ts`.
+  #tidy #rendered *(2026-12-13)*
+  Move them into `rows.ts`, beside `run.ts`'s unexported `apiWrites` and `announced`, so page modules share them.
+  Found by `covers-admin` (PR #63).
+  Placement: unplaced.
+
+- [ ] **#277** `list_settings` does not answer a list setting's closed set. #feature #pictures *(2026-12-13)*
+  The covers page hard-codes its source catalog because of it. Found by `covers-admin` (PR #63).
+  Placement: unplaced.
+
+- [ ] **#278** `COMPOSITION.md` calls "Sources and their terms" a `list` of `list-row`s, but the mockup and the page
+  use a divided `ul`. #docs #web *(2026-12-13)*
+  Settle which one is right. Found by `covers-admin` (PR #63).
+  Placement: unplaced.
+
+- [ ] **#279** `set_source_token` gives no detail that tells the service's refusal from a wrong shape. #feature
+  #pictures *(2026-12-13)*
+  Add one, and word the page by it. Found by `setup-pages` (PR #65).
+  Placement: unplaced.
+
+- [ ] **#280** `AdminPage` has no snippet before its `h1`, so the setup pages can't use the shared shell. #refactor
+  #web *(2026-12-13)*
+  A snippet would also give them its focus rule and status states. Found by `setup-pages` (PR #65).
+  Placement: unplaced.
+
+- [ ] **#281** The terms links on "Covers and photos" repeat `ExternalLink`'s markup. #refactor #web *(2026-12-13)*
+  Use the component. Found by `setup-pages` (PR #65).
+  Placement: unplaced.
+
+- [ ] **#282** The store has no by-id reader of a submission's owner, state, unit, and release. #improvement #intake
+  *(2026-12-13)*
+  Found by `picture-ops` (PR #67), security review L7.
+  Placement: unplaced.
+
+- [ ] **#283** `source_url` should be `https:` only, where the walk stores it and where the page links it. #security
+  #pictures *(2026-12-13)*
+  Add a rendered row that shows a non-https `source_url` as plain text. The server should also keep a credit's page
+  link only on the source's own page host (`uploader-pictures`). Found by `picture-ops` (PR #67), security review L6;
+  `uploader-pictures` (PR #79).
+  Placement: unplaced.
+
+- [ ] **#284** `create_submission`'s 8 MiB bodies have no bound on how many are read at once. #improvement #intake
+  *(2026-12-13)*
+  Found by `picture-ops` (PR #67).
+  Placement: unplaced.
+
+- [ ] **#285** A slow link can't upload a 14 MiB body inside the 30-second read timeout. #improvement #pictures
+  *(2026-12-13)*
+  It needs about 3.7 Mbit/s. Found by `picture-ops` (PR #67), security review L2.
+  Placement: unplaced.
+
+- [ ] **#286** An image over about 11 MB passes the 14 MiB body cap's refusal as a plain `invalid_request`. #bug
+  #pictures *(2026-12-13)*
+  Check the size before sending, or map that refusal to `picture_too_large`. Found by `picture-ops` (PR #67).
+  Placement: unplaced.
+
+- [ ] **#287** The upload gate's release is not idempotent, and no test shows a place freed after a refusal. #bug
+  #pictures *(2026-12-13)*
+  Found by `picture-ops` (PR #67).
+  Placement: unplaced.
+
+- [ ] **#288** A permanent tus refusal reads as "Stopped, nothing lost", and Resume repeats it. #bug #upload
+  *(2026-12-13)*
+  The refusals are 403 `no-space`, 403 `conflict`, and 413. Each needs its own deck line. Found by `uploader-sending`
+  (PR #69).
+  Placement: unplaced.
+
+- [ ] **#289** A loose re-pick of two files with one name and size in different folders reads as a mismatch.
+  #improvement #upload *(2026-12-13)*
+  No folder re-pick is offered. Found by `uploader-sending` (PR #69).
+  Placement: unplaced.
+
+- [ ] **#290** `list_submissions` answers every submission a member ever made, with no limit, and the page reads it
+  every 3 s. #improvement #upload *(2026-12-13)*
+  Found by `uploader-sending` (PR #69).
+  Placement: unplaced.
+
+- [ ] **#291** A 5xx on tus HEAD makes tus-js-client 4.3.1 create, which the server refuses. #bug #upload
+  *(2026-12-13)*
+  The row stops, and Resume recovers it. Found by `uploader-sending` (PR #69).
+  Placement: unplaced.
+
+- [ ] **#292** Svelte reviewer follow-ups on the sending page, read at `1c621e7f`. #bug #upload *(2026-12-13)*
+  Returning to the page while its first list read fails shows the empty state over live sends. The screen lock is held
+  while a row waits signed out. A `hold(false)` during a crossed wake-lock release can keep the newer lock. Found by
+  `uploader-sending` (PR #69).
+  Placement: unplaced.
+
+- [ ] **#293** The sending page has no deck lines for a confirmed cancel, for signing in again, or for "waiting until
+  you sign in". #feature #copy *(2026-12-13)*
+  Found by `uploader-sending` (PR #69).
+  Placement: unplaced.
+
+- [ ] **#294** One member can hold all four places of picture search or flush others' candidates. #improvement
+  #pictures *(2026-12-13)*
+  Low severity. Add per-member fairness. Found by `picture-search` (PR #70).
+  Placement: unplaced.
+
+- [ ] **#295** Check that no response body or token reaches `search.go`'s source-error log. #security #pictures
+  *(2026-12-13)*
+  Proposed for the source tasks, which have now landed. Found by `picture-search` (PR #70).
+  Placement: unplaced.
+
+- [ ] **#296** The fetcher has no POST, so the next source with a grant would copy `askSpotifyGrant`. #refactor
+  #pictures *(2026-12-13)*
+  Found by `spotify` (PR #72).
+  Placement: unplaced.
+
+- [ ] **#297** A refused Spotify grant is not backed off. #improvement #pictures *(2026-12-13)*
+  Revoked credentials send one POST per album in a backfill. Found by `spotify` (PR #72).
+  Placement: unplaced.
+
+- [ ] **#298** Spotify may serve images from hosts other than `i.scdn.co`. #improvement #pictures *(2026-12-13)*
+  `mosaic.scdn.co` is one example. Today those images are refused as failures. Check, then widen the host list or
+  leave it. Found by `spotify` (PR #72).
+  Placement: unplaced.
+
+- [ ] **#299** Picture candidates carry their bytes, so an adapter fetches every image before the walk keeps the first
+  that passes. #improvement #pictures *(2026-12-13)*
+  Discogs fetches up to four images, paced one a second on `i.discogs.com`, where the primary usually suffices. A lazy
+  loader on `candidate`, called from `walk.go`, would fix it for every source. It changes `source.go` and `walk.go`.
+  Found by `discogs` (PR #73).
+  Placement: unplaced.
+
+- [ ] **#300** `discogsArtist` repeats the host and path rule of `musicbrainz.discogsReleaseID`. #refactor #pictures
+  *(2026-12-13)*
+  One exported `musicbrainz` helper for Discogs page ids would keep the two from drifting. Found by `discogs` (PR
+  #73).
+  Placement: unplaced.
+
+- [ ] **#301** The image fetch sequence is copied across the source adapters. #refactor #pictures *(2026-12-13)*
+  `acceptImages`, 404 as nothing, other non-200 as failure, and the `codecs` sniff repeat in `caa.go`, `deezer.go`,
+  `commons.go`, and the Discogs and Spotify branches. One `fetchImage` in `fetch.go` would hold it once. A link-id
+  helper would also serve `deezerArtist` and `wikidataItem`. Found by `deezer` (PR #74) and `wikimedia-commons` (PR
+  #75).
+  Placement: unplaced.
+
+- [ ] **#302** `fetch.go`'s per-host pacing wait counts against each request's 15-second deadline. #bug #pictures
+  *(2026-12-13)*
+  A long backfill queue on one host can turn throttling into failures. Found by `deezer` (PR #74), security review.
+  Placement: unplaced.
+
+- [ ] **#303** A refused redirect's error carries the `Location` host, which may hold non-ASCII bytes a JSON log
+  handler won't escape. #security #pictures *(2026-12-13)*
+  Found by `deezer` (PR #74), security review.
+  Placement: unplaced.
+
+- [ ] **#304** `fakeDeezer` is reused by `TestCommons`. #tidy #test *(2026-12-13)*
+  Rename it to a shared fake in its own test file. Found by `wikimedia-commons` (PR #75).
+  Placement: unplaced.
+
+- [ ] **#305** `walk.go`'s `cleanText` empties a credit that is too long while keeping the license. #bug #pictures
+  *(2026-12-13)*
+  Any future source that requires attribution meets this. Found by `wikimedia-commons` (PR #75).
+  Placement: unplaced.
+
+- [ ] **#306** Under reduced motion every element gets a 0.01 ms transition, so a resize starts one on every layout
+  property. #bug #web *(2026-12-13)*
+  The rule is in `web/src/lib/styles/daisyui-overrides.css`. The capture's 2560 px resize never settles, so the
+  verdict scenes hold the bars still instead. Found by `uploader-verdicts` (PR #76).
+  Placement: unplaced.
+
+- [ ] **#307** Main-route creates show no hint for entered names. #improvement #upload *(2026-12-13)*
+  Found by `uploader-verdicts` (PR #76).
+  Placement: unplaced.
+
+- [ ] **#308** Dismissed upload ids that the list no longer returns are never pruned, and are not keyed by member.
+  #bug #upload *(2026-12-13)*
+  Found by `uploader-verdicts` (PR #76).
+  Placement: unplaced.
+
+- [ ] **#309** The page's 390 px gutter differs from the mockup's 32 px. #improvement #web *(2026-12-13)*
+  Settle which is right. Found by `uploader-verdicts` (PR #76).
+  Placement: unplaced.
+
+- [ ] **#310** beets 2.15.0 needs a corpus revalidation. #improvement #infra *(2026-12-13)*
+  The sweep holds beets at 2.14.1 until then. Found by `dependency-sweep` (PR #77).
+  Placement: unplaced.
+
+- [ ] **#311** Pin `.vale.ini`'s Survey package by digest. #improvement #infra *(2026-12-13)*
+  Found by `dependency-sweep` (PR #77).
+  Placement: unplaced.
+
+- [ ] **#312** Add a gate leg that checks each `PIN_*` against the local tool. #improvement #infra *(2026-12-13)*
+  Found by `dependency-sweep` (PR #77).
+  Placement: unplaced.
+
+- [ ] **#313** There is no member-readable list of the enabled picture sources. #feature #pictures *(2026-12-13)*
+  Add one, or a field on `get_submission_pictures`, so the picker stops posting to sources turned off. Add
+  `source_url` to `Candidate` too, so the Discogs attribution in the picker links as the mockup shows. Found by
+  `uploader-pictures` (PR #79).
+  Placement: unplaced.
+
+- [ ] **#314** `RowPictures` writes `row.art`, so the sleeve's cover has two owners. #refactor #web *(2026-12-13)*
+  Let `UploadRow` or the store derive it. Found by `uploader-pictures` (PR #79).
+  Placement: unplaced.
+
+- [ ] **#315** `api/pictures.ts` repeats the base root and `listOf` that `web/src/lib/api/request.ts` holds. #refactor
+  #web *(2026-12-13)*
+  Export them from `request.ts`. Found by `uploader-pictures` (PR #79).
+  Placement: unplaced.
+
+- [ ] **#316** `Sleeve`, `Thumb`, and the picker's tiles each draw a printed frame. #refactor #web *(2026-12-13)*
+  A shared printed-frame class in the component layer, using `--keyline-base` at night, would hold it once. Found by
+  `uploader-pictures` (PR #79).
+  Placement: unplaced.
+
+- [ ] **#317** The rendered leg does not pin the picture sources. #improvement #rendered *(2026-12-13)*
+  A changed default could send the real-server row to the internet. Pin the sources, or refuse non-loopback dials.
+  Found by `uploader-pictures` (PR #79).
+  Placement: unplaced.
+
+- [ ] **#318** A successful picture change is not announced to screen readers. #improvement #a11y *(2026-12-13)*
+  It needs a deck string. Found by `uploader-pictures` (PR #79).
   Placement: unplaced.
 
 
