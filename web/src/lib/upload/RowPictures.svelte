@@ -14,7 +14,7 @@ leaves the row as it was: the pictures are extra to the upload, which
 has already gone in.
 -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { ROW_PICTURES } from '#lib/copy/pictures.js';
   import {
     getSubmissionPictures,
@@ -37,11 +37,12 @@ has already gone in.
 
   // The upload list reads its rows on the same beat.
   const POLL_MS = 3_000;
+  // Past this many failed reads in a row, the row stops asking until the page reloads.
+  const MAX_FAILURES = 5;
 
   interface Picking {
     target: PictureTarget;
     subject: string;
-    current: Picture;
     /** The id of the button that opened the picker, which takes focus back when it closes. */
     opener: string;
   }
@@ -50,6 +51,8 @@ has already gone in.
   let picking = $state<Picking | null>(null);
   // Bumped after a change, so the read below runs again.
   let reads = $state(0);
+  // The opener to focus once the read after a change lands, when the change may have removed it.
+  let returnTo: string | null = null;
 
   const row = $derived(uploads.list.find((r) => r.submissionId === submissionId) ?? null);
   const album = $derived(row === null ? '' : row.album || row.name);
@@ -65,6 +68,7 @@ has already gone in.
   const shown = $derived(pictures === null ? [] : pictures.artists.filter((a) => a.isNew || (unlisted && a.canChange)));
   const coverAction = $derived(pictures !== null && pictures.cover.canChange && pictures.cover.state !== 'looking');
   const compilation = $derived(shown.length > 1);
+  const newCount = $derived(shown.filter((a) => a.isNew).length);
   const found = $derived(shown.filter((a) => a.state === 'found'));
   const missing = $derived(shown.filter((a) => a.state === 'fallback' || a.state === 'none'));
   const stillLooking = $derived(shown.some((a) => a.state === 'looking'));
@@ -73,17 +77,37 @@ has already gone in.
   const photoAction = $derived(sole !== null && sole.canChange && sole.state !== 'looking');
   // While the photo is still being looked for, the finding line is the panel's whole say.
   const coverHere = $derived(coverAction && !stillLooking);
+  /** The picture the open picker changes, as the latest read has it. */
+  const current = $derived.by((): Picture | null => {
+    if (picking === null || pictures === null) return null;
+    const { target } = picking;
+    return target.kind === 'cover' ? pictures.cover : (pictures.artists.find((a) => a.artistId === target.artistId) ?? null);
+  });
 
   $effect(() => {
     void reads;
     let live = true;
+    let failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const looking = (p: SubmissionPictures | null): boolean =>
+      p === null || p.cover.state === 'looking' || p.artists.some((a) => a.state === 'looking');
     const read = async (): Promise<void> => {
       const result = await getSubmissionPictures(submissionId);
-      if (!live || result.kind !== 'ok') return;
-      pictures = result.value;
-      const { cover, artists } = result.value;
-      if (cover.state === 'looking' || artists.some((a) => a.state === 'looking')) timer = setTimeout(() => void read(), POLL_MS);
+      if (!live) return;
+      if (result.kind === 'ok') {
+        failures = 0;
+        pictures = result.value;
+        if (returnTo !== null) {
+          const opener = returnTo;
+          returnTo = null;
+          await tick();
+          (document.getElementById(opener) ?? document.getElementById(`upload-${submissionId}`))?.focus();
+        }
+      } else {
+        failures += 1;
+      }
+      // A failed read is tried again while there is something to wait for, a few times over.
+      if (looking(untrack(() => pictures)) && failures < MAX_FAILURES) timer = setTimeout(() => void read(), POLL_MS);
     };
     void read();
     return () => {
@@ -95,7 +119,10 @@ has already gone in.
   // The sleeve shows the library's cover once there is one, in place of the page's own copy of it.
   $effect(() => {
     const cover = pictures?.cover;
-    if (row !== null && cover?.state === 'found' && cover.hash !== null) row.art = pictureURL(cover.hash);
+    if (row === null || cover?.state !== 'found' || cover.hash === null) return;
+    // Reading the row's art makes a later write of the page's own copy put the library's back.
+    const url = pictureURL(cover.hash);
+    if (row.art !== url) row.art = url;
   });
 
   function thumbOf(artist: ArtistPicture): string | null {
@@ -103,20 +130,22 @@ has already gone in.
   }
 
   function openPhoto(artist: ArtistPicture, opener: string): void {
-    picking = { target: { kind: 'photo', artistId: artist.artistId }, subject: artist.name, current: artist, opener };
+    picking = { target: { kind: 'photo', artistId: artist.artistId }, subject: artist.name, opener };
   }
 
   function openCover(opener: string): void {
-    if (pictures === null) return;
-    picking = { target: { kind: 'cover', submissionId }, subject: album, current: pictures.cover, opener };
+    picking = { target: { kind: 'cover', submissionId }, subject: album, opener };
   }
 
   async function closePicker(changed: boolean): Promise<void> {
     const opener = picking?.opener ?? '';
     picking = null;
-    if (changed) reads += 1;
     await tick();
     document.getElementById(opener)?.focus();
+    if (changed) {
+      returnTo = opener;
+      reads += 1;
+    }
   }
 </script>
 
@@ -128,10 +157,10 @@ has already gone in.
 
 {#if picking !== null || shown.length > 0 || coverAction}
   <div class="flow mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm [--flow-space:.5rem] [text-wrap:pretty] @md:ml-[6.85rem]">
-    {#if picking !== null}
-      <Picker target={picking.target} subject={picking.subject} {album} current={picking.current} onclose={closePicker} />
+    {#if picking !== null && current !== null}
+      <Picker target={picking.target} subject={picking.subject} {album} {current} onclose={closePicker} />
     {:else if compilation}
-      <p>{shown.length}{ROW_PICTURES.compilationMiddle}{found.length}{ROW_PICTURES.compilationTail}</p>
+      <p id={`${idBase}-count`}>{newCount}{ROW_PICTURES.compilationMiddle}{found.length}{ROW_PICTURES.compilationTail}</p>
       {#if found.length > 0}
         <ul class="flex flex-wrap gap-2" aria-label={ROW_PICTURES.photosFound}>
           {#each found as artist (artist.artistId)}
@@ -140,7 +169,7 @@ has already gone in.
         </ul>
       {/if}
       {#if stillLooking}
-        <progress class="progress progress-primary mt-1 block h-1 max-w-xs" aria-label={ROW_PICTURES.photosFound}></progress>
+        <progress class="progress progress-primary mt-1 block h-1 max-w-xs" aria-labelledby={`${idBase}-count`}></progress>
       {/if}
       {#if missing.length > 0}
         <p>
@@ -175,8 +204,11 @@ has already gone in.
               {#if artist.isNew}<p>{artist.name}{ROW_PICTURES.newTail}</p>{/if}
             {:else if unlisted}
               <p>{ROW_PICTURES.unlistedLead}{artist.name}{ROW_PICTURES.unlistedTail}</p>
-            {:else}
+            {:else if artist.state === 'fallback'}
               <p>{ROW_PICTURES.fallbackLead}{artist.name}{ROW_PICTURES.fallbackTail}</p>
+            {:else if artist.isNew}
+              <!-- No photo and no album cover to stand in: the fallback line would say what isn't so. -->
+              <p>{artist.name}{ROW_PICTURES.newTail}</p>
             {/if}
           </div>
         </div>

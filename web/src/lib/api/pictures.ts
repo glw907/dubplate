@@ -107,7 +107,8 @@ function artistPictureOf(value: unknown): ArtistPicture | undefined {
   const picture = pictureOf(value);
   if (picture === undefined || !isRecord(value)) return undefined;
   const { artist_id: artistId, name, new: isNew } = value;
-  if (typeof artistId !== 'string' || typeof name !== 'string' || typeof isNew !== 'boolean') return undefined;
+  if (typeof artistId !== 'string' || !/^[0-9a-f]{32}$/.test(artistId)) return undefined;
+  if (typeof name !== 'string' || typeof isNew !== 'boolean') return undefined;
   return { ...picture, artistId, name, isNew };
 }
 

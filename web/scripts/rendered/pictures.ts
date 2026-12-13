@@ -335,7 +335,7 @@ async function openPhotoPicker(page: Page): Promise<boolean> {
 }
 
 /** The picker tile whose source line reads `name`. */
-const tile = (page: Page, name: string) => rowOf(page, MILLIE).locator('label.tile', { hasText: name });
+const tile = (page: Page, name: string) => rowOf(page, MILLIE).locator('div.tile', { hasText: name });
 
 /** The page's capture states, each a picture scene of the uploader mockup. */
 export const picturesCaptures: PageCapture[] = [
@@ -371,8 +371,8 @@ export const picturesCaptures: PageCapture[] = [
     await button(page, MILLIE, ROW_PICTURES.changeCover).click();
     const opened = await shows(rowOf(page, MILLIE), `${PICKER.coverHeadLead}My Boy Lollipop`);
     await tile(page, 'Deezer').waitFor({ timeout: WAIT_MS });
-    const tiles = await rowOf(page, MILLIE).locator('label.tile').count();
-    const settled = await rowOf(page, MILLIE).getByRole('status').waitFor({ state: 'detached', timeout: WAIT_MS }).then(() => true, () => false);
+    const tiles = await rowOf(page, MILLIE).locator('div.tile').count();
+    const settled = await rowOf(page, MILLIE).getByRole('status').locator('progress').waitFor({ state: 'detached', timeout: WAIT_MS }).then(() => true, () => false);
     return { reached: opened && tiles === 4 && settled, detail: `the cover picker, every source answered; opened ${opened}; tiles ${tiles}; searching done ${settled}` };
   }),
   scene('pictures-pick-none', { pictures: { [MILLIE]: 'millie-compilation' }, search: { wikimedia_commons: 'photo-fallback-only' } }, async (page) => {
@@ -426,16 +426,20 @@ const OWN_PHOTO = generatedImage('own-photo', 600);
 
 /** The per-source row: Deezer's candidates show while Commons's answer is held by `commons`. */
 async function resultsArrive(kit: Kit, commons: Promise<string>, release: () => void): Promise<void> {
-  await fixtureRow(kit, 'pictures/results-arrive-per-source', { pictures: { [MILLIE]: 'millie-found' }, search: { ...PHOTO_SEARCH, wikimedia_commons: commons, discogs: 'not-turned-on' } }, async (page) => {
+  await fixtureRow(kit, 'pictures/results-arrive-per-source', { pictures: { [MILLIE]: 'millie-found' }, search: { ...PHOTO_SEARCH, wikimedia_commons: commons, discogs: 'not-turned-on' } }, async (page, out) => {
     const opened = await openPhotoPicker(page);
     const deezer = await tile(page, 'Deezer').waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
     const commonsTile = await tile(page, 'Wikimedia Commons').count();
     const still = await shows(rowOf(page, MILLIE), `${PICKER.searchingLead}Wikimedia Commons`);
     release();
     const later = await tile(page, 'Wikimedia Commons').waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
+    // Each search names Millie Small's photo, and the sources are the photo sources, each once.
+    const bodies = out.search.every((b) => b.kind === 'photo' && b.artist_id === MILLIE_ARTIST && b.submission_id === undefined);
+    const sources = json(out.search.map((b) => b.source).sort());
+    const wanted = json(['deezer', 'discogs', 'spotify', 'wikimedia_commons']);
     return {
-      property: opened && deezer && commonsTile === 0 && still && later,
-      detail: `Deezer shown while Commons was held ${deezer}; Commons tiles then ${commonsTile}; still looking on Commons ${still}; Commons shown once released ${later}`
+      property: opened && deezer && commonsTile === 0 && still && later && bodies && sources === wanted,
+      detail: `Deezer shown while Commons was held ${deezer}; Commons tiles then ${commonsTile}; still looking on Commons ${still}; Commons shown once released ${later}; search bodies ${json(out.search)}`
     };
   });
 }
@@ -531,7 +535,7 @@ export async function picturesRows(kit: Kit): Promise<void> {
     { pictures: { [MILLIE]: 'millie-found' }, search: { ...PHOTO_SEARCH, discogs: 'not-turned-on' }, set: 'photo-deezer' },
     async (page, out) => {
       await openPhotoPicker(page);
-      await rowOf(page, MILLIE).getByRole('status').waitFor({ state: 'detached', timeout: WAIT_MS });
+      await rowOf(page, MILLIE).getByRole('status').locator('progress').waitFor({ state: 'detached', timeout: WAIT_MS });
       const radios = rowOf(page, MILLIE).getByRole('radio');
       const before = await radios.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).checked));
       await radios.first().focus();

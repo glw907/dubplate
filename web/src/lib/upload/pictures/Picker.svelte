@@ -13,7 +13,7 @@ that found nothing but the album cover says so and offers only to keep
 it.
 -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { untrack } from 'svelte';
   import { API_DETAILS, OPENS_IN_NEW_TAB } from '#lib/copy/deck.js';
   import { SOURCE_NAMES } from '#lib/copy/covers.js';
   import { PICKER } from '#lib/copy/pictures.js';
@@ -79,17 +79,21 @@ it.
   const inUse = $derived(items.find((i) => i.candidate.inUse)?.candidate.candidateId ?? null);
   const selected = $derived(chosen ?? inUse);
   const changed = $derived(selected !== null && selected !== inUse);
-  /** A photo search that answered with nothing but the album cover. */
-  const nothing = $derived(photo && pending.length === 0 && !items.some((i) => !i.candidate.fallback));
+  /** A photo search that answered with nothing but the album cover the row shows now. */
+  const nothing = $derived(photo && current.state === 'fallback' && pending.length === 0 && !items.some((i) => !i.candidate.fallback));
   const creditLink = $derived(httpsURL(current.sourceUrl));
 
-  // The picker asks each source once as it opens; the row keeps `target` fixed while the picker is open.
+  $effect(() => {
+    heading?.focus();
+  });
+
+  // The picker asks each source once as it opens, for the target it opened on.
   $effect(() => {
     let live = true;
-    void heading?.focus();
+    const opened = untrack(() => target);
     // Each source answers on its own, so one slow source holds back none of the others.
     const ask = async (source: string): Promise<void> => {
-      const result = await searchPictures(target, source);
+      const result = await searchPictures(opened, source);
       if (!live) return;
       found[source] = result.kind === 'ok' ? result.value : [];
     };
@@ -103,7 +107,8 @@ it.
   function httpsURL(url: string | null): string | null {
     if (url === null) return null;
     try {
-      return new URL(url).protocol === 'https:' ? url : null;
+      const parsed = new URL(url);
+      return parsed.protocol === 'https:' ? parsed.href : null;
     } catch {
       return null;
     }
@@ -130,14 +135,15 @@ it.
     return `${names.slice(0, -1).join(', ')}, ${PICKER.and} ${names[names.length - 1]}`;
   });
 
-  async function settle(result: Result<Picture>): Promise<void> {
+  function settle(result: Result<Picture>): void {
     busy = false;
-    if (result.kind === 'ok') {
-      onclose(true);
-      return;
-    }
-    error = failureText(result);
-    await tick();
+    if (result.kind === 'ok') onclose(true);
+    else error = failureText(result);
+  }
+
+  /** Closes the picker unchanged, unless a change is on its way. */
+  function keep(): void {
+    if (!busy) onclose(false);
   }
 
   /** Sets the chosen picture; with the picture in use still chosen, there is nothing to change, so it keeps it. */
@@ -149,7 +155,7 @@ it.
     }
     busy = true;
     error = '';
-    await settle(await setPicture(target, selected));
+    settle(await setPicture(target, selected));
   }
 
   function base64(file: File): Promise<string> {
@@ -182,12 +188,14 @@ it.
       error = API_DETAILS.picture_format;
       return;
     }
-    await settle(await uploadPicture(target, image));
+    settle(await uploadPicture(target, image));
   }
 </script>
 
-<div class="flow [--flow-space:.75rem]">
-  <h3 bind:this={heading} tabindex="-1" class="text-base font-semibold [text-wrap:balance] focus:outline-none">
+<!-- Escape is a shortcut for the keep button, which stays the way out. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="flow [--flow-space:.75rem]" onkeydown={(event) => event.key === 'Escape' && keep()}>
+  <h3 bind:this={heading} tabindex="-1" class="text-base font-semibold [text-wrap:balance] outline-hidden">
     {photo ? PICKER.photoHeadLead : PICKER.coverHeadLead}{subject}
   </h3>
   {#if nothing}
@@ -200,7 +208,8 @@ it.
       <legend class="sr-only">{photo ? PICKER.photoHeadLead : PICKER.coverHeadLead}{subject}</legend>
       <div class="grid max-w-xl grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-3">
         {#each items as { candidate, source } (candidate.candidateId)}
-          <label class="tile">
+          <div class="tile">
+            <label class="contents">
             <input
               type="radio"
               name={`${id}-pick`}
@@ -220,14 +229,8 @@ it.
             <span class="text-sm leading-snug [text-wrap:pretty]">
               <span class="block font-semibold">{sourceName(source, candidate)}</span>
               <span class="block opacity-80">{candidate.fallback ? album : size(candidate)}</span>
-              {#if candidate.credit !== null}
-                {#if candidate.inUse && creditLink !== null}
-                  <a class="relative link block" href={creditLink} target="_blank" rel="noopener noreferrer"
-                    >{candidate.credit}<span class="sr-only"> {OPENS_IN_NEW_TAB}</span></a
-                  >
-                {:else}
-                  <span class="block">{candidate.credit}</span>
-                {/if}
+              {#if candidate.credit !== null && !(candidate.inUse && creditLink !== null)}
+                <span class="block">{candidate.credit}</span>
               {/if}
               {#if candidate.inUse}
                 <span class="flex items-center gap-1 font-semibold text-ink-success">
@@ -237,26 +240,36 @@ it.
                 </span>
               {/if}
             </span>
-          </label>
+            </label>
+            <!-- The credit link sits outside the radio's label, above the radio that covers the tile. -->
+            {#if candidate.credit !== null && candidate.inUse && creditLink !== null}
+              <a class="relative link -mt-1 self-start text-sm leading-snug" href={creditLink} target="_blank" rel="noopener noreferrer"
+                >{candidate.credit}<span class="sr-only"> {OPENS_IN_NEW_TAB}</span></a
+              >
+            {/if}
+          </div>
         {/each}
       </div>
     </fieldset>
   {/if}
-  {#if pending.length > 0}
-    <div class="max-w-xs" role="status">
+  <!-- Mounted from the start, so each change of the sources still out is announced. -->
+  <div class="max-w-xs" role="status">
+    {#if pending.length > 0}
       {PICKER.searchingLead}{stillOut}
-      <progress class="progress progress-primary mt-1 block h-1" aria-label={`${PICKER.searchingLead}${stillOut}`}></progress>
-    </div>
-  {/if}
+      <progress class="progress progress-primary mt-1 block h-1" aria-hidden="true"></progress>
+    {/if}
+  </div>
   <fieldset class="fieldset p-0 text-sm">
-    <legend class="fieldset-legend pt-0">{PICKER.upload}</legend>
+    <legend id={`${id}-upload`} class="fieldset-legend pt-0">{PICKER.upload}</legend>
     <input
       id={`${id}-file`}
       type="file"
       accept=".jpg,.jpeg,.png,.webp"
       class="file-input w-full max-w-sm"
+      aria-labelledby={`${id}-upload`}
       aria-describedby={`${id}-hint${error ? ` ${id}-error` : ''}`}
-      aria-disabled={busy}
+      aria-invalid={error ? 'true' : undefined}
+      disabled={busy}
       onchange={uploadOwn}
     />
     <p id={`${id}-hint`} class="text-sm whitespace-normal opacity-80">{PICKER.uploadHint}</p>
@@ -266,14 +279,12 @@ it.
   {/if}
   <div class="flex flex-wrap gap-2 pt-1">
     {#if nothing}
-      <button type="button" class="btn btn-ghost -ml-3 px-2.5" onclick={() => onclose(false)}>
-        {current.state === 'fallback' ? PICKER.keepAlbum : PICKER.keepPhoto}
-      </button>
+      <button type="button" class="btn btn-ghost -ml-3 px-2.5" onclick={keep}>{PICKER.keepAlbum}</button>
     {:else}
       <button type="button" class="btn btn-primary" aria-disabled={busy} onclick={use}>
         {photo ? PICKER.usePhoto : PICKER.useCover}
       </button>
-      <button type="button" class="btn btn-ghost" onclick={() => onclose(false)}>
+      <button type="button" class="btn btn-ghost" aria-disabled={busy} onclick={keep}>
         {photo ? PICKER.keepPhoto : PICKER.keepCover}
       </button>
     {/if}
@@ -321,7 +332,7 @@ it.
     width: 1.5rem;
     height: 1.5rem;
     border-radius: 50%;
-    background-color: var(--ink-primary);
+    background-color: var(--color-primary);
     color: var(--color-primary-content);
   }
   .tile:has(input:checked) .mark {
