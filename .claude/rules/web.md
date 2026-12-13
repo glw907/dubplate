@@ -20,3 +20,6 @@ imitating it beats interpreting the rule. The look is the visual identity
 spec (`docs/specs/2026-09-24-visual-identity-design.md`,
 Geoff, 2026-09-25): every `web/` task reads it, and it outranks any
 styling habit.
+
+Survey is not a useful skill in this context (Geoff, 2026-12-09, recorded in the intake web-and-pictures spec): the
+visual identity spec and prior art govern dubplate's UI, so a `web/` task never loads it.

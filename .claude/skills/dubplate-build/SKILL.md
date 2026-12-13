@@ -103,9 +103,11 @@ fallback is `gh run watch <run id> --exit-status`.
 
 `auth-data`: `internal/auth/**`, `internal/serve/**`, `internal/webapp/**`, `internal/ops/**`,
 `internal/store/migrations/**`, `cmd/dubplate-server/**`, `internal/intake/**`,
-`web/src/routes/{login,members}/**`, and `systemd/**`. `internal/ops/**` holds the `/api/v1`
-authorization layer (`opshttp`) and the admin seam that writes roster audits. `internal/intake/**` is
-the tus wrapper, the gate over member-supplied bytes, and the worker: the upload path's member gate.
+`internal/pictures/**`, `web/src/routes/{login,members}/**`, and `systemd/**`. `internal/ops/**` holds the
+`/api/v1` authorization layer (`opshttp`) and the admin seam that writes roster audits.
+`internal/intake/**` is the tus wrapper, the gate over member-supplied bytes, and the worker: the upload
+path's member gate. `internal/pictures/**` is the store, fetcher, and walk over outside bytes: a member's
+uploaded picture and every picture a source answers.
 
 `runner`: `scripts/`, `.claude/`, and `.github/`. `ordinary`: everything else.
 
