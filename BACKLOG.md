@@ -1019,6 +1019,15 @@ Swept first. Each sweep places these items or drops them.
   Placement: unplaced.
 
 
+- [ ] **#249** Should "Use this cover" draw disabled when nothing has changed? `#improvement` `#pictures` *(2026-12-13)*
+  The mockup's `pick-cover` draws the button disabled, as daisyUI's disabled look does. The rendered gate's settle
+  check (`web/scripts/rendered/run.ts`, `settleCapture`) fails any primary button whose fill differs from its
+  enabled self and reads `aria-disabled` as pending, so `uploader-pictures` (PR #79) keeps the button live and the
+  visual verifier graded the four `pick-cover` cells STRUCTURAL. Geoff merged it as built on 2026-12-13. To match the
+  mockup, let the settle check pass a natively disabled primary button, then draw it disabled.
+  Placement: unplaced.
+
+
 
 ## Won't do
 
