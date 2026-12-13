@@ -12,11 +12,13 @@ and 60 decision records in `docs/decisions/` (41 accepted) hold the binding rule
 `deadcode -test`, a 200-line limit on `CLAUDE.md`, and a status check on each record. Only `commitVerdict` and
 `walkZIP` keep a gocognit exclusion.
 
-`intake`'s server half is on master (PRs #46 to #49, 2026-12-09). Its web half and artist photos and album covers
-(#187) are one approved spec, `docs/specs/2026-12-09-intake-web-and-pictures.md` (Geoff, 2026-12-10): 24 tasks in six
-merge stops, with the design in `docs/research/2026-12-09-uploader-mockup/` (`COMPOSITION.md` and `controls.html`
-rule every surface) and its rulings in `docs/research/2026-12-09-uploader-brainstorm.md`. The 2026-11-30 sweep
-(PR #43) placed every open item, and the spec's sweep edits are applied.
+`intake`'s server half (PRs #46 to #49) and its web half are on master. The web half, with artist photos and album
+covers (#187), is the spec `docs/specs/2026-12-09-intake-web-and-pictures.md`: all 24 tasks merged between
+2026-12-10 and 2026-12-13 (PRs #52 to #80). Master has the uploader pages ("Add music": sending, verdicts, album
+pictures), "Covers and photos" with its source order, the setup pages for Discogs and Spotify, the picture store and
+its backup, the four picture sources, the retry walk, and the 2026-12 dependency sweep. The design is in
+`docs/research/2026-12-09-uploader-mockup/` (`COMPOSITION.md` and `controls.html` rule every surface). Every list
+numeral takes the `list-number` utility, and `web/scripts/gates/list-numerals.ts` fails one that hand-rolls its own.
 
 The retired `musicbox` server is gone: Hetzner lists only `orpheus` and `ward` (2026-12-07). dubplate 0.8 runs on
 orpheus, the household's shared server, whose host contract household-it's `roles/dubplate-host/` lays down
@@ -24,14 +26,17 @@ orpheus, the household's shared server, whose host contract household-it's `role
 comes from this workstation."), and the pavilion Navidrome, a stopgap, retires once dubplate launches.
 
 ## Next action
-1. The chain for `docs/specs/2026-12-09-intake-web-and-pictures.md` runs overnight on 2026-12-11. Five tasks are
-   merged, and the other 19 build under the spec's "Geoff's rulings, 2026-12-11": the chain session merges each
-   clean pull request itself, and any other one waits for Geoff with its children. To restart the chain, his session
-   arms `/loop 15m Run one chain tick for docs/specs/2026-12-09-intake-web-and-pictures.md, by building-from-specs "Chains", with a usage ceiling of 95 percent and the spec's overnight merge ruling of 2026-12-11.`
+1. Geoff's uploader sitting, which no task waits on: the polished deck and the drafted refusal strings, read against
+   the built pages (`web/src/lib/copy/`, `docs/research/passb-copy-final.md`). The rendered gate writes the captures
+   to `web/rendered-captures/` (`make web web-rendered`).
 2. The spec's "Steps for Geoff's session" go through `claude-infra`: the Survey line in `.claude/rules/web.md`, and
-   `internal/pictures/**` in `dubplate-build`'s risk map and Ask-only list. Neither blocks tonight's five tasks.
-3. #219 (bound the busy retry) and #159's `Tunables` split are open; #135 lands in the daytime, after a count of the
-   Go comments the Vale grammar would flag.
+   `internal/pictures/**` in `dubplate-build`'s risk map and Ask-only list.
+3. Two data and sign-in calls wait for Geoff in the backlog: #233 (the pictures sync could archive remote originals
+   after a total state-directory loss) and #239 (an admin changes any picture with no fresh sign-in). #249 asks whether
+   "Use this cover" should draw disabled when nothing changed, as the mockup does; the build keeps it live.
+4. At `launch`, Geoff enters the Discogs token on "Covers and photos"; no template row or shell step carries it.
+5. #219 (bound the busy retry) and #159's `Tunables` split are open; #135 lands in the daytime, after a count of the
+   Go comments the Vale grammar would flag. #245 to #248 and #234 to #244 hold the minor findings the chain filed.
 
 ## Open decisions
 - The repo is public on GitHub and stays so (Geoff, 2026-11-10). Open under it: BACKLOG #96's question of whether
