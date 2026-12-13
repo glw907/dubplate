@@ -185,9 +185,11 @@ export async function setupRows(kit: Kit): Promise<void> {
     return { fixture: signedIn, property: notFound.ok, detail: `member session ${signedIn}; ${notFound.detail}` };
   });
 
-  // The real server lists no Spotify token yet, so Spotify's page is the
-  // not-found state until it does.
+  // A service the server's list omits has no setup page: over a
+  // list_source_tokens answer that names Discogs alone, Spotify's page is
+  // the not-found state. Only list_source_tokens is intercepted.
   await guardedRow(kit, 'setup/unlisted-service', async (context) => {
+    await intercept(context, 'list_source_tokens', 'setup-discogs-not-set-up');
     await kit.signIn(context, 'admin');
     const arrival = await kit.visit(context, 'set-up?service=spotify');
     const notFound = await showsHeading(arrival.page, TITLES.notFound);

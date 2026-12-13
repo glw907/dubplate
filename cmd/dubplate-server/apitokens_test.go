@@ -156,11 +156,11 @@ func TestAPI_SourceTokens(t *testing.T) {
 			t.Fatal("no token file after the save")
 		}
 		list := a.call("list_source_tokens", admin, `{}`)
-		if got := strings.TrimSpace(list.Body.String()); got != `{"fresh":true,"tokens":[{"source":"discogs","set":true}]}` {
-			t.Errorf("list_source_tokens = %d %s, want fresh and discogs set", list.Code, got)
+		if got := strings.TrimSpace(list.Body.String()); got != `{"fresh":true,"tokens":[{"source":"discogs","set":true},{"source":"spotify","set":false}]}` {
+			t.Errorf("list_source_tokens = %d %s, want fresh, discogs set, and spotify unset", list.Code, got)
 		}
 		staleList := a.call("list_source_tokens", stale, `{}`)
-		if got := strings.TrimSpace(staleList.Body.String()); got != `{"fresh":false,"tokens":[{"source":"discogs","set":true}]}` {
+		if got := strings.TrimSpace(staleList.Body.String()); got != `{"fresh":false,"tokens":[{"source":"discogs","set":true},{"source":"spotify","set":false}]}` {
 			t.Errorf("list_source_tokens for a stale admin = %d %s, want fresh false", staleList.Code, got)
 		}
 

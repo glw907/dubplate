@@ -209,15 +209,15 @@ export async function coversRows(kit: Kit): Promise<void> {
       return { before, writes, after: await orderNames(page, ORDER_HEADINGS.cover) };
     });
     const { before, writes, after } = result;
-    const wantBefore = ['Cover Art Archive', 'Uploaded files', 'Discogs', 'Deezer'];
-    const wantAfter = ['Uploaded files', 'Cover Art Archive', 'Discogs', 'Deezer'];
+    const wantBefore = ['Cover Art Archive', 'Uploaded files', 'Discogs', 'Deezer', 'Spotify'];
+    const wantAfter = ['Uploaded files', 'Cover Art Archive', 'Discogs', 'Deezer', 'Spotify'];
     const body = writes.bodies[0] ?? {};
     return {
       fixture: ready && JSON.stringify(before) === JSON.stringify(wantBefore) && reset === 200,
       property:
         writes.bodies.length === 1 &&
         body.key === COVER_ORDER &&
-        body.value === 'files,cover_art_archive,discogs,deezer' &&
+        body.value === 'files,cover_art_archive,discogs,deezer,spotify' &&
         writes.status === 200 &&
         JSON.stringify(after) === JSON.stringify(wantAfter),
       detail: `before ${JSON.stringify(before)}; set_setting bodies ${JSON.stringify(writes.bodies)} (${writes.status}); after reload ${JSON.stringify(after)}; reset ${reset}`
@@ -242,7 +242,7 @@ export async function coversRows(kit: Kit): Promise<void> {
       fixture: ready && reset === 200,
       property:
         writes.status === 200 &&
-        JSON.stringify(order) === JSON.stringify(['Uploaded files', 'Cover Art Archive', 'Discogs', 'Deezer']) &&
+        JSON.stringify(order) === JSON.stringify(['Uploaded files', 'Cover Art Archive', 'Discogs', 'Deezer', 'Spotify']) &&
         focused === 'cover-cover_art_archive-down' &&
         announced === 'Cover Art Archive: 2',
       detail: `write ${writes.status}; order ${JSON.stringify(order)}; focused #${focused}; polite region ${JSON.stringify(announced)}; reset ${reset}`

@@ -14,15 +14,15 @@ import (
 // asks them by default. A name an order omits ranks after the names it
 // gives, in this order.
 var (
-	coverSources = []string{"cover_art_archive", "files", "discogs", "deezer"}
-	photoSources = []string{"wikimedia_commons", "discogs", "deezer"}
+	coverSources = []string{"cover_art_archive", "files", "discogs", "deezer", "spotify"}
+	photoSources = []string{"wikimedia_commons", "discogs", "deezer", "spotify"}
 )
 
 // The picture-source settings. A source that needs an account starts
 // off, since it works only once its token is saved.
 var (
-	coverOrderSetting   = sourceList("DUBPLATE_PICTURES_COVER_ORDER", "cover_art_archive,files,discogs,deezer", coverSources, "the order the library asks the cover sources in")
-	photoOrderSetting   = sourceList("DUBPLATE_PICTURES_PHOTO_ORDER", "wikimedia_commons,discogs,deezer", photoSources, "the order the library asks the artist photo sources in")
+	coverOrderSetting   = sourceList("DUBPLATE_PICTURES_COVER_ORDER", "cover_art_archive,files,discogs,deezer,spotify", coverSources, "the order the library asks the cover sources in")
+	photoOrderSetting   = sourceList("DUBPLATE_PICTURES_PHOTO_ORDER", "wikimedia_commons,discogs,deezer,spotify", photoSources, "the order the library asks the artist photo sources in")
 	coverSourcesSetting = sourceList("DUBPLATE_PICTURES_COVER_SOURCES", "cover_art_archive,files", coverSources, "the cover sources the library asks")
 	photoSourcesSetting = sourceList("DUBPLATE_PICTURES_PHOTO_SOURCES", "wikimedia_commons", photoSources, "the artist photo sources the library asks")
 )

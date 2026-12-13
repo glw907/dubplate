@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -167,7 +168,7 @@ func TestTokensRefuseTheWrongShape(t *testing.T) {
 		values map[string]string
 		want   error
 	}{
-		{"a source outside the closed set", "spotify", map[string]string{"token": goodToken}, ErrUnknownSource},
+		{"a source outside the closed set", "tidal", map[string]string{"token": goodToken}, ErrUnknownSource},
 		{"a source no one names", "", map[string]string{"token": goodToken}, ErrUnknownSource},
 		{"a value the source does not name", "discogs", map[string]string{"token": goodToken, "secret": "x"}, ErrInvalidValues},
 		{"a value under another name", "discogs", map[string]string{"key": goodToken}, ErrInvalidValues},
@@ -478,8 +479,8 @@ func TestTokensModeRefusesALink(t *testing.T) {
 }
 
 func TestTokensSources(t *testing.T) {
-	if got := Sources(); len(got) != 1 || got[0] != "discogs" {
-		t.Errorf("Sources = %v, want [discogs]", got)
+	if got := Sources(); !slices.Equal(got, []string{"discogs", "spotify"}) {
+		t.Errorf("Sources = %v, want [discogs spotify]", got)
 	}
 }
 
@@ -541,7 +542,7 @@ func TestTokensValues(t *testing.T) {
 	if err != nil || !set || len(values) != 1 || values["token"] != goodToken {
 		t.Fatalf("Values after a save = %v, %v, %v; want the saved token", values, set, err)
 	}
-	if _, _, err := leaf.Values("spotify"); !errors.Is(err, ErrUnknownSource) {
+	if _, _, err := leaf.Values("tidal"); !errors.Is(err, ErrUnknownSource) {
 		t.Errorf("Values of a source outside the set = %v, want ErrUnknownSource", err)
 	}
 
