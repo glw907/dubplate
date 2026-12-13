@@ -13,7 +13,7 @@ that found nothing but the album cover says so and offers only to keep
 it.
 -->
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { tick } from 'svelte';
   import { API_DETAILS, OPENS_IN_NEW_TAB } from '#lib/copy/deck.js';
   import { SOURCE_NAMES } from '#lib/copy/covers.js';
   import { PICKER } from '#lib/copy/pictures.js';
@@ -51,9 +51,9 @@ it.
   const photo = $derived(target.kind === 'photo');
   const sources: readonly string[] = $derived(PICKER_SOURCES[target.kind]);
 
+  /** Each source's answer once it has answered: its candidates, or none for a source off or failing. */
   let found = $state<Record<string, Candidate[]>>({});
-  // Every source starts out, so the first paint never reads as a search that found nothing.
-  let pending = $state<string[]>(untrack(() => [...PICKER_SOURCES[target.kind]]));
+  const pending = $derived(sources.filter((s) => !Object.hasOwn(found, s)));
   let chosen = $state<string | null>(null);
   let busy = $state(false);
   let error = $state('');
@@ -91,8 +91,7 @@ it.
     const ask = async (source: string): Promise<void> => {
       const result = await searchPictures(target, source);
       if (!live) return;
-      if (result.kind === 'ok') found[source] = result.value;
-      pending = pending.filter((s) => s !== source);
+      found[source] = result.kind === 'ok' ? result.value : [];
     };
     for (const source of sources) void ask(source);
     return () => {
@@ -110,10 +109,14 @@ it.
     }
   }
 
+  function nameOf(source: string): string {
+    return Object.hasOwn(SOURCE_NAMES, source) ? SOURCE_NAMES[source as keyof typeof SOURCE_NAMES] : source;
+  }
+
+  // The deck names an upload's own cover "From your files" in the picker, where the admin page says "Uploaded files".
   function sourceName(source: string, candidate: Candidate): string {
     if (candidate.fallback) return PICKER.albumCover;
-    if (source === 'files') return PICKER.fromFiles;
-    return Object.hasOwn(SOURCE_NAMES, source) ? SOURCE_NAMES[source as keyof typeof SOURCE_NAMES] : source;
+    return source === 'files' ? PICKER.fromFiles : nameOf(source);
   }
 
   function size(candidate: Candidate): string {
@@ -122,7 +125,7 @@ it.
 
   /** The sources still out, by name, joined as a sentence lists them. */
   const stillOut = $derived.by(() => {
-    const names = pending.map((s) => (Object.hasOwn(SOURCE_NAMES, s) ? SOURCE_NAMES[s as keyof typeof SOURCE_NAMES] : s));
+    const names = pending.map(nameOf);
     if (names.length <= 2) return names.join(` ${PICKER.and} `);
     return `${names.slice(0, -1).join(', ')}, ${PICKER.and} ${names[names.length - 1]}`;
   });
@@ -152,7 +155,10 @@ it.
   function base64(file: File): Promise<string> {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''));
+      reader.onload = () => {
+        const url = String(reader.result);
+        resolve(url.slice(url.indexOf(',') + 1));
+      };
       reader.onerror = () => reject(reader.error ?? new Error('read failed'));
       reader.readAsDataURL(file);
     });
@@ -204,7 +210,7 @@ it.
               onchange={() => (chosen = candidate.candidateId)}
             />
             <span class="tile-frame">
-              <img src={candidateURL(candidate.candidateId)} alt="" />
+              <img src={candidateURL(candidate.candidateId)} alt="" decoding="async" />
               <span class="mark" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="square"
                   ><path d="M4 12.5l5 5L20 7" /></svg

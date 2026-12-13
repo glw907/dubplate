@@ -68,6 +68,11 @@ has already gone in.
   const found = $derived(shown.filter((a) => a.state === 'found'));
   const missing = $derived(shown.filter((a) => a.state === 'fallback' || a.state === 'none'));
   const stillLooking = $derived(shown.some((a) => a.state === 'looking'));
+  /** The one artist a row that is no compilation speaks of, or null. */
+  const sole = $derived(shown.length === 1 ? shown[0] : null);
+  const photoAction = $derived(sole !== null && sole.canChange && sole.state !== 'looking');
+  // While the photo is still being looked for, the finding line is the panel's whole say.
+  const coverHere = $derived(coverAction && !stillLooking);
 
   $effect(() => {
     void reads;
@@ -176,13 +181,10 @@ has already gone in.
           </div>
         </div>
       {/each}
-      {@const artist = shown.length === 1 ? shown[0] : null}
-      {@const photoAction = artist !== null && artist.canChange && artist.state !== 'looking'}
-      <!-- While the photo is still being looked for, the finding line is the panel's whole say. -->
-      {@const coverHere = coverAction && !stillLooking}
       {#if photoAction || coverHere}
         <div class="-ml-3 flex flex-wrap gap-2 pt-1">
-          {#if photoAction && artist !== null}
+          {#if photoAction && sole !== null}
+            {@const artist = sole}
             <button
               type="button"
               id={`${idBase}-${artist.artistId}`}

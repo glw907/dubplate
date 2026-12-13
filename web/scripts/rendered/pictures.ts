@@ -85,7 +85,18 @@ function fixturePath(operation: string, name: string): string {
   return fileURLToPath(new URL(`./fixtures/${operation}/${name}.json`, import.meta.url));
 }
 
-const fixture = (operation: string, name: string): Promise<string> => readFile(fixturePath(operation, name), 'utf8');
+const fixtures = new Map<string, Promise<string>>();
+
+/** One fixture file's body, read once for the whole run. */
+function fixture(operation: string, name: string): Promise<string> {
+  const key = `${operation}/${name}`;
+  let body = fixtures.get(key);
+  if (body === undefined) {
+    body = readFile(fixturePath(operation, name), 'utf8');
+    fixtures.set(key, body);
+  }
+  return body;
+}
 
 /** The status the mount answers a fixture's body with: its error code's, else 200. */
 function statusOf(body: string): number {
@@ -114,7 +125,7 @@ function chunk(type: string, data: Buffer): Buffer {
  * diagonal bands, so each picture reads apart from its neighbors in a
  * capture without standing in for any real photo.
  */
-export function generatedImage(key: string, side = 96): Buffer {
+function generatedImage(key: string, side = 96): Buffer {
   const seed = crc32(Buffer.from(key));
   const inks = [
     [(seed >> 16) & 0xff, (seed >> 8) & 0xff, seed & 0xff],
@@ -200,10 +211,18 @@ async function intercept(context: BrowserContext, answers: Answers): Promise<Pos
   await context.route('**/pictures/**', (route) => {
     const id = new URL(route.request().url()).pathname.split('/').pop()?.replace(/\.jpg$/, '') ?? '';
     out.images.push(id);
-    return route.fulfill({ status: 200, contentType: 'image/png', body: generatedImage(id) });
+    let body = images.get(id);
+    if (body === undefined) {
+      body = generatedImage(id);
+      images.set(id, body);
+    }
+    return route.fulfill({ status: 200, contentType: 'image/png', body });
   });
   return out;
 }
+
+/** Each picture the pictures route has served, by id, generated once. */
+const images = new Map<string, Buffer>();
 
 /** The console lines a deliberate refusal draws: a source turned off, a refused image. */
 const REFUSED = (text: string, url: string): boolean =>
@@ -247,11 +266,10 @@ const shows = (scope: Page | ReturnType<Page['locator']>, text: string, timeout 
 async function openAccepted(kit: Kit, context: BrowserContext, answers: Answers) {
   const out = await intercept(context, answers);
   const opened = await openPage(kit, context);
-  let accepted = opened.ok;
-  for (const id of Object.keys(answers.pictures)) {
-    const line = id === PERRY ? STATUS_LINES.acceptedUnlisted : STATUS_LINES.accepted;
-    accepted = accepted && (await shows(rowOf(opened.page, id), line, ACCEPT_MS));
-  }
+  const lines = await Promise.all(
+    Object.keys(answers.pictures).map((id) => shows(rowOf(opened.page, id), id === PERRY ? STATUS_LINES.acceptedUnlisted : STATUS_LINES.accepted, ACCEPT_MS))
+  );
+  const accepted = opened.ok && lines.every(Boolean);
   return { ...opened, ok: accepted, detail: `${opened.detail}; accepted ${accepted}`, posted: out };
 }
 

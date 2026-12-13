@@ -17,12 +17,14 @@ technology since the line beside it says the photo is missing.
   }
 
   let { src, alt = '', size = 'md' }: Props = $props();
+
+  const side = $derived(size === 'sm' ? 'size-9' : 'size-10');
 </script>
 
 {#if src !== null}
-  <img class={['thumb', size === 'sm' ? 'size-9' : 'size-10']} {src} {alt} title={alt || undefined} />
+  <img class={['thumb', side]} {src} {alt} title={alt || undefined} />
 {:else}
-  <span class={['thumb blank', size === 'sm' ? 'size-9' : 'size-10']} aria-hidden="true"></span>
+  <span class={['thumb blank', side]} aria-hidden="true"></span>
 {/if}
 
 <style>
