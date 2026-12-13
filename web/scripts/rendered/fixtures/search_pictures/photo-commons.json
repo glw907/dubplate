@@ -1,0 +1,22 @@
+{
+  "candidates": [
+    {
+      "candidate_id": "C56LGK3JQE6EF7MS5NWNQR3AIH",
+      "width": 1200,
+      "height": 1600,
+      "credit": "Photo: Harry Pot, CC BY-SA 3.0 NL",
+      "license": "CC BY-SA 3.0 NL",
+      "in_use": true,
+      "fallback": false
+    },
+    {
+      "candidate_id": "R6N3MTOURQKO5XVQXXFDIY66K4",
+      "width": 1200,
+      "height": 1200,
+      "credit": null,
+      "license": null,
+      "in_use": false,
+      "fallback": true
+    }
+  ]
+}

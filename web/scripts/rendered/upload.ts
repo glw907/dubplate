@@ -909,11 +909,11 @@ function crc16(bytes: Uint8Array): number {
 /**
  * A FLAC file the server's gate accepts: 44.1 kHz, 16-bit mono,
  * STREAMINFO with no MD5 and no total (both optional), a Vorbis comment
- * block with `tags`, and four 4,096-sample frames of a 440 Hz tone, each
+ * block with `tags`, and four 4,096-sample frames of an `hz` tone, each
  * a verbatim subframe, so every byte is placed here and the decoder reads
- * it as written.
+ * it as written. Two files with one tone are the same music to the library.
  */
-function decodableFlac(tags: Record<string, string>): Buffer {
+export function decodableFlac(tags: Record<string, string>, hz = 440): Buffer {
   const BLOCK = 4096;
   const RATE = 44100;
   const header = (last: boolean, type: number, length: number): Buffer =>
@@ -941,7 +941,7 @@ function decodableFlac(tags: Record<string, string>): Buffer {
     const body = Buffer.alloc(1 + BLOCK * 2);
     body[0] = 0x02; // a verbatim subframe
     for (let i = 0; i < BLOCK; i++) {
-      body.writeInt16BE(Math.round(8000 * Math.sin(((n * BLOCK + i) * 2 * Math.PI * 440) / RATE)), 1 + i * 2);
+      body.writeInt16BE(Math.round(8000 * Math.sin(((n * BLOCK + i) * 2 * Math.PI * hz) / RATE)), 1 + i * 2);
     }
     const frame = Buffer.concat([head, Buffer.from([crc8(head)]), body]);
     const crc = crc16(frame);
@@ -1065,7 +1065,8 @@ async function sendingRows(kit: Kit): Promise<void> {
     await createsAnswered(page, log, 1);
     const id = log.ids[0] ?? '';
     const read = id ? await awaitState(page, kit, id, ['accepted', 'rejected']) : {};
-    const art = await uploadRowsOf(page).first().locator('img[src^="data:image/jpeg"]').count();
+    // The page's own copy of the cover until the server's arrives from the pictures route.
+    const art = await uploadRowsOf(page).first().locator('img[src^="data:image/jpeg"], img[src*="/pictures/"]').count();
     const line = page.getByText(STATUS_LINES.acceptedUnlisted, { exact: true });
     const shown = await line.waitFor({ timeout: SEND_MS }).then(() => true, () => false);
     return {
@@ -1561,7 +1562,8 @@ type Posted = Record<JourneyOp, Record<string, unknown>[]>;
 /**
  * Answers the upload list, every `get_submission`, and the operations
  * `journey` names from fixture files, so a scene can stand up a state no
- * rendered server reaches (a lookup needs MusicBrainz). Nothing else is
+ * rendered server reaches (a lookup needs MusicBrainz), and every
+ * `get_submission_pictures` from the quiet fixture. Nothing else is
  * intercepted. A read of a submission no fixture names answers 404, which
  * the page logs and the row fails on.
  */
@@ -1592,6 +1594,13 @@ async function interceptJourney(context: BrowserContext, journey: Journey): Prom
       ? route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'not_found' } }) })
       : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
   });
+  // An accepted row reads its pictures, which no fixture submission has on the
+  // real server: the quiet answer has no cover and no new artist, so the row
+  // shows what it showed before pictures existed.
+  const quiet = await readFile(fixturePath('get_submission_pictures', 'quiet'), 'utf8');
+  await context.route('**/api/v1/get_submission_pictures', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: quiet })
+  );
   for (const [op, name] of Object.entries(journey.answers ?? {}) as [JourneyOp, string][]) {
     const body = await readFile(fixturePath(op, name), 'utf8');
     const status = (JSON.parse(body) as { error?: unknown }).error === undefined ? 200 : 400;

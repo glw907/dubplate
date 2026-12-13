@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "invalid_request",
+    "detail": "picture_too_complex"
+  }
+}
