@@ -413,7 +413,7 @@ classify_path() {
     ;;
   tools/unidecode-table/*) echo pytool ;;
   docs/* | .claude/* | tools/venv/* | README.md | \
-    IDEAS.md | BACKLOG.md | CLAUDE.md | LICENSE)
+    IDEAS.md | BACKLOG.md | BACKLOG-ARCHIVE.md | CLAUDE.md | LICENSE)
     echo noeffect
     ;;
   *) echo unmatched ;;
