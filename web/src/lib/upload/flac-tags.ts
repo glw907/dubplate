@@ -28,23 +28,27 @@ async function bytes(file: Blob, start: number, length: number): Promise<Uint8Ar
  */
 export async function vorbisComments(file: Blob): Promise<Map<string, string>> {
   const comments = new Map<string, string>();
+  for await (const block of blocks(file, VORBIS_COMMENT, MAX_COMMENT_BLOCK)) return readComments(block, comments);
+  return comments;
+}
+
+/**
+ * The body of each metadata block of `type` no longer than `maxLength`,
+ * in file order, read a block at a time. A file that is not FLAC, is cut
+ * short, or runs past {@link MAX_BLOCKS} blocks ends the walk.
+ */
+async function* blocks(file: Blob, type: number, maxLength: number): AsyncGenerator<Uint8Array> {
   const head = await bytes(file, 0, 4);
-  if (String.fromCharCode(...head) !== MAGIC) return comments;
+  if (String.fromCharCode(...head) !== MAGIC) return;
   let offset = 4;
   for (let n = 0; n < MAX_BLOCKS; n++) {
     const header = await bytes(file, offset, 4);
-    if (header.length < 4) return comments;
-    const last = (header[0] & 0x80) !== 0;
-    const type = header[0] & 0x7f;
+    if (header.length < 4) return;
     const length = (header[1] << 16) | (header[2] << 8) | header[3];
-    if (type === VORBIS_COMMENT) {
-      if (length > MAX_COMMENT_BLOCK) return comments;
-      return readComments(await bytes(file, offset + 4, length), comments);
-    }
-    if (last) return comments;
+    if ((header[0] & 0x7f) === type && length <= maxLength) yield await bytes(file, offset + 4, length);
+    if ((header[0] & 0x80) !== 0) return;
     offset += 4 + length;
   }
-  return comments;
 }
 
 function readComments(block: Uint8Array, into: Map<string, string>): Map<string, string> {
@@ -73,4 +77,47 @@ function readComments(block: Uint8Array, into: Map<string, string>): Map<string,
     if (!into.has(name)) into.set(name, text.slice(eq + 1));
   }
   return into;
+}
+
+const PICTURE = 6;
+const FRONT_COVER = 3;
+// A picture block past this size is not one the page decodes for a 56 px sleeve.
+const MAX_PICTURE_BLOCK = 4 << 20;
+
+/**
+ * The image of the file's first front-cover picture block (type 6,
+ * picture type 3), as a typed blob, or null when the file is not FLAC,
+ * holds no front cover, or is cut short. The block's fields are
+ * big-endian: the picture type, the MIME type's length and bytes, the
+ * description's length and bytes, four sizes, and the data's length and
+ * bytes.
+ */
+export async function frontPicture(file: Blob): Promise<Blob | null> {
+  for await (const block of blocks(file, PICTURE, MAX_PICTURE_BLOCK)) {
+    const picture = readPicture(block);
+    if (picture !== null) return picture;
+  }
+  return null;
+}
+
+function readPicture(block: Uint8Array): Blob | null {
+  const view = new DataView(block.buffer, block.byteOffset, block.byteLength);
+  let at = 0;
+  const u32 = (): number | null => {
+    if (at + 4 > block.length) return null;
+    const v = view.getUint32(at);
+    at += 4;
+    return v;
+  };
+  if (u32() !== FRONT_COVER) return null;
+  const mimeLength = u32();
+  if (mimeLength === null || at + mimeLength > block.length) return null;
+  const mime = new TextDecoder().decode(block.subarray(at, at + mimeLength));
+  at += mimeLength;
+  const descLength = u32();
+  if (descLength === null) return null;
+  at += descLength + 16;
+  const dataLength = u32();
+  if (dataLength === null || at + dataLength > block.length) return null;
+  return new Blob([block.slice(at, at + dataLength)], { type: mime });
 }

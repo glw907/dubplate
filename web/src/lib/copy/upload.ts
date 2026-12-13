@@ -140,3 +140,134 @@ export const WRONG = {
   oneNotFlac: '1 of these files isn’t FLAC, and the library keeps only lossless FLAC. Albums go in whole, so the upload didn’t start.',
   next: 'Next:'
 };
+
+/**
+ * "Your uploads" (deck "The list"): the heading, the overall line split
+ * at its counts, the summary of uploads that need the member split at
+ * its count, the screen switch, the fold, and Cancel, whose narrow form
+ * is a × named `cancelNarrow`.
+ */
+export const LIST = {
+  heading: 'Your uploads',
+  overallLead: 'Uploading ',
+  overallAlbums: ' albums, ',
+  overallAlbum: ' album, ',
+  of: ' of ',
+  mb: ' MB',
+  allDone: 'All done. You can close this page.',
+  needOne: '1 upload needs you',
+  needMany: ' uploads need you',
+  wake: 'Keep my screen on while uploading',
+  earlier: 'Earlier',
+  cancel: 'Cancel',
+  cancelNarrow: 'Cancel this upload'
+};
+
+/**
+ * A row while its bytes are in flight (deck "Uploading"), each counted
+ * or bold string split where the page composes it. `pausedMade` and
+ * `pausedTail` hold `paused_more` around its byte count and file count,
+ * and `mismatch*` hold `mismatch` around the file it names.
+ */
+export const SENDING = {
+  uploadingLead: 'Uploading, ',
+  waiting: 'Waiting its turn',
+  stopped: 'Stopped, nothing lost',
+  stoppedLead: 'The connection dropped. Check that you’re online, then select ',
+  stoppedResume: 'Resume',
+  stoppedTail: '. It picks up where it left off.',
+  resume: 'Resume',
+  paused: 'Paused when the page closed',
+  pausedMade: ' MB made it. To finish, choose the same ',
+  pausedTail: ' files again.',
+  pausedTailOne: ' file again.',
+  pickAgain: 'Choose the files again',
+  mismatchLead: '“',
+  mismatchMiddle: '” isn’t part of this upload. Choose the same ',
+  mismatchTail: ' files as before.',
+  mismatchTailOne: ' file as before.',
+  signedOutHeading: 'You’re signed out',
+  signedOut: 'Sign in again to continue. Your uploads stay on this page, and you can finish each one here.',
+  signInAgain: 'Sign in again'
+};
+
+/**
+ * The status line of a row the server has taken past its bytes (deck
+ * `st_*`), keyed by the submission's state (`internal/intake/submission.go`);
+ * `checkingZip` is a `.zip`'s `checking` line.
+ */
+export const STATUS_LINES = {
+  checking: 'Checking the files',
+  checkingZip: 'Unpacking and checking the files',
+  check_unfinished: 'The check didn’t finish',
+  matching: 'Looking up the album',
+  match_unavailable: 'Can’t look up albums right now',
+  pushed_back: 'Not found on MusicBrainz',
+  accepted: 'Found. It’s on its way into the library.',
+  acceptedUnlisted: 'On its way into Unlisted music',
+  slow: 'Taking longer than usual'
+};
+
+/**
+ * What a row that waits on a check or a lookup says under its status
+ * (deck "Checking and matching"): the reassurance, the one action that
+ * tries again, and Cancel the upload.
+ */
+export const WAITING = {
+  unfinishedMore: 'Your album arrived safely, so there’s no need to upload it again.',
+  checkAgain: 'Check again',
+  unavailableMore:
+    'The service that identifies albums isn’t answering. Your album arrived safely and waits here. Look it up again in a little while.',
+  lookAgain: 'Look it up again',
+  slowMore: 'Something behind the scenes is slow. This page keeps checking, and there’s nothing you need to do.',
+  cancelUpload: 'Cancel the upload'
+};
+
+/**
+ * An album MusicBrainz didn't find (deck "No match"): the panel, the
+ * fold of other fixes, and the form that sends it to Unlisted music,
+ * whose fields take the `NAMES` labels.
+ */
+export const NO_MATCH = {
+  more: 'MusicBrainz is the free music database the library uses to name and file albums, and it couldn’t find this one. If it’s a home recording, a bootleg, or anything else MusicBrainz won’t have, add it as unlisted music.',
+  addUnlisted: 'Add as unlisted music',
+  otherWays: 'It’s a published album',
+  publishedMore:
+    'Check the artist and album names in your files, fix any typos, and upload it again. If the names are right, MusicBrainz may not have the album yet. Anyone can add it there with a free account, and then you can look it up again here.',
+  fixNames: 'Fix the names and upload again',
+  addToMusicBrainz: 'Add it to MusicBrainz',
+  formHead: 'Add as unlisted music',
+  formWhat: 'It goes into Unlisted music under the names you enter here. You don’t need to upload it again.',
+  formFilled: 'The names come from your files. Fix anything that’s wrong.',
+  back: 'Back'
+};
+
+/**
+ * An upload that didn't go in (deck "Didn’t go in"). The counted line
+ * ("2 of 8 tracks are below CD quality") is split at its counts, with
+ * the reason's own label after it; `tracksIs` and `trackIs` are its
+ * singulars, and `showTrack` the singular of "Show the 8 tracks". A
+ * refusal of the whole upload says its reason's label, except a twin,
+ * which says `duplicate`.
+ */
+export const REFUSED = {
+  of: ' of ',
+  tracksAre: ' tracks are ',
+  tracksIs: ' tracks is ',
+  trackIs: ' track is ',
+  more: 'Albums go in whole, so none of this one went in.',
+  next: 'Next:',
+  showLead: 'Show the ',
+  showTracks: ' tracks',
+  showTrack: ' track',
+  dismiss: 'Dismiss',
+  duplicate: 'Already in the library',
+  duplicateMore: 'There’s no need to upload it again.'
+};
+
+/** How a finished upload reads in "Earlier" (deck `e_*`). */
+export const EARLIER = {
+  accepted: 'In the library',
+  cancelled: 'Cancelled',
+  expired: 'Expired. It waited too long, so the library deleted its files.'
+};

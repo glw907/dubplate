@@ -1,0 +1,7 @@
+{
+  "fresh": true,
+  "tokens": [
+    { "source": "discogs", "set": false },
+    { "source": "spotify", "set": true }
+  ]
+}

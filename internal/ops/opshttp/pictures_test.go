@@ -1,6 +1,7 @@
 package opshttp
 
 import (
+	"encoding/json"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -19,9 +20,28 @@ import (
 // folder an operation.
 const fixturesDir = "../../../web/scripts/rendered/fixtures"
 
+// fixtureStatus is the status the harness serves a fixture with: the
+// one the mount answers its error code with when the body is an error
+// body, else 200.
+func fixtureStatus(body []byte) int {
+	var e struct {
+		Error *struct {
+			Code ops.Code `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &e) != nil || e.Error == nil {
+		return http.StatusOK
+	}
+	if status, ok := statuses[e.Error.Code]; ok {
+		return status
+	}
+	return http.StatusInternalServerError
+}
+
 // fixtureFindings validates every <operation>/*.json under root against
-// that operation's 200 answer in d, and returns one finding a file that
-// fails and one a folder that names no operation the mount routes.
+// that operation's answer in d, 200 for a success body and the code's
+// status for an error body, and returns one finding a file that fails
+// and one a folder that names no operation the mount routes.
 func fixtureFindings(t *testing.T, d *document, root string) []string {
 	t.Helper()
 	known := slices.Collect(maps.Keys(newFixture(t, admitAnn()).m.routes))
@@ -47,7 +67,7 @@ func fixtureFindings(t *testing.T, d *document, root string) []string {
 			}
 			rec := httptest.NewRecorder()
 			rec.Header().Set("Content-Type", "application/json")
-			rec.WriteHeader(http.StatusOK)
+			rec.WriteHeader(fixtureStatus(body))
 			rec.Body.Write(body)
 			if err := d.checkResponse(t.Context(), op, rec); err != nil {
 				findings = append(findings, folder.Name()+"/"+name+": "+err.Error())
