@@ -107,7 +107,8 @@ anatomy, in this order:
 3. A sign-in check on arrival: when the last sign-in is too old to save a credential, a warning alert asks for one
    first, before the admin does the work.
 4. The source's license note in a row panel, with its terms link.
-5. Numbered steps under a display heading, in the admin lists' mono number column: one action a step (Microsoft
+5. Numbered steps under a display heading, in the admin lists' mono number column, start-aligned on the list's left
+   edge (the `list-number` utility): one action a step (Microsoft
    procedure style), the service's own screen labels in bold, links that leave dubplate marked with an icon and
    "opens in a new tab" for screen readers, a value to type as a read-only field joined to a **Copy** button, a
    side note in muted text, and each gotcha as a tinted warning at the step it belongs to.

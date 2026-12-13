@@ -142,6 +142,7 @@ web: web-build
 	(cd web && node scripts/gates/g9.ts); \
 	(cd web && node scripts/gates/theme-bundle.ts); \
 	(cd web && node scripts/gates/root-absolute.ts); \
+	(cd web && node scripts/gates/list-numerals.ts); \
 	(cd web && node scripts/gates/ai-tells.ts); \
 	(cd web && node scripts/gates/deck-coverage.ts); \
 	(cd web && node scripts/gates/unlayered-count.ts)
