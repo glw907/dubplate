@@ -505,7 +505,12 @@ export async function picturesRows(kit: Kit): Promise<void> {
     await rowOf(page, MILLIE).locator('input[type="file"]').setInputFiles({ name: 'huge.png', mimeType: 'image/png', buffer: OWN_PHOTO });
     const line = await shows(rowOf(page, MILLIE), 'That image is too large to process. Try a smaller copy of it.');
     const open = await shows(rowOf(page, MILLIE), PHOTO_HEAD);
-    return { property: out.upload.length === 1 && line && open && API_DETAILS.picture_too_complex === 'That image is too large to process. Try a smaller copy of it.', detail: `refusal line ${line}; picker open ${open}` };
+    // The field is disabled while the image posts; focus comes back to it with the refusal.
+    const focus = await rowOf(page, MILLIE).locator('input[type="file"]').evaluate((el) => el === document.activeElement).catch(() => false);
+    return {
+      property: out.upload.length === 1 && line && open && focus && API_DETAILS.picture_too_complex === 'That image is too large to process. Try a smaller copy of it.',
+      detail: `refusal line ${line}; picker open ${open}; focus on the file field ${focus}`
+    };
   });
 
   // Keeping the current photo closes the picker, posts nothing, and puts focus back.

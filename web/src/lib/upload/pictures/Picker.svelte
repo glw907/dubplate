@@ -13,7 +13,7 @@ that found nothing but the album cover says so and offers only to keep
 it.
 -->
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { API_DETAILS, OPENS_IN_NEW_TAB } from '#lib/copy/deck.js';
   import { SOURCE_NAMES } from '#lib/copy/covers.js';
   import { PICKER } from '#lib/copy/pictures.js';
@@ -58,6 +58,7 @@ it.
   let busy = $state(false);
   let error = $state('');
   let heading = $state<HTMLHeadingElement>();
+  let fileInput = $state<HTMLInputElement>();
 
   /**
    * Every candidate in the sources' order, each once, since the album cover
@@ -135,10 +136,16 @@ it.
     return `${names.slice(0, -1).join(', ')}, ${PICKER.and} ${names[names.length - 1]}`;
   });
 
-  function settle(result: Result<Picture>): void {
+  async function settle(result: Result<Picture>, from?: HTMLElement): Promise<void> {
     busy = false;
-    if (result.kind === 'ok') onclose(true);
-    else error = failureText(result);
+    if (result.kind === 'ok') {
+      onclose(true);
+      return;
+    }
+    error = failureText(result);
+    // The file field was disabled while the image posted, which took focus from it.
+    await tick();
+    from?.focus();
   }
 
   /** Closes the picker unchanged, unless a change is on its way. */
@@ -155,7 +162,7 @@ it.
     }
     busy = true;
     error = '';
-    settle(await setPicture(target, selected));
+    await settle(await setPicture(target, selected));
   }
 
   function base64(file: File): Promise<string> {
@@ -188,7 +195,7 @@ it.
       error = API_DETAILS.picture_format;
       return;
     }
-    settle(await uploadPicture(target, image));
+    await settle(await uploadPicture(target, image), fileInput);
   }
 </script>
 
@@ -262,6 +269,7 @@ it.
   <fieldset class="fieldset p-0 text-sm">
     <legend id={`${id}-upload`} class="fieldset-legend pt-0">{PICKER.upload}</legend>
     <input
+      bind:this={fileInput}
       id={`${id}-file`}
       type="file"
       accept=".jpg,.jpeg,.png,.webp"

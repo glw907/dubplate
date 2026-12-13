@@ -101,10 +101,13 @@ has already gone in.
           const opener = returnTo;
           returnTo = null;
           await tick();
+          if (!live) return;
           (document.getElementById(opener) ?? document.getElementById(`upload-${submissionId}`))?.focus();
         }
       } else {
         failures += 1;
+        // A focus that waits on this read would land later, wherever the member has gone by then.
+        returnTo = null;
       }
       // A failed read is tried again while there is something to wait for, a few times over.
       if (looking(untrack(() => pictures)) && failures < MAX_FAILURES) timer = setTimeout(() => void read(), POLL_MS);
