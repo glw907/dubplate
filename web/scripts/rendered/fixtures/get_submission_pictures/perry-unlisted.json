@@ -1,0 +1,25 @@
+{
+  "cover": {
+    "state": "none",
+    "hash": null,
+    "source": null,
+    "credit": null,
+    "license": null,
+    "source_url": null,
+    "can_change": true
+  },
+  "artists": [
+    {
+      "artist_id": "1e461b6bc16dbead33c77dd5980fec41",
+      "name": "Lee “Scratch” Perry",
+      "new": true,
+      "state": "none",
+      "hash": null,
+      "source": null,
+      "credit": null,
+      "license": null,
+      "source_url": null,
+      "can_change": true
+    }
+  ]
+}

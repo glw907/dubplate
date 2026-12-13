@@ -1,0 +1,181 @@
+{
+  "cover": {
+    "state": "found",
+    "hash": "3b6155f93818d6258384f167c6523708c3073310a4c7fc9ed0e3eb0ef9b1c94f",
+    "source": "cover_art_archive",
+    "credit": null,
+    "license": null,
+    "source_url": null,
+    "can_change": true
+  },
+  "artists": [
+    {
+      "artist_id": "f2007e5ce1d9a21ed75ca98cd66cd464",
+      "name": "The Pioneers",
+      "new": true,
+      "state": "found",
+      "hash": "364f19f2c74e825c1f951bbc888c0512832f8102c17fe973e36afff113f5b794",
+      "source": "wikimedia_commons",
+      "credit": null,
+      "license": null,
+      "source_url": null,
+      "can_change": true
+    },
+    {
+      "artist_id": "c9cd6124206beec2b86bc29bb4cd013b",
+      "name": "Desmond Dekker",
+      "new": true,
+      "state": "found",
+      "hash": "8efbc36545187c14f112eeeabdf6c23e9347114d1f949b7d5e85c62f5e58d43e",
+      "source": "wikimedia_commons",
+      "credit": null,
+      "license": null,
+      "source_url": null,
+      "can_change": true
+    },
+    {
+      "artist_id": "5946f9af3b944636f362727a49e571e4",
+      "name": "Toots and the Maytals",
+      "new": true,
+      "state": "found",
+      "hash": "ca3de7f32c34bf3a9faacdaf990ea85d9300fc1d035551d2af921f30ea60db76",
+      "source": "wikimedia_commons",
+      "credit": null,
+      "license": null,
+      "source_url": null,
+      "can_change": true
+    },
+    {
+      "artist_id": "f7e1f65c3251449e989b38d0a6467c3e",
+      "name": "The Melodians",
+      "new": true,
+      "state": "found",
+      "hash": "898fd5fe1ed5b13e93c66270c7559294d87ec6bb328e9fa6778efa2e1855e162",
+      "source": "wikimedia_commons",
+      "credit": null,
+      "license": null,
+      "source_url": null,
+      "can_change": true
+    },
+    {
+      "artist_id": "3472f93b088fdf67ca3ffc9a7953b331",
+      "name": "Joe White",
+      "new": true,
+      "state": "found",
+      "hash": "67da2c68a8ebdcf317ded3ae1620541c82df624856872bfaeb7285bb1bdc3a85",
+      "source": "wikimedia_commons",
+      "credit": null,
+      "license": null,
+      "source_url": null,
+      "can_change": true
+    },
+    {
+      "artist_id": "061b70f352286d70710924ffeb8f1607",
+      "name": "The Ethiopians",
+      "new": true,
+      "state": "found",
+      "hash": "997c392d9e623bc550a9b2745e584c914d30f0a3d5e3a7a94db86336f65daead",
+      "source": "wikimedia_commons",
+      "credit": null,
+      "license": null,
+      "source_url": null,
+      "can_change": true
+    },
+    {
+      "artist_id": "ea99bd85eb0a99b2134145dae3ee1666",
+      "name": "Lynn Taitt",
+      "new": true,
+      "state": "found",
+      "hash": "d3b4480fd8936ba5e426c912da7fca5001e14418c85b97c823f2f5f4fc7114c1",
+      "source": "wikimedia_commons",
+      "credit": null,
+      "license": null,
+      "source_url": null,
+      "can_change": true
+    },
+    {
+      "artist_id": "816b079c1bbbfa5cd20ac46cc3060ab0",
+      "name": "Alton Ellis",
+      "new": true,
+      "state": "found",
+      "hash": "93a391c514a1dd4aaab3df021618b3de0d1424141b629cb0f588ecd016b810a5",
+      "source": "wikimedia_commons",
+      "credit": null,
+      "license": null,
+      "source_url": null,
+      "can_change": true
+    },
+    {
+      "artist_id": "c60f75f504c3acb1465faa029154c407",
+      "name": "Millie Small",
+      "new": true,
+      "state": "found",
+      "hash": "bca38a0a298ee9adb253e384ec3d3830c4f7b61310d02025ca587e219a74b01f",
+      "source": "wikimedia_commons",
+      "credit": null,
+      "license": null,
+      "source_url": null,
+      "can_change": true
+    },
+    {
+      "artist_id": "3fbd756af836983d8a4036f9dd6ecfc7",
+      "name": "The Upsetters",
+      "new": true,
+      "state": "fallback",
+      "hash": "3b6155f93818d6258384f167c6523708c3073310a4c7fc9ed0e3eb0ef9b1c94f",
+      "source": null,
+      "credit": null,
+      "license": null,
+      "source_url": null,
+      "can_change": true
+    },
+    {
+      "artist_id": "583254e7d84734cc09f88fbed14ea55e",
+      "name": "Joe Higgs",
+      "new": true,
+      "state": "fallback",
+      "hash": "3b6155f93818d6258384f167c6523708c3073310a4c7fc9ed0e3eb0ef9b1c94f",
+      "source": null,
+      "credit": null,
+      "license": null,
+      "source_url": null,
+      "can_change": true
+    },
+    {
+      "artist_id": "2f6a3050a48ac3d43c5ee5651a2c0e10",
+      "name": "The Gaylads",
+      "new": true,
+      "state": "fallback",
+      "hash": "3b6155f93818d6258384f167c6523708c3073310a4c7fc9ed0e3eb0ef9b1c94f",
+      "source": null,
+      "credit": null,
+      "license": null,
+      "source_url": null,
+      "can_change": true
+    },
+    {
+      "artist_id": "0f6aa1fe3adf8a8f09449096c2bac76e",
+      "name": "Lloyd Robinson",
+      "new": true,
+      "state": "fallback",
+      "hash": "3b6155f93818d6258384f167c6523708c3073310a4c7fc9ed0e3eb0ef9b1c94f",
+      "source": null,
+      "credit": null,
+      "license": null,
+      "source_url": null,
+      "can_change": true
+    },
+    {
+      "artist_id": "be001d29e90ca5a3ee1ea1ac99556089",
+      "name": "Tommy McCook",
+      "new": true,
+      "state": "fallback",
+      "hash": "3b6155f93818d6258384f167c6523708c3073310a4c7fc9ed0e3eb0ef9b1c94f",
+      "source": null,
+      "credit": null,
+      "license": null,
+      "source_url": null,
+      "can_change": true
+    }
+  ]
+}

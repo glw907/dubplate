@@ -1,16 +1,201 @@
 <!--
 @component
-The pictures of an accepted upload row: its cover and its artists'
-photos, with the member's way to change them. It renders nothing yet;
-the pictures task fills it.
+The pictures of an accepted upload row: its cover on the row's sleeve,
+and a detail panel for the artists the upload brought in. It reads
+`get_submission_pictures` once, and again every few seconds while any
+picture is still being looked for. One new artist gets a line and a
+photo; a compilation gets the count, a strip of the photos found, and a
+link to the picker for each artist with no photo yet. An artist with no
+photo shows the album-cover line, or for unlisted music the line saying
+the library doesn't look it up. "Change photo", "Add photo", and
+"Change cover" show only where the server says the member may change
+that picture, and each opens the picker in the panel. A read that fails
+leaves the row as it was: the pictures are extra to the upload, which
+has already gone in.
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
+  import { ROW_PICTURES } from '#lib/copy/pictures.js';
+  import {
+    getSubmissionPictures,
+    pictureURL,
+    type ArtistPicture,
+    type Picture,
+    type PictureTarget,
+    type SubmissionPictures
+  } from '#lib/api/pictures.js';
+  import Picker from './pictures/Picker.svelte';
+  import Thumb from './pictures/Thumb.svelte';
+  import { uploads } from './store.svelte.js';
+
   interface Props {
     /** The accepted submission whose pictures the row shows. */
     submissionId: string;
   }
 
   let { submissionId }: Props = $props();
+
+  // The upload list reads its rows on the same beat.
+  const POLL_MS = 3_000;
+
+  interface Picking {
+    target: PictureTarget;
+    subject: string;
+    current: Picture;
+    /** The id of the button that opened the picker, which takes focus back when it closes. */
+    opener: string;
+  }
+
+  let pictures = $state<SubmissionPictures | null>(null);
+  let picking = $state<Picking | null>(null);
+  // Bumped after a change, so the read below runs again.
+  let reads = $state(0);
+
+  const row = $derived(uploads.list.find((r) => r.submissionId === submissionId) ?? null);
+  const album = $derived(row === null ? '' : row.album || row.name);
+  const unlisted = $derived(row?.kind === 'unlisted');
+  const nameId = $derived(`upload-${submissionId}-name`);
+  const idBase = $derived(`upload-${submissionId}-pictures`);
+
+  /**
+   * The artists the panel speaks of: those this upload brought in, and
+   * on unlisted music any whose photo the member may add, since an
+   * unlisted artist is never shared across uploads.
+   */
+  const shown = $derived(pictures === null ? [] : pictures.artists.filter((a) => a.isNew || (unlisted && a.canChange)));
+  const coverAction = $derived(pictures !== null && pictures.cover.canChange && pictures.cover.state !== 'looking');
+  const compilation = $derived(shown.length > 1);
+  const found = $derived(shown.filter((a) => a.state === 'found'));
+  const missing = $derived(shown.filter((a) => a.state === 'fallback' || a.state === 'none'));
+  const stillLooking = $derived(shown.some((a) => a.state === 'looking'));
+
+  $effect(() => {
+    void reads;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = async (): Promise<void> => {
+      const result = await getSubmissionPictures(submissionId);
+      if (!live || result.kind !== 'ok') return;
+      pictures = result.value;
+      const { cover, artists } = result.value;
+      if (cover.state === 'looking' || artists.some((a) => a.state === 'looking')) timer = setTimeout(() => void read(), POLL_MS);
+    };
+    void read();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  });
+
+  // The sleeve shows the library's cover once there is one, in place of the page's own copy of it.
+  $effect(() => {
+    const cover = pictures?.cover;
+    if (row !== null && cover?.state === 'found' && cover.hash !== null) row.art = pictureURL(cover.hash);
+  });
+
+  function thumbOf(artist: ArtistPicture): string | null {
+    return artist.hash !== null && (artist.state === 'found' || artist.state === 'fallback') ? pictureURL(artist.hash) : null;
+  }
+
+  function openPhoto(artist: ArtistPicture, opener: string): void {
+    picking = { target: { kind: 'photo', artistId: artist.artistId }, subject: artist.name, current: artist, opener };
+  }
+
+  function openCover(opener: string): void {
+    if (pictures === null) return;
+    picking = { target: { kind: 'cover', submissionId }, subject: album, current: pictures.cover, opener };
+  }
+
+  async function closePicker(changed: boolean): Promise<void> {
+    const opener = picking?.opener ?? '';
+    picking = null;
+    if (changed) reads += 1;
+    await tick();
+    document.getElementById(opener)?.focus();
+  }
 </script>
 
-<div hidden data-submission={submissionId}></div>
+{#snippet coverButton(lead: boolean)}
+  <button type="button" id={`${idBase}-cover`} class={['btn btn-ghost', lead && 'px-2.5']} aria-describedby={nameId} onclick={() => openCover(`${idBase}-cover`)}>
+    {ROW_PICTURES.changeCover}
+  </button>
+{/snippet}
+
+{#if picking !== null || shown.length > 0 || coverAction}
+  <div class="flow mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm [--flow-space:.5rem] [text-wrap:pretty] @md:ml-[6.85rem]">
+    {#if picking !== null}
+      <Picker target={picking.target} subject={picking.subject} {album} current={picking.current} onclose={closePicker} />
+    {:else if compilation}
+      <p>{shown.length}{ROW_PICTURES.compilationMiddle}{found.length}{ROW_PICTURES.compilationTail}</p>
+      {#if found.length > 0}
+        <ul class="flex flex-wrap gap-2" aria-label={ROW_PICTURES.photosFound}>
+          {#each found as artist (artist.artistId)}
+            <li><Thumb src={thumbOf(artist)} alt={artist.name} size="sm" /></li>
+          {/each}
+        </ul>
+      {/if}
+      {#if stillLooking}
+        <progress class="progress progress-primary mt-1 block h-1 max-w-xs" aria-label={ROW_PICTURES.photosFound}></progress>
+      {/if}
+      {#if missing.length > 0}
+        <p>
+          {ROW_PICTURES.noPhotoYet}
+          {#each missing as artist, i (artist.artistId)}
+            {#if artist.canChange}
+              <a
+                href={`#upload-${submissionId}`}
+                id={`${idBase}-${artist.artistId}`}
+                class="link whitespace-nowrap"
+                onclick={(event) => {
+                  event.preventDefault();
+                  openPhoto(artist, `${idBase}-${artist.artistId}`);
+                }}>{artist.name}</a
+              >{:else}<span class="whitespace-nowrap">{artist.name}</span>{/if}{i < missing.length - 1 ? ', ' : ''}
+          {/each}
+        </p>
+      {/if}
+      {#if coverAction}
+        <div class="-ml-3 flex flex-wrap gap-2 pt-1">{@render coverButton(true)}</div>
+      {/if}
+    {:else}
+      {#each shown as artist (artist.artistId)}
+        <div class="flex items-start gap-3">
+          <Thumb src={thumbOf(artist)} />
+          <div class="min-w-0 flex-1">
+            {#if artist.state === 'looking'}
+              {#if artist.isNew}<p>{artist.name}{ROW_PICTURES.newTail}</p>{/if}
+              <p class="opacity-80">{ROW_PICTURES.findingLead}{artist.name}</p>
+              <progress class="progress progress-primary mt-1 block h-1" aria-label={`${ROW_PICTURES.findingLead}${artist.name}`}></progress>
+            {:else if artist.state === 'found'}
+              {#if artist.isNew}<p>{artist.name}{ROW_PICTURES.newTail}</p>{/if}
+            {:else if unlisted}
+              <p>{ROW_PICTURES.unlistedLead}{artist.name}{ROW_PICTURES.unlistedTail}</p>
+            {:else}
+              <p>{ROW_PICTURES.fallbackLead}{artist.name}{ROW_PICTURES.fallbackTail}</p>
+            {/if}
+          </div>
+        </div>
+      {/each}
+      {@const artist = shown.length === 1 ? shown[0] : null}
+      {@const photoAction = artist !== null && artist.canChange && artist.state !== 'looking'}
+      <!-- While the photo is still being looked for, the finding line is the panel's whole say. -->
+      {@const coverHere = coverAction && !stillLooking}
+      {#if photoAction || coverHere}
+        <div class="-ml-3 flex flex-wrap gap-2 pt-1">
+          {#if photoAction && artist !== null}
+            <button
+              type="button"
+              id={`${idBase}-${artist.artistId}`}
+              class="btn btn-ghost px-2.5"
+              aria-describedby={nameId}
+              onclick={() => openPhoto(artist, `${idBase}-${artist.artistId}`)}
+            >
+              {artist.state === 'found' ? ROW_PICTURES.changePhoto : ROW_PICTURES.addPhoto}
+            </button>
+          {/if}
+          {#if coverHere}{@render coverButton(!photoAction)}{/if}
+        </div>
+      {/if}
+    {/if}
+  </div>
+{/if}

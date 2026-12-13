@@ -1,0 +1,25 @@
+{
+  "cover": {
+    "state": "found",
+    "hash": "3b6155f93818d6258384f167c6523708c3073310a4c7fc9ed0e3eb0ef9b1c94f",
+    "source": "cover_art_archive",
+    "credit": null,
+    "license": null,
+    "source_url": null,
+    "can_change": false
+  },
+  "artists": [
+    {
+      "artist_id": "c60f75f504c3acb1465faa029154c407",
+      "name": "Millie Small",
+      "new": true,
+      "state": "found",
+      "hash": "0eb8540daecf317dbba61bff28f2b13427e6d159d938978f7569421fdcc1d90d",
+      "source": "wikimedia_commons",
+      "credit": "Photo: Harry Pot, CC BY-SA 3.0 NL",
+      "license": "CC BY-SA 3.0 NL",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Millie_Small_(1964).jpg",
+      "can_change": false
+    }
+  ]
+}

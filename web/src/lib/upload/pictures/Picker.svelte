@@ -1,0 +1,333 @@
+<!--
+@component
+The picture picker, opened in a row's pictures panel to change an
+album's cover or an artist's photo. It posts one `search_pictures` a
+source as it opens and shows each source's candidates as that source
+answers, naming the sources still out. Each candidate is a radio in one
+grid, the picture in use now checked first; "Use this" posts
+`set_picture` for another one chosen, and keeps the one in use, and the file input posts the
+member's own image to `upload_picture`. A source turned off or one that
+fails drops out quietly, since the others still answer. A refusal shows
+its deck line in the panel, and the picker stays open. A photo search
+that found nothing but the album cover says so and offers only to keep
+it.
+-->
+<script lang="ts">
+  import { tick, untrack } from 'svelte';
+  import { API_DETAILS, OPENS_IN_NEW_TAB } from '#lib/copy/deck.js';
+  import { SOURCE_NAMES } from '#lib/copy/covers.js';
+  import { PICKER } from '#lib/copy/pictures.js';
+  import { failureText } from '#lib/feedback.js';
+  import type { Result } from '#lib/api/request.js';
+  import {
+    PICKER_SOURCES,
+    candidateURL,
+    searchPictures,
+    setPicture,
+    uploadPicture,
+    type Candidate,
+    type Picture,
+    type PictureTarget
+  } from '#lib/api/pictures.js';
+
+  interface Props {
+    target: PictureTarget;
+    /** What the heading names: the artist for a photo, the album for a cover. */
+    subject: string;
+    /** The album's title, the caption of the album cover offered as a photo. */
+    album: string;
+    /** The picture the row shows now, whose credit link the candidate in use carries. */
+    current: Picture;
+    /** Ends the picker; `changed` says whether the picture changed. */
+    onclose: (changed: boolean) => void;
+  }
+
+  let { target, subject, album, current, onclose }: Props = $props();
+
+  // The server refuses an image past 10 MB, so the page refuses it before reading its bytes.
+  const MAX_IMAGE_BYTES = 10_000_000;
+
+  const id = $props.id();
+  const photo = $derived(target.kind === 'photo');
+  const sources: readonly string[] = $derived(PICKER_SOURCES[target.kind]);
+
+  let found = $state<Record<string, Candidate[]>>({});
+  // Every source starts out, so the first paint never reads as a search that found nothing.
+  let pending = $state<string[]>(untrack(() => [...PICKER_SOURCES[target.kind]]));
+  let chosen = $state<string | null>(null);
+  let busy = $state(false);
+  let error = $state('');
+  let heading = $state<HTMLHeadingElement>();
+
+  /**
+   * Every candidate in the sources' order, each once, since the album cover
+   * comes back from every photo search; the album cover goes last, after
+   * every source's own.
+   */
+  const items = $derived.by(() => {
+    const seen = new Set<string>();
+    const out: { candidate: Candidate; source: string }[] = [];
+    for (const source of sources) {
+      for (const candidate of found[source] ?? []) {
+        if (seen.has(candidate.candidateId)) continue;
+        seen.add(candidate.candidateId);
+        out.push({ candidate, source });
+      }
+    }
+    return [...out.filter((i) => !i.candidate.fallback), ...out.filter((i) => i.candidate.fallback)];
+  });
+  const inUse = $derived(items.find((i) => i.candidate.inUse)?.candidate.candidateId ?? null);
+  const selected = $derived(chosen ?? inUse);
+  const changed = $derived(selected !== null && selected !== inUse);
+  /** A photo search that answered with nothing but the album cover. */
+  const nothing = $derived(photo && pending.length === 0 && !items.some((i) => !i.candidate.fallback));
+  const creditLink = $derived(httpsURL(current.sourceUrl));
+
+  // The picker asks each source once as it opens; the row keeps `target` fixed while the picker is open.
+  $effect(() => {
+    let live = true;
+    void heading?.focus();
+    // Each source answers on its own, so one slow source holds back none of the others.
+    const ask = async (source: string): Promise<void> => {
+      const result = await searchPictures(target, source);
+      if (!live) return;
+      if (result.kind === 'ok') found[source] = result.value;
+      pending = pending.filter((s) => s !== source);
+    };
+    for (const source of sources) void ask(source);
+    return () => {
+      live = false;
+    };
+  });
+
+  /** `url` when it is an https address, else null: a credit links only to a page on the web. */
+  function httpsURL(url: string | null): string | null {
+    if (url === null) return null;
+    try {
+      return new URL(url).protocol === 'https:' ? url : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function sourceName(source: string, candidate: Candidate): string {
+    if (candidate.fallback) return PICKER.albumCover;
+    if (source === 'files') return PICKER.fromFiles;
+    return Object.hasOwn(SOURCE_NAMES, source) ? SOURCE_NAMES[source as keyof typeof SOURCE_NAMES] : source;
+  }
+
+  function size(candidate: Candidate): string {
+    return `${candidate.width.toLocaleString('en-US')}${PICKER.by}${candidate.height.toLocaleString('en-US')}`;
+  }
+
+  /** The sources still out, by name, joined as a sentence lists them. */
+  const stillOut = $derived.by(() => {
+    const names = pending.map((s) => (Object.hasOwn(SOURCE_NAMES, s) ? SOURCE_NAMES[s as keyof typeof SOURCE_NAMES] : s));
+    if (names.length <= 2) return names.join(` ${PICKER.and} `);
+    return `${names.slice(0, -1).join(', ')}, ${PICKER.and} ${names[names.length - 1]}`;
+  });
+
+  async function settle(result: Result<Picture>): Promise<void> {
+    busy = false;
+    if (result.kind === 'ok') {
+      onclose(true);
+      return;
+    }
+    error = failureText(result);
+    await tick();
+  }
+
+  /** Sets the chosen picture; with the picture in use still chosen, there is nothing to change, so it keeps it. */
+  async function use(): Promise<void> {
+    if (busy) return;
+    if (!changed || selected === null) {
+      onclose(false);
+      return;
+    }
+    busy = true;
+    error = '';
+    await settle(await setPicture(target, selected));
+  }
+
+  function base64(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''));
+      reader.onerror = () => reject(reader.error ?? new Error('read failed'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function uploadOwn(event: Event & { currentTarget: HTMLInputElement }): Promise<void> {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (file === undefined || busy) return;
+    error = '';
+    if (file.size > MAX_IMAGE_BYTES) {
+      error = API_DETAILS.picture_too_large;
+      return;
+    }
+    busy = true;
+    let image: string;
+    try {
+      image = await base64(file);
+    } catch {
+      busy = false;
+      error = API_DETAILS.picture_format;
+      return;
+    }
+    await settle(await uploadPicture(target, image));
+  }
+</script>
+
+<div class="flow [--flow-space:.75rem]">
+  <h3 bind:this={heading} tabindex="-1" class="text-base font-semibold [text-wrap:balance] focus:outline-none">
+    {photo ? PICKER.photoHeadLead : PICKER.coverHeadLead}{subject}
+  </h3>
+  {#if nothing}
+    <p>{PICKER.noneLead}{subject}{PICKER.noneTail}</p>
+  {:else}
+    <p>{photo ? PICKER.sharedPhoto : PICKER.sharedCover}</p>
+  {/if}
+  {#if items.length > 0 && !nothing}
+    <fieldset class="min-w-0">
+      <legend class="sr-only">{photo ? PICKER.photoHeadLead : PICKER.coverHeadLead}{subject}</legend>
+      <div class="grid max-w-xl grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-3">
+        {#each items as { candidate, source } (candidate.candidateId)}
+          <label class="tile">
+            <input
+              type="radio"
+              name={`${id}-pick`}
+              class="absolute inset-0 m-0 size-full cursor-pointer appearance-none opacity-0"
+              value={candidate.candidateId}
+              checked={selected === candidate.candidateId}
+              onchange={() => (chosen = candidate.candidateId)}
+            />
+            <span class="tile-frame">
+              <img src={candidateURL(candidate.candidateId)} alt="" />
+              <span class="mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="square"
+                  ><path d="M4 12.5l5 5L20 7" /></svg
+                >
+              </span>
+            </span>
+            <span class="text-sm leading-snug [text-wrap:pretty]">
+              <span class="block font-semibold">{sourceName(source, candidate)}</span>
+              <span class="block opacity-80">{candidate.fallback ? album : size(candidate)}</span>
+              {#if candidate.credit !== null}
+                {#if candidate.inUse && creditLink !== null}
+                  <a class="relative link block" href={creditLink} target="_blank" rel="noopener noreferrer"
+                    >{candidate.credit}<span class="sr-only"> {OPENS_IN_NEW_TAB}</span></a
+                  >
+                {:else}
+                  <span class="block">{candidate.credit}</span>
+                {/if}
+              {/if}
+              {#if candidate.inUse}
+                <span class="flex items-center gap-1 font-semibold text-ink-success">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"
+                    ><path d="M4 12.5l5 5L20 7" /></svg
+                  >{PICKER.inUse}
+                </span>
+              {/if}
+            </span>
+          </label>
+        {/each}
+      </div>
+    </fieldset>
+  {/if}
+  {#if pending.length > 0}
+    <div class="max-w-xs" role="status">
+      {PICKER.searchingLead}{stillOut}
+      <progress class="progress progress-primary mt-1 block h-1" aria-label={`${PICKER.searchingLead}${stillOut}`}></progress>
+    </div>
+  {/if}
+  <fieldset class="fieldset p-0 text-sm">
+    <legend class="fieldset-legend pt-0">{PICKER.upload}</legend>
+    <input
+      id={`${id}-file`}
+      type="file"
+      accept=".jpg,.jpeg,.png,.webp"
+      class="file-input w-full max-w-sm"
+      aria-describedby={`${id}-hint${error ? ` ${id}-error` : ''}`}
+      aria-disabled={busy}
+      onchange={uploadOwn}
+    />
+    <p id={`${id}-hint`} class="text-sm whitespace-normal opacity-80">{PICKER.uploadHint}</p>
+  </fieldset>
+  {#if error}
+    <p id={`${id}-error`} class="font-semibold text-ink-error" role="alert">{error}</p>
+  {/if}
+  <div class="flex flex-wrap gap-2 pt-1">
+    {#if nothing}
+      <button type="button" class="btn btn-ghost -ml-3 px-2.5" onclick={() => onclose(false)}>
+        {current.state === 'fallback' ? PICKER.keepAlbum : PICKER.keepPhoto}
+      </button>
+    {:else}
+      <button type="button" class="btn btn-primary" aria-disabled={busy} onclick={use}>
+        {photo ? PICKER.usePhoto : PICKER.useCover}
+      </button>
+      <button type="button" class="btn btn-ghost" onclick={() => onclose(false)}>
+        {photo ? PICKER.keepPhoto : PICKER.keepCover}
+      </button>
+    {/if}
+  </div>
+</div>
+
+<style>
+  /* The radio covers the whole tile, so the tile is one tap target; the credit link sits above it. */
+  .tile {
+    position: relative;
+    display: grid;
+    gap: 0.4rem;
+    align-content: start;
+    cursor: pointer;
+  }
+  /* A picture to choose keeps its printed frame, which turns primary with its shadow and gains a check when chosen. */
+  .tile-frame {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    border: 2px solid var(--color-base-content);
+    border-radius: 2px;
+    box-shadow: 3px 3px 0 0 color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent);
+  }
+  .tile-frame img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+  }
+  .tile:has(input:checked) .tile-frame {
+    overflow: visible;
+    border-color: var(--ink-primary);
+    box-shadow: 3px 3px 0 0 var(--ink-primary);
+  }
+  .tile:has(input:checked) .tile-frame img {
+    clip-path: inset(0);
+  }
+  .mark {
+    position: absolute;
+    top: -0.5rem;
+    right: -0.5rem;
+    display: none;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 50%;
+    background-color: var(--ink-primary);
+    color: var(--color-primary-content);
+  }
+  .tile:has(input:checked) .mark {
+    display: grid;
+  }
+  .tile:has(input:focus-visible) .tile-frame {
+    outline: 2px solid var(--ink-primary);
+    outline-offset: 4px;
+  }
+  @media (hover: hover) {
+    .tile:not(:has(:checked)):hover .tile-frame img {
+      filter: brightness(1.06);
+    }
+  }
+</style>

@@ -1,0 +1,22 @@
+{
+  "candidates": [
+    {
+      "candidate_id": "J4NPLMDAEY65KOAA3MIRTIW5DU",
+      "width": 750,
+      "height": 750,
+      "credit": null,
+      "license": null,
+      "in_use": false,
+      "fallback": false
+    },
+    {
+      "candidate_id": "R6N3MTOURQKO5XVQXXFDIY66K4",
+      "width": 1200,
+      "height": 1200,
+      "credit": null,
+      "license": null,
+      "in_use": false,
+      "fallback": true
+    }
+  ]
+}
