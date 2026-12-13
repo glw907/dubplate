@@ -142,7 +142,7 @@ the members page.
         {#each rows as row, i (row.source)}
           {@const name = SOURCE_NAMES[row.source]}
           <li class="list-row items-center gap-x-2 py-1 pr-1">
-            <span class="w-[2ch] text-end font-mono text-[13px] tabular-nums" aria-hidden="true">{i + 1}</span>
+            <span class="list-number w-[2ch]" aria-hidden="true">{i + 1}</span>
             <div class="min-w-0 leading-snug">
               <span class="font-semibold">{name}</span>
               {#if row.connected === false}

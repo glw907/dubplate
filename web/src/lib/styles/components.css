@@ -80,6 +80,27 @@
 }
 
 /*
+ * The numeral of a numbered or ranked list: the step number on a setup
+ * page, the rank on a source-order list. Mono and tabular so a column
+ * of them lines up, semibold at near body size so it reads as the
+ * marker the eye scans down, and start-aligned so it sits on the
+ * list's own left edge, flush with the rules and the headings above it
+ * rather than floating in the gutter. The call site gives the column
+ * its width (`w-[2ch]`, or a grid track) and its line height. Every
+ * numeral in `web/src` takes this utility; `list-numerals.ts` fails a
+ * hand-rolled one.
+ */
+@utility list-number {
+  :where(&) {
+    font-family: var(--font-mono);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: start;
+  }
+}
+
+/*
  * The label rule under the title: a 3px line, a 2px gap, a 1px line.
  * Preflight's `border-box` counts both borders inside the 6px height.
  */
