@@ -91,6 +91,8 @@ func NewMount(admin ops.Admin, subs ops.Submissions, pics ops.Pictures, prefix s
 
 	handleGranted(m, ops.OpGetSubmissionPictures, pics.GetSubmissionPictures)
 	handleGranted(m, ops.OpUploadPicture, pics.UploadPicture)
+	handleGranted(m, ops.OpSearchPictures, pics.SearchPictures)
+	handleGranted(m, ops.OpSetPicture, pics.SetPicture)
 	return m, nil
 }
 

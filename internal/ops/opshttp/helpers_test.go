@@ -166,6 +166,19 @@ func (f *fakePictures) UploadPicture(_ context.Context, actor identity.Actor, gr
 	return answer[ops.UploadPictureResponse](f.answers, &f.calls, ops.OpUploadPicture, actor, req)
 }
 
+func (f *fakePictures) SearchPictures(_ context.Context, actor identity.Actor, granted ops.Privilege, req ops.SearchPicturesRequest) (ops.SearchPicturesResponse, error) {
+	f.granted = append(f.granted, granted)
+	return answer[ops.SearchPicturesResponse](f.answers, &f.calls, ops.OpSearchPictures, actor, req)
+}
+
+func (f *fakePictures) SetPicture(_ context.Context, actor identity.Actor, granted ops.Privilege, req ops.SetPictureRequest) (ops.SetPictureResponse, error) {
+	f.granted = append(f.granted, granted)
+	return answer[ops.SetPictureResponse](f.answers, &f.calls, ops.OpSetPicture, actor, req)
+}
+
+// testCandidate is a candidate's id, as crypto/rand.Text spells one.
+const testCandidate = "MZXW6YTBOI5GKZLMNFXGOZLSMQ"
+
 // testHash is a stored picture's name: a SHA-256 in lowercase hex.
 const testHash = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 
@@ -184,6 +197,11 @@ func pictureSuccesses() map[ops.Op]fakeAnswer {
 			},
 		}},
 		ops.OpUploadPicture: {resp: ops.UploadPictureResponse{Picture: found}},
+		ops.OpSearchPictures: {resp: ops.SearchPicturesResponse{Candidates: []ops.Candidate{
+			{CandidateID: testCandidate, Width: 1200, Height: 1200, Credit: new("A. Photographer"), License: new("CC BY-SA 4.0")},
+			{CandidateID: testCandidate, Width: 800, Height: 800, InUse: true, Fallback: true},
+		}}},
+		ops.OpSetPicture: {resp: ops.SetPictureResponse{Picture: found}},
 	}
 }
 

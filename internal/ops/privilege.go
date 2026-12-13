@@ -54,6 +54,8 @@ var privileges = map[Op]Privilege{
 
 	OpGetSubmissionPictures: PrivilegeMember,
 	OpUploadPicture:         PrivilegeMember,
+	OpSearchPictures:        PrivilegeMember,
+	OpSetPicture:            PrivilegeMember,
 }
 
 // PrivilegeOf returns the privilege op requires and reports whether op

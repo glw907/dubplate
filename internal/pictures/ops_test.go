@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"image"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -112,7 +113,7 @@ func newOpsFixture(t *testing.T) *opsFixture {
 	f.v = f.s.Service(fakeSubmissions{owners: map[id.ID]identity.UserID{
 		mustID(t, subPending): identity.UserID(mustID(t, memberA)),
 		mustID(t, subOther):   identity.UserID(mustID(t, memberB)),
-	}})
+	}}, t.TempDir(), slog.New(slog.DiscardHandler))
 	return f
 }
 
@@ -404,7 +405,7 @@ func TestUploadPictureGivesUpOnAHeldGate(t *testing.T) {
 	if state, _, hash := f.photoOf(t, row); state != "none" || hash != nil {
 		t.Errorf("row = %s %x after giving up, want it unchanged", state, hash)
 	}
-	if got := f.s.Service(nil).wait; got != 10*time.Second {
+	if got := f.s.Service(nil, "", slog.New(slog.DiscardHandler)).wait; got != 10*time.Second {
 		t.Errorf("an operation's wait = %v, want 10s", got)
 	}
 }

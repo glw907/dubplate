@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"image/color"
 	"image/png"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -237,4 +239,159 @@ func photoSource(t *testing.T, h *store.Handle, row id.ID) string {
 		return ""
 	}
 	return *source
+}
+
+// searchCandidates posts search_pictures as session and returns the
+// candidates, failing the test on any other answer than 200.
+func (a *apiHarness) searchCandidates(session, body string) []ops.Candidate {
+	a.t.Helper()
+	rec := a.call("search_pictures", session, body)
+	var got ops.SearchPicturesResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); rec.Code != http.StatusOK || err != nil {
+		a.t.Fatalf("search_pictures = %d %.200s (%v), want 200", rec.Code, rec.Body, err)
+	}
+	return got.Candidates
+}
+
+// getPath sends one same-origin GET of path with session as its cookie,
+// when non-empty.
+func (a *apiHarness) getPath(method, path, session string) *httptest.ResponseRecorder {
+	a.t.Helper()
+	rec := httptest.NewRecorder()
+	a.handler.ServeHTTP(rec, sessionRequest(method, a.prefix.String()+path, session, "same-origin", ""))
+	return rec
+}
+
+// TestSearchPicturesRefusesWithoutTheRight proves, through the running
+// server, that a member searches only for a picture they may change:
+// another member's album answers not_found and their artist forbidden,
+// whatever the body claims, and a source not turned on answers
+// invalid_request. TestMain fails the run on any dial past loopback, and
+// the files source reads only the staged files.
+func TestSearchPicturesRefusesWithoutTheRight(t *testing.T) {
+	a := newSubmissionHarness(t)
+	staging := environValue(a.environ, "DUBPLATE_STAGING_DIR")
+	subs := seedAlbums(t, a.h, staging, coverImage(t), "member@example.com", "bo@example.com")
+	memberSub, boSub := subs[0], subs[1]
+	waitForCover(t, a.h, memberSub)
+	waitForCover(t, a.h, boSub)
+	boArtist := seedArtist(t, a.h, boSub, "bo@example.com", "", "Joe Higgs")
+	member := a.session("member@example.com", time.Now())
+	for _, tt := range []struct {
+		name   string
+		body   string
+		status int
+		code   string
+	}{
+		{"another member's album", `{"kind":"cover","submission_id":"` + boSub.String() + `","source":"files"}`, http.StatusNotFound, "not_found"},
+		{"an artist another member brought", `{"kind":"photo","artist_id":"` + boArtist.String() + `","source":"wikimedia_commons"}`,
+			http.StatusForbidden, "forbidden"},
+		{"a body naming the right member", `{"kind":"photo","artist_id":"` + boArtist.String() + `","source":"wikimedia_commons","user_id":"` +
+			apiBoID + `"}`, http.StatusForbidden, "forbidden"},
+		{"a source turned off", `{"kind":"cover","submission_id":"` + memberSub.String() + `","source":"deezer"}`, http.StatusBadRequest, "invalid_request"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := a.call("search_pictures", member, tt.body)
+			if rec.Code != tt.status || errorCode(t, rec) != tt.code {
+				t.Fatalf("search_pictures = %d %.200s, want %d %s", rec.Code, rec.Body, tt.status, tt.code)
+			}
+		})
+	}
+}
+
+// TestSetPictureKeepsThePick proves, through the running server, that a
+// member's pick from their own search becomes their album's cover, and
+// that another member can't set it on a picture of their own.
+func TestSetPictureKeepsThePick(t *testing.T) {
+	a := newSubmissionHarness(t)
+	staging := environValue(a.environ, "DUBPLATE_STAGING_DIR")
+	subs := seedAlbums(t, a.h, staging, coverImage(t), "member@example.com", "bo@example.com")
+	memberSub, boSub := subs[0], subs[1]
+	before := waitForCover(t, a.h, memberSub)
+	waitForCover(t, a.h, boSub)
+	// Uploading a new cover first makes the files source's answer a
+	// change, so the pick shows in the row.
+	member, bo := a.session("member@example.com", time.Now()), a.session("bo@example.com", time.Now())
+	cover := `"kind":"cover","submission_id":"` + memberSub.String() + `"`
+	if rec := a.call("upload_picture", member, pictureBody(t, cover, "")); rec.Code != http.StatusOK {
+		t.Fatalf("upload_picture = %d %.200s", rec.Code, rec.Body)
+	}
+	cands := a.searchCandidates(member, `{`+cover+`,"source":"files"}`)
+	if len(cands) != 1 || cands[0].InUse || cands[0].Width != 800 {
+		t.Fatalf("candidates = %+v, want the staged 800 x 800 cover, not in use", cands)
+	}
+	pick := cands[0].CandidateID
+	boCover := `"kind":"cover","submission_id":"` + boSub.String() + `"`
+	if rec := a.call("set_picture", bo, `{`+boCover+`,"candidate_id":"`+pick+`"}`); rec.Code != http.StatusNotFound || errorCode(t, rec) != "not_found" {
+		t.Errorf("bo's set_picture of the member's candidate = %d %.200s, want 404 not_found", rec.Code, rec.Body)
+	}
+	rec := a.call("set_picture", member, `{`+cover+`,"candidate_id":"`+pick+`"}`)
+	var got ops.SetPictureResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); rec.Code != http.StatusOK || err != nil {
+		t.Fatalf("set_picture = %d %.200s (%v), want 200", rec.Code, rec.Body, err)
+	}
+	if got.Picture.Hash == nil || *got.Picture.Hash != before || *got.Picture.Source != "files" {
+		t.Errorf("set_picture = %+v, want the files cover %s back", got.Picture, before)
+	}
+	if now := coverHash(t, a.h, memberSub); now != before {
+		t.Errorf("the cover row holds %s, want the pick %s", now, before)
+	}
+}
+
+// TestCandidateRouteIsTheSearchersOwn proves a candidate reaches only
+// the member whose search found it, with no caching and each header the
+// wire names, while another member, an admin, and a signed-out visitor
+// meet the one 404.
+func TestCandidateRouteIsTheSearchersOwn(t *testing.T) {
+	a := newSubmissionHarness(t)
+	staging := environValue(a.environ, "DUBPLATE_STAGING_DIR")
+	subs := seedAlbums(t, a.h, staging, coverImage(t), "member@example.com")
+	stored := waitForCover(t, a.h, subs[0])
+	member := a.session("member@example.com", time.Now())
+	cands := a.searchCandidates(member, `{"kind":"cover","submission_id":"`+subs[0].String()+`","source":"files"}`)
+	if len(cands) != 1 || !cands[0].InUse {
+		t.Fatalf("candidates = %+v, want the staged cover, in use since the fill stored it", cands)
+	}
+	path := "/pictures/candidates/" + cands[0].CandidateID + ".jpg"
+
+	rec := a.getPath(http.MethodGet, path, member)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET = %d %.80q, want 200", rec.Code, rec.Body)
+	}
+	if sum := sha256.Sum256(rec.Body.Bytes()); hex.EncodeToString(sum[:]) != stored {
+		t.Errorf("body hashes to %x, want the re-encoded cover %s", sum, stored)
+	}
+	for k, v := range map[string]string{
+		"Content-Type":                 "image/jpeg",
+		"Cache-Control":                "no-store",
+		"Content-Security-Policy":      "default-src 'none'; sandbox",
+		"Cross-Origin-Resource-Policy": "same-origin",
+	} {
+		if got := rec.Header().Get(k); got != v {
+			t.Errorf("%s = %q, want %q", k, got, v)
+		}
+	}
+	for _, tt := range []struct {
+		name    string
+		method  string
+		path    string
+		session string
+		status  int
+	}{
+		{"another member", http.MethodGet, path, a.session("bo@example.com", time.Now()), http.StatusNotFound},
+		{"an admin", http.MethodGet, path, a.session("admin@example.com", time.Now()), http.StatusNotFound},
+		{"a signed-out request", http.MethodGet, path, "", http.StatusNotFound},
+		{"an unknown candidate", http.MethodGet, "/pictures/candidates/AAAAAAAAAAAAAAAAAAAAAAAAAA.jpg", member, http.StatusNotFound},
+		{"a POST", http.MethodPost, path, member, http.StatusMethodNotAllowed},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := a.getPath(tt.method, tt.path, tt.session)
+			if rec.Code != tt.status {
+				t.Fatalf("%s = %d %.80q, want %d", tt.method, rec.Code, rec.Body, tt.status)
+			}
+			if tt.status == http.StatusNotFound && rec.Body.String() != wantNotFoundBody {
+				t.Errorf("body = %.60q, want the shell's 404", rec.Body)
+			}
+		})
+	}
 }

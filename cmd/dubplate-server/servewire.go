@@ -153,7 +153,7 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	if err != nil {
 		return nil, err
 	}
-	apiMount, err := opshttp.NewMount(adminService, in.Service(), pics.Service(in.Service()), prefix, apiVerifier(adminConfig), adminConfig.Logger)
+	apiMount, err := opshttp.NewMount(adminService, in.Service(), pics.Service(in.Service(), cfg.WallValue(intake.StagingKey), shell.Logger()), prefix, apiVerifier(adminConfig), adminConfig.Logger)
 	if err != nil {
 		return nil, err
 	}

@@ -228,6 +228,8 @@ var requestSamples = map[ops.Op]string{
 
 	ops.OpGetSubmissionPictures: `{"submission_id":"` + testHandle + `"}`,
 	ops.OpUploadPicture:         `{"kind":"photo","artist_id":"` + testHandle + `","image":"/9j/4AAQ"}`,
+	ops.OpSearchPictures:        `{"kind":"photo","artist_id":"` + testHandle + `","source":"wikimedia_commons"}`,
+	ops.OpSetPicture:            `{"kind":"cover","submission_id":"` + testHandle + `","candidate_id":"` + testCandidate + `"}`,
 }
 
 // TestDocument_PathsMatchTheCatalogBothWays proves every operation the
@@ -566,6 +568,11 @@ func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 		"SubmissionPictures":        {ops.GetSubmissionPicturesResponse{}},
 		"UploadPictureRequest":      {ops.UploadPictureRequest{}},
 		"UploadPictureResponse":     {ops.UploadPictureResponse{}},
+		"SearchPicturesRequest":     {ops.SearchPicturesRequest{}},
+		"Candidate":                 {ops.Candidate{}},
+		"SearchPicturesResponse":    {ops.SearchPicturesResponse{}},
+		"SetPictureRequest":         {ops.SetPictureRequest{}},
+		"SetPictureResponse":        {ops.SetPictureResponse{}},
 	}
 	// Each of these has no struct of its own: a pattern-checked string, a
 	// nullable wrapper, or the error body the next block checks.
@@ -762,6 +769,9 @@ func TestDocument_MalformedRequestsFailTheDocument(t *testing.T) {
 		{ops.OpGetSubmissionPictures, `{}`},
 		{ops.OpUploadPicture, `{"kind":"poster","artist_id":"` + testHandle + `","image":"/9j/4AAQ"}`},
 		{ops.OpUploadPicture, `{"kind":"photo","artist_id":"` + testHandle + `"}`},
+		{ops.OpSearchPictures, `{"kind":"photo","artist_id":"` + testHandle + `"}`},
+		{ops.OpSearchPictures, `{"kind":"photo","artist_id":"` + testHandle + `","source":"Amazon!"}`},
+		{ops.OpSetPicture, `{"kind":"cover","submission_id":"` + testHandle + `","candidate_id":"../x"}`},
 	} {
 		if err := d.checkRequest(t.Context(), tt.op, tt.body); err == nil {
 			t.Errorf("%s accepted the malformed request %s", tt.op, tt.body)

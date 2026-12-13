@@ -1,6 +1,8 @@
 package pictures
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -9,12 +11,32 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/glw907/dubplate/internal/identity"
 )
 
+// A Viewer is the member a request's session verified as, and whether
+// they are an admin.
+type Viewer struct {
+	UserID identity.UserID
+	Admin  bool
+}
+
+type viewerKey struct{}
+
+// WithViewer returns ctx carrying v, for [Store.Handler] to read.
+func WithViewer(ctx context.Context, v Viewer) context.Context {
+	return context.WithValue(ctx, viewerKey{}, v)
+}
+
 // Handler answers GET and HEAD for prefix + "/pictures/<sha256>.jpg"
-// with a stored picture's bytes, the hash in lowercase hex. Any other
-// name, and a hash with no row, answers 404; any other method answers
-// 405. The handler checks no session: its caller mounts it behind one.
+// with a stored picture's bytes, the hash in lowercase hex, and for
+// prefix + "/pictures/candidates/<candidate_id>.jpg" with a candidate's,
+// to the member whose search found it alone. Any other name, a hash with
+// no row, and a candidate that is gone or another member's answer 404;
+// any other method answers 405. The handler verifies no session: its
+// caller mounts it behind one and passes the [Viewer] through
+// [WithViewer].
 func (s *Store) Handler(prefix string) http.Handler {
 	base := prefix + "/" + leafName + "/"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -24,6 +46,10 @@ func (s *Store) Handler(prefix string) http.Handler {
 			return
 		}
 		rest, ok := strings.CutPrefix(r.URL.Path, base)
+		if cid, isCandidate := strings.CutPrefix(rest, "candidates/"); ok && isCandidate {
+			s.serveCandidate(w, r, cid)
+			return
+		}
 		name, jpg := strings.CutSuffix(rest, ".jpg")
 		hash, err := hex.DecodeString(name)
 		// Only the lowercase spelling names a picture, so each has one
@@ -48,12 +74,56 @@ func (s *Store) Handler(prefix string) http.Handler {
 			return
 		}
 		defer func() { _ = f.Close() }()
-		h := w.Header()
-		h.Set("Content-Type", "image/jpeg")
-		h.Set("Cache-Control", "private, max-age=31536000, immutable")
-		h.Set("ETag", `"`+name+`"`)
-		h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
-		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		setImageHeaders(w, "private, max-age=31536000, immutable", name)
 		http.ServeContent(w, r, "", time.Time{}, f)
 	})
+}
+
+// setImageHeaders sets the headers every picture answer carries, a
+// stored picture's or a candidate's, with cache as its Cache-Control and
+// tag as its ETag.
+func setImageHeaders(w http.ResponseWriter, cache, tag string) {
+	h := w.Header()
+	h.Set("Content-Type", "image/jpeg")
+	h.Set("Cache-Control", cache)
+	h.Set("ETag", `"`+tag+`"`)
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+}
+
+// serveCandidate answers the candidate named rest, "<candidate_id>.jpg",
+// to the member whose search found it, while they may still change the
+// row it was found for: an admin demoted since the search no longer
+// sees one found for another member's row.
+func (s *Store) serveCandidate(w http.ResponseWriter, r *http.Request, rest string) {
+	cid, jpg := strings.CutSuffix(rest, ".jpg")
+	v, signed := r.Context().Value(viewerKey{}).(Viewer)
+	if !jpg || !signed || v.UserID.IsZero() {
+		http.NotFound(w, r)
+		return
+	}
+	c, ok := candidatesOf(s).get(cid, v.UserID)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	table := "artist_photos"
+	if c.target.cover {
+		table = "covers"
+	}
+	var owner *identity.UserID
+	err := s.h.QueryRow(r.Context(), `SELECT user_id FROM `+table+` WHERE id = ?`, c.target.row).Scan(&owner)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		http.NotFound(w, r)
+		return
+	case err != nil:
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	case !canChange(v.Admin, v.UserID, owner):
+		http.NotFound(w, r)
+		return
+	}
+	setImageHeaders(w, "no-store", cid)
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(c.pic.jpeg))
 }
