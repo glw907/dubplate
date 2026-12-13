@@ -995,6 +995,30 @@ Swept first. Each sweep places these items or drops them.
   Placement: unplaced.
 
 
+- [ ] **#245** The `never-filled` setup row prints field values unredacted. `#improvement` `#pictures` *(2026-12-12)*
+  The row's detail line in `web/scripts/rendered/setup.ts` prints the form's field values. Only fixture data is at
+  stake today. Redact them before a row ever reads a real value. Found by `setup-pages` (PR #65, final reads).
+  Placement: unplaced.
+
+- [ ] **#246** Save may stay locked after a navigation that ends without throwing. `#bug` `#pictures` *(2026-12-12)*
+  If a navigation ends while the page stays mounted, the setup page's Save stays locked until a reload
+  (`SetupPage.svelte:156-163`). The reviewers could not confirm that the case can happen. Check it, then fix or close.
+  Found by `setup-pages` (PR #65).
+  Placement: unplaced.
+
+- [ ] **#247** Focus may jump to the first field when the admin moves it during the setup recheck. `#improvement` `#pictures` `#a11y` *(2026-12-12)*
+  The recheck's read can move focus (`SetupPage.svelte:102`). Keep focus where the admin put it. Found by
+  `setup-pages` (PR #65).
+  Placement: unplaced.
+
+- [ ] **#248** A corrected source token does not wake rows that have stopped retrying. `#improvement` `#pictures` *(2026-12-12)*
+  The digest records only whether a token is set. A wrong Discogs or Spotify token makes rows use their eight tries
+  over about three days, and saving the right token later changes nothing until an admin reorders or toggles a source.
+  Add a non-secret save marker, such as the token file's modification time, to the digest. Found by `walk-retry`
+  (PR #71); the spec does not name the behavior.
+  Placement: unplaced.
+
+
 
 ## Won't do
 

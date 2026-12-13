@@ -9,15 +9,21 @@ up with the names, and on a narrow one it spans the row.
 
 A stopped row offers Resume; a paused row (the page closed while it
 sent) asks for the same files again, and names a picked file that is
-none of them. An accepted row holds its pictures. The row itself takes focus (the
+none of them. Past the bytes, a check that didn't finish and a lookup
+that couldn't run each offer one try again and Cancel the upload; a
+stalled step says nothing needs doing; an album MusicBrainz didn't find
+opens its fixes (`NoMatch`); and a refusal gives its reasons
+(`Refused`). An accepted row holds its pictures. The row itself takes focus (the
 "need you" links and an action that ends its panel land there), and
 each action is described by the album's name, so rows' buttons tell
 apart.
 -->
 <script lang="ts">
-  import { LIST, SENDING } from '#lib/copy/upload.js';
+  import { LIST, SENDING, WAITING } from '#lib/copy/upload.js';
   import RowPictures from '../RowPictures.svelte';
   import type { Upload } from '../store.svelte.js';
+  import NoMatch from './NoMatch.svelte';
+  import Refused from './Refused.svelte';
   import Sleeve from './Sleeve.svelte';
   import { megabytes, viewOf } from './status.js';
 
@@ -29,9 +35,28 @@ apart.
     onpick: (row: Upload, files: File[]) => void;
     /** Ends the row's upload. */
     oncancel: (row: Upload) => void;
+    /** Tries a check or a lookup again. */
+    onretry: (row: Upload) => void;
+    /** Ends a pushed-back upload so the member can send it again with fixed names. */
+    onfixnames: (row: Upload) => void;
+    /** Moves a refusal to "Earlier". */
+    ondismiss: (row: Upload) => void;
+    /** Moves focus to the row once an action ends its panel. */
+    onsettled: (row: Upload) => void;
   }
 
-  let { row, onresume, onpick, oncancel }: Props = $props();
+  let { row, onresume, onpick, oncancel, onretry, onfixnames, ondismiss, onsettled }: Props = $props();
+
+  /** The detail panel a row past its bytes opens, or null: the bytes' own panel speaks while there are bytes to send. */
+  const panel = $derived.by(() => {
+    if (row.phase !== 'idle') return null;
+    if (row.state === 'check_unfinished') return { kind: 'waiting', more: WAITING.unfinishedMore, again: WAITING.checkAgain } as const;
+    if (row.state === 'match_unavailable') return { kind: 'waiting', more: WAITING.unavailableMore, again: WAITING.lookAgain } as const;
+    if (row.stalled && (row.state === 'checking' || row.state === 'matching')) return { kind: 'slow' } as const;
+    if (row.state === 'pushed_back') return { kind: 'no-match' } as const;
+    if (row.state === 'rejected') return { kind: 'refused' } as const;
+    return null;
+  });
 
   const view = $derived(viewOf(row));
   const canCancel = $derived(row.state === 'uploading' && row.phase !== 'idle');
@@ -50,7 +75,7 @@ apart.
 
   // A cancel on its way keeps focus on its button: aria-disabled, not disabled.
   function cancel(): void {
-    if (!row.cancelling) oncancel(row);
+    if (!row.cancelling && !row.acting) oncancel(row);
   }
 </script>
 
@@ -132,6 +157,34 @@ apart.
             {SENDING.pickAgain}
           </button>
         </div>
+      {/if}
+    </div>
+  {/if}
+  {#if panel !== null}
+    <div class="flow mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm [--flow-space:.5rem] [text-wrap:pretty] @md:ml-[6.85rem]">
+      {#if row.error}<p class="font-semibold text-ink-error">{row.error}</p>{/if}
+      {#if panel.kind === 'waiting'}
+        <p>{panel.more}</p>
+        <div class="flex flex-wrap gap-2 pt-1">
+          <button type="button" class="btn btn-primary" aria-describedby={nameId} aria-disabled={row.acting} onclick={() => onretry(row)}>
+            {panel.again}
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost"
+            aria-describedby={nameId}
+            aria-disabled={row.cancelling || row.acting}
+            onclick={cancel}
+          >
+            {WAITING.cancelUpload}
+          </button>
+        </div>
+      {:else if panel.kind === 'slow'}
+        <p>{WAITING.slowMore}</p>
+      {:else if panel.kind === 'no-match'}
+        <NoMatch {row} {nameId} {onretry} oncancel={cancel} {onfixnames} {onsettled} />
+      {:else}
+        <Refused {row} {nameId} {ondismiss} />
       {/if}
     </div>
   {/if}

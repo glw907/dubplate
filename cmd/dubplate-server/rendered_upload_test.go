@@ -37,6 +37,21 @@ var renderedUploadRows = []renderedRow{
 	{id: "upload/signed-out-recovers", consumptions: 1},
 	// One context with motion and one without.
 	{id: "upload/reduced-motion", consumptions: 2},
+	{id: "upload/state/uploading", consumptions: 1},
+	{id: "upload/state/checking", consumptions: 1},
+	{id: "upload/state/check_unfinished", consumptions: 1},
+	{id: "upload/state/matching", consumptions: 1},
+	{id: "upload/state/pushed_back", consumptions: 1},
+	{id: "upload/state/match_unavailable", consumptions: 1},
+	{id: "upload/state/accepted", consumptions: 1},
+	{id: "upload/state/rejected", consumptions: 1},
+	{id: "upload/state/cancelled", consumptions: 1},
+	{id: "upload/state/expired", consumptions: 1},
+	{id: "upload/retry", consumptions: 1},
+	{id: "upload/route-unlisted", consumptions: 1},
+	{id: "upload/route-unlisted-refused", consumptions: 1},
+	{id: "upload/dismiss-persists", consumptions: 1},
+	{id: "upload/summary-links", consumptions: 1},
 }
 
 // renderedUploadCaptures are the page's own capture-matrix states, which
@@ -53,4 +68,12 @@ var renderedUploadCaptures = []renderedCaptureState{
 	{id: "upload-trouble", consumptions: 1},
 	{id: "upload-resume", consumptions: 1},
 	{id: "upload-signed-out", consumptions: 1},
+	{id: "upload-checking-matching", consumptions: 1},
+	{id: "upload-matched", consumptions: 1},
+	{id: "upload-push-back", consumptions: 1},
+	{id: "upload-push-back-published", consumptions: 1},
+	{id: "upload-push-back-unlisted", consumptions: 1},
+	{id: "upload-rejected", consumptions: 1},
+	{id: "upload-history", consumptions: 1},
+	{id: "upload-every-state", consumptions: 1},
 }
