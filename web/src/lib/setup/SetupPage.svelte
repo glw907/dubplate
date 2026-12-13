@@ -238,7 +238,7 @@ the client router can render the page with no request to the server.
       <ol role="list" class="divide-base-300 border-base-300 divide-y border-y">
         {#each details.steps as step, i (i)}
           <li class="grid grid-cols-[2ch_minmax(0,1fr)] gap-x-3 py-3">
-            <span class="text-end font-mono text-[13px] leading-6 tabular-nums" aria-hidden="true">{i + 1}</span>
+            <span class="list-number leading-6" aria-hidden="true">{i + 1}</span>
             <div class="flow [--flow-space:.5rem] [text-wrap:pretty]">
               <p><StepText text={step.text} href={step.href} /></p>
               {#if step.copy}

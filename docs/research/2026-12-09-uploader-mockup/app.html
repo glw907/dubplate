@@ -212,7 +212,7 @@ const ext = html => html.replace('</a>', `${newTab}</a>`).replace('<a class="lin
 const warnNote = t => `<div role="note" class="alert alert-soft alert-warning border-warning text-base-content text-sm py-2 px-3">${t}</div>`;
 const copyValue = (v, label) => `<div class="join w-full sm:w-auto"><input readonly class="input join-item min-w-0 flex-1 font-mono text-[13px] sm:w-72" value="${v}" aria-label="${label}"><button type="button" class="btn join-item" aria-label="${C.su_copy} ${label}">${C.su_copy}</button></div>`;
 function step(n, body, extra = '') {
-  return `<li class="grid grid-cols-[2ch_minmax(0,1fr)] gap-x-3 py-3"><span class="font-mono text-[13px] tabular-nums text-end leading-6" aria-hidden="true">${n}</span>
+  return `<li class="grid grid-cols-[2ch_minmax(0,1fr)] gap-x-3 py-3"><span class="font-mono tabular-nums leading-6" style="font-size:15px;font-weight:600;text-align:start" aria-hidden="true">${n}</span>
     <div class="flow [--flow-space:.5rem] [text-wrap:pretty]"><p>${body}</p>${extra}</div></li>`;
 }
 function field(id, label, hint, { type = 'text', error = '', value = '' } = {}) {
