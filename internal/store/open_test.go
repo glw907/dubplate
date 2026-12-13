@@ -22,8 +22,9 @@ import (
 // binaryHead is the embedded migration set's highest version, the
 // version every mode opens a store at: 0001_ledger, 0002_jobs,
 // 0003_catalog, 0004_settings, 0005_routed, 0006_intake,
-// 0007_snake_case, 0008_pictures, and 0009_artist_photos.
-const binaryHead = 9
+// 0007_snake_case, 0008_pictures, 0009_artist_photos, and
+// 0010_picture_walks.
+const binaryHead = 10
 
 // openBusy is the busy timeout every open-mode test passes.
 const openBusy = 2 * time.Second
@@ -69,8 +70,8 @@ func buildStore(t *testing.T, stateDir string, through int) leaf {
 
 // futureLedgerRow sets a store to one version above binaryHead and
 // records that version in the ledger, as a newer binary would.
-const futureLedgerRow = `PRAGMA user_version = 10;
-INSERT INTO migrations (version, name, sha256) VALUES (10, '0010_future.sql', '0000000000000000000000000000000000000000000000000000000000000000');`
+const futureLedgerRow = `PRAGMA user_version = 11;
+INSERT INTO migrations (version, name, sha256) VALUES (11, '0011_future.sql', '0000000000000000000000000000000000000000000000000000000000000000');`
 
 // hashFile returns the SHA-256 of path's bytes. A caller hashes a
 // database file only with every connection to it in the test process
@@ -290,7 +291,7 @@ func TestOpenWrite_RefusesAllButCurrent(t *testing.T) {
 			name:      "older",
 			setup:     func(t *testing.T, stateDir string) { buildStore(t, stateDir, 2) },
 			wantState: StateOlder,
-			wantText:  []string{"at version 2", "binary at version 9", "start serve to migrate"},
+			wantText:  []string{"at version 2", "binary at version 10", "start serve to migrate"},
 		},
 		{
 			name: "newer",
@@ -299,7 +300,7 @@ func TestOpenWrite_RefusesAllButCurrent(t *testing.T) {
 				rawExec(t, l.dbPath, futureLedgerRow)
 			},
 			wantState: StateNewer,
-			wantText:  []string{"at version 10", "binary's version 9"},
+			wantText:  []string{"at version 11", "binary's version 10"},
 		},
 	}
 	for _, tt := range tests {

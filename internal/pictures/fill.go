@@ -29,9 +29,14 @@ const (
 // connection.
 const writeWait = 10 * time.Second
 
-// maxPhotoWalksARound bounds one round's photo walks, so a long queue
-// lets the round end and its errors surface.
-const maxPhotoWalksARound = 12
+// maxPhotoWalksARound bounds one round's photo walks, and
+// maxCoverWalksAgainARound the cover rows one round walks again, so a
+// long queue or a new plan's backfill lets the round end and its errors
+// surface.
+const (
+	maxPhotoWalksARound      = 12
+	maxCoverWalksAgainARound = 12
+)
 
 // RunFill gives each accepted album a cover row and each accepted
 // upload's artists their rows, links, and photos, at once and then every
@@ -95,26 +100,29 @@ func (s *Store) fillOnce(ctx context.Context, staging string, log *slog.Logger) 
 // fillCovers walks a cover for each accepted album that has no cover row
 // and writes the row, in the order the albums were accepted, so the
 // first upload of a release is the one its row names. A walk that keeps
-// nothing writes a none row. It returns an error only when the albums or
-// the plan can't be read, or ctx ends.
+// nothing writes a none row. After those it walks again up to
+// maxCoverWalksAgainARound none rows whose try has come due or whose
+// plan differs from the one in force, through the first accepted upload
+// of each key. It returns an error only when
+// the albums, the rows, or the plan can't be read, or ctx ends.
 func (s *Store) fillCovers(ctx context.Context, staging string, w walker) error {
-	releases, unlisted, err := s.coverKeys(ctx)
+	plan, err := w.plan.digest(ctx)
+	if err != nil {
+		return err
+	}
+	rows, err := s.coverRows(ctx, plan)
 	if err != nil {
 		return err
 	}
 	albums, err := intake.AcceptedAlbums(ctx, s.h, staging, func(sub id.ID, release string) bool {
-		if release != "" {
-			return !releases[release]
-		}
-		return !unlisted[sub]
+		r, ok := rows.of(release, sub)
+		return !ok || r.again
 	})
 	if err != nil {
 		return err
 	}
-	for _, a := range albums {
-		if a.ReleaseID != "" && releases[a.ReleaseID] {
-			continue
-		}
+	for _, a := range coverQueue(albums, rows) {
+		row, _ := rows.of(a.ReleaseID, a.Submission)
 		steps, err := w.steps(ctx, kindCover)
 		if err != nil {
 			return err
@@ -123,7 +131,13 @@ func (s *Store) fillCovers(ctx context.Context, staging string, w walker) error 
 			extras: a.Extras, audio: a.Audio}
 		res, err := walk(ctx, t, steps, w.log.With("submission", a.Submission.String()))
 		if err == nil {
-			err = s.writeCover(ctx, a, res.kept)
+			rec := s.record(res, row.prior, plan)
+			if row.again {
+				key, v := coverKey(a)
+				err = s.updatePicture(ctx, `UPDATE covers`+pictureUpdate+key+` = ? AND state = ?`, v, stateNone, res.kept, rec)
+			} else if err = s.writeCover(ctx, a, res.kept); err == nil {
+				err = s.recordCover(ctx, a, res.kept, rec)
+			}
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -132,39 +146,93 @@ func (s *Store) fillCovers(ctx context.Context, staging string, w walker) error 
 			// One album's failure leaves its row unwritten for the next
 			// round and holds up none of the albums after it.
 			w.log.Error("cover fill skipped an album", "submission", a.Submission.String(), "error", err)
-			continue
-		}
-		if a.ReleaseID != "" {
-			releases[a.ReleaseID] = true
 		}
 	}
 	return nil
 }
 
-// coverKeys reads the key of every cover row: the release ids, and the
-// submissions of unlisted albums.
-func (s *Store) coverKeys(ctx context.Context) (map[string]bool, map[id.ID]bool, error) {
-	type key struct {
+// coverQueue orders one round's cover walks: each album whose key has
+// no row, then up to maxCoverWalksAgainARound albums whose row is walked
+// again, each in accepted order and each key once, so the first
+// accepted upload of a release is the one walked.
+func coverQueue(albums []intake.AcceptedAlbum, rows coverRows) []intake.AcceptedAlbum {
+	var fresh, again []intake.AcceptedAlbum
+	seen := map[string]bool{}
+	for _, a := range albums {
+		if a.ReleaseID != "" {
+			if seen[a.ReleaseID] {
+				continue
+			}
+			seen[a.ReleaseID] = true
+		}
+		if _, ok := rows.of(a.ReleaseID, a.Submission); !ok {
+			fresh = append(fresh, a)
+		} else if len(again) < maxCoverWalksAgainARound {
+			again = append(again, a)
+		}
+	}
+	return append(fresh, again...)
+}
+
+// A coverWalk is what the fill needs of a cover row: whether to walk it
+// again, as a none row whose try has come due or whose last walk ran
+// under another plan, and the failed walks it carries into that walk.
+type coverWalk struct {
+	again bool
+	prior int
+}
+
+// coverRows holds the cover rows by key: by release id, and by the
+// submission of an unlisted album.
+type coverRows struct {
+	releases map[string]coverWalk
+	unlisted map[id.ID]coverWalk
+}
+
+// of returns the row of an album's key, its release id or, when that is
+// empty, its submission, and reports whether the row exists.
+func (c coverRows) of(release string, sub id.ID) (coverWalk, bool) {
+	if release != "" {
+		r, ok := c.releases[release]
+		return r, ok
+	}
+	r, ok := c.unlisted[sub]
+	return r, ok
+}
+
+// coverRows reads every cover row's key and whether a walk under plan
+// takes it again.
+func (s *Store) coverRows(ctx context.Context, plan string) (coverRows, error) {
+	type row struct {
 		release  sql.NullString
 		unlisted *id.ID
+		state    string
+		tries    int
+		next     sql.NullInt64
+		walked   *string
 	}
-	keys, err := store.QueryAll(ctx, s.h, func(rows *sql.Rows) (key, error) {
-		var k key
-		return k, rows.Scan(&k.release, &k.unlisted)
-	}, `SELECT mb_release_id, unlisted_submission_id FROM covers`)
+	rows, err := store.QueryAll(ctx, s.h, func(rows *sql.Rows) (row, error) {
+		var r row
+		return r, rows.Scan(&r.release, &r.unlisted, &r.state, &r.tries, &r.next, &r.walked)
+	}, `SELECT mb_release_id, unlisted_submission_id, state, tries, next_try_at, walked_plan FROM covers`)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read cover keys: %w", err)
+		return coverRows{}, fmt.Errorf("read the cover rows: %w", err)
 	}
-	releases, unlisted := map[string]bool{}, map[id.ID]bool{}
-	for _, k := range keys {
-		if k.release.Valid {
-			releases[k.release.String] = true
+	now := s.now().UnixMicro()
+	c := coverRows{releases: map[string]coverWalk{}, unlisted: map[id.ID]coverWalk{}}
+	for _, r := range rows {
+		cr := coverWalk{
+			again: r.state == stateNone && ((r.next.Valid && r.next.Int64 <= now) || r.walked == nil || *r.walked != plan),
+			prior: priorTries(r.tries, r.walked, plan),
 		}
-		if k.unlisted != nil {
-			unlisted[*k.unlisted] = true
+		if r.release.Valid {
+			c.releases[r.release.String] = cr
+		}
+		if r.unlisted != nil {
+			c.unlisted[*r.unlisted] = cr
 		}
 	}
-	return releases, unlisted, nil
+	return c, nil
 }
 
 // writeCover writes a's cover row: found with k's picture and its
@@ -184,6 +252,55 @@ func (s *Store) writeCover(ctx context.Context, a intake.AcceptedAlbum, k *kept)
 			id.New(), release, unlisted, a.Submission, a.Uploader, p.picture, p.state, p.source, p.credit, p.license,
 			p.sourceURL, s.now().UnixMicro()); err != nil {
 			return fmt.Errorf("insert cover of %s: %w", a.Submission, err)
+		}
+		return nil
+	})
+}
+
+// recordCover writes rec's retry columns on the cover row of a's key
+// that writeCover just wrote from k, while it still holds the state k
+// gave it. It is a write of its own, after the row's, and a row it
+// never reaches keeps no plan, so the next round walks it again.
+func (s *Store) recordCover(ctx context.Context, a intake.AcceptedAlbum, k *kept, rec walkRecord) error {
+	key, v := coverKey(a)
+	state := stateNone
+	if k != nil {
+		state = stateFound
+	}
+	ctx, cancel := context.WithTimeout(ctx, writeWait)
+	defer cancel()
+	return s.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE covers SET tries = ?, next_try_at = ?, walked_plan = ? WHERE `+key+` = ? AND state = ?`,
+			rec.tries, rec.next, rec.plan, v, state); err != nil {
+			return fmt.Errorf("record the walk of the cover of %s: %w", a.Submission, err)
+		}
+		return nil
+	})
+}
+
+// coverKey returns the column that keys a's cover row and its value:
+// the release id of a matched album, the submission of an unlisted one.
+func coverKey(a intake.AcceptedAlbum) (string, any) {
+	if a.ReleaseID != "" {
+		return "mb_release_id", a.ReleaseID
+	}
+	return "unlisted_submission_id", a.Submission
+}
+
+// pictureUpdate is the body of the statement that sets a walked row's
+// picture and walk record, between its table and its key column.
+const pictureUpdate = ` SET picture_id = ?, state = ?, source = ?, credit = ?, license = ?, source_url = ?,
+	tries = ?, next_try_at = ?, walked_plan = ?, updated_at = ? WHERE `
+
+// updatePicture runs update, a pictureUpdate statement keyed by v and
+// guarded on was, the state the walk read, to set the row's picture to
+// k's, or to none when k is nil, with rec's walk record. A row another
+// writer set in the meantime, as a member's upload does, is left alone.
+func (s *Store) updatePicture(ctx context.Context, update string, v any, was string, k *kept, rec walkRecord) error {
+	return s.writePicture(ctx, k, func(ctx context.Context, tx *store.Tx, p pictureColumns) error {
+		if _, err := tx.Exec(ctx, update, p.picture, p.state, p.source, p.credit, p.license, p.sourceURL,
+			rec.tries, rec.next, rec.plan, s.now().UnixMicro(), v, was); err != nil {
+			return fmt.Errorf("set a walked picture: %w", err)
 		}
 		return nil
 	})
@@ -240,22 +357,33 @@ func nullIfEmpty(s string) any {
 	return s
 }
 
-// fillPhotos walks a photo for up to maxPhotoWalksARound artist rows no
-// walk has looked at, oldest row first: a matched artist once its links
-// are stored, an unlisted one at once. A walk that keeps nothing leaves
-// the row at none. It returns an error when the queue or the plan can't
-// be read, a row can't be written, or ctx ends.
+// fillPhotos walks a photo for up to maxPhotoWalksARound artist rows,
+// oldest row first: each no walk has looked at, a matched artist once
+// its links are stored and an unlisted one at once, and each none row
+// whose try has come due or whose plan differs from the one in force. A
+// walk that keeps nothing leaves the row at none. It returns an error
+// when the queue or the plan can't be read, a row can't be written, or
+// ctx ends.
 func (s *Store) fillPhotos(ctx context.Context, w walker) error {
+	plan, err := w.plan.digest(ctx)
+	if err != nil {
+		return err
+	}
 	type queued struct {
-		row   id.ID
-		name  string
-		links sql.NullString
+		row    id.ID
+		name   string
+		links  sql.NullString
+		state  string
+		tries  int
+		walked *string
 	}
 	queue, err := store.QueryAll(ctx, s.h, func(rows *sql.Rows) (queued, error) {
 		var q queued
-		return q, rows.Scan(&q.row, &q.name, &q.links)
-	}, `SELECT id, name, links FROM artist_photos WHERE state = ? AND (links_at IS NOT NULL OR mb_artist_id IS NULL)
-		ORDER BY rowid LIMIT ?`, statePending, maxPhotoWalksARound)
+		return q, rows.Scan(&q.row, &q.name, &q.links, &q.state, &q.tries, &q.walked)
+	}, `SELECT id, name, links, state, tries, walked_plan FROM artist_photos
+		WHERE (state = ? AND (links_at IS NOT NULL OR mb_artist_id IS NULL))
+			OR (state = ? AND (next_try_at <= ? OR walked_plan IS NOT ?))
+		ORDER BY rowid LIMIT ?`, statePending, stateNone, s.now().UnixMicro(), plan, maxPhotoWalksARound)
 	if err != nil {
 		return fmt.Errorf("read the photo queue: %w", err)
 	}
@@ -275,22 +403,10 @@ func (s *Store) fillPhotos(ctx context.Context, w walker) error {
 		if err != nil {
 			return err
 		}
-		if err := s.writePhoto(ctx, q.row, res.kept); err != nil {
+		rec := s.record(res, priorTries(q.tries, q.walked, plan), plan)
+		if err := s.updatePicture(ctx, `UPDATE artist_photos`+pictureUpdate+`id = ? AND state = ?`, q.row, q.state, res.kept, rec); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// writePhoto sets the pending artist row's picture to k's, or to none
-// when k is nil. A row a walk already set is left alone.
-func (s *Store) writePhoto(ctx context.Context, row id.ID, k *kept) error {
-	return s.writePicture(ctx, k, func(ctx context.Context, tx *store.Tx, p pictureColumns) error {
-		if _, err := tx.Exec(ctx, `UPDATE artist_photos SET picture_id = ?, state = ?, source = ?, credit = ?, license = ?,
-			source_url = ?, updated_at = ? WHERE id = ? AND state = ?`,
-			p.picture, p.state, p.source, p.credit, p.license, p.sourceURL, s.now().UnixMicro(), row, statePending); err != nil {
-			return fmt.Errorf("set the photo of artist row %s: %w", row, err)
-		}
-		return nil
-	})
 }
