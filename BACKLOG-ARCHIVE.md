@@ -2,6 +2,62 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#8** tus-js-client 5.0 watch item: `web/package.json` pins 4.3.1. Record the 5.0 upgrade verdict at the intake
+  round's uploader pass, under the dependency-upgrade sweep. #upload #milestone:intake *(swept 2026-11-30)*
+  Done: `dependency-sweep` (PR #77, merged 2026-12-12) records the verdict: tus-js-client stays at 4.3.1, because 5.0
+  is a prerelease. The next sweep looks again.
+
+- [x] **#152** A throw in one rendered row (a locator timeout) kills the whole script, because the rows use
+  `try/finally` with no catch: a mutation then shows as an aborted run with no per-row failures, so "these capture
+  rows must fail" proofs cannot name rows. Catch per row and report it. Found by `cleanup-web`'s T2 and T4 mutation
+  runs (PR #15) #test #web #gate (2026-11-16) *(swept 2026-11-30)*
+  Done: `page-shells` (PR #57, merged 2026-12-12) catches every row step's throw and reports it, with a mutation
+  proof.
+
+- [x] **#73** Doc correction: the visual identity spec's "Copy" section
+  (`docs/specs/2026-09-24-visual-identity-design.md:338`) still carries the old note about W's section 19. The
+  `internal/serve` typo is gone (`93c2fd7d`). Found by the alignment pass, PR #2 *(swept 2026-11-30)*
+  Done: `spec-amendments` and `page-shells` (merged 2026-12-10 to 2026-12-12) removed the old note from the identity
+  spec's "Copy" section.
+
+- [x] **#187** Artist images, with a way to fill them `#feature` `#pipeline` *(2026-11-24)* The streamer spec leaves
+  artist images out (`docs/specs/2026-09-07-streamer-2-0-design.md:1094`). The pavilion Navidrome showed the gap on
+  2026-11-24: 165 track artists had no image, chiefly the track artists of compilations, who have no folder of their
+  own and whom Deezer often misses. Every one carried a MusicBrainz ID, which is the key a fill needs (MusicBrainz URL
+  links to Wikidata's image, Bandcamp, Discogs). To consider: where dubplate keeps an artist image apart from album
+  folders, which sources it reads and in what order, and how an owner supplies one by hand when no source has it.
+  dubplate will need a Discogs token or a Spotify app for artist info: the keyless sources (Deezer, Wikidata,
+  Bandcamp) miss most underground compilation artists, and TheAudioDB's free key no longer looks artists up by
+  MusicBrainz ID (Geoff, 2026-11-24). Consider only sources dubplate can reach through an API (Geoff, 2026-11-24):
+  MusicBrainz, Wikidata and Commons, Discogs (token), Deezer, the Spotify Web API (free app), and the Apple Music API
+  (paid developer account). Bandcamp, Apple's web pages, social avatars, and Beatport (partner-only API) are page
+  scrapes. Raised by Geoff during the Fresh Tracks work. dubplate needs to solve this in its catalog, more formally
+  than the pavilion fill, which only works around Navidrome (Geoff, 2026-11-25). The pavilion fill's probes, source
+  counts, and design calls are in `docs/research/2026-11-25-artist-image-sources.md`, and its design is the
+  workstation spec `docs/specs/2026-11-24-artist-photos-design.md`. *(swept 2026-11-30)*
+  Done: the picture tasks of `docs/specs/2026-12-09-intake-web-and-pictures.md`: `picture-settings` (PR #51),
+  `picture-store` (PR #53), `artist-rows` (PR #59), `picture-backup` (PR #58), `source-tokens` (PR #60), `picture-ops`
+  (PR #67), `source-walk` (PR #64), `walk-retry` (PR #71), `picture-search` (PR #70), the four sources (PRs #72 to
+  #75), `covers-admin` (PR #63), `setup-pages` (PR #65), and `uploader-pictures` (PR #79), merged 2026-12-10 to
+  2026-12-13.
+
+- [x] **#84** `intake-2`'s planner carries these `intake-1` left out by design: AC 11's two client halves (a dropped
+  response ending in the client's success, a lost 201 ending in an upload through `uploadUrl`); AC 23's two race
+  clauses through `matching` and `route_unlisted`; AC 26's `route_unlisted` column and its `pushed-back` and
+  `match-unavailable` rows; AC 27's `matching` half; the `matching` stall rule and the startup re-queue of `matching`
+  (a passing album waits in `matching` with no exit until the probe lands, so `intake-1` must not deploy before
+  `intake-2`); `RequireMember`, the page gate, which is not yet written and lands with the uploader page; and the
+  separate tracks' entered artist and title (`entered_artist`, `entered_title` are NULL), which land with the form.
+  The album's route at create has landed (`internal/intake/submission.go:173-176`). Found by the `intake-1` pass, 2026-10-12 #milestone:intake *(swept 2026-11-30)*
+  Done: `intake-names` (PR #52, the tracks' entered names), `page-shells` (PR #57, `RequireMember`), and `uploader-
+  sending` (PR #69, AC 11's client halves), with the matching stall rule, the startup re-queue, and `route_unlisted`
+  already in the server half (PRs #46 to #49). Merged 2026-12-10 to 2026-12-12.
+
+- [x] **#58** The uploader takes the theme and component-layer pass's S13 and a11y S7: picked images live at stable
+  paths. Carried from the alignment pass, 2026-10-11 #web #milestone:intake *(swept 2026-11-30)*
+  Done: `control-system` (PR #54) took the input shadow, the night keyline, and the mono utilities, and `uploader-
+  ready` (PR #62) put the picked photos at `web/src/lib/photos/`.
+
 - [x] **#220** Entered names refuse no control or bidi characters. `route_unlisted` checks `entered_artist` and
   `entered_album` for blank and for 512 bytes, where `invalid_display_name` also refuses tabs and line breaks.
   Nothing reads the names yet; refuse them (and bidi overrides) before the first reader, the uploader page or an
