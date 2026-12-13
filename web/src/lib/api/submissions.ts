@@ -7,7 +7,7 @@
  * `refused_manifest` with every reason the server listed.
  */
 import { resolve } from '$app/paths';
-import { isRecord, type Failure } from './request.js';
+import { isRecord, oneOf, post, type Failure, type Result } from './request.js';
 
 /** The seven answers to where the music came from, as `create_submission` takes them. */
 export const SOURCES = ['bought', 'free_download', 'cd', 'vinyl', 'own_recording', 'gift', 'other'] as const;
@@ -184,4 +184,166 @@ export async function createSubmission(s: NewSubmission): Promise<CreateResult> 
   const rejects = rejectsOf(error.rejects);
   if (rejects !== null && response.status === 400) return { kind: 'refused_manifest', failure, rejects };
   return { kind: 'failure', failure, reasons: rejects === null ? [] : [...rejects.submission, ...rejects.files.map((f) => f.reason)] };
+}
+
+/** Every state a submission can hold, in journey order (`internal/intake/submission.go`). */
+export const STATES = [
+  'uploading',
+  'checking',
+  'check_unfinished',
+  'matching',
+  'pushed_back',
+  'match_unavailable',
+  'accepted',
+  'rejected',
+  'cancelled',
+  'expired'
+] as const;
+
+export type State = (typeof STATES)[number];
+
+/** One row of `list_submissions`: the member's own submission, newest first. */
+export interface SubmissionSummary {
+  submissionId: string;
+  state: State;
+  verdictUnit: 'album' | 'track';
+  artist: string;
+  album: string;
+  route: '' | 'unlisted';
+}
+
+/**
+ * One file of `get_submission`: its id, its path and size, whether its
+ * bytes arrived, and the reason the check refused it, or null.
+ */
+export interface SubmissionFile {
+  fileId: string;
+  path: string;
+  size: number;
+  received: boolean;
+  reason: Reason | null;
+}
+
+/** One step of a submission's journey: a state it entered, or `stalled`, with the reason it carried. */
+export interface SubmissionEvent {
+  kind: string;
+  reason: Reason | null;
+}
+
+/** What `get_submission` and the operations on one submission answer, read down to what the page uses. */
+export interface Submission extends SubmissionSummary {
+  container: 'files' | 'zip';
+  events: SubmissionEvent[];
+  files: SubmissionFile[];
+}
+
+function summaryOf(v: unknown): SubmissionSummary | undefined {
+  if (!isRecord(v)) return undefined;
+  const { submission_id: id, state, verdict_unit: unit, artist, album, route } = v;
+  if (typeof id !== 'string' || !SUBMISSION_ID.test(id) || !oneOf(STATES, state)) return undefined;
+  if ((unit !== 'album' && unit !== 'track') || typeof artist !== 'string' || typeof album !== 'string') return undefined;
+  if (route !== '' && route !== 'unlisted') return undefined;
+  return { submissionId: id, state, verdictUnit: unit, artist, album, route };
+}
+
+/** A nullable reason: null when the field is null or absent, undefined when it is malformed. */
+function nullableReasonOf(value: unknown): Reason | null | undefined {
+  return value === null || value === undefined ? null : reasonOf(value);
+}
+
+function fileOf(v: unknown): SubmissionFile | undefined {
+  if (!isRecord(v)) return undefined;
+  const { file_id: fileId, path, size, received } = v;
+  if (typeof fileId !== 'string' || !SUBMISSION_ID.test(fileId) || typeof path !== 'string') return undefined;
+  if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0 || typeof received !== 'boolean') return undefined;
+  const reason = nullableReasonOf(v.reason);
+  if (reason === undefined) return undefined;
+  return { fileId, path, size, received, reason };
+}
+
+function eventOf(v: unknown): SubmissionEvent | undefined {
+  if (!isRecord(v) || typeof v.kind !== 'string') return undefined;
+  const reason = nullableReasonOf(v.reason);
+  return reason === undefined ? undefined : { kind: v.kind, reason };
+}
+
+function submissionOf(body: Record<string, unknown>, ok: boolean): Submission | undefined {
+  const summary = ok ? summaryOf(body) : undefined;
+  if (summary === undefined || (body.container !== 'files' && body.container !== 'zip') || !Array.isArray(body.files)) return undefined;
+  if (!Array.isArray(body.events)) return undefined;
+  const files: SubmissionFile[] = [];
+  for (const f of body.files) {
+    const file = fileOf(f);
+    if (file === undefined) return undefined;
+    files.push(file);
+  }
+  const events: SubmissionEvent[] = [];
+  for (const e of body.events) {
+    const event = eventOf(e);
+    if (event === undefined) return undefined;
+    events.push(event);
+  }
+  return { ...summary, container: body.container, events, files };
+}
+
+/** Lists the member's own submissions, newest first. */
+export function listSubmissions(): Promise<Result<SubmissionSummary[]>> {
+  return post('api/v1/list_submissions', {}, (body, ok) => {
+    if (!ok || !Array.isArray(body.submissions)) return undefined;
+    const rows: SubmissionSummary[] = [];
+    for (const r of body.submissions) {
+      const row = summaryOf(r);
+      if (row === undefined) return undefined;
+      rows.push(row);
+    }
+    return rows;
+  });
+}
+
+/** Reads one of the member's submissions with its files. */
+export function getSubmission(submissionId: string): Promise<Result<Submission>> {
+  return post('api/v1/get_submission', { submission_id: submissionId }, submissionOf);
+}
+
+/** Ends one of the member's submissions that is still uploading or waits on them. */
+export function cancelSubmission(submissionId: string): Promise<Result<Submission>> {
+  return post('api/v1/cancel_submission', { submission_id: submissionId }, submissionOf);
+}
+
+/**
+ * Sends a submission whose check didn't finish back to its check, or an
+ * album whose lookup couldn't run, or found nothing, back to its lookup.
+ */
+export function retrySubmission(submissionId: string): Promise<Result<Submission>> {
+  return post('api/v1/retry_submission', { submission_id: submissionId }, submissionOf);
+}
+
+/** The names a pushed-back album goes into Unlisted music under. */
+export interface UnlistedNames {
+  enteredArtist: string;
+  enteredAlbum: string;
+  enteredYear?: number;
+}
+
+/** Takes a pushed-back album into Unlisted music under `names`, with no second upload. */
+export function routeUnlisted(submissionId: string, names: UnlistedNames): Promise<Result<Submission>> {
+  return post(
+    'api/v1/route_unlisted',
+    {
+      submission_id: submissionId,
+      entered_artist: names.enteredArtist,
+      entered_album: names.enteredAlbum,
+      ...(names.enteredYear !== undefined && { entered_year: names.enteredYear })
+    },
+    submissionOf
+  );
+}
+
+/**
+ * The tus mount's base URL, beside the pages under the runtime base
+ * (`internal/intake/tus.go`), with its trailing slash. A file uploads
+ * at this base plus its file id.
+ */
+export function tusBase(): string {
+  return new URL(uploadPath.slice(0, -UPLOAD_PAGE.length) + 'tus/', location.origin).href;
 }

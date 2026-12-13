@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "invalid_request",
+    "detail": "invalid_entered_artist"
+  }
+}
