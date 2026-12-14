@@ -31,9 +31,10 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    to `web/rendered-captures/` (`make web web-rendered`).
 2. The spec's "Steps for Geoff's session" go through `claude-infra`: the Survey line in `.claude/rules/web.md`, and
    `internal/pictures/**` in `dubplate-build`'s risk map and Ask-only list.
-3. Two data and sign-in calls wait for Geoff in the backlog: #233 (the pictures sync could archive remote originals
-   after a total state-directory loss) and #239 (an admin changes any picture with no fresh sign-in). #249 asks whether
-   "Use this cover" should draw disabled when nothing changed, as the mockup does; the build keeps it live.
+3. Geoff settled both data and sign-in calls on 2026-12-14: the pictures backup never deletes, moves, or replaces a
+   remote file (#233, PR #87), and an admin's picture change needs no fresh sign-in (#239). #249 asks whether
+   "Use this cover" should draw disabled when nothing changed, as the mockup does; the build keeps it live. #319 asks
+   whether docs-only changes should skip the full CI suite.
 4. At `launch`, Geoff enters the Discogs token on "Covers and photos"; no template row or shell step carries it.
 5. #219 (bound the busy retry) and #159's `Tunables` split are open; #135 lands in the daytime, after a count of the
    Go comments the Vale grammar would flag. #233 to #318 hold the findings and proposals the chain's reviews and task pull requests raised;

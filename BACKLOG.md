@@ -911,11 +911,6 @@ Swept first. Each sweep places these items or drops them.
   A cleanup that removes pictures has to revisit the pictures sync's `--max-delete 0`, which refuses every deletion.
   Placement: unplaced.
 
-- [ ] **#239** An admin changes any picture without a fresh sign-in. `#improvement` `#pictures` *(2026-12-11)*
-  `picture-ops` (PR #67) lets an admin change any picture with no fresh sign-in. Decide whether that change needs a
-  sign-in inside the reauth window. Found by `picture-ops` (security review, L3).
-  Placement: unplaced.
-
 - [ ] **#240** A store link given once for the whole batch is refused once per album, with no field marked. `#bug` `#upload` *(2026-12-11)*
   The page should check the link and the note before sending and map `store_url` to its field. Found by
   `uploader-ready` (PR #62; svelte warning, security low).
