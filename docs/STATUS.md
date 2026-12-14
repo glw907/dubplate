@@ -26,9 +26,11 @@ orpheus, the household's shared server, whose host contract household-it's `role
 comes from this workstation."), and the pavilion Navidrome, a stopgap, retires once dubplate launches.
 
 ## Next action
-1. Geoff's uploader sitting, which no task waits on: the polished deck and the drafted refusal strings, read against
-   the built pages (`web/src/lib/copy/`, `docs/research/passb-copy-final.md`). The rendered gate writes the captures
-   to `web/rendered-captures/` (`make web web-rendered`).
+1. Geoff's uploader sitting, which no task waits on, runs in a fresh Opus session (`uploader-sitting`). It reads the
+   refusal and failure screens and the deck against the pages rendered from master (`make web web-rendered` in a
+   scratch worktree; the captures land in `web/rendered-captures/`). "The library finds a cover" is already "dubplate
+   looks for" (PR #86). Open from the first pass: Geoff wants the library named in member-facing copy, or "this
+   library", never "the library" as the actor (#327); the name's form is undecided, since the site name is "907".
 2. The spec's "Steps for Geoff's session" go through `claude-infra`: the Survey line in `.claude/rules/web.md`, and
    `internal/pictures/**` in `dubplate-build`'s risk map and Ask-only list.
 3. Geoff settled both data and sign-in calls on 2026-12-14: the pictures backup never deletes, moves, or replaces a

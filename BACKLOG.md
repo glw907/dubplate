@@ -1389,6 +1389,20 @@ Swept first. Each sweep places these items or drops them.
   Placement: unplaced.
 
 
+- [ ] **#327** Member-facing copy makes "the library" the actor and never names it. `#improvement` `#copy`
+  *(2026-12-14)*
+  Geoff, at the uploader sitting: libraries don't find or keep things, and the copy should say "this library" or,
+  better, name the library, because different libraries on one dubplate server may later hold different minimum
+  standards. The strings are about 30: `web/src/lib/copy/upload.ts` (the intro, the not-FLAC refusal, "Already in the
+  library", "In the library", the expired line, and others), `covers.ts` (three), `pictures.ts` (six), and the reject
+  reasons in `internal/reject/reject.go` (about sixteen, a few of them with "the library" as the subject). Every page
+  already has the site name from the `dubplate-site-name` meta (`servedSiteName()`), and the reject reasons come from
+  the server, which holds the same setting. The form of the name is undecided: the production site name is "907", and
+  the identity spec's example is "The Hollies Road library". Decide the form with Geoff first, then change the strings
+  and the server's reasons together.
+  Placement: unplaced.
+
+
 
 ## Won't do
 
