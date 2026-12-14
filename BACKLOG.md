@@ -1316,16 +1316,6 @@ Swept first. Each sweep places these items or drops them.
   Placement: unplaced.
 
 
-- [ ] **#319** A pull request that changes only docs waits for the full CI suite. `#improvement` `#infra`
-  *(2026-12-13)*
-  `.github/workflows/check.yml` runs on `pull_request` with no `paths` filter and a 75-minute timeout, so every pull
-  request runs `scripts/check.sh` in full and then the race detector. A docs-only change (`docs/`, `BACKLOG*.md`,
-  `.claude/`) takes 20 to 36 minutes to merge, where the local scoped gate runs it in the light lane in a few. The
-  runs on 2026-12-13 took 19 to 36 minutes. `master` has no branch protection, so no check is required and a `paths-
-  ignore` filter would not block a merge. A filtered pull request reports no checks, so `building-from-specs`
-  "Merging" step 2 takes its second path: the body quotes the gate's run on the head commit. Decide whether to filter,
-  and which paths. Found while merging PR #84.
-  Placement: unplaced.
 
 
 - [ ] **#320** A `global.` or `override.` key in `rclone.conf` could undo the backup's bounds. `#security` `#backup`

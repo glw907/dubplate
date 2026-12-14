@@ -1,6 +1,18 @@
 name: check
 
-on: pull_request
+# A pull request that changes only docs, the backlog, or the ideas list
+# skips this suite (Geoff, 2026-12-14); its body quotes the
+# local gate's run instead. Decision records still run it, because the gate
+# checks their form, and so do CLAUDE.md and .claude/. GitHub applies these
+# patterns in order: a later match overrides an earlier one.
+on:
+  pull_request:
+    paths:
+      - '**'
+      - '!docs/**'
+      - 'docs/decisions/**'
+      - '!BACKLOG.md'
+      - '!IDEAS.md'
 
 permissions:
   contents: read
