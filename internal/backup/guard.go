@@ -91,12 +91,16 @@ func countPictures(leaf string) (int, error) {
 	return n, err
 }
 
-// A picturesSync is the pictures step a run owes: the leaf it syncs
-// and the sync's --max-delete bound. A run with an empty leaf field
-// owes no pictures step.
+// A picturesSync is the pictures step a run owes: the leaf it syncs. A
+// run with an empty leaf field owes no pictures step. The sync carries
+// --max-delete 0 and --ignore-existing, so it never deletes, moves, or
+// replaces a remote file. An upload can't be fetched again, a picture's
+// name is its hash so a remote copy never needs replacing, and nothing
+// in the leaf is ever removed, so a deletion here can only mean the leaf
+// was lost. --ignore-existing also keeps a changed file time from
+// counting as a change on a remote that holds no hashes.
 type picturesSync struct {
-	leaf      string
-	maxDelete int
+	leaf string
 }
 
 // guardPictures runs the guards on the pictures leaf against the
@@ -140,5 +144,5 @@ func guardPictures(ctx context.Context, h *store.Handle, leaf string, fraction f
 	if float64(files) < fraction*float64(rows) {
 		return picturesSync{}, fail(codePicturesShort, "pictures leaf %s holds %d files, fewer than %g of the store's %d pictures", leaf, files, fraction, rows)
 	}
-	return picturesSync{leaf: leaf, maxDelete: rows}, nil
+	return picturesSync{leaf: leaf}, nil
 }

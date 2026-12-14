@@ -2,6 +2,18 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#233** An upload sync can move remote originals into the archive after a total state-directory loss. `#bug` `#backup` *(2026-12-11)*
+  The pictures backup (`picture-backup`, PR #58) runs `sync` with `--max-delete` set to the row count. After the state
+  directory is lost, a fresh store's rows match the empty leaf, so the guard protects nothing, and the sync moves the
+  remote originals into `archive/<stamp>/pictures/` until retention deletes them. An upload cannot be fetched again.
+  Use `--max-delete 0` for `pictures/`, or `copy --ignore-existing` in place of `sync`; either one undoes the spec's
+  archive-on-replace step. The runbook says to stop and restore on an exit 7 for `pictures/`, which is the stopgap.
+  Geoff merged #58 as built on 2026-12-11.
+  Done: the pictures sync carries `--max-delete 0` and `--ignore-existing`, so it never deletes, moves, or replaces a
+  remote file (Geoff chose `--max-delete 0` on 2026-12-14, and the security review added `--ignore-existing`: without
+  it a changed file time made every run fail on a remote that holds no hashes, and an overwrite could still move the
+  original into the archive). The pull request changes `internal/backup` and the runbook.
+
 - [x] **#8** tus-js-client 5.0 watch item: `web/package.json` pins 4.3.1. Record the 5.0 upgrade verdict at the intake
   round's uploader pass, under the dependency-upgrade sweep. #upload #milestone:intake *(swept 2026-11-30)*
   Done: `dependency-sweep` (PR #77, merged 2026-12-12) records the verdict: tus-js-client stays at 4.3.1, because 5.0

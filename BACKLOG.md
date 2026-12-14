@@ -881,15 +881,6 @@ Swept first. Each sweep places these items or drops them.
   Placement: unplaced.
 
 
-- [ ] **#233** An upload sync can move remote originals into the archive after a total state-directory loss. `#bug` `#backup` *(2026-12-11)*
-  The pictures backup (`picture-backup`, PR #58) runs `sync` with `--max-delete` set to the row count. After the state
-  directory is lost, a fresh store's rows match the empty leaf, so the guard protects nothing, and the sync moves the
-  remote originals into `archive/<stamp>/pictures/` until retention deletes them. An upload cannot be fetched again.
-  Use `--max-delete 0` for `pictures/`, or `copy --ignore-existing` in place of `sync`; either one undoes the spec's
-  archive-on-replace step. The runbook says to stop and restore on an exit 7 for `pictures/`, which is the stopgap.
-  Geoff merged #58 as built on 2026-12-11.
-  Placement: unplaced.
-
 - [ ] **#234** An accepted upload that expires keeps its first-carrier right. `#improvement` `#pictures` *(2026-12-11)*
   Startup expires an accepted upload whose staged files are gone. `picture-ops` builds the grant check, and it should
   require a carrier that is still accepted. Decide the rule when `picture-ops` starts. Found by `artist-rows`
@@ -917,6 +908,7 @@ Swept first. Each sweep places these items or drops them.
   `picture-ops` (PR #67) stores each uploaded picture and nothing deletes one a later upload replaces. A member can
   fill orpheus's disk and the pictures backup. Add a cleanup of replaced pictures or a per-member quota; the spec names
   neither. Found by `picture-ops` (security review, M2).
+  A cleanup that removes pictures has to revisit the pictures sync's `--max-delete 0`, which refuses every deletion.
   Placement: unplaced.
 
 - [ ] **#239** An admin changes any picture without a fresh sign-in. `#improvement` `#pictures` *(2026-12-11)*
@@ -1341,6 +1333,64 @@ Swept first. Each sweep places these items or drops them.
   ignore` filter would not block a merge. A filtered pull request reports no checks, so `building-from-specs`
   "Merging" step 2 takes its second path: the body quotes the gate's run on the head commit. Decide whether to filter,
   and which paths. Found while merging PR #84.
+  Placement: unplaced.
+
+
+- [ ] **#320** A `global.` or `override.` key in `rclone.conf` could undo the backup's bounds. `#security` `#backup`
+  *(2026-12-14)*
+  `scrubbedEnv` in `internal/backup/rclone.go` strips the environment form of these keys, but nothing checks the
+  config file. A remote section, or the wrapped remote of a crypt remote, holding such a key for `max_delete`,
+  `backup_dir`, or link handling would override the flags on the command line. `rclone.conf` is operator-owned, so
+  this is a trust-boundary note. `doctor` could check for the keys. Found by the security review of the pictures sync
+  change.
+  Placement: unplaced.
+
+- [ ] **#321** The leaf can be swapped for a symlink between `guardPictures`'s check and rclone's run. `#security`
+  `#backup` *(2026-12-14)*
+  `guardPictures` checks the leaf with `Lstat` and `refuseSymlinks`, and rclone opens the path later. Swapping the
+  leaf in that window takes write access to the state directory. Found by the security review of the pictures sync
+  change; the change did not introduce it.
+  Placement: unplaced.
+
+- [ ] **#322** `TestAcquireSharedNonblocking_HeldExclusiveNamesOwnPid` fails now and then. `#bug` `#infra`
+  *(2026-12-14)*
+  One gate run failed with "lock busy ... does not name this process's pid" at `internal/store/lock_test.go:90`, and
+  three reruns of the test passed on the same tree. Left alone, a red gate that clears on rerun trains everyone to
+  rerun it. Found while running the gate for the pictures sync change.
+  Placement: unplaced.
+
+
+- [ ] **#323** Nothing checks that the remote's pictures still match the leaf. `#improvement` `#backup` *(2026-12-14)*
+  With `--ignore-existing`, a truncated or bit-rotted remote file under a correct name is never replaced, and an
+  interrupted upload on a backend that writes in place can leave one. The loss shows only when the leaf is lost too,
+  since restore drops a file whose bytes don't match its name. A periodic one-way check of `pictures/` against the
+  leaf, as a `doctor` leg or a separate job, would report mismatches and never delete: `rclone cryptcheck --one-way`
+  for a crypt remote, `rclone check --one-way` otherwise. Found by the second security review of the pictures sync
+  change.
+  Placement: unplaced.
+
+- [ ] **#324** A pictures exit 7 stops every store snapshot until someone acts. `#improvement` `#backup`
+  *(2026-12-14)*
+  The pictures sync runs before the snapshot is sent, so a refusal leaves the store with no fresh snapshot for as long
+  as the failure lasts. Exit 7 is the intended loud failure, and the prune correctly doesn't run. Decide whether to
+  accept that, with the failure ping as the alarm, or send the snapshot after a pictures refusal while still failing
+  the job and skipping the prune. Found by the second security review of the pictures sync change.
+  Placement: unplaced.
+
+- [ ] **#325** After a total state loss, old snapshots may roll off under keep-N pruning. `#bug` `#backup`
+  *(2026-12-14)*
+  A fresh store with no picture rows and no leaf files skips the pictures step. The library guard with no tracks
+  allows the run, so the snapshot is sent and the prune removes the pre-loss snapshots after `SnapshotKeep` runs. The
+  pictures survive on the remote, but the store data that maps them to albums may not. Not confirmed: whether a fresh
+  state directory goes on running scheduled backups with the server.env settings intact. Triage before deciding. Found
+  by the second security review of the pictures sync change; it predates it.
+  Placement: unplaced.
+
+- [ ] **#326** A remote with no server-side move or copy fails every backup that uses `--backup-dir`. `#docs`
+  `#backup` *(2026-12-14)*
+  rclone exits 7 with "can't use --backup-dir on a remote which doesn't support server-side move or copy" on such a
+  remote, for the library sync as well as the pictures. The runbook should say so, since the exit code alone reads
+  like a deletion refusal. Found by the second security review of the pictures sync change; it predates it.
   Placement: unplaced.
 
 
