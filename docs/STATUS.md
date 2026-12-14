@@ -8,7 +8,7 @@ the citation leg of `scripts/check.sh` gates. Nothing a member or an operator se
 
 The structure and cleanup work merged as PRs #18, #19, and #24 to #27; git history and those PR bodies hold the
 detail. Each setting lives in the package that reads it, the health checks sit in the packages that know each fact,
-and 60 decision records in `docs/decisions/` (41 accepted) hold the binding rules, each in the one form `scripts/check-records.sh` checks. The gate runs dupl, gocognit, forbidigo,
+and 71 decision records in `docs/decisions/` (52 accepted) hold the binding rules, each in the one form `scripts/check-records.sh` checks. The gate runs dupl, gocognit, forbidigo,
 `deadcode -test`, a 200-line limit on `CLAUDE.md`, and a status check on each record. Only `commitVerdict` and
 `walkZIP` keep a gocognit exclusion.
 
@@ -26,14 +26,19 @@ orpheus, the household's shared server, whose host contract household-it's `role
 comes from this workstation."), and the pavilion Navidrome, a stopgap, retires once dubplate launches.
 
 ## Next action
-1. Geoff's uploader sitting, which no task waits on: the polished deck and the drafted refusal strings, read against
-   the built pages (`web/src/lib/copy/`, `docs/research/passb-copy-final.md`). The rendered gate writes the captures
-   to `web/rendered-captures/` (`make web web-rendered`).
+1. Geoff's uploader sitting is done (2026-12-14, PRs #89 to #92). Record 0071 sets who acts in member-facing copy:
+   dubplate for the software, "the <site name> library" for a library's rules, and "this library" for a place and
+   in the server's reject reasons. The production site name is "Wright Family". The uploader's copy and the reject
+   reasons read in plain words to the Microsoft standard, and the picker's "Upload your own" opens with a "Choose a
+   picture" button. A pull request that changes only `docs/` (not `docs/decisions/`), `BACKLOG.md`, or `IDEAS.md`
+   skips CI, and its body quotes the local gate.
 2. The spec's "Steps for Geoff's session" go through `claude-infra`: the Survey line in `.claude/rules/web.md`, and
-   `internal/pictures/**` in `dubplate-build`'s risk map and Ask-only list.
-3. Two data and sign-in calls wait for Geoff in the backlog: #233 (the pictures sync could archive remote originals
-   after a total state-directory loss) and #239 (an admin changes any picture with no fresh sign-in). #249 asks whether
-   "Use this cover" should draw disabled when nothing changed, as the mockup does; the build keeps it live.
+   `internal/pictures/**` in `dubplate-build`'s risk map and Ask-only list. `building-from-specs` "Merging" step 2
+   could also name the pull request a paths filter leaves with no checks.
+3. Geoff settled on 2026-12-14: the pictures backup never deletes, moves, or replaces a remote file (#233, PR #87);
+   an admin's picture change needs no fresh sign-in (#239); "Use this cover" stays live (#249); docs-only pull
+   requests skip CI (#319, PR #91). The sitting filed #328 (accept an incomplete album, behind an admin setting,
+   superseding record 0031) and #329 (buy links in Geoff's store order, the artist's website, a link checker).
 4. At `launch`, Geoff enters the Discogs token on "Covers and photos"; no template row or shell step carries it.
 5. #219 (bound the busy retry) and #159's `Tunables` split are open; #135 lands in the daytime, after a count of the
    Go comments the Vale grammar would flag. #233 to #318 hold the findings and proposals the chain's reviews and task pull requests raised;

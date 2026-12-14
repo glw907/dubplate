@@ -911,11 +911,6 @@ Swept first. Each sweep places these items or drops them.
   A cleanup that removes pictures has to revisit the pictures sync's `--max-delete 0`, which refuses every deletion.
   Placement: unplaced.
 
-- [ ] **#239** An admin changes any picture without a fresh sign-in. `#improvement` `#pictures` *(2026-12-11)*
-  `picture-ops` (PR #67) lets an admin change any picture with no fresh sign-in. Decide whether that change needs a
-  sign-in inside the reauth window. Found by `picture-ops` (security review, L3).
-  Placement: unplaced.
-
 - [ ] **#240** A store link given once for the whole batch is refused once per album, with no field marked. `#bug` `#upload` *(2026-12-11)*
   The page should check the link and the note before sending and map `store_url` to its field. Found by
   `uploader-ready` (PR #62; svelte warning, security low).
@@ -1403,6 +1398,13 @@ Swept first. Each sweep places these items or drops them.
   replacement; it settles the group-scale principles spec's open "Staleness" cadence, and that spec's "Money points
   toward buying" section takes the new order. Also fix the store field's placeholder, "A store name or link", which
   invites a store name the server refuses (`validStoreURL` takes only an `https` URL).
+  Placement: unplaced.
+
+- [ ] **#330** `TestDoctorCmd_MembersRow` failed once under the race detector. `#bug` `#test` *(2026-12-14)*
+  On PR #89's first CI run (run 49378458866), two subtests ("store version 1, which carries no facts" and "store
+  version 2, which carries facts without the users table") failed with "Execute() error = configuration is
+  incomplete, want a failure = false". The re-run passed, and #90 passed the same step. The likely cause, not
+  confirmed, is that `doctorEnviron`'s `reservedPort()` lost its port to a parallel test before doctor checked it.
   Placement: unplaced.
 
 
