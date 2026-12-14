@@ -1761,7 +1761,7 @@ const STATE_ROWS: { state: string; id: string; name: string; line: string; stage
   { state: 'accepted', id: FIXTURE.millie, name: 'Millie Small / My Boy Lollipop', line: 'Found. It’s being added to this library.', stage: 3, actions: [] },
   { state: 'rejected', id: FIXTURE.misty, name: MISTY_NAME, line: MISTY_LINE, stage: 1, actions: ['Show the 8 tracks', 'Dismiss'] },
   { state: 'cancelled', id: '', name: '', line: 'Cancelled', stage: 0, actions: [], earlier: 'Burning Spear, Marcus Garvey' },
-  { state: 'expired', id: '', name: '', line: 'Expired. The upload wasn’t finished in time, so dubplate deleted its files.', stage: 0, actions: [], earlier: 'The Abyssinians, Satta Massagana' }
+  { state: 'expired', id: '', name: '', line: 'Expired. The upload didn’t finish in time, so dubplate deleted its files.', stage: 0, actions: [], earlier: 'The Abyssinians, Satta Massagana' }
 ];
 
 /** The verdicts' rows: a row a state, then the actions a row past its bytes offers. */

@@ -427,6 +427,12 @@ func (l *requestLog) snapshot() []loggedRequest {
 // literal text a rendered row asserts.
 const renderedSiteName = `Fixture "Site" <Name> & Co`
 
+// renderedFreeSpaceFloor is DUBPLATE_INTAKE_FREE_SPACE_FLOOR's lowest
+// allowed value, 1 GiB. The test server stages uploads under TMPDIR,
+// often a tmpfs with a few GB free, where the 5 GiB default refuses
+// every upload as no_space and fails each row that sends one.
+const renderedFreeSpaceFloor = "1073741824"
+
 // renderedEnviron is the fixture environment: a temporary state
 // directory holding a store with the two fixture members at
 // example.test, the fixed test secrets, publicURL as the server's own
@@ -446,6 +452,7 @@ func renderedEnviron(t *testing.T, publicURL string) []string {
 		"DUBPLATE_UNKNOWN_ADDRESS_ANSWER":                        "kind",
 		"DUBPLATE_SERVE_PREFIX":                                  renderedPrefix,
 		"DUBPLATE_SITE_NAME":                                     renderedSiteName,
+		"DUBPLATE_INTAKE_FREE_SPACE_FLOOR":                       renderedFreeSpaceFloor,
 		"DUBPLATE_LINK_REQUESTS_PER_ADDRESS_PER_HOUR":            strconv.Itoa(renderedLinkRequestsPerAddress),
 		"DUBPLATE_LINK_REQUESTS_PER_CLIENT_PER_HOUR":             strconv.Itoa(renderedLinkRequestsPerClient),
 		"DUBPLATE_LINK_CONSUMPTION_ATTEMPTS_PER_CLIENT_PER_HOUR": strconv.Itoa(renderedConsumptionAttemptsPerClient),

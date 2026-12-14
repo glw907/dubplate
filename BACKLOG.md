@@ -966,14 +966,6 @@ Swept first. Each sweep places these items or drops them.
   Placement: unplaced.
 
 
-- [ ] **#249** Should "Use this cover" draw disabled when nothing has changed? `#improvement` `#pictures` *(2026-12-13)*
-  The mockup's `pick-cover` draws the button disabled, as daisyUI's disabled look does. The rendered gate's settle
-  check (`web/scripts/rendered/run.ts`, `settleCapture`) fails any primary button whose fill differs from its
-  enabled self and reads `aria-disabled` as pending, so `uploader-pictures` (PR #79) keeps the button live and the
-  visual verifier graded the four `pick-cover` cells STRUCTURAL. Geoff merged it as built on 2026-12-13. To match the
-  mockup, let the settle check pass a natively disabled primary button, then draw it disabled.
-  Placement: unplaced.
-
 - [ ] **#250** An empty environment value reads as unset, so the environment can't turn every picture source off.
   #improvement #config *(2026-12-13)*
   The web can. Decide whether the environment needs a way to say "none". Found by `picture-settings` (PR #51).
@@ -1405,18 +1397,22 @@ Swept first. Each sweep places these items or drops them.
   question that the same record should settle.
   Placement: unplaced.
 
-- [ ] **#329** Find each album's buy links, and use the member's store link as a fallback. `#feature` `#intake`
-  *(2026-12-14)*
+- [ ] **#329** Find each album's buy links, show the artist's website, and check both for staleness. `#feature`
+  `#intake` *(2026-12-14)*
   Geoff, at the uploader sitting: "A goal of dubplate is to encourage users to support artists by purchasing music
   directly", and any store dubplate links to must be one where it can find the artist algorithmically. Bandcamp has
-  no public search (its API serves labels and fulfillment partners only), so its links come through MusicBrainz and
-  Wikidata. The proposal: dubplate reads the matched release's and artist's MusicBrainz purchase links in the
-  group-scale principles spec's order ("Money points toward buying", the artist's own Bandcamp or site first), then
-  fills gaps from the artist's Wikidata item (Qobuz artist ID P7071, Bandcamp release ID P11354, official website).
-  The member's optional `store_url` from a "Paid download" answer shows only when neither source finds a link. The
-  spec measures each source's coverage on the real library before it fixes the order. Also fix the field's
-  placeholder, "A store name or link", which invites a store name the server refuses (`validStoreURL` takes only an
-  `https` URL).
+  no public search (its API serves labels and fulfillment partners only), so its links, and Mirlo's and Subvert's,
+  come through MusicBrainz and Wikidata. dubplate reads the matched release's and artist's MusicBrainz purchase
+  links, then fills gaps from the artist's Wikidata item (Qobuz artist ID P7071, Bandcamp release ID P11354). Geoff
+  approved this order: the artist's own store, Bandcamp, Mirlo, and Subvert; then Qobuz and HDtracks; then
+  `purchase for mail-order` links; then the member's optional `store_url` from a "Paid download" answer, shown only
+  when no source finds a link. 7digital stays out while its 2026 status is unclear, the iTunes Store because it
+  sells no lossless download, and the Discogs marketplace because it is mostly second-hand. The artist's homepage
+  (MusicBrainz `official homepage`, Wikidata P856) is its own field, shown apart from the buy links (Geoff). A link
+  checker tests each stored link on a schedule, hides one that stops answering, and reads MusicBrainz again for a
+  replacement; it settles the group-scale principles spec's open "Staleness" cadence, and that spec's "Money points
+  toward buying" section takes the new order. Also fix the store field's placeholder, "A store name or link", which
+  invites a store name the server refuses (`validStoreURL` takes only an `https` URL).
   Placement: unplaced.
 
 
@@ -1424,6 +1420,10 @@ Swept first. Each sweep places these items or drops them.
 ## Won't do
 
 Standing rulings. A sweep skips this section, and only Geoff reopens an entry, by moving it back.
+
+- **#249** Draw "Use this cover" disabled when nothing has changed, as the mockup does: the button stays live, and
+  pressing it with nothing changed closes the picker unchanged, which a disabled button can't explain or take focus
+  for (Geoff, at the uploader sitting, 2026-12-14)
 
 - **#2** Clear the two stale `musicbox-ping-failure@` failed units: the units went with the retired `musicbox`
   host, so nothing is left to clear (the plan-ready sweep, approved with its spec, 2026-12-07)

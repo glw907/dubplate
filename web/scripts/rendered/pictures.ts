@@ -334,6 +334,19 @@ async function openPhotoPicker(page: Page): Promise<boolean> {
   return shows(rowOf(page, MILLIE), PHOTO_HEAD);
 }
 
+/**
+ * Picks `file` the way a member does: "Choose a picture" opens the file
+ * chooser, which takes the file. A button that opens no chooser fails
+ * the wait.
+ */
+async function chooseOwn(page: Page, file: { name: string; mimeType: string; buffer: Buffer }): Promise<void> {
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser', { timeout: WAIT_MS }),
+    rowOf(page, MILLIE).getByRole('button', { name: 'Choose a picture', exact: true }).click()
+  ]);
+  await chooser.setFiles(file);
+}
+
 /** The picker tile whose source line reads `name`. */
 const tile = (page: Page, name: string) => rowOf(page, MILLIE).locator('div.tile', { hasText: name });
 
@@ -491,7 +504,7 @@ export async function picturesRows(kit: Kit): Promise<void> {
     { pictures: { [MILLIE]: 'millie-found' }, changed: { [MILLIE]: 'millie-uploaded' }, search: PHOTO_SEARCH, upload: 'photo-uploaded' },
     async (page, out) => {
       await openPhotoPicker(page);
-      await rowOf(page, MILLIE).locator('input[type="file"]').setInputFiles({ name: 'millie.png', mimeType: 'image/png', buffer: OWN_PHOTO });
+      await chooseOwn(page, { name: 'millie.png', mimeType: 'image/png', buffer: OWN_PHOTO });
       const shown = await thumbShows(page, UPLOADED_HASH);
       const sent = out.upload[0] ?? {};
       const exact = sent.kind === 'photo' && sent.artist_id === MILLIE_ARTIST && sent.image === OWN_PHOTO.toString('base64');
@@ -502,14 +515,16 @@ export async function picturesRows(kit: Kit): Promise<void> {
   // A refused image shows the server's reason, and the picker stays open.
   await fixtureRow(kit, 'pictures/upload-refused', { pictures: { [MILLIE]: 'millie-found' }, search: PHOTO_SEARCH, upload: 'too-complex' }, async (page, out) => {
     await openPhotoPicker(page);
-    await rowOf(page, MILLIE).locator('input[type="file"]').setInputFiles({ name: 'huge.png', mimeType: 'image/png', buffer: OWN_PHOTO });
+    const choose = rowOf(page, MILLIE).getByRole('button', { name: 'Choose a picture', exact: true });
+    const before = await choose.evaluate((el) => el === document.activeElement).catch(() => true);
+    await chooseOwn(page, { name: 'huge.png', mimeType: 'image/png', buffer: OWN_PHOTO });
     const line = await shows(rowOf(page, MILLIE), 'That image is too large to process. Try a smaller copy of it.');
     const open = await shows(rowOf(page, MILLIE), PHOTO_HEAD);
-    // The field is disabled while the image posts; focus comes back to it with the refusal.
-    const focus = await rowOf(page, MILLIE).locator('input[type="file"]').evaluate((el) => el === document.activeElement).catch(() => false);
+    // Focus moves to the button that opened the file picker, with the refusal.
+    const focus = !before && (await choose.evaluate((el) => el === document.activeElement).catch(() => false));
     return {
       property: out.upload.length === 1 && line && open && focus && API_DETAILS.picture_too_complex === 'That image is too large to process. Try a smaller copy of it.',
-      detail: `refusal line ${line}; picker open ${open}; focus on the file field ${focus}`
+      detail: `refusal line ${line}; picker open ${open}; focus moved to the Choose a picture button ${focus} (on it before the upload ${before})`
     };
   });
 

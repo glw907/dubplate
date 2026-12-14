@@ -31,7 +31,7 @@ export const ROW_PICTURES = {
   noPhotoYet: 'No photo yet:',
   /** `pic_fallback`, around the artist's name. */
   fallbackLead: 'dubplate couldn’t find a photo of ',
-  fallbackTail: '. Until someone adds one, dubplate shows one of their album covers instead.',
+  fallbackTail: '. Until someone adds one, dubplate will show one of their album covers instead.',
   /** `pic_unlisted`, around the artist's name. */
   unlistedLead: 'dubplate doesn’t look up unlisted music, so it can’t find a photo of ',
   unlistedTail: '. You can add one.'
@@ -53,6 +53,8 @@ export const PICKER = {
   usePhoto: 'Use this photo',
   useCover: 'Use this cover',
   upload: 'Upload your own',
+  /** The button under `upload` that opens the device's file picker. */
+  chooseImage: 'Choose a picture',
   uploadHint: 'JPEG, PNG, or WebP, at least 500 × 500 pixels.',
   /** `pk_none`, around the artist's name. */
   noneLead: 'dubplate couldn’t find a photo of ',

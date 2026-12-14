@@ -107,7 +107,7 @@ export const FIELD_HINTS = {
 
 /** A secret pasted as the dots a hidden field shows (deck `su_dots_error`). */
 export const DOTS_ERROR =
-  'That’s the hidden dots, not the secret. In Spotify, reveal the Client secret, then copy and paste it again.';
+  'Those are the hidden dots, not the secret. In Spotify, reveal the Client secret, then copy and paste it again.';
 
 /**
  * The error alert when the service refuses the values (deck

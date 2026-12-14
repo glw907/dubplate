@@ -23,7 +23,7 @@ export const ORDER_HEADINGS = {
 } as const;
 
 /** The fixed end of the photo order (deck `as_last`). */
-export const PHOTO_FALLBACK = 'If none of these has a photo of an artist, dubplate shows one of their album covers until someone adds a photo.';
+export const PHOTO_FALLBACK = 'If none of these has a photo of an artist, dubplate will show one of their album covers until someone adds a photo.';
 
 /** The terms section's heading and intro (deck `as_sources_head` and `as_sources_intro`). */
 export const TERMS_HEADING = 'Sources and their terms';
