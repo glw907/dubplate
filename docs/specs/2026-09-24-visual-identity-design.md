@@ -338,6 +338,7 @@ We'll send you a link." beneath it. Headings and empty states use plain sentence
 "Recently added" and "No albums yet." W1.4's refusals stand: a reject reason, a security notice,
 or a destructive confirm is never playful. Ruling 4 withdraws W1.3's vocabulary illustrations
 ("Nothing cut yet", "Pressed and filed").
+Record 0071 sets who acts in a sentence: "dubplate" for the software, lowercase even to open one, the site name for a library's rules, and "this library" for a place.
 
 Copy never hardcodes the admin's name. When it sends a member to the admin, it names the first
 admin on the roster, by the display name and address the unknown-address answer carries, and with

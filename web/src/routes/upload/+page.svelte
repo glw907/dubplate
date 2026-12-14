@@ -31,7 +31,7 @@ operation as signed out reads as the deck's signed-out line.
   import Alert from '#lib/components/Alert.svelte';
   import SiteHeader from '#lib/components/SiteHeader.svelte';
   import { createSubmission, type Rejects } from '#lib/api/submissions.js';
-  import { documentTitle } from '#lib/copy/title.js';
+  import { documentTitle, servedSiteName } from '#lib/copy/title.js';
   import { DROP, EMPTY, INTRO, INTRO_IOS, READY, SENDING, UPLOAD_TITLE, WRONG } from '#lib/copy/upload.js';
   import { announce } from '#lib/announcer.svelte.js';
   import { announceFeedback, failureFeedback, failureText, isSignedOut, type Feedback } from '#lib/feedback.js';
@@ -337,7 +337,7 @@ operation as signed out reads as the deck's signed-out line.
 <main id="main" tabindex="-1" class="content-measure flow py-8">
   <h1 class="display page-title text-4xl">{UPLOAD_TITLE}</h1>
   <p class="[text-wrap:pretty]">
-    {INTRO.lead}<b>{INTRO.format}</b>{INTRO.middle}<b>{INTRO.size}</b>{INTRO.tail}
+    {INTRO.lead}{servedSiteName()}{INTRO.accepts}<b>{INTRO.format}</b>{INTRO.middle}<b>{INTRO.size}</b>{INTRO.tail}
     {#if ios}{INTRO_IOS.lead}<b>{INTRO_IOS.zip}</b>{INTRO_IOS.tail}{/if}
   </p>
   <DropTarget compact={!empty} {ios} {busy} onpick={(files) => void pickFiles(files)} />

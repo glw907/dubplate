@@ -131,9 +131,9 @@ Collection picker (renders only when config lists more than one collection):
   post-build 2026-09-01, U13 fold F6.8): "didn't pass", `badge-error`.
 
 Chip labels (the new `label` field; authority is `internal/reject`):
-bad_extension "not FLAC" / symlink "shortcut file" / corrupt "damaged in transit" /
-below_cd_quality "below CD quality" / too_large "too big" / unpack_failed "wouldn't
-unpack" / unsafe_path "unsafe file path" / no_space "library is full" /
+bad_extension "not FLAC" / symlink "shortcut file" / corrupt "damaged during upload" /
+below_cd_quality "below CD quality" / too_large "too big" / unpack_failed "couldn't
+open" / unsafe_path "unsafe file path" / no_space "library is full" /
 too_many_sessions "too many uploads"
 
 ## 5. No MusicBrainz match (item 1 folded)
@@ -164,7 +164,7 @@ too_many_sessions "too many uploads"
 
 ## 7. Queued (item 4 folded)
 
-- Alert heading: "Waiting its turn"
+- Alert heading: "Waiting to upload"
 - Own earlier session: "Your earlier album is still importing. This one starts as soon
   as it finishes."
 - Library busy (another run holds the lock): "The library is finishing another import.

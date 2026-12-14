@@ -15,14 +15,14 @@ var adopted = []struct {
 	friendly string
 	nextStep string
 }{
-	{"bad_extension", "not FLAC", "This isn't a FLAC file, and the library keeps lossless FLAC.", "Download this album as FLAC and upload that instead."},
+	{"bad_extension", "not FLAC", "This isn't a FLAC file, and this library accepts only lossless FLAC.", "Download this album as FLAC and upload that instead."},
 	{"symlink", "shortcut file", "This is a shortcut, not the music file itself.", "Replace it with the real file and upload it again."},
-	{"corrupt", "damaged in transit", "This file didn't survive the upload intact. Uploading it again usually fixes this.", "Upload it again from the original file."},
+	{"corrupt", "damaged during upload", "This file was damaged during the upload. Uploading it again usually fixes this.", "Upload it again from the original file."},
 	{"below_cd_quality", "below CD quality", "This FLAC is below CD quality.", "Get a CD-quality or better FLAC and upload that instead."},
-	{"too_large", "too big", "This upload is larger than the library allows.", "Ask the admin to add this one by hand."},
-	{"unpack_failed", "wouldn't unpack", "This archive wouldn't unpack as a ZIP.", "Repack it as a standard ZIP file and upload it again."},
-	{"unsafe_path", "unsafe file path", "This archive contains a file path the library can't safely use.", "Repack the album as a plain ZIP with real files only, then upload it again."},
-	{"no_space", "library is full", "The library doesn't have enough free space to accept this upload right now.", "Try again in a little while, or let the admin know if this keeps happening."},
+	{"too_large", "too big", "This upload is larger than this library allows.", "Ask the admin to add it for you."},
+	{"unpack_failed", "couldn't open", "dubplate couldn't open this .zip file.", "Make the .zip file again, and then upload it."},
+	{"unsafe_path", "unsafe file path", "This .zip file contains a file path dubplate can't safely use.", "Make a new .zip file from the album folder, and then upload it."},
+	{"no_space", "library is full", "This library doesn't have enough free space to accept this upload right now.", "Try again in a little while, or let the admin know if this keeps happening."},
 	{"too_many_sessions", "too many uploads", "You already have the maximum number of uploads in progress.", "Wait for one of your other uploads to finish, then try again."},
 }
 
@@ -145,28 +145,28 @@ func TestBadExtensionFor(t *testing.T) {
 			name:     "flac only renders the adopted strings",
 			formats:  []string{"flac"},
 			label:    "not FLAC",
-			friendly: "This isn't a FLAC file, and the library keeps lossless FLAC.",
+			friendly: "This isn't a FLAC file, and this library accepts only lossless FLAC.",
 			nextStep: "Download this album as FLAC and upload that instead.",
 		},
 		{
 			name:     "two formats",
 			formats:  []string{"flac", "alac"},
 			label:    "wrong format",
-			friendly: "This isn't one of the formats the library keeps (FLAC or ALAC).",
+			friendly: "This isn't one of the formats this library accepts (FLAC or ALAC).",
 			nextStep: "Get a copy in one of these formats and upload that instead.",
 		},
 		{
 			name:     "three formats",
 			formats:  []string{"flac", "alac", "wav"},
 			label:    "wrong format",
-			friendly: "This isn't one of the formats the library keeps (FLAC, ALAC, or WAV).",
+			friendly: "This isn't one of the formats this library accepts (FLAC, ALAC, or WAV).",
 			nextStep: "Get a copy in one of these formats and upload that instead.",
 		},
 		{
 			name:     "one other format",
 			formats:  []string{"alac"},
 			label:    "wrong format",
-			friendly: "This isn't one of the formats the library keeps (ALAC).",
+			friendly: "This isn't one of the formats this library accepts (ALAC).",
 			nextStep: "Get a copy in one of these formats and upload that instead.",
 		},
 	}
@@ -188,7 +188,7 @@ func TestMarshalJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"code":"too_large","label":"too big","friendly":"This upload is larger than the library allows.","next_step":"Ask the admin to add this one by hand."}`
+	want := `{"code":"too_large","label":"too big","friendly":"This upload is larger than this library allows.","next_step":"Ask the admin to add it for you."}`
 	if string(got) != want {
 		t.Errorf("Marshal = %s, want %s", got, want)
 	}

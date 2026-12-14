@@ -1,7 +1,7 @@
 <!--
 @component
 The detail panel of an upload that didn't go in (`rejected`). A refusal
-of some tracks says albums go in whole, gives each reason in its own
+of some tracks says none of the album went in, gives each reason in its own
 words with its next step (record 0037), and offers "Show the 8 tracks",
 which lists every track with the reason it was refused. A twin of what
 the library holds says only that there's no need to upload it again.

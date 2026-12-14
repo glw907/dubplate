@@ -28,8 +28,8 @@
       "reason": {
         "code": "already_in_library",
         "label": "already in library",
-        "friendly": "This music is already in the library.",
-        "next_step": "There’s no need to upload it again. Search the library to find it."
+        "friendly": "This music is already in this library.",
+        "next_step": "You don’t need to upload it again. Search this library to find it."
       }
     }
   ],
