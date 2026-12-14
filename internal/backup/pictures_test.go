@@ -99,9 +99,9 @@ func indexOf(argvs [][]string, sub, arg string) int {
 
 // TestBackupCarriesThePictures is picture-backup's first claim: a run
 // over a real rclone remote carries a walked cover and an uploaded
-// photo to pictures/, moves the remote file the sync replaces into the
-// run's archive, syncs the pictures after the library and before the
-// store, and never names or sends the tokens leaf.
+// photo to pictures/, leaves a file already under a cover's name alone
+// and archives nothing, syncs the pictures after the library and before
+// the store, and never names or sends the tokens leaf.
 func TestBackupCarriesThePictures(t *testing.T) {
 	real, err := exec.LookPath("rclone")
 	if err != nil {

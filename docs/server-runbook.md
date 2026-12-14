@@ -846,13 +846,22 @@ The pictures step has its own guard, read before rclone starts:
 
 The pictures sync carries `--max-delete 0` and `--ignore-existing`, so it never
 deletes, moves, or replaces a remote file. A picture's name is its hash, and an
-upload can't be fetched again. An exit 7 on `pictures/` means the sync wanted to
-delete a remote picture the leaf lacks, most often because the state directory
-was lost and rebuilt: read the job's failure message, and restore instead of
-retrying. If a restore dropped a fetched file because its bytes didn't match its
-name, the remote still holds that file and the next sync exits 7 on it: remove
-the named file from the remote by hand, then run the backup again. A cleanup
-that removes pictures (BACKLOG #238) has to revisit this bound.
+upload can't be fetched again. An exit 7 while the job's phase reads "syncing
+the pictures" means the sync wanted to delete a remote picture the leaf lacks.
+The job's failure message holds only rclone's last line, a count of failed
+deletes, so it doesn't name the picture. The run fails before it sends the store
+snapshot, so the newest snapshot predates the first failed run, and a restore is
+a full restore of the store: restore only when the state directory itself was
+lost. If the store is intact and the leaf lost some pictures, copy them back
+from the remote and run the backup again, with `rclone copy --ignore-existing`
+from `<remote>/pictures` to the leaf and the name filter and link flags below.
+If a restore dropped a fetched file because its bytes didn't match its name, the
+restore's "removed" line names the file, and the remote still holds it, so the
+next sync exits 7 on it: move it on the remote with `rclone moveto
+<remote>/pictures/<2 hex>/<hash>.jpg
+<remote>/archive/<stamp>/pictures/<2 hex>/<hash>.jpg`, then run the backup
+again. A cleanup that removes pictures (BACKLOG #238) has to revisit this
+bound.
 
 The pictures sync and the restore's copy pass only the names the store writes,
 `<2 hex>/<64 hex>.jpg`, and pin `--copy-links=false`, `--links=false`,

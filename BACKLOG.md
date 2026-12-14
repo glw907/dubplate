@@ -1360,6 +1360,40 @@ Swept first. Each sweep places these items or drops them.
   Placement: unplaced.
 
 
+- [ ] **#323** Nothing checks that the remote's pictures still match the leaf. `#improvement` `#backup` *(2026-12-14)*
+  With `--ignore-existing`, a truncated or bit-rotted remote file under a correct name is never replaced, and an
+  interrupted upload on a backend that writes in place can leave one. The loss shows only when the leaf is lost too,
+  since restore drops a file whose bytes don't match its name. A periodic one-way check of `pictures/` against the
+  leaf, as a `doctor` leg or a separate job, would report mismatches and never delete: `rclone cryptcheck --one-way`
+  for a crypt remote, `rclone check --one-way` otherwise. Found by the second security review of the pictures sync
+  change.
+  Placement: unplaced.
+
+- [ ] **#324** A pictures exit 7 stops every store snapshot until someone acts. `#improvement` `#backup`
+  *(2026-12-14)*
+  The pictures sync runs before the snapshot is sent, so a refusal leaves the store with no fresh snapshot for as long
+  as the failure lasts. Exit 7 is the intended loud failure, and the prune correctly doesn't run. Decide whether to
+  accept that, with the failure ping as the alarm, or send the snapshot after a pictures refusal while still failing
+  the job and skipping the prune. Found by the second security review of the pictures sync change.
+  Placement: unplaced.
+
+- [ ] **#325** After a total state loss, old snapshots may roll off under keep-N pruning. `#bug` `#backup`
+  *(2026-12-14)*
+  A fresh store with no picture rows and no leaf files skips the pictures step. The library guard with no tracks
+  allows the run, so the snapshot is sent and the prune removes the pre-loss snapshots after `SnapshotKeep` runs. The
+  pictures survive on the remote, but the store data that maps them to albums may not. Not confirmed: whether a fresh
+  state directory goes on running scheduled backups with the server.env settings intact. Triage before deciding. Found
+  by the second security review of the pictures sync change; it predates it.
+  Placement: unplaced.
+
+- [ ] **#326** A remote with no server-side move or copy fails every backup that uses `--backup-dir`. `#docs`
+  `#backup` *(2026-12-14)*
+  rclone exits 7 with "can't use --backup-dir on a remote which doesn't support server-side move or copy" on such a
+  remote, for the library sync as well as the pictures. The runbook should say so, since the exit code alone reads
+  like a deletion refusal. Found by the second security review of the pictures sync change; it predates it.
+  Placement: unplaced.
+
+
 
 ## Won't do
 
