@@ -14,7 +14,7 @@ export const COVERS_TITLE = 'Covers and photos';
 
 /** What the page does and how the order works (deck `as_intro`). */
 export const COVERS_INTRO =
-  'Choose where the library looks for album covers and artist photos, and in what order. For each album and artist, it tries the sources from the top and uses the first picture it finds. When someone changes a picture, they can choose from every source that’s turned on.';
+  'Choose where dubplate looks for album covers and artist photos, and in what order. For each album and artist, it tries the sources from the top and uses the first picture it finds. When someone changes a picture, they can choose from every source that’s turned on.';
 
 /** Each order list's heading (deck `as_covers` and `as_photos`), by the kind of picture it orders. */
 export const ORDER_HEADINGS = {
