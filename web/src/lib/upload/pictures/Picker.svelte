@@ -5,7 +5,7 @@ album's cover or an artist's photo. It posts one `search_pictures` a
 source as it opens and shows each source's candidates as that source
 answers, naming the sources still out. Each candidate is a radio in one
 grid, the picture in use now checked first; "Use this" posts
-`set_picture` for another one chosen, and keeps the one in use, and the file input posts the
+`set_picture` for another one chosen, and keeps the one in use, and "Choose a picture" opens a hidden file input that posts the
 member's own image to `upload_picture`. A source turned off or one that
 fails drops out quietly, since the others still answer. A refusal shows
 its deck line in the panel, and the picker stays open. A photo search
@@ -59,6 +59,7 @@ it.
   let error = $state('');
   let heading = $state<HTMLHeadingElement>();
   let fileInput = $state<HTMLInputElement>();
+  let chooseButton = $state<HTMLButtonElement>();
 
   /**
    * Every candidate in the sources' order, each once, since the album cover
@@ -143,7 +144,7 @@ it.
       return;
     }
     error = failureText(result);
-    // The file field was disabled while the image posted, which took focus from it.
+    // The image posted from the hidden file field; focus returns to the button that opened it.
     await tick();
     from?.focus();
   }
@@ -177,13 +178,24 @@ it.
     });
   }
 
+  /**
+   * Shows a refusal the page makes before posting, and puts focus back
+   * on "Choose a picture", which a browser that doesn't focus a clicked
+   * button (Safari) never gave it.
+   */
+  async function refuse(message: string): Promise<void> {
+    error = message;
+    await tick();
+    chooseButton?.focus();
+  }
+
   async function uploadOwn(event: Event & { currentTarget: HTMLInputElement }): Promise<void> {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
     if (file === undefined || busy) return;
     error = '';
     if (file.size > MAX_IMAGE_BYTES) {
-      error = API_DETAILS.picture_too_large;
+      await refuse(API_DETAILS.picture_too_large);
       return;
     }
     busy = true;
@@ -192,10 +204,10 @@ it.
       image = await base64(file);
     } catch {
       busy = false;
-      error = API_DETAILS.picture_format;
+      await refuse(API_DETAILS.picture_format);
       return;
     }
-    await settle(await uploadPicture(target, image), fileInput);
+    await settle(await uploadPicture(target, image), chooseButton);
   }
 </script>
 
@@ -267,19 +279,19 @@ it.
     {/if}
   </div>
   <fieldset class="fieldset p-0 text-sm">
-    <legend id={`${id}-upload`} class="fieldset-legend pt-0">{PICKER.upload}</legend>
-    <input
-      bind:this={fileInput}
-      id={`${id}-file`}
-      type="file"
-      accept=".jpg,.jpeg,.png,.webp"
-      class="file-input w-full max-w-sm"
-      aria-labelledby={`${id}-upload`}
+    <legend class="fieldset-legend pt-0">{PICKER.upload}</legend>
+    <!-- The browser's own file control reads "Choose File" in its own words; a dubplate button opens it instead. -->
+    <input bind:this={fileInput} type="file" accept=".jpg,.jpeg,.png,.webp" class="hidden" onchange={uploadOwn} />
+    <button
+      bind:this={chooseButton}
+      type="button"
+      class="btn w-fit"
       aria-describedby={`${id}-hint${error ? ` ${id}-error` : ''}`}
-      aria-invalid={error ? 'true' : undefined}
-      disabled={busy}
-      onchange={uploadOwn}
-    />
+      aria-disabled={busy ? 'true' : undefined}
+      onclick={() => {
+        if (!busy) fileInput?.click();
+      }}
+    >{PICKER.chooseImage}</button>
     <p id={`${id}-hint`} class="text-sm whitespace-normal opacity-80">{PICKER.uploadHint}</p>
   </fieldset>
   {#if error}

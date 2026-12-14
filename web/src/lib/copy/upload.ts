@@ -276,5 +276,5 @@ export const REFUSED = {
 export const EARLIER = {
   accepted: 'In this library',
   cancelled: 'Cancelled',
-  expired: 'Expired. The upload wasn’t finished in time, so dubplate deleted its files.'
+  expired: 'Expired. The upload didn’t finish in time, so dubplate deleted its files.'
 };
