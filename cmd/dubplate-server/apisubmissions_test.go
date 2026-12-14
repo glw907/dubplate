@@ -274,7 +274,7 @@ func TestAPI_RefusedCreateListsEveryFailingPathWithItsWording(t *testing.T) {
 		t.Errorf("failing files = %v, want %v", got, want)
 	}
 	for _, f := range rejects.Files {
-		if f.Path == "c.mp3" && (f.Reason.Label != "not FLAC" || f.Reason.Friendly != "This isn't a FLAC file, and the library keeps lossless FLAC." ||
+		if f.Path == "c.mp3" && (f.Reason.Label != "not FLAC" || f.Reason.Friendly != "This isn't a FLAC file, and this library accepts only lossless FLAC." ||
 			f.Reason.NextStep != "Download this album as FLAC and upload that instead.") {
 			t.Errorf("bad_extension reason = %+v, want PCF's wording", f.Reason)
 		}
@@ -499,13 +499,13 @@ func TestAPI_ARejectedSubmissionCarriesEveryReasonWithItsWording(t *testing.T) {
 		t.Fatalf("decode %s: %v", rec.Body, err)
 	}
 	corrupt := map[string]string{
-		"code": "corrupt", "label": "damaged in transit",
-		"friendly":  "This file didn't survive the upload intact. Uploading it again usually fixes this.",
+		"code": "corrupt", "label": "damaged during upload",
+		"friendly":  "This file was damaged during the upload. Uploading it again usually fixes this.",
 		"next_step": "Upload it again from the original file.",
 	}
 	extras := map[string]string{
 		"code": "extras_dropped", "label": "extras left out",
-		"friendly":  "When you upload separate tracks, only the music files are kept, so the other files in the ZIP were left out.",
+		"friendly":  "When you upload separate tracks, only the music files are added, so the other files in the .zip file were left out.",
 		"next_step": "If you wanted them kept, upload the whole album instead.",
 	}
 	if got.State != "rejected" || len(got.Files) != 1 || !maps.Equal(got.Files[0].Reason, corrupt) {

@@ -15,12 +15,18 @@
 /** The page's title and `h1` (deck `title`). */
 export const UPLOAD_TITLE = 'Add music';
 
-/** The page's opening line (deck `intro`), split around its two bold runs. */
+/**
+ * The page's opening line (deck `intro`), split around its two bold
+ * runs. The page puts the served site name between `lead` and `accepts`,
+ * as in "The Wright Family library accepts": the library's name says whose
+ * rule this is.
+ */
 export const INTRO = {
-  lead: 'The library keeps ',
+  lead: 'The ',
+  accepts: ' library accepts ',
   format: 'lossless FLAC',
-  middle: ', CD quality or better. Upload whole albums as a folder, a .zip, or the files themselves, up to ',
-  size: '4 GB',
+  middle: ' files, CD quality or better. Upload whole albums as a folder, a .zip file, or individual files, up to ',
+  size: '4 GB',
   tail: ' each. dubplate looks for a cover for each album.'
 };
 
@@ -28,7 +34,7 @@ export const INTRO = {
 export const INTRO_IOS = {
   lead: 'On an iPhone or iPad, a ',
   zip: '.zip',
-  tail: ' of the album is easiest, but choosing the files works too.'
+  tail: ' file of the album is easiest, but you can also choose the files.'
 };
 
 /** The drop target and its buttons (deck `drop_*`, `choose_*`, `drag_cover`). */
@@ -37,7 +43,7 @@ export const DROP = {
   or: 'or',
   chooseFiles: 'Choose files',
   chooseFolder: 'Choose a folder',
-  hint: 'Each folder or .zip becomes one album. Loose files go in together as one album.',
+  hint: 'Each folder or .zip file becomes one album. Individual files you choose together also become one album.',
   cover: 'Drop to upload'
 };
 
@@ -90,7 +96,7 @@ export const KINDS = {
  */
 export const SOURCE = {
   question: 'Where did this music come from?',
-  hint: 'One answer covers everything here. The group asks so the library holds only music its members own.',
+  hint: 'Your answer applies to everything you’re uploading. The group asks so that this library has only music its members own.',
   storeLabel: 'Where you bought it',
   optional: '(optional)',
   storePlaceholder: 'A store name or link',
@@ -117,10 +123,10 @@ export const SOURCE_LABELS = {
 export const NAMES = {
   unlistedHeading: 'Unlisted music',
   unlistedWhat:
-    'For music that isn’t a published album, such as a live recording, a demo, or a mixtape. It goes into its own section of the library under the names you give it.',
+    'Use this for music that isn’t a published album, such as a live recording, a demo, or a mixtape. It’s added to Unlisted music, a separate section of this library, under the names you give it.',
   tracksHeading: 'Name each track',
   tracksWhat:
-    'Separate tracks go into Unlisted music under the names you give them. The names come from your files. Fix anything that’s wrong.',
+    'Separate tracks are added to Unlisted music under the names you give them. These names come from your files. Correct any that are wrong.',
   artist: 'Artist',
   album: 'Album',
   title: 'Title',
@@ -136,8 +142,9 @@ export const NAMES = {
  */
 export const WRONG = {
   heading: 'Nothing was uploaded',
-  notFlacTail: ' of these files aren’t FLAC, and the library keeps only lossless FLAC. Albums go in whole, so the upload didn’t start.',
-  oneNotFlac: '1 of these files isn’t FLAC, and the library keeps only lossless FLAC. Albums go in whole, so the upload didn’t start.',
+  notFlacTail: ' of these files aren’t FLAC, and the ',
+  oneNotFlac: '1 of these files isn’t FLAC, and the ',
+  acceptsOnly: ' library accepts only lossless FLAC.',
   next: 'Next:'
 };
 
@@ -155,8 +162,8 @@ export const LIST = {
   of: ' of ',
   mb: ' MB',
   allDone: 'All done. You can close this page.',
-  needOne: '1 upload needs you',
-  needMany: ' uploads need you',
+  needOne: '1 upload needs your attention',
+  needMany: ' uploads need your attention',
   wake: 'Keep my screen on while uploading',
   earlier: 'Earlier',
   cancel: 'Cancel',
@@ -171,14 +178,14 @@ export const LIST = {
  */
 export const SENDING = {
   uploadingLead: 'Uploading, ',
-  waiting: 'Waiting its turn',
-  stopped: 'Stopped, nothing lost',
-  stoppedLead: 'The connection dropped. Check that you’re online, then select ',
+  waiting: 'Waiting to upload',
+  stopped: 'Upload stopped',
+  stoppedLead: 'The connection was interrupted. Nothing you uploaded is lost. Check that you’re online, and then select ',
   stoppedResume: 'Resume',
-  stoppedTail: '. It picks up where it left off.',
+  stoppedTail: '. The upload continues from where it stopped.',
   resume: 'Resume',
-  paused: 'Paused when the page closed',
-  pausedMade: ' MB made it. To finish, choose the same ',
+  paused: 'Paused because the page was closed',
+  pausedMade: ' MB uploaded. To finish, choose the same ',
   pausedTail: ' files again.',
   pausedTailOne: ' file again.',
   pickAgain: 'Choose the files again',
@@ -187,7 +194,7 @@ export const SENDING = {
   mismatchTail: ' files as before.',
   mismatchTailOne: ' file as before.',
   signedOutHeading: 'You’re signed out',
-  signedOut: 'Sign in again to continue. Your uploads stay on this page, and you can finish each one here.',
+  signedOut: 'Sign in again to continue. Your uploads stay on this page so that you can finish them.',
   signInAgain: 'Sign in again'
 };
 
@@ -203,8 +210,8 @@ export const STATUS_LINES = {
   matching: 'Looking up the album',
   match_unavailable: 'Can’t look up albums right now',
   pushed_back: 'Not found on MusicBrainz',
-  accepted: 'Found. It’s on its way into the library.',
-  acceptedUnlisted: 'On its way into Unlisted music',
+  accepted: 'Found. It’s being added to this library.',
+  acceptedUnlisted: 'Being added to Unlisted music',
   slow: 'Taking longer than usual'
 };
 
@@ -214,12 +221,12 @@ export const STATUS_LINES = {
  * tries again, and Cancel the upload.
  */
 export const WAITING = {
-  unfinishedMore: 'Your album arrived safely, so there’s no need to upload it again.',
+  unfinishedMore: 'Your album uploaded safely, so you don’t need to upload it again.',
   checkAgain: 'Check again',
   unavailableMore:
-    'The service that identifies albums isn’t answering. Your album arrived safely and waits here. Look it up again in a little while.',
+    'The service that identifies albums isn’t responding. Your album uploaded safely and is saved here. Try looking it up again later.',
   lookAgain: 'Look it up again',
-  slowMore: 'Something behind the scenes is slow. This page keeps checking, and there’s nothing you need to do.',
+  slowMore: 'This page keeps checking, and you don’t need to do anything.',
   cancelUpload: 'Cancel the upload'
 };
 
@@ -229,7 +236,7 @@ export const WAITING = {
  * whose fields take the `NAMES` labels.
  */
 export const NO_MATCH = {
-  more: 'MusicBrainz is the free music database the library uses to name and file albums, and it couldn’t find this one. If it’s a home recording, a bootleg, or anything else MusicBrainz won’t have, add it as unlisted music.',
+  more: 'dubplate uses MusicBrainz, a free music database, to name and organize albums. MusicBrainz couldn’t find this one. If it’s a home recording, a bootleg, or something else MusicBrainz won’t list, add it as unlisted music.',
   addUnlisted: 'Add as unlisted music',
   otherWays: 'It’s a published album',
   publishedMore:
@@ -237,8 +244,8 @@ export const NO_MATCH = {
   fixNames: 'Fix the names and upload again',
   addToMusicBrainz: 'Add it to MusicBrainz',
   formHead: 'Add as unlisted music',
-  formWhat: 'It goes into Unlisted music under the names you enter here. You don’t need to upload it again.',
-  formFilled: 'The names come from your files. Fix anything that’s wrong.',
+  formWhat: 'It’s added to Unlisted music under the names you enter here. You don’t need to upload it again.',
+  formFilled: 'These names come from your files. Correct any that are wrong.',
   back: 'Back'
 };
 
@@ -255,19 +262,19 @@ export const REFUSED = {
   tracksAre: ' tracks are ',
   tracksIs: ' tracks is ',
   trackIs: ' track is ',
-  more: 'Albums go in whole, so none of this one went in.',
+  more: 'None of this album was added. dubplate adds an album only when every track is accepted.',
   next: 'Next:',
   showLead: 'Show the ',
   showTracks: ' tracks',
   showTrack: ' track',
   dismiss: 'Dismiss',
-  duplicate: 'Already in the library',
-  duplicateMore: 'There’s no need to upload it again.'
+  duplicate: 'Already in this library',
+  duplicateMore: 'You don’t need to upload it again.'
 };
 
 /** How a finished upload reads in "Earlier" (deck `e_*`). */
 export const EARLIER = {
-  accepted: 'In the library',
+  accepted: 'In this library',
   cancelled: 'Cancelled',
-  expired: 'Expired. It waited too long, so the library deleted its files.'
+  expired: 'Expired. The upload wasn’t finished in time, so dubplate deleted its files.'
 };

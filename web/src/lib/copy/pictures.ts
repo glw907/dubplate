@@ -18,22 +18,22 @@ export const ROW_PICTURES = {
   /** `pic_finding`, before the artist's name. */
   findingLead: 'Looking for a photo of ',
   /** `pic_new`, after the artist's name. */
-  newTail: ' is new to the library.',
+  newTail: ' is new to this library.',
   changePhoto: 'Change photo',
   changeCover: 'Change cover',
   addPhoto: 'Add photo',
   /** `pic_comp`, after the count of new artists and around the count with photos. */
-  compilationMiddle: ' artists on this album are new to the library. The library found photos of ',
+  compilationMiddle: ' artists on this album are new to this library. dubplate found photos of ',
   compilationTail: ' of them.',
   /** The compilation's list of found photos, by its accessible name. */
   photosFound: 'Photos found',
   /** `pic_comp_rest`, before the names that have no photo yet. */
   noPhotoYet: 'No photo yet:',
   /** `pic_fallback`, around the artist's name. */
-  fallbackLead: 'The library couldn’t find a photo of ',
-  fallbackTail: '. Until someone adds one, it shows one of their album covers.',
+  fallbackLead: 'dubplate couldn’t find a photo of ',
+  fallbackTail: '. Until someone adds one, dubplate shows one of their album covers instead.',
   /** `pic_unlisted`, around the artist's name. */
-  unlistedLead: 'The library doesn’t look up unlisted music, so it can’t find a photo of ',
+  unlistedLead: 'dubplate doesn’t look up unlisted music, so it can’t find a photo of ',
   unlistedTail: '. You can add one.'
 };
 
@@ -55,7 +55,7 @@ export const PICKER = {
   upload: 'Upload your own',
   uploadHint: 'JPEG, PNG, or WebP, at least 500 × 500 pixels.',
   /** `pk_none`, around the artist's name. */
-  noneLead: 'The library couldn’t find a photo of ',
+  noneLead: 'dubplate couldn’t find a photo of ',
   noneTail: '. You can upload one, or keep the album cover for now.',
   keepPhoto: 'Keep the current photo',
   keepCover: 'Keep the current cover',

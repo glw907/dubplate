@@ -7,7 +7,7 @@ picture is still being looked for. One new artist gets a line and a
 photo; a compilation gets the count, a strip of the photos found, and a
 link to the picker for each artist with no photo yet. An artist with no
 photo shows the album-cover line, or for unlisted music the line saying
-the library doesn't look it up. "Change photo", "Add photo", and
+dubplate doesn't look it up. "Change photo", "Add photo", and
 "Change cover" show only where the server says the member may change
 that picture, and each opens the picker in the panel. A read that fails
 leaves the row as it was: the pictures are extra to the upload, which

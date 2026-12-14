@@ -1393,6 +1393,32 @@ Swept first. Each sweep places these items or drops them.
   like a deletion refusal. Found by the second security review of the pictures sync change; it predates it.
   Placement: unplaced.
 
+- [ ] **#328** Accept an incomplete album and show its missing tracks. `#feature` `#intake` *(2026-12-14)*
+  Geoff, at the uploader sitting: people may own only part of an album, and the library should take it and show the
+  tracks that are missing. Today `CheckAlbum` (`internal/intake/gate/album.go`) refuses an album whose track numbers
+  skip or don't match their count as `incomplete_album`, under record 0031, which never admits a partial album
+  because "a library that admits half an album leaves members with gaps nothing reports". Showing the gaps answers
+  that reason. An admin controls whether this library accepts incomplete albums (Geoff, same sitting), so it is a
+  setting the web edits, and the refusal stays for a library that turns it off. Taking it means a record that
+  supersedes 0031, and a spec for the setting, the gate, the stored album, and what a member and a player app see
+  of the missing tracks. One bad track in an otherwise complete album is a separate
+  question that the same record should settle.
+  Placement: unplaced.
+
+- [ ] **#329** Find each album's buy links, and use the member's store link as a fallback. `#feature` `#intake`
+  *(2026-12-14)*
+  Geoff, at the uploader sitting: "A goal of dubplate is to encourage users to support artists by purchasing music
+  directly", and any store dubplate links to must be one where it can find the artist algorithmically. Bandcamp has
+  no public search (its API serves labels and fulfillment partners only), so its links come through MusicBrainz and
+  Wikidata. The proposal: dubplate reads the matched release's and artist's MusicBrainz purchase links in the
+  group-scale principles spec's order ("Money points toward buying", the artist's own Bandcamp or site first), then
+  fills gaps from the artist's Wikidata item (Qobuz artist ID P7071, Bandcamp release ID P11354, official website).
+  The member's optional `store_url` from a "Paid download" answer shows only when neither source finds a link. The
+  spec measures each source's coverage on the real library before it fixes the order. Also fix the field's
+  placeholder, "A store name or link", which invites a store name the server refuses (`validStoreURL` takes only an
+  `https` URL).
+  Placement: unplaced.
+
 
 
 ## Won't do

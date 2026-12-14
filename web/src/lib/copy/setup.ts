@@ -60,7 +60,7 @@ export const REDIRECT_ADDRESS = 'the redirect address';
 /** The sign-in check's alert (deck `su_fresh_head` and `su_fresh_body`). */
 export const FRESH_HEAD = 'Sign in again first';
 export const FRESH_BODY =
-  'Saving a token needs a recent sign-in. Sign in again now, and this page will be here when you come back.';
+  'To save a token, you need a recent sign-in. Sign in again, and you’ll come back to this page.';
 
 /**
  * Every step, its side notes, and its warnings, keyed by the deck's id
@@ -117,7 +117,7 @@ export const DOTS_ERROR =
  */
 export const REFUSED_HEADS = {
   discogs: 'Discogs didn’t accept this token',
-  spotify: 'Spotify didn’t accept these'
+  spotify: 'Spotify didn’t accept these credentials'
 } as const;
 export const REFUSED_BODIES = {
   discogs: 'Check that you copied the whole token from your Discogs developer settings, then paste it again.',

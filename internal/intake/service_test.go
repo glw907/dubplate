@@ -532,8 +532,8 @@ func TestServiceGetRendersEveryReasonAsItsWording(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	corrupt := wording{"corrupt", "damaged in transit",
-		"This file didn't survive the upload intact. Uploading it again usually fixes this.",
+	corrupt := wording{"corrupt", "damaged during upload",
+		"This file was damaged during the upload. Uploading it again usually fixes this.",
 		"Upload it again from the original file."}
 	belowCD := wording{"below_cd_quality", "below CD quality",
 		"This FLAC is below CD quality.", "Get a CD-quality or better FLAC and upload that instead."}
@@ -542,9 +542,9 @@ func TestServiceGetRendersEveryReasonAsItsWording(t *testing.T) {
 		"Find the missing tracks and upload the whole album together."}
 	noCover := wording{"no_cover_art", "no cover",
 		"This album has no cover picture.",
-		"It can go in without one, or you can cancel, add a picture to the files, and upload again."}
+		"You can add it without a cover, or cancel, add a cover picture to the files, and upload it again."}
 	extras := wording{"extras_dropped", "extras left out",
-		"When you upload separate tracks, only the music files are kept, so the other files in the ZIP were left out.",
+		"When you upload separate tracks, only the music files are added, so the other files in the .zip file were left out.",
 		"If you wanted them kept, upload the whole album instead."}
 
 	if got.State != "rejected" {
@@ -606,7 +606,7 @@ func TestServiceBadExtensionNamesTheEffectiveAllowlist(t *testing.T) {
 	}
 
 	want := wording{"bad_extension", "wrong format",
-		"This isn't one of the formats the library keeps (FLAC or MP3).",
+		"This isn't one of the formats this library accepts (FLAC or MP3).",
 		"Get a copy in one of these formats and upload that instead."}
 	if v := got.Files[0].Reason; !equalWording(v, want) {
 		t.Errorf("verdict = %+v, want %+v", v, want)
@@ -752,7 +752,7 @@ func TestServiceEventReasonNamesTheFormats(t *testing.T) {
 		t.Fatalf("last event kind = %q, want rejected", last.Kind)
 	}
 	want := wording{"bad_extension", "wrong format",
-		"This isn't one of the formats the library keeps (FLAC or WAV).",
+		"This isn't one of the formats this library accepts (FLAC or WAV).",
 		"Get a copy in one of these formats and upload that instead."}
 	if !equalWording(last.Reason, want) {
 		t.Errorf("event reason = %+v, want %+v", last.Reason, want)

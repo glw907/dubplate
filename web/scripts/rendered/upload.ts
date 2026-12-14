@@ -760,7 +760,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
     return {
       fixture: ok,
       property:
-        shown && text.includes(`3${WRONG.notFlacTail}`) && text.includes(WRONG.next) && list === 0 && focused === 'upload-refused' && unexpected.length === 0,
+        shown && text.includes(`3 of these files aren’t FLAC, and the ${kit.siteName} library accepts only lossless FLAC.`) && text.includes(WRONG.next) && list === 0 && focused === 'upload-refused' && unexpected.length === 0,
       detail: `${detail}; alert shown ${shown}: ${json(text)}; ready list ${list}; focus on #${focused}; console errors past the refusal ${json(unexpected)}`
     };
   });
@@ -1077,7 +1077,7 @@ async function sendingRows(kit: Kit): Promise<void> {
   });
 
   // With the member's limit raised to four, four albums sent at once:
-  // three send their bytes and the fourth reads "Waiting its turn". The
+  // three send their bytes and the fourth reads "Waiting to upload". The
   // bytes are held at the tus mount so the sends stay in flight.
   await guardedRow(kit, 'upload/session-cap', async (context) => {
     const raised = await setSessions(kit, '4');
@@ -1752,16 +1752,16 @@ const verdictCaptures: PageCapture[] = [
  * cancelled and expired ones fold into "Earlier".
  */
 const STATE_ROWS: { state: string; id: string; name: string; line: string; stage: number; actions: string[]; earlier?: string }[] = [
-  { state: 'uploading', id: FIXTURE.uploading, name: 'Prince Far I / Under Heavy Manners', line: 'Paused when the page closed', stage: 0, actions: ['Choose the files again'] },
+  { state: 'uploading', id: FIXTURE.uploading, name: 'Prince Far I / Under Heavy Manners', line: 'Paused because the page was closed', stage: 0, actions: ['Choose the files again'] },
   { state: 'checking', id: FIXTURE.checking, name: 'Junior Murvin / Police and Thieves', line: 'Checking the files', stage: 1, actions: [] },
   { state: 'check_unfinished', id: FIXTURE.unfinished, name: 'Junior Murvin / Police and Thieves', line: 'The check didn’t finish', stage: 1, actions: ['Check again', 'Cancel the upload'] },
   { state: 'matching', id: FIXTURE.matching, name: '01 Fisherman', line: 'Looking up the album', stage: 2, actions: [] },
   { state: 'pushed_back', id: FIXTURE.pushedBack, name: 'Lee “Scratch” Perry / Black Ark Dubplates, Vol. 2', line: 'Not found on MusicBrainz', stage: 2, actions: ['Add as unlisted music', 'It’s a published album'] },
   { state: 'match_unavailable', id: FIXTURE.unavailable, name: '01 War Ina Babylon', line: 'Can’t look up albums right now', stage: 2, actions: ['Look it up again', 'Cancel the upload'] },
-  { state: 'accepted', id: FIXTURE.millie, name: 'Millie Small / My Boy Lollipop', line: 'Found. It’s on its way into the library.', stage: 3, actions: [] },
+  { state: 'accepted', id: FIXTURE.millie, name: 'Millie Small / My Boy Lollipop', line: 'Found. It’s being added to this library.', stage: 3, actions: [] },
   { state: 'rejected', id: FIXTURE.misty, name: MISTY_NAME, line: MISTY_LINE, stage: 1, actions: ['Show the 8 tracks', 'Dismiss'] },
   { state: 'cancelled', id: '', name: '', line: 'Cancelled', stage: 0, actions: [], earlier: 'Burning Spear, Marcus Garvey' },
-  { state: 'expired', id: '', name: '', line: 'Expired. It waited too long, so the library deleted its files.', stage: 0, actions: [], earlier: 'The Abyssinians, Satta Massagana' }
+  { state: 'expired', id: '', name: '', line: 'Expired. The upload wasn’t finished in time, so dubplate deleted its files.', stage: 0, actions: [], earlier: 'The Abyssinians, Satta Massagana' }
 ];
 
 /** The verdicts' rows: a row a state, then the actions a row past its bytes offers. */
@@ -1941,7 +1941,7 @@ async function verdictRows(kit: Kit): Promise<void> {
     const focused = await page.evaluate(() => document.activeElement?.id ?? '');
     return {
       fixture: ok,
-      property: heading === '2 uploads need you' && json(links) === json(want) && focused === `upload-${FIXTURE.pushedBack}` && unexpected.length === 0,
+      property: heading === '2 uploads need your attention' && json(links) === json(want) && focused === `upload-${FIXTURE.pushedBack}` && unexpected.length === 0,
       detail: `${detail}; heading ${json(heading)}; links ${json(links)}, want ${json(want)}; focus after the link #${focused}; console ${json(unexpected)}`
     };
   });
