@@ -129,9 +129,10 @@ func TestBackupCarriesThePictures(t *testing.T) {
 	t.Setenv("RCLONE_COPY_LINKS", "true")
 	t.Setenv("RCLONE_LOCAL_COPY_LINKS", "true")
 	t.Setenv("RCLONE_METADATA", "true")
-	// The remote already holds an older cover under the same name,
-	// longer than the new one so the sync sees it differ.
-	stale := "an older cover, replaced by this run"
+	// The remote already holds a different file under the cover's name,
+	// longer than the new one so the sync would see it differ. A name is
+	// a hash, so the sync leaves a file already there alone.
+	stale := "a different file under the cover's name, left in place"
 	if err := os.MkdirAll(filepath.Join(remoteDir, "pictures", filepath.Dir(cover)), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -145,18 +146,18 @@ func TestBackupCarriesThePictures(t *testing.T) {
 	if got, want := treeFiles(t, filepath.Join(remoteDir, "pictures")), []string{cover, photo}; !slices.Equal(got, want) {
 		t.Errorf("remote pictures/ holds %q, want %q", got, want)
 	}
-	for _, rel := range []string{cover, photo} {
-		if got := readRemote(t, filepath.Join(remoteDir, "pictures", rel)); got != rel {
-			t.Errorf("remote pictures/%s holds %q, want the leaf's %q", rel, got, rel)
-		}
+	if got := readRemote(t, filepath.Join(remoteDir, "pictures", cover)); got != stale {
+		t.Errorf("remote pictures/%s holds %q, want the file already there, %q", cover, got, stale)
+	}
+	if got := readRemote(t, filepath.Join(remoteDir, "pictures", photo)); got != photo {
+		t.Errorf("remote pictures/%s holds %q, want the leaf's %q", photo, got, photo)
 	}
 	stamps := snapshotStamps(t, remoteDir)
 	if len(stamps) != 1 {
 		t.Fatalf("snapshots/ holds %q, want one", stamps)
 	}
-	archived := filepath.Join(remoteDir, "archive", stamps[0], "pictures", cover)
-	if got := readRemote(t, archived); got != stale {
-		t.Errorf("archive holds %q at %s, want the replaced %q", got, archived, stale)
+	if got := treeFiles(t, filepath.Join(remoteDir, "archive", stamps[0], "pictures")); len(got) != 0 {
+		t.Errorf("archive holds %q for the pictures, want nothing: the sync replaces no file", got)
 	}
 
 	argvs := s.invocations(t)
@@ -174,7 +175,7 @@ func TestBackupCarriesThePictures(t *testing.T) {
 		if !slices.Contains(a, remote+"/archive/"+stamps[0]+"/pictures") {
 			t.Errorf("pictures sync %q names no backup directory under the run's archive", a)
 		}
-		for _, flag := range []string{"--copy-links=false", "--links=false", "--local-links=false", "--metadata=false", "/{{[0-9a-f]{2}}}/{{[0-9a-f]{64}}}.jpg"} {
+		for _, flag := range []string{"--copy-links=false", "--links=false", "--local-links=false", "--metadata=false", "--ignore-existing", "/{{[0-9a-f]{2}}}/{{[0-9a-f]{64}}}.jpg"} {
 			if !slices.Contains(a, flag) {
 				t.Errorf("pictures sync %q lacks %s", a, flag)
 			}
@@ -200,6 +201,46 @@ func TestBackupCarriesThePictures(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("walk the remote: %v", err)
+	}
+}
+
+// TestBackupKeepsRemotePictures is the pictures sync's guard against a
+// lost leaf, run through the real rclone: a remote pictures/ that holds a
+// picture the leaf lacks makes --max-delete 0 refuse, so the sync exits
+// 7 and the remote keeps both files, with nothing archived and no store
+// snapshot sent.
+func TestBackupKeepsRemotePictures(t *testing.T) {
+	real, err := exec.LookPath("rclone")
+	if err != nil {
+		t.Fatalf("rclone is a prerequisite of this test: %v", err)
+	}
+	remote, remoteDir := localRemote(t)
+	useStandin(t, standinConfig{})
+	t.Setenv(standinExecEnv, real)
+
+	stateDir := newStateDir(t)
+	h := openWrite(t, stateDir)
+	plantTracks(t, h, 1)
+	lib := t.TempDir()
+	writeTree(t, lib, "artist/one.flac")
+	rels := plantPictures(t, h, 0xab)
+	leaf := filepath.Join(stateDir, "pictures")
+	writeTree(t, leaf, rels[0])
+	// The remote holds the leaf's picture and one the leaf has lost, under
+	// a name the store would write.
+	lost := "ef/" + strings.Repeat("ef", 32) + ".jpg"
+	writeTree(t, filepath.Join(remoteDir, "pictures"), rels[0], lost)
+
+	st := runPicturesBackup(t, h, remote, lib, leaf)
+	wantState(t, st, ops.JobFailed, "rclone_exit_7")
+	if got, want := treeFiles(t, filepath.Join(remoteDir, "pictures")), []string{rels[0], lost}; !slices.Equal(got, want) {
+		t.Errorf("remote pictures/ holds %q, want both files", got)
+	}
+	if got := treeFiles(t, filepath.Join(remoteDir, "archive")); len(got) != 0 {
+		t.Errorf("remote archive/ holds %q, want nothing", got)
+	}
+	if got := treeFiles(t, filepath.Join(remoteDir, "snapshots")); len(got) != 0 {
+		t.Errorf("snapshots/ holds %q after a failed sync, want nothing", got)
 	}
 }
 
@@ -232,7 +273,7 @@ func TestPicturesGuard(t *testing.T) {
 		{name: "ten rows, an empty leaf", rows: 10, files: 0, wantCode: "pictures_short"},
 		{name: "ten rows, four files", rows: 10, files: 4, wantCode: "pictures_short"},
 		{name: "ten rows, four files and six strays", rows: 10, files: 4, strays: 6, wantCode: "pictures_short"},
-		{name: "ten rows, ten files", rows: 10, files: 10, wantSync: "10"},
+		{name: "ten rows, ten files", rows: 10, files: 10, wantSync: "0"},
 		{name: "no rows, no files", rows: 0, files: 0},
 		{name: "no rows, no leaf", rows: 0, noLeaf: true},
 	}

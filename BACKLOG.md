@@ -881,15 +881,6 @@ Swept first. Each sweep places these items or drops them.
   Placement: unplaced.
 
 
-- [ ] **#233** An upload sync can move remote originals into the archive after a total state-directory loss. `#bug` `#backup` *(2026-12-11)*
-  The pictures backup (`picture-backup`, PR #58) runs `sync` with `--max-delete` set to the row count. After the state
-  directory is lost, a fresh store's rows match the empty leaf, so the guard protects nothing, and the sync moves the
-  remote originals into `archive/<stamp>/pictures/` until retention deletes them. An upload cannot be fetched again.
-  Use `--max-delete 0` for `pictures/`, or `copy --ignore-existing` in place of `sync`; either one undoes the spec's
-  archive-on-replace step. The runbook says to stop and restore on an exit 7 for `pictures/`, which is the stopgap.
-  Geoff merged #58 as built on 2026-12-11.
-  Placement: unplaced.
-
 - [ ] **#234** An accepted upload that expires keeps its first-carrier right. `#improvement` `#pictures` *(2026-12-11)*
   Startup expires an accepted upload whose staged files are gone. `picture-ops` builds the grant check, and it should
   require a carrier that is still accepted. Decide the rule when `picture-ops` starts. Found by `artist-rows`
@@ -917,6 +908,7 @@ Swept first. Each sweep places these items or drops them.
   `picture-ops` (PR #67) stores each uploaded picture and nothing deletes one a later upload replaces. A member can
   fill orpheus's disk and the pictures backup. Add a cleanup of replaced pictures or a per-member quota; the spec names
   neither. Found by `picture-ops` (security review, M2).
+  A cleanup that removes pictures has to revisit the pictures sync's `--max-delete 0`, which refuses every deletion.
   Placement: unplaced.
 
 - [ ] **#239** An admin changes any picture without a fresh sign-in. `#improvement` `#pictures` *(2026-12-11)*
@@ -1341,6 +1333,30 @@ Swept first. Each sweep places these items or drops them.
   ignore` filter would not block a merge. A filtered pull request reports no checks, so `building-from-specs`
   "Merging" step 2 takes its second path: the body quotes the gate's run on the head commit. Decide whether to filter,
   and which paths. Found while merging PR #84.
+  Placement: unplaced.
+
+
+- [ ] **#320** A `global.` or `override.` key in `rclone.conf` could undo the backup's bounds. `#security` `#backup`
+  *(2026-12-14)*
+  `scrubbedEnv` in `internal/backup/rclone.go` strips the environment form of these keys, but nothing checks the
+  config file. A remote section, or the wrapped remote of a crypt remote, holding such a key for `max_delete`,
+  `backup_dir`, or link handling would override the flags on the command line. `rclone.conf` is operator-owned, so
+  this is a trust-boundary note. `doctor` could check for the keys. Found by the security review of the pictures sync
+  change.
+  Placement: unplaced.
+
+- [ ] **#321** The leaf can be swapped for a symlink between `guardPictures`'s check and rclone's run. `#security`
+  `#backup` *(2026-12-14)*
+  `guardPictures` checks the leaf with `Lstat` and `refuseSymlinks`, and rclone opens the path later. Swapping the
+  leaf in that window takes write access to the state directory. Found by the security review of the pictures sync
+  change; the change did not introduce it.
+  Placement: unplaced.
+
+- [ ] **#322** `TestAcquireSharedNonblocking_HeldExclusiveNamesOwnPid` fails now and then. `#bug` `#infra`
+  *(2026-12-14)*
+  One gate run failed with "lock busy ... does not name this process's pid" at `internal/store/lock_test.go:90`, and
+  three reruns of the test passed on the same tree. Left alone, a red gate that clears on rerun trains everyone to
+  rerun it. Found while running the gate for the pictures sync change.
   Placement: unplaced.
 
 
