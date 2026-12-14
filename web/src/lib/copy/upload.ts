@@ -21,7 +21,7 @@ export const INTRO = {
   format: 'lossless FLAC',
   middle: ', CD quality or better. Upload whole albums as a folder, a .zip, or the files themselves, up to ',
   size: '4 GB',
-  tail: ' each. The library finds a cover for each album.'
+  tail: ' each. dubplate looks for a cover for each album.'
 };
 
 /** The line an iPhone or iPad adds to the intro (deck `intro_ios`), split around its bold run. */

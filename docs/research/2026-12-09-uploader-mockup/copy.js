@@ -4,7 +4,7 @@
 window.DECK = [
   ['Page', [
     ['title', 'Add music', 'PCF', 'PCF’s subhead, promoted to the page title.'],
-    ['intro', 'The library keeps <b>lossless FLAC</b>, CD quality or better. Upload whole albums as a folder, a .zip, or the files themselves, up to <b>4 GB</b> each. If your files don’t include a cover, the library looks for one.', 'redraft', 'PCF’s “the library finds one otherwise” comes back now that the library looks covers up. Names the folder path the page now offers.'],
+    ['intro', 'The library keeps <b>lossless FLAC</b>, CD quality or better. Upload whole albums as a folder, a .zip, or the files themselves, up to <b>4 GB</b> each. If your files don’t include a cover, dubplate looks for one.', 'redraft', 'PCF’s “the library finds one otherwise” comes back now that the library looks covers up. Names the folder path the page now offers.'],
     ['intro_ios', 'On an iPhone or iPad, a <b>.zip</b> of the album is easiest, but choosing the files works too.', 'redraft', 'Same cover-art line. Two sentences where PCF had three.'],
     ['drop_heading', 'Drop albums anywhere on this page', 'PCF', 'Plural, since a batch is allowed.'],
     ['drop_or', 'or', 'PCF', ''],
@@ -162,7 +162,7 @@ window.DECK = [
   ]],
   ['Covers and photos (admin)', [
     ['as_title', 'Covers and photos', 'new', 'Names what the page controls. “Art sources” was an internal label.'],
-    ['as_intro', 'Choose where the library looks for album covers and artist photos, and in what order. For each album and artist, it tries the sources from the top and uses the first picture it finds. When someone changes a picture, they can choose from every source that’s turned on.', 'new', 'What the page does, then how the order works, then what members see.'],
+    ['as_intro', 'Choose where dubplate looks for album covers and artist photos, and in what order. For each album and artist, it tries the sources from the top and uses the first picture it finds. When someone changes a picture, they can choose from every source that’s turned on.', 'new', 'What the page does, then how the order works, then what members see.'],
     ['as_covers', 'Album covers', 'new', ''],
     ['as_photos', 'Artist photos', 'new', ''],
     ['as_sources_head', 'Sources and their terms', 'new', 'Each source once, with its license note and its account.'],
