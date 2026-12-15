@@ -177,8 +177,15 @@ type relation struct {
 	Direction  string          `json:"direction"`
 	Release    *relationTarget `json:"release"`
 	URL        *relationURL    `json:"url"`
-	Artist     *artist         `json:"artist"`
+	Artist     *relationArtist `json:"artist"`
 	Work       *work           `json:"work"`
+}
+
+// relationArtist is an artist relation's target, without the aliases a
+// credit's artist carries: a relation credit takes the artist's own name.
+type relationArtist struct {
+	Name     string `json:"name"`
+	SortName string `json:"sort-name"`
 }
 
 // work is a recording relation's work, with the work's own relations,

@@ -87,7 +87,7 @@ func TestApplyReleaseBoundsCreditText(t *testing.T) {
 // userinfo, and then 100 more https links, the last of them the 101st
 // that passes the rules.
 //
-// Mutations: releaseLinkOf accepts http (the http link is kept), and the
+// Mutations: linkOf ignores httpsOnly (the http link is kept), and the
 // bound is dropped (the 101st is kept).
 func TestAppliedReleaseLinks(t *testing.T) {
 	const purchase = "https://shop.example.com/album/bounded"

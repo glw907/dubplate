@@ -3,7 +3,6 @@ package musicbrainz
 import (
 	"cmp"
 	"fmt"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,8 +48,8 @@ type AppliedRelease struct {
 	OriginalMonth      int      `json:"original_month"`
 	OriginalDay        int      `json:"original_day"`
 	Script             string   `json:"script"`
-	// Links are the release's URL relations, such as where it is sold,
-	// kept as releaseLinkOf allows. They are no tag.
+	// Links are the release's https URL relations, such as where it is
+	// sold, the first maxLinks that linkOf keeps. They are no tag.
 	Links []ArtistLink `json:"links"`
 	// Tracks are every track of the release beets keeps, in its order,
 	// whether or not a file matched it.
@@ -119,46 +118,20 @@ func ApplyRelease(rel, actual *Release, tun matcher.Tunables, cfg ApplyConfig) (
 			rel.ID, n, maxCreditText, errMalformed)
 	}
 	a := albumFields(rel, tun)
-	links := releaseLinks(rel)
+	// The links are the sold release's, so a pseudo-release takes actual's.
+	sold := rel
 	if actual != nil {
 		if err := actual.validate(); err != nil {
 			return nil, err
 		}
 		a.physical = physicalFields(actual, extractTracks(actual, tun), tun)
-		links = releaseLinks(actual)
+		sold = actual
 	}
 	applied := a.applied(rel, tun, cfg)
-	applied.Links = links
+	// A release's links are written where a member follows them, so only
+	// an https address is kept.
+	applied.Links = links(sold.Relations, true)
 	return applied, nil
-}
-
-// releaseLinks are the first maxLinks of rel's URL relations that
-// releaseLinkOf keeps, in the order MusicBrainz lists them.
-func releaseLinks(rel *Release) []ArtistLink {
-	var links []ArtistLink
-	for _, r := range rel.Relations {
-		if len(links) == maxLinks {
-			break
-		}
-		if l, ok := releaseLinkOf(r); ok {
-			links = append(links, l)
-		}
-	}
-	return links
-}
-
-// releaseLinkOf is r as a link by linkOf's rules, and only for an https
-// address: a release's links are written where a member follows them.
-func releaseLinkOf(r relation) (ArtistLink, bool) {
-	l, ok := linkOf(r)
-	if !ok {
-		return ArtistLink{}, false
-	}
-	// linkOf has parsed the address once already, so this parse succeeds.
-	if u, err := url.Parse(l.URL); err != nil || u.Scheme != "https" {
-		return ArtistLink{}, false
-	}
-	return l, true
 }
 
 // maxCreditText bounds the artist-credit text of a release the applied
