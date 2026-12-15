@@ -82,13 +82,13 @@ func TestVerdictStoresLoudness(t *testing.T) {
 		if got := stateOf(t, f.h, c.id); got != "matching" {
 			t.Fatalf("state = %q (%s), want matching", got, eventKinds(t, f.h, c.id))
 		}
-		want := []levelRow{lvl(-4.420, -1.936), lvl(-10.441, -7.956), lvl(-4.758, -1.936)}
+		want := []levelRow{lvl(-4.420, -1.939), lvl(-10.441, -7.960), lvl(-4.758, -1.939)}
 		for i, file := range c.files {
 			got := readLevel(t, f.h, `SELECT loudness, true_peak FROM submission_files WHERE id = ?`, file.id)
 			sameLevel(t, file.path, got, want[i])
 		}
 		got := readLevel(t, f.h, `SELECT loudness, true_peak FROM submissions WHERE id = ?`, c.id)
-		sameLevel(t, "the album", got, lvl(-6.039, -1.936))
+		sameLevel(t, "the album", got, lvl(-6.039, -1.939))
 	})
 	t.Run("a silent separate track", func(t *testing.T) {
 		f := newIntakeFixture(t)

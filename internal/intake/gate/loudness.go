@@ -22,8 +22,10 @@ const (
 	// oversample is the true-peak upsampling factor BS.1770-4 Annex 2
 	// gives for 48 kHz, applied at every rate.
 	oversample = 4
-	// peakTaps is each interpolating phase's length in input samples.
-	peakTaps = 16
+	// peakTaps is each interpolating phase's length in input samples. At
+	// 16 the filter's roll-off below Nyquist read two clipped masters
+	// 0.22 and 0.25 dB under ffmpeg; at 48 they read within 0.06.
+	peakTaps = 48
 )
 
 // absoluteEnergy is the block energy at the absolute gate.
