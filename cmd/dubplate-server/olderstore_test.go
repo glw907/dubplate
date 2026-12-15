@@ -72,6 +72,11 @@ var migrationUndo = map[int][]string{
 		"ALTER TABLE artist_photos DROP COLUMN walked_plan", "ALTER TABLE artist_photos DROP COLUMN next_try_at",
 		"ALTER TABLE artist_photos DROP COLUMN tries",
 	},
+	11: {
+		"ALTER TABLE submission_files DROP COLUMN loudness", "ALTER TABLE submission_files DROP COLUMN true_peak",
+		"ALTER TABLE submission_files DROP COLUMN original_tags",
+		"ALTER TABLE submissions DROP COLUMN loudness", "ALTER TABLE submissions DROP COLUMN true_peak",
+	},
 }
 
 // storeDBPath is the store database file under stateDir.
