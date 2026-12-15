@@ -68,8 +68,10 @@ type FileResult struct {
 // notices between frames.
 func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResult, error) {
 	var res FileResult
+	// A refused file's tags are never stored, so its result drops them
+	// rather than hold up to the tag bound in memory until the verdict.
 	refuse := func(code reject.Code) (FileResult, error) {
-		res.Code = code
+		res.Code, res.Tags = code, nil
 		return res, nil
 	}
 

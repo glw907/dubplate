@@ -12,7 +12,7 @@
 ALTER TABLE submission_files ADD COLUMN loudness REAL;
 ALTER TABLE submission_files ADD COLUMN true_peak REAL;
 ALTER TABLE submission_files ADD COLUMN original_tags TEXT
-	CHECK (original_tags IS NULL OR (length(original_tags) <= 65536 AND json_valid(original_tags)
+	CHECK (original_tags IS NULL OR (length(CAST(original_tags AS BLOB)) <= 65536 AND json_valid(original_tags)
 		AND json_type(original_tags) = 'object'));
 
 ALTER TABLE submissions ADD COLUMN loudness REAL;
