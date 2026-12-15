@@ -26,6 +26,7 @@ var errOverrun = errors.New("stream longer than it declares or the gate allows")
 type decoded struct {
 	samples            uint64
 	audioKey, fileHash []byte
+	measure            measure
 }
 
 // maxTrackSeconds bounds the audio one file may hold. No track on an album
@@ -56,7 +57,8 @@ type decodeLimits struct {
 }
 
 // decode makes the one pass over r: a SHA-256 over every byte and a decode
-// of every frame into the audio key, checking ctx between frames.
+// of every frame into the audio key and the loudness meter, checking ctx
+// between frames.
 //
 // mewkiz/flac checks no frame against STREAMINFO, so decode does, header
 // first: a frame whose depth, channel count, rate, or block size disagrees
@@ -84,6 +86,7 @@ func decode(ctx context.Context, r io.Reader, size int64, si tagio.StreamInfo, l
 		return decoded{}, rec.fault(err)
 	}
 	key := md5.New()
+	m := newMeter(int(si.SampleRate), int(si.BitsPerSample), int(si.Channels))
 	var samples uint64
 	var pcm int64
 	pcmPerSample := int64(si.Channels) * int64((si.BitsPerSample+7)/8)
@@ -116,6 +119,7 @@ func decode(ctx context.Context, r io.Reader, size int64, si tagio.StreamInfo, l
 			return decoded{}, err
 		}
 		fr.Hash(key)
+		m.add(fr)
 	}
 	if rec.err != nil {
 		return decoded{}, rec.fault(nil)
@@ -123,7 +127,7 @@ func decode(ctx context.Context, r io.Reader, size int64, si tagio.StreamInfo, l
 	if rec.n != size {
 		return decoded{}, fmt.Errorf("%w: hashed %d of %d bytes", errUndecodable, rec.n, size)
 	}
-	return decoded{samples: samples, audioKey: key.Sum(nil), fileHash: sum.Sum(nil)}, nil
+	return decoded{samples: samples, audioKey: key.Sum(nil), fileHash: sum.Sum(nil), measure: m.result()}, nil
 }
 
 // headerAgrees reports how fr's header contradicts STREAMINFO, as an

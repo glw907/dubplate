@@ -1,0 +1,3 @@
+file 'album-1.flac'
+file 'album-2.flac'
+file 'album-3.flac'

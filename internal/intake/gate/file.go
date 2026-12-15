@@ -38,6 +38,20 @@ type FileResult struct {
 	FileHash                            []byte // 32 bytes, or nil
 	HasPicture                          bool
 
+	// Loudness is the file's integrated loudness in LUFS and TruePeak its
+	// highest four-times oversampled peak in dBTP, both by ITU-R BS.1770.
+	// Each is nil where the gate stopped before the decode finished;
+	// Loudness is also nil when no gating block reached -70 LUFS, and
+	// TruePeak when every sample is zero.
+	Loudness, TruePeak *float64
+	// blocks are the energies of the file's gating blocks at or above the
+	// absolute gate, which [CheckAlbum] pools into the album's loudness.
+	blocks []float64
+
+	// Tags is the file's tag set as the gate parsed it, nil where the gate
+	// stopped before the parse.
+	Tags *tagio.TagSet
+
 	// Disc, Track, TrackTotal, and DiscTotal are read only for an album.
 	// Disc is at least 1; a total of 0 is one the tags do not carry.
 	Disc, Track, TrackTotal, DiscTotal int
@@ -45,8 +59,9 @@ type FileResult struct {
 
 // CheckFile runs a file's checks in order and stops at the first that
 // fails: the container and format, the metadata bounds, the stream format,
-// one pass of decode and hashing, and, for an album, the disc and track
-// tags. A separate track's tags only prefill a form, so they are never read.
+// one pass of decode, hashing, and metering, and, for an album, the disc
+// and track tags. A separate track's tags only prefill a form, so no check
+// reads them, though the result keeps them.
 //
 // A non-nil error is not a verdict. [ErrCouldNotRun] says the server failed
 // to read or run; ctx's own error says the check was cancelled, which it
@@ -98,6 +113,8 @@ func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResu
 	si := c.StreamInfo
 	res.SampleRate, res.BitsPerSample, res.Channels = int(si.SampleRate), int(si.BitsPerSample), int(si.Channels)
 	res.HasPicture = len(c.Pictures) > 0
+	ts := c.Tags()
+	res.Tags = &ts
 
 	if res.SampleRate < p.MinSampleRate || res.BitsPerSample < p.MinBitsPerSample {
 		return refuse(reject.BelowCDQuality)
@@ -131,6 +148,13 @@ func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResu
 		return res, err
 	}
 	res.Samples, res.AudioKey, res.FileHash = d.samples, d.audioKey, d.fileHash
+	res.blocks = d.measure.blocks
+	if v, ok := loudness(d.measure.blocks); ok {
+		res.Loudness = &v
+	}
+	if v, ok := truePeak(d.measure.peak); ok {
+		res.TruePeak = &v
+	}
 	if !isZero(si.MD5[:]) {
 		res.HeaderMD5 = si.MD5[:]
 	}
@@ -146,7 +170,6 @@ func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResu
 	if unit != UnitAlbum {
 		return res, nil
 	}
-	ts := c.Tags()
 	res.Disc, res.Track = max(1, deref(ts.Disc)), deref(ts.Track)
 	res.TrackTotal, res.DiscTotal = max(0, deref(ts.TrackTotal)), max(0, deref(ts.DiscTotal))
 	if res.Track <= 0 {

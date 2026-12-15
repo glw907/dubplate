@@ -2,6 +2,7 @@ package intake
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -29,8 +30,10 @@ type verdict struct {
 	files    []fileVerdict
 	members  []memberVerdict
 	warnings []gate.FileReason
-	// albumKey is set for an album that passed the gate.
-	albumKey []byte
+	// albumKey is set for an album that passed the gate, and loudness and
+	// truePeak with it where the album measured one.
+	albumKey           []byte
+	loudness, truePeak *float64
 }
 
 // fileVerdict is the gate's result for one of the submission's rows.
@@ -77,6 +80,7 @@ func (v *verdict) conclude(unit gate.Unit, unlisted bool, results []gate.FileRes
 		return
 	}
 	v.to, v.albumKey = stateMatching, album.Key
+	v.loudness, v.truePeak = album.Loudness, album.TruePeak
 	if unlisted {
 		v.to = stateAccepted
 	}
@@ -104,7 +108,8 @@ func (s *submissions) commitVerdict(ctx context.Context, sub id.ID, v verdict) e
 			return err
 		}
 		if v.albumKey != nil {
-			if _, err := tx.Exec(ctx, `UPDATE submissions SET album_key = ? WHERE id = ?`, v.albumKey, sub); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE submissions SET album_key = ?, loudness = ?, true_peak = ? WHERE id = ?`,
+				v.albumKey, measured(v.loudness), measured(v.truePeak), sub); err != nil {
 				return fmt.Errorf("write album key: %w", err)
 			}
 		}
@@ -173,19 +178,38 @@ func trueUpReservation(ctx context.Context, tx *store.Tx, sub id.ID) error {
 	return nil
 }
 
-// writeResult stores what the gate learned of one file. A zero field is
-// one the gate stopped before reaching, stored NULL.
+// writeResult stores what the gate learned of one file. A zero or nil
+// field is one the gate stopped before reaching or could not measure,
+// stored NULL.
 func writeResult(ctx context.Context, tx *store.Tx, submission, file id.ID, r gate.FileResult) error {
+	var tags any
+	if r.Tags != nil {
+		b, err := json.Marshal(r.Tags)
+		if err != nil {
+			return fmt.Errorf("encode original tags: %w", err)
+		}
+		tags = string(b)
+	}
 	_, err := tx.Exec(ctx, `UPDATE submission_files SET verdict = ?, sample_rate = ?, bits_per_sample = ?, channels = ?,
-		samples = ?, audio_key = ?, header_md5 = ?, file_hash = ?, disc = ?, track = ?
+		samples = ?, audio_key = ?, header_md5 = ?, file_hash = ?, disc = ?, track = ?,
+		loudness = ?, true_peak = ?, original_tags = ?
 		WHERE id = ? AND submission_id = ?`,
 		nullable(string(r.Code)), nonzero(int64(r.SampleRate)), nonzero(int64(r.BitsPerSample)),
 		nonzero(int64(r.Channels)), nonzero(int64(r.Samples)), blob(r.AudioKey), blob(r.HeaderMD5), blob(r.FileHash),
-		nonzero(int64(r.Disc)), nonzero(int64(r.Track)), file, submission)
+		nonzero(int64(r.Disc)), nonzero(int64(r.Track)), measured(r.Loudness), measured(r.TruePeak), tags,
+		file, submission)
 	if err != nil {
 		return fmt.Errorf("write file verdict: %w", err)
 	}
 	return nil
+}
+
+// measured stores a nil measurement as NULL.
+func measured(v *float64) any {
+	if v == nil {
+		return nil
+	}
+	return *v
 }
 
 // nonzero stores a zero as NULL.
