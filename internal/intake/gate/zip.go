@@ -12,6 +12,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/glw907/dubplate/internal/fsys"
 	"github.com/glw907/dubplate/internal/reject"
 )
 
@@ -62,7 +63,7 @@ type ZIPArchive struct {
 // It counts the central directory's headers against p.MaxFiles, and its
 // bytes against [maxDirectoryBytes], before archive/zip reads it. It
 // refuses a member the library could not store (a symlink or other special
-// file, a name [ValidPath] refuses, a directory with content, a duplicate
+// file, a name [fsys.ValidPath] refuses, a directory with content, a duplicate
 // name, a name under a file's name) with unsafe_path, and a music file in a
 // format the allowlist does not admit with bad_extension. It sums the
 // members' declared sizes against p.MaxAlbumBytes (too_large), and requires
@@ -301,7 +302,7 @@ func archiveFault(src *recordedReaderAt, err error) error {
 // directories.
 func storable(f *zip.File, name string, isDir bool, files fileSet) bool {
 	switch {
-	case !ValidPath(name), f.Mode().Type()&^fs.ModeDir != 0, files.underFile(name):
+	case !fsys.ValidPath(name), f.Mode().Type()&^fs.ModeDir != 0, files.underFile(name):
 		return false
 	case isDir:
 		return f.UncompressedSize64 == 0 && !files.has(name)

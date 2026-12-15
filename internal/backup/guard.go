@@ -3,12 +3,12 @@ package backup
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 
+	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/store"
 )
@@ -16,9 +16,9 @@ import (
 // guardLibrary runs the guards on the resolved root against h's
 // catalog, and returns the --max-delete bound the sync takes.
 func guardLibrary(ctx context.Context, h *store.Handle, root string, fraction float64) (int, error) {
-	var tracks int
-	if err := h.QueryRow(ctx, "SELECT count(*) FROM tracks").Scan(&tracks); err != nil {
-		return 0, fmt.Errorf("count catalog tracks: %w", err)
+	tracks, err := catalog.TrackCount(ctx, h)
+	if err != nil {
+		return 0, err
 	}
 	files, err := countFiles(root)
 	if err != nil {

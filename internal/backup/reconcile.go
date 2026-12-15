@@ -18,6 +18,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/member"
 	"github.com/glw907/dubplate/internal/store"
 )
@@ -63,9 +64,9 @@ func reconcile(ctx context.Context, h *store.Handle, root string) (*report, erro
 		return nil, fmt.Errorf("reconcile: count users: %w", err)
 	}
 	r.noUsers = users == 0
-	tracks, err := trackPaths(ctx, h)
+	tracks, err := catalog.TrackPaths(ctx, h)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("reconcile: %w", err)
 	}
 
 	switch resolved, err := filepath.EvalSymlinks(root); {
@@ -167,28 +168,6 @@ func displacedLine(p string) (string, error) {
 		return "", fmt.Errorf("restore: count the displaced files: %w", err)
 	}
 	return fmt.Sprintf("displaced local files: %s holds %d\n", p, n), nil
-}
-
-// trackPaths returns the path of every track's file relative to the
-// library root, as bytes read from the catalog.
-func trackPaths(ctx context.Context, h *store.Handle) (map[string]struct{}, error) {
-	rows, err := h.Query(ctx, `SELECT c.root_path, t.rel_path FROM tracks t JOIN collections c ON c.id = t.collection_id`)
-	if err != nil {
-		return nil, fmt.Errorf("reconcile: read tracks: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	paths := make(map[string]struct{})
-	for rows.Next() {
-		var rootPath, relPath []byte
-		if err := rows.Scan(&rootPath, &relPath); err != nil {
-			return nil, fmt.Errorf("reconcile: read a track: %w", err)
-		}
-		paths[string(rootPath)+"/"+string(relPath)] = struct{}{}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("reconcile: read tracks: %w", err)
-	}
-	return paths, nil
 }
 
 // walk returns the path, relative to r.root, of every regular file

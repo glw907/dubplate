@@ -3,17 +3,20 @@ package gate
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/glw907/dubplate/internal/fsys"
 )
 
-// FuzzValidPath feeds arbitrary strings to ValidPath. It must never panic,
-// and a path it accepts must be local by the standard library's own
-// reading, so no accepted member name can climb out of its directory.
+// FuzzValidPath feeds arbitrary strings to [fsys.ValidPath], the
+// validator every member name meets here. It must never panic, and a
+// path it accepts must be local by the standard library's own reading,
+// so no accepted member name can climb out of its directory.
 func FuzzValidPath(f *testing.F) {
 	for _, s := range []string{"a/b.flac", "../x", "/abs", "", "a\x00b", "CON", "a//b", "caf\xe9.flac"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, p string) {
-		if ValidPath(p) && !filepath.IsLocal(p) {
+		if fsys.ValidPath(p) && !filepath.IsLocal(p) {
 			t.Fatalf("ValidPath accepted %q, which filepath.IsLocal refuses", p)
 		}
 	})
@@ -36,7 +39,7 @@ func FuzzWalkZIP(f *testing.F) {
 			}
 			var sum int64
 			for _, m := range w.Members {
-				if !ValidPath(m.Path) || !filepath.IsLocal(m.Path) {
+				if !fsys.ValidPath(m.Path) || !filepath.IsLocal(m.Path) {
 					t.Errorf("unit %s: kept member %q, a path ValidPath or filepath.IsLocal refuses", unit, m.Path)
 				}
 				sum += m.Size

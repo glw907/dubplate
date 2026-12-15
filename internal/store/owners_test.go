@@ -27,14 +27,12 @@ type tableOwner struct {
 // writer is a failing test and a table lands here with its first
 // writer. The reader outside the rule is internal/store/inspect.go,
 // which reads every table and writes none.
-//
-// intake writes collections only until the catalog round, which takes
-// them.
 var tableOwners = map[string]tableOwner{
 	"users":              {dir: "internal/member"},
 	"member_preferences": {dir: "internal/member"},
 
-	"collections":         {dir: "internal/intake"},
+	"collections": {dir: "internal/catalog"},
+
 	"submissions":         {dir: "internal/intake"},
 	"submission_files":    {dir: "internal/intake"},
 	"submission_events":   {dir: "internal/intake"},
@@ -79,8 +77,9 @@ const unknownOperand = "\x00"
 var (
 	// writeSQL matches a write statement and captures its table. The
 	// match is case-sensitive, which keeps lowercase log text ("insert
-	// job", "delete %s") out.
-	writeSQL = regexp.MustCompile(`\b(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+(\w+)`)
+	// job", "delete %s") out. A schema name before the table, as in
+	// main.jobs, is passed over, so the capture is always the table.
+	writeSQL = regexp.MustCompile(`\b(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:\w+\.)?(\w+)`)
 
 	// upsertArm matches the text just before the UPDATE of an upsert's
 	// DO UPDATE SET arm, which writes the INSERT's table, not one named SET.
@@ -88,7 +87,7 @@ var (
 
 	// unresolvedWrite matches a string that opens a write statement
 	// whose table name is an unknown operand.
-	unresolvedWrite = regexp.MustCompile(`^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+\x00`)
+	unresolvedWrite = regexp.MustCompile(`^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:\w+\.)?\x00`)
 
 	createTable = regexp.MustCompile(`\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)`)
 )
@@ -296,8 +295,9 @@ func TestTablesAreWrittenOnlyByTheirOwner(t *testing.T) {
 }
 
 // TestScanSQLWrites proves the scan on a planted package: a literal, a
-// package constant, a block constant, an upsert arm, lowercase log
-// text, and a write whose table is no constant.
+// package constant, a block constant, an upsert arm, a table named
+// with its schema, lowercase log text, and a write whose table is no
+// constant.
 func TestScanSQLWrites(t *testing.T) {
 	root := t.TempDir()
 	pkg := filepath.Join(root, "internal", "planted")
@@ -314,6 +314,7 @@ func f(tx interface{ Exec(string, ...any) }, dyn string) {
 	tx.Exec("DELETE FROM " + pkgTable)
 	tx.Exec("UPDATE " + blockTable + " SET admin = 0")
 	tx.Exec("DELETE FROM " + dyn)
+	tx.Exec("DELETE FROM main.jobs WHERE id = ?")
 	_ = "insert job and delete %s"
 }
 `
@@ -328,7 +329,8 @@ func f(tx interface{ Exec(string, ...any) }, dyn string) {
 	for _, w := range writes {
 		got = append(got, w.dir+" "+w.table)
 	}
-	want := []string{"internal/planted settings", "internal/planted jobs", "internal/planted users"}
+	slices.Sort(got)
+	want := []string{"internal/planted jobs", "internal/planted jobs", "internal/planted settings", "internal/planted users"}
 	if !slices.Equal(got, want) {
 		t.Errorf("writes = %q, want %q", got, want)
 	}

@@ -369,6 +369,33 @@ func TestReconciler(t *testing.T) {
 	}
 }
 
+// TestReconciler_ReadsEachTrackByItsPath: of two tracks, the one whose
+// file is on disk is left out of the restore report and the one without
+// is listed, each named by the literal path its collection root and
+// rel_path make.
+func TestReconciler_ReadsEachTrackByItsPath(t *testing.T) {
+	h := catalogStore(t, true, "Artist/Album/01 Present.flac", "Artist/Album/02 Absent.flac")
+	root := t.TempDir()
+	writeTree(t, root, "main/Artist/Album/01 Present.flac")
+
+	got, err := Reconciler(root)(ctxFor(t), h, "20261214T120000.000000Z", store.RestoreIntent{File: "/var/tmp/dubplate.db"})
+	if err != nil {
+		t.Fatalf("Reconciler: %v", err)
+	}
+	text := string(got)
+	const want = "tracks without a file: 1\nfiles without a track: 0\n"
+	if !strings.Contains(text, want) {
+		t.Errorf("report %q, want it to hold %q", text, want)
+	}
+	const listed = "tracks without a file:\n  main/Artist/Album/02 Absent.flac\n"
+	if !strings.Contains(text, listed) {
+		t.Errorf("report %q, want it to hold %q", text, listed)
+	}
+	if strings.Contains(text, "01 Present.flac") {
+		t.Errorf("report %q names the track whose file is present", text)
+	}
+}
+
 // TestReport_Renders: the file carries every entry, and the summary the
 // counts and at most the first 20 of each list, then how many more.
 func TestReport_Renders(t *testing.T) {
