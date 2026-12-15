@@ -128,6 +128,14 @@ to back up. Navidrome ships the nearest precedent: `Backup.Path`, `Backup.Schedu
 backup ruling of 2026-11-29, which left backups to the operator at 0.8 and placed this
 feature after it, recorded in `docs/specs/2026-11-29-records-plan.md`, "Backlog sweep".
 
+### Profile pictures
+A member uploads a picture that replaces their generated mark, so the supporter lists and
+other member marks show a face the member chose. A group would want it for the same reason
+it wants names on a roster: people recognize each other. It builds on the picture store
+(record 0062) and #332's generated mark. Source: Geoff, 2026-12-14: "generated mark, with
+uploads later. We can consider provile pics/avatars after the release."; recorded in
+`docs/specs/2026-12-14-catalog.md`, "Backlog sweep".
+
 ## Requests
 
 None yet.

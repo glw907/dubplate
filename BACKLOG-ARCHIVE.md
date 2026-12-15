@@ -2,6 +2,12 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#228** An album sent straight to "Unlisted music" skips the Library's duplicate check. `#improvement` `#upload` *(2026-12-10)*
+  `accept` allows duplicates across collections, so a Library album's copy is accepted on the unlisted route. Counting
+  the Library's twins too is a one-clause change in `accept`. Found by `intake-names` (PR #52).
+  Done: `accept` holds the Library clause (`internal/intake/accept.go:36-40`), proved by three Go tests (#244). Found
+  by the 2026-12-14 catalog sweep.
+
 - [x] **#233** An upload sync can move remote originals into the archive after a total state-directory loss. `#bug` `#backup` *(2026-12-11)*
   The pictures backup (`picture-backup`, PR #58) runs `sync` with `--max-delete` set to the row count. After the state
   directory is lost, a fresh store's rows match the empty leaf, so the guard protects nothing, and the sync moves the

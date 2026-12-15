@@ -19,6 +19,9 @@ pictures), "Covers and photos" with its source order, the setup pages for Discog
 its backup, the four picture sources, the retry walk, and the 2026-12 dependency sweep. The design is in
 `docs/research/2026-12-09-uploader-mockup/` (`COMPOSITION.md` and `controls.html` rule every surface). Every list
 numeral takes the `list-number` utility, and `web/scripts/gates/list-numerals.ts` fails one that hand-rolls its own.
+Geoff's uploader sitting closed `intake` (2026-12-14, PRs #89 to #92). Record 0071 sets who acts in member-facing
+copy, and the production site name is "Wright Family". A pull request that changes only `docs/` (not
+`docs/decisions/`), `BACKLOG.md`, or `IDEAS.md` skips CI, and its body quotes the local gate.
 
 The retired `musicbox` server is gone: Hetzner lists only `orpheus` and `ward` (2026-12-07). dubplate 0.8 runs on
 orpheus, the household's shared server, whose host contract household-it's `roles/dubplate-host/` lays down
@@ -26,23 +29,21 @@ orpheus, the household's shared server, whose host contract household-it's `role
 comes from this workstation."), and the pavilion Navidrome, a stopgap, retires once dubplate launches.
 
 ## Next action
-1. Geoff's uploader sitting is done (2026-12-14, PRs #89 to #92). Record 0071 sets who acts in member-facing copy:
-   dubplate for the software, "the <site name> library" for a library's rules, and "this library" for a place and
-   in the server's reject reasons. The production site name is "Wright Family". The uploader's copy and the reject
-   reasons read in plain words to the Microsoft standard, and the picker's "Upload your own" opens with a "Choose a
-   picture" button. A pull request that changes only `docs/` (not `docs/decisions/`), `BACKLOG.md`, or `IDEAS.md`
-   skips CI, and its body quotes the local gate.
-2. The spec's "Steps for Geoff's session" go through `claude-infra`: the Survey line in `.claude/rules/web.md`, and
-   `internal/pictures/**` in `dubplate-build`'s risk map and Ask-only list. `building-from-specs` "Merging" step 2
-   could also name the pull request a paths filter leaves with no checks.
-3. Geoff settled on 2026-12-14: the pictures backup never deletes, moves, or replaces a remote file (#233, PR #87);
-   an admin's picture change needs no fresh sign-in (#239); "Use this cover" stays live (#249); docs-only pull
-   requests skip CI (#319, PR #91). The sitting filed #328 (accept an incomplete album, behind an admin setting,
-   superseding record 0031) and #329 (buy links in Geoff's store order, the artist's website, a link checker).
+1. Milestone `catalog` is the next chain: spec `docs/specs/2026-12-14-catalog.md`, approved by Geoff on 2026-12-14,
+   with its evidence and proposed records 0072 to 0081 in `docs/research/2026-12-14-catalog.md`. Its 17 tasks run
+   as the spec's `Stops:` line orders them; every merge is Geoff's but `applied-relations`, which is Show. The
+   chain runs on pavilion, whose `~/Music` three tasks read. Launch prompt, in a chain session from this checkout:
+   `Start the chain for docs/specs/2026-12-14-catalog.md by building-from-specs "Chains": run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-14-catalog.md, by building-from-specs "Chains".`
+2. Workstation PR #334 (`glw907/workstation`) adds `internal/catalog/**` to dubplate's Ask-only list in
+   `claude-show-merge`, to match `dubplate-build`'s risk map. It waits for Geoff's merge; every catalog task is Ask
+   by its other paths meanwhile. The spec's other two steps for Geoff's session wait on `catalog-package` and
+   `gate-housekeeping` merging.
+3. The brainstorm moved supporters, buy links, the artist's website, and each member's generated mark to `library`
+   (#332), and uploaded profile pictures to `IDEAS.md`. With incomplete albums on, any number of tracks is admitted,
+   and a fuller copy waits for `queue`'s replace decision (Geoff, 2026-12-14).
 4. At `launch`, Geoff enters the Discogs token on "Covers and photos"; no template row or shell step carries it.
-5. #219 (bound the busy retry) and #159's `Tunables` split are open; #135 lands in the daytime, after a count of the
-   Go comments the Vale grammar would flag. #233 to #318 hold the findings and proposals the chain's reviews and task pull requests raised;
-   none is placed yet.
+5. A full backlog sweep is due (`check-backlog --due`). The findings #223 to #327 that no catalog file touches stay
+   unplaced until it runs.
 
 ## Open decisions
 - The repo is public on GitHub and stays so (Geoff, 2026-11-10). Open under it: BACKLOG #96's question of whether

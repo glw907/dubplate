@@ -19,6 +19,7 @@ Live defects, worked before the next milestone.
   32-hex submission id can hold them (`cmd/dubplate-server/apimount_test.go:593`). One gate run failed and a fresh rerun
   passed on the same tree. Left alone, a red gate that clears on rerun trains everyone to rerun it. Pick a port the
   test's ids can't contain, or match the port as a whole token. Found by the Go 1.27.5 pin (PR #55).
+  Taken by spec docs/specs/2026-12-14-catalog.md, task flaky-port-scan (2026-12-14).
   Placement: now.
 
 - [ ] **#135** The Vale leg reads no Go comment. `.vale.ini` has no `Grammars = go` and nothing runs `vale sync`, so
@@ -27,6 +28,7 @@ Live defects, worked before the next milestone.
   `Survey.EmDash` on `//` and `/* */` comments. Add the grammar to `.vale.ini`, sync it in `check.yml` and the gate,
   ignore `.vale/styles/config/`, and fail `vale-comments.sh` on W101; weigh pinning the downloaded wasm. Found by
   `cleanup-gate`'s T6 plant (PR #13) #bug #infra (2026-11-16) *(swept 2026-11-30)*
+  Taken by spec docs/specs/2026-12-14-catalog.md, task gate-housekeeping (2026-12-14).
   Placement: now.
 
 ## Milestones
@@ -37,25 +39,25 @@ Landed: `foundation`, `corpus`, `matcher`, `shadow` (its program was deleted on 
 `tag-io`, `cleanup`, `engine`, `structure`, `streamer-1` to `streamer-3`, `admin-api-1` (the versioned API's cookie mount, member removal and
 demotion, the settings write path with its re-authentication gate, the roster verbs, and the members and server
 settings pages; the roster API is retired), and `intake-1` (the intake core: the tus upload, the gate, the verdicts,
-and the `/api/v1` submission operations).
+and the `/api/v1` submission operations), and `intake` (the match probe, the uploader page, and resume, ending in
+Geoff's uploader sitting of 2026-12-14).
 
-1. **`intake`**. A member uploads an album and sees its verdict: the match probe, the uploader page, and resume. Ends
-   in Geoff's uploader sitting. Takes `intake-2` and `intake-3`; #92's three rulings open the spec; #126.
-2. **`catalog`**. An accepted album enters the library: collection writes, the admission pipeline, the catalog, and
-   the folder-admit command that brings in music already on disk, including pavilion's `~/Music` (#207). Takes the
-   old `admin-api-2`, `pipeline`, and `migration`.
-3. **`playback`**. A client signs in and plays a track: streamer slices 3 to 6. Takes the first part of the old
+1. **`catalog`**. An accepted album enters the library: the admission pipeline, the catalog, incomplete albums
+   (#328), and the folder-admit command that brings in music already on disk. Spec
+   `docs/specs/2026-12-14-catalog.md`, approved 2026-12-14. The collection writes go to `library` (#334), and the
+   run over pavilion's `~/Music` (#207) to `launch`. Takes the old `pipeline` and `migration`.
+2. **`playback`**. A client signs in and plays a track: streamer slices 3 to 6. Takes the first part of the old
    `streamer`.
-4. **`queue`**. An admin settles a held album: the decision queue under `strict`, streamer slices 7 and 8 without
+3. **`queue`**. An admin settles a held album: the decision queue under `strict`, streamer slices 7 and 8 without
    smart playlists, and the built-ins without lifecycle hooks. Takes the old `queues`, `builtins`, and the rest of
    `streamer`.
-5. **`library`**. A member browses the library on the web: the album page, the grid and list, filtering, and buy
+4. **`library`**. A member browses the library on the web: the album page, the grid and list, filtering, and buy
    links. Takes the old `library-web-1`.
-6. **`launch`**. 0.8.0 on orpheus, household-it's shared server: deploy and hardening fixes, the whole-system check,
+5. **`launch`**. 0.8.0 on orpheus, household-it's shared server: deploy and hardening fixes, the whole-system check,
    the first launch with Geoff's sitting, and the clean-up after it. Takes the old `integration`, `cutover`, and
    `closeout`; #106 and #107.
 
-`catalog` needs `intake`'s accepted state. `playback`, `queue`, and `library` each need the catalog, and `queue` comes
+`playback`, `queue`, and `library` each need the catalog, and `queue` comes
 before streamer slice 7, which reads it. Each milestone's carried work is the
 items tagged `#milestone:<name>`.
 
@@ -87,66 +89,12 @@ Frozen documents keep the old rung numbers and old ids. This table maps each to 
 Renames: `gate-1` is now `cleanup-ci` and `cleanup-gate`. `web-shell-1` is now `cleanup-web`. `cleanup-engine` is
 now milestone `engine`.
 
-### intake
+### catalog
 
-Builds from: `docs/specs/2026-10-10-rung-7-intake-design.md` (frozen); `docs/research/passb-copy-final.md` (living).
-Amended by: #57, #83, #84, #85, and #159, and the readiness read `docs/research/2026-12-07-intake-readiness.md`, which
-finds the design's match probe resting on a deleted rate limiter (its S6). Needs: nothing, since `intake-1` landed.
-Waits on: nothing; Geoff ruled #92 on 2026-12-08.
+Builds from: `docs/specs/2026-12-14-catalog.md` (approved 2026-12-14), on the architecture design
+`~/Projects/initiatives/dubplate-server/specs/2026-11-17-catalog-architecture-design.md` (ruled 2026-11-20).
+Needs: nothing; `intake` landed. Waits on: nothing.
 
-- [ ] **#130** Take TypeScript 7.0.2 (held at 6.0.3). Geoff ruled it into the structure round's sweep, 2026-11-20, but
-  both peer ranges exclude 7 that day: `svelte-check` 4.7.8 declares `typescript: ^5.0.0 || ^6.0.0`, and
-  `@sveltejs/kit` 3.4.0 declares the optional peer `typescript: ^6.0.0`. Unblock: a `svelte-check` and a
-  `@sveltejs/kit` release whose peer ranges admit 7 #improvement #infra #milestone:intake (2026-11-16)
-  *(swept 2026-11-30)*
-  `dependency-sweep` (PR #77, 2026-12-12) records the verdict: TypeScript stays at 6.0.3. 7.0.2 is the newest stable,
-  `typescript-eslint` 8.75.0 caps below 6.1, and `svelte-check` and `@sveltejs/kit` admit 7 only from 7.1.0. Unblock:
-  TypeScript 7.1.0 stable and a `typescript-eslint` release that admits it.
-  Placement: milestone intake.
-- [ ] **#132** Recompile `tools/venv/requirements.txt` for its other newer pins (confuse 2.3.1, jellyfish 1.3.0, lap
-  0.5.14, numpy 2.5.5, platformdirs 4.14.5, pyrate-limiter 4.5.1). jellyfish is a minor that beets uses for matching,
-  so the bump re-runs `make derive` and checks the oracle goldens. The certifi pin is #175. #improvement #infra
-  (2026-11-16) *(swept 2026-11-30)*
-  `dependency-sweep` (PR #77, 2026-12-12) took the pins that move alone. Still held: jellyfish 1.3.0, lap 0.5.14, and
-  numpy 2.5.5 each need `corpus/manifest.json` (lines 5 to 7) moved with them. beets 2.15.0 needs a corpus
-  revalidation, filed as its own item.
-  Placement: milestone intake.
-- [ ] **#57** Web carries for `intake-3`, from the `auth` string-deck pass (the intake spec's 7c section points here):
-  Ruling 5's large sleeve and face (`library`); W4.10's 44px tier and the other nine W12.4 rules; the masked "Sign in
-  as a***@" line (security L4) and the interstitial identity lockup (`launch`). The favicon lists and the
-  scheme-change toggle merge into the architecture read's findings at the `webapp` icons table and the theme toggle
-  (`SiteHeader.svelte:34`, `:67-69`). Carried from the alignment pass, 2026-10-11 #web #milestone:intake
-  *(swept 2026-11-30)*
-  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`: `control-system` (PR #54), `page-shells` (PR #57),
-  and `uploader-ready` (PR #62) built the placeholders, the ghost, outline, and dash text, the outline hover,
-  `label.input` in an alert, `root-absolute`'s `data:` case, the phone gutter, the styled 404, the Continue link, the
-  wordmark's target, `guarded-reachable`, and `file-input-present` (2026-12-13). Still open: Ruling 5's large sleeve
-  and face, W4.10's 44px tier and the other W12.4 rules no task took, the masked "Sign in as a***@" line, the
-  interstitial identity lockup, and the favicon and scheme-change items above.
-  Placement: milestone intake.
-- [ ] **#83** `intake-2`'s copy read owes the redrafts `intake-1` recorded and did not write. PCF
-  (`passb-copy-final.md`): the retry line (`:124-126`) for owner ruling 7; the three Navidrome strings (`:105`,
-  `:143-145`, `:160-161`); every "Private Recordings" string in sections 5 and 6, renamed "Unlisted music" with
-  "music" or "recording" where "album" would be wrong; the section 1 hint "One album at a time. Albums go in whole."
-  (`:45`); section 4's `id3-tags` and extras-warning entries, with the seventeen new reasons `internal/reject` drafted
-  (PCF section 4 holds only the chip labels: the adopted friendly and next-step strings live in the salvage
-  `reject.go`). Also `unsupported-flac`'s wording ("unsupported bit depth ... export it again as 16-bit, 20-bit, or
-  24-bit"), which the gate now also answers for 176.4 kHz and for rates above 768 kHz, where a member told to
-  re-export at a depth they already have gets no help, `could-not-check`'s "Try again" against the retry path, the
-  "{n} tracks are {label}" alert template that reads badly with several labels, and the three `API_DETAILS` lines
-  `intake-1` T10 drafted in `web/src/lib/copy/deck.ts` (`store_url`, `extra`, `manifest`). Two contract reasons
-  join the list, which Geoff sent here: "This FLAC is...", which reads oddly under a count such as "2 of 8 tracks",
-  and "Download this album as FLAC", which is wrong for a member who ripped a CD or a record. The page ships the
-  `deck`'s strings, and where the `deck` and PCF differ, the `deck` wins. Found by the `intake-1`
-  pass, 2026-10-12 #milestone:intake #copy *(swept 2026-11-30)*
-  Placement: milestone intake.
-- [ ] **#85** `intake-3` carries the visual identity spec's records the intake spec moved: the catalog line's format
-  (VI:243-244), and the list view, filtering, album page, and phone grid in "Open for rung 7" (VI:370-391), which
-  move to the web pass after rung 9; and the sitting rules' two items. #milestone:intake *(swept 2026-11-30)*
-  Taken by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`: the phone header, alerts, and motion are done in
-  its merged tasks (2026-12-13). The catalog line, list view, filtering, album page, and phone grid stay open for the
-  `library` milestone.
-  Placement: milestone intake.
 - [ ] **#159** The MusicBrainz client has no request pacing: `engine` deleted the limiter, and the public service
   wants about one request a second; `internal/engine/musicbrainz/retry.go` holds only the retry policy. `intake`'s
   match probe is the first pass to call it, so decide the pacing there. The intake design's probe
@@ -154,57 +102,17 @@ Waits on: nothing; Geoff ruled #92 on 2026-12-08.
   `musicbrainz.ClassUserPresent` and `limiter.go`, both gone, so the pacing decision replaces that part of it. Two more parts wait on that pass's config work: production wiring of
   `Tunables.Transliterate` (`internal/engine/matcher/tunables.go:166`), and the `Tunables` split, since `musicbrainz`
   shares three of its fields with the matcher (accepted by Geoff, 2026-11-29). Found by `engine` (PR #17), 2026-11-17
-  #arch #milestone:intake *(swept 2026-11-30)*
-  Placement: milestone intake.
-
-### catalog
-
-Builds from: `docs/specs/2026-09-02-greenfield-server-build.md` rungs 9 and 10, `:887-932` (frozen);
-`docs/specs/2026-10-10-rung-14a-admin-api-design.md` "Deferred to 14b", `:627` (frozen); the streamer spec's forward
-hooks 2, 3, 11, and 13, `docs/specs/2026-09-07-streamer-2-0-design.md` (hooks living), which
-`docs/specs/2026-10-05-rungs-12-16-replan-design.md` assigns to rung 9 at `:110-111` (frozen). Amended by: #86, #91,
-and #74; and #207, since the folder-admit command's first input is pavilion's `~/Music`, so rung 10's no-move diff
-reads that library, not the retired host's. Needs: `intake`'s accepted state. Waits on: none.
-
-- [ ] **#190** A collection whose allowlist shares no format with the library's renders "This isn't one of the formats
-  the library keeps ()." `narrow` (`internal/intake/limits.go:222`) leaves an empty list and `joinFormats`
-  (`internal/reject/reject.go:193`) returns an empty string for it. Ruled by Geoff on 2026-11-28: refuse the
-  collection where its allowlist is saved, so no collection holds a list the library can't admit, and invent no
-  member-facing copy for the state. Found by PR #33's review (`server-data`, checklist line 114) #bug #upload
-  #milestone:catalog (2026-11-28). Moved to `catalog` on 2026-12-08: nothing saves `admission_format_allowlist`
-  today (`internal/intake/collection.go:72` inserts it NULL), so the refusal lands with `catalog`'s collection
-  writes (spec `docs/specs/2026-12-08-intake-server.md`) *(swept 2026-11-30)*
+  #arch #milestone:catalog *(swept 2026-11-30)*
+  Reworded 2026-12-14: the pacing landed (`internal/engine/musicbrainz/client.go:93-106`) and `Transliterate` is wired
+  (`cmd/dubplate-server/servewire.go:454`); only the `Tunables` split is left.
+  Taken by spec docs/specs/2026-12-14-catalog.md, task tunables-split (2026-12-14).
   Placement: milestone catalog.
-- [ ] **#52** `serve`'s job runner, its instance lease, and job recovery go to the first pass whose page starts a job
-  over HTTP (`admin-api` spec `:638`). `admin-api-1` is not that pass: its mount answers the three job operations
-  `unavailable`. Carried from the `admin-api` spec fold, 2026-10-10 #ops #milestone:catalog *(swept 2026-11-30)*
-  Placement: milestone catalog.
+
 - [ ] **#86** Add rung 9's MusicBrainz buy-link capture at admission (PS:759-761) to the streamer spec's "Forward
   hooks the current build owes" (`:945`); hook 12 (a portable layout) already sits at rung 9. `pipeline` builds both.
   #milestone:catalog *(swept 2026-11-30)*
-  Placement: milestone catalog.
-- [ ] **#90** The route collections' owner is the earliest live admin at creation and is never reassigned, so a
-  demoted former admin keeps ownership of "Library" and "Unlisted music"; `admin-api-2` decides what ownership grants
-  and whether it follows the roster. The choice lives in `member.EarliestAdmin` (`internal/member/roster.go:199`).
-  Found by the `intake-1` pass, 2026-10-12 #milestone:catalog *(swept 2026-11-30)*
-  Placement: milestone catalog.
-- [ ] **#91** `pipeline` carries two from PR #6's triage: `already-in-library` can tell an uploader that an album
-  exists in a private collection (dedup scope, or a neutral wording); and an album's extras are unchecked bytes of any
-  extension, so the rung that first serves extras must set `Content-Type` and `nosniff` or allowlist them by
-  extension. Found by the `intake-1` pass, 2026-10-12 #milestone:catalog #security *(swept 2026-11-30)*
-  Placement: milestone catalog.
-- [ ] **#74** The member cap on every add channel (PS:128-151, acceptance row A1; ruling 4's default of 20): one check
-  in the roster's add path, `member add` and `add_member` both, the bootstrap never refused, an over-cap roster loaded
-  with a `doctor` row. The pass that builds it edits PS:145-147 in place: no command-line set verb exists, and
-  `admin-api-1`'s notice rule sends no notice for the seed rule or the command line. The `admin-api-1` plan moved it
-  here (its P12), 2026-10-11 #auth #milestone:catalog *(swept 2026-11-30)*
-  Placement: milestone catalog.
-- [ ] **#75** Removing or demoting an admin sends no notice mail; the spec scopes the notice to sensitive settings,
-  and the security read carried it over. From PR #4, 2026-10-12 #auth #milestone:catalog *(swept 2026-11-30)*
-  Placement: milestone catalog.
-- [ ] **#81** The members list marks the signed-in admin's row "(you)" and refuses self-removal; another admin removes
-  you (Geoff, 2026-10-11). Today removing yourself signs you out mid-page. From PR #4, 2026-10-12 #auth
-  #milestone:catalog *(swept 2026-11-30)*
+  Taken by spec docs/specs/2026-12-14-catalog.md, task admit-matched (2026-12-14): the task stores the release's
+  purchase relations on the album row.
   Placement: milestone catalog.
 
 ### playback
@@ -265,6 +173,14 @@ and #44. Needs: `catalog`. Waits on: no open ruling; #199 carries Geoff's transc
   it: search in `playback`, the filter and facets in `library` (Geoff, 2026-11-20). Carried from the alignment pass,
   2026-10-11 #pipeline #milestone:playback #milestone:library *(swept 2026-11-30)*
   Placement: milestone playback.
+- [ ] **#91** An album's extras are unchecked bytes of any extension, so the rung that first serves extras must set
+  `Content-Type` and `nosniff` or allowlist them by extension. Found by the `intake-1` pass, 2026-10-12 #security
+  #milestone:playback *(swept 2026-11-30)*
+  The other half of PR #6's triage, that `already-in-library` can tell an uploader an album exists in a private
+  collection, is taken by spec docs/specs/2026-12-14-catalog.md, task accept (2026-12-14): the duplicate check reads
+  only the upload's collection, and the Library's for an Unlisted upload. The extras' `Content-Type` moved here from
+  `catalog` because `playback` first serves an extra.
+  Placement: milestone playback.
 
 ### queue
 
@@ -285,6 +201,17 @@ Amended by: #188 and #50, and Geoff's rulings recorded in #98: 2026-11-20 moved 
   `autotag.Album` (`internal/engine/autotag/autotag.go:46`) and `AlbumForID`
   (`internal/engine/musicbrainz/client.go:209`) already fetch by id. Also touches intake's verdict page #feature
   #pipeline #milestone:queue (2026-11-26) *(swept 2026-11-30)*
+  Reworded 2026-12-14 to the web path: spec docs/specs/2026-12-14-catalog.md's `folder-admit` builds the server half
+  (its `--release` names the release, and a submission that names its release is scored against that release alone),
+  so what is left is the web path where the uploader or an admin pastes the link or id on a held album.
+  Placement: milestone queue.
+- [ ] **#331** Build the repair verbs the catalog spec left out: a query over the catalog's rows and a move of an
+  admitted album, as web operations for an admin (record 0070). Retag against a named release is #188's path. Source:
+  `docs/specs/2026-12-14-catalog.md`. #feature #pipeline #milestone:queue (2026-12-14)
+  Placement: milestone queue.
+- [ ] **#333** Rewrite an admitted album's files when its cover changes, so the files and the library agree again
+  (hook 25; record 0080). `albums.cover_hash` names the picture in the files, and a `covers` row that differs marks
+  the album. Shares the file rewrite with #188's retag. #feature #pictures #milestone:queue (2026-12-14)
   Placement: milestone queue.
 
 ### library
@@ -294,6 +221,97 @@ Builds from: `docs/specs/2026-09-24-visual-identity-design.md` "Open for rung 7"
 `:83` (frozen). Amended by: #60, whose filter and facets land here (Geoff, 2026-11-20), and #85, whose VI:370-391 half
 moves to "the web pass after rung 9". Needs: `catalog`. Waits on: none.
 
+- [ ] **#57** Web carries from the `auth` string-deck pass (the intake spec's 7c section pointed here): Ruling 5's large
+  sleeve and face, W4.10's 44px tier, and the W12.4 rules no task took. Carried from the alignment pass, 2026-10-11
+  #web #milestone:library *(swept 2026-11-30)*
+  Taken in part by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`: `control-system` (PR #54), `page-shells`
+  (PR #57), and `uploader-ready` (PR #62) built the placeholders, the ghost, outline, and dash text, the outline hover,
+  `label.input` in an alert, `root-absolute`'s `data:` case, the phone gutter, the styled 404, the Continue link, the
+  wordmark's target, `guarded-reachable`, and `file-input-present` (2026-12-13). The masked sign-in line, the
+  interstitial identity lockup, and the favicon and scheme-change items moved to #335 in `launch` (2026-12-14).
+  Placement: milestone library.
+- [ ] **#83** `intake-2`'s copy read owes the redrafts `intake-1` recorded and did not write. PCF
+  (`passb-copy-final.md`): the retry line (`:124-126`) for owner ruling 7; the three Navidrome strings (`:105`,
+  `:143-145`, `:160-161`); every "Private Recordings" string in sections 5 and 6, renamed "Unlisted music" with
+  "music" or "recording" where "album" would be wrong; the section 1 hint "One album at a time. Albums go in whole."
+  (`:45`); section 4's `id3-tags` and extras-warning entries, with the seventeen new reasons `internal/reject` drafted
+  (PCF section 4 holds only the chip labels: the adopted friendly and next-step strings live in the salvage
+  `reject.go`). Also `unsupported-flac`'s wording ("unsupported bit depth ... export it again as 16-bit, 20-bit, or
+  24-bit"), which the gate now also answers for 176.4 kHz and for rates above 768 kHz, where a member told to
+  re-export at a depth they already have gets no help, `could-not-check`'s "Try again" against the retry path, the
+  "{n} tracks are {label}" alert template that reads badly with several labels, and the three `API_DETAILS` lines
+  `intake-1` T10 drafted in `web/src/lib/copy/deck.ts` (`store_url`, `extra`, `manifest`). Two contract reasons
+  join the list, which Geoff sent here: "This FLAC is...", which reads oddly under a count such as "2 of 8 tracks",
+  and "Download this album as FLAC", which is wrong for a member who ripped a CD or a record. The page ships the
+  `deck`'s strings, and where the `deck` and PCF differ, the `deck` wins. Found by the `intake-1`
+  pass, 2026-10-12 #milestone:library #copy *(swept 2026-11-30)*
+  Moved to `library` on 2026-12-14: `docs/research/passb-copy-final.md` still holds "Private Recordings" seven times
+  and Navidrome three, and `internal/reject` still holds "Download this album as FLAC" (`reject.go:67`) and "This
+  FLAC is" (`reject.go:75`). Also fix the store field's placeholder there (#329).
+  Placement: milestone library.
+- [ ] **#85** The visual identity spec's records the intake spec moved: the catalog line's format (VI:243-244), and
+  the list view, filtering, album page, and phone grid in "Open for rung 7" (VI:370-391), which move to the web pass
+  after rung 9. #milestone:library *(swept 2026-11-30)*
+  Taken in part by spec `docs/specs/2026-12-09-intake-web-and-pictures.md`: the phone header, alerts, and motion are
+  done in its merged tasks (2026-12-13). The catalog line, list view, filtering, album page, and phone grid stay open
+  here.
+  Placement: milestone library.
+- [ ] **#190** A collection whose allowlist shares no format with the library's renders "This isn't one of the formats
+  the library keeps ()." `narrow` (`internal/intake/limits.go:222`) leaves an empty list and `joinFormats`
+  (`internal/reject/reject.go:193`) returns an empty string for it. Ruled by Geoff on 2026-11-28: refuse the
+  collection where its allowlist is saved, so no collection holds a list the library can't admit, and invent no
+  member-facing copy for the state. Found by PR #33's review (`server-data`, checklist line 114) #bug #upload
+  #milestone:library (2026-11-28). Moved to `catalog` on 2026-12-08: nothing saves `admission_format_allowlist`
+  today (`internal/intake/collection.go:72` inserts it NULL), so the refusal lands with the collection writes (spec
+  `docs/specs/2026-12-08-intake-server.md`) *(swept 2026-11-30)*
+  Moved to `library` on 2026-12-14 under #334: nothing in `docs/specs/2026-12-14-catalog.md` saves an allowlist, so
+  the refusal lands with the collection endpoints.
+  Placement: milestone library.
+- [ ] **#90** The route collections' owner is the earliest live admin at creation and is never reassigned, so a
+  demoted former admin keeps ownership of "Library" and "Unlisted music"; `admin-api-2` decides what ownership grants
+  and whether it follows the roster. The choice lives in `member.EarliestAdmin` (`internal/member/roster.go:199`).
+  Found by the `intake-1` pass, 2026-10-12 #milestone:library *(swept 2026-11-30)*
+  Moved to `library` on 2026-12-14 under #334: nothing in `docs/specs/2026-12-14-catalog.md` reassigns a collection.
+  Placement: milestone library.
+- [ ] **#329** Find each album's buy links, show the artist's website, and check both for staleness. `#feature`
+  `#intake` `#milestone:library` *(2026-12-14)*
+  Geoff, at the uploader sitting: "A goal of dubplate is to encourage users to support artists by purchasing music
+  directly", and any store dubplate links to must be one where it can find the artist algorithmically. Bandcamp has
+  no public search (its API serves labels and fulfillment partners only), so its links, and Mirlo's and Subvert's,
+  come through MusicBrainz and Wikidata. dubplate reads the matched release's and artist's MusicBrainz purchase
+  links, then fills gaps from the artist's Wikidata item (Qobuz artist ID P7071, Bandcamp release ID P11354). Geoff
+  approved this order: the artist's own store, Bandcamp, Mirlo, and Subvert; then Qobuz and HDtracks; then
+  `purchase for mail-order` links; then the member's optional `store_url` from a "Paid download" answer, shown only
+  when no source finds a link. 7digital stays out while its 2026 status is unclear, the iTunes Store because it
+  sells no lossless download, and the Discogs marketplace because it is mostly second-hand. The artist's homepage
+  (MusicBrainz `official homepage`, Wikidata P856) is its own field, shown apart from the buy links (Geoff). A link
+  checker tests each stored link on a schedule, hides one that stops answering, and reads MusicBrainz again for a
+  replacement; it settles the group-scale principles spec's open "Staleness" cadence, and that spec's "Money points
+  toward buying" section takes the new order. Also fix the store field's placeholder, "A store name or link", which
+  invites a store name the server refuses (`validStoreURL` takes only an `https` URL).
+  Moved to `library` on 2026-12-14 under #332, which takes it; `admit-matched` of
+  `docs/specs/2026-12-14-catalog.md` takes only the capture of the purchase relations.
+  Placement: milestone library.
+- [ ] **#332** Show who supports each album, its buy links, and the artist's site. Geoff, 2026-12-14: 'I'd also like to
+  add a "supports" section for each album in shared libary letting everybody know who's purchased the album. In
+  addition, the album should include one (or more) purchase links.' 'And albums should have a link to the artist page,
+  if one exists.' 'Use the Bandcamp search as the fallback'. 'generated mark, with uploads later.' A supporter is a
+  member who bought the album in any form (`bought`, `cd`, `vinyl`). The uploader's support is read from
+  `albums.user_id` and `albums.source`. This item builds the supporter table, the 'I bought this' control with how they
+  bought it and an optional `https` link, and each member's generated mark: initials on a small record label in a
+  palette ink, worked out from the display name and id, nothing stored. A removed member's supporter rows go with
+  them. Links: the release's (`albums.release_links`), a sibling release's, the artist's (`artist_photos.links`), and
+  a supporter's, in #329's order, with its link checker and Wikidata fill. The artist page is the artist's website,
+  from the stored `official homepage` relation. When no source finds a buy link, the page builds a Bandcamp search
+  link from the artist and title as it renders, `https://bandcamp.com/search?q=`, and never stores it; a filter to
+  albums only is unconfirmed. Takes #329. #feature #web #milestone:library (2026-12-14)
+  Placement: milestone library.
+- [ ] **#334** Build the collection endpoints and page the admin API design deferred to 14b
+  (`docs/specs/2026-10-10-rung-14a-admin-api-design.md:627-634`): retire, purge, reassign, shape edits with
+  `if_version`, per-member overrides, and the layout template's closed grammar (record 0081). Takes #190 and #90.
+  #feature #web #milestone:library (2026-12-14)
+  Placement: milestone library.
+
 ### launch
 
 Builds from: `docs/specs/2026-10-05-rungs-12-16-replan-design.md` rungs 15 to 17, `:150-179` (frozen);
@@ -302,6 +320,28 @@ operator doc tasks edit in place); `~/Projects/household-it/roles/dubplate-host/
 Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by the launch bar's part 1. Waits on:
 #209 and #39; no cutover ruling is open.
 
+- [ ] **#74** The member cap on every add channel (PS:128-151, acceptance row A1; ruling 4's default of 20): one check
+  in the roster's add path, `member add` and `add_member` both, the bootstrap never refused, an over-cap roster loaded
+  with a `doctor` row. The pass that builds it edits PS:145-147 in place: no command-line set verb exists, and
+  `admin-api-1`'s notice rule sends no notice for the seed rule or the command line. The `admin-api-1` plan moved it
+  here (its P12), 2026-10-11 #auth #milestone:launch *(swept 2026-11-30)*
+  Moved to `launch` on 2026-12-14: roster rules with no file in `docs/specs/2026-12-14-catalog.md`; it is the launch
+  bar's acceptance row A1.
+  Placement: milestone launch.
+- [ ] **#75** Removing or demoting an admin sends no notice mail; the spec scopes the notice to sensitive settings,
+  and the security read carried it over. From PR #4, 2026-10-12 #auth #milestone:launch *(swept 2026-11-30)*
+  Moved to `launch` on 2026-12-14: a roster rule with no file in `docs/specs/2026-12-14-catalog.md`.
+  Placement: milestone launch.
+- [ ] **#81** The members list marks the signed-in admin's row "(you)" and refuses self-removal; another admin removes
+  you (Geoff, 2026-10-11). Today removing yourself signs you out mid-page. From PR #4, 2026-10-12 #auth
+  #milestone:launch *(swept 2026-11-30)*
+  Moved to `launch` on 2026-12-14: a roster rule with no file in `docs/specs/2026-12-14-catalog.md`.
+  Placement: milestone launch.
+- [ ] **#335** Web carries from #57 that belong at launch: the masked "Sign in as a***@" line (security L4), the
+  interstitial identity lockup, and the favicon lists and the scheme-change toggle, which merge into the architecture
+  read's findings at the `webapp` icons table and the theme toggle (`SiteHeader.svelte:34`, `:67-69`). Split from #57
+  by the 2026-12-14 catalog sweep. #web #milestone:launch (2026-12-14)
+  Placement: milestone launch.
 - [ ] **#198** Write the spec that retires `internal/backup`, the `dubplate-server backup` verb, and rclone, then
   trims rung 16's backup scope (`docs/specs/2026-10-05-rungs-12-16-replan-design.md`). Geoff ruled on 2026-11-29 that
   0.8 leaves backups to the operator. The retired host's `flac` package line goes with `cloud-init/` in #205.
@@ -393,6 +433,8 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   `DUBPLATE_R2_BUCKET`, and `DUBPLATE_ADMIN_EMAIL`. `deploy.sh:85-88` sources the store itself, so nothing is broken
   now. Left alone, those values stay in the secrets store, and `deploy.sh` aborts naming each one the store ever
   drops. Fix: write them into the template as literals. #improvement #infra (2026-12-06) *(swept 2026-12-07)*
+  Reworded 2026-12-14: `DUBPLATE_ADMIN_EMAIL` and the SMTP host are personal or household details that a public repo
+  must not carry, so the fix needs a home other than template literals.
   Placement: milestone launch.
 - [ ] **#204** Point `scripts/deploy.sh` at orpheus. It still reads `HCLOUD_TOKEN`, which the store no longer holds,
   looks up `hcloud server ip musicbox` (`:92-96`), and connects as `root@$HOST` (`:102`), which orpheus refuses
@@ -410,6 +452,7 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   identifiers" line once #204 lands too. This moots #10, #68, and #106's image-fallback finding (G10). No allow rule
   in `.claude/settings.json` names them. Source: the plan-ready research (`docs/research/2026-12-07-plan-ready.md`)
   #infra #cleanup (2026-12-07)
+  Taken by spec docs/specs/2026-12-14-catalog.md, task gate-housekeeping (2026-12-14); `.claude/instructions/api-access.md:10` is a step for Geoff's session.
   Placement: milestone launch.
 - [ ] **#206** Match `docs/server-runbook.md`'s install order to household-it's `roles/dubplate-host/contract.txt`, so
   a renumbered step fails a check, and settle which file carries the trusted-proxy rows (the role's
@@ -433,6 +476,34 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 ## On touch
 
 Items that wait for work on a named path.
+
+- [ ] **#52** `serve`'s job runner, its instance lease, and job recovery go to the first pass whose page starts a job
+  over HTTP (`admin-api` spec `:638`). `admin-api-1` is not that pass: its mount answers the three job operations
+  `unavailable`, and `folder-admit` of `docs/specs/2026-12-14-catalog.md` is a command, not a page. Carried from the
+  `admin-api` spec fold, 2026-10-10 #ops *(swept 2026-11-30)*
+  Placement: trigger the first page that starts a job over HTTP.
+
+- [ ] **#130** Take TypeScript 7.0.2 (held at 6.0.3). Geoff ruled it into the structure round's sweep, 2026-11-20, but
+  both peer ranges exclude 7 that day: `svelte-check` 4.7.8 declares `typescript: ^5.0.0 || ^6.0.0`, and
+  `@sveltejs/kit` 3.4.0 declares the optional peer `typescript: ^6.0.0`. Unblock: a `svelte-check` and a
+  `@sveltejs/kit` release whose peer ranges admit 7 #improvement #infra (2026-11-16) *(swept 2026-11-30)*
+  `dependency-sweep` (PR #77, 2026-12-12) records the verdict: TypeScript stays at 6.0.3. 7.0.2 is the newest stable,
+  `typescript-eslint` 8.75.0 caps below 6.1, and `svelte-check` and `@sveltejs/kit` admit 7 only from 7.1.0. Unblock:
+  TypeScript 7.1.0 stable and a `typescript-eslint` release that admits it.
+  Taken by spec docs/specs/2026-12-14-catalog.md, task dependency-sweep (2026-12-14): the task records each verdict,
+  and what stays held waits here.
+  Placement: on touch `web/package.json`.
+
+- [ ] **#132** Recompile `tools/venv/requirements.txt` for its other newer pins (confuse 2.3.1, jellyfish 1.3.0, lap
+  0.5.14, numpy 2.5.5, platformdirs 4.14.5, pyrate-limiter 4.5.1). jellyfish is a minor that beets uses for matching,
+  so the bump re-runs `make derive` and checks the oracle goldens. The certifi pin is #175. #improvement #infra
+  (2026-11-16) *(swept 2026-11-30)*
+  `dependency-sweep` (PR #77, 2026-12-12) took the pins that move alone. Still held: jellyfish 1.3.0, lap 0.5.14, and
+  numpy 2.5.5 each need `corpus/manifest.json` (lines 5 to 7) moved with them. beets 2.15.0 needs a corpus
+  revalidation, filed as its own item.
+  Taken by spec docs/specs/2026-12-14-catalog.md, task dependency-sweep (2026-12-14): the task records each verdict,
+  and what stays held waits here.
+  Placement: on touch `tools/venv/requirements.txt`.
 
 - [ ] **#230** The picture fill retries every five seconds until the walk has a backoff. `#improvement` `#pipeline` *(2026-12-10)*
   Per-album retry backoff belongs to `walk-retry`, so `picture-store` ships without it, and a source that keeps failing is
@@ -852,15 +923,11 @@ Swept first. Each sweep places these items or drops them.
   row in `env/dubplate-server.env.template`. Found by `picture-store` (PR #53).
   Placement: unplaced.
 
-- [ ] **#228** An album sent straight to "Unlisted music" skips the Library's duplicate check. `#improvement` `#upload` *(2026-12-10)*
-  `accept` allows duplicates across collections, so a Library album's copy is accepted on the unlisted route. Counting
-  the Library's twins too is a one-clause change in `accept`. Found by `intake-names` (PR #52).
-  Placement: unplaced.
-
 - [ ] **#229** A pseudo-release match stores credits that lack the barcode and Discogs links. `#improvement` `#pipeline` *(2026-12-10)*
   `AlbumForID` returns the looked-up release's credits, and a pseudo-release has neither, so the Deezer and Discogs
   picture lookups will miss on those albums. Prefer the real release's credits when a match is a pseudo-release. Found
   by `intake-names` (PR #52).
+  Taken by spec docs/specs/2026-12-14-catalog.md, task applied-tags (2026-12-14).
   Placement: unplaced.
 
 - [ ] **#219** A commit that always outlasts its write wait retries without limit. The intake backstop (`internal/intake/worker.go`)
@@ -869,6 +936,7 @@ Swept first. Each sweep places these items or drops them.
   but the sweep's stall mail. Make a timed-out write wrap `store.ErrWriteBusy`, then give the backstop a limit for
   busy failures. Geoff accepted the unbounded retry on 2026-12-09 for now. Found by `probe-states` (PR #49)
   #bug #intake (2026-12-09)
+  Taken by spec docs/specs/2026-12-14-catalog.md, task admit-recovery (2026-12-14).
   Placement: unplaced.
 
 - [ ] **#221** Picture source TIDAL is deferred (Geoff, 2026-12-10). It is one adapter file in `internal/pictures`,
@@ -901,6 +969,7 @@ Swept first. Each sweep places these items or drops them.
 - [ ] **#237** Accepted order can differ from commit order, so a later upload can become first carrier. `#bug` `#intake` *(2026-12-11)*
   `submissions.update` stamps the time before it waits up to 10 seconds for the write lock. Stamp it inside the write
   in `internal/intake/submission.go`. Found by `artist-rows` (PR #59).
+  Taken by spec docs/specs/2026-12-14-catalog.md, task admit-unlisted (2026-12-14).
   Placement: unplaced.
 
 
@@ -1049,11 +1118,13 @@ Swept first. Each sweep places these items or drops them.
 - [ ] **#266** Separate tracks bound for Unlisted music are not checked against the Library's tracks. #feature #upload
   *(2026-12-13)*
   #228 names albums only. Found by `uploader-ready` (PR #62).
+  Taken by spec docs/specs/2026-12-14-catalog.md, task admit-tracks (2026-12-14).
   Placement: unplaced.
 
 - [ ] **#267** `submissions.album_key` has no index, so the twin lookup scans the table under the write lock.
   #improvement #store *(2026-12-13)*
   Found by `uploader-ready` (PR #62).
+  Taken by spec docs/specs/2026-12-14-catalog.md, task admit-unlisted (2026-12-14).
   Placement: unplaced.
 
 - [ ] **#268** The sleeve and print tokens are missing: a vinyl-black token, the silver print's vignette and grain,
@@ -1380,24 +1451,7 @@ Swept first. Each sweep places these items or drops them.
   supersedes 0031, and a spec for the setting, the gate, the stored album, and what a member and a player app see
   of the missing tracks. One bad track in an otherwise complete album is a separate
   question that the same record should settle.
-  Placement: unplaced.
-
-- [ ] **#329** Find each album's buy links, show the artist's website, and check both for staleness. `#feature`
-  `#intake` *(2026-12-14)*
-  Geoff, at the uploader sitting: "A goal of dubplate is to encourage users to support artists by purchasing music
-  directly", and any store dubplate links to must be one where it can find the artist algorithmically. Bandcamp has
-  no public search (its API serves labels and fulfillment partners only), so its links, and Mirlo's and Subvert's,
-  come through MusicBrainz and Wikidata. dubplate reads the matched release's and artist's MusicBrainz purchase
-  links, then fills gaps from the artist's Wikidata item (Qobuz artist ID P7071, Bandcamp release ID P11354). Geoff
-  approved this order: the artist's own store, Bandcamp, Mirlo, and Subvert; then Qobuz and HDtracks; then
-  `purchase for mail-order` links; then the member's optional `store_url` from a "Paid download" answer, shown only
-  when no source finds a link. 7digital stays out while its 2026 status is unclear, the iTunes Store because it
-  sells no lossless download, and the Discogs marketplace because it is mostly second-hand. The artist's homepage
-  (MusicBrainz `official homepage`, Wikidata P856) is its own field, shown apart from the buy links (Geoff). A link
-  checker tests each stored link on a schedule, hides one that stops answering, and reads MusicBrainz again for a
-  replacement; it settles the group-scale principles spec's open "Staleness" cadence, and that spec's "Money points
-  toward buying" section takes the new order. Also fix the store field's placeholder, "A store name or link", which
-  invites a store name the server refuses (`validStoreURL` takes only an `https` URL).
+  Taken by spec docs/specs/2026-12-14-catalog.md, tasks incomplete-albums and uploader-states (2026-12-14).
   Placement: unplaced.
 
 - [ ] **#330** `TestDoctorCmd_MembersRow` failed once under the race detector. `#bug` `#test` *(2026-12-14)*
