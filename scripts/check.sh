@@ -15,7 +15,7 @@ unset "${!DUBPLATE_@}"
 # (`make web-rendered`): the real serve shell on loopback, driven by
 # Playwright's own Chromium, so every full gate launches a browser.
 # Shellcheck still covers the scripts that remain (deploy.sh, check.sh
-# itself, vale-comments.sh, provision.sh), ruff covers the oracle shim's
+# itself, vale-comments.sh), ruff covers the oracle shim's
 # Python, the photo pool leg checks the committed photo records, and gitleaks scans the whole tree in the full form (the corpus
 # under corpus/cases/ is the repo's first large data directory, and a
 # check either gates or does not exist). Exits nonzero on any failure so
@@ -107,9 +107,8 @@ unset "${!DUBPLATE_@}"
 #   corpus          full form under --reduced; otherwise its leg runs
 #                   whole
 #   photos          the integrity leg already runs whole
-#   ops             systemd, cloud-init, env, deploy and provision
-#                   scripts: their legs already run whole; the full form
-#                   under --reduced
+#   ops             systemd, env and the deploy script: their legs
+#                   already run whole; the full form under --reduced
 #   Python tooling  tools/unidecode-table: ruff already runs whole; the
 #                   full form under --reduced
 #   no effect       docs, .claude, tools/venv, the top-level
@@ -407,8 +406,7 @@ classify_path() {
   case "$p" in
   corpus/*) echo corpus ;;
   photos/*) echo photos ;;
-  systemd/* | cloud-init/* | env/* | scripts/deploy.sh | scripts/provision.sh | \
-    scripts/firewall-rules.json)
+  systemd/* | env/* | scripts/deploy.sh)
     echo ops
     ;;
   tools/unidecode-table/*) echo pytool ;;
@@ -796,6 +794,16 @@ elif ! node tools/photos/check.mjs integrity; then
 fi
 
 leg "vale (Go comment prose)"
+# The Go grammar lets Vale read comments by syntax; without it Vale falls back
+# to delimiters and prints W101. The file is committed so no gate run needs the
+# network, and this hash holds it to the build Vale 3.31.0 syncs (the
+# grammar-go.zip asset of vale-cli/vale v3.31.0, MIT).
+vale_grammar=.vale/styles/config/grammars/go.wasm
+vale_grammar_sha256=b199be9187502705b3537cc63012d6f61360d906b947889522768fd563e5ec4a
+if [ "$(sha256sum "$vale_grammar" 2>/dev/null | cut -d' ' -f1)" != "$vale_grammar_sha256" ]; then
+  echo "check.sh: $vale_grammar is missing or is not the pinned go.wasm (sha256 $vale_grammar_sha256)." >&2
+  status=1
+fi
 vale_args=()
 if [ "$mode" = "scope-changed" ]; then
   vale_args=(--only)
