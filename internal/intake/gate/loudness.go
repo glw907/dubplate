@@ -187,8 +187,15 @@ type biquad struct {
 	x1, x2, y1, y2     float64
 }
 
+// filter runs one sample through f. An output under 1e-30, some 580 dB
+// below full scale, is taken as zero: after sound turns to silence the
+// state otherwise decays into subnormal floats and sticks there, and Go,
+// which never flushes them, makes every silent sample several times slower.
 func (f *biquad) filter(x float64) float64 {
 	y := f.b0*x + f.b1*f.x1 + f.b2*f.x2 - f.a1*f.y1 - f.a2*f.y2
+	if math.Abs(y) < 1e-30 {
+		y = 0
+	}
 	f.x2, f.x1 = f.x1, x
 	f.y2, f.y1 = f.y1, y
 	return y

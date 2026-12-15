@@ -173,3 +173,22 @@ func show3(v *float64) string {
 	}
 	return strconv.FormatFloat(*v, 'f', 3, 64)
 }
+
+// TestKWeightingSettlesToZero: once the input falls silent, each
+// K-weighting stage's state reaches exactly zero. Left alone, the state
+// decays into subnormal floats and stays there, and Go, which never
+// flushes them, then runs every silent sample several times slower.
+func TestKWeightingSettlesToZero(t *testing.T) {
+	shelf, rlb := kWeighting(44100)
+	for i := range 4410 {
+		rlb.filter(shelf.filter(0.5 * math.Sin(float64(i)/7)))
+	}
+	for range 441000 {
+		rlb.filter(shelf.filter(0))
+	}
+	for name, f := range map[string]biquad{"shelf": shelf, "rlb": rlb} {
+		if f.x1 != 0 || f.x2 != 0 || f.y1 != 0 || f.y2 != 0 {
+			t.Errorf("%s state after 10 s of silence = %g %g %g %g, want all zero", name, f.x1, f.x2, f.y1, f.y2)
+		}
+	}
+}
