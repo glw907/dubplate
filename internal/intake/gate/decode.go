@@ -28,7 +28,7 @@ type decoded struct {
 	audioKey, fileHash []byte
 	// blocks are the energies of the gating blocks at or above the absolute
 	// gate, and peak the highest oversampled absolute value.
-	blocks []float64
+	blocks histogram
 	peak   float64
 }
 

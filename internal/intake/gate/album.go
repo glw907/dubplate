@@ -66,9 +66,9 @@ func CheckAlbum(files []FileResult, extras []string) AlbumResult {
 // every track's blocks together, so a quiet track counts against the
 // album's loud ones, as BS.1770 gates a single stream.
 func albumLevel(files []FileResult) (loud, peak *float64) {
-	var blocks []float64
+	blocks := histogram{}
 	for _, f := range files {
-		blocks = append(blocks, f.blocks...)
+		blocks.merge(f.blocks)
 		if f.TruePeak != nil && (peak == nil || *f.TruePeak > *peak) {
 			peak = f.TruePeak
 		}

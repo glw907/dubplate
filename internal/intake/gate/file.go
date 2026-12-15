@@ -44,9 +44,9 @@ type FileResult struct {
 	// whole; Loudness is also nil when no gating block reached -70 LUFS,
 	// and TruePeak when every sample is zero.
 	Loudness, TruePeak *float64
-	// blocks are the energies of the file's gating blocks at or above the
-	// absolute gate, which [CheckAlbum] pools into the album's loudness.
-	blocks []float64
+	// blocks are the file's gating blocks at or above the absolute gate,
+	// which [CheckAlbum] pools into the album's loudness.
+	blocks histogram
 
 	// Tags is the file's tag set as the gate parsed it, nil where the gate
 	// stopped before the parse.

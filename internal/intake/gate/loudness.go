@@ -31,23 +31,60 @@ const (
 // absoluteEnergy is the block energy at the absolute gate.
 var absoluteEnergy = math.Pow(10, (absoluteGate-loudnessOffset)/10)
 
-// loudness is the integrated loudness in LUFS of blocks, the energies of
-// gating blocks already past the absolute gate, or nil when there are none.
-func loudness(blocks []float64) *float64 {
-	if len(blocks) == 0 {
+// histogram holds a stream's gating blocks at or above the absolute gate,
+// as libebur128 and ffmpeg's ebur128 filter keep them: by loudness in
+// bins of 0.01 LU, each with its count and its exact energy sum. A
+// stream's blocks then take at most one bin each per 0.01 LU of range,
+// however long the stream runs, and an album pools its tracks by adding
+// their bins.
+type histogram map[int]bin
+
+type bin struct {
+	n   int
+	sum float64
+}
+
+// binsPerLU is the histogram's resolution.
+const binsPerLU = 100
+
+func (h histogram) add(e float64) {
+	i := int(math.Floor((loudnessOffset + 10*math.Log10(e) - absoluteGate) * binsPerLU))
+	b := h[i]
+	b.n++
+	b.sum += e
+	h[i] = b
+}
+
+// merge adds o's blocks to h.
+func (h histogram) merge(o histogram) {
+	for i, ob := range o {
+		b := h[i]
+		b.n += ob.n
+		b.sum += ob.sum
+		h[i] = b
+	}
+}
+
+// loudness is the integrated loudness in LUFS of h, or nil when it holds no
+// block. The relative gate keeps or drops a whole bin by its mean energy, so
+// a block within 0.01 LU of the gate may fall on the other side of it.
+func loudness(h histogram) *float64 {
+	var total float64
+	var count int
+	for _, b := range h {
+		total += b.sum
+		count += b.n
+	}
+	if count == 0 {
 		return nil
 	}
-	var total float64
-	for _, e := range blocks {
-		total += e
-	}
-	threshold := total / float64(len(blocks)) * math.Pow(10, relativeGate/10)
+	threshold := total / float64(count) * math.Pow(10, relativeGate/10)
 	var sum float64
 	var n int
-	for _, e := range blocks {
-		if e >= threshold {
-			sum += e
-			n++
+	for _, b := range h {
+		if b.sum/float64(b.n) >= threshold {
+			sum += b.sum
+			n += b.n
 		}
 	}
 	return finite(loudnessOffset + 10*math.Log10(sum/float64(n)))
@@ -83,7 +120,7 @@ type meter struct {
 	segment            float64
 	segments           [segmentsPer400]float64
 	seen               int // segments completed
-	blocks             []float64
+	blocks             histogram
 }
 
 func newMeter(rate, bits, channels int) *meter {
@@ -96,6 +133,7 @@ func newMeter(rate, bits, channels int) *meter {
 		rlb:        make([]biquad, channels),
 		peaks:      make([]peakFinder, channels),
 		segmentLen: rate / 10,
+		blocks:     histogram{},
 	}
 	shelf, rlb := kWeighting(float64(rate))
 	for ch := range channels {
@@ -142,7 +180,7 @@ func (m *meter) endSegment() {
 		sum += s
 	}
 	if e := sum / float64(segmentsPer400*m.segmentLen); e >= absoluteEnergy {
-		m.blocks = append(m.blocks, e)
+		m.blocks.add(e)
 	}
 }
 

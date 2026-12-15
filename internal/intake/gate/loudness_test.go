@@ -192,3 +192,30 @@ func TestKWeightingSettlesToZero(t *testing.T) {
 		}
 	}
 }
+
+// TestLoudnessHoldsBinsNotBlocks: ten minutes of a steady tone make about
+// 6,000 gating blocks, which the meter keeps as a few bins, so a long or
+// hostile stream holds no more memory than one bin per 0.01 LU it spans.
+func TestLoudnessHoldsBinsNotBlocks(t *testing.T) {
+	m := newMeter(44100, 16, 2)
+	const frameLen = 4410
+	for start := 0; start < 600*44100; start += frameLen {
+		fr := new(frame.Frame)
+		fr.BlockSize = frameLen
+		for range 2 {
+			s := make([]int32, frameLen)
+			for i := range s {
+				s[i] = int32(10000 * math.Sin(2*math.Pi*1000*float64(start+i)/44100))
+			}
+			fr.Subframes = append(fr.Subframes, &frame.Subframe{Samples: s})
+		}
+		m.add(fr)
+	}
+	var blocks int
+	for _, b := range m.blocks {
+		blocks += b.n
+	}
+	if blocks < 5990 || len(m.blocks) > 5 {
+		t.Errorf("%d blocks in %d bins, want about 6,000 in at most 5", blocks, len(m.blocks))
+	}
+}
