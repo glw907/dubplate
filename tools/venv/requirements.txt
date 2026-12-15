@@ -26,11 +26,11 @@ numpy==2.5.4
     #   lap
 packaging==26.4
     # via beets
-platformdirs==4.14.10
+platformdirs==4.15.1
     # via beets
 pyrate-limiter==4.6.0
     # via requests-ratelimiter
-pyyaml==6.0.4
+pyyaml==6.0.5
     # via
     #   beets
     #   confuse
