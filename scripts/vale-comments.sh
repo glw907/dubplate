@@ -12,8 +12,8 @@
 # or CI has no workstation dotfiles to compare against, and the committed
 # overlay is the source of truth there.
 #
-# Exit 1 on any error-level finding, a missing Vale, or (with
-# --check-vendor) a drifted overlay; 0 otherwise.
+# Exit 1 on any error-level finding, a missing Vale, a missing Go grammar
+# (Vale's W101), or (with --check-vendor) a drifted overlay; 0 otherwise.
 #
 # The file list unions tracked and untracked-but-not-ignored .go files: a
 # brand-new file is invisible to `git ls-files` alone until it is staged, so
@@ -74,7 +74,16 @@ fi
 echo "vale-comments: ${#files[@]} files"
 [ "${#files[@]}" -gt 0 ] || exit 0
 
-if vale --minAlertLevel=error --output=line "${files[@]}"; then
+# Vale reports a missing grammar as a W101 warning, below the error level, and
+# reads the comments by their delimiters. Treat it as a failure.
+out="$(vale --minAlertLevel=error --output=line "${files[@]}" 2>&1)"
+rc=$?
+[ -z "$out" ] || printf '%s\n' "$out"
+if grep -q '^W101 ' <<<"$out"; then
+  echo "vale-comments: the Go grammar is not installed (W101); run 'vale sync'." >&2
+  exit 1
+fi
+if [ "$rc" -eq 0 ]; then
   echo "vale-comments: clean"
 else
   echo "vale-comments: error-level findings in Go comment prose (above)." >&2
