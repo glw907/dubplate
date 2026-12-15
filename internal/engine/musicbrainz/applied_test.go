@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -77,5 +78,49 @@ func TestApplyReleaseBoundsCreditText(t *testing.T) {
 				t.Errorf("ApplyRelease = %+v, want one track", got)
 			}
 		})
+	}
+}
+
+// A release's URL relations are kept as links when each is an https
+// address with no userinfo, and only the first 100 of those are kept.
+// The release carries a purchase link, an http link, a link with
+// userinfo, and then 100 more https links, the last of them the 101st
+// that passes the rules.
+//
+// Mutations: releaseLinkOf accepts http (the http link is kept), and the
+// bound is dropped (the 101st is kept).
+func TestAppliedReleaseLinks(t *testing.T) {
+	const purchase = "https://shop.example.com/album/bounded"
+	rel := boundedRelease(1)
+	urlRel := func(typ, addr string) relation {
+		return relation{TargetType: "url", Type: typ, Direction: "forward", URL: &relationURL{Resource: addr}}
+	}
+	rel.Relations = []relation{
+		urlRel("purchase for download", purchase),
+		urlRel("free streaming", "http://stream.example.com/bounded"),
+		urlRel("discogs", "https://user:secret@www.discogs.com/release/1"),
+	}
+	for i := range 100 {
+		rel.Relations = append(rel.Relations, urlRel("streaming", "https://stream.example.com/"+strconv.Itoa(i)))
+	}
+
+	got, err := ApplyRelease(rel, nil, matcher.DefaultTunables(), libraryApply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Links) != 100 {
+		t.Fatalf("kept %d links, want 100", len(got.Links))
+	}
+	if got.Links[0] != (ArtistLink{Type: "purchase for download", URL: purchase}) {
+		t.Errorf("first link = %+v, want the purchase link", got.Links[0])
+	}
+	if last := got.Links[99]; last.URL != "https://stream.example.com/98" {
+		t.Errorf("last kept link = %q, want https://stream.example.com/98", last.URL)
+	}
+	for _, l := range got.Links {
+		switch l.URL {
+		case "http://stream.example.com/bounded", "https://user:secret@www.discogs.com/release/1", "https://stream.example.com/99":
+			t.Errorf("kept %q, want it dropped", l.URL)
+		}
 	}
 }
