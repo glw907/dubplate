@@ -32,6 +32,8 @@ func TestSchemaOriginalTagsAreAStrictJSONObject(t *testing.T) {
 		{name: "a JSONB object", value: `jsonb('{"a":1}')`, code: sqliteDatatypeCode},
 		{name: "an array", value: `'["a"]'`, code: sqliteCheckCode},
 		{name: "text that is no JSON", value: `'not json'`, code: sqliteCheckCode},
+		// hex of 40,000 random bytes is 80,000 characters, past the 65,536 cap.
+		{name: "an object past 64 KiB", value: `'{"lyrics":"' || hex(randomblob(40000)) || '"}'`, code: sqliteCheckCode},
 		{name: "a strict object", value: `'{"album":"Dummy","track":1}'`, ok: true},
 		{name: "none", value: `NULL`, ok: true},
 	}

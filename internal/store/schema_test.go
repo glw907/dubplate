@@ -304,7 +304,7 @@ var migrationHashes = map[string]string{
 	"0008_pictures.sql":      "d929c1b132877f5cc1843adcc2217fb56fc2636ddb496dd4ba0779626c513f83",
 	"0009_artist_photos.sql": "e5ece622f09adbe45de16e4d2f0f939f2c4e04ff5332dc459a5e2485a48828d8",
 	"0010_picture_walks.sql": "1d2e2f7dae806ec8e19d7db5f46fc964b91e44cc3d96af3649902b29692225e2",
-	"0011_gate_facts.sql":    "d7c148720b823b19da4dea6b14955b54332fa278d8ceffa4459e4bb850420f23",
+	"0011_gate_facts.sql":    "2bc88818ea4d3f559c0b5db6e76c41ebbae5d602d55877483396464408ce140f",
 }
 
 // TestSchemaMigrationHashPins asserts readMigrations, which every

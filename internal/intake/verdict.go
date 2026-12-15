@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/glw907/dubplate/internal/engine/tagio"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/intake/gate"
 	"github.com/glw907/dubplate/internal/reject"
@@ -143,18 +144,14 @@ func writeTags(ctx context.Context, tx *store.Tx, sub id.ID, v verdict) error {
 		if r.Code != "" || r.Tags == nil {
 			return nil
 		}
-		// The tags are the member's text, kept as read: no HTML escaping,
-		// which would store each <, >, and & six bytes long.
-		var b strings.Builder
-		enc := json.NewEncoder(&b)
-		enc.SetEscapeHTML(false)
-		if err := enc.Encode(r.Tags); err != nil {
-			return fmt.Errorf("encode original tags: %w", err)
+		tags, err := encodeTags(r.Tags)
+		if err != nil || tags == "" {
+			return err
 		}
 		// verdict IS NULL passes over a track accept refused as a twin.
 		if _, err := tx.Exec(ctx, `UPDATE submission_files SET original_tags = ?
 			WHERE id = ? AND submission_id = ? AND verdict IS NULL`,
-			strings.TrimSuffix(b.String(), "\n"), file, sub); err != nil {
+			tags, file, sub); err != nil {
 			return fmt.Errorf("write original tags: %w", err)
 		}
 		return nil
@@ -218,6 +215,31 @@ func trueUpReservation(ctx context.Context, tx *store.Tx, sub id.ID) error {
 		return fmt.Errorf("true up reservation: %w", err)
 	}
 	return nil
+}
+
+// maxStoredTags is the most bytes of encoded tags a file's row keeps,
+// matching migration 0011's CHECK. A real file's tags, lyrics included,
+// encode to a few kilobytes; the cap keeps one member's upload of crafted
+// tag blocks, which encode up to about twelve times their size, from
+// writing gigabytes into the store.
+const maxStoredTags = 64 << 10
+
+// encodeTags returns ts as the JSON object stored in original_tags, or ""
+// when it encodes past maxStoredTags, and the row then keeps none. The
+// tags are the member's text, kept as read: no HTML escaping, which would
+// store each <, >, and & six bytes long.
+func encodeTags(ts *tagio.TagSet) (string, error) {
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(ts); err != nil {
+		return "", fmt.Errorf("encode original tags: %w", err)
+	}
+	s := strings.TrimSuffix(b.String(), "\n")
+	if len(s) > maxStoredTags {
+		return "", nil
+	}
+	return s, nil
 }
 
 // writeResult stores what the gate learned of one file. A zero or nil

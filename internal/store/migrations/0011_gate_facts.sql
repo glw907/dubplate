@@ -7,11 +7,13 @@
 -- set as the gate read it, a JSON object of tagio's 69 fields, so the
 -- tags outlive the staged file: strict JSON, never the JSON5 that
 -- json_type alone would admit. The STRICT table refuses SQLite's binary
--- JSONB, a BLOB, in this TEXT column.
+-- JSONB, a BLOB, in this TEXT column. A row keeps at most 64 KiB of it,
+-- so one member's crafted tag blocks cannot grow the store by gigabytes.
 ALTER TABLE submission_files ADD COLUMN loudness REAL;
 ALTER TABLE submission_files ADD COLUMN true_peak REAL;
 ALTER TABLE submission_files ADD COLUMN original_tags TEXT
-	CHECK (original_tags IS NULL OR (json_valid(original_tags) AND json_type(original_tags) = 'object'));
+	CHECK (original_tags IS NULL OR (length(original_tags) <= 65536 AND json_valid(original_tags)
+		AND json_type(original_tags) = 'object'));
 
 ALTER TABLE submissions ADD COLUMN loudness REAL;
 ALTER TABLE submissions ADD COLUMN true_peak REAL;
