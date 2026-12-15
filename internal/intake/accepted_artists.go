@@ -87,11 +87,17 @@ func AcceptedSubmissions(ctx context.Context, h *store.Handle, want func(sub id.
 	return subs, nil
 }
 
+// candidateCredits is the one part of a stored match_candidate the
+// credit readers decode, so a read leaves the stored release undecoded.
+type candidateCredits struct {
+	Credits *storedCredits `json:"credits"`
+}
+
 // creditedIn is the credited artists a stored match_candidate holds. A
 // candidate the probe wrote before it stored credits, or one that
 // doesn't decode, holds none.
 func creditedIn(candidate string) []CreditedArtist {
-	var mc matchCandidate
+	var mc candidateCredits
 	if json.Unmarshal([]byte(candidate), &mc) != nil || mc.Credits == nil {
 		return nil
 	}
@@ -106,7 +112,7 @@ func creditedIn(candidate string) []CreditedArtist {
 // match_candidate holds, none for one stored before credits were or one
 // that doesn't decode, and none of a shape other than digits.
 func releaseIDsIn(candidate string) (string, []string) {
-	var mc matchCandidate
+	var mc candidateCredits
 	if json.Unmarshal([]byte(candidate), &mc) != nil || mc.Credits == nil {
 		return "", nil
 	}

@@ -2,6 +2,7 @@ package musicbrainz
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,7 +14,9 @@ import (
 // tags: the release-wide tag values of AlbumMatch.apply_metadata
 // (beets/autotag/match.py:186-200), keyed by beets' item field names.
 // An empty value stands for one beets leaves unset, and admission writes
-// it as a cleared tag.
+// it as a cleared tag. Every value is MusicBrainz's text as it arrived:
+// nothing here takes out a control character or checks an id's shape, so
+// a reader that writes a tag or names a path from one sanitizes it first.
 type AppliedRelease struct {
 	Album              string   `json:"album"`
 	AlbumArtist        string   `json:"albumartist"`
@@ -100,6 +103,10 @@ func ApplyRelease(rel, actual *Release, tun matcher.Tunables, cfg ApplyConfig) (
 	if err := rel.validate(); err != nil {
 		return nil, err
 	}
+	if n := creditText(rel); n > maxCreditText {
+		return nil, fmt.Errorf("musicbrainz: release %s carries %d bytes of artist credits, over %d: %w",
+			rel.ID, n, maxCreditText, errMalformed)
+	}
 	a := albumFields(rel, tun)
 	if actual != nil {
 		if err := actual.validate(); err != nil {
@@ -108,6 +115,31 @@ func ApplyRelease(rel, actual *Release, tun matcher.Tunables, cfg ApplyConfig) (
 		a.physical = physicalFields(actual, extractTracks(actual, tun), tun)
 	}
 	return a.applied(rel, tun, cfg), nil
+}
+
+// maxCreditText bounds the artist-credit text of a release the applied
+// form is built from. Each credit's names and join phrases are copied
+// into several fields and lists, so a hostile response near the body cap
+// would otherwise grow many times over in memory and in the stored row.
+// The largest box sets credit a few hundred kilobytes.
+const maxCreditText = 1 << 20
+
+// creditText is the length of every name and join phrase rel's credits
+// carry, the release's and each track's.
+func creditText(rel *Release) int {
+	n := 0
+	count := func(parts []creditPart) {
+		for _, p := range parts {
+			n += len(p.Name) + len(p.JoinPhrase) + len(p.Artist.Name) + len(p.Artist.SortName)
+		}
+	}
+	count(rel.ArtistCredit)
+	for _, m := range rel.Media {
+		for _, tr := range assembledTracks(m, true) {
+			count(resolvedTrackCredit(tr))
+		}
+	}
+	return n
 }
 
 // physical are the album values a pseudo-release takes from the release

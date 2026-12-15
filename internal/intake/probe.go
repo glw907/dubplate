@@ -48,7 +48,9 @@ type matchCandidate struct {
 	Distance  float64            `json:"distance"`
 	Penalties map[string]float64 `json:"penalties"`
 	// Pairs pairs each kept audio file, by its index in rel_path order,
-	// with the release track it matched, by that track's position.
+	// with the release track it matched, by that track's 1-based place
+	// in the release's whole tracklist: Release.Tracks[Track-1], never
+	// its per-disc track number.
 	Pairs   []matchPair                 `json:"pairs"`
 	Credits *storedCredits              `json:"credits,omitempty"`
 	Release *musicbrainz.AppliedRelease `json:"release,omitempty"`

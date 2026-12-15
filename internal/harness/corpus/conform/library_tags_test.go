@@ -236,9 +236,10 @@ func cachingProxy(t *testing.T, cache string) http.Handler {
 			return
 		}
 		defer func() { _ = resp.Body.Close() }()
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadGateway)
+		const maxBody = 64 << 20
+		body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+		if err != nil || len(body) > maxBody {
+			http.Error(w, fmt.Sprintf("read the response of %s: %v, %d bytes", id, err, len(body)), http.StatusBadGateway)
 			return
 		}
 		if resp.StatusCode == http.StatusOK {
