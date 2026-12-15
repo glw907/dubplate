@@ -162,7 +162,6 @@ func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResu
 	res.blocks, res.Loudness, res.TruePeak = d.blocks, loudness(d.blocks), truePeak(d.peak)
 
 	if unit != UnitAlbum {
-		res.blocks = nil // only an album pools them
 		return res, nil
 	}
 	res.Disc, res.Track = max(1, deref(ts.Disc)), deref(ts.Track)
