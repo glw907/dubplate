@@ -4,7 +4,6 @@ package gate
 
 import (
 	"bytes"
-	"context"
 	"flag"
 	"io/fs"
 	"os"
@@ -103,6 +102,10 @@ func checkLibraryAlbum(t *testing.T, dir string) {
 		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".flac") {
 			continue
 		}
+		if strings.Contains(e.Name(), "\n") {
+			t.Errorf("%q: a name with a newline would break ffmpeg's concat list, so it is not measured", e.Name())
+			continue
+		}
 		path := filepath.Join(dir, e.Name())
 		res, err := CheckFile(t.Context(), StagedFile{Root: root, Name: e.Name(), Path: e.Name()}, libraryPolicy(), UnitTrack)
 		switch {
@@ -134,9 +137,10 @@ var (
 	summaryPeak     = regexp.MustCompile(`(?m)^\s+Peak:\s+(-?[\d.]+|-inf) dBFS$`)
 )
 
-// ffmpegLevel runs `ffmpeg -nostats -i <file> -af ebur128=peak=true -f null -`.
+// ffmpegLevel runs `ffmpeg -nostats -i <file> -af ebur128=peak=true -f null -`,
+// naming the file with the file: protocol so no name reads as another.
 func ffmpegLevel(t *testing.T, path string) ffmpegReading {
-	return runEBUR128(t, "-nostats", "-i", path, "-af", "ebur128=peak=true", "-f", "null", "-")
+	return runEBUR128(t, "-nostats", "-i", "file:"+path, "-af", "ebur128=peak=true", "-f", "null", "-")
 }
 
 // ffmpegAlbumLevel plays paths as one stream through ffmpeg's concat
@@ -144,7 +148,7 @@ func ffmpegLevel(t *testing.T, path string) ffmpegReading {
 func ffmpegAlbumLevel(t *testing.T, paths []string) ffmpegReading {
 	var list strings.Builder
 	for _, p := range paths {
-		list.WriteString("file '" + strings.ReplaceAll(p, "'", `'\''`) + "'\n")
+		list.WriteString("file 'file:" + strings.ReplaceAll(p, "'", `'\''`) + "'\n")
 	}
 	listPath := filepath.Join(t.TempDir(), "album.txt")
 	if err := os.WriteFile(listPath, []byte(list.String()), 0o600); err != nil {
@@ -157,7 +161,7 @@ func ffmpegAlbumLevel(t *testing.T, paths []string) ffmpegReading {
 func runEBUR128(t *testing.T, args ...string) ffmpegReading {
 	t.Helper()
 	var out bytes.Buffer
-	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), "ffmpeg", args...)
+	cmd := exec.CommandContext(t.Context(), "ffmpeg", args...)
 	cmd.Stderr = &out
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("ffmpeg %v: %v\n%s", args, err, out.String())

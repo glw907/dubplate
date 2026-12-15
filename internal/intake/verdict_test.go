@@ -129,6 +129,30 @@ func TestVerdictStoresTheOriginalTags(t *testing.T) {
 	}
 }
 
+// TestVerdictKeepsNoTagsForARejectedAlbum: the tags outlive a staged file
+// only for admission, so a rejected album's rows, the passing tracks'
+// included, store none. A member's refused upload adds no tag text to the
+// store.
+func TestVerdictKeepsNoTagsForARejectedAlbum(t *testing.T) {
+	f := newIntakeFixture(t)
+	m := member(t, f.h)
+	tracks := [][]byte{loudnessFixture(t, "album-1.flac"), flipped(loudnessFixture(t, "album-2.flac")), loudnessFixture(t, "album-3.flac")}
+	c := f.checkingWith(t, m, albumOf(tracks...), tracks...)
+
+	f.in.check(deadline(t), c.id)
+
+	if got := stateOf(t, f.h, c.id); got != "rejected" {
+		t.Fatalf("state = %q (%s), want rejected", got, eventKinds(t, f.h, c.id))
+	}
+	var kept int
+	if err := f.h.QueryRow(deadline(t), `SELECT count(original_tags) FROM submission_files WHERE submission_id = ?`, c.id).Scan(&kept); err != nil {
+		t.Fatal(err)
+	}
+	if kept != 0 {
+		t.Errorf("%d rows keep their tags, want none", kept)
+	}
+}
+
 func originalTags(t *testing.T, h *store.Handle, file id.ID) tagio.TagSet {
 	t.Helper()
 	var raw string

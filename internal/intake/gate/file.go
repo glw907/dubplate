@@ -40,9 +40,9 @@ type FileResult struct {
 
 	// Loudness is the file's integrated loudness in LUFS and TruePeak its
 	// highest four-times oversampled peak in dBTP, both by ITU-R BS.1770.
-	// Each is nil where the gate stopped before the decode finished;
-	// Loudness is also nil when no gating block reached -70 LUFS, and
-	// TruePeak when every sample is zero.
+	// Each is nil where the gate refused the file before its stream proved
+	// whole; Loudness is also nil when no gating block reached -70 LUFS,
+	// and TruePeak when every sample is zero.
 	Loudness, TruePeak *float64
 	// blocks are the energies of the file's gating blocks at or above the
 	// absolute gate, which [CheckAlbum] pools into the album's loudness.
@@ -148,7 +148,6 @@ func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResu
 		return res, err
 	}
 	res.Samples, res.AudioKey, res.FileHash = d.samples, d.audioKey, d.fileHash
-	res.blocks, res.Loudness, res.TruePeak = d.blocks, loudness(d.blocks), truePeak(d.peak)
 	if !isZero(si.MD5[:]) {
 		res.HeaderMD5 = si.MD5[:]
 	}
@@ -160,6 +159,7 @@ func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResu
 	case si.TotalSamples != 0 && si.TotalSamples != d.samples:
 		return refuse(reject.SourceDamaged)
 	}
+	res.blocks, res.Loudness, res.TruePeak = d.blocks, loudness(d.blocks), truePeak(d.peak)
 
 	if unit != UnitAlbum {
 		return res, nil
