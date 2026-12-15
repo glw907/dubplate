@@ -1,7 +1,7 @@
-// Package catalog owns the library's rows: the collections, and the albums
-// and tracks inside them. Every write to those tables is a function here
-// that takes the caller's transaction, and every other package reads them
-// through this one.
+// Package catalog is the owner of the library's rows. Today it writes the
+// collections intake routes albums into, and it holds the reads the backup
+// makes of tracks. Intake still reads collections itself. Each write this
+// package adds takes the caller's transaction.
 package catalog
 
 import (
