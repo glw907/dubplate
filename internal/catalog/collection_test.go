@@ -3,7 +3,6 @@ package catalog
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/hex"
 	"errors"
 	"log/slog"
@@ -11,24 +10,9 @@ import (
 	"time"
 
 	"github.com/glw907/dubplate/internal/id"
-	"github.com/glw907/dubplate/internal/identity"
+	"github.com/glw907/dubplate/internal/member"
 	"github.com/glw907/dubplate/internal/store"
 )
-
-// earliestAdmin stands in for the roster's EarliestAdmin: it reads the
-// same rows by the same order.
-func earliestAdmin(ctx context.Context, tx *store.Tx) (identity.UserID, bool, error) {
-	var raw []byte
-	err := tx.QueryRow(ctx, `SELECT id FROM users WHERE admin = 1 AND tombstoned_at IS NULL
-		ORDER BY created_at, id LIMIT 1`).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return identity.UserID{}, false, nil
-	}
-	if err != nil {
-		return identity.UserID{}, false, err
-	}
-	return identity.UserID(raw), true, nil
-}
 
 // deadline returns a context the store accepts for a write, which it
 // refuses without a deadline.
@@ -87,7 +71,7 @@ func routeCollectionOnce(t *testing.T, h *store.Handle, route Route) (coll id.ID
 	t.Helper()
 	err = h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		coll, err = RouteCollection(ctx, tx, route, earliestAdmin)
+		coll, err = RouteCollection(ctx, tx, route, member.EarliestAdmin)
 		return err
 	})
 	return coll, err

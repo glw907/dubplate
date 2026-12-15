@@ -74,12 +74,15 @@ type sqlWrite struct {
 // is not a literal or a constant, so the folded text keeps its shape.
 const unknownOperand = "\x00"
 
+// writeVerb matches a write statement's verb up to its table name,
+// passing over a schema name before the table, as in main.jobs. The
+// match is case-sensitive, which keeps lowercase log text ("insert
+// job", "delete %s") out.
+const writeVerb = `(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:\w+\.)?`
+
 var (
-	// writeSQL matches a write statement and captures its table. The
-	// match is case-sensitive, which keeps lowercase log text ("insert
-	// job", "delete %s") out. A schema name before the table, as in
-	// main.jobs, is passed over, so the capture is always the table.
-	writeSQL = regexp.MustCompile(`\b(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:\w+\.)?(\w+)`)
+	// writeSQL matches a write statement and captures its table.
+	writeSQL = regexp.MustCompile(`\b` + writeVerb + `(\w+)`)
 
 	// upsertArm matches the text just before the UPDATE of an upsert's
 	// DO UPDATE SET arm, which writes the INSERT's table, not one named SET.
@@ -87,7 +90,7 @@ var (
 
 	// unresolvedWrite matches a string that opens a write statement
 	// whose table name is an unknown operand.
-	unresolvedWrite = regexp.MustCompile(`^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:\w+\.)?\x00`)
+	unresolvedWrite = regexp.MustCompile(`^\s*` + writeVerb + `\x00`)
 
 	createTable = regexp.MustCompile(`\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)`)
 )
