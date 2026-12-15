@@ -1,7 +1,12 @@
 package musicbrainz
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -18,6 +23,33 @@ func boundedRelease(n int) *Release {
 		ArtistCredit: credit,
 		Media: []medium{{Position: 1, Tracks: []track{{Position: 1, Title: "One",
 			Recording: recording{ID: "33333333-3333-4333-8333-333333333333", ArtistCredit: credit}}}}},
+	}
+}
+
+// A lookup of a release too large to store an applied form for keeps its
+// candidate: the matcher's answers must not depend on the bound, so only
+// the applied release is missing.
+//
+// Mutation: AlbumForID returns ApplyRelease's error (the lookup fails).
+func TestAlbumForIDKeepsAnOversizedCandidate(t *testing.T) {
+	rel := boundedRelease(600_000)
+	body, err := json.Marshal(rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newTestClient(t, roundTripperFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(body))}, nil
+	}))
+
+	info, lookup, err := c.AlbumForID(context.Background(), rel.ID, matcher.DefaultTunables())
+	if err != nil {
+		t.Fatalf("AlbumForID: %v", err)
+	}
+	if info == nil || info.AlbumID != rel.ID || len(info.Tracks) != 1 {
+		t.Errorf("info = %+v, want release %s with one track", info, rel.ID)
+	}
+	if lookup.Applied != nil {
+		t.Errorf("applied = %+v, want none", lookup.Applied)
 	}
 }
 
