@@ -7,7 +7,6 @@ import (
 	"context"
 	"flag"
 	"io/fs"
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -185,18 +184,8 @@ func runEBUR128(t *testing.T, args ...string) ffmpegReading {
 func compareLevel(t *testing.T, what string, loud, peak *float64, ref ffmpegReading) {
 	t.Helper()
 	t.Logf("%s: meter %s, %s; ffmpeg %s", what, show(loud, "LUFS"), show(peak, "dBTP"), ref.lines)
-	for _, c := range []struct {
-		name      string
-		got, want *float64
-		tol       float64
-	}{{"loudness", loud, ref.loudness, loudnessTolerance}, {"true peak", peak, ref.truePeak, truePeakTolerance}} {
-		switch {
-		case (c.got == nil) != (c.want == nil):
-			t.Errorf("%s: %s %s, ffmpeg %s", what, c.name, show(c.got, ""), ref.lines)
-		case c.got != nil && math.Abs(*c.got-*c.want) > c.tol:
-			t.Errorf("%s: %s %.3f, %.3f from ffmpeg's %s", what, c.name, *c.got, *c.got-*c.want, ref.lines)
-		}
-	}
+	agree(t, what+": loudness", loud, ref.loudness, loudnessTolerance)
+	agree(t, what+": true peak", peak, ref.truePeak, truePeakTolerance)
 }
 
 func show(v *float64, unit string) string {

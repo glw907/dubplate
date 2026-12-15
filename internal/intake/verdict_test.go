@@ -1,7 +1,6 @@
 package intake
 
 import (
-	"database/sql"
 	"encoding/json"
 	"math"
 	"os"
@@ -32,16 +31,9 @@ type levelRow struct {
 
 func readLevel(t *testing.T, h *store.Handle, query string, arg any) levelRow {
 	t.Helper()
-	var l, p sql.NullFloat64
-	if err := h.QueryRow(deadline(t), query, arg).Scan(&l, &p); err != nil {
-		t.Fatal(err)
-	}
 	var r levelRow
-	if l.Valid {
-		r.loudness = &l.Float64
-	}
-	if p.Valid {
-		r.truePeak = &p.Float64
+	if err := h.QueryRow(deadline(t), query, arg).Scan(&r.loudness, &r.truePeak); err != nil {
+		t.Fatal(err)
 	}
 	return r
 }

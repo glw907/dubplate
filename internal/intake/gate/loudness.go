@@ -31,21 +31,17 @@ const (
 // absoluteEnergy is the block energy at the absolute gate.
 var absoluteEnergy = math.Pow(10, (absoluteGate-loudnessOffset)/10)
 
-// measure is what the meter learned of a stream: the energies of its
-// gating blocks at or above the absolute gate, which an album pools, and
-// its highest absolute value after oversampling, where 1 is full scale.
-type measure struct {
-	blocks []float64
-	peak   float64
-}
-
-// loudness is the integrated loudness in LUFS of blocks, false when none
-// remains to measure.
-func loudness(blocks []float64) (float64, bool) {
+// loudness is the integrated loudness in LUFS of blocks, the energies of
+// gating blocks already past the absolute gate, or nil when there are none.
+func loudness(blocks []float64) *float64 {
 	if len(blocks) == 0 {
-		return 0, false
+		return nil
 	}
-	threshold := energyMean(blocks) * math.Pow(10, relativeGate/10)
+	var total float64
+	for _, e := range blocks {
+		total += e
+	}
+	threshold := total / float64(len(blocks)) * math.Pow(10, relativeGate/10)
 	var sum float64
 	var n int
 	for _, e := range blocks {
@@ -54,23 +50,18 @@ func loudness(blocks []float64) (float64, bool) {
 			n++
 		}
 	}
-	return loudnessOffset + 10*math.Log10(sum/float64(n)), true
+	v := loudnessOffset + 10*math.Log10(sum/float64(n))
+	return &v
 }
 
-func energyMean(blocks []float64) float64 {
-	var sum float64
-	for _, e := range blocks {
-		sum += e
-	}
-	return sum / float64(len(blocks))
-}
-
-// truePeak is peak in dBTP, false for a stream of digital silence.
-func truePeak(peak float64) (float64, bool) {
+// truePeak is peak, a linear value where 1 is full scale, in dBTP, or nil
+// for a stream of digital silence.
+func truePeak(peak float64) *float64 {
 	if peak == 0 {
-		return 0, false
+		return nil
 	}
-	return 20 * math.Log10(peak), true
+	v := 20 * math.Log10(peak)
+	return &v
 }
 
 // meter measures one stream frame by frame.
@@ -139,13 +130,14 @@ func (m *meter) endSegment() {
 	}
 }
 
-// result flushes the peak finders and returns the stream's measure.
-func (m *meter) result() measure {
+// peak flushes the peak finders and returns the stream's highest absolute
+// value after oversampling, where 1 is full scale.
+func (m *meter) peak() float64 {
 	var peak float64
 	for ch := range m.peaks {
 		peak = max(peak, m.peaks[ch].flush())
 	}
-	return measure{blocks: m.blocks, peak: peak}
+	return peak
 }
 
 // channelWeights are BS.1770's weights for FLAC's channel orders (RFC
@@ -263,14 +255,17 @@ func (f *peakFinder) add(x float64) {
 	f.peak = max(f.peak, math.Abs(x))
 	f.hist[f.pos], f.hist[f.pos+peakTaps] = x, x
 	f.pos = (f.pos + 1) % peakTaps
-	win := f.hist[f.pos : f.pos+peakTaps]
-	for p := range peakPhases {
-		var y float64
-		for j, c := range peakPhases[p] {
-			y += c * win[j]
-		}
-		f.peak = max(f.peak, math.Abs(y))
+	// The three phases share one pass over the window, so their sums run
+	// as independent chains; this loop is most of the meter's time.
+	win := (*[peakTaps]float64)(f.hist[f.pos : f.pos+peakTaps])
+	p1, p2, p3 := &peakPhases[0], &peakPhases[1], &peakPhases[2]
+	var y1, y2, y3 float64
+	for j, w := range win {
+		y1 += p1[j] * w
+		y2 += p2[j] * w
+		y3 += p3[j] * w
 	}
+	f.peak = max(f.peak, math.Abs(y1), math.Abs(y2), math.Abs(y3))
 }
 
 // flush runs silence through the history, so the points after the last

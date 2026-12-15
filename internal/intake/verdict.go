@@ -109,8 +109,8 @@ func (s *submissions) commitVerdict(ctx context.Context, sub id.ID, v verdict) e
 		}
 		if v.albumKey != nil {
 			if _, err := tx.Exec(ctx, `UPDATE submissions SET album_key = ?, loudness = ?, true_peak = ? WHERE id = ?`,
-				v.albumKey, measured(v.loudness), measured(v.truePeak), sub); err != nil {
-				return fmt.Errorf("write album key: %w", err)
+				v.albumKey, v.loudness, v.truePeak, sub); err != nil {
+				return fmt.Errorf("write album key and level: %w", err)
 			}
 		}
 
@@ -196,20 +196,12 @@ func writeResult(ctx context.Context, tx *store.Tx, submission, file id.ID, r ga
 		WHERE id = ? AND submission_id = ?`,
 		nullable(string(r.Code)), nonzero(int64(r.SampleRate)), nonzero(int64(r.BitsPerSample)),
 		nonzero(int64(r.Channels)), nonzero(int64(r.Samples)), blob(r.AudioKey), blob(r.HeaderMD5), blob(r.FileHash),
-		nonzero(int64(r.Disc)), nonzero(int64(r.Track)), measured(r.Loudness), measured(r.TruePeak), tags,
+		nonzero(int64(r.Disc)), nonzero(int64(r.Track)), r.Loudness, r.TruePeak, tags,
 		file, submission)
 	if err != nil {
 		return fmt.Errorf("write file verdict: %w", err)
 	}
 	return nil
-}
-
-// measured stores a nil measurement as NULL.
-func measured(v *float64) any {
-	if v == nil {
-		return nil
-	}
-	return *v
 }
 
 // nonzero stores a zero as NULL.

@@ -148,13 +148,7 @@ func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResu
 		return res, err
 	}
 	res.Samples, res.AudioKey, res.FileHash = d.samples, d.audioKey, d.fileHash
-	res.blocks = d.measure.blocks
-	if v, ok := loudness(d.measure.blocks); ok {
-		res.Loudness = &v
-	}
-	if v, ok := truePeak(d.measure.peak); ok {
-		res.TruePeak = &v
-	}
+	res.blocks, res.Loudness, res.TruePeak = d.blocks, loudness(d.blocks), truePeak(d.peak)
 	if !isZero(si.MD5[:]) {
 		res.HeaderMD5 = si.MD5[:]
 	}

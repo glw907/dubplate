@@ -73,10 +73,7 @@ func albumLevel(files []FileResult) (loud, peak *float64) {
 			peak = f.TruePeak
 		}
 	}
-	if v, ok := loudness(blocks); ok {
-		loud = &v
-	}
-	return loud, peak
+	return loudness(blocks), peak
 }
 
 // discTracks groups position-sorted files by disc, in disc order.

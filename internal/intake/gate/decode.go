@@ -26,7 +26,10 @@ var errOverrun = errors.New("stream longer than it declares or the gate allows")
 type decoded struct {
 	samples            uint64
 	audioKey, fileHash []byte
-	measure            measure
+	// blocks are the energies of the gating blocks at or above the absolute
+	// gate, and peak the highest oversampled absolute value.
+	blocks []float64
+	peak   float64
 }
 
 // maxTrackSeconds bounds the audio one file may hold. No track on an album
@@ -127,7 +130,7 @@ func decode(ctx context.Context, r io.Reader, size int64, si tagio.StreamInfo, l
 	if rec.n != size {
 		return decoded{}, fmt.Errorf("%w: hashed %d of %d bytes", errUndecodable, rec.n, size)
 	}
-	return decoded{samples: samples, audioKey: key.Sum(nil), fileHash: sum.Sum(nil), measure: m.result()}, nil
+	return decoded{samples: samples, audioKey: key.Sum(nil), fileHash: sum.Sum(nil), blocks: m.blocks, peak: m.peak()}, nil
 }
 
 // headerAgrees reports how fr's header contradicts STREAMINFO, as an
