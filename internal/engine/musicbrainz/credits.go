@@ -42,8 +42,8 @@ var (
 // creditsOf is rel's [Credits].
 func creditsOf(rel *Release) Credits {
 	c := Credits{}
-	if barcodePattern.MatchString(rel.Barcode) {
-		c.Barcode = rel.Barcode
+	if rel.Barcode != nil && barcodePattern.MatchString(*rel.Barcode) {
+		c.Barcode = *rel.Barcode
 	}
 	seen := make(map[string]bool)
 	addArtists := func(parts []creditPart) {

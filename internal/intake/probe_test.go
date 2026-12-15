@@ -343,7 +343,7 @@ func TestProbeStoresTheCandidate(t *testing.T) {
 		keys        []string
 	}{
 		{name: "strong", tracks: strongAlbum, releaseID: strongRelease, candidateID: strongRelease, zeroAlbum: true,
-			keys: []string{"album", "artist", "credits", "distance", "pairs", "penalties", "release_id"}},
+			keys: []string{"album", "artist", "credits", "distance", "pairs", "penalties", "release", "release_id"}},
 		{name: "weak", tracks: weakAlbum, search: []string{weakRelease}, candidateID: weakRelease,
 			keys: []string{"album", "artist", "distance", "pairs", "penalties", "release_id"}},
 	}

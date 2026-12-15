@@ -37,9 +37,10 @@ type Probe struct {
 }
 
 // matchCandidate is the proposal's top candidate as match_candidate
-// stores it. Of the release it keeps only the names a reader shows and,
-// for an accepted album, the credits a picture source keys on: the
-// import fetches the release again by mb_release_id.
+// stores it. Of the release it keeps the names a reader shows and, for
+// an accepted album, the credits a picture source keys on and the
+// release as its tags will be written, so admission asks MusicBrainz
+// nothing (record 0077).
 type matchCandidate struct {
 	ReleaseID string             `json:"release_id"`
 	Artist    string             `json:"artist"`
@@ -48,8 +49,9 @@ type matchCandidate struct {
 	Penalties map[string]float64 `json:"penalties"`
 	// Pairs pairs each kept audio file, by its index in rel_path order,
 	// with the release track it matched, by that track's position.
-	Pairs   []matchPair    `json:"pairs"`
-	Credits *storedCredits `json:"credits,omitempty"`
+	Pairs   []matchPair                 `json:"pairs"`
+	Credits *storedCredits              `json:"credits,omitempty"`
+	Release *musicbrainz.AppliedRelease `json:"release,omitempty"`
 }
 
 type matchPair struct {
@@ -190,6 +192,7 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 		if c, ok := proposal.Credits[out.releaseID]; ok {
 			out.candidate.Credits = storedCreditsOf(c)
 		}
+		out.candidate.Release = proposal.Applied[out.releaseID]
 	}
 	return out, nil
 }

@@ -305,29 +305,45 @@ func (c *Client) searchReleaseIDs(ctx context.Context, s albumSearch) ([]string,
 // nothing (beets/metadata_plugins.py:62-76): the ID lookup adds no
 // candidate and the search still runs.
 //
-// Beside the info it returns the [Credits] of the release mbid looked
-// up, from the same request. A pseudo-release's credits are its own,
-// since the info keeps the pseudo-release's id.
-func (c *Client) AlbumForID(ctx context.Context, mbid string, tun matcher.Tunables) (*matcher.AlbumInfo, Credits, error) {
+// Beside the info it returns a [Lookup] from the same requests. A
+// pseudo-release's credits are its actual release's, which carries the
+// barcode and the Discogs links a pseudo-release lacks.
+func (c *Client) AlbumForID(ctx context.Context, mbid string, tun matcher.Tunables) (*matcher.AlbumInfo, Lookup, error) {
 	rel, info, err := c.albumInfo(ctx, mbid, tun)
 	if err != nil {
-		return nil, Credits{}, err
+		return nil, Lookup{}, err
 	}
-	credits := creditsOf(rel)
 
 	// An absent status decodes to "" and reads as a non-pseudo release,
 	// where beets' direct index (beetsplug/musicbrainz.py:785) raises
 	// KeyError and drops the plugin's whole candidate list.
 	targetID, ok := PseudoReleaseTarget(rel)
 	if !ok {
-		return info, credits, nil
+		applied, err := ApplyRelease(rel, nil, tun, libraryApply)
+		if err != nil {
+			return nil, Lookup{}, err
+		}
+		return info, Lookup{Credits: creditsOf(rel), Applied: applied}, nil
 	}
 
-	_, actualInfo, err := c.albumInfo(ctx, targetID, tun)
+	actual, actualInfo, err := c.albumInfo(ctx, targetID, tun)
 	if err != nil {
-		return nil, Credits{}, fmt.Errorf("musicbrainz: fetching pseudo-release %s's actual release %s: %w", rel.ID, targetID, err)
+		return nil, Lookup{}, fmt.Errorf("musicbrainz: fetching pseudo-release %s's actual release %s: %w", rel.ID, targetID, err)
 	}
-	return MergePseudoRelease(info, actualInfo), credits, nil
+	applied, err := ApplyRelease(rel, actual, tun, libraryApply)
+	if err != nil {
+		return nil, Lookup{}, err
+	}
+	return MergePseudoRelease(info, actualInfo), Lookup{Credits: creditsOf(actual), Applied: applied}, nil
+}
+
+// A Lookup is what one release lookup returns beyond the matcher's
+// [matcher.AlbumInfo].
+type Lookup struct {
+	// Credits are what a picture source keys on.
+	Credits Credits
+	// Applied is the release as the library's tags write it.
+	Applied *AppliedRelease
 }
 
 // albumInfo fetches one release and translates it.
