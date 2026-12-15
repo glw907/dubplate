@@ -497,6 +497,57 @@ var envClosed = []string{
 	"DUBPLATE_INTAKE_FORMAT_ALLOWLIST",
 }
 
+// leaks reports whether body carries value. A value of digits only, such
+// as a port, counts only as a whole token: a random 32-hex id holds a
+// short digit run by chance, and that is no leak.
+func leaks(body, value string) bool {
+	if value == "" || strings.Trim(value, "0123456789") != "" {
+		return strings.Contains(body, value)
+	}
+	isAlnum := func(b byte) bool {
+		return b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+	}
+	for from := 0; ; {
+		i := strings.Index(body[from:], value)
+		if i < 0 {
+			return false
+		}
+		start, end := from+i, from+i+len(value)
+		if (start == 0 || !isAlnum(body[start-1])) && (end == len(body) || !isAlnum(body[end])) {
+			return true
+		}
+		from = start + 1
+	}
+}
+
+func TestPortScan(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want bool
+	}{
+		{"hex id holding the digits", `{"id":"ab7391cd0123456789ab7391cdef0123"}`, false},
+		{"hex id ending in the digits", `{"id":"0123456789abcdef0123456789ab7391"}`, false},
+		{"hex id starting with the digits", `{"id":"7391abcdef0123456789abcdef012345"}`, false},
+		{"longer number", `{"size":173910}`, false},
+		{"longer number on the left only", `{"size":17391}`, false},
+		{"bare value", `{"port":7391}`, true},
+		{"value alone", `7391`, true},
+		{"value in a URL", `{"url":"http://host:7391/path"}`, true},
+		{"leak after a false hit", `{"id":"ab7391cd","port":7391}`, true},
+		{"absent", `{"port":2525}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := leaks(tc.body, "7391"); got != tc.want {
+				t.Errorf("leaks(%q, %q) = %v, want %v", tc.body, "7391", got, tc.want)
+			}
+		})
+	}
+	if !leaks("see /srv/sentinel-library-root now", "/srv/sentinel-library-root") {
+		t.Error("a non-digit value must still match as a substring")
+	}
+}
+
 // TestAPI_NoNonStoreValueReachesTheWire proves no value only the
 // environment holds appears in the raw body of any /api/v1 answer,
 // refusals included (AC9). Every wall, identity-source, integration,
@@ -589,7 +640,7 @@ func TestAPI_NoNonStoreValueReachesTheWire(t *testing.T) {
 	}
 	for name, value := range secrets {
 		for _, body := range bodies {
-			if strings.Contains(body, value) {
+			if leaks(body, value) {
 				t.Errorf("the value of %s, %q, reached an /api/v1 answer: %.200s", name, value, body)
 			}
 		}
