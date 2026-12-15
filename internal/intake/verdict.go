@@ -138,7 +138,7 @@ func (s *submissions) commitVerdict(ctx context.Context, sub id.ID, v verdict) e
 // stores none, and a member's refused upload adds no text to the store.
 func writeTags(ctx context.Context, tx *store.Tx, sub id.ID, v verdict) error {
 	write := func(file id.ID, r gate.FileResult) error {
-		if r.Code != "" || r.OriginalTags == "" {
+		if r.OriginalTags == "" {
 			return nil
 		}
 		// verdict IS NULL passes over a track accept refused as a twin.

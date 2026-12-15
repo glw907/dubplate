@@ -17,7 +17,8 @@ const maxStoredTags = 64 << 10
 // encodeTags returns ts as the JSON object stored in original_tags, or ""
 // when it encodes past maxStoredTags, and the row then keeps none. The
 // tags are the member's text, kept as read: no HTML escaping, which would
-// store each <, >, and & six bytes long.
+// store each <, >, and & six bytes long. The string it returns is a copy
+// of exactly its length, since a result holds it until the album's verdict.
 func encodeTags(ts *tagio.TagSet) (string, error) {
 	var b strings.Builder
 	enc := json.NewEncoder(&b)
@@ -29,5 +30,5 @@ func encodeTags(ts *tagio.TagSet) (string, error) {
 	if len(s) > maxStoredTags {
 		return "", nil
 	}
-	return s, nil
+	return strings.Clone(s), nil
 }
