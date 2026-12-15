@@ -36,6 +36,8 @@ type layer struct {
 // settings reader sits below every package that reads its settings
 // through it. The picture store sits below the gate and the shell that
 // mount its route, and above intake and the engine, whose facts it reads.
+// The catalog, which owns the library's rows, sits below intake, the
+// picture store, and every package that serves or configures a request.
 // The tokens leaf reaches nothing but the atomic writer, so no token can
 // travel into the store, a setting, or a backup through an import.
 var layers = []layer{
@@ -77,6 +79,13 @@ var layers = []layer{
 	{name: "ops", pattern: "./internal/ops", forbidden: internal("auth$", "settings$")},
 	{name: "opshttp", pattern: "./internal/ops/opshttp", forbidden: internal("auth$", "settings$")},
 	{name: "intake", pattern: "./internal/intake", forbidden: internal("auth$", "pictures")},
+	{
+		name:    "catalog",
+		pattern: "./internal/catalog",
+		forbidden: internal(
+			"intake", "pictures", "auth$", "serve$", "ops", "settings$",
+		),
+	},
 	{
 		name:    "pictures",
 		pattern: "./internal/pictures",

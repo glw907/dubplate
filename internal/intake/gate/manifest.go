@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/glw907/dubplate/internal/fsys"
 	"github.com/glw907/dubplate/internal/reject"
 )
 
@@ -59,7 +60,7 @@ var sources = []string{"bought", "cd", "vinyl", "free_download", "own_recording"
 // every reason rather than stopping at the first. It returns an error, and
 // no reasons, for a manifest that is malformed rather than refused.
 //
-// A file's reason is the first of: unsafe_path for a name [ValidPath]
+// A file's reason is the first of: unsafe_path for a name [fsys.ValidPath]
 // refuses, path_too_deep, unsafe_path for a path under another file's name
 // whichever the manifest lists first, then, for loose files, bad_extension.
 // Extras count toward the album's size.
@@ -123,7 +124,7 @@ func CheckManifest(m Manifest, p Policy) (Rejects, error) {
 // music file. Only loose files meet the extension check.
 func (p Policy) pathFault(name, ext string, c Container, files fileSet) (reject.Reason, bool) {
 	switch {
-	case !ValidPath(name):
+	case !fsys.ValidPath(name):
 		return reject.Of(reject.UnsafePath), true
 	case strings.Count(name, "/")+1 > p.MaxPathDepth:
 		return reject.Of(reject.PathTooDeep), true

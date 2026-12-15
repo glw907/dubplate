@@ -4,16 +4,15 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"log/slog"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/glw907/dubplate/internal/fsys"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
-	"github.com/glw907/dubplate/internal/intake/gate"
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/store"
 )
@@ -113,66 +112,9 @@ func countRoute(t *testing.T, h *store.Handle, route string) int {
 	return n
 }
 
-func TestRouteCollection(t *testing.T) {
-	log := slog.New(slog.DiscardHandler)
-
-	// The roster: a tombstoned admin created before both live admins, a
-	// plain member created before every admin, and two live admins with
-	// distinct creation times, the later inserted first.
-	h := openTestStore(t)
-	insertUser(t, h, userSpec{admin: false, createdAt: 50})
-	tombstoned := insertUser(t, h, userSpec{admin: true, tombstoned: true, createdAt: 100})
-	late := insertUser(t, h, userSpec{admin: true, createdAt: 300})
-	early := insertUser(t, h, userSpec{admin: true, createdAt: 200})
-
-	libraryID, err := routeCollectionOnce(t, h, log, routeDefault)
-	if err != nil {
-		t.Fatalf("first default: %v", err)
-	}
-	lib := readCollection(t, h, libraryID)
-	if lib.name != "Library" || lib.route != "default" {
-		t.Errorf("default collection = %q on route %q, want Library on default", lib.name, lib.route)
-	}
-	if !bytes.Equal(lib.owner, early) {
-		t.Errorf("owner = %x, want the earliest live admin %x (not the tombstoned %x or the later %x)", lib.owner, early, tombstoned, late)
-	}
-	if lib.writer != "server" || lib.visibility != "group" || lib.layout != "" {
-		t.Errorf("writer %q, visibility %q, layout %q; want server, group, empty", lib.writer, lib.visibility, lib.layout)
-	}
-	if want := hex.EncodeToString(libraryID[:]); string(lib.root) != want {
-		t.Errorf("root = %q, want the lowercase hex of the id %q", lib.root, want)
-	}
-
-	again, err := routeCollectionOnce(t, h, log, routeDefault)
-	if err != nil {
-		t.Fatalf("second default: %v", err)
-	}
-	if again != libraryID {
-		t.Errorf("second call returned %x, want the existing %x", again[:], libraryID[:])
-	}
-	if n := countRoute(t, h, "default"); n != 1 {
-		t.Errorf("%d default collections, want 1", n)
-	}
-
-	unlistedID, err := routeCollectionOnce(t, h, log, routeUnlisted)
-	if err != nil {
-		t.Fatalf("unlisted: %v", err)
-	}
-	un := readCollection(t, h, unlistedID)
-	if un.name != "Unlisted music" || un.route != "unlisted" || !bytes.Equal(un.owner, early) {
-		t.Errorf("unlisted = %q on %q owned by %x, want Unlisted music on unlisted owned by %x", un.name, un.route, un.owner, early)
-	}
-	if un.writer != "server" || un.visibility != "group" {
-		t.Errorf("unlisted writer %q, visibility %q; want server, group", un.writer, un.visibility)
-	}
-	if unlistedID == libraryID {
-		t.Error("the unlisted route returned the default collection")
-	}
-	if n := countRoute(t, h, "unlisted"); n != 1 {
-		t.Errorf("%d unlisted collections, want 1", n)
-	}
-}
-
+// TestRouteCollectionWithNoLiveAdmin: the catalog's refusal reaches
+// intake's caller as an ops internal error, logged, with the text the
+// catalog gives it.
 func TestRouteCollectionWithNoLiveAdmin(t *testing.T) {
 	var logged bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logged, nil))
@@ -188,55 +130,14 @@ func TestRouteCollectionWithNoLiveAdmin(t *testing.T) {
 	if !errors.As(err, &oe) || oe.Code != ops.CodeInternal {
 		t.Fatalf("error = %v, want an ops internal error", err)
 	}
+	if want := "no live admin to own the Library collection"; oe.Reason != want {
+		t.Errorf("reason = %q, want %q", oe.Reason, want)
+	}
 	if !strings.Contains(logged.String(), "no live admin") {
 		t.Errorf("log = %q, want a line naming the missing admin", logged.String())
 	}
 	if n := countRoute(t, h, "default"); n != 0 {
 		t.Errorf("%d default collections after the refusal, want 0", n)
-	}
-}
-
-func TestCheckNoNesting(t *testing.T) {
-	h := openTestStore(t)
-	admin := insertUser(t, h, userSpec{admin: true, createdAt: 1})
-	existing := []string{"a", "x/y"}
-	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
-		for _, root := range existing {
-			if _, err := tx.Exec(ctx, `INSERT INTO collections (id, name, root_path, user_id, visibility, writer)
-				VALUES (?, ?, ?, ?, 'group', 'server')`, id.New(), root, []byte(root), admin); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("seed roots: %v", err)
-	}
-
-	tests := []struct {
-		name string
-		root string
-		want bool // true when the root is refused as nested
-	}{
-		{"inside an existing root", "a/b", true},
-		{"the same root", "a", true},
-		{"a parent of an existing root", "x", true},
-		{"a sibling sharing a name prefix", "ab", false},
-		{"a root beside both", "c", false},
-		{"a sibling of a nested root", "x/z", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
-				return checkNoNesting(ctx, tx, []byte(tt.root))
-			})
-			if got := errors.Is(err, errNestedRoot); got != tt.want {
-				t.Errorf("checkNoNesting(%q) = %v, want nested %t", tt.root, err, tt.want)
-			}
-			if !tt.want && err != nil {
-				t.Errorf("checkNoNesting(%q) = %v, want nil", tt.root, err)
-			}
-		})
 	}
 }
 
@@ -267,7 +168,7 @@ func TestRelPathRefusals(t *testing.T) {
 			h := openTestStore(t)
 			sub := seedSubmission(t, h, "uploading", []string{"uploading"}, []int{0})
 
-			if got := gate.ValidPath(tt.path); got != tt.wantValid {
+			if got := fsys.ValidPath(tt.path); got != tt.wantValid {
 				t.Errorf("ValidPath = %t, want %t", got, tt.wantValid)
 			}
 			err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
