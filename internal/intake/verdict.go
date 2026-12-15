@@ -151,7 +151,9 @@ func writeTags(ctx context.Context, tx *store.Tx, sub id.ID, v verdict) error {
 		if err := enc.Encode(r.Tags); err != nil {
 			return fmt.Errorf("encode original tags: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE submission_files SET original_tags = ? WHERE id = ? AND submission_id = ?`,
+		// verdict IS NULL passes over a track accept refused as a twin.
+		if _, err := tx.Exec(ctx, `UPDATE submission_files SET original_tags = ?
+			WHERE id = ? AND submission_id = ? AND verdict IS NULL`,
 			strings.TrimSuffix(b.String(), "\n"), file, sub); err != nil {
 			return fmt.Errorf("write original tags: %w", err)
 		}

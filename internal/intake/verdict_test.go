@@ -1,6 +1,7 @@
 package intake
 
 import (
+	"database/sql"
 	"encoding/json"
 	"math"
 	"os"
@@ -150,6 +151,37 @@ func TestVerdictKeepsNoTagsForARejectedAlbum(t *testing.T) {
 	}
 	if kept != 0 {
 		t.Errorf("%d rows keep their tags, want none", kept)
+	}
+}
+
+// TestVerdictKeepsNoTagsForATwinTrack: a separate track accept refuses as
+// already in the library stores no tags, while the new track beside it,
+// accepted, keeps its own.
+func TestVerdictKeepsNoTagsForATwinTrack(t *testing.T) {
+	f := newIntakeFixture(t)
+	m := member(t, f.h)
+	one, two := loudnessFixture(t, "album-1.flac"), loudnessFixture(t, "album-2.flac")
+	first := f.checkingWith(t, m, tracksOf(one), one)
+	f.in.check(deadline(t), first.id)
+	if got := stateOf(t, f.h, first.id); got != "accepted" {
+		t.Fatalf("first state = %q (%s), want accepted", got, eventKinds(t, f.h, first.id))
+	}
+
+	second := f.checkingWith(t, m, tracksOf(one, two), one, two)
+	f.in.check(deadline(t), second.id)
+
+	if got := stateOf(t, f.h, second.id); got != "accepted" {
+		t.Fatalf("second state = %q (%s), want accepted", got, eventKinds(t, f.h, second.id))
+	}
+	for i, wantKept := range []bool{false, true} {
+		var verdict, tags sql.NullString
+		if err := f.h.QueryRow(deadline(t), `SELECT verdict, original_tags FROM submission_files WHERE id = ?`,
+			second.files[i].id).Scan(&verdict, &tags); err != nil {
+			t.Fatal(err)
+		}
+		if tags.Valid != wantKept {
+			t.Errorf("%s (verdict %q): tags kept = %v, want %v", second.files[i].path, verdict.String, tags.Valid, wantKept)
+		}
 	}
 }
 
