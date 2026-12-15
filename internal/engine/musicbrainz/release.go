@@ -136,6 +136,8 @@ type recording struct {
 	Video        bool         `json:"video"`
 	Aliases      []alias      `json:"aliases"`
 	ArtistCredit []creditPart `json:"artist-credit"`
+	ISRCs        []string     `json:"isrcs"`
+	Relations    []relation   `json:"relations"`
 }
 
 // wireInt is an integer the MusicBrainz WS/2 payload spells either as a
@@ -166,15 +168,31 @@ func (n *wireInt) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// relation is one entry of a release's generic relations array. Release
-// is nil on any relation whose target is not a release, and URL on any
-// whose target is not a URL.
+// relation is one entry of a generic relations array: a release's, a
+// recording's, or a work's. Each target field is nil on any relation
+// whose target is of another type.
 type relation struct {
 	TargetType string          `json:"target-type"`
 	Type       string          `json:"type"`
 	Direction  string          `json:"direction"`
 	Release    *relationTarget `json:"release"`
 	URL        *relationURL    `json:"url"`
+	Artist     *relationArtist `json:"artist"`
+	Work       *work           `json:"work"`
+}
+
+// relationArtist is an artist relation's target, without the aliases a
+// credit's artist carries: a relation credit takes the artist's own name.
+type relationArtist struct {
+	Name     string `json:"name"`
+	SortName string `json:"sort-name"`
+}
+
+// work is a recording relation's work, with the work's own relations,
+// where its composers and lyricists are.
+type work struct {
+	ID        string     `json:"id"`
+	Relations []relation `json:"relations"`
 }
 
 // relationURL is a URL relation's target.

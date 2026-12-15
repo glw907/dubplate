@@ -14,14 +14,14 @@ const (
 	maxLinkType  = 64
 )
 
-// maxLinks bounds the links one artist answers, so a hostile body can't
-// grow the row that stores them without limit.
+// maxLinks bounds the links one artist or release answers, so a hostile
+// body can't grow the row that stores them without limit.
 const maxLinks = 100
 
-// An ArtistLink is one URL relation of an artist: its MusicBrainz type,
-// such as "discogs" or "free streaming", and its address. Both are
-// MusicBrainz's text: a reader parses the address for the one id it
-// wants and trusts nothing else in it.
+// An ArtistLink is one URL relation of an artist or a release: its
+// MusicBrainz type, such as "discogs" or "free streaming", and its
+// address. Both are MusicBrainz's text: a reader parses the address for
+// the one id it wants and trusts nothing else in it.
 type ArtistLink struct {
 	Type string `json:"type"`
 	URL  string `json:"url"`
@@ -57,26 +57,35 @@ func (c *Client) ArtistLinks(ctx context.Context, artistID string) ([]ArtistLink
 	if err := json.Unmarshal(body, &decoded); err != nil {
 		return nil, fmt.Errorf("musicbrainz: decoding artist %s: %w: %w", artistID, err, errMalformed)
 	}
-	var links []ArtistLink
-	for _, r := range decoded.Relations {
-		if len(links) == maxLinks {
-			break
-		}
-		if l, ok := linkOf(r); ok {
-			links = append(links, l)
-		}
-	}
-	return links, nil
+	return links(decoded.Relations, false), nil
 }
 
-// linkOf is r as a link, or false for an image relation or one whose
-// type or address can't be stored.
-func linkOf(r relation) (ArtistLink, bool) {
+// links are the first maxLinks of rels that linkOf keeps, in the order
+// MusicBrainz lists them.
+func links(rels []relation, httpsOnly bool) []ArtistLink {
+	var out []ArtistLink
+	for _, r := range rels {
+		if len(out) == maxLinks {
+			break
+		}
+		if l, ok := linkOf(r, httpsOnly); ok {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// linkOf is r as a link, or false for an image relation, one whose type
+// or address can't be stored, or, when httpsOnly is set, an http one.
+func linkOf(r relation, httpsOnly bool) (ArtistLink, bool) {
 	if r.URL == nil || r.Type == "" || r.Type == "image" || len(r.Type) > maxLinkType || len(r.URL.Resource) > maxLinkBytes {
 		return ArtistLink{}, false
 	}
 	u, err := url.Parse(r.URL.Resource)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
+	if err != nil || u.Host == "" || u.User != nil {
+		return ArtistLink{}, false
+	}
+	if u.Scheme != "https" && (httpsOnly || u.Scheme != "http") {
 		return ArtistLink{}, false
 	}
 	return ArtistLink{Type: r.Type, URL: r.URL.Resource}, true

@@ -48,6 +48,9 @@ type AppliedRelease struct {
 	OriginalMonth      int      `json:"original_month"`
 	OriginalDay        int      `json:"original_day"`
 	Script             string   `json:"script"`
+	// Links are the release's https URL relations, such as where it is
+	// sold, the first maxLinks that linkOf keeps. They are no tag.
+	Links []ArtistLink `json:"links"`
 	// Tracks are every track of the release beets keeps, in its order,
 	// whether or not a file matched it.
 	Tracks []AppliedTrack `json:"tracks"`
@@ -73,6 +76,13 @@ type AppliedTrack struct {
 	Media            string   `json:"media"`
 	Track            int      `json:"track"`
 	TrackTotal       int      `json:"tracktotal"`
+	Arrangers        []string `json:"arrangers"`
+	Remixers         []string `json:"remixers"`
+	Composers        []string `json:"composers"`
+	ComposerSort     string   `json:"composer_sort"`
+	Lyricists        []string `json:"lyricists"`
+	MBWorkID         string   `json:"mb_workid"`
+	ISRC             string   `json:"isrc"`
 	// Length is the track's length in seconds, zero when MusicBrainz
 	// gives none. It is no tag.
 	Length float64 `json:"length"`
@@ -108,13 +118,20 @@ func ApplyRelease(rel, actual *Release, tun matcher.Tunables, cfg ApplyConfig) (
 			rel.ID, n, maxCreditText, errMalformed)
 	}
 	a := albumFields(rel, tun)
+	// The links are the sold release's, so a pseudo-release takes actual's.
+	sold := rel
 	if actual != nil {
 		if err := actual.validate(); err != nil {
 			return nil, err
 		}
 		a.physical = physicalFields(actual, extractTracks(actual, tun), tun)
+		sold = actual
 	}
-	return a.applied(rel, tun, cfg), nil
+	applied := a.applied(rel, tun, cfg)
+	// A release's links are written where a member follows them, so only
+	// an https address is kept.
+	applied.Links = links(sold.Relations, true)
+	return applied, nil
 }
 
 // maxCreditText bounds the artist-credit text of a release the applied
@@ -277,7 +294,42 @@ func (b albumBuild) appliedTrack(t builtTrack, tun matcher.Tunables, cfg ApplyCo
 			at.TrackTotal = *t.Medium.TrackCount
 		}
 	}
+	at.recordingRelations(t.Track.Recording)
 	return at
+}
+
+// recordingRelations fills at's credits from rec's relations, its works,
+// and its ISRCs, as track_info does (beetsplug/musicbrainz.py:359-458).
+// Arrangers and remixers are the recording's own artist relations. The
+// work id is the last work relation's, of any type, while composers and
+// lyricists come only from the works the recording performs. A name is
+// the artist's, never an alias or the credited name.
+func (at *AppliedTrack) recordingRelations(rec recording) {
+	var sorts []string
+	for _, r := range rec.Relations {
+		switch {
+		case r.Artist != nil && r.Type == "arranger":
+			at.Arrangers = append(at.Arrangers, r.Artist.Name)
+		case r.Artist != nil && r.Type == "remixer":
+			at.Remixers = append(at.Remixers, r.Artist.Name)
+		case r.TargetType == "work" && r.Work != nil:
+			at.MBWorkID = r.Work.ID
+			if r.Type != "performance" {
+				continue
+			}
+			for _, wr := range r.Work.Relations {
+				switch {
+				case wr.Artist != nil && wr.Type == "composer":
+					at.Composers = append(at.Composers, wr.Artist.Name)
+					sorts = append(sorts, wr.Artist.SortName)
+				case wr.Artist != nil && wr.Type == "lyricist":
+					at.Lyricists = append(at.Lyricists, wr.Artist.Name)
+				}
+			}
+		}
+	}
+	at.ComposerSort = strings.Join(sorts, ", ")
+	at.ISRC = strings.Join(rec.ISRCs, ";")
 }
 
 // albumTypes is _parse_release_group's two type fields

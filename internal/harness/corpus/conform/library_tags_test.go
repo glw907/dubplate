@@ -310,6 +310,13 @@ var responsePaths = map[string]string{
 	"mb_trackid":     "media[M].tracks[T].recording.id", "mb_releasetrackid": "media[M].tracks[T].id",
 	"disc": "media[M].position", "disctitle": "media[M].title", "media": "media[M].format",
 	"track": "media[M].tracks[T].position", "tracktotal": "media[M].track-count",
+	"arrangers":     "media[M].tracks[T].recording.relations[type=arranger].artist.name",
+	"remixers":      "media[M].tracks[T].recording.relations[type=remixer].artist.name",
+	"mb_workid":     "media[M].tracks[T].recording.relations[target-type=work].work.id",
+	"composers":     "media[M].tracks[T].recording.relations[type=performance].work.relations[type=composer].artist.name",
+	"composer_sort": "media[M].tracks[T].recording.relations[type=performance].work.relations[type=composer].artist.sort-name",
+	"lyricists":     "media[M].tracks[T].recording.relations[type=performance].work.relations[type=lyricist].artist.name",
+	"isrc":          "media[M].tracks[T].recording.isrcs",
 }
 
 // responseValue is key's path in the response, with the file's medium m
@@ -320,7 +327,7 @@ func responseValue(raw map[string]any, key string, m, k int) (string, any) {
 }
 
 // walk follows a dotted path of keys, each with an optional [i] or [*]
-// index, through a decoded JSON value.
+// index or a [key=value] filter, through a decoded JSON value.
 func walk(v any, steps []string) any {
 	if len(steps) == 0 {
 		return v
@@ -333,10 +340,12 @@ func walk(v any, steps []string) any {
 	}
 	list, _ := next.([]any)
 	index = strings.TrimSuffix(index, "]")
-	if index == "*" {
-		out := make([]any, len(list))
-		for i, e := range list {
-			out[i] = walk(e, steps[1:])
+	if key, want, filtered := strings.Cut(index, "="); filtered || index == "*" {
+		out := []any{}
+		for _, e := range list {
+			if m, _ := e.(map[string]any); !filtered || m[key] == want {
+				out = append(out, walk(e, steps[1:]))
+			}
 		}
 		return out
 	}

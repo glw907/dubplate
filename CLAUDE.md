@@ -49,12 +49,12 @@ matching path.
   fail). A test's expected value is a literal or an independently computed
   value, never built with the helper the code under test calls: such a test
   cannot fail when the code regresses, because both sides drift together.
-- **Shell** (`scripts/`): ops tooling only (`deploy.sh`, `provision.sh`, `check.sh`,
+- **Shell** (`scripts/`): ops tooling only (`deploy.sh`, `check.sh`,
   `gate.sh`, `check-state-dir.sh`, `check-records.sh`, `vale-comments.sh`), shellcheck clean,
   no behavior tests of its own. The host-side import/backup shell layer is fully retired
   (Go rewrite, 2026-08-31); never add subcommand logic here.
-- **systemd / cloud-init**: invoke the `vps-conventions` skill BEFORE
-  touching `systemd/`, `cloud-init/`, or deploy/provision scripts. Units
+- **systemd**: invoke the `vps-conventions` skill BEFORE
+  touching `systemd/` or the deploy script. Units
   are code, hardened (`NoNewPrivileges`,
   `PrivateTmp`, `ProtectSystem` with explicit `ReadWritePaths`), verified by
   the gate. A `ReadWritePaths` entry must exist on the host before the unit

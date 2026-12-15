@@ -15,9 +15,9 @@ import (
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 )
 
-// appliedKeys are the tag keys a release owns that the applied form
-// covers: the 53 a release sets in the corpus less the seven that come
-// from a recording's relations, works, and ISRCs.
+// appliedKeys are the 53 tag keys a release sets in the corpus: its own
+// values, and the seven it fills from a recording's relations, works,
+// and ISRCs.
 var appliedKeys = []string{
 	"album", "albumartist", "albumartist_credit", "albumartist_sort", "albumartists",
 	"albumartists_credit", "albumartists_sort", "albumdisambig", "albumstatus", "albumtype",
@@ -27,6 +27,7 @@ var appliedKeys = []string{
 	"mb_albumartistids", "mb_albumid", "mb_artistid", "mb_artistids", "mb_releasegroupid",
 	"mb_releasetrackid", "mb_trackid", "media", "original_year", "original_month",
 	"original_day", "script", "title", "track", "tracktotal",
+	"arrangers", "composers", "composer_sort", "lyricists", "remixers", "mb_workid", "isrc",
 }
 
 // unsetKeys are the keys beets can leave unapplied, because the release
@@ -60,8 +61,8 @@ func applyConfigFor(profile string) (musicbrainz.ApplyConfig, error) {
 // items, and compares each of appliedKeys with expected.applied_fields,
 // the values beets left on each item.
 func TestAppliedFieldsAgreeWithCorpus(t *testing.T) {
-	if len(appliedKeys) != 46 {
-		t.Fatalf("appliedKeys holds %d keys, want 46", len(appliedKeys))
+	if len(appliedKeys) != 53 {
+		t.Fatalf("appliedKeys holds %d keys, want 53", len(appliedKeys))
 	}
 	cases, err := committedCases()
 	if err != nil {
@@ -88,8 +89,8 @@ func TestAppliedFieldsAgreeWithCorpus(t *testing.T) {
 	if !slices.Equal(withoutFields, []string{"admit-zero-track-dropped"}) {
 		t.Errorf("cases without applied fields = %q, want only admit-zero-track-dropped", withoutFields)
 	}
-	if graded != 215 || items != 5472 || compared != 251712 {
-		t.Errorf("graded %d cases, %d items, %d values; want 215, 5472, 251712", graded, items, compared)
+	if graded != 215 || items != 5472 || compared != 290016 {
+		t.Errorf("graded %d cases, %d items, %d values; want 215, 5472, 290016", graded, items, compared)
 	}
 }
 
