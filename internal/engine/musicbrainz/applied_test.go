@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -122,5 +123,31 @@ func TestAppliedReleaseLinks(t *testing.T) {
 		case "http://stream.example.com/bounded", "https://user:secret@www.discogs.com/release/1", "https://stream.example.com/99":
 			t.Errorf("kept %q, want it dropped", l.URL)
 		}
+	}
+}
+
+// A pseudo-release takes its links from the release it translates, the
+// one that is sold, and none of its own.
+//
+// Mutation: ApplyRelease reads the links from rel (the pseudo's link is
+// kept).
+func TestAppliedReleaseLinksOfAPseudoRelease(t *testing.T) {
+	const sold = "https://shop.example.com/album/actual"
+	urlRel := func(addr string) []relation {
+		return []relation{{TargetType: "url", Type: "purchase for download", Direction: "forward", URL: &relationURL{Resource: addr}}}
+	}
+	pseudo := boundedRelease(1)
+	pseudo.Relations = urlRel("https://shop.example.com/album/pseudo")
+	actual := boundedRelease(1)
+	actual.ID = "44444444-4444-4444-8444-444444444444"
+	actual.Relations = urlRel(sold)
+
+	got, err := ApplyRelease(pseudo, actual, matcher.DefaultTunables(), libraryApply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []ArtistLink{{Type: "purchase for download", URL: sold}}
+	if !slices.Equal(got.Links, want) {
+		t.Errorf("links = %+v, want %+v", got.Links, want)
 	}
 }
