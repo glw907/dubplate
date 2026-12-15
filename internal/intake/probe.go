@@ -37,9 +37,10 @@ type Probe struct {
 }
 
 // matchCandidate is the proposal's top candidate as match_candidate
-// stores it. Of the release it keeps only the names a reader shows and,
-// for an accepted album, the credits a picture source keys on: the
-// import fetches the release again by mb_release_id.
+// stores it. Of the release it keeps the names a reader shows and, for
+// an accepted album, the credits a picture source keys on and the
+// release as its tags will be written, so admission asks MusicBrainz
+// nothing (record 0077).
 type matchCandidate struct {
 	ReleaseID string             `json:"release_id"`
 	Artist    string             `json:"artist"`
@@ -47,9 +48,12 @@ type matchCandidate struct {
 	Distance  float64            `json:"distance"`
 	Penalties map[string]float64 `json:"penalties"`
 	// Pairs pairs each kept audio file, by its index in rel_path order,
-	// with the release track it matched, by that track's position.
-	Pairs   []matchPair    `json:"pairs"`
-	Credits *storedCredits `json:"credits,omitempty"`
+	// with the release track it matched, by that track's 1-based place
+	// in the release's whole tracklist: Release.Tracks[Track-1], never
+	// its per-disc track number.
+	Pairs   []matchPair                 `json:"pairs"`
+	Credits *storedCredits              `json:"credits,omitempty"`
+	Release *musicbrainz.AppliedRelease `json:"release,omitempty"`
 }
 
 type matchPair struct {
@@ -185,11 +189,17 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 		out.candidate = candidateOf(proposal.Candidates[0])
 	}
 	if proposal.Action == matcher.ActionApply {
+		// Admission tags an accepted album from its stored release, so an
+		// album whose release has none to store can't be accepted.
+		l, ok := proposal.Lookups[out.candidate.ReleaseID]
+		if !ok || l.Applied == nil {
+			log.Error("intake: the matched release has no tags to store", "release", out.candidate.ReleaseID)
+			return unavailable, nil
+		}
 		// An accepted album is named by its release, so it takes no tags.
 		out.to, out.releaseID, out.tagArtist, out.tagAlbum = stateAccepted, out.candidate.ReleaseID, "", ""
-		if c, ok := proposal.Credits[out.releaseID]; ok {
-			out.candidate.Credits = storedCreditsOf(c)
-		}
+		out.candidate.Credits = storedCreditsOf(l.Credits)
+		out.candidate.Release = l.Applied
 	}
 	return out, nil
 }

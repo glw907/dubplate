@@ -25,7 +25,9 @@ type Release struct {
 	Disambiguation string         `json:"disambiguation"`
 	Country        *string        `json:"country"`
 	Date           string         `json:"date"`
-	Barcode        string         `json:"barcode"`
+	Barcode        *string        `json:"barcode"`
+	ASIN           *string        `json:"asin"`
+	Text           textRep        `json:"text-representation"`
 	Aliases        []alias        `json:"aliases"`
 	ArtistCredit   []creditPart   `json:"artist-credit"`
 	ReleaseEvents  []releaseEvent `json:"release-events"`
@@ -35,27 +37,38 @@ type Release struct {
 	Relations      []relation     `json:"relations"`
 }
 
+// textRep is a release's text representation. Both values are
+// nullable on the wire.
+type textRep struct {
+	Language *string `json:"language"`
+	Script   *string `json:"script"`
+}
+
 // alias is one MusicBrainz alias. Primary is a pointer because the wire
 // value is bool | null and null is falsy in beets' own read
 // (_utils/musicbrainz.py:138-155).
 type alias struct {
-	Name    string  `json:"name"`
-	Locale  *string `json:"locale"`
-	Primary *bool   `json:"primary"`
-	Type    *string `json:"type"`
+	Name     string  `json:"name"`
+	SortName string  `json:"sort-name"`
+	Locale   *string `json:"locale"`
+	Primary  *bool   `json:"primary"`
+	Type     *string `json:"type"`
 }
 
-// creditPart is one element of an artist-credit array.
+// creditPart is one element of an artist-credit array. Name is the
+// name the release credits the artist as.
 type creditPart struct {
+	Name       string `json:"name"`
 	JoinPhrase string `json:"joinphrase"`
 	Artist     artist `json:"artist"`
 }
 
 // artist is a credit element's artist entity.
 type artist struct {
-	ID      string  `json:"id"`
-	Name    string  `json:"name"`
-	Aliases []alias `json:"aliases"`
+	ID       string  `json:"id"`
+	Name     string  `json:"name"`
+	SortName string  `json:"sort-name"`
+	Aliases  []alias `json:"aliases"`
 }
 
 // releaseEvent is one dated release event. Area is a pointer because
@@ -83,14 +96,19 @@ type label struct {
 	Name string `json:"name"`
 }
 
-// releaseGroup carries the original-release date.
+// releaseGroup carries the original-release date and the album types.
 type releaseGroup struct {
-	FirstReleaseDate string `json:"first-release-date"`
+	ID               string   `json:"id"`
+	PrimaryType      *string  `json:"primary-type"`
+	SecondaryTypes   []string `json:"secondary-types"`
+	FirstReleaseDate string   `json:"first-release-date"`
 }
 
 // medium is one disc.
 type medium struct {
 	Position   int     `json:"position"`
+	Title      *string `json:"title"`
+	TrackCount *int    `json:"track-count"`
 	Format     *string `json:"format"`
 	Pregap     *track  `json:"pregap"`
 	Tracks     []track `json:"tracks"`
@@ -102,6 +120,7 @@ type medium struct {
 // synthetic case, and beets casts it for the same reason
 // (int(track["position"]), beetsplug/musicbrainz.py:592).
 type track struct {
+	ID           string       `json:"id"`
 	Position     wireInt      `json:"position"`
 	Title        string       `json:"title"`
 	Length       *float64     `json:"length"`

@@ -2,8 +2,6 @@ package musicbrainz
 
 import (
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/glw907/dubplate/internal/engine/matcher"
 )
@@ -124,10 +122,6 @@ func preferredReleaseEvent(rel *Release, tun matcher.Tunables) (country string, 
 // It is zero when the year is absent or unparsable, however the month and
 // day that follow read.
 func parseYear(s string) int {
-	year, _, _ := strings.Cut(s, "-")
-	n, err := strconv.Atoi(year)
-	if err != nil {
-		return 0
-	}
-	return n
+	year, _, _ := dateParts(s)
+	return year
 }

@@ -20,6 +20,10 @@ const dataTrackTitle = "[data track]"
 type builtTrack struct {
 	Info   matcher.TrackInfo
 	Format *string
+	// Track and Medium are what Info was built from, which the applied
+	// form reads further.
+	Track  track
+	Medium medium
 }
 
 // tracksFromMedium yields one builtTrack per surviving track on m,
@@ -65,6 +69,8 @@ func buildTrack(m medium, tr track, tun matcher.Tunables) builtTrack {
 			TrackID:     recording.ID,
 		},
 		Format: m.Format,
+		Track:  tr,
+		Medium: m,
 	}
 }
 

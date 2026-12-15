@@ -151,8 +151,11 @@ func TestAlbumForIDReturnsTheCredits(t *testing.T) {
 		Artists:    []CreditedArtist{{ID: "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11", Name: "Portishead"}},
 		DiscogsIDs: []string{"581216", "6654135"},
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("credits = %+v, want %+v", got, want)
+	if !reflect.DeepEqual(got.Credits, want) {
+		t.Errorf("credits = %+v, want %+v", got.Credits, want)
+	}
+	if got.Applied == nil || got.Applied.MBAlbumID != "76df3287-6cda-33eb-8e9a-044b5e15ffdd" {
+		t.Errorf("applied = %+v, want release 76df3287-6cda-33eb-8e9a-044b5e15ffdd", got.Applied)
 	}
 	if n := requests.Load(); n != 1 {
 		t.Errorf("requests = %d, want 1", n)
