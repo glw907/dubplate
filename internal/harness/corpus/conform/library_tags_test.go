@@ -182,7 +182,7 @@ func libraryAlbumAt(dir string) (libraryAlbum, bool, error) {
 	if err != nil {
 		return libraryAlbum{}, false, err
 	}
-	a := libraryAlbum{}
+	var a libraryAlbum
 	for _, e := range entries {
 		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".flac") {
 			continue

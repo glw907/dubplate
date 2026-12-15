@@ -105,139 +105,104 @@ func ApplyRelease(rel, actual *Release, tun matcher.Tunables, cfg ApplyConfig) (
 		if err := actual.validate(); err != nil {
 			return nil, err
 		}
-		a.physical = albumFields(actual, tun).physical
+		a.physical = physicalFields(actual, extractTracks(actual, tun), tun)
 	}
 	return a.applied(rel, tun, cfg), nil
 }
 
 // physical are the album values a pseudo-release takes from the release
-// it translates. A nil pointer is beets' None.
+// it translates. beets' None is the empty value, which beets and the
+// tags read alike.
 type physical struct {
-	media                      *string
+	media                      string
 	mediums                    int
-	country, catalogNum, label *string
-	barcode, asin              *string
-	year, month, day           *int
-	origYear, origMonth        *int
-	origDay                    *int
+	country, catalogNum, label string
+	barcode, asin              string
+	year, month, day           int
+	origYear, origMonth        int
+	origDay                    int
 }
 
 // albumBuild is album_info's result (beetsplug/musicbrainz.py:631-695)
-// before the item projection.
+// before the item projection, its credits already kept in step with
+// their lists.
 type albumBuild struct {
 	physical
 	artist creditFields
-	tracks []trackBuild
-}
-
-type trackBuild struct {
-	tr     track
-	medium medium
-	index  int
-	artist creditFields
+	tracks []builtTrack
 }
 
 func albumFields(rel *Release, tun matcher.Tunables) albumBuild {
-	var b albumBuild
-	for _, m := range rel.Media {
-		if m.Format != nil && slices.Contains(tun.IgnoredMedia, *m.Format) {
-			continue
-		}
-		for _, tr := range assembledTracks(m, !tun.IgnoreDataTracks) {
-			if tr.Recording.Title == dataTrackTitle || (tun.IgnoreVideoTracks && tr.Recording.Video) {
-				continue
-			}
-			b.tracks = append(b.tracks, trackBuild{tr: tr, medium: m, index: len(b.tracks) + 1,
-				artist: artistCredits(resolvedTrackCredit(tr), tun)})
-		}
-	}
-
-	formats := make(map[string]*string)
-	for _, t := range b.tracks {
-		key := "\x00nil"
-		if t.medium.Format != nil {
-			key = *t.medium.Format
-		}
-		formats[key] = t.medium.Format
-	}
-	if len(formats) == 1 {
-		for _, f := range formats {
-			b.media = f
-		}
-	} else {
-		media := "Media"
-		b.media = &media
-	}
-	b.mediums = len(rel.Media)
-
+	built := extractTracks(rel, tun)
+	b := albumBuild{physical: physicalFields(rel, built, tun), tracks: built}
 	b.artist = artistCredits(rel.ArtistCredit, tun)
 	if rel.ArtistCredit[0].Artist.ID == VariousArtistsID {
 		va := tun.VAName
 		b.artist.name, b.artist.sort, b.artist.credit = va, va, va
 		b.artist.names, b.artist.sorts, b.artist.credits = []string{va}, []string{va}, []string{va}
 	}
-
-	b.origYear, b.origMonth, b.origDay = dateParts(rel.ReleaseGroup.FirstReleaseDate)
-	if len(rel.LabelInfo) > 0 {
-		li := rel.LabelInfo[0]
-		b.catalogNum = li.CatalogNumber
-		if li.Label != nil && li.Label.Name != noLabelSentinel {
-			b.label = &li.Label.Name
-		}
-	}
-	b.barcode, b.asin = rel.Barcode, rel.ASIN
-
-	country, date := preferredReleaseEvent(rel, tun)
-	if country != "" {
-		b.country = &country
-	}
-	if date != "" {
-		b.year, b.month, b.day = dateParts(date)
-	} else {
-		b.year, b.month, b.day = b.origYear, b.origMonth, b.origDay
-	}
+	b.artist = b.artist.synced()
 	return b
 }
 
-// applied projects b into the values beets writes to each item: the
-// list fields kept in step with their single values, the date and
-// numbering settings of cfg applied, and None read as empty.
-func (b albumBuild) applied(rel *Release, tun matcher.Tunables, cfg ApplyConfig) *AppliedRelease {
-	artist := b.artist.synced()
-	albumType, albumTypes := albumTypes(rel.ReleaseGroup)
-	albumType, albumTypes = syncList(albumType, albumTypes)
+// physicalFields are rel's physical values; built is its kept tracks,
+// from which the media name comes.
+func physicalFields(rel *Release, built []builtTrack, tun matcher.Tunables) physical {
+	p := physical{media: deriveMedia(built), mediums: len(rel.Media)}
+	p.origYear, p.origMonth, p.origDay = dateParts(rel.ReleaseGroup.FirstReleaseDate)
+	if len(rel.LabelInfo) > 0 {
+		li := rel.LabelInfo[0]
+		p.catalogNum = deref(li.CatalogNumber)
+		if li.Label != nil && li.Label.Name != noLabelSentinel {
+			p.label = li.Label.Name
+		}
+	}
+	p.barcode, p.asin = deref(rel.Barcode), deref(rel.ASIN)
+	country, date := preferredReleaseEvent(rel, tun)
+	p.country = country
+	if date != "" {
+		p.year, p.month, p.day = dateParts(date)
+	} else {
+		p.year, p.month, p.day = p.origYear, p.origMonth, p.origDay
+	}
+	return p
+}
 
+// applied projects b into the values beets writes to each item, with
+// the date and numbering settings of cfg applied.
+func (b albumBuild) applied(rel *Release, tun matcher.Tunables, cfg ApplyConfig) *AppliedRelease {
+	albumType, albumTypes := albumTypes(rel.ReleaseGroup)
 	a := &AppliedRelease{
 		Album:              keyWithPreferredAlias(rel.Aliases, rel.Title, tun),
-		AlbumArtist:        artist.name,
-		AlbumArtistCredit:  artist.credit,
-		AlbumArtistSort:    artist.sort,
-		AlbumArtists:       artist.names,
-		AlbumArtistsCredit: artist.credits,
-		AlbumArtistsSort:   artist.sorts,
+		AlbumArtist:        b.artist.name,
+		AlbumArtistCredit:  b.artist.credit,
+		AlbumArtistSort:    b.artist.sort,
+		AlbumArtists:       b.artist.names,
+		AlbumArtistsCredit: b.artist.credits,
+		AlbumArtistsSort:   b.artist.sorts,
 		AlbumDisambig:      rel.Disambiguation,
 		AlbumStatus:        rel.Status,
 		AlbumType:          albumType,
 		AlbumTypes:         albumTypes,
-		ASIN:               deref(b.asin),
-		Barcode:            deref(b.barcode),
-		CatalogNum:         deref(b.catalogNum),
+		ASIN:               b.asin,
+		Barcode:            b.barcode,
+		CatalogNum:         b.catalogNum,
 		Comp:               rel.ArtistCredit[0].Artist.ID == VariousArtistsID,
-		Country:            deref(b.country),
+		Country:            b.country,
 		DiscTotal:          b.mediums,
-		Label:              deref(b.label),
+		Label:              b.label,
 		Language:           deref(rel.Text.Language),
-		MBAlbumArtistID:    artist.id,
-		MBAlbumArtistIDs:   artist.ids,
+		MBAlbumArtistID:    b.artist.id,
+		MBAlbumArtistIDs:   b.artist.ids,
 		MBAlbumID:          rel.ID,
 		MBReleaseGroupID:   rel.ReleaseGroup.ID,
-		OriginalYear:       derefInt(b.origYear),
-		OriginalMonth:      derefInt(b.origMonth),
-		OriginalDay:        derefInt(b.origDay),
+		OriginalYear:       b.origYear,
+		OriginalMonth:      b.origMonth,
+		OriginalDay:        b.origDay,
 		Script:             deref(rel.Text.Script),
-		Year:               derefInt(b.year),
-		Month:              derefInt(b.month),
-		Day:                derefInt(b.day),
+		Year:               b.year,
+		Month:              b.month,
+		Day:                b.day,
 	}
 	if cfg.OriginalDate && a.OriginalYear != 0 {
 		a.Year, a.Month, a.Day = a.OriginalYear, a.OriginalMonth, a.OriginalDay
@@ -245,21 +210,17 @@ func (b albumBuild) applied(rel *Release, tun matcher.Tunables, cfg ApplyConfig)
 
 	a.Tracks = make([]AppliedTrack, len(b.tracks))
 	for i, t := range b.tracks {
-		a.Tracks[i] = t.applied(b, tun, cfg)
+		a.Tracks[i] = b.appliedTrack(t, tun, cfg)
 	}
 	return a
 }
 
-func (t trackBuild) applied(b albumBuild, tun matcher.Tunables, cfg ApplyConfig) AppliedTrack {
-	rec := t.tr.Recording
-	length := rec.Length
-	if t.tr.Length != nil && *t.tr.Length != 0 {
-		length = t.tr.Length
-	}
-	artist := t.artist.synced().orAlbum(b.artist.synced()).synced()
-
+// appliedTrack is t's own values, its empty ones filled from the album's
+// as merge_with_album does.
+func (b albumBuild) appliedTrack(t builtTrack, tun matcher.Tunables, cfg ApplyConfig) AppliedTrack {
+	artist := artistCredits(resolvedTrackCredit(t.Track), tun).synced().orAlbum(b.artist).synced()
 	at := AppliedTrack{
-		Title:            keyWithPreferredAlias(rec.Aliases, cmp.Or(t.tr.Title, rec.Title), tun),
+		Title:            t.Info.Title,
 		Artist:           artist.name,
 		ArtistCredit:     artist.credit,
 		ArtistSort:       artist.sort,
@@ -268,41 +229,39 @@ func (t trackBuild) applied(b albumBuild, tun matcher.Tunables, cfg ApplyConfig)
 		ArtistsSort:      artist.sorts,
 		MBArtistID:       artist.id,
 		MBArtistIDs:      artist.ids,
-		MBTrackID:        rec.ID,
-		MBReleaseTrackID: cmp.Or(t.tr.ID, rec.ID),
-		Disc:             t.medium.Position,
-		DiscTitle:        deref(t.medium.Title),
-		Track:            t.index,
-		TrackTotal:       len(b.tracks),
+		MBTrackID:        t.Info.TrackID,
+		MBReleaseTrackID: cmp.Or(t.Track.ID, t.Info.TrackID),
+		Disc:             t.Medium.Position,
+		DiscTitle:        deref(t.Medium.Title),
+		// A track's own format wins; an empty one falls back to the album's.
+		Media:      cmp.Or(deref(t.Format), b.media),
+		Track:      t.Info.Index,
+		TrackTotal: len(b.tracks),
+		Length:     t.Info.Length,
 	}
-	if length != nil {
-		at.Length = *length / 1000.0
-	}
-	// A track's own format wins; an empty one falls back to the album's.
-	at.Media = cmp.Or(deref(t.medium.Format), deref(b.media))
 	if cfg.PerDiscNumbering {
-		at.Track = int(t.tr.Position)
-		if t.medium.TrackCount != nil {
-			at.TrackTotal = *t.medium.TrackCount
+		at.Track = t.Info.MediumIndex
+		if t.Medium.TrackCount != nil {
+			at.TrackTotal = *t.Medium.TrackCount
 		}
 	}
 	return at
 }
 
 // albumTypes is _parse_release_group's two type fields
-// (beetsplug/musicbrainz.py:466-484): the primary type, lowercased, then
-// each secondary type, lowercased.
+// (beetsplug/musicbrainz.py:466-484), the primary type and every type,
+// lowercased, kept in step as correct_list_fields keeps them.
 func albumTypes(rg releaseGroup) (string, []string) {
 	var primary string
 	var types []string
-	if rg.PrimaryType != nil && *rg.PrimaryType != "" {
-		primary = strings.ToLower(*rg.PrimaryType)
+	if p := deref(rg.PrimaryType); p != "" {
+		primary = strings.ToLower(p)
 		types = append(types, primary)
 	}
 	for _, st := range rg.SecondaryTypes {
 		types = append(types, strings.ToLower(st))
 	}
-	return primary, types
+	return syncList(primary, types)
 }
 
 // creditFields are _parse_artist_credits' fields
@@ -371,12 +330,12 @@ func (c creditFields) orAlbum(album creditFields) creditFields {
 // first in list, or fills an empty single from the list, except where
 // single already reads as a join of the list's values.
 func syncList(single string, list []string) (string, []string) {
-	lower := strings.ToLower(single)
-	lowerList := make(map[string]bool, len(list))
-	for _, v := range list {
-		lowerList[strings.ToLower(v)] = true
-	}
 	if !slices.Contains(list, single) {
+		lower := strings.ToLower(single)
+		lowerList := make(map[string]bool, len(list))
+		for _, v := range list {
+			lowerList[strings.ToLower(v)] = true
+		}
 		shared := slices.ContainsFunc(strings.Fields(lower), func(w string) bool { return lowerList[w] })
 		every := len(list) > 1
 		for v := range lowerList {
@@ -402,36 +361,28 @@ func syncList(single string, list []string) (string, []string) {
 }
 
 // dateParts is _get_date (beetsplug/musicbrainz.py:180-200): the year,
-// month, and day of a partial YYYY-MM-DD, each nil where absent or not a
-// number.
-func dateParts(s string) (year, month, day *int) {
-	if s == "" {
-		return nil, nil, nil
-	}
+// month, and day of a partial YYYY-MM-DD, each zero where absent or not
+// a number.
+func dateParts(s string) (year, month, day int) {
 	parts := strings.Split(s, "-")
-	at := func(i int) *int {
+	at := func(i int) int {
 		if i >= len(parts) {
-			return nil
+			return 0
 		}
 		n, err := strconv.Atoi(parts[i])
 		if err != nil {
-			return nil
+			return 0
 		}
-		return &n
+		return n
 	}
 	return at(0), at(1), at(2)
 }
 
-func deref(s *string) string {
-	if s == nil {
-		return ""
+// deref is *p, or the zero value for a nil p, as beets reads a None.
+func deref[T any](p *T) T {
+	var zero T
+	if p == nil {
+		return zero
 	}
-	return *s
-}
-
-func derefInt(n *int) int {
-	if n == nil {
-		return 0
-	}
-	return *n
+	return *p
 }

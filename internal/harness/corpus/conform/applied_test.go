@@ -127,6 +127,15 @@ func compareApplied(dir string, c *cassette.Case) (int, error) {
 		return 0, fmt.Errorf("case %s: %w", c.ID, err)
 	}
 	delete(album, "tracks")
+	// unapplied is an item beets applies nothing to: every key at its
+	// type's zero, for the item's input values to stand over.
+	unapplied, err := jsonFields(struct {
+		musicbrainz.AppliedRelease
+		musicbrainz.AppliedTrack
+	}{})
+	if err != nil {
+		return 0, fmt.Errorf("case %s: %w", c.ID, err)
+	}
 
 	var errs []error
 	compared := 0
@@ -144,39 +153,27 @@ func compareApplied(dir string, c *cassette.Case) (int, error) {
 		// beets applies nothing to an item the assignment leaves out, so
 		// it keeps its input values, and the type's zero where it has none.
 		j, assigned := exp.Assignment[i]
-		var appliedTrack musicbrainz.AppliedTrack
+		got := unapplied
 		if assigned {
 			if j < 0 || j >= len(applied.Tracks) {
 				errs = append(errs, fmt.Errorf("case %s: item %d: assigned track %d of %d", c.ID, i, j, len(applied.Tracks)))
 				continue
 			}
-			appliedTrack = applied.Tracks[j]
-		}
-		track, err := jsonFields(appliedTrack)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("case %s: %w", c.ID, err))
-			continue
-		}
-		got := maps.Clone(album)
-		if !assigned {
-			got, err = jsonFields(musicbrainz.AppliedRelease{})
+			track, err := jsonFields(applied.Tracks[j])
 			if err != nil {
 				errs = append(errs, fmt.Errorf("case %s: %w", c.ID, err))
 				continue
 			}
+			got = maps.Clone(album)
+			maps.Copy(got, track)
 		}
-		maps.Copy(got, track)
 		for _, k := range appliedKeys {
 			g, ok := got[k]
 			if !ok {
 				errs = append(errs, fmt.Errorf("case %s: item %d: %s: the applied form has no such key", c.ID, i, k))
 				continue
 			}
-			if !assigned {
-				if in, ok := c.Input.Items[i][k]; ok {
-					g = in
-				}
-			} else if unsetKeys[k] && isEmpty(g) {
+			if !assigned || unsetKeys[k] && isEmpty(g) {
 				if in, ok := c.Input.Items[i][k]; ok {
 					g = in
 				}

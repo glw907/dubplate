@@ -189,10 +189,10 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 	if proposal.Action == matcher.ActionApply {
 		// An accepted album is named by its release, so it takes no tags.
 		out.to, out.releaseID, out.tagArtist, out.tagAlbum = stateAccepted, out.candidate.ReleaseID, "", ""
-		if c, ok := proposal.Credits[out.releaseID]; ok {
-			out.candidate.Credits = storedCreditsOf(c)
+		if l, ok := proposal.Lookups[out.releaseID]; ok {
+			out.candidate.Credits = storedCreditsOf(l.Credits)
+			out.candidate.Release = l.Applied
 		}
-		out.candidate.Release = proposal.Applied[out.releaseID]
 	}
 	return out, nil
 }

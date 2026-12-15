@@ -15,15 +15,14 @@ import (
 
 // A Proposal is the matcher's answer for one album: beets' Proposal
 // (autotag/match.py:247-249) plus the action beets' own quiet-mode
-// mapping would take. Credits and Applied hold each looked-up release's
-// credits and applied form by its release id, the candidate's
+// mapping would take. Lookups holds what each looked-up release's lookup
+// returned beside its candidate, by its release id, the candidate's
 // Info.AlbumID.
 type Proposal struct {
 	Candidates     []matcher.Candidate // ascending distance, stable
 	Recommendation matcher.Recommendation
 	Action         matcher.Action
-	Credits        map[string]musicbrainz.Credits
-	Applied        map[string]*musicbrainz.AppliedRelease
+	Lookups        map[string]musicbrainz.Lookup
 }
 
 // Album is tag_album (autotag/match.py:383-468).
@@ -47,7 +46,7 @@ func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.Item
 	}
 
 	likelies, consensus := matcher.MostCommonTags(items)
-	found := found{credits: make(map[string]musicbrainz.Credits), applied: make(map[string]*musicbrainz.AppliedRelease)}
+	lookups := make(map[string]musicbrainz.Lookup)
 	add := func(mbid string) error {
 		info, l, err := client.AlbumForID(ctx, mbid, tun)
 		if err != nil {
@@ -57,8 +56,7 @@ func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.Item
 			return fmt.Errorf("autotag: looking up %s: %w", mbid, err)
 		}
 		cands.Add(items, info, evalDate)
-		found.credits[info.AlbumID] = l.Credits
-		found.applied[info.AlbumID] = l.Applied
+		lookups[info.AlbumID] = l
 		return nil
 	}
 
@@ -70,7 +68,7 @@ func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.Item
 
 		// beets recommends on the insertion-order list here
 		// (match.py:430); with at most one candidate the order is moot.
-		if p := propose(tun, cands.All(), found); !tun.Timid && p.Recommendation == matcher.RecStrong {
+		if p := propose(tun, cands.All(), lookups); !tun.Timid && p.Recommendation == matcher.RecStrong {
 			return p, nil
 		}
 	}
@@ -86,19 +84,12 @@ func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.Item
 		}
 	}
 
-	return propose(tun, cands.Sorted(), found), nil
-}
-
-// found is what each lookup returned beyond its candidate, by release id.
-type found struct {
-	credits map[string]musicbrainz.Credits
-	applied map[string]*musicbrainz.AppliedRelease
+	return propose(tun, cands.Sorted(), lookups), nil
 }
 
 // propose returns the Proposal for cands: its recommendation, the
-// action quiet mode maps that recommendation to, and what f holds.
-func propose(tun matcher.Tunables, cands []matcher.Candidate, f found) *Proposal {
+// action quiet mode maps that recommendation to, and lookups.
+func propose(tun matcher.Tunables, cands []matcher.Candidate, lookups map[string]musicbrainz.Lookup) *Proposal {
 	rec := matcher.Recommend(tun, cands)
-	return &Proposal{Candidates: cands, Recommendation: rec, Action: matcher.ActionFor(tun, rec),
-		Credits: f.credits, Applied: f.applied}
+	return &Proposal{Candidates: cands, Recommendation: rec, Action: matcher.ActionFor(tun, rec), Lookups: lookups}
 }
