@@ -41,9 +41,11 @@ const maxTrackSeconds = 24 * 60 * 60
 // plus pcmPerByte times the bytes read so far. Music compresses to about a
 // quarter to two thirds of its size and digital silence to a few hundred
 // times smaller, so the allowance covers a long silent track and the ratio
-// holds a hostile stream of near-empty frames to a few times the MD5 work of
-// a legitimate file of its size: measured at 29 ns per 2-byte write, about
-// 8 minutes at the 4 GiB default album cap and about 25 at its 16 GiB
+// holds a hostile stream of near-empty frames to a few times the work of a
+// legitimate file of its size. That work was measured at 29 ns of MD5 per
+// 2-byte sample, and the loudness meter adds about 75 ns per channel
+// sample (24 s an hour of CD audio), so a hostile file costs about 30
+// minutes at the 4 GiB default album cap and about 95 at its 16 GiB
 // ceiling, plus the decode.
 const (
 	pcmAllowance = 16 << 30

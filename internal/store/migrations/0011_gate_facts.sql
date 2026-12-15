@@ -5,11 +5,13 @@
 -- Both are NULL where the gate stopped before the decode or the audio
 -- held no block above the absolute gate. original_tags is the file's tag
 -- set as the gate read it, a JSON object of tagio's 69 fields, so the
--- tags outlive the staged file.
+-- tags outlive the staged file: strict JSON, never the JSON5 that
+-- json_type alone would admit. The STRICT table refuses SQLite's binary
+-- JSONB, a BLOB, in this TEXT column.
 ALTER TABLE submission_files ADD COLUMN loudness REAL;
 ALTER TABLE submission_files ADD COLUMN true_peak REAL;
 ALTER TABLE submission_files ADD COLUMN original_tags TEXT
-	CHECK (original_tags IS NULL OR json_type(original_tags) = 'object');
+	CHECK (original_tags IS NULL OR (json_valid(original_tags) AND json_type(original_tags) = 'object'));
 
 ALTER TABLE submissions ADD COLUMN loudness REAL;
 ALTER TABLE submissions ADD COLUMN true_peak REAL;

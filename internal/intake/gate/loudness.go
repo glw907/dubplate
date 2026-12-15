@@ -50,8 +50,7 @@ func loudness(blocks []float64) *float64 {
 			n++
 		}
 	}
-	v := loudnessOffset + 10*math.Log10(sum/float64(n))
-	return &v
+	return finite(loudnessOffset + 10*math.Log10(sum/float64(n)))
 }
 
 // truePeak is peak, a linear value where 1 is full scale, in dBTP, or nil
@@ -60,13 +59,22 @@ func truePeak(peak float64) *float64 {
 	if peak == 0 {
 		return nil
 	}
-	v := 20 * math.Log10(peak)
+	return finite(20 * math.Log10(peak))
+}
+
+// finite returns v, or nil when v is an infinity or NaN, which no column
+// should hold.
+func finite(v float64) *float64 {
+	if math.IsInf(v, 0) || math.IsNaN(v) {
+		return nil
+	}
 	return &v
 }
 
 // meter measures one stream frame by frame.
 type meter struct {
 	scale      float64 // full scale's reciprocal
+	lo, hi     int32   // the declared depth's range
 	weights    []float64
 	shelf, rlb []biquad
 	peaks      []peakFinder
@@ -81,6 +89,8 @@ type meter struct {
 func newMeter(rate, bits, channels int) *meter {
 	m := &meter{
 		scale:      1 / float64(int64(1)<<(bits-1)),
+		lo:         -1 << (bits - 1),
+		hi:         1<<(bits-1) - 1,
 		weights:    channelWeights(channels),
 		shelf:      make([]biquad, channels),
 		rlb:        make([]biquad, channels),
@@ -95,11 +105,17 @@ func newMeter(rate, bits, channels int) *meter {
 }
 
 // add measures fr, a parsed and decorrelated frame of the stream.
+//
+// mewkiz/flac adds an LPC residual into int32 with no range check, and
+// Frame.Hash keeps only the declared depth's bytes, so a hostile stream
+// can decode, with a matching MD5, to samples past its depth. The meter
+// reads each such sample as full scale, which keeps a stored level within
+// what a stream of that depth can reach.
 func (m *meter) add(fr *frame.Frame) {
 	for i := range int(fr.BlockSize) {
 		var sq float64
 		for ch, sf := range fr.Subframes {
-			x := float64(sf.Samples[i]) * m.scale
+			x := float64(min(max(sf.Samples[i], m.lo), m.hi)) * m.scale
 			m.peaks[ch].add(x)
 			y := m.rlb[ch].filter(m.shelf[ch].filter(x))
 			sq += m.weights[ch] * y * y

@@ -3,8 +3,11 @@ package gate
 import (
 	"math"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/mewkiz/flac/frame"
 )
 
 // The tolerances the meter is held to against ffmpeg's ebur128 filter:
@@ -106,4 +109,66 @@ func agree(t *testing.T, what string, got, want *float64, tol float64) {
 	case want != nil && math.Abs(*got-*want) > tol:
 		t.Errorf("%s = %.3f, want %.2f within %.1f", what, *got, *want, tol)
 	}
+}
+
+// meterOver runs the meter over one second of a 44.1 kHz, 16-bit stream
+// whose every channel holds sample(i), in 4410-sample frames.
+func meterOver(rate, channels int, sample func(i int) int32) *meter {
+	m := newMeter(rate, 16, channels)
+	const frameLen = 4410
+	for start := 0; start < rate; start += frameLen {
+		fr := &frame.Frame{Header: frame.Header{BlockSize: frameLen}}
+		for range channels {
+			s := make([]int32, frameLen)
+			for i := range s {
+				s[i] = sample(start + i)
+			}
+			fr.Subframes = append(fr.Subframes, &frame.Subframe{Samples: s})
+		}
+		m.add(fr)
+	}
+	return m
+}
+
+// TestLoudnessOfSamplesPastTheDeclaredDepth: mewkiz/flac adds an LPC
+// residual into int32 with no range check, so a hostile stream can decode
+// to samples far past its 16 bits. The meter reads such a sample as full
+// scale, so a stored level stays one a real 16-bit stream can reach: a
+// full-scale square wave measures about +3 LUFS and +3 dBTP, and the same
+// wave at four times full scale, unclamped, would read 12 dB higher.
+func TestLoudnessOfSamplesPastTheDeclaredDepth(t *testing.T) {
+	m := meterOver(44100, 2, func(i int) int32 {
+		if i/50%2 == 0 {
+			return 4 << 15
+		}
+		return -4 << 15
+	})
+	loud, peak := loudness(m.blocks), truePeak(m.peak())
+	if loud == nil || *loud > 6 {
+		t.Errorf("loudness = %v, want at most +6 LUFS", show3(loud))
+	}
+	if peak == nil || *peak > 6 {
+		t.Errorf("true peak = %v, want at most +6 dBTP", show3(peak))
+	}
+}
+
+// TestLoudnessIsNeverInfinite: below twice the K-weighting shelf's
+// 1682 Hz the bilinear transform's prewarp passes pi/2 and the filter
+// diverges. The gate's policy floor keeps such rates out, but a level that
+// is not finite is stored as none, never as an infinity.
+func TestLoudnessIsNeverInfinite(t *testing.T) {
+	m := meterOver(1000, 1, func(i int) int32 { return int32(10000 * math.Sin(float64(i))) })
+	if l := loudness(m.blocks); l != nil {
+		t.Errorf("loudness at 1000 Hz = %.3f, want none", *l)
+	}
+	if p := truePeak(math.Inf(1)); p != nil {
+		t.Errorf("true peak of an infinite peak = %.3f, want none", *p)
+	}
+}
+
+func show3(v *float64) string {
+	if v == nil {
+		return "none"
+	}
+	return strconv.FormatFloat(*v, 'f', 3, 64)
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/intake/gate"
@@ -182,13 +183,17 @@ func trueUpReservation(ctx context.Context, tx *store.Tx, sub id.ID) error {
 // field is one the gate stopped before reaching or could not measure,
 // stored NULL.
 func writeResult(ctx context.Context, tx *store.Tx, submission, file id.ID, r gate.FileResult) error {
+	// The tags are the member's text, kept as read: no HTML escaping, which
+	// would store each <, >, and & six bytes long.
 	var tags any
 	if r.Tags != nil {
-		b, err := json.Marshal(r.Tags)
-		if err != nil {
+		var b strings.Builder
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(r.Tags); err != nil {
 			return fmt.Errorf("encode original tags: %w", err)
 		}
-		tags = string(b)
+		tags = strings.TrimSuffix(b.String(), "\n")
 	}
 	_, err := tx.Exec(ctx, `UPDATE submission_files SET verdict = ?, sample_rate = ?, bits_per_sample = ?, channels = ?,
 		samples = ?, audio_key = ?, header_md5 = ?, file_hash = ?, disc = ?, track = ?,
