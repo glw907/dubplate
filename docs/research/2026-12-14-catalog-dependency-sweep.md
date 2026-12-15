@@ -50,14 +50,15 @@ the `@typescript-eslint/*` family to 8.76.0, `@es-joy/jsdoccomment` 1.2.8 to 1.2
 |---|---|---|---|
 | platformdirs | 4.14.10 | 4.15.1 | taken |
 | pyyaml | 6.0.4 | 6.0.5 | taken; 6.0.5 fixes CVE-2026-142207 (base-60 int parsing) |
+| urllib3 | 2.8.0 | 2.8.1 | taken; released later on the sweep day, with fixes for GHSA-rhw4-jf8v-p749, GHSA-8qhf-47q9-4g2j, GHSA-3964-798m-7ccq, and GHSA-c576-wqhc-7pm8 |
 | jellyfish | 1.2.1 | 1.2.1 | held: 1.3.0 needs `corpus/manifest.json` moved with it (#132, below) |
 | lap | 0.5.13 | 0.5.13 | held: 0.5.14, the same reason (#132) |
 | numpy | 2.5.4 | 2.5.4 | held: 2.5.5, the same reason (#132) |
 | mediafile | 0.17.0 | 0.17.0 | held: 0.18.0 is new since the last sweep, and `corpus/manifest.json` records mediafile too (#132) |
 | beets | 2.14.1 | 2.14.1 | held: 2.15.0 needs a corpus revalidation (#132) |
 
-The lock was recompiled with `uv pip compile --upgrade-package platformdirs --upgrade-package pyyaml`,
-which leaves every other line as it was.
+The lock was recompiled with `uv pip compile --upgrade-package <name>` for each taken row, which
+leaves every other line as it was.
 
 ### CI tool pins (`.github/workflows/check.yml`)
 
@@ -126,7 +127,7 @@ refactor decision is empty. The items below are the gate risks, each with the ch
 - eslint-plugin-jsdoc 65.8.1 widens `no-multi-asterisks` and `tag-lines`. typescript-eslint 8.76.0
   changes only rules the repo leaves off, plus parser fixes. Covered by `eslint src`.
 - pyyaml 6.0.5 repairs merge keys and caps base-60 ints. platformdirs 4.15.0 rejects some names in
-  its `place_*_file` methods. Both sit under beets and confuse, so `make derive` covers them.
+  its `place_*_file` methods. urllib3 2.8.1 is a security patch under `requests`. All three sit under beets, so `make derive` covers them.
 
 ## Held
 
@@ -142,8 +143,9 @@ and #132. One hold has no pin row:
 ## Gate
 
 - `npm run check --prefix web` after the web bumps: `COMPLETED 398 FILES 0 ERRORS 0 WARNINGS`.
-- `make derive` on the final lock, in a venv built from it with the two commands in
-  `tools/venv/README.md`: `derive exit=0`, and `ok` for
-  `github.com/glw907/dubplate/internal/harness/corpus/oracle` in 414.5s.
+- `make derive` in a venv built with the two commands in `tools/venv/README.md`, before the
+  urllib3 row: `derive exit=0`, and `ok` for
+  `github.com/glw907/dubplate/internal/harness/corpus/oracle` in 414.5s. The run on the final lock
+  is quoted in the pull request's body.
 - `make fuzz FUZZTIME=10m`, `bash scripts/gate.sh --merge`, and CI on the pull
   request are quoted in the pull request's body, since they run on the branch's final commit.

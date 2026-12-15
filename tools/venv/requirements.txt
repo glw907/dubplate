@@ -44,5 +44,5 @@ typing-extensions==4.16.0
     # via beets
 unidecode==1.4.0
     # via beets
-urllib3==2.8.0
+urllib3==2.8.1
     # via requests
