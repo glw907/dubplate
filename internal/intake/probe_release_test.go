@@ -2,8 +2,10 @@ package intake
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -144,6 +146,28 @@ type storedTrack struct {
 	TrackTotal       int      `json:"tracktotal"`
 	Media            string   `json:"media"`
 	Length           float64  `json:"length"`
+}
+
+// A strong match whose release carries too much credit text to store is
+// not accepted: admission would have nothing to tag it from. The bulk is
+// in the sort names, which the matcher never scores, so the match itself
+// stays strong.
+//
+// Mutation: the probe accepts a match with no stored release (the state
+// is accepted).
+func TestProbeRefusesAReleaseTooLargeToStore(t *testing.T) {
+	huge := fmt.Sprintf(`"sort-name": %q`, strings.Repeat("Artist, Probe ", 30_000))
+	body := strings.ReplaceAll(releaseJSON(strongRelease, "Probe Artist", "Probe Album", "Track One", "Track Two"),
+		`"sort-name": "Probe Artist"`, huge)
+	fake := newMBFake(t, &mbFake{releases: map[string]string{strongRelease: body}})
+	f, _ := probeFixture(t, fake)
+	sub := f.matchingAlbum(t, member(t, f.h), false, strongAlbum(t))
+
+	f.in.probe(deadline(t), sub)
+
+	if got := stateOf(t, f.h, sub); got != "match_unavailable" {
+		t.Errorf("state = %q (%s), want match_unavailable", got, eventKinds(t, f.h, sub))
+	}
 }
 
 // An accepted album's match_candidate holds the release as its tags

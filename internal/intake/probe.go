@@ -189,12 +189,17 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 		out.candidate = candidateOf(proposal.Candidates[0])
 	}
 	if proposal.Action == matcher.ActionApply {
+		// Admission tags an accepted album from its stored release, so an
+		// album whose release has none to store can't be accepted.
+		l, ok := proposal.Lookups[out.candidate.ReleaseID]
+		if !ok || l.Applied == nil {
+			log.Error("intake: the matched release has no tags to store", "release", out.candidate.ReleaseID)
+			return unavailable, nil
+		}
 		// An accepted album is named by its release, so it takes no tags.
 		out.to, out.releaseID, out.tagArtist, out.tagAlbum = stateAccepted, out.candidate.ReleaseID, "", ""
-		if l, ok := proposal.Lookups[out.releaseID]; ok {
-			out.candidate.Credits = storedCreditsOf(l.Credits)
-			out.candidate.Release = l.Applied
-		}
+		out.candidate.Credits = storedCreditsOf(l.Credits)
+		out.candidate.Release = l.Applied
 	}
 	return out, nil
 }

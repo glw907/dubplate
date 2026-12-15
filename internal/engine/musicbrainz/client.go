@@ -319,22 +319,14 @@ func (c *Client) AlbumForID(ctx context.Context, mbid string, tun matcher.Tunabl
 	// KeyError and drops the plugin's whole candidate list.
 	targetID, ok := PseudoReleaseTarget(rel)
 	if !ok {
-		applied, err := ApplyRelease(rel, nil, tun, libraryApply)
-		if err != nil {
-			return nil, Lookup{}, err
-		}
-		return info, Lookup{Credits: creditsOf(rel), Applied: applied}, nil
+		return info, Lookup{Credits: creditsOf(rel), Applied: appliedOf(rel, nil, tun)}, nil
 	}
 
 	actual, actualInfo, err := c.albumInfo(ctx, targetID, tun)
 	if err != nil {
 		return nil, Lookup{}, fmt.Errorf("musicbrainz: fetching pseudo-release %s's actual release %s: %w", rel.ID, targetID, err)
 	}
-	applied, err := ApplyRelease(rel, actual, tun, libraryApply)
-	if err != nil {
-		return nil, Lookup{}, err
-	}
-	return MergePseudoRelease(info, actualInfo), Lookup{Credits: creditsOf(actual), Applied: applied}, nil
+	return MergePseudoRelease(info, actualInfo), Lookup{Credits: creditsOf(actual), Applied: appliedOf(rel, actual, tun)}, nil
 }
 
 // A Lookup is what one release lookup returns beyond the matcher's
@@ -342,8 +334,21 @@ func (c *Client) AlbumForID(ctx context.Context, mbid string, tun matcher.Tunabl
 type Lookup struct {
 	// Credits are what a picture source keys on.
 	Credits Credits
-	// Applied is the release as the library's tags write it.
+	// Applied is the release as the library's tags write it, nil for one
+	// whose credits are too large to store.
 	Applied *AppliedRelease
+}
+
+// appliedOf is rel's applied form under the library's settings, or nil.
+// albumInfo has already validated both releases, so the credit bound is
+// the one refusal left, and the lookup keeps its candidate either way:
+// an oversized release must not change what the matcher answers.
+func appliedOf(rel, actual *Release, tun matcher.Tunables) *AppliedRelease {
+	applied, err := ApplyRelease(rel, actual, tun, libraryApply)
+	if err != nil {
+		return nil
+	}
+	return applied
 }
 
 // albumInfo fetches one release and translates it.
