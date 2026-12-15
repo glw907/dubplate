@@ -1,7 +1,9 @@
 package gate
 
 import (
+	"maps"
 	"math"
+	"slices"
 
 	"github.com/mewkiz/flac/frame"
 )
@@ -68,12 +70,17 @@ func (h histogram) merge(o histogram) {
 // loudness is the integrated loudness in LUFS of h, or nil when it holds no
 // block. The relative gate keeps or drops a whole bin by its mean energy, so
 // a block within 0.01 LU of the gate may fall on the other side of it.
+//
+// The bins are summed in order, so the same blocks give the same bits: a
+// map's own order would change the rounding, and could tip a bin that sits
+// on the relative gate from one run to the next.
 func loudness(h histogram) *float64 {
+	bins := slices.Sorted(maps.Keys(h))
 	var total float64
 	var count int
-	for _, b := range h {
-		total += b.sum
-		count += b.n
+	for _, i := range bins {
+		total += h[i].sum
+		count += h[i].n
 	}
 	if count == 0 {
 		return nil
@@ -81,8 +88,8 @@ func loudness(h histogram) *float64 {
 	threshold := total / float64(count) * math.Pow(10, relativeGate/10)
 	var sum float64
 	var n int
-	for _, b := range h {
-		if b.sum/float64(b.n) >= threshold {
+	for _, i := range bins {
+		if b := h[i]; b.sum/float64(b.n) >= threshold {
 			sum += b.sum
 			n += b.n
 		}
