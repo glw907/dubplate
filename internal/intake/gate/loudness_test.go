@@ -117,7 +117,8 @@ func meterOver(rate, channels int, sample func(i int) int32) *meter {
 	m := newMeter(rate, 16, channels)
 	const frameLen = 4410
 	for start := 0; start < rate; start += frameLen {
-		fr := &frame.Frame{Header: frame.Header{BlockSize: frameLen}}
+		fr := new(frame.Frame)
+		fr.BlockSize = frameLen
 		for range channels {
 			s := make([]int32, frameLen)
 			for i := range s {
