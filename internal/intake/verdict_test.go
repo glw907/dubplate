@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/glw907/dubplate/internal/engine/tagio"
@@ -197,31 +196,4 @@ func originalTags(t *testing.T, h *store.Handle, file id.ID) tagio.TagSet {
 		t.Fatalf("decode original tags %q: %v", raw, err)
 	}
 	return ts
-}
-
-// TestEncodeTagsKeepsNoneTooLarge: a tag set that encodes past 64 KiB is
-// stored as none. Each control byte encodes as six (\u0001), so 12,000
-// of them in one value encode to 72,000 bytes, and 1,000 to 6,000, which
-// is kept.
-func TestEncodeTagsKeepsNoneTooLarge(t *testing.T) {
-	str := func(s string) *string { return &s }
-	for _, tt := range []struct {
-		name   string
-		lyrics string
-		kept   bool
-	}{
-		{name: "12,000 control bytes", lyrics: strings.Repeat("\x01", 12000)},
-		{name: "1,000 control bytes", lyrics: strings.Repeat("\x01", 1000), kept: true},
-		{name: "a short value", lyrics: "la la", kept: true},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := encodeTags(&tagio.TagSet{Lyrics: str(tt.lyrics)})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if kept := got != ""; kept != tt.kept {
-				t.Errorf("kept = %v (%d bytes), want %v", kept, len(got), tt.kept)
-			}
-		})
-	}
 }

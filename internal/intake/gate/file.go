@@ -48,9 +48,12 @@ type FileResult struct {
 	// which [CheckAlbum] pools into the album's loudness.
 	blocks histogram
 
-	// Tags is the file's tag set as the gate parsed it, nil where the gate
-	// stopped before the parse.
-	Tags *tagio.TagSet
+	// OriginalTags is the tag set of a file the gate passed, encoded as the
+	// JSON object a submission_files row stores. It is empty for a refused
+	// file and for a set that encodes past maxStoredTags. The result holds
+	// only this capped encoding, never the parsed set, because an album's
+	// results all wait in memory for its verdict.
+	OriginalTags string
 
 	// Disc, Track, TrackTotal, and DiscTotal are read only for an album.
 	// Disc is at least 1; a total of 0 is one the tags do not carry.
@@ -68,10 +71,8 @@ type FileResult struct {
 // notices between frames.
 func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResult, error) {
 	var res FileResult
-	// A refused file's tags are never stored, so its result drops them
-	// rather than hold up to the tag bound in memory until the verdict.
 	refuse := func(code reject.Code) (FileResult, error) {
-		res.Code, res.Tags = code, nil
+		res.Code = code
 		return res, nil
 	}
 
@@ -116,7 +117,14 @@ func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResu
 	res.SampleRate, res.BitsPerSample, res.Channels = int(si.SampleRate), int(si.BitsPerSample), int(si.Channels)
 	res.HasPicture = len(c.Pictures) > 0
 	ts := c.Tags()
-	res.Tags = &ts
+	pass := func() (FileResult, error) {
+		tags, err := encodeTags(&ts)
+		if err != nil {
+			return res, couldNotRun("encode tags", err)
+		}
+		res.OriginalTags = tags
+		return res, nil
+	}
 
 	if res.SampleRate < p.MinSampleRate || res.BitsPerSample < p.MinBitsPerSample {
 		return refuse(reject.BelowCDQuality)
@@ -164,14 +172,14 @@ func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResu
 	res.blocks, res.Loudness, res.TruePeak = d.blocks, loudness(d.blocks), truePeak(d.peak)
 
 	if unit != UnitAlbum {
-		return res, nil
+		return pass()
 	}
 	res.Disc, res.Track = max(1, deref(ts.Disc)), deref(ts.Track)
 	res.TrackTotal, res.DiscTotal = max(0, deref(ts.TrackTotal)), max(0, deref(ts.DiscTotal))
 	if res.Track <= 0 {
 		return refuse(reject.MissingTrackNumber)
 	}
-	return res, nil
+	return pass()
 }
 
 func deref(n *int) int {
