@@ -30,19 +30,25 @@ page: every member's landing, which any signed-in member may open.
 
   type Terminal = 'signed_in' | 'refused' | 'missing';
 
-  const first = takeLinkToken();
-  let token = $state(first);
-  let terminal = $state<Terminal | null>(first === null ? 'missing' : null);
+  let token = $state<string | null>(null);
+  let terminal = $state<Terminal | null>(null);
   // Never read into; a fresh answer always replaces the whole object.
   let pending = $state.raw<Feedback | null>(null);
   let submitting = $state(false);
   let heading = $state<HTMLElement | null>(null);
 
+  /** Puts the page in its first-load state for whatever token the hook holds. */
+  function startOver(): void {
+    token = takeLinkToken();
+    terminal = token === null ? 'missing' : null;
+    pending = null;
+  }
+
+  startOver();
+
   $effect(() =>
     onLinkToken(() => {
-      token = takeLinkToken();
-      terminal = token === null ? 'missing' : null;
-      pending = null;
+      startOver();
       clearAnnouncements();
     })
   );
