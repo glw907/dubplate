@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"path"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -111,17 +112,17 @@ func PlaceAlbum(ctx context.Context, tx *store.Tx, coll id.ID, dir string, album
 }
 
 // ExtraPath is an extra file's path under its album directory: the
-// member's relative path with each component made portable. A file name
-// that ended in a dot or space ends in "_" instead, so trimming never
-// gives an extra a new extension: the gate passed "x.flac." as a
-// non-audio file, and it must not land as "x.flac".
+// member's relative path with each component made portable. When making
+// the file name portable changed its extension, as trimming "x.flac." or
+// cutting a long name can, the name ends in "_" instead, so an extra the
+// gate passed as no audio never lands with an audio file's extension.
 func ExtraPath(rel string) string {
 	parts := strings.Split(rel, "/")
 	for i, p := range parts {
 		parts[i] = component(p, maxComponent)
 	}
-	last := parts[len(parts)-1]
-	if name := rel[strings.LastIndex(rel, "/")+1:]; strings.TrimRight(name, ". ") != name && last != "_" {
+	name, last := path.Base(rel), parts[len(parts)-1]
+	if ext := strings.ToLower(path.Ext(last)); ext != "" && ext != strings.ToLower(path.Ext(name)) {
 		parts[len(parts)-1] = truncate(last, maxComponent-1) + "_"
 	}
 	return strings.Join(parts, "/")

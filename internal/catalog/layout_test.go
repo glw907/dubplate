@@ -27,6 +27,8 @@ func TestLayout(t *testing.T) {
 		{"a reserved DOS name before a dot", AlbumDir("Nul.Mixtape", "aux."), "Nul_.Mixtape/aux_"},
 		{"an extra that would end in an audio extension", ExtraPath("scans/evil.flac."), "scans/evil.flac_"},
 		{"an extra with a plain name", ExtraPath("scans/front.jpg"), "scans/front.jpg"},
+		{"an extra cut into an audio extension", ExtraPath(strings.Repeat("a", 250) + ".flacXXXX"), strings.Repeat("a", 250) + ".fla_"},
+		{"an extra cut just after a dot", ExtraPath(strings.Repeat("a", 250) + ".flac.b"), strings.Repeat("a", 250) + ".fla_"},
 		{"a .. in a name", AlbumDir("..", "a..b"), "_/a..b"},
 		{"an empty name", AlbumDir("", " "), "_/_"},
 		{"a single-disc track", TrackName(1, 7, 1, "Title"), "07 Title.flac"},
