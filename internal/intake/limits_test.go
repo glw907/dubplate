@@ -28,32 +28,52 @@ func override(t *testing.T, h *store.Handle, user identity.UserID, quota, mayUpl
 	}
 }
 
+// charge gives user an admitted album of one track of bytes, in a
+// collection of its own, so the library charges them that much.
 func charge(t *testing.T, h *store.Handle, user identity.UserID, bytes int64) {
 	t.Helper()
+	coll := seedAcceptedCollection(t, h, user)
 	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO member_quota (user_id, charged_bytes, updated_at) VALUES (?, ?, 1)`, user[:], bytes)
+		sub, album := id.New(), id.New()
+		if _, err := tx.Exec(ctx, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state,
+			source, declared_bytes, reserved_bytes, created_at, updated_at)
+			VALUES (?, ?, ?, 'album', 'files', 'admitted', 'own_recording', ?, 0, 1, 1)`, sub, user, coll, bytes); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO submission_events (id, submission_id, seq, at, kind)
+			VALUES (?, ?, 1, 1, 'admitted')`, id.New(), sub); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO albums (id, collection_id, submission_id, unit, user_id, source, album_key,
+			rel_dir, title, artist, title_sort_key, artist_sort_key, disc_total, admitted_at)
+			VALUES (?, ?, ?, 'album', ?, 'own_recording', zeroblob(32), CAST('Artist/Album' AS BLOB), 'Album', 'Artist',
+				'album', 'artist', 1, 1)`, album, coll, sub, user); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO tracks (id, album_id, collection_id, rel_path, disc, track, title, artist,
+			title_sort_key, audio_key, file_hash, size, sample_rate, bits_per_sample, channels, samples)
+			VALUES (?, ?, ?, CAST('Artist/Album/01 Title.flac' AS BLOB), 1, 1, 'Title', 'Artist', 'title',
+				zeroblob(16), zeroblob(32), ?, 44100, 16, 2, 0)`, id.New(), album, coll, bytes)
 		return err
 	})
 	if err != nil {
-		t.Fatalf("write member_quota: %v", err)
+		t.Fatalf("plant a charged album: %v", err)
 	}
 }
 
+// setGroupTotal makes the library hold bytes more, on an album another
+// member added.
 func setGroupTotal(t *testing.T, h *store.Handle, bytes int64) {
 	t.Helper()
-	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE group_quota SET physical_total_bytes = ?`, bytes)
-		return err
-	})
-	if err != nil {
-		t.Fatalf("write group_quota: %v", err)
-	}
+	charge(t, h, identity.UserID(insertUser(t, h, userSpec{createdAt: 1})), bytes)
 }
 
+// countSubmissions counts the submissions a create wrote, leaving out the
+// admitted ones charge plants.
 func countSubmissions(t *testing.T, h *store.Handle) int {
 	t.Helper()
 	var n int
-	if err := h.QueryRow(deadline(t), `SELECT count(*) FROM submissions`).Scan(&n); err != nil {
+	if err := h.QueryRow(deadline(t), `SELECT count(*) FROM submissions WHERE state != 'admitted'`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n

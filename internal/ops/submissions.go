@@ -81,7 +81,9 @@ type ListSubmissionsRequest struct{}
 // are the matched release's names once the album has a release, and
 // otherwise the names the member entered or the probe read from the
 // files' tags. Route is "" for the main route and "unlisted" for
-// "Unlisted music".
+// "Unlisted music". State is the submission's place in its journey;
+// admitted, its last for an album that entered the library, follows
+// accepted.
 //
 // TrackCount is how many audio files the submission holds that no check
 // refused. MissingCount is how many tracks of an accepted album's

@@ -812,7 +812,7 @@ components:
       required: [submission_id, state, verdict_unit, artist, album, route, created_at, updated_at]
       properties:
         submission_id: { $ref: "#/components/schemas/SubmissionID" }
-        state: { type: string }
+        state: { type: string, description: "The submission's place in its journey: uploading, checking, check_unfinished, matching, pushed_back, match_unavailable, accepted, admitted, rejected, cancelled, or expired. admitted is final: the album is in the library, and its staged files are gone." }
         verdict_unit:
           type: string
           enum: [album, track]
@@ -893,7 +893,7 @@ components:
       required: [submission_id, state, verdict_unit, artist, album, route, container, source, created_at, updated_at, events, files, warnings]
       properties:
         submission_id: { $ref: "#/components/schemas/SubmissionID" }
-        state: { type: string }
+        state: { type: string, description: "The submission's place in its journey: uploading, checking, check_unfinished, matching, pushed_back, match_unavailable, accepted, admitted, rejected, cancelled, or expired. admitted is final: the album is in the library, and its staged files are gone." }
         verdict_unit:
           type: string
           enum: [album, track]

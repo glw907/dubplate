@@ -19,7 +19,7 @@ import (
 // purpose.
 var journeyStates = []string{
 	"uploading", "checking", "check_unfinished", "matching", "pushed_back", "match_unavailable",
-	"accepted", "rejected", "cancelled", "expired",
+	"accepted", "admitted", "rejected", "cancelled", "expired",
 }
 
 // stateEventMismatches reads every submission and reports each whose

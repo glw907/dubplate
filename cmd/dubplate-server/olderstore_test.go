@@ -77,6 +77,31 @@ var migrationUndo = map[int][]string{
 		"ALTER TABLE submission_files DROP COLUMN original_tags",
 		"ALTER TABLE submissions DROP COLUMN loudness", "ALTER TABLE submissions DROP COLUMN true_peak",
 	},
+	// 0012 dropped five tables and made two again in a new shape, so its
+	// undo drops what it made and restores the five as 0003 and 0005 made
+	// them, for the lower versions' drops and 0012's own re-migration.
+	12: {
+		"DROP INDEX submissions_album_key",
+		"ALTER TABLE submission_files DROP COLUMN built_path", "ALTER TABLE submission_files DROP COLUMN built_hash",
+		"ALTER TABLE submission_files DROP COLUMN built_size",
+		"DROP TABLE admission_moves", "DROP TABLE tracks", "DROP TABLE albums",
+		`CREATE TABLE albums (id BLOB NOT NULL PRIMARY KEY, collection_id BLOB NOT NULL REFERENCES collections (id),
+	mb_release_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL) STRICT`,
+		"CREATE UNIQUE INDEX albums_id_collection ON albums (id, collection_id)",
+		`CREATE TABLE tracks (id BLOB NOT NULL PRIMARY KEY, album_id BLOB NOT NULL, collection_id BLOB NOT NULL,
+	rel_path BLOB NOT NULL, mb_recording_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+	FOREIGN KEY (album_id, collection_id) REFERENCES albums (id, collection_id)) STRICT`,
+		"CREATE UNIQUE INDEX tracks_collection_relpath ON tracks (collection_id, rel_path)",
+		`CREATE TABLE member_quota (user_id BLOB NOT NULL PRIMARY KEY REFERENCES users (id),
+	charged_bytes INTEGER NOT NULL DEFAULT 0 CHECK (charged_bytes >= 0), updated_at INTEGER NOT NULL) STRICT`,
+		`CREATE TABLE group_quota (singleton INTEGER NOT NULL PRIMARY KEY CHECK (singleton = 1),
+	physical_total_bytes INTEGER NOT NULL DEFAULT 0) STRICT`,
+		"INSERT INTO group_quota (singleton, physical_total_bytes) VALUES (1, 0)",
+		`CREATE TABLE move_intents (id BLOB NOT NULL PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL,
+	old_path BLOB NOT NULL, new_path BLOB NOT NULL,
+	granularity TEXT NOT NULL CHECK (granularity IN ('file', 'directory')),
+	state TEXT NOT NULL CHECK (state IN ('pending', 'done'))) STRICT`,
+	},
 }
 
 // storeDBPath is the store database file under stateDir.

@@ -32,20 +32,24 @@ const (
 	// stateMatchUnavailable holds an album whose probe could not run.
 	stateMatchUnavailable state = "match_unavailable"
 	stateAccepted         state = "accepted"
-	stateRejected         state = "rejected"
-	stateCancelled        state = "cancelled"
-	stateExpired          state = "expired"
+	// stateAdmitted holds an album in the library: its files left
+	// staging for the collection's root, and its rows are the catalog's.
+	stateAdmitted  state = "admitted"
+	stateRejected  state = "rejected"
+	stateCancelled state = "cancelled"
+	stateExpired   state = "expired"
 )
 
 // states is every state a submission can hold, in journey order.
 var states = []state{
 	stateUploading, stateChecking, stateCheckUnfinished, stateMatching, statePushedBack, stateMatchUnavailable,
-	stateAccepted, stateRejected, stateCancelled, stateExpired,
+	stateAccepted, stateAdmitted, stateRejected, stateCancelled, stateExpired,
 }
 
 // terminalStates are the states that end a submission's journey: no
-// transition leaves one, and cleanup takes all its bytes.
-var terminalStates = []state{stateRejected, stateCancelled, stateExpired}
+// transition leaves one, and cleanup takes all its staged bytes. An
+// admitted submission's bytes are in the library, outside staging.
+var terminalStates = []state{stateAdmitted, stateRejected, stateCancelled, stateExpired}
 
 func (st state) terminal() bool {
 	return slices.Contains(terminalStates, st)
@@ -106,31 +110,54 @@ type submissions struct {
 	// wake holds at most one poke. The store is the worker's queue, so a
 	// poke only says to look, and one already waiting says the same.
 	wake chan struct{}
+	// admitWake is the admitter's poke, held the same way. Every write
+	// that commits sends one, so an album that reached accepted is taken
+	// without waiting for the sweep.
+	admitWake chan struct{}
 }
 
 func newSubmissions(h *store.Handle, log *slog.Logger, staging string, now func() time.Time,
 	earliestAdmin func(context.Context, *store.Tx) (identity.UserID, bool, error)) *submissions {
 	return &submissions{
 		store: h, log: log, staging: staging, now: now, freeBytes: fsys.FreeBytes,
-		earliestAdmin: earliestAdmin, sync: syncPath, wake: make(chan struct{}, 1),
+		earliestAdmin: earliestAdmin, sync: syncPath, wake: make(chan struct{}, 1), admitWake: make(chan struct{}, 1),
 	}
 }
 
 // update runs fn in one store Update, handing it the instant every row
-// the write stamps carries.
+// the write stamps carries. The instant is read inside the write, once
+// it holds the store's write lock, so writes stamp in the order they
+// commit, which the admitter's order reads (#237). A write that moved a
+// submission to accepted pokes the admitter once it commits, and no
+// other write does, so the admitter's own writes never wake it again.
 func (s *submissions) update(ctx context.Context, fn func(ctx context.Context, tx *store.Tx, at int64) error) error {
 	ctx, cancel := context.WithTimeout(ctx, writeWait)
 	defer cancel()
-	at := s.now().UnixMicro()
-	return s.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
-		return fn(ctx, tx, at)
+	accepted := new(bool)
+	ctx = context.WithValue(ctx, acceptedKey{}, accepted)
+	err := s.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		*accepted = false
+		return fn(ctx, tx, s.now().UnixMicro())
 	})
+	if err == nil && *accepted {
+		nudge(s.admitWake)
+	}
+	return err
 }
+
+// acceptedKey keys the flag an update's context carries, which move sets
+// when the write moves a submission to accepted.
+type acceptedKey struct{}
 
 // poke tells the worker to look at the queue without blocking.
 func (s *submissions) poke() {
+	nudge(s.wake)
+}
+
+// nudge sends c a poke unless one already waits there.
+func nudge(c chan struct{}) {
 	select {
-	case s.wake <- struct{}{}:
+	case c <- struct{}{}:
 	default:
 	}
 }
@@ -394,6 +421,9 @@ func move(ctx context.Context, tx *store.Tx, sub id.ID, at int64, to state, reas
 	if _, err := tx.Exec(ctx, `UPDATE submissions SET state = ?, updated_at = ? WHERE id = ? AND state = ?`,
 		to, at, sub, current); err != nil {
 		return fmt.Errorf("move submission to %s: %w", to, err)
+	}
+	if flag, ok := ctx.Value(acceptedKey{}).(*bool); ok && to == stateAccepted {
+		*flag = true
 	}
 	return appendEvent(ctx, tx, sub, at, string(to), reason)
 }

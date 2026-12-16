@@ -29,9 +29,14 @@ const leaseKind = "intake"
 type Config struct {
 	Store *store.Handle
 	Log   *slog.Logger
-	// Staging is the staging directory: tusd's uploads under tus/, and
-	// each archive's extracted members under submissions/<id>/x/.
+	// Staging is the staging directory: tusd's uploads under tus/, each
+	// archive's extracted members under submissions/<id>/x/, and each
+	// album admission builds under admit/<id>/.
 	Staging string
+	// Library is the library root each collection's root lies under, on
+	// staging's file system. Empty, nothing is admitted: accepted albums
+	// wait.
+	Library string
 	Now     func() time.Time
 	// EarliestAdmin names the member who owns a collection the server
 	// creates, and reports false when no live admin exists. It must not be
@@ -121,6 +126,9 @@ func (in *Intake) Start(ctx context.Context) error {
 	ctx, in.cancel = context.WithCancel(ctx)
 	in.done.Go(func() { in.work(ctx) })
 	in.done.Go(func() { in.sweepEvery(ctx) })
+	if in.cfg.Library != "" {
+		in.done.Go(func() { in.admitEvery(ctx) })
+	}
 	return nil
 }
 

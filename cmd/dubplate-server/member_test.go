@@ -500,9 +500,8 @@ func TestMemberListCmd_OpensNoAuthDir(t *testing.T) {
 
 // rosterFixture returns an environment whose store holds two admins,
 // alice and carol, and one member, bob, added through the verb. Bob
-// carries one row in each of member_preferences, member_overrides, and
-// member_quota, so a removal that touched the wrong table, or none,
-// shows.
+// carries one row in each of member_preferences and member_overrides,
+// so a removal that touched the wrong table, or none, shows.
 func rosterFixture(t *testing.T) (environ []string, stateDir string) {
 	t.Helper()
 	environ, stateDir = memberEnviron(t)
@@ -519,7 +518,6 @@ func rosterFixture(t *testing.T) (environ []string, stateDir string) {
 	for _, q := range []string{
 		`INSERT INTO member_preferences (user_id, collapse_duplicates, updated_at) SELECT id, 1, 1 FROM users WHERE address = 'b@example.test'`,
 		`INSERT INTO member_overrides (user_id, quota_bytes, updated_at) SELECT id, 1000, 1 FROM users WHERE address = 'b@example.test'`,
-		`INSERT INTO member_quota (user_id, charged_bytes, updated_at) SELECT id, 500, 1 FROM users WHERE address = 'b@example.test'`,
 	} {
 		execStoreSQL(t, path, q)
 	}
@@ -579,7 +577,7 @@ func TestMemberRemoveCmd_TombstonesAndRevokes(t *testing.T) {
 	if got := countRows(t, stateDir, `SELECT count(*) FROM users WHERE address = 'b@example.test' AND tombstoned_at IS NOT NULL`); got != 1 {
 		t.Errorf("tombstoned rows for bob = %d, want 1", got)
 	}
-	for table, want := range map[string]int{"member_preferences": 0, "member_overrides": 1, "member_quota": 1} {
+	for table, want := range map[string]int{"member_preferences": 0, "member_overrides": 1} {
 		if got := countRows(t, stateDir, "SELECT count(*) FROM "+table); got != want {
 			t.Errorf("%s rows = %d, want %d", table, got, want)
 		}

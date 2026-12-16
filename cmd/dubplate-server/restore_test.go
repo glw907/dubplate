@@ -595,12 +595,11 @@ VALUES (?, ?, ?, 'owner', 1, 1)`, user, restoreOwner, restoreOwnerName); err != 
 VALUES (?, 'main', ?, ?, 'group', 'server')`, coll, []byte("main"), user); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO albums (id, collection_id, created_at, updated_at) VALUES (?, ?, 1, 1)`, album, coll); err != nil {
+		if err := plantAlbum(ctx, tx, user, coll, album); err != nil {
 			return err
 		}
 		for _, rel := range []string{"a.flac", "b.flac"} {
-			if _, err := tx.Exec(ctx, `INSERT INTO tracks (id, album_id, collection_id, rel_path, created_at, updated_at)
-VALUES (?, ?, ?, ?, 1, 1)`, id.New(), album, coll, []byte(rel)); err != nil {
+			if _, err := tx.Exec(ctx, plantTrackSQL, id.New(), album, coll, []byte(rel)); err != nil {
 				return err
 			}
 		}

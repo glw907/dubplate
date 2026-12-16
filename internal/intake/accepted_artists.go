@@ -14,8 +14,8 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// An AcceptedSubmission is a submission in state accepted, album or
-// tracks, with the artists it carries.
+// An AcceptedSubmission is a submission in state accepted or admitted,
+// album or tracks, with the artists it carries.
 type AcceptedSubmission struct {
 	Submission id.ID
 	Uploader   identity.UserID
@@ -41,8 +41,8 @@ type CreditedArtist struct {
 	Name string
 }
 
-// AcceptedSubmissions returns each accepted submission h holds, in the
-// order the submissions reached accepted. want sees each submission
+// AcceptedSubmissions returns each accepted or admitted submission h
+// holds, in the order the submissions reached accepted. want sees each submission
 // first, and one it refuses is left out before its names are read.
 func AcceptedSubmissions(ctx context.Context, h *store.Handle, want func(sub id.ID) bool) ([]AcceptedSubmission, error) {
 	type row struct {
@@ -54,8 +54,8 @@ func AcceptedSubmissions(ctx context.Context, h *store.Handle, want func(sub id.
 		var r row
 		return r, rows.Scan(&r.sub.Submission, &r.sub.Uploader, &r.sub.ReleaseID, &r.candidate, &r.entered)
 	}, `SELECT s.id, s.user_id, coalesce(s.mb_release_id, ''), coalesce(s.match_candidate, ''),
-		coalesce(s.entered_artist, '') FROM submissions s WHERE s.state = ? `+acceptedOrder,
-		stateAccepted, stateAccepted)
+		coalesce(s.entered_artist, '') FROM submissions s WHERE s.state IN (?, ?) `+acceptedOrder,
+		stateAccepted, stateAdmitted, stateAccepted)
 	if err != nil {
 		return nil, fmt.Errorf("read accepted submissions: %w", err)
 	}

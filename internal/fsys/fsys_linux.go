@@ -2,6 +2,7 @@ package fsys
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"golang.org/x/sys/unix"
@@ -38,4 +39,21 @@ func device(path string) (uint64, error) {
 		return 0, fmt.Errorf("stat %s: %w", path, err)
 	}
 	return st.Dev, nil
+}
+
+// RenameNoReplace renames oldName in the directory oldDir holds open to
+// newName in newDir with renameat2(2) and RENAME_NOREPLACE, which
+// "Don't overwrite newpath of the rename. Return an error if newpath
+// already exists": an empty directory there refuses as a file does, with
+// an error wrapping [fs.ErrExist]. Each name must be one path component,
+// so the move never leaves the two directories.
+func RenameNoReplace(oldDir *os.File, oldName string, newDir *os.File, newName string) error {
+	if !oneComponent(oldName) || !oneComponent(newName) {
+		return fmt.Errorf("rename %q to %q: each name must be one path component", oldName, newName)
+	}
+	err := unix.Renameat2(int(oldDir.Fd()), oldName, int(newDir.Fd()), newName, unix.RENAME_NOREPLACE)
+	if err != nil {
+		return &os.LinkError{Op: "renameat2", Old: oldName, New: newName, Err: err}
+	}
+	return nil
 }

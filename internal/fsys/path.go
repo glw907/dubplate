@@ -22,3 +22,9 @@ func ValidPath(p string) bool {
 	}
 	return true
 }
+
+// oneComponent reports whether name is one path component: not empty,
+// ".", or "..", and holding no slash or NUL.
+func oneComponent(name string) bool {
+	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\x00")
+}

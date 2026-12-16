@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/intake/gate"
@@ -108,13 +109,17 @@ func checkSpace(ctx context.Context, tx *store.Tx, uploader identity.UserID, exc
 	}
 
 	if lim.groupQuotaBytes > 0 {
-		var group int64
-		err := tx.QueryRow(ctx, `SELECT physical_total_bytes + coalesce((SELECT sum(reserved_bytes) FROM submissions
-			WHERE `+openSubmission+` AND id IS NOT ?), 0) FROM group_quota`, skip).Scan(&group)
+		held, err := catalog.TotalBytes(ctx, tx)
 		if err != nil {
-			return fmt.Errorf("read group use: %w", err)
+			return err
 		}
-		if group+total > lim.groupQuotaBytes {
+		var reserved int64
+		err = tx.QueryRow(ctx, `SELECT coalesce(sum(reserved_bytes), 0) FROM submissions
+			WHERE `+openSubmission+` AND id IS NOT ?`, skip).Scan(&reserved)
+		if err != nil {
+			return fmt.Errorf("read group reservations: %w", err)
+		}
+		if held+reserved+total > lim.groupQuotaBytes {
 			return &limitError{code: reject.OverQuota}
 		}
 	}
@@ -143,17 +148,21 @@ func checkSpace(ctx context.Context, tx *store.Tx, uploader identity.UserID, exc
 	return nil
 }
 
-// memberUse is what counts against uploader's quota: their charged bytes
-// plus every open submission's reservation, less except's.
+// memberUse is what counts against uploader's quota: the bytes of the
+// tracks they added plus every open submission's reservation, less
+// except's.
 func memberUse(ctx context.Context, tx *store.Tx, uploader identity.UserID, except id.ID) (int64, error) {
-	var use int64
-	err := tx.QueryRow(ctx, `SELECT coalesce((SELECT charged_bytes FROM member_quota WHERE user_id = ?1), 0)
-		+ coalesce((SELECT sum(reserved_bytes) FROM submissions
-			WHERE user_id = ?1 AND `+openSubmission+` AND id IS NOT ?2), 0)`, uploader, nullID(except)).Scan(&use)
+	charged, err := catalog.ChargedBytes(ctx, tx, uploader)
+	if err != nil {
+		return 0, err
+	}
+	var reserved int64
+	err = tx.QueryRow(ctx, `SELECT coalesce(sum(reserved_bytes), 0) FROM submissions
+		WHERE user_id = ? AND `+openSubmission+` AND id IS NOT ?`, uploader, nullID(except)).Scan(&reserved)
 	if err != nil {
 		return 0, fmt.Errorf("read member use: %w", err)
 	}
-	return use, nil
+	return charged + reserved, nil
 }
 
 // reserveExtracted replaces a checking ZIP's reservation, its archive's

@@ -31,7 +31,10 @@ var tableOwners = map[string]tableOwner{
 	"users":              {dir: "internal/member"},
 	"member_preferences": {dir: "internal/member"},
 
-	"collections": {dir: "internal/catalog"},
+	"collections":     {dir: "internal/catalog"},
+	"albums":          {dir: "internal/catalog"},
+	"tracks":          {dir: "internal/catalog"},
+	"admission_moves": {dir: "internal/catalog"},
 
 	"submissions":         {dir: "internal/intake"},
 	"submission_files":    {dir: "internal/intake"},
@@ -51,12 +54,7 @@ var tableOwners = map[string]tableOwner{
 
 	"migrations": {dir: "internal/store"},
 
-	"albums":           {round: "catalog"},
-	"tracks":           {round: "catalog"},
-	"move_intents":     {round: "catalog"},
-	"member_quota":     {round: "catalog"},
-	"group_quota":      {round: "catalog"},
-	"member_overrides": {round: "catalog"},
+	"member_overrides": {round: "library"},
 
 	"device_credentials": {round: "playback"},
 }
@@ -92,7 +90,9 @@ var (
 	// whose table name is an unknown operand.
 	unresolvedWrite = regexp.MustCompile(`^\s*` + writeVerb + `\x00`)
 
-	createTable = regexp.MustCompile(`\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)`)
+	// tableStatement matches a CREATE TABLE or DROP TABLE and captures
+	// the verb and the table.
+	tableStatement = regexp.MustCompile(`\b(CREATE|DROP)\s+TABLE\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(\w+)`)
 )
 
 // foldString returns the text of a string expression: a literal, a
@@ -239,7 +239,8 @@ func scanSQLWrites(root string, dirs ...string) (writes []sqlWrite, unresolved [
 	return writes, unresolved, nil
 }
 
-// migrationTables returns every table the migrations create, sorted.
+// migrationTables returns every table the migrations create and no
+// later migration drops, sorted.
 func migrationTables(t *testing.T) []string {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join("migrations", "*.sql"))
@@ -252,8 +253,14 @@ func migrationTables(t *testing.T) []string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, m := range createTable.FindAllStringSubmatch(string(body), -1) {
-			tables = append(tables, m[1])
+		// A migration's tables are read in file order, so a table dropped
+		// and created again in one file, as 0012 does, stays.
+		for _, m := range tableStatement.FindAllStringSubmatch(string(body), -1) {
+			if m[1] == "DROP" {
+				tables = slices.DeleteFunc(tables, func(t string) bool { return t == m[2] })
+				continue
+			}
+			tables = append(tables, m[2])
 		}
 	}
 	slices.Sort(tables)

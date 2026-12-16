@@ -1,0 +1,129 @@
+package catalog
+
+import (
+	"context"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"path"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/store"
+)
+
+// maxComponent is the most bytes one path component may hold: ext4's
+// and exFAT's NAME_MAX.
+const maxComponent = 255
+
+// reservedNames are the DOS device names Windows refuses as a file's
+// base name, with any extension, in any case.
+var reservedNames = []string{
+	"CON", "PRN", "AUX", "NUL",
+	"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+	"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+}
+
+// component turns name, outside text such as a member's entry or a
+// tag, into one portable path component (hook 12). Each character FAT
+// and exFAT forbid and each control character becomes "_", a trailing
+// dot or space goes, a reserved DOS name gains a trailing "_", and the
+// result holds at most limit bytes, cut at a character's start. What is
+// left empty becomes "_". The result is never ".", "..", or a name
+// holding a slash or NUL.
+func component(name string, limit int) string {
+	var b strings.Builder
+	for _, r := range name {
+		switch {
+		case r < 0x20 || r == 0x7f || r == utf8.RuneError || strings.ContainsRune(`<>:"/\|?*`, r):
+			b.WriteByte('_')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	s := truncate(b.String(), limit)
+	s = strings.TrimRight(s, ". ")
+	if s == "" {
+		return "_"
+	}
+	base, rest, dotted := strings.Cut(s, ".")
+	for _, r := range reservedNames {
+		if strings.EqualFold(base, r) {
+			if dotted {
+				return truncate(base+"_."+rest, limit)
+			}
+			return base + "_"
+		}
+	}
+	return s
+}
+
+// truncate cuts s to at most limit bytes without splitting a character.
+func truncate(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
+// AlbumDir is the directory record 0081 gives an album under its
+// collection's root: the album artist, then the album, each a portable
+// component.
+func AlbumDir(artist, album string) string {
+	return component(artist, maxComponent) + "/" + component(album, maxComponent)
+}
+
+// TrackName is a track's file name under record 0081: its track number
+// in two digits, led by its disc number on an album of more than one
+// disc, then its title, then .flac, all within one component.
+func TrackName(disc, track, discTotal int, title string) string {
+	prefix := fmt.Sprintf("%02d ", track)
+	if discTotal > 1 {
+		prefix = strconv.Itoa(disc) + "-" + prefix
+	}
+	const ext = ".flac"
+	return prefix + component(title, maxComponent-len(prefix)-len(ext)) + ext
+}
+
+// PlaceAlbum returns dir, or, when an album of collection coll already
+// lies there, dir with a suffix from album's id, as in "Album [1a2b3c4d]".
+// It reads in tx, and the unique index on (collection_id, rel_dir)
+// refuses a directory another admission took since.
+func PlaceAlbum(ctx context.Context, tx *store.Tx, coll id.ID, dir string, album id.ID) (string, error) {
+	var taken int
+	err := tx.QueryRow(ctx, `SELECT 1 FROM albums WHERE collection_id = ? AND rel_dir = ? AND unit = 'album'`,
+		coll, []byte(dir)).Scan(&taken)
+	if errors.Is(err, sql.ErrNoRows) {
+		return dir, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read album directories: %w", err)
+	}
+	parent, last, _ := strings.Cut(dir, "/")
+	suffix := " [" + hex.EncodeToString(album[:4]) + "]"
+	return parent + "/" + truncate(last, maxComponent-len(suffix)) + suffix, nil
+}
+
+// ExtraPath is an extra file's path under its album directory: the
+// member's relative path with each component made portable. When making
+// the file name portable changed its extension, as trimming "x.flac." or
+// cutting a long name can, the name ends in "_" instead, so an extra the
+// gate passed as no audio never lands with an audio file's extension.
+func ExtraPath(rel string) string {
+	parts := strings.Split(rel, "/")
+	for i, p := range parts {
+		parts[i] = component(p, maxComponent)
+	}
+	name, last := path.Base(rel), parts[len(parts)-1]
+	if ext := strings.ToLower(path.Ext(last)); ext != "" && ext != strings.ToLower(path.Ext(name)) {
+		parts[len(parts)-1] = truncate(last, maxComponent-1) + "_"
+	}
+	return strings.Join(parts, "/")
+}
