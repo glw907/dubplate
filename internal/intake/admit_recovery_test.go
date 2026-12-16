@@ -57,6 +57,14 @@ var interruptions = []interruption{
 		if !errors.Is(err, errCommitLost) {
 			t.Fatalf("admit = %v, want the injected lost commit", err)
 		}
+		// What admitPlanned runs after a failed admit: with the build
+		// gone, the entry stays open for recovery.
+		if err := f.in.abandon(deadline(t), p); err != nil {
+			t.Fatalf("abandon: %v", err)
+		}
+		if got := openEntries(t, f); got != 1 {
+			t.Fatalf("%d journal entries open after a lost commit, want 1", got)
+		}
 		if f.exists(t, buildDir(sub)) {
 			t.Fatal("the build directory is still in staging: the rename did not run")
 		}
@@ -552,4 +560,80 @@ func TestAdmitTransactionTime(t *testing.T) {
 		t.Fatalf("%d track rows, want 20", len(got))
 	}
 	t.Logf("the admit transaction held the write lock %s for a 20-track album", took.Round(time.Microsecond))
+}
+
+// TestAdmissionRecoveryChecksTheBuild: recovery writes no row for a file
+// that differs from the plan's record. Fixture state: an accepted
+// unlisted album stopped after its plan, then one byte of a built track
+// flipped; and the same album stopped after a rename whose commit was
+// lost, then one byte of a moved track flipped.
+//
+// Mutation: recovery admits the build or the moved files unchecked.
+func TestAdmissionRecoveryChecksTheBuild(t *testing.T) {
+	flip := func(t *testing.T, p string) {
+		t.Helper()
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data[len(data)/2] ^= 0xff
+		if err := os.WriteFile(p, data, 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("a changed build is built again", func(t *testing.T) {
+		f := newAdmitFixture(t)
+		sub := f.acceptedUnlisted(t, member(t, f.h), []string{"Mysterons", "Sour Times"}, meteredAlbum(t)...)
+		interruptions[1].stop(t, f, sub.id)
+		flip(t, f.path(buildDir(sub.id)+"/02 Sour Times.flac"))
+
+		f.restartAdmit(t)
+		if err := f.in.startup(deadline(t)); err != nil {
+			t.Fatalf("startup: %v", err)
+		}
+		if got := stateOf(t, f.h, sub.id); got != "accepted" {
+			t.Fatalf("a changed build was admitted: state %q", got)
+		}
+		if got := journal(t, f, sub.id); len(got) != 1 || got["refused"] != 1 {
+			t.Errorf("journal after the check = %v, want one refused row", got)
+		}
+		f.admitAll(t)
+		if got := stateOf(t, f.h, sub.id); got != "admitted" {
+			t.Fatalf("state %q, want admitted from a fresh build", got)
+		}
+		for _, r := range readTracks(t, f, sub.id) {
+			data, err := os.ReadFile(filepath.Join(f.rootOf(t, sub.id), string(r.relPath)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sum := sha256.Sum256(data); !bytes.Equal(sum[:], r.fileHash) {
+				t.Errorf("%s hashes to %x, its row says %x", r.relPath, sum, r.fileHash)
+			}
+		}
+	})
+
+	t.Run("a changed moved file stops recovery", func(t *testing.T) {
+		f := newAdmitFixture(t)
+		sub := f.acceptedUnlisted(t, member(t, f.h), []string{"Mysterons", "Sour Times"}, meteredAlbum(t)...)
+		interruptions[2].stop(t, f, sub.id)
+		flip(t, filepath.Join(f.rootOf(t, sub.id), "Portishead", "Dummy", "01 Mysterons.flac"))
+
+		if _, err := f.in.admitPass(deadline(t)); err == nil {
+			t.Fatal("recovery over a changed moved file reported no failure")
+		}
+		if got := stateOf(t, f.h, sub.id); got != "accepted" {
+			t.Errorf("state %q, want accepted", got)
+		}
+		if got := openEntries(t, f); got != 1 {
+			t.Errorf("%d journal entries open, want 1 left for an admin", got)
+		}
+		var tracks int
+		if err := f.h.QueryRow(deadline(t), `SELECT count(*) FROM tracks`).Scan(&tracks); err != nil {
+			t.Fatal(err)
+		}
+		if tracks != 0 {
+			t.Errorf("%d track rows, want none over a changed file", tracks)
+		}
+	})
 }
