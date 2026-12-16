@@ -401,8 +401,6 @@ func limitsFrom(acc *settings.Accessor, allowlist []string) settings.Reader[limi
 			}
 			return n
 		}
-		accepts, err := acc.Bool(ctx, acceptIncompleteSetting)
-		failed = err
 		lim := limits{
 			policy: gate.Policy{
 				MaxAlbumBytes:    int64(count(maxAlbumBytesSetting)),
@@ -413,12 +411,16 @@ func limitsFrom(acc *settings.Accessor, allowlist []string) settings.Reader[limi
 				MinSampleRate:    count(minSampleRateSetting),
 				MinBitsPerSample: count(minBitsPerSampleSetting),
 				Allowlist:        allowlist,
-				AcceptIncomplete: accepts,
 			},
 			sessionsPerMember: count(sessionsPerMemberSetting),
 			groupQuotaBytes:   int64(count(groupQuotaBytesSetting)),
 			freeSpaceFloor:    int64(count(freeSpaceFloorSetting)),
 		}
+		accepts, err := acc.Bool(ctx, acceptIncompleteSetting)
+		if failed == nil {
+			failed = err
+		}
+		lim.policy.AcceptIncomplete = accepts
 		return lim, failed
 	}
 }

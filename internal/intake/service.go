@@ -194,33 +194,23 @@ func writeFault(err error) error {
 // ListSubmissions implements [ops.Submissions].
 func (s *Service) ListSubmissions(ctx context.Context, actor identity.Actor, _ ops.ListSubmissionsRequest) (ops.ListSubmissionsResponse, error) {
 	uploader := actor.UserID()
-	type listed struct {
-		ops.SubmissionSummary
-		candidate sql.NullString
-	}
-	rows, err := store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (listed, error) {
+	list, err := store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (ops.SubmissionSummary, error) {
 		var createdAt, updatedAt int64
-		var l listed
-		if err := rows.Scan(&l.SubmissionID, &l.State, &l.VerdictUnit, &createdAt, &updatedAt,
-			&l.Artist, &l.Album, &l.Route, &l.TrackCount, &l.candidate); err != nil {
-			return l, err
+		var candidate sql.NullString
+		var sum ops.SubmissionSummary
+		if err := rows.Scan(&sum.SubmissionID, &sum.State, &sum.VerdictUnit, &createdAt, &updatedAt,
+			&sum.Artist, &sum.Album, &sum.Route, &sum.TrackCount, &candidate); err != nil {
+			return sum, err
 		}
-		l.CreatedAt, l.UpdatedAt = store.TimeFromMicros(createdAt), store.TimeFromMicros(updatedAt)
-		return l, nil
+		sum.CreatedAt, sum.UpdatedAt = store.TimeFromMicros(createdAt), store.TimeFromMicros(updatedAt)
+		missing, err := missingTracks(candidate)
+		sum.MissingCount = len(missing)
+		return sum, err
 	}, `SELECT s.id, s.state, s.verdict_unit, s.created_at, s.updated_at, `+shownColumns+`, `+countColumns+`
 		FROM submissions s JOIN collections c ON c.id = s.collection_id
 		WHERE s.user_id = ? ORDER BY s.created_at DESC, s.id DESC`, uploader)
 	if err != nil {
 		return ops.ListSubmissionsResponse{}, fmt.Errorf("list submissions: %w", err)
-	}
-	list := make([]ops.SubmissionSummary, len(rows))
-	for i, l := range rows {
-		missing, err := missingTracks(l.candidate)
-		if err != nil {
-			return ops.ListSubmissionsResponse{}, err
-		}
-		l.MissingCount = len(missing)
-		list[i] = l.SubmissionSummary
 	}
 	return ops.ListSubmissionsResponse{Submissions: list}, nil
 }

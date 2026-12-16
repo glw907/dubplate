@@ -95,11 +95,7 @@ func (d *Distance) Max() float64 {
 // accumulator with no penalties has one, and so does one whose every
 // added key carries weight 0.0.
 func (d *Distance) Distance() float64 {
-	maxDist := d.Max()
-	if maxDist == 0 {
-		return 0
-	}
-	return d.Raw() / maxDist
+	return d.normalized("")
 }
 
 // DistanceWithout returns the weighted, normalized distance as
@@ -108,13 +104,20 @@ func (d *Distance) Distance() float64 {
 // else is left. It is the score a candidate would earn were key not
 // weighed at all; no beets view has it.
 func (d *Distance) DistanceWithout(key string) float64 {
+	return d.normalized(key)
+}
+
+// normalized is Raw over Max, both summed in insertion order over every
+// added key but skip, and 0.0 when that Max is zero. No key is empty, so
+// an empty skip leaves out nothing.
+func (d *Distance) normalized(skip string) float64 {
 	var raw, maxDist float64
-	for _, k := range d.order {
-		if k == key {
+	for _, key := range d.order {
+		if key == skip {
 			continue
 		}
-		raw += sumPenalties(d.penalties[k]) * d.weight(k)
-		maxDist += float64(len(d.penalties[k])) * d.weight(k)
+		raw += sumPenalties(d.penalties[key]) * d.weight(key)
+		maxDist += float64(len(d.penalties[key])) * d.weight(key)
 	}
 	if maxDist == 0 {
 		return 0

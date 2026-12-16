@@ -228,24 +228,18 @@ const missingTracksKey = "missing_tracks"
 // missing track, and among twenty good pairs one bad one stays under the
 // album's threshold.
 func onlyTracksMissing(tun matcher.Tunables, c matcher.Candidate) bool {
-	if len(c.Assignment.ExtraItems) > 0 || c.Dist.DistanceWithout(missingTracksKey) >= tun.StrongRecThresh {
-		return false
-	}
-	if slices.ContainsFunc(c.Dist.Tracks, func(m matcher.TrackMatch) bool {
-		return m.Dist.Distance() >= tun.StrongRecThresh
-	}) {
-		return false
-	}
 	capped := func(d *matcher.Distance) bool {
 		return slices.ContainsFunc(d.NonzeroItems(), func(item matcher.PenaltyItem) bool {
 			_, ok := tun.MaxRec[item.Key]
 			return ok && item.Key != missingTracksKey
 		})
 	}
-	if capped(c.Dist) {
+	if len(c.Assignment.ExtraItems) > 0 || c.Dist.DistanceWithout(missingTracksKey) >= tun.StrongRecThresh || capped(c.Dist) {
 		return false
 	}
-	return !slices.ContainsFunc(c.Dist.Tracks, func(m matcher.TrackMatch) bool { return capped(m.Dist) })
+	return !slices.ContainsFunc(c.Dist.Tracks, func(m matcher.TrackMatch) bool {
+		return m.Dist.Distance() >= tun.StrongRecThresh || capped(m.Dist)
+	})
 }
 
 // candidateOf is c as match_candidate stores it.
