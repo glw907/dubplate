@@ -67,10 +67,7 @@ func NewDistance(tun Tunables) *Distance {
 // Raw returns the denormalized distance: for every added key,
 // the sum of its penalties times the key's weight (distance.py:172-177).
 func (d *Distance) Raw() float64 {
-	var raw float64
-	for _, key := range d.order {
-		raw += sumPenalties(d.penalties[key]) * d.weight(key)
-	}
+	raw, _ := d.sums("")
 	return raw
 }
 
@@ -82,10 +79,7 @@ func (d *Distance) Raw() float64 {
 // penalty per unit of difference, so one key can enlarge this by its
 // weight several times over.
 func (d *Distance) Max() float64 {
-	var maxDist float64
-	for _, key := range d.order {
-		maxDist += float64(len(d.penalties[key])) * d.weight(key)
-	}
+	_, maxDist := d.sums("")
 	return maxDist
 }
 
@@ -100,6 +94,33 @@ func (d *Distance) Distance() float64 {
 		return 0
 	}
 	return d.Raw() / maxDist
+}
+
+// DistanceWithout returns the weighted, normalized distance as
+// [Distance.Distance] computes it with every penalty under key left out
+// of both the sum and the normalization factor, and 0.0 when nothing
+// else is left. It is the score a candidate would earn were key not
+// weighed at all; no beets view has it.
+func (d *Distance) DistanceWithout(key string) float64 {
+	raw, maxDist := d.sums(key)
+	if maxDist == 0 {
+		return 0
+	}
+	return raw / maxDist
+}
+
+// sums returns Raw and Max, each summed in insertion order over every
+// added key but skip. No key is empty, so an empty skip leaves out
+// nothing.
+func (d *Distance) sums(skip string) (raw, maxDist float64) {
+	for _, key := range d.order {
+		if key == skip {
+			continue
+		}
+		raw += sumPenalties(d.penalties[key]) * d.weight(key)
+		maxDist += float64(len(d.penalties[key])) * d.weight(key)
+	}
+	return raw, maxDist
 }
 
 // Penalties returns key's individual added penalties, in append order,

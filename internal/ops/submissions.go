@@ -82,6 +82,13 @@ type ListSubmissionsRequest struct{}
 // otherwise the names the member entered or the probe read from the
 // files' tags. Route is "" for the main route and "unlisted" for
 // "Unlisted music".
+//
+// TrackCount is how many audio files the submission holds that no check
+// refused. MissingCount is how many tracks of an accepted album's
+// release no file matched, and 0 for any other submission, so an
+// accepted album holds TrackCount of TrackCount+MissingCount tracks.
+// Either is absent from the wire when it is 0, as a v1 client that
+// predates them reads it.
 type SubmissionSummary struct {
 	SubmissionID id.ID     `json:"submission_id"`
 	State        string    `json:"state"`
@@ -89,8 +96,21 @@ type SubmissionSummary struct {
 	Artist       string    `json:"artist"`
 	Album        string    `json:"album"`
 	Route        string    `json:"route"`
+	TrackCount   int       `json:"track_count,omitempty"`
+	MissingCount int       `json:"missing_count,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// A MissingTrack is one track of an accepted album's release that no
+// uploaded file matched. Disc and Position are 1-based, Position
+// counting within the disc, and Length is in seconds, 0 when the
+// release gives none.
+type MissingTrack struct {
+	Disc     int     `json:"disc"`
+	Position int     `json:"position"`
+	Title    string  `json:"title"`
+	Length   float64 `json:"length"`
 }
 
 // A ListSubmissionsResponse carries the caller's submissions, newest
@@ -138,21 +158,26 @@ type SubmissionWarning struct {
 // A GetSubmissionResponse carries one of the caller's submissions with
 // its journey, its files, and its warnings. A path or name that is not
 // valid UTF-8 is rendered with the replacement character. Artist,
-// Album, and Route read as [SubmissionSummary]'s do.
+// Album, Route, TrackCount, and MissingCount read as
+// [SubmissionSummary]'s do. MissingTracks lists the MissingCount tracks
+// in the release's order, and is absent when there are none.
 type GetSubmissionResponse struct {
-	SubmissionID id.ID               `json:"submission_id"`
-	State        string              `json:"state"`
-	VerdictUnit  string              `json:"verdict_unit"`
-	Artist       string              `json:"artist"`
-	Album        string              `json:"album"`
-	Route        string              `json:"route"`
-	Container    string              `json:"container"`
-	Source       string              `json:"source"`
-	CreatedAt    time.Time           `json:"created_at"`
-	UpdatedAt    time.Time           `json:"updated_at"`
-	Events       []SubmissionEvent   `json:"events"`
-	Files        []SubmissionFile    `json:"files"`
-	Warnings     []SubmissionWarning `json:"warnings"`
+	SubmissionID  id.ID               `json:"submission_id"`
+	State         string              `json:"state"`
+	VerdictUnit   string              `json:"verdict_unit"`
+	Artist        string              `json:"artist"`
+	Album         string              `json:"album"`
+	Route         string              `json:"route"`
+	Container     string              `json:"container"`
+	Source        string              `json:"source"`
+	TrackCount    int                 `json:"track_count,omitempty"`
+	MissingCount  int                 `json:"missing_count,omitempty"`
+	MissingTracks []MissingTrack      `json:"missing_tracks,omitempty"`
+	CreatedAt     time.Time           `json:"created_at"`
+	UpdatedAt     time.Time           `json:"updated_at"`
+	Events        []SubmissionEvent   `json:"events"`
+	Files         []SubmissionFile    `json:"files"`
+	Warnings      []SubmissionWarning `json:"warnings"`
 }
 
 // A RetrySubmissionRequest names the submission

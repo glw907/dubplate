@@ -186,6 +186,12 @@ var guard = config.Setting{
 	Description: testDescription, Sensitivity: config.NotSensitive,
 }
 
+// switchSetting is a yes-or-no setting, off by default.
+var switchSetting = config.Setting{
+	Key: "DUBPLATE_TEST_SWITCH", Kind: config.KindBool, Default: "false", Form: "true or false",
+	Apply: config.ApplyNextOperation, Description: testDescription, Sensitivity: config.NotSensitive,
+}
+
 // TestAccessor_TypedReads reads each kind through its own method and
 // refuses a read under the wrong kind or of an undeclared key.
 func TestAccessor_TypedReads(t *testing.T) {
@@ -193,10 +199,12 @@ func TestAccessor_TypedReads(t *testing.T) {
 	writeFixture(t, h,
 		fixtureRow{keyRetention, "720h", "env_seed", "720h"},
 		fixtureRow{guard.Key, "0.75", "env_seed", "0.75"},
-		fixtureRow{answerSetting.Key, "generic", "env_seed", "generic"})
+		fixtureRow{answerSetting.Key, "generic", "env_seed", "generic"},
+		fixtureRow{switchSetting.Key, "true", "admin", ""})
 	reg := newRegistry()
 	reg.AddSetting(guard)
 	reg.AddSetting(answerSetting)
+	reg.AddSetting(switchSetting)
 	acc := NewAccessor(h, reg)
 	ctx := context.Background()
 
@@ -215,6 +223,11 @@ func TestAccessor_TypedReads(t *testing.T) {
 	if got, err := acc.Int(ctx, keepSetting("14")); err != nil || got != 14 {
 		t.Errorf("Int = %v, %v, want the default 14", got, err)
 	}
+	if got, err := acc.Bool(ctx, switchSetting); err != nil || !got {
+		t.Errorf("Bool = %v, %v, want the stored true", got, err)
+	}
+	_, err = acc.Bool(ctx, guard)
+	wantErrText(t, err, guard.Key, "KindFloat setting read as KindBool")
 
 	_, err = acc.Int(ctx, retentionSetting)
 	wantErrText(t, err, keyRetention, "KindDuration setting read as KindInt")

@@ -23,6 +23,12 @@ type Policy struct {
 	// collection's admission_format_allowlist when that is set. Every name
 	// has a row in the format table.
 	Allowlist []string
+
+	// AcceptIncomplete lets an album with tracks missing pass
+	// [CheckAlbum]: a gap in its positions or a total above what was
+	// uploaded. A position or total that contradicts the upload still
+	// refuses.
+	AcceptIncomplete bool
 }
 
 // formatRow ties one configured format name to the tagio format that reads

@@ -3,6 +3,7 @@ package intake
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -195,20 +196,60 @@ func (s *Service) ListSubmissions(ctx context.Context, actor identity.Actor, _ o
 	uploader := actor.UserID()
 	list, err := store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (ops.SubmissionSummary, error) {
 		var createdAt, updatedAt int64
+		var candidate sql.NullString
 		var sum ops.SubmissionSummary
 		if err := rows.Scan(&sum.SubmissionID, &sum.State, &sum.VerdictUnit, &createdAt, &updatedAt,
-			&sum.Artist, &sum.Album, &sum.Route); err != nil {
+			&sum.Artist, &sum.Album, &sum.Route, &sum.TrackCount, &candidate); err != nil {
 			return sum, err
 		}
 		sum.CreatedAt, sum.UpdatedAt = store.TimeFromMicros(createdAt), store.TimeFromMicros(updatedAt)
-		return sum, nil
-	}, `SELECT s.id, s.state, s.verdict_unit, s.created_at, s.updated_at, `+shownColumns+`
+		missing, err := missingTracks(candidate)
+		sum.MissingCount = len(missing)
+		return sum, err
+	}, `SELECT s.id, s.state, s.verdict_unit, s.created_at, s.updated_at, `+shownColumns+`, `+countColumns+`
 		FROM submissions s JOIN collections c ON c.id = s.collection_id
 		WHERE s.user_id = ? ORDER BY s.created_at DESC, s.id DESC`, uploader)
 	if err != nil {
 		return ops.ListSubmissionsResponse{}, fmt.Errorf("list submissions: %w", err)
 	}
 	return ops.ListSubmissionsResponse{Submissions: list}, nil
+}
+
+// countColumns select a submission's audio files that no check refused,
+// and, for an accepted album, the stored match [missingTracks] reads.
+const countColumns = `(SELECT count(*) FROM submission_files f WHERE f.submission_id = s.id
+		AND f.role = '` + string(roleAudio) + `' AND f.verdict IS NULL),
+	CASE WHEN s.state = '` + string(stateAccepted) + `' THEN s.match_candidate END`
+
+// missingTracks returns the tracks of candidate's stored release that no
+// pair names, in the release's order. A NULL candidate, or one that
+// stores no release, as an unlisted or a pushed-back album's does, has
+// none. One that does not parse is an error, so a damaged row never
+// reads as a complete album.
+func missingTracks(candidate sql.NullString) ([]ops.MissingTrack, error) {
+	if !candidate.Valid {
+		return nil, nil
+	}
+	var mc matchCandidate
+	if err := json.Unmarshal([]byte(candidate.String), &mc); err != nil {
+		return nil, fmt.Errorf("read stored match: %w", err)
+	}
+	if mc.Release == nil {
+		return nil, nil
+	}
+	paired := make(map[int]bool, len(mc.Pairs))
+	for _, p := range mc.Pairs {
+		paired[p.Track] = true
+	}
+	var missing []ops.MissingTrack
+	for i, t := range mc.Release.Tracks {
+		// A pregap track sits at position 0, which the gate never
+		// passes, so no upload could hold it.
+		if !paired[i+1] && t.Track > 0 {
+			missing = append(missing, ops.MissingTrack{Disc: t.Disc, Position: t.Track, Title: t.Title, Length: t.Length})
+		}
+	}
+	return missing, nil
 }
 
 // GetSubmission implements [ops.Submissions].
@@ -289,17 +330,22 @@ func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.I
 	var out ops.GetSubmissionResponse
 	var coll id.ID
 	var createdAt, updatedAt int64
+	var candidate sql.NullString
 	err := s.subs.store.QueryRow(ctx, `SELECT s.state, s.verdict_unit, s.container, s.source, s.collection_id,
-		s.created_at, s.updated_at, `+shownColumns+`
+		s.created_at, s.updated_at, `+shownColumns+`, `+countColumns+`
 		FROM submissions s JOIN collections c ON c.id = s.collection_id WHERE s.id = ? AND s.user_id = ?`, sub, uploader).
 		Scan(&out.State, &out.VerdictUnit, &out.Container, &out.Source, &coll, &createdAt, &updatedAt,
-			&out.Artist, &out.Album, &out.Route)
+			&out.Artist, &out.Album, &out.Route, &out.TrackCount, &candidate)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, notFound()
 	}
 	if err != nil {
 		return out, fmt.Errorf("read submission: %w", err)
 	}
+	if out.MissingTracks, err = missingTracks(candidate); err != nil {
+		return out, err
+	}
+	out.MissingCount = len(out.MissingTracks)
 	out.SubmissionID, out.CreatedAt, out.UpdatedAt = sub, store.TimeFromMicros(createdAt), store.TimeFromMicros(updatedAt)
 
 	reasons := &reasonReader{svc: s, collection: coll}

@@ -85,7 +85,7 @@ func TestLoudness(t *testing.T) {
 		for _, name := range []string{"album-1.flac", "album-2.flac", "album-3.flac"} {
 			files = append(files, checkFixture(t, name))
 		}
-		album := CheckAlbum(files, []string{"cover.jpg"})
+		album := CheckAlbum(files, []string{"cover.jpg"}, testPolicy())
 		if album.Verdict != "" {
 			t.Fatalf("CheckAlbum verdict = %q, want a pass", album.Verdict)
 		}

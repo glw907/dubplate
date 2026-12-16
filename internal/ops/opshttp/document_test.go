@@ -444,6 +444,14 @@ func TestDocument_EnumerationsMatchTheCode(t *testing.T) {
 		t.Errorf("detail enum = %v, want the Detail constants %v", got, details)
 	}
 
+	kinds := goConstants(t, "../admin.go", "Kind")
+	if !slices.Contains(kinds, "bool") {
+		t.Fatalf("read %v from admin.go, want the Kind constants including bool", kinds)
+	}
+	if got := enumOf(t, d, "SettingEntry", "kind"); !sameSet(got, kinds) {
+		t.Errorf("kind enum = %v, want the Kind constants %v", got, kinds)
+	}
+
 	if d.operation(t, ops.OpRemoveMember).Responses.Status(http.StatusConflict) == nil {
 		t.Error("remove_member declares no 409 response")
 	}
@@ -560,6 +568,7 @@ func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 		"SubmissionEvent":          {ops.SubmissionEvent{}},
 		"SubmissionFile":           {ops.SubmissionFile{}},
 		"SubmissionWarning":        {ops.SubmissionWarning{}},
+		"MissingTrack":             {ops.MissingTrack{}},
 		"SubmissionResponse":       {ops.GetSubmissionResponse{}, ops.RetrySubmissionResponse{}, ops.RouteUnlistedResponse{}, ops.CancelSubmissionResponse{}},
 
 		"SubmissionPicturesRequest": {ops.GetSubmissionPicturesRequest{}},

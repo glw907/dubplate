@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"time"
 
 	"github.com/glw907/dubplate/internal/engine/autotag"
@@ -159,7 +160,12 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 		log.Error("intake: no album can be matched", "error", why)
 		return unavailable, nil
 	}
-	items, err := in.probeItems(ctx, sub)
+	lim, err := in.cfg.Settings.limits(ctx)
+	if err != nil {
+		log.Error("intake: read intake limits", "error", err)
+		return unavailable, nil
+	}
+	items, err := in.probeItems(ctx, sub, lim)
 	if errors.Is(err, errWrongState) {
 		return probeOutcome{}, err
 	}
@@ -188,7 +194,8 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 	if len(proposal.Candidates) > 0 {
 		out.candidate = candidateOf(proposal.Candidates[0])
 	}
-	if proposal.Action == matcher.ActionApply {
+	if proposal.Action == matcher.ActionApply ||
+		lim.policy.AcceptIncomplete && len(proposal.Candidates) > 0 && onlyTracksMissing(p.Tunables, proposal.Candidates[0]) {
 		// Admission tags an accepted album from its stored release, so an
 		// album whose release has none to store can't be accepted.
 		l, ok := proposal.Lookups[out.candidate.ReleaseID]
@@ -202,6 +209,37 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 		out.candidate.Release = l.Applied
 	}
 	return out, nil
+}
+
+// missingTracksKey is the penalty key for release tracks no file
+// matched.
+const missingTracksKey = "missing_tracks"
+
+// onlyTracksMissing reports whether c would be a strong match but for
+// the release tracks no file matched: its distance without them is under
+// tun's strong threshold, every file matched a track, and no other key
+// tun caps the recommendation by is nonzero, on the album or any track.
+// The matcher still scores c as beets does; this is intake's rule for a
+// library that takes an album with tracks missing (record 0078).
+//
+// A file matched a track only when their own distance is under the
+// strong threshold too. The assignment pairs every file while the
+// release has tracks to spare, so a file from another record lands on a
+// missing track, and among twenty good pairs one bad one stays under the
+// album's threshold.
+func onlyTracksMissing(tun matcher.Tunables, c matcher.Candidate) bool {
+	capped := func(d *matcher.Distance) bool {
+		return slices.ContainsFunc(d.NonzeroItems(), func(item matcher.PenaltyItem) bool {
+			_, ok := tun.MaxRec[item.Key]
+			return ok && item.Key != missingTracksKey
+		})
+	}
+	if len(c.Assignment.ExtraItems) > 0 || c.Dist.DistanceWithout(missingTracksKey) >= tun.StrongRecThresh || capped(c.Dist) {
+		return false
+	}
+	return !slices.ContainsFunc(c.Dist.Tracks, func(m matcher.TrackMatch) bool {
+		return m.Dist.Distance() >= tun.StrongRecThresh || capped(m.Dist)
+	})
 }
 
 // candidateOf is c as match_candidate stores it.
@@ -223,9 +261,9 @@ type probeFile struct {
 
 // probeItems reads matching submission sub's kept audio files, in
 // rel_path order, and projects each one's tags and stream length into
-// the matcher's fields. A file's tags are read under the intake caps
+// the matcher's fields. A file's tags are read under lim's caps, which
 // the gate read them under.
-func (in *Intake) probeItems(ctx context.Context, sub id.ID) ([]matcher.ItemFields, error) {
+func (in *Intake) probeItems(ctx context.Context, sub id.ID, lim limits) ([]matcher.ItemFields, error) {
 	files, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (probeFile, error) {
 		var f probeFile
 		var file id.ID
@@ -247,10 +285,6 @@ func (in *Intake) probeItems(ctx context.Context, sub id.ID) ([]matcher.ItemFiel
 	}
 	if len(files) == 0 {
 		return nil, fmt.Errorf("%w: %s holds no matching album", errWrongState, sub)
-	}
-	lim, err := in.cfg.Settings.limits(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("read intake limits: %w", err)
 	}
 	bounds := tagio.Bounds{TagBytes: lim.policy.MaxTagBytes, PictureBytes: lim.policy.MaxPictureBytes}
 

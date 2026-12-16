@@ -238,6 +238,18 @@ var (
 		Sensitivity: config.NotSensitive,
 	}
 
+	// Off, so a library takes an album with tracks missing only when an
+	// admin says it does (record 0078).
+	acceptIncompleteSetting = config.Setting{
+		Key:         "DUBPLATE_INTAKE_ACCEPT_INCOMPLETE",
+		Kind:        config.KindBool,
+		Default:     "false",
+		Form:        "true or false",
+		Apply:       config.ApplyNextOperation,
+		Description: "whether this library takes an album with tracks missing",
+		Sensitivity: config.NotSensitive,
+	}
+
 	// One worker, so a decode never starves the requests that share
 	// the process. The worker pool is sized once at start.
 	checkWorkersSetting = config.Setting{
@@ -270,7 +282,7 @@ var formatAllowlistThreshold = config.Threshold{
 
 // Register adds the intake configuration to reg: the
 // staging wall row, the two names it retires as superseded rows, the
-// fifteen settings, and the format allowlist. Call it once per
+// sixteen settings, and the format allowlist. Call it once per
 // registry: a name registered twice panics.
 func Register(reg *config.Registry) {
 	reg.AddWallRow(stagingRow)
@@ -292,6 +304,7 @@ func Register(reg *config.Registry) {
 		stallAfterSetting,
 		sweepIntervalSetting,
 		checkWorkersSetting,
+		acceptIncompleteSetting,
 	} {
 		reg.AddSetting(s)
 	}
@@ -403,6 +416,11 @@ func limitsFrom(acc *settings.Accessor, allowlist []string) settings.Reader[limi
 			groupQuotaBytes:   int64(count(groupQuotaBytesSetting)),
 			freeSpaceFloor:    int64(count(freeSpaceFloorSetting)),
 		}
+		accepts, err := acc.Bool(ctx, acceptIncompleteSetting)
+		if failed == nil {
+			failed = err
+		}
+		lim.policy.AcceptIncomplete = accepts
 		return lim, failed
 	}
 }

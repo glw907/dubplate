@@ -317,7 +317,7 @@ func (in *Intake) judgeFiles(ctx context.Context, sub checkingSubmission, p gate
 		v.files = append(v.files, fileVerdict{id: f.id, result: res})
 		results = append(results, res)
 	}
-	v.conclude(sub.unit, sub.route.String == string(routeUnlisted), results, extras)
+	v.conclude(sub.unit, sub.route.String == string(routeUnlisted), results, extras, p)
 	return v, nil
 }
 
@@ -378,7 +378,7 @@ func (in *Intake) judgeZIP(ctx context.Context, sub checkingSubmission, lim limi
 		v.members = append(v.members, member)
 	}
 	extras = append(extras, walk.Extras...)
-	v.conclude(sub.unit, sub.route.String == string(routeUnlisted), results, extras)
+	v.conclude(sub.unit, sub.route.String == string(routeUnlisted), results, extras, lim.policy)
 	return v, nil
 }
 

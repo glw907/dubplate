@@ -666,6 +666,10 @@ components:
         sensitivity:
           type: string
           enum: [sensitive, not_sensitive]
+        kind:
+          type: string
+          enum: [integer, duration, number, text, list, bool]
+          description: How a store-homed key's value reads; absent for a key only the environment sets.
         value: { type: string }
         source:
           type: string
@@ -815,8 +819,18 @@ components:
         artist: { type: string, description: "The matched release's name once the album has one, and before then the name the member entered or, where it entered none, the one the probe read from the files' tags." }
         album: { type: string, description: "The matched release's name once the album has one, and before then the name the member entered or, where it entered none, the one the probe read from the files' tags." }
         route: { type: string, enum: ["", unlisted], description: "unlisted for Unlisted music, and empty for the main route." }
+        track_count: { type: integer, minimum: 1, description: "The audio files the submission holds that no check refused; absent when there are none." }
+        missing_count: { type: integer, minimum: 1, description: "The tracks of an accepted album's release that no file matched; absent when there are none, and for any other submission." }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    MissingTrack:
+      type: object
+      required: [disc, position, title, length]
+      properties:
+        disc: { type: integer, minimum: 1 }
+        position: { type: integer, minimum: 1, description: "The track's place on its disc." }
+        title: { type: string }
+        length: { type: number, minimum: 0, description: "Seconds, and 0 when the release gives none." }
     ListSubmissionsResponse:
       type: object
       required: [submissions]
@@ -890,6 +904,12 @@ components:
           type: string
           enum: [files, zip]
         source: { type: string }
+        track_count: { type: integer, minimum: 1, description: "The audio files the submission holds that no check refused; absent when there are none." }
+        missing_count: { type: integer, minimum: 1, description: "The tracks of an accepted album's release that no file matched; absent when there are none, and for any other submission." }
+        missing_tracks:
+          type: array
+          description: The missing_count tracks, in the release's order; absent when there are none.
+          items: { $ref: "#/components/schemas/MissingTrack" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         events:

@@ -26,15 +26,18 @@ type AlbumResult struct {
 var imageExtensions = []string{".jpg", ".jpeg", ".png", ".gif", ".webp"}
 
 // CheckAlbum runs the per-album checks over files, each of which passed
-// [CheckFile] for [UnitAlbum], and over the member paths of the album's
-// extras.
+// [CheckFile] for [UnitAlbum] under p, and over the member paths of the
+// album's extras.
 //
 // Positions must be unique, and run 1 to n on each disc and discs 1 to m,
 // whatever the files' numbering restarts. A TRACKTOTAL must equal its
 // disc's track count, or, on a multi-disc album, the whole album's; a
 // DISCTOTAL must equal the disc count; and files must agree on each. The
 // album-wide TRACKTOTAL passes with a warning. No check rewrites a tag.
-func CheckAlbum(files []FileResult, extras []string) AlbumResult {
+//
+// With p.AcceptIncomplete, positions may skip, and a total may exceed the
+// last position or disc uploaded, but never fall below it.
+func CheckAlbum(files []FileResult, extras []string, p Policy) AlbumResult {
 	sorted := slices.SortedFunc(slices.Values(files), func(a, b FileResult) int {
 		return cmp.Or(cmp.Compare(a.Disc, b.Disc), cmp.Compare(a.Track, b.Track))
 	})
@@ -45,7 +48,7 @@ func CheckAlbum(files []FileResult, extras []string) AlbumResult {
 	}
 
 	discs := discTracks(sorted)
-	totalsWide, ok := completeness(sorted, discs)
+	totalsWide, ok := completeness(sorted, discs, p.AcceptIncomplete)
 	if !ok {
 		return AlbumResult{Verdict: reject.IncompleteAlbum}
 	}
@@ -90,24 +93,39 @@ func discTracks(sorted []FileResult) [][]FileResult {
 
 // completeness reports whether the album has no break and no total that
 // contradicts what was uploaded, and whether any disc carried the
-// album-wide total instead of its own.
-func completeness(sorted []FileResult, discs [][]FileResult) (wide, ok bool) {
-	for i, disc := range discs {
-		if disc[0].Disc != i+1 || disc[len(disc)-1].Track != len(disc) {
-			return false, false
+// album-wide total instead of its own. With gaps, a break passes, and so
+// does a total above the last disc or track: each says tracks are
+// missing, where a total below says the tags are wrong.
+//
+// Once the breaks check passes, the last disc is the disc count and each
+// disc's last track its track count, so the totals compare against the
+// last position either way.
+func completeness(sorted []FileResult, discs [][]FileResult, gaps bool) (wide, ok bool) {
+	if len(discs) == 0 {
+		return false, true
+	}
+	if !gaps {
+		for i, disc := range discs {
+			if disc[0].Disc != i+1 || disc[len(disc)-1].Track != len(disc) {
+				return false, false
+			}
 		}
 	}
-	if total, agreed := agreedTotal(sorted, func(f FileResult) int { return f.DiscTotal }); !agreed || (total != 0 && total != len(discs)) {
+	lastDisc := discs[len(discs)-1][0].Disc
+	total, agreed := agreedTotal(sorted, func(f FileResult) int { return f.DiscTotal })
+	if !agreed || total != 0 && total != lastDisc && (!gaps || total < lastDisc) {
 		return false, false
 	}
 	for _, disc := range discs {
+		last := disc[len(disc)-1].Track
 		total, agreed := agreedTotal(disc, func(f FileResult) int { return f.TrackTotal })
 		switch {
 		case !agreed:
 			return false, false
-		case total == 0 || total == len(disc):
-		case len(discs) > 1 && total == len(sorted):
+		case total == 0 || total == last:
+		case len(discs) > 1 && total == len(sorted) && total >= last:
 			wide = true
+		case gaps && total > last:
 		default:
 			return false, false
 		}

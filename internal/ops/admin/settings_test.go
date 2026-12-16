@@ -22,9 +22,17 @@ var limitSetting = config.Setting{
 	Description: "how many test things at once", Sensitivity: config.NotSensitive,
 }
 
+// keySwitch is a yes-or-no test setting, never stored.
+const keySwitch = "DUBPLATE_TEST_SWITCH"
+
+var switchSetting = config.Setting{
+	Key: keySwitch, Kind: config.KindBool, Default: "false", Form: "true or false",
+	Apply: config.ApplyNextOperation, Description: "whether the test takes a shortcut", Sensitivity: config.NotSensitive,
+}
+
 // fullRegistry declares a key of every family: rung 1's wall rows, an
 // identity source with its selector, an integration class, a
-// threshold, and three settings.
+// threshold, and four settings.
 func fullRegistry() *config.Registry {
 	reg := config.NewRegistry()
 	reg.AddWallRow(config.KeyDecl{Key: "DUBPLATE_TEST_SOURCE", Description: "the test source", Sensitivity: config.Sensitive})
@@ -45,6 +53,7 @@ func fullRegistry() *config.Registry {
 	reg.AddSetting(lifetimeSetting)
 	reg.AddSetting(keepSetting)
 	reg.AddSetting(limitSetting)
+	reg.AddSetting(switchSetting)
 	return reg
 }
 
@@ -86,11 +95,13 @@ func TestListSettings_EveryKeyNoEnvironmentValue(t *testing.T) {
 	}
 	want := []ops.SettingEntry{
 		{Key: keyLifetime, Home: "store", Description: "how long a test session lasts", Apply: "next_operation", Sensitivity: "sensitive",
-			Value: str("2h"), Source: str("env_seed"), SeedValue: str("2h")},
+			Kind: "duration", Value: str("2h"), Source: str("env_seed"), SeedValue: str("2h")},
 		{Key: keyKeep, Home: "store", Description: "how many test snapshots to keep", Apply: "restart", Sensitivity: "not_sensitive",
-			Value: str("20"), Source: str("admin"), SeedValue: str("30")},
+			Kind: "integer", Value: str("20"), Source: str("admin"), SeedValue: str("30")},
 		{Key: keyLimit, Home: "store", Description: "how many test things at once", Apply: "immediately", Sensitivity: "not_sensitive",
-			Value: str("5"), Source: str("default")},
+			Kind: "integer", Value: str("5"), Source: str("default")},
+		{Key: keySwitch, Home: "store", Description: "whether the test takes a shortcut", Apply: "next_operation", Sensitivity: "not_sensitive",
+			Kind: "bool", Value: str("false"), Source: str("default")},
 	}
 	for _, row := range reg.WallRows() {
 		want = append(want, env(row.Key, row.Description, sensitivityName(row.Sensitivity)))

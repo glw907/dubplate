@@ -51,14 +51,15 @@ func (m ApplyMode) String() string {
 // Kind. Values is a KindString or KindList setting's bound instead:
 // the closed set of values a string accepts, or of names a list may
 // hold, compared byte for byte. A list names each at most once, may be
-// empty, and keeps its order. [Registry.AddSetting]
+// empty, and keeps its order. A KindBool setting takes no bound.
+// [Registry.AddSetting]
 // builds the setting's validator from whichever bound its kind takes,
 // so every refusal and every report prints a bound from the same data
 // the check compares against.
 type Setting struct {
 	Key string
 	// Kind names the parser the value is read through: KindInt,
-	// KindDuration, KindFloat, KindString, or KindList.
+	// KindDuration, KindFloat, KindString, KindList, or KindBool.
 	Kind Kind
 	// Default is the value in force while the store holds no row for
 	// Key, in string form.
@@ -132,8 +133,10 @@ func buildValidator(s Setting) func(string) error {
 		return setValidator(s)
 	case KindList:
 		return listValidator(s)
+	case KindBool:
+		return boolValidator(s)
 	default:
-		panic(fmt.Sprintf("%s: setting kind %v has no bounds, want KindInt, KindDuration, KindFloat, KindString, or KindList", s.Key, s.Kind))
+		panic(fmt.Sprintf("%s: setting kind %v has no bounds, want KindInt, KindDuration, KindFloat, KindString, KindList, or KindBool", s.Key, s.Kind))
 	}
 }
 
@@ -192,6 +195,22 @@ func listValidator(s Setting) func(string) error {
 			if slices.Contains(names[:i], name) {
 				return &KeyError{Key: key, Reason: fmt.Sprintf("name %q is listed twice", name)}
 			}
+		}
+		return nil
+	}
+}
+
+// boolValidator returns a check that a value is "true" or "false",
+// panicking when s carries a floor or ceiling, which no yes-or-no
+// compares against.
+func boolValidator(s Setting) func(string) error {
+	if s.Floor != "" || s.Ceiling != "" {
+		panic(fmt.Sprintf("%s: KindBool setting declared with a floor or ceiling", s.Key))
+	}
+	key := s.Key
+	return func(value string) error {
+		if _, err := parseBool(value); err != nil {
+			return &KeyError{Key: key, Reason: fmt.Sprintf("invalid value %q, want true or false", value)}
 		}
 		return nil
 	}

@@ -23,6 +23,9 @@ const (
 	// closed set, in the order the list gives them. Only a setting
 	// takes it, since the set it is checked against is the setting's.
 	KindList
+	// KindBool is a yes or no, spelled "true" or "false" and no other
+	// way, so a stored value has one form. Only a setting takes it.
+	KindBool
 )
 
 // String returns k's name, or "Kind(N)" for a kind no one named, the
@@ -39,6 +42,8 @@ func (k Kind) String() string {
 		return "KindString"
 	case KindList:
 		return "KindList"
+	case KindBool:
+		return "KindBool"
 	default:
 		return fmt.Sprintf("Kind(%d)", int(k))
 	}
@@ -48,7 +53,7 @@ func (k Kind) String() string {
 var errUnnamedKind = errors.New("kind has no parser")
 
 // Parse reads s under k, returning an int, a time.Duration, a finite
-// float64, or s itself for KindString and KindList, so two values
+// float64, a bool, or s itself for KindString and KindList, so two values
 // parsed under one kind compare with == and two lists are equal only
 // in the same order. Parse checks no list against its set; the
 // setting's validator does. A float refuses NaN and both infinities, which
@@ -63,6 +68,8 @@ func (k Kind) Parse(s string) (any, error) {
 		return parseFiniteFloat(s)
 	case KindString, KindList:
 		return s, nil
+	case KindBool:
+		return parseBool(s)
 	default:
 		return nil, fmt.Errorf("%v: %w", k, errUnnamedKind)
 	}
@@ -80,6 +87,18 @@ func parseAs[T any](k Kind, s string) (T, error) {
 		return zero, fmt.Errorf("%v parses to %T, not %T", k, v, zero)
 	}
 	return typed, nil
+}
+
+// parseBool reads "true" or "false". It refuses the other spellings
+// strconv.ParseBool takes, such as "1" and "T".
+func parseBool(s string) (bool, error) {
+	switch s {
+	case "true":
+		return true, nil
+	case "false":
+		return false, nil
+	}
+	return false, fmt.Errorf("%q is not true or false", s)
 }
 
 // errNotFinite marks a float value that parsed but is NaN or infinite.

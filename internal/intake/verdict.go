@@ -57,8 +57,9 @@ type memberVerdict struct {
 // its key and warnings, or, on the unlisted route, which MusicBrainz
 // never matches, is accepted. Separate tracks are accepted while one
 // passes, and the extras a separate-tracks archive dropped are named in
-// a warning each.
-func (v *verdict) conclude(unit gate.Unit, unlisted bool, results []gate.FileResult, extras []string) {
+// a warning each. p is the policy the files were checked under, and it
+// says whether an album may have tracks missing.
+func (v *verdict) conclude(unit gate.Unit, unlisted bool, results []gate.FileResult, extras []string, p gate.Policy) {
 	if unit == gate.UnitTrack {
 		v.to = stateRejected
 		if slices.ContainsFunc(results, func(r gate.FileResult) bool { return r.Code == "" }) {
@@ -73,7 +74,7 @@ func (v *verdict) conclude(unit gate.Unit, unlisted bool, results []gate.FileRes
 		v.to = stateRejected
 		return
 	}
-	album := gate.CheckAlbum(results, extras)
+	album := gate.CheckAlbum(results, extras, p)
 	if album.Verdict != "" {
 		v.to, v.reason = stateRejected, string(album.Verdict)
 		return
