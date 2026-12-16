@@ -29,8 +29,10 @@ type verdict struct {
 	files    []fileVerdict
 	members  []memberVerdict
 	warnings []gate.FileReason
-	// albumKey is set for an album that passed the gate.
-	albumKey []byte
+	// albumKey is set for an album that passed the gate, and loudness and
+	// truePeak with it where the album measured one.
+	albumKey           []byte
+	loudness, truePeak *float64
 }
 
 // fileVerdict is the gate's result for one of the submission's rows.
@@ -77,6 +79,7 @@ func (v *verdict) conclude(unit gate.Unit, unlisted bool, results []gate.FileRes
 		return
 	}
 	v.to, v.albumKey = stateMatching, album.Key
+	v.loudness, v.truePeak = album.Loudness, album.TruePeak
 	if unlisted {
 		v.to = stateAccepted
 	}
@@ -88,7 +91,7 @@ func (v *verdict) conclude(unit gate.Unit, unlisted bool, results []gate.FileRes
 // commitVerdict writes v for checking submission sub in one Update: each
 // file's result, the members' rows, the warnings, the album key, the
 // move, and, when the submission goes on, the reservation trued down to
-// the files it keeps. A submission that left checking meanwhile fails
+// the files it keeps and the passing files' tags. A submission that left checking meanwhile fails
 // the move, and none of it lands.
 func (s *submissions) commitVerdict(ctx context.Context, sub id.ID, v verdict) error {
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
@@ -104,8 +107,9 @@ func (s *submissions) commitVerdict(ctx context.Context, sub id.ID, v verdict) e
 			return err
 		}
 		if v.albumKey != nil {
-			if _, err := tx.Exec(ctx, `UPDATE submissions SET album_key = ? WHERE id = ?`, v.albumKey, sub); err != nil {
-				return fmt.Errorf("write album key: %w", err)
+			if _, err := tx.Exec(ctx, `UPDATE submissions SET album_key = ?, loudness = ?, true_peak = ? WHERE id = ?`,
+				v.albumKey, v.loudness, v.truePeak, sub); err != nil {
+				return fmt.Errorf("write album key and level: %w", err)
 			}
 		}
 
@@ -120,9 +124,42 @@ func (s *submissions) commitVerdict(ctx context.Context, sub id.ID, v verdict) e
 			if err := trueUpReservation(ctx, tx, sub); err != nil {
 				return err
 			}
+			if err := writeTags(ctx, tx, sub, v); err != nil {
+				return err
+			}
 		}
 		return move(ctx, tx, sub, at, to, reason, stateChecking)
 	})
+}
+
+// writeTags stores the tag set of each file of v that the gate passed, for
+// a submission that goes on. The tags outlive the staged file only so
+// admission can read them, so a refused file or a rejected submission
+// stores none, and a member's refused upload adds no text to the store.
+func writeTags(ctx context.Context, tx *store.Tx, sub id.ID, v verdict) error {
+	write := func(file id.ID, r gate.FileResult) error {
+		if r.OriginalTags == "" {
+			return nil
+		}
+		// verdict IS NULL passes over a track accept refused as a twin.
+		if _, err := tx.Exec(ctx, `UPDATE submission_files SET original_tags = ?
+			WHERE id = ? AND submission_id = ? AND verdict IS NULL`,
+			r.OriginalTags, file, sub); err != nil {
+			return fmt.Errorf("write original tags: %w", err)
+		}
+		return nil
+	}
+	for _, f := range v.files {
+		if err := write(f.id, f.result); err != nil {
+			return err
+		}
+	}
+	for _, m := range v.members {
+		if err := write(m.id, m.result); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // writeMembers inserts each extracted member's row of submission sub,
@@ -173,15 +210,18 @@ func trueUpReservation(ctx context.Context, tx *store.Tx, sub id.ID) error {
 	return nil
 }
 
-// writeResult stores what the gate learned of one file. A zero field is
-// one the gate stopped before reaching, stored NULL.
+// writeResult stores what the gate learned of one file. A zero or nil
+// field is one the gate stopped before reaching or could not measure,
+// stored NULL.
 func writeResult(ctx context.Context, tx *store.Tx, submission, file id.ID, r gate.FileResult) error {
 	_, err := tx.Exec(ctx, `UPDATE submission_files SET verdict = ?, sample_rate = ?, bits_per_sample = ?, channels = ?,
-		samples = ?, audio_key = ?, header_md5 = ?, file_hash = ?, disc = ?, track = ?
+		samples = ?, audio_key = ?, header_md5 = ?, file_hash = ?, disc = ?, track = ?,
+		loudness = ?, true_peak = ?
 		WHERE id = ? AND submission_id = ?`,
 		nullable(string(r.Code)), nonzero(int64(r.SampleRate)), nonzero(int64(r.BitsPerSample)),
 		nonzero(int64(r.Channels)), nonzero(int64(r.Samples)), blob(r.AudioKey), blob(r.HeaderMD5), blob(r.FileHash),
-		nonzero(int64(r.Disc)), nonzero(int64(r.Track)), file, submission)
+		nonzero(int64(r.Disc)), nonzero(int64(r.Track)), r.Loudness, r.TruePeak,
+		file, submission)
 	if err != nil {
 		return fmt.Errorf("write file verdict: %w", err)
 	}

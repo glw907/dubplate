@@ -26,6 +26,10 @@ var errOverrun = errors.New("stream longer than it declares or the gate allows")
 type decoded struct {
 	samples            uint64
 	audioKey, fileHash []byte
+	// blocks are the energies of the gating blocks at or above the absolute
+	// gate, and peak the highest oversampled absolute value.
+	blocks histogram
+	peak   float64
 }
 
 // maxTrackSeconds bounds the audio one file may hold. No track on an album
@@ -37,9 +41,11 @@ const maxTrackSeconds = 24 * 60 * 60
 // plus pcmPerByte times the bytes read so far. Music compresses to about a
 // quarter to two thirds of its size and digital silence to a few hundred
 // times smaller, so the allowance covers a long silent track and the ratio
-// holds a hostile stream of near-empty frames to a few times the MD5 work of
-// a legitimate file of its size: measured at 29 ns per 2-byte write, about
-// 8 minutes at the 4 GiB default album cap and about 25 at its 16 GiB
+// holds a hostile stream of near-empty frames to a few times the work of a
+// legitimate file of its size. That work was measured at 29 ns of MD5 per
+// 2-byte sample, and the loudness meter adds about 75 ns per channel
+// sample (24 s an hour of CD audio), so a hostile file costs about 30
+// minutes at the 4 GiB default album cap and about 95 at its 16 GiB
 // ceiling, plus the decode.
 const (
 	pcmAllowance = 16 << 30
@@ -56,7 +62,8 @@ type decodeLimits struct {
 }
 
 // decode makes the one pass over r: a SHA-256 over every byte and a decode
-// of every frame into the audio key, checking ctx between frames.
+// of every frame into the audio key and the loudness meter, checking ctx
+// between frames.
 //
 // mewkiz/flac checks no frame against STREAMINFO, so decode does, header
 // first: a frame whose depth, channel count, rate, or block size disagrees
@@ -84,6 +91,7 @@ func decode(ctx context.Context, r io.Reader, size int64, si tagio.StreamInfo, l
 		return decoded{}, rec.fault(err)
 	}
 	key := md5.New()
+	m := newMeter(int(si.SampleRate), int(si.BitsPerSample), int(si.Channels))
 	var samples uint64
 	var pcm int64
 	pcmPerSample := int64(si.Channels) * int64((si.BitsPerSample+7)/8)
@@ -116,6 +124,7 @@ func decode(ctx context.Context, r io.Reader, size int64, si tagio.StreamInfo, l
 			return decoded{}, err
 		}
 		fr.Hash(key)
+		m.add(fr)
 	}
 	if rec.err != nil {
 		return decoded{}, rec.fault(nil)
@@ -123,7 +132,7 @@ func decode(ctx context.Context, r io.Reader, size int64, si tagio.StreamInfo, l
 	if rec.n != size {
 		return decoded{}, fmt.Errorf("%w: hashed %d of %d bytes", errUndecodable, rec.n, size)
 	}
-	return decoded{samples: samples, audioKey: key.Sum(nil), fileHash: sum.Sum(nil)}, nil
+	return decoded{samples: samples, audioKey: key.Sum(nil), fileHash: sum.Sum(nil), blocks: m.blocks, peak: m.peak()}, nil
 }
 
 // headerAgrees reports how fr's header contradicts STREAMINFO, as an

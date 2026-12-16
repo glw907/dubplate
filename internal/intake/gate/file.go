@@ -38,6 +38,23 @@ type FileResult struct {
 	FileHash                            []byte // 32 bytes, or nil
 	HasPicture                          bool
 
+	// Loudness is the file's integrated loudness in LUFS and TruePeak its
+	// highest four-times oversampled peak in dBTP, both by ITU-R BS.1770.
+	// Each is nil where the gate refused the file before its stream proved
+	// whole; Loudness is also nil when no gating block reached -70 LUFS,
+	// and TruePeak when every sample is zero.
+	Loudness, TruePeak *float64
+	// blocks are the file's gating blocks at or above the absolute gate,
+	// which [CheckAlbum] pools into the album's loudness.
+	blocks histogram
+
+	// OriginalTags is the tag set of a file the gate passed, encoded as the
+	// JSON object a submission_files row stores. It is empty for a refused
+	// file and for a set that encodes past maxStoredTags. The result holds
+	// only this capped encoding, never the parsed set, because an album's
+	// results all wait in memory for its verdict.
+	OriginalTags string
+
 	// Disc, Track, TrackTotal, and DiscTotal are read only for an album.
 	// Disc is at least 1; a total of 0 is one the tags do not carry.
 	Disc, Track, TrackTotal, DiscTotal int
@@ -45,8 +62,9 @@ type FileResult struct {
 
 // CheckFile runs a file's checks in order and stops at the first that
 // fails: the container and format, the metadata bounds, the stream format,
-// one pass of decode and hashing, and, for an album, the disc and track
-// tags. A separate track's tags only prefill a form, so they are never read.
+// one pass of decode, hashing, and metering, and, for an album, the disc
+// and track tags. A separate track's tags only prefill a form, so no check
+// reads them, though the result keeps them.
 //
 // A non-nil error is not a verdict. [ErrCouldNotRun] says the server failed
 // to read or run; ctx's own error says the check was cancelled, which it
@@ -98,6 +116,15 @@ func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResu
 	si := c.StreamInfo
 	res.SampleRate, res.BitsPerSample, res.Channels = int(si.SampleRate), int(si.BitsPerSample), int(si.Channels)
 	res.HasPicture = len(c.Pictures) > 0
+	ts := c.Tags()
+	pass := func() (FileResult, error) {
+		tags, err := encodeTags(&ts)
+		if err != nil {
+			return res, couldNotRun("encode tags", err)
+		}
+		res.OriginalTags = tags
+		return res, nil
+	}
 
 	if res.SampleRate < p.MinSampleRate || res.BitsPerSample < p.MinBitsPerSample {
 		return refuse(reject.BelowCDQuality)
@@ -142,17 +169,17 @@ func CheckFile(ctx context.Context, f StagedFile, p Policy, unit Unit) (FileResu
 	case si.TotalSamples != 0 && si.TotalSamples != d.samples:
 		return refuse(reject.SourceDamaged)
 	}
+	res.blocks, res.Loudness, res.TruePeak = d.blocks, loudness(d.blocks), truePeak(d.peak)
 
 	if unit != UnitAlbum {
-		return res, nil
+		return pass()
 	}
-	ts := c.Tags()
 	res.Disc, res.Track = max(1, deref(ts.Disc)), deref(ts.Track)
 	res.TrackTotal, res.DiscTotal = max(0, deref(ts.TrackTotal)), max(0, deref(ts.DiscTotal))
 	if res.Track <= 0 {
 		return refuse(reject.MissingTrackNumber)
 	}
-	return res, nil
+	return pass()
 }
 
 func deref(n *int) int {

@@ -15,6 +15,10 @@ type AlbumResult struct {
 	Verdict  reject.Code
 	Key      []byte // SHA-256, or nil
 	Warnings []reject.Code
+	// Loudness is the album's integrated loudness in LUFS, gated over every
+	// track's blocks pooled, and TruePeak the highest track's, in dBTP. Each
+	// is set only on a pass, and nil as a track's is.
+	Loudness, TruePeak *float64
 }
 
 // imageExtensions are the extensions that count as a cover image among an
@@ -47,6 +51,7 @@ func CheckAlbum(files []FileResult, extras []string) AlbumResult {
 	}
 
 	res := AlbumResult{Key: albumKey(sorted)}
+	res.Loudness, res.TruePeak = albumLevel(files)
 	if !slices.ContainsFunc(files, func(f FileResult) bool { return f.HasPicture }) &&
 		!slices.ContainsFunc(extras, func(name string) bool { return slices.Contains(imageExtensions, extension(name)) }) {
 		res.Warnings = append(res.Warnings, reject.NoCoverArt)
@@ -55,6 +60,20 @@ func CheckAlbum(files []FileResult, extras []string) AlbumResult {
 		res.Warnings = append(res.Warnings, reject.TrackTotalDiffers)
 	}
 	return res
+}
+
+// albumLevel measures files as one programme: the relative gate runs over
+// every track's blocks together, so a quiet track counts against the
+// album's loud ones, as BS.1770 gates a single stream.
+func albumLevel(files []FileResult) (loud, peak *float64) {
+	blocks := histogram{}
+	for _, f := range files {
+		blocks.merge(f.blocks)
+		if f.TruePeak != nil && (peak == nil || *f.TruePeak > *peak) {
+			peak = f.TruePeak
+		}
+	}
+	return loudness(blocks), peak
 }
 
 // discTracks groups position-sorted files by disc, in disc order.
