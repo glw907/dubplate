@@ -30,9 +30,9 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
 
 ## Next action
 1. Milestone `catalog` is the next chain: spec `docs/specs/2026-12-14-catalog.md`, approved by Geoff on 2026-12-14,
-   with its evidence and proposed records 0072 to 0081 in `docs/research/2026-12-14-catalog.md`. Eight of its 17
-   tasks are merged (PRs #93 to #100). The chain runs in the `catalog-chain` tab, started 2026-12-16 for an unattended
-   run; it builds `admit-unlisted`, then stops for Geoff's merge. Every merge is Geoff's. The chain runs on pavilion,
+   with its evidence and proposed records 0072 to 0081 in `docs/research/2026-12-14-catalog.md`. Nine of its 17
+   tasks are merged (PRs #93 to #101). The chain runs in the `catalog-chain` tab, started 2026-12-16, and every merge
+   is Geoff's. The chain runs on pavilion,
    whose `~/Music` three tasks read. Launch prompt, in a chain session from this checkout:
    `Start the chain for docs/specs/2026-12-14-catalog.md by building-from-specs "Chains": run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-14-catalog.md, by building-from-specs "Chains".`
 2. Spec `docs/specs/2026-12-15-launch-groundwork.md`, approved by Geoff on 2026-12-16, runs beside it: four
