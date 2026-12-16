@@ -30,19 +30,25 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
 
 ## Next action
 1. Milestone `catalog` is the next chain: spec `docs/specs/2026-12-14-catalog.md`, approved by Geoff on 2026-12-14,
-   with its evidence and proposed records 0072 to 0081 in `docs/research/2026-12-14-catalog.md`. Its 17 tasks run
-   as the spec's `Stops:` line orders them; every merge is Geoff's but `applied-relations`, which is Show. The
-   chain runs on pavilion, whose `~/Music` three tasks read. Launch prompt, in a chain session from this checkout:
+   with its evidence and proposed records 0072 to 0081 in `docs/research/2026-12-14-catalog.md`. Eight of its 17
+   tasks are merged (PRs #93 to #100). The chain runs in the `catalog-chain` tab, started 2026-12-16 for an unattended
+   run; it builds `admit-unlisted`, then stops for Geoff's merge. Every merge is Geoff's. The chain runs on pavilion,
+   whose `~/Music` three tasks read. Launch prompt, in a chain session from this checkout:
    `Start the chain for docs/specs/2026-12-14-catalog.md by building-from-specs "Chains": run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-14-catalog.md, by building-from-specs "Chains".`
-2. Workstation PR #334 (`glw907/workstation`) adds `internal/catalog/**` to dubplate's Ask-only list in
+2. Spec `docs/specs/2026-12-15-launch-groundwork.md`, approved by Geoff on 2026-12-16, runs beside it: four
+   independent Ask tasks from milestone `launch` (`unit-hardening`, `deploy-orpheus`, `link-fragment`,
+   `fuzz-trigger`), none touching orpheus, each ending in a pull request for Geoff's next sitting. Evidence is in
+   `docs/research/2026-12-15-launch-groundwork.md`. Launch prompt, in a chain session from this checkout:
+   `Start the chain for docs/specs/2026-12-15-launch-groundwork.md by building-from-specs "Chains": run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-15-launch-groundwork.md, by building-from-specs "Chains".`
+3. Workstation PR #334 (`glw907/workstation`) adds `internal/catalog/**` to dubplate's Ask-only list in
    `claude-show-merge`, to match `dubplate-build`'s risk map. It waits for Geoff's merge; every catalog task is Ask
    by its other paths meanwhile. The spec's other two steps for Geoff's session wait on `catalog-package` and
    `gate-housekeeping` merging.
-3. The brainstorm moved supporters, buy links, the artist's website, and each member's generated mark to `library`
+4. The brainstorm moved supporters, buy links, the artist's website, and each member's generated mark to `library`
    (#332), and uploaded profile pictures to `IDEAS.md`. With incomplete albums on, any number of tracks is admitted,
    and a fuller copy waits for `queue`'s replace decision (Geoff, 2026-12-14).
-4. At `launch`, Geoff enters the Discogs token on "Covers and photos"; no template row or shell step carries it.
-5. A full backlog sweep is due (`check-backlog --due`). The findings #223 to #327 that no catalog file touches stay
+5. At `launch`, Geoff enters the Discogs token on "Covers and photos"; no template row or shell step carries it.
+6. A full backlog sweep is due (`check-backlog --due`). The findings #223 to #327 that no catalog file touches stay
    unplaced until it runs.
 
 ## Open decisions

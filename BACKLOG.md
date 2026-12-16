@@ -341,6 +341,8 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   interstitial identity lockup, and the favicon lists and the scheme-change toggle, which merge into the architecture
   read's findings at the `webapp` icons table and the theme toggle (`SiteHeader.svelte:34`, `:67-69`). Split from #57
   by the 2026-12-14 catalog sweep. #web #milestone:launch (2026-12-14)
+  Reworded 2026-12-16: the favicon table (`7cb67bcb`) and the scheme toggle (`08816fad`) landed. The masked line and
+  the interstitial lockup stay.
   Placement: milestone launch.
 - [ ] **#198** Write the spec that retires `internal/backup`, the `dubplate-server backup` verb, and rclone, then
   trims rung 16's backup scope (`docs/specs/2026-10-05-rungs-12-16-replan-design.md`). Geoff ruled on 2026-11-29 that
@@ -368,6 +370,7 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   hook (`web/src/lib/auth/link-token.ts:24`) moves the token into memory and does not strip a fragment, so it changes
   with the link. Changes the link contract the mail, the page, and consumption share. The runbook mitigation (drop the
   query from the access log) landed in 5d-ii. From UNI-5d L1, 2026-10-05 #security *(swept 2026-11-30)*
+  Taken by spec docs/specs/2026-12-15-launch-groundwork.md, task link-fragment (2026-12-16). The item's `web/src/lib/auth/link-token.ts:24` is live.
   Placement: milestone launch.
 - [ ] **#103** Offer a local snapshot command for host backups (`dubplate-server snapshot --to DIR`) The media server
   backs up `/var/lib/dubplate` nightly with restic. Today it stops dubplate for a few seconds, copies `auth` and
@@ -411,20 +414,29 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   root; the state-dir leg's `deploy.sh` check is a substring `grep` (a commented-out line passes); `backup`,
   `restore`, and `member` apply only the lexical staging-versus-library check, and staging is never checked against
   `DUBPLATE_STATE_DIR`. Found by the `intake-1` pass, 2026-10-12 #ops #milestone:launch *(swept 2026-12-07)*
+  Partly taken by spec docs/specs/2026-12-15-launch-groundwork.md, task deploy-orpheus (2026-12-16): the state-dir leg's substring grep and the library
+  root's re-own. Reworded 2026-12-16: what stays is the empty-staging check and the `/srv/music` listing at the first
+  deploy (a host fact the narrowing waits on), and the lexical checks in `backup`, `restore`, and `member`.
   Placement: milestone launch.
 - [ ] **#106** `deploy.sh` leaves the unit and the binary owned by the sender's uid, and its check-mode rsync compares
   size and mtime. Finding G9, `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #bug #infra
   #milestone:launch *(swept 2026-12-07)*
+  Taken by spec docs/specs/2026-12-15-launch-groundwork.md, task deploy-orpheus (2026-12-16).
   Placement: milestone launch.
 - [ ] **#107** Move `deploy.sh`'s hand-copied hardening to a unit the gate verifies, add a `systemd-analyze security`
   leg, and close the serve unit's hardening gaps. Finding G13, `docs/research/2026-11-10-whole-repo-review.md`,
   2026-11-10 #infra #milestone:launch *(swept 2026-11-30)*
+  Taken by spec docs/specs/2026-12-15-launch-groundwork.md, tasks deploy-orpheus (the oneshot unit and the runbook lists) and unit-hardening (the serve
+  unit's gaps and the `systemd-analyze security` leg) (2026-12-16).
   Placement: milestone launch.
 - [ ] **#120** The residue of `cleanup-web` (PR #15): W4's page scaffolding in the login, interstitial, and error
   route files, and W5's unused component-layer rules in `components.css` (`web/scripts/gates/g1.ts` documents them as
   the one route to a status colour). The admin shell, the single `fetch` site, the button sizes, and the state and
   token nits landed. Findings W4 and W5, `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #web
   #milestone:launch *(swept 2026-11-30)*
+  Reworded 2026-12-16: W4 stays. W5 is a question for Geoff: whether a status family's component rules (dash, info,
+  badge and link variants, `mono-label`, `slide-home`) stay before any page renders them, since `control-system`
+  built the dash rules and their rendered contrast row.
   Placement: milestone launch.
 - [ ] **#203** Make dubplate's non-secret server settings literals in the env template. Geoff's shell stopped loading
   `~/.local/secrets` (workstation PR #324, task `launch-env` of the 2026-12-06 secrets-env spec), so a value comes
@@ -445,6 +457,7 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   one address. Read the steps against Debian 13, which orpheus runs. Runbook `:832` ("HOST defaults to the
   maintainers' server") follows. Source: the plan-ready research (`docs/research/2026-12-07-plan-ready.md`) #infra
   #bug (2026-12-07)
+  Taken by spec docs/specs/2026-12-15-launch-groundwork.md, task deploy-orpheus (2026-12-16): the code half; the host checks wait for `launch`.
   Placement: milestone launch.
 - [ ] **#205** Delete `scripts/provision.sh`, `scripts/firewall-rules.json`, and `cloud-init/`: household-it lays
   down orpheus, so nothing here provisions a host. Take the `scripts/check.sh` lines that name them (`:18`, `:110`,
@@ -453,12 +466,15 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   in `.claude/settings.json` names them. Source: the plan-ready research (`docs/research/2026-12-07-plan-ready.md`)
   #infra #cleanup (2026-12-07)
   Taken by spec docs/specs/2026-12-14-catalog.md, task gate-housekeeping (2026-12-14); `.claude/instructions/api-access.md:10` is a step for Geoff's session.
+  Reworded 2026-12-16: done by PR #97 but for `README.md:18`, taken by spec docs/specs/2026-12-15-launch-groundwork.md, task deploy-orpheus (2026-12-16).
   Placement: milestone launch.
 - [ ] **#206** Match `docs/server-runbook.md`'s install order to household-it's `roles/dubplate-host/contract.txt`, so
   a renumbered step fails a check, and settle which file carries the trusted-proxy rows (the role's
   `/etc/dubplate/trusted-proxy.env` or the template's rows in `server.env`). The role's `contract.txt:1` and
   `install.sh:2-3` cite different steps today. Source: the plan-ready research
   (`docs/research/2026-12-07-plan-ready.md`) #infra #docs (2026-12-07)
+  Reworded 2026-12-16: spec docs/specs/2026-12-15-launch-groundwork.md, task deploy-orpheus, settles the proxy rows: they go in the env template,
+  as runbook step 8 has them. The install-order check stays.
   Placement: milestone launch.
 - [ ] **#207** Bring pavilion's `~/Music` into dubplate on orpheus with `catalog`'s folder-admit command.
   Geoff, 2026-12-07: "The music comes from this workstation."
@@ -471,6 +487,20 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   its restore requires `/var/lib/dubplate`, a gap that stays latent until dubplate has a unit on orpheus. Check it is
   closed before the first deploy. Source: the plan-ready research (`docs/research/2026-12-07-plan-ready.md`) #infra
   (2026-12-07)
+  Placement: milestone launch.
+- [ ] **#341** Rewrite the runbook's sign-in link paragraph once the token rides the fragment `#docs` `#auth` *(2026-12-16)*
+  `docs/server-runbook.md:702`, "Keep the sign-in link out of the access log", describes the `?t=` query form.
+  `link-fragment` of `docs/specs/2026-12-15-launch-groundwork.md` moves the token to the fragment, but the runbook is `deploy-orpheus`' file
+  tonight. Found by that spec.
+  Placement: milestone launch.
+- [ ] **#342** Tell household-it that `roles/dubplate-host/trusted-proxy.env` goes unread `#infra` *(2026-12-16)*
+  `deploy-orpheus` of `docs/specs/2026-12-15-launch-groundwork.md` puts the trusted-proxy rows in dubplate's env template, so the role's file is
+  never read once that task merges. A note for household-it's session. Found by that spec.
+  Placement: milestone launch.
+- [ ] **#343** Prove the fuzz run starts for a change to `internal/fsys/path.go` alone `#infra` *(2026-12-16)*
+  `fuzz-trigger` of `docs/specs/2026-12-15-launch-groundwork.md` adds the path to `fuzz.yml`'s triggers, and its own pull request edits `fuzz.yml`, which
+  starts the run regardless. The first pull request that touches only `internal/fsys/path.go` shows the trigger works.
+  Found by that spec.
   Placement: milestone launch.
 
 ## On touch
@@ -488,6 +518,7 @@ Items that wait for work on a named path.
   `.github/workflows/fuzz.yml` triggers on `internal/engine/tagio/**` and `internal/intake/gate/**` only. `ValidPath`
   moved to `internal/fsys/path.go`, which `FuzzValidPath` now calls, so a change to that file alone skips the 10-minute
   fuzz run. Found by `catalog-package` (PR #93).
+  Taken by spec docs/specs/2026-12-15-launch-groundwork.md, task fuzz-trigger (2026-12-16). The live proof, a pull request touching only `path.go`, is #343.
   Placement: on touch `.github/workflows/fuzz.yml`.
 
 - [ ] **#338** Treat `submission_files.original_tags` as member text in every reader `#improvement` `#pipeline` *(2026-12-15)*
@@ -677,6 +708,9 @@ Items that wait for work on a named path.
   secret literal (`check_test.go:174`) accepts fixture links. Redact `Cookie` and `t` from logged records, and have
   `check` or `serve` refuse the fixture secret. Found by `cleanup-gate`'s security read (PR #13) #improvement #infra
   (2026-11-16) *(swept 2026-11-30)*
+  Swept 2026-12-16: the `?t=` log clause ends once `link-fragment` of `docs/specs/2026-12-15-launch-groundwork.md`
+  merges, since no request carries the token; the `Cookie` log, the unauthenticated servers, and the fixture-secret
+  check stay.
   Placement: on touch `cmd/dubplate-server/rendered_test.go`.
 - [ ] **#14** Align `web/package.json`'s `engines` (`>=22.17`) with the Makefile's web target, which refuses a Node
   major below 24; the runbook follows the Makefile. From 5d-ii Task 9A, 2026-10-05 #infra *(swept 2026-11-30)*
