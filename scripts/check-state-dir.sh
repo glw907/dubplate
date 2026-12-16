@@ -79,6 +79,12 @@ elif ! grep -qF "stat -c '%U %a'" <<<"$contract_loop"; then
   echo "check-state-dir.sh: state-dir: the HOST_CONTRACT_DIRS loop in scripts/deploy.sh never reads an owner and mode with stat" >&2
   state_ok=false
 fi
+for leaf in "${server_leaves[@]}"; do
+  if [[ " ${contract_leaves[*]} " == *" $leaf "* ]]; then
+    echo "check-state-dir.sh: state-dir: DUBPLATE_SERVER_LEAVES names $leaf, which HOST_CONTRACT_DIRS lists; deploy.sh must not create it" >&2
+    state_ok=false
+  fi
+done
 for dir in "${contract_dirs[@]}"; do
   if grep -qE "install -d .*$dir( |\"|$)" <<<"$deploy_code"; then
     echo "check-state-dir.sh: state-dir: scripts/deploy.sh creates $dir, which is household-it's to lay down" >&2
