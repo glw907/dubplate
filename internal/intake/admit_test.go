@@ -29,6 +29,7 @@ func meteredAlbum(t *testing.T) [][]byte {
 	long := func(seed uint64, n int) []byte {
 		s := cdTrack(seed, n)
 		s.blocks = 20
+		s.tags = append(s.tags, [2]string{"GENRE", "Trip Hop"})
 		return s.encode(t)
 	}
 	return [][]byte{long(1, 1), long(2, 2)}
@@ -58,6 +59,7 @@ func enteredAlbum(titles []string, data ...[]byte) submissionRequest {
 	year := 1994
 	n.route = routeUnlisted
 	n.entered = entered{artist: "Portishead", album: "Dummy", year: &year}
+	n.storeURL = "https://shop.example.invalid/dummy"
 	for i := range n.manifest.Files {
 		if i >= len(titles) {
 			n.manifest.Files[i].Path = "folder.jpg"
@@ -117,16 +119,19 @@ type albumRow struct {
 	unit, source, title, artist, titleKey, artistKey string
 	relDir                                           []byte
 	year, discTotal, admittedAt                      int64
-	loudness                                         sql.NullFloat64
+	loudness, truePeak                               sql.NullFloat64
+	albumKey                                         []byte
+	storeURL                                         sql.NullString
 }
 
 func readAlbum(t *testing.T, f *admitFixture, sub id.ID) albumRow {
 	t.Helper()
 	var a albumRow
 	err := f.h.QueryRow(deadline(t), `SELECT user_id, unit, source, title, artist, title_sort_key, artist_sort_key,
-		rel_dir, year, disc_total, admitted_at, loudness FROM albums WHERE submission_id = ?`, sub).Scan(
+		rel_dir, year, disc_total, admitted_at, loudness, true_peak, album_key, store_url
+		FROM albums WHERE submission_id = ?`, sub).Scan(
 		&a.user, &a.unit, &a.source, &a.title, &a.artist, &a.titleKey, &a.artistKey,
-		&a.relDir, &a.year, &a.discTotal, &a.admittedAt, &a.loudness)
+		&a.relDir, &a.year, &a.discTotal, &a.admittedAt, &a.loudness, &a.truePeak, &a.albumKey, &a.storeURL)
 	if err != nil {
 		t.Fatalf("read album of %s: %v", sub, err)
 	}
@@ -139,13 +144,15 @@ type trackRow struct {
 	size                                       int64
 	title, artist, titleKey                    string
 	audioKey, fileHash                         []byte
-	loudness                                   sql.NullFloat64
+	loudness, truePeak                         sql.NullFloat64
+	genre                                      sql.NullString
 }
 
 func readTracks(t *testing.T, f *admitFixture, sub id.ID) []trackRow {
 	t.Helper()
 	rows, err := f.h.Query(deadline(t), `SELECT t.rel_path, t.disc, t.track, t.sample_rate, t.bits_per_sample, t.channels,
-		t.samples, t.size, t.title, t.artist, t.title_sort_key, t.audio_key, t.file_hash, t.loudness
+		t.samples, t.size, t.title, t.artist, t.title_sort_key, t.audio_key, t.file_hash, t.loudness,
+		t.true_peak, t.genre
 		FROM tracks t JOIN albums a ON a.id = t.album_id WHERE a.submission_id = ? ORDER BY t.rel_path`, sub)
 	if err != nil {
 		t.Fatal(err)
@@ -155,7 +162,7 @@ func readTracks(t *testing.T, f *admitFixture, sub id.ID) []trackRow {
 	for rows.Next() {
 		var r trackRow
 		if err := rows.Scan(&r.relPath, &r.disc, &r.track, &r.rate, &r.bits, &r.channels, &r.samples, &r.size,
-			&r.title, &r.artist, &r.titleKey, &r.audioKey, &r.fileHash, &r.loudness); err != nil {
+			&r.title, &r.artist, &r.titleKey, &r.audioKey, &r.fileHash, &r.loudness, &r.truePeak, &r.genre); err != nil {
 			t.Fatal(err)
 		}
 		out = append(out, r)
@@ -224,6 +231,17 @@ func TestAdmitUnlisted(t *testing.T) {
 			a.relDir, a.year, a.discTotal, a.admittedAt)
 	}
 
+	gateAlbum := gateLevels(t, f, `SELECT album_key, loudness, true_peak FROM submissions WHERE id = ?`, c.id)
+	if !bytes.Equal(a.albumKey, gateAlbum.key) || len(a.albumKey) != 32 {
+		t.Errorf("album key %x, want the gate's %x", a.albumKey, gateAlbum.key)
+	}
+	if !gateAlbum.loudness.Valid || a.loudness != gateAlbum.loudness || a.truePeak != gateAlbum.truePeak {
+		t.Errorf("album level %v %v, want the gate's measured %v %v", a.loudness, a.truePeak, gateAlbum.loudness, gateAlbum.truePeak)
+	}
+	if a.storeURL.String != "https://shop.example.invalid/dummy" {
+		t.Errorf("store link %v, want https://shop.example.invalid/dummy", a.storeURL)
+	}
+
 	got := readTracks(t, f, c.id)
 	want := []struct{ rel, title string }{
 		{"Portishead/Dummy/01 Mysterons.flac", "Mysterons"},
@@ -267,8 +285,25 @@ func TestAdmitUnlisted(t *testing.T) {
 		if text(tags.Album) != "Dummy" || text(tags.AlbumArtist) != "Portishead" || text(tags.Title) != w.title {
 			t.Errorf("track %d tags album %q, album artist %q, title %q", i, text(tags.Album), text(tags.AlbumArtist), text(tags.Title))
 		}
-		if !r.loudness.Valid || tags.RGTrackGain == nil || math.Abs(*tags.RGTrackGain-(-18-r.loudness.Float64)) > 0.005 {
-			t.Errorf("track %d gain tag %v against stored loudness %v, want -18 less the loudness", i, tags.RGTrackGain, r.loudness)
+		gateTrack := gateLevels(t, f, `SELECT audio_key, loudness, true_peak FROM submission_files
+			WHERE submission_id = ? AND rel_path = CAST(? AS BLOB)`, c.id, []string{"01.flac", "02.flac"}[i])
+		if !gateTrack.loudness.Valid || r.loudness != gateTrack.loudness || r.truePeak != gateTrack.truePeak {
+			t.Errorf("track %d level %v %v, want the gate's measured %v %v", i, r.loudness, r.truePeak, gateTrack.loudness, gateTrack.truePeak)
+		}
+		if r.genre.String != "Trip Hop" || len(tags.Genres) != 1 || tags.Genres[0] != "Trip Hop" {
+			t.Errorf("track %d genre row %v, tag %q; want Trip Hop in both", i, r.genre, tags.Genres)
+		}
+		if tags.RGTrackGain == nil || math.Abs(*tags.RGTrackGain-(-18-gateTrack.loudness.Float64)) > 0.005 {
+			t.Errorf("track %d gain tag %v, want -18 less the gate's loudness %v", i, tags.RGTrackGain, gateTrack.loudness)
+		}
+		if tags.RGTrackPeak == nil || math.Abs(*tags.RGTrackPeak-math.Pow(10, gateTrack.truePeak.Float64/20)) > 1e-6 {
+			t.Errorf("track %d peak tag %v, want the gate's true peak %v as an amplitude", i, tags.RGTrackPeak, gateTrack.truePeak)
+		}
+		if tags.RGAlbumGain == nil || math.Abs(*tags.RGAlbumGain-(-18-gateAlbum.loudness.Float64)) > 0.005 {
+			t.Errorf("track %d album gain tag %v, want -18 less the album's loudness %v", i, tags.RGAlbumGain, gateAlbum.loudness)
+		}
+		if tags.RGAlbumPeak == nil || math.Abs(*tags.RGAlbumPeak-math.Pow(10, gateAlbum.truePeak.Float64/20)) > 1e-6 {
+			t.Errorf("track %d album peak tag %v, want the album's true peak %v as an amplitude", i, tags.RGAlbumPeak, gateAlbum.truePeak)
 		}
 	}
 	if scanGot, err := os.ReadFile(filepath.Join(root, "Portishead/Dummy/folder.jpg")); err != nil || !bytes.Equal(scanGot, scan) {
@@ -290,6 +325,46 @@ func TestAdmitUnlisted(t *testing.T) {
 		t.Errorf("journal rows = %v, want one done", got)
 	}
 	assertStatesMatchEvents(t, f.h)
+}
+
+// levels are a key and a measured level the gate recorded.
+type levels struct {
+	key                []byte
+	loudness, truePeak sql.NullFloat64
+}
+
+// gateLevels reads one row of what the gate recorded.
+func gateLevels(t *testing.T, f *admitFixture, query string, args ...any) levels {
+	t.Helper()
+	var l levels
+	if err := f.h.QueryRow(deadline(t), query, args...).Scan(&l.key, &l.loudness, &l.truePeak); err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+// TestAdmitterIsNotWokenByItsOwnWrites: reaching accepted pokes the
+// admitter, and its own plan and admit writes leave no poke waiting, so
+// an album whose admission fails is tried again at the next sweep or
+// acceptance, never in a loop. Fixture state: one accepted unlisted
+// album.
+func TestAdmitterIsNotWokenByItsOwnWrites(t *testing.T) {
+	f := newAdmitFixture(t)
+	m := member(t, f.h)
+	f.acceptedUnlisted(t, m, []string{"Mysterons", "Sour Times"}, meteredAlbum(t)...)
+	select {
+	case <-f.s.admitWake:
+	default:
+		t.Fatal("reaching accepted left no poke for the admitter")
+	}
+	if n := f.admitAll(t); n != 1 {
+		t.Fatalf("admitter took %d, want 1", n)
+	}
+	select {
+	case <-f.s.admitWake:
+		t.Error("the admitter's own writes left a poke waiting")
+	default:
+	}
 }
 
 func mustTags(t *testing.T, path string) tagio.TagSet {

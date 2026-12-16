@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -126,8 +127,10 @@ func (in *Intake) admitOne(ctx context.Context, lib *os.Root, sub id.ID) error {
 // directory already gone means the rename ran and the commit was lost;
 // that entry stays open for recovery.
 func (in *Intake) abandon(ctx context.Context, p *planned) error {
-	if _, err := in.root.Stat(buildDir(p.sub)); err != nil {
+	if _, err := in.root.Stat(buildDir(p.sub)); errors.Is(err, fs.ErrNotExist) {
 		return nil
+	} else if err != nil {
+		return fmt.Errorf("find the build directory: %w", err)
 	}
 	err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, _ int64) error {
 		return catalog.CloseMove(ctx, tx, p.move.ID, false)
@@ -241,24 +244,33 @@ func (in *Intake) build(ctx context.Context, sub id.ID) (*built, error) {
 	if err := in.root.MkdirAll(dir, 0o750); err != nil {
 		return nil, fmt.Errorf("make the build directory: %w", err)
 	}
-	for _, f := range files {
-		staged := uploadName(f.id)
+	staged := func(f keptFile) string {
 		if s.container == gate.ContainerZip {
-			staged = path.Join(extractDir(sub), f.id.String())
+			return path.Join(extractDir(sub), f.id.String())
 		}
-		if f.role == roleExtra {
-			x, err := in.buildExtra(dir, staged, f)
-			if err != nil {
-				return nil, err
-			}
-			b.extras = append(b.extras, x)
+		return uploadName(f.id)
+	}
+	// Tracks go first, so an extra whose portable name meets a track's
+	// takes the numbered name and never the track's.
+	for _, f := range files {
+		if f.role != roleAudio {
 			continue
 		}
-		t, err := in.buildTrack(dir, staged, f, b.album, perDisc[discOf(f)])
+		t, err := in.buildTrack(dir, staged(f), f, b.album, perDisc[discOf(f)])
 		if err != nil {
 			return nil, err
 		}
 		b.tracks = append(b.tracks, t)
+	}
+	for _, f := range files {
+		if f.role != roleExtra {
+			continue
+		}
+		x, err := in.buildExtra(dir, staged(f), f)
+		if err != nil {
+			return nil, err
+		}
+		b.extras = append(b.extras, x)
 	}
 	return b, nil
 }
@@ -283,11 +295,13 @@ func (in *Intake) buildTrack(dir, staged string, f keptFile, a catalog.Album, di
 			return builtTrack{}, fmt.Errorf("read the original tags of %s: %w", f.rel, err)
 		}
 	}
+	// A fallback is member text no form checked, so it is cleaned as a
+	// name from MusicBrainz is.
 	if title == "" && file.Title != nil {
-		title = strings.TrimSpace(*file.Title)
+		title = releaseName(*file.Title)
 	}
 	if title == "" {
-		title = strings.TrimSuffix(path.Base(string(f.rel)), path.Ext(string(f.rel)))
+		title = releaseName(strings.TrimSuffix(path.Base(string(f.rel)), path.Ext(string(f.rel))))
 	}
 	artist := strings.TrimSpace(f.artist)
 	if artist == "" {
@@ -315,7 +329,7 @@ func (in *Intake) buildTrack(dir, staged string, f keptFile, a catalog.Album, di
 	out.file, out.name = f.id, name
 	var genre string
 	if len(file.Genres) > 0 {
-		genre = file.Genres[0]
+		genre = releaseName(file.Genres[0])
 	}
 	return builtTrack{builtFile: out, track: catalog.Track{
 		ID: id.New(), Disc: disc, Track: number, Title: title, Artist: artist, Genre: genre,
@@ -494,7 +508,9 @@ func (in *Intake) admit(ctx context.Context, tx *store.Tx, at int64, lib *os.Roo
 }
 
 // renameIn moves p's build directory to its final directory under lib,
-// refusing an existing target, then syncs both parent directories.
+// refusing an existing target, then syncs both parent directories. Once
+// the rename has run, a failed sync is logged and not returned: an error
+// would roll back the rows of an album already in the library.
 func (in *Intake) renameIn(lib *os.Root, p *planned) error {
 	from, err := in.root.Open(admitDir)
 	if err != nil {
@@ -510,7 +526,10 @@ func (in *Intake) renameIn(lib *os.Root, p *planned) error {
 	if err := fsys.RenameNoReplace(from, p.sub.String(), to, finalName); err != nil {
 		return fmt.Errorf("move the album into the library: %w", err)
 	}
-	return errors.Join(to.Sync(), from.Sync())
+	if err := errors.Join(to.Sync(), from.Sync()); err != nil {
+		in.cfg.Log.Error("intake: sync the directories of an admitted album", "submission", p.sub.String(), "error", err)
+	}
+	return nil
 }
 
 // releaseReservation sets submission sub's reservation to zero: an

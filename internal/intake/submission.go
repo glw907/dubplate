@@ -127,19 +127,27 @@ func newSubmissions(h *store.Handle, log *slog.Logger, staging string, now func(
 // update runs fn in one store Update, handing it the instant every row
 // the write stamps carries. The instant is read inside the write, once
 // it holds the store's write lock, so writes stamp in the order they
-// commit, which the admitter's order reads (#237). A write that commits
-// pokes the admitter.
+// commit, which the admitter's order reads (#237). A write that moved a
+// submission to accepted pokes the admitter once it commits, and no
+// other write does, so the admitter's own writes never wake it again.
 func (s *submissions) update(ctx context.Context, fn func(ctx context.Context, tx *store.Tx, at int64) error) error {
 	ctx, cancel := context.WithTimeout(ctx, writeWait)
 	defer cancel()
+	accepted := new(bool)
+	ctx = context.WithValue(ctx, acceptedKey{}, accepted)
 	err := s.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		*accepted = false
 		return fn(ctx, tx, s.now().UnixMicro())
 	})
-	if err == nil {
+	if err == nil && *accepted {
 		nudge(s.admitWake)
 	}
 	return err
 }
+
+// acceptedKey keys the flag an update's context carries, which move sets
+// when the write moves a submission to accepted.
+type acceptedKey struct{}
 
 // poke tells the worker to look at the queue without blocking.
 func (s *submissions) poke() {
@@ -413,6 +421,9 @@ func move(ctx context.Context, tx *store.Tx, sub id.ID, at int64, to state, reas
 	if _, err := tx.Exec(ctx, `UPDATE submissions SET state = ?, updated_at = ? WHERE id = ? AND state = ?`,
 		to, at, sub, current); err != nil {
 		return fmt.Errorf("move submission to %s: %w", to, err)
+	}
+	if flag, ok := ctx.Value(acceptedKey{}).(*bool); ok && to == stateAccepted {
+		*flag = true
 	}
 	return appendEvent(ctx, tx, sub, at, string(to), reason)
 }

@@ -57,6 +57,7 @@ func (in *Intake) sweep(ctx context.Context) {
 		log.Error("intake: sweep cleanup", "error", err)
 	}
 	in.subs.poke()
+	nudge(in.subs.admitWake)
 	stalled, err := in.markStalled(ctx, w.stallAfter)
 	if err != nil {
 		log.Error("intake: sweep stall", "error", err)
