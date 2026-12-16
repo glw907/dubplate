@@ -107,8 +107,10 @@ unset "${!DUBPLATE_@}"
 #   corpus          full form under --reduced; otherwise its leg runs
 #                   whole
 #   photos          the integrity leg already runs whole
-#   ops             systemd, env and the deploy script: their legs
-#                   already run whole; the full form under --reduced
+#   ops             systemd, env and the deploy script: their legs (unit
+#                   verification, unit exposure at most 1.2, and the
+#                   state-dir agreement) already run whole; the full
+#                   form under --reduced
 #   Python tooling  tools/unidecode-table: ruff already runs whole; the
 #                   full form under --reduced
 #   no effect       docs, .claude, tools/venv, the top-level
@@ -943,6 +945,34 @@ if [ "$mode" != "reduced" ]; then
     status=1
   else
     echo "check.sh: systemd-analyze verify clean, modulo the expected box-only ExecStart paths."
+  fi
+
+  leg "systemd unit exposure (systemd-analyze security)"
+  # Every service unit scores at or below the threshold, in tenths of a
+  # point: 12 is an exposure of 1.2. systemd-analyze exits nonzero when any
+  # unit scores above it. --offline=yes reads the unit files alone, so no
+  # unit need be loaded on this machine. Each unit's score prints, and a
+  # unit that prints no score fails the leg.
+  exposure_threshold=12
+  shopt -s nullglob
+  service_files=(systemd/*.service)
+  shopt -u nullglob
+  if [ "${#service_files[@]}" -eq 0 ]; then
+    echo "check.sh: no service units under systemd/ to score." >&2
+    status=1
+  else
+    exposure_status=0
+    exposure_output="$(systemd-analyze security --offline=yes --threshold="$exposure_threshold" "${service_files[@]}" 2>&1)" || exposure_status=$?
+    overall="$(grep 'Overall exposure level' <<<"$exposure_output" || true)"
+    echo "$overall"
+    if [ "$exposure_status" -ne 0 ]; then
+      echo "$exposure_output" >&2
+      echo "check.sh: a unit scores above ${exposure_threshold} tenths, or systemd-analyze security failed (exit ${exposure_status})." >&2
+      status=1
+    elif [ "$(grep -c . <<<"$overall")" -ne "${#service_files[@]}" ]; then
+      echo "check.sh: ${#service_files[@]} service units, but systemd-analyze printed a score for a different number." >&2
+      status=1
+    fi
   fi
 
   leg "state-dir agreement (env template, every dubplate-server unit, deploy.sh)"

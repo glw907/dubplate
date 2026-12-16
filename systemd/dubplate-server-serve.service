@@ -62,7 +62,16 @@ ProtectSystem=strict
 ProtectHome=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
+# serve opens no device node, sets no clock, and never names its host.
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+# Other users' processes are hidden in /proc.
+ProtectProc=invisible
+# serve uses no SysV IPC, so nothing survives a stop.
+RemoveIPC=yes
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
@@ -70,6 +79,10 @@ LockPersonality=yes
 # Go does not map writable executable memory.
 MemoryDenyWriteExecute=yes
 SystemCallFilter=@system-service
+# No call serve makes needs either set: it changes no owner, user, root, or
+# resource limit by a call those sets hold. Go raises its open-file limit
+# through prlimit64, which @resources does not hold.
+SystemCallFilter=~@privileged @resources
 SystemCallArchitectures=native
 AmbientCapabilities=
 CapabilityBoundingSet=
