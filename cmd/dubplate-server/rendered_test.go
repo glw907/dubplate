@@ -204,7 +204,10 @@ var renderedBaseManifest = []renderedRow{
 	{id: "auth/login/busy-focus"},
 	{id: "auth/login/different-address-focus"},
 	{id: "auth/interstitial/token-order", consumptions: 1},
-	{id: "auth/interstitial/token-order/fragment", consumptions: 1},
+	{id: "auth/interstitial/query-token-ignored"},
+	{id: "auth/interstitial/empty-fragment-token"},
+	{id: "auth/interstitial/both-tokens"},
+	{id: "auth/interstitial/second-link"},
 	{id: "auth/interstitial/signed-in", consumptions: 1},
 	{id: "auth/interstitial/refused-reload"},
 	{id: "auth/interstitial/refused-reload/fragment"},
@@ -679,7 +682,8 @@ func mintLinkFor(ctx context.Context, environ []string, address string) (string,
 	if err != nil {
 		return "", fmt.Errorf("join the link path: %w", err)
 	}
-	return link + "?t=" + url.QueryEscape(token), nil
+	// The mailed form (record 0082): the token rides in the fragment.
+	return link + "#t=" + url.QueryEscape(token), nil
 }
 
 // mintRequest is the capture matrix's own request shape to [mintServer]:
@@ -959,12 +963,11 @@ func TestRendered(t *testing.T) {
 	brandingSrv := startBrandingServer(t)
 	operatorSrv := startOperatorServer(t)
 
-	// The token-ordering row, its fragment variant, and the
-	// state-table's own `signed_in` row each spend one real, single-use
-	// link, so each gets its own: reusing one would leave a later row
-	// consuming an already-spent link.
+	// The token-ordering row and the state-table's own `signed_in` row
+	// each spend one real, single-use link, so each gets its own:
+	// reusing one would leave a later row consuming an already-spent
+	// link.
 	loginLinkOrdering := mintRenderedLink(t, environ, renderedAdminAddress)
-	loginLinkOrderingFragment := mintRenderedLink(t, environ, renderedAdminAddress)
 	loginLinkSignedIn := mintRenderedLink(t, environ, renderedAdminAddress)
 
 	// The add-member row signs the fixture admin in once; the non-admin
@@ -998,7 +1001,6 @@ func TestRendered(t *testing.T) {
 		"DUBPLATE_RENDERED_SITE_NAME="+renderedSiteName,
 		"DUBPLATE_RENDERED_ADMIN_DISPLAY_NAME="+renderedAdminDisplayName,
 		"DUBPLATE_RENDERED_LOGIN_LINK_ORDERING="+loginLinkOrdering,
-		"DUBPLATE_RENDERED_LOGIN_LINK_ORDERING_FRAGMENT="+loginLinkOrderingFragment,
 		"DUBPLATE_RENDERED_LOGIN_LINK_SIGNED_IN="+loginLinkSignedIn,
 		"DUBPLATE_RENDERED_MEMBERS_ADD_LINK="+membersAddLink,
 		"DUBPLATE_RENDERED_MEMBERS_NON_ADMIN_LINK="+membersNonAdminLink,

@@ -534,7 +534,8 @@ func TestNewServeShell_MintedLinkRoutesToRegisteredLoginSubtree(t *testing.T) {
 			}
 			gotPaths[i] = u.Path
 
-			r := httptest.NewRequest(http.MethodGet, u.Path+"?"+u.RawQuery, nil)
+			// RequestURI is what a browser sends: the fragment stays behind.
+			r := httptest.NewRequest(http.MethodGet, u.RequestURI(), nil)
 			rec := httptest.NewRecorder()
 			shell.Handler().ServeHTTP(rec, r)
 
@@ -587,6 +588,21 @@ func requestedLink(t *testing.T, hc auth.HandlersConfig, h *store.Handle, addres
 	}
 	t.Fatalf("mail body %q carries no https link", mailed[0])
 	return "", nil
+}
+
+// linkToken returns the token a mailed link carries in its fragment
+// (record 0082), and fails the test on a link that carries one in its
+// query, where a front's access log would hold it.
+func linkToken(t *testing.T, link *url.URL) string {
+	t.Helper()
+	if link.Query().Has("t") {
+		t.Fatalf("mailed link %s carries its token in the query, want the fragment", link)
+	}
+	fragment, err := url.ParseQuery(link.Fragment)
+	if err != nil || fragment.Get("t") == "" {
+		t.Fatalf("mailed link %s carries no t in its fragment", link)
+	}
+	return fragment.Get("t")
 }
 
 // rosterAdminAddress and rosterMemberAddress are the two fixture
@@ -1616,8 +1632,9 @@ func TestNewServeShell_MembersRoute(t *testing.T) {
 }
 
 // TestNewServeShell_MintedLinkNeverLogsItsToken proves a link carrying
-// its token as t answers the login/link document with no-store, and
-// that across
+// a token as a query t, which a mailed link no longer does (record
+// 0082) but a hand-edited or older one may, answers the login/link
+// document with no-store, and that across
 // that request, a trailing-slash GET, a POST, and a request
 // normalization refuses, each carrying the token in its query, no
 // record the shell's logger receives contains the token.
@@ -2027,7 +2044,7 @@ func TestNewServeShell_AdminRowAppliesByMode(t *testing.T) {
 		if !strings.Contains(body, "expires in 40 minutes") {
 			t.Errorf("mail body %q, want B's 40 minutes", body)
 		}
-		tok, err := auth.VerifyLink([]byte(environValue(environ, "DUBPLATE_MAGIC_LINK_SECRET")), nil, link.Query().Get("t"), time.Now())
+		tok, err := auth.VerifyLink([]byte(environValue(environ, "DUBPLATE_MAGIC_LINK_SECRET")), nil, linkToken(t, link), time.Now())
 		if err != nil {
 			t.Fatalf("VerifyLink: %v", err)
 		}

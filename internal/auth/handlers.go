@@ -347,7 +347,9 @@ func (h *endpoints) adminContact(ctx context.Context) (*adminContact, error) {
 // cause, and any error but a failed setting read refuses; the cause
 // reaches the server log alone. A failed setting read says nothing
 // about the token, and answers as a server error. The log names the
-// path and never the query, which a mailed link carries its token in.
+// path and never the query. A mailed link carries its token in the
+// fragment, which no browser sends, but a hand-edited link may still
+// put one in the query.
 func (h *endpoints) consumeLink(w http.ResponseWriter, r *http.Request) {
 	now := h.cfg.Now()
 	clientIP := h.cfg.ClientIP(r)

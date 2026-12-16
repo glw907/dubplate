@@ -3,14 +3,17 @@
 The consumption interstitial. It renders a static confirm control on
 load and consumes nothing until the control is clicked, so a mail
 scanner's GET cannot burn the link. The token comes from
-`#lib/auth/link-token.js`, which the client hook filled and stripped from
-the address bar before kit's router read the URL; this page never reads
-`location` or kit's `page.url` for it. `h1` carries the page's own state
+`#lib/auth/link-token.js`, which the client hook filled from the link's
+fragment and stripped from the address bar before kit's router read the
+URL; this page never reads `location` or kit's `page.url` for it. A
+second link opened in the same tab changes only the fragment, and the
+page starts over with its token, as on a first load, dropping any answer
+still owed to the earlier link. `h1` carries the page's own state
 (never the site name, which the login page's heading already is), and
 takes focus when the confirm answer moves the page into a terminal state
-(W7.16), so a terminal state is never also announced. Arriving with no
-token is not a transition, so the page leaves focus where the browser
-put it.
+or a second link starts it over (W7.16), so neither is also announced.
+Arriving with no token on a first load is not a transition, so the page
+leaves focus where the browser put it.
 
 The `signed_in` state offers one link onward, Continue, to the upload
 page: every member's landing, which any signed-in member may open.
@@ -20,21 +23,47 @@ page: every member's landing, which any signed-in member may open.
   import { resolve } from '$app/paths';
   import Alert from '#lib/components/Alert.svelte';
   import { consumeLink } from '#lib/api/auth.js';
-  import { takeLinkToken } from '#lib/auth/link-token.js';
+  import { onLinkToken, takeLinkToken } from '#lib/auth/link-token.js';
   import { clearAnnouncements } from '#lib/announcer.svelte.js';
   import { announceFeedback, authFeedback, type Feedback } from '#lib/feedback.js';
   import { AUTH_OUTCOMES, CONTINUE_LINK, INTERSTITIAL_CONTROL, INTERSTITIAL_STATEMENT, LINK_TOKEN_MISSING, REFUSED_LINK, TITLES } from '#lib/copy/deck.js';
   import { documentTitle } from '#lib/copy/title.js';
 
-  const token = takeLinkToken();
-
   type Terminal = 'signed_in' | 'refused' | 'missing';
 
-  let terminal = $state<Terminal | null>(token === null ? 'missing' : null);
+  let token = $state<string | null>(null);
+  let terminal = $state<Terminal | null>(null);
   // Never read into; a fresh answer always replaces the whole object.
   let pending = $state.raw<Feedback | null>(null);
   let submitting = $state(false);
   let heading = $state<HTMLElement | null>(null);
+  // Bumped by each start-over, so an answer to an earlier link's confirm
+  // that lands afterwards changes nothing.
+  let attempt = 0;
+
+  /** Puts the page in its first-load state for whatever token the hook holds. */
+  function startOver(): void {
+    attempt += 1;
+    token = takeLinkToken();
+    terminal = token === null ? 'missing' : null;
+    pending = null;
+    submitting = false;
+  }
+
+  startOver();
+
+  $effect(() =>
+    onLinkToken(async () => {
+      startOver();
+      clearAnnouncements();
+      // W7.16: a second link changes the page under whoever is on it, with
+      // no page load to announce it, so focus moves to the heading. The
+      // blur makes a heading that already held focus read again.
+      await tick();
+      heading?.blur();
+      heading?.focus();
+    })
+  );
 
   const headingText = $derived(
     terminal === 'signed_in' ? TITLES.loginLinkSignedIn : terminal === null ? TITLES.loginLink : TITLES.loginLinkRefused
@@ -42,10 +71,12 @@ page: every member's landing, which any signed-in member may open.
 
   async function confirmSignIn(): Promise<void> {
     if (submitting || token === null) return;
+    const mine = attempt;
     submitting = true;
     pending = null;
     try {
       const result = await consumeLink(token);
+      if (mine !== attempt) return;
       const outcome = result.kind === 'ok' ? result.value.outcome : null;
       if (outcome === 'signed_in' || outcome === 'refused') {
         terminal = outcome;
@@ -59,7 +90,7 @@ page: every member's landing, which any signed-in member may open.
         announceFeedback(pending);
       }
     } finally {
-      submitting = false;
+      if (mine === attempt) submitting = false;
     }
   }
 </script>
