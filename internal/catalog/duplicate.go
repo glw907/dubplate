@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/store"
@@ -17,10 +18,9 @@ import (
 // index decides again at admission.
 func AlbumHeld(ctx context.Context, tx *store.Tx, sub id.ID, states ...string) (bool, error) {
 	var held bool
-	stateList := "NULL"
+	stateList := "NULL" + strings.Repeat(", ?", len(states))
 	args := []any{sub}
 	for _, st := range states {
-		stateList += ", ?"
 		args = append(args, st)
 	}
 	// shelves are the collections sub's album key is read against: its
