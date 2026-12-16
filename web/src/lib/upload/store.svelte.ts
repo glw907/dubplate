@@ -13,8 +13,8 @@
  * slot is taken.
  *
  * Past its bytes, each open row's journey is read from `get_submission`
- * on the same beat, for the `stalled` event and, once, for a refused
- * upload's reasons. The member answers a row that waits on them here:
+ * on the same beat, for the `stalled` event and, once each, for a refused
+ * upload's reasons and an album's missing tracks. The member answers a row that waits on them here:
  * a check or a lookup tried again, a pushed-back album sent to Unlisted
  * music, a refusal dismissed. Finished uploads stay on the list, and
  * {@link Uploads.rows} and {@link Uploads.earlier} divide it: the
@@ -31,6 +31,7 @@ import {
   tusBase,
   type UnlistedNames,
   type CreatedSubmission,
+  type MissingTrack,
   type NewSubmission,
   type State,
   type Submission,
@@ -59,8 +60,13 @@ const SIGNED_OUT_REFRESH_MS = 15_000;
 /** States whose journey has ended with nothing more to send or decide. */
 const ENDED: State[] = ['rejected', 'cancelled', 'expired'];
 
-/** States a journey ends in: the ended ones and `accepted`. */
-const FINISHED: State[] = ['accepted', ...ENDED];
+/** States a journey ends in: the ended ones, `accepted`, and `admitted`. */
+const FINISHED: State[] = ['accepted', 'admitted', ...ENDED];
+
+/** Whether a submission in `state` found its album: accepted, or in this library. */
+export function isFound(state: State): boolean {
+  return state === 'accepted' || state === 'admitted';
+}
 
 /** Whether a submission in `state` is still under way. */
 export function isOpen(state: State): boolean {
@@ -146,6 +152,12 @@ export class Upload {
   stalled = $state(false);
   /** A refused upload's journey and files, read once for its reasons; null until then. */
   detail = $state<Submission | null>(null);
+  /** The audio files the server holds for the album, past any its check refused. */
+  trackCount = $state(0);
+  /** How many tracks of the album's release no file matched. */
+  missingCount = $state(0);
+  /** Those tracks, read once from the album's journey; null until then. */
+  missingTracks = $state.raw<MissingTrack[] | null>(null);
   /**
    * Whether the page saw the row under way: added here, or open when the
    * list first named it. Such a row stays above "Earlier" once it is
@@ -266,7 +278,7 @@ class Uploads {
    */
   rows = $derived.by(() => [
     ...this.list.filter((r) => this.refusedOnTop(r)),
-    ...this.list.filter((r) => isOpen(r.state) || (r.state === 'accepted' && r.fresh))
+    ...this.list.filter((r) => isOpen(r.state) || (isFound(r.state) && r.fresh))
   ]);
 
   /** The finished uploads, folded into "Earlier". */
@@ -423,8 +435,9 @@ class Uploads {
 
   /**
    * Reads each row the server is checking or looking up for its latest
-   * event (a stall happens only there), and each refusal not yet read
-   * for its reasons. A row that waits on the member changes only by an
+   * event (a stall happens only there), each refusal not yet read for
+   * its reasons, and each album above "Earlier" with tracks missing not
+   * yet read for them ("Earlier" gives only the count). A row that waits on the member changes only by an
    * action, whose answer the row takes in.
    */
   private async readJourneys(read: number): Promise<Upload[]> {
@@ -432,6 +445,7 @@ class Uploads {
       (r) =>
         ((r.state === 'checking' || r.state === 'matching') && r.phase === 'idle' && !r.acting && !r.cancelling) ||
         (r.state === 'rejected' && r.detail === null) ||
+        (isFound(r.state) && r.fresh && r.missingCount > 0 && r.missingTracks === null) ||
         unnamed(r)
     );
     const changed: Upload[] = [];
@@ -467,6 +481,7 @@ class Uploads {
     row.container = s.container;
     row.stalled = s.events.at(-1)?.kind === 'stalled';
     if (s.state === 'rejected') row.detail = s;
+    if (isFound(s.state) && s.missingCount > 0) row.missingTracks = s.missingTracks;
     nameFromFiles(row, s);
     return true;
   }
@@ -485,6 +500,8 @@ class Uploads {
       row.error = '';
     }
     row.state = summary.state;
+    row.trackCount = summary.trackCount;
+    row.missingCount = summary.missingCount;
     if (summary.artist) row.artist = summary.artist;
     if (summary.album) row.album = summary.album;
     return changed && row.phase === 'idle';
@@ -498,6 +515,8 @@ class Uploads {
     const row = new Upload(summary.submissionId);
     row.kind = kindOf(summary.verdictUnit, summary.route);
     row.state = summary.state;
+    row.trackCount = summary.trackCount;
+    row.missingCount = summary.missingCount;
     row.fresh = isOpen(summary.state);
     row.artist = summary.artist;
     row.album = summary.album;

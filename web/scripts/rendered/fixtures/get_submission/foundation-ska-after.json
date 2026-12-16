@@ -1,0 +1,245 @@
+{
+  "submission_id": "5d0c0000000000000000000000000013",
+  "state": "admitted",
+  "verdict_unit": "album",
+  "artist": "The Skatalites",
+  "album": "Foundation Ska",
+  "route": "",
+  "container": "files",
+  "source": "cd",
+  "track_count": 20,
+  "missing_count": 4,
+  "missing_tracks": [
+    {
+      "disc": 1,
+      "position": 5,
+      "title": "Freedom Sounds",
+      "length": 181
+    },
+    {
+      "disc": 1,
+      "position": 9,
+      "title": "Guns of Navarone",
+      "length": 175
+    },
+    {
+      "disc": 2,
+      "position": 3,
+      "title": "Eastern Standard Time",
+      "length": 166
+    },
+    {
+      "disc": 2,
+      "position": 12,
+      "title": "Confucius",
+      "length": 188
+    }
+  ],
+  "created_at": "2026-12-14T19:02:11Z",
+  "updated_at": "2026-12-14T19:20:36Z",
+  "events": [
+    {
+      "at": "2026-12-14T19:02:11Z",
+      "kind": "uploading"
+    },
+    {
+      "at": "2026-12-14T19:02:11Z",
+      "kind": "checking"
+    },
+    {
+      "at": "2026-12-14T19:02:11Z",
+      "kind": "matching"
+    },
+    {
+      "at": "2026-12-14T19:02:11Z",
+      "kind": "accepted"
+    },
+    {
+      "at": "2026-12-14T19:02:11Z",
+      "kind": "admitted"
+    }
+  ],
+  "files": [
+    {
+      "file_id": "5d0c0013000000000000000000000000",
+      "path": "01 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c0013000000000000000000000001",
+      "path": "02 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c0013000000000000000000000002",
+      "path": "03 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c0013000000000000000000000003",
+      "path": "04 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c0013000000000000000000000004",
+      "path": "05 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c0013000000000000000000000005",
+      "path": "06 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c0013000000000000000000000006",
+      "path": "07 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c0013000000000000000000000007",
+      "path": "08 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c0013000000000000000000000008",
+      "path": "09 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c0013000000000000000000000009",
+      "path": "10 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c001300000000000000000000000a",
+      "path": "11 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c001300000000000000000000000b",
+      "path": "12 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c001300000000000000000000000c",
+      "path": "13 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c001300000000000000000000000d",
+      "path": "14 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c001300000000000000000000000e",
+      "path": "15 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c001300000000000000000000000f",
+      "path": "16 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c0013000000000000000000000010",
+      "path": "17 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c0013000000000000000000000011",
+      "path": "18 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c0013000000000000000000000012",
+      "path": "19 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    },
+    {
+      "file_id": "5d0c0013000000000000000000000013",
+      "path": "20 Track.flac",
+      "size": 40000000,
+      "received": true,
+      "reason": null,
+      "entered_artist": "",
+      "entered_title": ""
+    }
+  ],
+  "warnings": []
+}

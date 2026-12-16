@@ -74,15 +74,6 @@ const (
 	renderedOperatorPrimary = "#1a2b3c"
 )
 
-// A renderedRow is one row of the manifest: the ID the script must
-// report exactly once, and the link requests and link consumptions the
-// row spends against the fixture's rate limits.
-type renderedRow struct {
-	id           string
-	linkRequests int
-	consumptions int
-}
-
 // renderedManifest is every row the browser script must report. A row
 // the script never reports, a row it reports that is not here, and a
 // row reported without its fixture-state result each fail. It is
@@ -267,6 +258,7 @@ var renderedBaseManifest = []renderedRow{
 	{id: "settings/environment-set"},
 	{id: "settings/invalid-value"},
 	{id: "settings/reauthenticate-write"},
+	{id: "settings/switch"},
 	{id: "header/sign-out/in-flight"},
 	{id: "header/sign-out/signed-out"},
 	{id: "header/sign-out/network-failure"},
@@ -286,17 +278,6 @@ var renderedCaptureWidths = []int{320, 390, 768, 1440, 2560}
 // the capture matrix renders every state under.
 var renderedCaptureSchemes = []string{"light", "dark"}
 
-// A renderedCaptureState is one page state the capture matrix renders.
-// linkRequests and consumptions are per scheme, not per state: the
-// harness opens one browser context, and so one session, for each state
-// and scheme, and takes all five widths inside it, so a state that signs
-// in mints and consumes one link per scheme.
-type renderedCaptureState struct {
-	id           string
-	linkRequests int
-	consumptions int
-}
-
 // renderedCaptureStates is every state the capture matrix renders: the
 // shared states below, then each page's own from its own row file, in
 // the order web/scripts/rendered/run.ts renders them.
@@ -308,7 +289,7 @@ var renderedCaptureStates = slices.Concat(
 	renderedSetupCaptures,
 )
 
-// renderedBaseCaptureStates are the capture matrix's twenty-one shared
+// renderedBaseCaptureStates are the capture matrix's twenty-two shared
 // page states, as Go literals.
 var renderedBaseCaptureStates = []renderedCaptureState{
 	{id: "login/empty"},
@@ -331,6 +312,7 @@ var renderedBaseCaptureStates = []renderedCaptureState{
 	{id: "settings/loaded", consumptions: 1},
 	{id: "settings/invalid-value", consumptions: 1},
 	{id: "settings/reauthenticate", consumptions: 1},
+	{id: "settings/switch", consumptions: 1},
 	{id: "error/not-found"},
 }
 

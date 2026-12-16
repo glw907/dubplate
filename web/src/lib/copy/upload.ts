@@ -272,9 +272,28 @@ export const REFUSED = {
   duplicateMore: 'You don’t need to upload it again.'
 };
 
-/** How a finished upload reads in "Earlier" (deck `e_*`). */
+/** How a finished upload reads in "Earlier" (deck `e_*`); an admitted album's row reads `accepted` too. */
 export const EARLIER = {
   accepted: 'In this library',
   cancelled: 'Cancelled',
   expired: 'Expired. The upload didn’t finish in time, so dubplate deleted its files.'
+};
+
+/**
+ * An album that went in with tracks missing (the catalog spec's
+ * "Words"). Its status line is split at its two counts, found and in
+ * the release, while it is accepted and once it is in this library. The
+ * detail panel lists each missing track under `missing`, as its position
+ * and title, with the disc and `disc` before the position on an album of
+ * more than one disc.
+ */
+export const INCOMPLETE = {
+  foundLead: 'Found, with ',
+  inLead: 'In this library, with ',
+  of: ' of ',
+  foundTail: ' tracks. It’s being added to this library.',
+  inTail: ' tracks',
+  missing: 'Missing tracks',
+  disc: '-',
+  title: '. '
 };

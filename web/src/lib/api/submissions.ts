@@ -195,6 +195,7 @@ export const STATES = [
   'pushed_back',
   'match_unavailable',
   'accepted',
+  'admitted',
   'rejected',
   'cancelled',
   'expired'
@@ -202,7 +203,12 @@ export const STATES = [
 
 export type State = (typeof STATES)[number];
 
-/** One row of `list_submissions`: the member's own submission, newest first. */
+/**
+ * One row of `list_submissions`: the member's own submission, newest
+ * first. An album with tracks missing holds `trackCount` of
+ * `trackCount + missingCount` tracks; either count is 0 when the server
+ * leaves it out.
+ */
 export interface SubmissionSummary {
   submissionId: string;
   state: State;
@@ -210,6 +216,15 @@ export interface SubmissionSummary {
   artist: string;
   album: string;
   route: '' | 'unlisted';
+  trackCount: number;
+  missingCount: number;
+}
+
+/** One track of an album's release that no uploaded file matched; `position` counts within its disc. */
+export interface MissingTrack {
+  disc: number;
+  position: number;
+  title: string;
 }
 
 /**
@@ -230,11 +245,26 @@ export interface SubmissionEvent {
   reason: Reason | null;
 }
 
-/** What `get_submission` and the operations on one submission answer, read down to what the page uses. */
+/**
+ * What `get_submission` and the operations on one submission answer, read
+ * down to what the page uses. `missingTracks` lists the `missingCount`
+ * tracks in the release's order, and is empty when there are none.
+ */
 export interface Submission extends SubmissionSummary {
   container: 'files' | 'zip';
   events: SubmissionEvent[];
   files: SubmissionFile[];
+  missingTracks: MissingTrack[];
+}
+
+function isPositive(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+/** A count the server leaves out when it is 0: the count, or undefined when it is malformed. */
+function countOf(value: unknown): number | undefined {
+  if (value === undefined) return 0;
+  return isPositive(value) ? value : undefined;
 }
 
 function summaryOf(v: unknown): SubmissionSummary | undefined {
@@ -243,7 +273,17 @@ function summaryOf(v: unknown): SubmissionSummary | undefined {
   if (typeof id !== 'string' || !SUBMISSION_ID.test(id) || !oneOf(STATES, state)) return undefined;
   if ((unit !== 'album' && unit !== 'track') || typeof artist !== 'string' || typeof album !== 'string') return undefined;
   if (route !== '' && route !== 'unlisted') return undefined;
-  return { submissionId: id, state, verdictUnit: unit, artist, album, route };
+  const trackCount = countOf(v.track_count);
+  const missingCount = countOf(v.missing_count);
+  if (trackCount === undefined || missingCount === undefined) return undefined;
+  return { submissionId: id, state, verdictUnit: unit, artist, album, route, trackCount, missingCount };
+}
+
+function missingTrackOf(v: unknown): MissingTrack | undefined {
+  if (!isRecord(v)) return undefined;
+  const { disc, position, title } = v;
+  if (!isPositive(disc) || !isPositive(position) || typeof title !== 'string') return undefined;
+  return { disc, position, title };
 }
 
 /** A nullable reason: null when the field is null or absent, undefined when it is malformed. */
@@ -283,7 +323,15 @@ function submissionOf(body: Record<string, unknown>, ok: boolean): Submission | 
     if (event === undefined) return undefined;
     events.push(event);
   }
-  return { ...summary, container: body.container, events, files };
+  const missing = body.missing_tracks ?? [];
+  if (!Array.isArray(missing)) return undefined;
+  const missingTracks: MissingTrack[] = [];
+  for (const m of missing) {
+    const track = missingTrackOf(m);
+    if (track === undefined) return undefined;
+    missingTracks.push(track);
+  }
+  return { ...summary, container: body.container, events, files, missingTracks };
 }
 
 /** Lists the member's own submissions, newest first. */

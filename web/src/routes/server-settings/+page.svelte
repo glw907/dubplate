@@ -5,7 +5,9 @@ description, its sensitivity, and when a change to it takes effect. A key the
 store holds is a field the admin edits and resets. A key only the
 server's environment file sets, or one the environment file sets to a
 value, is listed beneath with no control, since only that file changes
-it. A restart-applied key names its stored value as the one the next
+it. A yes-or-no key is a switch, and turning it saves the new value at
+once, as a switch promises; a refused save leaves it where the admin put
+it, as a refused field keeps its edit. A restart-applied key names its stored value as the one the next
 start applies.
 
 The list and every write go through the admin-list controller
@@ -134,6 +136,17 @@ in a new tab, so the edit survives in this one, and a control to retry it.
     await writeSetting(key, () => setSetting(key, drafts[key] ?? ''), settingSavedLine, () => save(key));
   }
 
+  // A turn while a write is out would start a second one; the switch
+  // stays focusable (aria-disabled), so the click itself is refused.
+  function flip(event: Event & { currentTarget: HTMLInputElement }, key: string): void {
+    if (list.busy) {
+      event.preventDefault();
+      return;
+    }
+    drafts[key] = String(event.currentTarget.checked);
+    void save(key);
+  }
+
   async function reset(key: string): Promise<void> {
     await writeSetting(key, () => resetSetting(key), settingResetLine, () => reset(key));
   }
@@ -161,6 +174,18 @@ in a new tab, so the edit survives in this one, and a control to retry it.
   }
 </script>
 
+{#snippet resetButton(setting: Setting)}
+  {#if setting.source === 'admin'}
+    <button
+      type="button"
+      class="btn"
+      aria-label={resetSettingLabel(setting.key)}
+      aria-disabled={list.busy || undefined}
+      onclick={() => void reset(setting.key)}>{SETTING_RESET}</button
+    >
+  {/if}
+{/snippet}
+
 <AdminPage title={TITLES.serverSettings} {list}>
   <p>{SETTINGS_INTRO}</p>
 
@@ -180,41 +205,51 @@ in a new tab, so the edit survives in this one, and a control to retry it.
             {sourceLine(setting)} {applyLine(setting)}
           </p>
         </div>
-        <form
-          class="list-col-wrap flex flex-wrap items-center gap-2"
-          onsubmit={(event) => {
-            event.preventDefault();
-            void save(setting.key);
-          }}
-        >
-          <input
-            id={fieldId(setting.key)}
-            name={setting.key}
-            type="text"
-            autocomplete="off"
-            data-1p-ignore
-            data-lpignore="true"
-            class={['input', refusedKey === setting.key && 'input-error']}
-            aria-invalid={refusedKey === setting.key || undefined}
-            aria-describedby={describedBy(setting.key)}
-            oninput={() => {
-              if (refusedKey === setting.key) refusedKey = null;
-            }}
-            bind:value={drafts[setting.key]}
-          />
-          <button type="submit" class="btn btn-primary" aria-label={saveSettingLabel(setting.key)} aria-disabled={list.busy || undefined}
-            >{SETTING_SAVE}</button
-          >
-          {#if setting.source === 'admin'}
-            <button
-              type="button"
-              class="btn"
-              aria-label={resetSettingLabel(setting.key)}
+        {#if setting.kind === 'bool'}
+          <div class="list-col-wrap flex flex-wrap items-center gap-2">
+            <input
+              id={fieldId(setting.key)}
+              name={setting.key}
+              type="checkbox"
+              role="switch"
+              class="toggle toggle-primary"
+              checked={drafts[setting.key] === 'true'}
+              aria-invalid={refusedKey === setting.key || undefined}
+              aria-describedby={describedBy(setting.key)}
               aria-disabled={list.busy || undefined}
-              onclick={() => void reset(setting.key)}>{SETTING_RESET}</button
+              onclick={(event) => flip(event, setting.key)}
+            />
+            {@render resetButton(setting)}
+          </div>
+        {:else}
+          <form
+            class="list-col-wrap flex flex-wrap items-center gap-2"
+            onsubmit={(event) => {
+              event.preventDefault();
+              void save(setting.key);
+            }}
+          >
+            <input
+              id={fieldId(setting.key)}
+              name={setting.key}
+              type="text"
+              autocomplete="off"
+              data-1p-ignore
+              data-lpignore="true"
+              class={['input', refusedKey === setting.key && 'input-error']}
+              aria-invalid={refusedKey === setting.key || undefined}
+              aria-describedby={describedBy(setting.key)}
+              oninput={() => {
+                if (refusedKey === setting.key) refusedKey = null;
+              }}
+              bind:value={drafts[setting.key]}
+            />
+            <button type="submit" class="btn btn-primary" aria-label={saveSettingLabel(setting.key)} aria-disabled={list.busy || undefined}
+              >{SETTING_SAVE}</button
             >
-          {/if}
-        </form>
+            {@render resetButton(setting)}
+          </form>
+        {/if}
       </li>
     {/each}
   </ul>
