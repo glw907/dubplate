@@ -25,7 +25,7 @@ copy, and the production site name is "Wright Family". A pull request that chang
 
 The retired `musicbox` server is gone: Hetzner lists only `orpheus` and `ward` (2026-12-07). dubplate 0.8 runs on
 orpheus, the household's shared server, whose host contract household-it's `roles/dubplate-host/` lays down
-(Geoff, 2026-12-07). dubplate has no unit there yet. The 0.8 library comes from pavilion's `~/Music` ("The music
+(Geoff, 2026-12-07). `scripts/deploy.sh` aims at orpheus and installs the units, but no deploy has run. The 0.8 library comes from pavilion's `~/Music` ("The music
 comes from this workstation."), and the pavilion Navidrome, a stopgap, retires once dubplate launches.
 
 ## Next action
@@ -35,15 +35,11 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    is Geoff's. The chain runs on pavilion,
    whose `~/Music` three tasks read. Launch prompt, in a chain session from this checkout:
    `Start the chain for docs/specs/2026-12-14-catalog.md by building-from-specs "Chains": run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-14-catalog.md, by building-from-specs "Chains".`
-2. Spec `docs/specs/2026-12-15-launch-groundwork.md`, approved by Geoff on 2026-12-16, runs beside it: four
-   independent Ask tasks from milestone `launch` (`unit-hardening`, `deploy-orpheus`, `link-fragment`,
-   `fuzz-trigger`), none touching orpheus, each ending in a pull request for Geoff's next sitting. Evidence is in
-   `docs/research/2026-12-15-launch-groundwork.md`. Launch prompt, in a chain session from this checkout:
-   `Start the chain for docs/specs/2026-12-15-launch-groundwork.md by building-from-specs "Chains": run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-15-launch-groundwork.md, by building-from-specs "Chains".`
+2. Spec `docs/specs/2026-12-15-launch-groundwork.md` is built: `unit-hardening`, `deploy-orpheus`,
+   `link-fragment`, and `fuzz-trigger` merged as PRs #102 to #105 on 2026-12-16, and its chain is stopped. Nothing
+   reached orpheus. Its findings are BACKLOG #344 to #353; it closed #13, #106, #107, #204, and #337.
 3. Workstation PR #334 (`glw907/workstation`) adds `internal/catalog/**` to dubplate's Ask-only list in
-   `claude-show-merge`, to match `dubplate-build`'s risk map. It waits for Geoff's merge; every catalog task is Ask
-   by its other paths meanwhile. The spec's other two steps for Geoff's session wait on `catalog-package` and
-   `gate-housekeeping` merging.
+   `claude-show-merge`. It waits for Geoff's merge; every catalog task is Ask by its other paths meanwhile.
 4. The brainstorm moved supporters, buy links, the artist's website, and each member's generated mark to `library`
    (#332), and uploaded profile pictures to `IDEAS.md`. With incomplete albums on, any number of tracks is admitted,
    and a fuller copy waits for `queue`'s replace decision (Geoff, 2026-12-14).
