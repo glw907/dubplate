@@ -214,7 +214,7 @@ in a new tab, so the edit survives in this one, and a control to retry it.
                 name={setting.key}
                 type="checkbox"
                 role="switch"
-                class={['toggle', refusedKey === setting.key ? 'toggle-error' : 'toggle-primary']}
+                class={['toggle', refusedKey === setting.key ? 'toggle-error [--input-color:var(--color-error)]' : 'toggle-primary']}
                 checked={drafts[setting.key] === 'true'}
                 aria-invalid={refusedKey === setting.key || undefined}
                 aria-describedby={describedBy(setting.key)}
