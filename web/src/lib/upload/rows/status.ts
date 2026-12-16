@@ -3,8 +3,8 @@
  * progress bar, and how far home its record sits, read from where the
  * row's bytes stand on this page and its state on the server.
  */
-import type { Reason } from '#lib/api/submissions.js';
-import { EARLIER, LIST, REFUSED, SENDING, STATUS_LINES } from '#lib/copy/upload.js';
+import type { MissingTrack, Reason } from '#lib/api/submissions.js';
+import { EARLIER, INCOMPLETE, LIST, REFUSED, SENDING, STATUS_LINES } from '#lib/copy/upload.js';
 import type { Upload } from '../store.svelte.js';
 
 /** A status line's tone: one that needs the member, one that failed, one that went in, or none. */
@@ -103,11 +103,32 @@ export function refusalOf(row: Upload): Refusal | null {
   return { status: duplicate ? REFUSED.duplicate : sentence(whole.label), reasons: [whole], tracks: [], duplicate, stage };
 }
 
+/** `lead`, the tracks the album holds, of the tracks its release has, then `tail`. */
+function heldOf(row: Upload, lead: string, tail: string): string {
+  return `${lead}${row.trackCount}${INCOMPLETE.of}${row.trackCount + row.missingCount}${tail}`;
+}
+
+/** How an album in this library reads: with its count when tracks are missing. */
+function inLibraryLine(row: Upload): string {
+  return row.missingCount > 0 ? heldOf(row, INCOMPLETE.inLead, INCOMPLETE.inTail) : EARLIER.accepted;
+}
+
+/**
+ * One line of the missing tracks' list: "5. Title", or "2-7. Title" when
+ * the album has more than one disc. The title is the release's, outside
+ * text the page draws as text.
+ */
+export function missingLine(track: MissingTrack, multiDisc: boolean): string {
+  const place = multiDisc ? `${track.disc}${INCOMPLETE.disc}${track.position}` : `${track.position}`;
+  return `${place}${INCOMPLETE.title}${track.title}`;
+}
+
 /** How a finished upload reads in "Earlier". */
 export function earlierLine(row: Upload): string {
   switch (row.state) {
     case 'accepted':
-      return EARLIER.accepted;
+    case 'admitted':
+      return inLibraryLine(row);
     case 'cancelled':
       return EARLIER.cancelled;
     case 'expired':
@@ -148,8 +169,13 @@ export function viewOf(row: Upload): RowView {
       return { status: STATUS_LINES.match_unavailable, tone: 'need', bar: null, stage: 2 };
     case 'pushed_back':
       return { status: STATUS_LINES.pushed_back, tone: 'need', bar: null, stage: 2 };
-    case 'accepted':
-      return { status: row.kind === 'album' ? STATUS_LINES.accepted : STATUS_LINES.acceptedUnlisted, tone: 'good', bar: null, stage: 3 };
+    case 'accepted': {
+      if (row.kind !== 'album') return { status: STATUS_LINES.acceptedUnlisted, tone: 'good', bar: null, stage: 3 };
+      const status = row.missingCount > 0 ? heldOf(row, INCOMPLETE.foundLead, INCOMPLETE.foundTail) : STATUS_LINES.accepted;
+      return { status, tone: 'good', bar: null, stage: 3 };
+    }
+    case 'admitted':
+      return { status: inLibraryLine(row), tone: 'good', bar: null, stage: 3 };
     case 'rejected': {
       const refusal = refusalOf(row);
       return { status: refusal?.status ?? '', tone: 'bad', bar: null, stage: refusal?.stage ?? 1 };

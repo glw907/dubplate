@@ -788,6 +788,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
   });
   await sendingRows(kit);
   await verdictRows(kit);
+  await catalogRows(kit);
 }
 
 /** Three MP3s as one album to Unlisted music, named, from a paid download, then Upload. */
@@ -1947,5 +1948,180 @@ async function verdictRows(kit: Kit): Promise<void> {
   });
 }
 
-/** The page's capture states: the ones before upload, then "Your uploads"', then the verdicts'. */
-export const uploadCaptures: PageCapture[] = [...readyCaptures, ...sendingCaptures, ...verdictCaptures];
+/**
+ * The catalog fixtures' submissions (`fixtures/list_submissions/catalog*.json`):
+ * four albums the page watches move on from their lookup, and two
+ * already in this library when it opens.
+ */
+const CATALOG = {
+  /** Accepted with 20 of its release's 24 tracks. */
+  tightenUp: fixtureId(0x11),
+  /** Admitted whole. */
+  funkyKingston: fixtureId(0x12),
+  /** Admitted with 20 of 24 tracks, over two discs. */
+  foundationSka: fixtureId(0x13),
+  /** Accepted, then refused at admission as a twin of what the library holds. */
+  twoSevensClash: fixtureId(0x14)
+};
+
+/** The catalog journey: the page's second list read moves every album on. */
+const CATALOG_JOURNEY: Journey = { list: 'catalog', moveOn: 'read' };
+
+/** What a row shows: its status line whole, that line's ink, its sleeve's stage, and its missing tracks' list. */
+async function rowShows(page: Page, id: string, line: string): Promise<{ shown: boolean; status: string; ink: string; stage: string; label: string; missing: string[]; markup: number }> {
+  const row = rowOf(page, id);
+  const shown = await shows(row, line, SEND_MS);
+  const status = row.locator('[id$="-name"] + p');
+  const list = row.locator(`#upload-${id}-missing + ul`);
+  return {
+    shown,
+    status: ((await status.textContent()) ?? '').trim(),
+    ink: (await status.getAttribute('class'))?.split(' ').find((c) => c.startsWith('text-ink-')) ?? '',
+    stage: (await row.locator('.sleeve').getAttribute('class'))?.split(' ').find((c) => c.startsWith('stage-')) ?? '',
+    label: (await list.count()) === 1 ? await list.evaluate((ul) => document.getElementById(ul.getAttribute('aria-labelledby') ?? '')?.textContent?.trim() ?? '') : '',
+    missing: (await list.locator('li').allTextContents()).map((t) => t.trim()),
+    markup: await list.locator('i, b').count()
+  };
+}
+
+/** What a row with a missing tracks' list shows once its list has arrived, read after its status line. */
+async function listedRow(page: Page, id: string, line: string): Promise<Awaited<ReturnType<typeof rowShows>>> {
+  await rowShows(page, id, line);
+  await rowOf(page, id).locator(`#upload-${id}-missing + ul li`).first().waitFor({ timeout: SEND_MS }).catch(() => undefined);
+  return rowShows(page, id, line);
+}
+
+/**
+ * The catalog's rows: an album in this library, an album with tracks
+ * missing on its way in and in, and an accepted album admission refused.
+ * Each reads the catalog journey from fixtures that
+ * `TestUploadFixturesMatchTheServer` holds to the server's real answers,
+ * and asserts each line whole, with its curly apostrophe.
+ */
+async function catalogRows(kit: Kit): Promise<void> {
+  // An album the page watched go in reads "In this library" in the good
+  // ink at the last stage and stays above "Earlier"; one already in when
+  // the page opened sits in "Earlier" with the same line.
+  await guardedRow(kit, 'upload/admitted', async (context) => {
+    const { page, ok, detail, unexpected } = await openJourney(kit, context, CATALOG_JOURNEY);
+    const seen = await rowShows(page, CATALOG.funkyKingston, 'In this library');
+    const onTop = await uploadRowsOf(page).filter({ has: page.locator(`#upload-${CATALOG.funkyKingston}-name`) }).count();
+    await openEarlier(page);
+    const earlier = await earlierLines(page);
+    const wantEarlier = 'Dennis Brown, Visions of Dennis Brown | In this library';
+    return {
+      fixture: ok,
+      property:
+        seen.shown &&
+        seen.status === 'In this library' &&
+        seen.ink === 'text-ink-success' &&
+        seen.stage === 'stage-3' &&
+        seen.missing.length === 0 &&
+        onTop === 1 &&
+        earlier.includes(wantEarlier) &&
+        unexpected.length === 0,
+      detail: `${detail}; row ${json(seen)}; above Earlier ${onTop}; earlier ${json(earlier)}, want ${json(wantEarlier)}; console ${json(unexpected)}`
+    };
+  });
+
+  // An accepted album with tracks missing gives its count in the found
+  // line and lists the missing tracks under their label, in the release's
+  // order; a title holding markup is drawn as its text.
+  await guardedRow(kit, 'upload/accepted-incomplete', async (context) => {
+    const { page, ok, detail, unexpected } = await openJourney(kit, context, CATALOG_JOURNEY);
+    const line = 'Found, with 20 of 24 tracks. It’s being added to this library.';
+    const after = await listedRow(page, CATALOG.tightenUp, line);
+    const want = ['5. Long Shot (Bus’ Me Bet)', '11. Fattie Bum-Bum <i>Version</i>', '18. Return of Django', '23. Wreck a Buddy'];
+    return {
+      fixture: ok,
+      property:
+        after.shown &&
+        after.status === line &&
+        after.ink === 'text-ink-success' &&
+        after.stage === 'stage-3' &&
+        after.label === 'Missing tracks' &&
+        json(after.missing) === json(want) &&
+        after.markup === 0 &&
+        unexpected.length === 0,
+      detail: `${detail}; row ${json(after)}; want line ${json(line)} and missing ${json(want)}; console ${json(unexpected)}`
+    };
+  });
+
+  // An admitted album with tracks missing reads its count in the
+  // library's line, and a two-disc album names each missing track's disc;
+  // one already in when the page opened gives its count in "Earlier".
+  await guardedRow(kit, 'upload/admitted-incomplete', async (context) => {
+    const { page, ok, detail, unexpected } = await openJourney(kit, context, CATALOG_JOURNEY);
+    const line = 'In this library, with 20 of 24 tracks';
+    const seen = await listedRow(page, CATALOG.foundationSka, line);
+    const want = ['1-5. Freedom Sounds', '1-9. Guns of Navarone', '2-3. Eastern Standard Time', '2-12. Confucius'];
+    await openEarlier(page);
+    const earlier = await earlierLines(page);
+    const wantEarlier = 'Gregory Isaacs, Cool Ruler | In this library, with 9 of 10 tracks';
+    return {
+      fixture: ok,
+      property:
+        seen.shown &&
+        seen.status === line &&
+        seen.ink === 'text-ink-success' &&
+        seen.stage === 'stage-3' &&
+        seen.label === 'Missing tracks' &&
+        json(seen.missing) === json(want) &&
+        earlier.includes(wantEarlier) &&
+        unexpected.length === 0,
+      detail: `${detail}; row ${json(seen)}; want line ${json(line)} and missing ${json(want)}; earlier ${json(earlier)}, want ${json(wantEarlier)}; console ${json(unexpected)}`
+    };
+  });
+
+  // An accepted album that admission refused reads as any refusal of a
+  // twin: "Already in this library" in the error ink, at the lookup's
+  // stage, with the twin's reassurance and Dismiss.
+  await guardedRow(kit, 'upload/rejected-at-admission', async (context) => {
+    const { page, ok, detail, unexpected } = await openJourney(kit, context, CATALOG_JOURNEY);
+    const seen = await rowShows(page, CATALOG.twoSevensClash, 'Already in this library');
+    const row = rowOf(page, CATALOG.twoSevensClash);
+    const more = await shows(row, 'You don’t need to upload it again.');
+    const dismiss = await row.getByRole('button', { name: 'Dismiss', exact: true }).count();
+    const first = await uploadRowsOf(page).first().getAttribute('id');
+    return {
+      fixture: ok,
+      property:
+        seen.shown &&
+        seen.status === 'Already in this library' &&
+        seen.ink === 'text-ink-error' &&
+        seen.stage === 'stage-2' &&
+        more &&
+        dismiss === 1 &&
+        first === `upload-${CATALOG.twoSevensClash}` &&
+        unexpected.length === 0,
+      detail: `${detail}; row ${json(seen)}; reassurance ${more}; Dismiss ${dismiss}; first row #${first}; console ${json(unexpected)}`
+    };
+  });
+}
+
+/** The catalog's capture states, one a row, each over the catalog journey once it has moved on. */
+const catalogCaptures: PageCapture[] = [
+  journeyScene('upload-admitted', CATALOG_JOURNEY, async (page) => {
+    const seen = await rowShows(page, CATALOG.funkyKingston, 'In this library');
+    await openEarlier(page);
+    return { reached: seen.shown, detail: `an album gone into this library while the page watched, and two earlier; ${json(seen)}` };
+  }),
+  journeyScene('upload-accepted-incomplete', CATALOG_JOURNEY, async (page) => {
+    await rowShows(page, CATALOG.tightenUp, 'Found, with 20 of 24 tracks. It’s being added to this library.');
+    const listed = await shows(rowOf(page, CATALOG.tightenUp), '5. Long Shot (Bus’ Me Bet)', SEND_MS);
+    return { reached: listed, detail: `an accepted album with four tracks missing; list shown ${listed}` };
+  }),
+  journeyScene('upload-admitted-incomplete', CATALOG_JOURNEY, async (page) => {
+    await rowShows(page, CATALOG.foundationSka, 'In this library, with 20 of 24 tracks');
+    const listed = await shows(rowOf(page, CATALOG.foundationSka), '1-5. Freedom Sounds', SEND_MS);
+    await openEarlier(page);
+    return { reached: listed, detail: `an admitted two-disc album with four tracks missing, and two earlier; list shown ${listed}` };
+  }),
+  journeyScene('upload-rejected-at-admission', CATALOG_JOURNEY, async (page) => {
+    const seen = await rowShows(page, CATALOG.twoSevensClash, 'Already in this library');
+    return { reached: seen.shown, detail: `an accepted album refused at admission as a twin; ${json(seen)}` };
+  })
+];
+
+/** The page's capture states: the ones before upload, then "Your uploads"', then the verdicts', then the catalog's. */
+export const uploadCaptures: PageCapture[] = [...readyCaptures, ...sendingCaptures, ...verdictCaptures, ...catalogCaptures];

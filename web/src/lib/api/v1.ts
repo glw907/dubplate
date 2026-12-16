@@ -26,6 +26,7 @@ const SETTING_HOMES = ['store', 'environment'] as const;
 const SETTING_APPLIES = ['immediately', 'next_operation', 'restart'] as const;
 const SETTING_SENSITIVITIES = ['sensitive', 'not_sensitive'] as const;
 const SETTING_SOURCES = ['admin', 'env_seed', 'environment', 'default'] as const;
+const SETTING_KINDS = ['integer', 'duration', 'number', 'text', 'list', 'bool'] as const;
 
 /** Where a key's value lives: the store the admin edits, or the environment file alone. */
 export type SettingHome = (typeof SETTING_HOMES)[number];
@@ -35,14 +36,21 @@ export type SettingApply = (typeof SETTING_APPLIES)[number];
 export type SettingSensitivity = (typeof SETTING_SENSITIVITIES)[number];
 /** Where a stored value came from. */
 export type SettingSource = (typeof SETTING_SOURCES)[number];
+/** How a key's value reads; a `bool` key's value is `true` or `false`. */
+export type SettingKind = (typeof SETTING_KINDS)[number];
 
-/** One registered key as `list_settings` answers it. `value` and `source` are absent for a key with no value. */
+/**
+ * One registered key as `list_settings` answers it. `value` and `source`
+ * are absent for a key with no value, and `kind` for a key only the
+ * environment sets.
+ */
 export interface Setting {
   key: string;
   home: SettingHome;
   description: string;
   apply: SettingApply;
   sensitivity: SettingSensitivity;
+  kind?: SettingKind;
   value?: string;
   source?: SettingSource;
 }
@@ -64,14 +72,15 @@ function memberOf(value: unknown): Member | undefined {
 
 function settingOf(value: unknown): Setting | undefined {
   if (!isRecord(value)) return undefined;
-  const { key, home, description, apply, sensitivity, value: stored, source } = value;
+  const { key, home, description, apply, sensitivity, kind, value: stored, source } = value;
   if (typeof key !== 'string' || typeof description !== 'string') return undefined;
   if (!oneOf(SETTING_HOMES, home) || !oneOf(SETTING_APPLIES, apply) || !oneOf(SETTING_SENSITIVITIES, sensitivity)) {
     return undefined;
   }
   if (stored !== undefined && typeof stored !== 'string') return undefined;
   if (source !== undefined && !oneOf(SETTING_SOURCES, source)) return undefined;
-  return { key, home, description, apply, sensitivity, value: stored, source };
+  if (kind !== undefined && !oneOf(SETTING_KINDS, kind)) return undefined;
+  return { key, home, description, apply, sensitivity, kind, value: stored, source };
 }
 
 function settingWriteOf(body: Record<string, unknown>): SettingWrite | undefined {

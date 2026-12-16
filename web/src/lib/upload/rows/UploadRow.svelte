@@ -13,19 +13,21 @@ none of them. Past the bytes, a check that didn't finish and a lookup
 that couldn't run each offer one try again and Cancel the upload; a
 stalled step says nothing needs doing; an album MusicBrainz didn't find
 opens its fixes (`NoMatch`); and a refusal gives its reasons
-(`Refused`). An accepted row holds its pictures. The row itself takes focus (the
+(`Refused`). An accepted or admitted row holds its pictures, and an
+album that went in with tracks missing lists them in its panel, each
+title drawn as text. The row itself takes focus (the
 "need you" links and an action that ends its panel land there), and
 each action is described by the album's name, so rows' buttons tell
 apart.
 -->
 <script lang="ts">
-  import { LIST, SENDING, WAITING } from '#lib/copy/upload.js';
+  import { INCOMPLETE, LIST, SENDING, WAITING } from '#lib/copy/upload.js';
   import RowPictures from '../RowPictures.svelte';
-  import type { Upload } from '../store.svelte.js';
+  import { isFound, type Upload } from '../store.svelte.js';
   import NoMatch from './NoMatch.svelte';
   import Refused from './Refused.svelte';
   import Sleeve from './Sleeve.svelte';
-  import { megabytes, viewOf } from './status.js';
+  import { megabytes, missingLine, viewOf } from './status.js';
 
   interface Props {
     row: Upload;
@@ -64,6 +66,11 @@ apart.
   const id = $derived(`upload-${row.submissionId}`);
   const nameId = $derived(`${id}-name`);
   const detailId = $derived(`${id}-detail`);
+  const missingId = $derived(`${id}-missing`);
+
+  const found = $derived(isFound(row.state));
+  const missing = $derived(found ? (row.missingTracks ?? []) : []);
+  const multiDisc = $derived(missing.some((track) => track.disc > 1));
 
   let input = $state<HTMLInputElement>();
 
@@ -188,7 +195,18 @@ apart.
       {/if}
     </div>
   {/if}
-  {#if row.state === 'accepted'}
+  {#if missing.length > 0}
+    <div class="flow mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm [--flow-space:.5rem] [text-wrap:pretty] @md:ml-[6.85rem]">
+      <p id={missingId} class="font-semibold">{INCOMPLETE.missing}</p>
+      <ul role="list" aria-labelledby={missingId}>
+        <!-- Unkeyed: the list is read once and never reordered, and outside data could repeat a disc and position. -->
+        {#each missing as track}
+          <li>{missingLine(track, multiDisc)}</li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
+  {#if found}
     <RowPictures submissionId={row.submissionId} />
   {/if}
 </li>

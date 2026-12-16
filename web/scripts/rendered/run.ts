@@ -5806,6 +5806,76 @@ async function settingsInvalidValueRow(browser: Browser, endpoints: Endpoints, s
   }
 }
 
+/** The yes-or-no key the server registers: whether this library takes an album with tracks missing. */
+const SWITCH_KEY = 'DUBPLATE_INTAKE_ACCEPT_INCOMPLETE';
+
+/**
+ * `settings/switch`: a yes-or-no key is the control system's switch and
+ * no text field. Turning it on saves `true` at once and says so; Reset
+ * puts the default back and turns it off. Nothing is intercepted, and the
+ * row ends with the key at its default, so no later row meets it on.
+ */
+async function settingsSwitchRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
+  const id = 'settings/switch';
+  const context = await browser.newContext();
+  try {
+    const visit = await openSettings(context, endpoints, session);
+    const before = (await listSettings(visit.page, endpoints)).find((e) => e.key === SWITCH_KEY);
+    const control = visit.page.locator(`#setting-${SWITCH_KEY}`);
+    const shape = await control.evaluate((el) => ({
+      tag: el.tagName.toLowerCase(),
+      type: el.getAttribute('type'),
+      role: el.getAttribute('role'),
+      classes: el.className
+    }));
+    const named = await visit.page.getByRole('switch', { name: SWITCH_KEY, exact: true }).count();
+    const textFields = await visit.page.locator(`#settings-editable input[type="text"][name="${SWITCH_KEY}"]`).count();
+    const offBefore = !(await control.isChecked());
+    await control.click();
+    const apply = SETTING_APPLY[before?.apply ?? 'immediately'];
+    const saved = await visit.page
+      .locator('#settings-outcome')
+      .filter({ hasText: settingSavedLine(SWITCH_KEY, apply) })
+      .waitFor({ timeout: BOOT_TIMEOUT_MS })
+      .then(() => true)
+      .catch(() => false);
+    const on = (await listSettings(visit.page, endpoints)).find((e) => e.key === SWITCH_KEY);
+    const onShown = await control.isChecked();
+    await visit.page.getByRole('button', { name: resetSettingLabel(SWITCH_KEY), exact: true }).click();
+    const reset = await visit.page
+      .locator('#settings-outcome')
+      .filter({ hasText: settingResetLine(SWITCH_KEY, apply) })
+      .waitFor({ timeout: BOOT_TIMEOUT_MS })
+      .then(() => true)
+      .catch(() => false);
+    const after = (await listSettings(visit.page, endpoints)).find((e) => e.key === SWITCH_KEY);
+    const offAfter = !(await control.isChecked());
+    await report({
+      id,
+      fixture: before?.home === 'store' && before.source === 'default' && before.value === 'false',
+      property:
+        shape.tag === 'input' &&
+        shape.type === 'checkbox' &&
+        shape.role === 'switch' &&
+        shape.classes.split(' ').includes('toggle') &&
+        named === 1 &&
+        textFields === 0 &&
+        offBefore &&
+        saved &&
+        on?.value === 'true' &&
+        on.source === 'admin' &&
+        onShown &&
+        reset &&
+        after?.value === 'false' &&
+        after.source === 'default' &&
+        offAfter,
+      detail: `before ${JSON.stringify(before)}; control ${JSON.stringify(shape)}; switches named ${named}; text fields ${textFields}; off before ${offBefore}; saved line ${saved}; stored after the turn ${JSON.stringify(on)}, shown on ${onShown}; reset line ${reset}; stored after reset ${JSON.stringify(after)}, shown off ${offAfter}`
+    });
+  } finally {
+    await context.close();
+  }
+}
+
 /**
  * `settings/reauthenticate-write`: the first sensitive write is refused
  * for want of a recent sign-in (intercepted, once); the field still
@@ -6541,7 +6611,7 @@ interface CaptureArrangement {
 }
 
 /**
- * One of the capture matrix's twenty-one page states: an ID matching
+ * One of the capture matrix's twenty-two page states: an ID matching
  * `renderedCaptureStates` (`rendered_test.go`), and how to reach it in a
  * fresh, schemed context, once for all five widths. `rosterBaseline` is the member count
  * the roster was just reset to.
@@ -6929,6 +6999,30 @@ const CAPTURE_STATES: CaptureState[] = [
     }
   },
   {
+    // The yes-or-no key drawn on: the list's answer marks it set to true
+    // by an admin, so the switch and its Reset show without a write.
+    id: 'settings/switch',
+    async arrange(context, endpoints) {
+      await context.route('**/api/v1/list_settings', async (route) => {
+        const response = await route.fetch();
+        const body = (await response.json()) as { settings: ListedSetting[] };
+        const key = body.settings.find((e) => e.key === SWITCH_KEY);
+        if (key !== undefined) {
+          key.value = 'true';
+          key.source = 'admin';
+        }
+        await route.fulfill({ response, json: body });
+      });
+      const link = await mintCaptureLink(endpoints, 'admin');
+      const visit = await signIn(context, link);
+      visit.expectsAuthErrorStatus = true;
+      await visit.page.goto(new URL('server-settings', endpoints.base).href);
+      await settledAdminPage(visit.page, TITLES.serverSettings);
+      const on = await visit.page.getByRole('switch', { name: SWITCH_KEY, exact: true }).isChecked().catch(() => false);
+      return { page: visit.page, ok: on, detail: `the switch shown on ${on}` };
+    }
+  },
+  {
     id: 'settings/reauthenticate',
     async arrange(context, endpoints) {
       const link = await mintCaptureLink(endpoints, 'admin');
@@ -7117,7 +7211,7 @@ function pageCaptureStates(kit: Kit): CaptureState[] {
 }
 
 /**
- * The capture matrix: every one of {@link CAPTURE_STATES}' twenty-one
+ * The capture matrix: every one of {@link CAPTURE_STATES}' twenty-two
  * shared page states and each page module's own, at every
  * {@link CAPTURE_WIDTHS} width in both {@link CAPTURE_SCHEMES}, from one
  * browser context per state and scheme. Each
@@ -7316,6 +7410,7 @@ async function main(): Promise<void> {
       await step('settingsEnvironmentSetRow', () => settingsEnvironmentSetRow(browser, endpoints, headerSession));
       await step('settingsInvalidValueRow', () => settingsInvalidValueRow(browser, endpoints, headerSession));
       await step('settingsReauthenticateWriteRow', () => settingsReauthenticateWriteRow(browser, endpoints, headerSession));
+      await step('settingsSwitchRow', () => settingsSwitchRow(browser, endpoints, headerSession));
       await step('signOutInFlightRow', () => signOutInFlightRow(browser, endpoints, headerSession));
       await step('signOutRows', () => signOutRows(browser, endpoints, headerSession));
     }
