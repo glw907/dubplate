@@ -1984,6 +1984,13 @@ async function rowShows(page: Page, id: string, line: string): Promise<{ shown: 
   };
 }
 
+/** What a row with a missing tracks' list shows once its list has arrived, read after its status line. */
+async function listedRow(page: Page, id: string, line: string): Promise<Awaited<ReturnType<typeof rowShows>>> {
+  await rowShows(page, id, line);
+  await rowOf(page, id).locator(`#upload-${id}-missing + ul li`).first().waitFor({ timeout: SEND_MS }).catch(() => undefined);
+  return rowShows(page, id, line);
+}
+
 /**
  * The catalog's rows: an album in this library, an album with tracks
  * missing on its way in and in, and an accepted album admission refused.
@@ -2023,14 +2030,12 @@ async function catalogRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'upload/accepted-incomplete', async (context) => {
     const { page, ok, detail, unexpected } = await openJourney(kit, context, CATALOG_JOURNEY);
     const line = 'Found, with 20 of 24 tracks. It’s being added to this library.';
-    const seen = await rowShows(page, CATALOG.tightenUp, line);
-    await rowOf(page, CATALOG.tightenUp).locator(`#upload-${CATALOG.tightenUp}-missing + ul li`).first().waitFor({ timeout: SEND_MS }).catch(() => undefined);
-    const after = await rowShows(page, CATALOG.tightenUp, line);
+    const after = await listedRow(page, CATALOG.tightenUp, line);
     const want = ['5. Long Shot (Bus’ Me Bet)', '11. Fattie Bum-Bum <i>Version</i>', '18. Return of Django', '23. Wreck a Buddy'];
     return {
       fixture: ok,
       property:
-        seen.shown &&
+        after.shown &&
         after.status === line &&
         after.ink === 'text-ink-success' &&
         after.stage === 'stage-3' &&
@@ -2048,9 +2053,7 @@ async function catalogRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'upload/admitted-incomplete', async (context) => {
     const { page, ok, detail, unexpected } = await openJourney(kit, context, CATALOG_JOURNEY);
     const line = 'In this library, with 20 of 24 tracks';
-    await rowShows(page, CATALOG.foundationSka, line);
-    await rowOf(page, CATALOG.foundationSka).locator(`#upload-${CATALOG.foundationSka}-missing + ul li`).first().waitFor({ timeout: SEND_MS }).catch(() => undefined);
-    const seen = await rowShows(page, CATALOG.foundationSka, line);
+    const seen = await listedRow(page, CATALOG.foundationSka, line);
     const want = ['1-5. Freedom Sounds', '1-9. Guns of Navarone', '2-3. Eastern Standard Time', '2-12. Confucius'];
     await openEarlier(page);
     const earlier = await earlierLines(page);
