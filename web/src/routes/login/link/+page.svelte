@@ -3,9 +3,11 @@
 The consumption interstitial. It renders a static confirm control on
 load and consumes nothing until the control is clicked, so a mail
 scanner's GET cannot burn the link. The token comes from
-`#lib/auth/link-token.js`, which the client hook filled and stripped from
-the address bar before kit's router read the URL; this page never reads
-`location` or kit's `page.url` for it. `h1` carries the page's own state
+`#lib/auth/link-token.js`, which the client hook filled from the link's
+fragment and stripped from the address bar before kit's router read the
+URL; this page never reads `location` or kit's `page.url` for it. A
+second link opened in the same tab changes only the fragment, and the
+page starts over with its token, as on a first load. `h1` carries the page's own state
 (never the site name, which the login page's heading already is), and
 takes focus when the confirm answer moves the page into a terminal state
 (W7.16), so a terminal state is never also announced. Arriving with no
@@ -20,21 +22,30 @@ page: every member's landing, which any signed-in member may open.
   import { resolve } from '$app/paths';
   import Alert from '#lib/components/Alert.svelte';
   import { consumeLink } from '#lib/api/auth.js';
-  import { takeLinkToken } from '#lib/auth/link-token.js';
+  import { onLinkToken, takeLinkToken } from '#lib/auth/link-token.js';
   import { clearAnnouncements } from '#lib/announcer.svelte.js';
   import { announceFeedback, authFeedback, type Feedback } from '#lib/feedback.js';
   import { AUTH_OUTCOMES, CONTINUE_LINK, INTERSTITIAL_CONTROL, INTERSTITIAL_STATEMENT, LINK_TOKEN_MISSING, REFUSED_LINK, TITLES } from '#lib/copy/deck.js';
   import { documentTitle } from '#lib/copy/title.js';
 
-  const token = takeLinkToken();
-
   type Terminal = 'signed_in' | 'refused' | 'missing';
 
-  let terminal = $state<Terminal | null>(token === null ? 'missing' : null);
+  const first = takeLinkToken();
+  let token = $state(first);
+  let terminal = $state<Terminal | null>(first === null ? 'missing' : null);
   // Never read into; a fresh answer always replaces the whole object.
   let pending = $state.raw<Feedback | null>(null);
   let submitting = $state(false);
   let heading = $state<HTMLElement | null>(null);
+
+  $effect(() =>
+    onLinkToken(() => {
+      token = takeLinkToken();
+      terminal = token === null ? 'missing' : null;
+      pending = null;
+      clearAnnouncements();
+    })
+  );
 
   const headingText = $derived(
     terminal === 'signed_in' ? TITLES.loginLinkSignedIn : terminal === null ? TITLES.loginLink : TITLES.loginLinkRefused

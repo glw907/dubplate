@@ -1,32 +1,56 @@
 /**
  * The mailed sign-in link's token, held in this module's memory and
- * nowhere else. The client hook's `init` moves it off the address bar
- * before kit's router first reads the URL, so kit's own `page.url`
- * never carries it. That matters because kit writes `page.url` back
- * into the address bar and history on its own schedule: its first
- * navigation on a link with a fragment (`#main`, say) replaces the
- * history entry with `page.url`, fragment included, which would put
- * the token back if kit had ever seen it.
+ * nowhere else. The link carries it in the fragment (record 0082). A
+ * browser never sends a fragment, so no request line a front logs can
+ * hold the token.
+ *
+ * The client hook's `init` moves the token off the address bar before
+ * kit's router first reads the URL. Kit's `page.url` therefore never
+ * carries it on a first load. Kit writes `page.url` back into the
+ * address bar and history on its own schedule. Its first navigation on
+ * a link with a fragment replaces the history entry with `page.url`,
+ * fragment included, and would put the token back had kit ever seen it.
  */
 import { resolve } from '$app/paths';
 
-/** The query parameter `internal/auth`'s `LinkURL` carries the token in. */
+/** The fragment parameter `internal/auth`'s `linkURL` carries the token in. */
 const TOKEN_PARAM = 't';
 
 let held: string | null = null;
 
+const listeners = new Set<() => void>();
+
 /**
- * Moves the token from the current URL into memory, then replaces the
- * history entry with the same URL less its query, through the native
- * `history.replaceState`. Runs only on the consumption page's own
- * path, so a `t` on any other page is left alone.
+ * Moves the fragment's token into memory, then rewrites the history
+ * entry in place, through the native `history.replaceState`, with the
+ * fragment gone and any `t` in the query removed unread. A token in the
+ * query is never taken: it may already sit in a front's access log.
+ * Runs only on the consumption page's own path, so a `t` on any other
+ * page is left alone, and tells each {@link onLinkToken} listener once
+ * it has rewritten the entry.
  */
 export function captureLinkToken(): void {
   if (location.pathname !== resolve('login/link')) return;
-  const params = new URLSearchParams(location.search);
-  if (!params.has(TOKEN_PARAM)) return;
-  held = params.get(TOKEN_PARAM) || null;
-  history.replaceState(history.state, '', location.pathname + location.hash);
+  const url = new URL(location.href);
+  const fragment = new URLSearchParams(url.hash.slice(1));
+  const inFragment = fragment.has(TOKEN_PARAM);
+  const inQuery = url.searchParams.has(TOKEN_PARAM);
+  if (!inFragment && !inQuery) return;
+  held = fragment.get(TOKEN_PARAM) || null;
+  url.searchParams.delete(TOKEN_PARAM);
+  if (inFragment) url.hash = '';
+  history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+  for (const listener of listeners) listener();
+}
+
+/**
+ * Calls `listener` each time a later link, opened in a tab already on
+ * the consumption page, leaves a fresh token in memory. Returns the
+ * function that stops the calls.
+ */
+export function onLinkToken(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 
 /**

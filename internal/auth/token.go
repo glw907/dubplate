@@ -31,9 +31,10 @@ const (
 	// linkPath is below whatever path the public origin carries.
 	linkPath = "/login/link"
 
-	// linkTokenParam puts the token in the query, not the path: the
-	// consumption route logs the path and never RawQuery, and a path
-	// token would land in every access log the request passes.
+	// linkTokenParam names the token in the link's fragment (record
+	// 0082). A browser never sends a fragment, so the token reaches no
+	// access log; a query or path token would land in every one the
+	// request passes.
 	linkTokenParam = "t"
 )
 
@@ -120,7 +121,7 @@ func linkURL(publicOrigin, prefix, token string) (string, error) {
 		return "", fmt.Errorf("magic link origin: %w", err)
 	}
 	u = u.JoinPath(prefix, linkPath)
-	u.RawQuery = url.Values{linkTokenParam: {token}}.Encode()
+	u.Fragment = linkTokenParam + "=" + token
 	return u.String(), nil
 }
 

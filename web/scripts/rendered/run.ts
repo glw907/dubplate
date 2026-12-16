@@ -211,8 +211,6 @@ interface Endpoints {
   adminDisplayName: string;
   /** A real minted link for the fixture admin, spent by the token-ordering row. */
   loginLinkOrdering: string;
-  /** A second real minted link for the fixture admin, spent by the token-ordering row's `#main` fragment variant. */
-  loginLinkOrderingFragment: string;
   /** A second, distinct real minted link for the fixture admin, spent by the `signed_in` state-table row. */
   loginLinkSignedIn: string;
   /** A real minted link for the fixture admin, spent by the add-member row. */
@@ -358,8 +356,8 @@ async function track(context: BrowserContext, url: string): Promise<Visit> {
  * a server that does not answer, a status outside 2xx, and a final URL
  * that differs from the one requested (a redirect the harness would
  * otherwise follow and judge the wrong page by). A mailed link's URL
- * may also settle with its query stripped, since the client hook
- * removes the token from the address bar as the app starts. Returns
+ * may also settle as {@link withoutLinkToken} gives it, since the client
+ * hook removes a token from the address bar as the app starts. Returns
  * the visit and the served document's bytes.
  */
 async function open(
@@ -377,9 +375,7 @@ async function open(
     throw new Refusal(`${url}: the server does not answer: ${message(err)}`);
   }
   if (response === null) throw new Refusal(`${url}: the server does not answer: no response`);
-  const stripped = new URL(url);
-  stripped.search = '';
-  const settledOn = page.url() === url || (new URL(url).searchParams.has('t') && page.url() === stripped.href);
+  const settledOn = page.url() === url || page.url() === withoutLinkToken(url);
   if (response.request().redirectedFrom() !== null || !settledOn) {
     throw new Refusal(`${url}: the final URL ${page.url()} differs from the one requested`);
   }
@@ -387,6 +383,19 @@ async function open(
     throw new Refusal(`${url}: answered ${response.status()}, outside 2xx`);
   }
   return { visit, body: await response.text() };
+}
+
+/**
+ * `url` as the client hook leaves it on the link page: a `t` in the
+ * query removed, and a fragment that carries `t` removed whole. Written
+ * here from record 0082 rather than imported from the hook, so a hook
+ * that strips the wrong part fails {@link open}'s settle check.
+ */
+function withoutLinkToken(url: string): string {
+  const u = new URL(url);
+  u.searchParams.delete('t');
+  if (new URLSearchParams(u.hash.slice(1)).has('t')) u.hash = '';
+  return u.href;
 }
 
 /** {@link open}, then waits for the page's declared `h1` after hydration. */
@@ -3797,8 +3806,11 @@ async function membersMalformedRosterRows(browser: Browser, endpoints: Endpoints
 // Records the URL argument of every history write from the document's
 // first script on, so a row can wait for kit's own writes and check
 // that none carried the token. An init script runs before any page
-// script, so the first write it can miss is none.
+// script, so the first write it can miss is none. It also keeps the
+// tab's history length as the document starts: Playwright's new page
+// holds an about:blank entry first, so a fresh tab reads 2, not 1.
 const HISTORY_RECORDER = `
+  window.__renderedHistoryLengthAtStart = history.length;
   window.__renderedHistoryWrites = [];
   for (const name of ['pushState', 'replaceState']) {
     const native = History.prototype[name];
@@ -3809,120 +3821,303 @@ const HISTORY_RECORDER = `
   }
 `;
 
-/** One variant of the token-ordering row: the mailed link as sent, or with a fragment appended. */
-interface OrderingVariant {
-  id: string;
-  link: (endpoints: Endpoints) => string;
-  fragment: string;
+/** The `t` a link carries in its fragment (record 0082), or `''` when it carries none. */
+function fragmentToken(link: string): string {
+  return new URLSearchParams(new URL(link).hash.slice(1)).get('t') ?? '';
 }
 
-const ORDERING_VARIANTS: OrderingVariant[] = [
-  { id: 'auth/interstitial/token-order', link: (e) => e.loginLinkOrdering, fragment: '' },
-  // Kit's first navigation on a URL with a fragment naming an element
-  // (`main`'s own id) replaces the history entry with `page.url`,
-  // fragment included: had kit ever held the token, that write would
-  // restore it to the address bar and the history entry.
-  { id: 'auth/interstitial/token-order/fragment', link: (e) => e.loginLinkOrderingFragment, fragment: '#main' }
+/** Where the link page's own address and history stand, read in the page. */
+interface LinkPageState {
+  search: string;
+  hash: string;
+  state: string;
+  writes: (string | null)[];
+  length: number;
+  /** `history.length` as the document started, before any page script ran. */
+  lengthAtStart: number | null;
+}
+
+function readLinkPageState(page: Page): Promise<LinkPageState> {
+  return page.evaluate(() => ({
+    search: location.search,
+    hash: location.hash,
+    state: JSON.stringify(history.state),
+    writes: (window as unknown as { __renderedHistoryWrites?: (string | null)[] }).__renderedHistoryWrites ?? [],
+    length: history.length,
+    lengthAtStart: (window as unknown as { __renderedHistoryLengthAtStart?: number }).__renderedHistoryLengthAtStart ?? null
+  }));
+}
+
+/** No token in the address bar, `history.state`, or any history write, for each of `tokens`. */
+function addressClean(s: LinkPageState, tokens: string[]): boolean {
+  return (
+    s.search === '' &&
+    s.hash === '' &&
+    tokens.every((t) => !s.state.includes(t) && !s.writes.some((u) => u !== null && u.includes(t)))
+  );
+}
+
+/**
+ * The page rewrote its entry in place and pushed none: a token cleared
+ * by `location.hash = ''` would leave a second entry, the one the back
+ * button returns to.
+ */
+function noEntryAdded(s: LinkPageState): boolean {
+  return s.lengthAtStart !== null && s.length === s.lengthAtStart;
+}
+
+/** Every logged request that carries `token` in its path, its query, or a header. */
+function requestsCarrying(records: LoggedRequest[], token: string): LoggedRequest[] {
+  return records.filter(
+    (r) => r.path.includes(token) || r.query.includes(token) || Object.values(r.headers).flat().some((v) => v.includes(token))
+  );
+}
+
+/**
+ * The token never reaches any request, the mailed link's own document
+ * GET included, since the link carries it in the fragment; nor
+ * `location.search`, `location.hash`, `history.state`, or any history
+ * write, after load, after the skip link takes focus, and after the
+ * click. The served document carries the no-referrer meta, and exactly
+ * one `consume-link` POST happens, only after the click.
+ */
+async function interstitialOrderingRow(browser: Browser, endpoints: Endpoints): Promise<void> {
+  const id = 'auth/interstitial/token-order';
+  const context = await browser.newContext();
+  try {
+    await context.addInitScript(HISTORY_RECORDER);
+    const link = endpoints.loginLinkOrdering;
+    const token = fragmentToken(link);
+    const linkPath = new URL(link).pathname;
+    const sinceBeforeGoto = (await requestLog(endpoints.requestLog)).length;
+    const { visit } = await open(context, link, 'load');
+    await visit.page.getByRole('heading', { level: 1, name: TITLES.loginLink, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+
+    const referrerMeta = await visit.page.evaluate(
+      () => document.querySelector('meta[name="referrer"]')?.getAttribute('content') ?? null
+    );
+    const afterLoad = await readLinkPageState(visit.page);
+    await visit.page.locator('a[href="#main"]').first().focus();
+    const afterSkip = await readLinkPageState(visit.page);
+
+    const consumePOSTs = (records: LoggedRequest[]) =>
+      records.filter((r) => r.method === 'POST' && r.path.endsWith('/consume-link'));
+    const beforeClick = consumePOSTs((await requestLog(endpoints.requestLog)).slice(sinceBeforeGoto)).length;
+
+    await visit.page.getByRole('button', { name: INTERSTITIAL_CONTROL, exact: true }).click();
+    await visit.page.locator('#outcome').first().waitFor({ timeout: BOOT_TIMEOUT_MS });
+    const afterClick = await readLinkPageState(visit.page);
+
+    // Every request from before the goto on, the document GET included.
+    const records = (await requestLog(endpoints.requestLog)).slice(sinceBeforeGoto);
+    const documentGET = records.some((r) => r.method === 'GET' && r.path === linkPath);
+    const afterClickCount = consumePOSTs(records).length;
+    const carriers = requestsCarrying(records, token);
+    const text = (await visit.page.locator('#outcome').textContent()) ?? '';
+
+    await report({
+      id,
+      fixture: token.length > 0 && documentGET,
+      property:
+        addressClean(afterLoad, [token]) &&
+        noEntryAdded(afterLoad) &&
+        addressClean(afterSkip, [token]) &&
+        addressClean(afterClick, [token]) &&
+        referrerMeta === 'no-referrer' &&
+        beforeClick === 0 &&
+        afterClickCount === 1 &&
+        carriers.length === 0 &&
+        text === AUTH_OUTCOMES.signed_in,
+      detail: `afterLoad ${JSON.stringify(afterLoad)}; afterSkip ${JSON.stringify(afterSkip)}; afterClick ${JSON.stringify(afterClick)}; referrer meta ${JSON.stringify(referrerMeta)}; document GET found ${documentGET}; consume-link POSTs before ${beforeClick} after ${afterClickCount}; requests carrying the token ${describe(carriers)}; outcome text ${JSON.stringify(text)}`
+    });
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * Answers every `consume-link` POST of `context` by the token its form
+ * body carries, never the real handler, and records each token posted.
+ * A token `answers` does not name is refused.
+ */
+async function recordConsumes(context: BrowserContext, answers: Record<string, 'signed_in' | 'refused'>): Promise<string[]> {
+  const posted: string[] = [];
+  await context.route('**/consume-link', (route) => {
+    const token = new URLSearchParams(route.request().postData() ?? '').get('token') ?? '';
+    posted.push(token);
+    const outcome = answers[token] ?? 'refused';
+    return route.fulfill({
+      status: outcome === 'signed_in' ? 200 : 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ outcome })
+    });
+  });
+  return posted;
+}
+
+/** One link the page must not act on: it shows the missing-token line and sends nothing. */
+interface MissingLinkCase {
+  id: string;
+  /** The link, relative to the base. */
+  link: string;
+  /** The token the link carries, which must leave no trace; `''` for none. */
+  token: string;
+}
+
+const MISSING_LINK_CASES: MissingLinkCase[] = [
+  // A query token is stripped unread (record 0082): reading it would
+  // sign in from a value every front's log can hold.
+  { id: 'auth/interstitial/query-token-ignored', link: 'login/link?t=fixture-query-token', token: 'fixture-query-token' },
+  { id: 'auth/interstitial/empty-fragment-token', link: 'login/link#t=', token: '' }
 ];
 
 /**
- * The token never reaches `location.search`, `history.state`, or any
- * history write once the page has settled; no request but the mailed
- * link's own document GET carries it, from before that GET on; the
- * served document carries the no-referrer meta; and exactly one
- * `consume-link` POST happens, only after the click.
+ * A link whose only token is in the query, or whose fragment carries an
+ * empty `t`: the missing-token line, no `consume-link` POST, and an
+ * address with neither query nor fragment, rewritten in place with no
+ * history entry pushed. The query case's fixture state is
+ * the document GET having carried the token, so the page had one to
+ * ignore.
  */
-async function interstitialOrderingRows(browser: Browser, endpoints: Endpoints): Promise<void> {
-  for (const variant of ORDERING_VARIANTS) {
-    const id = variant.id;
+async function interstitialMissingLinkRows(browser: Browser, endpoints: Endpoints): Promise<void> {
+  for (const c of MISSING_LINK_CASES) {
     const context = await browser.newContext();
     try {
       await context.addInitScript(HISTORY_RECORDER);
-      const link = variant.link(endpoints);
-      const token = new URL(link).searchParams.get('t') ?? '';
-      const linkPath = new URL(link).pathname;
+      const posted = await recordConsumes(context, {});
       const sinceBeforeGoto = (await requestLog(endpoints.requestLog)).length;
-      const { visit } = await open(context, link + variant.fragment, 'load');
-      await visit.page.getByRole('heading', { level: 1, name: TITLES.loginLink, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
-
-      // The fragment variant's fixture state is kit's own write having
-      // run. Two writes name the fragment by then: the token's removal
-      // and kit's first navigation. Kit's focus reset moves the
-      // sequential focus starting point to the fragment's element with
-      // no history write of its own.
-      const writesNamingFragment = (fragment: string) =>
-        ((window as unknown as { __renderedHistoryWrites?: (string | null)[] }).__renderedHistoryWrites ?? []).filter(
-          (u) => u !== null && u.endsWith(fragment)
-        ).length;
-      let kitWriteSeen = true;
-      if (variant.fragment !== '') {
-        kitWriteSeen = await visit.page
-          .waitForFunction(
-            (fragment) =>
-              ((window as unknown as { __renderedHistoryWrites?: (string | null)[] }).__renderedHistoryWrites ?? []).filter(
-                (u) => u !== null && u.endsWith(fragment)
-              ).length >= 2,
-            variant.fragment,
-            { timeout: BOOT_TIMEOUT_MS }
-          )
-          .then(() => true)
-          .catch(() => false);
-      }
-
-      const readState = () =>
-        visit.page.evaluate(() => ({
-          search: location.search,
-          state: JSON.stringify(history.state),
-          writes: (window as unknown as { __renderedHistoryWrites?: (string | null)[] }).__renderedHistoryWrites ?? []
-        }));
-      const clean = (s: { search: string; state: string; writes: (string | null)[] }) =>
-        s.search === '' && (token === '' || (!s.state.includes(token) && !s.writes.some((u) => u !== null && u.includes(token))));
-
-      const referrerMeta = await visit.page.evaluate(
-        () => document.querySelector('meta[name="referrer"]')?.getAttribute('content') ?? null
-      );
-      const afterLoad = await readState();
-      await visit.page.locator('a[href="#main"]').first().focus();
-      const afterSkip = await readState();
-
-      const consumePOSTs = (records: LoggedRequest[]) =>
-        records.filter((r) => r.method === 'POST' && r.path.endsWith('/consume-link'));
-      const beforeClick = consumePOSTs((await requestLog(endpoints.requestLog)).slice(sinceBeforeGoto)).length;
-
-      await visit.page.getByRole('button', { name: INTERSTITIAL_CONTROL, exact: true }).click();
-      await visit.page.locator('#outcome').first().waitFor({ timeout: BOOT_TIMEOUT_MS });
-      const afterClick = await readState();
-
-      // Every request from before the goto on, less exactly one: the
-      // mailed link's own document GET, which is how the token reaches
-      // the client at all.
+      const { visit } = await open(context, new URL(c.link, endpoints.base).href, 'load');
+      const settled = await visit.page
+        .getByRole('heading', { level: 1, name: TITLES.loginLinkRefused, exact: true })
+        .waitFor({ timeout: BOOT_TIMEOUT_MS })
+        .then(() => true)
+        .catch(() => false);
+      await afterFrames(visit.page);
+      // A page that took the token shows the confirm control and no
+      // outcome line, so the read must not wait for one.
+      const text = (await visit.page.locator('#outcome').count()) > 0 ? ((await visit.page.locator('#outcome').textContent()) ?? '') : '';
+      const control = await visit.page.getByRole('button', { name: INTERSTITIAL_CONTROL, exact: true }).count();
+      const after = await readLinkPageState(visit.page);
       const records = (await requestLog(endpoints.requestLog)).slice(sinceBeforeGoto);
-      const documentIndex = records.findIndex((r) => r.method === 'GET' && r.path === linkPath && r.query.includes(token));
-      const rest = records.filter((_, i) => i !== documentIndex);
-      const afterClickCount = consumePOSTs(records).length;
-      const carriers = rest.filter(
-        (r) => r.query.includes(token) || Object.values(r.headers).flat().some((v) => v.includes(token))
+      const documentGET = records.some(
+        (r) => r.method === 'GET' && r.path.endsWith('/login/link') && (c.token === '' || r.query.includes(c.token))
       );
-      const text = (await visit.page.locator('#outcome').textContent()) ?? '';
-      const fragmentWrites = variant.fragment === '' ? 0 : await visit.page.evaluate(writesNamingFragment, variant.fragment);
 
       await report({
-        id,
-        fixture: token.length > 0 && documentIndex !== -1 && kitWriteSeen,
+        id: c.id,
+        fixture: documentGET,
         property:
-          clean(afterLoad) &&
-          clean(afterSkip) &&
-          clean(afterClick) &&
-          referrerMeta === 'no-referrer' &&
-          beforeClick === 0 &&
-          afterClickCount === 1 &&
-          carriers.length === 0 &&
-          text === AUTH_OUTCOMES.signed_in,
-        detail: `afterLoad ${JSON.stringify(afterLoad)}; afterSkip ${JSON.stringify(afterSkip)}; afterClick ${JSON.stringify(afterClick)}; history writes naming the fragment ${fragmentWrites}; referrer meta ${JSON.stringify(referrerMeta)}; document GET found ${documentIndex !== -1}; consume-link POSTs before ${beforeClick} after ${afterClickCount}; other requests carrying the token ${describe(carriers)}; outcome text ${JSON.stringify(text)}`
+          settled &&
+          text === LINK_TOKEN_MISSING &&
+          control === 0 &&
+          posted.length === 0 &&
+          addressClean(after, c.token === '' ? [] : [c.token]) &&
+          noEntryAdded(after),
+        detail: `missing-link heading shown ${settled}; outcome text ${JSON.stringify(text)} (want ${JSON.stringify(LINK_TOKEN_MISSING)}); confirm controls ${control}; consume-link POSTs ${posted.length}; address and history ${JSON.stringify(after)} (want no search, no hash, and length equal to lengthAtStart); document GET found ${documentGET}`
       });
     } finally {
       await context.close();
     }
+  }
+}
+
+/**
+ * A link carrying one token in the query and another in the fragment
+ * signs in with the fragment's alone, and leaves neither in the
+ * address bar, `history.state`, or a history write.
+ */
+async function interstitialBothTokensRow(browser: Browser, endpoints: Endpoints): Promise<void> {
+  const id = 'auth/interstitial/both-tokens';
+  const queryToken = 'fixture-both-query-a';
+  const fragmentTokenValue = 'fixture-both-fragment-b';
+  const context = await browser.newContext();
+  try {
+    await context.addInitScript(HISTORY_RECORDER);
+    const posted = await recordConsumes(context, { [fragmentTokenValue]: 'signed_in' });
+    const { visit } = await open(context, new URL(`login/link?t=${queryToken}#t=${fragmentTokenValue}`, endpoints.base).href, 'load');
+    await visit.page.getByRole('heading', { level: 1, name: TITLES.loginLink, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+    const afterLoad = await readLinkPageState(visit.page);
+    await visit.page.getByRole('button', { name: INTERSTITIAL_CONTROL, exact: true }).click();
+    await visit.page.locator('#outcome').first().waitFor({ timeout: BOOT_TIMEOUT_MS });
+    const text = (await visit.page.locator('#outcome').textContent()) ?? '';
+    const afterClick = await readLinkPageState(visit.page);
+
+    await report({
+      id,
+      fixture: true,
+      property:
+        posted.length === 1 &&
+        posted[0] === fragmentTokenValue &&
+        text === AUTH_OUTCOMES.signed_in &&
+        addressClean(afterLoad, [queryToken, fragmentTokenValue]) &&
+        addressClean(afterClick, [queryToken, fragmentTokenValue]) &&
+        noEntryAdded(afterLoad),
+      detail: `tokens posted ${JSON.stringify(posted)} (want [${JSON.stringify(fragmentTokenValue)}]); outcome text ${JSON.stringify(text)}; afterLoad ${JSON.stringify(afterLoad)}; afterClick ${JSON.stringify(afterClick)}`
+    });
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * A second link opened in a tab already on the link page changes only
+ * the fragment, so the browser fires `hashchange` and loads nothing.
+ * The page acts on it as on a first load: the first link, refused, has
+ * left the refused state, and the second brings the confirm control
+ * back and posts its own token. Neither token stays in the address
+ * bar, `history.state`, or a history write.
+ */
+async function interstitialSecondLinkRow(browser: Browser, endpoints: Endpoints): Promise<void> {
+  const id = 'auth/interstitial/second-link';
+  const first = 'fixture-second-link-first';
+  const second = 'fixture-second-link-second';
+  const context = await browser.newContext();
+  try {
+    await context.addInitScript(HISTORY_RECORDER);
+    const posted = await recordConsumes(context, { [first]: 'refused', [second]: 'signed_in' });
+    const base = new URL('login/link', endpoints.base).href;
+    const { visit } = await open(context, `${base}#t=${first}`, 'load');
+    visit.expectsAuthErrorStatus = true;
+    await visit.page.getByRole('heading', { level: 1, name: TITLES.loginLink, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
+    await visit.page.getByRole('button', { name: INTERSTITIAL_CONTROL, exact: true }).click();
+    const firstRefused = await visit.page
+      .getByRole('heading', { level: 1, name: TITLES.loginLinkRefused, exact: true })
+      .waitFor({ timeout: BOOT_TIMEOUT_MS })
+      .then(() => true)
+      .catch(() => false);
+
+    // A same-document navigation: the fragment alone changes.
+    await visit.page.goto(`${base}#t=${second}`);
+    const reopened = await visit.page
+      .getByRole('button', { name: INTERSTITIAL_CONTROL, exact: true })
+      .waitFor({ timeout: BOOT_TIMEOUT_MS })
+      .then(() => true)
+      .catch(() => false);
+    const afterSecond = await readLinkPageState(visit.page);
+    if (reopened) {
+      await visit.page.getByRole('button', { name: INTERSTITIAL_CONTROL, exact: true }).click();
+      await visit.page
+        .getByRole('heading', { level: 1, name: TITLES.loginLinkSignedIn, exact: true })
+        .waitFor({ timeout: BOOT_TIMEOUT_MS })
+        .catch(() => undefined);
+    }
+    const text = (await visit.page.locator('#outcome').textContent()) ?? '';
+    const afterClick = await readLinkPageState(visit.page);
+
+    await report({
+      id,
+      fixture: firstRefused && posted.length >= 1 && posted[0] === first,
+      property:
+        reopened &&
+        posted.length === 2 &&
+        posted[1] === second &&
+        text === AUTH_OUTCOMES.signed_in &&
+        addressClean(afterSecond, [first, second]) &&
+        addressClean(afterClick, [first, second]),
+      detail: `first refused ${firstRefused}; control back after the second link ${reopened}; tokens posted ${JSON.stringify(posted)} (want [${JSON.stringify(first)}, ${JSON.stringify(second)}]); outcome text ${JSON.stringify(text)}; afterSecond ${JSON.stringify(afterSecond)}; afterClick ${JSON.stringify(afterClick)}`
+    });
+  } finally {
+    await context.close();
   }
 }
 
@@ -4039,7 +4234,7 @@ async function interstitialRefusedRow(browser: Browser, endpoints: Endpoints): P
     await context.route('**/consume-link', (route) =>
       route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ outcome: 'refused' }) })
     );
-    const { visit } = await open(context, new URL('login/link?t=fixture-refused', endpoints.base).href, 'load');
+    const { visit } = await open(context, new URL('login/link#t=fixture-refused', endpoints.base).href, 'load');
     visit.expectsAuthErrorStatus = true;
     await visit.page.getByRole('heading', { level: 1, name: TITLES.loginLink, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
     await visit.page.getByRole('button', { name: INTERSTITIAL_CONTROL, exact: true }).click();
@@ -4096,7 +4291,7 @@ async function interstitialFulfilledRows(browser: Browser, endpoints: Endpoints)
       await context.route('**/consume-link', (route) =>
         route.fulfill({ status: c.status, contentType: 'application/json', body: JSON.stringify({ outcome: c.outcome }) })
       );
-      const url = new URL(`login/link?t=fixture-${c.id}`, endpoints.base).href;
+      const url = new URL(`login/link#t=fixture-${c.id}`, endpoints.base).href;
       const { visit } = await open(context, url, 'load');
       visit.expectsAuthErrorStatus = true;
       await visit.page.getByRole('heading', { level: 1, name: TITLES.loginLink, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
@@ -6491,7 +6686,7 @@ const CAPTURE_STATES: CaptureState[] = [
       await context.route('**/consume-link', (route) =>
         route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ outcome: 'refused' }) })
       );
-      const { visit } = await open(context, new URL('login/link?t=capture-refused', endpoints.base).href, 'load');
+      const { visit } = await open(context, new URL('login/link#t=capture-refused', endpoints.base).href, 'load');
       visit.expectsAuthErrorStatus = true;
       await visit.page.getByRole('heading', { level: 1, name: TITLES.loginLink, exact: true }).waitFor({ timeout: BOOT_TIMEOUT_MS });
       await visit.page.getByRole('button', { name: INTERSTITIAL_CONTROL, exact: true }).click();
@@ -7020,7 +7215,6 @@ async function main(): Promise<void> {
     siteName: requiredEnv('DUBPLATE_RENDERED_SITE_NAME'),
     adminDisplayName: requiredEnv('DUBPLATE_RENDERED_ADMIN_DISPLAY_NAME'),
     loginLinkOrdering: requiredEnv('DUBPLATE_RENDERED_LOGIN_LINK_ORDERING'),
-    loginLinkOrderingFragment: requiredEnv('DUBPLATE_RENDERED_LOGIN_LINK_ORDERING_FRAGMENT'),
     loginLinkSignedIn: requiredEnv('DUBPLATE_RENDERED_LOGIN_LINK_SIGNED_IN'),
     membersAddLink: requiredEnv('DUBPLATE_RENDERED_MEMBERS_ADD_LINK'),
     membersNonAdminLink: requiredEnv('DUBPLATE_RENDERED_MEMBERS_NON_ADMIN_LINK'),
@@ -7066,7 +7260,10 @@ async function main(): Promise<void> {
     await step('loginRepeatOutcomeRow', () => loginRepeatOutcomeRow(browser, endpoints));
     await step('loginBusyFocusRow', () => loginBusyFocusRow(browser, endpoints));
     await step('loginDifferentAddressFocusRow', () => loginDifferentAddressFocusRow(browser, endpoints));
-    await step('interstitialOrderingRows', () => interstitialOrderingRows(browser, endpoints));
+    await step('interstitialOrderingRow', () => interstitialOrderingRow(browser, endpoints));
+    await step('interstitialMissingLinkRows', () => interstitialMissingLinkRows(browser, endpoints));
+    await step('interstitialBothTokensRow', () => interstitialBothTokensRow(browser, endpoints));
+    await step('interstitialSecondLinkRow', () => interstitialSecondLinkRow(browser, endpoints));
     await step('interstitialSignedInRow', () => interstitialSignedInRow(browser, endpoints));
     await step('interstitialRefusedReloadRows', () => interstitialRefusedReloadRows(browser, endpoints));
     await step('interstitialRefusedRow', () => interstitialRefusedRow(browser, endpoints));

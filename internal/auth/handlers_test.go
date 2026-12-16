@@ -409,7 +409,9 @@ func TestConsumeLink_SignsIn(t *testing.T) {
 
 // tokenFromMail extracts the token from a mailed link, checking the link
 // is built on the configured origin rather than on anything the request
-// carried.
+// carried. It reads the token from the fragment alone (record 0082) and
+// fails on a link that carries one in its query, where a front's access
+// log would hold it.
 func tokenFromMail(t *testing.T, m sentMail) string {
 	t.Helper()
 	for field := range strings.FieldsSeq(m.body) {
@@ -423,7 +425,14 @@ func tokenFromMail(t *testing.T, m sentMail) string {
 		if u.Scheme+"://"+u.Host != handlerOrigin {
 			t.Fatalf("mailed link origin = %s://%s, want %s", u.Scheme, u.Host, handlerOrigin)
 		}
-		return u.Query().Get("t")
+		if u.Query().Has("t") {
+			t.Fatalf("mailed link %s carries its token in the query, want the fragment", field)
+		}
+		fragment, err := url.ParseQuery(u.Fragment)
+		if err != nil || fragment.Get("t") == "" {
+			t.Fatalf("mailed link %s carries no t in its fragment", field)
+		}
+		return fragment.Get("t")
 	}
 	t.Fatalf("no link in mail body %q", m.body)
 	return ""

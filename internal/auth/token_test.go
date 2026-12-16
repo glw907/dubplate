@@ -384,7 +384,9 @@ func TestSeparatorFloodAllocatesLittle(t *testing.T) {
 // under the owned prefix rather than at the bare origin, for both an
 // origin with a trailing separator and one without, so a hand
 // concatenation that dropped url.JoinPath's cleaning would double a
-// separator and fail the exact-string comparison.
+// separator and fail the exact-string comparison. The token rides in the
+// fragment (record 0082), which a browser never sends, so no request line
+// a front logs can carry it.
 func TestLinkURL(t *testing.T) {
 	const vector = "ZHVicGxhdGUtbGluay0x.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.AlrfWVh3uFMLq21CzjH0PEnBk_Ai8FZeiotgxKl0MRg"
 
@@ -399,19 +401,19 @@ func TestLinkURL(t *testing.T) {
 			name:   "origin at the root, default prefix",
 			origin: "https://example.test",
 			prefix: "/dubplate",
-			want:   "https://example.test/dubplate/login/link?t=ZHVicGxhdGUtbGluay0x.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.AlrfWVh3uFMLq21CzjH0PEnBk_Ai8FZeiotgxKl0MRg",
+			want:   "https://example.test/dubplate/login/link#t=ZHVicGxhdGUtbGluay0x.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.AlrfWVh3uFMLq21CzjH0PEnBk_Ai8FZeiotgxKl0MRg",
 		},
 		{
 			name:   "origin carrying a trailing separator, same prefix, same link",
 			origin: "https://example.test/",
 			prefix: "/dubplate",
-			want:   "https://example.test/dubplate/login/link?t=ZHVicGxhdGUtbGluay0x.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.AlrfWVh3uFMLq21CzjH0PEnBk_Ai8FZeiotgxKl0MRg",
+			want:   "https://example.test/dubplate/login/link#t=ZHVicGxhdGUtbGluay0x.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.AlrfWVh3uFMLq21CzjH0PEnBk_Ai8FZeiotgxKl0MRg",
 		},
 		{
 			name:   "a different origin, under a different prefix",
 			origin: "https://listen.example.test",
 			prefix: "/library",
-			want:   "https://listen.example.test/library/login/link?t=ZHVicGxhdGUtbGluay0x.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.AlrfWVh3uFMLq21CzjH0PEnBk_Ai8FZeiotgxKl0MRg",
+			want:   "https://listen.example.test/library/login/link#t=ZHVicGxhdGUtbGluay0x.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.AlrfWVh3uFMLq21CzjH0PEnBk_Ai8FZeiotgxKl0MRg",
 		},
 		{
 			name:    "an origin net/url refuses",
