@@ -108,9 +108,9 @@ unset "${!DUBPLATE_@}"
 #                   whole
 #   photos          the integrity leg already runs whole
 #   ops             systemd, env and the deploy script: their legs (unit
-#                   verification, unit exposure at most 1.2, and the
-#                   state-dir agreement) already run whole; the full
-#                   form under --reduced
+#                   verification, unit exposure, and the state-dir
+#                   agreement) already run whole; the full form under
+#                   --reduced
 #   Python tooling  tools/unidecode-table: ruff already runs whole; the
 #                   full form under --reduced
 #   no effect       docs, .claude, tools/venv, the top-level
@@ -954,9 +954,12 @@ if [ "$mode" != "reduced" ]; then
   # unit need be loaded on this machine. Each unit's score prints, and a
   # unit that prints no score fails the leg.
   exposure_threshold=12
-  shopt -s nullglob
-  service_files=(systemd/*.service)
-  shopt -u nullglob
+  service_files=()
+  for unit_file in "${unit_files[@]}"; do
+    if [[ $unit_file == *.service ]]; then
+      service_files+=("$unit_file")
+    fi
+  done
   if [ "${#service_files[@]}" -eq 0 ]; then
     echo "check.sh: no service units under systemd/ to score." >&2
     status=1
@@ -964,7 +967,9 @@ if [ "$mode" != "reduced" ]; then
     exposure_status=0
     exposure_output="$(systemd-analyze security --offline=yes --threshold="$exposure_threshold" "${service_files[@]}" 2>&1)" || exposure_status=$?
     overall="$(grep 'Overall exposure level' <<<"$exposure_output" || true)"
-    echo "$overall"
+    if [ -n "$overall" ]; then
+      echo "$overall"
+    fi
     if [ "$exposure_status" -ne 0 ]; then
       echo "$exposure_output" >&2
       echo "check.sh: a unit scores above ${exposure_threshold} tenths, or systemd-analyze security failed (exit ${exposure_status})." >&2
