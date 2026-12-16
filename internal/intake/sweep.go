@@ -34,7 +34,7 @@ func (in *Intake) sweepEvery(ctx context.Context) {
 // window and the submissions held past the hold, clean up, so an
 // expiry's bytes go in the sweep that expired it, wake the workers, so a
 // check or probe a store fault left in place runs again, and record a
-// stall for each check or probe past STALL_AFTER, mailing the live
+// stall for each check, probe, or admission past STALL_AFTER, mailing the live
 // admins once the record commits. Each step's failure is logged and the
 // next step runs.
 func (in *Intake) sweep(ctx context.Context) {
@@ -144,19 +144,23 @@ func (s *submissions) expireHeldSince(ctx context.Context, sub id.ID, cutoff int
 	})
 }
 
-// markStalled records a stalled event for each submission in checking or
-// matching since before after ago, once per stay: the submission's
-// latest event is the one that began the stay until the stall is
-// recorded, so the record survives a restart and is never repeated. The
-// events land in one Update, and markStalled returns the ids it marked.
+// markStalled records a stalled event for each submission in checking,
+// matching, or accepted since before after ago, once per stay: a stay
+// begins at the latest event of the submission's state, and a stalled
+// event after it marks the stay recorded, so the record survives a
+// restart and is never repeated. An accepted upload waits on admission,
+// whose failures append events of their own during the stay. The events
+// land in one Update, and markStalled returns the ids it marked.
 func (in *Intake) markStalled(ctx context.Context, after time.Duration) ([]id.ID, error) {
 	cutoff := in.cfg.Now().Add(-after).UnixMicro()
 	var marked []id.ID
 	err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 		rows, err := tx.Query(ctx, `SELECT e.submission_id FROM submission_events e JOIN submissions s ON s.id = e.submission_id
-			WHERE s.state IN (?1, ?2) AND e.kind = s.state AND e.at < ?3
-			AND e.seq = (SELECT max(seq) FROM submission_events WHERE submission_id = e.submission_id)
-			ORDER BY e.at, e.submission_id`, stateChecking, stateMatching, cutoff)
+			WHERE s.state IN (?1, ?2, ?3) AND e.kind = s.state AND e.at < ?4
+			AND e.seq = (SELECT max(seq) FROM submission_events WHERE submission_id = e.submission_id AND kind = s.state)
+			AND NOT EXISTS (SELECT 1 FROM submission_events x
+				WHERE x.submission_id = e.submission_id AND x.kind = ?5 AND x.seq > e.seq)
+			ORDER BY e.at, e.submission_id`, stateChecking, stateMatching, stateAccepted, cutoff, eventStalled)
 		if err != nil {
 			return fmt.Errorf("read long checks: %w", err)
 		}
@@ -185,8 +189,8 @@ func (in *Intake) markStalled(ctx context.Context, after time.Duration) ([]id.ID
 	return marked, nil
 }
 
-// mailStalled tells every live admin that the checks stalled have run
-// past after. It runs after the stall events commit and outside any
+// mailStalled tells every live admin that the uploads stalled have
+// waited past after on a check, a probe, or admission. It runs after the stall events commit and outside any
 // write, so no writer waits on the mail server, on a context of its own
 // that a shutdown does not cut short, since the event that records the
 // stall is never repeated. A failure is logged; the event stands.
@@ -208,9 +212,10 @@ func (in *Intake) mailStalled(ctx context.Context, stalled []id.ID, after time.D
 	for i, sub := range stalled {
 		ids[i] = sub.String()
 	}
-	subject := "Uploads stalled while being checked"
-	body := fmt.Sprintf("%d uploads have been checking for longer than %s. The server is still checking them; "+
-		"if they stay stalled, its log names the cause.\n\nSubmissions:\n%s\n", len(stalled), after, strings.Join(ids, "\n"))
+	subject := "Uploads stalled on the server"
+	body := fmt.Sprintf("%d uploads have waited longer than %s to be checked or added to the library. "+
+		"The server keeps trying; if they stay stalled, its log names the cause.\n\nSubmissions:\n%s\n",
+		len(stalled), after, strings.Join(ids, "\n"))
 	for _, to := range admins {
 		if err := in.cfg.Send(ctx, to, subject, body); err != nil {
 			log.Error("intake: stall mail failed", "to", to, "reason", err.Error())

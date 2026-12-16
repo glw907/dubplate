@@ -306,11 +306,12 @@ func TestSweepStallsAMatchingAlbum(t *testing.T) {
 	var to []string
 	for _, mail := range f.mail.mails() {
 		to = append(to, mail.to)
-		if mail.subject != "Uploads stalled while being checked" {
+		if mail.subject != "Uploads stalled on the server" {
 			t.Errorf("subject = %q, want the stalled check's", mail.subject)
 		}
-		want := "1 uploads have been checking for longer than 30m0s. The server is still checking them; " +
-			"if they stay stalled, its log names the cause.\n\nSubmissions:\n" + hex.EncodeToString(sub[:]) + "\n"
+		want := "1 uploads have waited longer than 30m0s to be checked or added to the library. " +
+			"The server keeps trying; if they stay stalled, its log names the cause.\n\nSubmissions:\n" +
+			hex.EncodeToString(sub[:]) + "\n"
 		if mail.body != want {
 			t.Errorf("body = %q, want %q", mail.body, want)
 		}

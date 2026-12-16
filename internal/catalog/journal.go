@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 
 	"github.com/glw907/dubplate/internal/id"
@@ -44,12 +45,18 @@ func CloseMove(ctx context.Context, tx *store.Tx, move id.ID, done bool) error {
 	return nil
 }
 
-// OpenMoveCount returns how many journal entries are open: 0, or 1 when
-// an admission stopped between its plan and its commit.
-func OpenMoveCount(ctx context.Context, h *store.Handle) (int, error) {
-	var n int
-	if err := h.QueryRow(ctx, `SELECT count(*) FROM admission_moves WHERE state = 'open'`).Scan(&n); err != nil {
-		return 0, fmt.Errorf("read the admission journal: %w", err)
+// OpenMoves returns the journal entries left open: none, or the one an
+// admission that stopped between its plan and its commit left.
+func OpenMoves(ctx context.Context, h *store.Handle) ([]Move, error) {
+	moves, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (Move, error) {
+		var m Move
+		var build, final []byte
+		err := rows.Scan(&m.ID, &m.Submission, &m.Collection, &build, &final)
+		m.BuildDir, m.FinalDir = string(build), string(final)
+		return m, err
+	}, `SELECT id, submission_id, collection_id, build_dir, final_dir FROM admission_moves WHERE state = 'open' ORDER BY at, id`)
+	if err != nil {
+		return nil, fmt.Errorf("read the admission journal: %w", err)
 	}
-	return n, nil
+	return moves, nil
 }

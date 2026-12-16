@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/intake/volume"
@@ -344,5 +346,56 @@ func TestCollectionRootPart(t *testing.T) {
 				t.Errorf("collectionRootPart = %q, %v, want %q, %v", got, failed, tt.want, tt.wantFailed)
 			}
 		})
+	}
+}
+
+// TestDoctorRows_AdmissionQueue: a store inspection reads how many
+// accepted uploads wait for admission and since when the oldest has,
+// and doctor prints the row only while one waits. Fixture state: two
+// accepted albums, accepted an hour apart, read by a real inspection;
+// then the same Facts with none waiting.
+func TestDoctorRows_AdmissionQueue(t *testing.T) {
+	dir := t.TempDir()
+	h, err := store.OpenServe(t.Context(), dir, store.ServeOptions{
+		BusyTimeout: 5 * time.Second, MigrationWait: 30 * time.Second, Keep: 1, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	insertUser(t, h, userSpec{admin: true, createdAt: 1})
+	f := &admitFixture{intakeFixture: reopenIntake(t, h, t.TempDir(), &testClock{now: time.UnixMicro(testNow)})}
+	m := member(t, h)
+	f.acceptedUnlisted(t, m, []string{"Mysterons", "Sour Times"}, meteredAlbum(t)...)
+	f.clock.advance(time.Hour)
+	f.acceptedUnlisted(t, m, []string{"Mysterons", "Sour Times"}, cdTrack(91, 1).encode(t), cdTrack(92, 2).encode(t))
+	if err := f.in.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	var facts Facts
+	r := store.Inspect(t.Context(), store.InspectOptions{StateDir: dir, BusyTimeout: 5 * time.Second,
+		Readers: []store.Reader{facts.Reader()}})
+	if r.State != store.StateCurrent || r.Facts == nil {
+		t.Fatalf("inspect = %v (%s), want current with facts", r.State, r.Reason)
+	}
+	v := newVolumeFixture(t)
+	rows := DoctorRows(v.cfg, r, facts)
+	if len(rows) != 2 {
+		t.Fatalf("DoctorRows() returned %d rows, want the volume row and the admission row", len(rows))
+	}
+	want := "2 accepted uploads waiting; the oldest since 2023-11-14T22:13:20Z"
+	if rows[1].Name != "admission queue" || rows[1].Status != want || rows[1].Failed {
+		t.Errorf("row = %q %q (failed %v), want %q %q (not failed)", rows[1].Name, rows[1].Status, rows[1].Failed,
+			"admission queue", want)
+	}
+
+	if rows := DoctorRows(v.cfg, r, Facts{}); len(rows) != 1 {
+		t.Errorf("with none waiting, DoctorRows() returned %d rows, want the volume row alone", len(rows))
+	}
+	if rows := DoctorRows(v.cfg, store.Report{State: store.StateRefused}, facts); len(rows) != 1 {
+		t.Errorf("from a refused inspection, DoctorRows() returned %d rows, want the volume row alone", len(rows))
 	}
 }

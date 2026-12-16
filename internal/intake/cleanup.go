@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/intake/gate"
 	"github.com/glw907/dubplate/internal/store"
@@ -86,6 +87,38 @@ func (in *Intake) clean(ctx context.Context, window time.Duration) (int, error) 
 		removed += n
 	}
 	return removed, errors.Join(errs...)
+}
+
+// cleanBuilds removes each build directory under admit/ that no open
+// journal entry names, the debris of an admission that stopped before
+// its plan, and returns how many it removed. The one an open entry names
+// holds an admission's files until recovery finishes it. Only the
+// startup pass, before the admitter starts, and the admitter's own pass
+// call it, so it never meets a build in progress.
+func (in *Intake) cleanBuilds(ctx context.Context) (int, error) {
+	dirs, err := fs.ReadDir(in.root.FS(), admitDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("list builds: %w", err)
+	}
+	moves, err := catalog.OpenMoves(ctx, in.cfg.Store)
+	if err != nil {
+		return 0, err
+	}
+	removed := 0
+	for _, d := range dirs {
+		dir := path.Join(admitDir, d.Name())
+		if slices.ContainsFunc(moves, func(m catalog.Move) bool { return m.BuildDir == dir }) {
+			continue
+		}
+		if err := in.root.RemoveAll(dir); err != nil {
+			return removed, fmt.Errorf("remove a build: %w", err)
+		}
+		removed++
+	}
+	return removed, nil
 }
 
 // stagedUploads maps the name of each upload in staging's tus directory

@@ -51,41 +51,45 @@ func (in *Intake) admitEvery(ctx context.Context) {
 	}
 }
 
-// admitPass tries once to admit each accepted album bound for Unlisted
-// music, in the order they reached accepted, and returns how many it
-// took: admitted, or refused as already in the library. An album whose
-// admission fails stays accepted for the next pass, and the failures
-// come back joined. While a journal entry is open, it admits nothing:
-// an admission that stopped between its plan and its commit is
-// finished before any other starts.
+// admitPass removes the build directories no open journal entry names
+// and finishes an open entry first, then tries once to
+// admit each accepted album bound for Unlisted music, in the order they
+// reached accepted, and returns how many it took: admitted, or refused
+// as already in the library or as changed since the gate read it. An
+// entry it cannot finish stops the pass, so no album is admitted while
+// another's files may sit in the library without rows. An album whose
+// admission fails stays accepted for the next pass, with its cause
+// recorded once, and the failures come back joined.
 func (in *Intake) admitPass(ctx context.Context) (int, error) {
-	open, err := catalog.OpenMoveCount(ctx, in.cfg.Store)
-	if err != nil {
+	if _, err := in.cleanBuilds(ctx); err != nil {
 		return 0, err
 	}
-	if open > 0 {
-		return 0, errors.New("an admission journal entry is open; admitting nothing until it is finished")
+	taken, err := in.finishOpen(ctx)
+	if err != nil {
+		return 0, err
 	}
 	queue, err := store.QueryAll(ctx, in.cfg.Store, scanID, `SELECT s.id FROM submissions s
 		JOIN collections c ON c.id = s.collection_id
 		WHERE s.state = ? AND s.verdict_unit = ? AND c.intake_route = ? `+acceptedOrder,
 		stateAccepted, gate.UnitAlbum, string(routeUnlisted), stateAccepted)
 	if err != nil {
-		return 0, fmt.Errorf("read the admission queue: %w", err)
+		return taken, fmt.Errorf("read the admission queue: %w", err)
 	}
 	if len(queue) == 0 {
-		return 0, nil
+		return taken, nil
 	}
 	lib, err := os.OpenRoot(in.cfg.Library)
 	if err != nil {
-		return 0, fmt.Errorf("open the library: %w", err)
+		return taken, fmt.Errorf("open the library: %w", err)
 	}
 	defer func() { _ = lib.Close() }()
-	var taken int
 	var errs []error
 	for _, sub := range queue {
+		if ctx.Err() != nil {
+			break
+		}
 		if err := in.admitOne(ctx, lib, sub); err != nil {
-			errs = append(errs, fmt.Errorf("admit %s: %w", sub, err))
+			errs = append(errs, fmt.Errorf("admit %s: %w", sub, err), in.recordFailure(ctx, sub, err))
 			continue
 		}
 		taken++
@@ -93,13 +97,118 @@ func (in *Intake) admitPass(ctx context.Context) (int, error) {
 	return taken, errors.Join(errs...)
 }
 
+// finishOpen finishes each open journal entry, of which there is at most
+// one, and returns how many it finished. The startup pass and every
+// admitter pass call it before anything else is admitted.
+func (in *Intake) finishOpen(ctx context.Context) (int, error) {
+	moves, err := catalog.OpenMoves(ctx, in.cfg.Store)
+	if err != nil || len(moves) == 0 {
+		return 0, err
+	}
+	lib, err := os.OpenRoot(in.cfg.Library)
+	if err != nil {
+		return 0, fmt.Errorf("open the library: %w", err)
+	}
+	defer func() { _ = lib.Close() }()
+	for _, m := range moves {
+		if err := in.finish(ctx, lib, m); err != nil {
+			return 0, fmt.Errorf("finish the open admission of %s: %w", m.Submission, err)
+		}
+	}
+	return len(moves), nil
+}
+
+// finish completes open entry m by what the directories show. With the
+// build directory still in staging, the admission stopped after its
+// plan, and the admit step runs whole. With only the final directory
+// present, the rename ran and its commit was lost: once every recorded
+// file is there at its recorded size, the admit step writes the rows from
+// the store's record and renames nothing. With neither, the build was
+// lost before the rename, so nothing moved: the entry closes refused and
+// the next pass builds again from the staged originals.
+func (in *Intake) finish(ctx context.Context, lib *os.Root, m catalog.Move) error {
+	p, err := in.replan(ctx, m)
+	if errors.Is(err, errWrongState) {
+		// The submission left accepted, as a restore's reconcile can
+		// move it, so the entry can admit nothing.
+		in.cfg.Log.Warn("intake: an open admission's submission is no longer accepted", "submission", m.Submission.String())
+		return errors.Join(in.closeRefused(ctx, m.ID), in.root.RemoveAll(m.BuildDir))
+	}
+	if err != nil {
+		return err
+	}
+	built, err := present(in.root, m.BuildDir)
+	if err != nil {
+		return err
+	}
+	moved, err := present(lib, path.Join(p.root, m.FinalDir))
+	if err != nil {
+		return err
+	}
+	switch {
+	case built:
+		if err := in.makeParent(lib, p); err != nil {
+			return err
+		}
+	case moved:
+		if err := checkMoved(lib, p); err != nil {
+			return err
+		}
+		p.moved = true
+	default:
+		in.cfg.Log.Warn("intake: an open admission's build was lost before its rename; building again",
+			"submission", m.Submission.String())
+		return in.closeRefused(ctx, m.ID)
+	}
+	return in.admitPlanned(ctx, lib, p)
+}
+
+// present reports whether name exists under root.
+func present(root *os.Root, name string) (bool, error) {
+	_, err := root.Stat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("look for %s: %w", name, err)
+	}
+	return true, nil
+}
+
+// checkMoved confirms that every file p recorded lies in its final
+// directory at its recorded size.
+func checkMoved(lib *os.Root, p *planned) error {
+	for _, f := range p.files() {
+		info, err := lib.Stat(path.Join(p.root, p.album.RelDir, f.name))
+		if err != nil {
+			return fmt.Errorf("find the moved %s: %w", f.name, err)
+		}
+		if info.Size() != f.size {
+			return fmt.Errorf("the moved %s holds %d bytes, its record %d", f.name, info.Size(), f.size)
+		}
+	}
+	return nil
+}
+
+// closeRefused closes open entry move as refused, in its own write.
+func (in *Intake) closeRefused(ctx context.Context, move id.ID) error {
+	return in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, _ int64) error {
+		return catalog.CloseMove(ctx, tx, move, false)
+	})
+}
+
 // admitOne runs admission's three steps over accepted submission sub:
 // build, with no lock held; plan, which records the journal entry; and
 // admit, the one Update that writes the rows and renames the build
-// directory into the library last. A failure before the rename leaves
-// the submission accepted and removes the build directory.
+// directory into the library last. A staged file that changed since the
+// gate read it ends the submission rejected. Any other failure before
+// the rename leaves the submission accepted and removes the build
+// directory.
 func (in *Intake) admitOne(ctx context.Context, lib *os.Root, sub id.ID) error {
 	b, err := in.build(ctx, sub)
+	if errors.Is(err, errStagedChanged) {
+		return in.refuseChanged(ctx, sub, err)
+	}
 	if err != nil {
 		return errors.Join(err, in.root.RemoveAll(buildDir(sub)))
 	}
@@ -107,18 +216,81 @@ func (in *Intake) admitOne(ctx context.Context, lib *os.Root, sub id.ID) error {
 	if err != nil {
 		return errors.Join(err, in.root.RemoveAll(buildDir(sub)))
 	}
-	err = in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
+	return in.admitPlanned(ctx, lib, p)
+}
+
+// admitPlanned runs the admit step over p in its own Update, then removes
+// what admission leaves in staging: a refused build, and the staged
+// originals of a submission that is no longer open.
+func (in *Intake) admitPlanned(ctx context.Context, lib *os.Root, p *planned) error {
+	err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 		return in.admit(ctx, tx, at, lib, p)
 	})
 	if err != nil {
 		return errors.Join(err, in.abandon(ctx, p))
 	}
 	if p.refused {
-		if err := in.root.RemoveAll(buildDir(sub)); err != nil {
+		if err := in.root.RemoveAll(buildDir(p.sub)); err != nil {
 			return fmt.Errorf("remove a refused build: %w", err)
 		}
 	}
+	return in.cleanSubmission(ctx, p.sub)
+}
+
+// refuseChanged ends accepted submission sub rejected as could_not_check,
+// since a staged file changed after the gate read it, with cause the
+// build's error. The submission's reservation is released and its build
+// and staged originals removed.
+func (in *Intake) refuseChanged(ctx context.Context, sub id.ID, cause error) error {
+	in.cfg.Log.Warn("intake: a staged file changed after its check; rejecting the upload",
+		"submission", sub.String(), "cause", cause.Error())
+	if err := in.root.RemoveAll(buildDir(sub)); err != nil {
+		return fmt.Errorf("remove the build: %w", err)
+	}
+	err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
+		if err := releaseReservation(ctx, tx, sub); err != nil {
+			return err
+		}
+		return move(ctx, tx, sub, at, stateRejected, string(reject.CouldNotCheck), stateAccepted)
+	})
+	if err != nil {
+		return fmt.Errorf("reject a changed upload: %w", err)
+	}
 	return in.cleanSubmission(ctx, sub)
+}
+
+// recordFailure appends one admission_failed event to accepted
+// submission sub, with cause's text as its reason, unless the latest
+// failure recorded since sub reached accepted already says the same. The
+// reason is no reject code, so a member's view of the journey shows the
+// event with no reason.
+func (in *Intake) recordFailure(ctx context.Context, sub id.ID, cause error) error {
+	reason := validUTF8(cause.Error())
+	err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
+		var kind, last string
+		err := tx.QueryRow(ctx, `SELECT kind, coalesce(reason, '') FROM submission_events
+			WHERE submission_id = ? AND kind IN (?, ?) ORDER BY seq DESC LIMIT 1`,
+			sub, stateAccepted, eventAdmissionFailed).Scan(&kind, &last)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("read the last admission failure: %w", err)
+		}
+		if kind == eventAdmissionFailed && last == reason {
+			return nil
+		}
+		// appendEvent's vocabulary holds the states and stalled alone, so
+		// the failure is written here, at the next seq as it writes.
+		_, err = tx.Exec(ctx, `INSERT INTO submission_events (id, submission_id, seq, at, kind, reason)
+			SELECT ?, ?, coalesce(max(seq), 0) + 1, ?, ?, ? FROM submission_events WHERE submission_id = ?`,
+			id.New(), sub, at, eventAdmissionFailed, reason, sub)
+		if err != nil {
+			return fmt.Errorf("append the admission failure: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("record the admission failure of %s: %w", sub, err)
+	}
+	return nil
 }
 
 // abandon undoes a plan whose admit transaction did not commit, while
@@ -127,19 +299,15 @@ func (in *Intake) admitOne(ctx context.Context, lib *os.Root, sub id.ID) error {
 // directory already gone means the rename ran and the commit was lost;
 // that entry stays open for recovery.
 func (in *Intake) abandon(ctx context.Context, p *planned) error {
-	if _, err := in.root.Stat(buildDir(p.sub)); errors.Is(err, fs.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return fmt.Errorf("find the build directory: %w", err)
+	if ok, err := present(in.root, buildDir(p.sub)); err != nil || !ok {
+		return err
 	}
-	err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, _ int64) error {
-		return catalog.CloseMove(ctx, tx, p.move.ID, false)
-	})
-	return errors.Join(err, in.root.RemoveAll(buildDir(p.sub)))
+	return errors.Join(in.closeRefused(ctx, p.move.ID), in.root.RemoveAll(buildDir(p.sub)))
 }
 
-// built is an album copied and tagged in its build directory, with the
-// facts its rows will carry.
+// built is an album's build: the facts its rows will carry, and each
+// file's name under the build directory, with its hash and size once
+// written.
 type built struct {
 	sub   id.ID
 	album catalog.Album
@@ -150,18 +318,22 @@ type built struct {
 }
 
 // builtFile is one file of the build: the submission_files row it came
-// from, its name under the build directory, and its hash and size once
-// written.
+// from, the staged original it is copied from, its name under the build
+// directory, and its hash and size once written.
 type builtFile struct {
-	file id.ID
-	name string
-	hash []byte
-	size int64
+	file   id.ID
+	staged string
+	name   string
+	hash   []byte
+	size   int64
 }
 
 type builtTrack struct {
 	builtFile
 	track catalog.Track
+	// gateHash is the hash the gate recorded of the staged original.
+	gateHash []byte
+	tags     tagio.TagSet
 }
 
 // admittedSubmission is an accepted submission as build reads it.
@@ -190,10 +362,15 @@ type keptFile struct {
 	level                catalog.Level
 }
 
-// build copies submission sub's kept files into its build directory,
-// checking each audio file against the hash the gate recorded, and
-// writes each track's tags.
-func (in *Intake) build(ctx context.Context, sub id.ID) (*built, error) {
+// errStagedChanged reports a staged file whose bytes differ from the
+// ones the gate read.
+var errStagedChanged = errors.New("a staged file changed since the gate read it")
+
+// readBuild reads accepted submission sub's build from the store alone:
+// the album's facts, each track's facts, layout name, and tags, and each
+// extra's portable name. It reads no file, so recovery reads the same
+// build an interrupted admission made.
+func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 	var s admittedSubmission
 	err := in.cfg.Store.QueryRow(ctx, `SELECT s.collection_id, c.root_path, s.user_id, s.source, coalesce(s.store_url, ''),
 		s.album_key, coalesce(s.entered_artist, ''), coalesce(s.entered_album, ''), s.entered_year, s.container,
@@ -236,14 +413,6 @@ func (in *Intake) build(ctx context.Context, sub id.ID) (*built, error) {
 			b.album.DiscTotal = max(b.album.DiscTotal, disc)
 		}
 	}
-
-	dir := buildDir(sub)
-	if err := in.root.RemoveAll(dir); err != nil {
-		return nil, fmt.Errorf("clear the build directory: %w", err)
-	}
-	if err := in.root.MkdirAll(dir, 0o750); err != nil {
-		return nil, fmt.Errorf("make the build directory: %w", err)
-	}
 	staged := func(f keptFile) string {
 		if s.container == gate.ContainerZip {
 			return path.Join(extractDir(sub), f.id.String())
@@ -256,21 +425,46 @@ func (in *Intake) build(ctx context.Context, sub id.ID) (*built, error) {
 		if f.role != roleAudio {
 			continue
 		}
-		t, err := in.buildTrack(dir, staged(f), f, b.album, perDisc[discOf(f)])
+		t, err := readTrack(f, b.album, perDisc[discOf(f)])
 		if err != nil {
 			return nil, err
 		}
+		t.staged = staged(f)
 		b.tracks = append(b.tracks, t)
 	}
 	for _, f := range files {
-		if f.role != roleExtra {
-			continue
+		if f.role == roleExtra {
+			b.extras = append(b.extras, builtFile{file: f.id, staged: staged(f), name: catalog.ExtraPath(string(f.rel))})
 		}
-		x, err := in.buildExtra(dir, staged(f), f)
-		if err != nil {
+	}
+	return b, nil
+}
+
+// build copies submission sub's kept files into its build directory,
+// checking each audio file against the hash the gate recorded, and
+// writes each track's tags. A track whose staged bytes changed since the
+// gate read them fails it with an error wrapping errStagedChanged.
+func (in *Intake) build(ctx context.Context, sub id.ID) (*built, error) {
+	b, err := in.readBuild(ctx, sub)
+	if err != nil {
+		return nil, err
+	}
+	dir := buildDir(sub)
+	if err := in.root.RemoveAll(dir); err != nil {
+		return nil, fmt.Errorf("clear the build directory: %w", err)
+	}
+	if err := in.root.MkdirAll(dir, 0o750); err != nil {
+		return nil, fmt.Errorf("make the build directory: %w", err)
+	}
+	for i := range b.tracks {
+		if err := in.buildTrack(dir, &b.tracks[i]); err != nil {
 			return nil, err
 		}
-		b.extras = append(b.extras, x)
+	}
+	for i := range b.extras {
+		if err := in.buildExtra(dir, &b.extras[i]); err != nil {
+			return nil, err
+		}
 	}
 	return b, nil
 }
@@ -283,11 +477,11 @@ func discOf(f keptFile) int {
 	return 1
 }
 
-// buildTrack copies audio file f from staged into dir under its layout
-// name, refusing a copy whose bytes differ from the gate's, and writes
-// its tags: the names entered for the album and the track, the file's
-// own keys a release never owns, and the gain from the gate's levels.
-func (in *Intake) buildTrack(dir, staged string, f keptFile, a catalog.Album, discTracks int) (builtTrack, error) {
+// readTrack works out audio file f's track facts, its name under the
+// layout, and the tags build writes: the names entered for the album
+// and the track, the file's own keys a release never owns, and the gain
+// from the gate's levels. Its hash and size wait for the build.
+func readTrack(f keptFile, a catalog.Album, discTracks int) (builtTrack, error) {
 	title := strings.TrimSpace(f.title)
 	var file tagio.TagSet
 	if f.tags != "" {
@@ -308,70 +502,71 @@ func (in *Intake) buildTrack(dir, staged string, f keptFile, a catalog.Album, di
 		artist = a.Artist
 	}
 	disc, number := discOf(f), int(f.track.Int64)
-	name := catalog.TrackName(disc, number, a.DiscTotal, title)
-
-	if err := in.copyChecked(staged, path.Join(dir, name), f.fileHash); err != nil {
-		return builtTrack{}, err
-	}
 	tags := catalog.UnlistedTags(file, catalog.Names{
 		Album: a.Title, AlbumArtist: a.Artist, Artist: artist, Title: title, Year: a.Year,
 		Disc: disc, Track: number, TrackTotal: discTracks, DiscTotal: a.DiscTotal,
 	}, f.level, catalog.Level{Loudness: a.Loudness, TruePeak: a.TruePeak})
-	// The path is staging joined with a build directory the server named
-	// and a component the layout sanitized, so it leaves staging nowhere.
-	if err := tagio.Write(filepath.Join(in.cfg.Staging, filepath.FromSlash(path.Join(dir, name))), tags, nil, 0o640); err != nil {
-		return builtTrack{}, fmt.Errorf("tag %s: %w", f.rel, err)
-	}
-	out, err := in.hashBuilt(path.Join(dir, name))
-	if err != nil {
-		return builtTrack{}, err
-	}
-	out.file, out.name = f.id, name
 	var genre string
 	if len(file.Genres) > 0 {
 		genre = releaseName(file.Genres[0])
 	}
-	return builtTrack{builtFile: out, track: catalog.Track{
-		ID: id.New(), Disc: disc, Track: number, Title: title, Artist: artist, Genre: genre,
-		AudioKey: f.audioKey, FileHash: out.hash, Size: out.size,
-		SampleRate: int(f.rate.Int64), BitsPerSample: int(f.bits.Int64), Channels: int(f.channels.Int64),
-		Samples: f.samples.Int64, Loudness: f.level.Loudness, TruePeak: f.level.TruePeak,
-	}}, nil
+	return builtTrack{
+		file: f.id, name: catalog.TrackName(disc, number, a.DiscTotal, title),
+		gateHash: f.fileHash, tags: tags,
+		track: catalog.Track{
+			ID: id.New(), Disc: disc, Track: number, Title: title, Artist: artist, Genre: genre,
+			AudioKey: f.audioKey, SampleRate: int(f.rate.Int64), BitsPerSample: int(f.bits.Int64),
+			Channels: int(f.channels.Int64), Samples: f.samples.Int64, Loudness: f.level.Loudness, TruePeak: f.level.TruePeak,
+		},
+	}, nil
 }
 
-// buildExtra copies extra file f from staged into dir under its
+// buildTrack copies t's staged original into dir under its layout name,
+// refusing a copy whose bytes differ from the gate's, writes its tags,
+// and records the built file's hash and size.
+func (in *Intake) buildTrack(dir string, t *builtTrack) error {
+	if err := in.copyChecked(t.staged, path.Join(dir, t.name), t.gateHash); err != nil {
+		return err
+	}
+	// The path is staging joined with a build directory the server named
+	// and a component the layout sanitized, so it leaves staging nowhere.
+	if err := tagio.Write(filepath.Join(in.cfg.Staging, filepath.FromSlash(path.Join(dir, t.name))), t.tags, nil, 0o640); err != nil {
+		return fmt.Errorf("tag %s: %w", t.name, err)
+	}
+	if err := in.hashBuilt(path.Join(dir, t.name), &t.builtFile); err != nil {
+		return err
+	}
+	t.track.FileHash, t.track.Size = t.hash, t.size
+	return nil
+}
+
+// buildExtra copies extra x's staged original into dir under its
 // member's path made portable, with a number added when two paths
-// become one.
-func (in *Intake) buildExtra(dir, staged string, f keptFile) (builtFile, error) {
-	base := catalog.ExtraPath(string(f.rel))
-	name := base
-	if parent := path.Dir(name); parent != "." {
+// become one, and records the name it took and the file's hash and size.
+func (in *Intake) buildExtra(dir string, x *builtFile) error {
+	base := x.name
+	if parent := path.Dir(base); parent != "." {
 		if err := in.root.MkdirAll(path.Join(dir, parent), 0o750); err != nil {
-			return builtFile{}, fmt.Errorf("make the directory of %s: %w", f.rel, err)
+			return fmt.Errorf("make the directory of %s: %w", base, err)
 		}
 	}
 	ext := path.Ext(base)
 	for n := 2; ; n++ {
-		err := in.copyChecked(staged, path.Join(dir, name), nil)
+		err := in.copyChecked(x.staged, path.Join(dir, x.name), nil)
 		if err == nil {
 			break
 		}
 		if !errors.Is(err, os.ErrExist) || n > 99 {
-			return builtFile{}, err
+			return err
 		}
-		name = strings.TrimSuffix(base, ext) + fmt.Sprintf(" (%d)", n) + ext
+		x.name = strings.TrimSuffix(base, ext) + fmt.Sprintf(" (%d)", n) + ext
 	}
-	out, err := in.hashBuilt(path.Join(dir, name))
-	if err != nil {
-		return builtFile{}, err
-	}
-	out.file, out.name = f.id, name
-	return out, nil
+	return in.hashBuilt(path.Join(dir, x.name), x)
 }
 
 // copyChecked copies staged to a new file at to, both under staging, and
 // syncs it. With want set, the staged bytes must hash to it: a file that
-// changed since the gate read it is refused.
+// changed since the gate read it is refused with errStagedChanged.
 func (in *Intake) copyChecked(staged, to string, want []byte) error {
 	src, err := in.root.Open(staged)
 	if err != nil {
@@ -389,24 +584,25 @@ func (in *Intake) copyChecked(staged, to string, want []byte) error {
 		return fmt.Errorf("copy %s: %w", staged, err)
 	}
 	if want != nil && !bytes.Equal(h.Sum(nil), want) {
-		return fmt.Errorf("staged %s changed since the gate read it", staged)
+		return fmt.Errorf("%w: %s", errStagedChanged, staged)
 	}
 	return nil
 }
 
-// hashBuilt reads the SHA-256 and size of the built file at name.
-func (in *Intake) hashBuilt(name string) (builtFile, error) {
-	f, err := in.root.Open(name)
+// hashBuilt records the SHA-256 and size of the built file at name in f.
+func (in *Intake) hashBuilt(name string, f *builtFile) error {
+	r, err := in.root.Open(name)
 	if err != nil {
-		return builtFile{}, fmt.Errorf("open built %s: %w", name, err)
+		return fmt.Errorf("open built %s: %w", name, err)
 	}
-	defer func() { _ = f.Close() }()
+	defer func() { _ = r.Close() }()
 	h := sha256.New()
-	n, err := io.Copy(h, f)
+	n, err := io.Copy(h, r)
 	if err != nil {
-		return builtFile{}, fmt.Errorf("hash built %s: %w", name, err)
+		return fmt.Errorf("hash built %s: %w", name, err)
 	}
-	return builtFile{hash: h.Sum(nil), size: n}, nil
+	f.hash, f.size = h.Sum(nil), n
+	return nil
 }
 
 // planned is a build with its place in the library and its journal
@@ -414,13 +610,18 @@ func (in *Intake) hashBuilt(name string) (builtFile, error) {
 type planned struct {
 	*built
 	move catalog.Move
+	// moved is set when recovery finds the rename already ran, so the
+	// admit step writes the rows and renames nothing.
+	moved bool
 	// refused is set by admit when the collection already holds the
 	// album.
 	refused bool
 }
 
-// plan places b's album in its collection, makes the directories above
-// it in the library, and records the journal entry in its own Update.
+// plan places b's album in its collection and, in one Update, records the
+// journal entry and each built file's hash, size, and final path beside
+// its submission_files row, which recovery reads. It then makes the
+// directories above the album in the library.
 func (in *Intake) plan(ctx context.Context, lib *os.Root, b *built) (*planned, error) {
 	b.album.ID = id.New()
 	p := &planned{built: b, move: catalog.Move{
@@ -435,27 +636,119 @@ func (in *Intake) plan(ctx context.Context, lib *os.Root, b *built) (*planned, e
 			return fmt.Errorf("album directory %q under root %q is not a path the library may store", dir, b.root)
 		}
 		b.album.RelDir, p.move.FinalDir = dir, dir
-		return catalog.OpenMove(ctx, tx, p.move, at)
+		if err := catalog.OpenMove(ctx, tx, p.move, at); err != nil {
+			return err
+		}
+		final := in.finalPath(p)
+		for _, f := range p.files() {
+			if _, err := tx.Exec(ctx, `UPDATE submission_files SET built_path = ?, built_hash = ?, built_size = ?
+				WHERE id = ? AND submission_id = ?`, []byte(filepath.Join(final, filepath.FromSlash(f.name))), f.hash, f.size,
+				f.file, p.sub); err != nil {
+				return fmt.Errorf("record a built file: %w", err)
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	for i := range b.tracks {
-		b.tracks[i].track.RelPath = b.album.RelDir + "/" + b.tracks[i].name
-	}
-	if err := lib.MkdirAll(path.Join(b.root, path.Dir(b.album.RelDir)), 0o750); err != nil {
-		return nil, errors.Join(fmt.Errorf("make the album's parent: %w", err), in.abandon(ctx, p))
+	p.placeTracks()
+	if err := in.makeParent(lib, p); err != nil {
+		return nil, errors.Join(err, in.abandon(ctx, p))
 	}
 	return p, nil
 }
 
-// admit writes p's album and tracks, records where each built file lies,
-// releases the reservation, moves the submission to admitted, closes the
-// journal entry, and renames the build directory into the library, last,
-// with RENAME_NOREPLACE. A collection that already holds the album
-// refuses it through its album-key index: the submission ends rejected
-// as already in the library and the entry closes refused. It is the
-// admit transaction's whole callback, so any error leaves no row.
+// replan reads back the plan of open entry m from the store: the build's
+// facts as readBuild works them out, and each file's name, hash, and size
+// as plan recorded them. The album takes a new id, since no row holds
+// the one the interrupted plan chose.
+func (in *Intake) replan(ctx context.Context, m catalog.Move) (*planned, error) {
+	b, err := in.readBuild(ctx, m.Submission)
+	if err != nil {
+		return nil, err
+	}
+	b.album.ID, b.album.RelDir = id.New(), m.FinalDir
+	p := &planned{built: b, move: m}
+	type record struct {
+		path, hash []byte
+		size       int64
+	}
+	recorded := map[id.ID]record{}
+	rows, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (struct {
+		id id.ID
+		r  record
+	}, error) {
+		var v struct {
+			id id.ID
+			r  record
+		}
+		return v, rows.Scan(&v.id, &v.r.path, &v.r.hash, &v.r.size)
+	}, `SELECT id, built_path, built_hash, built_size FROM submission_files
+		WHERE submission_id = ? AND built_path IS NOT NULL`, m.Submission)
+	if err != nil {
+		return nil, fmt.Errorf("read the recorded build: %w", err)
+	}
+	for _, v := range rows {
+		recorded[v.id] = v.r
+	}
+	prefix := in.finalPath(p) + string(filepath.Separator)
+	for _, f := range p.files() {
+		r, ok := recorded[f.file]
+		name, under := strings.CutPrefix(string(r.path), prefix)
+		if !ok || !under {
+			return nil, fmt.Errorf("file %s has no recorded place under %s", f.file, prefix)
+		}
+		f.name, f.hash, f.size = filepath.ToSlash(name), r.hash, r.size
+	}
+	for i := range b.tracks {
+		b.tracks[i].track.FileHash, b.tracks[i].track.Size = b.tracks[i].hash, b.tracks[i].size
+	}
+	p.placeTracks()
+	return p, nil
+}
+
+// files returns every file of p's build, the tracks first, each
+// pointing into the build.
+func (b *built) files() []*builtFile {
+	files := make([]*builtFile, 0, len(b.tracks)+len(b.extras))
+	for i := range b.tracks {
+		files = append(files, &b.tracks[i].builtFile)
+	}
+	for i := range b.extras {
+		files = append(files, &b.extras[i])
+	}
+	return files
+}
+
+// placeTracks sets each track's path under the collection's root from
+// the album's directory.
+func (p *planned) placeTracks() {
+	for i := range p.tracks {
+		p.tracks[i].track.RelPath = p.album.RelDir + "/" + p.tracks[i].name
+	}
+}
+
+// finalPath is p's album directory on disk, under the library.
+func (in *Intake) finalPath(p *planned) string {
+	return filepath.Join(in.cfg.Library, filepath.FromSlash(path.Join(p.root, p.album.RelDir)))
+}
+
+// makeParent makes the directories above p's album in the library.
+func (in *Intake) makeParent(lib *os.Root, p *planned) error {
+	if err := lib.MkdirAll(path.Join(p.root, path.Dir(p.album.RelDir)), 0o750); err != nil {
+		return fmt.Errorf("make the album's parent: %w", err)
+	}
+	return nil
+}
+
+// admit writes p's album and tracks, releases the reservation, moves the
+// submission to admitted, closes the journal entry, and renames the build
+// directory into the library, last, with RENAME_NOREPLACE, unless
+// recovery found the rename already ran. A collection that already holds
+// the album refuses it through its album-key index: the submission ends
+// rejected as already in the library and the entry closes refused. It is
+// the admit transaction's whole callback, so any error leaves no row.
 func (in *Intake) admit(ctx context.Context, tx *store.Tx, at int64, lib *os.Root, p *planned) error {
 	err := catalog.AddAlbum(ctx, tx, p.album, at)
 	if errors.Is(err, catalog.ErrAlbumHeld) {
@@ -471,27 +764,8 @@ func (in *Intake) admit(ctx context.Context, tx *store.Tx, at int64, lib *os.Roo
 	if err != nil {
 		return err
 	}
-	final := filepath.Join(in.cfg.Library, filepath.FromSlash(path.Join(p.root, p.album.RelDir)))
 	for _, t := range p.tracks {
 		if err := catalog.AddTrack(ctx, tx, p.album, t.track); err != nil {
-			return err
-		}
-	}
-	record := func(f builtFile) error {
-		if _, err := tx.Exec(ctx, `UPDATE submission_files SET built_path = ?, built_hash = ?, built_size = ?
-			WHERE id = ? AND submission_id = ?`, []byte(filepath.Join(final, filepath.FromSlash(f.name))), f.hash, f.size,
-			f.file, p.sub); err != nil {
-			return fmt.Errorf("record a built file: %w", err)
-		}
-		return nil
-	}
-	for _, t := range p.tracks {
-		if err := record(t.builtFile); err != nil {
-			return err
-		}
-	}
-	for _, x := range p.extras {
-		if err := record(x); err != nil {
 			return err
 		}
 	}
@@ -503,6 +777,9 @@ func (in *Intake) admit(ctx context.Context, tx *store.Tx, at int64, lib *os.Roo
 	}
 	if err := catalog.CloseMove(ctx, tx, p.move.ID, true); err != nil {
 		return err
+	}
+	if p.moved {
+		return nil
 	}
 	return in.renameIn(lib, p)
 }
@@ -541,3 +818,8 @@ func releaseReservation(ctx context.Context, tx *store.Tx, sub id.ID) error {
 	}
 	return nil
 }
+
+// eventAdmissionFailed is the event a failed admission records when its
+// cause first appears or changes. Like stalled, it is not a state: the
+// submission stays accepted and is tried again at each sweep.
+const eventAdmissionFailed = "admission_failed"

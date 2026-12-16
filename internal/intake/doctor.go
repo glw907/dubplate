@@ -2,11 +2,13 @@ package intake
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/doctor"
@@ -18,18 +20,36 @@ import (
 // collections table (0003_catalog.sql).
 const collectionsVersion = 3
 
-// Facts are the collection roots a store inspection lists for the
-// doctor command, relative to the library root.
+// stateNamesVersion is the lowest store version whose submissions name
+// their states as intake writes them today (0007_snake_case.sql).
+const stateNamesVersion = 7
+
+// Facts are what a store inspection reads for the doctor command: the
+// collection roots, relative to the library root, and the accepted
+// uploads waiting for admission.
 type Facts struct {
 	roots [][]byte
+	// waiting counts the accepted uploads, and oldest is when the one
+	// that has waited longest reached accepted, in microseconds.
+	waiting int
+	oldest  int64
 }
 
 // Reader returns the [store.Reader] that fills f from the collections
-// table.
+// and submissions tables.
 func (f *Facts) Reader() store.Reader {
 	return func(ctx context.Context, q store.Querier, version int) error {
 		if version < collectionsVersion {
 			return nil
+		}
+		if version >= stateNamesVersion {
+			var oldest sql.NullInt64
+			err := q.QueryRowContext(ctx, `SELECT count(*), min(updated_at) FROM submissions WHERE state = ?`,
+				stateAccepted).Scan(&f.waiting, &oldest)
+			if err != nil {
+				return fmt.Errorf("count the uploads waiting for admission: %w", err)
+			}
+			f.oldest = oldest.Int64
 		}
 		rows, err := q.QueryContext(ctx, `SELECT root_path FROM collections ORDER BY root_path`)
 		if err != nil {
@@ -51,17 +71,22 @@ func (f *Facts) Reader() store.Reader {
 // staging, the library root, and the collection roots under it.
 const volumeRowName = "music volume"
 
-// DoctorRows renders the music volume row for cfg. It lists the
-// collection roots f holds only when report shows f's reader ran, since
-// a refused inspection may leave f partly filled.
+// DoctorRows renders the music volume row for cfg and, while accepted
+// uploads wait for admission, the admission queue row: how many wait and
+// since when the oldest has. It reads f only when report shows f's
+// reader ran, since a refused inspection may leave f partly filled.
 func DoctorRows(cfg *config.Config, report store.Report, f Facts) []doctor.Row {
-	var roots [][]byte
-	if report.Facts != nil {
-		roots = f.roots
+	if report.Facts == nil {
+		f = Facts{}
 	}
 	row := doctor.Row{Name: volumeRowName}
-	row.Status, row.Failed = volumeStatus(cfg, roots)
-	return []doctor.Row{row}
+	row.Status, row.Failed = volumeStatus(cfg, f.roots)
+	rows := []doctor.Row{row}
+	if f.waiting > 0 {
+		rows = append(rows, doctor.Row{Name: "admission queue", Status: fmt.Sprintf("%d accepted uploads waiting; the oldest since %s",
+			f.waiting, store.TimeFromMicros(f.oldest).Format(time.RFC3339))})
+	}
+	return rows
 }
 
 // volumeStatus renders the music volume row: what the check serve runs

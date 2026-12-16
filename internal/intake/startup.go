@@ -18,11 +18,13 @@ import (
 )
 
 // startup is the pass [Intake.Start] runs under the lease before any
-// worker, in order: reconcile, clean up, remove the uploads whose .info
-// is torn, receive the uploads whose last byte landed with no receipt,
-// and wake the workers for every checking submission. It logs its
-// counts. A store read that fails refuses the start; an item it cannot
-// act on is logged and left for the sweep.
+// worker, in order: reconcile, clean up, remove the build directories no
+// open journal entry names and finish the admission whose entry is
+// open, remove the uploads whose .info is torn, receive
+// the uploads whose last byte landed with no receipt, and wake the
+// workers for every checking submission. It logs its counts. A store
+// read that fails refuses the start; an item it cannot act on is logged
+// and left for the sweep.
 func (in *Intake) startup(ctx context.Context) error {
 	w, err := in.cfg.Settings.windows(ctx)
 	if err != nil {
@@ -35,6 +37,17 @@ func (in *Intake) startup(ctx context.Context) error {
 	removed, err := in.clean(ctx, w.resume)
 	if err != nil {
 		in.cfg.Log.Error("intake: startup cleanup", "error", err)
+	}
+	var finished int
+	if in.cfg.Library != "" {
+		debris, err := in.cleanBuilds(ctx)
+		if err != nil {
+			in.cfg.Log.Error("intake: startup build cleanup", "error", err)
+		}
+		removed += debris
+		if finished, err = in.finishOpen(ctx); err != nil {
+			in.cfg.Log.Error("intake: startup admission", "error", err)
+		}
 	}
 	torn, err := in.removeTorn(ctx)
 	if err != nil {
@@ -49,8 +62,8 @@ func (in *Intake) startup(ctx context.Context) error {
 		return fmt.Errorf("read the check queue: %w", err)
 	}
 	in.subs.poke()
-	in.cfg.Log.Info("intake startup pass", "expired", expired, "removed", removed, "torn", torn,
-		"received", received, "queued", len(queued))
+	in.cfg.Log.Info("intake startup pass", "expired", expired, "removed", removed, "admitted", finished,
+		"torn", torn, "received", received, "queued", len(queued))
 	return nil
 }
 
