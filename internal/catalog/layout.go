@@ -37,9 +37,7 @@ func component(name string, limit int) string {
 	var b strings.Builder
 	for _, r := range name {
 		switch {
-		case r < 0x20 || r == 0x7f || strings.ContainsRune(`<>:"/\|?*`, r):
-			b.WriteByte('_')
-		case r == utf8.RuneError:
+		case r < 0x20 || r == 0x7f || r == utf8.RuneError || strings.ContainsRune(`<>:"/\|?*`, r):
 			b.WriteByte('_')
 		default:
 			b.WriteRune(r)

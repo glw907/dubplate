@@ -136,18 +136,20 @@ func (s *submissions) update(ctx context.Context, fn func(ctx context.Context, t
 		return fn(ctx, tx, s.now().UnixMicro())
 	})
 	if err == nil {
-		select {
-		case s.admitWake <- struct{}{}:
-		default:
-		}
+		nudge(s.admitWake)
 	}
 	return err
 }
 
 // poke tells the worker to look at the queue without blocking.
 func (s *submissions) poke() {
+	nudge(s.wake)
+}
+
+// nudge sends c a poke unless one already waits there.
+func nudge(c chan struct{}) {
 	select {
-	case s.wake <- struct{}{}:
+	case c <- struct{}{}:
 	default:
 	}
 }

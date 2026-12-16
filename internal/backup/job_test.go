@@ -71,7 +71,6 @@ func deadline(t *testing.T) context.Context {
 	return ctx
 }
 
-// plantTracks inserts a member, a collection, an album, and n tracks.
 // plantAlbum inserts an admitted submission of user's into coll and the
 // album row admitted from it, with valid placeholder facts.
 // reconcile_test.go, in the internal test package, holds the same
@@ -96,6 +95,7 @@ const plantTrackSQL = `INSERT INTO tracks (id, album_id, collection_id, rel_path
 	title_sort_key, audio_key, file_hash, size, sample_rate, bits_per_sample, channels, samples)
 	VALUES (?, ?, ?, ?, 1, 1, 'Title', 'Artist', 'title', zeroblob(16), zeroblob(32), 0, 44100, 16, 2, 0)`
 
+// plantTracks inserts a member, a collection, an album, and n tracks.
 func plantTracks(t *testing.T, h *store.Handle, n int) {
 	t.Helper()
 	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {

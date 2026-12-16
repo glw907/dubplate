@@ -72,10 +72,18 @@ func (in *Intake) admitPass(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("read the admission queue: %w", err)
 	}
+	if len(queue) == 0 {
+		return 0, nil
+	}
+	lib, err := os.OpenRoot(in.cfg.Library)
+	if err != nil {
+		return 0, fmt.Errorf("open the library: %w", err)
+	}
+	defer func() { _ = lib.Close() }()
 	var taken int
 	var errs []error
 	for _, sub := range queue {
-		if err := in.admitOne(ctx, sub); err != nil {
+		if err := in.admitOne(ctx, lib, sub); err != nil {
 			errs = append(errs, fmt.Errorf("admit %s: %w", sub, err))
 			continue
 		}
@@ -89,13 +97,7 @@ func (in *Intake) admitPass(ctx context.Context) (int, error) {
 // admit, the one Update that writes the rows and renames the build
 // directory into the library last. A failure before the rename leaves
 // the submission accepted and removes the build directory.
-func (in *Intake) admitOne(ctx context.Context, sub id.ID) error {
-	lib, err := os.OpenRoot(in.cfg.Library)
-	if err != nil {
-		return fmt.Errorf("open the library: %w", err)
-	}
-	defer func() { _ = lib.Close() }()
-
+func (in *Intake) admitOne(ctx context.Context, lib *os.Root, sub id.ID) error {
 	b, err := in.build(ctx, sub)
 	if err != nil {
 		return errors.Join(err, in.root.RemoveAll(buildDir(sub)))
@@ -327,13 +329,14 @@ func (in *Intake) buildTrack(dir, staged string, f keptFile, a catalog.Album, di
 // member's path made portable, with a number added when two paths
 // become one.
 func (in *Intake) buildExtra(dir, staged string, f keptFile) (builtFile, error) {
-	name := catalog.ExtraPath(string(f.rel))
+	base := catalog.ExtraPath(string(f.rel))
+	name := base
 	if parent := path.Dir(name); parent != "." {
 		if err := in.root.MkdirAll(path.Join(dir, parent), 0o750); err != nil {
 			return builtFile{}, fmt.Errorf("make the directory of %s: %w", f.rel, err)
 		}
 	}
-	ext := path.Ext(name)
+	ext := path.Ext(base)
 	for n := 2; ; n++ {
 		err := in.copyChecked(staged, path.Join(dir, name), nil)
 		if err == nil {
@@ -342,7 +345,7 @@ func (in *Intake) buildExtra(dir, staged string, f keptFile) (builtFile, error) 
 		if !errors.Is(err, os.ErrExist) || n > 99 {
 			return builtFile{}, err
 		}
-		name = strings.TrimSuffix(catalog.ExtraPath(string(f.rel)), ext) + fmt.Sprintf(" (%d)", n) + ext
+		name = strings.TrimSuffix(base, ext) + fmt.Sprintf(" (%d)", n) + ext
 	}
 	out, err := in.hashBuilt(path.Join(dir, name))
 	if err != nil {
@@ -460,11 +463,22 @@ func (in *Intake) admit(ctx context.Context, tx *store.Tx, at int64, lib *os.Roo
 			return err
 		}
 	}
-	for _, f := range append(trackFiles(p.tracks), p.extras...) {
+	record := func(f builtFile) error {
 		if _, err := tx.Exec(ctx, `UPDATE submission_files SET built_path = ?, built_hash = ?, built_size = ?
 			WHERE id = ? AND submission_id = ?`, []byte(filepath.Join(final, filepath.FromSlash(f.name))), f.hash, f.size,
 			f.file, p.sub); err != nil {
 			return fmt.Errorf("record a built file: %w", err)
+		}
+		return nil
+	}
+	for _, t := range p.tracks {
+		if err := record(t.builtFile); err != nil {
+			return err
+		}
+	}
+	for _, x := range p.extras {
+		if err := record(x); err != nil {
+			return err
 		}
 	}
 	if err := releaseReservation(ctx, tx, p.sub); err != nil {
@@ -497,14 +511,6 @@ func (in *Intake) renameIn(lib *os.Root, p *planned) error {
 		return fmt.Errorf("move the album into the library: %w", err)
 	}
 	return errors.Join(to.Sync(), from.Sync())
-}
-
-func trackFiles(tracks []builtTrack) []builtFile {
-	out := make([]builtFile, len(tracks))
-	for i, t := range tracks {
-		out[i] = t.builtFile
-	}
-	return out
 }
 
 // releaseReservation sets submission sub's reservation to zero: an
