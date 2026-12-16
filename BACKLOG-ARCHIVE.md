@@ -2,6 +2,13 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#13** Move the magic-link token from the query (`?t=`) to the URL fragment (`#t=`), so a front's access log
+  never records a redeemable token (`internal/auth/token.go:37` still builds the query form). The link page's client
+  hook (`web/src/lib/auth/link-token.ts:24`) moves the token into memory and does not strip a fragment, so it changes
+  with the link. Changes the link contract the mail, the page, and consumption share. The runbook mitigation (drop the
+  query from the access log) landed in 5d-ii. From UNI-5d L1, 2026-10-05 #security *(swept 2026-11-30)*
+  Done: `linkURL` carries the token as `#t=`, and the link page's hook reads the fragment alone and strips a `t` from the query and the fragment (PR #105, merged 2026-12-16, record 0082).
+
 - [x] **#106** `deploy.sh` leaves the unit and the binary owned by the sender's uid, and its check-mode rsync compares
   size and mtime. Finding G9, `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #bug #infra
   #milestone:launch *(swept 2026-12-07)*

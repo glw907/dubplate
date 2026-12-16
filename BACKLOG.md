@@ -320,6 +320,10 @@ operator doc tasks edit in place); `~/Projects/household-it/roles/dubplate-host/
 Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by the launch bar's part 1. Waits on:
 #209 and #39; no cutover ruling is open.
 
+- [ ] **#351** Documents send no `Cross-Origin-Opener-Policy` `#security` *(2026-12-16)*
+  A page that opened the sign-in link's tab can swap its token before the member clicks. Set the header in
+  `internal/serve/headers.go`. Found by `link-fragment`'s security review (PR #105), finding L4.
+  Placement: milestone launch.
 - [ ] **#349** Rewrite the runbook's "Keep the sign-in link out of the access log" (`docs/server-runbook.md:702`) after `link-fragment` merges. `#docs` *(2026-12-16)*
   The section describes the query token; the fragment makes the access-log mitigation moot. `deploy-orpheus` held
   the runbook, so `link-fragment` left it.
@@ -387,13 +391,6 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   Placement: milestone launch.
 - [ ] **#9** Geoff: review the two seed albums parked in `/srv/music/review/2026-08-31/geoff/` (Aim "Hinterland
   (Remastered)", illuminati hotties "POWER", plus a TV Girl zine PDF) #pipeline *(swept 2026-11-30)*
-  Placement: milestone launch.
-- [ ] **#13** Move the magic-link token from the query (`?t=`) to the URL fragment (`#t=`), so a front's access log
-  never records a redeemable token (`internal/auth/token.go:37` still builds the query form). The link page's client
-  hook (`web/src/lib/auth/link-token.ts:24`) moves the token into memory and does not strip a fragment, so it changes
-  with the link. Changes the link contract the mail, the page, and consumption share. The runbook mitigation (drop the
-  query from the access log) landed in 5d-ii. From UNI-5d L1, 2026-10-05 #security *(swept 2026-11-30)*
-  Taken by spec docs/specs/2026-12-15-launch-groundwork.md, task link-fragment (2026-12-16). The item's `web/src/lib/auth/link-token.ts:24` is live.
   Placement: milestone launch.
 - [ ] **#103** Offer a local snapshot command for host backups (`dubplate-server snapshot --to DIR`) The media server
   backs up `/var/lib/dubplate` nightly with restic. Today it stops dubplate for a few seconds, copies `auth` and
@@ -508,6 +505,14 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 
 Items that wait for work on a named path.
 
+- [ ] **#353** No rendered row holds the sign-in page's first answer back across a second link `#test` *(2026-12-16)*
+  The stale-answer guard (`attempt`) in the link page has no row that proves it. Found by `link-fragment`'s review
+  (PR #105).
+  Placement: on touch `web/src/routes/login/link/+page.svelte`.
+- [ ] **#352** After a second sign-in link, Back from a later page may leave that page on screen `#bug` `#web` *(2026-12-16)*
+  The rewritten history entry carries no kit metadata (`web/src/lib/auth/link-token.ts`). Found by `link-
+  fragment`'s security review (PR #105), finding L2.
+  Placement: on touch `web/src/lib/auth/link-token.ts`.
 - [ ] **#347** The `RemoveIPC=yes` comment in the serve unit overstates what the line does. `#cleanup` *(2026-12-16)*
   `RemoveIPC=` clears the `music` user's IPC objects when the last unit running as `music` stops; it has no effect
   today. Suggested text: `# serve uses no SysV or POSIX IPC. On stop, the music user's IPC objects are removed
