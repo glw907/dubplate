@@ -9,6 +9,7 @@ on:
     paths:
       - internal/engine/tagio/**
       - internal/intake/gate/**
+      - internal/fsys/**
       - .github/workflows/fuzz.yml
       - Makefile
 
