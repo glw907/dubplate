@@ -32,7 +32,6 @@ func TestLayout(t *testing.T) {
 		{"a 300-byte title", TrackName(1, 1, 1, strings.Repeat("a", 300)), "01 " + strings.Repeat("a", 247) + ".flac"},
 		{"a 300-byte title of two-byte runes", TrackName(1, 1, 1, strings.Repeat("é", 150)), "01 " + strings.Repeat("é", 123) + ".flac"},
 		{"a 300-byte album name", AlbumDir("A", strings.Repeat("b", 300)), "A/" + strings.Repeat("b", 255)},
-		{"a separate-tracks directory", TracksDir(id.ID{0xde, 0xad, 0xbe, 0xef, 0x01}), "Tracks/deadbeef"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

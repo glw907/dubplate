@@ -78,12 +78,6 @@ func AlbumDir(artist, album string) string {
 	return component(artist, maxComponent) + "/" + component(album, maxComponent)
 }
 
-// TracksDir is the directory a separate-tracks upload lands in:
-// Tracks/ and the first 8 hex digits of its submission id.
-func TracksDir(sub id.ID) string {
-	return "Tracks/" + hex.EncodeToString(sub[:4])
-}
-
 // TrackName is a track's file name under record 0081: its track number
 // in two digits, led by its disc number on an album of more than one
 // disc, then its title, then .flac, all within one component.
