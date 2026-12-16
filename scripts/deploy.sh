@@ -1,39 +1,46 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Deploys dubplate-server to the box: renders /etc/dubplate/server.env from
+# Deploys dubplate-server to orpheus: renders /etc/dubplate/server.env from
 # env/dubplate-server.env.template plus the workstation age-store values,
 # cross-compiles and ships the dubplate-server binary, and installs its
-# systemd unit. Idempotent: re-running against an unchanged box is a no-op
+# systemd units. Idempotent: re-running against an unchanged box is a no-op
 # diff (rsync's own reporting, plus the env-render and directory steps
 # being naturally idempotent).
 #
 # Usage:
 #   deploy.sh [--check | --apply] [HOST]
-# HOST defaults to `hcloud server ip musicbox` (the box's Hetzner server
-# name, unrenamed) when omitted. With no flag, or with --check, the script
-# diffs and reports every step without applying any of them, and without
-# ever writing decrypted secret values to a log or a local file. Only
-# --apply writes the box, so a dropped flag is safe. --apply and --check
-# together are refused.
+# HOST is a full ssh target, user and host, and defaults to orpheus as
+# household-it reaches it: the geoff account, which runs sudo -n without a
+# prompt. Every remote write runs as root through sudo -n, so a host that
+# would prompt fails the step instead of hanging. With no flag, or with
+# --check, the script diffs and reports every step without applying any
+# of them, and without ever writing decrypted secret values to a log or a
+# local file. Only --apply writes the box, so a dropped flag is safe.
+# --apply and --check together are refused.
 #
 # The local half runs in every mode, before the first remote write: the
 # script refuses a working tree with a modified tracked file, or with an
 # untracked or ignored file under any build input (BUILD_INPUTS below),
-# then runs npm ci and the Vite build under web/ and cross-compiles the
-# stamped binary, each under an environment holding only PATH and HOME. A
-# dirty tree or a failed build aborts before anything reaches the box.
+# reads the host contract (HOST_CONTRACT_DIRS below) over ssh, then runs
+# npm ci and the Vite build under web/ and cross-compiles the stamped
+# binary, each under an environment holding only PATH and HOME. A dirty
+# tree, a host that misses its contract, or a failed build aborts before
+# anything reaches the box.
 #
 # --apply writes exactly these, in order:
 #   - rsyncs every unit in UNIT_FILES to /etc/systemd/system;
-#   - creates /var/lib/dubplate owned by music, and the auth, store, and
-#     unidecode leaves under it;
-#   - stages the dubplate-server binary, smoke-tests it, runs its unidecode
-#     install on the box (a PyPI download), and swaps it onto
-#     /usr/local/bin/dubplate-server;
+#   - creates /var/lib/dubplate owned by music, and the pictures, tokens,
+#     and unidecode leaves under it;
+#   - stages the dubplate-server binary and smoke-tests it;
 #   - installs /etc/dubplate/server.env;
-#   - runs systemctl daemon-reload.
-# It never enables, starts, or restarts a unit.
+#   - keeps the live binary as /usr/local/bin/dubplate-server.kept, swaps
+#     the staged one onto /usr/local/bin/dubplate-server, and runs
+#     systemctl daemon-reload;
+#   - starts dubplate-server-unidecode.service, which installs the new
+#     binary's transliteration table (a PyPI download). A failed start puts
+#     the kept binary back and stops the deploy; a good one removes it.
+# It never enables a unit, and never starts or restarts the serve unit.
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SERVER_ENV_TEMPLATE="$REPO_ROOT/env/dubplate-server.env.template"
@@ -41,6 +48,21 @@ REMOTE_SERVER_ENV="/etc/dubplate/server.env"
 
 UNIT_FILES=(
   dubplate-server-serve.service
+  dubplate-server-unidecode.service
+)
+
+# The directories household-it's roles/dubplate-host lays down for
+# dubplate, as its contract.txt lists them. This script reads them and
+# never creates them: it would otherwise re-own a directory household-it
+# manages. Each must exist and be owned by music, and the auth and store
+# leaves must be mode 0700, the mode auth.Open and the store require.
+# scripts/check.sh holds the array in agreement with the template's rows
+# and the serve unit's grants.
+HOST_CONTRACT_DIRS=(
+  /srv/music/library
+  /srv/music/staging
+  /var/lib/dubplate/auth
+  /var/lib/dubplate/store
 )
 
 # ControlMaster/ControlPersist share one TCP+SSH handshake across this run's
@@ -52,7 +74,7 @@ SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
 check_only=true
 check_flag=false
 apply_flag=false
-HOST=""
+HOST="geoff@orpheus.907.life"
 for arg in "$@"; do
   case "$arg" in
   --check)
@@ -80,26 +102,13 @@ if $apply_flag; then
 fi
 
 # --- workstation secrets ---------------------------------------------
-# HCLOUD_TOKEN (to look up HOST) and every value the server env template's
-# bare rows name originate here (via secret-set.sh), never in this repo.
+# Every value the server env template's bare rows name originates here
+# (via secret-set.sh), never in this repo.
 if [ -f "$HOME/.local/secrets" ]; then
   # shellcheck disable=SC1091
   source "$HOME/.local/secrets"
 fi
 
-# --- resolve target host ----------------------------------------------
-if [ -z "$HOST" ]; then
-  if [ -z "${HCLOUD_TOKEN:-}" ] || ! command -v hcloud >/dev/null 2>&1; then
-    echo "deploy.sh: no HOST given and can't look one up (need HCLOUD_TOKEN + hcloud). Pass an IP, or provision first." >&2
-    exit 1
-  fi
-  HOST="$(HCLOUD_TOKEN="$HCLOUD_TOKEN" hcloud server ip musicbox 2>/dev/null || true)"
-  if [ -z "$HOST" ]; then
-    echo "deploy.sh: couldn't resolve the musicbox server's IP via hcloud. Pass an IP, or provision first." >&2
-    exit 1
-  fi
-fi
-SSH_TARGET="root@$HOST"
 RSYNC_SSH="ssh ${SSH_OPTS[*]}"
 
 # True when the box answers an ssh that will never prompt: BatchMode turns a
@@ -109,22 +118,26 @@ RSYNC_SSH="ssh ${SSH_OPTS[*]}"
 # first, so an unreachable box reports "can't reach" rather than an empty
 # remote file that looks like a pending change.
 remote_reachable() {
-  ssh -o BatchMode=yes "${SSH_OPTS[@]}" "$SSH_TARGET" true 2>/dev/null
+  ssh -o BatchMode=yes "${SSH_OPTS[@]}" "$HOST" true 2>/dev/null
 }
 
 # run_remote COMMAND
-# Reports the command under --check and runs it on the box otherwise, so a
-# step's --check line can never drift from what apply actually runs. SC2029
-# is disabled once here rather than at each step: every command passed in is
-# assembled from this script's own constants, so client-side expansion is
-# exactly what is wanted.
+# Runs COMMAND on the box as root, as sudo -n sh -c 'COMMAND', and under
+# --check prints that same line instead, so a step's --check line can never
+# drift from what apply actually runs. Each single quote inside COMMAND is
+# written as '\'' so the remote login shell hands sh -c the command
+# unchanged. SC2029 is disabled once here rather than at each step: every
+# command passed in is assembled from this script's own constants, so
+# client-side expansion is exactly what is wanted.
 run_remote() {
-  local command="$1"
+  local command="$1" quoted remote
+  quoted="$(printf '%s' "$command" | sed "s/'/'\\\\''/g")"
+  remote="sudo -n sh -c '$quoted'"
   if $check_only; then
-    echo "  would run: $command"
+    echo "  would run: $remote"
   else
     # shellcheck disable=SC2029
-    ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "$command"
+    ssh "${SSH_OPTS[@]}" "$HOST" "$remote"
   fi
 }
 
@@ -194,9 +207,9 @@ if [ "${#render_missing[@]}" -gt 0 ]; then
 fi
 
 if $check_only; then
-  echo "dubplate deploy -> $SSH_TARGET (check: nothing will be applied; pass --apply to write the box)"
+  echo "dubplate deploy -> $HOST (check: nothing will be applied; pass --apply to write the box)"
 else
-  echo "dubplate deploy -> $SSH_TARGET (APPLY: writing the box)"
+  echo "dubplate deploy -> $HOST (APPLY: writing the box)"
 fi
 
 # --- local builds: committed source only, built before any remote write --
@@ -217,6 +230,44 @@ dirty_inputs="$(git -C "$REPO_ROOT" status --porcelain --ignored -- "${BUILD_INP
 if [ -n "$dirty_tracked" ] || [ -n "$dirty_inputs" ]; then
   echo "deploy.sh: refusing to deploy a tree that differs from its commit:" >&2
   printf '%s\n%s\n' "$dirty_tracked" "$dirty_inputs" | sed '/^$/d' | sort -u | sed 's/^/  /' >&2
+  exit 1
+fi
+
+# --- the host contract, read in every mode -------------------------------
+# A directory absent, owned by another user, or with a wider mode means
+# household-it's role has not converged this host, and every later step
+# would either fail or paper over that. So a miss stops the run here,
+# --check included, before the build and before the first remote write.
+# stat runs under sudo -n because a 0700 leaf's parent may not be
+# searchable by the ssh user. A host the ssh cannot reach stops the run
+# too: the contract cannot be read.
+echo "== host contract (household-it roles/dubplate-host) =="
+if ! remote_reachable; then
+  echo "deploy.sh: can't reach $HOST over ssh to read the host contract; nothing was written." >&2
+  exit 1
+fi
+contract_misses=()
+for dir in "${HOST_CONTRACT_DIRS[@]}"; do
+  case "$dir" in
+  */auth | */store) want_mode=700 ;;
+  *) want_mode="" ;;
+  esac
+  # shellcheck disable=SC2029
+  got="$(ssh -o BatchMode=yes "${SSH_OPTS[@]}" "$HOST" "sudo -n stat -c '%U %a' $dir" 2>/dev/null || true)"
+  read -r got_owner got_mode <<<"$got"
+  if [ -z "$got" ]; then
+    contract_misses+=("$dir: absent, or unreadable through sudo -n")
+  elif [ "$got_owner" != music ]; then
+    contract_misses+=("$dir: owned by $got_owner, want music")
+  elif [ -n "$want_mode" ] && [ "$got_mode" != "$want_mode" ]; then
+    contract_misses+=("$dir: mode $got_mode, want $want_mode")
+  else
+    echo "  $dir: $got"
+  fi
+done
+if [ "${#contract_misses[@]}" -gt 0 ]; then
+  echo "deploy.sh: $HOST does not hold the directories household-it's roles/dubplate-host lays down; converge that role, then rerun. Nothing was written:" >&2
+  printf '  %s\n' "${contract_misses[@]}" >&2
   exit 1
 fi
 
@@ -249,87 +300,67 @@ echo "== local build: make build-linux =="
 "${BUILD_ENV[@]}" make -C "$REPO_ROOT" build-linux LDFLAGS="-X main.version=$DUBPLATE_STAMP_VERSION -X main.matcherCommit=$DUBPLATE_STAMP_MATCHER_COMMIT"
 DUBPLATE_SERVER_BINARY="$REPO_ROOT/dubplate-server-linux-amd64"
 
+# Every rsync below writes as root on the box through --rsync-path, sets
+# root:root on what it writes whatever the workstation's owner, and
+# compares content by checksum, since a fresh build's size and mtime say
+# nothing about whether the box's copy differs.
+
 # --- units -> /etc/systemd/system ---------------------------------------
-echo "== units (${UNIT_FILES[*]}) -> $SSH_TARGET:/etc/systemd/system =="
+echo "== units (${UNIT_FILES[*]}) -> $HOST:/etc/systemd/system =="
 if $check_only; then
-  rsync -avzn -e "$RSYNC_SSH" "${UNIT_FILES[@]/#/$REPO_ROOT/systemd/}" "$SSH_TARGET:/etc/systemd/system/" || true
+  rsync -avzn --checksum --chown=root:root --rsync-path='sudo -n rsync' -e "$RSYNC_SSH" "${UNIT_FILES[@]/#/$REPO_ROOT/systemd/}" "$HOST:/etc/systemd/system/" || true
 else
-  rsync -avz -e "$RSYNC_SSH" "${UNIT_FILES[@]/#/$REPO_ROOT/systemd/}" "$SSH_TARGET:/etc/systemd/system/"
+  rsync -avz --checksum --chown=root:root --rsync-path='sudo -n rsync' -e "$RSYNC_SSH" "${UNIT_FILES[@]/#/$REPO_ROOT/systemd/}" "$HOST:/etc/systemd/system/"
 fi
 
 # --- /var/lib/dubplate (DUBPLATE_STATE_DIR) -------------------------------
-# The state directory every leaf below sits in. music:music matches the
-# serve unit's own User=music, and the binary's own table install below
-# needs the directory to exist, owned by music, before it runs.
+# The state directory every leaf below sits in. household-it's role creates
+# it with this shape, so on orpheus this line changes nothing; it stays so
+# the leaves below always have their parent.
 DUBPLATE_LIB_DIR="/var/lib/dubplate"
 echo "== $DUBPLATE_LIB_DIR =="
 run_remote "install -d -o music -g music -m 0755 $DUBPLATE_LIB_DIR"
 
-# --- every leaf a dubplate-server unit is granted -------------------------
-# DUBPLATE_SERVER_LEAVES names every leaf under $DUBPLATE_LIB_DIR that a
-# unit running dubplate-server is granted in ReadWritePaths=, and
-# scripts/check.sh holds the array, the units, and the env template in
-# agreement. Each leaf must exist before its unit starts, or the unit fails
-# outright with "Failed to set up mount namespacing" under
-# ProtectSystem=strict; nothing inside the process gets a chance to mkdir
-# it:
-#   auth      dubplate-server-serve.service (sign-in nonce and epoch stores)
-#   store     dubplate-server-serve.service (the member and settings store)
-#   pictures  dubplate-server-serve.service (the stored covers; serve can't
-#             create it inside the sandbox and refuses to start without it)
-#   tokens    dubplate-server-serve.service (the picture sources' tokens, one
-#             0600 file a source, written from the admin page; never backed up)
-# The unidecode leaf is not listed: no unit is granted it, and it is
-# pre-created on its own just below. 0700 matches what auth.Open requires
-# of its leaf (and leafDirPerm in internal/store of the store leaf)
-# and keeps the members private to music.
-DUBPLATE_SERVER_LEAVES=(auth store pictures tokens)
+# --- the leaves deploy.sh creates ----------------------------------------
+# DUBPLATE_SERVER_LEAVES names every leaf under $DUBPLATE_LIB_DIR that the
+# serve unit is granted in ReadWritePaths= and this script creates; the
+# auth and store leaves are granted too, but they are the host contract's
+# and are only read above. scripts/check.sh holds the array, the contract,
+# the units, and the env template in agreement. Each leaf must exist before
+# its unit starts, or the unit fails outright with "Failed to set up mount
+# namespacing" under ProtectSystem=strict; nothing inside the process gets
+# a chance to mkdir it:
+#   pictures  the stored covers; serve can't create it inside the sandbox
+#             and refuses to start without it
+#   tokens    the picture sources' tokens, one 0600 file a source, written
+#             from the admin page; never backed up
+# 0700 keeps both private to music.
+DUBPLATE_SERVER_LEAVES=(pictures tokens)
 for leaf in "${DUBPLATE_SERVER_LEAVES[@]}"; do
   echo "== $DUBPLATE_LIB_DIR/$leaf =="
   run_remote "install -d -o music -g music -m 0700 $DUBPLATE_LIB_DIR/$leaf"
 done
 
-# --- staging and the library root (the music volume) ----------------------
-# dubplate-server-serve.service is granted /srv/music, the common parent of
-# both rows, and a ReadWritePaths= entry must exist before the unit starts;
-# serve also refuses to start with staging absent. Both paths come from the
-# rendered template, so the pre-create can never disagree with the rows the
-# server reads. Each is its own checked line, outside the leaves loop, since
-# neither sits under $DUBPLATE_LIB_DIR. install -d creates a missing parent
-# (/srv/music) root-owned, which the grant needs only as a mount point.
-DUBPLATE_STAGING_DIR="$(printf '%s\n' "${server_env_lines[@]}" | sed -n 's/^DUBPLATE_STAGING_DIR=//p')"
-DUBPLATE_LIBRARY_ROOT="$(printf '%s\n' "${server_env_lines[@]}" | sed -n 's/^DUBPLATE_LIBRARY_ROOT=//p')"
-echo "== $DUBPLATE_STAGING_DIR =="
-run_remote "install -d -o music -g music -m 0755 $DUBPLATE_STAGING_DIR"
-echo "== $DUBPLATE_LIBRARY_ROOT =="
-run_remote "install -d -o music -g music -m 0755 $DUBPLATE_LIBRARY_ROOT"
-
-# --- /var/lib/dubplate/unidecode (the table install below) ---------------
-# The table install's systemd-run grants this leaf alone, so the verb can
-# write its table and nothing else under $DUBPLATE_LIB_DIR: the auth dir
-# and the member store sit beside it. A granted path must exist before the
-# transient unit starts (the same namespace failure as the leaves above),
-# so it is created here. 0755 and music's ownership are what the verb's
-# own leaf check requires of an existing leaf (leafPerm and checkOwner
-# in internal/unidecode/install.go), and on a box
-# whose leaf already has that shape this line changes nothing.
+# --- /var/lib/dubplate/unidecode (the table install's one grant) --------
+# dubplate-server-unidecode.service is granted this leaf alone, so the verb
+# can write its table and nothing else under $DUBPLATE_LIB_DIR: the auth
+# dir and the member store sit beside it. A granted path must exist before
+# the unit starts (the same namespace failure as the leaves above), so it is
+# created here. 0755 and music's ownership are what the verb's leaf check
+# requires of an existing leaf (leafPerm and checkOwner in
+# internal/unidecode/install.go), and on a box whose leaf already has that
+# shape this line changes nothing.
 DUBPLATE_UNIDECODE_DIR="$DUBPLATE_LIB_DIR/unidecode"
 echo "== $DUBPLATE_UNIDECODE_DIR =="
 run_remote "install -d -o music -g music -m 0755 $DUBPLATE_UNIDECODE_DIR"
 
-# --- dubplate-server binary -> /usr/local/bin/dubplate-server -----------
+# --- dubplate-server binary -> /usr/local/bin/dubplate-server.new -------
 # The cross-compiled, stamped binary is built above, before the first
 # remote write, in both modes: it only writes the gitignored local file, and
 # having it is what lets --check's rsync -n report a real diff instead of
 # guessing from a stale local copy.
-#
-# The binary is staged at .new, not swapped onto the live path here: the
-# staged copy installs its own transliteration table (below) and only a
-# verified install swaps it onto /usr/local/bin/dubplate-server, so a unit
-# starting mid-deploy always finds either the old binary or a new one that
-# already found its table -- never a new one with none.
 DUBPLATE_SERVER_STAGED="/usr/local/bin/dubplate-server.new"
-echo "== dubplate-server binary -> $SSH_TARGET:$DUBPLATE_SERVER_STAGED =="
+echo "== dubplate-server binary -> $HOST:$DUBPLATE_SERVER_STAGED =="
 if $check_only; then
   # Named against the LIVE path, not the staged one: rsync -n against a
   # path that never exists on the box (.new is removed by the mv below on
@@ -337,15 +368,15 @@ if $check_only; then
   # make --check claim a change on every run regardless of whether the
   # binary actually differs. Diffing the live path is the meaningful
   # comparison.
-  rsync -avzn -e "$RSYNC_SSH" "$DUBPLATE_SERVER_BINARY" "$SSH_TARGET:/usr/local/bin/dubplate-server" || true
+  rsync -avzn --checksum --chown=root:root --rsync-path='sudo -n rsync' -e "$RSYNC_SSH" "$DUBPLATE_SERVER_BINARY" "$HOST:/usr/local/bin/dubplate-server" || true
 else
-  rsync -avz -e "$RSYNC_SSH" "$DUBPLATE_SERVER_BINARY" "$SSH_TARGET:$DUBPLATE_SERVER_STAGED"
+  rsync -avz --checksum --chown=root:root --rsync-path='sudo -n rsync' -e "$RSYNC_SSH" "$DUBPLATE_SERVER_BINARY" "$HOST:$DUBPLATE_SERVER_STAGED"
   run_remote "chmod 0755 $DUBPLATE_SERVER_STAGED"
 fi
 
 # Smoke test: a binary that rsynced and chmodded fine can still fail to
 # execute (wrong GOARCH, a missing dynamic dependency the box lacks). The
-# remote command string runs under the login shell with no `set -e`, so
+# remote command string runs under sh with no `set -e`, so
 # `output="$(...)"` alone would swallow a non-zero exit from the binary
 # and fall through to the empty-commit branch below with the wrong
 # diagnosis; the exec is therefore tested explicitly first, aborting the
@@ -356,47 +387,10 @@ fi
 # is empty or "dev" (main.go's own workstation default).
 echo "== smoke test: dubplate-server version =="
 # Runs against the staged binary, not the live one, so a bad artifact is
-# caught before it ever installs a table or gets swapped in.
+# caught before it is ever swapped in.
 # shellcheck disable=SC2016
 smoke_cmd='if ! output="$(/usr/local/bin/dubplate-server version)"; then echo "dubplate-server version failed to execute" >&2; exit 1; fi; printf "%s\n" "$output"; commit=$(printf "%s\n" "$output" | awk "/^matcher-commit/{print \$2}"); if [ -z "$commit" ] || [ "$commit" = "dev" ]; then echo "matcher-commit is dev or empty; aborting deploy" >&2; exit 1; fi'
 run_remote "${smoke_cmd/\/usr\/local\/bin\/dubplate-server/$DUBPLATE_SERVER_STAGED}"
-
-# --- staged binary installs its transliteration table --------------------
-# Runs before the swap below: a failed install (PyPI unreachable, a
-# checksum refusal, a sandbox error) aborts the deploy here, with the old
-# binary still live -- the window a same-time swap-then-install would leave
-# open. systemd-run --wait propagates the verb's exit, so this line's own
-# failure trips `set -euo pipefail` and stops the deploy before the mv.
-# The hardening is dubplate-server-serve.service's own, property for
-# property, with three differences: Environment= (not EnvironmentFile=)
-# carries only DUBPLATE_STATE_DIR, since server.env is not installed on the
-# box until the env step after the swap, and the verb needs nothing else;
-# ReadWritePaths= grants the pre-created $DUBPLATE_UNIDECODE_DIR (not the
-# serve unit's leaves), the only directory the verb writes; and UMask is
-# omitted, since the verb sets the leaf's mode explicitly regardless of
-# umask. AF_INET and AF_INET6 carry the download. This is a plain top-level
-# command, never inside an `if` or on either side of `||`/`&&`, so `set -e`
-# is not silently ignored on it.
-echo "== $DUBPLATE_SERVER_STAGED unidecode install =="
-run_remote "systemd-run --wait --pipe --collect \
-  -p User=music -p Environment=DUBPLATE_STATE_DIR=$DUBPLATE_LIB_DIR \
-  -p NoNewPrivileges=yes -p PrivateTmp=yes -p ProtectSystem=strict \
-  -p ProtectHome=yes -p ProtectKernelTunables=yes \
-  -p ProtectKernelModules=yes -p ProtectControlGroups=yes \
-  -p RestrictNamespaces=yes -p RestrictRealtime=yes \
-  -p RestrictSUIDSGID=yes -p LockPersonality=yes \
-  -p MemoryDenyWriteExecute=yes -p SystemCallFilter=@system-service \
-  -p SystemCallArchitectures=native -p AmbientCapabilities= \
-  -p CapabilityBoundingSet= \
-  -p 'RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX' \
-  -p ReadWritePaths=$DUBPLATE_UNIDECODE_DIR \
-  $DUBPLATE_SERVER_STAGED unidecode install"
-
-# --- swap: only after the staged binary's table install verified --------
-# A rename on one filesystem: a unit starting mid-mv sees either the old
-# binary or the new one, and the new one already found its table.
-echo "== swap $DUBPLATE_SERVER_STAGED -> /usr/local/bin/dubplate-server =="
-run_remote "mv -f $DUBPLATE_SERVER_STAGED /usr/local/bin/dubplate-server"
 
 # --- /etc/dubplate/server.env --------------------------------------------
 # Not a file copy: this content is assembled in memory from secrets and
@@ -406,11 +400,11 @@ run_remote "mv -f $DUBPLATE_SERVER_STAGED /usr/local/bin/dubplate-server"
 # install_env_step REMOTE_PATH LINES_ARRAY_NAME
 # Shared check/report/install shape for one rendered env array. --check
 # probes reachability, then diffs the rendered lines against REMOTE_PATH's
-# live content without ever printing content itself (it's secrets). Apply
-# mode pipes the rendered lines straight into install(1) over stdin -- no
-# staged copy on the box at all, and -D creates the parent directory
-# (/etc/dubplate) on the box's first deploy; install itself no-ops that
-# part on every later run.
+# live content, read as root, without ever printing content itself (it's
+# secrets). Apply mode pipes the rendered lines straight into install(1)
+# over stdin, as root -- no staged copy on the box at all, and -D creates
+# the parent directory (/etc/dubplate) on the box's first deploy; install
+# itself no-ops that part on every later run.
 install_env_step() {
   local remote_path="$1" lines_name="$2"
   local -n lines_ref="$lines_name"
@@ -419,18 +413,18 @@ install_env_step() {
     if remote_reachable; then
       # shellcheck disable=SC2029
       if diff -q <(printf '%s\n' "${lines_ref[@]}") \
-        <(ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "cat $remote_path 2>/dev/null") >/dev/null 2>&1; then
+        <(ssh "${SSH_OPTS[@]}" "$HOST" "sudo -n cat $remote_path 2>/dev/null") >/dev/null 2>&1; then
         echo "  no changes (contents match; diff not shown, it's secrets)"
       else
         echo "  would change (contents differ; diff not shown, it's secrets)"
       fi
     else
-      echo "  can't reach $SSH_TARGET to diff; would write ${#lines_ref[@]} variables"
+      echo "  can't reach $HOST to diff; would write ${#lines_ref[@]} variables"
     fi
   else
     # shellcheck disable=SC2029
-    printf '%s\n' "${lines_ref[@]}" | ssh "${SSH_OPTS[@]}" "$SSH_TARGET" \
-      "install -D -m 600 -o root -g root /dev/stdin $remote_path"
+    printf '%s\n' "${lines_ref[@]}" | ssh "${SSH_OPTS[@]}" "$HOST" \
+      "sudo -n install -D -m 600 -o root -g root /dev/stdin $remote_path"
   fi
 }
 
@@ -439,10 +433,44 @@ install_env_step() {
 # dubplate-server itself runs as a lower-privilege user.
 install_env_step "$REMOTE_SERVER_ENV" server_env_lines
 
+# --- keep the live binary, then swap -------------------------------------
+# The live binary is copied aside before the swap, so a new binary whose
+# table install fails below can be put back. .kept is this script's own
+# name: the runbook's .prev copies are the operator's, and a completed
+# deploy must never delete them. A box with no live binary yet (the first
+# deploy) has nothing to keep.
+DUBPLATE_SERVER_KEPT="/usr/local/bin/dubplate-server.kept"
+echo "== keep /usr/local/bin/dubplate-server as $DUBPLATE_SERVER_KEPT =="
+run_remote "test ! -e /usr/local/bin/dubplate-server || cp -p /usr/local/bin/dubplate-server $DUBPLATE_SERVER_KEPT"
+
+# A rename on one filesystem: a process starting mid-mv sees either the old
+# binary or the new one, never a partial file.
+echo "== swap $DUBPLATE_SERVER_STAGED -> /usr/local/bin/dubplate-server =="
+run_remote "mv -f $DUBPLATE_SERVER_STAGED /usr/local/bin/dubplate-server"
+
 # --- systemd reload --------------------------------------------------
-# Picks up the unit files rsynced above. Enabling or restarting the serve
-# unit is the operator's own step, never this script's.
+# Picks up the unit files rsynced above, the table install's unit among
+# them, before that unit starts below.
 echo "== systemd daemon-reload =="
 run_remote "systemctl daemon-reload"
+
+# --- the new binary installs its transliteration table -------------------
+# The oneshot unit runs the live binary, now the new one, under the serve
+# unit's hardening with a grant of the unidecode leaf alone. systemctl
+# start waits for a oneshot unit and fails when its ExecStart fails (PyPI
+# unreachable, a checksum refusal, a sandbox error). Then the kept binary
+# is copied back over the live path and the deploy stops: the serve unit
+# keeps the binary that already has its table. cp -p rewrites the live
+# file in place, which is safe because nothing runs the new binary once
+# the oneshot unit has exited. No reload follows, since no unit file
+# changed. On a first deploy there is no kept copy, and the new binary
+# stays with no table until a rerun installs one.
+echo "== systemctl start dubplate-server-unidecode.service =="
+if ! run_remote "systemctl start dubplate-server-unidecode.service"; then
+  run_remote "test ! -e /usr/local/bin/dubplate-server.kept || cp -p /usr/local/bin/dubplate-server.kept /usr/local/bin/dubplate-server"
+  echo "deploy.sh: the table install failed, so the previous binary is live again; read journalctl -u dubplate-server-unidecode.service on the box." >&2
+  exit 1
+fi
+run_remote "rm -f $DUBPLATE_SERVER_KEPT"
 
 echo "dubplate deploy: done."
