@@ -477,6 +477,24 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 
 Items that wait for work on a named path.
 
+- [ ] **#336** Rule on the duplicate check an incomplete album gets past `#bug` `#upload` *(2026-12-15)*
+  With `DUBPLATE_INTAKE_ACCEPT_INCOMPLETE` on, an album that lacks one track of a release the library already holds
+  passes `internal/intake/accept.go`'s duplicate check, so the library can hold the release twice until `queue`'s
+  replace decision. The setting defaults to off. Found by `incomplete-albums`' security review (PR #100, Medium); it
+  needs Geoff's ruling before an admin turns the setting on.
+  Placement: trigger an admin turning on `DUBPLATE_INTAKE_ACCEPT_INCOMPLETE`.
+
+- [ ] **#337** Make the timed fuzz run start for a change to `internal/fsys/path.go` `#bug` `#infra` *(2026-12-15)*
+  `.github/workflows/fuzz.yml` triggers on `internal/engine/tagio/**` and `internal/intake/gate/**` only. `ValidPath`
+  moved to `internal/fsys/path.go`, which `FuzzValidPath` now calls, so a change to that file alone skips the 10-minute
+  fuzz run. Found by `catalog-package` (PR #93).
+  Placement: on touch `.github/workflows/fuzz.yml`.
+
+- [ ] **#338** Treat `submission_files.original_tags` as member text in every reader `#improvement` `#pipeline` *(2026-12-15)*
+  The column holds up to 64 KiB of the tags a member's file arrived with. A reader must never inline it in HTML and
+  never trust its `rg_*` or `mb_*` values. Found by `gate-loudness`' security review (PR #99).
+  Placement: trigger the first reader of `submission_files.original_tags`.
+
 - [ ] **#52** `serve`'s job runner, its instance lease, and job recovery go to the first pass whose page starts a job
   over HTTP (`admin-api` spec `:638`). `admin-api-1` is not that pass: its mount answers the three job operations
   `unavailable`, and `folder-admit` of `docs/specs/2026-12-14-catalog.md` is a command, not a page. Carried from the
@@ -893,6 +911,19 @@ Items that wait for work on a named path.
 ## Unplaced
 
 Swept first. Each sweep places these items or drops them.
+
+- [ ] **#339** Bound a check's decode time across an album `#improvement` `#upload` *(2026-12-15)*
+  The gate's decode budget is per file and a check has no deadline, so an album of hostile files multiplies the budget.
+  The loudness meter of `gate-loudness` roughly triples the cost of a decode (`internal/intake/gate/decode.go`'s
+  comment prices one file). An album-wide budget or a deadline is a new refusal threshold, so it needs Geoff's ruling.
+  Found by `gate-loudness`' security review (PR #99).
+  Placement: unplaced.
+
+- [ ] **#340** Delete a submission's stored tags when it is rejected or withdrawn `#improvement` `#upload` *(2026-12-15)*
+  The gate keeps up to 64 KiB of tags in `submission_files.original_tags` for each file that passes. They stay if the
+  submission is later rejected or withdrawn, since no row is deleted. Found by `gate-loudness`' security review
+  (PR #99).
+  Placement: unplaced.
 
 - [ ] **#223** One control-and-bidi predicate for every display name. `#improvement` `#upload` *(2026-12-10)*
   `internal/config`'s site name, `internal/identity`, and intake each keep their own refusal list, and the site name's
