@@ -4061,7 +4061,7 @@ async function interstitialBothTokensRow(browser: Browser, endpoints: Endpoints)
 
 /**
  * A second link opened in a tab already on the link page changes only
- * the fragment, so the browser fires `hashchange` and loads nothing.
+ * the fragment, so the browser fires `popstate` and loads nothing.
  * The page acts on it as on a first load: the first link, refused, has
  * left the refused state, and the second brings the confirm control
  * back and posts its own token. Neither token stays in the address
@@ -4093,6 +4093,12 @@ async function interstitialSecondLinkRow(browser: Browser, endpoints: Endpoints)
       .waitFor({ timeout: BOOT_TIMEOUT_MS })
       .then(() => true)
       .catch(() => false);
+    // The start-over is a transition under whoever is on the page, so
+    // the heading takes focus (W7.16).
+    const headingFocused = await visit.page
+      .waitForFunction(() => document.activeElement?.tagName === 'H1', undefined, { timeout: 2_000 })
+      .then(() => true)
+      .catch(() => false);
     const afterSecond = await readLinkPageState(visit.page);
     if (reopened) {
       await visit.page.getByRole('button', { name: INTERSTITIAL_CONTROL, exact: true }).click();
@@ -4109,12 +4115,13 @@ async function interstitialSecondLinkRow(browser: Browser, endpoints: Endpoints)
       fixture: firstRefused && posted.length >= 1 && posted[0] === first,
       property:
         reopened &&
+        headingFocused &&
         posted.length === 2 &&
         posted[1] === second &&
         text === AUTH_OUTCOMES.signed_in &&
         addressClean(afterSecond, [first, second]) &&
         addressClean(afterClick, [first, second]),
-      detail: `first refused ${firstRefused}; control back after the second link ${reopened}; tokens posted ${JSON.stringify(posted)} (want [${JSON.stringify(first)}, ${JSON.stringify(second)}]); outcome text ${JSON.stringify(text)}; afterSecond ${JSON.stringify(afterSecond)}; afterClick ${JSON.stringify(afterClick)}`
+      detail: `first refused ${firstRefused}; control back after the second link ${reopened}; heading focused after it ${headingFocused}; tokens posted ${JSON.stringify(posted)} (want [${JSON.stringify(first)}, ${JSON.stringify(second)}]); outcome text ${JSON.stringify(text)}; afterSecond ${JSON.stringify(afterSecond)}; afterClick ${JSON.stringify(afterClick)}`
     });
   } finally {
     await context.close();
