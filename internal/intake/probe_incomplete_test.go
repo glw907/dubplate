@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -115,11 +116,61 @@ func newReplayMB(t *testing.T, c recordedCase) *replayMB {
 	return r
 }
 
-// missed is every request the log lacked, in arrival order.
+// missed is every request the log lacked, in arrival order, but for
+// the lookup of epUncaptured.
 func (r *replayMB) missed() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return slices.Clone(r.misses)
+	var out []string
+	for _, m := range r.misses {
+		if !strings.Contains(m, epUncaptured) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// The EP-with-parent capture's release ids. MusicBrainz refused the
+// capture's lookup of epUncaptured, a 108-track collection its search
+// also returns, so the replay answers it 404, which the probe skips.
+const (
+	epRelease    = "ecd89d9c-eb2d-4257-bb6c-c2f95377e77a"
+	epUncaptured = "7046bb9a-0551-431c-bba5-4ab3b9d15f77"
+)
+
+// epItems is the EP as a member would upload it, read from its captured
+// release (responses/002.json): each track's title, position, and
+// length, under the artist and album "Pink Floyd", with no release id.
+func epItems(t *testing.T, c recordedCase) []caseItem {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(c.dir, "responses", "002.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rel struct {
+		ID    string `json:"id"`
+		Media []struct {
+			Tracks []struct {
+				Position int    `json:"position"`
+				Title    string `json:"title"`
+				Length   int    `json:"length"`
+			} `json:"tracks"`
+		} `json:"media"`
+	}
+	if err := json.Unmarshal(data, &rel); err != nil {
+		t.Fatal(err)
+	}
+	if rel.ID != epRelease {
+		t.Fatalf("responses/002.json is release %s, want the EP %s", rel.ID, epRelease)
+	}
+	var items []caseItem
+	for _, m := range rel.Media {
+		for _, tr := range m.Tracks {
+			items = append(items, caseItem{Artist: "Pink Floyd", AlbumArtist: "Pink Floyd", Album: "Pink Floyd",
+				Title: tr.Title, Track: tr.Position, Length: float64(tr.Length) / 1000})
+		}
+	}
+	return items
 }
 
 // caseAlbum is one passing FLAC file for each item, carrying the item's
@@ -215,6 +266,7 @@ const dylanRelease = "df215f20-28d7-4455-894e-52d913c58d04"
 func TestProbeIncomplete(t *testing.T) {
 	dylan := loadRecordedCase(t, filepath.Join(corpusCases, "real-noise-dylan-bootleg"))
 	gd := loadRecordedCase(t, filepath.Join(corpusCases, "real-noise-grateful-dead-de1996"))
+	ep := loadRecordedCase(t, filepath.Join("testdata", "incomplete", "pink-floyd-ep"))
 	stripped := func(items []caseItem) []caseItem {
 		out := slices.Clone(items)
 		for i := range out {
@@ -235,19 +287,26 @@ func TestProbeIncomplete(t *testing.T) {
 		items   []caseItem
 		release string             // with the setting on; "" for pushed_back
 		missing []ops.MissingTrack // with the setting on
+		// complete is a whole release matched strongly, which is accepted
+		// with the setting off too, and has nothing missing.
+		complete bool
 	}{
-		{"the Dylan rip, 20 of 24, tagged", dylan, dylan.Input.Items, dylanRelease, dylanMissing},
+		{"the Dylan rip, 20 of 24, tagged", dylan, dylan.Input.Items, dylanRelease, dylanMissing, false},
 		// The tag lookup made no request here: the search alone finds the
 		// release, which it returns first.
-		{"the Dylan rip, its release id stripped", dylan, stripped(dylan.Input.Items), dylanRelease, dylanMissing},
-		{"the Dylan rip with a file the release lacks", dylan, withStranger(dylan.Input.Items), "", nil},
+		{"the Dylan rip, its release id stripped", dylan, stripped(dylan.Input.Items), dylanRelease, dylanMissing, false},
+		{"the Dylan rip with a file the release lacks", dylan, withStranger(dylan.Input.Items), "", nil, false},
 		{"the Grateful Dead rip, 7 of 9, tagged", gd, gd.Input.Items, "bdf92574-72f3-4a7c-acd3-0c5970c83542", []ops.MissingTrack{
 			{Disc: 1, Position: 4, Title: "Sunshine Daydream", Length: 227},
 			{Disc: 1, Position: 7, Title: "Here Comes Sunshine", Length: 382},
-		}},
+		}, false},
 		// The recorded search returns five releases by other artists and
 		// none by the Grateful Dead, so nothing it finds matches.
-		{"the Grateful Dead rip, its release id stripped", gd, stripped(gd.Input.Items), "", nil},
+		{"the Grateful Dead rip, its release id stripped", gd, stripped(gd.Input.Items), "", nil, false},
+		// The whole 2000 EP "Pink Floyd", untagged, whose search also
+		// answers "Best of Pink Floyd", which holds all four of its tracks:
+		// the EP outranks the album it part-fills.
+		{"a complete EP whose parent album also answers", ep, epItems(t, ep), epRelease, nil, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -282,6 +341,9 @@ func TestProbeIncomplete(t *testing.T) {
 				if tt.missing != nil && status.MissingCount != len(tt.missing) {
 					t.Errorf("missing_count = %d, want %d", status.MissingCount, len(tt.missing))
 				}
+				if tt.complete && (status.MissingCount != 0 || status.MissingTracks != nil) {
+					t.Errorf("missing = %d %+v, want none", status.MissingCount, status.MissingTracks)
+				}
 				list, err := f.in.Service().ListSubmissions(deadline(t), actorOf(uploaderOf(t, f, sub)), ops.ListSubmissionsRequest{})
 				if err != nil {
 					t.Fatal(err)
@@ -297,11 +359,15 @@ func TestProbeIncomplete(t *testing.T) {
 				if missed := mb.missed(); missed != nil {
 					t.Errorf("the probe asked for what the case never recorded: %q", missed)
 				}
-				if got := stateOf(t, f.h, sub); got != "pushed_back" {
-					t.Fatalf("state = %q, want pushed_back", got)
+				want, release := "pushed_back", ""
+				if tt.complete {
+					want, release = "accepted", tt.release
 				}
-				if got := matchOf(t, f, sub).releaseID; got.Valid {
-					t.Errorf("mb_release_id = %q, want NULL", got.String)
+				if got := stateOf(t, f.h, sub); got != want {
+					t.Fatalf("state = %q, want %q", got, want)
+				}
+				if got := matchOf(t, f, sub).releaseID.String; got != release {
+					t.Errorf("mb_release_id = %q, want %q", got, release)
 				}
 			})
 		})
