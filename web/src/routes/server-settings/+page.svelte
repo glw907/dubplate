@@ -207,18 +207,21 @@ in a new tab, so the edit survives in this one, and a control to retry it.
         </div>
         {#if setting.kind === 'bool'}
           <div class="list-col-wrap flex flex-wrap items-center gap-2">
-            <input
-              id={fieldId(setting.key)}
-              name={setting.key}
-              type="checkbox"
-              role="switch"
-              class="toggle toggle-primary"
-              checked={drafts[setting.key] === 'true'}
-              aria-invalid={refusedKey === setting.key || undefined}
-              aria-describedby={describedBy(setting.key)}
-              aria-disabled={list.busy || undefined}
-              onclick={(event) => flip(event, setting.key)}
-            />
+            <!-- The wrapping label gives the 24px toggle a 44px target, as the covers page's switches have. -->
+            <label class="grid min-h-11 min-w-12 cursor-pointer place-items-center">
+              <input
+                id={fieldId(setting.key)}
+                name={setting.key}
+                type="checkbox"
+                role="switch"
+                class={['toggle', refusedKey === setting.key ? 'toggle-error' : 'toggle-primary']}
+                checked={drafts[setting.key] === 'true'}
+                aria-invalid={refusedKey === setting.key || undefined}
+                aria-describedby={describedBy(setting.key)}
+                aria-disabled={list.busy || undefined}
+                onclick={(event) => flip(event, setting.key)}
+              />
+            </label>
             {@render resetButton(setting)}
           </div>
         {:else}

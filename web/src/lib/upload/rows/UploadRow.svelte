@@ -198,8 +198,9 @@ apart.
   {#if missing.length > 0}
     <div class="flow mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm [--flow-space:.5rem] [text-wrap:pretty] @md:ml-[6.85rem]">
       <p id={missingId} class="font-semibold">{INCOMPLETE.missing}</p>
-      <ul aria-labelledby={missingId}>
-        {#each missing as track (`${track.disc}-${track.position}`)}
+      <ul role="list" aria-labelledby={missingId}>
+        <!-- Unkeyed: the list is read once and never reordered, and outside data could repeat a disc and position. -->
+        {#each missing as track}
           <li>{missingLine(track, multiDisc)}</li>
         {/each}
       </ul>
