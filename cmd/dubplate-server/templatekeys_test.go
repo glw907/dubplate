@@ -320,11 +320,12 @@ func TestRenderedTemplateDoctor(t *testing.T) {
 				fmt.Sprintf("%-32s %s", "store", "absent"),
 				fmt.Sprintf("%-32s %s", "members", "no store yet; start serve, then member add --admin"),
 				fmt.Sprintf("%-32s %s", "unidecode", "ok (1.4.0)"),
-				fmt.Sprintf("%-32s %s", "client ip", "direct: the peer must be the browser; a proxy in front must be configured as trusted"),
+				fmt.Sprintf("%-32s %s", "client ip", "trusted proxy: X-Forwarded-For from 2 addresses"),
 				fmt.Sprintf("%-32s %s", "web", "ok"),
 				fmt.Sprintf("%-32s %s", "bind addresses", "127.0.0.1 present"),
-				fmt.Sprintf("%-32s %s", "trusted proxy", "disabled"),
-				fmt.Sprintf("%-32s %s", "boundary probe", "127.0.0.1 no listener"),
+				fmt.Sprintf("%-32s %s", "trusted proxy", "enabled"),
+				fmt.Sprintf("%-32s %s", "boundary probe", "127.0.0.1 no listener (a trusted proxy, identity only); "+
+					"forwarded and Connection-listed removal unproven: every local address is a trusted proxy"),
 				fmt.Sprintf("%-32s %s", "music volume",
 					"staging directory /srv/music/staging does not exist; library root /srv/music/library does not exist"),
 			},
@@ -338,9 +339,15 @@ func TestRenderedTemplateDoctor(t *testing.T) {
 				"add the first admin with dubplate-server member add ADDRESS --admin")},
 		},
 		{
-			name:      "deleting the trusted proxy flag row stays passing, since the class is off by default",
-			template:  deleteTemplateRow(template, "DUBPLATE_TRUSTED_PROXY_ENABLED"),
-			wantLines: []string{fmt.Sprintf("%-32s %s", "trusted proxy", "disabled")},
+			name:     "deleting the trusted proxy flag row with its two rows left fails the load",
+			template: deleteTemplateRow(template, "DUBPLATE_TRUSTED_PROXY_ENABLED"),
+			wantErr:  true,
+			wantLines: []string{
+				fmt.Sprintf("%-32s %s", "DUBPLATE_TRUSTED_PROXY_ADDRS",
+					"invalid: set without DUBPLATE_TRUSTED_PROXY_ENABLED, the trusted proxy integration's enable flag"),
+				fmt.Sprintf("%-32s %s", "DUBPLATE_TRUSTED_PROXY_HEADER",
+					"invalid: set without DUBPLATE_TRUSTED_PROXY_ENABLED, the trusted proxy integration's enable flag"),
+			},
 		},
 	}
 	for _, tt := range tests {

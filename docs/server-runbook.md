@@ -36,11 +36,13 @@ A `doctor` run too early correctly reports a server that cannot start yet.
    useradd --system --user-group --no-create-home --shell /usr/sbin/nologin music
    ```
 
-   To use another name, change the unit's `User=` line, the owner in step 6,
-   and every `-p User=` line together.
-3. **Install the binary and its unit.** Copy the binary to
-   `/usr/local/bin/dubplate-server` and `systemd/dubplate-server-serve.service`
-   to `/etc/systemd/system`. Delete the unit's `OnFailure=` line, or point it
+   To use another name, change the `User=` line of both units, the owner in
+   steps 6 and 7, and the `-p User=` line in step 10 together.
+3. **Install the binary and its units.** Copy the binary to
+   `/usr/local/bin/dubplate-server`, and copy
+   `systemd/dubplate-server-serve.service` and
+   `systemd/dubplate-server-unidecode.service` to `/etc/systemd/system`.
+   Delete the serve unit's `OnFailure=` line, if it has one, or point it
    at a failure hook of your own: the unit it names belongs to the
    maintainers' estate, so on your host a crash loop would alert nobody. Then
    run `systemctl daemon-reload`. Do not enable the unit yet.
@@ -122,44 +124,44 @@ A `doctor` run too early correctly reports a server that cannot start yet.
 
    `serve` refuses to start when the staging directory does not exist, so a
    start that names a missing staging directory means these commands were
-   skipped; `scripts/deploy.sh` runs them from the template's two rows. The
+   skipped. On the maintainers' host, household-it's `roles/dubplate-host`
+   creates the four directories above, and `scripts/deploy.sh` only checks
+   their owner and mode before it writes anything. The
    unit's `ReadWritePaths=` entry for the music volume is what lets `serve`
    write there at all, so a refusal that names a directory it cannot write
    points at that grant.
 7. **Install the transliteration table.** The matcher cannot score without it,
    and `doctor` fails the `unidecode` row until it exists. Create the leaf the
    install writes, owned by the service user with mode 0755 (the verb refuses
-   an existing leaf with another mode or owner), then run the install as the
-   service user with a grant of that leaf alone:
+   an existing leaf with another mode or owner), then start the install's
+   unit. `dubplate-server-unidecode.service` runs the install once as the
+   service user, under the serve unit's hardening, with a grant of that leaf
+   alone:
 
    ```sh
    install -d -o music -g music -m 0755 /var/lib/dubplate/unidecode
-   systemd-run --wait --pipe --collect \
-     -p User=music -p Environment=DUBPLATE_STATE_DIR=/var/lib/dubplate \
-     -p NoNewPrivileges=yes -p PrivateTmp=yes -p ProtectSystem=strict \
-     -p ProtectHome=yes -p ProtectKernelTunables=yes \
-     -p ProtectKernelModules=yes -p ProtectControlGroups=yes \
-     -p RestrictNamespaces=yes -p RestrictRealtime=yes \
-     -p RestrictSUIDSGID=yes -p LockPersonality=yes \
-     -p MemoryDenyWriteExecute=yes -p SystemCallFilter=@system-service \
-     -p SystemCallArchitectures=native -p AmbientCapabilities= \
-     -p CapabilityBoundingSet= \
-     -p 'RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX' \
-     -p ReadWritePaths=/var/lib/dubplate/unidecode \
-     /usr/local/bin/dubplate-server unidecode install
+   systemctl start dubplate-server-unidecode.service
    ```
 
-   The install downloads the pinned wheel, so this run keeps the network
-   families. Offline, end the command with the wheel you cached with `make
-   unidecode-wheel`:
+   The unit has no `[Install]` section, so nothing enables it. `systemctl
+   start` waits for the install and fails when it fails; `journalctl -u
+   dubplate-server-unidecode.service` shows why. The install downloads the
+   pinned wheel, so the unit keeps the network families. Offline, point the
+   unit at the wheel you cached with `make unidecode-wheel`, through a
+   drop-in under `/run` that is gone at the next boot:
 
    ```sh
-   /usr/local/bin/dubplate-server unidecode install --from ~/.cache/unidecode/Unidecode-1.4.0-py3-none-any.whl
+   install -d /run/systemd/system/dubplate-server-unidecode.service.d
+   printf '[Service]\nExecStart=\nExecStart=/usr/local/bin/dubplate-server unidecode install --from /var/cache/dubplate/Unidecode-1.4.0-py3-none-any.whl\n' \
+     > /run/systemd/system/dubplate-server-unidecode.service.d/offline.conf
+   systemctl daemon-reload
+   systemctl start dubplate-server-unidecode.service
    ```
 
-   The grant's `ProtectHome=yes` and `PrivateTmp=yes` hide a wheel left in a
+   The unit's `ProtectHome=yes` and `PrivateTmp=yes` hide a wheel left in a
    home directory or in `/tmp`, so copy the wheel to a path outside both that
-   the service user can read, and pass that path to `--from`.
+   the service user can read, such as `/var/cache/dubplate`, and name that
+   path in the drop-in.
 
 8. **Put a TLS front in front of the server.** Sign-in requires HTTPS (see
    [Sign-in requires HTTPS](#sign-in-requires-https)), and the server listens
@@ -219,6 +221,10 @@ A `doctor` run too early correctly reports a server that cannot start yet.
       -p MemoryDenyWriteExecute=yes -p SystemCallFilter=@system-service \
       -p SystemCallArchitectures=native -p AmbientCapabilities= \
       -p CapabilityBoundingSet= -p UMask=0027 \
+      -p PrivateDevices=yes -p ProtectClock=yes \
+      -p ProtectKernelLogs=yes -p ProtectHostname=yes \
+      -p ProtectProc=invisible -p RemoveIPC=yes \
+      -p 'SystemCallFilter=~@privileged @resources' \
       -p 'RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX' \
       -p 'ReadWritePaths=/var/lib/dubplate/auth /var/lib/dubplate/store' \
       /usr/local/bin/dubplate-server member add admin@example.org --admin \
@@ -262,7 +268,8 @@ leaf granted.
 
 1. Take the rollback copies (see [The rollback copies](#the-rollback-copies)),
    then run `deploy.sh --apply`. The rendered environment file has no roster
-   row, the deploy creates the `store` leaf, and it starts nothing.
+   row, the deploy checks that the host holds the `store` leaf, and it
+   starts no unit but the table install's.
 2. Run one supervised start and stop of the unit. The start creates the store.
    `doctor`'s `members` row then fails and names `member add --admin`, as
    expected at this point.
@@ -925,16 +932,24 @@ re-run any `settings reset` the same way. Then check `member list`.
 ## Deploy
 
 `scripts/deploy.sh` deploys the maintainers' own estate, and a stranger
-installs by hand (see [Install order](#install-order)). Its HOST defaults to the
-maintainers' server, and it reads the maintainers' workstation age store. The
-template it renders carries the maintainers' public URL and site name. This section describes the script for the people who run it.
+installs by hand (see [Install order](#install-order)). It reads the
+maintainers' workstation age store, and the template it renders carries the
+maintainers' public URL and site name. This section describes the script for
+the people who run it.
+
+Its HOST is a full ssh target, user and host, and defaults to
+`geoff@orpheus.907.life`, the account household-it reaches orpheus with. The
+script never signs in as root. Every remote write runs as root through
+`sudo -n`, so an account that would prompt for a password fails the step at
+once instead of hanging. Each `rsync` writes through `sudo -n rsync`, sets
+`root:root` on what it writes, and compares by checksum.
 
 The script reports by default and writes the box only under `--apply`. Run it
 as a check first, read what it prints, then apply.
 
 ```sh
-bash scripts/deploy.sh --check <host>
-bash scripts/deploy.sh --apply <host>
+bash scripts/deploy.sh --check
+bash scripts/deploy.sh --apply
 ```
 
 With no flag, the script behaves as `--check`, so a dropped flag is safe.
@@ -956,33 +971,53 @@ the box.
 does not hold. Add each missing name to your secrets store, then run `--check`
 again.
 
-### A staged binary swap
+### The host contract
 
-The new binary installs its transliteration table before it replaces the
-live one. A unit can start the binary at any moment, and a swap followed by an
-install would leave a window in which a verb finds a new binary with no table
-and refuses to start. The staged
-order closes it:
+household-it's `roles/dubplate-host` lays down the directories dubplate
+writes: `/srv/music/library`, `/srv/music/staging`, `/var/lib/dubplate/auth`,
+and `/var/lib/dubplate/store`, the four its `contract.txt` lists. The script
+creates none of them. In every mode, before the build and before the first
+remote write, it reads each one over ssh with `stat`. Each must exist and be
+owned by `music`, and `auth` and `store` must be mode 0700. A miss, or a host
+the script cannot reach, stops the run with nothing written, and the message
+names `roles/dubplate-host`. Converge that role on the host, then run the
+script again. The script still creates the leaves the contract does not list:
+`pictures`, `tokens`, and `unidecode`.
 
-1. the script copies the new binary to `/usr/local/bin/dubplate-server.new`;
-2. it runs `unidecode install` from that file on the box, under `systemd-run`
-   with the property list `--check` prints (the env file is not installed until
-   a later step). The run may write only `/var/lib/dubplate/unidecode`, which
-   the script creates first, so the install cannot touch the auth directory or the
-   store beside it;
-3. only a verified install is moved over the live path with `mv`.
+### The table install and its rollback
 
-A failed install stops the deploy with the old binary still live, and leaves `dubplate-server.new` on the box, which the next deploy's
-copy overwrites. Remove it by hand if you do not plan another deploy.
+The new binary installs its transliteration table through
+`dubplate-server-unidecode.service`, a oneshot unit that runs the live
+binary's `unidecode install` under the serve unit's hardening and may write
+only `/var/lib/dubplate/unidecode`. The order is:
 
-Before the first deploy that carries this swap:
+1. the script copies the new binary to `/usr/local/bin/dubplate-server.new`
+   and runs its `version` as a smoke test;
+2. it installs the environment file;
+3. it keeps the live binary as `/usr/local/bin/dubplate-server.kept`, moves
+   the new one over the live path with `mv`, and runs
+   `systemctl daemon-reload`;
+4. it runs `systemctl start dubplate-server-unidecode.service`, before any
+   serve restart.
 
-1. **Run `--check` first, and read the staged install's line.** It prints
-   `would run: systemd-run ... unidecode install`, and that line is what the
-   apply runs. The install downloads the pinned wheel from PyPI on the box, so
-   a `--check` run cannot exercise the download or the table build, and the
-   apply takes longer than the check suggests. The box's systemd has not been
-   shown to accept the whole property list until the first deploy.
+A failed start copies the `.kept` binary back over the live path and stops
+the deploy, so the serve unit keeps a binary that already has its table.
+`journalctl -u dubplate-server-unidecode.service` on the box shows why the
+install failed. A good start removes the `.kept` copy. `.kept` is the
+script's own name: the `.prev` copies below are yours, and no deploy deletes
+them. Between the `mv` and the install's end, a serve restart would start the
+new binary before its table exists, so leave the serve unit alone during an
+apply.
+
+Before the first deploy that carries the unit:
+
+1. **Run `--check` first, and read the install's line.** It prints
+   `would run: sudo -n sh -c 'systemctl start dubplate-server-unidecode.service'`,
+   and that line is what the apply runs. The install downloads the pinned
+   wheel from PyPI on the box, so a `--check` run cannot exercise the
+   download or the table build, and the apply takes longer than the check
+   suggests. The host's systemd has not been shown to accept the unit's
+   whole property list until the first deploy.
 2. **Keep the workstation's verified wheel cache.** `make unidecode-wheel`
    fills it in `~/.cache/unidecode` and is a no-op once the cached file
    verifies. It is the offline copy, and the `--from` source if PyPI ever
@@ -1013,9 +1048,9 @@ The apply also rewrites the unit files, so the binary and the environment
 file are not the whole set. The unit copies sit outside
 `/etc/systemd/system`, where systemd would read them as units.
 
-The copies do not cover the directories the apply creates or re-owns (the
-state directory and its leaves), the transliteration table the staged install
-writes, or which units are enabled. A rollback leaves those as the apply left
+The copies do not cover the directories the apply creates (the state
+directory and the leaves outside the host contract), the transliteration
+table the install writes, or which units are enabled. A rollback leaves those as the apply left
 them.
 
 Each copy keeps its mode and its owner, and the environment file stays 0600

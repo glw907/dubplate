@@ -1,0 +1,56 @@
+[Unit]
+Description=dubplate-server: install the pinned transliteration table
+# A oneshot unit with no [Install] section: nothing enables it, and it runs
+# only when scripts/deploy.sh starts it after swapping a new binary onto
+# /usr/local/bin/dubplate-server and before any serve restart. The matcher
+# cannot score without the table, and the verb is idempotent on a table
+# that already verifies, so a start on an unchanged box changes nothing.
+
+[Service]
+# systemctl start waits for a oneshot unit's ExecStart to exit and fails
+# when it exits nonzero, which is what lets deploy.sh restore the kept
+# binary on a failed install.
+Type=oneshot
+User=music
+# DUBPLATE_STATE_DIR is the one row the verb reads. It is set here rather
+# than through EnvironmentFile=/etc/dubplate/server.env, so the install
+# never reads the sign-in secrets it has no use for.
+Environment=DUBPLATE_STATE_DIR=/var/lib/dubplate
+ExecStart=/usr/local/bin/dubplate-server unidecode install
+
+# The verb writes its table under the unidecode leaf and nothing else.
+# The leaf carries no "-" prefix: deploy.sh pre-creates it, and a missing
+# leaf fails the start with "Failed to set up mount namespacing" rather
+# than failing later with EROFS. scripts/check.sh holds this grant to the
+# one leaf.
+ReadWritePaths=/var/lib/dubplate/unidecode
+
+# --- hardening ---
+# dubplate-server-serve.service's set, property for property.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+AmbientCapabilities=
+CapabilityBoundingSet=
+UMask=0027
+# The install downloads the pinned wheel from PyPI, so it keeps the
+# network families.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+PrivateDevices=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RemoveIPC=yes
+SystemCallFilter=~@privileged @resources

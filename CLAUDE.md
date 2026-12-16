@@ -58,9 +58,10 @@ matching path.
   are code, hardened (`NoNewPrivileges`,
   `PrivateTmp`, `ProtectSystem` with explicit `ReadWritePaths`), verified by
   the gate. A `ReadWritePaths` entry must exist on the host before the unit
-  starts (deploy.sh pre-creates). household-it's `dubplate-host` role lays
-  down orpheus's user, directories, and Caddy site; converging dubplate's
-  part of the host is deploy.sh's job.
+  starts: household-it's `dubplate-host` role lays down orpheus's user, the
+  contract's directories, and Caddy site, which deploy.sh checks and never
+  creates; deploy.sh creates the leaves outside that contract. Converging
+  dubplate's part of the host is deploy.sh's job.
 - **Cloudflare**: API-first with `$CLOUDFLARE_API_TOKEN` (script must
   `source ~/.local/secrets`). The tunnel and its DNS are deleted (Geoff,
   2026-10-05). See `.claude/instructions/api-access.md`.
