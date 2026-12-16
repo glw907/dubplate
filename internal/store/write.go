@@ -40,8 +40,9 @@ type writeMark struct{}
 // ctx must carry a deadline, which bounds the wait for the write
 // pool's one connection inside this process and the wait on another
 // process's write lock. The wait on that lock also ends at the busy
-// timeout, and a deadline that passes first returns the context's
-// error, not [ErrWriteBusy].
+// timeout. Either wait that runs out returns an error wrapping
+// [ErrWriteBusy], and one ended by the deadline wraps the context's
+// error beside it.
 //
 // fn receives a context derived from ctx and marked, so an Update
 // called on that context from inside fn fails at once. An Update
@@ -65,6 +66,9 @@ func (h *Handle) Update(ctx context.Context, fn func(ctx context.Context, tx *Tx
 	}
 
 	sqlTx, err := h.write.BeginTx(ctx, nil)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("begin write: %w: %w", ErrWriteBusy, err)
+	}
 	if err != nil {
 		return fmt.Errorf("begin write: %w", classifyErr(err))
 	}

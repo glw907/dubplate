@@ -135,34 +135,45 @@ func (in *Intake) check(ctx context.Context, sub id.ID) {
 	}
 }
 
-// maxCommitFailures is how many times in a row one submission's verdict
-// or probe may fail to commit before the worker stops trying.
+// maxCommitFailures is how many times one submission's verdict or probe
+// may fail to commit, the store being busy aside, before the worker stops
+// trying.
 const maxCommitFailures = 3
 
+// maxBusyFailures is how many busy failures in a row one submission's
+// verdict or probe commit may meet before the worker stops trying (#219).
+const maxBusyFailures = 10
+
 // commitFailures counts, for each submission, the verdict and probe
-// commits that failed in a row since the process started. A busy store
-// is not counted: its write is retried at the next wake as it always
-// was. Any other failure that repeats is a fault no retry clears, and
-// without a limit the next wake would meet it again forever.
+// commits that failed since the process started. A fault no retry clears
+// repeats, and without a limit the next wake would meet it again forever,
+// so maxCommitFailures of them give up. A busy store is counted apart:
+// maxBusyFailures busy failures in a row give up too (#219), and any
+// other outcome between them starts that run again.
 type commitFailures struct {
-	mu sync.Mutex
-	n  map[id.ID]int
+	mu   sync.Mutex
+	n    map[id.ID]int
+	busy map[id.ID]int
 }
 
 // failed counts err against sub and reports whether sub has now failed
-// maxCommitFailures times. A busy store is not counted: an error wrapping
-// [store.ErrWriteBusy], or a context's error, which a write gets when its
-// wait for the write connection outlasts writeWait, or when the worker
-// stops mid-write. Store.Update returns the context's error, not
-// ErrWriteBusy, when the deadline passes first.
+// too often. A busy store is an error wrapping [store.ErrWriteBusy], which
+// a write whose wait ran out returns, or a deadline that passed during
+// the write. A shutdown, a context cancelled mid-write, counts as neither
+// and ends a busy run.
 func (c *commitFailures) failed(sub id.ID, err error) bool {
-	if errors.Is(err, store.ErrWriteBusy) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		return false
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.n == nil {
-		c.n = make(map[id.ID]int)
+		c.n, c.busy = make(map[id.ID]int), make(map[id.ID]int)
+	}
+	if errors.Is(err, store.ErrWriteBusy) || errors.Is(err, context.DeadlineExceeded) {
+		c.busy[sub]++
+		return c.busy[sub] >= maxBusyFailures
+	}
+	delete(c.busy, sub)
+	if errors.Is(err, context.Canceled) {
+		return false
 	}
 	c.n[sub]++
 	return c.n[sub] >= maxCommitFailures
@@ -174,6 +185,7 @@ func (c *commitFailures) clear(sub id.ID) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.n, sub)
+	delete(c.busy, sub)
 }
 
 // backstop counts err, a failed verdict or probe commit, against sub.
