@@ -333,10 +333,12 @@ func TestPrepareServe_MigrationWaitReachesTheOpen(t *testing.T) {
 // reconcile_pending record, which this test then gives a library half
 // naming a root other than the configured one. The start migrates the
 // store, writes the report into the leaf with restore's head over the
-// record's root, and removes the record. Fixture: the restored store
-// holds one track row, main/a.flac, which the configured root's tree
-// holds and the record's root does not, so the report lists it as
-// without a file only when the walk read the record's root.
+// record's root, and removes the record. Fixture: the restored store,
+// cut to version 4, holds a collection at main and no track, since 0012
+// drops any track a store older than it holds. The configured root's
+// tree holds main/a.flac and the record's root main/other.flac, so the
+// report lists main/other.flac as without a track only when the walk
+// read the record's root.
 func TestPrepareServe_ReconcilePending(t *testing.T) {
 	configured := t.TempDir()
 	recorded := t.TempDir()
@@ -355,11 +357,7 @@ func TestPrepareServe_ReconcilePending(t *testing.T) {
 INSERT INTO users (id, address, display_name, username, created_at, updated_at)
 VALUES (X'01010101010101010101010101010101', 'owner@example.org', 'Owner', 'owner', 1, 1);
 INSERT INTO collections (id, name, root_path, owner, visibility, writer)
-VALUES (X'02020202020202020202020202020202', 'main', CAST('main' AS BLOB), X'01010101010101010101010101010101', 'group', 'server');
-INSERT INTO albums (id, collection_id, created_at, updated_at)
-VALUES (X'03030303030303030303030303030303', X'02020202020202020202020202020202', 1, 1);
-INSERT INTO tracks (id, album_id, collection_id, rel_path, created_at, updated_at)
-VALUES (X'04040404040404040404040404040404', X'03030303030303030303030303030303', X'02020202020202020202020202020202', CAST('a.flac' AS BLOB), 1, 1)`)
+VALUES (X'02020202020202020202020202020202', 'main', CAST('main' AS BLOB), X'01010101010101010101010101010101', 'group', 'server')`)
 
 	environ := replaceKey(serveAuthEnviron(t), "DUBPLATE_LIBRARY_ROOT", configured)
 	stateDir := environValue(environ, "DUBPLATE_STATE_DIR")
@@ -398,10 +396,13 @@ VALUES (X'04040404040404040404040404040404', X'03030303030303030303030303030303'
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"library root: " + resolved + "\n", "tracks without a file:\n  main/a.flac\n"} {
+	for _, want := range []string{"library root: " + resolved + "\n", "files without a track:\n  main/other.flac\n"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("report %q, want it to hold %q", text, want)
 		}
+	}
+	if strings.Contains(text, "main/a.flac") {
+		t.Errorf("report %q names the configured root's file, want only the record's root walked", text)
 	}
 	if strings.Contains(text, "the users table is empty: run member import") {
 		t.Errorf("report %q names a member import verb that does not exist", text)

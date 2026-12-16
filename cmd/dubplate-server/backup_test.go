@@ -526,12 +526,11 @@ VALUES (?, 'owner@example.org', 'Owner', 'owner', 1, 1)`, user); err != nil {
 VALUES (?, 'main', CAST('main' AS BLOB), ?, 'group', 'server')`, coll, user); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO albums (id, collection_id, created_at, updated_at) VALUES (?, ?, 1, 1)`, album, coll); err != nil {
+		if err := plantAlbum(ctx, tx, user, coll, album); err != nil {
 			return err
 		}
 		for i := range n {
-			if _, err := tx.Exec(ctx, `INSERT INTO tracks (id, album_id, collection_id, rel_path, created_at, updated_at)
-VALUES (?, ?, ?, CAST(? AS BLOB), 1, 1)`, id.New(), album, coll, fmt.Sprintf("t%d.flac", i)); err != nil {
+			if _, err := tx.Exec(ctx, plantTrackSQL, id.New(), album, coll, fmt.Appendf(nil, "t%d.flac", i)); err != nil {
 				return err
 			}
 		}
@@ -1179,3 +1178,25 @@ func readDirNames(t *testing.T, dir string) []string {
 	}
 	return names
 }
+
+// plantAlbum inserts an admitted submission of user's into coll and the
+// album row admitted from it, with valid placeholder facts.
+func plantAlbum(ctx context.Context, tx *store.Tx, user, coll, album id.ID) error {
+	sub := id.New()
+	if _, err := tx.Exec(ctx, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state,
+		source, declared_bytes, reserved_bytes, created_at, updated_at)
+		VALUES (?, ?, ?, 'album', 'files', 'admitted', 'own_recording', 0, 0, 1, 1)`, sub, user, coll); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO albums (id, collection_id, submission_id, unit, user_id, source, album_key,
+		rel_dir, title, artist, title_sort_key, artist_sort_key, disc_total, admitted_at)
+		VALUES (?, ?, ?, 'album', ?, 'own_recording', zeroblob(32), CAST('Artist/Album' AS BLOB), 'Album', 'Artist',
+			'album', 'artist', 1, 1)`, album, coll, sub, user)
+	return err
+}
+
+// plantTrackSQL inserts a track with its id, album, collection, and
+// rel_path bound and valid placeholder facts.
+const plantTrackSQL = `INSERT INTO tracks (id, album_id, collection_id, rel_path, disc, track, title, artist,
+	title_sort_key, audio_key, file_hash, size, sample_rate, bits_per_sample, channels, samples)
+	VALUES (?, ?, ?, ?, 1, 1, 'Title', 'Artist', 'title', zeroblob(16), zeroblob(32), 0, 44100, 16, 2, 0)`

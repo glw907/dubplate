@@ -1204,15 +1204,14 @@ func whileHeld(t *testing.T, other *store.Handle, stmt string, args []any, write
 	return <-done
 }
 
-// insertMemberRecords writes one member_preferences, member_overrides,
-// and member_quota row for id.
+// insertMemberRecords writes one member_preferences and one
+// member_overrides row for id.
 func insertMemberRecords(t *testing.T, h *store.Handle, id identity.UserID) {
 	t.Helper()
 	err := h.Update(writeCtx(t), func(ctx context.Context, tx *store.Tx) error {
 		for _, stmt := range []string{
 			`INSERT INTO member_preferences (user_id, collapse_duplicates, updated_at) VALUES (?, 1, 100)`,
 			`INSERT INTO member_overrides (user_id, quota_bytes, updated_at) VALUES (?, 1000, 100)`,
-			`INSERT INTO member_quota (user_id, charged_bytes, updated_at) VALUES (?, 500, 100)`,
 		} {
 			if _, err := tx.Exec(ctx, stmt, id[:]); err != nil {
 				return err
@@ -1225,12 +1224,12 @@ func insertMemberRecords(t *testing.T, h *store.Handle, id identity.UserID) {
 	}
 }
 
-// memberRecords counts id's rows in each of the three per-member tables,
-// in the order preferences, overrides, quota.
-func memberRecords(t *testing.T, h *store.Handle, id identity.UserID) [3]int {
+// memberRecords counts id's rows in each of the two per-member tables,
+// in the order preferences, overrides.
+func memberRecords(t *testing.T, h *store.Handle, id identity.UserID) [2]int {
 	t.Helper()
-	var counts [3]int
-	for i, table := range []string{"member_preferences", "member_overrides", "member_quota"} {
+	var counts [2]int
+	for i, table := range []string{"member_preferences", "member_overrides"} {
 		if err := h.QueryRow(t.Context(), `SELECT count(*) FROM `+table+` WHERE user_id = ?`, id[:]).Scan(&counts[i]); err != nil {
 			t.Fatalf("count %s: %v", table, err)
 		}
@@ -1288,8 +1287,8 @@ func TestRemoveMember_Checklist(t *testing.T) {
 	if want := removedAt.UnixMicro(); tombstonedAt != want {
 		t.Errorf("tombstoned_at = %d, want the removal time %d", tombstonedAt, want)
 	}
-	if got, want := memberRecords(t, fx.h, aliceID), [3]int{0, 1, 1}; got != want {
-		t.Errorf("preferences, overrides, quota after removal = %v, want %v", got, want)
+	if got, want := memberRecords(t, fx.h, aliceID), [2]int{0, 1}; got != want {
+		t.Errorf("preferences, overrides after removal = %v, want %v", got, want)
 	}
 	if at, ok := fx.revokedAt("alice@example.com"); !ok || !at.Equal(removedAt) {
 		t.Errorf("revocation after removal = %v (made %v), want the removal time %v", at, ok, removedAt)
@@ -1325,8 +1324,8 @@ func TestRemoveMember_BumpFailureRollsBack(t *testing.T) {
 	if after := dumpUsers(t, fx.h); after != before {
 		t.Errorf("a failed bump left the users table changed:\nbefore %s\nafter  %s", before, after)
 	}
-	if got, want := memberRecords(t, fx.h, aliceID), [3]int{1, 1, 1}; got != want {
-		t.Errorf("preferences, overrides, quota after a failed removal = %v, want %v", got, want)
+	if got, want := memberRecords(t, fx.h, aliceID), [2]int{1, 1}; got != want {
+		t.Errorf("preferences, overrides after a failed removal = %v, want %v", got, want)
 	}
 	if fx.log.Len() != 0 {
 		t.Errorf("a failed removal logged %q, want no audit record", fx.log.String())
@@ -1546,8 +1545,8 @@ func TestRemoveMember_ActorDemotedInFlight(t *testing.T) {
 	if u := readUser(t, fx.h, "alice@example.com"); u.tombstoned {
 		t.Errorf("target row = %+v, want it still live", u)
 	}
-	if got, want := memberRecords(t, fx.h, aliceID), [3]int{1, 1, 1}; got != want {
-		t.Errorf("preferences, overrides, quota = %v, want %v", got, want)
+	if got, want := memberRecords(t, fx.h, aliceID), [2]int{1, 1}; got != want {
+		t.Errorf("preferences, overrides = %v, want %v", got, want)
 	}
 	if _, ok := fx.revokedAt("alice@example.com"); ok {
 		t.Error("a refused removal revoked the target")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/intake/gate"
 	"github.com/glw907/dubplate/internal/reject"
@@ -15,9 +16,10 @@ import (
 // reason. It reads and writes through the caller's transaction, the one
 // that writes the move, so of two twins the second to commit is refused.
 //
-// An album whose key equals an accepted submission's is rejected, and so
-// is an album bound for Unlisted music whose key the Library already
-// holds. A separate track whose audio key equals a passing track of an
+// An album whose key the collection already holds, as an album row or
+// an accepted submission, is rejected, and so is an album bound for
+// Unlisted music whose key the Library holds; the read is the catalog's.
+// A separate track whose audio key equals a passing track of an
 // accepted submission gets already_in_library, the others go on, and a
 // submission left with no passing track is rejected. Other duplicates
 // across collections are allowed.
@@ -30,19 +32,11 @@ func accept(ctx context.Context, tx *store.Tx, sub id.ID) (state, string, error)
 	duplicate := string(reject.AlreadyInLibrary)
 
 	if unit == gate.UnitAlbum {
-		var twins int
-		err := tx.QueryRow(ctx, `SELECT count(*) FROM submissions s
-			JOIN collections home ON home.id = s.collection_id
-			JOIN submissions twin ON twin.album_key = s.album_key
-			JOIN collections shelf ON shelf.id = twin.collection_id
-			WHERE s.id = ?1 AND twin.id != s.id AND twin.state = ?2
-				AND (twin.collection_id = s.collection_id
-					OR (home.intake_route = ?3 AND shelf.intake_route = ?4))`,
-			sub, stateAccepted, string(routeUnlisted), string(routeDefault)).Scan(&twins)
+		held, err := catalog.AlbumHeld(ctx, tx, sub, string(stateAccepted))
 		if err != nil {
-			return "", "", fmt.Errorf("find a twin album: %w", err)
+			return "", "", err
 		}
-		if twins > 0 {
+		if held {
 			return stateRejected, duplicate, nil
 		}
 		return stateAccepted, "", nil

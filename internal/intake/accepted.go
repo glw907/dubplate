@@ -13,8 +13,9 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// An AcceptedAlbum is an album submission in state accepted, with the
-// kept files a cover can come from.
+// An AcceptedAlbum is an album submission in state accepted or
+// admitted, with the kept files a cover can come from: under staging
+// while it waits, and in the library once admitted.
 type AcceptedAlbum struct {
 	Submission id.ID
 	Uploader   identity.UserID
@@ -45,9 +46,9 @@ type StagedFile struct {
 // (record 0066). It takes stateAccepted as its one argument.
 const acceptedOrder = `ORDER BY (SELECT min(e.at) FROM submission_events e WHERE e.submission_id = s.id AND e.kind = ?), s.id`
 
-// AcceptedAlbums returns each accepted album submission h holds, in the
-// order the albums reached accepted, with its files' paths under
-// staging. want sees each album's submission and release id first, and
+// AcceptedAlbums returns each accepted or admitted album submission h
+// holds, in the order the albums reached accepted, with its files' paths
+// under staging, or in the library for one admitted. want sees each album's submission and release id first, and
 // an album it refuses is left out before its files are read.
 func AcceptedAlbums(ctx context.Context, h *store.Handle, staging string, want func(sub id.ID, releaseID string) bool) ([]AcceptedAlbum, error) {
 	type row struct {
@@ -60,8 +61,8 @@ func AcceptedAlbums(ctx context.Context, h *store.Handle, staging string, want f
 		return r, rows.Scan(&r.album.Submission, &r.album.Uploader, &r.album.ReleaseID, &r.container, &r.candidate)
 	}, `SELECT s.id, s.user_id, coalesce(s.mb_release_id, ''), s.container, coalesce(s.match_candidate, '')
 		FROM submissions s
-		WHERE s.state = ? AND s.verdict_unit = ? `+acceptedOrder,
-		stateAccepted, gate.UnitAlbum, stateAccepted)
+		WHERE s.state IN (?, ?) AND s.verdict_unit = ? `+acceptedOrder,
+		stateAccepted, stateAdmitted, gate.UnitAlbum, stateAccepted)
 	if err != nil {
 		return nil, fmt.Errorf("read accepted albums: %w", err)
 	}
@@ -82,18 +83,20 @@ func AcceptedAlbums(ctx context.Context, h *store.Handle, staging string, want f
 	return albums, nil
 }
 
-// withFiles fills a's extras and first audio file from its kept files,
-// staged as tus uploads or as members of its extracted archive.
+// withFiles fills a's extras and first audio file from its kept files:
+// where admission built each one, once it has, and otherwise where it is
+// staged, as a tus upload or a member of its extracted archive.
 func withFiles(ctx context.Context, h *store.Handle, staging string, a AcceptedAlbum, container gate.Container) (AcceptedAlbum, error) {
 	type file struct {
-		id   id.ID
-		rel  []byte
-		role role
+		id    id.ID
+		rel   []byte
+		role  role
+		built []byte
 	}
 	files, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (file, error) {
 		var f file
-		return f, rows.Scan(&f.id, &f.rel, &f.role)
-	}, `SELECT id, rel_path, role FROM submission_files
+		return f, rows.Scan(&f.id, &f.rel, &f.role, &f.built)
+	}, `SELECT id, rel_path, role, built_path FROM submission_files
 		WHERE submission_id = ? AND role IN (?, ?) AND verdict IS NULL ORDER BY rel_path`,
 		a.Submission, roleAudio, roleExtra)
 	if err != nil {
@@ -105,6 +108,9 @@ func withFiles(ctx context.Context, h *store.Handle, staging string, a AcceptedA
 			name = path.Join(extractDir(a.Submission), f.id.String())
 		}
 		staged := filepath.Join(staging, filepath.FromSlash(name))
+		if f.built != nil {
+			staged = string(f.built)
+		}
 		switch {
 		case f.role == roleExtra:
 			a.Extras = append(a.Extras, StagedFile{Name: string(f.rel), Path: staged})

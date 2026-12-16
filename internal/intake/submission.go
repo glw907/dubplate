@@ -32,20 +32,24 @@ const (
 	// stateMatchUnavailable holds an album whose probe could not run.
 	stateMatchUnavailable state = "match_unavailable"
 	stateAccepted         state = "accepted"
-	stateRejected         state = "rejected"
-	stateCancelled        state = "cancelled"
-	stateExpired          state = "expired"
+	// stateAdmitted holds an album in the library: its files left
+	// staging for the collection's root, and its rows are the catalog's.
+	stateAdmitted  state = "admitted"
+	stateRejected  state = "rejected"
+	stateCancelled state = "cancelled"
+	stateExpired   state = "expired"
 )
 
 // states is every state a submission can hold, in journey order.
 var states = []state{
 	stateUploading, stateChecking, stateCheckUnfinished, stateMatching, statePushedBack, stateMatchUnavailable,
-	stateAccepted, stateRejected, stateCancelled, stateExpired,
+	stateAccepted, stateAdmitted, stateRejected, stateCancelled, stateExpired,
 }
 
 // terminalStates are the states that end a submission's journey: no
-// transition leaves one, and cleanup takes all its bytes.
-var terminalStates = []state{stateRejected, stateCancelled, stateExpired}
+// transition leaves one, and cleanup takes all its staged bytes. An
+// admitted submission's bytes are in the library, outside staging.
+var terminalStates = []state{stateAdmitted, stateRejected, stateCancelled, stateExpired}
 
 func (st state) terminal() bool {
 	return slices.Contains(terminalStates, st)
@@ -106,25 +110,38 @@ type submissions struct {
 	// wake holds at most one poke. The store is the worker's queue, so a
 	// poke only says to look, and one already waiting says the same.
 	wake chan struct{}
+	// admitWake is the admitter's poke, held the same way. Every write
+	// that commits sends one, so an album that reached accepted is taken
+	// without waiting for the sweep.
+	admitWake chan struct{}
 }
 
 func newSubmissions(h *store.Handle, log *slog.Logger, staging string, now func() time.Time,
 	earliestAdmin func(context.Context, *store.Tx) (identity.UserID, bool, error)) *submissions {
 	return &submissions{
 		store: h, log: log, staging: staging, now: now, freeBytes: fsys.FreeBytes,
-		earliestAdmin: earliestAdmin, sync: syncPath, wake: make(chan struct{}, 1),
+		earliestAdmin: earliestAdmin, sync: syncPath, wake: make(chan struct{}, 1), admitWake: make(chan struct{}, 1),
 	}
 }
 
 // update runs fn in one store Update, handing it the instant every row
-// the write stamps carries.
+// the write stamps carries. The instant is read inside the write, once
+// it holds the store's write lock, so writes stamp in the order they
+// commit, which the admitter's order reads (#237). A write that commits
+// pokes the admitter.
 func (s *submissions) update(ctx context.Context, fn func(ctx context.Context, tx *store.Tx, at int64) error) error {
 	ctx, cancel := context.WithTimeout(ctx, writeWait)
 	defer cancel()
-	at := s.now().UnixMicro()
-	return s.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
-		return fn(ctx, tx, at)
+	err := s.store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		return fn(ctx, tx, s.now().UnixMicro())
 	})
+	if err == nil {
+		select {
+		case s.admitWake <- struct{}{}:
+		default:
+		}
+	}
+	return err
 }
 
 // poke tells the worker to look at the queue without blocking.

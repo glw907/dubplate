@@ -144,6 +144,15 @@ func inState(t *testing.T, s *submissions, uploader identity.UserID, st state, s
 			// An album moves to accepted only through accept, which reads
 			// the target collection; this one holds no twin.
 			err = s.commitVerdict(ctx, c.id, passing(c, stateAccepted))
+		case stateAdmitted:
+			// Admission's own move, after the album reaches accepted; its
+			// files and rows are the admitter's, which these tests never
+			// read.
+			if err = s.commitVerdict(ctx, c.id, passing(c, stateAccepted)); err == nil {
+				err = s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
+					return move(ctx, tx, c.id, at, stateAdmitted, "", stateAccepted)
+				})
+			}
 		case stateRejected:
 			v := passing(c, stateRejected)
 			v.files[0].result.Code = reject.Corrupt

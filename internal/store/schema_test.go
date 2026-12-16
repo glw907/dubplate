@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
@@ -113,6 +114,23 @@ func TestSchemaJobFixtureSnapshotSurvivesUpgrade(t *testing.T) {
 	}
 }
 
+// insertTrack inserts a track with id, album_id, collection_id, and
+// rel_path bound and every other column a valid literal, so the bound
+// four are the only values an insert can fail on.
+const insertTrack = `INSERT INTO tracks (id, album_id, collection_id, rel_path, disc, track, title, artist,
+	title_sort_key, audio_key, file_hash, size, sample_rate, bits_per_sample, channels, samples)
+	VALUES (?, ?, ?, ?, 1, 1, 'Title', 'Artist', 'title', x'02020202020202020202020202020202',
+	x'0303030303030303030303030303030303030303030303030303030303030303', 1, 44100, 16, 2, 1)`
+
+// x decodes a hex literal into the bytes a BLOB column binds.
+func x(s string) []byte {
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
 // TestSchemaPathChecks asserts collections.root_path and
 // tracks.rel_path each refuse an absolute path, a path with an empty,
 // ".", or ".." component, or a path carrying NUL, and accept a
@@ -158,11 +176,8 @@ func TestSchemaPathChecks(t *testing.T) {
 		t.Run("tracks.rel_path: "+tt.name, func(t *testing.T) {
 			_, h := fullyMigratedStore(t)
 			ctx := context.Background()
-			_, err := h.write.ExecContext(ctx,
-				`INSERT INTO tracks (id, album_id, collection_id, rel_path, mb_recording_id, created_at, updated_at)
-				 VALUES (?, x'c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1', x'b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1', ?, NULL, 1, 1)`,
-				id.New(), tt.path,
-			)
+			_, err := h.write.ExecContext(ctx, insertTrack,
+				id.New(), x("c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"), x("b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1"), tt.path)
 			if tt.wantErr && err == nil {
 				t.Errorf("rel_path %q: got nil error, want a CHECK refusal", tt.path)
 			}
@@ -179,11 +194,9 @@ func TestSchemaPathChecks(t *testing.T) {
 // c.path (3091)" on a STRICT table.
 func TestSchemaBlobColumnRefusesText(t *testing.T) {
 	_, h := fullyMigratedStore(t)
-	_, err := h.write.ExecContext(context.Background(),
-		`INSERT INTO tracks (id, album_id, collection_id, rel_path, mb_recording_id, created_at, updated_at)
-		 VALUES (x'd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2', x'c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1', x'b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1', ?, NULL, 1, 1)`,
-		"a Go string, not a []byte",
-	)
+	_, err := h.write.ExecContext(context.Background(), insertTrack,
+		x("d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"), x("c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"), x("b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1"),
+		"a Go string, not a []byte")
 	assertErrNames(t, err, "cannot store TEXT value in BLOB column")
 	if code := sqliteCode(err); code != sqliteDatatypeCode {
 		t.Errorf("code = %d, want %d", code, sqliteDatatypeCode)
@@ -263,11 +276,9 @@ func TestSchemaForeignKeyRefusals(t *testing.T) {
 		); err != nil {
 			t.Fatalf("insert the second collection: %v", err)
 		}
-		_, err := h.write.ExecContext(ctx,
-			`INSERT INTO tracks (id, album_id, collection_id, rel_path, mb_recording_id, created_at, updated_at)
-			 VALUES (x'd3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3', x'c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1', x'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', ?, NULL, 1, 1)`,
-			[]byte("a/b.flac"),
-		)
+		_, err := h.write.ExecContext(ctx, insertTrack,
+			x("d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3"), x("c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"), x("b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"),
+			[]byte("a/b.flac"))
 		assertErrNames(t, err, "FOREIGN KEY constraint failed")
 		if code := sqliteCode(err); code != sqliteFKCode {
 			t.Errorf("code = %d, want %d", code, sqliteFKCode)
@@ -305,6 +316,7 @@ var migrationHashes = map[string]string{
 	"0009_artist_photos.sql": "e5ece622f09adbe45de16e4d2f0f939f2c4e04ff5332dc459a5e2485a48828d8",
 	"0010_picture_walks.sql": "1d2e2f7dae806ec8e19d7db5f46fc964b91e44cc3d96af3649902b29692225e2",
 	"0011_gate_facts.sql":    "18bd2406eabc15bf00cab9036f8b49a51ec31dff33a76ebade5bc3833af19cc0",
+	"0012_catalog.sql":       "47503c10e3a2e49c62c3e118cdda93c0f7e4afe5c54a684c5bd0f6b7762330cb",
 }
 
 // TestSchemaMigrationHashPins asserts readMigrations, which every
@@ -331,26 +343,28 @@ func TestSchemaMigrationHashPins(t *testing.T) {
 	}
 }
 
-// TestSchemaMoveIntentPathRefusesGoString is spec criterion 11's
-// checklist line repeated for the routed schema: move_intents.old_path
-// and .new_path are BLOB columns on a STRICT table, so a Go string
-// bound into either is refused under the datatype-mismatch code, the
-// same one TestSchemaBlobColumnRefusesText proves for tracks.rel_path.
-func TestSchemaMoveIntentPathRefusesGoString(t *testing.T) {
+// TestSchemaAdmissionMovePathRefusesGoString is spec criterion 11's
+// checklist line repeated for the admission journal:
+// admission_moves.build_dir and .final_dir are BLOB columns on a STRICT
+// table, so a Go string bound into either is refused under the
+// datatype-mismatch code, the same one TestSchemaBlobColumnRefusesText
+// proves for tracks.rel_path. The fixture's submission and collection
+// exist, so the path is the only failure the insert can meet.
+func TestSchemaAdmissionMovePathRefusesGoString(t *testing.T) {
 	for _, tt := range []struct {
-		name    string
-		oldPath any
-		newPath any
+		name     string
+		buildDir any
+		finalDir any
 	}{
-		{"old_path", "a Go string, not a []byte", []byte("new/path.flac")},
-		{"new_path", []byte("old/path.flac"), "a Go string, not a []byte"},
+		{"build_dir", "a Go string, not a []byte", []byte("Artist/Album")},
+		{"final_dir", []byte("build/x"), "a Go string, not a []byte"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, h := fullyMigratedStore(t)
 			_, err := h.write.ExecContext(context.Background(),
-				`INSERT INTO move_intents (id, at, kind, old_path, new_path, granularity, state)
-				 VALUES (?, 1, 'rename', ?, ?, 'file', 'pending')`,
-				id.New(), tt.oldPath, tt.newPath,
+				`INSERT INTO admission_moves (id, submission_id, collection_id, build_dir, final_dir, state, at)
+				 VALUES (?, x'5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f', x'b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1', ?, ?, 'done', 1)`,
+				id.New(), tt.buildDir, tt.finalDir,
 			)
 			assertErrNames(t, err, "cannot store TEXT value in BLOB column")
 			if code := sqliteCode(err); code != sqliteDatatypeCode {
@@ -490,20 +504,22 @@ func TestSchemaAtKindNotNull(t *testing.T) {
 			want:   "NOT NULL constraint failed: settings_audit.kind",
 		},
 		{
-			name:   "move_intents.at NULL",
-			table:  "move_intents",
+			name:   "admission_moves.at NULL",
+			table:  "admission_moves",
 			column: "at",
-			query:  `INSERT INTO move_intents (id, at, kind, old_path, new_path, granularity, state) VALUES (?, NULL, 'rename', ?, ?, 'file', 'pending')`,
-			args:   []any{id.New(), []byte("a/b"), []byte("a/c")},
-			want:   "NOT NULL constraint failed: move_intents.at",
+			query: `INSERT INTO admission_moves (id, submission_id, collection_id, build_dir, final_dir, state, at)
+				VALUES (?, x'5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f', x'b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1', ?, ?, 'done', NULL)`,
+			args: []any{id.New(), []byte("a/b"), []byte("a/c")},
+			want: "NOT NULL constraint failed: admission_moves.at",
 		},
 		{
-			name:   "move_intents.kind NULL",
-			table:  "move_intents",
-			column: "kind",
-			query:  `INSERT INTO move_intents (id, at, kind, old_path, new_path, granularity, state) VALUES (?, 1, NULL, ?, ?, 'file', 'pending')`,
-			args:   []any{id.New(), []byte("a/b"), []byte("a/c")},
-			want:   "NOT NULL constraint failed: move_intents.kind",
+			name:   "admission_moves.state NULL",
+			table:  "admission_moves",
+			column: "state",
+			query: `INSERT INTO admission_moves (id, submission_id, collection_id, build_dir, final_dir, state, at)
+				VALUES (?, x'5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f', x'b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1', ?, ?, NULL, 1)`,
+			args: []any{id.New(), []byte("a/b"), []byte("a/c")},
+			want: "NOT NULL constraint failed: admission_moves.state",
 		},
 	}
 	for _, tt := range tests {
