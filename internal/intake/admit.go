@@ -523,7 +523,7 @@ func readTrack(f keptFile, a catalog.Album, discTracks int) (builtTrack, error) 
 
 // buildTrack copies t's staged original into dir under its layout name,
 // refusing a copy whose bytes differ from the gate's, writes its tags,
-// and records the built file's hash and size.
+// and records the built file's hash and size on t.
 func (in *Intake) buildTrack(dir string, t *builtTrack) error {
 	if err := in.copyChecked(t.staged, path.Join(dir, t.name), t.gateHash); err != nil {
 		return err
@@ -533,11 +533,7 @@ func (in *Intake) buildTrack(dir string, t *builtTrack) error {
 	if err := tagio.Write(filepath.Join(in.cfg.Staging, filepath.FromSlash(path.Join(dir, t.name))), t.tags, nil, 0o640); err != nil {
 		return fmt.Errorf("tag %s: %w", t.name, err)
 	}
-	if err := in.hashBuilt(path.Join(dir, t.name), &t.builtFile); err != nil {
-		return err
-	}
-	t.track.FileHash, t.track.Size = t.hash, t.size
-	return nil
+	return in.hashBuilt(path.Join(dir, t.name), &t.builtFile)
 }
 
 // buildExtra copies extra x's staged original into dir under its
@@ -670,39 +666,31 @@ func (in *Intake) replan(ctx context.Context, m catalog.Move) (*planned, error) 
 	}
 	b.album.ID, b.album.RelDir = id.New(), m.FinalDir
 	p := &planned{built: b, move: m}
-	type record struct {
+	type recorded struct {
+		file       id.ID
 		path, hash []byte
 		size       int64
 	}
-	recorded := map[id.ID]record{}
-	rows, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (struct {
-		id id.ID
-		r  record
-	}, error) {
-		var v struct {
-			id id.ID
-			r  record
-		}
-		return v, rows.Scan(&v.id, &v.r.path, &v.r.hash, &v.r.size)
+	rows, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (recorded, error) {
+		var r recorded
+		return r, rows.Scan(&r.file, &r.path, &r.hash, &r.size)
 	}, `SELECT id, built_path, built_hash, built_size FROM submission_files
 		WHERE submission_id = ? AND built_path IS NOT NULL`, m.Submission)
 	if err != nil {
 		return nil, fmt.Errorf("read the recorded build: %w", err)
 	}
-	for _, v := range rows {
-		recorded[v.id] = v.r
+	byFile := make(map[id.ID]recorded, len(rows))
+	for _, r := range rows {
+		byFile[r.file] = r
 	}
 	prefix := in.finalPath(p) + string(filepath.Separator)
 	for _, f := range p.files() {
-		r, ok := recorded[f.file]
+		r, ok := byFile[f.file]
 		name, under := strings.CutPrefix(string(r.path), prefix)
 		if !ok || !under {
 			return nil, fmt.Errorf("file %s has no recorded place under %s", f.file, prefix)
 		}
 		f.name, f.hash, f.size = filepath.ToSlash(name), r.hash, r.size
-	}
-	for i := range b.tracks {
-		b.tracks[i].track.FileHash, b.tracks[i].track.Size = b.tracks[i].hash, b.tracks[i].size
 	}
 	p.placeTracks()
 	return p, nil
@@ -721,11 +709,14 @@ func (b *built) files() []*builtFile {
 	return files
 }
 
-// placeTracks sets each track's path under the collection's root from
-// the album's directory.
+// placeTracks sets each track row's path under the collection's root,
+// from the album's directory, and its file's hash and size, from the
+// build.
 func (p *planned) placeTracks() {
 	for i := range p.tracks {
-		p.tracks[i].track.RelPath = p.album.RelDir + "/" + p.tracks[i].name
+		t := &p.tracks[i]
+		t.track.RelPath = p.album.RelDir + "/" + t.name
+		t.track.FileHash, t.track.Size = t.hash, t.size
 	}
 }
 
