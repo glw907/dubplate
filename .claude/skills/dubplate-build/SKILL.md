@@ -66,7 +66,7 @@ base with master. `--dry-run` prints the scope and runs nothing.
 CI. `.github/workflows/check.yml` runs `bash scripts/check.sh` on every push to a pull request, then
 the race detector as its "Run the race detector" step (`make test-race`), which no local gate runs.
 `.github/workflows/fuzz.yml` runs `make fuzz FUZZTIME=1m` on a pull request that touches
-`internal/engine/tagio`, `internal/intake/gate`, the workflow, or the `Makefile`. Before
+`internal/engine/tagio`, `internal/intake/gate`, `internal/fsys`, the workflow, or the `Makefile`. Before
 a pull request is marked ready, run `bash scripts/gate.sh --merge` locally: it is the full gate plus
 one gitleaks scan over `master..HEAD` with git history, the only leg CI cannot run. The scoped form
 narrows gitleaks to the change set, so a secret one commit added and a later one removed is visible

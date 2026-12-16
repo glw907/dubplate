@@ -2,6 +2,34 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#106** `deploy.sh` leaves the unit and the binary owned by the sender's uid, and its check-mode rsync compares
+  size and mtime. Finding G9, `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #bug #infra
+  #milestone:launch *(swept 2026-12-07)*
+  Done: each rsync line carries `--chown=root:root` and `--checksum` (PR #103, merged 2026-12-16).
+
+- [x] **#107** Move `deploy.sh`'s hand-copied hardening to a unit the gate verifies, add a `systemd-analyze security`
+  leg, and close the serve unit's hardening gaps. Finding G13, `docs/research/2026-11-10-whole-repo-review.md`,
+  2026-11-10 #infra #milestone:launch *(swept 2026-11-30)*
+  unit's gaps and the `systemd-analyze security` leg) (2026-12-16).
+  Done: a oneshot unit installs the transliteration table, and the serve unit carries the seven hardening lines with a `check.sh` leg that scores every unit at 1.2 or below (PRs #103 and #104, merged 2026-12-16). `User=` and `ProtectProc=` stay unproven until #348.
+
+- [x] **#204** Point `scripts/deploy.sh` at orpheus. It still reads `HCLOUD_TOKEN`, which the store no longer holds,
+  looks up `hcloud server ip musicbox` (`:92-96`), and connects as `root@$HOST` (`:102`), which orpheus refuses
+  (household-it sets `PermitRootLogin no`). Resolve the host with `HCLOUD_TOKEN_SERVERS` or a fixed name, ssh as
+  `geoff` with `sudo`, and skip what household-it's `roles/dubplate-host/contract.txt` already lays down. Render the
+  trusted-proxy rows for the Caddy front: the role writes them to `/etc/dubplate/trusted-proxy.env`, which the serve
+  unit never reads, and the template sets `DUBPLATE_TRUSTED_PROXY_ENABLED=false`, which keys every member on Caddy's
+  one address. Read the steps against Debian 13, which orpheus runs. Runbook `:832` ("HOST defaults to the
+  maintainers' server") follows. Source: the plan-ready research (`docs/research/2026-12-07-plan-ready.md`) #infra
+  #bug (2026-12-07)
+  Done: `deploy.sh` targets `geoff@orpheus.907.life`, writes as root through `sudo -n`, reads the host contract before any write, and the template carries the proxy rows (PR #103, merged 2026-12-16). The host checks wait for `launch`.
+
+- [x] **#337** Make the timed fuzz run start for a change to `internal/fsys/path.go` `#bug` `#infra` *(2026-12-15)*
+  `.github/workflows/fuzz.yml` triggers on `internal/engine/tagio/**` and `internal/intake/gate/**` only. `ValidPath`
+  moved to `internal/fsys/path.go`, which `FuzzValidPath` now calls, so a change to that file alone skips the 10-minute
+  fuzz run. Found by `catalog-package` (PR #93).
+  Done: `fuzz.yml` triggers on `internal/fsys/**`, and the glob read matches `internal/fsys/path.go` (PR #102, merged 2026-12-16). The live proof is #343.
+
 - [x] **#228** An album sent straight to "Unlisted music" skips the Library's duplicate check. `#improvement` `#upload` *(2026-12-10)*
   `accept` allows duplicates across collections, so a Library album's copy is accepted on the unlisted route. Counting
   the Library's twins too is a one-clause change in `accept`. Found by `intake-names` (PR #52).

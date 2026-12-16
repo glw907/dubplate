@@ -7,8 +7,7 @@
   with the retired incumbent stack. Access/Workers-domain writes need curl,
   not the MCP plugin.
 - **Hetzner**: `HCLOUD_TOKEN_SERVERS`, household-it's token for orpheus and ward, sourced the same
-  way. dubplate's `scripts/deploy.sh` and `scripts/provision.sh` still read the retired
-  `HCLOUD_TOKEN` until #204 and #205 replace them.
+  way.
 - **orpheus**: dubplate's 0.8 host, the Hetzner server `orpheus` (`orpheus.907.life` in DNS, AAAA
   only), which household-it manages and shares with other household services. Reach it by ssh as
   `geoff` with sudo, never as root: household-it sets `PermitRootLogin no`. Prefer `deploy.sh` over

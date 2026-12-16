@@ -320,6 +320,29 @@ operator doc tasks edit in place); `~/Projects/household-it/roles/dubplate-host/
 Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by the launch bar's part 1. Waits on:
 #209 and #39; no cutover ruling is open.
 
+- [ ] **#349** Rewrite the runbook's "Keep the sign-in link out of the access log" (`docs/server-runbook.md:702`) after `link-fragment` merges. `#docs` *(2026-12-16)*
+  The section describes the query token; the fragment makes the access-log mitigation moot. `deploy-orpheus` held
+  the runbook, so `link-fragment` left it.
+  Placement: milestone launch.
+- [ ] **#348** Prove the serve unit's `User=` and `ProtectProc=` on orpheus at the first deploy. `#ops` *(2026-12-16)*
+  The user manager the unit proof ran under skips `User=` and `ProtectProc=invisible`, so they are unproven. Read
+  `systemctl show` on the live unit and its sign-in answer after the first deploy. From `unit-hardening` (PR
+  #104).
+  Placement: milestone launch.
+- [ ] **#346** household-it's `roles/dubplate-host/trusted-proxy.env` is now unread. `#ops` *(2026-12-16)*
+  The template carries the proxy rows, so the role's file has no reader. A note for household-it to drop it or
+  keep it as the source. From the launch-groundwork spec's backlog sweep.
+  Placement: milestone launch.
+- [ ] **#345** A failure between `deploy.sh`'s binary swap and the unit start skips the rollback. `#bug` `#infra` *(2026-12-16)*
+  A failed `daemon-reload` or a dropped ssh after the `mv` leaves the new binary live with no table. The next run
+  keeps that binary as `.kept`, and a serve restart there makes the `cp -p` restore fail. An EXIT trap and an `mv
+  -f` restore fix both; the spec named neither. Found by `deploy-orpheus` (PR #103), review finding M2.
+  Placement: milestone launch.
+- [ ] **#344** Loopback trust covers every local process on orpheus. `#security` `#ops` *(2026-12-16)*
+  With the trusted-proxy rows rendered, a local process can set `X-Forwarded-For` to dodge the per-client sign-in
+  limits; the per-address and mail limits hold. The fix belongs to household-it: an nftables rule on `lo` that
+  admits port 8080 only from Caddy's uid. Found by `deploy-orpheus` (PR #103), review finding M1.
+  Placement: milestone launch.
 - [ ] **#74** The member cap on every add channel (PS:128-151, acceptance row A1; ruling 4's default of 20): one check
   in the roster's add path, `member add` and `add_member` both, the bootstrap never refused, an over-cap roster loaded
   with a `doctor` row. The pass that builds it edits PS:145-147 in place: no command-line set verb exists, and
@@ -418,17 +441,6 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   root's re-own. Reworded 2026-12-16: what stays is the empty-staging check and the `/srv/music` listing at the first
   deploy (a host fact the narrowing waits on), and the lexical checks in `backup`, `restore`, and `member`.
   Placement: milestone launch.
-- [ ] **#106** `deploy.sh` leaves the unit and the binary owned by the sender's uid, and its check-mode rsync compares
-  size and mtime. Finding G9, `docs/research/2026-11-10-whole-repo-review.md`, 2026-11-10 #bug #infra
-  #milestone:launch *(swept 2026-12-07)*
-  Taken by spec docs/specs/2026-12-15-launch-groundwork.md, task deploy-orpheus (2026-12-16).
-  Placement: milestone launch.
-- [ ] **#107** Move `deploy.sh`'s hand-copied hardening to a unit the gate verifies, add a `systemd-analyze security`
-  leg, and close the serve unit's hardening gaps. Finding G13, `docs/research/2026-11-10-whole-repo-review.md`,
-  2026-11-10 #infra #milestone:launch *(swept 2026-11-30)*
-  Taken by spec docs/specs/2026-12-15-launch-groundwork.md, tasks deploy-orpheus (the oneshot unit and the runbook lists) and unit-hardening (the serve
-  unit's gaps and the `systemd-analyze security` leg) (2026-12-16).
-  Placement: milestone launch.
 - [ ] **#120** The residue of `cleanup-web` (PR #15): W4's page scaffolding in the login, interstitial, and error
   route files, and W5's unused component-layer rules in `components.css` (`web/scripts/gates/g1.ts` documents them as
   the one route to a status colour). The admin shell, the single `fetch` site, the button sizes, and the state and
@@ -447,17 +459,6 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   drops. Fix: write them into the template as literals. #improvement #infra (2026-12-06) *(swept 2026-12-07)*
   Reworded 2026-12-14: `DUBPLATE_ADMIN_EMAIL` and the SMTP host are personal or household details that a public repo
   must not carry, so the fix needs a home other than template literals.
-  Placement: milestone launch.
-- [ ] **#204** Point `scripts/deploy.sh` at orpheus. It still reads `HCLOUD_TOKEN`, which the store no longer holds,
-  looks up `hcloud server ip musicbox` (`:92-96`), and connects as `root@$HOST` (`:102`), which orpheus refuses
-  (household-it sets `PermitRootLogin no`). Resolve the host with `HCLOUD_TOKEN_SERVERS` or a fixed name, ssh as
-  `geoff` with `sudo`, and skip what household-it's `roles/dubplate-host/contract.txt` already lays down. Render the
-  trusted-proxy rows for the Caddy front: the role writes them to `/etc/dubplate/trusted-proxy.env`, which the serve
-  unit never reads, and the template sets `DUBPLATE_TRUSTED_PROXY_ENABLED=false`, which keys every member on Caddy's
-  one address. Read the steps against Debian 13, which orpheus runs. Runbook `:832` ("HOST defaults to the
-  maintainers' server") follows. Source: the plan-ready research (`docs/research/2026-12-07-plan-ready.md`) #infra
-  #bug (2026-12-07)
-  Taken by spec docs/specs/2026-12-15-launch-groundwork.md, task deploy-orpheus (2026-12-16): the code half; the host checks wait for `launch`.
   Placement: milestone launch.
 - [ ] **#205** Delete `scripts/provision.sh`, `scripts/firewall-rules.json`, and `cloud-init/`: household-it lays
   down orpheus, so nothing here provisions a host. Take the `scripts/check.sh` lines that name them (`:18`, `:110`,
@@ -507,19 +508,17 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 
 Items that wait for work on a named path.
 
+- [ ] **#347** The `RemoveIPC=yes` comment in the serve unit overstates what the line does. `#cleanup` *(2026-12-16)*
+  `RemoveIPC=` clears the `music` user's IPC objects when the last unit running as `music` stops; it has no effect
+  today. Suggested text: `# serve uses no SysV or POSIX IPC. On stop, the music user's IPC objects are removed
+  once no unit runs as music.` Found by `unit-hardening` (PR #104).
+  Placement: on touch `systemd/dubplate-server-serve.service`.
 - [ ] **#336** Rule on the duplicate check an incomplete album gets past `#bug` `#upload` *(2026-12-15)*
   With `DUBPLATE_INTAKE_ACCEPT_INCOMPLETE` on, an album that lacks one track of a release the library already holds
   passes `internal/intake/accept.go`'s duplicate check, so the library can hold the release twice until `queue`'s
   replace decision. The setting defaults to off. Found by `incomplete-albums`' security review (PR #100, Medium); it
   needs Geoff's ruling before an admin turns the setting on.
   Placement: trigger an admin turning on `DUBPLATE_INTAKE_ACCEPT_INCOMPLETE`.
-
-- [ ] **#337** Make the timed fuzz run start for a change to `internal/fsys/path.go` `#bug` `#infra` *(2026-12-15)*
-  `.github/workflows/fuzz.yml` triggers on `internal/engine/tagio/**` and `internal/intake/gate/**` only. `ValidPath`
-  moved to `internal/fsys/path.go`, which `FuzzValidPath` now calls, so a change to that file alone skips the 10-minute
-  fuzz run. Found by `catalog-package` (PR #93).
-  Taken by spec docs/specs/2026-12-15-launch-groundwork.md, task fuzz-trigger (2026-12-16). The live proof, a pull request touching only `path.go`, is #343.
-  Placement: on touch `.github/workflows/fuzz.yml`.
 
 - [ ] **#338** Treat `submission_files.original_tags` as member text in every reader `#improvement` `#pipeline` *(2026-12-15)*
   The column holds up to 64 KiB of the tags a member's file arrived with. A reader must never inline it in HTML and
