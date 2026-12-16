@@ -4086,6 +4086,12 @@ async function interstitialSecondLinkRow(browser: Browser, endpoints: Endpoints)
       .then(() => true)
       .catch(() => false);
 
+    // A keyboard user has moved on to the refused line's sign-in link,
+    // which the start-over removes; the heading must not already hold
+    // focus, or the focus check below would pass on nothing.
+    await visit.page.locator('#outcome a').focus();
+    const linkFocusedBefore = await visit.page.evaluate(() => document.activeElement?.tagName === 'A');
+
     // A same-document navigation: the fragment alone changes.
     await visit.page.goto(`${base}#t=${second}`);
     const reopened = await visit.page
@@ -4112,7 +4118,7 @@ async function interstitialSecondLinkRow(browser: Browser, endpoints: Endpoints)
 
     await report({
       id,
-      fixture: firstRefused && posted.length >= 1 && posted[0] === first,
+      fixture: firstRefused && linkFocusedBefore && posted.length >= 1 && posted[0] === first,
       property:
         reopened &&
         headingFocused &&
@@ -4121,7 +4127,7 @@ async function interstitialSecondLinkRow(browser: Browser, endpoints: Endpoints)
         text === AUTH_OUTCOMES.signed_in &&
         addressClean(afterSecond, [first, second]) &&
         addressClean(afterClick, [first, second]),
-      detail: `first refused ${firstRefused}; control back after the second link ${reopened}; heading focused after it ${headingFocused}; tokens posted ${JSON.stringify(posted)} (want [${JSON.stringify(first)}, ${JSON.stringify(second)}]); outcome text ${JSON.stringify(text)}; afterSecond ${JSON.stringify(afterSecond)}; afterClick ${JSON.stringify(afterClick)}`
+      detail: `first refused ${firstRefused}; sign-in link focused before the second link ${linkFocusedBefore}; control back after the second link ${reopened}; heading focused after it ${headingFocused}; tokens posted ${JSON.stringify(posted)} (want [${JSON.stringify(first)}, ${JSON.stringify(second)}]); outcome text ${JSON.stringify(text)}; afterSecond ${JSON.stringify(afterSecond)}; afterClick ${JSON.stringify(afterClick)}`
     });
   } finally {
     await context.close();
