@@ -122,6 +122,11 @@ func TestCheckAlbum_Incomplete(t *testing.T) {
 	}
 	on := testPolicy()
 	on.AcceptIncomplete = true
+	// No file at all is no gap: the manifest refuses it as no_audio first,
+	// and CheckAlbum passes it, as it always has.
+	if got := CheckAlbum(nil, nil, on); got.Verdict != "" {
+		t.Errorf("no files: verdict = %q, want a pass", got.Verdict)
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			results, _ := build(t, tt.tracks)

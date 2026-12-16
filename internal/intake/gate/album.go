@@ -101,6 +101,9 @@ func discTracks(sorted []FileResult) [][]FileResult {
 // disc's last track its track count, so the totals compare against the
 // last position either way.
 func completeness(sorted []FileResult, discs [][]FileResult, gaps bool) (wide, ok bool) {
+	if len(discs) == 0 {
+		return false, true
+	}
 	if !gaps {
 		for i, disc := range discs {
 			if disc[0].Disc != i+1 || disc[len(disc)-1].Track != len(disc) {

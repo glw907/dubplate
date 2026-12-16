@@ -892,12 +892,14 @@ func TestServiceCreateRefusesTooManyFilesUnlocked(t *testing.T) {
 
 // TestMissingTracks reads the missing tracks from each state a stored
 // match can be in: none stored, one with no release, a damaged one, and
-// a two-disc release whose second track on each disc no file matched.
+// a two-disc release with a pregap whose second track on each disc no
+// file matched.
 //
 // Mutation: missingTracks counts a pair's track as missing.
 func TestMissingTracks(t *testing.T) {
-	two := `{"release_id": "r", "pairs": [{"item": 0, "track": 1}, {"item": 1, "track": 3}],
+	two := `{"release_id": "r", "pairs": [{"item": 0, "track": 2}, {"item": 1, "track": 4}],
 		"release": {"tracks": [
+			{"title": "Hidden", "disc": 1, "track": 0, "length": 5},
 			{"title": "One", "disc": 1, "track": 1, "length": 60},
 			{"title": "Two", "disc": 1, "track": 2, "length": 61.5},
 			{"title": "Three", "disc": 2, "track": 1},

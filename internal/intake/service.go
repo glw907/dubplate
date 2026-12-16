@@ -243,7 +243,9 @@ func missingTracks(candidate sql.NullString) ([]ops.MissingTrack, error) {
 	}
 	var missing []ops.MissingTrack
 	for i, t := range mc.Release.Tracks {
-		if !paired[i+1] {
+		// A pregap track sits at position 0, which the gate never
+		// passes, so no upload could hold it.
+		if !paired[i+1] && t.Track > 0 {
 			missing = append(missing, ops.MissingTrack{Disc: t.Disc, Position: t.Track, Title: t.Title, Length: t.Length})
 		}
 	}

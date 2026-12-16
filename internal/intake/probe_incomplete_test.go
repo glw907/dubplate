@@ -241,7 +241,10 @@ func TestProbeIncomplete(t *testing.T) {
 		// release, which it returns first.
 		{"the Dylan rip, its release id stripped", dylan, stripped(dylan.Input.Items), dylanRelease, dylanMissing},
 		{"the Dylan rip with a file the release lacks", dylan, withStranger(dylan.Input.Items), "", nil},
-		{"the Grateful Dead rip, 7 of 9, tagged", gd, gd.Input.Items, "bdf92574-72f3-4a7c-acd3-0c5970c83542", nil},
+		{"the Grateful Dead rip, 7 of 9, tagged", gd, gd.Input.Items, "bdf92574-72f3-4a7c-acd3-0c5970c83542", []ops.MissingTrack{
+			{Disc: 1, Position: 4, Title: "Sunshine Daydream", Length: 227},
+			{Disc: 1, Position: 7, Title: "Here Comes Sunshine", Length: 382},
+		}},
 		// The recorded search returns five releases by other artists and
 		// none by the Grateful Dead, so nothing it finds matches.
 		{"the Grateful Dead rip, its release id stripped", gd, stripped(gd.Input.Items), "", nil},
