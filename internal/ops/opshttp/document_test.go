@@ -568,6 +568,7 @@ func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 		"SubmissionEvent":          {ops.SubmissionEvent{}},
 		"SubmissionFile":           {ops.SubmissionFile{}},
 		"SubmissionWarning":        {ops.SubmissionWarning{}},
+		"MissingTrack":             {ops.MissingTrack{}},
 		"SubmissionResponse":       {ops.GetSubmissionResponse{}, ops.RetrySubmissionResponse{}, ops.RouteUnlistedResponse{}, ops.CancelSubmissionResponse{}},
 
 		"SubmissionPicturesRequest": {ops.GetSubmissionPicturesRequest{}},

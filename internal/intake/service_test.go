@@ -3,6 +3,7 @@ package intake
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"reflect"
@@ -886,5 +887,44 @@ func TestServiceCreateRefusesTooManyFilesUnlocked(t *testing.T) {
 	}
 	if n := countSubmissions(t, h); n != 0 {
 		t.Errorf("a refused create wrote %d submissions", n)
+	}
+}
+
+// TestMissingTracks reads the missing tracks from each state a stored
+// match can be in: none stored, one with no release, a damaged one, and
+// a two-disc release whose second track on each disc no file matched.
+//
+// Mutation: missingTracks counts a pair's track as missing.
+func TestMissingTracks(t *testing.T) {
+	two := `{"release_id": "r", "pairs": [{"item": 0, "track": 1}, {"item": 1, "track": 3}],
+		"release": {"tracks": [
+			{"title": "One", "disc": 1, "track": 1, "length": 60},
+			{"title": "Two", "disc": 1, "track": 2, "length": 61.5},
+			{"title": "Three", "disc": 2, "track": 1},
+			{"title": "Four", "disc": 2, "track": 2, "length": 63}]}}`
+	tests := []struct {
+		name      string
+		candidate sql.NullString
+		want      []ops.MissingTrack
+		wantErr   bool
+	}{
+		{"no stored match", sql.NullString{}, nil, false},
+		{"a match with no release", sql.NullString{Valid: true, String: `{"release_id": "r", "pairs": []}`}, nil, false},
+		{"a damaged match", sql.NullString{Valid: true, String: `{"release_id": `}, nil, true},
+		{"two discs, one track missing on each", sql.NullString{Valid: true, String: two}, []ops.MissingTrack{
+			{Disc: 1, Position: 2, Title: "Two", Length: 61.5},
+			{Disc: 2, Position: 2, Title: "Four", Length: 63},
+		}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := missingTracks(tt.candidate)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, want an error %v", err, tt.wantErr)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("missingTracks = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }

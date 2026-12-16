@@ -3,6 +3,7 @@ package intake
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -193,22 +194,70 @@ func writeFault(err error) error {
 // ListSubmissions implements [ops.Submissions].
 func (s *Service) ListSubmissions(ctx context.Context, actor identity.Actor, _ ops.ListSubmissionsRequest) (ops.ListSubmissionsResponse, error) {
 	uploader := actor.UserID()
-	list, err := store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (ops.SubmissionSummary, error) {
+	type listed struct {
+		ops.SubmissionSummary
+		candidate sql.NullString
+	}
+	rows, err := store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (listed, error) {
 		var createdAt, updatedAt int64
-		var sum ops.SubmissionSummary
-		if err := rows.Scan(&sum.SubmissionID, &sum.State, &sum.VerdictUnit, &createdAt, &updatedAt,
-			&sum.Artist, &sum.Album, &sum.Route); err != nil {
-			return sum, err
+		var l listed
+		if err := rows.Scan(&l.SubmissionID, &l.State, &l.VerdictUnit, &createdAt, &updatedAt,
+			&l.Artist, &l.Album, &l.Route, &l.TrackCount, &l.candidate); err != nil {
+			return l, err
 		}
-		sum.CreatedAt, sum.UpdatedAt = store.TimeFromMicros(createdAt), store.TimeFromMicros(updatedAt)
-		return sum, nil
-	}, `SELECT s.id, s.state, s.verdict_unit, s.created_at, s.updated_at, `+shownColumns+`
+		l.CreatedAt, l.UpdatedAt = store.TimeFromMicros(createdAt), store.TimeFromMicros(updatedAt)
+		return l, nil
+	}, `SELECT s.id, s.state, s.verdict_unit, s.created_at, s.updated_at, `+shownColumns+`, `+countColumns+`
 		FROM submissions s JOIN collections c ON c.id = s.collection_id
 		WHERE s.user_id = ? ORDER BY s.created_at DESC, s.id DESC`, uploader)
 	if err != nil {
 		return ops.ListSubmissionsResponse{}, fmt.Errorf("list submissions: %w", err)
 	}
+	list := make([]ops.SubmissionSummary, len(rows))
+	for i, l := range rows {
+		missing, err := missingTracks(l.candidate)
+		if err != nil {
+			return ops.ListSubmissionsResponse{}, err
+		}
+		l.MissingCount = len(missing)
+		list[i] = l.SubmissionSummary
+	}
 	return ops.ListSubmissionsResponse{Submissions: list}, nil
+}
+
+// countColumns select a submission's audio files that no check refused,
+// and, for an accepted album, the stored match [missingTracks] reads.
+const countColumns = `(SELECT count(*) FROM submission_files f WHERE f.submission_id = s.id
+		AND f.role = '` + string(roleAudio) + `' AND f.verdict IS NULL),
+	CASE WHEN s.state = '` + string(stateAccepted) + `' THEN s.match_candidate END`
+
+// missingTracks returns the tracks of candidate's stored release that no
+// pair names, in the release's order. A NULL candidate, or one that
+// stores no release, as an unlisted or a pushed-back album's does, has
+// none. One that does not parse is an error, so a damaged row never
+// reads as a complete album.
+func missingTracks(candidate sql.NullString) ([]ops.MissingTrack, error) {
+	if !candidate.Valid {
+		return nil, nil
+	}
+	var mc matchCandidate
+	if err := json.Unmarshal([]byte(candidate.String), &mc); err != nil {
+		return nil, fmt.Errorf("read stored match: %w", err)
+	}
+	if mc.Release == nil {
+		return nil, nil
+	}
+	paired := make(map[int]bool, len(mc.Pairs))
+	for _, p := range mc.Pairs {
+		paired[p.Track] = true
+	}
+	var missing []ops.MissingTrack
+	for i, t := range mc.Release.Tracks {
+		if !paired[i+1] {
+			missing = append(missing, ops.MissingTrack{Disc: t.Disc, Position: t.Track, Title: t.Title, Length: t.Length})
+		}
+	}
+	return missing, nil
 }
 
 // GetSubmission implements [ops.Submissions].
@@ -289,17 +338,22 @@ func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.I
 	var out ops.GetSubmissionResponse
 	var coll id.ID
 	var createdAt, updatedAt int64
+	var candidate sql.NullString
 	err := s.subs.store.QueryRow(ctx, `SELECT s.state, s.verdict_unit, s.container, s.source, s.collection_id,
-		s.created_at, s.updated_at, `+shownColumns+`
+		s.created_at, s.updated_at, `+shownColumns+`, `+countColumns+`
 		FROM submissions s JOIN collections c ON c.id = s.collection_id WHERE s.id = ? AND s.user_id = ?`, sub, uploader).
 		Scan(&out.State, &out.VerdictUnit, &out.Container, &out.Source, &coll, &createdAt, &updatedAt,
-			&out.Artist, &out.Album, &out.Route)
+			&out.Artist, &out.Album, &out.Route, &out.TrackCount, &candidate)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, notFound()
 	}
 	if err != nil {
 		return out, fmt.Errorf("read submission: %w", err)
 	}
+	if out.MissingTracks, err = missingTracks(candidate); err != nil {
+		return out, err
+	}
+	out.MissingCount = len(out.MissingTracks)
 	out.SubmissionID, out.CreatedAt, out.UpdatedAt = sub, store.TimeFromMicros(createdAt), store.TimeFromMicros(updatedAt)
 
 	reasons := &reasonReader{svc: s, collection: coll}

@@ -102,6 +102,26 @@ func (d *Distance) Distance() float64 {
 	return d.Raw() / maxDist
 }
 
+// DistanceWithout returns the weighted, normalized distance as
+// [Distance.Distance] computes it with every penalty under key left out
+// of both the sum and the normalization factor, and 0.0 when nothing
+// else is left. It is the score a candidate would earn were key not
+// weighed at all; no beets view has it.
+func (d *Distance) DistanceWithout(key string) float64 {
+	var raw, maxDist float64
+	for _, k := range d.order {
+		if k == key {
+			continue
+		}
+		raw += sumPenalties(d.penalties[k]) * d.weight(k)
+		maxDist += float64(len(d.penalties[k])) * d.weight(k)
+	}
+	if maxDist == 0 {
+		return 0
+	}
+	return raw / maxDist
+}
+
 // Penalties returns key's individual added penalties, in append order,
 // unweighted and unnormalized: beets' dist._penalties[key]
 // (distance.py:131). It is the one raw view Distance exposes; every

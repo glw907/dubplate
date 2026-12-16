@@ -279,6 +279,7 @@ func TestIntakeSettings(t *testing.T) {
 		{"DUBPLATE_INTAKE_STALL_AFTER", config.KindDuration, "30m", "5m", "24h", next, fixed},
 		{"DUBPLATE_INTAKE_SWEEP_INTERVAL", config.KindDuration, "10m", "1m", "1h", restart, fixed},
 		{"DUBPLATE_INTAKE_CHECK_WORKERS", config.KindInt, "1", "1", "8", restart, fixed},
+		{"DUBPLATE_INTAKE_ACCEPT_INCOMPLETE", config.KindBool, "false", "", "", next, fixed},
 	}
 
 	registered := make(map[string]config.Setting)
@@ -302,6 +303,9 @@ func TestIntakeSettings(t *testing.T) {
 					tt.kind, tt.def, tt.floor, tt.ceiling, tt.apply, tt.sensitivity)
 			}
 			for _, v := range []string{tt.floor, tt.ceiling, tt.def} {
+				if v == "" {
+					continue // a yes-or-no setting has no bounds
+				}
 				if err := s.Validate(v); err != nil {
 					t.Errorf("Validate(%q) = %v, want nil", v, err)
 				}

@@ -520,7 +520,7 @@ func TestProbeProjectsEveryField(t *testing.T) {
 		[2]string{"DISCNUMBER", "1"}, [2]string{"COMPILATION", "1"})
 	sub := f.matchingAlbum(t, member(t, f.h), false, tracks)
 
-	items, err := f.in.probeItems(deadline(t), sub)
+	items, err := f.in.probeItems(deadline(t), sub, testLimits())
 	if err != nil {
 		t.Fatalf("probeItems: %v", err)
 	}
