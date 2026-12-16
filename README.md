@@ -15,5 +15,4 @@ See `docs/STATUS.md` for the current state of the build.
 
 ## Kept identifiers
 
-`scripts/deploy.sh` still names the retired `musicbox` server
-until #204 replaces it. `docs/HISTORY.md` keeps the old names as they happened.
+`docs/HISTORY.md` keeps the retired server and host names as they happened.
