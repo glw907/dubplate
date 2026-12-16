@@ -666,6 +666,10 @@ components:
         sensitivity:
           type: string
           enum: [sensitive, not_sensitive]
+        kind:
+          type: string
+          enum: [integer, duration, number, text, list, bool]
+          description: How a store-homed key's value reads; absent for a key only the environment sets.
         value: { type: string }
         source:
           type: string

@@ -83,12 +83,60 @@ func TestCheckAlbum_Positions(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			results, _ := build(t, tt.tracks)
-			got := CheckAlbum(results, nil)
+			got := CheckAlbum(results, nil, testPolicy())
 			if got.Verdict != tt.want {
 				t.Errorf("verdict = %q, want %q", got.Verdict, tt.want)
 			}
 			if tt.want != "" && got.Key != nil {
 				t.Errorf("a refused album carries key %x, want none", got.Key)
+			}
+		})
+	}
+}
+
+// TestCheckAlbum_Incomplete runs the shapes that say tracks are missing
+// with AcceptIncomplete on: each passes with a key, while a duplicate
+// position, a total below what was uploaded, and totals that disagree
+// say the tags are wrong and still refuse. Each shape also runs with
+// the setting off, where it refuses as TestCheckAlbum_Positions has it.
+func TestCheckAlbum_Incomplete(t *testing.T) {
+	tests := []struct {
+		name   string
+		tracks []track
+		want   reject.Code // with the setting on
+	}{
+		{"a gap", []track{tr("", "1"), tr("", "3")}, ""},
+		{"a gap on disc 2", []track{tr("1", "1"), tr("2", "1"), tr("2", "3")}, ""},
+		{"a disc gap", []track{tr("1", "1"), tr("3", "1")}, ""},
+		{"a TRACKTOTAL above the count", []track{{no: "1", total: 4}, {no: "2", total: 4}, {no: "3", total: 4}}, ""},
+		{"a DISCTOTAL above the discs", []track{{no: "1", discs: 2}, {no: "2", discs: 2}}, ""},
+		{"numbering from 2", []track{tr("", "2"), tr("", "3")}, ""},
+		{"discs starting at 2", []track{tr("2", "1"), tr("2", "2")}, ""},
+		{"a gap under a TRACKTOTAL above the last track", []track{{no: "1", total: 5}, {no: "4", total: 5}}, ""},
+		{"a duplicate position", []track{tr("", "1"), tr("", "1"), tr("", "2")}, reject.DuplicateTrackPosition},
+		{"a TRACKTOTAL below the count", []track{{no: "1", total: 2}, {no: "2", total: 2}, {no: "3", total: 2}}, reject.IncompleteAlbum},
+		{"a TRACKTOTAL below the last track of a gap", []track{{no: "1", total: 2}, {no: "3", total: 2}}, reject.IncompleteAlbum},
+		{"a DISCTOTAL below the last disc of a gap", []track{{disc: "1", no: "1", discs: 2}, {disc: "3", no: "1", discs: 2}}, reject.IncompleteAlbum},
+		{"tracks that disagree on a total", []track{{no: "1", total: 3}, {no: "2", total: 3}, {no: "3", total: 4}}, reject.IncompleteAlbum},
+		{"tracks that disagree on the disc total", []track{{disc: "1", no: "1", discs: 2}, {disc: "2", no: "1", discs: 3}}, reject.IncompleteAlbum},
+	}
+	on := testPolicy()
+	on.AcceptIncomplete = true
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			results, _ := build(t, tt.tracks)
+			got := CheckAlbum(results, nil, on)
+			if got.Verdict != tt.want {
+				t.Errorf("setting on: verdict = %q, want %q", got.Verdict, tt.want)
+			}
+			if tt.want == "" && len(got.Key) != sha256.Size {
+				t.Errorf("setting on: a passing album carries key %x, want a SHA-256", got.Key)
+			}
+			if tt.want != "" && got.Key != nil {
+				t.Errorf("setting on: a refused album carries key %x, want none", got.Key)
+			}
+			if off := CheckAlbum(results, nil, testPolicy()); off.Verdict == "" {
+				t.Errorf("setting off: the album passes, want a refusal")
 			}
 		})
 	}
@@ -105,7 +153,7 @@ func TestCheckAlbum_Key(t *testing.T) {
 	for _, i := range []int{2, 1, 0, 3} { // disc 1 track 1, disc 1 track 2, disc 2 track 1, disc 2 track 2
 		want.Write(audioMD5(16, clips[i].pcm()))
 	}
-	got := CheckAlbum(results, nil)
+	got := CheckAlbum(results, nil, testPolicy())
 	if got.Verdict != "" {
 		t.Fatalf("verdict = %q, want a pass", got.Verdict)
 	}
@@ -114,7 +162,7 @@ func TestCheckAlbum_Key(t *testing.T) {
 	}
 	// The key is a function of the set, not of the order files arrive in.
 	slices.Reverse(results)
-	if again := CheckAlbum(results, nil); !bytes.Equal(again.Key, got.Key) {
+	if again := CheckAlbum(results, nil, testPolicy()); !bytes.Equal(again.Key, got.Key) {
 		t.Errorf("key changed with arrival order: %x vs %x", again.Key, got.Key)
 	}
 }
@@ -144,7 +192,7 @@ func TestCheckAlbum_Warnings(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := CheckAlbum(tt.results, tt.extras)
+			got := CheckAlbum(tt.results, tt.extras, testPolicy())
 			if got.Verdict != "" {
 				t.Fatalf("verdict = %q, want a pass (a warning never blocks)", got.Verdict)
 			}
@@ -186,7 +234,7 @@ func TestAlbum_NoTagIsRewritten(t *testing.T) {
 		}
 		results = append(results, res)
 	}
-	if got := CheckAlbum(results, nil); got.Verdict != "" {
+	if got := CheckAlbum(results, nil, testPolicy()); got.Verdict != "" {
 		t.Fatalf("album verdict = %q, want a pass", got.Verdict)
 	}
 	for i, f := range staged {

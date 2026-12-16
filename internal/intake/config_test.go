@@ -121,6 +121,7 @@ func TestReadersReadStoredValues(t *testing.T) {
 		"DUBPLATE_INTAKE_STALL_AFTER":         "20m",
 		"DUBPLATE_INTAKE_SWEEP_INTERVAL":      "2m",
 		"DUBPLATE_INTAKE_CHECK_WORKERS":       "3",
+		"DUBPLATE_INTAKE_ACCEPT_INCOMPLETE":   "true",
 	} {
 		seedSettingRow(t, h, key, value)
 	}
@@ -135,7 +136,7 @@ func TestReadersReadStoredValues(t *testing.T) {
 	}
 	if p := lim.policy; p.MaxAlbumBytes != 200000000 || p.MaxFiles != 11 || p.MaxPathDepth != 12 ||
 		p.MaxTagBytes != 5000 || p.MaxPictureBytes != 70000 || p.MinSampleRate != 48000 ||
-		p.MinBitsPerSample != 24 || !slices.Equal(p.Allowlist, []string{"flac"}) {
+		p.MinBitsPerSample != 24 || !slices.Equal(p.Allowlist, []string{"flac"}) || !p.AcceptIncomplete {
 		t.Errorf("limits policy = %+v, want the seeded values and the allowlist", p)
 	}
 	if lim.sessionsPerMember != 4 || lim.groupQuotaBytes != 9000000000 || lim.freeSpaceFloor != 2000000000 {
@@ -178,6 +179,10 @@ func TestReadersNameTheRefusedKey(t *testing.T) {
 			_, err := limitsFrom(acc, nil)(t.Context())
 			return err
 		}, `DUBPLATE_INTAKE_MAX_FILES: stored env_seed value refused: DUBPLATE_INTAKE_MAX_FILES: invalid value "many", want an integer count from 1 to 2000, for example 500`},
+		{"accept incomplete", "DUBPLATE_INTAKE_ACCEPT_INCOMPLETE", "maybe", func(acc *settings.Accessor) error {
+			_, err := limitsFrom(acc, nil)(t.Context())
+			return err
+		}, `DUBPLATE_INTAKE_ACCEPT_INCOMPLETE: stored env_seed value refused: DUBPLATE_INTAKE_ACCEPT_INCOMPLETE: invalid value "maybe", want true or false`},
 		{"windows", "DUBPLATE_INTAKE_HOLD", "soon", func(acc *settings.Accessor) error {
 			_, err := windowsFrom(acc)(t.Context())
 			return err

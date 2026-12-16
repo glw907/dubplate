@@ -63,21 +63,34 @@ type DemoteMemberResponse struct{}
 // fields.
 type ListSettingsRequest struct{}
 
-// A SettingEntry describes one registered key. Value, Source, and
+// A SettingEntry describes one registered key. Kind, Value, Source, and
 // SeedValue are set for a store-homed key only, so a nil one means the
 // key has no stored state to report, while a pointer to the empty
 // string is a stored empty value. A wall or integration key's value
 // never appears.
 type SettingEntry struct {
-	Key         string  `json:"key"`
-	Home        string  `json:"home"`
-	Description string  `json:"description"`
-	Apply       string  `json:"apply"`
-	Sensitivity string  `json:"sensitivity"`
-	Value       *string `json:"value,omitempty"`
-	Source      *string `json:"source,omitempty"`
-	SeedValue   *string `json:"seed_value,omitempty"`
+	Key         string `json:"key"`
+	Home        string `json:"home"`
+	Description string `json:"description"`
+	Apply       string `json:"apply"`
+	Sensitivity string `json:"sensitivity"`
+	// Kind is how the value reads, one of the Kind constants, so a page
+	// can offer a switch for a yes-or-no key.
+	Kind      string  `json:"kind,omitempty"`
+	Value     *string `json:"value,omitempty"`
+	Source    *string `json:"source,omitempty"`
+	SeedValue *string `json:"seed_value,omitempty"`
 }
+
+// The kinds a [SettingEntry] names: how a store-homed key's value reads.
+const (
+	KindInteger  = "integer"
+	KindDuration = "duration"
+	KindNumber   = "number"
+	KindText     = "text"
+	KindList     = "list"
+	KindBool     = "bool"
+)
 
 // The homes a [SettingEntry] names: the store's settings table, which an
 // admin edits, or the server's environment, which only an operator with

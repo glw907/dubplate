@@ -55,6 +55,11 @@ func (a *Accessor) String(ctx context.Context, s config.Setting) (string, error)
 	return read[string](ctx, a, s, config.KindString)
 }
 
+// Bool returns the value in force for s, a KindBool setting.
+func (a *Accessor) Bool(ctx context.Context, s config.Setting) (bool, error) {
+	return read[bool](ctx, a, s, config.KindBool)
+}
+
 // read returns s's value in force parsed under kind, which parses to
 // T, refusing a setting a's registry does not declare or declares
 // under another kind. Every failure is a [*ReadError] naming s.

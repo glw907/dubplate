@@ -27,6 +27,26 @@ func wireApply(m config.ApplyMode) string {
 	panic(fmt.Sprintf("admin: apply mode %v has no wire form", m))
 }
 
+// wireKind is k's wire form. It panics on a kind no case names, which
+// the registry never admits.
+func wireKind(k config.Kind) string {
+	switch k {
+	case config.KindInt:
+		return ops.KindInteger
+	case config.KindDuration:
+		return ops.KindDuration
+	case config.KindFloat:
+		return ops.KindNumber
+	case config.KindString:
+		return ops.KindText
+	case config.KindList:
+		return ops.KindList
+	case config.KindBool:
+		return ops.KindBool
+	}
+	panic(fmt.Sprintf("admin: kind %v has no wire form", k))
+}
+
 // wireSensitivity is s's wire form. It panics on a sensitivity no case
 // names, which the registry never admits.
 func wireSensitivity(s config.Sensitivity) string {
@@ -58,7 +78,7 @@ func (s *Service) ListSettings(ctx context.Context, _ identity.Actor, _ ops.List
 		entry := ops.SettingEntry{
 			Key: setting.Key, Home: ops.HomeStore, Description: setting.Description,
 			Apply: wireApply(setting.Apply), Sensitivity: wireSensitivity(setting.Sensitivity),
-			Value: &setting.Default, Source: new(string(settings.SourceDefault)),
+			Kind: wireKind(setting.Kind), Value: &setting.Default, Source: new(string(settings.SourceDefault)),
 		}
 		outcome := eval.Outcomes[i]
 		if row := outcome.Stored; row != nil {

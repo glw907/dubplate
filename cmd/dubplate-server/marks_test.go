@@ -153,6 +153,29 @@ func TestProductionRegistry_AdminEmailDescriptionNamesItsSeedRole(t *testing.T) 
 	t.Fatal("DUBPLATE_ADMIN_EMAIL is not an owned wall row")
 }
 
+// TestProductionRegistry_AcceptIncomplete pins the incomplete-album
+// switch: a yes-or-no, off by default, read at the next operation, and
+// not sensitive, with the description the settings page shows.
+func TestProductionRegistry_AcceptIncomplete(t *testing.T) {
+	s, ok := newProductionRegistry().Setting("DUBPLATE_INTAKE_ACCEPT_INCOMPLETE")
+	if !ok {
+		t.Fatal("DUBPLATE_INTAKE_ACCEPT_INCOMPLETE is not a registered setting")
+	}
+	if s.Kind != config.KindBool || s.Default != "false" || s.Apply != config.ApplyNextOperation ||
+		s.Sensitivity != config.NotSensitive {
+		t.Errorf("setting = {%v, %q, %v, %v}, want {KindBool, \"false\", next operation, NotSensitive}",
+			s.Kind, s.Default, s.Apply, s.Sensitivity)
+	}
+	if want := "whether this library takes an album with tracks missing"; s.Description != want {
+		t.Errorf("Description = %q, want %q", s.Description, want)
+	}
+	for value, ok := range map[string]bool{"true": true, "false": true, "1": false} {
+		if err := s.Validate(value); (err == nil) != ok {
+			t.Errorf("Validate(%q) = %v, want ok %v", value, err, ok)
+		}
+	}
+}
+
 // TestPictureSettingsAreRegistered pins the four picture-source lists
 // the production registry declares: each a list over its kind's
 // sources, read at the next operation, and none sensitive, so an admin
