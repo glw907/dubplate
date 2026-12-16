@@ -695,3 +695,52 @@ func TestUpdateTwoHandlesWait(t *testing.T) {
 		t.Errorf("parent rows = %d, want 2", got)
 	}
 }
+
+// TestUpdateWaitThatRunsOutIsBusy is #219: a write whose wait runs out,
+// for the in-process connection or for another process's write lock,
+// returns an error that wraps [ErrWriteBusy], beside the context's error,
+// so a caller that bounds busy failures can count it. Fixture state: the
+// write connection held in this process, then the write lock held by a
+// second handle on the same file.
+func TestUpdateWaitThatRunsOutIsBusy(t *testing.T) {
+	const busy = 400 * time.Millisecond
+	noop := func(context.Context, *Tx) error { return nil }
+
+	t.Run("waiting for the in-process connection", func(t *testing.T) {
+		h := openWriteHandle(t, newWriteStore(t), busy)
+		held, err := h.write.Conn(context.Background())
+		if err != nil {
+			t.Fatalf("hold the write connection: %v", err)
+		}
+		defer func() { _ = held.Close() }()
+
+		err = h.Update(deadline(t, 100*time.Millisecond), noop)
+		if !errors.Is(err, ErrWriteBusy) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("update: %v, want it to wrap ErrWriteBusy and context.DeadlineExceeded", err)
+		}
+	})
+
+	t.Run("waiting for another process's write lock", func(t *testing.T) {
+		path := newWriteStore(t)
+		h := openWriteHandle(t, path, busy)
+		other := openWriteHandle(t, path, busy)
+		otx, err := other.write.BeginTx(context.Background(), nil)
+		if err != nil {
+			t.Fatalf("begin second handle: %v", err)
+		}
+		defer func() { _ = otx.Rollback() }()
+
+		err = h.Update(deadline(t, 100*time.Millisecond), noop)
+		if !errors.Is(err, ErrWriteBusy) {
+			t.Errorf("update: %v, want it to wrap ErrWriteBusy", err)
+		}
+	})
+
+	t.Run("a callback's own error is not busy", func(t *testing.T) {
+		h := openWriteHandle(t, newWriteStore(t), busy)
+		err := h.Update(deadline(t, time.Second), func(context.Context, *Tx) error { return errors.New("refused") })
+		if err == nil || errors.Is(err, ErrWriteBusy) {
+			t.Errorf("update: %v, want the callback's error and no ErrWriteBusy", err)
+		}
+	})
+}
