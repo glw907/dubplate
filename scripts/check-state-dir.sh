@@ -55,22 +55,13 @@ fi
 # The host contract: household-it lays these directories down and deploy.sh
 # only reads them, so each one the server needs must be listed, and the
 # check that reads them must run.
-in_contract() {
-  local want="$1" dir
-  for dir in "${contract_dirs[@]}"; do
-    if [ "$dir" = "$want" ]; then
-      return 0
-    fi
-  done
-  return 1
-}
 contract_leaves=()
 if [ "${#contract_dirs[@]}" -eq 0 ]; then
   echo "check-state-dir.sh: state-dir: scripts/deploy.sh has no HOST_CONTRACT_DIRS=( ... ) array" >&2
   state_ok=false
 fi
 for want in "$template_staging" "$template_library" "$template_state_dir/auth" "$template_state_dir/store"; do
-  if ! in_contract "$want"; then
+  if [[ " ${contract_dirs[*]} " != *" $want "* ]]; then
     echo "check-state-dir.sh: state-dir: HOST_CONTRACT_DIRS in scripts/deploy.sh does not list $want, which household-it's roles/dubplate-host lays down" >&2
     state_ok=false
   fi

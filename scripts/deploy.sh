@@ -111,14 +111,14 @@ fi
 
 RSYNC_SSH="ssh ${SSH_OPTS[*]}"
 
-# True when the box answers an ssh that will never prompt: BatchMode turns a
-# missing key or an unknown host into an immediate failure instead of a
-# password prompt that would hang an unattended --check run. Every --check
-# path that wants to diff against live remote content probes with this
-# first, so an unreachable box reports "can't reach" rather than an empty
-# remote file that looks like a pending change.
-remote_reachable() {
-  ssh -o BatchMode=yes "${SSH_OPTS[@]}" "$HOST" true 2>/dev/null
+# read_remote COMMAND
+# Runs a read-only COMMAND on the box in every mode, --check included.
+# BatchMode turns a missing key or an unknown host into an immediate
+# failure instead of a password prompt that would hang an unattended run.
+# SC2029: COMMAND is assembled from this script's own constants.
+read_remote() {
+  # shellcheck disable=SC2029
+  ssh -o BatchMode=yes "${SSH_OPTS[@]}" "$HOST" "$1"
 }
 
 # run_remote COMMAND
@@ -242,7 +242,7 @@ fi
 # searchable by the ssh user. A host the ssh cannot reach stops the run
 # too: the contract cannot be read.
 echo "== host contract (household-it roles/dubplate-host) =="
-if ! remote_reachable; then
+if ! read_remote true 2>/dev/null; then
   echo "deploy.sh: can't reach $HOST over ssh to read the host contract; nothing was written." >&2
   exit 1
 fi
@@ -252,8 +252,7 @@ for dir in "${HOST_CONTRACT_DIRS[@]}"; do
   */auth | */store) want_mode=700 ;;
   *) want_mode="" ;;
   esac
-  # shellcheck disable=SC2029
-  got="$(ssh -o BatchMode=yes "${SSH_OPTS[@]}" "$HOST" "sudo -n stat -c '%U %a' $dir" 2>/dev/null || true)"
+  got="$(read_remote "sudo -n stat -c '%U %a' $dir" 2>/dev/null || true)"
   read -r got_owner got_mode <<<"$got"
   if [ -z "$got" ]; then
     contract_misses+=("$dir: absent, or unreadable through sudo -n")
@@ -399,9 +398,10 @@ run_remote "${smoke_cmd/\/usr\/local\/bin\/dubplate-server/$DUBPLATE_SERVER_STAG
 
 # install_env_step REMOTE_PATH LINES_ARRAY_NAME
 # Shared check/report/install shape for one rendered env array. --check
-# probes reachability, then diffs the rendered lines against REMOTE_PATH's
-# live content, read as root, without ever printing content itself (it's
-# secrets). Apply mode pipes the rendered lines straight into install(1)
+# diffs the rendered lines against REMOTE_PATH's live content, read as
+# root, without ever printing content itself (it's secrets). The host
+# contract check above has already proved the box answers, so an empty
+# remote file here is a real pending change. Apply mode pipes the rendered lines straight into install(1)
 # over stdin, as root -- no staged copy on the box at all, and -D creates
 # the parent directory (/etc/dubplate) on the box's first deploy; install
 # itself no-ops that part on every later run.
@@ -410,16 +410,11 @@ install_env_step() {
   local -n lines_ref="$lines_name"
   echo "== $remote_path (${#lines_ref[@]} variables) =="
   if $check_only; then
-    if remote_reachable; then
-      # shellcheck disable=SC2029
-      if diff -q <(printf '%s\n' "${lines_ref[@]}") \
-        <(ssh "${SSH_OPTS[@]}" "$HOST" "sudo -n cat $remote_path 2>/dev/null") >/dev/null 2>&1; then
-        echo "  no changes (contents match; diff not shown, it's secrets)"
-      else
-        echo "  would change (contents differ; diff not shown, it's secrets)"
-      fi
+    if diff -q <(printf '%s\n' "${lines_ref[@]}") \
+      <(read_remote "sudo -n cat $remote_path 2>/dev/null") >/dev/null 2>&1; then
+      echo "  no changes (contents match; diff not shown, it's secrets)"
     else
-      echo "  can't reach $HOST to diff; would write ${#lines_ref[@]} variables"
+      echo "  would change (contents differ; diff not shown, it's secrets)"
     fi
   else
     # shellcheck disable=SC2029
