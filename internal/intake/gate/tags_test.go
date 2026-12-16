@@ -3,6 +3,7 @@ package gate
 import (
 	"encoding/json"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -99,5 +100,75 @@ func TestEncodeTagsKeepsNoneTooLarge(t *testing.T) {
 				t.Errorf("kept = %v (%d bytes), want %v", kept, len(got), tt.kept)
 			}
 		})
+	}
+}
+
+// TestEncodeTagsAtTheCap: an encoding of exactly 64 KiB is kept, the
+// largest migration 0011's CHECK admits, and one byte more is dropped.
+// The lyrics' length is set from the stdlib's encoding of the same set with
+// empty lyrics, so the total lands on each side of the cap.
+func TestEncodeTagsAtTheCap(t *testing.T) {
+	empty := ""
+	base, err := json.Marshal(tagio.TagSet{Lyrics: &empty})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		total int
+		kept  bool
+	}{
+		{total: 65536, kept: true},
+		{total: 65537},
+	} {
+		lyrics := strings.Repeat("a", tt.total-len(base))
+		got, err := encodeTags(&tagio.TagSet{Lyrics: &lyrics})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tt.kept && len(got) != tt.total {
+			t.Errorf("%d bytes: kept %d bytes, want all %d", tt.total, len(got), tt.total)
+		}
+		if !tt.kept && got != "" {
+			t.Errorf("%d bytes: kept %d bytes, want none", tt.total, len(got))
+		}
+	}
+}
+
+// TestEncodeTagsSkipsTheEncoderPastTheCap: a set whose text alone passes
+// the cap never reaches the encoder. One MiB of control bytes encodes to
+// six MiB, so an encode allocates at least that, and the test allows one.
+func TestEncodeTagsSkipsTheEncoderPastTheCap(t *testing.T) {
+	lyrics := strings.Repeat("\x01", 1<<20)
+	ts := tagio.TagSet{Lyrics: &lyrics}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	got, err := encodeTags(&ts)
+	runtime.ReadMemStats(&after)
+	if err != nil || got != "" {
+		t.Fatalf("encodeTags = %d bytes, %v; want none", len(got), err)
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 1<<20 {
+		t.Errorf("encodeTags allocated %d bytes for a set it drops, want at most 1 MiB", alloc)
+	}
+}
+
+// TestTextBytes counts every string and string list value, and the
+// field-kind check fails when TagSet gains a kind textBytes does not read,
+// such as a map, whose text the size check would then miss.
+func TestTextBytes(t *testing.T) {
+	str := func(s string) *string { return &s }
+	bpm := 120
+	ts := tagio.TagSet{Title: str("abc"), Artists: []string{"de", "f"}, Lyrics: str(""), BPM: &bpm}
+	if got := textBytes(&ts); got != 6 {
+		t.Errorf("textBytes = %d, want 6", got)
+	}
+	for f := range reflect.TypeFor[tagio.TagSet]().Fields() {
+		switch k := f.Type.Kind(); {
+		case k == reflect.Pointer && f.Type.Elem().Kind() != reflect.Struct:
+		case k == reflect.Slice && f.Type.Elem().Kind() == reflect.String:
+		case k == reflect.String, k == reflect.Int, k == reflect.Bool, k == reflect.Float64:
+		default:
+			t.Errorf("TagSet.%s is a %s, which textBytes does not read", f.Name, f.Type)
+		}
 	}
 }
