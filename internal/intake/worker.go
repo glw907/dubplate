@@ -19,14 +19,21 @@ import (
 )
 
 // work runs CheckWorkers checks and probes at a time until ctx ends. The
-// store is the queue: each wake lists the checking and matching
-// submissions and hands each one no worker holds to a worker. A job
-// that commits nothing, on a store fault, waits for the next wake, which
-// the sweep sends every interval.
+// store is the queue: work reads it, hands the first submission no worker
+// holds to a worker, and reads it again, until every one listed is held;
+// then it waits for a wake, which the sweep sends every interval. A job
+// that commits nothing, on a store fault, is listed again at the next
+// read, so it is tried again after the next job handed out, or at the
+// next wake when none is waiting.
 func (in *Intake) work(ctx context.Context) {
 	jobs := make(chan queued)
 	var mu sync.Mutex
 	held := make(map[id.ID]bool)
+	release := func(sub id.ID) {
+		mu.Lock()
+		delete(held, sub)
+		mu.Unlock()
+	}
 	var workers sync.WaitGroup
 	for range in.cfg.Settings.checkWorkers {
 		workers.Go(func() {
@@ -36,9 +43,7 @@ func (in *Intake) work(ctx context.Context) {
 				} else {
 					in.check(ctx, job.id)
 				}
-				mu.Lock()
-				delete(held, job.id)
-				mu.Unlock()
+				release(job.id)
 			}
 		})
 	}
@@ -59,21 +64,26 @@ func (in *Intake) work(ctx context.Context) {
 		if err != nil && ctx.Err() == nil {
 			in.cfg.Log.Error("intake: read the check queue", "error", err)
 		}
-		for _, job := range subs {
-			mu.Lock()
-			busy := held[job.id]
-			held[job.id] = true
-			mu.Unlock()
-			if busy {
-				continue
-			}
-			select {
-			case jobs <- job:
-			case <-ctx.Done():
+		mu.Lock()
+		i := slices.IndexFunc(subs, func(q queued) bool { return !held[q.id] })
+		if i >= 0 {
+			held[subs[i].id] = true
+		}
+		mu.Unlock()
+		if i < 0 {
+			if !in.await(ctx, in.subs.wake) {
 				return
 			}
+			continue
 		}
-		if !in.await(ctx, in.subs.wake) {
+		// One job is handed out for each read of the queue, so a member's
+		// upload that arrives while every worker is busy goes ahead of
+		// the run's albums read before it (record 0079).
+		select {
+		case jobs <- subs[i]:
+		case <-in.subs.wake:
+			release(subs[i].id)
+		case <-ctx.Done():
 			return
 		}
 	}
@@ -118,14 +128,22 @@ type queued struct {
 	state state
 }
 
-// queue lists the checking and matching submissions, the checks first,
-// since a probe waits on MusicBrainz's pace and a check waits on nothing,
-// and each longest waiting first.
+// fromRun holds for a submission a folder-admit run wrote, whose row
+// carries the run's job id (record 0074). Both queues rank on it, and the
+// probe reads it, so the queues and the lane agree on what a run is
+// (record 0079).
+const fromRun = `job_id IS NOT NULL`
+
+// queue lists the checking and matching submissions: a member's ahead
+// of a run's; then the checks first, since a probe waits on
+// MusicBrainz's pace and a check waits on nothing; and each longest
+// waiting first.
 func (in *Intake) queue(ctx context.Context) ([]queued, error) {
 	return store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (queued, error) {
 		var q queued
 		return q, rows.Scan(&q.id, &q.state)
-	}, `SELECT id, state FROM submissions WHERE state IN (?, ?) ORDER BY state = ?, updated_at, id`,
+	}, `SELECT id, state FROM submissions WHERE state IN (?, ?)
+		ORDER BY `+fromRun+`, state = ?, updated_at, id`,
 		stateChecking, stateMatching, stateMatching)
 }
 

@@ -103,8 +103,8 @@ type probeOutcome struct {
 
 // probe matches matching submission sub against MusicBrainz and commits
 // the outcome. A cancelled ctx commits nothing, so the submission stays
-// matching for the next start; a store fault leaves it for the next
-// wake, until the backstop stops it.
+// matching for the next start; a store fault leaves it for the worker's
+// next read of its queue, until the backstop stops it.
 func (in *Intake) probe(ctx context.Context, sub id.ID) {
 	log := in.cfg.Log.With("submission", sub.String())
 	out, err := in.match(ctx, sub, log)
@@ -181,6 +181,10 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 	evalDate := in.cfg.Now()
 	pctx, cancel := context.WithTimeout(ctx, p.Deadline)
 	defer cancel()
+	if run.folder {
+		// A run's requests yield to a member's at the pacer (record 0079).
+		pctx = musicbrainz.WithBackground(pctx)
+	}
 	var proposal *autotag.Proposal
 	if run.release != "" {
 		proposal, err = autotag.AlbumForRelease(pctx, p.Client, items, p.Tunables, evalDate, run.release)
@@ -281,7 +285,7 @@ func (in *Intake) limitsFor(ctx context.Context, sub id.ID) (limits, runFacts, e
 		return limits{}, runFacts{}, fmt.Errorf("read intake limits: %w", err)
 	}
 	var r runFacts
-	err = in.cfg.Store.QueryRow(ctx, `SELECT job_id IS NOT NULL, coalesce(requested_release_id, '') FROM submissions
+	err = in.cfg.Store.QueryRow(ctx, `SELECT `+fromRun+`, coalesce(requested_release_id, '') FROM submissions
 		WHERE id = ?`, sub).Scan(&r.folder, &r.release)
 	if err != nil {
 		return limits{}, runFacts{}, fmt.Errorf("read the submission's run: %w", err)

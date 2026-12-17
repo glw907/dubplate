@@ -6,7 +6,7 @@ import (
 
 // backgroundShare is how many foreground turns a background lookup
 // yields to before it takes the next one, so steady intake leaves the
-// background lane one turn in five (record 0067).
+// background lane one turn in five (record 0079).
 const backgroundShare = 4
 
 // A backgroundTurn is the pace turn one background attempt took when it
@@ -17,7 +17,16 @@ type backgroundTurn struct{ spent bool }
 
 type backgroundKey struct{}
 
-// withBackground marks ctx's requests as the background lane's.
+// WithBackground marks ctx's requests as the background lane's: each
+// waits for its turn while a foreground caller waits and fewer than four
+// foreground turns have passed since the last background one, bounded
+// only by ctx and outside the client's timeout (record 0079). Bulk work,
+// such as a folder-admit run's probe, takes it so that a member's
+// request never waits behind it.
+func WithBackground(ctx context.Context) context.Context {
+	return withBackground(ctx)
+}
+
 func withBackground(ctx context.Context) context.Context {
 	return context.WithValue(ctx, backgroundKey{}, true)
 }
