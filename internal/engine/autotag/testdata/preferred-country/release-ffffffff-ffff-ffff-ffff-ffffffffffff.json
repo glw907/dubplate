@@ -1,0 +1,40 @@
+{
+  "id": "ffffffff-ffff-ffff-ffff-ffffffffffff",
+  "title": "Preferred Country Album",
+  "status": "Official",
+  "country": "XW",
+  "date": "1980-05-06",
+  "release-events": [
+    {"date": "2001-03-04", "area": {"iso-3166-1-codes": ["US"]}},
+    {"date": "1999-01-02", "area": {"iso-3166-1-codes": ["GB"]}}
+  ],
+  "artist-credit": [
+    {"name": "Preferred Country Artist", "joinphrase": "", "artist": {"id": "artist-country", "name": "Preferred Country Artist", "sort-name": "Country Artist, Preferred"}}
+  ],
+  "media": [
+    {
+      "position": 1,
+      "title": "",
+      "track-count": 1,
+      "tracks": [
+        {
+          "id": "track-country-1",
+          "position": 1,
+          "number": "1",
+          "title": "Track One",
+          "artist-credit": [],
+          "recording": {
+            "id": "rec-country-1",
+            "title": "Track One",
+            "video": false,
+            "artist-credit": [
+              {"name": "Preferred Country Artist", "joinphrase": "", "artist": {"id": "artist-country", "name": "Preferred Country Artist", "sort-name": "Country Artist, Preferred"}}
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "release-group": {"id": "rg-country", "title": "Preferred Country Album"},
+  "relations": []
+}

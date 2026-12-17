@@ -389,3 +389,50 @@ func TestAlbumForReleaseScoresTheNamedReleaseAlone(t *testing.T) {
 			len(p.Candidates), p.Recommendation, *paths)
 	}
 }
+
+// TestBothEntriesLookUpUnderThePreferredCountries proves Album and
+// AlbumForRelease hand Tunables.Preferred.Countries to the lookup. The
+// fixture's top-level country is XW, dated 1980, beside a US event and a
+// GB event, so preferring GB moves the candidate's country and year and
+// the applied release's country.
+//
+// Mutation: either entry passes nil countries to AlbumForID, and the
+// candidate reads XW from 1980.
+func TestBothEntriesLookUpUnderThePreferredCountries(t *testing.T) {
+	const id = "ffffffff-ffff-ffff-ffff-ffffffffffff"
+	items := []matcher.ItemFields{{
+		Artist: "Preferred Country Artist", Album: "Preferred Country Album", Title: "Track One", MBAlbumID: id,
+	}}
+	tun := testTunables()
+	tun.Preferred.Countries = []string{"GB"}
+	entries := []struct {
+		name    string
+		propose func(*musicbrainz.Client) (*Proposal, error)
+	}{
+		{"Album", func(c *musicbrainz.Client) (*Proposal, error) {
+			return Album(context.Background(), c, items, tun, evalDate)
+		}},
+		{"AlbumForRelease", func(c *musicbrainz.Client) (*Proposal, error) {
+			return AlbumForRelease(context.Background(), c, items, tun, evalDate, id)
+		}},
+	}
+	for _, e := range entries {
+		t.Run(e.name, func(t *testing.T) {
+			srv, _ := taggingServer(t, "preferred-country")
+			p, err := e.propose(clientFor(t, srv))
+			if err != nil {
+				t.Fatalf("%s: %v", e.name, err)
+			}
+			if len(p.Candidates) != 1 {
+				t.Fatalf("candidates = %d, want the one release", len(p.Candidates))
+			}
+			if info := p.Candidates[0].Info; info.Country != "GB" || info.Year != 1999 {
+				t.Errorf("candidate country %q, year %d; want \"GB\", 1999 from the preferred event", info.Country, info.Year)
+			}
+			applied := p.Lookups[id].Applied
+			if applied == nil || applied.Country != "GB" {
+				t.Errorf("applied release = %+v, want country \"GB\"", applied)
+			}
+		})
+	}
+}
