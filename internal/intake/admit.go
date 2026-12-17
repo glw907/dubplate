@@ -136,7 +136,7 @@ func (in *Intake) admitPass(ctx context.Context) (taken int, passed bool, err er
 
 // admitQueue lists the accepted submissions the admitter takes, each
 // bound for Unlisted music or matched to a release. A member's comes
-// ahead of any a folder-admit run wrote with an origin (record 0079).
+// ahead of any a folder-admit run wrote (record 0079).
 // Within each, the first to reach accepted comes first.
 func (in *Intake) admitQueue(ctx context.Context) ([]waiting, error) {
 	queue, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (waiting, error) {
@@ -149,7 +149,7 @@ func (in *Intake) admitQueue(ctx context.Context) ([]waiting, error) {
 		coalesce((SELECT min(e.at) FROM submission_events e WHERE e.submission_id = s.id AND e.kind = ?), 0) AS accepted_at
 		FROM submissions s JOIN collections c ON c.id = s.collection_id
 		WHERE s.state = ? AND (c.intake_route = ? OR s.mb_release_id IS NOT NULL)
-		ORDER BY s.origin_dir IS NOT NULL, accepted_at, s.id`,
+		ORDER BY s.`+fromRun+`, accepted_at, s.id`,
 		stateAccepted, stateAccepted, string(routeUnlisted))
 	if err != nil {
 		return nil, fmt.Errorf("read the admission queue: %w", err)

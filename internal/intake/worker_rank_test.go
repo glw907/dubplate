@@ -101,25 +101,6 @@ func assertFirst(t *testing.T, stage string, order []id.ID, first id.ID, others 
 	}
 }
 
-// waitSettled waits until no submission is checking or matching.
-func waitSettled(t *testing.T, h *store.Handle) {
-	t.Helper()
-	until := time.Now().Add(20 * time.Second)
-	for {
-		var n int
-		if err := h.QueryRow(deadline(t), `SELECT count(*) FROM submissions WHERE state IN ('checking', 'matching')`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		if n == 0 {
-			return
-		}
-		if time.Now().After(until) {
-			t.Fatalf("%d submissions still checking or matching after 20s", n)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
 // TestMembersGoFirst holds record 0079's order: a member's upload that
 // arrives while a folder-admit run's albums wait is checked, probed, and
 // admitted before any of them.
@@ -182,7 +163,13 @@ func TestMembersGoFirst(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 		close(mb.release)
-		waitSettled(t, f.h)
+		waitFor(t, func() bool {
+			var n int
+			if err := f.h.QueryRow(deadline(t), `SELECT count(*) FROM submissions WHERE state IN ('checking', 'matching')`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			return n == 0
+		})
 
 		assertFirst(t, "the check", eventOrder(t, f.h, "matching", append([]id.ID{mine}, checking...)...), mine, checking...)
 		waiting := append(slices.Clone(matching[1:]), checking...)

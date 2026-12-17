@@ -27,6 +27,11 @@ func (in *Intake) work(ctx context.Context) {
 	jobs := make(chan queued)
 	var mu sync.Mutex
 	held := make(map[id.ID]bool)
+	release := func(sub id.ID) {
+		mu.Lock()
+		delete(held, sub)
+		mu.Unlock()
+	}
 	var workers sync.WaitGroup
 	for range in.cfg.Settings.checkWorkers {
 		workers.Go(func() {
@@ -36,9 +41,7 @@ func (in *Intake) work(ctx context.Context) {
 				} else {
 					in.check(ctx, job.id)
 				}
-				mu.Lock()
-				delete(held, job.id)
-				mu.Unlock()
+				release(job.id)
 			}
 		})
 	}
@@ -77,9 +80,7 @@ func (in *Intake) work(ctx context.Context) {
 		select {
 		case jobs <- subs[i]:
 		case <-in.subs.wake:
-			mu.Lock()
-			delete(held, subs[i].id)
-			mu.Unlock()
+			release(subs[i].id)
 		case <-ctx.Done():
 			return
 		}
@@ -125,16 +126,22 @@ type queued struct {
 	state state
 }
 
+// fromRun holds for a submission a folder-admit run wrote, whose row
+// carries the run's job id (record 0074). Both queues rank on it, and the
+// probe reads it, so the queues and the lane agree on what a run is
+// (record 0079).
+const fromRun = `job_id IS NOT NULL`
+
 // queue lists the checking and matching submissions: a member's ahead
-// of a folder-admit run's, which has an origin (record 0079); then the
-// checks first, since a probe waits on MusicBrainz's pace and a check
-// waits on nothing; and each longest waiting first.
+// of a run's; then the checks first, since a probe waits on
+// MusicBrainz's pace and a check waits on nothing; and each longest
+// waiting first.
 func (in *Intake) queue(ctx context.Context) ([]queued, error) {
 	return store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (queued, error) {
 		var q queued
 		return q, rows.Scan(&q.id, &q.state)
 	}, `SELECT id, state FROM submissions WHERE state IN (?, ?)
-		ORDER BY origin_dir IS NOT NULL, state = ?, updated_at, id`,
+		ORDER BY `+fromRun+`, state = ?, updated_at, id`,
 		stateChecking, stateMatching, stateMatching)
 }
 

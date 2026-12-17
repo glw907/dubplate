@@ -285,7 +285,7 @@ func (in *Intake) limitsFor(ctx context.Context, sub id.ID) (limits, runFacts, e
 		return limits{}, runFacts{}, fmt.Errorf("read intake limits: %w", err)
 	}
 	var r runFacts
-	err = in.cfg.Store.QueryRow(ctx, `SELECT job_id IS NOT NULL, coalesce(requested_release_id, '') FROM submissions
+	err = in.cfg.Store.QueryRow(ctx, `SELECT `+fromRun+`, coalesce(requested_release_id, '') FROM submissions
 		WHERE id = ?`, sub).Scan(&r.folder, &r.release)
 	if err != nil {
 		return limits{}, runFacts{}, fmt.Errorf("read the submission's run: %w", err)
