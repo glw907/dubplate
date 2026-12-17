@@ -23,9 +23,9 @@ import (
 // version every mode opens a store at: 0001_ledger, 0002_jobs,
 // 0003_catalog, 0004_settings, 0005_routed, 0006_intake,
 // 0007_snake_case, 0008_pictures, 0009_artist_photos,
-// 0010_picture_walks, 0011_gate_facts, 0012_catalog, 0013_matched, and
-// 0014_cover_hash.
-const binaryHead = 14
+// 0010_picture_walks, 0011_gate_facts, 0012_catalog, 0013_matched,
+// 0014_cover_hash, and 0015_origin.
+const binaryHead = 15
 
 // openBusy is the busy timeout every open-mode test passes.
 const openBusy = 2 * time.Second
@@ -71,8 +71,8 @@ func buildStore(t *testing.T, stateDir string, through int) leaf {
 
 // futureLedgerRow sets a store to one version above binaryHead and
 // records that version in the ledger, as a newer binary would.
-const futureLedgerRow = `PRAGMA user_version = 15;
-INSERT INTO migrations (version, name, sha256) VALUES (15, '0015_future.sql', '0000000000000000000000000000000000000000000000000000000000000000');`
+const futureLedgerRow = `PRAGMA user_version = 16;
+INSERT INTO migrations (version, name, sha256) VALUES (16, '0016_future.sql', '0000000000000000000000000000000000000000000000000000000000000000');`
 
 // hashFile returns the SHA-256 of path's bytes. A caller hashes a
 // database file only with every connection to it in the test process
@@ -292,7 +292,7 @@ func TestOpenWrite_RefusesAllButCurrent(t *testing.T) {
 			name:      "older",
 			setup:     func(t *testing.T, stateDir string) { buildStore(t, stateDir, 2) },
 			wantState: StateOlder,
-			wantText:  []string{"at version 2", "binary at version 14", "start serve to migrate"},
+			wantText:  []string{"at version 2", "binary at version 15", "start serve to migrate"},
 		},
 		{
 			name: "newer",
@@ -301,7 +301,7 @@ func TestOpenWrite_RefusesAllButCurrent(t *testing.T) {
 				rawExec(t, l.dbPath, futureLedgerRow)
 			},
 			wantState: StateNewer,
-			wantText:  []string{"at version 15", "binary's version 14"},
+			wantText:  []string{"at version 16", "binary's version 15"},
 		},
 	}
 	for _, tt := range tests {

@@ -80,4 +80,6 @@ var admissionFacts = []fact{
 	{"the source answer and store link", "albums.store_url", "submissions.store_url (hook 21)"},
 	{"the source answer and store link", "albums.release_links", "the release's purchase relations (#86)"},
 	{"when it was admitted", "albums.admitted_at", "the admit transaction's instant"},
+	{"where each folder-admitted file came from", "albums.origin_dir", "submissions.origin_dir, the directory a folder-admit run read; NULL for a member's upload"},
+	{"where each folder-admitted file came from", "tracks.origin_path", "submission_files.origin_path, the file a folder-admit run read; NULL for a member's upload"},
 }

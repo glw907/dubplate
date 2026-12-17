@@ -456,6 +456,9 @@ type admittedSubmission struct {
 	// release and candidate are a matched album's release id and stored
 	// match, both empty on an unlisted upload.
 	release, candidate string
+	// origin is the directory a folder-admit run read, nil for a member's
+	// upload.
+	origin []byte
 }
 
 // keptFile is one file a submission keeps, as build reads it.
@@ -469,6 +472,7 @@ type keptFile struct {
 	rate, bits, channels sql.NullInt64
 	samples              sql.NullInt64
 	level                catalog.Level
+	origin               []byte
 }
 
 // errStagedChanged reports a staged file whose bytes differ from the
@@ -483,10 +487,10 @@ func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 	var s admittedSubmission
 	err := in.cfg.Store.QueryRow(ctx, `SELECT s.collection_id, c.root_path, s.user_id, s.source, coalesce(s.store_url, ''),
 		s.album_key, coalesce(s.entered_artist, ''), coalesce(s.entered_album, ''), s.entered_year, s.verdict_unit,
-		s.container, s.loudness, s.true_peak, coalesce(s.mb_release_id, ''), coalesce(s.match_candidate, '')
+		s.container, s.loudness, s.true_peak, coalesce(s.mb_release_id, ''), coalesce(s.match_candidate, ''), s.origin_dir
 		FROM submissions s JOIN collections c ON c.id = s.collection_id WHERE s.id = ? AND s.state = ?`,
 		sub, stateAccepted).Scan(&s.coll, &s.root, &s.user, &s.source, &s.storeURL, &s.albumKey, &s.artist, &s.album,
-		&s.year, &s.unit, &s.container, &s.level.Loudness, &s.level.TruePeak, &s.release, &s.candidate)
+		&s.year, &s.unit, &s.container, &s.level.Loudness, &s.level.TruePeak, &s.release, &s.candidate, &s.origin)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s is not accepted", errWrongState, sub)
 	}
@@ -496,10 +500,10 @@ func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 	files, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (keptFile, error) {
 		var f keptFile
 		return f, rows.Scan(&f.id, &f.rel, &f.role, &f.disc, &f.track, &f.artist, &f.title, &f.tags, &f.audioKey,
-			&f.fileHash, &f.rate, &f.bits, &f.channels, &f.samples, &f.level.Loudness, &f.level.TruePeak)
+			&f.fileHash, &f.rate, &f.bits, &f.channels, &f.samples, &f.level.Loudness, &f.level.TruePeak, &f.origin)
 	}, `SELECT id, rel_path, role, disc, track, coalesce(entered_artist, ''), coalesce(entered_title, ''),
-		coalesce(original_tags, ''), audio_key, file_hash, sample_rate, bits_per_sample, channels, samples, loudness, true_peak
-		FROM submission_files WHERE submission_id = ? AND role IN (?, ?) AND verdict IS NULL ORDER BY rel_path`,
+		coalesce(original_tags, ''), audio_key, file_hash, sample_rate, bits_per_sample, channels, samples, loudness, true_peak,
+		origin_path FROM submission_files WHERE submission_id = ? AND role IN (?, ?) AND verdict IS NULL ORDER BY rel_path`,
 		sub, roleAudio, roleExtra)
 	if err != nil {
 		return nil, fmt.Errorf("read the kept files: %w", err)
@@ -509,6 +513,7 @@ func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 		Collection: s.coll, Submission: sub, User: s.user, Source: s.source, StoreURL: s.storeURL,
 		AlbumKey: s.albumKey, Title: strings.TrimSpace(s.album), Artist: strings.TrimSpace(s.artist), DiscTotal: 1,
 		Loudness: s.level.Loudness, TruePeak: s.level.TruePeak, OneTrack: s.unit == gate.UnitTrack,
+		OriginDir: string(s.origin),
 	}}
 	if s.year.Valid {
 		y := int(s.year.Int64)
@@ -680,6 +685,7 @@ func readTrack(f keptFile, a catalog.Album, discTracks int, translit func(rune) 
 			TitleSortKey: catalog.SortKey(title, "", translit),
 			AudioKey:     f.audioKey, SampleRate: int(f.rate.Int64), BitsPerSample: int(f.bits.Int64),
 			Channels: int(f.channels.Int64), Samples: f.samples.Int64, Loudness: f.level.Loudness, TruePeak: f.level.TruePeak,
+			OriginPath: string(f.origin),
 		},
 	}, file, nil
 }

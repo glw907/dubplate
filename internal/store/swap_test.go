@@ -921,7 +921,7 @@ func TestRestoreSession_ResumeNewerIncoming(t *testing.T) {
 				}
 			},
 			want: func(l leaf) []string {
-				return []string{filepath.Join(l.stagingDir, testIncoming), "copy at version 15 is newer than this binary's version 14"}
+				return []string{filepath.Join(l.stagingDir, testIncoming), "copy at version 16 is newer than this binary's version 15"}
 			},
 		},
 		{
@@ -935,7 +935,7 @@ func TestRestoreSession_ResumeNewerIncoming(t *testing.T) {
 				}
 			},
 			want: func(l leaf) []string {
-				return []string{l.dbPath + " at version 15 is newer than this binary's version 14"}
+				return []string{l.dbPath + " at version 16 is newer than this binary's version 15"}
 			},
 		},
 	}

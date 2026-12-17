@@ -10,6 +10,8 @@
 //   - settings reset: return a setting the store holds to its default
 //   - backup: snapshot the library database and sync it to remote storage
 //   - restore: restore a library snapshot
+//   - folder-admit: hand the albums of a folder on disk to the running
+//     server
 //   - unidecode install: build the pinned Unidecode transliteration
 //     table into the state directory, online or from --from FILE
 package main
@@ -150,6 +152,7 @@ func newRootCmd(environ []string, reg *config.Registry) *cobra.Command {
 		newSettingsCmd(environ, reg),
 		newBackupCmd(environ, reg),
 		newRestoreCmd(environ, reg),
+		newFolderAdmitCmd(environ, reg),
 		newUnidecodeCmd(environ),
 	)
 	return cmd

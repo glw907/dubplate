@@ -78,7 +78,7 @@ const readyHeading = (page: Page) => page.getByRole('heading', { level: 2, name:
 const kindSelect = (page: Page) => page.locator('#ready-heading ~ fieldset ul select');
 
 /** The states a journey ends in, which "Earlier" holds. */
-const EARLIER_STATES = ['accepted', 'rejected', 'cancelled', 'expired'];
+const EARLIER_STATES = ['accepted', 'admitted', 'rejected', 'cancelled', 'expired'];
 
 /**
  * Leaves out of the real `list_submissions` every finished upload made

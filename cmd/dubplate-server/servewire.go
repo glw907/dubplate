@@ -27,6 +27,7 @@ import (
 	"github.com/glw907/dubplate/internal/notify"
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/ops/admin"
+	"github.com/glw907/dubplate/internal/ops/jobs"
 	"github.com/glw907/dubplate/internal/ops/opshttp"
 	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/serve"
@@ -388,11 +389,12 @@ func apiVerifier(cfg auth.VerifyConfig) opshttp.Verifier {
 }
 
 // newIntake builds the server's intake over h for the staging directory
-// cfg names: its limits and windows read through acc at each use, its
+// and library root cfg names: its limits and windows read through acc at each use, its
 // sweep interval and worker count read once here, its stall mail sent
 // through send to the live admins roster lists, its albums matched
 // through probe, and each album's cover read through cover, the pictures
-// store's reader.
+// store's reader. It admits each accepted album into the library. Its worker reads its queue often while a folder-admit
+// run is open.
 func newIntake(ctx context.Context, h *store.Handle, cfg *config.Config, acc *settings.Accessor, allowlist []string,
 	roster *member.Roster, send func(ctx context.Context, to, subject, body string) error, probe intake.Probe,
 	cover func(context.Context, id.ID, string) (intake.Cover, error), logger *slog.Logger) (*intake.Intake, error) {
@@ -401,13 +403,14 @@ func newIntake(ctx context.Context, h *store.Handle, cfg *config.Config, acc *se
 		return nil, err
 	}
 	return intake.New(intake.Config{
-		Store: h, Log: logger, Staging: cfg.WallValue(intake.StagingKey), Now: time.Now,
+		Store: h, Log: logger, Staging: cfg.WallValue(intake.StagingKey), Library: cfg.LibraryRoot, Now: time.Now,
 		EarliestAdmin: member.EarliestAdmin,
 		Settings:      intakeSettings,
 		Admins:        liveAdminAddresses(roster),
 		Send:          send,
 		Probe:         probe,
 		Cover:         cover,
+		RunOpen:       jobs.FolderAdmitOpen(h),
 	})
 }
 

@@ -87,6 +87,30 @@ func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.Item
 	return propose(tun, cands.Sorted(), lookups), nil
 }
 
+// AlbumForRelease is tag_album given search_ids (match.py:434-440): it
+// looks up releaseID alone, scores items against it, and searches for
+// nothing, whatever release id the items carry. A release MusicBrainz
+// does not hold leaves a Proposal with no candidates. It is how an
+// operator names the release an album is.
+func AlbumForRelease(ctx context.Context, client *musicbrainz.Client, items []matcher.ItemFields,
+	tun matcher.Tunables, evalDate time.Time, releaseID string) (*Proposal, error) {
+	cands, err := matcher.NewCandidates(tun)
+	if err != nil {
+		return nil, fmt.Errorf("autotag: %w", err)
+	}
+	lookups := make(map[string]musicbrainz.Lookup)
+	info, l, err := client.AlbumForID(ctx, releaseID, tun)
+	switch {
+	case errors.Is(err, musicbrainz.ErrNotFound):
+	case err != nil:
+		return nil, fmt.Errorf("autotag: looking up %s: %w", releaseID, err)
+	default:
+		cands.Add(items, info, evalDate)
+		lookups[info.AlbumID] = l
+	}
+	return propose(tun, cands.Sorted(), lookups), nil
+}
+
 // propose returns the Proposal for cands: its recommendation, the
 // action quiet mode maps that recommendation to, and lookups.
 func propose(tun matcher.Tunables, cands []matcher.Candidate, lookups map[string]musicbrainz.Lookup) *Proposal {

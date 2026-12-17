@@ -352,3 +352,40 @@ func TestAlbumDropsA404LookupAndPropagatesEverythingElse(t *testing.T) {
 		})
 	}
 }
+
+// TestAlbumForReleaseScoresTheNamedReleaseAlone: items that carry another
+// release's id, given the id an operator named, are scored against the
+// named release alone, from one lookup and no search, as beets' import
+// does with search_ids. A named release MusicBrainz does not hold leaves
+// a proposal with no candidates.
+//
+// Mutation: AlbumForRelease falls through to Album (the request set grows
+// a lookup of the tags' id and a search).
+func TestAlbumForReleaseScoresTheNamedReleaseAlone(t *testing.T) {
+	srv, paths := taggingServer(t, "search-fallback")
+	p, err := AlbumForRelease(context.Background(), clientFor(t, srv), searchFallbackItems(), testTunables(), evalDate,
+		"cccccccc-cccc-cccc-cccc-cccccccccccc")
+	if err != nil {
+		t.Fatalf("AlbumForRelease: %v", err)
+	}
+	if got := *paths; len(got) != 1 || !strings.HasPrefix(got[0], "/ws/2/release/cccccccc-cccc-cccc-cccc-cccccccccccc") {
+		t.Errorf("issued %v, want one lookup of the named release and no search", got)
+	}
+	if len(p.Candidates) != 1 || p.Candidates[0].Info.AlbumID != "cccccccc-cccc-cccc-cccc-cccccccccccc" {
+		t.Fatalf("candidates = %+v, want the named release alone", p.Candidates)
+	}
+	if _, ok := p.Lookups["cccccccc-cccc-cccc-cccc-cccccccccccc"]; !ok {
+		t.Errorf("lookups = %v, want the named release's", p.Lookups)
+	}
+
+	srv, paths = taggingServer(t, "search-fallback")
+	p, err = AlbumForRelease(context.Background(), clientFor(t, srv), searchFallbackItems(), testTunables(), evalDate,
+		"eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee")
+	if err != nil {
+		t.Fatalf("AlbumForRelease of an absent release: %v", err)
+	}
+	if len(p.Candidates) != 0 || p.Recommendation != matcher.RecNone || len(*paths) != 1 {
+		t.Errorf("absent release: %d candidates, %v, requests %v; want none, none, one lookup",
+			len(p.Candidates), p.Recommendation, *paths)
+	}
+}

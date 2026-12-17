@@ -87,12 +87,6 @@ var designRows = []string{
 	"where each folder-admitted file came from",
 }
 
-// owed names each design row no fact covers yet, with the task that owes
-// it.
-var owed = map[string]string{
-	"where each folder-admitted file came from": "folder-admit",
-}
-
 // factsFixture is one admitted album of one track, the tags its file
 // carries, and one literal for each fact, keyed by where it lives.
 type factsFixture struct {
@@ -119,7 +113,9 @@ type factsFixture struct {
 // file arriving with a lyric, a stale release id, a stale disambiguation,
 // and a compilation flag; and a matched various-artists album whose one
 // track credits two artists, the first named with letters the folding
-// table maps, its file arriving flagged as no compilation.
+// table maps, its file arriving flagged as no compilation; and a
+// folder-admitted album of one track, unmeasured, with no year, its album
+// and track naming the directory and the file a run read.
 //
 // Mutation: SortKey folds the name and never the sort name.
 // Mutation: PurchaseLinks keeps every link.
@@ -241,6 +237,8 @@ func TestAdmissionFacts(t *testing.T) {
 				"albums.source":              "bought",
 				"albums.store_url":           "https://shop.example.invalid/dummy",
 				"albums.admitted_at":         int64(1700000000000000),
+				"albums.origin_dir":          nil,
+				"tracks.origin_path":         nil,
 				"albums.cover_hash":          bytes.Repeat([]byte{0x44}, 32),
 				"albums.mb_release_id":       nil,
 				"albums.mb_release_group_id": nil,
@@ -332,6 +330,8 @@ func TestAdmissionFacts(t *testing.T) {
 				"albums.source":              "cd",
 				"albums.store_url":           nil,
 				"albums.admitted_at":         int64(1700000000000000),
+				"albums.origin_dir":          nil,
+				"tracks.origin_path":         nil,
 				"albums.cover_hash":          nil,
 				"albums.mb_release_id":       nil,
 				"albums.mb_release_group_id": nil,
@@ -432,6 +432,8 @@ func TestAdmissionFacts(t *testing.T) {
 				"albums.source":              "bought",
 				"albums.store_url":           nil,
 				"albums.admitted_at":         int64(1700000000000000),
+				"albums.origin_dir":          nil,
+				"tracks.origin_path":         nil,
 				"albums.cover_hash":          nil,
 				"albums.mb_release_id":       "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
 				"albums.mb_release_group_id": "22222222-2222-4222-8222-222222222222",
@@ -525,6 +527,8 @@ func TestAdmissionFacts(t *testing.T) {
 				"albums.source":              "cd",
 				"albums.store_url":           nil,
 				"albums.admitted_at":         int64(1700000000000000),
+				"albums.origin_dir":          nil,
+				"tracks.origin_path":         nil,
 				"albums.cover_hash":          nil,
 				"albums.mb_release_id":       "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
 				"albums.mb_release_group_id": "55555555-5555-4555-8555-555555555555",
@@ -547,6 +551,98 @@ func TestAdmissionFacts(t *testing.T) {
 				"tag.artist_sort":            "Björk & Probe, Bo",
 				"tag.comp":                   true,
 				"tag.mb_releasegroupid":      "55555555-5555-4555-8555-555555555555",
+				"tag.lyrics":                 nil,
+			},
+		},
+		{
+			name: "folder-admitted album",
+			unit: "album",
+			album: Album{
+				ID: id.ID{0xa5}, Collection: coll, Submission: plantSubmission(t, h, owner, coll), User: identity.UserID(owner),
+				Source: "folder_admit", AlbumKey: bytes.Repeat([]byte{0x15}, 32), RelDir: "Portishead/Portishead",
+				Title: "Portishead", Artist: "Portishead", DiscTotal: 1,
+				TitleSortKey: SortKey("Portishead", "", nil), ArtistSortKey: SortKey("Portishead", "", nil),
+				OriginDir: "/srv/music/Portishead (1997)",
+			},
+			track: Track{
+				ID: id.ID{0xb5}, RelPath: "Portishead/Portishead/01 Cowboys.flac", Disc: 1, Track: 1,
+				Title: "Cowboys", Artist: "Portishead", TitleSortKey: SortKey("Cowboys", "", nil),
+				AudioKey: bytes.Repeat([]byte{0x25}, 16), FileHash: bytes.Repeat([]byte{0x35}, 32), Size: 2048,
+				SampleRate: 44100, BitsPerSample: 16, Channels: 2, Samples: 220500,
+				OriginPath: "/srv/music/Portishead (1997)/01 - Cowboys.flac",
+			},
+			tags: UnlistedTags(tagio.TagSet{},
+				Names{Album: "Portishead", AlbumArtist: "Portishead", Artist: "Portishead", Title: "Cowboys",
+					Disc: 1, Track: 1, TrackTotal: 1, DiscTotal: 1},
+				Level{}, Level{}),
+			expected: map[string]any{
+				"tracks.audio_key":           bytes.Repeat([]byte{0x25}, 16),
+				"albums.album_key":           bytes.Repeat([]byte{0x15}, 32),
+				"tracks.samples":             int64(220500),
+				"tracks.sample_rate":         int64(44100),
+				"tracks.bits_per_sample":     int64(16),
+				"tracks.channels":            int64(2),
+				"tracks.loudness":            nil,
+				"tracks.true_peak":           nil,
+				"albums.loudness":            nil,
+				"albums.true_peak":           nil,
+				"tracks.file_hash":           bytes.Repeat([]byte{0x35}, 32),
+				"tracks.size":                int64(2048),
+				"albums.rel_dir":             []byte("Portishead/Portishead"),
+				"tracks.rel_path":            []byte("Portishead/Portishead/01 Cowboys.flac"),
+				"albums.title":               "Portishead",
+				"albums.artist":              "Portishead",
+				"albums.year":                nil,
+				"albums.disc_total":          int64(1),
+				"tracks.title":               "Cowboys",
+				"tracks.artist":              "Portishead",
+				"tracks.disc":                int64(1),
+				"tracks.track":               int64(1),
+				"albums.title_sort_key":      "portishead",
+				"albums.artist_sort_key":     "portishead",
+				"tracks.title_sort_key":      "cowboys",
+				"tag.album":                  "Portishead",
+				"tag.albumartist":            "Portishead",
+				"tag.artist":                 "Portishead",
+				"tag.title":                  "Cowboys",
+				"tag.year":                   nil,
+				"tag.mb_albumid":             nil,
+				"tag.comments":               nil,
+				"tag.rg_track_gain":          nil,
+				"tag.rg_track_peak":          nil,
+				"tag.rg_album_gain":          nil,
+				"tag.rg_album_peak":          nil,
+				"tag.r128_track_gain":        nil,
+				"tag.r128_album_gain":        nil,
+				"tracks.genre":               nil,
+				"albums.user_id":             owner,
+				"albums.source":              "folder_admit",
+				"albums.store_url":           nil,
+				"albums.admitted_at":         int64(1700000000000000),
+				"albums.origin_dir":          []byte("/srv/music/Portishead (1997)"),
+				"tracks.origin_path":         []byte("/srv/music/Portishead (1997)/01 - Cowboys.flac"),
+				"albums.cover_hash":          nil,
+				"albums.mb_release_id":       nil,
+				"albums.mb_release_group_id": nil,
+				"albums.month":               nil,
+				"albums.day":                 nil,
+				"albums.original_year":       nil,
+				"albums.missing_tracks":      nil,
+				"albums.release_links":       nil,
+				"tracks.mb_recording_id":     nil,
+				"tracks.mb_track_id":         nil,
+				"album_artists.mb_artist_id": nil,
+				"album_artists.name":         nil,
+				"album_artists.sort_name":    nil,
+				"album_artists.sort_key":     nil,
+				"track_artists.mb_artist_id": nil,
+				"track_artists.name":         nil,
+				"track_artists.sort_name":    nil,
+				"track_artists.sort_key":     nil,
+				"tag.albumartist_sort":       nil,
+				"tag.artist_sort":            nil,
+				"tag.comp":                   nil,
+				"tag.mb_releasegroupid":      nil,
 				"tag.lyrics":                 nil,
 			},
 		},
@@ -608,17 +704,9 @@ func TestAdmissionFacts(t *testing.T) {
 		}
 	}
 	for _, row := range designRows {
-		covered := slices.ContainsFunc(admissionFacts, func(f fact) bool { return f.row == row })
-		task, isOwed := owed[row]
-		switch {
-		case isOwed && covered:
-			t.Errorf("design row %q is owed by %s but has a fact; drop it from owed", row, task)
-		case !isOwed && !covered:
-			t.Errorf("design row %q has no fact in admissionFacts and is not owed", row)
+		if !slices.ContainsFunc(admissionFacts, func(f fact) bool { return f.row == row }) {
+			t.Errorf("design row %q has no fact in admissionFacts", row)
 		}
-	}
-	if len(owed) != 1 {
-		t.Errorf("%d rows owed, want 1", len(owed))
 	}
 }
 

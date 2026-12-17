@@ -34,6 +34,7 @@ var migrationTables = map[int][]string{
 	8:  {"covers", "pictures"},
 	9:  {"artist_carriers", "artist_photos"},
 	13: {"track_artists", "album_artists", "artists"},
+	15: {"run_reservations"},
 }
 
 // migrationUndo names, per migration file's version, the statements
@@ -77,6 +78,11 @@ var migrationUndo = map[int][]string{
 		"ALTER TABLE submission_files DROP COLUMN loudness", "ALTER TABLE submission_files DROP COLUMN true_peak",
 		"ALTER TABLE submission_files DROP COLUMN original_tags",
 		"ALTER TABLE submissions DROP COLUMN loudness", "ALTER TABLE submissions DROP COLUMN true_peak",
+	},
+	15: {
+		"ALTER TABLE submissions DROP COLUMN job_id", "ALTER TABLE submissions DROP COLUMN requested_release_id",
+		"ALTER TABLE submissions DROP COLUMN origin_dir", "ALTER TABLE submission_files DROP COLUMN origin_path",
+		"ALTER TABLE albums DROP COLUMN origin_dir", "ALTER TABLE tracks DROP COLUMN origin_path",
 	},
 	14: {"ALTER TABLE albums DROP COLUMN cover_hash"},
 	// 0013 added release columns to 0012's albums and tracks; its three

@@ -10,6 +10,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/intake/gate"
@@ -44,7 +45,16 @@ func (in *Intake) work(ctx context.Context) {
 	defer workers.Wait()
 	defer close(jobs)
 
+	var expired time.Time
 	for {
+		// The sweep wakes the worker every interval, so a dead run's
+		// reservations go within an interval of passing the window.
+		if now := in.cfg.Now(); now.Sub(expired) >= in.cfg.Settings.sweepInterval {
+			expired = now
+			if err := in.expireRunReservations(ctx); err != nil && ctx.Err() == nil {
+				in.cfg.Log.Error("intake: expire run reservations", "error", err)
+			}
+		}
 		subs, err := in.queue(ctx)
 		if err != nil && ctx.Err() == nil {
 			in.cfg.Log.Error("intake: read the check queue", "error", err)
@@ -63,10 +73,40 @@ func (in *Intake) work(ctx context.Context) {
 				return
 			}
 		}
-		select {
-		case <-in.subs.wake:
-		case <-ctx.Done():
+		if !in.await(ctx, in.subs.wake) {
 			return
+		}
+	}
+}
+
+// runPoll is how often the worker reads its queue while a folder-admit
+// run is open. The run writes its rows from another process, which no
+// poke reaches, and the sweep alone would leave each album for up to its
+// interval.
+const runPoll = 2 * time.Second
+
+// await waits for a poke on wake, or for a run's poll tick while
+// Config.RunOpen reports a run open, and reports false once ctx ends.
+func (in *Intake) await(ctx context.Context, wake <-chan struct{}) bool {
+	tick := time.NewTicker(runPoll)
+	defer tick.Stop()
+	for {
+		select {
+		case <-wake:
+			return true
+		case <-ctx.Done():
+			return false
+		case <-tick.C:
+			if in.cfg.RunOpen == nil {
+				continue
+			}
+			open, err := in.cfg.RunOpen(ctx)
+			if err != nil && ctx.Err() == nil {
+				in.cfg.Log.Error("intake: read whether a folder-admit run is open", "error", err)
+			}
+			if open {
+				return true
+			}
 		}
 	}
 }
@@ -277,9 +317,9 @@ func (in *Intake) judge(ctx context.Context, subID id.ID) (verdict, error) {
 	if err != nil {
 		return verdict{}, err
 	}
-	lim, err := in.cfg.Settings.limits(ctx)
+	lim, _, err := in.limitsFor(ctx, subID)
 	if err != nil {
-		return verdict{}, fmt.Errorf("read intake limits: %w", err)
+		return verdict{}, err
 	}
 	lim.policy.Allowlist = narrow(sub.allowlist, lim.policy.Allowlist)
 	if sub.container == gate.ContainerZip {

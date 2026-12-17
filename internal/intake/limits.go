@@ -76,26 +76,35 @@ func checkCreate(ctx context.Context, tx *store.Tx, uploader identity.UserID, to
 	if sessionCap.Valid {
 		sessions = sessionCap.Int64
 	}
+	// A folder-admit run's rows carry its job and are no member's
+	// session.
 	var uploading int64
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM submissions WHERE user_id = ? AND state = ?`,
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM submissions WHERE user_id = ? AND state = ? AND job_id IS NULL`,
 		uploader, stateUploading).Scan(&uploading); err != nil {
 		return fmt.Errorf("count upload sessions: %w", err)
 	}
 	if uploading >= sessions {
 		return &limitError{code: reject.TooManySessions}
 	}
-	return checkSpace(ctx, tx, uploader, id.ID{}, total, lim, free)
+	return checkSpace(ctx, tx, uploader, id.ID{}, total, lim, free, true)
 }
 
 // checkSpace runs the space limits over tx for total more bytes reserved
-// by uploader: the member's quota, the group's, and the floor. except is
-// a submission whose own reservation total replaces, left out of every
-// sum; the zero id leaves none out.
-func checkSpace(ctx context.Context, tx *store.Tx, uploader identity.UserID, except id.ID, total int64, lim limits, free freeRead) error {
+// by uploader: the member's quota when override is true, the group's,
+// and the floor. Each sum counts a folder-admit run's reservations
+// (run_reservations) as open submissions. except is a submission whose
+// own reservation total replaces, left out of every sum; the zero id
+// leaves none out. A
+// folder-admit run's create passes override false: an admin's run is
+// never refused by a member's override.
+func checkSpace(ctx context.Context, tx *store.Tx, uploader identity.UserID, except id.ID, total int64, lim limits,
+	free freeRead, override bool) error {
 	var quota sql.NullInt64
-	err := tx.QueryRow(ctx, `SELECT quota_bytes FROM member_overrides WHERE user_id = ?`, uploader).Scan(&quota)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("read member quota: %w", err)
+	if override {
+		err := tx.QueryRow(ctx, `SELECT quota_bytes FROM member_overrides WHERE user_id = ?`, uploader).Scan(&quota)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("read member quota: %w", err)
+		}
 	}
 	skip := nullID(except)
 	if quota.Valid {
@@ -114,8 +123,9 @@ func checkSpace(ctx context.Context, tx *store.Tx, uploader identity.UserID, exc
 			return err
 		}
 		var reserved int64
-		err = tx.QueryRow(ctx, `SELECT coalesce(sum(reserved_bytes), 0) FROM submissions
-			WHERE `+openSubmission+` AND id IS NOT ?`, skip).Scan(&reserved)
+		err = tx.QueryRow(ctx, `SELECT (SELECT coalesce(sum(reserved_bytes), 0) FROM submissions
+			WHERE `+openSubmission+` AND id IS NOT ?1)
+			+ (SELECT coalesce(sum(bytes), 0) FROM run_reservations WHERE id IS NOT ?1)`, skip).Scan(&reserved)
 		if err != nil {
 			return fmt.Errorf("read group reservations: %w", err)
 		}
@@ -132,12 +142,13 @@ func checkSpace(ctx context.Context, tx *store.Tx, uploader identity.UserID, exc
 	// total once extraction reserves it. Partly written files count in
 	// full, which errs toward refusing.
 	var unwritten int64
-	err = tx.QueryRow(ctx, `SELECT coalesce(sum(CASE
+	err := tx.QueryRow(ctx, `SELECT (SELECT coalesce(sum(CASE
 			WHEN s.state = ?2 THEN s.reserved_bytes - coalesce((SELECT sum(f.size) FROM submission_files f
 				WHERE f.submission_id = s.id AND f.received_at IS NOT NULL), 0)
 			WHEN s.state = ?3 AND s.container = ?4 THEN s.reserved_bytes
 			ELSE 0 END), 0)
-		FROM submissions s WHERE s.id IS NOT ?1`, skip, stateUploading, stateChecking, gate.ContainerZip).Scan(&unwritten)
+		FROM submissions s WHERE s.id IS NOT ?1)
+		+ (SELECT coalesce(sum(bytes), 0) FROM run_reservations WHERE id IS NOT ?1)`, skip, stateUploading, stateChecking, gate.ContainerZip).Scan(&unwritten)
 	if err != nil {
 		return fmt.Errorf("read unwritten bytes: %w", err)
 	}
@@ -149,16 +160,18 @@ func checkSpace(ctx context.Context, tx *store.Tx, uploader identity.UserID, exc
 }
 
 // memberUse is what counts against uploader's quota: the bytes of the
-// tracks they added plus every open submission's reservation, less
-// except's.
+// tracks they added plus every open submission's and run's reservation,
+// less except's.
 func memberUse(ctx context.Context, tx *store.Tx, uploader identity.UserID, except id.ID) (int64, error) {
 	charged, err := catalog.ChargedBytes(ctx, tx, uploader)
 	if err != nil {
 		return 0, err
 	}
 	var reserved int64
-	err = tx.QueryRow(ctx, `SELECT coalesce(sum(reserved_bytes), 0) FROM submissions
-		WHERE user_id = ? AND `+openSubmission+` AND id IS NOT ?`, uploader, nullID(except)).Scan(&reserved)
+	err = tx.QueryRow(ctx, `SELECT (SELECT coalesce(sum(reserved_bytes), 0) FROM submissions
+		WHERE user_id = ?1 AND `+openSubmission+` AND id IS NOT ?2)
+		+ (SELECT coalesce(sum(bytes), 0) FROM run_reservations WHERE user_id = ?1 AND id IS NOT ?2)`,
+		uploader, nullID(except)).Scan(&reserved)
 	if err != nil {
 		return 0, fmt.Errorf("read member use: %w", err)
 	}
@@ -188,7 +201,7 @@ func (s *submissions) reserveExtracted(ctx context.Context, sub id.ID, total int
 			return fmt.Errorf("%w: reserving for a %s submission", errWrongState, current)
 		}
 
-		err = checkSpace(ctx, tx, uploader, sub, total, lim, free)
+		err = checkSpace(ctx, tx, uploader, sub, total, lim, free, true)
 		var lr *limitError
 		switch {
 		case err == nil:

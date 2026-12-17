@@ -55,6 +55,9 @@ type Album struct {
 	// upload, which shares its directory and its submission with the
 	// upload's other tracks.
 	OneTrack bool
+	// OriginDir is the directory a folder-admit run read the album from,
+	// empty for a member's upload, which stores NULL.
+	OriginDir string
 }
 
 // A Track is one track row as admission writes it.
@@ -80,6 +83,9 @@ type Track struct {
 	SampleRate, BitsPerSample, Channels int
 	Samples                             int64
 	Loudness, TruePeak                  *float64
+	// OriginPath is the file a folder-admit run read the track from,
+	// empty for a member's upload, which stores NULL.
+	OriginPath string
 }
 
 // AddAlbum inserts a and its credits in tx, admitted at at, in
@@ -118,6 +124,7 @@ func AddAlbum(ctx context.Context, tx *store.Tx, a Album, at int64) error {
 		"albums.store_url":           nullable(a.StoreURL),
 		"albums.admitted_at":         at,
 		"albums.cover_hash":          a.CoverHash,
+		"albums.origin_dir":          nullBytes(a.OriginDir),
 	}
 	cols, args, err := factColumns("albums", values)
 	if err != nil {
@@ -168,6 +175,7 @@ func AddTrack(ctx context.Context, tx *store.Tx, a Album, t Track) error {
 		"tracks.mb_recording_id": nullable(t.RecordingID),
 		"tracks.mb_track_id":     nullable(t.TrackID),
 		"tracks.genre":           nullable(t.Genre),
+		"tracks.origin_path":     nullBytes(t.OriginPath),
 	}
 	cols, args, err := factColumns("tracks", values)
 	if err != nil {
@@ -205,6 +213,15 @@ func factColumns(table string, values map[string]any) (string, []any, error) {
 		return "", nil, fmt.Errorf("%d %s values for %d admission facts", len(values), table, len(cols))
 	}
 	return strings.Join(cols, ", "), args, nil
+}
+
+// nullBytes stores an empty path as NULL and any other as a blob, since
+// a host path need not be UTF-8.
+func nullBytes(s string) any {
+	if s == "" {
+		return nil
+	}
+	return []byte(s)
 }
 
 // nullable stores an empty string as NULL.

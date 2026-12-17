@@ -41,6 +41,7 @@ var tableOwners = map[string]tableOwner{
 
 	"submissions":         {dir: "internal/intake"},
 	"submission_files":    {dir: "internal/intake"},
+	"run_reservations":    {dir: "internal/intake"},
 	"submission_events":   {dir: "internal/intake"},
 	"submission_warnings": {dir: "internal/intake"},
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/intake"
 	"github.com/glw907/dubplate/internal/store"
 )
@@ -99,6 +100,17 @@ func (s *Store) writeArtists(ctx context.Context, sub intake.AcceptedSubmission)
 	})
 }
 
+// bringer is the user_id a picture row stores for an upload by u. A
+// folder-admit run's upload reads as the zero id, and its row stores
+// NULL: no member brought it in, so only an admin changes it (record
+// 0074).
+func bringer(u identity.UserID) any {
+	if u.IsZero() {
+		return nil
+	}
+	return u
+}
+
 // carry writes the row of the artist mbid names, or of the name sub
 // entered when mbid is empty, unless a row already holds that key, and
 // records that sub carries it.
@@ -109,7 +121,7 @@ func carry(ctx context.Context, tx *store.Tx, sub intake.AcceptedSubmission, mbi
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO artist_photos (id, mb_artist_id, name, submission_id, user_id, state, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-		id.New(), key, name, sub.Submission, sub.Uploader, statePending, now); err != nil {
+		id.New(), key, name, sub.Submission, bringer(sub.Uploader), statePending, now); err != nil {
 		return fmt.Errorf("insert an artist of %s: %w", sub.Submission, err)
 	}
 	var row id.ID
