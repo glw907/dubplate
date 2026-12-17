@@ -185,11 +185,16 @@ func (s *submissions) reserveRun(ctx context.Context, run FolderRun, a FolderAlb
 // unreserveRun deletes sub's reservation, if it still has one.
 func (s *submissions) unreserveRun(ctx context.Context, sub id.ID) error {
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, _ int64) error {
-		if _, err := tx.Exec(ctx, `DELETE FROM run_reservations WHERE id = ?`, sub); err != nil {
-			return fmt.Errorf("release the album's reservation: %w", err)
-		}
-		return nil
+		return deleteReservation(ctx, tx, sub)
 	})
+}
+
+// deleteReservation deletes sub's reservation in tx, if it has one.
+func deleteReservation(ctx context.Context, tx *store.Tx, sub id.ID) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM run_reservations WHERE id = ?`, sub); err != nil {
+		return fmt.Errorf("release the album's reservation: %w", err)
+	}
+	return nil
 }
 
 // ClearRunReservations deletes every run's reservation. A run calls it
@@ -288,8 +293,8 @@ func (s *submissions) createRun(ctx context.Context, run FolderRun, a FolderAlbu
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM run_reservations WHERE id = ?`, c.id); err != nil {
-			return fmt.Errorf("release the album's reservation: %w", err)
+		if err := deleteReservation(ctx, tx, c.id); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state,
 			source, declared_bytes, reserved_bytes, created_at, updated_at, job_id, requested_release_id, origin_dir)
