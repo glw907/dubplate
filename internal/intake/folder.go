@@ -157,12 +157,10 @@ func (in *Intake) HandOver(ctx context.Context, folder *os.Root, run FolderRun, 
 		return id.ID{}, fmt.Errorf("read intake limits: %w", err)
 	}
 	c, err := in.subs.createRun(ctx, run, a, lim)
-	var lr *limitError
-	if errors.As(err, &lr) && lr.code != reject.CouldNotCheck {
+	if lr, ok := errors.AsType[*limitError](err); ok && lr.code != reject.CouldNotCheck {
 		return id.ID{}, &FolderRefusal{Code: lr.code}
 	}
-	var me *manifestError
-	if errors.As(err, &me) {
+	if me, ok := errors.AsType[*manifestError](err); ok {
 		return id.ID{}, &FolderRefusal{Code: firstCode(me.rejects)}
 	}
 	if err != nil {
@@ -346,7 +344,7 @@ func (in *Intake) FolderOutcome(ctx context.Context, sub id.ID) (FolderOutcome, 
 			return FolderOutcome{}, fmt.Errorf("read the match of %s: %w", sub, err)
 		}
 		for _, c := range mc.Closest {
-			out.Closest = append(out.Closest, Closest{ReleaseID: c.ReleaseID, Artist: c.Artist, Album: c.Album, Distance: c.Distance})
+			out.Closest = append(out.Closest, Closest(c))
 		}
 	}
 	return out, nil

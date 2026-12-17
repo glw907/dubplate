@@ -42,7 +42,7 @@ const (
 	folderReleaseW = "cccccccc-3333-4ccc-8ccc-cccccccccccc"
 	folderReleaseG = "dddddddd-4444-4ddd-8ddd-dddddddddddd"
 	serverAgent    = "dubplate-folder-test/0 ( server )"
-	folderMember      = "runner@example.invalid"
+	folderMember   = "runner@example.invalid"
 )
 
 // mbStandIn is a MusicBrainz WS/2 stand-in on loopback: it serves each
@@ -61,10 +61,10 @@ func newMBStandIn(t *testing.T) *mbStandIn {
 	t.Helper()
 	m := &mbStandIn{
 		releases: map[string]string{
-			folderReleaseA: releaseBody(folderReleaseA, "Probe Artist", "First Album", "One", "Two"),
-			folderReleaseB: releaseBody(folderReleaseB, "Probe Artist", "Second Album", "Three", "Four"),
-			folderReleaseW: releaseBody(folderReleaseW, "Probe Artist", "Weak Album", "Five", "Six"),
-			folderReleaseG: releaseBody(folderReleaseG, "Probe Artist", "Gap Album", "Seven", "Eight", "Nine"),
+			folderReleaseA: releaseBody(folderReleaseA, "First Album", "One", "Two"),
+			folderReleaseB: releaseBody(folderReleaseB, "Second Album", "Three", "Four"),
+			folderReleaseW: releaseBody(folderReleaseW, "Weak Album", "Five", "Six"),
+			folderReleaseG: releaseBody(folderReleaseG, "Gap Album", "Seven", "Eight", "Nine"),
 		},
 		search: []string{folderReleaseW},
 	}
@@ -97,9 +97,10 @@ func (m *mbStandIn) seen() []string {
 	return slices.Clone(m.agents)
 }
 
-// releaseBody is a minimal WS/2 release by artist titled album, one
+// releaseBody is a minimal WS/2 release by Probe Artist titled album, one
 // track a title on one medium.
-func releaseBody(releaseID, artist, album string, titles ...string) string {
+func releaseBody(releaseID, album string, titles ...string) string {
+	const artist = "Probe Artist"
 	credit := fmt.Sprintf(`[{"name": %q, "joinphrase": "", "artist": {"id": "artist-1", "name": %q, "sort-name": %q}}]`,
 		artist, artist, artist)
 	tracks := make([]string, len(titles))
@@ -373,7 +374,7 @@ func folderHash(t *testing.T, dir string) string {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(h, "%s %v %d %d\n", path, info.Mode(), info.Size(), info.ModTime().UnixNano())
+		_, _ = fmt.Fprintf(h, "%s %v %d %d\n", path, info.Mode(), info.Size(), info.ModTime().UnixNano())
 		if d.Type().IsRegular() {
 			b, err := os.ReadFile(path)
 			if err != nil {

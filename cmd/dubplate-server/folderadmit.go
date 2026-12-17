@@ -176,7 +176,9 @@ func runFolderAdmit(ctx context.Context, environ []string, reg *config.Registry,
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stderr, "folder-admit %s: started over %d albums\n", jobID, len(albums))
+	if _, err := fmt.Fprintf(stderr, "folder-admit %s: started over %d albums\n", jobID, len(albums)); err != nil {
+		return err
+	}
 	return awaitFolderAdmit(ctx, opsCtx, runner, actor, jobID, stderr, logger)
 }
 

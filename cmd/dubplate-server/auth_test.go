@@ -171,7 +171,7 @@ func TestConfigLoad_MagicLinkValidationJoinsOtherErrors(t *testing.T) {
 const rosterSupersessionMessage = "DUBPLATE_ROSTER_FILE: superseded: members live in the store; " +
 	"add the first admin with dubplate-server member add ADDRESS --admin"
 
-// TestRosterFileKey_Superseded runs the ten verbs that load the wall
+// TestRosterFileKey_Superseded runs the eleven verbs that load the wall
 // with the retired key set to a real, valid roster file, and asserts
 // each fails the load with the supersession message: a check that
 // refused only a missing file would let the fixture through. The
@@ -197,6 +197,7 @@ func TestRosterFileKey_Superseded(t *testing.T) {
 		{"settings reset", []string{"settings", "reset", "DUBPLATE_JOB_RETENTION"}},
 		{"backup", []string{"backup"}},
 		{"restore", []string{"restore", "--snapshot", "latest"}},
+		{"folder-admit", []string{"folder-admit", "--member", "a@example.test", "/srv/import"}},
 	}
 
 	for _, value := range []struct{ name, set string }{
@@ -253,7 +254,7 @@ func TestRosterFileKey_Superseded(t *testing.T) {
 		walk(newRootCmd(nil, productionRegistry()))
 		slices.Sort(leaves)
 
-		want := []string{"backup", "check", "doctor", "member add", "member demote", "member list", "member remove",
+		want := []string{"backup", "check", "doctor", "folder-admit", "member add", "member demote", "member list", "member remove",
 			"restore", "serve", "settings reset", "unidecode install", "version"}
 		if !slices.Equal(leaves, want) {
 			t.Errorf("leaf verbs = %q, want %q: classify a new verb as a wall loader (add it to verbs) or a non-loader", leaves, want)
