@@ -29,9 +29,22 @@ type Album struct {
 	// RelDir is the album's directory under its collection's root.
 	RelDir        string
 	Title, Artist string
-	// Year is nil when no year was given.
-	Year      *int
-	DiscTotal int
+	// TitleSortKey and ArtistSortKey are the names folded by [SortKey],
+	// the artist's from its sort name where it has one (hook 2).
+	TitleSortKey, ArtistSortKey string
+	// Year is nil when no year was given; Month, Day, and OriginalYear
+	// are nil where the release gives none, and on an unlisted album.
+	Year, Month, Day, OriginalYear *int
+	DiscTotal                      int
+	// ReleaseID and ReleaseGroupID are the MusicBrainz release's ids,
+	// empty on an unlisted album, which stores NULL.
+	ReleaseID, ReleaseGroupID string
+	// MissingTracks are the release's tracks no file paired with, and
+	// Links its purchase relations; each stores NULL when empty.
+	MissingTracks []MissingTrack
+	Links         []Link
+	// Artists are the artists the album credits, in order.
+	Artists []Credit
 	// Loudness, in LUFS, and TruePeak, in dBTP, are nil where the gate
 	// measured none.
 	Loudness, TruePeak *float64
@@ -48,6 +61,13 @@ type Track struct {
 	RelPath       string
 	Disc, Track   int
 	Title, Artist string
+	// TitleSortKey is the title folded by [SortKey].
+	TitleSortKey string
+	// RecordingID and TrackID are the MusicBrainz recording and the
+	// track on the release, empty on an unlisted album.
+	RecordingID, TrackID string
+	// Artists are the artists the track credits, in order.
+	Artists []Credit
 	// Genre is the file's first genre tag, or empty.
 	Genre string
 	// AudioKey is the decoded-audio MD5 the gate recorded; FileHash and
@@ -59,25 +79,41 @@ type Track struct {
 	Loudness, TruePeak                  *float64
 }
 
-// AddAlbum inserts a in tx, admitted at at, in microseconds. An album of
-// the same audio in the same collection refuses it with an error
-// wrapping [ErrAlbumHeld], and writes nothing.
+// AddAlbum inserts a and its credits in tx, admitted at at, in
+// microseconds. An album of the same audio or the same release in the
+// same collection refuses it with an error wrapping [ErrAlbumHeld], and
+// writes nothing.
 func AddAlbum(ctx context.Context, tx *store.Tx, a Album, at int64) error {
+	missing, err := jsonList(a.MissingTracks)
+	if err != nil {
+		return err
+	}
+	links, err := jsonList(a.Links)
+	if err != nil {
+		return err
+	}
 	values := map[string]any{
-		"albums.album_key":       a.AlbumKey,
-		"albums.loudness":        a.Loudness,
-		"albums.true_peak":       a.TruePeak,
-		"albums.rel_dir":         []byte(a.RelDir),
-		"albums.title":           a.Title,
-		"albums.artist":          a.Artist,
-		"albums.year":            a.Year,
-		"albums.disc_total":      a.DiscTotal,
-		"albums.title_sort_key":  sortKey(a.Title),
-		"albums.artist_sort_key": sortKey(a.Artist),
-		"albums.user_id":         a.User,
-		"albums.source":          a.Source,
-		"albums.store_url":       nullable(a.StoreURL),
-		"albums.admitted_at":     at,
+		"albums.album_key":           a.AlbumKey,
+		"albums.loudness":            a.Loudness,
+		"albums.true_peak":           a.TruePeak,
+		"albums.rel_dir":             []byte(a.RelDir),
+		"albums.title":               a.Title,
+		"albums.artist":              a.Artist,
+		"albums.year":                a.Year,
+		"albums.disc_total":          a.DiscTotal,
+		"albums.title_sort_key":      a.TitleSortKey,
+		"albums.artist_sort_key":     a.ArtistSortKey,
+		"albums.month":               a.Month,
+		"albums.day":                 a.Day,
+		"albums.original_year":       a.OriginalYear,
+		"albums.missing_tracks":      missing,
+		"albums.release_links":       links,
+		"albums.mb_release_id":       nullable(a.ReleaseID),
+		"albums.mb_release_group_id": nullable(a.ReleaseGroupID),
+		"albums.user_id":             a.User,
+		"albums.source":              a.Source,
+		"albums.store_url":           nullable(a.StoreURL),
+		"albums.admitted_at":         at,
 	}
 	cols, args, err := factColumns("albums", values)
 	if err != nil {
@@ -87,9 +123,12 @@ func AddAlbum(ctx context.Context, tx *store.Tx, a Album, at int64) error {
 	if a.OneTrack {
 		unit = "track"
 	}
+	// The two upsert arms name the two indexes a held album meets, so a
+	// directory or a submission taken twice still fails as an error.
 	res, err := tx.Exec(ctx, `INSERT INTO albums (id, collection_id, submission_id, unit, `+cols+`)
 		VALUES (?, ?, ?, ?`+strings.Repeat(", ?", len(args))+`)
-		ON CONFLICT (collection_id, album_key) DO NOTHING`,
+		ON CONFLICT (collection_id, album_key) DO NOTHING
+		ON CONFLICT (collection_id, mb_release_id) WHERE mb_release_id IS NOT NULL DO NOTHING`,
 		append([]any{a.ID, a.Collection, a.Submission, unit}, args...)...)
 	if err != nil {
 		return fmt.Errorf("write album: %w", err)
@@ -99,12 +138,12 @@ func AddAlbum(ctx context.Context, tx *store.Tx, a Album, at int64) error {
 		return fmt.Errorf("write album: %w", err)
 	}
 	if n == 0 {
-		return fmt.Errorf("%w: album key %x", ErrAlbumHeld, a.AlbumKey)
+		return fmt.Errorf("%w: album key %x, release %q", ErrAlbumHeld, a.AlbumKey, a.ReleaseID)
 	}
-	return nil
+	return addCredits(ctx, tx, albumCredit, a.ID, a.Artists)
 }
 
-// AddTrack inserts t, a track of album a, in tx.
+// AddTrack inserts t, a track of album a, and its credits in tx.
 func AddTrack(ctx context.Context, tx *store.Tx, a Album, t Track) error {
 	values := map[string]any{
 		"tracks.audio_key":       t.AudioKey,
@@ -121,7 +160,9 @@ func AddTrack(ctx context.Context, tx *store.Tx, a Album, t Track) error {
 		"tracks.artist":          t.Artist,
 		"tracks.disc":            t.Disc,
 		"tracks.track":           t.Track,
-		"tracks.title_sort_key":  sortKey(t.Title),
+		"tracks.title_sort_key":  t.TitleSortKey,
+		"tracks.mb_recording_id": nullable(t.RecordingID),
+		"tracks.mb_track_id":     nullable(t.TrackID),
 		"tracks.genre":           nullable(t.Genre),
 	}
 	cols, args, err := factColumns("tracks", values)
@@ -134,7 +175,7 @@ func AddTrack(ctx context.Context, tx *store.Tx, a Album, t Track) error {
 	if err != nil {
 		return fmt.Errorf("write track %s: %w", t.RelPath, err)
 	}
-	return nil
+	return addCredits(ctx, tx, trackCredit, t.ID, t.Artists)
 }
 
 // factColumns returns the columns of table's admission facts, in list
@@ -160,12 +201,6 @@ func factColumns(table string, values map[string]any) (string, []any, error) {
 		return "", nil, fmt.Errorf("%d %s values for %d admission facts", len(values), table, len(cols))
 	}
 	return strings.Join(cols, ", "), args, nil
-}
-
-// sortKey is the folded key a name sorts by: lowercase, with its runs
-// of white space made one space and its ends trimmed.
-func sortKey(name string) string {
-	return strings.ToLower(strings.Join(strings.Fields(name), " "))
 }
 
 // nullable stores an empty string as NULL.

@@ -26,13 +26,14 @@ import (
 // Each list drops a table only after the tables that reference it, and
 // an index goes with its table.
 var migrationTables = map[int][]string{
-	2: {"jobs"},
-	3: {"tracks", "albums", "collections", "users"},
-	4: {"settings", "settings_audit", "settings_generation"},
-	5: {"move_intents", "device_credentials", "group_quota", "member_quota", "member_preferences", "member_overrides"},
-	6: {"submission_warnings", "submission_events", "submission_files", "submissions"},
-	8: {"covers", "pictures"},
-	9: {"artist_carriers", "artist_photos"},
+	2:  {"jobs"},
+	3:  {"tracks", "albums", "collections", "users"},
+	4:  {"settings", "settings_audit", "settings_generation"},
+	5:  {"move_intents", "device_credentials", "group_quota", "member_quota", "member_preferences", "member_overrides"},
+	6:  {"submission_warnings", "submission_events", "submission_files", "submissions"},
+	8:  {"covers", "pictures"},
+	9:  {"artist_carriers", "artist_photos"},
+	13: {"track_artists", "album_artists", "artists"},
 }
 
 // migrationUndo names, per migration file's version, the statements
@@ -76,6 +77,16 @@ var migrationUndo = map[int][]string{
 		"ALTER TABLE submission_files DROP COLUMN loudness", "ALTER TABLE submission_files DROP COLUMN true_peak",
 		"ALTER TABLE submission_files DROP COLUMN original_tags",
 		"ALTER TABLE submissions DROP COLUMN loudness", "ALTER TABLE submissions DROP COLUMN true_peak",
+	},
+	// 0013 added release columns to 0012's albums and tracks; its three
+	// credit tables go with the version's tables.
+	13: {
+		"DROP INDEX albums_collection_release",
+		"ALTER TABLE albums DROP COLUMN mb_release_id", "ALTER TABLE albums DROP COLUMN mb_release_group_id",
+		"ALTER TABLE albums DROP COLUMN month", "ALTER TABLE albums DROP COLUMN day",
+		"ALTER TABLE albums DROP COLUMN original_year", "ALTER TABLE albums DROP COLUMN missing_tracks",
+		"ALTER TABLE albums DROP COLUMN release_links",
+		"ALTER TABLE tracks DROP COLUMN mb_recording_id", "ALTER TABLE tracks DROP COLUMN mb_track_id",
 	},
 	// 0012 dropped five tables and made two again in a new shape, so its
 	// undo drops what it made and restores the five as 0003 and 0005 made

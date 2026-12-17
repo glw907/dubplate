@@ -35,6 +35,9 @@ var tableOwners = map[string]tableOwner{
 	"albums":          {dir: "internal/catalog"},
 	"tracks":          {dir: "internal/catalog"},
 	"admission_moves": {dir: "internal/catalog"},
+	"artists":         {dir: "internal/catalog"},
+	"album_artists":   {dir: "internal/catalog"},
+	"track_artists":   {dir: "internal/catalog"},
 
 	"submissions":         {dir: "internal/intake"},
 	"submission_files":    {dir: "internal/intake"},
