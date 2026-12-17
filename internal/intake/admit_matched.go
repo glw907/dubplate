@@ -102,7 +102,7 @@ func matchTrack(t *builtTrack, a catalog.Album, rel *musicbrainz.AppliedRelease,
 	tt := &t.track
 	tt.Title, tt.Artist = tr.Title, tr.Artist
 	tt.TitleSortKey = catalog.SortKey(tr.Title, "", translit)
-	tt.Disc, tt.Track = cmp.Or(positiveInt(tr.Disc), tt.Disc), cmp.Or(positiveInt(tr.Track), tt.Track)
+	tt.Disc, tt.Track = cmp.Or(max(tr.Disc, 0), tt.Disc), cmp.Or(max(tr.Track, 0), tt.Track)
 	tt.RecordingID, tt.TrackID = tr.MBTrackID, tr.MBReleaseTrackID
 	tt.Artists = creditsOf(tr.Artists, tr.ArtistsSort, tr.MBArtistIDs, translit)
 	t.name = catalog.TrackName(tt.Disc, tt.Track, a.DiscTotal, tr.Title)
@@ -137,9 +137,4 @@ func positive(n int) *int {
 		return nil
 	}
 	return &n
-}
-
-// positiveInt is n, or 0 when the release gives none.
-func positiveInt(n int) int {
-	return max(n, 0)
 }

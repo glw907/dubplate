@@ -74,7 +74,7 @@ func (in *Intake) admitPass(ctx context.Context) (int, error) {
 	}
 	queue, err := store.QueryAll(ctx, in.cfg.Store, scanID, `SELECT s.id FROM submissions s
 		JOIN collections c ON c.id = s.collection_id
-		WHERE s.state = ? AND (c.intake_route = ? OR coalesce(s.mb_release_id, '') != '') `+acceptedOrder,
+		WHERE s.state = ? AND (c.intake_route = ? OR s.mb_release_id IS NOT NULL) `+acceptedOrder,
 		stateAccepted, string(routeUnlisted), stateAccepted)
 	if err != nil {
 		return taken, fmt.Errorf("read the admission queue: %w", err)

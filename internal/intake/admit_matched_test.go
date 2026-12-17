@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/glw907/dubplate/internal/engine/tagio"
+	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/store"
 )
@@ -302,11 +302,7 @@ func emptyValue(v any) bool {
 // readTags is the tag set of the file at path, as decoded JSON.
 func readTags(t *testing.T, path string) map[string]any {
 	t.Helper()
-	c, err := tagio.Parse(path)
-	if err != nil {
-		t.Fatalf("read the tags of %s: %v", path, err)
-	}
-	b, err := json.Marshal(c.Tags())
+	b, err := json.Marshal(mustTags(t, path))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -599,24 +595,18 @@ func TestAdmitIncomplete(t *testing.T) {
 	if a.release != dylanRelease {
 		t.Errorf("mb_release_id = %q, want %q", a.release, dylanRelease)
 	}
-	type missingTrack struct {
-		Disc     int     `json:"disc"`
-		Position int     `json:"position"`
-		Title    string  `json:"title"`
-		Length   float64 `json:"length"`
-	}
-	var missing []missingTrack
+	var missing []catalog.MissingTrack
 	if !a.missing.Valid {
 		t.Fatal("missing_tracks is NULL, want four tracks")
 	}
 	if err := json.Unmarshal([]byte(a.missing.String), &missing); err != nil {
 		t.Fatalf("decode missing_tracks %q: %v", a.missing.String, err)
 	}
-	wantMissing := []missingTrack{
-		{1, 4, "Man of Constant Sorrow", 190.373},
-		{1, 10, "House of the Rising Sun", 320.226},
-		{1, 16, "Hard Times in New York Town", 117.906},
-		{1, 22, "Rambling Gambling Willie", 219.466},
+	wantMissing := []catalog.MissingTrack{
+		{Disc: 1, Position: 4, Title: "Man of Constant Sorrow", Length: 190.373},
+		{Disc: 1, Position: 10, Title: "House of the Rising Sun", Length: 320.226},
+		{Disc: 1, Position: 16, Title: "Hard Times in New York Town", Length: 117.906},
+		{Disc: 1, Position: 22, Title: "Rambling Gambling Willie", Length: 219.466},
 	}
 	if !reflect.DeepEqual(missing, wantMissing) {
 		t.Errorf("missing_tracks = %+v, want %+v", missing, wantMissing)
