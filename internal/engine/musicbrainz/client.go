@@ -158,7 +158,7 @@ func (t pacedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 // context's error when ctx ends first. A background request took its
 // turn when its attempt was admitted and waits no more; a foreground
 // one yields to a queued lookup that has yielded its share (record
-// 0067).
+// 0079).
 //
 // A turn is kept only when it is due at once. One that is not is given
 // back before the wait and reserved again after it, so each kept turn

@@ -59,21 +59,28 @@ func (in *Intake) work(ctx context.Context) {
 		if err != nil && ctx.Err() == nil {
 			in.cfg.Log.Error("intake: read the check queue", "error", err)
 		}
-		for _, job := range subs {
-			mu.Lock()
-			busy := held[job.id]
-			held[job.id] = true
-			mu.Unlock()
-			if busy {
-				continue
-			}
-			select {
-			case jobs <- job:
-			case <-ctx.Done():
+		mu.Lock()
+		i := slices.IndexFunc(subs, func(q queued) bool { return !held[q.id] })
+		if i >= 0 {
+			held[subs[i].id] = true
+		}
+		mu.Unlock()
+		if i < 0 {
+			if !in.await(ctx, in.subs.wake) {
 				return
 			}
+			continue
 		}
-		if !in.await(ctx, in.subs.wake) {
+		// One job is handed out for each read of the queue, so a member's
+		// upload that arrives while every worker is busy goes ahead of
+		// the run's albums read before it (record 0079).
+		select {
+		case jobs <- subs[i]:
+		case <-in.subs.wake:
+			mu.Lock()
+			delete(held, subs[i].id)
+			mu.Unlock()
+		case <-ctx.Done():
 			return
 		}
 	}
@@ -118,14 +125,16 @@ type queued struct {
 	state state
 }
 
-// queue lists the checking and matching submissions, the checks first,
-// since a probe waits on MusicBrainz's pace and a check waits on nothing,
-// and each longest waiting first.
+// queue lists the checking and matching submissions: a member's ahead
+// of a folder-admit run's, which has an origin (record 0079); then the
+// checks first, since a probe waits on MusicBrainz's pace and a check
+// waits on nothing; and each longest waiting first.
 func (in *Intake) queue(ctx context.Context) ([]queued, error) {
 	return store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (queued, error) {
 		var q queued
 		return q, rows.Scan(&q.id, &q.state)
-	}, `SELECT id, state FROM submissions WHERE state IN (?, ?) ORDER BY state = ?, updated_at, id`,
+	}, `SELECT id, state FROM submissions WHERE state IN (?, ?)
+		ORDER BY origin_dir IS NOT NULL, state = ?, updated_at, id`,
 		stateChecking, stateMatching, stateMatching)
 }
 

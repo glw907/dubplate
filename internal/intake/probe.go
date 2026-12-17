@@ -181,6 +181,10 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 	evalDate := in.cfg.Now()
 	pctx, cancel := context.WithTimeout(ctx, p.Deadline)
 	defer cancel()
+	if run.folder {
+		// A run's requests yield to a member's at the pacer (record 0079).
+		pctx = musicbrainz.WithBackground(pctx)
+	}
 	var proposal *autotag.Proposal
 	if run.release != "" {
 		proposal, err = autotag.AlbumForRelease(pctx, p.Client, items, p.Tunables, evalDate, run.release)

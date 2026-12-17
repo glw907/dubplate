@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -63,9 +64,7 @@ func (in *Intake) admitEvery(ctx context.Context) {
 
 // admitPass removes the build directories no open journal entry names
 // and finishes an open entry first, then tries once to admit each
-// accepted submission bound for Unlisted music, an album or separate
-// tracks, and each accepted album matched to a release, in the order
-// they reached accepted, and returns how many it
+// submission admitQueue lists, in its order, and returns how many it
 // took: admitted, or refused as already in the library or as changed
 // since the gate read it. It passes over an album not yet ready, whose
 // first cover walk runs, and reports whether it passed over any. An
@@ -81,32 +80,32 @@ func (in *Intake) admitPass(ctx context.Context) (taken int, passed bool, err er
 	if err != nil {
 		return 0, false, err
 	}
-	queue, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (waiting, error) {
-		var w waiting
-		var unit gate.Unit
-		err := rows.Scan(&w.sub, &w.release, &unit, &w.acceptedAt)
-		w.oneTrack = unit == gate.UnitTrack
-		return w, err
-	}, `SELECT s.id, coalesce(s.mb_release_id, ''), s.verdict_unit,
-		coalesce((SELECT min(e.at) FROM submission_events e WHERE e.submission_id = s.id AND e.kind = ?), 0)
-		FROM submissions s JOIN collections c ON c.id = s.collection_id
-		WHERE s.state = ? AND (c.intake_route = ? OR s.mb_release_id IS NOT NULL) `+acceptedOrder,
-		stateAccepted, stateAccepted, string(routeUnlisted), stateAccepted)
-	if err != nil {
-		return taken, false, fmt.Errorf("read the admission queue: %w", err)
-	}
-	if len(queue) == 0 {
-		return taken, false, nil
-	}
-	lib, err := os.OpenRoot(in.cfg.Library)
-	if err != nil {
-		return taken, false, fmt.Errorf("open the library: %w", err)
-	}
-	defer func() { _ = lib.Close() }()
+	var lib *os.Root
+	defer func() {
+		if lib != nil {
+			_ = lib.Close()
+		}
+	}()
+	tried := make(map[id.ID]bool)
 	var errs []error
-	for _, w := range queue {
-		if ctx.Err() != nil {
+	for ctx.Err() == nil {
+		// The queue is read again after each album, so a member's album
+		// accepted during the pass goes ahead of a run's read before it
+		// (record 0079).
+		queue, err := in.admitQueue(ctx)
+		if err != nil {
+			return taken, passed, errors.Join(append(errs, err)...)
+		}
+		i := slices.IndexFunc(queue, func(w waiting) bool { return !tried[w.sub] })
+		if i < 0 {
 			break
+		}
+		w := queue[i]
+		tried[w.sub] = true
+		if lib == nil {
+			if lib, err = os.OpenRoot(in.cfg.Library); err != nil {
+				return taken, passed, fmt.Errorf("open the library: %w", err)
+			}
 		}
 		ok, err := in.ready(ctx, w)
 		if err != nil {
@@ -133,6 +132,29 @@ func (in *Intake) admitPass(ctx context.Context) (taken int, passed bool, err er
 		taken++
 	}
 	return taken, passed, errors.Join(errs...)
+}
+
+// admitQueue lists the accepted submissions the admitter takes, each
+// bound for Unlisted music or matched to a release. A member's comes
+// ahead of any a folder-admit run wrote with an origin (record 0079).
+// Within each, the first to reach accepted comes first.
+func (in *Intake) admitQueue(ctx context.Context) ([]waiting, error) {
+	queue, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (waiting, error) {
+		var w waiting
+		var unit gate.Unit
+		err := rows.Scan(&w.sub, &w.release, &unit, &w.acceptedAt)
+		w.oneTrack = unit == gate.UnitTrack
+		return w, err
+	}, `SELECT s.id, coalesce(s.mb_release_id, ''), s.verdict_unit,
+		coalesce((SELECT min(e.at) FROM submission_events e WHERE e.submission_id = s.id AND e.kind = ?), 0) AS accepted_at
+		FROM submissions s JOIN collections c ON c.id = s.collection_id
+		WHERE s.state = ? AND (c.intake_route = ? OR s.mb_release_id IS NOT NULL)
+		ORDER BY s.origin_dir IS NOT NULL, accepted_at, s.id`,
+		stateAccepted, stateAccepted, string(routeUnlisted))
+	if err != nil {
+		return nil, fmt.Errorf("read the admission queue: %w", err)
+	}
+	return queue, nil
 }
 
 // finishOpen finishes each open journal entry, of which there is at most

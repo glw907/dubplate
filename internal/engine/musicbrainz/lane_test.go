@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/glw907/dubplate/internal/engine/matcher"
 )
 
 // laneStart is the fake clock's first instant in every lane test.
@@ -164,7 +166,7 @@ func laneClient(t *testing.T, srv *httptest.Server, now func() time.Time) *Clien
 // holds.
 type holdKey struct{}
 
-// TestBackgroundYields holds record 0067's lane: a background lookup
+// TestBackgroundYields holds record 0079's lane: a background lookup
 // waits while a foreground caller does and fewer than four foreground
 // turns have passed since the last background one, it takes one turn in
 // five under steady foreground load, and its wait runs before its
@@ -418,5 +420,63 @@ func oneInFive(t *testing.T, seed uint64) {
 		if w > 5*time.Second {
 			t.Errorf("lookup %d waited %v, want at most five intervals", i, w)
 		}
+	}
+}
+
+// turnSpy records, for each request the client sends, whether its
+// context carries a background turn where pacedTransport takes it.
+type turnSpy struct {
+	next http.RoundTripper
+	mu   sync.Mutex
+	seen []bool
+}
+
+func (s *turnSpy) RoundTrip(req *http.Request) (*http.Response, error) {
+	bg, _ := req.Context().Value(turnKey{}).(*backgroundTurn)
+	s.mu.Lock()
+	s.seen = append(s.seen, bg != nil)
+	s.mu.Unlock()
+	return s.next.RoundTrip(req)
+}
+
+// TestBackgroundMarksAContext holds WithBackground, the mark a
+// folder-admit run's probe puts on its context (record 0079). Through
+// the two calls a probe makes, a search and a release lookup, every
+// request under a marked context reaches the transport with a
+// background turn, and every request under an unmarked one with none.
+// Fixture state: a stand-in that answers every search with no release
+// and every lookup with 404, so each call sends exactly one request.
+//
+// Mutation: WithBackground returns ctx unmarked.
+func TestBackgroundMarksAContext(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ws/2/release" {
+			w.Write([]byte(`{"releases": []}`)) //nolint:errcheck // best-effort write to a test stub
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	c := laneClient(t, srv, steppingClock())
+	spy := &turnSpy{next: c.http.Transport}
+	c.http.Transport = spy
+	stubSleep(t, noSleep)
+
+	items := []matcher.ItemFields{{Artist: "Portishead", Album: "Dummy"}}
+	tun := matcher.DefaultTunables()
+	calls := func(ctx context.Context) {
+		if _, err := c.SearchAlbum(ctx, items, tun); err != nil {
+			t.Fatalf("SearchAlbum: %v", err)
+		}
+		if _, _, err := c.AlbumForID(ctx, portisheadID, tun); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("AlbumForID = %v, want ErrNotFound from the stand-in's 404", err)
+		}
+	}
+
+	calls(WithBackground(context.Background()))
+	calls(context.Background())
+	want := []bool{true, true, false, false}
+	if !slices.Equal(spy.seen, want) {
+		t.Errorf("background turn at the transport, by request = %v, want %v: the marked search and lookup, then the unmarked pair", spy.seen, want)
 	}
 }
