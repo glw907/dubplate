@@ -98,7 +98,9 @@ func TrackName(disc, track, discTotal int, title string) string {
 // refuses a directory another admission took since.
 func PlaceAlbum(ctx context.Context, tx *store.Tx, coll id.ID, dir string, album id.ID) (string, error) {
 	var taken int
-	err := tx.QueryRow(ctx, `SELECT 1 FROM albums WHERE collection_id = ? AND rel_dir = ? AND unit = 'album'`,
+	// Any unit counts: a separate-tracks directory is taken as surely as
+	// an album's, though only an album's has a unique index.
+	err := tx.QueryRow(ctx, `SELECT 1 FROM albums WHERE collection_id = ? AND rel_dir = ? LIMIT 1`,
 		coll, []byte(dir)).Scan(&taken)
 	if errors.Is(err, sql.ErrNoRows) {
 		return dir, nil

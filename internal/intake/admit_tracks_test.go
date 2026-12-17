@@ -142,8 +142,10 @@ func checkOneTrackAlbums(t *testing.T, f *admitFixture, sub id.ID, titles, files
 	if len(entries) != len(titles) {
 		t.Errorf("%d files under %s, want %d: a file with no row", len(entries), tracksDir(sub), len(titles))
 	}
-	if j := journal(t, f, sub); len(j) != 1 || j["done"] != 1 {
-		t.Errorf("journal rows = %v, want one done", j)
+	// A rebuild after a stop leaves the stopped entry refused beside the
+	// done one.
+	if j := journal(t, f, sub); j["done"] != 1 || j["open"] != 0 {
+		t.Errorf("journal rows = %v, want one done and none open", j)
 	}
 }
 
@@ -342,5 +344,65 @@ func (f *admitFixture) plantLibraryTrack(t *testing.T, m identity.UserID, audio 
 	})
 	if err != nil {
 		t.Fatalf("plant a Library track: %v", err)
+	}
+}
+
+// TestAdmitTracksInterrupted stops a separate-tracks admission after
+// its plan committed and before the held track's file left the build,
+// then resumes it with a fresh Intake and with the same Intake's next
+// sweep. Fixture state: an upload of the first track alone, admitted,
+// and an upload of all three, accepted while the first was out of
+// accepted, planned with the first track marked held, and its file
+// written back into the build as a stop before the removal leaves it.
+//
+// Mutation: recovery's check of the build passes a file the plan never
+// recorded.
+func TestAdmitTracksInterrupted(t *testing.T) {
+	titles := []string{"Mysterons", "Sour Times", "Strangers"}
+	for _, resume := range []string{"restarted", "next sweep"} {
+		t.Run(resume, func(t *testing.T) {
+			f := newAdmitFixture(t)
+			m := member(t, f.h)
+			data := [][]byte{cdTrack(31, 1).encode(t), cdTrack(32, 2).encode(t), cdTrack(33, 3).encode(t)}
+			first := f.acceptedTracks(t, m, titles[:1], data[0])
+			var second createdSubmission
+			f.hold(t, first.id, func() { second = f.acceptedTracks(t, m, titles, data...) })
+			lib, p := f.planned(t, first.id)
+			if err := f.in.admitPlanned(deadline(t), lib, p); err != nil {
+				t.Fatalf("admit the first upload: %v", err)
+			}
+
+			f.planned(t, second.id)
+			if got := openEntries(t, f); got != 1 {
+				t.Fatalf("%d journal entries open after the plan, want 1", got)
+			}
+			if f.exists(t, buildDir(second.id)+"/01 Mysterons.flac") {
+				t.Fatal("the plan left the held track's file in the build")
+			}
+			f.write(t, buildDir(second.id)+"/01 Mysterons.flac", data[0])
+
+			if resume == "restarted" {
+				f.restartAdmit(t)
+				if err := f.in.startup(deadline(t)); err != nil {
+					t.Fatalf("startup: %v", err)
+				}
+			} else {
+				f.in.sweep(deadline(t))
+			}
+			f.admitAll(t)
+
+			// The rebuild leaves the held track out, so the kept tracks
+			// take the upload's first two numbers.
+			checkOneTrackAlbums(t, f, second.id, []string{"Sour Times", "Strangers"}, []string{"02.flac", "03.flac"},
+				[]string{"01 Sour Times.flac", "02 Strangers.flac"})
+			if v := verdictOf(t, f, second.id, "01.flac"); v != "already_in_library" {
+				t.Errorf("the held track's verdict = %q, want already_in_library", v)
+			}
+			if got := openEntries(t, f); got != 0 {
+				t.Errorf("%d journal entries open, want 0", got)
+			}
+			checkGone(t, f, second)
+			assertStatesMatchEvents(t, f.h)
+		})
 	}
 }

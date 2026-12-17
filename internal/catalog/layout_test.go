@@ -1,12 +1,14 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
 	"strings"
 	"testing"
 
 	"github.com/glw907/dubplate/internal/fsys"
 	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -108,5 +110,33 @@ func TestPlaceTracks(t *testing.T) {
 	plantAlbumAt(t, h, owner, coll, id.ID{0x77}, "Tracks/c0ffee00")
 	if got := placed(); got != "Tracks/c0ffee00123400000000000000000000" {
 		t.Errorf("upload at %q, want Tracks/c0ffee00123400000000000000000000", got)
+	}
+}
+
+// TestPlaceAlbumPassesOverTracks: an album whose names lay it at a
+// separate-tracks directory takes a suffix, though no unique index
+// covers a one-track album's directory. Fixture state: one one-track
+// album at Tracks/c0ffee00.
+func TestPlaceAlbumPassesOverTracks(t *testing.T) {
+	h := openStore(t)
+	owner := insertUser(t, h, userSpec{admin: true, createdAt: 1})
+	coll := plantCollection(t, h, owner, "tracks")
+	sub := plantSubmission(t, h, owner, coll)
+	var dir string
+	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+		err := AddAlbum(ctx, tx, Album{ID: id.ID{0x77}, Collection: coll, Submission: sub, User: identity.UserID(owner),
+			Source: "bought", AlbumKey: bytes.Repeat([]byte{0x77}, 32), RelDir: "Tracks/c0ffee00", Title: "Glory Box",
+			Artist: "Portishead", DiscTotal: 1, OneTrack: true}, 1)
+		if err != nil {
+			return err
+		}
+		dir, err = PlaceAlbum(ctx, tx, coll, AlbumDir("Tracks", "c0ffee00"), id.ID{0x1a, 0x2b, 0x3c, 0x4d})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dir != "Tracks/c0ffee00 [1a2b3c4d]" {
+		t.Errorf("album at %q, want Tracks/c0ffee00 [1a2b3c4d]", dir)
 	}
 }
