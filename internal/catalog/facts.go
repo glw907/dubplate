@@ -26,7 +26,7 @@ var admissionFacts = []fact{
 	{"album loudness and true peak", "albums.true_peak", "submissions.true_peak, the gate's highest; for a separate track, its own"},
 	{"the hash and size of the file as admitted", "tracks.file_hash", "the SHA-256 of the built file, its tags written"},
 	{"the hash and size of the file as admitted", "tracks.size", "the built file's byte count"},
-	{"the path within the collection", "albums.rel_dir", "record 0081's layout over the entered names; for separate tracks, Tracks/ and the first 8 hex of the submission id"},
+	{"the path within the collection", "albums.rel_dir", "record 0081's layout over the release's names, else the entered ones; for separate tracks, Tracks/ and the first 8 hex of the submission id"},
 	{"the path within the collection", "tracks.rel_path", "record 0081's layout over the album and the track"},
 	{"the release, release group, recording, and track ids", "albums.mb_release_id", "the stored release's mb_albumid; NULL with no release"},
 	{"the release, release group, recording, and track ids", "albums.mb_release_group_id", "the stored release's mb_releasegroupid"},

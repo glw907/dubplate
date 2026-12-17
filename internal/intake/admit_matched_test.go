@@ -627,3 +627,39 @@ func TestAdmitIncomplete(t *testing.T) {
 	}
 	assertStatesMatchEvents(t, f.h)
 }
+
+// TestStoredMatchGuards refuses a stored match admission can't trust: a
+// release whose id is not the one the submission records, so the
+// release index would key on another release, and two files paired with
+// one track, which would share a name in the build.
+//
+// Mutation: readStoredMatch skips the id check.
+// Mutation: pairedTracks lets two files share a track.
+func TestStoredMatchGuards(t *testing.T) {
+	const release = "11111111-1111-4111-8111-111111111111"
+	match := func(releaseID, albumID string, pairs string) string {
+		return `{"release_id": "` + releaseID + `", "pairs": ` + pairs + `, "release": {"mb_albumid": "` + albumID +
+			`", "tracks": [{"title": "One", "track": 1}, {"title": "Two", "track": 2}]}}`
+	}
+	tests := []struct {
+		name, candidate string
+		wantErr         bool
+	}{
+		{"the submission's release", match(release, release, `[{"item": 0, "track": 1}, {"item": 1, "track": 2}]`), false},
+		{"another release under the submission's id", match(release, "22222222-2222-4222-8222-222222222222",
+			`[{"item": 0, "track": 1}, {"item": 1, "track": 2}]`), true},
+		{"a release with no id", match(release, "", `[{"item": 0, "track": 1}, {"item": 1, "track": 2}]`), true},
+		{"two files paired with one track", match(release, release, `[{"item": 0, "track": 1}, {"item": 1, "track": 1}]`), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mc, err := readStoredMatch(tt.candidate, release)
+			if err == nil {
+				_, err = pairedTracks(mc, 2)
+			}
+			if (err != nil) != tt.wantErr {
+				t.Errorf("err = %v, want an error %v", err, tt.wantErr)
+			}
+		})
+	}
+}

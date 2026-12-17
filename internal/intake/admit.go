@@ -481,7 +481,7 @@ func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 	var mc *matchCandidate
 	var pairs map[int]musicbrainz.AppliedTrack
 	if s.release != "" && !b.album.OneTrack {
-		if mc, err = readStoredMatch(s.candidate); err != nil {
+		if mc, err = readStoredMatch(s.candidate, s.release); err != nil {
 			return nil, err
 		}
 		if pairs, err = pairedTracks(mc, audio); err != nil {

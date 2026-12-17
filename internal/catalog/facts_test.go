@@ -114,7 +114,8 @@ type factsFixture struct {
 // at 1700000000000000 as an album of its own under the upload's Tracks
 // directory, with no year, no store link, and its track's level as the
 // album's; a matched album of two discs, its one file the second disc's
-// track, the first missing, its release sold at one link and listed at
+// track, the first missing, its release sold at one https link and one
+// http link and listed at
 // another, its artist with a sort name that differs from the name, its
 // file arriving with a lyric, a stale release id, a stale disambiguation,
 // and a compilation flag; and a matched various-artists album whose one
@@ -123,6 +124,7 @@ type factsFixture struct {
 //
 // Mutation: SortKey folds the name and never the sort name.
 // Mutation: PurchaseLinks keeps every link.
+// Mutation: PurchaseLinks keeps an http link.
 // Mutation: AddTrack writes no credit rows.
 func TestAdmissionFacts(t *testing.T) {
 	h := openStore(t)
@@ -367,6 +369,7 @@ func TestAdmissionFacts(t *testing.T) {
 				Links: PurchaseLinks([]musicbrainz.ArtistLink{
 					{Type: "discogs", URL: "https://www.discogs.com/release/42"},
 					{Type: "purchase for download", URL: "https://shop.example.invalid/two-sides"},
+					{Type: "purchase for mail-order", URL: "http://shop.example.invalid/two-sides-cd"},
 				}),
 				Artists:  []Credit{probeBand},
 				Loudness: f(-19.00), TruePeak: f(-0.50),

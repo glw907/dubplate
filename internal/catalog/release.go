@@ -39,11 +39,12 @@ type Link struct {
 
 // PurchaseLinks are the purchase relations among a release's links, the
 // ones MusicBrainz types "purchase for download" or "purchase for
-// mail-order", in their order (#86).
+// mail-order", in their order (#86). Only an https address is kept,
+// since a member follows it.
 func PurchaseLinks(links []musicbrainz.ArtistLink) []Link {
 	var out []Link
 	for _, l := range links {
-		if strings.HasPrefix(l.Type, "purchase for ") {
+		if strings.HasPrefix(l.Type, "purchase for ") && strings.HasPrefix(l.URL, "https://") {
 			out = append(out, Link{Type: l.Type, URL: l.URL})
 		}
 	}

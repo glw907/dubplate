@@ -12,9 +12,10 @@ import (
 
 // readStoredMatch reads the release and the pairs an accepted album's
 // match_candidate stores, the release's text made safe as a name from
-// MusicBrainz is (record 0077). A candidate that stores no release can
-// admit nothing, so it is an error.
-func readStoredMatch(candidate string) (*matchCandidate, error) {
+// MusicBrainz is (record 0077). A candidate that stores no release, or
+// a release whose id is not release, the submission's, can admit
+// nothing: the release index keys on that id.
+func readStoredMatch(candidate, release string) (*matchCandidate, error) {
 	var raw any
 	if err := json.Unmarshal([]byte(candidate), &raw); err != nil {
 		return nil, fmt.Errorf("read the stored match: %w", err)
@@ -29,6 +30,10 @@ func readStoredMatch(candidate string) (*matchCandidate, error) {
 	}
 	if mc.Release == nil {
 		return nil, fmt.Errorf("the stored match of release %s holds no release to tag from", mc.ReleaseID)
+	}
+	if mc.ReleaseID != release || mc.Release.MBAlbumID != release {
+		return nil, fmt.Errorf("the stored match names release %q and tags from %q, the submission's %q",
+			mc.ReleaseID, mc.Release.MBAlbumID, release)
 	}
 	return &mc, nil
 }
@@ -79,13 +84,16 @@ func matchAlbum(a *catalog.Album, mc *matchCandidate, translit func(rune) (strin
 
 // pairedTracks maps each kept audio file, by its index in rel_path
 // order, to the release track it matched. A pair that names no file of
-// count or no track of the release is an error.
+// count or no track of the release, or a track another pair names, is
+// an error.
 func pairedTracks(mc *matchCandidate, count int) (map[int]musicbrainz.AppliedTrack, error) {
 	out := make(map[int]musicbrainz.AppliedTrack, len(mc.Pairs))
+	taken := make(map[int]bool, len(mc.Pairs))
 	for _, p := range mc.Pairs {
-		if p.Item < 0 || p.Item >= count || p.Track < 1 || p.Track > len(mc.Release.Tracks) {
+		if p.Item < 0 || p.Item >= count || p.Track < 1 || p.Track > len(mc.Release.Tracks) || taken[p.Track] {
 			return nil, fmt.Errorf("the stored match pairs file %d with track %d of %d", p.Item, p.Track, len(mc.Release.Tracks))
 		}
+		taken[p.Track] = true
 		out[p.Item] = mc.Release.Tracks[p.Track-1]
 	}
 	if len(out) != count {
