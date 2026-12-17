@@ -196,13 +196,13 @@ func gradeLedger(l *analysis.AlbumInfoLedger) (compared int, err error) {
 			continue
 		}
 
-		tun, tunErr := mergeProfile(matcher.DefaultTunables(), c.Profile)
+		tun, opts, tunErr := mergeProfile(matcher.DefaultTunables(), c.Profile)
 		if tunErr != nil {
 			errs = append(errs, fmt.Errorf("row %s/%s: %w", row.CaseID, row.ReleaseMBID, tunErr))
 			continue
 		}
 
-		got, transErr := musicbrainz.TranslateAlbum(rel, tun)
+		got, transErr := musicbrainz.TranslateAlbum(rel, opts, tun.Preferred.Countries)
 		if transErr != nil {
 			errs = append(errs, fmt.Errorf("row %s/%s: translate: %w", row.CaseID, row.ReleaseMBID, transErr))
 			continue
@@ -227,7 +227,7 @@ func gradeLedger(l *analysis.AlbumInfoLedger) (compared int, err error) {
 			errs = append(errs, fmt.Errorf("row %s/%s: merged target %s: %w", row.CaseID, row.ReleaseMBID, actualID, actualErr))
 			continue
 		}
-		actualInfo, actualTransErr := musicbrainz.TranslateAlbum(actualRel, tun)
+		actualInfo, actualTransErr := musicbrainz.TranslateAlbum(actualRel, opts, tun.Preferred.Countries)
 		if actualTransErr != nil {
 			errs = append(errs, fmt.Errorf("row %s/%s: merged target %s: translate: %w", row.CaseID, row.ReleaseMBID, actualID, actualTransErr))
 			continue

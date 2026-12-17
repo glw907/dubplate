@@ -45,7 +45,7 @@ func TestTranslateAlbum_PlainSingleMediumRelease(t *testing.T) {
 		}},
 	}
 
-	got, err := TranslateAlbum(rel, matcher.DefaultTunables())
+	got, err := TranslateAlbum(rel, DefaultOptions(), nil)
 	if err != nil {
 		t.Fatalf("TranslateAlbum: %v", err)
 	}
@@ -87,10 +87,10 @@ func TestTranslateAlbum_MediumsCountsUnfilteredWhileTracksAreFiltered(t *testing
 		},
 	}
 
-	tun := matcher.DefaultTunables()
-	tun.IgnoredMedia = []string{"Vinyl"}
+	opts := DefaultOptions()
+	opts.IgnoredMedia = []string{"Vinyl"}
 
-	got, err := TranslateAlbum(rel, tun)
+	got, err := TranslateAlbum(rel, opts, nil)
 	if err != nil {
 		t.Fatalf("TranslateAlbum: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestTranslateAlbum_MediumsCountsUnfilteredWhileTracksAreFiltered(t *testing
 
 // TestTranslateAlbum_VariousArtistsOverwritesArtistFields proves the VA
 // override reaches the full composition: AlbumInfo.Artist becomes
-// tun.VAName and AlbumInfo.VA is true.
+// opts.VAName and AlbumInfo.VA is true.
 func TestTranslateAlbum_VariousArtistsOverwritesArtistFields(t *testing.T) {
 	rel := &Release{
 		ID:           "rel-va",
@@ -120,7 +120,7 @@ func TestTranslateAlbum_VariousArtistsOverwritesArtistFields(t *testing.T) {
 		}},
 	}
 
-	got, err := TranslateAlbum(rel, matcher.DefaultTunables())
+	got, err := TranslateAlbum(rel, DefaultOptions(), nil)
 	if err != nil {
 		t.Fatalf("TranslateAlbum: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestTranslateAlbum_NoEventsNoDateFallsBackToOriginalDate(t *testing.T) {
 		}},
 	}
 
-	got, err := TranslateAlbum(rel, matcher.DefaultTunables())
+	got, err := TranslateAlbum(rel, DefaultOptions(), nil)
 	if err != nil {
 		t.Fatalf("TranslateAlbum: %v", err)
 	}
@@ -186,7 +186,7 @@ func TestTranslateAlbum_LabelAndCatalogNumAreGuardedDifferently(t *testing.T) {
 		}},
 	}
 
-	got, err := TranslateAlbum(rel, matcher.DefaultTunables())
+	got, err := TranslateAlbum(rel, DefaultOptions(), nil)
 	if err != nil {
 		t.Fatalf("TranslateAlbum: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestTranslateAlbum_LabelAndCatalogNumAreGuardedDifferently(t *testing.T) {
 // panicking on a release whose artist-credit is empty.
 func TestTranslateAlbum_MalformedReleaseWrapsSentinel(t *testing.T) {
 	rel := &Release{ID: "rel-bad", Title: "Bad Album"}
-	_, err := TranslateAlbum(rel, matcher.DefaultTunables())
+	_, err := TranslateAlbum(rel, DefaultOptions(), nil)
 	if err == nil {
 		t.Fatal("TranslateAlbum returned no error for a release with empty artist-credit")
 	}
@@ -285,9 +285,7 @@ func TestPreferredReleaseEvent_MeasuredTable(t *testing.T) {
 		{"configured order wins", []string{"US", "GB"}, "US", "2001-03-04"},
 	}
 	for _, tt := range tests {
-		tun := matcher.DefaultTunables()
-		tun.Preferred.Countries = tt.countries
-		gotCountry, gotDate := preferredReleaseEvent(&rel, tun)
+		gotCountry, gotDate := preferredReleaseEvent(&rel, tt.countries)
 		if gotCountry != tt.wantCountry || gotDate != tt.wantDate {
 			t.Errorf("%s: preferredReleaseEvent(%v) = (%q, %q), want (%q, %q)",
 				tt.name, tt.countries, gotCountry, gotDate, tt.wantCountry, tt.wantDate)
@@ -300,10 +298,7 @@ func TestPreferredReleaseEvent_MeasuredTable(t *testing.T) {
 // that a later event in the same list is still reachable.
 func TestPreferredReleaseEvent_NullAreaIsSkipped(t *testing.T) {
 	rel := loadTestdata[Release](t, "preferred_country_null_area.json")
-	tun := matcher.DefaultTunables()
-	tun.Preferred.Countries = []string{"GB"}
-
-	gotCountry, gotDate := preferredReleaseEvent(&rel, tun)
+	gotCountry, gotDate := preferredReleaseEvent(&rel, []string{"GB"})
 	if gotCountry != "GB" || gotDate != "1999-01-02" {
 		t.Errorf("preferredReleaseEvent = (%q, %q), want (\"GB\", \"1999-01-02\")", gotCountry, gotDate)
 	}
@@ -317,10 +312,7 @@ func TestPreferredReleaseEvent_NullAreaIsSkipped(t *testing.T) {
 // configured "XW".
 func TestPreferredReleaseEvent_ReturnsConfiguredStringNotAreaCode(t *testing.T) {
 	rel := loadTestdata[Release](t, "preferred_country_multi_area.json")
-	tun := matcher.DefaultTunables()
-	tun.Preferred.Countries = []string{"XW"}
-
-	gotCountry, gotDate := preferredReleaseEvent(&rel, tun)
+	gotCountry, gotDate := preferredReleaseEvent(&rel, []string{"XW"})
 	if gotCountry != "XW" || gotDate != "1999-01-02" {
 		t.Errorf("preferredReleaseEvent = (%q, %q), want (\"XW\", \"1999-01-02\")", gotCountry, gotDate)
 	}
@@ -331,7 +323,7 @@ func TestPreferredReleaseEvent_ReturnsConfiguredStringNotAreaCode(t *testing.T) 
 // yields ("", ""), the zero-value mapping of beets' (None, None).
 func TestPreferredReleaseEvent_NoEventsNoCountryYieldsEmpty(t *testing.T) {
 	rel := loadTestdata[Release](t, "no_release_events_no_country.json")
-	gotCountry, gotDate := preferredReleaseEvent(&rel, matcher.DefaultTunables())
+	gotCountry, gotDate := preferredReleaseEvent(&rel, nil)
 	if gotCountry != "" || gotDate != "" {
 		t.Errorf("preferredReleaseEvent = (%q, %q), want (\"\", \"\")", gotCountry, gotDate)
 	}

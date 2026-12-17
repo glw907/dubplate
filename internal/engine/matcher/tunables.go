@@ -19,13 +19,12 @@ import (
 var errInvalidTunable = errors.New("invalid tunable")
 
 // Tunables is beets' shipped match-time configuration: every field the
-// distance and recommendation path reads, plus eight that only
-// internal/engine/musicbrainz reads while building candidates
-// (IgnoredMedia, IgnoreDataTracks, IgnoreVideoTracks, SearchLimit,
-// ExtraTags, Languages, IgnoredAliasTypes, and VAName). Each
-// field carries pinned beets' shipped default and the
-// config_default.yaml or plugin-source line that proves it. A
-// match-time key absent here moves no verdict.
+// distance and recommendation path reads. Each field carries pinned
+// beets' shipped default and the config_default.yaml or plugin-source
+// line that proves it. A match-time key absent here moves no verdict.
+// The keys that shape a candidate before it is scored are
+// internal/engine/musicbrainz's Options, and Preferred.Countries is
+// read by both packages.
 type Tunables struct {
 	// StrongRecThresh is the distance below which a match earns a
 	// "strong" recommendation. The comparison is strict "<"
@@ -68,18 +67,6 @@ type Tunables struct {
 	// (config_default.yaml:200).
 	Required []string
 
-	// IgnoredMedia is match.ignored_media: media type strings excluded
-	// before scoring. Default [] (empty) (config_default.yaml:201).
-	IgnoredMedia []string
-
-	// IgnoreDataTracks is match.ignore_data_tracks. Default true
-	// (config_default.yaml:202).
-	IgnoreDataTracks bool
-
-	// IgnoreVideoTracks is match.ignore_video_tracks. Default true
-	// (config_default.yaml:203).
-	IgnoreVideoTracks bool
-
 	// TrackLengthGrace is match.track_length_grace, in seconds:
 	// subtracted from the absolute track-length difference before it
 	// is ratioed against TrackLengthMax (autotag/distance.py:376-379,
@@ -91,11 +78,6 @@ type Tunables struct {
 	// (autotag/distance.py:382-385, 411). Default 30
 	// (config_default.yaml:205).
 	TrackLengthMax float64
-
-	// SearchLimit is the metadata-source plugin's own search_limit
-	// subkey, not a top-level match: key
-	// (metadata_plugins.py:203,421). Default 5.
-	SearchLimit int
 
 	// DataSourcePenalties is the loaded metadata source set
 	// AddDataSource's get_penalty(after) scans before falling back to
@@ -109,26 +91,10 @@ type Tunables struct {
 	// "MusicBrainz". Default {"MusicBrainz": 0.5}.
 	DataSourcePenalties map[string]float64
 
-	// ExtraTags is the musicbrainz plugin's own extra_tags subkey, not
-	// a config_default.yaml entry (beetsplug/musicbrainz.py:286).
-	// Default [] (empty).
-	ExtraTags []string
-
 	// Timid is import.timid: whether every match, not only a low-
 	// confidence one, stops for confirmation. Default false
 	// (config_default.yaml:28).
 	Timid bool
-
-	// Languages is import.languages: locale preference order for a
-	// candidate's preferred-alias selection. Default [] (empty)
-	// (config_default.yaml:33), which makes _preferred_alias
-	// unreachable by default.
-	Languages []string
-
-	// IgnoredAliasTypes is import.ignored_alias_types: alias type
-	// names excluded from preferred-alias selection. Default [] (empty)
-	// (config_default.yaml:59).
-	IgnoredAliasTypes []string
 
 	// Quiet is import.quiet: whether a "none" recommendation runs
 	// NoneRecAction without asking. Default false
@@ -144,14 +110,6 @@ type Tunables struct {
 	// "none" recommendation when not Quiet. Default "ask"
 	// (config_default.yaml:35).
 	NoneRecAction Action
-
-	// VAName is the va_name config key: the artist string every
-	// artist field is overwritten with on a various-artists release
-	// (beetsplug/musicbrainz.py:673-681). Default "Various Artists"
-	// (config_default.yaml:107). It moves no distance, because the
-	// album artist component is skipped entirely when AlbumInfo.VA
-	// (addAlbumArtist). It does move AlbumInfo.Artist.
-	VAName string
 
 	// Compat selects which ledgered beets defects scoring reproduces.
 	// Default [FullCompat].
@@ -252,21 +210,13 @@ func DefaultTunables() Tunables {
 		},
 		Ignored:             nil,
 		Required:            nil,
-		IgnoredMedia:        nil,
-		IgnoreDataTracks:    true,
-		IgnoreVideoTracks:   true,
 		TrackLengthGrace:    10,
 		TrackLengthMax:      30,
-		SearchLimit:         5,
 		DataSourcePenalties: map[string]float64{"MusicBrainz": 0.5},
-		ExtraTags:           nil,
 		Timid:               false,
-		Languages:           nil,
-		IgnoredAliasTypes:   nil,
 		Quiet:               false,
 		QuietFallback:       ActionSkip,
 		NoneRecAction:       ActionAsk,
-		VAName:              "Various Artists",
 		Compat:              FullCompat(),
 	}
 	return tun

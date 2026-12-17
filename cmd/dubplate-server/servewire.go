@@ -458,6 +458,9 @@ func newProbeWiring(stateDir string) (probeWiring, error) {
 		return w, nil
 	}
 	w.tunables.Transliterate = table.Lookup
+	if err := w.tunables.Validate(); err != nil {
+		return probeWiring{}, fmt.Errorf("matcher settings: %w", err)
+	}
 	return w, nil
 }
 

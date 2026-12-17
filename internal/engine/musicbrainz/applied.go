@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/glw907/dubplate/internal/engine/matcher"
 )
 
 // An AppliedRelease is a release as beets applies it to the files it
@@ -108,8 +106,10 @@ var libraryApply = ApplyConfig{OriginalDate: true, PerDiscNumbering: true}
 // pseudo-release, actual is the release it translates, and the dates,
 // the label, the catalog number, the barcode, the ASIN, the country, and
 // the disc count are actual's, as in _merge_pseudo_and_actual_album
-// (beetsplug/musicbrainz.py:203-240); actual is nil otherwise.
-func ApplyRelease(rel, actual *Release, tun matcher.Tunables, cfg ApplyConfig) (*AppliedRelease, error) {
+// (beetsplug/musicbrainz.py:203-240); actual is nil otherwise. countries
+// is the matcher's Tunables.Preferred.Countries, which picks the release
+// event the country and the dates come from.
+func ApplyRelease(rel, actual *Release, opts Options, countries []string, cfg ApplyConfig) (*AppliedRelease, error) {
 	if err := rel.validate(); err != nil {
 		return nil, err
 	}
@@ -117,17 +117,17 @@ func ApplyRelease(rel, actual *Release, tun matcher.Tunables, cfg ApplyConfig) (
 		return nil, fmt.Errorf("musicbrainz: release %s carries %d bytes of artist credits, over %d: %w",
 			rel.ID, n, maxCreditText, errMalformed)
 	}
-	a := albumFields(rel, tun)
+	a := albumFields(rel, opts, countries)
 	// The links are the sold release's, so a pseudo-release takes actual's.
 	sold := rel
 	if actual != nil {
 		if err := actual.validate(); err != nil {
 			return nil, err
 		}
-		a.physical = physicalFields(actual, extractTracks(actual, tun), tun)
+		a.physical = physicalFields(actual, extractTracks(actual, opts), countries)
 		sold = actual
 	}
-	applied := a.applied(rel, tun, cfg)
+	applied := a.applied(rel, opts, cfg)
 	// A release's links are written where a member follows them, so only
 	// an https address is kept.
 	applied.Links = links(sold.Relations, true)
@@ -181,12 +181,12 @@ type albumBuild struct {
 	tracks []builtTrack
 }
 
-func albumFields(rel *Release, tun matcher.Tunables) albumBuild {
-	built := extractTracks(rel, tun)
-	b := albumBuild{physical: physicalFields(rel, built, tun), tracks: built}
-	b.artist = artistCredits(rel.ArtistCredit, tun)
+func albumFields(rel *Release, opts Options, countries []string) albumBuild {
+	built := extractTracks(rel, opts)
+	b := albumBuild{physical: physicalFields(rel, built, countries), tracks: built}
+	b.artist = artistCredits(rel.ArtistCredit, opts)
 	if rel.ArtistCredit[0].Artist.ID == VariousArtistsID {
-		va := tun.VAName
+		va := opts.VAName
 		b.artist.name, b.artist.sort, b.artist.credit = va, va, va
 		b.artist.names, b.artist.sorts, b.artist.credits = []string{va}, []string{va}, []string{va}
 	}
@@ -196,7 +196,7 @@ func albumFields(rel *Release, tun matcher.Tunables) albumBuild {
 
 // physicalFields are rel's physical values; built is its kept tracks,
 // from which the media name comes.
-func physicalFields(rel *Release, built []builtTrack, tun matcher.Tunables) physical {
+func physicalFields(rel *Release, built []builtTrack, countries []string) physical {
 	p := physical{media: deriveMedia(built), mediums: len(rel.Media)}
 	p.origYear, p.origMonth, p.origDay = dateParts(rel.ReleaseGroup.FirstReleaseDate)
 	if len(rel.LabelInfo) > 0 {
@@ -207,7 +207,7 @@ func physicalFields(rel *Release, built []builtTrack, tun matcher.Tunables) phys
 		}
 	}
 	p.barcode, p.asin = deref(rel.Barcode), deref(rel.ASIN)
-	country, date := preferredReleaseEvent(rel, tun)
+	country, date := preferredReleaseEvent(rel, countries)
 	p.country = country
 	if date != "" {
 		p.year, p.month, p.day = dateParts(date)
@@ -219,10 +219,10 @@ func physicalFields(rel *Release, built []builtTrack, tun matcher.Tunables) phys
 
 // applied projects b into the values beets writes to each item, with
 // the date and numbering settings of cfg applied.
-func (b albumBuild) applied(rel *Release, tun matcher.Tunables, cfg ApplyConfig) *AppliedRelease {
+func (b albumBuild) applied(rel *Release, opts Options, cfg ApplyConfig) *AppliedRelease {
 	albumType, albumTypes := albumTypes(rel.ReleaseGroup)
 	a := &AppliedRelease{
-		Album:              keyWithPreferredAlias(rel.Aliases, rel.Title, tun),
+		Album:              keyWithPreferredAlias(rel.Aliases, rel.Title, opts),
 		AlbumArtist:        b.artist.name,
 		AlbumArtistCredit:  b.artist.credit,
 		AlbumArtistSort:    b.artist.sort,
@@ -259,15 +259,15 @@ func (b albumBuild) applied(rel *Release, tun matcher.Tunables, cfg ApplyConfig)
 
 	a.Tracks = make([]AppliedTrack, len(b.tracks))
 	for i, t := range b.tracks {
-		a.Tracks[i] = b.appliedTrack(t, tun, cfg)
+		a.Tracks[i] = b.appliedTrack(t, opts, cfg)
 	}
 	return a
 }
 
 // appliedTrack is t's own values, its empty ones filled from the album's
 // as merge_with_album does.
-func (b albumBuild) appliedTrack(t builtTrack, tun matcher.Tunables, cfg ApplyConfig) AppliedTrack {
-	artist := artistCredits(resolvedTrackCredit(t.Track), tun).synced().orAlbum(b.artist).synced()
+func (b albumBuild) appliedTrack(t builtTrack, opts Options, cfg ApplyConfig) AppliedTrack {
+	artist := artistCredits(resolvedTrackCredit(t.Track), opts).synced().orAlbum(b.artist).synced()
 	at := AppliedTrack{
 		Title:            t.Info.Title,
 		Artist:           artist.name,
@@ -360,12 +360,12 @@ type creditFields struct {
 // artistCredits flattens an artist-credit array as
 // _parse_artist_credits does: a preferred alias supplies the name and the
 // sort name, and the credited name is the credit's own.
-func artistCredits(parts []creditPart, tun matcher.Tunables) creditFields {
+func artistCredits(parts []creditPart, opts Options) creditFields {
 	var c creditFields
 	var name, sort, credit strings.Builder
 	for _, p := range parts {
 		n, s := p.Artist.Name, p.Artist.SortName
-		if al := preferredAlias(p.Artist.Aliases, tun); al != nil {
+		if al := preferredAlias(p.Artist.Aliases, opts); al != nil {
 			n, s = al.Name, al.SortName
 		}
 		c.ids = append(c.ids, p.Artist.ID)

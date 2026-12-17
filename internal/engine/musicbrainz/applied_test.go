@@ -11,8 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/glw907/dubplate/internal/engine/matcher"
 )
 
 // boundedRelease is a one-track release whose album credit carries a
@@ -43,7 +41,7 @@ func TestAlbumForIDKeepsAnOversizedCandidate(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(body))}, nil
 	}))
 
-	info, lookup, err := c.AlbumForID(context.Background(), rel.ID, matcher.DefaultTunables())
+	info, lookup, err := c.AlbumForID(context.Background(), rel.ID, nil)
 	if err != nil {
 		t.Fatalf("AlbumForID: %v", err)
 	}
@@ -71,7 +69,7 @@ func TestApplyReleaseBoundsCreditText(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := ApplyRelease(boundedRelease(tt.joinLen), nil, matcher.DefaultTunables(), libraryApply)
+			got, err := ApplyRelease(boundedRelease(tt.joinLen), nil, DefaultOptions(), nil, libraryApply)
 			if refused := errors.Is(err, errMalformed); refused != tt.refused {
 				t.Fatalf("ApplyRelease error = %v, want refused %v", err, tt.refused)
 			}
@@ -105,7 +103,7 @@ func TestAppliedReleaseLinks(t *testing.T) {
 		rel.Relations = append(rel.Relations, urlRel("streaming", "https://stream.example.com/"+strconv.Itoa(i)))
 	}
 
-	got, err := ApplyRelease(rel, nil, matcher.DefaultTunables(), libraryApply)
+	got, err := ApplyRelease(rel, nil, DefaultOptions(), nil, libraryApply)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +140,7 @@ func TestAppliedReleaseLinksOfAPseudoRelease(t *testing.T) {
 	actual.ID = "44444444-4444-4444-8444-444444444444"
 	actual.Relations = urlRel(sold)
 
-	got, err := ApplyRelease(pseudo, actual, matcher.DefaultTunables(), libraryApply)
+	got, err := ApplyRelease(pseudo, actual, DefaultOptions(), nil, libraryApply)
 	if err != nil {
 		t.Fatal(err)
 	}

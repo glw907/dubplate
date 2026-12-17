@@ -463,12 +463,11 @@ func TestBackgroundMarksAContext(t *testing.T) {
 	stubSleep(t, noSleep)
 
 	items := []matcher.ItemFields{{Artist: "Portishead", Album: "Dummy"}}
-	tun := matcher.DefaultTunables()
 	calls := func(ctx context.Context) {
-		if _, err := c.SearchAlbum(ctx, items, tun); err != nil {
+		if _, err := c.SearchAlbum(ctx, items); err != nil {
 			t.Fatalf("SearchAlbum: %v", err)
 		}
-		if _, _, err := c.AlbumForID(ctx, portisheadID, tun); !errors.Is(err, ErrNotFound) {
+		if _, _, err := c.AlbumForID(ctx, portisheadID, nil); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("AlbumForID = %v, want ErrNotFound from the stand-in's 404", err)
 		}
 	}

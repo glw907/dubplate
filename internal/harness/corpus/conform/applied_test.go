@@ -111,7 +111,7 @@ func compareApplied(dir string, c *cassette.Case) (int, error) {
 			return 0, err
 		}
 	}
-	tun, err := mergeProfile(matcher.DefaultTunables(), c.Profile)
+	tun, opts, err := mergeProfile(matcher.DefaultTunables(), c.Profile)
 	if err != nil {
 		return 0, fmt.Errorf("case %s: %w", c.ID, err)
 	}
@@ -119,7 +119,7 @@ func compareApplied(dir string, c *cassette.Case) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("case %s: %w", c.ID, err)
 	}
-	applied, err := musicbrainz.ApplyRelease(rel, actual, tun, cfg)
+	applied, err := musicbrainz.ApplyRelease(rel, actual, opts, tun.Preferred.Countries, cfg)
 	if err != nil {
 		return 0, fmt.Errorf("case %s: apply: %w", c.ID, err)
 	}

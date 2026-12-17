@@ -10,8 +10,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/glw907/dubplate/internal/engine/matcher"
 )
 
 // researchRelease is the release lookup recorded in the intake web and
@@ -142,7 +140,7 @@ func TestAlbumForIDReturnsTheCredits(t *testing.T) {
 	})
 	c := newTestClient(t, rt)
 
-	_, got, err := c.AlbumForID(context.Background(), "76df3287-6cda-33eb-8e9a-044b5e15ffdd", matcher.DefaultTunables())
+	_, got, err := c.AlbumForID(context.Background(), "76df3287-6cda-33eb-8e9a-044b5e15ffdd", nil)
 	if err != nil {
 		t.Fatalf("AlbumForID: %v", err)
 	}

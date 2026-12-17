@@ -83,6 +83,9 @@ type ClientConfig struct {
 	// Interval is the least time between two requests the client sends,
 	// retries included.
 	Interval time.Duration
+	// Options shape every candidate the client builds. Nil means
+	// [DefaultOptions], beets' shipped values.
+	Options *Options
 }
 
 // Client is a MusicBrainz WS/2 client that paces and retries as beets
@@ -95,6 +98,7 @@ type Client struct {
 	now       func() time.Time
 	pace      *rate.Limiter
 	interval  time.Duration
+	opts      Options
 	// lane is the two lanes' bookkeeping, under clock.
 	lane lane
 	// clock holds each read of now together with the pace calls that
@@ -129,6 +133,10 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		now:       cfg.Now,
 		pace:      rate.NewLimiter(rate.Every(cfg.Interval), 1),
 		interval:  cfg.Interval,
+		opts:      DefaultOptions(),
+	}
+	if cfg.Options != nil {
+		c.opts = *cfg.Options
 	}
 	// defaultTimeout bounds the wait for a turn as well as the request:
 	// at one request a second, a turn waits a second for each caller
@@ -264,8 +272,8 @@ func (c *Client) release(ctx context.Context, mbid string) (*Release, error) {
 // Its errors do not mirror beets, which swallows a search failure into
 // an empty result: this client returns the failure. A caller that wants
 // beets' shape maps any error to an empty candidate list.
-func (c *Client) SearchAlbum(ctx context.Context, items []matcher.ItemFields, tun matcher.Tunables) ([]string, error) {
-	return c.searchReleaseIDs(ctx, newAlbumSearch(items, tun))
+func (c *Client) SearchAlbum(ctx context.Context, items []matcher.ItemFields) ([]string, error) {
+	return c.searchReleaseIDs(ctx, newAlbumSearch(items, c.opts))
 }
 
 // searchReleaseIDs issues s. A search body is an object whose hits live
@@ -308,8 +316,11 @@ func (c *Client) searchReleaseIDs(ctx context.Context, s albumSearch) ([]string,
 // Beside the info it returns a [Lookup] from the same requests. A
 // pseudo-release's credits are its actual release's, which carries the
 // barcode and the Discogs links a pseudo-release lacks.
-func (c *Client) AlbumForID(ctx context.Context, mbid string, tun matcher.Tunables) (*matcher.AlbumInfo, Lookup, error) {
-	rel, info, err := c.albumInfo(ctx, mbid, tun)
+//
+// countries is the matcher's Tunables.Preferred.Countries, as
+// [TranslateAlbum] takes it.
+func (c *Client) AlbumForID(ctx context.Context, mbid string, countries []string) (*matcher.AlbumInfo, Lookup, error) {
+	rel, info, err := c.albumInfo(ctx, mbid, countries)
 	if err != nil {
 		return nil, Lookup{}, err
 	}
@@ -319,14 +330,14 @@ func (c *Client) AlbumForID(ctx context.Context, mbid string, tun matcher.Tunabl
 	// KeyError and drops the plugin's whole candidate list.
 	targetID, ok := PseudoReleaseTarget(rel)
 	if !ok {
-		return info, Lookup{Credits: creditsOf(rel), Applied: appliedOf(rel, nil, tun)}, nil
+		return info, Lookup{Credits: creditsOf(rel), Applied: c.appliedOf(rel, nil, countries)}, nil
 	}
 
-	actual, actualInfo, err := c.albumInfo(ctx, targetID, tun)
+	actual, actualInfo, err := c.albumInfo(ctx, targetID, countries)
 	if err != nil {
 		return nil, Lookup{}, fmt.Errorf("musicbrainz: fetching pseudo-release %s's actual release %s: %w", rel.ID, targetID, err)
 	}
-	return MergePseudoRelease(info, actualInfo), Lookup{Credits: creditsOf(actual), Applied: appliedOf(rel, actual, tun)}, nil
+	return MergePseudoRelease(info, actualInfo), Lookup{Credits: creditsOf(actual), Applied: c.appliedOf(rel, actual, countries)}, nil
 }
 
 // A Lookup is what one release lookup returns beyond the matcher's
@@ -343,8 +354,8 @@ type Lookup struct {
 // albumInfo has already validated both releases, so the credit bound is
 // the one refusal left, and the lookup keeps its candidate either way:
 // an oversized release must not change what the matcher answers.
-func appliedOf(rel, actual *Release, tun matcher.Tunables) *AppliedRelease {
-	applied, err := ApplyRelease(rel, actual, tun, libraryApply)
+func (c *Client) appliedOf(rel, actual *Release, countries []string) *AppliedRelease {
+	applied, err := ApplyRelease(rel, actual, c.opts, countries, libraryApply)
 	if err != nil {
 		return nil
 	}
@@ -352,12 +363,12 @@ func appliedOf(rel, actual *Release, tun matcher.Tunables) *AppliedRelease {
 }
 
 // albumInfo fetches one release and translates it.
-func (c *Client) albumInfo(ctx context.Context, mbid string, tun matcher.Tunables) (*Release, *matcher.AlbumInfo, error) {
+func (c *Client) albumInfo(ctx context.Context, mbid string, countries []string) (*Release, *matcher.AlbumInfo, error) {
 	rel, err := c.release(ctx, mbid)
 	if err != nil {
 		return nil, nil, err
 	}
-	info, err := TranslateAlbum(rel, tun)
+	info, err := TranslateAlbum(rel, c.opts, countries)
 	if err != nil {
 		return nil, nil, err
 	}

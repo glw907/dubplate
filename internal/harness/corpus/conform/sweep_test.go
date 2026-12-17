@@ -208,6 +208,7 @@ type caseRun struct {
 	policy   casePolicy
 	evalDate time.Time
 	tun      matcher.Tunables
+	opts     musicbrainz.Options
 	items    []matcher.ItemFields
 	srv      *stub.Server
 	client   *musicbrainz.Client
@@ -225,15 +226,15 @@ func openCase(dir string, led ledgers) (*caseRun, error) {
 	return &caseRun{dir: dir, c: c, policy: led.policy(c.ID)}, nil
 }
 
-// inputs resolves the evaluation date, the tunables the case's profile
-// selects under compat, and the case's items projected into the
-// engine's own field set.
+// inputs resolves the evaluation date, the tunables and options the
+// case's profile selects under compat, and the case's items projected
+// into the engine's own field set.
 func (r *caseRun) inputs(compat matcher.Compat) error {
 	evalDate, err := time.Parse(time.DateOnly, r.c.EvalDate)
 	if err != nil {
 		return fmt.Errorf("case %s: eval_date %q: %w", r.c.ID, r.c.EvalDate, err)
 	}
-	tun, err := gradeTunables(r.c.Profile)
+	tun, opts, err := gradeTunables(r.c.Profile)
 	if err != nil {
 		return fmt.Errorf("case %s: %w", r.c.ID, err)
 	}
@@ -242,7 +243,7 @@ func (r *caseRun) inputs(compat matcher.Compat) error {
 	for i, raw := range r.c.Input.Items {
 		items[i] = projectItemFields(raw)
 	}
-	r.evalDate, r.tun, r.items = evalDate, tun, items
+	r.evalDate, r.tun, r.opts, r.items = evalDate, tun, opts, items
 	return nil
 }
 
@@ -251,14 +252,15 @@ func (r *caseRun) inputs(compat matcher.Compat) error {
 const gradeUserAgent = "dubplate-conform/0 ( offline-conformance-run )"
 
 // gradeClient builds the client a sweep replays one case through, with
-// the case's own stub as the base URL. Its pace is a nanosecond, since
-// the stub has no rate to keep.
-func gradeClient(addr string) (*musicbrainz.Client, error) {
+// the case's own stub as the base URL and opts the case's options. Its
+// pace is a nanosecond, since the stub has no rate to keep.
+func gradeClient(addr string, opts musicbrainz.Options) (*musicbrainz.Client, error) {
 	return musicbrainz.NewClient(musicbrainz.ClientConfig{
 		BaseURL:   "http://" + addr,
 		UserAgent: gradeUserAgent,
 		Now:       time.Now,
 		Interval:  time.Nanosecond,
+		Options:   &opts,
 	})
 }
 
@@ -271,7 +273,7 @@ func (r *caseRun) serve() error {
 		return fmt.Errorf("case %s: start stub: %w", r.c.ID, err)
 	}
 	r.srv = srv
-	client, err := gradeClient(srv.Addr())
+	client, err := gradeClient(srv.Addr(), r.opts)
 	if err != nil {
 		return fmt.Errorf("case %s: build client: %w", r.c.ID, err)
 	}
@@ -423,7 +425,7 @@ func rescoreCommitted(ctx context.Context, run *caseRun) (cands *matcher.Candida
 		return nil, nil, fmt.Errorf("case %s: re-score: %w", c.ID, err)
 	}
 	for _, w := range c.Expected.Candidates {
-		info, _, err := run.client.AlbumForID(ctx, w.AlbumID, run.tun)
+		info, _, err := run.client.AlbumForID(ctx, w.AlbumID, run.tun.Preferred.Countries)
 		if err != nil {
 			if errors.Is(err, musicbrainz.ErrNotFound) {
 				// A committed candidate implies the lookup it was

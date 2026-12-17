@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/glw907/dubplate/internal/engine/matcher"
+	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 	"github.com/glw907/dubplate/internal/harness/corpus/analysis"
 	"github.com/glw907/dubplate/internal/harness/corpus/cassette"
 	"github.com/glw907/dubplate/internal/harness/corpus/stub"
@@ -76,11 +77,11 @@ func TestCheckRequestSetFiresOnAWrongLookupPath(t *testing.T) {
 		t.Fatalf("stub.New: %v", err)
 	}
 	t.Cleanup(func() { srv.Close() }) //nolint:errcheck // test stub teardown
-	client, err := gradeClient(srv.Addr())
+	client, err := gradeClient(srv.Addr(), musicbrainz.DefaultOptions())
 	if err != nil {
 		t.Fatalf("gradeClient: %v", err)
 	}
-	if _, _, err := client.AlbumForID(context.Background(), "11111111-1111-1111-1111-111111111111", matcher.DefaultTunables()); err == nil {
+	if _, _, err := client.AlbumForID(context.Background(), "11111111-1111-1111-1111-111111111111", nil); err == nil {
 		t.Fatal("AlbumForID answered a request the fixture never logged")
 	}
 

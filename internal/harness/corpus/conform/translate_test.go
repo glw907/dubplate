@@ -240,20 +240,24 @@ func TestCheckTranslatedAlbumCatchesShortTrackList(t *testing.T) {
 }
 
 // TestMergeProfileOverlaysTunables proves the three profile names'
-// overlay: stock changes nothing, and locale sets Languages and
-// IgnoredAliasTypes.
+// overlay: stock changes nothing, and locale sets the options'
+// Languages and IgnoredAliasTypes.
 func TestMergeProfileOverlaysTunables(t *testing.T) {
 	base := matcher.DefaultTunables()
 
-	got, err := mergeProfile(base, "stock")
+	got, stock, err := mergeProfile(base, "stock")
 	if err != nil {
 		t.Fatalf("mergeProfile(stock): %v", err)
 	}
 	if !reflect.DeepEqual(got, base) {
 		t.Errorf("mergeProfile(stock) changed the base tunables, want no change: stock.yaml sets only the plugin line")
 	}
+	if stock.Languages != nil || stock.IgnoredAliasTypes != nil {
+		t.Errorf("mergeProfile(stock) options: Languages %v, IgnoredAliasTypes %v, want both nil: stock.yaml sets only the plugin line",
+			stock.Languages, stock.IgnoredAliasTypes)
+	}
 
-	locale, err := mergeProfile(base, "locale")
+	_, locale, err := mergeProfile(base, "locale")
 	if err != nil {
 		t.Fatalf("mergeProfile(locale): %v", err)
 	}
@@ -310,7 +314,7 @@ func profileImportValue(t *testing.T, profile, key string) string {
 func TestMergeProfileCarriesEveryImportKeyTheProfileSets(t *testing.T) {
 	for _, profile := range []string{"estate", "locale"} {
 		t.Run(profile, func(t *testing.T) {
-			got, err := mergeProfile(matcher.DefaultTunables(), profile)
+			got, _, err := mergeProfile(matcher.DefaultTunables(), profile)
 			if err != nil {
 				t.Fatalf("mergeProfile(%s): %v", profile, err)
 			}
@@ -333,7 +337,7 @@ func TestMergeProfileCarriesEveryImportKeyTheProfileSets(t *testing.T) {
 // TestMergeProfileRejectsUnrecognizedName proves an unrecognized
 // profile name is the failure, not a silent no-op overlay.
 func TestMergeProfileRejectsUnrecognizedName(t *testing.T) {
-	_, err := mergeProfile(matcher.DefaultTunables(), "bogus-profile")
+	_, _, err := mergeProfile(matcher.DefaultTunables(), "bogus-profile")
 	if err == nil {
 		t.Fatal("expected an unrecognized profile name to fail")
 	}

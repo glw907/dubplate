@@ -21,25 +21,28 @@ const noLabelSentinel = "[no label]"
 // clock: the evaluation date is the distance path's input, not this
 // layer's.
 //
+// countries is the matcher's Tunables.Preferred.Countries, which picks
+// the release event whose country and date the candidate carries.
+//
 // It returns an error when rel cannot be translated at all; every other
 // beets-raising site is handled as a zero value.
-func TranslateAlbum(rel *Release, tun matcher.Tunables) (*matcher.AlbumInfo, error) {
+func TranslateAlbum(rel *Release, opts Options, countries []string) (*matcher.AlbumInfo, error) {
 	if err := rel.validate(); err != nil {
 		return nil, err
 	}
 
-	built := extractTracks(rel, tun)
+	built := extractTracks(rel, opts)
 	media := deriveMedia(built)
 	mediums := len(rel.Media)
 
-	album := keyWithPreferredAlias(rel.Aliases, rel.Title, tun)
+	album := keyWithPreferredAlias(rel.Aliases, rel.Title, opts)
 
 	// The various-artists override is keyed on the first credited
 	// artist's id, never on its name (musicbrainz.py:673-681).
-	artist := parseArtistCredits(rel.ArtistCredit, tun)
+	artist := parseArtistCredits(rel.ArtistCredit, opts)
 	va := rel.ArtistCredit[0].Artist.ID == VariousArtistsID
 	if va {
-		artist = tun.VAName
+		artist = opts.VAName
 	}
 
 	originalYear := parseYear(rel.ReleaseGroup.FirstReleaseDate)
@@ -55,7 +58,7 @@ func TranslateAlbum(rel *Release, tun matcher.Tunables) (*matcher.AlbumInfo, err
 		}
 	}
 
-	country, date := preferredReleaseEvent(rel, tun)
+	country, date := preferredReleaseEvent(rel, countries)
 	year := originalYear
 	if date != "" {
 		year = parseYear(date)
@@ -88,7 +91,7 @@ func TranslateAlbum(rel *Release, tun matcher.Tunables) (*matcher.AlbumInfo, err
 // preferredReleaseEvent returns the country and date the translation
 // writes, mirroring _preferred_release_event
 // (beetsplug/musicbrainz.py:165-177): an outer loop over
-// tun.Preferred.Countries in configured order and an inner loop over
+// countries in configured order and an inner loop over
 // rel.ReleaseEvents, returning the first configured country any event's
 // area lists, together with that event's date. Otherwise it returns the
 // release's own top-level country and date.
@@ -99,8 +102,8 @@ func TranslateAlbum(rel *Release, tun matcher.Tunables) (*matcher.AlbumInfo, err
 // Tunables.Preferred.Countries field is compiled as an anchored,
 // case-insensitive regex list by the matcher's compileCountryPatterns,
 // so one config list carries two matching regimes in two packages.
-func preferredReleaseEvent(rel *Release, tun matcher.Tunables) (country string, date string) {
-	for _, configured := range tun.Preferred.Countries {
+func preferredReleaseEvent(rel *Release, countries []string) (country string, date string) {
+	for _, configured := range countries {
 		for _, event := range rel.ReleaseEvents {
 			if event.Area == nil {
 				continue
