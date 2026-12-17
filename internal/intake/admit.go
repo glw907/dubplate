@@ -117,9 +117,8 @@ func (in *Intake) admitPass(ctx context.Context) (taken int, passed bool, err er
 			passed = true
 			continue
 		}
-		sub := w.sub
-		if err := in.admitOne(ctx, lib, sub); err != nil {
-			errs = append(errs, fmt.Errorf("admit %s: %w", sub, err), in.recordFailure(ctx, sub, err))
+		if err := in.admitOne(ctx, lib, w.sub); err != nil {
+			errs = append(errs, fmt.Errorf("admit %s: %w", w.sub, err), in.recordFailure(ctx, w.sub, err))
 			// A rename whose commit was lost leaves its entry open, and
 			// nothing else is admitted until the next pass finishes it.
 			if moves, err := catalog.OpenMoves(ctx, in.cfg.Store); err != nil || len(moves) > 0 {
@@ -183,11 +182,7 @@ func (in *Intake) finish(ctx context.Context, lib *os.Root, m catalog.Move) erro
 	}
 	switch {
 	case built:
-		err := recoverCover(filepath.Join(in.cfg.Staging, filepath.FromSlash(m.BuildDir)), p)
-		if err == nil {
-			err = checkRecorded(in.root, m.BuildDir, p)
-		}
-		if err != nil {
+		if err := checkRecorded(in.root, m.BuildDir, filepath.Join(in.cfg.Staging, filepath.FromSlash(m.BuildDir)), p); err != nil {
 			// The build is not the one the plan recorded, and nothing has
 			// moved: the next pass builds again from the checked originals.
 			in.cfg.Log.Warn("intake: an open admission's build differs from its record; building again",
@@ -200,10 +195,7 @@ func (in *Intake) finish(ctx context.Context, lib *os.Root, m catalog.Move) erro
 	case moved:
 		// The files are in the library, so a mismatch stops here for an
 		// admin rather than committing rows over them.
-		if err := recoverCover(in.finalPath(p), p); err != nil {
-			return err
-		}
-		if err := checkRecorded(lib, path.Join(p.root, m.FinalDir), p); err != nil {
+		if err := checkRecorded(lib, path.Join(p.root, m.FinalDir), in.finalPath(p), p); err != nil {
 			return err
 		}
 		if err := in.syncMoved(lib, p); err != nil {
@@ -230,11 +222,14 @@ func present(root *os.Root, name string) (bool, error) {
 	return true, nil
 }
 
-// checkRecorded confirms that dir under root holds exactly the files p
-// recorded, each a regular file at its recorded size and hash, so
-// recovery never writes rows for a file that is absent, changed, or not
-// the one the plan wrote.
-func checkRecorded(root *os.Root, dir string, p *planned) error {
+// checkRecorded confirms that dir under root, on disk at onDisk, holds
+// exactly the files p recorded, each a regular file at its recorded size
+// and hash, and the cover its tracks carry, so recovery never writes rows
+// for a file that is absent, changed, or not the one the plan wrote.
+func checkRecorded(root *os.Root, dir, onDisk string, p *planned) error {
+	if err := recoverCover(onDisk, p); err != nil {
+		return fmt.Errorf("check the recorded build: %w", err)
+	}
 	want := make(map[string]*builtFile, len(p.tracks)+len(p.extras)+1)
 	for _, f := range p.files() {
 		want[f.name] = f
@@ -714,15 +709,18 @@ func (in *Intake) buildExtra(dir string, x *builtFile) error {
 	}
 	ext := path.Ext(base)
 	for n := 2; ; n++ {
-		err := os.ErrExist
-		if !reservedName(x.name) {
-			err = in.copyChecked(x.staged, path.Join(dir, x.name), nil)
+		taken := strings.EqualFold(x.name, coverName)
+		if !taken {
+			err := in.copyChecked(x.staged, path.Join(dir, x.name), nil)
+			if err == nil {
+				break
+			}
+			if !errors.Is(err, os.ErrExist) {
+				return err
+			}
 		}
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, os.ErrExist) || n > 99 {
-			return err
+		if n > 99 {
+			return fmt.Errorf("no free name for %s", base)
 		}
 		x.name = strings.TrimSuffix(base, ext) + fmt.Sprintf(" (%d)", n) + ext
 	}

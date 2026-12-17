@@ -67,8 +67,7 @@ func keptPicture(t *testing.T, shade uint8) (Cover, []byte) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256(data)
-	return Cover{Walked: true, Path: path, Hash: sum[:]}, data
+	return Cover{Walked: true, Path: path, Hash: sha(data)}, data
 }
 
 // pictureAlbum is two passing tracks, the first carrying a front cover
@@ -127,6 +126,34 @@ func sha(data []byte) []byte {
 	return sum[:]
 }
 
+// assertCover checks admitted submission sub's album against want, the
+// SHA-256 of its kept picture: the row's cover_hash, cover.jpg, and the
+// one front cover of each of its two tracks.
+func (f *admitFixture) assertCover(t *testing.T, sub id.ID, want []byte) {
+	t.Helper()
+	if got := coverHash(t, f.h, sub); !bytes.Equal(got, want) {
+		t.Errorf("albums.cover_hash = %x, want the kept picture's %x", got, want)
+	}
+	dir := f.albumDir(t, sub)
+	jpg, err := os.ReadFile(filepath.Join(dir, "cover.jpg"))
+	if err != nil {
+		t.Errorf("cover.jpg: %v", err)
+	} else if !bytes.Equal(sha(jpg), want) {
+		t.Errorf("cover.jpg hashes to %x, want %x", sha(jpg), want)
+	}
+	for _, name := range []string{"01 Mysterons.flac", "02 Sour Times.flac"} {
+		pics := filePictures(t, filepath.Join(dir, name))
+		if len(pics) != 1 {
+			t.Errorf("%s carries %d pictures, want the one front cover", name, len(pics))
+			continue
+		}
+		if pics[0].Type != frontCover || !bytes.Equal(sha(pics[0].Data), want) {
+			t.Errorf("%s carries a type %d picture hashing to %x, want a front cover hashing to %x",
+				name, pics[0].Type, sha(pics[0].Data), want)
+		}
+	}
+}
+
 // TestAdmitEmbedsTheCover: admission embeds the library's kept picture
 // as each file's one front cover, writes it as cover.jpg beside the
 // tracks, and stores its hash on the album row; an album with no kept
@@ -142,6 +169,7 @@ func sha(data []byte) []byte {
 // no kept cover.
 // Mutation: the album row's cover hash is left NULL.
 // Mutation: the picture's bytes are not checked against its hash.
+// Mutation: a member's extra may take the name cover.jpg.
 func TestAdmitEmbedsTheCover(t *testing.T) {
 	t.Run("a kept cover", func(t *testing.T) {
 		f := newAdmitFixture(t)
@@ -158,30 +186,8 @@ func TestAdmitEmbedsTheCover(t *testing.T) {
 		if got := stateOf(t, f.h, c.id); got != "admitted" {
 			t.Fatalf("state %q, want admitted", got)
 		}
-		want := sha(data)
-		if got := coverHash(t, f.h, c.id); !bytes.Equal(got, want) {
-			t.Errorf("albums.cover_hash = %x, want the kept picture's %x", got, want)
-		}
-		dir := f.albumDir(t, c.id)
-		jpg, err := os.ReadFile(filepath.Join(dir, "cover.jpg"))
-		if err != nil {
-			t.Fatalf("cover.jpg: %v", err)
-		}
-		if !bytes.Equal(sha(jpg), want) {
-			t.Errorf("cover.jpg hashes to %x, want %x", sha(jpg), want)
-		}
-		for _, name := range []string{"01 Mysterons.flac", "02 Sour Times.flac"} {
-			pics := filePictures(t, filepath.Join(dir, name))
-			if len(pics) != 1 {
-				t.Errorf("%s carries %d pictures, want the one front cover", name, len(pics))
-				continue
-			}
-			if pics[0].Type != 3 || !bytes.Equal(sha(pics[0].Data), want) {
-				t.Errorf("%s carries a type %d picture hashing to %x, want a front cover hashing to %x",
-					name, pics[0].Type, sha(pics[0].Data), want)
-			}
-		}
-		if got, err := os.ReadFile(filepath.Join(dir, "folder.jpg")); err != nil || !bytes.Equal(got, scan) {
+		f.assertCover(t, c.id, sha(data))
+		if got, err := os.ReadFile(filepath.Join(f.albumDir(t, c.id), "folder.jpg")); err != nil || !bytes.Equal(got, scan) {
 			t.Errorf("folder.jpg = %q, %v, want the member's scan beside the cover", got, err)
 		}
 	})
@@ -289,9 +295,7 @@ func TestAdmitterPassesOverAnUnwalkedAlbum(t *testing.T) {
 	if got := stateOf(t, f.h, first.id); got != "admitted" {
 		t.Fatalf("the first album is %q, want admitted once its walk ended", got)
 	}
-	if got := coverHash(t, f.h, first.id); !bytes.Equal(got, sha(data)) {
-		t.Errorf("the first album's cover_hash = %x, want the kept picture's %x", got, sha(data))
-	}
+	f.assertCover(t, first.id, sha(data))
 
 	third := f.acceptedNamed(t, m, "folder.jpg", append(pictureAlbum(t, 61), []byte("\xff\xd8\xff\xe0 three"))...)
 	// acceptedNamed moved the clock a second past the third's acceptance.
@@ -390,20 +394,7 @@ func TestAdmissionInterruptedKeepsTheCover(t *testing.T) {
 				if got := stateOf(t, f.h, c.id); got != "admitted" {
 					t.Fatalf("the album is %q (%s), want admitted", got, eventKinds(t, f.h, c.id))
 				}
-				want := sha(data)
-				if got := coverHash(t, f.h, c.id); !bytes.Equal(got, want) {
-					t.Errorf("albums.cover_hash = %x, want %x", got, want)
-				}
-				dir := f.albumDir(t, c.id)
-				if jpg, err := os.ReadFile(filepath.Join(dir, "cover.jpg")); err != nil || !bytes.Equal(sha(jpg), want) {
-					t.Errorf("cover.jpg: %v, hashing to %x, want %x", err, sha(jpg), want)
-				}
-				for _, name := range []string{"01 Mysterons.flac", "02 Sour Times.flac"} {
-					pics := filePictures(t, filepath.Join(dir, name))
-					if len(pics) != 1 || !bytes.Equal(sha(pics[0].Data), want) {
-						t.Errorf("%s carries %d pictures, want the one kept cover", name, len(pics))
-					}
-				}
+				f.assertCover(t, c.id, sha(data))
 				if got := openEntries(t, f); got != 0 {
 					t.Errorf("%d journal entries open, want none", got)
 				}

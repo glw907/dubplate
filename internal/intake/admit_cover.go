@@ -10,7 +10,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/glw907/dubplate/internal/engine/tagio"
@@ -120,10 +119,15 @@ func (in *Intake) buildCover(dir string, b *built, picture []byte) error {
 	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return fmt.Errorf("write the cover: %w", err)
 	}
+	b.setCover(picture)
+	return nil
+}
+
+// setCover records picture as b's cover.jpg and its hash as the album's.
+func (b *built) setCover(picture []byte) {
 	sum := sha256.Sum256(picture)
 	b.cover = &builtFile{name: coverName, hash: sum[:], size: int64(len(picture))}
 	b.album.CoverHash = b.cover.hash
-	return nil
 }
 
 // pictures is the picture set build writes into each track: the kept
@@ -136,8 +140,8 @@ func pictures(cover []byte) []tagio.Picture {
 	return []tagio.Picture{{Type: frontCover, Data: cover}}
 }
 
-// recoverCover works out the cover an interrupted build wrote under dir,
-// which is on disk at onDisk, from its first track's front cover: the
+// recoverCover works out the cover an interrupted build wrote at onDisk
+// from its first track's front cover: the
 // plan records no row for cover.jpg, so its bytes must equal the picture
 // in the files, which the plan's hashes hold. An album whose first track
 // carries none has no cover.
@@ -152,17 +156,9 @@ func recoverCover(onDisk string, p *planned) error {
 	}
 	for _, pic := range c.Pictures {
 		if pic.Type == frontCover {
-			sum := sha256.Sum256(pic.Data)
-			p.cover = &builtFile{name: coverName, hash: sum[:], size: int64(len(pic.Data))}
-			p.album.CoverHash = p.cover.hash
+			p.setCover(pic.Data)
 			return nil
 		}
 	}
 	return nil
-}
-
-// reservedName reports whether an extra at name would take the cover's
-// place, matching as a file system that folds case does.
-func reservedName(name string) bool {
-	return strings.EqualFold(name, coverName)
 }
