@@ -17,29 +17,35 @@ import (
 // music, the Library's albums and submissions count too. The album-key
 // index decides again at admission.
 func AlbumHeld(ctx context.Context, tx *store.Tx, sub id.ID, states ...string) (bool, error) {
-	var held bool
-	stateList := "NULL" + strings.Repeat(", ?", len(states))
-	args := []any{sub}
+	held, err := readHeld(ctx, tx, `EXISTS (SELECT 1 FROM albums a, home WHERE a.album_key = home.album_key
+			AND a.collection_id IN (SELECT id FROM shelves))
+		OR EXISTS (SELECT 1 FROM submissions twin, home WHERE twin.album_key = home.album_key AND twin.id != home.id
+			AND twin.state IN (STATES) AND twin.collection_id IN (SELECT id FROM shelves))`, []any{sub}, states)
+	if err != nil {
+		return false, fmt.Errorf("read whether the album is held: %w", err)
+	}
+	return held, nil
+}
+
+// readHeld runs a held read in tx: test, an SQL boolean over home,
+// submission ?1 with its album key, collection, and route, and over
+// shelves, the collections ?1 is read against, its own and, for an
+// upload bound for Unlisted music, the Library. args bind test's
+// numbered parameters, and states fill the list its STATES names.
+func readHeld(ctx context.Context, tx *store.Tx, test string, args []any, states []string) (bool, error) {
 	for _, st := range states {
 		args = append(args, st)
 	}
-	// shelves are the collections sub's album key is read against: its
-	// own, and the Library's for an upload bound for Unlisted music.
+	test = strings.Replace(test, "STATES", "NULL"+strings.Repeat(", ?", len(states)), 1)
+	var held bool
 	err := tx.QueryRow(ctx, `WITH home AS (
 			SELECT s.id, s.album_key, s.collection_id, c.intake_route FROM submissions s
 			JOIN collections c ON c.id = s.collection_id WHERE s.id = ?1),
 		shelves AS (
 			SELECT collection_id AS id FROM home
 			UNION SELECT c.id FROM collections c, home WHERE home.intake_route = 'unlisted' AND c.intake_route = 'default')
-		SELECT EXISTS (SELECT 1 FROM albums a, home WHERE a.album_key = home.album_key
-				AND a.collection_id IN (SELECT id FROM shelves))
-			OR EXISTS (SELECT 1 FROM submissions twin, home WHERE twin.album_key = home.album_key AND twin.id != home.id
-				AND twin.state IN (`+stateList+`) AND twin.collection_id IN (SELECT id FROM shelves))`,
-		args...).Scan(&held)
-	if err != nil {
-		return false, fmt.Errorf("read whether the album is held: %w", err)
-	}
-	return held, nil
+		SELECT `+test, args...).Scan(&held)
+	return held, err
 }
 
 // TrackHeld reports whether the audio key audio, of a track of
@@ -50,23 +56,10 @@ func AlbumHeld(ctx context.Context, tx *store.Tx, sub id.ID, states ...string) (
 // for an upload bound for Unlisted music, the Library's tracks and
 // submissions count too.
 func TrackHeld(ctx context.Context, tx *store.Tx, sub id.ID, audio []byte, states ...string) (bool, error) {
-	var held bool
-	stateList := "NULL" + strings.Repeat(", ?", len(states))
-	args := []any{sub, audio}
-	for _, st := range states {
-		args = append(args, st)
-	}
-	err := tx.QueryRow(ctx, `WITH home AS (
-			SELECT s.collection_id, c.intake_route FROM submissions s
-			JOIN collections c ON c.id = s.collection_id WHERE s.id = ?1),
-		shelves AS (
-			SELECT collection_id AS id FROM home
-			UNION SELECT c.id FROM collections c, home WHERE home.intake_route = 'unlisted' AND c.intake_route = 'default')
-		SELECT EXISTS (SELECT 1 FROM tracks t WHERE t.audio_key = ?2 AND t.collection_id IN (SELECT id FROM shelves))
-			OR EXISTS (SELECT 1 FROM submission_files f JOIN submissions twin ON twin.id = f.submission_id
-				WHERE f.audio_key = ?2 AND f.role = 'audio' AND f.verdict IS NULL AND twin.id != ?1
-				AND twin.state IN (`+stateList+`) AND twin.collection_id IN (SELECT id FROM shelves))`,
-		args...).Scan(&held)
+	held, err := readHeld(ctx, tx, `EXISTS (SELECT 1 FROM tracks t WHERE t.audio_key = ?2 AND t.collection_id IN (SELECT id FROM shelves))
+		OR EXISTS (SELECT 1 FROM submission_files f JOIN submissions twin ON twin.id = f.submission_id
+			WHERE f.audio_key = ?2 AND f.role = 'audio' AND f.verdict IS NULL AND twin.id != ?1
+			AND twin.state IN (STATES) AND twin.collection_id IN (SELECT id FROM shelves))`, []any{sub, audio}, states)
 	if err != nil {
 		return false, fmt.Errorf("read whether the track is held: %w", err)
 	}
