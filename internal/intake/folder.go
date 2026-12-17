@@ -2,7 +2,6 @@ package intake
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -121,24 +120,6 @@ type FolderRefusal struct {
 
 func (e *FolderRefusal) Error() string { return "refused: " + string(e.Code) }
 
-// FolderMember resolves address to its live member's id, or returns an
-// error naming no address.
-func (in *Intake) FolderMember(ctx context.Context, address string) (identity.UserID, error) {
-	normalized, err := identity.NormalizeAddress(address)
-	if err != nil {
-		return identity.UserID{}, errors.New("the member's address does not parse")
-	}
-	var u identity.UserID
-	err = in.cfg.Store.QueryRow(ctx, `SELECT id FROM users WHERE address = ? AND tombstoned_at IS NULL`, normalized).Scan(&u)
-	if errors.Is(err, sql.ErrNoRows) {
-		return identity.UserID{}, errors.New("no live member has that address")
-	}
-	if err != nil {
-		return identity.UserID{}, fmt.Errorf("look up the member: %w", err)
-	}
-	return u, nil
-}
-
 // HandOver hands album a, read through folder, to the server as one
 // submission of run: it writes the submission and its files in
 // uploading, bound for the Library, copies each file into staging under
@@ -180,8 +161,8 @@ func firstCode(r gate.Rejects) reject.Code {
 	if len(r.Submission) > 0 {
 		return r.Submission[0].Code
 	}
-	for _, f := range r.Files {
-		return f.Reason.Code
+	if len(r.Files) > 0 {
+		return r.Files[0].Reason.Code
 	}
 	return reject.CouldNotCheck
 }
@@ -322,8 +303,10 @@ type FolderOutcome struct {
 // A Closest is one release a probe came close to. Its names are
 // MusicBrainz's text.
 type Closest struct {
-	ReleaseID, Artist, Album string
-	Distance                 float64
+	ReleaseID string  `json:"release_id"`
+	Artist    string  `json:"artist"`
+	Album     string  `json:"album"`
+	Distance  float64 `json:"distance"`
 }
 
 // FolderOutcome reads where run submission sub stands.
@@ -343,9 +326,7 @@ func (in *Intake) FolderOutcome(ctx context.Context, sub id.ID) (FolderOutcome, 
 		if err := json.Unmarshal([]byte(candidate), &mc); err != nil {
 			return FolderOutcome{}, fmt.Errorf("read the match of %s: %w", sub, err)
 		}
-		for _, c := range mc.Closest {
-			out.Closest = append(out.Closest, Closest(c))
-		}
+		out.Closest = mc.Closest
 	}
 	return out, nil
 }

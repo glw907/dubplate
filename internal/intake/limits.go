@@ -98,11 +98,12 @@ func checkCreate(ctx context.Context, tx *store.Tx, uploader identity.UserID, to
 func checkSpace(ctx context.Context, tx *store.Tx, uploader identity.UserID, except id.ID, total int64, lim limits,
 	free freeRead, override bool) error {
 	var quota sql.NullInt64
-	err := tx.QueryRow(ctx, `SELECT quota_bytes FROM member_overrides WHERE user_id = ?`, uploader).Scan(&quota)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("read member quota: %w", err)
+	if override {
+		err := tx.QueryRow(ctx, `SELECT quota_bytes FROM member_overrides WHERE user_id = ?`, uploader).Scan(&quota)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("read member quota: %w", err)
+		}
 	}
-	quota.Valid = quota.Valid && override
 	skip := nullID(except)
 	if quota.Valid {
 		use, err := memberUse(ctx, tx, uploader, except)
@@ -138,7 +139,7 @@ func checkSpace(ctx context.Context, tx *store.Tx, uploader identity.UserID, exc
 	// total once extraction reserves it. Partly written files count in
 	// full, which errs toward refusing.
 	var unwritten int64
-	err = tx.QueryRow(ctx, `SELECT coalesce(sum(CASE
+	err := tx.QueryRow(ctx, `SELECT coalesce(sum(CASE
 			WHEN s.state = ?2 THEN s.reserved_bytes - coalesce((SELECT sum(f.size) FROM submission_files f
 				WHERE f.submission_id = s.id AND f.received_at IS NOT NULL), 0)
 			WHEN s.state = ?3 AND s.container = ?4 THEN s.reserved_bytes

@@ -308,16 +308,10 @@ func (in *Intake) judge(ctx context.Context, subID id.ID) (verdict, error) {
 	if err != nil {
 		return verdict{}, err
 	}
-	lim, err := in.cfg.Settings.limits(ctx)
-	if err != nil {
-		return verdict{}, fmt.Errorf("read intake limits: %w", err)
-	}
-	run, err := in.readRun(ctx, subID)
+	lim, _, err := in.limitsFor(ctx, subID)
 	if err != nil {
 		return verdict{}, err
 	}
-	// A run never admits an incomplete album (record 0078).
-	lim.policy.AcceptIncomplete = lim.policy.AcceptIncomplete && !run.folder
 	lim.policy.Allowlist = narrow(sub.allowlist, lim.policy.Allowlist)
 	if sub.container == gate.ContainerZip {
 		return in.judgeZIP(ctx, sub, lim)

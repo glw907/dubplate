@@ -58,14 +58,7 @@ type matchCandidate struct {
 	// Closest are the proposal's first three candidates, the top one
 	// among them. A folder-admit run reports them for an album with no
 	// confident match.
-	Closest []closestRelease `json:"closest,omitempty"`
-}
-
-type closestRelease struct {
-	ReleaseID string  `json:"release_id"`
-	Artist    string  `json:"artist"`
-	Album     string  `json:"album"`
-	Distance  float64 `json:"distance"`
+	Closest []Closest `json:"closest,omitempty"`
 }
 
 type matchPair struct {
@@ -171,7 +164,7 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 		log.Error("intake: no album can be matched", "error", why)
 		return unavailable, nil
 	}
-	lim, err := in.cfg.Settings.limits(ctx)
+	lim, run, err := in.limitsFor(ctx, sub)
 	if err != nil {
 		log.Error("intake: read intake limits", "error", err)
 		return unavailable, nil
@@ -184,14 +177,6 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 		log.Error("intake: read an album to match", "error", err)
 		return unavailable, nil
 	}
-	run, err := in.readRun(ctx, sub)
-	if err != nil {
-		log.Error("intake: read an album to match", "error", err)
-		return unavailable, nil
-	}
-	// A run never admits an incomplete album, whatever the setting says:
-	// the operator can fix files on disk (record 0078).
-	lim.policy.AcceptIncomplete = lim.policy.AcceptIncomplete && !run.folder
 
 	evalDate := in.cfg.Now()
 	pctx, cancel := context.WithTimeout(ctx, p.Deadline)
@@ -218,7 +203,7 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 	if len(proposal.Candidates) > 0 {
 		out.candidate = candidateOf(proposal.Candidates[0])
 		for _, c := range proposal.Candidates[:min(3, len(proposal.Candidates))] {
-			out.candidate.Closest = append(out.candidate.Closest, closestRelease{ReleaseID: c.Info.AlbumID,
+			out.candidate.Closest = append(out.candidate.Closest, Closest{ReleaseID: c.Info.AlbumID,
 				Artist: releaseName(c.Info.Artist), Album: releaseName(c.Info.Album), Distance: c.Dist.Distance()})
 		}
 	}
@@ -286,16 +271,23 @@ type runFacts struct {
 	release string
 }
 
-// readRun reads whether sub came from a folder-admit run, and the
-// release its operator named.
-func (in *Intake) readRun(ctx context.Context, sub id.ID) (runFacts, error) {
+// limitsFor reads the limits sub's check and probe run under, and
+// whether sub came from a folder-admit run, with the release its
+// operator named. A run never admits an incomplete album, whatever the
+// setting says: the operator can fix files on disk (record 0078).
+func (in *Intake) limitsFor(ctx context.Context, sub id.ID) (limits, runFacts, error) {
+	lim, err := in.cfg.Settings.limits(ctx)
+	if err != nil {
+		return limits{}, runFacts{}, fmt.Errorf("read intake limits: %w", err)
+	}
 	var r runFacts
-	err := in.cfg.Store.QueryRow(ctx, `SELECT job_id IS NOT NULL, coalesce(requested_release_id, '') FROM submissions
+	err = in.cfg.Store.QueryRow(ctx, `SELECT job_id IS NOT NULL, coalesce(requested_release_id, '') FROM submissions
 		WHERE id = ?`, sub).Scan(&r.folder, &r.release)
 	if err != nil {
-		return runFacts{}, fmt.Errorf("read the submission's run: %w", err)
+		return limits{}, runFacts{}, fmt.Errorf("read the submission's run: %w", err)
 	}
-	return r, nil
+	lim.policy.AcceptIncomplete = lim.policy.AcceptIncomplete && !r.folder
+	return lim, r, nil
 }
 
 // candidateOf is c as match_candidate stores it.

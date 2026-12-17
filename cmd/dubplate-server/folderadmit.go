@@ -7,10 +7,12 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/glw907/dubplate/internal/config"
@@ -33,7 +35,7 @@ const (
 	folderAdmitWidth = 2
 	// folderJobPoll is how often the verb reads its job's record while it
 	// waits for the run to end.
-	folderJobPoll = 200 * time.Millisecond
+	folderJobPoll = time.Second
 )
 
 // releaseIDPattern is a MusicBrainz id's shape, which --release must
@@ -132,10 +134,14 @@ func runFolderAdmit(ctx context.Context, environ []string, reg *config.Registry,
 		return err
 	}
 	defer func() { _ = in.Close() }()
-	user, err := in.FolderMember(storeCtx, f.member)
+	named, err := member.NewRoster(h, nil, nil, nil).Lookup(storeCtx, f.member)
+	if errors.Is(err, member.ErrMemberNotFound) {
+		return errors.New("--member names no live member")
+	}
 	if err != nil {
 		return err
 	}
+	user := named.ID
 	albums, left, err := intake.ScanFolder(root)
 	if err != nil {
 		return err
@@ -249,6 +255,7 @@ func (r folderRun) admitAll(ctx context.Context, jobID id.ID, progress func(stri
 			}
 		})
 	}
+send:
 	for i, a := range r.albums {
 		if err := progress(fmt.Sprintf("album %d of %d", i+1, len(r.albums))); err != nil {
 			break
@@ -256,9 +263,7 @@ func (r folderRun) admitAll(ctx context.Context, jobID id.ID, progress func(stri
 		select {
 		case work <- a:
 		case <-ctx.Done():
-		}
-		if ctx.Err() != nil {
-			break
+			break send
 		}
 	}
 	close(work)
@@ -375,16 +380,24 @@ func (r *folderReport) counts() string {
 }
 
 // awaitFolderAdmit polls jobID's record until it ends, asking for a
-// cancel on the first signal, and reports how it ended on stderr.
+// cancel on the first signal, and reports how it ended on stderr. Like
+// the backup verb, it answers SIGHUP too, whose default action would
+// kill the verb mid-run when its terminal closes.
 func awaitFolderAdmit(signalCtx, opsCtx context.Context, runner *jobs.Runner, actor identity.Actor, jobID id.ID,
 	stderr io.Writer, logger *slog.Logger) error {
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	defer signal.Stop(hup)
 	tick := time.NewTicker(folderJobPoll)
 	defer tick.Stop()
-	done := signalCtx.Done()
+	done, hupCh := signalCtx.Done(), hup
 	for {
 		select {
 		case <-done:
 			done = nil
+			requestCancel(opsCtx, runner, actor, jobID, logger)
+		case <-hupCh:
+			hupCh = nil
 			requestCancel(opsCtx, runner, actor, jobID, logger)
 		case <-tick.C:
 		}
