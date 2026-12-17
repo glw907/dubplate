@@ -271,7 +271,7 @@ func startFolderServer(t *testing.T, environ []string) *folderServer {
 	}
 	send := func(context.Context, string, string, string) error { return nil }
 	in, err := newIntake(ctx, h, cfg, settings.NewAccessor(h, reg), allowlist, member.NewRoster(h, nil, nil, nil), send,
-		intake.Probe{Client: client, Tunables: tun, Deadline: 30 * time.Second}, nil, cfg.LibraryRoot, discardTestLogger())
+		intake.Probe{Client: client, Tunables: tun, Deadline: 30 * time.Second}, nil, discardTestLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,6 +451,46 @@ func TestFolderAdmitTwice(t *testing.T) {
 	}
 	if after := folderHash(t, folder); after != before {
 		t.Errorf("the folder's hash moved from %s to %s", before, after)
+	}
+}
+
+// TestFolderAdmitIntoTheLibrary runs folder-admit over one matched album
+// against intake as newIntake builds it for serve. Fixture state: a
+// running server with an empty library. The run reports the album
+// admitted, its submission ends admitted, and its two tracks are FLAC
+// files under the library root the environment names.
+//
+// Mutation: newIntake passes intake no library root (the run waits on an
+// accepted album until its deadline, and nothing reaches the library).
+func TestFolderAdmitIntoTheLibrary(t *testing.T) {
+	s := startFolderServer(t, folderEnviron(t))
+	folder := t.TempDir()
+	writeAlbum(t, folder, firstAlbum)
+
+	out, errOut, code := runFolderAdmitCmd(t, s.environ, "--member", folderMember, folder)
+	if code != 0 {
+		t.Fatalf("run: exit %d, stderr %q", code, errOut)
+	}
+	want := []string{"admitted: " + filepath.Join(folder, "Probe Artist/First Album")}
+	if got := reportLines(out); !slices.Equal(got, want) {
+		t.Errorf("the run reported\n%q\nwant\n%q", got, want)
+	}
+	if n := rowCount(t, s.h, `SELECT count(*) FROM submissions WHERE source = 'folder_admit' AND state = 'admitted'`); n != 1 {
+		t.Errorf("%d admitted folder-admit submissions, want 1", n)
+	}
+	library := envValue(s.environ, "DUBPLATE_LIBRARY_ROOT")
+	var flacs []string
+	err := filepath.WalkDir(library, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() && strings.HasSuffix(path, ".flac") {
+			flacs = append(flacs, path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(flacs) != 2 {
+		t.Errorf("the library %s holds %d FLAC files, want 2: %q", library, len(flacs), flacs)
 	}
 }
 

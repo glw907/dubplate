@@ -151,10 +151,7 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	if err != nil {
 		return nil, err
 	}
-	// Serve admits nothing yet: the rendered rows' fixtures assume accepted
-	// uploads stay accepted, so the library root reaches intake only once
-	// they hold with admission on.
-	in, err = newIntake(ctx, h, cfg, acc, allowlist, roster, mailer.Send, probe.probe(), pics.AdmissionCover, "", shell.Logger())
+	in, err = newIntake(ctx, h, cfg, acc, allowlist, roster, mailer.Send, probe.probe(), pics.AdmissionCover, shell.Logger())
 	if err != nil {
 		return nil, err
 	}
@@ -392,22 +389,21 @@ func apiVerifier(cfg auth.VerifyConfig) opshttp.Verifier {
 }
 
 // newIntake builds the server's intake over h for the staging directory
-// cfg names: its limits and windows read through acc at each use, its
+// and library root cfg names: its limits and windows read through acc at each use, its
 // sweep interval and worker count read once here, its stall mail sent
 // through send to the live admins roster lists, its albums matched
 // through probe, and each album's cover read through cover, the pictures
-// store's reader. It admits accepted albums into library, and none when
-// library is empty. Its worker reads its queue often while a folder-admit
+// store's reader. It admits each accepted album into the library. Its worker reads its queue often while a folder-admit
 // run is open.
 func newIntake(ctx context.Context, h *store.Handle, cfg *config.Config, acc *settings.Accessor, allowlist []string,
 	roster *member.Roster, send func(ctx context.Context, to, subject, body string) error, probe intake.Probe,
-	cover func(context.Context, id.ID, string) (intake.Cover, error), library string, logger *slog.Logger) (*intake.Intake, error) {
+	cover func(context.Context, id.ID, string) (intake.Cover, error), logger *slog.Logger) (*intake.Intake, error) {
 	intakeSettings, err := intake.SettingsFrom(ctx, acc, allowlist)
 	if err != nil {
 		return nil, err
 	}
 	return intake.New(intake.Config{
-		Store: h, Log: logger, Staging: cfg.WallValue(intake.StagingKey), Library: library, Now: time.Now,
+		Store: h, Log: logger, Staging: cfg.WallValue(intake.StagingKey), Library: cfg.LibraryRoot, Now: time.Now,
 		EarliestAdmin: member.EarliestAdmin,
 		Settings:      intakeSettings,
 		Admins:        liveAdminAddresses(roster),
