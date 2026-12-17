@@ -329,8 +329,8 @@ func readTags(t *testing.T, path string) map[string]any {
 //
 // Mutation: admission writes a stale release-owned key the release
 // leaves empty (albumdisambig survives).
-// Mutation: the track rows take the file's track number, never the
-// release's (the second disc's rows read 4 to 6).
+// Mutation: a track row's recording id is the release track's id.
+// Mutation: the matched tags carry no gain.
 func TestAdmitMatched(t *testing.T) {
 	type album struct {
 		release, group, title, artist, titleKey, artistKey, relDir string
