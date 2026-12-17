@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,10 +53,11 @@ func (in *Intake) admitEvery(ctx context.Context) {
 }
 
 // admitPass removes the build directories no open journal entry names
-// and finishes an open entry first, then tries once to
-// admit each accepted album bound for Unlisted music, in the order they
-// reached accepted, and returns how many it took: admitted, or refused
-// as already in the library or as changed since the gate read it. An
+// and finishes an open entry first, then tries once to admit each
+// accepted submission bound for Unlisted music, an album or separate
+// tracks, in the order they reached accepted, and returns how many it
+// took: admitted, or refused as already in the library or as changed
+// since the gate read it. An
 // entry it cannot finish stops the pass, so no album is admitted while
 // another's files may sit in the library without rows. An album whose
 // admission fails stays accepted for the next pass, with its cause
@@ -70,8 +72,8 @@ func (in *Intake) admitPass(ctx context.Context) (int, error) {
 	}
 	queue, err := store.QueryAll(ctx, in.cfg.Store, scanID, `SELECT s.id FROM submissions s
 		JOIN collections c ON c.id = s.collection_id
-		WHERE s.state = ? AND s.verdict_unit = ? AND c.intake_route = ? `+acceptedOrder,
-		stateAccepted, gate.UnitAlbum, string(routeUnlisted), stateAccepted)
+		WHERE s.state = ? AND c.intake_route = ? `+acceptedOrder,
+		stateAccepted, string(routeUnlisted), stateAccepted)
 	if err != nil {
 		return taken, fmt.Errorf("read the admission queue: %w", err)
 	}
@@ -256,12 +258,14 @@ func (in *Intake) admitOne(ctx context.Context, lib *os.Root, sub id.ID) error {
 	if err != nil {
 		return errors.Join(err, in.root.RemoveAll(buildDir(sub)))
 	}
+	if p.refused {
+		return in.settle(ctx, p)
+	}
 	return in.admitPlanned(ctx, lib, p)
 }
 
-// admitPlanned runs the admit step over p in its own Update, then removes
-// what admission leaves in staging: a refused build, and the staged
-// originals of a submission that is no longer open.
+// admitPlanned runs the admit step over p in its own Update, then settles
+// what admission leaves in staging.
 func (in *Intake) admitPlanned(ctx context.Context, lib *os.Root, p *planned) error {
 	err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 		return in.admit(ctx, tx, at, lib, p)
@@ -269,6 +273,12 @@ func (in *Intake) admitPlanned(ctx context.Context, lib *os.Root, p *planned) er
 	if err != nil {
 		return errors.Join(err, in.abandon(ctx, p))
 	}
+	return in.settle(ctx, p)
+}
+
+// settle removes what admission leaves in staging once p's submission is
+// no longer open: a refused build, and the staged originals.
+func (in *Intake) settle(ctx context.Context, p *planned) error {
 	if p.refused {
 		if err := in.root.RemoveAll(buildDir(p.sub)); err != nil {
 			return fmt.Errorf("remove a refused build: %w", err)
@@ -347,7 +357,9 @@ func (in *Intake) abandon(ctx context.Context, p *planned) error {
 
 // built is an album's build: the facts its rows will carry, and each
 // file's name under the build directory, with its hash and size once
-// written.
+// written. For separate tracks, album holds what the upload's one-track
+// albums share, its directory among them, and each track carries its
+// own album.
 type built struct {
 	sub   id.ID
 	album catalog.Album
@@ -374,6 +386,8 @@ type builtTrack struct {
 	// gateHash is the hash the gate recorded of the staged original.
 	gateHash []byte
 	tags     tagio.TagSet
+	// album is the track's own album, for a separate track.
+	album catalog.Album
 }
 
 // admittedSubmission is an accepted submission as build reads it.
@@ -385,6 +399,7 @@ type admittedSubmission struct {
 	albumKey         []byte
 	artist, album    string
 	year             sql.NullInt64
+	unit             gate.Unit
 	container        gate.Container
 	level            catalog.Level
 }
@@ -413,11 +428,11 @@ var errStagedChanged = errors.New("a staged file changed since the gate read it"
 func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 	var s admittedSubmission
 	err := in.cfg.Store.QueryRow(ctx, `SELECT s.collection_id, c.root_path, s.user_id, s.source, coalesce(s.store_url, ''),
-		s.album_key, coalesce(s.entered_artist, ''), coalesce(s.entered_album, ''), s.entered_year, s.container,
-		s.loudness, s.true_peak
+		s.album_key, coalesce(s.entered_artist, ''), coalesce(s.entered_album, ''), s.entered_year, s.verdict_unit,
+		s.container, s.loudness, s.true_peak
 		FROM submissions s JOIN collections c ON c.id = s.collection_id WHERE s.id = ? AND s.state = ?`,
 		sub, stateAccepted).Scan(&s.coll, &s.root, &s.user, &s.source, &s.storeURL, &s.albumKey, &s.artist, &s.album,
-		&s.year, &s.container, &s.level.Loudness, &s.level.TruePeak)
+		&s.year, &s.unit, &s.container, &s.level.Loudness, &s.level.TruePeak)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s is not accepted", errWrongState, sub)
 	}
@@ -439,7 +454,7 @@ func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 	b := &built{sub: sub, root: string(s.root), album: catalog.Album{
 		Collection: s.coll, Submission: sub, User: s.user, Source: s.source, StoreURL: s.storeURL,
 		AlbumKey: s.albumKey, Title: strings.TrimSpace(s.album), Artist: strings.TrimSpace(s.artist), DiscTotal: 1,
-		Loudness: s.level.Loudness, TruePeak: s.level.TruePeak,
+		Loudness: s.level.Loudness, TruePeak: s.level.TruePeak, OneTrack: s.unit == gate.UnitTrack,
 	}}
 	if s.year.Valid {
 		y := int(s.year.Int64)
@@ -447,7 +462,7 @@ func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 	}
 	perDisc := map[int]int{}
 	for _, f := range files {
-		if f.role == roleAudio {
+		if f.role == roleAudio && !b.album.OneTrack {
 			disc := discOf(f)
 			perDisc[disc]++
 			b.album.DiscTotal = max(b.album.DiscTotal, disc)
@@ -469,11 +484,17 @@ func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 		if err != nil {
 			return nil, err
 		}
+		if b.album.OneTrack {
+			// The upload's order numbers the files the one-track albums
+			// share a directory with, so no two names meet.
+			t.name = catalog.TrackName(1, len(b.tracks)+1, 1, t.track.Title)
+		}
 		t.staged = staged(f)
 		b.tracks = append(b.tracks, t)
 	}
 	for _, f := range files {
-		if f.role == roleExtra {
+		// Separate tracks keep no extras: the gate drops an archive's.
+		if f.role == roleExtra && !b.album.OneTrack {
 			b.extras = append(b.extras, builtFile{file: f.id, staged: staged(f), name: catalog.ExtraPath(string(f.rel))})
 		}
 	}
@@ -549,6 +570,15 @@ func readTrack(f keptFile, a catalog.Album, discTracks int) (builtTrack, error) 
 		artist = a.Artist
 	}
 	disc, number := discOf(f), int(f.track.Int64)
+	if a.OneTrack {
+		// A separate track is an album of its own, named for the track,
+		// keyed and measured as the gate keys and measures an album of
+		// one track.
+		a.ID, a.Title, a.Artist, a.DiscTotal = id.New(), title, artist, 1
+		a.AlbumKey = oneTrackKey(f.audioKey)
+		a.Loudness, a.TruePeak = f.level.Loudness, f.level.TruePeak
+		disc, number, discTracks = 1, 1, 1
+	}
 	tags := catalog.UnlistedTags(file, catalog.Names{
 		Album: a.Title, AlbumArtist: a.Artist, Artist: artist, Title: title, Year: a.Year,
 		Disc: disc, Track: number, TrackTotal: discTracks, DiscTotal: a.DiscTotal,
@@ -559,13 +589,24 @@ func readTrack(f keptFile, a catalog.Album, discTracks int) (builtTrack, error) 
 	}
 	return builtTrack{
 		file: f.id, name: catalog.TrackName(disc, number, a.DiscTotal, title),
-		gateHash: f.fileHash, tags: tags,
+		gateHash: f.fileHash, tags: tags, album: a,
 		track: catalog.Track{
 			ID: id.New(), Disc: disc, Track: number, Title: title, Artist: artist, Genre: genre,
 			AudioKey: f.audioKey, SampleRate: int(f.rate.Int64), BitsPerSample: int(f.bits.Int64),
 			Channels: int(f.channels.Int64), Samples: f.samples.Int64, Loudness: f.level.Loudness, TruePeak: f.level.TruePeak,
 		},
 	}, nil
+}
+
+// oneTrackKey is the album key of an album whose one track's audio key
+// is audio: the gate's key over a track list, a SHA-256 over the count as
+// eight big-endian bytes and then each audio key, so a separate track
+// and an album upload of that one track share a key.
+func oneTrackKey(audio []byte) []byte {
+	h := sha256.New()
+	h.Write(binary.BigEndian.AppendUint64(nil, 1))
+	h.Write(audio)
+	return h.Sum(nil)
 }
 
 // buildTrack copies t's staged original into dir under its layout name,
@@ -681,8 +722,18 @@ func (in *Intake) plan(ctx context.Context, lib *os.Root, b *built) (*planned, e
 	p := &planned{built: b, move: catalog.Move{
 		ID: id.New(), Submission: b.sub, Collection: b.album.Collection, BuildDir: buildDir(b.sub),
 	}}
+	var dropped []string
 	err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		dir, err := catalog.PlaceAlbum(ctx, tx, b.album.Collection, catalog.AlbumDir(b.album.Artist, b.album.Title), b.album.ID)
+		var dir string
+		var err error
+		if b.album.OneTrack {
+			if dropped, err = dropHeld(ctx, tx, at, p); err != nil || p.refused {
+				return err
+			}
+			dir, err = catalog.PlaceTracks(ctx, tx, b.album.Collection, b.sub)
+		} else {
+			dir, err = catalog.PlaceAlbum(ctx, tx, b.album.Collection, catalog.AlbumDir(b.album.Artist, b.album.Title), b.album.ID)
+		}
 		if err != nil {
 			return err
 		}
@@ -706,11 +757,59 @@ func (in *Intake) plan(ctx context.Context, lib *os.Root, b *built) (*planned, e
 	if err != nil {
 		return nil, err
 	}
+	if p.refused {
+		return p, nil
+	}
+	// A dropped file has no recorded place, so one left by a stop here
+	// fails recovery's check of the build, which then builds again.
+	for _, name := range dropped {
+		if err := in.root.Remove(path.Join(buildDir(b.sub), name)); err != nil {
+			return nil, errors.Join(fmt.Errorf("remove a held track from the build: %w", err), in.abandon(ctx, p))
+		}
+	}
 	p.placeTracks()
 	if err := in.makeParent(lib, p); err != nil {
 		return nil, errors.Join(err, in.abandon(ctx, p))
 	}
 	return p, nil
+}
+
+// dropHeld marks already_in_library each track of separate-tracks plan p
+// whose audio the collection holds, or the Library holds for an upload
+// bound for Unlisted music, or an earlier track of the upload carries,
+// and takes it out of p, returning its name in the build. It reads the
+// tracks' audio-key index in tx, under the write lock. With no track
+// left, the submission ends rejected as already in the library and p is
+// marked refused.
+func dropHeld(ctx context.Context, tx *store.Tx, at int64, p *planned) ([]string, error) {
+	var kept []builtTrack
+	var dropped []string
+	seen := map[string]bool{}
+	for _, t := range p.tracks {
+		held, err := catalog.TrackHeld(ctx, tx, p.sub, t.track.AudioKey)
+		if err != nil {
+			return nil, err
+		}
+		if !held && !seen[string(t.track.AudioKey)] {
+			seen[string(t.track.AudioKey)] = true
+			kept = append(kept, t)
+			continue
+		}
+		if _, err := tx.Exec(ctx, `UPDATE submission_files SET verdict = ? WHERE id = ? AND submission_id = ?`,
+			string(reject.AlreadyInLibrary), t.file, p.sub); err != nil {
+			return nil, fmt.Errorf("mark a held track: %w", err)
+		}
+		dropped = append(dropped, t.name)
+	}
+	p.tracks = kept
+	if len(kept) > 0 {
+		return dropped, nil
+	}
+	p.refused = true
+	if err := releaseReservation(ctx, tx, p.sub); err != nil {
+		return nil, err
+	}
+	return nil, move(ctx, tx, p.sub, at, stateRejected, string(reject.AlreadyInLibrary), stateAccepted)
 }
 
 // replan reads back the plan of open entry m from the store: the build's
@@ -802,6 +901,12 @@ func (in *Intake) makeParent(lib *os.Root, p *planned) error {
 // rejected as already in the library and the entry closes refused. It is
 // the admit transaction's whole callback, so any error leaves no row.
 func (in *Intake) admit(ctx context.Context, tx *store.Tx, at int64, lib *os.Root, p *planned) error {
+	if p.album.OneTrack {
+		if err := addOneTrackAlbums(ctx, tx, at, p); err != nil {
+			return err
+		}
+		return in.closeAdmitted(ctx, tx, at, lib, p)
+	}
 	err := catalog.AddAlbum(ctx, tx, p.album, at)
 	if errors.Is(err, catalog.ErrAlbumHeld) && p.moved {
 		// The files are in the library already, so refusing would leave
@@ -826,6 +931,40 @@ func (in *Intake) admit(ctx context.Context, tx *store.Tx, at int64, lib *os.Roo
 			return err
 		}
 	}
+	return in.closeAdmitted(ctx, tx, at, lib, p)
+}
+
+// addOneTrackAlbums writes an album of one track for each track of
+// separate-tracks plan p, in the directory they share. It reads the
+// audio-key index again under the write lock: a track held since the
+// plan marked the others fails the transaction, and the next pass plans
+// again.
+func addOneTrackAlbums(ctx context.Context, tx *store.Tx, at int64, p *planned) error {
+	for _, t := range p.tracks {
+		held, err := catalog.TrackHeld(ctx, tx, p.sub, t.track.AudioKey)
+		if err != nil {
+			return err
+		}
+		if held {
+			return fmt.Errorf("track %s is held since its plan", t.name)
+		}
+		a := t.album
+		a.RelDir = p.album.RelDir
+		if err := catalog.AddAlbum(ctx, tx, a, at); err != nil {
+			return err
+		}
+		if err := catalog.AddTrack(ctx, tx, a, t.track); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// closeAdmitted ends admitted plan p in tx: it releases the reservation,
+// moves the submission to admitted, closes the journal entry, and
+// renames the build directory into the library, last, unless recovery
+// found the rename already ran.
+func (in *Intake) closeAdmitted(ctx context.Context, tx *store.Tx, at int64, lib *os.Root, p *planned) error {
 	if err := releaseReservation(ctx, tx, p.sub); err != nil {
 		return err
 	}
