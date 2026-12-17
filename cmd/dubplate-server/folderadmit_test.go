@@ -678,9 +678,9 @@ func TestFolderReportStripsControls(t *testing.T) {
 	}{
 		{"an escape", "a\x1b[2Kb", "", "admitted: /m/a[2Kb\n"},
 		{"a newline", "a\nadmitted: x", "", "admitted: /m/aadmitted: x\n"},
-		{"a bidi override", "a‮b", "", "admitted: /m/ab\n"},
-		{"a bidi isolate", "a", "c⁦d", "admitted: /m/a: cd\n"},
-		{"a line separator", "a b", "", "admitted: /m/ab\n"},
+		{"a bidi override", "a\u202eb", "", "admitted: /m/ab\n"},
+		{"a bidi isolate", "a", "c\u2066d", "admitted: /m/a: cd\n"},
+		{"a line separator", "a\u2028b", "", "admitted: /m/ab\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
