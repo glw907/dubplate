@@ -26,13 +26,14 @@ import (
 // Each list drops a table only after the tables that reference it, and
 // an index goes with its table.
 var migrationTables = map[int][]string{
-	2: {"jobs"},
-	3: {"tracks", "albums", "collections", "users"},
-	4: {"settings", "settings_audit", "settings_generation"},
-	5: {"move_intents", "device_credentials", "group_quota", "member_quota", "member_preferences", "member_overrides"},
-	6: {"submission_warnings", "submission_events", "submission_files", "submissions"},
-	8: {"covers", "pictures"},
-	9: {"artist_carriers", "artist_photos"},
+	2:  {"jobs"},
+	3:  {"tracks", "albums", "collections", "users"},
+	4:  {"settings", "settings_audit", "settings_generation"},
+	5:  {"move_intents", "device_credentials", "group_quota", "member_quota", "member_preferences", "member_overrides"},
+	6:  {"submission_warnings", "submission_events", "submission_files", "submissions"},
+	8:  {"covers", "pictures"},
+	9:  {"artist_carriers", "artist_photos"},
+	13: {"track_artists", "album_artists", "artists"},
 }
 
 // migrationUndo names, per migration file's version, the statements
