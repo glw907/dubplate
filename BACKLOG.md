@@ -320,6 +320,10 @@ operator doc tasks edit in place); `~/Projects/household-it/roles/dubplate-host/
 Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by the launch bar's part 1. Waits on:
 #209 and #39; no cutover ruling is open.
 
+- [ ] **#369** Look for an accepted Library album with no release before the first deploy `#bug` `#infra` *(2026-12-16)*
+  An accepted Library album whose `match_candidate` holds no `release` would stall in `accepted`, since admission needs the stored release. No deploy has run, so none should exist; check the store before the first deploy. Found by `admit-matched` (PR #109).
+  Placement: milestone launch.
+
 - [ ] **#351** Documents send no `Cross-Origin-Opener-Policy` `#security` *(2026-12-16)*
   A page that opened the sign-in link's tab can swap its token before the member clicks. Set the header in
   `internal/serve/headers.go`. Found by `link-fragment`'s security review (PR #105), finding L4.
@@ -504,6 +508,46 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 ## On touch
 
 Items that wait for work on a named path.
+
+- [ ] **#358** Surface an admission entry that recovery cannot finish `#bug` `#pipeline` *(2026-12-16)*
+  An open journal entry that recovery cannot finish stops all admission until an admin acts: a changed moved file, a held album whose files already moved, or `built_path` stored as an absolute path after a library-root change. It shows only in the log and the stall mail, with no event or doctor row of its own. Found by `admit-recovery`'s security review (PR #106, M1).
+  Placement: on touch `internal/intake/admit.go`.
+
+- [ ] **#359** Sync nested extras directories before the admission plan `#bug` `#pipeline` *(2026-12-16)*
+  Nested extras directories are not synced before the plan, so a power loss can drop a nested extra, and recovery then stops for an admin. Found by `admit-recovery` (PR #106).
+  Placement: on touch `internal/catalog/`.
+
+- [ ] **#360** Re-check extras against the gate at admission `#bug` `#pipeline` *(2026-12-16)*
+  No extra has a gate hash, so a staged extra that changed after the gate read it is admitted. It predates `admit-recovery`, which found it (PR #106). Record 0072 and the extras that no quota charges are the same question, and `admit-unlisted`'s review found that one (PR #101).
+  Placement: on touch `internal/intake/gate/file.go`.
+
+- [ ] **#361** Bound and deduplicate `recordFailure`'s reason `#improvement` `#pipeline` *(2026-12-16)*
+  `recordFailure` deduplicates on the exact error text, and keeps that text unbounded in `submission_events.reason`, which members never see. Found by `admit-recovery` (PR #106).
+  Placement: on touch `internal/intake/admit.go`.
+
+- [ ] **#362** Show "All done" for an admitted upload `#bug` `#upload` *(2026-12-16)*
+  `web/src/routes/upload/YourUploads.svelte:33` tests `r.state === 'accepted'` for "All done. You can close this page.", so the line vanishes once an album the page watched is admitted. `isFound` from `store.svelte.ts` is the fix. Found by `uploader-states` (PR #107).
+  Placement: on touch `web/src/routes/upload/YourUploads.svelte`.
+
+- [ ] **#363** Fade a switch while its write is out `#bug` `#upload` *(2026-12-16)*
+  `web/src/lib/styles/components.css:404` fades an `aria-disabled` `.btn` but not a `.toggle`, so a switch looks live while a write is out; the covers page's switches share it. Found by `uploader-states` (PR #107).
+  Placement: on touch `web/src/lib/styles/components.css`.
+
+- [ ] **#364** Send `missing_tracks` for an admitted album `#bug` `#upload` *(2026-12-16)*
+  `get_submission` reads `missing_tracks` and `missing_count` only while a submission is `accepted` (`countColumns`, `internal/intake/service.go`), so an admitted album with tracks missing answers none and the page's "In this library, with 20 of 24 tracks" line and list never reach a member, where the spec says "accepted or admitted". It is a one-line change plus `openapi.yaml`'s text. Found by `uploader-states` (PR #107) and `admit-matched` (PR #109).
+  Placement: on touch `internal/intake/service.go`.
+
+- [ ] **#365** Check `disc >= 1` when building `missing_tracks` `#bug` `#upload` *(2026-12-16)*
+  `internal/intake/service.go:247` builds `missing_tracks` without checking `disc >= 1`, which `openapi.yaml` promises; a release track with no disc would make the page refuse the whole answer. Found by `uploader-states` (PR #107).
+  Placement: on touch `internal/intake/service.go`.
+
+- [ ] **#366** Check a release link's host as well as its scheme before it is rendered `#improvement` `#upload` *(2026-12-16)*
+  `release_links` comes from crowd-edited MusicBrainz relations. The task that renders it (#332) should check the host as well as the scheme. Found by `admit-matched`'s security review (PR #109).
+  Placement: trigger #332 renders `release_links`.
+
+- [ ] **#367** Reuse an artist row for a credit with no MusicBrainz id `#bug` `#pipeline` *(2026-12-16)*
+  An artist row keeps the names its first credit carried, and a credit with no MusicBrainz id adds a new row each time. Found by `admit-matched`'s review (PR #109).
+  Placement: on touch `internal/catalog/`.
 
 - [ ] **#354** Check the 32-hex fallback in `PlaceTracks` `#bug` `#pipeline` *(2026-12-16)*
   `internal/catalog/layout.go`'s `PlaceTracks` doesn't check its 32-hex fallback directory. When albums already lie at
@@ -968,6 +1012,10 @@ Items that wait for work on a named path.
 ## Unplaced
 
 Swept first. Each sweep places these items or drops them.
+
+- [ ] **#368** Confirm that `DUBPLATE_INTAKE_ACCEPT_INCOMPLETE` needs no fresh sign-in `#improvement` `#upload` *(2026-12-16)*
+  The setting is not sensitive, so it changes what the library admits without a fresh sign-in; record 0078 frames it that way, and `uploader-states`' security reviewer (PR #107) asks that Geoff confirm. Needs his ruling.
+  Placement: unplaced.
 
 - [ ] **#357** Rule on a track that stays marked held after the upload it was held against is rejected `#bug` `#upload` *(2026-12-16)*
   A track the gate marks held against another member's accepted upload stays marked `already_in_library` if that upload
