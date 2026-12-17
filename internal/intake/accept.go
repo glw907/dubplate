@@ -19,10 +19,11 @@ import (
 // An album whose key the collection already holds, as an album row or
 // an accepted submission, is rejected, and so is an album bound for
 // Unlisted music whose key the Library holds; the read is the catalog's.
-// A separate track whose audio key equals a passing track of an
-// accepted submission gets already_in_library, the others go on, and a
-// submission left with no passing track is rejected. Other duplicates
-// across collections are allowed.
+// A separate track whose audio the collection, or for an upload bound
+// for Unlisted music the Library, holds as a track row or a passing track
+// of an accepted submission gets already_in_library, the others go on,
+// and a submission left with no passing track is rejected; that read is
+// the catalog's too. Other duplicates across collections are allowed.
 func accept(ctx context.Context, tx *store.Tx, sub id.ID) (state, string, error) {
 	var coll id.ID
 	var unit gate.Unit
@@ -42,18 +43,40 @@ func accept(ctx context.Context, tx *store.Tx, sub id.ID) (state, string, error)
 		return stateAccepted, "", nil
 	}
 
-	_, err := tx.Exec(ctx, `UPDATE submission_files SET verdict = ?1
-		WHERE submission_id = ?2 AND role = ?5 AND verdict IS NULL AND audio_key IN (
-			SELECT f.audio_key FROM submission_files f JOIN submissions s ON s.id = f.submission_id
-			WHERE s.collection_id = ?3 AND s.state = ?4 AND s.id != ?2 AND f.role = ?5 AND f.verdict IS NULL)`,
-		duplicate, sub, coll, stateAccepted, roleAudio)
-	if err != nil {
-		return "", "", fmt.Errorf("refuse twin tracks: %w", err)
+	type passingFile struct {
+		id    id.ID
+		audio []byte
 	}
-	var passing int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM submission_files WHERE submission_id = ? AND role = ? AND verdict IS NULL`,
-		sub, roleAudio).Scan(&passing); err != nil {
-		return "", "", fmt.Errorf("count kept tracks: %w", err)
+	rows, err := tx.Query(ctx, `SELECT id, audio_key FROM submission_files WHERE submission_id = ? AND role = ? AND verdict IS NULL`,
+		sub, roleAudio)
+	if err != nil {
+		return "", "", fmt.Errorf("read passing tracks: %w", err)
+	}
+	var files []passingFile
+	for rows.Next() {
+		var f passingFile
+		if err := rows.Scan(&f.id, &f.audio); err != nil {
+			_ = rows.Close()
+			return "", "", fmt.Errorf("read a passing track: %w", err)
+		}
+		files = append(files, f)
+	}
+	if err := rows.Close(); err != nil {
+		return "", "", fmt.Errorf("read passing tracks: %w", err)
+	}
+	passing := 0
+	for _, f := range files {
+		held, err := catalog.TrackHeld(ctx, tx, sub, f.audio, string(stateAccepted))
+		if err != nil {
+			return "", "", err
+		}
+		if !held {
+			passing++
+			continue
+		}
+		if _, err := tx.Exec(ctx, `UPDATE submission_files SET verdict = ? WHERE id = ?`, duplicate, f.id); err != nil {
+			return "", "", fmt.Errorf("refuse a twin track: %w", err)
+		}
 	}
 	if passing == 0 {
 		return stateRejected, duplicate, nil

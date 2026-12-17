@@ -35,6 +35,10 @@ type Album struct {
 	// Loudness, in LUFS, and TruePeak, in dBTP, are nil where the gate
 	// measured none.
 	Loudness, TruePeak *float64
+	// OneTrack marks the album of one track of a separate-tracks
+	// upload, which shares its directory and its submission with the
+	// upload's other tracks.
+	OneTrack bool
 }
 
 // A Track is one track row as admission writes it.
@@ -79,10 +83,14 @@ func AddAlbum(ctx context.Context, tx *store.Tx, a Album, at int64) error {
 	if err != nil {
 		return err
 	}
+	unit := "album"
+	if a.OneTrack {
+		unit = "track"
+	}
 	res, err := tx.Exec(ctx, `INSERT INTO albums (id, collection_id, submission_id, unit, `+cols+`)
-		VALUES (?, ?, ?, 'album'`+strings.Repeat(", ?", len(args))+`)
+		VALUES (?, ?, ?, ?`+strings.Repeat(", ?", len(args))+`)
 		ON CONFLICT (collection_id, album_key) DO NOTHING`,
-		append([]any{a.ID, a.Collection, a.Submission}, args...)...)
+		append([]any{a.ID, a.Collection, a.Submission, unit}, args...)...)
 	if err != nil {
 		return fmt.Errorf("write album: %w", err)
 	}

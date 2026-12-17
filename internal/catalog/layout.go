@@ -98,7 +98,9 @@ func TrackName(disc, track, discTotal int, title string) string {
 // refuses a directory another admission took since.
 func PlaceAlbum(ctx context.Context, tx *store.Tx, coll id.ID, dir string, album id.ID) (string, error) {
 	var taken int
-	err := tx.QueryRow(ctx, `SELECT 1 FROM albums WHERE collection_id = ? AND rel_dir = ? AND unit = 'album'`,
+	// Any unit counts: a separate-tracks directory is taken as surely as
+	// an album's, though only an album's has a unique index.
+	err := tx.QueryRow(ctx, `SELECT 1 FROM albums WHERE collection_id = ? AND rel_dir = ? LIMIT 1`,
 		coll, []byte(dir)).Scan(&taken)
 	if errors.Is(err, sql.ErrNoRows) {
 		return dir, nil
@@ -109,6 +111,24 @@ func PlaceAlbum(ctx context.Context, tx *store.Tx, coll id.ID, dir string, album
 	parent, last, _ := strings.Cut(dir, "/")
 	suffix := " [" + hex.EncodeToString(album[:4]) + "]"
 	return parent + "/" + truncate(last, maxComponent-len(suffix)) + suffix, nil
+}
+
+// PlaceTracks returns the directory the one-track albums of
+// separate-tracks upload sub share under collection coll's root:
+// Tracks/ and the first 8 hex digits of sub's id, or all 32 when an
+// album of coll already lies at the shorter one. It reads in tx.
+func PlaceTracks(ctx context.Context, tx *store.Tx, coll, sub id.ID) (string, error) {
+	dir := "Tracks/" + hex.EncodeToString(sub[:4])
+	var taken int
+	err := tx.QueryRow(ctx, `SELECT 1 FROM albums WHERE collection_id = ? AND rel_dir = ? LIMIT 1`,
+		coll, []byte(dir)).Scan(&taken)
+	if errors.Is(err, sql.ErrNoRows) {
+		return dir, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read track directories: %w", err)
+	}
+	return "Tracks/" + sub.String(), nil
 }
 
 // ExtraPath is an extra file's path under its album directory: the

@@ -92,124 +92,213 @@ var owed = map[string]string{
 	"where each folder-admitted file came from":            "folder-admit",
 }
 
+// factsFixture is one admitted album of one track, the tags its file
+// carries, and one literal for each fact, keyed by where it lives.
+type factsFixture struct {
+	name     string
+	album    Album
+	track    Track
+	tags     tagio.TagSet
+	unit     string
+	expected map[string]any
+}
+
 // TestAdmissionFacts is generated from admissionFacts: each fact must
-// have a literal below, and the admitted fixture must hold it. Fixture
-// state: one unlisted album of one track, admitted at 1700000000000000
-// by a member with a store link, its track measured and its album
-// measured, its file arriving with a genre, a comment, and a stale
-// release id.
+// have a literal in each fixture below, and each admitted fixture must
+// hold it. Fixture states: an unlisted album of one track, admitted at
+// 1700000000000000 by a member with a store link, its track measured and
+// its album measured, its file arriving with a genre, a comment, and a
+// stale release id; and one track of a separate-tracks upload, admitted
+// at 1700000000000000 as an album of its own under the upload's Tracks
+// directory, with no year, no store link, and its track's level as the
+// album's.
 func TestAdmissionFacts(t *testing.T) {
 	h := openStore(t)
 	owner := insertUser(t, h, userSpec{admin: true, createdAt: 1})
 	coll := plantCollection(t, h, owner, "facts")
-	sub := plantSubmission(t, h, owner, coll)
-	albumID, trackID := id.ID{0xa1}, id.ID{0xb1}
 	f := func(v float64) *float64 { return &v }
 	year := 1994
-
-	album := Album{
-		ID: albumID, Collection: coll, Submission: sub, User: identity.UserID(owner),
-		Source: "bought", StoreURL: "https://shop.example.invalid/dummy",
-		AlbumKey: bytes.Repeat([]byte{0x11}, 32), RelDir: "Portishead/Dummy",
-		Title: "Dummy", Artist: "Portishead", Year: &year, DiscTotal: 1,
-		Loudness: f(-19.00), TruePeak: f(-0.50),
-	}
-	track := Track{
-		ID: trackID, RelPath: "Portishead/Dummy/01 Mysterons.flac", Disc: 1, Track: 1,
-		Title: "Mysterons", Artist: "Portishead", Genre: "Trip Hop",
-		AudioKey: bytes.Repeat([]byte{0x22}, 16), FileHash: bytes.Repeat([]byte{0x33}, 32), Size: 4096,
-		SampleRate: 44100, BitsPerSample: 16, Channels: 2, Samples: 441000,
-		Loudness: f(-20.05), TruePeak: f(-1.20),
-	}
-	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
-		if err := AddAlbum(ctx, tx, album, 1700000000000000); err != nil {
-			return err
-		}
-		return AddTrack(ctx, tx, album, track)
-	})
-	if err != nil {
-		t.Fatalf("admit the fixture: %v", err)
-	}
-
 	comment, stale := "ripped with care", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-	tags := UnlistedTags(tagio.TagSet{Comments: &comment, MBAlbumID: &stale, Genres: []string{"Trip Hop"}},
-		Names{Album: "Dummy", AlbumArtist: "Portishead", Artist: "Portishead", Title: "Mysterons", Year: &year,
-			Disc: 1, Track: 1, TrackTotal: 1, DiscTotal: 1},
-		Level{Loudness: track.Loudness, TruePeak: track.TruePeak}, Level{Loudness: album.Loudness, TruePeak: album.TruePeak})
-	tagValues := tagMap(t, tags)
 
-	// expected holds one literal for each fact, keyed by where it lives.
-	expected := map[string]any{
-		"tracks.audio_key":       bytes.Repeat([]byte{0x22}, 16),
-		"albums.album_key":       bytes.Repeat([]byte{0x11}, 32),
-		"tracks.samples":         int64(441000),
-		"tracks.sample_rate":     int64(44100),
-		"tracks.bits_per_sample": int64(16),
-		"tracks.channels":        int64(2),
-		"tracks.loudness":        -20.05,
-		"tracks.true_peak":       -1.20,
-		"albums.loudness":        -19.00,
-		"albums.true_peak":       -0.50,
-		"tracks.file_hash":       bytes.Repeat([]byte{0x33}, 32),
-		"tracks.size":            int64(4096),
-		"albums.rel_dir":         []byte("Portishead/Dummy"),
-		"tracks.rel_path":        []byte("Portishead/Dummy/01 Mysterons.flac"),
-		"albums.title":           "Dummy",
-		"albums.artist":          "Portishead",
-		"albums.year":            int64(1994),
-		"albums.disc_total":      int64(1),
-		"tracks.title":           "Mysterons",
-		"tracks.artist":          "Portishead",
-		"tracks.disc":            int64(1),
-		"tracks.track":           int64(1),
-		"albums.title_sort_key":  "dummy",
-		"albums.artist_sort_key": "portishead",
-		"tracks.title_sort_key":  "mysterons",
-		"tag.album":              "Dummy",
-		"tag.albumartist":        "Portishead",
-		"tag.artist":             "Portishead",
-		"tag.title":              "Mysterons",
-		"tag.year":               1994.0,
-		"tag.mb_albumid":         nil,
-		"tag.comments":           "ripped with care",
-		"tag.rg_track_gain":      2.05,
-		"tag.rg_track_peak":      0.870964,
-		"tag.rg_album_gain":      1.00,
-		"tag.rg_album_peak":      0.944061,
-		"tag.r128_track_gain":    nil,
-		"tag.r128_album_gain":    nil,
-		"tracks.genre":           "Trip Hop",
-		"albums.user_id":         owner,
-		"albums.source":          "bought",
-		"albums.store_url":       "https://shop.example.invalid/dummy",
-		"albums.admitted_at":     int64(1700000000000000),
+	fixtures := []factsFixture{
+		{
+			name: "unlisted album",
+			unit: "album",
+			album: Album{
+				ID: id.ID{0xa1}, Collection: coll, Submission: plantSubmission(t, h, owner, coll), User: identity.UserID(owner),
+				Source: "bought", StoreURL: "https://shop.example.invalid/dummy",
+				AlbumKey: bytes.Repeat([]byte{0x11}, 32), RelDir: "Portishead/Dummy",
+				Title: "Dummy", Artist: "Portishead", Year: &year, DiscTotal: 1,
+				Loudness: f(-19.00), TruePeak: f(-0.50),
+			},
+			track: Track{
+				ID: id.ID{0xb1}, RelPath: "Portishead/Dummy/01 Mysterons.flac", Disc: 1, Track: 1,
+				Title: "Mysterons", Artist: "Portishead", Genre: "Trip Hop",
+				AudioKey: bytes.Repeat([]byte{0x22}, 16), FileHash: bytes.Repeat([]byte{0x33}, 32), Size: 4096,
+				SampleRate: 44100, BitsPerSample: 16, Channels: 2, Samples: 441000,
+				Loudness: f(-20.05), TruePeak: f(-1.20),
+			},
+			tags: UnlistedTags(tagio.TagSet{Comments: &comment, MBAlbumID: &stale, Genres: []string{"Trip Hop"}},
+				Names{Album: "Dummy", AlbumArtist: "Portishead", Artist: "Portishead", Title: "Mysterons", Year: &year,
+					Disc: 1, Track: 1, TrackTotal: 1, DiscTotal: 1},
+				Level{Loudness: f(-20.05), TruePeak: f(-1.20)}, Level{Loudness: f(-19.00), TruePeak: f(-0.50)}),
+			expected: map[string]any{
+				"tracks.audio_key":       bytes.Repeat([]byte{0x22}, 16),
+				"albums.album_key":       bytes.Repeat([]byte{0x11}, 32),
+				"tracks.samples":         int64(441000),
+				"tracks.sample_rate":     int64(44100),
+				"tracks.bits_per_sample": int64(16),
+				"tracks.channels":        int64(2),
+				"tracks.loudness":        -20.05,
+				"tracks.true_peak":       -1.20,
+				"albums.loudness":        -19.00,
+				"albums.true_peak":       -0.50,
+				"tracks.file_hash":       bytes.Repeat([]byte{0x33}, 32),
+				"tracks.size":            int64(4096),
+				"albums.rel_dir":         []byte("Portishead/Dummy"),
+				"tracks.rel_path":        []byte("Portishead/Dummy/01 Mysterons.flac"),
+				"albums.title":           "Dummy",
+				"albums.artist":          "Portishead",
+				"albums.year":            int64(1994),
+				"albums.disc_total":      int64(1),
+				"tracks.title":           "Mysterons",
+				"tracks.artist":          "Portishead",
+				"tracks.disc":            int64(1),
+				"tracks.track":           int64(1),
+				"albums.title_sort_key":  "dummy",
+				"albums.artist_sort_key": "portishead",
+				"tracks.title_sort_key":  "mysterons",
+				"tag.album":              "Dummy",
+				"tag.albumartist":        "Portishead",
+				"tag.artist":             "Portishead",
+				"tag.title":              "Mysterons",
+				"tag.year":               1994.0,
+				"tag.mb_albumid":         nil,
+				"tag.comments":           "ripped with care",
+				"tag.rg_track_gain":      2.05,
+				"tag.rg_track_peak":      0.870964,
+				"tag.rg_album_gain":      1.00,
+				"tag.rg_album_peak":      0.944061,
+				"tag.r128_track_gain":    nil,
+				"tag.r128_album_gain":    nil,
+				"tracks.genre":           "Trip Hop",
+				"albums.user_id":         owner,
+				"albums.source":          "bought",
+				"albums.store_url":       "https://shop.example.invalid/dummy",
+				"albums.admitted_at":     int64(1700000000000000),
+			},
+		},
+		{
+			name: "separate track",
+			unit: "track",
+			album: Album{
+				ID: id.ID{0xa2}, Collection: coll, Submission: plantSubmission(t, h, owner, coll), User: identity.UserID(owner),
+				Source: "cd", OneTrack: true,
+				AlbumKey: bytes.Repeat([]byte{0x44}, 32), RelDir: "Tracks/c0ffee00",
+				Title: "Glory Box", Artist: "Portishead", DiscTotal: 1,
+				Loudness: f(-16.40), TruePeak: f(-0.10),
+			},
+			track: Track{
+				ID: id.ID{0xb2}, RelPath: "Tracks/c0ffee00/01 Glory Box.flac", Disc: 1, Track: 1,
+				Title: "Glory Box", Artist: "Portishead",
+				AudioKey: bytes.Repeat([]byte{0x55}, 16), FileHash: bytes.Repeat([]byte{0x66}, 32), Size: 8192,
+				SampleRate: 48000, BitsPerSample: 24, Channels: 2, Samples: 960000,
+				Loudness: f(-16.40), TruePeak: f(-0.10),
+			},
+			tags: UnlistedTags(tagio.TagSet{MBAlbumID: &stale},
+				Names{Album: "Glory Box", AlbumArtist: "Portishead", Artist: "Portishead", Title: "Glory Box",
+					Disc: 1, Track: 1, TrackTotal: 1, DiscTotal: 1},
+				Level{Loudness: f(-16.40), TruePeak: f(-0.10)}, Level{Loudness: f(-16.40), TruePeak: f(-0.10)}),
+			expected: map[string]any{
+				"tracks.audio_key":       bytes.Repeat([]byte{0x55}, 16),
+				"albums.album_key":       bytes.Repeat([]byte{0x44}, 32),
+				"tracks.samples":         int64(960000),
+				"tracks.sample_rate":     int64(48000),
+				"tracks.bits_per_sample": int64(24),
+				"tracks.channels":        int64(2),
+				"tracks.loudness":        -16.40,
+				"tracks.true_peak":       -0.10,
+				"albums.loudness":        -16.40,
+				"albums.true_peak":       -0.10,
+				"tracks.file_hash":       bytes.Repeat([]byte{0x66}, 32),
+				"tracks.size":            int64(8192),
+				"albums.rel_dir":         []byte("Tracks/c0ffee00"),
+				"tracks.rel_path":        []byte("Tracks/c0ffee00/01 Glory Box.flac"),
+				"albums.title":           "Glory Box",
+				"albums.artist":          "Portishead",
+				"albums.year":            nil,
+				"albums.disc_total":      int64(1),
+				"tracks.title":           "Glory Box",
+				"tracks.artist":          "Portishead",
+				"tracks.disc":            int64(1),
+				"tracks.track":           int64(1),
+				"albums.title_sort_key":  "glory box",
+				"albums.artist_sort_key": "portishead",
+				"tracks.title_sort_key":  "glory box",
+				"tag.album":              "Glory Box",
+				"tag.albumartist":        "Portishead",
+				"tag.artist":             "Portishead",
+				"tag.title":              "Glory Box",
+				"tag.year":               nil,
+				"tag.mb_albumid":         nil,
+				"tag.comments":           nil,
+				"tag.rg_track_gain":      -1.60,
+				"tag.rg_track_peak":      0.988553,
+				"tag.rg_album_gain":      -1.60,
+				"tag.rg_album_peak":      0.988553,
+				"tag.r128_track_gain":    nil,
+				"tag.r128_album_gain":    nil,
+				"tracks.genre":           nil,
+				"albums.user_id":         owner,
+				"albums.source":          "cd",
+				"albums.store_url":       nil,
+				"albums.admitted_at":     int64(1700000000000000),
+			},
+		},
 	}
 
 	if len(admissionFacts) == 0 {
 		t.Fatal("admissionFacts is empty")
 	}
-	for _, fact := range admissionFacts {
-		want, ok := expected[fact.where]
-		if !ok {
-			t.Errorf("fact %s (%s) has no expected literal in this test", fact.where, fact.row)
-			continue
-		}
-		var got any
-		table, column, _ := strings.Cut(fact.where, ".")
-		switch table {
-		case "albums":
-			got = readColumn(t, h, `SELECT `+column+` FROM albums WHERE id = ?`, albumID)
-		case "tracks":
-			got = readColumn(t, h, `SELECT `+column+` FROM tracks WHERE id = ?`, trackID)
-		case "tag":
-			got = tagValues[column]
-		default:
-			t.Errorf("fact %s lives in %q, which this test cannot read", fact.where, table)
-			continue
-		}
-		if !equalValue(got, want) {
-			t.Errorf("%s = %#v, want %#v", fact.where, got, want)
-		}
+	for _, fx := range fixtures {
+		t.Run(fx.name, func(t *testing.T) {
+			err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+				if err := AddAlbum(ctx, tx, fx.album, 1700000000000000); err != nil {
+					return err
+				}
+				return AddTrack(ctx, tx, fx.album, fx.track)
+			})
+			if err != nil {
+				t.Fatalf("admit the fixture: %v", err)
+			}
+			if got := readColumn(t, h, `SELECT unit FROM albums WHERE id = ?`, fx.album.ID); got != fx.unit {
+				t.Errorf("albums.unit = %#v, want %q", got, fx.unit)
+			}
+			tagValues := tagMap(t, fx.tags)
+			for _, fact := range admissionFacts {
+				want, ok := fx.expected[fact.where]
+				if !ok {
+					t.Errorf("fact %s (%s) has no expected literal in this fixture", fact.where, fact.row)
+					continue
+				}
+				var got any
+				table, column, _ := strings.Cut(fact.where, ".")
+				switch table {
+				case "albums":
+					got = readColumn(t, h, `SELECT `+column+` FROM albums WHERE id = ?`, fx.album.ID)
+				case "tracks":
+					got = readColumn(t, h, `SELECT `+column+` FROM tracks WHERE id = ?`, fx.track.ID)
+				case "tag":
+					got = tagValues[column]
+				default:
+					t.Errorf("fact %s lives in %q, which this test cannot read", fact.where, table)
+					continue
+				}
+				if !equalValue(got, want) {
+					t.Errorf("%s = %#v, want %#v", fact.where, got, want)
+				}
+			}
+		})
 	}
 
 	for _, fact := range admissionFacts {
