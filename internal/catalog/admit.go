@@ -48,6 +48,9 @@ type Album struct {
 	// Loudness, in LUFS, and TruePeak, in dBTP, are nil where the gate
 	// measured none.
 	Loudness, TruePeak *float64
+	// CoverHash is the SHA-256 of the picture embedded in the album's
+	// files and written as its cover.jpg, nil when it has none.
+	CoverHash []byte
 	// OneTrack marks the album of one track of a separate-tracks
 	// upload, which shares its directory and its submission with the
 	// upload's other tracks.
@@ -114,6 +117,7 @@ func AddAlbum(ctx context.Context, tx *store.Tx, a Album, at int64) error {
 		"albums.source":              a.Source,
 		"albums.store_url":           nullable(a.StoreURL),
 		"albums.admitted_at":         at,
+		"albums.cover_hash":          a.CoverHash,
 	}
 	cols, args, err := factColumns("albums", values)
 	if err != nil {

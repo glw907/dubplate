@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
@@ -38,15 +39,22 @@ func buildDir(sub id.ID) string {
 }
 
 // admitEvery admits accepted albums, one at a time, at each wake, until
-// ctx ends (record 0073). It runs only when the intake knows the
-// library's root.
+// ctx ends (record 0073). While it passes over an album whose cover walk
+// runs, it also wakes every coverRecheck, since a walk's end pokes no
+// one. It runs only when the intake knows the library's root.
 func (in *Intake) admitEvery(ctx context.Context) {
 	for {
-		if _, err := in.admitPass(ctx); err != nil && ctx.Err() == nil {
+		_, passed, err := in.admitPass(ctx)
+		if err != nil && ctx.Err() == nil {
 			in.cfg.Log.Error("intake: admission", "error", err)
+		}
+		var recheck <-chan time.Time
+		if passed {
+			recheck = time.After(coverRecheck)
 		}
 		select {
 		case <-in.subs.admitWake:
+		case <-recheck:
 		case <-ctx.Done():
 			return
 		}
@@ -59,41 +67,61 @@ func (in *Intake) admitEvery(ctx context.Context) {
 // tracks, and each accepted album matched to a release, in the order
 // they reached accepted, and returns how many it
 // took: admitted, or refused as already in the library or as changed
-// since the gate read it. An
+// since the gate read it. It passes over an album not yet ready, whose
+// first cover walk runs, and reports whether it passed over any. An
 // entry it cannot finish stops the pass, so no album is admitted while
 // another's files may sit in the library without rows. An album whose
 // admission fails stays accepted for the next pass, with its cause
 // recorded once, and the failures come back joined.
-func (in *Intake) admitPass(ctx context.Context) (int, error) {
+func (in *Intake) admitPass(ctx context.Context) (taken int, passed bool, err error) {
 	if _, err := in.cleanBuilds(ctx); err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	taken, err := in.finishOpen(ctx)
+	taken, err = in.finishOpen(ctx)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	queue, err := store.QueryAll(ctx, in.cfg.Store, scanID, `SELECT s.id FROM submissions s
-		JOIN collections c ON c.id = s.collection_id
+	queue, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (waiting, error) {
+		var w waiting
+		var unit gate.Unit
+		err := rows.Scan(&w.sub, &w.release, &unit, &w.acceptedAt)
+		w.oneTrack = unit == gate.UnitTrack
+		return w, err
+	}, `SELECT s.id, coalesce(s.mb_release_id, ''), s.verdict_unit,
+		coalesce((SELECT min(e.at) FROM submission_events e WHERE e.submission_id = s.id AND e.kind = ?), 0)
+		FROM submissions s JOIN collections c ON c.id = s.collection_id
 		WHERE s.state = ? AND (c.intake_route = ? OR s.mb_release_id IS NOT NULL) `+acceptedOrder,
-		stateAccepted, string(routeUnlisted), stateAccepted)
+		stateAccepted, stateAccepted, string(routeUnlisted), stateAccepted)
 	if err != nil {
-		return taken, fmt.Errorf("read the admission queue: %w", err)
+		return taken, false, fmt.Errorf("read the admission queue: %w", err)
 	}
 	if len(queue) == 0 {
-		return taken, nil
+		return taken, false, nil
 	}
 	lib, err := os.OpenRoot(in.cfg.Library)
 	if err != nil {
-		return taken, fmt.Errorf("open the library: %w", err)
+		return taken, false, fmt.Errorf("open the library: %w", err)
 	}
 	defer func() { _ = lib.Close() }()
 	var errs []error
-	for _, sub := range queue {
+	for _, w := range queue {
 		if ctx.Err() != nil {
 			break
 		}
-		if err := in.admitOne(ctx, lib, sub); err != nil {
-			errs = append(errs, fmt.Errorf("admit %s: %w", sub, err), in.recordFailure(ctx, sub, err))
+		ok, err := in.ready(ctx, w)
+		if err != nil {
+			// The album waits as one whose walk runs, so the next look
+			// comes at the recheck and not at the next sweep.
+			errs = append(errs, err)
+			passed = true
+			continue
+		}
+		if !ok {
+			passed = true
+			continue
+		}
+		if err := in.admitOne(ctx, lib, w.sub); err != nil {
+			errs = append(errs, fmt.Errorf("admit %s: %w", w.sub, err), in.recordFailure(ctx, w.sub, err))
 			// A rename whose commit was lost leaves its entry open, and
 			// nothing else is admitted until the next pass finishes it.
 			if moves, err := catalog.OpenMoves(ctx, in.cfg.Store); err != nil || len(moves) > 0 {
@@ -104,7 +132,7 @@ func (in *Intake) admitPass(ctx context.Context) (int, error) {
 		}
 		taken++
 	}
-	return taken, errors.Join(errs...)
+	return taken, passed, errors.Join(errs...)
 }
 
 // finishOpen finishes each open journal entry, of which there is at most
@@ -157,7 +185,7 @@ func (in *Intake) finish(ctx context.Context, lib *os.Root, m catalog.Move) erro
 	}
 	switch {
 	case built:
-		if err := checkRecorded(in.root, m.BuildDir, p); err != nil {
+		if err := checkRecorded(in.root, m.BuildDir, filepath.Join(in.cfg.Staging, filepath.FromSlash(m.BuildDir)), p); err != nil {
 			// The build is not the one the plan recorded, and nothing has
 			// moved: the next pass builds again from the checked originals.
 			in.cfg.Log.Warn("intake: an open admission's build differs from its record; building again",
@@ -170,7 +198,7 @@ func (in *Intake) finish(ctx context.Context, lib *os.Root, m catalog.Move) erro
 	case moved:
 		// The files are in the library, so a mismatch stops here for an
 		// admin rather than committing rows over them.
-		if err := checkRecorded(lib, path.Join(p.root, m.FinalDir), p); err != nil {
+		if err := checkRecorded(lib, path.Join(p.root, m.FinalDir), in.finalPath(p), p); err != nil {
 			return err
 		}
 		if err := in.syncMoved(lib, p); err != nil {
@@ -197,21 +225,28 @@ func present(root *os.Root, name string) (bool, error) {
 	return true, nil
 }
 
-// checkRecorded confirms that dir under root holds exactly the files p
-// recorded, each a regular file at its recorded size and hash, so
+// checkRecorded confirms that dir under root, on disk at onDisk, holds
+// exactly the files p recorded, each a regular file at its recorded size
+// and hash, and a cover.jpg only where its tracks carry that cover, so
 // recovery never writes rows for a file that is absent, changed, or not
-// the one the plan wrote.
-func checkRecorded(root *os.Root, dir string, p *planned) error {
+// the one the plan wrote. The cover is read from a track only once the
+// walk has checked the track.
+func checkRecorded(root *os.Root, dir, onDisk string, p *planned) error {
 	want := make(map[string]*builtFile, len(p.tracks)+len(p.extras))
 	for _, f := range p.files() {
 		want[f.name] = f
 	}
+	var cover *builtFile
 	err := fs.WalkDir(root.FS(), dir, func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
 		rel := strings.TrimPrefix(name, dir+"/")
 		f, ok := want[rel]
+		if !ok && rel == coverName && d.Type().IsRegular() {
+			cover = &builtFile{}
+			return hashFile(root, name, cover)
+		}
 		if !ok || !d.Type().IsRegular() {
 			return fmt.Errorf("%s is no file the plan recorded", rel)
 		}
@@ -230,6 +265,17 @@ func checkRecorded(root *os.Root, dir string, p *planned) error {
 	}
 	for name := range want {
 		return fmt.Errorf("check the recorded build: %s is missing", name)
+	}
+	if err := recoverCover(onDisk, p); err != nil {
+		return fmt.Errorf("check the recorded build: %w", err)
+	}
+	switch {
+	case p.cover == nil && cover != nil:
+		return fmt.Errorf("check the recorded build: %s is no file the plan recorded", coverName)
+	case p.cover != nil && cover == nil:
+		return fmt.Errorf("check the recorded build: %s is missing", coverName)
+	case p.cover != nil && (cover.size != p.cover.size || !bytes.Equal(cover.hash, p.cover.hash)):
+		return fmt.Errorf("check the recorded build: %s hashes to %x, its tracks' cover to %x", coverName, cover.hash, p.cover.hash)
 	}
 	return nil
 }
@@ -369,6 +415,9 @@ type built struct {
 	root   string
 	tracks []builtTrack
 	extras []builtFile
+	// cover is the album's cover.jpg, nil when the library kept none. No
+	// submission_files row records it, so a plan never does.
+	cover *builtFile
 }
 
 // builtFile is one file of the build: the submission_files row it came
@@ -527,7 +576,8 @@ func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 
 // build copies submission sub's kept files into its build directory,
 // checking each audio file against the hash the gate recorded, and
-// writes each track's tags. A track whose staged bytes changed since the
+// writes each track's tags, with the library's kept cover as its one
+// picture and as cover.jpg beside it (record 0080). A track whose staged bytes changed since the
 // gate read them fails it with an error wrapping errStagedChanged.
 func (in *Intake) build(ctx context.Context, sub id.ID) (*built, error) {
 	b, err := in.readBuild(ctx, sub)
@@ -541,8 +591,17 @@ func (in *Intake) build(ctx context.Context, sub id.ID) (*built, error) {
 	if err := in.root.MkdirAll(dir, 0o750); err != nil {
 		return nil, fmt.Errorf("make the build directory: %w", err)
 	}
+	cover, err := in.readCover(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	if cover != nil {
+		if err := in.buildCover(dir, b, cover); err != nil {
+			return nil, err
+		}
+	}
 	for i := range b.tracks {
-		if err := in.buildTrack(dir, &b.tracks[i]); err != nil {
+		if err := in.buildTrack(dir, &b.tracks[i], pictures(cover)); err != nil {
 			return nil, err
 		}
 	}
@@ -637,15 +696,16 @@ func oneTrackKey(audio []byte) []byte {
 }
 
 // buildTrack copies t's staged original into dir under its layout name,
-// refusing a copy whose bytes differ from the gate's, writes its tags,
-// and records the built file's hash and size on t.
-func (in *Intake) buildTrack(dir string, t *builtTrack) error {
+// refusing a copy whose bytes differ from the gate's, writes its tags and
+// replaces its pictures with pics, and records the built file's hash and
+// size on t.
+func (in *Intake) buildTrack(dir string, t *builtTrack, pics []tagio.Picture) error {
 	if err := in.copyChecked(t.staged, path.Join(dir, t.name), t.gateHash); err != nil {
 		return err
 	}
 	// The path is staging joined with a build directory the server named
 	// and a component the layout sanitized, so it leaves staging nowhere.
-	if err := tagio.Write(filepath.Join(in.cfg.Staging, filepath.FromSlash(path.Join(dir, t.name))), t.tags, nil, 0o640); err != nil {
+	if err := tagio.Write(filepath.Join(in.cfg.Staging, filepath.FromSlash(path.Join(dir, t.name))), t.tags, pics, 0o640); err != nil {
 		return fmt.Errorf("tag %s: %w", t.name, err)
 	}
 	return in.hashBuilt(path.Join(dir, t.name), &t.builtFile)
@@ -653,7 +713,8 @@ func (in *Intake) buildTrack(dir string, t *builtTrack) error {
 
 // buildExtra copies extra x's staged original into dir under its
 // member's path made portable, with a number added when two paths
-// become one, and records the name it took and the file's hash and size.
+// become one or the path is the cover's, and records the name it took
+// and the file's hash and size.
 func (in *Intake) buildExtra(dir string, x *builtFile) error {
 	base := x.name
 	if parent := path.Dir(base); parent != "." {
@@ -663,12 +724,18 @@ func (in *Intake) buildExtra(dir string, x *builtFile) error {
 	}
 	ext := path.Ext(base)
 	for n := 2; ; n++ {
-		err := in.copyChecked(x.staged, path.Join(dir, x.name), nil)
-		if err == nil {
-			break
+		taken := strings.EqualFold(x.name, coverName)
+		if !taken {
+			err := in.copyChecked(x.staged, path.Join(dir, x.name), nil)
+			if err == nil {
+				break
+			}
+			if !errors.Is(err, os.ErrExist) {
+				return err
+			}
 		}
-		if !errors.Is(err, os.ErrExist) || n > 99 {
-			return err
+		if n > 99 {
+			return fmt.Errorf("no free name for %s", base)
 		}
 		x.name = strings.TrimSuffix(base, ext) + fmt.Sprintf(" (%d)", n) + ext
 	}

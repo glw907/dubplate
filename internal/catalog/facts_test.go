@@ -90,7 +90,6 @@ var designRows = []string{
 // owed names each design row no fact covers yet, with the task that owes
 // it.
 var owed = map[string]string{
-	"the cover image, its hash, and cover.jpg":  "cover-in-files",
 	"where each folder-admitted file came from": "folder-admit",
 }
 
@@ -110,7 +109,7 @@ type factsFixture struct {
 // hold it. Fixture states: an unlisted album of one track, admitted at
 // 1700000000000000 by a member with a store link, its track measured and
 // its album measured, its file arriving with a genre, a comment, and a
-// stale release id; and one track of a separate-tracks upload, admitted
+// stale release id, and its files carrying a kept cover; and one track of a separate-tracks upload, admitted
 // at 1700000000000000 as an album of its own under the upload's Tracks
 // directory, with no year, no store link, and its track's level as the
 // album's; a matched album of two discs, its one file the second disc's
@@ -126,6 +125,7 @@ type factsFixture struct {
 // Mutation: PurchaseLinks keeps every link.
 // Mutation: PurchaseLinks keeps an http link.
 // Mutation: AddTrack writes no credit rows.
+// Mutation: AddAlbum writes no cover hash.
 func TestAdmissionFacts(t *testing.T) {
 	h := openStore(t)
 	owner := insertUser(t, h, userSpec{admin: true, createdAt: 1})
@@ -184,7 +184,7 @@ func TestAdmissionFacts(t *testing.T) {
 				AlbumKey: bytes.Repeat([]byte{0x11}, 32), RelDir: "Portishead/Dummy",
 				Title: "Dummy", Artist: "Portishead", Year: &year, DiscTotal: 1,
 				TitleSortKey: SortKey("Dummy", "", nil), ArtistSortKey: SortKey("Portishead", "", nil),
-				Loudness: f(-19.00), TruePeak: f(-0.50),
+				Loudness: f(-19.00), TruePeak: f(-0.50), CoverHash: bytes.Repeat([]byte{0x44}, 32),
 			},
 			track: Track{
 				ID: id.ID{0xb1}, RelPath: "Portishead/Dummy/01 Mysterons.flac", Disc: 1, Track: 1,
@@ -241,6 +241,7 @@ func TestAdmissionFacts(t *testing.T) {
 				"albums.source":              "bought",
 				"albums.store_url":           "https://shop.example.invalid/dummy",
 				"albums.admitted_at":         int64(1700000000000000),
+				"albums.cover_hash":          bytes.Repeat([]byte{0x44}, 32),
 				"albums.mb_release_id":       nil,
 				"albums.mb_release_group_id": nil,
 				"albums.month":               nil,
@@ -331,6 +332,7 @@ func TestAdmissionFacts(t *testing.T) {
 				"albums.source":              "cd",
 				"albums.store_url":           nil,
 				"albums.admitted_at":         int64(1700000000000000),
+				"albums.cover_hash":          nil,
 				"albums.mb_release_id":       nil,
 				"albums.mb_release_group_id": nil,
 				"albums.month":               nil,
@@ -430,6 +432,7 @@ func TestAdmissionFacts(t *testing.T) {
 				"albums.source":              "bought",
 				"albums.store_url":           nil,
 				"albums.admitted_at":         int64(1700000000000000),
+				"albums.cover_hash":          nil,
 				"albums.mb_release_id":       "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
 				"albums.mb_release_group_id": "22222222-2222-4222-8222-222222222222",
 				"albums.month":               int64(3),
@@ -522,6 +525,7 @@ func TestAdmissionFacts(t *testing.T) {
 				"albums.source":              "cd",
 				"albums.store_url":           nil,
 				"albums.admitted_at":         int64(1700000000000000),
+				"albums.cover_hash":          nil,
 				"albums.mb_release_id":       "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
 				"albums.mb_release_group_id": "55555555-5555-4555-8555-555555555555",
 				"albums.month":               nil,
@@ -613,8 +617,8 @@ func TestAdmissionFacts(t *testing.T) {
 			t.Errorf("design row %q has no fact in admissionFacts and is not owed", row)
 		}
 	}
-	if len(owed) != 2 {
-		t.Errorf("%d rows owed, want 2", len(owed))
+	if len(owed) != 1 {
+		t.Errorf("%d rows owed, want 1", len(owed))
 	}
 }
 
