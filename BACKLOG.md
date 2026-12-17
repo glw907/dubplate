@@ -15,7 +15,7 @@
 Live defects, worked before the next milestone.
 
 - [ ] **#374** Give the rendered leg more headroom under its 13-minute timeout `#bug` `#infra` *(2026-12-17)*
-  CI's rendered leg runs from 667s to 769s against a 780s script timeout (`cmd/dubplate-server/rendered_test.go:44`, `Makefile:156`). It already failed once on `9714de5c` of PR #111 with `signal: killed` and passed on the next head, and admission now runs inside the rendered server. Left alone, a red gate that clears on rerun trains everyone to rerun it. Raise `renderedScriptTimeout` and `RENDERED_TIMEOUT` together, both below the 25-minute link expiry, or shorten the leg. Found by `folder-admit` (PR #111).
+  CI's rendered leg runs from 667s to 769s against a 780s script timeout (`cmd/dubplate-server/rendered_test.go:44`, `Makefile:156`). It failed with `signal: killed` on `9714de5c` of PR #111 and again on the first head of PR #113 (run 50163458521), and each passed on a rerun, and admission now runs inside the rendered server. Left alone, a red gate that clears on rerun trains everyone to rerun it. Raise `renderedScriptTimeout` and `RENDERED_TIMEOUT` together, both below the 25-minute link expiry, or shorten the leg. Found by `folder-admit` (PR #111).
   Placement: now.
 
 - [ ] **#370** Drop a member's Vorbis-comment picture when admission replaces the cover `#bug` `#pipeline` *(2026-12-16)*
@@ -516,6 +516,10 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 ## On touch
 
 Items that wait for work on a named path.
+
+- [ ] **#382** Start a run probe's deadline after its first admitted background turn `#bug` `#pipeline` *(2026-12-17)*
+  A run's probe waits in the background lane inside the probe's 180-second deadline. With `DUBPLATE_INTAKE_CHECK_WORKERS` above 1 and members uploading steadily, several run probes share one turn in five and can pass the deadline, so they end `match_unavailable` and are reported as "MusicBrainz did not answer". Production runs one worker, so it does not happen today. Fix it by starting the deadline after the first admitted turn, or leaving a timed-out background probe retryable, before the setting goes above 1. Found by `folder-admit-rank`'s security review (PR #113, Medium).
+  Placement: trigger `DUBPLATE_INTAKE_CHECK_WORKERS` set above 1.
 
 - [ ] **#375** Close the swap between `folderToRead`'s two path checks `#bug` `#pipeline` *(2026-12-17)*
   `folderToRead` resolves the folder by path twice (`cmd/dubplate-server/folderadmit.go:111,115`), so a writer to a parent directory can swap a component between the checks, and a bind mount inside the folder escapes the check, which compares paths only. A resolved served directory that is itself a link has no test (`folderadmit.go:204-206`). `copyIn` follows a link that stays inside the folder. Found by `folder-admit`'s security review (PR #111, Low).
