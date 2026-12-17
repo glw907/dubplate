@@ -19,6 +19,7 @@ import (
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/engine/matcher"
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/intake"
 	"github.com/glw907/dubplate/internal/intake/volume"
@@ -149,7 +150,7 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	if err != nil {
 		return nil, err
 	}
-	in, err = newIntake(ctx, h, cfg, acc, allowlist, roster, mailer.Send, probe.probe(), shell.Logger())
+	in, err = newIntake(ctx, h, cfg, acc, allowlist, roster, mailer.Send, probe.probe(), pics.AdmissionCover, shell.Logger())
 	if err != nil {
 		return nil, err
 	}
@@ -389,11 +390,12 @@ func apiVerifier(cfg auth.VerifyConfig) opshttp.Verifier {
 // newIntake builds the server's intake over h for the staging directory
 // cfg names: its limits and windows read through acc at each use, its
 // sweep interval and worker count read once here, its stall mail sent
-// through send to the live admins roster lists, and its albums matched
-// through probe.
+// through send to the live admins roster lists, its albums matched
+// through probe, and each album's cover read through cover, the pictures
+// store's reader.
 func newIntake(ctx context.Context, h *store.Handle, cfg *config.Config, acc *settings.Accessor, allowlist []string,
 	roster *member.Roster, send func(ctx context.Context, to, subject, body string) error, probe intake.Probe,
-	logger *slog.Logger) (*intake.Intake, error) {
+	cover func(context.Context, id.ID, string) (intake.Cover, error), logger *slog.Logger) (*intake.Intake, error) {
 	intakeSettings, err := intake.SettingsFrom(ctx, acc, allowlist)
 	if err != nil {
 		return nil, err
@@ -405,6 +407,7 @@ func newIntake(ctx context.Context, h *store.Handle, cfg *config.Config, acc *se
 		Admins:        liveAdminAddresses(roster),
 		Send:          send,
 		Probe:         probe,
+		Cover:         cover,
 	})
 }
 

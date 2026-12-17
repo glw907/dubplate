@@ -92,7 +92,7 @@ func (f *admitFixture) admitAll(t *testing.T) int {
 	t.Helper()
 	n := 0
 	for {
-		took, err := f.in.admitPass(deadline(t))
+		took, _, err := f.in.admitPass(deadline(t))
 		if err != nil {
 			t.Fatalf("admit: %v", err)
 		}

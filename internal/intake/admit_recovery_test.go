@@ -307,7 +307,7 @@ func TestAdmissionWaitsOutAFailure(t *testing.T) {
 		for n := 1; n <= 3; n++ {
 			f.clock.advance(testWindows.stallAfter*2/3 + time.Second)
 			f.in.sweep(deadline(t))
-			if _, err := f.in.admitPass(deadline(t)); err == nil {
+			if _, _, err := f.in.admitPass(deadline(t)); err == nil {
 				t.Fatalf("sweep %d: admission into a read-only build area reported no failure", n)
 			}
 			if got := stateOf(t, f.h, sub.id); got != "accepted" {
@@ -363,7 +363,7 @@ func TestAdmissionWaitsOutAFailure(t *testing.T) {
 
 		for n := 1; n <= 2; n++ {
 			f.in.sweep(deadline(t))
-			if _, err := f.in.admitPass(deadline(t)); err == nil {
+			if _, _, err := f.in.admitPass(deadline(t)); err == nil {
 				t.Fatalf("pass %d: admission over an existing directory reported no failure", n)
 			}
 		}
@@ -412,7 +412,7 @@ func TestAdmissionRefusesAChangedFile(t *testing.T) {
 	}
 	root := f.rootOf(t, sub.id)
 
-	if _, err := f.in.admitPass(deadline(t)); err != nil {
+	if _, _, err := f.in.admitPass(deadline(t)); err != nil {
 		t.Fatalf("admit: %v", err)
 	}
 
@@ -619,7 +619,7 @@ func TestAdmissionRecoveryChecksTheBuild(t *testing.T) {
 		interruptions[2].stop(t, f, sub.id)
 		flip(t, filepath.Join(f.rootOf(t, sub.id), "Portishead", "Dummy", "01 Mysterons.flac"))
 
-		if _, err := f.in.admitPass(deadline(t)); err == nil {
+		if _, _, err := f.in.admitPass(deadline(t)); err == nil {
 			t.Fatal("recovery over a changed moved file reported no failure")
 		}
 		if got := stateOf(t, f.h, sub.id); got != "accepted" {

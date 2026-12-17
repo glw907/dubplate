@@ -74,6 +74,7 @@ var admissionFacts = []fact{
 	{"sort tags and gain tags inside the file", "tag.r128_track_gain", "cleared"},
 	{"sort tags and gain tags inside the file", "tag.r128_album_gain", "cleared"},
 	{"genre", "tracks.genre", "the file's first genres tag"},
+	{"the cover image, its hash, and cover.jpg", "albums.cover_hash", "the SHA-256 of the library's kept cover, embedded as each file's front cover and written as cover.jpg; NULL with none kept (record 0080)"},
 	{"added by", "albums.user_id", "submissions.user_id (hook 17)"},
 	{"the source answer and store link", "albums.source", "submissions.source (hook 21)"},
 	{"the source answer and store link", "albums.store_url", "submissions.store_url (hook 21)"},

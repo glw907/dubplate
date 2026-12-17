@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/store"
 	"github.com/tus/tusd/v2/pkg/memorylocker"
@@ -52,6 +53,11 @@ type Config struct {
 	// Probe matches each album that passed the gate. With no Client, each
 	// probe answers match_unavailable.
 	Probe Probe
+	// Cover reads what the library holds of accepted submission sub's
+	// cover, keyed by its release id, or by sub when release is empty.
+	// The binary passes the pictures store's; intake does not import
+	// pictures, which imports it. Nil, albums are admitted with no cover.
+	Cover func(ctx context.Context, sub id.ID, release string) (Cover, error)
 }
 
 // windows are the sweep's windows.
