@@ -106,9 +106,8 @@ var libraryApply = ApplyConfig{OriginalDate: true, PerDiscNumbering: true}
 // pseudo-release, actual is the release it translates, and the dates,
 // the label, the catalog number, the barcode, the ASIN, the country, and
 // the disc count are actual's, as in _merge_pseudo_and_actual_album
-// (beetsplug/musicbrainz.py:203-240); actual is nil otherwise. countries
-// is the matcher's Tunables.Preferred.Countries, which picks the release
-// event the country and the dates come from.
+// (beetsplug/musicbrainz.py:203-240); actual is nil otherwise.
+// countries is as [TranslateAlbum] takes it.
 func ApplyRelease(rel, actual *Release, opts Options, countries []string, cfg ApplyConfig) (*AppliedRelease, error) {
 	if err := rel.validate(); err != nil {
 		return nil, err

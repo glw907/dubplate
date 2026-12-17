@@ -132,7 +132,7 @@ func deriveMedia(tracks []builtTrack) string {
 // that fixed order, the same assembly get_tracks_from_medium reads
 // through before either filter runs. It is the one copy of that order:
 // tracksFromMedium passes withDataTracks as !opts.IgnoreDataTracks, and
-// validate passes true, because it has no Tunables to apply a filter
+// validate passes true, because it has no Options to apply a filter
 // with and a track later dropped by a filter is still a track this
 // boundary check must be able to read without panicking.
 func assembledTracks(m medium, withDataTracks bool) []track {
