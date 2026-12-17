@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -161,7 +162,9 @@ func (r *Runner) start(ctx context.Context, actor identity.Actor, kind string, b
 	if err != nil {
 		return id.ID{}, fmt.Errorf("start %s job: %w", kind, err)
 	}
-	kl, err := r.store.TakeKindLease(kind)
+	// A kind is snake_case (record 0040), and a lease's name takes
+	// hyphens alone.
+	kl, err := r.store.TakeKindLease(strings.ReplaceAll(kind, "_", "-"))
 	if errors.Is(err, store.ErrLeaseBusy) {
 		return id.ID{}, r.conflict(ctx, kind)
 	}

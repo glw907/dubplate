@@ -215,3 +215,36 @@ func optionalMicros(us sql.NullInt64) *time.Time {
 	t := store.TimeFromMicros(us.Int64)
 	return &t
 }
+
+// A FolderAdmit is a folder-admit run's work, given its job's record id,
+// which the run stamps on each row it hands the server. It reports each
+// phase through progress, as a body does.
+type FolderAdmit func(ctx context.Context, jobID id.ID, progress func(phase string) error) (final string, err error)
+
+// StartFolderAdmit starts a folder-admit run owned by this runner, which
+// runs run as its body, and returns its record id. It answers conflict
+// while another run holds the kind's lease, naming that run's job.
+func (r *Runner) StartFolderAdmit(ctx context.Context, actor identity.Actor, run FolderAdmit) (jobID id.ID, err error) {
+	defer func() { err = wrapCanceled(ctx, err) }()
+	return r.start(ctx, actor, ops.KindFolderAdmit, func(_ *store.KindLease, jobID id.ID) body {
+		return func(ctx context.Context, progress func(string) error) (string, error) {
+			return run(ctx, jobID, progress)
+		}
+	})
+}
+
+// FolderAdmitOpen returns a reader of whether a folder-admit run's job
+// is queued or running in h, which the server's worker reads to know it
+// must read its queue often. A run whose process died reads as open
+// until a runner's recovery marks its record interrupted.
+func FolderAdmitOpen(h *store.Handle) func(context.Context) (bool, error) {
+	return func(ctx context.Context) (bool, error) {
+		var open bool
+		err := h.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM jobs WHERE kind = ? AND state IN ('queued', 'running'))`,
+			ops.KindFolderAdmit).Scan(&open)
+		if err != nil {
+			return false, fmt.Errorf("read open folder-admit runs: %w", err)
+		}
+		return open, nil
+	}
+}

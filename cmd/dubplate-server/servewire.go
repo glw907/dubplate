@@ -27,6 +27,7 @@ import (
 	"github.com/glw907/dubplate/internal/notify"
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/ops/admin"
+	"github.com/glw907/dubplate/internal/ops/jobs"
 	"github.com/glw907/dubplate/internal/ops/opshttp"
 	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/serve"
@@ -401,13 +402,14 @@ func newIntake(ctx context.Context, h *store.Handle, cfg *config.Config, acc *se
 		return nil, err
 	}
 	return intake.New(intake.Config{
-		Store: h, Log: logger, Staging: cfg.WallValue(intake.StagingKey), Now: time.Now,
+		Store: h, Log: logger, Staging: cfg.WallValue(intake.StagingKey), Library: cfg.LibraryRoot, Now: time.Now,
 		EarliestAdmin: member.EarliestAdmin,
 		Settings:      intakeSettings,
 		Admins:        liveAdminAddresses(roster),
 		Send:          send,
 		Probe:         probe,
 		Cover:         cover,
+		RunOpen:       jobs.FolderAdmitOpen(h),
 	})
 }
 

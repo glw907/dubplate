@@ -249,7 +249,7 @@ func (s *Store) writeCover(ctx context.Context, a intake.AcceptedAlbum, k *kept)
 		if _, err := tx.Exec(ctx, `INSERT INTO covers (id, mb_release_id, unlisted_submission_id, submission_id, user_id,
 			picture_id, state, source, credit, license, source_url, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT DO NOTHING`,
-			id.New(), release, unlisted, a.Submission, a.Uploader, p.picture, p.state, p.source, p.credit, p.license,
+			id.New(), release, unlisted, a.Submission, bringer(a.Uploader), p.picture, p.state, p.source, p.credit, p.license,
 			p.sourceURL, s.now().UnixMicro()); err != nil {
 			return fmt.Errorf("insert cover of %s: %w", a.Submission, err)
 		}

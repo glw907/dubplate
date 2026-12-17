@@ -55,6 +55,17 @@ type matchCandidate struct {
 	Pairs   []matchPair                 `json:"pairs"`
 	Credits *storedCredits              `json:"credits,omitempty"`
 	Release *musicbrainz.AppliedRelease `json:"release,omitempty"`
+	// Closest are the proposal's first three candidates, the top one
+	// among them. A folder-admit run reports them for an album with no
+	// confident match.
+	Closest []closestRelease `json:"closest,omitempty"`
+}
+
+type closestRelease struct {
+	ReleaseID string  `json:"release_id"`
+	Artist    string  `json:"artist"`
+	Album     string  `json:"album"`
+	Distance  float64 `json:"distance"`
 }
 
 type matchPair struct {
@@ -173,11 +184,24 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 		log.Error("intake: read an album to match", "error", err)
 		return unavailable, nil
 	}
+	run, err := in.readRun(ctx, sub)
+	if err != nil {
+		log.Error("intake: read an album to match", "error", err)
+		return unavailable, nil
+	}
+	// A run never admits an incomplete album, whatever the setting says:
+	// the operator can fix files on disk (record 0078).
+	lim.policy.AcceptIncomplete = lim.policy.AcceptIncomplete && !run.folder
 
 	evalDate := in.cfg.Now()
 	pctx, cancel := context.WithTimeout(ctx, p.Deadline)
 	defer cancel()
-	proposal, err := autotag.Album(pctx, p.Client, items, p.Tunables, evalDate)
+	var proposal *autotag.Proposal
+	if run.release != "" {
+		proposal, err = autotag.AlbumForRelease(pctx, p.Client, items, p.Tunables, evalDate, run.release)
+	} else {
+		proposal, err = autotag.Album(pctx, p.Client, items, p.Tunables, evalDate)
+	}
 	switch {
 	case ctx.Err() != nil:
 		return probeOutcome{}, nil
@@ -193,8 +217,13 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 	out := probeOutcome{to: statePushedBack, at: evalDate, tagArtist: tagName(likelies.Artist), tagAlbum: tagName(likelies.Album)}
 	if len(proposal.Candidates) > 0 {
 		out.candidate = candidateOf(proposal.Candidates[0])
+		for _, c := range proposal.Candidates[:min(3, len(proposal.Candidates))] {
+			out.candidate.Closest = append(out.candidate.Closest, closestRelease{ReleaseID: c.Info.AlbumID,
+				Artist: releaseName(c.Info.Artist), Album: releaseName(c.Info.Album), Distance: c.Dist.Distance()})
+		}
 	}
 	if proposal.Action == matcher.ActionApply ||
+		run.release != "" && len(proposal.Candidates) > 0 && pairsWhole(proposal.Candidates[0]) ||
 		lim.policy.AcceptIncomplete && len(proposal.Candidates) > 0 && onlyTracksMissing(p.Tunables, proposal.Candidates[0]) {
 		// Admission tags an accepted album from its stored release, so an
 		// album whose release has none to store can't be accepted.
@@ -240,6 +269,33 @@ func onlyTracksMissing(tun matcher.Tunables, c matcher.Candidate) bool {
 	return !slices.ContainsFunc(c.Dist.Tracks, func(m matcher.TrackMatch) bool {
 		return m.Dist.Distance() >= tun.StrongRecThresh || capped(m.Dist)
 	})
+}
+
+// pairsWhole reports whether c pairs every file with a track and every
+// track with a file. An operator who names a release with --release
+// takes it for an album whose files it pairs whole, whatever the
+// distance: the naming is the confirmation beets asks for.
+func pairsWhole(c matcher.Candidate) bool {
+	return len(c.Assignment.ExtraItems) == 0 && len(c.Assignment.ExtraTracks) == 0
+}
+
+// runFacts are what the probe and the check read of a folder-admit
+// run's submission; a member's upload has neither.
+type runFacts struct {
+	folder  bool
+	release string
+}
+
+// readRun reads whether sub came from a folder-admit run, and the
+// release its operator named.
+func (in *Intake) readRun(ctx context.Context, sub id.ID) (runFacts, error) {
+	var r runFacts
+	err := in.cfg.Store.QueryRow(ctx, `SELECT job_id IS NOT NULL, coalesce(requested_release_id, '') FROM submissions
+		WHERE id = ?`, sub).Scan(&r.folder, &r.release)
+	if err != nil {
+		return runFacts{}, fmt.Errorf("read the submission's run: %w", err)
+	}
+	return r, nil
 }
 
 // candidateOf is c as match_candidate stores it.

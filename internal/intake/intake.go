@@ -58,6 +58,11 @@ type Config struct {
 	// The binary passes the pictures store's; intake does not import
 	// pictures, which imports it. Nil, albums are admitted with no cover.
 	Cover func(ctx context.Context, sub id.ID, release string) (Cover, error)
+	// RunOpen reports whether a folder-admit run's job is open, so the
+	// worker reads its queue every 2 seconds while one is. The binary
+	// passes the job runner's reader; nil, the worker waits for a poke
+	// or the sweep alone.
+	RunOpen func(ctx context.Context) (bool, error)
 }
 
 // windows are the sweep's windows.

@@ -18,7 +18,11 @@ import (
 // while it waits, and in the library once admitted.
 type AcceptedAlbum struct {
 	Submission id.ID
-	Uploader   identity.UserID
+	// Uploader is the member who brought the submission in, and the zero
+	// id for a folder-admit run's, which no member brought in: its
+	// picture rows carry none, so only an admin changes them (record
+	// 0074).
+	Uploader identity.UserID
 	// ReleaseID is the MusicBrainz release the album matched, or empty
 	// for an album on the unlisted route.
 	ReleaseID string
@@ -41,6 +45,10 @@ type StagedFile struct {
 	Path string
 }
 
+// uploaderColumn reads a submission s's uploader as Uploader holds it:
+// the zero id for a folder-admit run's row.
+const uploaderColumn = `CASE WHEN s.job_id IS NULL THEN s.user_id ELSE zeroblob(16) END`
+
 // acceptedOrder orders a query's submissions s by the instant each
 // reached accepted, so every reader agrees on which upload came first
 // (record 0066). It takes stateAccepted as its one argument.
@@ -59,7 +67,7 @@ func AcceptedAlbums(ctx context.Context, h *store.Handle, staging string, want f
 	rows, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (row, error) {
 		var r row
 		return r, rows.Scan(&r.album.Submission, &r.album.Uploader, &r.album.ReleaseID, &r.container, &r.candidate)
-	}, `SELECT s.id, s.user_id, coalesce(s.mb_release_id, ''), s.container, coalesce(s.match_candidate, '')
+	}, `SELECT s.id, `+uploaderColumn+`, coalesce(s.mb_release_id, ''), s.container, coalesce(s.match_candidate, '')
 		FROM submissions s
 		WHERE s.state IN (?, ?) AND s.verdict_unit = ? `+acceptedOrder,
 		stateAccepted, stateAdmitted, gate.UnitAlbum, stateAccepted)

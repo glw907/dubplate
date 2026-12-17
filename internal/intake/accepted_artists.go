@@ -18,7 +18,11 @@ import (
 // album or tracks, with the artists it carries.
 type AcceptedSubmission struct {
 	Submission id.ID
-	Uploader   identity.UserID
+	// Uploader is the member who brought the submission in, and the zero
+	// id for a folder-admit run's, which no member brought in: its
+	// picture rows carry none, so only an admin changes them (record
+	// 0074).
+	Uploader identity.UserID
 	// ReleaseID is the MusicBrainz release the submission matched, or
 	// empty for one on the unlisted route.
 	ReleaseID string
@@ -53,7 +57,7 @@ func AcceptedSubmissions(ctx context.Context, h *store.Handle, want func(sub id.
 	rows, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (row, error) {
 		var r row
 		return r, rows.Scan(&r.sub.Submission, &r.sub.Uploader, &r.sub.ReleaseID, &r.candidate, &r.entered)
-	}, `SELECT s.id, s.user_id, coalesce(s.mb_release_id, ''), coalesce(s.match_candidate, ''),
+	}, `SELECT s.id, `+uploaderColumn+`, coalesce(s.mb_release_id, ''), coalesce(s.match_candidate, ''),
 		coalesce(s.entered_artist, '') FROM submissions s WHERE s.state IN (?, ?) `+acceptedOrder,
 		stateAccepted, stateAdmitted, stateAccepted)
 	if err != nil {

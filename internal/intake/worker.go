@@ -10,6 +10,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/intake/gate"
@@ -63,10 +64,40 @@ func (in *Intake) work(ctx context.Context) {
 				return
 			}
 		}
-		select {
-		case <-in.subs.wake:
-		case <-ctx.Done():
+		if !in.await(ctx, in.subs.wake) {
 			return
+		}
+	}
+}
+
+// runPoll is how often the worker reads its queue while a folder-admit
+// run is open. The run writes its rows from another process, which no
+// poke reaches, and the sweep alone would leave each album for up to its
+// interval.
+const runPoll = 2 * time.Second
+
+// await waits for a poke on wake, or for a run's poll tick while
+// Config.RunOpen reports a run open, and reports false once ctx ends.
+func (in *Intake) await(ctx context.Context, wake <-chan struct{}) bool {
+	tick := time.NewTicker(runPoll)
+	defer tick.Stop()
+	for {
+		select {
+		case <-wake:
+			return true
+		case <-ctx.Done():
+			return false
+		case <-tick.C:
+			if in.cfg.RunOpen == nil {
+				continue
+			}
+			open, err := in.cfg.RunOpen(ctx)
+			if err != nil && ctx.Err() == nil {
+				in.cfg.Log.Error("intake: read whether a folder-admit run is open", "error", err)
+			}
+			if open {
+				return true
+			}
 		}
 	}
 }
@@ -281,6 +312,12 @@ func (in *Intake) judge(ctx context.Context, subID id.ID) (verdict, error) {
 	if err != nil {
 		return verdict{}, fmt.Errorf("read intake limits: %w", err)
 	}
+	run, err := in.readRun(ctx, subID)
+	if err != nil {
+		return verdict{}, err
+	}
+	// A run never admits an incomplete album (record 0078).
+	lim.policy.AcceptIncomplete = lim.policy.AcceptIncomplete && !run.folder
 	lim.policy.Allowlist = narrow(sub.allowlist, lim.policy.Allowlist)
 	if sub.container == gate.ContainerZip {
 		return in.judgeZIP(ctx, sub, lim)
