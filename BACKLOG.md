@@ -14,6 +14,10 @@
 
 Live defects, worked before the next milestone.
 
+- [ ] **#374** Give the rendered leg more headroom under its 13-minute timeout `#bug` `#infra` *(2026-12-17)*
+  CI's rendered leg runs from 667s to 769s against a 780s script timeout (`cmd/dubplate-server/rendered_test.go:44`, `Makefile:156`). It already failed once on `9714de5c` of PR #111 with `signal: killed` and passed on the next head, and admission now runs inside the rendered server. Left alone, a red gate that clears on rerun trains everyone to rerun it. Raise `renderedScriptTimeout` and `RENDERED_TIMEOUT` together, both below the 25-minute link expiry, or shorten the leg. Found by `folder-admit` (PR #111).
+  Placement: now.
+
 - [ ] **#370** Drop a member's Vorbis-comment picture when admission replaces the cover `#bug` `#pipeline` *(2026-12-16)*
   A picture a member embeds in a Vorbis comment (`METADATA_BLOCK_PICTURE`, `COVERART`, `COVERARTMIME`) survives admission, because `tagio.Write` keeps every comment no field owns (`internal/engine/tagio/write.go:110-120`). Admission kept these comments before `cover-in-files`, and the fix needs new `tagio` behavior: either `Write` drops those keys when it replaces pictures, or admission's tag set owns them. `APPLICATION` blocks and bytes after the last frame are worth the same check. Found by `cover-in-files`' security review (PR #110, High).
   Placement: now.
@@ -512,6 +516,34 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 ## On touch
 
 Items that wait for work on a named path.
+
+- [ ] **#375** Close the swap between `folderToRead`'s two path checks `#bug` `#pipeline` *(2026-12-17)*
+  `folderToRead` resolves the folder by path twice (`cmd/dubplate-server/folderadmit.go:111,115`), so a writer to a parent directory can swap a component between the checks, and a bind mount inside the folder escapes the check, which compares paths only. A resolved served directory that is itself a link has no test (`folderadmit.go:204-206`). `copyIn` follows a link that stays inside the folder. Found by `folder-admit`'s security review (PR #111, Low).
+  Placement: on touch `cmd/dubplate-server/folderadmit.go`.
+
+- [ ] **#376** Tighten a run's reservation and limit rules `#bug` `#pipeline` *(2026-12-17)*
+  Several Lows from `folder-admit`'s review (PR #111): `run_reservations.user_id` has no `ON DELETE`, so a dead run's row can block deleting the named member (`internal/store/migrations/0015_origin.sql:35`); `runLimits` skips the `may_upload` check (`internal/intake/folder.go:290-309`); `createRun` reuses the free-space reading taken before the copy (`folder.go:148,169`); at a 1-hour resume window the worker can expire a live run's reservation; the overlap list leaves out the state directory; polling has no bound; and a dead run's job record keeps serve polling every 2 seconds until a runner recovers it (`internal/ops/jobs/operations.go:240-249`). The runbook also overstates the staging space a run needs.
+  Placement: on touch `internal/intake/folder.go`.
+
+- [ ] **#377** Report a cancelled run's albums and sanitize its scan errors `#improvement` `#pipeline` *(2026-12-17)*
+  After a cancel, the albums in flight go unreported and the held ones wait out the hold (`cmd/dubplate-server/folderadmit.go:269,298`). Scan errors and the overlap refusal print folder names without the report sanitizer (`internal/intake/folder.go:98`, `folderadmit.go:208`). The 30-second store deadline also covers the folder scan (`folderadmit.go:98`), and `serverRunning` takes the intake lease for a moment, which can race a starting serve. Found by `folder-admit`'s review (PR #111, Low).
+  Placement: on touch `cmd/dubplate-server/folderadmit.go`.
+
+- [ ] **#378** Hide a run's rows from the named member and filter them in `tus` authorize `#bug` `#upload` *(2026-12-17)*
+  The named member's upload views list a run's rows (`internal/intake/service.go:211,336`), and `tus` authorize lacks the `job_id IS NULL` filter (`internal/intake/tuswrap.go:126`). Both are read-only today. Found by `folder-admit`'s security review (PR #111, Low).
+  Placement: on touch `internal/intake/tuswrap.go`.
+
+- [ ] **#379** Make the pictures ownership check fail when both user ids are zero `#bug` `#upload` *(2026-12-17)*
+  The pictures check passes when the uploader and the actor are both zero (`internal/pictures/ops.go:123`); `canChange` still refuses. Found by `folder-admit`'s security review (PR #111).
+  Placement: on touch `internal/pictures/ops.go`.
+
+- [ ] **#380** Clean up the staged bytes of a run killed mid-copy `#improvement` `#pipeline` *(2026-12-17)*
+  A run killed mid-copy leaves its staged bytes for the resume window (`internal/intake/cleanup.go:59-61`). Found by `folder-admit`'s security review (PR #111).
+  Placement: on touch `internal/intake/cleanup.go`.
+
+- [ ] **#381** Fix the folder-admit tests' wording and the FIFO test's failure mode `#improvement` `#pipeline` *(2026-12-17)*
+  Removing `O_NONBLOCK` makes the FIFO test hang, not fail, and it relies on Linux FIFO behavior. "inside staging" names staging itself, the "outside both" row checks only the base name, and the scan test's comment claims link B without naming a mutation. Found by `folder-admit`'s review (PR #111).
+  Placement: on touch `cmd/dubplate-server/folderadmit_test.go`.
 
 - [ ] **#371** Account for `cover.jpg` in the stray-file sweep and the retag `#improvement` `#pipeline` *(2026-12-16)*
   `cover.jpg` is a library file with no `submission_files` row. A later stray-file sweep, and #333's retag, must read `albums.cover_hash` to account for it. Found by `cover-in-files`' security review (PR #110, Low).
