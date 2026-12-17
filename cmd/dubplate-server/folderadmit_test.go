@@ -581,7 +581,8 @@ func stagedUploads(t *testing.T, staging string) []string {
 // acceptance is on; and an album with no confident match, listed with its
 // closest release. A second run admits that album by --release. A dry run
 // lists what it would hand over and leaves the store and staging as they
-// were. With the group's quota at one byte, an album is left out over it.
+// were. With the group's quota at one byte, an album is left out over it,
+// and staging is left as it was.
 //
 // Mutation: the probe accepts an incomplete run album when the setting
 // is on (the gap album is admitted).
@@ -652,11 +653,15 @@ func TestFolderAdmitReport(t *testing.T) {
 	}
 
 	writeAdminRows(t, s.h, map[string]string{"DUBPLATE_INTAKE_GROUP_QUOTA_BYTES": "1"})
+	stagedBefore = stagedUploads(t, s.staging)
 	out, errOut, code = runFolderAdmitCmd(t, s.environ, "--member", folderMember, fresh)
 	if code != 0 {
 		t.Fatalf("quota run: exit %d, stderr %q", code, errOut)
 	}
 	if got, want := reportLines(out), []string{"left out: " + fresh + "/Probe Artist/Second Album: over_quota"}; !slices.Equal(got, want) {
 		t.Errorf("quota run reported %q, want %q", got, want)
+	}
+	if got := stagedUploads(t, s.staging); !slices.Equal(got, stagedBefore) {
+		t.Errorf("the refused album moved staging from %q to %q", stagedBefore, got)
 	}
 }

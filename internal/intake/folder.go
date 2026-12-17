@@ -139,8 +139,12 @@ func (in *Intake) HandOver(ctx context.Context, folder *os.Root, run FolderRun, 
 		return id.ID{}, fmt.Errorf("read intake limits: %w", err)
 	}
 	// Free space is read before the copy, which the floor's check counts
-	// as the album's bytes.
+	// as the album's bytes. The limits run once before a byte is copied,
+	// so a refused album never fills staging, and again in the write.
 	free := in.subs.readFree()
+	if err := in.subs.checkRun(ctx, run, a, lim, free); err != nil {
+		return id.ID{}, refusalOf(err)
+	}
 	c := createdSubmission{id: id.New()}
 	for _, f := range a.Files {
 		c.files = append(c.files, createdFile{id: id.New(), path: f.Name})
@@ -148,20 +152,41 @@ func (in *Intake) HandOver(ctx context.Context, folder *os.Root, run FolderRun, 
 	if err := in.stage(folder, a, c); err != nil {
 		return id.ID{}, errors.Join(fmt.Errorf("stage %s: %w", a.Dir, err), in.unstage(c))
 	}
-	err = in.subs.createRun(ctx, run, a, c, lim, free)
-	if err != nil {
-		err = errors.Join(err, in.unstage(c))
-	}
-	if lr, ok := errors.AsType[*limitError](err); ok && lr.code != reject.CouldNotCheck {
-		return id.ID{}, &FolderRefusal{Code: lr.code}
-	}
-	if me, ok := errors.AsType[*manifestError](err); ok {
-		return id.ID{}, &FolderRefusal{Code: firstCode(me.rejects)}
-	}
-	if err != nil {
-		return id.ID{}, err
+	if err := in.subs.createRun(ctx, run, a, c, lim, free); err != nil {
+		return id.ID{}, refusalOf(errors.Join(err, in.unstage(c)))
 	}
 	return c.id, nil
+}
+
+// errRunChecked ends checkRun's Update once its limits pass, so the
+// check writes nothing.
+var errRunChecked = errors.New("the run's limits pass")
+
+// checkRun runs createRun's manifest and space checks over album a in a
+// write it then discards, under the write lock as the create's are.
+func (s *submissions) checkRun(ctx context.Context, run FolderRun, a FolderAlbum, lim limits, free freeRead) error {
+	err := s.update(ctx, func(ctx context.Context, tx *store.Tx, _ int64) error {
+		if _, err := runLimits(ctx, tx, s, run, a, lim, free); err != nil {
+			return err
+		}
+		return errRunChecked
+	})
+	if errors.Is(err, errRunChecked) {
+		return nil
+	}
+	return err
+}
+
+// refusalOf turns a limit's or the manifest's refusal into a
+// [*FolderRefusal], and returns any other error as it is.
+func refusalOf(err error) error {
+	if lr, ok := errors.AsType[*limitError](err); ok && lr.code != reject.CouldNotCheck {
+		return &FolderRefusal{Code: lr.code}
+	}
+	if me, ok := errors.AsType[*manifestError](err); ok {
+		return &FolderRefusal{Code: firstCode(me.rejects)}
+	}
+	return err
 }
 
 // unstage removes c's staged copies.
@@ -186,10 +211,8 @@ func firstCode(r gate.Rejects) reject.Code {
 	return reject.CouldNotCheck
 }
 
-// createRun writes run's submission c of album a and its files, with the
-// run's origin, received and moved to checking, in one Update that runs
-// the create's space limits first.
-func (s *submissions) createRun(ctx context.Context, run FolderRun, a FolderAlbum, c createdSubmission, lim limits, free freeRead) error {
+// runManifest is album a as a manifest, and its total size.
+func runManifest(a FolderAlbum) (gate.Manifest, int64) {
 	m := gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles,
 		// The manifest check asks for a member's answer, which a run has
 		// none of; its rows store sourceFolderAdmit (record 0040).
@@ -199,24 +222,41 @@ func (s *submissions) createRun(ctx context.Context, run FolderRun, a FolderAlbu
 		m.Files = append(m.Files, gate.ManifestFile{Path: f.Name, Size: f.Size})
 		total += f.Size
 	}
+	return m, total
+}
+
+// runLimits runs a run's create checks over album a in tx: the
+// manifest against the Library's allowlist, then the space limits with
+// no member override. It returns the Library's collection.
+func runLimits(ctx context.Context, tx *store.Tx, s *submissions, run FolderRun, a FolderAlbum, lim limits, free freeRead) (id.ID, error) {
+	m, total := runManifest(a)
+	coll, err := routeCollection(ctx, tx, s.log, routeDefault, s.earliestAdmin)
+	if err != nil {
+		return id.ID{}, err
+	}
+	policy := lim.policy
+	if policy.Allowlist, err = effectiveAllowlist(tx.QueryRow(ctx, collectionAllowlist, coll), policy.Allowlist); err != nil {
+		return id.ID{}, err
+	}
+	refusal, err := gate.CheckManifest(m, policy)
+	if err != nil {
+		return id.ID{}, err
+	}
+	if len(refusal.Submission) > 0 || len(refusal.Files) > 0 {
+		return id.ID{}, &manifestError{rejects: refusal}
+	}
+	return coll, checkSpace(ctx, tx, run.Member, id.ID{}, total, lim, free, false)
+}
+
+// createRun writes run's submission c of album a and its files, with the
+// run's origin, received and moved to checking, in one Update that runs
+// the create's checks first.
+func (s *submissions) createRun(ctx context.Context, run FolderRun, a FolderAlbum, c createdSubmission, lim limits, free freeRead) error {
+	m, total := runManifest(a)
 	originDir := filepath.Join(run.Folder, filepath.FromSlash(a.Dir))
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		coll, err := routeCollection(ctx, tx, s.log, routeDefault, s.earliestAdmin)
+		coll, err := runLimits(ctx, tx, s, run, a, lim, free)
 		if err != nil {
-			return err
-		}
-		policy := lim.policy
-		if policy.Allowlist, err = effectiveAllowlist(tx.QueryRow(ctx, collectionAllowlist, coll), policy.Allowlist); err != nil {
-			return err
-		}
-		refusal, err := gate.CheckManifest(m, policy)
-		if err != nil {
-			return err
-		}
-		if len(refusal.Submission) > 0 || len(refusal.Files) > 0 {
-			return &manifestError{rejects: refusal}
-		}
-		if err := checkSpace(ctx, tx, run.Member, id.ID{}, total, lim, free, false); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state,

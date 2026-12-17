@@ -369,9 +369,9 @@ func (r *folderReport) line(what, dir, why string) {
 		text += ": " + why
 	}
 	// A directory's name and MusicBrainz's text could carry a terminal
-	// escape or a newline that forges a line.
+	// escape, a newline, or a bidi override that forges a line.
 	text = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
 			return -1
 		}
 		return r
