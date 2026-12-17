@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/glw907/dubplate/internal/catalog"
+	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 	"github.com/glw907/dubplate/internal/engine/tagio"
 	"github.com/glw907/dubplate/internal/fsys"
 	"github.com/glw907/dubplate/internal/id"
@@ -55,7 +56,8 @@ func (in *Intake) admitEvery(ctx context.Context) {
 // admitPass removes the build directories no open journal entry names
 // and finishes an open entry first, then tries once to admit each
 // accepted submission bound for Unlisted music, an album or separate
-// tracks, in the order they reached accepted, and returns how many it
+// tracks, and each accepted album matched to a release, in the order
+// they reached accepted, and returns how many it
 // took: admitted, or refused as already in the library or as changed
 // since the gate read it. An
 // entry it cannot finish stops the pass, so no album is admitted while
@@ -72,7 +74,7 @@ func (in *Intake) admitPass(ctx context.Context) (int, error) {
 	}
 	queue, err := store.QueryAll(ctx, in.cfg.Store, scanID, `SELECT s.id FROM submissions s
 		JOIN collections c ON c.id = s.collection_id
-		WHERE s.state = ? AND c.intake_route = ? `+acceptedOrder,
+		WHERE s.state = ? AND (c.intake_route = ? OR coalesce(s.mb_release_id, '') != '') `+acceptedOrder,
 		stateAccepted, string(routeUnlisted), stateAccepted)
 	if err != nil {
 		return taken, fmt.Errorf("read the admission queue: %w", err)
@@ -402,6 +404,9 @@ type admittedSubmission struct {
 	unit             gate.Unit
 	container        gate.Container
 	level            catalog.Level
+	// release and candidate are a matched album's release id and stored
+	// match, both empty on an unlisted upload.
+	release, candidate string
 }
 
 // keptFile is one file a submission keeps, as build reads it.
@@ -429,10 +434,10 @@ func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 	var s admittedSubmission
 	err := in.cfg.Store.QueryRow(ctx, `SELECT s.collection_id, c.root_path, s.user_id, s.source, coalesce(s.store_url, ''),
 		s.album_key, coalesce(s.entered_artist, ''), coalesce(s.entered_album, ''), s.entered_year, s.verdict_unit,
-		s.container, s.loudness, s.true_peak
+		s.container, s.loudness, s.true_peak, coalesce(s.mb_release_id, ''), coalesce(s.match_candidate, '')
 		FROM submissions s JOIN collections c ON c.id = s.collection_id WHERE s.id = ? AND s.state = ?`,
 		sub, stateAccepted).Scan(&s.coll, &s.root, &s.user, &s.source, &s.storeURL, &s.albumKey, &s.artist, &s.album,
-		&s.year, &s.unit, &s.container, &s.level.Loudness, &s.level.TruePeak)
+		&s.year, &s.unit, &s.container, &s.level.Loudness, &s.level.TruePeak, &s.release, &s.candidate)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s is not accepted", errWrongState, sub)
 	}
@@ -460,13 +465,29 @@ func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 		y := int(s.year.Int64)
 		b.album.Year = &y
 	}
+	translit := in.cfg.Probe.Tunables.Transliterate
+	b.album.TitleSortKey = catalog.SortKey(b.album.Title, "", translit)
+	b.album.ArtistSortKey = catalog.SortKey(b.album.Artist, "", translit)
 	perDisc := map[int]int{}
+	audio := 0
 	for _, f := range files {
 		if f.role == roleAudio && !b.album.OneTrack {
 			disc := discOf(f)
 			perDisc[disc]++
 			b.album.DiscTotal = max(b.album.DiscTotal, disc)
+			audio++
 		}
+	}
+	var mc *matchCandidate
+	var pairs map[int]musicbrainz.AppliedTrack
+	if s.release != "" && !b.album.OneTrack {
+		if mc, err = readStoredMatch(s.candidate); err != nil {
+			return nil, err
+		}
+		if pairs, err = pairedTracks(mc, audio); err != nil {
+			return nil, err
+		}
+		matchAlbum(&b.album, mc, translit)
 	}
 	staged := func(f keptFile) string {
 		if s.container == gate.ContainerZip {
@@ -480,9 +501,12 @@ func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 		if f.role != roleAudio {
 			continue
 		}
-		t, err := readTrack(f, b.album, perDisc[discOf(f)])
+		t, file, err := readTrack(f, b.album, perDisc[discOf(f)], translit)
 		if err != nil {
 			return nil, err
+		}
+		if mc != nil {
+			matchTrack(&t, b.album, mc.Release, pairs[len(b.tracks)], file, f.level, translit)
 		}
 		if b.album.OneTrack {
 			// The upload's order numbers the files the one-track albums
@@ -548,13 +572,14 @@ func discOf(f keptFile) int {
 // readTrack works out audio file f's track facts, its name under the
 // layout, and the tags build writes: the names entered for the album
 // and the track, the file's own keys a release never owns, and the gain
-// from the gate's levels. Its hash and size wait for the build.
-func readTrack(f keptFile, a catalog.Album, discTracks int) (builtTrack, error) {
+// from the gate's levels. It also returns the tags the file arrived
+// with. Its hash and size wait for the build.
+func readTrack(f keptFile, a catalog.Album, discTracks int, translit func(rune) (string, bool)) (builtTrack, tagio.TagSet, error) {
 	title := strings.TrimSpace(f.title)
 	var file tagio.TagSet
 	if f.tags != "" {
 		if err := json.Unmarshal([]byte(f.tags), &file); err != nil {
-			return builtTrack{}, fmt.Errorf("read the original tags of %s: %w", f.rel, err)
+			return builtTrack{}, file, fmt.Errorf("read the original tags of %s: %w", f.rel, err)
 		}
 	}
 	// A fallback is member text no form checked, so it is cleaned as a
@@ -575,6 +600,7 @@ func readTrack(f keptFile, a catalog.Album, discTracks int) (builtTrack, error) 
 		// keyed and measured as the gate keys and measures an album of
 		// one track.
 		a.ID, a.Title, a.Artist, a.DiscTotal = id.New(), title, artist, 1
+		a.TitleSortKey, a.ArtistSortKey = catalog.SortKey(title, "", translit), catalog.SortKey(artist, "", translit)
 		a.AlbumKey = oneTrackKey(f.audioKey)
 		a.Loudness, a.TruePeak = f.level.Loudness, f.level.TruePeak
 		disc, number, discTracks = 1, 1, 1
@@ -592,10 +618,11 @@ func readTrack(f keptFile, a catalog.Album, discTracks int) (builtTrack, error) 
 		gateHash: f.fileHash, tags: tags, album: a,
 		track: catalog.Track{
 			ID: id.New(), Disc: disc, Track: number, Title: title, Artist: artist, Genre: genre,
-			AudioKey: f.audioKey, SampleRate: int(f.rate.Int64), BitsPerSample: int(f.bits.Int64),
+			TitleSortKey: catalog.SortKey(title, "", translit),
+			AudioKey:     f.audioKey, SampleRate: int(f.rate.Int64), BitsPerSample: int(f.bits.Int64),
 			Channels: int(f.channels.Int64), Samples: f.samples.Int64, Loudness: f.level.Loudness, TruePeak: f.level.TruePeak,
 		},
-	}, nil
+	}, file, nil
 }
 
 // oneTrackKey is the album key of an album whose one track's audio key

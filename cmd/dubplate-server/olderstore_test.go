@@ -77,6 +77,16 @@ var migrationUndo = map[int][]string{
 		"ALTER TABLE submission_files DROP COLUMN original_tags",
 		"ALTER TABLE submissions DROP COLUMN loudness", "ALTER TABLE submissions DROP COLUMN true_peak",
 	},
+	// 0013 added release columns to 0012's albums and tracks; its three
+	// credit tables go with the version's tables.
+	13: {
+		"DROP INDEX albums_collection_release",
+		"ALTER TABLE albums DROP COLUMN mb_release_id", "ALTER TABLE albums DROP COLUMN mb_release_group_id",
+		"ALTER TABLE albums DROP COLUMN month", "ALTER TABLE albums DROP COLUMN day",
+		"ALTER TABLE albums DROP COLUMN original_year", "ALTER TABLE albums DROP COLUMN missing_tracks",
+		"ALTER TABLE albums DROP COLUMN release_links",
+		"ALTER TABLE tracks DROP COLUMN mb_recording_id", "ALTER TABLE tracks DROP COLUMN mb_track_id",
+	},
 	// 0012 dropped five tables and made two again in a new shape, so its
 	// undo drops what it made and restores the five as 0003 and 0005 made
 	// them, for the lower versions' drops and 0012's own re-migration.
