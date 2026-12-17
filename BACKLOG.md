@@ -14,6 +14,10 @@
 
 Live defects, worked before the next milestone.
 
+- [ ] **#370** Drop a member's Vorbis-comment picture when admission replaces the cover `#bug` `#pipeline` *(2026-12-16)*
+  A picture a member embeds in a Vorbis comment (`METADATA_BLOCK_PICTURE`, `COVERART`, `COVERARTMIME`) survives admission, because `tagio.Write` keeps every comment no field owns (`internal/engine/tagio/write.go:110-120`). Admission kept these comments before `cover-in-files`, and the fix needs new `tagio` behavior: either `Write` drops those keys when it replaces pictures, or admission's tag set owns them. `APPLICATION` blocks and bytes after the last frame are worth the same check. Found by `cover-in-files`' security review (PR #110, High).
+  Placement: now.
+
 - [ ] **#222** `TestAPI_NoNonStoreValueReachesTheWire` fails now and then. `#bug` `#infra` *(2026-12-10)*
   It scans every `/api/v1` answer for the serve port's digits (`DUBPLATE_SERVE_PORT`, "7391" in one run), and a random
   32-hex submission id can hold them (`cmd/dubplate-server/apimount_test.go:593`). One gate run failed and a fresh rerun
@@ -508,6 +512,14 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 ## On touch
 
 Items that wait for work on a named path.
+
+- [ ] **#371** Account for `cover.jpg` in the stray-file sweep and the retag `#improvement` `#pipeline` *(2026-12-16)*
+  `cover.jpg` is a library file with no `submission_files` row. A later stray-file sweep, and #333's retag, must read `albums.cover_hash` to account for it. Found by `cover-in-files`' security review (PR #110, Low).
+  Placement: on touch `internal/catalog/`.
+
+- [ ] **#372** Decide what an admitted album does when its kept picture's file is lost `#improvement` `#pipeline` *(2026-12-16)*
+  A kept picture whose stored file is lost holds its album `accepted`, retried each sweep, until the stall mail reaches the admins. This follows the spec's retry rule, and no fallback to admitting without a cover is built. Found by `cover-in-files`' diff review (PR #110).
+  Placement: on touch `internal/intake/admit_cover.go`.
 
 - [ ] **#358** Surface an admission entry that recovery cannot finish `#bug` `#pipeline` *(2026-12-16)*
   An open journal entry that recovery cannot finish stops all admission until an admin acts: a changed moved file, a held album whose files already moved, or `built_path` stored as an absolute path after a library-root change. It shows only in the log and the stall mail, with no event or doctor row of its own. Found by `admit-recovery`'s security review (PR #106, M1).
@@ -1012,6 +1024,10 @@ Items that wait for work on a named path.
 ## Unplaced
 
 Swept first. Each sweep places these items or drops them.
+
+- [ ] **#373** Rule on other cover-art names a member uploads beside `cover.jpg` `#improvement` `#pipeline` *(2026-12-16)*
+  Names such as `folder.jpg`, `front.jpg`, and `cover.png` land beside the library's `cover.jpg`. Some players prefer them, and where the library kept no cover, they become the art. The options are to reserve them all, to move image extras into a subfolder, or to leave them. `cover-in-files` left them, since the spec names only `cover.jpg` (PR #110); reversing that means renaming files in admitted albums. Needs Geoff's ruling.
+  Placement: unplaced.
 
 - [ ] **#368** Confirm that `DUBPLATE_INTAKE_ACCEPT_INCOMPLETE` needs no fresh sign-in `#improvement` `#upload` *(2026-12-16)*
   The setting is not sensitive, so it changes what the library admits without a fresh sign-in; record 0078 frames it that way, and `uploader-states`' security reviewer (PR #107) asks that Geoff confirm. Needs his ruling.
