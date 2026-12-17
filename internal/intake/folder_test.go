@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/reject"
 	"github.com/glw907/dubplate/internal/store"
 )
@@ -128,5 +130,95 @@ func TestClearRunReservations(t *testing.T) {
 	big := FolderAlbum{Dir: "C", Files: []FolderFile{{Name: "01.flac", Size: 900}}}
 	if err := f.s.reserveRun(deadline(t), run, big, id.New(), testLimits(), f.s.readFree()); err != nil {
 		t.Errorf("an album the dead run's bytes had refused = %v, want it reserved", err)
+	}
+}
+
+// TestRunReservationCountsInEveryLimit proves a run album's reservation
+// counts in the group quota and in its member's use, as it does in the
+// floor. Fixture state: plenty of free space and one 600-byte album
+// reserved for member m. With a group quota of 1000, another member's
+// 600-byte create answers over_quota; with m's own quota of 1000, m's
+// 600-byte create answers over_quota.
+//
+// Mutations: the group sum leaves run_reservations out (the first create
+// passes); memberUse leaves them out (the second passes).
+func TestRunReservationCountsInEveryLimit(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(t *testing.T, h *store.Handle, m identity.UserID, lim *limits) identity.UserID
+	}{
+		{name: "group quota", setup: func(t *testing.T, h *store.Handle, _ identity.UserID, lim *limits) identity.UserID {
+			lim.groupQuotaBytes = 1000
+			return member(t, h)
+		}},
+		{name: "member quota", setup: func(t *testing.T, h *store.Handle, m identity.UserID, _ *limits) identity.UserID {
+			override(t, h, m, 1000, nil, nil)
+			return m
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, s := newTestSubmissions(t)
+			m := member(t, h)
+			lim := testLimits()
+			uploader := tt.setup(t, h, m, &lim)
+			run := FolderRun{Job: id.New(), Member: m, Folder: "/srv/incoming"}
+			a := FolderAlbum{Dir: "A", Files: []FolderFile{{Name: "01.flac", Size: 600}}}
+			if err := s.reserveRun(deadline(t), run, a, id.New(), testLimits(), s.readFree()); err != nil {
+				t.Fatalf("reserve: %v", err)
+			}
+			_, err := s.create(deadline(t), uploader, album(600), lim)
+			if lr, ok := errors.AsType[*limitError](err); !ok || lr.code != reject.OverQuota {
+				t.Errorf("a create past the reservation = %v, want over_quota", err)
+			}
+		})
+	}
+}
+
+// TestWorkerExpiresDeadRunReservations proves the server's worker
+// deletes a reservation older than the resume window, which only a dead
+// run leaves, and keeps a young one, which a live run may still hold.
+// Fixture state: one reservation eight days old against a seven-day
+// window, and one made now.
+//
+// Mutation: the worker never calls expireRunReservations (the old one
+// stays).
+func TestWorkerExpiresDeadRunReservations(t *testing.T) {
+	f := newIntakeFixture(t)
+	m := member(t, f.h)
+	old, young := id.New(), id.New()
+	err := f.h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+		for _, r := range []struct {
+			id id.ID
+			at int64
+		}{{old, testNow - (8 * 24 * time.Hour).Microseconds()}, {young, testNow}} {
+			if _, err := tx.Exec(ctx, `INSERT INTO run_reservations (id, user_id, bytes, created_at) VALUES (?, ?, 600, ?)`,
+				r.id, m, r.at); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.in.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	gone := func(r id.ID) bool {
+		var n int
+		if err := f.h.QueryRow(deadline(t), `SELECT count(*) FROM run_reservations WHERE id = ?`, r).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 0
+	}
+	for end := time.Now().Add(10 * time.Second); !gone(old) && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !gone(old) {
+		t.Errorf("the eight-day-old reservation is still there")
+	}
+	if gone(young) {
+		t.Errorf("the worker deleted the young reservation")
 	}
 }

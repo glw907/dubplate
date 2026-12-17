@@ -27,7 +27,9 @@ ALTER TABLE tracks ADD COLUMN origin_path BLOB
 -- member's create passes the free-space floor on a reading that misses an
 -- album still being copied. id is the submission the album becomes. Only
 -- one run lives at a time, so a run deletes every reservation it finds
--- when it starts: those a dead run left.
+-- when it starts: those a dead run left. The server deletes one older
+-- than the resume window, since a live run holds one only while it copies
+-- an album.
 CREATE TABLE run_reservations (
 	id BLOB NOT NULL PRIMARY KEY CHECK (length(id) = 16),
 	user_id BLOB NOT NULL REFERENCES users (id),

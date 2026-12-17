@@ -45,7 +45,16 @@ func (in *Intake) work(ctx context.Context) {
 	defer workers.Wait()
 	defer close(jobs)
 
+	var expired time.Time
 	for {
+		// The sweep wakes the worker every interval, so a dead run's
+		// reservations go within an interval of passing the window.
+		if now := in.cfg.Now(); now.Sub(expired) >= in.cfg.Settings.sweepInterval {
+			expired = now
+			if err := in.expireRunReservations(ctx); err != nil && ctx.Err() == nil {
+				in.cfg.Log.Error("intake: expire run reservations", "error", err)
+			}
+		}
 		subs, err := in.queue(ctx)
 		if err != nil && ctx.Err() == nil {
 			in.cfg.Log.Error("intake: read the check queue", "error", err)

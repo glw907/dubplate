@@ -159,8 +159,16 @@ func (in *Intake) HandOver(ctx context.Context, folder *os.Root, run FolderRun, 
 	if err := in.stage(folder, a, c); err != nil {
 		return id.ID{}, errors.Join(fmt.Errorf("stage %s: %w", a.Dir, err), undo())
 	}
-	if err := in.subs.createRun(ctx, run, a, c, lim, free); err != nil {
-		return id.ID{}, refusalOf(errors.Join(err, undo()))
+	// The copy is done, so a cancel no longer stops the write: a write
+	// that commits after its caller gave up must not lose its files to
+	// undo.
+	if err := in.subs.createRun(context.WithoutCancel(ctx), run, a, c, lim, free); err != nil {
+		// A refusal hides what undo returns, so undo's own failure is
+		// logged here.
+		if uerr := undo(); uerr != nil {
+			in.cfg.Log.Error("intake: take back a refused run album", "submission", c.id.String(), "error", uerr)
+		}
+		return id.ID{}, refusalOf(err)
 	}
 	return c.id, nil
 }
@@ -195,6 +203,24 @@ func deleteReservation(ctx context.Context, tx *store.Tx, sub id.ID) error {
 		return fmt.Errorf("release the album's reservation: %w", err)
 	}
 	return nil
+}
+
+// expireRunReservations deletes each run reservation older than the
+// resume window. A live run holds one only while it copies one album,
+// so an older one is a dead run's, which would otherwise count against
+// every member's create until the next run starts.
+func (in *Intake) expireRunReservations(ctx context.Context) error {
+	w, err := in.cfg.Settings.windows(ctx)
+	if err != nil {
+		return err
+	}
+	cutoff := in.cfg.Now().Add(-w.resume).UnixMicro()
+	return in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, _ int64) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM run_reservations WHERE created_at < ?`, cutoff); err != nil {
+			return fmt.Errorf("expire run reservations: %w", err)
+		}
+		return nil
+	})
 }
 
 // ClearRunReservations deletes every run's reservation. A run calls it
