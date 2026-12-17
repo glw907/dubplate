@@ -665,3 +665,31 @@ func TestFolderAdmitReport(t *testing.T) {
 		t.Errorf("the refused album moved staging from %q to %q", stagedBefore, got)
 	}
 }
+
+// TestFolderReportStripsControls proves a report line drops a terminal
+// escape, a newline, bidi overrides and isolates, and a line separator
+// from a directory's name and a reason, so neither can forge a line.
+//
+// Mutation: line keeps format characters (the U+202E and U+2066 rows
+// keep them).
+func TestFolderReportStripsControls(t *testing.T) {
+	tests := []struct {
+		name, dir, why, want string
+	}{
+		{"an escape", "a\x1b[2Kb", "", "admitted: /m/a[2Kb\n"},
+		{"a newline", "a\nadmitted: x", "", "admitted: /m/aadmitted: x\n"},
+		{"a bidi override", "a‮b", "", "admitted: /m/ab\n"},
+		{"a bidi isolate", "a", "c⁦d", "admitted: /m/a: cd\n"},
+		{"a line separator", "a b", "", "admitted: /m/ab\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out bytes.Buffer
+			r := &folderReport{w: &out, folder: "/m"}
+			r.line("admitted", tt.dir, tt.why)
+			if out.String() != tt.want {
+				t.Errorf("line = %q, want %q", out.String(), tt.want)
+			}
+		})
+	}
+}
