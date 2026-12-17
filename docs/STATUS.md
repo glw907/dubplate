@@ -35,16 +35,23 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    is Geoff's. The chain runs on pavilion,
    whose `~/Music` three tasks read. Launch prompt, in a chain session from this checkout:
    `Start the chain for docs/specs/2026-12-14-catalog.md by building-from-specs "Chains": run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-14-catalog.md, by building-from-specs "Chains".`
-2. Spec `docs/specs/2026-12-15-launch-groundwork.md` is built: `unit-hardening`, `deploy-orpheus`,
+2. Milestone `playback` follows: spec `docs/specs/2026-12-16-playback.md`, approved by Geoff on 2026-12-16, with
+   its evidence and proposed records 0083 to 0088 in `docs/research/2026-12-16-playback.md`. It runs overnight
+   under Geoff's advance word, which its "Merge terms" define. Before launch: all 17 catalog tasks merge, the
+   "Rerun after catalog" list is run and its changes made, and the three workstation changes under "Steps for
+   Geoff's session" merge. The catalog chain session starts it when Geoff asks in that tab. Launch prompt, in a
+   chain session from this checkout:
+   `Start the chain for docs/specs/2026-12-16-playback.md by building-from-specs "Chains" with a usage ceiling of 95 percent: run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-16-playback.md, by building-from-specs "Chains".`
+3. Spec `docs/specs/2026-12-15-launch-groundwork.md` is built: `unit-hardening`, `deploy-orpheus`,
    `link-fragment`, and `fuzz-trigger` merged as PRs #102 to #105 on 2026-12-16, and its chain is stopped. Nothing
    reached orpheus. Its findings are BACKLOG #344 to #353; it closed #13, #106, #107, #204, and #337.
-3. Workstation PR #334 (`glw907/workstation`) adds `internal/catalog/**` to dubplate's Ask-only list in
+4. Workstation PR #334 (`glw907/workstation`) adds `internal/catalog/**` to dubplate's Ask-only list in
    `claude-show-merge`. It waits for Geoff's merge; every catalog task is Ask by its other paths meanwhile.
-4. The brainstorm moved supporters, buy links, the artist's website, and each member's generated mark to `library`
+5. The brainstorm moved supporters, buy links, the artist's website, and each member's generated mark to `library`
    (#332), and uploaded profile pictures to `IDEAS.md`. With incomplete albums on, any number of tracks is admitted,
    and a fuller copy waits for `queue`'s replace decision (Geoff, 2026-12-14).
-5. At `launch`, Geoff enters the Discogs token on "Covers and photos"; no template row or shell step carries it.
-6. A full backlog sweep is due (`check-backlog --due`). The findings #223 to #327 that no catalog file touches stay
+6. At `launch`, Geoff enters the Discogs token on "Covers and photos"; no template row or shell step carries it.
+7. A full backlog sweep is due (`check-backlog --due`). The findings #223 to #327 that no catalog file touches stay
    unplaced until it runs.
 
 ## Open decisions
