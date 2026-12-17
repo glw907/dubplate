@@ -402,3 +402,47 @@ func TestAdmissionInterruptedKeepsTheCover(t *testing.T) {
 		}
 	}
 }
+
+// TestRecoveryRefusesAChangedCover: after a rename whose commit was
+// lost, a cover.jpg that no longer matches the cover its tracks carry
+// stops recovery, so no row commits over files that differ from the
+// build. Fixture state: a covered album stopped after the rename with
+// its commit lost, whose cover.jpg in the library is then overwritten.
+//
+// Mutation: recovery checks cover.jpg's presence and not its bytes.
+func TestRecoveryRefusesAChangedCover(t *testing.T) {
+	f := newAdmitFixture(t)
+	shelf := newCoverShelf()
+	f.in.cfg.Cover = shelf.read
+	m := member(t, f.h)
+	c := f.acceptedNamed(t, m, "folder.jpg", append(pictureAlbum(t, 91), []byte("\xff\xd8\xff\xe0 scan"))...)
+	cover, _ := keptPicture(t, 30)
+	shelf.set(c.id, cover)
+	for _, stop := range interruptions {
+		if stop.name == "after the rename with the commit lost" {
+			stop.stop(t, f, c.id)
+		}
+	}
+	var dir []byte
+	if err := f.h.QueryRow(deadline(t), `SELECT final_dir FROM admission_moves WHERE submission_id = ? AND state = 'open'`,
+		c.id).Scan(&dir); err != nil {
+		t.Fatalf("read the open entry: %v", err)
+	}
+	other, _ := keptPicture(t, 250)
+	data, err := os.ReadFile(other.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.rootOf(t, c.id), string(dir), "cover.jpg"), data, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.in.admitPass(deadline(t)); err == nil {
+		t.Fatal("recovery committed rows over a changed cover.jpg")
+	}
+	if got := stateOf(t, f.h, c.id); got != "accepted" {
+		t.Errorf("the album is %q, want accepted with its entry open", got)
+	}
+	if got := openEntries(t, f); got != 1 {
+		t.Errorf("%d journal entries open, want 1", got)
+	}
+}

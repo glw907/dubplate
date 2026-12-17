@@ -44,6 +44,11 @@ const coverRecheck = 2 * time.Second
 // store encodes each to at most 1500 px a side, far below it.
 const maxCoverBytes = 10_000_000
 
+// maxBlockBytes is the largest FLAC metadata block, whose length field
+// is 24 bits, and so the bound a built track's tags and cover can reach
+// whatever limits the gate ran under.
+const maxBlockBytes = 1<<24 - 1
+
 // frontCover is the picture type of a front cover, ID3v2's APIC index
 // that FLAC's PICTURE block takes.
 const frontCover = 3
@@ -150,7 +155,7 @@ func recoverCover(onDisk string, p *planned) error {
 		return nil
 	}
 	c, err := tagio.ParseBounded(filepath.Join(onDisk, filepath.FromSlash(p.tracks[0].name)),
-		tagio.Bounds{TagBytes: maxCoverBytes, PictureBytes: maxCoverBytes})
+		tagio.Bounds{TagBytes: maxBlockBytes, PictureBytes: maxBlockBytes})
 	if err != nil {
 		return fmt.Errorf("read the cover in %s: %w", p.tracks[0].name, err)
 	}

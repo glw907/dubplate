@@ -88,7 +88,7 @@ func (in *Intake) admitPass(ctx context.Context) (taken int, passed bool, err er
 		w.oneTrack = unit == gate.UnitTrack
 		return w, err
 	}, `SELECT s.id, coalesce(s.mb_release_id, ''), s.verdict_unit,
-		(SELECT min(e.at) FROM submission_events e WHERE e.submission_id = s.id AND e.kind = ?)
+		coalesce((SELECT min(e.at) FROM submission_events e WHERE e.submission_id = s.id AND e.kind = ?), 0)
 		FROM submissions s JOIN collections c ON c.id = s.collection_id
 		WHERE s.state = ? AND (c.intake_route = ? OR s.mb_release_id IS NOT NULL) `+acceptedOrder,
 		stateAccepted, stateAccepted, string(routeUnlisted), stateAccepted)
@@ -110,7 +110,10 @@ func (in *Intake) admitPass(ctx context.Context) (taken int, passed bool, err er
 		}
 		ok, err := in.ready(ctx, w)
 		if err != nil {
+			// The album waits as one whose walk runs, so the next look
+			// comes at the recheck and not at the next sweep.
 			errs = append(errs, err)
+			passed = true
 			continue
 		}
 		if !ok {
@@ -224,25 +227,26 @@ func present(root *os.Root, name string) (bool, error) {
 
 // checkRecorded confirms that dir under root, on disk at onDisk, holds
 // exactly the files p recorded, each a regular file at its recorded size
-// and hash, and the cover its tracks carry, so recovery never writes rows
-// for a file that is absent, changed, or not the one the plan wrote.
+// and hash, and a cover.jpg only where its tracks carry that cover, so
+// recovery never writes rows for a file that is absent, changed, or not
+// the one the plan wrote. The cover is read from a track only once the
+// walk has checked the track.
 func checkRecorded(root *os.Root, dir, onDisk string, p *planned) error {
-	if err := recoverCover(onDisk, p); err != nil {
-		return fmt.Errorf("check the recorded build: %w", err)
-	}
-	want := make(map[string]*builtFile, len(p.tracks)+len(p.extras)+1)
+	want := make(map[string]*builtFile, len(p.tracks)+len(p.extras))
 	for _, f := range p.files() {
 		want[f.name] = f
 	}
-	if p.cover != nil {
-		want[p.cover.name] = p.cover
-	}
+	var cover *builtFile
 	err := fs.WalkDir(root.FS(), dir, func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
 		rel := strings.TrimPrefix(name, dir+"/")
 		f, ok := want[rel]
+		if !ok && rel == coverName && d.Type().IsRegular() {
+			cover = &builtFile{}
+			return hashFile(root, name, cover)
+		}
 		if !ok || !d.Type().IsRegular() {
 			return fmt.Errorf("%s is no file the plan recorded", rel)
 		}
@@ -261,6 +265,17 @@ func checkRecorded(root *os.Root, dir, onDisk string, p *planned) error {
 	}
 	for name := range want {
 		return fmt.Errorf("check the recorded build: %s is missing", name)
+	}
+	if err := recoverCover(onDisk, p); err != nil {
+		return fmt.Errorf("check the recorded build: %w", err)
+	}
+	switch {
+	case p.cover == nil && cover != nil:
+		return fmt.Errorf("check the recorded build: %s is no file the plan recorded", coverName)
+	case p.cover != nil && cover == nil:
+		return fmt.Errorf("check the recorded build: %s is missing", coverName)
+	case p.cover != nil && (cover.size != p.cover.size || !bytes.Equal(cover.hash, p.cover.hash)):
+		return fmt.Errorf("check the recorded build: %s hashes to %x, its tracks' cover to %x", coverName, cover.hash, p.cover.hash)
 	}
 	return nil
 }
