@@ -14,6 +14,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/id"
@@ -367,6 +368,14 @@ func (r *folderReport) line(what, dir, why string) {
 	if why != "" {
 		text += ": " + why
 	}
+	// A directory's name and MusicBrainz's text could carry a terminal
+	// escape or a newline that forges a line.
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, text)
 	if _, err := fmt.Fprintln(r.w, text); err != nil && r.err == nil {
 		r.err = err
 	}

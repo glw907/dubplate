@@ -388,10 +388,13 @@ func (s *submissions) expire(ctx context.Context, sub id.ID, reason string, from
 }
 
 // ownedState is submission sub's state, or errNotFound unless uploader
-// uploaded it, so another member's id reads as an unknown one.
+// uploaded it, so another member's id reads as an unknown one. A
+// folder-admit run's row is no member's to act on, the member it names
+// included.
 func ownedState(ctx context.Context, tx *store.Tx, uploader identity.UserID, sub id.ID) (state, error) {
 	var current state
-	err := tx.QueryRow(ctx, `SELECT state FROM submissions WHERE id = ? AND user_id = ?`, sub, uploader).Scan(&current)
+	err := tx.QueryRow(ctx, `SELECT state FROM submissions WHERE id = ? AND user_id = ? AND job_id IS NULL`,
+		sub, uploader).Scan(&current)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", errNotFound
 	}

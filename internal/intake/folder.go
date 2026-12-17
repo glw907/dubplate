@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
@@ -121,13 +122,13 @@ type FolderRefusal struct {
 func (e *FolderRefusal) Error() string { return "refused: " + string(e.Code) }
 
 // HandOver hands album a, read through folder, to the server as one
-// submission of run: it writes the submission and its files in
-// uploading, bound for the Library, copies each file into staging under
-// a name the server mints, and moves the submission to checking for the
-// server's worker. A limit that refuses the album returns a
-// [*FolderRefusal] and writes nothing. A copy that fails cancels the
-// submission, so cleanup takes what it staged. It never writes in
-// folder.
+// submission of run. It copies each file into staging under a name the
+// server mints, then writes the submission and its files in one Update,
+// already received and checking, bound for the Library, for the
+// server's worker. The submission is never uploading, so no member's
+// tus request can reach its files. A limit that refuses the album
+// returns a [*FolderRefusal], and a refused or failed hand-over removes
+// what it staged. It never writes in folder.
 //
 // A run's album passes the group quota and the free-space floor as any
 // upload does and counts toward run.Member, but takes no upload session
@@ -137,7 +138,20 @@ func (in *Intake) HandOver(ctx context.Context, folder *os.Root, run FolderRun, 
 	if err != nil {
 		return id.ID{}, fmt.Errorf("read intake limits: %w", err)
 	}
-	c, err := in.subs.createRun(ctx, run, a, lim)
+	// Free space is read before the copy, which the floor's check counts
+	// as the album's bytes.
+	free := in.subs.readFree()
+	c := createdSubmission{id: id.New()}
+	for _, f := range a.Files {
+		c.files = append(c.files, createdFile{id: id.New(), path: f.Name})
+	}
+	if err := in.stage(folder, a, c); err != nil {
+		return id.ID{}, errors.Join(fmt.Errorf("stage %s: %w", a.Dir, err), in.unstage(c))
+	}
+	err = in.subs.createRun(ctx, run, a, c, lim, free)
+	if err != nil {
+		err = errors.Join(err, in.unstage(c))
+	}
 	if lr, ok := errors.AsType[*limitError](err); ok && lr.code != reject.CouldNotCheck {
 		return id.ID{}, &FolderRefusal{Code: lr.code}
 	}
@@ -147,13 +161,18 @@ func (in *Intake) HandOver(ctx context.Context, folder *os.Root, run FolderRun, 
 	if err != nil {
 		return id.ID{}, err
 	}
-	if err := in.stage(folder, a, c); err != nil {
-		return c.id, errors.Join(fmt.Errorf("stage %s: %w", a.Dir, err), in.subs.cancelRun(ctx, c.id))
-	}
-	if err := in.subs.handOver(ctx, c.id); err != nil {
-		return c.id, errors.Join(err, in.subs.cancelRun(ctx, c.id))
-	}
 	return c.id, nil
+}
+
+// unstage removes c's staged copies.
+func (in *Intake) unstage(c createdSubmission) error {
+	var errs []error
+	for _, f := range c.files {
+		if err := in.root.Remove(uploadName(f.id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // firstCode is the first reason r names: the submission's, then a file's.
@@ -167,10 +186,10 @@ func firstCode(r gate.Rejects) reject.Code {
 	return reject.CouldNotCheck
 }
 
-// createRun writes run's submission of album a and its files in
-// uploading, with the run's origin, in one Update that runs the create's
-// space limits first.
-func (s *submissions) createRun(ctx context.Context, run FolderRun, a FolderAlbum, lim limits) (createdSubmission, error) {
+// createRun writes run's submission c of album a and its files, with the
+// run's origin, received and moved to checking, in one Update that runs
+// the create's space limits first.
+func (s *submissions) createRun(ctx context.Context, run FolderRun, a FolderAlbum, c createdSubmission, lim limits, free freeRead) error {
 	m := gate.Manifest{Unit: gate.UnitAlbum, Container: gate.ContainerFiles,
 		// The manifest check asks for a member's answer, which a run has
 		// none of; its rows store sourceFolderAdmit (record 0040).
@@ -181,9 +200,7 @@ func (s *submissions) createRun(ctx context.Context, run FolderRun, a FolderAlbu
 		total += f.Size
 	}
 	originDir := filepath.Join(run.Folder, filepath.FromSlash(a.Dir))
-	free := s.readFree()
-	var c createdSubmission
-	err := s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
+	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 		coll, err := routeCollection(ctx, tx, s.log, routeDefault, s.earliestAdmin)
 		if err != nil {
 			return err
@@ -202,7 +219,6 @@ func (s *submissions) createRun(ctx context.Context, run FolderRun, a FolderAlbu
 		if err := checkSpace(ctx, tx, run.Member, id.ID{}, total, lim, free, false); err != nil {
 			return err
 		}
-		c = createdSubmission{id: id.New()}
 		if _, err := tx.Exec(ctx, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state,
 			source, declared_bytes, reserved_bytes, created_at, updated_at, job_id, requested_release_id, origin_dir)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -210,18 +226,18 @@ func (s *submissions) createRun(ctx context.Context, run FolderRun, a FolderAlbu
 			total, total, at, at, run.Job, nullable(run.Release), []byte(originDir)); err != nil {
 			return fmt.Errorf("write submission: %w", err)
 		}
-		for _, f := range a.Files {
-			file := createdFile{id: id.New(), path: f.Name}
-			if _, err := tx.Exec(ctx, `INSERT INTO submission_files (id, submission_id, rel_path, size, role, origin_path)
-				VALUES (?, ?, ?, ?, ?, ?)`, file.id, c.id, []byte(f.Name), f.Size, roleOf(m.Container, f.Name),
-				[]byte(filepath.Join(originDir, f.Name))); err != nil {
+		for i, f := range a.Files {
+			if _, err := tx.Exec(ctx, `INSERT INTO submission_files (id, submission_id, rel_path, size, role, origin_path,
+				received_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, c.files[i].id, c.id, []byte(f.Name), f.Size,
+				roleOf(m.Container, f.Name), []byte(filepath.Join(originDir, f.Name)), at); err != nil {
 				return fmt.Errorf("write submission file: %w", err)
 			}
-			c.files = append(c.files, file)
 		}
-		return appendEvent(ctx, tx, c.id, at, string(stateUploading), "")
+		if err := appendEvent(ctx, tx, c.id, at, string(stateUploading), ""); err != nil {
+			return err
+		}
+		return move(ctx, tx, c.id, at, stateChecking, "", stateUploading)
 	})
-	return c, err
 }
 
 // stage copies each of a's files from folder into staging under the id
@@ -244,11 +260,16 @@ func (in *Intake) stage(folder *os.Root, a FolderAlbum, c createdSubmission) err
 // creating name and failing when it exists, and fails unless exactly
 // size bytes arrive.
 func (in *Intake) copyIn(folder *os.Root, from, name string, size int64) (err error) {
-	src, err := folder.Open(from)
+	// O_NONBLOCK keeps a FIFO swapped in since the scan from holding the
+	// open; anything but a regular file is refused before a byte is read.
+	src, err := folder.OpenFile(from, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", from, err)
 	}
 	defer func() { err = errors.Join(err, src.Close()) }()
+	if info, err := src.Stat(); err != nil || !info.Mode().IsRegular() {
+		return errors.Join(fmt.Errorf("%s is no longer a regular file", from), err)
+	}
 	dst, err := in.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
 	if err != nil {
 		return fmt.Errorf("create the staged copy: %w", err)
@@ -260,22 +281,11 @@ func (in *Intake) copyIn(folder *os.Root, from, name string, size int64) (err er
 	return errors.Join(err, dst.Sync(), dst.Close())
 }
 
-// handOver marks every file of run submission sub received and moves it
-// to checking, in one Update.
-func (s *submissions) handOver(ctx context.Context, sub id.ID) error {
-	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		if _, err := tx.Exec(ctx, `UPDATE submission_files SET received_at = ? WHERE submission_id = ?`, at, sub); err != nil {
-			return fmt.Errorf("mark the files received: %w", err)
-		}
-		return move(ctx, tx, sub, at, stateChecking, "", stateUploading)
-	})
-}
-
-// cancelRun ends run submission sub, uploading or held, so cleanup takes
+// cancelRun ends run submission sub while it is held, so cleanup takes
 // its staged bytes. One that has moved on is left as it is.
 func (s *submissions) cancelRun(ctx context.Context, sub id.ID) error {
 	err := s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		return move(ctx, tx, sub, at, stateCancelled, "", append([]state{stateUploading}, heldStates...)...)
+		return move(ctx, tx, sub, at, stateCancelled, "", heldStates...)
 	})
 	if errors.Is(err, errWrongState) {
 		return nil
