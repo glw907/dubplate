@@ -19,10 +19,12 @@ import (
 )
 
 // work runs CheckWorkers checks and probes at a time until ctx ends. The
-// store is the queue: each wake lists the checking and matching
-// submissions and hands each one no worker holds to a worker. A job
-// that commits nothing, on a store fault, waits for the next wake, which
-// the sweep sends every interval.
+// store is the queue: work reads it, hands the first submission no worker
+// holds to a worker, and reads it again, until every one listed is held;
+// then it waits for a wake, which the sweep sends every interval. A job
+// that commits nothing, on a store fault, is listed again at the next
+// read, so it is tried again after the next job handed out, or at the
+// next wake when none is waiting.
 func (in *Intake) work(ctx context.Context) {
 	jobs := make(chan queued)
 	var mu sync.Mutex

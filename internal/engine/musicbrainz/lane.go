@@ -24,6 +24,10 @@ type backgroundKey struct{}
 // such as a folder-admit run's probe, takes it so that a member's
 // request never waits behind it.
 func WithBackground(ctx context.Context) context.Context {
+	return withBackground(ctx)
+}
+
+func withBackground(ctx context.Context) context.Context {
 	return context.WithValue(ctx, backgroundKey{}, true)
 }
 

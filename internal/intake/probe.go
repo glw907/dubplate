@@ -103,8 +103,8 @@ type probeOutcome struct {
 
 // probe matches matching submission sub against MusicBrainz and commits
 // the outcome. A cancelled ctx commits nothing, so the submission stays
-// matching for the next start; a store fault leaves it for the next
-// wake, until the backstop stops it.
+// matching for the next start; a store fault leaves it for the worker's
+// next read of its queue, until the backstop stops it.
 func (in *Intake) probe(ctx context.Context, sub id.ID) {
 	log := in.cfg.Log.With("submission", sub.String())
 	out, err := in.match(ctx, sub, log)

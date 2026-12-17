@@ -37,14 +37,14 @@ type ArtistLink struct {
 //
 // An id that is no MusicBrainz artist id costs no request and wraps
 // [ErrNotFound], as a 404 does. The lookup waits for its turn as
-// record 0079 sets: while a foreground caller waits and fewer than four
+// record 0067 sets: while a foreground caller waits and fewer than four
 // foreground turns have passed since the last background one, bounded
 // only by ctx.
 func (c *Client) ArtistLinks(ctx context.Context, artistID string) ([]ArtistLink, error) {
 	if !mbidPattern.MatchString(artistID) {
 		return nil, fmt.Errorf("musicbrainz: %q is no artist id: %w", artistID, ErrNotFound)
 	}
-	body, err := c.doWithRetry(WithBackground(ctx), c.wsURL("/artist/"+artistID, url.Values{
+	body, err := c.doWithRetry(withBackground(ctx), c.wsURL("/artist/"+artistID, url.Values{
 		"fmt": {"json"},
 		"inc": {"url-rels"},
 	}))
