@@ -39,6 +39,9 @@ tier also needs `xmllint` at libxml 2.15.4 on `PATH`, held by `brew pin libxml2`
 messages land in goldens. Eight installed formulae depend on it and are held with it: chafa, ffmpeg,
 gdk-pixbuf, imagemagick, librsvg, libxkbcommon, shared-mime-info, and xdotool.
 
+The lossy copies (spec `docs/specs/2026-12-16-playback.md`) need Homebrew's `ffmpeg` on `PATH`, built with
+`libopus` and `libmp3lame`: `ffmpeg -hide_banner -encoders` lists both. It is ffmpeg 9.1 on pavilion today.
+
 A libxml2 bump (record 0027) is `brew unpin libxml2 && brew upgrade libxml2`, then regenerate the XML
 goldens, `brew pin libxml2`, and upgrade the eight held dependents.
 
@@ -103,7 +106,10 @@ fallback is `gh run watch <run id> --exit-status`.
 
 `auth-data`: `internal/auth/**`, `internal/serve/**`, `internal/webapp/**`, `internal/ops/**`,
 `internal/store/migrations/**`, `cmd/dubplate-server/**`, `internal/intake/**`,
-`internal/pictures/**`, `internal/catalog/**`, `web/src/routes/{login,members}/**`, and `systemd/**`.
+`internal/pictures/**`, `internal/catalog/**`, `internal/subsonic/**`, `internal/apppass/**`,
+`internal/copies/**`, `internal/volume/**`, `internal/share/**`, `web/src/routes/{login,members}/**`, and `systemd/**`.
+The five playback packages serve the music API, its credentials, the lossy copies, served volume, and the one
+anonymous route that serves audio.
 `internal/catalog/**` writes the library's rows and admits albums into its folders. `internal/ops/**` holds the
 `/api/v1` authorization layer (`opshttp`) and the admin seam that writes roster audits.
 `internal/intake/**` is the tus wrapper, the gate over member-supplied bytes, and the worker: the upload
