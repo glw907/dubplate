@@ -3,6 +3,11 @@ package intake
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"syscall"
 	"testing"
 	"time"
 
@@ -220,5 +225,93 @@ func TestWorkerExpiresDeadRunReservations(t *testing.T) {
 	}
 	if gone(young) {
 		t.Errorf("the worker deleted the young reservation")
+	}
+}
+
+// TestScanFolderKeepsOnlyRegularFiles proves the scan lists only the
+// regular files of an album directory: it follows no link to a file or
+// a directory outside the folder and skips a FIFO. Fixture state: album
+// A holds 01.flac (4 bytes), a link 02.flac to a FLAC outside the
+// folder, and a FIFO 03.flac; a link B points at an outside directory
+// that holds a FLAC.
+//
+// Mutation: the scan keeps entries that are not regular files (02.flac
+// and 03.flac appear).
+func TestScanFolderKeepsOnlyRegularFiles(t *testing.T) {
+	outside, folder := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "x.flac"), []byte("fLaC"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	album := filepath.Join(folder, "A")
+	if err := os.Mkdir(album, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(album, "01.flac"), []byte("fLaC"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "x.flac"), filepath.Join(album, "02.flac")); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(album, "03.flac"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(folder, "B")); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+
+	albums, left, err := ScanFolder(root)
+	if err != nil {
+		t.Fatalf("ScanFolder: %v", err)
+	}
+	want := []FolderAlbum{{Dir: "A", Files: []FolderFile{{Name: "01.flac", Size: 4}}}}
+	if !reflect.DeepEqual(albums, want) {
+		t.Errorf("albums = %+v, want %+v", albums, want)
+	}
+	if len(left) != 0 {
+		t.Errorf("left out = %+v, want none", left)
+	}
+}
+
+// TestCopyInRefusesWhatIsNotTheScannedFile proves a run's copy refuses
+// a file swapped since the scan: a FIFO, and a link to a file outside
+// the folder. Each is named with size 0, so the size check cannot be
+// what refuses it, and neither leaves a staged copy.
+//
+// Mutations: the copy skips its regular-file check (the FIFO copies);
+// the copy opens by path, not through the folder's root (the link
+// copies).
+func TestCopyInRefusesWhatIsNotTheScannedFile(t *testing.T) {
+	outside, folder := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.flac"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(folder, "fifo.flac"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "secret.flac"), filepath.Join(folder, "link.flac")); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	f := newIntakeFixture(t)
+
+	for _, from := range []string{"fifo.flac", "link.flac"} {
+		t.Run(from, func(t *testing.T) {
+			name := "copy-of-" + from
+			if err := f.in.copyIn(root, from, name, 0); err == nil {
+				t.Errorf("copyIn(%s) = nil, want a refusal", from)
+			}
+			if _, err := os.Lstat(filepath.Join(f.in.cfg.Staging, name)); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("staged copy of %s: Lstat error = %v, want it absent", from, err)
+			}
+		})
 	}
 }

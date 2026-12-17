@@ -733,3 +733,56 @@ func TestFolderReportStripsControls(t *testing.T) {
 		})
 	}
 }
+
+// TestFolderToReadRefusesServedDirectories proves a run refuses a
+// folder that overlaps the library or staging, by path or through a
+// symbolic link, and resolves one outside both. Fixture state: a base
+// directory holding library/, staging/, incoming/, a link to staging,
+// and a link to an album directory inside the library.
+//
+// Mutations: the folder's own links go unresolved (the link to staging
+// passes); the check leaves out a folder holding a served directory
+// (the base passes); staging leaves the list (both staging rows pass).
+func TestFolderToReadRefusesServedDirectories(t *testing.T) {
+	base := t.TempDir()
+	library := filepath.Join(base, "library")
+	staging := filepath.Join(base, "staging")
+	for _, dir := range []string{filepath.Join(library, "Artist", "Album"), staging, filepath.Join(base, "incoming")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(staging, filepath.Join(base, "to-staging")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(library, "Artist", "Album"), filepath.Join(base, "to-album")); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, folder string
+		refused      bool
+	}{
+		{"inside the library", "library/Artist", true},
+		{"the library itself", "library", true},
+		{"inside staging", "staging", true},
+		{"holding the library", ".", true},
+		{"a link to staging", "to-staging", true},
+		{"a link into the library", "to-album", true},
+		{"outside both", "incoming", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := folderToRead(filepath.Join(base, tt.folder), library, staging)
+			switch {
+			case tt.refused && err == nil:
+				t.Errorf("folderToRead = %q, want a refusal", got)
+			case tt.refused && !strings.Contains(err.Error(), "overlaps the server's directory"):
+				t.Errorf("folderToRead error = %v, want the overlap refusal", err)
+			case !tt.refused && err != nil:
+				t.Errorf("folderToRead error = %v, want none", err)
+			case !tt.refused && (!filepath.IsAbs(got) || filepath.Base(got) != "incoming"):
+				t.Errorf("folderToRead = %q, want the absolute incoming path", got)
+			}
+		})
+	}
+}
