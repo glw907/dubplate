@@ -257,6 +257,63 @@ A `doctor` run too early correctly reports a server that cannot start yet.
 environment. It runs none of the checks that need the filesystem or the
 network, so it never replaces step 11.
 
+## Bring in music already on disk
+
+`folder-admit` hands the albums of a folder on the host to the running server,
+which checks, matches, and admits each one as it does a member's upload. The
+command reads the folder and never changes it. It refuses to start unless
+`serve` is running, and it refuses a folder inside the library or staging.
+Each directory that directly holds FLAC files is one album. `--member` names
+the member the albums are added by, and their bytes count toward that member.
+The library's quota and free-space floor apply, and a member's own overrides
+don't.
+
+1. **Put the folder where the service user can read it.** The `music` user
+   needs read access to every file, and the folder must lie outside `/home`,
+   which the unit's `ProtectHome=yes` hides. A folder such as `/srv/import`
+   works.
+2. **Look before you run.** Run the command with `--dry-run` first. It prints
+   one `would hand over` line for each album and a `left out` line for each
+   directory it skips, and writes nothing.
+3. **Run it.** Use the `systemd-run` form from install step 10, with two
+   changes: the `ReadWritePaths` line grants the store and staging, and
+   `PrivateNetwork=yes` replaces the `RestrictAddressFamilies` line, since
+   only the server asks MusicBrainz anything:
+
+   ```sh
+   systemd-run --wait --pipe --collect \
+     -p User=music -p EnvironmentFile=/etc/dubplate/server.env \
+     -p NoNewPrivileges=yes -p PrivateTmp=yes -p ProtectSystem=strict \
+     -p ProtectHome=yes -p ProtectKernelTunables=yes \
+     -p ProtectKernelModules=yes -p ProtectControlGroups=yes \
+     -p RestrictNamespaces=yes -p RestrictRealtime=yes \
+     -p RestrictSUIDSGID=yes -p LockPersonality=yes \
+     -p MemoryDenyWriteExecute=yes -p SystemCallFilter=@system-service \
+     -p SystemCallArchitectures=native -p AmbientCapabilities= \
+     -p CapabilityBoundingSet= -p UMask=0027 \
+     -p PrivateDevices=yes -p ProtectClock=yes \
+     -p ProtectKernelLogs=yes -p ProtectHostname=yes \
+     -p ProtectProc=invisible -p RemoveIPC=yes \
+     -p 'SystemCallFilter=~@privileged @resources' \
+     -p PrivateNetwork=yes \
+     -p 'ReadWritePaths=/var/lib/dubplate/store /srv/music/staging' \
+     /usr/local/bin/dubplate-server folder-admit --member ada@example.org /srv/import
+   ```
+
+   The command stages two albums at a time, so staging needs free space the
+   size of the folder. It prints one line an album as each one ends:
+   `admitted`, `already present`, or `left out` with the reason. A second run
+   over the same folder admits nothing twice. Only one run goes at a time; a
+   second one exits 75 and names the run's job.
+4. **Name the release of an album left out with no confident match.** Its
+   line lists up to three closest releases by MusicBrainz id. Run the command
+   again on that album's own directory with `--release <id>`. A run never
+   admits an album with tracks missing, whatever the library's setting says:
+   fix the files, then run it again.
+
+The admitted albums' covers and artist photos belong to no member, so only an
+admin changes them.
+
 ## Upgrade a box that holds a roster file
 
 The store replaced the roster file. A fresh install never meets this section.

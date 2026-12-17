@@ -416,10 +416,13 @@ func TestFolderAdmitTwice(t *testing.T) {
 	writeAlbum(t, folder, secondAlbum)
 	before := folderHash(t, folder)
 
+	start := time.Now()
 	out, errOut, code := runFolderAdmitCmd(t, s.environ, "--member", folderMember, folder)
 	if code != 0 {
 		t.Fatalf("first run: exit %d, stderr %q", code, errOut)
 	}
+	took := time.Since(start)
+	t.Logf("the first run took %v for 2 albums, %v an album", took.Round(time.Millisecond), (took / 2).Round(time.Millisecond))
 	want := []string{
 		"admitted: " + filepath.Join(folder, "Probe Artist/First Album"),
 		"admitted: " + filepath.Join(folder, "Probe Artist/Second Album"),
@@ -552,4 +555,107 @@ func TestFolderAdmitNeedsTheServer(t *testing.T) {
 	}
 	_ = child.Wait()
 	refused(t, "a killed server")
+}
+
+// stagedUploads lists the files under staging's upload directory.
+func stagedUploads(t *testing.T, staging string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(staging, "tus"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// TestFolderAdmitReport proves what a run leaves out is listed, one
+// literal line an album. Fixture state: a running server whose library
+// takes an album with tracks missing, and the run's member with a
+// one-byte quota override. The first run's folder holds a directory of
+// MP3s; an album whose files name their release, admitted past the
+// member's override; an album with track 2 of 3 missing, left out though
+// acceptance is on; and an album with no confident match, listed with its
+// closest release. A second run admits that album by --release. A dry run
+// lists what it would hand over and leaves the store and staging as they
+// were. With the group's quota at one byte, an album is left out over it.
+//
+// Mutation: the probe accepts an incomplete run album when the setting
+// is on (the gap album is admitted).
+// Mutation: a run's create meets the member override (the first album
+// is left out over_quota).
+func TestFolderAdmitReport(t *testing.T) {
+	s := startFolderServer(t, folderEnviron(t, "DUBPLATE_INTAKE_ACCEPT_INCOMPLETE", "true"))
+	folder := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(folder, "MP3s"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "MP3s", "01 Song.mp3"), []byte("ID3"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeAlbum(t, folder, firstAlbum)
+	writeAlbum(t, folder, gapAlbum)
+	writeAlbum(t, folder, weakAlbum)
+
+	out, errOut, code := runFolderAdmitCmd(t, s.environ, "--member", folderMember, folder)
+	if code != 0 {
+		t.Fatalf("run: exit %d, stderr %q", code, errOut)
+	}
+	want := []string{
+		"admitted: " + folder + "/Probe Artist/First Album",
+		"left out: " + folder + "/MP3s: holds audio that is not FLAC",
+		"left out: " + folder + "/Probe Artist/Gap Album: incomplete_album",
+		"left out: " + folder + "/Unknown/Weak: no confident match; closest: " + folderReleaseW + " (Probe Artist, Weak Album)",
+	}
+	if got := reportLines(out); !slices.Equal(got, want) {
+		t.Errorf("run reported\n%q\nwant\n%q", got, want)
+	}
+	if !strings.Contains(errOut, "1 admitted, 0 already present, 3 left out") {
+		t.Errorf("stderr %q does not give the run's counts", errOut)
+	}
+
+	weak := filepath.Join(folder, "Unknown/Weak")
+	out, errOut, code = runFolderAdmitCmd(t, s.environ, "--member", folderMember, "--release", folderReleaseW, weak)
+	if code != 0 {
+		t.Fatalf("--release run: exit %d, stderr %q", code, errOut)
+	}
+	if got, want := reportLines(out), []string{"admitted: " + weak}; !slices.Equal(got, want) {
+		t.Errorf("--release run reported %q, want %q", got, want)
+	}
+	if n := rowCount(t, s.h, `SELECT count(*) FROM albums WHERE mb_release_id = ?`, folderReleaseW); n != 1 {
+		t.Errorf("%d albums of the named release, want 1", n)
+	}
+
+	fresh := t.TempDir()
+	writeAlbum(t, fresh, secondAlbum)
+	subsBefore := rowCount(t, s.h, `SELECT count(*) FROM submissions`)
+	jobsBefore := rowCount(t, s.h, `SELECT count(*) FROM jobs`)
+	stagedBefore := stagedUploads(t, s.staging)
+	out, errOut, code = runFolderAdmitCmd(t, s.environ, "--member", folderMember, "--dry-run", fresh)
+	if code != 0 {
+		t.Fatalf("dry run: exit %d, stderr %q", code, errOut)
+	}
+	if got, want := reportLines(out), []string{"would hand over: " + fresh + "/Probe Artist/Second Album: 3 files"}; !slices.Equal(got, want) {
+		t.Errorf("dry run reported %q, want %q", got, want)
+	}
+	if n := rowCount(t, s.h, `SELECT count(*) FROM submissions`); n != subsBefore {
+		t.Errorf("the dry run moved the submissions from %d to %d", subsBefore, n)
+	}
+	if n := rowCount(t, s.h, `SELECT count(*) FROM jobs`); n != jobsBefore {
+		t.Errorf("the dry run moved the jobs from %d to %d", jobsBefore, n)
+	}
+	if got := stagedUploads(t, s.staging); !slices.Equal(got, stagedBefore) {
+		t.Errorf("the dry run moved staging from %q to %q", stagedBefore, got)
+	}
+
+	writeAdminRows(t, s.h, map[string]string{"DUBPLATE_INTAKE_GROUP_QUOTA_BYTES": "1"})
+	out, errOut, code = runFolderAdmitCmd(t, s.environ, "--member", folderMember, fresh)
+	if code != 0 {
+		t.Fatalf("quota run: exit %d, stderr %q", code, errOut)
+	}
+	if got, want := reportLines(out), []string{"left out: " + fresh + "/Probe Artist/Second Album: over_quota"}; !slices.Equal(got, want) {
+		t.Errorf("quota run reported %q, want %q", got, want)
+	}
 }
