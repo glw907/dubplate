@@ -122,63 +122,86 @@ type FolderRefusal struct {
 func (e *FolderRefusal) Error() string { return "refused: " + string(e.Code) }
 
 // HandOver hands album a, read through folder, to the server as one
-// submission of run. It copies each file into staging under a name the
-// server mints, then writes the submission and its files in one Update,
-// already received and checking, bound for the Library, for the
-// server's worker. The submission is never uploading, so no member's
-// tus request can reach its files. A limit that refuses the album
-// returns a [*FolderRefusal], and a refused or failed hand-over removes
-// what it staged. It never writes in folder.
+// submission of run. Its space check writes a reservation of the album's
+// bytes before a byte is copied, so every later check counts them. It
+// then copies each file into staging under a name the server mints, and
+// writes the submission and its files in one Update, already received
+// and checking, bound for the Library, for the server's worker; that
+// Update deletes the reservation. The submission is never uploading, so
+// no member's tus request can reach its files. A limit that refuses the
+// album returns a [*FolderRefusal], and a refused or failed hand-over
+// removes what it staged and reserved. It never writes in folder.
 //
 // A run's album passes the group quota and the free-space floor as any
 // upload does and counts toward run.Member, but takes no upload session
 // and meets no member override (record 0074).
 func (in *Intake) HandOver(ctx context.Context, folder *os.Root, run FolderRun, a FolderAlbum) (id.ID, error) {
-	// Two albums copied at once would each pass the floor on a reading
-	// that misses the other's bytes, which have no row yet.
-	in.handOver.Lock()
-	defer in.handOver.Unlock()
 	lim, err := in.cfg.Settings.limits(ctx)
 	if err != nil {
 		return id.ID{}, fmt.Errorf("read intake limits: %w", err)
 	}
 	// Free space is read before the copy, which the floor's check counts
-	// as the album's bytes. The limits run once before a byte is copied,
-	// so a refused album never fills staging, and again in the write.
+	// as the album's bytes, reserved or in its row. The limits run once
+	// before a byte is copied, so a refused album never fills staging,
+	// and again in the write.
 	free := in.subs.readFree()
-	if err := in.subs.checkRun(ctx, run, a, lim, free); err != nil {
-		return id.ID{}, refusalOf(err)
-	}
 	c := createdSubmission{id: id.New()}
 	for _, f := range a.Files {
 		c.files = append(c.files, createdFile{id: id.New(), path: f.Name})
 	}
+	if err := in.subs.reserveRun(ctx, run, a, c.id, lim, free); err != nil {
+		return id.ID{}, refusalOf(err)
+	}
+	// A cancelled run still takes back what it staged and reserved.
+	undo := func() error {
+		return errors.Join(in.unstage(c), in.subs.unreserveRun(context.WithoutCancel(ctx), c.id))
+	}
 	if err := in.stage(folder, a, c); err != nil {
-		return id.ID{}, errors.Join(fmt.Errorf("stage %s: %w", a.Dir, err), in.unstage(c))
+		return id.ID{}, errors.Join(fmt.Errorf("stage %s: %w", a.Dir, err), undo())
 	}
 	if err := in.subs.createRun(ctx, run, a, c, lim, free); err != nil {
-		return id.ID{}, refusalOf(errors.Join(err, in.unstage(c)))
+		return id.ID{}, refusalOf(errors.Join(err, undo()))
 	}
 	return c.id, nil
 }
 
-// errRunChecked ends checkRun's Update once its limits pass, so the
-// check writes nothing.
-var errRunChecked = errors.New("the run's limits pass")
-
-// checkRun runs createRun's manifest and space checks over album a in a
-// write it then discards, under the write lock as the create's are.
-func (s *submissions) checkRun(ctx context.Context, run FolderRun, a FolderAlbum, lim limits, free freeRead) error {
-	err := s.update(ctx, func(ctx context.Context, tx *store.Tx, _ int64) error {
-		if _, err := runLimits(ctx, tx, s, run, a, lim, free); err != nil {
+// reserveRun runs createRun's manifest and space checks over album a,
+// the submission sub becomes, and in the same Update reserves a's bytes
+// for run.Member.
+func (s *submissions) reserveRun(ctx context.Context, run FolderRun, a FolderAlbum, sub id.ID, lim limits, free freeRead) error {
+	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
+		if _, err := runLimits(ctx, tx, s, run, a, sub, lim, free); err != nil {
 			return err
 		}
-		return errRunChecked
-	})
-	if errors.Is(err, errRunChecked) {
+		_, total := runManifest(a)
+		if _, err := tx.Exec(ctx, `INSERT INTO run_reservations (id, user_id, bytes, created_at) VALUES (?, ?, ?, ?)`,
+			sub, run.Member, total, at); err != nil {
+			return fmt.Errorf("reserve the album's bytes: %w", err)
+		}
 		return nil
-	}
-	return err
+	})
+}
+
+// unreserveRun deletes sub's reservation, if it still has one.
+func (s *submissions) unreserveRun(ctx context.Context, sub id.ID) error {
+	return s.update(ctx, func(ctx context.Context, tx *store.Tx, _ int64) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM run_reservations WHERE id = ?`, sub); err != nil {
+			return fmt.Errorf("release the album's reservation: %w", err)
+		}
+		return nil
+	})
+}
+
+// ClearRunReservations deletes every run's reservation. A run calls it
+// as it starts, holding the run's lease, when any reservation it finds
+// is one a dead run left behind.
+func (in *Intake) ClearRunReservations(ctx context.Context) error {
+	return in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, _ int64) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM run_reservations`); err != nil {
+			return fmt.Errorf("clear run reservations: %w", err)
+		}
+		return nil
+	})
 }
 
 // refusalOf turns a limit's or the manifest's refusal into a
@@ -229,10 +252,12 @@ func runManifest(a FolderAlbum) (gate.Manifest, int64) {
 	return m, total
 }
 
-// runLimits runs a run's create checks over album a in tx: the
-// manifest against the Library's allowlist, then the space limits with
-// no member override. It returns the Library's collection.
-func runLimits(ctx context.Context, tx *store.Tx, s *submissions, run FolderRun, a FolderAlbum, lim limits, free freeRead) (id.ID, error) {
+// runLimits runs a run's create checks over album a, the submission sub
+// becomes, in tx: the manifest against the Library's allowlist, then the
+// space limits with no member override and sub's own reservation left
+// out. It returns the Library's collection.
+func runLimits(ctx context.Context, tx *store.Tx, s *submissions, run FolderRun, a FolderAlbum, sub id.ID, lim limits,
+	free freeRead) (id.ID, error) {
 	m, total := runManifest(a)
 	coll, err := routeCollection(ctx, tx, s.log, routeDefault, s.earliestAdmin)
 	if err != nil {
@@ -249,19 +274,22 @@ func runLimits(ctx context.Context, tx *store.Tx, s *submissions, run FolderRun,
 	if len(refusal.Submission) > 0 || len(refusal.Files) > 0 {
 		return id.ID{}, &manifestError{rejects: refusal}
 	}
-	return coll, checkSpace(ctx, tx, run.Member, id.ID{}, total, lim, free, false)
+	return coll, checkSpace(ctx, tx, run.Member, sub, total, lim, free, false)
 }
 
 // createRun writes run's submission c of album a and its files, with the
 // run's origin, received and moved to checking, in one Update that runs
-// the create's checks first.
+// the create's checks first and deletes c's reservation.
 func (s *submissions) createRun(ctx context.Context, run FolderRun, a FolderAlbum, c createdSubmission, lim limits, free freeRead) error {
 	m, total := runManifest(a)
 	originDir := filepath.Join(run.Folder, filepath.FromSlash(a.Dir))
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		coll, err := runLimits(ctx, tx, s, run, a, lim, free)
+		coll, err := runLimits(ctx, tx, s, run, a, c.id, lim, free)
 		if err != nil {
 			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM run_reservations WHERE id = ?`, c.id); err != nil {
+			return fmt.Errorf("release the album's reservation: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state,
 			source, declared_bytes, reserved_bytes, created_at, updated_at, job_id, requested_release_id, origin_dir)

@@ -247,6 +247,9 @@ type folderRun struct {
 // reports each as it ends, and returns the run's counts.
 func (r folderRun) admitAll(ctx context.Context, jobID id.ID, progress func(string) error) (string, error) {
 	r.run.Job = jobID
+	if err := r.in.ClearRunReservations(ctx); err != nil {
+		return "", err
+	}
 	work := make(chan intake.FolderAlbum)
 	var wg sync.WaitGroup
 	for range folderAdmitWidth {

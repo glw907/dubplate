@@ -87,9 +87,6 @@ type Intake struct {
 	locker *memorylocker.MemoryLocker
 	// failures is the backstop's count, which a restart resets.
 	failures commitFailures
-	// handOver holds one run album's check, copy, and create at a time,
-	// so a second album's space check sees the first album's row.
-	handOver sync.Mutex
 
 	lease  *store.KindLease
 	cancel context.CancelFunc
