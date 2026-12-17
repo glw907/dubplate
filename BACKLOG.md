@@ -505,6 +505,25 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 
 Items that wait for work on a named path.
 
+- [ ] **#354** Check the 32-hex fallback in `PlaceTracks` `#bug` `#pipeline` *(2026-12-16)*
+  `internal/catalog/layout.go`'s `PlaceTracks` doesn't check its 32-hex fallback directory. When albums already lie at
+  both `Tracks/<8 hex>` and `Tracks/<32 hex>`, that upload is refused at its rename on every sweep. It fails safe and
+  alerts by stall mail, and only a member who crafts album names after their own submission id reaches it. Found by
+  `admit-tracks`' security review (PR #108, Low).
+  Placement: on touch `internal/catalog/layout.go`.
+
+- [ ] **#355** Tie `oneTrackKey` to the gate's album key `#improvement` `#pipeline` *(2026-12-16)*
+  `oneTrackKey` in `internal/intake/admit.go` copies the formula of `gate.albumKey`
+  (`internal/intake/gate/album.go:153`), so a change to one can drift from the other. An exported gate function would
+  tie them together. Found by `admit-tracks`' review (PR #108).
+  Placement: on touch `internal/intake/gate/album.go`.
+
+- [ ] **#356** Settle recovery for a one-track album whose audio became held after the rename `#bug` `#pipeline` *(2026-12-16)*
+  In `internal/intake/admit.go`'s `addOneTrackAlbums`, recovery after the rename ran fails every pass for a track that
+  became held, and holds the journal open for an admin, as the album path does. Nothing else writes Library track rows
+  today, so it can't happen yet. Found by `admit-tracks`' security review (PR #108, Low).
+  Placement: trigger a second writer of Library track rows.
+
 - [ ] **#353** No rendered row holds the sign-in page's first answer back across a second link `#test` *(2026-12-16)*
   The stale-answer guard (`attempt`) in the link page has no row that proves it. Found by `link-fragment`'s review
   (PR #105).
@@ -949,6 +968,12 @@ Items that wait for work on a named path.
 ## Unplaced
 
 Swept first. Each sweep places these items or drops them.
+
+- [ ] **#357** Rule on a track that stays marked held after the upload it was held against is rejected `#bug` `#upload` *(2026-12-16)*
+  A track the gate marks held against another member's accepted upload stays marked `already_in_library` if that upload
+  is later rejected. `admit-tracks` (PR #108) extended the spec's "on its way from intake's accepted rows" rule to the
+  Library, which widens the case. It needs Geoff's ruling on whether the mark clears.
+  Placement: unplaced.
 
 - [ ] **#339** Bound a check's decode time across an album `#improvement` `#upload` *(2026-12-15)*
   The gate's decode budget is per file and a check has no deadline, so an album of hostile files multiplies the budget.
