@@ -134,6 +134,10 @@ func (e *FolderRefusal) Error() string { return "refused: " + string(e.Code) }
 // upload does and counts toward run.Member, but takes no upload session
 // and meets no member override (record 0074).
 func (in *Intake) HandOver(ctx context.Context, folder *os.Root, run FolderRun, a FolderAlbum) (id.ID, error) {
+	// Two albums copied at once would each pass the floor on a reading
+	// that misses the other's bytes, which have no row yet.
+	in.handOver.Lock()
+	defer in.handOver.Unlock()
 	lim, err := in.cfg.Settings.limits(ctx)
 	if err != nil {
 		return id.ID{}, fmt.Errorf("read intake limits: %w", err)
