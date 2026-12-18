@@ -25,6 +25,7 @@ import { pathToFileURL } from 'node:url';
 import { stripComments } from './g1.ts';
 import { fail, isMainModule, walk } from './lib.ts';
 import * as deck from '../../src/lib/copy/deck.ts';
+import * as playback from '../../src/lib/copy/playback.ts';
 import {
   API_DETAILS,
   API_REFUSALS,
@@ -141,7 +142,11 @@ const FUNCTION_SAMPLES: Record<string, () => string> = {
   removeControlLabel: () => deck.removeControlLabel('New Member'),
   demoteControlLabel: () => deck.demoteControlLabel('New Member'),
   confirmRemoveLine: () => deck.confirmRemoveLine('New Member'),
-  confirmDemoteLine: () => deck.confirmDemoteLine('New Member')
+  confirmDemoteLine: () => deck.confirmDemoteLine('New Member'),
+  usernameLine: () => playback.usernameLine('newmember'),
+  serverAddressLine: () => playback.serverAddressLine('https://music.example.test'),
+  confirmRemoveAppPasswordLine: () => playback.confirmRemoveAppPasswordLine('Amperfy on my phone'),
+  atCapLine: () => playback.atCapLine(10)
 };
 
 /**

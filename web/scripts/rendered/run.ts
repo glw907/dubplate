@@ -76,6 +76,7 @@ import {
 import { pageTitle } from '../../src/lib/copy/title.ts';
 import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
 import { ICONS, type IconName } from '../../src/lib/icons.ts';
+import { appPasswordsCaptures, appPasswordsRows } from './app-passwords.ts';
 import { coversCaptures, coversRows } from './covers.ts';
 import { picturesCaptures, picturesRows } from './pictures.ts';
 import { guardedRow, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
@@ -2770,34 +2771,54 @@ async function choiceGroupKeysRow(browser: Browser, endpoints: Endpoints): Promi
 }
 
 /**
- * `header/wordmark-phone`: the signed-in header keeps the mark and the
- * wordmark at phone widths (VI revision 1.4), each painted whole inside
- * the viewport at 320 and 390px in both color schemes. Reuses the
- * header's signed-in session cookie.
+ * `header/wordmark-phone`: at phone widths the signed-in header paints
+ * the mark, the app passwords link, sign-out, and the toggle, each
+ * whole inside the viewport and none overlapping another, with no
+ * sideways scroll. The wordmark is read but not painted there: it
+ * stays the home link's accessible name, "dubplate". At 640px and up
+ * the wordmark is painted too. Checked at 320, 390, and 640px in both
+ * color schemes. Reuses the header's signed-in session cookie.
  */
 async function headerWordmarkPhoneRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
   const id = 'header/wordmark-phone';
   const details: string[] = [];
   let property = true;
-  for (const width of [320, 390]) {
+  for (const width of [320, 390, 640]) {
     for (const scheme of ['light', 'dark'] as const) {
       const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme });
       try {
         const visit = await openMembers(context, endpoints, session);
         const shown = await visit.page.evaluate(() => {
-          const painted = (el: Element | null) => {
-            if (el === null) return false;
+          const box = (el: Element | null) => {
+            if (el === null) return null;
             const r = el.getBoundingClientRect();
             const s = getComputedStyle(el);
-            return s.display !== 'none' && s.visibility === 'visible' && r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= window.innerWidth;
+            const painted = s.display !== 'none' && s.visibility === 'visible' && r.width > 1 && r.height > 1;
+            return { left: r.left, right: r.right, painted, inside: r.left >= 0 && r.right <= window.innerWidth };
           };
+          const nav = document.querySelector('.site-header nav');
+          const links = Array.from(nav?.querySelectorAll('a') ?? []);
+          const home = links[0] ?? null;
+          const controls = [
+            box(document.querySelector('.site-header .navbar-start img')),
+            box(links[1] ?? null),
+            box(document.querySelector('.site-header .navbar-end button')),
+            box(document.querySelector('.site-header .navbar-end label'))
+          ];
+          const ordered = controls.every((c, i) => c !== null && c.painted && c.inside && (i === 0 || c.left >= (controls[i - 1]?.right ?? 0)));
           return {
-            mark: painted(document.querySelector('.site-header .navbar-start img')),
-            wordmark: painted(document.querySelector('.site-header .navbar-start .display'))
+            controls: ordered,
+            wordmarkPainted: box(document.querySelector('.site-header .navbar-start .display'))?.painted ?? false,
+            homeName: home?.textContent?.trim() ?? '',
+            noScroll: document.documentElement.scrollWidth <= window.innerWidth
           };
         });
-        property = property && shown.mark && shown.wordmark;
-        details.push(`${width}px ${scheme}: mark ${shown.mark}, wordmark ${shown.wordmark}`);
+        const wantWordmark = width >= 640;
+        const ok = shown.controls && shown.noScroll && shown.homeName === 'dubplate' && shown.wordmarkPainted === wantWordmark;
+        property = property && ok;
+        details.push(
+          `${width}px ${scheme}: controls whole and apart ${shown.controls}, no sideways scroll ${shown.noScroll}, home name ${JSON.stringify(shown.homeName)}, wordmark painted ${shown.wordmarkPainted} (want ${wantWordmark})`
+        );
       } finally {
         await context.close();
       }
@@ -4644,7 +4665,9 @@ async function interstitialContinueRow(kit: Kit): Promise<void> {
 async function headerWordmarkTargetRow(kit: Kit, endpoints: Endpoints, session: Cookie): Promise<void> {
   await guardedRow(kit, 'header/wordmark-target', async (context) => {
     const visit = await openMembers(context, endpoints, session);
-    const wordmark = visit.page.locator('.site-header nav a');
+    // The nav also holds the app passwords link, so the home link is the
+    // one the wordmark names, painted or read.
+    const wordmark = visit.page.locator('.site-header nav').getByRole('link', { name: 'dubplate', exact: true });
     const count = await wordmark.count();
     const href = count === 1 ? new URL((await wordmark.getAttribute('href')) ?? '', visit.page.url()).href : '';
     const want = new URL('upload', kit.base).href;
@@ -5042,10 +5065,11 @@ async function layoutContentMeasureRow(browser: Browser, endpoints: Endpoints, s
 }
 
 /**
- * D1: the signed-in header's wordmark and "Sign out" control clear each
+ * D1: the signed-in header's last nav link and "Sign out" clear each
  * other by at least 8px at the narrowest two viewports, in both color
- * schemes (the render-and-read's own finding: the wordmark's "e" ended
- * at x=207, "Sign out"'s "S" started at x=208, a zero-pixel gap).
+ * schemes. The row once measured the wordmark, after a render-and-read
+ * found its "e" at x=207 and "Sign out"'s "S" at x=208; the app
+ * passwords link now sits between them.
  * Reuses the header's own signed-in session cookie, spending no extra
  * consumption.
  */
@@ -5061,10 +5085,14 @@ async function headerWordmarkClearanceRow(browser: Browser, endpoints: Endpoints
       try {
         const visit = await openMembers(context, endpoints, session);
         const gap = await visit.page.evaluate(() => {
-          const wordmark = document.querySelector('.site-header .navbar-start .display');
+          // The nav's last link is the one painted nearest sign-out at
+          // every width: the app passwords link, beside the wordmark from
+          // 640px up and beside the mark below it.
+          const links = document.querySelectorAll('.site-header nav a');
+          const last = links.item(links.length - 1);
           const signOut = document.querySelector('.site-header .navbar-end button');
-          if (wordmark === null || signOut === null) return null;
-          return signOut.getBoundingClientRect().left - wordmark.getBoundingClientRect().right;
+          if (last === null || signOut === null) return null;
+          return signOut.getBoundingClientRect().left - last.getBoundingClientRect().right;
         });
         const ok = gap !== null && gap >= 8;
         property = property && ok;
@@ -7202,7 +7230,11 @@ async function composeContactSheet(browser: Browser, cells: { width: number; sch
  * states.
  */
 function pageCaptureStates(kit: Kit): CaptureState[] {
-  const pages: PageCapture[] = [...uploadCaptures, ...coversCaptures, ...picturesCaptures, ...setupCaptures];
+  return asCaptureStates([...uploadCaptures, ...coversCaptures, ...picturesCaptures, ...setupCaptures, ...appPasswordsCaptures], kit);
+}
+
+/** Page modules' capture states as matrix states, each arranged with `kit`. */
+function asCaptureStates(pages: PageCapture[], kit: Kit): CaptureState[] {
   return pages.map((capture) => ({
     id: capture.id,
     skipUIFloors: capture.skipUIFloors,
@@ -7224,10 +7256,10 @@ function pageCaptureStates(kit: Kit): CaptureState[] {
  * 1440) each write their own PNG; the other three compose into one
  * contact sheet per state.
  */
-async function captureRows(browser: Browser, endpoints: Endpoints, kit: Kit): Promise<void> {
+async function captureRows(browser: Browser, endpoints: Endpoints, states: CaptureState[]): Promise<void> {
   await mkdir(CAPTURE_DIR, { recursive: true });
   let contexts = 0;
-  for (const state of [...CAPTURE_STATES, ...pageCaptureStates(kit)]) {
+  for (const state of states) {
     const slug = state.id.replace(/\//g, '-');
     const dir = path.join(CAPTURE_DIR, slug);
     await mkdir(dir, { recursive: true });
@@ -7311,7 +7343,52 @@ async function captureRows(browser: Browser, endpoints: Endpoints, kit: Kit): Pr
   process.stderr.write(`capture contexts: ${contexts}\n`);
 }
 
+/**
+ * The app passwords page's rows and capture states alone, the run
+ * `TestRenderedAppPasswords` (`rendered_apppass_test.go`) asks for with
+ * `DUBPLATE_RENDERED_ONLY=app-passwords`. It reads only the base, the
+ * request log, the site name, and the two capture endpoints, and keeps
+ * the full run's page-level refusals.
+ */
+async function appPasswordsOnly(): Promise<void> {
+  const endpoints: Endpoints = {
+    base: requiredEnv('DUBPLATE_RENDERED_BASE_URL'),
+    requestLog: requiredEnv('DUBPLATE_RENDERED_REQUEST_LOG'),
+    siteName: requiredEnv('DUBPLATE_RENDERED_SITE_NAME'),
+    captureMintURL: requiredEnv('DUBPLATE_RENDERED_CAPTURE_MINT_URL'),
+    captureRosterResetURL: requiredEnv('DUBPLATE_RENDERED_CAPTURE_ROSTER_RESET_URL'),
+    brandingBase: '',
+    operatorBase: '',
+    brandingPrimary: '',
+    operatorPrimary: '',
+    adminDisplayName: '',
+    loginLinkOrdering: '',
+    loginLinkSignedIn: '',
+    membersAddLink: '',
+    membersNonAdminLink: '',
+    membersHeaderLink: '',
+    captureInterstitialReadyLink: '',
+    settingKeys: []
+  };
+  prefixWatch = { log: endpoints.requestLog, prefix: new URL(endpoints.base).pathname, seen: 0 };
+  const browser = await launch();
+  const kit = rowKit(browser, endpoints);
+  try {
+    await step('appPasswordsRows', () => appPasswordsRows(kit));
+    await step('captureRows', () => captureRows(browser, endpoints, asCaptureStates(appPasswordsCaptures, kit)));
+    refuseUnclean();
+    await refuseLateLeaks(endpoints);
+  } finally {
+    await browser.close();
+  }
+  refuseThrownSteps();
+}
+
 async function main(): Promise<void> {
+  if (process.env.DUBPLATE_RENDERED_ONLY === 'app-passwords') {
+    await appPasswordsOnly();
+    return;
+  }
   const endpoints: Endpoints = {
     base: requiredEnv('DUBPLATE_RENDERED_BASE_URL'),
     requestLog: requiredEnv('DUBPLATE_RENDERED_REQUEST_LOG'),
@@ -7418,20 +7495,26 @@ async function main(): Promise<void> {
     await step('coversRows', () => coversRows(kit));
     await step('picturesRows', () => picturesRows(kit));
     await step('setupRows', () => setupRows(kit));
+    await step('appPasswordsRows', () => appPasswordsRows(kit));
     await step('settleGuardSelfTestRow', () => settleGuardSelfTestRow(browser, endpoints));
-    await step('captureRows', () => captureRows(browser, endpoints, kit));
+    await step('captureRows', () => captureRows(browser, endpoints, [...CAPTURE_STATES, ...pageCaptureStates(kit)]));
     refuseUnclean();
     await refuseLateLeaks(endpoints);
   } finally {
     await browser.close();
   }
-  if (thrownSteps.length > 0) {
-    throw new Error(`${thrownSteps.length} row steps threw: ${thrownSteps.join(', ')}`);
-  }
+  refuseThrownSteps();
 }
 
 /** The name of each {@link step} that threw, in run order. */
 const thrownSteps: string[] = [];
+
+/** Ends a run that had a step throw with one error naming every such step. */
+function refuseThrownSteps(): void {
+  if (thrownSteps.length > 0) {
+    throw new Error(`${thrownSteps.length} row steps threw: ${thrownSteps.join(', ')}`);
+  }
+}
 
 /**
  * Runs one of `main`'s row steps. A throw (a locator timeout, a closed

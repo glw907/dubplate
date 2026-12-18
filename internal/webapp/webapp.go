@@ -6,7 +6,7 @@
 // internal/serve is how a request reaches the process; this package is
 // what the web app answers once it has. [New] takes resolved values and
 // reads no configuration of its own, and no handler here gates a
-// request: the caller wraps the upload document in the member gate and
+// request: the caller wraps the upload and app passwords documents in the member gate and
 // the members, server settings, covers and photos, and setup documents
 // in the admin gate.
 package webapp
@@ -34,6 +34,7 @@ const (
 	UploadRouteName          = "upload"
 	CoversAndPhotosRouteName = "covers-and-photos"
 	SetUpRouteName           = "set-up"
+	AppPasswordsRouteName    = "app-passwords"
 	AssetsRouteName          = "_app"
 	FontsRouteName           = "fonts"
 	FaviconSVGRouteName      = "favicon.svg"
@@ -80,7 +81,7 @@ type Config struct {
 // Routes are the http.Handlers [New] builds, each answering under its
 // own subtree name. OperatorCSS is nil when no operator stylesheet is
 // configured, which leaves its path to the shell's 404. Upload,
-// Members, ServerSettings, CoversAndPhotos, and SetUp are documents
+// AppPasswords, Members, ServerSettings, CoversAndPhotos, and SetUp are documents
 // with no gate of their own, so none is ever mounted except behind its
 // gate. NotFound answers 404 with the not-found document; it is the
 // answer for an unclaimed path, a gate's refusal, and a document
@@ -92,6 +93,7 @@ type Routes struct {
 	ServerSettings  http.Handler
 	CoversAndPhotos http.Handler
 	SetUp           http.Handler
+	AppPasswords    http.Handler
 	NotFound        http.Handler
 	Assets          http.Handler
 	Fonts           http.Handler

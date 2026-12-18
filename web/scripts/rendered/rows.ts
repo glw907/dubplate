@@ -1,6 +1,6 @@
 /**
  * What a page's row module (`upload.ts`, `covers.ts`, `pictures.ts`,
- * `setup.ts`) takes from `run.ts`: the browser, the served base, and
+ * `setup.ts`, `app-passwords.ts`) takes from `run.ts`: the browser, the served base, and
  * the harness's own reporting, sign-in, and visit tracking, so a module
  * shares no file with its siblings and imports nothing back from
  * `run.ts`.

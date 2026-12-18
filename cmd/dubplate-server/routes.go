@@ -72,11 +72,13 @@ func registerAdminRoutes(routes registrar, wr webapp.Routes, admin auth.VerifyCo
 	routes.Register(webapp.SetUpRouteName, auth.RequireAdmin(admin, wr.SetUp))
 }
 
-// registerMemberRoutes mounts the upload document behind
-// [auth.RequireMember], which sends a visitor with no session to the
-// sign-in page, and makes the prefix root land there.
+// registerMemberRoutes mounts the upload and app passwords documents
+// behind [auth.RequireMember], which sends a visitor with no session to
+// the sign-in page, and makes the prefix root land on the upload page.
 func registerMemberRoutes(shell *serve.Shell, routes registrar, wr webapp.Routes, prefix string, cfg auth.VerifyConfig) {
-	routes.Register(webapp.UploadRouteName, auth.RequireMember(cfg, prefix+"/"+webapp.LoginRouteName, wr.Upload))
+	login := prefix + "/" + webapp.LoginRouteName
+	routes.Register(webapp.UploadRouteName, auth.RequireMember(cfg, login, wr.Upload))
+	routes.Register(webapp.AppPasswordsRouteName, auth.RequireMember(cfg, login, wr.AppPasswords))
 	shell.RedirectRoot(webapp.UploadRouteName)
 }
 
