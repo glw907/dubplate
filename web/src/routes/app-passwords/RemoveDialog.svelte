@@ -41,6 +41,7 @@ a confirm) then reaches `onclose`.
       <p id="remove-question">{confirmRemoveAppPasswordLine(pending.name)}</p>
     {/if}
     <div class="modal-action">
+      <!-- Cancel takes focus on open: the safe default for a change no app recovers from. -->
       <!-- svelte-ignore a11y_autofocus -->
       <button type="button" class="btn" autofocus onclick={() => dialog?.close()}>{CONFIRM_CANCEL}</button>
       <button type="button" class="btn btn-error" onclick={confirm}>{REMOVE_APP_PASSWORD}</button>

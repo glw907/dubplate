@@ -10,19 +10,17 @@ each status but `ok`.
 
 A new password shows once, in the panel over the list, with the
 username and the server address a music app asks for; focus moves to
-the panel's first line. The page never stores the password, so a
-reload or the next write clears it. At the member's cap the form gives
+the panel's first line. The page never stores the password: a reload,
+leaving the page, or the next make clears it, and a removal keeps it. At the member's cap the form gives
 way to the line saying so. A removal asks first (`RemoveDialog`) and
 calls nothing until the member confirms.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
   import { resolve } from '$app/paths';
-  import { SvelteDate } from 'svelte/reactivity';
   import { createAppPassword, removeMyAppPassword, type AppPassword, type MadeAppPassword } from '#lib/api/apppass.js';
   import AdminPage from '#lib/components/AdminPage.svelte';
   import Alert from '#lib/components/Alert.svelte';
-  import CopyField from '#lib/setup/CopyField.svelte';
   import {
     ADMIN_SEES,
     APP_PASSWORDS_EMPTY,
@@ -41,6 +39,7 @@ calls nothing until the member confirms.
   } from '#lib/copy/playback.js';
   import { createAppPasswords } from './app-passwords.svelte.js';
   import { isStale, ordered } from './order.js';
+  import PasswordField from './PasswordField.svelte';
   import RemoveDialog from './RemoveDialog.svelte';
 
   const NAME_ID = 'app-password-name';
@@ -56,10 +55,7 @@ calls nothing until the member confirms.
   // app adds `/rest` itself.
   const serverAddress = new URL(resolve('login').slice(0, -'login'.length), window.location.href).href.replace(/\/$/, '');
 
-  // The page's clock for the 90-day tag, read when the list is.
-  const now = new SvelteDate();
-
-  const shown = $derived(ordered(list.entries, now.getTime()));
+  const shown = $derived(ordered(list.entries, list.readAt));
   const atCap = $derived(list.entries.length >= list.cap);
 
   let name = $state('');
@@ -75,18 +71,22 @@ calls nothing until the member confirms.
   let opener: HTMLElement | null = null;
 
   async function make(): Promise<void> {
+    if (list.busy) return;
     made = null;
     nameRefused = false;
     await list.write(
       () => createAppPassword(name.trim()),
       async (value) => {
-        now.setTime(Date.now());
         made = value;
         name = '';
         await tick();
         madeLine?.focus();
       },
-      async () => {
+      // Only a refusal of the name marks the field; any other (the cap
+      // reached from another tab, a failure on the way) leaves the
+      // field as typed and is said by the alert alone.
+      async (failure) => {
+        if (failure.kind !== 'refused' || failure.code !== 'invalid_request') return;
         nameRefused = true;
         await tick();
         nameInput?.focus();
@@ -100,6 +100,7 @@ calls nothing until the member confirms.
   }
 
   function askToRemove(appPassword: AppPassword, event: MouseEvent): void {
+    if (list.busy) return;
     opener = event.currentTarget as HTMLElement;
     pending = appPassword;
   }
@@ -112,20 +113,21 @@ calls nothing until the member confirms.
   function remove(appPassword: AppPassword): void {
     // A confirmed removal moves focus itself, once it has settled.
     opener = null;
-    made = null;
     nameRefused = false;
     void list.write(
       () => removeMyAppPassword(appPassword.appPasswordId),
       // The row that held the control is gone, so focus goes to the
       // line above the list, which the removal just changed or emptied.
       async () => {
-        now.setTime(Date.now());
         await tick();
         listLine?.focus();
       }
     );
   }
 </script>
+
+<!-- A page the back-forward cache restores never shows the password again. -->
+<svelte:window onpagehide={() => (made = null)} />
 
 <AdminPage title={APP_PASSWORDS_TITLE} {list}>
   <p>{APP_PASSWORDS_LEAD}</p>
@@ -134,7 +136,7 @@ calls nothing until the member confirms.
   {#if made}
     <section class="rounded-box bg-base-200 flow p-4 [--flow-space:.75rem]" aria-labelledby="made-line">
       <p id="made-line" class="font-semibold" tabindex="-1" bind:this={madeLine}>{SHOWN_ONCE}</p>
-      <CopyField value={made.password} label={made.appPassword.name} />
+      <PasswordField password={made.password} name={made.appPassword.name} />
       <ul class="text-sm">
         <li>{usernameLine(made.username)}</li>
         <li class="break-all">{serverAddressLine(serverAddress)}</li>
@@ -151,13 +153,17 @@ calls nothing until the member confirms.
           <div class="list-col-grow flow [--flow-space:.25rem]">
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-medium break-words">{appPassword.name}</span>
-              {#if isStale(appPassword, now.getTime())}<span class="badge badge-warning">{NOT_USED_TAG}</span>{/if}
+              {#if isStale(appPassword, list.readAt)}<span class="badge badge-warning">{NOT_USED_TAG}</span>{/if}
             </div>
             {#if !appPassword.readable}
               <p class="text-sm font-semibold text-ink-warning">{UNREADABLE_LINE}</p>
             {/if}
           </div>
-          <button type="button" class="btn" onclick={(event) => askToRemove(appPassword, event)}
+          <button
+            type="button"
+            class="btn"
+            aria-disabled={list.busy || undefined}
+            onclick={(event) => askToRemove(appPassword, event)}
             >{REMOVE_APP_PASSWORD}<span class="sr-only">{` ${appPassword.name}`}</span></button
           >
         </li>

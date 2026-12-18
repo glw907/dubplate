@@ -42,7 +42,7 @@ function dateOf(value: unknown): Date | undefined {
 function appPasswordOf(value: unknown): AppPassword | undefined {
   if (!isRecord(value)) return undefined;
   const { app_password_id: appPasswordId, name, created_at: created, last_used_at: lastUsed, readable } = value;
-  if (typeof appPasswordId !== 'string' || typeof name !== 'string' || typeof readable !== 'boolean') return undefined;
+  if (typeof appPasswordId !== 'string' || appPasswordId === '' || typeof name !== 'string' || typeof readable !== 'boolean') return undefined;
   const createdAt = dateOf(created);
   const lastUsedAt = lastUsed === null ? null : dateOf(lastUsed);
   if (createdAt === undefined || lastUsedAt === undefined) return undefined;
@@ -51,7 +51,7 @@ function appPasswordOf(value: unknown): AppPassword | undefined {
 
 function listOf(body: Record<string, unknown>): AppPasswordList | undefined {
   const { app_passwords: list, cap } = body;
-  if (!Array.isArray(list) || typeof cap !== 'number' || !Number.isInteger(cap)) return undefined;
+  if (!Array.isArray(list) || typeof cap !== 'number' || !Number.isInteger(cap) || cap < 0) return undefined;
   const appPasswords: AppPassword[] = [];
   for (const element of list) {
     const decoded = appPasswordOf(element);

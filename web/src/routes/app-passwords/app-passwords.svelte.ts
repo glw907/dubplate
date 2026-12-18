@@ -21,6 +21,8 @@ export interface AppPasswords {
   readonly entries: AppPassword[];
   /** The most app passwords the member may hold at once. */
   readonly cap: number;
+  /** When the list on screen was read, in milliseconds since the epoch: the page's clock for the 90-day tag. */
+  readonly readAt: number;
   /** The line the `unreachable` status shows. */
   readonly unreachableMessage: string;
   /** Set when the read after a write that went through fails; the list on screen stays. */
@@ -32,10 +34,17 @@ export interface AppPasswords {
   load: () => Promise<void>;
   /**
    * Runs `call`, then reads the list again and hands `succeeded` the
-   * answer. A signed-out answer turns the page to its signed-out state,
-   * and any other failure shows its line and reaches `refused`.
+   * answer. A signed-out answer turns the page to its signed-out state.
+   * Any other failure shows its line, reads the list again, since a
+   * refusal often means another tab changed it, and reaches `refused`.
+   * While a write is in flight it does nothing, so a caller checks
+   * `busy` before it changes state of its own.
    */
-  write: <V>(call: () => Promise<Result<V>>, succeeded: (value: V) => Promise<void> | void, refused?: () => Promise<void> | void) => Promise<void>;
+  write: <V>(
+    call: () => Promise<Result<V>>,
+    succeeded: (value: V) => Promise<void> | void,
+    refused?: (failure: Failure) => Promise<void> | void
+  ) => Promise<void>;
 }
 
 export function createAppPasswords(): AppPasswords {
@@ -43,6 +52,7 @@ export function createAppPasswords(): AppPasswords {
   // Replaced whole on every read and never mutated, so it skips the deep proxy.
   let entries = $state.raw<AppPassword[]>([]);
   let cap = $state(0);
+  let readAt = $state(Date.now());
   let unreachableMessage = $state('');
   let refreshFailed = $state(false);
   let notice = $state.raw<Feedback | null>(null);
@@ -54,6 +64,7 @@ export function createAppPasswords(): AppPasswords {
     const result = await listMyAppPasswords();
     if (result.kind !== 'ok') return result;
     ({ appPasswords: entries, cap } = result.value);
+    readAt = Date.now();
     return null;
   }
 
@@ -90,7 +101,7 @@ export function createAppPasswords(): AppPasswords {
   async function write<V>(
     call: () => Promise<Result<V>>,
     succeeded: (value: V) => Promise<void> | void,
-    refused?: () => Promise<void> | void
+    refused?: (failure: Failure) => Promise<void> | void
   ): Promise<void> {
     if (busy) return;
     busy = true;
@@ -107,7 +118,8 @@ export function createAppPasswords(): AppPasswords {
         }
         notice = failureFeedback(result);
         announceFeedback(notice);
-        await refused?.();
+        await refresh();
+        await refused?.(result);
         return;
       }
       await refresh();
@@ -126,6 +138,9 @@ export function createAppPasswords(): AppPasswords {
     },
     get cap() {
       return cap;
+    },
+    get readAt() {
+      return readAt;
     },
     get unreachableMessage() {
       return unreachableMessage;

@@ -2771,34 +2771,54 @@ async function choiceGroupKeysRow(browser: Browser, endpoints: Endpoints): Promi
 }
 
 /**
- * `header/wordmark-phone`: the signed-in header keeps the mark and the
- * wordmark at phone widths (VI revision 1.4), each painted whole inside
- * the viewport at 320 and 390px in both color schemes. Reuses the
- * header's signed-in session cookie.
+ * `header/wordmark-phone`: at phone widths the signed-in header paints
+ * the mark, the app passwords link, sign-out, and the toggle, each
+ * whole inside the viewport and none overlapping another, with no
+ * sideways scroll. The wordmark is read but not painted there: it
+ * stays the home link's accessible name, "dubplate". At 640px and up
+ * the wordmark is painted too. Checked at 320, 390, and 640px in both
+ * color schemes. Reuses the header's signed-in session cookie.
  */
 async function headerWordmarkPhoneRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
   const id = 'header/wordmark-phone';
   const details: string[] = [];
   let property = true;
-  for (const width of [320, 390]) {
+  for (const width of [320, 390, 640]) {
     for (const scheme of ['light', 'dark'] as const) {
       const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme });
       try {
         const visit = await openMembers(context, endpoints, session);
         const shown = await visit.page.evaluate(() => {
-          const painted = (el: Element | null) => {
-            if (el === null) return false;
+          const box = (el: Element | null) => {
+            if (el === null) return null;
             const r = el.getBoundingClientRect();
             const s = getComputedStyle(el);
-            return s.display !== 'none' && s.visibility === 'visible' && r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= window.innerWidth;
+            const painted = s.display !== 'none' && s.visibility === 'visible' && r.width > 1 && r.height > 1;
+            return { left: r.left, right: r.right, painted, inside: r.left >= 0 && r.right <= window.innerWidth };
           };
+          const nav = document.querySelector('.site-header nav');
+          const links = Array.from(nav?.querySelectorAll('a') ?? []);
+          const home = links[0] ?? null;
+          const controls = [
+            box(document.querySelector('.site-header .navbar-start img')),
+            box(links[1] ?? null),
+            box(document.querySelector('.site-header .navbar-end button')),
+            box(document.querySelector('.site-header .navbar-end label'))
+          ];
+          const ordered = controls.every((c, i) => c !== null && c.painted && c.inside && (i === 0 || c.left >= (controls[i - 1]?.right ?? 0)));
           return {
-            mark: painted(document.querySelector('.site-header .navbar-start img')),
-            wordmark: painted(document.querySelector('.site-header .navbar-start .display'))
+            controls: ordered,
+            wordmarkPainted: box(document.querySelector('.site-header .navbar-start .display'))?.painted ?? false,
+            homeName: home?.textContent?.trim() ?? '',
+            noScroll: document.documentElement.scrollWidth <= window.innerWidth
           };
         });
-        property = property && shown.mark && shown.wordmark;
-        details.push(`${width}px ${scheme}: mark ${shown.mark}, wordmark ${shown.wordmark}`);
+        const wantWordmark = width >= 640;
+        const ok = shown.controls && shown.noScroll && shown.homeName === 'dubplate' && shown.wordmarkPainted === wantWordmark;
+        property = property && ok;
+        details.push(
+          `${width}px ${scheme}: controls whole and apart ${shown.controls}, no sideways scroll ${shown.noScroll}, home name ${JSON.stringify(shown.homeName)}, wordmark painted ${shown.wordmarkPainted} (want ${wantWordmark})`
+        );
       } finally {
         await context.close();
       }
@@ -5043,10 +5063,11 @@ async function layoutContentMeasureRow(browser: Browser, endpoints: Endpoints, s
 }
 
 /**
- * D1: the signed-in header's wordmark and "Sign out" control clear each
+ * D1: the signed-in header's last nav link and "Sign out" clear each
  * other by at least 8px at the narrowest two viewports, in both color
- * schemes (the render-and-read's own finding: the wordmark's "e" ended
- * at x=207, "Sign out"'s "S" started at x=208, a zero-pixel gap).
+ * schemes. The row once measured the wordmark, after a render-and-read
+ * found its "e" at x=207 and "Sign out"'s "S" at x=208; the app
+ * passwords link now sits between them.
  * Reuses the header's own signed-in session cookie, spending no extra
  * consumption.
  */
@@ -5062,10 +5083,14 @@ async function headerWordmarkClearanceRow(browser: Browser, endpoints: Endpoints
       try {
         const visit = await openMembers(context, endpoints, session);
         const gap = await visit.page.evaluate(() => {
-          const wordmark = document.querySelector('.site-header .navbar-start .display');
+          // The nav's last link is the one painted nearest sign-out at
+          // every width: the app passwords link, beside the wordmark from
+          // 640px up and beside the mark below it.
+          const links = document.querySelectorAll('.site-header nav a');
+          const last = links.item(links.length - 1);
           const signOut = document.querySelector('.site-header .navbar-end button');
-          if (wordmark === null || signOut === null) return null;
-          return signOut.getBoundingClientRect().left - wordmark.getBoundingClientRect().right;
+          if (last === null || signOut === null) return null;
+          return signOut.getBoundingClientRect().left - last.getBoundingClientRect().right;
         });
         const ok = gap !== null && gap >= 8;
         property = property && ok;

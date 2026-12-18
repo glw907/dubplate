@@ -174,7 +174,7 @@ export async function appPasswordsRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'app-passwords/made-once', async (context) => {
     const { page, ready } = await openPage(context, kit);
     const shownOnce = await makeThroughForm(page, MADE_NAME);
-    const password = await page.locator('section[aria-labelledby="made-line"] input').inputValue().catch(() => '');
+    const password = ((await page.locator('section[aria-labelledby="made-line"] code').textContent().catch(() => '')) ?? '').trim();
     const username = await page.getByText(usernameLine(MEMBER_USERNAME), { exact: true }).isVisible();
     const address = await page.getByText(serverAddressLine(kit.base.replace(/\/$/, '')), { exact: true }).isVisible();
     const focused = await page.evaluate(() => document.activeElement?.id ?? '');
