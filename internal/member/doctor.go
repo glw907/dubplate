@@ -165,34 +165,43 @@ func DoctorRows(report store.Report, f Facts) []doctor.Row {
 	return []doctor.Row{members, usernames}
 }
 
-func usernamesStatus(r store.Report, f Facts) (status string, failed bool) {
+// unreadStatus is a roster row's status when the inspection behind r
+// cannot speak for the users table, and unread reports whether it
+// cannot. absent is the row's status before any store exists, and noun
+// names what the row reports.
+func unreadStatus(r store.Report, absent, noun string) (status string, unread bool) {
 	switch {
 	case r.State == store.StateAbsent:
-		return "no store yet", false
-	case !r.State.Vouches(), r.Facts == nil:
-		return "not read", false
+		return absent, true
+	case !r.State.Vouches():
+		return "not read", true
 	case r.StoreVersion < usersVersion:
-		return fmt.Sprintf("usernames not recorded before store version %d", usersVersion), false
-	case len(f.crossings) == 0:
+		return fmt.Sprintf("%s not recorded before store version %d", noun, usersVersion), true
+	case r.Facts == nil:
+		return "not read", true
+	}
+	return "", false
+}
+
+func usernamesStatus(r store.Report, f Facts) (status string, failed bool) {
+	if status, unread := unreadStatus(r, "no store yet", "usernames"); unread {
+		return status, false
+	}
+	if len(f.crossings) == 0 {
 		return "no username is another member's address", false
 	}
-	parts := make([]string, 0, len(f.crossings)+1)
+	var parts []string
 	for _, c := range f.crossings {
 		parts = append(parts, fmt.Sprintf("username %q, held by %q, is the address of member %q", c.username, c.address, c.owner))
 	}
-	return strings.Join(append(parts, crossingsRemedy), "; "), true
+	return strings.Join(parts, "; ") + "; " + crossingsRemedy, true
 }
 
 func membersStatus(r store.Report, f Facts) (status string, failed bool) {
+	if status, unread := unreadStatus(r, "no store yet; start serve, then member add --admin", "members"); unread {
+		return status, false
+	}
 	switch {
-	case r.State == store.StateAbsent:
-		return "no store yet; start serve, then member add --admin", false
-	case !r.State.Vouches():
-		return "not read", false
-	case r.StoreVersion < usersVersion:
-		return fmt.Sprintf("members not recorded before store version %d", usersVersion), false
-	case r.Facts == nil:
-		return "not read", false
 	case f.members == 0:
 		return "no members; run dubplate-server member add --admin", true
 	case f.admins == 0:

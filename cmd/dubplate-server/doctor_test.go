@@ -837,16 +837,6 @@ func TestIdentitySourceStatus_KeyFromKeyedTypeNotMessagePrefix(t *testing.T) {
 	}
 }
 
-// TestDoctorCmd_MembersRow is the members row's golden over every
-// state it renders, through the real inspect mode and doctor's own exit
-// status. Fixture state: the no-admin store holds a tombstoned admin
-// beside a live non-admin, so a count that includes tombstoned rows
-// reads one admin and passes; the passing store holds a tombstoned
-// member and a tombstoned admin beside its live rows, so the counts
-// show only the live ones; the two older stores come from the helper
-// at version 2 and at version 1, the second of which carries no facts,
-// so a rule keyed on Facts rather than on the report's StoreVersion
-// reads it as "not read" and fails the version 1 row.
 // TestDoctorCmd_UsernamesRow runs doctor over a current store and pins
 // the usernames row: a roster with no username that is another member's
 // address passes, and one whose plain member holds the admin's address
@@ -890,6 +880,16 @@ func TestDoctorCmd_UsernamesRow(t *testing.T) {
 	}
 }
 
+// TestDoctorCmd_MembersRow is the members row's golden over every
+// state it renders, through the real inspect mode and doctor's own exit
+// status. Fixture state: the no-admin store holds a tombstoned admin
+// beside a live non-admin, so a count that includes tombstoned rows
+// reads one admin and passes; the passing store holds a tombstoned
+// member and a tombstoned admin beside its live rows, so the counts
+// show only the live ones; the two older stores come from the helper
+// at version 2 and at version 1, the second of which carries no facts,
+// so a rule keyed on Facts rather than on the report's StoreVersion
+// reads it as "not read" and fails the version 1 row.
 func TestDoctorCmd_MembersRow(t *testing.T) {
 	head := store.Inspect(t.Context(), store.InspectOptions{StateDir: t.TempDir(), BusyTimeout: testBackupBusy}).BinaryVersion
 	reconcilePending := `{"format": 1, "state": "reconcile_pending", "stamp": "20260925T120000.000000Z",
