@@ -4665,7 +4665,9 @@ async function interstitialContinueRow(kit: Kit): Promise<void> {
 async function headerWordmarkTargetRow(kit: Kit, endpoints: Endpoints, session: Cookie): Promise<void> {
   await guardedRow(kit, 'header/wordmark-target', async (context) => {
     const visit = await openMembers(context, endpoints, session);
-    const wordmark = visit.page.locator('.site-header nav a');
+    // The nav also holds the app passwords link, so the home link is the
+    // one the wordmark names, painted or read.
+    const wordmark = visit.page.locator('.site-header nav').getByRole('link', { name: 'dubplate', exact: true });
     const count = await wordmark.count();
     const href = count === 1 ? new URL((await wordmark.getAttribute('href')) ?? '', visit.page.url()).href : '';
     const want = new URL('upload', kit.base).href;
