@@ -53,8 +53,8 @@ type testStore struct {
 }
 
 // newTestStore opens a fresh store, adds the member amy, and returns
-// an app password store over it sealing under key with a cap of limit.
-func newTestStore(t *testing.T, key *Key, limit int) *testStore {
+// an app password store over it sealing under key with a cap of 10.
+func newTestStore(t *testing.T, key *Key) *testStore {
 	t.Helper()
 	h, err := store.OpenServe(t.Context(), t.TempDir(), store.ServeOptions{
 		BusyTimeout:   5 * time.Second,
@@ -78,7 +78,7 @@ func newTestStore(t *testing.T, key *Key, limit int) *testStore {
 	ts.s = New(Config{
 		Store:  h,
 		Key:    key,
-		Cap:    func(context.Context) (int, error) { return limit, nil },
+		Cap:    func(context.Context) (int, error) { return 10, nil },
 		Now:    func() time.Time { return testNow },
 		Logger: slog.New(slog.NewTextHandler(ts.log, nil)),
 	})
@@ -91,15 +91,16 @@ func (ts *testStore) actor() identity.Actor {
 		Channel: identity.ChannelCookie}, testNow, "192.0.2.1")
 }
 
-// open opens sealed as the row cred's secret under k: a 12-byte nonce,
-// then the ciphertext and tag, with the label and the row's id as the
-// additional data. It spells the layout out rather than calling the
-// package's own helpers, so a change to the layout fails this test.
-func open(k *Key, cred id.ID, sealed []byte) (string, error) {
+// open opens sealed as the secret of the row cred, owned by user, under
+// k: a 12-byte nonce, then the ciphertext and tag, with the label, the
+// row's id, and the member's id as the additional data. It spells the
+// layout out rather than calling the package's own helpers, so a change
+// to the layout fails this test.
+func open(k *Key, cred id.ID, user identity.UserID, sealed []byte) (string, error) {
 	if len(sealed) < 12 {
 		return "", errors.New("shorter than a nonce")
 	}
-	ad := append([]byte("dubplate app password v1"), cred[:]...)
+	ad := append(append([]byte("dubplate app password v1"), cred[:]...), user[:]...)
 	plain, err := k.aead.Open(nil, sealed[:12], sealed[12:], ad)
 	return string(plain), err
 }
@@ -126,13 +127,13 @@ func (ts *testStore) storedSecret(t *testing.T, cred id.ID) []byte {
 func TestSeal(t *testing.T) {
 	t.Run("the stored bytes open with the key to the plaintext", func(t *testing.T) {
 		key := mustKey(t)
-		ts := newTestStore(t, key, 10)
+		ts := newTestStore(t, key)
 		made, err := ts.s.Create(t.Context(), ts.actor(), "Amperfy on my phone")
 		if err != nil {
 			t.Fatalf("Create: %v", err)
 		}
 		secret := ts.storedSecret(t, made.ID)
-		got, err := open(key, made.ID, secret)
+		got, err := open(key, made.ID, ts.member, secret)
 		if err != nil {
 			t.Fatalf("open the stored secret: %v", err)
 		}
@@ -153,16 +154,19 @@ func TestSeal(t *testing.T) {
 
 	t.Run("the stored bytes fail to open under another key", func(t *testing.T) {
 		key := mustKey(t)
-		ts := newTestStore(t, key, 10)
+		ts := newTestStore(t, key)
 		made, err := ts.s.Create(t.Context(), ts.actor(), "Amperfy on my phone")
 		if err != nil {
 			t.Fatalf("Create: %v", err)
 		}
-		if got, err := open(mustKey(t), made.ID, ts.storedSecret(t, made.ID)); err == nil {
+		if got, err := open(mustKey(t), made.ID, ts.member, ts.storedSecret(t, made.ID)); err == nil {
 			t.Errorf("another key opened the stored secret to %q", got)
 		}
-		if got, err := open(key, id.New(), ts.storedSecret(t, made.ID)); err == nil {
+		if got, err := open(key, id.New(), ts.member, ts.storedSecret(t, made.ID)); err == nil {
 			t.Errorf("the key opened the secret as another row's, to %q", got)
+		}
+		if got, err := open(key, made.ID, identity.UserID(id.New()), ts.storedSecret(t, made.ID)); err == nil {
+			t.Errorf("the key opened the secret as another member's, to %q", got)
 		}
 	})
 
@@ -170,7 +174,8 @@ func TestSeal(t *testing.T) {
 		key := mustKey(t)
 		cred := id.New()
 		const password = "fakefakefakefakefakefake"
-		first, second := key.seal(cred, password), key.seal(cred, password)
+		user := identity.UserID(id.New())
+		first, second := key.seal(cred, user, password), key.seal(cred, user, password)
 		if bytes.Equal(first, second) {
 			t.Errorf("two seals of one password are the same bytes, %x", first)
 		}
@@ -245,7 +250,7 @@ func TestSeal(t *testing.T) {
 
 	t.Run("a row under another key reads unreadable", func(t *testing.T) {
 		key := mustKey(t)
-		ts := newTestStore(t, key, 10)
+		ts := newTestStore(t, key)
 		made, err := ts.s.Create(t.Context(), ts.actor(), "Amperfy on my phone")
 		if err != nil {
 			t.Fatalf("Create: %v", err)

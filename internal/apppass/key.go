@@ -7,12 +7,15 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/glw907/dubplate/internal/atomicfile"
 	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/identity"
 )
 
 // keyFile is the key's path under the state directory: the auth leaf,
@@ -25,12 +28,13 @@ const (
 )
 
 // nonceSize is the standard GCM nonce, drawn at random for every seal.
-// Record 0083 bounds a key's seals far below the 2^32 random nonces NIST
-// SP 800-38D allows a key: a member holds 10 app passwords at a time.
+// NIST SP 800-38D allows a key 2^32 random nonces; a key seals once per
+// app password a member makes, which stays far below that at any human
+// pace.
 const nonceSize = 12
 
 // label separates this key's ciphertexts from any other use of AES-GCM:
-// it opens the additional data of every seal, before the row's id.
+// it opens the additional data of every seal.
 const label = "dubplate app password v1"
 
 // A Key seals and opens app passwords. Its id is the first 8 bytes of
@@ -69,10 +73,19 @@ func LoadKey(stateDir string) (*Key, error) {
 	return &Key{aead: aead, id: [8]byte(sum[:8])}, nil
 }
 
-// readKey reads the key file at path after checking its type and mode.
-// A missing file wraps [fs.ErrNotExist].
+// readKey reads the key file at path, refusing a link without following
+// it, and checks the type, mode, and size of the file it opened rather
+// than of the path. A missing file wraps [fs.ErrNotExist].
 func readKey(path string) ([]byte, error) {
-	info, err := os.Lstat(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if errors.Is(err, syscall.ELOOP) {
+		return nil, errors.New("not a regular file")
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
 	switch {
 	case err != nil:
 		return nil, err
@@ -81,7 +94,7 @@ func readKey(path string) ([]byte, error) {
 	case info.Mode().Perm() != keyMode:
 		return nil, fmt.Errorf("mode %o, want %o", info.Mode().Perm(), keyMode)
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := io.ReadAll(io.LimitReader(f, keySize+1))
 	if err != nil {
 		return nil, err
 	}
@@ -114,30 +127,34 @@ func mintKey(path string) ([]byte, error) {
 	return raw, atomicfile.SyncDir(filepath.Dir(path))
 }
 
-// writeSynced creates path, which must not exist, with mode 0600, then
-// writes data and syncs it.
+// writeSynced creates path, which must not exist, with mode 0600 whatever
+// the umask, then writes data and syncs it.
 func writeSynced(path string, data []byte) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, keyMode)
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(data)
+	err = f.Chmod(keyMode)
+	if err == nil {
+		_, err = f.Write(data)
+	}
 	if err == nil {
 		err = f.Sync()
 	}
 	return errors.Join(err, f.Close())
 }
 
-// additional is a seal's additional data: the label, then the row's
-// id, so a sealed secret copied onto another row does not open there.
-func additional(cred id.ID) []byte {
-	return append([]byte(label), cred[:]...)
+// additional is a seal's additional data: the label, the row's id, and
+// its member's id, so a sealed secret copied onto another row or moved
+// to another member does not open there.
+func additional(cred id.ID, user identity.UserID) []byte {
+	return append(append([]byte(label), cred[:]...), user[:]...)
 }
 
-// seal returns password sealed for the row cred: a fresh random nonce,
-// then the ciphertext and its tag.
-func (k *Key) seal(cred id.ID, password string) []byte {
+// seal returns password sealed for the row cred of the member user: a
+// fresh random nonce, then the ciphertext and its tag.
+func (k *Key) seal(cred id.ID, user identity.UserID, password string) []byte {
 	nonce := make([]byte, nonceSize, nonceSize+len(password)+k.aead.Overhead())
 	_, _ = rand.Read(nonce)
-	return k.aead.Seal(nonce, nonce, []byte(password), additional(cred))
+	return k.aead.Seal(nonce, nonce, []byte(password), additional(cred, user))
 }
