@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
-
-	"github.com/glw907/dubplate/internal/engine/matcher"
 )
 
 func titlesOf(tracks []builtTrack) []string {
@@ -27,9 +25,9 @@ func simpleCreditPart(id, name string) creditPart {
 func TestTracksFromMedium_PregapSurvivesUnconditionally(t *testing.T) {
 	m := loadTestdata[medium](t, "gap_pregap_medium.json")
 	for _, ignoreDataTracks := range []bool{true, false} {
-		tun := matcher.DefaultTunables()
-		tun.IgnoreDataTracks = ignoreDataTracks
-		got := titlesOf(tracksFromMedium(m, tun))
+		opts := DefaultOptions()
+		opts.IgnoreDataTracks = ignoreDataTracks
+		got := titlesOf(tracksFromMedium(m, opts))
 		want := []string{"Pregap", "A"}
 		if !slices.Equal(got, want) {
 			t.Errorf("IgnoreDataTracks=%v: titles = %v, want %v", ignoreDataTracks, got, want)
@@ -55,10 +53,10 @@ func TestTracksFromMedium_DataTrackTruthTable(t *testing.T) {
 		{false, false, []string{"Pregap", "A", "V", "D"}},
 	}
 	for _, tt := range tests {
-		tun := matcher.DefaultTunables()
-		tun.IgnoreDataTracks = tt.ignoreDataTracks
-		tun.IgnoreVideoTracks = tt.ignoreVideoTracks
-		got := titlesOf(tracksFromMedium(m, tun))
+		opts := DefaultOptions()
+		opts.IgnoreDataTracks = tt.ignoreDataTracks
+		opts.IgnoreVideoTracks = tt.ignoreVideoTracks
+		got := titlesOf(tracksFromMedium(m, opts))
 		if !slices.Equal(got, tt.want) {
 			t.Errorf("IgnoreDataTracks=%v IgnoreVideoTracks=%v: titles = %v, want %v",
 				tt.ignoreDataTracks, tt.ignoreVideoTracks, got, tt.want)
@@ -72,9 +70,9 @@ func TestTracksFromMedium_DataTrackTruthTable(t *testing.T) {
 // medium.DataTracks, and regardless of IgnoreDataTracks.
 func TestTracksFromMedium_BracketTitleFilteredInsideTracks(t *testing.T) {
 	m := loadTestdata[medium](t, "gap_bracket_title_in_tracks.json")
-	tun := matcher.DefaultTunables()
-	tun.IgnoreDataTracks = false
-	got := titlesOf(tracksFromMedium(m, tun))
+	opts := DefaultOptions()
+	opts.IgnoreDataTracks = false
+	got := titlesOf(tracksFromMedium(m, opts))
 	want := []string{"A"}
 	if !slices.Equal(got, want) {
 		t.Errorf("titles = %v, want %v", got, want)
@@ -116,7 +114,7 @@ func TestTracksFromMedium_LengthFallbackIsTruthiness(t *testing.T) {
 				},
 			}},
 		}
-		got := tracksFromMedium(m, matcher.DefaultTunables())
+		got := tracksFromMedium(m, DefaultOptions())
 		if len(got) != 1 {
 			t.Fatalf("%s: got %d tracks, want 1", tt.name, len(got))
 		}
@@ -142,7 +140,7 @@ func TestTracksFromMedium_LengthConvertsMillisecondsToSeconds(t *testing.T) {
 			},
 		}},
 	}
-	got := tracksFromMedium(m, matcher.DefaultTunables())
+	got := tracksFromMedium(m, DefaultOptions())
 	if len(got) != 1 {
 		t.Fatalf("got %d tracks, want 1", len(got))
 	}
@@ -177,7 +175,7 @@ func TestTracksFromMedium_ArtistCreditFallbackIsTruthiness(t *testing.T) {
 				},
 			}},
 		}
-		got := tracksFromMedium(m, matcher.DefaultTunables())
+		got := tracksFromMedium(m, DefaultOptions())
 		if len(got) != 1 {
 			t.Fatalf("%s: got %d tracks, want 1", tt.name, len(got))
 		}
@@ -222,9 +220,9 @@ func TestTracksFromMedium_TitleOverrideGuardedByPreferredAlias(t *testing.T) {
 				},
 			}},
 		}
-		tun := matcher.DefaultTunables()
-		tun.Languages = tt.languages
-		got := tracksFromMedium(m, tun)
+		opts := DefaultOptions()
+		opts.Languages = tt.languages
+		got := tracksFromMedium(m, opts)
 		if len(got) != 1 {
 			t.Fatalf("%s: got %d tracks, want 1", tt.name, len(got))
 		}
@@ -257,7 +255,7 @@ func TestExtractTracks_MediumIndexDecodesBothWireSpellings(t *testing.T) {
 	if err := json.Unmarshal(raw, &rel); err != nil {
 		t.Fatalf("decoding fixture: %v", err)
 	}
-	tracks := extractTracks(&rel, matcher.DefaultTunables())
+	tracks := extractTracks(&rel, DefaultOptions())
 	if len(tracks) != 2 {
 		t.Fatalf("got %d tracks, want 2", len(tracks))
 	}
@@ -291,7 +289,7 @@ func TestExtractTracks_IndexAssignedAcrossAllMedia(t *testing.T) {
 			},
 		},
 	}}
-	tracks := extractTracks(&rel, matcher.DefaultTunables())
+	tracks := extractTracks(&rel, DefaultOptions())
 	if len(tracks) != 4 {
 		t.Fatalf("got %d tracks, want 4", len(tracks))
 	}
@@ -311,9 +309,9 @@ func TestExtractTracks_IgnoredMediaIsCaseSensitive(t *testing.T) {
 		Position: 1, Format: new("CD"),
 		Tracks: []track{{Position: 1, Title: "A", Recording: recording{ID: "r1", Title: "A", ArtistCredit: []creditPart{simpleCreditPart("a1", "Artist")}}}},
 	}}}
-	tun := matcher.DefaultTunables()
-	tun.IgnoredMedia = []string{"cd"}
-	tracks := extractTracks(&rel, tun)
+	opts := DefaultOptions()
+	opts.IgnoredMedia = []string{"cd"}
+	tracks := extractTracks(&rel, opts)
 	if len(tracks) != 1 {
 		t.Fatalf("got %d tracks, want 1 (the \"CD\" medium must survive an [\"cd\"] ignore list)", len(tracks))
 	}
@@ -327,18 +325,18 @@ func TestExtractTracks_NullFormatMediumNeverIgnored(t *testing.T) {
 		Position: 1, Format: nil,
 		Tracks: []track{{Position: 1, Title: "A", Recording: recording{ID: "r1", Title: "A", ArtistCredit: []creditPart{simpleCreditPart("a1", "Artist")}}}},
 	}}}
-	tun := matcher.DefaultTunables()
-	tun.IgnoredMedia = []string{"CD", ""}
-	tracks := extractTracks(&rel, tun)
+	opts := DefaultOptions()
+	opts.IgnoredMedia = []string{"CD", ""}
+	tracks := extractTracks(&rel, opts)
 	if len(tracks) != 1 {
 		t.Fatalf("got %d tracks, want 1 (a null-format medium is never ignored)", len(tracks))
 	}
 }
 
-func loadSentinelTracks(t *testing.T, name string, tun matcher.Tunables) []builtTrack {
+func loadSentinelTracks(t *testing.T, name string, opts Options) []builtTrack {
 	t.Helper()
 	rel := loadTestdata[Release](t, name)
-	return extractTracks(&rel, tun)
+	return extractTracks(&rel, opts)
 }
 
 // TestDeriveMedia_ZeroSurvivingTracksIsSentinel proves the first
@@ -346,9 +344,9 @@ func loadSentinelTracks(t *testing.T, name string, tun matcher.Tunables) []built
 // survives zero tracks, and deriveMedia returns the "Media" sentinel
 // rather than "".
 func TestDeriveMedia_ZeroSurvivingTracksIsSentinel(t *testing.T) {
-	tun := matcher.DefaultTunables()
-	tun.IgnoreVideoTracks = true
-	tracks := loadSentinelTracks(t, "sentinel_zero_tracks.json", tun)
+	opts := DefaultOptions()
+	opts.IgnoreVideoTracks = true
+	tracks := loadSentinelTracks(t, "sentinel_zero_tracks.json", opts)
 	if len(tracks) != 0 {
 		t.Fatalf("got %d tracks, want 0", len(tracks))
 	}
@@ -360,7 +358,7 @@ func TestDeriveMedia_ZeroSurvivingTracksIsSentinel(t *testing.T) {
 // TestDeriveMedia_MixedFormatsIsSentinel proves the second sentinel
 // route: two distinct non-null formats across two media.
 func TestDeriveMedia_MixedFormatsIsSentinel(t *testing.T) {
-	tracks := loadSentinelTracks(t, "sentinel_mixed_formats.json", matcher.DefaultTunables())
+	tracks := loadSentinelTracks(t, "sentinel_mixed_formats.json", DefaultOptions())
 	if len(tracks) != 2 {
 		t.Fatalf("got %d tracks, want 2", len(tracks))
 	}
@@ -374,7 +372,7 @@ func TestDeriveMedia_MixedFormatsIsSentinel(t *testing.T) {
 // set, so deriveMedia returns "", the falsy zero-value mapping of beets'
 // None, and declines the media penalty.
 func TestDeriveMedia_SingleNullFormatIsNotSentinel(t *testing.T) {
-	tracks := loadSentinelTracks(t, "sentinel_null_format.json", matcher.DefaultTunables())
+	tracks := loadSentinelTracks(t, "sentinel_null_format.json", DefaultOptions())
 	if len(tracks) != 1 {
 		t.Fatalf("got %d tracks, want 1", len(tracks))
 	}
@@ -388,7 +386,7 @@ func TestDeriveMedia_SingleNullFormatIsNotSentinel(t *testing.T) {
 // [null, "CD"] across two media has two distinct values and lands on
 // the sentinel, not on "".
 func TestDeriveMedia_NullAlongsideNonNullIsSentinel(t *testing.T) {
-	tracks := loadSentinelTracks(t, "sentinel_null_and_cd.json", matcher.DefaultTunables())
+	tracks := loadSentinelTracks(t, "sentinel_null_and_cd.json", DefaultOptions())
 	if len(tracks) != 2 {
 		t.Fatalf("got %d tracks, want 2", len(tracks))
 	}

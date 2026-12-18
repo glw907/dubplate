@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"github.com/glw907/dubplate/internal/atomicfile"
-	"github.com/glw907/dubplate/internal/engine/matcher"
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 	"github.com/glw907/dubplate/internal/engine/tagio"
 )
@@ -86,15 +85,13 @@ func TestLibraryTagsAgree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tun := matcher.DefaultTunables()
-	tun.Transliterate = testTransliterate
 
 	equal := make(map[string]int)
 	differ := make(map[string]int)
 	var diffs []string
 	for n, a := range albums {
 		t.Logf("album %d: %s (release %s, %d files)", n+1, a.dir, a.release, len(a.files))
-		_, lookup, err := client.AlbumForID(context.Background(), a.release, tun)
+		_, lookup, err := client.AlbumForID(context.Background(), a.release, nil)
 		if err != nil {
 			t.Errorf("%s: look up %s: %v", a.dir, a.release, err)
 			continue

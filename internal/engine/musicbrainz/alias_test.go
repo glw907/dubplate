@@ -1,10 +1,6 @@
 package musicbrainz
 
-import (
-	"testing"
-
-	"github.com/glw907/dubplate/internal/engine/matcher"
-)
+import "testing"
 
 // TestPreferredAlias is the measured alias table, row for row, against one
 // fixture alias list carrying two ja primaries of different types, an en
@@ -52,11 +48,11 @@ func TestPreferredAlias(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tun := matcher.DefaultTunables()
-			tun.Languages = tt.languages
-			tun.IgnoredAliasTypes = tt.ignoredAliasTypes
+			opts := DefaultOptions()
+			opts.Languages = tt.languages
+			opts.IgnoredAliasTypes = tt.ignoredAliasTypes
 
-			got := preferredAlias(aliases, tun)
+			got := preferredAlias(aliases, opts)
 			if tt.want == "" {
 				if got != nil {
 					t.Fatalf("preferredAlias() = %q, want nil", got.Name)
@@ -85,10 +81,10 @@ func TestPreferredAliasSkipsNullPrimary(t *testing.T) {
 		t.Fatalf("fixture alias 0 primary = %v, want a null primary in response-order position 0", *aliases[0].Primary)
 	}
 
-	tun := matcher.DefaultTunables()
-	tun.Languages = []string{"ja"}
+	opts := DefaultOptions()
+	opts.Languages = []string{"ja"}
 
-	got := preferredAlias(aliases, tun)
+	got := preferredAlias(aliases, opts)
 	if got == nil {
 		t.Fatal("preferredAlias() = nil, want the first ja primary")
 	}
@@ -102,10 +98,10 @@ func TestPreferredAliasSkipsNullPrimary(t *testing.T) {
 // recording carrying no aliases key at all decodes to a nil slice here,
 // where beets raises KeyError at musicbrainz.py:589.
 func TestPreferredAliasOnEmptyList(t *testing.T) {
-	tun := matcher.DefaultTunables()
-	tun.Languages = []string{"ja"}
+	opts := DefaultOptions()
+	opts.Languages = []string{"ja"}
 
-	if got := preferredAlias(nil, tun); got != nil {
+	if got := preferredAlias(nil, opts); got != nil {
 		t.Errorf("preferredAlias(nil) = %q, want nil", got.Name)
 	}
 }
@@ -131,10 +127,10 @@ func TestKeyWithPreferredAlias(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tun := matcher.DefaultTunables()
-			tun.Languages = tt.languages
+			opts := DefaultOptions()
+			opts.Languages = tt.languages
 
-			if got := keyWithPreferredAlias(tt.aliases, tt.fallback, tun); got != tt.want {
+			if got := keyWithPreferredAlias(tt.aliases, tt.fallback, opts); got != tt.want {
 				t.Errorf("keyWithPreferredAlias() = %q, want %q", got, tt.want)
 			}
 		})
@@ -185,7 +181,7 @@ func TestParseArtistCreditsJoinPhrases(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := parseArtistCredits(tt.parts, matcher.DefaultTunables()); got != tt.want {
+			if got := parseArtistCredits(tt.parts, DefaultOptions()); got != tt.want {
 				t.Errorf("parseArtistCredits = %q, want %q", got, tt.want)
 			}
 		})
@@ -215,10 +211,10 @@ func TestParseArtistCreditsPrefersTheAliasName(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tun := matcher.DefaultTunables()
-			tun.Languages = tt.languages
+			opts := DefaultOptions()
+			opts.Languages = tt.languages
 
-			if got := parseArtistCredits(parts, tun); got != tt.want {
+			if got := parseArtistCredits(parts, opts); got != tt.want {
 				t.Errorf("parseArtistCredits = %q, want %q", got, tt.want)
 			}
 		})
@@ -274,10 +270,10 @@ func TestTranslateAlbumAppliesVariousArtists(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tun := matcher.DefaultTunables()
-			tun.VAName = tt.vaName
+			opts := DefaultOptions()
+			opts.VAName = tt.vaName
 
-			got, err := TranslateAlbum(&Release{ID: "rel-va", ArtistCredit: tt.credit}, tun)
+			got, err := TranslateAlbum(&Release{ID: "rel-va", ArtistCredit: tt.credit}, opts, nil)
 			if err != nil {
 				t.Fatalf("TranslateAlbum: %v", err)
 			}

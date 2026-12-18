@@ -220,7 +220,7 @@ func TestAlbumCriteriaOrdersTheCorpusReachableShapes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := albumCriteria(likelies, 1, tt.isVA, matcher.DefaultTunables())
+			got := albumCriteria(likelies, 1, tt.isVA, DefaultOptions())
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("albumCriteria() = %v, want %v", got, tt.want)
 			}
@@ -236,7 +236,7 @@ func TestAlbumCriteriaOrdersTheCorpusReachableShapes(t *testing.T) {
 // table alone.
 //
 // Two mutations: iterating extraTags in sorted key order instead of
-// tun.ExtraTags fails the two-tag order row deterministically, because
+// opts.ExtraTags fails the two-tag order row deterministically, because
 // the sorted keys put label ahead of media; emitting one criterion per
 // ExtraTags element without the de-duplication skip fails the repeated-tag
 // row with two tracks terms.
@@ -247,9 +247,9 @@ func TestNewAlbumSearchBuildsTheExtraTagCriteria(t *testing.T) {
 	}
 	for _, tt := range rows {
 		t.Run(tt.Name, func(t *testing.T) {
-			tun := matcher.DefaultTunables()
-			tun.ExtraTags = tt.ExtraTags
-			if got := newAlbumSearch(tt.Items, tun).query; got != tt.Want {
+			opts := DefaultOptions()
+			opts.ExtraTags = tt.ExtraTags
+			if got := newAlbumSearch(tt.Items, opts).query; got != tt.Want {
 				t.Errorf("Query =\n  %q\nwant\n  %q", got, tt.Want)
 			}
 		})
@@ -288,7 +288,7 @@ func TestNewAlbumSearchRendersTheCommittedShapes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := newAlbumSearch(tt.items, matcher.DefaultTunables())
+			got := newAlbumSearch(tt.items, DefaultOptions())
 			if got.query != tt.want {
 				t.Errorf("Query =\n  %q\nwant\n  %q", got.query, tt.want)
 			}
@@ -303,7 +303,7 @@ func TestNewAlbumSearchRendersTheCommittedShapes(t *testing.T) {
 // own criterion rather than rendering release:()
 // and rather than emptying the query.
 func TestNewAlbumSearchDropsEmptyTerms(t *testing.T) {
-	got := newAlbumSearch([]matcher.ItemFields{{Artist: "Northline"}}, matcher.DefaultTunables()).query
+	got := newAlbumSearch([]matcher.ItemFields{{Artist: "Northline"}}, DefaultOptions()).query
 	if want := "artist:(northline)"; got != want {
 		t.Errorf("Query = %q, want %q", got, want)
 	}

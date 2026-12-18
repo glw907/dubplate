@@ -28,7 +28,7 @@ func TestCommittedCasesEchoTunablesDefaults(t *testing.T) {
 		// configuration rather than against DefaultTunables, so a
 		// profile that sets a match: or musicbrainz: key is expected to
 		// differ from the defaults.
-		want, err := gradeTunables(c.Profile)
+		want, _, err := gradeTunables(c.Profile)
 		if err != nil {
 			t.Fatalf("case %s: %v", c.ID, err)
 		}

@@ -163,11 +163,10 @@ func TestFolderAdmitYieldsTheLane(t *testing.T) {
 
 	ctx, stop := context.WithCancel(t.Context())
 	var callers sync.WaitGroup
-	tun := matcher.DefaultTunables()
 	for range 3 {
 		callers.Go(func() {
 			for ctx.Err() == nil {
-				if _, _, err := client.AlbumForID(ctx, laneMemberRelease, tun); err != nil && !errors.Is(err, context.Canceled) {
+				if _, _, err := client.AlbumForID(ctx, laneMemberRelease, nil); err != nil && !errors.Is(err, context.Canceled) {
 					t.Errorf("the member's lookup: %v", err)
 					return
 				}

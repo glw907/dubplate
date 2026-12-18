@@ -8,7 +8,7 @@ import (
 )
 
 // dataTrackTitle is the recording title beets filters out unconditionally,
-// regardless of tun.IgnoreDataTracks (musicbrainz.py:573). It is a
+// regardless of opts.IgnoreDataTracks (musicbrainz.py:573). It is a
 // literal comparison, no strip, no case fold.
 const dataTrackTitle = "[data track]"
 
@@ -28,16 +28,16 @@ type builtTrack struct {
 
 // tracksFromMedium yields one builtTrack per surviving track on m,
 // mirroring get_tracks_from_medium (beetsplug/musicbrainz.py:555-600).
-func tracksFromMedium(m medium, tun matcher.Tunables) []builtTrack {
+func tracksFromMedium(m medium, opts Options) []builtTrack {
 	var built []builtTrack
-	for _, tr := range assembledTracks(m, !tun.IgnoreDataTracks) {
+	for _, tr := range assembledTracks(m, !opts.IgnoreDataTracks) {
 		if tr.Recording.Title == dataTrackTitle {
 			continue
 		}
-		if tun.IgnoreVideoTracks && tr.Recording.Video {
+		if opts.IgnoreVideoTracks && tr.Recording.Video {
 			continue
 		}
-		built = append(built, buildTrack(m, tr, tun))
+		built = append(built, buildTrack(m, tr, opts))
 	}
 	return built
 }
@@ -47,7 +47,7 @@ func tracksFromMedium(m medium, tun matcher.Tunables) []builtTrack {
 // overrides are truthiness, not nil-ness (a track length of 0 falls
 // back to the recording length exactly as a null does), and a preferred
 // recording alias outranks both titles.
-func buildTrack(m medium, tr track, tun matcher.Tunables) builtTrack {
+func buildTrack(m medium, tr track, opts Options) builtTrack {
 	recording := tr.Recording
 
 	length := recording.Length
@@ -61,8 +61,8 @@ func buildTrack(m medium, tr track, tun matcher.Tunables) builtTrack {
 
 	return builtTrack{
 		Info: matcher.TrackInfo{
-			Title:       keyWithPreferredAlias(recording.Aliases, cmp.Or(tr.Title, recording.Title), tun),
-			Artist:      parseArtistCredits(resolvedTrackCredit(tr), tun),
+			Title:       keyWithPreferredAlias(recording.Aliases, cmp.Or(tr.Title, recording.Title), opts),
+			Artist:      parseArtistCredits(resolvedTrackCredit(tr), opts),
 			Length:      lengthMS / 1000.0,
 			MediumIndex: int(tr.Position),
 			Medium:      m.Position,
@@ -75,17 +75,17 @@ func buildTrack(m medium, tr track, tun matcher.Tunables) builtTrack {
 }
 
 // extractTracks runs tracksFromMedium over every medium of rel whose
-// format is not in tun.IgnoredMedia, then assigns Index 1-based across
+// format is not in opts.IgnoredMedia, then assigns Index 1-based across
 // all surviving tracks in medium order (musicbrainz.py:645-646).
 // AlbumInfo.Mediums is not derived from its result: that is
 // len(rel.Media), the UNFILTERED count (musicbrainz.py:659).
-func extractTracks(rel *Release, tun matcher.Tunables) []builtTrack {
+func extractTracks(rel *Release, opts Options) []builtTrack {
 	var all []builtTrack
 	for _, m := range rel.Media {
-		if m.Format != nil && slices.Contains(tun.IgnoredMedia, *m.Format) {
+		if m.Format != nil && slices.Contains(opts.IgnoredMedia, *m.Format) {
 			continue
 		}
-		all = append(all, tracksFromMedium(m, tun)...)
+		all = append(all, tracksFromMedium(m, opts)...)
 	}
 
 	for i := range all {
@@ -131,8 +131,8 @@ func deriveMedia(tracks []builtTrack) string {
 // assembledTracks returns a medium's pregap, tracks, and data-tracks in
 // that fixed order, the same assembly get_tracks_from_medium reads
 // through before either filter runs. It is the one copy of that order:
-// tracksFromMedium passes withDataTracks as !tun.IgnoreDataTracks, and
-// validate passes true, because it has no Tunables to apply a filter
+// tracksFromMedium passes withDataTracks as !opts.IgnoreDataTracks, and
+// validate passes true, because it has no Options to apply a filter
 // with and a track later dropped by a filter is still a track this
 // boundary check must be able to read without panicking.
 func assembledTracks(m medium, withDataTracks bool) []track {

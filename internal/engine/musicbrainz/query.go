@@ -56,9 +56,9 @@ type albumSearch struct {
 // (:679-681), in that order. It derives the search terms from items, as
 // tag_album does when no caller passes search_artist or search_name
 // (autotag/match.py:443-446).
-func newAlbumSearch(items []matcher.ItemFields, tun matcher.Tunables) albumSearch {
+func newAlbumSearch(items []matcher.ItemFields, opts Options) albumSearch {
 	likelies, consensus := matcher.MostCommonTags(items)
-	criteria := albumCriteria(likelies, len(items), vaLikely(likelies, consensus, items), tun)
+	criteria := albumCriteria(likelies, len(items), vaLikely(likelies, consensus, items), opts)
 
 	var terms []string
 	for _, c := range criteria {
@@ -66,7 +66,7 @@ func newAlbumSearch(items []matcher.ItemFields, tun matcher.Tunables) albumSearc
 			terms = append(terms, term)
 		}
 	}
-	return albumSearch{query: strings.Join(terms, " "), limit: tun.SearchLimit}
+	return albumSearch{query: strings.Join(terms, " "), limit: opts.SearchLimit}
 }
 
 // vaLikely reports whether tag_album would treat items as a
@@ -98,7 +98,7 @@ type criterion struct {
 // and one entry per configured extra tag closes, in the operator's own
 // musicbrainz.extra_tags order (:697-712). A tag repeated in ExtraTags
 // yields one criterion, as beets' tag-keyed dict does.
-func albumCriteria(likelies matcher.Likelies, itemCount int, isVA bool, tun matcher.Tunables) []criterion {
+func albumCriteria(likelies matcher.Likelies, itemCount int, isVA bool, opts Options) []criterion {
 	criteria := []criterion{{Field: "release", Value: likelies.Album}}
 	if isVA {
 		criteria = append(criteria, criterion{Field: "arid", Value: VariousArtistsID})
@@ -106,8 +106,8 @@ func albumCriteria(likelies matcher.Likelies, itemCount int, isVA bool, tun matc
 		criteria = append(criteria, criterion{Field: "artist", Value: likelies.Artist})
 	}
 
-	seen := make(map[string]bool, len(tun.ExtraTags))
-	for _, tag := range tun.ExtraTags {
+	seen := make(map[string]bool, len(opts.ExtraTags))
+	for _, tag := range opts.ExtraTags {
 		extra, ok := extraTags[tag]
 		if !ok || seen[tag] {
 			continue

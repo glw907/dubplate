@@ -8,11 +8,13 @@ import (
 	"strings"
 
 	"github.com/glw907/dubplate/internal/engine/matcher"
+	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 )
 
 // gradeTunables is the configuration every conformance sweep runs
-// under: Tunables' beets defaults merged with the case's profile, in
-// that order, with import.quiet forced true and testTransliterate installed.
+// under: Tunables' and Options' beets defaults merged with the case's
+// profile, in that order, with import.quiet forced true and
+// testTransliterate installed.
 //
 // The quiet overlay lives here and outside mergeProfile, because
 // mergeProfile models the three committed profile FILES and
@@ -21,18 +23,19 @@ import (
 // config["import"]["quiet"] = True before calling beets' own mapping because dubplate
 // imports with `beet import -q` and quiet is a CLI flag. Without the
 // overlay every committed action would grade as "ask".
-func gradeTunables(profile string) (matcher.Tunables, error) {
-	tun, err := mergeProfile(matcher.DefaultTunables(), profile)
+func gradeTunables(profile string) (matcher.Tunables, musicbrainz.Options, error) {
+	tun, opts, err := mergeProfile(matcher.DefaultTunables(), profile)
 	if err != nil {
-		return matcher.Tunables{}, err
+		return matcher.Tunables{}, musicbrainz.Options{}, err
 	}
 	tun.Quiet = true
 	tun.Transliterate = testTransliterate
-	return tun, nil
+	return tun, opts, nil
 }
 
-// mergeProfile applies profile's overlay atop base, in Tunables'
-// defaults-then-profile order. It is a profile-name-to-overlay table
+// mergeProfile applies profile's overlay atop base and atop
+// musicbrainz's default Options, in defaults-then-profile order. It is
+// a profile-name-to-overlay table
 // because the module has no YAML parser. An unrecognized profile name is
 // the failure.
 //
@@ -45,19 +48,19 @@ func gradeTunables(profile string) (matcher.Tunables, error) {
 // left a value the profile sets reading beets' own. It is unreachable
 // under the conformance sweep's quiet overlay, so only a direct
 // comparison with the profile file can check it.
-func mergeProfile(base matcher.Tunables, profile string) (matcher.Tunables, error) {
+func mergeProfile(base matcher.Tunables, profile string) (matcher.Tunables, musicbrainz.Options, error) {
+	opts := musicbrainz.DefaultOptions()
 	switch profile {
 	case "stock":
-		return base, nil
+		return base, opts, nil
 	case "estate":
-		return withImportKeys(base), nil
+		return withImportKeys(base), opts, nil
 	case "locale":
-		base = withImportKeys(base)
-		base.Languages = []string{"ja"}
-		base.IgnoredAliasTypes = []string{}
-		return base, nil
+		opts.Languages = []string{"ja"}
+		opts.IgnoredAliasTypes = []string{}
+		return withImportKeys(base), opts, nil
 	default:
-		return matcher.Tunables{}, fmt.Errorf("profile %q is not a recognized profile name (stock, estate, locale)", profile)
+		return matcher.Tunables{}, musicbrainz.Options{}, fmt.Errorf("profile %q is not a recognized profile name (stock, estate, locale)", profile)
 	}
 }
 
@@ -84,8 +87,8 @@ var profileKeyAllowlist = map[string]string{
 	"import.quiet_fallback":      "matcher.Tunables.QuietFallback",
 	"import.none_rec_action":     "matcher.Tunables.NoneRecAction",
 	"import.timid":               "matcher.Tunables.Timid",
-	"import.languages":           "matcher.Tunables.Languages",
-	"import.ignored_alias_types": "matcher.Tunables.IgnoredAliasTypes",
+	"import.languages":           "musicbrainz.Options.Languages",
+	"import.ignored_alias_types": "musicbrainz.Options.IgnoredAliasTypes",
 }
 
 // checkProfileKeys scans contents (one profile's raw YAML text) line by

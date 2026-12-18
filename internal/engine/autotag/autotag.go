@@ -48,7 +48,7 @@ func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.Item
 	likelies, consensus := matcher.MostCommonTags(items)
 	lookups := make(map[string]musicbrainz.Lookup)
 	add := func(mbid string) error {
-		info, l, err := client.AlbumForID(ctx, mbid, tun)
+		info, l, err := client.AlbumForID(ctx, mbid, tun.Preferred.Countries)
 		if err != nil {
 			if errors.Is(err, musicbrainz.ErrNotFound) {
 				return nil
@@ -74,7 +74,7 @@ func Album(ctx context.Context, client *musicbrainz.Client, items []matcher.Item
 	}
 
 	// The search (match.py:451-463).
-	ids, err := client.SearchAlbum(ctx, items, tun)
+	ids, err := client.SearchAlbum(ctx, items)
 	if err != nil {
 		return nil, fmt.Errorf("autotag: searching: %w", err)
 	}
@@ -99,7 +99,7 @@ func AlbumForRelease(ctx context.Context, client *musicbrainz.Client, items []ma
 		return nil, fmt.Errorf("autotag: %w", err)
 	}
 	lookups := make(map[string]musicbrainz.Lookup)
-	info, l, err := client.AlbumForID(ctx, releaseID, tun)
+	info, l, err := client.AlbumForID(ctx, releaseID, tun.Preferred.Countries)
 	switch {
 	case errors.Is(err, musicbrainz.ErrNotFound):
 	case err != nil:
