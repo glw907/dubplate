@@ -8,7 +8,7 @@
  * for its failure.
  */
 import { listMyAppPasswords, type AppPassword } from '#lib/api/apppass.js';
-import type { Result } from '#lib/api/request.js';
+import type { Failure, Result } from '#lib/api/request.js';
 import { announce, clearAnnouncements } from '#lib/announcer.svelte.js';
 import type { AdminPageStatus } from '#lib/admin/admin-list.svelte.js';
 import { announceFeedback, failureFeedback, isSignedOut, type Feedback } from '#lib/feedback.js';
@@ -48,11 +48,19 @@ export function createAppPasswords(): AppPasswords {
   let notice = $state.raw<Feedback | null>(null);
   let busy = $state(false);
 
+  // Reads the list and takes it on success, so load and refresh differ
+  // only in what a failure does.
+  async function read(): Promise<Failure | null> {
+    const result = await listMyAppPasswords();
+    if (result.kind !== 'ok') return result;
+    ({ appPasswords: entries, cap } = result.value);
+    return null;
+  }
+
   async function load(): Promise<void> {
     status = 'loading';
-    const result = await listMyAppPasswords();
-    if (result.kind === 'ok') {
-      ({ appPasswords: entries, cap } = result.value);
+    const result = await read();
+    if (result === null) {
       status = 'ok';
       return;
     }
@@ -71,9 +79,7 @@ export function createAppPasswords(): AppPasswords {
   // A write's re-read never turns the status away from `ok`: a failure
   // keeps the list on screen and says it may be stale.
   async function refresh(): Promise<void> {
-    const result = await listMyAppPasswords();
-    if (result.kind === 'ok') {
-      ({ appPasswords: entries, cap } = result.value);
+    if ((await read()) === null) {
       refreshFailed = false;
     } else {
       refreshFailed = true;

@@ -7206,7 +7206,7 @@ function pageCaptureStates(kit: Kit): CaptureState[] {
   return asCaptureStates([...uploadCaptures, ...coversCaptures, ...picturesCaptures, ...setupCaptures, ...appPasswordsCaptures], kit);
 }
 
-/** `pages`, one page module's capture states or several, as matrix states. */
+/** Page modules' capture states as matrix states, each arranged with `kit`. */
 function asCaptureStates(pages: PageCapture[], kit: Kit): CaptureState[] {
   return pages.map((capture) => ({
     id: capture.id,
@@ -7354,9 +7354,7 @@ async function appPasswordsOnly(): Promise<void> {
   } finally {
     await browser.close();
   }
-  if (thrownSteps.length > 0) {
-    throw new Error(`${thrownSteps.length} row steps threw: ${thrownSteps.join(', ')}`);
-  }
+  refuseThrownSteps();
 }
 
 async function main(): Promise<void> {
@@ -7478,13 +7476,18 @@ async function main(): Promise<void> {
   } finally {
     await browser.close();
   }
-  if (thrownSteps.length > 0) {
-    throw new Error(`${thrownSteps.length} row steps threw: ${thrownSteps.join(', ')}`);
-  }
+  refuseThrownSteps();
 }
 
 /** The name of each {@link step} that threw, in run order. */
 const thrownSteps: string[] = [];
+
+/** Ends a run that had a step throw with one error naming every such step. */
+function refuseThrownSteps(): void {
+  if (thrownSteps.length > 0) {
+    throw new Error(`${thrownSteps.length} row steps threw: ${thrownSteps.join(', ')}`);
+  }
+}
 
 /**
  * Runs one of `main`'s row steps. A throw (a locator timeout, a closed

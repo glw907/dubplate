@@ -12,7 +12,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import type { BrowserContext, Page } from 'playwright';
+import type { BrowserContext, Locator, Page } from 'playwright';
 import { CONFIRM_CANCEL } from '../../src/lib/copy/deck.ts';
 import {
   ADMIN_SEES,
@@ -54,32 +54,40 @@ const RESTORED_ORDER = ['Amperfy on my phone', 'Symfonium on the tablet', 'Subst
 /** The day the restored fixture's dates are written against, which the row moves to today. */
 const RESTORED_ANCHOR = Date.parse('2026-12-01T00:00:00Z');
 
+/** Whether `locator` shows within the wait. */
+function appears(locator: Locator): Promise<boolean> {
+  return locator
+    .waitFor({ timeout: WAIT_MS })
+    .then(() => true)
+    .catch(() => false);
+}
+
 /** Every name the page shows, in order. */
 function shownNames(page: Page): Promise<string[]> {
   return page.locator('#app-password-list > li .font-medium').allTextContents();
 }
 
-/** Calls one app password operation from `page`, which carries the member's session. */
-async function call(page: Page, operation: string, body: object): Promise<{ status: number; json: Record<string, unknown> }> {
+/** Calls one app password operation under `base` from `page`, which carries the member's session. */
+async function call(page: Page, base: string, operation: string, body: object): Promise<{ status: number; json: Record<string, unknown> }> {
   return page.evaluate(
-    async ({ operation, body }) => {
-      const response = await fetch(`api/v1/${operation}`, {
+    async ({ url, body }) => {
+      const response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
       });
       return { status: response.status, json: (await response.json()) as Record<string, unknown> };
     },
-    { operation, body }
+    { url: new URL(`api/v1/${operation}`, base).href, body }
   );
 }
 
 /** Removes every app password the member holds, through the real API, and reports how many there were. */
-async function clearAppPasswords(page: Page): Promise<number> {
-  const list = await call(page, 'list_my_app_passwords', {});
+async function clearAppPasswords(page: Page, base: string): Promise<number> {
+  const list = await call(page, base, 'list_my_app_passwords', {});
   const held = (list.json.app_passwords as { app_password_id: string }[] | undefined) ?? [];
   for (const p of held) {
-    const removed = await call(page, 'remove_my_app_password', { app_password_id: p.app_password_id });
+    const removed = await call(page, base, 'remove_my_app_password', { app_password_id: p.app_password_id });
     if (removed.status !== 200) throw new Error(`removing a held app password answered ${removed.status}`);
   }
   return held.length;
@@ -91,27 +99,19 @@ async function clearAppPasswords(page: Page): Promise<number> {
  * given, then opens the app passwords page and waits for its list to
  * load. `ready` is false when the page never settled.
  */
-async function openPage(context: BrowserContext, kit: Kit, before?: (page: Page) => Promise<void>): Promise<{ page: Page; ready: boolean; status: number | null }> {
+async function openPage(context: BrowserContext, kit: Kit, before?: (page: Page, base: string) => Promise<void>): Promise<{ page: Page; ready: boolean; status: number | null }> {
   const signedIn = await kit.signIn(context, 'member');
-  await signedIn.goto(new URL('app-passwords', kit.base).href, { waitUntil: 'load' });
-  await signedIn.locator('main:not([aria-busy])').waitFor({ timeout: WAIT_MS });
-  await clearAppPasswords(signedIn);
-  await before?.(signedIn);
+  await clearAppPasswords(signedIn, kit.base);
+  await before?.(signedIn, kit.base);
   const arrival = await kit.visit(context, 'app-passwords');
-  const ready =
-    (await showsHeading(arrival.page, APP_PASSWORDS_TITLE)) &&
-    (await arrival.page
-      .locator('main:not([aria-busy])')
-      .waitFor({ timeout: WAIT_MS })
-      .then(() => true)
-      .catch(() => false));
+  const ready = (await showsHeading(arrival.page, APP_PASSWORDS_TITLE)) && (await appears(arrival.page.locator('main:not([aria-busy])')));
   return { page: arrival.page, ready, status: arrival.status };
 }
 
 /** Makes `n` app passwords through the real API from `page`. */
-async function makeThrough(page: Page, n: number): Promise<void> {
+async function makeThrough(page: Page, base: string, n: number): Promise<void> {
   for (let i = 1; i <= n; i++) {
-    const made = await call(page, 'create_app_password', { name: `Player ${i}` });
+    const made = await call(page, base, 'create_app_password', { name: `Player ${i}` });
     if (made.status !== 200) throw new Error(`making app password ${i} answered ${made.status}`);
   }
 }
@@ -120,11 +120,7 @@ async function makeThrough(page: Page, n: number): Promise<void> {
 async function makeThroughForm(page: Page, name: string): Promise<boolean> {
   await page.getByLabel(NAME_LABEL, { exact: true }).fill(name);
   await page.getByRole('button', { name: MAKE_APP_PASSWORD, exact: true }).click();
-  return page
-    .getByText(SHOWN_ONCE, { exact: true })
-    .waitFor({ timeout: WAIT_MS })
-    .then(() => true)
-    .catch(() => false);
+  return appears(page.getByText(SHOWN_ONCE, { exact: true }));
 }
 
 /** Answers every `list_my_app_passwords` call `context` makes with the restored fixture, its dates moved so the anchor is today. */
@@ -187,9 +183,9 @@ export async function appPasswordsRows(kit: Kit): Promise<void> {
     const afterReload = {
       names: await shownNames(page),
       panel: await page.getByText(SHOWN_ONCE, { exact: true }).count(),
-      passwordInPage: password !== '' && (await page.content()).includes(password)
+      passwordInPage: password !== '' && (await page.getByText(password).count()) > 0
     };
-    const server = await call(page, 'list_my_app_passwords', {});
+    const server = await call(page, kit.base, 'list_my_app_passwords', {});
     const serverNames = ((server.json.app_passwords as { name: string }[] | undefined) ?? []).map((p) => p.name);
     const property =
       shownOnce &&
@@ -209,24 +205,18 @@ export async function appPasswordsRows(kit: Kit): Promise<void> {
   });
 
   await guardedRow(kit, 'app-passwords/at-cap', async (context) => {
-    const { page, ready } = await openPage(context, kit, (p) => makeThrough(p, CAP));
+    const { page, ready } = await openPage(context, kit, (p, base) => makeThrough(p, base, CAP));
     const capLine = await page.getByText(atCapLine(CAP), { exact: true }).isVisible();
     const formAtCap = await page.getByRole('button', { name: MAKE_APP_PASSWORD, exact: true }).count();
-    const before = (await shownNames(page)).length;
-    const target = (await shownNames(page))[0] ?? '';
+    const names = await shownNames(page);
+    const before = names.length;
+    const target = names[0] ?? '';
     await page.getByRole('button', { name: `${REMOVE_APP_PASSWORD} ${target}`, exact: true }).click();
     const question = page.getByRole('alertdialog', { name: confirmRemoveAppPasswordLine(target) });
-    const asked = await question
-      .waitFor({ timeout: WAIT_MS })
-      .then(() => true)
-      .catch(() => false);
+    const asked = await appears(question);
     const cancelFocused = await page.evaluate((cancel) => document.activeElement?.textContent?.trim() === cancel, CONFIRM_CANCEL);
     await question.getByRole('button', { name: REMOVE_APP_PASSWORD, exact: true }).click();
-    const formBack = await page
-      .getByRole('button', { name: MAKE_APP_PASSWORD, exact: true })
-      .waitFor({ timeout: WAIT_MS })
-      .then(() => true)
-      .catch(() => false);
+    const formBack = await appears(page.getByRole('button', { name: MAKE_APP_PASSWORD, exact: true }));
     const after = await shownNames(page);
     const focused = await page.evaluate(() => document.activeElement?.id ?? '');
     const property =
@@ -278,7 +268,7 @@ export const appPasswordsCaptures: PageCapture[] = [
   {
     id: 'app-passwords-made',
     arrange: async (context, kit) => {
-      const { page, ready } = await openPage(context, kit, (p) => makeThrough(p, 1));
+      const { page, ready } = await openPage(context, kit, (p, base) => makeThrough(p, base, 1));
       const shown = await makeThroughForm(page, MADE_NAME);
       // The capture shows the page, not the focus ring on the moved-to line.
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -288,7 +278,7 @@ export const appPasswordsCaptures: PageCapture[] = [
   {
     id: 'app-passwords-at-cap',
     arrange: async (context, kit) => {
-      const { page, ready } = await openPage(context, kit, (p) => makeThrough(p, CAP));
+      const { page, ready } = await openPage(context, kit, (p, base) => makeThrough(p, base, CAP));
       const capLine = await page.getByText(atCapLine(CAP), { exact: true }).isVisible();
       return { page, ok: ready && capLine, detail: `ready ${ready}; cap line shown ${capLine}` };
     }

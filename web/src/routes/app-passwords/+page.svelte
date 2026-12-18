@@ -51,8 +51,9 @@ calls nothing until the member confirms.
 
   // The address a music app connects to: this page's own origin and the
   // owned prefix, read off the login page's resolved path as the client
-  // composes its endpoints (`#lib/api/request.ts`). A music app adds
-  // `/rest` itself.
+  // composes its endpoints (`#lib/api/request.ts`, which refuses to load
+  // under hash routing, so the path here always ends in /login). A music
+  // app adds `/rest` itself.
   const serverAddress = new URL(resolve('login').slice(0, -'login'.length), window.location.href).href.replace(/\/$/, '');
 
   // The page's clock for the 90-day tag, read when the list is.
@@ -66,6 +67,7 @@ calls nothing until the member confirms.
   let nameRefused = $state(false);
   let made = $state.raw<MadeAppPassword | null>(null);
   let madeLine = $state<HTMLElement | null>(null);
+  let nameInput = $state<HTMLInputElement | null>(null);
   let listLine = $state<HTMLElement | null>(null);
 
   let pending = $state.raw<AppPassword | null>(null);
@@ -87,14 +89,13 @@ calls nothing until the member confirms.
       async () => {
         nameRefused = true;
         await tick();
-        document.getElementById(NAME_ID)?.focus();
+        nameInput?.focus();
       }
     );
   }
 
   function submit(event: SubmitEvent): void {
     event.preventDefault();
-    if (list.busy) return;
     void make();
   }
 
@@ -184,6 +185,7 @@ calls nothing until the member confirms.
           aria-describedby={nameRefused ? `${NAME_HINT_ID} ${OUTCOME_ID}` : NAME_HINT_ID}
           oninput={() => (nameRefused = false)}
           bind:value={name}
+          bind:this={nameInput}
         />
         <p id={NAME_HINT_ID} class="text-sm">{NAME_HINT}</p>
       </div>
