@@ -16,9 +16,9 @@ import (
 const (
 	restToken       = "tokenf00dfeed0bad"        // secret-guard-allow: a fake the test sends
 	restSalt        = "saltcafe5a1t"             // secret-guard-allow: a fake the test sends
-	restPassword    = "plainPassw0rdSent"        // secret-guard-allow: a fake the test sends
+	restPassword    = "plainPassw0rdSent"        // secret-guard-allow gitleaks:allow: a fake the test sends
 	restHexPassword = "6869657870617373776f7264" // secret-guard-allow: a fake the test sends
-	restAPIKey      = "apiKeyNeverLogged77"      // secret-guard-allow: a fake the test sends
+	restAPIKey      = "apiKeyNeverLogged77"      // secret-guard-allow gitleaks:allow: a fake the test sends
 )
 
 var restCredentialParts = []string{restToken, restSalt, restPassword, restHexPassword, restAPIKey}
