@@ -581,6 +581,80 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/Internal" }
         "503": { $ref: "#/components/responses/Unavailable" }
+  /list_app_passwords:
+    post:
+      operationId: list_app_passwords
+      summary: List every member's live app passwords, for an admin.
+      description: >-
+        Ordered by username, then oldest first. No answer carries a
+        password. addresses counts the distinct client addresses an app
+        password signed in from on the last 7 UTC days, today included,
+        and is null for each when addresses_counted is false: the server
+        counts only behind a trusted proxy, the one mode in which it knows
+        each client's own address. A caller who is not an admin answers
+        forbidden.
+      requestBody: { $ref: "#/components/requestBodies/Empty" }
+      responses:
+        "200":
+          description: Every member's live app passwords.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListAppPasswordsResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /remove_app_password:
+    post:
+      operationId: remove_app_password
+      summary: Remove any member's live app password, for an admin, so no app signs in with it again.
+      description: >-
+        An id that names no live app password answers not_found, and a
+        caller who is not an admin forbidden.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AppPasswordRequest" }
+      responses:
+        "200":
+          description: The app password removed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /set_app_password_cap:
+    post:
+      operationId: set_app_password_cap
+      summary: Set or clear how many live app passwords one member may hold, for an admin.
+      description: >-
+        A null cap clears the member's own, so the library's applies. A
+        member already holding more keeps every app password and makes no
+        other until they hold fewer. A cap outside 0 to 100 answers
+        invalid_request, a user_id that names no live member not_found,
+        and a caller who is not an admin forbidden.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetAppPasswordCapRequest" }
+      responses:
+        "200":
+          description: The cap set.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 components:
   requestBodies:
     Empty:
@@ -1141,3 +1215,42 @@ components:
       required: [app_password_id]
       properties:
         app_password_id: { $ref: "#/components/schemas/AppPasswordID" }
+    MemberAppPassword:
+      type: object
+      required: [app_password_id, name, user_id, username, display_name, created_at, last_used_at, readable, addresses]
+      properties:
+        app_password_id: { $ref: "#/components/schemas/AppPasswordID" }
+        name: { type: string }
+        user_id: { $ref: "#/components/schemas/UserID" }
+        username: { type: string }
+        display_name: { type: string }
+        created_at: { type: string, format: date-time }
+        last_used_at:
+          description: When a music app last signed in with it; null until one first does.
+          oneOf:
+            - { type: string, format: date-time }
+            - { type: "null" }
+        readable: { type: boolean, description: "false for one sealed under a key the server no longer holds." }
+        addresses:
+          description: The distinct client addresses it signed in from on the last 7 UTC days; null when the server does not count them.
+          oneOf:
+            - { type: integer, minimum: 0 }
+            - { type: "null" }
+    ListAppPasswordsResponse:
+      type: object
+      required: [app_passwords, addresses_counted]
+      properties:
+        app_passwords:
+          type: array
+          items: { $ref: "#/components/schemas/MemberAppPassword" }
+        addresses_counted: { type: boolean }
+    SetAppPasswordCapRequest:
+      type: object
+      required: [user_id, cap]
+      properties:
+        user_id: { $ref: "#/components/schemas/UserID" }
+        cap:
+          description: From 0 to 100, or null to clear the member's own cap.
+          oneOf:
+            - { type: integer, minimum: 0, maximum: 100 }
+            - { type: "null" }

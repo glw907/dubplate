@@ -1,5 +1,6 @@
 // Package apppassops serves the member's app password operations
-// ([ops.AppPasswords]) over an [apppass.Store]. It lives apart from
+// ([ops.AppPasswords]) and the admin's ([ops.AppPasswordAdmin]) over an
+// [apppass.Store]. It lives apart from
 // apppass so that the music API, which signs in through apppass, never
 // imports the operation vocabulary.
 package apppassops
@@ -17,12 +18,15 @@ import (
 
 // A Service answers the app password operations.
 type Service struct {
-	s *apppass.Store
+	s       *apppass.Store
+	counted bool
 }
 
-// New returns the operations over s.
-func New(s *apppass.Store) *Service {
-	return &Service{s: s}
+// New returns the operations over s. counted is whether serve runs
+// behind a trusted proxy: only then does the admin's list carry the
+// count of addresses each app password signed in from.
+func New(s *apppass.Store, counted bool) *Service {
+	return &Service{s: s, counted: counted}
 }
 
 // CreateAppPassword implements [ops.AppPasswords].

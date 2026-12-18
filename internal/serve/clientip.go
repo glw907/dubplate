@@ -103,6 +103,12 @@ func (m proxyMode) String() string {
 	return "direct"
 }
 
+// Trusted reports whether c is trusted-proxy mode, where [ClientIP]
+// reads the client address a trusted front reports.
+func (c TrustedProxyConfig) Trusted() bool {
+	return c.mode() == proxyTrusted
+}
+
 func (c TrustedProxyConfig) mode() proxyMode {
 	if c.header == "" {
 		return proxyDirect
