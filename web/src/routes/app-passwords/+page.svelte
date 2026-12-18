@@ -92,7 +92,7 @@ calls nothing until the member confirms.
       async (failure) => {
         nameRefused = failure.kind === 'refused' && failure.code === 'invalid_request';
         await tick();
-        (nameInput ?? capLine)?.focus();
+        (atCap ? capLine : nameInput)?.focus();
       }
     );
   }
@@ -117,19 +117,17 @@ calls nothing until the member confirms.
     // A confirmed removal moves focus itself, once it has settled.
     opener = null;
     nameRefused = false;
-    // The row is gone either way, so focus goes to the line above the
-    // list, which the removal just changed or emptied.
+    // Focus goes to the line above the list whether or not the row went:
+    // the re-read after a refusal may have dropped it too. A refusal is
+    // never read as a removal: a tab whose session now belongs to
+    // another member answers not_found, and the alert is then the only
+    // sign the password still signs apps in.
     const settle = async (): Promise<void> => {
       await tick();
       listLine?.focus();
     };
     void list.write(
-      async () => {
-        // Another tab may have removed it first. The member asked for it
-        // gone, and it is, so that answer counts as done.
-        const result = await removeMyAppPassword(appPassword.appPasswordId);
-        return result.kind === 'refused' && result.code === 'not_found' ? { kind: 'ok', value: null } : result;
-      },
+      () => removeMyAppPassword(appPassword.appPasswordId),
       async () => {
         // A removed password signs nothing in, so it is not shown as one to copy.
         if (made?.appPassword.appPasswordId === appPassword.appPasswordId) made = null;
@@ -186,7 +184,7 @@ calls nothing until the member confirms.
   {/if}
 
   {#if atCap}
-    <p id="app-password-cap" tabindex="-1" bind:this={capLine}>{atCapLine(list.cap)}</p>
+    <p id="app-password-cap" tabindex="-1" bind:this={capLine}>{atCapLine(list.entries.length)}</p>
   {:else}
     <form onsubmit={submit} class="flow">
       <div class="fieldset">
