@@ -89,7 +89,8 @@ type Track struct {
 }
 
 // AddAlbum inserts a and its credits in tx, admitted at at, in
-// microseconds. An album of the same audio or the same release in the
+// microseconds. An album with no credits is credited with its artist
+// name. An album of the same audio or the same release in the
 // same collection refuses it with an error wrapping [ErrAlbumHeld], and
 // writes nothing.
 func AddAlbum(ctx context.Context, tx *store.Tx, a Album, at int64) error {
@@ -151,7 +152,7 @@ func AddAlbum(ctx context.Context, tx *store.Tx, a Album, at int64) error {
 	if n == 0 {
 		return fmt.Errorf("%w: album key %x, release %q", ErrAlbumHeld, a.AlbumKey, a.ReleaseID)
 	}
-	return addCredits(ctx, tx, albumCredit, a.ID, a.Artists)
+	return addCredits(ctx, tx, albumCredit, a.ID, albumCredits(a))
 }
 
 // AddTrack inserts t, a track of album a, and its credits in tx.
