@@ -176,6 +176,7 @@ func TestDetailConstants(t *testing.T) {
 		"DetailBlankEnteredTitle":    "blank_entered_title",
 		"DetailLongEnteredTitle":     "long_entered_title",
 		"DetailInvalidEnteredTitle":  "invalid_entered_title",
+		"DetailAppPasswordCap":       "app_password_cap",
 	}
 	f, err := parser.ParseFile(token.NewFileSet(), "details.go", nil, 0)
 	if err != nil {

@@ -25,6 +25,9 @@ func TestPrivilegeOf(t *testing.T) {
 		{OpRetrySubmission, PrivilegeMember, true},
 		{OpRouteUnlisted, PrivilegeMember, true},
 		{OpCancelSubmission, PrivilegeMember, true},
+		{OpCreateAppPassword, PrivilegeMember, true},
+		{OpListMyAppPasswords, PrivilegeMember, true},
+		{OpRemoveMyAppPassword, PrivilegeMember, true},
 		{"start_backup", 0, false},
 		{"job_status", 0, false},
 		{"cancel_job", 0, false},
@@ -56,6 +59,21 @@ func TestAdminOperationNames(t *testing.T) {
 		OpListSettings: "list_settings",
 		OpSetSetting:   "set_setting",
 		OpResetSetting: "reset_setting",
+	}
+	for got, literal := range want {
+		if string(got) != literal {
+			t.Errorf("operation constant = %q, want %q", got, literal)
+		}
+	}
+}
+
+// TestAppPasswordOperationNames pins the app password operations' wire
+// names as literals: a client posts to each one.
+func TestAppPasswordOperationNames(t *testing.T) {
+	want := map[Op]string{
+		OpCreateAppPassword:   "create_app_password",
+		OpListMyAppPasswords:  "list_my_app_passwords",
+		OpRemoveMyAppPassword: "remove_my_app_password",
 	}
 	for got, literal := range want {
 		if string(got) != literal {
