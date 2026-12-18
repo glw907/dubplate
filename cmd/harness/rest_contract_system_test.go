@@ -51,6 +51,7 @@ func TestRestContractSystem(t *testing.T) {
 		Version:       "test",
 		Authenticator: acceptMember{},
 		Logger:        slog.New(slog.DiscardHandler),
+		ClientIP:      func(*http.Request) string { return "192.0.2.7" },
 	})
 
 	const signedIn = "u=member&t=token&s=salt&v=1.16.1&c=contract"
