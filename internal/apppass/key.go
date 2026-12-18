@@ -153,16 +153,3 @@ func (k *Key) seal(cred id.ID, password string) []byte {
 	_, _ = rand.Read(nonce)
 	return k.aead.Seal(nonce, nonce, []byte(password), additional(cred))
 }
-
-// open returns the password sealed for the row cred, failing on bytes
-// another key sealed, or sealed for another row.
-func (k *Key) open(cred id.ID, sealed []byte) (string, error) {
-	if len(sealed) < nonceSize {
-		return "", errors.New("the sealed secret is shorter than a nonce")
-	}
-	plain, err := k.aead.Open(nil, sealed[:nonceSize], sealed[nonceSize:], additional(cred))
-	if err != nil {
-		return "", fmt.Errorf("open the sealed secret: %w", err)
-	}
-	return string(plain), nil
-}

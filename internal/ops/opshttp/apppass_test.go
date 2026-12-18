@@ -59,7 +59,11 @@ func appPasswordMount(t *testing.T, limit int) *mount {
 	if err != nil {
 		t.Fatalf("NewMount: %v", err)
 	}
-	return handler.(*mount)
+	mounted, ok := handler.(*mount)
+	if !ok {
+		t.Fatalf("NewMount returned %T, want *mount", handler)
+	}
+	return mounted
 }
 
 // postTo sends one operation's JSON body to m.
