@@ -171,7 +171,7 @@ func (s *Server) authenticate(c *call) bool {
 	// The username alone is logged: the token, salt, password, and API
 	// key never reach a log.
 	s.cfg.Logger.Info("subsonic: credential refused",
-		"method", c.method, "code", int(code), "username", cred.Username, "client_ip", s.cfg.ClientIP(c.r))
+		"method", bounded(c.method), "code", int(code), "username", bounded(cred.Username), "client_ip", s.cfg.ClientIP(c.r))
 	c.fail(code, message)
 	return false
 }
@@ -213,9 +213,17 @@ func notYet(c *call) {
 // quoted bounds a method name taken from the request before it is
 // echoed in a message.
 func quoted(name string) string {
-	const maxEchoed = 64
-	if r := []rune(name); len(r) > maxEchoed {
-		name = string(r[:maxEchoed]) + "..."
+	return `"` + bounded(name) + `"`
+}
+
+// maxEchoed bounds a request's string before a message or a log line
+// carries it, so no caller can fill the log with one request.
+const maxEchoed = 64
+
+// bounded cuts s to [maxEchoed] runes, marking a cut with "...".
+func bounded(s string) string {
+	if r := []rune(s); len(r) > maxEchoed {
+		return string(r[:maxEchoed]) + "..."
 	}
-	return `"` + name + `"`
+	return s
 }
