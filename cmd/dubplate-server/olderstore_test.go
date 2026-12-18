@@ -35,6 +35,7 @@ var migrationTables = map[int][]string{
 	9:  {"artist_carriers", "artist_photos"},
 	13: {"track_artists", "album_artists", "artists"},
 	15: {"run_reservations"},
+	16: {"app_password_caps", "app_password_uses", "app_passwords"},
 }
 
 // migrationUndo names, per migration file's version, the statements
