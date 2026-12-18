@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -90,6 +91,19 @@ func (ts *testStore) actor() identity.Actor {
 		Channel: identity.ChannelCookie}, testNow, "192.0.2.1")
 }
 
+// open opens sealed as the row cred's secret under k: a 12-byte nonce,
+// then the ciphertext and tag, with the label and the row's id as the
+// additional data. It spells the layout out rather than calling the
+// package's own helpers, so a change to the layout fails this test.
+func open(k *Key, cred id.ID, sealed []byte) (string, error) {
+	if len(sealed) < 12 {
+		return "", errors.New("shorter than a nonce")
+	}
+	ad := append([]byte("dubplate app password v1"), cred[:]...)
+	plain, err := k.aead.Open(nil, sealed[:12], sealed[12:], ad)
+	return string(plain), err
+}
+
 // storedSecret reads the secret column of the row named cred.
 func (ts *testStore) storedSecret(t *testing.T, cred id.ID) []byte {
 	t.Helper()
@@ -118,7 +132,7 @@ func TestSeal(t *testing.T) {
 			t.Fatalf("Create: %v", err)
 		}
 		secret := ts.storedSecret(t, made.ID)
-		got, err := key.open(made.ID, secret)
+		got, err := open(key, made.ID, secret)
 		if err != nil {
 			t.Fatalf("open the stored secret: %v", err)
 		}
@@ -144,10 +158,10 @@ func TestSeal(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Create: %v", err)
 		}
-		if got, err := mustKey(t).open(made.ID, ts.storedSecret(t, made.ID)); err == nil {
+		if got, err := open(mustKey(t), made.ID, ts.storedSecret(t, made.ID)); err == nil {
 			t.Errorf("another key opened the stored secret to %q", got)
 		}
-		if got, err := key.open(id.New(), ts.storedSecret(t, made.ID)); err == nil {
+		if got, err := open(key, id.New(), ts.storedSecret(t, made.ID)); err == nil {
 			t.Errorf("the key opened the secret as another row's, to %q", got)
 		}
 	})

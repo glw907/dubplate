@@ -116,10 +116,7 @@ func (s *Store) Create(ctx context.Context, actor identity.Actor, name string) (
 	_, _ = rand.Read(raw)
 	password := passwordEncoding.EncodeToString(raw)
 	lookup := sha256.Sum256([]byte(password))
-	made := Made{
-		Credential: Credential{ID: id.New(), Name: name, CreatedAt: s.now().UTC().Truncate(time.Microsecond), Readable: true},
-		Password:   password,
-	}
+	made := Made{ID: id.New(), Name: name, CreatedAt: s.now().UTC().Truncate(time.Microsecond), Readable: true, Password: password}
 	sealed := s.key.seal(made.ID, password)
 
 	wctx, cancel := context.WithTimeout(ctx, writeWait)
