@@ -56,6 +56,10 @@ var tableOwners = map[string]tableOwner{
 	"artist_photos":   {dir: "internal/pictures"},
 	"artist_carriers": {dir: "internal/pictures"},
 
+	"app_passwords":     {dir: "internal/apppass"},
+	"app_password_uses": {round: "playback"},
+	"app_password_caps": {round: "playback"},
+
 	"migrations": {dir: "internal/store"},
 
 	"member_overrides": {round: "library"},

@@ -25,7 +25,7 @@ var mbForbiddenColumns = map[string]bool{
 // invariant6Exempt names every table invariant 6 does not require a
 // BLOB primary key named id from: the ledger, keyed by version; the
 // settings table, keyed by its key; two singletons, each keyed by a
-// column that is neither named id nor ending _id; and three one-to-one
+// column that is neither named id nor ending _id; and four one-to-one
 // extensions of users, each keyed by the parent's own BLOB id rather
 // than a second identity nothing references.
 var invariant6Exempt = map[string]bool{
@@ -36,6 +36,7 @@ var invariant6Exempt = map[string]bool{
 	"member_overrides":    true, // keyed by user_id
 	"member_preferences":  true, // keyed by user_id
 	"member_quota":        true, // keyed by user_id
+	"app_password_caps":   true, // keyed by user_id
 }
 
 // colInfo is one row of pragma_table_info, the columns invariant
