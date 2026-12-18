@@ -10,7 +10,9 @@ import (
 
 // The sign-in limits: failed sign-ins per member and per client address
 // over failureWindow. A limited sign-in is refused without its
-// credential being checked.
+// credential being checked. A bucket refills one token a window, so a
+// member or address that spends its whole bucket stays refused until a
+// window has passed since, rather than for the moment one token takes.
 const (
 	memberFailures  = 10
 	addressFailures = 30
@@ -38,8 +40,8 @@ func NewLimits() *Limits {
 	}
 }
 
-// failures maps a key to a token bucket that one failed sign-in spends
-// one token of, refilling one every window/per.
+// failures maps a key to a token bucket of per tokens that one failed
+// sign-in spends one of, refilling one a window.
 type failures struct {
 	every    rate.Limit
 	burst    int
@@ -51,7 +53,7 @@ type failures struct {
 
 func newFailures(per, capacity int) *failures {
 	return &failures{
-		every:    rate.Every(failureWindow / time.Duration(per)),
+		every:    rate.Every(failureWindow),
 		burst:    per,
 		capacity: capacity,
 		byKey:    make(map[string]*rate.Limiter),

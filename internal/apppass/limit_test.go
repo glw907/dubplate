@@ -78,7 +78,8 @@ func (f *verifyFixture) legacy(username, password, address string) Attempt {
 // spends nothing. Fixture state: a store holding amy with one app
 // password, a verifier with full buckets, and a clock the test moves.
 //
-// Mutations: a successful sign-in's tokens kept (the 40 sign-ins exhaust
+// Mutations: a bucket refilled at window/n (the right password signs
+// in 59 seconds on); a successful sign-in's tokens kept (the 40 sign-ins exhaust
 // the address); the member bucket keyed by address (the 10 failures from
 // 10 addresses lock no one); an IPv6 address keyed on itself (the /64's
 // 30 failures from 30 addresses lock no one).
@@ -99,11 +100,11 @@ func TestSignInLimits(t *testing.T) {
 		if _, err := f.v.Verify(ctx, Attempt{APIKey: f.password, Address: "198.51.100.2"}); !errors.Is(err, ErrRefused) {
 			t.Errorf("the right API key after 10 failures = %v, want ErrRefused", err)
 		}
-		f.clk.advance(5 * time.Second)
+		f.clk.advance(59 * time.Second)
 		if _, err := f.v.Verify(ctx, right); !errors.Is(err, ErrRefused) {
-			t.Errorf("the right password 5 seconds on = %v, want ErrRefused", err)
+			t.Errorf("the right password 59 seconds on = %v, want ErrRefused", err)
 		}
-		f.clk.advance(time.Minute)
+		f.clk.advance(2 * time.Second)
 		if got, err := f.v.Verify(ctx, right); err != nil || got.Username != "amy" {
 			t.Errorf("the right password once the window passes = %+v, %v; want amy", got, err)
 		}
@@ -125,7 +126,11 @@ func TestSignInLimits(t *testing.T) {
 		if got, err := f.v.Verify(ctx, f.legacy("amy", f.password, "192.0.2.10")); err != nil || got.Username != "amy" {
 			t.Errorf("the right password from another address = %+v, %v; want amy", got, err)
 		}
-		f.clk.advance(time.Minute)
+		f.clk.advance(59 * time.Second)
+		if _, err := f.v.Verify(ctx, f.legacy("amy", f.password, "192.0.2.9")); !errors.Is(err, ErrRefused) {
+			t.Errorf("the right password from the address 59 seconds on = %v, want ErrRefused", err)
+		}
+		f.clk.advance(2 * time.Second)
 		if got, err := f.v.Verify(ctx, f.legacy("amy", f.password, "192.0.2.9")); err != nil || got.Username != "amy" {
 			t.Errorf("the right password once the window passes = %+v, %v; want amy", got, err)
 		}

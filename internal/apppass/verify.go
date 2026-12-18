@@ -258,17 +258,16 @@ func (v *Verifier) byKey(ctx context.Context, key string) (candidate, error) {
 	return c, nil
 }
 
-// maxUseAddress is the longest client address a use row holds, as
-// 0016's CHECK allows.
-const maxUseAddress = 64
-
-// recordUse sets cred's last_used_at and records address's use of it
-// today, writing only when either is out of date. A failed write is
+// recordUse sets cred's last_used_at and records today's use of it from
+// address, writing only when either is out of date. The use row holds
+// the address as the limits key it, an IPv6 address as its /64, so one
+// host that rotates its addresses adds one row a day. A failed write is
 // logged and the sign-in stands: the record serves the admin's view,
 // not the check.
-func (v *Verifier) recordUse(ctx context.Context, cred id.ID, address string, now time.Time) {
+func (v *Verifier) recordUse(ctx context.Context, cred id.ID, client string, now time.Time) {
 	day := now.UTC().Format(time.DateOnly)
-	withUse := address != "" && len(address) <= maxUseAddress
+	address := addressKey(client)
+	withUse := address != unparsedAddress
 	var used sql.NullInt64
 	var recorded bool
 	err := v.h.QueryRow(ctx, `SELECT last_used_at,

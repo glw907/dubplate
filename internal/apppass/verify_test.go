@@ -48,7 +48,8 @@ func (f *verifyFixture) uses(t *testing.T) (sql.NullInt64, []string) {
 // store holding amy, an admin, with one app password made at testNow,
 // and the clock an hour on.
 //
-// Mutations: the use row not written (no row for 192.0.2.30); the
+// Mutations: the use row not written (no row for 192.0.2.30); the full
+// IPv6 address recorded (two rows for the one /64); the
 // tombstone check removed (a removed member signs in).
 func TestVerify(t *testing.T) {
 	ctx := context.Background()
@@ -58,7 +59,7 @@ func TestVerify(t *testing.T) {
 		if used, rows := f.uses(t); used.Valid || len(rows) != 0 {
 			t.Fatalf("before any sign-in: last used %v, uses %v; want neither", used, rows)
 		}
-		for _, address := range []string{"192.0.2.30", "192.0.2.30", "192.0.2.31"} {
+		for _, address := range []string{"192.0.2.30", "192.0.2.30", "192.0.2.31", "2001:db8::1", "2001:db8::2"} {
 			if _, err := f.v.Verify(ctx, f.legacy("amy", f.password, address)); err != nil {
 				t.Fatalf("Verify from %s: %v", address, err)
 			}
@@ -71,7 +72,7 @@ func TestVerify(t *testing.T) {
 		if want := testNow.Add(25 * time.Hour).UnixMicro(); !used.Valid || used.Int64 != want {
 			t.Errorf("last_used_at = %v, want %d", used, want)
 		}
-		want := []string{"192.0.2.30 2026-12-18", "192.0.2.31 2026-12-18", "192.0.2.30 2026-12-19"}
+		want := []string{"192.0.2.30 2026-12-18", "192.0.2.31 2026-12-18", "2001:db8::/64 2026-12-18", "192.0.2.30 2026-12-19"}
 		if strings.Join(rows, ", ") != strings.Join(want, ", ") {
 			t.Errorf("uses = %v, want %v", rows, want)
 		}
