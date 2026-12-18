@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -241,6 +242,16 @@ func TestSeal(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := os.Symlink(target, filepath.Join(stateDir, "auth", "app-passwords.key")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadKey(stateDir); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			t.Errorf("LoadKey = %v, want a refusal naming a file that is not regular", err)
+		}
+	})
+
+	t.Run("a named pipe at the key path refuses start without hanging", func(t *testing.T) {
+		stateDir := keyDir(t)
+		if err := syscall.Mkfifo(filepath.Join(stateDir, "auth", "app-passwords.key"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := LoadKey(stateDir); err == nil || !strings.Contains(err.Error(), "not a regular file") {

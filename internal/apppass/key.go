@@ -77,7 +77,9 @@ func LoadKey(stateDir string) (*Key, error) {
 // it, and checks the type, mode, and size of the file it opened rather
 // than of the path. A missing file wraps [fs.ErrNotExist].
 func readKey(path string) ([]byte, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	// O_NONBLOCK keeps a named pipe at path from hanging the open; it
+	// changes nothing for the regular file the checks below require.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, syscall.ELOOP) {
 		return nil, errors.New("not a regular file")
 	}

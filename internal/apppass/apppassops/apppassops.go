@@ -80,7 +80,7 @@ func refusal(err error) error {
 	case errors.Is(err, apppass.ErrNotFound):
 		answer = ops.NewError(ops.CodeNotFound, "no app password of yours has that app_password_id")
 	case errors.Is(err, apppass.ErrNoMember):
-		answer = ops.NewError(ops.CodeNotFound, "you are no longer a member")
+		answer = ops.NewError(ops.CodeForbidden, "you are no longer a member")
 	case errors.Is(err, store.ErrWriteBusy), errors.Is(err, context.DeadlineExceeded):
 		answer = ops.NewError(ops.CodeUnavailable, "the server is busy; try again").WithDetail(ops.DetailBusy)
 	default:
