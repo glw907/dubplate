@@ -74,11 +74,15 @@ func (f *verifyFixture) legacy(username, password, address string) Attempt {
 
 // TestSignInLimits proves the failed sign-in limits: after 10 failures in
 // a minute for one member, or 30 from one address, the right password is
-// refused unchecked until the window passes, and a sign-in that succeeds
+// refused unchecked until the window passes, a full address map makes
+// room only by dropping a refilled bucket, and a sign-in that succeeds
 // spends nothing. Fixture state: a store holding amy with one app
-// password, a verifier with full buckets, and a clock the test moves.
+// password, a verifier with full buckets, and a clock the test moves;
+// for the full map, a map of two one-token buckets, one refilled.
 //
-// Mutations: a bucket refilled at window/n (the right password signs
+// Mutations: a full map evicts a spent bucket (b is reset); a full map
+// tracks no new key (c goes untracked after a refills); a bucket
+// refilled at window/n (the right password signs
 // in 59 seconds on); a successful sign-in's tokens kept (the 40 sign-ins exhaust
 // the address); the member bucket keyed by address (the 10 failures from
 // 10 addresses lock no one); an IPv6 address keyed on itself (the /64's
@@ -148,6 +152,33 @@ func TestSignInLimits(t *testing.T) {
 		}
 		if _, err := f.v.Verify(ctx, Attempt{APIKey: f.password, Address: "2001:db8:0:1::1"}); err != nil {
 			t.Errorf("the right key from another /64 = %v, want a sign-in", err)
+		}
+	})
+
+	t.Run("a full address map keeps spent buckets", func(t *testing.T) {
+		// A map of two one-token buckets: a spent at t0, b at t0+30s.
+		// At t0+60s a has refilled and b has not.
+		f := newFailures(1, 2)
+		for _, step := range []struct {
+			key string
+			at  time.Duration
+		}{{"a", 0}, {"b", 30 * time.Second}} {
+			if _, ok := f.take(testNow.Add(step.at), step.key); !ok {
+				t.Fatalf("the first take of %s was refused", step.key)
+			}
+		}
+		if h, ok := f.take(testNow.Add(40*time.Second), "c"); !ok || h.r != nil {
+			t.Errorf("c with the map full and nothing refilled = %+v, %v; want untracked and allowed", h, ok)
+		}
+		at := testNow.Add(failureWindow)
+		if h, ok := f.take(at, "c"); !ok || h.r == nil {
+			t.Errorf("c once a has refilled = %+v, %v; want tracked", h, ok)
+		}
+		if _, ok := f.byKey["a"]; ok {
+			t.Error("the refilled bucket a survived; it should make room for c")
+		}
+		if _, ok := f.take(at, "b"); ok {
+			t.Error("the spent bucket b was reset by the full map; want it still refused")
 		}
 	})
 
