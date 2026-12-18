@@ -36,4 +36,5 @@ const (
 	DetailPictureTooLarge      Detail = "picture_too_large"
 	DetailPictureTooComplex    Detail = "picture_too_complex"
 	DetailPictureTooSmall      Detail = "picture_too_small"
+	DetailAppPasswordCap       Detail = "app_password_cap"
 )

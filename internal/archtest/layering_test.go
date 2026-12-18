@@ -40,7 +40,9 @@ type layer struct {
 // picture store, and every package that serves or configures a request.
 // The music API reads no session, intake, operation, or web app code: it
 // authenticates by its own parameters and reads the library through its
-// owners. The tokens leaf reaches nothing but the atomic writer, so no token can
+// owners. The app password store sits below the music API that signs in
+// through it, so it reaches no operation, session, or settings code; its
+// operations live in internal/apppass/apppassops. The tokens leaf reaches nothing but the atomic writer, so no token can
 // travel into the store, a setting, or a backup through an import.
 var layers = []layer{
 	{
@@ -94,6 +96,11 @@ var layers = []layer{
 		forbidden: internal(
 			"auth$", "serve$", "webapp", "backup", "ops/opshttp",
 		),
+	},
+	{
+		name:      "apppass",
+		pattern:   "./internal/apppass",
+		forbidden: internal("ops", "auth$", "serve$", "webapp", "intake", "settings$"),
 	},
 	{
 		name:      "subsonic",

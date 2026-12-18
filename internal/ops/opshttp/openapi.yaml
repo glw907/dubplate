@@ -514,6 +514,73 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "500": { $ref: "#/components/responses/Internal" }
         "503": { $ref: "#/components/responses/Unavailable" }
+  /create_app_password:
+    post:
+      operationId: create_app_password
+      summary: Make an app password a music app signs in with.
+      description: >-
+        This answer is the only place the password ever appears: no later
+        call returns it. A caller already holding their cap answers conflict
+        with the detail app_password_cap, and a name blank, longer than 64
+        characters, or carrying a hidden character answers invalid_request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateAppPasswordRequest" }
+      responses:
+        "200":
+          description: The app password, its password, and the username a music app signs in with.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreateAppPasswordResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /list_my_app_passwords:
+    post:
+      operationId: list_my_app_passwords
+      summary: List the caller's live app passwords, oldest first, and the caller's cap.
+      description: >-
+        No answer carries a password. readable is false for one sealed under a
+        key the server no longer holds, as after a restore onto a new box: it
+        signs nothing in.
+      requestBody: { $ref: "#/components/requestBodies/Empty" }
+      responses:
+        "200":
+          description: The caller's live app passwords.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListMyAppPasswordsResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /remove_my_app_password:
+    post:
+      operationId: remove_my_app_password
+      summary: Remove one of the caller's live app passwords, so no app signs in with it again.
+      description: An id that names no live app password of the caller's answers not_found.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AppPasswordRequest" }
+      responses:
+        "200":
+          description: The app password removed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 components:
   requestBodies:
     Empty:
@@ -615,6 +682,7 @@ components:
                 - picture_too_large
                 - picture_too_complex
                 - picture_too_small
+                - app_password_cap
             rejects: { $ref: "#/components/schemas/Rejects" }
     UserID:
       type: string
@@ -1032,3 +1100,44 @@ components:
       required: [picture]
       properties:
         picture: { $ref: "#/components/schemas/Picture" }
+    AppPasswordID:
+      type: string
+      pattern: "^[0-9a-f]{32}$"
+    AppPassword:
+      type: object
+      required: [app_password_id, name, created_at, last_used_at, readable]
+      properties:
+        app_password_id: { $ref: "#/components/schemas/AppPasswordID" }
+        name: { type: string }
+        created_at: { type: string, format: date-time }
+        last_used_at:
+          description: When a music app last signed in with it; null until one first does.
+          oneOf:
+            - { type: string, format: date-time }
+            - { type: "null" }
+        readable: { type: boolean, description: "false for one sealed under a key the server no longer holds." }
+    CreateAppPasswordRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, description: "1 to 64 characters, trimmed of surrounding space, with no hidden character: none of Unicode Cc, Cf, Zl, Zp, or Co." }
+    CreateAppPasswordResponse:
+      type: object
+      required: [app_password, password, username]
+      properties:
+        app_password: { $ref: "#/components/schemas/AppPassword" }
+        password: { type: string, pattern: "^[0-9a-hjkmnp-tv-z]{24}$" }
+        username: { type: string }
+    ListMyAppPasswordsResponse:
+      type: object
+      required: [app_passwords, cap]
+      properties:
+        app_passwords:
+          type: array
+          items: { $ref: "#/components/schemas/AppPassword" }
+        cap: { type: integer, minimum: 0 }
+    AppPasswordRequest:
+      type: object
+      required: [app_password_id]
+      properties:
+        app_password_id: { $ref: "#/components/schemas/AppPasswordID" }

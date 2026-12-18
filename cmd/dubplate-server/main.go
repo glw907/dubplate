@@ -25,6 +25,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/glw907/dubplate/internal/apppass"
 	"github.com/glw907/dubplate/internal/auth"
 	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/config"
@@ -109,6 +110,7 @@ func newProductionRegistry() *config.Registry {
 	admin.Register(reg)
 	intake.Register(reg)
 	pictures.Register(reg)
+	apppass.Register(reg)
 	return reg
 }
 

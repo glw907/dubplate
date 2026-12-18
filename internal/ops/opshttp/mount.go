@@ -50,9 +50,9 @@ type mount struct {
 //
 // Every operation runs as the actor verify admits and never as a field
 // of the request. prefix is the shell's owned prefix. NewMount fails on
-// a nil admin, submissions, or pictures implementation, verifier, or
-// logger, and on the zero Prefix.
-func NewMount(admin ops.Admin, subs ops.Submissions, pics ops.Pictures, prefix serve.Prefix, verify Verifier, log *slog.Logger) (http.Handler, error) {
+// a nil admin, submissions, pictures, or app passwords implementation,
+// verifier, or logger, and on the zero Prefix.
+func NewMount(admin ops.Admin, subs ops.Submissions, pics ops.Pictures, passwords ops.AppPasswords, prefix serve.Prefix, verify Verifier, log *slog.Logger) (http.Handler, error) {
 	switch {
 	case verify == nil:
 		return nil, errors.New("verifier is nil")
@@ -66,6 +66,8 @@ func NewMount(admin ops.Admin, subs ops.Submissions, pics ops.Pictures, prefix s
 		return nil, errors.New("submission operations are nil")
 	case pics == nil:
 		return nil, errors.New("picture operations are nil")
+	case passwords == nil:
+		return nil, errors.New("app password operations are nil")
 	}
 	m := &mount{base: prefix.String() + "/api/v1/", verify: verify, log: log, routes: map[ops.Op]route{}, gates: map[ops.Op]*bodyGate{}}
 	for op, n := range bodySlots {
@@ -93,6 +95,10 @@ func NewMount(admin ops.Admin, subs ops.Submissions, pics ops.Pictures, prefix s
 	handleGranted(m, ops.OpUploadPicture, pics.UploadPicture)
 	handleGranted(m, ops.OpSearchPictures, pics.SearchPictures)
 	handleGranted(m, ops.OpSetPicture, pics.SetPicture)
+
+	handle(m, ops.OpCreateAppPassword, passwords.CreateAppPassword)
+	handle(m, ops.OpListMyAppPasswords, passwords.ListMyAppPasswords)
+	handle(m, ops.OpRemoveMyAppPassword, passwords.RemoveMyAppPassword)
 	return m, nil
 }
 

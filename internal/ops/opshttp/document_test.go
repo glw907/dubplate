@@ -185,15 +185,15 @@ func operationNames(t *testing.T) []ops.Op {
 // so a name the table admits always has a route behind it.
 func TestRoutesCoverThePrivilegeTable(t *testing.T) {
 	var declared []ops.Op
-	for _, file := range []string{"../admin.go", "../submissions.go", "../pictures.go"} {
+	for _, file := range []string{"../admin.go", "../submissions.go", "../pictures.go", "../apppass.go"} {
 		for _, name := range goConstants(t, file, "Op") {
 			declared = append(declared, ops.Op(name))
 		}
 	}
 	slices.Sort(declared)
 	if !slices.Contains(declared, ops.OpListMembers) || !slices.Contains(declared, ops.OpCancelSubmission) ||
-		!slices.Contains(declared, ops.OpUploadPicture) {
-		t.Fatalf("read %v from package ops, want the Op constants of all three files", declared)
+		!slices.Contains(declared, ops.OpUploadPicture) || !slices.Contains(declared, ops.OpCreateAppPassword) {
+		t.Fatalf("read %v from package ops, want the Op constants of all four files", declared)
 	}
 	if got := operationNames(t); !slices.Equal(got, declared) {
 		t.Errorf("routes = %v, want %v", got, declared)
@@ -230,6 +230,10 @@ var requestSamples = map[ops.Op]string{
 	ops.OpUploadPicture:         `{"kind":"photo","artist_id":"` + testHandle + `","image":"/9j/4AAQ"}`,
 	ops.OpSearchPictures:        `{"kind":"photo","artist_id":"` + testHandle + `","source":"wikimedia_commons"}`,
 	ops.OpSetPicture:            `{"kind":"cover","submission_id":"` + testHandle + `","candidate_id":"` + testCandidate + `"}`,
+
+	ops.OpCreateAppPassword:   `{"name":"Amperfy on my phone"}`,
+	ops.OpListMyAppPasswords:  `{}`,
+	ops.OpRemoveMyAppPassword: `{"app_password_id":"` + testHandle + `"}`,
 }
 
 // TestDocument_PathsMatchTheCatalogBothWays proves every operation the
@@ -536,8 +540,8 @@ func TestDocument_ClosedCopyClosesEveryResponseObject(t *testing.T) {
 func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 	d := loadDocument(t, false)
 	parity := map[string][]any{
-		"Empty":                {ops.RemoveMemberResponse{}, ops.DemoteMemberResponse{}},
-		"EmptyRequest":         {ops.ListMembersRequest{}, ops.ListSettingsRequest{}, ops.ListSubmissionsRequest{}, ops.ListSourceTokensRequest{}},
+		"Empty":                {ops.RemoveMemberResponse{}, ops.DemoteMemberResponse{}, ops.RemoveMyAppPasswordResponse{}},
+		"EmptyRequest":         {ops.ListMembersRequest{}, ops.ListSettingsRequest{}, ops.ListSubmissionsRequest{}, ops.ListSourceTokensRequest{}, ops.ListMyAppPasswordsRequest{}},
 		"Member":               {ops.Member{}},
 		"ListMembersResponse":  {ops.ListMembersResponse{}},
 		"AddMemberRequest":     {ops.AddMemberRequest{}},
@@ -582,10 +586,16 @@ func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 		"SearchPicturesResponse":    {ops.SearchPicturesResponse{}},
 		"SetPictureRequest":         {ops.SetPictureRequest{}},
 		"SetPictureResponse":        {ops.SetPictureResponse{}},
+
+		"AppPassword":                {ops.AppPassword{}},
+		"CreateAppPasswordRequest":   {ops.CreateAppPasswordRequest{}},
+		"CreateAppPasswordResponse":  {ops.CreateAppPasswordResponse{}},
+		"ListMyAppPasswordsResponse": {ops.ListMyAppPasswordsResponse{}},
+		"AppPasswordRequest":         {ops.RemoveMyAppPasswordRequest{}},
 	}
 	// Each of these has no struct of its own: a pattern-checked string, a
 	// nullable wrapper, or the error body the next block checks.
-	notStructs := []string{"Handle", "UserID", "SubmissionID", "NullableReason", "ErrorBody", "PictureHash", "NullableString"}
+	notStructs := []string{"Handle", "UserID", "SubmissionID", "NullableReason", "ErrorBody", "PictureHash", "NullableString", "AppPasswordID"}
 	for name := range d.doc.Components.Schemas {
 		if _, ok := parity[name]; !ok && !slices.Contains(notStructs, name) {
 			t.Errorf("document schema %s has no Go type in the parity map", name)
@@ -662,6 +672,8 @@ func exchange(t *testing.T, op ops.Op, body string, err error) *httptest.Respons
 			f.subs.answers[op] = fakeAnswer{err: err}
 		case f.pics.answers[op] != fakeAnswer{}:
 			f.pics.answers[op] = fakeAnswer{err: err}
+		case f.pass.answers[op] != fakeAnswer{}:
+			f.pass.answers[op] = fakeAnswer{err: err}
 		default:
 			f.admin.answers[op] = fakeAnswer{err: err}
 		}
@@ -781,6 +793,10 @@ func TestDocument_MalformedRequestsFailTheDocument(t *testing.T) {
 		{ops.OpSearchPictures, `{"kind":"photo","artist_id":"` + testHandle + `"}`},
 		{ops.OpSearchPictures, `{"kind":"photo","artist_id":"` + testHandle + `","source":"Amazon!"}`},
 		{ops.OpSetPicture, `{"kind":"cover","submission_id":"` + testHandle + `","candidate_id":"../x"}`},
+		{ops.OpCreateAppPassword, `{}`},
+		{ops.OpCreateAppPassword, `{"name":7}`},
+		{ops.OpRemoveMyAppPassword, `{}`},
+		{ops.OpRemoveMyAppPassword, `{"app_password_id":"XYZ"}`},
 	} {
 		if err := d.checkRequest(t.Context(), tt.op, tt.body); err == nil {
 			t.Errorf("%s accepted the malformed request %s", tt.op, tt.body)
