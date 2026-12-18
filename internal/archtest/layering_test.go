@@ -38,7 +38,9 @@ type layer struct {
 // mount its route, and above intake and the engine, whose facts it reads.
 // The catalog, which owns the library's rows, sits below intake, the
 // picture store, and every package that serves or configures a request.
-// The tokens leaf reaches nothing but the atomic writer, so no token can
+// The music API reads no session, intake, operation, or web app code: it
+// authenticates by its own parameters and reads the library through its
+// owners. The tokens leaf reaches nothing but the atomic writer, so no token can
 // travel into the store, a setting, or a backup through an import.
 var layers = []layer{
 	{
@@ -92,6 +94,11 @@ var layers = []layer{
 		forbidden: internal(
 			"auth$", "serve$", "webapp", "backup", "ops/opshttp",
 		),
+	},
+	{
+		name:      "subsonic",
+		pattern:   "./internal/subsonic",
+		forbidden: internal("intake", "ops", "webapp", "auth"),
 	},
 	{name: "engine/autotag", pattern: "./internal/engine/autotag", forbidden: internal("pictures")},
 	{name: "engine/matcher", pattern: "./internal/engine/matcher", forbidden: internal("pictures")},

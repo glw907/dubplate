@@ -13,12 +13,14 @@ import (
 
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/serve"
+	"github.com/glw907/dubplate/internal/subsonic"
 	"github.com/glw907/dubplate/internal/webapp"
 )
 
 // A routeClass says who may reach a route: anyone, any signed-in
 // member, any signed-in member behind a 404 for everyone else, any
-// signed-in member behind a redirect to the sign-in page, or an admin.
+// signed-in member behind a redirect to the sign-in page, an admin, or a
+// music app presenting a credential in its own parameters.
 type routeClass int
 
 const (
@@ -27,6 +29,7 @@ const (
 	routeMember
 	routeMemberPage
 	routeAdmin
+	routeSubsonic
 )
 
 // routeRow is one route the serve build registers: its class, and for
@@ -68,6 +71,8 @@ var routeInventory = map[string]routeRow{
 	webapp.UploadRouteName:  {class: routeMemberPage, method: http.MethodGet, path: "/" + webapp.UploadRouteName},
 	webapp.SetUpRouteName:   {class: routeAdmin, method: http.MethodGet, path: "/" + webapp.SetUpRouteName + "?service=discogs"},
 
+	subsonic.RouteName: {class: routeSubsonic, method: http.MethodGet, path: "/" + subsonic.RouteName + "/ping.view?f=json"},
+
 	webapp.ServerSettingsRouteName:  {class: routeAdmin, method: http.MethodGet, path: "/" + webapp.ServerSettingsRouteName},
 	webapp.CoversAndPhotosRouteName: {class: routeAdmin, method: http.MethodGet, path: "/" + webapp.CoversAndPhotosRouteName},
 }
@@ -88,7 +93,8 @@ func (r recordingRegistrar) Register(name string, h http.Handler) {
 // serve build registers, and that an unauthenticated request is refused
 // on every session, member, and admin row: a session route answers 401,
 // a member route answers the plain 404, a member page answers 303 to
-// the sign-in page, an admin route answers the styled 404 an unclaimed
+// the sign-in page, the music API answers error 10 with or without a
+// session, an admin route answers the styled 404 an unclaimed
 // path answers, and a signed-in non-admin meets that same 404 on an
 // admin route.
 func TestRouteInventory(t *testing.T) {
@@ -160,6 +166,13 @@ func TestRouteInventory(t *testing.T) {
 			rec := send("")
 			if want := prefix.String() + "/" + webapp.LoginRouteName; rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != want {
 				t.Errorf("%s: an unauthenticated request = %d to %q, want 303 to %q", name, rec.Code, rec.Header().Get("Location"), want)
+			}
+		case routeSubsonic:
+			for who, session := range map[string]string{"an unauthenticated request": "", "a signed-in member": member} {
+				rec := send(session)
+				if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"failed"`) || !strings.Contains(rec.Body.String(), `"code":10`) {
+					t.Errorf("%s: %s = %d %.200q, want error 10", name, who, rec.Code, rec.Body)
+				}
 			}
 		case routeAdmin:
 			for who, session := range map[string]string{"an unauthenticated request": "", "a signed-in non-admin": member} {
