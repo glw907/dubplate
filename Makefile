@@ -150,10 +150,10 @@ web: web-build
 # RENDERED_TIMEOUT bounds the rendered test binary. It is explicit
 # because go test's ten-minute default would bind long before a stuck
 # browser is noticed. It stays above renderedScriptTimeout's own
-# deadline (13m) plus the missing-browser run, and below the fixture's
+# deadline (16m) plus the missing-browser run, and below the fixture's
 # link expiry (renderedMagicLinkExpiry, 25m), so no minted link expires
 # inside a run the binary still allows.
-RENDERED_TIMEOUT := 18m
+RENDERED_TIMEOUT := 21m
 
 # web-rendered is the rendered leg: cmd/dubplate-server's
 # rendered_test.go, under its build tag, serves the real shell on

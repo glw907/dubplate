@@ -35,13 +35,14 @@ import (
 // bundle resolves its URLs from the runtime prefix.
 const renderedPrefix = "/rendered"
 
-// renderedScriptTimeout bounds one run of the browser script, at more
-// than twice its measured wall time (TestRendered takes about 137s on an
-// idle machine, the capture matrix dominating it, with one browser
-// context per capture state and scheme) and under renderedMagicLinkExpiry, so a late capture
-// never meets an expired link. The Makefile's RENDERED_TIMEOUT sits
-// above it plus the missing-browser run, and below the expiry too.
-const renderedScriptTimeout = 13 * time.Minute
+// renderedScriptTimeout bounds one run of the browser script, with
+// headroom over its measured wall time (TestRendered takes 667s to 769s
+// on CI, the capture matrix dominating it, with one browser context per
+// capture state and scheme; 13 minutes was killed twice) and under
+// renderedMagicLinkExpiry, so a late capture never meets an expired
+// link. The Makefile's RENDERED_TIMEOUT sits above it plus the
+// missing-browser run, and below the expiry too.
+const renderedScriptTimeout = 16 * time.Minute
 
 // renderedInstallHint is the command the script names when
 // Playwright's Chromium is not installed.
