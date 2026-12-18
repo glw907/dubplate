@@ -74,19 +74,23 @@ func (f *verifyFixture) legacy(username, password, address string) Attempt {
 
 // TestSignInLimits proves the failed sign-in limits: after 10 failures in
 // a minute for one member, or 30 from one address, the right password is
-// refused unchecked until the window passes, a full address map makes
-// room only by dropping a refilled bucket, and a sign-in that succeeds
-// spends nothing. Fixture state: a store holding amy with one app
-// password, a verifier with full buckets, and a clock the test moves;
-// for the full map, a map of two one-token buckets, one refilled.
+// refused unchecked until the window passes; an API key answers to the
+// address limit alone; a refusal made unchecked spends nothing; a burst of
+// right passwords never refuses itself; and a full address map makes room
+// only by dropping a refilled bucket. Fixture state: a store holding amy
+// with one app password, a verifier with full buckets, and a clock the
+// test moves; for the full map, a map of two one-token buckets, one
+// refilled.
 //
-// Mutations: a full map evicts a spent bucket (b is reset); a full map
-// tracks no new key (c goes untracked after a refills); a bucket
-// refilled at window/n (the right password signs
-// in 59 seconds on); a successful sign-in's tokens kept (the 40 sign-ins exhaust
-// the address); the member bucket keyed by address (the 10 failures from
-// 10 addresses lock no one); an IPv6 address keyed on itself (the /64's
-// 30 failures from 30 addresses lock no one).
+// Mutations: a bucket refilled at window/n (the right password signs in
+// 59 seconds on); the member bucket keyed by address (the 10 failures
+// from 10 addresses lock no one); an IPv6 address keyed on itself (the
+// /64's 30 failures from 30 addresses lock no one); an API key charged
+// to its member (the right key is refused after amy's 10 failures); an
+// unchecked refusal spends the address (the 40 limited tries spend
+// 192.0.2.77); a sign-in that spends a token (the sign-ins after the
+// burst are refused); a full map evicts a spent bucket (b is reset); a full map
+// tracks no new key (c goes untracked after a refills).
 func TestSignInLimits(t *testing.T) {
 	ctx := context.Background()
 
@@ -101,8 +105,8 @@ func TestSignInLimits(t *testing.T) {
 		if _, err := f.v.Verify(ctx, right); !errors.Is(err, ErrRefused) {
 			t.Errorf("the right password after 10 failures = %v, want ErrRefused", err)
 		}
-		if _, err := f.v.Verify(ctx, Attempt{APIKey: f.password, Address: "198.51.100.2"}); !errors.Is(err, ErrRefused) {
-			t.Errorf("the right API key after 10 failures = %v, want ErrRefused", err)
+		if got, err := f.v.Verify(ctx, Attempt{APIKey: f.password, Address: "198.51.100.2"}); err != nil || got.Username != "amy" {
+			t.Errorf("the right API key after 10 failures = %+v, %v; want amy, under the address limit alone", got, err)
 		}
 		f.clk.advance(59 * time.Second)
 		if _, err := f.v.Verify(ctx, right); !errors.Is(err, ErrRefused) {
@@ -155,39 +159,68 @@ func TestSignInLimits(t *testing.T) {
 		}
 	})
 
+	t.Run("an unchecked refusal spends nothing", func(t *testing.T) {
+		f := newVerifyFixture(t)
+		for i := range 10 {
+			if _, err := f.v.Verify(ctx, f.legacy("amy", "wrong", fmt.Sprintf("192.0.2.%d", i+1))); !errors.Is(err, ErrRefused) {
+				t.Fatalf("failure %d = %v, want ErrRefused", i+1, err)
+			}
+		}
+		// amy's limit is spent, so each of these is refused unread.
+		for i := range 40 {
+			if _, err := f.v.Verify(ctx, f.legacy("amy", f.password, "192.0.2.77")); !errors.Is(err, ErrRefused) {
+				t.Fatalf("limited try %d = %v, want ErrRefused", i+1, err)
+			}
+		}
+		if _, err := f.v.Verify(ctx, Attempt{APIKey: f.password, Address: "192.0.2.77"}); err != nil {
+			t.Errorf("the right key from the address after 40 unchecked refusals = %v, want a sign-in", err)
+		}
+	})
+
+	t.Run("a burst of right passwords signs in", func(t *testing.T) {
+		f := newVerifyFixture(t)
+		var wg sync.WaitGroup
+		errs := make(chan error, 40)
+		for range 40 {
+			wg.Go(func() {
+				_, err := f.v.Verify(ctx, f.legacy("amy", f.password, "192.0.2.20"))
+				errs <- err
+			})
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				t.Errorf("a sign-in in the burst = %v, want a sign-in", err)
+			}
+		}
+		for i := range 40 {
+			if _, err := f.v.Verify(ctx, f.legacy("amy", f.password, "192.0.2.20")); err != nil {
+				t.Fatalf("sign-in %d after the burst = %v, want a sign-in", i+1, err)
+			}
+		}
+	})
+
 	t.Run("a full address map keeps spent buckets", func(t *testing.T) {
 		// A map of two one-token buckets: a spent at t0, b at t0+30s.
 		// At t0+60s a has refilled and b has not.
 		f := newFailures(1, 2)
-		for _, step := range []struct {
-			key string
-			at  time.Duration
-		}{{"a", 0}, {"b", 30 * time.Second}} {
-			if _, ok := f.take(testNow.Add(step.at), step.key); !ok {
-				t.Fatalf("the first take of %s was refused", step.key)
-			}
-		}
-		if h, ok := f.take(testNow.Add(40*time.Second), "c"); !ok || h.r != nil {
-			t.Errorf("c with the map full and nothing refilled = %+v, %v; want untracked and allowed", h, ok)
+		f.fail(testNow, "a")
+		f.fail(testNow.Add(30*time.Second), "b")
+		f.fail(testNow.Add(40*time.Second), "c")
+		if _, ok := f.byKey["c"]; ok {
+			t.Error("c was tracked with the map full and nothing refilled; want untracked")
 		}
 		at := testNow.Add(failureWindow)
-		if h, ok := f.take(at, "c"); !ok || h.r == nil {
-			t.Errorf("c once a has refilled = %+v, %v; want tracked", h, ok)
+		f.fail(at, "c")
+		if !f.spent(at, "c") {
+			t.Error("c once a has refilled is not tracked; want its one token spent")
 		}
 		if _, ok := f.byKey["a"]; ok {
 			t.Error("the refilled bucket a survived; it should make room for c")
 		}
-		if _, ok := f.take(at, "b"); ok {
-			t.Error("the spent bucket b was reset by the full map; want it still refused")
-		}
-	})
-
-	t.Run("a sign-in spends nothing", func(t *testing.T) {
-		f := newVerifyFixture(t)
-		for i := range 40 {
-			if _, err := f.v.Verify(ctx, f.legacy("amy", f.password, "192.0.2.20")); err != nil {
-				t.Fatalf("sign-in %d = %v, want a sign-in", i+1, err)
-			}
+		if !f.spent(at, "b") {
+			t.Error("the spent bucket b was reset by the full map; want it still spent")
 		}
 	})
 }

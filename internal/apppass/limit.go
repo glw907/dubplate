@@ -60,43 +60,35 @@ func newFailures(per, capacity int) *failures {
 	}
 }
 
-// A hold is a token a sign-in took from a bucket before its credential
-// was checked. A failed sign-in keeps it; any other outcome returns it,
-// so only failures count against the limit. Taking the token first
-// keeps concurrent guesses within the limit, where reading the bucket
-// and spending after the check would let every guess in flight through.
-type hold struct {
-	r *rate.Reservation
+// spent reports whether key's bucket at now has no token left, so a
+// sign-in under it is refused unchecked. A key with no bucket has spent
+// nothing. Only a checked refusal spends a token (see fail): a sign-in
+// in flight holds none, so a burst of right passwords, as a grid of
+// covers sends, never refuses itself. Concurrent wrong guesses may
+// overshoot the limit by as many as are in flight at once, which a
+// 120-bit password leaves without use.
+func (f *failures) spent(now time.Time, key string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	lim, ok := f.byKey[key]
+	return ok && lim.TokensAt(now) < 1
 }
 
-// release returns the token at now. The zero hold holds nothing.
-func (h hold) release(now time.Time) {
-	if h.r != nil {
-		h.r.CancelAt(now)
-	}
-}
-
-// take takes one token from key's bucket at now. It reports false, and
-// holds nothing, when the bucket is empty. When the map is full and no
-// bucket in it has refilled, the sign-in goes untracked, rather than
-// reset a bucket a flood has spent.
-func (f *failures) take(now time.Time, key string) (hold, bool) {
+// fail spends one of key's tokens at now for a refused sign-in. When
+// the map is full and no bucket in it has refilled, the failure goes
+// untracked, rather than reset a bucket a flood has spent.
+func (f *failures) fail(now time.Time, key string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	lim, ok := f.byKey[key]
 	if !ok {
 		if f.capacity > 0 && len(f.byKey) >= f.capacity && !f.evictRefilled(now) {
-			return hold{}, true
+			return
 		}
 		lim = rate.NewLimiter(f.every, f.burst)
 		f.byKey[key] = lim
 	}
-	r := lim.ReserveN(now, 1)
-	if r.DelayFrom(now) > 0 {
-		r.CancelAt(now)
-		return hold{}, false
-	}
-	return hold{r: r}, true
+	lim.AllowN(now, 1)
 }
 
 // evictRefilled deletes every bucket that has refilled, which a new

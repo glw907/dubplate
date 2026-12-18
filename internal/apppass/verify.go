@@ -88,24 +88,28 @@ const useWait = time.Second
 // requests is not a run of writes.
 const useInterval = time.Minute
 
+// errLimited is a sign-in refused over a limit, its credential unread.
+var errLimited = fmt.Errorf("%w: over a sign-in limit", ErrRefused)
+
 // Verify signs a in. It returns an error wrapping [ErrUnknownKey] for an
 // API key no live app password has, and [ErrRefused] for every other
 // credential that does not sign in. Any other error is the check's own
 // failure. A sign-in over a limit is refused before its credential is
-// read.
+// read, and only a refusal of a credential that was read counts against
+// the limits.
 func (v *Verifier) Verify(ctx context.Context, a Attempt) (SignedIn, error) {
 	now := v.now()
-	byAddress, ok := v.limits.addresses.take(now, addressKey(a.Address))
-	if !ok {
+	address := addressKey(a.Address)
+	if v.limits.addresses.spent(now, address) {
 		v.logger.Info("app password sign-in limited", "limit", "address", "client_ip", a.Address)
-		return SignedIn{}, fmt.Errorf("%w: over the limit for the address", ErrRefused)
+		return SignedIn{}, errLimited
 	}
-	signedIn, byMember, err := v.check(ctx, a, now)
-	if !refused(err) {
-		// Only a refusal counts against the limits: a sign-in, or a
-		// failure of the check itself, returns both tokens.
-		byAddress.release(now)
-		byMember.release(now)
+	signedIn, member, err := v.check(ctx, a, now)
+	if refused(err) && !errors.Is(err, errLimited) {
+		v.limits.addresses.fail(now, address)
+		if member != "" {
+			v.limits.members.fail(now, member)
+		}
 	}
 	if err != nil {
 		return SignedIn{}, err
@@ -114,8 +118,7 @@ func (v *Verifier) Verify(ctx context.Context, a Attempt) (SignedIn, error) {
 	return signedIn, nil
 }
 
-// refused reports whether err is a credential that does not sign in,
-// which counts against the limits.
+// refused reports whether err is a credential that does not sign in.
 func refused(err error) bool {
 	return errors.Is(err, ErrRefused) || errors.Is(err, ErrUnknownKey)
 }
@@ -133,27 +136,32 @@ type candidate struct {
 	createdAt int64
 }
 
-// check finds the member a names and takes a token from their bucket,
-// which it returns, then checks the credential, so every wrong password
-// for a member counts against that member.
-func (v *Verifier) check(ctx context.Context, a Attempt, now time.Time) (SignedIn, hold, error) {
-	var c candidate
-	var err error
+// check checks a's credential. For a token sign-in it also returns the
+// key of the member the username names, whose limit a refusal spends,
+// and refuses unchecked when that member's limit is spent. An API key
+// carries no username and is a 120-bit secret no guess reaches, so it
+// answers to the address limit alone: a flood of wrong tokens for a
+// member never locks out that member's API keys.
+func (v *Verifier) check(ctx context.Context, a Attempt, now time.Time) (SignedIn, string, error) {
 	if a.APIKey != "" {
-		c, err = v.byKey(ctx, a.APIKey)
-	} else {
-		c, err = v.memberNamed(ctx, a.Username)
+		c, err := v.byKey(ctx, a.APIKey)
+		if err != nil {
+			return SignedIn{}, "", err
+		}
+		signedIn, err := v.admit(ctx, c, a)
+		return signedIn, "", err
 	}
+	c, err := v.memberNamed(ctx, a.Username)
 	if err != nil {
-		return SignedIn{}, hold{}, err
+		return SignedIn{}, "", err
 	}
-	h, ok := v.limits.members.take(now, string(c.user[:]))
-	if !ok {
+	member := string(c.user[:])
+	if v.limits.members.spent(now, member) {
 		v.logger.Info("app password sign-in limited", "limit", "member", "client_ip", a.Address)
-		return SignedIn{}, hold{}, fmt.Errorf("%w: over the limit for the member", ErrRefused)
+		return SignedIn{}, "", errLimited
 	}
 	signedIn, err := v.admit(ctx, c, a)
-	return signedIn, h, err
+	return signedIn, member, err
 }
 
 // admit checks the credential a presents for the member c, whose app
