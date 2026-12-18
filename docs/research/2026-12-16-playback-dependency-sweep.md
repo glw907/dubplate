@@ -12,10 +12,11 @@ The scope is the Go module, `web/`, the oracle venv, and the pinned binaries in
 | Pin | Before | After | Verdict |
 |---|---|---|---|
 | golang.org/x/exp | 20261214 | 20261217 | taken: a build-listed direct dependency |
+| golang.org/x/telemetry | 20261214 | 20261217 | taken: built into govulncheck, found by review |
 | golang.org/x/crypto | v0.61.0 | v0.62.0 | taken: indirect, in the build |
 | modernc.org/libc | v1.80.1 | v1.83.2 | taken: indirect, in the build |
 | modernc.org/memory | v1.12.1 | v1.13.2 | taken: indirect, in the build |
-| Other Go modules with a newer version (82 listed by `go list -m -u all`) | various | unchanged | held: each is in the module graph only, with no package in the build, so `go get -u ./...` leaves it. Condition: a build that imports it |
+| Other Go modules with a newer version (75 listed by `go list -m -u all` on the final commit) | various | unchanged | held: each is in the module graph only, with no package in the build, so `go get -u ./...` leaves it. Condition: a build that imports it |
 | eslint-plugin-jsdoc | 65.8.3 | 65.8.6 | taken |
 | playwright | 1.66.0 | 1.66.1 | taken, with `playwright install` pinned by the lockfile |
 | svelte | 5.61.0 | 5.61.1 | taken |
@@ -23,6 +24,7 @@ The scope is the Go module, `web/`, the oracle venv, and the pinned binaries in
 | vite | 8.4.3 | 8.4.4 | taken |
 | typescript | 6.0.3 | 7.1.2 | held: a major. Condition: Geoff rules on 7 |
 | minimatch via eslint-plugin-tsdoc (4 moderate advisories) | 10.2.6 | unchanged | held: `npm audit fix --force` downgrades eslint-plugin-tsdoc to 0.4.0, which is a major by the skill's rule. The path is dev-only lint, never shipped. Condition: eslint-plugin-tsdoc releases a build on minimatch 11 |
+| beets | 2.14.1 | 2.14.1 | held: 2.15.0 exists, and `corpus/manifest.json` pins 2.14.1 for every derived record, outside this task's Files. Condition: a task that owns the manifest bumps beets and re-derives |
 | jellyfish | 1.2.1 | 1.2.1 | held: the oracle manifest pins 1.2.1, and `make derive` fails `TestReconcileAcceptsTheCheckedInManifest` on 1.3.0. The manifest sits outside this task's Files. Condition: a task that owns the manifest bumps it and re-derives |
 | lap | 0.5.13 | 0.5.13 | held: the oracle manifest pins 0.5.13, and `make derive` fails `TestReconcileAcceptsTheCheckedInManifest` on 0.5.14. The manifest sits outside this task's Files. Condition: a task that owns the manifest bumps it and re-derives |
 | mediafile | 0.17.0 | 0.17.0 | held: the oracle manifest pins 0.17.0, and `make derive` fails `TestReconcileAcceptsTheCheckedInManifest` on 0.18.0. The manifest sits outside this task's Files. Condition: a task that owns the manifest bumps it and re-derives |
@@ -40,6 +42,6 @@ The scope is the Go module, `web/`, the oracle venv, and the pinned binaries in
 The sweep found no new capability that replaces hand-rolled code in these ranges.
 The point releases carry fixes only. Nothing is filed.
 
-## Held majors
+## Held items
 
-TypeScript 7, the eslint-plugin-tsdoc advisory path, and four oracle pins (jellyfish, lap, mediafile, numpy), each with its condition above.
+TypeScript 7, the eslint-plugin-tsdoc advisory path, and five oracle pins (beets, jellyfish, lap, mediafile, numpy), each with its condition above.
