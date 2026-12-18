@@ -32,6 +32,7 @@ var tableOwners = map[string]tableOwner{
 	"member_preferences": {dir: "internal/member"},
 
 	"collections":     {dir: "internal/catalog"},
+	"wire_id_counter": {dir: "internal/catalog"},
 	"albums":          {dir: "internal/catalog"},
 	"tracks":          {dir: "internal/catalog"},
 	"admission_moves": {dir: "internal/catalog"},
