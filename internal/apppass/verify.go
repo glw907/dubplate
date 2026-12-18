@@ -1,6 +1,7 @@
 package apppass
 
 import (
+	"bytes"
 	"context"
 	"crypto/md5" //nolint:gosec // The Subsonic token is MD5 by protocol; it is compared, never used to protect a secret.
 	"crypto/sha256"
@@ -99,9 +100,8 @@ func (v *Verifier) Verify(ctx context.Context, a Attempt) (SignedIn, error) {
 		v.logger.Info("app password sign-in limited", "limit", "address", "client_ip", a.Address)
 		return SignedIn{}, fmt.Errorf("%w: over the limit for the address", ErrRefused)
 	}
-	var byMember hold
-	signedIn, err := v.check(ctx, a, now, &byMember)
-	if err == nil || !errors.Is(err, ErrRefused) && !errors.Is(err, ErrUnknownKey) {
+	signedIn, byMember, err := v.check(ctx, a, now)
+	if !refused(err) {
 		// Only a refusal counts against the limits: a sign-in, or a
 		// failure of the check itself, returns both tokens.
 		byAddress.release(now)
@@ -112,6 +112,12 @@ func (v *Verifier) Verify(ctx context.Context, a Attempt) (SignedIn, error) {
 	}
 	v.recordUse(ctx, signedIn.AppPassword, a.Address, now)
 	return signedIn, nil
+}
+
+// refused reports whether err is a credential that does not sign in,
+// which counts against the limits.
+func refused(err error) bool {
+	return errors.Is(err, ErrRefused) || errors.Is(err, ErrUnknownKey)
 }
 
 // A candidate is one live app password and the member who holds it.
@@ -127,10 +133,10 @@ type candidate struct {
 	createdAt int64
 }
 
-// check finds the member a names and takes a token from their bucket
-// into byMember, then checks the credential, so every wrong password
+// check finds the member a names and takes a token from their bucket,
+// which it returns, then checks the credential, so every wrong password
 // for a member counts against that member.
-func (v *Verifier) check(ctx context.Context, a Attempt, now time.Time, byMember *hold) (SignedIn, error) {
+func (v *Verifier) check(ctx context.Context, a Attempt, now time.Time) (SignedIn, hold, error) {
 	var c candidate
 	var err error
 	if a.APIKey != "" {
@@ -139,24 +145,30 @@ func (v *Verifier) check(ctx context.Context, a Attempt, now time.Time, byMember
 		c, err = v.memberNamed(ctx, a.Username)
 	}
 	if err != nil {
-		return SignedIn{}, err
+		return SignedIn{}, hold{}, err
 	}
 	h, ok := v.limits.members.take(now, string(c.user[:]))
 	if !ok {
 		v.logger.Info("app password sign-in limited", "limit", "member", "client_ip", a.Address)
-		return SignedIn{}, fmt.Errorf("%w: over the limit for the member", ErrRefused)
+		return SignedIn{}, hold{}, fmt.Errorf("%w: over the limit for the member", ErrRefused)
 	}
-	*byMember = h
+	signedIn, err := v.admit(ctx, c, a)
+	return signedIn, h, err
+}
+
+// admit checks the credential a presents for the member c, whose app
+// password byKey has already found when a carries an API key.
+func (v *Verifier) admit(ctx context.Context, c candidate, a Attempt) (SignedIn, error) {
 	if a.APIKey == "" {
-		if c, err = v.matchToken(ctx, c, a.Token, a.Salt); err != nil {
+		var err error
+		if c.id, c.createdAt, err = v.matchToken(ctx, c.user, a.Token, a.Salt); err != nil {
 			return SignedIn{}, err
 		}
-	}
-	switch {
-	case c.removed:
-		return SignedIn{}, fmt.Errorf("%w: the member was removed", ErrRefused)
-	case string(c.keyID) != string(v.key.id[:]):
+	} else if !bytes.Equal(c.keyID, v.key.id[:]) {
 		return SignedIn{}, fmt.Errorf("%w: sealed under another key", ErrRefused)
+	}
+	if c.removed {
+		return SignedIn{}, fmt.Errorf("%w: the member was removed", ErrRefused)
 	}
 	epoch, revoked, err := v.epochs.Read(c.address)
 	if err != nil {
@@ -186,27 +198,29 @@ func (v *Verifier) memberNamed(ctx context.Context, username string) (candidate,
 	return c, nil
 }
 
-// matchToken returns m with the member's live app password whose token,
-// the hex MD5 of the password and salt, is token. Every app password the
-// key can open is compared in constant time; one sealed under another
-// key matches nothing.
-func (v *Verifier) matchToken(ctx context.Context, m candidate, token, salt string) (candidate, error) {
+// matchToken returns the id and creation time of the member's live app
+// password whose token, the hex MD5 of the password and salt, is token.
+// Every app password the key can open is compared in constant time; one
+// sealed under another key matches nothing.
+func (v *Verifier) matchToken(ctx context.Context, user identity.UserID, token, salt string) (id.ID, int64, error) {
 	rows, err := v.h.Query(ctx, `SELECT id, secret, created_at FROM app_passwords
-		WHERE user_id = ? AND revoked_at IS NULL AND key_id = ?`, m.user, v.key.id[:])
+		WHERE user_id = ? AND revoked_at IS NULL AND key_id = ?`, user, v.key.id[:])
 	if err != nil {
-		return candidate{}, fmt.Errorf("read the member's app passwords: %w", err)
+		return id.ID{}, 0, fmt.Errorf("read the member's app passwords: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	want := []byte(strings.ToLower(token))
+	var match id.ID
+	var matchCreated int64
 	found := false
 	for rows.Next() {
 		var cred id.ID
 		var secret []byte
 		var createdAt int64
 		if err := rows.Scan(&cred, &secret, &createdAt); err != nil {
-			return candidate{}, fmt.Errorf("read the member's app passwords: %w", err)
+			return id.ID{}, 0, fmt.Errorf("read the member's app passwords: %w", err)
 		}
-		password, err := v.key.open(cred, m.user, secret)
+		password, err := v.key.open(cred, user, secret)
 		if err != nil {
 			v.logger.Warn("an app password does not open under the key", "app_password", cred.String())
 			continue
@@ -214,16 +228,16 @@ func (v *Verifier) matchToken(ctx context.Context, m candidate, token, salt stri
 		sum := md5.Sum([]byte(password + salt)) //nolint:gosec // The Subsonic token is MD5 by protocol.
 		got := []byte(hex.EncodeToString(sum[:]))
 		if subtle.ConstantTimeCompare(got, want) == 1 && !found {
-			m.id, m.keyID, m.createdAt, found = cred, v.key.id[:], createdAt, true
+			match, matchCreated, found = cred, createdAt, true
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return candidate{}, fmt.Errorf("read the member's app passwords: %w", err)
+		return id.ID{}, 0, fmt.Errorf("read the member's app passwords: %w", err)
 	}
 	if !found {
-		return candidate{}, fmt.Errorf("%w: no app password matches the token", ErrRefused)
+		return id.ID{}, 0, fmt.Errorf("%w: no app password matches the token", ErrRefused)
 	}
-	return m, nil
+	return match, matchCreated, nil
 }
 
 // byKey returns the live app password whose lookup is the SHA-256 of

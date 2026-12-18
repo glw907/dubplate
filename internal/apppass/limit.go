@@ -41,7 +41,8 @@ func NewLimits() *Limits {
 // failures maps a key to a token bucket that one failed sign-in spends
 // one token of, refilling one every window/per.
 type failures struct {
-	per      int
+	every    rate.Limit
+	burst    int
 	capacity int // 0 is no bound
 
 	mu    sync.Mutex
@@ -49,7 +50,12 @@ type failures struct {
 }
 
 func newFailures(per, capacity int) *failures {
-	return &failures{per: per, capacity: capacity, byKey: make(map[string]*rate.Limiter)}
+	return &failures{
+		every:    rate.Every(failureWindow / time.Duration(per)),
+		burst:    per,
+		capacity: capacity,
+		byKey:    make(map[string]*rate.Limiter),
+	}
 }
 
 // A hold is a token a sign-in took from a bucket before its credential
@@ -80,7 +86,7 @@ func (f *failures) take(now time.Time, key string) (hold, bool) {
 		if f.capacity > 0 && len(f.byKey) >= f.capacity && !f.evictRefilled(now) {
 			return hold{}, true
 		}
-		lim = rate.NewLimiter(rate.Every(failureWindow/time.Duration(f.per)), f.per)
+		lim = rate.NewLimiter(f.every, f.burst)
 		f.byKey[key] = lim
 	}
 	r := lim.ReserveN(now, 1)
