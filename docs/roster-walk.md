@@ -26,7 +26,7 @@ A closed client's request comes from its forum and store page, so the device che
 format dubplate doesn't hold, such as Substreamer's `aac` or `m4a` on iOS, gets the MP3 rung.
 
 Feishin and Rufin (Linux desktop) are driven on the workstation by the scripts below. Tempus walked once, on
-2026-10-10. Amperfy, play:Sub, Substreamer, and Symfonium run on a phone at the first-launch sitting ("The sitting's
+2026-10-10. Tempus, Amperfy, play:Sub, Substreamer, and Symfonium run on a phone at the first-launch sitting ("The sitting's
 device checks"). Supersonic and Aonsoku walk the same flow list on the workstation, and the sitting streams and seeks
 them.
 
@@ -191,7 +191,7 @@ Amperfy cannot run on Linux, so its walk runs on an iPhone at the first-launch s
 | F8 | Open Directories. | `getMusicFolders`; an empty list shows "No Directories", and a malformed answer raises the "Music Folders Sync" popup. | Which of the two appears. |
 | F9 | Search for "Alpha". | `search3` three times with a non-empty query. | The sections. |
 | F10 | Star a track. | `star`. | The star state. |
-| F11 | Create a playlist and add a track. | `createPlaylist(name, songId)`; the new id is read back by listing. | The playlist. |
+| F11 | Create a playlist and add a track. | `createPlaylist` (name only), then `updatePlaylist`; the new id is read back by listing. | The playlist. |
 
 ## The sitting's device checks
 
@@ -205,5 +205,5 @@ pass or fail with the observation, as in Method.
 2. **play:Sub and Substreamer on iOS 27 over cellular, with a cap.** Expect the MP3 rungs. Set Substreamer to `aac` and
    expect the MP3 rung. Also request an Ogg Opus rung, to learn whether a complete Ogg file plays there.
 3. **Symfonium and Tempus on Android over mobile data, with a 64 kbps cap.** Expect the Opus rungs.
-4. **Feishin, Supersonic, Rufin, and Aonsoku on the workstation.** Expect the Opus rungs, streamed and seeked, in the
-   scripts above.
+4. **Feishin, Supersonic, Rufin, and Aonsoku on the workstation.** Expect the Opus rungs, streamed and seeked, through
+   the flow list.
