@@ -30,8 +30,8 @@ type AppPassword struct {
 }
 
 // A CreateAppPasswordRequest names the new app password, for the member
-// to tell their apps apart: 1 to 64 characters with no control
-// character, trimmed of surrounding space.
+// to tell their apps apart: 1 to 64 characters, trimmed of surrounding
+// space, with no control, format, or other hidden character.
 type CreateAppPasswordRequest struct {
 	Name string `json:"name"`
 }

@@ -3,12 +3,16 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/glw907/dubplate/internal/config"
+	"github.com/glw907/dubplate/internal/serve"
 )
 
 // storeCellsHolding names every cell of every table in a's store whose
@@ -130,5 +134,69 @@ func TestAppPasswordNeverLogged(t *testing.T) {
 	key, err := os.ReadFile(filepath.Join(environValue(a.environ, "DUBPLATE_STATE_DIR"), "auth", "app-passwords.key"))
 	if err != nil || len(key) != 32 {
 		t.Errorf("serve's key file: %d bytes, %v; want the 32 bytes serve minted", len(key), err)
+	}
+}
+
+// TestAppPasswordCapIsRegistered proves the production registry carries
+// the cap in force for a member with no cap of their own: an integer from
+// 1 to 100, 10 by default.
+func TestAppPasswordCapIsRegistered(t *testing.T) {
+	s, ok := newProductionRegistry().Setting("DUBPLATE_APP_PASSWORD_CAP")
+	if !ok {
+		t.Fatal("DUBPLATE_APP_PASSWORD_CAP is not a registered setting")
+	}
+	if s.Kind != config.KindInt || s.Default != "10" || s.Floor != "1" || s.Ceiling != "100" {
+		t.Errorf("DUBPLATE_APP_PASSWORD_CAP = kind %v, default %q, floor %q, ceiling %q; want an int, 10, 1, 100",
+			s.Kind, s.Default, s.Floor, s.Ceiling)
+	}
+}
+
+// TestServeRefusesABadAppPasswordKey proves serve does not start on an
+// app password key of the wrong mode or size: the build returns no
+// server, and its error names the key. Fixture state: a state directory
+// seeded for serve whose auth leaf already holds a key file.
+func TestServeRefusesABadAppPasswordKey(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		bytes int
+		mode  os.FileMode
+		want  string
+	}{
+		{"mode 0644", 32, 0o644, "mode 644, want 600"},
+		{"31 bytes", 31, 0o600, "31 bytes, want 32"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			environ := serveAuthEnviron(t)
+			stateDir := environValue(environ, "DUBPLATE_STATE_DIR")
+			seedBackupStore(t, stateDir)
+			seedMembers(t, stateDir, apiMembers...)
+			if err := os.MkdirAll(filepath.Join(stateDir, "auth"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(stateDir, "auth", "app-passwords.key")
+			if err := os.WriteFile(path, bytes.Repeat([]byte{7}, tt.bytes), tt.mode); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(path, tt.mode); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := config.Load(environ, productionRegistry())
+			if err != nil {
+				t.Fatalf("config.Load: %v", err)
+			}
+			listen, err := serve.ParseConfig(environ)
+			if err != nil {
+				t.Fatalf("serve.ParseConfig: %v", err)
+			}
+			srv, err := newServeShell(t.Context(), environ, productionRegistry(), listen.Prefix, listen.BindAddrs, cfg,
+				slog.New(slog.DiscardHandler))
+			if err == nil {
+				_ = srv.Close()
+				t.Fatal("serve started on a bad app password key")
+			}
+			if !strings.Contains(err.Error(), "app-passwords.key") || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("serve's refusal = %v, want one naming the key and %q", err, tt.want)
+			}
+		})
 	}
 }

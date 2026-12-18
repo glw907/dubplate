@@ -76,9 +76,11 @@ func refusal(err error) error {
 	case errors.Is(err, apppass.ErrCap):
 		answer = ops.NewError(ops.CodeConflict, "you hold the most app passwords allowed").WithDetail(ops.DetailAppPasswordCap)
 	case errors.Is(err, apppass.ErrName):
-		answer = ops.NewError(ops.CodeInvalidRequest, "the name is blank, longer than 64 characters, or carries a control character")
+		answer = ops.NewError(ops.CodeInvalidRequest, "the name is blank, longer than 64 characters, or carries a hidden character")
 	case errors.Is(err, apppass.ErrNotFound):
 		answer = ops.NewError(ops.CodeNotFound, "no app password of yours has that app_password_id")
+	case errors.Is(err, apppass.ErrNoMember):
+		answer = ops.NewError(ops.CodeNotFound, "you are no longer a member")
 	case errors.Is(err, store.ErrWriteBusy), errors.Is(err, context.DeadlineExceeded):
 		answer = ops.NewError(ops.CodeUnavailable, "the server is busy; try again").WithDetail(ops.DetailBusy)
 	default:

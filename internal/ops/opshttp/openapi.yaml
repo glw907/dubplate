@@ -522,7 +522,7 @@ paths:
         This answer is the only place the password ever appears: no later
         call returns it. A caller already holding their cap answers conflict
         with the detail app_password_cap, and a name blank, longer than 64
-        characters, or carrying a control character answers invalid_request.
+        characters, or carrying a hidden character answers invalid_request.
       requestBody:
         required: true
         content:
@@ -1120,7 +1120,7 @@ components:
       type: object
       required: [name]
       properties:
-        name: { type: string, description: "1 to 64 characters with no control character, trimmed of surrounding space." }
+        name: { type: string, description: "1 to 64 characters, trimmed of surrounding space, with no hidden character: none of Unicode Cc, Cf, Zl, Zp, or Co." }
     CreateAppPasswordResponse:
       type: object
       required: [app_password, password, username]

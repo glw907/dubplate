@@ -32,13 +32,20 @@ var (
 	ErrCap = errors.New("the member holds the most app passwords allowed")
 
 	// ErrName is a name blank, longer than 64 characters, or carrying
-	// a control character.
-	ErrName = errors.New("the name is blank, too long, or carries a control character")
+	// a control, format, line, paragraph, or private-use character,
+	// which could hide or reorder what a list shows.
+	ErrName = errors.New("the name is blank, too long, or carries a hidden character")
 
 	// ErrNotFound is an app password that is not one of the caller's
-	// live ones, or a caller who is no longer a member.
+	// live ones.
 	ErrNotFound = errors.New("no such app password")
+
+	// ErrNoMember is a create by an actor who is no longer a member.
+	ErrNoMember = errors.New("the actor is no longer a member")
 )
+
+// hidden is the character classes a name may not hold.
+var hidden = []*unicode.RangeTable{unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Co}
 
 // maxName is the most characters a name holds, as 0016's CHECK does.
 const maxName = 64
@@ -101,7 +108,7 @@ type Made struct {
 // returns it with its password, which nothing reads back afterwards.
 // It refuses with [ErrName], [ErrCap] when the member already holds as
 // many live app passwords as their own cap or, with none, the cap in
-// force, and [ErrNotFound] when the actor is no longer a member.
+// force, and [ErrNoMember] when the actor is no longer a member.
 func (s *Store) Create(ctx context.Context, actor identity.Actor, name string) (Made, error) {
 	name, err := checkName(name)
 	if err != nil {
@@ -116,7 +123,7 @@ func (s *Store) Create(ctx context.Context, actor identity.Actor, name string) (
 	password := passwordEncoding.EncodeToString(raw)
 	lookup := sha256.Sum256([]byte(password))
 	made := Made{ID: id.New(), Name: name, CreatedAt: s.now().UTC().Truncate(time.Microsecond), Readable: true, Password: password}
-	sealed := s.key.seal(made.ID, password)
+	sealed := s.key.seal(made.ID, actor.UserID(), password)
 
 	wctx, cancel := context.WithTimeout(ctx, writeWait)
 	defer cancel()
@@ -128,7 +135,7 @@ func (s *Store) Create(ctx context.Context, actor identity.Actor, name string) (
 				(SELECT count(*) FROM app_passwords WHERE user_id = users.id AND revoked_at IS NULL)
 			FROM users WHERE id = ? AND tombstoned_at IS NULL`, actor.UserID()).Scan(&made.Username, &own, &held)
 		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
+			return ErrNoMember
 		}
 		if err != nil {
 			return err
@@ -207,8 +214,12 @@ func (s *Store) Remove(ctx context.Context, actor identity.Actor, cred id.ID) er
 		if err != nil {
 			return err
 		}
-		if n, err := res.RowsAffected(); err != nil || n != 1 {
-			return errors.Join(ErrNotFound, err)
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return ErrNotFound
 		}
 		return nil
 	})
@@ -223,7 +234,7 @@ func (s *Store) Remove(ctx context.Context, actor identity.Actor, cred id.ID) er
 func checkName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > maxName ||
-		strings.ContainsFunc(name, unicode.IsControl) {
+		strings.ContainsFunc(name, func(r rune) bool { return unicode.IsOneOf(hidden, r) }) {
 		return "", ErrName
 	}
 	return name, nil
