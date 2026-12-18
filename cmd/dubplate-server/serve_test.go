@@ -1230,6 +1230,7 @@ var servedDocuments = map[string]string{
 	"upload.html":            "/dubplate/upload",
 	"covers-and-photos.html": "/dubplate/covers-and-photos",
 	"set-up.html":            "/dubplate/set-up",
+	"app-passwords.html":     "/dubplate/app-passwords",
 }
 
 // checkDocumentSet reports a failure unless buildFS's documents are
@@ -1276,6 +1277,7 @@ func webFSHandler(environ []string, stateDir string, buildFS fs.FS) (http.Handle
 	shell.Register(webapp.UploadRouteName, routes.Upload)
 	shell.Register(webapp.CoversAndPhotosRouteName, routes.CoversAndPhotos)
 	shell.Register(webapp.SetUpRouteName, routes.SetUp)
+	shell.Register(webapp.AppPasswordsRouteName, routes.AppPasswords)
 	return shell.Handler(), nil
 }
 
@@ -1479,6 +1481,7 @@ func checkServedTiersAndCache(t *testing.T, buildFS fs.FS) []string {
 		"upload.html":            "no-store",
 		"covers-and-photos.html": "no-store",
 		"set-up.html":            "no-store",
+		"app-passwords.html":     "no-store",
 	}
 	var failures []string
 	var bundleStylesheet string

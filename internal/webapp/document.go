@@ -58,6 +58,7 @@ func documents() []document {
 	serverSettings := func(r *Routes) *http.Handler { return &r.ServerSettings }
 	coversAndPhotos := func(r *Routes) *http.Handler { return &r.CoversAndPhotos }
 	setUp := func(r *Routes) *http.Handler { return &r.SetUp }
+	appPasswords := func(r *Routes) *http.Handler { return &r.AppPasswords }
 	return []document{
 		{name: "login.html", route: "/" + LoginRouteName, cacheControl: "no-cache", noIndex: true, dest: login},
 		{name: "login/link.html", route: "/" + LoginRouteName + "/link", cacheControl: "no-store", noIndex: true, dest: login},
@@ -66,6 +67,7 @@ func documents() []document {
 		{name: "server-settings.html", route: "/" + ServerSettingsRouteName, cacheControl: "no-store", dest: serverSettings},
 		{name: "covers-and-photos.html", route: "/" + CoversAndPhotosRouteName, cacheControl: "no-store", dest: coversAndPhotos},
 		{name: "set-up.html", route: "/" + SetUpRouteName, cacheControl: "no-store", dest: setUp},
+		{name: "app-passwords.html", route: "/" + AppPasswordsRouteName, cacheControl: "no-store", dest: appPasswords},
 	}
 }
 

@@ -71,6 +71,8 @@ var routeInventory = map[string]routeRow{
 	webapp.UploadRouteName:  {class: routeMemberPage, method: http.MethodGet, path: "/" + webapp.UploadRouteName},
 	webapp.SetUpRouteName:   {class: routeAdmin, method: http.MethodGet, path: "/" + webapp.SetUpRouteName + "?service=discogs"},
 
+	webapp.AppPasswordsRouteName: {class: routeMemberPage, method: http.MethodGet, path: "/" + webapp.AppPasswordsRouteName},
+
 	subsonic.RouteName: {class: routeSubsonic, method: http.MethodGet, path: "/" + subsonic.RouteName + "/ping.view?f=json"},
 
 	webapp.ServerSettingsRouteName:  {class: routeAdmin, method: http.MethodGet, path: "/" + webapp.ServerSettingsRouteName},

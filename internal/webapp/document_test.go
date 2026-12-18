@@ -599,6 +599,7 @@ func requestLogBuildFS() fstest.MapFS {
 		"upload.html":            doc("./_app/0.css"),
 		"covers-and-photos.html": doc("./_app/0.css"),
 		"set-up.html":            doc("./_app/0.css"),
+		"app-passwords.html":     doc("./_app/0.css"),
 		"_app/0.css":             &fstest.MapFile{Data: []byte(`[data-theme=dubplate-system]{color-scheme:light;--color-neutral:#111}`)},
 		"_app/version.json":      &fstest.MapFile{Data: []byte(`{"version":"1"}`)},
 		"fonts/face.woff2":       &fstest.MapFile{Data: []byte("woff2 bytes")},
