@@ -2,6 +2,67 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#222** `TestAPI_NoNonStoreValueReachesTheWire` fails now and then. `#bug` `#infra` *(2026-12-10 → 2026-12-17)*
+  It scans every `/api/v1` answer for the serve port's digits (`DUBPLATE_SERVE_PORT`, "7391" in one run), and a random
+  32-hex submission id can hold them (`cmd/dubplate-server/apimount_test.go:593`). One gate run failed and a fresh rerun
+  passed on the same tree. Left alone, a red gate that clears on rerun trains everyone to rerun it. Pick a port the
+  test's ids can't contain, or match the port as a whole token. Found by the Go 1.27.5 pin (PR #55).
+  Done: PR #96: the wire scan matches the serve port as a whole token, so a submission id that holds its digits no longer fails it.
+
+- [x] **#135** The Vale leg reads no Go comment. `.vale.ini` has no `Grammars = go` and nothing runs `vale sync`, so *(closed 2026-12-17)*
+  `scripts/vale-comments.sh` prints `W101 grammar "go" is not installed` and then `vale-comments: clean` over an em
+  dash in a Go comment (Vale 3.27.0, the CI pin too). With `Grammars = go` and a sync, a scratch config flags
+  `Survey.EmDash` on `//` and `/* */` comments. Add the grammar to `.vale.ini`, sync it in `check.yml` and the gate,
+  ignore `.vale/styles/config/`, and fail `vale-comments.sh` on W101; weigh pinning the downloaded wasm. Found by
+  `cleanup-gate`'s T6 plant (PR #13) #bug #infra (2026-11-16) *(swept 2026-11-30)*
+  Done: PR #97: `.vale.ini` has `Grammars = go`, the gate syncs it, and `scripts/vale-comments.sh` fails on W101.
+
+- [x] **#159** The MusicBrainz client has no request pacing: `engine` deleted the limiter, and the public service *(closed 2026-12-17)*
+  wants about one request a second; `internal/engine/musicbrainz/retry.go` holds only the retry policy. `intake`'s
+  match probe is the first pass to call it, so decide the pacing there. The intake design's probe
+  (`docs/specs/2026-10-10-rung-7-intake-design.md:714-718`, acceptance criterion `:1197`) still names
+  `musicbrainz.ClassUserPresent` and `limiter.go`, both gone, so the pacing decision replaces that part of it. Two more parts wait on that pass's config work: production wiring of
+  `Tunables.Transliterate` (`internal/engine/matcher/tunables.go:166`), and the `Tunables` split, since `musicbrainz`
+  shares three of its fields with the matcher (accepted by Geoff, 2026-11-29). Found by `engine` (PR #17), 2026-11-17
+  #arch #milestone:catalog *(swept 2026-11-30)*
+  Reworded 2026-12-14: the pacing landed (`internal/engine/musicbrainz/client.go:93-106`) and `Transliterate` is wired
+  (`cmd/dubplate-server/servewire.go:454`); only the `Tunables` split is left.
+  Done: PR #114: the eight MusicBrainz-only settings live in `musicbrainz.Options`, `go doc` of `Tunables` names none of them, and the conform and engine tests pass unchanged. The pacing and `Transliterate` parts landed earlier (reworded 2026-12-14).
+
+- [x] **#219** A commit that always outlasts its write wait retries without limit. The intake backstop (`internal/intake/worker.go`) *(closed 2026-12-17)*
+  skips a busy store on purpose, `Store.Update` returns the context's error when its write wait runs out
+  (`internal/store/write.go:40-44`), and so a store that stays busy leaves a submission in its state with no exit
+  but the sweep's stall mail. Make a timed-out write wrap `store.ErrWriteBusy`, then give the backstop a limit for
+  busy failures. Geoff accepted the unbounded retry on 2026-12-09 for now. Found by `probe-states` (PR #49)
+  #bug #intake (2026-12-09)
+  Done: PR #106: a write whose wait runs out wraps `store.ErrWriteBusy`, and the admitter's backstop gives up after 10 busy failures in a row.
+
+- [x] **#237** Accepted order can differ from commit order, so a later upload can become first carrier. `#bug` `#intake` *(2026-12-11 → 2026-12-17)*
+  `submissions.update` stamps the time before it waits up to 10 seconds for the write lock. Stamp it inside the write
+  in `internal/intake/submission.go`. Found by `artist-rows` (PR #59).
+  Done: PR #101: `submissions.update` stamps its time inside the write.
+
+- [x] **#266** Separate tracks bound for Unlisted music are not checked against the Library's tracks. #feature #upload *(closed 2026-12-17)*
+  *(2026-12-13)*
+  #228 names albums only. Found by `uploader-ready` (PR #62).
+  Done: PR #108: `TrackHeld` checks a separate track bound for Unlisted music against the Library's tracks.
+
+- [x] **#267** `submissions.album_key` has no index, so the twin lookup scans the table under the write lock. *(closed 2026-12-17)*
+  #improvement #store *(2026-12-13)*
+  Found by `uploader-ready` (PR #62).
+  Done: PR #101: migration 0012 indexes `submissions.album_key`.
+
+- [x] **#328** Accept an incomplete album and show its missing tracks. `#feature` `#intake` *(2026-12-14 → 2026-12-17)*
+  Geoff, at the uploader sitting: people may own only part of an album, and the library should take it and show the
+  tracks that are missing. Today `CheckAlbum` (`internal/intake/gate/album.go`) refuses an album whose track numbers
+  skip or don't match their count as `incomplete_album`, under record 0031, which never admits a partial album
+  because "a library that admits half an album leaves members with gaps nothing reports". Showing the gaps answers
+  that reason. An admin controls whether this library accepts incomplete albums (Geoff, same sitting), so it is a
+  setting the web edits, and the refusal stays for a library that turns it off. Taking it means a record that
+  supersedes 0031, and a spec for the setting, the gate, the stored album, and what a member and a player app see
+  of the missing tracks. One bad track in an otherwise complete album is a separate
+  question that the same record should settle.
+  Done: PRs #100 and #107: with `DUBPLATE_INTAKE_ACCEPT_INCOMPLETE` on, an album with tracks missing is accepted and its missing tracks are named, and the upload page shows the count and the list. Record 0078 supersedes the refusal in 0031.
 - [x] **#13** Move the magic-link token from the query (`?t=`) to the URL fragment (`#t=`), so a front's access log
   never records a redeemable token (`internal/auth/token.go:37` still builds the query form). The link page's client
   hook (`web/src/lib/auth/link-token.ts:24`) moves the token into memory and does not strip a fragment, so it changes

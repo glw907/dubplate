@@ -22,23 +22,6 @@ Live defects, worked before the next milestone.
   A picture a member embeds in a Vorbis comment (`METADATA_BLOCK_PICTURE`, `COVERART`, `COVERARTMIME`) survives admission, because `tagio.Write` keeps every comment no field owns (`internal/engine/tagio/write.go:110-120`). Admission kept these comments before `cover-in-files`, and the fix needs new `tagio` behavior: either `Write` drops those keys when it replaces pictures, or admission's tag set owns them. `APPLICATION` blocks and bytes after the last frame are worth the same check. Found by `cover-in-files`' security review (PR #110, High).
   Placement: now.
 
-- [ ] **#222** `TestAPI_NoNonStoreValueReachesTheWire` fails now and then. `#bug` `#infra` *(2026-12-10)*
-  It scans every `/api/v1` answer for the serve port's digits (`DUBPLATE_SERVE_PORT`, "7391" in one run), and a random
-  32-hex submission id can hold them (`cmd/dubplate-server/apimount_test.go:593`). One gate run failed and a fresh rerun
-  passed on the same tree. Left alone, a red gate that clears on rerun trains everyone to rerun it. Pick a port the
-  test's ids can't contain, or match the port as a whole token. Found by the Go 1.27.5 pin (PR #55).
-  Taken by spec docs/specs/2026-12-14-catalog.md, task flaky-port-scan (2026-12-14).
-  Placement: now.
-
-- [ ] **#135** The Vale leg reads no Go comment. `.vale.ini` has no `Grammars = go` and nothing runs `vale sync`, so
-  `scripts/vale-comments.sh` prints `W101 grammar "go" is not installed` and then `vale-comments: clean` over an em
-  dash in a Go comment (Vale 3.27.0, the CI pin too). With `Grammars = go` and a sync, a scratch config flags
-  `Survey.EmDash` on `//` and `/* */` comments. Add the grammar to `.vale.ini`, sync it in `check.yml` and the gate,
-  ignore `.vale/styles/config/`, and fail `vale-comments.sh` on W101; weigh pinning the downloaded wasm. Found by
-  `cleanup-gate`'s T6 plant (PR #13) #bug #infra (2026-11-16) *(swept 2026-11-30)*
-  Taken by spec docs/specs/2026-12-14-catalog.md, task gate-housekeeping (2026-12-14).
-  Placement: now.
-
 ## Milestones
 
 Milestones run one at a time in this order, and a later spec may regroup its tasks.
@@ -48,20 +31,17 @@ Landed: `foundation`, `corpus`, `matcher`, `shadow` (its program was deleted on 
 demotion, the settings write path with its re-authentication gate, the roster verbs, and the members and server
 settings pages; the roster API is retired), and `intake-1` (the intake core: the tus upload, the gate, the verdicts,
 and the `/api/v1` submission operations), and `intake` (the match probe, the uploader page, and resume, ending in
-Geoff's uploader sitting of 2026-12-14).
+Geoff's uploader sitting of 2026-12-14), and `catalog` (an accepted album enters the library, and `dubplate-server
+folder-admit` brings in music already on disk; spec `docs/specs/2026-12-14-catalog.md`, 17 tasks, PRs #93 to #114).
 
-1. **`catalog`**. An accepted album enters the library: the admission pipeline, the catalog, incomplete albums
-   (#328), and the folder-admit command that brings in music already on disk. Spec
-   `docs/specs/2026-12-14-catalog.md`, approved 2026-12-14. The collection writes go to `library` (#334), and the
-   run over pavilion's `~/Music` (#207) to `launch`. Takes the old `pipeline` and `migration`.
-2. **`playback`**. A client signs in and plays a track: streamer slices 3 to 6. Takes the first part of the old
+1. **`playback`**. A client signs in and plays a track: streamer slices 3 to 6. Takes the first part of the old
    `streamer`.
-3. **`queue`**. An admin settles a held album: the decision queue under `strict`, streamer slices 7 and 8 without
+2. **`queue`**. An admin settles a held album: the decision queue under `strict`, streamer slices 7 and 8 without
    smart playlists, and the built-ins without lifecycle hooks. Takes the old `queues`, `builtins`, and the rest of
    `streamer`.
-4. **`library`**. A member browses the library on the web: the album page, the grid and list, filtering, and buy
+3. **`library`**. A member browses the library on the web: the album page, the grid and list, filtering, and buy
    links. Takes the old `library-web-1`.
-5. **`launch`**. 0.8.0 on orpheus, household-it's shared server: deploy and hardening fixes, the whole-system check,
+4. **`launch`**. 0.8.0 on orpheus, household-it's shared server: deploy and hardening fixes, the whole-system check,
    the first launch with Geoff's sitting, and the clean-up after it. Takes the old `integration`, `cutover`, and
    `closeout`; #106 and #107.
 
@@ -83,12 +63,12 @@ Frozen documents keep the old rung numbers and old ids. This table maps each to 
 | 6 | `store` | 6a to 6d | landed |
 | 7 | `intake` | `intake-1` (7a) | `intake` |
 | 8 | `tag-io` | 8a to 8c | landed |
-| 9 | `pipeline` | none | `catalog` |
-| 10 | `migration` | none | `catalog` |
+| 9 | `pipeline` | none | landed |
+| 10 | `migration` | none | landed |
 | 11 | `builtins` | none | `queue` |
 | 12 | `streamer` | `streamer-1` to `streamer-3` (slices 1, 2a, 2b) | `playback` for slices 3 to 6, `queue` for slices 7 and 8 |
 | 13 | `queues` | none | `queue` |
-| 14 | `admin-api` | `admin-api-1` (14a) | `catalog` |
+| 14 | `admin-api` | `admin-api-1` (14a) | landed |
 | 15 | `integration` | none | `launch` |
 | 16 | `cutover` | none | `launch` |
 | 17 | `closeout` | none | `launch` |
@@ -96,32 +76,6 @@ Frozen documents keep the old rung numbers and old ids. This table maps each to 
 
 Renames: `gate-1` is now `cleanup-ci` and `cleanup-gate`. `web-shell-1` is now `cleanup-web`. `cleanup-engine` is
 now milestone `engine`.
-
-### catalog
-
-Builds from: `docs/specs/2026-12-14-catalog.md` (approved 2026-12-14), on the architecture design
-`~/Projects/initiatives/dubplate-server/specs/2026-11-17-catalog-architecture-design.md` (ruled 2026-11-20).
-Needs: nothing; `intake` landed. Waits on: nothing.
-
-- [ ] **#159** The MusicBrainz client has no request pacing: `engine` deleted the limiter, and the public service
-  wants about one request a second; `internal/engine/musicbrainz/retry.go` holds only the retry policy. `intake`'s
-  match probe is the first pass to call it, so decide the pacing there. The intake design's probe
-  (`docs/specs/2026-10-10-rung-7-intake-design.md:714-718`, acceptance criterion `:1197`) still names
-  `musicbrainz.ClassUserPresent` and `limiter.go`, both gone, so the pacing decision replaces that part of it. Two more parts wait on that pass's config work: production wiring of
-  `Tunables.Transliterate` (`internal/engine/matcher/tunables.go:166`), and the `Tunables` split, since `musicbrainz`
-  shares three of its fields with the matcher (accepted by Geoff, 2026-11-29). Found by `engine` (PR #17), 2026-11-17
-  #arch #milestone:catalog *(swept 2026-11-30)*
-  Reworded 2026-12-14: the pacing landed (`internal/engine/musicbrainz/client.go:93-106`) and `Transliterate` is wired
-  (`cmd/dubplate-server/servewire.go:454`); only the `Tunables` split is left.
-  Taken by spec docs/specs/2026-12-14-catalog.md, task tunables-split (2026-12-14).
-  Placement: milestone catalog.
-
-- [ ] **#86** Add rung 9's MusicBrainz buy-link capture at admission (PS:759-761) to the streamer spec's "Forward
-  hooks the current build owes" (`:945`); hook 12 (a portable layout) already sits at rung 9. `pipeline` builds both.
-  #milestone:catalog *(swept 2026-11-30)*
-  Taken by spec docs/specs/2026-12-14-catalog.md, task admit-matched (2026-12-14): the task stores the release's
-  purchase relations on the album row.
-  Placement: milestone catalog.
 
 ### playback
 
@@ -516,6 +470,13 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 ## On touch
 
 Items that wait for work on a named path.
+
+- [ ] **#86** Add rung 9's MusicBrainz buy-link capture at admission (PS:759-761) to the streamer spec's "Forward
+  hooks the current build owes" (`:945`); hook 12 (a portable layout) already sits at rung 9. `pipeline` builds both.
+  *(swept 2026-11-30)*
+  Reworded 2026-12-17: `admit-matched` stores the release's purchase relations on the album row (PR #109); only the spec's
+  hook line is left.
+  Placement: on touch `docs/specs/2026-09-07-streamer-2-0-design.md`.
 
 - [ ] **#382** Start a run probe's deadline after its first admitted background turn `#bug` `#pipeline` *(2026-12-17)*
   A run's probe waits in the background lane inside the probe's 180-second deadline. With `DUBPLATE_INTAKE_CHECK_WORKERS` above 1 and members uploading steadily, several run probes share one turn in five and can pass the deadline, so they end `match_unavailable` and are reported as "MusicBrainz did not answer". Production runs one worker, so it does not happen today. Fix it by starting the deadline after the first admitted turn, or leaving a timed-out background probe retryable, before the setting goes above 1. Found by `folder-admit-rank`'s security review (PR #113, Medium).
@@ -1124,15 +1085,6 @@ Swept first. Each sweep places these items or drops them.
   Taken by spec docs/specs/2026-12-14-catalog.md, task applied-tags (2026-12-14).
   Placement: unplaced.
 
-- [ ] **#219** A commit that always outlasts its write wait retries without limit. The intake backstop (`internal/intake/worker.go`)
-  skips a busy store on purpose, `Store.Update` returns the context's error when its write wait runs out
-  (`internal/store/write.go:40-44`), and so a store that stays busy leaves a submission in its state with no exit
-  but the sweep's stall mail. Make a timed-out write wrap `store.ErrWriteBusy`, then give the backstop a limit for
-  busy failures. Geoff accepted the unbounded retry on 2026-12-09 for now. Found by `probe-states` (PR #49)
-  #bug #intake (2026-12-09)
-  Taken by spec docs/specs/2026-12-14-catalog.md, task admit-recovery (2026-12-14).
-  Placement: unplaced.
-
 - [ ] **#221** Picture source TIDAL is deferred (Geoff, 2026-12-10). It is one adapter file in `internal/pictures`,
   one name and its fields in `internal/tokens`' closed set, one name in the two source lists, and one setup page from
   the template, by `docs/specs/2026-12-09-intake-web-and-pictures.md`. Its task starts with a recorded live probe and
@@ -1158,12 +1110,6 @@ Swept first. Each sweep places these items or drops them.
 - [ ] **#236** One artist that MusicBrainz always fails holds the links queue. `#improvement` `#pictures` *(2026-12-11)*
   A 500 reads as an outage, which the spec says holds the queue. The alternative lets the row step aside after three
   rounds, which changes the spec's step 4 and claim 3 of `artist-rows`. Found by `artist-rows` (PR #59).
-  Placement: unplaced.
-
-- [ ] **#237** Accepted order can differ from commit order, so a later upload can become first carrier. `#bug` `#intake` *(2026-12-11)*
-  `submissions.update` stamps the time before it waits up to 10 seconds for the write lock. Stamp it inside the write
-  in `internal/intake/submission.go`. Found by `artist-rows` (PR #59).
-  Taken by spec docs/specs/2026-12-14-catalog.md, task admit-unlisted (2026-12-14).
   Placement: unplaced.
 
 
@@ -1307,18 +1253,6 @@ Swept first. Each sweep places these items or drops them.
 - [ ] **#265** `uploads.add` drops a server file id that has no picked match instead of failing the album.
   #improvement #upload *(2026-12-13)*
   Found by `uploader-ready` (PR #62).
-  Placement: unplaced.
-
-- [ ] **#266** Separate tracks bound for Unlisted music are not checked against the Library's tracks. #feature #upload
-  *(2026-12-13)*
-  #228 names albums only. Found by `uploader-ready` (PR #62).
-  Taken by spec docs/specs/2026-12-14-catalog.md, task admit-tracks (2026-12-14).
-  Placement: unplaced.
-
-- [ ] **#267** `submissions.album_key` has no index, so the twin lookup scans the table under the write lock.
-  #improvement #store *(2026-12-13)*
-  Found by `uploader-ready` (PR #62).
-  Taken by spec docs/specs/2026-12-14-catalog.md, task admit-unlisted (2026-12-14).
   Placement: unplaced.
 
 - [ ] **#268** The sleeve and print tokens are missing: a vinyl-black token, the silver print's vignette and grain,
@@ -1633,19 +1567,6 @@ Swept first. Each sweep places these items or drops them.
   rclone exits 7 with "can't use --backup-dir on a remote which doesn't support server-side move or copy" on such a
   remote, for the library sync as well as the pictures. The runbook should say so, since the exit code alone reads
   like a deletion refusal. Found by the second security review of the pictures sync change; it predates it.
-  Placement: unplaced.
-
-- [ ] **#328** Accept an incomplete album and show its missing tracks. `#feature` `#intake` *(2026-12-14)*
-  Geoff, at the uploader sitting: people may own only part of an album, and the library should take it and show the
-  tracks that are missing. Today `CheckAlbum` (`internal/intake/gate/album.go`) refuses an album whose track numbers
-  skip or don't match their count as `incomplete_album`, under record 0031, which never admits a partial album
-  because "a library that admits half an album leaves members with gaps nothing reports". Showing the gaps answers
-  that reason. An admin controls whether this library accepts incomplete albums (Geoff, same sitting), so it is a
-  setting the web edits, and the refusal stays for a library that turns it off. Taking it means a record that
-  supersedes 0031, and a spec for the setting, the gate, the stored album, and what a member and a player app see
-  of the missing tracks. One bad track in an otherwise complete album is a separate
-  question that the same record should settle.
-  Taken by spec docs/specs/2026-12-14-catalog.md, tasks incomplete-albums and uploader-states (2026-12-14).
   Placement: unplaced.
 
 - [ ] **#330** `TestDoctorCmd_MembersRow` failed once under the race detector. `#bug` `#test` *(2026-12-14)*
