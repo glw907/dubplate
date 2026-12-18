@@ -48,7 +48,8 @@ var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@+-]*$`)
 var ErrMemberNotFound = errors.New("member not found")
 
 // errRosterRecordInvalid is wrapped by every refusal of a member
-// write's own content: a duplicate address or username, a field out of
+// write's own content: a duplicate address or username, a username
+// that is another member's address, a field out of
 // bounds, a control character, an address net/mail cannot parse, an
 // actor that does not meet its channel's rule, or a write that would
 // leave no admin.
@@ -74,6 +75,14 @@ var (
 	// ErrDuplicateUsername reports that a candidate's username matches
 	// another row's, live or tombstoned, compared case-insensitively.
 	ErrDuplicateUsername = errors.New("duplicate username")
+
+	// ErrDuplicatePrincipal reports that a write would leave one row's
+	// username equal to another row's address, live or tombstoned,
+	// compared case-insensitively: a candidate's username matching
+	// another row's address, or a candidate's address matching another
+	// row's username. An audit record names a member by username, so
+	// such a username would read as the other member's address.
+	ErrDuplicatePrincipal = errors.New("username is another member's address")
 
 	// ErrInvalidMemberAddress reports that a record's address does not
 	// normalize as a login address. A write's refusal carries the
@@ -362,7 +371,10 @@ func (r *Roster) List(ctx context.Context) ([]Member, error) {
 // [Roster.RemoveMember]). No credential issued before the re-add
 // verifies after it, even when the removal's revocation was lost.
 // A username matching any other row, live or tombstoned, compared
-// case-insensitively, is refused.
+// case-insensitively, is refused, and so is a username equal to any
+// other row's address or an address equal to any other row's username
+// ([ErrDuplicatePrincipal]). A username may equal the member's own
+// address.
 //
 // Only an operator may set candidate.Admin; a member actor is refused
 // with errAdminGrantForbidden before anything is read, so a re-add over
@@ -428,7 +440,9 @@ func scanMember(scan func(dest ...any) error) (Member, error) {
 // add, and a tombstoned one is reactivated under its own id with every
 // field, the admin flag included, taken from member; any other row,
 // live or tombstoned, holding member's username compared
-// case-insensitively refuses the add; the table must hold a live admin
+// case-insensitively refuses the add; so does any other row whose
+// address is member's username, or whose username is member's address,
+// compared the same way; the table must hold a live admin
 // once the write lands; and a reactivation then revokes the address,
 // last, as a removal does. It returns member with the ID the row holds.
 func (r *Roster) addUser(ctx context.Context, member Member, by identity.Actor) (Member, error) {
@@ -458,6 +472,16 @@ func (r *Roster) addUser(ctx context.Context, member Member, by identity.Actor) 
 		}
 		if taken {
 			return fmt.Errorf("%w: %w", errRosterRecordInvalid, ErrDuplicateUsername)
+		}
+
+		var crossed bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE address != ?
+			AND (address = ? COLLATE NOCASE OR username = ? COLLATE NOCASE))`,
+			member.Address, member.Username, member.Address).Scan(&crossed); err != nil {
+			return fmt.Errorf("member: read the rows the username or address may name: %w", err)
+		}
+		if crossed {
+			return fmt.Errorf("%w: %w", errRosterRecordInvalid, ErrDuplicatePrincipal)
 		}
 
 		now := r.now()

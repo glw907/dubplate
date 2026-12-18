@@ -33,7 +33,7 @@ func TestListMembers_LiveRosterByHexID(t *testing.T) {
 }
 
 // TestAddMember_RefusalsCarryTheirDetail proves each of the roster's
-// seven add refusals answers its own detail, under conflict for a
+// eight add refusals answers its own detail, under conflict for a
 // duplicate and invalid_request otherwise, and writes nothing.
 func TestAddMember_RefusalsCarryTheirDetail(t *testing.T) {
 	tests := []struct {
@@ -44,6 +44,8 @@ func TestAddMember_RefusalsCarryTheirDetail(t *testing.T) {
 	}{
 		{"a live member's address", ops.AddMemberRequest{Address: "Carol@Example.com", DisplayName: "C", Username: "carol2"}, ops.CodeConflict, ops.DetailDuplicateAddress},
 		{"a taken username", ops.AddMemberRequest{Address: "erin@example.com", DisplayName: "Erin", Username: "CAROL"}, ops.CodeConflict, ops.DetailDuplicateUsername},
+		{"a username that is another member's address", ops.AddMemberRequest{Address: "erin@example.com", DisplayName: "Erin", Username: "Carol@Example.COM"}, ops.CodeConflict, ops.DetailDuplicatePrincipal},
+		{"a re-add under another member's address", ops.AddMemberRequest{Address: "dave@example.com", DisplayName: "Dave", Username: "bob@example.com"}, ops.CodeConflict, ops.DetailDuplicatePrincipal},
 		{"an address that does not parse", ops.AddMemberRequest{Address: "not an address", DisplayName: "Erin", Username: "erin"}, ops.CodeInvalidRequest, ops.DetailInvalidAddress},
 		{"a display name too long", ops.AddMemberRequest{Address: "erin@example.com", DisplayName: strings.Repeat("e", 201), Username: "erin"}, ops.CodeInvalidRequest, ops.DetailInvalidDisplayName},
 		{"a blank display name", ops.AddMemberRequest{Address: "erin@example.com", DisplayName: "   ", Username: "erin"}, ops.CodeInvalidRequest, ops.DetailBlankDisplayName},

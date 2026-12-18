@@ -28,12 +28,17 @@ import (
 // alone must add it explicitly.
 const storeRowLines = 1
 
-// membersRowLines is the members row's fixed contribution to doctor's
-// line-count assertions, storeRowLines's own precedent: it prints
-// exactly one line regardless of state, so a count built from reg alone
-// must add it explicitly. It is a literal, so a row dropped from doctor
-// changes the count a test expects.
-const membersRowLines = 1
+// membersRowLines is the members and usernames rows' fixed contribution
+// to doctor's line-count assertions, storeRowLines's own precedent: each
+// prints exactly one line regardless of state, so a count built from reg
+// alone must add them explicitly. It is a literal, so a row dropped from
+// doctor changes the count a test expects.
+const membersRowLines = 2
+
+// usernamesDoctorRow is the name of the row internal/member prints after
+// the members row, spelled as a literal like the names beside
+// membersDoctorRow.
+const usernamesDoctorRow = "usernames"
 
 // backupDoctorRowsOff and backupDoctorRowsOn are Task 7's backup
 // family's fixed contribution to doctor's line-count assertions: the
@@ -202,6 +207,16 @@ func TestDoctorCmd(t *testing.T) {
 			}
 			if want := fmt.Sprintf("%-32s %s", membersDoctorRow, "no store yet; start serve, then member add --admin"); lines[li] != want {
 				t.Errorf("members row %d = %q, want %q", li, lines[li], want)
+			}
+			li++
+
+			// The usernames row follows the members row, also
+			// unconditionally.
+			if li >= len(lines) {
+				t.Fatalf("stdout ran out of lines before the usernames row")
+			}
+			if want := fmt.Sprintf("%-32s %s", usernamesDoctorRow, "no store yet"); lines[li] != want {
+				t.Errorf("usernames row %d = %q, want %q", li, lines[li], want)
 			}
 			li++
 
@@ -819,6 +834,49 @@ func TestIdentitySourceStatus_KeyFromKeyedTypeNotMessagePrefix(t *testing.T) {
 	want := "unsatisfied: " + key + " invalid"
 	if got != want {
 		t.Errorf("identitySourceStatus() = %q, want %q", got, want)
+	}
+}
+
+// TestDoctorCmd_UsernamesRow runs doctor over a current store and pins
+// the usernames row: a roster with no username that is another member's
+// address passes, and one whose plain member holds the admin's address
+// as a username, its case changed, fails doctor naming both usernames.
+// The colliding row is seeded directly, past the roster's write rule.
+func TestDoctorCmd_UsernamesRow(t *testing.T) {
+	boss := seedMember{address: "boss@example.test", displayName: "Boss", username: "boss", admin: true}
+	tests := []struct {
+		name     string
+		plain    seedMember
+		want     string
+		wantFail bool
+	}{
+		{
+			name:  "no username is an address",
+			plain: seedMember{address: "plain@example.test", displayName: "Plain", username: "plain"},
+			want:  "no username is another member's address",
+		},
+		{
+			name:     "a member's username is the admin's address",
+			plain:    seedMember{address: "plain@example.test", displayName: "Plain", username: "Boss@Example.test"},
+			want:     `username "Boss@Example.test", held by "plain@example.test", is the address of member "boss"; remove the member who holds it and add them back under another username`,
+			wantFail: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			environ := doctorEnviron(t)
+			stateDir := environValue(environ, "DUBPLATE_STATE_DIR")
+			seedBackupStore(t, stateDir)
+			seedMembers(t, stateDir, boss, tt.plain)
+
+			rows, _, err := doctorRows(t, environ)
+			if got := rows[usernamesDoctorRow]; got != tt.want {
+				t.Errorf("usernames row = %q, want %q", got, tt.want)
+			}
+			if tt.wantFail != (err != nil) {
+				t.Errorf("Execute() error = %v, want a failure = %v", err, tt.wantFail)
+			}
+		})
 	}
 }
 

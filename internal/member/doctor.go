@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/doctor"
@@ -52,11 +53,22 @@ const (
 )
 
 // Facts are the roster facts a store inspection reads for the doctor
-// command: the live member and admin counts, and where one address
-// stands.
+// command: the live member and admin counts, where one address stands,
+// and every username that is another row's address.
 type Facts struct {
 	members, admins int
 	standing        standing
+	crossings       []crossing
+}
+
+// A crossing is one users row whose username equals another row's
+// address, compared case-insensitively, live or tombstoned: the stored
+// form of what the roster refuses on write with [ErrDuplicatePrincipal].
+type crossing struct {
+	// username and address are the holder's username and address.
+	username, address string
+	// owner is the username of the row whose address the username is.
+	owner string
 }
 
 // Reader returns the [store.Reader] that fills f from the users table,
@@ -74,6 +86,9 @@ func (f *Facts) Reader(environ []string) store.Reader {
 			Scan(&f.members, &f.admins)
 		if err != nil {
 			return fmt.Errorf("count members: %w", err)
+		}
+		if err := f.readCrossings(ctx, q); err != nil {
+			return err
 		}
 		if address == "" {
 			return nil
@@ -97,33 +112,96 @@ func (f *Facts) Reader(environ []string) store.Reader {
 	}
 }
 
-// membersRowName is the name of the row reporting the members the
-// store holds.
-const membersRowName = "members"
+// readCrossings fills f.crossings with every users row whose username
+// is another row's address, ordered by the holder's username.
+func (f *Facts) readCrossings(ctx context.Context, q store.Querier) error {
+	rows, err := q.QueryContext(ctx, `SELECT holder.username, holder.address, owner.username
+		FROM users AS holder JOIN users AS owner
+		ON holder.username = owner.address COLLATE NOCASE AND holder.id != owner.id
+		ORDER BY holder.username, owner.username`)
+	if err != nil {
+		return fmt.Errorf("read the usernames that are addresses: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var c crossing
+		if err := rows.Scan(&c.username, &c.address, &c.owner); err != nil {
+			return fmt.Errorf("read the usernames that are addresses: %w", err)
+		}
+		f.crossings = append(f.crossings, c)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("read the usernames that are addresses: %w", err)
+	}
+	return nil
+}
 
-// DoctorRows renders the members row from report and the roster facts
-// f its inspection read. The row checks the report's StoreVersion
-// before Facts: a version 1 store carries no facts, while a version 2
-// store carries facts without the users table. A store the store row cannot vouch for reads "not
-// read"; the row fails only for a store that holds the users table and
-// no live admin, since nobody could then add a member through the
-// page.
+// The names of the rows DoctorRows reports: the members the store
+// holds, and the usernames that are another member's address.
+const (
+	membersRowName   = "members"
+	usernamesRowName = "usernames"
+)
+
+// crossingsRemedy closes a failed usernames row with the one fix the
+// roster's verbs allow, since no verb renames a member.
+const crossingsRemedy = "remove the member who holds it and add them back under another username"
+
+// DoctorRows renders the members and usernames rows from report and the
+// roster facts f its inspection read. Each row checks the report's
+// StoreVersion before Facts: a version 1 store carries no facts, while a
+// version 2 store carries facts without the users table. A store the
+// store row cannot vouch for reads "not read". The members row fails
+// only for a store that holds the users table and no live admin, since
+// nobody could then add a member through the page. The usernames row
+// fails for a store holding a username that is another member's
+// address, naming both members' usernames, since an audit record names
+// a member by username and would read as the other's address.
 func DoctorRows(report store.Report, f Facts) []doctor.Row {
-	row := doctor.Row{Name: membersRowName}
-	row.Status, row.Failed = membersStatus(report, f)
-	return []doctor.Row{row}
+	members := doctor.Row{Name: membersRowName}
+	members.Status, members.Failed = membersStatus(report, f)
+	usernames := doctor.Row{Name: usernamesRowName}
+	usernames.Status, usernames.Failed = usernamesStatus(report, f)
+	return []doctor.Row{members, usernames}
+}
+
+// unreadStatus is a roster row's status when the inspection behind r
+// cannot speak for the users table, and unread reports whether it
+// cannot. absent is the row's status before any store exists, and noun
+// names what the row reports.
+func unreadStatus(r store.Report, absent, noun string) (status string, unread bool) {
+	switch {
+	case r.State == store.StateAbsent:
+		return absent, true
+	case !r.State.Vouches():
+		return "not read", true
+	case r.StoreVersion < usersVersion:
+		return fmt.Sprintf("%s not recorded before store version %d", noun, usersVersion), true
+	case r.Facts == nil:
+		return "not read", true
+	}
+	return "", false
+}
+
+func usernamesStatus(r store.Report, f Facts) (status string, failed bool) {
+	if status, unread := unreadStatus(r, "no store yet", "usernames"); unread {
+		return status, false
+	}
+	if len(f.crossings) == 0 {
+		return "no username is another member's address", false
+	}
+	var parts []string
+	for _, c := range f.crossings {
+		parts = append(parts, fmt.Sprintf("username %q, held by %q, is the address of member %q", c.username, c.address, c.owner))
+	}
+	return strings.Join(parts, "; ") + "; " + crossingsRemedy, true
 }
 
 func membersStatus(r store.Report, f Facts) (status string, failed bool) {
+	if status, unread := unreadStatus(r, "no store yet; start serve, then member add --admin", "members"); unread {
+		return status, false
+	}
 	switch {
-	case r.State == store.StateAbsent:
-		return "no store yet; start serve, then member add --admin", false
-	case !r.State.Vouches():
-		return "not read", false
-	case r.StoreVersion < usersVersion:
-		return fmt.Sprintf("members not recorded before store version %d", usersVersion), false
-	case r.Facts == nil:
-		return "not read", false
 	case f.members == 0:
 		return "no members; run dubplate-server member add --admin", true
 	case f.admins == 0:

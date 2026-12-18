@@ -62,8 +62,39 @@ func TestDoctorRows(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := DoctorRows(tt.report, tt.facts)
-			if len(got) != 1 || got[0] != tt.want {
-				t.Errorf("DoctorRows() = %+v, want [%+v]", got, tt.want)
+			if len(got) != 2 || got[0] != tt.want {
+				t.Errorf("DoctorRows() = %+v, want the members row %+v first", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestDoctorRows_Usernames pins the usernames row for each store the
+// inspection cannot speak for, and for a store holding no collision.
+// The failing states are TestDuplicatePrincipalAtLoad's.
+func TestDoctorRows_Usernames(t *testing.T) {
+	tests := []struct {
+		name   string
+		report store.Report
+		want   string
+	}{
+		{name: "the store was not inspected", want: "not read"},
+		{name: "no store yet", report: store.Report{State: store.StateAbsent}, want: "no store yet"},
+		{name: "a state the store row refuses", report: store.Report{State: store.StateBusy}, want: "not read"},
+		{
+			name:   "a store older than the users table",
+			report: store.Report{State: store.StateOlder, StoreVersion: 2, Facts: &store.Facts{}},
+			want:   "usernames not recorded before store version 3",
+		},
+		{name: "a current store that carries no facts", report: store.Report{State: store.StateCurrent, StoreVersion: 3}, want: "not read"},
+		{name: "no collision", report: read(store.StateCurrent), want: "no username is another member's address"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := DoctorRows(tt.report, Facts{members: 2, admins: 1})
+			want := doctor.Row{Name: "usernames", Status: tt.want}
+			if len(got) != 2 || got[1] != want {
+				t.Errorf("DoctorRows() = %+v, want the usernames row %+v second", got, want)
 			}
 		})
 	}
@@ -82,17 +113,17 @@ func TestRefineAdminEmail(t *testing.T) {
 		facts  Facts
 		want   string
 	}{
-		{name: "a wall failure stands", wall: "missing", report: read(store.StateCurrent), facts: Facts{1, 1, standingNone}, want: "missing"},
-		{name: "the store was not inspected", wall: "ok", facts: Facts{1, 1, standingNone}, want: "ok"},
-		{name: "a state the store row refuses", wall: "ok", report: read(store.StateBusy), facts: Facts{1, 1, standingNone}, want: "ok"},
-		{name: "no facts", wall: "ok", report: store.Report{State: store.StateCurrent, StoreVersion: 3}, facts: Facts{1, 1, standingNone}, want: "ok"},
-		{name: "a store older than the users table", wall: "ok", report: older, facts: Facts{1, 1, standingNone}, want: "ok"},
-		{name: "no live member, which the members row fails", wall: "ok", report: read(store.StateCurrent), facts: Facts{0, 0, standingNone}, want: "ok"},
-		{name: "an address no member holds", wall: "ok", report: read(store.StateCurrent), facts: Facts{1, 1, standingNone}, want: notMember},
-		{name: "a removed member", wall: "ok", report: read(store.StateCurrent), facts: Facts{1, 1, standingRemoved}, want: notMember},
-		{name: "a live member without the admin flag", wall: "ok", report: read(store.StateCurrent), facts: Facts{2, 1, standingMember}, want: notAdmin},
-		{name: "a live admin", wall: "ok", report: read(store.StateCurrent), facts: Facts{2, 1, standingAdmin}, want: "ok"},
-		{name: "a standing the inspection did not read", wall: "ok", report: read(store.StateCurrent), facts: Facts{2, 1, standingNotRead}, want: "ok"},
+		{name: "a wall failure stands", wall: "missing", report: read(store.StateCurrent), facts: Facts{1, 1, standingNone, nil}, want: "missing"},
+		{name: "the store was not inspected", wall: "ok", facts: Facts{1, 1, standingNone, nil}, want: "ok"},
+		{name: "a state the store row refuses", wall: "ok", report: read(store.StateBusy), facts: Facts{1, 1, standingNone, nil}, want: "ok"},
+		{name: "no facts", wall: "ok", report: store.Report{State: store.StateCurrent, StoreVersion: 3}, facts: Facts{1, 1, standingNone, nil}, want: "ok"},
+		{name: "a store older than the users table", wall: "ok", report: older, facts: Facts{1, 1, standingNone, nil}, want: "ok"},
+		{name: "no live member, which the members row fails", wall: "ok", report: read(store.StateCurrent), facts: Facts{0, 0, standingNone, nil}, want: "ok"},
+		{name: "an address no member holds", wall: "ok", report: read(store.StateCurrent), facts: Facts{1, 1, standingNone, nil}, want: notMember},
+		{name: "a removed member", wall: "ok", report: read(store.StateCurrent), facts: Facts{1, 1, standingRemoved, nil}, want: notMember},
+		{name: "a live member without the admin flag", wall: "ok", report: read(store.StateCurrent), facts: Facts{2, 1, standingMember, nil}, want: notAdmin},
+		{name: "a live admin", wall: "ok", report: read(store.StateCurrent), facts: Facts{2, 1, standingAdmin, nil}, want: "ok"},
+		{name: "a standing the inspection did not read", wall: "ok", report: read(store.StateCurrent), facts: Facts{2, 1, standingNotRead, nil}, want: "ok"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -110,7 +141,7 @@ func TestRefineAdminEmail(t *testing.T) {
 // admin email row.
 func TestRefineAdminEmail_OtherRow(t *testing.T) {
 	row := doctor.Row{Name: "DUBPLATE_SITE_NAME", Status: "ok"}
-	got := RefineAdminEmail(row, read(store.StateCurrent), Facts{1, 1, standingNone})
+	got := RefineAdminEmail(row, read(store.StateCurrent), Facts{1, 1, standingNone, nil})
 	if got != row {
 		t.Errorf("RefineAdminEmail() = %+v, want %+v", got, row)
 	}
