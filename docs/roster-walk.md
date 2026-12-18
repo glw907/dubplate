@@ -5,9 +5,30 @@ the client shows. Each slice from 3 to 8 walks the scripts below against dubplat
 against the Navidrome and gonic oracles, and the run record is
 `docs/research/2026-10-10-slice-2b-roster-walk.md`.
 
-The roster is Feishin 1.17.0 and Rufin 0.16.6 (Linux desktop, driven on the workstation), Tempus 4.28.0 (Android, needs
-the emulator), and Amperfy 2.1.1 (iOS, walked at rung 16's attended gate). The pins and the clean-room rule come from
-`2026-10-06-slice-1-evidence-pins.md`. Nothing here quotes a client's or an oracle's source.
+The roster is the one Geoff approved on 2026-11-30 (`docs/research/2026-11-29-ios-streaming.md`, "The roster"): the
+most common clients on every standard platform. Each client is listed with the request it sends by default and the
+copy dubplate answers with. The pins and the clean-room rule come from `2026-10-06-slice-1-evidence-pins.md`. Nothing
+here quotes a client's or an oracle's source.
+
+| Platform | Client | Default request | Copy it gets |
+|---|---|---|---|
+| Android | Symfonium | `format=opus` with a cap | Opus rungs |
+| Android | Tempus 4.29.0 | `raw`, with separate Wi-Fi and mobile settings | FLAC, or Opus rungs |
+| Android and iOS | Substreamer | `raw` | FLAC; Opus rungs on Android; MP3 rungs on iOS |
+| iOS | play:Sub | Direct play, with a cellular bitrate | FLAC, or MP3 rungs (unverified) |
+| iOS | Amperfy 2.1.1 | `mp3` or `raw`, by setting | FLAC, or MP3 rungs |
+| Windows, macOS, Linux, web | Feishin 1.17.0 | No format; the transcoding extension when offered | FLAC, or Opus rungs |
+| Windows, macOS, Linux | Supersonic | No format; `opus` at 160 kbps when transcoding is on | FLAC, or Opus rungs |
+| Linux | Rufin 0.16.6 | `raw` | FLAC, or Opus rungs |
+| Web | Aonsoku | Not read | FLAC, or Opus rungs |
+
+A closed client's request comes from its forum and store page, so the device checks confirm it. An app that asks for a
+format dubplate doesn't hold, such as Substreamer's `aac` or `m4a` on iOS, gets the MP3 rung.
+
+Feishin and Rufin (Linux desktop) are driven on the workstation by the scripts below. Tempus walked once, on
+2026-10-10. Amperfy, play:Sub, Substreamer, and Symfonium run on a phone at the first-launch sitting ("The sitting's
+device checks"). Supersonic and Aonsoku walk the same flow list on the workstation, and the sitting streams and seeks
+them.
 
 References: [clients] is `docs/research/2026-10-06-slice-1-client-demands.md`, [base-url] is
 `2026-10-06-slice-1-base-url.md`, and [pins] is `2026-10-06-slice-1-evidence-pins.md`, all in the same directory.
@@ -19,7 +40,7 @@ The method is [base-url]'s "Isolation and the profile hashes", with the changes 
 **Stack.** `harness subsonic reference-up` builds the seed fixture library, starts the pinned Navidrome 0.64.2 and gonic v0.22.0
 containers on it, prints each oracle's loopback URL, user name, and password, and holds until interrupted. A walk types
 those values into the client's add-server form and nowhere else. They are never written to the record, a capture, a
-log excerpt, or a command line in a committed file. A walk against dubplate-server uses the server's own login the same
+log excerpt, or a command line in a committed file. A walk against dubplate-server uses the server's login the same
 way.
 
 **Isolation.** Each client runs under an isolated configuration home inside its Flatpak sandbox:
@@ -134,13 +155,12 @@ album or artist on a double-click; a single click only raises the hover controls
 | F10 | In the search results hover a track and click its heart; open Favorites. | The heart fills and the track is listed under Favorites. | Both screenshots; the server's starred list. |
 | F11 | Open Playlists, click "+", enter a name, Create; then open a track's menu, "Add to Playlist", tick the playlist, Add. | The playlist appears with 0 tracks, then 1 track. | Both screenshots; the server's playlist list (name and song count). |
 
-## Script: Tempus 4.28.0 (from source reading, unproven)
+## Script: Tempus 4.29.0
 
-This script comes from [clients] 2d and section 4, with no run behind it. Mark every expectation unproven until the
-emulator walk confirms it. The walk is deferred: `/dev/kvm` does not exist on the workstation (checked 2026-10-10 with
-`ls /dev/kvm`: no such file).
+The script comes from [clients] 2d and section 4. Tempus walked against the oracles on 2026-10-10 at 4.29.0 (11 of 11
+flows), and the same script now runs against dubplate-server on a phone at the sitting.
 
-| Step | Action | Expected observation (unproven) | Record |
+| Step | Action | Expected observation | Record |
 |---|---|---|---|
 | F1 | On the login screen enter the server address, user name, and password. | The address check accepts an http(s) URL with a host; `ping` runs and a failed status shows "code - message". | The screen after login. |
 | F2 | Wait for Home. | `getAlbumList2` fills the home lists. | Screenshot. |
@@ -152,17 +172,12 @@ emulator walk confirms it. The walk is deferred: `/dev/kvm` does not exist on th
 | F8 | Look for the folders sector in the Library tab. | The sector shows when `getMusicFolders` returns a list, and is hidden when the list is empty. | Whether the sector is present, and its contents. |
 | F9 | Open Search, type "Alpha". | `search3` results. | The sections. |
 | F10 | Star a track. | `star`; a refusal (status failed) strikes the local decision and reports it. | The star state after a reload. |
-| F11 | Create a playlist and add a track. | `createPlaylist`, `updatePlaylist`. | The playlist and its count. |
+| F11 | Create a playlist and add a track. | `createPlaylist(name, songId)`, then `updatePlaylist` if more tracks follow. | The playlist and its count. |
 
-Unblock condition: `ls /dev/kvm` succeeds after Geoff enables VT-x in the firmware; then install the Android SDK, the
-emulator, and a system image under `~/Android/`, and Tempus 4.28.0 (sideloaded from its release page), per [pins]
-"Client installs under settled item 9", each with its line in the tier manifest that session; then run this script.
+## Script: Amperfy 2.1.1 (first-launch sitting)
 
-## Script: Amperfy 2.1.1 (rung 16's attended gate)
-
-Amperfy cannot run on Linux. The re-plan (`docs/specs/2026-10-05-rungs-12-16-replan-design.md:140-141`: a
-client the session cannot drive is walked at rung 16's attended gate) puts its walk at that gate. The script comes
-from [clients] 2c and the sub-path precondition in [base-url]; every expectation is unproven.
+Amperfy cannot run on Linux, so its walk runs on an iPhone at the first-launch sitting. The script comes from
+[clients] 2c and the sub-path precondition in [base-url]; every expectation is unproven.
 
 | Step | Action | Expected observation (unproven) | Record |
 |---|---|---|---|
@@ -176,4 +191,19 @@ from [clients] 2c and the sub-path precondition in [base-url]; every expectation
 | F8 | Open Directories. | `getMusicFolders`; an empty list shows "No Directories", and a malformed answer raises the "Music Folders Sync" popup. | Which of the two appears. |
 | F9 | Search for "Alpha". | `search3` three times with a non-empty query. | The sections. |
 | F10 | Star a track. | `star`. | The star state. |
-| F11 | Create a playlist and add a track. | `createPlaylist` (name only), then `updatePlaylist`; the new id is read back by listing. | The playlist. |
+| F11 | Create a playlist and add a track. | `createPlaylist(name, songId)`; the new id is read back by listing. | The playlist. |
+
+## The sitting's device checks
+
+These four checks run at the first-launch sitting, against orpheus, because a phone on cellular needs a server it can
+reach. They follow the research's device checks 1, 3, 4, and 5. For each rung the steps are the same: stream a track,
+seek inside it, play an album end to end and listen for gaps, then put the phone in airplane mode and resume. Record
+pass or fail with the observation, as in Method.
+
+1. **Amperfy on iOS 27 over cellular.** Once with a 128 kbps cap and once with none. Expect the MP3 rungs, then the FLAC
+   original.
+2. **play:Sub and Substreamer on iOS 27 over cellular, with a cap.** Expect the MP3 rungs. Set Substreamer to `aac` and
+   expect the MP3 rung. Also request an Ogg Opus rung, to learn whether a complete Ogg file plays there.
+3. **Symfonium and Tempus on Android over mobile data, with a 64 kbps cap.** Expect the Opus rungs.
+4. **Feishin, Supersonic, Rufin, and Aonsoku on the workstation.** Expect the Opus rungs, streamed and seeked, in the
+   scripts above.
