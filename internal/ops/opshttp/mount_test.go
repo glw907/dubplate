@@ -211,19 +211,20 @@ func TestNewMount_Refusals(t *testing.T) {
 		return identity.Actor{}, 0, ops.CodeUnauthenticated
 	}
 	log := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
-	admin, subs, pics := &fakeAdmin{}, &fakeSubmissions{}, &fakePictures{}
+	admin, subs, pics, pass := &fakeAdmin{}, &fakeSubmissions{}, &fakePictures{}, &fakeAppPasswords{}
 	prefix := testPrefix(t)
 	for _, tt := range []struct {
 		name string
 		call func() (http.Handler, error)
 		want string
 	}{
-		{"nil verifier", func() (http.Handler, error) { return NewMount(admin, subs, pics, prefix, nil, log) }, "verifier is nil"},
-		{"nil admin seam", func() (http.Handler, error) { return NewMount(nil, subs, pics, prefix, verify, log) }, "admin operations are nil"},
-		{"nil submission seam", func() (http.Handler, error) { return NewMount(admin, nil, pics, prefix, verify, log) }, "submission operations are nil"},
-		{"nil picture seam", func() (http.Handler, error) { return NewMount(admin, subs, nil, prefix, verify, log) }, "picture operations are nil"},
-		{"nil logger", func() (http.Handler, error) { return NewMount(admin, subs, pics, prefix, verify, nil) }, "logger is nil"},
-		{"the zero prefix", func() (http.Handler, error) { return NewMount(admin, subs, pics, serve.Prefix{}, verify, log) }, "zero Prefix"},
+		{"nil verifier", func() (http.Handler, error) { return NewMount(admin, subs, pics, pass, prefix, nil, log) }, "verifier is nil"},
+		{"nil admin seam", func() (http.Handler, error) { return NewMount(nil, subs, pics, pass, prefix, verify, log) }, "admin operations are nil"},
+		{"nil submission seam", func() (http.Handler, error) { return NewMount(admin, nil, pics, pass, prefix, verify, log) }, "submission operations are nil"},
+		{"nil picture seam", func() (http.Handler, error) { return NewMount(admin, subs, nil, pass, prefix, verify, log) }, "picture operations are nil"},
+		{"nil app password seam", func() (http.Handler, error) { return NewMount(admin, subs, pics, nil, prefix, verify, log) }, "app password operations are nil"},
+		{"nil logger", func() (http.Handler, error) { return NewMount(admin, subs, pics, pass, prefix, verify, nil) }, "logger is nil"},
+		{"the zero prefix", func() (http.Handler, error) { return NewMount(admin, subs, pics, pass, serve.Prefix{}, verify, log) }, "zero Prefix"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			h, err := tt.call()

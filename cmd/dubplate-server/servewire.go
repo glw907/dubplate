@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/glw907/dubplate/internal/apppass"
+	"github.com/glw907/dubplate/internal/apppass/apppassops"
 	"github.com/glw907/dubplate/internal/auth"
 	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/config"
@@ -155,7 +157,16 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	if err != nil {
 		return nil, err
 	}
-	apiMount, err := opshttp.NewMount(adminService, in.Service(), pics.Service(in.Service(), cfg.WallValue(intake.StagingKey), shell.Logger()), prefix, apiVerifier(adminConfig), adminConfig.Logger)
+	// The key loads after auth.Open, which makes the leaf it lives in.
+	passwordKey, err := apppass.LoadKey(cfg.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	passwords := apppass.New(apppass.Config{
+		Store: h, Key: passwordKey, Cap: acc.IntReader(apppass.CapSetting), Now: time.Now, Logger: shell.Logger(),
+	})
+	apiMount, err := opshttp.NewMount(adminService, in.Service(), pics.Service(in.Service(), cfg.WallValue(intake.StagingKey), shell.Logger()),
+		apppassops.New(passwords), prefix, apiVerifier(adminConfig), adminConfig.Logger)
 	if err != nil {
 		return nil, err
 	}

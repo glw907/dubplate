@@ -75,6 +75,37 @@ type fakePictures struct {
 	granted []ops.Privilege
 }
 
+// A fakeAppPasswords is the app password seam's counterpart to
+// fakeAdmin.
+type fakeAppPasswords struct {
+	answers map[ops.Op]fakeAnswer
+	calls   []fakeCall
+}
+
+func (f *fakeAppPasswords) CreateAppPassword(_ context.Context, actor identity.Actor, req ops.CreateAppPasswordRequest) (ops.CreateAppPasswordResponse, error) {
+	return answer[ops.CreateAppPasswordResponse](f.answers, &f.calls, ops.OpCreateAppPassword, actor, req)
+}
+
+func (f *fakeAppPasswords) ListMyAppPasswords(_ context.Context, actor identity.Actor, req ops.ListMyAppPasswordsRequest) (ops.ListMyAppPasswordsResponse, error) {
+	return answer[ops.ListMyAppPasswordsResponse](f.answers, &f.calls, ops.OpListMyAppPasswords, actor, req)
+}
+
+func (f *fakeAppPasswords) RemoveMyAppPassword(_ context.Context, actor identity.Actor, req ops.RemoveMyAppPasswordRequest) (ops.RemoveMyAppPasswordResponse, error) {
+	return answer[ops.RemoveMyAppPasswordResponse](f.answers, &f.calls, ops.OpRemoveMyAppPassword, actor, req)
+}
+
+// appPasswordSuccesses configures every app password operation to
+// succeed, with one app password never used and one used.
+func appPasswordSuccesses() map[ops.Op]fakeAnswer {
+	fresh := ops.AppPassword{AppPasswordID: testID, Name: "Amperfy on my phone", CreatedAt: annAnchor, Readable: true}
+	used := ops.AppPassword{AppPasswordID: testID, Name: "Feishin", CreatedAt: annAnchor, LastUsedAt: new(annAnchor)}
+	return map[ops.Op]fakeAnswer{
+		ops.OpCreateAppPassword:   {resp: ops.CreateAppPasswordResponse{AppPassword: fresh, Password: "fakefakefakefakefakefake", Username: "ann"}},
+		ops.OpListMyAppPasswords:  {resp: ops.ListMyAppPasswordsResponse{AppPasswords: []ops.AppPassword{fresh, used}, Cap: 10}},
+		ops.OpRemoveMyAppPassword: {resp: ops.RemoveMyAppPasswordResponse{}},
+	}
+}
+
 func answer[T any](answers map[ops.Op]fakeAnswer, calls *[]fakeCall, op ops.Op, actor identity.Actor, req any) (T, error) {
 	*calls = append(*calls, fakeCall{op: op, actor: actor, req: req})
 	var zero T
@@ -293,6 +324,7 @@ type fixture struct {
 	admin    *fakeAdmin
 	subs     *fakeSubmissions
 	pics     *fakePictures
+	pass     *fakeAppPasswords
 	verified int
 	log      *bytes.Buffer
 }
@@ -304,13 +336,14 @@ func newFixture(t *testing.T, decide Verifier) *fixture {
 		admin: &fakeAdmin{answers: adminSuccesses()},
 		subs:  &fakeSubmissions{answers: submissionSuccesses()},
 		pics:  &fakePictures{answers: pictureSuccesses()},
+		pass:  &fakeAppPasswords{answers: appPasswordSuccesses()},
 		log:   &bytes.Buffer{},
 	}
 	verify := func(w http.ResponseWriter, r *http.Request) (identity.Actor, ops.Privilege, error) {
 		f.verified++
 		return decide(w, r)
 	}
-	h, err := NewMount(f.admin, f.subs, f.pics, testPrefix(t), verify, slog.New(slog.NewTextHandler(f.log, nil)))
+	h, err := NewMount(f.admin, f.subs, f.pics, f.pass, testPrefix(t), verify, slog.New(slog.NewTextHandler(f.log, nil)))
 	if err != nil {
 		t.Fatalf("NewMount: %v", err)
 	}
@@ -325,7 +358,7 @@ func newFixture(t *testing.T, decide Verifier) *fixture {
 // operationCalls is the number of calls the seams under f have
 // received.
 func operationCalls(f *fixture) int {
-	return len(f.admin.calls) + len(f.subs.calls) + len(f.pics.calls)
+	return len(f.admin.calls) + len(f.subs.calls) + len(f.pics.calls) + len(f.pass.calls)
 }
 
 // do sends one request to target, which follows the mount's v1 base
