@@ -3,6 +3,7 @@ package member
 import (
 	"context"
 	"database/sql"
+	"reflect"
 	"testing"
 
 	"github.com/glw907/dubplate/internal/config"
@@ -55,15 +56,15 @@ func TestFactsReader(t *testing.T) {
 		address string
 		want    Facts
 	}{
-		{name: "a live admin", rows: standingFixture, address: "boss@example.test", want: Facts{2, 1, standingAdmin}},
-		{name: "a live admin, mixed case", rows: standingFixture, address: "Boss@Example.TEST", want: Facts{2, 1, standingAdmin}},
-		{name: "a live non-admin", rows: standingFixture, address: "plain@example.test", want: Facts{2, 1, standingMember}},
-		{name: "a tombstoned admin", rows: standingFixture, address: "gone-admin@example.test", want: Facts{2, 1, standingRemoved}},
-		{name: "a tombstoned non-admin", rows: standingFixture, address: "gone-plain@example.test", want: Facts{2, 1, standingRemoved}},
-		{name: "an address no row holds", rows: standingFixture, address: "nobody@example.test", want: Facts{2, 1, standingNone}},
-		{name: "no address named", rows: standingFixture, want: Facts{2, 1, standingNotRead}},
-		{name: "an unparseable address", rows: standingFixture, address: "not an address", want: Facts{2, 1, standingNotRead}},
-		{name: "an empty table", address: "boss@example.test", want: Facts{0, 0, standingNone}},
+		{name: "a live admin", rows: standingFixture, address: "boss@example.test", want: Facts{2, 1, standingAdmin, nil}},
+		{name: "a live admin, mixed case", rows: standingFixture, address: "Boss@Example.TEST", want: Facts{2, 1, standingAdmin, nil}},
+		{name: "a live non-admin", rows: standingFixture, address: "plain@example.test", want: Facts{2, 1, standingMember, nil}},
+		{name: "a tombstoned admin", rows: standingFixture, address: "gone-admin@example.test", want: Facts{2, 1, standingRemoved, nil}},
+		{name: "a tombstoned non-admin", rows: standingFixture, address: "gone-plain@example.test", want: Facts{2, 1, standingRemoved, nil}},
+		{name: "an address no row holds", rows: standingFixture, address: "nobody@example.test", want: Facts{2, 1, standingNone, nil}},
+		{name: "no address named", rows: standingFixture, want: Facts{2, 1, standingNotRead, nil}},
+		{name: "an unparseable address", rows: standingFixture, address: "not an address", want: Facts{2, 1, standingNotRead, nil}},
+		{name: "an empty table", address: "boss@example.test", want: Facts{0, 0, standingNone, nil}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -72,7 +73,7 @@ func TestFactsReader(t *testing.T) {
 				environ = []string{config.AdminEmailKey + "=" + tt.address}
 			}
 			got := inspectRoster(t, tt.rows, func(f *Facts) store.Reader { return f.Reader(environ) })
-			if got != tt.want {
+			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("facts = %+v, want %+v", got, tt.want)
 			}
 		})
@@ -88,7 +89,7 @@ func TestFactsReader_Version(t *testing.T) {
 			read := f.Reader(environ)
 			return func(ctx context.Context, q store.Querier, _ int) error { return read(ctx, q, usersVersion) }
 		})
-		if want := (Facts{2, 1, standingAdmin}); got != want {
+		if want := (Facts{2, 1, standingAdmin, nil}); !reflect.DeepEqual(got, want) {
 			t.Errorf("facts = %+v, want %+v", got, want)
 		}
 	})
@@ -97,7 +98,7 @@ func TestFactsReader_Version(t *testing.T) {
 		if err := f.Reader(environ)(context.Background(), refusingQuerier{t}, usersVersion-1); err != nil {
 			t.Fatalf("reader: %v", err)
 		}
-		if f != (Facts{}) {
+		if !reflect.DeepEqual(f, Facts{}) {
 			t.Errorf("facts = %+v, want none read", f)
 		}
 	})

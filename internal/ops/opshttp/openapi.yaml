@@ -589,6 +589,7 @@ components:
               enum:
                 - duplicate_address
                 - duplicate_username
+                - duplicate_principal
                 - invalid_address
                 - invalid_display_name
                 - blank_display_name

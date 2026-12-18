@@ -150,6 +150,7 @@ func TestDetailConstants(t *testing.T) {
 	want := map[string]string{
 		"DetailDuplicateAddress":     "duplicate_address",
 		"DetailDuplicateUsername":    "duplicate_username",
+		"DetailDuplicatePrincipal":   "duplicate_principal",
 		"DetailInvalidAddress":       "invalid_address",
 		"DetailInvalidDisplayName":   "invalid_display_name",
 		"DetailBlankDisplayName":     "blank_display_name",

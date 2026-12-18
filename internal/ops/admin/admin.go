@@ -147,6 +147,8 @@ func refusal(err error) error {
 		answer = ops.NewError(ops.CodeConflict, "a member already signs in with that address").WithDetail(ops.DetailDuplicateAddress)
 	case errors.Is(err, member.ErrDuplicateUsername):
 		answer = ops.NewError(ops.CodeConflict, "that username is taken").WithDetail(ops.DetailDuplicateUsername)
+	case errors.Is(err, member.ErrDuplicatePrincipal):
+		answer = ops.NewError(ops.CodeConflict, "a username would match another member's address").WithDetail(ops.DetailDuplicatePrincipal)
 	case errors.Is(err, member.ErrInvalidMemberAddress):
 		answer = ops.NewError(ops.CodeInvalidRequest, "the address is not one a member can sign in with").WithDetail(ops.DetailInvalidAddress)
 	case errors.Is(err, member.ErrInvalidDisplayName):

@@ -10,6 +10,7 @@ type Detail string
 const (
 	DetailDuplicateAddress     Detail = "duplicate_address"
 	DetailDuplicateUsername    Detail = "duplicate_username"
+	DetailDuplicatePrincipal   Detail = "duplicate_principal"
 	DetailInvalidAddress       Detail = "invalid_address"
 	DetailInvalidDisplayName   Detail = "invalid_display_name"
 	DetailBlankDisplayName     Detail = "blank_display_name"
