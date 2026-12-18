@@ -13,9 +13,15 @@ import (
 // restCredentialParts are the values a test sends as t, s, p, and
 // apiKey. Each is distinctive, so a log line holding one is found by a
 // plain substring search.
-var restCredentialParts = []string{
-	"tokenf00dfeed0bad", "saltcafe5a1t", "plainPassw0rdSent", "6869657870617373776f7264", "apiKeyNeverLogged77",
-}
+const (
+	restToken       = "tokenf00dfeed0bad"        // secret-guard-allow: a fake the test sends
+	restSalt        = "saltcafe5a1t"             // secret-guard-allow: a fake the test sends
+	restPassword    = "plainPassw0rdSent"        // secret-guard-allow: a fake the test sends
+	restHexPassword = "6869657870617373776f7264" // secret-guard-allow: a fake the test sends
+	restAPIKey      = "apiKeyNeverLogged77"      // secret-guard-allow: a fake the test sends
+)
+
+var restCredentialParts = []string{restToken, restSalt, restPassword, restHexPassword, restAPIKey}
 
 // TestRestIgnoresTheCookie proves the music API never reads the session
 // cookie (#54): with an admin's valid session and no Subsonic credential
@@ -103,27 +109,24 @@ func TestRestLogsNoCredential(t *testing.T) {
 		t.Fatalf("buildServeShellWithLogger: %v", err)
 	}
 	handler := shell.Handler()
-	tok, salt, pass, hexPass, key := restCredentialParts[0], restCredentialParts[1], restCredentialParts[2], restCredentialParts[3], restCredentialParts[4]
-
 	requests := []struct {
 		name, method, target string
+		wantCode             int
+		wantBody             string
 	}{
 		// A POST with no Origin and no Sec-Fetch-Site is the shell's refusal.
-		{"shell refusal", http.MethodPost, "/dubplate/rest/ping.view?u=member&t=" + tok + "&s=" + salt},
-		{"error 40", http.MethodGet, "/dubplate/rest/ping.view?u=member&t=" + tok + "&s=" + salt},
-		{"error 44", http.MethodGet, "/dubplate/rest/ping.view?apiKey=" + key},
-		{"error 42", http.MethodGet, "/dubplate/rest/ping.view?u=member&p=" + pass},
-		{"error 42, hex", http.MethodGet, "/dubplate/rest/ping.view?u=member&p=enc:" + hexPass},
-		{"ok", http.MethodGet, "/dubplate/rest/getOpenSubsonicExtensions.view?u=member&t=" + tok + "&s=" + salt + "&apiKey=" + key},
+		{"shell refusal", http.MethodPost, "/dubplate/rest/ping.view?u=member&t=" + restToken + "&s=" + restSalt, http.StatusForbidden, "Forbidden"},
+		{"error 40", http.MethodGet, "/dubplate/rest/ping.view?u=member&t=" + restToken + "&s=" + restSalt, http.StatusOK, `code="40"`},
+		{"error 44", http.MethodGet, "/dubplate/rest/ping.view?apiKey=" + restAPIKey, http.StatusOK, `code="44"`},
+		{"error 42", http.MethodGet, "/dubplate/rest/ping.view?u=member&p=" + restPassword, http.StatusOK, `code="42"`},
+		{"error 42, hex", http.MethodGet, "/dubplate/rest/ping.view?u=member&p=enc:" + restHexPassword, http.StatusOK, `code="42"`},
+		{"ok", http.MethodGet, "/dubplate/rest/getOpenSubsonicExtensions.view?u=member&t=" + restToken + "&s=" + restSalt + "&apiKey=" + restAPIKey, http.StatusOK, `status="ok"`},
 	}
 	for _, req := range requests {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(req.method, req.target, nil))
-		if req.name == "shell refusal" && rec.Code != http.StatusForbidden {
-			t.Errorf("%s answered %d, want the shell's 403", req.name, rec.Code)
-		}
-		if req.name == "ok" && !strings.Contains(rec.Body.String(), `status="ok"`) {
-			t.Errorf("%s answered %s, want an ok envelope", req.name, rec.Body)
+		if rec.Code != req.wantCode || !strings.Contains(rec.Body.String(), req.wantBody) {
+			t.Errorf("%s answered %d %s, want %d holding %s", req.name, rec.Code, rec.Body, req.wantCode, req.wantBody)
 		}
 	}
 

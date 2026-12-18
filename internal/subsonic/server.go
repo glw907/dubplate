@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -20,9 +19,9 @@ const RouteName = "rest"
 // serverType is the envelope's type: the server's name on the wire.
 const serverType = "dubplate"
 
-// Config is what a [Server] is built from. Authenticator and Logger
-// must be set; the other fields are what the methods read as their
-// tasks land.
+// Config is what a [Server] is built from. Authenticator, Logger, and
+// ClientIP must be set; the other fields are what the methods read as
+// their tasks land.
 type Config struct {
 	// Prefix is the owned prefix the shell mounts the server under, as
 	// in "/dubplate".
@@ -83,12 +82,12 @@ func endpointTable() map[string]handler {
 		systemEndpoints, browseEndpoints, listsEndpoints, searchEndpoints,
 		mediaEndpoints, artEndpoints, sharesEndpoints, userEndpoints,
 	} {
-		for name := range area {
+		for name, h := range area {
 			if _, dup := all[name]; dup {
 				panic("subsonic: method " + name + " is in two areas")
 			}
+			all[name] = h
 		}
-		maps.Copy(all, area)
 	}
 	return all
 }
@@ -111,11 +110,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	c := &call{s: s, w: w, r: r, query: r.URL.Query(), method: s.methodName(r.URL.Path)}
-	c.format = opensubsonic.XML
-	if c.query.Get("f") == string(opensubsonic.JSON) {
-		c.format = opensubsonic.JSON
-	}
+	q := r.URL.Query()
+	c := &call{s: s, w: w, r: r, query: q, format: formatOf(q), method: s.methodName(r.URL.Path)}
 	if c.method == extensionsMethod {
 		getOpenSubsonicExtensions(c)
 		return
@@ -129,6 +125,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	handle(c)
+}
+
+// formatOf is the format q asks for: JSON for f=json, and XML for any
+// other f, jsonp included.
+func formatOf(q url.Values) opensubsonic.Format {
+	if q.Get("f") == string(opensubsonic.JSON) {
+		return opensubsonic.JSON
+	}
+	return opensubsonic.XML
 }
 
 // methodName cuts the method's name from path, dropping a ".view"
@@ -150,32 +155,25 @@ func (s *Server) authenticate(c *call) bool {
 		return false
 	}
 	m, err := s.cfg.Authenticator.Authenticate(c.r.Context(), cred)
+	if err == nil {
+		c.member = m
+		return true
+	}
+	code, message := opensubsonic.CodeWrongCredentials, "Wrong username or password."
 	switch {
-	case errors.Is(err, ErrWrongCredentials):
-		s.logRefusal(c, opensubsonic.CodeWrongCredentials, cred)
-		c.fail(opensubsonic.CodeWrongCredentials, "Wrong username or password.")
-		return false
 	case errors.Is(err, ErrInvalidAPIKey):
-		s.logRefusal(c, opensubsonic.CodeInvalidAPIKey, cred)
-		c.fail(opensubsonic.CodeInvalidAPIKey, "Invalid API key.")
-		return false
-	case err != nil:
+		code, message = opensubsonic.CodeInvalidAPIKey, "Invalid API key."
+	case !errors.Is(err, ErrWrongCredentials):
 		s.cfg.Logger.Error("subsonic: credential check failed", "method", c.method, "error", err)
 		c.fail(opensubsonic.CodeGeneric, "The server could not check the credential.")
 		return false
 	}
-	c.member = m
-	return true
-}
-
-// logRefusal records a refused credential by its username alone: the
-// token, salt, password, and API key never reach a log.
-func (s *Server) logRefusal(c *call, code opensubsonic.Code, cred Credential) {
-	attrs := []any{"method", c.method, "code", int(code), "username", cred.Username}
-	if s.cfg.ClientIP != nil {
-		attrs = append(attrs, "client_ip", s.cfg.ClientIP(c.r))
-	}
-	s.cfg.Logger.Info("subsonic: credential refused", attrs...)
+	// The username alone is logged: the token, salt, password, and API
+	// key never reach a log.
+	s.cfg.Logger.Info("subsonic: credential refused",
+		"method", c.method, "code", int(code), "username", cred.Username, "client_ip", s.cfg.ClientIP(c.r))
+	c.fail(code, message)
+	return false
 }
 
 // reply answers c with an ok envelope carrying p.
@@ -216,8 +214,8 @@ func notYet(c *call) {
 // echoed in a message.
 func quoted(name string) string {
 	const maxEchoed = 64
-	if len(name) > maxEchoed {
-		name = name[:maxEchoed] + "..."
+	if r := []rune(name); len(r) > maxEchoed {
+		name = string(r[:maxEchoed]) + "..."
 	}
 	return `"` + name + `"`
 }

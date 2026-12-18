@@ -113,24 +113,17 @@ func encodeJSON(h head, p Payload) ([]byte, error) {
 	}
 	var b bytes.Buffer
 	b.WriteString(`{"subsonic-response":`)
-	if p.Name == "" {
-		b.Write(fixed)
-		b.WriteString("}")
-		return b.Bytes(), nil
-	}
-	value, err := json.Marshal(p.Value)
-	if err != nil {
-		return nil, fmt.Errorf("encode %s: %w", p.Name, err)
-	}
-	name, err := json.Marshal(p.Name)
-	if err != nil {
-		return nil, fmt.Errorf("encode payload name: %w", err)
-	}
 	b.Write(fixed[:len(fixed)-1])
-	b.WriteString(",")
-	b.Write(name)
-	b.WriteString(":")
-	b.Write(value)
+	if p.Name != "" {
+		value, err := json.Marshal(p.Value)
+		if err != nil {
+			return nil, fmt.Errorf("encode %s: %w", p.Name, err)
+		}
+		b.WriteString(",")
+		b.WriteString(strconv.Quote(p.Name))
+		b.WriteString(":")
+		b.Write(value)
+	}
 	b.WriteString("}}")
 	return b.Bytes(), nil
 }

@@ -253,7 +253,10 @@ func TestSystem(t *testing.T) {
 // TestNoAppPasswords proves the server's first authenticator refuses
 // every credential: a token with error 40, an API key with error 44.
 func TestNoAppPasswords(t *testing.T) {
-	s := New(Config{Prefix: "/dubplate", Version: "test", Authenticator: NoAppPasswords{}, Logger: slog.New(slog.DiscardHandler)})
+	s := New(Config{
+		Prefix: "/dubplate", Version: "test", Authenticator: NoAppPasswords{}, Logger: slog.New(slog.DiscardHandler),
+		ClientIP: func(*http.Request) string { return "192.0.2.7" },
+	})
 	for query, want := range map[string]string{
 		"u=member&t=token&s=salt": jsonFailed("40", "Wrong username or password."),
 		"apiKey=k":                jsonFailed("44", "Invalid API key."),
