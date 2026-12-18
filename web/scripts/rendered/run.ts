@@ -76,6 +76,7 @@ import {
 import { pageTitle } from '../../src/lib/copy/title.ts';
 import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
 import { ICONS, type IconName } from '../../src/lib/icons.ts';
+import { appPasswordsCaptures, appPasswordsRows } from './app-passwords.ts';
 import { coversCaptures, coversRows } from './covers.ts';
 import { picturesCaptures, picturesRows } from './pictures.ts';
 import { guardedRow, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
@@ -7202,7 +7203,11 @@ async function composeContactSheet(browser: Browser, cells: { width: number; sch
  * states.
  */
 function pageCaptureStates(kit: Kit): CaptureState[] {
-  const pages: PageCapture[] = [...uploadCaptures, ...coversCaptures, ...picturesCaptures, ...setupCaptures];
+  return asCaptureStates([...uploadCaptures, ...coversCaptures, ...picturesCaptures, ...setupCaptures, ...appPasswordsCaptures], kit);
+}
+
+/** `pages`, one page module's capture states or several, as matrix states. */
+function asCaptureStates(pages: PageCapture[], kit: Kit): CaptureState[] {
   return pages.map((capture) => ({
     id: capture.id,
     skipUIFloors: capture.skipUIFloors,
@@ -7224,10 +7229,10 @@ function pageCaptureStates(kit: Kit): CaptureState[] {
  * 1440) each write their own PNG; the other three compose into one
  * contact sheet per state.
  */
-async function captureRows(browser: Browser, endpoints: Endpoints, kit: Kit): Promise<void> {
+async function captureRows(browser: Browser, endpoints: Endpoints, states: CaptureState[]): Promise<void> {
   await mkdir(CAPTURE_DIR, { recursive: true });
   let contexts = 0;
-  for (const state of [...CAPTURE_STATES, ...pageCaptureStates(kit)]) {
+  for (const state of states) {
     const slug = state.id.replace(/\//g, '-');
     const dir = path.join(CAPTURE_DIR, slug);
     await mkdir(dir, { recursive: true });
@@ -7311,7 +7316,54 @@ async function captureRows(browser: Browser, endpoints: Endpoints, kit: Kit): Pr
   process.stderr.write(`capture contexts: ${contexts}\n`);
 }
 
+/**
+ * The app passwords page's rows and capture states alone, the run
+ * `TestRenderedAppPasswords` (`rendered_apppass_test.go`) asks for with
+ * `DUBPLATE_RENDERED_ONLY=app-passwords`. It reads only the base, the
+ * request log, the site name, and the two capture endpoints, and keeps
+ * the full run's page-level refusals.
+ */
+async function appPasswordsOnly(): Promise<void> {
+  const endpoints: Endpoints = {
+    base: requiredEnv('DUBPLATE_RENDERED_BASE_URL'),
+    requestLog: requiredEnv('DUBPLATE_RENDERED_REQUEST_LOG'),
+    siteName: requiredEnv('DUBPLATE_RENDERED_SITE_NAME'),
+    captureMintURL: requiredEnv('DUBPLATE_RENDERED_CAPTURE_MINT_URL'),
+    captureRosterResetURL: requiredEnv('DUBPLATE_RENDERED_CAPTURE_ROSTER_RESET_URL'),
+    brandingBase: '',
+    operatorBase: '',
+    brandingPrimary: '',
+    operatorPrimary: '',
+    adminDisplayName: '',
+    loginLinkOrdering: '',
+    loginLinkSignedIn: '',
+    membersAddLink: '',
+    membersNonAdminLink: '',
+    membersHeaderLink: '',
+    captureInterstitialReadyLink: '',
+    settingKeys: []
+  };
+  prefixWatch = { log: endpoints.requestLog, prefix: new URL(endpoints.base).pathname, seen: 0 };
+  const browser = await launch();
+  const kit = rowKit(browser, endpoints);
+  try {
+    await step('appPasswordsRows', () => appPasswordsRows(kit));
+    await step('captureRows', () => captureRows(browser, endpoints, asCaptureStates(appPasswordsCaptures, kit)));
+    refuseUnclean();
+    await refuseLateLeaks(endpoints);
+  } finally {
+    await browser.close();
+  }
+  if (thrownSteps.length > 0) {
+    throw new Error(`${thrownSteps.length} row steps threw: ${thrownSteps.join(', ')}`);
+  }
+}
+
 async function main(): Promise<void> {
+  if (process.env.DUBPLATE_RENDERED_ONLY === 'app-passwords') {
+    await appPasswordsOnly();
+    return;
+  }
   const endpoints: Endpoints = {
     base: requiredEnv('DUBPLATE_RENDERED_BASE_URL'),
     requestLog: requiredEnv('DUBPLATE_RENDERED_REQUEST_LOG'),
@@ -7418,8 +7470,9 @@ async function main(): Promise<void> {
     await step('coversRows', () => coversRows(kit));
     await step('picturesRows', () => picturesRows(kit));
     await step('setupRows', () => setupRows(kit));
+    await step('appPasswordsRows', () => appPasswordsRows(kit));
     await step('settleGuardSelfTestRow', () => settleGuardSelfTestRow(browser, endpoints));
-    await step('captureRows', () => captureRows(browser, endpoints, kit));
+    await step('captureRows', () => captureRows(browser, endpoints, [...CAPTURE_STATES, ...pageCaptureStates(kit)]));
     refuseUnclean();
     await refuseLateLeaks(endpoints);
   } finally {
