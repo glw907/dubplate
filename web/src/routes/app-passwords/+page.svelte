@@ -11,7 +11,8 @@ each status but `ok`.
 A new password shows once, in the panel over the list, with the
 username and the server address a music app asks for; focus moves to
 the panel's first line. The page never stores the password: a reload,
-leaving the page, or the next make clears it, and a removal keeps it. At the member's cap the form gives
+leaving the page, or the next make clears it, and so does removing it;
+removing another keeps it. At the member's cap the form gives
 way to the line saying so. A removal asks first (`RemoveDialog`) and
 calls nothing until the member confirms.
 -->
@@ -65,6 +66,7 @@ calls nothing until the member confirms.
   let madeLine = $state<HTMLElement | null>(null);
   let nameInput = $state<HTMLInputElement | null>(null);
   let listLine = $state<HTMLElement | null>(null);
+  let capLine = $state<HTMLElement | null>(null);
 
   let pending = $state.raw<AppPassword | null>(null);
   // The control that opened the confirm step, which gets focus back when it closes.
@@ -84,12 +86,13 @@ calls nothing until the member confirms.
       },
       // Only a refusal of the name marks the field; any other (the cap
       // reached from another tab, a failure on the way) leaves the
-      // field as typed and is said by the alert alone.
+      // field as typed and is said by the alert. The re-read may have
+      // replaced the form with the cap line, so focus goes to whichever
+      // of the two is on screen.
       async (failure) => {
-        if (failure.kind !== 'refused' || failure.code !== 'invalid_request') return;
-        nameRefused = true;
+        nameRefused = failure.kind === 'refused' && failure.code === 'invalid_request';
         await tick();
-        nameInput?.focus();
+        (nameInput ?? capLine)?.focus();
       }
     );
   }
@@ -114,14 +117,25 @@ calls nothing until the member confirms.
     // A confirmed removal moves focus itself, once it has settled.
     opener = null;
     nameRefused = false;
+    // The row is gone either way, so focus goes to the line above the
+    // list, which the removal just changed or emptied.
+    const settle = async (): Promise<void> => {
+      await tick();
+      listLine?.focus();
+    };
     void list.write(
-      () => removeMyAppPassword(appPassword.appPasswordId),
-      // The row that held the control is gone, so focus goes to the
-      // line above the list, which the removal just changed or emptied.
       async () => {
-        await tick();
-        listLine?.focus();
-      }
+        // Another tab may have removed it first. The member asked for it
+        // gone, and it is, so that answer counts as done.
+        const result = await removeMyAppPassword(appPassword.appPasswordId);
+        return result.kind === 'refused' && result.code === 'not_found' ? { kind: 'ok', value: null } : result;
+      },
+      async () => {
+        // A removed password signs nothing in, so it is not shown as one to copy.
+        if (made?.appPassword.appPasswordId === appPassword.appPasswordId) made = null;
+        await settle();
+      },
+      settle
     );
   }
 </script>
@@ -172,7 +186,7 @@ calls nothing until the member confirms.
   {/if}
 
   {#if atCap}
-    <p id="app-password-cap">{atCapLine(list.cap)}</p>
+    <p id="app-password-cap" tabindex="-1" bind:this={capLine}>{atCapLine(list.cap)}</p>
   {:else}
     <form onsubmit={submit} class="flow">
       <div class="fieldset">
@@ -185,6 +199,7 @@ calls nothing until the member confirms.
           data-1p-ignore
           data-lpignore="true"
           maxlength="64"
+          pattern=".*\S.*"
           required
           class={['input', nameRefused && 'input-error']}
           aria-invalid={nameRefused || undefined}

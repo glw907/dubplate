@@ -5,8 +5,8 @@ field's look, joined to a copy control that reads "Copied" for two
 seconds after a copy. It is text, not a form field, so no browser
 saves it to restore a session, and it wraps rather than scrolls, so
 a member typing it into a TV or car app reads it whole at 320px.
-Where the browser refuses the clipboard, the press selects the text
-instead, so the member can copy it by hand.
+Where the browser refuses the clipboard, the press moves focus to the
+text and selects it, so the member can copy it by hand.
 -->
 <script lang="ts">
   import { announce } from '#lib/announcer.svelte.js';
@@ -38,7 +38,10 @@ instead, so the member can copy it by hand.
     try {
       await navigator.clipboard.writeText(password);
     } catch {
-      if (text) window.getSelection()?.selectAllChildren(text);
+      if (text) {
+        text.focus();
+        window.getSelection()?.selectAllChildren(text);
+      }
       return;
     }
     press += 1;
@@ -49,7 +52,7 @@ instead, so the member can copy it by hand.
 <div class="join w-full sm:w-auto">
   <!-- DaisyUI's field is a flex box that never wraps, so the password is its own shrinkable item. -->
   <code class="input join-item h-auto min-w-0 flex-1 py-2 font-mono text-[13px] sm:w-72"
-    ><span bind:this={text} class="min-w-0 break-all whitespace-normal select-all">{password}</span></code
+    ><span bind:this={text} tabindex="-1" class="min-w-0 break-all whitespace-normal select-all">{password}</span></code
   >
   <!-- The name starts with the visible word, so a voice command that says "Copied" still finds it. -->
   <button type="button" class="btn join-item" onclick={() => void copy()}
