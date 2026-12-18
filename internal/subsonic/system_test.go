@@ -267,6 +267,22 @@ func TestNoAppPasswords(t *testing.T) {
 	}
 }
 
+// TestRefusalLogIsBounded proves a refused credential's log line carries
+// at most 64 runes of the sent username, so one request cannot write a
+// megabyte of log.
+func TestRefusalLogIsBounded(t *testing.T) {
+	var logs bytes.Buffer
+	s := testServer(t, &logs)
+	long := strings.Repeat("é", 70_000)
+	serve(s, http.MethodGet, "/dubplate/rest/ping?u="+long+"&t=x&s=y")
+	if !strings.Contains(logs.String(), "subsonic: credential refused") {
+		t.Fatalf("no refusal was logged: %s", logs.String())
+	}
+	if want := strings.Repeat("é", 64) + "..."; !strings.Contains(logs.String(), want) || strings.Contains(logs.String(), want[:len(want)-3]+"é") {
+		t.Errorf("the logged username is not cut at 64 runes: %d bytes of log", logs.Len())
+	}
+}
+
 // TestEndpointTable proves the table holds each area's methods once and
 // that none of them is the unauthenticated method.
 func TestEndpointTable(t *testing.T) {
