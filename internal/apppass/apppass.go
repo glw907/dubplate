@@ -43,7 +43,6 @@ var (
 // maxName is the most characters a name holds, as 0016's CHECK does.
 const maxName = 64
 
-// writeWait bounds how long a write waits for the store's write lock.
 const writeWait = 5 * time.Second
 
 // passwordBytes is the randomness of one password: 120 bits, which the

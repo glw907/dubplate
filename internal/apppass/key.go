@@ -19,8 +19,6 @@ import (
 // which every backup leaves out.
 const keyFile = "auth/app-passwords.key"
 
-// keySize is AES-256's key size, and keyMode the only mode the key file
-// may hold.
 const (
 	keySize = 32
 	keyMode = 0o600
@@ -57,7 +55,7 @@ func LoadKey(stateDir string) (*Key, error) {
 		raw, err = mintKey(path)
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("app password key %s: %w", path, err)
 	}
 	block, err := aes.NewCipher(raw)
 	if err != nil {
@@ -68,32 +66,27 @@ func LoadKey(stateDir string) (*Key, error) {
 		return nil, fmt.Errorf("app password key %s: %w", path, err)
 	}
 	sum := sha256.Sum256(raw)
-	k := &Key{aead: aead}
-	copy(k.id[:], sum[:])
-	return k, nil
+	return &Key{aead: aead, id: [8]byte(sum[:8])}, nil
 }
 
-// readKey reads the key file at path after checking its type, mode, and
-// size. A missing file wraps [fs.ErrNotExist].
+// readKey reads the key file at path after checking its type and mode.
+// A missing file wraps [fs.ErrNotExist].
 func readKey(path string) ([]byte, error) {
 	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, fmt.Errorf("app password key: %w", err)
-	}
 	switch {
+	case err != nil:
+		return nil, err
 	case !info.Mode().IsRegular():
-		return nil, fmt.Errorf("app password key %s: not a regular file", path)
+		return nil, errors.New("not a regular file")
 	case info.Mode().Perm() != keyMode:
-		return nil, fmt.Errorf("app password key %s: mode %o, want %o", path, info.Mode().Perm(), keyMode)
-	case info.Size() != keySize:
-		return nil, fmt.Errorf("app password key %s: %d bytes, want %d", path, info.Size(), keySize)
+		return nil, fmt.Errorf("mode %o, want %o", info.Mode().Perm(), keyMode)
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("app password key: %w", err)
+		return nil, err
 	}
 	if len(raw) != keySize {
-		return nil, fmt.Errorf("app password key %s: %d bytes, want %d", path, len(raw), keySize)
+		return nil, fmt.Errorf("%d bytes, want %d", len(raw), keySize)
 	}
 	return raw, nil
 }
@@ -104,40 +97,35 @@ func readKey(path string) ([]byte, error) {
 // moment reads the first one's key instead of replacing it under rows
 // sealed with it.
 func mintKey(path string) ([]byte, error) {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".app-passwords.key.*")
-	if err != nil {
-		return nil, fmt.Errorf("mint the app password key: %w", err)
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
 	raw := make([]byte, keySize)
 	_, _ = rand.Read(raw)
-	if _, err := tmp.Write(raw); err != nil {
-		_ = tmp.Close()
-		return nil, fmt.Errorf("mint the app password key: %w", err)
+	tmp := path + ".mint-" + rand.Text()
+	defer func() { _ = os.Remove(tmp) }()
+	if err := writeSynced(tmp, raw); err != nil {
+		return nil, err
 	}
-	if err := tmp.Chmod(keyMode); err != nil {
-		_ = tmp.Close()
-		return nil, fmt.Errorf("mint the app password key: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return nil, fmt.Errorf("mint the app password key: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return nil, fmt.Errorf("mint the app password key: %w", err)
-	}
-	err = os.Link(tmp.Name(), path)
+	err := os.Link(tmp, path)
 	if errors.Is(err, fs.ErrExist) {
 		return readKey(path)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("mint the app password key: %w", err)
+		return nil, err
 	}
-	if err := atomicfile.SyncDir(dir); err != nil {
-		return nil, fmt.Errorf("mint the app password key: %w", err)
+	return raw, atomicfile.SyncDir(filepath.Dir(path))
+}
+
+// writeSynced creates path, which must not exist, with mode 0600, then
+// writes data and syncs it.
+func writeSynced(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, keyMode)
+	if err != nil {
+		return err
 	}
-	return raw, nil
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	return errors.Join(err, f.Close())
 }
 
 // additional is a seal's additional data: the label, then the row's
