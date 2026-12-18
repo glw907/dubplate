@@ -14,12 +14,9 @@
 
 Live defects, worked before the next milestone.
 
-- [ ] **#374** Give the rendered leg more headroom under its 13-minute timeout `#bug` `#infra` *(2026-12-17)*
-  CI's rendered leg runs from 667s to 769s against a 780s script timeout (`cmd/dubplate-server/rendered_test.go:44`, `Makefile:156`). It failed with `signal: killed` on `9714de5c` of PR #111 and again on the first head of PR #113 (run 50163458521), and each passed on a rerun, and admission now runs inside the rendered server. Left alone, a red gate that clears on rerun trains everyone to rerun it. Raise `renderedScriptTimeout` and `RENDERED_TIMEOUT` together, both below the 25-minute link expiry, or shorten the leg. Found by `folder-admit` (PR #111).
-  Placement: now.
-
 - [ ] **#370** Drop a member's Vorbis-comment picture when admission replaces the cover `#bug` `#pipeline` *(2026-12-16)*
   A picture a member embeds in a Vorbis comment (`METADATA_BLOCK_PICTURE`, `COVERART`, `COVERARTMIME`) survives admission, because `tagio.Write` keeps every comment no field owns (`internal/engine/tagio/write.go:110-120`). Admission kept these comments before `cover-in-files`, and the fix needs new `tagio` behavior: either `Write` drops those keys when it replaces pictures, or admission's tag set owns them. `APPLICATION` blocks and bytes after the last frame are worth the same check. Found by `cover-in-files`' security review (PR #110, High).
+  Geoff ruled on 2026-12-17 that `tagio.Write` drops those three keys when it replaces pictures, so every caller is fixed at one point.
   Placement: now.
 
 ## Milestones
@@ -470,6 +467,13 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 ## On touch
 
 Items that wait for work on a named path.
+
+- [ ] **#357** Rule on a track that stays marked held after the upload it was held against is rejected `#bug` `#upload` *(2026-12-16)*
+  A track the gate marks held against another member's accepted upload stays marked `already_in_library` if that upload
+  is later rejected. `admit-tracks` (PR #108) extended the spec's "on its way from intake's accepted rows" rule to the
+  Library, which widens the case. It needs Geoff's ruling on whether the mark clears.
+  Geoff ruled on 2026-12-17 that the mark clears when the upload it was held against is finally rejected, and not on a pause.
+  Placement: on touch `internal/intake/accept.go`.
 
 - [ ] **#86** Add rung 9's MusicBrainz buy-link capture at admission (PS:759-761) to the streamer spec's "Forward
   hooks the current build owes" (`:945`); hook 12 (a portable layout) already sits at rung 9. `pipeline` builds both.
@@ -1022,18 +1026,20 @@ Items that wait for work on a named path.
 
 Swept first. Each sweep places these items or drops them.
 
-- [ ] **#373** Rule on other cover-art names a member uploads beside `cover.jpg` `#improvement` `#pipeline` *(2026-12-16)*
-  Names such as `folder.jpg`, `front.jpg`, and `cover.png` land beside the library's `cover.jpg`. Some players prefer them, and where the library kept no cover, they become the art. The options are to reserve them all, to move image extras into a subfolder, or to leave them. `cover-in-files` left them, since the spec names only `cover.jpg` (PR #110); reversing that means renaming files in admitted albums. Needs Geoff's ruling.
-  Placement: unplaced.
-
-- [ ] **#368** Confirm that `DUBPLATE_INTAKE_ACCEPT_INCOMPLETE` needs no fresh sign-in `#improvement` `#upload` *(2026-12-16)*
-  The setting is not sensitive, so it changes what the library admits without a fresh sign-in; record 0078 frames it that way, and `uploader-states`' security reviewer (PR #107) asks that Geoff confirm. Needs his ruling.
-  Placement: unplaced.
-
-- [ ] **#357** Rule on a track that stays marked held after the upload it was held against is rejected `#bug` `#upload` *(2026-12-16)*
-  A track the gate marks held against another member's accepted upload stays marked `already_in_library` if that upload
-  is later rejected. `admit-tracks` (PR #108) extended the spec's "on its way from intake's accepted rows" rule to the
-  Library, which widens the case. It needs Geoff's ruling on whether the mark clears.
+- [ ] **#373** Settle how admission lays out and names a member's extra files `#improvement` `#pipeline` *(2026-12-16)*
+  Geoff, 2026-12-17: libraries lean opinionated and correct, and this wants examining before a ruling. Today the audio
+  is fully the server's: record 0081's layout puts each track at `<album artist>/<album>/<track> <title>.flac`
+  (`PlaceAlbum`, `internal/catalog/layout.go`). Extras are not. `ExtraPath` (`layout.go:134-147`) keeps a member's
+  relative path and only makes each component portable, and the gate treats every file that is not audio as an extra
+  (`IsAudio`, `internal/intake/gate/policy.go:68-72`). So `scans/`, `folder.jpg`, `front.jpg`, `cover.png`, `rip.log`,
+  and `notes.txt` land exactly as sent, beside the one `cover.jpg` that `cover-in-files` writes (PR #110). Some players
+  prefer `folder.jpg` over `cover.jpg`, and where the library kept no cover, a member's image becomes the art.
+  Cases: (1) reserve the cover names, which fixes the clash and leaves the rest free; (2) put every non-cover image
+  under one folder such as `Artwork/`, so nothing competes with `cover.jpg`, which is the lean; (3) allowlist the
+  extras the library keeps (artwork, `.cue`, `.log`, booklet PDFs) and refuse the rest. The cost rises with each album
+  admitted and no production album exists yet, so it is cheapest before the launch run over `~/Music` (#207). It is a
+  change to record 0081 (a superseding record) and to `ExtraPath`, and moving an admitted album's extras later means
+  renaming files. Found by `cover-in-files`' security review (PR #110).
   Placement: unplaced.
 
 - [ ] **#339** Bound a check's decode time across an album `#improvement` `#upload` *(2026-12-15)*

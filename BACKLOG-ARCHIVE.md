@@ -2,6 +2,14 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#368** Confirm that `DUBPLATE_INTAKE_ACCEPT_INCOMPLETE` needs no fresh sign-in `#improvement` `#upload` *(2026-12-16 → 2026-12-17)*
+  The setting is not sensitive, so it changes what the library admits without a fresh sign-in; record 0078 frames it that way, and `uploader-states`' security reviewer (PR #107) asks that Geoff confirm. Needs his ruling.
+  Done: Geoff ruled on 2026-12-17 that the setting needs no fresh sign-in: it changes only which new uploads the library takes, is off by default, and is reversible by flipping it back (record 0078).
+
+- [x] **#374** Give the rendered leg more headroom under its 13-minute timeout `#bug` `#infra` *(2026-12-17 → 2026-12-17)*
+  CI's rendered leg runs from 667s to 769s against a 780s script timeout (`cmd/dubplate-server/rendered_test.go:44`, `Makefile:156`). It failed with `signal: killed` on `9714de5c` of PR #111 and again on the first head of PR #113 (run 50163458521), and each passed on a rerun, and admission now runs inside the rendered server. Left alone, a red gate that clears on rerun trains everyone to rerun it. Raise `renderedScriptTimeout` and `RENDERED_TIMEOUT` together, both below the 25-minute link expiry, or shorten the leg. Found by `folder-admit` (PR #111).
+  Done: commit d8ea1f1e raises `renderedScriptTimeout` to 16m and `RENDERED_TIMEOUT` to 21m, both below the fixture's 25-minute link expiry (`TestRendered` checks the first); the merge gate passes.
+
 - [x] **#222** `TestAPI_NoNonStoreValueReachesTheWire` fails now and then. `#bug` `#infra` *(2026-12-10 → 2026-12-17)*
   It scans every `/api/v1` answer for the serve port's digits (`DUBPLATE_SERVE_PORT`, "7391" in one run), and a random
   32-hex submission id can hold them (`cmd/dubplate-server/apimount_test.go:593`). One gate run failed and a fresh rerun
