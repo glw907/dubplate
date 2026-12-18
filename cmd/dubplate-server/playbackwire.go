@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
 
+	"github.com/glw907/dubplate/internal/apppass"
+	"github.com/glw907/dubplate/internal/auth"
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/serve"
 	"github.com/glw907/dubplate/internal/store"
@@ -15,10 +18,22 @@ import (
 // wirePlayback builds the music API's one server and mounts it as the
 // rest subtree, so a music app's server address is the public URL. It
 // reads no session: the server authenticates each request by its own
-// parameters (record 0085).
+// parameters (record 0085), against the members' app passwords.
+//
+// serve has opened the auth leaf and loaded the app password key before
+// it calls wirePlayback, so neither can fail here but by a race with
+// the disk. If one does, the server mounts refusing every credential,
+// and the error is logged.
 func wirePlayback(routes registrar, h *store.Handle, cfg *config.Config, prefix serve.Prefix,
 	send func(ctx context.Context, to, subject, body string) error, clientIP func(*http.Request) string, logger *slog.Logger) {
-	routes.Register(subsonic.RouteName, subsonic.New(subsonic.Config{
+	var authenticator subsonic.Authenticator = subsonic.NoAppPasswords{}
+	wrap := func(next http.Handler) http.Handler { return next }
+	if passwords, err := appPasswordSignIn(h, cfg.StateDir, clientIP, logger); err != nil {
+		logger.Error("playback: music apps cannot sign in", "error", err)
+	} else {
+		authenticator, wrap = passwords, passwords.Wrap
+	}
+	routes.Register(subsonic.RouteName, wrap(subsonic.New(subsonic.Config{
 		Prefix:        prefix.String(),
 		Version:       version,
 		Store:         h,
@@ -27,7 +42,30 @@ func wirePlayback(routes registrar, h *store.Handle, cfg *config.Config, prefix 
 		Send:          send,
 		Now:           time.Now,
 		ClientIP:      clientIP,
-		Authenticator: subsonic.NoAppPasswords{},
+		Authenticator: authenticator,
 		Logger:        logger,
-	}))
+	})))
+}
+
+// appPasswordSignIn builds the Authenticator over the app passwords in
+// h, sealed under the key in stateDir's auth leaf, reading each member's
+// revocation epoch from the same leaf.
+func appPasswordSignIn(h *store.Handle, stateDir string, clientIP func(*http.Request) string, logger *slog.Logger) (*subsonic.AppPasswords, error) {
+	authDir, err := auth.Open(stateDir)
+	if err != nil {
+		return nil, fmt.Errorf("open the auth leaf: %w", err)
+	}
+	key, err := apppass.LoadKey(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	verifier := apppass.NewVerifier(apppass.VerifierConfig{
+		Store:  h,
+		Key:    key,
+		Epochs: auth.NewEpochStore(authDir, logger),
+		Limits: apppass.NewLimits(),
+		Now:    time.Now,
+		Logger: logger,
+	})
+	return subsonic.NewAppPasswords(verifier, clientIP), nil
 }
