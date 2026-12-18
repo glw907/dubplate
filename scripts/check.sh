@@ -255,9 +255,22 @@ leg() {
 }
 
 missing_tools=0
-for tool in go golangci-lint shellcheck ruff gitleaks systemd-analyze; do
+for tool in go golangci-lint shellcheck ruff gitleaks systemd-analyze ffmpeg; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "check.sh: $tool not found; install it." >&2
+    missing_tools=1
+  fi
+done
+if [ "$missing_tools" -eq 1 ]; then
+  exit 1
+fi
+
+# The lossy copies encode through ffmpeg, and the encoder names below are the
+# two formats they write. Their lines print so a run's log shows the build.
+ffmpeg_encoders=$(ffmpeg -hide_banner -encoders 2>/dev/null) || ffmpeg_encoders=""
+for encoder in libopus libmp3lame; do
+  if ! grep -E -m1 "[[:space:]]${encoder}[[:space:]]" <<<"$ffmpeg_encoders"; then
+    echo "check.sh: ffmpeg lists no $encoder encoder; install an ffmpeg built with it." >&2
     missing_tools=1
   fi
 done
@@ -798,8 +811,8 @@ fi
 leg "vale (Go comment prose)"
 # The Go grammar lets Vale read comments by syntax; without it Vale falls back
 # to delimiters and prints W101. The file is committed so no gate run needs the
-# network, and this hash holds it to the build Vale 3.31.0 syncs (the
-# grammar-go.zip asset of vale-cli/vale v3.31.0, MIT).
+# network, and this hash holds it to the build Vale 3.32.0 syncs (the
+# grammar-go.zip asset of vale-cli/vale v3.32.0, MIT).
 vale_grammar=.vale/styles/config/grammars/go.wasm
 vale_grammar_sha256=b199be9187502705b3537cc63012d6f61360d906b947889522768fd563e5ec4a
 if [ "$(sha256sum "$vale_grammar" 2>/dev/null | cut -d' ' -f1)" != "$vale_grammar_sha256" ]; then
