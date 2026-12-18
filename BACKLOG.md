@@ -81,6 +81,26 @@ living); `docs/roster-walk.md` (living). Amended by: #199, the transcoding spec 
 and #44. Needs: `catalog`. Waits on: no open ruling; #199 carries Geoff's transcoding rulings of 2026-11-29 and
 2026-11-30.
 
+- [ ] **#383** Require a recent sign-in to mint an app password `#improvement` `#security` *(2026-12-18)*
+  `create_app_password` needs no recent sign-in, so a stolen session cookie becomes a credential that never expires. Gating it on `DUBPLATE_REAUTH_WINDOW` belongs with the minting page. Found by the `app-passwords` review (PR #121, finding M1); `app-password-page` shipped without it (PR #122).
+  Placement: milestone playback.
+
+- [ ] **#384** Keep a restore from bringing back removed app passwords `#bug` `#security` *(2026-12-18)*
+  A restore onto the same box brings back app passwords removed after its snapshot, so a removed credential signs in again. It needs an auth-leaf record or an epoch bump on restore. Found by the `app-passwords` review (PR #121, finding M3).
+  Placement: milestone playback.
+
+- [ ] **#385** Name a lost app-password key file in a doctor row `#improvement` `#security` *(2026-12-18)*
+  Serve mints a new key without a word when the key file is gone, and every stored app password then reads unreadable. `credential-admin`'s doctor row should name it. Found by the `app-passwords` review (PR #121, finding L3).
+  Placement: milestone playback.
+
+- [ ] **#386** Fix the app-password page's cap and refusal lines `#bug` `#infra` *(2026-12-18)*
+  At a cap of 1 the page reads "1 app passwords", and at a cap of 0 the cap line shows beside the empty state. A refused removal shows the members-page line "That member is no longer in the group. Reload the page.", because the server's `not_found` carries no detail. The spec's "Words" has no line for a refused name, a blank name, or the copy control's label. Found by `app-password-page` (PR #122).
+  Placement: milestone playback.
+
+- [ ] **#387** Restore the 44px target on the phone header's mark `#bug` `#infra` *(2026-12-18)*
+  Below 640px the wordmark is screen-reader only and the mark is 24 by 44, under the visual identity spec's 44px rule. One class in `SiteHeader.svelte` reverses it, and no spec says what the phone header becomes. Found by `app-password-page` (PR #122).
+  Placement: milestone playback.
+
 - [ ] **#199** Write the transcoding spec that amends the streamer spec's "Streaming and transcoding"
   (`docs/specs/2026-09-07-streamer-2-0-design.md:511`) from `docs/research/2026-11-29-ios-streaming.md`. Every lossy
   copy is made ahead of time, at intake and in one backfill, and served as a complete file with ranges: Ogg Opus at
@@ -1025,6 +1045,14 @@ Items that wait for work on a named path.
 ## Unplaced
 
 Swept first. Each sweep places these items or drops them.
+
+- [ ] **#388** Stop logging a refused username as typed `#bug` `#security` *(2026-12-18)*
+  `internal/subsonic/server.go` logs a refused username as typed, so a member who pastes an app password into the username field puts it in the log. Low severity, and it predates the `sign-in` task. Found in `sign-in` (PR #123).
+  Placement: unplaced.
+
+- [ ] **#389** Share the sign-in limiter with `internal/auth` `#improvement` `#infra` *(2026-12-18)*
+  `internal/apppass/limit.go` copies the address keying and keyed buckets of `internal/auth/limit.go`, because `apppass` may not import `auth`. Sharing them needs a new leaf package. Found in `sign-in` (PR #123).
+  Placement: unplaced.
 
 - [ ] **#373** Settle how admission lays out and names a member's extra files `#improvement` `#pipeline` *(2026-12-16)*
   Geoff, 2026-12-17: libraries lean opinionated and correct, and this wants examining before a ruling. Today the audio
