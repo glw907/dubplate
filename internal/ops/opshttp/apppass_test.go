@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -23,8 +22,9 @@ import (
 
 // appPasswordMount builds a mount whose app password operations run
 // against a real store under a fresh key, with a cap of limit, for the
-// member it adds; every other seam is a fake.
-func appPasswordMount(t *testing.T, limit int) *mount {
+// member it adds; every other seam is a fake. Only the fixture's mount
+// is set, for its post method.
+func appPasswordMount(t *testing.T, limit int) *fixture {
 	t.Helper()
 	stateDir := t.TempDir()
 	h, err := store.OpenServe(t.Context(), stateDir, store.ServeOptions{
@@ -63,16 +63,7 @@ func appPasswordMount(t *testing.T, limit int) *mount {
 	if !ok {
 		t.Fatalf("NewMount returned %T, want *mount", handler)
 	}
-	return mounted
-}
-
-// postTo sends one operation's JSON body to m.
-func postTo(m *mount, op ops.Op, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, mountPrefix+"/api/v1/"+string(op), strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	m.ServeHTTP(rec, req)
-	return rec
+	return &fixture{m: mounted}
 }
 
 // TestAppPasswordOps proves the member's three operations over a real
@@ -87,7 +78,7 @@ func TestAppPasswordOps(t *testing.T) {
 	m := appPasswordMount(t, 10)
 	var passwords, ids []string
 	for i := range 10 {
-		rec := postTo(m, ops.OpCreateAppPassword, `{"name":"Phone `+strconv.Itoa(i)+`"}`)
+		rec := m.post(ops.OpCreateAppPassword, `{"name":"Phone `+strconv.Itoa(i)+`"}`)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("create %d = %d %s, want 200", i+1, rec.Code, rec.Body)
 		}
@@ -102,7 +93,7 @@ func TestAppPasswordOps(t *testing.T) {
 		ids = append(ids, made.AppPassword.AppPasswordID.String())
 	}
 
-	rec := postTo(m, ops.OpCreateAppPassword, `{"name":"One too many"}`)
+	rec := m.post(ops.OpCreateAppPassword, `{"name":"One too many"}`)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("the 11th create = %d %s, want 409", rec.Code, rec.Body)
 	}
@@ -113,7 +104,7 @@ func TestAppPasswordOps(t *testing.T) {
 		t.Errorf("the 11th create's detail = %q, want app_password_cap", detail)
 	}
 
-	list := postTo(m, ops.OpListMyAppPasswords, `{}`)
+	list := m.post(ops.OpListMyAppPasswords, `{}`)
 	if list.Code != http.StatusOK {
 		t.Fatalf("list = %d %s", list.Code, list.Body)
 	}
@@ -125,11 +116,11 @@ func TestAppPasswordOps(t *testing.T) {
 		t.Errorf("list carries %d app passwords and cap %d, want 10 and 10", len(listed.AppPasswords), listed.Cap)
 	}
 
-	removal := postTo(m, ops.OpRemoveMyAppPassword, `{"app_password_id":"`+ids[0]+`"}`)
+	removal := m.post(ops.OpRemoveMyAppPassword, `{"app_password_id":"`+ids[0]+`"}`)
 	if removal.Code != http.StatusOK || removal.Body.String() != "{}" {
 		t.Errorf("remove = %d %s, want 200 {}", removal.Code, removal.Body)
 	}
-	again := postTo(m, ops.OpRemoveMyAppPassword, `{"app_password_id":"`+ids[0]+`"}`)
+	again := m.post(ops.OpRemoveMyAppPassword, `{"app_password_id":"`+ids[0]+`"}`)
 	if again.Code != http.StatusNotFound {
 		t.Errorf("a second removal of one app password = %d %s, want 404", again.Code, again.Body)
 	}
@@ -141,7 +132,7 @@ func TestAppPasswordOps(t *testing.T) {
 		}
 	}
 
-	if rec := postTo(m, ops.OpCreateAppPassword, `{"name":"After a removal"}`); rec.Code != http.StatusOK {
+	if rec := m.post(ops.OpCreateAppPassword, `{"name":"After a removal"}`); rec.Code != http.StatusOK {
 		t.Errorf("a create below the cap after a removal = %d %s, want 200", rec.Code, rec.Body)
 	}
 }
@@ -165,7 +156,7 @@ func TestAppPasswordOpsRefusals(t *testing.T) {
 		{"an id no app password has", ops.OpRemoveMyAppPassword, `{"app_password_id":"` + testHandle + `"}`, http.StatusNotFound},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if rec := postTo(m, tt.op, tt.body); rec.Code != tt.want {
+			if rec := m.post(tt.op, tt.body); rec.Code != tt.want {
 				t.Errorf("%s = %d %s, want %d", tt.op, rec.Code, rec.Body, tt.want)
 			}
 		})
