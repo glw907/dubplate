@@ -59,3 +59,78 @@ export const UNREADABLE_LINE = 'This app password stopped working when dubplate 
 
 /** The list's empty state. */
 export const APP_PASSWORDS_EMPTY = 'No app passwords yet.';
+
+/*
+ * The admin's pages: every member's app passwords, at
+ * `app-passwords/admin`, and the listening volume view.
+ */
+
+/** The admin list's title and `h1`, and the link to it from the listening volume view. */
+export const MEMBERS_APP_PASSWORDS_TITLE = 'Members’ app passwords';
+
+/** The admin list's column headings, in order. */
+export const ADMIN_LIST_COLUMNS = {
+  name: 'Name',
+  member: 'Member',
+  made: 'Made',
+  lastUsed: 'Last used',
+  addresses: 'Addresses in 7 days',
+  remove: 'Remove'
+} as const;
+
+/** The admin list's empty state. */
+export const ADMIN_APP_PASSWORDS_EMPTY = 'No member has an app password yet.';
+
+/** A Last used cell for an app password no music app has signed in with. */
+export const NEVER_USED = 'Never';
+
+/** The admin's confirm step for removing a member's app password. */
+export function confirmAdminRemoveLine(name: string, member: string): string {
+  return `Remove ${name}, ${member}’s app password? Apps that use it stop signing in.`;
+}
+
+/** The cap override field's label, under the member's name. */
+export const CAP_LABEL = 'App passwords allowed';
+
+/** The cap override field's hint, naming the library's own limit. */
+export function capHintLine(n: number): string {
+  return `Leave empty to use the library’s limit of ${n}.`;
+}
+
+/** The success line for a saved cap override. */
+export function capSavedLine(member: string): string {
+  return `Saved ${member}’s limit.`;
+}
+
+/** The volume view's title, its `h1`, and the header's nav label for an admin. */
+export const LISTENING_VOLUME_TITLE = 'Listening volume';
+
+/** The volume view's column headings, in order. */
+export const VOLUME_COLUMNS = {
+  member: 'Member',
+  source: 'App password or share',
+  sent: 'Sent in 24 hours',
+  tracks: 'Tracks in 24 hours'
+} as const;
+
+/** The source cell for a row a shared link sent, which has no name of its own. */
+export const SHARED_LINK = 'Shared link';
+
+/** The week's streams, one total for everyone (ruling 5). */
+export function weekStreamsLine(n: number): string {
+  return `Streams this week, everyone: ${n.toLocaleString()}`;
+}
+
+/** The volume view's empty state. */
+export const VOLUME_EMPTY = 'Nothing streamed in the last 24 hours.';
+
+/** The volume notice setting's label. */
+export const VOLUME_NOTICE_LABEL = 'Tell me when a member streams more tracks in a day than';
+
+/** The first half of a saved setting's line; the deck's `SETTING_APPLY` line follows it. */
+export const SAVED = 'Saved.';
+
+/** The success line for the admin's removal of a member's app password. */
+export function removedAppPasswordLine(name: string, member: string): string {
+  return `Removed ${name}, ${member}’s app password.`;
+}

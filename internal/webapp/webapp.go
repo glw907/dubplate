@@ -7,8 +7,8 @@
 // what the web app answers once it has. [New] takes resolved values and
 // reads no configuration of its own, and no handler here gates a
 // request: the caller wraps the upload and app passwords documents in the member gate and
-// the members, server settings, covers and photos, and setup documents
-// in the admin gate.
+// the members, server settings, covers and photos, setup, listening
+// volume, and admin app passwords documents in the admin gate.
 package webapp
 
 import (
@@ -35,6 +35,7 @@ const (
 	CoversAndPhotosRouteName = "covers-and-photos"
 	SetUpRouteName           = "set-up"
 	AppPasswordsRouteName    = "app-passwords"
+	ListeningVolumeRouteName = "listening-volume"
 	AssetsRouteName          = "_app"
 	FontsRouteName           = "fonts"
 	FaviconSVGRouteName      = "favicon.svg"
@@ -43,6 +44,12 @@ const (
 	BrandingRouteName        = "branding.css"
 	OperatorCSSRouteName     = "operator.css"
 )
+
+// AdminAppPasswordsPath is where the admin's list of every member's app
+// passwords answers, relative to the owned prefix. It sits inside the
+// AppPasswordsRouteName subtree, beside the member's own page, under
+// the admin gate where that page is under the member gate.
+const AdminAppPasswordsPath = "/" + AppPasswordsRouteName + "/admin"
 
 // Config is what [New] builds the routes from. Only [FromEnviron]
 // sets its unexported settings, so every Config New reads carries
@@ -81,9 +88,11 @@ type Config struct {
 // Routes are the http.Handlers [New] builds, each answering under its
 // own subtree name. OperatorCSS is nil when no operator stylesheet is
 // configured, which leaves its path to the shell's 404. Upload,
-// AppPasswords, Members, ServerSettings, CoversAndPhotos, and SetUp are documents
-// with no gate of their own, so none is ever mounted except behind its
-// gate. NotFound answers 404 with the not-found document; it is the
+// AppPasswords, AppPasswordsAdmin, Members, ServerSettings,
+// CoversAndPhotos, SetUp, and ListeningVolume are documents with no gate
+// of their own, so none is ever mounted except behind its gate.
+// AppPasswordsAdmin answers at AdminAppPasswordsPath, inside the
+// AppPasswords subtree, so the caller routes that one path to it. NotFound answers 404 with the not-found document; it is the
 // answer for an unclaimed path, a gate's refusal, and a document
 // router's miss alike, so the three are one document byte for byte.
 type Routes struct {
@@ -94,12 +103,16 @@ type Routes struct {
 	CoversAndPhotos http.Handler
 	SetUp           http.Handler
 	AppPasswords    http.Handler
-	NotFound        http.Handler
-	Assets          http.Handler
-	Fonts           http.Handler
-	Icons           http.Handler
-	Branding        http.Handler
-	OperatorCSS     http.Handler
+	// AppPasswordsAdmin is the admin's list of every member's app
+	// passwords.
+	AppPasswordsAdmin http.Handler
+	ListeningVolume   http.Handler
+	NotFound          http.Handler
+	Assets            http.Handler
+	Fonts             http.Handler
+	Icons             http.Handler
+	Branding          http.Handler
+	OperatorCSS       http.Handler
 }
 
 // New reads the build tree build and returns the routes. It builds

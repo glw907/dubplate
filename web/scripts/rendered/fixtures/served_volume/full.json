@@ -1,0 +1,35 @@
+{
+  "week_streams": 1450,
+  "rows": [
+    {
+      "user_id": "b9910000000000000000000000000001",
+      "username": "dana",
+      "display_name": "Dana Okafor",
+      "app_password_id": "a9910000000000000000000000000001",
+      "app_password_name": "Amperfy on my phone",
+      "share_id": null,
+      "bytes": 1230000000,
+      "tracks": 125
+    },
+    {
+      "user_id": "b9910000000000000000000000000001",
+      "username": "dana",
+      "display_name": "Dana Okafor",
+      "app_password_id": null,
+      "app_password_name": "",
+      "share_id": "c9910000000000000000000000000001",
+      "bytes": 40000000,
+      "tracks": 25
+    },
+    {
+      "user_id": "b9910000000000000000000000000003",
+      "username": "sam",
+      "display_name": "Sam Ruiz",
+      "app_password_id": "a9910000000000000000000000000004",
+      "app_password_name": "Substreamer in the car",
+      "share_id": null,
+      "bytes": 310000000,
+      "tracks": 50
+    }
+  ]
+}

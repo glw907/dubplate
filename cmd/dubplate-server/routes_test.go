@@ -77,6 +77,7 @@ var routeInventory = map[string]routeRow{
 
 	webapp.ServerSettingsRouteName:  {class: routeAdmin, method: http.MethodGet, path: "/" + webapp.ServerSettingsRouteName},
 	webapp.CoversAndPhotosRouteName: {class: routeAdmin, method: http.MethodGet, path: "/" + webapp.CoversAndPhotosRouteName},
+	webapp.ListeningVolumeRouteName: {class: routeAdmin, method: http.MethodGet, path: "/" + webapp.ListeningVolumeRouteName},
 }
 
 // A recordingRegistrar forwards every registration to its shell and
@@ -240,6 +241,71 @@ func TestServerSettingsRoute_ServesAdminsOnly(t *testing.T) {
 		if rec.Code != http.StatusNotFound || rec.Body.String() != unclaimed.Body.String() {
 			t.Errorf("%s: GET = %d %.60q, want the gate's 404", who, rec.Code, rec.Body)
 		}
+	}
+}
+
+// TestAdminPlaybackRoutes_ServeAdminsOnly proves the listening volume
+// document and the admin's app passwords list answer a verified admin
+// with a page, never cached, and answer a signed-in non-admin, a visitor
+// with no session, and a forged session the gate's 404, the unclaimed
+// path's. The member's own app passwords page beside the admin list
+// still answers that member, so the admin gate covers the one path and
+// not its parent.
+func TestAdminPlaybackRoutes_ServeAdminsOnly(t *testing.T) {
+	environ := rosterAPIEnviron(t)
+	shell, err := buildServeShell(t, environ)
+	if err != nil {
+		t.Fatalf("buildServeShell: %v", err)
+	}
+	handler := shell.Handler()
+	get := func(target, session string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, sessionRequest(http.MethodGet, target, session, "", ""))
+		return rec
+	}
+	unclaimed := get("/dubplate/no-such-route", "")
+	admin := mintServeSession(t, environ, rosterAdminAddress, time.Now())
+	member := mintServeSession(t, environ, rosterMemberAddress, time.Now())
+
+	for _, target := range []string{"/dubplate/listening-volume", "/dubplate/app-passwords/admin"} {
+		t.Run(target, func(t *testing.T) {
+			rec := get(target, admin)
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<html") {
+				t.Fatalf("admin GET = %d %.80q, want the page", rec.Code, rec.Body)
+			}
+			if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", got)
+			}
+			for who, session := range map[string]string{"a non-admin": member, "no session": "", "a forged one": "not-a-session"} {
+				rec := get(target, session)
+				if rec.Code != http.StatusNotFound || rec.Body.String() != unclaimed.Body.String() {
+					t.Errorf("%s: GET = %d %.60q, want the gate's 404", who, rec.Code, rec.Body)
+				}
+			}
+		})
+	}
+
+	// A signed-in non-admin meets the unclaimed path's 404 on the split's
+	// edges too: the admin path with a trailing slash, and every method.
+	for _, tt := range []struct{ method, target string }{
+		{http.MethodGet, "/dubplate/app-passwords/admin/"},
+		{http.MethodHead, "/dubplate/app-passwords/admin"},
+		{http.MethodPost, "/dubplate/app-passwords/admin"},
+		{http.MethodPost, "/dubplate/listening-volume"},
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, sessionRequest(tt.method, tt.target, member, "same-origin", ""))
+		if rec.Code != http.StatusNotFound || (tt.method != http.MethodHead && rec.Body.String() != unclaimed.Body.String()) {
+			t.Errorf("a non-admin's %s %s = %d %.60q, want the unclaimed path's 404", tt.method, tt.target, rec.Code, rec.Body)
+		}
+	}
+
+	own := get("/dubplate/app-passwords", member)
+	if own.Code != http.StatusOK || !strings.Contains(own.Body.String(), "<html") {
+		t.Errorf("a member's GET of their own app passwords page = %d %.80q, want the page", own.Code, own.Body)
+	}
+	if signedOut := get("/dubplate/app-passwords", ""); signedOut.Code != http.StatusSeeOther {
+		t.Errorf("a visitor's GET of the app passwords page = %d, want 303 to sign in", signedOut.Code)
 	}
 }
 
