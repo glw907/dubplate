@@ -367,13 +367,13 @@ func (a album) add(ctx context.Context, tx *store.Tx, coll id.ID, owner identity
 // audio alone, but the fixture builds several albums from the same seed
 // tones, so the key here also covers the album's names.
 func (a album) key() []byte {
-	h := sha256.New()
 	artist, title := albumNames(a.tags)
-	fmt.Fprintf(h, "%q\t%q\n", artist, title)
+	b := fmt.Appendf(nil, "%q\t%q\n", artist, title)
 	for _, t := range a.tracks {
-		h.Write(t.info.MD5[:])
+		b = append(b, t.info.MD5[:]...)
 	}
-	return h.Sum(nil)
+	sum := sha256.Sum256(b)
+	return sum[:]
 }
 
 // credit returns the credit of an artist with no MusicBrainz id.
