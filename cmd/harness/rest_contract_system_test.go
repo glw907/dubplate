@@ -69,7 +69,7 @@ func TestRestContractSystem(t *testing.T) {
 		{"error 40", "ping", "u=member&t=wrong&s=salt", false},
 		{"error 42", "getLicense", "u=member&p=secret", false},
 		{"error 43", "ping", "apiKey=k&u=member", false},
-		{"error 0", "getScanStatus", signedIn, false},
+		{"error 0", "jukeboxControl", signedIn, false},
 		{"indexes empty", "getIndexes", signedIn, false},
 		{"artist info empty", "getArtistInfo", signedIn, false},
 		{"artist info 2 empty", "getArtistInfo2", signedIn, false},

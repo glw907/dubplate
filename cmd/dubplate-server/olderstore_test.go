@@ -36,6 +36,7 @@ var migrationTables = map[int][]string{
 	13: {"track_artists", "album_artists", "artists"},
 	15: {"run_reservations"},
 	16: {"app_password_caps", "app_password_uses", "app_passwords"},
+	17: {"wire_id_counter"},
 }
 
 // migrationUndo names, per migration file's version, the statements
@@ -86,6 +87,15 @@ var migrationUndo = map[int][]string{
 		"ALTER TABLE albums DROP COLUMN origin_dir", "ALTER TABLE tracks DROP COLUMN origin_path",
 	},
 	14: {"ALTER TABLE albums DROP COLUMN cover_hash"},
+	// The trigger names wire_id, so it goes before the column. The
+	// backfilled credits are rows of 0013's tables, which a fresh store
+	// holds none of.
+	17: {
+		"DROP TRIGGER collections_wire_id", "DROP INDEX collections_wire_id",
+		"ALTER TABLE collections DROP COLUMN wire_id",
+		"DROP INDEX tracks_album", "DROP INDEX album_artists_artist", "DROP INDEX track_artists_artist",
+		"DROP INDEX artists_name",
+	},
 	// 0013 added release columns to 0012's albums and tracks; its three
 	// credit tables go with the version's tables.
 	13: {

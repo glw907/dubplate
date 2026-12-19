@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
-	"log/slog"
 	"testing"
 	"time"
 
@@ -26,15 +25,7 @@ func deadline(t *testing.T) context.Context {
 // openStore returns a migrated store under a fresh state directory.
 func openStore(t *testing.T) *store.Handle {
 	t.Helper()
-	h, err := store.OpenServe(deadline(t), t.TempDir(), store.ServeOptions{
-		BusyTimeout:   5 * time.Second,
-		MigrationWait: 30 * time.Second,
-		Keep:          1,
-		Logger:        slog.New(slog.DiscardHandler),
-	})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
+	h := openStoreAt(t, t.TempDir())
 	t.Cleanup(func() { _ = h.Close() })
 	return h
 }
