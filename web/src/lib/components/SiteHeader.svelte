@@ -27,8 +27,9 @@ does an admin read that goes through ({@link noteAdmin}); a `forbidden`
 answer there or a sign-out clears it. The hint only shows a link; the
 server gates the page and its data. With the third control the admin's
 bar keeps every gap and padding at its narrow step so the wordmark still
-fits from `sm`, and below `sm` the bar wraps to a second row rather than
-clip.
+fits from `sm`. Below `sm` no row holds three text controls at the
+pinned height, so the link shows from `sm` only; the admin list links
+to the volume view at every width.
 
 Sign-out leaves for the login page's signed-out state only when the
 server answers 2xx with `signed_out`. Any other answer leaves the
@@ -128,8 +129,8 @@ live region.
 </script>
 
 <header class="site-header bg-neutral text-neutral-content">
-  <div class={['navbar content-measure', adminHint ? 'min-h-16 flex-wrap gap-1' : 'h-16 gap-2 xs:gap-4']}>
-    <nav class={['navbar-start w-auto flex-1', adminHint ? 'flex-wrap gap-1' : 'gap-1 xs:gap-4']}>
+  <div class={['navbar content-measure h-16', adminHint ? 'gap-1' : 'gap-2 xs:gap-4']}>
+    <nav class={['navbar-start w-auto flex-1', adminHint ? 'gap-1' : 'gap-1 xs:gap-4']}>
       <a href={resolve('upload')} class="flex min-h-11 shrink-0 items-center gap-1 text-neutral-content xs:gap-2">
         <Mark size={32} class="size-6 xs:size-8" />
         <span class="display sr-only text-xl xs:text-2xl sm:not-sr-only">dubplate</span>
@@ -142,7 +143,7 @@ live region.
       {#if adminHint}
         <a
           href={resolve('listening-volume')}
-          class="btn btn-ghost px-2 text-neutral-content"
+          class="btn btn-ghost px-2 text-neutral-content max-sm:hidden"
           aria-current={page.url.pathname === resolve('listening-volume') ? 'page' : undefined}>{LISTENING_VOLUME_TITLE}</a
         >
       {/if}
