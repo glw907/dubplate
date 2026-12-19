@@ -81,6 +81,10 @@ living); `docs/roster-walk.md` (living). Amended by: #199, the transcoding spec 
 and #44. Needs: `catalog`. Waits on: no open ruling; #199 carries Geoff's transcoding rulings of 2026-11-29 and
 2026-11-30.
 
+- [ ] **#393** Finish adjudicating dubplate's answers against Navidrome's `seed` and `music-folders` sessions `#improvement` `#pipeline` *(2026-12-19)*
+  `oracle-fix` (PR #134) took unledgered findings from 999 to 397 on `seed` and from 4,846 to 1,228 on `music-folders`, and merged with claim 1 (zero) unmet. About 17 divergence classes remain against the 12 new ledger rows the spec allowed. Zero needs more fixes plus either ledger rows that span endpoints and sessions, or a larger bound. Geoff accepted the partial merge on 2026-12-19.
+  Placement: milestone playback.
+
 - [ ] **#392** Bound the cover-sizing queue before `shares` serves art `#bug` `#security` *(2026-12-18)*
   `internal/pictures/size.go` reads the whole file before it waits for the one sizing slot, so many concurrent requests at distinct sizes queue with no bound, each holding up to 10 MB, and starve every member's sized covers. It must be fixed before the `shares` task serves art to anyone holding a link. The fix takes the slot, or a waiter bound like `maxSearches` in `internal/pictures/search.go`, before the file read, and answers busy past it. Found by the `art` review (PR #131); its four Lows stay in that body.
   Placement: milestone playback.
