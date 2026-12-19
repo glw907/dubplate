@@ -12,11 +12,15 @@ import (
 
 // HarnessSubmission writes, in tx, the admitted album submission that a
 // catalog album entered without an upload stands on, owned by owner in
-// collection coll at time at, and returns its id. The row carries no files
-// and reserves no bytes. Its one caller is the OpenSubsonic harness's
-// dubplate recorder (internal/harness/subsonic/record/dubplate), which
-// enters a fixture library into a temporary store; no server path calls it,
-// because a member's album is admitted only through the gate.
+// collection coll at time at, and returns its id.
+//
+// The row skips the gate on purpose: it carries no files, no album key,
+// and no gate verdict, and it reserves no bytes. Its one caller is the
+// OpenSubsonic harness's dubplate recorder
+// (internal/harness/subsonic/record/dubplate), which enters a fixture
+// library into a temporary store. A member's album is admitted only through
+// the gate, so internal/archtest's TestOnlyTheHarnessWritesUngatedSubmissions
+// fails any non-test reference outside internal/harness.
 func HarnessSubmission(ctx context.Context, tx *store.Tx, coll id.ID, owner identity.UserID, at int64) (id.ID, error) {
 	sub := id.New()
 	if _, err := tx.Exec(ctx, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state,
