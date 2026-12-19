@@ -81,6 +81,10 @@ living); `docs/roster-walk.md` (living). Amended by: #199, the transcoding spec 
 and #44. Needs: `catalog`. Waits on: no open ruling; #199 carries Geoff's transcoding rulings of 2026-11-29 and
 2026-11-30.
 
+- [ ] **#392** Bound the cover-sizing queue before `shares` serves art `#bug` `#security` *(2026-12-18)*
+  `internal/pictures/size.go` reads the whole file before it waits for the one sizing slot, so many concurrent requests at distinct sizes queue with no bound, each holding up to 10 MB, and starve every member's sized covers. It must be fixed before the `shares` task serves art to anyone holding a link. The fix takes the slot, or a waiter bound like `maxSearches` in `internal/pictures/search.go`, before the file read, and answers busy past it. Found by the `art` review (PR #131); its four Lows stay in that body.
+  Placement: milestone playback.
+
 - [ ] **#390** Contain ffmpeg's parse of uploaded audio `#improvement` `#security` *(2026-12-18)*
   ffmpeg parses uploaded audio with all of serve's access, so a crafted file that reaches a decoder bug runs with the server's reach. The fix is a separate unit or Landlock. It lands before launch. Found by the `copies-encode` review (PR #128, finding M2).
   Placement: milestone playback.
