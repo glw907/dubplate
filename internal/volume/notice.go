@@ -22,11 +22,13 @@ type crossing struct {
 
 // cross reads the distinct tracks served in the window to user and
 // moves user's volume_notices row: it writes the row and returns the
-// crossing when the count first passes the line, and removes it when the
-// count is back under, so the next pass is a new crossing. It returns
-// nil when no notice is due. The line is floor or half the library's
-// tracks, whichever is larger; the library is counted only once the
-// member is past the floor.
+// crossing when the count first passes the line, and removes it once the
+// count falls to the clear mark, a tenth under the line, so the next
+// pass is a new crossing. The gap between the two keeps a member whose
+// count moves by a track either side of the line, as rows leave the
+// window, from sending a notice each time. It returns nil when no notice
+// is due. The line is floor or half the library's tracks, whichever is
+// larger; the library is counted only when the count is near the floor.
 func cross(ctx context.Context, tx *store.Tx, user id.ID, floor int, now time.Time) (*crossing, error) {
 	since := now.Add(-window).UnixMicro()
 	var tracks int
@@ -37,19 +39,23 @@ func cross(ctx context.Context, tx *store.Tx, user id.ID, floor int, now time.Ti
 				WHERE s.user_id = ?1 AND s.served_at > ?2)`, user, since).Scan(&tracks); err != nil {
 		return nil, fmt.Errorf("count the member's tracks: %w", err)
 	}
-	over := tracks > floor
-	if over {
+	line := floor
+	if tracks > clearMark(floor) {
 		var library int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM tracks`).Scan(&library); err != nil {
 			return nil, fmt.Errorf("count the library's tracks: %w", err)
 		}
-		over = tracks > library/2
+		line = max(floor, library/2)
 	}
 
-	if !over {
+	switch {
+	case tracks <= clearMark(line):
 		if _, err := tx.Exec(ctx, `DELETE FROM volume_notices WHERE user_id = ?`, user); err != nil {
 			return nil, fmt.Errorf("clear the member's crossing: %w", err)
 		}
+		return nil, nil
+	case tracks <= line:
+		// Between the marks: a crossing stands, and none begins.
 		return nil, nil
 	}
 	res, err := tx.Exec(ctx, `INSERT INTO volume_notices (user_id, crossed_at, tracks) VALUES (?, ?, ?)
@@ -84,6 +90,12 @@ func cross(ctx context.Context, tx *store.Tx, user id.ID, floor int, now time.Ti
 		return nil, fmt.Errorf("read the member's app passwords: %w", err)
 	}
 	return c, nil
+}
+
+// clearMark is the count at or under which a crossing of line ends: nine
+// tenths of it, rounded down.
+func clearMark(line int) int {
+	return line * 9 / 10
 }
 
 // notify mails each live admin c's notice. It runs after the crossing

@@ -27,8 +27,8 @@ CREATE INDEX served_by_time ON served (served_at);
 
 -- One row for each member whose distinct tracks in 24 hours are past
 -- the notice line: the row is written when the admins are told, and
--- removed once the member is back under it, so each crossing sends one
--- notice. crossed_at is Unix microseconds, and tracks the count that
+-- removed once the count falls a tenth under the line, so each crossing
+-- sends one notice. crossed_at is Unix microseconds, and tracks the count that
 -- crossed.
 CREATE TABLE volume_notices (
 	user_id BLOB NOT NULL PRIMARY KEY REFERENCES users (id),

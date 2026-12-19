@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/glw907/dubplate/internal/id"
@@ -84,8 +85,11 @@ type Counted struct {
 	s     Source
 	bytes int64
 	// ranged is set once the answer reads through [Counted.Reader], and
-	// first once that read takes the file's first byte.
-	ranged, first bool
+	// first once that read takes the file's first byte. A multipart
+	// answer reads in a goroutine of its own, which may still be reading
+	// when a client that hung up ends the answer, so first is atomic.
+	ranged bool
+	first  atomic.Bool
 }
 
 // Reader returns f, read through c so that c knows whether the answer
@@ -114,7 +118,7 @@ func (f *firstByte) Seek(offset int64, whence int) (int64, error) {
 func (f *firstByte) Read(b []byte) (int, error) {
 	n, err := f.ReadSeeker.Read(b)
 	if n > 0 && f.pos == 0 {
-		f.c.first = true
+		f.c.first.Store(true)
 	}
 	f.pos += int64(n)
 	return n, err
@@ -149,7 +153,7 @@ func (c *Counted) Done() {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.r.Context()), countWait)
 	defer cancel()
 	s := c.s
-	if c.ranged && !c.first {
+	if c.ranged && !c.first.Load() {
 		s.Track, s.Album = id.ID{}, id.ID{}
 	}
 	if err := c.m.served(ctx, s, c.bytes); err != nil {

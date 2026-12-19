@@ -217,13 +217,16 @@ func TestServedPrunes(t *testing.T) {
 
 // TestNotice proves the admins hear once for each crossing of the
 // notice line: two crossings a day apart send two notices, and a
-// request past the line within a crossing sends none. The line is the
-// floor or half the library's tracks, whichever is larger. Fixture
-// state: a store holding the admin amy, the member cy, and bo with app
-// passwords "Amperfy" and "Tempus", and an album of 4 tracks.
+// request past the line within a crossing sends none. A crossing ends
+// only a tenth under the line, so a dip to the line and back sends none.
+// The line is the floor or half the library's tracks, whichever is
+// larger. Fixture state: a store holding the admin amy, the member cy,
+// and bo with app passwords "Amperfy" and "Tempus", and an album of 4
+// tracks, or 20 for the dip.
 //
 // Mutations: the notice sent on every request past the line (the
-// fourth track sends a second notice); the line read as the floor alone
+// fourth track sends a second notice); the crossing cleared at the line
+// (the dip sends a second notice); the line read as the floor alone
 // (floor 1 sends at the second track).
 func TestNotice(t *testing.T) {
 	t.Run("two crossings a day apart", func(t *testing.T) {
@@ -252,6 +255,25 @@ func TestNotice(t *testing.T) {
 		want = append(want, boNotice(3, "Tempus"))
 		if !slices.Equal(f.sent, want) {
 			t.Errorf("after a second crossing a day later, sent %+v, want %+v", f.sent, want)
+		}
+	})
+
+	t.Run("a dip of one track under the line", func(t *testing.T) {
+		// The line is 10 of 20 tracks, and a crossing ends at 9.
+		f := newFixture(t, 20, "Amperfy")
+		f.floor = 10
+		play := func(track int) { f.play(Source{AppPassword: f.passwords["Amperfy"], Track: f.tracks[track]}) }
+		for i := range 11 {
+			play(i)
+			f.clock.advance(time.Minute)
+		}
+		// Track 0 leaves the window, so a replay of track 1 finds the
+		// count at the line, and track 11 takes it past again.
+		f.clock.advance(24*time.Hour - 10*time.Minute)
+		play(1)
+		play(11)
+		if want := []mail{boNotice(11, "Amperfy")}; !slices.Equal(f.sent, want) {
+			t.Errorf("after a dip to the line and a pass, sent %+v, want only %+v", f.sent, want)
 		}
 	})
 
