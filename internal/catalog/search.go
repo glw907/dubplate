@@ -58,12 +58,17 @@ func Search(ctx context.Context, h *store.Handle, v Viewer, q SearchQuery) (Foun
 	match := trigramQuery(key)
 	var found Found
 
+	// Each kind pages bare ids first, as the lists do, so a row's
+	// columns are read only for the rows its page keeps.
 	artistHits, artistArgs := hits(key, match, "artist", "artists", "sort_key", "")
-	found.Artists, err = store.QueryAll(ctx, h, scanArtist, `SELECT `+artistColumns+`
-		FROM artists ar JOIN album_artists aa ON aa.artist_id = ar.id JOIN albums a ON a.id = aa.album_id`+
-		join(artistHits, "ar.id")+` WHERE a.collection_id IN (`+scope+`)
-		GROUP BY ar.id ORDER BY `+order(artistHits)+`ar.sort_key, ar.name, ar.id LIMIT ? OFFSET ?`,
-		searchArgs(artistArgs, scopeArgs, q.Artists)...)
+	found.Artists, err = store.QueryAll(ctx, h, scanArtist, `SELECT `+artistColumns+` FROM (`+
+		page(`ar.id`, `artists ar`+join(artistHits, "ar.id"),
+			`EXISTS (SELECT 1 FROM album_artists aa JOIN albums a ON a.id = aa.album_id
+				WHERE aa.artist_id = ar.id AND a.collection_id IN (`+scope+`))`,
+			order(artistHits)+`ar.sort_key, ar.name, ar.id`)+`) p
+		JOIN artists ar ON ar.id = p.id JOIN album_artists aa ON aa.artist_id = ar.id JOIN albums a ON a.id = aa.album_id
+		WHERE a.collection_id IN (`+scope+`) GROUP BY p.n ORDER BY p.n`,
+		append(searchArgs(artistArgs, scopeArgs, q.Artists), scopeArgs...)...)
 	if err != nil {
 		return Found{}, fmt.Errorf("search artists: %w", err)
 	}
@@ -79,9 +84,10 @@ func Search(ctx context.Context, h *store.Handle, v Viewer, q SearchQuery) (Foun
 	if artistHits != "" {
 		albumArgs = append(albumArgs, artistArgs...)
 	}
-	found.Albums, err = store.QueryAll(ctx, h, scanAlbum, `SELECT `+albumColumns+` FROM albums a`+
-		join(albumHits, "a.id")+` WHERE a.collection_id IN (`+scope+`)
-		ORDER BY `+order(albumHits)+`a.title_sort_key, a.id LIMIT ? OFFSET ?`,
+	found.Albums, err = store.QueryAll(ctx, h, scanAlbum, `SELECT `+albumColumns+` FROM (`+
+		page(`a.id`, `albums a`+join(albumHits, "a.id"), `a.collection_id IN (`+scope+`)`,
+			order(albumHits)+`a.title_sort_key, a.id`)+`) p
+		JOIN albums a ON a.id = p.id ORDER BY p.n`,
 		searchArgs(albumArgs, scopeArgs, q.Albums)...)
 	if err != nil {
 		return Found{}, fmt.Errorf("search albums: %w", err)
@@ -89,9 +95,10 @@ func Search(ctx context.Context, h *store.Handle, v Viewer, q SearchQuery) (Foun
 
 	songHits, songArgs := hits(key, match, "track", "tracks", "title_sort_key", "")
 	found.Songs, err = store.QueryAll(ctx, h, func(rows *sql.Rows) (SongView, error) { return scanSong(rows) },
-		`SELECT `+songColumns+` FROM tracks t JOIN albums a ON a.id = t.album_id`+
-			join(songHits, "t.id")+` WHERE t.collection_id IN (`+scope+`)
-		ORDER BY `+order(songHits)+`t.title_sort_key, t.id LIMIT ? OFFSET ?`,
+		`SELECT `+songColumns+` FROM (`+
+			page(`t.id`, `tracks t`+join(songHits, "t.id"), `t.collection_id IN (`+scope+`)`,
+				order(songHits)+`t.title_sort_key, t.id`)+`) p
+		JOIN tracks t ON t.id = p.id JOIN albums a ON a.id = t.album_id ORDER BY p.n`,
 		searchArgs(songArgs, scopeArgs, q.Songs)...)
 	if err != nil {
 		return Found{}, fmt.Errorf("search songs: %w", err)

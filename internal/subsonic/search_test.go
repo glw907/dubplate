@@ -20,7 +20,8 @@ import (
 // in the group Library, is by Björk, whose sort key "bjork" is folded
 // as admission folds it through the transliteration table, and holds
 // Hunter, Abacus, and A Hunted Song. Abandoned Tapes, on other's private Secret shelf,
-// is by Hidden Band and holds Absent.
+// is by Hidden Band and holds Absent. It credits Björk second, so a
+// search that finds her must count and list only Homogenic.
 type searchLibrary struct {
 	*library
 	homogenic, abandoned   id.ID
@@ -58,7 +59,7 @@ func openSearchLibrary(t *testing.T) *searchLibrary {
 		{
 			catalog.Album{ID: l.abandoned, Collection: mustID("c0000000000000000000000000000003"),
 				Title: "Abandoned Tapes", Artist: "Hidden Band", TitleSortKey: "abandoned tapes", ArtistSortKey: "hidden band",
-				Artists: []catalog.Credit{hidden}, RelDir: "Hidden Band/Abandoned Tapes"},
+				Artists: []catalog.Credit{hidden, bjork}, RelDir: "Hidden Band/Abandoned Tapes"},
 			[]catalog.Track{
 				{ID: l.absent, Track: 1, Title: "Absent", TitleSortKey: "absent", RelPath: "Hidden Band/Abandoned Tapes/01 Absent.flac"},
 			},
