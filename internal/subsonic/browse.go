@@ -147,10 +147,28 @@ func wireArtist(a catalog.Artist) artist {
 // list as no elements.
 
 // artistRef is an ArtistID3 with only its required members, as a list of
-// credits carries one.
+// credits carries one. The folder browse's Artist, which search2 answers,
+// has the same required members.
 type artistRef struct {
 	ID   string `json:"id" xml:"id,attr"`
 	Name string `json:"name" xml:"name,attr"`
+}
+
+// artistRefs is a list of the one artist a and its name, empty when a is
+// zero.
+func artistRefs(a id.ID, name string) []artistRef {
+	if a.IsZero() {
+		return []artistRef{}
+	}
+	return []artistRef{{ID: a.String(), Name: name}}
+}
+
+// childCredits are the credit additions of a Child, whether it stands for
+// a song or an album.
+type childCredits struct {
+	Artists            []artistRef `json:"artists" xml:"artists"`
+	AlbumArtists       []artistRef `json:"albumArtists" xml:"albumArtists"`
+	DisplayAlbumArtist string      `json:"displayAlbumArtist" xml:"displayAlbumArtist,attr,omitempty"`
 }
 
 // itemGenre is an ItemGenre.
@@ -301,16 +319,13 @@ type album struct {
 }
 
 func wireAlbum(a catalog.AlbumView) album {
-	artists := []artistRef{}
-	if !a.Artist.IsZero() {
-		artists = append(artists, artistRef{ID: a.Artist.String(), Name: a.ArtistName})
-	}
 	return album{
 		ID: a.ID.String(), Name: a.Title, Artist: a.ArtistName, ArtistID: wireID(a.Artist), CoverArt: a.ID.String(),
 		SongCount: a.SongCount, Duration: a.Duration, Created: wireTime(a.Admitted),
 		Year: a.Year, Genre: a.Genre, Genres: genresOf(a.Genre), MusicBrainzID: a.MBID,
 		DiscTitles: []discTitle{}, ReleaseDate: itemDate{Year: a.Year}, ReleaseTypes: []string{},
-		RecordLabels: []recordLabel{}, Moods: []string{}, Artists: artists, DisplayArtist: a.ArtistName,
+		RecordLabels: []recordLabel{}, Moods: []string{}, Artists: artistRefs(a.Artist, a.ArtistName),
+		DisplayArtist: a.ArtistName,
 	}
 }
 
@@ -368,10 +383,7 @@ type song struct {
 	MediaType     string `json:"mediaType" xml:"mediaType,attr"`
 	MusicBrainzID string `json:"musicBrainzId" xml:"musicBrainzId,attr,omitempty"`
 
-	Artists            []artistRef `json:"artists" xml:"artists"`
-	AlbumArtists       []artistRef `json:"albumArtists" xml:"albumArtists"`
-	DisplayAlbumArtist string      `json:"displayAlbumArtist" xml:"displayAlbumArtist,attr,omitempty"`
-
+	childCredits
 	childAdditions
 }
 
@@ -419,10 +431,6 @@ func contentType(suffix string) string {
 }
 
 func wireSong(s catalog.SongView) song {
-	albumArtists := []artistRef{}
-	if !s.AlbumArtist.IsZero() {
-		albumArtists = append(albumArtists, artistRef{ID: s.AlbumArtist.String(), Name: s.AlbumArtistName})
-	}
 	album := s.Album.String()
 	return song{
 		ID: s.ID.String(), Parent: album, Title: s.Title, Album: s.AlbumTitle, Artist: s.ArtistName,
@@ -431,7 +439,11 @@ func wireSong(s catalog.SongView) song {
 		Duration: s.Duration, BitRate: s.BitRate, BitDepth: s.BitDepth, SamplingRate: s.SampleRate,
 		ChannelCount: s.Channels, DiscNumber: s.Disc, Created: wireTime(s.Admitted), AlbumID: album,
 		ArtistID: wireID(s.Artist), Type: "music", MediaType: "song", MusicBrainzID: s.MBID,
-		Artists: credits(s.Credits), AlbumArtists: albumArtists, DisplayAlbumArtist: s.AlbumArtistName,
+		childCredits: childCredits{
+			Artists:            credits(s.Credits),
+			AlbumArtists:       artistRefs(s.AlbumArtist, s.AlbumArtistName),
+			DisplayAlbumArtist: s.AlbumArtistName,
+		},
 		childAdditions: newChildAdditions(s.Genre, s.ArtistName),
 	}
 }

@@ -109,17 +109,10 @@ func search3(c *call) {
 	c.reply(opensubsonic.Payload{Name: "searchResult3", Value: out})
 }
 
-// folderArtist is an Artist, the folder browse's artist: an id and a
-// name.
-type folderArtist struct {
-	ID   string `json:"id" xml:"id,attr"`
-	Name string `json:"name" xml:"name,attr"`
-}
-
 type searchResult2 struct {
-	Artist []folderArtist `json:"artist" xml:"artist"`
-	Album  []albumChild   `json:"album" xml:"album"`
-	Song   []song         `json:"song" xml:"song"`
+	Artist []artistRef  `json:"artist" xml:"artist"`
+	Album  []albumChild `json:"album" xml:"album"`
+	Song   []song       `json:"song" xml:"song"`
 }
 
 // search2 answers what search3 finds in the folder browse's shapes.
@@ -130,9 +123,9 @@ func search2(c *call) {
 	if !ok {
 		return
 	}
-	out := searchResult2{Artist: []folderArtist{}, Album: []albumChild{}, Song: []song{}}
+	out := searchResult2{Artist: []artistRef{}, Album: []albumChild{}, Song: []song{}}
 	for _, a := range found.Artists {
-		out.Artist = append(out.Artist, folderArtist{ID: a.ID.String(), Name: a.Name})
+		out.Artist = append(out.Artist, artistRef{ID: a.ID.String(), Name: a.Name})
 	}
 	for _, a := range found.Albums {
 		out.Album = append(out.Album, wireAlbumChild(a))

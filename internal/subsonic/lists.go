@@ -183,37 +183,39 @@ func albumList(c *call) ([]catalog.AlbumView, bool) {
 // answer. Folder browsing is not offered, so an album's parent is its
 // artist. It carries the Child additions a song does, as the album's.
 type albumChild struct {
-	ID            string      `json:"id" xml:"id,attr"`
-	Parent        string      `json:"parent,omitempty" xml:"parent,attr,omitempty"`
-	IsDir         bool        `json:"isDir" xml:"isDir,attr"`
-	Title         string      `json:"title" xml:"title,attr"`
-	Album         string      `json:"album" xml:"album,attr"`
-	Artist        string      `json:"artist" xml:"artist,attr"`
-	Year          int         `json:"year,omitempty" xml:"year,attr,omitempty"`
-	Genre         string      `json:"genre,omitempty" xml:"genre,attr,omitempty"`
-	CoverArt      string      `json:"coverArt" xml:"coverArt,attr"`
-	Duration      int         `json:"duration" xml:"duration,attr"`
-	Created       string      `json:"created" xml:"created,attr"`
-	ArtistID      string      `json:"artistId,omitempty" xml:"artistId,attr,omitempty"`
-	MediaType     string      `json:"mediaType" xml:"mediaType,attr"`
-	MusicBrainzID string      `json:"musicBrainzId" xml:"musicBrainzId,attr,omitempty"`
-	Artists       []artistRef `json:"artists" xml:"artists"`
+	ID            string `json:"id" xml:"id,attr"`
+	Parent        string `json:"parent,omitempty" xml:"parent,attr,omitempty"`
+	IsDir         bool   `json:"isDir" xml:"isDir,attr"`
+	Title         string `json:"title" xml:"title,attr"`
+	Album         string `json:"album" xml:"album,attr"`
+	Artist        string `json:"artist" xml:"artist,attr"`
+	Year          int    `json:"year,omitempty" xml:"year,attr,omitempty"`
+	Genre         string `json:"genre,omitempty" xml:"genre,attr,omitempty"`
+	CoverArt      string `json:"coverArt" xml:"coverArt,attr"`
+	Duration      int    `json:"duration" xml:"duration,attr"`
+	Created       string `json:"created" xml:"created,attr"`
+	ArtistID      string `json:"artistId,omitempty" xml:"artistId,attr,omitempty"`
+	MediaType     string `json:"mediaType" xml:"mediaType,attr"`
+	MusicBrainzID string `json:"musicBrainzId" xml:"musicBrainzId,attr,omitempty"`
 
-	AlbumArtists       []artistRef `json:"albumArtists" xml:"albumArtists"`
-	DisplayAlbumArtist string      `json:"displayAlbumArtist" xml:"displayAlbumArtist,attr,omitempty"`
-
+	childCredits
 	childAdditions
 }
 
-// wireAlbumChild is a as a Child.
+// wireAlbumChild is a as a Child: its album artist is both its credit
+// and its album's.
 func wireAlbumChild(a catalog.AlbumView) albumChild {
-	w := wireAlbum(a)
+	artist := wireID(a.Artist)
 	return albumChild{
-		ID: w.ID, Parent: w.ArtistID, IsDir: true, Title: w.Name, Album: w.Name, Artist: w.Artist,
-		Year: w.Year, Genre: w.Genre, CoverArt: w.CoverArt, Duration: w.Duration, Created: w.Created,
-		ArtistID: w.ArtistID, MediaType: "album", MusicBrainzID: w.MusicBrainzID,
-		Artists: w.Artists, AlbumArtists: w.Artists, DisplayAlbumArtist: w.Artist,
-		childAdditions: newChildAdditions(w.Genre, w.Artist),
+		ID: a.ID.String(), Parent: artist, IsDir: true, Title: a.Title, Album: a.Title, Artist: a.ArtistName,
+		Year: a.Year, Genre: a.Genre, CoverArt: a.ID.String(), Duration: a.Duration, Created: wireTime(a.Admitted),
+		ArtistID: artist, MediaType: "album", MusicBrainzID: a.MBID,
+		childCredits: childCredits{
+			Artists:            artistRefs(a.Artist, a.ArtistName),
+			AlbumArtists:       artistRefs(a.Artist, a.ArtistName),
+			DisplayAlbumArtist: a.ArtistName,
+		},
+		childAdditions: newChildAdditions(a.Genre, a.ArtistName),
 	}
 }
 

@@ -156,14 +156,14 @@ func ArtistAlbums(ctx context.Context, h *store.Handle, v Viewer, artist id.ID) 
 	return a, albums, nil
 }
 
-// A SongView is one track as browsing shows it. Artist is the track's first
-// credited artist, or its album's where the track credits none, zero
-// when neither does, and Credits every artist the track credits, in
-// credit order, or its album's when it credits none. AlbumArtist is the
-// album's first credited artist, zero when it credits none, and
-// AlbumArtistName the album's artist as its tags name it. Duration is in whole seconds, rounded half up, and
-// BitRate in kilobits a second over the whole file. Suffix is the
-// file's extension, lowercase, with no dot.
+// A SongView is one track as browsing shows it. Credits are every artist
+// the track credits, in credit order, or its album's where the track
+// credits none, and Artist is the first of them, zero when there is none.
+// AlbumArtist is the album's first credited artist, zero when it credits
+// none, and AlbumArtistName the album's artist as its tags name it.
+// Duration is in whole seconds, rounded half up, and BitRate in kilobits
+// a second over the whole file. Suffix is the file's extension,
+// lowercase, with no dot.
 type SongView struct {
 	ID, Album, Artist, AlbumArtist id.ID
 	Title, AlbumTitle, ArtistName  string
@@ -181,14 +181,13 @@ type SongView struct {
 
 // A CreditedArtist is one artist a track or an album credits.
 type CreditedArtist struct {
-	ID   id.ID
-	Name string
+	ID   id.ID  `json:"id"`
+	Name string `json:"name"`
 }
 
 // songColumns are a SongView's columns over tracks t and their albums a.
+// The last is the credits, a JSON array of CreditedArtist.
 const songColumns = `t.id, t.album_id,
-	coalesce((SELECT ta.artist_id FROM track_artists ta WHERE ta.track_id = t.id ORDER BY ta.position LIMIT 1),
-		(SELECT aa.artist_id FROM album_artists aa WHERE aa.album_id = t.album_id ORDER BY aa.position LIMIT 1), zeroblob(16)),
 	coalesce((SELECT aa.artist_id FROM album_artists aa WHERE aa.album_id = t.album_id ORDER BY aa.position LIMIT 1), zeroblob(16)),
 	t.title, a.title, t.artist, a.artist, t.track, t.disc, coalesce(a.year, 0), coalesce(t.genre, ''), t.size, t.rel_path,
 	t.samples, t.bits_per_sample, t.sample_rate, t.channels, a.admitted_at, coalesce(t.mb_recording_id, ''),
@@ -203,14 +202,17 @@ func scanSong(rows interface{ Scan(dest ...any) error }) (SongView, error) {
 	var rel []byte
 	var samples, admitted int64
 	var credits string
-	err := rows.Scan(&s.ID, &s.Album, &s.Artist, &s.AlbumArtist, &s.Title, &s.AlbumTitle, &s.ArtistName,
+	err := rows.Scan(&s.ID, &s.Album, &s.AlbumArtist, &s.Title, &s.AlbumTitle, &s.ArtistName,
 		&s.AlbumArtistName, &s.Track, &s.Disc, &s.Year,
 		&s.Genre, &s.Size, &rel, &samples, &s.BitDepth, &s.SampleRate, &s.Channels, &admitted, &s.MBID, &credits)
 	if err != nil {
 		return s, err
 	}
-	if s.Credits, err = decodeCredits(credits); err != nil {
-		return s, fmt.Errorf("track %s: %w", s.ID, err)
+	if err := json.Unmarshal([]byte(credits), &s.Credits); err != nil {
+		return s, fmt.Errorf("decode track %s's credits: %w", s.ID, err)
+	}
+	if len(s.Credits) > 0 {
+		s.Artist = s.Credits[0].ID
 	}
 	s.Suffix = strings.ToLower(strings.TrimPrefix(path.Ext(string(rel)), "."))
 	if s.SampleRate > 0 && samples > 0 {
@@ -219,24 +221,6 @@ func scanSong(rows interface{ Scan(dest ...any) error }) (SongView, error) {
 	}
 	s.Admitted = store.TimeFromMicros(admitted)
 	return s, nil
-}
-
-// decodeCredits reads the credits column of songColumns, a JSON array of
-// objects each naming an artist's id in hex and its name.
-func decodeCredits(raw string) ([]CreditedArtist, error) {
-	var wire []struct{ ID, Name string }
-	if err := json.Unmarshal([]byte(raw), &wire); err != nil {
-		return nil, fmt.Errorf("decode credits: %w", err)
-	}
-	credits := make([]CreditedArtist, len(wire))
-	for i, w := range wire {
-		v, err := id.Parse(w.ID)
-		if err != nil {
-			return nil, fmt.Errorf("credit %q: %w", w.ID, err)
-		}
-		credits[i] = CreditedArtist{ID: v, Name: w.Name}
-	}
-	return credits, nil
 }
 
 // AlbumSongs returns album and its tracks, by disc and track, when v can
