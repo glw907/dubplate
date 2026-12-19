@@ -127,8 +127,8 @@ func TestMigrationRespellsStoredEnums(t *testing.T) {
 	if err := h.write.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 18 {
-		t.Errorf("user_version = %d, want 18", version)
+	if version != 19 {
+		t.Errorf("user_version = %d, want 19", version)
 	}
 	for _, r := range respelled {
 		if got := queryStrings(t, h.write, r.query); !slices.Equal(got, r.want) {
@@ -297,8 +297,8 @@ func TestMigrateKeepsTheBoxCopyWhenALaterMigrationFails(t *testing.T) {
 	if err := migrate(ctx, h, l, files, defaultOpts()); err != nil {
 		t.Fatalf("migrate to head once 0007 applies: %v", err)
 	}
-	if got := queryStrings(t, h.write, "PRAGMA user_version"); !slices.Equal(got, []string{"18"}) {
-		t.Errorf("user_version at head = %q, want [18]", got)
+	if got := queryStrings(t, h.write, "PRAGMA user_version"); !slices.Equal(got, []string{"19"}) {
+		t.Errorf("user_version at head = %q, want [19]", got)
 	}
 	boxShape(t, openCopy(t, l, "pre-migrate-v5.db"), "pre-migrate-v5 copy after the prune at head")
 }

@@ -1,0 +1,113 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/glw907/dubplate/internal/config"
+	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/store"
+)
+
+// TestServeMetersAStream proves serve wires the meter into the music
+// API: a stream signed in with a member's app password writes one served
+// row naming that app password, the track, and the bytes sent. Fixture
+// state: the real serve shell over the member, who has made one app
+// password through the API, and a library of one track whose file is
+// on disk.
+//
+// Mutation: the Meter left out of wirePlayback's Config (no row).
+func TestServeMetersAStream(t *testing.T) {
+	a := newAPIHarness(t, apiMembers, nil)
+	rec := a.call("create_app_password", a.session("member@example.com", time.Now()), `{"name":"Amperfy on my phone"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body)
+	}
+	var made struct {
+		Password string `json:"password"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &made); err != nil || made.Password == "" {
+		t.Fatalf("create answered %s (%v), want a password", rec.Body, err)
+	}
+
+	audio := append([]byte("fLaC"), bytes.Repeat([]byte{'x'}, 4096)...)
+	file := filepath.Join(environValue(a.environ, "DUBPLATE_LIBRARY_ROOT"), "lib", "Artist", "Album", "01 Song.flac")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, audio, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	track, coll, sub, album := id.New(), id.New(), id.New(), id.New()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	err := a.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		var user id.ID
+		if err := tx.QueryRow(ctx, `SELECT user_id FROM app_passwords`).Scan(&user); err != nil {
+			return err
+		}
+		for _, stmt := range []struct {
+			sql  string
+			args []any
+		}{
+			{`INSERT INTO collections (id, name, root_path, user_id, visibility, writer)
+				VALUES (?, 'lib', CAST('lib' AS BLOB), ?, 'group', 'server')`, []any{coll, user}},
+			{`INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state, source, declared_bytes,
+				reserved_bytes, created_at, updated_at) VALUES (?, ?, ?, 'album', 'files', 'admitted', 'own_recording', 0, 0, 1, 1)`,
+				[]any{sub, user, coll}},
+			{`INSERT INTO albums (id, collection_id, submission_id, unit, user_id, source, album_key, rel_dir, title, artist,
+				title_sort_key, artist_sort_key, disc_total, admitted_at) VALUES (?, ?, ?, 'album', ?, 'own_recording', zeroblob(32),
+				CAST('Artist/Album' AS BLOB), 'Album', 'Artist', 'album', 'artist', 1, 1)`, []any{album, coll, sub, user}},
+			{`INSERT INTO tracks (id, album_id, collection_id, rel_path, disc, track, title, artist, title_sort_key, audio_key,
+				file_hash, size, sample_rate, bits_per_sample, channels, samples) VALUES (?, ?, ?, CAST('Artist/Album/01 Song.flac' AS BLOB),
+				1, 1, 'Song', 'Artist', 'song', randomblob(16), zeroblob(32), ?, 44100, 16, 2, 0)`, []any{track, album, coll, len(audio)}},
+		} {
+			if _, err := tx.Exec(ctx, stmt.sql, stmt.args...); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("seed the library: %v", err)
+	}
+
+	r := httptest.NewRequest(http.MethodGet, "/dubplate/rest/stream.view?v=1.16.1&c=test&id="+track.String()+"&apiKey="+made.Password, nil)
+	w := httptest.NewRecorder()
+	a.handler.ServeHTTP(w, r)
+	if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), audio) {
+		t.Fatalf("stream = %d with %d bytes, want 200 with the file's %d", w.Code, w.Body.Len(), len(audio))
+	}
+
+	var name, served string
+	var n int64
+	if err := a.h.QueryRow(t.Context(), `SELECT p.name, hex(s.track_id), s.bytes FROM served AS s
+		JOIN app_passwords AS p ON p.id = s.credential_id`).Scan(&name, &served, &n); err != nil {
+		t.Fatalf("read the served row: %v", err)
+	}
+	if name != "Amperfy on my phone" || served != strings.ToUpper(track.String()) || n != int64(len(audio)) {
+		t.Errorf("served row = %q, %s, %d bytes; want the app password, track %s, and %d bytes", name, served, n, track, len(audio))
+	}
+}
+
+// TestVolumeNoticeFloorIsRegistered proves the production registry
+// carries the volume notice's floor: an integer from 1 to 1,000,000,
+// 1,000 by default.
+func TestVolumeNoticeFloorIsRegistered(t *testing.T) {
+	s, ok := newProductionRegistry().Setting("DUBPLATE_VOLUME_NOTICE_FLOOR")
+	if !ok {
+		t.Fatal("DUBPLATE_VOLUME_NOTICE_FLOOR is not a registered setting")
+	}
+	if s.Kind != config.KindInt || s.Default != "1000" || s.Floor != "1" || s.Ceiling != "1000000" {
+		t.Errorf("DUBPLATE_VOLUME_NOTICE_FLOOR = kind %v, default %q, floor %q, ceiling %q; want an int, 1000, 1, 1000000",
+			s.Kind, s.Default, s.Floor, s.Ceiling)
+	}
+}

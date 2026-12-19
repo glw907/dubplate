@@ -58,5 +58,5 @@ func (a *AppPasswords) Authenticate(ctx context.Context, c Credential) (Member, 
 	case err != nil:
 		return Member{}, err
 	}
-	return Member{Username: signedIn.Username}, nil
+	return Member{Username: signedIn.Username, AppPassword: signedIn.AppPassword}, nil
 }

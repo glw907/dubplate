@@ -18,6 +18,7 @@ import (
 	"github.com/glw907/dubplate/internal/copies"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/opensubsonic"
+	"github.com/glw907/dubplate/internal/volume"
 )
 
 // mediaEndpoints serves audio. dubplate holds no radio station or
@@ -63,7 +64,7 @@ func stream(c *call) {
 	if want, ok := copies.Pick(c.query.Get("format"), maxBitRate(c.query.Get("maxBitRate"))); ok && c.serveCopy(v, want) {
 		return
 	}
-	c.serveFile(f, false)
+	c.serveFile(f, false, volume.Source{Track: v})
 }
 
 // maxBitRate is the cap in kbps that a maxBitRate parameter of s names,
@@ -88,7 +89,7 @@ func (c *call) serveCopy(track id.ID, want copies.Copy) bool {
 		var info fs.FileInfo
 		if file, info, err = openRegular(root, name); err == nil {
 			defer func() { _ = file.Close() }()
-			c.serveOpened(file, info, path.Base(name), false)
+			c.serveOpened(file, info, path.Base(name), false, volume.Source{Track: track})
 			return true
 		}
 	}
@@ -109,7 +110,7 @@ func download(c *call) {
 	ctx, h, viewer := c.r.Context(), c.s.cfg.Store, c.viewer()
 	f, err := catalog.ReadSongFile(ctx, h, viewer, v)
 	if err == nil {
-		c.serveFile(f, true)
+		c.serveFile(f, true, volume.Source{Track: v})
 		return
 	}
 	if !errors.Is(err, catalog.ErrNotFound) {
@@ -125,7 +126,7 @@ func download(c *call) {
 		c.readFailed(err)
 		return
 	}
-	c.serveZip(album)
+	c.serveZip(album, volume.Source{Album: v})
 }
 
 // mediaID reads c's id parameter as [call.id] does, except that a music
@@ -186,8 +187,8 @@ func (c *call) unreadable(err error) {
 }
 
 // serveFile answers f's original, as [call.serveOpened] does. attach
-// names the file for saving.
-func (c *call) serveFile(f catalog.SongFile, attach bool) {
+// names the file for saving, and sent is what the answer counts as.
+func (c *call) serveFile(f catalog.SongFile, attach bool, sent volume.Source) {
 	root, err := c.openRoot(f.Root)
 	if err != nil {
 		c.unreadable(err)
@@ -200,20 +201,36 @@ func (c *call) serveFile(f catalog.SongFile, attach bool) {
 		return
 	}
 	defer func() { _ = file.Close() }()
-	c.serveOpened(file, info, path.Base(f.RelPath), attach)
+	c.serveOpened(file, info, path.Base(f.RelPath), attach, sent)
 }
 
 // serveOpened answers file, whose base name is name, through
 // [http.ServeContent], which answers a range and a conditional request,
-// typed by name's extension. attach names the file for saving.
-func (c *call) serveOpened(file *os.File, info fs.FileInfo, name string, attach bool) {
+// typed by name's extension. attach names the file for saving, and the
+// answer counts as sent.
+func (c *call) serveOpened(file *os.File, info fs.FileInfo, name string, attach bool, sent volume.Source) {
 	h := c.w.Header()
 	h.Set("Content-Type", contentType(strings.ToLower(strings.TrimPrefix(path.Ext(name), "."))))
 	if attach {
 		h.Set("Content-Disposition", attachment(name))
 	}
 	h.Set("Content-Security-Policy", sandboxed)
-	http.ServeContent(c.paced(), c.r, name, info.ModTime(), file)
+	w, done := c.counted(sent)
+	defer done()
+	http.ServeContent(c.paced(w), c.r, name, info.ModTime(), file)
+}
+
+// counted returns c's response writer counting the answer's bytes as
+// sent, against the member's app password, and the func that records
+// them once the answer ends, however it ends. With no meter, it returns
+// c's writer as it is.
+func (c *call) counted(sent volume.Source) (http.ResponseWriter, func()) {
+	if c.s.cfg.Meter == nil {
+		return c.w, func() {}
+	}
+	sent.AppPassword = c.member.AppPassword
+	w := c.s.cfg.Meter.Count(c.w, c.r, sent)
+	return w, w.Done
 }
 
 // openRegular opens name under root when it is a regular file, and
@@ -257,7 +274,7 @@ type zipEntry struct {
 // so a file that cannot be read is an error envelope, never a short zip,
 // and then closed again: an album of hundreds of files holds one
 // descriptor at a time while it is sent, however slowly the client reads.
-func (c *call) serveZip(album catalog.AlbumFiles) {
+func (c *call) serveZip(album catalog.AlbumFiles, sent volume.Source) {
 	root, err := c.openRoot(album.Root)
 	if err != nil {
 		c.unreadable(err)
@@ -299,7 +316,11 @@ func (c *call) serveZip(album catalog.AlbumFiles) {
 	if c.r.Method == http.MethodHead {
 		return
 	}
-	if err := writeZip(c.paced(), root, entries); err != nil {
+	// The count is recorded as the answer ends, an aborted one included,
+	// since a deferred call runs while the abort's panic unwinds.
+	w, done := c.counted(sent)
+	defer done()
+	if err := writeZip(c.paced(w), root, entries); err != nil {
 		// The answer has started, so no envelope can follow it. Aborting
 		// cuts the connection, and the client sees a failed download in
 		// place of a zip with no central directory.
@@ -358,10 +379,11 @@ func copyFrom(w io.Writer, root *os.Root, name string) error {
 	return err
 }
 
-// paced returns c's response writer with each write moving the
-// connection's write deadline [stallLimit] past the write's start.
-func (c *call) paced() http.ResponseWriter {
-	return pacedWriter{ResponseWriter: c.w, rc: http.NewResponseController(c.w), now: c.s.cfg.Now}
+// paced returns w, c's response writer or one wrapping it, with each
+// write moving the connection's write deadline [stallLimit] past the
+// write's start.
+func (c *call) paced(w http.ResponseWriter) http.ResponseWriter {
+	return pacedWriter{ResponseWriter: w, rc: http.NewResponseController(w), now: c.s.cfg.Now}
 }
 
 type pacedWriter struct {
