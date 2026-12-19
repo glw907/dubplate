@@ -45,7 +45,10 @@ func (v *Service) RemoveAppPassword(ctx context.Context, actor identity.Actor, r
 
 // SetAppPasswordCap implements [ops.AppPasswordAdmin].
 func (v *Service) SetAppPasswordCap(ctx context.Context, actor identity.Actor, req ops.SetAppPasswordCapRequest) (ops.SetAppPasswordCapResponse, error) {
-	err := v.s.SetCap(ctx, actor, identity.UserID(req.UserID), req.Cap)
+	if !req.Cap.Sent {
+		return ops.SetAppPasswordCapResponse{}, ops.NewError(ops.CodeInvalidRequest, "cap is required: a number from 0 to 100, or null for the library's")
+	}
+	err := v.s.SetCap(ctx, actor, identity.UserID(req.UserID), req.Cap.Limit)
 	switch {
 	case err == nil:
 		return ops.SetAppPasswordCapResponse{}, nil

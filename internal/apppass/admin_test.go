@@ -3,12 +3,14 @@ package apppass
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
+	"github.com/glw907/dubplate/internal/member"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -17,19 +19,21 @@ import (
 // lowered to two, and the fifth create is refused; clearing the cap
 // returns the member to the cap in force; a cap outside 0 to 100, or
 // one for no live member, is refused and writes nothing. Fixture state:
-// a store holding amy, an admin, and bo, with amy holding four app
-// passwords under a cap in force of 10 and no cap of her own.
+// a store holding amy, an admin, bo, and cy, a removed member, with amy
+// holding four app passwords under a cap in force of 10 and no cap of
+// her own.
 //
 // Mutations: SetCap removes the app passwords over the new cap (amy's
 // list holds two); the own cap left unwritten (the fifth create
 // succeeds); a clear that writes a cap of 0 (the create after the clear
-// is refused).
+// is refused); the tombstone check dropped (cy's cap is written).
 func TestLoweredCap(t *testing.T) {
 	ts := newTestStore(t, mustKey(t))
 	amy := ts.actor()
 	bo := ts.addBo(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
+	removed := ts.addRemoved(t, "cy").UserID()
 	for _, name := range []string{"Phone", "Tablet", "Desktop", "Car"} {
 		if _, err := ts.s.Create(ctx, amy, name); err != nil {
 			t.Fatalf("amy's create of %s: %v", name, err)
@@ -75,6 +79,7 @@ func TestLoweredCap(t *testing.T) {
 			{"a cap of 101", bo.UserID(), 101, ErrCapRange},
 			{"a cap of -1", bo.UserID(), -1, ErrCapRange},
 			{"no such member", identity.UserID(id.New()), 3, ErrNoSuchMember},
+			{"a removed member", removed, 3, ErrNoSuchMember},
 		} {
 			if err := ts.s.SetCap(ctx, amy, tt.user, &tt.limit); !errors.Is(err, tt.want) {
 				t.Errorf("%s: SetCap = %v, want %v", tt.name, err, tt.want)
@@ -113,11 +118,13 @@ func ownCaps(t *testing.T, ts *testStore) int {
 // admin takes any member's app password off the list and clears its
 // secret. Fixture state: a store holding amy, who signed in from
 // 192.0.2.10 on two days and 192.0.2.11 today, and from 192.0.2.12
-// eight days ago, and bo, who never signed in.
+// eight days ago; bo, who never signed in; and cy, removed while
+// holding a live app password.
 //
 // Mutations: the window widened to 8 days (amy's count is 3); a count
 // of rows rather than addresses (amy's count is 3); RemoveAny scoped to
-// the actor (the admin's removal of bo's answers ErrNotFound).
+// the actor (the admin's removal of bo's answers ErrNotFound); the
+// tombstone filter dropped (cy's app password is listed).
 func TestAdminList(t *testing.T) {
 	ts := newTestStore(t, mustKey(t))
 	amy := ts.actor()
@@ -132,6 +139,7 @@ func TestAdminList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ts.addRemoved(t, "cy")
 	// testNow's UTC day and the days around it.
 	today := testNow.UTC()
 	day := func(back int) string { return today.AddDate(0, 0, -back).Format(time.DateOnly) }
@@ -190,4 +198,29 @@ func TestOwnCapCeiling(t *testing.T) {
 	if got := strconv.Itoa(maxOwnCap); got != CapSetting.Ceiling {
 		t.Errorf("maxOwnCap = %s, want CapSetting's ceiling, %s", got, CapSetting.Ceiling)
 	}
+}
+
+// addRemoved adds the member username to ts's store, makes them one app
+// password, then removes them from the roster, the state a member is in
+// when an admin removes them, and returns their actor.
+func (ts *testStore) addRemoved(t *testing.T, username string) identity.Actor {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	roster := member.NewRoster(ts.h, nopRevoker{}, time.Now, slog.New(slog.DiscardHandler))
+	address := username + "@example.com"
+	m, err := roster.AddMember(ctx, member.Member{Address: address, DisplayName: username, Username: username},
+		identity.LocalActor("operator"))
+	if err != nil {
+		t.Fatalf("AddMember: %v", err)
+	}
+	actor := identity.NetworkActor(identity.Identity{Address: address, UserID: m.ID, Username: username,
+		Channel: identity.ChannelCookie}, testNow, "192.0.2.3")
+	if _, err := ts.s.Create(ctx, actor, "Supersonic"); err != nil {
+		t.Fatalf("%s's create: %v", username, err)
+	}
+	if err := roster.RemoveMember(ctx, m.ID, identity.LocalActor("operator")); err != nil {
+		t.Fatalf("RemoveMember: %v", err)
+	}
+	return actor
 }

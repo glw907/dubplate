@@ -152,7 +152,8 @@ const (
 // names each live app password with its member and, in trusted-proxy
 // mode, the distinct addresses it signed in from in the last 7 days, and
 // none in the default mode; an admin's cap for a member is the cap the
-// member's own list reads; and an admin's removal makes the removed
+// member's own list reads, and a set without a cap changes nothing; and
+// an admin's removal makes the removed
 // password's next ping answer error 40 while the member's other one
 // still signs in. Fixture state: a store holding cy, an admin, and dee,
 // a member who made Amperfy eight days ago and signed in with it from
@@ -275,13 +276,20 @@ func TestAdminAppPasswords(t *testing.T) {
 			t.Errorf("dee's third create under a cap of 2 = %d %s, want 409", rec.Code, rec.Body)
 		}
 		for body, want := range map[string]int{
-			`{"user_id":"` + f.userDee.String() + `","cap":101}`:  http.StatusBadRequest,
-			`{"user_id":"` + testHandle + `","cap":3}`:            http.StatusNotFound,
-			`{"user_id":"` + f.userDee.String() + `","cap":null}`: http.StatusOK,
+			`{"user_id":"` + f.userDee.String() + `"}`:           http.StatusBadRequest,
+			`{"user_id":"` + f.userDee.String() + `","cap":101}`: http.StatusBadRequest,
+			`{"user_id":"` + testHandle + `","cap":3}`:           http.StatusNotFound,
 		} {
 			if rec := f.post("cy", ops.OpSetAppPasswordCap, body); rec.Code != want {
 				t.Errorf("cy's set %s = %d %s, want %d", body, rec.Code, rec.Body, want)
 			}
+		}
+		if own := f.post("dee", ops.OpListMyAppPasswords, `{}`); !strings.Contains(own.Body.String(), `"cap":2`) {
+			t.Errorf("dee's own list after the refused sets = %s, want cap 2 still", own.Body)
+		}
+		clear := `{"user_id":"` + f.userDee.String() + `","cap":null}`
+		if rec := f.post("cy", ops.OpSetAppPasswordCap, clear); rec.Code != http.StatusOK {
+			t.Errorf("cy's clear of dee's cap = %d %s, want 200", rec.Code, rec.Body)
 		}
 		if own := f.post("dee", ops.OpListMyAppPasswords, `{}`); !strings.Contains(own.Body.String(), `"cap":10`) {
 			t.Errorf("dee's own list after the clear = %s, want cap 10", own.Body)

@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/glw907/dubplate/internal/id"
@@ -132,10 +133,27 @@ type RemoveAppPasswordResponse struct{}
 
 // A SetAppPasswordCapRequest sets how many live app passwords the
 // member UserID may hold, from 0 to 100. A null Cap clears the member's
-// own cap, so the library's applies.
+// own cap, so the library's applies, and a request without one sets
+// nothing.
 type SetAppPasswordCapRequest struct {
-	UserID id.ID `json:"user_id"`
-	Cap    *int  `json:"cap"`
+	UserID id.ID   `json:"user_id"`
+	Cap    CapSent `json:"cap"`
+}
+
+// A CapSent is a cap a request must carry: a number, or null to clear.
+// It tells a null apart from a field left out, which decodes to the
+// zero CapSent, so a request that omits the cap never clears one.
+type CapSent struct {
+	// Limit is the cap, or nil for null.
+	Limit *int
+	// Sent reports whether the request carried the field.
+	Sent bool
+}
+
+// UnmarshalJSON implements [json.Unmarshaler].
+func (c *CapSent) UnmarshalJSON(b []byte) error {
+	c.Sent = true
+	return json.Unmarshal(b, &c.Limit)
 }
 
 // A SetAppPasswordCapResponse acknowledges a cap. It carries no fields.

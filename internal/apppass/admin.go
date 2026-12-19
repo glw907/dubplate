@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/glw907/dubplate/internal/id"
@@ -42,15 +43,16 @@ type MemberCredential struct {
 	Addresses   int
 }
 
-// ListAll returns every member's live app passwords, ordered by
-// username, then oldest first.
+// ListAll returns the live app passwords of every live member, ordered
+// by username, then oldest first. A removed member's app passwords sign
+// nothing in, so none is listed.
 func (s *Store) ListAll(ctx context.Context) ([]MemberCredential, error) {
 	since := s.now().UTC().AddDate(0, 0, 1-addressWindow).Format(time.DateOnly)
 	rows, err := s.h.Query(ctx, `SELECT p.id, p.name, p.created_at, p.last_used_at, p.key_id,
 			u.id, u.username, u.display_name,
 			(SELECT count(DISTINCT address) FROM app_password_uses WHERE credential_id = p.id AND day >= ?)
 		FROM app_passwords p JOIN users u ON u.id = p.user_id
-		WHERE p.revoked_at IS NULL ORDER BY u.username, p.created_at, p.id`, since)
+		WHERE p.revoked_at IS NULL AND u.tombstoned_at IS NULL ORDER BY u.username, p.created_at, p.id`, since)
 	if err != nil {
 		return nil, fmt.Errorf("list every member's app passwords: %w", err)
 	}
@@ -83,25 +85,19 @@ func (s *Store) ListAll(ctx context.Context) ([]MemberCredential, error) {
 func (s *Store) RemoveAny(ctx context.Context, actor identity.Actor, cred id.ID) error {
 	wctx, cancel := context.WithTimeout(ctx, writeWait)
 	defer cancel()
+	var holder identity.UserID
 	err := s.h.Update(wctx, func(ctx context.Context, tx *store.Tx) error {
-		res, err := tx.Exec(ctx, `UPDATE app_passwords SET revoked_at = ?, secret = NULL, lookup = NULL
-			WHERE id = ? AND revoked_at IS NULL`, s.now().UnixMicro(), cred)
-		if err != nil {
-			return err
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if n != 1 {
+		err := tx.QueryRow(ctx, `UPDATE app_passwords SET revoked_at = ?, secret = NULL, lookup = NULL
+			WHERE id = ? AND revoked_at IS NULL RETURNING user_id`, s.now().UnixMicro(), cred).Scan(&holder)
+		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
-		return nil
+		return err
 	})
 	if err != nil {
 		return fmt.Errorf("remove a member's app password: %w", err)
 	}
-	s.logger.Info("app password removed by an admin", "actor", actor.String(), "app_password", cred.String())
+	s.logger.Info("app password removed by an admin", "actor", actor.String(), "app_password", cred.String(), "member", holder.String())
 	return nil
 }
 
@@ -136,6 +132,10 @@ func (s *Store) SetCap(ctx context.Context, actor identity.Actor, user identity.
 	if err != nil {
 		return fmt.Errorf("set a member's app password cap: %w", err)
 	}
-	s.logger.Info("app password cap set", "actor", actor.String(), "member", user.String(), "cleared", limit == nil)
+	set := slog.String("cap", "cleared")
+	if limit != nil {
+		set = slog.Int("cap", *limit)
+	}
+	s.logger.Info("app password cap set", "actor", actor.String(), "member", user.String(), set)
 	return nil
 }
