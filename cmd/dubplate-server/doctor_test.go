@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -82,6 +83,17 @@ const musicVolumeRowLines = 1
 // contribution to doctor's line-count assertions, storeRowLines's own
 // precedent.
 const appPasswordRowLines = 1
+
+// copiesRowLines is the ffmpeg and lossy copies rows' fixed
+// contribution to doctor's line-count assertions: each prints one line
+// whatever its state.
+const copiesRowLines = 2
+
+// The copies rows' names, which follow the music volume row.
+const (
+	ffmpegDoctorRow      = "ffmpeg"
+	lossyCopiesDoctorRow = "lossy copies"
+)
 
 // appPasswordDoctorRow is the app password addresses row's name.
 const appPasswordDoctorRow = "app password addresses"
@@ -284,14 +296,17 @@ func TestDoctorCmd(t *testing.T) {
 			}
 			li++
 
-			// The music volume row closes the fixed-count rows.
-			if li >= len(lines) {
-				t.Fatalf("stdout ran out of lines before the music volume row")
+			// The music volume row follows, then the copies rows close the
+			// fixed-count rows.
+			for _, key := range []string{musicVolumeDoctorRow, ffmpegDoctorRow, lossyCopiesDoctorRow} {
+				if li >= len(lines) {
+					t.Fatalf("stdout ran out of lines before the %s row", key)
+				}
+				if wantPrefix := fmt.Sprintf("%-32s", key); !strings.HasPrefix(lines[li], wantPrefix) {
+					t.Errorf("%s row %d = %q, want prefix %q", key, li, lines[li], wantPrefix)
+				}
+				li++
 			}
-			if wantPrefix := fmt.Sprintf("%-32s", musicVolumeDoctorRow); !strings.HasPrefix(lines[li], wantPrefix) {
-				t.Errorf("music volume row %d = %q, want prefix %q", li, lines[li], wantPrefix)
-			}
-			li++
 
 			if li != len(lines) {
 				t.Errorf("stdout has %d extra line(s) beyond owned+reserved+threshold+store+auth dir+backup rows: %v", len(lines)-li, lines[li:])
@@ -332,11 +347,11 @@ func TestDoctorCmd_LineCountFollowsRegistry(t *testing.T) {
 	// prints unconditionally, so none is one of reg's own declared
 	// families. doctorLines's own environ
 	// (baseEnviron) never sets DUBPLATE_BACKUP_ENABLED.
-	wantTotal := ownedCount + reservedCount + integrationCount + thresholdCount + sourceCount + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOff + unidecodeRowLines + probeRowLines + musicVolumeRowLines + appPasswordRowLines
+	wantTotal := ownedCount + reservedCount + integrationCount + thresholdCount + sourceCount + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOff + unidecodeRowLines + probeRowLines + musicVolumeRowLines + appPasswordRowLines + copiesRowLines
 	if len(lines) != wantTotal {
-		t.Fatalf("doctor printed %d lines against a fresh registry, want %d (owned %d + reserved %d + integration %d + threshold %d + source %d + store %d + members %d + auth dir %d + backup %d + unidecode %d + boundary %d + music volume %d + app password %d)",
+		t.Fatalf("doctor printed %d lines against a fresh registry, want %d (owned %d + reserved %d + integration %d + threshold %d + source %d + store %d + members %d + auth dir %d + backup %d + unidecode %d + boundary %d + music volume %d + app password %d + copies %d)",
 			len(lines), wantTotal, ownedCount, reservedCount, integrationCount, thresholdCount, sourceCount,
-			storeRowLines, membersRowLines, authDirRowLines, backupDoctorRowsOff, unidecodeRowLines, probeRowLines, musicVolumeRowLines, appPasswordRowLines)
+			storeRowLines, membersRowLines, authDirRowLines, backupDoctorRowsOff, unidecodeRowLines, probeRowLines, musicVolumeRowLines, appPasswordRowLines, copiesRowLines)
 	}
 
 	// Owned wall: one line per declared row.
@@ -418,7 +433,16 @@ func TestDoctorCmd_LineCountFollowsRegistry(t *testing.T) {
 // rows print as with the flag off, and the "backup remote" row's own
 // content changes from "unavailable" to the probe's own answer.
 func TestDoctorCmd_BackupRowsWithFlagOn(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Fatalf("ffmpeg is required: %v", err)
+	}
 	useBackupStandin(t)
+	// The stand-in's PATH holds rclone alone, and the ffmpeg row fails
+	// without ffmpeg, so the real one joins it.
+	if err := os.Symlink(ffmpeg, filepath.Join(os.Getenv("PATH"), "ffmpeg")); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv(backupStandinStdoutEnv, `{"Features":{"Copy":false,"Move":true}}`)
 
 	environ := append(doctorEnviron(t),
@@ -435,7 +459,7 @@ func TestDoctorCmd_BackupRowsWithFlagOn(t *testing.T) {
 	}
 
 	lines := strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n")
-	wantTotal := len(reg.WallRows()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOn + unidecodeRowLines + probeRowLines + musicVolumeRowLines + appPasswordRowLines + len(reg.Settings())
+	wantTotal := len(reg.WallRows()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOn + unidecodeRowLines + probeRowLines + musicVolumeRowLines + appPasswordRowLines + copiesRowLines + len(reg.Settings())
 	if len(lines) != wantTotal {
 		t.Errorf("stdout has %d line(s), want %d", len(lines), wantTotal)
 	}
@@ -726,7 +750,7 @@ func TestDoctorCmd_SelectedSourcePrintsOneLine(t *testing.T) {
 	// storeRowLines and backupDoctorRowsOff are the store row and the
 	// backup rows: doctorEnviron loads cleanly, so no unclaimed-error
 	// line prints, and it never sets DUBPLATE_BACKUP_ENABLED.
-	wantTotal := len(reg.WallRows()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOff + unidecodeRowLines + probeRowLines + musicVolumeRowLines + appPasswordRowLines + len(reg.Settings())
+	wantTotal := len(reg.WallRows()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOff + unidecodeRowLines + probeRowLines + musicVolumeRowLines + appPasswordRowLines + copiesRowLines + len(reg.Settings())
 	if len(lines) != wantTotal {
 		t.Errorf("stdout has %d line(s), want %d: one line per source, not per key", len(lines), wantTotal)
 	}

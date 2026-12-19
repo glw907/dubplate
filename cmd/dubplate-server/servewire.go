@@ -19,6 +19,7 @@ import (
 	"github.com/glw907/dubplate/internal/auth"
 	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/config"
+	"github.com/glw907/dubplate/internal/copies"
 	"github.com/glw907/dubplate/internal/engine/matcher"
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 	"github.com/glw907/dubplate/internal/id"
@@ -69,8 +70,12 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 		err = errors.Join(err, h.Close())
 	}()
 	// Deployed, the unit's sandbox grants only leaves that already exist,
-	// so a pictures leaf deploy.sh never made refuses here.
+	// so a pictures or copies leaf deploy.sh never made refuses here.
 	pics, err := pictures.Open(cfg.StateDir, h, time.Now)
+	if err != nil {
+		return nil, err
+	}
+	copiesLeaf, err := copies.Open(cfg.StateDir)
 	if err != nil {
 		return nil, err
 	}
@@ -206,6 +211,7 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	}
 	routes.Register(tusRouteName, tusMount)
 	stopFill := startFill(ctx, pics, cfg.WallValue(intake.StagingKey), probe.client, shell.Logger())
+	stopCopies := startCopies(ctx, copiesLeaf, h, cfg.LibraryRoot, shell.Logger())
 
 	sweepCtx, stopSweep := context.WithCancel(ctx)
 	sweepDone := make(chan struct{})
@@ -213,13 +219,14 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 		defer close(sweepDone)
 		sweepNonces(sweepCtx, nonces, shell.Logger())
 	}()
-	return &server{shell: shell, store: h, intake: in, stopNonceSweep: stopSweep, nonceSweepDone: sweepDone, stopFill: stopFill}, nil
+	return &server{shell: shell, store: h, intake: in, stopNonceSweep: stopSweep, nonceSweepDone: sweepDone, stopFill: stopFill, stopCopies: stopCopies}, nil
 }
 
 // A server is what newServeShell builds: the shell, the store it holds
 // open, intake, whose work runs against that store, the nonce sweep's
 // stop and its done channel, which closes once the sweep has returned,
-// and the cover fill's stop, which returns once the fill has.
+// the cover fill's stop, which returns once the fill has, and the copy
+// encoder's, which returns once the encoder has.
 type server struct {
 	shell          *serve.Shell
 	store          *store.Handle
@@ -227,10 +234,11 @@ type server struct {
 	stopNonceSweep context.CancelFunc
 	nonceSweepDone <-chan struct{}
 	stopFill       func()
+	stopCopies     func()
 }
 
-// Close tears the build down in the one safe order: the nonce sweep and
-// the cover fill are stopped and waited for, intake's context is
+// Close tears the build down in the one safe order: the nonce sweep, the
+// cover fill, and the copy encoder are stopped and waited for, intake's context is
 // cancelled and its workers and sweep waited for, then its lease is
 // released, and only then is the store closed, so no sweep, verdict,
 // cleanup, or cover write outlives Close.
@@ -238,6 +246,7 @@ func (s *server) Close() error {
 	s.stopNonceSweep()
 	<-s.nonceSweepDone
 	s.stopFill()
+	s.stopCopies()
 	return errors.Join(s.intake.Close(), s.store.Close())
 }
 
