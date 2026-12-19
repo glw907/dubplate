@@ -165,8 +165,11 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	passwords := apppass.New(apppass.Config{
 		Store: h, Key: passwordKey, Cap: acc.IntReader(apppass.CapSetting), Now: time.Now, Logger: shell.Logger(),
 	})
+	// Only a trusted proxy's report names each client, so only then does
+	// the admin's list count the addresses an app password signs in from.
+	passwordOps := apppassops.New(passwords, proxyConfig.Trusted())
 	apiMount, err := opshttp.NewMount(adminService, in.Service(), pics.Service(in.Service(), cfg.WallValue(intake.StagingKey), shell.Logger()),
-		apppassops.New(passwords), prefix, apiVerifier(adminConfig), adminConfig.Logger)
+		passwordOps, passwordOps, prefix, apiVerifier(adminConfig), adminConfig.Logger)
 	if err != nil {
 		return nil, err
 	}

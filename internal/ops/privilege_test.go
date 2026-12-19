@@ -28,6 +28,9 @@ func TestPrivilegeOf(t *testing.T) {
 		{OpCreateAppPassword, PrivilegeMember, true},
 		{OpListMyAppPasswords, PrivilegeMember, true},
 		{OpRemoveMyAppPassword, PrivilegeMember, true},
+		{OpListAppPasswords, PrivilegeAdmin, true},
+		{OpRemoveAppPassword, PrivilegeAdmin, true},
+		{OpSetAppPasswordCap, PrivilegeAdmin, true},
 		{"start_backup", 0, false},
 		{"job_status", 0, false},
 		{"cancel_job", 0, false},
@@ -74,6 +77,9 @@ func TestAppPasswordOperationNames(t *testing.T) {
 		OpCreateAppPassword:   "create_app_password",
 		OpListMyAppPasswords:  "list_my_app_passwords",
 		OpRemoveMyAppPassword: "remove_my_app_password",
+		OpListAppPasswords:    "list_app_passwords",
+		OpRemoveAppPassword:   "remove_app_password",
+		OpSetAppPasswordCap:   "set_app_password_cap",
 	}
 	for got, literal := range want {
 		if string(got) != literal {

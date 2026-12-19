@@ -78,6 +78,14 @@ const probeRowLines = 4
 // doctor's line-count assertions, storeRowLines's own precedent.
 const musicVolumeRowLines = 1
 
+// appPasswordRowLines is the app password addresses row's fixed
+// contribution to doctor's line-count assertions, storeRowLines's own
+// precedent.
+const appPasswordRowLines = 1
+
+// appPasswordDoctorRow is the app password addresses row's name.
+const appPasswordDoctorRow = "app password addresses"
+
 func TestDoctorCmd(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -267,6 +275,15 @@ func TestDoctorCmd(t *testing.T) {
 				li++
 			}
 
+			// The app password addresses row follows the web row.
+			if li >= len(lines) {
+				t.Fatalf("stdout ran out of lines before the app password addresses row")
+			}
+			if wantPrefix := fmt.Sprintf("%-32s", appPasswordDoctorRow); !strings.HasPrefix(lines[li], wantPrefix) {
+				t.Errorf("app password addresses row %d = %q, want prefix %q", li, lines[li], wantPrefix)
+			}
+			li++
+
 			// The music volume row closes the fixed-count rows.
 			if li >= len(lines) {
 				t.Fatalf("stdout ran out of lines before the music volume row")
@@ -315,11 +332,11 @@ func TestDoctorCmd_LineCountFollowsRegistry(t *testing.T) {
 	// prints unconditionally, so none is one of reg's own declared
 	// families. doctorLines's own environ
 	// (baseEnviron) never sets DUBPLATE_BACKUP_ENABLED.
-	wantTotal := ownedCount + reservedCount + integrationCount + thresholdCount + sourceCount + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOff + unidecodeRowLines + probeRowLines + musicVolumeRowLines
+	wantTotal := ownedCount + reservedCount + integrationCount + thresholdCount + sourceCount + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOff + unidecodeRowLines + probeRowLines + musicVolumeRowLines + appPasswordRowLines
 	if len(lines) != wantTotal {
-		t.Fatalf("doctor printed %d lines against a fresh registry, want %d (owned %d + reserved %d + integration %d + threshold %d + source %d + store %d + members %d + auth dir %d + backup %d + unidecode %d + boundary %d + music volume %d)",
+		t.Fatalf("doctor printed %d lines against a fresh registry, want %d (owned %d + reserved %d + integration %d + threshold %d + source %d + store %d + members %d + auth dir %d + backup %d + unidecode %d + boundary %d + music volume %d + app password %d)",
 			len(lines), wantTotal, ownedCount, reservedCount, integrationCount, thresholdCount, sourceCount,
-			storeRowLines, membersRowLines, authDirRowLines, backupDoctorRowsOff, unidecodeRowLines, probeRowLines, musicVolumeRowLines)
+			storeRowLines, membersRowLines, authDirRowLines, backupDoctorRowsOff, unidecodeRowLines, probeRowLines, musicVolumeRowLines, appPasswordRowLines)
 	}
 
 	// Owned wall: one line per declared row.
@@ -418,7 +435,7 @@ func TestDoctorCmd_BackupRowsWithFlagOn(t *testing.T) {
 	}
 
 	lines := strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n")
-	wantTotal := len(reg.WallRows()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOn + unidecodeRowLines + probeRowLines + musicVolumeRowLines + len(reg.Settings())
+	wantTotal := len(reg.WallRows()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOn + unidecodeRowLines + probeRowLines + musicVolumeRowLines + appPasswordRowLines + len(reg.Settings())
 	if len(lines) != wantTotal {
 		t.Errorf("stdout has %d line(s), want %d", len(lines), wantTotal)
 	}
@@ -709,7 +726,7 @@ func TestDoctorCmd_SelectedSourcePrintsOneLine(t *testing.T) {
 	// storeRowLines and backupDoctorRowsOff are the store row and the
 	// backup rows: doctorEnviron loads cleanly, so no unclaimed-error
 	// line prints, and it never sets DUBPLATE_BACKUP_ENABLED.
-	wantTotal := len(reg.WallRows()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOff + unidecodeRowLines + probeRowLines + musicVolumeRowLines + len(reg.Settings())
+	wantTotal := len(reg.WallRows()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOff + unidecodeRowLines + probeRowLines + musicVolumeRowLines + appPasswordRowLines + len(reg.Settings())
 	if len(lines) != wantTotal {
 		t.Errorf("stdout has %d line(s), want %d: one line per source, not per key", len(lines), wantTotal)
 	}

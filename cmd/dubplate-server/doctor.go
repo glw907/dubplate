@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/glw907/dubplate/internal/apppass"
 	"github.com/glw907/dubplate/internal/auth"
 	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/config"
@@ -68,6 +69,7 @@ func runDoctor(ctx context.Context, environ []string, reg *config.Registry, stdo
 		unidecode.DoctorRows(stateDir),
 		serve.DoctorRows(ctx, environ, cfg),
 		webDoctorRows(environ, cfg),
+		addressCountRows(cfg),
 		intake.DoctorRows(cfg, report, volume),
 		settingRows(environ, reg, report, stored),
 	)
@@ -83,6 +85,18 @@ func runDoctor(ctx context.Context, environ []string, reg *config.Registry, stdo
 		return errors.New("configuration is incomplete")
 	}
 	return nil
+}
+
+// addressCountRows returns the row that says whether the admin's app
+// password list counts addresses, read from the trusted-proxy class
+// serve reads. A refused class leaves the row unchecked, since the
+// client ip row already fails on it.
+func addressCountRows(cfg *config.Config) []doctor.Row {
+	if cfg == nil {
+		return apppass.DoctorRows(false, false)
+	}
+	proxy, err := serve.ParseTrustedProxy(cfg)
+	return apppass.DoctorRows(err == nil, proxy.Trusted())
 }
 
 // settingRows returns the settings rows, with the picture source switch

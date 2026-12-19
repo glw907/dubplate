@@ -234,6 +234,9 @@ var requestSamples = map[ops.Op]string{
 	ops.OpCreateAppPassword:   `{"name":"Amperfy on my phone"}`,
 	ops.OpListMyAppPasswords:  `{}`,
 	ops.OpRemoveMyAppPassword: `{"app_password_id":"` + testHandle + `"}`,
+	ops.OpListAppPasswords:    `{}`,
+	ops.OpRemoveAppPassword:   `{"app_password_id":"` + testHandle + `"}`,
+	ops.OpSetAppPasswordCap:   `{"user_id":"` + testHandle + `","cap":3}`,
 }
 
 // TestDocument_PathsMatchTheCatalogBothWays proves every operation the
@@ -540,8 +543,8 @@ func TestDocument_ClosedCopyClosesEveryResponseObject(t *testing.T) {
 func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 	d := loadDocument(t, false)
 	parity := map[string][]any{
-		"Empty":                {ops.RemoveMemberResponse{}, ops.DemoteMemberResponse{}, ops.RemoveMyAppPasswordResponse{}},
-		"EmptyRequest":         {ops.ListMembersRequest{}, ops.ListSettingsRequest{}, ops.ListSubmissionsRequest{}, ops.ListSourceTokensRequest{}, ops.ListMyAppPasswordsRequest{}},
+		"Empty":                {ops.RemoveMemberResponse{}, ops.DemoteMemberResponse{}, ops.RemoveMyAppPasswordResponse{}, ops.RemoveAppPasswordResponse{}, ops.SetAppPasswordCapResponse{}},
+		"EmptyRequest":         {ops.ListMembersRequest{}, ops.ListSettingsRequest{}, ops.ListSubmissionsRequest{}, ops.ListSourceTokensRequest{}, ops.ListMyAppPasswordsRequest{}, ops.ListAppPasswordsRequest{}},
 		"Member":               {ops.Member{}},
 		"ListMembersResponse":  {ops.ListMembersResponse{}},
 		"AddMemberRequest":     {ops.AddMemberRequest{}},
@@ -591,7 +594,10 @@ func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 		"CreateAppPasswordRequest":   {ops.CreateAppPasswordRequest{}},
 		"CreateAppPasswordResponse":  {ops.CreateAppPasswordResponse{}},
 		"ListMyAppPasswordsResponse": {ops.ListMyAppPasswordsResponse{}},
-		"AppPasswordRequest":         {ops.RemoveMyAppPasswordRequest{}},
+		"AppPasswordRequest":         {ops.RemoveMyAppPasswordRequest{}, ops.RemoveAppPasswordRequest{}},
+		"MemberAppPassword":          {ops.MemberAppPassword{}},
+		"ListAppPasswordsResponse":   {ops.ListAppPasswordsResponse{}},
+		"SetAppPasswordCapRequest":   {ops.SetAppPasswordCapRequest{}},
 	}
 	// Each of these has no struct of its own: a pattern-checked string, a
 	// nullable wrapper, or the error body the next block checks.

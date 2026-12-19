@@ -54,7 +54,8 @@ func appPasswordMount(t *testing.T, limit int) *fixture {
 		Now: time.Now, Logger: slog.New(slog.DiscardHandler),
 	})
 	cy := identity.Identity{Address: "cy@example.com", UserID: m.ID, Username: "cy", Channel: identity.ChannelCookie}
-	handler, err := NewMount(&fakeAdmin{}, &fakeSubmissions{}, &fakePictures{}, apppassops.New(passwords), testPrefix(t),
+	service := apppassops.New(passwords, false)
+	handler, err := NewMount(&fakeAdmin{}, &fakeSubmissions{}, &fakePictures{}, service, service, testPrefix(t),
 		grant(cy, ops.PrivilegeMember), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("NewMount: %v", err)

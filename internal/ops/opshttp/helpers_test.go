@@ -94,6 +94,18 @@ func (f *fakeAppPasswords) RemoveMyAppPassword(_ context.Context, actor identity
 	return answer[ops.RemoveMyAppPasswordResponse](f.answers, &f.calls, ops.OpRemoveMyAppPassword, actor, req)
 }
 
+func (f *fakeAppPasswords) ListAppPasswords(_ context.Context, actor identity.Actor, req ops.ListAppPasswordsRequest) (ops.ListAppPasswordsResponse, error) {
+	return answer[ops.ListAppPasswordsResponse](f.answers, &f.calls, ops.OpListAppPasswords, actor, req)
+}
+
+func (f *fakeAppPasswords) RemoveAppPassword(_ context.Context, actor identity.Actor, req ops.RemoveAppPasswordRequest) (ops.RemoveAppPasswordResponse, error) {
+	return answer[ops.RemoveAppPasswordResponse](f.answers, &f.calls, ops.OpRemoveAppPassword, actor, req)
+}
+
+func (f *fakeAppPasswords) SetAppPasswordCap(_ context.Context, actor identity.Actor, req ops.SetAppPasswordCapRequest) (ops.SetAppPasswordCapResponse, error) {
+	return answer[ops.SetAppPasswordCapResponse](f.answers, &f.calls, ops.OpSetAppPasswordCap, actor, req)
+}
+
 // appPasswordSuccesses configures every app password operation to
 // succeed, with one app password never used and one used.
 func appPasswordSuccesses() map[ops.Op]fakeAnswer {
@@ -103,6 +115,12 @@ func appPasswordSuccesses() map[ops.Op]fakeAnswer {
 		ops.OpCreateAppPassword:   {resp: ops.CreateAppPasswordResponse{AppPassword: fresh, Password: "fakefakefakefakefakefake", Username: "ann"}},
 		ops.OpListMyAppPasswords:  {resp: ops.ListMyAppPasswordsResponse{AppPasswords: []ops.AppPassword{fresh, used}, Cap: 10}},
 		ops.OpRemoveMyAppPassword: {resp: ops.RemoveMyAppPasswordResponse{}},
+		ops.OpListAppPasswords: {resp: ops.ListAppPasswordsResponse{AddressesCounted: true, AppPasswords: []ops.MemberAppPassword{
+			{AppPasswordID: testID, Name: "Amperfy on my phone", UserID: testID, Username: "ann", DisplayName: "Ann", CreatedAt: annAnchor, Readable: true, Addresses: new(0)},
+			{AppPasswordID: testID, Name: "Feishin", UserID: testID, Username: "ann", DisplayName: "Ann", CreatedAt: annAnchor, LastUsedAt: new(annAnchor), Addresses: new(3)},
+		}}},
+		ops.OpRemoveAppPassword: {resp: ops.RemoveAppPasswordResponse{}},
+		ops.OpSetAppPasswordCap: {resp: ops.SetAppPasswordCapResponse{}},
 	}
 }
 
@@ -343,7 +361,7 @@ func newFixture(t *testing.T, decide Verifier) *fixture {
 		f.verified++
 		return decide(w, r)
 	}
-	h, err := NewMount(f.admin, f.subs, f.pics, f.pass, testPrefix(t), verify, slog.New(slog.NewTextHandler(f.log, nil)))
+	h, err := NewMount(f.admin, f.subs, f.pics, f.pass, f.pass, testPrefix(t), verify, slog.New(slog.NewTextHandler(f.log, nil)))
 	if err != nil {
 		t.Fatalf("NewMount: %v", err)
 	}
