@@ -56,6 +56,7 @@ func TestBrowse(t *testing.T) {
 		"{coltrane}", l.coltrane.String(), "{owls}", l.nightOwls.String(),
 		"{blue}", l.blueTrain.String(), "{demo}", l.demoTape.String(),
 		"{blue1}", l.blueOne.String(), "{blue2}", l.blueTwo.String(), "{demo1}", l.demoOne.String(),
+		"{chambers}", l.chambers.String(),
 	}
 	coltraneJSON := r(`"id":"{coltrane}","name":"John Coltrane","albumCount":1,"musicBrainzId":"`+coltraneMBID+`","sortName":"Coltrane, John"`, ids...)
 	owlsJSON := r(`"id":"{owls}","name":"Night Owls","albumCount":1,"musicBrainzId":"","sortName":"Night Owls"`, ids...)
@@ -67,10 +68,10 @@ func TestBrowse(t *testing.T) {
 		`"track":1,"year":1957,"genre":"Jazz","size":20000000,"contentType":"audio/flac","suffix":"flac","duration":300,"bitRate":533,`+
 		`"bitDepth":16,"samplingRate":44100,"channelCount":2,"isVideo":false,"discNumber":1,"created":"2023-11-14T22:13:20Z",`+
 		`"albumId":"{blue}","artistId":"{coltrane}","type":"music","mediaType":"song","musicBrainzId":"`+blueOneMBID+`"}`, ids...)
-	blue2JSON := r(`{"id":"{blue2}","parent":"{blue}","isDir":false,"title":"Moment's Notice","album":"Blue Train","artist":"John Coltrane",`+
+	blue2JSON := r(`{"id":"{blue2}","parent":"{blue}","isDir":false,"title":"Moment's Notice","album":"Blue Train","artist":"Paul Chambers",`+
 		`"track":2,"year":1957,"genre":"Jazz","size":10000000,"contentType":"audio/flac","suffix":"flac","duration":200,"bitRate":400,`+
 		`"bitDepth":16,"samplingRate":44100,"channelCount":2,"isVideo":false,"discNumber":1,"created":"2023-11-14T22:13:20Z",`+
-		`"albumId":"{blue}","artistId":"{coltrane}","type":"music","mediaType":"song","musicBrainzId":""}`, ids...)
+		`"albumId":"{blue}","artistId":"{chambers}","type":"music","mediaType":"song","musicBrainzId":""}`, ids...)
 	demo1JSON := r(`{"id":"{demo1}","parent":"{demo}","isDir":false,"title":"Hoot","album":"Demo Tape","artist":"Night Owls",`+
 		`"track":1,"size":4410000,"contentType":"audio/flac","suffix":"flac","duration":61,"bitRate":578,`+
 		`"bitDepth":24,"samplingRate":48000,"channelCount":1,"isVideo":false,"discNumber":1,"created":"2023-11-14T22:15:00Z",`+
@@ -106,6 +107,13 @@ func TestBrowse(t *testing.T) {
 			name:  "getArtist",
 			query: "getArtist?id=" + l.coltrane.String(),
 			json:  `"artist":{` + coltraneJSON + `,"album":[{` + blueJSON + `}]}`,
+		},
+		{
+			name:  "getArtist, credited only on a track",
+			query: "getArtist?id=" + l.chambers.String(),
+			json: r(`"artist":{"id":"{chambers}","name":"Paul Chambers","albumCount":0,"musicBrainzId":"","sortName":"Chambers, Paul",`+
+				`"album":[]}`, ids...),
+			xml: r(`<artist id="{chambers}" name="Paul Chambers" albumCount="0" sortName="Chambers, Paul"></artist>`, ids...),
 		},
 		{
 			name:  "getAlbum",
@@ -180,6 +188,7 @@ func TestBrowsePrivate(t *testing.T) {
 	tests := []struct{ name, private, unknown string }{
 		{"folder", "getArtists?musicFolderId=3", "getArtists?musicFolderId=99"},
 		{"artist", "getArtist?id=" + l.hiddenBand.String(), "getArtist?id=" + unknown},
+		{"artist on a hidden track", "getArtist?id=" + l.ghost.String(), "getArtist?id=" + unknown},
 		{"album", "getAlbum?id=" + l.secret.String(), "getAlbum?id=" + unknown},
 		{"song", "getSong?id=" + l.secretOne.String(), "getSong?id=" + unknown},
 		{"malformed", "getSong?id=" + l.secretOne.String(), "getSong?id=al-1"},

@@ -16,10 +16,12 @@ import (
 
 // library is the browse fixture: three collections in wire id order.
 // Library (1) is a group collection that other owns, holding Blue
-// Train, matched, two tracks. member's private Demo Tape shelf (2)
+// Train, matched, two tracks, the second credited only to Paul
+// Chambers, whom no album credits. member's private Demo Tape shelf (2)
 // holds one unlisted album of one track with no genre or year. other's
 // private Secret shelf (3) holds Secret Sessions, unlisted, by Hidden
-// Band, one Jazz track whose credit names John Coltrane, admitted last.
+// Band, one Jazz track crediting Ghost Player, then John Coltrane,
+// admitted last.
 // Every id the fixture can fix is fixed; artist rows are minted by
 // admission, so their ids are read back.
 type library struct {
@@ -28,6 +30,9 @@ type library struct {
 	blueTrain, demoTape, secret          id.ID
 	blueOne, blueTwo, demoOne, secretOne id.ID
 	coltrane, nightOwls, hiddenBand      id.ID
+	// chambers is credited only on Moment's Notice, a track, and ghost
+	// only first on the Secret shelf's track.
+	chambers, ghost id.ID
 }
 
 func mustID(s string) id.ID {
@@ -74,6 +79,8 @@ func openLibrary(t *testing.T) *library {
 	demoColl := mustID("c0000000000000000000000000000002")
 	secretColl := mustID("c0000000000000000000000000000003")
 	coltrane := catalog.Credit{MBID: coltraneMBID, Name: "John Coltrane", SortName: "Coltrane, John", SortKey: "coltrane, john"}
+	chambers := catalog.Credit{Name: "Paul Chambers", SortName: "Chambers, Paul", SortKey: "chambers, paul"}
+	ghost := catalog.Credit{Name: "Ghost Player", SortName: "Player, Ghost", SortKey: "player, ghost"}
 
 	err = h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
 		for _, u := range []struct {
@@ -117,8 +124,8 @@ func openLibrary(t *testing.T) *library {
 						Artists: []catalog.Credit{coltrane}, Size: 20000000, SampleRate: 44100, BitsPerSample: 16,
 						Channels: 2, Samples: 44100 * 300},
 					{ID: l.blueTwo, RelPath: "John Coltrane/Blue Train/02 Moment's Notice.flac", Disc: 1, Track: 2,
-						Title: "Moment's Notice", Artist: "John Coltrane", Genre: "Jazz",
-						Artists: []catalog.Credit{coltrane}, Size: 10000000, SampleRate: 44100, BitsPerSample: 16,
+						Title: "Moment's Notice", Artist: "Paul Chambers", Genre: "Jazz",
+						Artists: []catalog.Credit{chambers}, Size: 10000000, SampleRate: 44100, BitsPerSample: 16,
 						Channels: 2, Samples: 44100 * 200},
 				},
 			},
@@ -138,7 +145,7 @@ func openLibrary(t *testing.T) *library {
 				at: 1700000200000000,
 				tracks: []catalog.Track{
 					{ID: l.secretOne, RelPath: "Hidden Band/Secret Sessions/01 Whisper.flac", Disc: 1, Track: 1,
-						Title: "Whisper", Artist: "Hidden Band", Genre: "Jazz", Artists: []catalog.Credit{coltrane},
+						Title: "Whisper", Artist: "Hidden Band", Genre: "Jazz", Artists: []catalog.Credit{ghost, coltrane},
 						Size: 1000, SampleRate: 44100, BitsPerSample: 16, Channels: 2, Samples: 44100},
 				},
 			},
@@ -176,18 +183,30 @@ func openLibrary(t *testing.T) *library {
 	l.coltrane = l.creditOf(t, l.blueTrain)
 	l.nightOwls = l.creditOf(t, l.demoTape)
 	l.hiddenBand = l.creditOf(t, l.secret)
+	l.chambers = l.trackCreditOf(t, l.blueTwo)
+	l.ghost = l.trackCreditOf(t, l.secretOne)
 	return l
 }
 
 // creditOf reads the artist row album's first credit names.
 func (l *library) creditOf(t *testing.T, album id.ID) id.ID {
 	t.Helper()
-	var artist id.ID
-	err := l.h.QueryRow(t.Context(), `SELECT artist_id FROM album_artists WHERE album_id = ? AND position = 0`, album).Scan(&artist)
-	if err != nil {
-		t.Fatalf("read album %s's artist: %v", album, err)
+	return l.readID(t, `SELECT artist_id FROM album_artists WHERE album_id = ? AND position = 0`, album)
+}
+
+// trackCreditOf reads the artist row track's first credit names.
+func (l *library) trackCreditOf(t *testing.T, track id.ID) id.ID {
+	t.Helper()
+	return l.readID(t, `SELECT artist_id FROM track_artists WHERE track_id = ? AND position = 0`, track)
+}
+
+func (l *library) readID(t *testing.T, query string, key id.ID) id.ID {
+	t.Helper()
+	var v id.ID
+	if err := l.h.QueryRow(t.Context(), query, key).Scan(&v); err != nil {
+		t.Fatalf("%s with %s: %v", query, key, err)
 	}
-	return artist
+	return v
 }
 
 // server is the music API over l, signed in as member.

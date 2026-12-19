@@ -35,11 +35,14 @@ BEGIN
 	DELETE FROM wire_id_counter;
 END;
 
--- The browse reads find an album's tracks, an artist's albums, and an
--- artist with no MusicBrainz id by its name and sort name.
+-- The browse reads find an album's tracks, an artist's albums and
+-- tracks, and an artist with no MusicBrainz id by its name and sort
+-- name.
 CREATE INDEX tracks_album ON tracks (album_id, disc, track);
 
 CREATE INDEX album_artists_artist ON album_artists (artist_id);
+
+CREATE INDEX track_artists_artist ON track_artists (artist_id);
 
 CREATE INDEX artists_name ON artists (name, sort_name) WHERE mb_artist_id IS NULL;
 

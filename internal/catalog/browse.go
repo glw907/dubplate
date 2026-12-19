@@ -124,8 +124,10 @@ func scanAlbum(rows *sql.Rows) (AlbumView, error) {
 }
 
 // ArtistAlbums returns artist and the albums crediting it that v can
-// see, by year and title. An artist with no such album returns
-// [ErrNotFound], so an artist only hidden albums credit is not known.
+// see, by year and title. An artist only a track v can see credits, as
+// a featured artist is, has no album, so a song's artist id always
+// resolves. An artist nothing v can see credits returns [ErrNotFound],
+// so an artist only hidden music credits is not known.
 func ArtistAlbums(ctx context.Context, h *store.Handle, v Viewer, artist id.ID) (Artist, []AlbumView, error) {
 	albums, err := store.QueryAll(ctx, h, scanAlbum, `SELECT `+albumColumns+` FROM albums a
 		WHERE a.id IN (SELECT album_id FROM album_artists WHERE artist_id = ?) AND a.collection_id IN (`+visible+`)
@@ -134,7 +136,15 @@ func ArtistAlbums(ctx context.Context, h *store.Handle, v Viewer, artist id.ID) 
 		return Artist{}, nil, fmt.Errorf("read artist %s's albums: %w", artist, err)
 	}
 	if len(albums) == 0 {
-		return Artist{}, nil, ErrNotFound
+		var credited bool
+		err := h.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM track_artists ta JOIN tracks t ON t.id = ta.track_id
+			WHERE ta.artist_id = ? AND t.collection_id IN (`+visible+`))`, artist, string(v)).Scan(&credited)
+		if err != nil {
+			return Artist{}, nil, fmt.Errorf("read artist %s's tracks: %w", artist, err)
+		}
+		if !credited {
+			return Artist{}, nil, ErrNotFound
+		}
 	}
 	a := Artist{ID: artist, AlbumCount: len(albums)}
 	err = h.QueryRow(ctx, `SELECT name, sort_name, sort_key, coalesce(mb_artist_id, '') FROM artists WHERE id = ?`, artist).

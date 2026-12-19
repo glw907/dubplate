@@ -93,7 +93,8 @@ var migrationUndo = map[int][]string{
 	17: {
 		"DROP TRIGGER collections_wire_id", "DROP INDEX collections_wire_id",
 		"ALTER TABLE collections DROP COLUMN wire_id",
-		"DROP INDEX tracks_album", "DROP INDEX album_artists_artist", "DROP INDEX artists_name",
+		"DROP INDEX tracks_album", "DROP INDEX album_artists_artist", "DROP INDEX track_artists_artist",
+		"DROP INDEX artists_name",
 	},
 	// 0013 added release columns to 0012's albums and tracks; its three
 	// credit tables go with the version's tables.

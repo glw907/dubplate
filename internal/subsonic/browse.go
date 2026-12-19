@@ -172,14 +172,20 @@ func getArtists(c *call) {
 		c.readFailed(err)
 		return
 	}
+	// A digit sorts before "a" and a non-ASCII letter after "z", and
+	// both file under "#", so an index is found by name, never assumed
+	// to be the last one.
 	out := artists{Index: []index{}}
+	at := map[string]int{}
 	for _, a := range list {
 		name := indexName(a.SortKey)
-		if n := len(out.Index); n == 0 || out.Index[n-1].Name != name {
+		i, ok := at[name]
+		if !ok {
+			i = len(out.Index)
+			at[name] = i
 			out.Index = append(out.Index, index{Name: name})
 		}
-		last := &out.Index[len(out.Index)-1]
-		last.Artist = append(last.Artist, wireArtist(a))
+		out.Index[i].Artist = append(out.Index[i].Artist, wireArtist(a))
 	}
 	c.reply(opensubsonic.Payload{Name: "artists", Value: out})
 }
