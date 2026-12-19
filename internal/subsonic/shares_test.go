@@ -3,7 +3,6 @@ package subsonic
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -20,16 +19,10 @@ var shareNow = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 // shareServer is the music API over l, signed in as member, at a fixed
 // clock and public URL.
 func (l *library) shareServer() *Server {
-	return New(Config{
-		Prefix:        "/dubplate",
-		Version:       "test",
-		PublicURL:     "https://music.example.invalid",
-		Store:         l.h,
-		Now:           func() time.Time { return shareNow },
-		Authenticator: memberAuth{},
-		Logger:        slog.New(slog.DiscardHandler),
-		ClientIP:      func(*http.Request) string { return "192.0.2.7" },
-	})
+	s := l.server()
+	s.cfg.PublicURL = "https://music.example.invalid"
+	s.cfg.Now = func() time.Time { return shareNow }
+	return s
 }
 
 // shareAnswer is a decoded JSON envelope from a share method.

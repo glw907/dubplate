@@ -194,11 +194,13 @@ func (s *Service) Update(ctx context.Context, owner, raw string, e Edit) error {
 	}
 	now := s.cfg.Now()
 	err = s.write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		var created, expires int64
+		var created, expires, pauseAt int64
 		var description string
-		err := tx.QueryRow(ctx, `SELECT s.created_at, s.expires_at, s.description FROM shares s
-			JOIN users u ON u.id = s.user_id
-			WHERE s.id = ? AND s.deleted_at IS NULL AND u.username = ?`, shareID, owner).Scan(&created, &expires, &description)
+		var pausedAt, resumedAt sql.NullInt64
+		err := tx.QueryRow(ctx, `SELECT s.created_at, s.expires_at, s.description, s.pause_at, s.paused_at, s.resumed_at
+			FROM shares s JOIN users u ON u.id = s.user_id
+			WHERE s.id = ? AND s.deleted_at IS NULL AND u.username = ?`, shareID, owner).
+			Scan(&created, &expires, &description, &pauseAt, &pausedAt, &resumedAt)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -211,11 +213,14 @@ func (s *Service) Update(ctx context.Context, owner, raw string, e Edit) error {
 		if e.Expires != nil {
 			expires = clamp(store.TimeFromMicros(created), now, *e.Expires).UnixMicro()
 		}
-		_, err = tx.Exec(ctx, `UPDATE shares SET description = ?, expires_at = ?,
-			pause_at = CASE WHEN paused_at IS NOT NULL AND resumed_at IS NULL THEN pause_at * 2 ELSE pause_at END,
-			resumed_at = CASE WHEN paused_at IS NOT NULL AND resumed_at IS NULL THEN ? ELSE resumed_at END,
-			paused_at = CASE WHEN paused_at IS NOT NULL AND resumed_at IS NULL THEN NULL ELSE paused_at END
-			WHERE id = ?`, description, expires, now.UnixMicro(), shareID)
+		// The first pause resumes on any update; a second one is final.
+		if pausedAt.Valid && !resumedAt.Valid {
+			pauseAt *= 2
+			pausedAt = sql.NullInt64{}
+			resumedAt = sql.NullInt64{Int64: now.UnixMicro(), Valid: true}
+		}
+		_, err = tx.Exec(ctx, `UPDATE shares SET description = ?, expires_at = ?, pause_at = ?, paused_at = ?, resumed_at = ?
+			WHERE id = ?`, description, expires, pauseAt, pausedAt, resumedAt, shareID)
 		return err
 	})
 	if errors.Is(err, ErrNotFound) {

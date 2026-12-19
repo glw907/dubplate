@@ -163,26 +163,24 @@ func (c *call) shareFailed(err error) {
 // with no entries. A failed read is answered, and wireShare reports
 // false.
 func (c *call) wireShare(sh share.Share) (wireShare, bool) {
-	entries := []song{}
 	ctx, h, viewer := c.r.Context(), c.s.cfg.Store, catalog.Viewer(sh.Owner)
+	var songs []catalog.SongView
+	var err error
 	if !sh.Track.IsZero() {
-		s, err := catalog.ReadSong(ctx, h, viewer, sh.Track)
-		switch {
-		case err == nil:
-			entries = append(entries, wireSong(s))
-		case !errors.Is(err, catalog.ErrNotFound):
-			c.readFailed(err)
-			return wireShare{}, false
+		var s catalog.SongView
+		if s, err = catalog.ReadSong(ctx, h, viewer, sh.Track); err == nil {
+			songs = []catalog.SongView{s}
 		}
 	} else {
-		_, songs, err := catalog.AlbumSongs(ctx, h, viewer, sh.Album)
-		if err != nil && !errors.Is(err, catalog.ErrNotFound) {
-			c.readFailed(err)
-			return wireShare{}, false
-		}
-		for _, s := range songs {
-			entries = append(entries, wireSong(s))
-		}
+		_, songs, err = catalog.AlbumSongs(ctx, h, viewer, sh.Album)
+	}
+	if err != nil && !errors.Is(err, catalog.ErrNotFound) {
+		c.readFailed(err)
+		return wireShare{}, false
+	}
+	entries := []song{}
+	for _, s := range songs {
+		entries = append(entries, wireSong(s))
 	}
 	w := wireShare{
 		ID: sh.ID.String(), URL: c.s.shareLink(sh.Token), Description: sh.Description, Username: sh.Owner,
