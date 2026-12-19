@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -94,11 +95,19 @@ func openArtLibrary(t *testing.T) *artLibrary {
 	return l
 }
 
-func (l *artLibrary) server() *Server {
+// server is the music API over l, signed in as member, reading pictures
+// through the real store over l's state directory.
+func (l *artLibrary) server(t *testing.T) *Server {
+	t.Helper()
+	pics, err := pictures.Open(l.stateDir, l.h, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return New(Config{
 		Prefix:        "/dubplate",
 		Version:       "test",
 		Store:         l.h,
+		Pictures:      pics,
 		StateDir:      l.stateDir,
 		Authenticator: memberAuth{},
 		Logger:        slog.New(slog.DiscardHandler),
@@ -147,7 +156,7 @@ func picture(t *testing.T, rec *httptest.ResponseRecorder) image.Point {
 // collection, so its album, song, and artists answer as an unknown id.
 func TestCoverArt(t *testing.T) {
 	l := openArtLibrary(t)
-	s := l.server()
+	s := l.server(t)
 
 	t.Run("a 300 px cover", func(t *testing.T) {
 		rec := coverArt(s, "id="+l.blueTrain.String()+"&size=300")
@@ -225,7 +234,7 @@ func TestCoverArt(t *testing.T) {
 	t.Run("placeholder for a cover whose file is gone", func(t *testing.T) {
 		gone := sha256.Sum256([]byte("no such picture"))
 		l.exec(t, `UPDATE albums SET cover_hash = ? WHERE id = ?`, gone[:], l.demoTape)
-		t.Cleanup(func() { l.exec(t, `UPDATE albums SET cover_hash = NULL WHERE id = ?`, l.demoTape) })
+		defer l.exec(t, `UPDATE albums SET cover_hash = NULL WHERE id = ?`, l.demoTape)
 		rec := coverArt(s, "id="+l.demoTape.String())
 		picture(t, rec)
 		if !bytes.Equal(rec.Body.Bytes(), placeholder) {

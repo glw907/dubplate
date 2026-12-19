@@ -29,7 +29,9 @@ type Config struct {
 	// Version is the server's own version, sent as serverVersion.
 	Version string
 
-	Store       *store.Handle
+	Store *store.Handle
+	// Pictures reads the stored covers and artist photos.
+	Pictures    Pictures
 	LibraryRoot string
 	StateDir    string
 	// Send mails one message.

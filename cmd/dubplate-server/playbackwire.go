@@ -10,6 +10,7 @@ import (
 	"github.com/glw907/dubplate/internal/apppass"
 	"github.com/glw907/dubplate/internal/auth"
 	"github.com/glw907/dubplate/internal/config"
+	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/serve"
 	"github.com/glw907/dubplate/internal/store"
 	"github.com/glw907/dubplate/internal/subsonic"
@@ -24,7 +25,7 @@ import (
 // it calls wirePlayback, so neither can fail here but by a race with
 // the disk. If one does, the server mounts refusing every credential,
 // and the error is logged.
-func wirePlayback(routes registrar, h *store.Handle, cfg *config.Config, prefix serve.Prefix,
+func wirePlayback(routes registrar, h *store.Handle, pics *pictures.Store, cfg *config.Config, prefix serve.Prefix,
 	send func(ctx context.Context, to, subject, body string) error, clientIP func(*http.Request) string, logger *slog.Logger) {
 	var authenticator subsonic.Authenticator = subsonic.NoAppPasswords{}
 	wrap := func(next http.Handler) http.Handler { return next }
@@ -37,6 +38,7 @@ func wirePlayback(routes registrar, h *store.Handle, cfg *config.Config, prefix 
 		Prefix:        prefix.String(),
 		Version:       version,
 		Store:         h,
+		Pictures:      pics,
 		LibraryRoot:   cfg.LibraryRoot,
 		StateDir:      cfg.StateDir,
 		Send:          send,
