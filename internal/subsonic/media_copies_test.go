@@ -2,13 +2,11 @@ package subsonic
 
 import (
 	"bytes"
-	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
-	"time"
 )
 
 // blueOneKeyDir is Blue Train's first track's copies directory under the
@@ -17,41 +15,21 @@ import (
 // two hex digits.
 const blueOneKeyDir = "copies/01/01010101010101010101010101010101"
 
-// copyShelf is the media fixture with a state directory beside it, for
-// the lossy copies.
-type copyShelf struct {
-	*shelf
-	stateDir string
-}
-
-func openCopyShelf(t *testing.T) *copyShelf {
+// openCopyShelf is the media fixture with a state directory holding an
+// empty copies leaf.
+func openCopyShelf(t *testing.T) *shelf {
 	t.Helper()
-	s := &copyShelf{shelf: openShelf(t), stateDir: t.TempDir()}
+	s := openShelf(t)
+	s.stateDir = t.TempDir()
 	if err := os.Mkdir(filepath.Join(s.stateDir, "copies"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return s
 }
 
-// server is the music API over the shelf and its state directory,
-// signed in as member.
-func (s *copyShelf) server() *Server {
-	return New(Config{
-		Prefix:        "/dubplate",
-		Version:       "test",
-		Store:         s.h,
-		LibraryRoot:   s.root,
-		StateDir:      s.stateDir,
-		Now:           time.Now,
-		Authenticator: memberAuth{},
-		Logger:        slog.New(slog.DiscardHandler),
-		ClientIP:      func(*http.Request) string { return "192.0.2.7" },
-	})
-}
-
 // writeCopy puts data at the rung file name under Blue Train's first
 // track's copies directory.
-func (s *copyShelf) writeCopy(t *testing.T, name string, data []byte) {
+func (s *shelf) writeCopy(t *testing.T, name string, data []byte) {
 	t.Helper()
 	dir := filepath.Join(s.stateDir, blueOneKeyDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -88,19 +66,21 @@ func TestStreamRungs(t *testing.T) {
 	const original = "original"
 	blue := sh.files["library/John Coltrane/Blue Train/01 Blue Train.flac"]
 
-	// Each row's want lists the rung for the caps in caps order.
+	// Each row's want lists the rung for the caps in caps order. Every
+	// format but raw and opus asks for the MP3 rungs.
 	caps := []string{"", "0", "64", "100", "200", "320"}
-	for _, row := range []struct {
-		name, format string
-		want         [6]string
+	mp3Rungs := [6]string{"256.mp3", "256.mp3", "128.mp3", "128.mp3", "192.mp3", "256.mp3"}
+	rows := []struct {
+		format string
+		want   [6]string
 	}{
-		{"no format", "", [6]string{original, original, "64.ogg", "96.ogg", "128.ogg", "128.ogg"}},
-		{"format=raw", "raw", [6]string{original, original, original, original, original, original}},
-		{"format=opus", "opus", [6]string{"128.ogg", "128.ogg", "64.ogg", "96.ogg", "128.ogg", "128.ogg"}},
-		{"format=mp3", "mp3", [6]string{"256.mp3", "256.mp3", "128.mp3", "128.mp3", "192.mp3", "256.mp3"}},
-		{"format=aac", "aac", [6]string{"256.mp3", "256.mp3", "128.mp3", "128.mp3", "192.mp3", "256.mp3"}},
-		{"format=ogg", "ogg", [6]string{"256.mp3", "256.mp3", "128.mp3", "128.mp3", "192.mp3", "256.mp3"}},
-	} {
+		{"", [6]string{original, original, "64.ogg", "96.ogg", "128.ogg", "128.ogg"}},
+		{"raw", [6]string{original, original, original, original, original, original}},
+		{"opus", [6]string{"128.ogg", "128.ogg", "64.ogg", "96.ogg", "128.ogg", "128.ogg"}},
+		{"mp3", mp3Rungs}, {"aac", mp3Rungs}, {"ogg", mp3Rungs},
+	}
+	types := map[string]string{".ogg": "audio/ogg", ".mp3": "audio/mpeg"}
+	for _, row := range rows {
 		for i, cp := range caps {
 			query := "stream?id=" + sh.blueOne.String()
 			if row.format != "" {
@@ -110,14 +90,10 @@ func TestStreamRungs(t *testing.T) {
 				query += "&maxBitRate=" + cp
 			}
 			want, wantType := blue, "audio/flac"
-			switch name := row.want[i]; {
-			case name == original:
-			case filepath.Ext(name) == ".ogg":
-				want, wantType = copyBytes[name], "audio/ogg"
-			default:
-				want, wantType = copyBytes[name], "audio/mpeg"
+			if name := row.want[i]; name != original {
+				want, wantType = copyBytes[name], types[filepath.Ext(name)]
 			}
-			t.Run(row.name+" cap "+cp, func(t *testing.T) {
+			t.Run("format "+row.format+" cap "+cp, func(t *testing.T) {
 				rec := media(s, http.MethodGet, query)
 				if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), want) {
 					t.Fatalf("GET %s = %d with %d bytes %.12q, want 200 with %s's %d", query, rec.Code, rec.Body.Len(), rec.Body.Bytes(), row.want[i], len(want))

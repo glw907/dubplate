@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
-	"net/url"
 	"os"
 	"path"
 	"slices"
@@ -61,40 +60,42 @@ func stream(c *call) {
 		c.readFailed(err)
 		return
 	}
-	if want, ok := copies.Pick(c.query.Get("format"), maxBitRate(c.query)); ok && c.serveCopy(v, want) {
+	if want, ok := copies.Pick(c.query.Get("format"), maxBitRate(c.query.Get("maxBitRate"))); ok && c.serveCopy(v, want) {
 		return
 	}
 	c.serveFile(f, false)
 }
 
-// maxBitRate is the cap q's maxBitRate names in kbps, and 0, no cap,
-// when it is absent or not a whole number.
-func maxBitRate(q url.Values) int {
-	n, err := strconv.Atoi(q.Get("maxBitRate"))
+// maxBitRate is the cap in kbps that a maxBitRate parameter of s names,
+// and 0, no cap, when s is absent or not a whole number.
+func maxBitRate(s string) int {
+	n, err := strconv.Atoi(s)
 	if err != nil {
 		return 0
 	}
 	return n
 }
 
-// serveCopy answers track's copy want through [http.ServeContent] and
-// reports true, or reports false and answers nothing when the copy is
-// not there to serve. A copy the encoder has not made yet is expected;
-// any other failure is logged, and the caller serves the original.
+// serveCopy answers track's copy want and reports true, or reports false
+// and answers nothing when the copy is not there to serve. A copy the
+// encoder has not made yet is expected; any other failure is logged,
+// and the caller serves the original.
 func (c *call) serveCopy(track id.ID, want copies.Copy) bool {
-	file, info, err := copies.OpenCopy(c.r.Context(), c.s.cfg.Store, c.s.cfg.StateDir, track, want)
-	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			c.s.cfg.Logger.Warn("subsonic: open a lossy copy, serving the original", "id", c.query.Get("id"), "copy", want.File(), "error", err)
+	root, name, err := copies.Locate(c.r.Context(), c.s.cfg.Store, c.s.cfg.StateDir, track, want)
+	if err == nil {
+		defer func() { _ = root.Close() }()
+		var file *os.File
+		var info fs.FileInfo
+		if file, info, err = openRegular(root, name); err == nil {
+			defer func() { _ = file.Close() }()
+			c.serveOpened(file, info, path.Base(name), false)
+			return true
 		}
-		return false
 	}
-	defer func() { _ = file.Close() }()
-	h := c.w.Header()
-	h.Set("Content-Type", want.ContentType())
-	h.Set("Content-Security-Policy", sandboxed)
-	http.ServeContent(c.paced(), c.r, want.File(), info.ModTime(), file)
-	return true
+	if !errors.Is(err, fs.ErrNotExist) {
+		c.s.cfg.Logger.Warn("subsonic: open a lossy copy, serving the original", "id", c.query.Get("id"), "copy", want.File(), "error", err)
+	}
+	return false
 }
 
 // download answers a song's original as a file, or an album as a zip in
@@ -184,9 +185,8 @@ func (c *call) unreadable(err error) {
 	c.fail(opensubsonic.CodeGeneric, "The server could not read the file.")
 }
 
-// serveFile answers f's original through [http.ServeContent], which
-// answers a range and a conditional request. attach names the file for
-// saving.
+// serveFile answers f's original, as [call.serveOpened] does. attach
+// names the file for saving.
 func (c *call) serveFile(f catalog.SongFile, attach bool) {
 	root, err := c.openRoot(f.Root)
 	if err != nil {
@@ -200,7 +200,13 @@ func (c *call) serveFile(f catalog.SongFile, attach bool) {
 		return
 	}
 	defer func() { _ = file.Close() }()
-	name := path.Base(f.RelPath)
+	c.serveOpened(file, info, path.Base(f.RelPath), attach)
+}
+
+// serveOpened answers file, whose base name is name, through
+// [http.ServeContent], which answers a range and a conditional request,
+// typed by name's extension. attach names the file for saving.
+func (c *call) serveOpened(file *os.File, info fs.FileInfo, name string, attach bool) {
 	h := c.w.Header()
 	h.Set("Content-Type", contentType(strings.ToLower(strings.TrimPrefix(path.Ext(name), "."))))
 	if attach {

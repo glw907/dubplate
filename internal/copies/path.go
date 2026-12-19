@@ -103,15 +103,6 @@ func (c Copy) File() string {
 	return c.r.file()
 }
 
-// ContentType is the copy's media type: audio/ogg for an Opus copy and
-// audio/mpeg for an MP3 one.
-func (c Copy) ContentType() string {
-	if c.r.ext == ".ogg" {
-		return "audio/ogg"
-	}
-	return "audio/mpeg"
-}
-
 // Pick returns the copy a stream request asks for by its format and its
 // maxBitRate, a cap in kbps where 0 or less is none. Format "raw", or
 // no format and no cap, asks for the original, and Pick reports false. "opus", or no format with a cap,
@@ -147,41 +138,29 @@ func pickRung(ext string, maxBitRate int) rung {
 	return lowest
 }
 
-// OpenCopy opens c's copy of the track whose id is track, from the
-// copies leaf under stateDir, when it is a regular file. It returns an
-// error wrapping [fs.ErrNotExist] when the encoder has not made the copy
-// yet, and an error for a leaf that is missing. The caller has already
-// checked that the member may play track: OpenCopy reads its audio key
-// and nothing else. The copy is opened under the leaf as an [os.Root],
-// so nothing planted in the leaf reaches a file outside it.
-func OpenCopy(ctx context.Context, h *store.Handle, stateDir string, track id.ID, c Copy) (*os.File, fs.FileInfo, error) {
+// Locate returns the copies leaf under stateDir, opened as an
+// [os.Root], and the name under it of c's copy of the track whose id is
+// track. The caller opens the name through the root, so nothing planted
+// in the leaf reaches a file outside it, and closes the root. The copy
+// may not exist yet. Locate returns an error wrapping [fs.ErrNotExist]
+// for a track with no audio key and for a missing leaf. The caller has
+// already checked that the member may play track: Locate reads its
+// audio key and nothing else.
+func Locate(ctx context.Context, h *store.Handle, stateDir string, track id.ID, c Copy) (*os.Root, string, error) {
 	var key []byte
 	err := h.QueryRow(ctx, `SELECT audio_key FROM tracks WHERE id = ?`, track).Scan(&key)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil, fmt.Errorf("track %s: %w", track, fs.ErrNotExist)
+		return nil, "", fmt.Errorf("track %s: %w", track, fs.ErrNotExist)
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("read track %s's audio key: %w", track, err)
+		return nil, "", fmt.Errorf("read track %s's audio key: %w", track, err)
 	}
 	if len(key) == 0 {
-		return nil, nil, fmt.Errorf("track %s has no audio key: %w", track, fs.ErrNotExist)
+		return nil, "", fmt.Errorf("track %s has no audio key: %w", track, fs.ErrNotExist)
 	}
 	leaf, err := os.OpenRoot(filepath.Join(stateDir, leafName))
 	if err != nil {
-		return nil, nil, fmt.Errorf("open the copies leaf: %w", err)
+		return nil, "", fmt.Errorf("open the copies leaf: %w", err)
 	}
-	defer func() { _ = leaf.Close() }()
-	file, err := leaf.Open(filepath.Join(keyDir("", key), c.File()))
-	if err != nil {
-		return nil, nil, err
-	}
-	info, err := file.Stat()
-	if err == nil && !info.Mode().IsRegular() {
-		err = fmt.Errorf("copy %s is not a regular file", file.Name())
-	}
-	if err != nil {
-		_ = file.Close()
-		return nil, nil, err
-	}
-	return file, info, nil
+	return leaf, filepath.Join(keyDir("", key), c.File()), nil
 }
