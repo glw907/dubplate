@@ -39,6 +39,7 @@ var tableOwners = map[string]tableOwner{
 	"artists":         {dir: "internal/catalog"},
 	"album_artists":   {dir: "internal/catalog"},
 	"track_artists":   {dir: "internal/catalog"},
+	"search_index":    {dir: "internal/catalog"},
 
 	"submissions":         {dir: "internal/intake"},
 	"submission_files":    {dir: "internal/intake"},
@@ -99,9 +100,9 @@ var (
 	// whose table name is an unknown operand.
 	unresolvedWrite = regexp.MustCompile(`^\s*` + writeVerb + `\x00`)
 
-	// tableStatement matches a CREATE TABLE or DROP TABLE and captures
-	// the verb and the table.
-	tableStatement = regexp.MustCompile(`\b(CREATE|DROP)\s+TABLE\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(\w+)`)
+	// tableStatement matches a CREATE TABLE, CREATE VIRTUAL TABLE, or
+	// DROP TABLE and captures the verb and the table.
+	tableStatement = regexp.MustCompile(`\b(CREATE|DROP)\s+(?:VIRTUAL\s+)?TABLE\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(\w+)`)
 )
 
 // foldString returns the text of a string expression: a literal, a
