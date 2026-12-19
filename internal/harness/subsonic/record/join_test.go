@@ -47,9 +47,8 @@ func (j *joinRun) config(n int) JoinConfig {
 		Start: func(context.Context, []fixture.BuiltCollection) ([]Server, func(), error) {
 			*j.started = true
 			client := &opensubsonic.Client{BaseURL: j.joiner.URL, User: "m", Password: "pw", ClientName: "t"}
-			return slices.Repeat([]Server{{Name: "dubplate", Client: client}}, n), func() {}, nil
+			return slices.Repeat([]Server{{Name: "dubplate", Client: client, Unserved: []string{"folder:"}}}, n), func() {}, nil
 		},
-		Unanswered: []string{"folder:"},
 	}
 }
 

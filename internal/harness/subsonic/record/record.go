@@ -93,6 +93,10 @@ type Server struct {
 	// ImageDigest is read from the running image, never from the digest
 	// file, so the session records what actually answered.
 	ImageDigest string
+	// Unserved lists the reference kinds, such as "folder:", the server
+	// does not serve. A request whose parameters name one is not sent to
+	// it, and the session holds no answer of its to that request.
+	Unserved []string
 }
 
 // Starter starts the reference servers on the built collections. It
@@ -127,7 +131,7 @@ func Run(ctx context.Context, cfg Config) error {
 	for _, r := range reqs {
 		s.Requests = append(s.Requests, r.sessionRequest())
 	}
-	additions, err := recordServers(ctx, cfg.Collections, cfg.Start, reqs, s.Requests, nil, "")
+	additions, err := recordServers(ctx, cfg.Collections, cfg.Start, reqs, "")
 	if err != nil {
 		return err
 	}
@@ -153,10 +157,6 @@ type JoinConfig struct {
 	Collections []fixture.Collection
 	// Start runs the one joining server once the collections are built.
 	Start Starter
-	// Unanswered lists the reference kinds, such as "folder:", the server
-	// does not serve. A request whose parameters name one is left without
-	// the server's answer.
-	Unanswered []string
 }
 
 // Join records the one server cfg.Start runs and writes a copy of the
@@ -179,12 +179,10 @@ func Join(ctx context.Context, cfg JoinConfig) error {
 	for _, r := range committed.Requests {
 		byKey[r.Key()] = true
 	}
-	keyed := make([]session.Request, len(reqs))
 	var absent []string
-	for i, r := range reqs {
-		keyed[i] = r.sessionRequest()
-		if !byKey[keyed[i].Key()] {
-			absent = append(absent, keyed[i].Key())
+	for _, r := range reqs {
+		if key := r.sessionRequest().Key(); !byKey[key] {
+			absent = append(absent, key)
 		}
 	}
 	if len(absent) > 0 {
@@ -198,15 +196,7 @@ func Join(ctx context.Context, cfg JoinConfig) error {
 	if digests = slices.Compact(digests); len(digests) != 1 {
 		return fmt.Errorf("%w: %s holds %d library digests", errLibraryMismatch, cfg.Session, len(digests))
 	}
-	unanswered := func(r specRequest) bool {
-		for _, v := range r.Params {
-			if slices.ContainsFunc(cfg.Unanswered, func(k string) bool { return strings.HasPrefix(v, k) }) {
-				return true
-			}
-		}
-		return false
-	}
-	additions, err := recordServers(ctx, cfg.Collections, cfg.Start, reqs, keyed, unanswered, digests[0])
+	additions, err := recordServers(ctx, cfg.Collections, cfg.Start, reqs, digests[0])
 	if err != nil {
 		return err
 	}
@@ -233,11 +223,11 @@ func checkOut(out string) error {
 }
 
 // recordServers builds cols, starts the servers on them, and records each
-// one through reqs, passing over any request skip reports. A non-empty
+// one through reqs. A non-empty
 // digest is the library digest the build must match. It returns one
 // addition per server, or every server's failure.
 func recordServers(ctx context.Context, cols []fixture.Collection, start Starter, reqs []specRequest,
-	keyed []session.Request, skip func(specRequest) bool, digest string) ([]session.Addition, error) {
+	digest string) ([]session.Addition, error) {
 	root, err := os.MkdirTemp("", "dubplate-record-music-")
 	if err != nil {
 		return nil, fmt.Errorf("create library directory: %w", err)
@@ -256,11 +246,15 @@ func recordServers(ctx context.Context, cols []fixture.Collection, start Starter
 	}
 	defer stop()
 
+	keyed := make([]session.Request, len(reqs))
+	for i, r := range reqs {
+		keyed[i] = r.sessionRequest()
+	}
 	sets := albumArtistSets(built)
 	var additions []session.Addition
 	var errs []error
 	for _, srv := range servers {
-		rec := &recorder{server: srv, collectionArtists: sets, skip: skip}
+		rec := &recorder{server: srv, collectionArtists: sets}
 		if err := rec.record(ctx, reqs, keyed); err != nil {
 			errs = append(errs, err)
 			continue
@@ -286,8 +280,6 @@ func recordServers(ctx context.Context, cols []fixture.Collection, start Starter
 // recorder drives one server through the spec.
 type recorder struct {
 	server Server
-	// skip, when set, reports a request the server is not asked.
-	skip func(specRequest) bool
 	// collectionArtists holds each collection's sorted, distinct album
 	// artists by collection name.
 	collectionArtists map[string][]string
@@ -376,7 +368,7 @@ func (r *recorder) record(ctx context.Context, reqs []specRequest, keyed []sessi
 	r.resolved = map[string]string{}
 	r.responses = map[string]session.Response{}
 	for i, req := range reqs {
-		if r.skip != nil && r.skip(req) {
+		if r.unserved(req) {
 			continue
 		}
 		at := fmt.Sprintf("%s: request %d (%s)", r.server.Name, i+1, req.Endpoint)
@@ -417,6 +409,19 @@ func (r *recorder) record(ctx context.Context, reqs []specRequest, keyed []sessi
 		r.seen = append(r.seen, seenResponse{endpoint: req.Endpoint, id: q.Get("id"), body: body})
 	}
 	return nil
+}
+
+// unserved reports whether a parameter of req names a reference of a kind
+// the server does not serve.
+func (r *recorder) unserved(req specRequest) bool {
+	for _, v := range req.Params {
+		for _, kind := range r.server.Unserved {
+			if strings.HasPrefix(v, kind) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // resolve returns the wire value for a spec parameter value. A reference

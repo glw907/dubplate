@@ -45,7 +45,6 @@ func newRecordDubplateCmd() *cobra.Command {
 					Timeout: requestTimeout,
 					Logger:  slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})),
 				}),
-				Unanswered: dubplate.Unanswered,
 			})
 		},
 	}

@@ -40,10 +40,10 @@ import (
 // grader gives dubplate.
 const source = "dubplate"
 
-// Unanswered lists the reference kinds dubplate does not serve: it browses
+// unserved lists the reference kinds dubplate does not serve: it browses
 // by tags alone, so getIndexes lists nothing and no folder: reference
 // resolves (fork C).
-var Unanswered = []string{"folder:"}
+var unserved = []string{"folder:"}
 
 // errTooManyCollections is a recording over more collections than the
 // catalog has intake routes.
@@ -164,7 +164,7 @@ func start(ctx context.Context, cfg Config, built []fixture.BuiltCollection) (_ 
 		BaseURL: "http://" + ln.Addr().String(), User: admin.Username, Password: password,
 		ClientName: "dubplate-harness", HTTP: &http.Client{Timeout: cfg.Timeout},
 	}
-	return []record.Server{{Name: source, Client: client}}, stop, nil
+	return []record.Server{{Name: source, Client: client, Unserved: unserved}}, stop, nil
 }
 
 // mintPassword makes the app password the recording signs in with, as the
@@ -334,12 +334,13 @@ func (a album) add(ctx context.Context, tx *store.Tx, coll id.ID, owner identity
 	}
 	for i, t := range a.tracks {
 		name := cmp.Or(deref(t.tags.Artist), artist)
-		credits := []catalog.Credit{credit(name, cmp.Or(deref(t.tags.ArtistSort), name))}
+		var credits []catalog.Credit
 		if len(t.tags.Artists) > 0 {
-			credits = credits[:0]
 			for _, n := range t.tags.Artists {
 				credits = append(credits, credit(n, n))
 			}
+		} else {
+			credits = []catalog.Credit{credit(name, cmp.Or(deref(t.tags.ArtistSort), name))}
 		}
 		title := cmp.Or(deref(t.tags.Title), strings.TrimSuffix(path.Base(t.rel), ".flac"))
 		var genre string
