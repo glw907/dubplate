@@ -150,7 +150,7 @@ func (c *call) shareFailed(err error) {
 	switch {
 	case errors.Is(err, share.ErrNotShareable):
 		c.fail(codeNotAuthorized, "dubplate shares one song or one album at a time.")
-	case errors.Is(err, share.ErrNotFound), errors.Is(err, catalog.ErrNotFound):
+	case errors.Is(err, share.ErrNotFound):
 		notFound(c)
 	default:
 		c.s.cfg.Logger.Error("subsonic: keep a share", "method", c.method, "error", err)

@@ -229,9 +229,15 @@ func TestShareLifecycle(t *testing.T) {
 	})
 
 	t.Run("an update clamps from creation", func(t *testing.T) {
+		// The updates come five days after the share was made, so a clamp
+		// measured from the update's time lands five days late.
+		later := shareNow.Add(5 * 24 * time.Hour)
+		s.cfg.Now = func() time.Time { return later }
+		defer func() { s.cfg.Now = func() time.Time { return shareNow } }()
 		for _, tt := range []struct{ query, expires string }{
-			{"expires=" + ms(shareNow.Add(90*24*time.Hour)), "2026-12-31T00:00:00Z"},
-			{"expires=" + ms(shareNow.Add(3*24*time.Hour)), "2026-12-04T00:00:00Z"},
+			{"expires=" + ms(later.Add(90*24*time.Hour)), "2026-12-31T00:00:00Z"},
+			{"expires=" + ms(later.Add(3*24*time.Hour)), "2026-12-09T00:00:00Z"},
+			{"expires=" + ms(later.Add(-time.Hour)), "2026-12-08T00:00:00Z"},
 			{"expires=0", "2026-12-08T00:00:00Z"},
 		} {
 			if got := callShare(t, s, "updateShare", "id="+made.ID+"&"+tt.query); got.Status != "ok" {
