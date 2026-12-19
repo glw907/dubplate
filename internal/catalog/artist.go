@@ -48,28 +48,37 @@ func addCredits(ctx context.Context, tx *store.Tx, insert string, owner id.ID, c
 // or, for a credit with none, the earliest row with no MusicBrainz id
 // under the same name and sort name, or else a new one.
 func artistOf(ctx context.Context, tx *store.Tx, c Credit) (id.ID, error) {
-	var artist id.ID
 	if c.MBID == "" {
-		err := tx.QueryRow(ctx, `SELECT id FROM artists WHERE mb_artist_id IS NULL AND name = ? AND sort_name = ?
-			ORDER BY rowid LIMIT 1`, c.Name, c.SortName).Scan(&artist)
-		if err == nil {
-			return artist, nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return id.ID{}, fmt.Errorf("read artist %s: %w", c.Name, err)
-		}
+		return namedArtist(ctx, tx, c)
 	}
-	artist = id.New()
 	if _, err := tx.Exec(ctx, `INSERT INTO artists (id, mb_artist_id, name, sort_name, sort_key) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (mb_artist_id) WHERE mb_artist_id IS NOT NULL DO NOTHING`,
-		artist, nullable(c.MBID), c.Name, c.SortName, c.SortKey); err != nil {
+		id.New(), c.MBID, c.Name, c.SortName, c.SortKey); err != nil {
 		return id.ID{}, fmt.Errorf("write artist %s: %w", c.Name, err)
 	}
-	if c.MBID == "" {
-		return artist, nil
-	}
+	var artist id.ID
 	if err := tx.QueryRow(ctx, `SELECT id FROM artists WHERE mb_artist_id = ?`, c.MBID).Scan(&artist); err != nil {
 		return id.ID{}, fmt.Errorf("read artist %s: %w", c.MBID, err)
+	}
+	return artist, nil
+}
+
+// namedArtist is the artists row of c, which carries no MusicBrainz id:
+// the earliest such row under its name and sort name, or a new one.
+func namedArtist(ctx context.Context, tx *store.Tx, c Credit) (id.ID, error) {
+	var artist id.ID
+	err := tx.QueryRow(ctx, `SELECT id FROM artists WHERE mb_artist_id IS NULL AND name = ? AND sort_name = ?
+		ORDER BY rowid LIMIT 1`, c.Name, c.SortName).Scan(&artist)
+	if err == nil {
+		return artist, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return id.ID{}, fmt.Errorf("read artist %s: %w", c.Name, err)
+	}
+	artist = id.New()
+	if _, err := tx.Exec(ctx, `INSERT INTO artists (id, mb_artist_id, name, sort_name, sort_key) VALUES (?, NULL, ?, ?, ?)`,
+		artist, c.Name, c.SortName, c.SortKey); err != nil {
+		return id.ID{}, fmt.Errorf("write artist %s: %w", c.Name, err)
 	}
 	return artist, nil
 }

@@ -280,11 +280,12 @@ func contentType(suffix string) string {
 }
 
 func wireSong(s catalog.SongView) song {
+	album := s.Album.String()
 	return song{
-		ID: s.ID.String(), Parent: s.Album.String(), Title: s.Title, Album: s.AlbumTitle, Artist: s.ArtistName,
+		ID: s.ID.String(), Parent: album, Title: s.Title, Album: s.AlbumTitle, Artist: s.ArtistName,
 		Track: s.Track, Year: s.Year, Genre: s.Genre, Size: s.Size, ContentType: contentType(s.Suffix), Suffix: s.Suffix,
 		Duration: s.Duration, BitRate: s.BitRate, BitDepth: s.BitDepth, SamplingRate: s.SampleRate,
-		ChannelCount: s.Channels, DiscNumber: s.Disc, Created: wireTime(s.Admitted), AlbumID: s.Album.String(),
+		ChannelCount: s.Channels, DiscNumber: s.Disc, Created: wireTime(s.Admitted), AlbumID: album,
 		ArtistID: wireID(s.Artist), Type: "music", MediaType: "song", MusicBrainzID: s.MBID,
 	}
 }

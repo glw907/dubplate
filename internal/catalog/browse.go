@@ -40,7 +40,7 @@ func MusicFolders(ctx context.Context, h *store.Handle, v Viewer) ([]Folder, err
 	folders, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (Folder, error) {
 		var f Folder
 		return f, rows.Scan(&f.WireID, &f.Name)
-	}, `SELECT wire_id, name FROM collections WHERE wire_id IS NOT NULL AND id IN (`+visible+`) ORDER BY wire_id`, string(v))
+	}, `SELECT wire_id, name FROM collections WHERE id IN (`+visible+`) ORDER BY wire_id`, string(v))
 	if err != nil {
 		return nil, fmt.Errorf("read music folders: %w", err)
 	}
@@ -71,14 +71,15 @@ func scanArtist(rows *sql.Rows) (Artist, error) {
 func Artists(ctx context.Context, h *store.Handle, v Viewer, folder int64) ([]Artist, error) {
 	scope, args := visible, []any{string(v)}
 	if folder != 0 {
-		scope = `SELECT id FROM collections WHERE wire_id = ? AND id IN (` + visible + `)`
-		args = []any{folder, string(v)}
 		var coll id.ID
-		if err := h.QueryRow(ctx, scope, args...).Scan(&coll); errors.Is(err, sql.ErrNoRows) {
+		err := h.QueryRow(ctx, `SELECT id FROM collections WHERE wire_id = ? AND id IN (`+visible+`)`, folder, string(v)).Scan(&coll)
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
-		} else if err != nil {
+		}
+		if err != nil {
 			return nil, fmt.Errorf("read music folder %d: %w", folder, err)
 		}
+		scope, args = `?`, []any{coll}
 	}
 	artists, err := store.QueryAll(ctx, h, scanArtist, `SELECT `+artistColumns+`
 		FROM artists ar JOIN album_artists aa ON aa.artist_id = ar.id JOIN albums a ON a.id = aa.album_id
@@ -169,7 +170,8 @@ const songColumns = `t.id, t.album_id,
 	t.title, a.title, t.artist, t.track, t.disc, coalesce(a.year, 0), coalesce(t.genre, ''), t.size, t.rel_path,
 	t.samples, t.bits_per_sample, t.sample_rate, t.channels, a.admitted_at, coalesce(t.mb_recording_id, '')`
 
-func scanSong(rows interface{ Scan(...any) error }) (SongView, error) {
+// scanSong scans one of a query's rows, or the one row QueryRow found.
+func scanSong(rows interface{ Scan(dest ...any) error }) (SongView, error) {
 	var s SongView
 	var rel []byte
 	var samples, admitted int64

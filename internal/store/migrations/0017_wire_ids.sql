@@ -34,3 +34,28 @@ BEGIN
 	UPDATE collections SET wire_id = last_insert_rowid() WHERE id = NEW.id;
 	DELETE FROM wire_id_counter;
 END;
+
+-- The browse reads find an album's tracks, an artist's albums, and an
+-- artist with no MusicBrainz id by its name and sort name.
+CREATE INDEX tracks_album ON tracks (album_id, disc, track);
+
+CREATE INDEX album_artists_artist ON album_artists (artist_id);
+
+CREATE INDEX artists_name ON artists (name, sort_name) WHERE mb_artist_id IS NULL;
+
+-- An album admitted with no credit, as an unlisted album was, is
+-- credited with its artist name, one row for one name, as admission now
+-- credits it.
+INSERT INTO artists (id, mb_artist_id, name, sort_name, sort_key)
+	SELECT randomblob(16), NULL, a.artist, a.artist, min(a.artist_sort_key) FROM albums AS a
+	WHERE a.artist != ''
+		AND NOT EXISTS (SELECT 1 FROM album_artists AS aa WHERE aa.album_id = a.id)
+		AND NOT EXISTS (SELECT 1 FROM artists AS ar WHERE ar.mb_artist_id IS NULL AND ar.name = a.artist AND ar.sort_name = a.artist)
+	GROUP BY a.artist;
+
+INSERT INTO album_artists (id, album_id, artist_id, position)
+	SELECT randomblob(16), a.id, (
+		SELECT ar.id FROM artists AS ar WHERE ar.mb_artist_id IS NULL AND ar.name = a.artist AND ar.sort_name = a.artist
+		ORDER BY ar.rowid LIMIT 1
+	), 0 FROM albums AS a
+	WHERE a.artist != '' AND NOT EXISTS (SELECT 1 FROM album_artists AS aa WHERE aa.album_id = a.id);
