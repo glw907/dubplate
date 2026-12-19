@@ -439,12 +439,9 @@ func wireSong(s catalog.SongView) song {
 		Duration: s.Duration, BitRate: s.BitRate, BitDepth: s.BitDepth, SamplingRate: s.SampleRate,
 		ChannelCount: s.Channels, DiscNumber: s.Disc, Created: wireTime(s.Admitted), AlbumID: album,
 		ArtistID: wireID(s.Artist), Type: "music", MediaType: "song", MusicBrainzID: s.MBID,
-		childCredits: childCredits{
-			Artists:            credits(s.Credits),
-			AlbumArtists:       artistRefs(s.AlbumArtist, s.AlbumArtistName),
-			DisplayAlbumArtist: s.AlbumArtistName,
-		},
-		childAdditions: newChildAdditions(s.Genre, s.ArtistName),
+		Artists: credits(s.Credits), AlbumArtists: artistRefs(s.AlbumArtist, s.AlbumArtistName),
+		DisplayAlbumArtist: s.AlbumArtistName,
+		childAdditions:     newChildAdditions(s.Genre, s.ArtistName),
 	}
 }
 

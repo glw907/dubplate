@@ -210,12 +210,9 @@ func wireAlbumChild(a catalog.AlbumView) albumChild {
 		ID: a.ID.String(), Parent: artist, IsDir: true, Title: a.Title, Album: a.Title, Artist: a.ArtistName,
 		Year: a.Year, Genre: a.Genre, CoverArt: a.ID.String(), Duration: a.Duration, Created: wireTime(a.Admitted),
 		ArtistID: artist, MediaType: "album", MusicBrainzID: a.MBID,
-		childCredits: childCredits{
-			Artists:            artistRefs(a.Artist, a.ArtistName),
-			AlbumArtists:       artistRefs(a.Artist, a.ArtistName),
-			DisplayAlbumArtist: a.ArtistName,
-		},
-		childAdditions: newChildAdditions(a.Genre, a.ArtistName),
+		Artists: artistRefs(a.Artist, a.ArtistName), AlbumArtists: artistRefs(a.Artist, a.ArtistName),
+		DisplayAlbumArtist: a.ArtistName,
+		childAdditions:     newChildAdditions(a.Genre, a.ArtistName),
 	}
 }
 
