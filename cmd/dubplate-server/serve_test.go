@@ -1223,14 +1223,16 @@ func TestNewServeShell_HeaderStepOnEveryResponse(t *testing.T) {
 // servedDocuments maps each document the build must emit to the path
 // under the default prefix that serves it.
 var servedDocuments = map[string]string{
-	"login.html":             "/dubplate/login",
-	"login/link.html":        "/dubplate/login/link",
-	"members.html":           "/dubplate/members",
-	"server-settings.html":   "/dubplate/server-settings",
-	"upload.html":            "/dubplate/upload",
-	"covers-and-photos.html": "/dubplate/covers-and-photos",
-	"set-up.html":            "/dubplate/set-up",
-	"app-passwords.html":     "/dubplate/app-passwords",
+	"login.html":               "/dubplate/login",
+	"login/link.html":          "/dubplate/login/link",
+	"members.html":             "/dubplate/members",
+	"server-settings.html":     "/dubplate/server-settings",
+	"upload.html":              "/dubplate/upload",
+	"covers-and-photos.html":   "/dubplate/covers-and-photos",
+	"set-up.html":              "/dubplate/set-up",
+	"app-passwords.html":       "/dubplate/app-passwords",
+	"app-passwords/admin.html": "/dubplate/app-passwords/admin",
+	"listening-volume.html":    "/dubplate/listening-volume",
 }
 
 // checkDocumentSet reports a failure unless buildFS's documents are
@@ -1277,7 +1279,11 @@ func webFSHandler(environ []string, stateDir string, buildFS fs.FS) (http.Handle
 	shell.Register(webapp.UploadRouteName, routes.Upload)
 	shell.Register(webapp.CoversAndPhotosRouteName, routes.CoversAndPhotos)
 	shell.Register(webapp.SetUpRouteName, routes.SetUp)
-	shell.Register(webapp.AppPasswordsRouteName, routes.AppPasswords)
+	appPasswords := http.NewServeMux()
+	appPasswords.Handle("/dubplate"+webapp.AdminAppPasswordsPath, routes.AppPasswordsAdmin)
+	appPasswords.Handle("/", routes.AppPasswords)
+	shell.Register(webapp.AppPasswordsRouteName, appPasswords)
+	shell.Register(webapp.ListeningVolumeRouteName, routes.ListeningVolume)
 	return shell.Handler(), nil
 }
 
@@ -1474,14 +1480,16 @@ func checkServedTiersAndCache(t *testing.T, buildFS fs.FS) []string {
 	}
 
 	wantCache := map[string]string{
-		"login.html":             "no-cache",
-		"login/link.html":        "no-store",
-		"members.html":           "no-store",
-		"server-settings.html":   "no-store",
-		"upload.html":            "no-store",
-		"covers-and-photos.html": "no-store",
-		"set-up.html":            "no-store",
-		"app-passwords.html":     "no-store",
+		"login.html":               "no-cache",
+		"login/link.html":          "no-store",
+		"members.html":             "no-store",
+		"server-settings.html":     "no-store",
+		"upload.html":              "no-store",
+		"covers-and-photos.html":   "no-store",
+		"set-up.html":              "no-store",
+		"app-passwords.html":       "no-store",
+		"app-passwords/admin.html": "no-store",
+		"listening-volume.html":    "no-store",
 	}
 	var failures []string
 	var bundleStylesheet string

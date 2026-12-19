@@ -85,21 +85,23 @@ func newFixtureBuildFS(loginPlaceholderCount, linkPlaceholderCount int) fstest.M
 	linkDoc := `<html data-theme="` + token(linkPlaceholderCount) + `"><head>` + fixtureCSPMeta + `<link href="../_app/assets/0.css" rel="stylesheet"></head></html>`
 	membersDoc := `<html data-theme="` + themePlaceholder + `"><head>` + fixtureCSPMeta + `<link href="./_app/assets/0.css" rel="stylesheet"></head></html>`
 	return fstest.MapFS{
-		"login.html":             &fstest.MapFile{Data: []byte(loginDoc)},
-		"login/link.html":        &fstest.MapFile{Data: []byte(linkDoc)},
-		"members.html":           &fstest.MapFile{Data: []byte(membersDoc)},
-		"server-settings.html":   &fstest.MapFile{Data: []byte(membersDoc)},
-		"upload.html":            &fstest.MapFile{Data: []byte(membersDoc)},
-		"covers-and-photos.html": &fstest.MapFile{Data: []byte(membersDoc)},
-		"set-up.html":            &fstest.MapFile{Data: []byte(membersDoc)},
-		"app-passwords.html":     &fstest.MapFile{Data: []byte(membersDoc)},
-		"_app/assets/0.css":      &fstest.MapFile{Data: []byte(fixtureThemeCSS)},
-		"_app/entry/start.js":    &fstest.MapFile{Data: []byte("// entry")},
-		"login/nested/other.txt": &fstest.MapFile{Data: []byte("unrelated")},
-		"fonts/fixture.woff2":    &fstest.MapFile{Data: []byte("fixture woff2 bytes")},
-		"favicon.svg":            &fstest.MapFile{Data: []byte("<svg/>")},
-		"favicon.png":            &fstest.MapFile{Data: []byte("fixture png bytes")},
-		"mark/mark-small.svg":    &fstest.MapFile{Data: []byte("<svg/>")},
+		"login.html":               &fstest.MapFile{Data: []byte(loginDoc)},
+		"login/link.html":          &fstest.MapFile{Data: []byte(linkDoc)},
+		"members.html":             &fstest.MapFile{Data: []byte(membersDoc)},
+		"server-settings.html":     &fstest.MapFile{Data: []byte(membersDoc)},
+		"upload.html":              &fstest.MapFile{Data: []byte(membersDoc)},
+		"covers-and-photos.html":   &fstest.MapFile{Data: []byte(membersDoc)},
+		"set-up.html":              &fstest.MapFile{Data: []byte(membersDoc)},
+		"app-passwords.html":       &fstest.MapFile{Data: []byte(membersDoc)},
+		"app-passwords/admin.html": &fstest.MapFile{Data: []byte(linkDoc)},
+		"listening-volume.html":    &fstest.MapFile{Data: []byte(membersDoc)},
+		"_app/assets/0.css":        &fstest.MapFile{Data: []byte(fixtureThemeCSS)},
+		"_app/entry/start.js":      &fstest.MapFile{Data: []byte("// entry")},
+		"login/nested/other.txt":   &fstest.MapFile{Data: []byte("unrelated")},
+		"fonts/fixture.woff2":      &fstest.MapFile{Data: []byte("fixture woff2 bytes")},
+		"favicon.svg":              &fstest.MapFile{Data: []byte("<svg/>")},
+		"favicon.png":              &fstest.MapFile{Data: []byte("fixture png bytes")},
+		"mark/mark-small.svg":      &fstest.MapFile{Data: []byte("<svg/>")},
 	}
 }
 

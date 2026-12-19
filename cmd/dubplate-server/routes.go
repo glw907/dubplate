@@ -70,15 +70,24 @@ func registerAdminRoutes(routes registrar, wr webapp.Routes, admin auth.VerifyCo
 	routes.Register(webapp.ServerSettingsRouteName, auth.RequireAdmin(admin, wr.ServerSettings))
 	routes.Register(webapp.CoversAndPhotosRouteName, auth.RequireAdmin(admin, wr.CoversAndPhotos))
 	routes.Register(webapp.SetUpRouteName, auth.RequireAdmin(admin, wr.SetUp))
+	routes.Register(webapp.ListeningVolumeRouteName, auth.RequireAdmin(admin, wr.ListeningVolume))
 }
 
 // registerMemberRoutes mounts the upload and app passwords documents
 // behind [auth.RequireMember], which sends a visitor with no session to
 // the sign-in page, and makes the prefix root land on the upload page.
+// The admin's app passwords list shares the app passwords subtree, so
+// its one path goes behind [auth.RequireAdmin] instead, and a
+// non-admin meets the gate's 404 there as on every admin document.
 func registerMemberRoutes(shell *serve.Shell, routes registrar, wr webapp.Routes, prefix string, cfg auth.VerifyConfig) {
 	login := prefix + "/" + webapp.LoginRouteName
 	routes.Register(webapp.UploadRouteName, auth.RequireMember(cfg, login, wr.Upload))
-	routes.Register(webapp.AppPasswordsRouteName, auth.RequireMember(cfg, login, wr.AppPasswords))
+	admin := cfg
+	admin.NotFound = wr.NotFound
+	appPasswords := http.NewServeMux()
+	appPasswords.Handle(prefix+webapp.AdminAppPasswordsPath, auth.RequireAdmin(admin, wr.AppPasswordsAdmin))
+	appPasswords.Handle("/", auth.RequireMember(cfg, login, wr.AppPasswords))
+	routes.Register(webapp.AppPasswordsRouteName, appPasswords)
 	shell.RedirectRoot(webapp.UploadRouteName)
 }
 
