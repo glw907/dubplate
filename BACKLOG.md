@@ -81,6 +81,14 @@ living); `docs/roster-walk.md` (living). Amended by: #199, the transcoding spec 
 and #44. Needs: `catalog`. Waits on: no open ruling; #199 carries Geoff's transcoding rulings of 2026-11-29 and
 2026-11-30.
 
+- [ ] **#390** Contain ffmpeg's parse of uploaded audio `#improvement` `#security` *(2026-12-18)*
+  ffmpeg parses uploaded audio with all of serve's access, so a crafted file that reaches a decoder bug runs with the server's reach. The fix is a separate unit or Landlock. It lands before launch. Found by the `copies-encode` review (PR #128, finding M2).
+  Placement: milestone playback.
+
+- [ ] **#391** Cap copy size and keep free space on the state volume `#improvement` `#infra` *(2026-12-18)*
+  Nothing caps the size of a lossy copy or keeps free space on the state volume, and quotas don't charge copies, so a large library can fill the volume. Found by the `copies-encode` review (PR #128, finding M1); its eight Low findings stay in that pull request's body.
+  Placement: milestone playback.
+
 - [ ] **#383** Require a recent sign-in to mint an app password `#improvement` `#security` *(2026-12-18)*
   `create_app_password` needs no recent sign-in, so a stolen session cookie becomes a credential that never expires. Gating it on `DUBPLATE_REAUTH_WINDOW` belongs with the minting page. Found by the `app-passwords` review (PR #121, finding M1); `app-password-page` shipped without it (PR #122).
   Placement: milestone playback.
