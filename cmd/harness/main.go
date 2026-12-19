@@ -79,6 +79,7 @@ func newSubsonicCmd() *cobra.Command {
 	}
 	cmd.AddCommand(newReferenceUpCmd())
 	cmd.AddCommand(newRecordReferenceCmd())
+	cmd.AddCommand(newRecordDubplateCmd())
 	cmd.AddCommand(newGradeCmd())
 	return cmd
 }
