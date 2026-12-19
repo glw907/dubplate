@@ -46,16 +46,13 @@ func (v *Service) RemoveAppPassword(ctx context.Context, actor identity.Actor, r
 // SetAppPasswordCap implements [ops.AppPasswordAdmin].
 func (v *Service) SetAppPasswordCap(ctx context.Context, actor identity.Actor, req ops.SetAppPasswordCapRequest) (ops.SetAppPasswordCapResponse, error) {
 	err := v.s.SetCap(ctx, actor, identity.UserID(req.UserID), req.Cap)
-	var answer *ops.Error
 	switch {
 	case err == nil:
 		return ops.SetAppPasswordCapResponse{}, nil
 	case errors.Is(err, apppass.ErrCapRange):
-		answer = ops.NewError(ops.CodeInvalidRequest, "cap must be from 0 to 100, or null for the library's")
+		return ops.SetAppPasswordCapResponse{}, fmt.Errorf("%w: %w", ops.NewError(ops.CodeInvalidRequest, "cap must be from 0 to 100, or null for the library's"), err)
 	case errors.Is(err, apppass.ErrNoSuchMember):
-		answer = ops.NewError(ops.CodeNotFound, "no live member has that user_id")
-	default:
-		return ops.SetAppPasswordCapResponse{}, refusal(err)
+		return ops.SetAppPasswordCapResponse{}, fmt.Errorf("%w: %w", ops.NewError(ops.CodeNotFound, "no live member has that user_id"), err)
 	}
-	return ops.SetAppPasswordCapResponse{}, fmt.Errorf("%w: %w", answer, err)
+	return ops.SetAppPasswordCapResponse{}, refusal(err)
 }

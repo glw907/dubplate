@@ -3,6 +3,7 @@ package apppass
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -179,5 +180,14 @@ func TestAdminList(t *testing.T) {
 	}
 	if left, err := ts.s.List(ctx, bo); err != nil || len(left) != 0 {
 		t.Errorf("bo's list after the removal = %v, %v; want empty", left, err)
+	}
+}
+
+// TestOwnCapCeiling proves a member's own cap tops out where the
+// library's cap does, so no member's cap passes the most the library's
+// could be.
+func TestOwnCapCeiling(t *testing.T) {
+	if got := strconv.Itoa(maxOwnCap); got != CapSetting.Ceiling {
+		t.Errorf("maxOwnCap = %s, want CapSetting's ceiling, %s", got, CapSetting.Ceiling)
 	}
 }

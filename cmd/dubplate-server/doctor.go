@@ -87,20 +87,16 @@ func runDoctor(ctx context.Context, environ []string, reg *config.Registry, stdo
 	return nil
 }
 
-// errNotLoaded stands for a config [config.Load] refused, which leaves
-// the client address source unknown.
-var errNotLoaded = errors.New("the configuration did not load")
-
 // addressCountRows returns the row that says whether the admin's app
 // password list counts addresses, read from the trusted-proxy class
 // serve reads. A refused class leaves the row unchecked, since the
 // client ip row already fails on it.
 func addressCountRows(cfg *config.Config) []doctor.Row {
 	if cfg == nil {
-		return apppass.DoctorRows(false, errNotLoaded)
+		return apppass.DoctorRows(false, false)
 	}
 	proxy, err := serve.ParseTrustedProxy(cfg)
-	return apppass.DoctorRows(proxy.Trusted(), err)
+	return apppass.DoctorRows(err == nil, proxy.Trusted())
 }
 
 // settingRows returns the settings rows, with the picture source switch
