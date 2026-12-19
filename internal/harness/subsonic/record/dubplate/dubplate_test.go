@@ -42,7 +42,7 @@ func TestHarnessSubmission(t *testing.T) {
 		if coll, err = catalog.RouteCollection(ctx, tx, routes[0], member.EarliestAdmin); err != nil {
 			return err
 		}
-		sub, err = intake.HarnessSubmission(ctx, tx, coll, m.ID, 1700000000000000)
+		sub, err = intake.HarnessSubmission(ctx, tx, coll, m.ID, admittedAt)
 		return err
 	})
 	if err != nil {
