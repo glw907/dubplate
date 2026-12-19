@@ -215,7 +215,10 @@ export async function adminPlaybackRows(kit: Kit): Promise<void> {
     const legends = await page.locator('form legend').allTextContents();
     const fields = await page.getByLabel(CAP_LABEL).count();
     const hints = await page.getByText(capHintLine(LIBRARY_CAP), { exact: true }).count();
-    const removeInView = await insideRegion(page, 'admin-app-password-list', '#admin-app-password-list tbody button');
+    const wideInView = await insideRegion(page, 'admin-app-password-list', '#admin-app-password-list tbody button');
+    // The narrowest width the table widens at must still show every Remove control.
+    await page.setViewportSize({ width: 768, height: 900 });
+    const removeInView = wideInView && (await insideRegion(page, 'admin-app-password-list', '#admin-app-password-list tbody button'));
     const header = await headerClear(page);
     const wantHeadings = Object.values(ADMIN_LIST_COLUMNS);
     const property =

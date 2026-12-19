@@ -25,7 +25,8 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
   import AdminPage from '#lib/components/AdminPage.svelte';
   import { noteAdmin } from '#lib/components/SiteHeader.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
-  import { SETTING_SAVE } from '#lib/copy/deck.js';
+  import { SETTING_INVALID_VALUE, SETTING_SAVE } from '#lib/copy/deck.js';
+  import { failureText } from '#lib/feedback.js';
   import {
     ADMIN_APP_PASSWORDS_EMPTY,
     ADMIN_LIST_COLUMNS,
@@ -128,8 +129,15 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
         call: () => setAppPasswordCap(member.userId, cap),
         done: () => capSavedLine(member.displayName),
         again,
-        refused: async () => {
-          refusedCap = member.userId;
+        // As on the server settings page: a refusal with no detail is a value the field does not take.
+        wording: (failure) =>
+          failure.kind === 'refused' && failure.code === 'invalid_request' && !failure.detail ? SETTING_INVALID_VALUE : failureText(failure),
+        succeeded: () => {
+          refusedCap = null;
+        },
+        refused: async (failure) => {
+          // Only a refused value marks the field; a lapsed sign-in or a failure on the way is the notice's alone.
+          if (failure.kind === 'refused' && failure.code === 'invalid_request') refusedCap = member.userId;
           await focusOutcome();
         }
       });
@@ -153,7 +161,8 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
       tabindex="0"
       bind:this={listLine}
     >
-      <table class="table">
+      <!-- The small size below xl lets six columns fit the widened frame from 48rem. -->
+      <table class="table table-sm xl:table-md">
         <!-- Full ink: the table's own 60% head color measures 4.23:1 on the day page. -->
         <thead class="text-base-content">
           <tr>
@@ -239,7 +248,7 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
      widens past it, centered on the page, and narrower screens scroll it. */
   @media (min-width: 48rem) {
     .wide-region {
-      --wide: min(60rem, 100vw - 4rem);
+      --wide: min(60rem, 100vw - 2rem);
       width: var(--wide);
       margin-inline: calc((100% - var(--wide)) / 2);
     }

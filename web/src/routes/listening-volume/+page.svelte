@@ -46,8 +46,9 @@ keeps what the admin typed across a refused save.
   // from a save.
   let floor = $state<number | null>(null);
   let draft = $state<number | null>(null);
-  // Set when the server's environment file sets the floor, which only that file changes.
-  let environmentValue = $state<string | null>(null);
+  // Not null when the server's environment file sets the floor, which only
+  // that file changes: its value, or undefined when the answer carries none.
+  let environmentValue = $state<string | undefined | null>(null);
   let refused = $state(false);
   const counts = new Intl.NumberFormat();
 
@@ -61,7 +62,7 @@ keeps what the admin typed across a refused save.
     noteAdmin(true);
     weekStreams = volume.value.weekStreams;
     const setting = settings.value.find((s) => s.key === FLOOR_KEY);
-    environmentValue = setting?.source === 'environment' ? (setting.value ?? '') : null;
+    environmentValue = setting?.source === 'environment' ? setting.value : null;
     const stored = setting?.value !== undefined && /^\d+$/.test(setting.value) ? Number(setting.value) : null;
     // The field follows the stored value until the admin edits it.
     if (draft === floor) draft = stored;
@@ -136,8 +137,7 @@ keeps what the admin typed across a refused save.
   {#if environmentValue !== null}
     <div class="flow [--flow-space:.25rem]">
       <p class="font-semibold">{VOLUME_NOTICE_LABEL}</p>
-      <p class="font-mono text-sm">{environmentValueLine(environmentValue)}</p>
-      <p class="text-sm">{ENVIRONMENT_ONLY_LINE}</p>
+      <p class="text-sm">{environmentValue !== undefined ? environmentValueLine(environmentValue) : ENVIRONMENT_ONLY_LINE}</p>
     </div>
   {:else}
   <form class="flow" onsubmit={save}>
