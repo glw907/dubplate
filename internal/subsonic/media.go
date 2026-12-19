@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/glw907/dubplate/internal/catalog"
+	"github.com/glw907/dubplate/internal/copies"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/opensubsonic"
 )
@@ -41,8 +43,9 @@ const stallLimit = 30 * time.Second
 // in it.
 const sandboxed = "default-src 'none'; sandbox"
 
-// stream answers a song's original, whole or by range. Every format
-// answers the original until the lossy copies exist.
+// stream answers a song's original or the lossy copy its format and
+// maxBitRate ask for, whole or by range. A copy the encoder has not made
+// yet answers the original, so a stream never waits on an encode.
 func stream(c *call) {
 	const refused = "dubplate streams one song at a time."
 	v, ok := c.mediaID(refused)
@@ -58,7 +61,40 @@ func stream(c *call) {
 		c.readFailed(err)
 		return
 	}
+	if want, ok := copies.Pick(c.query.Get("format"), maxBitRate(c.query)); ok && c.serveCopy(v, want) {
+		return
+	}
 	c.serveFile(f, false)
+}
+
+// maxBitRate is the cap q's maxBitRate names in kbps, and 0, no cap,
+// when it is absent or not a whole number.
+func maxBitRate(q url.Values) int {
+	n, err := strconv.Atoi(q.Get("maxBitRate"))
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// serveCopy answers track's copy want through [http.ServeContent] and
+// reports true, or reports false and answers nothing when the copy is
+// not there to serve. A copy the encoder has not made yet is expected;
+// any other failure is logged, and the caller serves the original.
+func (c *call) serveCopy(track id.ID, want copies.Copy) bool {
+	file, info, err := copies.OpenCopy(c.r.Context(), c.s.cfg.Store, c.s.cfg.StateDir, track, want)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			c.s.cfg.Logger.Warn("subsonic: open a lossy copy, serving the original", "id", c.query.Get("id"), "copy", want.File(), "error", err)
+		}
+		return false
+	}
+	defer func() { _ = file.Close() }()
+	h := c.w.Header()
+	h.Set("Content-Type", want.ContentType())
+	h.Set("Content-Security-Policy", sandboxed)
+	http.ServeContent(c.paced(), c.r, want.File(), info.ModTime(), file)
+	return true
 }
 
 // download answers a song's original as a file, or an album as a zip in
