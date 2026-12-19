@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,13 +39,14 @@ const stallLimit = 30 * time.Second
 // stream answers a song's original, whole or by range. Every format
 // answers the original until the lossy copies exist.
 func stream(c *call) {
-	v, ok := c.id()
+	const refused = "dubplate streams one song at a time."
+	v, ok := c.mediaID(refused)
 	if !ok {
 		return
 	}
 	f, err := catalog.ReadSongFile(c.r.Context(), c.s.cfg.Store, c.viewer(), v)
 	if errors.Is(err, catalog.ErrNotFound) {
-		c.refuseKind(v, "dubplate streams one song at a time.")
+		c.refuseKind(v, refused)
 		return
 	}
 	if err != nil {
@@ -56,7 +59,8 @@ func stream(c *call) {
 // download answers a song's original as a file, or an album as a zip in
 // the library's layout.
 func download(c *call) {
-	v, ok := c.id()
+	const refused = "dubplate downloads one song or one album at a time."
+	v, ok := c.mediaID(refused)
 	if !ok {
 		return
 	}
@@ -72,7 +76,7 @@ func download(c *call) {
 	}
 	album, err := catalog.ReadAlbumFiles(ctx, h, viewer, v)
 	if errors.Is(err, catalog.ErrNotFound) {
-		c.refuseKind(v, "dubplate downloads one song or one album at a time.")
+		c.refuseKind(v, refused)
 		return
 	}
 	if err != nil {
@@ -80,6 +84,25 @@ func download(c *call) {
 		return
 	}
 	c.serveZip(album)
+}
+
+// mediaID reads c's id parameter as [call.id] does, except that a music
+// folder's wire id the member can see is refused as error 50 with
+// message: it is a kind of id the method does not serve (ledger L-17).
+// A folder hidden from the member stays error 70.
+func (c *call) mediaID(message string) (id.ID, bool) {
+	if wire, err := strconv.ParseInt(c.query.Get("id"), 10, 64); err == nil {
+		folders, err := catalog.MusicFolders(c.r.Context(), c.s.cfg.Store, c.viewer())
+		if err != nil {
+			c.readFailed(err)
+			return id.ID{}, false
+		}
+		if slices.ContainsFunc(folders, func(f catalog.Folder) bool { return f.WireID == wire }) {
+			c.fail(codeNotAuthorized, message)
+			return id.ID{}, false
+		}
+	}
+	return c.id()
 }
 
 // refuseKind answers an id that names no song the method serves: error
@@ -198,6 +221,14 @@ func (c *call) serveZip(album catalog.AlbumFiles) {
 		if err != nil {
 			c.unreadable(err)
 			return
+		}
+		// The walk passes over what it cannot list as a regular file,
+		// so a track the store records must be among what it found.
+		for _, track := range album.Tracks {
+			if !slices.Contains(names, track) {
+				c.unreadable(errors.New(track + " is not a regular file in " + album.Dir))
+				return
+			}
 		}
 	}
 	entries := make([]zipEntry, 0, len(names))

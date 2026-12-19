@@ -66,6 +66,7 @@ func TestRestContractMedia(t *testing.T) {
 		{"download, error 10", "download", "", "10"},
 		{"download, error 70", "download", "id=" + id.New().String(), "70"},
 		{"download, error 50 for an artist", "download", "id=" + artist.String(), "50"},
+		{"download, error 50 for a music folder", "download", "id=1", "50"},
 		{"download, error 0 for a missing file", "download", "id=" + track.String(), "0"},
 	}
 	for _, tt := range tests {

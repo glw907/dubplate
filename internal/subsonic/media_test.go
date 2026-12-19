@@ -188,6 +188,8 @@ func TestStreamOriginal(t *testing.T) {
 		{"a malformed id", "stream?f=json&id=../../etc/passwd", unknown},
 		{"an album", "stream?f=json&id=" + sh.blueTrain.String(), jsonFailed("50", "dubplate streams one song at a time.")},
 		{"an artist", "stream?f=json&id=" + sh.coltrane.String(), jsonFailed("50", "dubplate streams one song at a time.")},
+		{"a music folder", "stream?f=json&id=2", jsonFailed("50", "dubplate streams one song at a time.")},
+		{"another member's private music folder", "stream?f=json&id=3", unknown},
 		{"another member's private album", "stream?f=json&id=" + sh.secret.String(), unknown},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -214,13 +216,19 @@ func TestStreamOriginal(t *testing.T) {
 	// the handler moves its own deadline. A timeout of 1ns has passed
 	// before any handler writes, so only a moved deadline delivers.
 	t.Run("past the write timeout", func(t *testing.T) {
-		for _, query := range []string{"stream?id=" + sh.blueOne.String(), "download?id=" + sh.blueTrain.String()} {
-			body, err := overSlowServer(t, s, query)
+		for _, tt := range []struct {
+			query string
+			least int
+		}{
+			{"stream?id=" + sh.blueOne.String(), len(blue)},
+			{"download?id=" + sh.demoTape.String(), len(hoot)},
+		} {
+			body, err := overSlowServer(t, s, tt.query)
 			if err != nil {
-				t.Fatalf("GET %s: %v", query, err)
+				t.Fatalf("GET %s: %v", tt.query, err)
 			}
-			if len(body) < len(blue) {
-				t.Errorf("GET %s read %d bytes, want at least %d", query, len(body), len(blue))
+			if len(body) < tt.least {
+				t.Errorf("GET %s read %d bytes, want at least %d", tt.query, len(body), tt.least)
 			}
 		}
 	})
@@ -320,7 +328,9 @@ func TestDownload(t *testing.T) {
 		{"an artist only hidden music credits", "download?f=json&id=" + sh.hiddenBand.String(), unknown},
 		{"another member's private album", "download?f=json&id=" + sh.secret.String(), unknown},
 		{"another member's private song", "download?f=json&id=" + sh.secretOne.String(), unknown},
-		{"a music folder", "download?f=json&id=1", unknown},
+		{"a music folder", "download?f=json&id=1", songOrAlbumJSON},
+		{"another member's private music folder", "download?f=json&id=3", unknown},
+		{"a number that names no music folder", "download?f=json&id=99", unknown},
 		{"no id", "download?f=json", jsonFailed("10", "Required parameter is missing: id.")},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -374,8 +384,9 @@ func checkZip(t *testing.T, body []byte, files map[string][]byte, names []string
 // TestStreamPathEscape proves no row reaches a file outside its
 // collection's root: a track that is a symlink out of the root, a row
 // whose path climbs out with "..", and an absolute row each answer as
-// unreadable, and an extra that is a symlink out is left out of the
-// album's zip. Fixture state: populated, then each row or file renamed
+// unreadable; an album whose tracks are not all regular files under its
+// root is refused whole; and an extra that is a symlink out is left out
+// of the album's zip. Fixture state: populated, then each row or file renamed
 // to point outside, with the outside file's bytes known.
 func TestStreamPathEscape(t *testing.T) {
 	sh := openShelf(t)
@@ -412,13 +423,6 @@ func TestStreamPathEscape(t *testing.T) {
 		}
 		return nil
 	})
-	extra := filepath.Join(sh.root, "library/John Coltrane/Blue Train/cover.jpg")
-	if err := os.Remove(extra); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(sh.outside, extra); err != nil {
-		t.Fatal(err)
-	}
 	whisper := sh.files["secret/Hidden Band/Secret Sessions/01 Whisper.flac"]
 
 	for _, tt := range []struct{ name, query string }{
@@ -439,14 +443,37 @@ func TestStreamPathEscape(t *testing.T) {
 		})
 	}
 
-	// Blue Train's album zip walks its directory, so the escaping row's
-	// track is absent and the two symlinks are passed over.
+	// Blue Train's directory no longer holds two of the tracks the store
+	// records for it as regular files under its root: one is a symlink
+	// out, and the other's row climbs out. The album is refused whole,
+	// never sent as a zip short of them.
 	t.Run("an album's zip", func(t *testing.T) {
-		rec := media(s, http.MethodGet, "download?id="+sh.blueTrain.String())
-		if bytes.Contains(rec.Body.Bytes(), outsideBytes) || bytes.Contains(rec.Body.Bytes(), whisper) {
+		got := media(s, http.MethodGet, "download?f=json&id="+sh.blueTrain.String()).Body.Bytes()
+		if bytes.Contains(got, outsideBytes) || bytes.Contains(got, whisper) {
+			t.Fatal("the answer carries a file outside its root")
+		}
+		if string(got) != unreadableJSON {
+			t.Errorf("got %s, want %s", got, unreadableJSON)
+		}
+	})
+
+	// On a fresh shelf, an extra that is a symlink out is passed over,
+	// and the rest of the album zips.
+	t.Run("an album's zip with a symlinked extra", func(t *testing.T) {
+		fresh := openShelf(t)
+		extra := filepath.Join(fresh.root, "library/John Coltrane/Blue Train/cover.jpg")
+		if err := os.Remove(extra); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(fresh.outside, extra); err != nil {
+			t.Fatal(err)
+		}
+		rec := media(fresh.server(), http.MethodGet, "download?id="+fresh.blueTrain.String())
+		if bytes.Contains(rec.Body.Bytes(), outsideBytes) {
 			t.Fatal("the zip carries a file outside its root")
 		}
-		checkZip(t, rec.Body.Bytes(), sh.files, []string{
+		checkZip(t, rec.Body.Bytes(), fresh.files, []string{
+			"library/John Coltrane/Blue Train/01 Blue Train.flac",
 			"library/John Coltrane/Blue Train/02 Moment's Notice.flac",
 			"library/John Coltrane/Blue Train/Scans/Back Cover.jpg",
 			"library/John Coltrane/Blue Train/booklet.pdf",
