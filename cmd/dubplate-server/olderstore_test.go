@@ -39,6 +39,7 @@ var migrationTables = map[int][]string{
 	17: {"wire_id_counter"},
 	18: {"search_index"},
 	19: {"volume_notices", "served"},
+	20: {"share_listeners", "shares"},
 }
 
 // migrationUndo names, per migration file's version, the statements
