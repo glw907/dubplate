@@ -504,19 +504,18 @@ var recordOracles = map[string][]string{
 // retiredRows holds the record rows the committed ledger no longer carries,
 // each with the ruling that retired it.
 var retiredRows = map[string]string{
+	"L-20": "playback spec, oracle-fix: TestBrowse asserts the answer, and the assignment grades getScanStatus by contract alone (study record section 3)",
+	"L-21": "playback spec, oracle-fix: TestBrowse asserts the answer, and the assignment grades startScan by contract alone (study record section 3)",
 	"L-35": "ruling A: the transcoding extension is not declared at 0.8",
+	"L-51": "ruling C: no dubplate grade compares the folder view with an oracle, and TestBrowse asserts the empty getIndexes and error 70",
 	"L-52": "ruling C: no dubplate grade compares the folder view with an oracle",
 }
 
-// ruledTexts holds the four cells whose text departs from the
+// ruledTexts holds the two cells whose text departs from the
 // record. Each has one channel, the ledger file.
 var ruledTexts = []struct{ id, column, ruling, want string }{
 	{"L-34", "dubplate", "ruling A",
 		"The `transcoding` extension is not declared at 0.8; both endpoints answer error 0 as unserved paths"},
-	{"L-51", "dubplate", "ruling C",
-		"An empty `getIndexes` and error 70 from `getMusicDirectory`, graded against the contract and the spec, never against an oracle"},
-	{"L-51", "test", "ruling C",
-		"Slice 3: an empty `getIndexes` and error 70 from `getMusicDirectory`, asserted against the spec"},
 	{"L-54", "dubplate", "ruling A",
 		"The launch subset without `transcoding`: `formPost`, `transcodeOffset`, and `apiKeyAuthentication` from slice 6; the list equals what is implemented at each slice's close"},
 }
@@ -527,7 +526,7 @@ var untokenedSlices = map[string]string{
 	"L-01": "slice 3", "L-02": "slice 3", "L-03": "slice 3", "L-04": "slice 3", "L-05": "slice 3",
 	"L-07": "slice 3", "L-08": "slice 3", "L-12": "slice 3", "L-14": "slice 3", "L-15": "slice 3",
 	"L-16": "slice 3", "L-23": "slice 3", "L-27": "slice 3", "L-34": "slice 3", "L-37": "slice 3",
-	"L-51": "slice 3", "L-54": "slice 3",
+	"L-54": "slice 3",
 	"L-24": "slice 4", "L-25": "slice 4", "L-26": "slice 4",
 	"L-17": "slice 5",
 	"A-01": "slice 3", "A-02": "slice 3", "A-04": "slice 3", "A-11": "slice 3", "A-12": "slice 3",
@@ -758,12 +757,12 @@ func TestTranscriptionChecks(t *testing.T) {
 			want: []string{"L-01: slice = slice 4, want slice 3"}},
 		{name: "ruled text reverted", edit: func(rows []ledgerRow) []ledgerRow {
 			for i, r := range rows {
-				if r.ID == "L-51" {
-					rows[i].Dubplate = record[50].Dubplate
+				if r.ID == "L-34" {
+					rows[i].Dubplate = record[slices.IndexFunc(record, func(rec ledgerRow) bool { return rec.ID == "L-34" })].Dubplate
 				}
 			}
 			return rows
-		}, want: []string{"L-51: dubplate"}},
+		}, want: []string{"L-34: dubplate"}},
 		{name: "active pair from the row's sources", edit: func(rows []ledgerRow) []ledgerRow {
 			r := activeRow("L-01/navidrome", classContract)
 			r.Sources, r.Source = []string{sourceDubplate, "navidrome"}, "navidrome"
