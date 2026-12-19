@@ -7354,7 +7354,12 @@ async function captureRows(browser: Browser, endpoints: Endpoints, states: Captu
  * admin's playback pages for `TestRenderedAdminPlayback`
  * (`rendered_admin_playback_test.go`).
  */
-const PAGES_ALONE: Record<string, { rows: (kit: Kit) => Promise<void>; captures: PageCapture[] }> = {
+interface PageModule {
+  rows: (kit: Kit) => Promise<void>;
+  captures: PageCapture[];
+}
+
+const PAGES_ALONE: Record<string, PageModule> = {
   'app-passwords': { rows: appPasswordsRows, captures: appPasswordsCaptures },
   'admin-playback': { rows: adminPlaybackRows, captures: adminPlaybackCaptures }
 };
@@ -7364,7 +7369,7 @@ const PAGES_ALONE: Record<string, { rows: (kit: Kit) => Promise<void>; captures:
  * base, the request log, the site name, and the two capture endpoints,
  * and keeps the full run's page-level refusals.
  */
-async function pageAlone(name: string, page: { rows: (kit: Kit) => Promise<void>; captures: PageCapture[] }): Promise<void> {
+async function pageAlone(name: string, page: PageModule): Promise<void> {
   const endpoints: Endpoints = {
     base: requiredEnv('DUBPLATE_RENDERED_BASE_URL'),
     requestLog: requiredEnv('DUBPLATE_RENDERED_REQUEST_LOG'),

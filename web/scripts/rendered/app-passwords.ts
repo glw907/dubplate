@@ -12,7 +12,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import type { BrowserContext, Locator, Page } from 'playwright';
+import type { BrowserContext, Page } from 'playwright';
 import { CONFIRM_CANCEL } from '../../src/lib/copy/deck.ts';
 import {
   ADMIN_SEES,
@@ -31,7 +31,7 @@ import {
   serverAddressLine,
   usernameLine
 } from '../../src/lib/copy/playback.ts';
-import { guardedRow, showsHeading, type Kit, type PageCapture } from './rows.ts';
+import { appears, callOperation as call, guardedRow, showsHeading, type Kit, type PageCapture } from './rows.ts';
 
 /** How long a step has to show what it waits for. */
 const WAIT_MS = 10_000;
@@ -54,32 +54,9 @@ const RESTORED_ORDER = ['Amperfy on my phone', 'Symfonium on the tablet', 'Subst
 /** The day the restored fixture's dates are written against, which the row moves to today. */
 const RESTORED_ANCHOR = Date.parse('2026-12-01T00:00:00Z');
 
-/** Whether `locator` shows within the wait. */
-function appears(locator: Locator): Promise<boolean> {
-  return locator
-    .waitFor({ timeout: WAIT_MS })
-    .then(() => true)
-    .catch(() => false);
-}
-
 /** Every name the page shows, in order. */
 function shownNames(page: Page): Promise<string[]> {
   return page.locator('#app-password-list > li .font-medium').allTextContents();
-}
-
-/** Calls one app password operation under `base` from `page`, which carries the member's session. */
-async function call(page: Page, base: string, operation: string, body: object): Promise<{ status: number; json: Record<string, unknown> }> {
-  return page.evaluate(
-    async ({ url, body }) => {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      return { status: response.status, json: (await response.json()) as Record<string, unknown> };
-    },
-    { url: new URL(`api/v1/${operation}`, base).href, body }
-  );
 }
 
 /** Removes every app password the member holds, through the real API, and reports how many there were. */

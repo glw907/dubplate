@@ -15,11 +15,9 @@ export interface MemberAppPassword {
   appPasswordId: string;
   name: string;
   userId: string;
-  username: string;
   displayName: string;
   createdAt: Date;
   lastUsedAt: Date | null;
-  readable: boolean;
   addresses: number | null;
 }
 
@@ -36,7 +34,6 @@ export interface MemberAppPasswordList {
  */
 export interface VolumeRow {
   userId: string;
-  username: string;
   displayName: string;
   appPasswordId: string | null;
   appPasswordName: string;
@@ -68,32 +65,39 @@ function idOf(value: unknown): string | null | undefined {
 
 function memberAppPasswordOf(value: unknown): MemberAppPassword | undefined {
   if (!isRecord(value)) return undefined;
-  const { app_password_id: appPasswordId, name, user_id: userId, username, display_name: displayName, readable } = value;
-  if (typeof appPasswordId !== 'string' || appPasswordId === '' || typeof name !== 'string' || typeof readable !== 'boolean') return undefined;
-  if (typeof userId !== 'string' || userId === '' || typeof username !== 'string' || typeof displayName !== 'string') return undefined;
+  const { app_password_id: appPasswordId, name, user_id: userId, display_name: displayName } = value;
+  if (typeof appPasswordId !== 'string' || appPasswordId === '' || typeof name !== 'string') return undefined;
+  if (typeof userId !== 'string' || userId === '' || typeof displayName !== 'string') return undefined;
   const createdAt = dateOf(value.created_at);
   const lastUsedAt = value.last_used_at === null ? null : dateOf(value.last_used_at);
   const addresses = value.addresses === null ? null : countOf(value.addresses);
   if (createdAt === undefined || lastUsedAt === undefined || addresses === undefined) return undefined;
-  return { appPasswordId, name, userId, username, displayName, createdAt, lastUsedAt, readable, addresses };
+  return { appPasswordId, name, userId, displayName, createdAt, lastUsedAt, addresses };
+}
+
+/** `list` decoded element by element, or `undefined` when it is no array or any element fails. */
+function listOf<T>(list: unknown, decode: (value: unknown) => T | undefined): T[] | undefined {
+  if (!Array.isArray(list)) return undefined;
+  const out: T[] = [];
+  for (const element of list) {
+    const decoded = decode(element);
+    if (decoded === undefined) return undefined;
+    out.push(decoded);
+  }
+  return out;
 }
 
 function memberListOf(body: Record<string, unknown>): MemberAppPasswordList | undefined {
-  const { app_passwords: list, addresses_counted: addressesCounted } = body;
-  if (!Array.isArray(list) || typeof addressesCounted !== 'boolean') return undefined;
-  const appPasswords: MemberAppPassword[] = [];
-  for (const element of list) {
-    const decoded = memberAppPasswordOf(element);
-    if (decoded === undefined) return undefined;
-    appPasswords.push(decoded);
-  }
+  const appPasswords = listOf(body.app_passwords, memberAppPasswordOf);
+  const addressesCounted = body.addresses_counted;
+  if (appPasswords === undefined || typeof addressesCounted !== 'boolean') return undefined;
   return { appPasswords, addressesCounted };
 }
 
 function volumeRowOf(value: unknown): VolumeRow | undefined {
   if (!isRecord(value)) return undefined;
-  const { user_id: userId, username, display_name: displayName, app_password_name: appPasswordName } = value;
-  if (typeof userId !== 'string' || userId === '' || typeof username !== 'string' || typeof displayName !== 'string') return undefined;
+  const { user_id: userId, display_name: displayName, app_password_name: appPasswordName } = value;
+  if (typeof userId !== 'string' || userId === '' || typeof displayName !== 'string') return undefined;
   if (typeof appPasswordName !== 'string') return undefined;
   const appPasswordId = idOf(value.app_password_id);
   const shareId = idOf(value.share_id);
@@ -102,19 +106,13 @@ function volumeRowOf(value: unknown): VolumeRow | undefined {
   if (appPasswordId === undefined || shareId === undefined || bytes === undefined || tracks === undefined) return undefined;
   // Exactly one of the two sent the bytes.
   if ((appPasswordId === null) === (shareId === null)) return undefined;
-  return { userId, username, displayName, appPasswordId, appPasswordName, shareId, bytes, tracks };
+  return { userId, displayName, appPasswordId, appPasswordName, shareId, bytes, tracks };
 }
 
 function volumeOf(body: Record<string, unknown>): ServedVolume | undefined {
-  const { rows: list } = body;
+  const rows = listOf(body.rows, volumeRowOf);
   const weekStreams = countOf(body.week_streams);
-  if (!Array.isArray(list) || weekStreams === undefined) return undefined;
-  const rows: VolumeRow[] = [];
-  for (const element of list) {
-    const decoded = volumeRowOf(element);
-    if (decoded === undefined) return undefined;
-    rows.push(decoded);
-  }
+  if (rows === undefined || weekStreams === undefined) return undefined;
   return { rows, weekStreams };
 }
 

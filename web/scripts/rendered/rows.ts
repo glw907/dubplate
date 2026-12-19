@@ -5,7 +5,7 @@
  * shares no file with its siblings and imports nothing back from
  * `run.ts`.
  */
-import type { Browser, BrowserContext, Page } from 'playwright';
+import type { Browser, BrowserContext, Locator, Page } from 'playwright';
 
 /** One row's report, as `run.ts` writes it to stdout. */
 export interface RowResult {
@@ -90,6 +90,29 @@ export async function guardedRow(
     await context.close();
   }
   await kit.report({ id, ...result });
+}
+
+/** Whether `locator` shows within the boot timeout. */
+export function appears(locator: Locator): Promise<boolean> {
+  return locator
+    .waitFor({ timeout: HEADING_TIMEOUT_MS })
+    .then(() => true)
+    .catch(() => false);
+}
+
+/** Calls one `/api/v1` operation under `base` from `page`, under the session `page` carries. */
+export async function callOperation(page: Page, base: string, operation: string, body: object): Promise<{ status: number; json: Record<string, unknown> }> {
+  return page.evaluate(
+    async ({ url, body }) => {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      return { status: response.status, json: (await response.json()) as Record<string, unknown> };
+    },
+    { url: new URL(`api/v1/${operation}`, base).href, body }
+  );
 }
 
 /** Whether `page` shows `name` as its one `h1` within the boot timeout. */

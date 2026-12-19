@@ -14,7 +14,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import type { BrowserContext, Locator, Page } from 'playwright';
+import type { BrowserContext, Page } from 'playwright';
 import { CONFIRM_CANCEL, SETTING_APPLY, SETTING_SAVE } from '../../src/lib/copy/deck.ts';
 import {
   ADMIN_APP_PASSWORDS_EMPTY,
@@ -35,7 +35,7 @@ import {
   removedAppPasswordLine,
   weekStreamsLine
 } from '../../src/lib/copy/playback.ts';
-import { guardedRow, showsHeading, type Kit, type PageCapture } from './rows.ts';
+import { appears, callOperation as call, guardedRow, showsHeading, type Kit, type PageCapture } from './rows.ts';
 
 /** How long a step has to show what it waits for. */
 const WAIT_MS = 10_000;
@@ -63,29 +63,6 @@ const FULL_ROWS = [
   ['Dana Okafor', SHARED_LINK, '40 MB', '25'],
   ['Sam Ruiz', 'Substreamer in the car', '310 MB', '50']
 ];
-
-/** Whether `locator` shows within the wait. */
-function appears(locator: Locator): Promise<boolean> {
-  return locator
-    .waitFor({ timeout: WAIT_MS })
-    .then(() => true)
-    .catch(() => false);
-}
-
-/** Calls one operation under `base` from `page`, which carries the signed-in session. */
-async function call(page: Page, base: string, operation: string, body: object): Promise<{ status: number; json: Record<string, unknown> }> {
-  return page.evaluate(
-    async ({ url, body }) => {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      return { status: response.status, json: (await response.json()) as Record<string, unknown> };
-    },
-    { url: new URL(`api/v1/${operation}`, base).href, body }
-  );
-}
 
 /**
  * Reads the signed-in member's cap until it is `want` or the wait runs
@@ -138,6 +115,12 @@ async function openAdminPage(
   const ready = (await showsHeading(arrival.page, title)) && (await appears(arrival.page.locator('main:not([aria-busy])')));
   return { page: arrival.page, ready, status: arrival.status };
 }
+
+/** Intercepts the admin list's read with three members' app passwords. */
+const threeMembers = (context: BrowserContext) => intercept(context, 'list_app_passwords', './fixtures/list_app_passwords/three-members.json');
+
+/** Intercepts the volume view's read with three rows and a week's total. */
+const fullVolume = (context: BrowserContext) => intercept(context, 'served_volume', './fixtures/served_volume/full.json');
 
 const openList = (context: BrowserContext, kit: Kit, before?: (page: Page, base: string) => Promise<void>) =>
   openAdminPage(context, kit, 'app-passwords/admin', MEMBERS_APP_PASSWORDS_TITLE, before);
@@ -223,7 +206,7 @@ export async function adminPlaybackRows(kit: Kit): Promise<void> {
   });
 
   await guardedRow(kit, 'admin-playback/three-members', async (context) => {
-    const { page, ready } = await openList(context, kit, () => intercept(context, 'list_app_passwords', './fixtures/list_app_passwords/three-members.json'));
+    const { page, ready } = await openList(context, kit, () => threeMembers(context));
     const headings = await tableHeadings(page, 'admin-app-password-list');
     const rows = await tableRows(page, 'admin-app-password-list');
     const shown = rows.map((cells) => [cells[0], cells[1]]);
@@ -277,7 +260,7 @@ export async function adminPlaybackRows(kit: Kit): Promise<void> {
     const question = page.getByRole('alertdialog', { name: confirmAdminRemoveLine(REMOVED_NAME, adminName) });
     const asked = await appears(question);
     const cancelFocused = await page.evaluate((cancel) => document.activeElement?.textContent?.trim() === cancel, CONFIRM_CANCEL);
-    await question.getByRole('button', { name: ADMIN_LIST_COLUMNS.remove, exact: true }).click();
+    if (asked) await question.getByRole('button', { name: ADMIN_LIST_COLUMNS.remove, exact: true }).click();
     const done = await appears(page.getByText(removedAppPasswordLine(REMOVED_NAME, adminName), { exact: true }));
     const emptyAfter = await appears(page.getByText(ADMIN_APP_PASSWORDS_EMPTY, { exact: true }));
     const focused = await page.evaluate(() => document.activeElement?.id ?? '');
@@ -314,7 +297,7 @@ export async function adminPlaybackRows(kit: Kit): Promise<void> {
   });
 
   await guardedRow(kit, 'admin-playback/volume-full', async (context) => {
-    const { page, ready } = await openVolume(context, kit, () => intercept(context, 'served_volume', './fixtures/served_volume/full.json'));
+    const { page, ready } = await openVolume(context, kit, () => fullVolume(context));
     const headings = await tableHeadings(page, 'volume-rows');
     const rows = await tableRows(page, 'volume-rows');
     const week = await page.getByText(weekStreamsLine(1450), { exact: true }).isVisible();
@@ -347,7 +330,7 @@ export const adminPlaybackCaptures: PageCapture[] = [
   {
     id: 'admin-app-passwords-three',
     arrange: async (context, kit) => {
-      const { page, ready } = await openList(context, kit, () => intercept(context, 'list_app_passwords', './fixtures/list_app_passwords/three-members.json'));
+      const { page, ready } = await openList(context, kit, () => threeMembers(context));
       const rows = (await tableRows(page, 'admin-app-password-list')).length;
       return { page, ok: ready && rows === 4, detail: `ready ${ready}; rows ${rows}` };
     }
@@ -363,7 +346,7 @@ export const adminPlaybackCaptures: PageCapture[] = [
   {
     id: 'listening-volume-full',
     arrange: async (context, kit) => {
-      const { page, ready } = await openVolume(context, kit, () => intercept(context, 'served_volume', './fixtures/served_volume/full.json'));
+      const { page, ready } = await openVolume(context, kit, () => fullVolume(context));
       const rows = (await tableRows(page, 'volume-rows')).length;
       return { page, ok: ready && rows === 3, detail: `ready ${ready}; rows ${rows}` };
     }

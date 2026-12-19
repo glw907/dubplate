@@ -64,7 +64,7 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
 
   /** Each member who holds an app password, once, in the list's order. */
   const members = $derived(
-    list.entries.filter((p, i, all) => all.findIndex((q) => q.userId === p.userId) === i).map((p) => ({ userId: p.userId, displayName: p.displayName }))
+    [...new Map(list.entries.map((p) => [p.userId, p.displayName])).entries()].map(([userId, displayName]) => ({ userId, displayName }))
   );
 
   const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
