@@ -663,8 +663,8 @@ paths:
         One row for each app password or share that sent bytes in the
         last 24 whole hours, ordered by username, then name, with its
         bytes, rounded up to a multiple of 10 MB, and its distinct tracks
-        sent from their first byte; an album's zip counts each of its
-        tracks. week_streams counts the songs streamed or downloaded from
+        sent from their first byte, rounded up to a multiple of 25; an
+        album's zip counts each of its tracks. week_streams counts the songs streamed or downloaded from
         their first byte to anyone in the last 7 days of whole hours, as
         one total for everyone; an album's zip adds none. Both windows end
         at the start of the current hour. No row names a track, an album,
@@ -1298,7 +1298,7 @@ components:
             - { type: string, pattern: "^[0-9a-f]{32}$" }
             - { type: "null" }
         bytes: { type: integer, minimum: 0, description: "Rounded up to a multiple of 10 MB." }
-        tracks: { type: integer, minimum: 0 }
+        tracks: { type: integer, minimum: 0, description: "Rounded up to a multiple of 25." }
     ServedVolumeResponse:
       type: object
       required: [rows, week_streams]

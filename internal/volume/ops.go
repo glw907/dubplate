@@ -19,14 +19,20 @@ const week = 7 * 24 * time.Hour
 // played. Many songs share a size at this step.
 const byteStep = 10_000_000
 
+// trackStep is the unit a Total's tracks round up to. An album zip
+// counts the album's tracks, and an album's exact count would name it.
+// The notice reads its own exact count and is not banded.
+const trackStep = 25
+
 // A Total is what one member's app password, or one share, sent in the
 // 24 whole hours before a reading. Exactly one of AppPasswordID and
 // ShareID is set. AppPasswordName is empty for a share. Bytes is rounded
 // up to a multiple of 10 MB, so a row that sent any byte reads at least
 // 10 MB. Tracks counts the distinct tracks sent from their first byte,
-// an album's zip counting each of its tracks. A Total names no track,
-// album, or time, so the admin who reads it learns how much a member
-// listened and never what (record 0087).
+// an album's zip counting each of its tracks, rounded up to a multiple
+// of 25, so a row that sent any track reads at least 25. A Total names
+// no track, album, or time, so the admin who reads it learns how much a
+// member listened and never what (record 0087).
 type Total struct {
 	UserID          id.ID
 	Username        string
@@ -99,5 +105,6 @@ func scanTotal(r *sql.Rows) (Total, error) {
 		t.ShareID = &share.V
 	}
 	t.Bytes = (t.Bytes + byteStep - 1) / byteStep * byteStep
+	t.Tracks = (t.Tracks + trackStep - 1) / trackStep * trackStep
 	return t, err
 }

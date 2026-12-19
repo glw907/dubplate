@@ -44,10 +44,13 @@ func (v volumeTotals) ServedVolume(ctx context.Context, _ identity.Actor, _ ops.
 
 // volumeFixture is a store holding cy, an admin, and dee, a member,
 // with an app password each and one album of three tracks; a meter that
-// writes served rows at the fixture's clock; and a mount over the store
-// for each of the two.
+// writes served rows at the fixture's clock and records each notice
+// subject it sends to cy; and a mount over the store for each of the
+// two. The notice floor is 1000 until a test lowers it.
 type volumeFixture struct {
 	now       time.Time
+	floor     int
+	sent      []string
 	meter     *volume.Meter
 	mounts    map[string]http.Handler
 	album     id.ID
@@ -81,7 +84,7 @@ func newVolumeFixture(t *testing.T, passwords map[string]string) *volumeFixture 
 		people[m.Username] = identity.Identity{Address: m.Address, UserID: added.ID, Username: m.Username, Channel: identity.ChannelCookie}
 	}
 
-	f := &volumeFixture{now: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), mounts: map[string]http.Handler{},
+	f := &volumeFixture{now: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), floor: 1000, mounts: map[string]http.Handler{},
 		album: id.New(), passwords: map[string]id.ID{}}
 	err = h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
 		i := 0
@@ -129,10 +132,13 @@ func newVolumeFixture(t *testing.T, passwords map[string]string) *volumeFixture 
 	clock := func() time.Time { return f.now }
 	f.meter = volume.New(volume.Config{
 		Store:  h,
-		Floor:  func(context.Context) (int, error) { return 1000, nil },
-		Admins: func(context.Context) ([]string, error) { return nil, nil },
-		Send:   func(context.Context, string, string, string) error { return nil },
-		Now:    clock, Logger: slog.New(slog.DiscardHandler),
+		Floor:  func(context.Context) (int, error) { return f.floor, nil },
+		Admins: func(context.Context) ([]string, error) { return []string{"cy@example.com"}, nil },
+		Send: func(_ context.Context, _, subject, _ string) error {
+			f.sent = append(f.sent, subject)
+			return nil
+		},
+		Now: clock, Logger: slog.New(slog.DiscardHandler),
 	})
 	for name, p := range map[string]ops.Privilege{"cy": ops.PrivilegeAdmin, "dee": ops.PrivilegeMember} {
 		mounted, err := NewMount(&fakeAdmin{}, &fakeSubmissions{}, &fakePictures{}, &fakeAppPasswords{}, &fakeAppPasswords{},
@@ -170,7 +176,9 @@ func (f *volumeFixture) post(who string) *httptest.ResponseRecorder {
 // rows: a member is refused; an admin's answer holds, for each member
 // and app password that sent bytes in the 24 whole hours before the
 // reading, the literal bytes rounded up to a multiple of 10 MB and the
-// distinct tracks, an album zip counted as its tracks; the week's
+// distinct tracks rounded up to a multiple of 25, an album zip counted
+// as its tracks, while the notice to the admins names the exact count;
+// the week's
 // streams are one total for everyone; both windows end at the start of
 // the reading's hour; and no row names a track, an album, or a time. An
 // empty store answers no rows and no streams.
@@ -188,7 +196,8 @@ func (f *volumeFixture) post(who string) *httptest.ResponseRecorder {
 // Mutations: a track id added to a row (its key, and the track's id,
 // reach the body); the bytes left unrounded (Amperfy reads 15,000,500);
 // the window rolling from the reading (Amperfy's 09:10 song falls out,
-// and Tempus's 09:20 song counts).
+// and Tempus's 09:20 song counts); the tracks left unbanded (Feishin's
+// zip reads 3).
 func TestServedVolume(t *testing.T) {
 	type row struct {
 		Username        string `json:"username"`
@@ -247,9 +256,9 @@ func TestServedVolume(t *testing.T) {
 		}
 		want := answer{
 			Rows: []row{
-				{Username: "cy", DisplayName: "Cy", AppPasswordName: "Tempus", Bytes: 10_000_000, Tracks: 1},
-				{Username: "dee", DisplayName: "Dee", AppPasswordName: "Amperfy", Bytes: 20_000_000, Tracks: 2},
-				{Username: "dee", DisplayName: "Dee", AppPasswordName: "Feishin", Bytes: 30_000_000, Tracks: 3},
+				{Username: "cy", DisplayName: "Cy", AppPasswordName: "Tempus", Bytes: 10_000_000, Tracks: 25},
+				{Username: "dee", DisplayName: "Dee", AppPasswordName: "Amperfy", Bytes: 20_000_000, Tracks: 25},
+				{Username: "dee", DisplayName: "Dee", AppPasswordName: "Feishin", Bytes: 30_000_000, Tracks: 25},
 			},
 			WeekStreams: 4,
 		}
@@ -275,6 +284,34 @@ func TestServedVolume(t *testing.T) {
 			if s := v.String(); strings.Contains(strings.ToLower(rec.Body.String()), s) {
 				t.Errorf("body names the track or album %s: %s", s, rec.Body)
 			}
+		}
+	})
+	// An album's exact track count would name the album a zip row
+	// downloaded, so the row shows its band while the notice, which goes
+	// to the admins and names no album, counts the tracks themselves.
+	// Fixture state: the floor at 2, so the 3-track zip at 08:00 crosses
+	// the line; read at 09:30.
+	t.Run("an album zip's tracks are banded and its notice is exact", func(t *testing.T) {
+		f := newVolumeFixture(t, map[string]string{"Feishin": "dee"})
+		f.floor = 2
+		reading := time.Date(2026, 12, 18, 9, 30, 0, 0, time.UTC)
+		f.serve(t, reading.Add(-90*time.Minute), volume.Source{AppPassword: f.passwords["Feishin"], Album: f.album}, 30_000_000)
+		f.now = reading
+
+		if want := []string{"Dee streamed 3 tracks today"}; !slices.Equal(f.sent, want) {
+			t.Errorf("notices = %q, want %q", f.sent, want)
+		}
+		rec := f.post("cy")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("cy's served_volume = %d %s, want 200", rec.Code, rec.Body)
+		}
+		var got answer
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("decode %s: %v", rec.Body, err)
+		}
+		want := []row{{Username: "dee", DisplayName: "Dee", AppPasswordName: "Feishin", Bytes: 30_000_000, Tracks: 25}}
+		if !slices.Equal(got.Rows, want) {
+			t.Errorf("rows = %+v, want %+v", got.Rows, want)
 		}
 	})
 }

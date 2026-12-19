@@ -20,7 +20,8 @@ type ServedVolumeRequest struct{}
 // removal, and empty for a share. Bytes is rounded up to a multiple of
 // 10 MB, too coarse to match one song's size. Tracks counts distinct
 // tracks sent from their first byte, an album's zip counting each of its
-// tracks. A row names no track, album, or time.
+// tracks, rounded up to a multiple of 25, too coarse to match one
+// album's length. A row names no track, album, or time.
 type VolumeRow struct {
 	UserID          id.ID  `json:"user_id"`
 	Username        string `json:"username"`
