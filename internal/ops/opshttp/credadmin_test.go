@@ -219,7 +219,11 @@ func TestAdminAppPasswords(t *testing.T) {
 			ops.OpRemoveAppPassword: `{"app_password_id":"` + testHandle + `"}`,
 		} {
 			rec := f.post("dee", op, body)
-			if code, _, _ := errorAnswer(t, rec); rec.Code != http.StatusForbidden || code != ops.CodeForbidden {
+			if rec.Code != http.StatusForbidden {
+				t.Errorf("dee's %s = %d %s, want 403 forbidden", op, rec.Code, rec.Body)
+				continue
+			}
+			if code, _, _ := errorAnswer(t, rec); code != ops.CodeForbidden {
 				t.Errorf("dee's %s = %d %s, want 403 forbidden", op, rec.Code, rec.Body)
 			}
 		}
