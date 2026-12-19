@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/glw907/dubplate/internal/harness/subsonic/jsonrule"
@@ -47,17 +48,19 @@ func TestRestContractSearch(t *testing.T) {
 	})
 
 	const signedIn = "u=member&t=token&s=salt&v=1.16.1&c=contract"
-	tests := []struct{ name, method, query string }{
-		{"search3, an artist and its album", "search3", "query=coltrane"},
-		{"search3, a song", "search3", "query=notice"},
-		{"search3, by prefix", "search3", "query=bl"},
-		{"search3, the empty query", "search3", "query="},
-		{"search3, in a folder", "search3", "query=&musicFolderId=2"},
-		{"search3, nothing found", "search3", "query=nothing+here"},
-		{"search2, an artist and its album", "search2", "query=coltrane"},
-		{"search2, the empty query", "search2", "query="},
-		{"error 10", "search3", ""},
-		{"error 70, an unknown folder", "search3", "query=&musicFolderId=99"},
+	// payload is the element each answer must carry, so a valid error
+	// body cannot pass for a search result.
+	tests := []struct{ name, method, query, payload string }{
+		{"search3, an artist and its album", "search3", "query=coltrane", "searchResult3"},
+		{"search3, a song", "search3", "query=notice", "searchResult3"},
+		{"search3, by prefix", "search3", "query=bl", "searchResult3"},
+		{"search3, the empty query", "search3", "query=", "searchResult3"},
+		{"search3, in a folder", "search3", "query=&musicFolderId=2", "searchResult3"},
+		{"search3, nothing found", "search3", "query=nothing+here", "searchResult3"},
+		{"search2, an artist and its album", "search2", "query=coltrane", "searchResult2"},
+		{"search2, the empty query", "search2", "query=", "searchResult2"},
+		{"error 10", "search3", "", "error"},
+		{"error 70, an unknown folder", "search3", "query=&musicFolderId=99", "error"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -66,6 +69,9 @@ func TestRestContractSearch(t *testing.T) {
 				srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
 					"/dubplate/rest/"+tt.method+".view?f="+f+"&"+tt.query+"&"+signedIn, nil))
 				ct := rec.Header().Get("Content-Type")
+				if mark := map[string]string{"json": `"` + tt.payload + `":`, "xml": "<" + tt.payload}[f]; !strings.Contains(rec.Body.String(), mark) {
+					t.Errorf("%s %s carries no %s:\n%s", f, tt.method, tt.payload, rec.Body)
+				}
 				if f == "json" {
 					got := jsonCheck.Check(http.MethodGet, "/rest/"+tt.method, rec.Code, ct, rec.Body.Bytes())
 					if got.Outcome != jsonrule.Valid {
