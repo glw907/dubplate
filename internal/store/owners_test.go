@@ -65,6 +65,9 @@ var tableOwners = map[string]tableOwner{
 	"served":         {dir: "internal/volume"},
 	"volume_notices": {dir: "internal/volume"},
 
+	"shares":          {dir: "internal/share"},
+	"share_listeners": {round: "share-route"},
+
 	"migrations": {dir: "internal/store"},
 
 	"member_overrides": {round: "library"},

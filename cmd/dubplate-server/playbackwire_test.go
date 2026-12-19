@@ -111,3 +111,71 @@ func TestVolumeNoticeFloorIsRegistered(t *testing.T) {
 			s.Kind, s.Default, s.Floor, s.Ceiling)
 	}
 }
+
+// TestServeBuildsShareLinksFromThePublicURL proves serve hands the music
+// API the configured public URL: a share made with a member's app
+// password links to the listen document under that origin and the serve
+// prefix. Fixture state: the real serve shell over the member, who has
+// made one app password through the API, and one album in a group
+// collection.
+//
+// Mutation: PublicURL left out of wirePlayback's Config (a link with no
+// origin).
+func TestServeBuildsShareLinksFromThePublicURL(t *testing.T) {
+	a := newAPIHarness(t, apiMembers, nil)
+	origin := environValue(a.environ, "DUBPLATE_PUBLIC_URL")
+	if origin == "" {
+		t.Fatal("the harness sets no DUBPLATE_PUBLIC_URL")
+	}
+	rec := a.call("create_app_password", a.session("member@example.com", time.Now()), `{"name":"Amperfy on my phone"}`)
+	var made struct {
+		Password string `json:"password"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &made); err != nil || made.Password == "" {
+		t.Fatalf("create answered %d %s (%v), want a password", rec.Code, rec.Body, err)
+	}
+	coll, sub, album := id.New(), id.New(), id.New()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	err := a.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		var user id.ID
+		if err := tx.QueryRow(ctx, `SELECT user_id FROM app_passwords`).Scan(&user); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO collections (id, name, root_path, user_id, visibility, writer)
+			VALUES (?, 'lib', CAST('lib' AS BLOB), ?, 'group', 'server')`, coll, user); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state, source,
+			declared_bytes, reserved_bytes, created_at, updated_at) VALUES (?, ?, ?, 'album', 'files', 'admitted', 'own_recording', 0, 0, 1, 1)`,
+			sub, user, coll); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO albums (id, collection_id, submission_id, unit, user_id, source, album_key, rel_dir, title,
+			artist, title_sort_key, artist_sort_key, disc_total, admitted_at) VALUES (?, ?, ?, 'album', ?, 'own_recording', zeroblob(32),
+			CAST('Artist/Album' AS BLOB), 'Album', 'Artist', 'album', 'artist', 1, 1)`, album, coll, sub, user)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("seed the library: %v", err)
+	}
+
+	r := httptest.NewRequest(http.MethodGet, "/dubplate/rest/createShare.view?f=json&v=1.16.1&c=test&id="+album.String()+"&apiKey="+made.Password, nil)
+	w := httptest.NewRecorder()
+	a.handler.ServeHTTP(w, r)
+	var answer struct {
+		Response struct {
+			Shares struct {
+				Share []struct {
+					URL string `json:"url"`
+				} `json:"share"`
+			} `json:"shares"`
+		} `json:"subsonic-response"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &answer); err != nil || len(answer.Response.Shares.Share) != 1 {
+		t.Fatalf("createShare = %d %s (%v), want one share", w.Code, w.Body, err)
+	}
+	if url := answer.Response.Shares.Share[0].URL; !strings.HasPrefix(url, origin+"/dubplate/listen#s=") {
+		t.Errorf("url = %q, want it under %s/dubplate/listen#s=", url, origin)
+	}
+}

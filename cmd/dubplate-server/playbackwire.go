@@ -26,13 +26,14 @@ import (
 // parameters (record 0085), against the members' app passwords. Each
 // audio answer is metered, the volume notice's floor is read through acc
 // at each answer, and the notice goes to the live admins roster lists.
+// Each share's link is built from publicURL.
 //
 // serve has opened the auth leaf and loaded the app password key before
 // it calls wirePlayback, so neither can fail here but by a race with
 // the disk. If one does, the server mounts refusing every credential,
 // and the error is logged.
 func wirePlayback(routes registrar, h *store.Handle, pics *pictures.Store, cfg *config.Config, acc *settings.Accessor,
-	roster *member.Roster, prefix serve.Prefix, send func(ctx context.Context, to, subject, body string) error, clientIP func(*http.Request) string,
+	roster *member.Roster, prefix serve.Prefix, publicURL string, send func(ctx context.Context, to, subject, body string) error, clientIP func(*http.Request) string,
 	logger *slog.Logger) {
 	var authenticator subsonic.Authenticator = subsonic.NoAppPasswords{}
 	wrap := func(next http.Handler) http.Handler { return next }
@@ -48,6 +49,7 @@ func wirePlayback(routes registrar, h *store.Handle, pics *pictures.Store, cfg *
 	routes.Register(subsonic.RouteName, wrap(subsonic.New(subsonic.Config{
 		Prefix:        prefix.String(),
 		Version:       version,
+		PublicURL:     publicURL,
 		Store:         h,
 		Pictures:      pics,
 		LibraryRoot:   cfg.LibraryRoot,

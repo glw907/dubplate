@@ -29,6 +29,9 @@ type Config struct {
 	Prefix string
 	// Version is the server's own version, sent as serverVersion.
 	Version string
+	// PublicURL is the origin members reach the server at, which every
+	// share's link is built from. Empty builds a link with no origin.
+	PublicURL string
 
 	Store       *store.Handle
 	Pictures    Pictures
