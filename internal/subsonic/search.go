@@ -135,12 +135,7 @@ func search2(c *call) {
 		out.Artist = append(out.Artist, folderArtist{ID: a.ID.String(), Name: a.Name})
 	}
 	for _, a := range found.Albums {
-		w := wireAlbum(a)
-		out.Album = append(out.Album, albumChild{
-			ID: w.ID, Parent: w.ArtistID, IsDir: true, Title: w.Name, Album: w.Name, Artist: w.Artist,
-			Year: w.Year, Genre: w.Genre, Duration: w.Duration, Created: w.Created, ArtistID: w.ArtistID,
-			MediaType: "album", MusicBrainzID: w.MusicBrainzID,
-		})
+		out.Album = append(out.Album, wireAlbumChild(a))
 	}
 	for _, s := range found.Songs {
 		out.Song = append(out.Song, wireSong(s))

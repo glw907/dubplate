@@ -1,6 +1,7 @@
 package subsonic
 
 import (
+	"encoding/xml"
 	"errors"
 	"strconv"
 	"time"
@@ -122,16 +123,98 @@ func getMusicFolders(c *call) {
 
 // artist is an ArtistID3. musicBrainzId and sortName are OpenSubsonic
 // additions: JSON carries each, empty or not, and XML omits an empty one.
+// coverArt is the artist's own id, which getCoverArt answers with the
+// artist's photo.
 type artist struct {
 	ID            string `json:"id" xml:"id,attr"`
 	Name          string `json:"name" xml:"name,attr"`
+	CoverArt      string `json:"coverArt" xml:"coverArt,attr"`
 	AlbumCount    int    `json:"albumCount" xml:"albumCount,attr"`
 	MusicBrainzID string `json:"musicBrainzId" xml:"musicBrainzId,attr,omitempty"`
 	SortName      string `json:"sortName" xml:"sortName,attr,omitempty"`
 }
 
 func wireArtist(a catalog.Artist) artist {
-	return artist{ID: a.ID.String(), Name: a.Name, AlbumCount: a.AlbumCount, MusicBrainzID: a.MBID, SortName: a.SortName}
+	return artist{
+		ID: a.ID.String(), Name: a.Name, CoverArt: a.ID.String(), AlbumCount: a.AlbumCount,
+		MusicBrainzID: a.MBID, SortName: a.SortName,
+	}
+}
+
+// The OpenSubsonic additions follow one rule (ledger L-04): JSON carries
+// every addition dubplate answers, with its empty value when the library
+// holds none, and XML omits an empty scalar or object and writes an empty
+// list as no elements.
+
+// artistRef is an ArtistID3 with only its required members, as a list of
+// credits carries one.
+type artistRef struct {
+	ID   string `json:"id" xml:"id,attr"`
+	Name string `json:"name" xml:"name,attr"`
+}
+
+// itemGenre is an ItemGenre.
+type itemGenre struct {
+	Name string `json:"name" xml:"name,attr"`
+}
+
+// itemDate is an ItemDate; a date the library does not hold has no
+// members.
+type itemDate struct {
+	Year int `json:"year,omitempty" xml:"year,attr,omitempty"`
+}
+
+// MarshalXML writes nothing for a date with no members, since XML omits
+// an empty addition.
+func (d itemDate) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
+	if d == (itemDate{}) {
+		return nil
+	}
+	type plain itemDate
+	return e.EncodeElement(plain(d), start)
+}
+
+// The library holds no record labels, disc titles, contributors, works,
+// or movements, so these lists are always empty.
+type (
+	recordLabel struct {
+		Name string `json:"name" xml:"name,attr"`
+	}
+	discTitle struct {
+		Disc  int    `json:"disc" xml:"disc,attr"`
+		Title string `json:"title" xml:"title,attr"`
+	}
+	contributor struct {
+		Role   string    `json:"role" xml:"role,attr"`
+		Artist artistRef `json:"artist" xml:"artist"`
+	}
+	work struct {
+		Name string `json:"name" xml:"name,attr"`
+	}
+	movement struct {
+		Name string `json:"name" xml:"name,attr"`
+	}
+)
+
+// replayGain is a ReplayGain. The library keeps no gain, so it has no
+// members.
+type replayGain struct{}
+
+// credits is cs as a list of artists, empty for none.
+func credits(cs []catalog.CreditedArtist) []artistRef {
+	out := make([]artistRef, len(cs))
+	for i, c := range cs {
+		out[i] = artistRef{ID: c.ID.String(), Name: c.Name}
+	}
+	return out
+}
+
+// genresOf is the genres list for a single genre name, empty for none.
+func genresOf(name string) []itemGenre {
+	if name == "" {
+		return []itemGenre{}
+	}
+	return []itemGenre{{Name: name}}
 }
 
 type index struct {
@@ -190,26 +273,44 @@ func getArtists(c *call) {
 	c.reply(opensubsonic.Payload{Name: "artists", Value: out})
 }
 
-// album is an AlbumID3. musicBrainzId is an OpenSubsonic addition, in
-// JSON always and in XML only when set.
+// album is an AlbumID3. Its cover is drawn from the album's own id.
+// Members from version on are OpenSubsonic additions.
 type album struct {
-	ID            string `json:"id" xml:"id,attr"`
-	Name          string `json:"name" xml:"name,attr"`
-	Artist        string `json:"artist,omitempty" xml:"artist,attr,omitempty"`
-	ArtistID      string `json:"artistId,omitempty" xml:"artistId,attr,omitempty"`
-	SongCount     int    `json:"songCount" xml:"songCount,attr"`
-	Duration      int    `json:"duration" xml:"duration,attr"`
-	Created       string `json:"created" xml:"created,attr"`
-	Year          int    `json:"year,omitempty" xml:"year,attr,omitempty"`
-	Genre         string `json:"genre,omitempty" xml:"genre,attr,omitempty"`
-	MusicBrainzID string `json:"musicBrainzId" xml:"musicBrainzId,attr,omitempty"`
+	ID                  string        `json:"id" xml:"id,attr"`
+	Name                string        `json:"name" xml:"name,attr"`
+	Artist              string        `json:"artist,omitempty" xml:"artist,attr,omitempty"`
+	ArtistID            string        `json:"artistId,omitempty" xml:"artistId,attr,omitempty"`
+	CoverArt            string        `json:"coverArt" xml:"coverArt,attr"`
+	SongCount           int           `json:"songCount" xml:"songCount,attr"`
+	Duration            int           `json:"duration" xml:"duration,attr"`
+	Created             string        `json:"created" xml:"created,attr"`
+	Year                int           `json:"year,omitempty" xml:"year,attr,omitempty"`
+	Genre               string        `json:"genre,omitempty" xml:"genre,attr,omitempty"`
+	Version             string        `json:"version" xml:"version,attr,omitempty"`
+	Genres              []itemGenre   `json:"genres" xml:"genres"`
+	MusicBrainzID       string        `json:"musicBrainzId" xml:"musicBrainzId,attr,omitempty"`
+	DiscTitles          []discTitle   `json:"discTitles" xml:"discTitles"`
+	OriginalReleaseDate itemDate      `json:"originalReleaseDate" xml:"originalReleaseDate"`
+	ReleaseDate         itemDate      `json:"releaseDate" xml:"releaseDate"`
+	ReleaseTypes        []string      `json:"releaseTypes" xml:"releaseTypes"`
+	RecordLabels        []recordLabel `json:"recordLabels" xml:"recordLabels"`
+	Moods               []string      `json:"moods" xml:"moods"`
+	Artists             []artistRef   `json:"artists" xml:"artists"`
+	DisplayArtist       string        `json:"displayArtist" xml:"displayArtist,attr,omitempty"`
+	ExplicitStatus      string        `json:"explicitStatus" xml:"explicitStatus,attr,omitempty"`
 }
 
 func wireAlbum(a catalog.AlbumView) album {
+	artists := []artistRef{}
+	if !a.Artist.IsZero() {
+		artists = append(artists, artistRef{ID: a.Artist.String(), Name: a.ArtistName})
+	}
 	return album{
-		ID: a.ID.String(), Name: a.Title, Artist: a.ArtistName, ArtistID: wireID(a.Artist),
+		ID: a.ID.String(), Name: a.Title, Artist: a.ArtistName, ArtistID: wireID(a.Artist), CoverArt: a.ID.String(),
 		SongCount: a.SongCount, Duration: a.Duration, Created: wireTime(a.Admitted),
-		Year: a.Year, Genre: a.Genre, MusicBrainzID: a.MBID,
+		Year: a.Year, Genre: a.Genre, Genres: genresOf(a.Genre), MusicBrainzID: a.MBID,
+		DiscTitles: []discTitle{}, ReleaseDate: itemDate{Year: a.Year}, ReleaseTypes: []string{},
+		RecordLabels: []recordLabel{}, Moods: []string{}, Artists: artists, DisplayArtist: a.ArtistName,
 	}
 }
 
@@ -235,10 +336,11 @@ func getArtist(c *call) {
 	c.reply(opensubsonic.Payload{Name: "artist", Value: out})
 }
 
-// song is a Child for one track. bitDepth, samplingRate, channelCount,
-// mediaType, and musicBrainzId are OpenSubsonic additions, in JSON
-// always and in XML only when set. Every original is served as it was
-// admitted, so contentType and suffix name the file itself.
+// song is a Child for one track. Members from bitDepth on, but for
+// discNumber, created, albumId, artistId, and type, are OpenSubsonic
+// additions. Every original is served as it was admitted, so contentType
+// and suffix name the file itself, and a song is drawn with its album's
+// cover.
 type song struct {
 	ID            string `json:"id" xml:"id,attr"`
 	Parent        string `json:"parent" xml:"parent,attr"`
@@ -249,6 +351,7 @@ type song struct {
 	Track         int    `json:"track" xml:"track,attr"`
 	Year          int    `json:"year,omitempty" xml:"year,attr,omitempty"`
 	Genre         string `json:"genre,omitempty" xml:"genre,attr,omitempty"`
+	CoverArt      string `json:"coverArt" xml:"coverArt,attr"`
 	Size          int64  `json:"size" xml:"size,attr"`
 	ContentType   string `json:"contentType" xml:"contentType,attr"`
 	Suffix        string `json:"suffix" xml:"suffix,attr"`
@@ -257,7 +360,6 @@ type song struct {
 	BitDepth      int    `json:"bitDepth" xml:"bitDepth,attr,omitempty"`
 	SamplingRate  int    `json:"samplingRate" xml:"samplingRate,attr,omitempty"`
 	ChannelCount  int    `json:"channelCount" xml:"channelCount,attr,omitempty"`
-	IsVideo       bool   `json:"isVideo" xml:"isVideo,attr"`
 	DiscNumber    int    `json:"discNumber" xml:"discNumber,attr"`
 	Created       string `json:"created" xml:"created,attr"`
 	AlbumID       string `json:"albumId" xml:"albumId,attr"`
@@ -265,6 +367,37 @@ type song struct {
 	Type          string `json:"type" xml:"type,attr"`
 	MediaType     string `json:"mediaType" xml:"mediaType,attr"`
 	MusicBrainzID string `json:"musicBrainzId" xml:"musicBrainzId,attr,omitempty"`
+
+	Artists            []artistRef `json:"artists" xml:"artists"`
+	AlbumArtists       []artistRef `json:"albumArtists" xml:"albumArtists"`
+	DisplayAlbumArtist string      `json:"displayAlbumArtist" xml:"displayAlbumArtist,attr,omitempty"`
+
+	childAdditions
+}
+
+// childAdditions are the OpenSubsonic additions a Child carries whether
+// it stands for a song or an album.
+type childAdditions struct {
+	BPM             int           `json:"bpm" xml:"bpm,attr,omitempty"`
+	Comment         string        `json:"comment" xml:"comment,attr,omitempty"`
+	ISRC            []string      `json:"isrc" xml:"isrc"`
+	Genres          []itemGenre   `json:"genres" xml:"genres"`
+	ReplayGain      replayGain    `json:"replayGain" xml:"-"`
+	Moods           []string      `json:"moods" xml:"moods"`
+	DisplayArtist   string        `json:"displayArtist" xml:"displayArtist,attr,omitempty"`
+	Contributors    []contributor `json:"contributors" xml:"contributors"`
+	DisplayComposer string        `json:"displayComposer" xml:"displayComposer,attr,omitempty"`
+	ExplicitStatus  string        `json:"explicitStatus" xml:"explicitStatus,attr,omitempty"`
+	Groupings       []string      `json:"groupings" xml:"groupings"`
+	Works           []work        `json:"works" xml:"works"`
+	Movements       []movement    `json:"movements" xml:"movements"`
+}
+
+func newChildAdditions(genre, displayArtist string) childAdditions {
+	return childAdditions{
+		ISRC: []string{}, Genres: genresOf(genre), Moods: []string{}, DisplayArtist: displayArtist,
+		Contributors: []contributor{}, Groupings: []string{}, Works: []work{}, Movements: []movement{},
+	}
 }
 
 // contentTypes maps an original's suffix to its media type. A suffix
@@ -286,13 +419,20 @@ func contentType(suffix string) string {
 }
 
 func wireSong(s catalog.SongView) song {
+	albumArtists := []artistRef{}
+	if !s.AlbumArtist.IsZero() {
+		albumArtists = append(albumArtists, artistRef{ID: s.AlbumArtist.String(), Name: s.AlbumArtistName})
+	}
 	album := s.Album.String()
 	return song{
 		ID: s.ID.String(), Parent: album, Title: s.Title, Album: s.AlbumTitle, Artist: s.ArtistName,
-		Track: s.Track, Year: s.Year, Genre: s.Genre, Size: s.Size, ContentType: contentType(s.Suffix), Suffix: s.Suffix,
+		Track: s.Track, Year: s.Year, Genre: s.Genre, CoverArt: album, Size: s.Size,
+		ContentType: contentType(s.Suffix), Suffix: s.Suffix,
 		Duration: s.Duration, BitRate: s.BitRate, BitDepth: s.BitDepth, SamplingRate: s.SampleRate,
 		ChannelCount: s.Channels, DiscNumber: s.Disc, Created: wireTime(s.Admitted), AlbumID: album,
 		ArtistID: wireID(s.Artist), Type: "music", MediaType: "song", MusicBrainzID: s.MBID,
+		Artists: credits(s.Credits), AlbumArtists: albumArtists, DisplayAlbumArtist: s.AlbumArtistName,
+		childAdditions: newChildAdditions(s.Genre, s.ArtistName),
 	}
 }
 
@@ -358,7 +498,7 @@ func getGenres(c *call) {
 
 // scanStatus is a ScanStatus. lastScan is the catalog's last change, a
 // field outside both contracts that Rufin reads as a freshness marker
-// (ledger L-20); it is omitted while nothing is admitted.
+// (divergence record L-20); it is omitted while nothing is admitted.
 type scanStatus struct {
 	Scanning bool   `json:"scanning" xml:"scanning,attr"`
 	Count    int    `json:"count" xml:"count,attr"`

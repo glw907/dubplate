@@ -203,26 +203,38 @@ func TestAlbumLists(t *testing.T) {
 	ids := []string{
 		"{coltrane}", l.coltrane.String(), "{supreme}", l.loveSupreme.String(), "{blue}", l.blueTrain.String(),
 	}
-	supremeJSON := r(`{"id":"{supreme}","name":"A Love Supreme","artist":"John Coltrane","artistId":"{coltrane}","songCount":1,`+
-		`"duration":1,"created":"2023-11-14T22:18:20Z","year":1965,"genre":"Jazz","musicBrainzId":""}`, ids...)
+	supremeJSON := r(`{"id":"{supreme}","name":"A Love Supreme","artist":"John Coltrane","artistId":"{coltrane}",`+
+		`"coverArt":"{supreme}","songCount":1,"duration":1,"created":"2023-11-14T22:18:20Z","year":1965,"genre":"Jazz",`+
+		`"version":"","genres":[{"name":"Jazz"}],"musicBrainzId":"","discTitles":[],"originalReleaseDate":{},`+
+		`"releaseDate":{"year":1965},"releaseTypes":[],"recordLabels":[],"moods":[],`+
+		`"artists":[{"id":"{coltrane}","name":"John Coltrane"}],"displayArtist":"John Coltrane","explicitStatus":""}`, ids...)
 	emptyStarred := `{"artist":[],"album":[],"song":[]}`
 	runBrowse(t, s, []browseCase{
 		{
 			name:  "getAlbumList2 body",
 			query: "getAlbumList2?type=alphabeticalByName&size=1",
 			json:  `"albumList2":{"album":[` + supremeJSON + `]}`,
-			xml: r(`<albumList2><album id="{supreme}" name="A Love Supreme" artist="John Coltrane" artistId="{coltrane}" songCount="1" `+
-				`duration="1" created="2023-11-14T22:18:20Z" year="1965" genre="Jazz"></album></albumList2>`, ids...),
+			xml: r(`<albumList2><album id="{supreme}" name="A Love Supreme" artist="John Coltrane" artistId="{coltrane}" `+
+				`coverArt="{supreme}" songCount="1" duration="1" created="2023-11-14T22:18:20Z" year="1965" genre="Jazz" `+
+				`displayArtist="John Coltrane"><genres name="Jazz"></genres><releaseDate year="1965"></releaseDate>`+
+				`<artists id="{coltrane}" name="John Coltrane"></artists>`+
+				`</album></albumList2>`, ids...),
 		},
 		{
 			name:  "getAlbumList body",
 			query: "getAlbumList?type=byYear&fromYear=1957&toYear=1957",
 			json: r(`"albumList":{"album":[{"id":"{blue}","parent":"{coltrane}","isDir":true,"title":"Blue Train","album":"Blue Train",`+
-				`"artist":"John Coltrane","year":1957,"genre":"Jazz","duration":500,"created":"2023-11-14T22:13:20Z","artistId":"{coltrane}",`+
-				`"mediaType":"album","musicBrainzId":"`+blueTrainMBID+`"}]}`, ids...),
+				`"artist":"John Coltrane","year":1957,"genre":"Jazz","coverArt":"{blue}","duration":500,"created":"2023-11-14T22:13:20Z",`+
+				`"artistId":"{coltrane}","mediaType":"album","musicBrainzId":"`+blueTrainMBID+`",`+
+				`"artists":[{"id":"{coltrane}","name":"John Coltrane"}],"albumArtists":[{"id":"{coltrane}","name":"John Coltrane"}],`+
+				`"displayAlbumArtist":"John Coltrane","bpm":0,"comment":"","isrc":[],"genres":[{"name":"Jazz"}],`+
+				`"replayGain":{},"moods":[],"displayArtist":"John Coltrane","contributors":[],"displayComposer":"","explicitStatus":"",`+
+				`"groupings":[],"works":[],"movements":[]}]}`, ids...),
 			xml: r(`<albumList><album id="{blue}" parent="{coltrane}" isDir="true" title="Blue Train" album="Blue Train" artist="John Coltrane" `+
-				`year="1957" genre="Jazz" duration="500" created="2023-11-14T22:13:20Z" artistId="{coltrane}" mediaType="album" `+
-				`musicBrainzId="`+blueTrainMBID+`"></album></albumList>`, ids...),
+				`year="1957" genre="Jazz" coverArt="{blue}" duration="500" created="2023-11-14T22:13:20Z" artistId="{coltrane}" mediaType="album" `+
+				`musicBrainzId="`+blueTrainMBID+`" displayAlbumArtist="John Coltrane" displayArtist="John Coltrane">`+
+				`<artists id="{coltrane}" name="John Coltrane"></artists><albumArtists id="{coltrane}" name="John Coltrane"></albumArtists>`+
+				`<genres name="Jazz"></genres></album></albumList>`, ids...),
 		},
 		{
 			name:  "getStarred",

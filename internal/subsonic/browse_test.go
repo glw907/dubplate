@@ -58,24 +58,38 @@ func TestBrowse(t *testing.T) {
 		"{blue1}", l.blueOne.String(), "{blue2}", l.blueTwo.String(), "{demo1}", l.demoOne.String(),
 		"{chambers}", l.chambers.String(),
 	}
-	coltraneJSON := r(`"id":"{coltrane}","name":"John Coltrane","albumCount":1,"musicBrainzId":"`+coltraneMBID+`","sortName":"Coltrane, John"`, ids...)
-	owlsJSON := r(`"id":"{owls}","name":"Night Owls","albumCount":1,"musicBrainzId":"","sortName":"Night Owls"`, ids...)
-	blueJSON := r(`"id":"{blue}","name":"Blue Train","artist":"John Coltrane","artistId":"{coltrane}","songCount":2,"duration":500,`+
-		`"created":"2023-11-14T22:13:20Z","year":1957,"genre":"Jazz","musicBrainzId":"`+blueTrainMBID+`"`, ids...)
-	demoJSON := r(`"id":"{demo}","name":"Demo Tape","artist":"Night Owls","artistId":"{owls}","songCount":1,"duration":61,`+
-		`"created":"2023-11-14T22:15:00Z","musicBrainzId":""`, ids...)
+	coltraneJSON := r(`"id":"{coltrane}","name":"John Coltrane","coverArt":"{coltrane}","albumCount":1,"musicBrainzId":"`+coltraneMBID+`","sortName":"Coltrane, John"`, ids...)
+	owlsJSON := r(`"id":"{owls}","name":"Night Owls","coverArt":"{owls}","albumCount":1,"musicBrainzId":"","sortName":"Night Owls"`, ids...)
+	blueJSON := r(`"id":"{blue}","name":"Blue Train","artist":"John Coltrane","artistId":"{coltrane}","coverArt":"{blue}",`+
+		`"songCount":2,"duration":500,"created":"2023-11-14T22:13:20Z","year":1957,"genre":"Jazz","version":"",`+
+		`"genres":[{"name":"Jazz"}],"musicBrainzId":"`+blueTrainMBID+`","discTitles":[],"originalReleaseDate":{},`+
+		`"releaseDate":{"year":1957},"releaseTypes":[],"recordLabels":[],"moods":[],`+
+		`"artists":[{"id":"{coltrane}","name":"John Coltrane"}],"displayArtist":"John Coltrane","explicitStatus":""`, ids...)
+	demoJSON := r(`"id":"{demo}","name":"Demo Tape","artist":"Night Owls","artistId":"{owls}","coverArt":"{demo}",`+
+		`"songCount":1,"duration":61,"created":"2023-11-14T22:15:00Z","version":"","genres":[],"musicBrainzId":"",`+
+		`"discTitles":[],"originalReleaseDate":{},"releaseDate":{},"releaseTypes":[],"recordLabels":[],"moods":[],`+
+		`"artists":[{"id":"{owls}","name":"Night Owls"}],"displayArtist":"Night Owls","explicitStatus":""`, ids...)
+	// emptyAdditions are a Child's additions the fixture holds nothing for.
+	const emptyAdditions = `"bpm":0,"comment":"","isrc":[],`
+	const emptyCredits = `"contributors":[],"displayComposer":"","explicitStatus":"","groupings":[],"works":[],"movements":[]`
 	blue1JSON := r(`{"id":"{blue1}","parent":"{blue}","isDir":false,"title":"Blue Train","album":"Blue Train","artist":"John Coltrane",`+
-		`"track":1,"year":1957,"genre":"Jazz","size":20000000,"contentType":"audio/flac","suffix":"flac","duration":300,"bitRate":533,`+
-		`"bitDepth":16,"samplingRate":44100,"channelCount":2,"isVideo":false,"discNumber":1,"created":"2023-11-14T22:13:20Z",`+
-		`"albumId":"{blue}","artistId":"{coltrane}","type":"music","mediaType":"song","musicBrainzId":"`+blueOneMBID+`"}`, ids...)
+		`"track":1,"year":1957,"genre":"Jazz","coverArt":"{blue}","size":20000000,"contentType":"audio/flac","suffix":"flac","duration":300,"bitRate":533,`+
+		`"bitDepth":16,"samplingRate":44100,"channelCount":2,"discNumber":1,"created":"2023-11-14T22:13:20Z",`+
+		`"albumId":"{blue}","artistId":"{coltrane}","type":"music","mediaType":"song","musicBrainzId":"`+blueOneMBID+`",`+
+		`"artists":[{"id":"{coltrane}","name":"John Coltrane"}],"albumArtists":[{"id":"{coltrane}","name":"John Coltrane"}],"displayAlbumArtist":"John Coltrane",`+emptyAdditions+
+		`"genres":[{"name":"Jazz"}],"replayGain":{},"moods":[],"displayArtist":"John Coltrane",`+emptyCredits+`}`, ids...)
 	blue2JSON := r(`{"id":"{blue2}","parent":"{blue}","isDir":false,"title":"Moment's Notice","album":"Blue Train","artist":"Paul Chambers",`+
-		`"track":2,"year":1957,"genre":"Jazz","size":10000000,"contentType":"audio/flac","suffix":"flac","duration":200,"bitRate":400,`+
-		`"bitDepth":16,"samplingRate":44100,"channelCount":2,"isVideo":false,"discNumber":1,"created":"2023-11-14T22:13:20Z",`+
-		`"albumId":"{blue}","artistId":"{chambers}","type":"music","mediaType":"song","musicBrainzId":""}`, ids...)
+		`"track":2,"year":1957,"genre":"Jazz","coverArt":"{blue}","size":10000000,"contentType":"audio/flac","suffix":"flac","duration":200,"bitRate":400,`+
+		`"bitDepth":16,"samplingRate":44100,"channelCount":2,"discNumber":1,"created":"2023-11-14T22:13:20Z",`+
+		`"albumId":"{blue}","artistId":"{chambers}","type":"music","mediaType":"song","musicBrainzId":"",`+
+		`"artists":[{"id":"{chambers}","name":"Paul Chambers"}],"albumArtists":[{"id":"{coltrane}","name":"John Coltrane"}],"displayAlbumArtist":"John Coltrane",`+emptyAdditions+
+		`"genres":[{"name":"Jazz"}],"replayGain":{},"moods":[],"displayArtist":"Paul Chambers",`+emptyCredits+`}`, ids...)
 	demo1JSON := r(`{"id":"{demo1}","parent":"{demo}","isDir":false,"title":"Hoot","album":"Demo Tape","artist":"Night Owls",`+
-		`"track":1,"size":4410000,"contentType":"audio/flac","suffix":"flac","duration":61,"bitRate":578,`+
-		`"bitDepth":24,"samplingRate":48000,"channelCount":1,"isVideo":false,"discNumber":1,"created":"2023-11-14T22:15:00Z",`+
-		`"albumId":"{demo}","artistId":"{owls}","type":"music","mediaType":"song","musicBrainzId":""}`, ids...)
+		`"track":1,"coverArt":"{demo}","size":4410000,"contentType":"audio/flac","suffix":"flac","duration":61,"bitRate":578,`+
+		`"bitDepth":24,"samplingRate":48000,"channelCount":1,"discNumber":1,"created":"2023-11-14T22:15:00Z",`+
+		`"albumId":"{demo}","artistId":"{owls}","type":"music","mediaType":"song","musicBrainzId":"",`+
+		`"artists":[{"id":"{owls}","name":"Night Owls"}],"albumArtists":[{"id":"{owls}","name":"Night Owls"}],"displayAlbumArtist":"Night Owls",`+emptyAdditions+
+		`"genres":[],"replayGain":{},"moods":[],"displayArtist":"Night Owls",`+emptyCredits+`}`, ids...)
 	scan := `"scanStatus":{"scanning":false,"count":3,"lastScan":"2023-11-14T22:15:00Z"}`
 	scanXML := `<scanStatus scanning="false" count="3" lastScan="2023-11-14T22:15:00Z"></scanStatus>`
 
@@ -90,8 +104,8 @@ func TestBrowse(t *testing.T) {
 			name:  "getArtists",
 			query: "getArtists?v=1",
 			json:  `"artists":{"ignoredArticles":"","index":[{"name":"C","artist":[{` + coltraneJSON + `}]},{"name":"N","artist":[{` + owlsJSON + `}]}]}`,
-			xml: r(`<artists ignoredArticles=""><index name="C"><artist id="{coltrane}" name="John Coltrane" albumCount="1" musicBrainzId="`+coltraneMBID+`" sortName="Coltrane, John"></artist></index>`+
-				`<index name="N"><artist id="{owls}" name="Night Owls" albumCount="1" sortName="Night Owls"></artist></index></artists>`, ids...),
+			xml: r(`<artists ignoredArticles=""><index name="C"><artist id="{coltrane}" name="John Coltrane" coverArt="{coltrane}" albumCount="1" musicBrainzId="`+coltraneMBID+`" sortName="Coltrane, John"></artist></index>`+
+				`<index name="N"><artist id="{owls}" name="Night Owls" coverArt="{owls}" albumCount="1" sortName="Night Owls"></artist></index></artists>`, ids...),
 		},
 		{
 			name:  "getArtists in the private shelf",
@@ -111,9 +125,9 @@ func TestBrowse(t *testing.T) {
 		{
 			name:  "getArtist, credited only on a track",
 			query: "getArtist?id=" + l.chambers.String(),
-			json: r(`"artist":{"id":"{chambers}","name":"Paul Chambers","albumCount":0,"musicBrainzId":"","sortName":"Chambers, Paul",`+
+			json: r(`"artist":{"id":"{chambers}","name":"Paul Chambers","coverArt":"{chambers}","albumCount":0,"musicBrainzId":"","sortName":"Chambers, Paul",`+
 				`"album":[]}`, ids...),
-			xml: r(`<artist id="{chambers}" name="Paul Chambers" albumCount="0" sortName="Chambers, Paul"></artist>`, ids...),
+			xml: r(`<artist id="{chambers}" name="Paul Chambers" coverArt="{chambers}" albumCount="0" sortName="Chambers, Paul"></artist>`, ids...),
 		},
 		{
 			name:  "getAlbum",
@@ -124,19 +138,23 @@ func TestBrowse(t *testing.T) {
 			name:  "getAlbum, unlisted",
 			query: "getAlbum?id=" + l.demoTape.String(),
 			json:  `"album":{` + demoJSON + `,"song":[` + demo1JSON + `]}`,
-			xml: r(`<album id="{demo}" name="Demo Tape" artist="Night Owls" artistId="{owls}" songCount="1" duration="61" created="2023-11-14T22:15:00Z">`+
-				`<song id="{demo1}" parent="{demo}" isDir="false" title="Hoot" album="Demo Tape" artist="Night Owls" track="1" size="4410000" `+
-				`contentType="audio/flac" suffix="flac" duration="61" bitRate="578" bitDepth="24" samplingRate="48000" channelCount="1" `+
-				`isVideo="false" discNumber="1" created="2023-11-14T22:15:00Z" albumId="{demo}" artistId="{owls}" type="music" mediaType="song"></song></album>`, ids...),
+			xml: r(`<album id="{demo}" name="Demo Tape" artist="Night Owls" artistId="{owls}" coverArt="{demo}" songCount="1" duration="61" `+
+				`created="2023-11-14T22:15:00Z" displayArtist="Night Owls"><artists id="{owls}" name="Night Owls"></artists>`+
+				`<song id="{demo1}" parent="{demo}" isDir="false" title="Hoot" album="Demo Tape" artist="Night Owls" track="1" coverArt="{demo}" `+
+				`size="4410000" contentType="audio/flac" suffix="flac" duration="61" bitRate="578" bitDepth="24" samplingRate="48000" channelCount="1" `+
+				`discNumber="1" created="2023-11-14T22:15:00Z" albumId="{demo}" artistId="{owls}" type="music" mediaType="song" `+
+				`displayAlbumArtist="Night Owls" displayArtist="Night Owls"><artists id="{owls}" name="Night Owls"></artists><albumArtists id="{owls}" name="Night Owls"></albumArtists></song></album>`, ids...),
 		},
 		{
 			name:  "getSong",
 			query: "getSong?id=" + l.blueOne.String(),
 			json:  `"song":` + blue1JSON,
 			xml: r(`<song id="{blue1}" parent="{blue}" isDir="false" title="Blue Train" album="Blue Train" artist="John Coltrane" track="1" year="1957" `+
-				`genre="Jazz" size="20000000" contentType="audio/flac" suffix="flac" duration="300" bitRate="533" bitDepth="16" samplingRate="44100" `+
-				`channelCount="2" isVideo="false" discNumber="1" created="2023-11-14T22:13:20Z" albumId="{blue}" artistId="{coltrane}" type="music" `+
-				`mediaType="song" musicBrainzId="`+blueOneMBID+`"></song>`, ids...),
+				`genre="Jazz" coverArt="{blue}" size="20000000" contentType="audio/flac" suffix="flac" duration="300" bitRate="533" bitDepth="16" `+
+				`samplingRate="44100" channelCount="2" discNumber="1" created="2023-11-14T22:13:20Z" albumId="{blue}" artistId="{coltrane}" `+
+				`type="music" mediaType="song" musicBrainzId="`+blueOneMBID+`" displayAlbumArtist="John Coltrane" displayArtist="John Coltrane">`+
+				`<artists id="{coltrane}" name="John Coltrane"></artists><albumArtists id="{coltrane}" name="John Coltrane"></albumArtists>`+
+				`<genres name="Jazz"></genres></song>`, ids...),
 		},
 		{
 			name:  "getSong, credited only on its album",
