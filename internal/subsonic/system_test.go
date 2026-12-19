@@ -141,7 +141,7 @@ func TestSystem(t *testing.T) {
 		tests := []struct{ target, want string }{
 			{"/dubplate/rest/noSuchMethod?" + signedIn, xmlFailed("0", `dubplate has no method named &#34;noSuchMethod&#34;.`)},
 			{"/dubplate/rest/noSuchMethod?f=json&" + signedIn, jsonFailed("0", `dubplate has no method named \"noSuchMethod\".`)},
-			{"/dubplate/rest/stream.view?id=1&" + signedIn, xmlFailed("0", "dubplate does not serve stream yet.")},
+			{"/dubplate/rest/getAlbumInfo2.view?id=1&" + signedIn, xmlFailed("0", "dubplate does not serve getAlbumInfo2 yet.")},
 			{"/dubplate/rest?" + signedIn, xmlFailed("0", `dubplate has no method named &#34;&#34;.`)},
 		}
 		for _, tt := range tests {
