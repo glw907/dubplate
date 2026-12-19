@@ -321,6 +321,9 @@ func TestAlbumLists(t *testing.T) {
 	for _, q := range []string{
 		"getAlbumList?type=newest", "getAlbumList2?type=alphabeticalByName", "getAlbumList2?type=starred",
 		"getAlbumList2?type=highest", "getRandomSongs?size=5", "getSongsByGenre?genre=Jazz", "getStarred?v=1", "getStarred2?v=1",
+		"getAlbumList2?type=byYear&fromYear=1950&toYear=1970", "getAlbumList?type=byGenre&genre=Jazz",
+		"getAlbumList2?type=alphabeticalByArtist", "getAlbumList?type=random",
+		"getRandomSongs?genre=Jazz&fromYear=1950&toYear=1970",
 	} {
 		for _, f := range []string{"json", "xml"} {
 			t.Run("private folder: "+q+" "+f, func(t *testing.T) {
