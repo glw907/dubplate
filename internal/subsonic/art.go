@@ -41,6 +41,10 @@ var artEndpoints = map[string]handler{
 // which names the picture and the size, lets a client revalidate.
 const artCache = "private, max-age=31536000"
 
+// placeholderCache makes a client revalidate the placeholder on each
+// use, so a cover or photo the library gains later shows at once.
+const placeholderCache = "private, no-cache"
+
 // getCoverArt answers the picture an album, song, or artist id is drawn
 // with, its longer side at most size pixels when size is given: an
 // album's cover, a song's album cover, or an artist's photo. An id with
@@ -76,11 +80,15 @@ func getCoverArt(c *call) {
 	tag := `"` + name + "-" + strconv.Itoa(side) + `"`
 	// A revalidation is answered before the picture is read, so it never
 	// costs a decode.
-	if c.setPictureHeaders(tag); c.r.Header.Get("If-None-Match") == tag {
+	if c.r.Header.Get("If-None-Match") == tag {
+		c.setPictureHeaders(tag, artCache)
 		c.w.WriteHeader(http.StatusNotModified)
 		return
 	}
 	data, err := c.s.cfg.Pictures.Sized(ctx, hash, side)
+	if ctx.Err() != nil {
+		return // the client has gone; nothing reads an answer
+	}
 	if err != nil {
 		c.s.cfg.Logger.Error("subsonic: size a picture", "id", v.String(), "error", err)
 		c.fail(opensubsonic.CodeGeneric, "The server could not read the picture.")
@@ -91,6 +99,7 @@ func getCoverArt(c *call) {
 		c.servePlaceholder()
 		return
 	}
+	c.setPictureHeaders(tag, artCache)
 	http.ServeContent(c.w, c.r, "", time.Time{}, bytes.NewReader(data))
 }
 
@@ -98,19 +107,19 @@ func getCoverArt(c *call) {
 const placeholderTag = `"placeholder"`
 
 func (c *call) servePlaceholder() {
-	c.setPictureHeaders(placeholderTag)
+	c.setPictureHeaders(placeholderTag, placeholderCache)
 	http.ServeContent(c.w, c.r, "", time.Time{}, bytes.NewReader(placeholder()))
 }
 
 // setPictureHeaders sets the headers a picture answer carries, with tag,
-// already quoted, as its ETag. The policy sandboxes a picture a browser
-// opens directly, as the web app's picture route does; that route's
-// same-origin resource policy is left off, since the API serves other
-// origins (Access-Control-Allow-Origin: *).
-func (c *call) setPictureHeaders(tag string) {
+// already quoted, as its ETag and cache as its Cache-Control. The policy
+// sandboxes a picture a browser opens directly, as the web app's picture
+// route does; that route's same-origin resource policy is left off,
+// since the API serves other origins (Access-Control-Allow-Origin: *).
+func (c *call) setPictureHeaders(tag, cache string) {
 	h := c.w.Header()
 	h.Set("Content-Type", "image/jpeg")
-	h.Set("Cache-Control", artCache)
+	h.Set("Cache-Control", cache)
 	h.Set("ETag", tag)
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 }

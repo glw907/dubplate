@@ -16,12 +16,17 @@ import (
 	"golang.org/x/image/draw"
 )
 
+// sizeSlot is the one decode [Store.Sized] runs at a time. It is apart
+// from decodeSlot, so music apps loading covers never hold up a picture
+// a member uploads or a walk fetches. A stored picture is at most
+// storedSide a side, so a sizing decode holds under 16 MB.
+var sizeSlot = make(chan struct{}, 1)
+
 // Sized returns the stored picture whose SHA-256 is hash as a JPEG
 // whose longer side is at most side pixels. A side of 0, or one at or
 // past the stored picture's, returns the stored bytes, and a hash no
 // stored file has returns nil. The smaller copy is made on each call
-// and never stored; its decode waits for the process's one decode slot
-// under ctx.
+// and never stored; its decode waits for the one sizing slot under ctx.
 func (s *Store) Sized(ctx context.Context, hash []byte, side int) ([]byte, error) {
 	if len(hash) != sha256.Size {
 		return nil, nil
@@ -49,20 +54,21 @@ func (s *Store) Sized(ctx context.Context, hash []byte, side int) ([]byte, error
 	if w == cfg.Width && h == cfg.Height {
 		return data, nil
 	}
-	// normalize wrote every stored picture within the limits. A file
-	// under the state directory is checked against them anyway, before
-	// any decode.
-	if cfg.Width > maxSide || cfg.Height > maxSide || cfg.Width*cfg.Height > maxPixels {
+	// normalize wrote every stored picture at most storedSide a side. A
+	// larger file under the state directory is refused before any
+	// decode, which bounds what the sizing slot holds.
+	if cfg.Width > storedSide || cfg.Height > storedSide {
 		return nil, fmt.Errorf("picture %x: %w", hash, errTooManyPixels)
 	}
 	if cost, err := jpegCost(data, cfg); err != nil || cost > maxDecodeBytes {
 		return nil, fmt.Errorf("picture %x: %w", hash, errTooComplex)
 	}
-	release, err := acquireDecode(ctx)
-	if err != nil {
-		return nil, err
+	select {
+	case sizeSlot <- struct{}{}:
+		defer func() { <-sizeSlot }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	defer release()
 	src, err := jpeg.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("decode picture %x: %w", hash, err)

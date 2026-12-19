@@ -125,17 +125,35 @@ func coverArt(s *Server, query string, header ...string) *httptest.ResponseRecor
 	return rec
 }
 
-// picture checks rec is a JPEG answer and returns its size in pixels.
+// picture checks rec is a JPEG answer under a cover's one-year cache
+// and returns its size in pixels.
 func picture(t *testing.T, rec *httptest.ResponseRecorder) image.Point {
+	t.Helper()
+	if cc := rec.Header().Get("Cache-Control"); cc != "private, max-age=31536000" {
+		t.Errorf("Cache-Control %q, want private, max-age=31536000", cc)
+	}
+	return anyPicture(t, rec)
+}
+
+// placeholderAnswer checks rec is a JPEG answer a client revalidates on
+// each use, so a cover the library gains later shows at once.
+func placeholderAnswer(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	if cc := rec.Header().Get("Cache-Control"); cc != "private, no-cache" {
+		t.Errorf("Cache-Control %q, want private, no-cache", cc)
+	}
+	anyPicture(t, rec)
+}
+
+// anyPicture checks rec is a JPEG answer, a cover or the placeholder,
+// and returns its size in pixels.
+func anyPicture(t *testing.T, rec *httptest.ResponseRecorder) image.Point {
 	t.Helper()
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d, want 200; body %q", rec.Code, rec.Body.String())
 	}
 	if ct := rec.Header().Get("Content-Type"); ct != "image/jpeg" {
 		t.Errorf("Content-Type %q, want image/jpeg", ct)
-	}
-	if cc := rec.Header().Get("Cache-Control"); cc != "private, max-age=31536000" {
-		t.Errorf("Cache-Control %q, want private, max-age=31536000", cc)
 	}
 	if csp := rec.Header().Get("Content-Security-Policy"); csp != "default-src 'none'; sandbox" {
 		t.Errorf("Content-Security-Policy %q, want default-src 'none'; sandbox", csp)
@@ -223,7 +241,7 @@ func TestCoverArt(t *testing.T) {
 	} {
 		t.Run("placeholder for "+tt.name, func(t *testing.T) {
 			rec := coverArt(s, tt.query)
-			picture(t, rec)
+			placeholderAnswer(t, rec)
 			if rec.Body.Len() < 2000 {
 				t.Errorf("the placeholder is %d bytes, want at least 2,000", rec.Body.Len())
 			}
@@ -239,9 +257,26 @@ func TestCoverArt(t *testing.T) {
 		l.exec(t, `UPDATE albums SET cover_hash = ? WHERE id = ?`, gone[:], l.demoTape)
 		defer l.exec(t, `UPDATE albums SET cover_hash = NULL WHERE id = ?`, l.demoTape)
 		rec := coverArt(s, "id="+l.demoTape.String())
-		picture(t, rec)
+		placeholderAnswer(t, rec)
 		if !bytes.Equal(rec.Body.Bytes(), placeholder) {
 			t.Errorf("the body is %d bytes, not the placeholder's %d", rec.Body.Len(), len(placeholder))
+		}
+	})
+
+	t.Run("error 0, never cached, for a damaged picture", func(t *testing.T) {
+		damaged, _ := l.storePicture(t, []byte("\xff\xd8 not a JPEG"))
+		l.exec(t, `UPDATE albums SET cover_hash = ? WHERE id = ?`, damaged, l.demoTape)
+		defer l.exec(t, `UPDATE albums SET cover_hash = NULL WHERE id = ?`, l.demoTape)
+		for _, size := range []string{"", "&size=30"} {
+			rec := coverArt(s, "f=json&id="+l.demoTape.String()+size)
+			if want := jsonFailed("0", "The server could not read the picture."); rec.Body.String() != want {
+				t.Errorf("got  %s\nwant %s", rec.Body.String(), want)
+			}
+			for _, h := range []string{"ETag", "Cache-Control", "Content-Security-Policy"} {
+				if v := rec.Header().Get(h); v != "" {
+					t.Errorf("an error answer carries %s: %s", h, v)
+				}
+			}
 		}
 	})
 
