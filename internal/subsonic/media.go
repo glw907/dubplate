@@ -217,7 +217,13 @@ func (c *call) serveOpened(file *os.File, info fs.FileInfo, name string, attach 
 	h.Set("Content-Security-Policy", sandboxed)
 	w, done := c.counted(sent)
 	defer done()
-	http.ServeContent(c.paced(w), c.r, name, info.ModTime(), file)
+	var content io.ReadSeeker = file
+	if counted, ok := w.(*volume.Counted); ok {
+		// The meter learns from the reads whether the file's first byte
+		// was sent, whatever ranges the request named.
+		content = counted.Reader(file)
+	}
+	http.ServeContent(c.paced(w), c.r, name, info.ModTime(), content)
 }
 
 // counted returns c's response writer counting the answer's bytes as

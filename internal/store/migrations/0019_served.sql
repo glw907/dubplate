@@ -26,11 +26,10 @@ CREATE INDEX served_by_user ON served (user_id, served_at, track_id, album_id);
 CREATE INDEX served_by_time ON served (served_at);
 
 -- One row for each member whose distinct tracks in 24 hours are past
--- the notice line: the row is written when the admins are told, renewed
--- when a day-old row finds the member still past it, and removed when a
--- day-old row finds them back under, so each crossing sends one notice
--- and a member sends at most one a day. crossed_at is when the row was
--- written or renewed, in Unix microseconds, and tracks the count then.
+-- the notice line: the row is written when the admins are told, and
+-- removed once the member is back under it, so each crossing sends one
+-- notice. crossed_at is Unix microseconds, and tracks the count that
+-- crossed.
 CREATE TABLE volume_notices (
 	user_id BLOB NOT NULL PRIMARY KEY REFERENCES users (id),
 	crossed_at INTEGER NOT NULL,

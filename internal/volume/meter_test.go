@@ -47,7 +47,7 @@ func (w *cutWriter) Write(b []byte) (int, error) {
 func (f *fixture) serve(w http.ResponseWriter, r *http.Request, s Source) {
 	counted := f.meter.Count(w, r, s)
 	defer counted.Done()
-	http.ServeContent(counted, r, "a.flac", time.Time{}, bytes.NewReader(body))
+	http.ServeContent(counted, r, "a.flac", time.Time{}, counted.Reader(bytes.NewReader(body)))
 }
 
 // play answers a plain request for s in full.
@@ -95,6 +95,10 @@ func TestServed(t *testing.T) {
 		{name: "a 206 from 0", rangeHeader: "bytes=0-1", wantCode: http.StatusPartialContent, wantBytes: 2, wantSent: "track"},
 		{name: "a range past 0", rangeHeader: "bytes=100-199", wantCode: http.StatusPartialContent, wantBytes: 100},
 		{name: "a suffix range", rangeHeader: "bytes=-10", wantCode: http.StatusPartialContent, wantBytes: 10},
+		{name: "a suffix range longer than the file", rangeHeader: "bytes=-99999999", wantCode: http.StatusPartialContent,
+			wantBytes: 1000, wantSent: "track"},
+		{name: "a signed start of 0", rangeHeader: "bytes=+0-", wantCode: http.StatusPartialContent, wantBytes: 1000,
+			wantSent: "track"},
 		{name: "an aborted stream", keep: 256, wantBytes: 256, wantSent: "track"},
 		{name: "an album's zip", album: true, wantCode: http.StatusOK, wantBytes: 1000, wantSent: "album"},
 	}
@@ -146,9 +150,9 @@ func TestServed(t *testing.T) {
 // bo's app password "Amperfy" and an album of two tracks, and no served
 // row before each case.
 //
-// Mutations: only the first range read for byte 0 (the multi-range row
-// names no track); the floor's failure returned before the write (no
-// row).
+// Mutations: the first byte marked only by the answer's first read (the
+// multi-range row names no track); the floor's failure returned before
+// the write (no row).
 func TestServedEdges(t *testing.T) {
 	t.Run("a multi-range answer that sends byte 0", func(t *testing.T) {
 		f := newFixture(t, 2, "Amperfy")
@@ -213,16 +217,14 @@ func TestServedPrunes(t *testing.T) {
 
 // TestNotice proves the admins hear once for each crossing of the
 // notice line: two crossings a day apart send two notices, and a
-// request past the line within a crossing sends none. A crossing holds
-// for a day, so a dip and a second pass within it send none. The line is
-// the floor or half the library's tracks, whichever is larger. Fixture
+// request past the line within a crossing sends none. The line is the
+// floor or half the library's tracks, whichever is larger. Fixture
 // state: a store holding the admin amy, the member cy, and bo with app
 // passwords "Amperfy" and "Tempus", and an album of 4 tracks.
 //
 // Mutations: the notice sent on every request past the line (the
-// fourth track sends a second notice); the day's hold dropped (the pass
-// after the dip sends a second notice); the line read as the floor
-// alone (floor 1 sends at the second track).
+// fourth track sends a second notice); the line read as the floor alone
+// (floor 1 sends at the second track).
 func TestNotice(t *testing.T) {
 	t.Run("two crossings a day apart", func(t *testing.T) {
 		f := newFixture(t, 4, "Amperfy", "Tempus")
@@ -250,26 +252,6 @@ func TestNotice(t *testing.T) {
 		want = append(want, boNotice(3, "Tempus"))
 		if !slices.Equal(f.sent, want) {
 			t.Errorf("after a second crossing a day later, sent %+v, want %+v", f.sent, want)
-		}
-	})
-
-	t.Run("a crossing holds for a day", func(t *testing.T) {
-		f := newFixture(t, 4, "Amperfy")
-		f.floor = 2
-		play := func(track int) { f.play(Source{AppPassword: f.passwords["Amperfy"], Track: f.tracks[track]}) }
-		play(0)
-		f.clock.advance(time.Hour)
-		play(1)
-		f.clock.advance(time.Hour)
-		play(2)
-		// Track 0 ages out, so a replay of track 1 finds the count at the
-		// line, and track 3 takes it past again within a day of the
-		// notice.
-		f.clock.advance(22*time.Hour + 30*time.Minute)
-		play(1)
-		play(3)
-		if want := []mail{boNotice(3, "Amperfy")}; !slices.Equal(f.sent, want) {
-			t.Errorf("after a dip and a pass within a day, sent %+v, want only %+v", f.sent, want)
 		}
 	})
 

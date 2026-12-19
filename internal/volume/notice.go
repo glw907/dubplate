@@ -2,8 +2,6 @@ package volume
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -25,25 +23,12 @@ type crossing struct {
 // cross reads the distinct tracks served in the window to user and
 // moves user's volume_notices row: it writes the row and returns the
 // crossing when the count first passes the line, and removes it when the
-// count is back under, so the next pass is a new crossing. A crossing
-// holds for the window: until its row is a day old, the member is not
-// counted again, so a member hovering at the line hears at most one
-// notice a day, and a sync past the line costs no recount. It returns
+// count is back under, so the next pass is a new crossing. It returns
 // nil when no notice is due. The line is floor or half the library's
 // tracks, whichever is larger; the library is counted only once the
 // member is past the floor.
 func cross(ctx context.Context, tx *store.Tx, user id.ID, floor int, now time.Time) (*crossing, error) {
 	since := now.Add(-window).UnixMicro()
-	var crossedAt int64
-	held := true
-	switch err := tx.QueryRow(ctx, `SELECT crossed_at FROM volume_notices WHERE user_id = ?`, user).Scan(&crossedAt); {
-	case errors.Is(err, sql.ErrNoRows):
-		held = false
-	case err != nil:
-		return nil, fmt.Errorf("read the member's crossing: %w", err)
-	case crossedAt > since:
-		return nil, nil
-	}
 	var tracks int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM (
 			SELECT track_id FROM served WHERE user_id = ?1 AND served_at > ?2 AND track_id IS NOT NULL
@@ -67,18 +52,13 @@ func cross(ctx context.Context, tx *store.Tx, user id.ID, floor int, now time.Ti
 		}
 		return nil, nil
 	}
-	if held {
-		// Still past the line a day on: the same crossing, held for
-		// another day with no second notice.
-		if _, err := tx.Exec(ctx, `UPDATE volume_notices SET crossed_at = ?, tracks = ? WHERE user_id = ?`,
-			now.UnixMicro(), tracks, user); err != nil {
-			return nil, fmt.Errorf("hold the member's crossing: %w", err)
-		}
-		return nil, nil
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO volume_notices (user_id, crossed_at, tracks) VALUES (?, ?, ?)`,
-		user, now.UnixMicro(), tracks); err != nil {
+	res, err := tx.Exec(ctx, `INSERT INTO volume_notices (user_id, crossed_at, tracks) VALUES (?, ?, ?)
+		ON CONFLICT (user_id) DO NOTHING`, user, now.UnixMicro(), tracks)
+	if err != nil {
 		return nil, fmt.Errorf("record the member's crossing: %w", err)
+	}
+	if first, err := store.Affected(res); err != nil || !first {
+		return nil, err
 	}
 
 	c := &crossing{tracks: tracks}

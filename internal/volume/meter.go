@@ -8,9 +8,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/glw907/dubplate/internal/id"
@@ -69,7 +69,8 @@ type Source struct {
 // Count returns w counting the body bytes written through it, for the
 // answer to r that serves s. The caller writes the answer through the
 // returned writer and calls [Counted.Done] once it ends, however it
-// ends.
+// ends. An answer that reads a file to serve a range reads it through
+// [Counted.Reader]; any other answer sends its body from the first byte.
 func (m *Meter) Count(w http.ResponseWriter, r *http.Request, s Source) *Counted {
 	return &Counted{ResponseWriter: w, m: m, r: r, s: s}
 }
@@ -78,26 +79,49 @@ func (m *Meter) Count(w http.ResponseWriter, r *http.Request, s Source) *Counted
 // through it.
 type Counted struct {
 	http.ResponseWriter
-	m      *Meter
-	r      *http.Request
-	s      Source
-	status int
-	bytes  int64
+	m     *Meter
+	r     *http.Request
+	s     Source
+	bytes int64
+	// ranged is set once the answer reads through [Counted.Reader], and
+	// first once that read takes the file's first byte.
+	ranged, first bool
 }
 
-// WriteHeader records code and passes it on.
-func (c *Counted) WriteHeader(code int) {
-	if c.status == 0 {
-		c.status = code
+// Reader returns f, read through c so that c knows whether the answer
+// read the file's first byte, however the request spelled its ranges.
+func (c *Counted) Reader(f io.ReadSeeker) io.ReadSeeker {
+	c.ranged = true
+	return &firstByte{ReadSeeker: f, c: c}
+}
+
+// firstByte is a file that marks its answer when a read starts at
+// offset 0.
+type firstByte struct {
+	io.ReadSeeker
+	c   *Counted
+	pos int64
+}
+
+func (f *firstByte) Seek(offset int64, whence int) (int64, error) {
+	pos, err := f.ReadSeeker.Seek(offset, whence)
+	if err == nil {
+		f.pos = pos
 	}
-	c.ResponseWriter.WriteHeader(code)
+	return pos, err
+}
+
+func (f *firstByte) Read(b []byte) (int, error) {
+	n, err := f.ReadSeeker.Read(b)
+	if n > 0 && f.pos == 0 {
+		f.c.first = true
+	}
+	f.pos += int64(n)
+	return n, err
 }
 
 // Write counts the bytes the client took.
 func (c *Counted) Write(b []byte) (int, error) {
-	if c.status == 0 {
-		c.status = http.StatusOK
-	}
 	n, err := c.ResponseWriter.Write(b)
 	c.bytes += int64(n)
 	return n, err
@@ -125,30 +149,12 @@ func (c *Counted) Done() {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.r.Context()), countWait)
 	defer cancel()
 	s := c.s
-	if !fromStart(c.status, c.r.Header.Get("Range")) {
+	if c.ranged && !c.first {
 		s.Track, s.Album = id.ID{}, id.ID{}
 	}
 	if err := c.m.served(ctx, s, c.bytes); err != nil {
 		c.m.cfg.Logger.Error("volume: count an answer", "app_password", s.AppPassword.String(), "error", err)
 	}
-}
-
-// fromStart reports whether an answer of status, to a request with the
-// Range header ranges, sent the file's first byte: a 200, or a 206 one of
-// whose ranges starts at 0, as "bytes=1-,0-0" does.
-func fromStart(status int, ranges string) bool {
-	switch status {
-	case http.StatusOK:
-		return true
-	case http.StatusPartialContent:
-		for spec := range strings.SplitSeq(strings.TrimPrefix(strings.TrimSpace(ranges), "bytes="), ",") {
-			start, _, ok := strings.Cut(strings.TrimSpace(spec), "-")
-			if ok && start != "" && strings.TrimLeft(start, "0") == "" {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // errUnknownAppPassword is an answer counted against an app password the
