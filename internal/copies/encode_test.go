@@ -33,7 +33,7 @@ const (
 )
 
 // TestCopiesAreGapless encodes the fixture with the ffmpeg on PATH and
-// decodes each copy back. An MP3 copy decodes to the source's samples
+// decodes each copy back. An MP3 copy carries no ID3 tag. An MP3 copy decodes to the source's samples
 // only when ffmpeg wrote its Info frame, which it does only to a
 // seekable file, and an Opus copy to the source's length at 48 kHz.
 // ffmpeg's absence fails the test, so a green CI run proves CI's build.
@@ -61,6 +61,9 @@ func TestCopiesAreGapless(t *testing.T) {
 				data, err := os.ReadFile(path)
 				if err != nil {
 					t.Fatal(err)
+				}
+				if bytes.HasPrefix(data, []byte("ID3")) {
+					t.Errorf("%s starts with an ID3 tag; a copy carries none", r.file())
 				}
 				if !bytes.Contains(data[:min(len(data), infoFrameWindow)], []byte("Info")) {
 					t.Errorf("%s has no Info frame in its first %d bytes", r.file(), infoFrameWindow)

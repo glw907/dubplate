@@ -78,7 +78,9 @@ func programStatus(ctx context.Context) (status string, failed bool) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, versionWait)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, path, "-hide_banner", "-version").Output()
+	cmd := exec.CommandContext(ctx, path, "-hide_banner", "-version")
+	cmd.Env = ffmpegEnv
+	out, err := cmd.Output()
 	if err != nil {
 		return fmt.Sprintf("%s does not run (%v); every stream serves the original", path, err), true
 	}

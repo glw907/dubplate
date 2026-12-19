@@ -41,8 +41,11 @@ func (e *Encoder) encode(ctx context.Context, src string, key []byte) (err error
 			}
 		}
 	}()
+	// The input is pinned to a FLAC file: no other demuxer is probed, no
+	// network protocol is opened, and the file: prefix keeps a path from
+	// reading as an option or a protocol whatever it starts with.
 	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-		"-i", src, "-map_metadata", "-1", "-vn"}
+		"-protocol_whitelist", "file", "-f", "flac", "-i", "file:" + src, "-map_metadata", "-1", "-vn"}
 	for _, r := range rungs {
 		f, err := os.CreateTemp(dir, "."+r.file()+".*.tmp")
 		if err != nil {
@@ -58,6 +61,9 @@ func (e *Encoder) encode(ctx context.Context, src string, key []byte) (err error
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, e.program, args...)
 	cmd.Stderr = &stderr
+	// ffmpeg reads options from its environment (FFREPORT, http_proxy),
+	// and serve's holds rendered secrets, so it gets none of it.
+	cmd.Env = ffmpegEnv
 	// ffmpeg starts no child, so a short wait after the kill is enough
 	// for its output to drain.
 	cmd.WaitDelay = time.Second
@@ -76,9 +82,14 @@ func (e *Encoder) encode(ctx context.Context, src string, key []byte) (err error
 	return atomicfile.SyncDir(dir)
 }
 
-// outputArgs are ffmpeg's arguments for r's output to path.
+// ffmpegEnv is the whole environment ffmpeg runs with.
+var ffmpegEnv = []string{"LC_ALL=C"}
+
+// outputArgs are ffmpeg's arguments for r's output to path. bitexact
+// keeps the muxer from writing its own encoder tag, so a copy carries
+// no tag at all.
 func outputArgs(r rung, path string) []string {
-	args := append([]string{"-map", "0:a", "-b:a", strconv.Itoa(r.bitrate) + "k"}, r.codec...)
+	args := append([]string{"-map", "0:a:0", "-b:a", strconv.Itoa(r.bitrate) + "k", "-fflags", "+bitexact"}, r.codec...)
 	return append(args, path)
 }
 

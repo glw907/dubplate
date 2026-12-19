@@ -138,7 +138,9 @@ func (e *Encoder) sweepTracks(ctx context.Context, tracks []track) {
 		}
 		if err != nil {
 			e.failed[name] = true
-			e.logger.Error("copies: encode a track", "audio_key", name, "path", t.path, "error", err)
+			// The audio key names the track; its path holds member-chosen
+			// names, so it stays in the 0700 marker and out of the log.
+			e.logger.Error("copies: encode a track", "audio_key", name)
 			if err := atomicfile.WriteFile(filepath.Join(dir, failedMarker), []byte(err.Error()+"\n"), 0o600); err != nil {
 				e.logger.Error("copies: mark a failed track", "audio_key", name, "error", err)
 			}

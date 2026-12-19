@@ -37,7 +37,7 @@ type rung struct {
 
 var (
 	opus = []string{"-c:a", "libopus", "-vbr", "on", "-f", "ogg"}
-	mp3  = []string{"-c:a", "libmp3lame", "-f", "mp3"}
+	mp3  = []string{"-c:a", "libmp3lame", "-id3v2_version", "0", "-f", "mp3"}
 )
 
 // rungs are the copies every track gets, Opus first.
