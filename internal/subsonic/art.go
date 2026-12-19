@@ -62,14 +62,22 @@ func getCoverArt(c *call) {
 		return
 	}
 	hash := art.Cover
-	if art.Artist && art.ArtistMBID != "" {
+	if art.ArtistMBID != "" {
 		if hash, err = c.s.cfg.Pictures.ArtistPhoto(ctx, art.ArtistMBID); err != nil {
 			c.readFailed(err)
 			return
 		}
 	}
 	if hash == nil {
-		c.servePicture("placeholder", placeholder())
+		c.servePlaceholder()
+		return
+	}
+	name := hex.EncodeToString(hash)
+	tag := `"` + name + "-" + strconv.Itoa(side) + `"`
+	// A revalidation is answered before the picture is read, so it never
+	// costs a decode.
+	if c.setPictureHeaders(tag); c.r.Header.Get("If-None-Match") == tag {
+		c.w.WriteHeader(http.StatusNotModified)
 		return
 	}
 	data, err := c.s.cfg.Pictures.Sized(ctx, hash, side)
@@ -79,21 +87,32 @@ func getCoverArt(c *call) {
 		return
 	}
 	if data == nil {
-		c.s.cfg.Logger.Warn("subsonic: a picture's file is gone", "id", v.String(), "hash", hex.EncodeToString(hash))
-		c.servePicture("placeholder", placeholder())
+		c.s.cfg.Logger.Warn("subsonic: a picture's file is gone", "id", v.String(), "hash", name)
+		c.servePlaceholder()
 		return
 	}
-	c.servePicture(hex.EncodeToString(hash)+"-"+strconv.Itoa(side), data)
+	http.ServeContent(c.w, c.r, "", time.Time{}, bytes.NewReader(data))
 }
 
-// servePicture answers data, a JPEG, under ETag tag. A request whose
-// If-None-Match names tag answers 304.
-func (c *call) servePicture(tag string, data []byte) {
+// placeholderTag is the placeholder's ETag: one picture for every id.
+const placeholderTag = `"placeholder"`
+
+func (c *call) servePlaceholder() {
+	c.setPictureHeaders(placeholderTag)
+	http.ServeContent(c.w, c.r, "", time.Time{}, bytes.NewReader(placeholder()))
+}
+
+// setPictureHeaders sets the headers a picture answer carries, with tag,
+// already quoted, as its ETag. The policy sandboxes a picture a browser
+// opens directly, as the web app's picture route does; that route's
+// same-origin resource policy is left off, since the API serves other
+// origins (Access-Control-Allow-Origin: *).
+func (c *call) setPictureHeaders(tag string) {
 	h := c.w.Header()
 	h.Set("Content-Type", "image/jpeg")
 	h.Set("Cache-Control", artCache)
-	h.Set("ETag", `"`+tag+`"`)
-	http.ServeContent(c.w, c.r, "", time.Time{}, bytes.NewReader(data))
+	h.Set("ETag", tag)
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 }
 
 // The placeholder's inks are the visual identity's light theme:
@@ -119,7 +138,7 @@ var placeholder = sync.OnceValue(func() []byte {
 			r := math.Hypot(float64(x)+0.5-mid, float64(y)+0.5-mid)
 			ink := placeholderGround
 			switch {
-			case r < 8:
+			case r < 8: // the spindle hole shows the ground
 			case r < 90:
 				ink = placeholderLabel
 			case r < 270:

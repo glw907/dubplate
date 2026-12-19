@@ -12,12 +12,11 @@ import (
 
 // Art names the picture an id is drawn with. An album or a song is
 // drawn with the album's cover, Cover, the SHA-256 of the picture its
-// files carry, nil when they carry none. An artist sets Artist and is
-// drawn with the photo kept for ArtistMBID, which is empty for an
-// artist with no MusicBrainz id.
+// files carry, nil when they carry none. An artist is drawn with the
+// photo kept for ArtistMBID, which is empty for an artist with no
+// MusicBrainz id.
 type Art struct {
 	Cover      []byte
-	Artist     bool
 	ArtistMBID string
 }
 
@@ -40,5 +39,5 @@ func ArtOf(ctx context.Context, h *store.Handle, v Viewer, item id.ID) (Art, err
 	if err != nil {
 		return Art{}, err
 	}
-	return Art{Artist: true, ArtistMBID: a.MBID}, nil
+	return Art{ArtistMBID: a.MBID}, nil
 }

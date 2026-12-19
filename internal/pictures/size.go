@@ -46,7 +46,7 @@ func (s *Store) Sized(ctx context.Context, hash []byte, side int) ([]byte, error
 		return nil, fmt.Errorf("picture %x: %w: %v", hash, errDamaged, err)
 	}
 	w, h := fitSide(cfg.Width, cfg.Height, side)
-	if side == 0 || (w == cfg.Width && h == cfg.Height) {
+	if w == cfg.Width && h == cfg.Height {
 		return data, nil
 	}
 	// normalize wrote every stored picture within the limits. A file
@@ -67,6 +67,7 @@ func (s *Store) Sized(ctx context.Context, hash []byte, side int) ([]byte, error
 	if err != nil {
 		return nil, fmt.Errorf("decode picture %x: %w", hash, err)
 	}
+	src = preShrink(src, w, h)
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))
 	draw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
 	var buf bytes.Buffer

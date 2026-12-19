@@ -137,6 +137,9 @@ func picture(t *testing.T, rec *httptest.ResponseRecorder) image.Point {
 	if cc := rec.Header().Get("Cache-Control"); cc != "private, max-age=31536000" {
 		t.Errorf("Cache-Control %q, want private, max-age=31536000", cc)
 	}
+	if csp := rec.Header().Get("Content-Security-Policy"); csp != "default-src 'none'; sandbox" {
+		t.Errorf("Content-Security-Policy %q, want default-src 'none'; sandbox", csp)
+	}
 	if rec.Header().Get("ETag") == "" {
 		t.Error("no ETag")
 	}
