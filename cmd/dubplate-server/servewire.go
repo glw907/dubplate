@@ -202,7 +202,7 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	registerAdminRoutes(routes, webRoutes, adminConfig)
 	registerMemberRoutes(shell, routes, webRoutes, prefix.String(), adminConfig)
 	registerPictureRoutes(routes, pics, prefix.String(), adminConfig)
-	wirePlayback(routes, h, cfg, prefix, mailer.Send, clientIP, shell.Logger())
+	wirePlayback(routes, h, pics, cfg, prefix, mailer.Send, clientIP, shell.Logger())
 
 	// Intake starts last, once nothing else can refuse, because it holds
 	// its lease until Close.

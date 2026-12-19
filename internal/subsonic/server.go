@@ -30,6 +30,7 @@ type Config struct {
 	Version string
 
 	Store       *store.Handle
+	Pictures    Pictures
 	LibraryRoot string
 	StateDir    string
 	// Send mails one message.
