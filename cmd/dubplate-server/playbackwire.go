@@ -10,6 +10,7 @@ import (
 	"github.com/glw907/dubplate/internal/apppass"
 	"github.com/glw907/dubplate/internal/auth"
 	"github.com/glw907/dubplate/internal/config"
+	"github.com/glw907/dubplate/internal/copies"
 	"github.com/glw907/dubplate/internal/serve"
 	"github.com/glw907/dubplate/internal/store"
 	"github.com/glw907/dubplate/internal/subsonic"
@@ -68,4 +69,22 @@ func appPasswordSignIn(h *store.Handle, stateDir string, clientIP func(*http.Req
 		Logger: logger,
 	})
 	return subsonic.NewAppPasswords(verifier, clientIP), nil
+}
+
+// startCopies runs the lossy copy encoder over the tracks in h, under
+// libraryRoot, writing into leaf, until the returned stop is called, and
+// stop returns once the encoder has. A stream never waits on it: a track
+// without copies yet serves its original.
+func startCopies(ctx context.Context, leaf *copies.Leaf, h *store.Handle, libraryRoot string, logger *slog.Logger) (stop func()) {
+	e := copies.NewEncoder(copies.EncoderConfig{Leaf: leaf, Store: h, LibraryRoot: libraryRoot, Logger: logger})
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.Run(ctx)
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
 }

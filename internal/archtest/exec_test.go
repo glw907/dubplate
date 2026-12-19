@@ -18,6 +18,7 @@ import (
 // imports os/exec is itself a failure, so the list only shrinks.
 var execPackages = map[string]string{
 	"internal/backup": "rclone, by the rung 6 spec",
+	"internal/copies": "ffmpeg, by the playback spec (record 0084)",
 }
 
 // execFreePrefixes are the repo-relative directories whose packages may
@@ -51,6 +52,7 @@ func TestOutsideProgramCheckFiresOnFixture(t *testing.T) {
 		"internal/harness/oracle/run.go": execImport,
 		"tools/photos/main.go":           execImport,
 		"internal/backup/rclone.go":      execImport,
+		"internal/copies/encode.go":      execImport,
 		"internal/clean/clean.go":        "package clean\n",
 		"web/node_modules/x/x.go":        execImport,
 	}

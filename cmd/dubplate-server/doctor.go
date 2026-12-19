@@ -14,6 +14,7 @@ import (
 	"github.com/glw907/dubplate/internal/auth"
 	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/config"
+	"github.com/glw907/dubplate/internal/copies"
 	"github.com/glw907/dubplate/internal/doctor"
 	"github.com/glw907/dubplate/internal/intake"
 	"github.com/glw907/dubplate/internal/member"
@@ -51,9 +52,10 @@ func runDoctor(ctx context.Context, environ []string, reg *config.Registry, stdo
 		volume  intake.Facts
 		stored  settings.Facts
 		history jobs.Facts
+		audio   copies.Facts
 	)
 	storeRow, report := store.Doctor(ctx, environ,
-		roster.Reader(environ), volume.Reader(), stored.Reader(), history.Reader())
+		roster.Reader(environ), volume.Reader(), stored.Reader(), history.Reader(), audio.Reader())
 
 	wall := registryRows(environ, reg, rowStatuses(loadErr))
 	for i, row := range wall {
@@ -71,6 +73,7 @@ func runDoctor(ctx context.Context, environ []string, reg *config.Registry, stdo
 		webDoctorRows(environ, cfg),
 		addressCountRows(cfg),
 		intake.DoctorRows(cfg, report, volume),
+		copies.DoctorRows(ctx, stateDir, report, audio),
 		settingRows(environ, reg, report, stored),
 	)
 
