@@ -36,9 +36,9 @@ func (c *call) searchQuery() (catalog.SearchQuery, bool) {
 	}
 	q := catalog.SearchQuery{
 		Text:    strings.TrimRight(text, "*"),
-		Artists: catalog.Page{Count: c.count("artistCount", defaultSearchCount), Offset: c.count("artistOffset", 0)},
-		Albums:  catalog.Page{Count: c.count("albumCount", defaultSearchCount), Offset: c.count("albumOffset", 0)},
-		Songs:   catalog.Page{Count: c.count("songCount", defaultSearchCount), Offset: c.count("songOffset", 0)},
+		Artists: c.page("artist"),
+		Albums:  c.page("album"),
+		Songs:   c.page("song"),
 	}
 	if raw := c.query.Get("musicFolderId"); raw != "" {
 		v, err := strconv.ParseInt(raw, 10, 64)
@@ -49,6 +49,12 @@ func (c *call) searchQuery() (catalog.SearchQuery, bool) {
 		q.Folder = v
 	}
 	return q, true
+}
+
+// page reads the page of one kind of result from the parameters
+// <kind>Count and <kind>Offset.
+func (c *call) page(kind string) catalog.Page {
+	return catalog.Page{Count: c.count(kind+"Count", defaultSearchCount), Offset: c.count(kind+"Offset", 0)}
 }
 
 // count reads the whole number parameter name, def when it is absent or
@@ -144,10 +150,10 @@ func search2(c *call) {
 		out.Artist = append(out.Artist, folderArtist{ID: a.ID.String(), Name: a.Name})
 	}
 	for _, a := range found.Albums {
-		artistID := wireID(a.Artist)
+		albumID, artistID := a.ID.String(), wireID(a.Artist)
 		out.Album = append(out.Album, albumChild{
-			ID: a.ID.String(), Parent: artistID, IsDir: true, Title: a.Title, Album: a.Title, Artist: a.ArtistName,
-			Year: a.Year, Genre: a.Genre, Duration: a.Duration, Created: wireTime(a.Admitted), AlbumID: a.ID.String(),
+			ID: albumID, Parent: artistID, IsDir: true, Title: a.Title, Album: a.Title, Artist: a.ArtistName,
+			Year: a.Year, Genre: a.Genre, Duration: a.Duration, Created: wireTime(a.Admitted), AlbumID: albumID,
 			ArtistID: artistID, MediaType: "album",
 		})
 	}

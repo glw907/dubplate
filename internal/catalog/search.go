@@ -70,14 +70,14 @@ func Search(ctx context.Context, h *store.Handle, v Viewer, q SearchQuery) (Foun
 	// An album is also found by an artist found, after every album
 	// found by its own title.
 	byArtist := ""
-	var byArtistArgs []any
 	if artistHits != "" {
 		byArtist = ` UNION ALL SELECT album_id, 2, NULL FROM album_artists
 			WHERE artist_id IN (SELECT ref FROM (` + artistHits + `))`
-		byArtistArgs = artistArgs
 	}
 	albumHits, albumArgs := hits(key, match, "album", "albums", "title_sort_key", byArtist)
-	albumArgs = append(albumArgs, byArtistArgs...)
+	if artistHits != "" {
+		albumArgs = append(albumArgs, artistArgs...)
+	}
 	found.Albums, err = store.QueryAll(ctx, h, scanAlbum, `SELECT `+albumColumns+` FROM albums a`+
 		join(albumHits, "a.id")+` WHERE a.collection_id IN (`+scope+`)
 		ORDER BY `+order(albumHits)+`a.title_sort_key, a.id LIMIT ? OFFSET ?`,
@@ -151,8 +151,6 @@ func hits(key, match, kind, table, column, more string) (string, []any) {
 	return `SELECT ref, min(tier) AS tier, min(rank) AS rank FROM (` + arms + more + `) GROUP BY ref`, args
 }
 
-// join is the join of hits to the row whose id is column, or nothing
-// when hits is empty.
 func join(hits, column string) string {
 	if hits == "" {
 		return ""
@@ -160,8 +158,8 @@ func join(hits, column string) string {
 	return ` JOIN (` + hits + `) h ON h.ref = ` + column
 }
 
-// order is the leading ORDER BY terms for hits: by tier, then, past
-// the prefix tier, by rank, best first.
+// order is the leading ORDER BY terms for hits. Rank orders only the
+// tiers past the prefix tier, whose results go by sort key.
 func order(hits string) string {
 	if hits == "" {
 		return ""
@@ -169,8 +167,6 @@ func order(hits string) string {
 	return `h.tier, iif(h.tier = 0, NULL, h.rank), `
 }
 
-// page is a search statement's arguments: its hits', its scope's, then
-// the page's.
 func page(hitArgs, scopeArgs []any, p Page) []any {
 	args := append(append([]any{}, hitArgs...), scopeArgs...)
 	return append(args, p.Count, p.Offset)
