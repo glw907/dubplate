@@ -21,7 +21,8 @@ CREATE TABLE served (
 	CHECK (track_id IS NULL OR album_id IS NULL)
 ) STRICT;
 
-CREATE INDEX served_by_user ON served (user_id, served_at);
+-- The meter's count reads track_id and album_id from this index alone.
+CREATE INDEX served_by_user ON served (user_id, served_at, track_id, album_id);
 CREATE INDEX served_by_time ON served (served_at);
 
 -- One row for each member whose distinct tracks in 24 hours are past

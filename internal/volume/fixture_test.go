@@ -124,7 +124,7 @@ func newFixture(t *testing.T, n int, names ...string) *fixture {
 			if _, err := tx.Exec(ctx, `INSERT INTO tracks (id, album_id, collection_id, rel_path, disc, track, title, artist,
 				title_sort_key, audio_key, file_hash, size, sample_rate, bits_per_sample, channels, samples)
 				VALUES (?, ?, ?, ?, 1, ?, 'Title', 'Artist', 'title', randomblob(16), zeroblob(32), 0, 44100, 16, 2, 0)`,
-				track, f.album, coll, []byte(fmt.Sprintf("Artist/Album/%02d.flac", i+1)), i+1); err != nil {
+				track, f.album, coll, fmt.Appendf(nil, "Artist/Album/%02d.flac", i+1), i+1); err != nil {
 				return err
 			}
 		}
@@ -137,6 +137,16 @@ func newFixture(t *testing.T, n int, names ...string) *fixture {
 	f.meter = New(Config{
 		Store: h,
 		Floor: func(context.Context) (int, error) { return f.floor, nil },
+		Admins: func(ctx context.Context) ([]string, error) {
+			members, err := roster.List(ctx)
+			var admins []string
+			for _, m := range members {
+				if m.Admin {
+					admins = append(admins, m.Address)
+				}
+			}
+			return admins, err
+		},
 		Send: func(_ context.Context, to, subject, body string) error {
 			f.sent = append(f.sent, mail{to: to, subject: subject, body: body})
 			return nil

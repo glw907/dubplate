@@ -18,36 +18,35 @@ type crossing struct {
 	// names are the member's app passwords that sent a track in the
 	// window, in name order.
 	names []string
-	// admins are the live admins' addresses.
-	admins []string
 }
 
-// cross reads the distinct tracks served in the window to the member
-// who holds cred, and moves the member's volume_notices row: it writes
-// the row and returns the crossing when the count first passes the
-// line, and removes it when the count is back under, so the next pass
-// is a new crossing. It returns nil when no notice is due. The line is
-// floor or half the library's tracks, whichever is larger.
-func cross(ctx context.Context, tx *store.Tx, cred id.ID, floor int, now time.Time) (*crossing, error) {
-	var user id.ID
-	var member string
-	if err := tx.QueryRow(ctx, `SELECT u.id, u.display_name FROM app_passwords AS p JOIN users AS u ON u.id = p.user_id
-		WHERE p.id = ?`, cred).Scan(&user, &member); err != nil {
-		return nil, fmt.Errorf("read the app password's member: %w", err)
-	}
+// cross reads the distinct tracks served in the window to user and
+// moves user's volume_notices row: it writes the row and returns the
+// crossing when the count first passes the line, and removes it when the
+// count is back under, so the next pass is a new crossing. It returns
+// nil when no notice is due. The line is floor or half the library's
+// tracks, whichever is larger; the library is counted only once the
+// member is past the floor.
+func cross(ctx context.Context, tx *store.Tx, user id.ID, floor int, now time.Time) (*crossing, error) {
 	since := now.Add(-window).UnixMicro()
-	var tracks, library int
-	if err := tx.QueryRow(ctx, `SELECT
-			(SELECT count(*) FROM (
-				SELECT track_id FROM served WHERE user_id = ?1 AND served_at > ?2 AND track_id IS NOT NULL
-				UNION
-				SELECT t.id FROM served AS s JOIN tracks AS t ON t.album_id = s.album_id
-					WHERE s.user_id = ?1 AND s.served_at > ?2)),
-			(SELECT count(*) FROM tracks)`, user, since).Scan(&tracks, &library); err != nil {
+	var tracks int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM (
+			SELECT track_id FROM served WHERE user_id = ?1 AND served_at > ?2 AND track_id IS NOT NULL
+			UNION
+			SELECT t.id FROM served AS s JOIN tracks AS t ON t.album_id = s.album_id
+				WHERE s.user_id = ?1 AND s.served_at > ?2)`, user, since).Scan(&tracks); err != nil {
 		return nil, fmt.Errorf("count the member's tracks: %w", err)
 	}
+	over := tracks > floor
+	if over {
+		var library int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM tracks`).Scan(&library); err != nil {
+			return nil, fmt.Errorf("count the library's tracks: %w", err)
+		}
+		over = tracks > library/2
+	}
 
-	if tracks <= max(floor, library/2) {
+	if !over {
 		if _, err := tx.Exec(ctx, `DELETE FROM volume_notices WHERE user_id = ?`, user); err != nil {
 			return nil, fmt.Errorf("clear the member's crossing: %w", err)
 		}
@@ -62,50 +61,47 @@ func cross(ctx context.Context, tx *store.Tx, cred id.ID, floor int, now time.Ti
 		return nil, err
 	}
 
-	c := &crossing{member: member, tracks: tracks}
-	if c.names, err = column(ctx, tx, `SELECT DISTINCT p.name FROM served AS s JOIN app_passwords AS p ON p.id = s.credential_id
+	c := &crossing{tracks: tracks}
+	if err := tx.QueryRow(ctx, `SELECT display_name FROM users WHERE id = ?`, user).Scan(&c.member); err != nil {
+		return nil, fmt.Errorf("read the member's name: %w", err)
+	}
+	rows, err := tx.Query(ctx, `SELECT DISTINCT p.name FROM served AS s JOIN app_passwords AS p ON p.id = s.credential_id
 		WHERE s.user_id = ? AND s.served_at > ? AND (s.track_id IS NOT NULL OR s.album_id IS NOT NULL)
-		ORDER BY p.name`, user, since); err != nil {
+		ORDER BY p.name`, user, since)
+	if err != nil {
 		return nil, fmt.Errorf("read the member's app passwords: %w", err)
 	}
-	// The admins are read inside the write, so an admin removed before
-	// it commits hears nothing.
-	if c.admins, err = column(ctx, tx, `SELECT address FROM users WHERE admin = 1 AND tombstoned_at IS NULL
-		ORDER BY created_at, id`); err != nil {
-		return nil, fmt.Errorf("read the admins: %w", err)
+	for rows.Next() {
+		var name string
+		if rows.Scan(&name) != nil {
+			break
+		}
+		c.names = append(c.names, name)
+	}
+	// Close returns the first error the transaction recorded, a failed
+	// Scan or Next among them.
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("read the member's app passwords: %w", err)
 	}
 	return c, nil
 }
 
-// column runs query, which selects one text column, inside tx.
-func column(ctx context.Context, tx *store.Tx, query string, args ...any) ([]string, error) {
-	rows, err := tx.Query(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Close()
-}
-
-// notify mails each admin c's notice. It runs after the crossing
+// notify mails each live admin c's notice. It runs after the crossing
 // commits and outside the write, so no writer waits on the mail server.
 // A failure is logged and changes nothing: the crossing stays recorded,
 // and the next notice waits for the next crossing.
 func (m *Meter) notify(ctx context.Context, c crossing) {
-	if len(c.admins) == 0 {
+	admins, err := m.cfg.Admins(ctx)
+	if err != nil {
+		m.cfg.Logger.Error("volume: notice not sent", "reason", err.Error())
+		return
+	}
+	if len(admins) == 0 {
 		m.cfg.Logger.Warn("volume: notice not sent: no live admin")
 		return
 	}
 	subject, body := noticeText(c)
-	for _, to := range c.admins {
+	for _, to := range admins {
 		if err := m.cfg.Send(ctx, to, subject, body); err != nil {
 			m.cfg.Logger.Error("volume: notice failed", "reason", err.Error())
 			continue

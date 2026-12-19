@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,6 +53,7 @@ func TestMediaIsMetered(t *testing.T) {
 		Meter: volume.New(volume.Config{
 			Store:  sh.h,
 			Floor:  func(context.Context) (int, error) { return 1000, nil },
+			Admins: func(context.Context) ([]string, error) { return nil, nil },
 			Send:   func(context.Context, string, string, string) error { return nil },
 			Now:    time.Now,
 			Logger: slog.New(slog.DiscardHandler),
@@ -94,10 +96,10 @@ func TestMediaIsMetered(t *testing.T) {
 		fmt.Sprintf("%s - - 10", c),
 		fmt.Sprintf("%s %s - %d", c, ids(sh.blueTwo), len(sh.files["library/John Coltrane/Blue Train/02 Moment's Notice.flac"])),
 	}
-	if len(rows) != 4 || !slices.Equal(rows[:3], want) {
-		t.Fatalf("served rows = %q, want %q and the zip's", rows, want)
-	}
-	if zip := rows[3]; zip[:len(c)+3] != c+" - " || zip[len(c)+3:len(c)+3+32] != ids(sh.blueTrain) {
-		t.Errorf("the zip's row = %q, want the credential, no track, and album %s", zip, ids(sh.blueTrain))
+	// The zip's length depends on its headers, so its row is matched up
+	// to the bytes.
+	zip := fmt.Sprintf("%s - %s ", c, ids(sh.blueTrain))
+	if len(rows) != 4 || !slices.Equal(rows[:3], want) || !strings.HasPrefix(rows[3], zip) {
+		t.Errorf("served rows = %q, want %q and %q with the zip's bytes", rows, want, zip)
 	}
 }

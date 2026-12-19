@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -47,6 +48,22 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request, s Source) {
 	counted := f.meter.Count(w, r, s)
 	defer counted.Done()
 	http.ServeContent(counted, r, "a.flac", time.Time{}, bytes.NewReader(body))
+}
+
+// play answers a plain request for s in full.
+func (f *fixture) play(s Source) {
+	f.serve(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/dubplate/rest/stream", nil), s)
+}
+
+// boNotice is the notice the admin amy gets when bo streams n tracks
+// through names, spelled out from the approved words.
+func boNotice(n int, names string) mail {
+	return mail{
+		to:      "amy@example.com",
+		subject: fmt.Sprintf("Bo streamed %d tracks today", n),
+		body: fmt.Sprintf("Bo streamed %d tracks in 24 hours through %s. Syncing a whole library to a phone looks like this. "+
+			"If these app passwords aren't Bo's, remove them on the App passwords page.\n", n, names),
+	}
 }
 
 // TestServed proves each audio answer writes one served row when it
@@ -131,15 +148,12 @@ func TestServed(t *testing.T) {
 func TestServedPrunes(t *testing.T) {
 	f := newFixture(t, 2, "Amperfy")
 	cred := f.passwords["Amperfy"]
-	answer := func() {
-		f.serve(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/dubplate/rest/stream", nil),
-			Source{AppPassword: cred, Track: f.tracks[0]})
-	}
-	answer()
+	answer := Source{AppPassword: cred, Track: f.tracks[0]}
+	f.play(answer)
 	f.clock.advance(2 * 24 * time.Hour)
-	answer()
+	f.play(answer)
 	f.clock.advance(6*24*time.Hour + time.Hour)
-	answer()
+	f.play(answer)
 
 	var at []time.Time
 	for _, r := range f.rows(t) {
@@ -166,8 +180,7 @@ func TestNotice(t *testing.T) {
 		f := newFixture(t, 4, "Amperfy", "Tempus")
 		f.floor = 2
 		play := func(name string, track int) {
-			f.serve(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/dubplate/rest/stream", nil),
-				Source{AppPassword: f.passwords[name], Track: f.tracks[track]})
+			f.play(Source{AppPassword: f.passwords[name], Track: f.tracks[track]})
 		}
 		play("Amperfy", 0)
 		play("Amperfy", 1)
@@ -177,12 +190,7 @@ func TestNotice(t *testing.T) {
 		play("Tempus", 2)
 		play("Tempus", 3)
 		play("Amperfy", 0)
-		want := []mail{{
-			to:      "amy@example.com",
-			subject: "Bo streamed 3 tracks today",
-			body: "Bo streamed 3 tracks in 24 hours through Amperfy and Tempus. Syncing a whole library to a phone " +
-				"looks like this. If these app passwords aren't Bo's, remove them on the App passwords page.\n",
-		}}
+		want := []mail{boNotice(3, "Amperfy and Tempus")}
 		if !slices.Equal(f.sent, want) {
 			t.Fatalf("after one crossing, sent %+v, want %+v", f.sent, want)
 		}
@@ -191,12 +199,7 @@ func TestNotice(t *testing.T) {
 		play("Tempus", 0)
 		play("Tempus", 1)
 		play("Tempus", 2)
-		want = append(want, mail{
-			to:      "amy@example.com",
-			subject: "Bo streamed 3 tracks today",
-			body: "Bo streamed 3 tracks in 24 hours through Tempus. Syncing a whole library to a phone " +
-				"looks like this. If these app passwords aren't Bo's, remove them on the App passwords page.\n",
-		})
+		want = append(want, boNotice(3, "Tempus"))
 		if !slices.Equal(f.sent, want) {
 			t.Errorf("after a second crossing a day later, sent %+v, want %+v", f.sent, want)
 		}
@@ -206,8 +209,7 @@ func TestNotice(t *testing.T) {
 		f := newFixture(t, 4, "Amperfy")
 		f.floor = 1
 		for i := range 2 {
-			f.serve(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/dubplate/rest/stream", nil),
-				Source{AppPassword: f.passwords["Amperfy"], Track: f.tracks[i]})
+			f.play(Source{AppPassword: f.passwords["Amperfy"], Track: f.tracks[i]})
 		}
 		if len(f.sent) != 0 {
 			t.Errorf("at 2 tracks of 4 with floor 1, sent %+v, want none: half the library is the line", f.sent)
@@ -217,10 +219,9 @@ func TestNotice(t *testing.T) {
 	t.Run("an album's zip counts its tracks", func(t *testing.T) {
 		f := newFixture(t, 4, "Amperfy")
 		f.floor = 2
-		f.serve(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/dubplate/rest/download", nil),
-			Source{AppPassword: f.passwords["Amperfy"], Album: f.album})
-		if len(f.sent) != 1 || !strings.HasPrefix(f.sent[0].subject, "Bo streamed 4 tracks") {
-			t.Errorf("after a zip of 4 tracks with the line at 2, sent %+v, want one notice of 4 tracks", f.sent)
+		f.play(Source{AppPassword: f.passwords["Amperfy"], Album: f.album})
+		if want := []mail{boNotice(4, "Amperfy")}; !slices.Equal(f.sent, want) {
+			t.Errorf("after a zip of 4 tracks with the line at 2, sent %+v, want %+v", f.sent, want)
 		}
 	})
 }
@@ -230,8 +231,7 @@ func TestNotice(t *testing.T) {
 // Fixture state: a store holding no app password.
 func TestServedUnknownCredential(t *testing.T) {
 	f := newFixture(t, 1)
-	f.serve(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/dubplate/rest/stream", nil),
-		Source{AppPassword: id.New(), Track: f.tracks[0]})
+	f.play(Source{AppPassword: id.New(), Track: f.tracks[0]})
 	if got := f.rows(t); len(got) != 0 {
 		t.Errorf("served rows = %+v, want none", got)
 	}

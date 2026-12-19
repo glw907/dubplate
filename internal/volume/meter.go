@@ -5,12 +5,12 @@ package volume
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/glw907/dubplate/internal/id"
@@ -24,10 +24,6 @@ const window = 24 * time.Hour
 // the week the admin's stream total covers, with a day to spare.
 const retention = 8 * 24 * time.Hour
 
-// pruneInterval is how often the rows past retention are removed: at
-// most once an hour, on the write of an answer.
-const pruneInterval = time.Hour
-
 // countWait bounds the write that records an answer and the notice
 // that may follow it.
 const countWait = 10 * time.Second
@@ -37,6 +33,8 @@ type Config struct {
 	Store *store.Handle
 	// Floor reads [NoticeFloorSetting] in force.
 	Floor func(context.Context) (int, error)
+	// Admins lists the live admins' addresses.
+	Admins func(context.Context) ([]string, error)
 	// Send mails one message.
 	Send   func(ctx context.Context, to, subject, body string) error
 	Now    func() time.Time
@@ -47,9 +45,6 @@ type Config struct {
 // concurrent use.
 type Meter struct {
 	cfg Config
-
-	mu         sync.Mutex
-	prunedLast time.Time
 }
 
 // New returns the meter over cfg's store.
@@ -148,41 +143,40 @@ var errUnknownAppPassword = errors.New("no such app password")
 
 // served writes one served row for an answer that sent n bytes of s,
 // counted against the member who holds s's app password, prunes the
-// rows past retention when it is time, and tells the admins when the
-// answer carried the member past the notice line.
+// rows past retention, and tells the admins when the answer carried the
+// member past the notice line. Only an answer that sent a track or an
+// album can move the count, so only such an answer reads it.
 func (m *Meter) served(ctx context.Context, s Source, n int64) error {
 	floor, err := m.cfg.Floor(ctx)
 	if err != nil {
 		return fmt.Errorf("read the notice floor: %w", err)
 	}
 	now := m.cfg.Now()
-	prune := m.pruneDue(now)
 	var crossed *crossing
 	err = m.cfg.Store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
-		res, err := tx.Exec(ctx, `INSERT INTO served (id, user_id, credential_id, track_id, album_id, bytes, served_at)
-			SELECT ?, user_id, id, ?, ?, ?, ? FROM app_passwords WHERE id = ?`,
-			id.New(), nullable(s.Track), nullable(s.Album), n, now.UnixMicro(), s.AppPassword)
+		var user id.ID
+		err := tx.QueryRow(ctx, `INSERT INTO served (id, user_id, credential_id, track_id, album_id, bytes, served_at)
+			SELECT ?, user_id, id, ?, ?, ?, ? FROM app_passwords WHERE id = ? RETURNING user_id`,
+			id.New(), nullable(s.Track), nullable(s.Album), n, now.UnixMicro(), s.AppPassword).Scan(&user)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errUnknownAppPassword
+		}
 		if err != nil {
 			return fmt.Errorf("write the served row: %w", err)
 		}
-		if ok, err := store.Affected(res); err != nil {
-			return err
-		} else if !ok {
-			return errUnknownAppPassword
+		// served_by_time makes this a range delete that is empty on
+		// almost every answer.
+		if _, err := tx.Exec(ctx, `DELETE FROM served WHERE served_at < ?`, now.Add(-retention).UnixMicro()); err != nil {
+			return fmt.Errorf("prune the served rows: %w", err)
 		}
-		if prune {
-			if _, err := tx.Exec(ctx, `DELETE FROM served WHERE served_at < ?`, now.Add(-retention).UnixMicro()); err != nil {
-				return fmt.Errorf("prune the served rows: %w", err)
-			}
+		if s.Track.IsZero() && s.Album.IsZero() {
+			return nil
 		}
-		crossed, err = cross(ctx, tx, s.AppPassword, floor, now)
+		crossed, err = cross(ctx, tx, user, floor, now)
 		return err
 	})
 	if err != nil {
 		return err
-	}
-	if prune {
-		m.pruned(now)
 	}
 	if crossed != nil {
 		m.notify(ctx, *crossed)
@@ -190,24 +184,9 @@ func (m *Meter) served(ctx context.Context, s Source, n int64) error {
 	return nil
 }
 
-// pruneDue reports whether the rows past retention are due a removal
-// at now.
-func (m *Meter) pruneDue(now time.Time) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.prunedLast.IsZero() || now.Sub(m.prunedLast) >= pruneInterval
-}
-
-// pruned records a removal committed at now.
-func (m *Meter) pruned(now time.Time) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.prunedLast = now
-}
-
 // nullable is v as a column value: NULL for the zero id.
 func nullable(v id.ID) any {
-	if v == (id.ID{}) {
+	if v.IsZero() {
 		return nil
 	}
 	return v
