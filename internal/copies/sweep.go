@@ -35,6 +35,9 @@ type Encoder struct {
 	// failed holds the audio keys, in hex, whose encode failed since
 	// start. The sweep passes over each until the next start.
 	failed map[string]bool
+	// done holds the audio keys, in hex, seen complete since start, so
+	// a later sweep stats only the tracks admitted since.
+	done map[string]bool
 }
 
 // EncoderConfig is what [NewEncoder] needs: the leaf the copies go in,
@@ -52,12 +55,12 @@ type EncoderConfig struct {
 // copy: every stream then serves the original, and the doctor's ffmpeg
 // row fails.
 func NewEncoder(cfg EncoderConfig) *Encoder {
-	program, err := exec.LookPath("ffmpeg")
+	program, err := lookFFmpeg()
 	if err != nil {
 		cfg.Logger.Error("copies: no ffmpeg, so no lossy copy is made; every stream serves the original", "error", err)
 	}
 	return &Encoder{dir: cfg.Leaf.dir, program: program, h: cfg.Store, libraryRoot: cfg.LibraryRoot,
-		logger: cfg.Logger, failed: map[string]bool{}}
+		logger: cfg.Logger, failed: map[string]bool{}, done: map[string]bool{}}
 }
 
 // Run sweeps at once and then every five minutes until ctx ends. A
@@ -93,23 +96,21 @@ type track struct {
 // readTracks returns every track's audio key and file path, one track a
 // key, in the order admission wrote them.
 func readTracks(ctx context.Context, h *store.Handle, libraryRoot string) ([]track, error) {
-	rows, err := h.Query(ctx, `SELECT t.audio_key, c.root_path, t.rel_path
-		FROM tracks t JOIN collections c ON c.id = t.collection_id ORDER BY t.rowid`)
+	// SQLite takes a bare column beside min() from the row min() chose.
+	rows, err := h.Query(ctx, `SELECT t.audio_key, c.root_path, t.rel_path, min(t.rowid)
+		FROM tracks t JOIN collections c ON c.id = t.collection_id
+		GROUP BY t.audio_key ORDER BY min(t.rowid)`)
 	if err != nil {
 		return nil, fmt.Errorf("read tracks: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	var tracks []track
-	seen := map[string]bool{}
 	for rows.Next() {
 		var key, root, rel []byte
-		if err := rows.Scan(&key, &root, &rel); err != nil {
+		var first int64
+		if err := rows.Scan(&key, &root, &rel, &first); err != nil {
 			return nil, fmt.Errorf("read a track: %w", err)
 		}
-		if seen[string(key)] {
-			continue
-		}
-		seen[string(key)] = true
 		tracks = append(tracks, track{key: key, path: filepath.Join(libraryRoot, string(root), string(rel))})
 	}
 	return tracks, rows.Err()
@@ -123,11 +124,14 @@ func (e *Encoder) sweepTracks(ctx context.Context, tracks []track) {
 		if ctx.Err() != nil {
 			return
 		}
-		name := hex.EncodeToString(t.key)
-		if e.failed[name] || complete(keyDir(e.dir, t.key)) {
+		name, dir := hex.EncodeToString(t.key), keyDir(e.dir, t.key)
+		if e.failed[name] || e.done[name] {
 			continue
 		}
-		dir := keyDir(e.dir, t.key)
+		if complete(dir) {
+			e.done[name] = true
+			continue
+		}
 		err := e.encode(ctx, t.path, t.key)
 		if ctx.Err() != nil {
 			return
@@ -140,6 +144,7 @@ func (e *Encoder) sweepTracks(ctx context.Context, tracks []track) {
 			}
 			continue
 		}
+		e.done[name] = true
 		if err := os.Remove(filepath.Join(dir, failedMarker)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			e.logger.Error("copies: clear a failed mark", "audio_key", name, "error", err)
 		}
@@ -154,4 +159,9 @@ func complete(dir string) bool {
 		}
 	}
 	return true
+}
+
+// lookFFmpeg finds the ffmpeg serve runs, by PATH.
+func lookFFmpeg() (string, error) {
+	return exec.LookPath("ffmpeg")
 }

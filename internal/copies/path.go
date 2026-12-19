@@ -26,34 +26,30 @@ const (
 	leafPerm = 0o700
 )
 
-// A codec is the format a rung's copy is written in.
-type codec int
-
-const (
-	opus codec = iota
-	mp3
-)
-
-// A rung is one copy of a track: its codec and its bit rate in kbps.
+// A rung is one copy of a track: its bit rate in kbps, its file
+// extension, and the ffmpeg arguments that select its encoder and
+// container.
 type rung struct {
-	codec   codec
 	bitrate int
+	ext     string
+	codec   []string
 }
+
+var (
+	opus = []string{"-c:a", "libopus", "-vbr", "on", "-f", "ogg"}
+	mp3  = []string{"-c:a", "libmp3lame", "-f", "mp3"}
+)
 
 // rungs are the copies every track gets, Opus first.
 var rungs = []rung{
-	{opus, 128}, {opus, 96}, {opus, 64},
-	{mp3, 256}, {mp3, 192}, {mp3, 128},
+	{128, ".ogg", opus}, {96, ".ogg", opus}, {64, ".ogg", opus},
+	{256, ".mp3", mp3}, {192, ".mp3", mp3}, {128, ".mp3", mp3},
 }
 
 // file is the rung's file name in its track's directory, such as
 // 128.ogg or 256.mp3.
 func (r rung) file() string {
-	ext := ".ogg"
-	if r.codec == mp3 {
-		ext = ".mp3"
-	}
-	return strconv.Itoa(r.bitrate) + ext
+	return strconv.Itoa(r.bitrate) + r.ext
 }
 
 // A Leaf is the state directory's copies leaf.

@@ -78,11 +78,8 @@ func (e *Encoder) encode(ctx context.Context, src string, key []byte) (err error
 
 // outputArgs are ffmpeg's arguments for r's output to path.
 func outputArgs(r rung, path string) []string {
-	rate := strconv.Itoa(r.bitrate) + "k"
-	if r.codec == mp3 {
-		return []string{"-map", "0:a", "-c:a", "libmp3lame", "-b:a", rate, "-f", "mp3", path}
-	}
-	return []string{"-map", "0:a", "-c:a", "libopus", "-b:a", rate, "-vbr", "on", "-f", "ogg", path}
+	args := append([]string{"-map", "0:a", "-b:a", strconv.Itoa(r.bitrate) + "k"}, r.codec...)
+	return append(args, path)
 }
 
 // removeTemps removes the temporary files a run that never finished

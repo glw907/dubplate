@@ -72,7 +72,7 @@ func DoctorRows(ctx context.Context, stateDir string, report store.Report, f Fac
 // programStatus words the ffmpeg row: the path and the first line of
 // ffmpeg -version, or a failure naming what serve does without it.
 func programStatus(ctx context.Context) (status string, failed bool) {
-	path, err := exec.LookPath("ffmpeg")
+	path, err := lookFFmpeg()
 	if err != nil {
 		return "not found on PATH; every stream serves the original", true
 	}
@@ -102,7 +102,7 @@ func copiesStatus(dir string, keys [][]byte) (status string, failed bool) {
 		kd := keyDir(dir, key)
 		switch {
 		case complete(kd):
-		case exists(filepath.Join(kd, failedMarker)):
+		case statOK(filepath.Join(kd, failedMarker)):
 			broken++
 		default:
 			waiting++
@@ -111,7 +111,7 @@ func copiesStatus(dir string, keys [][]byte) (status string, failed bool) {
 	return fmt.Sprintf("%d tracks: %d without copies, %d failed", len(keys), waiting, broken), false
 }
 
-func exists(path string) bool {
+func statOK(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }

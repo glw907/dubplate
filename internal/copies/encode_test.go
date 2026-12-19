@@ -56,7 +56,7 @@ func TestCopiesAreGapless(t *testing.T) {
 		t.Run(r.file(), func(t *testing.T) {
 			path := filepath.Join(leaf, "3f", hex.EncodeToString(fixtureKey), r.file())
 			want := fixtureAt48kHz
-			if r.codec == mp3 {
+			if r.ext == ".mp3" {
 				want = fixtureSamples
 				data, err := os.ReadFile(path)
 				if err != nil {
@@ -176,7 +176,8 @@ func TestSweepPassesOverAFailedTrack(t *testing.T) {
 	if err := os.WriteFile(program, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e := &Encoder{dir: leaf, program: program, logger: slog.New(slog.DiscardHandler), failed: map[string]bool{}}
+	e := &Encoder{dir: leaf, program: program, logger: slog.New(slog.DiscardHandler),
+		failed: map[string]bool{}, done: map[string]bool{}}
 
 	done := bytes.Repeat([]byte{0xaa}, 16)
 	doneDir := filepath.Join(leaf, "aa", hex.EncodeToString(done))
