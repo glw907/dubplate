@@ -31,7 +31,7 @@ set -euo pipefail
 # --apply writes exactly these, in order:
 #   - rsyncs every unit in UNIT_FILES to /etc/systemd/system;
 #   - creates /var/lib/dubplate owned by music, and the pictures, tokens,
-#     and unidecode leaves under it;
+#     copies, and unidecode leaves under it;
 #   - stages the dubplate-server binary and smoke-tests it;
 #   - installs /etc/dubplate/server.env;
 #   - keeps the live binary as /usr/local/bin/dubplate-server.kept, swaps
@@ -333,8 +333,11 @@ run_remote "install -d -o music -g music -m 0755 $DUBPLATE_LIB_DIR"
 #             and refuses to start without it
 #   tokens    the picture sources' tokens, one 0600 file a source, written
 #             from the admin page; never backed up
-# 0700 keeps both private to music.
-DUBPLATE_SERVER_LEAVES=(pictures tokens)
+#   copies    the lossy copies ffmpeg makes of each track; serve refuses to
+#             start without it, and its sweep remakes any copy it lacks, so
+#             it is never backed up
+# 0700 keeps each private to music.
+DUBPLATE_SERVER_LEAVES=(pictures tokens copies)
 for leaf in "${DUBPLATE_SERVER_LEAVES[@]}"; do
   echo "== $DUBPLATE_LIB_DIR/$leaf =="
   run_remote "install -d -o music -g music -m 0700 $DUBPLATE_LIB_DIR/$leaf"

@@ -72,7 +72,7 @@ func TestDoctorBoundaryRows_Baseline(t *testing.T) {
 	reg := productionRegistry()
 	wantLines := len(reg.WallRows()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) +
 		len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOff +
-		unidecodeRowLines + probeRowLines + musicVolumeRowLines + appPasswordRowLines + len(reg.Settings())
+		unidecodeRowLines + probeRowLines + musicVolumeRowLines + appPasswordRowLines + copiesRowLines + len(reg.Settings())
 	if lines != wantLines {
 		t.Errorf("doctor printed %d lines, want %d", lines, wantLines)
 	}
