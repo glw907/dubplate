@@ -35,9 +35,9 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    timeout headroom.
 2. Milestone `playback` follows: spec `docs/specs/2026-12-16-playback.md`, approved by Geoff on 2026-12-16, with
    its evidence and proposed records 0083 to 0088 in `docs/research/2026-12-16-playback.md`. It runs overnight
-   under Geoff's advance word, which its "Merge terms" define. All 17 catalog tasks are merged. Still before
-   launch: the "Rerun after catalog" list is run and its changes made, and the three workstation changes under
-   "Steps for Geoff's session" merge. Launch prompt, in a chain session from this checkout:
+   under Geoff's advance word, which its "Merge terms" define. The chain started 2026-12-17 and 13 of its 23 tasks
+   have merged (2026-12-18). To recover it after a restart, run `claude --resume a304bca5-d8cb-4451-9966-12e17eae5915`,
+   which keeps the loop, then give the word again. A fresh chain session runs this launch prompt:
    `Start the chain for docs/specs/2026-12-16-playback.md by building-from-specs "Chains" with a usage ceiling of 95 percent: run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-16-playback.md, by building-from-specs "Chains".`
 3. Spec `docs/specs/2026-12-15-launch-groundwork.md` is built (PRs #102 to #105, 2026-12-16): nothing reached
    orpheus. Its findings are BACKLOG #344 to #353; it closed #13, #106, #107, #204, and #337.
