@@ -168,20 +168,27 @@ func (f *volumeFixture) post(who string) *httptest.ResponseRecorder {
 
 // TestServedVolume proves served_volume end to end over the meter's
 // rows: a member is refused; an admin's answer holds, for each member
-// and app password that sent bytes in the last 24 hours, the literal
-// bytes and distinct tracks, an album zip counted as its tracks; the
-// week's streams are one total for everyone; and no row names a track,
-// an album, or a time. An empty store answers no rows and no streams.
+// and app password that sent bytes in the 24 whole hours before the
+// reading, the literal bytes rounded up to a multiple of 10 MB and the
+// distinct tracks, an album zip counted as its tracks; the week's
+// streams are one total for everyone; both windows end at the start of
+// the reading's hour; and no row names a track, an album, or a time. An
+// empty store answers no rows and no streams.
 //
-// Fixture state: cy, an admin, streamed track 1 through Tempus (4000
-// bytes) an hour ago. dee streamed tracks 1 and 2 through Amperfy (1000
-// and 2000 bytes) and sent 500 bytes of a range that began past the
-// first byte, all in the last 24 hours, and track 3 through Amperfy two
-// days ago (7000 bytes); and downloaded the album as a zip through
-// Feishin (9000 bytes) today.
+// Fixture state, read at 09:30, so both windows end at 09:00: cy, an
+// admin, streamed track 1 through Tempus (4,000 bytes) at 08:30, and
+// track 2 (5,000 bytes) at 09:20, inside the reading's own hour. dee
+// streamed track 1 through Amperfy (6,000,000 bytes) at 09:10 the day
+// before, 24 hours 20 minutes back and inside the whole-hour window,
+// track 2 (9,000,000 bytes) at 06:30, and 500 bytes of a range that
+// began past the first byte at 07:30, and track 3 two days back
+// (7,000,000 bytes); and downloaded the album as a zip through Feishin
+// (30,000,000 bytes) at 08:00.
 //
-// Mutation: a track id added to a row (its key, and the track's id,
-// reach the body).
+// Mutations: a track id added to a row (its key, and the track's id,
+// reach the body); the bytes left unrounded (Amperfy reads 15,000,500);
+// the window rolling from the reading (Amperfy's 09:10 song falls out,
+// and Tempus's 09:20 song counts).
 func TestServedVolume(t *testing.T) {
 	type row struct {
 		Username        string `json:"username"`
@@ -220,13 +227,14 @@ func TestServedVolume(t *testing.T) {
 
 	t.Run("the admin's totals", func(t *testing.T) {
 		f := newVolumeFixture(t, map[string]string{"Tempus": "cy", "Amperfy": "dee", "Feishin": "dee"})
-		reading := f.now
-		f.serve(t, reading.Add(-48*time.Hour), volume.Source{AppPassword: f.passwords["Amperfy"], Track: f.tracks[2]}, 7000)
-		f.serve(t, reading.Add(-23*time.Hour), volume.Source{AppPassword: f.passwords["Amperfy"], Track: f.tracks[0]}, 1000)
-		f.serve(t, reading.Add(-3*time.Hour), volume.Source{AppPassword: f.passwords["Amperfy"], Track: f.tracks[1]}, 2000)
+		reading := time.Date(2026, 12, 18, 9, 30, 0, 0, time.UTC)
+		f.serve(t, reading.Add(-48*time.Hour), volume.Source{AppPassword: f.passwords["Amperfy"], Track: f.tracks[2]}, 7_000_000)
+		f.serve(t, reading.Add(-24*time.Hour-20*time.Minute), volume.Source{AppPassword: f.passwords["Amperfy"], Track: f.tracks[0]}, 6_000_000)
+		f.serve(t, reading.Add(-3*time.Hour), volume.Source{AppPassword: f.passwords["Amperfy"], Track: f.tracks[1]}, 9_000_000)
 		f.serve(t, reading.Add(-2*time.Hour), volume.Source{AppPassword: f.passwords["Amperfy"]}, 500)
-		f.serve(t, reading.Add(-90*time.Minute), volume.Source{AppPassword: f.passwords["Feishin"], Album: f.album}, 9000)
+		f.serve(t, reading.Add(-90*time.Minute), volume.Source{AppPassword: f.passwords["Feishin"], Album: f.album}, 30_000_000)
 		f.serve(t, reading.Add(-time.Hour), volume.Source{AppPassword: f.passwords["Tempus"], Track: f.tracks[0]}, 4000)
+		f.serve(t, reading.Add(-10*time.Minute), volume.Source{AppPassword: f.passwords["Tempus"], Track: f.tracks[1]}, 5000)
 		f.now = reading
 
 		rec := f.post("cy")
@@ -239,9 +247,9 @@ func TestServedVolume(t *testing.T) {
 		}
 		want := answer{
 			Rows: []row{
-				{Username: "cy", DisplayName: "Cy", AppPasswordName: "Tempus", Bytes: 4000, Tracks: 1},
-				{Username: "dee", DisplayName: "Dee", AppPasswordName: "Amperfy", Bytes: 3500, Tracks: 2},
-				{Username: "dee", DisplayName: "Dee", AppPasswordName: "Feishin", Bytes: 9000, Tracks: 3},
+				{Username: "cy", DisplayName: "Cy", AppPasswordName: "Tempus", Bytes: 10_000_000, Tracks: 1},
+				{Username: "dee", DisplayName: "Dee", AppPasswordName: "Amperfy", Bytes: 20_000_000, Tracks: 2},
+				{Username: "dee", DisplayName: "Dee", AppPasswordName: "Feishin", Bytes: 30_000_000, Tracks: 3},
 			},
 			WeekStreams: 4,
 		}

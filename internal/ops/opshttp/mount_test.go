@@ -51,7 +51,7 @@ func TestMount_NoSessionAnswers401(t *testing.T) {
 	refuse := func(http.ResponseWriter, *http.Request) (identity.Actor, ops.Privilege, error) {
 		return identity.Actor{}, 0, fmt.Errorf("verify: %w", ops.CodeUnauthenticated)
 	}
-	paths := []string{"list_submissions", "list_members", "add_member", "set_setting", "no_such_operation"}
+	paths := []string{"list_submissions", "list_members", "add_member", "set_setting", "served_volume", "no_such_operation"}
 	for _, name := range paths {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t, refuse)
@@ -129,7 +129,7 @@ func TestMount_MemberReachesOnlyTheSubmissions(t *testing.T) {
 	if rec := f.send(http.MethodPost, mountPrefix+"/api/v1/list_submissions", `{}`); rec.Code != http.StatusOK {
 		t.Fatalf("list_submissions status = %d, body %s", rec.Code, rec.Body)
 	}
-	for _, name := range []string{"list_members", "add_member", "remove_member", "demote_member", "list_settings", "set_setting", "reset_setting", "list_source_tokens", "set_source_token", "clear_source_token"} {
+	for _, name := range []string{"list_members", "add_member", "remove_member", "demote_member", "list_settings", "set_setting", "reset_setting", "list_source_tokens", "set_source_token", "clear_source_token", "served_volume"} {
 		rec := f.send(http.MethodPost, mountPrefix+"/api/v1/"+name, `{}`)
 		if rec.Code != http.StatusForbidden {
 			t.Errorf("%s status = %d, want 403", name, rec.Code)

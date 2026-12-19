@@ -661,12 +661,14 @@ paths:
       summary: Read how much audio each member's app passwords and shares sent in the last 24 hours, for an admin.
       description: >-
         One row for each app password or share that sent bytes in the
-        last 24 hours, ordered by username, then name, with its bytes and
-        its distinct tracks sent from their first byte; an album's zip
-        counts each of its tracks. week_streams counts the songs sent
-        from their first byte to anyone in the last 7 days, as one total
-        for everyone. No row names a track, an album, or a time. A caller
-        who is not an admin answers forbidden.
+        last 24 whole hours, ordered by username, then name, with its
+        bytes, rounded up to a multiple of 10 MB, and its distinct tracks
+        sent from their first byte; an album's zip counts each of its
+        tracks. week_streams counts the songs streamed or downloaded from
+        their first byte to anyone in the last 7 days of whole hours, as
+        one total for everyone; an album's zip adds none. Both windows end
+        at the start of the current hour. No row names a track, an album,
+        or a time. A caller who is not an admin answers forbidden.
       requestBody: { $ref: "#/components/requestBodies/Empty" }
       responses:
         "200":
@@ -1295,7 +1297,7 @@ components:
           oneOf:
             - { type: string, pattern: "^[0-9a-f]{32}$" }
             - { type: "null" }
-        bytes: { type: integer, minimum: 0 }
+        bytes: { type: integer, minimum: 0, description: "Rounded up to a multiple of 10 MB." }
         tracks: { type: integer, minimum: 0 }
     ServedVolumeResponse:
       type: object

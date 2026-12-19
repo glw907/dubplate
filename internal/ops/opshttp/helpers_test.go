@@ -139,7 +139,7 @@ func (f *fakeVolume) ServedVolume(_ context.Context, actor identity.Actor, req o
 func volumeSuccesses() map[ops.Op]fakeAnswer {
 	return map[ops.Op]fakeAnswer{
 		ops.OpServedVolume: {resp: ops.ServedVolumeResponse{WeekStreams: 12, Rows: []ops.VolumeRow{
-			{UserID: testID, Username: "ann", DisplayName: "Ann", AppPasswordID: new(testID), AppPasswordName: "Feishin", Bytes: 4096, Tracks: 2},
+			{UserID: testID, Username: "ann", DisplayName: "Ann", AppPasswordID: new(testID), AppPasswordName: "Feishin", Bytes: 20_000_000, Tracks: 2},
 		}}},
 	}
 }
