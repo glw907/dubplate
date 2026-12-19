@@ -129,21 +129,12 @@ func (c *call) serveFile(f catalog.SongFile, attach bool) {
 		return
 	}
 	defer func() { _ = root.Close() }()
-	file, err := root.Open(f.RelPath)
+	file, info, err := openRegular(root, f.RelPath)
 	if err != nil {
 		c.unreadable(err)
 		return
 	}
 	defer func() { _ = file.Close() }()
-	info, err := file.Stat()
-	if err != nil {
-		c.unreadable(err)
-		return
-	}
-	if !info.Mode().IsRegular() {
-		c.unreadable(errors.New(f.RelPath + " is not a regular file"))
-		return
-	}
 	name := path.Base(f.RelPath)
 	h := c.w.Header()
 	h.Set("Content-Type", contentType(strings.ToLower(strings.TrimPrefix(path.Ext(name), "."))))
@@ -151,6 +142,24 @@ func (c *call) serveFile(f catalog.SongFile, attach bool) {
 		h.Set("Content-Disposition", attachment(name))
 	}
 	http.ServeContent(c.paced(), c.r, name, info.ModTime(), file)
+}
+
+// openRegular opens name under root when it is a regular file, and
+// closes it again when not.
+func openRegular(root *os.Root, name string) (*os.File, fs.FileInfo, error) {
+	file, err := root.Open(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := file.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = errors.New(name + " is not a regular file")
+	}
+	if err != nil {
+		_ = file.Close()
+		return nil, nil, err
+	}
+	return file, info, nil
 }
 
 // attachment is a Content-Disposition naming name for saving.
@@ -198,22 +207,12 @@ func (c *call) serveZip(album catalog.AlbumFiles) {
 		}
 	}()
 	for _, name := range names {
-		file, err := root.Open(name)
+		file, info, err := openRegular(root, name)
 		if err != nil {
 			c.unreadable(err)
 			return
 		}
-		entries = append(entries, zipEntry{name: name, file: file})
-		info, err := file.Stat()
-		if err != nil {
-			c.unreadable(err)
-			return
-		}
-		if !info.Mode().IsRegular() {
-			c.unreadable(errors.New(name + " is not a regular file"))
-			return
-		}
-		entries[len(entries)-1].info = info
+		entries = append(entries, zipEntry{name: name, file: file, info: info})
 	}
 
 	h := c.w.Header()
@@ -283,9 +282,4 @@ func (p pacedWriter) Write(b []byte) (int, error) {
 	// answers http.ErrNotSupported and is written as it is.
 	_ = p.rc.SetWriteDeadline(p.now().Add(stallLimit))
 	return p.ResponseWriter.Write(b)
-}
-
-func (p pacedWriter) WriteHeader(code int) {
-	_ = p.rc.SetWriteDeadline(p.now().Add(stallLimit))
-	p.ResponseWriter.WriteHeader(code)
 }
