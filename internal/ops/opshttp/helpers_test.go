@@ -124,6 +124,26 @@ func appPasswordSuccesses() map[ops.Op]fakeAnswer {
 	}
 }
 
+// A fakeVolume is the volume seam's counterpart to fakeAdmin.
+type fakeVolume struct {
+	answers map[ops.Op]fakeAnswer
+	calls   []fakeCall
+}
+
+func (f *fakeVolume) ServedVolume(_ context.Context, actor identity.Actor, req ops.ServedVolumeRequest) (ops.ServedVolumeResponse, error) {
+	return answer[ops.ServedVolumeResponse](f.answers, &f.calls, ops.OpServedVolume, actor, req)
+}
+
+// volumeSuccesses configures served_volume to succeed with one app
+// password's row.
+func volumeSuccesses() map[ops.Op]fakeAnswer {
+	return map[ops.Op]fakeAnswer{
+		ops.OpServedVolume: {resp: ops.ServedVolumeResponse{WeekStreams: 12, Rows: []ops.VolumeRow{
+			{UserID: testID, Username: "ann", DisplayName: "Ann", AppPasswordID: new(testID), AppPasswordName: "Feishin", Bytes: 20_000_000, Tracks: 2},
+		}}},
+	}
+}
+
 func answer[T any](answers map[ops.Op]fakeAnswer, calls *[]fakeCall, op ops.Op, actor identity.Actor, req any) (T, error) {
 	*calls = append(*calls, fakeCall{op: op, actor: actor, req: req})
 	var zero T
@@ -343,6 +363,7 @@ type fixture struct {
 	subs     *fakeSubmissions
 	pics     *fakePictures
 	pass     *fakeAppPasswords
+	vol      *fakeVolume
 	verified int
 	log      *bytes.Buffer
 }
@@ -355,13 +376,14 @@ func newFixture(t *testing.T, decide Verifier) *fixture {
 		subs:  &fakeSubmissions{answers: submissionSuccesses()},
 		pics:  &fakePictures{answers: pictureSuccesses()},
 		pass:  &fakeAppPasswords{answers: appPasswordSuccesses()},
+		vol:   &fakeVolume{answers: volumeSuccesses()},
 		log:   &bytes.Buffer{},
 	}
 	verify := func(w http.ResponseWriter, r *http.Request) (identity.Actor, ops.Privilege, error) {
 		f.verified++
 		return decide(w, r)
 	}
-	h, err := NewMount(f.admin, f.subs, f.pics, f.pass, f.pass, testPrefix(t), verify, slog.New(slog.NewTextHandler(f.log, nil)))
+	h, err := NewMount(f.admin, f.subs, f.pics, f.pass, f.pass, f.vol, testPrefix(t), verify, slog.New(slog.NewTextHandler(f.log, nil)))
 	if err != nil {
 		t.Fatalf("NewMount: %v", err)
 	}
@@ -376,7 +398,7 @@ func newFixture(t *testing.T, decide Verifier) *fixture {
 // operationCalls is the number of calls the seams under f have
 // received.
 func operationCalls(f *fixture) int {
-	return len(f.admin.calls) + len(f.subs.calls) + len(f.pics.calls) + len(f.pass.calls)
+	return len(f.admin.calls) + len(f.subs.calls) + len(f.pics.calls) + len(f.pass.calls) + len(f.vol.calls)
 }
 
 // do sends one request to target, which follows the mount's v1 base
