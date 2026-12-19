@@ -24,9 +24,13 @@ const window = 24 * time.Hour
 // the week the admin's stream total covers, with a day to spare.
 const retention = 8 * 24 * time.Hour
 
-// countWait bounds the write that records an answer and the notice
-// that may follow it.
+// countWait bounds the write that records an answer.
 const countWait = 10 * time.Second
+
+// noticeWait bounds the notice's admin read and every send, apart from
+// the write before it, so a write that waited long leaves the mail its
+// whole time.
+const noticeWait = 10 * time.Second
 
 // Config is what [New] builds a [Meter] from. Every field must be set.
 type Config struct {
@@ -103,17 +107,25 @@ func (c *Counted) Write(b []byte) (int, error) {
 // reaches the connection beneath it.
 func (c *Counted) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 
-// Done writes the answer's served row. The row names the track or
-// album only when the answer sent bytes from the file's first byte: a
-// range that starts later adds bytes and no track. The request's
-// context may already be cancelled by a client that hung up, so the
-// write runs on a context of its own. A failure is logged; the answer
-// has already gone.
+// Done writes the answer's served row, once it has sent any bytes: an
+// answer that sent none, a HEAD or a 304 among them, adds nothing to a
+// sum and writes nothing. The row names the track or album only when the
+// answer sent the file's first byte: a range that starts later adds
+// bytes and no track. What the answer buffered is flushed first, so the
+// client is not kept waiting on the store. The request's context may
+// already be cancelled by a client that hung up, so the write runs on a
+// context of its own. A failure is logged; the answer has already gone.
 func (c *Counted) Done() {
+	if c.bytes == 0 {
+		return
+	}
+	// A writer that cannot flush, or a connection already gone, leaves
+	// nothing to wait for.
+	_ = http.NewResponseController(c.ResponseWriter).Flush()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.r.Context()), countWait)
 	defer cancel()
 	s := c.s
-	if c.bytes == 0 || !fromStart(c.status, c.r.Header.Get("Range")) {
+	if !fromStart(c.status, c.r.Header.Get("Range")) {
 		s.Track, s.Album = id.ID{}, id.ID{}
 	}
 	if err := c.m.served(ctx, s, c.bytes); err != nil {
@@ -122,17 +134,19 @@ func (c *Counted) Done() {
 }
 
 // fromStart reports whether an answer of status, to a request with the
-// Range header ranges, began at the file's first byte. A 206 serves the
-// ranges in the order the request lists them, so its first byte is the
-// first range's start.
+// Range header ranges, sent the file's first byte: a 200, or a 206 one of
+// whose ranges starts at 0, as "bytes=1-,0-0" does.
 func fromStart(status int, ranges string) bool {
 	switch status {
 	case http.StatusOK:
 		return true
 	case http.StatusPartialContent:
-		first, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(ranges), "bytes="), ",")
-		start, _, ok := strings.Cut(strings.TrimSpace(first), "-")
-		return ok && strings.TrimLeft(start, "0") == "" && start != ""
+		for spec := range strings.SplitSeq(strings.TrimPrefix(strings.TrimSpace(ranges), "bytes="), ",") {
+			start, _, ok := strings.Cut(strings.TrimSpace(spec), "-")
+			if ok && start != "" && strings.TrimLeft(start, "0") == "" {
+				return true
+			}
+		}
 	}
 	return false
 }
@@ -145,15 +159,21 @@ var errUnknownAppPassword = errors.New("no such app password")
 // counted against the member who holds s's app password, prunes the
 // rows past retention, and tells the admins when the answer carried the
 // member past the notice line. Only an answer that sent a track or an
-// album can move the count, so only such an answer reads it.
+// album can move the count, so only such an answer reads it. A floor
+// that cannot be read skips the notice check, never the row.
 func (m *Meter) served(ctx context.Context, s Source, n int64) error {
-	floor, err := m.cfg.Floor(ctx)
-	if err != nil {
-		return fmt.Errorf("read the notice floor: %w", err)
+	moves := !s.Track.IsZero() || !s.Album.IsZero()
+	var floor int
+	if moves {
+		var err error
+		if floor, err = m.cfg.Floor(ctx); err != nil {
+			m.cfg.Logger.Error("volume: read the notice floor, checking no notice", "error", err)
+			moves = false
+		}
 	}
 	now := m.cfg.Now()
 	var crossed *crossing
-	err = m.cfg.Store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+	err := m.cfg.Store.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
 		var user id.ID
 		err := tx.QueryRow(ctx, `INSERT INTO served (id, user_id, credential_id, track_id, album_id, bytes, served_at)
 			SELECT ?, user_id, id, ?, ?, ?, ? FROM app_passwords WHERE id = ? RETURNING user_id`,
@@ -169,7 +189,7 @@ func (m *Meter) served(ctx context.Context, s Source, n int64) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM served WHERE served_at < ?`, now.Add(-retention).UnixMicro()); err != nil {
 			return fmt.Errorf("prune the served rows: %w", err)
 		}
-		if s.Track.IsZero() && s.Album.IsZero() {
+		if !moves {
 			return nil
 		}
 		crossed, err = cross(ctx, tx, user, floor, now)
