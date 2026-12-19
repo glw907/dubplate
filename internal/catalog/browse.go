@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -155,14 +156,19 @@ func ArtistAlbums(ctx context.Context, h *store.Handle, v Viewer, artist id.ID) 
 	return a, albums, nil
 }
 
-// A SongView is one track as browsing shows it. Artist is the track's first
-// credited artist, or its album's where the track credits none, zero
-// when neither does. Duration is in whole seconds, rounded half up, and
-// BitRate in kilobits a second over the whole file. Suffix is the
-// file's extension, lowercase, with no dot.
+// A SongView is one track as browsing shows it. Credits are every artist
+// the track credits, in credit order, or its album's where the track
+// credits none, and Artist is the first of them, zero when there is none.
+// AlbumArtist is the album's first credited artist, zero when it credits
+// none, and AlbumArtistName the album's artist as its tags name it.
+// Duration is in whole seconds, rounded half up, and BitRate in kilobits
+// a second over the whole file. Suffix is the file's extension,
+// lowercase, with no dot.
 type SongView struct {
-	ID, Album, Artist              id.ID
+	ID, Album, Artist, AlbumArtist id.ID
 	Title, AlbumTitle, ArtistName  string
+	AlbumArtistName                string
+	Credits                        []CreditedArtist
 	Track, Disc, Year              int
 	Genre                          string
 	Size                           int64
@@ -173,27 +179,48 @@ type SongView struct {
 	MBID                           string
 }
 
+// A CreditedArtist is one artist a track or an album credits.
+type CreditedArtist struct {
+	ID   id.ID  `json:"id"`
+	Name string `json:"name"`
+}
+
 // songColumns are a SongView's columns over tracks t and their albums a.
+// The last is the credits, a JSON array of CreditedArtist.
 const songColumns = `t.id, t.album_id,
-	coalesce((SELECT ta.artist_id FROM track_artists ta WHERE ta.track_id = t.id ORDER BY ta.position LIMIT 1),
-		(SELECT aa.artist_id FROM album_artists aa WHERE aa.album_id = t.album_id ORDER BY aa.position LIMIT 1), zeroblob(16)),
-	t.title, a.title, t.artist, t.track, t.disc, coalesce(a.year, 0), coalesce(t.genre, ''), t.size, t.rel_path,
-	t.samples, t.bits_per_sample, t.sample_rate, t.channels, a.admitted_at, coalesce(t.mb_recording_id, '')`
+	coalesce((SELECT aa.artist_id FROM album_artists aa WHERE aa.album_id = t.album_id ORDER BY aa.position LIMIT 1), zeroblob(16)),
+	t.title, a.title, t.artist, a.artist, t.track, t.disc, coalesce(a.year, 0), coalesce(t.genre, ''), t.size, t.rel_path,
+	t.samples, t.bits_per_sample, t.sample_rate, t.channels, a.admitted_at, coalesce(t.mb_recording_id, ''),
+	coalesce(nullif((SELECT json_group_array(json_object('id', lower(hex(ar.id)), 'name', ar.name) ORDER BY ta.position)
+			FROM track_artists ta JOIN artists ar ON ar.id = ta.artist_id WHERE ta.track_id = t.id), '[]'),
+		(SELECT json_group_array(json_object('id', lower(hex(ar.id)), 'name', ar.name) ORDER BY aa.position)
+			FROM album_artists aa JOIN artists ar ON ar.id = aa.artist_id WHERE aa.album_id = t.album_id))`
 
 // scanSong scans one of a query's rows, or the one row QueryRow found.
 func scanSong(rows interface{ Scan(dest ...any) error }) (SongView, error) {
 	var s SongView
 	var rel []byte
 	var samples, admitted int64
-	err := rows.Scan(&s.ID, &s.Album, &s.Artist, &s.Title, &s.AlbumTitle, &s.ArtistName, &s.Track, &s.Disc, &s.Year,
-		&s.Genre, &s.Size, &rel, &samples, &s.BitDepth, &s.SampleRate, &s.Channels, &admitted, &s.MBID)
+	var credits string
+	err := rows.Scan(&s.ID, &s.Album, &s.AlbumArtist, &s.Title, &s.AlbumTitle, &s.ArtistName,
+		&s.AlbumArtistName, &s.Track, &s.Disc, &s.Year,
+		&s.Genre, &s.Size, &rel, &samples, &s.BitDepth, &s.SampleRate, &s.Channels, &admitted, &s.MBID, &credits)
+	if err != nil {
+		return s, err
+	}
+	if err := json.Unmarshal([]byte(credits), &s.Credits); err != nil {
+		return s, fmt.Errorf("decode track %s's credits: %w", s.ID, err)
+	}
+	if len(s.Credits) > 0 {
+		s.Artist = s.Credits[0].ID
+	}
 	s.Suffix = strings.ToLower(strings.TrimPrefix(path.Ext(string(rel)), "."))
 	if s.SampleRate > 0 && samples > 0 {
 		s.Duration = int((samples + int64(s.SampleRate)/2) / int64(s.SampleRate))
 		s.BitRate = int(math.Round(float64(s.Size) * 8 * float64(s.SampleRate) / float64(samples) / 1000))
 	}
 	s.Admitted = store.TimeFromMicros(admitted)
-	return s, err
+	return s, nil
 }
 
 // AlbumSongs returns album and its tracks, by disc and track, when v can

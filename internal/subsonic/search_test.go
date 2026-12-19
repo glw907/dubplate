@@ -254,22 +254,31 @@ func TestSearch(t *testing.T) {
 		{
 			name:  "search3's body",
 			query: "search3?query=Bjork",
-			json: r(`"searchResult3":{"artist":[{"id":"{bjork}","name":"Björk","albumCount":1,"musicBrainzId":"","sortName":"Björk"}],`+
-				`"album":[{"id":"{homogenic}","name":"Homogenic","artist":"Björk","artistId":"{bjork}","songCount":3,"duration":3,`+
-				`"created":"2023-11-14T22:18:20Z","musicBrainzId":""}],"song":[]}`, ids...),
-			xml: r(`<searchResult3><artist id="{bjork}" name="Björk" albumCount="1" sortName="Björk"></artist>`+
-				`<album id="{homogenic}" name="Homogenic" artist="Björk" artistId="{bjork}" songCount="3" duration="3" created="2023-11-14T22:18:20Z"></album>`+
+			json: r(`"searchResult3":{"artist":[{"id":"{bjork}","name":"Björk","coverArt":"{bjork}","albumCount":1,"musicBrainzId":"",`+
+				`"sortName":"Björk"}],"album":[{"id":"{homogenic}","name":"Homogenic","artist":"Björk","artistId":"{bjork}",`+
+				`"coverArt":"{homogenic}","songCount":3,"duration":3,"created":"2023-11-14T22:18:20Z","version":"","genres":[],`+
+				`"musicBrainzId":"","discTitles":[],"originalReleaseDate":{},"releaseDate":{},"releaseTypes":[],"recordLabels":[],`+
+				`"moods":[],"artists":[{"id":"{bjork}","name":"Björk"}],"displayArtist":"Björk","explicitStatus":""}],"song":[]}`, ids...),
+			xml: r(`<searchResult3><artist id="{bjork}" name="Björk" coverArt="{bjork}" albumCount="1" sortName="Björk"></artist>`+
+				`<album id="{homogenic}" name="Homogenic" artist="Björk" artistId="{bjork}" coverArt="{homogenic}" songCount="3" duration="3" `+
+				`created="2023-11-14T22:18:20Z" displayArtist="Björk"><artists id="{bjork}" name="Björk"></artists></album>`+
 				`</searchResult3>`, ids...),
 		},
 		{
 			name:  "search2's body",
 			query: "search2?query=Bjork",
 			json: r(`"searchResult2":{"artist":[{"id":"{bjork}","name":"Björk"}],"album":[{"id":"{homogenic}","parent":"{bjork}",`+
-				`"isDir":true,"title":"Homogenic","album":"Homogenic","artist":"Björk","duration":3,"created":"2023-11-14T22:18:20Z",`+
-				`"artistId":"{bjork}","mediaType":"album","musicBrainzId":""}],"song":[]}`, ids...),
+				`"isDir":true,"title":"Homogenic","album":"Homogenic","artist":"Björk","coverArt":"{homogenic}","duration":3,`+
+				`"created":"2023-11-14T22:18:20Z","artistId":"{bjork}","mediaType":"album","musicBrainzId":"",`+
+				`"artists":[{"id":"{bjork}","name":"Björk"}],"albumArtists":[{"id":"{bjork}","name":"Björk"}],`+
+				`"displayAlbumArtist":"Björk","bpm":0,"comment":"","isrc":[],"genres":[],"replayGain":{},"moods":[],`+
+				`"displayArtist":"Björk","contributors":[],"displayComposer":"","explicitStatus":"","groupings":[],"works":[],`+
+				`"movements":[]}],"song":[]}`, ids...),
 			xml: r(`<searchResult2><artist id="{bjork}" name="Björk"></artist><album id="{homogenic}" parent="{bjork}" isDir="true" `+
-				`title="Homogenic" album="Homogenic" artist="Björk" duration="3" created="2023-11-14T22:18:20Z" `+
-				`artistId="{bjork}" mediaType="album"></album></searchResult2>`, ids...),
+				`title="Homogenic" album="Homogenic" artist="Björk" coverArt="{homogenic}" duration="3" created="2023-11-14T22:18:20Z" `+
+				`artistId="{bjork}" mediaType="album" displayAlbumArtist="Björk" displayArtist="Björk"><artists id="{bjork}" name="Björk"></artists>`+
+				`<albumArtists id="{bjork}" name="Björk"></albumArtists></album>`+
+				`</searchResult2>`, ids...),
 		},
 		{
 			name:  "no query",

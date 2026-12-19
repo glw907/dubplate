@@ -301,37 +301,6 @@
     "slice": "slice 3"
   },
   {
-    "id": "L-20",
-    "area": "`getScanStatus` fields",
-    "divergence": "by-design",
-    "sources": [
-      "dubplate",
-      "navidrome"
-    ],
-    "oracle": "Emits scanner state and vendor fields (`lastScan`, `scanType`, `folderCount`, `elapsedTime`) outside both contracts",
-    "dubplate": "`scanning: false`, `count` of admitted tracks, and `lastScan` set to the catalog's last change, on the known-deviation list",
-    "evidence": "`[contract]` Q3 (\"Residuals\"); `[clients]` §2b (Rufin's freshness marker); `[record]` §18 item 7",
-    "test": "Slice 3; roster: Rufin skips a full refresh",
-    "state": "owed",
-    "slice": "slice 3"
-  },
-  {
-    "id": "L-21",
-    "area": "`startScan`",
-    "divergence": "by-design",
-    "sources": [
-      "dubplate",
-      "navidrome",
-      "gonic"
-    ],
-    "oracle": "Starts a library scan",
-    "dubplate": "No scan exists, since the catalog is the index (spec `:180-186`); answers the current scan status",
-    "evidence": "`[clients]` §2a, §2b, §2d; `[record]` §1",
-    "test": "Slice 3",
-    "state": "owed",
-    "slice": "slice 3"
-  },
-  {
     "id": "L-22",
     "area": "`getUser` for another username",
     "divergence": "oracle-wrong",
@@ -764,21 +733,6 @@
     "test": "Slice 7; slice 8 for the import",
     "state": "owed",
     "slice": "slice 7"
-  },
-  {
-    "id": "L-51",
-    "area": "The folder view against Navidrome",
-    "divergence": "declared: folder view",
-    "sources": [
-      "dubplate",
-      "navidrome"
-    ],
-    "oracle": "A synthesized Artist/Album/Track tree and synthetic `path` values from tags",
-    "dubplate": "An empty `getIndexes` and error 70 from `getMusicDirectory`, graded against the contract and the spec, never against an oracle",
-    "evidence": "`[servers]` §8; `[record]` §12 (was D4-35)",
-    "test": "Slice 3: an empty `getIndexes` and error 70 from `getMusicDirectory`, asserted against the spec",
-    "state": "owed",
-    "slice": "slice 3"
   },
   {
     "id": "L-53",

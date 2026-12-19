@@ -179,8 +179,9 @@ func albumList(c *call) ([]catalog.AlbumView, bool) {
 	return albums, true
 }
 
-// albumChild is an album as a Child, the form getAlbumList answers.
-// Folder browsing is not offered, so an album's parent is its artist.
+// albumChild is an album as a Child, the form getAlbumList and search2
+// answer. Folder browsing is not offered, so an album's parent is its
+// artist. It carries the Child additions a song does, as the album's.
 type albumChild struct {
 	ID            string `json:"id" xml:"id,attr"`
 	Parent        string `json:"parent,omitempty" xml:"parent,attr,omitempty"`
@@ -190,11 +191,29 @@ type albumChild struct {
 	Artist        string `json:"artist" xml:"artist,attr"`
 	Year          int    `json:"year,omitempty" xml:"year,attr,omitempty"`
 	Genre         string `json:"genre,omitempty" xml:"genre,attr,omitempty"`
+	CoverArt      string `json:"coverArt" xml:"coverArt,attr"`
 	Duration      int    `json:"duration" xml:"duration,attr"`
 	Created       string `json:"created" xml:"created,attr"`
 	ArtistID      string `json:"artistId,omitempty" xml:"artistId,attr,omitempty"`
 	MediaType     string `json:"mediaType" xml:"mediaType,attr"`
 	MusicBrainzID string `json:"musicBrainzId" xml:"musicBrainzId,attr,omitempty"`
+
+	childCredits
+	childAdditions
+}
+
+// wireAlbumChild is a as a Child: its album artist is both its credit
+// and its album's.
+func wireAlbumChild(a catalog.AlbumView) albumChild {
+	artist := wireID(a.Artist)
+	return albumChild{
+		ID: a.ID.String(), Parent: artist, IsDir: true, Title: a.Title, Album: a.Title, Artist: a.ArtistName,
+		Year: a.Year, Genre: a.Genre, CoverArt: a.ID.String(), Duration: a.Duration, Created: wireTime(a.Admitted),
+		ArtistID: artist, MediaType: "album", MusicBrainzID: a.MBID,
+		Artists: artistRefs(a.Artist, a.ArtistName), AlbumArtists: artistRefs(a.Artist, a.ArtistName),
+		DisplayAlbumArtist: a.ArtistName,
+		childAdditions:     newChildAdditions(a.Genre, a.ArtistName),
+	}
 }
 
 type albumChildren struct {
@@ -208,12 +227,7 @@ func getAlbumList(c *call) {
 	}
 	out := albumChildren{Album: []albumChild{}}
 	for _, a := range albums {
-		w := wireAlbum(a)
-		out.Album = append(out.Album, albumChild{
-			ID: w.ID, Parent: w.ArtistID, IsDir: true, Title: w.Name, Album: w.Name, Artist: w.Artist,
-			Year: w.Year, Genre: w.Genre, Duration: w.Duration, Created: w.Created, ArtistID: w.ArtistID,
-			MediaType: "album", MusicBrainzID: w.MusicBrainzID,
-		})
+		out.Album = append(out.Album, wireAlbumChild(a))
 	}
 	c.reply(opensubsonic.Payload{Name: "albumList", Value: out})
 }
