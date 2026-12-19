@@ -148,6 +148,9 @@ func TestStreamOriginal(t *testing.T) {
 			if got := h.Get("Accept-Ranges"); got != "bytes" {
 				t.Errorf("Accept-Ranges = %q, want bytes", got)
 			}
+			if got := h.Get("Content-Security-Policy"); got != "default-src 'none'; sandbox" {
+				t.Errorf("Content-Security-Policy = %q, want the sandbox", got)
+			}
 		})
 	}
 
@@ -278,6 +281,10 @@ func TestDownload(t *testing.T) {
 	})
 
 	t.Run("an album", func(t *testing.T) {
+		// An extra executable on disk is a plain file in the zip.
+		if err := os.Chmod(filepath.Join(sh.root, "library/John Coltrane/Blue Train/booklet.pdf"), 0o755); err != nil {
+			t.Fatal(err)
+		}
 		rec := media(s, http.MethodGet, "download.view?id="+sh.blueTrain.String())
 		if rec.Code != http.StatusOK {
 			t.Fatalf("= %d %s, want 200", rec.Code, rec.Body)
@@ -291,6 +298,9 @@ func TestDownload(t *testing.T) {
 		}
 		if got := h.Get("X-Content-Type-Options"); got != "nosniff" {
 			t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
+		}
+		if got := h.Get("Content-Security-Policy"); got != "default-src 'none'; sandbox" {
+			t.Errorf("Content-Security-Policy = %q, want the sandbox", got)
 		}
 		checkZip(t, rec.Body.Bytes(), sh.files, []string{
 			"library/John Coltrane/Blue Train/01 Blue Train.flac",
@@ -342,8 +352,9 @@ func TestDownload(t *testing.T) {
 }
 
 // checkZip reads body as a zip and checks that it holds exactly the
-// entries names, in that order, each stored whole with the bytes files
-// holds for it, named by its path under its collection's root.
+// entries names, in that order, each stored whole as a plain 0644 file
+// with the bytes files holds for it, named by its path under its
+// collection's root.
 func checkZip(t *testing.T, body []byte, files map[string][]byte, names []string) {
 	t.Helper()
 	zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
@@ -365,6 +376,9 @@ func checkZip(t *testing.T, body []byte, files map[string][]byte, names []string
 	for i, f := range zr.File {
 		if f.Method != zip.Store {
 			t.Errorf("%s: method %d, want stored", f.Name, f.Method)
+		}
+		if f.Mode() != 0o644 {
+			t.Errorf("%s: mode %v, want -rw-r--r--", f.Name, f.Mode())
 		}
 		rc, err := f.Open()
 		if err != nil {
