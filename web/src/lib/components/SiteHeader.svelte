@@ -21,12 +21,14 @@ the header's edges stay in line with the page below.
 
 An admin also sees the listening volume link. No answer the app reads
 on every page says who is an admin, so the header goes by a hint this
-browser keeps: an admin page that loads as an admin's sets it
-({@link noteAdmin}), and a `forbidden` answer there or a sign-out clears
-it. The hint only shows a link; the server gates the page and its data.
-With the third control the bar no longer fits beside the wordmark, so
-for an admin the wordmark is read but not painted at every width, and
-the bar wraps to a second row rather than clip on a phone.
+browser keeps. Any admin document the server served sets it, since the
+server answers a non-admin there with a page that loads no app, and so
+does an admin read that goes through ({@link noteAdmin}); a `forbidden`
+answer there or a sign-out clears it. The hint only shows a link; the
+server gates the page and its data. With the third control the admin's
+bar keeps every gap and padding at its narrow step so the wordmark still
+fits from `sm`, and below `sm` the bar wraps to a second row rather than
+clip.
 
 Sign-out leaves for the login page's signed-out state only when the
 server answers 2xx with `signed_out`. Any other answer leaves the
@@ -34,7 +36,34 @@ member here, still signed in, and announces why through the layout's
 live region.
 -->
 <script lang="ts" module>
+  import { resolve } from '$app/paths';
+
   const ADMIN_HINT_KEY = 'dubplate-admin';
+
+  /** The documents the server answers only behind its admin gate. */
+  const ADMIN_DOCUMENTS: string[] = [
+    resolve('members'),
+    resolve('server-settings'),
+    resolve('covers-and-photos'),
+    resolve('set-up'),
+    resolve('listening-volume'),
+    resolve('app-passwords/admin')
+  ];
+
+  /**
+   * Whether the server answered this browser's document load with an
+   * admin document. The server answers a non-admin there with its own
+   * not-found page, which loads no app, so an app that booted on one of
+   * these paths was served to an admin.
+   */
+  function servedAsAdmin(): boolean {
+    try {
+      const entry = globalThis.performance?.getEntriesByType('navigation')[0];
+      return entry !== undefined && ADMIN_DOCUMENTS.includes(new URL(entry.name).pathname);
+    } catch {
+      return false;
+    }
+  }
 
   function readAdminHint(): boolean {
     try {
@@ -60,11 +89,12 @@ live region.
       // A browser that refuses storage keeps the hint for this page only.
     }
   }
+
+  if (servedAsAdmin()) noteAdmin(true);
 </script>
 
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
@@ -98,27 +128,27 @@ live region.
 </script>
 
 <header class="site-header bg-neutral text-neutral-content">
-  <div class={['navbar content-measure gap-2 xs:gap-4', adminHint ? 'min-h-16 flex-wrap' : 'h-16']}>
-    <nav class={['navbar-start w-auto flex-1 gap-1 xs:gap-4', adminHint && 'flex-wrap']}>
+  <div class={['navbar content-measure', adminHint ? 'min-h-16 flex-wrap gap-1' : 'h-16 gap-2 xs:gap-4']}>
+    <nav class={['navbar-start w-auto flex-1', adminHint ? 'flex-wrap gap-1' : 'gap-1 xs:gap-4']}>
       <a href={resolve('upload')} class="flex min-h-11 shrink-0 items-center gap-1 text-neutral-content xs:gap-2">
         <Mark size={32} class="size-6 xs:size-8" />
-        <span class={['display sr-only text-xl xs:text-2xl', !adminHint && 'sm:not-sr-only']}>dubplate</span>
+        <span class="display sr-only text-xl xs:text-2xl sm:not-sr-only">dubplate</span>
       </a>
       <a
         href={resolve('app-passwords')}
-        class="btn btn-ghost px-2 text-neutral-content xs:px-4"
+        class={['btn btn-ghost px-2 text-neutral-content', !adminHint && 'xs:px-4']}
         aria-current={page.url.pathname === resolve('app-passwords') ? 'page' : undefined}>{APP_PASSWORDS_TITLE}</a
       >
       {#if adminHint}
         <a
           href={resolve('listening-volume')}
-          class="btn btn-ghost px-2 text-neutral-content xs:px-4"
+          class="btn btn-ghost px-2 text-neutral-content"
           aria-current={page.url.pathname === resolve('listening-volume') ? 'page' : undefined}>{LISTENING_VOLUME_TITLE}</a
         >
       {/if}
     </nav>
     <div class="navbar-end ms-auto w-auto gap-1 xs:gap-2">
-      <button type="button" class="btn btn-ghost px-2 text-neutral-content xs:px-4" onclick={signOut}>{SIGN_OUT_CONTROL}</button>
+      <button type="button" class={['btn btn-ghost px-2 text-neutral-content', !adminHint && 'xs:px-4']} onclick={signOut}>{SIGN_OUT_CONTROL}</button>
       <label class="swap h-11 w-11">
         <input
           type="checkbox"

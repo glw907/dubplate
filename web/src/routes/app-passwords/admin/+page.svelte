@@ -41,6 +41,7 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
 
   const CAP_KEY = 'DUBPLATE_APP_PASSWORD_CAP';
   const OUTCOME_ID = 'admin-app-password-outcome';
+  const OUTCOME_TEXT_ID = 'admin-app-password-outcome-text';
 
   // Set on each read: whether the server counts addresses, and the
   // library's own limit, null when the settings list carries no value.
@@ -69,8 +70,13 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
 
   const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
-  // What the admin has typed into each member's limit field, by user id.
-  let caps = $state<Record<string, string>>({});
+  // What the admin has typed into each member's limit field, by user id:
+  // a number, or null for a field emptied to use the library's limit. A
+  // member with no key has an untouched field, which no answer fills,
+  // since the list carries no member's own limit; its Save writes nothing.
+  let caps = $state<Record<string, number | null>>({});
+  // The member whose last limit save was refused, so that field says so until edited.
+  let refusedCap = $state<string | null>(null);
 
   let pending = $state.raw<MemberAppPassword | null>(null);
   // The control that opened the confirm step, which gets focus back when it closes.
@@ -91,32 +97,41 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
   function remove(appPassword: MemberAppPassword): void {
     // A confirmed removal moves focus itself, once it has settled.
     opener = null;
-    // Focus goes to the list whether or not the row went: the re-read
-    // after a refusal may have dropped it too.
-    const settle = async (): Promise<void> => {
-      await tick();
-      listLine?.focus();
-    };
+    // A removal that went through moves focus to the list; a refused one
+    // moves it to the line that says why.
     const again = (): Promise<void> =>
       list.write({
         call: () => removeAppPassword(appPassword.appPasswordId),
         done: () => removedAppPasswordLine(appPassword.name, appPassword.displayName),
         again,
-        succeeded: settle,
-        refused: settle
+        succeeded: async () => {
+          await tick();
+          listLine?.focus();
+        },
+        refused: focusOutcome
       });
     void again();
   }
 
+  async function focusOutcome(): Promise<void> {
+    await tick();
+    document.getElementById(OUTCOME_TEXT_ID)?.focus();
+  }
+
   function saveCap(event: SubmitEvent, member: { userId: string; displayName: string }): void {
     event.preventDefault();
-    const typed = (caps[member.userId] ?? '').trim();
-    const cap = typed === '' ? null : Number(typed);
+    if (!(member.userId in caps)) return;
+    refusedCap = null;
+    const cap = caps[member.userId] ?? null;
     const again = (): Promise<void> =>
       list.write({
         call: () => setAppPasswordCap(member.userId, cap),
         done: () => capSavedLine(member.displayName),
-        again
+        again,
+        refused: async () => {
+          refusedCap = member.userId;
+          await focusOutcome();
+        }
       });
     void again();
   }
@@ -132,14 +147,15 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div
       id="admin-app-password-list"
-      class="wide-region overflow-x-auto rounded-box border-2 border-base-content bg-base-100"
+      class="table-frame wide-region overflow-x-auto rounded-box border-2 bg-base-100"
       role="region"
       aria-label={MEMBERS_APP_PASSWORDS_TITLE}
       tabindex="0"
       bind:this={listLine}
     >
       <table class="table">
-        <thead>
+        <!-- Full ink: the table's own 60% head color measures 4.23:1 on the day page. -->
+        <thead class="text-base-content">
           <tr>
             <th scope="col">{ADMIN_LIST_COLUMNS.name}</th>
             <th scope="col">{ADMIN_LIST_COLUMNS.member}</th>
@@ -154,9 +170,9 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
             <tr>
               <th scope="row" class="font-medium break-words">{appPassword.name}</th>
               <td>{appPassword.displayName}</td>
-              <td class="font-mono text-sm whitespace-nowrap">{dates.format(appPassword.createdAt)}</td>
-              <td class="font-mono text-sm whitespace-nowrap">{appPassword.lastUsedAt ? dates.format(appPassword.lastUsedAt) : NEVER_USED}</td>
-              {#if addressesCounted}<td class="font-mono text-sm">{appPassword.addresses ?? ''}</td>{/if}
+              <td class="font-mono text-xs whitespace-nowrap">{dates.format(appPassword.createdAt)}</td>
+              <td class="font-mono text-xs whitespace-nowrap">{appPassword.lastUsedAt ? dates.format(appPassword.lastUsedAt) : NEVER_USED}</td>
+              {#if addressesCounted}<td class="font-mono text-xs">{appPassword.addresses ?? ''}</td>{/if}
               <td class="text-end">
                 <button
                   type="button"
@@ -186,10 +202,16 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
               min="0"
               max="100"
               step="1"
-              class="input w-28"
-              aria-describedby={libraryCap === null ? undefined : `cap-hint-${member.userId}`}
-              bind:value={() => caps[member.userId] ?? '', (v) => (caps[member.userId] = v === null || v === undefined ? '' : String(v))}
+              class={['input w-28', refusedCap === member.userId && 'input-error']}
+              aria-invalid={refusedCap === member.userId || undefined}
+              aria-describedby={[libraryCap !== null && `cap-hint-${member.userId}`, refusedCap === member.userId && OUTCOME_ID].filter(Boolean).join(' ') ||
+                undefined}
+              oninput={() => {
+                if (refusedCap === member.userId) refusedCap = null;
+              }}
+              bind:value={caps[member.userId]}
             />
+            <!-- A plain button: one Save per member, so no row's is the page's one primary action. -->
             <button type="submit" class="btn" aria-disabled={list.busy || undefined}
               >{SETTING_SAVE}<span class="sr-only">{` ${CAP_LABEL}, ${member.displayName}`}</span></button
             >
@@ -200,12 +222,19 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
     {/each}
   {/if}
 
-  <WriteNotice notice={list.notice} id={OUTCOME_ID} />
+  <WriteNotice notice={list.notice} id={OUTCOME_ID} textId={OUTCOME_TEXT_ID} />
 
   <RemoveDialog {pending} onconfirm={remove} onclose={onConfirmClose} />
 </AdminPage>
 
 <style>
+  /* The framed object rule the component layer gives a card or a list:
+     the keyline border and the printed 3px shadow. */
+  .table-frame {
+    border-color: var(--keyline-base);
+    box-shadow: 3px 3px 0 0 color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent);
+  }
+
   /* Six columns need more than the 40rem measure. From 48rem the table
      widens past it, centered on the page, and narrower screens scroll it. */
   @media (min-width: 48rem) {

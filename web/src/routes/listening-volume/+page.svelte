@@ -23,7 +23,7 @@ keeps what the admin typed across a refused save.
   import { noteAdmin } from '#lib/components/SiteHeader.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
   import { failureText } from '#lib/feedback.js';
-  import { SETTING_APPLY, SETTING_INVALID_VALUE, SETTING_SAVE } from '#lib/copy/deck.js';
+  import { ENVIRONMENT_ONLY_LINE, SETTING_APPLY, SETTING_INVALID_VALUE, SETTING_SAVE, environmentValueLine } from '#lib/copy/deck.js';
   import {
     MEMBERS_APP_PASSWORDS_TITLE,
     LISTENING_VOLUME_TITLE,
@@ -41,10 +41,15 @@ keeps what the admin typed across a refused save.
   const OUTCOME_ID = 'volume-outcome';
 
   let weekStreams = $state(0);
-  // The floor in force, as the last read found it, and what the field holds.
-  let floor = $state('');
-  let draft = $state('');
+  // The floor in force, as the last read found it, and what the field
+  // holds: null for an empty field, which the field's `required` keeps
+  // from a save.
+  let floor = $state<number | null>(null);
+  let draft = $state<number | null>(null);
+  // Set when the server's environment file sets the floor, which only that file changes.
+  let environmentValue = $state<string | null>(null);
   let refused = $state(false);
+  const counts = new Intl.NumberFormat();
 
   async function read(): Promise<Result<VolumeRow[]>> {
     const [volume, settings] = await Promise.all([servedVolume(), listSettings()]);
@@ -55,7 +60,9 @@ keeps what the admin typed across a refused save.
     if (settings.kind !== 'ok') return settings;
     noteAdmin(true);
     weekStreams = volume.value.weekStreams;
-    const stored = settings.value.find((s) => s.key === FLOOR_KEY)?.value ?? '';
+    const setting = settings.value.find((s) => s.key === FLOOR_KEY);
+    environmentValue = setting?.source === 'environment' ? (setting.value ?? '') : null;
+    const stored = setting?.value !== undefined && /^\d+$/.test(setting.value) ? Number(setting.value) : null;
     // The field follows the stored value until the admin edits it.
     if (draft === floor) draft = stored;
     floor = stored;
@@ -66,14 +73,17 @@ keeps what the admin typed across a refused save.
 
   function save(event: SubmitEvent): void {
     event.preventDefault();
+    if (draft === null) return;
     refused = false;
-    const value = draft.trim();
+    const value = String(draft);
     const again = (): Promise<void> =>
       list.write({
         call: () => setSetting(FLOOR_KEY, value),
         done: (write) => `${SAVED} ${SETTING_APPLY[write.apply]}`,
         again,
-        wording: (failure) => (failure.kind === 'refused' && failure.code === 'invalid_request' ? SETTING_INVALID_VALUE : failureText(failure)),
+        // As on the server settings page: a refusal with no detail is a value the key does not take.
+        wording: (failure) =>
+          failure.kind === 'refused' && failure.code === 'invalid_request' && !failure.detail ? SETTING_INVALID_VALUE : failureText(failure),
         refused: (failure) => {
           refused = failure.kind === 'refused' && failure.code === 'invalid_request';
         }
@@ -92,9 +102,16 @@ keeps what the admin typed across a refused save.
   {:else}
     <!-- The region scrolls sideways on a narrow screen, so it takes focus for the keyboard. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div id="volume-rows" class="overflow-x-auto rounded-box border-2 border-base-content bg-base-100" role="region" aria-label={LISTENING_VOLUME_TITLE} tabindex="0">
+    <div
+      id="volume-rows"
+      class="table-frame wide-region overflow-x-auto rounded-box border-2 bg-base-100"
+      role="region"
+      aria-label={LISTENING_VOLUME_TITLE}
+      tabindex="0"
+    >
       <table class="table">
-        <thead>
+        <!-- Full ink: the table's own 60% head color measures 4.23:1 on the day page. -->
+        <thead class="text-base-content">
           <tr>
             <th scope="col">{VOLUME_COLUMNS.member}</th>
             <th scope="col">{VOLUME_COLUMNS.source}</th>
@@ -107,8 +124,8 @@ keeps what the admin typed across a refused save.
             <tr>
               <th scope="row" class="font-medium">{row.displayName}</th>
               <td class="break-words">{row.shareId === null ? row.appPasswordName : SHARED_LINK}</td>
-              <td class="font-mono text-sm text-end whitespace-nowrap">{sizeOf(row.bytes)}</td>
-              <td class="font-mono text-sm text-end">{row.tracks}</td>
+              <td class="font-mono text-xs text-end whitespace-nowrap">{sizeOf(row.bytes)}</td>
+              <td class="font-mono text-xs text-end">{counts.format(row.tracks)}</td>
             </tr>
           {/each}
         </tbody>
@@ -116,6 +133,13 @@ keeps what the admin typed across a refused save.
     </div>
   {/if}
 
+  {#if environmentValue !== null}
+    <div class="flow [--flow-space:.25rem]">
+      <p class="font-semibold">{VOLUME_NOTICE_LABEL}</p>
+      <p class="font-mono text-sm">{environmentValueLine(environmentValue)}</p>
+      <p class="text-sm">{ENVIRONMENT_ONLY_LINE}</p>
+    </div>
+  {:else}
   <form class="flow" onsubmit={save}>
     <div class="fieldset">
       <label class="label whitespace-normal" for={FLOOR_ID}>{VOLUME_NOTICE_LABEL}</label>
@@ -133,12 +157,32 @@ keeps what the admin typed across a refused save.
           aria-invalid={refused || undefined}
           aria-describedby={refused ? OUTCOME_ID : undefined}
           oninput={() => (refused = false)}
-          bind:value={() => draft, (v) => (draft = v === null || v === undefined ? '' : String(v))}
+          bind:value={draft}
         />
-        <button type="submit" class="btn" aria-disabled={list.busy || undefined}>{SETTING_SAVE}</button>
+        <button type="submit" class="btn btn-primary" aria-disabled={list.busy || undefined}>{SETTING_SAVE}</button>
       </div>
     </div>
   </form>
+  {/if}
 
   <WriteNotice notice={list.notice} id={OUTCOME_ID} />
 </AdminPage>
+
+<style>
+  /* The framed object rule the component layer gives a card or a list:
+     the keyline border and the printed 3px shadow. */
+  .table-frame {
+    border-color: var(--keyline-base);
+    box-shadow: 3px 3px 0 0 color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent);
+  }
+
+  /* Four columns run past the 40rem measure. From 48rem the table
+     widens past it, centered on the page, and narrower screens scroll it. */
+  @media (min-width: 48rem) {
+    .wide-region {
+      --wide: min(48rem, 100vw - 4rem);
+      width: var(--wide);
+      margin-inline: calc((100% - var(--wide)) / 2);
+    }
+  }
+</style>

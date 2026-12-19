@@ -118,7 +118,7 @@ export const SHARED_LINK = 'Shared link';
 
 /** The week's streams, one total for everyone (ruling 5). */
 export function weekStreamsLine(n: number): string {
-  return `Streams this week, everyone: ${n}`;
+  return `Streams this week, everyone: ${n.toLocaleString()}`;
 }
 
 /** The volume view's empty state. */

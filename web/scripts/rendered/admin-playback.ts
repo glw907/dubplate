@@ -280,6 +280,8 @@ export async function adminPlaybackRows(kit: Kit): Promise<void> {
     const empty = await page.getByText(VOLUME_EMPTY, { exact: true }).isVisible();
     const week = await page.getByText(weekStreamsLine(0), { exact: true }).isVisible();
     const nav = await volumeNav(page);
+    const header = await headerClear(page);
+    const wordmarkWidth = (await page.locator('.site-header .display').boundingBox())?.width ?? 0;
     const field = page.getByLabel(VOLUME_NOTICE_LABEL, { exact: true });
     const shownFloor = await field.inputValue();
     await field.fill('1500');
@@ -288,11 +290,12 @@ export async function adminPlaybackRows(kit: Kit): Promise<void> {
     const settings = await call(page, kit.base, 'list_settings', {});
     const stored = ((settings.json.settings as { key: string; value?: string }[] | undefined) ?? []).find((s) => s.key === 'DUBPLATE_VOLUME_NOTICE_FLOOR')?.value;
     const reset = await call(page, kit.base, 'reset_setting', { key: 'DUBPLATE_VOLUME_NOTICE_FLOOR' });
-    const property = empty && week && nav.count === 1 && nav.current === 'page' && shownFloor === NOTICE_FLOOR && saved && stored === '1500';
+    const property =
+      empty && week && nav.count === 1 && nav.current === 'page' && header && wordmarkWidth > 40 && shownFloor === NOTICE_FLOOR && saved && stored === '1500';
     return {
       fixture: ready && status === 200 && reset.status === 200,
       property,
-      detail: `status ${status}; empty state ${empty}; week line ${week}; nav ${JSON.stringify(nav)}; field ${JSON.stringify(shownFloor)}; saved line ${saved}; stored ${JSON.stringify(stored)}; reset ${reset.status}`
+      detail: `status ${status}; empty state ${empty}; week line ${week}; nav ${JSON.stringify(nav)}; header clear ${header}; wordmark width ${wordmarkWidth}; field ${JSON.stringify(shownFloor)}; saved line ${saved}; stored ${JSON.stringify(stored)}; reset ${reset.status}`
     };
   });
 

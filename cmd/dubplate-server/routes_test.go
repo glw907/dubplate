@@ -285,6 +285,21 @@ func TestAdminPlaybackRoutes_ServeAdminsOnly(t *testing.T) {
 		})
 	}
 
+	// A signed-in non-admin meets the unclaimed path's 404 on the split's
+	// edges too: the admin path with a trailing slash, and every method.
+	for _, tt := range []struct{ method, target string }{
+		{http.MethodGet, "/dubplate/app-passwords/admin/"},
+		{http.MethodHead, "/dubplate/app-passwords/admin"},
+		{http.MethodPost, "/dubplate/app-passwords/admin"},
+		{http.MethodPost, "/dubplate/listening-volume"},
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, sessionRequest(tt.method, tt.target, member, "same-origin", ""))
+		if rec.Code != http.StatusNotFound || (tt.method != http.MethodHead && rec.Body.String() != unclaimed.Body.String()) {
+			t.Errorf("a non-admin's %s %s = %d %.60q, want the unclaimed path's 404", tt.method, tt.target, rec.Code, rec.Body)
+		}
+	}
+
 	own := get("/dubplate/app-passwords", member)
 	if own.Code != http.StatusOK || !strings.Contains(own.Body.String(), "<html") {
 		t.Errorf("a member's GET of their own app passwords page = %d %.80q, want the page", own.Code, own.Body)
