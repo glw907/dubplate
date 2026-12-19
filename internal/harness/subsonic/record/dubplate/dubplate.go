@@ -30,6 +30,7 @@ import (
 	"github.com/glw907/dubplate/internal/harness/subsonic/record"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
+	"github.com/glw907/dubplate/internal/intake"
 	"github.com/glw907/dubplate/internal/member"
 	"github.com/glw907/dubplate/internal/opensubsonic"
 	"github.com/glw907/dubplate/internal/store"
@@ -309,11 +310,9 @@ func commonDir(tracks []track) string {
 
 // add enters a in tx under its own submission, as admission does.
 func (a album) add(ctx context.Context, tx *store.Tx, coll id.ID, owner identity.UserID) error {
-	sub := id.New()
-	if _, err := tx.Exec(ctx, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state,
-		source, declared_bytes, reserved_bytes, created_at, updated_at)
-		VALUES (?, ?, ?, 'album', 'files', 'admitted', 'bought', 1, 0, 1, 1)`, sub, owner, coll); err != nil {
-		return fmt.Errorf("write submission: %w", err)
+	sub, err := intake.HarnessSubmission(ctx, tx, coll, owner, admittedAt)
+	if err != nil {
+		return err
 	}
 	artist, title := albumNames(a.tags)
 	artistSort := cmp.Or(deref(a.tags.AlbumArtistSort), artist)
