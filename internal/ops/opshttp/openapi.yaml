@@ -655,6 +655,29 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/Internal" }
         "503": { $ref: "#/components/responses/Unavailable" }
+  /served_volume:
+    post:
+      operationId: served_volume
+      summary: Read how much audio each member's app passwords and shares sent in the last 24 hours, for an admin.
+      description: >-
+        One row for each app password or share that sent bytes in the
+        last 24 hours, ordered by username, then name, with its bytes and
+        its distinct tracks sent from their first byte; an album's zip
+        counts each of its tracks. week_streams counts the songs sent
+        from their first byte to anyone in the last 7 days, as one total
+        for everyone. No row names a track, an album, or a time. A caller
+        who is not an admin answers forbidden.
+      requestBody: { $ref: "#/components/requestBodies/Empty" }
+      responses:
+        "200":
+          description: The last 24 hours' totals and the week's streams.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServedVolumeResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
 components:
   requestBodies:
     Empty:
@@ -1254,3 +1277,31 @@ components:
           oneOf:
             - { type: integer, minimum: 0, maximum: 100 }
             - { type: "null" }
+    VolumeRow:
+      type: object
+      required: [user_id, username, display_name, app_password_id, app_password_name, share_id, bytes, tracks]
+      properties:
+        user_id: { $ref: "#/components/schemas/UserID" }
+        username: { type: string }
+        display_name: { type: string }
+        app_password_id:
+          description: The app password that sent the bytes; null for a share.
+          oneOf:
+            - { $ref: "#/components/schemas/AppPasswordID" }
+            - { type: "null" }
+        app_password_name: { type: string, description: "The app password's name, kept after its removal; empty for a share." }
+        share_id:
+          description: The share that sent the bytes; null for an app password.
+          oneOf:
+            - { type: string, pattern: "^[0-9a-f]{32}$" }
+            - { type: "null" }
+        bytes: { type: integer, minimum: 0 }
+        tracks: { type: integer, minimum: 0 }
+    ServedVolumeResponse:
+      type: object
+      required: [rows, week_streams]
+      properties:
+        rows:
+          type: array
+          items: { $ref: "#/components/schemas/VolumeRow" }
+        week_streams: { type: integer, minimum: 0 }

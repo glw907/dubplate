@@ -37,6 +37,7 @@ import (
 	"github.com/glw907/dubplate/internal/settings"
 	"github.com/glw907/dubplate/internal/store"
 	"github.com/glw907/dubplate/internal/unidecode"
+	served "github.com/glw907/dubplate/internal/volume"
 )
 
 // newServeShell builds the shell the serve verb runs, owning prefix, and
@@ -174,7 +175,7 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	// the admin's list count the addresses an app password signs in from.
 	passwordOps := apppassops.New(passwords, proxyConfig.Trusted())
 	apiMount, err := opshttp.NewMount(adminService, in.Service(), pics.Service(in.Service(), cfg.WallValue(intake.StagingKey), shell.Logger()),
-		passwordOps, passwordOps, prefix, apiVerifier(adminConfig), adminConfig.Logger)
+		passwordOps, passwordOps, servedVolume{h: h}, prefix, apiVerifier(adminConfig), adminConfig.Logger)
 	if err != nil {
 		return nil, err
 	}
@@ -529,4 +530,25 @@ func tusVerifier(cfg auth.VerifyConfig) intake.Verifier {
 		}
 		return v.Identity.UserID, nil
 	}
+}
+
+// servedVolume answers served_volume from h's served rows, read at each
+// call. The volume package sits below the music API, which may not reach
+// the operation vocabulary, so the conversion to wire rows lives here.
+type servedVolume struct {
+	h *store.Handle
+}
+
+func (v servedVolume) ServedVolume(ctx context.Context, _ identity.Actor, _ ops.ServedVolumeRequest) (ops.ServedVolumeResponse, error) {
+	t, err := served.ReadTotals(ctx, v.h, time.Now())
+	if err != nil {
+		return ops.ServedVolumeResponse{}, err
+	}
+	// A JSON client reads an empty list, never null, when nothing was
+	// sent.
+	resp := ops.ServedVolumeResponse{Rows: make([]ops.VolumeRow, 0, len(t.Rows)), WeekStreams: t.WeekStreams}
+	for _, r := range t.Rows {
+		resp.Rows = append(resp.Rows, ops.VolumeRow(r))
+	}
+	return resp, nil
 }

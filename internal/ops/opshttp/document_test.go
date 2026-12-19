@@ -185,15 +185,16 @@ func operationNames(t *testing.T) []ops.Op {
 // so a name the table admits always has a route behind it.
 func TestRoutesCoverThePrivilegeTable(t *testing.T) {
 	var declared []ops.Op
-	for _, file := range []string{"../admin.go", "../submissions.go", "../pictures.go", "../apppass.go"} {
+	for _, file := range []string{"../admin.go", "../submissions.go", "../pictures.go", "../apppass.go", "../volume.go"} {
 		for _, name := range goConstants(t, file, "Op") {
 			declared = append(declared, ops.Op(name))
 		}
 	}
 	slices.Sort(declared)
 	if !slices.Contains(declared, ops.OpListMembers) || !slices.Contains(declared, ops.OpCancelSubmission) ||
-		!slices.Contains(declared, ops.OpUploadPicture) || !slices.Contains(declared, ops.OpCreateAppPassword) {
-		t.Fatalf("read %v from package ops, want the Op constants of all four files", declared)
+		!slices.Contains(declared, ops.OpUploadPicture) || !slices.Contains(declared, ops.OpCreateAppPassword) ||
+		!slices.Contains(declared, ops.OpServedVolume) {
+		t.Fatalf("read %v from package ops, want the Op constants of all five files", declared)
 	}
 	if got := operationNames(t); !slices.Equal(got, declared) {
 		t.Errorf("routes = %v, want %v", got, declared)
@@ -237,6 +238,8 @@ var requestSamples = map[ops.Op]string{
 	ops.OpListAppPasswords:    `{}`,
 	ops.OpRemoveAppPassword:   `{"app_password_id":"` + testHandle + `"}`,
 	ops.OpSetAppPasswordCap:   `{"user_id":"` + testHandle + `","cap":3}`,
+
+	ops.OpServedVolume: `{}`,
 }
 
 // TestDocument_PathsMatchTheCatalogBothWays proves every operation the
@@ -544,7 +547,7 @@ func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 	d := loadDocument(t, false)
 	parity := map[string][]any{
 		"Empty":                {ops.RemoveMemberResponse{}, ops.DemoteMemberResponse{}, ops.RemoveMyAppPasswordResponse{}, ops.RemoveAppPasswordResponse{}, ops.SetAppPasswordCapResponse{}},
-		"EmptyRequest":         {ops.ListMembersRequest{}, ops.ListSettingsRequest{}, ops.ListSubmissionsRequest{}, ops.ListSourceTokensRequest{}, ops.ListMyAppPasswordsRequest{}, ops.ListAppPasswordsRequest{}},
+		"EmptyRequest":         {ops.ListMembersRequest{}, ops.ListSettingsRequest{}, ops.ListSubmissionsRequest{}, ops.ListSourceTokensRequest{}, ops.ListMyAppPasswordsRequest{}, ops.ListAppPasswordsRequest{}, ops.ServedVolumeRequest{}},
 		"Member":               {ops.Member{}},
 		"ListMembersResponse":  {ops.ListMembersResponse{}},
 		"AddMemberRequest":     {ops.AddMemberRequest{}},
@@ -598,6 +601,9 @@ func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 		"MemberAppPassword":          {ops.MemberAppPassword{}},
 		"ListAppPasswordsResponse":   {ops.ListAppPasswordsResponse{}},
 		"SetAppPasswordCapRequest":   {ops.SetAppPasswordCapRequest{}},
+
+		"VolumeRow":            {ops.VolumeRow{}},
+		"ServedVolumeResponse": {ops.ServedVolumeResponse{}},
 	}
 	// Each of these has no struct of its own: a pattern-checked string, a
 	// nullable wrapper, or the error body the next block checks.
@@ -680,6 +686,8 @@ func exchange(t *testing.T, op ops.Op, body string, err error) *httptest.Respons
 			f.pics.answers[op] = fakeAnswer{err: err}
 		case f.pass.answers[op] != fakeAnswer{}:
 			f.pass.answers[op] = fakeAnswer{err: err}
+		case f.vol.answers[op] != fakeAnswer{}:
+			f.vol.answers[op] = fakeAnswer{err: err}
 		default:
 			f.admin.answers[op] = fakeAnswer{err: err}
 		}
