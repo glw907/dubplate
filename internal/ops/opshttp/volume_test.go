@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -258,12 +259,7 @@ func TestServedVolume(t *testing.T) {
 		}
 		keys := []string{"app_password_id", "app_password_name", "bytes", "display_name", "share_id", "tracks", "user_id", "username"}
 		for i, r := range raw.Rows {
-			var have []string
-			for k := range r {
-				have = append(have, k)
-			}
-			slices.Sort(have)
-			if !slices.Equal(have, keys) {
+			if have := slices.Sorted(maps.Keys(r)); !slices.Equal(have, keys) {
 				t.Errorf("row %d keys = %v, want %v", i, have, keys)
 			}
 		}

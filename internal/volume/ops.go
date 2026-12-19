@@ -46,12 +46,12 @@ func ReadTotals(ctx context.Context, h *store.Handle, now time.Time) (Totals, er
 			SELECT user_id, credential_id, share_id, track_id, album_id, bytes FROM served WHERE served_at > ?1
 		), sums AS (
 			SELECT user_id, credential_id, share_id, sum(bytes) AS bytes FROM recent GROUP BY user_id, credential_id, share_id
-		), sent AS (
-			SELECT user_id, credential_id, share_id, track_id AS track FROM recent WHERE track_id IS NOT NULL
-			UNION
-			SELECT r.user_id, r.credential_id, r.share_id, t.id FROM recent AS r JOIN tracks AS t ON t.album_id = r.album_id
 		), counts AS (
-			SELECT user_id, credential_id, share_id, count(*) AS tracks FROM sent GROUP BY user_id, credential_id, share_id
+			SELECT user_id, credential_id, share_id, count(*) AS tracks FROM (
+				SELECT user_id, credential_id, share_id, track_id FROM recent WHERE track_id IS NOT NULL
+				UNION
+				SELECT r.user_id, r.credential_id, r.share_id, t.id FROM recent AS r JOIN tracks AS t ON t.album_id = r.album_id
+			) GROUP BY user_id, credential_id, share_id
 		)
 		SELECT s.user_id, u.username, u.display_name, s.credential_id, coalesce(p.name, ''), s.share_id, s.bytes,
 			coalesce(c.tracks, 0)
