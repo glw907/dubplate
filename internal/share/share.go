@@ -13,7 +13,9 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/id"
@@ -106,7 +108,7 @@ func (s *Service) Create(ctx context.Context, owner string, items []string, desc
 		ID:          id.New(),
 		Token:       base64.RawURLEncoding.EncodeToString(secret),
 		Owner:       owner,
-		Description: cut(description),
+		Description: clean(description),
 		Track:       track,
 		Album:       album,
 		Created:     now,
@@ -208,7 +210,7 @@ func (s *Service) Update(ctx context.Context, owner, raw string, e Edit) error {
 			return err
 		}
 		if e.Description != nil {
-			description = cut(*e.Description)
+			description = clean(*e.Description)
 		}
 		if e.Expires != nil {
 			expires = clamp(store.TimeFromMicros(created), now, *e.Expires).UnixMicro()
@@ -300,12 +302,21 @@ func clamp(created, now, asked time.Time) time.Time {
 	return asked
 }
 
-// cut bounds a description to maxDescription runes.
-func cut(s string) string {
-	if r := []rune(s); len(r) > maxDescription {
-		return string(r[:maxDescription])
+// clean is a description as a share keeps it: valid UTF-8, with no
+// control or bidirectional formatting character, which could make the
+// share page show one text and mean another, cut to maxDescription
+// runes.
+func clean(s string) string {
+	kept := []rune(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(s, "")))
+	if len(kept) > maxDescription {
+		kept = kept[:maxDescription]
 	}
-	return s
+	return string(kept)
 }
 
 // nullable is v for a column that holds NULL for the zero id.

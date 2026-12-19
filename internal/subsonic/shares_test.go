@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -307,5 +308,18 @@ func TestShareLink(t *testing.T) {
 		if got := s.shareLink("tok"); got != tt.want {
 			t.Errorf("shareLink with %q = %q, want %q", tt.publicURL, got, tt.want)
 		}
+	}
+}
+
+// TestShareDescription proves a share keeps its description as valid
+// UTF-8 with no control or bidirectional formatting character, cut to
+// 200 runes. Fixture state: populated, a song member can see.
+func TestShareDescription(t *testing.T) {
+	l := openLibrary(t)
+	s := l.shareServer()
+	raw := "Side\u202e one\x07\n\xff" + strings.Repeat("é", 300)
+	got := oneShare(t, callShare(t, s, "createShare", "id="+l.blueOne.String()+"&description="+url.QueryEscape(raw)))
+	if want := "Side one" + strings.Repeat("é", 192); got.Description != want {
+		t.Errorf("description = %q, want %q", got.Description, want)
 	}
 }
