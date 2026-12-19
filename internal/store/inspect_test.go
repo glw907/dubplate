@@ -86,7 +86,7 @@ func TestInspect_HotWAL(t *testing.T) {
 		wantPending []string
 	}{
 		{name: "absent", wantState: StateAbsent},
-		{name: "older", through: 1, child: "older", wantState: StateOlder, wantVersion: 2, wantPending: []string{"0003_catalog.sql", "0004_settings.sql", "0005_routed.sql", "0006_intake.sql", "0007_snake_case.sql", "0008_pictures.sql", "0009_artist_photos.sql", "0010_picture_walks.sql", "0011_gate_facts.sql", "0012_catalog.sql", "0013_matched.sql", "0014_cover_hash.sql", "0015_origin.sql", "0016_app_passwords.sql", "0017_wire_ids.sql"}},
+		{name: "older", through: 1, child: "older", wantState: StateOlder, wantVersion: 2, wantPending: []string{"0003_catalog.sql", "0004_settings.sql", "0005_routed.sql", "0006_intake.sql", "0007_snake_case.sql", "0008_pictures.sql", "0009_artist_photos.sql", "0010_picture_walks.sql", "0011_gate_facts.sql", "0012_catalog.sql", "0013_matched.sql", "0014_cover_hash.sql", "0015_origin.sql", "0016_app_passwords.sql", "0017_wire_ids.sql"}}, // migration names; gitleaks:allow
 		{name: "newer", through: binaryHead, child: "newer", wantState: StateNewer, wantVersion: 18},
 	}
 	for _, tt := range tests {
