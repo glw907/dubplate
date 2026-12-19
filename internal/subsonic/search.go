@@ -1,8 +1,8 @@
 package subsonic
 
 import (
-	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/opensubsonic"
@@ -15,56 +15,59 @@ var searchEndpoints = map[string]handler{
 }
 
 // defaultSearchCount is how many results of each kind a search returns
-// when the request names no count.
-const defaultSearchCount = 20
+// when the request names no count, and maxSearchCount the most it
+// returns whatever the count. A client syncing the whole library pages
+// through it with the empty query, and Rufin's pages are 500.
+const (
+	defaultSearchCount = 20
+	maxSearchCount     = 5000
+)
 
-// searchQuery reads c's search parameters. A missing query is error 10
-// and a musicFolderId that is no number, unknown, or hidden from the
-// member is error 70; either reports false. The query "" (two quotes,
-// as some clients send for everything) is the empty query, and a
-// trailing * is dropped, so a bare * is too (ledger L-25, L-26). A count
-// or offset that is no number takes its default, and a negative one is
-// 0, as no answer could tell the member what was wrong with it.
+// maxQueryRunes is the longest query text a search reads; the rest is
+// dropped, so one request cannot hand the index an unbounded match.
+const maxQueryRunes = 256
+
+// searchQuery reads c's search parameters, or answers the refusal
+// itself and reports false: a missing query is error 10, a count or
+// offset that is negative or no number is error 0, and a musicFolderId
+// that is no positive number is error 70. The query "" (two quotes, as
+// some clients send for everything) is the empty query, and a trailing
+// * is dropped, so a bare * is too (ledger L-25, L-26). A control
+// character in the query is a space, and a count past maxSearchCount is
+// cut to it.
 func (c *call) searchQuery() (catalog.SearchQuery, bool) {
 	if !c.query.Has("query") {
-		c.fail(opensubsonic.CodeMissingParameter, "Required parameter is missing: query.")
+		c.missing("query")
 		return catalog.SearchQuery{}, false
 	}
-	text := strings.TrimSpace(c.query.Get("query"))
+	runes := []rune(c.query.Get("query"))
+	runes = runes[:min(len(runes), maxQueryRunes)]
+	for i, r := range runes {
+		if unicode.IsControl(r) {
+			runes[i] = ' '
+		}
+	}
+	text := strings.TrimSpace(string(runes))
 	if text == `""` {
 		text = ""
 	}
-	q := catalog.SearchQuery{
-		Text:    strings.TrimRight(text, "*"),
-		Artists: c.page("artist"),
-		Albums:  c.page("album"),
-		Songs:   c.page("song"),
-	}
-	if raw := c.query.Get("musicFolderId"); raw != "" {
-		v, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil || v < 1 {
-			notFound(c)
+	q := catalog.SearchQuery{Text: strings.TrimRight(text, "*")}
+	for _, p := range []struct {
+		kind string
+		page *catalog.Page
+	}{{"artist", &q.Artists}, {"album", &q.Albums}, {"song", &q.Songs}} {
+		var ok bool
+		if p.page.Count, ok = c.count(p.kind+"Count", defaultSearchCount); !ok {
 			return catalog.SearchQuery{}, false
 		}
-		q.Folder = v
+		if p.page.Offset, ok = c.count(p.kind+"Offset", 0); !ok {
+			return catalog.SearchQuery{}, false
+		}
+		p.page.Count = min(p.page.Count, maxSearchCount)
 	}
-	return q, true
-}
-
-// page reads the page of one kind of result from the parameters
-// <kind>Count and <kind>Offset.
-func (c *call) page(kind string) catalog.Page {
-	return catalog.Page{Count: c.count(kind+"Count", defaultSearchCount), Offset: c.count(kind+"Offset", 0)}
-}
-
-// count reads the whole number parameter name, def when it is absent or
-// no number, and 0 when it is negative.
-func (c *call) count(name string, def int) int {
-	v, err := strconv.Atoi(c.query.Get(name))
-	if err != nil {
-		return def
-	}
-	return max(v, 0)
+	var ok bool
+	q.Folder, ok = c.folder()
+	return q, ok
 }
 
 // search runs c's search, answering a failure itself.
@@ -113,24 +116,6 @@ type folderArtist struct {
 	Name string `json:"name" xml:"name,attr"`
 }
 
-// albumChild is a Child for one album, as the folder browse shows an
-// album: a directory whose parent is its artist.
-type albumChild struct {
-	ID        string `json:"id" xml:"id,attr"`
-	Parent    string `json:"parent,omitempty" xml:"parent,attr,omitempty"`
-	IsDir     bool   `json:"isDir" xml:"isDir,attr"`
-	Title     string `json:"title" xml:"title,attr"`
-	Album     string `json:"album" xml:"album,attr"`
-	Artist    string `json:"artist,omitempty" xml:"artist,attr,omitempty"`
-	Year      int    `json:"year,omitempty" xml:"year,attr,omitempty"`
-	Genre     string `json:"genre,omitempty" xml:"genre,attr,omitempty"`
-	Duration  int    `json:"duration" xml:"duration,attr"`
-	Created   string `json:"created" xml:"created,attr"`
-	AlbumID   string `json:"albumId" xml:"albumId,attr"`
-	ArtistID  string `json:"artistId,omitempty" xml:"artistId,attr,omitempty"`
-	MediaType string `json:"mediaType" xml:"mediaType,attr"`
-}
-
 type searchResult2 struct {
 	Artist []folderArtist `json:"artist" xml:"artist"`
 	Album  []albumChild   `json:"album" xml:"album"`
@@ -150,11 +135,11 @@ func search2(c *call) {
 		out.Artist = append(out.Artist, folderArtist{ID: a.ID.String(), Name: a.Name})
 	}
 	for _, a := range found.Albums {
-		albumID, artistID := a.ID.String(), wireID(a.Artist)
+		w := wireAlbum(a)
 		out.Album = append(out.Album, albumChild{
-			ID: albumID, Parent: artistID, IsDir: true, Title: a.Title, Album: a.Title, Artist: a.ArtistName,
-			Year: a.Year, Genre: a.Genre, Duration: a.Duration, Created: wireTime(a.Admitted), AlbumID: albumID,
-			ArtistID: artistID, MediaType: "album",
+			ID: w.ID, Parent: w.ArtistID, IsDir: true, Title: w.Name, Album: w.Name, Artist: w.Artist,
+			Year: w.Year, Genre: w.Genre, Duration: w.Duration, Created: w.Created, ArtistID: w.ArtistID,
+			MediaType: "album", MusicBrainzID: w.MusicBrainzID,
 		})
 	}
 	for _, s := range found.Songs {

@@ -3,8 +3,8 @@ package catalog
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -41,13 +41,14 @@ const minTrigram = 3
 // can see, each kind paged by its own Page. An artist is found when an
 // album v can see credits it, as [Artists] lists it.
 //
-// The text is folded as a sort key is. A result whose sort key begins
-// with the text comes first, by sort key; then, for text of three or
-// more characters, each result holding every word of three or more
-// characters in its sort key or its name, best match first; and, among
-// albums, the albums of each artist found. The empty text returns
-// everything, by sort key. A folder v cannot see, or none, returns
-// [ErrNotFound].
+// The text is lowercased and its white space folded, as [SortKey] does
+// with no transliteration table; a name typed with its accents is found
+// by its name as written. A result whose sort key begins with the text
+// comes first; then, for text of three or more characters, each result
+// holding every word of three or more characters in its sort key or its
+// name; and, among albums, the albums of each artist found. Each of
+// those tiers is in sort key order. The empty text returns everything,
+// by sort key. A folder v cannot see, or none, returns [ErrNotFound].
 func Search(ctx context.Context, h *store.Handle, v Viewer, q SearchQuery) (Found, error) {
 	scope, scopeArgs, err := folderScope(ctx, h, v, q.Folder)
 	if err != nil {
@@ -62,7 +63,7 @@ func Search(ctx context.Context, h *store.Handle, v Viewer, q SearchQuery) (Foun
 		FROM artists ar JOIN album_artists aa ON aa.artist_id = ar.id JOIN albums a ON a.id = aa.album_id`+
 		join(artistHits, "ar.id")+` WHERE a.collection_id IN (`+scope+`)
 		GROUP BY ar.id ORDER BY `+order(artistHits)+`ar.sort_key, ar.name, ar.id LIMIT ? OFFSET ?`,
-		page(artistArgs, scopeArgs, q.Artists)...)
+		searchArgs(artistArgs, scopeArgs, q.Artists)...)
 	if err != nil {
 		return Found{}, fmt.Errorf("search artists: %w", err)
 	}
@@ -71,7 +72,7 @@ func Search(ctx context.Context, h *store.Handle, v Viewer, q SearchQuery) (Foun
 	// found by its own title.
 	byArtist := ""
 	if artistHits != "" {
-		byArtist = ` UNION ALL SELECT album_id, 2, NULL FROM album_artists
+		byArtist = ` UNION ALL SELECT album_id, 2 FROM album_artists
 			WHERE artist_id IN (SELECT ref FROM (` + artistHits + `))`
 	}
 	albumHits, albumArgs := hits(key, match, "album", "albums", "title_sort_key", byArtist)
@@ -81,7 +82,7 @@ func Search(ctx context.Context, h *store.Handle, v Viewer, q SearchQuery) (Foun
 	found.Albums, err = store.QueryAll(ctx, h, scanAlbum, `SELECT `+albumColumns+` FROM albums a`+
 		join(albumHits, "a.id")+` WHERE a.collection_id IN (`+scope+`)
 		ORDER BY `+order(albumHits)+`a.title_sort_key, a.id LIMIT ? OFFSET ?`,
-		page(albumArgs, scopeArgs, q.Albums)...)
+		searchArgs(albumArgs, scopeArgs, q.Albums)...)
 	if err != nil {
 		return Found{}, fmt.Errorf("search albums: %w", err)
 	}
@@ -91,64 +92,58 @@ func Search(ctx context.Context, h *store.Handle, v Viewer, q SearchQuery) (Foun
 		`SELECT `+songColumns+` FROM tracks t JOIN albums a ON a.id = t.album_id`+
 			join(songHits, "t.id")+` WHERE t.collection_id IN (`+scope+`)
 		ORDER BY `+order(songHits)+`t.title_sort_key, t.id LIMIT ? OFFSET ?`,
-		page(songArgs, scopeArgs, q.Songs)...)
+		searchArgs(songArgs, scopeArgs, q.Songs)...)
 	if err != nil {
 		return Found{}, fmt.Errorf("search songs: %w", err)
 	}
 	return found, nil
 }
 
-// folderScope selects the ids of the collections a read of v's library
-// covers: every one v can see, or with a folder other than 0, the one
-// with that wire id, when v can see it.
-func folderScope(ctx context.Context, h *store.Handle, v Viewer, folder int64) (string, []any, error) {
-	if folder == 0 {
-		return visible, []any{string(v)}, nil
-	}
-	var coll []byte
-	err := h.QueryRow(ctx, `SELECT id FROM collections WHERE wire_id = ? AND id IN (`+visible+`)`, folder, string(v)).Scan(&coll)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil, ErrNotFound
-	}
-	if err != nil {
-		return "", nil, fmt.Errorf("read music folder %d: %w", folder, err)
-	}
-	return `?`, []any{coll}, nil
-}
+// maxTerms is the most words a trigram match requires. A match's cost
+// grows with its terms, so the words past it are dropped.
+const maxTerms = 8
 
-// trigramQuery is the FTS5 query for key: each word of key long
-// enough for a trigram match, quoted as a string, all of them required.
-// It is empty when key holds no such word, and the search then runs by
-// prefix alone.
+// trigramQuery is the FTS5 query for key: each distinct word of key
+// long enough for a trigram match, up to maxTerms of them, quoted as a
+// string, all of them required. It is empty when key holds no such
+// word, and the search then runs by prefix alone.
 func trigramQuery(key string) string {
 	var terms []string
 	for w := range strings.FieldsSeq(key) {
-		if utf8.RuneCountInString(w) >= minTrigram {
-			terms = append(terms, `"`+strings.ReplaceAll(w, `"`, `""`)+`"`)
+		term := `"` + strings.ReplaceAll(w, `"`, `""`) + `"`
+		if utf8.RuneCountInString(w) >= minTrigram && !slices.Contains(terms, term) {
+			terms = append(terms, term)
+		}
+		if len(terms) == maxTerms {
+			break
 		}
 	}
 	return strings.Join(terms, " AND ")
 }
 
 // hits selects, for a non-empty key, each row of one kind the search
-// finds as (ref, tier, rank): rows of table whose column begins with
-// key, at tier 0; the index's entries of kind that match, at tier 1,
-// with FTS5's rank; and the rows more selects, a UNION ALL arm whose
-// arguments the caller appends. A row found more than once keeps its
-// first tier. It returns "" for the empty key, which finds everything.
+// finds as (ref, tier): rows of table whose column begins with key, at
+// tier 0; the index's entries of kind that match, at tier 1; and the
+// rows more selects, a UNION ALL arm whose arguments the caller
+// appends. A row found more than once keeps its first tier. It returns
+// "" for the empty key, which finds everything.
+//
+// A tier is ordered by sort key, never by FTS5's rank: bm25 weighs a
+// term by every row in the index, other members' private rows among
+// them, so an order by rank would shift with what the viewer cannot see.
 func hits(key, match, kind, table, column, more string) (string, []any) {
 	if key == "" {
 		return "", nil
 	}
 	// Every key that begins with key sorts from key up to key followed
 	// by the highest code point, and an index on column reads that range.
-	arms := `SELECT id AS ref, 0 AS tier, NULL AS rank FROM ` + table + ` WHERE ` + column + ` >= ? AND ` + column + ` < ?`
+	arms := `SELECT id AS ref, 0 AS tier FROM ` + table + ` WHERE ` + column + ` >= ? AND ` + column + ` < ?`
 	args := []any{key, key + string(utf8.MaxRune)}
 	if match != "" {
-		arms += ` UNION ALL SELECT ref, 1, rank FROM search_index WHERE search_index MATCH ? AND kind = ?`
+		arms += ` UNION ALL SELECT ref, 1 FROM search_index WHERE search_index MATCH ? AND kind = ?`
 		args = append(args, match, kind)
 	}
-	return `SELECT ref, min(tier) AS tier, min(rank) AS rank FROM (` + arms + more + `) GROUP BY ref`, args
+	return `SELECT ref, min(tier) AS tier FROM (` + arms + more + `) GROUP BY ref`, args
 }
 
 func join(hits, column string) string {
@@ -158,16 +153,14 @@ func join(hits, column string) string {
 	return ` JOIN (` + hits + `) h ON h.ref = ` + column
 }
 
-// order is the leading ORDER BY terms for hits. Rank orders only the
-// tiers past the prefix tier, whose results go by sort key.
 func order(hits string) string {
 	if hits == "" {
 		return ""
 	}
-	return `h.tier, iif(h.tier = 0, NULL, h.rank), `
+	return `h.tier, `
 }
 
-func page(hitArgs, scopeArgs []any, p Page) []any {
+func searchArgs(hitArgs, scopeArgs []any, p Page) []any {
 	args := append(append([]any{}, hitArgs...), scopeArgs...)
 	return append(args, p.Count, p.Offset)
 }

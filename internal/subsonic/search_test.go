@@ -209,6 +209,17 @@ func TestSearch(t *testing.T) {
 			want: searchNames{Artists: []string{"Night Owls"}, Albums: []string{"Demo Tape"}, Songs: []string{"Hoot"}},
 		},
 		{
+			name: "a control character is a space", payload: "searchResult3", query: "query=bj%00ork",
+			want: searchNames{Artists: []string{"Björk"}, Albums: []string{"Homogenic"}, Songs: none},
+		},
+		{
+			// Each of the first eight distinct words matches Björk. The
+			// cap drops the word after them, which matches nothing.
+			name: "words past the eighth are dropped", payload: "searchResult3",
+			query: "query=bjork+bjor+jork+bjo+jor+ork+bj%C3%B6rk+bj%C3%B6+bjork+zzz",
+			want:  searchNames{Artists: []string{"Björk"}, Albums: []string{"Homogenic"}, Songs: none},
+		},
+		{
 			name: "search2", payload: "searchResult2", query: "query=Bjork",
 			want: searchNames{Artists: []string{"Björk"}, Albums: []string{"Homogenic"}, Songs: none},
 		},
@@ -254,15 +265,20 @@ func TestSearch(t *testing.T) {
 			query: "search2?query=Bjork",
 			json: r(`"searchResult2":{"artist":[{"id":"{bjork}","name":"Björk"}],"album":[{"id":"{homogenic}","parent":"{bjork}",`+
 				`"isDir":true,"title":"Homogenic","album":"Homogenic","artist":"Björk","duration":3,"created":"2023-11-14T22:18:20Z",`+
-				`"albumId":"{homogenic}","artistId":"{bjork}","mediaType":"album"}],"song":[]}`, ids...),
+				`"artistId":"{bjork}","mediaType":"album","musicBrainzId":""}],"song":[]}`, ids...),
 			xml: r(`<searchResult2><artist id="{bjork}" name="Björk"></artist><album id="{homogenic}" parent="{bjork}" isDir="true" `+
-				`title="Homogenic" album="Homogenic" artist="Björk" duration="3" created="2023-11-14T22:18:20Z" albumId="{homogenic}" `+
+				`title="Homogenic" album="Homogenic" artist="Björk" duration="3" created="2023-11-14T22:18:20Z" `+
 				`artistId="{bjork}" mediaType="album"></album></searchResult2>`, ids...),
 		},
 		{
 			name:  "no query",
 			query: "search3?v=1",
 			json:  `"error":{"code":10,"message":"Required parameter is missing: query."}`,
+		},
+		{
+			name:  "a negative count",
+			query: "search3?query=&songCount=-1",
+			json:  `"error":{"code":0,"message":"Invalid value for parameter: songCount."}`,
 		},
 	})
 
