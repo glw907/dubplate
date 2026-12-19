@@ -62,6 +62,9 @@ var tableOwners = map[string]tableOwner{
 	"app_password_uses": {dir: "internal/apppass"},
 	"app_password_caps": {dir: "internal/apppass"},
 
+	"served":         {dir: "internal/volume"},
+	"volume_notices": {dir: "internal/volume"},
+
 	"migrations": {dir: "internal/store"},
 
 	"member_overrides": {round: "library"},

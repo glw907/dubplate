@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
@@ -17,9 +18,12 @@ type Credential struct {
 	APIKey   string
 }
 
-// A Member is who a verified credential belongs to.
+// A Member is who a verified credential belongs to. AppPassword is the
+// app password the credential matched, which the served volume counts
+// an answer against.
 type Member struct {
-	Username string
+	Username    string
+	AppPassword id.ID
 }
 
 // An Authenticator checks a parsed credential. It returns an error

@@ -35,6 +35,7 @@ import (
 	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/serve"
 	"github.com/glw907/dubplate/internal/store"
+	"github.com/glw907/dubplate/internal/volume"
 	"github.com/glw907/dubplate/internal/webapp"
 	"github.com/spf13/cobra"
 )
@@ -111,6 +112,7 @@ func newProductionRegistry() *config.Registry {
 	intake.Register(reg)
 	pictures.Register(reg)
 	apppass.Register(reg)
+	volume.Register(reg)
 	return reg
 }
 

@@ -11,23 +11,29 @@ import (
 	"github.com/glw907/dubplate/internal/auth"
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/copies"
+	"github.com/glw907/dubplate/internal/member"
 	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/serve"
+	"github.com/glw907/dubplate/internal/settings"
 	"github.com/glw907/dubplate/internal/store"
 	"github.com/glw907/dubplate/internal/subsonic"
+	"github.com/glw907/dubplate/internal/volume"
 )
 
 // wirePlayback builds the music API's one server and mounts it as the
 // rest subtree, so a music app's server address is the public URL. It
 // reads no session: the server authenticates each request by its own
-// parameters (record 0085), against the members' app passwords.
+// parameters (record 0085), against the members' app passwords. Each
+// audio answer is metered, the volume notice's floor is read through acc
+// at each answer, and the notice goes to the live admins roster lists.
 //
 // serve has opened the auth leaf and loaded the app password key before
 // it calls wirePlayback, so neither can fail here but by a race with
 // the disk. If one does, the server mounts refusing every credential,
 // and the error is logged.
-func wirePlayback(routes registrar, h *store.Handle, pics *pictures.Store, cfg *config.Config, prefix serve.Prefix,
-	send func(ctx context.Context, to, subject, body string) error, clientIP func(*http.Request) string, logger *slog.Logger) {
+func wirePlayback(routes registrar, h *store.Handle, pics *pictures.Store, cfg *config.Config, acc *settings.Accessor,
+	roster *member.Roster, prefix serve.Prefix, send func(ctx context.Context, to, subject, body string) error, clientIP func(*http.Request) string,
+	logger *slog.Logger) {
 	var authenticator subsonic.Authenticator = subsonic.NoAppPasswords{}
 	wrap := func(next http.Handler) http.Handler { return next }
 	if passwords, err := appPasswordSignIn(h, cfg.StateDir, clientIP, logger); err != nil {
@@ -35,6 +41,10 @@ func wirePlayback(routes registrar, h *store.Handle, pics *pictures.Store, cfg *
 	} else {
 		authenticator, wrap = passwords, passwords.Wrap
 	}
+	meter := volume.New(volume.Config{
+		Store: h, Floor: acc.IntReader(volume.NoticeFloorSetting), Admins: liveAdminAddresses(roster), Send: send,
+		Now: time.Now, Logger: logger,
+	})
 	routes.Register(subsonic.RouteName, wrap(subsonic.New(subsonic.Config{
 		Prefix:        prefix.String(),
 		Version:       version,
@@ -45,6 +55,7 @@ func wirePlayback(routes registrar, h *store.Handle, pics *pictures.Store, cfg *
 		Send:          send,
 		Now:           time.Now,
 		ClientIP:      clientIP,
+		Meter:         meter,
 		Authenticator: authenticator,
 		Logger:        logger,
 	})))

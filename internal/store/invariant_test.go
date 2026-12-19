@@ -38,6 +38,7 @@ var invariant6Exempt = map[string]bool{
 	"member_preferences":  true, // keyed by user_id
 	"member_quota":        true, // keyed by user_id
 	"app_password_caps":   true, // keyed by user_id
+	"volume_notices":      true, // keyed by user_id
 	"wire_id_counter":     true, // keyed by issued
 }
 

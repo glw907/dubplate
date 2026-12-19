@@ -11,6 +11,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/opensubsonic"
 	"github.com/glw907/dubplate/internal/store"
+	"github.com/glw907/dubplate/internal/volume"
 )
 
 // RouteName is the subtree the server answers under the owned prefix.
@@ -38,6 +39,9 @@ type Config struct {
 	Now  func() time.Time
 	// ClientIP names the address a request came from.
 	ClientIP func(*http.Request) string
+	// Meter counts each audio answer against the member's app password.
+	// Nil counts nothing.
+	Meter *volume.Meter
 
 	Authenticator Authenticator
 	Logger        *slog.Logger
