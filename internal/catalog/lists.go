@@ -29,20 +29,20 @@ const (
 	Random
 )
 
-// albumOrders are the ORDER BY clauses over albums a. ByYear's is the
-// ascending one.
+// albumOrders are the ORDER BY clauses over albums a, each but
+// Random's ending on the id so a page boundary is stable. ByYear's %s
+// is its direction.
 var albumOrders = map[AlbumOrder]string{
 	ByName:   `a.title_sort_key, a.artist_sort_key, a.id`,
 	ByArtist: `a.artist_sort_key, a.title_sort_key, a.id`,
 	Newest:   `a.admitted_at DESC, a.id`,
-	ByYear:   `a.year, a.title_sort_key, a.id`,
+	ByYear:   `a.year %s, a.title_sort_key, a.id`,
 	ByGenre:  `a.title_sort_key, a.artist_sort_key, a.id`,
 	Random:   `random()`,
 }
 
 // An AlbumQuery names one page of an album list. Folder, when not 0,
-// narrows the list to the collection with that wire id. Size 0 returns
-// no albums, after the folder is checked.
+// narrows the list to the collection with that wire id.
 type AlbumQuery struct {
 	Order            AlbumOrder
 	Folder           int64
@@ -66,18 +66,20 @@ func AlbumList(ctx context.Context, h *store.Handle, v Viewer, q AlbumQuery) ([]
 	where := `a.collection_id IN (` + scope + `)`
 	switch q.Order {
 	case ByYear:
-		lo, hi := min(q.FromYear, q.ToYear), max(q.FromYear, q.ToYear)
-		where += ` AND a.year BETWEEN ? AND ?`
-		args = append(args, lo, hi)
+		dir := "ASC"
 		if q.FromYear > q.ToYear {
-			order = `a.year DESC, a.title_sort_key, a.id`
+			dir = "DESC"
 		}
+		order = fmt.Sprintf(order, dir)
+		where += ` AND a.year BETWEEN ? AND ?`
+		args = append(args, min(q.FromYear, q.ToYear), max(q.FromYear, q.ToYear))
 	case ByGenre:
 		where += ` AND EXISTS (SELECT 1 FROM tracks t WHERE t.album_id = a.id AND t.genre = ?)`
 		args = append(args, q.Genre)
 	}
-	albums, err := store.QueryAll(ctx, h, scanAlbum, `SELECT `+albumColumns+` FROM albums a
-		WHERE `+where+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(args, q.Size, q.Offset)...)
+	albums, err := store.QueryAll(ctx, h, scanAlbum, `SELECT `+albumColumns+`
+		FROM (`+page(`a.id`, `albums a`, where, order)+`) p JOIN albums a ON a.id = p.id ORDER BY p.n`,
+		append(args, q.Size, q.Offset)...)
 	if err != nil {
 		return nil, fmt.Errorf("read an album list: %w", err)
 	}
@@ -125,12 +127,31 @@ func songList(ctx context.Context, h *store.Handle, v Viewer, q SongQuery, order
 		args = append(args, *q.ToYear)
 	}
 	songs, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (SongView, error) { return scanSong(rows) },
-		`SELECT `+songColumns+` FROM tracks t JOIN albums a ON a.id = t.album_id
-		WHERE `+where+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(args, q.Size, q.Offset)...)
+		`SELECT `+songColumns+` FROM (`+page(`t.id`, `tracks t JOIN albums a ON a.id = t.album_id`, where, order)+`) p
+		JOIN tracks t ON t.id = p.id JOIN albums a ON a.id = t.album_id ORDER BY p.n`, append(args, q.Size, q.Offset)...)
 	if err != nil {
 		return nil, fmt.Errorf("read a song list: %w", err)
 	}
 	return songs, nil
+}
+
+// page is a query for one page of the ids key names, from the rows of
+// from that pass where, numbered n in order. Its last two parameters
+// are the page's size and offset. A list sorts and skips bare ids, so
+// the subqueries in a row's columns run only for the rows the page
+// keeps.
+func page(key, from, where, order string) string {
+	return `SELECT ` + key + ` AS id, row_number() OVER (ORDER BY ` + order + `) AS n FROM ` + from +
+		` WHERE ` + where + ` ORDER BY n LIMIT ? OFFSET ?`
+}
+
+// CheckFolder reports whether v can see the collection with wire id
+// folder: nil for folder 0 or a visible one, and [ErrNotFound] for one
+// v cannot see, or none. A list that reads nothing still checks its
+// folder, so it answers a hidden folder as an unknown one.
+func CheckFolder(ctx context.Context, h *store.Handle, v Viewer, folder int64) error {
+	_, _, err := folderScope(ctx, h, v, folder)
+	return err
 }
 
 // folderScope returns the SQL that selects the collection ids a list

@@ -23,8 +23,7 @@ var listsEndpoints = map[string]handler{
 // so no request reads an unbounded list.
 const maxListSize = 500
 
-// listTypes maps getAlbumList's type to its order. A type mapped to
-// emptyList is built from per-member state and answers no albums.
+// listTypes maps getAlbumList's type to its order.
 var listTypes = map[string]catalog.AlbumOrder{
 	"alphabeticalByName":   catalog.ByName,
 	"alphabeticalByArtist": catalog.ByArtist,
@@ -32,14 +31,11 @@ var listTypes = map[string]catalog.AlbumOrder{
 	"byYear":               catalog.ByYear,
 	"byGenre":              catalog.ByGenre,
 	"random":               catalog.Random,
-	"highest":              emptyList,
-	"frequent":             emptyList,
-	"recent":               emptyList,
-	"starred":              emptyList,
 }
 
-// emptyList is the order of a list type that answers no albums.
-const emptyList catalog.AlbumOrder = -1
+// perMemberTypes are getAlbumList's types built from per-member state,
+// which answer no albums.
+var perMemberTypes = map[string]bool{"highest": true, "frequent": true, "recent": true, "starred": true}
 
 // invalid answers c's parameter name as holding a value it cannot take.
 func (c *call) invalid(name string) {
@@ -51,35 +47,33 @@ func (c *call) missing(name string) {
 	c.fail(opensubsonic.CodeMissingParameter, "Required parameter is missing: "+name+".")
 }
 
-// size reads c's page size from parameter name: 10 when absent, cut to
-// [maxListSize]. A negative one, or one that is no number, is answered
-// as error 0, and reports false.
-func (c *call) size(name string) (int, bool) {
+// count reads c's parameter name as a count: def when absent. A
+// negative one, or one that is no number, is answered as error 0, and
+// reports false.
+func (c *call) count(name string, def int) (int, bool) {
 	raw := c.query.Get(name)
 	if raw == "" {
-		return 10, true
+		return def, true
 	}
 	n, err := strconv.Atoi(raw)
 	if err != nil || n < 0 {
 		c.invalid(name)
 		return 0, false
 	}
-	return min(n, maxListSize), true
+	return n, true
 }
 
-// offset reads c's offset: 0 when absent. A negative one, or one that is
-// no number, is answered as error 0, and reports false.
-func (c *call) offset() (int, bool) {
-	raw := c.query.Get("offset")
-	if raw == "" {
-		return 0, true
+// page reads c's page size from parameter sizeName, 10 when absent and
+// cut to [maxListSize], and its offset, 0 when absent. A refused value
+// is answered, and reports false.
+func (c *call) page(sizeName string) (size, offset int, ok bool) {
+	if size, ok = c.count(sizeName, 10); !ok {
+		return 0, 0, false
 	}
-	n, err := strconv.Atoi(raw)
-	if err != nil || n < 0 {
-		c.invalid("offset")
-		return 0, false
+	if offset, ok = c.count("offset", 0); !ok {
+		return 0, 0, false
 	}
-	return n, true
+	return min(size, maxListSize), offset, true
 }
 
 // folder reads c's musicFolderId: 0 when absent. One that is no positive
@@ -98,6 +92,16 @@ func (c *call) folder() (int64, bool) {
 	return v, true
 }
 
+// checkFolder answers a folder the member cannot see, as a list that
+// reads nothing must, and reports false for it.
+func (c *call) checkFolder(folder int64) bool {
+	if err := catalog.CheckFolder(c.r.Context(), c.s.cfg.Store, c.viewer(), folder); err != nil {
+		c.readFailed(err)
+		return false
+	}
+	return true
+}
+
 // year reads c's year parameter name, nil when absent. One that is no
 // number is answered as error 0, and reports false.
 func (c *call) year(name string) (*int, bool) {
@@ -113,6 +117,21 @@ func (c *call) year(name string) (*int, bool) {
 	return &n, true
 }
 
+// requiredYear reads c's year parameter name, answering an absent one
+// as error 10 and one that is no number as error 0, each reporting
+// false.
+func (c *call) requiredYear(name string) (int, bool) {
+	y, ok := c.year(name)
+	if ok && y == nil {
+		c.missing(name)
+		return 0, false
+	}
+	if !ok {
+		return 0, false
+	}
+	return *y, true
+}
+
 // albumList answers the page of albums c's type, size, offset, and
 // musicFolderId name, or answers the refusal itself and reports false.
 func albumList(c *call) ([]catalog.AlbumView, bool) {
@@ -122,15 +141,11 @@ func albumList(c *call) ([]catalog.AlbumView, bool) {
 		return nil, false
 	}
 	order, known := listTypes[kind]
-	if !known {
+	if !known && !perMemberTypes[kind] {
 		c.invalid("type")
 		return nil, false
 	}
-	size, ok := c.size("size")
-	if !ok {
-		return nil, false
-	}
-	offset, ok := c.offset()
+	size, offset, ok := c.page("size")
 	if !ok {
 		return nil, false
 	}
@@ -138,26 +153,17 @@ func albumList(c *call) ([]catalog.AlbumView, bool) {
 	if !ok {
 		return nil, false
 	}
+	if !known {
+		return nil, c.checkFolder(folder)
+	}
 	q := catalog.AlbumQuery{Order: order, Folder: folder, Size: size, Offset: offset}
 	switch order {
-	case emptyList:
-		// A page of no albums still checks the folder, so an empty list
-		// answers a hidden folder as every other list does.
-		q.Order, q.Size = catalog.ByName, 0
 	case catalog.ByYear:
-		for _, p := range []struct {
-			name string
-			to   *int
-		}{{"fromYear", &q.FromYear}, {"toYear", &q.ToYear}} {
-			y, ok := c.year(p.name)
-			if !ok {
-				return nil, false
-			}
-			if y == nil {
-				c.missing(p.name)
-				return nil, false
-			}
-			*p.to = *y
+		if q.FromYear, ok = c.requiredYear("fromYear"); !ok {
+			return nil, false
+		}
+		if q.ToYear, ok = c.requiredYear("toYear"); !ok {
+			return nil, false
 		}
 	case catalog.ByGenre:
 		if q.Genre = c.query.Get("genre"); q.Genre == "" {
@@ -202,11 +208,11 @@ func getAlbumList(c *call) {
 	}
 	out := albumChildren{Album: []albumChild{}}
 	for _, a := range albums {
-		artist := wireID(a.Artist)
+		w := wireAlbum(a)
 		out.Album = append(out.Album, albumChild{
-			ID: a.ID.String(), Parent: artist, IsDir: true, Title: a.Title, Album: a.Title, Artist: a.ArtistName,
-			Year: a.Year, Genre: a.Genre, Duration: a.Duration, Created: wireTime(a.Admitted), ArtistID: artist,
-			MediaType: "album", MusicBrainzID: a.MBID,
+			ID: w.ID, Parent: w.ArtistID, IsDir: true, Title: w.Name, Album: w.Name, Artist: w.Artist,
+			Year: w.Year, Genre: w.Genre, Duration: w.Duration, Created: w.Created, ArtistID: w.ArtistID,
+			MediaType: "album", MusicBrainzID: w.MusicBrainzID,
 		})
 	}
 	c.reply(opensubsonic.Payload{Name: "albumList", Value: out})
@@ -245,10 +251,11 @@ func (c *call) replySongs(name string, list []catalog.SongView) {
 // fromYear and toYear, each optional, and by musicFolderId. The method
 // takes no offset: a second random page is a second request.
 func getRandomSongs(c *call) {
-	size, ok := c.size("size")
+	size, ok := c.count("size", 10)
 	if !ok {
 		return
 	}
+	size = min(size, maxListSize)
 	folder, ok := c.folder()
 	if !ok {
 		return
@@ -276,11 +283,7 @@ func getSongsByGenre(c *call) {
 		c.missing("genre")
 		return
 	}
-	size, ok := c.size("count")
-	if !ok {
-		return
-	}
-	offset, ok := c.offset()
+	size, offset, ok := c.page("count")
 	if !ok {
 		return
 	}
@@ -306,15 +309,11 @@ type starred struct {
 }
 
 // getStarred answers an empty Starred under the payload element name,
-// after checking musicFolderId as every other list does.
+// after checking musicFolderId.
 func getStarred(name string) handler {
 	return func(c *call) {
 		folder, ok := c.folder()
-		if !ok {
-			return
-		}
-		if _, err := catalog.AlbumList(c.r.Context(), c.s.cfg.Store, c.viewer(), catalog.AlbumQuery{Folder: folder}); err != nil {
-			c.readFailed(err)
+		if !ok || !c.checkFolder(folder) {
 			return
 		}
 		c.reply(opensubsonic.Payload{Name: name, Value: starred{Artist: []artist{}, Album: []album{}, Song: []song{}}})
