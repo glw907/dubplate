@@ -146,7 +146,12 @@ const FUNCTION_SAMPLES: Record<string, () => string> = {
   usernameLine: () => playback.usernameLine('newmember'),
   serverAddressLine: () => playback.serverAddressLine('https://music.example.test'),
   confirmRemoveAppPasswordLine: () => playback.confirmRemoveAppPasswordLine('Amperfy on my phone'),
-  atCapLine: () => playback.atCapLine(10)
+  atCapLine: () => playback.atCapLine(10),
+  confirmAdminRemoveLine: () => playback.confirmAdminRemoveLine('Amperfy on my phone', 'New Member'),
+  capHintLine: () => playback.capHintLine(10),
+  capSavedLine: () => playback.capSavedLine('New Member'),
+  weekStreamsLine: () => playback.weekStreamsLine(1200),
+  removedAppPasswordLine: () => playback.removedAppPasswordLine('Amperfy on my phone', 'New Member')
 };
 
 /**

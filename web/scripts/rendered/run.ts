@@ -77,6 +77,7 @@ import { pageTitle } from '../../src/lib/copy/title.ts';
 import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
 import { ICONS, type IconName } from '../../src/lib/icons.ts';
 import { appPasswordsCaptures, appPasswordsRows } from './app-passwords.ts';
+import { adminPlaybackCaptures, adminPlaybackRows } from './admin-playback.ts';
 import { coversCaptures, coversRows } from './covers.ts';
 import { picturesCaptures, picturesRows } from './pictures.ts';
 import { guardedRow, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
@@ -7230,7 +7231,10 @@ async function composeContactSheet(browser: Browser, cells: { width: number; sch
  * states.
  */
 function pageCaptureStates(kit: Kit): CaptureState[] {
-  return asCaptureStates([...uploadCaptures, ...coversCaptures, ...picturesCaptures, ...setupCaptures, ...appPasswordsCaptures], kit);
+  return asCaptureStates(
+    [...uploadCaptures, ...coversCaptures, ...picturesCaptures, ...setupCaptures, ...appPasswordsCaptures, ...adminPlaybackCaptures],
+    kit
+  );
 }
 
 /** Page modules' capture states as matrix states, each arranged with `kit`. */
@@ -7344,13 +7348,23 @@ async function captureRows(browser: Browser, endpoints: Endpoints, states: Captu
 }
 
 /**
- * The app passwords page's rows and capture states alone, the run
- * `TestRenderedAppPasswords` (`rendered_apppass_test.go`) asks for with
- * `DUBPLATE_RENDERED_ONLY=app-passwords`. It reads only the base, the
- * request log, the site name, and the two capture endpoints, and keeps
- * the full run's page-level refusals.
+ * The page modules a run may take alone, by the `DUBPLATE_RENDERED_ONLY`
+ * value its Go test sets: the app passwords page for
+ * `TestRenderedAppPasswords` (`rendered_apppass_test.go`), and the
+ * admin's playback pages for `TestRenderedAdminPlayback`
+ * (`rendered_admin_playback_test.go`).
  */
-async function appPasswordsOnly(): Promise<void> {
+const PAGES_ALONE: Record<string, { rows: (kit: Kit) => Promise<void>; captures: PageCapture[] }> = {
+  'app-passwords': { rows: appPasswordsRows, captures: appPasswordsCaptures },
+  'admin-playback': { rows: adminPlaybackRows, captures: adminPlaybackCaptures }
+};
+
+/**
+ * One page module's rows and capture states alone. It reads only the
+ * base, the request log, the site name, and the two capture endpoints,
+ * and keeps the full run's page-level refusals.
+ */
+async function pageAlone(name: string, page: { rows: (kit: Kit) => Promise<void>; captures: PageCapture[] }): Promise<void> {
   const endpoints: Endpoints = {
     base: requiredEnv('DUBPLATE_RENDERED_BASE_URL'),
     requestLog: requiredEnv('DUBPLATE_RENDERED_REQUEST_LOG'),
@@ -7374,8 +7388,8 @@ async function appPasswordsOnly(): Promise<void> {
   const browser = await launch();
   const kit = rowKit(browser, endpoints);
   try {
-    await step('appPasswordsRows', () => appPasswordsRows(kit));
-    await step('captureRows', () => captureRows(browser, endpoints, asCaptureStates(appPasswordsCaptures, kit)));
+    await step(`${name} rows`, () => page.rows(kit));
+    await step('captureRows', () => captureRows(browser, endpoints, asCaptureStates(page.captures, kit)));
     refuseUnclean();
     await refuseLateLeaks(endpoints);
   } finally {
@@ -7385,8 +7399,11 @@ async function appPasswordsOnly(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  if (process.env.DUBPLATE_RENDERED_ONLY === 'app-passwords') {
-    await appPasswordsOnly();
+  const alone = process.env.DUBPLATE_RENDERED_ONLY;
+  if (alone !== undefined && alone !== '') {
+    const page = PAGES_ALONE[alone];
+    if (page === undefined) throw new Error(`DUBPLATE_RENDERED_ONLY=${alone} names no page module`);
+    await pageAlone(alone, page);
     return;
   }
   const endpoints: Endpoints = {
@@ -7496,6 +7513,7 @@ async function main(): Promise<void> {
     await step('picturesRows', () => picturesRows(kit));
     await step('setupRows', () => setupRows(kit));
     await step('appPasswordsRows', () => appPasswordsRows(kit));
+    await step('adminPlaybackRows', () => adminPlaybackRows(kit));
     await step('settleGuardSelfTestRow', () => settleGuardSelfTestRow(browser, endpoints));
     await step('captureRows', () => captureRows(browser, endpoints, [...CAPTURE_STATES, ...pageCaptureStates(kit)]));
     refuseUnclean();

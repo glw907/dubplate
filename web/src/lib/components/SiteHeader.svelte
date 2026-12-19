@@ -19,11 +19,49 @@ the bottom of the 21-55px band whose asset `size={32}` selects.
 `--content-gutter` stays put: the header and `main` share it, and
 the header's edges stay in line with the page below.
 
+An admin also sees the listening volume link. No answer the app reads
+on every page says who is an admin, so the header goes by a hint this
+browser keeps: an admin page that loads as an admin's sets it
+({@link noteAdmin}), and a `forbidden` answer there or a sign-out clears
+it. The hint only shows a link; the server gates the page and its data.
+With the third control the bar no longer fits beside the wordmark, so
+for an admin the wordmark is read but not painted at every width, and
+the bar wraps to a second row rather than clip on a phone.
+
 Sign-out leaves for the login page's signed-out state only when the
 server answers 2xx with `signed_out`. Any other answer leaves the
 member here, still signed in, and announces why through the layout's
 live region.
 -->
+<script lang="ts" module>
+  const ADMIN_HINT_KEY = 'dubplate-admin';
+
+  function readAdminHint(): boolean {
+    try {
+      return globalThis.localStorage?.getItem(ADMIN_HINT_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  let adminHint = $state(readAdminHint());
+
+  /**
+   * Records whether this browser's member is an admin, as an admin page
+   * learned it from the server, so the header shows or drops the
+   * listening volume link on every page from now on.
+   */
+  export function noteAdmin(admin: boolean): void {
+    adminHint = admin;
+    try {
+      if (admin) globalThis.localStorage?.setItem(ADMIN_HINT_KEY, '1');
+      else globalThis.localStorage?.removeItem(ADMIN_HINT_KEY);
+    } catch {
+      // A browser that refuses storage keeps the hint for this page only.
+    }
+  }
+</script>
+
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -34,7 +72,7 @@ live region.
   import { announceFeedback, failureFeedback } from '#lib/feedback.js';
   import { createThemeToggle } from '#lib/theme.svelte.js';
   import { SIGN_OUT_CONTROL, THEME_TOGGLE_LABEL } from '#lib/copy/deck.js';
-  import { APP_PASSWORDS_TITLE } from '#lib/copy/playback.js';
+  import { APP_PASSWORDS_TITLE, LISTENING_VOLUME_TITLE } from '#lib/copy/playback.js';
 
   const theme = createThemeToggle();
 
@@ -48,6 +86,7 @@ live region.
     try {
       const result = await endSession();
       if (result.kind === 'ok') {
+        noteAdmin(false);
         await goto(resolve('login'), { state: { signedOut: true } });
         return;
       }
@@ -59,19 +98,26 @@ live region.
 </script>
 
 <header class="site-header bg-neutral text-neutral-content">
-  <div class="navbar content-measure h-16 gap-2 xs:gap-4">
-    <nav class="navbar-start w-auto flex-1 gap-1 xs:gap-4">
+  <div class={['navbar content-measure gap-2 xs:gap-4', adminHint ? 'min-h-16 flex-wrap' : 'h-16']}>
+    <nav class={['navbar-start w-auto flex-1 gap-1 xs:gap-4', adminHint && 'flex-wrap']}>
       <a href={resolve('upload')} class="flex min-h-11 shrink-0 items-center gap-1 text-neutral-content xs:gap-2">
         <Mark size={32} class="size-6 xs:size-8" />
-        <span class="display sr-only text-xl xs:text-2xl sm:not-sr-only">dubplate</span>
+        <span class={['display sr-only text-xl xs:text-2xl', !adminHint && 'sm:not-sr-only']}>dubplate</span>
       </a>
       <a
         href={resolve('app-passwords')}
         class="btn btn-ghost px-2 text-neutral-content xs:px-4"
         aria-current={page.url.pathname === resolve('app-passwords') ? 'page' : undefined}>{APP_PASSWORDS_TITLE}</a
       >
+      {#if adminHint}
+        <a
+          href={resolve('listening-volume')}
+          class="btn btn-ghost px-2 text-neutral-content xs:px-4"
+          aria-current={page.url.pathname === resolve('listening-volume') ? 'page' : undefined}>{LISTENING_VOLUME_TITLE}</a
+        >
+      {/if}
     </nav>
-    <div class="navbar-end w-auto gap-1 xs:gap-2">
+    <div class="navbar-end ms-auto w-auto gap-1 xs:gap-2">
       <button type="button" class="btn btn-ghost px-2 text-neutral-content xs:px-4" onclick={signOut}>{SIGN_OUT_CONTROL}</button>
       <label class="swap h-11 w-11">
         <input

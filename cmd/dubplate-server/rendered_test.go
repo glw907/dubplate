@@ -61,7 +61,7 @@ const renderedMagicLinkExpiry = 25 * time.Minute
 const (
 	renderedLinkRequestsPerAddress       = 50
 	renderedLinkRequestsPerClient        = 100
-	renderedConsumptionAttemptsPerClient = 200
+	renderedConsumptionAttemptsPerClient = 300
 	renderedLinkMailCeiling              = 100
 )
 

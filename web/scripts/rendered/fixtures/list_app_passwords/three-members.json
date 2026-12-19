@@ -1,0 +1,49 @@
+{
+  "addresses_counted": true,
+  "app_passwords": [
+    {
+      "app_password_id": "a9910000000000000000000000000001",
+      "name": "Amperfy on my phone",
+      "user_id": "b9910000000000000000000000000001",
+      "username": "dana",
+      "display_name": "Dana Okafor",
+      "created_at": "2026-06-01T18:00:00Z",
+      "last_used_at": "2026-12-18T09:30:00Z",
+      "readable": true,
+      "addresses": 2
+    },
+    {
+      "app_password_id": "a9910000000000000000000000000002",
+      "name": "Feishin on the desktop",
+      "user_id": "b9910000000000000000000000000001",
+      "username": "dana",
+      "display_name": "Dana Okafor",
+      "created_at": "2026-11-20T08:00:00Z",
+      "last_used_at": null,
+      "readable": true,
+      "addresses": 0
+    },
+    {
+      "app_password_id": "a9910000000000000000000000000003",
+      "name": "Symfonium on the tablet",
+      "user_id": "b9910000000000000000000000000002",
+      "username": "lee",
+      "display_name": "Lee Marsh",
+      "created_at": "2026-03-01T12:00:00Z",
+      "last_used_at": "2026-12-17T21:15:00Z",
+      "readable": true,
+      "addresses": 1
+    },
+    {
+      "app_password_id": "a9910000000000000000000000000004",
+      "name": "Substreamer in the car",
+      "user_id": "b9910000000000000000000000000003",
+      "username": "sam",
+      "display_name": "Sam Ruiz",
+      "created_at": "2026-09-14T07:45:00Z",
+      "last_used_at": "2026-12-19T07:50:00Z",
+      "readable": true,
+      "addresses": 5
+    }
+  ]
+}
