@@ -293,3 +293,20 @@ func deadline(t *testing.T) context.Context {
 	t.Cleanup(cancel)
 	return ctx
 }
+
+// TestShareLink proves a share's link is the listen document under the
+// public URL and the prefix, with the token in the fragment, whatever
+// the public URL's trailing slash, and a rooted path with none set.
+func TestShareLink(t *testing.T) {
+	tests := []struct{ publicURL, want string }{
+		{"https://music.example.invalid", "https://music.example.invalid/dubplate/listen#s=tok"},
+		{"https://music.example.invalid/", "https://music.example.invalid/dubplate/listen#s=tok"},
+		{"", "/dubplate/listen#s=tok"},
+	}
+	for _, tt := range tests {
+		s := New(Config{Prefix: "/dubplate", PublicURL: tt.publicURL})
+		if got := s.shareLink("tok"); got != tt.want {
+			t.Errorf("shareLink with %q = %q, want %q", tt.publicURL, got, tt.want)
+		}
+	}
+}

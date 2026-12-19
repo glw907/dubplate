@@ -3,6 +3,7 @@ package subsonic
 import (
 	"errors"
 	"net/url"
+	"path"
 	"strconv"
 	"time"
 
@@ -200,7 +201,9 @@ func (s *Server) shareLink(token string) string {
 	if err != nil {
 		u = &url.URL{}
 	}
-	u = u.JoinPath(s.cfg.Prefix, listenPath)
+	// JoinPath leaves a URL with no path relative, so the path is rooted
+	// here.
+	u.Path, u.RawPath = path.Join("/", u.Path, s.cfg.Prefix, listenPath), ""
 	u.Fragment = "s=" + token
 	return u.String()
 }
