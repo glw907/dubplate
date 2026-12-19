@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/glw907/dubplate/internal/catalog"
+	"github.com/glw907/dubplate/internal/copies"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/opensubsonic"
 )
@@ -41,8 +42,9 @@ const stallLimit = 30 * time.Second
 // in it.
 const sandboxed = "default-src 'none'; sandbox"
 
-// stream answers a song's original, whole or by range. Every format
-// answers the original until the lossy copies exist.
+// stream answers a song's original or the lossy copy its format and
+// maxBitRate ask for, whole or by range. A copy the encoder has not made
+// yet answers the original, so a stream never waits on an encode.
 func stream(c *call) {
 	const refused = "dubplate streams one song at a time."
 	v, ok := c.mediaID(refused)
@@ -58,7 +60,42 @@ func stream(c *call) {
 		c.readFailed(err)
 		return
 	}
+	if want, ok := copies.Pick(c.query.Get("format"), maxBitRate(c.query.Get("maxBitRate"))); ok && c.serveCopy(v, want) {
+		return
+	}
 	c.serveFile(f, false)
+}
+
+// maxBitRate is the cap in kbps that a maxBitRate parameter of s names,
+// and 0, no cap, when s is absent or not a whole number.
+func maxBitRate(s string) int {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// serveCopy answers track's copy want and reports true, or reports false
+// and answers nothing when the copy is not there to serve. A copy the
+// encoder has not made yet is expected; any other failure is logged,
+// and the caller serves the original.
+func (c *call) serveCopy(track id.ID, want copies.Copy) bool {
+	root, name, err := copies.Locate(c.r.Context(), c.s.cfg.Store, c.s.cfg.StateDir, track, want)
+	if err == nil {
+		defer func() { _ = root.Close() }()
+		var file *os.File
+		var info fs.FileInfo
+		if file, info, err = openRegular(root, name); err == nil {
+			defer func() { _ = file.Close() }()
+			c.serveOpened(file, info, path.Base(name), false)
+			return true
+		}
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		c.s.cfg.Logger.Warn("subsonic: open a lossy copy, serving the original", "id", c.query.Get("id"), "copy", want.File(), "error", err)
+	}
+	return false
 }
 
 // download answers a song's original as a file, or an album as a zip in
@@ -148,9 +185,8 @@ func (c *call) unreadable(err error) {
 	c.fail(opensubsonic.CodeGeneric, "The server could not read the file.")
 }
 
-// serveFile answers f's original through [http.ServeContent], which
-// answers a range and a conditional request. attach names the file for
-// saving.
+// serveFile answers f's original, as [call.serveOpened] does. attach
+// names the file for saving.
 func (c *call) serveFile(f catalog.SongFile, attach bool) {
 	root, err := c.openRoot(f.Root)
 	if err != nil {
@@ -164,7 +200,13 @@ func (c *call) serveFile(f catalog.SongFile, attach bool) {
 		return
 	}
 	defer func() { _ = file.Close() }()
-	name := path.Base(f.RelPath)
+	c.serveOpened(file, info, path.Base(f.RelPath), attach)
+}
+
+// serveOpened answers file, whose base name is name, through
+// [http.ServeContent], which answers a range and a conditional request,
+// typed by name's extension. attach names the file for saving.
+func (c *call) serveOpened(file *os.File, info fs.FileInfo, name string, attach bool) {
 	h := c.w.Header()
 	h.Set("Content-Type", contentType(strings.ToLower(strings.TrimPrefix(path.Ext(name), "."))))
 	if attach {

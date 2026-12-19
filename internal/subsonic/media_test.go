@@ -30,6 +30,9 @@ type shelf struct {
 	root    string
 	files   map[string][]byte
 	outside string
+	// stateDir is the state directory the server reads copies from. A
+	// test that streams copies sets it.
+	stateDir string
 }
 
 // outsideBytes are the contents of the file under no collection's root.
@@ -89,6 +92,7 @@ func (s *shelf) server() *Server {
 		Version:       "test",
 		Store:         s.h,
 		LibraryRoot:   s.root,
+		StateDir:      s.stateDir,
 		Now:           time.Now,
 		Authenticator: memberAuth{},
 		Logger:        slog.New(slog.DiscardHandler),
