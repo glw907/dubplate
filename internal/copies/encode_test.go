@@ -76,6 +76,38 @@ func TestCopiesAreGapless(t *testing.T) {
 	}
 }
 
+// TestCopiesCarryNoTags tags the fixture with a title and an artist and
+// encodes it. No copy carries either, nor an encoder tag: ffmpeg applies
+// an output option to the next output only, so each rung needs its own.
+func TestCopiesCarryNoTags(t *testing.T) {
+	program, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Fatalf("ffmpeg is required: %v", err)
+	}
+	src := filepath.Join(t.TempDir(), "tagged.flac")
+	tag := exec.CommandContext(t.Context(), program, "-nostdin", "-v", "error", "-i", fixture,
+		"-metadata", "title=PLANTEDTITLE", "-metadata", "artist=PLANTEDARTIST", "-c", "copy", src)
+	if out, err := tag.CombinedOutput(); err != nil {
+		t.Fatalf("tag the fixture: %v: %s", err, out)
+	}
+	leaf := t.TempDir()
+	e := &Encoder{dir: leaf, program: program}
+	if err := e.encode(t.Context(), src, fixtureKey); err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	for _, r := range rungs {
+		data, err := os.ReadFile(filepath.Join(leaf, "3f", hex.EncodeToString(fixtureKey), r.file()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, planted := range []string{"PLANTED", "encoder="} {
+			if bytes.Contains(data, []byte(planted)) {
+				t.Errorf("%s carries %q", r.file(), planted)
+			}
+		}
+	}
+}
+
 // decodedSamples decodes path to 16-bit mono PCM with program and
 // counts the samples.
 func decodedSamples(t *testing.T, program, path string) int {
@@ -255,4 +287,17 @@ func TestOpen(t *testing.T) {
 			t.Errorf("leaf dir = %q, want %q", leaf.dir, want)
 		}
 	})
+}
+
+// TestLastBytes writes past the cap and keeps only the newest bytes.
+func TestLastBytes(t *testing.T) {
+	b := &lastBytes{max: 5}
+	for _, s := range []string{"abc", "defg", "h"} {
+		if n, err := b.Write([]byte(s)); n != len(s) || err != nil {
+			t.Fatalf("Write(%q) = %d, %v", s, n, err)
+		}
+	}
+	if got := b.String(); got != "defgh" {
+		t.Errorf("String() = %q, want %q", got, "defgh")
+	}
 }
