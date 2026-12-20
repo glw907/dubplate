@@ -31,7 +31,9 @@ type SharedCounted struct {
 }
 
 // Done writes the answer's served row against the share, by the rules
-// [Counted.Done] follows.
+// [Counted.Done] follows; its steps are that method's, and a change to
+// one belongs in both. A share serves tracks only, so the ranged rule
+// clears the track alone.
 func (c *SharedCounted) Done() {
 	if c.bytes == 0 {
 		return

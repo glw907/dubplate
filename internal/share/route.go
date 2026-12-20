@@ -204,8 +204,8 @@ func (rt *route) listener(w http.ResponseWriter, r *http.Request) string {
 // is not strict, so a value whose last character carries stray low bits
 // is still one listener's value: the listener is keyed by the text.
 func wellFormed(v string) bool {
-	raw, err := base64.RawURLEncoding.DecodeString(v)
-	return err == nil && len(v) == listenerLength && len(raw) == 16
+	_, err := base64.RawURLEncoding.DecodeString(v)
+	return len(v) == listenerLength && err == nil
 }
 
 // A shareMeta is the share page's data: what is shared, by whom, and
@@ -278,17 +278,24 @@ var (
 // ready reports whether both of track's share copies are in the leaf.
 func (rt *route) ready(ctx context.Context, track id.ID) bool {
 	for _, c := range []copies.Copy{opusCopy, mp3Copy} {
-		root, name, err := copies.Locate(ctx, rt.cfg.Store, rt.cfg.StateDir, track, c)
+		file, _, err := rt.openCopy(ctx, track, c)
 		if err != nil {
 			return false
 		}
-		info, err := root.Stat(name)
-		_ = root.Close()
-		if err != nil || !info.Mode().IsRegular() {
-			return false
-		}
+		_ = file.Close()
 	}
 	return true
+}
+
+// openCopy opens track's copy c from the copies leaf. A copy the
+// encoder has not made yet is an error wrapping [fs.ErrNotExist].
+func (rt *route) openCopy(ctx context.Context, track id.ID, c copies.Copy) (*os.File, fs.FileInfo, error) {
+	root, name, err := copies.Locate(ctx, rt.cfg.Store, rt.cfg.StateDir, track, c)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return openRegular(root, name)
 }
 
 // art answers the cover sh's song or album is drawn with, revalidated
@@ -374,13 +381,7 @@ func (rt *route) audio(w http.ResponseWriter, r *http.Request, sh standing, raw,
 		answerState(w, http.StatusForbidden, "paused")
 		return
 	}
-	root, name, err := copies.Locate(ctx, rt.cfg.Store, rt.cfg.StateDir, track, want)
-	if err != nil {
-		rt.missingCopy(w, err)
-		return
-	}
-	defer func() { _ = root.Close() }()
-	file, info, err := openRegular(root, name)
+	file, info, err := rt.openCopy(ctx, track, want)
 	if err != nil {
 		rt.missingCopy(w, err)
 		return
@@ -402,7 +403,7 @@ func (rt *route) audio(w http.ResponseWriter, r *http.Request, sh standing, raw,
 	counted := rt.cfg.Meter.CountShare(w, r, sh.id, track)
 	defer counted.Done()
 	paced := pacedWriter{ResponseWriter: counted, rc: http.NewResponseController(counted), now: rt.cfg.Now}
-	http.ServeContent(paced, r, name, info.ModTime(), counted.Reader(file))
+	http.ServeContent(paced, r, want.File(), info.ModTime(), counted.Reader(file))
 }
 
 // missingCopy answers a copy that cannot be opened: one not made yet is
@@ -431,6 +432,8 @@ func openRegular(root *os.Root, name string) (*os.File, fs.FileInfo, error) {
 	return file, info, nil
 }
 
+// A pacedWriter moves the connection's write deadline stallLimit ahead
+// of each write.
 type pacedWriter struct {
 	http.ResponseWriter
 	rc  *http.ResponseController
