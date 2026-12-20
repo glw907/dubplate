@@ -15,6 +15,7 @@ import (
 	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/serve"
 	"github.com/glw907/dubplate/internal/settings"
+	"github.com/glw907/dubplate/internal/share"
 	"github.com/glw907/dubplate/internal/store"
 	"github.com/glw907/dubplate/internal/subsonic"
 	"github.com/glw907/dubplate/internal/volume"
@@ -26,7 +27,9 @@ import (
 // parameters (record 0085), against the members' app passwords. Each
 // audio answer is metered, the volume notice's floor is read through acc
 // at each answer, and the notice goes to the live admins roster lists.
-// Each share's link is built from publicURL.
+// Each share's link is built from publicURL, and the share subtree, the
+// one route that serves audio with no sign-in, serves what each link
+// names, counted in the same meter.
 //
 // serve has opened the auth leaf and loaded the app password key before
 // it calls wirePlayback, so neither can fail here but by a race with
@@ -61,6 +64,18 @@ func wirePlayback(routes registrar, h *store.Handle, pics *pictures.Store, cfg *
 		Authenticator: authenticator,
 		Logger:        logger,
 	})))
+	routes.Register(share.RouteName, share.NewRoute(share.RouteConfig{
+		Store:    h,
+		Prefix:   prefix.String(),
+		StateDir: cfg.StateDir,
+		Picture:  pics.Sized,
+		Meter:    meter,
+		Admins:   liveAdminAddresses(roster),
+		Send:     send,
+		ClientIP: clientIP,
+		Now:      time.Now,
+		Logger:   logger,
+	}))
 }
 
 // appPasswordSignIn builds the Authenticator over the app passwords in

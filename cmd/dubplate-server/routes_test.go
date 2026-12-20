@@ -13,6 +13,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/serve"
+	"github.com/glw907/dubplate/internal/share"
 	"github.com/glw907/dubplate/internal/subsonic"
 	"github.com/glw907/dubplate/internal/webapp"
 )
@@ -72,6 +73,10 @@ var routeInventory = map[string]routeRow{
 	webapp.SetUpRouteName:   {class: routeAdmin, method: http.MethodGet, path: "/" + webapp.SetUpRouteName + "?service=discogs"},
 
 	webapp.AppPasswordsRouteName: {class: routeMemberPage, method: http.MethodGet, path: "/" + webapp.AppPasswordsRouteName},
+
+	// A share's link is the credential, so the subtree is public; a
+	// token that names no standing share answers 404 (TestShareRoute).
+	share.RouteName: {class: routePublic},
 
 	subsonic.RouteName: {class: routeSubsonic, method: http.MethodGet, path: "/" + subsonic.RouteName + "/ping.view?f=json"},
 
