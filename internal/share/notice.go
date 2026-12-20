@@ -6,8 +6,7 @@ import (
 	"time"
 )
 
-// noticeWait bounds the pause notice's admin read and every send, apart
-// from the write before it.
+// noticeWait bounds the pause notice's admin read and each send.
 const noticeWait = 10 * time.Second
 
 // A pause is a share's reaching its pause line, as the notice names it.
@@ -22,14 +21,16 @@ type pause struct {
 
 // notify mails the pause notice to the member who made the share and to
 // each live admin. It runs after the pause commits and outside the
-// write, so no writer waits on the mail server. A failure is logged and
-// changes nothing: the share stays paused.
+// write, so no writer waits on the mail server, and each read and send
+// has a deadline of its own, so one slow send leaves the others theirs.
+// A failure is logged and changes nothing: the share stays paused.
 func (rt *route) notify(ctx context.Context, p pause) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), noticeWait)
-	defer cancel()
+	ctx = context.WithoutCancel(ctx)
 	subject, body := memberNotice(p)
 	rt.send(ctx, p.address, subject, body)
-	admins, err := rt.cfg.Admins(ctx)
+	read, cancel := context.WithTimeout(ctx, noticeWait)
+	admins, err := rt.cfg.Admins(read)
+	cancel()
 	if err != nil {
 		rt.cfg.Logger.Error("share: pause notice not sent to the admins", "reason", err.Error())
 		return
@@ -41,6 +42,8 @@ func (rt *route) notify(ctx context.Context, p pause) {
 }
 
 func (rt *route) send(ctx context.Context, to, subject, body string) {
+	ctx, cancel := context.WithTimeout(ctx, noticeWait)
+	defer cancel()
 	if err := rt.cfg.Send(ctx, to, subject, body); err != nil {
 		rt.cfg.Logger.Error("share: pause notice failed", "reason", err.Error())
 		return

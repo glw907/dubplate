@@ -355,7 +355,7 @@ func (rt *route) art(w http.ResponseWriter, r *http.Request, sh standing) {
 // asks for, when sh shares that track: Opus with no f or f=opus, MP3
 // with f=mp3. Any other f, a track the share does not hold, and a copy
 // the encoder has not made yet answer 404: a share never serves the
-// original. A listener's first GET counts them, and the count that
+// original. A listener's first GET that sends audio counts them, and the count that
 // reaches the share's pause line pauses it.
 func (rt *route) audio(w http.ResponseWriter, r *http.Request, sh standing, raw, listener string) {
 	ctx := r.Context()
@@ -397,24 +397,76 @@ func (rt *route) audio(w http.ResponseWriter, r *http.Request, sh standing, raw,
 		return
 	}
 	defer func() { _ = file.Close() }()
-	if r.Method == http.MethodGet {
-		if err := rt.listen(ctx, sh, listener); errors.Is(err, errPaused) {
-			answerState(w, http.StatusForbidden, "paused")
-			return
-		} else if err != nil {
-			rt.failed(w, "count a share's listener", err)
-			return
-		}
-	}
 	h := w.Header()
 	h.Set("Content-Type", typ)
 	h.Set("Cache-Control", "private, no-cache")
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
-	counted := rt.cfg.Meter.CountShare(w, r, sh.id, track)
+	// A GET counts its listener once its status says audio follows, so
+	// a HEAD, a 304, or a 416 counts nobody.
+	gate := w
+	if r.Method == http.MethodGet {
+		gate = &audioGate{ResponseWriter: w, rt: rt, count: func() error {
+			return rt.listen(ctx, sh, listenerKey(rt.cfg.ClientIP(r), listener))
+		}}
+	}
+	counted := rt.cfg.Meter.CountShare(gate, r, sh.id, track)
 	defer counted.Done()
 	paced := pacedWriter{ResponseWriter: counted, rc: http.NewResponseController(counted), now: rt.cfg.Now}
 	http.ServeContent(paced, r, want.File(), info.ModTime(), counted.Reader(file))
 }
+
+// An audioGate holds an audio answer's status until its listener is
+// counted. A 200 or 206 counts them first; a refused count answers the
+// pause, or the failure, in place of the audio, and the body that
+// follows is dropped.
+type audioGate struct {
+	http.ResponseWriter
+	rt      *route
+	count   func() error
+	decided bool
+	refused bool
+}
+
+func (g *audioGate) WriteHeader(code int) {
+	if g.decided {
+		g.ResponseWriter.WriteHeader(code)
+		return
+	}
+	g.decided = true
+	if code == http.StatusOK || code == http.StatusPartialContent {
+		if err := g.count(); err != nil {
+			g.refused = true
+			h := g.Header()
+			for _, k := range []string{"Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "Content-Security-Policy"} {
+				h.Del(k)
+			}
+			if errors.Is(err, errPaused) {
+				answerState(g.ResponseWriter, http.StatusForbidden, "paused")
+			} else {
+				g.rt.failed(g.ResponseWriter, "count a share's listener", err)
+			}
+			return
+		}
+	}
+	g.ResponseWriter.WriteHeader(code)
+}
+
+// errRefusedAnswer ends the copy of an answer the gate refused.
+var errRefusedAnswer = errors.New("the answer was refused")
+
+func (g *audioGate) Write(b []byte) (int, error) {
+	if !g.decided {
+		g.WriteHeader(http.StatusOK)
+	}
+	if g.refused {
+		return 0, errRefusedAnswer
+	}
+	return g.ResponseWriter.Write(b)
+}
+
+// Unwrap returns the writer g wraps, so an [http.ResponseController]
+// reaches the connection beneath it.
+func (g *audioGate) Unwrap() http.ResponseWriter { return g.ResponseWriter }
 
 // missingCopy answers a copy that cannot be opened: one not made yet is
 // expected, and any other failure is logged.
@@ -479,15 +531,31 @@ func answerJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// listen counts listener as one of sh's listeners, once. The count that
-// reaches the share's pause line pauses it and sends the pause notice.
-// It returns errPaused when the share paused before listener's first
-// byte.
-func (rt *route) listen(ctx context.Context, sh standing, listener string) error {
-	key := sha256.Sum256([]byte(listener))
+// listenerKey is what a listener is counted by: the SHA-256 of their
+// cookie and the key their client address is limited under. A cookie
+// copied to other networks then counts once on each, so a value a
+// script fixes cannot stand for a crowd; a phone that changes networks
+// counts twice, which pauses a share sooner, never later.
+func listenerKey(address, cookie string) []byte {
+	key := sha256.Sum256([]byte(addressKey(address) + "\n" + cookie))
+	return key[:]
+}
+
+// listen counts the listener whose key is key as one of sh's listeners,
+// once. The count that reaches the share's pause line pauses it and
+// sends the pause notice. It returns errPaused when the share paused
+// before the listener's first byte. A listener already counted costs a
+// read and no write.
+func (rt *route) listen(ctx context.Context, sh standing, key []byte) error {
+	var known bool
+	err := rt.cfg.Store.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM share_listeners WHERE share_id = ? AND listener = ?)`,
+		sh.id, key).Scan(&known)
+	if err != nil || known {
+		return err
+	}
 	now := rt.cfg.Now()
 	var paused *pause
-	err := rt.write(ctx, func(ctx context.Context, tx *store.Tx) error {
+	err = rt.write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		var pauseAt int64
 		var pausedAt sql.NullInt64
 		if err := tx.QueryRow(ctx, `SELECT pause_at, paused_at FROM shares WHERE id = ?`, sh.id).
@@ -498,7 +566,7 @@ func (rt *route) listen(ctx context.Context, sh standing, listener string) error
 			return errPaused
 		}
 		res, err := tx.Exec(ctx, `INSERT INTO share_listeners (id, share_id, listener, first_at) VALUES (?, ?, ?, ?)
-			ON CONFLICT (share_id, listener) DO NOTHING`, id.New(), sh.id, key[:], now.UnixMicro())
+			ON CONFLICT (share_id, listener) DO NOTHING`, id.New(), sh.id, key, now.UnixMicro())
 		if err != nil {
 			return err
 		}

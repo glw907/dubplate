@@ -248,3 +248,58 @@ func TestShareRouteLimitsEachAddress(t *testing.T) {
 		t.Errorf("another address = %d, want 200", w.Code)
 	}
 }
+
+// TestShareCountsListenersAtTheAudio proves a listener counts only when
+// an answer sends audio, and once for each network a cookie arrives
+// from. Fixture state: bo's share of one song whose copies are ready,
+// its pause line set to 2 (selected near the line).
+func TestShareCountsListenersAtTheAudio(t *testing.T) {
+	f := newRouteFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := f.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE shares SET pause_at = 2 WHERE id = ?`, f.share.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cookie := strings.Repeat("Q", listenerLength)
+	send := func(method, addr, rangeHeader string) int {
+		r := httptest.NewRequest(method, "/dubplate/share/"+f.share.Token+"/audio/"+f.track.String(), nil)
+		r.RemoteAddr = addr
+		r.AddCookie(&http.Cookie{Name: listenerCookie, Value: cookie})
+		if rangeHeader != "" {
+			r.Header.Set("Range", rangeHeader)
+		}
+		w := httptest.NewRecorder()
+		f.handler.ServeHTTP(w, r)
+		return w.Code
+	}
+	listeners := func() (n int, paused bool) {
+		if err := f.h.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM share_listeners WHERE share_id = ?1),
+			paused_at IS NOT NULL FROM shares WHERE id = ?1`, f.share.ID).Scan(&n, &paused); err != nil {
+			t.Fatal(err)
+		}
+		return n, paused
+	}
+	steps := []struct {
+		name              string
+		method, addr, rng string
+		want, wantCounted int
+		wantPaused        bool
+	}{
+		{"a range past the end sends no audio", http.MethodGet, "192.0.2.1:1", "bytes=99999-", http.StatusRequestedRangeNotSatisfiable, 0, false},
+		{"a HEAD sends no audio", http.MethodHead, "192.0.2.1:1", "", http.StatusOK, 0, false},
+		{"the first audio counts the listener", http.MethodGet, "192.0.2.1:1", "", http.StatusOK, 1, false},
+		{"the same listener again", http.MethodGet, "192.0.2.1:2", "bytes=0-3", http.StatusPartialContent, 1, false},
+		{"the cookie from another network is another listener", http.MethodGet, "[2001:db8::9]:1", "", http.StatusOK, 2, true},
+	}
+	for _, s := range steps {
+		if got := send(s.method, s.addr, s.rng); got != s.want {
+			t.Errorf("%s: %d, want %d", s.name, got, s.want)
+		}
+		if n, paused := listeners(); n != s.wantCounted || paused != s.wantPaused {
+			t.Errorf("%s: %d listeners, paused %v; want %d, %v", s.name, n, paused, s.wantCounted, s.wantPaused)
+		}
+	}
+}
