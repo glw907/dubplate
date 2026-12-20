@@ -249,7 +249,7 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   Placement: milestone launch.
 
 - [ ] **#402** Keep share tokens out of the shell's refusal log `#bug` `#security` *(2026-12-19)*
-  `boundedPath` in `internal/serve/shell.go` writes the request path to the refusal log, and under record 0088 the path holds the share token, so anyone reading the journal can replay a live link. Found by PRs #136, #138, and #139; the Caddy side is household-it #97.
+  `boundedPath` in `internal/serve/shell.go` writes the request path to the refusal log, and under record 0088 the path holds the share token, so anyone reading the journal can replay a live link. Found by PRs #136, #138, and #139; the Caddy side is household-it #101.
   Placement: milestone launch.
 
 - [ ] **#403** Return `coverArt` on browse answers `#bug` `#infra` *(2026-12-19)*
