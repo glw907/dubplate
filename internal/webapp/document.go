@@ -24,9 +24,9 @@ const themeCookieName = "__Host-dubplate_theme"
 // web/src/app.html's own literal exactly.
 const themePlaceholder = "__DUBPLATE_THEME__"
 
-// authRobots is the robots meta the two sign-in documents carry, so a
-// search engine neither lists a sign-in page nor follows a link out of
-// one.
+// authRobots is the robots meta the two sign-in documents and the share
+// page carry, so a search engine neither lists one of those pages nor
+// follows a link out of one.
 const authRobots = "noindex, nofollow"
 
 // document is one document the routes serve: its path inside the build
@@ -61,6 +61,7 @@ func documents() []document {
 	appPasswords := func(r *Routes) *http.Handler { return &r.AppPasswords }
 	appPasswordsAdmin := func(r *Routes) *http.Handler { return &r.AppPasswordsAdmin }
 	listeningVolume := func(r *Routes) *http.Handler { return &r.ListeningVolume }
+	listen := func(r *Routes) *http.Handler { return &r.Listen }
 	return []document{
 		{name: "login.html", route: "/" + LoginRouteName, cacheControl: "no-cache", noIndex: true, dest: login},
 		{name: "login/link.html", route: "/" + LoginRouteName + "/link", cacheControl: "no-store", noIndex: true, dest: login},
@@ -72,6 +73,7 @@ func documents() []document {
 		{name: "app-passwords.html", route: "/" + AppPasswordsRouteName, cacheControl: "no-store", dest: appPasswords},
 		{name: "app-passwords/admin.html", route: AdminAppPasswordsPath, cacheControl: "no-store", dest: appPasswordsAdmin},
 		{name: "listening-volume.html", route: "/" + ListeningVolumeRouteName, cacheControl: "no-store", dest: listeningVolume},
+		{name: "listen.html", route: "/" + ListenRouteName, cacheControl: "no-cache", noIndex: true, dest: listen},
 	}
 }
 

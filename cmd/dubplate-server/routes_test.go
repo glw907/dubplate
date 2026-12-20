@@ -57,6 +57,7 @@ var routeInventory = map[string]routeRow{
 	signOutRouteName:            {class: routePublic},
 	serve.ProbeRouteName:        {class: routePublic},
 	webapp.LoginRouteName:       {class: routePublic},
+	webapp.ListenRouteName:      {class: routePublic},
 	webapp.AssetsRouteName:      {class: routePublic},
 	webapp.FontsRouteName:       {class: routePublic},
 	webapp.FaviconSVGRouteName:  {class: routePublic},

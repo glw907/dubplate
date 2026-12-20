@@ -1,5 +1,6 @@
 /**
- * The app passwords page's strings, word for word from the playback
+ * The playback pages' strings (app passwords, the admin's pages, and the
+ * share page), word for word from the playback
  * spec's "Words" (`docs/specs/2026-12-16-playback.md`). It follows
  * `deck.ts`'s rules, and `deck-coverage.ts` checks every export. The
  * page's confirm step reuses the deck's `CONFIRM_CANCEL`, and its copy
@@ -134,3 +135,31 @@ export const SAVED = 'Saved.';
 export function removedAppPasswordLine(name: string, member: string): string {
   return `Removed ${name}, ${member}’s app password.`;
 }
+
+/*
+ * The share page, at `listen`: the one page a visitor with no sign-in
+ * opens, from a link a member made in a music app.
+ */
+
+/** The line naming who shared the album or song; the member's display name follows it. */
+export const SHARED_BY = 'Shared by';
+
+/** The share page's line for a link whose share has expired, been deleted, or never stood. */
+export const SHARE_EXPIRED = 'This link has expired.';
+
+/** The share page's line for a share paused at its listener limit. */
+export const SHARE_PAUSED = 'This link is paused.';
+
+/**
+ * A shared track whose copies the server has not made yet. The spec
+ * writes it as "This track isn't ready yet." and the deck's rule curls
+ * its apostrophe.
+ */
+export const TRACK_NOT_READY = 'This track isn’t ready yet.';
+
+/** The tracklist's visually hidden labels, which a screen reader reads before a track's number and its length. */
+export const TRACK_LABEL = 'Track';
+export const DURATION_LABEL = 'Duration';
+
+/** The share page's heading over its tracklist, the identity spec's word for the back-cover card. */
+export const TRACKS_HEADING = 'Tracklist';
