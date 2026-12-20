@@ -47,7 +47,14 @@ layout's skip-link target (W3.6), and is busy until the share is read.
   /** Takes a second link's token; a fragment with no `s` is an in-page link, and changes nothing. */
   function onhashchange(): void {
     const next = tokenOf(location.hash);
-    if (next === undefined || next === token) return;
+    if (next === undefined) {
+      // Put the link back in the address bar, through the native call as
+      // `link-token.ts` rewrites an entry, so a reload or a copied
+      // address still opens this share. Focus stays where the link put it.
+      if (token !== null) history.replaceState(history.state, '', `${location.pathname}${location.search}#s=${token}`);
+      return;
+    }
+    if (next === token) return;
     token = next;
     followed = true;
     clearAnnouncements();
@@ -85,17 +92,21 @@ layout's skip-link target (W3.6), and is busy until the share is read.
   $effect(() => {
     const a = answer;
     if (a === null) return;
+    const line = outcomeLine(a);
     if (followed) {
       const focusHeading = async (): Promise<void> => {
         await tick();
         // The blur makes a heading that already held focus read again.
         heading?.blur();
         heading?.focus();
+        // The heading reads the title or the library's name; any other
+        // outcome, expired or paused, is announced after it.
+        if (line !== heading?.textContent?.trim()) announce(line, 'polite');
       };
       void focusHeading();
       return;
     }
-    announce(outcomeLine(a), 'polite');
+    announce(line, 'polite');
   });
 
   /** What the page says an answer is, in one line for the live region. */
@@ -139,7 +150,8 @@ layout's skip-link target (W3.6), and is busy until the share is read.
 
   {#if answer?.kind === 'ok' && token !== null}
     {@const share = answer.share}
-    <Cover src={coverURL(token)} />
+    <!-- A fresh sleeve for each share, so one share's missing cover never sticks to the next. -->
+    {#key token}<Cover src={coverURL(token)} />{/key}
     <h1 tabindex="-1" bind:this={heading} class="display page-title text-4xl">{share.title}</h1>
     <div>
       <p class="text-lg font-semibold">{share.artist}</p>
@@ -153,7 +165,7 @@ layout's skip-link target (W3.6), and is busy until the share is read.
     {/if}
     <section aria-labelledby="tracks-heading" class="card bg-base-200 flow p-4 [--flow-space:0.5rem] sm:p-5">
       <h2 id="tracks-heading" class="display text-xl">{TRACKS_HEADING}</h2>
-      <Tracklist tracks={share.tracks} artist={share.artist} {token} playable={!share.paused} {mp3} labelledBy="tracks-heading" />
+      <Tracklist tracks={share.tracks} artist={share.artist} {token} playable={!share.paused} {mp3} />
     </section>
   {:else}
     <h1 tabindex="-1" bind:this={heading} class="display page-title text-4xl">{siteName || shareTitle}</h1>

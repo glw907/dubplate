@@ -27,11 +27,12 @@ share lists its tracks with no players.
     playable: boolean;
     /** Whether the players take the MP3 copy rather than the Opus one. */
     mp3: boolean;
-    /** The id of the heading that names the list. */
-    labelledBy: string;
   }
 
-  let { tracks, artist, token, playable, mp3, labelledBy }: Props = $props();
+  let { tracks, artist, token, playable, mp3 }: Props = $props();
+
+  // Scopes the title ids each player is named by.
+  const uid = $props.id();
 
   // An album on more than one disc numbers its tracks disc by disc, so a
   // number alone would repeat; each then reads as disc-track.
@@ -54,12 +55,12 @@ share lists its tracks with no players.
 </script>
 
 <!-- `role="list"` keeps the list a list to WebKit, which drops it once its markers are gone. -->
-<ol class={['tracklist', discs && 'discs']} role="list" aria-labelledby={labelledBy}>
+<ol class={['tracklist', discs && 'discs']} role="list">
   <!-- Unkeyed: a share is read whole and never reordered, and a key would throw on a repeated id. -->
   {#each tracks as t, i}
     <li>
       <span class="list-number"><span class="sr-only">{TRACK_LABEL} </span>{numberOf(t, i)}</span>
-      <span class="title" id={`track-${i}`}>{t.title}</span>
+      <span class="title" id={`${uid}-track-${i}`}>{t.title}</span>
       <span class="leader" aria-hidden="true"></span>
       <span class="mono-data"><span class="sr-only">{DURATION_LABEL} </span>{formatDuration(t.duration)}</span>
       {#if t.artist !== '' && t.artist !== artist}
@@ -72,7 +73,7 @@ share lists its tracks with no players.
               controls
               preload="none"
               src={audioURL(token, t.id, mp3)}
-              aria-labelledby={`track-${i}`}
+              aria-labelledby={`${uid}-track-${i}`}
               onplay={(e) => pauseOthers(e.currentTarget)}
             ></audio>
           {:else}

@@ -151,7 +151,9 @@ const ALBUM_TRACKS = ['5a1e0000000000000000000000000a01', '5a1e00000000000000000
  *   link with no token at all, each show the expired line under the
  *   library's name, with no cover and no player.
  * - `share/skip-link`: following the layout's skip link, which changes
- *   the fragment to `#main`, leaves the album and its players in place.
+ *   the fragment to `#main`, moves focus to `main`, leaves the album and
+ *   its players in place, and puts `#s=<token>` back in the address bar,
+ *   so a reload opens the same share.
  * - `share/second-link`: a second link opened in the same tab replaces
  *   the album with the song, and focus moves to the song's `h1`.
  * - `share/no-cover`: a share whose cover answers 404 draws the die-cut
@@ -169,7 +171,7 @@ export async function shareRows(kit: Kit): Promise<void> {
     const page = arrival.page;
     const heading = await showsHeading(page, 'Live at Fabrik, Hamburg');
     const tracksHeading = await page.getByRole('heading', { level: 2, name: TRACKS_HEADING, exact: true }).isVisible();
-    const listName = await page.getByRole('list', { name: TRACKS_HEADING, exact: true }).count();
+    const listName = await page.getByRole('region', { name: TRACKS_HEADING, exact: true }).locator('ol').count();
     const title = await page.title();
     const sharedBy = await page.getByText(`${SHARED_BY} Dana Okafor`, { exact: true }).isVisible();
     const artist = await page.getByText('The Skatalites', { exact: true }).first().isVisible();
@@ -199,7 +201,7 @@ export async function shareRows(kit: Kit): Promise<void> {
     return {
       fixture: ready && arrival.status === 200,
       property,
-      detail: `status ${arrival.status}; heading ${heading}; tracklist heading ${tracksHeading}, named lists ${listName}; title ${JSON.stringify(title)}; shared by ${sharedBy}; artist ${artist}; note ${note}; bylines ${JSON.stringify(bylines)}; cover drawn ${cover}; rows ${JSON.stringify(rows)}; players ${JSON.stringify(list)}; fragment ${JSON.stringify(fragment)}`
+      detail: `status ${arrival.status}; heading ${heading}; tracklist heading ${tracksHeading}, lists in the named region ${listName}; title ${JSON.stringify(title)}; shared by ${sharedBy}; artist ${artist}; note ${note}; bylines ${JSON.stringify(bylines)}; cover drawn ${cover}; rows ${JSON.stringify(rows)}; players ${JSON.stringify(list)}; fragment ${JSON.stringify(fragment)}`
     };
   });
 
@@ -241,16 +243,24 @@ export async function shareRows(kit: Kit): Promise<void> {
     await page.keyboard.press('Tab');
     const skipFocused = await page.evaluate(() => document.activeElement?.getAttribute('href') === '#main');
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => location.hash === '#main', undefined, { timeout: HEADING_TIMEOUT_MS }).catch(() => undefined);
+    const want = `#s=${TOKENS.album}`;
+    const restored = await page
+      .waitForFunction((hash) => location.hash === hash, want, { timeout: HEADING_TIMEOUT_MS })
+      .then(() => true)
+      .catch(() => false);
     const hash = new URL(page.url()).hash;
+    const mainFocused = await page.evaluate(() => document.activeElement?.id === 'main');
     const heading = await showsHeading(page, 'Live at Fabrik, Hamburg');
     const expired = await page.getByText(SHARE_EXPIRED, { exact: true }).count();
     const list = await players(page);
-    const property = hash === '#main' && heading && expired === 0 && list.length === 3;
+    // A reload of the address the page left must open the same share.
+    await page.reload({ waitUntil: 'load' });
+    const reloaded = (await showsHeading(page, 'Live at Fabrik, Hamburg')) && (await players(page)).length === 3;
+    const property = restored && mainFocused && heading && expired === 0 && list.length === 3 && reloaded;
     return {
       fixture: ready && skipFocused,
       property,
-      detail: `skip link focused ${skipFocused}; hash after ${JSON.stringify(hash)}; heading ${heading}; expired lines ${expired}; players ${list.length}`
+      detail: `skip link focused ${skipFocused}; hash after ${JSON.stringify(hash)} (restored ${restored}); main focused ${mainFocused}; heading ${heading}; expired lines ${expired}; players ${list.length}; after reload ${reloaded}`
     };
   });
 
