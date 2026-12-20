@@ -1,0 +1,214 @@
+package share
+
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/identity"
+	"github.com/glw907/dubplate/internal/member"
+	"github.com/glw907/dubplate/internal/store"
+	"github.com/glw907/dubplate/internal/volume"
+)
+
+// A mail is one message the route sent.
+type mail struct {
+	to, subject, body string
+}
+
+// A routeFixture is a store holding the admin amy and the member bo, bo's
+// song "Song" with both share copies on disk, bo's share of it, and the
+// route over them.
+type routeFixture struct {
+	h       *store.Handle
+	svc     *Service
+	handler http.Handler
+	share   Share
+	track   id.ID
+	sent    []mail
+}
+
+func newRouteFixture(t *testing.T) *routeFixture {
+	t.Helper()
+	dir := t.TempDir()
+	h, err := store.OpenServe(t.Context(), dir, store.ServeOptions{
+		BusyTimeout: 5 * time.Second, MigrationWait: 30 * time.Second, Keep: 1, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatalf("OpenServe: %v", err)
+	}
+	t.Cleanup(func() { _ = h.Close() })
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	roster := member.NewRoster(h, nil, time.Now, slog.New(slog.DiscardHandler))
+	if _, err := roster.AddMember(ctx, member.Member{Address: "amy@example.com", DisplayName: "Amy", Username: "amy", Admin: true},
+		identity.LocalActor("operator")); err != nil {
+		t.Fatalf("AddMember amy: %v", err)
+	}
+	bo, err := roster.AddMember(ctx, member.Member{Address: "bo@example.com", DisplayName: "Bo", Username: "bo"},
+		identity.LocalActor("operator"))
+	if err != nil {
+		t.Fatalf("AddMember bo: %v", err)
+	}
+	f := &routeFixture{h: h, track: id.New()}
+	key := bytes.Repeat([]byte{0x5a}, 16)
+	err = h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		coll, sub, album := id.New(), id.New(), id.New()
+		for _, stmt := range []struct {
+			sql  string
+			args []any
+		}{
+			{`INSERT INTO collections (id, name, root_path, user_id, visibility, writer)
+				VALUES (?, 'lib', CAST('lib' AS BLOB), ?, 'group', 'server')`, []any{coll, bo.ID}},
+			{`INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state, source, declared_bytes,
+				reserved_bytes, created_at, updated_at) VALUES (?, ?, ?, 'album', 'files', 'admitted', 'own_recording', 0, 0, 1, 1)`,
+				[]any{sub, bo.ID, coll}},
+			{`INSERT INTO albums (id, collection_id, submission_id, unit, user_id, source, album_key, rel_dir, title, artist,
+				title_sort_key, artist_sort_key, disc_total, admitted_at) VALUES (?, ?, ?, 'album', ?, 'own_recording', zeroblob(32),
+				CAST('Artist/Album' AS BLOB), 'Album', 'Artist', 'album', 'artist', 1, 1)`, []any{album, coll, sub, bo.ID}},
+			{`INSERT INTO tracks (id, album_id, collection_id, rel_path, disc, track, title, artist, title_sort_key, audio_key,
+				file_hash, size, sample_rate, bits_per_sample, channels, samples) VALUES (?, ?, ?, CAST('Artist/Album/01.flac' AS BLOB),
+				1, 1, 'Song', 'Artist', 'song', ?, zeroblob(32), 10, 44100, 16, 2, 0)`, []any{f.track, album, coll, key}},
+		} {
+			if _, err := tx.Exec(ctx, stmt.sql, stmt.args...); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("seed the store: %v", err)
+	}
+	copies := filepath.Join(dir, "copies", "5a", strings.Repeat("5a", 16))
+	if err := os.MkdirAll(copies, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"128.ogg", "128.mp3"} {
+		if err := os.WriteFile(filepath.Join(copies, name), []byte("OggS copy bytes"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.svc = New(Config{Store: h, Now: time.Now})
+	if f.share, err = f.svc.Create(ctx, "bo", []string{f.track.String()}, "", time.Time{}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	logger := slog.New(slog.DiscardHandler)
+	admins := func(ctx context.Context) ([]string, error) {
+		members, err := roster.List(ctx)
+		var out []string
+		for _, m := range members {
+			if m.Admin {
+				out = append(out, m.Address)
+			}
+		}
+		return out, err
+	}
+	f.handler = NewRoute(RouteConfig{
+		Store: h, Prefix: "/dubplate", StateDir: dir,
+		Picture: func(context.Context, []byte, int) ([]byte, error) { return nil, nil },
+		Meter: volume.New(volume.Config{Store: h, Floor: func(context.Context) (int, error) { return 1000, nil }, Admins: admins,
+			Send: func(context.Context, string, string, string) error { return nil }, Now: time.Now, Logger: logger}),
+		Admins: admins,
+		Send: func(_ context.Context, to, subject, body string) error {
+			f.sent = append(f.sent, mail{to, subject, body})
+			return nil
+		},
+		Now:    time.Now,
+		Logger: logger,
+	})
+	return f
+}
+
+// listen asks for the song's audio as the listener whose cookie is n's,
+// and returns the status.
+func (f *routeFixture) listen(n int) int {
+	r := httptest.NewRequest(http.MethodGet, "/dubplate/share/"+f.share.Token+"/audio/"+f.track.String(), nil)
+	r.AddCookie(&http.Cookie{Name: listenerCookie, Value: strings.Repeat(string(rune('a'+n)), listenerLength)})
+	w := httptest.NewRecorder()
+	f.handler.ServeHTTP(w, r)
+	return w.Code
+}
+
+// A pauseStep is one listener's request and what it must meet.
+type pauseStep struct {
+	name     string
+	listener int
+	want     int
+	mails    []mail
+}
+
+// TestSharePause proves a share pauses at the listener who reaches its
+// pause line, that the member and each admin then get one notice in the
+// approved words, that the one resume doubles the line, and that the
+// second pause is final. Fixture state: bo's share of one song whose
+// copies are ready, with its pause line set to 2 (selected near the
+// line).
+func TestSharePause(t *testing.T) {
+	f := newRouteFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := f.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE shares SET pause_at = 2 WHERE id = ?`, f.share.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	notices := func(n int) []mail {
+		return []mail{
+			{"bo@example.com", "Your shared link is paused", strconv.Itoa(n) + " people opened your link to Song, so dubplate paused it. " +
+				"To let more people listen, edit the share in your music app once. A second pause is final.\n"},
+			{"amy@example.com", "Bo’s shared link is paused", "Bo’s link to Song reached " + strconv.Itoa(n) + " listeners, and dubplate paused it.\n"},
+		}
+	}
+	steps := []pauseStep{
+		{"the first listener", 0, http.StatusOK, nil},
+		{"the first listener again", 0, http.StatusOK, nil},
+		{"the second listener reaches the line", 1, http.StatusOK, notices(2)},
+		{"the third listener meets the pause", 2, http.StatusForbidden, nil},
+		{"the first listener meets the pause", 0, http.StatusForbidden, nil},
+	}
+	run := func(steps []pauseStep) {
+		for _, s := range steps {
+			before := len(f.sent)
+			if got := f.listen(s.listener); got != s.want {
+				t.Errorf("%s: %d, want %d", s.name, got, s.want)
+			}
+			sent := f.sent[before:]
+			if len(sent) != len(s.mails) {
+				t.Errorf("%s: sent %q, want %q", s.name, sent, s.mails)
+				continue
+			}
+			for i := range sent {
+				if sent[i] != s.mails[i] {
+					t.Errorf("%s: mail %d = %q, want %q", s.name, i, sent[i], s.mails[i])
+				}
+			}
+		}
+	}
+	run(steps)
+
+	if err := f.svc.Update(ctx, "bo", f.share.ID.String(), Edit{}); err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	run([]pauseStep{
+		{"after the resume, the third listener", 2, http.StatusOK, nil},
+		{"the fourth listener reaches the doubled line", 3, http.StatusOK, notices(4)},
+		{"the fifth listener meets the second pause", 4, http.StatusForbidden, nil},
+	})
+
+	if err := f.svc.Update(ctx, "bo", f.share.ID.String(), Edit{}); err != nil {
+		t.Fatalf("a second update: %v", err)
+	}
+	if got := f.listen(5); got != http.StatusForbidden {
+		t.Errorf("after the second pause and an update, a new listener = %d, want 403: the second pause is final", got)
+	}
+}
