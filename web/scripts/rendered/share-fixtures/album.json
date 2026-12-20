@@ -1,0 +1,14 @@
+{
+  "kind": "album",
+  "title": "Live at Fabrik, Hamburg",
+  "artist": "The Skatalites",
+  "sharedBy": "Dana Okafor",
+  "description": "The set from the second night. Track two is the one.",
+  "expires": "2026-12-26T18:00:00Z",
+  "paused": false,
+  "tracks": [
+    {"id": "5a1e0000000000000000000000000a01", "title": "Freedom Sounds", "artist": "The Skatalites", "disc": 1, "track": 1, "duration": 274, "ready": true},
+    {"id": "5a1e0000000000000000000000000a02", "title": "Guns of Navarone", "artist": "The Skatalites", "disc": 1, "track": 2, "duration": 361, "ready": true},
+    {"id": "5a1e0000000000000000000000000a03", "title": "Phoenix City", "artist": "The Skatalites featuring Doreen Shaffer", "disc": 1, "track": 3, "duration": 3725, "ready": true}
+  ]
+}

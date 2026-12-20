@@ -1233,6 +1233,7 @@ var servedDocuments = map[string]string{
 	"app-passwords.html":       "/dubplate/app-passwords",
 	"app-passwords/admin.html": "/dubplate/app-passwords/admin",
 	"listening-volume.html":    "/dubplate/listening-volume",
+	"listen.html":              "/dubplate/listen",
 }
 
 // checkDocumentSet reports a failure unless buildFS's documents are
@@ -1490,6 +1491,7 @@ func checkServedTiersAndCache(t *testing.T, buildFS fs.FS) []string {
 		"app-passwords.html":       "no-store",
 		"app-passwords/admin.html": "no-store",
 		"listening-volume.html":    "no-store",
+		"listen.html":              "no-cache",
 	}
 	var failures []string
 	var bundleStylesheet string

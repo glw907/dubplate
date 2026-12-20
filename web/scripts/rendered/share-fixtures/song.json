@@ -1,0 +1,11 @@
+{
+  "kind": "song",
+  "title": "My Boy Lollipop",
+  "artist": "Millie Small",
+  "sharedBy": "Lee Marsh",
+  "expires": "2026-12-26T18:00:00Z",
+  "paused": false,
+  "tracks": [
+    {"id": "5a1e0000000000000000000000000b01", "title": "My Boy Lollipop", "artist": "Millie Small", "disc": 1, "track": 1, "duration": 122, "ready": true}
+  ]
+}

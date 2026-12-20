@@ -48,6 +48,7 @@ func registerAuthRoutes(routes registrar, h auth.Handlers) {
 
 func registerWebRoutes(routes registrar, wr webapp.Routes) {
 	routes.Register(webapp.LoginRouteName, wr.Login)
+	routes.Register(webapp.ListenRouteName, wr.Listen)
 	routes.Register(webapp.AssetsRouteName, wr.Assets)
 	routes.Register(webapp.FontsRouteName, wr.Fonts)
 	routes.Register(webapp.FaviconSVGRouteName, wr.Icons)

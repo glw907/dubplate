@@ -36,6 +36,7 @@ const (
 	SetUpRouteName           = "set-up"
 	AppPasswordsRouteName    = "app-passwords"
 	ListeningVolumeRouteName = "listening-volume"
+	ListenRouteName          = "listen"
 	AssetsRouteName          = "_app"
 	FontsRouteName           = "fonts"
 	FaviconSVGRouteName      = "favicon.svg"
@@ -107,12 +108,17 @@ type Routes struct {
 	// passwords.
 	AppPasswordsAdmin http.Handler
 	ListeningVolume   http.Handler
-	NotFound          http.Handler
-	Assets            http.Handler
-	Fonts             http.Handler
-	Icons             http.Handler
-	Branding          http.Handler
-	OperatorCSS       http.Handler
+	// Listen is the share page, the one document a visitor with no
+	// sign-in opens to play what a member shared. Its link carries the
+	// share's token in the fragment, which no request sends, so it is
+	// public like Login.
+	Listen      http.Handler
+	NotFound    http.Handler
+	Assets      http.Handler
+	Fonts       http.Handler
+	Icons       http.Handler
+	Branding    http.Handler
+	OperatorCSS http.Handler
 }
 
 // New reads the build tree build and returns the routes. It builds

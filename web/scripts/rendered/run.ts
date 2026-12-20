@@ -78,6 +78,7 @@ import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
 import { ICONS, type IconName } from '../../src/lib/icons.ts';
 import { appPasswordsCaptures, appPasswordsRows } from './app-passwords.ts';
 import { adminPlaybackCaptures, adminPlaybackRows } from './admin-playback.ts';
+import { shareCaptures, shareRows } from './share.ts';
 import { coversCaptures, coversRows } from './covers.ts';
 import { picturesCaptures, picturesRows } from './pictures.ts';
 import { guardedRow, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
@@ -7232,7 +7233,7 @@ async function composeContactSheet(browser: Browser, cells: { width: number; sch
  */
 function pageCaptureStates(kit: Kit): CaptureState[] {
   return asCaptureStates(
-    [...uploadCaptures, ...coversCaptures, ...picturesCaptures, ...setupCaptures, ...appPasswordsCaptures, ...adminPlaybackCaptures],
+    [...uploadCaptures, ...coversCaptures, ...picturesCaptures, ...setupCaptures, ...appPasswordsCaptures, ...adminPlaybackCaptures, ...shareCaptures],
     kit
   );
 }
@@ -7350,9 +7351,10 @@ async function captureRows(browser: Browser, endpoints: Endpoints, states: Captu
 /**
  * The page modules a run may take alone, by the `DUBPLATE_RENDERED_ONLY`
  * value its Go test sets: the app passwords page for
- * `TestRenderedAppPasswords` (`rendered_apppass_test.go`), and the
- * admin's playback pages for `TestRenderedAdminPlayback`
- * (`rendered_admin_playback_test.go`).
+ * `TestRenderedAppPasswords` (`rendered_apppass_test.go`), the admin's
+ * playback pages for `TestRenderedAdminPlayback`
+ * (`rendered_admin_playback_test.go`), and the share page for
+ * `TestRenderedShare` (`rendered_share_test.go`).
  */
 interface PageModule {
   rows: (kit: Kit) => Promise<void>;
@@ -7361,7 +7363,8 @@ interface PageModule {
 
 const PAGES_ALONE: Record<string, PageModule> = {
   'app-passwords': { rows: appPasswordsRows, captures: appPasswordsCaptures },
-  'admin-playback': { rows: adminPlaybackRows, captures: adminPlaybackCaptures }
+  'admin-playback': { rows: adminPlaybackRows, captures: adminPlaybackCaptures },
+  share: { rows: shareRows, captures: shareCaptures }
 };
 
 /**
@@ -7519,6 +7522,7 @@ async function main(): Promise<void> {
     await step('setupRows', () => setupRows(kit));
     await step('appPasswordsRows', () => appPasswordsRows(kit));
     await step('adminPlaybackRows', () => adminPlaybackRows(kit));
+    await step('shareRows', () => shareRows(kit));
     await step('settleGuardSelfTestRow', () => settleGuardSelfTestRow(browser, endpoints));
     await step('captureRows', () => captureRows(browser, endpoints, [...CAPTURE_STATES, ...pageCaptureStates(kit)]));
     refuseUnclean();
