@@ -16,19 +16,23 @@ var renderedShareRows = []renderedRow{
 	{id: "share/album"},
 	{id: "share/song"},
 	{id: "share/expired"},
+	{id: "share/skip-link"},
+	{id: "share/second-link"},
+	{id: "share/no-cover"},
 	{id: "share/paused"},
 	{id: "share/not-ready"},
 }
 
-// renderedShareCaptures are the page's own capture-matrix states, one
-// for each row's state. Each renders at every capture width in both
-// schemes.
+// renderedShareCaptures are the page's own capture-matrix states: each
+// state a row reaches by opening one link. Each renders at every
+// capture width in both schemes.
 var renderedShareCaptures = []renderedCaptureState{
 	{id: "share-album"},
 	{id: "share-song"},
 	{id: "share-expired"},
 	{id: "share-paused"},
 	{id: "share-not-ready"},
+	{id: "share-no-cover"},
 }
 
 // The full run reports the share page's rows and states after the
@@ -43,10 +47,10 @@ func init() {
 // alone, on the same fixture server TestRendered builds, with
 // DUBPLATE_RENDERED_ONLY=share. Fixture state: no share in the store.
 // The expired rows reach the real share route with a token that names
-// no share, and a link with no token. The album, song, paused, and
-// not-ready rows intercept the share's data read and its cover; the
-// listen document, its bundle, and every other request reach the real
-// server. It fails on a row the script never reports, a row outside
+// no share, and a link with no token. Every other row intercepts the
+// share's data read and its cover, which answers 404 for the no-cover
+// row. The listen document, its bundle, and every other request reach
+// the real server. It fails on a row the script never reports, a row outside
 // this page's manifest, and a failed row.
 func TestRenderedShare(t *testing.T) {
 	webDir, err := filepath.Abs(filepath.Join("..", "..", "web"))

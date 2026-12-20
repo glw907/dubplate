@@ -59,10 +59,15 @@ export type ShareAnswer =
   | { kind: 'network_failure' }
   | { kind: 'failed' };
 
-/** The token a share link's fragment carries as `s`, or null when it carries none of the right shape. */
-export function tokenOf(hash: string): string | null {
+/**
+ * The token a share link's fragment carries as `s`: null when the
+ * fragment's `s` is not a token's shape, and undefined when the fragment
+ * carries no `s` at all, as an in-page link's `#main` does.
+ */
+export function tokenOf(hash: string): string | null | undefined {
   const token = new URLSearchParams(hash.replace(/^#/, '')).get('s');
-  return token !== null && TOKEN_RE.test(token) ? token : null;
+  if (token === null) return undefined;
+  return TOKEN_RE.test(token) ? token : null;
 }
 
 function whole(value: unknown): value is number {

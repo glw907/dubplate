@@ -160,3 +160,6 @@ export const TRACK_NOT_READY = 'This track isn’t ready yet.';
 /** The tracklist's visually hidden labels, which a screen reader reads before a track's number and its length. */
 export const TRACK_LABEL = 'Track';
 export const DURATION_LABEL = 'Duration';
+
+/** The share page's heading over its tracklist, the identity spec's word for the back-cover card. */
+export const TRACKS_HEADING = 'Tracklist';

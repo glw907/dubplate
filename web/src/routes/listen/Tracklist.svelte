@@ -27,13 +27,21 @@ share lists its tracks with no players.
     playable: boolean;
     /** Whether the players take the MP3 copy rather than the Opus one. */
     mp3: boolean;
+    /** The id of the heading that names the list. */
+    labelledBy: string;
   }
 
-  let { tracks, artist, token, playable, mp3 }: Props = $props();
+  let { tracks, artist, token, playable, mp3, labelledBy }: Props = $props();
 
   // An album on more than one disc numbers its tracks disc by disc, so a
   // number alone would repeat; each then reads as disc-track.
   const discs = $derived(new Set(tracks.map((t) => t.disc)).size > 1);
+
+  /** A track's number as the sleeve prints it, its place in the list standing in for a missing one. */
+  function numberOf(t: ShareTrack, i: number): string {
+    const n = t.track || i + 1;
+    return discs ? `${t.disc}-${n}` : String(n);
+  }
 
   // The player that last started; nothing on the page reads it.
   let current: HTMLAudioElement | null = null;
@@ -45,11 +53,13 @@ share lists its tracks with no players.
   }
 </script>
 
-<ol class="tracklist">
-  {#each tracks as t, i (t.id)}
+<!-- `role="list"` keeps the list a list to WebKit, which drops it once its markers are gone. -->
+<ol class={['tracklist', discs && 'discs']} role="list" aria-labelledby={labelledBy}>
+  <!-- Unkeyed: a share is read whole and never reordered, and a key would throw on a repeated id. -->
+  {#each tracks as t, i}
     <li>
-      <span class="list-number num"><span class="sr-only">{TRACK_LABEL} </span>{discs ? `${t.disc}-${t.track}` : t.track || i + 1}</span>
-      <span class="title" id={`track-${t.id}`}>{t.title}</span>
+      <span class="list-number"><span class="sr-only">{TRACK_LABEL} </span>{numberOf(t, i)}</span>
+      <span class="title" id={`track-${i}`}>{t.title}</span>
       <span class="leader" aria-hidden="true"></span>
       <span class="mono-data"><span class="sr-only">{DURATION_LABEL} </span>{formatDuration(t.duration)}</span>
       {#if t.artist !== '' && t.artist !== artist}
@@ -62,7 +72,7 @@ share lists its tracks with no players.
               controls
               preload="none"
               src={audioURL(token, t.id, mp3)}
-              aria-labelledby={`track-${t.id}`}
+              aria-labelledby={`track-${i}`}
               onplay={(e) => pauseOthers(e.currentTarget)}
             ></audio>
           {:else}
@@ -82,14 +92,14 @@ share lists its tracks with no players.
   .tracklist li {
     display: grid;
     /* The title takes what it needs and wraps before the leader shrinks under its floor. */
-    grid-template-columns: 3ch minmax(0, max-content) minmax(1.5rem, 1fr) auto;
+    grid-template-columns: var(--number-column, 3ch) minmax(0, max-content) minmax(1.5rem, 1fr) auto;
     column-gap: 0.5rem;
     align-items: baseline;
-    padding-block: 0.75rem;
-    border-top: 1px solid var(--color-base-content);
+    padding-block: 0.5rem;
   }
-  .tracklist li:last-child {
-    border-bottom: 1px solid var(--color-base-content);
+  /* Room for a disc-track number such as 2-10. */
+  .discs {
+    --number-column: 5ch;
   }
   .title {
     min-width: 0;

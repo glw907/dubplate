@@ -1,11 +1,16 @@
 <!--
 @component
 The shared album's or song's cover as a sleeve with the record peeking
-out of its right side (the identity spec's "Albums"). A share with no
-cover, or one whose cover fails to load, gets the no-cover sleeve: the
-stone square with the record's label showing through its hole. The
-sleeve is decoration beside the page's own heading, so it is hidden
-from assistive technology.
+out of its right side (the identity spec's "Albums"), its jacket
+printed with the paper grain ("Depth and surface"). A share with no
+cover, or one whose cover fails to load, gets the plain die-cut sleeve
+a test pressing ships in: base-300, with the record fully inside and
+its cream label showing through the centered hole. The label stays
+blank: the identity spec writes the title on it in Permanent Marker,
+a face the bundle does not ship yet. The die-cut hole replaces
+the peek as the sign a record is inside. The sleeve is decoration
+beside the page's own heading, so it is hidden from assistive
+technology.
 -->
 <script lang="ts">
   import Mark from '#lib/components/Mark.svelte';
@@ -23,9 +28,13 @@ from assistive technology.
 </script>
 
 <div class={['sleeve', missing && 'blank']} aria-hidden="true">
-  <div class="record"><Mark size={64} class="size-full" /></div>
+  {#if !missing}<div class="record"><Mark size={64} class="size-full" /></div>{/if}
   <div class="jacket">
-    {#if !missing}<img {src} alt="" onerror={() => (missing = true)} />{/if}
+    {#if missing}
+      <div class="hole"></div>
+    {:else}
+      <img {src} alt="" onerror={() => (missing = true)} />
+    {/if}
   </div>
 </div>
 
@@ -36,6 +45,9 @@ from assistive technology.
     position: relative;
     width: calc(var(--side) + var(--peek));
     height: var(--side);
+  }
+  .blank {
+    width: var(--side);
   }
   .record {
     position: absolute;
@@ -55,6 +67,14 @@ from assistive technology.
     box-shadow: 3px 3px 0 0 color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent);
     background-color: var(--color-base-100);
   }
+  /* The paper grain: fractal noise in mid-gray at about 20 percent, the same on a black or a white cover. */
+  .jacket::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .2 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  }
   .jacket img {
     display: block;
     width: 100%;
@@ -66,12 +86,21 @@ from assistive technology.
     place-items: center;
     background-color: var(--color-base-300);
   }
-  .blank .jacket::after {
-    content: '';
-    width: 40%;
+  /*
+   * The die-cut hole, through which the record inside shows: its cream
+   * label with the spindle hole, ringed by the vinyl, in the neutral ink
+   * the upload sleeve draws its record in.
+   */
+  .hole {
+    width: 46%;
     aspect-ratio: 1;
     border-radius: 50%;
-    background-color: var(--color-neutral);
-    box-shadow: inset 0 0 0 0.9rem var(--color-neutral-content);
+    background: radial-gradient(
+      circle,
+      var(--color-neutral) 0 4%,
+      var(--color-neutral-content) 4.5% 62%,
+      var(--color-neutral) 63%
+    );
+    box-shadow: inset 0 0 0 2px var(--color-base-content);
   }
 </style>

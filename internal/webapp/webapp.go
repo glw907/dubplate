@@ -110,8 +110,8 @@ type Routes struct {
 	ListeningVolume   http.Handler
 	// Listen is the share page, the one document a visitor with no
 	// sign-in opens to play what a member shared. Its link carries the
-	// share's token in the fragment, which no request sends, so it is
-	// public like Login.
+	// share's token in the fragment, so the document's own request never
+	// holds it, and the document is public like Login.
 	Listen      http.Handler
 	NotFound    http.Handler
 	Assets      http.Handler
