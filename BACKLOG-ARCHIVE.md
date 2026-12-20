@@ -2,6 +2,62 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#199** Write the transcoding spec that amends the streamer spec's "Streaming and transcoding"
+  (`docs/specs/2026-09-07-streamer-2-0-design.md:511`) from `docs/research/2026-11-29-ios-streaming.md`. Every lossy
+  copy is made ahead of time, at intake and in one backfill, and served as a complete file with ranges: Ogg Opus at
+  128, 96, and 64 kbps first, MP3 at 256, 192, and 128 kbps as the fallback, with ffmpeg as an outside program and the
+  latest iOS as the floor. It removes the fill-while-read cache, `Accept-Ranges: none`, and offset seeking, names the
+  approved client roster, and carries the research file's device checks. Left alone, the streamer slices build the
+  live-encode design the research replaced. Source: Geoff's transcoding rulings, 2026-11-29 and 2026-11-30, and the
+  records plan (`docs/specs/2026-11-29-records-plan.md`) #milestone:playback #feature (2026-11-30)
+  *(swept 2026-11-30)*
+  Done: record 0084 and the playback spec's Streams section; `internal/copies/path.go` rungs, `TestStreamRungs`, `TestStreamBeforeCopies`; `docs/roster-walk.md` holds the roster and device checks (playback, PRs #115 to #139).
+
+- [x] **#44** Update `docs/roster-walk.md` in streamer slice 3 (`streamer-4`): pin Tempus at 4.29.0, not 4.28.0; F11
+  expects `createPlaylist(name, songId)`; and the Android emulator needs `-gpu host`, not the doc's `--disable-gpu`
+  (`roster-walk.md:35`). Found by the Tempus walk, 2026-10-10 #streamer #milestone:playback *(swept 2026-11-30)*
+  Done: `docs/roster-walk.md` pins Tempus 4.29.0 and names every roster client, task `roster-walk-doc` (PR #118).
+
+- [x] **#47** Streamer slice 6 (the revoke verb and app passwords): the store spec's criteria 7 and 8 (the dual-key
+  epoch, R-6d20), the `auth` review's minor finding 14, and the store spec's erratum row 10. Revocation now runs
+  through `Revoke` (`internal/auth/epoch.go:77`), which the roster calls through its `Revoker`
+  (`internal/member/roster.go:488`); `EpochStore.Bump` is gone. Slice 6 weighs whether the revoke verb or app
+  passwords need the address key at all; if a revoke notice is wanted it lands with its subscriber (architecture read,
+  `serve` P-table). #auth #milestone:playback *(swept 2026-11-30)*
+  Done: `internal/apppass/verify.go` `admit` reads the revocation epoch and refuses removed members; `TestRevokedMemberAppPassword` (`cmd/dubplate-server/signin_test.go`), task `sign-in` (PR #123).
+
+- [x] **#54** The API mount needs its own non-cookie path. `a8c04206` removed the bearer bypass, so the first consumer
+  (the OpenSubsonic API or a bearer admin mount) owes a path that never reads the session cookie
+  (`internal/serve/origin.go`), with a shell-level test proving it. Carried from the Navidrome removal pass,
+  2026-10-06 #auth #milestone:playback #milestone:catalog *(swept 2026-11-30)*
+  Done: `TestRestIgnoresTheCookie` (`cmd/dubplate-server/rest_test.go`) and record 0085, task `rest-mount` (PR #117).
+
+- [x] **#91** An album's extras are unchecked bytes of any extension, so the rung that first serves extras must set
+  `Content-Type` and `nosniff` or allowlist them by extension. Found by the `intake-1` pass, 2026-10-12 #security
+  #milestone:playback *(swept 2026-11-30)*
+  The other half of PR #6's triage, that `already-in-library` can tell an uploader an album exists in a private
+  collection, is taken by spec docs/specs/2026-12-14-catalog.md, task accept (2026-12-14): the duplicate check reads
+  only the upload's collection, and the Library's for an Unlisted upload. The extras' `Content-Type` moved here from
+  `catalog` because `playback` first serves an extra.
+  Done: extras ship only inside the album zip with `application/zip` and `nosniff` (`internal/subsonic/media.go`, `server.go`); `TestDownload`, task `stream-original` (PR #126).
+
+- [x] **#46** Streamer slice 5 takes the owed ledger row L-17. Carried from the alignment pass, 2026-10-11 #streamer
+  #milestone:playback *(swept 2026-11-30)*
+  Done: `stream-original` refuses the other id kinds: `TestDownload` and `TestRestContractMedia` (PR #126); ledger row L-17 is still owed and moves to #393.
+
+- [x] **#42** Streamer slice 3 waits on `pipeline`'s catalog. Its inputs: the XML contract tier from slice 2b, the
+  machine-form ledger (52 owed rows, none active), the per-endpoint assignment, the differ, the music-folders
+  evidence, and the API base URL measurement the slice 1 study handed on. Carried from the alignment pass, 2026-10-11
+  #streamer #milestone:playback *(swept 2026-11-30)*
+  Done: `oracle-record` and `oracle-fix` built the record and the grade (PRs #130 and #134); the 397 and 1,228 findings still unledgered are #393.
+
+- [x] **#48** Streamer slice 6, the member side: the streamer-admin mapping; the `duplicate_principal` code (no such
+  code exists yet) for a username equal to another member's address, which `usernamePattern` admits because it allows
+  `@`, so an audit row can read as that address (the roster refuses only a username another row holds,
+  `internal/member/roster.go:454-461`); refuse the collision on write and at load; offboarding deprovision; and CSP
+  scope and shared-origin M2. Absorbs #16. #streamer #security #milestone:playback *(swept 2026-11-30)*
+  Done: `duplicate_principal` (`internal/ops/details.go`, `TestDuplicatePrincipal`), the admin mapping (`TestAdminAppPasswords`), and offboarding in `verify.go`, tasks `member-identity` and `credential-admin` (PRs #116 and #125); the CSP scope and shared-origin part is #394.
+
 - [x] **#368** Confirm that `DUBPLATE_INTAKE_ACCEPT_INCOMPLETE` needs no fresh sign-in `#improvement` `#upload` *(2026-12-16 → 2026-12-17)*
   The setting is not sensitive, so it changes what the library admits without a fresh sign-in; record 0078 frames it that way, and `uploader-states`' security reviewer (PR #107) asks that Geoff confirm. Needs his ruling.
   Done: Geoff ruled on 2026-12-17 that the setting needs no fresh sign-in: it changes only which new uploads the library takes, is off by default, and is reversible by flipping it back (record 0078).

@@ -29,20 +29,18 @@ demotion, the settings write path with its re-authentication gate, the roster ve
 settings pages; the roster API is retired), and `intake-1` (the intake core: the tus upload, the gate, the verdicts,
 and the `/api/v1` submission operations), and `intake` (the match probe, the uploader page, and resume, ending in
 Geoff's uploader sitting of 2026-12-14), and `catalog` (an accepted album enters the library, and `dubplate-server
-folder-admit` brings in music already on disk; spec `docs/specs/2026-12-14-catalog.md`, 17 tasks, PRs #93 to #114).
+folder-admit` brings in music already on disk; spec `docs/specs/2026-12-14-catalog.md`, 17 tasks, PRs #93 to #114), and `playback` (a client signs in with an app password and plays a track, a copy or the original; spec `docs/specs/2026-12-16-playback.md`, 23 tasks, PRs #115 to #139).
 
-1. **`playback`**. A client signs in and plays a track: streamer slices 3 to 6. Takes the first part of the old
-   `streamer`.
-2. **`queue`**. An admin settles a held album: the decision queue under `strict`, streamer slices 7 and 8 without
+1. **`queue`**. An admin settles a held album: the decision queue under `strict`, streamer slices 7 and 8 without
    smart playlists, and the built-ins without lifecycle hooks. Takes the old `queues`, `builtins`, and the rest of
    `streamer`.
-3. **`library`**. A member browses the library on the web: the album page, the grid and list, filtering, and buy
+2. **`library`**. A member browses the library on the web: the album page, the grid and list, filtering, and buy
    links. Takes the old `library-web-1`.
-4. **`launch`**. 0.8.0 on orpheus, household-it's shared server: deploy and hardening fixes, the whole-system check,
+3. **`launch`**. 0.8.0 on orpheus, household-it's shared server: deploy and hardening fixes, the whole-system check,
    the first launch with Geoff's sitting, and the clean-up after it. Takes the old `integration`, `cutover`, and
    `closeout`; #106 and #107.
 
-`playback`, `queue`, and `library` each need the catalog, and `queue` comes
+`queue` and `library` each need the catalog, and `queue` comes
 before streamer slice 7, which reads it. Each milestone's carried work is the
 items tagged `#milestone:<name>`.
 
@@ -63,7 +61,7 @@ Frozen documents keep the old rung numbers and old ids. This table maps each to 
 | 9 | `pipeline` | none | landed |
 | 10 | `migration` | none | landed |
 | 11 | `builtins` | none | `queue` |
-| 12 | `streamer` | `streamer-1` to `streamer-3` (slices 1, 2a, 2b) | `playback` for slices 3 to 6, `queue` for slices 7 and 8 |
+| 12 | `streamer` | `streamer-1` to `streamer-3` (slices 1, 2a, 2b) | landed for slices 3 to 6, `queue` for slices 7 and 8 |
 | 13 | `queues` | none | `queue` |
 | 14 | `admin-api` | `admin-api-1` (14a) | landed |
 | 15 | `integration` | none | `launch` |
@@ -74,115 +72,17 @@ Frozen documents keep the old rung numbers and old ids. This table maps each to 
 Renames: `gate-1` is now `cleanup-ci` and `cleanup-gate`. `web-shell-1` is now `cleanup-web`. `cleanup-engine` is
 now milestone `engine`.
 
-### playback
-
-Builds from: `docs/specs/2026-09-07-streamer-2-0-design.md` slices 3 to 6, `:903-920` (frozen, its forward hooks
-living); `docs/roster-walk.md` (living). Amended by: #199, the transcoding spec that replaces the live-encode design,
-and #44. Needs: `catalog`. Waits on: no open ruling; #199 carries Geoff's transcoding rulings of 2026-11-29 and
-2026-11-30.
-
-- [ ] **#393** Finish adjudicating dubplate's answers against Navidrome's `seed` and `music-folders` sessions `#improvement` `#pipeline` *(2026-12-19)*
-  `oracle-fix` (PR #134) took unledgered findings from 999 to 397 on `seed` and from 4,846 to 1,228 on `music-folders`, and merged with claim 1 (zero) unmet. About 17 divergence classes remain against the 12 new ledger rows the spec allowed. Zero needs more fixes plus either ledger rows that span endpoints and sessions, or a larger bound. Geoff accepted the partial merge on 2026-12-19.
-  Placement: milestone playback.
-
-- [ ] **#392** Bound the cover-sizing queue before `shares` serves art `#bug` `#security` *(2026-12-18)*
-  `internal/pictures/size.go` reads the whole file before it waits for the one sizing slot, so many concurrent requests at distinct sizes queue with no bound, each holding up to 10 MB, and starve every member's sized covers. It must be fixed before the `shares` task serves art to anyone holding a link. The fix takes the slot, or a waiter bound like `maxSearches` in `internal/pictures/search.go`, before the file read, and answers busy past it. Found by the `art` review (PR #131); its four Lows stay in that body.
-  Placement: milestone playback.
-
-- [ ] **#390** Contain ffmpeg's parse of uploaded audio `#improvement` `#security` *(2026-12-18)*
-  ffmpeg parses uploaded audio with all of serve's access, so a crafted file that reaches a decoder bug runs with the server's reach. The fix is a separate unit or Landlock. It lands before launch. Found by the `copies-encode` review (PR #128, finding M2).
-  Placement: milestone playback.
-
-- [ ] **#391** Cap copy size and keep free space on the state volume `#improvement` `#infra` *(2026-12-18)*
-  Nothing caps the size of a lossy copy or keeps free space on the state volume, and quotas don't charge copies, so a large library can fill the volume. Found by the `copies-encode` review (PR #128, finding M1); its eight Low findings stay in that pull request's body.
-  Placement: milestone playback.
-
-- [ ] **#383** Require a recent sign-in to mint an app password `#improvement` `#security` *(2026-12-18)*
-  `create_app_password` needs no recent sign-in, so a stolen session cookie becomes a credential that never expires. Gating it on `DUBPLATE_REAUTH_WINDOW` belongs with the minting page. Found by the `app-passwords` review (PR #121, finding M1); `app-password-page` shipped without it (PR #122).
-  Placement: milestone playback.
-
-- [ ] **#384** Keep a restore from bringing back removed app passwords `#bug` `#security` *(2026-12-18)*
-  A restore onto the same box brings back app passwords removed after its snapshot, so a removed credential signs in again. It needs an auth-leaf record or an epoch bump on restore. Found by the `app-passwords` review (PR #121, finding M3).
-  Placement: milestone playback.
-
-- [ ] **#385** Name a lost app-password key file in a doctor row `#improvement` `#security` *(2026-12-18)*
-  Serve mints a new key without a word when the key file is gone, and every stored app password then reads unreadable. `credential-admin`'s doctor row should name it. Found by the `app-passwords` review (PR #121, finding L3).
-  Placement: milestone playback.
-
-- [ ] **#386** Fix the app-password page's cap and refusal lines `#bug` `#infra` *(2026-12-18)*
-  At a cap of 1 the page reads "1 app passwords", and at a cap of 0 the cap line shows beside the empty state. A refused removal shows the members-page line "That member is no longer in the group. Reload the page.", because the server's `not_found` carries no detail. The spec's "Words" has no line for a refused name, a blank name, or the copy control's label. Found by `app-password-page` (PR #122).
-  Placement: milestone playback.
-
-- [ ] **#387** Restore the 44px target on the phone header's mark `#bug` `#infra` *(2026-12-18)*
-  Below 640px the wordmark is screen-reader only and the mark is 24 by 44, under the visual identity spec's 44px rule. One class in `SiteHeader.svelte` reverses it, and no spec says what the phone header becomes. Found by `app-password-page` (PR #122).
-  Placement: milestone playback.
-
-- [ ] **#199** Write the transcoding spec that amends the streamer spec's "Streaming and transcoding"
-  (`docs/specs/2026-09-07-streamer-2-0-design.md:511`) from `docs/research/2026-11-29-ios-streaming.md`. Every lossy
-  copy is made ahead of time, at intake and in one backfill, and served as a complete file with ranges: Ogg Opus at
-  128, 96, and 64 kbps first, MP3 at 256, 192, and 128 kbps as the fallback, with ffmpeg as an outside program and the
-  latest iOS as the floor. It removes the fill-while-read cache, `Accept-Ranges: none`, and offset seeking, names the
-  approved client roster, and carries the research file's device checks. Left alone, the streamer slices build the
-  live-encode design the research replaced. Source: Geoff's transcoding rulings, 2026-11-29 and 2026-11-30, and the
-  records plan (`docs/specs/2026-11-29-records-plan.md`) #milestone:playback #feature (2026-11-30)
-  *(swept 2026-11-30)*
-  Placement: milestone playback.
-- [ ] **#42** Streamer slice 3 waits on `pipeline`'s catalog. Its inputs: the XML contract tier from slice 2b, the
-  machine-form ledger (52 owed rows, none active), the per-endpoint assignment, the differ, the music-folders
-  evidence, and the API base URL measurement the slice 1 study handed on. Carried from the alignment pass, 2026-10-11
-  #streamer #milestone:playback *(swept 2026-11-30)*
-  Placement: milestone playback.
-- [ ] **#43** Streamer slice 3 also takes UNI-H2, the prefix-gap and percent-encoding items, and the owed ledger rows
-  L-20, L-21, and L-51. Carried from the alignment pass, 2026-10-11 #streamer #milestone:playback *(swept 2026-11-30)*
-  Placement: milestone playback.
-- [ ] **#44** Update `docs/roster-walk.md` in streamer slice 3 (`streamer-4`): pin Tempus at 4.29.0, not 4.28.0; F11
-  expects `createPlaylist(name, songId)`; and the Android emulator needs `-gpu host`, not the doc's `--disable-gpu`
-  (`roster-walk.md:35`). Found by the Tempus walk, 2026-10-10 #streamer #milestone:playback *(swept 2026-11-30)*
-  Placement: milestone playback.
-- [ ] **#45** The recorded seed lacks lyrics, `nowPlaying`, and radio requests, so the study's expected contract flags
-  for them wait for a later recording. Carried from slice 2a, 2026-10-07 #harness #milestone:playback
-  *(swept 2026-11-30)*
-  Placement: milestone playback.
-- [ ] **#46** Streamer slice 5 takes the owed ledger row L-17. Carried from the alignment pass, 2026-10-11 #streamer
-  #milestone:playback *(swept 2026-11-30)*
-  Placement: milestone playback.
-- [ ] **#47** Streamer slice 6 (the revoke verb and app passwords): the store spec's criteria 7 and 8 (the dual-key
-  epoch, R-6d20), the `auth` review's minor finding 14, and the store spec's erratum row 10. Revocation now runs
-  through `Revoke` (`internal/auth/epoch.go:77`), which the roster calls through its `Revoker`
-  (`internal/member/roster.go:488`); `EpochStore.Bump` is gone. Slice 6 weighs whether the revoke verb or app
-  passwords need the address key at all; if a revoke notice is wanted it lands with its subscriber (architecture read,
-  `serve` P-table). #auth #milestone:playback *(swept 2026-11-30)*
-  Placement: milestone playback.
-- [ ] **#48** Streamer slice 6, the member side: the streamer-admin mapping; the `duplicate_principal` code (no such
-  code exists yet) for a username equal to another member's address, which `usernamePattern` admits because it allows
-  `@`, so an audit row can read as that address (the roster refuses only a username another row holds,
-  `internal/member/roster.go:454-461`); refuse the collision on write and at load; offboarding deprovision; and CSP
-  scope and shared-origin M2. Absorbs #16. #streamer #security #milestone:playback *(swept 2026-11-30)*
-  Placement: milestone playback.
-- [ ] **#54** The API mount needs its own non-cookie path. `a8c04206` removed the bearer bypass, so the first consumer
-  (the OpenSubsonic API or a bearer admin mount) owes a path that never reads the session cookie
-  (`internal/serve/origin.go`), with a shell-level test proving it. Carried from the Navidrome removal pass,
-  2026-10-06 #auth #milestone:playback #milestone:catalog *(swept 2026-11-30)*
-  Placement: milestone playback.
-- [ ] **#60** The library's queries: filter, facets, and trigram search. Each is built by the round that first shows
-  it: search in `playback`, the filter and facets in `library` (Geoff, 2026-11-20). Carried from the alignment pass,
-  2026-10-11 #pipeline #milestone:playback #milestone:library *(swept 2026-11-30)*
-  Placement: milestone playback.
-- [ ] **#91** An album's extras are unchecked bytes of any extension, so the rung that first serves extras must set
-  `Content-Type` and `nosniff` or allowlist them by extension. Found by the `intake-1` pass, 2026-10-12 #security
-  #milestone:playback *(swept 2026-11-30)*
-  The other half of PR #6's triage, that `already-in-library` can tell an uploader an album exists in a private
-  collection, is taken by spec docs/specs/2026-12-14-catalog.md, task accept (2026-12-14): the duplicate check reads
-  only the upload's collection, and the Library's for an Unlisted upload. The extras' `Content-Type` moved here from
-  `catalog` because `playback` first serves an extra.
-  Placement: milestone playback.
-
 ### queue
 
 Builds from: `docs/specs/2026-09-07-streamer-2-0-design.md` slices 7 and 8, `:921-944` (frozen, its forward hooks
 living); `docs/specs/2026-09-02-greenfield-server-build.md` rungs 11 and 13, `:933-938` and `:976-982` (frozen).
 Amended by: #188 and #50, and Geoff's rulings recorded in #98: 2026-11-20 moved slice 8's Navidrome import after
 0.8, and 2026-12-08 moved its TLS listener after 0.8 (archived #210). Needs: `catalog`, and it lands before streamer slice 7, which reads the decision queue. Waits on: nothing.
+
+- [ ] **#45** The recorded seed lacks lyrics, `nowPlaying`, and radio requests, so the study's expected contract flags
+  for them wait for a later recording. Carried from slice 2a, 2026-10-07 #harness #milestone:queue
+  *(swept 2026-11-30)*
+  Placement: milestone queue.
 
 - [ ] **#50** Streamer slice 8 takes group 2 in trailers and command naming. `CAP_NET_BIND_SERVICE` left with the TLS listener
   (#98, Geoff, 2026-12-08). Carried from the alignment pass, 2026-10-11 #streamer #milestone:queue *(swept 2026-11-30)*
@@ -215,6 +115,11 @@ Builds from: `docs/specs/2026-09-24-visual-identity-design.md` "Open for rung 7"
 `docs/specs/2026-09-12-web-surface-standard.md` (living); `docs/archive/plans/2026-10-11-dubplate-alignment.md`,
 `:83` (frozen). Amended by: #60, whose filter and facets land here (Geoff, 2026-11-20), and #85, whose VI:370-391 half
 moves to "the web pass after rung 9". Needs: `catalog`. Waits on: none.
+
+- [ ] **#60** The library's queries: filter, facets, and trigram search. Each is built by the round that first shows
+  it: search landed in `playback` (migration 0018, `internal/subsonic/search.go`); the filter and facets are left for `library` (Geoff, 2026-11-20). Carried from the alignment pass,
+  2026-10-11 #pipeline #milestone:library *(swept 2026-11-30)*
+  Placement: milestone library.
 
 - [ ] **#57** Web carries from the `auth` string-deck pass (the intake spec's 7c section pointed here): Ruling 5's large
   sleeve and face, W4.10's 44px tier, and the W12.4 rules no task took. Carried from the alignment pass, 2026-10-11
@@ -314,6 +219,45 @@ Builds from: `docs/specs/2026-10-05-rungs-12-16-replan-design.md` rungs 15 to 17
 operator doc tasks edit in place); `~/Projects/household-it/roles/dubplate-host/contract.txt` (living, household-it's).
 Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by the launch bar's part 1. Waits on:
 #209 and #39; no cutover ruling is open.
+
+- [ ] **#392** Bound the cover-sizing queue before `shares` serves art `#bug` `#security` *(2026-12-18)*
+  `internal/pictures/size.go` reads the whole file before it waits for the one sizing slot, so many concurrent requests at distinct sizes queue with no bound, each holding up to 10 MB, and starve every member's sized covers. It must be fixed before the `shares` task serves art to anyone holding a link. The fix takes the slot, or a waiter bound like `maxSearches` in `internal/pictures/search.go`, before the file read, and answers busy past it. Found by the `art` review (PR #131); its four Lows stay in that body.
+  Placement: milestone launch.
+
+- [ ] **#390** Contain ffmpeg's parse of uploaded audio `#improvement` `#security` *(2026-12-18)*
+  ffmpeg parses uploaded audio with all of serve's access, so a crafted file that reaches a decoder bug runs with the server's reach. The fix is a separate unit or Landlock. It lands before launch. Found by the `copies-encode` review (PR #128, finding M2).
+  Placement: milestone launch.
+
+- [ ] **#391** Cap copy size and keep free space on the state volume `#improvement` `#infra` *(2026-12-18)*
+  Nothing caps the size of a lossy copy or keeps free space on the state volume, and quotas don't charge copies, so a large library can fill the volume. Found by the `copies-encode` review (PR #128, finding M1); its eight Low findings stay in that pull request's body.
+  Placement: milestone launch.
+
+- [ ] **#383** Require a recent sign-in to mint an app password `#improvement` `#security` *(2026-12-18)*
+  `create_app_password` needs no recent sign-in, so a stolen session cookie becomes a credential that never expires. Gating it on `DUBPLATE_REAUTH_WINDOW` belongs with the minting page. Found by the `app-passwords` review (PR #121, finding M1); `app-password-page` shipped without it (PR #122).
+  Placement: milestone launch.
+
+- [ ] **#384** Keep a restore from bringing back removed app passwords `#bug` `#security` *(2026-12-18)*
+  A restore onto the same box brings back app passwords removed after its snapshot, so a removed credential signs in again. It needs an auth-leaf record or an epoch bump on restore. Found by the `app-passwords` review (PR #121, finding M3).
+  Placement: milestone launch.
+
+- [ ] **#385** Name a lost app-password key file in a doctor row `#improvement` `#security` *(2026-12-18)*
+  Serve mints a new key without a word when the key file is gone, and every stored app password then reads unreadable. `credential-admin`'s doctor row should name it. Found by the `app-passwords` review (PR #121, finding L3).
+  Placement: milestone launch.
+
+- [ ] **#386** Fix the app-password page's cap and refusal lines `#bug` `#infra` *(2026-12-18)*
+  At a cap of 1 the page reads "1 app passwords", and at a cap of 0 the cap line shows beside the empty state. A refused removal shows the members-page line "That member is no longer in the group. Reload the page.", because the server's `not_found` carries no detail. The spec's "Words" has no line for a refused name, a blank name, or the copy control's label. Found by `app-password-page` (PR #122).
+  Placement: milestone launch.
+
+- [ ] **#387** Restore the 44px target on the phone header's mark `#bug` `#infra` *(2026-12-18)*
+  Below 640px the wordmark is screen-reader only and the mark is 24 by 44, under the visual identity spec's 44px rule. One class in `SiteHeader.svelte` reverses it, and no spec says what the phone header becomes. Found by `app-password-page` (PR #122).
+  Placement: milestone launch.
+
+- [ ] **#394** Scope the CSP and the shared origin for the app-password and share pages `#improvement` `#security` *(2026-12-19)*
+  #48's CSP scope and shared-origin part moved to `launch` in the playback spec's sweep table, and no launch item held it. `/rest`, the web app, and the public `listen` page now share one origin, so the Content-Security-Policy and cookie scope need one reading before first launch. Found by the playback close-out.
+  Placement: milestone launch.
+
+- [ ] **#43** The `;`-segment and case-variant prefix gaps and the percent-encoding ban revisit are still open: UNI-H2, L-20, L-21, and L-51 landed in `playback` (PRs #130 and #134), and no playback change touches `internal/serve`'s prefix handling. Carried from the alignment pass, 2026-10-11 #streamer #milestone:launch *(swept 2026-11-30)*
+  Placement: milestone launch.
 
 - [ ] **#369** Look for an accepted Library album with no release before the first deploy `#bug` `#infra` *(2026-12-16)*
   An accepted Library album whose `match_candidate` holds no `release` would stall in `accepted`, since admission needs the stored release. No deploy has run, so none should exist; check the store before the first deploy. Found by `admit-matched` (PR #109).
@@ -1061,6 +1005,10 @@ Items that wait for work on a named path.
 ## Unplaced
 
 Swept first. Each sweep places these items or drops them.
+
+- [ ] **#393** Finish adjudicating dubplate's answers against Navidrome's `seed` and `music-folders` sessions `#improvement` `#pipeline` *(2026-12-19)*
+  `oracle-fix` (PR #134) took unledgered findings from 999 to 397 on `seed` and from 4,846 to 1,228 on `music-folders`, and merged with claim 1 (zero) unmet. About 17 divergence classes remain against the 12 new ledger rows the spec allowed. Zero needs more fixes plus either ledger rows that span endpoints and sessions, or a larger bound. Geoff accepted the partial merge on 2026-12-19. It also carries ledger row L-17 (the `download` id kinds, owed since slice 2), whose behavior `stream-original` built and tested.
+  Placement: unplaced.
 
 - [ ] **#388** Stop logging a refused username as typed `#bug` `#security` *(2026-12-18)*
   `internal/subsonic/server.go` logs a refused username as typed, so a member who pastes an app password into the username field puts it in the log. Low severity, and it predates the `sign-in` task. Found in `sign-in` (PR #123).
