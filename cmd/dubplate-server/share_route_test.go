@@ -320,8 +320,13 @@ func TestShareRoute(t *testing.T) {
 	})
 
 	t.Run("unknown-token", func(t *testing.T) {
+		// Another base64url character in the first place, so the path
+		// still reaches the route.
 		wrong := []byte(token)
-		wrong[0] ^= 1
+		wrong[0] = 'A'
+		if token[0] == 'A' {
+			wrong[0] = 'B'
+		}
 		for _, path := range []string{"/dubplate/share/" + string(wrong), "/dubplate/share/short", "/dubplate/share/"} {
 			if w := f.get(path, ""); w.Code != http.StatusNotFound {
 				t.Errorf("GET %s = %d, want 404", path, w.Code)
