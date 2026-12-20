@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -102,6 +103,7 @@ func newRouteFixture(t *testing.T) *routeFixture {
 		t.Fatalf("Create: %v", err)
 	}
 	logger := slog.New(slog.DiscardHandler)
+	start := time.Now()
 	admins := func(ctx context.Context) ([]string, error) {
 		members, err := roster.List(ctx)
 		var out []string
@@ -122,7 +124,13 @@ func newRouteFixture(t *testing.T) *routeFixture {
 			f.sent = append(f.sent, mail{to, subject, body})
 			return nil
 		},
-		Now:    time.Now,
+		ClientIP: func(r *http.Request) string {
+			host, _, _ := net.SplitHostPort(r.RemoteAddr)
+			return host
+		},
+		// The route's clock stands still, so no bucket refills while a
+		// test spends it.
+		Now:    func() time.Time { return start },
 		Logger: logger,
 	})
 	return f
@@ -210,5 +218,33 @@ func TestSharePause(t *testing.T) {
 	}
 	if got := f.listen(5); got != http.StatusForbidden {
 		t.Errorf("after the second pause and an update, a new listener = %d, want 403: the second pause is final", got)
+	}
+}
+
+// TestShareRouteLimitsEachAddress proves the route answers a client
+// address at most its bucket of requests, the next one 429 with the
+// unindexed headers, while another address is still answered. Fixture
+// state: bo's share, and a route clock that stands still.
+func TestShareRouteLimitsEachAddress(t *testing.T) {
+	f := newRouteFixture(t)
+	send := func(addr string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "/dubplate/share/"+f.share.Token, nil)
+		r.RemoteAddr = addr
+		w := httptest.NewRecorder()
+		f.handler.ServeHTTP(w, r)
+		return w
+	}
+	for i := range 300 {
+		if w := send("192.0.2.7:4000"); w.Code != http.StatusOK {
+			t.Fatalf("request %d from one address = %d, want 200", i+1, w.Code)
+		}
+	}
+	w := send("192.0.2.7:4001")
+	if w.Code != http.StatusTooManyRequests || !strings.Contains(w.Body.String(), `"busy"`) ||
+		w.Header().Get("X-Robots-Tag") != "noindex" || w.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Errorf("request 301 from one address = %d %s %v, want 429 busy with the unindexed headers", w.Code, w.Body, w.Header())
+	}
+	if w := send("[2001:db8::1]:4000"); w.Code != http.StatusOK {
+		t.Errorf("another address = %d, want 200", w.Code)
 	}
 }

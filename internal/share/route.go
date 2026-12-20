@@ -63,14 +63,18 @@ type RouteConfig struct {
 	// Admins lists the live admins' addresses, for the pause notice.
 	Admins func(context.Context) ([]string, error)
 	// Send mails one message.
-	Send   func(ctx context.Context, to, subject, body string) error
-	Now    func() time.Time
-	Logger *slog.Logger
+	Send func(ctx context.Context, to, subject, body string) error
+	// ClientIP reads a request's client address, which the route limits
+	// requests by.
+	ClientIP func(*http.Request) string
+	Now      func() time.Time
+	Logger   *slog.Logger
 }
 
 // A route answers the share subtree.
 type route struct {
-	cfg RouteConfig
+	cfg    RouteConfig
+	limits *addressLimits
 }
 
 // NewRoute returns the share subtree's handler, the one route that
@@ -79,9 +83,10 @@ type route struct {
 // <token>/art its cover; and under <token>/audio/<track id> the track's
 // Opus 128 copy, or its MP3 128 copy with f=mp3, never the original.
 // Every answer checks that the share stands, unexpired and undeleted,
-// and asks not to be indexed or to send a referrer.
+// and asks not to be indexed or to send a referrer. Each client address
+// is limited to a bucket of requests, and one past it answers 429.
 func NewRoute(cfg RouteConfig) http.Handler {
-	return &route{cfg: cfg}
+	return &route{cfg: cfg, limits: newAddressLimits()}
 }
 
 // A standing is a share that a request's token names and that stands:
@@ -108,6 +113,11 @@ func (rt *route) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Robots-Tag", "noindex")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Content-Type-Options", "nosniff")
+	if !rt.limits.allow(rt.cfg.Now(), rt.cfg.ClientIP(r)) {
+		h.Set("Retry-After", "1")
+		answerState(w, http.StatusTooManyRequests, "busy")
+		return
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		h.Set("Allow", "GET, HEAD")
 		answerState(w, http.StatusMethodNotAllowed, "method_not_allowed")
@@ -454,7 +464,8 @@ func (rt *route) failed(w http.ResponseWriter, what string, err error) {
 }
 
 // answerState answers status with a JSON body naming state, which the
-// share page reads: expired, paused, not_ready, not_found, or error.
+// share page reads: expired, paused, not_ready, not_found, busy, or
+// error.
 func answerState(w http.ResponseWriter, status int, state string) {
 	w.Header().Set("Cache-Control", "no-store")
 	answerJSON(w, status, struct {

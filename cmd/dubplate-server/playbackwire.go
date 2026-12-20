@@ -72,6 +72,7 @@ func wirePlayback(routes registrar, h *store.Handle, pics *pictures.Store, cfg *
 		Meter:    meter,
 		Admins:   liveAdminAddresses(roster),
 		Send:     send,
+		ClientIP: clientIP,
 		Now:      time.Now,
 		Logger:   logger,
 	}))
