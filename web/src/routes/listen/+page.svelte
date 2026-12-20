@@ -32,22 +32,24 @@ layout's skip-link target (W3.6), and is busy until the share is read.
 
   const token = $derived(tokenOf(page.url.hash));
 
-  // Never read into; each read replaces the whole answer.
-  let answer = $state.raw<ShareAnswer | null>(null);
+  // The share route's answer for the current token. Never read into;
+  // each read replaces the whole answer.
+  let read = $state.raw<ShareAnswer | null>(null);
+
+  // A link with no token reads as expired with no request, the answer
+  // the route gives a token that names no share.
+  const answer = $derived<ShareAnswer | null>(token === null ? { kind: 'expired' } : read);
 
   $effect(() => {
     const current = token;
-    if (current === null) {
-      answer = { kind: 'expired' };
-      return;
-    }
-    answer = null;
+    if (current === null) return;
+    read = null;
     let live = true;
-    const read = async (): Promise<void> => {
+    const fetchShare = async (): Promise<void> => {
       const a = await readShare(current);
-      if (live) answer = a;
+      if (live) read = a;
     };
-    void read();
+    void fetchShare();
     return () => {
       live = false;
     };

@@ -65,8 +65,8 @@ export function tokenOf(hash: string): string | null {
   return token !== null && TOKEN_RE.test(token) ? token : null;
 }
 
-function wholeAtLeast(value: unknown, min: number): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= min;
+function whole(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
 }
 
 function trackOf(value: unknown): ShareTrack | undefined {
@@ -75,7 +75,7 @@ function trackOf(value: unknown): ShareTrack | undefined {
   if (typeof id !== 'string' || id === '' || typeof title !== 'string' || typeof artist !== 'string' || typeof ready !== 'boolean') {
     return undefined;
   }
-  if (!wholeAtLeast(disc, 0) || !wholeAtLeast(track, 0) || !wholeAtLeast(duration, 0)) return undefined;
+  if (!whole(disc) || !whole(track) || !whole(duration)) return undefined;
   return { id, title, artist, disc, track, duration, ready };
 }
 

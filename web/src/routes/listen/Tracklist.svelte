@@ -35,17 +35,17 @@ share lists its tracks with no players.
   // number alone would repeat; each then reads as disc-track.
   const discs = $derived(new Set(tracks.map((t) => t.disc)).size > 1);
 
-  let list = $state<HTMLOListElement | null>(null);
+  // The player that last started; nothing on the page reads it.
+  let current: HTMLAudioElement | null = null;
 
-  /** Pauses every player in the list but `playing`. */
+  /** Pauses the player that was playing, when `playing` is another one. */
   function pauseOthers(playing: HTMLAudioElement): void {
-    for (const player of list?.querySelectorAll('audio') ?? []) {
-      if (player !== playing) player.pause();
-    }
+    if (current !== null && current !== playing) current.pause();
+    current = playing;
   }
 </script>
 
-<ol bind:this={list} class="tracklist">
+<ol class="tracklist">
   {#each tracks as t, i (t.id)}
     <li>
       <span class="list-number num"><span class="sr-only">{TRACK_LABEL} </span>{discs ? `${t.disc}-${t.track}` : t.track || i + 1}</span>

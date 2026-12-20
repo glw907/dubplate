@@ -35,7 +35,10 @@ const TOKENS = {
 /** The cover the intercepted shares answer, from the uploader mockup. */
 const COVER = fileURLToPath(new URL('../../../docs/research/2026-12-09-uploader-mockup/img/covers/the-skatalites-live-at-fabrik-hamburg.webp', import.meta.url));
 
-/** The share page's own `main`, settled once its read has answered. */
+/** The cover's bytes, read once for every row and capture that answers it. */
+const coverBytes = readFile(COVER);
+
+/** The share page's `main`, settled once its read has answered. */
 const SETTLED = 'main:not([aria-busy])';
 
 /**
@@ -44,8 +47,7 @@ const SETTLED = 'main:not([aria-busy])';
  * its bundle, and every other request reach the real server.
  */
 async function interceptShare(context: BrowserContext, token: string, fixture: string): Promise<void> {
-  const body = await readFile(fileURLToPath(new URL(`./share-fixtures/${fixture}.json`, import.meta.url)), 'utf8');
-  const cover = await readFile(COVER);
+  const [body, cover] = await Promise.all([readFile(fileURLToPath(new URL(`./share-fixtures/${fixture}.json`, import.meta.url)), 'utf8'), coverBytes]);
   await context.route(new RegExp(`/share/${token}$`), (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Cache-Control': 'no-store' }, body })
   );
