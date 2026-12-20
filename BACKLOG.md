@@ -220,6 +220,50 @@ operator doc tasks edit in place); `~/Projects/household-it/roles/dubplate-host/
 Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by the launch bar's part 1. Waits on:
 #209 and #39; no cutover ruling is open.
 
+- [ ] **#395** Cap the share links each member can mint `#improvement` `#security` *(2026-12-19)*
+  A member can mint many share links to one album, and each link has its own listener pause, so together they pass the pause with no per-member bound (`internal/share`). Found by the `shares` review (PR #136).
+  Placement: milestone launch.
+
+- [ ] **#396** Stop a re-added member's old shares serving again `#bug` `#security` *(2026-12-19)*
+  Removing a member never sets `deleted_at` on their shares (`internal/member/roster.go`), so adding the same member back makes their unexpired shares serve again with the old tokens. Found by the `share-route` review (PR #138).
+  Placement: milestone launch.
+
+- [ ] **#397** Count a cookieless listener once, not once per audio request `#bug` `#infra` *(2026-12-19)*
+  A visitor with no cookie is counted as a new listener on every audio request (`internal/share/route.go`), which spends the share's listener budget and can trip the pause for one real person. Related in the same reviews: an IPv6 client on a /48 or larger spreads load across limiter buckets, the limiter caps request rate and not open connections, and one listener counts twice across networks. Found by PRs #138 and #139.
+  Placement: milestone launch.
+
+- [ ] **#398** Stop one wrong token or a stale app locking a member out of sign-in `#bug` `#security` *(2026-12-19)*
+  The member sign-in limit in `internal/apppass/limit.go` is keyed on the username alone, so one wrong token a minute, or a lost phone still polling with a removed password, keeps that member's token sign-in refused, and one stale app behind a home router can spend the address limit for everyone there. The review asked whether to key the limit on member plus address. Found by the `sign-in` review (PR #123).
+  Placement: milestone launch.
+
+- [ ] **#399** Meter ranges that start after byte 0 and bound successful media requests `#bug` `#security` *(2026-12-19)*
+  A request with `bytes=1-` streams the file with no track counted (`internal/volume`), so a client can pull a library uncounted, and nothing limits successful media requests on the single writer. Found by the `meter` review (PR #133).
+  Placement: milestone launch.
+
+- [ ] **#400** Drop a removed member's app-password secrets, not just refuse them `#improvement` `#security` *(2026-12-19)*
+  Removal leaves the member's app-password secrets stored (`internal/member/roster.go`), and only the tombstone and the revocation epoch refuse them, so a regression in either check makes the old credentials work again. Found by the `credential-admin` review (PR #125).
+  Placement: milestone launch.
+
+- [ ] **#401** Store share tokens as the lookup hash only `#improvement` `#security` *(2026-12-19)*
+  `0020_shares.sql` stores the 16-byte share token in plaintext beside its SHA-256 lookup, so a read of the state database or a restore copy yields every working share link. Found by the `share-route` review (PR #138).
+  Placement: milestone launch.
+
+- [ ] **#402** Keep share tokens out of the shell's refusal log `#bug` `#security` *(2026-12-19)*
+  `boundedPath` in `internal/serve/shell.go` writes the request path to the refusal log, and under record 0088 the path holds the share token, so anyone reading the journal can replay a live link. Found by PRs #136, #138, and #139; the Caddy side is household-it #97.
+  Placement: milestone launch.
+
+- [ ] **#403** Return `coverArt` on browse answers `#bug` `#infra` *(2026-12-19)*
+  Browse answers in `internal/subsonic` carry no `coverArt` field, so clients that ask for art only through it never call `getCoverArt` and show no covers. Found by the `art` review (PR #131).
+  Placement: milestone launch.
+
+- [ ] **#404** Stop hourly deltas revealing an album zip's size `#bug` `#security` *(2026-12-19)*
+  On a quiet server the hourly deltas of `week_streams` and its band crossings can recover an album zip's size, which undoes the rounding the track-count banding added. Found by the `volume-ops` review (PR #135).
+  Placement: milestone launch.
+
+- [ ] **#405** Give an admin on a phone a way to the admin pages `#bug` `#infra` *(2026-12-19)*
+  No answer tells the web client who is an admin, and below 640px no nav control reaches the admin pages (`SiteHeader`), so an admin on a phone cannot get to either page. #387 covers only the mark's 44px target. Found by the `admin-pages` review (PR #137).
+  Placement: milestone launch.
+
 - [ ] **#392** Bound the cover-sizing queue before `shares` serves art `#bug` `#security` *(2026-12-18)*
   `internal/pictures/size.go` reads the whole file before it waits for the one sizing slot, so many concurrent requests at distinct sizes queue with no bound, each holding up to 10 MB, and starve every member's sized covers. It must be fixed before the `shares` task serves art to anyone holding a link. The fix takes the slot, or a waiter bound like `maxSearches` in `internal/pictures/search.go`, before the file read, and answers busy past it. Found by the `art` review (PR #131); its four Lows stay in that body.
   Placement: milestone launch.
@@ -1005,6 +1049,26 @@ Items that wait for work on a named path.
 ## Unplaced
 
 Swept first. Each sweep places these items or drops them.
+
+- [ ] **#406** Open a served path without blocking on a FIFO `#bug` `#security` *(2026-12-19)*
+  `openRegular` in `internal/subsonic/media.go` calls `root.Open` before the regular-file check, so a FIFO planted in a served path blocks the request goroutine. The leaf is 0700 and service-owned. Found by the `stream-copies` review (PR #132).
+  Placement: unplaced.
+
+- [ ] **#407** Make folder ids unguessable and guard `wire_id` updates `#improvement` `#security` *(2026-12-19)*
+  Sequential folder ids leave a gap that could reveal a hidden collection, a restore rolls the id counter back, and nothing blocks an `UPDATE` of `wire_id`. No private collection exists yet. Found by the `browse` review (PR #124).
+  Placement: unplaced.
+
+- [ ] **#408** Check `artist_photos.state` when a photo is served by size `#bug` `#security` *(2026-12-19)*
+  `internal/pictures/size.go` may serve a photo that is in a refused or pending state. Unconfirmed on master; read the lookup first. Found by the `oracle-fix` review (PR #134).
+  Placement: unplaced.
+
+- [ ] **#409** Prune `app_password_uses` and the `served` history `#improvement` `#infra` *(2026-12-19)*
+  `app_password_uses` rows are never pruned (`internal/apppass/verify.go`), and `served` keeps 8 days of per-track rows but is pruned only when audio is served (`internal/volume`), so both tables grow on a quiet box. Found by PRs #125 and #133.
+  Placement: unplaced.
+
+- [ ] **#410** Work through the Low findings left in the playback pull requests `#improvement` `#infra` *(2026-12-19)*
+  Left open in the bodies: the early 304 in `art.go` matches only one exact strong ETag and runs before the file opens (PR #131); `Locate` in `internal/copies` reads the audio key with no viewer scope and a copy that lands mid-play can change the bytes a range resume gets (PR #132); search edges, among them an empty query sorting every visible id and an accented query under three characters finding nothing (PR #129); and the sign-in's response time showing whether a username exists, a limiter that can overshoot by the requests in flight, and a salt with no length limit (PR #123). Read each body's open-findings list before taking one.
+  Placement: unplaced.
 
 - [ ] **#393** Finish adjudicating dubplate's answers against Navidrome's `seed` and `music-folders` sessions `#improvement` `#pipeline` *(2026-12-19)*
   `oracle-fix` (PR #134) took unledgered findings from 999 to 397 on `seed` and from 4,846 to 1,228 on `music-folders`, and merged with claim 1 (zero) unmet. About 17 divergence classes remain against the 12 new ledger rows the spec allowed. Zero needs more fixes plus either ledger rows that span endpoints and sessions, or a larger bound. Geoff accepted the partial merge on 2026-12-19. It also carries ledger row L-17 (the `download` id kinds, owed since slice 2), whose behavior `stream-original` built and tested.
