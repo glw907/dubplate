@@ -1043,6 +1043,34 @@ Items that wait for work on a named path.
 
 Swept first. Each sweep places these items or drops them.
 
+- [ ] **#426** Refuse a zero `User` in `authenticate` `#improvement` `#security` `#streamer` *(2026-12-20)*
+  `authenticate` in `internal/subsonic` accepts a `Member` whose `User` is zero. Production never produces one, but three harness fakes in `cmd/harness` do, so a handler that keys a row on `Member.User` would write under the zero id. Refuse a zero id at dispatch and give the fakes real ids. Found by the `stubs` security review (PR #142).
+  Placement: unplaced.
+
+- [ ] **#420** Flaky `TestRendered/pictures/real-server` fails on a Markdown-only commit `#bug` `#infra` *(2026-12-20)*
+  CI on commit `8ce62ee1` of PR #141 (`schema`, a records-only change) failed `TestRendered/pictures/real-server` with "accepted false"; a rerun passed. A rendered row that fails with no code change wastes a 40-minute CI run and can stall a chain's merge. Found by `schema` (PR #141).
+  Placement: unplaced.
+
+- [ ] **#421** Fix record 0091's text in the member-state research file `#bug` `#streamer` *(2026-12-20)*
+  `docs/research/2026-12-19-member-state.md`, "Proposed records" item 0091, still holds the text before Geoff's 2026-12-20 ruling, so `recmatch 0091` prints `no match` against the accepted `docs/decisions/0091-*.md`. Any later task or check that runs `recmatch 0091` fails until the research text matches. Found by `schema` (PR #141).
+  Placement: unplaced.
+
+- [ ] **#422** Bound scrobble rows for each app password `#improvement` `#security` `#streamer` *(2026-12-20)*
+  `scrobble` inserts a `plays` row for every call, so a looping client grows the table without bound (about 20 MB for each 100,000 rows). Cap submissions for each password in a window. Owner: the `plays` task. Found by the `schema` security review (PR #141).
+  Placement: unplaced.
+
+- [ ] **#423** Keep an album note's author when an admin edits it `#bug` `#streamer` *(2026-12-20)*
+  The `album_notes` table keys on `album_id` with one `user_id`, so an admin's edit makes the admin the note's author. Hiding a removed member's note then follows the last writer, not the member who wrote it. Decide before `note-ops` and `albums-admin` build on it. Found by the `schema` security review (PR #141).
+  Placement: unplaced.
+
+- [ ] **#424** Delete a removed member's editor rows inside the roster's removal transaction `#bug` `#security` `#streamer` *(2026-12-20)*
+  Record 0091 deletes a removed member's `playlist_collaborators` rows at removal. If that delete runs outside the roster's removal transaction, as `Revoke` runs inside it, a crash between them revives the grant. Owners: `playlist-ops` and the roster code. Found by the `schema` security review (PR #141).
+  Placement: unplaced.
+
+- [ ] **#425** Bound an id list and refuse a bad collaborator before the by-id reads `#improvement` `#security` `#streamer` *(2026-12-20)*
+  `SongsByID`, `AlbumsByID`, and `ArtistsByID` bind at most 500 ids a statement, but a handler must cap an id list from outside input before calling them, and must refuse a collaborator who is the playlist's owner or a removed member. Owners: the `playlists`, `playlist-edits`, and `play-queue` tasks. Found by the `schema` security review (PR #141).
+  Placement: unplaced.
+
 - [ ] **#406** Open a served path without blocking on a FIFO `#bug` `#security` *(2026-12-19)*
   `openRegular` in `internal/subsonic/media.go` calls `root.Open` before the regular-file check, so a FIFO planted in a served path blocks the request goroutine. The leaf is 0700 and service-owned. Found by the `stream-copies` review (PR #132).
   Placement: unplaced.
