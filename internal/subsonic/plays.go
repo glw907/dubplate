@@ -1,6 +1,7 @@
 package subsonic
 
 import (
+	"context"
 	"math"
 	"slices"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/opensubsonic"
 	"github.com/glw907/dubplate/internal/plays"
 )
@@ -173,19 +175,18 @@ func ranOut(s catalog.SongView, reported, now time.Time) bool {
 // from the member's own plays, an album's summed over its songs.
 func memberPlays(c *call, a *annotation) error {
 	svc, ctx, m := c.plays(), c.r.Context(), c.member.User
-	if err := fillPlays(a.songItems, func(ids []id.ID) (map[id.ID]plays.Tally, error) {
-		return svc.SongTallies(ctx, m, ids)
-	}); err != nil {
+	if err := fillPlays(ctx, m, a.songItems, svc.SongTallies); err != nil {
 		return err
 	}
-	return fillPlays(a.albumItems, func(ids []id.ID) (map[id.ID]plays.Tally, error) {
-		return svc.AlbumTallies(ctx, m, ids)
-	})
+	return fillPlays(ctx, m, a.albumItems, svc.AlbumTallies)
 }
 
+// tallyRead is one of [plays.Service]'s reads of a member's tallies.
+type tallyRead func(context.Context, identity.UserID, []id.ID) (map[id.ID]plays.Tally, error)
+
 // fillPlays sets the playCount and played of each of items that read
-// tallies.
-func fillPlays(items []*memberFields, read func([]id.ID) (map[id.ID]plays.Tally, error)) error {
+// tallies for member.
+func fillPlays(ctx context.Context, member identity.UserID, items []*memberFields, read tallyRead) error {
 	if len(items) == 0 {
 		return nil
 	}
@@ -193,7 +194,7 @@ func fillPlays(items []*memberFields, read func([]id.ID) (map[id.ID]plays.Tally,
 	for i, f := range items {
 		ids[i] = f.item
 	}
-	tallies, err := read(ids)
+	tallies, err := read(ctx, member, ids)
 	if err != nil {
 		return err
 	}
@@ -208,8 +209,8 @@ func fillPlays(items []*memberFields, read func([]id.ID) (map[id.ID]plays.Tally,
 // playsAlbumList answers getAlbumList's frequent and recent types, kind
 // naming which, as the page q's folder, size, and offset name, from the
 // member's own plays. It reads the ranked albums under the member's
-// catalog viewer a chunk at a time until the page is full, so an album
-// they can no longer see takes no place on it.
+// catalog viewer, no more at a time than the page still lacks, so an
+// album they can no longer see takes no place on it.
 func playsAlbumList(c *call, kind string, q catalog.AlbumQuery) ([]catalog.AlbumView, error) {
 	order := plays.MostPlayed
 	if kind == "recent" {
@@ -225,14 +226,13 @@ func playsAlbumList(c *call, kind string, q catalog.AlbumQuery) ([]catalog.Album
 	}
 	end := q.Offset + q.Size
 	var seen []catalog.AlbumView
-	for chunk := range slices.Chunk(ranked, maxListSize) {
-		albums, err := catalog.AlbumsByID(ctx, c.s.cfg.Store, c.viewer(), chunk)
+	for rest := ranked; len(seen) < end && len(rest) > 0; {
+		n := min(len(rest), end-len(seen), maxListSize)
+		albums, err := catalog.AlbumsByID(ctx, c.s.cfg.Store, c.viewer(), rest[:n])
 		if err != nil {
 			return nil, err
 		}
-		if seen = append(seen, albums...); len(seen) >= end {
-			break
-		}
+		seen, rest = append(seen, albums...), rest[n:]
 	}
 	return seen[min(q.Offset, len(seen)):min(end, len(seen))], nil
 }

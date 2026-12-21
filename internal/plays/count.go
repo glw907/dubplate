@@ -39,9 +39,12 @@ func (s *Service) SongTallies(ctx context.Context, member identity.UserID, track
 // have played, summed over the album's songs. An album they never
 // played has no entry.
 func (s *Service) AlbumTallies(ctx context.Context, member identity.UserID, albums []id.ID) (map[id.ID]Tally, error) {
+	// CROSS JOIN fixes SQLite's join order: the albums' tracks first,
+	// then each track's plays by plays_by_track. Left to choose, the
+	// planner reads every play the member has through plays_by_time.
 	t, err := s.tallies(ctx, member, albums, `SELECT t.album_id, count(*), max(p.played_at)
-		FROM plays p JOIN tracks t ON t.id = p.track_id
-		WHERE p.user_id = ? AND t.album_id IN `, ` GROUP BY t.album_id`)
+		FROM tracks t CROSS JOIN plays p ON p.track_id = t.id AND p.user_id = ?
+		WHERE t.album_id IN `, ` GROUP BY t.album_id`)
 	if err != nil {
 		return nil, fmt.Errorf("count plays of %d albums: %w", len(albums), err)
 	}

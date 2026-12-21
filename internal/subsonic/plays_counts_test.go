@@ -69,7 +69,8 @@ func wantCounted(t *testing.T, what string, got, want []counted) {
 // and 09:40; other scrobbles Blue Train twice at 09:50, and holds one
 // planted play of Hoot, which other cannot see.
 //
-// Mutations: counts across members; recent by first play.
+// Mutations: counts across members; recent by first play; an album
+// tally across members; the page read stopped after one read.
 func TestPlayCounts(t *testing.T) {
 	f := openPlays(t)
 	const (
@@ -159,9 +160,11 @@ func TestPlayCounts(t *testing.T) {
 		// other makes the Library private, so member can no longer see
 		// Blue Train, whose plays stay theirs.
 		f.exec(t, `UPDATE collections SET visibility = 'private' WHERE id = ?`, mustID("c0000000000000000000000000000001"))
-		for _, kind := range []string{"frequent", "recent"} {
-			a := f.countedAs(t, "member", "getAlbumList2?f=json&type="+kind)
-			wantCounted(t, kind, a.Response.AlbumList2.Album, []counted{{demoTape, &two, "2026-12-20T09:40:00Z"}})
+		// frequent ranks the hidden Blue Train first, so a page of one
+		// reads past it.
+		for _, query := range []string{"type=frequent", "type=recent", "type=frequent&size=1"} {
+			a := f.countedAs(t, "member", "getAlbumList2?f=json&"+query)
+			wantCounted(t, query, a.Response.AlbumList2.Album, []counted{{demoTape, &two, "2026-12-20T09:40:00Z"}})
 		}
 		if body := f.as("member", "getAlbumList2?f=json&type=frequent&musicFolderId=1"); !strings.Contains(body, `"code":70`) {
 			t.Errorf("frequent in the hidden folder = %s, want error 70", body)
