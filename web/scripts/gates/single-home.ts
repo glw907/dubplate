@@ -10,7 +10,7 @@
  * when it falls, so a task that moves copies home stays green and lowers
  * the ceiling when it lands.
  *
- * `src` is scanned with comments blanked through `g1.ts`'s
+ * `src` is scanned with comments blanked once per file through `g1.ts`'s
  * `stripComments`. The counter's own cases are checked before every
  * scan, since web/ has no unit-test runner, and an absent or empty `src`
  * fails rather than passing on an empty iteration.
@@ -60,10 +60,17 @@ const ROWS: Row[] = [
   }
 ];
 
-/** The line of each match of `pattern` in `contents`, with comments blanked. */
-export function copies(path: string, contents: string, pattern: RegExp): number[] {
-  const text = stripComments(path, contents);
-  return [...text.matchAll(pattern)].map((m) => text.slice(0, m.index).split('\n').length);
+/** The line of each match of `pattern` in `text`, whose comments the caller has blanked. */
+function copies(text: string, pattern: RegExp): number[] {
+  const lines: number[] = [];
+  let line = 1;
+  let from = 0;
+  for (const m of text.matchAll(pattern)) {
+    for (let i = text.indexOf('\n', from); i !== -1 && i < m.index; i = text.indexOf('\n', i + 1)) line++;
+    from = m.index;
+    lines.push(line);
+  }
+  return lines;
 }
 
 function rowNamed(name: string): Row {
@@ -94,7 +101,7 @@ const CASES: { name: string; row: string; path: string; source: string; want: nu
 
 function checkCounter(): void {
   for (const c of CASES) {
-    const got = copies(c.path, c.source, rowNamed(c.row).pattern);
+    const got = copies(stripComments(c.path, c.source), rowNamed(c.row).pattern);
     if (JSON.stringify(got) !== JSON.stringify(c.want)) {
       fail(`single-home: case "${c.name}" gave ${JSON.stringify(got)}, want ${JSON.stringify(c.want)}`);
     }
@@ -109,7 +116,9 @@ function main(): void {
   checkCounter();
   const files = walk(SRC_ROOT).filter((p) => SCANNED.some((ext) => p.endsWith(ext)));
   if (files.length === 0) fail(`single-home: no scanned files under ${SRC_ROOT}`);
-  const contents = new Map(files.map((file) => [file, readFileSync(join(SRC_ROOT, file), 'utf8')]));
+  const contents = new Map(
+    files.map((file) => [file, stripComments(file, readFileSync(join(SRC_ROOT, file), 'utf8'))])
+  );
   const over: string[] = [];
   const counts: string[] = [];
   for (const row of ROWS) {
@@ -117,7 +126,7 @@ function main(): void {
     for (const [file, text] of contents) {
       if (isHome(file, row.homes)) continue;
       if (row.extensions !== undefined && !row.extensions.some((ext) => file.endsWith(ext))) continue;
-      for (const line of copies(file, text, row.pattern)) found.push(`${join(SRC_ROOT, file)}:${line}`);
+      for (const line of copies(text, row.pattern)) found.push(`${join(SRC_ROOT, file)}:${line}`);
     }
     counts.push(`single-home: ${row.name}: ${found.length}, ceiling ${row.ceiling}`);
     if (found.length > row.ceiling) {
