@@ -50,23 +50,18 @@ func scrobble(c *call) {
 	if !ok {
 		return
 	}
-	svc, ctx := c.plays(), c.r.Context()
-	if !submission {
-		if err := svc.Report(ctx, c.member.User, c.member.AppPassword, tracks[0], c.query.Get("c")); err != nil {
-			c.playsFailed(err)
-			return
+	svc, ctx, m := c.plays(), c.r.Context(), c.member
+	var err error
+	if submission {
+		list := make([]plays.Play, len(tracks))
+		for i, t := range tracks {
+			list[i] = plays.Play{Track: t, At: times[i]}
 		}
-		c.reply(opensubsonic.Payload{})
-		return
+		err = svc.Record(ctx, m.User, m.AppPassword, list)
+	} else {
+		err = svc.Report(ctx, m.User, m.AppPassword, tracks[0], c.query.Get("c"))
 	}
-	list := make([]plays.Play, len(tracks))
-	for i, t := range tracks {
-		list[i] = plays.Play{Track: t, At: c.s.cfg.Now()}
-		if times != nil {
-			list[i].At = times[i]
-		}
-	}
-	if err := svc.Record(ctx, c.member.User, c.member.AppPassword, list); err != nil {
+	if err != nil {
 		c.playsFailed(err)
 		return
 	}
@@ -74,13 +69,18 @@ func scrobble(c *call) {
 }
 
 // playTimes reads c's time values, one for each of n songs, in Unix
-// milliseconds: nil when there are none. Any other count, or a value
-// that is no time the store can hold, is answered as error 0, and
-// reports false.
+// milliseconds, or gives each song the time now when there are none. Any
+// other count, or a value that is no time the store can hold, is
+// answered as error 0, and reports false.
 func (c *call) playTimes(n int) ([]time.Time, bool) {
 	raw := c.query["time"]
 	if len(raw) == 0 {
-		return nil, true
+		now := c.s.cfg.Now()
+		times := make([]time.Time, n)
+		for i := range times {
+			times[i] = now
+		}
+		return times, true
 	}
 	if len(raw) != n {
 		c.invalid("time")
@@ -129,6 +129,11 @@ func getNowPlaying(c *call) {
 		c.playsFailed(err)
 		return
 	}
+	out := nowPlaying{Entry: []nowPlayingEntry{}}
+	if len(rows) == 0 {
+		c.reply(opensubsonic.Payload{Name: "nowPlaying", Value: out})
+		return
+	}
 	tracks := make([]id.ID, len(rows))
 	for i, r := range rows {
 		tracks[i] = r.Track
@@ -138,7 +143,6 @@ func getNowPlaying(c *call) {
 		return
 	}
 	now := c.s.cfg.Now()
-	out := nowPlaying{Entry: []nowPlayingEntry{}}
 	for _, r := range rows {
 		s, ok := seen[r.Track]
 		if !ok || ranOut(s, r.Reported, now) {

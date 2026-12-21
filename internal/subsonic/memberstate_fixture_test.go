@@ -73,7 +73,6 @@ func openMemberState(t *testing.T) *memberState {
 		Prefix:        "/dubplate",
 		Version:       "test",
 		Store:         l.h,
-		Now:           time.Now,
 		Authenticator: members,
 		Logger:        slog.New(slog.DiscardHandler),
 		ClientIP:      func(*http.Request) string { return "192.0.2.7" },
