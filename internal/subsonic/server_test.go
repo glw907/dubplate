@@ -72,20 +72,25 @@ func TestMemberStateEndpoints(t *testing.T) {
 		}
 	})
 
-	t.Run("the fixture's members sign in by users.id", func(t *testing.T) {
-		want := map[string]identity.UserID{
-			"member": identity.UserID(mustID("e0000000000000000000000000000001")),
-			"other":  identity.UserID(mustID("e0000000000000000000000000000002")),
+	t.Run("the fixture's members sign in by users.id and their own app password", func(t *testing.T) {
+		want := map[string]Member{
+			"member": {User: identity.UserID(mustID("e0000000000000000000000000000001")), Username: "member",
+				AppPassword: mustID("7a000000000000000000000000000001")},
+			"other": {User: identity.UserID(mustID("e0000000000000000000000000000002")), Username: "other",
+				AppPassword: mustID("7a000000000000000000000000000002")},
 		}
-		got := map[string]identity.UserID{"member": ms.member, "other": ms.other}
-		for username, user := range want {
-			if got[username] != user {
-				t.Errorf("%s signs in as %s, want %s", username, got[username], user)
-			}
+		for username, w := range want {
 			m, err := ms.server.cfg.Authenticator.Authenticate(t.Context(), Credential{Username: username, Token: "token", Salt: "salt"})
-			if err != nil || m.User != user || m.Username != username {
-				t.Errorf("Authenticate(%s) = %+v, %v; want %s", username, m, err, user)
+			if err != nil || m != w {
+				t.Errorf("Authenticate(%s) = %+v, %v; want %+v", username, m, err, w)
 			}
+			var owner identity.UserID
+			if err := ms.h.QueryRow(t.Context(), `SELECT user_id FROM app_passwords WHERE id = ? AND revoked_at IS NULL`, w.AppPassword).Scan(&owner); err != nil || owner != w.User {
+				t.Errorf("%s's app password: owner %s, %v; want a live row owned by %s", username, owner, err, w.User)
+			}
+		}
+		if ms.member != want["member"].User || ms.other != want["other"].User {
+			t.Errorf("the fixture holds member %s and other %s", ms.member, ms.other)
 		}
 		if _, err := ms.server.cfg.Authenticator.Authenticate(t.Context(), Credential{Username: "member", Token: "nope", Salt: "salt"}); err == nil {
 			t.Error("a wrong token signs member in")
