@@ -1,11 +1,13 @@
 package subsonic
 
 import (
+	"context"
 	"errors"
 	"strconv"
 
 	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/opensubsonic"
 	"github.com/glw907/dubplate/internal/stars"
 )
@@ -26,24 +28,35 @@ func (c *call) stars() *stars.Service {
 	return stars.New(stars.Config{Store: c.s.cfg.Store, Now: c.s.cfg.Now})
 }
 
-func star(c *call) {
-	items, ok := c.starItems()
-	if !ok {
-		return
-	}
-	if err := c.stars().Star(c.r.Context(), c.member.User, items); err != nil {
-		c.starsFailed(err)
-		return
-	}
-	c.reply(opensubsonic.Payload{})
-}
+func star(c *call)   { c.writeStars(c.stars().Star) }
+func unstar(c *call) { c.writeStars(c.stars().Unstar) }
 
-func unstar(c *call) {
-	items, ok := c.starItems()
+// writeStars applies write to the items c's id, albumId, and artistId
+// values name. A request that names none is answered as error 10, and
+// one naming an item the caller cannot see as error 70, before any
+// write, so no batch is taken in part.
+func (c *call) writeStars(write func(context.Context, identity.UserID, []stars.Item) error) {
+	bare, ok := parseIDs(c, c.query["id"])
 	if !ok {
 		return
 	}
-	if err := c.stars().Unstar(c.r.Context(), c.member.User, items); err != nil {
+	asAlbum, ok := parseIDs(c, c.query["albumId"])
+	if !ok {
+		return
+	}
+	asArtist, ok := parseIDs(c, c.query["artistId"])
+	if !ok {
+		return
+	}
+	if len(bare)+len(asAlbum)+len(asArtist) == 0 {
+		c.missing("id")
+		return
+	}
+	items, ok := c.visibleItems(bare, asAlbum, asArtist)
+	if !ok {
+		return
+	}
+	if err := write(c.r.Context(), c.member.User, items); err != nil {
 		c.starsFailed(err)
 		return
 	}
@@ -63,12 +76,18 @@ func setRating(c *call) {
 		c.missing("rating")
 		return
 	}
+	// The range is checked here too, so a refused rating is answered
+	// before the id is looked up.
 	rating, err := strconv.Atoi(text)
 	if err != nil || rating < 0 || rating > 5 {
 		c.invalid("rating")
 		return
 	}
-	items, ok := c.visibleItems([]string{raw}, nil, nil)
+	bare, ok := parseIDs(c, []string{raw})
+	if !ok {
+		return
+	}
+	items, ok := c.visibleItems(bare, nil, nil)
 	if !ok {
 		return
 	}
@@ -79,95 +98,14 @@ func setRating(c *call) {
 	c.reply(opensubsonic.Payload{})
 }
 
-// starItems reads the items star and unstar name: each id, albumId,
-// and artistId value. A request that names none is answered as error
-// 10, and one naming an item the caller cannot see as error 70; either
-// reports false, so no write takes part of a batch.
-func (c *call) starItems() ([]stars.Item, bool) {
-	ids, albums, artists := nonEmpty(c.query["id"]), nonEmpty(c.query["albumId"]), nonEmpty(c.query["artistId"])
-	if len(ids)+len(albums)+len(artists) == 0 {
-		c.missing("id")
-		return nil, false
-	}
-	return c.visibleItems(ids, albums, artists)
-}
-
-func nonEmpty(raw []string) []string {
-	var out []string
-	for _, r := range raw {
-		if r != "" {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
-// visibleItems parses ids, each a song, an album, or an artist, albums,
-// and artists as items the caller can see, in that order, each item
-// once. An id that is malformed, unknown, hidden from the caller, or of
-// another kind than its parameter names is answered as error 70, as
-// browse answers one, and visibleItems reports false.
-func (c *call) visibleItems(ids, albums, artists []string) ([]stars.Item, bool) {
-	var items []stars.Item
-	named := map[stars.Item]bool{}
-	add := func(kind stars.Kind, found []id.ID) {
-		for _, v := range found {
-			if it := (stars.Item{Kind: kind, ID: v}); !named[it] {
-				named[it] = true
-				items = append(items, it)
-			}
-		}
-	}
-	bare, ok := parseIDs(c, ids)
-	if !ok {
-		return nil, false
-	}
-	asAlbum, ok := parseIDs(c, albums)
-	if !ok {
-		return nil, false
-	}
-	asArtist, ok := parseIDs(c, artists)
-	if !ok {
-		return nil, false
-	}
-	ctx, h, v := c.r.Context(), c.s.cfg.Store, c.viewer()
-	songs, err := catalog.SongsByID(ctx, h, v, bare)
-	if err != nil {
-		c.readFailed(err)
-		return nil, false
-	}
-	songIDs := songViewIDs(songs)
-	add(stars.Song, songIDs)
-	rest := without(bare, songIDs)
-	albumViews, err := catalog.AlbumsByID(ctx, h, v, append(rest, asAlbum...))
-	if err != nil {
-		c.readFailed(err)
-		return nil, false
-	}
-	albumIDs := albumViewIDs(albumViews)
-	add(stars.Album, albumIDs)
-	rest, asAlbum = without(rest, albumIDs), without(asAlbum, albumIDs)
-	artistViews, err := catalog.ArtistsByID(ctx, h, v, append(rest, asArtist...))
-	if err != nil {
-		c.readFailed(err)
-		return nil, false
-	}
-	artistIDs := make([]id.ID, len(artistViews))
-	for i, a := range artistViews {
-		artistIDs[i] = a.ID
-	}
-	add(stars.Artist, artistIDs)
-	if len(without(rest, artistIDs))+len(asAlbum)+len(without(asArtist, artistIDs)) > 0 {
-		notFound(c)
-		return nil, false
-	}
-	return items, true
-}
-
-// parseIDs parses raw as ids, answering a malformed one as error 70.
+// parseIDs parses raw as ids, skipping an empty one and answering a
+// malformed one as error 70.
 func parseIDs(c *call, raw []string) ([]id.ID, bool) {
-	out := make([]id.ID, 0, len(raw))
+	var out []id.ID
 	for _, r := range raw {
+		if r == "" {
+			continue
+		}
 		v, err := id.Parse(r)
 		if err != nil {
 			notFound(c)
@@ -176,6 +114,54 @@ func parseIDs(c *call, raw []string) ([]id.ID, bool) {
 		out = append(out, v)
 	}
 	return out, true
+}
+
+// visibleItems resolves bare, each a song, an album, or an artist,
+// asAlbum, and asArtist to items the caller can see, each item once. An
+// id that is unknown, hidden from the caller, or of another kind than
+// its parameter names is answered as error 70, as browse answers one,
+// and visibleItems reports false.
+func (c *call) visibleItems(bare, asAlbum, asArtist []id.ID) ([]stars.Item, bool) {
+	ctx, h, v := c.r.Context(), c.s.cfg.Store, c.viewer()
+	songs, err := catalog.SongsByID(ctx, h, v, bare)
+	if err != nil {
+		c.readFailed(err)
+		return nil, false
+	}
+	songIDs := idsOf(songs, func(s catalog.SongView) id.ID { return s.ID })
+	bare = without(bare, songIDs)
+	albums, err := catalog.AlbumsByID(ctx, h, v, append(bare, asAlbum...))
+	if err != nil {
+		c.readFailed(err)
+		return nil, false
+	}
+	albumIDs := idsOf(albums, func(a catalog.AlbumView) id.ID { return a.ID })
+	bare, asAlbum = without(bare, albumIDs), without(asAlbum, albumIDs)
+	artists, err := catalog.ArtistsByID(ctx, h, v, append(bare, asArtist...))
+	if err != nil {
+		c.readFailed(err)
+		return nil, false
+	}
+	artistIDs := idsOf(artists, func(a catalog.Artist) id.ID { return a.ID })
+	bare, asArtist = without(bare, artistIDs), without(asArtist, artistIDs)
+	if len(bare)+len(asAlbum)+len(asArtist) > 0 {
+		notFound(c)
+		return nil, false
+	}
+	var items []stars.Item
+	named := map[stars.Item]bool{}
+	for _, group := range []struct {
+		kind stars.Kind
+		ids  []id.ID
+	}{{stars.Song, songIDs}, {stars.Album, albumIDs}, {stars.Artist, artistIDs}} {
+		for _, v := range group.ids {
+			if it := (stars.Item{Kind: group.kind, ID: v}); !named[it] {
+				named[it] = true
+				items = append(items, it)
+			}
+		}
+	}
+	return items, true
 }
 
 // without is the ids of list that found does not hold.
@@ -193,18 +179,21 @@ func without(list, found []id.ID) []id.ID {
 	return out
 }
 
-func songViewIDs(list []catalog.SongView) []id.ID {
+func idsOf[T any](list []T, key func(T) id.ID) []id.ID {
 	out := make([]id.ID, len(list))
-	for i, s := range list {
-		out[i] = s.ID
+	for i, v := range list {
+		out[i] = key(v)
 	}
 	return out
 }
 
-func albumViewIDs(list []catalog.AlbumView) []id.ID {
-	out := make([]id.ID, len(list))
-	for i, a := range list {
-		out[i] = a.ID
+// keep is the entries of list whose key in holds, in order.
+func keep[T any](list []T, key func(T) id.ID, in map[id.ID]bool) []T {
+	var out []T
+	for _, v := range list {
+		if in[key(v)] {
+			out = append(out, v)
+		}
 	}
 	return out
 }
@@ -220,7 +209,8 @@ func (c *call) starsFailed(err error) {
 }
 
 // memberStars fills the starred and userRating of a's items from the
-// member's own stars and ratings.
+// member's own stars and ratings. An artist carries a star and no
+// rating on the wire.
 func memberStars(c *call, a *annotation) error {
 	var items []stars.Item
 	for _, f := range a.songItems {
@@ -239,23 +229,20 @@ func memberStars(c *call, a *annotation) error {
 	if err != nil {
 		return err
 	}
-	fill := func(kind stars.Kind, f *memberFields) {
-		m := marks[stars.Item{Kind: kind, ID: f.item}]
-		if !m.Starred.IsZero() {
-			f.Starred = wireTime(m.Starred)
+	starredAt := func(m stars.Mark) string {
+		if m.Starred.IsZero() {
+			return ""
 		}
-		f.UserRating = m.Rating
+		return wireTime(m.Starred)
 	}
-	for _, f := range a.songItems {
-		fill(stars.Song, f)
-	}
-	for _, f := range a.albumItems {
-		fill(stars.Album, f)
+	for kind, fields := range map[stars.Kind][]*memberFields{stars.Song: a.songItems, stars.Album: a.albumItems} {
+		for _, f := range fields {
+			m := marks[stars.Item{Kind: kind, ID: f.item}]
+			f.Starred, f.UserRating = starredAt(m), m.Rating
+		}
 	}
 	for _, f := range a.artistItems {
-		if m := marks[stars.Item{Kind: stars.Artist, ID: f.item}]; !m.Starred.IsZero() {
-			f.Starred = wireTime(m.Starred)
-		}
+		f.Starred = starredAt(marks[stars.Item{Kind: stars.Artist, ID: f.item}])
 	}
 	return nil
 }
@@ -277,15 +264,17 @@ func starsAlbumList(c *call, kind string, q catalog.AlbumQuery) ([]catalog.Album
 	if err != nil {
 		return nil, err
 	}
-	if q.Folder != 0 {
+	if q.Folder != 0 && len(albums) > 0 {
 		in, err := c.folderAlbums(q.Folder)
 		if err != nil {
 			return nil, err
 		}
-		albums = keepAlbums(albums, in)
+		albums = keep(albums, albumKey, in)
 	}
 	return albums[min(q.Offset, len(albums)):min(q.Offset+q.Size, len(albums))], nil
 }
+
+func albumKey(a catalog.AlbumView) id.ID { return a.ID }
 
 // folderAlbums is the set of albums in the music folder with wire id
 // folder that the caller can see. The catalog's reads by id carry no
@@ -307,16 +296,6 @@ func (c *call) folderAlbums(folder int64) (map[id.ID]bool, error) {
 	}
 }
 
-func keepAlbums(list []catalog.AlbumView, in map[id.ID]bool) []catalog.AlbumView {
-	var out []catalog.AlbumView
-	for _, a := range list {
-		if in[a.ID] {
-			out = append(out, a)
-		}
-	}
-	return out
-}
-
 // starredViews are a member's starred songs, albums, and artists, newest
 // first.
 type starredViews struct {
@@ -333,63 +312,61 @@ func (c *call) starredViews() (starredViews, bool) {
 	if !ok || !c.checkFolder(folder) {
 		return starredViews{}, false
 	}
+	out, err := c.readStarred(folder)
+	if err != nil {
+		c.readFailed(err)
+		return starredViews{}, false
+	}
+	return out, true
+}
+
+func (c *call) readStarred(folder int64) (starredViews, error) {
 	svc, ctx, h, v := c.stars(), c.r.Context(), c.s.cfg.Store, c.viewer()
 	var out starredViews
-	ids := map[stars.Kind][]id.ID{}
-	for _, kind := range []stars.Kind{stars.Song, stars.Album, stars.Artist} {
-		list, err := svc.Starred(ctx, c.member.User, kind)
-		if err != nil {
-			c.starsFailed(err)
-			return starredViews{}, false
-		}
-		ids[kind] = list
+	songIDs, err := svc.Starred(ctx, c.member.User, stars.Song)
+	if err != nil {
+		return out, err
 	}
-	var err error
-	if out.songs, err = catalog.SongsByID(ctx, h, v, ids[stars.Song]); err != nil {
-		c.readFailed(err)
-		return starredViews{}, false
+	albumIDs, err := svc.Starred(ctx, c.member.User, stars.Album)
+	if err != nil {
+		return out, err
 	}
-	if out.albums, err = catalog.AlbumsByID(ctx, h, v, ids[stars.Album]); err != nil {
-		c.readFailed(err)
-		return starredViews{}, false
+	artistIDs, err := svc.Starred(ctx, c.member.User, stars.Artist)
+	if err != nil {
+		return out, err
 	}
-	if out.artists, err = catalog.ArtistsByID(ctx, h, v, ids[stars.Artist]); err != nil {
-		c.readFailed(err)
-		return starredViews{}, false
+	if out.songs, err = catalog.SongsByID(ctx, h, v, songIDs); err != nil {
+		return out, err
+	}
+	if out.albums, err = catalog.AlbumsByID(ctx, h, v, albumIDs); err != nil {
+		return out, err
+	}
+	if out.artists, err = catalog.ArtistsByID(ctx, h, v, artistIDs); err != nil {
+		return out, err
 	}
 	if folder == 0 {
-		return out, true
+		return out, nil
 	}
-	in, err := c.folderAlbums(folder)
-	if err != nil {
-		c.readFailed(err)
-		return starredViews{}, false
-	}
-	out.albums = keepAlbums(out.albums, in)
-	var songs []catalog.SongView
-	for _, s := range out.songs {
-		if in[s.Album] {
-			songs = append(songs, s)
+	if len(out.songs)+len(out.albums) > 0 {
+		in, err := c.folderAlbums(folder)
+		if err != nil {
+			return out, err
 		}
+		out.albums = keep(out.albums, albumKey, in)
+		out.songs = keep(out.songs, func(s catalog.SongView) id.ID { return s.Album }, in)
 	}
-	out.songs = songs
-	credited, err := catalog.Artists(ctx, h, v, folder)
-	if err != nil {
-		c.readFailed(err)
-		return starredViews{}, false
-	}
-	inFolder := map[id.ID]bool{}
-	for _, a := range credited {
-		inFolder[a.ID] = true
-	}
-	var artists []catalog.Artist
-	for _, a := range out.artists {
-		if inFolder[a.ID] {
-			artists = append(artists, a)
+	if len(out.artists) > 0 {
+		credited, err := catalog.Artists(ctx, h, v, folder)
+		if err != nil {
+			return out, err
 		}
+		in := make(map[id.ID]bool, len(credited))
+		for _, a := range credited {
+			in[a.ID] = true
+		}
+		out.artists = keep(out.artists, func(a catalog.Artist) id.ID { return a.ID }, in)
 	}
-	out.artists = artists
-	return out, true
+	return out, nil
 }
 
 // folderArtist is an Artist, the folder browse's form, as getStarred

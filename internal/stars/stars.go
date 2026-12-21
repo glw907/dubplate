@@ -143,40 +143,38 @@ func (s *Service) Marks(ctx context.Context, member identity.UserID, items []Ite
 	for kind, ids := range byKind {
 		col := column[kind]
 		for chunk := range slices.Chunk(ids, idsPerQuery) {
-			args := make([]any, 0, len(chunk)+1)
-			args = append(args, member)
-			for _, v := range chunk {
-				args = append(args, v)
-			}
 			in := `(?` + strings.Repeat(", ?", len(chunk)-1) + `)`
+			args := make([]any, 0, 2*len(chunk)+2)
+			for range 2 {
+				args = append(args, member)
+				for _, v := range chunk {
+					args = append(args, v)
+				}
+			}
+			// A star row carries its time and a rating row its rating;
+			// the other column is NULL.
 			type row struct {
-				item id.ID
-				at   int64
+				item           id.ID
+				starred, rated sql.NullInt64
 			}
-			scan := func(rows *sql.Rows) (row, error) {
+			rows, err := store.QueryAll(ctx, s.cfg.Store, func(rows *sql.Rows) (row, error) {
 				var r row
-				return r, rows.Scan(&r.item, &r.at)
-			}
-			starred, err := store.QueryAll(ctx, s.cfg.Store, scan,
-				`SELECT `+col+`, starred_at FROM stars WHERE user_id = ? AND `+col+` IN `+in, args...)
+				return r, rows.Scan(&r.item, &r.starred, &r.rated)
+			}, `SELECT `+col+`, starred_at, NULL FROM stars WHERE user_id = ? AND `+col+` IN `+in+`
+				UNION ALL
+				SELECT `+col+`, NULL, rating FROM ratings WHERE user_id = ? AND `+col+` IN `+in, args...)
 			if err != nil {
-				return nil, fmt.Errorf("read stars: %w", err)
+				return nil, fmt.Errorf("read stars and ratings: %w", err)
 			}
-			for _, r := range starred {
+			for _, r := range rows {
 				k := Item{Kind: kind, ID: r.item}
 				m := out[k]
-				m.Starred = store.TimeFromMicros(r.at)
-				out[k] = m
-			}
-			rated, err := store.QueryAll(ctx, s.cfg.Store, scan,
-				`SELECT `+col+`, rating FROM ratings WHERE user_id = ? AND `+col+` IN `+in, args...)
-			if err != nil {
-				return nil, fmt.Errorf("read ratings: %w", err)
-			}
-			for _, r := range rated {
-				k := Item{Kind: kind, ID: r.item}
-				m := out[k]
-				m.Rating = int(r.at)
+				if r.starred.Valid {
+					m.Starred = store.TimeFromMicros(r.starred.Int64)
+				}
+				if r.rated.Valid {
+					m.Rating = int(r.rated.Int64)
+				}
 				out[k] = m
 			}
 		}
