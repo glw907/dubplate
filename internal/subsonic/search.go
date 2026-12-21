@@ -106,6 +106,9 @@ func search3(c *call) {
 	for _, s := range found.Songs {
 		out.Song = append(out.Song, wireSong(s))
 	}
+	if !c.annotate(new(annotation).artists(out.Artist).albums(out.Album).songs(out.Song)) {
+		return
+	}
 	c.reply(opensubsonic.Payload{Name: "searchResult3", Value: out})
 }
 
@@ -132,6 +135,9 @@ func search2(c *call) {
 	}
 	for _, s := range found.Songs {
 		out.Song = append(out.Song, wireSong(s))
+	}
+	if !c.annotate(new(annotation).albumChildren(out.Album).songs(out.Song)) {
+		return
 	}
 	c.reply(opensubsonic.Payload{Name: "searchResult2", Value: out})
 }

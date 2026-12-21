@@ -75,6 +75,7 @@ type Attempt struct {
 
 // SignedIn is who an attempt signed in as, by which app password.
 type SignedIn struct {
+	User        identity.UserID
 	Username    string
 	AppPassword id.ID
 }
@@ -188,7 +189,7 @@ func (v *Verifier) admit(ctx context.Context, c candidate, a Attempt) (SignedIn,
 	if revoked && !epoch.Before(created) {
 		return SignedIn{}, fmt.Errorf("%w: the member was revoked after the app password was made", ErrRefused)
 	}
-	return SignedIn{Username: c.username, AppPassword: c.id}, nil
+	return SignedIn{User: c.user, Username: c.username, AppPassword: c.id}, nil
 }
 
 // memberNamed returns the member whose username is username, live or

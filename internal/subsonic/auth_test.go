@@ -245,3 +245,40 @@ func upperHex(s string) string {
 	}
 	return string(b)
 }
+
+// TestAppPasswordUser proves the Authenticator over the app passwords
+// hands each method the member's users.id, for both schemes. Fixture
+// state: a store holding amy, with one app password, and bo, with none;
+// amy's id is read straight from the users table.
+//
+// Mutation: the member's id dropped from Authenticate's answer (amy
+// signs in as no member).
+func TestAppPasswordUser(t *testing.T) {
+	f := newSignInFixture(t)
+	var want identity.UserID
+	if err := f.h.QueryRow(t.Context(), `SELECT id FROM users WHERE username = 'amy'`).Scan(&want); err != nil {
+		t.Fatalf("read amy's id: %v", err)
+	}
+	verifier := apppass.NewVerifier(apppass.VerifierConfig{
+		Store: f.h, Key: mustLoad(t, f.stateDir), Epochs: f.epochs, Limits: apppass.NewLimits(),
+		Now: func() time.Time { return signInNow.Add(time.Hour) }, Logger: slog.New(slog.DiscardHandler),
+	})
+	auth := NewAppPasswords(verifier, func(*http.Request) string { return "192.0.2.7" })
+	ctx := context.WithValue(t.Context(), clientAddressKey{}, "192.0.2.7")
+	const salt = "c0ffee5a1t"
+	for _, c := range []struct {
+		scheme string
+		cred   Credential
+	}{
+		{"legacy", Credential{Username: "amy", Token: tokenFor(f.password, salt), Salt: salt}},
+		{"apiKey", Credential{APIKey: f.password}},
+	} {
+		m, err := auth.Authenticate(ctx, c.cred)
+		if err != nil {
+			t.Fatalf("%s: %v", c.scheme, err)
+		}
+		if m.User != want || m.Username != "amy" {
+			t.Errorf("%s signs in as %s (%s), want %s (amy)", c.scheme, m.User, m.Username, want)
+		}
+	}
+}

@@ -196,3 +196,45 @@ func mentions(n ast.Node, name string) bool {
 	})
 	return found
 }
+
+// TestSignedInUser proves a sign-in names the member it signed in as by
+// their users.id, for both schemes. Fixture state: a store holding amy
+// and bo, each with one app password, so an id read from the wrong row
+// names the other member. The ids each want are read straight from the
+// users table.
+//
+// Mutation: SignedIn's User left zero (every sign-in names no member).
+func TestSignedInUser(t *testing.T) {
+	f := newVerifyFixture(t)
+	bo := f.ts.addBo(t)
+	madeBo, err := f.ts.s.Create(t.Context(), bo, "Symfonium")
+	if err != nil {
+		t.Fatalf("Create for bo: %v", err)
+	}
+	for _, m := range []struct{ username, password string }{{"amy", f.password}, {"bo", madeBo.Password}} {
+		var want identity.UserID
+		if err := f.ts.h.QueryRow(t.Context(), `SELECT id FROM users WHERE username = ?`, m.username).Scan(&want); err != nil {
+			t.Fatalf("read %s's id: %v", m.username, err)
+		}
+		if want.IsZero() {
+			t.Fatalf("%s's users.id is zero", m.username)
+		}
+		for _, a := range []struct {
+			scheme  string
+			attempt Attempt
+		}{
+			{"legacy", f.legacy(m.username, m.password, "192.0.2.60")},
+			{"apiKey", Attempt{APIKey: m.password, Address: "192.0.2.60"}},
+		} {
+			t.Run(m.username+", "+a.scheme, func(t *testing.T) {
+				got, err := f.v.Verify(t.Context(), a.attempt)
+				if err != nil {
+					t.Fatalf("Verify: %v", err)
+				}
+				if got.User != want || got.Username != m.username {
+					t.Errorf("signed in as %s (%s), want %s (%s)", got.User, got.Username, want, m.username)
+				}
+			})
+		}
+	}
+}

@@ -7,16 +7,12 @@ import (
 	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
-// listsEndpoints answers the album and song lists. Stars, ratings, and
-// plays are per-member state the server does not keep yet, so the lists
-// built from them answer empty.
+// listsEndpoints answers the album and song lists.
 var listsEndpoints = map[string]handler{
 	"getAlbumList":    getAlbumList,
 	"getAlbumList2":   getAlbumList2,
 	"getRandomSongs":  getRandomSongs,
 	"getSongsByGenre": getSongsByGenre,
-	"getStarred":      getStarred("starred"),
-	"getStarred2":     getStarred("starred2"),
 }
 
 // maxListSize bounds a list's size or count: a larger one is cut to it,
@@ -33,9 +29,14 @@ var listTypes = map[string]catalog.AlbumOrder{
 	"random":               catalog.Random,
 }
 
-// perMemberTypes are getAlbumList's types built from per-member state,
-// which answer no albums.
-var perMemberTypes = map[string]bool{"highest": true, "frequent": true, "recent": true, "starred": true}
+// memberLists maps getAlbumList's types built from a member's own state
+// to the area that reads them.
+var memberLists = map[string]func(*call, string, catalog.AlbumQuery) ([]catalog.AlbumView, error){
+	"starred":  starsAlbumList,
+	"highest":  starsAlbumList,
+	"frequent": playsAlbumList,
+	"recent":   playsAlbumList,
+}
 
 // invalid answers c's parameter name as holding a value it cannot take.
 func (c *call) invalid(name string) {
@@ -141,7 +142,8 @@ func albumList(c *call) ([]catalog.AlbumView, bool) {
 		return nil, false
 	}
 	order, known := listTypes[kind]
-	if !known && !perMemberTypes[kind] {
+	memberList, perMember := memberLists[kind]
+	if !known && !perMember {
 		c.invalid("type")
 		return nil, false
 	}
@@ -153,10 +155,18 @@ func albumList(c *call) ([]catalog.AlbumView, bool) {
 	if !ok {
 		return nil, false
 	}
-	if !known {
-		return nil, c.checkFolder(folder)
-	}
 	q := catalog.AlbumQuery{Order: order, Folder: folder, Size: size, Offset: offset}
+	if perMember {
+		if !c.checkFolder(folder) {
+			return nil, false
+		}
+		albums, err := memberList(c, kind, q)
+		if err != nil {
+			c.readFailed(err)
+			return nil, false
+		}
+		return albums, true
+	}
 	switch order {
 	case catalog.ByYear:
 		if q.FromYear, ok = c.requiredYear("fromYear"); !ok {
@@ -200,6 +210,7 @@ type albumChild struct {
 
 	childCredits
 	childAdditions
+	memberFields
 }
 
 // wireAlbumChild is a as a Child: its album artist is both its credit
@@ -213,6 +224,7 @@ func wireAlbumChild(a catalog.AlbumView) albumChild {
 		Artists: artistRefs(a.Artist, a.ArtistName), AlbumArtists: artistRefs(a.Artist, a.ArtistName),
 		DisplayAlbumArtist: a.ArtistName,
 		childAdditions:     newChildAdditions(a.Genre, a.ArtistName),
+		item:               a.ID,
 	}
 }
 
@@ -228,6 +240,9 @@ func getAlbumList(c *call) {
 	out := albumChildren{Album: []albumChild{}}
 	for _, a := range albums {
 		out.Album = append(out.Album, wireAlbumChild(a))
+	}
+	if !c.annotate(new(annotation).albumChildren(out.Album)) {
+		return
 	}
 	c.reply(opensubsonic.Payload{Name: "albumList", Value: out})
 }
@@ -245,6 +260,9 @@ func getAlbumList2(c *call) {
 	for _, a := range albums {
 		out.Album = append(out.Album, wireAlbum(a))
 	}
+	if !c.annotate(new(annotation).albums(out.Album)) {
+		return
+	}
 	c.reply(opensubsonic.Payload{Name: "albumList2", Value: out})
 }
 
@@ -257,6 +275,9 @@ func (c *call) replySongs(name string, list []catalog.SongView) {
 	out := songs{Song: []song{}}
 	for _, s := range list {
 		out.Song = append(out.Song, wireSong(s))
+	}
+	if !c.annotate(new(annotation).songs(out.Song)) {
+		return
 	}
 	c.reply(opensubsonic.Payload{Name: name, Value: out})
 }
@@ -312,24 +333,4 @@ func getSongsByGenre(c *call) {
 		return
 	}
 	c.replySongs("songsByGenre", list)
-}
-
-// starred is a Starred or Starred2. Nothing is starred until the server
-// keeps stars, so every list is empty and one type serves both.
-type starred struct {
-	Artist []artist `json:"artist" xml:"artist"`
-	Album  []album  `json:"album" xml:"album"`
-	Song   []song   `json:"song" xml:"song"`
-}
-
-// getStarred answers an empty Starred under the payload element name,
-// after checking musicFolderId.
-func getStarred(name string) handler {
-	return func(c *call) {
-		folder, ok := c.folder()
-		if !ok || !c.checkFolder(folder) {
-			return
-		}
-		c.reply(opensubsonic.Payload{Name: name, Value: starred{Artist: []artist{}, Album: []album{}, Song: []song{}}})
-	}
 }
