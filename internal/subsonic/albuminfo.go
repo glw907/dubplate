@@ -2,7 +2,6 @@ package subsonic
 
 import (
 	"github.com/glw907/dubplate/internal/catalog"
-	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/notes"
 	"github.com/glw907/dubplate/internal/opensubsonic"
 )
@@ -30,13 +29,8 @@ func getAlbumInfo(c *call) {
 	if !ok {
 		return
 	}
-	ctx, h, v := c.r.Context(), c.s.cfg.Store, c.viewer()
-	adder, err := catalog.AlbumAdder(ctx, h, v, album)
-	if err != nil {
-		c.readFailed(err)
-		return
-	}
-	albums, err := catalog.AlbumsByID(ctx, h, v, []id.ID{album})
+	ctx, h := c.r.Context(), c.s.cfg.Store
+	adder, err := catalog.AlbumAdder(ctx, h, c.viewer(), album)
 	if err != nil {
 		c.readFailed(err)
 		return
@@ -46,16 +40,11 @@ func getAlbumInfo(c *call) {
 		c.readFailed(err)
 		return
 	}
-	out := albumInfo{Notes: sourceLine(adder)}
+	text := sourceLine(adder)
 	if note != "" {
-		out.Notes = note + "\n\n" + out.Notes
+		text = note + "\n\n" + text
 	}
-	// AlbumAdder has shown v can see the album, so only a removal
-	// between the two reads leaves albums empty.
-	if len(albums) == 1 {
-		out.MusicBrainzID = albums[0].MBID
-	}
-	c.reply(opensubsonic.Payload{Name: "albumInfo", Value: out})
+	c.reply(opensubsonic.Payload{Name: "albumInfo", Value: albumInfo{Notes: text, MusicBrainzID: adder.ReleaseID}})
 }
 
 // sourceLine names who added an album and from what, in copy.js's
