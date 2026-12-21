@@ -3,8 +3,8 @@
 The root layout. Every route imports its CSS bundle through here, since
 a SvelteKit static build has exactly one entry that reaches every page.
 It also carries what every page shares: the skip link, first in tab
-order ahead of any page's header (W3.6), targeting each page's own
-`<main id="main">`, and the app's one pair of live regions
+order ahead of any page's header (W3.6), targeting the `main` element
+each page renders with the id `main`, and the app's one pair of live regions
 (`#lib/announcer.svelte.js`), rendered unconditionally so a page writes
 into regions the browser already tracks.
 -->

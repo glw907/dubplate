@@ -1,13 +1,14 @@
 <!--
 @component
-The shell of an admin page that reads one list (`#lib/admin/admin-list.svelte.ts`):
-the head title, the signed-in header, `main` (the root layout's
-skip-link target), and the page's one `h1`. It renders every status but
-`ok` itself. `loading` marks `main` busy and names the wait. A
-non-admin's `refused` shows the not-found state, `signedOut` a link to
-sign in, and `unreachable` the failure line with a control to try
-again. Only `ok` renders the page's content, beneath the heading and,
-when the read after a write failed, the line saying so.
+The shell of a signed-in page that reads from the server on mount, such
+as an admin list (`#lib/admin/admin-list.svelte.ts`) or a setup page
+(`#lib/setup/setup.svelte.ts`): the head title, the signed-in header,
+`main` (the root layout's skip-link target), and the page's one `h1`.
+It renders every status but `ok` itself. `loading` marks `main` busy and
+names the wait. A non-admin's `refused` shows the not-found state,
+`signedOut` a link to sign in, and `unreachable` the failure line with a
+control to try again. Only `ok` renders the page's content, beneath the
+heading and, when the read after a write failed, the line saying so.
 
 Once the first read has settled, every change of status moves focus to
 the heading (W7.16): the control that started the change has just
@@ -21,7 +22,7 @@ busy. Hover preloading therefore fetches the page's code and no data.
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import { resolve } from '$app/paths';
-  import type { AdminList, AdminPageStatus } from '#lib/admin/admin-list.svelte.js';
+  import type { AdminPageStatus } from '#lib/admin/admin-list.svelte.js';
   import Alert from './Alert.svelte';
   import SiteHeader from './SiteHeader.svelte';
   import { API_REFUSALS, LIST_REFRESH_FAILED, LOADING, NOT_FOUND_BODY, RETRY_CONTROL, SIGN_IN_PAGE_LINK, TITLES } from '#lib/copy/deck.js';
@@ -30,11 +31,19 @@ busy. Hover preloading therefore fetches the page's code and no data.
   interface Props {
     /** The page's own title, which `h1` and the head title read in every status but `refused` and `signedOut`. */
     title: string;
-    list: Pick<AdminList<unknown>, 'status' | 'unreachableMessage' | 'refreshFailed' | 'load'>;
+    /** What the page reads; `refreshFailed`, when given, says the read after a write failed. */
+    list: {
+      readonly status: AdminPageStatus;
+      readonly unreachableMessage: string;
+      readonly refreshFailed?: boolean;
+      load(): Promise<void>;
+    };
+    /** Rendered ahead of the heading, such as a `BackLink`, while the status is `ok` or `loading`; a not-found, signed-out, or failed page drops it. */
+    before?: Snippet;
     children: Snippet;
   }
 
-  let { title, list, children }: Props = $props();
+  let { title, list, before, children }: Props = $props();
 
   let heading = $state<HTMLElement | null>(null);
 
@@ -63,6 +72,9 @@ busy. Hover preloading therefore fetches the page's code and no data.
 <SiteHeader />
 
 <main id="main" tabindex="-1" class="content-measure flow py-8" aria-busy={list.status === 'loading' || undefined}>
+  {#if before !== undefined && (list.status === 'ok' || list.status === 'loading')}
+    {@render before()}
+  {/if}
   <h1 tabindex="-1" bind:this={heading} class="display page-title text-4xl">{headingText}</h1>
   {#if list.status === 'loading'}
     <p><span class="loading loading-spinner" aria-hidden="true"></span><span class="sr-only">{LOADING}</span></p>

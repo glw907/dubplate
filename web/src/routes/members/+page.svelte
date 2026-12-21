@@ -3,7 +3,7 @@
 The members page: an admin's list of the group, each member with a
 control to remove them or, for an admin, to demote them, and the form
 that adds one. The list and every write go through the admin-list
-controller (`#lib/admin/admin-list.svelte.ts`), and `AdminPage` renders
+controller (`#lib/admin/admin-list.svelte.ts`), and `PageShell` renders
 each status but `ok`: a non-admin meets the not-found state, a
 signed-out answer a link to sign in, and a failed read a control to try
 again.
@@ -21,7 +21,7 @@ marks that field and moves focus to it.
   import { addMember, demoteMember, listMembers, removeMember, type Member } from '#lib/api/v1.js';
   import type { Failure } from '#lib/api/request.js';
   import { createAdminList } from '#lib/admin/admin-list.svelte.js';
-  import AdminPage from '#lib/components/AdminPage.svelte';
+  import PageShell from '#lib/components/PageShell.svelte';
   import ConfirmDialog, { type MemberChange } from '#lib/components/ConfirmDialog.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
   import {
@@ -195,7 +195,7 @@ marks that field and moves focus to it.
   }
 </script>
 
-<AdminPage title={TITLES.members} {list}>
+<PageShell title={TITLES.members} {list}>
   <p><a href={resolve('server-settings')} class="link link-primary inline-flex min-h-11 items-center">{SERVER_SETTINGS_LINK}</a></p>
 
   <p id={MEMBER_COUNT_ID} tabindex="-1" bind:this={memberCount}>
@@ -314,4 +314,4 @@ marks that field and moves focus to it.
   <WriteNotice notice={list.notice} id={OUTCOME_ID} textId={OUTCOME_TEXT_ID} />
 
   <ConfirmDialog {pending} onconfirm={confirmPendingChange} onclose={onConfirmClose} />
-</AdminPage>
+</PageShell>

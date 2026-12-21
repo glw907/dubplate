@@ -10,7 +10,7 @@ that sets how many they may hold; an empty field clears the member's
 own limit so the library's applies.
 
 The list and every write go through the admin-list controller
-(`#lib/admin/admin-list.svelte.ts`), and `AdminPage` renders each
+(`#lib/admin/admin-list.svelte.ts`), and `PageShell` renders each
 status but `ok`. Each read also takes the library's limit from the
 settings list, for the field's hint, and tells the header whether this
 browser's member is an admin (`SiteHeader`'s `noteAdmin`).
@@ -22,7 +22,7 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
   import { listSettings } from '#lib/api/v1.js';
   import type { Result } from '#lib/api/request.js';
   import { createAdminList } from '#lib/admin/admin-list.svelte.js';
-  import AdminPage from '#lib/components/AdminPage.svelte';
+  import PageShell from '#lib/components/PageShell.svelte';
   import { noteAdmin } from '#lib/components/SiteHeader.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
   import { SETTING_INVALID_VALUE, SETTING_SAVE } from '#lib/copy/deck.js';
@@ -145,7 +145,7 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
   }
 </script>
 
-<AdminPage title={MEMBERS_APP_PASSWORDS_TITLE} {list}>
+<PageShell title={MEMBERS_APP_PASSWORDS_TITLE} {list}>
   <p><a href={resolve('listening-volume')} class="link link-primary inline-flex min-h-11 items-center">{LISTENING_VOLUME_TITLE}</a></p>
 
   {#if list.entries.length === 0}
@@ -234,7 +234,7 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
   <WriteNotice notice={list.notice} id={OUTCOME_ID} textId={OUTCOME_TEXT_ID} />
 
   <RemoveDialog {pending} onconfirm={remove} onclose={onConfirmClose} />
-</AdminPage>
+</PageShell>
 
 <style>
   /* The framed object rule the component layer gives a card or a list:
