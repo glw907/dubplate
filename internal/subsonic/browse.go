@@ -25,8 +25,6 @@ var browseEndpoints = map[string]handler{
 	"getArtist":         getArtist,
 	"getAlbum":          getAlbum,
 	"getSong":           getSong,
-	"getAlbumInfo":      notYet,
-	"getAlbumInfo2":     notYet,
 	"getScanStatus":     getScanStatus,
 	"startScan":         getScanStatus,
 
@@ -132,12 +130,14 @@ type artist struct {
 	AlbumCount    int    `json:"albumCount" xml:"albumCount,attr"`
 	MusicBrainzID string `json:"musicBrainzId" xml:"musicBrainzId,attr,omitempty"`
 	SortName      string `json:"sortName" xml:"sortName,attr,omitempty"`
+
+	artistFields
 }
 
 func wireArtist(a catalog.Artist) artist {
 	return artist{
 		ID: a.ID.String(), Name: a.Name, CoverArt: a.ID.String(), AlbumCount: a.AlbumCount,
-		MusicBrainzID: a.MBID, SortName: a.SortName,
+		MusicBrainzID: a.MBID, SortName: a.SortName, item: a.ID,
 	}
 }
 
@@ -288,6 +288,15 @@ func getArtists(c *call) {
 		}
 		out.Index[i].Artist = append(out.Index[i].Artist, wireArtist(a))
 	}
+	var an annotation
+	for i := range out.Index {
+		for j := range out.Index[i].Artist {
+			an.artist(&out.Index[i].Artist[j])
+		}
+	}
+	if !c.annotate(&an) {
+		return
+	}
 	c.reply(opensubsonic.Payload{Name: "artists", Value: out})
 }
 
@@ -316,6 +325,8 @@ type album struct {
 	Artists             []artistRef   `json:"artists" xml:"artists"`
 	DisplayArtist       string        `json:"displayArtist" xml:"displayArtist,attr,omitempty"`
 	ExplicitStatus      string        `json:"explicitStatus" xml:"explicitStatus,attr,omitempty"`
+
+	memberFields
 }
 
 func wireAlbum(a catalog.AlbumView) album {
@@ -325,7 +336,7 @@ func wireAlbum(a catalog.AlbumView) album {
 		Year: a.Year, Genre: a.Genre, Genres: genresOf(a.Genre), MusicBrainzID: a.MBID,
 		DiscTitles: []discTitle{}, ReleaseDate: itemDate{Year: a.Year}, ReleaseTypes: []string{},
 		RecordLabels: []recordLabel{}, Moods: []string{}, Artists: artistRefs(a.Artist, a.ArtistName),
-		DisplayArtist: a.ArtistName,
+		DisplayArtist: a.ArtistName, item: a.ID,
 	}
 }
 
@@ -347,6 +358,14 @@ func getArtist(c *call) {
 	out := artistWithAlbums{artist: wireArtist(a), Album: []album{}}
 	for _, al := range albums {
 		out.Album = append(out.Album, wireAlbum(al))
+	}
+	var an annotation
+	an.artist(&out.artist)
+	for i := range out.Album {
+		an.album(&out.Album[i])
+	}
+	if !c.annotate(&an) {
+		return
 	}
 	c.reply(opensubsonic.Payload{Name: "artist", Value: out})
 }
@@ -385,6 +404,7 @@ type song struct {
 
 	childCredits
 	childAdditions
+	memberFields
 }
 
 // childAdditions are the OpenSubsonic additions a Child carries whether
@@ -442,6 +462,7 @@ func wireSong(s catalog.SongView) song {
 		Artists: credits(s.Credits), AlbumArtists: artistRefs(s.AlbumArtist, s.AlbumArtistName),
 		DisplayAlbumArtist: s.AlbumArtistName,
 		childAdditions:     newChildAdditions(s.Genre, s.ArtistName),
+		item:               s.ID,
 	}
 }
 
@@ -464,6 +485,14 @@ func getAlbum(c *call) {
 	for _, s := range songs {
 		out.Song = append(out.Song, wireSong(s))
 	}
+	var an annotation
+	an.album(&out.album)
+	for i := range out.Song {
+		an.song(&out.Song[i])
+	}
+	if !c.annotate(&an) {
+		return
+	}
 	c.reply(opensubsonic.Payload{Name: "album", Value: out})
 }
 
@@ -477,7 +506,13 @@ func getSong(c *call) {
 		c.readFailed(err)
 		return
 	}
-	c.reply(opensubsonic.Payload{Name: "song", Value: wireSong(s)})
+	out := wireSong(s)
+	var an annotation
+	an.song(&out)
+	if !c.annotate(&an) {
+		return
+	}
+	c.reply(opensubsonic.Payload{Name: "song", Value: out})
 }
 
 // genre is one Genre: its name is the XML element's text and the JSON

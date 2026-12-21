@@ -89,6 +89,7 @@ func endpointTable() map[string]handler {
 	for _, area := range []map[string]handler{
 		systemEndpoints, browseEndpoints, listsEndpoints, searchEndpoints,
 		mediaEndpoints, artEndpoints, sharesEndpoints, userEndpoints,
+		starsEndpoints, playsEndpoints, playlistsEndpoints, playQueueEndpoints, albumInfoEndpoints,
 	} {
 		for name, h := range area {
 			if _, dup := all[name]; dup {

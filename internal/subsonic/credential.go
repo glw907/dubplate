@@ -6,6 +6,7 @@ import (
 	"net/url"
 
 	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
@@ -18,10 +19,12 @@ type Credential struct {
 	APIKey   string
 }
 
-// A Member is who a verified credential belongs to. AppPassword is the
-// app password the credential matched, which the served volume counts
-// an answer against.
+// A Member is who a verified credential belongs to. User is the
+// member's users.id, which every row of their own state keys on.
+// AppPassword is the app password the credential matched, which the
+// served volume counts an answer against.
 type Member struct {
+	User        identity.UserID
 	Username    string
 	AppPassword id.ID
 }
