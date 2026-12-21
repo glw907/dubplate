@@ -27,8 +27,11 @@ var mbForbiddenColumns = map[string]bool{
 // settings table, keyed by its key; two singletons, each keyed by a
 // column that is neither named id nor ending _id; four one-to-one
 // extensions of users, each keyed by the parent's own BLOB id rather
-// than a second identity nothing references; and the wire id counter,
-// keyed by the integer it issues.
+// than a second identity nothing references; the wire id counter,
+// keyed by the integer it issues; and three one-to-one extensions of
+// other parents, each keyed by its parent's id in the same way: an app
+// password's now-playing row, a member's play queue, and an album's
+// note.
 var invariant6Exempt = map[string]bool{
 	ledgerTable:           true, // keyed by version
 	"settings":            true, // keyed by key
@@ -40,6 +43,9 @@ var invariant6Exempt = map[string]bool{
 	"app_password_caps":   true, // keyed by user_id
 	"volume_notices":      true, // keyed by user_id
 	"wire_id_counter":     true, // keyed by issued
+	"now_playing":         true, // keyed by credential_id
+	"play_queues":         true, // keyed by user_id
+	"album_notes":         true, // keyed by album_id
 }
 
 // colInfo is one row of pragma_table_info, the columns invariant

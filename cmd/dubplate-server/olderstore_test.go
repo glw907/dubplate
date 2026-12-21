@@ -40,6 +40,10 @@ var migrationTables = map[int][]string{
 	18: {"search_index"},
 	19: {"volume_notices", "served"},
 	20: {"share_listeners", "shares"},
+	21: {
+		"album_notes", "play_queue_entries", "play_queues", "playlist_collaborators", "playlist_entries",
+		"playlists", "now_playing", "plays", "ratings", "stars",
+	},
 }
 
 // migrationUndo names, per migration file's version, the statements
