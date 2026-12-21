@@ -1356,13 +1356,13 @@ func TestNewWebRoutes_VariantCSPRefusals(t *testing.T) {
 // <svelte:head> block, markup expressions included.
 var svelteHeadTitleRE = regexp.MustCompile(`(?s)<svelte:head>.*?<title>(.+?)</title>.*?</svelte:head>`)
 
-// adminPageTitleRE captures the title expression a page hands to the
-// AdminPage shell, which renders the <title> in <svelte:head> for it.
-var adminPageTitleRE = regexp.MustCompile(`<AdminPage\s+title=\{([^}]+)\}`)
+// pageShellTitleRE captures the title expression a page hands to the
+// PageShell component, which renders the <title> in <svelte:head> for it.
+var pageShellTitleRE = regexp.MustCompile(`<PageShell\s+title=\{([^}]+)\}`)
 
 // TestRoutes_EveryPageHasAUniqueTitle proves every page and the error
 // page in web/src/routes set a document title, through <svelte:head>
-// or through the AdminPage shell's title prop, and that no two pages
+// or through the PageShell component's title prop, and that no two pages
 // share one, so a screen reader announces which page loaded. The
 // build prerenders with ssr off, so the title is set only once the
 // client runs and no built document carries it; the route source is
@@ -1383,10 +1383,10 @@ func TestRoutes_EveryPageHasAUniqueTitle(t *testing.T) {
 		}
 		m := svelteHeadTitleRE.FindSubmatch(src)
 		if m == nil {
-			m = adminPageTitleRE.FindSubmatch(src)
+			m = pageShellTitleRE.FindSubmatch(src)
 		}
 		if m == nil {
-			t.Errorf("%s: no <title> inside <svelte:head> and no <AdminPage title>", p)
+			t.Errorf("%s: no <title> inside <svelte:head> and no <PageShell title>", p)
 			return nil
 		}
 		title := strings.TrimSpace(string(m[1]))

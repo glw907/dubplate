@@ -14,27 +14,16 @@ alert there, with what was typed kept. A save returns to "Covers and
 photos" with the source named; a removal returns there too. A saved
 token is never read back, so the fields always start empty.
 
-It is its own shell rather than `AdminPage`, because the back link sits
-before the `h1`, and the route owns the head title, which `heading`
-feeds. It renders the same statuses: a source the server
-doesn't list, or a non-admin's refusal, is the not-found state, since
-the client router can render the page with no request to the server.
+It is the page's body only. The route renders it inside `PageShell`
+with `setup` as the shell's list, so the shell owns the back link, the
+heading, the head title, and every status but `ok`.
 -->
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import Alert from '#lib/components/Alert.svelte';
-  import SiteHeader from '#lib/components/SiteHeader.svelte';
-  import {
-    API_REFUSALS,
-    LOADING,
-    NOT_FOUND_BODY,
-    REAUTH_SIGN_IN,
-    RETRY_CONTROL,
-    SIGN_IN_PAGE_LINK,
-    TITLES
-  } from '#lib/copy/deck.js';
+  import { REAUTH_SIGN_IN } from '#lib/copy/deck.js';
   import { READ_TERMS } from '#lib/copy/covers.js';
   import {
     CONNECT_HEADING,
@@ -44,50 +33,30 @@ the client router can render the page with no request to the server.
     REDIRECT_ADDRESS,
     REMOVE_TOKEN,
     SAVE_AND_CHECK,
-    SETUP_BACK,
-    SETUP_BACK_NAV,
     SETUP_CANCEL
   } from '#lib/copy/setup.js';
   import CopyField from './CopyField.svelte';
   import ExternalLink from './ExternalLink.svelte';
   import StepText from './StepText.svelte';
   import { SERVICES, shapeProblem, type Field, type FieldName, type Service, type ShapeProblem } from './services.js';
-  import { createSetup } from './setup.svelte.js';
+  import type { Setup } from './setup.svelte.js';
 
   interface Props {
     service: Service;
-    /** Set to the `h1` the page shows for its status, so the route's head title can carry it. */
-    heading?: string;
+    /** The controller the route built for `service`, which the shell has read. */
+    setup: Setup;
   }
 
-  let { service, heading = $bindable() }: Props = $props();
+  let { service, setup }: Props = $props();
 
-  // The route keys this component on the service, so one instance serves one.
+  // The route keys the page on the service, so one instance serves one.
   // svelte-ignore state_referenced_locally
   const details = SERVICES[service];
-  // svelte-ignore state_referenced_locally
-  const setup = createSetup(service);
 
   const coversHref = resolve('covers-and-photos');
 
   let values = $state<Partial<Record<FieldName, string>>>({});
   let problems = $state<Partial<Record<FieldName, ShapeProblem>>>({});
-  let headingElement = $state<HTMLElement | null>(null);
-
-  const headingText = $derived(
-    setup.status === 'refused' ? TITLES.notFound : setup.status === 'signedOut' ? TITLES.signedOut : details.title
-  );
-
-  // The route owns the head title (a Go test reads it from the route's
-  // own file), so the heading travels up through the bindable prop; no
-  // derived value can reach the parent.
-  $effect(() => {
-    heading = headingText;
-  });
-
-  onMount(() => {
-    void setup.load();
-  });
 
   // An admin who signed in again in another tab comes back to this one,
   // so the sign-in check reads again when the tab shows.
@@ -101,17 +70,6 @@ the client router can render the page with no request to the server.
     await tick();
     if (held && !focused?.isConnected) document.getElementById(fieldId(details.fields[0]))?.focus();
   }
-
-  // Once the first read has settled, a change of status moves focus to
-  // the heading, as `AdminPage` does (W7.16).
-  let previous = 'loading';
-  let settled = false;
-  $effect(() => {
-    const current = setup.status;
-    if (settled && current !== previous) headingElement?.focus();
-    if (current !== 'loading') settled = true;
-    previous = current;
-  });
 
   function fieldId(field: Field): string {
     return `${service}-${field.name.replaceAll('_', '-')}`;
@@ -189,126 +147,92 @@ the client router can render the page with no request to the server.
 
 <svelte:document onvisibilitychange={() => void onVisibilityChange()} />
 
-<SiteHeader />
+<p class="[text-wrap:pretty]">{details.purpose}</p>
 
-<main id="main" tabindex="-1" class="content-measure flow py-8" aria-busy={setup.status === 'loading' || undefined}>
-  {#if setup.status === 'ok' || setup.status === 'loading'}
-    <nav aria-label={SETUP_BACK_NAV}>
-      <a class="link inline-flex min-h-11 items-center gap-1 text-sm" href={coversHref}
-        ><svg
-          viewBox="0 0 24 24"
-          width="16"
-          height="16"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.5"
-          stroke-linecap="square"
-          aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg
-        >{SETUP_BACK}</a
-      >
-    </nav>
-  {/if}
-  <h1 tabindex="-1" bind:this={headingElement} class="display page-title text-4xl">{headingText}</h1>
+{#if !setup.fresh && setup.outcome?.kind !== 'reauthenticate'}
+  {@render titledAlert('warning', undefined, FRESH_HEAD, FRESH_BODY, true)}
+{/if}
 
-  {#if setup.status === 'loading'}
-    <p><span class="loading loading-spinner" aria-hidden="true"></span><span class="sr-only">{LOADING}</span></p>
-  {:else if setup.status === 'refused'}
-    <p>{NOT_FOUND_BODY}</p>
-  {:else if setup.status === 'signedOut'}
-    <p>{API_REFUSALS.unauthenticated}</p>
-    <a href={resolve('login')} class="btn btn-primary">{SIGN_IN_PAGE_LINK}</a>
-  {:else if setup.status === 'unreachable'}
-    <Alert tone="warning">{setup.unreachableMessage}</Alert>
-    <button type="button" class="btn btn-primary" onclick={() => void setup.load()}>{RETRY_CONTROL}</button>
-  {:else}
-    <p class="[text-wrap:pretty]">{details.purpose}</p>
+<div class="rounded-box bg-base-200 flow p-4 text-sm [--flow-space:.25rem]">
+  <p class="[text-wrap:pretty]">{details.terms}</p>
+  <ExternalLink href={details.termsUrl} class="link inline-flex min-h-11 items-center">{READ_TERMS}</ExternalLink>
+</div>
 
-    {#if !setup.fresh && setup.outcome?.kind !== 'reauthenticate'}
-      {@render titledAlert('warning', undefined, FRESH_HEAD, FRESH_BODY, true)}
-    {/if}
-
-    <div class="rounded-box bg-base-200 flow p-4 text-sm [--flow-space:.25rem]">
-      <p class="[text-wrap:pretty]">{details.terms}</p>
-      <ExternalLink href={details.termsUrl} class="link inline-flex min-h-11 items-center">{READ_TERMS}</ExternalLink>
-    </div>
-
-    <section class="flow mt-10 [--flow-space:.5rem]" aria-labelledby="setup-steps">
-      <h2 id="setup-steps" class="display text-2xl">{details.stepsHeading}</h2>
-      <!-- Preflight's list-style: none makes Safari drop the list's semantics, and the numbers are hidden. -->
-      <ol role="list" class="divide-base-300 border-base-300 divide-y border-y">
-        {#each details.steps as step, i (i)}
-          <li class="grid grid-cols-[2ch_minmax(0,1fr)] gap-x-3 py-3">
-            <span class="list-number leading-6" aria-hidden="true">{i + 1}</span>
-            <div class="flow [--flow-space:.5rem] [text-wrap:pretty]">
-              <p><StepText text={step.text} href={step.href} /></p>
-              {#if step.copy}
-                <CopyField value={step.copy} label={REDIRECT_ADDRESS} />
-              {/if}
-              {#if step.note}
-                <p class="text-sm opacity-80"><StepText text={step.note} /></p>
-              {/if}
-              {#if step.warning}
-                <div role="note" class="alert alert-soft alert-warning px-3 py-2 text-sm">
-                  <span><StepText text={step.warning} /></span>
-                </div>
-              {/if}
+<section class="flow mt-10 [--flow-space:.5rem]" aria-labelledby="setup-steps">
+  <h2 id="setup-steps" class="display text-2xl">{details.stepsHeading}</h2>
+  <!-- Preflight's list-style: none makes Safari drop the list's semantics, and the numbers are hidden. -->
+  <ol role="list" class="divide-base-300 border-base-300 divide-y border-y">
+    {#each details.steps as step, i (i)}
+      <li class="grid grid-cols-[2ch_minmax(0,1fr)] gap-x-3 py-3">
+        <span class="list-number leading-6" aria-hidden="true">{i + 1}</span>
+        <div class="flow [--flow-space:.5rem] [text-wrap:pretty]">
+          <p><StepText text={step.text} href={step.href} /></p>
+          {#if step.copy}
+            <CopyField value={step.copy} label={REDIRECT_ADDRESS} />
+          {/if}
+          {#if step.note}
+            <p class="text-sm opacity-80"><StepText text={step.note} /></p>
+          {/if}
+          {#if step.warning}
+            <div role="note" class="alert alert-soft alert-warning px-3 py-2 text-sm">
+              <span><StepText text={step.warning} /></span>
             </div>
-          </li>
-        {/each}
-      </ol>
-    </section>
-
-    <section class="flow mt-10 [--flow-space:.75rem]" aria-labelledby="setup-connect">
-      <h2 id="setup-connect" class="display text-2xl">{CONNECT_HEADING}</h2>
-      {#if setup.outcome?.kind === 'refused'}
-        {@render titledAlert('error', 'alert', details.refused.head, details.refused.body, false)}
-      {:else if setup.outcome?.kind === 'reauthenticate'}
-        {@render titledAlert('warning', 'alert', FRESH_HEAD, FRESH_BODY, true)}
-      {:else if setup.outcome?.kind === 'failed'}
-        <Alert tone={setup.outcome.feedback.tone}>{setup.outcome.feedback.text}</Alert>
-      {/if}
-      <form class="flow [--flow-space:1rem]" novalidate onsubmit={(event) => void submit(event)}>
-        {#each details.fields as field (field.name)}
-          {@const id = fieldId(field)}
-          {@const error = errorText(field)}
-          <!-- The hint sits outside the label, so the field's name is its label alone and the hint is its description. -->
-          <div class="flex flex-col gap-1">
-            <label class="font-semibold" for={id}>{field.label}</label>
-            <input
-              {id}
-              type={field.secret ? 'password' : 'text'}
-              class={['input w-full sm:max-w-md', error !== null && 'input-error']}
-              autocomplete="off"
-              spellcheck="false"
-              aria-invalid={error !== null || undefined}
-              aria-describedby="{id}-note"
-              data-1p-ignore
-              data-lpignore="true"
-              data-bwignore
-              data-protonpass-ignore
-              data-form-type="other"
-              bind:value={values[field.name]}
-              oninput={() => (problems[field.name] = null)}
-            />
-            {#if error !== null}
-              <span id="{id}-note" class="text-ink-error text-sm font-semibold">{error}</span>
-            {:else}
-              <span id="{id}-note" class="text-sm opacity-80">{field.hint}</span>
-            {/if}
-          </div>
-        {/each}
-        <div class="flex flex-wrap gap-2">
-          <button type="submit" class="btn btn-primary" aria-disabled={locked || undefined}
-            >{#if setup.busy}<span class="loading loading-spinner loading-sm" aria-hidden="true"></span>{/if}{SAVE_AND_CHECK}</button
-          >
-          <a class="btn btn-ghost" href={coversHref}>{SETUP_CANCEL}</a>
-          {#if setup.saved}
-            <button type="button" class="btn" aria-disabled={locked || undefined} onclick={() => void remove()}
-              >{REMOVE_TOKEN}</button
-            >
           {/if}
         </div>
-      </form>
-    </section>
+      </li>
+    {/each}
+  </ol>
+</section>
+
+<section class="flow mt-10 [--flow-space:.75rem]" aria-labelledby="setup-connect">
+  <h2 id="setup-connect" class="display text-2xl">{CONNECT_HEADING}</h2>
+  {#if setup.outcome?.kind === 'refused'}
+    {@render titledAlert('error', 'alert', details.refused.head, details.refused.body, false)}
+  {:else if setup.outcome?.kind === 'reauthenticate'}
+    {@render titledAlert('warning', 'alert', FRESH_HEAD, FRESH_BODY, true)}
+  {:else if setup.outcome?.kind === 'failed'}
+    <Alert tone={setup.outcome.feedback.tone}>{setup.outcome.feedback.text}</Alert>
   {/if}
-</main>
+  <form class="flow [--flow-space:1rem]" novalidate onsubmit={(event) => void submit(event)}>
+    {#each details.fields as field (field.name)}
+      {@const id = fieldId(field)}
+      {@const error = errorText(field)}
+      <!-- The hint sits outside the label, so the field's name is its label alone and the hint is its description. -->
+      <div class="flex flex-col gap-1">
+        <label class="font-semibold" for={id}>{field.label}</label>
+        <input
+          {id}
+          type={field.secret ? 'password' : 'text'}
+          class={['input w-full sm:max-w-md', error !== null && 'input-error']}
+          autocomplete="off"
+          spellcheck="false"
+          aria-invalid={error !== null || undefined}
+          aria-describedby="{id}-note"
+          data-1p-ignore
+          data-lpignore="true"
+          data-bwignore
+          data-protonpass-ignore
+          data-form-type="other"
+          bind:value={values[field.name]}
+          oninput={() => (problems[field.name] = null)}
+        />
+        {#if error !== null}
+          <span id="{id}-note" class="text-ink-error text-sm font-semibold">{error}</span>
+        {:else}
+          <span id="{id}-note" class="text-sm opacity-80">{field.hint}</span>
+        {/if}
+      </div>
+    {/each}
+    <div class="flex flex-wrap gap-2">
+      <button type="submit" class="btn btn-primary" aria-disabled={locked || undefined}
+        >{#if setup.busy}<span class="loading loading-spinner loading-sm" aria-hidden="true"></span>{/if}{SAVE_AND_CHECK}</button
+      >
+      <a class="btn btn-ghost" href={coversHref}>{SETUP_CANCEL}</a>
+      {#if setup.saved}
+        <button type="button" class="btn" aria-disabled={locked || undefined} onclick={() => void remove()}
+          >{REMOVE_TOKEN}</button
+        >
+      {/if}
+    </div>
+  </form>
+</section>

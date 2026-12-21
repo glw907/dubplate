@@ -11,7 +11,7 @@ it, as a refused field keeps its edit. A restart-applied key names its stored va
 start applies.
 
 The list and every write go through the admin-list controller
-(`#lib/admin/admin-list.svelte.ts`), and `AdminPage` renders each
+(`#lib/admin/admin-list.svelte.ts`), and `PageShell` renders each
 status but `ok`. A write the server refuses for want of a recent
 sign-in keeps the edit in its field and offers a sign-in link that opens
 in a new tab, so the edit survives in this one, and a control to retry it.
@@ -21,7 +21,7 @@ in a new tab, so the edit survives in this one, and a control to retry it.
   import { listSettings, resetSetting, setSetting, type Setting, type SettingWrite } from '#lib/api/v1.js';
   import type { Failure, Result } from '#lib/api/request.js';
   import { createAdminList } from '#lib/admin/admin-list.svelte.js';
-  import AdminPage from '#lib/components/AdminPage.svelte';
+  import PageShell from '#lib/components/PageShell.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
   import { failureText } from '#lib/feedback.js';
   import {
@@ -186,7 +186,7 @@ in a new tab, so the edit survives in this one, and a control to retry it.
   {/if}
 {/snippet}
 
-<AdminPage title={TITLES.serverSettings} {list}>
+<PageShell title={TITLES.serverSettings} {list}>
   <p>{SETTINGS_INTRO}</p>
 
   <WriteNotice notice={list.notice} id={OUTCOME_ID} />
@@ -272,4 +272,4 @@ in a new tab, so the edit survives in this one, and a control to retry it.
       </li>
     {/each}
   </ul>
-</AdminPage>
+</PageShell>
