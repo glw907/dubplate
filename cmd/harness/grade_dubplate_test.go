@@ -9,15 +9,16 @@ import (
 	"testing"
 )
 
-// TestGradeDubplateUnledgered records dubplate in process into the seed
-// and music-folders sessions and grades each copy against Navidrome, the
-// assignment's primary oracle, under the committed ledger. Fixture state:
-// populated, the committed manifest for the seed and the two committed
-// collections for music-folders, each recorded as the session was.
+// TestGradeDubplateUnledgered records dubplate in process into the seed,
+// music-folders, and member-state sessions and grades each copy against
+// Navidrome, the assignment's primary oracle, under the committed ledger.
+// Fixture state: populated, the committed manifest for seed and
+// member-state and the two committed collections for music-folders, each
+// recorded as the session was.
 //
 // Each session's unledgered findings are pinned to an exact count, so a
 // regression raises it and a fix must lower the pin; the grade is clean
-// when both pins reach zero. Every other grade error fails the test.
+// when every pin reaches zero. Every other grade error fails the test.
 func TestGradeDubplateUnledgered(t *testing.T) {
 	data := subsonicData + "/data"
 	twoCollections := []string{
@@ -31,22 +32,16 @@ func TestGradeDubplateUnledgered(t *testing.T) {
 	}{
 		{"seed", nil, 397},
 		{"music-folders", twoCollections, 1228},
+		// member-state's 139 by kind: contract 8, identity 1, presence 81,
+		// value 49.
+		{"member-state", nil, 139},
 	} {
 		t.Run(tc.session, func(t *testing.T) {
-			out := filepath.Join(t.TempDir(), tc.session)
-			args := []string{"subsonic", "record-dubplate",
-				"--spec", data + "/sessions/" + tc.session + ".spec.json",
-				"--session", data + "/sessions/" + tc.session,
-				"--out", out}
-			cmd := newRootCmd()
-			cmd.SetArgs(append(args, tc.collections...))
-			if err := cmd.Execute(); err != nil {
-				t.Fatalf("record-dubplate: %v", err)
-			}
+			out := recordJoined(t, tc.session, tc.collections)
 
 			report := filepath.Join(t.TempDir(), "report.txt")
 			var status bytes.Buffer
-			cmd = newRootCmd()
+			cmd := newRootCmd()
 			cmd.SetErr(&status)
 			cmd.SetArgs(append([]string{"subsonic", "grade", "--session", out,
 				"--pair", "dubplate,navidrome", "--out", report}, tc.collections...))
@@ -62,6 +57,24 @@ func TestGradeDubplateUnledgered(t *testing.T) {
 			t.Errorf("grade %s: %v, want %s\n%s\n%s", tc.session, err, want, status.String(), firstLines(b, 80))
 		})
 	}
+}
+
+// recordJoined records dubplate in process into the named committed
+// session and returns the directory of the joined copy.
+func recordJoined(t *testing.T, session string, collections []string) string {
+	t.Helper()
+	data := subsonicData + "/data"
+	out := filepath.Join(t.TempDir(), session)
+	args := []string{"subsonic", "record-dubplate",
+		"--spec", data + "/sessions/" + session + ".spec.json",
+		"--session", data + "/sessions/" + session,
+		"--out", out}
+	cmd := newRootCmd()
+	cmd.SetArgs(append(args, collections...))
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("record-dubplate %s: %v", session, err)
+	}
+	return out
 }
 
 // firstLines returns at most n lines of b, so a failing grade shows its
