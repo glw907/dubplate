@@ -36,6 +36,8 @@ func TestPruneHistory(t *testing.T) {
 			}
 		})
 
+		// The prune at start runs on an empty history before the seed.
+		synctest.Wait()
 		start := time.Now()
 		day := 24 * time.Hour
 		seed := []struct {
