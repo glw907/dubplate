@@ -42,7 +42,7 @@ func AlbumsByID(ctx context.Context, h *store.Handle, v Viewer, ids []id.ID) ([]
 // crediting it that v can see.
 func ArtistsByID(ctx context.Context, h *store.Handle, v Viewer, ids []id.ID) ([]Artist, error) {
 	artists, err := byID(ctx, h, ids, scanArtist, func(a Artist) id.ID { return a.ID },
-		`SELECT ar.id, ar.name, ar.sort_name, ar.sort_key, coalesce(ar.mb_artist_id, ''),
+		`SELECT `+artistIdentity+`,
 			(SELECT count(DISTINCT a.id) FROM album_artists aa JOIN albums a ON a.id = aa.album_id
 				WHERE aa.artist_id = ar.id AND a.collection_id IN (`+visible+`))
 		FROM artists ar
@@ -58,31 +58,23 @@ func ArtistsByID(ctx context.Context, h *store.Handle, v Viewer, ids []id.ID) ([
 }
 
 // byID runs query, which ends in "IN " and binds one viewer for each
-// entry of viewers, over the distinct ids of ids, and returns its rows
-// in the order ids names them, a row repeated where an id repeats. An
-// id with no row is left out.
+// entry of viewers, over ids, and returns its rows in the order ids
+// names them, a row repeated where an id repeats. An id with no row is
+// left out.
 func byID[T any](ctx context.Context, h *store.Handle, ids []id.ID, scan func(*sql.Rows) (T, error),
 	key func(T) id.ID, query string, viewers ...Viewer) ([]T, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	distinct := make([]id.ID, 0, len(ids))
-	seen := make(map[id.ID]bool, len(ids))
-	for _, i := range ids {
-		if !seen[i] {
-			seen[i] = true
-			distinct = append(distinct, i)
-		}
-	}
-	args := make([]any, 0, len(viewers)+len(distinct))
+	args := make([]any, 0, len(viewers)+len(ids))
 	for _, v := range viewers {
 		args = append(args, string(v))
 	}
-	for _, i := range distinct {
+	for _, i := range ids {
 		args = append(args, i)
 	}
 	rows, err := store.QueryAll(ctx, h, scan,
-		query+`(?`+strings.Repeat(", ?", len(distinct)-1)+`)`, args...)
+		query+`(?`+strings.Repeat(", ?", len(ids)-1)+`)`, args...)
 	if err != nil {
 		return nil, err
 	}

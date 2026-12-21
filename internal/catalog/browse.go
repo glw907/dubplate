@@ -56,9 +56,13 @@ type Artist struct {
 	AlbumCount                    int
 }
 
+// artistIdentity are an Artist's columns over artists ar before its
+// album count.
+const artistIdentity = `ar.id, ar.name, ar.sort_name, ar.sort_key, coalesce(ar.mb_artist_id, '')`
+
 // artistColumns are an Artist's columns over artists ar, counting the
 // albums a joined to it.
-const artistColumns = `ar.id, ar.name, ar.sort_name, ar.sort_key, coalesce(ar.mb_artist_id, ''), count(DISTINCT a.id)`
+const artistColumns = artistIdentity + `, count(DISTINCT a.id)`
 
 func scanArtist(rows *sql.Rows) (Artist, error) {
 	var a Artist

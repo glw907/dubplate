@@ -21,9 +21,12 @@ CREATE TABLE stars (
 	CHECK ((track_id IS NOT NULL) + (album_id IS NOT NULL) + (artist_id IS NOT NULL) = 1)
 ) STRICT;
 
-CREATE UNIQUE INDEX stars_track ON stars (user_id, track_id) WHERE track_id IS NOT NULL;
-CREATE UNIQUE INDEX stars_album ON stars (user_id, album_id) WHERE album_id IS NOT NULL;
-CREATE UNIQUE INDEX stars_artist ON stars (user_id, artist_id) WHERE artist_id IS NOT NULL;
+-- The unique indexes lead with the item, so a catalog removal's cascade
+-- finds its rows by index; a member's own rows are found by user_id.
+CREATE UNIQUE INDEX stars_track ON stars (track_id, user_id) WHERE track_id IS NOT NULL;
+CREATE UNIQUE INDEX stars_album ON stars (album_id, user_id) WHERE album_id IS NOT NULL;
+CREATE UNIQUE INDEX stars_artist ON stars (artist_id, user_id) WHERE artist_id IS NOT NULL;
+CREATE INDEX stars_by_user ON stars (user_id);
 
 CREATE TABLE ratings (
 	id BLOB NOT NULL PRIMARY KEY CHECK (length(id) = 16),
@@ -35,9 +38,10 @@ CREATE TABLE ratings (
 	CHECK ((track_id IS NOT NULL) + (album_id IS NOT NULL) + (artist_id IS NOT NULL) = 1)
 ) STRICT;
 
-CREATE UNIQUE INDEX ratings_track ON ratings (user_id, track_id) WHERE track_id IS NOT NULL;
-CREATE UNIQUE INDEX ratings_album ON ratings (user_id, album_id) WHERE album_id IS NOT NULL;
-CREATE UNIQUE INDEX ratings_artist ON ratings (user_id, artist_id) WHERE artist_id IS NOT NULL;
+CREATE UNIQUE INDEX ratings_track ON ratings (track_id, user_id) WHERE track_id IS NOT NULL;
+CREATE UNIQUE INDEX ratings_album ON ratings (album_id, user_id) WHERE album_id IS NOT NULL;
+CREATE UNIQUE INDEX ratings_artist ON ratings (artist_id, user_id) WHERE artist_id IS NOT NULL;
+CREATE INDEX ratings_by_user ON ratings (user_id);
 
 -- One row for each song a scrobble with submission=true reports, kept
 -- for the store's life (record 0090). credential_id is the app password
@@ -52,7 +56,9 @@ CREATE TABLE plays (
 	reported_at INTEGER NOT NULL
 ) STRICT;
 
-CREATE INDEX plays_by_track ON plays (user_id, track_id);
+-- plays_by_track leads with the song, so it serves a member's count of
+-- a song and a catalog removal's cascade both.
+CREATE INDEX plays_by_track ON plays (track_id, user_id);
 CREATE INDEX plays_by_time ON plays (user_id, played_at);
 
 -- One row for each app password, replaced by each scrobble with
