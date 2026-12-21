@@ -1,8 +1,6 @@
 package subsonic
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -12,8 +10,7 @@ import (
 
 // TestMemberStateEndpoints proves each member-state method is a row of
 // its area's table, so the server answers it for either member rather
-// than as a method it has no name for, and that notYet answers its one
-// text for a method no table names. Fixture state: the member-state
+// than as a method it has no name for. Fixture state: the member-state
 // fixture, its two members signed in by the users.id the store holds.
 //
 // Mutation: a verb left out of its area's table (the request answers
@@ -55,22 +52,6 @@ func TestMemberStateEndpoints(t *testing.T) {
 	if n != 14 {
 		t.Errorf("the table names %d methods, want the twelve new and the two moved", n)
 	}
-
-	t.Run("notYet", func(t *testing.T) {
-		const method = "someMethod"
-		if _, ok := all[method]; ok {
-			t.Fatalf("%s is a row of the server's table; the check needs a method no table names", method)
-		}
-		rec := httptest.NewRecorder()
-		c := &call{
-			s: testServer(t, nil), w: rec, r: httptest.NewRequest(http.MethodGet, "/dubplate/rest/"+method, nil),
-			format: opensubsonic.XML, method: method,
-		}
-		notYet(c)
-		if got, want := rec.Body.String(), xmlFailed("0", "dubplate does not serve someMethod yet."); got != want {
-			t.Errorf("notYet =\n%s\nwant\n%s", got, want)
-		}
-	})
 
 	t.Run("the fixture's members sign in by users.id and their own app password", func(t *testing.T) {
 		want := map[string]Member{

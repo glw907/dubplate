@@ -1,7 +1,9 @@
 package subsonic
 
 import (
+	"context"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/glw907/dubplate/internal/catalog"
@@ -16,7 +18,7 @@ import (
 // member can see, and write the answer.
 var playlistsEndpoints = map[string]handler{
 	"createPlaylist": createPlaylist,
-	"updatePlaylist": notYet,
+	"updatePlaylist": updatePlaylist,
 	"deletePlaylist": deletePlaylist,
 	"getPlaylists":   getPlaylists,
 	"getPlaylist":    getPlaylist,
@@ -57,8 +59,9 @@ func (c *call) playlists() *playlist.Service {
 }
 
 // createPlaylist makes a playlist of the songs a request names, or, with
-// playlistId, makes them the whole list of the caller's own playlist. It
-// answers the playlist with its songs.
+// playlistId, makes them the whole list of songs the caller sees in a
+// playlist they own or are named to edit. It answers the playlist with
+// its songs.
 func createPlaylist(c *call) {
 	songs, ok := c.visibleSongs(c.query["songId"])
 	if !ok {
@@ -80,11 +83,80 @@ func createPlaylist(c *call) {
 		notFound(c)
 		return
 	}
-	if err := svc.Replace(ctx, c.member.User, v, name, songs); err != nil {
+	if err := svc.Replace(ctx, c.member.User, v, name, songs, c.seen); err != nil {
 		c.playlistFailed(err)
 		return
 	}
 	c.answerPlaylist(v)
+}
+
+// updatePlaylist applies a request's changes to a playlist as one write:
+// the owner's name, comment, and public, and the songs to remove, by
+// their index among the songs the caller sees, and to add. Every value
+// is read before the write, so a refused one changes nothing.
+func updatePlaylist(c *call) {
+	raw := c.query.Get("playlistId")
+	if raw == "" {
+		c.missing("playlistId")
+		return
+	}
+	v, err := id.Parse(raw)
+	if err != nil {
+		notFound(c)
+		return
+	}
+	var e playlist.Edit
+	if c.query.Has("name") {
+		e.Name = new(c.query.Get("name"))
+	}
+	if c.query.Has("comment") {
+		e.Comment = new(c.query.Get("comment"))
+	}
+	switch c.query.Get("public") {
+	case "true":
+		e.Public = new(true)
+	case "false":
+		e.Public = new(false)
+	case "":
+		if c.query.Has("public") {
+			c.invalid("public")
+			return
+		}
+	default:
+		c.invalid("public")
+		return
+	}
+	for _, r := range c.query["songIndexToRemove"] {
+		i, err := strconv.Atoi(r)
+		if err != nil {
+			c.invalid("songIndexToRemove")
+			return
+		}
+		e.Remove = append(e.Remove, i)
+	}
+	var ok bool
+	if e.Add, ok = c.visibleSongs(c.query["songIdToAdd"]); !ok {
+		return
+	}
+	if err := c.playlists().Update(c.r.Context(), c.member.User, v, e, c.seen); err != nil {
+		c.playlistFailed(err)
+		return
+	}
+	c.reply(opensubsonic.Payload{})
+}
+
+// seen reports which of tracks the caller can see, for the playlist
+// service's edits.
+func (c *call) seen(ctx context.Context, tracks []id.ID) (map[id.ID]bool, error) {
+	songs, err := c.songsByID(ctx, tracks)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[id.ID]bool, len(songs))
+	for v := range songs {
+		out[v] = true
+	}
+	return out, nil
 }
 
 func deletePlaylist(c *call) {
@@ -168,16 +240,25 @@ func (c *call) answerPlaylist(v id.ID) {
 // songsSeen reads the songs of tracks the caller can see, by id. A
 // failed read is answered, and songsSeen reports false.
 func (c *call) songsSeen(tracks []id.ID) (map[id.ID]catalog.SongView, bool) {
-	songs, err := catalog.SongsByID(c.r.Context(), c.s.cfg.Store, c.viewer(), tracks)
+	seen, err := c.songsByID(c.r.Context(), tracks)
 	if err != nil {
 		c.readFailed(err)
 		return nil, false
+	}
+	return seen, true
+}
+
+// songsByID reads the songs of tracks the caller can see, by id.
+func (c *call) songsByID(ctx context.Context, tracks []id.ID) (map[id.ID]catalog.SongView, error) {
+	songs, err := catalog.SongsByID(ctx, c.s.cfg.Store, c.viewer(), tracks)
+	if err != nil {
+		return nil, err
 	}
 	seen := make(map[id.ID]catalog.SongView, len(songs))
 	for _, s := range songs {
 		seen[s.ID] = s
 	}
-	return seen, true
+	return seen, nil
 }
 
 // wirePlaylist is p on the wire for the caller, who sees the songs in
@@ -240,7 +321,8 @@ func (c *call) visibleSongs(raw []string) ([]id.ID, bool) {
 // playlistFailed answers err from the playlist service: a playlist the
 // caller cannot see as error 70, a change they may not make as error 50
 // in the words the member-state spec gives it, a create with no name as
-// error 10, and any other error, logged, as error 0.
+// error 10, an index to remove out of range as error 0, and any other
+// error, logged, as error 0.
 func (c *call) playlistFailed(err error) {
 	switch {
 	case errors.Is(err, playlist.ErrNotFound):
@@ -249,6 +331,8 @@ func (c *call) playlistFailed(err error) {
 		c.fail(codeNotAuthorized, "Only the playlist’s owner and the members they name can change it.")
 	case errors.Is(err, playlist.ErrNotOwner):
 		c.fail(codeNotAuthorized, "Only the playlist’s owner can rename or delete it.")
+	case errors.Is(err, playlist.ErrIndex):
+		c.invalid("songIndexToRemove")
 	case errors.Is(err, playlist.ErrNoName):
 		c.fail(opensubsonic.CodeMissingParameter, "Required parameter is missing: name.")
 	default:

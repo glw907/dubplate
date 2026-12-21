@@ -35,13 +35,14 @@ func (m storeMembers) Authenticate(ctx context.Context, c subsonic.Credential) (
 }
 
 // TestRestContractPlaylists proves every answer of the playlist methods
-// TestPlaylists and TestPlaylistVisibility name, ok and failed,
-// validates in both formats: JSON through jsonrule and XML through
-// xmlrule, over the pinned OpenAPI document. Fixture state: populated,
-// the browse library, with other's display name set apart from their
-// username; member owns a public playlist holding their private Demo
-// Tape's song ahead of Blue Train, and other owns a private playlist and
-// a public one.
+// TestPlaylists, TestPlaylistVisibility, and TestPlaylistEdits name, ok
+// and failed, validates in both formats: JSON through jsonrule and XML
+// through xmlrule, over the pinned OpenAPI document. Fixture state:
+// populated, the browse library, with other's display name set apart
+// from their username; member owns a public playlist holding their
+// private Demo Tape's song ahead of Blue Train, and other owns a private
+// playlist, a public one, and a private one that names member its
+// editor.
 func TestRestContractPlaylists(t *testing.T) {
 	paths, err := defaultSubsonicPaths()
 	if err != nil {
@@ -113,17 +114,16 @@ func TestRestContractPlaylists(t *testing.T) {
 			t.Fatalf("createPlaylist: %v\n%s", err, rec.Body)
 		}
 		if public {
-			v, err := id.Parse(made.Response.Playlist.ID)
-			if err != nil {
-				t.Fatalf("createPlaylist answered id %q: %v", made.Response.Playlist.ID, err)
-			}
-			exec(`UPDATE playlists SET public = 1 WHERE id = ?`, v)
+			exec(`UPDATE playlists SET public = 1 WHERE id = ?`, mustParse(t, made.Response.Playlist.ID))
 		}
 		return made.Response.Playlist.ID
 	}
 	mine := create(t, "member", "Sunday+dub", true, hoot, track)
 	theirs := create(t, "other", "Rockers", true, track)
 	hidden := create(t, "other", "Private", false, track)
+	edited := create(t, "other", "Edited", false, track)
+	exec(`INSERT INTO playlist_collaborators (id, playlist_id, user_id, added_at)
+		SELECT ?, ?, id, 1 FROM users WHERE username = 'member'`, id.New(), mustParse(t, edited))
 
 	// fresh marks a row whose query names a playlist member made just
 	// before each format's request, so deletePlaylist answers ok in both.
@@ -150,6 +150,17 @@ func TestRestContractPlaylists(t *testing.T) {
 		{"error 70, an unknown playlist", "member", "getPlaylist", "id=" + id.New().String(), false},
 		{"error 70, an unknown song", "member", "createPlaylist", "name=Odd&songId=" + id.New().String(), false},
 		{"error 70, a hidden song", "other", "createPlaylist", "name=Leak&songId=" + hoot.String(), false},
+		{"updatePlaylist, the owner's", "member", "updatePlaylist", "playlistId=" + mine + "&name=Monday+dub&comment=For+the+drive&public=true&songIndexToRemove=0&songIdToAdd=" + track.String(), false},
+		{"updatePlaylist, an editor's add", "member", "updatePlaylist", "playlistId=" + edited + "&songIdToAdd=" + track.String(), false},
+		{"createPlaylist, an editor's replace", "member", "createPlaylist", "playlistId=" + edited + "&songId=" + track.String(), false},
+		{"getPlaylist, an editor's", "member", "getPlaylist", "id=" + edited, false},
+		{"error 0, an index past the end", "member", "updatePlaylist", "playlistId=" + mine + "&songIndexToRemove=99", false},
+		{"error 0, public neither true nor false", "member", "updatePlaylist", "playlistId=" + mine + "&public=maybe", false},
+		{"error 10, updatePlaylist with no playlistId", "member", "updatePlaylist", "songIdToAdd=" + track.String(), false},
+		{"error 50, an editor's rename", "member", "updatePlaylist", "playlistId=" + edited + "&name=Mine", false},
+		{"error 50, another member's update", "member", "updatePlaylist", "playlistId=" + theirs + "&songIdToAdd=" + track.String(), false},
+		{"error 70, a private playlist's update", "member", "updatePlaylist", "playlistId=" + hidden + "&songIdToAdd=" + track.String(), false},
+		{"error 70, an unknown song to add", "member", "updatePlaylist", "playlistId=" + mine + "&songIdToAdd=" + id.New().String(), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -182,4 +193,14 @@ func TestRestContractPlaylists(t *testing.T) {
 			}
 		})
 	}
+}
+
+// mustParse is the playlist id an answer carried, as the store keys it.
+func mustParse(t *testing.T, raw string) id.ID {
+	t.Helper()
+	v, err := id.Parse(raw)
+	if err != nil {
+		t.Fatalf("createPlaylist answered id %q: %v", raw, err)
+	}
+	return v
 }

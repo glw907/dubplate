@@ -214,11 +214,6 @@ func (c *call) write(body []byte) {
 	}
 }
 
-// notYet answers a method the server will serve once its task lands.
-func notYet(c *call) {
-	c.fail(opensubsonic.CodeGeneric, "dubplate does not serve "+c.method+" yet.")
-}
-
 // quoted bounds a method name taken from the request before it is
 // echoed in a message.
 func quoted(name string) string {
