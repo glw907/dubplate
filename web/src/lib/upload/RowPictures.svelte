@@ -47,7 +47,6 @@ has already gone in.
     opener: string;
   }
 
-  let pictures = $state<SubmissionPictures | null>(null);
   let picking = $state<Picking | null>(null);
   // Bumped after a change, so the read below runs again.
   let reads = $state(0);
@@ -55,6 +54,8 @@ has already gone in.
   let returnTo: string | null = null;
 
   const row = $derived(uploads.list.find((r) => r.submissionId === submissionId) ?? null);
+  // The store keeps each read, so the row's sleeve shows the library's cover from it.
+  const pictures = $derived(row?.pictures ?? null);
   const album = $derived(row === null ? '' : row.album || row.name);
   const unlisted = $derived(row?.kind === 'unlisted');
   const nameId = $derived(`upload-${submissionId}-name`);
@@ -88,6 +89,7 @@ has already gone in.
     void reads;
     let live = true;
     let failures = 0;
+    let latest = untrack(() => pictures);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const looking = (p: SubmissionPictures | null): boolean =>
       p === null || p.cover.state === 'looking' || p.artists.some((a) => a.state === 'looking');
@@ -96,7 +98,8 @@ has already gone in.
       if (!live) return;
       if (result.kind === 'ok') {
         failures = 0;
-        pictures = result.value;
+        latest = result.value;
+        uploads.picturesRead(submissionId, result.value);
         if (returnTo !== null) {
           const opener = returnTo;
           returnTo = null;
@@ -110,22 +113,13 @@ has already gone in.
         returnTo = null;
       }
       // A failed read is tried again while there is something to wait for, a few times over.
-      if (looking(untrack(() => pictures)) && failures < MAX_FAILURES) timer = setTimeout(() => void read(), POLL_MS);
+      if (looking(latest) && failures < MAX_FAILURES) timer = setTimeout(() => void read(), POLL_MS);
     };
     void read();
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  });
-
-  // The sleeve shows the library's cover once there is one, in place of the page's own copy of it.
-  $effect(() => {
-    const cover = pictures?.cover;
-    if (row === null || cover?.state !== 'found' || cover.hash === null) return;
-    // Reading the row's art makes a later write of the page's own copy put the library's back.
-    const url = pictureURL(cover.hash);
-    if (row.art !== url) row.art = url;
   });
 
   function thumbOf(artist: ArtistPicture): string | null {

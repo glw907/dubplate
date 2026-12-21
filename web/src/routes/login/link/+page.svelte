@@ -22,12 +22,12 @@ page: every member's landing, which any signed-in member may open.
   import { tick } from 'svelte';
   import { resolve } from '$app/paths';
   import Alert from '#lib/components/Alert.svelte';
+  import PageShell from '#lib/components/PageShell.svelte';
   import { consumeLink } from '#lib/api/auth.js';
   import { onLinkToken, takeLinkToken } from '#lib/auth/link-token.js';
   import { clearAnnouncements } from '#lib/announcer.svelte.js';
   import { announceFeedback, authFeedback, type Feedback } from '#lib/feedback.js';
   import { AUTH_OUTCOMES, CONTINUE_LINK, INTERSTITIAL_CONTROL, INTERSTITIAL_STATEMENT, LINK_TOKEN_MISSING, REFUSED_LINK, TITLES } from '#lib/copy/deck.js';
-  import { documentTitle } from '#lib/copy/title.js';
 
   type Terminal = 'signed_in' | 'refused' | 'missing';
 
@@ -95,13 +95,7 @@ page: every member's landing, which any signed-in member may open.
   }
 </script>
 
-<svelte:head>
-  <title>{documentTitle(headingText)}</title>
-</svelte:head>
-
-<main id="main" tabindex="-1" class="content-measure flow py-8">
-  <h1 tabindex="-1" bind:this={heading} class="display page-title text-4xl">{headingText}</h1>
-
+<PageShell title={headingText} header={false} bind:headingElement={heading}>
   {#if terminal === 'signed_in'}
     <p id="outcome">{AUTH_OUTCOMES.signed_in}</p>
     <a href={resolve('upload')} class="btn btn-primary">{CONTINUE_LINK}</a>
@@ -121,4 +115,4 @@ page: every member's landing, which any signed-in member may open.
       <Alert id="outcome" tone={pending.tone}>{pending.text}</Alert>
     {/if}
   {/if}
-</main>
+</PageShell>

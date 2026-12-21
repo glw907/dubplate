@@ -37,6 +37,7 @@ import {
   type Submission,
   type SubmissionSummary
 } from '#lib/api/submissions.js';
+import { pictureURL, type SubmissionPictures } from '#lib/api/pictures.js';
 import type { Failure, Result } from '#lib/api/request.js';
 import { announce } from '#lib/announcer.svelte.js';
 import { SENDING } from '#lib/copy/upload.js';
@@ -134,8 +135,18 @@ export class Upload {
   phase = $state<Phase>('idle');
   /** The picked file that matched none of this upload's files, by name, or null. */
   mismatch = $state<string | null>(null);
-  /** The album's own picture as a `data:` URL, or null for the no-cover sleeve. */
-  art = $state<string | null>(null);
+  /** The album's picture as the page drew it from the picked files, a `data:` URL, or null. */
+  drawn = $state<string | null>(null);
+  /** The upload's pictures as the server last answered them, or null until a read lands. */
+  pictures = $state.raw<SubmissionPictures | null>(null);
+  /**
+   * The sleeve's picture: the library's cover once there is one, in
+   * place of the page's own copy of it, or null for the no-cover sleeve.
+   */
+  art = $derived.by(() => {
+    const cover = this.pictures?.cover;
+    return cover?.state === 'found' && cover.hash !== null ? pictureURL(cover.hash) : this.drawn;
+  });
   /** Whether a cancel is on its way to the server. */
   cancelling = $state(false);
   /** Whether a retry or a route to Unlisted music is on its way to the server. */
@@ -314,7 +325,13 @@ class Uploads {
   }
 
   private async drawArt(row: Upload, container: 'files' | 'zip', picked: PickedFile[]): Promise<void> {
-    row.art = await sleeveArt(container, picked);
+    row.drawn = await sleeveArt(container, picked);
+  }
+
+  /** Keeps the latest read of the pictures of the upload `submissionId`, which the row's sleeve draws from. */
+  picturesRead(submissionId: string, pictures: SubmissionPictures): void {
+    const row = this.list.find((r) => r.submissionId === submissionId);
+    if (row) row.pictures = pictures;
   }
 
   /** Reads the member's list from the server and keeps reading it while the page is open. */
