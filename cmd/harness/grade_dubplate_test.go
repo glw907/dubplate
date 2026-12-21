@@ -37,7 +37,7 @@ func TestGradeDubplateUnledgered(t *testing.T) {
 		{"member-state", nil, 139},
 	} {
 		t.Run(tc.session, func(t *testing.T) {
-			out := recordJoined(t, tc.session, tc.collections)
+			out := recordJoined(t, tc.session, tc.collections...)
 
 			report := filepath.Join(t.TempDir(), "report.txt")
 			var status bytes.Buffer
@@ -61,7 +61,7 @@ func TestGradeDubplateUnledgered(t *testing.T) {
 
 // recordJoined records dubplate in process into the named committed
 // session and returns the directory of the joined copy.
-func recordJoined(t *testing.T, session string, collections []string) string {
+func recordJoined(t *testing.T, session string, collections ...string) string {
 	t.Helper()
 	data := subsonicData + "/data"
 	out := filepath.Join(t.TempDir(), session)
