@@ -22,12 +22,6 @@ var playlistsEndpoints = map[string]handler{
 	"getPlaylist":    getPlaylist,
 }
 
-// The refusals "Words" in the member-state spec names.
-const (
-	notEditorMessage = "Only the playlist’s owner and the members they name can change it."
-	notOwnerMessage  = "Only the playlist’s owner can rename or delete it."
-)
-
 // wirePlaylist is a Playlist. owner is the caller's username on their
 // own playlists and the owner's display name on another member's, so no
 // member reads another's username; allowedUser is never sent, for the
@@ -70,28 +64,27 @@ func createPlaylist(c *call) {
 	if !ok {
 		return
 	}
-	ctx, svc := c.r.Context(), c.playlists()
-	var target id.ID
-	if raw := c.query.Get("playlistId"); raw != "" {
-		v, err := id.Parse(raw)
+	ctx, svc, name := c.r.Context(), c.playlists(), c.query.Get("name")
+	raw := c.query.Get("playlistId")
+	if raw == "" {
+		v, err := svc.Create(ctx, c.member.User, name, songs)
 		if err != nil {
-			notFound(c)
+			c.playlistFailed(err)
 			return
 		}
-		if err := svc.Replace(ctx, c.member.User, v, c.query.Get("name"), songs); err != nil {
-			c.playlistFailed(err, notEditorMessage)
-			return
-		}
-		target = v
-	} else {
-		v, err := svc.Create(ctx, c.member.User, c.query.Get("name"), songs)
-		if err != nil {
-			c.playlistFailed(err, "")
-			return
-		}
-		target = v
+		c.answerPlaylist(v)
+		return
 	}
-	c.answerPlaylist(target)
+	v, err := id.Parse(raw)
+	if err != nil {
+		notFound(c)
+		return
+	}
+	if err := svc.Replace(ctx, c.member.User, v, name, songs); err != nil {
+		c.playlistFailed(err)
+		return
+	}
+	c.answerPlaylist(v)
 }
 
 func deletePlaylist(c *call) {
@@ -100,7 +93,7 @@ func deletePlaylist(c *call) {
 		return
 	}
 	if err := c.playlists().Delete(c.r.Context(), c.member.User, v); err != nil {
-		c.playlistFailed(err, notOwnerMessage)
+		c.playlistFailed(err)
 		return
 	}
 	c.reply(opensubsonic.Payload{})
@@ -123,12 +116,19 @@ func getPlaylists(c *call) {
 	}
 	list, err := c.playlists().List(c.r.Context(), c.member.User)
 	if err != nil {
-		c.playlistFailed(err, "")
+		c.playlistFailed(err)
 		return
 	}
+	// Each song is read once, however many playlists hold it.
 	var tracks []id.ID
+	named := map[id.ID]bool{}
 	for _, p := range list {
-		tracks = append(tracks, p.Tracks...)
+		for _, t := range p.Tracks {
+			if !named[t] {
+				named[t] = true
+				tracks = append(tracks, t)
+			}
+		}
 	}
 	seen, ok := c.songsSeen(tracks)
 	if !ok {
@@ -147,7 +147,7 @@ func getPlaylists(c *call) {
 func (c *call) answerPlaylist(v id.ID) {
 	p, err := c.playlists().Get(c.r.Context(), c.member.User, v)
 	if err != nil {
-		c.playlistFailed(err, "")
+		c.playlistFailed(err)
 		return
 	}
 	seen, ok := c.songsSeen(p.Tracks)
@@ -237,15 +237,17 @@ func (c *call) visibleSongs(raw []string) ([]id.ID, bool) {
 }
 
 // playlistFailed answers err from the playlist service: a playlist the
-// caller cannot see as error 70, a change only its owner may make as
-// error 50 with refusal, a create with no name as error 10, and any
-// other error, logged, as error 0.
-func (c *call) playlistFailed(err error, refusal string) {
+// caller cannot see as error 70, a change they may not make as error 50
+// in the words the member-state spec gives it, a create with no name as
+// error 10, and any other error, logged, as error 0.
+func (c *call) playlistFailed(err error) {
 	switch {
 	case errors.Is(err, playlist.ErrNotFound):
 		notFound(c)
+	case errors.Is(err, playlist.ErrNotEditor):
+		c.fail(codeNotAuthorized, "Only the playlist’s owner and the members they name can change it.")
 	case errors.Is(err, playlist.ErrNotOwner):
-		c.fail(codeNotAuthorized, refusal)
+		c.fail(codeNotAuthorized, "Only the playlist’s owner can rename or delete it.")
 	case errors.Is(err, playlist.ErrNoName):
 		c.fail(opensubsonic.CodeMissingParameter, "Required parameter is missing: name.")
 	default:

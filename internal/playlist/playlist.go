@@ -20,9 +20,13 @@ var (
 	// Each is one error, so no answer tells a hidden playlist from a
 	// missing one (record 0092).
 	ErrNotFound = errors.New("no playlist the member can see has that id")
-	// ErrNotOwner reports a change only the owner may make, asked by a
-	// member who can see the playlist but does not own it.
-	ErrNotOwner = errors.New("only the playlist's owner may change it")
+	// ErrNotEditor reports a change to a playlist's songs asked by a
+	// member who can see it but may not change them.
+	ErrNotEditor = errors.New("only the playlist's owner and the members they name may change its songs")
+	// ErrNotOwner reports a change only the owner may make, such as a
+	// delete, asked by a member who can see the playlist but does not
+	// own it.
+	ErrNotOwner = errors.New("only the playlist's owner may make that change")
 	// ErrNoName reports a new playlist with no name left once the name
 	// is cleaned.
 	ErrNoName = errors.New("a playlist needs a name")
@@ -107,11 +111,11 @@ func (s *Service) Create(ctx context.Context, owner identity.UserID, name string
 // Replace makes tracks the whole list of the caller's playlist, and its
 // name too when name is not empty once cleaned. The caller checks they
 // can see each track. It returns [ErrNotFound] for a playlist the caller
-// cannot see, and [ErrNotOwner] for one they can see but do not own.
+// cannot see, and [ErrNotEditor] for one they can see but do not own.
 func (s *Service) Replace(ctx context.Context, caller identity.UserID, playlist id.ID, name string, tracks []id.ID) error {
 	name = clean(name, maxName)
 	err := s.write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		if err := owned(ctx, tx, caller, playlist); err != nil {
+		if err := owned(ctx, tx, caller, playlist, ErrNotEditor); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE playlists SET name = coalesce(nullif(?, ''), name), changed_at = ? WHERE id = ?`,
@@ -123,9 +127,6 @@ func (s *Service) Replace(ctx context.Context, caller identity.UserID, playlist 
 		}
 		return insertEntries(ctx, tx, playlist, tracks)
 	})
-	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrNotOwner) {
-		return err
-	}
 	if err != nil {
 		return fmt.Errorf("replace playlist %s: %w", playlist, err)
 	}
@@ -133,28 +134,26 @@ func (s *Service) Replace(ctx context.Context, caller identity.UserID, playlist 
 }
 
 // Delete removes the caller's playlist, its songs, and the members it
-// names. It returns [ErrNotFound] and [ErrNotOwner] as [Service.Replace]
-// does.
+// names. It returns [ErrNotFound] for a playlist the caller cannot see,
+// and [ErrNotOwner] for one they can see but do not own.
 func (s *Service) Delete(ctx context.Context, caller identity.UserID, playlist id.ID) error {
 	err := s.write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		if err := owned(ctx, tx, caller, playlist); err != nil {
+		if err := owned(ctx, tx, caller, playlist, ErrNotOwner); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `DELETE FROM playlists WHERE id = ? AND user_id = ?`, playlist, caller)
 		return err
 	})
-	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrNotOwner) {
-		return err
-	}
 	if err != nil {
 		return fmt.Errorf("delete playlist %s: %w", playlist, err)
 	}
 	return nil
 }
 
-// owned checks, inside tx, that the caller owns playlist, telling a
-// playlist they can see from one they cannot.
-func owned(ctx context.Context, tx *store.Tx, caller identity.UserID, playlist id.ID) error {
+// owned checks, inside tx, that the caller owns playlist. It returns
+// [ErrNotFound] for a playlist they cannot see, and refused for one they
+// can see but do not own.
+func owned(ctx context.Context, tx *store.Tx, caller identity.UserID, playlist id.ID, refused error) error {
 	var owner identity.UserID
 	err := tx.QueryRow(ctx, `SELECT p.user_id FROM playlists p WHERE p.id = ? AND `+seen,
 		playlist, caller, caller).Scan(&owner)
@@ -164,7 +163,7 @@ func owned(ctx context.Context, tx *store.Tx, caller identity.UserID, playlist i
 	case err != nil:
 		return err
 	case owner != caller:
-		return ErrNotOwner
+		return refused
 	}
 	return nil
 }
