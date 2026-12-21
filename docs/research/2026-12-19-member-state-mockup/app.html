@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dubplate-label">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dubplate mockup</title>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="mockup.css">
+<script src="copy.js"></script>
+</head>
+<body class="min-h-screen bg-base-100 text-base-content">
+<div id="header"></div>
+<main id="main" class="content-measure flow py-8"></main>
+<div id="overlay"></div>
+
+<script>
+// Rules for every part below are in COMPOSITION.md, section by section.
+const q = new URLSearchParams(location.search);
+const scene = q.get('scene') || 'albums';
+const admin = q.get('admin') === '1' || scene.includes('admin');
+document.documentElement.dataset.theme = q.get('theme') === 'night' ? 'dubplate-label-night' : 'dubplate-label';
+
+// Stand-ins for the Phosphor bold icons the app ships (web/src/lib/icons.ts), drawn at the same 2.5 weight.
+const ICON = {
+  caret: '<path d="M6 9.5l6 6 6-6"/>',
+  check: '<path d="M4.5 12.5l5 5 10-10.5"/>',
+  list: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5l5 5"/>',
+  pencil: '<path d="M15 5l4 4L8.5 19.5H4.5v-4z"/><path d="M12.5 7.5l4 4"/>',
+  users: '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"/><path d="M15.5 5.3a3.5 3.5 0 010 6.4M18 14.8c1.8.7 3 2.3 3.5 4.7"/>',
+  leave: '<path d="M14 4.5H19.5v15H14"/><path d="M10 8l-4 4 4 4M6 12h10"/>',
+};
+const icon = (n, cls = '', s = 18) => `<svg class="${cls}" viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true">${ICON[n]}</svg>`;
+const btn = (t, c = '', extra = '') => `<button type="button" class="btn ${c}" ${extra}>${t}</button>`;
+const esc = s => s.replace(/"/g, '&quot;');
+
+function alert(kind, body) {
+  return `<div role="status" class="alert alert-soft alert-${kind} border-${kind} text-base-content">
+    <p class="font-semibold text-ink-${kind} [text-wrap:pretty]">${body}</p></div>`;
+}
+
+// ---------------------------------------------------------------- the header (COMPOSITION.md, "The header")
+const PLACES = [['add', C.nav_add], ['albums', C.nav_albums], ['playlists', C.nav_playlists], ['apps', C.nav_apps]];
+const ADMIN_PLACES = [['members', C.nav_members], ['settings', C.nav_settings], ['art', C.nav_art], ['volume', C.nav_volume], ['allapps', C.nav_all_apps]];
+function header(active) {
+  const inAdmin = ADMIN_PLACES.some(([k]) => k === active);
+  const cur = k => k === active ? 'aria-current="page"' : '';
+  const menuList = list => `<ul class="menu w-full p-0">${list.map(([k, t]) => `<li><a href="#" ${cur(k)}>${t}</a></li>`).join('')}</ul>`;
+  const adminOpen = q.get('adminmenu') === 'open';
+  const adminMenu = admin ? `<li class="ms-auto relative">
+      <button type="button" class="nav-place" aria-expanded="${adminOpen}" ${inAdmin ? 'data-current' : ''}>${C.nav_admin}${icon('caret', 'caret ms-1.5' + (adminOpen ? ' caret-open' : ''), 16)}</button>
+      ${adminOpen ? `<div class="menu-panel end-0">${menuList(ADMIN_PLACES)}</div>` : ''}</li>` : '';
+  const menuOpen = q.get('menu') === 'open';
+  return `<header class="site-header bg-neutral text-neutral-content">
+  <div class="content-measure relative flex h-16 items-center gap-2">
+    <a href="#" class="flex min-h-11 shrink-0 items-center gap-1 text-neutral-content xs:gap-2">
+      <img src="mark/mark-medium.svg" alt="" width="32" height="32" class="size-6 xs:size-8">
+      <span class="display text-xl xs:text-2xl">dubplate</span></a>
+    <div class="ms-auto flex items-center gap-1 xs:gap-2">
+      <button type="button" class="btn btn-ghost px-3 text-neutral-content max-sm:hidden">${C.nav_sign_out}</button>
+      <div class="sm:hidden">
+        <button type="button" class="btn btn-ghost gap-2 px-3 text-neutral-content" aria-expanded="${menuOpen}">${icon('list', '', 20)}${C.nav_menu}</button>
+        ${menuOpen ? `<div class="menu-panel end-0 w-64" style="top: calc(100% + .375rem)"><nav aria-label="${C.nav_label}">${menuList(PLACES)}
+          ${admin ? `<p class="menu-title">${C.nav_admin}</p>${menuList(ADMIN_PLACES)}` : ''}</nav>
+          <ul class="menu w-full border-t border-base-300 p-0 pt-1 mt-1"><li><button type="button">${C.nav_sign_out}</button></li></ul></div>` : ''}
+      </div>
+      <label class="swap h-11 w-11"><input type="checkbox" aria-label="${C.nav_dark}">
+        <span class="swap-off text-neutral-content">☀</span><span class="swap-on text-neutral-content">☾</span></label>
+    </div>
+  </div>
+  <nav aria-label="${C.nav_label}" class="content-measure max-sm:hidden"><ul class="place-bar">${PLACES.map(([k, t]) => `<li><a href="#" class="nav-place" ${cur(k)}>${t}</a></li>`).join('')}${adminMenu}</ul></nav>
+</header>`;
+}
+
+// ---------------------------------------------------------------- the list row (COMPOSITION.md, "The row")
+// A printed 56 px square: the cover, or the no-cover face. A playlist's square holds its first four covers.
+function thumb(art) {
+  return art ? `<img class="thumb" src="${art}" alt="">` : `<span class="thumb blank" aria-hidden="true"></span>`;
+}
+function mosaic(arts) {
+  const real = arts.filter(Boolean);
+  if (real.length < 4) return thumb(real[0] || '');
+  return `<span class="thumb mosaic" aria-hidden="true">${real.slice(0, 4).map(a => `<img src="${a}" alt="">`).join('')}</span>`;
+}
+// The trailing action: a text ghost button where the row is wide, the same action as an icon button where it isn't.
+function action({ label, named, ico, expanded = null }) {
+  const ex = expanded === null ? '' : `aria-expanded="${expanded}"`;
+  const caret = expanded === null ? '' : icon('caret', 'caret ms-1' + (expanded ? ' caret-open' : ''), 16);
+  return `<button type="button" class="btn btn-ghost px-3 @max-md:hidden" ${ex}>${label}<span class="sr-only"> ${named}</span>${caret}</button>
+    <button type="button" class="btn btn-ghost btn-square @md:hidden" ${ex} aria-label="${esc(label + ': ' + named)}">${icon(ico, '', 20)}</button>`;
+}
+function row({ pic, lines, act = '', panel = '', id = '' }) {
+  return `<li class="row @container" ${id ? `id="${id}"` : ''}>
+    <div class="row-main">${pic}<div class="row-text">${lines}</div>${act ? `<div class="row-act">${act}</div>` : ''}</div>
+    ${panel ? `<div class="row-panel">${panel}</div>` : ''}</li>`;
+}
+
+// ---------------------------------------------------------------- your albums (COMPOSITION.md, "Your albums")
+const ALBUMS = {
+  culture:    { artist: 'Culture', album: 'Two Sevens Clash', art: '', when: 'December\u00a014', src: 'vinyl', by: ME,
+    note: 'Ripped from Dad’s copy, the 1977 Joe Gibbs pressing. Start with “See Them a Come” and play it loud.' },
+  skatalites: { artist: 'The Skatalites', album: 'Ska Authentic', art: 'img/covers/the-skatalites-live-at-fabrik-hamburg.webp', when: 'December\u00a014', src: 'cd', by: ME, note: '' },
+  pablo:      { artist: 'Augustus Pablo', album: 'King Tubbys Meets Rockers Uptown', art: '', when: 'December\u00a012', src: 'bought', by: ME,
+    note: 'The best headphone album ever made. I bought the reissue from the label’s own store, and the mastering is a real step up from the old CD. Put it on after dark with the lights low.' },
+  millie:     { artist: 'Millie Small', album: 'My Boy Lollipop', art: 'img/covers/millie-small-arrives-at-schiphol.webp', when: 'December\u00a010', src: 'gift', by: ME, note: '' },
+  perry:      { artist: 'Lee “Scratch” Perry', album: 'Super Ape', art: 'img/covers/rough-trade-notting-hill.webp', when: 'November\u00a030', src: 'vinyl', by: 'Ana',
+    note: 'Black Ark at its peak. The whole thing sounds like it was recorded underwater, on purpose.' },
+  murvin:     { artist: 'Junior Murvin', album: 'Police and Thieves', art: '', when: 'November\u00a028', src: 'cd', by: 'Rob', note: '' },
+  romeo:      { artist: 'Max Romeo', album: 'War Ina Babylon', art: '', when: 'November\u00a02', src: 'folder', by: ME, note: '' },
+};
+const LONG = ' I first heard it on a pirate station out of Peckham in 1989, taped it off the radio, and wore the tape out within a year. When the reissue came out I bought it twice, once for me and once for my brother, who had borrowed my tape and never given it back. It still sounds like nothing else, and I have never found a pressing that beats the one my uncle brought back from Kingston.';
+
+function noteEditor(a, { text = a.note, error = false, asAdmin = false } = {}) {
+  const id = 'note-' + a.album.replace(/\W+/g, '-').toLowerCase();
+  const len = text.length;
+  const line = C.al_line(a.src, a.by);
+  const hint = asAdmin ? C.al_note_hint_admin(a.by, line) : C.al_note_hint(line);
+  const errText = error ? C.al_too_long(len) : '';
+  const showCount = len >= 375;
+  return `<form class="flow [--flow-space:.5rem]" onsubmit="return false">
+      <label class="block font-semibold" for="${id}">${C.al_note_label}<span class="sr-only"> on ${a.album}</span></label>
+      <p id="${id}-hint" class="text-sm opacity-80 [text-wrap:pretty]">${hint}</p>
+      ${error ? `<p id="${id}-error" class="text-sm font-semibold text-ink-error">${errText}</p>` : ''}
+      <textarea id="${id}" class="textarea note-field w-full text-base" aria-describedby="${error ? id + '-error ' : ''}${id}-hint${showCount ? ' ' + id + '-count' : ''}" ${error ? 'aria-invalid="true"' : ''}>${text}</textarea>
+      ${showCount ? `<p id="${id}-count" class="text-end text-sm tabular-nums ${len > 500 ? 'font-semibold text-ink-error' : 'opacity-80'}">${C.al_note_count(len)}</p>` : ''}
+      <div class="flex flex-wrap items-center gap-2 pt-1">${btn(C.al_save, 'btn-primary')}${btn(C.al_cancel, 'btn-ghost')}${a.note ? btn(C.al_remove, 'btn-ghost ms-auto') : ''}</div>
+    </form>`;
+}
+function albumRow(k, { open = null, everyone = false } = {}) {
+  const a = ALBUMS[k];
+  const who = everyone ? (a.by === ME ? 'you' : a.by) : null;
+  const meta = everyone && a.by === ME ? C.al_meta(a.when, a.src, null).replace('Added', 'Added by you') : C.al_meta(a.when, a.src, who);
+  const lines = `<p class="font-semibold leading-snug">${a.artist}</p><p class="leading-snug">${a.album}</p>
+    <p class="mt-0.5 text-sm opacity-80">${meta}</p>
+    ${a.note && !open ? `<p class="mt-1.5 text-sm line-clamp-2 [text-wrap:pretty]">${a.note}</p>` : ''}`;
+  const act = action(a.note ? { label: C.al_edit, named: 'on ' + a.album, ico: 'pencil', expanded: !!open } : { label: C.al_write, named: 'to ' + a.album, ico: 'pencil', expanded: !!open });
+  return row({ pic: thumb(a.art), lines, act, panel: open ? noteEditor(a, open) : '', id: k });
+}
+function albumsPage({ keys, open = {}, alertHtml = '', everyone = false, search = '', count = null, more = false }) {
+  const tabs = admin ? `<nav aria-label="${C.al_tabs_label}" class="page-tabs"><a href="#" ${everyone ? '' : 'aria-current="page"'}>${C.al_tab_mine}</a><a href="#" ${everyone ? 'aria-current="page"' : ''}>${C.al_tab_all}</a></nav>` : '';
+  const find = everyone ? `<label class="flex flex-col gap-1" for="find"><span class="font-semibold">${C.al_find}</span>
+    <span class="input w-full sm:max-w-md">${icon('search', 'opacity-70', 18)}<input id="find" type="search" value="${search}"></span></label>` : '';
+  const total = count ?? keys.length;
+  return `<h1 class="display page-title text-4xl">${C.al_title}</h1>
+    <p class="[text-wrap:pretty]">${C.al_lead}</p>${tabs}${find}${alertHtml}
+    <section class="flow [--flow-space:.75rem]" aria-labelledby="count">
+      <p id="count" class="text-sm opacity-80">${C.al_count(total)}</p>
+      <ul class="list bg-base-100">${keys.map(k => albumRow(k, { open: open[k] || null, everyone })).join('')}</ul>
+      ${more ? `<div class="flex flex-wrap items-center gap-3">${btn(C.al_more)}<span class="text-sm opacity-80">${C.al_shown(keys.length, total)}</span></div>` : ''}
+    </section>`;
+}
+
+// ---------------------------------------------------------------- playlists (COMPOSITION.md, "Playlists")
+const COV = ['img/covers/the-skatalites-live-at-fabrik-hamburg.webp', 'img/covers/millie-small-arrives-at-schiphol.webp',
+  'img/covers/rough-trade-notting-hill.webp', 'img/artists/jah-shaka-sound-system-reds-stage.webp',
+  'img/artists/notting-hill-carnival-crowd.webp', 'img/artists/the-skatalites-live-njoki-summer-festival.webp'];
+const MEMBERS = ['Ana', 'June', 'Mara', 'Rob', 'Tomas'];
+const PLAYLISTS = {
+  sunday:  { name: 'Sunday dub', songs: 24, time: '1\u00a0hr 38\u00a0min', arts: [COV[0], COV[3], COV[1], COV[4]], editors: ['Ana', 'Rob'] },
+  kitchen: { name: 'Kitchen ska', songs: 41, time: '2\u00a0hr 2\u00a0min', arts: [COV[5]], editors: [] },
+  road:    { name: 'Road trip to Homer', songs: 63, time: '3\u00a0hr 51\u00a0min', arts: [COV[2], COV[4], COV[5], COV[3]], editors: ['June'] },
+  lovers:  { name: 'Lovers rock for Mara', songs: 18, time: '1\u00a0hr 9\u00a0min', arts: [COV[1], ''], owner: 'Ana' },
+  rob:     { name: 'Rob’s deep cuts', songs: 112, time: '7\u00a0hr 40\u00a0min', arts: [COV[3], COV[0], COV[2], COV[5]], owner: 'Rob' },
+};
+function whoPanel(p, { chosen = p.editors, alone = false } = {}) {
+  if (alone) return `<p class="font-semibold">${C.pl_panel_head(p.name)}</p><p class="text-sm">${C.pl_no_members}</p>`;
+  return `<form class="flow [--flow-space:.5rem]" onsubmit="return false"><fieldset class="flow [--flow-space:.5rem]" aria-describedby="who-hint">
+      <legend class="font-semibold">${C.pl_panel_head(p.name)}</legend>
+      <p id="who-hint" class="text-sm opacity-80 [text-wrap:pretty]">${C.pl_panel_hint}</p>
+      <div class="choice-group choice-many"><div class="choice-grid">${MEMBERS.map(m => `<label class="choice"><input type="checkbox" class="checkbox" ${chosen.includes(m) ? 'checked' : ''}><span>${m}</span></label>`).join('')}</div></div>
+    </fieldset>
+    <div class="flex flex-wrap gap-2 pt-1">${btn(C.pl_save, 'btn-primary')}${btn(C.pl_cancel, 'btn-ghost')}</div></form>`;
+}
+function mineRow(k, { open = null } = {}) {
+  const p = PLAYLISTS[k];
+  const lines = `<p class="font-semibold leading-snug">${p.name}</p>
+    <p class="mt-0.5 text-sm opacity-80 tabular-nums">${C.pl_meta(p.songs, p.time)}</p>
+    <p class="mt-0.5 text-sm">${p.editors.length ? C.pl_editors(p.editors) : C.pl_only_you}</p>`;
+  return row({ pic: mosaic(p.arts), lines, act: action({ label: C.pl_who, named: 'for ' + p.name, ico: 'users', expanded: !!open }), panel: open ? whoPanel(p, open) : '' });
+}
+function sharedRow(k) {
+  const p = PLAYLISTS[k];
+  const lines = `<p class="font-semibold leading-snug">${p.name}</p>
+    <p class="mt-0.5 text-sm opacity-80 tabular-nums">${C.pl_meta(p.songs, p.time)}</p>
+    <p class="mt-0.5 text-sm">${C.pl_owner(p.owner)}</p>`;
+  return row({ pic: mosaic(p.arts), lines, act: action({ label: C.pl_leave, named: p.name, ico: 'leave' }) });
+}
+function playlistsPage({ mine = ['sunday', 'kitchen', 'road'], shared = ['lovers', 'rob'], open = {}, alertHtml = '' }) {
+  return `<h1 class="display page-title text-4xl">${C.pl_title}</h1>
+    <p class="[text-wrap:pretty]">${C.pl_lead}</p>${alertHtml}
+    <section class="flow [--flow-space:.75rem]" aria-labelledby="mine-h"><h2 id="mine-h" class="display text-2xl">${C.pl_mine}</h2>
+      ${mine.length ? `<ul class="list bg-base-100">${mine.map(k => mineRow(k, { open: open[k] || null })).join('')}</ul>`
+        : `<p>${C.pl_empty}</p><p class="text-sm opacity-80">${C.pl_empty_next}</p>`}</section>
+    <section class="flow [--flow-space:.75rem]" aria-labelledby="shared-h"><h2 id="shared-h" class="display text-2xl">${C.pl_shared}</h2>
+      ${shared.length ? `<ul class="list bg-base-100">${shared.map(sharedRow).join('')}</ul>` : `<p class="text-sm opacity-80">${C.pl_shared_empty}</p>`}</section>`;
+}
+function confirmLeave(k) {
+  const p = PLAYLISTS[k];
+  return `<dialog class="modal" role="alertdialog" open aria-labelledby="leave-q"><div class="modal-box">
+    <p id="leave-q" class="[text-wrap:pretty]">${C.pl_leave_q(p.name, p.owner)}</p>
+    <div class="modal-action">${btn(C.pl_keep)}${btn(C.pl_leave_confirm, 'btn-error')}</div></div><div class="modal-backdrop"></div></dialog>`;
+}
+
+// ---------------------------------------------------------------- scenes
+const MINE = ['culture', 'skatalites', 'pablo', 'millie'];
+const EVERY = ['perry', 'murvin', 'culture', 'romeo', 'skatalites'];
+const SCENES = {
+  'albums':            ['albums', () => albumsPage({ keys: MINE })],
+  'albums-write':      ['albums', () => albumsPage({ keys: MINE, open: { skatalites: { text: '' } } })],
+  'albums-edit':       ['albums', () => albumsPage({ keys: MINE, open: { culture: {} } })],
+  'albums-near-limit': ['albums', () => albumsPage({ keys: MINE, open: { pablo: { text: ALBUMS.pablo.note + LONG.slice(0, 230) } } })],
+  'albums-too-long':   ['albums', () => albumsPage({ keys: MINE, open: { pablo: { text: ALBUMS.pablo.note + LONG, error: true } } })],
+  'albums-saved':      ['albums', () => albumsPage({ keys: MINE, alertHtml: alert('success', C.al_saved('Two Sevens Clash')) })],
+  'albums-empty':      ['albums', () => `<h1 class="display page-title text-4xl">${C.al_title}</h1><p class="[text-wrap:pretty]">${C.al_lead}</p>
+                          <p>${C.al_empty}</p>
+                          <div><a href="#" class="btn btn-primary">${C.al_empty_link}</a></div>`],
+  'albums-admin':      ['albums', () => albumsPage({ keys: EVERY, everyone: true, count: 1214, more: true })],
+  'albums-admin-edit': ['albums', () => albumsPage({ keys: ['perry'], everyone: true, search: 'super ape', count: 1, open: { perry: { asAdmin: true } } })],
+  'playlists':         ['playlists', () => playlistsPage({})],
+  'playlists-who':     ['playlists', () => playlistsPage({ open: { sunday: { chosen: ['Ana', 'Mara', 'Rob'] } } })],
+  'playlists-saved':   ['playlists', () => playlistsPage({ alertHtml: alert('success', C.pl_saved('Sunday dub', ['Ana', 'Mara', 'Rob'])) })],
+  'playlists-leave':   ['playlists', () => playlistsPage({}) + confirmLeave('lovers')],
+  'playlists-alone':   ['playlists', () => playlistsPage({ shared: [], open: { sunday: { alone: true } } })],
+  'playlists-empty':   ['playlists', () => playlistsPage({ mine: [], shared: [] })],
+  'admin-page':        ['members', () => `<h1 class="display page-title text-4xl">${C.nav_members}</h1><p class="opacity-80">The members page, unchanged; shown for the header’s current-page mark.</p>`],
+};
+const [active, render] = SCENES[scene] || SCENES['albums'];
+document.getElementById('header').innerHTML = header(active);
+const html = render();
+const cut = html.indexOf('<dialog');
+document.getElementById('main').innerHTML = cut < 0 ? html : html.slice(0, cut);
+if (cut >= 0) document.getElementById('overlay').innerHTML = html.slice(cut);
+document.title = ({ albums: C.al_title, playlists: C.pl_title }[active] || C.nav_members) + ' · dubplate mockup';
+</script>
+</body>
+</html>

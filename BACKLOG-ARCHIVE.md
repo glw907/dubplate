@@ -2,6 +2,23 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#403** Return `coverArt` on browse answers `#bug` `#infra` *(2026-12-19)*
+  Browse answers in `internal/subsonic` carry no `coverArt` field, so clients that ask for art only through it never call `getCoverArt` and show no covers. Found by the `art` review (PR #131).
+  *(swept 2026-12-20)*
+  Done: `coverArt` at `internal/subsonic/browse.go:139,323,437` and `lists.go:211`, pinned in `browse_test.go:61-76`, commit `ef8a1a6b`.
+
+- [x] **#232** Decide whether `ChoiceGroup` takes an error or hint prop. `#feature` `#upload` *(2026-12-10)*
+  It would wire `aria-describedby` and `aria-invalid`. The spec names no such prop, and `uploader-ready` is the first page
+  that needs one. Found by `control-system` (PR #54).
+  *(swept 2026-12-20)*
+  Done: `web/src/lib/components/ChoiceGroup.svelte:45-47` (commit `1a0c4675`).
+
+- [x] **#31** `stack.Start` should verify the oracle image digest and store the result on the `Oracle`: it never
+  checks the pin today (`internal/harness/subsonic/stack/stack.go:171`). Found by slice 2b's architecture read of
+  `stack`, 2026-10-10 #harness #arch *(swept 2026-11-30)*
+  *(swept 2026-12-20)*
+  Done: `internal/harness/subsonic/stack/digests.go:74-96` (commit `55b8dac4`).
+
 - [x] **#199** Write the transcoding spec that amends the streamer spec's "Streaming and transcoding"
   (`docs/specs/2026-09-07-streamer-2-0-design.md:511`) from `docs/research/2026-11-29-ios-streaming.md`. Every lossy
   copy is made ahead of time, at intake and in one backfill, and served as a complete file with ranges: Ogg Opus at

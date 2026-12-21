@@ -17,6 +17,7 @@ Live defects, worked before the next milestone.
 - [ ] **#370** Drop a member's Vorbis-comment picture when admission replaces the cover `#bug` `#pipeline` *(2026-12-16)*
   A picture a member embeds in a Vorbis comment (`METADATA_BLOCK_PICTURE`, `COVERART`, `COVERARTMIME`) survives admission, because `tagio.Write` keeps every comment no field owns (`internal/engine/tagio/write.go:110-120`). Admission kept these comments before `cover-in-files`, and the fix needs new `tagio` behavior: either `Write` drops those keys when it replaces pictures, or admission's tag set owns them. `APPLICATION` blocks and bytes after the last frame are worth the same check. Found by `cover-in-files`' security review (PR #110, High).
   Geoff ruled on 2026-12-17 that `tagio.Write` drops those three keys when it replaces pictures, so every caller is fixed at one point.
+  Taken by spec docs/specs/2026-12-19-member-state.md, task vorbis-pictures (2026-12-20).
   Placement: now.
 
 ## Milestones
@@ -40,8 +41,8 @@ folder-admit` brings in music already on disk; spec `docs/specs/2026-12-14-catal
    the first launch with Geoff's sitting, and the clean-up after it. Takes the old `integration`, `cutover`, and
    `closeout`; #106 and #107.
 
-`queue` and `library` each need the catalog, and `queue` comes
-before streamer slice 7, which reads it. Each milestone's carried work is the
+`queue` and `library` each need the catalog. Only streamer slice 7's report page reads the decision queue, so the rest of
+slice 7 is built by spec docs/specs/2026-12-19-member-state.md before `queue` closes. Each milestone's carried work is the
 items tagged `#milestone:<name>`.
 
 **Old names**
@@ -77,10 +78,10 @@ now milestone `engine`.
 Builds from: `docs/specs/2026-09-07-streamer-2-0-design.md` slices 7 and 8, `:921-944` (frozen, its forward hooks
 living); `docs/specs/2026-09-02-greenfield-server-build.md` rungs 11 and 13, `:933-938` and `:976-982` (frozen).
 Amended by: #188 and #50, and Geoff's rulings recorded in #98: 2026-11-20 moved slice 8's Navidrome import after
-0.8, and 2026-12-08 moved its TLS listener after 0.8 (archived #210). Needs: `catalog`, and it lands before streamer slice 7, which reads the decision queue. Waits on: nothing.
+0.8, and 2026-12-08 moved its TLS listener after 0.8 (archived #210). Needs: `catalog`. Only streamer slice 7's report page reads the decision queue, and the rest of slice 7 is built by spec docs/specs/2026-12-19-member-state.md before this milestone closes. Waits on: nothing.
 
-- [ ] **#45** The recorded seed lacks lyrics, `nowPlaying`, and radio requests, so the study's expected contract flags
-  for them wait for a later recording. Carried from slice 2a, 2026-10-07 #harness #milestone:queue
+- [ ] **#45** The recorded seed lacks lyrics and radio requests, so the study's expected contract flags
+  for them wait for a later recording. `state-record` (spec docs/specs/2026-12-19-member-state.md) records `nowPlaying`, so it leaves this item. Carried from slice 2a, 2026-10-07 #harness #milestone:queue
   *(swept 2026-11-30)*
   Placement: milestone queue.
 
@@ -93,12 +94,13 @@ Amended by: #188 and #50, and Geoff's rulings recorded in #98: 2026-11-20 moved 
   match: the album tag carried "(35th Anniversary)", which MusicBrainz keeps as the edition note on release
   `1bec5780-3d98-435a-a209-38ca1941e18c`. `beet import -q --search-id <mbid>` then matched it, changing only title
   case and the suffix. Without this path an edition-titled upload stays held with no way to name the right release.
-  `autotag.Album` (`internal/engine/autotag/autotag.go:46`) and `AlbumForID`
-  (`internal/engine/musicbrainz/client.go:209`) already fetch by id. Also touches intake's verdict page #feature
+  `autotag.Album` (`internal/engine/autotag/autotag.go:51,102`) and `AlbumForID`
+  (`internal/engine/musicbrainz/client.go:322`) already fetch by id. Also touches intake's verdict page #feature
   #pipeline #milestone:queue (2026-11-26) *(swept 2026-11-30)*
   Reworded 2026-12-14 to the web path: spec docs/specs/2026-12-14-catalog.md's `folder-admit` builds the server half
   (its `--release` names the release, and a submission that names its release is scored against that release alone),
   so what is left is the web path where the uploader or an admin pastes the link or id on a held album.
+  Reworded 2026-12-20: the web paste path is still unbuilt, and the fetch-by-id references moved to the lines above.
   Placement: milestone queue.
 - [ ] **#331** Build the repair verbs the catalog spec left out: a query over the catalog's rows and a move of an
   admitted album, as web operations for an admin (record 0070). Retag against a named release is #188's path. Source:
@@ -236,8 +238,8 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   The member sign-in limit in `internal/apppass/limit.go` is keyed on the username alone, so one wrong token a minute, or a lost phone still polling with a removed password, keeps that member's token sign-in refused, and one stale app behind a home router can spend the address limit for everyone there. The review asked whether to key the limit on member plus address. Found by the `sign-in` review (PR #123).
   Placement: milestone launch.
 
-- [ ] **#399** Meter ranges that start after byte 0 and bound successful media requests `#bug` `#security` *(2026-12-19)*
-  A request with `bytes=1-` streams the file with no track counted (`internal/volume`), so a client can pull a library uncounted, and nothing limits successful media requests on the single writer. Found by the `meter` review (PR #133).
+- [ ] **#399** Bound successful media requests `#bug` `#security` *(2026-12-19)*
+  Nothing limits successful media requests on the single writer. The range case is metered: a request that starts after byte 0 adds its bytes and no track (`internal/volume/meter.go:141-158`), so what is left is a rate bound on media requests. Found by the `meter` review (PR #133).
   Placement: milestone launch.
 
 - [ ] **#400** Drop a removed member's app-password secrets, not just refuse them `#improvement` `#security` *(2026-12-19)*
@@ -252,20 +254,18 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   `boundedPath` in `internal/serve/shell.go` writes the request path to the refusal log, and under record 0088 the path holds the share token, so anyone reading the journal can replay a live link. Found by PRs #136, #138, and #139; the Caddy side is household-it #101.
   Placement: milestone launch.
 
-- [ ] **#403** Return `coverArt` on browse answers `#bug` `#infra` *(2026-12-19)*
-  Browse answers in `internal/subsonic` carry no `coverArt` field, so clients that ask for art only through it never call `getCoverArt` and show no covers. Found by the `art` review (PR #131).
-  Placement: milestone launch.
-
 - [ ] **#404** Stop hourly deltas revealing an album zip's size `#bug` `#security` *(2026-12-19)*
   On a quiet server the hourly deltas of `week_streams` and its band crossings can recover an album zip's size, which undoes the rounding the track-count banding added. Found by the `volume-ops` review (PR #135).
   Placement: milestone launch.
 
 - [ ] **#405** Give an admin on a phone a way to the admin pages `#bug` `#infra` *(2026-12-19)*
   No answer tells the web client who is an admin, and below 640px no nav control reaches the admin pages (`SiteHeader`), so an admin on a phone cannot get to either page. #387 covers only the mark's 44px target. Found by the `admin-pages` review (PR #137).
+  Taken by spec docs/specs/2026-12-19-member-state.md, task site-header (2026-12-20), with `get_me` in `note-ops`.
   Placement: milestone launch.
 
 - [ ] **#392** Bound the cover-sizing queue before `shares` serves art `#bug` `#security` *(2026-12-18)*
   `internal/pictures/size.go` reads the whole file before it waits for the one sizing slot, so many concurrent requests at distinct sizes queue with no bound, each holding up to 10 MB, and starve every member's sized covers. It must be fixed before the `shares` task serves art to anyone holding a link. The fix takes the slot, or a waiter bound like `maxSearches` in `internal/pictures/search.go`, before the file read, and answers busy past it. Found by the `art` review (PR #131); its four Lows stay in that body.
+  Taken by spec docs/specs/2026-12-19-member-state.md, task sizing-bound (2026-12-20).
   Placement: milestone launch.
 
 - [ ] **#390** Contain ffmpeg's parse of uploaded audio `#improvement` `#security` *(2026-12-18)*
@@ -497,6 +497,7 @@ Items that wait for work on a named path.
   is later rejected. `admit-tracks` (PR #108) extended the spec's "on its way from intake's accepted rows" rule to the
   Library, which widens the case. It needs Geoff's ruling on whether the mark clears.
   Geoff ruled on 2026-12-17 that the mark clears when the upload it was held against is finally rejected, and not on a pause.
+  Taken by spec docs/specs/2026-12-19-member-state.md, task held-mark (2026-12-20).
   Placement: on touch `internal/intake/accept.go`.
 
 - [ ] **#86** Add rung 9's MusicBrainz buy-link capture at admission (PS:759-761) to the streamer spec's "Forward
@@ -668,11 +669,6 @@ Items that wait for work on a named path.
   The fix is in PR #54's comments, not on master. Found by `control-system` (PR #54).
   Placement: on touch `web/scripts/rendered/run.ts`.
 
-- [ ] **#232** Decide whether `ChoiceGroup` takes an error or hint prop. `#feature` `#upload` *(2026-12-10)*
-  It would wire `aria-describedby` and `aria-invalid`. The spec names no such prop, and `uploader-ready` is the first page
-  that needs one. Found by `control-system` (PR #54).
-  Placement: on touch `web/src/lib/components/ChoiceGroup.svelte`.
-
 - [ ] **#218** `internal/engine/matcher`'s comments run at 0.63 comment lines per code line against `regexp/syntax`'s
   0.19. Most component docs restate the guard the next lines show (`track.go:33-107`, `album.go:62-264`), several
   rebut alternatives nobody wrote (`info.go:3-9`, `tunables.go:10-19`, `:185-205`, `strdist.go:18-19`), and
@@ -691,8 +687,8 @@ Items that wait for work on a named path.
   `addAlbumTracks`. Move `absInt` (`album.go:174`) beside its other caller in `distance.go`. Left alone, each new
   replay hardens the surface. Found by `plan-ready`'s architecture read #improvement #arch (2026-12-07)
   Placement: on touch `internal/engine/matcher/`.
-- [ ] **#215** `internal/intake` writes one "equals or sits beneath" predicate twice: `contains` (`config.go:447`),
-  lexically over host paths, and `within` (`collection.go:101`), by byte prefix over stored roots. Give them one name
+- [ ] **#215** `internal/intake` writes one "equals or sits beneath" predicate twice: `contains` (`config.go:465`),
+  lexically over host paths, and `within` (`catalog/collection.go:105`), by byte prefix over stored roots. Give them one name
   and place, or have `within` say why a byte prefix is correct for roots `gate.ValidPath` approved. Left alone, a fix
   to one misses the other. Found by `plan-ready`'s architecture read #improvement #arch (2026-12-07)
   Placement: on touch `internal/intake/`.
@@ -701,10 +697,9 @@ Items that wait for work on a named path.
   `ServeHTTP`, `authorize`, and the refusals, so each file name says what it owns. Left alone, a reader looks in the
   wrong file for the authorization. Found by `plan-ready`'s architecture read #improvement #arch (2026-12-07)
   Placement: on touch `internal/intake/`.
-- [ ] **#213** `internal/intake/config.go` lists its fifteen settings twice, as named vars (`:47-254`) and again in
-  `Register` (`:279-295`), and `Register`'s doc (`:273`) states the count. Declare the list once and range over it,
-  and drop the count. `windowsFrom` and `limitsFrom` (`:359-408`) repeat a keep-the-first-failed-read closure, and
-  `:118` cites a planning document where a reason belongs. Left alone, a setting added to one list and not the other
+- [ ] **#213** `internal/intake/config.go` lists its sixteen settings twice, as named vars (`:47-266`) and again in
+  `Register` (`:296-311`), and `Register`'s doc (`:285`) states the count. Declare the list once and range over it,
+  and drop the count. `windowsFrom` (`:372`) and `limitsFrom` (`:394`) repeat a keep-the-first-failed-read closure. Left alone, a setting added to one list and not the other
   never registers. Found by `plan-ready`'s architecture read #improvement #arch (2026-12-07)
   Placement: on touch `internal/intake/`.
 - [ ] **#212** `internal/intake` builds staging paths by hand: a member's name joined onto its submission's
@@ -838,10 +833,7 @@ Items that wait for work on a named path.
   a large recorded session enters the corpus. Found by slice 2b Task 3's review, 2026-10-07 #harness
   *(swept 2026-11-30)*
   Placement: trigger a corpus body over 65535 lines.
-- [ ] **#31** `stack.Start` should verify the oracle image digest and store the result on the `Oracle`: it never
-  checks the pin today (`internal/harness/subsonic/stack/stack.go:171`). Found by slice 2b's architecture read of
-  `stack`, 2026-10-10 #harness #arch *(swept 2026-11-30)*
-  Placement: on touch `internal/harness/subsonic/stack/stack.go`.
+
 - [ ] **#62** For the project site: settle the `init` and `upgrade` naming against `dubplate-server` (the site spec's
   upgrade naming question), and build the configuration-reference generator as a consumer of forward hook 18's key
   declarations. Carried from the alignment pass, 2026-10-11 #docs (see #100) #initiative:dubplate-server
@@ -867,6 +859,7 @@ Items that wait for work on a named path.
 - [ ] **#80** The settings page's per-row Save buttons are outline until the row's field is dirty, and solid red only
   on a row with an unsaved change (Geoff, 2026-10-11; the visual identity spec reserves solid red for the primary
   action). From PR #4, 2026-10-12 #web *(swept 2026-11-30)*
+  Reworded 2026-12-20: the Save button is at `web/src/routes/server-settings/+page.svelte:250`.
   Placement: on touch `web/src/routes/server-settings/+page.svelte`.
 - [ ] **#82** Three accessibility suggestions the `admin-api-1` close did not take, after later fixes: a short heading
   naming the confirm modal (`web/src/lib/components/ConfirmDialog.svelte:41`), empty-list lines, and human labels
@@ -1064,10 +1057,47 @@ Swept first. Each sweep places these items or drops them.
 
 - [ ] **#409** Prune `app_password_uses` and the `served` history `#improvement` `#infra` *(2026-12-19)*
   `app_password_uses` rows are never pruned (`internal/apppass/verify.go`), and `served` keeps 8 days of per-track rows but is pruned only when audio is served (`internal/volume`), so both tables grow on a quiet box. Found by PRs #125 and #133.
+  Taken by spec docs/specs/2026-12-19-member-state.md, task prune-history (2026-12-20).
   Placement: unplaced.
 
 - [ ] **#410** Work through the Low findings left in the playback pull requests `#improvement` `#infra` *(2026-12-19)*
   Left open in the bodies: the early 304 in `art.go` matches only one exact strong ETag and runs before the file opens (PR #131); `Locate` in `internal/copies` reads the audio key with no viewer scope and a copy that lands mid-play can change the bytes a range resume gets (PR #132); search edges, among them an empty query sorting every visible id and an accented query under three characters finding nothing (PR #129); and the sign-in's response time showing whether a username exists, a limiter that can overshoot by the requests in flight, and a salt with no length limit (PR #123). Read each body's open-findings list before taking one.
+  Placement: unplaced.
+
+- [ ] **#411** Add grain to the upload sleeve and settle one die-cut face `#improvement` `#web` *(2026-12-20)*
+  The upload sleeve has no grain, and the two sleeves draw different die-cut faces: an inset ring at `Sleeve:77-89` and `Thumb:39-51`, a radial label at `Cover:94-105`. One `Sleeve` in `lib/components` with a `grain` prop and one face makes the change visible to a member. From the member-state audit (`docs/research/2026-12-19-member-state-mockup/audit-web.md`, "Changes what a member sees").
+  Placement: unplaced.
+
+- [ ] **#412** Move `font-mono text-xs` onto a mono size from the visual identity `#improvement` `#web` *(2026-12-20)*
+  `font-mono text-xs` (12px, no caps) is a fourth mono recipe at `server-settings:200,266`, `app-passwords/admin:182-184`, `listening-volume:128-129`, and `members:213`. The visual identity allows three mono sizes, each with a utility; `mono-data` is 13px. From the member-state audit (`docs/research/2026-12-19-member-state-mockup/audit-web.md`, "Changes what a member sees").
+  Placement: unplaced.
+
+- [ ] **#413** Set row names in `font-semibold` `#improvement` `#web` *(2026-12-20)*
+  Row names are `font-medium` on the admin pages (`members:210`, `app-passwords:167`) and `font-semibold` in intake and covers (`covers:147`, `ReadyList:125`). The composition sheet asks for semibold. From the member-state audit (`docs/research/2026-12-19-member-state-mockup/audit-web.md`, "Changes what a member sees").
+  Placement: unplaced.
+
+- [ ] **#414** Mute hints to `opacity-80` `#improvement` `#web` *(2026-12-20)*
+  The admin pages set a hint at full ink (`div.fieldset > label.label + .input + p.text-sm`), where the intake field shape and the composition sheet set it at one muted ink, `text-sm opacity-80`. From the member-state audit (`docs/research/2026-12-19-member-state-mockup/audit-web.md`, "Changes what a member sees").
+  Placement: unplaced.
+
+- [ ] **#415** Move the admin pages onto the intake field shape `#improvement` `#web` *(2026-12-20)*
+  The admin pages use `div.fieldset > label.label + .input + p.text-sm` in `members:249-310`, `app-passwords:190-210`, `app-passwords/admin:202-229`, `listening-volume:144-164`, and `login:128-151`. The intake shape (`div.flex.flex-col.gap-1 > label.font-semibold + .input + p`) is the bar and the composition sheet's shape. From the member-state audit (`docs/research/2026-12-19-member-state-mockup/audit-web.md`, "Changes what a member sees").
+  Placement: unplaced.
+
+- [ ] **#416** Give every field one autofill opt-out attribute set `#improvement` `#web` *(2026-12-20)*
+  The opt-out attributes differ: two of them on four fields, five on the setup fields (`SetupPage.svelte:285-289`). One set changes what password managers do, so it needs a check against a manager. From the member-state audit (`docs/research/2026-12-19-member-state-mockup/audit-web.md`, "Changes what a member sees").
+  Placement: unplaced.
+
+- [ ] **#417** Space sections at the composition sheet's 2rem `#improvement` `#web` *(2026-12-20)*
+  Sections set `mt-10` at `covers:139,193` and `SetupPage:235,261` (2.5rem) and `mt-8` at `YourUploads:121` (2rem), and `flow` gives 1.5rem elsewhere. The composition sheet asks for 2rem. From the member-state audit (`docs/research/2026-12-19-member-state-mockup/audit-web.md`, "Changes what a member sees").
+  Placement: unplaced.
+
+- [ ] **#418** Bring `display text-xl` and `text-3xl` onto the type scale `#improvement` `#web` *(2026-12-20)*
+  `login:112,119` and `listen:148,167` set `display text-xl` and `text-3xl` off the visual identity's scale. From the member-state audit (`docs/research/2026-12-19-member-state-mockup/audit-web.md`, "Changes what a member sees").
+  Placement: unplaced.
+
+- [ ] **#419** Use `file-input` for the picker's file input `#improvement` `#web` *(2026-12-20)*
+  The composition sheet asks for `file-input` on the picker's file input. From the member-state audit (`docs/research/2026-12-19-member-state-mockup/audit-web.md`, "Changes what a member sees").
   Placement: unplaced.
 
 - [ ] **#393** Finish adjudicating dubplate's answers against Navidrome's `seed` and `music-folders` sessions `#improvement` `#pipeline` *(2026-12-19)*
@@ -1156,7 +1186,6 @@ Swept first. Each sweep places these items or drops them.
   Evidence: `docs/research/2026-12-09-picture-sources.md`. #feature #pictures (2026-12-10)
   Placement: unplaced.
 
-
 - [ ] **#234** An accepted upload that expires keeps its first-carrier right. `#improvement` `#pictures` *(2026-12-11)*
   Startup expires an accepted upload whose staged files are gone. `picture-ops` builds the grant check, and it should
   require a carrier that is still accepted. Decide the rule when `picture-ops` starts. Found by `artist-rows`
@@ -1173,7 +1202,6 @@ Swept first. Each sweep places these items or drops them.
   A 500 reads as an outage, which the spec says holds the queue. The alternative lets the row step aside after three
   rounds, which changes the spec's step 4 and claim 3 of `artist-rows`. Found by `artist-rows` (PR #59).
   Placement: unplaced.
-
 
 - [ ] **#238** Replaced pictures are never removed, so a member can fill the disk and the backup. `#bug` `#pictures` *(2026-12-11)*
   `picture-ops` (PR #67) stores each uploaded picture and nothing deletes one a later upload replaces. A member can
@@ -1207,7 +1235,6 @@ Swept first. Each sweep places these items or drops them.
   `uploader-verdicts` should seed a twin and add the row.
   Placement: unplaced.
 
-
 - [ ] **#245** The `never-filled` setup row prints field values unredacted. `#improvement` `#pictures` *(2026-12-12)*
   The row's detail line in `web/scripts/rendered/setup.ts` prints the form's field values. Only fixture data is at
   stake today. Redact them before a row ever reads a real value. Found by `setup-pages` (PR #65, final reads).
@@ -1230,7 +1257,6 @@ Swept first. Each sweep places these items or drops them.
   Add a non-secret save marker, such as the token file's modification time, to the digest. Found by `walk-retry`
   (PR #71); the spec does not name the behavior.
   Placement: unplaced.
-
 
 - [ ] **#250** An empty environment value reads as unset, so the environment can't turn every picture source off.
   #improvement #config *(2026-12-13)*
@@ -1289,6 +1315,7 @@ Swept first. Each sweep places these items or drops them.
   *(2026-12-13)*
   A `refused` result that carries the error body would let it reuse `post()` and its hash-routing guard. Found by
   `uploader-ready` (PR #62).
+  Taken by spec docs/specs/2026-12-19-member-state.md, task fe-api (2026-12-20).
   Placement: unplaced.
 
 - [ ] **#261** The rendered `Kit` cannot mark a visit as expecting a 4xx. #improvement #rendered *(2026-12-13)*
@@ -1348,6 +1375,7 @@ Swept first. Each sweep places these items or drops them.
 
 - [ ] **#274** `Alert.svelte` and `feedback.ts` have no success tone. #feature #web *(2026-12-13)*
   The covers page's connected line should go through the component layer. Found by `covers-admin` (PR #63).
+  Taken by spec docs/specs/2026-12-19-member-state.md, task fe-alert (2026-12-20).
   Placement: unplaced.
 
 - [ ] **#275** `web/src/lib/icons.ts` lacks caret-up, caret-down, and arrow-square-out. #improvement #web
@@ -1359,6 +1387,7 @@ Swept first. Each sweep places these items or drops them.
   #tidy #rendered *(2026-12-13)*
   Move them into `rows.ts`, beside `run.ts`'s unexported `apiWrites` and `announced`, so page modules share them.
   Found by `covers-admin` (PR #63).
+  Taken by spec docs/specs/2026-12-19-member-state.md, task fe-scale (2026-12-20).
   Placement: unplaced.
 
 - [ ] **#277** `list_settings` does not answer a list setting's closed set. #feature #pictures *(2026-12-13)*
@@ -1378,10 +1407,12 @@ Swept first. Each sweep places these items or drops them.
 - [ ] **#280** `AdminPage` has no snippet before its `h1`, so the setup pages can't use the shared shell. #refactor
   #web *(2026-12-13)*
   A snippet would also give them its focus rule and status states. Found by `setup-pages` (PR #65).
+  Taken by spec docs/specs/2026-12-19-member-state.md, task fe-shell (2026-12-20).
   Placement: unplaced.
 
 - [ ] **#281** The terms links on "Covers and photos" repeat `ExternalLink`'s markup. #refactor #web *(2026-12-13)*
   Use the component. Found by `setup-pages` (PR #65).
+  Taken by spec docs/specs/2026-12-19-member-state.md, task fe-sleeve (2026-12-20).
   Placement: unplaced.
 
 - [ ] **#282** The store has no by-id reader of a submission's owner, state, unit, and release. #improvement #intake
@@ -1550,16 +1581,19 @@ Swept first. Each sweep places these items or drops them.
 
 - [ ] **#314** `RowPictures` writes `row.art`, so the sleeve's cover has two owners. #refactor #web *(2026-12-13)*
   Let `UploadRow` or the store derive it. Found by `uploader-pictures` (PR #79).
+  Taken by spec docs/specs/2026-12-19-member-state.md, task fe-static (2026-12-20).
   Placement: unplaced.
 
-- [ ] **#315** `api/pictures.ts` repeats the base root and `listOf` that `web/src/lib/api/request.ts` holds. #refactor
+- [ ] **#315** The base root is derived six times across `web/src/lib/api` and `web/src/routes` (`grep -rn '\.slice(0, -'`), and `listOf` is copied in `pictures.ts:126`, `v1.ts:93`, and `volume.ts:79`. #refactor
   #web *(2026-12-13)*
-  Export them from `request.ts`. Found by `uploader-pictures` (PR #79).
+  Export both from `request.ts`. Found by `uploader-pictures` (PR #79).
+  Taken by spec docs/specs/2026-12-19-member-state.md, task fe-api (2026-12-20).
   Placement: unplaced.
 
 - [ ] **#316** `Sleeve`, `Thumb`, and the picker's tiles each draw a printed frame. #refactor #web *(2026-12-13)*
   A shared printed-frame class in the component layer, using `--keyline-base` at night, would hold it once. Found by
   `uploader-pictures` (PR #79).
+  Taken by spec docs/specs/2026-12-19-member-state.md, task fe-printed (2026-12-20) for its first step, the shared printed frame; the covers' night keyline stays open here.
   Placement: unplaced.
 
 - [ ] **#317** The rendered leg does not pin the picture sources. #improvement #rendered *(2026-12-13)*
@@ -1570,9 +1604,6 @@ Swept first. Each sweep places these items or drops them.
 - [ ] **#318** A successful picture change is not announced to screen readers. #improvement #a11y *(2026-12-13)*
   It needs a deck string. Found by `uploader-pictures` (PR #79).
   Placement: unplaced.
-
-
-
 
 - [ ] **#320** A `global.` or `override.` key in `rclone.conf` could undo the backup's bounds. `#security` `#backup`
   *(2026-12-14)*
@@ -1596,7 +1627,6 @@ Swept first. Each sweep places these items or drops them.
   three reruns of the test passed on the same tree. Left alone, a red gate that clears on rerun trains everyone to
   rerun it. Found while running the gate for the pictures sync change.
   Placement: unplaced.
-
 
 - [ ] **#323** Nothing checks that the remote's pictures still match the leaf. `#improvement` `#backup` *(2026-12-14)*
   With `--ignore-existing`, a truncated or bit-rotted remote file under a correct name is never replaced, and an
@@ -1637,8 +1667,6 @@ Swept first. Each sweep places these items or drops them.
   incomplete, want a failure = false". The re-run passed, and #90 passed the same step. The likely cause, not
   confirmed, is that `doctorEnviron`'s `reservedPort()` lost its port to a parallel test before doctor checked it.
   Placement: unplaced.
-
-
 
 ## Won't do
 

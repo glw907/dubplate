@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Your albums and playlists mockup · dubplate</title>
+<style>
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: #e9e6e0; color: #1d1b18; display: grid; grid-template-columns: 19rem 1fr; height: 100vh; }
+  nav { overflow: auto; background: #fbfaf7; border-right: 1px solid #ccc6bb; padding: 1rem; }
+  nav h1 { font-size: 1rem; margin: 0 0 .25rem; }
+  nav p.lede { margin: 0 0 1rem; color: #555; font-size: 13px; }
+  nav h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #6b6458; margin: 1rem 0 .25rem; }
+  nav button.scene { display: block; width: 100%; text-align: left; padding: .4rem .5rem; border: 0; background: none; border-radius: 4px; font: inherit; cursor: pointer; }
+  nav button.scene[aria-current="true"] { background: #1d1b18; color: #fbfaf7; }
+  .controls { display: grid; gap: .5rem; margin-bottom: 1rem; }
+  .controls fieldset { border: 1px solid #ccc6bb; border-radius: 4px; padding: .35rem .5rem; margin: 0; }
+  .controls legend { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: #6b6458; }
+  .controls label { margin-right: .75rem; white-space: nowrap; }
+  section.stage { overflow: auto; padding: 1rem 1.5rem; }
+  .note { max-width: 70rem; background: #fbfaf7; border: 1px solid #ccc6bb; border-radius: 4px; padding: .6rem .9rem; margin-bottom: 1rem; }
+  .note h3 { margin: 0 0 .25rem; font-size: 1rem; }
+  .note ul { margin: .25rem 0 0; padding-left: 1.1rem; }
+  .gapkey { display: inline-block; outline: 2px dotted #a36a00; outline-offset: 2px; padding: 0 .25rem; }
+  .frames { display: flex; gap: 1.5rem; align-items: flex-start; }
+  .frame h4 { margin: 0 0 .35rem; font-size: 12px; color: #6b6458; font-weight: 600; }
+  .frame h4 a { color: inherit; }
+  .phone iframe { width: 390px; height: 844px; }
+  .desk { width: 806px; height: 563px; overflow: hidden; }
+  .desk iframe { width: 1280px; height: 894px; transform: scale(.63); transform-origin: 0 0; }
+  iframe { border: 1px solid #8a8378; background: #fff; display: block; }
+</style>
+</head>
+<body>
+<nav>
+  <h1>Your albums and playlists</h1>
+  <p class="lede">Built from the app’s real theme and component CSS (web/src/app.css, compiled for these pages). Throwaway: nothing here is app code. Every string is in copy.js.</p>
+  <div class="controls">
+    <fieldset><legend>Palette</legend>
+      <label><input type="radio" name="theme" value="day" checked> Label</label>
+      <label><input type="radio" name="theme" value="night"> Label night</label></fieldset>
+    <fieldset><legend>Signed in as</legend>
+      <label><input type="radio" name="admin" value="0" checked> A member</label>
+      <label><input type="radio" name="admin" value="1"> An admin</label></fieldset>
+  </div>
+  <div id="scenes"></div>
+</nav>
+<section class="stage">
+  <div class="note" id="note"></div>
+  <div class="frames">
+    <div class="frame phone"><h4>Phone, 390 px · <a id="open-phone" target="_blank">open</a></h4><iframe id="phone" title="Phone view"></iframe></div>
+    <div class="frame"><h4>Desktop, 1280 px, shown at 63% · <a id="open-desk" target="_blank">open full size</a></h4><div class="desk"><iframe id="desk" title="Desktop view"></iframe></div></div>
+  </div>
+</section>
+<script>
+const GROUPS = [
+  ['Getting around', [
+    ['menu', 'The header and its menus', 'Desktop: the four member pages in a second row, the current one on the red bar, and the Admin menu open. Phone: everything in one Menu, open, with the current page marked.', ['Menu items are 44 px with their labels centered. The same fix applies to the upload page’s row menu.'], { menu: 'open', adminmenu: 'open', admin: '1', scene: 'playlists' }],
+    ['admin-page', 'On an admin page', 'Admin carries the red bar on any admin page, and the page is marked inside the menu.', [], { menu: 'open', adminmenu: 'open', admin: '1' }],
+  ]],
+  ['Your albums', [
+    ['albums', 'Your albums', 'Three-line rows with a 56 px cover. A note shows as two lines at full ink; a row without one adds nothing.', ['On a phone, each row’s action is an icon button.']],
+    ['albums-write', 'Adding a note', 'The panel holds the label, one hint saying what apps show after the note, the field, and Save and Cancel.', []],
+    ['albums-edit', 'Editing a note', 'Remove note sits at the far end of the action line.', []],
+    ['albums-near-limit', 'Near the limit', 'The count appears from 375 of 500 characters. The field has grown with the text.', []],
+    ['albums-too-long', 'Too long', 'Typing is never blocked. Save puts the error above the field, and the count turns red.', []],
+    ['albums-saved', 'Saved', 'The panel closes and a success alert appears above the list.', []],
+    ['albums-empty', 'No albums yet', 'One line and the way to add music.', []],
+    ['albums-admin', 'All albums (admin)', 'Two underlined tabs, a search field, rows that name who added each album, and Show more.', []],
+    ['albums-admin-edit', 'Another member’s note (admin)', 'The hint names the member and says they see the change.', []],
+  ]],
+  ['Playlists', [
+    ['playlists', 'Playlists', 'Your playlists, then the ones shared with you. The third line says who can edit each.', []],
+    ['playlists-who', 'Choosing who can edit', 'The choice group in its multiple mode: a checkbox leads each member, chosen ones take the tint, two columns where they fit, one Save.', []],
+    ['playlists-saved', 'Saved', 'The alert names everyone who can now edit.', []],
+    ['playlists-leave', 'Leaving a shared playlist', 'The app’s confirm dialog names who can add you back.', []],
+    ['playlists-alone', 'No other members', 'The panel says so and holds no form.', []],
+    ['playlists-empty', 'No playlists yet', 'Both sections with their empty lines.', []],
+  ]],
+];
+const state = { scene: 'menu', theme: 'day', admin: '0' };
+const nav = document.getElementById('scenes');
+for (const [g, items] of GROUPS) {
+  nav.insertAdjacentHTML('beforeend', `<h2>${g}</h2>`);
+  for (const [id, label] of items) nav.insertAdjacentHTML('beforeend', `<button class="scene" data-id="${id}">${label}</button>`);
+}
+function render() {
+  for (const b of nav.querySelectorAll('button.scene')) b.setAttribute('aria-current', String(b.dataset.id === state.scene));
+  const item = GROUPS.flatMap(([, i]) => i).find(([id]) => id === state.scene);
+  document.getElementById('note').innerHTML = `<h3>${item[1]}</h3><p style="margin:0">${item[2]}</p>${item[3].length ? `<ul>${item[3].map(n => `<li>${n}</li>`).join('')}</ul>` : ''}`;
+  const base = { scene: state.scene, theme: state.theme, admin: state.admin, ...(item[4] || {}) };
+  if (state.scene === 'albums-too-long' && state.theme === 'day') base.theme = 'night';
+  const phone = 'app.html?' + new URLSearchParams(base);
+  const desk = 'app.html?' + new URLSearchParams({ ...base, menu: '' });
+  document.getElementById('phone').src = phone; document.getElementById('desk').src = desk;
+  document.getElementById('open-phone').href = phone; document.getElementById('open-desk').href = desk;
+  history.replaceState(null, '', '?' + new URLSearchParams({ scene: state.scene, theme: state.theme, admin: state.admin }));
+}
+nav.addEventListener('click', e => { const b = e.target.closest('button.scene'); if (b) { state.scene = b.dataset.id; render(); } });
+document.querySelector('.controls').addEventListener('change', e => { state[e.target.name] = e.target.value; render(); });
+const init = new URLSearchParams(location.search);
+for (const k of ['scene', 'theme', 'admin']) if (init.get(k)) { state[k] = init.get(k); const r = document.querySelector(`input[name="${k}"][value="${state[k]}"]`); if (r) r.checked = true; }
+render();
+</script>
+</body>
+</html>
