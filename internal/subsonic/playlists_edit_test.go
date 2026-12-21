@@ -46,14 +46,6 @@ func (f *playlistFixture) name(t *testing.T, playlist string, user any) {
 		id.New(), mustID(playlist), user)
 }
 
-// wantOK checks body is an ok answer.
-func wantOK(t *testing.T, body string) {
-	t.Helper()
-	if a := readPlaylistAnswer(t, body); a.Response.Status != "ok" {
-		t.Errorf("answer = %s, want ok", body)
-	}
-}
-
 // TestPlaylistEdits proves updatePlaylist and createPlaylist with
 // playlistId from the owner and from a named editor. Fixture state: the
 // member-state library, with the clock fixed; member owns a playlist of
