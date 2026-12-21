@@ -109,62 +109,23 @@ func (s *Service) Create(ctx context.Context, owner identity.UserID, name string
 	return playlist, nil
 }
 
-// Replace makes tracks the whole list of the caller's playlist, and its
-// name too when name is not empty once cleaned. The caller checks they
-// can see each track. It returns [ErrNotFound] for a playlist the caller
-// cannot see, and [ErrNotEditor] for one they can see but do not own.
-func (s *Service) Replace(ctx context.Context, caller identity.UserID, playlist id.ID, name string, tracks []id.ID) error {
-	name = clean(name, maxName)
-	err := s.write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		if err := owned(ctx, tx, caller, playlist, ErrNotEditor); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE playlists SET name = coalesce(nullif(?, ''), name), changed_at = ? WHERE id = ?`,
-			name, s.cfg.Now().UnixMicro(), playlist); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM playlist_entries WHERE playlist_id = ?`, playlist); err != nil {
-			return err
-		}
-		return insertEntries(ctx, tx, playlist, tracks)
-	})
-	if err != nil {
-		return fmt.Errorf("replace playlist %s: %w", playlist, err)
-	}
-	return nil
-}
-
 // Delete removes the caller's playlist, its songs, and the members it
 // names. It returns [ErrNotFound] for a playlist the caller cannot see,
 // and [ErrNotOwner] for one they can see but do not own.
 func (s *Service) Delete(ctx context.Context, caller identity.UserID, playlist id.ID) error {
 	err := s.write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		if err := owned(ctx, tx, caller, playlist, ErrNotOwner); err != nil {
+		h, err := headerOf(ctx, tx, caller, playlist)
+		if err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM playlists WHERE id = ? AND user_id = ?`, playlist, caller)
+		if h.role != owner {
+			return ErrNotOwner
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM playlists WHERE id = ? AND user_id = ?`, playlist, caller)
 		return err
 	})
 	if err != nil {
 		return fmt.Errorf("delete playlist %s: %w", playlist, err)
-	}
-	return nil
-}
-
-// owned checks, inside tx, that the caller owns playlist. It returns
-// [ErrNotFound] for a playlist they cannot see, and refused for one they
-// can see but do not own.
-func owned(ctx context.Context, tx *store.Tx, caller identity.UserID, playlist id.ID, refused error) error {
-	var owner identity.UserID
-	err := tx.QueryRow(ctx, `SELECT p.user_id FROM playlists p WHERE p.id = ? AND `+seen,
-		playlist, caller, caller).Scan(&owner)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return ErrNotFound
-	case err != nil:
-		return err
-	case owner != caller:
-		return refused
 	}
 	return nil
 }
