@@ -2,7 +2,8 @@
 // server through a session spec's requests and writes what each answered.
 // A spec parameter may name a fixture entity symbolically (artist:NAME,
 // album:ARTIST/TITLE, song:ARTIST/ALBUM/TITLE, folder:PATH, or
-// collection:NAME), and the recorder resolves it to that server's id
+// collection:NAME), or a playlist the session itself created
+// (playlist:NAME), and the recorder resolves it to that server's id
 // through the answers recorded before it.
 package record
 
@@ -40,7 +41,7 @@ var (
 
 // refKinds are the prefixes that mark a spec parameter value as a symbolic
 // reference to a fixture entity. Every other value is sent as written.
-var refKinds = []string{"artist:", "album:", "song:", "folder:", "collection:"}
+var refKinds = []string{"artist:", "album:", "song:", "folder:", "collection:", "playlist:"}
 
 // recordSpec is the committed list of requests a session records.
 type recordSpec struct {
@@ -48,16 +49,41 @@ type recordSpec struct {
 }
 
 type specRequest struct {
-	Endpoint string              `json:"endpoint"`
-	Format   opensubsonic.Format `json:"format"`
-	Params   map[string]string   `json:"params,omitempty"`
+	Endpoint string                 `json:"endpoint"`
+	Format   opensubsonic.Format    `json:"format"`
+	Params   map[string]paramValues `json:"params,omitempty"`
 }
 
-// sessionRequest returns r as the session's request, parameters sorted.
+// paramValues are one parameter's values. A spec writes a single value as
+// a string and a repeated parameter, such as scrobble's id, as a non-empty
+// array of strings.
+type paramValues []string
+
+func (v *paramValues) UnmarshalJSON(data []byte) error {
+	var one string
+	if err := json.Unmarshal(data, &one); err == nil {
+		*v = paramValues{one}
+		return nil
+	}
+	var many []string
+	if err := json.Unmarshal(data, &many); err != nil {
+		return errors.New("a parameter is a string or an array of strings")
+	}
+	if len(many) == 0 {
+		return errors.New("a parameter array lists no value")
+	}
+	*v = many
+	return nil
+}
+
+// sessionRequest returns r as the session's request, parameters sorted by
+// name and then by value, which is also the order they are sent in.
 func (r specRequest) sessionRequest() session.Request {
 	req := session.Request{Endpoint: r.Endpoint, Format: r.Format}
 	for _, name := range slices.Sorted(maps.Keys(r.Params)) {
-		req.Params = append(req.Params, session.Param{Name: name, Value: r.Params[name]})
+		for _, value := range slices.Sorted(slices.Values(r.Params[name])) {
+			req.Params = append(req.Params, session.Param{Name: name, Value: value})
+		}
 	}
 	return req
 }
@@ -312,6 +338,7 @@ type wireBody struct {
 		Album struct {
 			Song []wireRef `json:"song"`
 		} `json:"album"`
+		Playlist  wireRef `json:"playlist"`
 		Directory struct {
 			Child []wireRef `json:"child"`
 		} `json:"directory"`
@@ -368,17 +395,17 @@ func (r *recorder) record(ctx context.Context, reqs []specRequest, keyed []sessi
 	r.resolved = map[string]string{}
 	r.responses = map[string]session.Response{}
 	for i, req := range reqs {
-		if r.unserved(req) {
+		if r.unserved(keyed[i]) {
 			continue
 		}
 		at := fmt.Sprintf("%s: request %d (%s)", r.server.Name, i+1, req.Endpoint)
 		q := url.Values{}
-		for _, name := range slices.Sorted(maps.Keys(req.Params)) {
-			id, err := r.resolve(ctx, req.Params[name])
+		for _, p := range keyed[i].Params {
+			id, err := r.resolve(ctx, p.Value)
 			if err != nil {
 				return fmt.Errorf("%s: %w", at, err)
 			}
-			q.Set(name, id)
+			q.Add(p.Name, id)
 		}
 		// Do answers a nil error only with a response, and a failed
 		// envelope, an *Error, is an answer the session records.
@@ -413,10 +440,10 @@ func (r *recorder) record(ctx context.Context, reqs []specRequest, keyed []sessi
 
 // unserved reports whether a parameter of req names a reference of a kind
 // the server does not serve.
-func (r *recorder) unserved(req specRequest) bool {
-	for _, v := range req.Params {
+func (r *recorder) unserved(req session.Request) bool {
+	for _, p := range req.Params {
 		for _, kind := range r.server.Unserved {
-			if strings.HasPrefix(v, kind) {
+			if strings.HasPrefix(p.Value, kind) {
 				return true
 			}
 		}
@@ -562,6 +589,13 @@ func (r *recorder) lookup(ref string) (string, error) {
 		return soleID(ref, r.children("getAlbum", parent, func(b wireBody) []wireRef {
 			return b.Response.Album.Song
 		}, parts[2], func(c wireRef) string { return c.Title }), errUnreachable)
+	case "playlist":
+		// A playlist exists only once the session creates it, so its id is
+		// the one an earlier createPlaylist answer gave the playlist of that
+		// name.
+		return soleID(ref, r.children("createPlaylist", "", func(b wireBody) []wireRef {
+			return []wireRef{b.Response.Playlist}
+		}, rest, func(c wireRef) string { return c.Name }), errUnreachable)
 	case "folder":
 		segments := strings.Split(rest, "/")
 		id, err := soleID(ref, r.children("getIndexes", "", func(b wireBody) []wireRef {

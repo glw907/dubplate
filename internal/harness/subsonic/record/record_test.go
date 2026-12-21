@@ -499,9 +499,9 @@ func TestRecordOracleRefusesAnOutThatIsNotADirectory(t *testing.T) {
 // both fail: the one under the first parameter name in sorted order is the
 // one reported, every time.
 func TestRecordResolvesParamsInNameOrder(t *testing.T) {
-	req := specRequest{Endpoint: "getArtist", Format: opensubsonic.JSON, Params: map[string]string{
-		"id":            "artist:Nobody",
-		"musicFolderId": "collection:none",
+	req := specRequest{Endpoint: "getArtist", Format: opensubsonic.JSON, Params: map[string]paramValues{
+		"id":            {"artist:Nobody"},
+		"musicFolderId": {"collection:none"},
 	}}
 	for range 50 {
 		r := &recorder{server: Server{Name: "t"}}

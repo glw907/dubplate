@@ -1,0 +1,10 @@
+<subsonic-response status="ok" version="1.15.0" xmlns="http://subsonic.org/restapi" type="gonic" serverVersion="0.22.0" openSubsonic="true">
+    <playQueue current="tr-5" position="1000" username="admin" changed="2026-12-21T05:55:42.317169619Z" changedBy="dubplate-harness">
+        <entry id="tr-6" album="Single Disc" albumId="al-5" artist="Alpha Artist" artistId="ar-1" displayArtist="Alpha Artist" displayAlbumArtist="" bitRate="40" contentType="audio/flac" coverArt="al-5" created="2026-12-21T05:55:37.4130899Z" duration="2" isDir="false" isVideo="false" parent="al-5" path="Alpha Artist/Single Disc/02 Middle.flac" size="18724" suffix="flac" title="Middle" track="2" discNumber="1" type="music" year="2001" musicBrainzId="" playCount="2">
+            <artists id="ar-1" name="Alpha Artist"></artists>
+        </entry>
+        <entry id="tr-5" album="Single Disc" albumId="al-5" artist="Alpha Artist" artistId="ar-1" displayArtist="Alpha Artist" displayAlbumArtist="" bitRate="47" contentType="audio/flac" coverArt="al-5" created="2026-12-21T05:55:37.412738317Z" duration="2" isDir="false" isVideo="false" parent="al-5" path="Alpha Artist/Single Disc/01 Opening.flac" size="20433" suffix="flac" title="Opening" track="1" discNumber="1" type="music" year="2001" musicBrainzId="9a1b2c3d-0000-4000-8000-0000000000c1" userRating="4" averageRating="4">
+            <artists id="ar-1" name="Alpha Artist"></artists>
+        </entry>
+    </playQueue>
+</subsonic-response>

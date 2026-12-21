@@ -1,0 +1,237 @@
+{
+ "requests": [
+  {
+   "endpoint": "getArtists",
+   "format": "json"
+  },
+  {
+   "endpoint": "getArtist",
+   "format": "json",
+   "params": {
+    "id": "artist:Alpha Artist"
+   }
+  },
+  {
+   "endpoint": "getAlbum",
+   "format": "json",
+   "params": {
+    "id": "album:Alpha Artist/Single Disc"
+   }
+  },
+  {
+   "endpoint": "getNowPlaying",
+   "format": "json"
+  },
+  {
+   "endpoint": "getAlbumInfo",
+   "format": "json",
+   "params": {
+    "id": "album:Alpha Artist/Single Disc"
+   }
+  },
+  {
+   "endpoint": "getAlbumInfo2",
+   "format": "json",
+   "params": {
+    "id": "album:Alpha Artist/Single Disc"
+   }
+  },
+  {
+   "endpoint": "star",
+   "format": "json",
+   "params": {
+    "id": "song:Alpha Artist/Single Disc/Together"
+   }
+  },
+  {
+   "endpoint": "star",
+   "format": "json",
+   "params": {
+    "albumId": "album:Alpha Artist/Single Disc",
+    "artistId": "artist:Alpha Artist"
+   }
+  },
+  {
+   "endpoint": "getStarred2",
+   "format": "json"
+  },
+  {
+   "endpoint": "unstar",
+   "format": "json",
+   "params": {
+    "id": "song:Alpha Artist/Single Disc/Together"
+   }
+  },
+  {
+   "endpoint": "setRating",
+   "format": "json",
+   "params": {
+    "id": "song:Alpha Artist/Single Disc/Opening",
+    "rating": "4"
+   }
+  },
+  {
+   "endpoint": "scrobble",
+   "format": "json",
+   "params": {
+    "id": "song:Alpha Artist/Single Disc/Together",
+    "submission": "false"
+   }
+  },
+  {
+   "endpoint": "getNowPlaying",
+   "format": "xml"
+  },
+  {
+   "endpoint": "scrobble",
+   "format": "json",
+   "params": {
+    "id": [
+     "song:Alpha Artist/Single Disc/Middle",
+     "song:Alpha Artist/Single Disc/Opening",
+     "song:Alpha Artist/Single Disc/Together"
+    ],
+    "submission": "true"
+   }
+  },
+  {
+   "endpoint": "scrobble",
+   "format": "json",
+   "params": {
+    "id": "bogus",
+    "submission": "true"
+   }
+  },
+  {
+   "endpoint": "scrobble",
+   "format": "json",
+   "params": {
+    "id": "song:Alpha Artist/Single Disc/Middle",
+    "submission": "maybe"
+   }
+  },
+  {
+   "endpoint": "createPlaylist",
+   "format": "json",
+   "params": {
+    "name": "Probe list",
+    "songId": [
+     "song:Alpha Artist/Single Disc/Middle",
+     "song:Alpha Artist/Single Disc/Opening"
+    ]
+   }
+  },
+  {
+   "endpoint": "getPlaylists",
+   "format": "json"
+  },
+  {
+   "endpoint": "getPlaylist",
+   "format": "json",
+   "params": {
+    "id": "playlist:Probe list"
+   }
+  },
+  {
+   "endpoint": "updatePlaylist",
+   "format": "json",
+   "params": {
+    "playlistId": "playlist:Probe list",
+    "comment": "Probe comment",
+    "songIdToAdd": "song:Alpha Artist/Single Disc/Together",
+    "songIndexToRemove": "0"
+   }
+  },
+  {
+   "endpoint": "createPlaylist",
+   "format": "json",
+   "params": {
+    "playlistId": "playlist:Probe list",
+    "songId": "song:Alpha Artist/Single Disc/Together"
+   }
+  },
+  {
+   "endpoint": "getPlaylist",
+   "format": "xml",
+   "params": {
+    "id": "playlist:Probe list"
+   }
+  },
+  {
+   "endpoint": "deletePlaylist",
+   "format": "json",
+   "params": {
+    "id": "playlist:Probe list"
+   }
+  },
+  {
+   "endpoint": "getPlaylists",
+   "format": "xml"
+  },
+  {
+   "endpoint": "savePlayQueue",
+   "format": "json",
+   "params": {
+    "id": [
+     "song:Alpha Artist/Single Disc/Middle",
+     "song:Alpha Artist/Single Disc/Opening"
+    ],
+    "current": "song:Alpha Artist/Single Disc/Opening",
+    "position": "1000"
+   }
+  },
+  {
+   "endpoint": "getPlayQueue",
+   "format": "xml"
+  },
+  {
+   "endpoint": "savePlayQueue",
+   "format": "json",
+   "params": {
+    "id": [
+     "song:Alpha Artist/Single Disc/Middle",
+     "song:Alpha Artist/Single Disc/Opening"
+    ]
+   }
+  },
+  {
+   "endpoint": "savePlayQueue",
+   "format": "json",
+   "params": {
+    "id": [
+     "song:Alpha Artist/Single Disc/Middle",
+     "song:Alpha Artist/Single Disc/Opening"
+    ],
+    "current": "song:Alpha Artist/Single Disc/Together"
+   }
+  },
+  {
+   "endpoint": "savePlayQueue",
+   "format": "json",
+   "params": {
+    "id": [
+     "song:Alpha Artist/Single Disc/Middle",
+     "bogus"
+    ],
+    "current": "song:Alpha Artist/Single Disc/Middle"
+   }
+  },
+  {
+   "endpoint": "savePlayQueue",
+   "format": "json",
+   "params": {
+    "id": "song:Alpha Artist/Single Disc/Middle",
+    "current": "song:Alpha Artist/Single Disc/Middle",
+    "position": "-5"
+   }
+  },
+  {
+   "endpoint": "savePlayQueue",
+   "format": "json"
+  },
+  {
+   "endpoint": "getPlayQueue",
+   "format": "json"
+  }
+ ]
+}
