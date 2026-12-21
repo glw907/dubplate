@@ -1,6 +1,7 @@
 package subsonic
 
 import (
+	"context"
 	"math"
 	"slices"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/opensubsonic"
 	"github.com/glw907/dubplate/internal/plays"
 )
@@ -170,10 +172,67 @@ func ranOut(s catalog.SongView, reported, now time.Time) bool {
 }
 
 // memberPlays fills the playCount and played of a's songs and albums
-// from the member's own plays. It fills nothing yet.
-func memberPlays(*call, *annotation) error { return nil }
+// from the member's own plays, an album's summed over its songs.
+func memberPlays(c *call, a *annotation) error {
+	svc, ctx, m := c.plays(), c.r.Context(), c.member.User
+	if err := fillPlays(ctx, m, a.songItems, svc.SongTallies); err != nil {
+		return err
+	}
+	return fillPlays(ctx, m, a.albumItems, svc.AlbumTallies)
+}
+
+// tallyRead is one of [plays.Service]'s reads of a member's tallies.
+type tallyRead func(context.Context, identity.UserID, []id.ID) (map[id.ID]plays.Tally, error)
+
+// fillPlays sets the playCount and played of each of items that read
+// tallies for member.
+func fillPlays(ctx context.Context, member identity.UserID, items []*memberFields, read tallyRead) error {
+	if len(items) == 0 {
+		return nil
+	}
+	ids := make([]id.ID, len(items))
+	for i, f := range items {
+		ids[i] = f.item
+	}
+	tallies, err := read(ctx, member, ids)
+	if err != nil {
+		return err
+	}
+	for _, f := range items {
+		if t, ok := tallies[f.item]; ok {
+			f.PlayCount, f.Played = t.Count, wireTime(t.Last)
+		}
+	}
+	return nil
+}
 
 // playsAlbumList answers getAlbumList's frequent and recent types, kind
 // naming which, as the page q's folder, size, and offset name, from the
-// member's own plays. It answers no albums yet.
-func playsAlbumList(*call, string, catalog.AlbumQuery) ([]catalog.AlbumView, error) { return nil, nil }
+// member's own plays. It reads the ranked albums under the member's
+// catalog viewer, no more at a time than the page still lacks, so an
+// album they can no longer see takes no place on it.
+func playsAlbumList(c *call, kind string, q catalog.AlbumQuery) ([]catalog.AlbumView, error) {
+	order := plays.MostPlayed
+	if kind == "recent" {
+		order = plays.LastPlayed
+	}
+	ctx := c.r.Context()
+	ranked, err := c.plays().Albums(ctx, c.member.User, order, q.Folder)
+	if err != nil {
+		return nil, err
+	}
+	if q.Offset >= len(ranked) {
+		return nil, nil
+	}
+	end := q.Offset + q.Size
+	var seen []catalog.AlbumView
+	for rest := ranked; len(seen) < end && len(rest) > 0; {
+		n := min(len(rest), end-len(seen), maxListSize)
+		albums, err := catalog.AlbumsByID(ctx, c.s.cfg.Store, c.viewer(), rest[:n])
+		if err != nil {
+			return nil, err
+		}
+		seen, rest = append(seen, albums...), rest[n:]
+	}
+	return seen[min(q.Offset, len(seen)):min(end, len(seen))], nil
+}
