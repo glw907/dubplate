@@ -1,6 +1,10 @@
 package subsonic
 
-import "github.com/glw907/dubplate/internal/id"
+import (
+	"slices"
+
+	"github.com/glw907/dubplate/internal/id"
+)
 
 // memberFields are a member's own fields on a song or an album, as Child
 // and AlbumID3 carry them. Each is omitted while the member has not
@@ -25,25 +29,71 @@ type artistFields struct {
 
 // An annotation gathers the items of one answer that carry a member's
 // own fields, so each area reads its rows for the whole answer at once.
+// Its adders return it, so an answer builds one in a single expression.
 type annotation struct {
-	songs, albums []*memberFields
-	artists       []*artistFields
+	songItems, albumItems []*memberFields
+	artistItems           []*artistFields
 }
 
-func (a *annotation) song(s *song)              { a.songs = append(a.songs, &s.memberFields) }
-func (a *annotation) album(al *album)           { a.albums = append(a.albums, &al.memberFields) }
-func (a *annotation) albumChild(al *albumChild) { a.albums = append(a.albums, &al.memberFields) }
-func (a *annotation) artist(ar *artist)         { a.artists = append(a.artists, &ar.artistFields) }
+func (a *annotation) song(s *song) *annotation {
+	a.songItems = append(a.songItems, &s.memberFields)
+	return a
+}
+
+func (a *annotation) songs(list []song) *annotation {
+	a.songItems = slices.Grow(a.songItems, len(list))
+	for i := range list {
+		a.songItems = append(a.songItems, &list[i].memberFields)
+	}
+	return a
+}
+
+func (a *annotation) album(al *album) *annotation {
+	a.albumItems = append(a.albumItems, &al.memberFields)
+	return a
+}
+
+func (a *annotation) albums(list []album) *annotation {
+	a.albumItems = slices.Grow(a.albumItems, len(list))
+	for i := range list {
+		a.albumItems = append(a.albumItems, &list[i].memberFields)
+	}
+	return a
+}
+
+func (a *annotation) albumChildren(list []albumChild) *annotation {
+	a.albumItems = slices.Grow(a.albumItems, len(list))
+	for i := range list {
+		a.albumItems = append(a.albumItems, &list[i].memberFields)
+	}
+	return a
+}
+
+func (a *annotation) artist(ar *artist) *annotation {
+	a.artistItems = append(a.artistItems, &ar.artistFields)
+	return a
+}
+
+func (a *annotation) artists(list []artist) *annotation {
+	a.artistItems = slices.Grow(a.artistItems, len(list))
+	for i := range list {
+		a.artistItems = append(a.artistItems, &list[i].artistFields)
+	}
+	return a
+}
 
 // annotate fills the member's own fields on a's items: stars and ratings
-// from memberStars, play counts from memberPlays. It answers a failed
-// read itself and reports false.
+// from memberStars, play counts from memberPlays. The two areas read
+// their own tables, so each takes the whole annotation. It answers a
+// failed read itself and reports false.
 func (c *call) annotate(a *annotation) bool {
-	for _, fill := range []func(*call, *annotation) error{memberStars, memberPlays} {
-		if err := fill(c, a); err != nil {
-			c.readFailed(err)
-			return false
-		}
+	if err := memberStars(c, a); err != nil {
+		c.readFailed(err)
+		return false
+	}
+	if err := memberPlays(c, a); err != nil {
+		c.readFailed(err)
+		return false
 	}
 	return true
 }

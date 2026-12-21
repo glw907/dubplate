@@ -288,13 +288,11 @@ func getArtists(c *call) {
 		}
 		out.Index[i].Artist = append(out.Index[i].Artist, wireArtist(a))
 	}
-	var an annotation
+	an := new(annotation)
 	for i := range out.Index {
-		for j := range out.Index[i].Artist {
-			an.artist(&out.Index[i].Artist[j])
-		}
+		an.artists(out.Index[i].Artist)
 	}
-	if !c.annotate(&an) {
+	if !c.annotate(an) {
 		return
 	}
 	c.reply(opensubsonic.Payload{Name: "artists", Value: out})
@@ -359,12 +357,7 @@ func getArtist(c *call) {
 	for _, al := range albums {
 		out.Album = append(out.Album, wireAlbum(al))
 	}
-	var an annotation
-	an.artist(&out.artist)
-	for i := range out.Album {
-		an.album(&out.Album[i])
-	}
-	if !c.annotate(&an) {
+	if !c.annotate(new(annotation).artist(&out.artist).albums(out.Album)) {
 		return
 	}
 	c.reply(opensubsonic.Payload{Name: "artist", Value: out})
@@ -485,12 +478,7 @@ func getAlbum(c *call) {
 	for _, s := range songs {
 		out.Song = append(out.Song, wireSong(s))
 	}
-	var an annotation
-	an.album(&out.album)
-	for i := range out.Song {
-		an.song(&out.Song[i])
-	}
-	if !c.annotate(&an) {
+	if !c.annotate(new(annotation).album(&out.album).songs(out.Song)) {
 		return
 	}
 	c.reply(opensubsonic.Payload{Name: "album", Value: out})
@@ -507,9 +495,7 @@ func getSong(c *call) {
 		return
 	}
 	out := wireSong(s)
-	var an annotation
-	an.song(&out)
-	if !c.annotate(&an) {
+	if !c.annotate(new(annotation).song(&out)) {
 		return
 	}
 	c.reply(opensubsonic.Payload{Name: "song", Value: out})

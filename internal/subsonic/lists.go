@@ -142,8 +142,8 @@ func albumList(c *call) ([]catalog.AlbumView, bool) {
 		return nil, false
 	}
 	order, known := listTypes[kind]
-	memberList := memberLists[kind]
-	if !known && memberList == nil {
+	memberList, perMember := memberLists[kind]
+	if !known && !perMember {
 		c.invalid("type")
 		return nil, false
 	}
@@ -156,7 +156,7 @@ func albumList(c *call) ([]catalog.AlbumView, bool) {
 		return nil, false
 	}
 	q := catalog.AlbumQuery{Order: order, Folder: folder, Size: size, Offset: offset}
-	if !known {
+	if perMember {
 		if !c.checkFolder(folder) {
 			return nil, false
 		}
@@ -241,11 +241,7 @@ func getAlbumList(c *call) {
 	for _, a := range albums {
 		out.Album = append(out.Album, wireAlbumChild(a))
 	}
-	var an annotation
-	for i := range out.Album {
-		an.albumChild(&out.Album[i])
-	}
-	if !c.annotate(&an) {
+	if !c.annotate(new(annotation).albumChildren(out.Album)) {
 		return
 	}
 	c.reply(opensubsonic.Payload{Name: "albumList", Value: out})
@@ -264,11 +260,7 @@ func getAlbumList2(c *call) {
 	for _, a := range albums {
 		out.Album = append(out.Album, wireAlbum(a))
 	}
-	var an annotation
-	for i := range out.Album {
-		an.album(&out.Album[i])
-	}
-	if !c.annotate(&an) {
+	if !c.annotate(new(annotation).albums(out.Album)) {
 		return
 	}
 	c.reply(opensubsonic.Payload{Name: "albumList2", Value: out})
@@ -284,11 +276,7 @@ func (c *call) replySongs(name string, list []catalog.SongView) {
 	for _, s := range list {
 		out.Song = append(out.Song, wireSong(s))
 	}
-	var an annotation
-	for i := range out.Song {
-		an.song(&out.Song[i])
-	}
-	if !c.annotate(&an) {
+	if !c.annotate(new(annotation).songs(out.Song)) {
 		return
 	}
 	c.reply(opensubsonic.Payload{Name: name, Value: out})
