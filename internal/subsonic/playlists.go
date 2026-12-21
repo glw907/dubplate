@@ -210,7 +210,8 @@ func (c *call) wirePlaylist(p playlist.Playlist, seen map[id.ID]catalog.SongView
 // visibleSongs parses raw, the songId values of a request, as songs the
 // caller can see, in order. An id that is malformed, unknown, or hidden
 // from the caller is answered as error 70, and visibleSongs reports
-// false, so a playlist never holds a song its writer could not see.
+// false, so no write names a song its writer cannot see at the time of
+// the check. Every read filters the songs again under its own viewer.
 func (c *call) visibleSongs(raw []string) ([]id.ID, bool) {
 	var ids []id.ID
 	for _, r := range raw {

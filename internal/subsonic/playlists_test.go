@@ -2,6 +2,7 @@ package subsonic
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"regexp"
 	"slices"
@@ -126,6 +127,28 @@ func wantError(t *testing.T, body string, code int, message string) {
 }
 
 var wirePlaylistID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// wantHiddenWrites checks member's delete and replace of other's
+// playlist, which member cannot see, each answer error 70 as an unknown
+// id does, never error 50, and leave its songs as want lists them. The
+// row is read directly, since other may not be able to sign in.
+func (f *playlistFixture) wantHiddenWrites(t *testing.T, playlist string, want []string) {
+	t.Helper()
+	wantError(t, f.as("member", "deletePlaylist?f=json&id="+playlist), 70, "The requested data was not found.")
+	wantError(t, f.as("member", "createPlaylist?f=json&playlistId="+playlist+"&songId="+f.blueTwo.String()),
+		70, "The requested data was not found.")
+	got, err := store.QueryAll(t.Context(), f.h, func(rows *sql.Rows) (string, error) {
+		var v id.ID
+		err := rows.Scan(&v)
+		return v.String(), err
+	}, `SELECT track_id FROM playlist_entries WHERE playlist_id = ? ORDER BY position`, mustID(playlist))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("after refused writes, playlist %s holds %v, want %v", playlist, got, want)
+	}
+}
 
 // TestPlaylists proves createPlaylist, getPlaylists, getPlaylist, and
 // deletePlaylist on literal bodies. Fixture state: the member-state
@@ -252,7 +275,8 @@ func TestPlaylists(t *testing.T) {
 // private playlist, then a public one holding a song from other's
 // private Secret shelf ahead of one from the group Library.
 //
-// Mutation: visibility dropped from an entry.
+// Mutations: visibility dropped from an entry; visibility dropped from
+// a write's ownership check.
 func TestPlaylistVisibility(t *testing.T) {
 	f := openPlaylists(t)
 	private := f.create(t, "other", "Private", f.blueOne)
@@ -266,6 +290,7 @@ func TestPlaylistVisibility(t *testing.T) {
 		if list := f.as("member", "getPlaylists?f=json"); strings.Contains(list, private.ID) {
 			t.Errorf("getPlaylists lists another member's private playlist: %s", list)
 		}
+		f.wantHiddenWrites(t, private.ID, []string{f.blueOne.String()})
 	})
 
 	t.Run("a public playlist shows each member the songs they can see", func(t *testing.T) {
@@ -310,6 +335,7 @@ func TestPlaylistVisibility(t *testing.T) {
 		}
 		wantError(t, f.as("member", "getPlaylist?f=json&id="+mixed.ID), 70, "The requested data was not found.")
 		wantError(t, f.as("member", "getPlaylist?f=json&id="+private.ID), 70, "The requested data was not found.")
+		f.wantHiddenWrites(t, mixed.ID, []string{f.secretOne.String(), f.blueOne.String()})
 	})
 
 	t.Run("a member lists only their own playlists", func(t *testing.T) {

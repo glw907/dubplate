@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -46,13 +47,13 @@ const writeWait = 10 * time.Second
 type Playlist struct {
 	ID    id.ID
 	Owner identity.UserID
-	// OwnerUsername and OwnerName are the owner's username and display
-	// name.
-	OwnerUsername, OwnerName string
-	Name, Comment            string
-	Public                   bool
-	Created, Changed         time.Time
-	Tracks                   []id.ID
+	// OwnerName is the owner's display name. No member reads another's
+	// username, so a Playlist carries none.
+	OwnerName        string
+	Name, Comment    string
+	Public           bool
+	Created, Changed time.Time
+	Tracks           []id.ID
 }
 
 // Config is what [New] builds a [Service] from. Both fields must be set.
@@ -84,7 +85,7 @@ const seen = `(p.user_id = ? OR (
 
 // headerColumns are a Playlist's fields but its tracks, joined with its
 // owner's row as u.
-const headerColumns = `p.id, p.user_id, u.username, u.display_name, p.name, p.comment, p.public, p.created_at, p.changed_at`
+const headerColumns = `p.id, p.user_id, u.display_name, p.name, p.comment, p.public, p.created_at, p.changed_at`
 
 // Create makes owner's playlist name, holding tracks in their order,
 // and returns its id. The caller checks owner can see each track. It
@@ -207,35 +208,49 @@ func (s *Service) read(ctx context.Context, where string, args ...any) ([]Playli
 		var p Playlist
 		var public int
 		var created, changed int64
-		err := rows.Scan(&p.ID, &p.Owner, &p.OwnerUsername, &p.OwnerName, &p.Name, &p.Comment, &public, &created, &changed)
+		err := rows.Scan(&p.ID, &p.Owner, &p.OwnerName, &p.Name, &p.Comment, &public, &created, &changed)
 		p.Public = public == 1
 		p.Created, p.Changed = store.TimeFromMicros(created), store.TimeFromMicros(changed)
 		return p, err
 	}, `SELECT `+headerColumns+` FROM playlists p JOIN users u ON u.id = p.user_id
 		WHERE `+where+` ORDER BY p.name, p.id`, args...)
-	if err != nil || len(list) == 0 {
-		return list, err
-	}
-	type entry struct{ playlist, track id.ID }
-	entries, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (entry, error) {
-		var e entry
-		return e, rows.Scan(&e.playlist, &e.track)
-	}, `SELECT e.playlist_id, e.track_id FROM playlist_entries e
-		WHERE e.playlist_id IN (SELECT p.id FROM playlists p WHERE `+where+`)
-		ORDER BY e.playlist_id, e.position`, args...)
 	if err != nil {
 		return nil, err
 	}
+	// The entries are read by the ids the first read answered, never by
+	// where again: a playlist that became visible between the two reads
+	// would otherwise bring songs that no header holds.
 	at := make(map[id.ID]int, len(list))
+	ids := make([]id.ID, len(list))
 	for i, p := range list {
-		at[p.ID] = i
+		at[p.ID], ids[i] = i, p.ID
 	}
-	for _, e := range entries {
-		p := &list[at[e.playlist]]
-		p.Tracks = append(p.Tracks, e.track)
+	type entry struct{ playlist, track id.ID }
+	for chunk := range slices.Chunk(ids, idsPerQuery) {
+		args := make([]any, len(chunk))
+		for i, v := range chunk {
+			args[i] = v
+		}
+		entries, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (entry, error) {
+			var e entry
+			return e, rows.Scan(&e.playlist, &e.track)
+		}, `SELECT playlist_id, track_id FROM playlist_entries
+			WHERE playlist_id IN (?`+strings.Repeat(", ?", len(chunk)-1)+`)
+			ORDER BY playlist_id, position`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			p := &list[at[e.playlist]]
+			p.Tracks = append(p.Tracks, e.track)
+		}
 	}
 	return list, nil
 }
+
+// idsPerQuery bounds the playlist ids one statement binds, well under
+// SQLite's limit on bound parameters.
+const idsPerQuery = 500
 
 // write runs fn in one write transaction, bounded by writeWait.
 func (s *Service) write(ctx context.Context, fn func(ctx context.Context, tx *store.Tx) error) error {

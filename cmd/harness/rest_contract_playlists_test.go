@@ -145,6 +145,8 @@ func TestRestContractPlaylists(t *testing.T) {
 		{"error 50, another member's replace", "member", "createPlaylist", "playlistId=" + theirs + "&songId=" + track.String(), false},
 		{"error 50, another member's list", "member", "getPlaylists", "username=other", false},
 		{"error 70, a private playlist", "member", "getPlaylist", "id=" + hidden, false},
+		{"error 70, a private playlist's delete", "member", "deletePlaylist", "id=" + hidden, false},
+		{"error 70, a private playlist's replace", "member", "createPlaylist", "playlistId=" + hidden + "&songId=" + track.String(), false},
 		{"error 70, an unknown playlist", "member", "getPlaylist", "id=" + id.New().String(), false},
 		{"error 70, an unknown song", "member", "createPlaylist", "name=Odd&songId=" + id.New().String(), false},
 		{"error 70, a hidden song", "other", "createPlaylist", "name=Leak&songId=" + hoot.String(), false},
