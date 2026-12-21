@@ -35,8 +35,8 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    half of streamer slice 7 (stars, ratings, playlists with editors, the play queue, scrobble, album notes), the
    "Your albums" and "Playlists" pages, and the new header, after a web lane that consolidates the shared parts.
    Its design is `docs/research/2026-12-19-member-state-mockup/`. It runs overnight under Geoff's advance word,
-   which its "Merge terms" define. It launches once workstation PR #353 and dubplate PR #140 (the member-state
-   packages join the Ask-only list and the risk map) are merged. Launch prompt:
+   which its "Merge terms" define. Its packages are in the Ask-only list and the risk map (workstation PR #353,
+   dubplate PR #140, both merged 2026-12-20). Launch prompt:
    `Start the chain for docs/specs/2026-12-19-member-state.md by building-from-specs "Chains" with a usage ceiling of 95 percent: run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-19-member-state.md, by building-from-specs "Chains".`
    The rest of `queue` (the decision queue, slice 8) has no spec yet. #390 and #391 must land before `launch`.
 3. Spec `docs/specs/2026-12-15-launch-groundwork.md` is built (PRs #102 to #105, 2026-12-16): nothing reached
