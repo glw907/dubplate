@@ -1043,6 +1043,38 @@ Items that wait for work on a named path.
 
 Swept first. Each sweep places these items or drops them.
 
+- [ ] **#427** Cap `getStarred` and a star batch `#improvement` `#security` `#streamer` *(2026-12-21)*
+  `stars.Starred` lists every starred item, and `writeStars` takes any number of ids, so one member can make a very large answer or a very large write under the store's one writer. A cap of `maxListSize` (500) on the answer and on ids a request needs a line in the spec's Limits. Found by the `stars` review (PR #150).
+  Placement: unplaced.
+
+- [ ] **#428** Let a member unstar an item they can no longer see `#bug` `#streamer` *(2026-12-21)*
+  `unstar` and a clear run `visibleItems` first, so a star on an album that went private can't be removed and stays in the member's own rows. Delete the caller's own row without the visibility check. Found by the `stars` review (PR #150).
+  Placement: unplaced.
+
+- [ ] **#429** Cap a play queue's length `#improvement` `#security` `#streamer` *(2026-12-21)*
+  `playqueue.Save` inserts each id inside the store's one write transaction, and about 29,000 ids fit in the 1 MiB header limit, so one request can hold the writer for up to the 10-second wait. A cap adds a refusal the spec doesn't name. Found by the `play-queue` security review (PR #152).
+  Placement: unplaced.
+
+- [ ] **#430** Cap a playlist's size and an edit's ids `#improvement` `#security` `#streamer` *(2026-12-21)*
+  A member can grow a playlist with repeated `songIdToAdd` values (about 28,000 a request), and every later edit rewrites the whole list under the store's one writer. `Create` had no cap before `playlist-edits` either. Pick a cap on songs a playlist and ids a request. Found by the `playlist-edits` review (PR #147).
+  Placement: unplaced.
+
+- [ ] **#431** Decide what an editor's hidden songs become `#bug` `#streamer` *(2026-12-21)*
+  An editor can add songs the owner can't see. The owner's view leaves them out, so the owner can't remove them, and they stay after the editor is un-named. Record 0092 keeps a hidden song in place, so a fix needs a record that amends 0092: purge them on the owner's edit, remove an editor's songs when they are un-named, or allow only additions the owner can see. Found by the `playlist-edits` review (PR #147).
+  Placement: unplaced.
+
+- [ ] **#432** Show an editor that a playlist is editable `#bug` `#streamer` *(2026-12-21)*
+  `wirePlaylist` sets `readonly` for anyone but the owner, so a client may hide edit controls an editor may use. `Playlist` needs to carry the caller's role, which changes what a member sees. Found by the `playlist-edits` review (PR #147).
+  Placement: unplaced.
+
+- [ ] **#433** Start the serve unit after the clock is set `#improvement` `#infra` *(2026-12-21)*
+  A host that boots with its clock far ahead would prune every `app_password_uses` and `served` row before NTP corrects it, and the hourly and per-answer prunes carry the same risk. Add `After=time-sync.target` to the serve unit, a host-side call for household-it. Found by the `prune-history` review (PR #146).
+  Placement: unplaced.
+
+- [ ] **#434** Keep one `wantOK` for the `internal/subsonic` tests `#bug` `#infra` `#streamer` *(2026-12-21)*
+  `plays` and `stars` each added a `wantOK` to `internal/subsonic`'s tests and merged within hours, which broke the package's build on master until #152 removed one, and a third task added its own. Put the shared test helpers in the stubs fixture, `memberstate_fixture_test.go`, so a handler task never defines one. Found by the `play-queue` review (PR #152).
+  Placement: unplaced.
+
 - [ ] **#426** Refuse a zero `User` in `authenticate` `#improvement` `#security` `#streamer` *(2026-12-20)*
   `authenticate` in `internal/subsonic` accepts a `Member` whose `User` is zero. Production never produces one, but three harness fakes in `cmd/harness` do, so a handler that keys a row on `Member.User` would write under the zero id. Refuse a zero id at dispatch and give the fakes real ids. Found by the `stubs` security review (PR #142).
   Placement: unplaced.
