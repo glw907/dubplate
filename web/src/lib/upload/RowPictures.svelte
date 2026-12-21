@@ -14,7 +14,7 @@ leaves the row as it was: the pictures are extra to the upload, which
 has already gone in.
 -->
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { tick } from 'svelte';
   import { ROW_PICTURES } from '#lib/copy/pictures.js';
   import {
     getSubmissionPictures,
@@ -89,7 +89,8 @@ has already gone in.
     void reads;
     let live = true;
     let failures = 0;
-    let latest = untrack(() => pictures);
+    // Each mount reads afresh, and keeps reading until this mount's own read has nothing left to find.
+    let latest: SubmissionPictures | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const looking = (p: SubmissionPictures | null): boolean =>
       p === null || p.cover.state === 'looking' || p.artists.some((a) => a.state === 'looking');

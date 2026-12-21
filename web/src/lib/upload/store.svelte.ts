@@ -139,14 +139,13 @@ export class Upload {
   drawn = $state<string | null>(null);
   /** The upload's pictures as the server last answered them, or null until a read lands. */
   pictures = $state.raw<SubmissionPictures | null>(null);
+  /** The library's cover as the latest read that found one named it, kept while a later read looks again. */
+  libraryCover = $state<string | null>(null);
   /**
    * The sleeve's picture: the library's cover once there is one, in
    * place of the page's own copy of it, or null for the no-cover sleeve.
    */
-  art = $derived.by(() => {
-    const cover = this.pictures?.cover;
-    return cover?.state === 'found' && cover.hash !== null ? pictureURL(cover.hash) : this.drawn;
-  });
+  art = $derived(this.libraryCover ?? this.drawn);
   /** Whether a cancel is on its way to the server. */
   cancelling = $state(false);
   /** Whether a retry or a route to Unlisted music is on its way to the server. */
@@ -331,7 +330,10 @@ class Uploads {
   /** Keeps the latest read of the pictures of the upload `submissionId`, which the row's sleeve draws from. */
   picturesRead(submissionId: string, pictures: SubmissionPictures): void {
     const row = this.list.find((r) => r.submissionId === submissionId);
-    if (row) row.pictures = pictures;
+    if (!row) return;
+    row.pictures = pictures;
+    const { cover } = pictures;
+    if (cover.state === 'found' && cover.hash !== null) row.libraryCover = pictureURL(cover.hash);
   }
 
   /** Reads the member's list from the server and keeps reading it while the page is open. */
