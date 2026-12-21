@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// memberStateWorld plants one member (a1...), a group collection
+// memberStateWorld plants two members (a1... and a2...), a group collection
 // (b1...), and an admitted submission (5f...), with two albums (c1...
 // and c2...), a track on each (d1... and d2...), two artists no album
 // credits (e1... and e2...), and a live app password (71...). The
@@ -15,7 +15,9 @@ import (
 // second of each carries the CHECK and unique-index cases.
 const memberStateWorld = `
 INSERT INTO users (id, address, display_name, username, admin, tombstoned_at, created_at, updated_at)
-VALUES (x'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', 'member1@example.invalid', 'Member One', 'member1', 0, NULL, 1, 1);
+VALUES
+	(x'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', 'member1@example.invalid', 'Member One', 'member1', 0, NULL, 1, 1),
+	(x'a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2', 'member2@example.invalid', 'Member Two', 'member2', 0, NULL, 1, 1);
 
 INSERT INTO collections (id, name, root_path, user_id, visibility, writer)
 VALUES (x'b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1', 'Group Library', x'67', x'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', 'group', 'server');
@@ -206,6 +208,18 @@ func TestMemberStateSchema(t *testing.T) {
 			insert: `INSERT INTO ratings (id, user_id, track_id, album_id, artist_id, rating) VALUES (randomblob(16),
 				x'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', NULL, NULL, NULL, 3)`,
 			want: "CHECK constraint failed",
+		},
+		{
+			name: "a play under another member's app password",
+			insert: `INSERT INTO plays (id, user_id, track_id, credential_id, played_at, reported_at) VALUES (randomblob(16),
+				x'a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2', x'd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2', x'71717171717171717171717171717171', 1, 1)`,
+			want: "FOREIGN KEY constraint failed",
+		},
+		{
+			name: "a now-playing row under another member's app password",
+			insert: `INSERT INTO now_playing (credential_id, user_id, track_id, player, reported_at) VALUES (
+				x'71717171717171717171717171717171', x'a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2', x'd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2', 'Phone', 1)`,
+			want: "FOREIGN KEY constraint failed",
 		},
 	}
 	for _, tt := range refusals {

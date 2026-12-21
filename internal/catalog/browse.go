@@ -147,7 +147,11 @@ func ArtistAlbums(ctx context.Context, h *store.Handle, v Viewer, artist id.ID) 
 	if err != nil {
 		return Artist{}, nil, fmt.Errorf("read artist %s's albums: %w", artist, err)
 	}
-	return artists[0], albums, nil
+	// The count comes from the list, so the two agree even when an
+	// album changes between the reads.
+	a := artists[0]
+	a.AlbumCount = len(albums)
+	return a, albums, nil
 }
 
 // A SongView is one track as browsing shows it. Credits are every artist

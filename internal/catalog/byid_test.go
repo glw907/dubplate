@@ -134,6 +134,21 @@ func TestReadsByID(t *testing.T) {
 		}
 	})
 
+	t.Run("more ids than one statement binds", func(t *testing.T) {
+		ids := []id.ID{songA}
+		for range 1200 {
+			ids = append(ids, id.New())
+		}
+		ids = append(ids, songB, songC)
+		got, err := SongsByID(deadline(t), h, v, ids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 2 || got[0].ID != songA || got[1].ID != songC {
+			t.Errorf("SongsByID over 1203 ids = %d songs, want [A C]", len(got))
+		}
+	})
+
 	t.Run("no ids", func(t *testing.T) {
 		got, err := SongsByID(deadline(t), h, v, nil)
 		if err != nil || len(got) != 0 {

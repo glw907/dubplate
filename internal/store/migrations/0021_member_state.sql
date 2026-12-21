@@ -43,6 +43,11 @@ CREATE UNIQUE INDEX ratings_album ON ratings (album_id, user_id) WHERE album_id 
 CREATE UNIQUE INDEX ratings_artist ON ratings (artist_id, user_id) WHERE artist_id IS NOT NULL;
 CREATE INDEX ratings_by_user ON ratings (user_id);
 
+-- A play's or a now-playing row's app password must be its member's:
+-- each references the pair below, so no row can name one member's
+-- password under another member.
+CREATE UNIQUE INDEX app_passwords_id_user ON app_passwords (id, user_id);
+
 -- One row for each song a scrobble with submission=true reports, kept
 -- for the store's life (record 0090). credential_id is the app password
 -- that reported it, played_at the time the app gave, and reported_at
@@ -51,9 +56,10 @@ CREATE TABLE plays (
 	id BLOB NOT NULL PRIMARY KEY CHECK (length(id) = 16),
 	user_id BLOB NOT NULL REFERENCES users (id),
 	track_id BLOB NOT NULL REFERENCES tracks (id) ON DELETE CASCADE,
-	credential_id BLOB NOT NULL REFERENCES app_passwords (id),
+	credential_id BLOB NOT NULL,
 	played_at INTEGER NOT NULL,
-	reported_at INTEGER NOT NULL
+	reported_at INTEGER NOT NULL,
+	FOREIGN KEY (credential_id, user_id) REFERENCES app_passwords (id, user_id)
 ) STRICT;
 
 -- plays_by_track leads with the song, so it serves a member's count of
@@ -64,11 +70,12 @@ CREATE INDEX plays_by_time ON plays (user_id, played_at);
 -- One row for each app password, replaced by each scrobble with
 -- submission=false. player is the client name the request gave.
 CREATE TABLE now_playing (
-	credential_id BLOB NOT NULL PRIMARY KEY REFERENCES app_passwords (id),
+	credential_id BLOB NOT NULL PRIMARY KEY,
 	user_id BLOB NOT NULL REFERENCES users (id),
 	track_id BLOB NOT NULL REFERENCES tracks (id) ON DELETE CASCADE,
 	player TEXT NOT NULL,
-	reported_at INTEGER NOT NULL
+	reported_at INTEGER NOT NULL,
+	FOREIGN KEY (credential_id, user_id) REFERENCES app_passwords (id, user_id)
 ) STRICT;
 
 CREATE INDEX now_playing_by_user ON now_playing (user_id);

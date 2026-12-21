@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/glw907/dubplate/internal/id"
@@ -57,30 +58,36 @@ func ArtistsByID(ctx context.Context, h *store.Handle, v Viewer, ids []id.ID) ([
 	return artists, nil
 }
 
+// idsPerQuery bounds the ids one statement binds, well under SQLite's
+// limit on bound parameters, so a long list never fails the read.
+const idsPerQuery = 500
+
 // byID runs query, which ends in "IN " and binds one viewer for each
-// entry of viewers, over ids, and returns its rows in the order ids
-// names them, a row repeated where an id repeats. An id with no row is
-// left out.
+// entry of viewers, over ids, at most idsPerQuery at a time, and
+// returns its rows in the order ids names them, a row repeated where
+// an id repeats. An id with no row is left out.
 func byID[T any](ctx context.Context, h *store.Handle, ids []id.ID, scan func(*sql.Rows) (T, error),
 	key func(T) id.ID, query string, viewers ...Viewer) ([]T, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	args := make([]any, 0, len(viewers)+len(ids))
-	for _, v := range viewers {
-		args = append(args, string(v))
-	}
-	for _, i := range ids {
-		args = append(args, i)
-	}
-	rows, err := store.QueryAll(ctx, h, scan,
-		query+`(?`+strings.Repeat(", ?", len(ids)-1)+`)`, args...)
-	if err != nil {
-		return nil, err
-	}
-	found := make(map[id.ID]T, len(rows))
-	for _, r := range rows {
-		found[key(r)] = r
+	found := make(map[id.ID]T, len(ids))
+	for chunk := range slices.Chunk(ids, idsPerQuery) {
+		args := make([]any, 0, len(viewers)+len(chunk))
+		for _, v := range viewers {
+			args = append(args, string(v))
+		}
+		for _, i := range chunk {
+			args = append(args, i)
+		}
+		rows, err := store.QueryAll(ctx, h, scan,
+			query+`(?`+strings.Repeat(", ?", len(chunk)-1)+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			found[key(r)] = r
+		}
 	}
 	out := make([]T, 0, len(ids))
 	for _, i := range ids {
