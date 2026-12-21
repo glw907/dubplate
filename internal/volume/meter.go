@@ -194,10 +194,8 @@ func (m *Meter) served(ctx context.Context, s Source, n int64) error {
 		if err != nil {
 			return fmt.Errorf("write the served row: %w", err)
 		}
-		// served_by_time makes this a range delete that is empty on
-		// almost every answer.
-		if _, err := tx.Exec(ctx, `DELETE FROM served WHERE served_at < ?`, now.Add(-retention).UnixMicro()); err != nil {
-			return fmt.Errorf("prune the served rows: %w", err)
+		if err := prune(ctx, tx, now); err != nil {
+			return err
 		}
 		if !moves {
 			return nil

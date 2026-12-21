@@ -68,9 +68,6 @@ func (m *Meter) servedShare(ctx context.Context, share, track id.ID, n int64) er
 		if wrote, err := store.Affected(res); err != nil || !wrote {
 			return cmp.Or(err, errUnknownShare)
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM served WHERE served_at < ?`, now.Add(-retention).UnixMicro()); err != nil {
-			return fmt.Errorf("prune the served rows: %w", err)
-		}
-		return nil
+		return prune(ctx, tx, now)
 	})
 }
