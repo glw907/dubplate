@@ -40,8 +40,12 @@ func (r msRequest) has(name string) bool { return len(r.values(name)) > 0 }
 
 func (r msRequest) is(name, value string) bool { return slices.Equal(r.values(name), []string{value}) }
 
-// symbolic reports whether v names a fixture entity, so the servers know it.
-func symbolic(v string) bool { return strings.HasPrefix(v, "song:") }
+// symbolic reports whether v is a reference the recorder resolves to an id
+// the servers know; any other id value is unknown to them.
+func symbolic(v string) bool {
+	kind, _, ok := strings.Cut(v, ":")
+	return ok && slices.Contains([]string{"artist", "album", "song", "folder", "collection", "playlist"}, kind)
+}
 
 func loadMemberStateSpec(t *testing.T) (string, []msRequest) {
 	t.Helper()
@@ -86,62 +90,39 @@ func TestMemberStateSessionCases(t *testing.T) {
 	}
 
 	cleared := first(func(r msRequest) bool { return r.Endpoint == "savePlayQueue" && len(r.Params) == 0 })
+	nowPlaying := first(func(r msRequest) bool { return r.Endpoint == "getNowPlaying" && r.Format == "json" })
+	afterClear := false
+	if cleared >= 0 {
+		rest := reqs[cleared+1:]
+		at := slices.IndexFunc(rest, func(r msRequest) bool { return r.Endpoint == "getPlayQueue" && r.Format == "json" })
+		afterClear = at >= 0 && !slices.ContainsFunc(rest[:at], save)
+	}
+	some := func(ok func(msRequest) bool) bool { return first(ok) >= 0 }
+	unknown := func(ids []string) bool { return slices.ContainsFunc(ids, func(s string) bool { return !symbolic(s) }) }
 	cases := []struct {
 		name string
-		ok   func() bool
+		ok   bool
 	}{
-		{"L-03 getNowPlaying before any report", func() bool {
-			at := first(func(r msRequest) bool { return r.Endpoint == "getNowPlaying" && r.Format == "json" })
-			s := first(scrobble)
-			return at >= 0 && (s < 0 || at < s)
-		}},
-		{"L-41 scrobble with submission=false", func() bool {
-			return first(func(r msRequest) bool { return scrobble(r) && r.is("submission", "false") }) >= 0
-		}},
-		{"L-42 scrobble with three ids", func() bool {
-			return first(func(r msRequest) bool {
-				ids := r.values("id")
-				return scrobble(r) && len(ids) == 3 && !slices.ContainsFunc(ids, func(s string) bool { return !symbolic(s) })
-			}) >= 0
-		}},
-		{"L-43 scrobble with an unknown id", func() bool {
-			return first(func(r msRequest) bool {
-				return scrobble(r) && r.has("id") && slices.ContainsFunc(r.values("id"), func(s string) bool { return !symbolic(s) })
-			}) >= 0
-		}},
-		{"L-44 scrobble with submission=maybe", func() bool {
-			return first(func(r msRequest) bool { return scrobble(r) && r.is("submission", "maybe") }) >= 0
-		}},
-		{"L-45 savePlayQueue with no id", func() bool { return cleared >= 0 }},
-		{"L-46 ids without current", func() bool {
-			return first(func(r msRequest) bool { return save(r) && r.has("id") && !r.has("current") }) >= 0
-		}},
-		{"L-46 a current outside the ids", func() bool {
-			return first(func(r msRequest) bool {
-				c := r.values("current")
-				return save(r) && r.has("id") && len(c) == 1 && !slices.Contains(r.values("id"), c[0])
-			}) >= 0
-		}},
-		{"L-47 savePlayQueue with an unknown id", func() bool {
-			return first(func(r msRequest) bool {
-				return save(r) && slices.ContainsFunc(r.values("id"), func(s string) bool { return !symbolic(s) })
-			}) >= 0
-		}},
-		{"L-48 getPlayQueue after the clear", func() bool {
-			if cleared < 0 {
-				return false
-			}
-			rest := reqs[cleared+1:]
-			at := slices.IndexFunc(rest, func(r msRequest) bool { return r.Endpoint == "getPlayQueue" && r.Format == "json" })
-			return at >= 0 && !slices.ContainsFunc(rest[:at], save)
-		}},
-		{"L-49 savePlayQueue with position=-5", func() bool {
-			return first(func(r msRequest) bool { return save(r) && r.is("position", "-5") }) >= 0
-		}},
+		{"L-03 getNowPlaying before any report", nowPlaying >= 0 && (first(scrobble) < 0 || nowPlaying < first(scrobble))},
+		{"L-41 scrobble with submission=false", some(func(r msRequest) bool { return scrobble(r) && r.is("submission", "false") })},
+		{"L-42 scrobble with three ids", some(func(r msRequest) bool {
+			return scrobble(r) && len(r.values("id")) == 3 && !unknown(r.values("id"))
+		})},
+		{"L-43 scrobble with an unknown id", some(func(r msRequest) bool { return scrobble(r) && unknown(r.values("id")) })},
+		{"L-44 scrobble with submission=maybe", some(func(r msRequest) bool { return scrobble(r) && r.is("submission", "maybe") })},
+		{"L-45 savePlayQueue with no id", cleared >= 0},
+		{"L-46 ids without current", some(func(r msRequest) bool { return save(r) && r.has("id") && !r.has("current") })},
+		{"L-46 a current outside the ids", some(func(r msRequest) bool {
+			c := r.values("current")
+			return save(r) && r.has("id") && len(c) == 1 && !slices.Contains(r.values("id"), c[0])
+		})},
+		{"L-47 savePlayQueue with an unknown id", some(func(r msRequest) bool { return save(r) && unknown(r.values("id")) })},
+		{"L-48 getPlayQueue after the clear", afterClear},
+		{"L-49 savePlayQueue with position=-5", some(func(r msRequest) bool { return save(r) && r.is("position", "-5") })},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if !c.ok() {
+			if !c.ok {
 				t.Error("no request in the spec makes this case")
 			}
 		})

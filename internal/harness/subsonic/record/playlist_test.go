@@ -1,21 +1,16 @@
 package record
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/glw907/dubplate/internal/harness/subsonic/fixture"
 	"github.com/glw907/dubplate/internal/harness/subsonic/session"
-	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
 // playlistOracle mints a playlist id for each createPlaylist that names
@@ -61,32 +56,15 @@ func (o *playlistOracle) asked() []string {
 }
 
 // playlistRun records spec against two playlist oracles, one per prefix.
+// It reuses newRecordRun's configuration and points its servers at the
+// playlist oracles, since Start reads each canned oracle's URL when called.
 func playlistRun(t *testing.T, spec string) (out string, nd, gon *playlistOracle, err error) {
 	t.Helper()
-	dir := t.TempDir()
-	specPath := filepath.Join(dir, "spec.json")
-	if err := os.WriteFile(specPath, []byte(spec), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	r := newRecordRun(t, spec, cannedOptions{}, cannedOptions{})
 	nd = newPlaylistOracle(t, "nd-", cannedNavidromeVersion)
 	gon = newPlaylistOracle(t, "g-", cannedGonicVersion)
-	out = filepath.Join(dir, "session")
-	mk := func(name, url, digest string) Server {
-		return Server{
-			Name:        name,
-			Client:      &opensubsonic.Client{BaseURL: url, User: "admin", Password: "pw", ClientName: "t"},
-			ImageDigest: digest,
-		}
-	}
-	err = Run(t.Context(), Config{
-		Spec:        specPath,
-		Out:         out,
-		Collections: []fixture.Collection{{Name: "music", Manifest: fixtureManifest("manifest.json")}},
-		Start: func(context.Context, []fixture.BuiltCollection) ([]Server, func(), error) {
-			return []Server{mk("navidrome", nd.URL, pinnedNavidrome), mk("gonic", gon.URL, pinnedGonic)}, func() {}, nil
-		},
-	})
-	return out, nd, gon, err
+	r.nd.URL, r.gon.URL = nd.URL, gon.URL
+	return r.out, nd, gon, Run(t.Context(), r.cfg)
 }
 
 func TestPlaylistReference(t *testing.T) {
