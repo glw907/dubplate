@@ -27,9 +27,9 @@ type Config struct {
 }
 
 // A Service keeps the plays and the now-playing rows in its store. Every
-// method takes the signed-in member, and the app password they signed in
-// with, as the caller, and reads or writes only the caller's rows. It is
-// safe for concurrent use.
+// method takes the signed-in member as the caller, and each write the
+// app password they signed in with, and reads or writes only the
+// caller's rows. It is safe for concurrent use.
 type Service struct {
 	cfg Config
 }

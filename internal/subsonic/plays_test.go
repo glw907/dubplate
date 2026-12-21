@@ -1,6 +1,7 @@
 package subsonic
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -245,4 +246,61 @@ func TestNowPlaying(t *testing.T) {
 			t.Errorf("entries = %v, want Moment's Notice alone", got)
 		}
 	})
+
+	// member's second app password reported Hoot, 61 seconds long, a
+	// minute before; the fixture signs member in through the first, so
+	// the row is planted.
+	second := mustID("7a000000000000000000000000000003")
+	f.exec(t, `INSERT INTO app_passwords (id, user_id, name, secret, lookup, key_id, created_at)
+		VALUES (?, ?, 'Feishin', zeroblob(52), randomblob(32), zeroblob(8), 1)`, second, f.member)
+	f.exec(t, `INSERT INTO now_playing (credential_id, user_id, track_id, player, reported_at) VALUES (?, ?, ?, 'Feishin', ?)`,
+		second, f.member, f.demoOne, reported.Add(-time.Minute).UnixMicro())
+	momentsNotice := nowPlayingWant(f.blueTwo, "Moment's Notice", 0, 1, "test")
+	tests = []struct {
+		name     string
+		after    time.Duration
+		username string
+		want     []heardEntry
+	}{
+		{"two app passwords answer two entries, newest first", 0, "member",
+			[]heardEntry{momentsNotice, nowPlayingWant(f.demoOne, "Hoot", 1, 2, "Feishin")}},
+		{"another member sees neither", 0, "other", []heardEntry{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := f.nowPlaying(t, tt.username)
+			if !slices.EqualFunc(got, tt.want, func(a, b heardEntry) bool { return a.String() == b.String() }) {
+				t.Errorf("entries = %v, want %v", got, tt.want)
+			}
+		})
+	}
+
+	t.Run("a song hidden after its report drops out", func(t *testing.T) {
+		// other makes the Library private, so member can no longer see
+		// Moment's Notice; their own Demo Tape stays.
+		f.exec(t, `UPDATE collections SET visibility = 'private' WHERE id = ?`, mustID("c0000000000000000000000000000001"))
+		want := []heardEntry{nowPlayingWant(f.demoOne, "Hoot", 1, 1, "Feishin")}
+		if got := f.nowPlaying(t, "member"); !slices.EqualFunc(got, want, func(a, b heardEntry) bool { return a.String() == b.String() }) {
+			t.Errorf("entries = %v, want %v", got, want)
+		}
+	})
+}
+
+// nowPlayingWant is the entry member sees for song, reported minutesAgo
+// minutes before, as the playerId-th entry, on player.
+func nowPlayingWant(song id.ID, title string, minutesAgo, playerID int, player string) heardEntry {
+	return heardEntry{ID: song.String(), Title: title, Username: "member",
+		MinutesAgo: &minutesAgo, PlayerID: &playerID, PlayerName: player}
+}
+
+func (f *playsFixture) exec(t *testing.T, query string, args ...any) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	if err := f.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, query, args...)
+		return err
+	}); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
 }
