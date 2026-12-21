@@ -14,7 +14,7 @@ leaves the row as it was: the pictures are extra to the upload, which
 has already gone in.
 -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { ROW_PICTURES } from '#lib/copy/pictures.js';
   import {
     getSubmissionPictures,
@@ -47,6 +47,7 @@ has already gone in.
     opener: string;
   }
 
+  let pictures = $state<SubmissionPictures | null>(null);
   let picking = $state<Picking | null>(null);
   // Bumped after a change, so the read below runs again.
   let reads = $state(0);
@@ -54,8 +55,6 @@ has already gone in.
   let returnTo: string | null = null;
 
   const row = $derived(uploads.list.find((r) => r.submissionId === submissionId) ?? null);
-  // The store keeps each read, so the row's sleeve shows the library's cover from it.
-  const pictures = $derived(row?.pictures ?? null);
   const album = $derived(row === null ? '' : row.album || row.name);
   const unlisted = $derived(row?.kind === 'unlisted');
   const nameId = $derived(`upload-${submissionId}-name`);
@@ -89,8 +88,6 @@ has already gone in.
     void reads;
     let live = true;
     let failures = 0;
-    // Each mount reads afresh, and keeps reading until this mount's own read has nothing left to find.
-    let latest: SubmissionPictures | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const looking = (p: SubmissionPictures | null): boolean =>
       p === null || p.cover.state === 'looking' || p.artists.some((a) => a.state === 'looking');
@@ -99,7 +96,7 @@ has already gone in.
       if (!live) return;
       if (result.kind === 'ok') {
         failures = 0;
-        latest = result.value;
+        pictures = result.value;
         uploads.picturesRead(submissionId, result.value);
         if (returnTo !== null) {
           const opener = returnTo;
@@ -114,7 +111,7 @@ has already gone in.
         returnTo = null;
       }
       // A failed read is tried again while there is something to wait for, a few times over.
-      if (looking(latest) && failures < MAX_FAILURES) timer = setTimeout(() => void read(), POLL_MS);
+      if (looking(untrack(() => pictures)) && failures < MAX_FAILURES) timer = setTimeout(() => void read(), POLL_MS);
     };
     void read();
     return () => {

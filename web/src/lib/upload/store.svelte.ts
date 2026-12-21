@@ -137,9 +137,7 @@ export class Upload {
   mismatch = $state<string | null>(null);
   /** The album's picture as the page drew it from the picked files, a `data:` URL, or null. */
   drawn = $state<string | null>(null);
-  /** The upload's pictures as the server last answered them, or null until a read lands. */
-  pictures = $state.raw<SubmissionPictures | null>(null);
-  /** The library's cover as the latest read that found one named it, kept while a later read looks again. */
+  /** The library's cover as the latest pictures read that found one named it, kept while a later read looks again. */
   libraryCover = $state<string | null>(null);
   /**
    * The sleeve's picture: the library's cover once there is one, in
@@ -327,11 +325,10 @@ class Uploads {
     row.drawn = await sleeveArt(container, picked);
   }
 
-  /** Keeps the latest read of the pictures of the upload `submissionId`, which the row's sleeve draws from. */
+  /** Takes a read of the pictures of the upload `submissionId`, whose found cover the row's sleeve shows. */
   picturesRead(submissionId: string, pictures: SubmissionPictures): void {
     const row = this.list.find((r) => r.submissionId === submissionId);
     if (!row) return;
-    row.pictures = pictures;
     const { cover } = pictures;
     if (cover.state === 'found' && cover.hash !== null) row.libraryCover = pictureURL(cover.hash);
   }
