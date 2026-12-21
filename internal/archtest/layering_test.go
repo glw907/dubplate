@@ -43,7 +43,9 @@ type layer struct {
 // owners. The app password store sits below the music API that signs in
 // through it, so it reaches no operation, session, or settings code; its
 // operations live in internal/apppass/apppassops. The tokens leaf reaches nothing but the atomic writer, so no token can
-// travel into the store, a setting, or a backup through an import.
+// travel into the store, a setting, or a backup through an import. The
+// five packages that own a member's state sit below the music API and
+// the operations that call them (record 0089).
 var layers = []layer{
 	{
 		name:    "server",
@@ -107,6 +109,11 @@ var layers = []layer{
 		pattern:   "./internal/subsonic",
 		forbidden: internal("intake", "ops", "webapp", "auth"),
 	},
+	{name: "stars", pattern: "./internal/stars", forbidden: memberStateForbidden},
+	{name: "plays", pattern: "./internal/plays", forbidden: memberStateForbidden},
+	{name: "playlist", pattern: "./internal/playlist", forbidden: memberStateForbidden},
+	{name: "playqueue", pattern: "./internal/playqueue", forbidden: memberStateForbidden},
+	{name: "notes", pattern: "./internal/notes", forbidden: memberStateForbidden},
 	{name: "engine/autotag", pattern: "./internal/engine/autotag", forbidden: internal("pictures")},
 	{name: "engine/matcher", pattern: "./internal/engine/matcher", forbidden: internal("pictures")},
 	{name: "engine/musicbrainz", pattern: "./internal/engine/musicbrainz", forbidden: internal("pictures")},
@@ -295,6 +302,35 @@ func TestLayerCheckFiresOnItsOwnListing(t *testing.T) {
 			listing := strings.Join(tt.listing, "\n")
 			if got := tt.layer.violations(listed(listing)); !slices.Equal(got, tt.want) {
 				t.Errorf("violations = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// memberStateForbidden is what a member-state package may not reach:
+// the music API, the server shell, sessions, operations, the web app,
+// and intake.
+var memberStateForbidden = internal("subsonic", "serve", "auth", "ops", "webapp", "intake")
+
+// memberStateLayers names the rows of [layers] for the five packages
+// that own a member's state.
+var memberStateLayers = []string{"stars", "plays", "playlist", "playqueue", "notes"}
+
+// TestMemberStateLayers proves each member-state row exists and forbids
+// every package that serves or authorizes a request, and intake, in a
+// canned listing, so a row cannot pass by forbidding nothing.
+//
+// Mutation: a layer row that forbids nothing.
+func TestMemberStateLayers(t *testing.T) {
+	listing := internal("subsonic", "serve", "auth", "ops/opshttp", "webapp", "intake/gate")
+	for _, name := range memberStateLayers {
+		t.Run(name, func(t *testing.T) {
+			i := slices.IndexFunc(layers, func(l layer) bool { return l.name == name })
+			if i < 0 {
+				t.Fatalf("layers has no row named %s", name)
+			}
+			if got := layers[i].violations(listing); !slices.Equal(got, listing) {
+				t.Errorf("violations = %v, want every one of %v", got, listing)
 			}
 		})
 	}

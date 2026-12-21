@@ -40,6 +40,10 @@ var migrationTables = map[int][]string{
 	18: {"search_index"},
 	19: {"volume_notices", "served"},
 	20: {"share_listeners", "shares"},
+	21: {
+		"album_notes", "play_queue_entries", "play_queues", "playlist_collaborators", "playlist_entries",
+		"playlists", "now_playing", "plays", "ratings", "stars",
+	},
 }
 
 // migrationUndo names, per migration file's version, the statements
@@ -90,6 +94,7 @@ var migrationUndo = map[int][]string{
 		"ALTER TABLE albums DROP COLUMN origin_dir", "ALTER TABLE tracks DROP COLUMN origin_path",
 	},
 	14: {"ALTER TABLE albums DROP COLUMN cover_hash"},
+	21: {"DROP INDEX app_passwords_id_user"},
 	// The triggers write search_index, so they go before the table.
 	18: {
 		"DROP TRIGGER artists_search", "DROP TRIGGER albums_search", "DROP TRIGGER tracks_search",
