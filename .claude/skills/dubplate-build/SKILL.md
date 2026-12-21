@@ -107,9 +107,12 @@ fallback is `gh run watch <run id> --exit-status`.
 `auth-data`: `internal/auth/**`, `internal/serve/**`, `internal/webapp/**`, `internal/ops/**`,
 `internal/store/migrations/**`, `cmd/dubplate-server/**`, `internal/intake/**`,
 `internal/pictures/**`, `internal/catalog/**`, `internal/subsonic/**`, `internal/apppass/**`,
-`internal/copies/**`, `internal/volume/**`, `internal/share/**`, `web/src/routes/{login,members}/**`, and `systemd/**`.
+`internal/copies/**`, `internal/volume/**`, `internal/share/**`, `internal/stars/**`, `internal/plays/**`,
+`internal/playlist/**`, `internal/playqueue/**`, `internal/notes/**`, `web/src/routes/{login,members}/**`, and
+`systemd/**`.
 The five playback packages serve the music API, its credentials, the lossy copies, served volume, and the one
-anonymous route that serves audio.
+anonymous route that serves audio. The five member-state packages hold each member's stars and ratings, plays and
+now-playing, playlists and their editors, saved play queue, and album notes.
 `internal/catalog/**` writes the library's rows and admits albums into its folders. `internal/ops/**` holds the
 `/api/v1` authorization layer (`opshttp`) and the admin seam that writes roster audits.
 `internal/intake/**` is the tus wrapper, the gate over member-supplied bytes, and the worker: the upload
