@@ -77,8 +77,12 @@ func (s *Service) Star(ctx context.Context, member identity.UserID, items []Item
 	now := s.cfg.Now().UnixMicro()
 	err := s.write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		for _, it := range items {
-			if _, err := tx.Exec(ctx, `INSERT OR IGNORE INTO stars (id, user_id, `+column[it.Kind]+`, starred_at)
-				VALUES (?, ?, ?, ?)`, id.New(), member, it.ID, now); err != nil {
+			// Only a second star of one item is ignored, by the item's
+			// unique index; any other refusal fails the batch.
+			col := column[it.Kind]
+			if _, err := tx.Exec(ctx, `INSERT INTO stars (id, user_id, `+col+`, starred_at) VALUES (?, ?, ?, ?)
+				ON CONFLICT (`+col+`, user_id) WHERE `+col+` IS NOT NULL DO NOTHING`,
+				id.New(), member, it.ID, now); err != nil {
 				return err
 			}
 		}

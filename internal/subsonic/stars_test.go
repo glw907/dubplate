@@ -1,11 +1,14 @@
 package subsonic
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/glw907/dubplate/internal/store"
 )
 
 // starredItem is the part of a song, album, or artist a stars test reads.
@@ -262,5 +265,42 @@ func TestStars(t *testing.T) {
 			t.Errorf("other's getSong after refused ratings = %+v, want userRating 5", got)
 		}
 		wantError(t, f.as("member", "setRating?f=json&id="+f.secretOne.String()+"&rating=4"), 70, notFoundMessage)
+	})
+
+	t.Run("an offset past every album answers an empty page", func(t *testing.T) {
+		for _, kind := range []string{"starred", "highest"} {
+			list := readStarsAnswer(t, f.as("member",
+				"getAlbumList?f=json&type="+kind+"&size=10&offset=9223372036854775807")).Response.AlbumList
+			if list == nil || len(list.Album) != 0 {
+				t.Errorf("%s with the largest offset = %+v, want an empty list", kind, list)
+			}
+		}
+	})
+
+	t.Run("a star or a rating on an item later hidden leaves every list", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		err := f.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE collections SET visibility = 'private' WHERE name = 'Library'`)
+			return err
+		})
+		if err != nil {
+			t.Fatalf("hide the Library: %v", err)
+		}
+		got := readStarsAnswer(t, f.as("member", "getStarred2?f=json")).Response.Starred2
+		if got == nil || len(got.Album) != 0 || !slices.Equal(itemIDs(got.Artist), []string{f.nightOwls.String()}) ||
+			len(got.Song) != 0 {
+			t.Errorf("member's getStarred2 with the Library hidden = %+v, want Night Owls alone", got)
+		}
+		for _, tt := range []struct{ kind, want string }{{"starred", ""}, {"highest", f.demoTape.String()}} {
+			list := readStarsAnswer(t, f.as("member", "getAlbumList?f=json&type="+tt.kind)).Response.AlbumList
+			want := []string{}
+			if tt.want != "" {
+				want = []string{tt.want}
+			}
+			if list == nil || !slices.Equal(itemIDs(list.Album), want) {
+				t.Errorf("member's %s with the Library hidden = %+v, want %v", tt.kind, list, want)
+			}
+		}
 	})
 }

@@ -3,6 +3,7 @@ package subsonic
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 
 	"github.com/glw907/dubplate/internal/catalog"
@@ -257,21 +258,38 @@ func starsAlbumList(c *call, kind string, q catalog.AlbumQuery) ([]catalog.Album
 		list = svc.Rated
 	}
 	ids, err := list(ctx, c.member.User, stars.Album)
-	if err != nil {
+	if err != nil || len(ids) == 0 || q.Size == 0 {
 		return nil, err
 	}
-	albums, err := catalog.AlbumsByID(ctx, c.s.cfg.Store, c.viewer(), ids)
-	if err != nil {
-		return nil, err
+	var in map[id.ID]bool
+	if q.Folder != 0 {
+		if in, err = c.folderAlbums(q.Folder); err != nil {
+			return nil, err
+		}
 	}
-	if q.Folder != 0 && len(albums) > 0 {
-		in, err := c.folderAlbums(q.Folder)
+	// The ids are resolved a chunk at a time, and the walk stops once
+	// the page is full, so a small page never reads every album.
+	var page []catalog.AlbumView
+	skip := q.Offset
+	for chunk := range slices.Chunk(ids, maxListSize) {
+		albums, err := catalog.AlbumsByID(ctx, c.s.cfg.Store, c.viewer(), chunk)
 		if err != nil {
 			return nil, err
 		}
-		albums = keep(albums, albumKey, in)
+		if in != nil {
+			albums = keep(albums, albumKey, in)
+		}
+		if skip >= len(albums) {
+			skip -= len(albums)
+			continue
+		}
+		page = append(page, albums[skip:min(len(albums), skip+q.Size-len(page))]...)
+		skip = 0
+		if len(page) == q.Size {
+			break
+		}
 	}
-	return albums[min(q.Offset, len(albums)):min(q.Offset+q.Size, len(albums))], nil
+	return page, nil
 }
 
 func albumKey(a catalog.AlbumView) id.ID { return a.ID }
