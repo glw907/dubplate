@@ -68,6 +68,21 @@ var tableOwners = map[string]tableOwner{
 	"shares":          {dir: "internal/share"},
 	"share_listeners": {dir: "internal/share"},
 
+	"stars":   {dir: "internal/stars"},
+	"ratings": {dir: "internal/stars"},
+
+	"plays":       {dir: "internal/plays"},
+	"now_playing": {dir: "internal/plays"},
+
+	"playlists":              {dir: "internal/playlist"},
+	"playlist_entries":       {dir: "internal/playlist"},
+	"playlist_collaborators": {dir: "internal/playlist"},
+
+	"play_queues":        {dir: "internal/playqueue"},
+	"play_queue_entries": {dir: "internal/playqueue"},
+
+	"album_notes": {dir: "internal/notes"},
+
 	"migrations": {dir: "internal/store"},
 
 	"member_overrides": {round: "library"},
