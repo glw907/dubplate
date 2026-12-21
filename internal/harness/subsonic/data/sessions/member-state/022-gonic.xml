@@ -1,0 +1,8 @@
+<subsonic-response status="ok" version="1.15.0" xmlns="http://subsonic.org/restapi" type="gonic" serverVersion="0.22.0" openSubsonic="true">
+    <playlist id="pl-MS8xNzk3ODMyNTQyMjgxLTE3OTc4MzI1NDIyODEubTN1" name="Probe list" comment="Probe comment" owner="admin" songCount="1" created="2026-12-21T05:55:42.289964256Z" changed="2026-12-21T05:55:42.289964256Z" duration="2" public="false">
+        <entry id="tr-7" album="Single Disc" albumId="al-5" artist="Alpha Artist" artistId="ar-1" displayArtist="Alpha Artist feat. Guest Singer" displayAlbumArtist="" bitRate="49" contentType="audio/flac" coverArt="al-5" created="2026-12-21T05:55:37.413778208Z" duration="2" isDir="false" isVideo="false" parent="al-5" path="Alpha Artist/Single Disc/03 Together.flac" size="21127" suffix="flac" title="Together" track="3" discNumber="1" type="music" year="2001" musicBrainzId="" playCount="1">
+            <artists id="ar-1" name="Alpha Artist"></artists>
+            <artists id="ar-2" name="Guest Singer"></artists>
+        </entry>
+    </playlist>
+</subsonic-response>
