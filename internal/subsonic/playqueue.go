@@ -52,11 +52,9 @@ func savePlayQueue(c *call) {
 		return
 	}
 	// A song named twice plays from its first place in the queue.
-	current := -1
-	if v, err := id.Parse(text); err == nil {
-		current = slices.Index(tracks, v)
-	}
-	if current < 0 {
+	v, err := id.Parse(text)
+	current := slices.Index(tracks, v)
+	if err != nil || current < 0 {
 		c.invalid("current")
 		return
 	}
