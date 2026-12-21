@@ -27,20 +27,22 @@ orpheus, the household's shared server, whose host contract household-it's `role
 comes from this workstation."), and the pavilion Navidrome, a stopgap, retires once dubplate launches.
 
 ## Next action
-1. Milestones `catalog` and `playback` are landed. `catalog` (17 tasks, PRs #93 to #114) admits an album into the
-   library and brings in music already on disk. `playback` (spec `docs/specs/2026-12-16-playback.md`, 23 tasks,
-   PRs #115 to #139, 2026-12-17 to 2026-12-19) lets a music app sign in with an app password and play a track from
-   the original or a lossy copy, and it adds the admin's app-password and listening-volume pages, share links with
-   the public `listen` page, and a harness that grades dubplate against Navidrome. Records 0072 to 0088 are in
-   `docs/decisions/`. Findings are BACKLOG #354 to #382 and #383 to #394. Four of the catalog findings need Geoff's
-   ruling: #357, #368, #370, and #373.
-2. Next is milestone `queue` (the decision queue under `strict`, streamer slices 7 and 8). It has no spec yet.
-   Two playback items must land before `launch`: #390 (ffmpeg parses uploaded audio with all of serve's access) and
-   #392 (the cover-sizing queue has no bound). #393 holds the Navidrome findings that `oracle-fix` left unledgered.
+1. Milestones `catalog` and `playback` are landed: `catalog` (17 tasks, PRs #93 to #114) admits albums and brings
+   in music already on disk; `playback` (23 tasks, PRs #115 to #139) lets a music app sign in and play, with app
+   passwords, listening volume, and share links. Records 0072 to 0088 are in `docs/decisions/`. Of the catalog
+   findings, only #373 still waits on Geoff's ruling.
+2. Spec `docs/specs/2026-12-19-member-state.md` is approved (Geoff, 2026-12-20): 30 tasks that build the music-app
+   half of streamer slice 7 (stars, ratings, playlists with editors, the play queue, scrobble, album notes), the
+   "Your albums" and "Playlists" pages, and the new header, after a web lane that consolidates the shared parts.
+   Its design is `docs/research/2026-12-19-member-state-mockup/`. It runs overnight under Geoff's advance word,
+   which its "Merge terms" define. It launches once workstation PR #353 and dubplate PR #140 (the member-state
+   packages join the Ask-only list and the risk map) are merged. Launch prompt:
+   `Start the chain for docs/specs/2026-12-19-member-state.md by building-from-specs "Chains" with a usage ceiling of 95 percent: run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-19-member-state.md, by building-from-specs "Chains".`
+   The rest of `queue` (the decision queue, slice 8) has no spec yet. #390 and #391 must land before `launch`.
 3. Spec `docs/specs/2026-12-15-launch-groundwork.md` is built (PRs #102 to #105, 2026-12-16): nothing reached
    orpheus. Its findings are BACKLOG #344 to #353; it closed #13, #106, #107, #204, and #337.
-4. Workstation PRs #334 (`internal/catalog/**` joins dubplate's Ask-only list in `claude-show-merge`) and #351 (a
-   chain tick sends a stopped or conflicting task back once) wait for Geoff's merge.
+4. Workstation PR #334 (`internal/catalog/**` in dubplate's Ask-only list, a glob `main` already carries) waits for
+   Geoff. The dotfiles gate is red on `main`: cairn-cms's Ask-only list lacks `cloudflare.config.ts` (PR #353's body).
 5. Supporters, buy links, the artist's website, and each member's mark belong to `library` (#332); uploaded profile
    pictures are in `IDEAS.md`. A fuller copy of an incomplete album waits for `queue`'s replace decision.
 6. At `launch`, Geoff enters the Discogs token on "Covers and photos"; no template row or shell step carries it.
