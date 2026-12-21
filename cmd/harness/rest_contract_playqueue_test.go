@@ -21,8 +21,8 @@ import (
 // formats: JSON through jsonrule and XML through xmlrule, over the
 // pinned OpenAPI document. Fixture state: populated, the browse
 // library; member's queue starts empty and other's holds a Blue Train
-// song twice, the second current, 1500 ms in, so the rows read both an
-// empty and a saved queue.
+// song twice, its first place current, 1500 ms in, so the rows read
+// both an empty and a saved queue.
 func TestRestContractPlayQueue(t *testing.T) {
 	paths, err := defaultSubsonicPaths()
 	if err != nil {
