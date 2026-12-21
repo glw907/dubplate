@@ -130,30 +130,20 @@ func scanAlbum(rows *sql.Rows) (AlbumView, error) {
 // resolves. An artist nothing v can see credits returns [ErrNotFound],
 // so an artist only hidden music credits is not known.
 func ArtistAlbums(ctx context.Context, h *store.Handle, v Viewer, artist id.ID) (Artist, []AlbumView, error) {
+	artists, err := ArtistsByID(ctx, h, v, []id.ID{artist})
+	if err != nil {
+		return Artist{}, nil, err
+	}
+	if len(artists) == 0 {
+		return Artist{}, nil, ErrNotFound
+	}
 	albums, err := store.QueryAll(ctx, h, scanAlbum, `SELECT `+albumColumns+` FROM albums a
 		WHERE a.id IN (SELECT album_id FROM album_artists WHERE artist_id = ?) AND a.collection_id IN (`+visible+`)
 		ORDER BY coalesce(a.year, 0), a.title_sort_key, a.id`, artist, string(v))
 	if err != nil {
 		return Artist{}, nil, fmt.Errorf("read artist %s's albums: %w", artist, err)
 	}
-	if len(albums) == 0 {
-		var credited bool
-		err := h.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM track_artists ta JOIN tracks t ON t.id = ta.track_id
-			WHERE ta.artist_id = ? AND t.collection_id IN (`+visible+`))`, artist, string(v)).Scan(&credited)
-		if err != nil {
-			return Artist{}, nil, fmt.Errorf("read artist %s's tracks: %w", artist, err)
-		}
-		if !credited {
-			return Artist{}, nil, ErrNotFound
-		}
-	}
-	a := Artist{ID: artist, AlbumCount: len(albums)}
-	err = h.QueryRow(ctx, `SELECT name, sort_name, sort_key, coalesce(mb_artist_id, '') FROM artists WHERE id = ?`, artist).
-		Scan(&a.Name, &a.SortName, &a.SortKey, &a.MBID)
-	if err != nil {
-		return Artist{}, nil, fmt.Errorf("read artist %s: %w", artist, err)
-	}
-	return a, albums, nil
+	return artists[0], albums, nil
 }
 
 // A SongView is one track as browsing shows it. Credits are every artist
@@ -226,10 +216,9 @@ func scanSong(rows interface{ Scan(dest ...any) error }) (SongView, error) {
 // AlbumSongs returns album and its tracks, by disc and track, when v can
 // see it, and [ErrNotFound] when not.
 func AlbumSongs(ctx context.Context, h *store.Handle, v Viewer, album id.ID) (AlbumView, []SongView, error) {
-	albums, err := store.QueryAll(ctx, h, scanAlbum, `SELECT `+albumColumns+` FROM albums a
-		WHERE a.id = ? AND a.collection_id IN (`+visible+`)`, album, string(v))
+	albums, err := AlbumsByID(ctx, h, v, []id.ID{album})
 	if err != nil {
-		return AlbumView{}, nil, fmt.Errorf("read album %s: %w", album, err)
+		return AlbumView{}, nil, err
 	}
 	if len(albums) == 0 {
 		return AlbumView{}, nil, ErrNotFound
@@ -245,15 +234,14 @@ func AlbumSongs(ctx context.Context, h *store.Handle, v Viewer, album id.ID) (Al
 
 // ReadSong returns track when v can see it, and [ErrNotFound] when not.
 func ReadSong(ctx context.Context, h *store.Handle, v Viewer, track id.ID) (SongView, error) {
-	s, err := scanSong(h.QueryRow(ctx, `SELECT `+songColumns+` FROM tracks t JOIN albums a ON a.id = t.album_id
-		WHERE t.id = ? AND t.collection_id IN (`+visible+`)`, track, string(v)))
-	if errors.Is(err, sql.ErrNoRows) {
+	songs, err := SongsByID(ctx, h, v, []id.ID{track})
+	if err != nil {
+		return SongView{}, err
+	}
+	if len(songs) == 0 {
 		return SongView{}, ErrNotFound
 	}
-	if err != nil {
-		return SongView{}, fmt.Errorf("read track %s: %w", track, err)
-	}
-	return s, nil
+	return songs[0], nil
 }
 
 // A Genre is one genre tag the tracks v can see carry, with the count
