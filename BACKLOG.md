@@ -1051,10 +1051,6 @@ Swept first. Each sweep places these items or drops them.
   CI on commit `8ce62ee1` of PR #141 (`schema`, a records-only change) failed `TestRendered/pictures/real-server` with "accepted false"; a rerun passed. A rendered row that fails with no code change wastes a 40-minute CI run and can stall a chain's merge. Found by `schema` (PR #141).
   Placement: unplaced.
 
-- [ ] **#421** Fix record 0091's text in the member-state research file `#bug` `#streamer` *(2026-12-20)*
-  `docs/research/2026-12-19-member-state.md`, "Proposed records" item 0091, still holds the text before Geoff's 2026-12-20 ruling, so `recmatch 0091` prints `no match` against the accepted `docs/decisions/0091-*.md`. Any later task or check that runs `recmatch 0091` fails until the research text matches. Found by `schema` (PR #141).
-  Placement: unplaced.
-
 - [ ] **#422** Bound scrobble rows for each app password `#improvement` `#security` `#streamer` *(2026-12-20)*
   `scrobble` inserts a `plays` row for every call, so a looping client grows the table without bound (about 20 MB for each 100,000 rows). Cap submissions for each password in a window. Owner: the `plays` task. Found by the `schema` security review (PR #141).
   Placement: unplaced.

@@ -2,6 +2,10 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#421** Fix record 0091's text in the member-state research file `#bug` `#streamer` *(2026-12-20 → 2026-12-21)*
+  `docs/research/2026-12-19-member-state.md`, "Proposed records" item 0091, still holds the text before Geoff's 2026-12-20 ruling, so `recmatch 0091` prints `no match` against the accepted `docs/decisions/0091-*.md`. Any later task or check that runs `recmatch 0091` fails until the research text matches. Found by `schema` (PR #141).
+  Done: research item 0091's Decision text now equals `docs/decisions/0091-*.md`; `recmatch 0091` prints `match`.
+
 - [x] **#403** Return `coverArt` on browse answers `#bug` `#infra` *(2026-12-19)*
   Browse answers in `internal/subsonic` carry no `coverArt` field, so clients that ask for art only through it never call `getCoverArt` and show no covers. Found by the `art` review (PR #131).
   *(swept 2026-12-20)*
