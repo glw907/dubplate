@@ -176,6 +176,27 @@ func TestPlaylistEdits(t *testing.T) {
 		wantError(t, f.as("member", update+"1&songIdToAdd="+a), 70, "The requested data was not found.")
 	})
 
+	t.Run("an edit that changes nothing leaves changed alone", func(t *testing.T) {
+		before := f.header(t, "member", mine.ID)
+		f.now = f.now.Add(time.Hour)
+		wantOK(t, f.as("member", update+mine.ID))
+		wantOK(t, f.as("member", update+mine.ID+"&name=Monday+dub&public=true"))
+		if after := f.header(t, "member", mine.ID); after.Changed != before.Changed {
+			t.Errorf("changed moved from %s to %s on edits that change nothing", before.Changed, after.Changed)
+		}
+	})
+
+	t.Run("an editor cannot change a removed owner's playlist", func(t *testing.T) {
+		f.exec(t, `UPDATE users SET tombstoned_at = 1 WHERE username = 'other'`)
+		defer f.exec(t, `UPDATE users SET tombstoned_at = NULL WHERE username = 'other'`)
+		wantError(t, f.as("member", update+shared.ID+"&songIdToAdd="+a), 70, "The requested data was not found.")
+		wantError(t, f.as("member", "createPlaylist?f=json&playlistId="+shared.ID+"&songId="+a),
+			70, "The requested data was not found.")
+		if got := f.stored(t, shared.ID); !slices.Equal(got, []string{b, f.secretOne.String(), b}) {
+			t.Errorf("after refused edits on a removed owner's playlist, it holds %v", got)
+		}
+	})
+
 	t.Run("a playlist id is required", func(t *testing.T) {
 		wantError(t, f.as("member", "updatePlaylist?f=json&songIdToAdd="+a), 10, "Required parameter is missing: playlistId.")
 	})

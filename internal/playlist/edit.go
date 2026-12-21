@@ -42,11 +42,12 @@ type Edit struct {
 
 // Update applies e to the playlist, its songs as the caller sees them
 // through canSee, and moves its changed time. It returns [ErrNotFound]
-// for a playlist the caller cannot see, [ErrNotEditor] for one they may
+// for a playlist the caller cannot see or a song to add they cannot see
+// at the write, [ErrNotEditor] for one they may
 // not change, [ErrNotOwner] for an editor's change to a field only the
 // owner sets, and [ErrIndex] for an index out of range.
 func (s *Service) Update(ctx context.Context, caller identity.UserID, playlist id.ID, e Edit, canSee Seen) error {
-	err := s.edit(ctx, caller, playlist, e, canSee, func(tracks []id.ID, visible []bool) ([]id.ID, error) {
+	err := s.edit(ctx, caller, playlist, e, e.Add, canSee, func(tracks []id.ID, visible []bool) ([]id.ID, error) {
 		var shown []int
 		for i, v := range visible {
 			if v {
@@ -81,7 +82,7 @@ func (s *Service) Update(ctx context.Context, caller identity.UserID, playlist i
 // last song. The caller checks they can see each of tracks. It returns
 // the errors [Service.Update] does but [ErrIndex].
 func (s *Service) Replace(ctx context.Context, caller identity.UserID, playlist id.ID, name string, tracks []id.ID, canSee Seen) error {
-	err := s.edit(ctx, caller, playlist, Edit{Name: &name}, canSee, func(stored []id.ID, visible []bool) ([]id.ID, error) {
+	err := s.edit(ctx, caller, playlist, Edit{Name: &name}, tracks, canSee, func(stored []id.ID, visible []bool) ([]id.ID, error) {
 		next, k := make([]id.ID, 0, len(stored)+len(tracks)), 0
 		for i, t := range stored {
 			switch {
@@ -100,10 +101,11 @@ func (s *Service) Replace(ctx context.Context, caller identity.UserID, playlist 
 	return nil
 }
 
-// edit checks, inside one write, that the caller may make e, then sets
-// e's fields and the songs songs returns. songs takes the stored tracks
-// and, for each, whether the caller sees it.
-func (s *Service) edit(ctx context.Context, caller identity.UserID, playlist id.ID, e Edit, canSee Seen,
+// edit checks, inside one write, that the caller may make e and can see
+// each of added, then sets e's fields and the songs songs returns. songs
+// takes the stored tracks and, for each, whether the caller sees it. An
+// edit that changes nothing writes nothing, so changed stays.
+func (s *Service) edit(ctx context.Context, caller identity.UserID, playlist id.ID, e Edit, added []id.ID, canSee Seen,
 	songs func(stored []id.ID, visible []bool) ([]id.ID, error)) error {
 	return s.write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		h, err := headerOf(ctx, tx, caller, playlist)
@@ -121,9 +123,14 @@ func (s *Service) edit(ctx context.Context, caller identity.UserID, playlist id.
 		if err != nil {
 			return err
 		}
-		known, err := canSee(ctx, stored)
+		known, err := canSee(ctx, slices.Concat(stored, added))
 		if err != nil {
 			return err
+		}
+		for _, t := range added {
+			if !known[t] {
+				return ErrNotFound
+			}
 		}
 		visible := make([]bool, len(stored))
 		for i, t := range stored {
@@ -133,11 +140,15 @@ func (s *Service) edit(ctx context.Context, caller identity.UserID, playlist id.
 		if err != nil {
 			return err
 		}
+		same := slices.Equal(tracks, stored)
+		if same && next == h {
+			return nil
+		}
 		if _, err := tx.Exec(ctx, `UPDATE playlists SET name = ?, comment = ?, public = ?, changed_at = ? WHERE id = ?`,
 			next.name, next.comment, next.public, s.cfg.Now().UnixMicro(), playlist); err != nil {
 			return err
 		}
-		if slices.Equal(tracks, stored) {
+		if same {
 			return nil
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM playlist_entries WHERE playlist_id = ?`, playlist); err != nil {
