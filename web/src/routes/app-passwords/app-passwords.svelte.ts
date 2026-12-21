@@ -2,7 +2,7 @@
  * The controller behind the app passwords page: the page's status, the
  * member's list and cap, and the write cycle. It reads the list as the
  * admin pages' controller does (`#lib/admin/admin-list.svelte.ts`), and
- * `AdminPage.svelte` renders each status but `ok`. A write shows no
+ * `PageShell.svelte` renders each status but `ok`. A write shows no
  * line of its own when it goes through: the made password and the
  * shorter list are the outcome. A refused write shows the deck's line
  * for its failure.

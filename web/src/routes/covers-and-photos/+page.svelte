@@ -12,14 +12,14 @@ stays off until the admin turns it on.
 
 The server serves the document only behind the admin gate, but the
 client router can render this page with no request to the server, so
-`AdminPage` renders a refused, signed-out, or failed read as it does for
+`PageShell` renders a refused, signed-out, or failed read as it does for
 the members page.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import AdminPage from '#lib/components/AdminPage.svelte';
+  import PageShell from '#lib/components/PageShell.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
   import { OPENS_IN_NEW_TAB } from '#lib/copy/deck.js';
@@ -125,7 +125,7 @@ the members page.
   >
 {/snippet}
 
-<AdminPage title={COVERS_TITLE} list={sources}>
+<PageShell title={COVERS_TITLE} list={sources}>
   <p class="[text-wrap:pretty]">{COVERS_INTRO}</p>
   {#if connectedLine}
     <div role="status" class="alert alert-soft alert-success">
@@ -232,4 +232,4 @@ the members page.
       {/each}
     </ul>
   </section>
-</AdminPage>
+</PageShell>

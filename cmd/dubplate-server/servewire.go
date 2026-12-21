@@ -213,6 +213,7 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	routes.Register(tusRouteName, tusMount)
 	stopFill := startFill(ctx, pics, cfg.WallValue(intake.StagingKey), probe.client, shell.Logger())
 	stopCopies := startCopies(ctx, copiesLeaf, h, cfg.LibraryRoot, shell.Logger())
+	stopPrune := startPrune(ctx, h, time.Now, shell.Logger())
 
 	sweepCtx, stopSweep := context.WithCancel(ctx)
 	sweepDone := make(chan struct{})
@@ -220,14 +221,15 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 		defer close(sweepDone)
 		sweepNonces(sweepCtx, nonces, shell.Logger())
 	}()
-	return &server{shell: shell, store: h, intake: in, stopNonceSweep: stopSweep, nonceSweepDone: sweepDone, stopFill: stopFill, stopCopies: stopCopies}, nil
+	return &server{shell: shell, store: h, intake: in, stopNonceSweep: stopSweep, nonceSweepDone: sweepDone, stopFill: stopFill, stopCopies: stopCopies, stopPrune: stopPrune}, nil
 }
 
 // A server is what newServeShell builds: the shell, the store it holds
 // open, intake, whose work runs against that store, the nonce sweep's
 // stop and its done channel, which closes once the sweep has returned,
-// the cover fill's stop, which returns once the fill has, and the copy
-// encoder's, which returns once the encoder has.
+// the cover fill's stop, which returns once the fill has, the copy
+// encoder's, which returns once the encoder has, and the history prune's,
+// which returns once the prune has.
 type server struct {
 	shell          *serve.Shell
 	store          *store.Handle
@@ -236,18 +238,21 @@ type server struct {
 	nonceSweepDone <-chan struct{}
 	stopFill       func()
 	stopCopies     func()
+	stopPrune      func()
 }
 
 // Close tears the build down in the one safe order: the nonce sweep, the
-// cover fill, and the copy encoder are stopped and waited for, intake's context is
-// cancelled and its workers and sweep waited for, then its lease is
-// released, and only then is the store closed, so no sweep, verdict,
-// cleanup, or cover write outlives Close.
+// cover fill, the copy encoder, and the history prune are stopped and
+// waited for, intake's context is cancelled and its workers and sweep
+// waited for, then its lease is released, and only then is the store
+// closed, so no sweep, verdict, cleanup, cover write, or prune outlives
+// Close.
 func (s *server) Close() error {
 	s.stopNonceSweep()
 	<-s.nonceSweepDone
 	s.stopFill()
 	s.stopCopies()
+	s.stopPrune()
 	return errors.Join(s.intake.Close(), s.store.Close())
 }
 

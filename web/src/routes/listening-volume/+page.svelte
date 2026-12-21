@@ -8,7 +8,7 @@ one setting the page owns: how many tracks in a day a member streams
 before the admins hear of it (`DUBPLATE_VOLUME_NOTICE_FLOOR`).
 
 The rows and the setting are read together through the admin-list
-controller (`#lib/admin/admin-list.svelte.ts`), and `AdminPage`
+controller (`#lib/admin/admin-list.svelte.ts`), and `PageShell`
 renders each status but `ok`. Each read tells the header whether this
 browser's member is an admin (`SiteHeader`'s `noteAdmin`). The field
 keeps what the admin typed across a refused save.
@@ -19,7 +19,7 @@ keeps what the admin typed across a refused save.
   import { listSettings, setSetting } from '#lib/api/v1.js';
   import type { Result } from '#lib/api/request.js';
   import { createAdminList } from '#lib/admin/admin-list.svelte.js';
-  import AdminPage from '#lib/components/AdminPage.svelte';
+  import PageShell from '#lib/components/PageShell.svelte';
   import { noteAdmin } from '#lib/components/SiteHeader.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
   import { failureText } from '#lib/feedback.js';
@@ -93,7 +93,7 @@ keeps what the admin typed across a refused save.
   }
 </script>
 
-<AdminPage title={LISTENING_VOLUME_TITLE} {list}>
+<PageShell title={LISTENING_VOLUME_TITLE} {list}>
   <p><a href={resolve('app-passwords/admin')} class="link link-primary inline-flex min-h-11 items-center">{MEMBERS_APP_PASSWORDS_TITLE}</a></p>
 
   <p class="font-semibold">{weekStreamsLine(weekStreams)}</p>
@@ -166,7 +166,7 @@ keeps what the admin typed across a refused save.
   {/if}
 
   <WriteNotice notice={list.notice} id={OUTCOME_ID} />
-</AdminPage>
+</PageShell>
 
 <style>
   /* The framed object rule the component layer gives a card or a list:

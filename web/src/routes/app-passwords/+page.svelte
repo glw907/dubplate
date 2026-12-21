@@ -5,7 +5,7 @@ music apps sign in with, the form that makes one, and a control on
 each row that removes it. The list comes in the page's order
 (`order.ts`): by last use, with any no app has signed in with for 90
 days first, each tagged. The list and every write go through the
-page's controller (`app-passwords.svelte.ts`), and `AdminPage` renders
+page's controller (`app-passwords.svelte.ts`), and `PageShell` renders
 each status but `ok`.
 
 A new password shows once, in the panel over the list, with the
@@ -20,7 +20,7 @@ calls nothing until the member confirms.
   import { tick } from 'svelte';
   import { resolve } from '$app/paths';
   import { createAppPassword, removeMyAppPassword, type AppPassword, type MadeAppPassword } from '#lib/api/apppass.js';
-  import AdminPage from '#lib/components/AdminPage.svelte';
+  import PageShell from '#lib/components/PageShell.svelte';
   import Alert from '#lib/components/Alert.svelte';
   import {
     ADMIN_SEES,
@@ -141,7 +141,7 @@ calls nothing until the member confirms.
 <!-- A page the back-forward cache restores never shows the password again. -->
 <svelte:window onpagehide={() => (made = null)} />
 
-<AdminPage title={APP_PASSWORDS_TITLE} {list}>
+<PageShell title={APP_PASSWORDS_TITLE} {list}>
   <p>{APP_PASSWORDS_LEAD}</p>
   <p class="text-sm">{ADMIN_SEES}</p>
 
@@ -216,4 +216,4 @@ calls nothing until the member confirms.
   {/if}
 
   <RemoveDialog {pending} onconfirm={remove} onclose={onConfirmClose} />
-</AdminPage>
+</PageShell>
