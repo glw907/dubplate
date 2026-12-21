@@ -62,14 +62,6 @@ func itemIDs(list []starredItem) []string {
 	return out
 }
 
-// wantOK checks body is an ok answer.
-func wantOK(t *testing.T, body string) {
-	t.Helper()
-	if a := readStarsAnswer(t, body); a.Response.Status != "ok" {
-		t.Fatalf("answer = %s, want ok", body)
-	}
-}
-
 // starsFixture is the member-state fixture with its clock fixed at now,
 // which a test moves, so a star's time is literal.
 type starsFixture struct {
