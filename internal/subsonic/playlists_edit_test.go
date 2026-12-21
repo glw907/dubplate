@@ -1,12 +1,15 @@
 package subsonic
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/playlist"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -194,6 +197,32 @@ func TestPlaylistEdits(t *testing.T) {
 			70, "The requested data was not found.")
 		if got := f.stored(t, shared.ID); !slices.Equal(got, []string{b, f.secretOne.String(), b}) {
 			t.Errorf("after refused edits on a removed owner's playlist, it holds %v", got)
+		}
+	})
+
+	t.Run("the write refuses a song to add hidden from the caller by then", func(t *testing.T) {
+		// The handler checks each song before the write, so this calls the
+		// service with a view that has since lost a song, as a revoked
+		// grant between the two reads would leave it.
+		svc := playlist.New(playlist.Config{Store: f.h, Now: func() time.Time { return f.now }})
+		lost := func(_ context.Context, tracks []id.ID) (map[id.ID]bool, error) {
+			out := map[id.ID]bool{}
+			for _, t := range tracks {
+				out[t] = t != f.blueOne
+			}
+			return out, nil
+		}
+		before, playlistID := f.header(t, "member", mine.ID), mustID(mine.ID)
+		if err := svc.Update(t.Context(), f.member, playlistID, playlist.Edit{Add: []id.ID{f.blueOne}}, lost); !errors.Is(err, playlist.ErrNotFound) {
+			t.Errorf("Update adding a song the view lost = %v, want ErrNotFound", err)
+		}
+		if err := svc.Replace(t.Context(), f.member, playlistID, "", []id.ID{f.blueOne}, lost); !errors.Is(err, playlist.ErrNotFound) {
+			t.Errorf("Replace with a song the view lost = %v, want ErrNotFound", err)
+		}
+		f.now = f.now.Add(time.Hour)
+		if after := f.header(t, "member", mine.ID); after.Changed != before.Changed ||
+			!slices.Equal(after.entryIDs(), before.entryIDs()) {
+			t.Errorf("after refused writes, the playlist is %+v, was %+v", after, before)
 		}
 	})
 
