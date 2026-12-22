@@ -166,6 +166,46 @@
 }
 
 /*
+ * The named spaces a `flow` block takes in place of its 1.5rem default:
+ * tight (.25rem) holds a name and its note together, row (.5rem) parts
+ * in a row, heading (.75rem) a heading to its content, and 1rem a form
+ * and the uploads list. Each sets the property `flow` reads, so it also
+ * reaches a nested `flow` that sets none of its own.
+ */
+@utility flow-tight {
+  :where(&) {
+    --flow-space: 0.25rem;
+  }
+}
+
+@utility flow-row {
+  :where(&) {
+    --flow-space: 0.5rem;
+  }
+}
+
+@utility flow-heading {
+  :where(&) {
+    --flow-space: 0.75rem;
+  }
+}
+
+@utility flow-1rem {
+  :where(&) {
+    --flow-space: 1rem;
+  }
+}
+
+/* A link or a link-shaped button standing on its own line: a 44px target with its label centered. */
+@utility link-target {
+  :where(&) {
+    display: inline-flex;
+    min-height: calc(var(--spacing) * 11);
+    align-items: center;
+  }
+}
+
+/*
  * The mono sizes and trackings (VI's "Refinement": three sizes only).
  * `mono-label` is the badge's 11px label caps, `mono-catalog` the 12px
  * catalog line, `mono-data` the 13px tracklist numbers and durations,
@@ -609,6 +649,7 @@
       .select-error,
       .textarea-error,
       .file-input-error,
+      .toggle-error,
       .validator:is(
           :user-invalid,
           :has(:user-invalid),
@@ -631,6 +672,14 @@
     ) {
     /* A value the browser accepts and the server refused stays red. */
     border-color: var(--color-success);
+  }
+
+  /*
+   * DaisyUI paints a `toggle-error` red only when it is on. A refused
+   * switch can be off, so it takes the error fill in both states.
+   */
+  :where(.toggle-error) {
+    --input-color: var(--color-error);
   }
 
   :where(.validator-hint) {

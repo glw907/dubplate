@@ -104,7 +104,7 @@ apart.
     </div>
     <p
       class={[
-        'mt-1 text-sm tabular-nums [text-wrap:pretty]',
+        'mt-1 text-sm tabular-nums',
         view.tone !== '' && 'font-semibold',
         view.tone === 'need' && 'text-ink-warning',
         view.tone === 'bad' && 'text-ink-error',
@@ -148,7 +148,7 @@ apart.
   {/snippet}
   {#snippet below()}
     {#if row.phase === 'stopped' || row.phase === 'paused'}
-      <div class="flow mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm [--flow-space:.5rem] [text-wrap:pretty] @md:ml-(--row-indent)">
+      <div class="flow flow-row mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm text-pretty @md:ml-(--row-indent)">
         {#if row.phase === 'stopped'}
           <p id={detailId}>{SENDING.stoppedLead}<b>{SENDING.stoppedResume}</b>{SENDING.stoppedTail}</p>
           <div class="flex flex-wrap gap-2 pt-1">
@@ -178,7 +178,7 @@ apart.
       </div>
     {/if}
     {#if panel !== null}
-      <div class="flow mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm [--flow-space:.5rem] [text-wrap:pretty] @md:ml-(--row-indent)">
+      <div class="flow flow-row mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm text-pretty @md:ml-(--row-indent)">
         {#if row.error}<p class="font-semibold text-ink-error">{row.error}</p>{/if}
         {#if panel.kind === 'waiting'}
           <p>{panel.more}</p>
@@ -206,7 +206,7 @@ apart.
       </div>
     {/if}
     {#if missing.length > 0}
-      <div class="flow mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm [--flow-space:.5rem] [text-wrap:pretty] @md:ml-(--row-indent)">
+      <div class="flow flow-row mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm text-pretty @md:ml-(--row-indent)">
         <p id={missingId} class="font-semibold">{INCOMPLETE.missing}</p>
         <ul role="list" aria-labelledby={missingId}>
           <!-- Unkeyed: the list is read once and never reordered, and outside data could repeat a disc and position. -->

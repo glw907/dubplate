@@ -141,25 +141,25 @@ heading, the head title, and every status but `ok`.
 
 <svelte:document onvisibilitychange={() => void onVisibilityChange()} />
 
-<p class="[text-wrap:pretty]">{details.purpose}</p>
+<p>{details.purpose}</p>
 
 {#if !setup.fresh && setup.outcome?.kind !== 'reauthenticate'}
   {@render titledAlert('warning', undefined, FRESH_HEAD, FRESH_BODY, true)}
 {/if}
 
-<div class="rounded-box bg-base-200 flow p-4 text-sm [--flow-space:.25rem]">
-  <p class="[text-wrap:pretty]">{details.terms}</p>
-  <ExternalLink href={details.termsUrl} class="link inline-flex min-h-11 items-center">{READ_TERMS}</ExternalLink>
+<div class="rounded-box bg-base-200 flow flow-tight p-4 text-sm">
+  <p>{details.terms}</p>
+  <ExternalLink href={details.termsUrl} class="link link-target">{READ_TERMS}</ExternalLink>
 </div>
 
-<section class="flow mt-10 [--flow-space:.5rem]" aria-labelledby="setup-steps">
+<section class="flow flow-row mt-10" aria-labelledby="setup-steps">
   <h2 id="setup-steps" class="display text-2xl">{details.stepsHeading}</h2>
   <!-- Preflight's list-style: none makes Safari drop the list's semantics, and the numbers are hidden. -->
   <ol role="list" class="divide-base-300 border-base-300 divide-y border-y">
     {#each details.steps as step, i (i)}
       <li class="grid grid-cols-[2ch_minmax(0,1fr)] gap-x-3 py-3">
         <span class="list-number leading-6" aria-hidden="true">{i + 1}</span>
-        <div class="flow [--flow-space:.5rem] [text-wrap:pretty]">
+        <div class="flow flow-row text-pretty">
           <p><StepText text={step.text} href={step.href} /></p>
           {#if step.copy}
             <CopyField value={step.copy} label={REDIRECT_ADDRESS} />
@@ -178,7 +178,7 @@ heading, the head title, and every status but `ok`.
   </ol>
 </section>
 
-<section class="flow mt-10 [--flow-space:.75rem]" aria-labelledby="setup-connect">
+<section class="flow flow-heading mt-10" aria-labelledby="setup-connect">
   <h2 id="setup-connect" class="display text-2xl">{CONNECT_HEADING}</h2>
   {#if setup.outcome?.kind === 'refused'}
     {@render titledAlert('error', 'alert', details.refused.head, details.refused.body, false)}
@@ -187,7 +187,7 @@ heading, the head title, and every status but `ok`.
   {:else if setup.outcome?.kind === 'failed'}
     <Alert tone={setup.outcome.feedback.tone}>{setup.outcome.feedback.text}</Alert>
   {/if}
-  <form class="flow [--flow-space:1rem]" novalidate onsubmit={(event) => void submit(event)}>
+  <form class="flow flow-1rem" novalidate onsubmit={(event) => void submit(event)}>
     {#each details.fields as field (field.name)}
       {@const id = fieldId(field)}
       {@const error = errorText(field)}

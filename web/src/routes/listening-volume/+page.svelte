@@ -16,15 +16,15 @@ keeps what the admin typed across a refused save.
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { servedVolume, type VolumeRow } from '#lib/api/volume.js';
-  import { listSettings, setSetting } from '#lib/api/v1.js';
+  import { listSettings, numericSetting, setSetting } from '#lib/api/v1.js';
   import type { Result } from '#lib/api/request.js';
   import { createAdminList } from '#lib/admin/admin-list.svelte.js';
   import DataTable from '#lib/components/DataTable.svelte';
   import PageShell from '#lib/components/PageShell.svelte';
   import { noteAdmin } from '#lib/components/SiteHeader.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
-  import { failureText } from '#lib/feedback.js';
-  import { ENVIRONMENT_ONLY_LINE, SETTING_APPLY, SETTING_INVALID_VALUE, SETTING_SAVE, environmentValueLine } from '#lib/copy/deck.js';
+  import { valueRefusalText } from '#lib/feedback.js';
+  import { ENVIRONMENT_ONLY_LINE, SETTING_APPLY, SETTING_SAVE, environmentValueLine } from '#lib/copy/deck.js';
   import {
     MEMBERS_APP_PASSWORDS_TITLE,
     LISTENING_VOLUME_TITLE,
@@ -64,7 +64,7 @@ keeps what the admin typed across a refused save.
     weekStreams = volume.value.weekStreams;
     const setting = settings.value.find((s) => s.key === FLOOR_KEY);
     environmentValue = setting?.source === 'environment' ? setting.value : null;
-    const stored = setting?.value !== undefined && /^\d+$/.test(setting.value) ? Number(setting.value) : null;
+    const stored = numericSetting(setting?.value);
     // The field follows the stored value until the admin edits it.
     if (draft === floor) draft = stored;
     floor = stored;
@@ -83,9 +83,7 @@ keeps what the admin typed across a refused save.
         call: () => setSetting(FLOOR_KEY, value),
         done: (write) => `${SAVED} ${SETTING_APPLY[write.apply]}`,
         again,
-        // As on the server settings page: a refusal with no detail is a value the key does not take.
-        wording: (failure) =>
-          failure.kind === 'refused' && failure.code === 'invalid_request' && !failure.detail ? SETTING_INVALID_VALUE : failureText(failure),
+        wording: valueRefusalText,
         refused: (failure) => {
           refused = failure.kind === 'refused' && failure.code === 'invalid_request';
         }
@@ -95,7 +93,7 @@ keeps what the admin typed across a refused save.
 </script>
 
 <PageShell title={LISTENING_VOLUME_TITLE} {list}>
-  <p><a href={resolve('app-passwords/admin')} class="link link-primary inline-flex min-h-11 items-center">{MEMBERS_APP_PASSWORDS_TITLE}</a></p>
+  <p><a href={resolve('app-passwords/admin')} class="link link-primary link-target">{MEMBERS_APP_PASSWORDS_TITLE}</a></p>
 
   <p class="font-semibold">{weekStreamsLine(weekStreams)}</p>
 
@@ -121,7 +119,7 @@ keeps what the admin typed across a refused save.
   {/if}
 
   {#if environmentValue !== null}
-    <div class="flow [--flow-space:.25rem]">
+    <div class="flow flow-tight">
       <p class="font-semibold">{VOLUME_NOTICE_LABEL}</p>
       <p class="text-sm">{environmentValue !== undefined ? environmentValueLine(environmentValue) : ENVIRONMENT_ONLY_LINE}</p>
     </div>

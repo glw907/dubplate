@@ -214,8 +214,8 @@ it.
 
 <!-- Escape is a shortcut for the keep button, which stays the way out. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="flow [--flow-space:.75rem]" onkeydown={(event) => event.key === 'Escape' && keep()}>
-  <h3 bind:this={heading} tabindex="-1" class="text-base font-semibold [text-wrap:balance] outline-hidden">
+<div class="flow flow-heading" onkeydown={(event) => event.key === 'Escape' && keep()}>
+  <h3 bind:this={heading} tabindex="-1" class="text-base font-semibold text-balance outline-hidden">
     {photo ? PICKER.photoHeadLead : PICKER.coverHeadLead}{subject}
   </h3>
   {#if nothing}
@@ -246,7 +246,7 @@ it.
                 >
               </span>
             </span>
-            <span class="text-sm leading-snug [text-wrap:pretty]">
+            <span class="text-sm leading-snug text-pretty">
               <span class="block font-semibold">{sourceName(source, candidate)}</span>
               <span class="block opacity-80">{candidate.fallback ? album : size(candidate)}</span>
               {#if candidate.credit !== null && !(candidate.inUse && creditLink !== null)}

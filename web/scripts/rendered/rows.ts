@@ -5,7 +5,7 @@
  * shares no file with its siblings and imports nothing back from
  * `run.ts`.
  */
-import type { Browser, BrowserContext, Locator, Page } from 'playwright';
+import type { Browser, BrowserContext, Locator, Page, Request } from 'playwright';
 
 /** One row's report, as `run.ts` writes it to stdout. */
 export interface RowResult {
@@ -67,6 +67,98 @@ export const SESSION_COOKIE = '__Host-dubplate_session';
 
 /** How long a booted page has to show its `h1`. */
 export const HEADING_TIMEOUT_MS = 10_000;
+
+/** How long a press has to find its control, and a write to be answered. */
+export const WRITE_TIMEOUT_MS = 5_000;
+
+/** A `set_setting` request's JSON body, as the page sent it. */
+type SettingBody = { key?: unknown; value?: unknown };
+
+/** The parsed JSON body of a `set_setting` request. */
+function settingBody(request: Request): SettingBody {
+  try {
+    return JSON.parse(request.postData() ?? '') as SettingBody;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Presses `act` and returns every `set_setting` request the page sent
+ * and the status of the first answer, or null when none came. A press
+ * that throws (a control the page lacks) ends the wait at once.
+ */
+export async function settingWrites(page: Page, act: () => Promise<void>): Promise<{ bodies: SettingBody[]; status: number | null }> {
+  const bodies: SettingBody[] = [];
+  const listener = (request: Request): void => {
+    if (request.method() === 'POST' && request.url().endsWith('/api/v1/set_setting')) bodies.push(settingBody(request));
+  };
+  page.on('request', listener);
+  const answered = page
+    .waitForResponse((response) => response.url().endsWith('/api/v1/set_setting'), { timeout: WRITE_TIMEOUT_MS })
+    .then(
+      (response) => response.status(),
+      () => null
+    );
+  try {
+    await act();
+  } catch {
+    page.off('request', listener);
+    return { bodies, status: null };
+  }
+  const status = await answered;
+  // A second write a slip might send would leave within this beat.
+  await page.waitForTimeout(250);
+  page.off('request', listener);
+  return { bodies, status };
+}
+
+/** Posts `body` to the settings operation `op` through the page's own session, and answers the status. */
+export async function settingCall(page: Page, op: 'set_setting' | 'reset_setting', body: object): Promise<number> {
+  return page.evaluate(
+    async ([o, b]) => {
+      const response = await fetch(new URL(`api/v1/${o}`, document.baseURI), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(b)
+      });
+      return response.status;
+    },
+    [op, body] as const
+  );
+}
+
+/** Puts `key` back to its default through the page's own session, so a row leaves no write behind. */
+async function resetSetting(page: Page, key: string): Promise<number> {
+  return settingCall(page, 'reset_setting', { key });
+}
+
+/**
+ * Runs `body`, then puts `key` back to its default even when `body`
+ * throws, so a row that fails after its write still leaves the shared
+ * server's settings as the later rows and captures expect them.
+ */
+export async function resettingAfter<T>(page: Page, key: string, body: () => Promise<T>): Promise<{ result: T; reset: number }> {
+  let result: T;
+  try {
+    result = await body();
+  } catch (err) {
+    // A dead page can't reset either; the row is red whatever happens here.
+    await resetSetting(page, key).catch(() => 0);
+    throw err;
+  }
+  return { result, reset: await resetSetting(page, key) };
+}
+
+/** The text the layout's polite live region holds once an announcement has landed. */
+export async function politeAnnouncement(page: Page): Promise<string> {
+  await page
+    .waitForFunction(() => (document.getElementById('announce-polite')?.textContent ?? '').trim() !== '', null, {
+      timeout: WRITE_TIMEOUT_MS
+    })
+    .catch(() => undefined);
+  return ((await page.locator('#announce-polite').textContent()) ?? '').trim();
+}
 
 /**
  * Runs one row in a fresh browser context and reports it. A throw (a

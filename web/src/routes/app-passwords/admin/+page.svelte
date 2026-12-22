@@ -19,7 +19,7 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
   import { tick } from 'svelte';
   import { resolve } from '$app/paths';
   import { listAppPasswords, removeAppPassword, setAppPasswordCap, type MemberAppPassword } from '#lib/api/volume.js';
-  import { listSettings } from '#lib/api/v1.js';
+  import { listSettings, numericSetting } from '#lib/api/v1.js';
   import type { Result } from '#lib/api/request.js';
   import { createAdminList } from '#lib/admin/admin-list.svelte.js';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
@@ -27,8 +27,8 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
   import PageShell from '#lib/components/PageShell.svelte';
   import { noteAdmin } from '#lib/components/SiteHeader.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
-  import { SETTING_INVALID_VALUE, SETTING_SAVE } from '#lib/copy/deck.js';
-  import { failureText } from '#lib/feedback.js';
+  import { SETTING_SAVE } from '#lib/copy/deck.js';
+  import { valueRefusalText } from '#lib/feedback.js';
   import {
     ADMIN_APP_PASSWORDS_EMPTY,
     ADMIN_LIST_COLUMNS,
@@ -60,7 +60,7 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
     noteAdmin(true);
     addressesCounted = list.value.addressesCounted;
     const cap = settings.kind === 'ok' ? settings.value.find((s) => s.key === CAP_KEY)?.value : undefined;
-    libraryCap = cap !== undefined && /^\d+$/.test(cap) ? Number(cap) : null;
+    libraryCap = numericSetting(cap);
     return { kind: 'ok', value: list.value.appPasswords };
   }
 
@@ -123,9 +123,7 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
         call: () => setAppPasswordCap(member.userId, cap),
         done: () => capSavedLine(member.displayName),
         again,
-        // As on the server settings page: a refusal with no detail is a value the field does not take.
-        wording: (failure) =>
-          failure.kind === 'refused' && failure.code === 'invalid_request' && !failure.detail ? SETTING_INVALID_VALUE : failureText(failure),
+        wording: valueRefusalText,
         succeeded: () => {
           refusedCap = null;
         },
@@ -140,7 +138,7 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
 </script>
 
 <PageShell title={MEMBERS_APP_PASSWORDS_TITLE} {list}>
-  <p><a href={resolve('listening-volume')} class="link link-primary inline-flex min-h-11 items-center">{LISTENING_VOLUME_TITLE}</a></p>
+  <p><a href={resolve('listening-volume')} class="link link-primary link-target">{LISTENING_VOLUME_TITLE}</a></p>
 
   {#if list.entries.length === 0}
     <p id="admin-app-password-count" tabindex="-1" bind:this={listLine}>{ADMIN_APP_PASSWORDS_EMPTY}</p>
