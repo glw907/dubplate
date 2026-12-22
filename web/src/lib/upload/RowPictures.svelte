@@ -97,6 +97,7 @@ has already gone in.
       if (result.kind === 'ok') {
         failures = 0;
         pictures = result.value;
+        uploads.picturesRead(submissionId, result.value);
         if (returnTo !== null) {
           const opener = returnTo;
           returnTo = null;
@@ -117,15 +118,6 @@ has already gone in.
       live = false;
       clearTimeout(timer);
     };
-  });
-
-  // The sleeve shows the library's cover once there is one, in place of the page's own copy of it.
-  $effect(() => {
-    const cover = pictures?.cover;
-    if (row === null || cover?.state !== 'found' || cover.hash === null) return;
-    // Reading the row's art makes a later write of the page's own copy put the library's back.
-    const url = pictureURL(cover.hash);
-    if (row.art !== url) row.art = url;
   });
 
   function thumbOf(artist: ArtistPicture): string | null {

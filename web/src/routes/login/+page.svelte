@@ -16,19 +16,20 @@ reads the hint; a field that already held it, as after Enter, has the
 line announced instead. Every other outcome shows an alert beside the
 still-editable form, as does the signed-out state a sign-out lands on,
 and is announced through the layout's live regions. `main` is the root
-layout's skip-link target (W3.6).
+layout's skip-link target (W3.6), drawn by `PageShell`.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
   import { page } from '$app/state';
   import Alert from '#lib/components/Alert.svelte';
-  import Mark from '#lib/components/Mark.svelte';
+  import Lockup from '#lib/components/Lockup.svelte';
+  import PageShell from '#lib/components/PageShell.svelte';
   import { requestLink, type AuthAnswer, type AuthOutcome } from '#lib/api/auth.js';
   import type { Result } from '#lib/api/request.js';
   import { clearAnnouncements } from '#lib/announcer.svelte.js';
   import { announceFeedback, authFeedback, type Feedback } from '#lib/feedback.js';
   import { AUTH_OUTCOMES, EMAIL_ADDRESS_LABEL, LOGIN_SUBLINE, SENT_ESCAPE_HATCH, TITLES } from '#lib/copy/deck.js';
-  import { documentTitle, servedSiteName } from '#lib/copy/title.js';
+  import { servedSiteName } from '#lib/copy/title.js';
 
   const siteName = servedSiteName() || TITLES.login;
 
@@ -102,17 +103,8 @@ layout's skip-link target (W3.6).
   }
 </script>
 
-<svelte:head>
-  <title>{documentTitle(titleState)}</title>
-</svelte:head>
-
-<main id="main" tabindex="-1" class="content-measure flow py-8">
-  <div class="flex items-center gap-2">
-    <Mark size={32} />
-    <span class="display text-3xl">dubplate</span>
-  </div>
-
-  <h1 class="display page-title text-4xl">{siteName}</h1>
+<PageShell title={titleState} heading={siteName} header={false} headingFocusable={false}>
+  {#snippet before()}<Lockup />{/snippet}
 
   {#if isMoment && result?.kind === 'ok'}
     <section id="outcome">
@@ -157,4 +149,4 @@ layout's skip-link target (W3.6).
       <Alert id="outcome" tone={feedback.tone}>{feedback.text}</Alert>
     {/if}
   {/if}
-</main>
+</PageShell>

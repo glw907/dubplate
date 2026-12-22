@@ -26,12 +26,13 @@ layout's skip-link target (W3.6), and is busy until the share is read.
 <script lang="ts">
   import { tick } from 'svelte';
   import Alert from '#lib/components/Alert.svelte';
-  import Mark from '#lib/components/Mark.svelte';
+  import Lockup from '#lib/components/Lockup.svelte';
+  import PageShell from '#lib/components/PageShell.svelte';
   import { announce, clearAnnouncements } from '#lib/announcer.svelte.js';
   import { coverURL, prefersMP3, readShare, tokenOf, type ShareAnswer } from '#lib/api/share.js';
   import { GENERIC_FAILURE, LOADING, NETWORK_FAILURE, TITLES } from '#lib/copy/deck.js';
   import { SHARE_EXPIRED, SHARE_PAUSED, SHARED_BY, TRACKS_HEADING } from '#lib/copy/playback.js';
-  import { documentTitle, servedSiteName } from '#lib/copy/title.js';
+  import { servedSiteName } from '#lib/copy/title.js';
   import Cover from './Cover.svelte';
   import Tracklist from './Tracklist.svelte';
 
@@ -133,26 +134,23 @@ layout's skip-link target (W3.6), and is busy until the share is read.
           : TITLES.error
   );
 
+  // The heading names the share once it is read, and the library otherwise.
+  const headingText = $derived(answer?.kind === 'ok' && token !== null ? answer.share.title : siteName || shareTitle);
+
   const failureLine = $derived(answer?.kind === 'network_failure' ? NETWORK_FAILURE : GENERIC_FAILURE);
 </script>
 
 <svelte:window {onhashchange} />
 
-<svelte:head>
-  <title>{documentTitle(shareTitle)}</title>
-</svelte:head>
-
-<main id="main" tabindex="-1" class="content-measure flow py-8" aria-busy={answer === null || undefined}>
-  <div class="flex items-center gap-2">
-    <Mark size={32} />
-    <span class="display text-3xl">dubplate</span>
-  </div>
+<PageShell title={shareTitle} heading={headingText} header={false} busy={answer === null} bind:headingElement={heading}>
+  {#snippet before()}
+    <Lockup />
+    <!-- A fresh sleeve for each share, so one share's missing cover never sticks to the next. -->
+    {#if answer?.kind === 'ok' && token !== null}{#key token}<Cover src={coverURL(token)} />{/key}{/if}
+  {/snippet}
 
   {#if answer?.kind === 'ok' && token !== null}
     {@const share = answer.share}
-    <!-- A fresh sleeve for each share, so one share's missing cover never sticks to the next. -->
-    {#key token}<Cover src={coverURL(token)} />{/key}
-    <h1 tabindex="-1" bind:this={heading} class="display page-title text-4xl">{share.title}</h1>
     <div>
       <p class="text-lg font-semibold">{share.artist}</p>
       <p>{SHARED_BY} {share.sharedBy}</p>
@@ -167,14 +165,11 @@ layout's skip-link target (W3.6), and is busy until the share is read.
       <h2 id="tracks-heading" class="display text-xl">{TRACKS_HEADING}</h2>
       <Tracklist tracks={share.tracks} artist={share.artist} {token} playable={!share.paused} {mp3} />
     </section>
+  {:else if answer === null}
+    <p>{LOADING}</p>
+  {:else if answer.kind === 'expired'}
+    <p id="outcome">{SHARE_EXPIRED}</p>
   {:else}
-    <h1 tabindex="-1" bind:this={heading} class="display page-title text-4xl">{siteName || shareTitle}</h1>
-    {#if answer === null}
-      <p>{LOADING}</p>
-    {:else if answer.kind === 'expired'}
-      <p id="outcome">{SHARE_EXPIRED}</p>
-    {:else}
-      <Alert id="outcome" tone="warning">{failureLine}</Alert>
-    {/if}
+    <Alert id="outcome" tone="warning">{failureLine}</Alert>
   {/if}
-</main>
+</PageShell>
