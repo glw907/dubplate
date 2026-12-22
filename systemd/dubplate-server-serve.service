@@ -8,9 +8,11 @@ Description=dubplate-server: the web surface, sign-in, and the boundary probe
 # serve deletes old app-password uses and served-volume rows by the clock,
 # so a boot with the clock far ahead would delete rows that are still
 # current. This line only orders the start: systemd.special(7) says to
-# order after the target "but not pull it in". On orpheus
-# chrony-wait.service pulls it in and holds it until the clock is set.
-# While that service is disabled, the line orders nothing.
+# order after the target "but not pull it in". It orders nothing on orpheus
+# until chrony-wait.service, disabled there on 2026-12-21, is enabled. That
+# service then holds the target until the clock is set or its 3-minute
+# timeout passes, and serve starts either way. A clock that jumps ahead
+# while serve runs is not covered.
 After=time-sync.target
 
 # A crash loop must end in "failed" rather than restart forever: 30
@@ -36,15 +38,17 @@ RestartSec=5
 # unit's own stop timeout sits above it as the backstop.
 TimeoutStopSec=30
 
-# orpheus has 7.58 GiB of memory and the household shares it. One picture
-# decode can peak near 450 MB, and serve runs one at a time, so
-# GOMEMLIMIT, the Go runtime's soft limit, leaves room for a decode beside
-# the rest of the heap. It does not count ffmpeg, whose memory falls in
-# this unit's cgroup: the 256 MiB between it and MemoryHigh= is ffmpeg's
-# share, along with page cache, which the kernel can reclaim. A unit past
-# MemoryHigh= is slowed and reclaimed from. MemoryMax= is the last line:
-# when reclaim can't hold the unit under it, the kernel kills a process
-# here, systemd stops the unit, and Restart= starts it again.
+# orpheus has 7.58 GiB of memory and the household shares it. One full
+# picture decode can peak near 450 MB, and serve runs one of those at a
+# time, so GOMEMLIMIT, the Go runtime's soft limit, leaves room for a decode
+# beside the rest of the heap. It does not count what is allocated outside
+# the runtime: SQLite's memory, or ffmpeg, which runs in this unit's cgroup.
+# The 256 MiB between it and MemoryHigh= is their share, with the page
+# cache. Past MemoryHigh= the kernel slows every process in the unit, serve
+# included, and reclaims from it. MemoryMax= is the last line: when reclaim
+# can't hold the unit under it, the kernel kills a process here, systemd
+# stops the unit, and Restart= starts it again, up to the start limit
+# above. Neither limit counts swap.
 Environment=GOMEMLIMIT=1GiB
 MemoryHigh=1280M
 MemoryMax=1536M
