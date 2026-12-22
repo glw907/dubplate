@@ -749,6 +749,78 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/Internal" }
         "503": { $ref: "#/components/responses/Unavailable" }
+  /get_me:
+    post:
+      operationId: get_me
+      summary: Say who the caller is.
+      description: >-
+        The caller's display name, and whether they are an admin. The answer
+        carries no username or address.
+      requestBody: { $ref: "#/components/requestBodies/Empty" }
+      responses:
+        "200":
+          description: The caller.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GetMeResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /list_my_albums:
+    post:
+      operationId: list_my_albums
+      summary: List the albums the caller added, or every album they can see.
+      description: >-
+        The newest album is first, 50 to a page. all lists every album the
+        caller can see and names who added each, and search narrows that
+        list by artist or title. all from a caller who is not an admin
+        answers forbidden, and search without all answers invalid_request.
+        Another member's private album is never listed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ListMyAlbumsRequest" }
+      responses:
+        "200":
+          description: One page of albums.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListMyAlbumsResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /set_album_note:
+    post:
+      operationId: set_album_note
+      summary: Write, replace, or delete an album's note.
+      description: >-
+        Empty text deletes the note. The server trims the text and drops its
+        control characters other than line breaks, then counts Unicode code
+        points. More than 500 answer invalid_request with the detail
+        note_too_long. Only the member who added the album or an admin may
+        write. Anyone else who can see the album answers forbidden, and an
+        album the caller cannot see answers not_found, as an unknown one
+        does.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetAlbumNoteRequest" }
+      responses:
+        "200":
+          description: The note written or deleted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 components:
   requestBodies:
     Empty:
@@ -773,7 +845,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorBody" }
     NotFound:
-      description: The member, submission, or playlist does not exist, or the caller may not reach it.
+      description: The member, submission, playlist, or album does not exist, or the caller may not reach it.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorBody" }
@@ -852,6 +924,7 @@ components:
                 - picture_too_small
                 - app_password_cap
                 - unknown_member
+                - note_too_long
             rejects: { $ref: "#/components/schemas/Rejects" }
     UserID:
       type: string
@@ -1441,3 +1514,46 @@ components:
       required: [playlist_id]
       properties:
         playlist_id: { $ref: "#/components/schemas/PlaylistID" }
+    GetMeResponse:
+      type: object
+      required: [display_name, admin]
+      properties:
+        display_name: { type: string }
+        admin: { type: boolean }
+    AlbumID:
+      type: string
+      pattern: "^[0-9a-f]{32}$"
+    ListMyAlbumsRequest:
+      type: object
+      properties:
+        all: { type: boolean, description: "List every album the caller can see. Admins only." }
+        search: { type: string, description: "Text to find in an artist or a title. It needs all." }
+        offset: { type: integer, minimum: 0, description: "How many albums to skip." }
+    NotedAlbum:
+      type: object
+      required: [album_id, title, artist, cover_hash, added_at, source, note, yours, adder_display_name]
+      properties:
+        album_id: { $ref: "#/components/schemas/AlbumID" }
+        title: { type: string }
+        artist: { type: string }
+        cover_hash: { $ref: "#/components/schemas/PictureHash" }
+        added_at: { type: string, format: date-time }
+        source: { type: string }
+        note: { type: string, description: "Empty when the album has no note the caller may read." }
+        yours: { type: boolean, description: "Whether the caller added the album." }
+        adder_display_name: { $ref: "#/components/schemas/NullableString", description: "Who added the album; null unless the request set all." }
+    ListMyAlbumsResponse:
+      type: object
+      required: [albums, total]
+      properties:
+        albums:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/NotedAlbum" }
+        total: { type: integer, minimum: 0, description: "The albums on every page." }
+    SetAlbumNoteRequest:
+      type: object
+      required: [album_id, note]
+      properties:
+        album_id: { $ref: "#/components/schemas/AlbumID" }
+        note: { type: string }

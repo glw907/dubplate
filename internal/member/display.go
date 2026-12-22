@@ -28,3 +28,22 @@ func Others(ctx context.Context, h *store.Handle, caller identity.UserID) ([]Nam
 	}
 	return others, nil
 }
+
+// DisplayName returns user's display name.
+func DisplayName(ctx context.Context, h *store.Handle, user identity.UserID) (string, error) {
+	var name string
+	if err := h.QueryRow(ctx, `SELECT display_name FROM users WHERE id = ?`, user).Scan(&name); err != nil {
+		return "", fmt.Errorf("member: read a display name: %w", err)
+	}
+	return name, nil
+}
+
+// IsLive reports whether user is a member and not a removed one, as tx
+// reads the roster.
+func IsLive(ctx context.Context, tx *store.Tx, user identity.UserID) (bool, error) {
+	var live bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id = ? AND tombstoned_at IS NULL)`, user).Scan(&live); err != nil {
+		return false, fmt.Errorf("member: read whether a member is live: %w", err)
+	}
+	return live, nil
+}

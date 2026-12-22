@@ -190,7 +190,8 @@ export const API_REFUSALS = {
 /**
  * The finer `error.detail` lines, keyed by the value
  * `internal/ops/details.go` declares. `deck-coverage.ts` reads that file
- * and fails on a detail with no line here.
+ * and fails on a detail with no line here. The page that writes a note puts
+ * the note's length in place of `{n}` in `note_too_long`.
  */
 export const API_DETAILS = {
   duplicate_address: 'That email address already belongs to a member.',
@@ -223,7 +224,8 @@ export const API_DETAILS = {
   picture_too_complex: 'That image is too large to process. Try a smaller copy of it.',
   picture_too_small: 'That image is too small. Use one at least 500 × 500 pixels.',
   app_password_cap: 'You have the most app passwords this library allows. Remove one to make another.',
-  unknown_member: 'That member isn’t in this library.'
+  unknown_member: 'That member isn’t in this library.',
+  note_too_long: 'This note is {n} characters. Shorten it to 500 or fewer.'
 } as const;
 
 /** The sign-in link a refusal that needs a fresh sign-in offers. */

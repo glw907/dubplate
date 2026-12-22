@@ -5,7 +5,6 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -45,35 +44,21 @@ const (
 // 1 to 5), which names no one, and Empty. ben owns Bens, which names
 // ana and holds tracks 1 and 7. dan owns Dans, which names ana. carol
 // owns Public, public and naming no one.
-type playlistFixture struct {
-	h      *store.Handle
-	mounts map[string]http.Handler
-}
+type playlistFixture struct{ memberMounts }
 
 func newPlaylistFixture(t *testing.T) *playlistFixture {
 	t.Helper()
-	h, err := store.OpenServe(t.Context(), t.TempDir(), store.ServeOptions{
-		BusyTimeout: 5 * time.Second, MigrationWait: 30 * time.Second, Keep: 1, Logger: slog.New(slog.DiscardHandler),
-	})
-	if err != nil {
-		t.Fatalf("OpenServe: %v", err)
-	}
-	t.Cleanup(func() { _ = h.Close() })
-	f := &playlistFixture{h: h, mounts: map[string]http.Handler{}}
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	if err := h.Update(ctx, seedPlaylists); err != nil {
-		t.Fatalf("seed the fixture: %v", err)
-	}
+	h := seededStore(t, seedPlaylists)
+	f := &playlistFixture{memberMounts{}}
 	service := playlistops.New(h, playlist.New(playlist.Config{Store: h, Now: time.Now}))
 	for name, user := range map[string]string{"ana": playAna, "ben": playBen, "carol": playCarol} {
 		who := identity.Identity{Address: name + "@example.com", UserID: identity.UserID(parseID(user)), Username: name + "_login", Channel: identity.ChannelCookie}
 		mounted, err := NewMount(&fakeAdmin{}, &fakeSubmissions{}, &fakePictures{}, &fakeAppPasswords{}, &fakeAppPasswords{}, &fakeVolume{},
-			service, testPrefix(t), grant(who, ops.PrivilegeMember), slog.New(slog.DiscardHandler))
+			service, &fakeNotes{}, &fakeNotes{}, testPrefix(t), grant(who, ops.PrivilegeMember), slog.New(slog.DiscardHandler))
 		if err != nil {
 			t.Fatalf("NewMount: %v", err)
 		}
-		f.mounts[name] = mounted
+		f.memberMounts[name] = mounted
 	}
 	return f
 }
@@ -169,15 +154,6 @@ func seedPlaylists(ctx context.Context, tx *store.Tx) error {
 		}
 	}
 	return nil
-}
-
-// post sends op as who and returns the status and the body.
-func (f *playlistFixture) post(who string, op ops.Op, body string) (int, string) {
-	req := httptest.NewRequest(http.MethodPost, mountPrefix+"/api/v1/"+string(op), strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	f.mounts[who].ServeHTTP(rec, req)
-	return rec.Code, strings.TrimSpace(rec.Body.String())
 }
 
 // cover is the hash of 32 bytes n in lowercase hex.
