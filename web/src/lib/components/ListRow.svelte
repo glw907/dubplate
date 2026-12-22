@@ -18,6 +18,8 @@ the row's own width. Extra attributes land on the `<li>`.
     lead: Snippet;
     /** The leading picture's width, which the indent counts. */
     leadWidth: string;
+    /** The 12px padding above and below that a list of short rows takes, in place of 16px. */
+    dense?: boolean;
     /** The text column. */
     children: Snippet;
     action?: Snippet;
@@ -25,11 +27,11 @@ the row's own width. Extra attributes land on the `<li>`.
     below?: Snippet;
   }
 
-  let { tone, lead, leadWidth, children, action, below, class: classes, ...rest }: Props = $props();
+  let { tone, lead, leadWidth, dense = false, children, action, below, class: classes, ...rest }: Props = $props();
 </script>
 
 <li {...rest} class={['@container', tone, classes]} style:--row-indent={`calc(2rem + ${leadWidth})`}>
-  <div class="flex items-start gap-4 p-4">
+  <div class={['flex items-start gap-4 px-4', dense ? 'py-3' : 'py-4']}>
     {@render lead()}
     <div class="min-w-0 flex-1">{@render children()}</div>
     {@render action?.()}

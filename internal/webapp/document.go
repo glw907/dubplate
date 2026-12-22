@@ -58,6 +58,7 @@ func documents() []document {
 	serverSettings := func(r *Routes) *http.Handler { return &r.ServerSettings }
 	coversAndPhotos := func(r *Routes) *http.Handler { return &r.CoversAndPhotos }
 	setUp := func(r *Routes) *http.Handler { return &r.SetUp }
+	albums := func(r *Routes) *http.Handler { return &r.Albums }
 	appPasswords := func(r *Routes) *http.Handler { return &r.AppPasswords }
 	appPasswordsAdmin := func(r *Routes) *http.Handler { return &r.AppPasswordsAdmin }
 	listeningVolume := func(r *Routes) *http.Handler { return &r.ListeningVolume }
@@ -70,6 +71,7 @@ func documents() []document {
 		{name: "server-settings.html", route: "/" + ServerSettingsRouteName, cacheControl: "no-store", dest: serverSettings},
 		{name: "covers-and-photos.html", route: "/" + CoversAndPhotosRouteName, cacheControl: "no-store", dest: coversAndPhotos},
 		{name: "set-up.html", route: "/" + SetUpRouteName, cacheControl: "no-store", dest: setUp},
+		{name: "albums.html", route: "/" + AlbumsRouteName, cacheControl: "no-store", dest: albums},
 		{name: "app-passwords.html", route: "/" + AppPasswordsRouteName, cacheControl: "no-store", dest: appPasswords},
 		{name: "app-passwords/admin.html", route: AdminAppPasswordsPath, cacheControl: "no-store", dest: appPasswordsAdmin},
 		{name: "listening-volume.html", route: "/" + ListeningVolumeRouteName, cacheControl: "no-store", dest: listeningVolume},

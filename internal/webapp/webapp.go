@@ -6,9 +6,10 @@
 // internal/serve is how a request reaches the process; this package is
 // what the web app answers once it has. [New] takes resolved values and
 // reads no configuration of its own, and no handler here gates a
-// request: the caller wraps the upload and app passwords documents in the member gate and
-// the members, server settings, covers and photos, setup, listening
-// volume, and admin app passwords documents in the admin gate.
+// request: the caller wraps the upload, albums, and app passwords
+// documents in the member gate, and the members, server settings, covers
+// and photos, setup, listening volume, and admin app passwords documents
+// in the admin gate.
 package webapp
 
 import (
@@ -34,6 +35,7 @@ const (
 	UploadRouteName          = "upload"
 	CoversAndPhotosRouteName = "covers-and-photos"
 	SetUpRouteName           = "set-up"
+	AlbumsRouteName          = "albums"
 	AppPasswordsRouteName    = "app-passwords"
 	ListeningVolumeRouteName = "listening-volume"
 	ListenRouteName          = "listen"
@@ -88,7 +90,7 @@ type Config struct {
 
 // Routes are the http.Handlers [New] builds, each answering under its
 // own subtree name. OperatorCSS is nil when no operator stylesheet is
-// configured, which leaves its path to the shell's 404. Upload,
+// configured, which leaves its path to the shell's 404. Upload, Albums,
 // AppPasswords, AppPasswordsAdmin, Members, ServerSettings,
 // CoversAndPhotos, SetUp, and ListeningVolume are documents with no gate
 // of their own, so none is ever mounted except behind its gate.
@@ -103,7 +105,9 @@ type Routes struct {
 	ServerSettings  http.Handler
 	CoversAndPhotos http.Handler
 	SetUp           http.Handler
-	AppPasswords    http.Handler
+	// Albums is the page that lists the albums a member added.
+	Albums       http.Handler
+	AppPasswords http.Handler
 	// AppPasswordsAdmin is the admin's list of every member's app
 	// passwords.
 	AppPasswordsAdmin http.Handler

@@ -83,6 +83,7 @@ const (
 var renderedManifest = slices.Concat(
 	renderedBaseManifest,
 	renderedHeaderRows,
+	renderedAlbumsRows,
 	renderedUploadRows,
 	renderedCoversRows,
 	renderedPicturesRows,
@@ -424,16 +425,17 @@ const renderedFreeSpaceFloor = "1073741824"
 
 // renderedEnviron is the fixture environment: a temporary state
 // directory holding a store with the two fixture members at
-// example.test, the fixed test secrets, publicURL as the server's own
+// example.test and the albums the admin added, the fixed test secrets, publicURL as the server's own
 // origin, an SMTP port nothing listens on, the kind unknown-address
 // answer, the non-default prefix, and the fixture's four rate limits.
-// The store exists, members seeded, before any server opens it.
+// The store exists, members and albums seeded, before any server opens it.
 func renderedEnviron(t *testing.T, publicURL string) []string {
 	t.Helper()
 	environ := serveAuthEnviron(t)
 	stateDir := environValue(environ, "DUBPLATE_STATE_DIR")
 	seedBackupStore(t, stateDir)
 	seedRenderedMembers(t, stateDir)
+	seedRenderedAlbums(t, stateDir)
 	for name, value := range map[string]string{
 		"DUBPLATE_PUBLIC_URL":                                    publicURL,
 		"DUBPLATE_SMTP_HOST":                                     "127.0.0.1",
