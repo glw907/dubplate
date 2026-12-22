@@ -540,10 +540,25 @@ func TestHeldMarkClears(t *testing.T) {
 	})
 
 	// The waiting upload went in without its twin, so the mark records
-	// what became of that track.
+	// what became of that track, and the track's tags have no more use.
 	t.Run("the waiting upload has ended", func(t *testing.T) {
 		f := setup(t)
+		tagged := func() string {
+			var paths string
+			if err := f.h.QueryRow(deadline(t), `SELECT coalesce(group_concat(CAST(rel_path AS TEXT)), '') FROM (
+				SELECT rel_path FROM submission_files WHERE submission_id = ? AND original_tags IS NOT NULL ORDER BY rel_path)`,
+				f.waiting.id).Scan(&paths); err != nil {
+				t.Fatal(err)
+			}
+			return paths
+		}
+		if got := tagged(); got != "01.flac,02.flac" {
+			t.Fatalf("files with tags while it waits = %q, want both", got)
+		}
 		end(t, f, f.waiting.id, stateAdmitted)
+		if got := tagged(); got != "02.flac" {
+			t.Errorf("files with tags once it ended = %q, want 02.flac alone", got)
+		}
 		end(t, f, f.holder.id, stateRejected)
 		check(t, f, f.waiting.id, held)
 	})

@@ -138,7 +138,7 @@ func (s *submissions) commitVerdict(ctx context.Context, sub id.ID, v verdict) e
 // admission can read them, so a refused file or a rejected submission
 // stores none, and a member's refused upload adds no text to the store. A
 // track accept marked as held stores its tags, since its mark may clear
-// before admission.
+// before admission, until dropHeldTags clears them.
 func writeTags(ctx context.Context, tx *store.Tx, sub id.ID, v verdict) error {
 	write := func(file id.ID, r gate.FileResult) error {
 		if r.OriginalTags == "" {

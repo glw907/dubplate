@@ -102,6 +102,17 @@ func readKeyed(ctx context.Context, tx *store.Tx, query string, args ...any) ([]
 // until the submission ends.
 const refusedForGood = "(verdict IS NOT NULL AND verdict != '" + string(reject.AlreadyInLibrary) + "')"
 
+// dropHeldTags clears the stored tags of each track submission ended
+// leaves marked already_in_library, which nothing will admit, so a
+// member's refused track leaves no text in the store.
+func dropHeldTags(ctx context.Context, tx *store.Tx, ended id.ID) error {
+	if _, err := tx.Exec(ctx, `UPDATE submission_files SET original_tags = NULL WHERE submission_id = ? AND verdict = ?`,
+		ended, string(reject.AlreadyInLibrary)); err != nil {
+		return fmt.Errorf("drop the held tracks' tags: %w", err)
+	}
+	return nil
+}
+
 // releaseHeld clears already_in_library from each track that was held
 // against submission ended, once it has left accepted for good without
 // being admitted. A track the catalog still finds held, in the library or
