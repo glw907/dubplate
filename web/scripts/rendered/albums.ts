@@ -297,6 +297,11 @@ const linesTall = (field: Locator) =>
  *   Cancel drops it and puts focus back.
  * - `albums/list-moved`: albums added or removed since the last read leave
  *   no gap, no repeat, and no dead "Show more", and focus stays in the list.
+ * - `albums/list-moves-between-reads`: an album that comes in between two
+ *   pages of one re-read shows no album twice, and a note saved during it
+ *   stays.
+ * - `albums/more-session-ended`: "Show more" after the session ended
+ *   offers a sign-in, and a Try again that fails too keeps focus on it.
  * - `albums/more-refused`: a refused "Show more" says so and keeps the
  *   list, and one answered late leaves a member who moved on where they are.
  * - `albums/narrow`: at 320px nothing scrolls sideways, every control is
@@ -447,13 +452,16 @@ export async function albumsRows(kit: Kit): Promise<void> {
     const tooLong = await appears(form.getByText('This note is 9 characters. Shorten it to 500 or fewer.', { exact: true }));
     const alerts = await form.locator('.alert').count();
     const refocused = await focused(fieldOf(form));
+    await fieldOf(form).fill('Newer text');
     served.refuse = { status: 404, code: 'not_found' };
     await press(form, 'Save');
     const gone = await appears(form.locator('.alert').filter({ hasText: API_REFUSALS.invalid_request }));
+    await fieldOf(form).fill('Newer still');
+    const cleared = (await form.locator('.alert').count()) === 0;
     return {
       fixture: ready && served.writes.length === 3,
-      property: busy && kept === 'Kept text' && tooLong && alerts === 0 && refocused && gone,
-      detail: `an album out of view ${gone}; writes ${served.writes.length}; busy line ${busy}; field kept ${JSON.stringify(kept)}; the server's length refusal ${tooLong}, alerts beside it ${alerts}`
+      property: busy && kept === 'Kept text' && tooLong && alerts === 0 && refocused && gone && cleared,
+      detail: `an album out of view ${gone}, its line gone on typing ${cleared}; writes ${served.writes.length}; busy line ${busy}; field kept ${JSON.stringify(kept)}; the server's length refusal ${tooLong}, alerts beside it ${alerts}`
     };
   });
 
@@ -511,24 +519,96 @@ export async function albumsRows(kit: Kit): Promise<void> {
   const titlesOf = async (page: Page) => (await linesOf(page)).map((lines) => lines[1]);
 
   await guardedRow(kit, 'albums/list-moved', async (context) => {
-    const list = numbered(60, 60);
+    const list: WireAlbum[] = [];
     await serve(context, list);
+    await kit.signIn(context, 'member');
+    const cases: { name: string; move: () => void; titles: WireAlbum[]; focused: string }[] = [
+      { name: '51 added', move: () => list.unshift(...numbered(111, 51)), titles: numbered(111, 111), focused: 'Number 10' },
+      { name: 'one added, the oldest removed', move: () => list.unshift(...numbered(61, 1), ...list.splice(0).slice(0, 59)), titles: numbered(61, 60), focused: 'Number 10' },
+      { name: 'the unread ones removed', move: () => void (list.length = 50), titles: numbered(60, 50), focused: 'Number 11' }
+    ];
+    const wrong: string[] = [];
+    let shown = 0;
+    for (const { name, move, titles, focused: at } of cases) {
+      list.splice(0, list.length, ...numbered(60, 60));
+      const { page } = await kit.visit(context, 'albums');
+      const button = action(page, 'Show more');
+      if (await appears(button)) shown += 1;
+      move();
+      await button.click();
+      await button.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined);
+      const got = await titlesOf(page);
+      const onRow = await focused(rowOf(page, at));
+      if (!same(got, titles.map((a) => a.title)) || !onRow) wrong.push(`${name}: ${got.length} rows, ${new Set(got).size} distinct, ${got[0]} to ${got.at(-1)}; ${at} focused ${onRow}`);
+    }
+    return { fixture: shown === cases.length, property: wrong.length === 0, detail: `${cases.length} moves; wrong ${JSON.stringify(wrong)}` };
+  });
+
+  await guardedRow(kit, 'albums/list-moves-between-reads', async (context) => {
+    const list = numbered(60, 60);
+    const served = await serve(context, list);
     const { page, ready } = await openPage(kit, context, DESKTOP);
-    const before = await page.locator('main ul.list > li').count();
-    list.unshift(...numbered(111, 51));
+    const crashes: string[] = [];
+    page.on('pageerror', (err) => crashes.push(err.message));
+    list.unshift(...numbered(61, 1));
+    const { row: form } = await openForm(page, 'Number 60', 'Add note');
+    await fieldOf(form).fill('Saved meanwhile');
+    // The re-read's second page waits for a save and one more album.
+    let reads = 0;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await context.route('**/api/v1/list_my_albums', async (route) => {
+      reads += 1;
+      if (reads === 3) await held;
+      return route.fallback();
+    });
+    // The first page is answered with what the list held before the save.
+    const third = page.waitForRequest((r) => r.url().endsWith('/api/v1/list_my_albums') && reads === 2);
     await action(page, 'Show more').click();
-    await appears(page.locator('main ul.list > li').nth(99));
-    const added = await titlesOf(page);
-    const wantAdded = numbered(111, 100).map((a) => a.title);
-    // All but the newest hundred go, so the next read has nothing to add.
-    list.length = 100;
-    await action(page, 'Show more').click();
-    await action(page, 'Show more').waitFor({ state: 'detached', timeout: 5_000 });
-    const removed = { titles: same(await titlesOf(page), wantAdded), focused: await focused(rowOf(page, 'Number 12')) };
+    await third;
+    await press(form, 'Save');
+    const saved = await reported(page, 'Saved the note on Number 60.');
+    list.unshift(...numbered(62, 1));
+    release();
+    await appears(rowOf(page, 'Number 1'));
+    const titles = await titlesOf(page);
+    const note = (await rowOf(page, 'Number 60').locator('p').allTextContents()).at(-1)?.trim();
     return {
-      fixture: ready && before === 50,
-      property: same(added, wantAdded) && same(removed, { titles: true, focused: true }),
-      detail: `51 added on top: ${added.length} rows from ${added[0]} to ${added.at(-1)}, ${new Set(added).size} distinct; the rest removed ${JSON.stringify(removed)}`
+      fixture: ready && reads === 3 && saved && served.writes.length === 1,
+      property: crashes.length === 0 && same(titles, numbered(61, 61).map((a) => a.title)) && note === 'Saved meanwhile',
+      detail: `reads ${reads}; ${titles.length} rows, ${new Set(titles).size} distinct; page errors ${JSON.stringify(crashes)}; the note saved meanwhile ${JSON.stringify(note)}`
+    };
+  });
+
+  await guardedRow(kit, 'albums/more-session-ended', async (context) => {
+    await serve(context, numbered(60, 60));
+    await kit.signIn(context, 'member');
+    // Untracked, since Chromium logs the refusals this row makes as console errors.
+    const page = await context.newPage();
+    await page.goto(new URL('albums', kit.base).href);
+    const ready = await appears(page.getByText('60 albums', { exact: true }));
+    let ended = 0;
+    await context.route('**/api/v1/list_my_albums', (route) => {
+      ended += 1;
+      return ended > 2 ? route.fallback() : route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: { code: 'unauthenticated' } }) });
+    });
+    const alert = page.locator('main .alert').filter({ hasText: API_REFUSALS.unauthenticated });
+    await action(page, 'Show more').click();
+    const said = await appears(alert);
+    const answered = page.waitForResponse((r) => r.url().endsWith('/api/v1/list_my_albums'));
+    await action(page, RETRY_CONTROL).click();
+    await answered;
+    const again = await appears(alert);
+    const kept = await focused(action(page, 'Show more'));
+    await action(page, RETRY_CONTROL).click();
+    await appears(rowOf(page, 'Number 1'));
+    const after = { rows: await page.locator('main ul.list > li').count(), alerts: await page.locator('main .alert').count(), focused: await focused(rowOf(page, 'Number 10')) };
+    return {
+      fixture: ready && ended === 3,
+      property: said && again && kept && same(after, { rows: 60, alerts: 0, focused: true }),
+      detail: `signed-out line ${said}, again ${again} with focus on Show more ${kept}; then ${JSON.stringify(after)}`
     };
   });
 

@@ -31,7 +31,11 @@ page; a member who has gone on to something else keeps their place.
     const first = await list.more();
     const waiting = document.activeElement === moreButton || document.activeElement === document.body;
     await tick();
-    if (!waiting || (first === null && moreButton !== null)) return;
+    if (!waiting) return;
+    if (first === null && moreButton !== null) {
+      moreButton.focus();
+      return;
+    }
     const next = first ?? list.entries.at(-1);
     if (next !== undefined) document.getElementById(`album-${next.albumId}`)?.focus();
   }

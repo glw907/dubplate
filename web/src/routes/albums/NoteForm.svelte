@@ -66,6 +66,8 @@ where there was none.
   function typed(value: string): void {
     draft = value;
     refused = false;
+    // Its "Try again" may mean a removal, which would drop what is typed now.
+    failed = null;
     clearTimeout(pause);
     if (counted) pause = setTimeout(() => announce(MEMBER_STATE.al_note_count(length), 'polite'), COUNT_PAUSE_MS);
   }

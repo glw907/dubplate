@@ -81,16 +81,23 @@ export function createAlbums(): Albums {
     }
   }
 
-  /** Every page from the first through the one that holds album number `count`. */
-  async function readThrough(count: number): Promise<Result<AlbumPage>> {
+  /**
+   * Reads from the first page until every album in `shown` has come by
+   * and one past them, or the list ends. The offset counts what the
+   * server sent, so an album that comes in between two reads only repeats
+   * one on the next page.
+   */
+  async function readPast(shown: ReadonlySet<string>): Promise<Result<AlbumPage>> {
     const albums: NotedAlbum[] = [];
+    const missing = new Set(shown);
     for (;;) {
       const page = await listMyAlbums(albums.length);
       if (page.kind !== 'ok') return page;
-      albums.push(...page.value.albums);
-      if (albums.length >= Math.min(count, page.value.total) || page.value.albums.length === 0) {
-        return { kind: 'ok', value: { albums, total: page.value.total } };
-      }
+      const { albums: next, total: all } = page.value;
+      albums.push(...next);
+      for (const album of next) missing.delete(album.albumId);
+      const past = missing.size === 0 && albums.length > shown.size;
+      if (past || next.length === 0 || albums.length >= all) return { kind: 'ok', value: { albums, total: all } };
     }
   }
 
@@ -100,21 +107,25 @@ export function createAlbums(): Albums {
     moreFailed = null;
     clearAnnouncements();
     try {
-      const shown = entries.length;
-      let page = await listMyAlbums(shown);
-      // A changed total means the albums have moved under the offset, so
-      // the next page would repeat some or skip some.
-      const moved = page.kind === 'ok' && page.value.total !== total;
-      if (moved) page = await readThrough(shown + 1);
+      const shown = new Set(entries.map((album) => album.albumId));
+      let page = await listMyAlbums(entries.length);
+      // A changed total, or an album already here, means the list has
+      // moved under the offset, so appending would skip or repeat some.
+      const moved = page.kind === 'ok' && (page.value.total !== total || page.value.albums.some((album) => shown.has(album.albumId)));
+      if (moved) page = await readPast(shown);
       if (page.kind !== 'ok') {
         moreFailed = page;
         announceFeedback(refusalOf(page));
         return null;
       }
-      entries = moved ? page.value.albums : [...entries, ...page.value.albums];
+      // Each album once, since the list's rows are keyed by it. One
+      // already on screen stays as it is, with any note saved meanwhile.
+      const held = new Map(entries.map((album) => [album.albumId, album]));
+      const read = moved ? page.value.albums : [...entries, ...page.value.albums];
+      entries = [...new Map(read.map((album) => [album.albumId, held.get(album.albumId) ?? album])).values()];
       total = page.value.total;
       announce(MEMBER_STATE.al_shown(entries.length, total), 'polite');
-      return entries[shown] ?? null;
+      return entries[entries.findLastIndex((album) => shown.has(album.albumId)) + 1] ?? null;
     } finally {
       reading = false;
     }
