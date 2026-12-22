@@ -1,0 +1,41 @@
+/*
+ * Scaffolding only: the scene switcher (index.html), its width frames and switches, and the stand-in mail client
+ * that shows the admins' email. No rule here styles a page part; those come from css/app.css, member-state.css,
+ * app-scoped.css, and proposed-components.css.
+ */
+
+/* ---- The scene switcher. */
+body.switcher { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: #e9e6e0; color: #1d1b18; display: grid; grid-template-columns: 19rem 1fr; height: 100vh; }
+.switcher nav { overflow: auto; background: #fbfaf7; border-right: 1px solid #ccc6bb; padding: 1rem; }
+.switcher nav h1 { font-size: 1rem; margin: 0 0 .25rem; }
+.switcher nav p.lede { margin: 0 0 1rem; color: #555; font-size: 13px; }
+.switcher nav h2 { font-size: 12px; font-weight: 700; color: #6b6458; margin: 1rem 0 .25rem; }
+.switcher nav button.scene { display: block; width: 100%; text-align: left; padding: .4rem .5rem; border: 0; background: none; border-radius: 4px; font: inherit; cursor: pointer; }
+.switcher nav button.scene[aria-current="true"] { background: #1d1b18; color: #fbfaf7; }
+.switcher .controls { display: grid; gap: .5rem; margin-bottom: 1rem; }
+.switcher .controls fieldset { border: 1px solid #ccc6bb; border-radius: 4px; padding: .35rem .5rem; margin: 0; }
+.switcher .controls legend { font-size: 12px; font-weight: 700; color: #6b6458; }
+.switcher .controls label { margin-right: .75rem; white-space: nowrap; }
+.switcher section.stage { overflow: auto; padding: 1rem 1.5rem; }
+.switcher .note { max-width: 70rem; background: #fbfaf7; border: 1px solid #ccc6bb; border-radius: 4px; padding: .6rem .9rem; margin-bottom: 1rem; }
+.switcher .note h3 { margin: 0 0 .25rem; font-size: 1rem; }
+.switcher .note ul { margin: .25rem 0 0; padding-left: 1.1rem; }
+.switcher .frames { display: flex; gap: 1.5rem; align-items: flex-start; }
+.switcher .frame h4 { margin: 0 0 .35rem; font-size: 12px; color: #6b6458; font-weight: 600; }
+.switcher .frame h4 a { color: inherit; }
+.switcher .phone iframe { width: 390px; height: 844px; }
+.switcher .desk { width: 806px; height: 563px; overflow: hidden; }
+.switcher .desk iframe { width: 1280px; height: 894px; transform: scale(.63); transform-origin: 0 0; }
+.switcher iframe { border: 1px solid #8a8378; background: #fff; display: block; }
+
+/* ---- A stand-in mail client, for the one email scene. Plain text, as internal/notify sends it. */
+.mail-stage { min-height: 100vh; padding: 2rem clamp(.75rem, 4vw, 3rem); background: #dcdad6; }
+.mail { max-width: 44rem; margin: 0 auto; background: #ffffff; color: #1d1d1f; border: 1px solid #c4c2bd; border-radius: 6px;
+  font: 15px/1.5 system-ui, sans-serif; overflow: hidden; }
+.mail-head { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: 0; padding: 1rem 1.25rem; background: #f4f3f1;
+  border-bottom: 1px solid #dddbd6; }
+.mail-head dt { color: #5f5e5a; }
+.mail-head dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.mail-subject { font-weight: 600; }
+.mail-body { margin: 0; padding: 1.25rem; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.mail-body a { color: #1a5fb4; }

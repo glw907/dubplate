@@ -1,0 +1,30 @@
+/*
+ * Proposed additions to web/src/lib/styles/components.css. COMPOSITION.md, "New parts", says why each exists.
+ * Every color comes from a theme token, as the component layer requires.
+ *
+ * In components.css each rule goes inside `@layer utilities` with its selector under `:where()`, like its
+ * neighbors. Here they are unlayered and keep their weight, because the member-state parts they extend
+ * (member-state.css) are unlayered in these mockups, and an unlayered rule outranks every layered one.
+ *
+ * Nothing else in this mockup adds a visual rule: the pages use the compiled css/app.css, member-state's settled
+ * parts (member-state.css), and the app's own scoped styles (app-scoped.css).
+ */
+
+/*
+ * The list row with a sleeve. ListRow's indent is one custom property its row and panel share (member-state:
+ * padding, the 56 px square, the gap). An upload row leads with the sleeve, whose record peeks 1.35rem past the
+ * square, so its indent grows by the peek, and the panel lines up with the names, as the live upload row's does
+ * (`@md:ml-[6.85rem]` today).
+ */
+.row:has(> .row-main > .sleeve) {
+  --row-indent: calc(var(--row-pad) + 3.5rem + 1.35rem + var(--row-gap));
+}
+
+/*
+ * A count on the header's dark bar: the squared outline badge in the bar's own ink. The component layer's badge
+ * inks in base-content, which by day is the bar's own fill (1:1). In a menu, on base-100, the badge keeps its
+ * stock ink.
+ */
+.site-header :is(.nav-place, .btn) > .badge {
+  --badge-ink: var(--color-neutral-content);
+}
