@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glw907/dubplate/internal/apppass"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/store"
 )
@@ -180,6 +183,47 @@ func unindexed(w *httptest.ResponseRecorder) string {
 		missing = append(missing, "Referrer-Policy "+got)
 	}
 	return strings.Join(missing, ", ")
+}
+
+// TestShareStoreLinkFromTheKey proves serve derives a share's token under
+// the app password key in its state directory (record 0093): the link
+// createShare answers carries that key's token for the share's id,
+// getShares answers the same link, the store holds only the token's
+// SHA-256, and the link serves. Fixture state: the real serve shell over
+// the member's album, shared once through the music API.
+func TestShareStoreLinkFromTheKey(t *testing.T) {
+	f := newShareFixture(t)
+	shareID, token := f.share(t, f.album)
+	raw, err := id.Parse(shareID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := apppass.LoadKey(environValue(f.a.environ, "DUBPLATE_STATE_DIR"))
+	if err != nil {
+		t.Fatalf("LoadKey: %v", err)
+	}
+	derived := key.ShareToken(raw)
+	if want := base64.RawURLEncoding.EncodeToString(derived[:]); token != want {
+		t.Errorf("link token = %s, want the key's %s", token, want)
+	}
+
+	var stored []byte
+	if err := f.a.h.QueryRow(t.Context(), `SELECT lookup FROM shares WHERE id = ?`, raw).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if sum := sha256.Sum256(derived[:]); !bytes.Equal(stored, sum[:]) {
+		t.Errorf("stored lookup = %x, want the token's SHA-256 %x", stored, sum)
+	}
+
+	r := httptest.NewRequest(http.MethodGet, "/dubplate/rest/getShares.view?f=json&v=1.16.1&c=test&apiKey="+f.apiKey, nil)
+	w := httptest.NewRecorder()
+	f.a.handler.ServeHTTP(w, r)
+	if !strings.Contains(w.Body.String(), `#s=`+token+`"`) {
+		t.Errorf("getShares = %s, want the link carrying %s", w.Body, token)
+	}
+	if w := f.get("/dubplate/share/"+token, ""); w.Code != http.StatusOK {
+		t.Errorf("the link on the share route = %d, want 200", w.Code)
+	}
 }
 
 // TestShareRoute proves the share subtree serves a share's metadata and

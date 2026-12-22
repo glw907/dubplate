@@ -27,8 +27,8 @@ func TestMeterCountsAShare(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	if err := f.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO shares (id, user_id, token, lookup, album_id, description, created_at, expires_at, pause_at)
-			VALUES (?, ?, randomblob(16), randomblob(32), ?, '', 1, 2, 50)`, share, f.bo, f.album)
+		_, err := tx.Exec(ctx, `INSERT INTO shares (id, user_id, lookup, album_id, description, created_at, expires_at, pause_at)
+			VALUES (?, ?, randomblob(32), ?, '', 1, 2, 50)`, share, f.bo, f.album)
 		return err
 	}); err != nil {
 		t.Fatal(err)
