@@ -102,27 +102,44 @@ func (s *Service) SetAlbumNote(ctx context.Context, actor identity.Actor, grante
 	if err != nil {
 		return ops.SetAlbumNoteResponse{}, err
 	}
-	adder, err := catalog.AlbumAdder(ctx, s.h, viewer, req.AlbumID)
-	if errors.Is(err, catalog.ErrNotFound) {
-		return ops.SetAlbumNoteResponse{}, ops.NewError(ops.CodeNotFound, "no album you can see has that album_id")
+	// The write can wait for another one that removes or demotes the
+	// caller, so the roster is read again under the write lock.
+	allow := func(ctx context.Context, tx *store.Tx) error {
+		adder, err := catalog.AlbumAdderIn(ctx, tx, viewer, req.AlbumID)
+		if err != nil {
+			return err
+		}
+		if adder.User != caller {
+			if granted != ops.PrivilegeAdmin {
+				return errNotWriter
+			}
+			return member.CheckAdmin(ctx, tx, caller)
+		}
+		live, err := member.IsLive(ctx, tx, caller)
+		if err == nil && !live {
+			return errNotWriter
+		}
+		return err
 	}
-	if err != nil {
-		return ops.SetAlbumNoteResponse{}, err
-	}
-	if adder.User != caller && granted != ops.PrivilegeAdmin {
-		return ops.SetAlbumNoteResponse{}, ops.NewError(ops.CodeForbidden, "only the member who added the album or an admin writes its note")
-	}
-	if err := notes.Write(ctx, s.h, caller, req.AlbumID, *req.Note, s.now()); err != nil {
+	if err := notes.Write(ctx, s.h, caller, req.AlbumID, *req.Note, s.now(), allow); err != nil {
 		return ops.SetAlbumNoteResponse{}, refusal(err)
 	}
 	return ops.SetAlbumNoteResponse{}, nil
 }
+
+// errNotWriter reports a caller who neither added the album nor
+// administers the library.
+var errNotWriter = errors.New("the caller may not write the album's note")
 
 // refusal maps a failed write to its answer, wrapped around err so the
 // log keeps the cause. An error no case names answers internal.
 func refusal(err error) error {
 	var answer *ops.Error
 	switch {
+	case errors.Is(err, catalog.ErrNotFound):
+		answer = ops.NewError(ops.CodeNotFound, "no album you can see has that album_id")
+	case errors.Is(err, errNotWriter), errors.Is(err, member.ErrActorNotAdmin):
+		answer = ops.NewError(ops.CodeForbidden, "only the member who added the album or an admin writes its note")
 	case errors.Is(err, notes.ErrTooLong):
 		answer = ops.NewError(ops.CodeInvalidRequest, fmt.Sprintf("the note is longer than %d characters", notes.MaxLength)).WithDetail(ops.DetailNoteTooLong)
 	case errors.Is(err, store.ErrWriteBusy), errors.Is(err, context.DeadlineExceeded):

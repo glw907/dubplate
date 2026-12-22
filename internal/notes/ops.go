@@ -59,9 +59,11 @@ func ForAlbums(ctx context.Context, h *store.Handle, caller identity.UserID, alb
 // in place of any note it had. Text that cleans to nothing deletes the
 // note, but keeps one a removed member wrote, which caller cannot read
 // (record 0091). A cleaned text longer than [MaxLength] returns
-// [ErrTooLong] and changes nothing. Write does not check that caller may
-// write the note: the caller checks that first.
-func Write(ctx context.Context, h *store.Handle, caller identity.UserID, album id.ID, text string, now time.Time) error {
+// [ErrTooLong] and changes nothing. allow decides whether caller may
+// write the note. It runs first inside the write's transaction, and its
+// error refuses the write.
+func Write(ctx context.Context, h *store.Handle, caller identity.UserID, album id.ID, text string, now time.Time,
+	allow func(ctx context.Context, tx *store.Tx) error) error {
 	body := clean(text)
 	if utf8.RuneCountInString(body) > MaxLength {
 		return ErrTooLong
@@ -69,6 +71,9 @@ func Write(ctx context.Context, h *store.Handle, caller identity.UserID, album i
 	ctx, cancel := context.WithTimeout(ctx, writeWait)
 	defer cancel()
 	err := h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if err := allow(ctx, tx); err != nil {
+			return err
+		}
 		if body == "" {
 			_, err := tx.Exec(ctx, `DELETE FROM album_notes WHERE album_id = ?
 				AND (user_id = ? OR user_id IN (SELECT id FROM users WHERE tombstoned_at IS NULL))`, album, caller)

@@ -310,6 +310,37 @@ func TestAlbumNoteWrites(t *testing.T) {
 			}
 		})
 	}
+
+	// Each mount still admits its member with the privilege they had, as
+	// a session read just before the roster changed does.
+	for _, tt := range []struct{ name, who, change, user string }{
+		{"an admin demoted after their session was read", "carol", `UPDATE users SET admin = 0 WHERE id = ?`, playCarol},
+		{"an admin removed after their session was read", "carol", `UPDATE users SET tombstoned_at = 5 WHERE id = ?`, playCarol},
+		{"the adder removed after their session was read", "ana", `UPDATE users SET tombstoned_at = 5 WHERE id = ?`, playAna},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newNoteFixture(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			if err := f.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+				_, err := tx.Exec(ctx, tt.change, parseID(tt.user))
+				return err
+			}); err != nil {
+				t.Fatalf("change the roster: %v", err)
+			}
+			code, got := f.post(tt.who, ops.OpSetAlbumNote, `{"album_id":"`+albumWire(51)+`","note":"Late."}`)
+			if code != http.StatusForbidden || got != notAdder {
+				t.Errorf("set_album_note = %d %s, want 403 %s", code, got, notAdder)
+			}
+			var stored string
+			if err := f.h.QueryRow(ctx, `SELECT body FROM album_notes WHERE album_id = ?`, parseID(albumWire(51))).Scan(&stored); err != nil {
+				t.Fatalf("read the stored note: %v", err)
+			}
+			if stored != "Bought in Kingston.\nPlays well." {
+				t.Errorf("the store holds %q, want the note as it stood", stored)
+			}
+		})
+	}
 }
 
 // TestGetMe proves get_me names the caller by display name, says
