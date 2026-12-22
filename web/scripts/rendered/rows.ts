@@ -222,6 +222,18 @@ export function shadowGeometry(boxShadow: string): string | null {
   return m === null ? null : m[1].trim();
 }
 
+/** What the CSS color `value` (a token's `var()`, say) computes to on `el`. */
+export function resolvedColor(el: Locator, value: string): Promise<string> {
+  return el.evaluate((node, color) => {
+    const probe = document.createElement('span');
+    probe.style.color = color;
+    node.append(probe);
+    const computed = getComputedStyle(probe).color;
+    probe.remove();
+    return computed;
+  }, value);
+}
+
 /**
  * Whether a raised surface prints as the identity's object does: the 2px
  * base keyline and the 3px hard shadow (`components.css`). A menu's
@@ -229,17 +241,13 @@ export function shadowGeometry(boxShadow: string): string | null {
  * with a surface of its own.
  */
 export async function printedFrame(surface: Locator): Promise<{ ok: boolean; detail: string }> {
+  const keyline = await resolvedColor(surface, 'var(--keyline-base)');
   const got = await surface.evaluate((el) => {
-    const probe = document.createElement('span');
-    probe.style.color = 'var(--keyline-base)';
-    el.append(probe);
-    const keyline = getComputedStyle(probe).color;
-    probe.remove();
     const style = getComputedStyle(el);
-    return { shadow: style.boxShadow, width: style.borderTopWidth, style: style.borderTopStyle, color: style.borderTopColor, keyline };
+    return { shadow: style.boxShadow, width: style.borderTopWidth, style: style.borderTopStyle, color: style.borderTopColor };
   });
-  const ok = shadowGeometry(got.shadow) === '3px 3px 0px 0px' && got.width === '2px' && got.style === 'solid' && got.color === got.keyline;
-  return { ok, detail: `shadow ${got.shadow}; border ${got.width} ${got.style} ${got.color}, keyline ${got.keyline}` };
+  const ok = shadowGeometry(got.shadow) === '3px 3px 0px 0px' && got.width === '2px' && got.style === 'solid' && got.color === keyline;
+  return { ok, detail: `shadow ${got.shadow}; border ${got.width} ${got.style} ${got.color}, keyline ${keyline}` };
 }
 
 /**

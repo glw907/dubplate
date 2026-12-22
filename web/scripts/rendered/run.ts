@@ -4604,11 +4604,10 @@ async function membersNonAdminRow(browser: Browser, endpoints: Endpoints): Promi
     const formCount = await visit.page.locator('form').count();
     const rosterListCount = await visit.page.locator('#member-list').count();
     // Item 12's fold: the not-found body stays, but the signed-in
-    // header still renders (no Admin menu, which holds the one "Members"
-    // link, and sign-out kept) so the member is never stranded.
+    // header still renders (no Admin menu, which holds the link to this
+    // page, and sign-out kept) so the member is never stranded.
     const headerPresent = (await visit.page.locator('.site-header').count()) > 0;
     const adminMenuPresent = (await visit.page.getByRole('button', { name: MEMBER_STATE.nav_admin, exact: true }).count()) > 0;
-    const membersLinkPresent = (await visit.page.getByRole('link', { name: 'Members', exact: true }).count()) > 0;
     const signOutPresent = (await visit.page.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).count()) > 0;
 
     await report({
@@ -4623,9 +4622,8 @@ async function membersNonAdminRow(browser: Browser, endpoints: Endpoints): Promi
         rosterListCount === 0 &&
         headerPresent &&
         !adminMenuPresent &&
-        !membersLinkPresent &&
         signOutPresent,
-      detail: `list_members status ${listStatus}; list_members calls logged ${listCalls}; document request for ${membersPath} ${documentRequested}; admin address leaked ${adminAddressLeaked}; form count ${formCount}; roster list count ${rosterListCount}; header present ${headerPresent}; Admin menu present ${adminMenuPresent}; "Members" link present ${membersLinkPresent}; sign-out present ${signOutPresent}`
+      detail: `list_members status ${listStatus}; list_members calls logged ${listCalls}; document request for ${membersPath} ${documentRequested}; admin address leaked ${adminAddressLeaked}; form count ${formCount}; roster list count ${rosterListCount}; header present ${headerPresent}; Admin menu present ${adminMenuPresent}; sign-out present ${signOutPresent}`
     });
   } finally {
     await context.close();

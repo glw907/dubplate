@@ -646,6 +646,21 @@
   }
 
   /*
+   * The header's second row. Its places and its menu's panel are set out
+   * and in by a place's padding, so the first label and the panel stand
+   * on the content's edges.
+   */
+  :where(.place-bar) {
+    display: flex;
+    gap: 0.25rem;
+    margin-inline: -0.75rem;
+  }
+
+  :where(.place-bar .menu-panel) {
+    inset-inline-end: 0.75rem;
+  }
+
+  /*
    * A place in the header's second row: a 44px target on the bar, muted
    * until it is hovered, open, or the current one. The current place
    * stands on the 4px primary bar VI gives an active tab, set in to its

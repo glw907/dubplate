@@ -7,8 +7,8 @@
  */
 export const MEMBER_STATE = {
   /*
-   * The header's navigation. Each destination's label is its page's
-   * title, held in that page's own copy module.
+   * The header's navigation. Each destination's label repeats its page's
+   * title, and the rendered `site-header/menu-390` row holds the two equal.
    */
   nav_label: 'Main',
   nav_add: 'Add music',

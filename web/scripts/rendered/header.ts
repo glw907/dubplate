@@ -14,7 +14,7 @@ import { COVERS_TITLE } from '../../src/lib/copy/covers.ts';
 import { MEMBER_STATE } from '../../src/lib/copy/memberstate.ts';
 import { APP_PASSWORDS_TITLE, LISTENING_VOLUME_TITLE, MEMBERS_APP_PASSWORDS_TITLE } from '../../src/lib/copy/playback.ts';
 import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
-import { appears, guardedRow, printedFrame, showsHeading, type Kit } from './rows.ts';
+import { SESSION_COOKIE, appears, guardedRow, printedFrame, resolvedColor, showsHeading, type Kit } from './rows.ts';
 
 const SCENE_DIR = 'rendered-captures/site-header';
 
@@ -67,6 +67,17 @@ async function openAs(
   return { page, ready };
 }
 
+/** Whether `locator` leaves the page soon after a step that removes it. */
+function gone(locator: Locator): Promise<boolean> {
+  return locator
+    .waitFor({ state: 'detached', timeout: 2_000 })
+    .then(() => true)
+    .catch(() => false);
+}
+
+/** A menu's items in order, its group title included. */
+const itemsOf = async (panel: Locator) => (await panel.locator('li').allTextContents()).map((t) => t.trim());
+
 /** Each visible link in `scope`, as its label and its path under the base. */
 function links(scope: Locator, base: string): Promise<string[][]> {
   return scope
@@ -80,40 +91,29 @@ const same = (got: unknown, want: unknown): boolean => JSON.stringify(got) === J
 const currentIn = (scope: Locator) => scope.locator('[aria-current="page"]:visible').allTextContents();
 
 /** The current mark painted under a place in the header's second row: its height and color, and the primary it must be. */
-function placeBar(place: Locator): Promise<{ height: string; color: string; primary: string }> {
-  return place.evaluate((el) => {
-    const probe = document.createElement('span');
-    probe.style.color = 'var(--color-primary)';
-    el.append(probe);
-    const primary = getComputedStyle(probe).color;
-    probe.remove();
-    const bar = getComputedStyle(el, '::after');
-    return { height: bar.content === 'none' ? '0px' : bar.height, color: bar.backgroundColor, primary };
+async function placeBar(place: Locator): Promise<{ height: string; color: string; primary: string }> {
+  const primary = await resolvedColor(place, 'var(--color-primary)');
+  const bar = await place.evaluate((el) => {
+    const after = getComputedStyle(el, '::after');
+    return { height: after.content === 'none' ? '0px' : after.height, color: after.backgroundColor };
   });
+  return { ...bar, primary };
 }
 
 /** The current mark on a menu's item: the bar at its start, its ink, and whether a tint fills it. */
-function itemMark(item: Locator): Promise<{ bar: string; barColor: string; primary: string; ink: string; content: string; tinted: boolean }> {
-  return item.evaluate((el) => {
-    const probe = document.createElement('span');
-    el.append(probe);
-    const read = (value: string) => {
-      probe.style.color = value;
-      return getComputedStyle(probe).color;
-    };
-    const primary = read('var(--color-primary)');
-    const content = read('var(--color-base-content)');
-    probe.remove();
+async function itemMark(item: Locator): Promise<{ bar: string; barColor: string; primary: string; ink: string; content: string; tinted: boolean }> {
+  const primary = await resolvedColor(item, 'var(--color-primary)');
+  const content = await resolvedColor(item, 'var(--color-base-content)');
+  const mark = await item.evaluate((el) => {
     const s = getComputedStyle(el);
     return {
       bar: s.borderInlineStartWidth,
       barColor: s.borderInlineStartColor,
-      primary,
       ink: s.color,
-      content,
       tinted: s.backgroundColor !== 'rgba(0, 0, 0, 0)' && s.backgroundImage === 'none'
     };
   });
+  return { ...mark, primary, content };
 }
 
 const markOK = (m: Awaited<ReturnType<typeof itemMark>>) => m.bar === '4px' && m.barColor === m.primary && m.ink === m.content && m.tinted;
@@ -197,7 +197,7 @@ export async function headerRows(kit: Kit): Promise<void> {
     const panel = await openMenu(page, menuButton(page));
     const adminRead = await appears(panel.getByRole('link', { name: 'Members', exact: true }));
     const got = await links(panel, kit.base);
-    const items = (await panel.locator('li').allTextContents()).map((t) => t.trim());
+    const items = await itemsOf(panel);
     const want = [...PLACES, ...ADMIN_PLACES.map(([label, path]) => [label, path])];
     const wantItems = [...PLACES.map((p) => p[0]), 'Admin', ...ADMIN_PLACES.map((p) => p[0]), 'Sign out'];
     const current = await currentIn(panel);
@@ -285,10 +285,7 @@ export async function headerRows(kit: Kit): Promise<void> {
     const outside = { expanded: await expanded(), panels: await panelOf(page).count() };
     const panel = await openMenu(page, button);
     await panel.getByRole('link', { name: 'Members', exact: true }).click();
-    const closedOnLink = await panel
-      .waitFor({ state: 'detached', timeout: 2_000 })
-      .then(() => true)
-      .catch(() => false);
+    const closedOnLink = await gone(panel);
     return {
       fixture: ready && adminRead,
       property:
@@ -334,7 +331,7 @@ export async function headerRows(kit: Kit): Promise<void> {
     const toggle = await page.getByRole('checkbox', { name: THEME_TOGGLE_LABEL, exact: true }).count();
     await page.setViewportSize(PHONE);
     const panel = await openMenu(page, menuButton(page));
-    const items = (await panel.locator('li').allTextContents()).map((t) => t.trim());
+    const items = await itemsOf(panel);
     return {
       fixture: ready && body.admin === false,
       property: same(places, PLACES) && adminShown === 0 && signOut && toggle === 1 && same(items, [...PLACES.map((p) => p[0]), 'Sign out']),
@@ -382,10 +379,7 @@ export async function headerRows(kit: Kit): Promise<void> {
     );
     await page.locator('.site-header').getByRole('link', { name: 'Add music', exact: true }).click();
     const moved = await showsHeading(page, UPLOAD_TITLE);
-    const dropped = await adminButton(page)
-      .waitFor({ state: 'detached', timeout: 2_000 })
-      .then(() => true)
-      .catch(() => false);
+    const dropped = await gone(adminButton(page));
     return { fixture: adminRead && moved, property: dropped, detail: `Admin read ${adminRead}; moved ${moved}; Admin dropped ${dropped}` };
   });
 
@@ -421,7 +415,7 @@ export async function headerRows(kit: Kit): Promise<void> {
     await panel.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).click();
     const landed = await showsHeading(page, kit.siteName);
     const path = new URL(page.url()).pathname;
-    const held = (await context.cookies()).some((c) => c.name === '__Host-dubplate_session');
+    const held = (await context.cookies()).some((c) => c.name === SESSION_COOKIE);
     return { fixture: ready, property: landed && path.endsWith('/login') && !held, detail: `landed ${landed} on ${path}; session cookie held ${held}` };
   });
 }

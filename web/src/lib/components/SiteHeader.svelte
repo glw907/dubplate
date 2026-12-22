@@ -163,19 +163,17 @@ live region.
     </div>
   </div>
   <nav aria-label={MEMBER_STATE.nav_label} class="content-measure max-sm:hidden">
-    <!-- The negative margin puts the first label, not its padding, on the content's edge. -->
-    <ul class="-mx-3 flex gap-1">
+    <ul class="place-bar">
       {#each PLACES as { href, label } (href)}
         <li><a {href} class="nav-place" aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a></li>
       {/each}
       {#if me.admin}
-        <li class="ms-auto">
+        <li class="ms-auto flex">
           <Menu
             id="admin-menu"
-            class="block"
             current={onAdminPage}
             triggerClass="nav-place group gap-1.5"
-            panelClass="end-3 top-full mt-1.5"
+            panelClass="top-full mt-1.5"
           >
             {#snippet trigger()}
               {MEMBER_STATE.nav_admin}

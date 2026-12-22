@@ -924,6 +924,67 @@ func parseRows(stdout []byte) (map[string]reportedRow, []string) {
 	return rows, problems
 }
 
+// runRenderedAlone runs one page module's rows on the fixture server
+// TestRendered builds, with DUBPLATE_RENDERED_ONLY=only, for a module
+// with no capture states. It fails t on a row the script never reports,
+// a row outside manifest, and a failed row.
+func runRenderedAlone(t *testing.T, only string, manifest []renderedRow) {
+	t.Helper()
+	webDir, err := filepath.Abs(filepath.Join("..", "..", "web"))
+	if err != nil {
+		t.Fatalf("resolve web/: %v", err)
+	}
+	srv, log, environ := startRenderedServer(t)
+	logSrv := httptest.NewServer(log)
+	t.Cleanup(logSrv.Close)
+	base := srv.URL + renderedPrefix + "/"
+	checkServedVersion(t, base, webDir)
+
+	mintSrv := httptest.NewServer(&mintServer{environ: environ})
+	t.Cleanup(mintSrv.Close)
+	resetSrv := httptest.NewServer(&rosterResetServer{stateDir: environValue(environ, "DUBPLATE_STATE_DIR")})
+	t.Cleanup(resetSrv.Close)
+
+	env := append(scriptEnviron(),
+		"DUBPLATE_RENDERED_ONLY="+only,
+		"DUBPLATE_RENDERED_BASE_URL="+base,
+		"DUBPLATE_RENDERED_REQUEST_LOG="+logSrv.URL,
+		"DUBPLATE_RENDERED_SITE_NAME="+renderedSiteName,
+		"DUBPLATE_RENDERED_CAPTURE_MINT_URL="+mintSrv.URL,
+		"DUBPLATE_RENDERED_CAPTURE_ROSTER_RESET_URL="+resetSrv.URL,
+	)
+	stdout, stderr, err := runRenderedScript(t.Context(), webDir, env)
+	if err != nil {
+		t.Errorf("the browser script exited: %v\n%s", err, stderr)
+	}
+
+	rows, problems := parseRows(stdout)
+	for _, p := range problems {
+		t.Error(p)
+	}
+	for id := range rows {
+		if !slices.ContainsFunc(manifest, func(r renderedRow) bool { return r.id == id }) {
+			t.Errorf("the script reported row %q, which the manifest does not hold", id)
+		}
+	}
+	for _, want := range manifest {
+		t.Run(want.id, func(t *testing.T) {
+			row, ok := rows[want.id]
+			switch {
+			case !ok:
+				t.Fatalf("the script never reported row %q", want.id)
+			case row.Fixture == nil:
+				t.Fatalf("row %q was reported without its fixture-state result: %s", want.id, row.Detail)
+			case !*row.Fixture:
+				t.Fatalf("row %q could not stand up its fixture state: %s", want.id, row.Detail)
+			case row.Property == nil || !*row.Property:
+				t.Fatalf("row %q failed: %s", want.id, row.Detail)
+			}
+			t.Log(row.Detail)
+		})
+	}
+}
+
 // TestRendered is the rendered leg: the real serve shell on a loopback
 // port, and Playwright's own Chromium driven against it by
 // web/scripts/rendered/run.ts. It runs only under the rendered build
