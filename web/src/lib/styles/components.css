@@ -294,7 +294,13 @@
     box-shadow: none;
   }
 
-  :where(.card, .alert, .list) {
+  /*
+   * The framed object: a card, an alert, a list, or anything marked
+   * `printed` (a table's frame, a cover, a thumbnail) takes the keyline
+   * width and the 3px printed shadow. The element keeps its own border
+   * color and corner.
+   */
+  :where(.card, .alert, .list, .printed) {
     box-shadow: 3px 3px 0 0
       color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent);
     border-width: var(--border);

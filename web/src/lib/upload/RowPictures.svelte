@@ -25,7 +25,7 @@ has already gone in.
     type SubmissionPictures
   } from '#lib/api/pictures.js';
   import Picker from './pictures/Picker.svelte';
-  import Thumb from './pictures/Thumb.svelte';
+  import Thumb from '#lib/components/Thumb.svelte';
   import { uploads } from './store.svelte.js';
 
   interface Props {

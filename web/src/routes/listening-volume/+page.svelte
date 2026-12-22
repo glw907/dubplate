@@ -19,6 +19,7 @@ keeps what the admin typed across a refused save.
   import { listSettings, setSetting } from '#lib/api/v1.js';
   import type { Result } from '#lib/api/request.js';
   import { createAdminList } from '#lib/admin/admin-list.svelte.js';
+  import DataTable from '#lib/components/DataTable.svelte';
   import PageShell from '#lib/components/PageShell.svelte';
   import { noteAdmin } from '#lib/components/SiteHeader.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
@@ -101,37 +102,22 @@ keeps what the admin typed across a refused save.
   {#if list.entries.length === 0}
     <p id="volume-empty">{VOLUME_EMPTY}</p>
   {:else}
-    <!-- The region scrolls sideways on a narrow screen, so it takes focus for the keyboard. -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div
-      id="volume-rows"
-      class="table-frame wide-region overflow-x-auto rounded-box border-2 bg-base-100"
-      role="region"
-      aria-label={LISTENING_VOLUME_TITLE}
-      tabindex="0"
-    >
-      <table class="table">
-        <!-- Full ink: the table's own 60% head color measures 4.23:1 on the day page. -->
-        <thead class="text-base-content">
-          <tr>
-            <th scope="col">{VOLUME_COLUMNS.member}</th>
-            <th scope="col">{VOLUME_COLUMNS.source}</th>
-            <th scope="col" class="text-end">{VOLUME_COLUMNS.sent}</th>
-            <th scope="col" class="text-end">{VOLUME_COLUMNS.tracks}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each list.entries as row (row.appPasswordId ?? row.shareId)}
-            <tr>
-              <th scope="row" class="font-medium">{row.displayName}</th>
-              <td class="break-words">{row.shareId === null ? row.appPasswordName : SHARED_LINK}</td>
-              <td class="font-mono text-xs text-end whitespace-nowrap">{sizeOf(row.bytes)}</td>
-              <td class="font-mono text-xs text-end">{counts.format(row.tracks)}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
+    <DataTable id="volume-rows" label={LISTENING_VOLUME_TITLE} width="48rem" gutter="4rem">
+      {#snippet head()}
+        <th scope="col">{VOLUME_COLUMNS.member}</th>
+        <th scope="col">{VOLUME_COLUMNS.source}</th>
+        <th scope="col" class="text-end">{VOLUME_COLUMNS.sent}</th>
+        <th scope="col" class="text-end">{VOLUME_COLUMNS.tracks}</th>
+      {/snippet}
+      {#each list.entries as row (row.appPasswordId ?? row.shareId)}
+        <tr>
+          <th scope="row" class="font-medium">{row.displayName}</th>
+          <td class="break-words">{row.shareId === null ? row.appPasswordName : SHARED_LINK}</td>
+          <td class="font-mono text-xs text-end whitespace-nowrap">{sizeOf(row.bytes)}</td>
+          <td class="font-mono text-xs text-end">{counts.format(row.tracks)}</td>
+        </tr>
+      {/each}
+    </DataTable>
   {/if}
 
   {#if environmentValue !== null}
@@ -167,22 +153,3 @@ keeps what the admin typed across a refused save.
 
   <WriteNotice notice={list.notice} id={OUTCOME_ID} />
 </PageShell>
-
-<style>
-  /* The framed object rule the component layer gives a card or a list:
-     the keyline border and the printed 3px shadow. */
-  .table-frame {
-    border-color: var(--keyline-base);
-    box-shadow: 3px 3px 0 0 color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent);
-  }
-
-  /* Four columns run past the 40rem measure. From 48rem the table
-     widens past it, centered on the page, and narrower screens scroll it. */
-  @media (min-width: 48rem) {
-    .wide-region {
-      --wide: min(48rem, 100vw - 4rem);
-      width: var(--wide);
-      margin-inline: calc((100% - var(--wide)) / 2);
-    }
-  }
-</style>

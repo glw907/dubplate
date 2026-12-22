@@ -1,0 +1,52 @@
+<!--
+@component
+A printed square for a picture: the identity's printed object rule at the
+2px thumbnail radius. It is 40 or 36 px in a row's pictures panel, or fills
+its cell in the picker's grid. With no picture it is the blank square with
+the record's label showing through, the no-cover sleeve's face at
+thumbnail size, hidden from assistive technology since the line beside it
+says the picture is missing.
+-->
+<script lang="ts">
+  interface Props {
+    /** The picture's URL, or null for the blank square. */
+    src: string | null;
+    /** The image's text alternative; empty where the line beside it names the artist. */
+    alt?: string;
+    /** The square's side: 40 px in a row's line, 36 px in a compilation's strip, or the width of its cell. */
+    size?: 'md' | 'sm' | 'fill';
+  }
+
+  let { src, alt = '', size = 'md' }: Props = $props();
+
+  const side = $derived({ sm: 'size-9', md: 'size-10', fill: 'w-full aspect-square' }[size]);
+</script>
+
+{#if src !== null}
+  <img class={['thumb printed', side]} {src} {alt} title={alt || undefined} decoding="async" />
+{:else}
+  <span class={['thumb printed blank', side]} aria-hidden="true"></span>
+{/if}
+
+<style>
+  .thumb {
+    flex: none;
+    display: block;
+    object-fit: cover;
+    border-color: var(--color-base-content);
+    border-radius: 2px;
+  }
+  .blank {
+    display: grid;
+    place-items: center;
+    background-color: var(--color-base-300);
+  }
+  .blank::after {
+    content: '';
+    width: 40%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background-color: var(--color-neutral);
+    box-shadow: inset 0 0 0 0.2rem var(--color-neutral-content);
+  }
+</style>
