@@ -33,7 +33,7 @@ under "New parts".
 | A field with its label, hint, and error | `NoMatch.svelte`'s field: a `font-semibold` label, a muted `text-sm` hint, a `text-ink-error` line, then `.input`, `.textarea`, or `.select` |
 | A note field | member-state's growing `.note-field` |
 | The search field | member-state's: a label over `label.input` with the search icon |
-| Alerts | `alert alert-soft alert-<tone>`, one content wrapper, the head in the tone's ink, and no role: the layout's two live regions announce each one (W7.6), assertively for a failure. The success tone is member-state's (its saved alerts); `Alert.svelte` gains it there |
+| Alerts | `alert alert-soft alert-<tone>`, one content wrapper, the head in the tone's ink, and no role: the layout's two live regions announce each one (W7.6), assertively for a failure. The success tone is member-state's (its saved alerts); `Alert.svelte` gains it in member-state's `fe-alert` task |
 | The reject confirmation | member-state's confirm dialog: `dialog.modal` with `role="alertdialog"` and `.modal-box`, the question as both its name and its description (W7.7), and focus on Cancel |
 | The busy button and the busy bar | `loading loading-spinner` and "Checking…" in the same button, guarded with `aria-disabled` so focus stays on it, as `NoMatch.svelte` guards a row's actions; `progress progress-primary` with no value |
 | File names | the `mono-data` utility |
@@ -62,13 +62,17 @@ paragraphs, the name in semibold over the words in quotes, and the email's mail 
 - The count's accessible text names what it counts: "5 albums to settle" on Admin and Menu, "5 waiting" on the item.
 - "Report a problem" is a member's page with no place in the second row, which holds four places (member-state:
   "with four or fewer destinations, show them"). It sits in the first row beside Sign out from 640 px up, where the
-  row has room (measured at 640, 700, and 768 px: one line, no overflow), and after the four places in Menu.
+  row has room (measured at 640, 700, and 768 px: one line, no overflow), and after the four places in Menu. It is a
+  `.nav-place` link, not a button, so on its own page it carries the 4 px current-page bar like the other places.
 
 ## Add music: a pushed-back album
 
 - The status line stays "Not found on MusicBrainz". The panel keeps its first paragraph and gains one line under it:
   the date dubplate deletes the upload, from the hold setting (`DUBPLATE_INTAKE_HOLD`, seven days by default).
-- The first action line holds Add as unlisted music (the one primary), It's a published album, and Ask an admin.
+- The first action line keeps its two: Add as unlisted music (the one primary) and It's a published album.
+- Ask an admin closes the panel, under a rule like the fold's, with one sentence ("If neither fits, or you're not
+  sure what this album is…") and a default button. The three labels don't fit one line of the panel at 1280 px, and
+  the upload page's rule lets no action stand alone on a wrapped line, so the third way out takes its own part.
 - It's a published album unfolds, above the fixes it already holds, the release field: one sentence, the field with
   its hint, and Check this release, a default button, since the fold's primary stays Add as unlisted music. While the
   server checks, the button shows a spinner and "Checking…" and ignores a second press (W7.3), and the live region says "Checking…". Once sent, the row turns to "Checking
@@ -129,6 +133,9 @@ paragraphs, the name in semibold over the words in quotes, and the email's mail 
 
 ## Spacing and type
 
+The upload row takes ListRow's padding, 12 px above and below and 16 px at the sides, where the live row has 16 px all
+round (`p-4`). That is member-state's spec adopting ListRow for the upload row, not a change made here.
+
 The upload page's scales, unchanged: page sections 2rem apart, a heading and its content .75rem, parts inside a
 panel .5rem, and buttons in a group `gap-2`. A form inside a panel spaces its fieldsets .75rem apart. Each panel's
 body is `text-sm`, as the upload row's is, and a field keeps its control's text size.
@@ -150,7 +157,7 @@ body is `text-sm`, as the upload row's is, and a field keeps its control's text 
 
 ## What the accessibility review found outside this mockup
 
-A fresh daisyUI and WCAG review of these pages (2026-12-21) found three things that belong to the app or to
+A fresh daisyUI and WCAG review of these pages (2026-12-21) found three things that belong, and the capture read found a fourth, to the app or to
 member-state's parts rather than to these pages. The pages follow the app here; each is for the lane that owns it.
 
 - `ConfirmDialog.svelte` names its dialog by the question but gives it no `aria-describedby` (W7.7). These pages
@@ -158,3 +165,6 @@ member-state's parts rather than to these pages. The pages follow the app here; 
 - `Sleeve.svelte` slides the record in 300 ms, which the identity spec rules ("The record slides home in 300 ms")
   and W9.3's 150 to 250 ms band does not admit. The two specs disagree; the kill switch covers reduced motion.
 - member-state's `.nav-place:hover` and `.page-tabs a:hover` have no `:focus-visible` sibling (W9.2).
+- A guarded button (`aria-disabled="true"`) takes daisyUI's disabled look, so the busy "Checking…" reads faintly,
+  worst at night. W7.8 names the fix, a pinned unlayered rule that restores a guarded control's fill and ink, and
+  `daisyui-overrides.css` doesn't hold it yet. `NoMatch.svelte`'s guarded actions look the same today.

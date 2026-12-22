@@ -40,6 +40,14 @@ function probe() {
     const r = el.getBoundingClientRect();
     if (r.height < 43.5 || r.width < 43.5) out.targets.push(`${name(el)} ${r.width.toFixed(0)}x${r.height.toFixed(1)}`);
   }
+  // An action group whose buttons wrap so that one stands alone on a line (the upload page's rule).
+  for (const g of document.querySelectorAll('main .flex.flex-wrap.gap-2')) {
+    const kids = [...g.children].filter(visible);
+    if (kids.length < 2) continue;
+    const lines = new Map();
+    for (const k of kids) { const t = Math.round(k.getBoundingClientRect().top); lines.set(t, (lines.get(t) || 0) + 1); }
+    if (lines.size > 1 && [...lines.values()].includes(1) && innerWidth >= 1000) out.targets.push(`lone button in “${kids.map(k => k.textContent.trim()).join(' | ').slice(0, 80)}”`);
+  }
   if (document.documentElement.scrollWidth > innerWidth) out.overflow = `${document.documentElement.scrollWidth} > ${innerWidth}`;
   const seen = new Set();
   for (const el of document.querySelectorAll('body *')) {

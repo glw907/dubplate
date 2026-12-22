@@ -29,12 +29,19 @@ switches for the palette and an admin's view; `app.html?scene=<id>` renders one 
 | `proposed-components.css` | The two proposed component-layer rules |
 | `mockup.css` | Scaffolding only: the switcher and the stand-in mail client |
 | `icons.js` | Phosphor bold path data, from the package the app's `icons.ts` copies |
-| `captures/` | Each scene at 390 and 1280 px, and seven scenes in the night palette, the reference images the visual verifier reads |
+| `captures/` | Each scene at 390 and 1280 px, and eight scenes in the night palette, the reference images the visual verifier reads |
 | `capture.mjs`, `measure.mjs` | Write the captures; measure targets, overflow, contrast, and unknown classes in both palettes |
 
 `fonts`, `mark`, and `img` link to the uploader mockup's copies. With the folder served, `node capture.mjs` rewrites
-every capture (`--night` for the night palette), and `node measure.mjs` prints each failure and a count. The last run
-measured 0 failures over every scene, at both widths, in both palettes.
+every capture (`--night` for the night palette), and `node measure.mjs` prints each failure and a count: controls
+under 44 px, overflow, text under 4.5:1, classes no stylesheet names, and a button left alone on a wrapped line. The
+last run measured 0 failures over every scene, at both widths, in both palettes. A computed-style diff against
+member-state's "Your albums" scene matched the list frame and shadow, the row's padding and gap, the thumbnail, the
+names, the meta line, the row action, the panel's padding, indent, and fill, the hint, the note field, and the
+buttons. Tab order was walked through `settle-release`, `up-name`, and `report-form`: it follows the reading order,
+and every stop paints a ring.
+
+The email scene uses example addresses (`example.org`) for the sender, the admin, and the link.
 
 ## Calls the design needed
 
@@ -50,8 +57,10 @@ Geoff's brief left these open. Each was settled here as the cheapest call to und
    and the admin decides better with it. The email and the admin's row show it.
 4. **The pushed-back row says when the upload expires.** "Asking stops the clock" means nothing to a member who
    can't see the clock, so the panel gains one line with the date, from the hold setting.
-5. **The release field lives under "It's a published album"; Ask an admin sits beside it.** Naming a release is a
-   published album's fix. Asking is a third way out, parallel to the other two.
+5. **The release field lives under "It's a published album", and Ask an admin closes the panel in its own part.**
+   Naming a release is a published album's fix. Asking is the third way out, for when neither fix fits; it takes a
+   sentence and a default button, since the three actions don't fit one line.
+   "Check this release" is a default button too, because the panel's one primary stays Add as unlisted music.
 6. **While an ask waits, the uploader can only cancel.** No taking the ask back and no naming a release meanwhile,
    so an admin never settles an album that changed under them.
 7. **Handing back restarts the full hold.** The brief says the clock restarts; the hint tells the admin how many
@@ -78,3 +87,21 @@ Geoff's brief left these open. Each was settled here as the cheapest call to und
 17. **The extra-files verdict lists only the dropped files.** It says what the library keeps in one line and that
     pictures went into the Artwork folder. A `.cue` sheet is dropped, since the ruling keeps images, rip logs, and
     PDF booklets.
+18. **The report kinds are worded for members.** The brief's kinds (wrong tags, bad audio, wrong art, wrong album
+    grouping, other) read "The names are wrong", "The audio is bad", "The cover is wrong", "Tracks are in the wrong
+    album", and "Something else": "tags" is on the web standard's jargon list (W8.2).
+19. **A release change shows its progress, and a second fix waits for it.** The album's row counts the files dubplate
+    rewrites, and another fix on that album is refused until the rewrite ends.
+20. **The two empty states are quiet lines, not a composed empty page.** "Nothing to settle" and "You haven't
+    reported any problems" each empty one section of a page that has others (W7.12), not the whole page (W7.1).
+21. **The email carries the track count and the uploader's note.** Beyond the brief's subject, body, and link, both
+    help an admin decide from the inbox whether the ask needs them now.
+22. **"Report a problem" is a place link in the header's first row, not a button.** It is a destination, and on its
+    page it carries the current-page bar.
+
+## Findings for other lanes
+
+Four things belong to the app or to member-state's parts; `COMPOSITION.md`, "What the accessibility review found
+outside this mockup", has them: `ConfirmDialog.svelte`'s missing `aria-describedby`, `Sleeve.svelte`'s 300 ms slide
+against W9.3's band, member-state's hover rules without a `:focus-visible` sibling, and W7.8's unbuilt override, which
+leaves a guarded button's label faint.

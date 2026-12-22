@@ -56,7 +56,7 @@ function alertBox(tone, head, body = '', more = '') {
 
 // ---------------------------------------------------------------- the header (member-state's, with the count)
 const ADMIN = q.get('admin') === '1' || scene.startsWith('settle') || scene.startsWith('header-admin');
-const COUNT = scene === 'settle-empty' ? 0 : scene === 'settle-done' ? 4 : 5;
+let COUNT = 5; // open asks and reports; a scene of Albums to settle sets it from its list
 const PLACES = [['add', C.nav_add], ['albums', C.nav_albums], ['playlists', C.nav_playlists], ['apps', C.nav_apps]];
 const ADMIN_PLACES = [['settle', C.nav_settle], ['members', C.nav_members], ['settings', C.nav_settings], ['art', C.nav_art], ['volume', C.nav_volume], ['allapps', C.nav_all_apps]];
 const badge = (n, said) => n ? `<span class="badge badge-sm tabular-nums">${n}<span class="sr-only">${said}</span></span>` : '';
@@ -77,7 +77,8 @@ function header(active) {
       <img src="mark/mark-medium.svg" alt="" width="32" height="32" class="size-6 xs:size-8">
       <span class="display text-xl xs:text-2xl">dubplate</span></a>
     <div class="ms-auto flex items-center gap-1 xs:gap-2">
-      <a href="#" class="btn btn-ghost px-3 text-neutral-content max-sm:hidden" ${cur('report')}>${C.nav_report}</a>
+      <!-- A place, not an action: it takes the places' link and their current-page bar. -->
+      <div class="max-sm:hidden"><a href="#" class="nav-place" ${cur('report')}>${C.nav_report}</a></div>
       <button type="button" class="btn btn-ghost px-3 text-neutral-content max-sm:hidden">${C.nav_sign_out}</button>
       <div class="sm:hidden">
         <button type="button" class="btn btn-ghost gap-2 px-3 text-neutral-content" aria-expanded="${menuOpen}">${icon('list', '', 20)}${C.nav_menu}${buttonCount}</button>
@@ -179,8 +180,9 @@ function noMatch(a, { fold = false, value = '', error = '', checking = false, in
   const caret = icon('caret-down', 'caret' + (fold ? ' caret-open' : ''), 16);
   const desc = `aria-describedby="${id}-name"`;
   const level1 = actions(btn(C.nm_add_unlisted, 'btn-primary', desc),
-    btn(`${C.nm_published}${caret}`, 'btn-ghost', `aria-expanded="${fold}" aria-controls="${id}-published" ${desc}`),
-    btn(C.nm_ask, 'btn-ghost', desc));
+    btn(`${C.nm_published}${caret}`, 'btn-ghost', `aria-expanded="${fold}" aria-controls="${id}-published" ${desc}`));
+  // The third way out, last: an admin settles what neither fix can, under its own sentence like the fold's parts.
+  const ask = `<div class="flow border-t border-base-300 pt-3 [--flow-space:.5rem]"><p>${C.nm_ask_lead}</p>${actions(btn(C.nm_ask, '', desc))}</div>`;
   const folded = `<div id="${id}-published" class="flow border-t border-base-300 pt-3 [--flow-space:.5rem]" ${fold ? '' : 'hidden'}>
       <p>${C.nm_name_lead}</p>
       <form class="flow [--flow-space:.5rem]" onsubmit="return false">
@@ -190,7 +192,7 @@ function noMatch(a, { fold = false, value = '', error = '', checking = false, in
       <p class="pt-2">${C.nm_published_more}</p>
       ${actions(btn(C.nm_fix_names, '', desc), btn(C.nm_look_again, '', desc), extLink(C.nm_add_mb), btn(C.nm_cancel_upload, 'btn-ghost', desc))}
     </div>`;
-  return top + level1 + folded;
+  return top + level1 + folded + ask;
 }
 function askForm(a, { note = '', error = '' } = {}) {
   const desc = `aria-describedby="${a.id}-name"`;
@@ -306,6 +308,7 @@ function fixRow(k, { open = null, panel = '', status = '', bar = null } = {}) {
 const search = (id, value) => `<div class="flex flex-col gap-1"><label class="font-semibold" for="${id}">${C.find}</label>
   <label class="input w-full sm:max-w-md">${icon('magnifying-glass', 'opacity-70')}<input id="${id}" class="grow self-stretch" type="search" value="${esc(value)}"></label></div>`;
 function settlePage({ keys = ORDER, open = {}, alertHtml = '', fixQuery = '', fixKeys = [], fixOpen = {}, fixStatus = {} } = {}) {
+  COUNT = keys.length;
   const asks = keys.filter(k => ITEMS[k].kind === 'ask').length, reports = keys.length - asks;
   const list = keys.length
     ? `<p id="waiting-count" class="text-sm opacity-80">${C.set_count(asks, reports)}</p>
@@ -329,11 +332,11 @@ function confirmReject(k) {
 // ================================================================ the email
 function emailScene() {
   const it = ITEMS.perry;
-  const body = C.em_body({ who: it.who, artist: it.artist, album: it.album, tracks: it.tracks, note: it.note, link: 'https://music.907.life/albums-to-settle#ask-01JFQ3' });
+  const body = C.em_body({ who: it.who, artist: it.artist, album: it.album, tracks: it.tracks, note: it.note, link: 'https://music.example.org/albums-to-settle#ask-01JFQ3' });
   return `<div class="mail" role="article" aria-label="${esc(C.em_subject(it.who, it.album))}">
     <dl class="mail-head">
-      <dt>${C.em_from_label}</dt><dd>${C.em_from} &lt;dubplate@907.life&gt;</dd>
-      <dt>${C.em_to}</dt><dd>${ME} &lt;geoff@907.life&gt;</dd>
+      <dt>${C.em_from_label}</dt><dd>${C.em_from} &lt;dubplate@example.org&gt;</dd>
+      <dt>${C.em_to}</dt><dd>${ME} &lt;geoff@example.org&gt;</dd>
       <dt>${C.em_subject_label}</dt><dd class="mail-subject">${C.em_subject(it.who, it.album)}</dd>
     </dl>
     <pre class="mail-body">${body.replace(/(https:\/\/\S+)/, '<a href="app.html?scene=settle-release">$1</a>')}</pre></div>`;
@@ -460,18 +463,18 @@ const SCENES = {
   'report-form':   ['report', () => reportPage({ results: ['tsc'], open: { tsc: reportForm('tsc', { kind: 'audio', where: '4', note: TSC_LONG }) } })],
   'report-sent':   ['report', () => reportPage({ results: [], query: '', alertHtml: alertBox('success', C.rp_sent('Two Sevens Clash')) })],
   'report-empty':  ['report', () => reportPage({ results: [], query: '', mine: [] })],
-  'report-errors': ['report', () => reportPage({ results: ['tsc', 'harder', 'herb'], mine: [], open: {
-                      herb: reportForm('herb', { kind: 'cover', errors: { form: C.rp_err_gone } }),
-                      tsc: reportForm('tsc', { errors: { kind: C.rp_err_kind } }),
-                      harder: reportForm('harder', { kind: 'audio', where: 'whole', errors: { form: C.rp_err_twice } }) } })],
+  'report-errors': ['report', () => reportPage({ results: ['tsc', 'harder', 'herb'], mine: ['tsc'], open: {
+                      tsc: reportForm('tsc', { kind: 'audio', where: '4', errors: { form: C.rp_err_twice } }),
+                      harder: reportForm('harder', { errors: { kind: C.rp_err_kind } }),
+                      herb: reportForm('herb', { kind: 'cover', errors: { form: C.rp_err_gone } }) } })],
   'report-none':   ['report', () => reportPage({ none: 'culture club', mine: ['tsc'] })],
   // The header.
   'header-admin':  ['settle', () => settlePage({})],
   'header-member': ['report', () => reportPage({})],
 };
 const [active, render] = SCENES[scene] || SCENES['settle'];
-document.getElementById('header').innerHTML = active === 'mail' ? '' : header(active);
 const html = render();
+document.getElementById('header').innerHTML = active === 'mail' ? '' : header(active);
 const cut = html.indexOf('<dialog');
 document.getElementById('main').innerHTML = cut < 0 ? html : html.slice(0, cut);
 if (cut >= 0) document.getElementById('overlay').innerHTML = html.slice(cut);

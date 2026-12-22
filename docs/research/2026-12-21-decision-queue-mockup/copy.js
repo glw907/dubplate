@@ -64,6 +64,7 @@ const C = {
   nm_add_unlisted: 'Add as unlisted music',
   nm_published: 'It’s a published album',
   nm_ask: 'Ask an admin',
+  nm_ask_lead: 'If neither fits, or you’re not sure what this album is, ask an admin to settle it. Your upload doesn’t expire while it waits.',
   nm_name_lead: 'If the album is on MusicBrainz, paste the address of its release page, and dubplate checks that release against your files.',
   nm_check: 'Check this release',
   nm_published_more: 'If you can’t find it there, check the artist and album names in your files, fix any typos, and upload it again. MusicBrainz may not have the album yet. Anyone can add it there with a free account, and then you can look it up again here.',
@@ -159,7 +160,7 @@ Every admin gets this message. When one of you settles the album, it leaves the 
   reject_q: (album, who) => `Don’t add ${album}? dubplate deletes the uploaded files, and ${who} sees your note.`,
   reject_keep: 'Cancel',
   // After a move. Each alert names the album and what the member sees.
-  done_release: (album, who) => `${album} is being added to the library under the release you named. ${who} sees it on Add music.`,
+  done_release: (album, who) => `${album} is being added to this library under the release you named. ${who} sees it on Add music.`,
   done_unlisted: (album, who) => `${album} is being added to Unlisted music. ${who} sees it on Add music.`,
   done_back: (album, who) => `Handed ${album} back to ${who}.`,
   done_reject: (album, who) => `${album} wasn’t added. ${who} sees your note on Add music.`,
