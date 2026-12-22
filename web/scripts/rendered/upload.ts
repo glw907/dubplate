@@ -707,7 +707,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
     const closedOutside = (await panel.count()) === 0;
     // Opening another row's menu closes this one, and so does tabbing out.
     await trigger.click();
-    await page.getByRole('button', { name: `${READY.more} Perfidia.flac` }).click();
+    await page.getByRole('button', { name: `${READY.more} Perfidia` }).click();
     const oneAtATime = (await panel.count()) === 1 && (await trigger.getAttribute('aria-expanded')) === 'false';
     for (let n = 0; n < 3; n++) await page.keyboard.press('Tab');
     const closedByTab = (await panel.count()) === 0;
