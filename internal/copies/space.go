@@ -11,8 +11,9 @@ const (
 	// 256 kbps, the highest rung.
 	maxCopyBytes = 512 << 20
 	// minFreePercent is the share of the leaf's file system that must be
-	// free before an encode starts, so copies never fill the volume the
-	// store is on.
+	// free before an encode starts, since the store is on that volume too.
+	// One encode writes at most one copy at the cap a rung, 3 GiB in all,
+	// so the floor leaves room for it on a volume over 30 GiB.
 	minFreePercent = 10
 )
 

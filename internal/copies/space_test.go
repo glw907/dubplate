@@ -2,6 +2,7 @@ package copies
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"errors"
 	"io/fs"
@@ -12,17 +13,20 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/glw907/dubplate/internal/store"
 )
 
-// roomy is a space reader that answers half a file system free, so a
+// copyCapRoomy is a space reader that answers half a file system free, so a
 // test that is not about the floor never meets the host's.
-func roomy(string) (space, error) {
+func copyCapRoomy(string) (space, error) {
 	return space{size: 1000, free: 500}, nil
 }
 
-// readings returns a space reader that answers each of free in turn, of
+// copyCapReadings returns a space reader that answers each of free in turn, of
 // a 1,000-byte file system, and fails t when asked for more.
-func readings(t *testing.T, free ...uint64) func(string) (space, error) {
+func copyCapReadings(t *testing.T, free ...uint64) func(string) (space, error) {
 	return func(string) (space, error) {
 		if len(free) == 0 {
 			t.Error("free space read more often than the test planned")
@@ -34,32 +38,32 @@ func readings(t *testing.T, free ...uint64) func(string) (space, error) {
 	}
 }
 
-// testEncoder returns the Encoder [NewEncoder] makes over leaf, with
+// copyCapEncoder returns the Encoder [NewEncoder] makes over leaf, with
 // roomy space, a discarded log, and program in ffmpeg's place.
-func testEncoder(leaf, program string) *Encoder {
+func copyCapEncoder(leaf, program string) *Encoder {
 	e := NewEncoder(EncoderConfig{Leaf: &Leaf{dir: leaf}, Logger: slog.New(slog.DiscardHandler)})
 	e.program = program
-	e.readSpace = roomy
+	e.readSpace = copyCapRoomy
 	return e
 }
 
-// captureLog sends e's log to the returned buffer, one line a record.
-func captureLog(e *Encoder) *bytes.Buffer {
+// copyCapLog sends e's log to the returned buffer, one line a record.
+func copyCapLog(e *Encoder) *bytes.Buffer {
 	var logged bytes.Buffer
 	e.logger = slog.New(slog.NewTextHandler(&logged, nil))
 	return &logged
 }
 
-// wantRecords fails t unless logged holds n records.
-func wantRecords(t *testing.T, logged *bytes.Buffer, n int, when string) {
+// copyCapWantRecords fails t unless logged holds n records.
+func copyCapWantRecords(t *testing.T, logged *bytes.Buffer, n int, when string) {
 	t.Helper()
 	if got := strings.Count(logged.String(), "\n"); got != n {
 		t.Errorf("%d log records %s, want %d:\n%s", got, when, n, logged)
 	}
 }
 
-// copyFiles returns the names in key's directory under leaf, sorted.
-func copyFiles(t *testing.T, leaf string, key []byte) []string {
+// copyCapFiles returns the names in key's directory under leaf, sorted.
+func copyCapFiles(t *testing.T, leaf string, key []byte) []string {
 	t.Helper()
 	name := hex.EncodeToString(key)
 	entries, err := os.ReadDir(filepath.Join(leaf, name[:2], name))
@@ -89,10 +93,10 @@ func TestCopySizeCap(t *testing.T) {
 
 	t.Run("each output carries the limit", func(t *testing.T) {
 		program, log := fakeFFmpeg(t, "")
-		if err := testEncoder(t.TempDir(), program).encode(t.Context(), src, fixtureKey); err != nil {
+		if err := copyCapEncoder(t.TempDir(), program).encode(t.Context(), src, fixtureKey); err != nil {
 			t.Fatalf("encode: %v", err)
 		}
-		runs := runLines(t, log)
+		runs := copyCapRuns(t, log)
 		if len(runs) != 1 {
 			t.Fatalf("%d ffmpeg runs, want 1", len(runs))
 		}
@@ -111,11 +115,11 @@ func TestCopySizeCap(t *testing.T) {
 
 	t.Run("a rung past the cap fails the track", func(t *testing.T) {
 		leaf := t.TempDir()
-		e := testEncoder(leaf, ffmpeg)
+		e := copyCapEncoder(leaf, ffmpeg)
 		e.maxCopyBytes = 300_000
 		e.sweepTracks(t.Context(), []track{{key: fixtureKey, path: src}})
 
-		if got, want := copyFiles(t, leaf, fixtureKey), []string{"failed"}; !slices.Equal(got, want) {
+		if got, want := copyCapFiles(t, leaf, fixtureKey), []string{"failed"}; !slices.Equal(got, want) {
 			t.Fatalf("the track's directory holds %q, want %q", got, want)
 		}
 		name := hex.EncodeToString(fixtureKey)
@@ -132,8 +136,8 @@ func TestCopySizeCap(t *testing.T) {
 
 	t.Run("the shipped cap makes all six", func(t *testing.T) {
 		leaf := t.TempDir()
-		testEncoder(leaf, ffmpeg).sweepTracks(t.Context(), []track{{key: fixtureKey, path: src}})
-		if got := copyFiles(t, leaf, fixtureKey); !slices.Equal(got, allSix) {
+		copyCapEncoder(leaf, ffmpeg).sweepTracks(t.Context(), []track{{key: fixtureKey, path: src}})
+		if got := copyCapFiles(t, leaf, fixtureKey); !slices.Equal(got, allSix) {
 			t.Errorf("the track's directory holds %q, want %q", got, allSix)
 		}
 	})
@@ -174,14 +178,14 @@ func TestFreeSpaceFloor(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			program, log := fakeFFmpeg(t, "")
 			leaf := t.TempDir()
-			e := testEncoder(leaf, program)
-			e.readSpace = readings(t, tt.free)
+			e := copyCapEncoder(leaf, program)
+			e.readSpace = copyCapReadings(t, tt.free)
 			e.sweepTracks(t.Context(), tracks[:1])
-			if got := len(runLines(t, log)); got != tt.runs {
+			if got := len(copyCapRuns(t, log)); got != tt.runs {
 				t.Errorf("%d ffmpeg runs, want %d", got, tt.runs)
 			}
 			// A held track is not a failed one.
-			if slices.Contains(copyFiles(t, leaf, tracks[0].key), "failed") {
+			if slices.Contains(copyCapFiles(t, leaf, tracks[0].key), "failed") {
 				t.Error("the track is marked failed")
 			}
 		})
@@ -189,41 +193,74 @@ func TestFreeSpaceFloor(t *testing.T) {
 
 	t.Run("a sweep stops once under the floor", func(t *testing.T) {
 		program, log := fakeFFmpeg(t, "")
-		e := testEncoder(t.TempDir(), program)
-		logged := captureLog(e)
-		e.readSpace = readings(t, 500, 90)
+		e := copyCapEncoder(t.TempDir(), program)
+		logged := copyCapLog(e)
+		e.readSpace = copyCapReadings(t, 500, 90)
 		e.sweepTracks(t.Context(), tracks)
-		if got := len(runLines(t, log)); got != 1 {
+		if got := len(copyCapRuns(t, log)); got != 1 {
 			t.Errorf("%d ffmpeg runs, want 1", got)
 		}
-		wantRecords(t, logged, 1, "after the first held sweep")
+		copyCapWantRecords(t, logged, 1, "after the first held sweep")
 		if !strings.Contains(logged.String(), "free_bytes=90") {
 			t.Errorf("the record does not give free_bytes=90:\n%s", logged)
 		}
 
 		// A later sweep still under the floor stays quiet; with room again
 		// the held tracks encode, and the next hold is logged.
-		e.readSpace = readings(t, 90)
+		e.readSpace = copyCapReadings(t, 90)
 		e.sweepTracks(t.Context(), tracks)
-		wantRecords(t, logged, 1, "after a second held sweep")
-		e.readSpace = readings(t, 500, 90)
+		copyCapWantRecords(t, logged, 1, "after a second held sweep")
+		e.readSpace = copyCapReadings(t, 500, 90)
 		e.sweepTracks(t.Context(), tracks)
-		if got := len(runLines(t, log)); got != 2 {
+		if got := len(copyCapRuns(t, log)); got != 2 {
 			t.Errorf("%d ffmpeg runs once there is room, want 2", got)
 		}
-		wantRecords(t, logged, 2, "after a second hold")
+		copyCapWantRecords(t, logged, 2, "after a second hold")
+	})
+
+	// A run killed mid-encode leaves its temporary files, and those may be
+	// what holds the volume under the floor.
+	t.Run("a killed run's files go before the first reading", func(t *testing.T) {
+		h, err := store.OpenServe(t.Context(), t.TempDir(), store.ServeOptions{
+			BusyTimeout: 5 * time.Second, MigrationWait: 30 * time.Second, Keep: 1,
+			Logger: slog.New(slog.DiscardHandler),
+		})
+		if err != nil {
+			t.Fatalf("open store: %v", err)
+		}
+		t.Cleanup(func() { _ = h.Close() })
+		leaf := t.TempDir()
+		name := hex.EncodeToString(tracks[2].key)
+		dir := filepath.Join(leaf, name[:2], name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range []string{".256.mp3.123.tmp", "128.ogg"} {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte("left"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		program, _ := fakeFFmpeg(t, "")
+		e := NewEncoder(EncoderConfig{Leaf: &Leaf{dir: leaf}, Store: h, Logger: slog.New(slog.DiscardHandler)})
+		e.program = program
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		e.Run(ctx)
+		if got, want := copyCapFiles(t, leaf, tracks[2].key), []string{"128.ogg"}; !slices.Equal(got, want) {
+			t.Errorf("the track's directory holds %q, want %q", got, want)
+		}
 	})
 
 	t.Run("an unread file system holds encodes", func(t *testing.T) {
 		program, log := fakeFFmpeg(t, "")
-		e := testEncoder(t.TempDir(), program)
-		logged := captureLog(e)
+		e := copyCapEncoder(t.TempDir(), program)
+		logged := copyCapLog(e)
 		e.readSpace = func(string) (space, error) { return space{}, errors.New("planted") }
 		e.sweepTracks(t.Context(), tracks)
-		if got := len(runLines(t, log)); got != 0 {
+		if got := len(copyCapRuns(t, log)); got != 0 {
 			t.Errorf("%d ffmpeg runs, want 0", got)
 		}
-		wantRecords(t, logged, 1, "after an unread volume")
+		copyCapWantRecords(t, logged, 1, "after an unread volume")
 		if !strings.Contains(logged.String(), "planted") {
 			t.Errorf("the record does not name the error:\n%s", logged)
 		}
@@ -239,7 +276,7 @@ func TestFreeSpaceFloor(t *testing.T) {
 			{100, "2 tracks: 2 without copies, 0 failed"},
 			{99, "2 tracks: 2 without copies, 0 failed; under 10 percent of the file system is free, so no new copy is made"},
 		} {
-			status, failed := copiesStatus(leaf, keys, readings(t, tt.free))
+			status, failed := copiesStatus(leaf, keys, copyCapReadings(t, tt.free))
 			if status != tt.want || failed {
 				t.Errorf("with %d of 1000 bytes free, copiesStatus = %q, %v; want %q, false", tt.free, status, failed, tt.want)
 			}

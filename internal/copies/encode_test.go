@@ -42,7 +42,7 @@ func TestCopiesAreGapless(t *testing.T) {
 		t.Fatalf("ffmpeg is required: %v", err)
 	}
 	leaf := t.TempDir()
-	e := testEncoder(leaf, program)
+	e := copyCapEncoder(leaf, program)
 	src, err := filepath.Abs(fixture)
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestCopiesCarryNoTags(t *testing.T) {
 		t.Fatalf("tag the fixture: %v: %s", err, out)
 	}
 	leaf := t.TempDir()
-	e := testEncoder(leaf, program)
+	e := copyCapEncoder(leaf, program)
 	if err := e.encode(t.Context(), src, fixtureKey); err != nil {
 		t.Fatalf("encode: %v", err)
 	}
@@ -137,8 +137,8 @@ func fakeFFmpeg(t *testing.T, tail string) (program, log string) {
 	return program, log
 }
 
-// runLines returns [fakeFFmpeg]'s log, one element a run.
-func runLines(t *testing.T, log string) []string {
+// copyCapRuns returns [fakeFFmpeg]'s log, one element a run.
+func copyCapRuns(t *testing.T, log string) []string {
 	t.Helper()
 	data, err := os.ReadFile(log)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -163,7 +163,7 @@ func TestEncodeFails(t *testing.T) {
 				tail = "exec sleep 30"
 			}
 			program, _ := fakeFFmpeg(t, tail)
-			e := testEncoder(leaf, program)
+			e := copyCapEncoder(leaf, program)
 			dir := filepath.Join(leaf, "3f", hex.EncodeToString(fixtureKey))
 
 			ctx, cancel := context.WithCancel(t.Context())
@@ -218,7 +218,7 @@ func allWritten(paths []string) bool {
 func TestSweepPassesOverAFailedTrack(t *testing.T) {
 	leaf := t.TempDir()
 	program, log := fakeFFmpeg(t, "exit 3")
-	e := testEncoder(leaf, program)
+	e := copyCapEncoder(leaf, program)
 
 	done := bytes.Repeat([]byte{0xaa}, 16)
 	doneDir := filepath.Join(leaf, "aa", hex.EncodeToString(done))
@@ -239,7 +239,7 @@ func TestSweepPassesOverAFailedTrack(t *testing.T) {
 
 	for sweep := 1; sweep <= 2; sweep++ {
 		e.sweepTracks(t.Context(), tracks)
-		if got := len(runLines(t, log)); got != 2 {
+		if got := len(copyCapRuns(t, log)); got != 2 {
 			t.Errorf("after sweep %d: %d runs, want 2", sweep, got)
 		}
 	}

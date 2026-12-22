@@ -73,10 +73,15 @@ func NewEncoder(cfg EncoderConfig) *Encoder {
 
 // Run sweeps at once and then every five minutes until ctx ends. A
 // sweep reads the committed tracks and then holds no transaction, so
-// admission never waits on it.
+// admission never waits on it. Before the first sweep it removes what a
+// killed encode left, which may itself hold the volume under the free
+// space floor.
 func (e *Encoder) Run(ctx context.Context) {
 	if e.program == "" {
 		return
+	}
+	if err := removeTemps(e.dir); err != nil {
+		e.logger.Error("copies: remove a killed encode's files", "error", err)
 	}
 	ticker := time.NewTicker(sweepInterval)
 	defer ticker.Stop()

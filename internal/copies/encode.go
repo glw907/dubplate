@@ -35,9 +35,6 @@ func (e *Encoder) encode(ctx context.Context, src string, key []byte) (err error
 	if err := os.MkdirAll(dir, leafPerm); err != nil {
 		return fmt.Errorf("make the copies directory: %w", err)
 	}
-	if err := removeTemps(dir); err != nil {
-		return err
-	}
 	temps := make([]string, 0, len(rungs))
 	defer func() {
 		if err != nil {
@@ -115,19 +112,18 @@ func outputArgs(r rung, maxBytes int64, path string) []string {
 	return append(append(args, r.codec...), path)
 }
 
-// removeTemps removes the temporary files a run that never finished
-// left in dir.
-func removeTemps(dir string) error {
-	left, err := filepath.Glob(filepath.Join(dir, ".*.tmp"))
+// removeTemps removes the temporary files that a serve killed mid-encode
+// left in any track's directory under leaf.
+func removeTemps(leaf string) error {
+	left, err := filepath.Glob(filepath.Join(leaf, "*", "*", ".*.tmp"))
 	if err != nil {
 		return fmt.Errorf("list temporary copies: %w", err)
 	}
+	var errs []error
 	for _, p := range left {
-		if err := os.Remove(p); err != nil {
-			return fmt.Errorf("remove a temporary copy: %w", err)
-		}
+		errs = append(errs, os.Remove(p))
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // syncFile flushes path to disk, since ffmpeg closes its outputs
