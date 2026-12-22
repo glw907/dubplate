@@ -58,11 +58,7 @@ func TestCookielessListenerCountsOnce(t *testing.T) {
 	}
 	for _, s := range steps {
 		get(page+"/audio/"+f.track.String(), s.addr, s.cookie)
-		var n int
-		if err := f.h.QueryRow(t.Context(), `SELECT count(*) FROM share_listeners WHERE share_id = ?`, f.share.ID).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		if n != s.want {
+		if n, _ := f.listeners(t); n != s.want {
 			t.Errorf("%s: %d listeners, want %d", s.name, n, s.want)
 		}
 	}

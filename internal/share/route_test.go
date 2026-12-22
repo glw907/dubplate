@@ -147,6 +147,17 @@ func (f *routeFixture) listen(n int) int {
 	return w.Code
 }
 
+// listeners reads how many listeners the share has counted and whether it
+// is paused.
+func (f *routeFixture) listeners(t *testing.T) (n int, paused bool) {
+	t.Helper()
+	if err := f.h.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM share_listeners WHERE share_id = ?1),
+		paused_at IS NOT NULL FROM shares WHERE id = ?1`, f.share.ID).Scan(&n, &paused); err != nil {
+		t.Fatal(err)
+	}
+	return n, paused
+}
+
 // A pauseStep is one listener's request and what it must meet.
 type pauseStep struct {
 	name     string
@@ -276,13 +287,6 @@ func TestShareCountsListenersAtTheAudio(t *testing.T) {
 		f.handler.ServeHTTP(w, r)
 		return w.Code
 	}
-	listeners := func() (n int, paused bool) {
-		if err := f.h.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM share_listeners WHERE share_id = ?1),
-			paused_at IS NOT NULL FROM shares WHERE id = ?1`, f.share.ID).Scan(&n, &paused); err != nil {
-			t.Fatal(err)
-		}
-		return n, paused
-	}
 	steps := []struct {
 		name              string
 		method, addr, rng string
@@ -299,7 +303,7 @@ func TestShareCountsListenersAtTheAudio(t *testing.T) {
 		if got := send(s.method, s.addr, s.rng); got != s.want {
 			t.Errorf("%s: %d, want %d", s.name, got, s.want)
 		}
-		if n, paused := listeners(); n != s.wantCounted || paused != s.wantPaused {
+		if n, paused := f.listeners(t); n != s.wantCounted || paused != s.wantPaused {
 			t.Errorf("%s: %d listeners, paused %v; want %d, %v", s.name, n, paused, s.wantCounted, s.wantPaused)
 		}
 	}

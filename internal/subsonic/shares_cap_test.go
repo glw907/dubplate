@@ -125,7 +125,7 @@ func TestShareCap(t *testing.T) {
 		l := openLibrary(t)
 		s := l.shareServer(t)
 		l.shareCapsMake(t, s, 20, week)
-		s.cfg.Authenticator = shareCapsOther{}
+		s.cfg.Authenticator = fixtureMembers{"member": {Username: "other"}}
 		if got := l.shareCapsMake(t, s, 1, week); got[0].Username != "other" {
 			t.Errorf("username = %q, want other", got[0].Username)
 		}
@@ -158,11 +158,4 @@ func TestShareCap(t *testing.T) {
 			t.Errorf("updateShare under the cap = %+v, want ok", got)
 		}
 	})
-}
-
-// shareCapsOther signs every request in as other.
-type shareCapsOther struct{}
-
-func (shareCapsOther) Authenticate(context.Context, Credential) (Member, error) {
-	return Member{Username: "other"}, nil
 }

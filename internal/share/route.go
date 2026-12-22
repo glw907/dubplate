@@ -187,8 +187,7 @@ func (rt *route) resolve(ctx context.Context, token string) (standing, error) {
 
 // listener returns the request's listener cookie. A request that carries
 // none that is well formed is given a new one on its answer, and listener
-// returns "": the new value counts only once a request brings it back, so
-// a client that keeps no cookie is one listener, not one a request.
+// returns "": the new value counts only once a request brings it back.
 func (rt *route) listener(w http.ResponseWriter, r *http.Request) string {
 	if c, err := r.Cookie(listenerCookie); err == nil && wellFormed(c.Value) {
 		return c.Value
