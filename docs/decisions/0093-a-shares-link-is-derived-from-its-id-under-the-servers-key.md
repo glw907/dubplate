@@ -19,6 +19,7 @@ each link again, and leaves out a share whose derived token no longer matches it
 
 ## Consequences
 
-The store file alone yields no link. A replaced key ends the listing of every share, and each old link
+The store file alone yields no link; a copy of the whole state directory still does, since it holds
+the key. A replaced key ends the listing of every share, and each old link
 serves until it expires. Holding it costs one HMAC a listed share. Undoing it means a migration that
 stores tokens again. `TestShareToken` and `TestShareLinkDerived` hold it.
