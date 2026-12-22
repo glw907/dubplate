@@ -286,37 +286,30 @@ const maxLoggedSegmentBytes = 64
 // only its first segment: a refused path may misspell the prefix or a
 // subtree, and a token can follow either spelling.
 func (s *Shell) loggedPath(path string) string {
-	if kept, ok := s.subtreeHead(path); ok {
-		return fmt.Sprintf("%s...[%d bytes]", kept, len(path))
-	}
-	first, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
-	if len(first) > maxLoggedSegmentBytes {
-		first = first[:maxLoggedSegmentBytes]
-	}
-	if strings.HasPrefix(path, "/") {
-		first = "/" + first
-	}
-	return fmt.Sprintf("%s...[%d bytes]", first, len(path))
+	return fmt.Sprintf("%s...[%d bytes]", s.loggedHead(path), len(path))
 }
 
-// subtreeHead returns path's owned prefix and registered subtree name,
-// with the separator after the name when path goes deeper, and reports
-// whether path names a registered subtree under the prefix byte for
-// byte.
-func (s *Shell) subtreeHead(path string) (string, bool) {
-	rest, ok := strings.CutPrefix(path, s.prefix.String()+"/")
-	if !ok {
-		return "", false
+// loggedHead returns the leading bytes of path that loggedPath keeps.
+func (s *Shell) loggedHead(path string) string {
+	if rest, ok := strings.CutPrefix(path, s.prefix.String()+"/"); ok {
+		name, _, deeper := strings.Cut(rest, "/")
+		if _, registered := s.subtrees[name]; registered {
+			n := len(path) - len(rest) + len(name)
+			if deeper {
+				n++
+			}
+			return path[:n]
+		}
 	}
-	name, _, deeper := strings.Cut(rest, "/")
-	if _, registered := s.subtrees[name]; !registered {
-		return "", false
+	start := 0
+	if strings.HasPrefix(path, "/") {
+		start = 1
 	}
-	head := s.prefix.String() + "/" + name
-	if deeper {
-		head += "/"
+	end := len(path)
+	if i := strings.IndexByte(path[start:], '/'); i >= 0 {
+		end = start + i
 	}
-	return head, true
+	return path[:min(end, start+maxLoggedSegmentBytes)]
 }
 
 // identitySpellingPresent reports whether r's header holds any key the
