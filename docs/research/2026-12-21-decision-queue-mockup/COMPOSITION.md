@@ -84,6 +84,9 @@ paragraphs, the name in semibold over the words in quotes, and the email's mail 
 - A release that holds turns the row to "Found", with the release's cover on the sleeve and the release named in the
   panel. A release that doesn't hold returns the row to its fold, the link kept in the field and the server's reason
   under it.
+- A release the uploader names is scored like any lookup (Geoff, 2026-12-21). One that falls short keeps the link
+  in the field and says so under it. One that passes its check but that the lookup then can't use returns the row to
+  its first state, with a warning-ink line leading the panel: the release didn't go through, try another, or ask.
 - Ask an admin turns the panel into its form, the way Add as unlisted music does: a heading, one sentence on what an
   admin can do and that the upload doesn't expire while it waits, an optional note, Send to an admin, and Back.
 - While it waits, the row reads "Waiting for an admin" in plain ink, with no edge, since nothing waits on the
@@ -126,7 +129,10 @@ strange, and he turned down "Requests", "Albums to review", and "Needs an admin"
   member sees. After a release change, the album's row counts the files dubplate rewrites, the new cover included,
   with a progress bar. That count is all an admin sees of the cover rewrite.
 - A refusal sits where it applies: at its field when one field explains it, otherwise as an error alert at the top
-  of the panel. When another admin decided first, the alert is all the panel holds.
+  of the panel. When the item closed before the admin decided (another admin decided first, the uploader cancelled,
+  or dubplate no longer has the files), the alert is all the panel holds.
+- A release an admin named that the lookup then couldn't use puts the ask back in the list, with a warning-ink line
+  under its meta line naming who named it.
 
 ## Report a problem
 

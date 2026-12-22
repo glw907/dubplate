@@ -13,6 +13,8 @@ const GROUPS = [
     ['up-checking', 'The row checks it', 'Once sent, the row reads “Checking the release you named”, with the busy bar every check uses.', []],
     ['up-holds', 'A release that holds', 'The album is found, takes the release’s cover, and the panel names the release.', []],
     ['up-nohold', 'A release that doesn’t hold', 'The field keeps the link, and the server’s reason sits above it: the track counts differ.', []],
+    ['up-weak', 'A release that doesn’t match closely enough', 'Geoff, 2026-12-21 (“2”): a release the uploader names is scored like any lookup. When it falls short, the field keeps the link and says so, apart from the track-count refusal.', []],
+    ['up-named-dropped', 'A named release that didn’t go through', 'The release passed its check, but the lookup couldn’t use it. The album is back on its row with a line that says so, and every choice again.', []],
     ['up-ask', 'Asking an admin', 'The panel turns into the ask, the same way Add as unlisted music opens its form. The note is optional.', []],
     ['up-waiting', 'Waiting for an admin', 'The row says who it waits on, and that the upload no longer expires. The member can still cancel.', []],
     ['up-back', 'Handed back', 'The admin’s note, the new date the upload expires, and every choice again, Ask an admin included.', []],
@@ -41,6 +43,9 @@ const GROUPS = [
     ['waiting-fix-move', 'Fix: move to another collection (from search)', 'A choice between the two fixes, then where to move it. Library and Unlisted music are the only collections today.', []],
     ['waiting-fix-running', 'Fix: the files update', 'After a release change, the row counts the files dubplate is rewriting, tags and the new cover together. That is all an admin sees of the cover rewrite.', []],
     ['waiting-errors', 'Refusals: deciding', 'A release that doesn’t match the files, an answer left out, another admin who decided first, and a blank name.', []],
+    ['waiting-named-dropped', 'An admin’s named release that didn’t go through', 'The ask is waiting again, and its row says the release June named didn’t go through.', []],
+    ['waiting-closed', 'Closed before you decided', 'Another admin matched it, answered it, or dismissed it first; the uploader cancelled; or dubplate no longer has the files. The refusal is all the panel holds.', []],
+    ['waiting-closed-more', 'Closed before you decided, continued', 'Another admin handed it back, or didn’t add it, first.', []],
     ['waiting-errors-more', 'Refusals: notes and fixes', 'A sign-in that’s too old for the change, a note left out when handing back and when not adding, files still updating from the last fix, and an unlisted album moved to Library without a release.', []],
   ]],
   ['Report a problem', [

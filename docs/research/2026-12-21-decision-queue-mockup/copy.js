@@ -5,6 +5,8 @@
 // comment, so the page tasks reuse it rather than write a second one.
 const SITE = 'Wright Family';
 const HOLD_DAYS = 7; // DUBPLATE_INTAKE_HOLD, 168h by default (internal/intake/config.go); a setting, so a parameter here.
+// A count and its noun, singular at one: “1 track”, “12 tracks”.
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const C = {
   // ---------------------------------------------------------------- the header (member-state's, plus the count)
   nav_label: 'Main',
@@ -96,7 +98,12 @@ const C = {
   // Refusals a named release meets, as the server's detail lines would read.
   err_not_link: 'That isn’t a MusicBrainz release address. Copy it from the release’s page. It starts with https://musicbrainz.org/release/.',
   err_no_release: 'MusicBrainz has no release at that address. Check that you copied all of it.',
-  err_no_match: (theirs, ours, whose) => `That release doesn’t match ${whose}. It has ${theirs} tracks, and the upload has ${ours}.`,
+  err_no_match: (theirs, ours, whose) => `That release doesn’t match ${whose}. It has ${plural(theirs, 'track', 'tracks')}, and the upload has ${ours}.`,
+  // An uploader's named release is scored like any lookup (Geoff, 2026-12-21, “2”): this is its refusal when the score
+  // falls short, apart from the track count above.
+  err_named_weak: 'That release doesn’t match your files closely enough to add them under it. Check that it’s the same edition, or ask an admin.',
+  // A named release that passed its check but that the lookup then couldn’t use: the album is back where it was.
+  named_dropped: 'The release you named didn’t go through, so the album is back here. Try another release, or ask an admin.',
   err_twin: 'That release is already in this library.',
   err_mb_down: 'dubplate can’t reach MusicBrainz right now. Try again in a few minutes.',
   err_ask_gone: 'This upload isn’t waiting anymore. Reload the page to see where it is.',
@@ -113,7 +120,7 @@ const C = {
 `${who} uploaded an album that MusicBrainz didn’t find, and asked an admin for help with it:
 
 ${artist}, ${album}
-${tracks} tracks
+${plural(tracks, 'track', 'tracks')}
 
 ${who}’s note: “${note}”
 
@@ -136,7 +143,7 @@ Every admin gets this message. When one of you decides what happens to the album
     return `${a} and ${r}, oldest first`;
   },
   set_empty: 'Nothing is waiting on you.',
-  set_empty_next: 'When a member asks an admin about an upload, or reports a problem with an album, it appears here, and each admin gets an email.',
+  set_empty_next: 'When a member asks an admin about an upload, or reports a problem with an album, it appears here. Each admin gets an email when a member asks.',
   // Row lines.
   ask_meta: (who, date) => `Asked by ${who} on ${date}`,
   rep_meta: (who, date, kind, track) => `Reported by ${who} on ${date}: ${kind}${track ? ` on track ${track}` : ''}`,
@@ -145,7 +152,9 @@ Every admin gets this message. When one of you decides what happens to the album
   answer: 'Answer',
   fix: 'Fix',
   // The ask's panel.
-  ask_because: n => `MusicBrainz didn’t find a release that matches these ${n} tracks. The upload doesn’t expire while it waits here.`,
+  ask_because: n => `MusicBrainz didn’t find a release that matches ${n === 1 ? 'this track' : `these ${n} tracks`}. The upload doesn’t expire while it waits here.`,
+  // An admin's named release that the lookup couldn't use: the ask waits again. `who` is “you” or the admin's name.
+  ask_dropped: who => `The release ${who} named didn’t go through. Name another, or decide another way.`,
   move_legend: 'What should happen to it?',
   move_release: 'Name the release',
   move_unlisted: 'Add to Unlisted music',
@@ -154,7 +163,7 @@ Every admin gets this message. When one of you decides what happens to the album
   use_release: 'Use this release',
   unlisted_filled: who => `These names come from ${who}’s files. Correct any that are wrong.`,
   note_for: who => `Note for ${who}`,
-  back_hint: (who, days) => `${who} sees this note on Add music and has ${days} more days to act on it.`,
+  back_hint: (who, days) => `${who} sees this note on Add music and has ${plural(days, 'more day', 'more days')} to act on it.`,
   back_send: who => `Hand back to ${who}`,
   reject_hint: who => `${who} sees this note on Add music. dubplate deletes the uploaded files.`,
   reject_send: 'Don’t add the album',
@@ -172,6 +181,14 @@ Every admin gets this message. When one of you decides what happens to the album
   err_reject_note: who => `Write a note so ${who} knows why.`,
   err_taken: (who, what) => `${who} decided on this album first: ${what}. It has left the list.`,
   err_taken_what: 'it went to Unlisted music',
+  err_taken_release: 'it was matched to a release',
+  err_taken_back: 'it went back to the uploader',
+  err_taken_reject: 'it wasn’t added',
+  err_taken_answered: 'it was answered',
+  err_taken_dismissed: 'it was dismissed',
+  // An ask that closed with no admin acting: the uploader cancelled it, or its files are gone.
+  err_cancelled: who => `${who} cancelled this upload, so it isn’t waiting on you anymore. It has left the list.`,
+  err_files_gone: 'dubplate no longer has this upload’s files, so there’s nothing to decide. It has left the list.',
   err_answer_note: who => `Write an answer for ${who}, or dismiss the report.`,
   err_busy_files: 'dubplate is still updating this album’s files. Try again when it finishes.',
   err_move_release: 'An album needs a MusicBrainz release to go in Library. Change its release instead.',
@@ -206,7 +223,7 @@ Every admin gets this message. When one of you decides what happens to the album
   rp_title: 'Report a problem',
   rp_lead: 'Tell an admin about a problem with an album in this library, such as wrong names, a bad track, or the wrong cover. The answer appears on this page.',
   rp_find_head: 'Find the album',
-  rp_meta: (tracks, year) => `${tracks} tracks, ${year}`,
+  rp_meta: (tracks, year) => `${plural(tracks, 'track', 'tracks')}, ${year}`,
   rp_report: 'Report',
   rp_kind_legend: 'What’s wrong?',
   rp_kinds: { names: 'The names are wrong', audio: 'The audio is bad', cover: 'The cover is wrong', grouping: 'Tracks are in the wrong album', other: 'Something else' },
