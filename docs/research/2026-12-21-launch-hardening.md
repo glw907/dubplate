@@ -14,7 +14,7 @@ ran on pavilion on 2026-12-21 unless it names orpheus.
 | #397 | A request with no well-formed cookie gets a new random cookie, and `listenerKey` hashes the address key with it, so each cookieless request is a new listener | `internal/share/route.go:190-219`, `:534-542` |
 | #406 | `openRegular` calls `root.Open` before its regular-file check, in two copies | `internal/subsonic/media.go:244-258`; `internal/share/route.go:480-497` |
 | #406 | Precedent for `O_NONBLOCK` on such an open | `internal/intake/folder.go:366-368`; `internal/apppass/key.go:80-82` |
-| #396, #400 | A removed member's API key answers error 40: `byKey` finds the live row (`verify.go:257-262`), `admit` refuses it as removed, and `subsonic/auth.go:56` maps `ErrRefused` to wrong credentials; an unknown key is error 44 (`auth.go:54`). A cleared `lookup` would turn it into 44 | the same lines |
+| #396, #400 | A removed member's API key answers error 40 today: `byKey` finds the live row (`verify.go:257-262`) and `admit` refuses it as removed. A cleared `lookup` makes `byKey` return `ErrUnknownKey`, which `subsonic/auth.go:54` answers as error 44, as for any key never issued | the same lines |
 | #396, #400 | `RemoveMember` tombstones the row, deletes `member_preferences`, and calls `Revoke` in one transaction; it touches no share or app password; the web channel builds its roster at `servewire.go:114` and the command line at `member.go:83` | `internal/member/roster.go:539-569` |
 | #396, #400 | Only an owner writes its table; another package calls the owner's function with its transaction | record 0033; `TestTablesAreWrittenOnlyByTheirOwner`, `internal/store/owners_test.go:315` |
 | #402 | `logRefusal` writes `boundedPath(r.URL.Path)`, the first 256 bytes of the path | `internal/serve/shell.go:259-285` |
@@ -194,12 +194,12 @@ Record 0033 has an owner write its table with the caller's transaction, but `int
 holds. The options are a hook, an import, and a trigger. The plainest that every channel meets is a trigger.
 
 `## Decision` A trigger on `users`, when `tombstoned_at` goes from NULL to a time, sets `deleted_at` to that time on
-each of the member's shares not yet deleted, copies each live app password's `lookup` into `app_password_retired`,
-and sets `revoked_at` to that time and clears `secret` and `lookup`. `byKey` answers a lookup found in
-`app_password_retired` as refused. A re-add revives neither.
+each of the member's shares not yet deleted, and on each of their live app passwords sets `revoked_at` to that time
+and clears `secret` and `lookup`. A re-add revives neither.
 
 `## Consequences` Every removal channel ends both in its own transaction, and a removed member's old links and app
-passwords never work again, and a removed member's key still answers error 40, as a removed member's does today.
+passwords never work again. A removed credential answers as one that never existed: its key gets error 44, as an
+unknown key does.
 The trigger writes tables their owners also write, the one place outside an owner's Go. Undoing it means a migration that drops the trigger. `TestRemovalEndsSharesAndAppPasswords` holds it.
 
 ## Backlog sweep

@@ -128,7 +128,7 @@ Record 0094's trigger could also carry #424, which `playlist-ops` owes; this spe
 | `DROP COLUMN` keeps the other columns and the foreign keys | probe: `research`, "Dropping the token column"; documented: SQLite, "ALTER TABLE DROP COLUMN" |
 | A shipped migration cannot change | source: `internal/store/schema_test.go:328` pins each file's hash; record 0059 |
 | An owner writes its table; triggers already write in migrations | documented: record 0033; source: `TestTablesAreWrittenOnlyByTheirOwner` scans Go only; `0017_wire_ids.sql:31`, `0018_search.sql:20-30` |
-| A removed member's API key answers error 40 today | source: `byKey` finds the live row (`internal/apppass/verify.go:257-262`), `admit` refuses it as removed (`:180`), and `internal/subsonic/auth.go:56` maps `ErrRefused` to wrong credentials; an unknown key is `ErrUnknownKey`, error 44 (`auth.go:54`) |
+| A key `byKey` cannot find answers as one never issued | source: `byKey` reads only live rows (`internal/apppass/verify.go:257-262`) and returns `ErrUnknownKey`, which `internal/subsonic/auth.go:54` answers as error 44 `Invalid API key.` |
 | An open with `O_NONBLOCK` does not wait on a FIFO | source: `internal/intake/folder.go:366-368`; documented: open(2), "O_NONBLOCK" |
 | `time-sync.target` is ordered after, never pulled in | documented: systemd.special(7), quoted in `research` |
 | `MemoryHigh=` is the main control, `MemoryMax=` the last line | documented: systemd.resource-control(5), "MemoryMax=" |
@@ -165,8 +165,8 @@ worktree.
 6. #406: both copies of `openRegular` open with `O_NONBLOCK`, as `intake/folder.go:368` does.
 7. #396 and #400: migration 0023's trigger on `users` ends the member's live shares and app passwords at the
    tombstone's time, inside the removal's transaction (record 0094).
-8. The trigger keeps each revoked lookup in a new `app_password_retired`, which `byKey` answers as `ErrRefused`, so a
-   removed member's key keeps error 40.
+8. The trigger clears each revoked password's `lookup`, as the CHECK constraints require, so a removed member's key
+   answers error 44 `Invalid API key.`, as a never-issued key does.
 9. #402: a refused path under the exact prefix and a registered subtree logs those two segments and `...[<n> bytes]`;
    any other logs its first segment, cut to 64 bytes.
 10. #351: every answer carries `Cross-Origin-Opener-Policy: same-origin`; `web/src` uses no cross-origin opener.
@@ -212,7 +212,7 @@ Geoff's session files these from `research`:
 | Record | Choice |
 | --- | --- |
 | 0093, `share-store` | A share's token is HMAC-SHA256 over its id under a labeled subkey of record 0083's key, cut to 16 bytes; `shares` keeps only its lookup |
-| 0094, `removal-cleanup` | A trigger on `users` ends a removed member's shares and app passwords in the removal's transaction, and keeps each retired lookup so its key still answers as refused |
+| 0094, `removal-cleanup` | A trigger on `users` ends a removed member's shares and app passwords in the removal's transaction, so a removed credential answers as one that never existed |
 
 ## Words
 
@@ -325,22 +325,20 @@ new `ErrCapped`, which `shareFailed` answers by call 4.
 
 Name: removal-cleanup
 Tier: ask
-Files: `docs/decisions/0094-*.md`, `internal/store/migrations/0023_removal_ends_access.sql`, `internal/store/*_test.go`, `internal/store/testdata/**`, `cmd/dubplate-server/olderstore_test.go`, `internal/member/removal_test.go`, `internal/apppass/apppass.go`, `internal/apppass/verify.go`, `internal/apppass/verify_test.go`
+Files: `docs/decisions/0094-*.md`, `internal/store/migrations/0023_removal_ends_access.sql`, `internal/store/*_test.go`, `internal/store/testdata/**`, `cmd/dubplate-server/olderstore_test.go`, `internal/member/removal_test.go`, `internal/apppass/verify_test.go`, `internal/subsonic/removedkey_test.go`
 Parent: share-store
-Packages: `./internal/store/`, `./internal/member/`, `./internal/apppass/`, `./cmd/dubplate-server/`
+Packages: `./internal/store/`, `./internal/member/`, `./internal/apppass/`, `./internal/subsonic/`, `./cmd/dubplate-server/`
 
 Record 0094 first, then calls 7 and 8. The trigger fires `AFTER UPDATE OF tombstoned_at ON users` when the old value is
-NULL and the new one is not. `app_password_retired` (`lookup` BLOB primary key, 32 bytes) joins `tableOwners` under
-`internal/apppass`. When `byKey`'s live-row query (`verify.go:257-262`) finds no row, it looks for the lookup there and
-returns `ErrRefused` on a hit, `ErrUnknownKey` otherwise. `TestVerify`'s "a removed member is refused"
-(`verify_test.go:114`) keeps its `ErrRefused`.
+NULL and the new one is not. `TestVerify`'s "a removed member is refused" expects `ErrRefused` for the key
+(`verify_test.go:114`); it changes to `ErrUnknownKey`.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
 | 1 | The record is the one approved | `firstrec 0094`; `recmatch 0094` | no such file; no such file | `Accepted`; `match` |
 | 2 | Removal ends shares and app passwords | `go test ./internal/member/ -run '^TestRemovalEndsSharesAndAppPasswords$' -v` | `[no tests to run]` | `--- PASS`: after `RemoveMember`, each of the member's live shares has `deleted_at` the removal time, and each live app password has `revoked_at` the removal time and `secret` and `lookup` NULL; a share deleted at `1000` keeps `1000`; a password revoked at `2000` keeps `2000`; another member's rows are unchanged; after a re-add none is live; with a `Revoke` that fails, every row is as before |
-| 3 | A removed member's key answers as refused | `go test ./internal/apppass/ -run '^TestRemovedKeyRefused$' -v`; `go test ./internal/apppass/ -run '^TestVerify$' -v` | `[no tests to run]`; `--- PASS` | `--- PASS`: after removal the member's API key returns `ErrRefused` and not `ErrUnknownKey`, a never-issued key returns `ErrUnknownKey`, and after a re-add the old key still returns `ErrRefused`; `--- PASS` |
-| 4 | The tests can fail | `fails <n> removal-cleanup` | no pull request | `3 of 3`: `no-share-update` (`TestRemovalEndsSharesAndAppPasswords`), `fires-on-any-update` (`TestRemovalEndsSharesAndAppPasswords`), `no-retired-lookup` (`TestRemovedKeyRefused`) |
+| 3 | A removed member's key answers as a never-issued one | `go test ./internal/subsonic/ -run '^TestRemovedKeyUnknown$' -v`; `go test ./internal/apppass/ -run '^TestVerify$' -v` | `[no tests to run]`; `--- PASS` | `--- PASS`: after removal, `ping` with the member's API key and `ping` with a never-issued key give byte-identical bodies, each error 44 `Invalid API key.`, and so after a re-add; `--- PASS`, its removed-member key case expecting `ErrUnknownKey` |
+| 4 | The tests can fail | `fails <n> removal-cleanup` | no pull request | `3 of 3`: `no-share-update` (`TestRemovalEndsSharesAndAppPasswords`), `fires-on-any-update` (`TestRemovalEndsSharesAndAppPasswords`), `lookup-kept` (`TestRemovedKeyUnknown`) |
 
 ### Task 4: `media-bound`
 
