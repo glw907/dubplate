@@ -12,7 +12,7 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, Locator, Page } from 'playwright';
-import { API_REFUSALS } from '../../src/lib/copy/deck.ts';
+import { API_REFUSALS, GENERIC_FAILURE, RETRY_CONTROL } from '../../src/lib/copy/deck.ts';
 import { appears, captureScene, guardedRow, politeAnnouncement, same, showsHeading, type Kit, type RowResult } from './rows.ts';
 
 const SCENE_DIR = 'rendered-captures/albums';
@@ -65,18 +65,24 @@ interface Served {
   writes: { album_id: string; note: string }[];
   /** What `set_album_note` answers next in place of saving, or null to save. */
   refuse: { status: number; code: string; detail?: string } | null;
+  /** What `set_album_note` waits on before it answers, or null to answer at once. */
+  hold: Promise<void> | null;
 }
 
-/** Answers the page's operations and pictures in `context` over `list`. */
+/** Answers the page's operations and pictures in `context` over `list`, 50 albums to a page as the server does. */
 async function serve(context: BrowserContext, list: WireAlbum[]): Promise<Served> {
-  const served: Served = { writes: [], refuse: null };
+  const served: Served = { writes: [], refuse: null, hold: null };
   await context.clock.setFixedTime(NOW);
   const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
   await context.route('**/api/v1/get_me', (route) => route.fulfill(json({ display_name: 'Geoff', admin: false })));
-  await context.route('**/api/v1/list_my_albums', (route) => route.fulfill(json({ albums: list, total: list.length })));
-  await context.route('**/api/v1/set_album_note', (route) => {
+  await context.route('**/api/v1/list_my_albums', (route) => {
+    const { offset } = route.request().postDataJSON() as { offset: number };
+    return route.fulfill(json({ albums: list.slice(offset, offset + 50), total: list.length }));
+  });
+  await context.route('**/api/v1/set_album_note', async (route) => {
     const body = route.request().postDataJSON() as Served['writes'][number];
     served.writes.push(body);
+    await served.hold;
     if (served.refuse !== null) {
       const { status, ...error } = served.refuse;
       return route.fulfill(json({ error }, status));
@@ -116,6 +122,13 @@ const press = (row: Locator, name: string) => row.getByRole('button', { name, ex
 /** Whether an alert saying `text` shows above the list. */
 const reported = (page: Page, text: string) => appears(page.locator('main .alert').filter({ hasText: text }));
 const focused = (locator: Locator) => locator.evaluate((el) => el === document.activeElement);
+
+/** Leaves a filled field unfocused and scrolled to its first line, as the mockup draws it. */
+const toTop = (field: Locator) =>
+  field.evaluate((el) => {
+    el.blur();
+    el.scrollTop = 0;
+  });
 
 /** What each row shows: its artist, title, meta line, and note, in order. */
 const linesOf = (page: Page) =>
@@ -204,7 +217,7 @@ const SCENES: Scene[] = [
     async arrange(page) {
       const { row } = await openForm(page, 'King Tubbys Meets Rockers Uptown', 'Edit note');
       await fieldOf(row).fill((PABLO_NOTE + LONGER).slice(0, 400));
-      await fieldOf(row).blur();
+      await toTop(fieldOf(row));
       const count = await row.getByText('400 of 500 characters', { exact: true }).count();
       return { ok: count === 1, detail: `count shown ${count}` };
     }
@@ -217,10 +230,7 @@ const SCENES: Scene[] = [
       await press(row, 'Save');
       const error = await appears(row.getByText('This note is 520 characters. Shorten it to 500 or fewer.', { exact: true }));
       const count = await row.getByText('520 of 500 characters', { exact: true }).count();
-      await fieldOf(row).evaluate((el) => {
-        el.blur();
-        el.scrollTop = 0;
-      });
+      await toTop(fieldOf(row));
       return { ok: error && count === 1 && served.writes.length === 0, detail: `error shown ${error}; count shown ${count}; writes ${served.writes.length}` };
     }
   },
@@ -269,7 +279,7 @@ const linesTall = (field: Locator) =>
  *   of text, grows with it to twelve, and stops there, or at 40 percent
  *   of a short screen.
  * - `albums/count`: no count at 374 characters and one at 375, by Unicode
- *   code points with the text trimmed, as the server counts.
+ *   code points over the text the server would keep.
  * - `albums/too-long-sends-nothing`: Save at 501 characters puts the line
  *   above the field, marks it, focuses it, and sends nothing; typing
  *   takes the line away, and 500 characters send.
@@ -277,9 +287,18 @@ const linesTall = (field: Locator) =>
  *   reports it, and puts focus on the row's action; so does Remove note;
  *   and a blank note on an album with none sends nothing.
  * - `albums/write-refused`: a busy server's refusal shows in the form,
- *   which keeps the text; a length the server refuses reads as the page's.
+ *   which keeps the text; a length the server refuses reads as the page's;
+ *   and an album gone from view never reads as a member.
+ * - `albums/session-ended`: an ended session's refusal keeps the form and
+ *   its text, offers a sign-in, and sends the note again on Try again.
+ * - `albums/in-flight`: until a save is answered, Cancel, Remove note, a
+ *   second Save, and the row's action do nothing, and the text stays.
  * - `albums/draft`: closing the form with its action keeps the text, and
  *   Cancel drops it and puts focus back.
+ * - `albums/list-moved`: albums added or removed since the last read leave
+ *   no gap, no repeat, and no dead "Show more", and focus stays in the list.
+ * - `albums/more-refused`: a refused "Show more" says so and keeps the
+ *   list, and one answered late leaves a member who moved on where they are.
  * - `albums/narrow`: at 320px nothing scrolls sideways, every control is
  *   44px, and the pencil keeps the action's name.
  * - `albums/meta-line`: every source's words, and the year of an album
@@ -292,7 +311,7 @@ export async function albumsRows(kit: Kit): Promise<void> {
     for (const width of scene.widths ?? WIDTHS) {
       const name = `${scene.name}-${width}`;
       await guardedRow(kit, `albums/${name}`, async (context) => {
-        const served = scene.real ? { writes: [], refuse: null } : await serve(context, albums());
+        const served = scene.real ? { writes: [], refuse: null, hold: null } : await serve(context, albums());
         const { page, ready } = await openPage(kit, context, { width, height: 1400 });
         await page.emulateMedia({ colorScheme: scene.night ? 'dark' : 'light' });
         const { ok, detail } = await scene.arrange(page, served);
@@ -330,6 +349,7 @@ export async function albumsRows(kit: Kit): Promise<void> {
       ['374', lettersTo(374)],
       ['375', lettersTo(375)],
       ['374 and spaces', `${lettersTo(374)}   `],
+      ['374 and hidden marks', `${lettersTo(374)}\u200f\u0007`],
       ['375 discs', '💿'.repeat(375)]
     ]) {
       await fieldOf(form).fill(text);
@@ -341,7 +361,7 @@ export async function albumsRows(kit: Kit): Promise<void> {
     const spoken = await politeAnnouncement(page);
     return {
       property:
-        same(shown, { '374': [], '375': ['375 of 500 characters'], '374 and spaces': [], '375 discs': ['375 of 500 characters'] }) &&
+        same(shown, { '374': [], '375': ['375 of 500 characters'], '374 and spaces': [], '374 and hidden marks': [], '375 discs': ['375 of 500 characters'] }) &&
         same(described, ['Music apps show your note with the album, followed by “From Geoff’s CD.”', '375 of 500 characters']) &&
         spoken === '375 of 500 characters',
       detail: `counts ${JSON.stringify(shown)}; described by ${JSON.stringify(described)}; announced ${JSON.stringify(spoken)}`
@@ -395,7 +415,7 @@ export async function albumsRows(kit: Kit): Promise<void> {
     };
     const writes = [...served.writes];
     const blank = await openForm(page, 'Ska Authentic', 'Add note');
-    await fieldOf(blank.row).fill('  ');
+    await fieldOf(blank.row).fill('  \u200f ');
     await press(blank.row, 'Save');
     await page.waitForTimeout(250);
     const afterBlank = { writes: served.writes.length - writes.length, forms: await page.locator('main form').count(), focused: await focused(action(page, 'Add note Ska Authentic')) };
@@ -426,10 +446,118 @@ export async function albumsRows(kit: Kit): Promise<void> {
     await press(form, 'Save');
     const tooLong = await appears(form.getByText('This note is 9 characters. Shorten it to 500 or fewer.', { exact: true }));
     const alerts = await form.locator('.alert').count();
+    const refocused = await focused(fieldOf(form));
+    served.refuse = { status: 404, code: 'not_found' };
+    await press(form, 'Save');
+    const gone = await appears(form.locator('.alert').filter({ hasText: API_REFUSALS.invalid_request }));
+    return {
+      fixture: ready && served.writes.length === 3,
+      property: busy && kept === 'Kept text' && tooLong && alerts === 0 && refocused && gone,
+      detail: `an album out of view ${gone}; writes ${served.writes.length}; busy line ${busy}; field kept ${JSON.stringify(kept)}; the server's length refusal ${tooLong}, alerts beside it ${alerts}`
+    };
+  });
+
+  await guardedRow(kit, 'albums/session-ended', async (context) => {
+    const served = await serve(context, albums());
+    await kit.signIn(context, 'member');
+    // Untracked, since Chromium logs the refusal this row makes as a console error.
+    const page = await context.newPage();
+    await page.goto(new URL('albums', kit.base).href);
+    const ready = await appears(page.getByText('4 albums', { exact: true }));
+    const form = (await openForm(page, 'Ska Authentic', 'Add note')).row;
+    await fieldOf(form).fill('Kept text');
+    served.refuse = { status: 401, code: 'unauthenticated' };
+    await press(form, 'Save');
+    const said = await appears(form.locator('.alert').filter({ hasText: API_REFUSALS.unauthenticated }));
+    const kept = await fieldOf(form).inputValue();
+    const link = await form.locator('.alert a').evaluateAll((all) => all.map((a) => [(a as HTMLAnchorElement).pathname.endsWith('/login'), (a as HTMLAnchorElement).target]));
+    served.refuse = null;
+    await press(form, RETRY_CONTROL);
+    const saved = await reported(page, 'Saved the note on Ska Authentic.');
+    const back = await focused(action(page, 'Edit note Ska Authentic'));
     return {
       fixture: ready && served.writes.length === 2,
-      property: busy && kept === 'Kept text' && tooLong && alerts === 0 && (await focused(fieldOf(form))),
-      detail: `writes ${served.writes.length}; busy line ${busy}; field kept ${JSON.stringify(kept)}; the server's length refusal ${tooLong}, alerts beside it ${alerts}`
+      property: said && kept === 'Kept text' && same(link, [[true, '_blank']]) && saved && back,
+      detail: `signed-out line in the form ${said}; field kept ${JSON.stringify(kept)}; link ${JSON.stringify(link)}; saved on Try again ${saved}, focus back ${back}`
+    };
+  });
+
+  await row('albums/in-flight', async (page, served) => {
+    const { row: form } = await openForm(page, 'Two Sevens Clash', 'Edit note');
+    await fieldOf(form).fill('On its way');
+    let release: () => void = () => undefined;
+    served.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await press(form, 'Save');
+    const held = await appears(form.locator('button[type="submit"][aria-disabled="true"]'));
+    // Dispatched, since Playwright waits for an `aria-disabled` control to turn enabled.
+    for (const name of ['Cancel', 'Remove note', 'Save']) await form.getByRole('button', { name, exact: true }).dispatchEvent('click');
+    await action(page, 'Edit note Two Sevens Clash').dispatchEvent('click');
+    await page.waitForTimeout(250);
+    const during = { forms: await page.locator('main form').count(), text: await fieldOf(form).inputValue(), editable: await fieldOf(form).isEditable(), writes: served.writes.length };
+    release();
+    const saved = await reported(page, 'Saved the note on Two Sevens Clash.');
+    const after = { note: (await linesOf(page))[0][3], forms: await page.locator('main form').count(), writes: served.writes.length };
+    return {
+      fixture: held,
+      property: same(during, { forms: 1, text: 'On its way', editable: false, writes: 1 }) && saved && same(after, { note: 'On its way', forms: 0, writes: 1 }),
+      detail: `while held ${JSON.stringify(during)}; saved ${saved}; then ${JSON.stringify(after)}`
+    };
+  });
+
+  /** `n` numbered albums, the highest first. */
+  const numbered = (from: number, n: number) => Array.from({ length: n }, (_, i) => wire(`n${from - i}`, 'Artist', `Number ${from - i}`, 'cd', '2026-12-01T20:00:00Z'));
+  const titlesOf = async (page: Page) => (await linesOf(page)).map((lines) => lines[1]);
+
+  await guardedRow(kit, 'albums/list-moved', async (context) => {
+    const list = numbered(60, 60);
+    await serve(context, list);
+    const { page, ready } = await openPage(kit, context, DESKTOP);
+    const before = await page.locator('main ul.list > li').count();
+    list.unshift(...numbered(111, 51));
+    await action(page, 'Show more').click();
+    await appears(page.locator('main ul.list > li').nth(99));
+    const added = await titlesOf(page);
+    const wantAdded = numbered(111, 100).map((a) => a.title);
+    // All but the newest hundred go, so the next read has nothing to add.
+    list.length = 100;
+    await action(page, 'Show more').click();
+    await action(page, 'Show more').waitFor({ state: 'detached', timeout: 5_000 });
+    const removed = { titles: same(await titlesOf(page), wantAdded), focused: await focused(rowOf(page, 'Number 12')) };
+    return {
+      fixture: ready && before === 50,
+      property: same(added, wantAdded) && same(removed, { titles: true, focused: true }),
+      detail: `51 added on top: ${added.length} rows from ${added[0]} to ${added.at(-1)}, ${new Set(added).size} distinct; the rest removed ${JSON.stringify(removed)}`
+    };
+  });
+
+  await guardedRow(kit, 'albums/more-refused', async (context) => {
+    await serve(context, numbered(60, 60));
+    const { page, ready } = await openPage(kit, context, DESKTOP);
+    // An answer out of shape, which the client reads as a failure and Chromium logs no error for.
+    await context.route('**/api/v1/list_my_albums', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }), { times: 1 });
+    await action(page, 'Show more').click();
+    const said = await appears(page.locator('main .alert.alert-warning').filter({ hasText: GENERIC_FAILURE }));
+    const kept = { rows: await page.locator('main ul.list > li').count(), focused: await focused(action(page, 'Show more')) };
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await context.route('**/api/v1/list_my_albums', async (route) => {
+      await held;
+      return route.fallback();
+    }, { times: 1 });
+    await action(page, 'Show more').click();
+    const { row: form } = await openForm(page, 'Number 60', 'Add note');
+    await fieldOf(form).focus();
+    release();
+    await appears(rowOf(page, 'Number 1'));
+    const after = { rows: await page.locator('main ul.list > li').count(), alerts: await page.locator('main .alert').count(), typing: await focused(fieldOf(form)) };
+    return {
+      fixture: ready,
+      property: said && same(kept, { rows: 50, focused: true }) && same(after, { rows: 60, alerts: 0, typing: true }),
+      detail: `line shown ${said}; list kept ${JSON.stringify(kept)}; after a late answer ${JSON.stringify(after)}`
     };
   });
 

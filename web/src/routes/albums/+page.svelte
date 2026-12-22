@@ -9,7 +9,7 @@ controller (`albums.svelte.ts`), and `PageShell` renders each status but
 A saved or removed note is reported above the list, and focus goes back
 to the row it was written in. "Show more" reads the next 50 albums and
 moves focus to the first of them, since the button leaves with the last
-page.
+page; a member who has gone on to something else keeps their place.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
@@ -17,17 +17,23 @@ page.
   import Alert from '#lib/components/Alert.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageShell from '#lib/components/PageShell.svelte';
+  import WriteNotice from '#lib/components/WriteNotice.svelte';
   import { MEMBER_STATE } from '#lib/copy/memberstate.js';
-  import { createAlbums } from './albums.svelte.js';
+  import { isSignedOut } from '#lib/feedback.js';
+  import { createAlbums, refusalOf } from './albums.svelte.js';
   import AlbumRow from './AlbumRow.svelte';
 
   const list = createAlbums();
 
+  let moreButton = $state<HTMLButtonElement | null>(null);
+
   async function showMore(): Promise<void> {
     const first = await list.more();
-    if (first === null) return;
+    const waiting = document.activeElement === moreButton || document.activeElement === document.body;
     await tick();
-    document.getElementById(`album-${first.albumId}`)?.focus();
+    if (!waiting || (first === null && moreButton !== null)) return;
+    const next = first ?? list.entries.at(-1);
+    if (next !== undefined) document.getElementById(`album-${next.albumId}`)?.focus();
   }
 </script>
 
@@ -49,12 +55,13 @@ page.
           <AlbumRow id={`album-${album.albumId}`} {album} memberName={list.name} write={list.write} />
         {/each}
       </ul>
-      {#if list.moreFailed}
-        <Alert tone={list.moreFailed.tone}>{list.moreFailed.text}</Alert>
-      {/if}
+      <WriteNotice
+        id="album-more-failed"
+        notice={list.moreFailed && { ...refusalOf(list.moreFailed), reauthenticate: isSignedOut(list.moreFailed) ? { retry: showMore } : null }}
+      />
       {#if list.entries.length < list.total}
         <div class="flex flex-wrap items-center gap-3">
-          <button type="button" class="btn" onclick={showMore}>{MEMBER_STATE.al_more}</button>
+          <button bind:this={moreButton} type="button" class="btn" onclick={showMore}>{MEMBER_STATE.al_more}</button>
           <span class="text-sm opacity-80">{MEMBER_STATE.al_shown(list.entries.length, list.total)}</span>
         </div>
       {/if}

@@ -6,8 +6,9 @@ note's form under it (`NoteForm.svelte`); on a narrow row the action
 shows as a pencil alone, under the same accessible name.
 
 Closing the form with that action keeps what was typed for the next
-opening, and Cancel drops it. A form that closes hands focus back to the
-action, unless the member had moved on to another part of the page while
+opening, and Cancel drops it. While a note is on its way the form stays
+open, so its answer has somewhere to land and nothing typed after it is
+lost. A form that closes hands focus back to the action, unless the member had moved on to another part of the page while
 the note was on its way.
 -->
 <script lang="ts">
@@ -41,6 +42,7 @@ the note was on its way.
   let open = $state(false);
   /** What the member typed and has not saved, or null for the note as it stands. */
   let draft = $state<string | null>(null);
+  let sending = $state(false);
   let button = $state<HTMLButtonElement>();
 
   async function close(): Promise<void> {
@@ -52,14 +54,27 @@ the note was on its way.
   }
 
   async function save(note: string): Promise<Failure | null> {
-    const failure = await write(album, note);
-    if (failure === null) await close();
-    return failure;
+    sending = true;
+    try {
+      const failure = await write(album, note);
+      if (failure === null) await close();
+      return failure;
+    } finally {
+      sending = false;
+    }
+  }
+
+  function toggle(): void {
+    if (!sending) open = !open;
+  }
+
+  function cancel(): void {
+    if (!sending) void close();
   }
 </script>
 
 {#snippet form()}
-  <NoteForm id={`${id}-note`} {album} {memberName} bind:draft {save} cancel={close} />
+  <NoteForm id={`${id}-note`} {album} {memberName} bind:draft {sending} describedBy={titleId} {save} {cancel} />
 {/snippet}
 
 <ListRow {id} tabindex={-1} aria-labelledby={titleId} dense leadWidth="3.5rem" panel={open ? form : undefined} {panelId}>
@@ -83,7 +98,8 @@ the note was on its way.
       aria-labelledby={`${actionId} ${titleId}`}
       aria-expanded={open}
       aria-controls={open ? panelId : undefined}
-      onclick={() => (open = !open)}
+      aria-disabled={sending || undefined}
+      onclick={toggle}
     >
       <span id={actionId} class="@max-md:sr-only">{album.note === '' ? MEMBER_STATE.al_write : MEMBER_STATE.al_edit}</span>
       <span class="@md:hidden"><Icon name="pencil-simple" size={20} /></span>

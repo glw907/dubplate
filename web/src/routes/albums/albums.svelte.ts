@@ -4,14 +4,27 @@
  * renders each status but `ok`.
  *
  * A note that saves is put on its album here rather than read back, so
- * the pages a member has opened with "Show more" stay as they are.
+ * the pages a member has opened with "Show more" stay as they are. Once
+ * the list is on screen no failure takes it down, an ended session
+ * included, since a row may hold a note not yet saved.
  */
-import { listMyAlbums, readMyName, setAlbumNote, type NotedAlbum } from '#lib/api/notes.js';
-import type { Failure } from '#lib/api/request.js';
+import { cleanNote, listMyAlbums, readMyName, setAlbumNote, type AlbumPage, type NotedAlbum } from '#lib/api/notes.js';
+import type { Failure, Result } from '#lib/api/request.js';
 import { announce, clearAnnouncements } from '#lib/announcer.svelte.js';
 import { pageStatusOf, type AdminPageStatus } from '#lib/admin/admin-list.svelte.js';
-import { announceFeedback, failureFeedback, isSignedOut, type Feedback } from '#lib/feedback.js';
+import { announceFeedback, failureFeedback, type Feedback } from '#lib/feedback.js';
+import { API_REFUSALS } from '#lib/copy/deck.js';
 import { MEMBER_STATE } from '#lib/copy/memberstate.js';
+
+/**
+ * What this page says for a failure. The shared `not_found` line names a
+ * member, where here it is an album the caller can no longer see.
+ */
+export function refusalOf(failure: Failure): Feedback {
+  const feedback = failureFeedback(failure);
+  if (failure.kind === 'refused' && failure.code === 'not_found') feedback.text = API_REFUSALS.invalid_request;
+  return feedback;
+}
 
 /** The rune-backed state and operations {@link createAlbums} returns. */
 export interface Albums {
@@ -26,10 +39,10 @@ export interface Albums {
   readonly unreachableMessage: string;
   /** The last write's success line, or null. */
   readonly saved: string | null;
-  /** The line for a refused "Show more", or null. */
-  readonly moreFailed: Feedback | null;
+  /** Why the last "Show more" failed, or null. */
+  readonly moreFailed: Failure | null;
   load: () => Promise<void>;
-  /** Reads the next page and answers the first album it added, or null when it added none. */
+  /** Reads the next page and answers the first album past those shown, or null when there is none. */
   more: () => Promise<NotedAlbum | null>;
   /**
    * Writes `note` on `album`, or deletes the album's note when `note` is
@@ -47,7 +60,7 @@ export function createAlbums(): Albums {
   let name = $state('');
   let unreachableMessage = $state('');
   let saved = $state<string | null>(null);
-  let moreFailed = $state.raw<Feedback | null>(null);
+  let moreFailed = $state.raw<Failure | null>(null);
   let reading = false;
 
   async function load(): Promise<void> {
@@ -68,29 +81,40 @@ export function createAlbums(): Albums {
     }
   }
 
+  /** Every page from the first through the one that holds album number `count`. */
+  async function readThrough(count: number): Promise<Result<AlbumPage>> {
+    const albums: NotedAlbum[] = [];
+    for (;;) {
+      const page = await listMyAlbums(albums.length);
+      if (page.kind !== 'ok') return page;
+      albums.push(...page.value.albums);
+      if (albums.length >= Math.min(count, page.value.total) || page.value.albums.length === 0) {
+        return { kind: 'ok', value: { albums, total: page.value.total } };
+      }
+    }
+  }
+
   async function more(): Promise<NotedAlbum | null> {
     if (reading) return null;
     reading = true;
     moreFailed = null;
     clearAnnouncements();
     try {
-      const page = await listMyAlbums(entries.length);
+      const shown = entries.length;
+      let page = await listMyAlbums(shown);
+      // A changed total means the albums have moved under the offset, so
+      // the next page would repeat some or skip some.
+      const moved = page.kind === 'ok' && page.value.total !== total;
+      if (moved) page = await readThrough(shown + 1);
       if (page.kind !== 'ok') {
-        if (isSignedOut(page)) {
-          status = 'signedOut';
-          return null;
-        }
-        moreFailed = failureFeedback(page);
-        announceFeedback(moreFailed);
+        moreFailed = page;
+        announceFeedback(refusalOf(page));
         return null;
       }
-      // An album added since the last read pushes one already here onto this page.
-      const held = new Set(entries.map((album) => album.albumId));
-      const fresh = page.value.albums.filter((album) => !held.has(album.albumId));
-      entries = [...entries, ...fresh];
+      entries = moved ? page.value.albums : [...entries, ...page.value.albums];
       total = page.value.total;
       announce(MEMBER_STATE.al_shown(entries.length, total), 'polite');
-      return fresh[0] ?? null;
+      return entries[shown] ?? null;
     } finally {
       reading = false;
     }
@@ -101,12 +125,9 @@ export function createAlbums(): Albums {
     // identical one visibly arrives again.
     saved = null;
     clearAnnouncements();
-    const text = note.trim();
+    const text = cleanNote(note);
     const result = await setAlbumNote(album.albumId, text);
-    if (result.kind !== 'ok') {
-      if (isSignedOut(result)) status = 'signedOut';
-      return result;
-    }
+    if (result.kind !== 'ok') return result;
     entries = entries.map((entry) => (entry.albumId === album.albumId ? { ...entry, note: text } : entry));
     saved = text === '' ? MEMBER_STATE.al_removed(album.title) : MEMBER_STATE.al_saved(album.title);
     announce(saved, 'polite');

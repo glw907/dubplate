@@ -30,11 +30,21 @@ export interface AlbumPage {
 }
 
 /**
- * How long the server counts `note` to be: Unicode code points, once it
- * has trimmed the text.
+ * `note` as the server keeps it (`clean`, `internal/notes/ops.go`):
+ * trimmed, its line breaks kept and its tabs made spaces, with no other
+ * control character and no bidirectional formatting character. An empty
+ * result deletes the note.
  */
+export function cleanNote(note: string): string {
+  return note
+    .replaceAll('\t', ' ')
+    .replace(/(?!\n)[\p{Cc}\p{Bidi_Control}]/gu, '')
+    .trim();
+}
+
+/** How long the server counts `note` to be, in Unicode code points. */
 export function noteLength(note: string): number {
-  return [...note.trim()].length;
+  return [...cleanNote(note)].length;
 }
 
 function albumOf(value: unknown): NotedAlbum | undefined {
@@ -65,7 +75,7 @@ export function listMyAlbums(offset: number): Promise<Result<AlbumPage>> {
   return post('api/v1/list_my_albums', { offset }, (body, ok) => (ok ? pageOf(body) : undefined));
 }
 
-/** Makes `note` the album's note; empty text deletes the one it had. */
+/** Makes `note` the album's note; text that {@link cleanNote} empties deletes the one it had. */
 export function setAlbumNote(albumId: string, note: string): Promise<Result<null>> {
   return post('api/v1/set_album_note', { album_id: albumId, note }, (_body, ok) => (ok ? null : undefined));
 }

@@ -8,18 +8,22 @@ Typing is never blocked. The length shows from 375 characters and turns
 to the error ink past 500, where Save says so above the field, sends
 nothing, and puts focus in the field. A length the server refuses reads
 the same way. Any other failure shows above the buttons and keeps what
-was typed. Saving a blank field removes the note, and closes the form
+was typed, an ended session included, which offers a sign-in in a new
+tab. Saving a blank field removes the note, and closes the form
 where there was none.
 -->
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { announce, clearAnnouncements } from '#lib/announcer.svelte.js';
-  import { NOTE_LIMIT, noteLength, type NotedAlbum } from '#lib/api/notes.js';
-  import { isSignedOut, announceFeedback, failureFeedback, type Feedback } from '#lib/feedback.js';
+  import { cleanNote, NOTE_LIMIT, noteLength, type NotedAlbum } from '#lib/api/notes.js';
+  import { announceFeedback, isSignedOut } from '#lib/feedback.js';
   import type { Failure } from '#lib/api/request.js';
-  import Alert from '#lib/components/Alert.svelte';
+  import type { Notice } from '#lib/admin/admin-list.svelte.js';
   import Field from '#lib/components/Field.svelte';
+  import WriteNotice from '#lib/components/WriteNotice.svelte';
   import { MEMBER_STATE } from '#lib/copy/memberstate.js';
+
+  import { refusalOf } from './albums.svelte.js';
 
   /** Where the count first shows: three quarters of the limit. */
   const COUNT_FROM = 375;
@@ -33,13 +37,17 @@ where there was none.
     memberName: string;
     /** What the member has typed, or null while the field holds the saved note. */
     draft: string | null;
+    /** Whether a note is on its way, which the row holds since it outlives the form. */
+    sending: boolean;
+    /** The id of the album's title, which tells one open form's buttons from another's. */
+    describedBy: string;
     /** Writes the note; answers the failure, or null once it is saved and the form has closed. */
     save: (note: string) => Promise<Failure | null>;
     /** Closes the form and drops the draft. */
     cancel: () => void;
   }
 
-  let { id, album, memberName, draft = $bindable(), save, cancel }: Props = $props();
+  let { id, album, memberName, draft = $bindable(), sending, describedBy: titleId, save, cancel }: Props = $props();
 
   const countId = $derived(`${id}-count`);
   const text = $derived(draft ?? album.note);
@@ -49,8 +57,7 @@ where there was none.
   // Set when Save or the server refused the length, until the next edit.
   let refused = $state(false);
   const tooLong = $derived(refused ? MEMBER_STATE.al_too_long(length) : '');
-  let failed = $state.raw<Feedback | null>(null);
-  let sending = $state(false);
+  let failed = $state.raw<Notice | null>(null);
   let field = $state<HTMLTextAreaElement>();
 
   let pause: ReturnType<typeof setTimeout> | undefined;
@@ -69,37 +76,36 @@ where there was none.
     field?.focus();
   }
 
-  async function send(note: string): Promise<void> {
+  /** Sends what the field holds, or, to remove the note, nothing. */
+  async function send(remove: boolean): Promise<void> {
     if (sending) return;
     clearTimeout(pause);
     clearAnnouncements();
     failed = null;
+    const note = remove ? '' : text;
     if (noteLength(note) > NOTE_LIMIT) {
       refuseLength();
       return;
     }
-    if (note.trim() === '' && album.note === '') {
+    if (cleanNote(note) === '' && album.note === '') {
       cancel();
       return;
     }
-    sending = true;
-    try {
-      const failure = await save(note);
-      if (failure === null || isSignedOut(failure)) return;
-      if (failure.kind === 'refused' && failure.detail === 'note_too_long') {
-        refuseLength();
-        return;
-      }
-      failed = failureFeedback(failure);
-      announceFeedback(failed);
-    } finally {
-      sending = false;
+    const failure = await save(note);
+    if (failure === null) return;
+    if (failure.kind === 'refused' && failure.detail === 'note_too_long') {
+      refuseLength();
+      return;
     }
+    failed = { ...refusalOf(failure), reauthenticate: isSignedOut(failure) ? { retry: () => send(remove) } : null };
+    announceFeedback(failed);
+    // The notice's own control left with the notice when it was the one pressed.
+    if (document.activeElement === document.body) field?.focus();
   }
 
   function submit(event: SubmitEvent): void {
     event.preventDefault();
-    void send(text);
+    void send(false);
   }
 </script>
 
@@ -130,15 +136,19 @@ where there was none.
       {MEMBER_STATE.al_note_count(length)}
     </p>
   {/if}
-  {#if failed}
-    <Alert tone={failed.tone}>{failed.text}</Alert>
-  {/if}
+  <WriteNotice notice={failed} id={`${id}-failed`} />
   <div class="flex flex-wrap items-center gap-2 pt-1">
-    <button type="submit" class="btn btn-primary" aria-disabled={sending || undefined}>{MEMBER_STATE.al_save}</button>
-    <button type="button" class="btn btn-ghost px-3" onclick={cancel}>{MEMBER_STATE.al_cancel}</button>
+    <button type="submit" class="btn btn-primary" aria-describedby={titleId} aria-disabled={sending || undefined}>{MEMBER_STATE.al_save}</button>
+    <button type="button" class="btn btn-ghost px-3" aria-describedby={titleId} aria-disabled={sending || undefined} onclick={cancel}
+      >{MEMBER_STATE.al_cancel}</button
+    >
     {#if album.note !== ''}
-      <button type="button" class="btn ms-auto btn-ghost px-3" aria-disabled={sending || undefined} onclick={() => void send('')}
-        >{MEMBER_STATE.al_remove}</button
+      <button
+        type="button"
+        class="btn ms-auto btn-ghost px-3"
+        aria-describedby={titleId}
+        aria-disabled={sending || undefined}
+        onclick={() => void send(true)}>{MEMBER_STATE.al_remove}</button
       >
     {/if}
   </div>
