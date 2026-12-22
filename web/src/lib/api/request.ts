@@ -21,16 +21,26 @@ if (loginPath.startsWith('#') || !loginPath.endsWith(`/${LOGIN_PAGE}`)) {
 const baseRoot = loginPath.slice(0, -LOGIN_PAGE.length);
 
 /**
+ * The URL of `path` under the runtime base: the one composition of the
+ * base root, so a deployment under any prefix reaches its own server.
+ * `path` has no leading slash, and an empty `path` answers the base root.
+ */
+export function serverURL(path: string): string {
+  return baseRoot + path;
+}
+
+/**
  * One call's result. `ok` carries the endpoint's answer, decoded.
  * `refused` is a JSON error body (`{ error: { code, detail? } }`), so
- * `code` and `detail` are the server's. `cross_origin` is the origin
- * check's 403 (`internal/serve/origin.go`), `network_failure` a request
+ * `code` and `detail` are the server's, and `error` is the whole error
+ * object, for the fields an operation adds (`rejects`). `cross_origin`
+ * is the origin check's 403 (`internal/serve/origin.go`), `network_failure` a request
  * that never reached the server, and `failed` every other answer: one
  * that is not JSON, or not the shape its endpoint promises.
  */
 export type Result<T> =
   | { kind: 'ok'; value: T }
-  | { kind: 'refused'; status: number; code: string; detail: string }
+  | { kind: 'refused'; status: number; code: string; detail: string; error: Record<string, unknown> }
   | { kind: 'cross_origin' }
   | { kind: 'network_failure' }
   | { kind: 'failed' };
@@ -56,10 +66,10 @@ export function oneOf<T extends string>(set: readonly T[], value: unknown): valu
   return typeof value === 'string' && (set as readonly string[]).includes(value);
 }
 
-function refusalOf(body: Record<string, unknown> | null): { code: string; detail: string } | null {
+function refusalOf(body: Record<string, unknown> | null): { code: string; detail: string; error: Record<string, unknown> } | null {
   const error = body?.error;
   if (!isRecord(error) || typeof error.code !== 'string') return null;
-  return { code: error.code, detail: typeof error.detail === 'string' ? error.detail : '' };
+  return { code: error.code, detail: typeof error.detail === 'string' ? error.detail : '', error };
 }
 
 async function jsonObject(response: Response): Promise<Record<string, unknown> | null> {
@@ -78,15 +88,22 @@ async function jsonObject(response: Response): Promise<Record<string, unknown> |
  * A 403 reads as `cross_origin` unless its body is a JSON refusal. The
  * origin check answers 403 in plain text, while an `/api/v1` operation's
  * own 403 (`forbidden`, `reauthentication_required`) carries an error body.
+ * A `signal` aborts the call, which reads as `network_failure`.
  */
-export async function post<T>(name: string, body: URLSearchParams | object, decode: Decoder<T>): Promise<Result<T>> {
+export async function post<T>(
+  name: string,
+  body: URLSearchParams | object,
+  decode: Decoder<T>,
+  signal?: AbortSignal
+): Promise<Result<T>> {
   const form = body instanceof URLSearchParams;
   let response: Response;
   try {
-    response = await fetch(baseRoot + name, {
+    response = await fetch(serverURL(name), {
       method: 'POST',
       body: form ? body : JSON.stringify(body),
-      headers: { 'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json' }
+      headers: { 'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json' },
+      signal
     });
   } catch {
     return { kind: 'network_failure' };
