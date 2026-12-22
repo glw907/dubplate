@@ -103,9 +103,10 @@ marks that field and moves focus to it.
   let userInvalid = $state<Record<Field, boolean>>({ ...NONE_INVALID });
 
   let pending = $state.raw<{ change: MemberChange; member: Member } | null>(null);
-  let question = $derived(
+  const question = $derived(
     pending && (pending.change === 'remove' ? confirmRemoveLine(pending.member.displayName) : confirmDemoteLine(pending.member.displayName))
   );
+  const confirmLabel = $derived(pending?.change === 'demote' ? CONFIRM_DEMOTE : CONFIRM_REMOVE);
 
   function invalid(field: Field): boolean {
     return erroredField === field || userInvalid[field];
@@ -313,7 +314,7 @@ marks that field and moves focus to it.
 
   <ConfirmDialog
     {question}
-    confirmLabel={pending?.change === 'demote' ? CONFIRM_DEMOTE : CONFIRM_REMOVE}
+    {confirmLabel}
     onconfirm={confirmPendingChange}
     onclose={() => (pending = null)}
   />
