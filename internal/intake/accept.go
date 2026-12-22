@@ -23,7 +23,8 @@ import (
 // for Unlisted music the Library, holds as a track row or a passing track
 // of an accepted submission gets already_in_library, the others go on,
 // and a submission left with no passing track is rejected; that read is
-// the catalog's too. Other duplicates across collections are allowed.
+// the catalog's too. A mark set against an accepted submission may clear
+// later (releaseHeld). Other duplicates across collections are allowed.
 func accept(ctx context.Context, tx *store.Tx, sub id.ID) (state, string, error) {
 	var coll id.ID
 	var unit gate.Unit
@@ -82,4 +83,63 @@ func accept(ctx context.Context, tx *store.Tx, sub id.ID) (state, string, error)
 		return stateRejected, duplicate, nil
 	}
 	return stateAccepted, "", nil
+}
+
+// refusedForGood is the SQL test for a submission_files row whose verdict
+// never changes. A track marked already_in_library is not one: its mark
+// may clear while its submission is accepted, so staging keeps its bytes
+// until the submission ends.
+var refusedForGood = "(verdict IS NOT NULL AND verdict != '" + string(reject.AlreadyInLibrary) + "')"
+
+// releaseHeld clears already_in_library from each track that was held
+// against submission ended, once it has left accepted for good without
+// being admitted. A track the catalog still finds held, in the library or
+// by another accepted submission, keeps its mark. Submissions are taken in
+// the order they were accepted, so of two waiting on one track the first
+// gets it and the second is then held against the first.
+//
+// Only accepted submissions are touched. One that has ended has no staged
+// bytes left, and its marks record what became of it. One with an open
+// journal entry is passed over, because recovery reads its plan back from
+// the files with no verdict.
+func releaseHeld(ctx context.Context, tx *store.Tx, ended id.ID) error {
+	type heldTrack struct {
+		file, sub id.ID
+		audio     []byte
+	}
+	rows, err := tx.Query(ctx, `SELECT f.id, s.id, f.audio_key
+		FROM submissions s JOIN submission_files f ON f.submission_id = s.id
+		WHERE s.state = ?1 AND f.role = ?2 AND f.verdict = ?3
+		AND f.audio_key IN (SELECT audio_key FROM submission_files WHERE submission_id = ?4 AND role = ?2)
+		AND NOT EXISTS (SELECT 1 FROM admission_moves m WHERE m.submission_id = s.id AND m.state = 'open')
+		ORDER BY s.updated_at, s.id, f.rel_path`,
+		stateAccepted, roleAudio, string(reject.AlreadyInLibrary), ended)
+	if err != nil {
+		return fmt.Errorf("read held tracks: %w", err)
+	}
+	var tracks []heldTrack
+	for rows.Next() {
+		var t heldTrack
+		if err := rows.Scan(&t.file, &t.sub, &t.audio); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("read a held track: %w", err)
+		}
+		tracks = append(tracks, t)
+	}
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("finish reading held tracks: %w", err)
+	}
+	for _, t := range tracks {
+		held, err := catalog.TrackHeld(ctx, tx, t.sub, t.audio, string(stateAccepted))
+		if err != nil {
+			return err
+		}
+		if held {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `UPDATE submission_files SET verdict = NULL WHERE id = ?`, t.file); err != nil {
+			return fmt.Errorf("clear a held track's mark: %w", err)
+		}
+	}
+	return nil
 }

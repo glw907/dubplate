@@ -136,15 +136,16 @@ func (s *submissions) commitVerdict(ctx context.Context, sub id.ID, v verdict) e
 // writeTags stores the tag set of each file of v that the gate passed, for
 // a submission that goes on. The tags outlive the staged file only so
 // admission can read them, so a refused file or a rejected submission
-// stores none, and a member's refused upload adds no text to the store.
+// stores none, and a member's refused upload adds no text to the store. A
+// track accept marked as held stores its tags, since its mark may clear
+// before admission.
 func writeTags(ctx context.Context, tx *store.Tx, sub id.ID, v verdict) error {
 	write := func(file id.ID, r gate.FileResult) error {
 		if r.OriginalTags == "" {
 			return nil
 		}
-		// verdict IS NULL passes over a track accept refused as a twin.
 		if _, err := tx.Exec(ctx, `UPDATE submission_files SET original_tags = ?
-			WHERE id = ? AND submission_id = ? AND verdict IS NULL`,
+			WHERE id = ? AND submission_id = ?`,
 			r.OriginalTags, file, sub); err != nil {
 			return fmt.Errorf("write original tags: %w", err)
 		}
@@ -199,12 +200,12 @@ func writeWarnings(ctx context.Context, tx *store.Tx, sub id.ID, at int64, warni
 }
 
 // trueUpReservation lowers submission sub's reservation to the bytes of
-// the files it keeps: every file but the archive that no verdict refused.
-// It never raises the reservation.
+// the files staging keeps: every file but the archive and those
+// refusedForGood. It never raises the reservation.
 func trueUpReservation(ctx context.Context, tx *store.Tx, sub id.ID) error {
 	_, err := tx.Exec(ctx, `UPDATE submissions SET reserved_bytes = min(reserved_bytes,
 		(SELECT coalesce(sum(size), 0) FROM submission_files
-			WHERE submission_id = ?1 AND role != ?2 AND verdict IS NULL)) WHERE id = ?1`, sub, roleArchive)
+			WHERE submission_id = ?1 AND role != ?2 AND NOT `+refusedForGood+`)) WHERE id = ?1`, sub, roleArchive)
 	if err != nil {
 		return fmt.Errorf("true up reservation: %w", err)
 	}
