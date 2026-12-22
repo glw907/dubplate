@@ -176,9 +176,10 @@ function upRow(a, { stage = 2, tone = '', status, bar = null, panel = '' }) {
 }
 const expiry = days => C.nm_expires(D(TODAY + days));
 // The pushed-back panel. `fold` opens "It's a published album", which now holds the release field.
-function noMatch(a, { fold = false, value = '', error = '', checking = false, intro = true } = {}) {
+function noMatch(a, { fold = false, value = '', error = '', checking = false, intro = true, notice = '' } = {}) {
   const id = a.id;
-  const top = intro ? `<p>${C.nm_more}</p><p>${expiry(HOLD_DAYS)}</p>` : '';
+  // A notice leads the panel in the warning ink, as a row's own error does in the error ink.
+  const top = (notice ? `<p class="font-semibold text-ink-warning">${notice}</p>` : '') + (intro ? `<p>${C.nm_more}</p><p>${expiry(HOLD_DAYS)}</p>` : '');
   const caret = icon('caret-down', 'caret' + (fold ? ' caret-open' : ''), 16);
   const desc = `aria-describedby="${id}-name"`;
   const level1 = actions(btn(C.nm_add_unlisted, 'btn-primary', desc),
@@ -267,8 +268,9 @@ function askPanel(k, { move = '', value = '', error = '', note = '', alertHtml =
       ${actions(send, btn(C.save_cancel, 'btn-ghost', desc))}</form>`);
 }
 // A report's panel: the fixes it may need, then the answer or a dismissal.
-function reportPanel(k, { note = '', error = '' } = {}) {
+function reportPanel(k, { note = '', error = '', gone = '' } = {}) {
   const it = ITEMS[k], id = `rep-${k}`;
+  if (gone) return panelBody(gone);
   const desc = `aria-describedby="${k}-name"`;
   return panelBody(`<p>${C.rep_fix_lead}</p>
     ${actions(btn(C.fix_release, '', desc), btn(C.fix_move, '', desc))}
@@ -276,10 +278,10 @@ function reportPanel(k, { note = '', error = '' } = {}) {
       ${field({ id: `${id}-note`, label: C.rep_note_label(it.who), hint: C.rep_note_hint(it.who), kind: 'textarea', value: note, error })}
       ${actions(submit(C.rep_send, desc), btn(C.rep_dismiss, '', desc), btn(C.save_cancel, 'btn-ghost', desc))}</form>`);
 }
-function itemRow(k, { open = null, panel = '' } = {}) {
+function itemRow(k, { open = null, panel = '', flag = '' } = {}) {
   const it = ITEMS[k];
   const m = it.kind === 'ask' ? C.ask_meta(it.who, it.date) : C.rep_meta(it.who, it.date, C.rep_kind[it.rk], it.track);
-  const lines = `${names(it.artist, it.album, k)}${meta(m)}${noteLine(it.note, !!open)}`;
+  const lines = `${names(it.artist, it.album, k)}${meta(m)}${flag ? `<p class="mt-1 text-sm font-semibold text-ink-warning">${flag}</p>` : ''}${noteLine(it.note, !!open)}`;
   const act = it.kind === 'ask'
     ? action({ label: C.settle, named: it.album, ico: 'stamp', expanded: !!open })
     : action({ label: C.answer, named: it.album, ico: 'chat-text', expanded: !!open });
@@ -315,12 +317,12 @@ function fixRow(k, { open = null, panel = '', status = '', bar = null } = {}) {
 }
 const search = (id, value) => `<div class="flex flex-col gap-1"><label class="font-semibold" for="${id}">${C.find}</label>
   <label class="input w-full sm:max-w-md">${icon('magnifying-glass', 'opacity-70')}<input id="${id}" class="grow self-stretch" type="search" value="${esc(value)}"></label></div>`;
-function settlePage({ keys = ORDER, open = {}, alertHtml = '', fixQuery = '', fixKeys = [], fixOpen = {}, fixStatus = {} } = {}) {
+function settlePage({ keys = ORDER, open = {}, flags = {}, alertHtml = '', fixQuery = '', fixKeys = [], fixOpen = {}, fixStatus = {} } = {}) {
   COUNT = keys.length;
   const asks = keys.filter(k => ITEMS[k].kind === 'ask').length, reports = keys.length - asks;
   const list = keys.length
     ? `<p id="waiting-count" class="text-sm opacity-80">${C.set_count(asks, reports)}</p>
-       <ul class="list bg-base-100" aria-labelledby="waiting-h waiting-count">${keys.map(k => itemRow(k, { open: open[k] ? true : null, panel: open[k] || '' })).join('')}</ul>`
+       <ul class="list bg-base-100" aria-labelledby="waiting-h waiting-count">${keys.map(k => itemRow(k, { open: open[k] ? true : null, panel: open[k] || '', flag: flags[k] || '' })).join('')}</ul>`
     : `<p>${C.set_empty}</p><p class="text-sm opacity-80">${C.set_empty_next}</p>`;
   const results = fixKeys.length ? `<ul class="list bg-base-100">${fixKeys.map(k => fixRow(k, { open: fixOpen[k] ? true : null, panel: fixOpen[k] || '', ...(fixStatus[k] || {}) })).join('')}</ul>` : '';
   return `<h1 class="display page-title text-4xl">${C.set_title}</h1>
@@ -413,6 +415,8 @@ const SCENES = {
   'up-holds':    ['add', () => uploadsPage([upRow({ ...PERRY, art: 'img/covers/rough-trade-notting-hill.webp' }, { stage: 3, tone: 'good', status: C.st_found,
                     panel: `<p>${C.named_holds('Black Ark Dubplates, Vol. 2, Pressure Sounds, 2019')}</p>` }), millieRow])],
   'up-nohold':   ['add', () => uploadsPage([upRow(PERRY, { tone: 'need', status: C.st_pushed, panel: noMatch(PERRY, { fold: true, value: MB_LINK, error: C.err_no_match(14, 12, C.your_files) }) })])],
+  'up-weak':     ['add', () => uploadsPage([upRow(PERRY, { tone: 'need', status: C.st_pushed, panel: noMatch(PERRY, { fold: true, value: MB_LINK, error: C.err_named_weak }) })])],
+  'up-named-dropped': ['add', () => uploadsPage([upRow(PERRY, { tone: 'need', status: C.st_pushed, panel: noMatch(PERRY, { notice: C.named_dropped }) }), millieRow])],
   'up-ask':      ['add', () => uploadsPage([upRow(PERRY, { tone: 'need', status: C.st_pushed, panel: askForm(PERRY, { note: ASK_NOTE }) })])],
   'up-waiting':  ['add', () => uploadsPage([upRow(PERRY, { status: C.st_waiting_admin, panel: `<p>${C.ask_sent(D(TODAY))}</p>${quoted(C.your_note, ASK_NOTE)}<div class="flex flex-wrap gap-2 pt-1 -ml-3">${btn(C.nm_cancel_upload, 'btn-ghost px-2.5', 'aria-describedby="u-perry-name"')}</div>` }), millieRow])],
   'up-back':     ['add', () => uploadsPage([upRow(PERRY, { tone: 'need', status: C.st_handed_back,
@@ -460,6 +464,16 @@ const SCENES = {
                         culture: reportPanel('culture', { error: C.err_answer_note('Rob') }),
                         fari: askPanel('fari', { gone: true, alertHtml: alertBox('error', C.err_taken(OTHER_ADMIN, C.err_taken_what)) }),
                         congos: askPanel('congos', { move: 'unlisted', names: ['', 'Heart of the Congos (live at the Rainbow, 1977)', '', { artist: C.err_blank_artist }] }) } })],
+  'waiting-named-dropped': ['settle', () => settlePage({ flags: { perry: C.ask_dropped(OTHER_ADMIN) } })],
+  'waiting-closed':  ['settle', () => settlePage({ open: {
+                        perry: askPanel('perry', { gone: true, alertHtml: alertBox('error', C.err_taken(OTHER_ADMIN, C.err_taken_release)) }),
+                        culture: reportPanel('culture', { gone: alertBox('error', C.err_taken(OTHER_ADMIN, C.err_taken_answered)) }),
+                        fari: askPanel('fari', { gone: true, alertHtml: alertBox('error', C.err_cancelled('Tomas')) }),
+                        superape: reportPanel('superape', { gone: alertBox('error', C.err_taken(OTHER_ADMIN, C.err_taken_dismissed)) }),
+                        congos: askPanel('congos', { gone: true, alertHtml: alertBox('error', C.err_files_gone) }) } })],
+  'waiting-closed-more': ['settle', () => settlePage({ keys: ['perry', 'congos'], open: {
+                        perry: askPanel('perry', { gone: true, alertHtml: alertBox('error', C.err_taken(OTHER_ADMIN, C.err_taken_back)) }),
+                        congos: askPanel('congos', { gone: true, alertHtml: alertBox('error', C.err_taken(OTHER_ADMIN, C.err_taken_reject)) }) } })],
   'waiting-errors-more': ['settle', () => settlePage({ keys: ['perry', 'congos'], open: {
                         perry: askPanel('perry', { move: 'back', error: C.err_back_note('Ana'), alertHtml: alertBox('error', C.reauth, '', actions(extLink(C.reauth_link))) }),
                         congos: askPanel('congos', { move: 'reject', error: C.err_reject_note('Mara') }) },

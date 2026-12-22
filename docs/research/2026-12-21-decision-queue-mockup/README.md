@@ -35,7 +35,7 @@ switches for the palette and an admin's view; `app.html?scene=<id>` renders one 
 `fonts`, `mark`, and `img` link to the uploader mockup's copies. With the folder served, `node capture.mjs` rewrites
 every capture (`--night` for the night palette), and `node measure.mjs` prints each failure and a count: controls
 under 44 px, overflow, text under 4.5:1 (busy and disabled controls included), a raised button whose fill and rule
-both sit under 3:1, classes no stylesheet names, and a button left alone on a wrapped line. The last run found 62
+both sit under 3:1, classes no stylesheet names, and a button left alone on a wrapped line. The last run found 66
 failures, all of one kind: at night, a primary button on a row panel stands 2.94:1 off the panel, a theme value every
 panel shares (see "Findings for other lanes"). Every other check passed on every scene, at both widths, in both
 palettes. A computed-style diff against
@@ -52,6 +52,16 @@ Geoff, 2026-12-21: "Waiting on you works best." The admins' page is "Waiting on 
 He turned down "Requests", "Albums to review", and "Needs an admin", and a comparison scene showed six candidates in
 place before he chose. The header link, its count, the page's title and intro, and the ask email take the name. An
 ask's row action reads Decide, and the page's list is headed "Asks and reports", so the title isn't echoed under it.
+
+## Rulings on a named release
+
+- Geoff, 2026-12-21 ("2"): a release the uploader names is scored at the lookup's normal confidence, and the upload is
+  refused when the release doesn't match its files (`up-weak`; the track-count refusal stays as `up-nohold`). A
+  release an admin names keeps the track-count rule: any release with the same number of tracks.
+- A named release can pass its check and the lookup still not use it (no pairing of tracks, or MusicBrainz not
+  answering). Ruled with the spec: the named release is cleared. An uploader's album returns to its pushed-back row
+  with a line saying the release didn't go through (`up-named-dropped`). An admin's ask goes back to waiting, and its
+  row says the release didn't go through (`waiting-named-dropped`).
 
 ## Calls the design needed
 
