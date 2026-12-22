@@ -86,7 +86,8 @@ Start conditions, checked at launch:
    (today both), so migrations 0022 and 0023 and the store tests are on master before 0024. The rest of that chain may
    still run; "The partition" keeps this one off its files.
 3. `ls web/src/lib/components/{Menu,ListRow,Thumb,Sleeve,EmptyState}.svelte web/src/lib/copy/memberstate.ts` lists
-   six files (today six `cannot access` lines).
+   six files (today six `cannot access` lines), and `grep -rln 'OpGetMe' internal/ops` lists member-state's `get_me`
+   (today nothing), which `reports` extends.
 4. Master is green; this spec is approved and committed with the `mockup` folder; "Steps for Geoff's session" are
    done; the usage reading is under 95 percent.
 
@@ -159,7 +160,7 @@ Barred: `internal/share/**`, `internal/subsonic/**`, `internal/serve/**`, `inter
 
 | Assumption | Probe or source |
 | --- | --- |
-| A repair can update rows in place and rename one directory under a journal without losing member state, the least proven | `repair-journal`'s claim 2; `repair-journal` launches as soon as `queue-schema` and `extras-layout` merge |
+| A repair can update rows in place and rename one directory under a journal without losing member state, the least proven | `repair-journal`'s claim 2, and the deferred-key probe in `research`; `repair-journal` launches as soon as `queue-schema` and `extras-layout` merge |
 | Equal track counts pair whole, so the synchronous count check settles a named release | `pairsWhole` and the assignment's note (`research`, "Code read") |
 | The member-state parts the pages adopt exist with the names `COMPOSITION.md` gives | start condition 3 |
 | One task writes the migration | `queue-schema` alone |
@@ -194,12 +195,16 @@ reset, and keep to their own worktree. Only the chain session merges.
 5. An admin's "Name the release" is the same check with `whose_files`; the ask closes in the write that moves the
    submission.
 6. "Don't add it", `change_release`, and `move_album` take the re-authentication gate of `internal/ops/admin`, as a
-   settings write does (`copy.js` `reauth`); the other moves are undoable and do not.
+   settings write does (`copy.js` `reauth`); the other moves are undoable and do not. `intake` may not import
+   `auth`, so `queue-seams` hands the check to `intake.Config` in `servewire.go`.
 7. A note is required to hand back, reject, and answer, and optional to ask and dismiss (`mockup` call 9); the page
    checks first, and the server refuses a blank one as `invalid_request` with no Detail, which no page can reach.
-8. Each refusal a page shows is one of eleven Details whose `deck.ts` line is `copy.js`'s string (`research`, "Wire
-   shapes"); `release_mismatch` and `decided` carry typed fields on the error answer, since their strings take
-   arguments.
+   `back_hint`'s days are `list_waiting`'s `hold_days`, the hold rounded up to whole days.
+8. Each fixed refusal a page shows is one of nine Details whose `deck.ts` line is `copy.js`'s string (`research`,
+   "Wire shapes"). The two whose strings take arguments carry no Detail, since `API_DETAILS` holds flat strings that
+   `feedback.ts` looks up generically: a track-count mismatch answers `invalid_request` with a `tracks` field, and an
+   item another admin closed answers `conflict` with a `decided` field, and the page renders `err_no_match` or
+   `err_taken` from `QUEUE`.
 9. Every other new string lives in `web/src/lib/copy/queue.ts` (`QUEUE`), which imports nothing; a string a shipped
    module holds is read from there (`research`, "Where copy.js's 186 keys live").
 10. The email goes to every live admin, its link `<public origin><prefix>/waiting-on-you#ask-<submission id>`; with
@@ -217,6 +222,9 @@ reset, and keep to their own worktree. Only the chain session merges.
     the new release gets a cover row; the repair waits on that walk at most `coverWait`, as admission does, and a cover
     found later is a `cover` repair.
 17. A moved album keeps its release, its cover row, and its files' bytes; Unlisted music to Library needs a release.
+    `tracks` references `albums (id, collection_id)`, so the move's write sets `PRAGMA defer_foreign_keys = ON`; a
+    probe shows a plain update refused and the deferred one committed with a star kept (`research`). The two choices
+    are the route collections' names from the store, so no label is new.
 18. An artist no album credits after a repair keeps its row; browse reads artists through `album_artists`.
 19. Migration 0024 adds update triggers that keep `search_index` with a renamed album or track.
 20. Image extensions: `.jpg`, `.jpeg`, `.png`, `.gif`, `.webp`, `.bmp`, `.tif`, `.tiff`, case-insensitive; kept
@@ -249,9 +257,13 @@ the email's Go literal, except these, which `QUEUE` holds and Geoff approves wit
 | `err_taken`'s `what` for an ask an admin matched to a release | `it was matched to a release` |
 | `err_taken`'s `what` for an ask handed back | `it went back to the uploader` |
 | `err_taken`'s `what` for an ask not added | `it wasn’t added` |
+| `err_taken`'s `what` for a report answered | `it was answered` |
+| `err_taken`'s `what` for a report dismissed | `it was dismissed` |
 
-`copy.js` holds `what` for Unlisted music alone (`err_taken_what`). **For Geoff:** these three, and `copy.js`'s
-`1 tracks` for a one-track album in `ask_because`, `rp_meta`, and the email, which ships verbatim and is filed.
+`copy.js` holds `what` for Unlisted music alone (`err_taken_what`). **For Geoff:** these five; `copy.js`'s `1 tracks`
+for a one-track album in `ask_because`, `rp_meta`, and the email, and `back_hint`'s `1 more days` under a one-day
+hold (the setting's floor is 24 hours), which ship verbatim and are filed; and `set_empty_next`, which says each admin
+gets an email when a member reports a problem, though reports send none (`mockup` call 10).
 
 ## Backlog sweep
 
@@ -287,7 +299,7 @@ header's "Amended by" line gains this spec, and the milestone closes when slice 
 Stops: every merge is covered by Geoff's advance word, so the chain stops only where a merge term fails. The Go spine:
 `queue-schema`, then `queue-seams` (after `extras-layout`), then `named-release`, `asks` (after `named-release`), and
 `reports` (after `ask-decisions` and `ask-mail`); `asks` frees `ask-mail` and `ask-decisions`. `repair-journal` follows
-`queue-schema` after `extras-layout` and `asks`, then `album-moves`, then `release-repair`. The web lane is one chain:
+`queue-schema` after `extras-layout`, then `album-moves`, then `release-repair`. The web lane is one chain:
 `fe-queue-parts`, `queue-header`, `upload-ask`, `upload-release`, `waiting-page`, `waiting-moves`, `waiting-reports`,
 `report-page`, `waiting-fixes`, each also waiting on the Go task it reads.
 
@@ -301,10 +313,10 @@ Stops: every merge is covered by Geoff's advance word, so the chain stops only w
 | `ask-mail` | ask | `asks` | none | 70 | web-auth-security | Opus |
 | `ask-decisions` | ask | `asks` | none | 90 | web-auth-security | Opus |
 | `reports` | ask | `queue-seams` | `ask-decisions`, `ask-mail` | 90 | web-auth-security | Opus |
-| `repair-journal` | ask | `queue-schema` | `extras-layout`, `asks` | 90 | web-auth-security | Opus |
+| `repair-journal` | ask | `queue-schema` | `extras-layout` | 90 | web-auth-security | Opus |
 | `album-moves` | ask | `repair-journal` | `queue-seams` | 85 | web-auth-security | Opus |
 | `release-repair` | ask | `album-moves` | `reports`, `named-release` | 90 | web-auth-security | Opus |
-| `fe-queue-parts` | show | none | none | 75 | svelte, daisyui-a11y, visual-verifier | Sonnet |
+| `fe-queue-parts` | show | none | none | 90 | svelte, daisyui-a11y, visual-verifier | Sonnet |
 | `queue-header` | ask | `reports` | `fe-queue-parts` | 85 | web-auth-security, svelte, daisyui-a11y, visual-verifier | Opus |
 | `upload-ask` | ask | `ask-decisions` | `queue-header`, `extras-layout` | 90 | web-auth-security, svelte, daisyui-a11y, visual-verifier | Opus |
 | `upload-release` | ask | `named-release` | `upload-ask` | 90 | web-auth-security, svelte, daisyui-a11y, visual-verifier | Opus |
@@ -367,14 +379,13 @@ import('./src/lib/copy/queue.ts').then(m=>{const M=m.QUEUE||{};let bad=[],n=0;fo
 detailcheck() { (cd web && node --experimental-strip-types --no-warnings -e "
 const fs=require('node:fs'),vm=require('node:vm');const ctx={};
 vm.runInNewContext(fs.readFileSync('../docs/research/2026-12-21-decision-queue-mockup/copy.js','utf8')+';globalThis.C=C;',ctx);
-const D={not_a_release_link:'err_not_link',no_such_release:'err_no_release',release_mismatch:'err_no_match',release_held:'err_twin',musicbrainz_unreachable:'err_mb_down',not_waiting:'err_ask_gone',decided:'err_taken',album_busy:'err_busy_files',needs_release:'err_move_release',album_gone:'rp_err_gone',already_reported:'rp_err_twice'};
-const S={theirs:12,ours:11,whose:'your files',who:'June',what:'it went to Unlisted music'};
-const args=f=>{const m=f.toString().match(/^\(?([^)=]*)\)?\s*=>/);return (m?m[1]:'').split(',').map(s=>s.trim()).filter(Boolean).map(p=>S[p]);};
-import('./src/lib/copy/deck.ts').then(m=>{const M=m.API_DETAILS||{};let bad=[];for(const [d,k] of Object.entries(D)){const a=ctx.C[k],b=M[d];let va,vb;try{va=typeof a==='function'?a(...args(a)):a;vb=typeof b==='function'?b(...args(a)):b}catch(e){vb=undefined}if(va!==vb)bad.push(d)}console.log(bad.length?'detailcheck: '+bad.length+' of 11 differ: '+bad.join(' '):'detailcheck: 11 details match')}).catch(e=>console.log('detailcheck: error: '+e.code))
+const D={not_a_release_link:'err_not_link',no_such_release:'err_no_release',release_held:'err_twin',musicbrainz_unreachable:'err_mb_down',not_waiting:'err_ask_gone',album_busy:'err_busy_files',needs_release:'err_move_release',album_gone:'rp_err_gone',already_reported:'rp_err_twice'};
+import('./src/lib/copy/deck.ts').then(m=>{const M=m.API_DETAILS||{};const bad=Object.entries(D).filter(([d,k])=>M[d]!==ctx.C[k]).map(([d])=>d);console.log(bad.length?'detailcheck: '+bad.length+' of 9 differ: '+bad.join(' '):'detailcheck: 9 details match')}).catch(e=>console.log('detailcheck: error: '+e.code))
 "); }
 ```
 
-Each goal also holds: the body carries the `From spec` line, `## Gate`, `## Proofs`, `## Review` with `Reviewed
+A goal names its claims by task and number and points at this spec's tables rather than quoting them, so it stays
+under 4,000 characters; `queue-schema`'s section alone is 3,380. Each goal also holds: the body carries the `From spec` line, `## Gate`, `## Proofs`, `## Review` with `Reviewed
 <sha>`, and the `task-score` comment, and the pull request is ready. `## Proofs` opens each mutation with `Mutation:
 <name>` and the named test's output.
 
@@ -432,7 +443,7 @@ album, in manifest order.
 
 Name: queue-seams
 Tier: ask
-Files: `internal/ops/privilege.go`, `internal/ops/privilege_test.go`, `internal/ops/details.go`, `internal/ops/errors.go`, `internal/ops/errors_test.go`, `internal/ops/submissions.go`, `internal/ops/queue.go`, `internal/ops/repairs.go`, `internal/ops/opshttp/**`, `internal/intake/askops.go`, `internal/intake/releaseops.go`, `internal/intake/decideops.go`, `internal/intake/moveops.go`, `internal/intake/retagops.go`, `internal/queue/queueops/**`, `web/src/lib/copy/deck.ts`, `cmd/dubplate-server/servewire.go`, `internal/archtest/layering_test.go`
+Files: `internal/ops/privilege.go`, `internal/ops/privilege_test.go`, `internal/ops/details.go`, `internal/ops/errors.go`, `internal/ops/errors_test.go`, `internal/ops/submissions.go`, `internal/ops/queue.go`, `internal/ops/repairs.go`, `internal/ops/opshttp/**`, `internal/ops/admin/reauth*.go`, `internal/intake/intake.go`, `internal/intake/askops.go`, `internal/intake/releaseops.go`, `internal/intake/decideops.go`, `internal/intake/moveops.go`, `internal/intake/retagops.go`, `internal/queue/queueops/**`, `web/src/lib/copy/deck.ts`, `cmd/dubplate-server/servewire.go`, `internal/archtest/layering_test.go`
 Parent: queue-schema
 Hold: extras-layout
 Packages: `./internal/ops/`, `./internal/ops/opshttp/`, `./internal/queue/queueops/`, `./cmd/dubplate-server/`
@@ -441,7 +452,8 @@ Every operation, privilege, Detail, and wire shape of `research`, "Wire shapes",
 gains `AskAdmin`, `NameRelease`, and `DecideAsk`; `ops.Queue` holds `ListWaiting`, `FindAlbums`, `ReportProblem`,
 `ListMyReports`, `AnswerReport`, and `DismissReport`; `ops.Repairs` holds `ChangeRelease` and `MoveAlbum`, which
 `intake` implements. `NewMount` takes the two new interfaces at its one call. `ops.Error` gains `Tracks` and `Decided`,
-written only with their Details. Each method is a stub in the file its handler task owns (the five `intake/*ops.go`
+written only by the two refusals call 8 names, and `intake.Config` gains the re-authentication check of call 6.
+Each method is a stub in the file its handler task owns (the five `intake/*ops.go`
 files, and `queueops/waiting.go` and `queueops/reports.go`), answering `unavailable` with reason `not built yet`.
 `deck.ts` gains each Detail's line as `copy.js`'s string; `layers` gains `internal/queue/queueops`, which imports none
 of `subsonic`, `serve`, `auth`, or `webapp`.
@@ -449,8 +461,8 @@ of `subsonic`, `serve`, `auth`, or `webapp`.
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
 | 1 | Every operation is mounted under its privilege | `go test ./internal/ops/opshttp/ -run '^TestQueueOperations$' -v` | `[no tests to run]` | `--- PASS`, one subtest an operation for the eleven: a member's call to each admin operation answers `forbidden`; each stub answers `unavailable`; the document lists each with the request and answer fields `research` names |
-| 2 | The errors carry their fields | `go test ./internal/ops/opshttp/ -run '^TestQueueErrorFields$' -v` | `[no tests to run]` | `--- PASS`: `release_mismatch` answers `"tracks":{"release":12,"upload":11}`, `decided` answers `"decided":{"by":"June","outcome":"unlisted"}`, and `not_waiting` carries neither |
-| 3 | Each Detail's line is `copy.js`'s | `detailcheck`; `(cd web && node scripts/gates/deck-coverage.ts)` | `detailcheck: 11 of 11 differ: ...`; passes | `detailcheck: 11 details match`; passes |
+| 2 | The errors carry their fields | `go test ./internal/ops/opshttp/ -run '^TestQueueErrorFields$' -v` | `[no tests to run]` | `--- PASS`: a track-count refusal answers `invalid_request` with `"tracks":{"release":12,"upload":11}` and no `detail`; a closed item answers `conflict` with `"decided":{"by":"June","outcome":"unlisted"}` and no `detail`; `not_waiting` carries neither field |
+| 3 | Each Detail's line is `copy.js`'s | `detailcheck`; `(cd web && node scripts/gates/deck-coverage.ts)` | `detailcheck: 9 of 9 differ: ...`; passes | `detailcheck: 9 details match`; passes |
 | 4 | The tests can fail | `fails <n> queue-seams` | no pull request | `2 of 2`: `admin-op-as-member` (`TestQueueOperations`), `tracks-dropped` (`TestQueueErrorFields`) |
 
 ### Task 4: `named-release`
@@ -513,19 +525,19 @@ Call 10, with `mailStalled`'s shape. `intake.Config` gains the link builder, whi
 
 Name: ask-decisions
 Tier: ask
-Files: `internal/intake/decideops.go`, `internal/intake/decide*.go`, `internal/intake/decide*_test.go`, `internal/queue/close*.go`, `internal/queue/waiting*.go`, `internal/queue/*_test.go`, `internal/queue/queueops/waiting*.go`, `internal/ops/admin/reauth*.go`
+Files: `internal/intake/decideops.go`, `internal/intake/decide*.go`, `internal/intake/decide*_test.go`, `internal/queue/close*.go`, `internal/queue/waiting*.go`, `internal/queue/*_test.go`, `internal/queue/queueops/waiting*.go`
 Parent: asks
-Packages: `./internal/intake/`, `./internal/queue/`, `./internal/queue/queueops/`, `./internal/ops/admin/`
+Packages: `./internal/intake/`, `./internal/queue/`, `./internal/queue/queueops/`
 
 `DecideAsk`'s four moves, each closing the ask in the write that moves the submission, by calls 3, 5, and 6: `release`
 runs the release check with `whose_files`; `unlisted` writes `routeUnlisted`'s change from `asked`; `back` returns to
 `pushed_back` with the note; `reject` passes the re-authentication gate and ends `rejected`. A closed ask answers
-`decided`; a submission not `asked` answers `not_waiting`. `ListWaiting` answers the open asks, oldest first, and an
-empty `reports`.
+`conflict` with `decided`; a submission not `asked` answers `not_waiting`. `ListWaiting` answers the open asks, oldest first, `hold_days`, and
+an empty `reports`.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
-| 1 | The four moves | `go test ./internal/intake/ -run '^TestDecideAsk$' -v` | `[no tests to run]` | `--- PASS`: `release` leaves it `matching` with the id stored and the ask closed `release` by June; `unlisted` leaves it `accepted` in Unlisted music under the typed names; `back` leaves it `pushed_back` with `expires_at` 168 hours after the decision and the ask closed `back` with the note; `reject` within the window leaves it `rejected`, its staged files gone after cleanup, and the ask closed `reject`; `reject` from a session past the window answers `reauthentication_required` and changes nothing; `back` with a blank note answers `invalid_request`; a second admin's move answers `decided` with `by` `June` and `outcome` `unlisted`; a member's call answers `forbidden` |
+| 1 | The four moves | `go test ./internal/intake/ -run '^TestDecideAsk$' -v` | `[no tests to run]` | `--- PASS`: `release` leaves it `matching` with the id stored and the ask closed `release` by June; `unlisted` leaves it `accepted` in Unlisted music under the typed names; `back` leaves it `pushed_back` with `expires_at` 168 hours after the decision and the ask closed `back` with the note; `reject` within the window leaves it `rejected`, its staged files gone after cleanup, and the ask closed `reject`; `reject` from a session past the window answers `reauthentication_required` and changes nothing; `back` with a blank note answers `invalid_request`; a second admin's move answers `conflict` with `decided` `by` `June` and `outcome` `unlisted`; a member's call answers `forbidden` |
 | 2 | The list is oldest first | `go test ./internal/queue/queueops/ -run '^TestListWaitingAsks$' -v` | `directory not found` | `--- PASS`: three asks opened in order list oldest first with literal fields; a decided ask leaves the list; no field holds a username or `@` |
 | 3 | The uploader sees the outcome | `go test ./internal/intake/ -run '^TestDecidedSubmission$' -v` | `[no tests to run]` | `--- PASS`: `get_submission`'s `ask` answers `outcome`, `by` `June`, `answer`, and `decided_at` for each move |
 | 4 | The tests can fail | `fails <n> ask-decisions` | no pull request | `3 of 3`: `ask-left-open` (`TestDecideAsk`), `reject-ungated` (`TestDecideAsk`), `newest-first` (`TestListWaitingAsks`) |
@@ -534,14 +546,14 @@ empty `reports`.
 
 Name: reports
 Tier: ask
-Files: `internal/queue/report*.go`, `internal/queue/report*_test.go`, `internal/queue/queueops/reports*.go`, `internal/queue/queueops/waiting*.go`, `internal/catalog/find*.go`, `internal/ops/me*.go`, `internal/ops/opshttp/me*_test.go`, `cmd/dubplate-server/servewire.go`
+Files: `internal/queue/report*.go`, `internal/queue/report*_test.go`, `internal/queue/queueops/reports*.go`, `internal/queue/queueops/waiting*.go`, `internal/catalog/find*.go`, `internal/ops/me*.go`, `internal/ops/opshttp/me*_test.go`, `internal/notes/notesops/me*.go`, `cmd/dubplate-server/servewire.go`
 Parent: queue-seams
 Hold: ask-decisions, ask-mail
 Packages: `./internal/queue/`, `./internal/queue/queueops/`, `./internal/catalog/`, `./internal/ops/opshttp/`
 
 Calls 11 to 13. `ReportProblem` refuses an album the caller cannot see as `album_gone`, a track of another album as
-`invalid_request`, and a repeat as `already_reported`. `AnswerReport` needs a note, `DismissReport` takes one, and a
-closed report answers `decided`. `ListWaiting` gains the open reports; `get_me` gains `waiting`.
+`invalid_request`, and a repeat as `already_reported`. An admin's `find_albums` adds the two route collections' names. `AnswerReport` needs a note, `DismissReport` takes one, and a
+closed report answers `conflict` with `decided`. `ListWaiting` gains the open reports; `get_me` gains `waiting`.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
@@ -554,9 +566,9 @@ closed report answers `decided`. `ListWaiting` gains the open reports; `get_me` 
 
 Name: repair-journal
 Tier: ask
-Files: `internal/catalog/repairs*.go`, `internal/catalog/retag*.go`, `internal/intake/repair*.go`, `internal/intake/repair*_test.go`, `internal/intake/admit.go`, `internal/intake/startup.go`
+Files: `internal/catalog/repairs*.go`, `internal/catalog/retag*.go`, `internal/intake/repair*.go`, `internal/intake/repair*_test.go`, `internal/intake/admit.go`
 Parent: queue-schema
-Hold: extras-layout, asks
+Hold: extras-layout
 Packages: `./internal/catalog/`, `./internal/intake/`
 
 Record 0102's mechanism and calls 14 and 18, with `cover` as its first kind. `catalog` exports the journal's reads and
@@ -564,7 +576,7 @@ writes and the in-place row updates, whose callers are here. The admitter takes 
 admission waits, builds every file of the album's directory into staging with its tags and front cover rewritten,
 `cover.jpg` from the kept picture, and the extras as they lie, counting `files_done` as it goes, then opens the entry
 and in one write updates the rows, `built_path`, `built_hash`, and `cover_hash`, renames the old directory out to
-staging and the new one in, and closes it.
+staging and the new one in, and closes it. Recovery runs beside `finishOpen` in `admit.go`.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
@@ -647,7 +659,7 @@ resting fill and full-strength label.
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
 | 1 | The parts land | `grep -c 'aria-describedby' web/src/lib/components/ConfirmDialog.svelte`; `grep -cE '^\s+\.(need\|bad) \{' web/src/lib/upload/rows/UploadRow.svelte`; `grep -c "aria-disabled='true'\]" web/src/lib/styles/daisyui-overrides.css` | `0`; `2`; `0` | `1`; `0`; at least `1` |
-| 2 | Only the approved change shows | `go test -tags rendered ./cmd/dubplate-server/ -run '^TestRendered$' -v`, on master before the first commit and on the head | `--- PASS` in CI | `--- PASS` on both, with new rows measuring the busy `Check this release`'s label at 4.5:1 or more in both palettes and the confirm dialog's description; the verifier names only the guarded button's change |
+| 2 | Only the approved change shows | `go test -tags rendered ./cmd/dubplate-server/ -run '^TestRendered$' -v`, on master before the first commit and on the head | `--- PASS` in CI | `--- PASS` on both, with new rows measuring a guarded `NoMatch.svelte` action's label at 4.5:1 or more in both palettes and the confirm dialog's description; the verifier names only the guarded button's change |
 | 3 | The tests can fail | `fails <n> fe-queue-parts` | no pull request | `2 of 2`: `guard-dropped` (`TestRendered`), `no-describedby` (`TestRendered`) |
 
 ### Task 13: `queue-header`
@@ -701,7 +713,7 @@ night), `up-checking`, `up-holds`, `up-nohold`, `up-errors`.
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
 | 1 | The rendered scenes | `go test -tags rendered ./cmd/dubplate-server/ -run '^TestRenderedUploadRelease$' -v` | `[no tests to run]` | `--- PASS`, one row a scene and width; a second press while busy sends no second `name_release`; focus stays on the button |
-| 2 | The strings are `copy.js`'s | `copycheck '^(checking\|mb_(field\|hint)\|st_checking_named\|nm_(name_lead\|check\|published_more)\|named_holds\|your_files\|whose_files)$'`; `detailcheck` | error; `11 of 11 differ: ...` | `copycheck: 10 keys match`; `detailcheck: 11 details match` |
+| 2 | The strings are `copy.js`'s | `copycheck '^(checking\|mb_(field\|hint)\|st_checking_named\|nm_(name_lead\|check\|published_more)\|named_holds\|your_files\|whose_files\|err_no_match)$'`; `detailcheck` | error; `9 of 9 differ: ...` | `copycheck: 11 keys match`; `detailcheck: 9 details match` |
 | 3 | The lane's checks a to c | as above | as above | as above |
 
 ### Task 16: `waiting-page`
@@ -747,14 +759,14 @@ Files: `web/src/routes/waiting-on-you/**`, `web/src/lib/api/queue*.ts`, `web/src
 Parent: waiting-moves
 
 Answer's panel (the two fixes first, then the answer, Send the answer, Dismiss the report, and Cancel), the deciding
-refusals, and "Fix an album"'s search. `QUEUE` takes the three phrases under "Words" as `err_taken_what_release`,
-`err_taken_what_back`, and `err_taken_what_reject`. Scenes:
+refusals, and "Fix an album"'s search. `QUEUE` takes the five phrases under "Words" as `err_taken_what_` and `release`,
+`back`, `reject`, `answered`, or `dismissed`. Scenes:
 `waiting-report` (and night), `waiting-errors` (and night), `waiting-search`.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
 | 1 | The rendered scenes | `go test -tags rendered ./cmd/dubplate-server/ -run '^TestRenderedWaitingReports$' -v` | `[no tests to run]` | `--- PASS`, one row a scene and width; another admin's decision leaves only the alert in the panel |
-| 2 | The strings are `copy.js`'s | `copycheck '^(rep_(note_label\|note_hint\|send\|dismiss\|fix_lead)\|done_(answer\|dismiss)\|err_answer_note\|err_taken_what\|fix\|fix_(head\|lead\|meta))$'` | error | `copycheck: 13 keys match` |
+| 2 | The strings are `copy.js`'s | `copycheck '^(rep_(note_label\|note_hint\|send\|dismiss\|fix_lead)\|done_(answer\|dismiss)\|err_answer_note\|err_taken\|err_taken_what\|fix\|fix_(head\|lead\|meta))$'` | error | `copycheck: 14 keys match` |
 | 3 | The lane's checks a to c | as above | as above | as above |
 
 ### Task 19: `report-page`
@@ -803,3 +815,5 @@ Once the start conditions hold and Geoff gives the advance word, the STATUS laun
 - Through `claude-infra`, before `queue-schema` launches: the Ask-only list and `dubplate-build`'s risk map gain
   `internal/queue/**`.
 - On approval, the verdicts under "Backlog sweep" and the filings beneath it.
+- Before the chain starts: the workstation's sign-in ends between 2026-12-28 and 2026-12-31 (`research`, "Spend"),
+  and a chain that runs past it stops; renew it with `claude auth login` first.

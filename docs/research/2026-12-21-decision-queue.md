@@ -47,17 +47,35 @@ Each was run in this worktree on 2026-12-21.
 | `go test ./internal/queue/ -run '^TestQueueItems$' -v` | `stat .../internal/queue: directory not found`, `FAIL ./internal/queue [setup failed]` |
 | `go test ./internal/store/ -run '^TestDecisionQueueSchema$' -v`; the same for `./internal/intake/ -run '^TestAskAdmin$'` | `ok ... [no tests to run]` each |
 | `copycheck '^nav_(report\|settle\|count_item\|count_button)$'` | `copycheck: error: ERR_MODULE_NOT_FOUND` |
-| `detailcheck` | `detailcheck: 11 of 11 differ: not_a_release_link no_such_release release_mismatch release_held musicbrainz_unreachable not_waiting decided album_busy needs_release album_gone already_reported` |
-| `copycheck` on each task's pattern, with a scratch `queue.ts` built from `copy.js` | `4`, `20`, `10`, `20`, `12`, `13`, `14`, and `22 keys match`; the eight patterns cover 115 keys and no key twice |
+| `detailcheck` | `detailcheck: 9 of 9 differ: not_a_release_link no_such_release release_held musicbrainz_unreachable not_waiting album_busy needs_release album_gone already_reported` |
+| `copycheck` on each task's pattern as the spec writes it, with a scratch `queue.ts` built from `copy.js` | `4`, `20`, `11`, `20`, `12`, `14`, `22`, and `14 keys match`; the eight patterns cover 117 keys and no key twice |
 | The same after changing one word of `nav_settle` and `set_title` | `copycheck: 1 of 4 differ: nav_settle`; `copycheck: 1 of 34 differ: set_title` (the run before Details moved to `deck.ts`) |
 | `(cd web && node scripts/gates/single-home.ts)` | `single-home: passed, 11 rows over 103 files` |
 | `(cd web && node scripts/gates/g1.ts)`; `(cd web && node scripts/gates/unlayered-count.ts)` | `g1: passed, read 107 file(s), no hardcoded color found.`; `unlayered-count: passed, 1 unlayered rule(s), matching the pinned list of 1.` |
 | `grep -c 'aria-describedby' web/src/lib/components/ConfirmDialog.svelte` | `0` |
+| `grep -rln 'OpGetMe' internal/ops` | nothing: member-state's `note-ops` adds `get_me` |
+| `API_DETAILS`' readers: `grep -rn API_DETAILS web/src web/scripts` | `feedback.ts:70` looks a Detail up as a string, and `deck-coverage.ts`' `deckLeaves` fails a dictionary leaf that is not a string, so a Detail whose line takes arguments cannot be an `API_DETAILS` entry |
+| The hold's floor | `internal/intake/config.go:206`, `Floor: "24h"` |
 | `merged docs/specs/2026-12-19-member-state.md` | 13 `open:` lines, then `17 of 30 merged` |
 | `merged docs/specs/2026-12-21-launch-hardening.md` | 9 `open:` lines, then `0 of 9 merged` |
 | `ls web/src/lib/components/{Menu,ListRow,Thumb,Sleeve,EmptyState}.svelte web/src/lib/copy/memberstate.ts` | six `cannot access` lines: member-state's web lane adds them |
 | `claude-show-merge --ask-only glw907/dubplate` | 46 globs; `internal/queue/**` is not among them |
 | `check-backlog --due` | `BACKLOG.md:1288: #221 carries no date` |
+
+### Moving an album between collections
+
+`tracks` carries `FOREIGN KEY (album_id, collection_id) REFERENCES albums (id, collection_id)` (`0012_catalog.sql:58-82`),
+with no `ON UPDATE`. On a scratch SQLite 3.55.0 store with foreign keys on, holding a collection pair, an album, a
+track, and a star on the track:
+
+```text
+BEGIN; UPDATE albums SET collection_id=2 ...; UPDATE tracks SET collection_id=2 ...; COMMIT;
+Error: FOREIGN KEY constraint failed
+BEGIN; PRAGMA defer_foreign_keys=ON; UPDATE albums ...; UPDATE tracks ...; COMMIT;
+albums|10|2   tracks|100|10|2   stars|1|100   (foreign_key_check prints nothing)
+```
+
+So a move's write defers its key checks to the commit, and the star survives, since no row is deleted.
 
 ## Searches behind the file list
 
@@ -103,8 +121,8 @@ session, and cross-worktree edits.
 | `ask_admin` | member | `submission`, `note` (optional) | `{}` |
 | `name_release` | member | `submission`, `release` (a link or an id) | `{}` |
 | `decide_ask` | admin | `submission`, `move` (`release`, `unlisted`, `back`, `reject`), with `release` for `release`; `artist`, `album`, `year` for `unlisted`; `note` for `back` and `reject` | `{}` |
-| `list_waiting` | admin | none | `asks`, `reports`, each oldest first; an ask: `submission`, `who`, `asked_at`, `note`, `artist`, `album`, `tracks`, the `entered` names, and its pushed-back `closest`; a report: `report`, `who`, `reported_at`, `kind`, `album` (id, title, artist, cover), `track` (number, title) or none, `note` |
-| `find_albums` | member | `q` | `albums`, at most 25: `id`, `title`, `artist`, `cover`, `year`, `tracks` (each `id`, `number`, `title`); for an admin also `collection`, `added_by`, `added_at`, `release` (the `rel` line), and `repair` (`done`, `total`) while one runs |
+| `list_waiting` | admin | none | `hold_days` (the hold rounded up to whole days), and `asks` and `reports`, each oldest first; an ask: `submission`, `who`, `asked_at`, `note`, `artist`, `album`, `tracks`, the `entered` names, and its pushed-back `closest`; a report: `report`, `who`, `reported_at`, `kind`, `album` (id, title, artist, cover), `track` (number, title) or none, `note` |
+| `find_albums` | member | `q` | `albums`, at most 25: `id`, `title`, `artist`, `cover`, `year`, `tracks` (each `id`, `number`, `title`); for an admin also `collection`, `added_by`, `added_at`, `release` (the `rel` line), and `repair` (`done`, `total`) while one runs, and beside `albums` the two route collections' `route` and `name` |
 | `report_problem` | member | `album`, `track` (optional), `kind` (`names`, `audio`, `cover`, `grouping`, `other`), `note` (optional) | `report` |
 | `list_my_reports` | member | none | `reports`, newest first, at most 100: `report`, `kind`, `track`, `reported_at`, `album` (id, title, artist, cover), `outcome` (`open`, `answered`, `dismissed`), `by`, `closed_at`, `answer` |
 | `answer_report` | admin | `report`, `note` | `{}` |
@@ -117,18 +135,17 @@ session, and cross-worktree edits.
 `rel` is the release's title, label, and year joined by commas, leaving out a part the release lacks, as the mockup's
 scenes show (`Super Ape, Island Records, 1976`). `who` and `by` are display names, never a username or an address.
 
-A refusal carries one of the eleven Details, and two carry a typed field the error answer gains:
-`release_mismatch` carries `tracks` (`release`, `upload`), and `decided` carries `decided` (`by`, `outcome`).
+A fixed refusal carries one of nine Details. Two refusals carry a typed field the error answer gains and no Detail: a
+track-count mismatch answers `invalid_request` with `tracks` (`release`, `upload`), rendered as `err_no_match`, and an
+item another admin closed answers `conflict` with `decided` (`by`, `outcome`), rendered as `err_taken`.
 
 | Detail | Code | copy.js key |
 | --- | --- | --- |
 | `not_a_release_link` | `invalid_request` | `err_not_link` |
 | `no_such_release` | `invalid_request` | `err_no_release` |
-| `release_mismatch` | `invalid_request` | `err_no_match` |
 | `release_held` | `conflict` | `err_twin` |
 | `musicbrainz_unreachable` | `unavailable` | `err_mb_down` |
 | `not_waiting` | `conflict` | `err_ask_gone` |
-| `decided` | `conflict` | `err_taken` |
 | `album_busy` | `conflict` | `err_busy_files` |
 | `needs_release` | `invalid_request` | `err_move_release` |
 | `album_gone` | `not_found` | `rp_err_gone` |
@@ -162,10 +179,10 @@ With no note, the note line and the blank line after it are left out (call 14).
 | Home | Keys |
 | --- | --- |
 | Shipped modules, read from there: `deck.ts`, `upload.ts`, and member-state's `memberstate.ts` | 55: the 46 whose quoted string `web/src/lib/copy/*.ts` already exports, the 7 whose string member-state's `copy.js` holds (`nav_label`, `nav_albums`, `nav_playlists`, `nav_menu`, `find`, `em_from`, `rp_note`), `none_found` (`al_none_found`), and `up_intro_size` (`upload.ts` `INTRO`) |
-| `deck.ts` `API_DETAILS`, one line a Detail, checked by `detailcheck` | 11 |
+| `deck.ts` `API_DETAILS`, one line a Detail, checked by `detailcheck` | 9 |
 | The email in Go, pinned by `ask-mail`'s literal | `em_subject`, `em_body` |
 | The mockup's stand-in mail client, never shipped | `em_to`, `em_from_label`, `em_subject_label` |
-| `web/src/lib/copy/queue.ts` `QUEUE`, checked by `copycheck` per page task | 115 |
+| `web/src/lib/copy/queue.ts` `QUEUE`, checked by `copycheck` per page task | 117, with `err_no_match` and `err_taken` |
 
 ## Proposed records
 
@@ -226,7 +243,7 @@ new one in. One unfinished repair an album; an open entry is finished at start b
 writer to the library. `TestRepairKeepsMemberState` holds it.
 
 Screened out, each a call in the spec: the named-release check (it reuses folder-admit's `requested_release_id`), one
-email per ask, the 1,000-character note, the eleven Details, the extension lists, `find_albums`' 25 results, and the
+email per ask, the 1,000-character note, the nine Details, the extension lists, `find_albums`' 25 results, and the
 re-authentication gate on three moves.
 
 ## Backlog sweep
