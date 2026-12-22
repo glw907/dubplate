@@ -105,7 +105,7 @@ func TestHandlerOwnsOnlySegmentBoundaries(t *testing.T) {
 		{"the prefix with a trailing separator", testPrefix + "/", http.StatusNotFound, false},
 		{"a neighbor sharing the prefix's bytes", testPrefix + "echo", http.StatusNotFound, false},
 		{"a neighbor sharing the subtree's bytes", testPrefix + "/echoes", http.StatusNotFound, false},
-		{"a differently cased prefix", "/Anchor/echo", http.StatusNotFound, false},
+		{"a differently cased prefix", "/Anchor/echo", http.StatusBadRequest, false},
 		{"the root path", "/", http.StatusNotFound, false},
 		{"a path outside the prefix", "/other", http.StatusNotFound, false},
 	}

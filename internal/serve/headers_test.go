@@ -78,3 +78,37 @@ func TestShell_EnableHSTSAfterHandlerPanics(t *testing.T) {
 	}()
 	shell.EnableHSTS()
 }
+
+// TestCrossOriginOpenerPolicy proves the shell's answers carry
+// Cross-Origin-Opener-Policy: same-origin whoever wrote them: a
+// subtree's 200, the shell's 404 for an unclaimed path, and a
+// normalization refusal's 400.
+func TestCrossOriginOpenerPolicy(t *testing.T) {
+	shell := newTestShell(t)
+	shell.Register("page", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("page"))
+	}))
+	handler := shell.Handler()
+
+	tests := []struct {
+		name       string
+		target     string
+		wantStatus int
+	}{
+		{name: "a subtree's answer", target: testPrefix + "/page", wantStatus: http.StatusOK},
+		{name: "an unclaimed path", target: testPrefix + "/unknown", wantStatus: http.StatusNotFound},
+		{name: "a refusal", target: testPrefix + "/a/../page", wantStatus: http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tt.target, nil))
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if got := rec.Header().Get("Cross-Origin-Opener-Policy"); got != "same-origin" {
+				t.Errorf("Cross-Origin-Opener-Policy = %q, want same-origin", got)
+			}
+		})
+	}
+}

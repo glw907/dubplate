@@ -143,7 +143,7 @@ func (s *Shell) Handler() http.Handler {
 		s.logRefusal,
 		s.warnForwardedFromLocalPeer,
 		s.strip.wrap,
-		normalize,
+		normalize(s.prefix.String()),
 		refuseEchoMethods,
 		s.origin.wrap,
 	}
@@ -266,22 +266,50 @@ func (s *Shell) logRefusal(next http.Handler) http.Handler {
 			return
 		}
 		s.logger.Info("serve: refused request",
-			"path", boundedPath(r.URL.Path),
+			"path", s.loggedPath(r.URL.Path),
 			"status", rec.status,
 			"identity_spelling_present", identitySpellingPresent(r),
 		)
 	})
 }
 
-// maxLoggedPathBytes bounds the request path logRefusal writes, which
-// would otherwise turn every cheap 414 refusal into a megabyte of log.
-const maxLoggedPathBytes = 256
+// maxLoggedSegmentBytes bounds the one segment loggedPath keeps from a
+// path outside every subtree, so a cheap 414 refusal never writes a
+// megabyte of log.
+const maxLoggedSegmentBytes = 64
 
-func boundedPath(path string) string {
-	if len(path) <= maxLoggedPathBytes {
-		return path
+// loggedPath returns the part of a refused path the refusal record may
+// hold, followed by the whole path's length. What follows a subtree's
+// name can be a secret, a share link's token among them, so the record
+// keeps the exact prefix and a registered subtree's name, with the
+// separator after it when the path goes deeper. Any other path keeps
+// only its first segment: a refused path may misspell the prefix or a
+// subtree, and a token can follow either spelling.
+func (s *Shell) loggedPath(path string) string {
+	return fmt.Sprintf("%s...[%d bytes]", s.loggedHead(path), len(path))
+}
+
+// loggedHead returns the leading bytes of path that loggedPath keeps.
+func (s *Shell) loggedHead(path string) string {
+	if rest, ok := strings.CutPrefix(path, s.prefix.String()+"/"); ok {
+		name, _, deeper := strings.Cut(rest, "/")
+		if _, registered := s.subtrees[name]; registered {
+			n := len(path) - len(rest) + len(name)
+			if deeper {
+				n++
+			}
+			return path[:n]
+		}
 	}
-	return fmt.Sprintf("%s...[truncated, %d bytes]", path[:maxLoggedPathBytes], len(path))
+	start := 0
+	if strings.HasPrefix(path, "/") {
+		start = 1
+	}
+	end := len(path)
+	if i := strings.IndexByte(path[start:], '/'); i >= 0 {
+		end = start + i
+	}
+	return path[:min(end, start+maxLoggedSegmentBytes)]
 }
 
 // identitySpellingPresent reports whether r's header holds any key the

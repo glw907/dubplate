@@ -24,13 +24,17 @@ func (s *Shell) EnableHSTS() {
 
 // securityHeaders sets the package's security headers before next
 // runs, so a handler that answers by [http.Error] or [http.NotFound]
-// keeps them.
+// keeps them. Cross-Origin-Opener-Policy: same-origin puts a document
+// in a browsing context group of its own, so a page on another origin
+// that opened it, or that it opened, holds no reference to its window.
+// No dubplate page opens a cross-origin window or reads its opener.
 func (s *Shell) securityHeaders(next http.Handler) http.Handler {
 	hsts := s.hsts
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		if hsts {
 			h.Set("Strict-Transport-Security", hstsValue)
 		}
