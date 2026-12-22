@@ -1,6 +1,6 @@
 # Composition rules for the decision-queue pages
 
-These rules cover the pushed-back row on "Add music", the admins' email, "Albums to settle", "Report a problem",
+These rules cover the pushed-back row on "Add music", the admins' email, "Waiting on you", "Report a problem",
 and the header's count. They extend the upload page's rules (`docs/research/2026-12-09-uploader-mockup/COMPOSITION.md`)
 and member-state's (`docs/research/2026-12-19-member-state-mockup/COMPOSITION.md`), and they change neither. The
 type scale, the spacing scale, the three control tiers, and the state recipes hold unchanged. Every part on these
@@ -22,7 +22,7 @@ under "New parts".
 | Part on these pages | Shared part or class it uses |
 | --- | --- |
 | The header, its menus, and the current-page bar | member-state's header: `.site-header`, `.place-bar`, `.nav-place`, `.menu-panel`, `.menu`, `.menu-title` |
-| The count after Admin, Menu, and "Albums to settle" | daisyUI `badge badge-sm`, the component layer's squared outline |
+| The count after Admin, Menu, and "Waiting on you" | daisyUI `badge badge-sm`, the component layer's squared outline |
 | Every list | `ul.list`, the printed frame |
 | Every row | member-state's ListRow: `.row`, `.row-main`, `.row-text`, `.row-act`, `.row-panel`, with `.thumb` or, on "Add music", the upload row's sleeve |
 | A row's name | each row `li` is labelled by its names, and every button in its panel is described by them (W8.5), as `UploadRow.svelte` does |
@@ -52,17 +52,17 @@ Five rules are new. All are in `proposed-components.css`, each with its reason.
 | `.btn[aria-disabled='true']` keeps a guarded button's resting fill, label, and pointer events, flat, with the not-allowed cursor | W7.8's guarded control, which the app hasn't built. DaisyUI paints a guarded button as disabled: the busy "Checking…" measured 1.47:1 by day and 1.74:1 at night. W7.8 puts the rule in `daisyui-overrides.css`, unlayered. |
 
 One existing rule moves: `.need` and `.bad` leave `UploadRow.svelte`'s scoped block for `components.css`, so a row on
-"Albums to settle" can take the same edge. Nothing else is new. Someone's note in a panel is a plain block of two
+"Waiting on you" can take the same edge. Nothing else is new. Someone's note in a panel is a plain block of two
 paragraphs, the name in semibold over the words in quotes, and the email's mail client is scaffolding.
 
 ## The header
 
 - An admin's count is the number of open asks and reports. It shows only when it is above zero.
-- On a wide screen the count follows Admin on the second row, because "Albums to settle" sits inside the closed Admin
-  menu and a count there would show only once the menu is open. In the menu, "Albums to settle" is the first item,
+- On a wide screen the count follows Admin on the second row, because "Waiting on you" sits inside the closed Admin
+  menu and a count there would show only once the menu is open. In the menu, "Waiting on you" is the first item,
   with the same count at the item's end.
-- On a phone, Menu carries the count, and "Albums to settle" leads the admin pages inside it.
-- The count's accessible text names what it counts: "5 albums to settle" on Admin and Menu, "5 waiting" on the item.
+- On a phone, Menu carries the count, and "Waiting on you" leads the admin pages inside it.
+- The count's accessible text names what it counts: "5 waiting on you" on Admin and Menu, "5 items" on the item.
 - "Report a problem" is a member's page with no place in the second row, which holds four places (member-state:
   "with four or fewer destinations, show them"). It sits in the first row beside Sign out from 640 px up, where the
   row has room (measured at 640, 700, and 768 px: one line, no overflow), and after the four places in Menu. It takes
@@ -90,25 +90,29 @@ paragraphs, the name in semibold over the words in quotes, and the email's mail 
   member. The panel says when they asked, shows their note, and offers Cancel the upload.
 - Handed back: the warning edge and status, the admin's note, the new expiry date, and the first action line again.
 - Not added: the error edge and status, the admin's note, and Dismiss, the way a refused upload ends.
-- Settled: "Found" or "Being added to Unlisted music", with one line naming the admin and what they did.
+- Decided by an admin: "Found" or "Being added to Unlisted music", with one line naming the admin and what they did.
 - An admitted album that dropped files lists them under "3 files not kept", each name in `mono-data`, then one line
   on what the Wright Family library keeps (record 0071: the library's own rule names it).
 
 ## The email
 
 - Plain text, as `internal/notify` sends every mail: who asked, the album, its track count, the uploader's note when
-  there is one, and the link to the ask on "Albums to settle".
+  there is one, and the link to the ask on "Waiting on you". The subject reads "<album> is waiting on you: <member> asked for help".
 - Every admin gets one email per ask. Reports send none, which keeps mail to the one case where a member waits.
 
-## Albums to settle
+## Waiting on you
 
-- The title, one lead sentence, then two sections: "Waiting" and "Fix an album".
-- "Waiting" is one list of open asks and reports, oldest first, under a count line ("3 asks and 2 reports, oldest
-  first"). With none, it says "Nothing to settle." and what will appear (W7.12).
+Geoff named the page on 2026-12-21: "Waiting on you works best." It replaced "Albums to settle", which he found
+strange, and he turned down "Requests", "Albums to review", and "Needs an admin".
+
+
+- The title, one lead sentence, then two sections: "Asks and reports" and "Fix an album".
+- "Asks and reports" is one list of open asks and reports, oldest first, under a count line ("3 asks and 2 reports, oldest
+  first"). With none, it says "Nothing is waiting on you." and what will appear (W7.12).
 - Every row is a judgment item, so every row takes the warning edge (W7.11). Its meta line says who asked or
   reported, when, and for a report its kind and track. The member's note follows in quotes, clamped to two lines in
   a closed row and whole once its panel is open.
-- An ask's action is Settle; a report's is Answer. Each opens its panel under the row.
+- An ask's action is Decide; a report's is Answer. Each opens its panel under the row.
 - An ask's panel holds the because-line (W7.11: what MusicBrainz didn't find, and that the upload doesn't expire),
   the four moves as one choice group, the chosen move's fields, and one action line: the move's primary and
   Cancel. Naming the release has a link that searches MusicBrainz in a new tab; Add to Unlisted music fills the
@@ -122,7 +126,7 @@ paragraphs, the name in semibold over the words in quotes, and the email's mail 
   member sees. After a release change, the album's row counts the files dubplate rewrites, the new cover included,
   with a progress bar. That count is all an admin sees of the cover rewrite.
 - A refusal sits where it applies: at its field when one field explains it, otherwise as an error alert at the top
-  of the panel. When another admin settled the item first, the alert is all the panel holds.
+  of the panel. When another admin decided first, the alert is all the panel holds.
 
 ## Report a problem
 
@@ -152,9 +156,9 @@ body is `text-sm`, as the upload row's is, and a field keeps its control's text 
 | The count | `SiteHeader.svelte` and `Menu.svelte` (member-state's), reading the open count from the API |
 | Report a problem in the header | `SiteHeader.svelte` |
 | The expiry line, Ask an admin, and the release field | `NoMatch.svelte`, with an `AskAdmin.svelte` beside it for the form |
-| The waiting, handed-back, not-added, and settled rows | `UploadRow.svelte` and `status.ts`, from the submission's new states |
+| The waiting, handed-back, not-added, and decided rows | `UploadRow.svelte` and `status.ts`, from the submission's new states |
 | Files not kept | `UploadRow.svelte`, a panel beside the missing tracks |
-| Albums to settle | `routes/albums-to-settle/`, built from `ListRow`, `ChoiceGroup`, and `ConfirmDialog` |
+| Waiting on you | `routes/waiting-on-you/`, built from `ListRow`, `ChoiceGroup`, and `ConfirmDialog` |
 | Report a problem | `routes/report/`, built from `ListRow` and `ChoiceGroup` |
 | The two new rules, and `.need` and `.bad` | `components.css` |
 | Every string | a new `lib/copy/queue.ts`, with the strings `upload.ts` and `deck.ts` already hold reused from there |

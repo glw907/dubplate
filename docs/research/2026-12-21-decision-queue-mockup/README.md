@@ -1,7 +1,7 @@
 # Decision-queue mockup, 2026-12-21
 
 A throwaway HTML mockup of the decision queue: what an uploader can do with an album MusicBrainz didn't find, the
-email each admin gets when an uploader asks for help, the admins' "Albums to settle" page with its asks, reports,
+email each admin gets when an uploader asks for help, the admins' "Waiting on you" page with its asks, reports,
 and repairs, the members' "Report a problem" page, and the header's count. Geoff settled the design on 2026-12-21
 ("Let an admin settle albums the uploader can't match"). It is design evidence, not app code, finished to the level
 of the member-state mockup it builds on (`docs/research/2026-12-19-member-state-mockup/`).
@@ -41,16 +41,23 @@ panel shares (see "Findings for other lanes"). Every other check passed on every
 palettes. A computed-style diff against
 member-state's "Your albums" scene matched the list frame and shadow, the row's padding and gap, the thumbnail, the
 names, the meta line, the row action, the panel's padding, indent, and fill, the hint, the note field, and the
-buttons. Tab order was walked through `settle-release`, `up-name`, and `report-form`: it follows the reading order,
+buttons. Tab order was walked through `waiting-release`, `up-name`, and `report-form`: it follows the reading order,
 and every stop paints a ring.
 
 The email scene uses example addresses (`example.org`) for the sender, the admin, and the link.
+
+## The page's name
+
+Geoff, 2026-12-21: "Waiting on you works best." The admins' page is "Waiting on you", replacing "Albums to settle".
+He turned down "Requests", "Albums to review", and "Needs an admin", and a comparison scene showed six candidates in
+place before he chose. The header link, its count, the page's title and intro, and the ask email take the name. An
+ask's row action reads Decide, and the page's list is headed "Asks and reports", so the title isn't echoed under it.
 
 ## Calls the design needed
 
 Geoff's brief left these open. Each was settled here as the cheapest call to undo, and each can be reopened.
 
-1. **The count shows on the bar, not only in the menu.** The brief puts "Albums to settle" in the header's admin
+1. **The count shows on the bar, not only in the menu.** The brief puts the admins' page in the header's admin
    area, which is the closed Admin menu. A count only inside it would show nothing until opened, so Admin (and Menu
    on a phone) carries the same count.
 2. **"Report a problem" sits beside Sign out, and in Menu on a phone.** A fifth place in the second row breaks
@@ -65,7 +72,7 @@ Geoff's brief left these open. Each was settled here as the cheapest call to und
    sentence and a default button, since the three actions don't fit one line.
    "Check this release" is a default button too, because the panel's one primary stays Add as unlisted music.
 6. **While an ask waits, the uploader can only cancel.** No taking the ask back and no naming a release meanwhile,
-   so an admin never settles an album that changed under them.
+   so an admin never decides on an album that changed under them.
 7. **Handing back restarts the full hold.** The brief says the clock restarts; the hint tells the admin how many
    days the uploader gets.
 8. **"Don't add it" asks once more.** It deletes the uploaded files, so it takes the confirm dialog (W7.7). The other
@@ -95,7 +102,7 @@ Geoff's brief left these open. Each was settled here as the cheapest call to und
     album", and "Something else": "tags" is on the web standard's jargon list (W8.2).
 19. **A release change shows its progress, and a second fix waits for it.** The album's row counts the files dubplate
     rewrites, and another fix on that album is refused until the rewrite ends.
-20. **The two empty states are quiet lines, not a composed empty page.** "Nothing to settle" and "You haven't
+20. **The two empty states are quiet lines, not a composed empty page.** "Nothing is waiting on you" and "You haven't
     reported any problems" each empty one section of a page that has others (W7.12), not the whole page (W7.1).
 21. **The email carries the track count and the uploader's note.** Beyond the brief's subject, body, and link, both
     help an admin decide from the inbox whether the ask needs them now.

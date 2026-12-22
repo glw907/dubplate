@@ -11,7 +11,6 @@
 <link rel="stylesheet" href="mockup.css">
 <script src="copy.js"></script>
 <script src="icons.js"></script>
-<script src="names.js"></script>
 </head>
 <body class="min-h-screen bg-base-100 text-base-content">
 <a id="skip" href="#main" class="skip-link sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:bg-base-100 focus:px-4 focus:py-2 focus:text-base-content"></a>
@@ -25,7 +24,7 @@
 // Rules for every part below are in COMPOSITION.md. The header, the list row, its panel, the menus, the alerts, and
 // the confirm dialog are member-state's (docs/research/2026-12-19-member-state-mockup/app.html), in the same markup.
 const q = new URLSearchParams(location.search);
-const scene = q.get('scene') || 'settle';
+const scene = q.get('scene') || 'waiting';
 document.documentElement.dataset.theme = q.get('theme') === 'night' ? 'dubplate-label-night' : 'dubplate-label';
 
 const icon = (n, cls = '', s = 18) => `<svg class="${cls}" viewBox="0 0 256 256" width="${s}" height="${s}" fill="currentColor" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
@@ -56,18 +55,15 @@ function alertBox(tone, head, body = '', more = '') {
 }
 
 // ---------------------------------------------------------------- the header (member-state's, with the count)
-const ADMIN = q.get('admin') === '1' || scene.startsWith('settle') || scene.startsWith('header-admin');
-let COUNT = 5; // open asks and reports; a scene of Albums to settle sets it from its list
-// The naming comparison (`names`) frames one candidate per header with `cand=<n>`; nothing else reads it.
-const CAND = q.has('cand') ? NAME_CANDIDATES[Number(q.get('cand'))] : null;
-if (CAND) { C.nav_settle = CAND.name; COUNT = 3; }
+const ADMIN = q.get('admin') === '1' || scene.startsWith('waiting') || scene.startsWith('header-admin');
+let COUNT = 5; // open asks and reports; a scene of Waiting on you sets it from its list
 const PLACES = [['add', C.nav_add], ['albums', C.nav_albums], ['playlists', C.nav_playlists], ['apps', C.nav_apps]];
 const ADMIN_PLACES = [['settle', C.nav_settle], ['members', C.nav_members], ['settings', C.nav_settings], ['art', C.nav_art], ['volume', C.nav_volume], ['allapps', C.nav_all_apps]];
 const badge = (n, said) => n ? `<span class="badge badge-sm tabular-nums">${n}<span class="sr-only">${said}</span></span>` : '';
 function header(active) {
   const inAdmin = ADMIN_PLACES.some(([k]) => k === active);
   const cur = k => k === active ? 'aria-current="page"' : '';
-  const label = (k, t) => k === 'settle' ? `<span>${t}</span>${badge(COUNT, C.nav_count_item)}` : t;
+  const label = (k, t) => k === 'settle' ? `<span>${t}</span>${badge(COUNT, C.nav_count_item(COUNT))}` : t;
   const menuList = list => `<ul class="menu w-full p-0">${list.map(([k, t]) => `<li><a href="#" ${cur(k)}>${label(k, t)}</a></li>`).join('')}</ul>`;
   const adminOpen = q.get('adminmenu') === 'open';
   const buttonCount = ADMIN ? badge(COUNT, C.nav_count_button(COUNT)) : '';
@@ -187,7 +183,7 @@ function noMatch(a, { fold = false, value = '', error = '', checking = false, in
   const desc = `aria-describedby="${id}-name"`;
   const level1 = actions(btn(C.nm_add_unlisted, 'btn-primary', desc),
     btn(`${C.nm_published}${caret}`, 'btn-ghost', `aria-expanded="${fold}" aria-controls="${id}-published" ${desc}`));
-  // The third way out, last: an admin settles what neither fix can, under its own sentence like the fold's parts.
+  // The third way out, last: an admin decides what neither fix can, under its own sentence like the fold's parts.
   const ask = `<div class="flow border-t border-base-300 pt-3 [--flow-space:.5rem]"><p>${C.nm_ask_lead}</p>${actions(btn(C.nm_ask, '', desc))}</div>`;
   const folded = `<div id="${id}-published" class="flow border-t border-base-300 pt-3 [--flow-space:.5rem]" ${fold ? '' : 'hidden'}>
       <p>${C.nm_name_lead}</p>
@@ -225,7 +221,7 @@ const uploadsPage = rows => `<h1 class="display page-title text-4xl">${C.up_titl
     <ul class="list bg-base-100">${rows.join('')}</ul></section>`;
 const millieRow = upRow(MILLIE, { stage: 3, tone: 'good', status: C.st_found });
 
-// ================================================================ Albums to settle (admin)
+// ================================================================ Waiting on you (admin)
 const ITEMS = {
   perry:  { kind: 'ask', ...PERRY, who: 'Ana', date: D(18), note: ASK_NOTE },
   culture:{ kind: 'report', artist: 'Culture', album: 'Two Sevens Clash', art: CULTURE.art, who: 'Rob', date: D(19), rk: 'audio', track: 4,
@@ -242,7 +238,7 @@ const MOVES = it => [['release', 'vinyl-record', C.move_release], ['unlisted', '
 // The ask's panel: why it's here, the four moves, the chosen move's fields, and one action line.
 function askPanel(k, { move = '', value = '', error = '', note = '', alertHtml = '', busy = false, names: nm = null, gone = false } = {}) {
   const it = ITEMS[k], id = `ask-${k}`;
-  // Another admin settled it first: the refusal is all the panel holds.
+  // Another admin decided first: the refusal is all the panel holds.
   if (gone) return panelBody(alertHtml);
   const desc = `aria-describedby="${k}-name"`;
   let part = '', send = '';
@@ -344,14 +340,14 @@ function confirmReject(k) {
 // ================================================================ the email
 function emailScene() {
   const it = ITEMS.perry;
-  const body = C.em_body({ who: it.who, artist: it.artist, album: it.album, tracks: it.tracks, note: it.note, link: 'https://music.example.org/albums-to-settle#ask-01JFQ3' });
+  const body = C.em_body({ who: it.who, artist: it.artist, album: it.album, tracks: it.tracks, note: it.note, link: 'https://music.example.org/waiting-on-you#ask-01JFQ3' });
   return `<div class="mail" role="article" aria-label="${esc(C.em_subject(it.who, it.album))}">
     <dl class="mail-head">
       <dt>${C.em_from_label}</dt><dd>${C.em_from} &lt;dubplate@example.org&gt;</dd>
       <dt>${C.em_to}</dt><dd>${ME} &lt;geoff@example.org&gt;</dd>
       <dt>${C.em_subject_label}</dt><dd class="mail-subject">${C.em_subject(it.who, it.album)}</dd>
     </dl>
-    <pre class="mail-body">${body.replace(/(https:\/\/\S+)/, '<a href="app.html?scene=settle-release">$1</a>')}</pre></div>`;
+    <pre class="mail-body">${body.replace(/(https:\/\/\S+)/, '<a href="app.html?scene=waiting-release">$1</a>')}</pre></div>`;
 }
 
 // ================================================================ Report a problem (member)
@@ -423,7 +419,7 @@ const SCENES = {
                     panel: `<p>${C.back_more(OTHER_ADMIN, D(TODAY + HOLD_DAYS))}</p>${adminNote(OTHER_ADMIN, BACK_NOTE)}` + noMatch(PERRY, { intro: false }) })])],
   'up-rejected': ['add', () => uploadsPage([upRow({ ...PERRY, album: 'Live on WBAI, 1978' }, { stage: 1, tone: 'bad', status: C.st_not_added,
                     panel: `<p>${C.rejected_more(OTHER_ADMIN)}</p>${adminNote(OTHER_ADMIN, REJECT_NOTE)}<div class="flex flex-wrap gap-2 pt-1 -ml-3">${btn(C.dismiss, 'btn-ghost px-2.5', 'aria-describedby="u-perry-name"')}</div>` }), millieRow])],
-  'up-settled':  ['add', () => uploadsPage([
+  'up-decided':  ['add', () => uploadsPage([
                     upRow({ ...PERRY, art: 'img/covers/rough-trade-notting-hill.webp' }, { stage: 3, tone: 'good', status: C.st_found, panel: `<p>${C.settled_release(OTHER_ADMIN, 'Black Ark Dubplates, Vol. 2, Pressure Sounds, 2019')}</p>` }),
                     upRow(FARI, { stage: 3, tone: 'good', status: C.st_unlisted, panel: `<p>${C.settled_unlisted(OTHER_ADMIN)}</p>` })])],
   'up-extras':   ['add', () => uploadsPage([upRow(CULTURE, { stage: 3, tone: 'good', status: C.st_in,
@@ -438,33 +434,33 @@ const SCENES = {
                     upRow({ ...PERRY, id: 'e5' }, { tone: 'need', status: C.st_pushed, panel: askForm({ ...PERRY, id: 'e5' }, { error: C.err_ask_gone }) })])],
   // The email each admin gets.
   'email':       ['mail', () => emailScene()],
-  // Albums to settle: the admin.
-  'settle':          ['settle', () => settlePage({})],
-  'settle-empty':    ['settle', () => settlePage({ keys: [] })],
-  'settle-release':  ['settle', () => settlePage({ open: { perry: askPanel('perry', { move: 'release', value: 'https://musicbrainz.org/release/2b9e1d4f-7c33-4e8a-b1f0-6d4a2c8e5f17' }) } })],
-  'settle-release-busy': ['settle', () => settlePage({ open: { perry: askPanel('perry', { move: 'release', value: 'https://musicbrainz.org/release/2b9e1d4f-7c33-4e8a-b1f0-6d4a2c8e5f17', busy: true }) } })],
-  'settle-unlisted': ['settle', () => settlePage({ open: { fari: askPanel('fari', { move: 'unlisted', names: ['Prince Far I', 'Dub to Africa', '1981', {}] }) } })],
-  'settle-back':     ['settle', () => settlePage({ open: { perry: askPanel('perry', { move: 'back', note: BACK_NOTE }) } })],
-  'settle-reject':   ['settle', () => settlePage({ open: { congos: askPanel('congos', { move: 'reject', note: REJECT_NOTE }) } })],
-  'settle-reject-confirm': ['settle', () => settlePage({ open: { congos: askPanel('congos', { move: 'reject', note: REJECT_NOTE }) } }) + confirmReject('congos')],
-  'settle-done':     ['settle', () => settlePage({ keys: ['perry', 'culture', 'superape', 'congos'], alertHtml: alertBox('success', C.done_unlisted('Dub to Africa', 'Tomas')) })],
-  'settle-report':   ['settle', () => settlePage({ open: { culture: reportPanel('culture', { note: 'Thanks, Rob. Ana is ripping it again and will replace it.' }) } })],
-  'settle-outcomes': ['settle', () => settlePage({ keys: ['perry'], alertHtml: [
+  // Waiting on you: the admin.
+  'waiting':          ['settle', () => settlePage({})],
+  'waiting-empty':    ['settle', () => settlePage({ keys: [] })],
+  'waiting-release':  ['settle', () => settlePage({ open: { perry: askPanel('perry', { move: 'release', value: 'https://musicbrainz.org/release/2b9e1d4f-7c33-4e8a-b1f0-6d4a2c8e5f17' }) } })],
+  'waiting-release-busy': ['settle', () => settlePage({ open: { perry: askPanel('perry', { move: 'release', value: 'https://musicbrainz.org/release/2b9e1d4f-7c33-4e8a-b1f0-6d4a2c8e5f17', busy: true }) } })],
+  'waiting-unlisted': ['settle', () => settlePage({ open: { fari: askPanel('fari', { move: 'unlisted', names: ['Prince Far I', 'Dub to Africa', '1981', {}] }) } })],
+  'waiting-back':     ['settle', () => settlePage({ open: { perry: askPanel('perry', { move: 'back', note: BACK_NOTE }) } })],
+  'waiting-reject':   ['settle', () => settlePage({ open: { congos: askPanel('congos', { move: 'reject', note: REJECT_NOTE }) } })],
+  'waiting-reject-confirm': ['settle', () => settlePage({ open: { congos: askPanel('congos', { move: 'reject', note: REJECT_NOTE }) } }) + confirmReject('congos')],
+  'waiting-done':     ['settle', () => settlePage({ keys: ['perry', 'culture', 'superape', 'congos'], alertHtml: alertBox('success', C.done_unlisted('Dub to Africa', 'Tomas')) })],
+  'waiting-report':   ['settle', () => settlePage({ open: { culture: reportPanel('culture', { note: 'Thanks, Rob. Ana is ripping it again and will replace it.' }) } })],
+  'waiting-outcomes': ['settle', () => settlePage({ keys: ['perry'], alertHtml: [
                         alertBox('success', C.done_release('Black Ark Dubplates, Vol. 2', 'Ana')), alertBox('success', C.done_unlisted('Dub to Africa', 'Tomas')),
                         alertBox('success', C.done_back('Black Ark Dubplates, Vol. 2', 'Ana')), alertBox('success', C.done_reject('Heart of the Congos (live at the Rainbow, 1977)', 'Mara')),
                         alertBox('success', C.done_answer('Rob', 'Two Sevens Clash')), alertBox('success', C.done_dismiss('Super Ape')),
                         alertBox('success', C.done_fix_release('Super Ape')), alertBox('success', C.done_fix_move('Super Ape', 'Unlisted music'))].join('') })],
-  'settle-search':   ['settle', () => settlePage({ fixQuery: 'super ape', fixKeys: ['superape', 'return'] })],
-  'settle-fix-release': ['settle', () => settlePage({ open: { superape: fixPanel('superape', { what: 'release', fromReport: true, value: 'https://musicbrainz.org/release/4c1a8e3b-90d2-4f6e-a7b5-3e8d1f2c6a09' }) } })],
-  'settle-fix-move': ['settle', () => settlePage({ fixQuery: 'super ape', fixKeys: ['superape', 'return'], fixOpen: { superape: fixPanel('superape', { what: 'move' }) } })],
-  'settle-fix-running': ['settle', () => settlePage({ alertHtml: alertBox('success', C.done_fix_release('Super Ape')),
+  'waiting-search':   ['settle', () => settlePage({ fixQuery: 'super ape', fixKeys: ['superape', 'return'] })],
+  'waiting-fix-release': ['settle', () => settlePage({ open: { superape: fixPanel('superape', { what: 'release', fromReport: true, value: 'https://musicbrainz.org/release/4c1a8e3b-90d2-4f6e-a7b5-3e8d1f2c6a09' }) } })],
+  'waiting-fix-move': ['settle', () => settlePage({ fixQuery: 'super ape', fixKeys: ['superape', 'return'], fixOpen: { superape: fixPanel('superape', { what: 'move' }) } })],
+  'waiting-fix-running': ['settle', () => settlePage({ alertHtml: alertBox('success', C.done_fix_release('Super Ape')),
                         fixQuery: 'super ape', fixKeys: ['superape'], fixStatus: { superape: { status: C.fix_updating(4, 9), bar: 44 } } })],
-  'settle-errors':   ['settle', () => settlePage({ open: {
+  'waiting-errors':   ['settle', () => settlePage({ open: {
                         perry: askPanel('perry', { move: 'release', value: MB_LINK, error: C.err_no_match(14, 12, C.whose_files('Ana')) }),
                         culture: reportPanel('culture', { error: C.err_answer_note('Rob') }),
                         fari: askPanel('fari', { gone: true, alertHtml: alertBox('error', C.err_taken(OTHER_ADMIN, C.err_taken_what)) }),
                         congos: askPanel('congos', { move: 'unlisted', names: ['', 'Heart of the Congos (live at the Rainbow, 1977)', '', { artist: C.err_blank_artist }] }) } })],
-  'settle-errors-more': ['settle', () => settlePage({ keys: ['perry', 'congos'], open: {
+  'waiting-errors-more': ['settle', () => settlePage({ keys: ['perry', 'congos'], open: {
                         perry: askPanel('perry', { move: 'back', error: C.err_back_note('Ana'), alertHtml: alertBox('error', C.reauth, '', actions(extLink(C.reauth_link))) }),
                         congos: askPanel('congos', { move: 'reject', error: C.err_reject_note('Mara') }) },
                         fixQuery: 'super ape', fixKeys: ['superape', 'return'], fixOpen: {
@@ -480,30 +476,11 @@ const SCENES = {
                       harder: reportForm('harder', { errors: { kind: C.rp_err_kind } }),
                       herb: reportForm('herb', { kind: 'cover', errors: { form: C.rp_err_gone } }) } })],
   'report-none':   ['report', () => reportPage({ none: 'culture club', mine: ['tsc'] })],
-  // The naming comparison: each candidate in its places, one block each.
-  'name-frame':    ['settle', () => ''],
-  'names':         ['settle', () => namesSheet()],
   // The header.
   'header-admin':  ['settle', () => settlePage({})],
   'header-member': ['report', () => reportPage({})],
 };
-function namesSheet() {
-  COUNT = 3;
-  const frame = (i, extra, cls) => `<div class="${cls}"><iframe title="${esc(NAME_CANDIDATES[i].name)}" src="app.html?scene=name-frame&cand=${i}&admin=1&${extra}&theme=${q.get('theme') || 'day'}"></iframe></div>`;
-  const ask = ITEMS.perry;
-  return `<h1 class="display page-title text-4xl">${NAME_SHEET.title}</h1><p>${NAME_SHEET.lead}</p>` + NAME_CANDIDATES.map((c, i) => `
-    <section class="name-block flow [--flow-space:.75rem]" aria-labelledby="cand-${i}"><h2 id="cand-${i}" class="display text-2xl">${c.name}</h2>
-      <div class="name-frames">
-        <figure><figcaption class="text-sm opacity-80">${NAME_SHEET.header}</figcaption>${frame(i, 'adminmenu=open', 'name-desk')}</figure>
-        <figure><figcaption class="text-sm opacity-80">${NAME_SHEET.phone}</figcaption>${frame(i, 'menu=open', 'name-phone')}</figure>
-      </div>
-      <figure class="rounded-box bg-base-200 p-4 flow [--flow-space:.5rem]"><figcaption class="text-sm opacity-80">${NAME_SHEET.page}</figcaption>
-        <p class="display page-title text-4xl">${c.name}</p><p>${c.intro}</p></figure>
-      <figure class="flow [--flow-space:.25rem]"><figcaption class="text-sm opacity-80">${NAME_SHEET.email}</figcaption>
-        <p class="mail-subject-line">${c.subject(ask.who, ask.album)}</p></figure>
-    </section>`).join('');
-}
-const [active, render] = SCENES[scene] || SCENES['settle'];
+const [active, render] = SCENES[scene] || SCENES['waiting'];
 const html = render();
 document.getElementById('header').innerHTML = active === 'mail' ? '' : header(active);
 const cut = html.indexOf('<dialog');

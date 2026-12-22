@@ -14,7 +14,7 @@ const C = {
   nav_apps: 'App passwords',
   nav_report: 'Report a problem',
   nav_admin: 'Admin',
-  nav_settle: 'Albums to settle',
+  nav_settle: 'Waiting on you', // Geoff, 2026-12-21: “Waiting on you works best.”
   nav_members: 'Members',
   nav_settings: 'Server settings',
   nav_art: 'Covers and photos',
@@ -23,9 +23,9 @@ const C = {
   nav_menu: 'Menu',
   nav_sign_out: 'Sign out',
   nav_dark: 'Dark theme',
-  // The count after "Albums to settle", and after Admin and Menu, which hide that link until opened.
-  nav_count_item: ' waiting',
-  nav_count_button: n => n === 1 ? ' album to settle' : ' albums to settle',
+  // The count after “Waiting on you”, and after Admin and Menu, which hide that link until opened.
+  nav_count_item: n => n === 1 ? ' item' : ' items',
+  nav_count_button: () => ' waiting on you',
 
   // ---------------------------------------------------------------- shared
   skip: 'Skip to content', // deck.ts SKIP_LINK
@@ -66,7 +66,7 @@ const C = {
   nm_add_unlisted: 'Add as unlisted music',
   nm_published: 'It’s a published album',
   nm_ask: 'Ask an admin',
-  nm_ask_lead: 'If neither fits, or you’re not sure what this album is, ask an admin to settle it. Your upload doesn’t expire while it waits.',
+  nm_ask_lead: 'If neither fits, or you’re not sure what this album is, ask an admin for help. Your upload doesn’t expire while it waits.',
   nm_name_lead: 'If the album is on MusicBrainz, paste the address of its release page, and dubplate checks that release against your files.',
   nm_check: 'Check this release',
   nm_published_more: 'If you can’t find it there, check the artist and album names in your files, fix any typos, and upload it again. MusicBrainz may not have the album yet. Anyone can add it there with a free account, and then you can look it up again here.',
@@ -108,26 +108,26 @@ const C = {
   em_to: 'To',
   em_from_label: 'From',
   em_subject_label: 'Subject',
-  em_subject: (who, album) => `${who} asked an admin to settle ${album}`,
+  em_subject: (who, album) => `${album} is waiting on you: ${who} asked for help`,
   em_body: ({ who, artist, album, tracks, note, link }) =>
-`${who} uploaded an album that MusicBrainz didn’t find, and asked an admin to settle it:
+`${who} uploaded an album that MusicBrainz didn’t find, and asked an admin for help with it:
 
 ${artist}, ${album}
 ${tracks} tracks
 
 ${who}’s note: “${note}”
 
-Settle it here:
+It’s waiting on you here:
 
 ${link}
 
-Every admin gets this message. When one of you settles the album, it leaves the list for everyone.
+Every admin gets this message. When one of you decides what happens to the album, it leaves the list for everyone.
 `,
 
-  // ---------------------------------------------------------------- Albums to settle (admin)
-  set_title: 'Albums to settle',
-  set_lead: 'Uploads a member couldn’t match, and problems members reported with albums in this library. The member sees what you decide.',
-  set_waiting: 'Waiting',
+  // ---------------------------------------------------------------- Waiting on you (admin)
+  set_title: 'Waiting on you',
+  set_lead: 'Uploads members couldn’t match, and problems they reported, waiting for an admin to decide. The member sees what you decide.',
+  set_waiting: 'Asks and reports',
   set_count: (asks, reports) => {
     const a = asks === 1 ? '1 ask' : `${asks} asks`;
     const r = reports === 1 ? '1 report' : `${reports} reports`;
@@ -135,13 +135,13 @@ Every admin gets this message. When one of you settles the album, it leaves the 
     if (!asks) return `${r}, oldest first`;
     return `${a} and ${r}, oldest first`;
   },
-  set_empty: 'Nothing to settle.',
+  set_empty: 'Nothing is waiting on you.',
   set_empty_next: 'When a member asks an admin about an upload, or reports a problem with an album, it appears here, and each admin gets an email.',
   // Row lines.
   ask_meta: (who, date) => `Asked by ${who} on ${date}`,
   rep_meta: (who, date, kind, track) => `Reported by ${who} on ${date}: ${kind}${track ? ` on track ${track}` : ''}`,
   rep_kind: { names: 'wrong names', audio: 'bad audio', cover: 'wrong cover', grouping: 'tracks in the wrong album', other: 'something else' },
-  settle: 'Settle',
+  settle: 'Decide',
   answer: 'Answer',
   fix: 'Fix',
   // The ask's panel.
@@ -170,7 +170,7 @@ Every admin gets this message. When one of you settles the album, it leaves the 
   err_blank_artist: 'Enter the artist’s name as it appears on the album.', // deck.ts API_DETAILS.blank_entered_artist
   err_back_note: who => `Write a note so ${who} knows what to change.`,
   err_reject_note: who => `Write a note so ${who} knows why.`,
-  err_taken: (who, what) => `${who} settled this album first: ${what}. It has left the list.`,
+  err_taken: (who, what) => `${who} decided on this album first: ${what}. It has left the list.`,
   err_taken_what: 'it went to Unlisted music',
   err_answer_note: who => `Write an answer for ${who}, or dismiss the report.`,
   err_busy_files: 'dubplate is still updating this album’s files. Try again when it finishes.',
