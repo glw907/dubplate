@@ -32,7 +32,7 @@ const cleanupLockWait = 2 * time.Second
 //   - the archive of a ZIP past its verdict, in matching or accepted,
 //     never in check_unfinished, whose retry extracts from it;
 //   - the files of an accepted separate-tracks submission that are
-//     refusedForGood, never a held track, whose mark may clear;
+//     refusedForGood;
 //   - a tus upload no row names, once older than window.
 //
 // An open submission's uploads, received or not, and a checking

@@ -461,9 +461,7 @@ func TestHeldMarkClears(t *testing.T) {
 		if _, err := f.in.clean(deadline(t), time.Hour); err != nil {
 			t.Fatal(err)
 		}
-		changed := bytes.Clone(one)
-		changed[len(changed)-1] ^= 1
-		f.write(t, tusOf(f.holder.files[0].id), changed)
+		f.write(t, tusOf(f.holder.files[0].id), flipped(one))
 
 		if n := f.admitAll(t); n != 2 {
 			t.Fatalf("admitter took %d submissions, want 2", n)

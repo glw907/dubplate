@@ -44,25 +44,9 @@ func accept(ctx context.Context, tx *store.Tx, sub id.ID) (state, string, error)
 		return stateAccepted, "", nil
 	}
 
-	type passingFile struct {
-		id    id.ID
-		audio []byte
-	}
-	rows, err := tx.Query(ctx, `SELECT id, audio_key FROM submission_files WHERE submission_id = ? AND role = ? AND verdict IS NULL`,
-		sub, roleAudio)
+	files, err := readKeyed(ctx, tx, `SELECT id, submission_id, audio_key FROM submission_files
+		WHERE submission_id = ? AND role = ? AND verdict IS NULL`, sub, roleAudio)
 	if err != nil {
-		return "", "", fmt.Errorf("read passing tracks: %w", err)
-	}
-	var files []passingFile
-	for rows.Next() {
-		var f passingFile
-		if err := rows.Scan(&f.id, &f.audio); err != nil {
-			_ = rows.Close()
-			return "", "", fmt.Errorf("read a passing track: %w", err)
-		}
-		files = append(files, f)
-	}
-	if err := rows.Close(); err != nil {
 		return "", "", fmt.Errorf("read passing tracks: %w", err)
 	}
 	passing := 0
@@ -85,11 +69,38 @@ func accept(ctx context.Context, tx *store.Tx, sub id.ID) (state, string, error)
 	return stateAccepted, "", nil
 }
 
+// keyedFile is an audio file with the submission it belongs to and its
+// audio key.
+type keyedFile struct {
+	id, sub id.ID
+	audio   []byte
+}
+
+// readKeyed reads every row of query in tx, each a file's id, its
+// submission's, and its audio key, and closes the rows so the caller may
+// write.
+func readKeyed(ctx context.Context, tx *store.Tx, query string, args ...any) ([]keyedFile, error) {
+	rows, err := tx.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	var files []keyedFile
+	for rows.Next() {
+		var f keyedFile
+		if err := rows.Scan(&f.id, &f.sub, &f.audio); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		files = append(files, f)
+	}
+	return files, rows.Close()
+}
+
 // refusedForGood is the SQL test for a submission_files row whose verdict
 // never changes. A track marked already_in_library is not one: its mark
 // may clear while its submission is accepted, so staging keeps its bytes
 // until the submission ends.
-var refusedForGood = "(verdict IS NOT NULL AND verdict != '" + string(reject.AlreadyInLibrary) + "')"
+const refusedForGood = "(verdict IS NOT NULL AND verdict != '" + string(reject.AlreadyInLibrary) + "')"
 
 // releaseHeld clears already_in_library from each track that was held
 // against submission ended, once it has left accepted for good without
@@ -103,12 +114,11 @@ var refusedForGood = "(verdict IS NOT NULL AND verdict != '" + string(reject.Alr
 // journal entry is passed over, because recovery reads its plan back from
 // the files with no verdict.
 func releaseHeld(ctx context.Context, tx *store.Tx, ended id.ID) error {
-	type heldTrack struct {
-		file, sub id.ID
-		audio     []byte
-	}
-	rows, err := tx.Query(ctx, `SELECT f.id, s.id, f.audio_key
-		FROM submissions s JOIN submission_files f ON f.submission_id = s.id
+	// CROSS JOIN fixes SQLite's join order, submissions first: no index
+	// covers a file's verdict or audio key, so the other way reads every
+	// file ever uploaded.
+	tracks, err := readKeyed(ctx, tx, `SELECT f.id, s.id, f.audio_key
+		FROM submissions s CROSS JOIN submission_files f ON f.submission_id = s.id
 		WHERE s.state = ?1 AND f.role = ?2 AND f.verdict = ?3
 		AND f.audio_key IN (SELECT audio_key FROM submission_files WHERE submission_id = ?4 AND role = ?2)
 		AND NOT EXISTS (SELECT 1 FROM admission_moves m WHERE m.submission_id = s.id AND m.state = 'open')
@@ -116,18 +126,6 @@ func releaseHeld(ctx context.Context, tx *store.Tx, ended id.ID) error {
 		stateAccepted, roleAudio, string(reject.AlreadyInLibrary), ended)
 	if err != nil {
 		return fmt.Errorf("read held tracks: %w", err)
-	}
-	var tracks []heldTrack
-	for rows.Next() {
-		var t heldTrack
-		if err := rows.Scan(&t.file, &t.sub, &t.audio); err != nil {
-			_ = rows.Close()
-			return fmt.Errorf("read a held track: %w", err)
-		}
-		tracks = append(tracks, t)
-	}
-	if err := rows.Close(); err != nil {
-		return fmt.Errorf("finish reading held tracks: %w", err)
 	}
 	for _, t := range tracks {
 		held, err := catalog.TrackHeld(ctx, tx, t.sub, t.audio, string(stateAccepted))
@@ -137,7 +135,7 @@ func releaseHeld(ctx context.Context, tx *store.Tx, ended id.ID) error {
 		if held {
 			continue
 		}
-		if _, err := tx.Exec(ctx, `UPDATE submission_files SET verdict = NULL WHERE id = ?`, t.file); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE submission_files SET verdict = NULL WHERE id = ?`, t.id); err != nil {
 			return fmt.Errorf("clear a held track's mark: %w", err)
 		}
 	}
