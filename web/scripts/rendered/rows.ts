@@ -124,6 +124,12 @@ export async function showsHeading(page: Page, name: string): Promise<boolean> {
     .catch(() => false);
 }
 
+/** An element's own `<top>px <right>px 0px 0px` offset-only box-shadow, with its color token stripped. */
+export function shadowGeometry(boxShadow: string): string | null {
+  const m = /^\S+\([^)]*\)\s*(.+)$/.exec(boxShadow);
+  return m === null ? null : m[1].trim();
+}
+
 /**
  * Whether a raised surface prints as the identity's object does: the 2px
  * base keyline and the 3px hard shadow (`components.css`). A menu's
@@ -140,7 +146,7 @@ export async function printedFrame(surface: Locator): Promise<{ ok: boolean; det
     const style = getComputedStyle(el);
     return { shadow: style.boxShadow, width: style.borderTopWidth, style: style.borderTopStyle, color: style.borderTopColor, keyline };
   });
-  const ok = got.shadow.endsWith(' 3px 3px 0px 0px') && got.width === '2px' && got.style === 'solid' && got.color === got.keyline;
+  const ok = shadowGeometry(got.shadow) === '3px 3px 0px 0px' && got.width === '2px' && got.style === 'solid' && got.color === got.keyline;
   return { ok, detail: `shadow ${got.shadow}; border ${got.width} ${got.style} ${got.color}, keyline ${got.keyline}` };
 }
 

@@ -72,9 +72,9 @@ included.
     (document.querySelector<HTMLElement>(`input[name="${name}"]:checked`) ?? document.querySelector<HTMLElement>(`input[name="${name}"]`))?.focus();
   }
 
-  function remove(album: PickedAlbum, close: () => void): void {
+  // Removing the row unmounts its menu, so nothing closes it first.
+  function remove(album: PickedAlbum): void {
     if (busy) return;
-    close();
     onremove(album);
   }
 </script>
@@ -114,7 +114,7 @@ included.
                   </li>
                 {/if}
                 <li>
-                  <button type="button" onclick={() => remove(album, close)}>{READY.remove}</button>
+                  <button type="button" onclick={() => remove(album)}>{READY.remove}</button>
                 </li>
               {/snippet}
             </Menu>

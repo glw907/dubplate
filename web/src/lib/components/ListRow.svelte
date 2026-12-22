@@ -16,8 +16,8 @@ the row's own width. Extra attributes land on the `<li>`.
     tone?: 'need' | 'bad';
     /** The leading picture. */
     lead: Snippet;
-    /** The leading picture's width, which the indent counts. A 56 px square by default. */
-    leadWidth?: string;
+    /** The leading picture's width, which the indent counts. */
+    leadWidth: string;
     /** The text column. */
     children: Snippet;
     action?: Snippet;
@@ -25,7 +25,7 @@ the row's own width. Extra attributes land on the `<li>`.
     below?: Snippet;
   }
 
-  let { tone, lead, leadWidth = '3.5rem', children, action, below, class: classes, ...rest }: Props = $props();
+  let { tone, lead, leadWidth, children, action, below, class: classes, ...rest }: Props = $props();
 </script>
 
 <li {...rest} class={['@container', tone, classes]} style:--row-indent={`calc(2rem + ${leadWidth})`}>

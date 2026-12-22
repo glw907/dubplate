@@ -81,7 +81,7 @@ import { adminPlaybackCaptures, adminPlaybackRows } from './admin-playback.ts';
 import { shareCaptures, shareRows } from './share.ts';
 import { coversCaptures, coversRows } from './covers.ts';
 import { picturesCaptures, picturesRows } from './pictures.ts';
-import { guardedRow, printedFrame, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
+import { guardedRow, printedFrame, shadowGeometry, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
 import { setupCaptures, setupRows } from './setup.ts';
 import { uploadCaptures, uploadRows } from './upload.ts';
 
@@ -2039,12 +2039,6 @@ const SURFACE_EXPECTED = {
   keylineBase: { label: '#1f1b16', 'label-night': '#706a5f' },
   keylineFill: { label: '#1f1b16', 'label-night': '#000000' }
 } as const;
-
-/** An element's own `<top>px <right>px 0px 0px` offset-only box-shadow, with its color token stripped. */
-function shadowGeometry(boxShadow: string): string | null {
-  const m = /^\S+\([^)]*\)\s*(.+)$/.exec(boxShadow);
-  return m === null ? null : m[1].trim();
-}
 
 /** The single pixel at document coordinates `(x, y)`, read back from a 1x1 screenshot clip. */
 async function paintedPixelAt(page: Page, x: number, y: number): Promise<RGBA> {
@@ -5453,7 +5447,7 @@ async function membersDialogFrameRow(browser: Browser, endpoints: Endpoints, ses
     const open = await dialog.evaluate((d) => (d as HTMLDialogElement).open);
     const found: string[] = [];
     let ok = true;
-    for (const scheme of ['light', 'dark'] as const) {
+    for (const scheme of CAPTURE_SCHEMES) {
       await visit.page.emulateMedia({ colorScheme: scheme });
       const frame = await printedFrame(dialog.locator('.modal-box'));
       ok = ok && frame.ok;
@@ -5484,7 +5478,7 @@ async function measureInputs(page: Page, state: string, cell: string, heights: I
   if (found.length === 0) return;
   heights.measured += found.length;
   heights.states.add(state);
-  for (const input of found) if (input.height < 44) heights.short.push(`${cell} ${input.label} ${input.height}px`);
+  for (const input of found) if (input.height < TOUCH_ADVISORY_PX) heights.short.push(`${cell} ${input.label} ${input.height}px`);
 }
 
 /**
