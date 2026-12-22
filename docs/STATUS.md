@@ -40,12 +40,15 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    `Start the chain for docs/specs/2026-12-19-member-state.md by building-from-specs "Chains" with a usage ceiling of 95 percent: run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-19-member-state.md, by building-from-specs "Chains".`
    The rest of `queue` (the decision queue, slice 8) has no spec yet. #390 and #391 must land before `launch`.
 3. Spec `docs/specs/2026-12-21-launch-hardening.md` is approved (Geoff, 2026-12-21): nine Go and systemd tasks
-   from the `launch` security findings, on files the member-state chain does not touch, so the two chains run side
-   by side. It caps its own tasks at two and both chains at three, and stops launching at 90 percent. Its evidence is
-   `docs/research/2026-12-21-launch-hardening.md`. Launch prompt:
+   from the `launch` security findings, on files member-state does not touch. Five are merged (#160, #162, #163,
+   #167, #168). Three pull requests are ready and held for Geoff, each failing a merge term: #161 `serve-headers`
+   and #165 `removal-cleanup` each change one test file outside the task's Files (say "Merge", or add
+   `internal/serve/prefix_test.go` and `cmd/dubplate-server/signin_test.go` to the spec), and #169 `serve-unit`
+   escalated on a runaway ffmpeg under `MemoryHigh=` (the session recommends option A: drop it, add
+   `MemorySwapMax=0` and `OOMPolicy=continue`; that changes call 17). `signin-key` waits for #165. The loop is
+   cancelled. Evidence: `docs/research/2026-12-21-launch-hardening.md`. Launch prompt, after Geoff merges:
    `Start the chain for docs/specs/2026-12-21-launch-hardening.md by building-from-specs "Chains" with a usage ceiling of 90 percent: run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-21-launch-hardening.md, by building-from-specs "Chains".`
-   As of 2026-12-22, `share-store`, `share-caps`, `key-doctor`, `media-bound`, and `copy-cap` are merged (PRs
-   #160 to #168), and `serve-headers` (#161), `removal-cleanup` (#165), and `serve-unit` (#169) are open.
+   Merge terms need the advance word again in the new chain tab.
 4. Draft spec `docs/specs/2026-12-21-decision-queue.md` waits for Geoff's approval. It is on branch
    `worktree-agent-ac9ef4aa781d93479` (pushed, no pull request), with its research file and the settled mockup
    `docs/research/2026-12-21-decision-queue-mockup/`. It takes the rest of `queue` but slice 8: an uploader asks
@@ -56,12 +59,13 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    member-state's last task and hardening's `share-store` and `removal-cleanup` merge, and numbers records from
    0100 and migrations from 0024. Open for Geoff at approval: members see which admin decided (mockup call 16).
    On approval: `Status: approved`, a docs-only pull request, and the STATUS launch prompt.
-5. The 2026-12-22 reboot stops the member-state, launch-hardening, and cairn-cms site-cmds chains, with no task
-   session working. Resume each by `chains.md` "A restart": `claude --resume f6fb1ab2-d53e-48f0-a0cd-011016d2c23f`
-   (member-state), `claude --resume 330f97e6-2ae4-4dca-9853-e4280840bce0` (launch-hardening), and, in cairn-cms,
-   `claude --resume 7c8983a0-85ea-44e5-8135-122a69b151d7` (site-cmds). Each needs Geoff's advance word typed again
-   in its tab. Overnight terms the chains agreed: at most four working task sessions on pavilion (three in
-   dubplate), no launch under 6 GB free, and each chain stops at its own usage ceiling.
+5. The 2026-12-22 reboot stops the member-state and cairn-cms site-cmds chains, with no task session working.
+   Resume each by `chains.md` "A restart": `claude --resume f6fb1ab2-d53e-48f0-a0cd-011016d2c23f` (member-state)
+   and, in cairn-cms, `claude --resume 7c8983a0-85ea-44e5-8135-122a69b151d7` (site-cmds); each needs Geoff's
+   advance word typed again in its tab. The launch-hardening loop is already cancelled; it restarts by item 3's
+   launch prompt after Geoff settles #161, #165, and #169. Overnight terms the chains agreed: at most four working
+   task sessions on pavilion (three in dubplate), no launch under 6 GB free, and each chain stops at its own usage
+   ceiling.
 6. Spec `docs/specs/2026-12-15-launch-groundwork.md` is built (PRs #102 to #105, 2026-12-16): nothing reached
    orpheus. Its findings are BACKLOG #344 to #353; it closed #13, #106, #107, #204, and #337.
 7. Workstation PR #334 (`internal/catalog/**` in dubplate's Ask-only list, a glob `main` already carries) waits for
