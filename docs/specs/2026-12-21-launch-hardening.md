@@ -1,6 +1,6 @@
 # Spec: launch hardening
 
-Status: draft.
+Status: approved. Geoff approved it on 2026-12-21 ("Approve the hardening spec and start the chain").
 
 ## Intent
 

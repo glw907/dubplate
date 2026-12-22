@@ -222,40 +222,57 @@ operator doc tasks edit in place); `~/Projects/household-it/roles/dubplate-host/
 Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by the launch bar's part 1. Waits on:
 #209 and #39; no cutover ruling is open.
 
+- [ ] **#435** Fit the library and its lossy copies on orpheus's disk `#bug` `#infra` *(2026-12-21)*
+  A read-only look at orpheus on 2026-12-21 found the library at 43.5 GB and its lossy copies at about 30.5 GB, against 38.99 GB free, so the launch run over `~/Music` cannot fit as things stand. The fix is household-it's (more disk or a volume) or a copy policy that makes fewer copies. Found by the launch-hardening spec's research (`docs/research/2026-12-21-launch-hardening.md`).
+  Placement: milestone launch.
+
+- [ ] **#436** Enable `chrony-wait.service` on orpheus so `After=time-sync.target` orders the serve unit `#improvement` `#infra` *(2026-12-21)*
+  `chrony-wait.service` is disabled on orpheus, so `time-sync.target` is reached before the clock is set and the serve unit's `After=time-sync.target` (task `serve-unit` of docs/specs/2026-12-21-launch-hardening.md) orders nothing. The change belongs to household-it's `dubplate-host` role. Found by the launch-hardening spec's research.
+  Placement: milestone launch.
+
 - [ ] **#395** Cap the share links each member can mint `#improvement` `#security` *(2026-12-19)*
   A member can mint many share links to one album, and each link has its own listener pause, so together they pass the pause with no per-member bound (`internal/share`). Found by the `shares` review (PR #136).
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task share-caps (2026-12-21).
   Placement: milestone launch.
 
 - [ ] **#396** Stop a re-added member's old shares serving again `#bug` `#security` *(2026-12-19)*
   Removing a member never sets `deleted_at` on their shares (`internal/member/roster.go`), so adding the same member back makes their unexpired shares serve again with the old tokens. Found by the `share-route` review (PR #138).
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task removal-cleanup (2026-12-21).
   Placement: milestone launch.
 
 - [ ] **#397** Count a cookieless listener once, not once per audio request `#bug` `#infra` *(2026-12-19)*
   A visitor with no cookie is counted as a new listener on every audio request (`internal/share/route.go`), which spends the share's listener budget and can trip the pause for one real person. Related in the same reviews: an IPv6 client on a /48 or larger spreads load across limiter buckets, the limiter caps request rate and not open connections, and one listener counts twice across networks. Found by PRs #138 and #139.
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task share-caps (2026-12-21).
   Placement: milestone launch.
 
 - [ ] **#398** Stop one wrong token or a stale app locking a member out of sign-in `#bug` `#security` *(2026-12-19)*
   The member sign-in limit in `internal/apppass/limit.go` is keyed on the username alone, so one wrong token a minute, or a lost phone still polling with a removed password, keeps that member's token sign-in refused, and one stale app behind a home router can spend the address limit for everyone there. The review asked whether to key the limit on member plus address. Found by the `sign-in` review (PR #123).
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task signin-key (2026-12-21).
   Placement: milestone launch.
 
 - [ ] **#399** Bound successful media requests `#bug` `#security` *(2026-12-19)*
   Nothing limits successful media requests on the single writer. The range case is metered: a request that starts after byte 0 adds its bytes and no track (`internal/volume/meter.go:141-158`), so what is left is a rate bound on media requests. Found by the `meter` review (PR #133).
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task media-bound (2026-12-21).
   Placement: milestone launch.
 
 - [ ] **#400** Drop a removed member's app-password secrets, not just refuse them `#improvement` `#security` *(2026-12-19)*
   Removal leaves the member's app-password secrets stored (`internal/member/roster.go`), and only the tombstone and the revocation epoch refuse them, so a regression in either check makes the old credentials work again. Found by the `credential-admin` review (PR #125).
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task removal-cleanup (2026-12-21).
   Placement: milestone launch.
 
 - [ ] **#401** Store share tokens as the lookup hash only `#improvement` `#security` *(2026-12-19)*
   `0020_shares.sql` stores the 16-byte share token in plaintext beside its SHA-256 lookup, so a read of the state database or a restore copy yields every working share link. Found by the `share-route` review (PR #138).
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task share-store (2026-12-21).
   Placement: milestone launch.
 
 - [ ] **#402** Keep share tokens out of the shell's refusal log `#bug` `#security` *(2026-12-19)*
   `boundedPath` in `internal/serve/shell.go` writes the request path to the refusal log, and under record 0088 the path holds the share token, so anyone reading the journal can replay a live link. Found by PRs #136, #138, and #139; the Caddy side is household-it #101.
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task serve-headers (2026-12-21).
   Placement: milestone launch.
 
 - [ ] **#404** Stop hourly deltas revealing an album zip's size `#bug` `#security` *(2026-12-19)*
   On a quiet server the hourly deltas of `week_streams` and its band crossings can recover an album zip's size, which undoes the rounding the track-count banding added. Found by the `volume-ops` review (PR #135).
+  Left out of spec docs/specs/2026-12-21-launch-hardening.md (2026-12-21): `internal/ops/opshttp/volume_test.go:263` pins `WeekStreams: 4` in a path the member-state chain owns, and rounding to 25 still lets band crossings bound a zip's track count. It needs a remedy the crossings cannot bound.
   Placement: milestone launch.
 
 - [ ] **#405** Give an admin on a phone a way to the admin pages `#bug` `#infra` *(2026-12-19)*
@@ -274,6 +291,7 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 
 - [ ] **#391** Cap copy size and keep free space on the state volume `#improvement` `#infra` *(2026-12-18)*
   Nothing caps the size of a lossy copy or keeps free space on the state volume, and quotas don't charge copies, so a large library can fill the volume. Found by the `copies-encode` review (PR #128, finding M1); its eight Low findings stay in that pull request's body.
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task copy-cap (2026-12-21).
   Placement: milestone launch.
 
 - [ ] **#383** Require a recent sign-in to mint an app password `#improvement` `#security` *(2026-12-18)*
@@ -282,10 +300,12 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 
 - [ ] **#384** Keep a restore from bringing back removed app passwords `#bug` `#security` *(2026-12-18)*
   A restore onto the same box brings back app passwords removed after its snapshot, so a removed credential signs in again. It needs an auth-leaf record or an epoch bump on restore. Found by the `app-passwords` review (PR #121, finding M3).
+  Left out of spec docs/specs/2026-12-21-launch-hardening.md (2026-12-21), a judgment call Geoff may reverse: the operator's backup holds the auth leaf (#198, #103), so a restore brings the epochs back too.
   Placement: milestone launch.
 
 - [ ] **#385** Name a lost app-password key file in a doctor row `#improvement` `#security` *(2026-12-18)*
   Serve mints a new key without a word when the key file is gone, and every stored app password then reads unreadable. `credential-admin`'s doctor row should name it. Found by the `app-passwords` review (PR #121, finding L3).
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task key-doctor (2026-12-21).
   Placement: milestone launch.
 
 - [ ] **#386** Fix the app-password page's cap and refusal lines `#bug` `#infra` *(2026-12-18)*
@@ -301,6 +321,7 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   Placement: milestone launch.
 
 - [ ] **#43** The `;`-segment and case-variant prefix gaps and the percent-encoding ban revisit are still open: UNI-H2, L-20, L-21, and L-51 landed in `playback` (PRs #130 and #134), and no playback change touches `internal/serve`'s prefix handling. Carried from the alignment pass, 2026-10-11 #streamer #milestone:launch *(swept 2026-11-30)*
+  Reworded 2026-12-21: the `;`-segment and case-variant gaps are taken by spec docs/specs/2026-12-21-launch-hardening.md, task serve-headers; the percent-encoding ban revisit stays here.
   Placement: milestone launch.
 
 - [ ] **#369** Look for an accepted Library album with no release before the first deploy `#bug` `#infra` *(2026-12-16)*
@@ -310,6 +331,7 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 - [ ] **#351** Documents send no `Cross-Origin-Opener-Policy` `#security` *(2026-12-16)*
   A page that opened the sign-in link's tab can swap its token before the member clicks. Set the header in
   `internal/serve/headers.go`. Found by `link-fragment`'s security review (PR #105), finding L4.
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task serve-headers (2026-12-21).
   Placement: milestone launch.
 - [ ] **#349** Rewrite the runbook's "Keep the sign-in link out of the access log" (`docs/server-runbook.md:702`) after `link-fragment` merges. `#docs` *(2026-12-16)*
   The section describes the query token; the fragment makes the access-log mitigation moot. `deploy-orpheus` held
@@ -328,6 +350,7 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   A failed `daemon-reload` or a dropped ssh after the `mv` leaves the new binary live with no table. The next run
   keeps that binary as `.kept`, and a serve restart there makes the `cp -p` restore fail. An EXIT trap and an `mv
   -f` restore fix both; the spec named neither. Found by `deploy-orpheus` (PR #103), review finding M2.
+  Left out of spec docs/specs/2026-12-21-launch-hardening.md (2026-12-21): `deploy.sh` writes only to orpheus and shell takes no behavior tests, so no workstation check can show the rollback runs.
   Placement: milestone launch.
 - [ ] **#344** Loopback trust covers every local process on orpheus. `#security` `#ops` *(2026-12-16)*
   With the trusted-proxy rows rendered, a local process can set `X-Forwarded-For` to dodge the per-client sign-in
@@ -618,6 +641,7 @@ Items that wait for work on a named path.
   `RemoveIPC=` clears the `music` user's IPC objects when the last unit running as `music` stops; it has no effect
   today. Suggested text: `# serve uses no SysV or POSIX IPC. On stop, the music user's IPC objects are removed
   once no unit runs as music.` Found by `unit-hardening` (PR #104).
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task serve-unit (2026-12-21).
   Placement: on touch `systemd/dubplate-server-serve.service`.
 - [ ] **#336** Rule on the duplicate check an incomplete album gets past `#bug` `#upload` *(2026-12-15)*
   With `DUBPLATE_INTAKE_ACCEPT_INCOMPLETE` on, an album that lacks one track of a release the library already holds
@@ -1043,6 +1067,30 @@ Items that wait for work on a named path.
 
 Swept first. Each sweep places these items or drops them.
 
+- [ ] **#437** Give `ConfirmDialog.svelte` an `aria-describedby` `#bug` `#web` `#a11y` *(2026-12-21)*
+  The dialog's body text is not tied to the dialog, so a screen reader announces only the title. Found by the decision-queue mockup (`docs/research/2026-12-21-decision-queue-mockup/`).
+  Placement: unplaced.
+
+- [ ] **#438** Bring `Sleeve.svelte`'s 300 ms slide into W9.3's motion band `#improvement` `#web` *(2026-12-21)*
+  The sleeve's slide runs 300 ms, outside the web surface standard's W9.3 band. Found by the decision-queue mockup.
+  Placement: unplaced.
+
+- [ ] **#439** Give member-state's hover rules a `:focus-visible` twin `#bug` `#web` `#a11y` *(2026-12-21)*
+  A keyboard user does not see the change a pointer sees on the member-state rows and menus. Found by the decision-queue mockup.
+  Placement: unplaced.
+
+- [ ] **#440** Build W7.8's guarded-button override so a busy label reads `#bug` `#web` `#a11y` *(2026-12-21)*
+  daisyUI's disabled look on `aria-disabled` leaves a busy label such as "Checking…" at 1.47:1 by day and 1.74:1 at night. The decision-queue mockup proposes the rule in `proposed-components.css`.
+  Placement: unplaced.
+
+- [ ] **#441** Raise the night primary button's contrast on a row panel `#bug` `#web` `#a11y` *(2026-12-21)*
+  At night a primary button stands 2.94:1 against the base-200 panel, under WCAG 1.4.11's 3:1, on the live upload row and member-state's panels alike. It is a theme value. Found by the decision-queue mockup's measure pass.
+  Placement: unplaced.
+
+- [ ] **#442** Put `albums-too-long`'s error under its field with the red border `#bug` `#web` *(2026-12-21)*
+  Member-state's mockup puts the note's error above the field with a dark border, against `controls.html`'s Error field and the upload page. Found by the decision-queue mockup's coherence audit.
+  Placement: unplaced.
+
 - [ ] **#427** Cap `getStarred` and a star batch `#improvement` `#security` `#streamer` *(2026-12-21)*
   `stars.Starred` lists every starred item, and `writeStars` takes any number of ids, so one member can make a very large answer or a very large write under the store's one writer. A cap of `maxListSize` (500) on the answer and on ids a request needs a line in the spec's Limits. Found by the `stars` review (PR #150).
   Placement: unplaced.
@@ -1069,6 +1117,7 @@ Swept first. Each sweep places these items or drops them.
 
 - [ ] **#433** Start the serve unit after the clock is set `#improvement` `#infra` *(2026-12-21)*
   A host that boots with its clock far ahead would prune every `app_password_uses` and `served` row before NTP corrects it, and the hourly and per-answer prunes carry the same risk. Add `After=time-sync.target` to the serve unit, a host-side call for household-it. Found by the `prune-history` review (PR #146).
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task serve-unit (2026-12-21).
   Placement: unplaced.
 
 - [ ] **#434** Keep one `wantOK` for the `internal/subsonic` tests `#bug` `#infra` `#streamer` *(2026-12-21)*
@@ -1101,6 +1150,7 @@ Swept first. Each sweep places these items or drops them.
 
 - [ ] **#406** Open a served path without blocking on a FIFO `#bug` `#security` *(2026-12-19)*
   `openRegular` in `internal/subsonic/media.go` calls `root.Open` before the regular-file check, so a FIFO planted in a served path blocks the request goroutine. The leaf is 0700 and service-owned. Found by the `stream-copies` review (PR #132).
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md: tasks share-caps (the share route) and media-bound (`openRegular`) (2026-12-21).
   Placement: unplaced.
 
 - [ ] **#407** Make folder ids unguessable and guard `wire_id` updates `#improvement` `#security` *(2026-12-19)*
@@ -1162,6 +1212,7 @@ Swept first. Each sweep places these items or drops them.
 
 - [ ] **#388** Stop logging a refused username as typed `#bug` `#security` *(2026-12-18)*
   `internal/subsonic/server.go` logs a refused username as typed, so a member who pastes an app password into the username field puts it in the log. Low severity, and it predates the `sign-in` task. Found in `sign-in` (PR #123).
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task media-bound (2026-12-21).
   Placement: unplaced.
 
 - [ ] **#389** Share the sign-in limiter with `internal/auth` `#improvement` `#infra` *(2026-12-18)*
@@ -1224,6 +1275,7 @@ Swept first. Each sweep places these items or drops them.
 - [ ] **#227** The serve unit has no `MemoryMax=` and its env template no `GOMEMLIMIT`. `#improvement` `#infra` *(2026-12-10)*
   A picture decode can peak near 450 MB on orpheus, which the household shares. Setting both needs orpheus's RAM and a
   row in `env/dubplate-server.env.template`. Found by `picture-store` (PR #53).
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task serve-unit (2026-12-21).
   Placement: unplaced.
 
 - [ ] **#229** A pseudo-release match stores credits that lack the barcode and Discogs links. `#improvement` `#pipeline` *(2026-12-10)*

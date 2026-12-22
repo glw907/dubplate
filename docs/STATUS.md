@@ -39,14 +39,22 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    dubplate PR #140, both merged 2026-12-20). Launch prompt:
    `Start the chain for docs/specs/2026-12-19-member-state.md by building-from-specs "Chains" with a usage ceiling of 95 percent: run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-19-member-state.md, by building-from-specs "Chains".`
    The rest of `queue` (the decision queue, slice 8) has no spec yet. #390 and #391 must land before `launch`.
-3. Spec `docs/specs/2026-12-15-launch-groundwork.md` is built (PRs #102 to #105, 2026-12-16): nothing reached
+3. Spec `docs/specs/2026-12-21-launch-hardening.md` is approved (Geoff, 2026-12-21): nine Go and systemd tasks
+   from the `launch` security findings, on files the member-state chain does not touch, so the two chains run side
+   by side. It caps its own tasks at two and both chains at three, and stops launching at 90 percent. Its evidence is
+   `docs/research/2026-12-21-launch-hardening.md`. Launch prompt:
+   `Start the chain for docs/specs/2026-12-21-launch-hardening.md by building-from-specs "Chains" with a usage ceiling of 90 percent: run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-21-launch-hardening.md, by building-from-specs "Chains".`
+   The decision-queue design (asks, reports, and repairs; the rest of `queue` but slice 8) is in its mockup, on
+   branch `worktree-agent-a1c989ddafa8ca712`; the admin page's name is still open. Its spec builds after
+   member-state ends, and its records start at 0100.
+4. Spec `docs/specs/2026-12-15-launch-groundwork.md` is built (PRs #102 to #105, 2026-12-16): nothing reached
    orpheus. Its findings are BACKLOG #344 to #353; it closed #13, #106, #107, #204, and #337.
-4. Workstation PR #334 (`internal/catalog/**` in dubplate's Ask-only list, a glob `main` already carries) waits for
+5. Workstation PR #334 (`internal/catalog/**` in dubplate's Ask-only list, a glob `main` already carries) waits for
    Geoff. The dotfiles gate is red on `main`: cairn-cms's Ask-only list lacks `cloudflare.config.ts` (PR #353's body).
-5. Supporters, buy links, the artist's website, and each member's mark belong to `library` (#332); uploaded profile
+6. Supporters, buy links, the artist's website, and each member's mark belong to `library` (#332); uploaded profile
    pictures are in `IDEAS.md`. A fuller copy of an incomplete album waits for `queue`'s replace decision.
-6. At `launch`, Geoff enters the Discogs token on "Covers and photos"; no template row or shell step carries it.
-7. A full backlog sweep is due (`check-backlog --due`); findings #223 to #327 stay unplaced until it runs.
+7. At `launch`, Geoff enters the Discogs token on "Covers and photos"; no template row or shell step carries it.
+8. A full backlog sweep is due (`check-backlog --due`); findings #223 to #327 stay unplaced until it runs.
 
 ## Open decisions
 - The repo is public on GitHub and stays so (Geoff, 2026-11-10). Open under it: BACKLOG #96's question of whether
