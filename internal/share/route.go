@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/glw907/dubplate/internal/catalog"
@@ -184,26 +185,26 @@ func (rt *route) resolve(ctx context.Context, token string) (standing, error) {
 	return sh, nil
 }
 
-// listener returns the request's listener cookie, or a new one, set on
-// the answer, when the request carries none that is well formed. A
-// request with no cookie is a new listener.
+// listener returns the request's listener cookie. A request that carries
+// none that is well formed is given a new one on its answer, and listener
+// returns "": the new value counts only once a request brings it back, so
+// a client that keeps no cookie is one listener, not one a request.
 func (rt *route) listener(w http.ResponseWriter, r *http.Request) string {
 	if c, err := r.Cookie(listenerCookie); err == nil && wellFormed(c.Value) {
 		return c.Value
 	}
 	raw := make([]byte, 16)
 	_, _ = rand.Read(raw) // crypto/rand.Read never returns an error
-	value := base64.RawURLEncoding.EncodeToString(raw)
 	http.SetCookie(w, &http.Cookie{
 		Name:     listenerCookie,
-		Value:    value,
+		Value:    base64.RawURLEncoding.EncodeToString(raw),
 		Path:     rt.cfg.Prefix + "/" + RouteName + "/",
 		MaxAge:   int(maxLife / time.Second),
 		Secure:   true,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 	})
-	return value
+	return ""
 }
 
 // wellFormed reports whether v could be a listener cookie the route
@@ -474,9 +475,11 @@ func (rt *route) missingCopy(w http.ResponseWriter, err error) {
 	answerState(w, http.StatusNotFound, "not_ready")
 }
 
-// openRegular opens name under root when it is a regular file.
+// openRegular opens name under root when it is a regular file. Its
+// O_NONBLOCK keeps a FIFO at name from holding the open, which would
+// otherwise wait for a writer.
 func openRegular(root *os.Root, name string) (*os.File, fs.FileInfo, error) {
-	file, err := root.Open(name)
+	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -532,7 +535,9 @@ func answerJSON(w http.ResponseWriter, status int, v any) {
 // cookie and the key their client address is limited under. A cookie
 // copied to other networks then counts once on each, so a value a
 // script fixes cannot stand for a crowd; a phone that changes networks
-// counts twice, which pauses a share sooner, never later.
+// counts twice, which pauses a share sooner, never later. With no cookie
+// the address key counts alone, so every cookieless listener behind one
+// address is one listener.
 func listenerKey(address, cookie string) []byte {
 	key := sha256.Sum256([]byte(addressKey(address) + "\n" + cookie))
 	return key[:]

@@ -31,6 +31,7 @@ type mail struct {
 // route over them.
 type routeFixture struct {
 	h       *store.Handle
+	dir     string
 	svc     *Service
 	handler http.Handler
 	share   Share
@@ -60,7 +61,7 @@ func newRouteFixture(t *testing.T) *routeFixture {
 	if err != nil {
 		t.Fatalf("AddMember bo: %v", err)
 	}
-	f := &routeFixture{h: h, track: id.New()}
+	f := &routeFixture{h: h, dir: dir, track: id.New()}
 	key := bytes.Repeat([]byte{0x5a}, 16)
 	err = h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
 		coll, sub, album := id.New(), id.New(), id.New()
