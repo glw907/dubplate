@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -33,25 +32,14 @@ const (
 // library, each "Record n" by Artist, from vinyl; only album 51 has a
 // cover. ana wrote the note on album 51, and dan the one on album 50.
 type noteFixture struct {
-	h      *store.Handle
-	mounts map[string]http.Handler
+	h *store.Handle
+	memberMounts
 }
 
 func newNoteFixture(t *testing.T) *noteFixture {
 	t.Helper()
-	h, err := store.OpenServe(t.Context(), t.TempDir(), store.ServeOptions{
-		BusyTimeout: 5 * time.Second, MigrationWait: 30 * time.Second, Keep: 1, Logger: slog.New(slog.DiscardHandler),
-	})
-	if err != nil {
-		t.Fatalf("OpenServe: %v", err)
-	}
-	t.Cleanup(func() { _ = h.Close() })
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	if err := h.Update(ctx, seedNotes); err != nil {
-		t.Fatalf("seed the fixture: %v", err)
-	}
-	f := &noteFixture{h: h, mounts: map[string]http.Handler{}}
+	h := seededStore(t, seedNotes)
+	f := &noteFixture{h: h, memberMounts: memberMounts{}}
 	service := notesops.New(h, time.Now)
 	for _, m := range []struct {
 		name, user string
@@ -63,7 +51,7 @@ func newNoteFixture(t *testing.T) *noteFixture {
 		if err != nil {
 			t.Fatalf("NewMount: %v", err)
 		}
-		f.mounts[m.name] = mounted
+		f.memberMounts[m.name] = mounted
 	}
 	return f
 }
@@ -132,15 +120,6 @@ func seedNotes(ctx context.Context, tx *store.Tx) error {
 		}
 	}
 	return nil
-}
-
-// post sends op as who and returns the status and the body.
-func (f *noteFixture) post(who string, op ops.Op, body string) (int, string) {
-	req := httptest.NewRequest(http.MethodPost, mountPrefix+"/api/v1/"+string(op), strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	f.mounts[who].ServeHTTP(rec, req)
-	return rec.Code, strings.TrimSpace(rec.Body.String())
 }
 
 // albumWire is album n's id on the wire.

@@ -17,6 +17,7 @@ import (
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/reject"
 	"github.com/glw907/dubplate/internal/serve"
+	"github.com/glw907/dubplate/internal/store"
 )
 
 // testHandle is a well-formed record id: 32 lowercase hex characters.
@@ -415,6 +416,37 @@ func grant(who identity.Identity, p ops.Privilege) Verifier {
 	return func(http.ResponseWriter, *http.Request) (identity.Actor, ops.Privilege, error) {
 		return identity.NetworkActor(who, annAnchor, "192.0.2.1"), p, nil
 	}
+}
+
+// seededStore opens a new store holding the rows seed writes.
+func seededStore(t *testing.T, seed func(context.Context, *store.Tx) error) *store.Handle {
+	t.Helper()
+	h, err := store.OpenServe(t.Context(), t.TempDir(), store.ServeOptions{
+		BusyTimeout: 5 * time.Second, MigrationWait: 30 * time.Second, Keep: 1, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatalf("OpenServe: %v", err)
+	}
+	t.Cleanup(func() { _ = h.Close() })
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	if err := h.Update(ctx, seed); err != nil {
+		t.Fatalf("seed the store: %v", err)
+	}
+	return h
+}
+
+// memberMounts holds, by member, a mount that admits every request as
+// that member.
+type memberMounts map[string]http.Handler
+
+// post sends op as who and returns the status and the body.
+func (m memberMounts) post(who string, op ops.Op, body string) (int, string) {
+	req := httptest.NewRequest(http.MethodPost, mountPrefix+"/api/v1/"+string(op), strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	m[who].ServeHTTP(rec, req)
+	return rec.Code, strings.TrimSpace(rec.Body.String())
 }
 
 // admitAnn admits every request as ann, granted admin.

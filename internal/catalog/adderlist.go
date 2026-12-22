@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
@@ -18,7 +20,9 @@ type AddedAlbum struct {
 	// Cover is the album's cover, as [Art] names it, nil when it has none.
 	Cover    []byte
 	Admitted time.Time
-	Adder    Adder
+	User     identity.UserID
+	// AdderName and Source are as an [Adder]'s Name and Source.
+	AdderName, Source string
 }
 
 // An AddedQuery names one page of albums: the ones User added, or, with
@@ -50,10 +54,10 @@ func AddedAlbums(ctx context.Context, h *store.Handle, v Viewer, q AddedQuery) (
 	albums, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (AddedAlbum, error) {
 		var a AddedAlbum
 		var admitted int64
-		err := rows.Scan(&a.ID, &a.Title, &a.Artist, &a.Cover, &admitted, &a.Adder.User, &a.Adder.Name, &a.Adder.Source, &a.Adder.ReleaseID)
+		err := rows.Scan(&a.ID, &a.Title, &a.Artist, &a.Cover, &admitted, &a.User, &a.AdderName, &a.Source)
 		a.Admitted = store.TimeFromMicros(admitted)
 		return a, err
-	}, `SELECT a.id, a.title, a.artist, a.cover_hash, a.admitted_at, a.user_id, u.display_name, a.source, coalesce(a.mb_release_id, '')
+	}, `SELECT a.id, a.title, a.artist, a.cover_hash, a.admitted_at, a.user_id, u.display_name, a.source
 		FROM (`+page(`a.id`, `albums a`, where, albumOrders[Newest])+`) p
 		JOIN albums a ON a.id = p.id JOIN users u ON u.id = a.user_id ORDER BY p.n`, append(args, q.Page.Count, q.Page.Offset)...)
 	if err != nil {
@@ -63,14 +67,21 @@ func AddedAlbums(ctx context.Context, h *store.Handle, v Viewer, q AddedQuery) (
 }
 
 // albumHits selects the albums [Search] finds for text, by title or by
-// an artist they credit, as [hits] does.
+// an artist they credit, as [hits] does, or returns "" for text that
+// finds everything. A control character reads as a space, because the
+// index's query language ends at a NUL.
 func albumHits(text string) (string, []any) {
-	key := SortKey(text, "", nil)
-	match := trigramQuery(key)
-	artists, artistArgs := hits(key, match, "artist", "artists", "sort_key", "")
-	if artists == "" {
+	key := SortKey(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, text), "", nil)
+	if key == "" {
 		return "", nil
 	}
+	match := trigramQuery(key)
+	artists, artistArgs := hits(key, match, "artist", "artists", "sort_key", "")
 	found, args := hits(key, match, "album", "albums", "title_sort_key",
 		` UNION ALL SELECT album_id, 2 FROM album_artists WHERE artist_id IN (SELECT ref FROM (`+artists+`))`)
 	return found, append(args, artistArgs...)

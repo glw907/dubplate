@@ -1541,11 +1541,7 @@ components:
         source: { type: string }
         note: { type: string, description: "Empty when the album has no note the caller may read." }
         yours: { type: boolean, description: "Whether the caller added the album." }
-        adder_display_name:
-          description: Who added the album; null unless the request set all.
-          oneOf:
-            - { type: string }
-            - { type: "null" }
+        adder_display_name: { $ref: "#/components/schemas/NullableString", description: "Who added the album; null unless the request set all." }
     ListMyAlbumsResponse:
       type: object
       required: [albums, total]

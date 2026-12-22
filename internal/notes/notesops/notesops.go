@@ -9,9 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
-	"unicode"
 
 	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/id"
@@ -62,7 +60,7 @@ func (s *Service) ListMyAlbums(ctx context.Context, actor identity.Actor, grante
 		return ops.ListMyAlbumsResponse{}, err
 	}
 	albums, total, err := catalog.AddedAlbums(ctx, s.h, viewer, catalog.AddedQuery{
-		User: caller, All: req.All, Text: searchText(req.Search), Page: catalog.Page{Count: pageSize, Offset: req.Offset},
+		User: caller, All: req.All, Text: req.Search, Page: catalog.Page{Count: pageSize, Offset: req.Offset},
 	})
 	if err != nil {
 		return ops.ListMyAlbumsResponse{}, err
@@ -80,29 +78,18 @@ func (s *Service) ListMyAlbums(ctx context.Context, actor identity.Actor, grante
 	resp := ops.ListMyAlbumsResponse{Albums: make([]ops.NotedAlbum, 0, len(albums)), Total: total}
 	for _, a := range albums {
 		row := ops.NotedAlbum{
-			AlbumID: a.ID, Title: a.Title, Artist: a.Artist, AddedAt: a.Admitted, Source: a.Adder.Source,
-			Note: written[a.ID], Yours: a.Adder.User == caller,
+			AlbumID: a.ID, Title: a.Title, Artist: a.Artist, AddedAt: a.Admitted, Source: a.Source,
+			Note: written[a.ID], Yours: a.User == caller,
 		}
 		if a.Cover != nil {
 			row.CoverHash = new(hex.EncodeToString(a.Cover))
 		}
 		if req.All {
-			row.AdderDisplayName = new(a.Adder.Name)
+			row.AdderDisplayName = new(a.AdderName)
 		}
 		resp.Albums = append(resp.Albums, row)
 	}
 	return resp, nil
-}
-
-// searchText is a search as the catalog reads it. The index's query
-// language ends at a NUL, so a control character becomes a space.
-func searchText(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, s)
 }
 
 // SetAlbumNote implements [ops.AlbumNotes].
