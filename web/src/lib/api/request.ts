@@ -33,8 +33,8 @@ export function serverURL(path: string): string {
  * One call's result. `ok` carries the endpoint's answer, decoded.
  * `refused` is a JSON error body (`{ error: { code, detail? } }`), so
  * `code` and `detail` are the server's, and `error` is the whole error
- * object, for the fields an operation adds (`rejects`). `cross_origin` is the origin
- * check's 403 (`internal/serve/origin.go`), `network_failure` a request
+ * object, for the fields an operation adds (`rejects`). `cross_origin`
+ * is the origin check's 403 (`internal/serve/origin.go`), `network_failure` a request
  * that never reached the server, and `failed` every other answer: one
  * that is not JSON, or not the shape its endpoint promises.
  */

@@ -3,8 +3,9 @@
  * contract `openapi.yaml`), decoded at this boundary into camelCase types.
  *
  * `create_submission` refuses a manifest with `error.rejects`, which
- * `request.ts`'s {@link post} drops, so a refusal is read here into
- * `refused_manifest` with every reason the server listed.
+ * `request.ts`'s {@link post} hands on in the refusal's `error`, so a
+ * refusal is read here into `refused_manifest` with every reason the
+ * server listed.
  */
 import { isRecord, oneOf, post, serverURL, type Failure, type Result } from './request.js';
 
