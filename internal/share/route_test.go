@@ -31,6 +31,7 @@ type mail struct {
 // route over them.
 type routeFixture struct {
 	h       *store.Handle
+	dir     string
 	svc     *Service
 	handler http.Handler
 	share   Share
@@ -60,7 +61,7 @@ func newRouteFixture(t *testing.T) *routeFixture {
 	if err != nil {
 		t.Fatalf("AddMember bo: %v", err)
 	}
-	f := &routeFixture{h: h, track: id.New()}
+	f := &routeFixture{h: h, dir: dir, track: id.New()}
 	key := bytes.Repeat([]byte{0x5a}, 16)
 	err = h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
 		coll, sub, album := id.New(), id.New(), id.New()
@@ -144,6 +145,17 @@ func (f *routeFixture) listen(n int) int {
 	w := httptest.NewRecorder()
 	f.handler.ServeHTTP(w, r)
 	return w.Code
+}
+
+// listeners reads how many listeners the share has counted and whether it
+// is paused.
+func (f *routeFixture) listeners(t *testing.T) (n int, paused bool) {
+	t.Helper()
+	if err := f.h.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM share_listeners WHERE share_id = ?1),
+		paused_at IS NOT NULL FROM shares WHERE id = ?1`, f.share.ID).Scan(&n, &paused); err != nil {
+		t.Fatal(err)
+	}
+	return n, paused
 }
 
 // A pauseStep is one listener's request and what it must meet.
@@ -275,13 +287,6 @@ func TestShareCountsListenersAtTheAudio(t *testing.T) {
 		f.handler.ServeHTTP(w, r)
 		return w.Code
 	}
-	listeners := func() (n int, paused bool) {
-		if err := f.h.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM share_listeners WHERE share_id = ?1),
-			paused_at IS NOT NULL FROM shares WHERE id = ?1`, f.share.ID).Scan(&n, &paused); err != nil {
-			t.Fatal(err)
-		}
-		return n, paused
-	}
 	steps := []struct {
 		name              string
 		method, addr, rng string
@@ -298,7 +303,7 @@ func TestShareCountsListenersAtTheAudio(t *testing.T) {
 		if got := send(s.method, s.addr, s.rng); got != s.want {
 			t.Errorf("%s: %d, want %d", s.name, got, s.want)
 		}
-		if n, paused := listeners(); n != s.wantCounted || paused != s.wantPaused {
+		if n, paused := f.listeners(t); n != s.wantCounted || paused != s.wantPaused {
 			t.Errorf("%s: %d listeners, paused %v; want %d, %v", s.name, n, paused, s.wantCounted, s.wantPaused)
 		}
 	}

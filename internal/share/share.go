@@ -31,6 +31,10 @@ const (
 	maxLife     = 30 * 24 * time.Hour
 )
 
+// maxLive is the most live shares a member keeps. A live share is one
+// whose link still serves: not deleted, and not yet expired.
+const maxLive = 20
+
 // firstPause is the listener count that first pauses a share. The one
 // resume doubles it.
 const firstPause = 50
@@ -51,6 +55,9 @@ var (
 	// or a share that is not theirs or is deleted. Each is one error, so
 	// no answer tells a hidden row from a missing one.
 	ErrNotFound = errors.New("nothing the member can see has that id")
+	// ErrCapped reports a write that would leave the member more live
+	// shares than they may keep.
+	ErrCapped = errors.New("the member has every live share they may keep")
 )
 
 // A Share is one of a member's shared links. Exactly one of Track and
@@ -99,7 +106,8 @@ func New(cfg Config) *Service {
 // album owner can see, and returns it. A raw id is a catalog id or a
 // music folder's wire id. expires is the expiry asked for, zero for
 // none, and is clamped from the share's creation. It returns
-// [ErrNotShareable] or [ErrNotFound] for an item it refuses.
+// [ErrNotShareable] or [ErrNotFound] for an item it refuses, and an
+// error wrapping [ErrCapped] when owner has 20 live shares.
 func (s *Service) Create(ctx context.Context, owner string, items []string, description string, expires time.Time) (Share, error) {
 	if len(items) != 1 {
 		return Share{}, ErrNotShareable
@@ -134,6 +142,9 @@ func (s *Service) Create(ctx context.Context, owner string, items []string, desc
 		if err != nil {
 			return err
 		}
+		if err := checkCap(ctx, tx, user, now); err != nil {
+			return err
+		}
 		_, err = tx.Exec(ctx, `INSERT INTO shares (id, user_id, lookup, track_id, album_id, description,
 			created_at, expires_at, pause_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			sh.ID, user, lookup[:], nullable(track), nullable(album), sh.Description,
@@ -144,6 +155,21 @@ func (s *Service) Create(ctx context.Context, owner string, items []string, desc
 		return Share{}, fmt.Errorf("write a share: %w", err)
 	}
 	return sh, nil
+}
+
+// checkCap returns [ErrCapped] when user can have no further live share
+// at now. It counts in the transaction that adds the share, so two
+// writes cannot both take the last place.
+func checkCap(ctx context.Context, tx *store.Tx, user id.ID, now time.Time) error {
+	var live int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM shares WHERE user_id = ? AND deleted_at IS NULL AND expires_at > ?`,
+		user, now.UnixMicro()).Scan(&live); err != nil {
+		return err
+	}
+	if live >= maxLive {
+		return ErrCapped
+	}
+	return nil
 }
 
 // write runs fn in one write transaction, bounded by writeWait.
@@ -199,21 +225,26 @@ type Edit struct {
 // Update applies e to owner's share named raw. A paused share that has
 // not been resumed resumes, with its pause line doubled; one paused a
 // second time stays paused. It returns [ErrNotFound] for a share that is
-// not owner's, is deleted, or does not exist.
+// not owner's, is deleted, or does not exist, and an error wrapping
+// [ErrCapped] when e would revive an expired share past owner's 20 live
+// ones.
 func (s *Service) Update(ctx context.Context, owner, raw string, e Edit) error {
 	shareID, err := id.Parse(raw)
 	if err != nil {
 		return ErrNotFound
 	}
-	now := s.cfg.Now()
 	err = s.write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		// Read here, after the wait for the writer: a share that expired
+		// during the wait is revived, not extended, and meets the cap.
+		now := s.cfg.Now()
+		var user id.ID
 		var created, expires, pauseAt int64
 		var description string
 		var pausedAt, resumedAt sql.NullInt64
-		err := tx.QueryRow(ctx, `SELECT s.created_at, s.expires_at, s.description, s.pause_at, s.paused_at, s.resumed_at
+		err := tx.QueryRow(ctx, `SELECT s.user_id, s.created_at, s.expires_at, s.description, s.pause_at, s.paused_at, s.resumed_at
 			FROM shares s JOIN users u ON u.id = s.user_id
 			WHERE s.id = ? AND s.deleted_at IS NULL AND u.username = ?`, shareID, owner).
-			Scan(&created, &expires, &description, &pauseAt, &pausedAt, &resumedAt)
+			Scan(&user, &created, &expires, &description, &pauseAt, &pausedAt, &resumedAt)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -224,7 +255,13 @@ func (s *Service) Update(ctx context.Context, owner, raw string, e Edit) error {
 			description = clean(*e.Description)
 		}
 		if e.Expires != nil {
+			was := expires
 			expires = clamp(store.TimeFromMicros(created), now, *e.Expires).UnixMicro()
+			if was <= now.UnixMicro() && expires > now.UnixMicro() {
+				if err := checkCap(ctx, tx, user, now); err != nil {
+					return err
+				}
+			}
 		}
 		// The first pause resumes on any update; a second one is final.
 		if pausedAt.Valid && !resumedAt.Valid {
