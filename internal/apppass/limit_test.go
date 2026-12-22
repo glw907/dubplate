@@ -105,7 +105,7 @@ func TestSignInLimits(t *testing.T) {
 			t.Errorf("the right password after 10 failures = %v, want ErrRefused", err)
 		}
 		if got, err := f.v.Verify(ctx, Attempt{APIKey: f.password, Address: "198.51.100.2"}); err != nil || got.Username != "amy" {
-			t.Errorf("the right API key after 10 failures = %+v, %v; want amy, under the address limit alone", got, err)
+			t.Errorf("the right API key from another address after 10 failures = %+v, %v; want amy", got, err)
 		}
 		f.clk.advance(59 * time.Second)
 		if _, err := f.v.Verify(ctx, right); !errors.Is(err, ErrRefused) {
