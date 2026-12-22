@@ -40,10 +40,15 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    `Start the chain for docs/specs/2026-12-19-member-state.md by building-from-specs "Chains" with a usage ceiling of 95 percent: run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-19-member-state.md, by building-from-specs "Chains".`
    The rest of `queue` (the decision queue, slice 8) has no spec yet. #390 and #391 must land before `launch`.
 3. Spec `docs/specs/2026-12-21-launch-hardening.md` is approved (Geoff, 2026-12-21): nine Go and systemd tasks
-   from the `launch` security findings, on files the member-state chain does not touch, so the two chains run side
-   by side. It caps its own tasks at two and both chains at three, and stops launching at 90 percent. Its evidence is
-   `docs/research/2026-12-21-launch-hardening.md`. Launch prompt:
+   from the `launch` security findings, on files member-state does not touch. Five are merged (#160, #162, #163,
+   #167, #168). Three pull requests are ready and held for Geoff, each failing a merge term: #161 `serve-headers`
+   and #165 `removal-cleanup` each change one test file outside the task's Files (say "Merge", or add
+   `internal/serve/prefix_test.go` and `cmd/dubplate-server/signin_test.go` to the spec), and #169 `serve-unit`
+   escalated on a runaway ffmpeg under `MemoryHigh=` (the session recommends option A: drop it, add
+   `MemorySwapMax=0` and `OOMPolicy=continue`; that changes call 17). `signin-key` waits for #165. The loop is
+   cancelled. Evidence: `docs/research/2026-12-21-launch-hardening.md`. Launch prompt, after Geoff merges:
    `Start the chain for docs/specs/2026-12-21-launch-hardening.md by building-from-specs "Chains" with a usage ceiling of 90 percent: run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-21-launch-hardening.md, by building-from-specs "Chains".`
+   Merge terms need the advance word again in the new chain tab.
    The decision-queue design (asks, reports, and repairs; the rest of `queue` but slice 8) is in its mockup, on
    branch `worktree-agent-a1c989ddafa8ca712`; the admin page's name is still open. Its spec builds after
    member-state ends, and its records start at 0100.
