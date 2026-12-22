@@ -109,11 +109,11 @@ included.
               {/snippet}
               {#snippet items(close)}
                 {#if many && !album.ownSource}
-                  <li>
+                  <li role="listitem">
                     <button type="button" onclick={() => ownSource(album, close)}>{READY.differentSource}</button>
                   </li>
                 {/if}
-                <li>
+                <li role="listitem">
                   <button type="button" onclick={() => remove(album)}>{READY.remove}</button>
                 </li>
               {/snippet}

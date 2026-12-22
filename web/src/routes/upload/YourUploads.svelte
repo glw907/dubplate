@@ -134,7 +134,7 @@ a route to Unlisted music) focus the row itself.
     </Alert>
   {/if}
   {#if uploads.rows.length > 0}
-    <ul class="list divide-y divide-base-300 bg-base-100">
+    <ul role="list" class="list divide-y divide-base-300 bg-base-100">
       {#each uploads.rows as row (row.submissionId)}
         <UploadRow
           {row}

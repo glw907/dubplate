@@ -705,10 +705,16 @@ export async function uploadRows(kit: Kit): Promise<void> {
     await trigger.click();
     await page.locator('#ready-heading').click();
     const closedOutside = (await panel.count()) === 0;
+    // Opening another row's menu closes this one, and so does tabbing out.
+    await trigger.click();
+    await page.getByRole('button', { name: `${READY.more} Perfidia.flac` }).click();
+    const oneAtATime = (await panel.count()) === 1 && (await trigger.getAttribute('aria-expanded')) === 'false';
+    for (let n = 0; n < 3; n++) await page.keyboard.press('Tab');
+    const closedByTab = (await panel.count()) === 0;
     return {
       fixture: ok && count === 2,
-      property: good && closed && focused && closedOutside,
-      detail: `${detail}; aria-expanded ${collapsed} then ${expanded}; ${found.join(' | ')}; after Escape closed ${closed}, focus on the button ${focused}; closed by an outside click ${closedOutside}`
+      property: good && closed && focused && closedOutside && oneAtATime && closedByTab,
+      detail: `${detail}; aria-expanded ${collapsed} then ${expanded}; ${found.join(' | ')}; after Escape closed ${closed}, focus on the button ${focused}; closed by an outside click ${closedOutside}, by another menu ${oneAtATime}, by Tab ${closedByTab}`
     };
   });
 

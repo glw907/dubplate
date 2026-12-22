@@ -5,13 +5,14 @@ items. The items render only while the menu is open, so a closed menu puts
 nothing in the layout or the tab order. Escape closes it and returns focus
 to the button. A pointer or focus landing outside it closes it, which also
 keeps two menus from standing open at once. The panel is a list: the
-`items` snippet renders `<li>` elements and gets `close`, which an item
-calls before it moves focus elsewhere.
+`items` snippet renders `<li role="listitem">` elements and gets `close`,
+which shuts the menu and puts focus back on the button. An item that sends
+focus elsewhere does so after calling it.
 
 ```svelte
 <Menu id="album-menu" label="More for Two Sevens Clash">
   {#snippet trigger()}<Icon name="dots-three" size={20} />{/snippet}
-  {#snippet items(close)}<li><button type="button" onclick={close}>Remove</button></li>{/snippet}
+  {#snippet items(close)}<li role="listitem"><button type="button" onclick={close}>Done</button></li>{/snippet}
 </Menu>
 ```
 -->
@@ -35,19 +36,25 @@ calls before it moves focus elsewhere.
   let root = $state<HTMLDivElement>();
   let button = $state<HTMLButtonElement>();
 
-  const close = (): void => {
+  // An outside dismissal leaves focus where the member put it. An item's
+  // `close` unmounts the focused item, so it hands focus back to the button.
+  const dismiss = (): void => {
     open = false;
   };
 
+  function close(): void {
+    dismiss();
+    button?.focus();
+  }
+
   function outside(event: Event): void {
-    if (open && event.target instanceof Node && !root?.contains(event.target)) close();
+    if (open && event.target instanceof Node && !root?.contains(event.target)) dismiss();
   }
 
   function escape(event: KeyboardEvent): void {
-    if (!open || event.key !== 'Escape') return;
+    if (!open || event.key !== 'Escape' || event.defaultPrevented) return;
     event.preventDefault();
     close();
-    button?.focus();
   }
 </script>
 
@@ -68,7 +75,8 @@ calls before it moves focus elsewhere.
     {@render trigger()}
   </button>
   {#if open}
-    <ul id={panelId} class="dropdown-content menu menu-panel z-10 w-60 rounded-box bg-base-100 p-2">
+    <!-- The panel names its own text color: a menu on a dark bar would otherwise inherit the bar's. -->
+    <ul id={panelId} role="list" class="dropdown-content menu menu-panel z-10 min-w-60 rounded-box bg-base-100 p-2 text-base-content">
       {@render items(close)}
     </ul>
   {/if}

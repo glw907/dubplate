@@ -238,8 +238,9 @@
   }
 
   /*
-   * A text field is a 44px target. A theme whose field size runs larger
-   * keeps its own height.
+   * A text field is at least a 44px target. Dubplate's themes size one at
+   * 45px through `--size-field`, so this holds only a theme that sizes it
+   * smaller.
    */
   :where(.input) {
     min-height: 2.75rem;
@@ -320,13 +321,14 @@
   }
 
   /*
-   * A menu item is a 44px target with its label centered: DaisyUI 5.8.3
-   * sets `align-content: flex-start`, which leaves a taller item's text
-   * against its top edge.
+   * A menu item is a 44px target with its label centered on one line:
+   * DaisyUI 5.8.3 sets `align-content: flex-start`, which leaves a taller
+   * item's text against its top edge.
    */
-  :where(.menu li > :is(a, button), .menu details > summary) {
+  :where(.menu li > :is(a, button)) {
     min-height: 2.75rem;
     align-content: center;
+    white-space: nowrap;
   }
 
   /* DaisyUI styles a bare list with no corner; the frame takes the box radius cards use. */
