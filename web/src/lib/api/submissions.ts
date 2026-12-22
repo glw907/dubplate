@@ -141,7 +141,12 @@ function wireOf(s: NewSubmission): Record<string, unknown> {
  * `failure`, with any reasons it listed.
  */
 export async function createSubmission(s: NewSubmission): Promise<CreateResult> {
-  const result = await post('api/v1/create_submission', wireOf(s), createdOf, AbortSignal.timeout(CREATE_TIMEOUT_MS));
+  const result = await post(
+    'api/v1/create_submission',
+    wireOf(s),
+    (body, ok) => (ok ? createdOf(body) : undefined),
+    AbortSignal.timeout(CREATE_TIMEOUT_MS)
+  );
   if (result.kind === 'ok') return result;
   if (result.kind !== 'refused') return { kind: 'failure', failure: result, reasons: [] };
   const rejects = rejectsOf(result.error.rejects);
