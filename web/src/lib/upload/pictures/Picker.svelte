@@ -330,10 +330,11 @@ it.
     border-color: var(--ink-primary);
     box-shadow: 3px 3px 0 0 var(--ink-primary);
   }
+  /* The check hangs from the frame's outer edge, 2px in from the corner: the Thumb's border width. */
   .mark {
     position: absolute;
-    top: -0.5rem;
-    right: -0.5rem;
+    top: calc(-0.5rem + 2px);
+    right: calc(-0.5rem + 2px);
     display: none;
     place-items: center;
     width: 1.5rem;
