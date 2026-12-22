@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="mockup.css">
 <script src="copy.js"></script>
 <script src="icons.js"></script>
+<script src="names.js"></script>
 </head>
 <body class="min-h-screen bg-base-100 text-base-content">
 <a id="skip" href="#main" class="skip-link sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:bg-base-100 focus:px-4 focus:py-2 focus:text-base-content"></a>
@@ -57,6 +58,9 @@ function alertBox(tone, head, body = '', more = '') {
 // ---------------------------------------------------------------- the header (member-state's, with the count)
 const ADMIN = q.get('admin') === '1' || scene.startsWith('settle') || scene.startsWith('header-admin');
 let COUNT = 5; // open asks and reports; a scene of Albums to settle sets it from its list
+// The naming comparison (`names`) frames one candidate per header with `cand=<n>`; nothing else reads it.
+const CAND = q.has('cand') ? NAME_CANDIDATES[Number(q.get('cand'))] : null;
+if (CAND) { C.nav_settle = CAND.name; COUNT = 3; }
 const PLACES = [['add', C.nav_add], ['albums', C.nav_albums], ['playlists', C.nav_playlists], ['apps', C.nav_apps]];
 const ADMIN_PLACES = [['settle', C.nav_settle], ['members', C.nav_members], ['settings', C.nav_settings], ['art', C.nav_art], ['volume', C.nav_volume], ['allapps', C.nav_all_apps]];
 const badge = (n, said) => n ? `<span class="badge badge-sm tabular-nums">${n}<span class="sr-only">${said}</span></span>` : '';
@@ -476,10 +480,29 @@ const SCENES = {
                       harder: reportForm('harder', { errors: { kind: C.rp_err_kind } }),
                       herb: reportForm('herb', { kind: 'cover', errors: { form: C.rp_err_gone } }) } })],
   'report-none':   ['report', () => reportPage({ none: 'culture club', mine: ['tsc'] })],
+  // The naming comparison: each candidate in its places, one block each.
+  'name-frame':    ['settle', () => ''],
+  'names':         ['settle', () => namesSheet()],
   // The header.
   'header-admin':  ['settle', () => settlePage({})],
   'header-member': ['report', () => reportPage({})],
 };
+function namesSheet() {
+  COUNT = 3;
+  const frame = (i, extra, cls) => `<div class="${cls}"><iframe title="${esc(NAME_CANDIDATES[i].name)}" src="app.html?scene=name-frame&cand=${i}&admin=1&${extra}&theme=${q.get('theme') || 'day'}"></iframe></div>`;
+  const ask = ITEMS.perry;
+  return `<h1 class="display page-title text-4xl">${NAME_SHEET.title}</h1><p>${NAME_SHEET.lead}</p>` + NAME_CANDIDATES.map((c, i) => `
+    <section class="name-block flow [--flow-space:.75rem]" aria-labelledby="cand-${i}"><h2 id="cand-${i}" class="display text-2xl">${c.name}</h2>
+      <div class="name-frames">
+        <figure><figcaption class="text-sm opacity-80">${NAME_SHEET.header}</figcaption>${frame(i, 'adminmenu=open', 'name-desk')}</figure>
+        <figure><figcaption class="text-sm opacity-80">${NAME_SHEET.phone}</figcaption>${frame(i, 'menu=open', 'name-phone')}</figure>
+      </div>
+      <figure class="rounded-box bg-base-200 p-4 flow [--flow-space:.5rem]"><figcaption class="text-sm opacity-80">${NAME_SHEET.page}</figcaption>
+        <p class="display page-title text-4xl">${c.name}</p><p>${c.intro}</p></figure>
+      <figure class="flow [--flow-space:.25rem]"><figcaption class="text-sm opacity-80">${NAME_SHEET.email}</figcaption>
+        <p class="mail-subject-line">${c.subject(ask.who, ask.album)}</p></figure>
+    </section>`).join('');
+}
 const [active, render] = SCENES[scene] || SCENES['settle'];
 const html = render();
 document.getElementById('header').innerHTML = active === 'mail' ? '' : header(active);

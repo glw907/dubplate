@@ -2,6 +2,9 @@
 // [id, title, what it shows, notes, params for both frames, phone-only params, desktop-only params].
 // Switcher prose, not app copy: the pages' strings are all in copy.js.
 const GROUPS = [
+  ['Naming (not settled)', [
+    ['names', 'Names for “Albums to settle”', 'Six candidates in place: the admin’s header and its menu, the phone menu, the page’s title and intro, and the ask email’s subject. Each intro and subject is reworded for its name.', ['A throwaway comparison: the strings are in names.js, not copy.js, until Geoff picks one.'], { admin: '1' }],
+  ]],
   ['The header', [
     ['header-admin', 'An admin’s header, with the count', 'Desktop: Admin carries the count of open asks and reports, and its menu opens on “Albums to settle” with the same count. Phone: Menu carries the count, and the admin pages follow the member’s under “Admin”.', ['“Report a problem” sits beside Sign out on a wide screen and in Menu on a phone. It is not a fifth place in the second row, which has room for four.'], { admin: '1' }, { menu: 'open' }, { adminmenu: 'open' }],
     ['header-member', 'A member’s header', 'A member sees no count and no Admin. “Report a problem” is current on its own page.', [], {}, { menu: 'open' }, {}],
