@@ -5,6 +5,14 @@ Description=dubplate-server: the web surface, sign-in, and the boundary probe
 # the shipped template, and reaches no outbound host at startup, so it has
 # nothing to wait on from the network.
 #
+# serve deletes old app-password uses and served-volume rows by the clock,
+# so a boot with the clock far ahead would delete rows that are still
+# current. This line only orders the start: systemd.special(7) says to
+# order after the target "but not pull it in". On orpheus
+# chrony-wait.service pulls it in and holds it until the clock is set.
+# While that service is disabled, the line orders nothing.
+After=time-sync.target
+
 # A crash loop must end in "failed" rather than restart forever: 30
 # restarts inside 300s leaves room for transient start failures and still
 # stops a real crash loop.
@@ -27,6 +35,19 @@ RestartSec=5
 # Serve drains in-flight requests for up to 25 seconds on stop, so the
 # unit's own stop timeout sits above it as the backstop.
 TimeoutStopSec=30
+
+# orpheus has 7.58 GiB of memory and the household shares it. One picture
+# decode can peak near 450 MB, and serve runs one at a time, so
+# GOMEMLIMIT, the Go runtime's soft limit, leaves room for a decode beside
+# the rest of the heap. It does not count ffmpeg, whose memory falls in
+# this unit's cgroup: the 256 MiB between it and MemoryHigh= is ffmpeg's
+# share, along with page cache, which the kernel can reclaim. A unit past
+# MemoryHigh= is slowed and reclaimed from. MemoryMax= is the last line:
+# when reclaim can't hold the unit under it, the kernel kills a process
+# here, systemd stops the unit, and Restart= starts it again.
+Environment=GOMEMLIMIT=1GiB
+MemoryHigh=1280M
+MemoryMax=1536M
 
 # Why the grant is five leaves and one volume directory: serve writes its
 # sign-in state under auth.DirPath (DUBPLATE_STATE_DIR plus /auth), its
@@ -71,7 +92,8 @@ ProtectClock=yes
 ProtectHostname=yes
 # Other users' processes are hidden in /proc.
 ProtectProc=invisible
-# serve uses no SysV IPC, so nothing survives a stop.
+# serve uses no SysV or POSIX IPC. On stop, the music user's IPC objects are
+# removed once no unit runs as music.
 RemoveIPC=yes
 RestrictNamespaces=yes
 RestrictRealtime=yes
