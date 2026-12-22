@@ -52,3 +52,9 @@
 .need { box-shadow: inset 4px 0 0 0 var(--ink-warning); }
 .bad { box-shadow: inset 4px 0 0 0 var(--ink-error); }
 li.row:focus-visible { outline: 2px solid var(--ink-primary); outline-offset: -2px; }
+
+/* web/src/routes/upload/DropTarget.svelte */
+.drop-target {
+  border: 2px dashed var(--color-base-content);
+  border-radius: var(--radius-box);
+}

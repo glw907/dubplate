@@ -78,7 +78,7 @@ function header(active) {
       <span class="display text-xl xs:text-2xl">dubplate</span></a>
     <div class="ms-auto flex items-center gap-1 xs:gap-2">
       <!-- A place, not an action: it takes the places' link and their current-page bar. -->
-      <div class="max-sm:hidden"><a href="#" class="nav-place" ${cur('report')}>${C.nav_report}</a></div>
+      <a href="#" class="btn btn-ghost px-3 text-neutral-content max-sm:hidden" ${cur('report')}>${C.nav_report}</a>
       <button type="button" class="btn btn-ghost px-3 text-neutral-content max-sm:hidden">${C.nav_sign_out}</button>
       <div class="sm:hidden">
         <button type="button" class="btn btn-ghost gap-2 px-3 text-neutral-content" aria-expanded="${menuOpen}">${icon('list', '', 20)}${C.nav_menu}${buttonCount}</button>
@@ -122,16 +122,17 @@ const noteLine = (t, whole = false) => t ? `<p class="mt-1.5 text-sm ${whole ? '
 function field({ id, label, hint = '', error = '', value = '', kind = 'input', opt = false, narrow = false, options = [], ph = '' }) {
   const desc = [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(' ');
   const aria = `${desc ? `aria-describedby="${desc}"` : ''} ${error ? 'aria-invalid="true"' : ''}`;
+  // An errored field takes the Error field's red rule (controls.html), and its line sits under it (NoMatch, AlbumNames).
   const control = kind === 'textarea'
-    ? `<textarea id="${id}" class="textarea note-field w-full text-base" ${aria}>${value}</textarea>`
+    ? `<textarea id="${id}" class="textarea note-field w-full text-base ${error ? 'textarea-error' : ''}" ${aria}>${value}</textarea>`
     : kind === 'select'
-      ? `<select id="${id}" class="select w-full sm:max-w-xs" ${aria}>${options.map(([v, t]) => `<option ${v === value ? 'selected' : ''}>${t}</option>`).join('')}</select>`
-      : `<input id="${id}" class="input ${narrow ? 'w-32' : 'w-full'}" autocomplete="off" ${kind === 'year' ? 'inputmode="numeric"' : ''} value="${esc(value)}" ${ph ? `placeholder="${ph}"` : ''} ${aria}>`;
-  return `<div class="flex flex-col gap-1">
+      ? `<select id="${id}" class="select w-full sm:max-w-xs ${error ? 'select-error' : ''}" ${aria}>${options.map(([v, t]) => `<option ${v === value ? 'selected' : ''}>${t}</option>`).join('')}</select>`
+      : `<input id="${id}" class="input ${narrow ? 'w-32' : 'w-full'} ${error ? 'input-error' : ''}" autocomplete="off" ${kind === 'year' ? 'inputmode="numeric"' : ''} value="${esc(value)}" ${ph ? `placeholder="${ph}"` : ''} ${aria}>`;
+  return `<div class="flex flex-col gap-2">
     <label for="${id}" class="font-semibold">${label}${opt ? ` <span class="font-normal opacity-80">${C.optional}</span>` : ''}</label>
     ${hint ? `<p id="${id}-hint" class="text-sm whitespace-normal opacity-80">${hint}</p>` : ''}
-    ${error ? `<p id="${id}-error" class="text-sm font-semibold whitespace-normal text-ink-error">${error}</p>` : ''}
-    ${control}</div>`;
+    ${control}
+    ${error ? `<p id="${id}-error" class="text-sm font-semibold whitespace-normal text-ink-error">${error}</p>` : ''}</div>`;
 }
 // The choice group (ChoiceGroup.svelte), word for word in its markup.
 function choiceGroup({ id, legend, context = '', choices, value = '', error = '' }) {
@@ -146,7 +147,8 @@ function choiceGroup({ id, legend, context = '', choices, value = '', error = ''
 // In flight: a spinner and a working label, guarded with aria-disabled so focus stays on the button (W7.3, W7.16),
 // as NoMatch.svelte guards its actions while a row acts. The live region voices the working label.
 const busyButton = (cls = 'btn-primary') => announce(C.checking) + `<button type="submit" class="btn ${cls}" aria-disabled="true"><span class="loading loading-spinner loading-sm" aria-hidden="true"></span>${C.checking}</button>`;
-const panelBody = inner => `<div class="flow [--flow-space:.5rem] text-sm [text-wrap:pretty]">${inner}</div>`;
+// A panel's body: member-state's panel type, 14 px on a 21 px line, with hints and errors at text-sm's own line.
+const panelBody = inner => `<div class="flow [--flow-space:.5rem] text-sm leading-normal [text-wrap:pretty]">${inner}</div>`;
 
 // ---------------------------------------------------------------- dates and people
 const D = d => `December\u00a0${d}`;
@@ -207,8 +209,14 @@ function askForm(a, { note = '', error = '' } = {}) {
 // Someone's note in a panel: who wrote it, then their words in quotes, one block in the panel's flow.
 const quoted = (label, text) => `<div><p class="font-semibold">${label}</p><p>“${text}”</p></div>`;
 const adminNote = (who, text) => quoted(C.admin_note(who), text);
+// The drop target (DropTarget.svelte), compact as the page draws it once uploads are listed.
+const dropTarget = `<div class="drop-target flow text-center [--flow-space:.75rem] p-5">
+    <p class="display text-xl">${C.drop_heading}</p><p class="text-sm">${C.drop_or}</p>
+    <div class="flex flex-wrap justify-center gap-2">${btn(C.drop_files, 'btn-primary')}${btn(C.drop_folder)}</div>
+    <p class="text-sm opacity-80">${C.drop_hint}</p></div>`;
 const uploadsPage = rows => `<h1 class="display page-title text-4xl">${C.up_title}</h1>
   <p>${C.up_intro_lead}${SITE}${C.up_intro_accepts}<b>${C.up_intro_format}</b>${C.up_intro_middle}<b>${C.up_intro_size}</b>${C.up_intro_tail}</p>
+  ${dropTarget}
   <section class="flow [--flow-space:.75rem]" aria-labelledby="uploads-heading"><h2 id="uploads-heading" tabindex="-1" class="display text-2xl">${C.up_list}</h2>
     <ul class="list bg-base-100">${rows.join('')}</ul></section>`;
 const millieRow = upRow(MILLIE, { stage: 3, tone: 'good', status: C.st_found });
@@ -406,11 +414,11 @@ const SCENES = {
                     panel: `<p>${C.named_holds('Black Ark Dubplates, Vol. 2, Pressure Sounds, 2019')}</p>` }), millieRow])],
   'up-nohold':   ['add', () => uploadsPage([upRow(PERRY, { tone: 'need', status: C.st_pushed, panel: noMatch(PERRY, { fold: true, value: MB_LINK, error: C.err_no_match(14, 12, C.your_files) }) })])],
   'up-ask':      ['add', () => uploadsPage([upRow(PERRY, { tone: 'need', status: C.st_pushed, panel: askForm(PERRY, { note: ASK_NOTE }) })])],
-  'up-waiting':  ['add', () => uploadsPage([upRow(PERRY, { status: C.st_waiting_admin, panel: `<p>${C.ask_sent(D(TODAY))}</p>${quoted(C.your_note, ASK_NOTE)}${actions(btn(C.nm_cancel_upload, 'btn-ghost', 'aria-describedby="u-perry-name"'))}` }), millieRow])],
+  'up-waiting':  ['add', () => uploadsPage([upRow(PERRY, { status: C.st_waiting_admin, panel: `<p>${C.ask_sent(D(TODAY))}</p>${quoted(C.your_note, ASK_NOTE)}<div class="flex flex-wrap gap-2 pt-1 -ml-3">${btn(C.nm_cancel_upload, 'btn-ghost px-2.5', 'aria-describedby="u-perry-name"')}</div>` }), millieRow])],
   'up-back':     ['add', () => uploadsPage([upRow(PERRY, { tone: 'need', status: C.st_handed_back,
                     panel: `<p>${C.back_more(OTHER_ADMIN, D(TODAY + HOLD_DAYS))}</p>${adminNote(OTHER_ADMIN, BACK_NOTE)}` + noMatch(PERRY, { intro: false }) })])],
   'up-rejected': ['add', () => uploadsPage([upRow({ ...PERRY, album: 'Live on WBAI, 1978' }, { stage: 1, tone: 'bad', status: C.st_not_added,
-                    panel: `<p>${C.rejected_more(OTHER_ADMIN)}</p>${adminNote(OTHER_ADMIN, REJECT_NOTE)}${actions(btn(C.dismiss, 'btn-ghost', 'aria-describedby="u-perry-name"'))}` }), millieRow])],
+                    panel: `<p>${C.rejected_more(OTHER_ADMIN)}</p>${adminNote(OTHER_ADMIN, REJECT_NOTE)}<div class="flex flex-wrap gap-2 pt-1 -ml-3">${btn(C.dismiss, 'btn-ghost px-2.5', 'aria-describedby="u-perry-name"')}</div>` }), millieRow])],
   'up-settled':  ['add', () => uploadsPage([
                     upRow({ ...PERRY, art: 'img/covers/rough-trade-notting-hill.webp' }, { stage: 3, tone: 'good', status: C.st_found, panel: `<p>${C.settled_release(OTHER_ADMIN, 'Black Ark Dubplates, Vol. 2, Pressure Sounds, 2019')}</p>` }),
                     upRow(FARI, { stage: 3, tone: 'good', status: C.st_unlisted, panel: `<p>${C.settled_unlisted(OTHER_ADMIN)}</p>` })])],

@@ -34,6 +34,7 @@
     --font-weight-medium: 500;
     --font-weight-semibold: 600;
     --leading-snug: 1.375;
+    --leading-normal: 1.5;
     --default-transition-duration: 150ms;
     --default-transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
     --default-font-family: var(--font-sans);
@@ -3136,6 +3137,10 @@
     --tw-leading: calc(var(--spacing) * 6);
     line-height: calc(var(--spacing) * 6);
   }
+  .leading-normal {
+    --tw-leading: var(--leading-normal);
+    line-height: var(--leading-normal);
+  }
   .leading-snug {
     --tw-leading: var(--leading-snug);
     line-height: var(--leading-snug);
@@ -3310,6 +3315,12 @@
   }
   @layer daisyui.l1.l2 {
     :is(.input-error), .input-error:focus, .input-error:focus-within {
+      --input-color: var(--color-error);
+    }
+    :is(.select-error), .select-error:focus, .select-error:focus-within, .select-error:open {
+      --input-color: var(--color-error);
+    }
+    :is(.textarea-error), .textarea-error:focus, .textarea-error:focus-within {
       --input-color: var(--color-error);
     }
     .toggle-error:checked, .toggle-error[aria-checked="true"] {

@@ -19,14 +19,14 @@ switches for the palette and an admin's view; `app.html?scene=<id>` renders one 
 
 | File | What it holds |
 | --- | --- |
-| `COMPOSITION.md` | The rules for each page and part, the shared part each one uses, the two new rules, and where each lands in the app |
+| `COMPOSITION.md` | The rules for each page and part, the shared part each one uses, the five new rules, and where each lands in the app |
 | `copy.js` | Every string the pages show, accessible names included: the copy deck the page tasks ship |
 | `app.html` | The pages, one scene at a time |
 | `index.html`, `scenes.js` | The scene switcher, and the scene list it shares with the capture script |
 | `css/app.css` | The app's stylesheet compiled against these pages; rebuild it with `node build-css.mjs` after changing a class |
 | `member-state.css` | A link to member-state's parts, which these pages reuse unchanged |
-| `app-scoped.css` | Copies of the app's scoped styles the pages draw (the sleeve, the row edges) |
-| `proposed-components.css` | The two proposed component-layer rules |
+| `app-scoped.css` | Copies of the app's scoped styles the pages draw (the sleeve, the row edges, the drop target) |
+| `proposed-components.css` | The five proposed rules, each with its reason |
 | `mockup.css` | Scaffolding only: the switcher and the stand-in mail client |
 | `icons.js` | Phosphor bold path data, from the package the app's `icons.ts` copies |
 | `captures/` | Each scene at 390 and 1280 px, and eight scenes in the night palette, the reference images the visual verifier reads |
@@ -34,8 +34,11 @@ switches for the palette and an admin's view; `app.html?scene=<id>` renders one 
 
 `fonts`, `mark`, and `img` link to the uploader mockup's copies. With the folder served, `node capture.mjs` rewrites
 every capture (`--night` for the night palette), and `node measure.mjs` prints each failure and a count: controls
-under 44 px, overflow, text under 4.5:1, classes no stylesheet names, and a button left alone on a wrapped line. The
-last run measured 0 failures over every scene, at both widths, in both palettes. A computed-style diff against
+under 44 px, overflow, text under 4.5:1 (busy and disabled controls included), a raised button whose fill and rule
+both sit under 3:1, classes no stylesheet names, and a button left alone on a wrapped line. The last run found 62
+failures, all of one kind: at night, a primary button on a row panel stands 2.94:1 off the panel, a theme value every
+panel shares (see "Findings for other lanes"). Every other check passed on every scene, at both widths, in both
+palettes. A computed-style diff against
 member-state's "Your albums" scene matched the list frame and shadow, the row's padding and gap, the thumbnail, the
 names, the meta line, the row action, the panel's padding, indent, and fill, the hint, the note field, and the
 buttons. Tab order was walked through `settle-release`, `up-name`, and `report-form`: it follows the reading order,
@@ -96,12 +99,13 @@ Geoff's brief left these open. Each was settled here as the cheapest call to und
     reported any problems" each empty one section of a page that has others (W7.12), not the whole page (W7.1).
 21. **The email carries the track count and the uploader's note.** Beyond the brief's subject, body, and link, both
     help an admin decide from the inbox whether the ask needs them now.
-22. **"Report a problem" is a place link in the header's first row, not a button.** It is a destination, and on its
-    page it carries the current-page bar.
+22. **"Report a problem" takes Sign out's form in the header's first row, and its page draws the current-page bar on
+    that row's bottom edge, under the link.** The header's bottom edge sits under App passwords there.
 
 ## Findings for other lanes
 
-Four things belong to the app or to member-state's parts; `COMPOSITION.md`, "What the accessibility review found
-outside this mockup", has them: `ConfirmDialog.svelte`'s missing `aria-describedby`, `Sleeve.svelte`'s 300 ms slide
-against W9.3's band, member-state's hover rules without a `:focus-visible` sibling, and W7.8's unbuilt override, which
-leaves a guarded button's label faint.
+Six things belong to the app, its theme, or member-state's parts; `COMPOSITION.md`, "What the accessibility review
+found outside this mockup", has them: `ConfirmDialog.svelte`'s missing `aria-describedby`; `Sleeve.svelte`'s 300 ms
+slide against W9.3's band; member-state's hover rules without a `:focus-visible` sibling; W7.8's unbuilt override
+(proposed here); member-state's `albums-too-long` error above the field with a dark rule; and the night primary fill
+at 2.94:1 on a row panel.

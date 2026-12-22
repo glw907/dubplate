@@ -21,10 +21,68 @@
 }
 
 /*
+ * The upload row keeps its own vertical rhythm inside ListRow: 16 px above and below the names (the live row's
+ * `p-4`), and its panel 4 px up into that space and 16 px clear of the next row (`-mt-1 mb-4`).
+ */
+.row:has(> .row-main > .sleeve) > .row-main {
+  padding-block: 1rem;
+}
+
+.row:has(> .row-main > .sleeve) > .row-panel {
+  margin-top: -0.25rem;
+  margin-bottom: 1rem;
+}
+
+/*
  * A count on the header's dark bar: the squared outline badge in the bar's own ink. The component layer's badge
  * inks in base-content, which by day is the bar's own fill (1:1). In a menu, on base-100, the badge keeps its
  * stock ink.
  */
 .site-header :is(.nav-place, .btn) > .badge {
   --badge-ink: var(--color-neutral-content);
+}
+
+/*
+ * A place in the header's first row ("Report a problem") marks its page with the 4 px primary bar every place
+ * carries, on its own row's bottom edge, under the link. The header's bottom edge would put the bar under the second
+ * row's App passwords, which sits beneath this link at every width from 640 px. The link keeps Sign out's form, and
+ * daisyUI's filled ghost state, which it gives a ghost button marked current, gives way to the bar.
+ */
+.site-header .btn-ghost[aria-current='page'] {
+  position: relative;
+  overflow: visible;
+}
+
+.site-header .btn-ghost[aria-current='page']:not(:hover, :focus-visible) {
+  background-color: transparent;
+}
+
+.site-header .btn-ghost[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0.75rem -0.625rem;
+  height: 4px;
+  background-color: var(--color-primary);
+}
+
+/*
+ * W7.8's guarded control. DaisyUI 5.8.3 paints `.btn[aria-disabled="true"]` as a disabled button (no fill, its
+ * label at 20 percent ink, measured 1.47:1 by day and 1.74:1 at night) and drops its pointer events. A guarded
+ * button keeps its resting fill and label at full strength, so a busy "Checking…" reads, and keeps the not-allowed
+ * cursor and its pointer events, so a press reaches the handler that ignores it. It lies flat: no shadow, nothing
+ * to press into. W7.8 puts this rule in `daisyui-overrides.css`, unlayered, beside the reduced-motion switch.
+ */
+.btn[aria-disabled='true'] {
+  pointer-events: auto;
+  cursor: not-allowed;
+  background-color: var(--btn-color, var(--color-base-200));
+  color: var(--btn-fg, var(--color-base-content));
+  border-color: var(--btn-filled-keyline, var(--keyline-base));
+  box-shadow: none;
+}
+
+.btn-ghost[aria-disabled='true'] {
+  background-color: transparent;
+  border-color: transparent;
+  color: var(--btn-rest-fg, var(--color-base-content));
 }

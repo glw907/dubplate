@@ -1,7 +1,9 @@
 // Measures every scene at 390 and 1280 px in both palettes, by Playwright's Chromium, and prints each failure:
 //   targets   a control under 44 by 44 px (a button, a link styled as one, a field, a choice, a menu item)
 //   overflow  a page wider than its viewport
-//   contrast  text under 4.5:1 against the surface it sits on (the text's own opacity and its fill composited)
+//   contrast  text under 4.5:1 against the surface it sits on (the text's own opacity and its fill composited),
+//             busy and disabled controls included
+//   nontext   a raised button, busy and guarded ones included, whose fill and rule both sit under 3:1 (1.4.11)
 //   classes   a class in the markup that no loaded stylesheet names
 // Serve this folder first (README.md), then: node measure.mjs [port]
 import { createRequire } from 'node:module';
@@ -15,7 +17,7 @@ const { GROUPS } = require(path.join(here, 'scenes.js'));
 const port = process.argv[2] || '8744';
 
 function probe() {
-  const out = { targets: [], overflow: null, contrast: [], classes: [] };
+  const out = { targets: [], overflow: null, contrast: [], nontext: [], classes: [] };
   // Any CSS color (oklab and color-mix included) to sRGB with alpha, through a 1 px canvas.
   const cx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
   const parse = c => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); const [r, g, b, a] = cx.getImageData(0, 0, 1, 1).data; return { r, g, b, a: a / 255 }; };
@@ -51,7 +53,7 @@ function probe() {
   if (document.documentElement.scrollWidth > innerWidth) out.overflow = `${document.documentElement.scrollWidth} > ${innerWidth}`;
   const seen = new Set();
   for (const el of document.querySelectorAll('body *')) {
-    if (!visible(el) || el.closest('svg, .mail-stage, :disabled, [aria-disabled=true]')) continue;
+    if (!visible(el) || el.closest('svg, .mail-stage')) continue;
     const own = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
     if (!own) continue;
     const s = getComputedStyle(el);
@@ -59,6 +61,17 @@ function probe() {
     const bg = ground(el);
     const r = ratio(over(fg, bg), bg);
     if (r < 4.5) { const k = name(el); if (!seen.has(k)) { seen.add(k); out.contrast.push(`${k} ${r.toFixed(2)}:1`); } }
+  }
+  // Non-text contrast (1.4.11) of every raised button, busy and guarded ones included: its fill or its rule must
+  // stand 3:1 off the surface under it.
+  for (const el of document.querySelectorAll('main .btn:not(.btn-ghost):not(.btn-link), dialog .btn')) {
+    if (!visible(el)) continue;
+    const under = ground(el.parentElement);
+    const s = getComputedStyle(el);
+    const fill = over(parse(s.backgroundColor), under);
+    const edge = over(parse(s.borderTopColor), under);
+    const best = Math.max(ratio(fill, under), parseFloat(s.borderTopWidth) > 0 ? ratio(edge, under) : 1);
+    if (best < 3) out.nontext.push(`${name(el)} ${best.toFixed(2)}:1`);
   }
   const known = new Set();
   const walk = rules => { for (const rule of rules) { if (rule.selectorText) for (const m of rule.selectorText.matchAll(/\.((?:\\.|[\w-])+)/g)) known.add(m[1].replace(/\\(.)/g, '$1')); if (rule.cssRules) walk(rule.cssRules); } };
@@ -81,6 +94,7 @@ for (const [id, , , , params = {}, phone = {}, desk = {}] of GROUPS.flatMap(([, 
     for (const t of r.targets) { console.log(`targets   ${tag}: ${t}`); fails++; }
     if (r.overflow) { console.log(`overflow  ${tag}: ${r.overflow}`); fails++; }
     for (const c of r.contrast) { console.log(`contrast  ${tag}: ${c}`); fails++; }
+    for (const c of r.nontext) { console.log(`nontext   ${tag}: ${c}`); fails++; }
     for (const c of r.classes) missing.add(c);
     await page.close();
   }

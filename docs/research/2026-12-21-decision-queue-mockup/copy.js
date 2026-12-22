@@ -49,6 +49,8 @@ const C = {
   up_intro_middle: ' files, CD quality or better. Upload whole albums as a folder, a .zip file, or individual files, up to ',
   up_intro_size: '4 GB', up_intro_tail: ' each. dubplate looks for a cover for each album.', // upload.ts INTRO
   up_list: 'Your uploads', // upload.ts LIST.heading
+  drop_heading: 'Drop albums anywhere on this page', drop_or: 'or', drop_files: 'Choose files', drop_folder: 'Choose a folder',
+  drop_hint: 'Each folder or .zip file becomes one album. Individual files you choose together also become one album.', // upload.ts DROP
   // Status lines (upload.ts STATUS_LINES where it has one).
   st_pushed: 'Not found on MusicBrainz',
   st_found: 'Found. It’s being added to this library.',
