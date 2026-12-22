@@ -6,8 +6,7 @@
  * outside the API, under the base root, at the URLs {@link pictureURL} and
  * {@link candidateURL} compose.
  */
-import { resolve } from '$app/paths';
-import { isRecord, oneOf, post, type Result } from './request.js';
+import { isRecord, oneOf, post, serverURL, type Result } from './request.js';
 
 const PICTURE_STATES = ['looking', 'found', 'fallback', 'none'] as const;
 
@@ -74,19 +73,17 @@ export const PICKER_SOURCES = {
   photo: ['wikimedia_commons', 'discogs', 'deezer', 'spotify']
 } as const;
 
-// The pictures route sits at the base root beside the pages; the root is
-// read off the login page's resolved path, as `request.ts` reads it.
-const LOGIN_PAGE = 'login';
-const baseRoot = resolve(LOGIN_PAGE).slice(0, -LOGIN_PAGE.length);
+// The pictures route sits at the base root beside the pages.
+const picturesRoot = serverURL('pictures/');
 
 /** The URL of the stored picture `hash`. */
 export function pictureURL(hash: string): string {
-  return `${baseRoot}pictures/${hash}.jpg`;
+  return `${picturesRoot}${hash}.jpg`;
 }
 
 /** The URL of the picker's preview of `candidateId`, served to the searcher alone. */
 export function candidateURL(candidateId: string): string {
-  return `${baseRoot}pictures/candidates/${candidateId}.jpg`;
+  return `${picturesRoot}candidates/${candidateId}.jpg`;
 }
 
 function nullableString(value: unknown): value is string | null {

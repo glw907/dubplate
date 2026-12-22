@@ -18,8 +18,8 @@ calls nothing until the member confirms.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
-  import { resolve } from '$app/paths';
   import { createAppPassword, removeMyAppPassword, type AppPassword, type MadeAppPassword } from '#lib/api/apppass.js';
+  import { serverURL } from '#lib/api/request.js';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import PageShell from '#lib/components/PageShell.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
@@ -51,11 +51,9 @@ calls nothing until the member confirms.
   const list = createAppPasswords();
 
   // The address a music app connects to: this page's own origin and the
-  // owned prefix, read off the login page's resolved path as the client
-  // composes its endpoints (`#lib/api/request.ts`, which refuses to load
-  // under hash routing, so the path here always ends in /login). A music
-  // app adds `/rest` itself.
-  const serverAddress = new URL(resolve('login').slice(0, -'login'.length), window.location.href).href.replace(/\/$/, '');
+  // owned prefix, from the client's base root (`serverURL`). A music app
+  // adds `/rest` itself.
+  const serverAddress = new URL(serverURL(''), window.location.href).href.replace(/\/$/, '');
 
   const shown = $derived(ordered(list.entries, list.readAt));
   const atCap = $derived(list.entries.length >= list.cap);

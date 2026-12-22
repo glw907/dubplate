@@ -3,11 +3,11 @@
  * contract `openapi.yaml`), decoded at this boundary into camelCase types.
  *
  * `create_submission` refuses a manifest with `error.rejects`, which
- * `request.ts`'s {@link post} drops, so a refusal is read here into
- * `refused_manifest` with every reason the server listed.
+ * `request.ts`'s {@link post} hands on in the refusal's `error`, so a
+ * refusal is read here into `refused_manifest` with every reason the
+ * server listed.
  */
-import { resolve } from '$app/paths';
-import { isRecord, oneOf, post, type Failure, type Result } from './request.js';
+import { isRecord, oneOf, post, serverURL, type Failure, type Result } from './request.js';
 
 /** The seven answers to where the music came from, as `create_submission` takes them. */
 export const SOURCES = ['bought', 'free_download', 'cd', 'vinyl', 'own_recording', 'gift', 'other'] as const;
@@ -68,12 +68,6 @@ export type CreateResult =
   | { kind: 'refused_manifest'; failure: Failure; rejects: Rejects }
   | { kind: 'failure'; failure: Failure; reasons: Reason[] };
 
-// The operation sits at the base's root beside the pages, as in
-// `request.ts`, read off this page's own resolved path.
-const UPLOAD_PAGE = 'upload';
-const uploadPath = resolve(UPLOAD_PAGE);
-const endpoint = uploadPath.slice(0, -UPLOAD_PAGE.length) + 'api/v1/create_submission';
-
 const SUBMISSION_ID = /^[0-9a-f]{32}$/;
 
 // A create answers in well under a second; one that hangs past this is
@@ -106,8 +100,8 @@ function rejectsOf(value: unknown): Rejects | null {
   return { submission, files };
 }
 
-function createdOf(body: unknown): CreatedSubmission | undefined {
-  if (!isRecord(body) || typeof body.submission_id !== 'string' || !SUBMISSION_ID.test(body.submission_id)) return undefined;
+function createdOf(body: Record<string, unknown>): CreatedSubmission | undefined {
+  if (typeof body.submission_id !== 'string' || !SUBMISSION_ID.test(body.submission_id)) return undefined;
   if (!Array.isArray(body.files)) return undefined;
   const files: CreatedSubmission['files'] = [];
   for (const f of body.files) {
@@ -141,49 +135,23 @@ function wireOf(s: NewSubmission): Record<string, unknown> {
   return body;
 }
 
-async function jsonBody(response: Response): Promise<unknown> {
-  try {
-    return await response.json();
-  } catch {
-    return null;
-  }
-}
-
 /**
- * Declares one upload. A 400 that lists reasons (`error.rejects`)
- * answers `refused_manifest`; any other failure answers `failure`, read
- * as `request.ts` reads one, with any reasons it listed.
+ * Declares one upload through {@link post}. A 400 that lists reasons
+ * (`error.rejects`) answers `refused_manifest`; any other failure answers
+ * `failure`, with any reasons it listed.
  */
 export async function createSubmission(s: NewSubmission): Promise<CreateResult> {
-  let response: Response;
-  try {
-    response = await fetch(endpoint, {
-      method: 'POST',
-      body: JSON.stringify(wireOf(s)),
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(CREATE_TIMEOUT_MS)
-    });
-  } catch {
-    return { kind: 'failure', failure: { kind: 'network_failure' }, reasons: [] };
-  }
-  const body = await jsonBody(response);
-  if (response.ok) {
-    const value = createdOf(body);
-    return value === undefined ? { kind: 'failure', failure: { kind: 'failed' }, reasons: [] } : { kind: 'ok', value };
-  }
-  const error = isRecord(body) && isRecord(body.error) ? body.error : null;
-  if (error === null || typeof error.code !== 'string') {
-    return { kind: 'failure', failure: response.status === 403 ? { kind: 'cross_origin' } : { kind: 'failed' }, reasons: [] };
-  }
-  const failure: Failure = {
-    kind: 'refused',
-    status: response.status,
-    code: error.code,
-    detail: typeof error.detail === 'string' ? error.detail : ''
-  };
-  const rejects = rejectsOf(error.rejects);
-  if (rejects !== null && response.status === 400) return { kind: 'refused_manifest', failure, rejects };
-  return { kind: 'failure', failure, reasons: rejects === null ? [] : [...rejects.submission, ...rejects.files.map((f) => f.reason)] };
+  const result = await post(
+    'api/v1/create_submission',
+    wireOf(s),
+    (body, ok) => (ok ? createdOf(body) : undefined),
+    AbortSignal.timeout(CREATE_TIMEOUT_MS)
+  );
+  if (result.kind === 'ok') return result;
+  if (result.kind !== 'refused') return { kind: 'failure', failure: result, reasons: [] };
+  const rejects = rejectsOf(result.error.rejects);
+  if (rejects !== null && result.status === 400) return { kind: 'refused_manifest', failure: result, rejects };
+  return { kind: 'failure', failure: result, reasons: rejects === null ? [] : [...rejects.submission, ...rejects.files.map((f) => f.reason)] };
 }
 
 /** Every state a submission can hold, in journey order (`internal/intake/submission.go`). */
@@ -393,5 +361,5 @@ export function routeUnlisted(submissionId: string, names: UnlistedNames): Promi
  * at this base plus its file id.
  */
 export function tusBase(): string {
-  return new URL(uploadPath.slice(0, -UPLOAD_PAGE.length) + 'tus/', location.origin).href;
+  return new URL(serverURL('tus/'), location.origin).href;
 }

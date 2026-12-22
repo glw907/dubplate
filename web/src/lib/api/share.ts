@@ -6,19 +6,10 @@
  * Opus 128 copy, or the MP3 128 copy for a browser that cannot play
  * Opus, never the original.
  */
-import { resolve } from '$app/paths';
-import { isRecord } from './request.js';
+import { isRecord, serverURL } from './request.js';
 
-const LISTEN_PAGE = 'listen';
-
-// The share subtree sits at the base's root beside the pages, so the
-// base root is read off this page's resolved path, as `request.ts` reads
-// it off the login page's.
-const listenPath = resolve(LISTEN_PAGE);
-if (listenPath.startsWith('#') || !listenPath.endsWith(`/${LISTEN_PAGE}`)) {
-  throw new Error(`resolve('${LISTEN_PAGE}') answered ${JSON.stringify(listenPath)}, not a path ending in /${LISTEN_PAGE}`);
-}
-const shareRoot = `${listenPath.slice(0, -LISTEN_PAGE.length)}share/`;
+// The share subtree sits at the base's root beside the pages.
+const shareRoot = serverURL('share/');
 
 /** A token's shape: 16 random bytes in unpadded base64url. */
 const TOKEN_RE = /^[A-Za-z0-9_-]{22}$/;
