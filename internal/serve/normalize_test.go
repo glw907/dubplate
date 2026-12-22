@@ -2,6 +2,7 @@ package serve
 
 import (
 	"bufio"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -78,6 +79,10 @@ func TestNormalize(t *testing.T) {
 		{name: "path at the bound", raw: originForm(atBound), want: 200, admitted: true, wantPath: atBound},
 		{name: "path one byte past the bound", raw: originForm(pastBound), want: 414},
 		{name: "authority-form CONNECT target", raw: "CONNECT example.test:443 HTTP/1.1\r\nHost: example.test:443\r\n\r\n", want: 400},
+		{name: "semicolon outside the prefix", raw: originForm("/elsewhere;x"), want: 400},
+		{name: "prefix in another case", raw: originForm("/DUBPLATE/x"), want: 400},
+		{name: "prefix alone in another case", raw: originForm("/Dubplate"), want: 400},
+		{name: "longer segment in another case", raw: originForm("/DUBPLATEX/x"), want: 200, admitted: true, wantPath: "/DUBPLATEX/x"},
 		{name: "absolute-form target", raw: "GET http://example.test/dubplate/x HTTP/1.1\r\nHost: example.test\r\n\r\n", want: 200, admitted: true, wantPath: "/dubplate/x"},
 	}
 
@@ -86,7 +91,7 @@ func TestNormalize(t *testing.T) {
 			var got pathRecorder
 			rec := httptest.NewRecorder()
 
-			normalize(recordingPathHandler(&got)).ServeHTTP(rec, readRequest(t, tt.raw))
+			normalize("/dubplate")(recordingPathHandler(&got)).ServeHTTP(rec, readRequest(t, tt.raw))
 
 			if rec.Code != tt.want {
 				t.Errorf("status = %d, want %d", rec.Code, tt.want)
@@ -156,7 +161,7 @@ func TestServeMuxCleansBeforeARouteRuns(t *testing.T) {
 		t.Run(tt.target, func(t *testing.T) {
 			var got pathRecorder
 			mux := http.NewServeMux()
-			mux.Handle("/dubplate/", normalize(recordingPathHandler(&got)))
+			mux.Handle("/dubplate/", normalize("/dubplate")(recordingPathHandler(&got)))
 
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, readRequest(t, originForm(tt.target)))
@@ -169,6 +174,55 @@ func TestServeMuxCleansBeforeARouteRuns(t *testing.T) {
 			}
 			if got.called {
 				t.Errorf("terminal handler ran on %q, which the mux redirect should have prevented", tt.target)
+			}
+		})
+	}
+}
+
+// TestRefusesAmbiguousPaths proves the shell refuses a path a handler
+// might read two ways: a semicolon in any segment, which some routers
+// take as a parameter separator, and the owned prefix spelled in
+// another case. Each is refused with 400 and one refusal record before
+// any subtree runs, and the plain spelling still reaches the subtree.
+func TestRefusesAmbiguousPaths(t *testing.T) {
+	tests := []struct {
+		target      string
+		wantStatus  int
+		wantReached bool
+		wantRecords int
+	}{
+		{target: "/anchor;x/echo/a", wantStatus: http.StatusBadRequest, wantRecords: 1},
+		{target: "/anchor/echo;x/a", wantStatus: http.StatusBadRequest, wantRecords: 1},
+		{target: "/anchor/echo/a;b", wantStatus: http.StatusBadRequest, wantRecords: 1},
+		{target: "/ANCHOR/echo/a", wantStatus: http.StatusBadRequest, wantRecords: 1},
+		{target: "/Anchor/echo/a", wantStatus: http.StatusBadRequest, wantRecords: 1},
+		{target: "/anchor/echo/a", wantStatus: http.StatusOK, wantReached: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.target, func(t *testing.T) {
+			capture := &capturingHandler{}
+			prefix, err := newPrefix(testPrefix)
+			if err != nil {
+				t.Fatalf("newPrefix(%q): %v", testPrefix, err)
+			}
+			shell := NewShell(prefix, TrustedProxyConfig{}, slog.New(capture))
+			var reached bool
+			shell.Register("echo", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				reached = true
+				w.WriteHeader(http.StatusOK)
+			}))
+
+			rec := httptest.NewRecorder()
+			shell.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tt.target, nil))
+
+			if rec.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if reached != tt.wantReached {
+				t.Errorf("subtree reached = %v, want %v", reached, tt.wantReached)
+			}
+			if records := capture.snapshot(); len(records) != tt.wantRecords {
+				t.Errorf("got %d refusal record(s), want %d: %v", len(records), tt.wantRecords, records)
 			}
 		})
 	}

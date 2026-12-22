@@ -3,6 +3,7 @@ package serve
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -531,8 +532,10 @@ func TestRefusalLogBoundsThePath(t *testing.T) {
 	if len(got) > 320 {
 		t.Errorf("logged path is %d bytes, want at most 320 (the record must not echo the whole path)", len(got))
 	}
-	if !strings.HasPrefix(got, "/"+strings.Repeat("a", 255)) {
-		t.Errorf("logged path = %q, want it to open with the request path's own first bytes", got)
+	// 64 is the bound on the one segment a path outside every subtree
+	// keeps, written out rather than read from the constant.
+	if !strings.HasPrefix(got, "/"+strings.Repeat("a", 64)+"...") {
+		t.Errorf("logged path = %q, want it to open with the request path's first 64 segment bytes", got)
 	}
 	if !strings.Contains(got, "1048576") {
 		t.Errorf("logged path = %q, want it to name the full length %d that the truncation dropped", got, pathBytes)
@@ -789,8 +792,8 @@ func TestOriginRefusalEmitsTheRefusalRecord(t *testing.T) {
 	if len(records) != 1 {
 		t.Fatalf("got %d log record(s), want 1: %v", len(records), records)
 	}
-	if got := records[0]["path"]; got != "/outside" {
-		t.Errorf("record path = %v, want %q", got, "/outside")
+	if got := records[0]["path"]; got != "/outside...[8 bytes]" {
+		t.Errorf("record path = %v, want %q", got, "/outside...[8 bytes]")
 	}
 }
 
@@ -941,6 +944,86 @@ func TestShell_RedirectRootRefusals(t *testing.T) {
 				}
 			}()
 			call(NewShell(prefix, TrustedProxyConfig{}, nil))
+		})
+	}
+}
+
+// TestRefusalLogKeepsNoSecret proves a refused path's record never
+// carries what follows a subtree's name, where a share token travels. A
+// path under the exact prefix and a registered subtree keeps those two
+// segments; every other path keeps only its first segment. Each case is
+// a different refusal, so the bound holds whichever layer refused.
+func TestRefusalLogKeepsNoSecret(t *testing.T) {
+	// linkFragment has the shape of a share link's token: 16 bytes in
+	// unpadded base64url.
+	const linkFragment = "MXYJwGcsf4uIb5pPGlvdMA"
+
+	tests := []struct {
+		name   string
+		method string
+		target string
+		// want is the whole logged path, written out with the request
+		// path's byte count.
+		want       string
+		wantStatus int
+	}{
+		{
+			name:       "a registered subtree keeps two segments",
+			method:     http.MethodTrace,
+			target:     "/anchor/share/" + linkFragment + "/audio/00112233445566778899aabbccddeeff",
+			want:       "/anchor/share/...[75 bytes]",
+			wantStatus: http.StatusMethodNotAllowed,
+		},
+		{
+			name:       "a prefix matching only without case keeps one",
+			method:     http.MethodGet,
+			target:     "/ANCHOR/share/" + linkFragment,
+			want:       "/ANCHOR...[36 bytes]",
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "a semicolon in the prefix segment keeps one",
+			method:     http.MethodGet,
+			target:     "/anchor;x/share/" + linkFragment,
+			want:       "/anchor;x...[38 bytes]",
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "a semicolon in the subtree segment keeps one",
+			method:     http.MethodGet,
+			target:     "/anchor/share;" + linkFragment,
+			want:       "/anchor...[36 bytes]",
+			wantStatus: http.StatusBadRequest,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			capture := &capturingHandler{}
+			prefix, err := newPrefix(testPrefix)
+			if err != nil {
+				t.Fatalf("newPrefix(%q): %v", testPrefix, err)
+			}
+			shell := NewShell(prefix, TrustedProxyConfig{}, slog.New(capture))
+			shell.Register("share", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			}))
+
+			rec := httptest.NewRecorder()
+			shell.Handler().ServeHTTP(rec, httptest.NewRequest(tt.method, tt.target, nil))
+
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			records := capture.snapshot()
+			if len(records) != 1 {
+				t.Fatalf("got %d log record(s), want 1: %v", len(records), records)
+			}
+			if got := records[0]["path"]; got != tt.want {
+				t.Errorf("logged path = %#v, want %q", got, tt.want)
+			}
+			if all := fmt.Sprint(records); strings.Contains(all, linkFragment) {
+				t.Errorf("the refusal record holds the share token: %s", all)
+			}
 		})
 	}
 }

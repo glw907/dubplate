@@ -143,7 +143,7 @@ func (s *Shell) Handler() http.Handler {
 		s.logRefusal,
 		s.warnForwardedFromLocalPeer,
 		s.strip.wrap,
-		normalize,
+		normalize(s.prefix.String()),
 		refuseEchoMethods,
 		s.origin.wrap,
 	}
@@ -266,22 +266,57 @@ func (s *Shell) logRefusal(next http.Handler) http.Handler {
 			return
 		}
 		s.logger.Info("serve: refused request",
-			"path", boundedPath(r.URL.Path),
+			"path", s.loggedPath(r.URL.Path),
 			"status", rec.status,
 			"identity_spelling_present", identitySpellingPresent(r),
 		)
 	})
 }
 
-// maxLoggedPathBytes bounds the request path logRefusal writes, which
-// would otherwise turn every cheap 414 refusal into a megabyte of log.
-const maxLoggedPathBytes = 256
+// maxLoggedSegmentBytes bounds the one segment loggedPath keeps from a
+// path outside every subtree, so a cheap 414 refusal never writes a
+// megabyte of log.
+const maxLoggedSegmentBytes = 64
 
-func boundedPath(path string) string {
-	if len(path) <= maxLoggedPathBytes {
-		return path
+// loggedPath returns the part of a refused path the refusal record may
+// hold, followed by the whole path's length. What follows a subtree's
+// name can be a secret, a share link's token among them, so the record
+// keeps the exact prefix and a registered subtree's name, with the
+// separator after it when the path goes deeper. Any other path keeps
+// only its first segment: a refused path may misspell the prefix or a
+// subtree, and a token can follow either spelling.
+func (s *Shell) loggedPath(path string) string {
+	if kept, ok := s.subtreeHead(path); ok {
+		return fmt.Sprintf("%s...[%d bytes]", kept, len(path))
 	}
-	return fmt.Sprintf("%s...[truncated, %d bytes]", path[:maxLoggedPathBytes], len(path))
+	first, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
+	if len(first) > maxLoggedSegmentBytes {
+		first = first[:maxLoggedSegmentBytes]
+	}
+	if strings.HasPrefix(path, "/") {
+		first = "/" + first
+	}
+	return fmt.Sprintf("%s...[%d bytes]", first, len(path))
+}
+
+// subtreeHead returns path's owned prefix and registered subtree name,
+// with the separator after the name when path goes deeper, and reports
+// whether path names a registered subtree under the prefix byte for
+// byte.
+func (s *Shell) subtreeHead(path string) (string, bool) {
+	rest, ok := strings.CutPrefix(path, s.prefix.String()+"/")
+	if !ok {
+		return "", false
+	}
+	name, _, deeper := strings.Cut(rest, "/")
+	if _, registered := s.subtrees[name]; !registered {
+		return "", false
+	}
+	head := s.prefix.String() + "/" + name
+	if deeper {
+		head += "/"
+	}
+	return head, true
 }
 
 // identitySpellingPresent reports whether r's header holds any key the
