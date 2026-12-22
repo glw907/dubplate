@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,7 +42,7 @@ func TestCopiesAreGapless(t *testing.T) {
 		t.Fatalf("ffmpeg is required: %v", err)
 	}
 	leaf := t.TempDir()
-	e := &Encoder{dir: leaf, program: program}
+	e := testEncoder(leaf, program)
 	src, err := filepath.Abs(fixture)
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +90,7 @@ func TestCopiesCarryNoTags(t *testing.T) {
 		t.Fatalf("tag the fixture: %v: %s", err, out)
 	}
 	leaf := t.TempDir()
-	e := &Encoder{dir: leaf, program: program}
+	e := testEncoder(leaf, program)
 	if err := e.encode(t.Context(), src, fixtureKey); err != nil {
 		t.Fatalf("encode: %v", err)
 	}
@@ -151,7 +150,7 @@ func TestEncodeFails(t *testing.T) {
 			if mode == "killed" {
 				fake = "hang"
 			}
-			e := &Encoder{dir: leaf, program: fakeFFmpeg(t, fake)}
+			e := testEncoder(leaf, fakeFFmpeg(t, fake))
 			dir := filepath.Join(leaf, "3f", hex.EncodeToString(fixtureKey))
 
 			ctx, cancel := context.WithCancel(t.Context())
@@ -211,8 +210,7 @@ func TestSweepPassesOverAFailedTrack(t *testing.T) {
 	if err := os.WriteFile(program, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e := &Encoder{dir: leaf, program: program, logger: slog.New(slog.DiscardHandler),
-		failed: map[string]bool{}, done: map[string]bool{}}
+	e := testEncoder(leaf, program)
 
 	done := bytes.Repeat([]byte{0xaa}, 16)
 	doneDir := filepath.Join(leaf, "aa", hex.EncodeToString(done))
