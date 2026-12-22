@@ -10,6 +10,7 @@ line under its field, and the field joins it to its description.
 <script lang="ts">
   import { tick } from 'svelte';
   import type { Failure } from '#lib/api/request.js';
+  import Field from '#lib/components/Field.svelte';
   import { API_DETAILS } from '#lib/copy/deck.js';
   import ExternalLink from '#lib/setup/ExternalLink.svelte';
   import { NAMES, NO_MATCH, SOURCE, WAITING } from '#lib/copy/upload.js';
@@ -112,24 +113,20 @@ line under its field, and the field joins it to its description.
 </script>
 
 {#snippet field(key: 'artist' | 'album' | 'year', text: string, value: string, set: (v: string) => void, narrow = false)}
-  <div class="flex flex-col gap-1">
-    <label for={`${id}-${key}`} class="font-semibold">
-      {text}{#if key === 'year'}{' '}<span class="opacity-80">{SOURCE.optional}</span>{/if}
-    </label>
-    <input
-      id={`${id}-${key}`}
-      class={['input', narrow ? 'w-32' : 'w-full']}
-      inputmode={key === 'year' ? 'numeric' : undefined}
-      autocomplete="off"
-      {value}
-      oninput={(e) => set(e.currentTarget.value)}
-      aria-invalid={errors[key] ? 'true' : undefined}
-      aria-describedby={errors[key] ? `${id}-${key}-error` : undefined}
-    />
-    {#if errors[key]}
-      <p id={`${id}-${key}-error`} class="text-sm font-semibold whitespace-normal text-ink-error">{errors[key]}</p>
-    {/if}
-  </div>
+  <Field id={`${id}-${key}`} label={text} marker={key === 'year' ? SOURCE.optional : ''} error={errors[key]}>
+    {#snippet control(describedBy)}
+      <input
+        id={`${id}-${key}`}
+        class={['input', narrow ? 'w-32' : 'w-full']}
+        inputmode={key === 'year' ? 'numeric' : undefined}
+        autocomplete="off"
+        {value}
+        oninput={(e) => set(e.currentTarget.value)}
+        aria-invalid={errors[key] ? 'true' : undefined}
+        aria-describedby={describedBy}
+      />
+    {/snippet}
+  </Field>
 {/snippet}
 
 {#if mode === 'form'}

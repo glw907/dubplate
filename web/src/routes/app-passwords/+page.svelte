@@ -13,13 +13,14 @@ username and the server address a music app asks for; focus moves to
 the panel's first line. The page never stores the password: a reload,
 leaving the page, or the next make clears it, and so does removing it;
 removing another keeps it. At the member's cap the form gives
-way to the line saying so. A removal asks first (`RemoveDialog`) and
+way to the line saying so. A removal asks first (`ConfirmDialog`) and
 calls nothing until the member confirms.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
   import { resolve } from '$app/paths';
   import { createAppPassword, removeMyAppPassword, type AppPassword, type MadeAppPassword } from '#lib/api/apppass.js';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import PageShell from '#lib/components/PageShell.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
   import {
@@ -35,13 +36,13 @@ calls nothing until the member confirms.
     SHOWN_ONCE,
     UNREADABLE_LINE,
     atCapLine,
+    confirmRemoveAppPasswordLine,
     serverAddressLine,
     usernameLine
   } from '#lib/copy/playback.js';
   import { createAppPasswords } from './app-passwords.svelte.js';
   import { isStale, ordered } from './order.js';
   import PasswordField from './PasswordField.svelte';
-  import RemoveDialog from './RemoveDialog.svelte';
 
   const NAME_ID = 'app-password-name';
   const NAME_HINT_ID = 'app-password-name-hint';
@@ -69,8 +70,6 @@ calls nothing until the member confirms.
   let capLine = $state<HTMLElement | null>(null);
 
   let pending = $state.raw<AppPassword | null>(null);
-  // The control that opened the confirm step, which gets focus back when it closes.
-  let opener: HTMLElement | null = null;
 
   async function make(): Promise<void> {
     if (list.busy) return;
@@ -102,20 +101,12 @@ calls nothing until the member confirms.
     void make();
   }
 
-  function askToRemove(appPassword: AppPassword, event: MouseEvent): void {
+  function askToRemove(appPassword: AppPassword): void {
     if (list.busy) return;
-    opener = event.currentTarget as HTMLElement;
     pending = appPassword;
   }
 
-  function onConfirmClose(): void {
-    pending = null;
-    opener?.focus();
-  }
-
   function remove(appPassword: AppPassword): void {
-    // A confirmed removal moves focus itself, once it has settled.
-    opener = null;
     nameRefused = false;
     // Focus goes to the line above the list whether or not the row went:
     // the re-read after a refusal may have dropped it too. A refusal is
@@ -175,7 +166,7 @@ calls nothing until the member confirms.
             type="button"
             class="btn"
             aria-disabled={list.busy || undefined}
-            onclick={(event) => askToRemove(appPassword, event)}
+            onclick={() => askToRemove(appPassword)}
             >{REMOVE_APP_PASSWORD}<span class="sr-only">{` ${appPassword.name}`}</span></button
           >
         </li>
@@ -213,5 +204,12 @@ calls nothing until the member confirms.
   {/if}
   <WriteNotice notice={list.notice && { text: list.notice.text, tone: list.notice.tone }} id={OUTCOME_ID} />
 
-  <RemoveDialog {pending} onconfirm={remove} onclose={onConfirmClose} />
+  <ConfirmDialog
+    question={pending && confirmRemoveAppPasswordLine(pending.name)}
+    confirmLabel={REMOVE_APP_PASSWORD}
+    onconfirm={() => {
+      if (pending) remove(pending);
+    }}
+    onclose={() => (pending = null)}
+  />
 </PageShell>

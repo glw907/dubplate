@@ -22,7 +22,7 @@ marks that field and moves focus to it.
   import type { Failure } from '#lib/api/request.js';
   import { createAdminList } from '#lib/admin/admin-list.svelte.js';
   import PageShell from '#lib/components/PageShell.svelte';
-  import ConfirmDialog, { type MemberChange } from '#lib/components/ConfirmDialog.svelte';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
   import {
     ADD_MEMBER_HINTS,
@@ -31,6 +31,8 @@ marks that field and moves focus to it.
     ADD_MEMBER_SUBMIT,
     ADMIN_BADGE_LABEL,
     API_DETAILS,
+    CONFIRM_DEMOTE,
+    CONFIRM_REMOVE,
     DEMOTE_CONTROL,
     EMAIL_ADDRESS_LABEL,
     MEMBERS_EMPTY_STATE,
@@ -38,6 +40,8 @@ marks that field and moves focus to it.
     SERVER_SETTINGS_LINK,
     TITLES,
     addedMemberLine,
+    confirmDemoteLine,
+    confirmRemoveLine,
     demoteControlLabel,
     demotedMemberLine,
     memberCountLine,
@@ -46,6 +50,7 @@ marks that field and moves focus to it.
   } from '#lib/copy/deck.js';
 
   type Field = 'address' | 'displayName' | 'username';
+  type MemberChange = 'remove' | 'demote';
 
   // Which field an add refusal's detail names, so the field itself
   // carries the invalid state, the description, and the focus.
@@ -98,8 +103,9 @@ marks that field and moves focus to it.
   let userInvalid = $state<Record<Field, boolean>>({ ...NONE_INVALID });
 
   let pending = $state.raw<{ change: MemberChange; member: Member } | null>(null);
-  // The control that opened the confirm step, which gets focus back when it closes.
-  let opener: HTMLElement | null = null;
+  let question = $derived(
+    pending && (pending.change === 'remove' ? confirmRemoveLine(pending.member.displayName) : confirmDemoteLine(pending.member.displayName))
+  );
 
   function invalid(field: Field): boolean {
     return erroredField === field || userInvalid[field];
@@ -162,14 +168,8 @@ marks that field and moves focus to it.
     void addNewMember();
   }
 
-  function askToChange(change: MemberChange, member: Member, event: MouseEvent): void {
-    opener = event.currentTarget as HTMLElement;
+  function askToChange(change: MemberChange, member: Member): void {
     pending = { change, member };
-  }
-
-  function onConfirmClose(): void {
-    pending = null;
-    opener?.focus();
   }
 
   async function changeMember(change: MemberChange, member: Member): Promise<void> {
@@ -188,10 +188,8 @@ marks that field and moves focus to it.
     });
   }
 
-  function confirmPendingChange(change: MemberChange, member: Member): void {
-    // A confirmed change moves focus itself, once it has settled.
-    opener = null;
-    void changeMember(change, member);
+  function confirmPendingChange(): void {
+    if (pending) void changeMember(pending.change, pending.member);
   }
 </script>
 
@@ -224,14 +222,14 @@ marks that field and moves focus to it.
                 type="button"
                 class="btn"
                 aria-label={demoteControlLabel(member.displayName)}
-                onclick={(event) => askToChange('demote', member, event)}
+                onclick={() => askToChange('demote', member)}
               >{DEMOTE_CONTROL}</button>
             {/if}
             <button
               type="button"
               class="btn"
               aria-label={removeControlLabel(member.displayName)}
-              onclick={(event) => askToChange('remove', member, event)}
+              onclick={() => askToChange('remove', member)}
             >{REMOVE_CONTROL}</button>
           </div>
         </li>
@@ -313,5 +311,10 @@ marks that field and moves focus to it.
   </form>
   <WriteNotice notice={list.notice} id={OUTCOME_ID} textId={OUTCOME_TEXT_ID} />
 
-  <ConfirmDialog {pending} onconfirm={confirmPendingChange} onclose={onConfirmClose} />
+  <ConfirmDialog
+    {question}
+    confirmLabel={pending?.change === 'demote' ? CONFIRM_DEMOTE : CONFIRM_REMOVE}
+    onconfirm={confirmPendingChange}
+    onclose={() => (pending = null)}
+  />
 </PageShell>
