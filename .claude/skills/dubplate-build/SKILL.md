@@ -106,7 +106,7 @@ fallback is `gh run watch <run id> --exit-status`.
 
 `auth-data`: `internal/auth/**`, `internal/serve/**`, `internal/webapp/**`, `internal/ops/**`,
 `internal/store/migrations/**`, `cmd/dubplate-server/**`, `internal/intake/**`,
-`internal/pictures/**`, `internal/catalog/**`, `internal/subsonic/**`, `internal/apppass/**`,
+`internal/pictures/**`, `internal/catalog/**`, `internal/subsonic/**`, `internal/apppass/**`, `internal/member/**`,
 `internal/copies/**`, `internal/volume/**`, `internal/share/**`, `internal/stars/**`, `internal/plays/**`,
 `internal/playlist/**`, `internal/playqueue/**`, `internal/notes/**`, `web/src/routes/{login,members}/**`, and
 `systemd/**`.
