@@ -12,6 +12,7 @@ import (
 	"image/jpeg"
 	"io"
 	"os"
+	"time"
 
 	"golang.org/x/image/draw"
 )
@@ -23,12 +24,15 @@ import (
 var sizeSlot = make(chan struct{}, 1)
 
 // maxSizeWaiters bounds the calls that wait for sizeSlot at once. A
-// waiter holds no picture, so the bound is on how long the last of them
-// waits. Sizing the largest stored picture took 0.1 s on a 2021 desktop
-// CPU, so the last of 64 waits about 7 s there, inside the server's 30 s
-// write timeout, and 64 leaves room for several members' music apps to
-// each open a page of covers.
+// waiter holds no picture, so 64 costs little memory and leaves room for
+// several members' music apps to each open a page of covers.
 const maxSizeWaiters = 64
+
+// sizeWait bounds how long a call waits for sizeSlot. A sizing takes 0.1
+// to 0.4 s on a 2021 desktop CPU, more for a larger side, so a full queue
+// of the slowest outlasts it. It ends inside the server's 30 s write
+// timeout, past which an answer is lost.
+const sizeWait = 20 * time.Second
 
 // sizeWaiters holds a place for each call waiting for sizeSlot.
 var sizeWaiters = make(chan struct{}, maxSizeWaiters)
@@ -38,8 +42,8 @@ var sizeWaiters = make(chan struct{}, maxSizeWaiters)
 // past the stored picture's, returns the stored bytes, and a hash no
 // stored file has returns nil. The smaller copy is made on each call
 // and never stored. A call with a side waits for the one sizing slot
-// under ctx before it reads the file, and answers busy at once when
-// maxSizeWaiters calls already wait.
+// before it reads the file. It answers busy at once when maxSizeWaiters
+// calls already wait, and after sizeWait when the slot never came free.
 func (s *Store) Sized(ctx context.Context, hash []byte, side int) ([]byte, error) {
 	if len(hash) != sha256.Size {
 		return nil, nil
@@ -97,9 +101,9 @@ func (s *Store) Sized(ctx context.Context, hash []byte, side int) ([]byte, error
 	return buf.Bytes(), nil
 }
 
-// acquireSizing takes the sizing slot, waiting under ctx, and returns
-// the function that frees it. It answers busy, with no wait, when
-// maxSizeWaiters calls already wait.
+// acquireSizing takes the sizing slot, waiting at most sizeWait, and
+// returns the function that frees it. It answers busy, with no wait,
+// when maxSizeWaiters calls already wait.
 func acquireSizing(ctx context.Context) (func(), error) {
 	select {
 	case sizeWaiters <- struct{}{}:
@@ -107,11 +111,16 @@ func acquireSizing(ctx context.Context) (func(), error) {
 	default:
 		return nil, busy("too many covers to size at once; try again")
 	}
+	waitCtx, cancel := context.WithTimeout(ctx, sizeWait)
+	defer cancel()
 	select {
 	case sizeSlot <- struct{}{}:
 		return func() { <-sizeSlot }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	case <-waitCtx.Done():
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, busy("the sizing slot stayed busy; try again")
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"os"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/glw907/dubplate/internal/ops"
 )
@@ -65,11 +66,20 @@ func startSizing(ctx context.Context, s *Store, hash []byte, n int) <-chan sizeC
 	return calls
 }
 
+func wantBusy(t *testing.T, who string, err error) {
+	t.Helper()
+	opsErr, ok := errors.AsType[*ops.Error](err)
+	if !ok || opsErr.Code != ops.CodeUnavailable || opsErr.Detail != ops.DetailBusy {
+		t.Errorf("%s answers error %v, want unavailable with busy", who, err)
+	}
+}
+
 // TestSizingQueueBound proves 64 calls wait for a held sizing slot, the
-// next answers busy, and no waiter reads its file before it has the
-// slot. Fixture state: a stored 150 x 100 picture, which a 100 x 150 one
-// replaces while the calls wait, so a call that read early answers the
-// first one's shape; the canceled waiter's calls name no stored file.
+// next answers busy, no waiter reads its file before it has the slot,
+// and a waiter gives up after 20 s. Fixture state: a stored 150 x 100
+// picture, which a 100 x 150 one replaces while the calls wait, so a
+// call that read early answers the first one's shape; the other cases'
+// calls name no stored file.
 func TestSizingQueueBound(t *testing.T) {
 	first, second := encodeJPEG(t, gradient(150, 100)), encodeJPEG(t, gradient(100, 150))
 	hash := sha256Of(first)
@@ -87,11 +97,7 @@ func TestSizingQueueBound(t *testing.T) {
 			if len(over) != 1 {
 				t.Error("the 65th call waits, want it to answer busy at once")
 			} else {
-				err := (<-over).err
-				opsErr, ok := errors.AsType[*ops.Error](err)
-				if !ok || opsErr.Code != ops.CodeUnavailable || opsErr.Detail != ops.DetailBusy {
-					t.Errorf("the 65th call answers error %v, want unavailable with busy", err)
-				}
+				wantBusy(t, "the 65th call", (<-over).err)
 			}
 			if data, err := s.Sized(t.Context(), hash, 0); err != nil || !bytes.Equal(data, first) {
 				t.Errorf("Sized() with no side answers %d bytes, error %v; want the stored %d with no wait", len(data), err, len(first))
@@ -143,6 +149,23 @@ func TestSizingQueueBound(t *testing.T) {
 			synctest.Wait()
 			if len(sizeSlot) != 0 || len(sizeWaiters) != 0 {
 				t.Errorf("slot holds %d and queue %d after every call ended, want 0 and 0", len(sizeSlot), len(sizeWaiters))
+			}
+		})
+	})
+
+	t.Run("a waiter gives up after 20 s", func(t *testing.T) {
+		s := &Store{dir: t.TempDir()}
+		synctest.Test(t, func(t *testing.T) {
+			free := holdSizing(t)
+			start := time.Now()
+			_, err := s.Sized(t.Context(), hash, 100)
+			wantBusy(t, "the waiter", err)
+			if waited := time.Since(start); waited != 20*time.Second {
+				t.Errorf("the waiter gave up after %v, want 20s", waited)
+			}
+			free()
+			if len(sizeWaiters) != 0 {
+				t.Error("the waiter kept its place after it gave up")
 			}
 		})
 	})
