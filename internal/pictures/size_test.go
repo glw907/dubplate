@@ -1,6 +1,157 @@
 package pictures
 
-import "testing"
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"image"
+	"image/jpeg"
+	"os"
+	"path/filepath"
+	"testing"
+	"testing/synctest"
+
+	"github.com/glw907/dubplate/internal/ops"
+)
+
+// sizeCall is what one Sized call answered.
+type sizeCall struct {
+	data []byte
+	err  error
+}
+
+// holdSizing gives the test's synctest bubble a sizing slot and queue of
+// its own, takes the slot, and returns the function that frees it.
+func holdSizing(t *testing.T) (free func()) {
+	t.Helper()
+	slot, waiters := sizeSlot, sizeWaiters
+	t.Cleanup(func() { sizeSlot, sizeWaiters = slot, waiters })
+	sizeSlot = make(chan struct{}, cap(slot))
+	sizeWaiters = make(chan struct{}, cap(waiters))
+	sizeSlot <- struct{}{}
+	return func() { <-sizeSlot }
+}
+
+// putPicture writes data as s's stored file for hash, in place of any
+// file already there.
+func putPicture(t *testing.T, s *Store, hash, data []byte) {
+	t.Helper()
+	path := s.path(hex.EncodeToString(hash))
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// startSizing starts n calls to Sized at a side of 100, and returns once
+// each has answered or waits. The channel holds every answer.
+func startSizing(ctx context.Context, s *Store, hash []byte, n int) <-chan sizeCall {
+	calls := make(chan sizeCall, n)
+	for range n {
+		go func() {
+			data, err := s.Sized(ctx, hash, 100)
+			calls <- sizeCall{data, err}
+		}()
+	}
+	synctest.Wait()
+	return calls
+}
+
+func wantBusy(t *testing.T, err error) {
+	t.Helper()
+	opsErr, ok := errors.AsType[*ops.Error](err)
+	if !ok || opsErr.Code != ops.CodeUnavailable || opsErr.Detail != ops.DetailBusy {
+		t.Errorf("Sized() past the bound: error = %v, want unavailable with busy", err)
+	}
+}
+
+// TestSizingQueueBound proves 64 calls wait for a held sizing slot, the
+// next answers busy, and no waiter reads its file before it has the
+// slot. Fixture state: a stored 300 x 200 picture, which a 200 x 300 one
+// replaces while the calls wait, so a call that read early answers the
+// first one's shape.
+func TestSizingQueueBound(t *testing.T) {
+	first, second := encodeJPEG(t, gradient(300, 200)), encodeJPEG(t, gradient(200, 300))
+	sum := sha256.Sum256(first)
+	hash := sum[:]
+
+	t.Run("waiters up to the bound", func(t *testing.T) {
+		s := &Store{dir: t.TempDir()}
+		putPicture(t, s, hash, first)
+		synctest.Test(t, func(t *testing.T) {
+			free := holdSizing(t)
+			calls := startSizing(t.Context(), s, hash, 64)
+			if got := len(calls); got != 0 {
+				t.Fatalf("%d of 64 calls answered while the slot was held, the first with error %v; want all to wait", got, (<-calls).err)
+			}
+			over := startSizing(t.Context(), s, hash, 1)
+			if len(over) != 1 {
+				t.Error("the 65th call waits, want it to answer busy at once")
+			} else {
+				wantBusy(t, (<-over).err)
+			}
+			if data, err := s.Sized(t.Context(), hash, 0); err != nil || !bytes.Equal(data, first) {
+				t.Errorf("Sized() with no side answers %d bytes, error %v; want the stored %d with no wait", len(data), err, len(first))
+			}
+
+			putPicture(t, s, hash, second)
+			free()
+			early := 0
+			for range 64 {
+				c := <-calls
+				if c.err != nil {
+					t.Fatalf("a waiter answered error %v once the slot was free", c.err)
+				}
+				cfg, err := jpeg.DecodeConfig(bytes.NewReader(c.data))
+				if err != nil {
+					t.Fatalf("a waiter's answer is no JPEG: %v", err)
+				}
+				if got := image.Pt(cfg.Width, cfg.Height); got != image.Pt(67, 100) {
+					early++
+				}
+			}
+			if early != 0 {
+				t.Errorf("%d of 64 waiters read their file before they had the slot", early)
+			}
+		})
+	})
+
+	t.Run("a canceled waiter gives up its place", func(t *testing.T) {
+		s := &Store{dir: t.TempDir()}
+		putPicture(t, s, hash, first)
+		synctest.Test(t, func(t *testing.T) {
+			free := holdSizing(t)
+			waiting := startSizing(t.Context(), s, hash, 63)
+			ctx, cancel := context.WithCancel(t.Context())
+			gone := startSizing(ctx, s, hash, 1)
+			cancel()
+			if err := (<-gone).err; !errors.Is(err, context.Canceled) {
+				t.Errorf("the canceled waiter answered %v, want context.Canceled", err)
+			}
+			next := startSizing(t.Context(), s, hash, 1)
+			if len(next) != 0 {
+				t.Errorf("a call after the cancel answered %v, want it to take the freed place", (<-next).err)
+			}
+			free()
+			for range 63 {
+				if err := (<-waiting).err; err != nil {
+					t.Errorf("a waiter answered error %v once the slot was free", err)
+				}
+			}
+			synctest.Wait()
+			if len(sizeSlot) != 0 || len(sizeWaiters) != 0 {
+				t.Errorf("slot holds %d and queue %d after every call ended, want 0 and 0", len(sizeSlot), len(sizeWaiters))
+			}
+		})
+	})
+}
 
 // TestFitSide proves a size keeps its shape and brings its longer side,
 // across or down, to at most side, and never grows.

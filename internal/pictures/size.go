@@ -22,14 +22,33 @@ import (
 // storedSide a side, so a sizing decode holds under 16 MB.
 var sizeSlot = make(chan struct{}, 1)
 
+// maxSizeWaiters bounds the calls that wait for sizeSlot at once. A
+// waiter holds no picture, so the bound is on how long the last of them
+// waits. A sizing takes about 0.1 s, so 64 leaves room for several
+// members' music apps to each open a page of covers, and the last is
+// answered well inside the server's 30 s write timeout.
+const maxSizeWaiters = 64
+
+// sizeWaiters holds a place for each call waiting for sizeSlot.
+var sizeWaiters = make(chan struct{}, maxSizeWaiters)
+
 // Sized returns the stored picture whose SHA-256 is hash as a JPEG
 // whose longer side is at most side pixels. A side of 0, or one at or
 // past the stored picture's, returns the stored bytes, and a hash no
 // stored file has returns nil. The smaller copy is made on each call
-// and never stored; its decode waits for the one sizing slot under ctx.
+// and never stored. A call with a side waits for the one sizing slot
+// under ctx before it reads the file, and answers busy at once when
+// maxSizeWaiters calls already wait.
 func (s *Store) Sized(ctx context.Context, hash []byte, side int) ([]byte, error) {
 	if len(hash) != sha256.Size {
 		return nil, nil
+	}
+	if side > 0 {
+		release, err := acquireSizing(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
 	}
 	f, err := os.Open(s.path(hex.EncodeToString(hash)))
 	if errors.Is(err, os.ErrNotExist) {
@@ -63,12 +82,6 @@ func (s *Store) Sized(ctx context.Context, hash []byte, side int) ([]byte, error
 	if cost, err := jpegCost(data, cfg); err != nil || cost > maxDecodeBytes {
 		return nil, fmt.Errorf("picture %x: %w", hash, errTooComplex)
 	}
-	select {
-	case sizeSlot <- struct{}{}:
-		defer func() { <-sizeSlot }()
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
 	src, err := jpeg.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("decode picture %x: %w", hash, err)
@@ -81,6 +94,24 @@ func (s *Store) Sized(ctx context.Context, hash []byte, side int) ([]byte, error
 		return nil, fmt.Errorf("encode picture %x at %d px: %w", hash, side, err)
 	}
 	return buf.Bytes(), nil
+}
+
+// acquireSizing takes the sizing slot, waiting under ctx, and returns
+// the function that frees it. It answers busy, with no wait, when
+// maxSizeWaiters calls already wait.
+func acquireSizing(ctx context.Context) (func(), error) {
+	select {
+	case sizeWaiters <- struct{}{}:
+		defer func() { <-sizeWaiters }()
+	default:
+		return nil, busy("too many covers to size at once; try again")
+	}
+	select {
+	case sizeSlot <- struct{}{}:
+		return func() { <-sizeSlot }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // fitSide is w x h brought down, keeping its shape, until its longer

@@ -24,7 +24,8 @@ import (
 type Pictures interface {
 	// Sized returns the picture whose hash is hash with its longer side
 	// at most side pixels, the stored bytes for a side of 0, and nil
-	// when no stored file has that hash.
+	// when no stored file has that hash. It answers an error at once
+	// when too many calls already wait for the one sizing slot.
 	Sized(ctx context.Context, hash []byte, side int) ([]byte, error)
 	// ArtistPhoto returns the hash of the photo kept for the artist with
 	// MusicBrainz id mbid, or nil when none is kept.
