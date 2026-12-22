@@ -81,6 +81,9 @@ func TestStreamRungs(t *testing.T) {
 	}
 	types := map[string]string{".ogg": "audio/ogg", ".mp3": "audio/mpeg"}
 	for _, row := range rows {
+		// A server for each format keeps the table inside the member's
+		// bucket of media requests.
+		s := sh.server()
 		for i, cp := range caps {
 			query := "stream?id=" + sh.blueOne.String()
 			if row.format != "" {
