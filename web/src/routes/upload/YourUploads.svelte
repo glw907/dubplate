@@ -119,7 +119,7 @@ a route to Unlisted music) focus the row itself.
 
 <svelte:document onvisibilitychange={() => void wake.visible()} />
 
-<section class="flow flow-1rem mt-8"aria-labelledby="uploads-heading">
+<section class="flow flow-1rem mt-8" aria-labelledby="uploads-heading">
   <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
     <h2 id="uploads-heading" tabindex="-1" class="display text-2xl">{LIST.heading}</h2>
     {#if overall}<p class="text-sm tabular-nums">{overall}</p>{/if}

@@ -137,7 +137,7 @@ calls nothing until the member confirms.
   <p class="text-sm">{ADMIN_SEES}</p>
 
   {#if made}
-    <section class="rounded-box bg-base-200 flow flow-heading p-4"aria-labelledby="made-line">
+    <section class="rounded-box bg-base-200 flow flow-heading p-4" aria-labelledby="made-line">
       <p id="made-line" class="font-semibold" tabindex="-1" bind:this={madeLine}>{SHOWN_ONCE}</p>
       <PasswordField password={made.password} name={made.appPassword.name} />
       <ul class="text-sm">
