@@ -29,7 +29,7 @@ func TestRevokedMemberAppPassword(t *testing.T) {
 	const wrongCredentials = failed + `{"code":40,"message":"Wrong username or password."}}}`
 	t.Run("by the trigger", func(t *testing.T) {
 		a := newAPIHarness(t, apiMembers, nil)
-		checkRemovedMemberPings(t, a, map[string]string{
+		checkRemovalCleanupPings(t, a, map[string]string{
 			"legacy": wrongCredentials,
 			"apiKey": failed + `{"code":44,"message":"Invalid API key."}}}`,
 		})
@@ -44,14 +44,14 @@ func TestRevokedMemberAppPassword(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("drop the trigger: %v", err)
 		}
-		checkRemovedMemberPings(t, a, map[string]string{"legacy": wrongCredentials, "apiKey": wrongCredentials})
+		checkRemovalCleanupPings(t, a, map[string]string{"legacy": wrongCredentials, "apiKey": wrongCredentials})
 	})
 }
 
-// checkRemovedMemberPings makes the member an app password, removes them,
+// checkRemovalCleanupPings makes the member an app password, removes them,
 // adds them back, and checks that ping by each scheme answers ok before
 // the removal and refused[scheme] after each of the two changes.
-func checkRemovedMemberPings(t *testing.T, a *apiHarness, refused map[string]string) {
+func checkRemovalCleanupPings(t *testing.T, a *apiHarness, refused map[string]string) {
 	t.Helper()
 	rec := a.call("create_app_password", a.session("member@example.com", time.Now()), `{"name":"Amperfy on my phone"}`)
 	if rec.Code != http.StatusOK {

@@ -11,11 +11,11 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// newRemovalFixture returns a rosterFixture whose store holds two live
+// newRemovalCleanupFixture returns a rosterFixture whose store holds two live
 // shares, one deleted at 1000, two live app passwords, and one revoked
 // at 2000 for alice, and a live share and a live app password for bo, an
 // admin. Each row is named by its first id byte.
-func newRemovalFixture(t *testing.T) rosterFixture {
+func newRemovalCleanupFixture(t *testing.T) rosterFixture {
 	t.Helper()
 	bo := userRow{id: plainID, address: "bo@example.com", displayName: "Bo", username: "bo", admin: true, createdAt: 120}
 	fx := newRosterFixture(t, liveAdmin, aliceRow, bo)
@@ -48,12 +48,12 @@ func newRemovalFixture(t *testing.T) rosterFixture {
 		{password, []any{id.ID{0x23}, aliceID, nil, nil, 2000}},
 		{password, []any{id.ID{0x24}, plainID, secret, hash(0x24), nil}},
 	} {
-		fx.exec(t, stmt.query, stmt.args...)
+		fx.removalCleanupExec(t, stmt.query, stmt.args...)
 	}
 	return fx
 }
 
-func (fx rosterFixture) exec(t *testing.T, query string, args ...any) {
+func (fx rosterFixture) removalCleanupExec(t *testing.T, query string, args ...any) {
 	t.Helper()
 	err := fx.h.Update(writeCtx(t), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, query, args...)
@@ -64,10 +64,10 @@ func (fx rosterFixture) exec(t *testing.T, query string, args ...any) {
 	}
 }
 
-// access renders every share as its first id byte and deleted_at, and
+// removalCleanupAccess renders every share as its first id byte and deleted_at, and
 // every app password as its first id byte, revoked_at, and the lengths
 // of its secret and lookup, with "live" and "none" for NULL.
-func (fx rosterFixture) access(t *testing.T) []string {
+func (fx rosterFixture) removalCleanupAccess(t *testing.T) []string {
 	t.Helper()
 	rows, err := fx.h.Query(t.Context(), `
 		SELECT 'share ' || substr(hex(id), 1, 2) || ' ' || coalesce(deleted_at, 'live') FROM shares
@@ -93,7 +93,7 @@ func (fx rosterFixture) access(t *testing.T) []string {
 	return out
 }
 
-func wantAccess(t *testing.T, when string, got, want []string) {
+func wantRemovalCleanup(t *testing.T, when string, got, want []string) {
 	t.Helper()
 	if !slices.Equal(got, want) {
 		t.Errorf("%s:\n got %q\nwant %q", when, got, want)
@@ -103,7 +103,7 @@ func wantAccess(t *testing.T, when string, got, want []string) {
 // TestRemovalEndsSharesAndAppPasswords proves a removal ends the
 // member's live shares and app passwords at the removal's time, in the
 // removal's transaction, and that nothing else does (record 0094).
-// Fixture state: newRemovalFixture's rows, at rosterNow, which is
+// Fixture state: newRemovalCleanupFixture's rows, at rosterNow, which is
 // 1780315200000000 in Unix microseconds.
 //
 // Mutations: no-share-update, the trigger leaving shares alone (alice's
@@ -121,12 +121,12 @@ func TestRemovalEndsSharesAndAppPasswords(t *testing.T) {
 	}
 
 	t.Run("a removal, then a re-add", func(t *testing.T) {
-		fx := newRemovalFixture(t)
-		wantAccess(t, "before the removal", fx.access(t), untouched)
+		fx := newRemovalCleanupFixture(t)
+		wantRemovalCleanup(t, "before the removal", fx.removalCleanupAccess(t), untouched)
 		if err := fx.roster.RemoveMember(writeCtx(t), aliceID, adminActor); err != nil {
 			t.Fatalf("RemoveMember: %v", err)
 		}
-		wantAccess(t, "after the removal", fx.access(t), ended)
+		wantRemovalCleanup(t, "after the removal", fx.removalCleanupAccess(t), ended)
 
 		fx.clock.set(rosterNow.Add(time.Hour))
 		readd := Member{Address: "alice@example.com", DisplayName: "Alice", Username: "alice"}
@@ -137,23 +137,23 @@ func TestRemovalEndsSharesAndAppPasswords(t *testing.T) {
 		if got.ID != aliceID {
 			t.Fatalf("the re-add answers id %s, want alice's old id", got.ID)
 		}
-		wantAccess(t, "after the re-add", fx.access(t), ended)
+		wantRemovalCleanup(t, "after the re-add", fx.removalCleanupAccess(t), ended)
 	})
 
 	t.Run("a failed revocation", func(t *testing.T) {
-		fx := newRemovalFixture(t)
+		fx := newRemovalCleanupFixture(t)
 		fx.revoker.fail()
 		if err := fx.roster.RemoveMember(writeCtx(t), aliceID, adminActor); !errors.Is(err, errFixtureRevoke) {
 			t.Fatalf("RemoveMember = %v, want the revoker's error", err)
 		}
-		wantAccess(t, "after a removal that rolled back", fx.access(t), untouched)
+		wantRemovalCleanup(t, "after a removal that rolled back", fx.removalCleanupAccess(t), untouched)
 	})
 
 	t.Run("a write that removes no one", func(t *testing.T) {
-		fx := newRemovalFixture(t)
+		fx := newRemovalCleanupFixture(t)
 		if err := fx.roster.DemoteMember(writeCtx(t), plainID, adminActor); err != nil {
 			t.Fatalf("DemoteMember: %v", err)
 		}
-		wantAccess(t, "after a demotion", fx.access(t), untouched)
+		wantRemovalCleanup(t, "after a demotion", fx.removalCleanupAccess(t), untouched)
 	})
 }

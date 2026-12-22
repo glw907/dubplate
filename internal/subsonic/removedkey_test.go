@@ -10,11 +10,11 @@ import (
 	"github.com/glw907/dubplate/internal/member"
 )
 
-// noRevocations revokes nothing, so a refusal in the test comes from the
+// removalCleanupRevoker revokes nothing, so a refusal in the test comes from the
 // store and never from a revocation epoch.
-type noRevocations struct{}
+type removalCleanupRevoker struct{}
 
-func (noRevocations) Revoke(context.Context, string, time.Time) error { return nil }
+func (removalCleanupRevoker) Revoke(context.Context, string, time.Time) error { return nil }
 
 // TestRemovedKeyUnknown proves a removed member's API key answers byte
 // for byte as a key never issued, before and after a re-add, and that
@@ -28,7 +28,7 @@ func TestRemovedKeyUnknown(t *testing.T) {
 	f := newSignInFixture(t)
 	ctx := deadline(t)
 	operator := identity.LocalActor("operator")
-	roster := member.NewRoster(f.h, noRevocations{}, time.Now, slog.New(slog.DiscardHandler))
+	roster := member.NewRoster(f.h, removalCleanupRevoker{}, time.Now, slog.New(slog.DiscardHandler))
 	if _, err := roster.AddMember(ctx, member.Member{Address: "cy@example.com", DisplayName: "Cy", Username: "cy", Admin: true}, operator); err != nil {
 		t.Fatalf("AddMember cy: %v", err)
 	}
