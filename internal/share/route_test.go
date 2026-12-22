@@ -98,7 +98,7 @@ func newRouteFixture(t *testing.T) *routeFixture {
 			t.Fatal(err)
 		}
 	}
-	f.svc = New(Config{Store: h, Now: time.Now})
+	f.svc = New(Config{Store: h, Now: time.Now, Token: shareStoreToken(1)})
 	if f.share, err = f.svc.Create(ctx, "bo", []string{f.track.String()}, "", time.Time{}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}

@@ -46,7 +46,7 @@ type wireShares struct {
 }
 
 func (c *call) shares() *share.Service {
-	return share.New(share.Config{Store: c.s.cfg.Store, Now: c.s.cfg.Now})
+	return share.New(share.Config{Store: c.s.cfg.Store, Now: c.s.cfg.Now, Token: c.s.cfg.ShareToken})
 }
 
 // createShare answers the one share it makes, in a shares element.

@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
@@ -152,8 +151,10 @@ func (rt *route) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // resolve returns the standing share token names, or errGone. The token
-// finds its row by its SHA-256, and the two secrets are then compared in
-// constant time.
+// finds its row by its SHA-256 alone: the store keeps no token to
+// compare (record 0093), and a match on a 256-bit hash of a 128-bit
+// secret is the token itself. It reads no key, so a share made under a
+// replaced key still serves until it expires.
 func (rt *route) resolve(ctx context.Context, token string) (standing, error) {
 	secret, err := base64.RawURLEncoding.Strict().DecodeString(token)
 	if err != nil || len(secret) != 16 {
@@ -161,23 +162,19 @@ func (rt *route) resolve(ctx context.Context, token string) (standing, error) {
 	}
 	lookup := sha256.Sum256(secret)
 	var sh standing
-	var stored []byte
 	var track, album sql.Null[id.ID]
 	var expires int64
 	var pausedAt sql.NullInt64
-	err = rt.cfg.Store.QueryRow(ctx, `SELECT s.id, s.token, s.track_id, s.album_id, s.description, s.expires_at, s.paused_at,
+	err = rt.cfg.Store.QueryRow(ctx, `SELECT s.id, s.track_id, s.album_id, s.description, s.expires_at, s.paused_at,
 			u.username, u.display_name, u.address
 		FROM shares s JOIN users u ON u.id = s.user_id
 		WHERE s.lookup = ? AND s.deleted_at IS NULL AND u.tombstoned_at IS NULL`, lookup[:]).
-		Scan(&sh.id, &stored, &track, &album, &sh.description, &expires, &pausedAt, &sh.owner, &sh.ownerName, &sh.ownerAddress)
+		Scan(&sh.id, &track, &album, &sh.description, &expires, &pausedAt, &sh.owner, &sh.ownerName, &sh.ownerAddress)
 	if errors.Is(err, sql.ErrNoRows) {
 		return standing{}, errGone
 	}
 	if err != nil {
 		return standing{}, err
-	}
-	if subtle.ConstantTimeCompare(stored, secret) != 1 {
-		return standing{}, errGone
 	}
 	sh.expires = store.TimeFromMicros(expires)
 	if !rt.cfg.Now().Before(sh.expires) {

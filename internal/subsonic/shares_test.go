@@ -1,7 +1,10 @@
 package subsonic
 
 import (
+	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -18,12 +21,21 @@ import (
 var shareNow = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 
 // shareServer is the music API over l, signed in as member, at a fixed
-// clock and public URL.
+// clock and public URL, deriving share tokens under shareStoreKey.
 func (l *library) shareServer() *Server {
 	s := l.server()
 	s.cfg.PublicURL = "https://music.example.invalid"
 	s.cfg.Now = func() time.Time { return shareNow }
+	s.cfg.ShareToken = shareStoreToken
 	return s
+}
+
+// shareStoreToken derives a share's token as record 0093 does, under a
+// key of 32 bytes of 0x5a.
+func shareStoreToken(share id.ID) [16]byte {
+	mac := hmac.New(sha256.New, bytes.Repeat([]byte{0x5a}, 32))
+	mac.Write(share[:])
+	return [16]byte(mac.Sum(nil))
 }
 
 // shareAnswer is a decoded JSON envelope from a share method.
@@ -88,6 +100,31 @@ func oneShare(t *testing.T, got shareAnswer) decodedShare {
 		t.Fatalf("answer = %+v, want ok with one share", got)
 	}
 	return got.Shares.Share[0]
+}
+
+// TestShareStoreNoKey proves a server with no key to derive a share's
+// token makes no share and lists none: createShare answers error 0 and
+// writes no row, and getShares answers an empty list though a share made
+// under a key stands. Fixture state: populated, with one share member
+// made under the key before the keyless requests.
+func TestShareStoreNoKey(t *testing.T) {
+	l := openLibrary(t)
+	oneShare(t, callShare(t, l.shareServer(), "createShare", "id="+l.blueTrain.String()))
+	s := l.shareServer()
+	s.cfg.ShareToken = nil
+
+	wantFailed(t, callShare(t, s, "createShare", "id="+l.blueOne.String()), 0, "The server could not keep the share.")
+	var rows int
+	if err := l.h.QueryRow(deadline(t), `SELECT count(*) FROM shares`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 {
+		t.Errorf("shares rows = %d, want only the 1 made under the key", rows)
+	}
+	got := callShare(t, s, "getShares", "")
+	if got.Status != "ok" || got.Shares == nil || len(got.Shares.Share) != 0 {
+		t.Errorf("getShares with no key = %+v, want ok with no share", got)
+	}
 }
 
 // ms is t as createShare's expires parameter, milliseconds since 1970.
@@ -191,8 +228,8 @@ func TestShareLifecycle(t *testing.T) {
 
 	theirs := id.New()
 	if err := l.h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO shares (id, user_id, token, lookup, track_id, album_id, description, created_at, expires_at, pause_at)
-			VALUES (?, ?, zeroblob(16), zeroblob(32), NULL, ?, '', 1, 2, 50)`, theirs, mustID("e0000000000000000000000000000002"), l.blueTrain)
+		_, err := tx.Exec(ctx, `INSERT INTO shares (id, user_id, lookup, track_id, album_id, description, created_at, expires_at, pause_at)
+			VALUES (?, ?, zeroblob(32), NULL, ?, '', 1, 2, 50)`, theirs, mustID("e0000000000000000000000000000002"), l.blueTrain)
 		return err
 	}); err != nil {
 		t.Fatalf("plant other's share: %v", err)

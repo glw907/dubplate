@@ -5,8 +5,8 @@
 package share
 
 import (
+	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
@@ -70,11 +70,18 @@ type Share struct {
 	LastListener time.Time
 }
 
-// Config is what [New] builds a [Service] from. Both fields must be set.
+// Config is what [New] builds a [Service] from. Store and Now must be
+// set.
 type Config struct {
 	Store *store.Handle
 	Now   func() time.Time
+	// Token derives a share's token from its id under the server's key
+	// (record 0093). With none, Create refuses and List answers no share.
+	Token func(id.ID) [16]byte
 }
+
+// errNoKey is a Create with no key to derive the share's token under.
+var errNoKey = errors.New("no key derives a share's token")
 
 // A Service keeps the shares in its store. It is safe for concurrent
 // use.
@@ -96,17 +103,20 @@ func (s *Service) Create(ctx context.Context, owner string, items []string, desc
 	if len(items) != 1 {
 		return Share{}, ErrNotShareable
 	}
+	if s.cfg.Token == nil {
+		return Share{}, errNoKey
+	}
 	track, album, err := s.item(ctx, catalog.Viewer(owner), items[0])
 	if err != nil {
 		return Share{}, err
 	}
-	secret := make([]byte, 16)
-	_, _ = rand.Read(secret) // crypto/rand.Read never returns an error
-	lookup := sha256.Sum256(secret)
+	shareID := id.New()
+	token := s.cfg.Token(shareID)
+	lookup := sha256.Sum256(token[:])
 	now := s.cfg.Now()
 	sh := Share{
-		ID:          id.New(),
-		Token:       base64.RawURLEncoding.EncodeToString(secret),
+		ID:          shareID,
+		Token:       base64.RawURLEncoding.EncodeToString(token[:]),
 		Owner:       owner,
 		Description: clean(description),
 		Track:       track,
@@ -123,9 +133,9 @@ func (s *Service) Create(ctx context.Context, owner string, items []string, desc
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO shares (id, user_id, token, lookup, track_id, album_id, description,
-			created_at, expires_at, pause_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			sh.ID, user, secret, lookup[:], nullable(track), nullable(album), sh.Description,
+		_, err = tx.Exec(ctx, `INSERT INTO shares (id, user_id, lookup, track_id, album_id, description,
+			created_at, expires_at, pause_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			sh.ID, user, lookup[:], nullable(track), nullable(album), sh.Description,
 			now.UnixMicro(), sh.Expires.UnixMicro(), firstPause)
 		return err
 	})
@@ -261,16 +271,28 @@ func (s *Service) Delete(ctx context.Context, owner, raw string) error {
 	return nil
 }
 
-// List returns owner's shares that are not deleted, oldest first.
+// A listed is a share as List reads it, with the lookup its derived
+// token must match.
+type listed struct {
+	Share
+	lookup []byte
+}
+
+// List returns owner's shares that are not deleted, oldest first, each
+// with its token derived again. A share whose derived token no longer
+// matches its lookup, one made under a replaced key, is left out: its
+// link still serves until it expires, but no link to it can be listed.
+// With no key, List answers no share.
 func (s *Service) List(ctx context.Context, owner string) ([]Share, error) {
-	list, err := store.QueryAll(ctx, s.cfg.Store, func(rows *sql.Rows) (Share, error) {
-		var sh Share
-		var secret []byte
+	if s.cfg.Token == nil {
+		return nil, nil
+	}
+	rows, err := store.QueryAll(ctx, s.cfg.Store, func(rows *sql.Rows) (listed, error) {
+		var sh listed
 		var track, album sql.Null[id.ID]
 		var created, expires int64
 		var last sql.NullInt64
-		err := rows.Scan(&sh.ID, &secret, &track, &album, &sh.Description, &created, &expires, &sh.Listeners, &last)
-		sh.Token = base64.RawURLEncoding.EncodeToString(secret)
+		err := rows.Scan(&sh.ID, &sh.lookup, &track, &album, &sh.Description, &created, &expires, &sh.Listeners, &last)
 		sh.Owner = owner
 		sh.Track, sh.Album = track.V, album.V
 		sh.Created, sh.Expires = store.TimeFromMicros(created), store.TimeFromMicros(expires)
@@ -278,13 +300,22 @@ func (s *Service) List(ctx context.Context, owner string) ([]Share, error) {
 			sh.LastListener = store.TimeFromMicros(last.Int64)
 		}
 		return sh, err
-	}, `SELECT s.id, s.token, s.track_id, s.album_id, s.description, s.created_at, s.expires_at,
+	}, `SELECT s.id, s.lookup, s.track_id, s.album_id, s.description, s.created_at, s.expires_at,
 		(SELECT count(*) FROM share_listeners l WHERE l.share_id = s.id),
 		(SELECT max(first_at) FROM share_listeners l WHERE l.share_id = s.id)
 		FROM shares s JOIN users u ON u.id = s.user_id
 		WHERE u.username = ? AND s.deleted_at IS NULL ORDER BY s.created_at, s.id`, owner)
 	if err != nil {
 		return nil, fmt.Errorf("list shares: %w", err)
+	}
+	var list []Share
+	for _, sh := range rows {
+		token := s.cfg.Token(sh.ID)
+		if sum := sha256.Sum256(token[:]); !bytes.Equal(sum[:], sh.lookup) {
+			continue
+		}
+		sh.Token = base64.RawURLEncoding.EncodeToString(token[:])
+		list = append(list, sh.Share)
 	}
 	return list, nil
 }

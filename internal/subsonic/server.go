@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/opensubsonic"
 	"github.com/glw907/dubplate/internal/store"
 	"github.com/glw907/dubplate/internal/volume"
@@ -45,6 +46,10 @@ type Config struct {
 	// Meter counts each audio answer against the member's app password.
 	// Nil counts nothing.
 	Meter *volume.Meter
+	// ShareToken derives a share's token from its id under the server's
+	// key (record 0093). Nil refuses createShare with error 0, and
+	// getShares lists nothing.
+	ShareToken func(id.ID) [16]byte
 
 	Authenticator Authenticator
 	Logger        *slog.Logger

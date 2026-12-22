@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -15,6 +18,14 @@ import (
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/subsonic"
 )
+
+// shareStoreToken derives a share's token as record 0093 does, under a
+// key of 32 bytes of 0x5a.
+func shareStoreToken(share id.ID) [16]byte {
+	mac := hmac.New(sha256.New, bytes.Repeat([]byte{0x5a}, 32))
+	mac.Write(share[:])
+	return [16]byte(mac.Sum(nil))
+}
 
 // TestRestContractShares proves every answer of the four share methods,
 // ok and failed, validates in both formats: JSON through jsonrule and
@@ -47,6 +58,7 @@ func TestRestContractShares(t *testing.T) {
 		PublicURL:     "https://music.example.invalid",
 		Store:         h,
 		Now:           func() time.Time { return now },
+		ShareToken:    shareStoreToken,
 		Authenticator: acceptMember{},
 		Logger:        slog.New(slog.DiscardHandler),
 		ClientIP:      func(*http.Request) string { return "192.0.2.7" },

@@ -11,6 +11,7 @@ import (
 	"github.com/glw907/dubplate/internal/auth"
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/copies"
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/member"
 	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/serve"
@@ -31,18 +32,25 @@ import (
 // one route that serves audio with no sign-in, serves what each link
 // names, counted in the same meter.
 //
-// serve has opened the auth leaf and loaded the app password key before
-// it calls wirePlayback, so neither can fail here but by a race with
-// the disk. If one does, the server mounts refusing every credential,
-// and the error is logged.
+// The app password key is loaded once: it seals the app passwords and
+// derives each share's token (record 0093). serve has opened the auth
+// leaf and loaded the key before it calls wirePlayback, so neither can
+// fail here but by a race with the disk. If one does, the server mounts
+// refusing every credential, or making and listing no share, and the
+// error is logged.
 func wirePlayback(routes registrar, h *store.Handle, pics *pictures.Store, cfg *config.Config, acc *settings.Accessor,
 	roster *member.Roster, prefix serve.Prefix, publicURL string, send func(ctx context.Context, to, subject, body string) error, clientIP func(*http.Request) string,
 	logger *slog.Logger) {
 	var authenticator subsonic.Authenticator = subsonic.NoAppPasswords{}
 	wrap := func(next http.Handler) http.Handler { return next }
-	if passwords, err := appPasswordSignIn(h, cfg.StateDir, clientIP, logger); err != nil {
+	var shareToken func(id.ID) [16]byte
+	if key, err := apppass.LoadKey(cfg.StateDir); err != nil {
+		logger.Error("playback: music apps cannot sign in, and no share can be made", "error", err)
+	} else if passwords, err := appPasswordSignIn(h, key, cfg.StateDir, clientIP, logger); err != nil {
+		shareToken = key.ShareToken
 		logger.Error("playback: music apps cannot sign in", "error", err)
 	} else {
+		shareToken = key.ShareToken
 		authenticator, wrap = passwords, passwords.Wrap
 	}
 	meter := volume.New(volume.Config{
@@ -61,6 +69,7 @@ func wirePlayback(routes registrar, h *store.Handle, pics *pictures.Store, cfg *
 		Now:           time.Now,
 		ClientIP:      clientIP,
 		Meter:         meter,
+		ShareToken:    shareToken,
 		Authenticator: authenticator,
 		Logger:        logger,
 	})))
@@ -79,16 +88,12 @@ func wirePlayback(routes registrar, h *store.Handle, pics *pictures.Store, cfg *
 }
 
 // appPasswordSignIn builds the Authenticator over the app passwords in
-// h, sealed under the key in stateDir's auth leaf, reading each member's
-// revocation epoch from the same leaf.
-func appPasswordSignIn(h *store.Handle, stateDir string, clientIP func(*http.Request) string, logger *slog.Logger) (*subsonic.AppPasswords, error) {
+// h, sealed under key, reading each member's revocation epoch from
+// stateDir's auth leaf.
+func appPasswordSignIn(h *store.Handle, key *apppass.Key, stateDir string, clientIP func(*http.Request) string, logger *slog.Logger) (*subsonic.AppPasswords, error) {
 	authDir, err := auth.Open(stateDir)
 	if err != nil {
 		return nil, fmt.Errorf("open the auth leaf: %w", err)
-	}
-	key, err := apppass.LoadKey(stateDir)
-	if err != nil {
-		return nil, err
 	}
 	verifier := apppass.NewVerifier(apppass.VerifierConfig{
 		Store:  h,
