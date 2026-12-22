@@ -14,16 +14,17 @@ ran on pavilion on 2026-12-21 unless it names orpheus.
 | #397 | A request with no well-formed cookie gets a new random cookie, and `listenerKey` hashes the address key with it, so each cookieless request is a new listener | `internal/share/route.go:190-219`, `:534-542` |
 | #406 | `openRegular` calls `root.Open` before its regular-file check, in two copies | `internal/subsonic/media.go:244-258`; `internal/share/route.go:480-497` |
 | #406 | Precedent for `O_NONBLOCK` on such an open | `internal/intake/folder.go:366-368`; `internal/apppass/key.go:80-82` |
+| #396, #400 | A removed member's API key answers error 40: `byKey` finds the live row (`verify.go:257-262`), `admit` refuses it as removed, and `subsonic/auth.go:56` maps `ErrRefused` to wrong credentials; an unknown key is error 44 (`auth.go:54`). A cleared `lookup` would turn it into 44 | the same lines |
 | #396, #400 | `RemoveMember` tombstones the row, deletes `member_preferences`, and calls `Revoke` in one transaction; it touches no share or app password; the web channel builds its roster at `servewire.go:114` and the command line at `member.go:83` | `internal/member/roster.go:539-569` |
 | #396, #400 | Only an owner writes its table; another package calls the owner's function with its transaction | record 0033; `TestTablesAreWrittenOnlyByTheirOwner`, `internal/store/owners_test.go:315` |
 | #402 | `logRefusal` writes `boundedPath(r.URL.Path)`, the first 256 bytes of the path | `internal/serve/shell.go:259-285` |
 | #351 | `securityHeaders` sets `X-Content-Type-Options`, `Referrer-Policy`, and HSTS when enabled, and no `Cross-Origin-Opener-Policy` | `internal/serve/headers.go:28-39` |
-| #398 | The member bucket keys on the username alone: 10 failures a minute; the address bucket allows 30 | `internal/apppass/limit.go:16-20`; `internal/apppass/verify.go:104-112`, `:160` |
+| #398 | The member bucket keys on the member's user id, `string(c.user[:])`, from every address: 10 failures a minute; the address bucket allows 30. `limit_test.go:97` and `:162` spread failures over many addresses and rely on that | `internal/apppass/limit.go:16-20`; `internal/apppass/verify.go:104-112`, `:159-160` |
 | #398 | An app password's plaintext is 24 random bytes | `internal/store/migrations/0016_app_passwords.sql:4-6` |
 | #388 | A refused credential logs `bounded(cred.Username)` as typed | `internal/subsonic/server.go:180-183` |
 | #399 | `stream` and `download` meter each answer; nothing bounds their rate | `internal/subsonic/media.go:49-135`, `:233-240` |
 | #399 | The only existing refusal text on a media path is error 0 `The server could not read the file.` | `internal/subsonic/media.go:184-187` |
-| #404 | `ReadTotals` bands each row's bytes and tracks, and returns `WeekStreams` exact over 7 days of whole hours | `internal/volume/ops.go:16-24`, `:64-95` |
+| #404, dropped | `ReadTotals` bands each row's bytes and tracks, and returns `WeekStreams` exact over 7 days of whole hours; `internal/ops/opshttp/volume_test.go:263`, a barred path, pins `WeekStreams: 4` | `internal/volume/ops.go:16-24`, `:64-95` |
 | #404 | `Totals` is read by `servewire.go:554`, `internal/ops/volume.go:45`, and `web/src/lib/api/volume.ts:114`, all barred, so its shape stays | the same lines |
 | #391 | One ffmpeg run writes six rungs with no size limit; a failed encode is marked and passed over until restart | `internal/copies/encode.go:33-89`; `internal/copies/sweep.go:122-155` |
 | #227, #433, #347 | The serve unit has no `MemoryMax=`, no `GOMEMLIMIT`, no time-sync ordering, and the `RemoveIPC=` comment the item quotes | `systemd/dubplate-server-serve.service` |
@@ -137,7 +138,7 @@ so the slot rule caps task sessions across both chains at three.
 ## Spend
 
 `claude -p "/usage" --model haiku` on 2026-12-21: `Current week (all models): 40% used`, `Current week (Fable): 8%
-used`, resetting Dec 25, 11 pm America/Anchorage. Ten Opus tasks at 1 to 2 points each need 10 to 20 points.
+used`, resetting Dec 25, 11 pm America/Anchorage. Nine Opus tasks at 1 to 2 points each need 9 to 18 points.
 
 ## The denials log
 
@@ -155,7 +156,8 @@ and `barredpr 146` prints `cmd/dubplate-server/servewire.go`.
 ## Today's output of shared checks
 
 `nonet ./internal/share/ ./internal/member/ ./internal/serve/ ./internal/apppass/ ./internal/subsonic/
-./internal/volume/ ./internal/copies/` prints seven `ok` lines and no `--- SKIP`. `TestRestContractShares`,
+./internal/volume/ ./internal/copies/` prints seven `ok` lines and no `--- SKIP`. The same helper over `./internal/store/ ./cmd/harness/
+./cmd/dubplate-server/` prints three `ok` lines and no `--- SKIP`; no listed package prints `[no test files]`. `TestRestContractShares`,
 `TestTablesAreWrittenOnlyByTheirOwner`, and `TestLayering` print `ok`. `bash scripts/check-records.sh` prints
 `check-records.sh: 92 records checked, 0 problems.` A test name that does not exist in a touched package prints
 `ok ... [no tests to run]` in all seven.
@@ -192,12 +194,13 @@ Record 0033 has an owner write its table with the caller's transaction, but `int
 holds. The options are a hook, an import, and a trigger. The plainest that every channel meets is a trigger.
 
 `## Decision` A trigger on `users`, when `tombstoned_at` goes from NULL to a time, sets `deleted_at` to that time on
-each of the member's shares not yet deleted, and on each of their live app passwords sets `revoked_at` to that time
-and clears `secret` and `lookup`. A re-add revives neither.
+each of the member's shares not yet deleted, copies each live app password's `lookup` into `app_password_retired`,
+and sets `revoked_at` to that time and clears `secret` and `lookup`. `byKey` answers a lookup found in
+`app_password_retired` as refused. A re-add revives neither.
 
 `## Consequences` Every removal channel ends both in its own transaction, and a removed member's old links and app
-passwords never work again. The trigger writes two tables their owners also write, the one place outside an owner's
-Go. Undoing it means a migration that drops the trigger. `TestRemovalEndsSharesAndAppPasswords` holds it.
+passwords never work again, and a removed member's key still answers error 40, as a removed member's does today.
+The trigger writes tables their owners also write, the one place outside an owner's Go. Undoing it means a migration that drops the trigger. `TestRemovalEndsSharesAndAppPasswords` holds it.
 
 ## Backlog sweep
 
@@ -206,7 +209,8 @@ Scoped to the `### launch` items this spec takes or names, and the On touch item
 
 | Item | Evidence |
 | --- | --- |
-| #401, #395, #397, #396, #400, #402, #351, #398, #399, #404, #391, #385 | open on master, each at the line "Code read for each item" names |
+| #401, #395, #397, #396, #400, #402, #351, #398, #399, #391, #385 | open on master, each at the line "Code read for each item" names |
+| #404 | dropped: a barred test pins its number, and banding does not meet its goal |
 | #43 | the `;` and case gaps are open by the probe; the percent-encoding revisit has no evidence |
 | #406, #388, #227, #433 | unplaced; each is open at its line |
 | #347 | On touch `systemd/dubplate-server-serve.service`; the comment is unchanged |

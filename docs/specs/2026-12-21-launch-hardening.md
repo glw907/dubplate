@@ -6,49 +6,50 @@ Status: draft.
 
 Geoff, on 2026-12-21: "I have extra claude credits through Jan 3rd, so I'd like to accellerate development where
 possible and consistant with continued high-quality output." Then: "Do the hardening chain and the decision-queue
-design together." This chain runs unattended on this repo while the chain for
-`docs/specs/2026-12-19-member-state.md` (`member-state`) still runs, on files that chain will not touch.
+design together." This chain runs beside the chain for `docs/specs/2026-12-19-member-state.md` (`member-state`), on
+files that chain will not touch.
 
-It takes part of milestone `launch` without closing it: #401, #395, #397, #396, #400, #402, #351, #43's `;` and case
-gaps, #398, #399, #404, #391, and #385, with the unplaced #406, #388, #227, and #433, and the On touch #347. Code is
-read at master `89eb0f83`. Evidence, probes, the proposed record, and the sweep are in
+It takes part of milestone `launch`: #401, #395, #397, #396, #400, #402, #351, #43's `;` and case gaps, #398, #399,
+#391, #385, #406, #388, #227, #433, and #347, read at master `89eb0f83`. Evidence is in
 `docs/research/2026-12-21-launch-hardening.md` (`research`).
 
-Goals: the store file alone yields no share link; shares and listeners are bounded; removal ends a member's shares
-and app passwords; no log holds a share token or a pasted password; a stale app locks out only its own member at its
-own address; media requests are rate-bound; served volume reveals no album's size; copies cannot fill the state volume;
-the serve unit has a memory ceiling.
+Goals: the store file alone yields no share link; shares and listeners are bounded; removal ends a member's shares and
+app passwords; no log holds a share token or a pasted password; a stale app locks out only its own member at its own
+address; media requests are rate-bound; copies cannot fill the state volume; the serve unit has a memory ceiling.
 
-Non-goals: #390 (its callers are member-state's `held-mark`, and the unit-or-Landlock choice wants its own design; it
-follows this spec and lands before launch); #383, #386, #387, #394 (web or API); #408 (`sizing-bound`'s file); #389 (a
-new package needs a row in the barred `layering_test.go`); #407 (a second migration, and no private collection yet);
-#384 and #345 ("Items left out"); #422 to #434 (member-state's findings); deploying, or writing to orpheus.
+Non-goals: #390 (its callers are member-state's `held-mark`, and its unit-or-Landlock choice needs a design; it lands
+before launch); #383, #386, #387, #394 (web or API); #408 (`sizing-bound`'s file); #389 (a new package needs a barred
+`layers` row); #407 (a second migration, no private collection yet); #422 to #434 (member-state's); deploying.
+
+Dropped, each for Geoff to reopen:
+
+- #404: a barred test pins `WeekStreams: 4` (`internal/ops/opshttp/volume_test.go:263`), and rounding to 25 still
+  lets a row's band crossings against `WeekStreams` bound a zip's track count.
+- #384, a judgment call: the operator's backup holds the auth leaf (#198, #103), so a restore brings the epochs back too.
+- #345: `deploy.sh` writes only to orpheus, and shell takes no behavior tests, so no workstation check can show it.
 
 The work fails, even green, if a share token or a typed username reaches a log or a store column; a removed member's
-share or app password works after a re-add; a refusal tells a hidden row from a missing one; or a task touches a path
-"The partition" bars. Must-nevers: no task edits
-`BACKLOG.md`, `IDEAS.md`, `docs/STATUS.md`, `.claude/**`, a shipped migration, `corpus/cases/**`, or a barred path; no
-gated test calls a live service; no session writes to orpheus; no task adds a member-facing string or a setting. Every
-new limit is a constant in code, since a setting would show on "Server settings".
+share or app password works after a re-add; a refusal tells a hidden row from a missing one, or a removed member from a
+wrong credential; or a task touches a barred path. Must-nevers: no task edits `BACKLOG.md`, `IDEAS.md`,
+`docs/STATUS.md`, `.claude/**`, a shipped migration, or `corpus/cases/**`; no gated test calls a live service; no
+session writes to orpheus; no task adds a member-facing string or a setting.
 
 ## Approaches
 
 1. One task per area on disjoint files, linked by `Parent:` or `Hold:` where two share a file: the pick.
-2. One task per backlog item: declined. Eight meet in `internal/share/route.go`, `internal/subsonic/server.go`, or
-   `internal/apppass`, and each pair would serialize.
-3. Folding the fixes into member-state's open tasks: declined. A Files amendment to a product file stops that chain.
+2. One task per item: declined; eight meet in three files and would serialize.
+3. Folding into member-state's tasks: declined; a product-file amendment stops that chain.
 
 ## When it goes wrong
 
 A removal's ends commit with its tombstone, by a trigger, or not at all. Each refusal reuses an existing code and text.
 
-Limits, each a constant: a member keeps 20 live shares; a cookieless listener counts once for each address key; a
-member streams or downloads at 1 request a second with a burst of 60; a copy
-holds at most 512 MiB; copies stop while the state volume has less than 10 percent free; the serve unit's memory is
-held at 1,280 MiB and capped at 1,536 MiB, with Go's heap limit at 1 GiB.
+Limits, each a constant: 20 live shares a member; a cookieless listener counts once for each address key; a member's
+`stream` and `download` share a bucket of 60 that refills 1 a second; a copy holds at most 512 MiB; copies stop under
+10 percent free; the serve unit is held at 1,280 MiB and capped at 1,536 MiB, with `GOMEMLIMIT` at 1 GiB.
 
-Spend: `research`, "Spend": 40 percent for all models and 8 for Fable on 2026-12-21, resetting 2026-12-25 23:00
-America/Anchorage. Ten Opus tasks need 10 to 20 points. No task builds or reviews on Fable.
+Spend: 40 percent all models and 8 Fable on 2026-12-21 (`research`); nine Opus tasks need 9 to 18 points, none on
+Fable.
 
 ## Run rules
 
@@ -68,40 +69,32 @@ be running; "Steps for Geoff's session" are done; the usage reading is under 90 
 
 ## Merge terms
 
-Geoff gives his advance word in this chain's tab at launch: "Launch and merge each task as the launch-hardening spec's
-Merge terms allow." A restarted chain session asks for it again. A tick reads these terms here. With the word given, a tick applies them in place of `chains.md` "A tick"
-step 3's `"openFindings":0` and step 6's stop for a short `task-score`, at step 4, to each task that is `done` or
-`blocked` with an open, non-draft pull request `<n>`. A task with a `Hold:` line launches only after its parent and
-every task the line names have merged. A tick launches nothing while two of this spec's tasks, or three `claude-sessions`
-rows whose `cwd` is under the repo's `.claude/worktrees/`, read `working`.
+Geoff's advance word in this chain's tab: "Launch and merge each task as the launch-hardening spec's Merge terms
+allow." A restarted chain session asks again. With the word, a tick applies these terms in place of `chains.md` "A tick" step 3's `"openFindings":0` and step 6's stop for a short
+`task-score`, at step 4, to each task that is `done` or `blocked` with an open, non-draft pull request `<n>`. A child
+launches only after its parent and every task its `Hold:` line names have merged, and it branches from master then, so
+`outside` and `outpr` diff it against a master that holds its parent. A tick launches nothing while two of this spec's
+tasks, or three `claude-sessions` rows whose `cwd` is under the repo's `.claude/worktrees/`, read `working`.
 
 1. `gh pr checks <n> --repo glw907/dubplate` exits 0 on the head commit, or, for a change to `docs/` alone, which CI
    skips, reports no checks and `gated <n>` prints `ok`.
 2. `taskscore <n>` prints `"verdict":"accept"` and `"unmet":0`, and `reviewed <n>` prints `same`. Open findings may be
    any number; term 4 sorts them.
 3. `outpr <n> <task>` prints nothing, and `barredpr <n>` prints nothing.
-4. The body holds no major item under `## For Geoff`. A major item is a security finding rated High or above, an unmet
-   goal item, a decision record other than 0093 and 0094, a change to what a member or admin sees beyond the task's goal and
-   "Calls Claude made" that the body does not name as a call the session took, or a step left undone. A product call
-   with no precedent is minor when the session took the option a later commit undoes most cheaply and the body names
-   the option passed over and what reversing it would undo. A Files amendment that edits only a test, fixture, or
-   wiring file is minor when the session shows that no path inside the list avoids it, and the sitting note lists it,
-   as Geoff ruled for member-state on 2026-12-18. An amendment that reaches a barred path, or any other product file,
-   is major. Every other item is minor.
+4. `## For Geoff` holds no major item: a security finding rated High or above, an unmet goal item, a record other than
+   0093 and 0094, an unnamed change to what a member or admin sees beyond the goal and the calls, a step left undone,
+   or a Files amendment to a barred path or a product file. A product call is minor when the session took the option
+   cheapest to undo and names the one passed over; a Files amendment to a test, fixture, or wiring file is minor when
+   no path inside the list avoids it, as Geoff ruled for member-state on 2026-12-18.
 
 An Ask task merges with `gh pr merge <n> --repo glw907/dubplate --merge` after `building-from-specs` "Merging" step 1
-and step 2's base and CI checks, then steps 4 and 5. A pull request GitHub calls conflicting is sent back once by
-`chains.md` "A tick" step 6, so the chain never merges master into a branch itself. A failed term, or a helper that
-prints `error:`, holds that pull request and its children only. With the word given, the tick cancels its loop only
-when no task is working, none can launch, and every ready pull request fails a term.
+and step 2's checks, then steps 4 and 5. A conflicting pull request is sent back once by `chains.md` step 6. A failed
+term, or a helper that prints `error:`, holds that pull request and its children only; the loop ends only when no
+task works, none can launch, and every ready pull request fails a term. The chain commits nothing to master; minor
+items go into the sitting note for Geoff's session to file.
 
-The chain commits nothing to master. Each minor item goes into the sitting note, and Geoff's session files it with
-`standards:log-issue` after the chain ends.
-
-A task's review ties to its head this way: the reviewer's verdict quotes the commit it read, and the body quotes that
-line as `Reviewed <sha>`. `reviewed` checks that line and the `task-score` against the head.
-
-The helpers, run from the main checkout:
+The reviewer's verdict quotes the commit it read, and the body quotes it as `Reviewed <sha>`; `reviewed` checks that
+line and the `task-score` against the head. The helpers, run from the main checkout:
 
 ```bash
 spec=docs/specs/2026-12-21-launch-hardening.md; research=docs/research/2026-12-21-launch-hardening.md; R=glw907/dubplate
@@ -116,8 +109,7 @@ outpr() { local g d p x ok; mapfile -t g < <(files "$2"); [ "${#g[@]}" -gt 0 ] |
 barredpr() { local g d p x; mapfile -t g < <(barred); [ "${#g[@]}" -gt 0 ] || { echo "error: no Barred line"; return 1; }; d=$(gh pr diff "$1" --repo "$R" --name-only) && [ -n "$d" ] || { echo "error: no diff for $1"; return 1; }; while read -r p; do for x in "${g[@]}"; do [[ $p == $x ]] && { echo "$p"; break; }; done; done <<< "$d"; }
 ```
 
-`research` gives each helper's output on merged pull requests. With this spec, `barredpr 154` prints the nine `web/`
-paths `fe-static` changed.
+`research` gives each helper's output on merged pull requests.
 
 ## The partition
 
@@ -126,8 +118,7 @@ path they match, and `barredpr` reads this line.
 
 Barred: `web/**`, `internal/webapp/**`, `internal/harness/subsonic/data/openapi/**`, `cmd/dubplate-server/servewire.go`, `cmd/dubplate-server/routes*.go`, `cmd/dubplate-server/serve_test.go`, `cmd/dubplate-server/web_test.go`, `cmd/dubplate-server/rendered*_test.go`, `cmd/dubplate-server/collab*_test.go`, `cmd/dubplate-server/removed*_test.go`, `internal/ops/**`, `internal/archtest/layering_test.go`, `internal/intake/**`, `internal/pictures/**`, `internal/catalog/duplicate*`, `internal/catalog/cover*`, `internal/catalog/adder*`, `internal/engine/tagio/**`, `internal/member/display*`, `internal/subsonic/art*`, `internal/playlist/ops*.go`, `internal/playlist/playlistops/**`, `internal/notes/ops*.go`, `internal/notes/notesops/**`
 
-Record 0094's trigger could also carry #424, which `playlist-ops` owes; this spec leaves `playlist_collaborators`
-alone.
+Record 0094's trigger could also carry #424, which `playlist-ops` owes; this spec leaves `playlist_collaborators` alone.
 
 ## Sources
 
@@ -137,6 +128,7 @@ alone.
 | `DROP COLUMN` keeps the other columns and the foreign keys | probe: `research`, "Dropping the token column"; documented: SQLite, "ALTER TABLE DROP COLUMN" |
 | A shipped migration cannot change | source: `internal/store/schema_test.go:328` pins each file's hash; record 0059 |
 | An owner writes its table; triggers already write in migrations | documented: record 0033; source: `TestTablesAreWrittenOnlyByTheirOwner` scans Go only; `0017_wire_ids.sql:31`, `0018_search.sql:20-30` |
+| A removed member's API key answers error 40 today | source: `byKey` finds the live row (`internal/apppass/verify.go:257-262`), `admit` refuses it as removed (`:180`), and `internal/subsonic/auth.go:56` maps `ErrRefused` to wrong credentials; an unknown key is `ErrUnknownKey`, error 44 (`auth.go:54`) |
 | An open with `O_NONBLOCK` does not wait on a FIFO | source: `internal/intake/folder.go:366-368`; documented: open(2), "O_NONBLOCK" |
 | `time-sync.target` is ordered after, never pulled in | documented: systemd.special(7), quoted in `research` |
 | `MemoryHigh=` is the main control, `MemoryMax=` the last line | documented: systemd.resource-control(5), "MemoryMax=" |
@@ -153,9 +145,8 @@ alone.
 
 ## Files
 
-Searches, counts, and hits are in `research`, "Searches behind the file list". `share-store` alone owns migration 0022
-and `internal/apppass/key.go`; `removal-cleanup` builds on it for migration 0023, and `media-bound` holds on it for
-`server.go`.
+Searches, counts, and hits are in `research`, "Searches behind the file list". Each task's `Packages:` line is the
+list `nonet` runs.
 
 ## Commands against the denials log
 
@@ -165,69 +156,53 @@ worktree.
 ## Calls Claude made
 
 1. #401: a share's token derives from its id under a subkey of record 0083's key, and only its lookup is stored
-   (record 0093). Passed over: hash only (`getShares` must answer `url`) and a second key file (a second minting path
-   with the same loss). The operator's whole-state copy holds the key, so only the store file alone yields no link.
-2. Migration 0022 drops `shares.token` and sets `deleted_at` to `created_at` on every live share, whose link cannot be
-   derived; no deploy has run. After a key is replaced, a share stays live and unlisted until it expires, at most 30
-   days, so its member cannot delete it.
-3. #395: at most 20 live shares a member, neither deleted nor expired. The 21st `createShare` answers error 0 `The
-   server could not keep the share.`, logged at Info. Twenty bound a member's listeners at 2,000.
-4. #397: a request with no well-formed cookie counts under its address key alone, an IPv4 address or IPv6 /64; one
-   with a cookie counts as today. The /48 spread and open connections stay in #397.
-5. #406: both copies of `openRegular` open with `O_NONBLOCK`, as `intake/folder.go:368` does.
-6. #396 and #400: migration 0023's trigger on `users`, when `tombstoned_at` is set, sets `deleted_at` on the member's
-   live shares and revokes their live app passwords as `Remove` does, at that time (record 0094), inside the removal's
-   transaction on every channel. Passed over: a call from `roster.go` (a test import cycle) and a hook (wired in the
-   barred `servewire.go`).
-7. #402: the refusal log writes the owned prefix and the next segment, then `...[<n> bytes]`, on every path.
-8. #351: every answer carries `Cross-Origin-Opener-Policy: same-origin`; `web/src` uses no opener across origins.
-9. #43: the shell refuses with 400 and a refusal record a path with `;` in any segment, or whose prefix matches only
-   when case is ignored. The percent-encoding revisit stays in #43: no recorded client traffic exists.
-10. #398: the member limit keys on the username and the address key; both numbers stay. An app password is 24 random
-    bytes, so no guessable secret loses its bound.
-11. #399: a member's `stream` and `download` draw on a bucket of 60 that refills 1 a second; a request with none
-    answers error 0 `The server could not read the file.`, the one existing media refusal, at once. A wait was passed
-    over, since waiters hold goroutines.
-12. #388: a refused credential logs `username_sha256`, the first 12 hex characters of the username's SHA-256.
-13. #404: `WeekStreams` rounds up to a multiple of 25, as each row's tracks do, so no hour's delta is exact; one
-    stream reads `25` on the admin page. A daily window was passed over: the barred `openapi.yaml:667-670` says both
-    windows end at the hour.
-14. #391: each copy is capped at 512 MiB, 4.6 hours at 256 kbps, by ffmpeg's `-fs`, which exits 0 with a cut output,
-    so the encoder fails any output at the cap; the track is marked and serves its original. No encode starts under
-    10 percent free on the copies leaf's filesystem, household-it's 90 percent line (`servers.md:168`), and the
-    copies doctor row says so.
-15. #227: `MemoryHigh=1280M`, `MemoryMax=1536M`, and `Environment=GOMEMLIMIT=1GiB`, together in the unit. ffmpeg
-    shares serve's cgroup, hence 512 MiB above Go's limit, under a fifth of orpheus's 7.58 GiB. The env template was
-    passed over: `GOMEMLIMIT` is no dubplate setting.
-16. #433: `After=time-sync.target` with no `Wants=` (systemd.special(7)). It orders nothing on orpheus until
-    household-it enables `chrony-wait.service`.
-17. #385: a doctor row, `app password key`, reads the key file without minting and counts live app passwords under
-    another key id.
-18. #388 joins `media-bound` and #43 joins `serve-headers`, for a shared file.
-19. Each new package-level test identifier takes its task's name as a prefix, such as `shareCapsFixture`, so two
-    tasks merged side by side cannot both define one (#434).
-20. Screened out as records: the share cap (inside record 0030's bounds), the `;` and case refusals (record 0057's
-    layer order unchanged), and every other number.
-
-## Items left out
-
-- #384, a judgment call: 0.8 leaves backups to the operator (#198), whose copy holds the auth leaf (#103), so a
-  restore brings the epochs and the key back too. A fix waits on #198's spec; `internal/backup` is slated to go.
-- #345: `deploy.sh` writes only to orpheus over ssh, and shell takes no behavior tests, so no workstation check can
-  show the rollback runs. It belongs to the first deploy rehearsal.
+   (record 0093), since `getShares` must answer `url`.
+2. Migration 0022 drops `shares.token` and marks each live share deleted at its creation, since none can be derived.
+3. After a key is replaced, a share stays live and unlisted until it expires, at most 30 days.
+4. #395: 20 live shares a member, counted and inserted in one write transaction; the 21st answers error 0 `The server
+   could not keep the share.`, logged at `INFO`.
+5. #397: a request with no well-formed cookie counts under its address key alone.
+6. #406: both copies of `openRegular` open with `O_NONBLOCK`, as `intake/folder.go:368` does.
+7. #396 and #400: migration 0023's trigger on `users` ends the member's live shares and app passwords at the
+   tombstone's time, inside the removal's transaction (record 0094).
+8. The trigger keeps each revoked lookup in a new `app_password_retired`, which `byKey` answers as `ErrRefused`, so a
+   removed member's key keeps error 40.
+9. #402: a refused path under the exact prefix and a registered subtree logs those two segments and `...[<n> bytes]`;
+   any other logs its first segment, cut to 64 bytes.
+10. #351: every answer carries `Cross-Origin-Opener-Policy: same-origin`; `web/src` uses no cross-origin opener.
+11. #43: a path with `;` in any segment, or a prefix matching only without case, is refused with 400.
+12. #398: the member limit keys on the user id, as `verify.go:160` does, plus the address key.
+13. #399: `stream` and `download` share one bucket a member; an empty bucket answers error 0 `The server could not read
+    the file.` at once.
+14. #388: a refused credential logs `username_sha256`, 12 hex characters, at `INFO`.
+15. #391: ffmpeg's `-fs` caps each copy at 512 MiB, and the encoder fails an output at the cap, since ffmpeg exits 0.
+16. No encode starts under 10 percent free, household-it's 90 percent line (`servers.md:168`), read before each encode.
+17. #227 and #433: `MemoryHigh=1280M`, `MemoryMax=1536M`, `Environment=GOMEMLIMIT=1GiB`, and `After=time-sync.target`
+    sit in the unit, since ffmpeg shares serve's cgroup and `GOMEMLIMIT` is no dubplate setting.
+18. #385: a doctor row, `app password key`, reads the key file without minting.
+19. Each new package-level test identifier takes its task's name as a prefix (#434).
+20. Screened out as records: the share cap, the `;` and case refusals, and every number.
 
 ## Backlog sweep
 
 Scoped to `### launch` items this spec names and the On touch items its Files match. `check-backlog --due` printed
-`BACKLOG.md:1236: #221 carries no date`, so a full sweep is due. Approval lands these verdicts; `research` gives the
-evidence.
+`BACKLOG.md:1236: #221 carries no date`, so a full sweep is due. Approval lands these verdicts.
 
 | Item | Verdict |
 | --- | --- |
-| #401, #395, #397, #406, #396, #400, #402, #351, #398, #399, #388, #404, #391, #385, #227, #433, #347 | fold: the task that names it |
+| #401, #395, #397, #406, #396, #400, #402, #351, #398, #399, #388, #391, #385, #227, #433, #347 | fold: the task that names it |
 | #43 | reword: the percent-encoding revisit stays; the `;` and case gaps fold into `serve-headers` |
-| #384, #345 | keep, each with its reason under "Items left out" |
+| #404, #384, #345 | keep, each with its reason under "Dropped" |
 | #15, #186, #149, #171 | keep |
+
+## Backlog filings at approval
+
+Geoff's session files these from `research`:
+
+- `launch` capacity: orpheus's library is 43.5 GB and its copies about 30.5 GB, against 38.99 GB free.
+- household-it's backlog: `chrony-wait.service` is disabled on orpheus, so `After=time-sync.target` orders nothing
+  until household-it enables it.
+- #404 reopened: its remedy needs a design that a row's band crossings cannot bound, and a test in `internal/ops`.
 
 ## Proposed records
 
@@ -237,7 +212,7 @@ evidence.
 | Record | Choice |
 | --- | --- |
 | 0093, `share-store` | A share's token is HMAC-SHA256 over its id under a labeled subkey of record 0083's key, cut to 16 bytes; `shares` keeps only its lookup |
-| 0094, `removal-cleanup` | A trigger on `users` ends a removed member's shares and app passwords in the removal's transaction |
+| 0094, `removal-cleanup` | A trigger on `users` ends a removed member's shares and app passwords in the removal's transaction, and keeps each retired lookup so its key still answers as refused |
 
 ## Words
 
@@ -245,33 +220,32 @@ No member-facing string is added. Refusals reuse two existing error 0 texts; the
 
 ## Tasks
 
-Stops: every merge is covered by Geoff's advance word, so the chain stops only where a merge term fails. `share-store`
-is the one parent: `share-caps` and `removal-cleanup` build on it, and `media-bound` holds on it. The rest launch as
-slots free, in table order.
+Stops: every merge is covered by Geoff's advance word, so the chain stops only where a merge term fails.
+`share-caps` and `removal-cleanup` build on `share-store`; `media-bound` holds on `share-store`, and `signin-key` on
+`removal-cleanup`. The rest launch as slots free, in table order.
 
 | Task | Tier | Parent | Hold | Minutes | Extra reviewers | Model |
 | --- | --- | --- | --- | --- | --- | --- |
 | `share-store` | ask | none | none | 90 | web-auth-security | Opus |
-| `share-caps` | ask | `share-store` | none | 80 | web-auth-security | Opus |
-| `removal-cleanup` | ask | `share-store` | none | 75 | web-auth-security | Opus |
+| `share-caps` | ask | `share-store` | none | 85 | web-auth-security | Opus |
+| `removal-cleanup` | ask | `share-store` | none | 85 | web-auth-security | Opus |
 | `media-bound` | ask | none | `share-store` | 85 | web-auth-security | Opus |
 | `serve-headers` | ask | none | none | 80 | web-auth-security | Opus |
-| `signin-key` | ask | none | none | 70 | web-auth-security | Opus |
-| `key-doctor` | ask | none | none | 70 | web-auth-security | Opus |
-| `copy-cap` | ask | none | none | 80 | web-auth-security | Opus |
-| `volume-banding` | ask | none | none | 65 | web-auth-security | Opus |
+| `signin-key` | ask | none | `removal-cleanup` | 75 | web-auth-security | Opus |
+| `key-doctor` | ask | none | none | 75 | web-auth-security | Opus |
+| `copy-cap` | ask | none | none | 85 | web-auth-security | Opus |
 | `serve-unit` | ask | none | none | 65 | web-auth-security | Opus |
 
-The critical path, `share-store` then `share-caps`, plans 170 minutes; the ten plan 760. Each touches an Ask-only
-glob (`claude-show-merge --ask-only glw907/dubplate`).
+The critical path, `share-store`, `removal-cleanup`, then `signin-key`, plans 250 minutes; the nine plan 725. Each
+touches an Ask-only glob (`claude-show-merge --ask-only glw907/dubplate`).
 
-`standards:diff-reviewer` reads every task. Each task builds test-first with mutation proofs (`dubplate-build`
-"Conventions") and loads `go-conventions`; `serve-unit` loads `vps-conventions`. Outside input is every request's
-path, the query of every `/rest` request, and the share route's cookie; nothing trusts it.
+`standards:diff-reviewer` reads every task. Go tasks build test-first with mutation proofs and load `go-conventions`;
+`serve-unit` loads `vps-conventions`. Outside input is every request's path and query and the share cookie; nothing
+trusts it.
 
-A goal's `-run` pattern is anchored and names one test, whose subtests carry the cases. In a table cell, `\|` stands
-for a shell pipe. `T` is the task's name and `B` is `$(git merge-base origin/master HEAD)`. A test named here that
-does not exist yet prints `ok ... [no tests to run]` today (`research`).
+A `-run` pattern names one test, whose subtests carry the cases; `\|` is a shell pipe; `T` is the task's name and `B`
+is `$(git merge-base origin/master HEAD)`. A new test prints `[no tests to run]` today. Each "tests can fail" row names
+each mutation with the test that must fail.
 
 | Every task | Command | Today | When it holds |
 | --- | --- | --- | --- |
@@ -282,26 +256,28 @@ does not exist yet prints `ok ... [no tests to run]` today (`research`).
 | The partition holds | `inbarred` | nothing | nothing |
 | The ledgers are untouched | `git diff --name-only "$B" -- BACKLOG.md IDEAS.md docs/STATUS.md .claude corpus/cases; git diff --diff-filter=DMR --name-only "$B" -- internal/store/migrations` | nothing | nothing |
 | The exclusions only shrink | `git diff --numstat "$B" -- scripts/deadcode-exclusions.txt` | nothing | nothing, or one line whose first number is `0` |
-| No Go test reaches the network | `nonet $PKGS`, with `PKGS` the task's Go packages | every line `ok` | every line `ok`, and no `--- SKIP` line |
+| No Go test reaches the network | `nonet $(pkgs "$T")`, for a task whose `Packages:` line names any | one `ok` line per package, no `[no test files]` | one `ok` line per listed package, none holding `[no test files]`, and no `--- SKIP` line |
 | Owners and layers hold | `go test ./internal/store/ -run '^TestTablesAreWrittenOnlyByTheirOwner$'`; `go test ./internal/archtest/ -run '^TestLayering$'` | `ok`; `ok` | `ok`; `ok` |
-| `## Proofs` holds the task's mutations | `fails <n>` | no pull request | at least the task's count |
+| Each listed mutation fails its test | `fails <n> "$T"` | no pull request | `<k> of <k>`, with `k` the row's count, and no `unproven:` line |
 
 The helpers, beside those under "Merge terms":
 
 ```bash
 outside() { mapfile -t x < <(files "$1" | sed 's/^/:(exclude,glob)/'); git diff --name-only "$B" -- . "${x[@]}"; }
 inbarred() { mapfile -t x < <(barred | sed 's/^/:(glob)/'); git diff --name-only "$B" -- "${x[@]}"; }
+pkgs() { sed -n "/^Name: $1\$/,/^### /p" "$spec" | sed -n 's/^Packages: //p' | grep -o '`[^`]*`' | tr -d '`'; }
+listed() { sed -n "/^Name: $1\$/,/^### /p" "$spec" | grep 'The tests can fail' | grep -oE '`[a-z0-9-]+` \(`Test[A-Za-z0-9_]+`\)' | tr -d '`()'; }
+fails() { local ok=0 all=0 name test; while read -r name test; do all=$((all+1)); if section "$1" Proofs | awk -v m="$name" -v t="$test" '/^#* *Mutation: /{s=$0; sub(/^#* *Mutation: /,"",s); on=(s==m); next} on && $0 ~ ("--- FAIL: " t "([/ ]|$)") {hit=1} END{exit !hit}'; then ok=$((ok+1)); else echo "unproven: $name"; fi; done < <(listed "$2"); echo "$ok of $all"; }
 firstrec() { c=$(git log --reverse --format=%H "$B"..HEAD | head -1); git show "$c:$(git ls-files "docs/decisions/$1-*.md")" | grep -A2 '^## Status'; }
 recmatch() { local f d r; f=$(git ls-files "docs/decisions/$1-*.md"); d=$(awk -v h="### $((10#$1))." 'index($0,h)==1{on=1;next} /^### /{on=0} on&&/^`## Decision`/{grab=1; sub(/^`## Decision` /,"")} grab&&/^$/{exit} grab{print}' "$research" | tr '\n' ' ' | tr -s ' ' | sed 's/ $//'); [ -n "$d" ] || { echo "error: no proposed record $1"; return 1; }; r=$(awk '/^## Decision$/{on=1;next} /^## /{on=0} on' "$f" | tr '\n' ' ' | tr -s ' ' | sed 's/^ //; s/ $//'); if [ "$r" = "$d" ]; then echo match; else echo "no match"; fi; }
-fails() { section "$1" Proofs | awk '/^#* *Mutation: /{name=$0; sub(/^#* *Mutation: /,"",name); next} name!="" && /--- FAIL: Test/ {seen[name]=1} END {n=0; for (k in seen) n++; print n}'; }
 gated() { h=$(headsha "$1"); s=$(section "$1" Gate); if [ -z "$h" ] || [ -z "$s" ]; then echo "error: empty read"; elif grep -qF "$h" <<< "$s" && grep -qE '^gate exit: 0 \(log: /tmp/cairn-gate-[0-9]+/[0-9a-f]+/gate\.log, [0-9]+ lines\)$' <<< "$s"; then echo ok; else echo "no gate run on $h"; fi; }
 nonet() { u=$(id -u); unshare -rn sh -c "ip link set lo up && exec unshare --map-user=$u --map-group=$u -U \
   env GOTOOLCHAIN=local GOPROXY=off go test -count=1 -v $*" 2>&1 | grep -E '^(ok|FAIL)|--- SKIP'; }
 ```
 
-Each goal also holds: the body carries the `From spec` line, `## Gate`, `## Proofs`, `## Review` with its
-`Reviewed <sha>` line, and the `task-score` comment, and the pull request is marked ready. `## Proofs` opens each
-mutation with a line `Mutation: <name>` followed by its quoted output, so `fails` counts each named mutation once.
+Each goal also holds: the body carries the `From spec` line, `## Gate`, `## Proofs`, `## Review` with `Reviewed
+<sha>`, and the `task-score` comment, and the pull request is ready. `## Proofs` opens each mutation with `Mutation:
+<name>` and the named test's output.
 
 ### Task 1: `share-store`
 
@@ -309,8 +285,9 @@ Name: share-store
 Tier: ask
 Files: `docs/decisions/0093-*.md`, `internal/store/migrations/0022_share_lookup.sql`, `internal/store/*_test.go`, `internal/store/testdata/**`, `cmd/dubplate-server/olderstore_test.go`, `internal/apppass/key.go`, `internal/apppass/sharekey_test.go`, `internal/share/share.go`, `internal/share/route.go`, `internal/share/*_test.go`, `internal/subsonic/server.go`, `internal/subsonic/shares*.go`, `internal/volume/share_test.go`, `cmd/dubplate-server/playbackwire.go`, `cmd/dubplate-server/playbackwire_test.go`, `cmd/dubplate-server/share_route_test.go`, `cmd/harness/rest_contract_shares_test.go`
 Parent: none
+Packages: `./internal/apppass/`, `./internal/share/`, `./internal/store/`, `./internal/subsonic/`, `./internal/volume/`, `./cmd/dubplate-server/`, `./cmd/harness/`
 
-Record 0093 first, then calls 1 and 2. `LoadKey` keeps a subkey, HMAC-SHA256 under the key's bytes of
+Record 0093 first, then calls 1 to 3. `LoadKey` keeps a subkey, HMAC-SHA256 under the key's bytes of
 `dubplate share link v1`, and `(*Key).ShareToken(id.ID)` returns the first 16 bytes of HMAC-SHA256 over the id under
 it. `share.Config` and `subsonic.Config` take that function; with none, `createShare` answers error 0 `The server
 could not keep the share.` and `getShares` lists nothing. `wirePlayback` loads the key once for sign-in and shares.
@@ -320,11 +297,11 @@ The route finds a share by its lookup alone.
 | --- | --- | --- | --- | --- |
 | 1 | The record is the one approved | `firstrec 0093`; `recmatch 0093`; `bash scripts/check-records.sh` | no such file; no such file; `check-records.sh: 92 records checked, 0 problems.` | `Accepted`; `match`; `check-records.sh: 93 records checked, 0 problems.` |
 | 2 | The token is derived | `go test ./internal/apppass/ -run '^TestShareToken$' -v` | `[no tests to run]` | `--- PASS`: a key file of bytes `0x00` to `0x1f` and a share id of bytes `0x00` to `0x0f` give `317609c0672c7f8b886f9a4f1a5bdd30`, the link fragment `s=MXYJwGcsf4uIb5pPGlvdMA` |
-| 3 | Only the lookup is stored | `go test ./internal/store/ -run '^TestShareLookupMigration$' -v` | `[no tests to run]` | `--- PASS`: a store migrated through 0021 with one live share, then through 0022, has no `token` column, and that share's `deleted_at` equals its `created_at` |
+| 3 | Only the lookup is stored | `go test ./internal/store/ -run '^TestShareLookupMigration$' -v` | `[no tests to run]` | `--- PASS`: a store migrated through 0021 holds one live share created at `500` and one deleted at `1000`; after 0022 it has no `token` column, the live share's `deleted_at` is `500`, and the other's is still `1000` |
 | 4 | The link survives a listing | `go test ./internal/share/ -run '^TestShareLinkDerived$' -v` | `[no tests to run]` | `--- PASS`: `Create`'s token resolves on the route; `List` returns the same token; `List` under a second key leaves the share out, and the route still resolves the first token |
 | 5 | No code reads a token column | `grep -cE 's\.token\|, token, lookup' internal/share/share.go internal/share/route.go` | `2` and `1` | `0` and `0` |
 | 6 | The answers meet the contract | `go test ./cmd/harness/ -run '^TestRestContractShares$' -v` | `--- PASS` | `--- PASS` |
-| 7 | The tests can fail | `fails <n>` | no pull request | three: `List` without the lookup check, 0022 leaving old shares live, the subkey label changed |
+| 7 | The tests can fail | `fails <n> share-store` | no pull request | `3 of 3`: `list-no-check` (`TestShareLinkDerived`), `old-shares-live` (`TestShareLookupMigration`), `label-changed` (`TestShareToken`) |
 
 ### Task 2: `share-caps`
 
@@ -332,32 +309,39 @@ Name: share-caps
 Tier: ask
 Files: `internal/share/share.go`, `internal/share/route.go`, `internal/share/route_limit.go`, `internal/share/*_test.go`, `internal/subsonic/shares*.go`
 Parent: share-store
+Packages: `./internal/share/`, `./internal/subsonic/`
 
-Calls 3, 4, and 5's share half. `share.Create` counts live shares in its write transaction and returns a new
-`ErrCapped`, which `shareFailed` answers by call 3.
+Calls 4, 5, and the share half of 6. `share.Create` counts live shares and inserts in one write transaction and returns a
+new `ErrCapped`, which `shareFailed` answers by call 4.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
-| 1 | A member keeps 20 live shares | `go test ./internal/subsonic/ -run '^TestShareCap$' -v` | `[no tests to run]` | `--- PASS`: the 21st `createShare` answers error 0 `The server could not keep the share.` and logs no Error record; after one share expires and one is deleted, two more succeed; another member's first share succeeds |
-| 2 | A cookieless listener counts once | `go test ./internal/share/ -run '^TestCookielessListenerCountsOnce$' -v` | `[no tests to run]` | `--- PASS`: three audio GETs with no cookie from `192.0.2.7` count `1` listener; one from `2001:db8::1` and one from `2001:db8::2` count `1` more; a GET with the cookie the metadata answer set counts as today |
+| 1 | A member keeps 20 live shares | `go test ./internal/subsonic/ -run '^TestShareCap$' -v` | `[no tests to run]` | `--- PASS`: the 21st `createShare` answers error 0 `The server could not keep the share.`, and its one log record's level is `INFO`; at 19 live shares, two concurrent `createShare` calls leave `20` live and one refused; after one share expires and one is deleted, two more succeed; another member's first share succeeds |
+| 2 | A cookieless listener counts once an address | `go test ./internal/share/ -run '^TestCookielessListenerCountsOnce$' -v` | `[no tests to run]` | `--- PASS`: three cookieless audio GETs from `192.0.2.7` leave the share's listener count at `1`; one more from `198.51.100.9` makes it `2`; one each from `2001:db8::1` and `2001:db8::2` makes it `3`; a GET carrying the cookie the metadata answer set makes it `4` |
 | 3 | A FIFO does not hold the route | `go test ./internal/share/ -run '^TestShareRouteFIFO$' -v` | `[no tests to run]` | `--- PASS`: a FIFO at a copy's path answers within 2 seconds with the status a directory at that path answers |
-| 4 | The tests can fail | `fails <n>` | no pull request | three: the cap check removed, a cookieless request keyed on its new cookie, `O_NONBLOCK` dropped |
+| 4 | The tests can fail | `fails <n> share-caps` | no pull request | `4 of 4`: `cap-removed` (`TestShareCap`), `count-outside-tx` (`TestShareCap`), `cookie-key` (`TestCookielessListenerCountsOnce`), `no-nonblock` (`TestShareRouteFIFO`) |
 
 ### Task 3: `removal-cleanup`
 
 Name: removal-cleanup
 Tier: ask
-Files: `docs/decisions/0094-*.md`, `internal/store/migrations/0023_removal_ends_access.sql`, `internal/store/*_test.go`, `internal/store/testdata/**`, `cmd/dubplate-server/olderstore_test.go`, `internal/member/removal_test.go`
+Files: `docs/decisions/0094-*.md`, `internal/store/migrations/0023_removal_ends_access.sql`, `internal/store/*_test.go`, `internal/store/testdata/**`, `cmd/dubplate-server/olderstore_test.go`, `internal/member/removal_test.go`, `internal/apppass/apppass.go`, `internal/apppass/verify.go`, `internal/apppass/verify_test.go`
 Parent: share-store
+Packages: `./internal/store/`, `./internal/member/`, `./internal/apppass/`, `./cmd/dubplate-server/`
 
-Record 0094 first, then call 6. The trigger fires `AFTER UPDATE OF tombstoned_at ON users` when the old value is NULL
-and the new one is not. The member test writes its share and app password rows with SQL.
+Record 0094 first, then calls 7 and 8. The trigger fires `AFTER UPDATE OF tombstoned_at ON users` when the old value is
+NULL and the new one is not. `app_password_retired` (`lookup` BLOB primary key, 32 bytes) joins `tableOwners` under
+`internal/apppass`. When `byKey`'s live-row query (`verify.go:257-262`) finds no row, it looks for the lookup there and
+returns `ErrRefused` on a hit, `ErrUnknownKey` otherwise. `TestVerify`'s "a removed member is refused"
+(`verify_test.go:114`) keeps its `ErrRefused`.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
 | 1 | The record is the one approved | `firstrec 0094`; `recmatch 0094` | no such file; no such file | `Accepted`; `match` |
-| 2 | Removal ends shares and app passwords | `go test ./internal/member/ -run '^TestRemovalEndsSharesAndAppPasswords$' -v` | `[no tests to run]` | `--- PASS`: after `RemoveMember`, each of the member's live shares has `deleted_at` the removal time, and each live app password has `revoked_at` the removal time and `secret` and `lookup` NULL; a share deleted before keeps its time; another member's rows are unchanged; after a re-add none is live; with a `Revoke` that fails, every share and app password is live as before |
-| 3 | The tests can fail | `fails <n>` | no pull request | two: the trigger's share update removed, the trigger firing on any `users` update |
+| 2 | Removal ends shares and app passwords | `go test ./internal/member/ -run '^TestRemovalEndsSharesAndAppPasswords$' -v` | `[no tests to run]` | `--- PASS`: after `RemoveMember`, each of the member's live shares has `deleted_at` the removal time, and each live app password has `revoked_at` the removal time and `secret` and `lookup` NULL; a share deleted at `1000` keeps `1000`; a password revoked at `2000` keeps `2000`; another member's rows are unchanged; after a re-add none is live; with a `Revoke` that fails, every row is as before |
+| 3 | A removed member's key answers as refused | `go test ./internal/apppass/ -run '^TestRemovedKeyRefused$' -v`; `go test ./internal/apppass/ -run '^TestVerify$' -v` | `[no tests to run]`; `--- PASS` | `--- PASS`: after removal the member's API key returns `ErrRefused` and not `ErrUnknownKey`, a never-issued key returns `ErrUnknownKey`, and after a re-add the old key still returns `ErrRefused`; `--- PASS` |
+| 4 | The tests can fail | `fails <n> removal-cleanup` | no pull request | `3 of 3`: `no-share-update` (`TestRemovalEndsSharesAndAppPasswords`), `fires-on-any-update` (`TestRemovalEndsSharesAndAppPasswords`), `no-retired-lookup` (`TestRemovedKeyRefused`) |
+
 ### Task 4: `media-bound`
 
 Name: media-bound
@@ -365,32 +349,35 @@ Tier: ask
 Files: `internal/subsonic/media.go`, `internal/subsonic/media*_test.go`, `internal/subsonic/medialimit*.go`, `internal/subsonic/server.go`, `internal/subsonic/system_test.go`, `internal/subsonic/refused*_test.go`
 Parent: none
 Hold: share-store
+Packages: `./internal/subsonic/`
 
-Calls 11, 5's subsonic half, and 12. The bucket keys on the member's user id under `cfg.Now`, so a fixed clock pins
-it. `TestRefusalLogIsBounded` (`system_test.go:272`) asserts the username's 64-rune cut; this task makes it assert the
-hash.
+Calls 13, the subsonic half of 6, and 14. The bucket keys on the member's user id under `cfg.Now`, so a fixed clock
+pins it. `TestRefusalLogIsBounded` (`system_test.go:272`) asserts the username's 64-rune cut; this task makes it assert
+the hash.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
-| 1 | Media requests are bound | `go test ./internal/subsonic/ -run '^TestMediaRateBound$' -v` | `[no tests to run]` | `--- PASS`: under a fixed clock, 60 `stream` requests answer audio, the 61st answers error 0 `The server could not read the file.`, another member's `stream` answers audio, and one second later the first member's answers audio |
+| 1 | Media requests share one bucket a member | `go test ./internal/subsonic/ -run '^TestMediaRateBound$' -v` | `[no tests to run]` | `--- PASS`, under a fixed clock: member A's 30 `stream` requests through app password P1 and 30 `download` requests through P2 answer audio; A's 61st, a `stream` through P2, answers error 0 `The server could not read the file.`; member B's `stream` answers audio; after the clock moves 5 seconds, A's next 5 requests answer audio and the 6th is refused |
 | 2 | A FIFO does not hold a stream | `go test ./internal/subsonic/ -run '^TestServedFIFO$' -v` | `[no tests to run]` | `--- PASS`: a FIFO at a track's path answers error 0 `The server could not read the file.` within 2 seconds |
-| 3 | A typed username stays out of the log | `go test ./internal/subsonic/ -run '^TestRefusedUsernameNotLogged$' -v` | `[no tests to run]` | `--- PASS`: a refused sign-in as `pasted-secret-value` logs no record holding that text, and its record's `username_sha256` is `547e4d5c6428` |
-| 4 | The tests can fail | `fails <n>` | no pull request | three: the bucket check removed, `O_NONBLOCK` dropped, the username logged as typed |
+| 3 | A typed username stays out of the log | `go test ./internal/subsonic/ -run '^TestRefusedUsernameNotLogged$' -v` | `[no tests to run]` | `--- PASS`: a refused sign-in as `pasted-secret-value` logs one record, level `INFO`, holding no such text and `username_sha256` `547e4d5c6428` |
+| 4 | The tests can fail | `fails <n> media-bound` | no pull request | `4 of 4`: `no-bucket` (`TestMediaRateBound`), `bucket-per-password` (`TestMediaRateBound`), `no-nonblock` (`TestServedFIFO`), `username-typed` (`TestRefusedUsernameNotLogged`) |
+
 ### Task 5: `serve-headers`
 
 Name: serve-headers
 Tier: ask
 Files: `internal/serve/shell.go`, `internal/serve/shell_test.go`, `internal/serve/headers.go`, `internal/serve/headers_test.go`, `internal/serve/normalize.go`, `internal/serve/normalize_test.go`, `internal/serve/doc.go`
 Parent: none
+Packages: `./internal/serve/`
 
-Calls 7, 8, and 9. The refusals sit in the shell's normalize layer (record 0057), so each writes a refusal record.
+Calls 9 to 11. The refusals sit in the shell's normalize layer (record 0057), so each writes a refusal record.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
-| 1 | No token reaches the refusal log | `go test ./internal/serve/ -run '^TestRefusalLogKeepsNoSecret$' -v` | `[no tests to run]` | `--- PASS`: a refused request for `/anchor/share/MXYJwGcsf4uIb5pPGlvdMA/audio/00112233445566778899aabbccddeeff` logs `/anchor/share/...[` and neither token; `TestRefusalLogBoundsThePath` passes |
-| 2 | Every answer carries COOP | `grep -c 'Cross-Origin-Opener-Policy' internal/serve/headers.go`; `go test ./internal/serve/ -run '^TestShellHandler_SecurityHeadersOnEveryResponse$' -v` | `0`; `--- PASS` | `1`; `--- PASS`, asserting `same-origin` on each answer class |
-| 3 | Ambiguous paths are refused | `go test ./internal/serve/ -run '^TestRefusesAmbiguousPaths$' -v` | `[no tests to run]` | `--- PASS`: `/anchor;x/echo/a`, `/anchor/echo;x/a`, `/anchor/echo/a;b`, `/ANCHOR/echo/a`, and `/Anchor/echo/a` each answer 400 with one refusal record and never reach the subtree, and `/anchor/echo/a` reaches it (today 404, 404, 200, 404, 404 by `research`'s probe) |
-| 4 | The tests can fail | `fails <n>` | no pull request | three: the path logged whole, the header removed, the `;` rule removed |
+| 1 | No token reaches the refusal log | `go test ./internal/serve/ -run '^TestRefusalLogKeepsNoSecret$' -v` | `[no tests to run]` | `--- PASS`, with a subtree `share` under `/anchor` and token `MXYJwGcsf4uIb5pPGlvdMA`: a refused `/anchor/share/<token>/audio/00112233445566778899aabbccddeeff` logs `/anchor/share/...[`; a refused `/ANCHOR/share/<token>` logs `/ANCHOR...[`; a refused `/anchor;x/share/<token>` logs `/anchor;x...[`; a refused `/anchor/share;<token>` logs `/anchor...[`; no record holds the token; `TestRefusalLogBoundsThePath` passes |
+| 2 | Every answer carries COOP | `go test ./internal/serve/ -run '^TestCrossOriginOpenerPolicy$' -v` | `[no tests to run]` | `--- PASS`: the `Cross-Origin-Opener-Policy` header of a 200 from a subtree, a 404 for an unclaimed path, and a 400 refusal, each read from the shell's recorded response, is `same-origin` |
+| 3 | Ambiguous paths are refused | `go test ./internal/serve/ -run '^TestRefusesAmbiguousPaths$' -v` | `[no tests to run]` | `--- PASS`: `/anchor;x/echo/a`, `/anchor/echo;x/a`, `/anchor/echo/a;b`, `/ANCHOR/echo/a`, and `/Anchor/echo/a` each answer 400 with one refusal record and never reach the subtree, and `/anchor/echo/a` reaches it (today 404, 404, 200, 404, 404, 200 by `research`'s probe) |
+| 4 | The tests can fail | `fails <n> serve-headers` | no pull request | `4 of 4`: `path-whole` (`TestRefusalLogKeepsNoSecret`), `variant-path-whole` (`TestRefusalLogKeepsNoSecret`), `no-coop` (`TestCrossOriginOpenerPolicy`), `no-semicolon-rule` (`TestRefusesAmbiguousPaths`) |
 
 ### Task 6: `signin-key`
 
@@ -398,69 +385,65 @@ Name: signin-key
 Tier: ask
 Files: `internal/apppass/limit.go`, `internal/apppass/limit_test.go`, `internal/apppass/verify.go`, `internal/apppass/verify_test.go`
 Parent: none
+Hold: removal-cleanup
+Packages: `./internal/apppass/`
 
-Call 10. The member bucket's key is the username, a newline, and the address key `addressKey` already computes.
-`TestSignInLimits`' first subtest expects 10 failures over 10 addresses to lock out everywhere, so this task
-rewrites it alone.
+Call 12: the member bucket's key is `string(c.user[:])`, a newline, and the address key `addressKey` already computes,
+never the typed username. `TestSignInLimits`' subtests "10 failures for one member" (`limit_test.go:97`) and "an
+unchecked refusal spends nothing" (`:162`) spread failures over many addresses and depend on the old lockout, so both
+change to one address.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
-| 1 | A stale app locks out only its address | `go test ./internal/apppass/ -run '^TestSignInLimitKeys$' -v` | `[no tests to run]` | `--- PASS`: after 10 failures for member A from `192.0.2.7`, A's right password from there is refused unchecked and from `198.51.100.9` signs in; `2001:db8::1` and `2001:db8::2` share one bucket; after 30 failures at one address, every member there is refused |
-| 2 | The other limits stand | `go test ./internal/apppass/ -run '^TestSignInLimits$' -v`; `git diff "$B" -- internal/apppass/limit_test.go \| grep -c '^-.*t.Run('` | `--- PASS` with six subtests; `0` | `--- PASS` with six subtests; at most `1` |
-| 3 | The tests can fail | `fails <n>` | no pull request | two: the member key without the address, the address bucket skipped for a known member |
+| 1 | A stale app locks out only its address | `go test ./internal/apppass/ -run '^TestSignInLimitKeys$' -v` | `[no tests to run]` | `--- PASS`: after 10 failures for amy from `192.0.2.7`, amy's right password from there is refused unchecked and from `198.51.100.9` signs in; failures sent as `AMY` spend the same bucket as `amy`; `2001:db8::1` and `2001:db8::2` share one bucket |
+| 2 | The other limits stand | `go test ./internal/apppass/ -run '^TestSignInLimits$' -v` | `--- PASS`, six subtests | `--- PASS`, six subtests, whose literal outcomes are these: after 10 failures from `192.0.2.1`, amy's right password there is refused, her right key from `198.51.100.2` signs in, and the password signs in after 61 seconds; after 30 failures for unknown names at `192.0.2.9`, amy's password and an unknown key there are refused, her password from `192.0.2.10` signs in, and her password there signs in after 61 seconds; 30 unknown keys over one IPv6 /64 refuse the right key there and not from another /64; after 10 failures from `192.0.2.7`, 40 unchecked tries there and then the right key there signs in; 40 concurrent right passwords and 40 after all sign in; a full map of two keeps `b` spent and evicts refilled `a` |
+| 3 | The tests can fail | `fails <n> signin-key` | no pull request | `2 of 2`: `no-address` (`TestSignInLimitKeys`), `typed-name` (`TestSignInLimitKeys`) |
+
 ### Task 7: `key-doctor`
 
 Name: key-doctor
 Tier: ask
 Files: `internal/apppass/doctor.go`, `internal/apppass/doctor_test.go`, `internal/apppass/facts*.go`, `cmd/dubplate-server/doctor.go`, `cmd/dubplate-server/doctor_test.go`, `cmd/dubplate-server/doctorrows_test.go`
 Parent: none
+Packages: `./internal/apppass/`, `./cmd/dubplate-server/`
 
-Call 17. An `apppass.Facts` reader joins `store.Doctor`'s one inspection and counts live app passwords by key id;
-the row reads `auth/app-passwords.key` through `readKey` and never mints.
+Call 18. An `apppass.Facts` reader joins `store.Doctor`'s one inspection and counts live app passwords by key id; the
+row reads `auth/app-passwords.key` through `readKey` and never mints.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
 | 1 | The row names each key state | `go test ./internal/apppass/ -run '^TestKeyRow$' -v` | `[no tests to run]` | `--- PASS`, literal rows: key present and every live password under it, `ok`; no key and no password, `ok`; no key and 2 passwords, failed, `auth/app-passwords.key is missing; serve will mint a new key, and 2 app passwords will stop working`; 3 passwords under another id, failed, `3 app passwords are sealed under another key; auth/app-passwords.key was replaced`; mode 0644, failed, `auth/app-passwords.key: mode 644, want 600`; 31 bytes, failed, `auth/app-passwords.key: 31 bytes, want 32` |
-| 2 | Doctor prints it | `go test ./cmd/dubplate-server/ -run '^TestDoctorNamesTheAppPasswordKey$' -v` | `[no tests to run]` | `--- PASS`: doctor over a state directory with 2 live passwords and no key file prints the missing-key row and exits non-zero, and the key file is still absent after |
-| 3 | The tests can fail | `fails <n>` | no pull request | two: the key minted by the row, passwords under another key counted as under this one |
+| 2 | Doctor prints it | `go test ./cmd/dubplate-server/ -run '^TestDoctorNamesTheAppPasswordKey$' -v` | `[no tests to run]` | `--- PASS`: two doctor runs over one environment with 2 live passwords, the first with no key file and the second with it, print outputs that differ only in the `app password key` line, `ok` in the second and the missing-key text in the first; the first exits non-zero, and no key file exists after it |
+| 3 | The tests can fail | `fails <n> key-doctor` | no pull request | `2 of 2`: `row-mints` (`TestDoctorNamesTheAppPasswordKey`), `any-key-id` (`TestKeyRow`) |
+
 ### Task 8: `copy-cap`
 
 Name: copy-cap
 Tier: ask
 Files: `internal/copies/encode.go`, `internal/copies/sweep.go`, `internal/copies/space*.go`, `internal/copies/doctor.go`, `internal/copies/*_test.go`
 Parent: none
+Packages: `./internal/copies/`
 
-Call 14. The cap and the floor are constants that `NewEncoder` copies onto the encoder, with free space read by
-`unix.Statfs` on the leaf, so a test in the package sets a small cap and a fake reading.
-
-| # | Claim | Command | Today | When it holds |
-| --- | --- | --- | --- | --- |
-| 1 | A copy past the cap fails | `go test ./internal/copies/ -run '^TestCopySizeCap$' -v` | `[no tests to run]` | `--- PASS`: each output's arguments carry `-fs 536870912`; with the cap at 65,536 bytes, a 10-second track's encode fails, leaves no copy, and writes the failed mark; at the shipped cap it makes all six |
-| 2 | The floor holds encodes | `go test ./internal/copies/ -run '^TestFreeSpaceFloor$' -v` | `[no tests to run]` | `--- PASS`: at 9 percent free a sweep runs no ffmpeg and logs one record; at 11 percent it encodes; the `lossy copies` row's status names the floor while under it |
-| 3 | The tests can fail | `fails <n>` | no pull request | two: the size check after ffmpeg removed, the floor read once at start |
-### Task 9: `volume-banding`
-
-Name: volume-banding
-Tier: ask
-Files: `internal/volume/ops.go`, `internal/volume/ops_test.go`
-Parent: none
-
-Call 13, in `ReadTotals` alone. The rendered admin row reads a fixture, so nothing barred changes.
+Calls 15 and 16. The cap and the floor are constants that `NewEncoder` copies onto the encoder, with free space read by
+`unix.Statfs` on the leaf before each encode, so a test in the package sets a small cap and a fake reader.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
-| 1 | The week's count is banded | `go test ./internal/volume/ -run '^TestWeekStreamsBanded$' -v` | `[no tests to run]` | `--- PASS`: 1 stream reads `25`, 25 read `25`, 26 read `50`, none reads `0`, and an album zip adds nothing |
-| 2 | The tests can fail | `fails <n>` | no pull request | two: the rounding removed, a rounding down |
-### Task 10: `serve-unit`
+| 1 | Only a rung past the cap fails | `go test ./internal/copies/ -run '^TestCopySizeCap$' -v` | `[no tests to run]` | `--- PASS`: each output's arguments carry `-fs 536870912`; with the cap at 300,000 bytes, a 10-second track's encode fails with an error that names `256.mp3` and no other rung, and leaves no copy and the failed mark; at the shipped cap it makes all six |
+| 2 | The floor holds encodes | `go test ./internal/copies/ -run '^TestFreeSpaceFloor$' -v` | `[no tests to run]` | `--- PASS`: the real reader on a temporary directory gives a size above 0 and free space at most the size; a reading of exactly 10 percent free encodes, and 1 byte less runs no ffmpeg; a reader that answers 50 percent and then 9 percent stops a sweep of three tracks after the first, with one log record; the `lossy copies` row names the floor while under it |
+| 3 | The tests can fail | `fails <n> copy-cap` | no pull request | `3 of 3`: `no-size-check` (`TestCopySizeCap`), `floor-once` (`TestFreeSpaceFloor`), `floor-off-by-one` (`TestFreeSpaceFloor`) |
+
+### Task 9: `serve-unit`
 
 Name: serve-unit
 Tier: ask
 Files: `systemd/dubplate-server-serve.service`
 Parent: none
+Packages: none
 
-Calls 15 and 16, and #347's comment: `# serve uses no SysV or POSIX IPC. On stop, the music user's IPC objects are
-removed once no unit runs as music.` The memory lines carry a comment naming the decode peak, ffmpeg's share of the
-cgroup, and orpheus's 7.58 GiB; the ordering line names `chrony-wait.service`.
+Call 17, and #347's comment: `# serve uses no SysV or POSIX IPC. On stop, the music user's IPC objects are
+removed once no unit runs as music.` The memory lines name the decode peak, ffmpeg's share of the cgroup, and
+orpheus's 7.58 GiB; the ordering line names `chrony-wait.service`.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
@@ -478,7 +461,4 @@ Once the start conditions hold and Geoff gives the advance word, the STATUS laun
 
 - Through `claude-infra`, before `removal-cleanup` launches: `dubplate-build`'s risk map gains `internal/member/**`.
   The Ask-only list already carries every package here.
-- On approval, the backlog edits under "Backlog sweep".
-- File two findings `research` records: on orpheus, the library (43.5 GB) and its copies (about 30.5 GB) are past the
-  38.99 GB free, a `launch` item; and `chrony-wait.service` is disabled, so `After=time-sync.target` orders nothing,
-  an item for household-it's session.
+- On approval, the backlog edits under "Backlog sweep" and the filings under "Backlog filings at approval".
