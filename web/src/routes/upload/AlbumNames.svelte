@@ -8,6 +8,7 @@ error shows under it and joins its description. `label`, when
 given, names the album the form belongs to on a list of several.
 -->
 <script lang="ts">
+  import Field from '#lib/components/Field.svelte';
   import { NAMES, SOURCE } from '#lib/copy/upload.js';
   import type { FieldErrors } from '#lib/upload/manifest.js';
   import type { PickedAlbum } from '#lib/upload/picked.svelte.js';
@@ -23,26 +24,22 @@ given, names the album the form belongs to on a list of several.
   const id = (field: string): string => `${album.id}-${field}`;
 </script>
 
-<!-- One labelled field, keyed by `key` for its id and its error line, which sits outside the label so it is never part of the name. -->
+<!-- One labelled field, keyed by `key` for its id and its error. -->
 {#snippet field(key: string, text: string, value: string, set: (v: string) => void, opts: { hideLabel?: boolean; optional?: boolean; numeric?: boolean } = {})}
-  <div class="flex flex-col gap-1">
-    <label for={id(key)} class={['font-semibold', opts.hideLabel && 'sm:sr-only']}>
-      {text}{#if opts.optional}{' '}<span class="opacity-80">{SOURCE.optional}</span>{/if}
-    </label>
-    <input
-      id={id(key)}
-      class="input w-full"
-      inputmode={opts.numeric ? 'numeric' : undefined}
-      {value}
-      oninput={(e) => set(e.currentTarget.value)}
-      autocomplete="off"
-      aria-invalid={errors[key] ? 'true' : undefined}
-      aria-describedby={errors[key] ? id(`${key}-error`) : undefined}
-    />
-    {#if errors[key]}
-      <p id={id(`${key}-error`)} class="text-sm font-semibold whitespace-normal text-ink-error">{errors[key]}</p>
-    {/if}
-  </div>
+  <Field id={id(key)} label={text} marker={opts.optional ? SOURCE.optional : ''} hideLabel={opts.hideLabel} error={errors[key]}>
+    {#snippet control(describedBy)}
+      <input
+        id={id(key)}
+        class="input w-full"
+        inputmode={opts.numeric ? 'numeric' : undefined}
+        {value}
+        oninput={(e) => set(e.currentTarget.value)}
+        autocomplete="off"
+        aria-invalid={errors[key] ? 'true' : undefined}
+        aria-describedby={describedBy}
+      />
+    {/snippet}
+  </Field>
 {/snippet}
 
 {#if album.kind === 'unlisted'}

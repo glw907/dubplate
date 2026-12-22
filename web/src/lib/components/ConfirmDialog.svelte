@@ -1,56 +1,72 @@
 <!--
 @component
-The members page's confirm step for a removal or a demotion: a modal
+The confirm step before a change nobody can take back: a modal
 `alertdialog`, named by its question, that opens with Cancel focused,
-the safe default for a destructive change. It opens whenever `pending`
-is set and calls nothing itself. Confirming closes it and hands the
-change to `onconfirm`; every close (Cancel, Escape, or a confirm) then
-reaches `onclose`.
+the safe default. It opens whenever `question` is set and calls nothing
+itself. Confirming hands the change to `onconfirm` and closes it. Every
+close (Cancel, Escape, or a confirm) then reaches `onclose`. A close
+that was not a confirm returns focus to `opener`; a confirmed change
+moves focus itself, once it has settled.
 -->
-<script lang="ts" module>
-  export type MemberChange = 'remove' | 'demote';
-</script>
-
 <script lang="ts">
-  import type { Member } from '#lib/api/v1.js';
-  import { CONFIRM_CANCEL, CONFIRM_DEMOTE, CONFIRM_REMOVE, confirmDemoteLine, confirmRemoveLine } from '#lib/copy/deck.js';
+  import { CONFIRM_CANCEL } from '#lib/copy/deck.js';
 
   interface Props {
-    pending: { change: MemberChange; member: Member } | null;
-    onconfirm: (change: MemberChange, member: Member) => void;
+    /** The question to ask, or null while nothing waits to be confirmed. */
+    question: string | null;
+    /** The confirm button's label, which names the change. */
+    confirmLabel: string;
+    /**
+     * The control that asked, which gets focus back on a cancel. The
+     * page passes it because a click does not focus a button in every
+     * browser, so the dialog's own focus return can land on the body.
+     */
+    opener: HTMLElement | null;
+    onconfirm: () => void;
     onclose: () => void;
   }
 
-  let { pending, onconfirm, onclose }: Props = $props();
+  let { question, confirmLabel, opener, onconfirm, onclose }: Props = $props();
+
+  const uid = $props.id();
+  const questionId = `${uid}-question`;
 
   let dialog = $state<HTMLDialogElement | null>(null);
+  let confirmed = false;
 
   // The question is the modal's accessible name, so the modal opens
   // only after the effect sees it rendered.
   $effect(() => {
-    if (pending && dialog && !dialog.open) dialog.showModal();
+    if (question && dialog && !dialog.open) dialog.showModal();
   });
 
+  // The dialog closes first, so focus `onconfirm` moves is never
+  // overwritten by the close; the `close` event is queued, so the page
+  // still holds the pending change when `onconfirm` reads it.
   function confirm(): void {
-    const chosen = pending;
+    confirmed = true;
     dialog?.close();
-    if (chosen) onconfirm(chosen.change, chosen.member);
+    onconfirm();
+  }
+
+  function closed(): void {
+    const back = confirmed ? null : opener;
+    confirmed = false;
+    onclose();
+    back?.focus();
   }
 </script>
 
-<dialog class="modal" role="alertdialog" aria-labelledby="confirm-question" bind:this={dialog} {onclose}>
+<dialog class="modal" role="alertdialog" aria-labelledby={questionId} bind:this={dialog} onclose={closed}>
   <div class="modal-box">
-    {#if pending}
-      <p id="confirm-question">
-        {pending.change === 'remove' ? confirmRemoveLine(pending.member.displayName) : confirmDemoteLine(pending.member.displayName)}
-      </p>
+    {#if question}
+      <p id={questionId}>{question}</p>
     {/if}
     <div class="modal-action">
+      <!-- Cancel takes focus on open: the safe default for a change nobody can take back. -->
       <!-- svelte-ignore a11y_autofocus -->
       <button type="button" class="btn" autofocus onclick={() => dialog?.close()}>{CONFIRM_CANCEL}</button>
-      <button type="button" class="btn btn-error" onclick={confirm}>
-        {pending?.change === 'demote' ? CONFIRM_DEMOTE : CONFIRM_REMOVE}
-      </button>
+      <button type="button" class="btn btn-error" onclick={confirm}>{confirmLabel}</button>
     </div>
   </div>
 </dialog>

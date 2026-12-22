@@ -23,6 +23,7 @@ heading, the head title, and every status but `ok`.
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import Alert from '#lib/components/Alert.svelte';
+  import Field from '#lib/components/Field.svelte';
   import { REAUTH_SIGN_IN } from '#lib/copy/deck.js';
   import { READ_TERMS } from '#lib/copy/covers.js';
   import {
@@ -38,7 +39,7 @@ heading, the head title, and every status but `ok`.
   import CopyField from './CopyField.svelte';
   import ExternalLink from './ExternalLink.svelte';
   import StepText from './StepText.svelte';
-  import { SERVICES, shapeProblem, type Field, type FieldName, type Service, type ShapeProblem } from './services.js';
+  import { SERVICES, shapeProblem, type Field as SetupField, type FieldName, type Service, type ShapeProblem } from './services.js';
   import type { Setup } from './setup.svelte.js';
 
   interface Props {
@@ -71,11 +72,11 @@ heading, the head title, and every status but `ok`.
     if (held && !focused?.isConnected) document.getElementById(fieldId(details.fields[0]))?.focus();
   }
 
-  function fieldId(field: Field): string {
+  function fieldId(field: SetupField): string {
     return `${service}-${field.name.replaceAll('_', '-')}`;
   }
 
-  function errorText(field: Field): string | null {
+  function errorText(field: SetupField): string | null {
     const problem = problems[field.name];
     if (problem === 'dots') return DOTS_ERROR;
     if (problem === 'shape') return field.hint;
@@ -190,31 +191,26 @@ heading, the head title, and every status but `ok`.
     {#each details.fields as field (field.name)}
       {@const id = fieldId(field)}
       {@const error = errorText(field)}
-      <!-- The hint sits outside the label, so the field's name is its label alone and the hint is its description. -->
-      <div class="flex flex-col gap-1">
-        <label class="font-semibold" for={id}>{field.label}</label>
-        <input
-          {id}
-          type={field.secret ? 'password' : 'text'}
-          class={['input w-full sm:max-w-md', error !== null && 'input-error']}
-          autocomplete="off"
-          spellcheck="false"
-          aria-invalid={error !== null || undefined}
-          aria-describedby="{id}-note"
-          data-1p-ignore
-          data-lpignore="true"
-          data-bwignore
-          data-protonpass-ignore
-          data-form-type="other"
-          bind:value={values[field.name]}
-          oninput={() => (problems[field.name] = null)}
-        />
-        {#if error !== null}
-          <span id="{id}-note" class="text-ink-error text-sm font-semibold">{error}</span>
-        {:else}
-          <span id="{id}-note" class="text-sm opacity-80">{field.hint}</span>
-        {/if}
-      </div>
+      <Field {id} label={field.label} hint={field.hint} error={error ?? ''}>
+        {#snippet control(describedBy)}
+          <input
+            {id}
+            type={field.secret ? 'password' : 'text'}
+            class={['input w-full sm:max-w-md', error !== null && 'input-error']}
+            autocomplete="off"
+            spellcheck="false"
+            aria-invalid={error !== null || undefined}
+            aria-describedby={describedBy}
+            data-1p-ignore
+            data-lpignore="true"
+            data-bwignore
+            data-protonpass-ignore
+            data-form-type="other"
+            bind:value={values[field.name]}
+            oninput={() => (problems[field.name] = null)}
+          />
+        {/snippet}
+      </Field>
     {/each}
     <div class="flex flex-wrap gap-2">
       <button type="submit" class="btn btn-primary" aria-disabled={locked || undefined}

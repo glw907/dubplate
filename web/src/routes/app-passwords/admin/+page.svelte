@@ -3,7 +3,7 @@
 The admin's app passwords page: every member's live app passwords in
 one table, ordered as the server lists them (by username, then oldest
 first), each with a control that removes it after a confirmation
-(`RemoveDialog`). The addresses column shows only when the server
+(`ConfirmDialog`). The addresses column shows only when the server
 counts client addresses, which it does behind a trusted proxy alone.
 Beneath the table, each member who holds an app password has a field
 that sets how many they may hold; an empty field clears the member's
@@ -22,6 +22,7 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
   import { listSettings } from '#lib/api/v1.js';
   import type { Result } from '#lib/api/request.js';
   import { createAdminList } from '#lib/admin/admin-list.svelte.js';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import PageShell from '#lib/components/PageShell.svelte';
   import { noteAdmin } from '#lib/components/SiteHeader.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
@@ -36,9 +37,9 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
     NEVER_USED,
     capHintLine,
     capSavedLine,
+    confirmAdminRemoveLine,
     removedAppPasswordLine
   } from '#lib/copy/playback.js';
-  import RemoveDialog from './RemoveDialog.svelte';
 
   const CAP_KEY = 'DUBPLATE_APP_PASSWORD_CAP';
   const OUTCOME_ID = 'admin-app-password-outcome';
@@ -80,8 +81,7 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
   let refusedCap = $state<string | null>(null);
 
   let pending = $state.raw<MemberAppPassword | null>(null);
-  // The control that opened the confirm step, which gets focus back when it closes.
-  let opener: HTMLElement | null = null;
+  let opener = $state.raw<HTMLElement | null>(null);
   let listLine = $state<HTMLElement | null>(null);
 
   function askToRemove(appPassword: MemberAppPassword, event: MouseEvent): void {
@@ -90,14 +90,7 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
     pending = appPassword;
   }
 
-  function onConfirmClose(): void {
-    pending = null;
-    opener?.focus();
-  }
-
   function remove(appPassword: MemberAppPassword): void {
-    // A confirmed removal moves focus itself, once it has settled.
-    opener = null;
     // A removal that went through moves focus to the list; a refused one
     // moves it to the line that says why.
     const again = (): Promise<void> =>
@@ -233,7 +226,15 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
 
   <WriteNotice notice={list.notice} id={OUTCOME_ID} textId={OUTCOME_TEXT_ID} />
 
-  <RemoveDialog {pending} onconfirm={remove} onclose={onConfirmClose} />
+  <ConfirmDialog
+    question={pending && confirmAdminRemoveLine(pending.name, pending.displayName)}
+    confirmLabel={ADMIN_LIST_COLUMNS.remove}
+    {opener}
+    onconfirm={() => {
+      if (pending) remove(pending);
+    }}
+    onclose={() => (pending = null)}
+  />
 </PageShell>
 
 <style>
