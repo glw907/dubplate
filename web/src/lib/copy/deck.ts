@@ -231,6 +231,14 @@ export const REAUTH_SIGN_IN = 'Sign in again';
 /** The screen-reader note on {@link REAUTH_SIGN_IN}, which opens in a new tab so the page keeps what was typed. */
 export const OPENS_IN_NEW_TAB = '(opens in a new tab)';
 
+/**
+ * The copy control beside a value, and its text for two seconds after a
+ * copy (deck `su_copy` and `su_copied`). Its accessible name adds what
+ * it copies.
+ */
+export const COPY_VALUE = 'Copy';
+export const COPIED_VALUE = 'Copied';
+
 /** The link to the sign-in page that a signed-out admin page and the not-found page offer. */
 export const SIGN_IN_PAGE_LINK = 'Go to the sign-in page';
 

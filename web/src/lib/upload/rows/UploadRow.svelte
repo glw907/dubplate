@@ -26,7 +26,7 @@ apart.
   import { isFound, type Upload } from '../store.svelte.js';
   import NoMatch from './NoMatch.svelte';
   import Refused from './Refused.svelte';
-  import Sleeve from './Sleeve.svelte';
+  import Sleeve from '#lib/components/Sleeve.svelte';
   import { megabytes, missingLine, viewOf } from './status.js';
 
   interface Props {
@@ -88,7 +88,7 @@ apart.
 
 <li class={['@container', view.tone === 'need' && 'need', view.tone === 'bad' && 'bad']} {id} tabindex="-1" aria-labelledby={nameId}>
   <div class="flex items-start gap-3 p-4 @md:gap-4">
-    <Sleeve art={row.art} stage={view.stage} />
+    <Sleeve size="sm" art={row.art} stage={view.stage} />
     <div class="min-w-0 flex-1">
       <div id={nameId}>
         {#if row.artist}<p class="leading-snug font-semibold">{row.artist}</p>{/if}

@@ -6,7 +6,7 @@ italic, and link runs, each rendered as text. A `[link]` run needs
 run as plain text rather than a link to nowhere.
 -->
 <script lang="ts">
-  import ExternalLink from './ExternalLink.svelte';
+  import ExternalLink from '#lib/components/ExternalLink.svelte';
   import { runs } from './marks.js';
 
   interface Props {

@@ -22,8 +22,8 @@ the members page.
   import PageShell from '#lib/components/PageShell.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import Alert from '#lib/components/Alert.svelte';
+  import ExternalLink from '#lib/components/ExternalLink.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
-  import { OPENS_IN_NEW_TAB } from '#lib/copy/deck.js';
   import {
     CHANGE_LINK,
     CONNECTED,
@@ -210,18 +210,8 @@ the members page.
                   <a class="btn btn-ghost px-2.5" href={setUpHref(row.source)}>{CHANGE_LINK}</a>
                 {/if}
                 {#if row.terms !== null}
-                  <a class="link inline-flex min-h-11 items-center text-sm" href={row.terms} target="_blank" rel="noopener"
-                    >{READ_TERMS}<span class="sr-only"> {OPENS_IN_NEW_TAB}</span><svg
-                      class="ms-0.5 -mt-0.5 inline"
-                      viewBox="0 0 24 24"
-                      width="14"
-                      height="14"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.25"
-                      stroke-linecap="square"
-                      aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M17 14v5H5V7h5" /></svg
-                    ></a
+                  <ExternalLink class="link inline-flex min-h-11 items-center text-sm" href={row.terms}
+                    >{READ_TERMS}</ExternalLink
                   >
                 {/if}
               </div>
