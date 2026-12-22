@@ -36,9 +36,10 @@ func WithViewer(ctx context.Context, v Viewer) context.Context {
 // prefix + "/pictures/candidates/<candidate_id>.jpg" with a candidate's,
 // to the member whose search found it alone. Any other name, a hash with
 // no row, a hidden cover, and a candidate that is gone or another
-// member's answer 404; any other method answers 405. The handler verifies no session: its
-// caller mounts it behind one and passes the [Viewer] through
-// [WithViewer].
+// member's answer one 404, never cached, since the same name may answer
+// another member; any other method answers 405. The handler verifies no
+// session: its caller mounts it behind one and passes the [Viewer]
+// through [WithViewer].
 func (s *Store) Handler(prefix string) http.Handler {
 	base := prefix + "/" + leafName + "/"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -57,7 +58,7 @@ func (s *Store) Handler(prefix string) http.Handler {
 		// Only the lowercase spelling names a picture, so each has one
 		// URL and one ETag.
 		if !ok || !jpg || err != nil || len(hash) != sha256.Size || name != strings.ToLower(name) {
-			http.NotFound(w, r)
+			notFound(w, r)
 			return
 		}
 		// A picture kept as an artist's photo is every member's to see,
@@ -66,7 +67,7 @@ func (s *Store) Handler(prefix string) http.Handler {
 		err = s.h.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM artist_photos r WHERE r.picture_id = p.id)
 			FROM pictures p WHERE p.hash = ?`, hash).Scan(&photo)
 		if errors.Is(err, sql.ErrNoRows) {
-			http.NotFound(w, r)
+			notFound(w, r)
 			return
 		}
 		if err == nil && !photo {
@@ -77,18 +78,25 @@ func (s *Store) Handler(prefix string) http.Handler {
 			return
 		}
 		if hidden {
-			http.NotFound(w, r)
+			notFound(w, r)
 			return
 		}
 		f, err := os.Open(s.path(hex.EncodeToString(hash)))
 		if err != nil {
-			http.NotFound(w, r)
+			notFound(w, r)
 			return
 		}
 		defer func() { _ = f.Close() }()
 		setImageHeaders(w, "private, max-age=31536000, immutable", name)
 		http.ServeContent(w, r, "", time.Time{}, f)
 	})
+}
+
+// notFound answers the route's one 404. It turns on who asks, so nothing
+// between the server and a member may keep it.
+func notFound(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	http.NotFound(w, r)
 }
 
 // hidden reports whether the picture whose hash is hash is the cover of
@@ -124,12 +132,12 @@ func (s *Store) serveCandidate(w http.ResponseWriter, r *http.Request, rest stri
 	cid, jpg := strings.CutSuffix(rest, ".jpg")
 	v, signed := r.Context().Value(viewerKey{}).(Viewer)
 	if !jpg || !signed || v.UserID.IsZero() {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	c, ok := candidatesOf(s).get(cid, v.UserID)
 	if !ok {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	table := "artist_photos"
@@ -140,13 +148,13 @@ func (s *Store) serveCandidate(w http.ResponseWriter, r *http.Request, rest stri
 	err := s.h.QueryRow(r.Context(), `SELECT user_id FROM `+table+` WHERE id = ?`, c.target.row).Scan(&owner)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	case err != nil:
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	case !canChange(v.Admin, v.UserID, owner):
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	setImageHeaders(w, "no-store", cid)

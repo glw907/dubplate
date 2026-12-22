@@ -523,8 +523,9 @@ func (r *Roster) addUser(ctx context.Context, member Member, by identity.Actor) 
 // them off every playlist that names them as an editor, and revokes
 // every credential issued for their address up to now through the
 // roster's [Revoker]; then it logs one audit record naming by, its
-// channel, the address, and by's client address. Their member_overrides row stays: the overrides are the
-// admin's policy and return with a re-add.
+// channel, the address, and by's client address. Their
+// member_overrides row stays: the overrides are the admin's policy and
+// return with a re-add.
 //
 // The write is one store transaction, so ctx must carry a deadline. by
 // passes the in-write admin check first, as for [Roster.AddMember]. An

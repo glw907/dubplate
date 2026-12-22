@@ -102,8 +102,13 @@ func TestCoverVisibility(t *testing.T) {
 		{"a picture no album carries", other, loose, http.StatusOK},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if rec := get(tt.ctx, tt.hash); rec.Code != tt.want {
+			rec := get(tt.ctx, tt.hash)
+			if rec.Code != tt.want {
 				t.Errorf("GET = %d, want %d", rec.Code, tt.want)
+			}
+			// A kept 404 would hide the cover from its owner.
+			if cache := rec.Header().Get("Cache-Control"); rec.Code == http.StatusNotFound && cache != "no-store" {
+				t.Errorf("Cache-Control of the 404 = %q, want no-store", cache)
 			}
 		})
 	}
