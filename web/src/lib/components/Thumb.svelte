@@ -23,7 +23,8 @@ says the picture is missing.
 </script>
 
 {#if src !== null}
-  <img class={['thumb printed', side]} {src} {alt} title={alt || undefined} decoding="async" />
+  <!-- A list row's picture waits until it nears the screen. `loading` comes first, or setting `src` would start the fetch. -->
+  <img loading={size === 'lg' ? 'lazy' : undefined} class={['thumb printed', side]} {src} {alt} title={alt || undefined} decoding="async" />
 {:else}
   <span class={['thumb printed blank', side, size === 'lg' && 'large']} aria-hidden="true"></span>
 {/if}

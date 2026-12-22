@@ -7,14 +7,13 @@
  * each, in both palettes, under `rendered-captures/site-header/`, named
  * for the mockup's captures.
  */
-import { mkdir } from 'node:fs/promises';
 import type { BrowserContext, Locator, Page } from 'playwright';
 import { AUTH_OUTCOMES, SIGN_OUT_CONTROL, THEME_TOGGLE_LABEL, TITLES } from '../../src/lib/copy/deck.ts';
 import { COVERS_TITLE } from '../../src/lib/copy/covers.ts';
 import { MEMBER_STATE } from '../../src/lib/copy/memberstate.ts';
 import { APP_PASSWORDS_TITLE, LISTENING_VOLUME_TITLE, MEMBERS_APP_PASSWORDS_TITLE } from '../../src/lib/copy/playback.ts';
 import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
-import { SESSION_COOKIE, appears, guardedRow, printedFrame, resolvedColor, showsHeading, type Kit } from './rows.ts';
+import { SESSION_COOKIE, appears, captureScene, guardedRow, printedFrame, resolvedColor, same, showsHeading, type Kit } from './rows.ts';
 
 const SCENE_DIR = 'rendered-captures/site-header';
 
@@ -93,8 +92,6 @@ function links(scope: Locator, base: string): Promise<string[][]> {
     .evaluateAll((all, root) => all.map((a) => [(a.textContent ?? '').trim(), (a as HTMLAnchorElement).href.replace(root, '')]), base);
 }
 
-const same = (got: unknown, want: unknown): boolean => JSON.stringify(got) === JSON.stringify(want);
-
 /** The labels `scope` marks as the current page, in order. */
 const currentIn = (scope: Locator) => scope.locator('[aria-current="page"]:visible').allTextContents();
 
@@ -161,12 +158,9 @@ function fits(page: Page, panel: Locator): Promise<boolean> {
 
 /** Writes the scene as it stands to `<name>.png`, and to `<name>-night.png` in the night palette. */
 async function capture(page: Page, name: string): Promise<void> {
-  await mkdir(SCENE_DIR, { recursive: true });
-  await page.mouse.move(0, 899);
   for (const [scheme, suffix] of [['light', ''], ['dark', '-night']] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
-    await page.screenshot({ path: `${SCENE_DIR}/${name}${suffix}.png` });
+    await captureScene(page, SCENE_DIR, `${name}${suffix}`);
   }
   await page.emulateMedia({ colorScheme: 'light' });
 }

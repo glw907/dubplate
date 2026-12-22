@@ -42,7 +42,7 @@ its own `id`, `aria-invalid`, and attributes.
   let { id, label, marker = '', object = '', hideLabel = false, notesFirst = false, hint = '', error = '', control }: Props = $props();
 
   const noteId = $derived(`${id}-note`);
-  const errorId = $derived(notesFirst ? `${id}-error` : noteId);
+  const errorId = $derived(`${id}-error`);
   const hintShown = $derived(hint !== '' && (notesFirst || error === ''));
   const describedBy = $derived([error && errorId, hintShown && noteId].filter(Boolean).join(' ') || undefined);
 </script>

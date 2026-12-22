@@ -5,7 +5,8 @@ action at the end, and whatever opens under them. The row sets
 `--row-indent`, the text column's distance from the row's edge, so a panel
 under the row lines up with the names (`@md:ml-(--row-indent)`) without
 restating the sum. The row is a container, so a panel and the action follow
-the row's own width. Extra attributes land on the `<li>`.
+the row's own width. `panel` is the framed one: on a wide row it lines up
+with the names, and on a narrow one it spans the row. Extra attributes land on the `<li>`.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -23,11 +24,15 @@ the row's own width. Extra attributes land on the `<li>`.
     /** The text column. */
     children: Snippet;
     action?: Snippet;
-    /** Panels and other blocks under the row. */
+    /** What the row's action opened, drawn in the row's panel. */
+    panel?: Snippet;
+    /** The panel's id, which the action's `aria-controls` names. */
+    panelId?: string;
+    /** Blocks under the row that draw their own frame. */
     below?: Snippet;
   }
 
-  let { tone, lead, leadWidth, dense = false, children, action, below, class: classes, ...rest }: Props = $props();
+  let { tone, lead, leadWidth, dense = false, children, action, panel, panelId, below, class: classes, ...rest }: Props = $props();
 </script>
 
 <li {...rest} class={['@container', tone, classes]} style:--row-indent={`calc(2rem + ${leadWidth})`}>
@@ -36,6 +41,9 @@ the row's own width. Extra attributes land on the `<li>`.
     <div class="min-w-0 flex-1">{@render children()}</div>
     {@render action?.()}
   </div>
+  {#if panel}
+    <div id={panelId} class="mx-4 mb-3 rounded-box bg-base-200 p-3 @md:ml-(--row-indent)">{@render panel()}</div>
+  {/if}
   {@render below?.()}
 </li>
 

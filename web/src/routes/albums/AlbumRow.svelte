@@ -42,10 +42,9 @@ the note was on its way.
   /** What the member typed and has not saved, or null for the note as it stands. */
   let draft = $state<string | null>(null);
   let button = $state<HTMLButtonElement>();
-  let panel = $state<HTMLDivElement>();
 
   async function close(): Promise<void> {
-    const held = panel?.contains(document.activeElement) || document.activeElement === document.body;
+    const held = document.getElementById(panelId)?.contains(document.activeElement) || document.activeElement === document.body;
     open = false;
     draft = null;
     await tick();
@@ -59,7 +58,11 @@ the note was on its way.
   }
 </script>
 
-<ListRow {id} tabindex={-1} aria-labelledby={titleId} dense leadWidth="3.5rem">
+{#snippet form()}
+  <NoteForm id={`${id}-note`} {album} {memberName} bind:draft {save} cancel={close} />
+{/snippet}
+
+<ListRow {id} tabindex={-1} aria-labelledby={titleId} dense leadWidth="3.5rem" panel={open ? form : undefined} {panelId}>
   {#snippet lead()}
     <Thumb src={album.coverHash === null ? null : pictureURL(album.coverHash)} size="lg" />
   {/snippet}
@@ -88,12 +91,5 @@ the note was on its way.
         ><Icon name="caret-down" size={16} /></span
       >
     </button>
-  {/snippet}
-  {#snippet below()}
-    {#if open}
-      <div id={panelId} bind:this={panel} class="mx-4 mb-3 rounded-box bg-base-200 p-3 @md:ml-(--row-indent)">
-        <NoteForm id={`${id}-note`} {album} {memberName} bind:draft {save} cancel={close} />
-      </div>
-    {/if}
   {/snippet}
 </ListRow>

@@ -46,7 +46,9 @@ where there was none.
   const length = $derived(noteLength(text));
   const counted = $derived(length >= COUNT_FROM);
 
-  let tooLong = $state('');
+  // Set when Save or the server refused the length, until the next edit.
+  let refused = $state(false);
+  const tooLong = $derived(refused ? MEMBER_STATE.al_too_long(length) : '');
   let failed = $state.raw<Feedback | null>(null);
   let sending = $state(false);
   let field = $state<HTMLTextAreaElement>();
@@ -56,13 +58,13 @@ where there was none.
 
   function typed(value: string): void {
     draft = value;
-    tooLong = '';
+    refused = false;
     clearTimeout(pause);
     if (counted) pause = setTimeout(() => announce(MEMBER_STATE.al_note_count(length), 'polite'), COUNT_PAUSE_MS);
   }
 
   function refuseLength(): void {
-    tooLong = MEMBER_STATE.al_too_long(length);
+    refused = true;
     announce(tooLong, 'assertive');
     field?.focus();
   }

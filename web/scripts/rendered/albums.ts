@@ -9,11 +9,11 @@
  * answer nothing themselves. The scene rows write a screenshot each under
  * `rendered-captures/albums/`, named for the mockup's captures.
  */
-import { mkdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, Locator, Page } from 'playwright';
 import { API_REFUSALS } from '../../src/lib/copy/deck.ts';
-import { appears, guardedRow, showsHeading, type Kit, type RowResult } from './rows.ts';
+import { appears, captureScene, guardedRow, politeAnnouncement, same, showsHeading, type Kit, type RowResult } from './rows.ts';
 
 const SCENE_DIR = 'rendered-captures/albums';
 
@@ -111,13 +111,16 @@ const rowOf = (page: Page, title: string) => page.locator('main ul.list > li').f
 const action = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const fieldOf = (row: Locator) => row.getByRole('textbox');
 const alertText = async (page: Page) => (await page.locator('main .alert').allTextContents()).map((t) => t.trim());
+/** Presses a form's button by its name. */
+const press = (row: Locator, name: string) => row.getByRole('button', { name, exact: true }).click();
+/** Whether an alert saying `text` shows above the list. */
+const reported = (page: Page, text: string) => appears(page.locator('main .alert').filter({ hasText: text }));
 const focused = (locator: Locator) => locator.evaluate((el) => el === document.activeElement);
 
 /** What each row shows: its artist, title, meta line, and note, in order. */
 const linesOf = (page: Page) =>
   page.locator('main ul.list > li').evaluateAll((rows) => rows.map((row) => [...row.querySelectorAll(':scope > div:first-child p')].map((p) => p.textContent?.trim())));
 
-const same = (got: unknown, want: unknown): boolean => JSON.stringify(got) === JSON.stringify(want);
 const lettersTo = (n: number) => 'x'.repeat(n);
 
 /** The rows' lines as the `albums` scene shows them; an open row drops its note. */
@@ -127,17 +130,6 @@ const SCENE_LINES = [
   ['Augustus Pablo', 'King Tubbys Meets Rockers Uptown', 'Added December\u00a012, from your download', PABLO_NOTE],
   ['Millie Small', 'My Boy Lollipop', 'Added December\u00a010']
 ];
-
-/** Writes the scene to `<name>.png` once its pictures and animations have settled. */
-async function capture(page: Page, name: string): Promise<void> {
-  await mkdir(SCENE_DIR, { recursive: true });
-  await page.mouse.move(0, 0);
-  await page.evaluate(async () => {
-    await Promise.all([...document.images].map((img) => img.decode().catch(() => undefined)));
-    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)));
-  });
-  await page.screenshot({ path: `${SCENE_DIR}/${name}.png` });
-}
 
 /** A scene's steps once the page has loaded, and whether it then shows what the mockup does. */
 interface Scene {
@@ -222,7 +214,7 @@ const SCENES: Scene[] = [
     async arrange(page, served) {
       const { row } = await openForm(page, 'King Tubbys Meets Rockers Uptown', 'Edit note');
       await fieldOf(row).fill((PABLO_NOTE + LONGER).slice(0, 520));
-      await row.getByRole('button', { name: 'Save', exact: true }).click();
+      await press(row, 'Save');
       const error = await appears(row.getByText('This note is 520 characters. Shorten it to 500 or fewer.', { exact: true }));
       const count = await row.getByText('520 of 500 characters', { exact: true }).count();
       await fieldOf(row).evaluate((el) => {
@@ -236,7 +228,7 @@ const SCENES: Scene[] = [
     name: 'albums-saved',
     async arrange(page) {
       const { row } = await openForm(page, 'Two Sevens Clash', 'Edit note');
-      await row.getByRole('button', { name: 'Save', exact: true }).click();
+      await press(row, 'Save');
       const shown = await appears(page.getByText('Saved the note on Two Sevens Clash.', { exact: true }).last());
       const alerts = await alertText(page);
       const lines = await linesOf(page);
@@ -304,7 +296,7 @@ export async function albumsRows(kit: Kit): Promise<void> {
         const { page, ready } = await openPage(kit, context, { width, height: 1400 });
         await page.emulateMedia({ colorScheme: scene.night ? 'dark' : 'light' });
         const { ok, detail } = await scene.arrange(page, served);
-        await capture(page, name);
+        await captureScene(page, SCENE_DIR, name);
         return { fixture: ready, property: ok, detail };
       });
     }
@@ -346,16 +338,13 @@ export async function albumsRows(kit: Kit): Promise<void> {
     const described = await fieldOf(form).evaluate((el) =>
       (el.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent?.trim() ?? 'missing')
     );
-    const spoken = await page
-      .waitForFunction(() => document.getElementById('announce-polite')?.textContent?.trim() === '375 of 500 characters', null, { timeout: 5_000 })
-      .then(() => true)
-      .catch(() => false);
+    const spoken = await politeAnnouncement(page);
     return {
       property:
         same(shown, { '374': [], '375': ['375 of 500 characters'], '374 and spaces': [], '375 discs': ['375 of 500 characters'] }) &&
         same(described, ['Music apps show your note with the album, followed by “From Geoff’s CD.”', '375 of 500 characters']) &&
-        spoken,
-      detail: `counts ${JSON.stringify(shown)}; described by ${JSON.stringify(described)}; announced ${spoken}`
+        spoken === '375 of 500 characters',
+      detail: `counts ${JSON.stringify(shown)}; described by ${JSON.stringify(described)}; announced ${JSON.stringify(spoken)}`
     };
   });
 
@@ -364,7 +353,7 @@ export async function albumsRows(kit: Kit): Promise<void> {
     const field = fieldOf(form);
     const error = form.getByText('This note is 501 characters. Shorten it to 500 or fewer.', { exact: true });
     await field.fill(lettersTo(501));
-    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await press(form, 'Save');
     const shown = await appears(error);
     await page.waitForTimeout(250);
     const sent = served.writes.length;
@@ -376,8 +365,8 @@ export async function albumsRows(kit: Kit): Promise<void> {
     };
     await field.fill(lettersTo(500));
     const cleared = (await error.count()) === 0 && (await field.getAttribute('aria-invalid')) === null;
-    await form.getByRole('button', { name: 'Save', exact: true }).click();
-    const saved = await appears(page.locator('main .alert').filter({ hasText: 'Saved the note on Ska Authentic.' }));
+    await press(form, 'Save');
+    const saved = await reported(page, 'Saved the note on Ska Authentic.');
     return {
       property: above && sent === 0 && same(state, { invalid: 'true', focused: true, described: true }) && cleared && saved && same(served.writes, [{ album_id: 'skatalites', note: lettersTo(500) }]),
       detail: `line shown ${shown}, above the field ${above}; writes at 501: ${sent}; field ${JSON.stringify(state)}; cleared on typing ${cleared}; saved at 500 ${saved}, writes ${served.writes.length}`
@@ -387,8 +376,8 @@ export async function albumsRows(kit: Kit): Promise<void> {
   await row('albums/save-and-remove', async (page, served) => {
     const add = await openForm(page, 'Ska Authentic', 'Add note');
     await fieldOf(add.row).fill('  Bought at the show.\nSigned. ');
-    await add.row.getByRole('button', { name: 'Save', exact: true }).click();
-    await appears(page.locator('main .alert').filter({ hasText: 'Saved' }));
+    await press(add.row, 'Save');
+    await reported(page, 'Saved');
     const afterSave = {
       alerts: await alertText(page),
       forms: await page.locator('main form').count(),
@@ -396,8 +385,8 @@ export async function albumsRows(kit: Kit): Promise<void> {
       note: (await linesOf(page))[1][3]
     };
     const edit = await openForm(page, 'Ska Authentic', 'Edit note');
-    await edit.row.getByRole('button', { name: 'Remove note', exact: true }).click();
-    await appears(page.locator('main .alert').filter({ hasText: 'Removed' }));
+    await press(edit.row, 'Remove note');
+    await reported(page, 'Removed');
     const afterRemove = {
       alerts: await alertText(page),
       forms: await page.locator('main form').count(),
@@ -407,7 +396,7 @@ export async function albumsRows(kit: Kit): Promise<void> {
     const writes = [...served.writes];
     const blank = await openForm(page, 'Ska Authentic', 'Add note');
     await fieldOf(blank.row).fill('  ');
-    await blank.row.getByRole('button', { name: 'Save', exact: true }).click();
+    await press(blank.row, 'Save');
     await page.waitForTimeout(250);
     const afterBlank = { writes: served.writes.length - writes.length, forms: await page.locator('main form').count(), focused: await focused(action(page, 'Add note Ska Authentic')) };
     return {
@@ -430,11 +419,11 @@ export async function albumsRows(kit: Kit): Promise<void> {
     const form = (await openForm(page, 'Ska Authentic', 'Add note')).row;
     await fieldOf(form).fill('Kept text');
     served.refuse = { status: 503, code: 'unavailable' };
-    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await press(form, 'Save');
     const busy = await appears(form.locator('.alert.alert-warning').filter({ hasText: API_REFUSALS.unavailable }));
     const kept = await fieldOf(form).inputValue();
     served.refuse = { status: 400, code: 'invalid_request', detail: 'note_too_long' };
-    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await press(form, 'Save');
     const tooLong = await appears(form.getByText('This note is 9 characters. Shorten it to 500 or fewer.', { exact: true }));
     const alerts = await form.locator('.alert').count();
     return {
@@ -451,7 +440,7 @@ export async function albumsRows(kit: Kit): Promise<void> {
     const closed = await page.locator('main form').count();
     await openForm(page, 'Ska Authentic', 'Add note');
     const kept = await fieldOf(form).inputValue();
-    await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await press(form, 'Cancel');
     const back = await focused(action(page, 'Add note Ska Authentic'));
     await openForm(page, 'Ska Authentic', 'Add note');
     const dropped = await fieldOf(form).inputValue();
@@ -505,8 +494,8 @@ export async function albumsRows(kit: Kit): Promise<void> {
     const note = `Saved for real ${Date.now()}`;
     const form = (await openForm(page, 'Album 02', 'Add note')).row;
     await fieldOf(form).fill(note);
-    await form.getByRole('button', { name: 'Save', exact: true }).click();
-    const saved = await appears(page.locator('main .alert').filter({ hasText: 'Saved the note on Album 02.' }));
+    await press(form, 'Save');
+    const saved = await reported(page, 'Saved the note on Album 02.');
     const kept = await rows.count();
     await page.reload({ waitUntil: 'load' });
     await appears(action(page, 'Show more'));
