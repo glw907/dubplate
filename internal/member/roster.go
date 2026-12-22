@@ -18,6 +18,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
+	"github.com/glw907/dubplate/internal/playlist"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -518,11 +519,11 @@ func (r *Roster) addUser(ctx context.Context, member Member, by identity.Actor) 
 }
 
 // RemoveMember removes the live member id names: it tombstones their
-// row with the removal time, deletes their member_preferences row, and
-// revokes every credential issued for their address up to now through
-// the roster's [Revoker]; then it logs one
-// audit record naming by, its channel, the address, and by's client
-// address. Their member_overrides row stays: the overrides are the
+// row with the removal time, deletes their member_preferences row, takes
+// them off every playlist that names them as an editor, and revokes
+// every credential issued for their address up to now through the
+// roster's [Revoker]; then it logs one audit record naming by, its
+// channel, the address, and by's client address. Their member_overrides row stays: the overrides are the
 // admin's policy and return with a re-add.
 //
 // The write is one store transaction, so ctx must carry a deadline. by
@@ -556,6 +557,9 @@ func (r *Roster) RemoveMember(ctx context.Context, id identity.UserID, by identi
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM member_preferences WHERE user_id = ?`, id); err != nil {
 			return fmt.Errorf("member: delete the member's preferences: %w", err)
+		}
+		if err := playlist.EndGrants(ctx, tx, id); err != nil {
+			return fmt.Errorf("member: %w", err)
 		}
 		if err := requireLiveAdmin(ctx, tx); err != nil {
 			return err

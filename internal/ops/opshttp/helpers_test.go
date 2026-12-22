@@ -144,6 +144,40 @@ func volumeSuccesses() map[ops.Op]fakeAnswer {
 	}
 }
 
+// A fakePlaylists is the playlist seam's counterpart to fakeAdmin.
+type fakePlaylists struct {
+	answers map[ops.Op]fakeAnswer
+	calls   []fakeCall
+}
+
+func (f *fakePlaylists) ListPlaylists(_ context.Context, actor identity.Actor, req ops.ListPlaylistsRequest) (ops.ListPlaylistsResponse, error) {
+	return answer[ops.ListPlaylistsResponse](f.answers, &f.calls, ops.OpListPlaylists, actor, req)
+}
+
+func (f *fakePlaylists) SetPlaylistEditors(_ context.Context, actor identity.Actor, req ops.SetPlaylistEditorsRequest) (ops.SetPlaylistEditorsResponse, error) {
+	return answer[ops.SetPlaylistEditorsResponse](f.answers, &f.calls, ops.OpSetPlaylistEditors, actor, req)
+}
+
+func (f *fakePlaylists) LeavePlaylist(_ context.Context, actor identity.Actor, req ops.LeavePlaylistRequest) (ops.LeavePlaylistResponse, error) {
+	return answer[ops.LeavePlaylistResponse](f.answers, &f.calls, ops.OpLeavePlaylist, actor, req)
+}
+
+// playlistSuccesses configures every playlist operation to succeed, the
+// list with one playlist of each kind.
+func playlistSuccesses() map[ops.Op]fakeAnswer {
+	bo := ops.OtherMember{UserID: testID, DisplayName: "Bo"}
+	return map[ops.Op]fakeAnswer{
+		ops.OpListPlaylists: {resp: ops.ListPlaylistsResponse{
+			Yours: []ops.OwnPlaylist{{PlaylistID: testID, Name: "Sunday dub", SongCount: 12, Duration: 2400,
+				CoverHashes: []string{testHash}, Owned: true, Editors: []ops.OtherMember{bo}}},
+			Shared:  []ops.SharedPlaylist{{PlaylistID: testID, Name: "Rocksteady", CoverHashes: []string{}, OwnerDisplayName: "Bo"}},
+			Members: []ops.OtherMember{bo},
+		}},
+		ops.OpSetPlaylistEditors: {resp: ops.SetPlaylistEditorsResponse{}},
+		ops.OpLeavePlaylist:      {resp: ops.LeavePlaylistResponse{}},
+	}
+}
+
 func answer[T any](answers map[ops.Op]fakeAnswer, calls *[]fakeCall, op ops.Op, actor identity.Actor, req any) (T, error) {
 	*calls = append(*calls, fakeCall{op: op, actor: actor, req: req})
 	var zero T
@@ -364,6 +398,7 @@ type fixture struct {
 	pics     *fakePictures
 	pass     *fakeAppPasswords
 	vol      *fakeVolume
+	lists    *fakePlaylists
 	verified int
 	log      *bytes.Buffer
 }
@@ -377,13 +412,14 @@ func newFixture(t *testing.T, decide Verifier) *fixture {
 		pics:  &fakePictures{answers: pictureSuccesses()},
 		pass:  &fakeAppPasswords{answers: appPasswordSuccesses()},
 		vol:   &fakeVolume{answers: volumeSuccesses()},
+		lists: &fakePlaylists{answers: playlistSuccesses()},
 		log:   &bytes.Buffer{},
 	}
 	verify := func(w http.ResponseWriter, r *http.Request) (identity.Actor, ops.Privilege, error) {
 		f.verified++
 		return decide(w, r)
 	}
-	h, err := NewMount(f.admin, f.subs, f.pics, f.pass, f.pass, f.vol, testPrefix(t), verify, slog.New(slog.NewTextHandler(f.log, nil)))
+	h, err := NewMount(f.admin, f.subs, f.pics, f.pass, f.pass, f.vol, f.lists, testPrefix(t), verify, slog.New(slog.NewTextHandler(f.log, nil)))
 	if err != nil {
 		t.Fatalf("NewMount: %v", err)
 	}
@@ -398,7 +434,7 @@ func newFixture(t *testing.T, decide Verifier) *fixture {
 // operationCalls is the number of calls the seams under f have
 // received.
 func operationCalls(f *fixture) int {
-	return len(f.admin.calls) + len(f.subs.calls) + len(f.pics.calls) + len(f.pass.calls) + len(f.vol.calls)
+	return len(f.admin.calls) + len(f.subs.calls) + len(f.pics.calls) + len(f.pass.calls) + len(f.vol.calls) + len(f.lists.calls)
 }
 
 // do sends one request to target, which follows the mount's v1 base

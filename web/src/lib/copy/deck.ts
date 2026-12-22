@@ -222,7 +222,8 @@ export const API_DETAILS = {
   picture_too_large: 'That image is too big. Use one under 10 MB.',
   picture_too_complex: 'That image is too large to process. Try a smaller copy of it.',
   picture_too_small: 'That image is too small. Use one at least 500 × 500 pixels.',
-  app_password_cap: 'You have the most app passwords this library allows. Remove one to make another.'
+  app_password_cap: 'You have the most app passwords this library allows. Remove one to make another.',
+  unknown_member: 'That member isn’t in this library.'
 } as const;
 
 /** The sign-in link a refusal that needs a fresh sign-in offers. */

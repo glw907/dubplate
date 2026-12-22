@@ -1,0 +1,30 @@
+package member
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+
+	"github.com/glw907/dubplate/internal/identity"
+	"github.com/glw907/dubplate/internal/store"
+)
+
+// A Named is what one member may read of another: their id and their
+// display name, never their username or their address.
+type Named struct {
+	ID          identity.UserID
+	DisplayName string
+}
+
+// Others returns every live member but caller, by display name.
+func Others(ctx context.Context, h *store.Handle, caller identity.UserID) ([]Named, error) {
+	others, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (Named, error) {
+		var n Named
+		return n, rows.Scan(&n.ID, &n.DisplayName)
+	}, `SELECT id, display_name FROM users WHERE tombstoned_at IS NULL AND id != ?
+		ORDER BY display_name COLLATE NOCASE, id`, caller)
+	if err != nil {
+		return nil, fmt.Errorf("member: list the other members: %w", err)
+	}
+	return others, nil
+}
