@@ -23,14 +23,13 @@ in a new tab, so the edit survives in this one, and a control to retry it.
   import { createAdminList } from '#lib/admin/admin-list.svelte.js';
   import PageShell from '#lib/components/PageShell.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
-  import { failureText } from '#lib/feedback.js';
+  import { valueRefusalText } from '#lib/feedback.js';
   import {
     ENVIRONMENT_ONLY_LINE,
     SETTINGS_EDITABLE_HEADING,
     SETTINGS_ENVIRONMENT_HEADING,
     SETTINGS_INTRO,
     SETTING_APPLY,
-    SETTING_INVALID_VALUE,
     SETTING_SENSITIVITIES,
     SETTING_RESET,
     SETTING_SAVE,
@@ -87,14 +86,6 @@ in a new tab, so the edit survives in this one, and a control to retry it.
     return failure.kind === 'refused' && (failure.code === 'invalid_request' || failure.detail === 'environment_sets');
   }
 
-  // A value the server cannot parse answers `invalid_request` with no
-  // detail, which the shared line blames on the page, so this page words it.
-  function refusalWording(failure: Failure): string {
-    return failure.kind === 'refused' && failure.code === 'invalid_request' && failure.detail === ''
-      ? SETTING_INVALID_VALUE
-      : failureText(failure);
-  }
-
   async function writeSetting(
     key: string,
     call: () => Promise<Result<SettingWrite>>,
@@ -106,7 +97,7 @@ in a new tab, so the edit survives in this one, and a control to retry it.
       call,
       done: (written) => done(key, SETTING_APPLY[written.apply]),
       again,
-      wording: refusalWording,
+      wording: valueRefusalText,
       // The alert sits above the list, far from the field a long page
       // puts under the pointer, so the refused field takes the focus.
       refused: async (failure) => {
@@ -214,7 +205,7 @@ in a new tab, so the edit survives in this one, and a control to retry it.
                 name={setting.key}
                 type="checkbox"
                 role="switch"
-                class={['toggle', refusedKey === setting.key ? 'toggle-error [--input-color:var(--color-error)]' : 'toggle-primary']}
+                class={['toggle', refusedKey === setting.key ? 'toggle-error' : 'toggle-primary']}
                 checked={drafts[setting.key] === 'true'}
                 aria-invalid={refusedKey === setting.key || undefined}
                 aria-describedby={describedBy(setting.key)}

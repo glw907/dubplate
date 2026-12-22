@@ -39,7 +39,7 @@ the tone's ink, the body, then the actions in a wrapping row.
   ]}
 >
   {#if title !== undefined || actions}
-    <div class="flow text-pretty [--flow-space:.5rem]">
+    <div class="flow flow-row text-pretty">
       {#if title !== undefined}
         <p
           id={titleId}

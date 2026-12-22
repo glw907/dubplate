@@ -32,7 +32,7 @@ selects the field's text instead, so the admin can copy it by hand.
   <input
     bind:this={field}
     readonly
-    class="input join-item min-w-0 flex-1 font-mono text-[13px] sm:w-72"
+    class="input join-item mono-data min-w-0 flex-1 sm:w-72"
     {value}
     aria-label={label}
   />

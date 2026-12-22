@@ -127,7 +127,7 @@ the members page.
 {/snippet}
 
 <PageShell title={COVERS_TITLE} list={sources}>
-  <p class="[text-wrap:pretty]">{COVERS_INTRO}</p>
+  <p>{COVERS_INTRO}</p>
   {#if connectedLine}
     <Alert tone="success" role="status" title={connectedLine} />
   {/if}
@@ -135,7 +135,7 @@ the members page.
 
   {#each KINDS as kind (kind)}
     {@const rows = sources.rows(kind)}
-    <section class="flow mt-10 [--flow-space:.75rem]" aria-labelledby="{kind}-heading">
+    <section class="flow flow-heading mt-10" aria-labelledby="{kind}-heading">
       <h2 id="{kind}-heading" class="display text-2xl">{ORDER_HEADINGS[kind]}</h2>
       <ol class="list bg-base-100">
         {#each rows as row, i (row.source)}
@@ -184,20 +184,20 @@ the members page.
         {/each}
       </ol>
       {#if kind === 'photo'}
-        <p class="text-sm [text-wrap:pretty]">{PHOTO_FALLBACK}</p>
+        <p class="text-sm">{PHOTO_FALLBACK}</p>
       {/if}
     </section>
   {/each}
 
-  <section class="flow mt-10 [--flow-space:.75rem]" aria-labelledby="terms-heading">
+  <section class="flow flow-heading mt-10" aria-labelledby="terms-heading">
     <h2 id="terms-heading" class="display text-2xl">{TERMS_HEADING}</h2>
-    <p class="[text-wrap:pretty]">{TERMS_INTRO}</p>
+    <p>{TERMS_INTRO}</p>
     <ul class="divide-base-300 border-base-300 divide-y border-y">
       {#each sources.terms as row (row.source)}
         <li class="py-4">
-          <div class="flow [--flow-space:.25rem]">
+          <div class="flow flow-tight">
             <h3 class="font-semibold">{SOURCE_NAMES[row.source]}</h3>
-            <p class="max-w-prose text-sm [text-wrap:pretty]">{SOURCE_TERMS[row.source]}</p>
+            <p class="max-w-prose text-sm">{SOURCE_TERMS[row.source]}</p>
             {#if row.connected !== null || row.terms !== null}
               <div class="flex flex-wrap items-center gap-x-3">
                 {#if row.connected === false}
@@ -210,7 +210,7 @@ the members page.
                   <a class="btn btn-ghost px-2.5" href={setUpHref(row.source)}>{CHANGE_LINK}</a>
                 {/if}
                 {#if row.terms !== null}
-                  <ExternalLink class="link inline-flex min-h-11 items-center text-sm" href={row.terms}
+                  <ExternalLink class="link link-target text-sm" href={row.terms}
                     >{READ_TERMS}</ExternalLink
                   >
                 {/if}

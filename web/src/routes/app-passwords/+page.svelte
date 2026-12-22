@@ -137,7 +137,7 @@ calls nothing until the member confirms.
   <p class="text-sm">{ADMIN_SEES}</p>
 
   {#if made}
-    <section class="rounded-box bg-base-200 flow p-4 [--flow-space:.75rem]" aria-labelledby="made-line">
+    <section class="rounded-box bg-base-200 flow flow-heading p-4" aria-labelledby="made-line">
       <p id="made-line" class="font-semibold" tabindex="-1" bind:this={madeLine}>{SHOWN_ONCE}</p>
       <PasswordField password={made.password} name={made.appPassword.name} />
       <ul class="text-sm">
@@ -153,7 +153,7 @@ calls nothing until the member confirms.
     <ul id="app-password-list" class="list bg-base-100" tabindex="-1" bind:this={listLine}>
       {#each shown as appPassword (appPassword.appPasswordId)}
         <li class="list-row items-center">
-          <div class="list-col-grow flow [--flow-space:.25rem]">
+          <div class="list-col-grow flow flow-tight">
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-medium break-words">{appPassword.name}</span>
               {#if isStale(appPassword, list.readAt)}<span class="badge badge-warning">{NOT_USED_TAG}</span>{/if}

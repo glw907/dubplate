@@ -14,6 +14,7 @@ import {
   CROSS_ORIGIN_REFUSED,
   GENERIC_FAILURE,
   NETWORK_FAILURE,
+  SETTING_INVALID_VALUE,
   unknownAddressLine
 } from '#lib/copy/deck.js';
 
@@ -83,6 +84,17 @@ export function failureText(failure: Failure): string {
 function failureTone(failure: Failure): Tone {
   if (failure.kind === 'refused') return SERVER_SIDE_CODES.includes(failure.code) ? 'warning' : 'error';
   return failure.kind === 'cross_origin' ? 'error' : 'warning';
+}
+
+/**
+ * The line for a refused setting write. A value the server cannot parse
+ * answers `invalid_request` with no detail, which the shared line blames
+ * on the page, so that case says the value is wrong instead.
+ */
+export function valueRefusalText(failure: Failure): string {
+  return failure.kind === 'refused' && failure.code === 'invalid_request' && failure.detail === ''
+    ? SETTING_INVALID_VALUE
+    : failureText(failure);
 }
 
 export function failureFeedback(failure: Failure): Feedback {

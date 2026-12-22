@@ -18,7 +18,7 @@ signed-out, or failed page.
 </script>
 
 <nav aria-label={label}>
-  <a class="link inline-flex min-h-11 items-center gap-1 text-sm" {href}
+  <a class="link link-target gap-1 text-sm" {href}
     ><svg
       viewBox="0 0 24 24"
       width="16"
