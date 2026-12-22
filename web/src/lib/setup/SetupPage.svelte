@@ -129,20 +129,13 @@ heading, the head title, and every status but `ok`.
 </script>
 
 {#snippet titledAlert(tone: 'warning' | 'error', role: 'alert' | undefined, head: string, body: string, signIn: boolean)}
-  <div
-    {role}
-    data-sign-in-alert={signIn || undefined}
-    class={[
-      'alert alert-soft grid-flow-row grid-cols-1 justify-items-start gap-2 text-start',
-      tone === 'warning' ? 'alert-warning' : 'alert-error'
-    ]}
-  >
-    <p class={['font-semibold', tone === 'warning' ? 'text-ink-warning' : 'text-ink-error']}>{head}</p>
-    <p class="text-sm [text-wrap:pretty]">{body}</p>
-    {#if signIn}
-      <ExternalLink href={resolve('login')} class="btn btn-primary">{REAUTH_SIGN_IN}</ExternalLink>
-    {/if}
-  </div>
+  <Alert {tone} {role} data-sign-in-alert={signIn || undefined} title={head} actions={signIn ? signInLink : undefined}>
+    <p class="text-sm">{body}</p>
+  </Alert>
+{/snippet}
+
+{#snippet signInLink()}
+  <ExternalLink href={resolve('login')} class="btn btn-primary">{REAUTH_SIGN_IN}</ExternalLink>
 {/snippet}
 
 <svelte:document onvisibilitychange={() => void onVisibilityChange()} />
@@ -174,9 +167,9 @@ heading, the head title, and every status but `ok`.
             <p class="text-sm opacity-80"><StepText text={step.note} /></p>
           {/if}
           {#if step.warning}
-            <div role="note" class="alert alert-soft alert-warning px-3 py-2 text-sm">
+            <Alert tone="warning" role="note" class="px-3 py-2 text-sm">
               <span><StepText text={step.warning} /></span>
-            </div>
+            </Alert>
           {/if}
         </div>
       </li>

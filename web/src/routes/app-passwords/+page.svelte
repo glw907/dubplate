@@ -21,7 +21,7 @@ calls nothing until the member confirms.
   import { resolve } from '$app/paths';
   import { createAppPassword, removeMyAppPassword, type AppPassword, type MadeAppPassword } from '#lib/api/apppass.js';
   import PageShell from '#lib/components/PageShell.svelte';
-  import Alert from '#lib/components/Alert.svelte';
+  import WriteNotice from '#lib/components/WriteNotice.svelte';
   import {
     ADMIN_SEES,
     APP_PASSWORDS_EMPTY,
@@ -211,9 +211,7 @@ calls nothing until the member confirms.
       <button type="submit" class="btn btn-primary" aria-disabled={list.busy || undefined}>{MAKE_APP_PASSWORD}</button>
     </form>
   {/if}
-  {#if list.notice}
-    <Alert id={OUTCOME_ID} tone={list.notice.tone}><span>{list.notice.text}</span></Alert>
-  {/if}
+  <WriteNotice notice={list.notice && { text: list.notice.text, tone: list.notice.tone }} id={OUTCOME_ID} />
 
   <RemoveDialog {pending} onconfirm={remove} onclose={onConfirmClose} />
 </PageShell>

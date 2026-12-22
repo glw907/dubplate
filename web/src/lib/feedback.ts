@@ -18,11 +18,12 @@ import {
 } from '#lib/copy/deck.js';
 
 /**
- * How a line reads: `status` reports what happened, `warning` a failure
- * on the way to the server or on its end, and `error` a refusal of what
- * the person sent.
+ * How a line reads: `status` reports what happened, `success` that a
+ * save or a connection went through, `warning` a failure on the way to
+ * the server or on its end, and `error` a refusal of what the person
+ * sent.
  */
-export type Tone = 'status' | 'warning' | 'error';
+export type Tone = 'status' | 'success' | 'warning' | 'error';
 
 /** One line to show and announce. */
 export interface Feedback {
@@ -93,9 +94,9 @@ export function authFeedback(result: Result<AuthAnswer>): Feedback {
   return { text: outcomeText(result.value), tone: OUTCOME_TONE[result.value.outcome] };
 }
 
-/** Announces `feedback`: a status politely, a warning or an error assertively. */
+/** Announces `feedback`: a status or a success politely, a warning or an error assertively. */
 export function announceFeedback(feedback: Feedback): void {
-  announce(feedback.text, feedback.tone === 'status' ? 'polite' : 'assertive');
+  announce(feedback.text, feedback.tone === 'status' || feedback.tone === 'success' ? 'polite' : 'assertive');
 }
 
 /** Whether a failure asks for a fresh sign-in. */
