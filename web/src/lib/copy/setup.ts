@@ -46,13 +46,8 @@ export const SETUP_CANCEL = 'Cancel';
 /** The control that clears a saved token (the spec's `as_remove_token`). */
 export const REMOVE_TOKEN = 'Remove token';
 
-/**
- * The copy control beside a read-only value, and its text for two
- * seconds after a copy (deck `su_copy` and `su_copied`). Its accessible
- * name adds what it copies.
- */
-export const COPY_VALUE = 'Copy';
-export const COPIED_VALUE = 'Copied';
+// The copy control's text lives in `deck.ts`; the rendered leg reads it from here.
+export { COPIED_VALUE, COPY_VALUE } from './deck.ts';
 
 /** What the redirect address's field and its copy control name (the mockup's `copyValue` label). */
 export const REDIRECT_ADDRESS = 'the redirect address';

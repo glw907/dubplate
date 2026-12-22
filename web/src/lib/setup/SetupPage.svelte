@@ -36,8 +36,8 @@ heading, the head title, and every status but `ok`.
     SAVE_AND_CHECK,
     SETUP_CANCEL
   } from '#lib/copy/setup.js';
-  import CopyField from './CopyField.svelte';
-  import ExternalLink from './ExternalLink.svelte';
+  import CopyField from '#lib/components/CopyField.svelte';
+  import ExternalLink from '#lib/components/ExternalLink.svelte';
   import StepText from './StepText.svelte';
   import { SERVICES, shapeProblem, type Field as SetupField, type FieldName, type Service, type ShapeProblem } from './services.js';
   import type { Setup } from './setup.svelte.js';

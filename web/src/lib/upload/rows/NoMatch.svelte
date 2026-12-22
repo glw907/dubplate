@@ -12,7 +12,7 @@ line under its field, and the field joins it to its description.
   import type { Failure } from '#lib/api/request.js';
   import Field from '#lib/components/Field.svelte';
   import { API_DETAILS } from '#lib/copy/deck.js';
-  import ExternalLink from '#lib/setup/ExternalLink.svelte';
+  import ExternalLink from '#lib/components/ExternalLink.svelte';
   import { NAMES, NO_MATCH, SOURCE, WAITING } from '#lib/copy/upload.js';
   import { failureText } from '#lib/feedback.js';
   import { announce } from '#lib/announcer.svelte.js';
