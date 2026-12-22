@@ -64,9 +64,10 @@ func (fx rosterFixture) removalCleanupExec(t *testing.T, query string, args ...a
 	}
 }
 
-// removalCleanupAccess renders every share as its first id byte and deleted_at, and
-// every app password as its first id byte, revoked_at, and the lengths
-// of its secret and lookup, with "live" and "none" for NULL.
+// removalCleanupAccess renders every share as its first id byte and
+// deleted_at, and every app password as its first id byte, revoked_at,
+// and the lengths of its secret and lookup, with "live" and "none" for
+// NULL.
 func (fx rosterFixture) removalCleanupAccess(t *testing.T) []string {
 	t.Helper()
 	rows, err := fx.h.Query(t.Context(), `
