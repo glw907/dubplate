@@ -10,6 +10,7 @@ focus here after a refusal, so it is a named group a screen reader
 reads on arrival.
 -->
 <script lang="ts">
+  import Alert from '#lib/components/Alert.svelte';
   import type { Reason, Rejects } from '#lib/api/submissions.js';
   import { servedSiteName } from '#lib/copy/title.js';
   import { WRONG } from '#lib/copy/upload.js';
@@ -32,14 +33,17 @@ reads on arrival.
   }
 </script>
 
-<div id="upload-refused" tabindex="-1" role="group"
+<Alert
+  tone="error"
+  id="upload-refused"
+  tabindex={-1}
+  role="group"
   aria-labelledby="upload-refused-heading"
   aria-describedby="upload-refused-body"
-  class="alert alert-soft alert-error"
+  title={WRONG.heading}
+  titleId="upload-refused-heading"
 >
-  <div class="flow [--flow-space:.5rem] text-pretty">
-    <p id="upload-refused-heading" class="font-semibold text-ink-error">{WRONG.heading}</p>
-    <div id="upload-refused-body" class="flow [--flow-space:.5rem]">
+  <div id="upload-refused-body" class="flow [--flow-space:.5rem]">
     {#if notFlac > 0}
       <p>{notFlac === 1 ? WRONG.oneNotFlac : `${notFlac}${WRONG.notFlacTail}`}{siteName}{WRONG.acceptsOnly}</p>
     {/if}
@@ -49,6 +53,5 @@ reads on arrival.
     {#each steps as reason (reason.code)}
       <p class="text-sm"><b>{WRONG.next}</b> {reason.nextStep}</p>
     {/each}
-    </div>
   </div>
-</div>
+</Alert>

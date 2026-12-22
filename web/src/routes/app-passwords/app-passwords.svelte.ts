@@ -10,7 +10,7 @@
 import { listMyAppPasswords, type AppPassword } from '#lib/api/apppass.js';
 import type { Failure, Result } from '#lib/api/request.js';
 import { announce, clearAnnouncements } from '#lib/announcer.svelte.js';
-import type { AdminPageStatus } from '#lib/admin/admin-list.svelte.js';
+import { pageStatusOf, type AdminPageStatus } from '#lib/admin/admin-list.svelte.js';
 import { announceFeedback, failureFeedback, isSignedOut, type Feedback } from '#lib/feedback.js';
 import { LIST_REFRESH_FAILED } from '#lib/copy/deck.js';
 
@@ -75,14 +75,10 @@ export function createAppPasswords(): AppPasswords {
       status = 'ok';
       return;
     }
-    if (result.kind === 'refused' && result.code === 'forbidden') {
-      status = 'refused';
-    } else if (isSignedOut(result)) {
-      status = 'signedOut';
-    } else {
+    status = pageStatusOf(result);
+    if (status === 'unreachable') {
       const feedback = failureFeedback(result);
       unreachableMessage = feedback.text;
-      status = 'unreachable';
       announceFeedback(feedback);
     }
   }

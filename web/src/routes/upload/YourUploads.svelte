@@ -17,6 +17,7 @@ a route to Unlisted music) focus the row itself.
 <script lang="ts">
   import { tick } from 'svelte';
   import { announce } from '#lib/announcer.svelte.js';
+  import Alert from '#lib/components/Alert.svelte';
   import { LIST } from '#lib/copy/upload.js';
   import { failureText } from '#lib/feedback.js';
   import Earlier from '#lib/upload/rows/Earlier.svelte';
@@ -124,16 +125,13 @@ a route to Unlisted music) focus the row itself.
     {#if overall}<p class="text-sm tabular-nums">{overall}</p>{/if}
   </div>
   {#if showNeed}
-    <div class="alert alert-soft alert-warning">
-      <div class="flow [--flow-space:.5rem]">
-        <p class="font-semibold text-ink-warning">{need.length === 1 ? LIST.needOne : `${need.length}${LIST.needMany}`}</p>
-        <ul class="list-disc pl-5 text-sm">
-          {#each need as row (row.submissionId)}
-            <li><a class="link py-1.5" href={`#upload-${row.submissionId}`}>{row.album || row.name}: {viewOf(row).status}</a></li>
-          {/each}
-        </ul>
-      </div>
-    </div>
+    <Alert tone="warning" title={need.length === 1 ? LIST.needOne : `${need.length}${LIST.needMany}`}>
+      <ul class="list-disc pl-5 text-sm">
+        {#each need as row (row.submissionId)}
+          <li><a class="link py-1.5" href={`#upload-${row.submissionId}`}>{row.album || row.name}: {viewOf(row).status}</a></li>
+        {/each}
+      </ul>
+    </Alert>
   {/if}
   {#if uploads.rows.length > 0}
     <ul class="list divide-y divide-base-300 bg-base-100">

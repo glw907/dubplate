@@ -21,6 +21,7 @@ the members page.
   import { page } from '$app/state';
   import PageShell from '#lib/components/PageShell.svelte';
   import Icon from '#lib/components/Icon.svelte';
+  import Alert from '#lib/components/Alert.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
   import { OPENS_IN_NEW_TAB } from '#lib/copy/deck.js';
   import {
@@ -128,9 +129,7 @@ the members page.
 <PageShell title={COVERS_TITLE} list={sources}>
   <p class="[text-wrap:pretty]">{COVERS_INTRO}</p>
   {#if connectedLine}
-    <div role="status" class="alert alert-soft alert-success">
-      <p class="text-ink-success font-semibold">{connectedLine}</p>
-    </div>
+    <Alert tone="success" role="status" title={connectedLine} />
   {/if}
   <WriteNotice notice={sources.notice} id={NOTICE_ID} />
 
