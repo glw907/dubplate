@@ -28,6 +28,7 @@ const C = {
   nav_count_button: n => n === 1 ? ' album to settle' : ' albums to settle',
 
   // ---------------------------------------------------------------- shared
+  skip: 'Skip to content', // deck.ts SKIP_LINK
   save_cancel: 'Cancel',
   back: 'Back',
   new_tab: '(opens in a new tab)', // deck.ts OPENS_IN_NEW_TAB, without its parentheses' leading space

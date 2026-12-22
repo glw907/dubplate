@@ -25,6 +25,7 @@ under "New parts".
 | The count after Admin, Menu, and "Albums to settle" | daisyUI `badge badge-sm`, the component layer's squared outline |
 | Every list | `ul.list`, the printed frame |
 | Every row | member-state's ListRow: `.row`, `.row-main`, `.row-text`, `.row-act`, `.row-panel`, with `.thumb` or, on "Add music", the upload row's sleeve |
+| A row's name | each row `li` is labelled by its names, and every button in its panel is described by them (W8.5), as `UploadRow.svelte` does |
 | A row's trailing action | member-state's `action()`: a ghost text button with a caret where the row is 28rem or wider, a 44 px icon button where it isn't |
 | The warning edge on an open ask or report | `.need`, the upload row's edge |
 | Each panel's body | the upload row's panel body: `flow [--flow-space:.5rem] text-sm` |
@@ -32,9 +33,9 @@ under "New parts".
 | A field with its label, hint, and error | `NoMatch.svelte`'s field: a `font-semibold` label, a muted `text-sm` hint, a `text-ink-error` line, then `.input`, `.textarea`, or `.select` |
 | A note field | member-state's growing `.note-field` |
 | The search field | member-state's: a label over `label.input` with the search icon |
-| Alerts | `alert alert-soft alert-<tone>`, one content wrapper, the head in the tone's ink |
-| The reject confirmation | member-state's confirm dialog: `dialog.modal` with `role="alertdialog"` and `.modal-box` |
-| The busy button and the busy bar | `loading loading-spinner` in a disabled `.btn-primary`; `progress progress-primary` with no value |
+| Alerts | `alert alert-soft alert-<tone>`, one content wrapper, the head in the tone's ink, and no role: the layout's two live regions announce each one (W7.6), assertively for a failure. The success tone is member-state's (its saved alerts); `Alert.svelte` gains it there |
+| The reject confirmation | member-state's confirm dialog: `dialog.modal` with `role="alertdialog"` and `.modal-box`, the question as both its name and its description (W7.7), and focus on Cancel |
+| The busy button and the busy bar | `loading loading-spinner` and "Checking…" in the same button, guarded with `aria-disabled` so focus stays on it, as `NoMatch.svelte` guards a row's actions; `progress progress-primary` with no value |
 | File names | the `mono-data` utility |
 | Icons | Phosphor bold, from the same package the app's `icons.ts` copies |
 
@@ -70,7 +71,7 @@ paragraphs, the name in semibold over the words in quotes, and the email's mail 
 - The first action line holds Add as unlisted music (the one primary), It's a published album, and Ask an admin.
 - It's a published album unfolds, above the fixes it already holds, the release field: one sentence, the field with
   its hint, and Check this release, a default button, since the fold's primary stays Add as unlisted music. While the
-  server checks, the button is disabled with a spinner and "Checking…" (W7.3). Once sent, the row turns to "Checking
+  server checks, the button shows a spinner and "Checking…" and ignores a second press (W7.3), and the live region says "Checking…". Once sent, the row turns to "Checking
   the release you named" with the busy bar, like every other check.
 - A release that holds turns the row to "Found", with the release's cover on the sleeve and the release named in the
   panel. A release that doesn't hold returns the row to its fold, the link kept in the field and the server's reason
@@ -146,3 +147,14 @@ body is `text-sm`, as the upload row's is, and a field keeps its control's text 
 | The two new rules, and `.need` and `.bad` | `components.css` |
 | Every string | a new `lib/copy/queue.ts`, with the strings `upload.ts` and `deck.ts` already hold reused from there |
 | The email | a template beside the sign-in mail's, sent through `internal/notify` |
+
+## What the accessibility review found outside this mockup
+
+A fresh daisyUI and WCAG review of these pages (2026-12-21) found three things that belong to the app or to
+member-state's parts rather than to these pages. The pages follow the app here; each is for the lane that owns it.
+
+- `ConfirmDialog.svelte` names its dialog by the question but gives it no `aria-describedby` (W7.7). These pages
+  point both at the question.
+- `Sleeve.svelte` slides the record in 300 ms, which the identity spec rules ("The record slides home in 300 ms")
+  and W9.3's 150 to 250 ms band does not admit. The two specs disagree; the kill switch covers reduced motion.
+- member-state's `.nav-place:hover` and `.page-tabs a:hover` have no `:focus-visible` sibling (W9.2).

@@ -13,6 +13,9 @@
 <script src="icons.js"></script>
 </head>
 <body class="min-h-screen bg-base-100 text-base-content">
+<a id="skip" href="#main" class="skip-link sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:bg-base-100 focus:px-4 focus:py-2 focus:text-base-content"></a>
+<div id="announce-polite" aria-live="polite" aria-atomic="true" class="sr-only"></div>
+<div id="announce-assertive" aria-live="assertive" aria-atomic="true" class="sr-only"></div>
 <div id="header"></div>
 <main id="main" class="content-measure flow py-8"></main>
 <div id="overlay"></div>
@@ -26,6 +29,11 @@ document.documentElement.dataset.theme = q.get('theme') === 'night' ? 'dubplate-
 
 const icon = (n, cls = '', s = 18) => `<svg class="${cls}" viewBox="0 0 256 256" width="${s}" height="${s}" fill="currentColor" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 const btn = (t, c = '', extra = '') => `<button type="button" class="btn ${c}" ${extra}>${t}</button>`;
+// A form's one submit: its primary, so Enter sends the form.
+const submit = (t, extra = '') => `<button type="submit" class="btn btn-primary" ${extra}>${t}</button>`;
+// The layout's two live regions (W7.6) voice what a scene would announce; a visible alert carries no role.
+const ANNOUNCE = { polite: '', assertive: '' };
+const announce = (text, assertive = false) => { ANNOUNCE[assertive ? 'assertive' : 'polite'] = text; return ''; };
 const esc = s => s.replace(/"/g, '&quot;');
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const newTab = `<span class="sr-only"> ${C.new_tab}</span>${icon('arrow-square-out', 'inline -mt-0.5 ms-1', 14)}`;
@@ -38,11 +46,11 @@ const TONE = {
   warning: { alert: 'alert alert-soft alert-warning', ink: 'text-ink-warning' },
   error:   { alert: 'alert alert-soft alert-error', ink: 'text-ink-error' },
 };
-// An alert holds one content wrapper (identity spec, "Component layer"). A failure that follows an action is an
-// alert; every other message is a status (W7.5).
+// An alert holds one content wrapper (identity spec, "Component layer") and no role (W7.6): the live region
+// announces it, assertively for a failure that follows an action (W7.5).
 function alertBox(tone, head, body = '', more = '') {
-  const role = tone === 'error' ? 'alert' : 'status';
-  return `<div role="${role}" class="${TONE[tone].alert}"><div class="flow [--flow-space:.5rem]">
+  announce(head, tone === 'error');
+  return `<div class="${TONE[tone].alert}"><div class="flow [--flow-space:.5rem]">
     <p class="font-semibold ${TONE[tone].ink}">${head}</p>${body ? `<p class="text-sm">${body}</p>` : ''}${more}</div></div>`;
 }
 
@@ -98,7 +106,7 @@ function action({ label, named, ico, expanded = null }) {
     <button type="button" class="btn btn-ghost btn-square @md:hidden" ${ex} aria-label="${esc(label + ' ' + named)}">${icon(ico, '', 20)}</button>`;
 }
 function row({ pic, lines, act = '', panel = '', id = '', cls = '' }) {
-  return `<li class="row @container ${cls}" ${id ? `id="${id}" tabindex="-1"` : ''}>
+  return `<li class="row @container ${cls}" ${id ? `id="${id}" tabindex="-1" aria-labelledby="${id}-name"` : ''}>
     <div class="row-main">${pic}<div class="row-text">${lines}</div>${act ? `<div class="row-act">${act}</div>` : ''}</div>
     ${panel ? `<div class="row-panel">${panel}</div>` : ''}</li>`;
 }
@@ -125,16 +133,18 @@ function field({ id, label, hint = '', error = '', value = '', kind = 'input', o
     ${control}</div>`;
 }
 // The choice group (ChoiceGroup.svelte), word for word in its markup.
-function choiceGroup({ id, legend, choices, value = '', error = '' }) {
+function choiceGroup({ id, legend, context = '', choices, value = '', error = '' }) {
+  const desc = error ? `aria-describedby="${id}-error"` : '';
   return `<div class="fieldset min-w-0 gap-2 p-0 text-sm">
-    <p id="${id}-legend" class="fieldset-legend">${legend}</p>
+    <p id="${id}-legend" class="fieldset-legend">${legend}${context ? `<span class="sr-only">: ${context}</span>` : ''}</p>
     ${error ? `<p id="${id}-error" class="text-sm font-semibold whitespace-normal text-ink-error">${error}</p>` : ''}
-    <div class="choice-group" role="radiogroup" aria-labelledby="${id}-legend" ${error ? `aria-describedby="${id}-error" aria-invalid="true"` : ''}>
-      ${choices.map(([v, ico, t]) => `<label class="choice"><input type="radio" class="absolute inset-0 m-0 size-full cursor-pointer appearance-none opacity-0 disabled:cursor-not-allowed" name="${id}" value="${v}" ${v === value ? 'checked' : ''}>${icon(ico)}<span>${t}</span><span class="choice-check">${icon('check')}</span></label>`).join('')}
+    <div class="choice-group" role="radiogroup" aria-labelledby="${id}-legend" aria-required="true" ${desc} ${error ? 'aria-invalid="true"' : ''}>
+      ${choices.map(([v, ico, t]) => `<label class="choice"><input type="radio" class="absolute inset-0 m-0 size-full cursor-pointer appearance-none opacity-0 disabled:cursor-not-allowed" name="${id}" value="${v}" required ${desc} ${v === value ? 'checked' : ''}>${icon(ico)}<span>${t}</span><span class="choice-check">${icon('check')}</span></label>`).join('')}
     </div></div>`;
 }
-// In flight: native disabled, a spinner, and a working label (W6.5, W7.3, W7.8).
-const busyBtn = `<button type="button" class="btn btn-primary" disabled><span class="loading loading-spinner loading-sm" aria-hidden="true"></span>${C.checking}</button>`;
+// In flight: a spinner and a working label, guarded with aria-disabled so focus stays on the button (W7.3, W7.16),
+// as NoMatch.svelte guards its actions while a row acts. The live region voices the working label.
+const busyButton = (cls = 'btn-primary') => announce(C.checking) + `<button type="submit" class="btn ${cls}" aria-disabled="true"><span class="loading loading-spinner loading-sm" aria-hidden="true"></span>${C.checking}</button>`;
 const panelBody = inner => `<div class="flow [--flow-space:.5rem] text-sm [text-wrap:pretty]">${inner}</div>`;
 
 // ---------------------------------------------------------------- dates and people
@@ -171,11 +181,11 @@ function noMatch(a, { fold = false, value = '', error = '', checking = false, in
   const level1 = actions(btn(C.nm_add_unlisted, 'btn-primary', desc),
     btn(`${C.nm_published}${caret}`, 'btn-ghost', `aria-expanded="${fold}" aria-controls="${id}-published" ${desc}`),
     btn(C.nm_ask, 'btn-ghost', desc));
-  const folded = !fold ? '' : `<div id="${id}-published" class="flow border-t border-base-300 pt-3 [--flow-space:.5rem]">
+  const folded = `<div id="${id}-published" class="flow border-t border-base-300 pt-3 [--flow-space:.5rem]" ${fold ? '' : 'hidden'}>
       <p>${C.nm_name_lead}</p>
       <form class="flow [--flow-space:.5rem]" onsubmit="return false">
         ${field({ id: `${id}-release`, label: C.mb_field, hint: C.mb_hint, error, value })}
-        ${actions(checking ? busyBtn.replace('btn-primary', '') : btn(C.nm_check, '', desc))}
+        ${actions(checking ? busyButton('') : `<button type="submit" class="btn" ${desc}>${C.nm_check}</button>`)}
       </form>
       <p class="pt-2">${C.nm_published_more}</p>
       ${actions(btn(C.nm_fix_names, '', desc), btn(C.nm_look_again, '', desc), extLink(C.nm_add_mb), btn(C.nm_cancel_upload, 'btn-ghost', desc))}
@@ -183,12 +193,14 @@ function noMatch(a, { fold = false, value = '', error = '', checking = false, in
   return top + level1 + folded;
 }
 function askForm(a, { note = '', error = '' } = {}) {
-  return `<form class="flow [--flow-space:.5rem]" onsubmit="return false">
+  const desc = `aria-describedby="${a.id}-name"`;
+  if (error) announce(error, true);
+  return `<form class="flow [--flow-space:.5rem]" onsubmit="return false" aria-labelledby="${a.id}-ask-head" ${error ? `aria-describedby="${a.id}-ask-error"` : ''}>
     <h3 id="${a.id}-ask-head" tabindex="-1" class="text-base font-semibold [text-wrap:balance]">${C.ask_head}</h3>
     <p>${C.ask_what}</p>
-    ${error ? `<p class="font-semibold text-ink-error">${error}</p>` : ''}
+    ${error ? `<p id="${a.id}-ask-error" class="font-semibold text-ink-error">${error}</p>` : ''}
     ${field({ id: `${a.id}-ask-note`, label: C.ask_note, opt: true, hint: C.ask_hint, kind: 'textarea', value: note })}
-    ${actions(btn(C.ask_send, 'btn-primary', `aria-describedby="${a.id}-name"`), btn(C.back, 'btn-ghost'))}</form>`;
+    ${actions(submit(C.ask_send, desc), btn(C.back, 'btn-ghost', desc))}</form>`;
 }
 // Someone's note in a panel: who wrote it, then their words in quotes, one block in the panel's flow.
 const quoted = (label, text) => `<div><p class="font-semibold">${label}</p><p>“${text}”</p></div>`;
@@ -222,7 +234,7 @@ function askPanel(k, { move = '', value = '', error = '', note = '', alertHtml =
   let part = '', send = '';
   if (move === 'release') {
     part = field({ id: `${id}-release`, label: C.mb_field, hint: `${C.mb_hint} ${extLink(C.mb_search, 'link')}`, value, error });
-    send = busy ? busyBtn : btn(C.use_release, 'btn-primary', desc);
+    send = busy ? busyButton() : submit(C.use_release, desc);
   } else if (move === 'unlisted') {
     const [ar, al, yr, errs] = nm || [it.artist, it.album, '', {}];
     part = `<fieldset class="fieldset gap-3 p-0 text-sm"><legend class="sr-only">${C.move_unlisted}</legend>
@@ -230,19 +242,19 @@ function askPanel(k, { move = '', value = '', error = '', note = '', alertHtml =
       ${field({ id: `${id}-album`, label: C.album, value: al })}
       ${field({ id: `${id}-year`, label: C.year, value: yr, opt: true, narrow: true, kind: 'year' })}
       <p class="text-sm whitespace-normal opacity-80">${C.unlisted_filled(it.who)}</p></fieldset>`;
-    send = btn(C.move_unlisted, 'btn-primary', desc);
+    send = submit(C.move_unlisted, desc);
   } else if (move === 'back') {
     part = field({ id: `${id}-note`, label: C.note_for(it.who), hint: C.back_hint(it.who, HOLD_DAYS), kind: 'textarea', value: note, error });
-    send = btn(C.back_send(it.who), 'btn-primary', desc);
+    send = submit(C.back_send(it.who), desc);
   } else if (move === 'reject') {
     part = field({ id: `${id}-note`, label: C.note_for(it.who), hint: C.reject_hint(it.who), kind: 'textarea', value: note, error });
-    send = btn(C.reject_send, 'btn-primary', desc);
+    send = submit(C.reject_send, desc);
   }
   return panelBody(`${alertHtml}<p>${C.ask_because(it.tracks)}</p>
     <form class="flow [--flow-space:.75rem]" onsubmit="return false">
-      ${choiceGroup({ id: `${id}-move`, legend: C.move_legend, choices: MOVES(it), value: move })}
+      ${choiceGroup({ id: `${id}-move`, legend: C.move_legend, context: it.album, choices: MOVES(it), value: move })}
       ${part}
-      ${actions(send, btn(C.save_cancel, 'btn-ghost'))}</form>`);
+      ${actions(send, btn(C.save_cancel, 'btn-ghost', desc))}</form>`);
 }
 // A report's panel: the fixes it may need, then the answer or a dismissal.
 function reportPanel(k, { note = '', error = '' } = {}) {
@@ -252,7 +264,7 @@ function reportPanel(k, { note = '', error = '' } = {}) {
     ${actions(btn(C.fix_release, '', desc), btn(C.fix_move, '', desc))}
     <form class="flow border-t border-base-300 pt-3 [--flow-space:.75rem]" onsubmit="return false">
       ${field({ id: `${id}-note`, label: C.rep_note_label(it.who), hint: C.rep_note_hint(it.who), kind: 'textarea', value: note, error })}
-      ${actions(btn(C.rep_send, 'btn-primary', desc), btn(C.rep_dismiss, '', desc), btn(C.save_cancel, 'btn-ghost'))}</form>`);
+      ${actions(submit(C.rep_send, desc), btn(C.rep_dismiss, '', desc), btn(C.save_cancel, 'btn-ghost', desc))}</form>`);
 }
 function itemRow(k, { open = null, panel = '' } = {}) {
   const it = ITEMS[k];
@@ -271,22 +283,24 @@ const FIX = {
 };
 function fixPanel(k, { what = 'release', value = '', error = '', fromReport = false, to = 'Unlisted music', busy = false } = {}) {
   const f = FIX[k] || ITEMS[k], id = `fix-${k}`;
-  const desc = `aria-describedby="${k}-name"`;
+  // From a report the panel sits on the report's row; from search, on the album's own row in the results.
+  const desc = `aria-describedby="${fromReport ? k : `fix-${k}`}-name"`;
   const part = what === 'release'
     ? `<p>${C.fix_now(f.rel || FIX.superape.rel)}</p>${field({ id: `${id}-release`, label: C.fix_new, hint: `${C.mb_hint} ${C.fix_release_hint}`, value, error })}`
     : `<p>${C.fix_where(f.coll || 'Library')}</p>${field({ id: `${id}-to`, label: C.fix_to, kind: 'select', value: to, error, hint: C.fix_move_hint,
         options: [['Unlisted music', 'Unlisted music'], ['Library', 'Library']].filter(([v]) => v !== (f.coll || 'Library')) })}`;
-  const send = what === 'release' ? (busy ? busyBtn : btn(C.use_release, 'btn-primary', desc)) : btn(C.fix_move_send, 'btn-primary', desc);
+  const send = what === 'release' ? (busy ? busyButton() : submit(C.use_release, desc)) : submit(C.fix_move_send, desc);
   return panelBody(`<form class="flow [--flow-space:.75rem]" onsubmit="return false">
       ${fromReport ? `<h3 id="${id}-head" tabindex="-1" class="text-base font-semibold">${what === 'release' ? C.fix_release : C.fix_move}</h3>`
-        : choiceGroup({ id: `${id}-what`, legend: C.fix_legend, choices: [['release', 'vinyl-record', C.fix_release], ['move', 'folder-simple', C.fix_move]], value: what })}
+        : choiceGroup({ id: `${id}-what`, legend: C.fix_legend, context: f.album, choices: [['release', 'vinyl-record', C.fix_release], ['move', 'folder-simple', C.fix_move]], value: what })}
       ${part}
-      ${actions(send, btn(fromReport ? C.fix_back : C.save_cancel, 'btn-ghost'))}</form>`);
+      ${actions(send, btn(fromReport ? C.fix_back : C.save_cancel, 'btn-ghost', desc))}</form>`);
 }
 function fixRow(k, { open = null, panel = '', status = '', bar = null } = {}) {
   const f = FIX[k];
-  const prog = bar !== null ? `<progress class="progress progress-primary mt-2 block h-1" value="${bar}" max="100" aria-labelledby="${k}-name"></progress>` : '';
-  const lines = `${names(f.artist, f.album, k)}${meta(C.fix_meta(f.coll, f.who, f.date))}${status ? `<p class="mt-1 text-sm tabular-nums">${status}</p>` : ''}${prog}`;
+  if (status) announce(status);
+  const prog = bar !== null ? `<progress class="progress progress-primary mt-2 block h-1" value="${bar}" max="100" aria-labelledby="fix-${k}-name"></progress>` : '';
+  const lines = `${names(f.artist, f.album, `fix-${k}`)}${meta(C.fix_meta(f.coll, f.who, f.date))}${status ? `<p class="mt-1 text-sm tabular-nums">${status}</p>` : ''}${prog}`;
   return row({ pic: thumb(f.art), lines, act: action({ label: C.fix, named: f.album, ico: 'wrench', expanded: !!open }), panel: open ? panel : '', id: `fix-${k}` });
 }
 const search = (id, value) => `<div class="flex flex-col gap-1"><label class="font-semibold" for="${id}">${C.find}</label>
@@ -306,9 +320,10 @@ function settlePage({ keys = ORDER, open = {}, alertHtml = '', fixQuery = '', fi
 }
 function confirmReject(k) {
   const it = ITEMS[k];
-  return `<dialog class="modal" role="alertdialog" open aria-labelledby="reject-q"><div class="modal-box">
+  // W7.7: the question names the dialog and describes it, so it announces whole; Cancel takes focus first.
+  return `<dialog class="modal" role="alertdialog" open aria-labelledby="reject-q" aria-describedby="reject-q"><div class="modal-box">
     <p id="reject-q">${C.reject_q(it.album, it.who)}</p>
-    <div class="modal-action">${btn(C.reject_keep)}${btn(C.reject_send, 'btn-error')}</div></div><div class="modal-backdrop"></div></dialog>`;
+    <div class="modal-action">${btn(C.reject_keep, '', 'autofocus')}${btn(C.reject_send, 'btn-error')}</div></div><div class="modal-backdrop"></div></dialog>`;
 }
 
 // ================================================================ the email
@@ -334,18 +349,19 @@ const TSC_TRACKS = ['Calling Rasta Far I', 'I’m Alone in the Wilderness', 'Pir
 const KINDS = [['names', 'tag'], ['audio', 'waveform'], ['cover', 'image-square'], ['grouping', 'stack'], ['other', 'dots-three']];
 function reportForm(k, { kind = '', where = 'whole', note = '', errors = {} } = {}) {
   const id = `rp-${k}`;
-  const desc = `aria-describedby="${k}-name"`;
+  const desc = `aria-describedby="rp-${k}-name"`;
+  if (errors.form) announce(errors.form, true);
   const opts = [['whole', C.rp_whole], ...TSC_TRACKS.map((t, i) => [String(i + 1), C.rp_track(i + 1, t)])];
-  return panelBody(`<form class="flow [--flow-space:.75rem]" onsubmit="return false">
-    ${errors.form ? `<p class="font-semibold text-ink-error">${errors.form}</p>` : ''}
-    ${choiceGroup({ id: `${id}-kind`, legend: C.rp_kind_legend, choices: KINDS.map(([v, ico]) => [v, ico, C.rp_kinds[v]]), value: kind, error: errors.kind || '' })}
+  return panelBody(`<form class="flow [--flow-space:.75rem]" onsubmit="return false" ${errors.form ? `aria-describedby="${id}-form-error"` : ''}>
+    ${errors.form ? `<p id="${id}-form-error" tabindex="-1" class="font-semibold text-ink-error">${errors.form}</p>` : ''}
+    ${choiceGroup({ id: `${id}-kind`, legend: C.rp_kind_legend, context: RP[k].album, choices: KINDS.map(([v, ico]) => [v, ico, C.rp_kinds[v]]), value: kind, error: errors.kind || '' })}
     ${field({ id: `${id}-where`, label: C.rp_where, kind: 'select', value: where, options: opts })}
     ${field({ id: `${id}-note`, label: C.rp_note, opt: true, hint: C.rp_note_hint, kind: 'textarea', value: note })}
-    ${actions(btn(C.rp_send, 'btn-primary', desc), btn(C.save_cancel, 'btn-ghost'))}</form>`);
+    ${actions(submit(C.rp_send, desc), btn(C.save_cancel, 'btn-ghost', desc))}</form>`);
 }
 function rpRow(k, { open = null, panel = '' } = {}) {
   const r = RP[k];
-  const lines = `${names(r.artist, r.album, k)}${meta(C.rp_meta(r.tracks, r.year))}`;
+  const lines = `${names(r.artist, r.album, `rp-${k}`)}${meta(C.rp_meta(r.tracks, r.year))}`;
   return row({ pic: thumb(r.art), lines, act: action({ label: C.rp_report, named: r.album, ico: 'flag', expanded: !!open }), panel: open ? panel : '', id: `rp-${k}` });
 }
 const MINE = {
@@ -364,7 +380,7 @@ function mineRow(k) {
   return row({ pic: thumb(r.art), lines, id: `mine-${k}` });
 }
 function reportPage({ query = 'culture', results = ['tsc', 'harder', 'herb'], open = {}, mine = ['tsc', 'millie', 'ska'], alertHtml = '', none = '' } = {}) {
-  const res = none ? `<p class="text-sm">${C.none_found(none)}</p>`
+  const res = none ? `<p class="text-sm">${C.none_found(none)}</p>${announce(C.none_found(none))}`
     : results.length ? `<ul class="list bg-base-100">${results.map(k => rpRow(k, { open: open[k] ? true : null, panel: open[k] || '' })).join('')}</ul>`
     : `<p class="text-sm opacity-80">${C.rp_search_first}</p>`;
   return `<h1 class="display page-title text-4xl">${C.rp_title}</h1>
@@ -387,11 +403,11 @@ const SCENES = {
                     panel: `<p>${C.named_holds('Black Ark Dubplates, Vol. 2, Pressure Sounds, 2019')}</p>` }), millieRow])],
   'up-nohold':   ['add', () => uploadsPage([upRow(PERRY, { tone: 'need', status: C.st_pushed, panel: noMatch(PERRY, { fold: true, value: MB_LINK, error: C.err_no_match(14, 12, C.your_files) }) })])],
   'up-ask':      ['add', () => uploadsPage([upRow(PERRY, { tone: 'need', status: C.st_pushed, panel: askForm(PERRY, { note: ASK_NOTE }) })])],
-  'up-waiting':  ['add', () => uploadsPage([upRow(PERRY, { status: C.st_waiting_admin, panel: `<p>${C.ask_sent(D(TODAY))}</p>${quoted(C.your_note, ASK_NOTE)}${actions(btn(C.nm_cancel_upload, 'btn-ghost'))}` }), millieRow])],
+  'up-waiting':  ['add', () => uploadsPage([upRow(PERRY, { status: C.st_waiting_admin, panel: `<p>${C.ask_sent(D(TODAY))}</p>${quoted(C.your_note, ASK_NOTE)}${actions(btn(C.nm_cancel_upload, 'btn-ghost', 'aria-describedby="u-perry-name"'))}` }), millieRow])],
   'up-back':     ['add', () => uploadsPage([upRow(PERRY, { tone: 'need', status: C.st_handed_back,
                     panel: `<p>${C.back_more(OTHER_ADMIN, D(TODAY + HOLD_DAYS))}</p>${adminNote(OTHER_ADMIN, BACK_NOTE)}` + noMatch(PERRY, { intro: false }) })])],
   'up-rejected': ['add', () => uploadsPage([upRow({ ...PERRY, album: 'Live on WBAI, 1978' }, { stage: 1, tone: 'bad', status: C.st_not_added,
-                    panel: `<p>${C.rejected_more(OTHER_ADMIN)}</p>${adminNote(OTHER_ADMIN, REJECT_NOTE)}${actions(btn(C.dismiss, 'btn-ghost'))}` }), millieRow])],
+                    panel: `<p>${C.rejected_more(OTHER_ADMIN)}</p>${adminNote(OTHER_ADMIN, REJECT_NOTE)}${actions(btn(C.dismiss, 'btn-ghost', 'aria-describedby="u-perry-name"'))}` }), millieRow])],
   'up-settled':  ['add', () => uploadsPage([
                     upRow({ ...PERRY, art: 'img/covers/rough-trade-notting-hill.webp' }, { stage: 3, tone: 'good', status: C.st_found, panel: `<p>${C.settled_release(OTHER_ADMIN, 'Black Ark Dubplates, Vol. 2, Pressure Sounds, 2019')}</p>` }),
                     upRow(FARI, { stage: 3, tone: 'good', status: C.st_unlisted, panel: `<p>${C.settled_unlisted(OTHER_ADMIN)}</p>` })])],
@@ -460,6 +476,9 @@ const cut = html.indexOf('<dialog');
 document.getElementById('main').innerHTML = cut < 0 ? html : html.slice(0, cut);
 if (cut >= 0) document.getElementById('overlay').innerHTML = html.slice(cut);
 if (active === 'mail') document.getElementById('main').className = 'mail-stage';
+document.getElementById('skip').textContent = C.skip;
+document.getElementById('announce-polite').textContent = ANNOUNCE.polite;
+document.getElementById('announce-assertive').textContent = ANNOUNCE.assertive;
 document.title = ({ add: C.up_title, settle: C.set_title, report: C.rp_title, mail: C.em_subject('Ana', 'Black Ark Dubplates, Vol. 2') }[active]) + ' · dubplate mockup';
 </script>
 </body>
