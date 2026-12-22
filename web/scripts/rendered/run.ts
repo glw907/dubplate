@@ -81,7 +81,7 @@ import { adminPlaybackCaptures, adminPlaybackRows } from './admin-playback.ts';
 import { shareCaptures, shareRows } from './share.ts';
 import { coversCaptures, coversRows } from './covers.ts';
 import { picturesCaptures, picturesRows } from './pictures.ts';
-import { guardedRow, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
+import { guardedRow, printedFrame, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
 import { setupCaptures, setupRows } from './setup.ts';
 import { uploadCaptures, uploadRows } from './upload.ts';
 
@@ -5440,6 +5440,69 @@ async function membersConfirmStepRow(browser: Browser, endpoints: Endpoints, ses
 }
 
 /**
+ * `members/dialog-frame`: the confirm dialog's box prints as a raised
+ * object, in both schemes. It opens the remove question and cancels it.
+ */
+async function membersDialogFrameRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
+  const id = 'members/dialog-frame';
+  const context = await browser.newContext();
+  try {
+    const visit = await openMembers(context, endpoints, session);
+    const dialog = visit.page.locator('dialog.modal');
+    await visit.page.getByRole('button', { name: removeControlLabel(endpoints.adminDisplayName), exact: true }).click();
+    const open = await dialog.evaluate((d) => (d as HTMLDialogElement).open);
+    const found: string[] = [];
+    let ok = true;
+    for (const scheme of ['light', 'dark'] as const) {
+      await visit.page.emulateMedia({ colorScheme: scheme });
+      const frame = await printedFrame(dialog.locator('.modal-box'));
+      ok = ok && frame.ok;
+      found.push(`${scheme}: ${frame.detail}`);
+    }
+    await dialog.getByRole('button', { name: CONFIRM_CANCEL, exact: true }).click();
+    await report({ id, fixture: open, property: ok, detail: `dialog open ${open}; ${found.join(' | ')}` });
+  } finally {
+    await context.close();
+  }
+}
+
+/** Every `.input` the capture matrix rendered: how many, in which states, and each one under 44px. */
+interface InputHeights {
+  measured: number;
+  states: Set<string>;
+  short: string[];
+}
+
+/** Adds each visible `.input` on `page` to `heights`, under `cell`'s name. */
+async function measureInputs(page: Page, state: string, cell: string, heights: InputHeights): Promise<void> {
+  const found = await page.locator('.input').evaluateAll((inputs) =>
+    inputs
+      .filter((el) => getComputedStyle(el).visibility !== 'hidden')
+      .map((el) => ({ label: el.id || el.getAttribute('aria-label') || el.tagName.toLowerCase(), height: el.getBoundingClientRect().height }))
+      .filter((input) => input.height > 0)
+  );
+  if (found.length === 0) return;
+  heights.measured += found.length;
+  heights.states.add(state);
+  for (const input of found) if (input.height < 44) heights.short.push(`${cell} ${input.label} ${input.height}px`);
+}
+
+/**
+ * `component/input-height`: a text field is at least 44px on every page
+ * the capture matrix renders.
+ */
+async function inputHeightRow(heights: InputHeights): Promise<void> {
+  const want = ['members/populated', 'settings/loaded', 'upload-before-upload'];
+  const missing = want.filter((state) => !heights.states.has(state));
+  await report({
+    id: 'component/input-height',
+    fixture: missing.length === 0,
+    property: heights.measured > 0 && heights.short.length === 0,
+    detail: `${heights.measured} inputs measured over ${heights.states.size} states (${[...heights.states].join(', ')}); states expected but with none ${JSON.stringify(missing)}; under 44px ${JSON.stringify(heights.short)}`
+  });
+}
+
+/**
  * `members/remove`: through the real API, a member the row adds first is
  * removed after the confirm step. The request log holds no
  * `remove_member` before the confirm and exactly one after, the list
@@ -7261,7 +7324,8 @@ function asCaptureStates(pages: PageCapture[], kit: Kit): CaptureState[] {
  * 1440) each write their own PNG; the other three compose into one
  * contact sheet per state.
  */
-async function captureRows(browser: Browser, endpoints: Endpoints, states: CaptureState[]): Promise<void> {
+async function captureRows(browser: Browser, endpoints: Endpoints, states: CaptureState[]): Promise<InputHeights> {
+  const heights: InputHeights = { measured: 0, states: new Set(), short: [] };
   await mkdir(CAPTURE_DIR, { recursive: true });
   let contexts = 0;
   for (const state of states) {
@@ -7300,6 +7364,7 @@ async function captureRows(browser: Browser, endpoints: Endpoints, states: Captu
             );
             reported.add(width);
           } else {
+            await measureInputs(arranged.page, state.id, id, heights);
             const secondary = await secondaryControlViolations(arranged.page);
             const overflow = width === 320 || width === 390 ? await overflowReport(arranged.page) : null;
             const touch = await touchTargetReport(arranged.page);
@@ -7346,6 +7411,7 @@ async function captureRows(browser: Browser, endpoints: Endpoints, states: Captu
   // stderr, since every stdout line must parse as a row (`parseRows`,
   // `rendered_test.go`).
   process.stderr.write(`capture contexts: ${contexts}\n`);
+  return heights;
 }
 
 /**
@@ -7503,6 +7569,7 @@ async function main(): Promise<void> {
       await step('membersSignedOutWriteRow', () => membersSignedOutWriteRow(browser, endpoints, headerSession));
       await step('membersAddRefusalFocusRows', () => membersAddRefusalFocusRows(browser, endpoints, headerSession));
       await step('membersConfirmStepRow', () => membersConfirmStepRow(browser, endpoints, headerSession));
+      await step('membersDialogFrameRow', () => membersDialogFrameRow(browser, endpoints, headerSession));
       await step('membersRemoveRow', () => membersRemoveRow(browser, endpoints, headerSession));
       await step('membersReauthenticateRetryRow', () => membersReauthenticateRetryRow(browser, endpoints, headerSession));
       await step('membersLastAdminRow', () => membersLastAdminRow(browser, endpoints, headerSession));
@@ -7524,7 +7591,8 @@ async function main(): Promise<void> {
     await step('adminPlaybackRows', () => adminPlaybackRows(kit));
     await step('shareRows', () => shareRows(kit));
     await step('settleGuardSelfTestRow', () => settleGuardSelfTestRow(browser, endpoints));
-    await step('captureRows', () => captureRows(browser, endpoints, [...CAPTURE_STATES, ...pageCaptureStates(kit)]));
+    const heights = await step('captureRows', () => captureRows(browser, endpoints, [...CAPTURE_STATES, ...pageCaptureStates(kit)]));
+    if (heights !== undefined) await step('inputHeightRow', () => inputHeightRow(heights));
     refuseUnclean();
     await refuseLateLeaks(endpoints);
   } finally {

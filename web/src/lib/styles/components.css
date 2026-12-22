@@ -238,6 +238,14 @@
   }
 
   /*
+   * A text field is a 44px target. A theme whose field size runs larger
+   * keeps its own height.
+   */
+  :where(.input) {
+    min-height: 2.75rem;
+  }
+
+  /*
    * DaisyUI draws a form control's ring itself, at 2px and a 2px
    * offset in `--input-color`, on any focus: on the control, or on the
    * `<label class="input">` wrapping a bare input. Pointing that
@@ -295,20 +303,30 @@
   }
 
   /*
-   * The framed object: a card, an alert, a list, or anything marked
-   * `printed` (a table's frame, a cover, a thumbnail) takes the keyline
-   * width and the 3px printed shadow. The element keeps its own border
-   * color and corner.
+   * The framed object: a card, an alert, a list, a menu's panel, a
+   * dialog's box, or anything marked `printed` (a table's frame, a cover,
+   * a thumbnail) takes the keyline width and the 3px printed shadow. The
+   * element keeps its own border color and corner.
    */
-  :where(.card, .alert, .list, .printed) {
+  :where(.card, .alert, .list, .menu-panel, .modal-box, .printed) {
     box-shadow: 3px 3px 0 0
       color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent);
     border-width: var(--border);
     border-style: solid;
   }
 
-  :where(.card, .list) {
+  :where(.card, .list, .menu-panel, .modal-box) {
     border-color: var(--keyline-base);
+  }
+
+  /*
+   * A menu item is a 44px target with its label centered: DaisyUI 5.8.3
+   * sets `align-content: flex-start`, which leaves a taller item's text
+   * against its top edge.
+   */
+  :where(.menu li > :is(a, button), .menu details > summary) {
+    min-height: 2.75rem;
+    align-content: center;
   }
 
   /* DaisyUI styles a bare list with no corner; the frame takes the box radius cards use. */

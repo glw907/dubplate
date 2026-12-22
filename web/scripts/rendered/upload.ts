@@ -38,7 +38,7 @@ import {
   WRONG
 } from '../../src/lib/copy/upload.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
-import { guardedRow, showsHeading, type Kit, type PageCapture } from './rows.ts';
+import { guardedRow, printedFrame, showsHeading, type Kit, type PageCapture } from './rows.ts';
 
 /** An iPhone's Safari, as `ios-choose-from-files` presents itself. */
 const IPHONE_UA =
@@ -372,7 +372,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
     for (let n = 0; n < count; n++) await rows.nth(n).locator('select').selectOption('unlisted');
     await page.waitForFunction(() => Array.from(document.querySelectorAll<HTMLInputElement>('main input[id$="-artist"]')).some((i) => i.value === 'The Congos'), undefined, { timeout: WAIT_MS });
     const zipRow = rows.filter({ hasText: 'Two Sevens Clash.zip' });
-    await zipRow.locator('summary').click();
+    await zipRow.getByRole('button', { name: `${READY.more} Two Sevens Clash.zip` }).click();
     await zipRow.getByRole('button', { name: READY.differentSource }).click();
     await zipRow.locator('input[type="radio"][value="cd"]').check();
     const zipNames = page.getByRole('group', { name: /Unlisted music.*Two Sevens Clash\.zip/ });
@@ -653,7 +653,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
     await pick(page, [flacFile('Perfidia.flac'), { name: 'Two Sevens Clash.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') }]);
     const rows = page.locator('#ready-heading ~ fieldset ul > li');
     const count = await rows.count();
-    await rows.first().locator('summary').click();
+    await rows.first().locator('button[aria-expanded]').click();
     await page.getByRole('button', { name: READY.remove, exact: true }).click();
     const afterRemove = await page.evaluate(() => {
       const el = document.activeElement;
@@ -664,8 +664,85 @@ export async function uploadRows(kit: Kit): Promise<void> {
     const afterStartOver = await page.evaluate(() => document.activeElement?.id ?? '');
     return {
       fixture: ok && count === 2,
-      property: left === 1 && afterRemove.tag === 'SUMMARY' && afterRemove.label === `${READY.more} Two Sevens Clash.zip` && afterStartOver === 'upload-choose',
+      property: left === 1 && afterRemove.tag === 'BUTTON' && afterRemove.label === `${READY.more} Two Sevens Clash.zip` && afterStartOver === 'upload-choose',
       detail: `${detail}; rows ${count} then ${left}; focus after Remove ${json(afterRemove)}; after Start over #${afterStartOver}`
+    };
+  });
+
+  // A row menu's items are 44px with their text centered, and its panel
+  // prints as a raised object, in both schemes.
+  await guardedRow(kit, 'upload/menu-geometry', async (context) => {
+    const { page, ok, detail } = await openUpload(kit, context);
+    await pick(page, [flacFile('Perfidia.flac'), { name: 'Two Sevens Clash.zip', mimeType: 'application/zip', buffer: Buffer.from('PK') }]);
+    const trigger = page.getByRole('button', { name: `${READY.more} Two Sevens Clash.zip` });
+    const collapsed = await trigger.getAttribute('aria-expanded');
+    await trigger.click();
+    const expanded = await trigger.getAttribute('aria-expanded');
+    const panel = page.locator('ul.menu-panel');
+    await panel.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    const found: string[] = [];
+    let good = collapsed === 'false' && expanded === 'true';
+    let count = 0;
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      const items = await panel.locator('li > button').evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const box = button.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(button);
+          const text = range.getBoundingClientRect();
+          return { height: box.height, above: text.top - box.top, below: box.bottom - text.bottom };
+        })
+      );
+      const frame = await printedFrame(panel);
+      count = items.length;
+      good = good && frame.ok && items.every((i) => i.height >= 44 && i.height < 45 && Math.abs(i.above - i.below) <= 2);
+      found.push(`${scheme}: ${items.map((i) => `${i.height}px, text ${i.above.toFixed(1)} above and ${i.below.toFixed(1)} below`).join('; ')}; ${frame.detail}`);
+    }
+    await page.keyboard.press('Escape');
+    const closed = (await panel.count()) === 0;
+    const focused = await trigger.evaluate((el) => el === document.activeElement);
+    await trigger.click();
+    await page.locator('#ready-heading').click();
+    const closedOutside = (await panel.count()) === 0;
+    return {
+      fixture: ok && count === 2,
+      property: good && closed && focused && closedOutside,
+      detail: `${detail}; aria-expanded ${collapsed} then ${expanded}; ${found.join(' | ')}; after Escape closed ${closed}, focus on the button ${focused}; closed by an outside click ${closedOutside}`
+    };
+  });
+
+  // An upload row's text column starts 16px past its sleeve at every
+  // width, and on a wide row its panel starts where the text does.
+  await guardedRow(kit, 'upload/row-indent', async (context) => {
+    const { page, ok, detail, unexpected } = await openUntracked(kit, context, TUS_NOISE);
+    const cleared = await clearOpen(page, kit);
+    const log = createLog(page);
+    await holdSends(context);
+    await uploadUnlisted(page, [flacFile('01 Cherry Oh Baby.flac')], 'Eric Donaldson', 'Cherry Oh Baby');
+    await createsAnswered(page, log, 1);
+    const id = log.ids[0] ?? '';
+    // Reloaded, the page holds no bytes, so the row is paused and carries a panel.
+    await page.reload({ waitUntil: 'load' });
+    const row = page.locator(`#upload-${id}`);
+    const panel = row.locator('.rounded-box.bg-base-200');
+    await panel.waitFor({ timeout: WAIT_MS });
+    const found: string[] = [];
+    let good = true;
+    // 16px of padding, the 77.6px sleeve, and the 16px gap; a narrow row's panel spans the row inside its margin.
+    for (const [width, panelLeft] of [[390, 16], [1440, 109.6]] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      const rowLeft = (await row.boundingBox())?.x ?? NaN;
+      const text = ((await row.getByText('Cherry Oh Baby', { exact: true }).boundingBox())?.x ?? NaN) - rowLeft;
+      const under = ((await panel.boundingBox())?.x ?? NaN) - rowLeft;
+      good = good && Math.abs(text - 109.6) < 0.5 && Math.abs(under - panelLeft) < 0.5;
+      found.push(`${width}px: text ${text.toFixed(1)}, panel ${under.toFixed(1)}`);
+    }
+    await op(page, kit, 'cancel_submission', { submission_id: id });
+    return {
+      fixture: ok && id !== '',
+      property: good && unexpected.length === 0,
+      detail: `${detail}; cleared ${cleared}; ${found.join('; ')}; console ${json(unexpected)}`
     };
   });
 

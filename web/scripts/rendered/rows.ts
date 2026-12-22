@@ -125,6 +125,26 @@ export async function showsHeading(page: Page, name: string): Promise<boolean> {
 }
 
 /**
+ * Whether a raised surface prints as the identity's object does: the 2px
+ * base keyline and the 3px hard shadow (`components.css`). A menu's
+ * panel and a dialog's box are held to it here, since DaisyUI draws each
+ * with a surface of its own.
+ */
+export async function printedFrame(surface: Locator): Promise<{ ok: boolean; detail: string }> {
+  const got = await surface.evaluate((el) => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--keyline-base)';
+    el.append(probe);
+    const keyline = getComputedStyle(probe).color;
+    probe.remove();
+    const style = getComputedStyle(el);
+    return { shadow: style.boxShadow, width: style.borderTopWidth, style: style.borderTopStyle, color: style.borderTopColor, keyline };
+  });
+  const ok = got.shadow.endsWith(' 3px 3px 0px 0px') && got.width === '2px' && got.style === 'solid' && got.color === got.keyline;
+  return { ok, detail: `shadow ${got.shadow}; border ${got.width} ${got.style} ${got.color}, keyline ${got.keyline}` };
+}
+
+/**
  * Proves a page is the server's styled not-found document: its `h1` is
  * `heading`, the bundle's display face renders it, `main` keeps the
  * content measure, the sign-in link takes the link ink, and the link
