@@ -680,6 +680,75 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/Internal" }
+  /list_playlists:
+    post:
+      operationId: list_playlists
+      summary: List the playlists the caller may edit, and the members they may name as editors.
+      description: >-
+        yours holds the playlists the caller owns, and shared the ones
+        another member owns that name the caller, each by name. A removed
+        member's playlists are left out. Counts and covers read only the
+        songs the caller can see. members holds every other live member. No
+        answer carries another member's username or address.
+      requestBody: { $ref: "#/components/requestBodies/Empty" }
+      responses:
+        "200":
+          description: The caller's playlists and the other members.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListPlaylistsResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /set_playlist_editors:
+    post:
+      operationId: set_playlist_editors
+      summary: Replace the members who may edit one of the caller's playlists.
+      description: >-
+        user_ids is the whole list, and an empty one names no one. A playlist
+        the caller does not own answers not_found. An id that names no other
+        live member answers invalid_request with the detail unknown_member,
+        and the list stays as it was.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetPlaylistEditorsRequest" }
+      responses:
+        "200":
+          description: The editors replaced.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /leave_playlist:
+    post:
+      operationId: leave_playlist
+      summary: Remove the caller from a playlist's editors.
+      description: A playlist that does not name the caller answers not_found.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LeavePlaylistRequest" }
+      responses:
+        "200":
+          description: The caller no longer edits the playlist.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 components:
   requestBodies:
     Empty:
@@ -704,7 +773,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorBody" }
     NotFound:
-      description: The member or submission does not exist.
+      description: The member, submission, or playlist does not exist, or the caller may not reach it.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorBody" }
@@ -782,6 +851,7 @@ components:
                 - picture_too_complex
                 - picture_too_small
                 - app_password_cap
+                - unknown_member
             rejects: { $ref: "#/components/schemas/Rejects" }
     UserID:
       type: string
@@ -1307,3 +1377,67 @@ components:
           type: array
           items: { $ref: "#/components/schemas/VolumeRow" }
         week_streams: { type: integer, minimum: 0 }
+    PlaylistID:
+      type: string
+      pattern: "^[0-9a-f]{32}$"
+    CoverHashes:
+      description: The first four distinct covers of the songs the caller can see, in the playlist's order, each a stored picture's SHA-256 in lowercase hex, served at <prefix>/pictures/<hash>.jpg.
+      type: array
+      maxItems: 4
+      items: { type: string, pattern: "^[0-9a-f]{64}$" }
+    OtherMember:
+      type: object
+      required: [user_id, display_name]
+      properties:
+        user_id: { $ref: "#/components/schemas/UserID" }
+        display_name: { type: string }
+    OwnPlaylist:
+      type: object
+      required: [playlist_id, name, song_count, duration, cover_hashes, owned, editors]
+      properties:
+        playlist_id: { $ref: "#/components/schemas/PlaylistID" }
+        name: { type: string }
+        song_count: { type: integer, minimum: 0, description: "The songs the caller can see." }
+        duration: { type: integer, minimum: 0, description: "Their length in whole seconds." }
+        cover_hashes: { $ref: "#/components/schemas/CoverHashes" }
+        owned: { type: boolean, description: "Always true." }
+        editors:
+          type: array
+          items: { $ref: "#/components/schemas/OtherMember" }
+    SharedPlaylist:
+      type: object
+      required: [playlist_id, name, song_count, duration, cover_hashes, owned, owner_display_name]
+      properties:
+        playlist_id: { $ref: "#/components/schemas/PlaylistID" }
+        name: { type: string }
+        song_count: { type: integer, minimum: 0, description: "The songs the caller can see." }
+        duration: { type: integer, minimum: 0, description: "Their length in whole seconds." }
+        cover_hashes: { $ref: "#/components/schemas/CoverHashes" }
+        owned: { type: boolean, description: "Always false." }
+        owner_display_name: { type: string }
+    ListPlaylistsResponse:
+      type: object
+      required: [yours, shared, members]
+      properties:
+        yours:
+          type: array
+          items: { $ref: "#/components/schemas/OwnPlaylist" }
+        shared:
+          type: array
+          items: { $ref: "#/components/schemas/SharedPlaylist" }
+        members:
+          type: array
+          items: { $ref: "#/components/schemas/OtherMember" }
+    SetPlaylistEditorsRequest:
+      type: object
+      required: [playlist_id, user_ids]
+      properties:
+        playlist_id: { $ref: "#/components/schemas/PlaylistID" }
+        user_ids:
+          type: array
+          items: { $ref: "#/components/schemas/UserID" }
+    LeavePlaylistRequest:
+      type: object
+      required: [playlist_id]
+      properties:
+        playlist_id: { $ref: "#/components/schemas/PlaylistID" }

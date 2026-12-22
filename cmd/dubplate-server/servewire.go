@@ -33,6 +33,8 @@ import (
 	"github.com/glw907/dubplate/internal/ops/jobs"
 	"github.com/glw907/dubplate/internal/ops/opshttp"
 	"github.com/glw907/dubplate/internal/pictures"
+	"github.com/glw907/dubplate/internal/playlist"
+	"github.com/glw907/dubplate/internal/playlist/playlistops"
 	"github.com/glw907/dubplate/internal/serve"
 	"github.com/glw907/dubplate/internal/settings"
 	"github.com/glw907/dubplate/internal/store"
@@ -174,8 +176,9 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	// Only a trusted proxy's report names each client, so only then does
 	// the admin's list count the addresses an app password signs in from.
 	passwordOps := apppassops.New(passwords, proxyConfig.Trusted())
+	playlistOps := playlistops.New(h, playlist.New(playlist.Config{Store: h, Now: time.Now}))
 	apiMount, err := opshttp.NewMount(adminService, in.Service(), pics.Service(in.Service(), cfg.WallValue(intake.StagingKey), shell.Logger()),
-		passwordOps, passwordOps, servedVolume{h: h}, prefix, apiVerifier(adminConfig), adminConfig.Logger)
+		passwordOps, passwordOps, servedVolume{h: h}, playlistOps, prefix, apiVerifier(adminConfig), adminConfig.Logger)
 	if err != nil {
 		return nil, err
 	}

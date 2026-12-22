@@ -51,10 +51,10 @@ type mount struct {
 // Every operation runs as the actor verify admits and never as a field
 // of the request. prefix is the shell's owned prefix. NewMount fails on
 // a nil admin, submissions, pictures, app passwords, app password
-// admin, or volume implementation, verifier, or logger, and on the
-// zero Prefix.
+// admin, volume, or playlist implementation, verifier, or logger, and on
+// the zero Prefix.
 func NewMount(admin ops.Admin, subs ops.Submissions, pics ops.Pictures, passwords ops.AppPasswords, passwordAdmin ops.AppPasswordAdmin,
-	volume ops.Volume, prefix serve.Prefix, verify Verifier, log *slog.Logger) (http.Handler, error) {
+	volume ops.Volume, playlists ops.Playlists, prefix serve.Prefix, verify Verifier, log *slog.Logger) (http.Handler, error) {
 	switch {
 	case verify == nil:
 		return nil, errors.New("verifier is nil")
@@ -74,6 +74,8 @@ func NewMount(admin ops.Admin, subs ops.Submissions, pics ops.Pictures, password
 		return nil, errors.New("app password admin operations are nil")
 	case volume == nil:
 		return nil, errors.New("volume operations are nil")
+	case playlists == nil:
+		return nil, errors.New("playlist operations are nil")
 	}
 	m := &mount{base: prefix.String() + "/api/v1/", verify: verify, log: log, routes: map[ops.Op]route{}, gates: map[ops.Op]*bodyGate{}}
 	for op, n := range bodySlots {
@@ -110,6 +112,10 @@ func NewMount(admin ops.Admin, subs ops.Submissions, pics ops.Pictures, password
 	handle(m, ops.OpSetAppPasswordCap, passwordAdmin.SetAppPasswordCap)
 
 	handle(m, ops.OpServedVolume, volume.ServedVolume)
+
+	handle(m, ops.OpListPlaylists, playlists.ListPlaylists)
+	handle(m, ops.OpSetPlaylistEditors, playlists.SetPlaylistEditors)
+	handle(m, ops.OpLeavePlaylist, playlists.LeavePlaylist)
 	return m, nil
 }
 

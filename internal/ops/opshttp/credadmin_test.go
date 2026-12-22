@@ -100,7 +100,7 @@ func newCredAdmin(t *testing.T, counted bool) *credAdmin {
 	service := apppassops.New(passwords, counted)
 	f := &credAdmin{clk: clk, mounts: map[string]http.Handler{}, userDee: people["dee"].UserID}
 	for name, p := range map[string]ops.Privilege{"cy": ops.PrivilegeAdmin, "dee": ops.PrivilegeMember} {
-		mounted, err := NewMount(&fakeAdmin{}, &fakeSubmissions{}, &fakePictures{}, service, service, &fakeVolume{}, testPrefix(t),
+		mounted, err := NewMount(&fakeAdmin{}, &fakeSubmissions{}, &fakePictures{}, service, service, &fakeVolume{}, &fakePlaylists{}, testPrefix(t),
 			grant(people[name], p), slog.New(slog.DiscardHandler))
 		if err != nil {
 			t.Fatalf("NewMount: %v", err)
