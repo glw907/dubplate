@@ -70,6 +70,7 @@ calls nothing until the member confirms.
   let capLine = $state<HTMLElement | null>(null);
 
   let pending = $state.raw<AppPassword | null>(null);
+  let opener = $state.raw<HTMLElement | null>(null);
 
   async function make(): Promise<void> {
     if (list.busy) return;
@@ -101,8 +102,9 @@ calls nothing until the member confirms.
     void make();
   }
 
-  function askToRemove(appPassword: AppPassword): void {
+  function askToRemove(appPassword: AppPassword, event: MouseEvent): void {
     if (list.busy) return;
+    opener = event.currentTarget as HTMLElement;
     pending = appPassword;
   }
 
@@ -166,7 +168,7 @@ calls nothing until the member confirms.
             type="button"
             class="btn"
             aria-disabled={list.busy || undefined}
-            onclick={() => askToRemove(appPassword)}
+            onclick={(event) => askToRemove(appPassword, event)}
             >{REMOVE_APP_PASSWORD}<span class="sr-only">{` ${appPassword.name}`}</span></button
           >
         </li>
@@ -207,6 +209,7 @@ calls nothing until the member confirms.
   <ConfirmDialog
     question={pending && confirmRemoveAppPasswordLine(pending.name)}
     confirmLabel={REMOVE_APP_PASSWORD}
+    {opener}
     onconfirm={() => {
       if (pending) remove(pending);
     }}

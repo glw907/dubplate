@@ -103,6 +103,7 @@ marks that field and moves focus to it.
   let userInvalid = $state<Record<Field, boolean>>({ ...NONE_INVALID });
 
   let pending = $state.raw<{ change: MemberChange; member: Member } | null>(null);
+  let opener = $state.raw<HTMLElement | null>(null);
   const question = $derived(
     pending && (pending.change === 'remove' ? confirmRemoveLine(pending.member.displayName) : confirmDemoteLine(pending.member.displayName))
   );
@@ -169,7 +170,8 @@ marks that field and moves focus to it.
     void addNewMember();
   }
 
-  function askToChange(change: MemberChange, member: Member): void {
+  function askToChange(change: MemberChange, member: Member, event: MouseEvent): void {
+    opener = event.currentTarget as HTMLElement;
     pending = { change, member };
   }
 
@@ -223,14 +225,14 @@ marks that field and moves focus to it.
                 type="button"
                 class="btn"
                 aria-label={demoteControlLabel(member.displayName)}
-                onclick={() => askToChange('demote', member)}
+                onclick={(event) => askToChange('demote', member, event)}
               >{DEMOTE_CONTROL}</button>
             {/if}
             <button
               type="button"
               class="btn"
               aria-label={removeControlLabel(member.displayName)}
-              onclick={() => askToChange('remove', member)}
+              onclick={(event) => askToChange('remove', member, event)}
             >{REMOVE_CONTROL}</button>
           </div>
         </li>
@@ -315,6 +317,7 @@ marks that field and moves focus to it.
   <ConfirmDialog
     {question}
     {confirmLabel}
+    {opener}
     onconfirm={confirmPendingChange}
     onclose={() => (pending = null)}
   />

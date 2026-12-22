@@ -81,10 +81,12 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
   let refusedCap = $state<string | null>(null);
 
   let pending = $state.raw<MemberAppPassword | null>(null);
+  let opener = $state.raw<HTMLElement | null>(null);
   let listLine = $state<HTMLElement | null>(null);
 
-  function askToRemove(appPassword: MemberAppPassword): void {
+  function askToRemove(appPassword: MemberAppPassword, event: MouseEvent): void {
     if (list.busy) return;
+    opener = event.currentTarget as HTMLElement;
     pending = appPassword;
   }
 
@@ -178,7 +180,7 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
                   type="button"
                   class="btn"
                   aria-disabled={list.busy || undefined}
-                  onclick={() => askToRemove(appPassword)}
+                  onclick={(event) => askToRemove(appPassword, event)}
                   >{ADMIN_LIST_COLUMNS.remove}<span class="sr-only">{` ${appPassword.name}, ${appPassword.displayName}`}</span></button
                 >
               </td>
@@ -227,6 +229,7 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
   <ConfirmDialog
     question={pending && confirmAdminRemoveLine(pending.name, pending.displayName)}
     confirmLabel={ADMIN_LIST_COLUMNS.remove}
+    {opener}
     onconfirm={() => {
       if (pending) remove(pending);
     }}
