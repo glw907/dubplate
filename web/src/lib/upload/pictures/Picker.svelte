@@ -330,11 +330,11 @@ it.
     border-color: var(--ink-primary);
     box-shadow: 3px 3px 0 0 var(--ink-primary);
   }
-  /* The check hangs from the frame's outer edge, 2px in from the corner: the Thumb's border width. */
+  /* The check hangs from the frame's outer edge, one border width in from the corner. */
   .mark {
     position: absolute;
-    top: calc(-0.5rem + 2px);
-    right: calc(-0.5rem + 2px);
+    top: calc(-0.5rem + var(--border));
+    right: calc(-0.5rem + var(--border));
     display: none;
     place-items: center;
     width: 1.5rem;
@@ -351,8 +351,15 @@ it.
     outline-offset: 4px;
   }
   @media (hover: hover) {
-    .tile:not(:has(:checked)):hover .tile-frame :global(.thumb) {
-      filter: brightness(1.06);
+    /* The hover tint lies over the picture alone: a backdrop filter on a layer inside the Thumb's border. */
+    .tile-frame::after {
+      content: '';
+      position: absolute;
+      inset: var(--border);
+      pointer-events: none;
+    }
+    .tile:not(:has(:checked)):hover .tile-frame::after {
+      backdrop-filter: brightness(1.06);
     }
   }
 </style>
