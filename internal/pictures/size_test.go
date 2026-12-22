@@ -9,7 +9,6 @@ import (
 	"image"
 	"image/jpeg"
 	"os"
-	"path/filepath"
 	"testing"
 	"testing/synctest"
 
@@ -34,18 +33,15 @@ func holdSizing(t *testing.T) (free func()) {
 	return func() { <-sizeSlot }
 }
 
-// putPicture writes data as s's stored file for hash, in place of any
-// file already there.
+// putPicture stores data as s's file for hash. It removes any file
+// already there rather than writing over it, so a call that opened that
+// one early goes on reading the old bytes.
 func putPicture(t *testing.T, s *Store, hash, data []byte) {
 	t.Helper()
-	path := s.path(hex.EncodeToString(hash))
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := os.Remove(s.path(hex.EncodeToString(hash))); err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	if err := s.writeFile(normalized{hash: [sha256.Size]byte(hash), jpeg: data}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -64,23 +60,14 @@ func startSizing(ctx context.Context, s *Store, hash []byte, n int) <-chan sizeC
 	return calls
 }
 
-func wantBusy(t *testing.T, err error) {
-	t.Helper()
-	opsErr, ok := errors.AsType[*ops.Error](err)
-	if !ok || opsErr.Code != ops.CodeUnavailable || opsErr.Detail != ops.DetailBusy {
-		t.Errorf("Sized() past the bound: error = %v, want unavailable with busy", err)
-	}
-}
-
 // TestSizingQueueBound proves 64 calls wait for a held sizing slot, the
 // next answers busy, and no waiter reads its file before it has the
-// slot. Fixture state: a stored 300 x 200 picture, which a 200 x 300 one
+// slot. Fixture state: a stored 150 x 100 picture, which a 100 x 150 one
 // replaces while the calls wait, so a call that read early answers the
-// first one's shape.
+// first one's shape; the canceled waiter's calls name no stored file.
 func TestSizingQueueBound(t *testing.T) {
-	first, second := encodeJPEG(t, gradient(300, 200)), encodeJPEG(t, gradient(200, 300))
-	sum := sha256.Sum256(first)
-	hash := sum[:]
+	first, second := encodeJPEG(t, gradient(150, 100)), encodeJPEG(t, gradient(100, 150))
+	hash := sha256Of(first)
 
 	t.Run("waiters up to the bound", func(t *testing.T) {
 		s := &Store{dir: t.TempDir()}
@@ -95,7 +82,11 @@ func TestSizingQueueBound(t *testing.T) {
 			if len(over) != 1 {
 				t.Error("the 65th call waits, want it to answer busy at once")
 			} else {
-				wantBusy(t, (<-over).err)
+				err := (<-over).err
+				opsErr, ok := errors.AsType[*ops.Error](err)
+				if !ok || opsErr.Code != ops.CodeUnavailable || opsErr.Detail != ops.DetailBusy {
+					t.Errorf("the 65th call answers error %v, want unavailable with busy", err)
+				}
 			}
 			if data, err := s.Sized(t.Context(), hash, 0); err != nil || !bytes.Equal(data, first) {
 				t.Errorf("Sized() with no side answers %d bytes, error %v; want the stored %d with no wait", len(data), err, len(first))
@@ -125,7 +116,6 @@ func TestSizingQueueBound(t *testing.T) {
 
 	t.Run("a canceled waiter gives up its place", func(t *testing.T) {
 		s := &Store{dir: t.TempDir()}
-		putPicture(t, s, hash, first)
 		synctest.Test(t, func(t *testing.T) {
 			free := holdSizing(t)
 			waiting := startSizing(t.Context(), s, hash, 63)

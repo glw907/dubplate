@@ -24,9 +24,10 @@ var sizeSlot = make(chan struct{}, 1)
 
 // maxSizeWaiters bounds the calls that wait for sizeSlot at once. A
 // waiter holds no picture, so the bound is on how long the last of them
-// waits. A sizing takes about 0.1 s, so 64 leaves room for several
-// members' music apps to each open a page of covers, and the last is
-// answered well inside the server's 30 s write timeout.
+// waits. Sizing the largest stored picture took 0.1 s on a 2021 desktop
+// CPU, so the last of 64 waits about 7 s there, inside the server's 30 s
+// write timeout, and 64 leaves room for several members' music apps to
+// each open a page of covers.
 const maxSizeWaiters = 64
 
 // sizeWaiters holds a place for each call waiting for sizeSlot.
