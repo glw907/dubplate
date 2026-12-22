@@ -5,10 +5,13 @@
  * decides only what the header shows: the server gates every admin page
  * and operation itself.
  */
-import { post } from './request.js';
+import { signOut } from './auth.js';
+import { post, type Result } from './request.js';
 
 let admin = $state(false);
 let latest = 0;
+let ending = false;
+/** Settles once every read sent so far has. */
 let settled: Promise<void> = Promise.resolve();
 
 /** How long a read may take, which bounds how long a sign-out can wait on one. */
@@ -25,11 +28,16 @@ export const me = {
  * Reads who the reader is. A refusal of the reader, such as an ended
  * session's 401, answers that they are no admin. A read that fails any
  * other way, the server's own errors included, keeps the last answer, and
- * one that a later read or {@link forgetMe} overtook changes nothing.
+ * one that a later read overtook changes nothing. A read asked for while
+ * the session is ending is not sent.
  */
-export function readMe(): Promise<void> {
-  settled = read(++latest);
-  return settled;
+export function readMe(): void {
+  if (ending) return;
+  settled = both(settled, read(++latest));
+}
+
+async function both(earlier: Promise<void>, later: Promise<void>): Promise<void> {
+  await Promise.all([earlier, later]);
 }
 
 async function read(turn: number): Promise<void> {
@@ -45,16 +53,19 @@ async function read(turn: number): Promise<void> {
 }
 
 /**
- * Settles once the last read has. Every answer to a signed-in request sets
- * the session cookie afresh, so a sign-out waits for this: an answer landing
- * after the cookie was cleared would sign the member back in.
+ * Ends the reader's session, and forgets them when the server says it has.
+ * Every answer to a signed-in request sets the session cookie afresh, so
+ * one landing after a sign-out cleared it would sign the member back in.
+ * The sign-out therefore waits for every read already sent.
  */
-export function readSettled(): Promise<void> {
-  return settled;
-}
-
-/** Forgets the reader, whose session has ended. */
-export function forgetMe(): void {
-  latest++;
-  admin = false;
+export async function endSession(): Promise<Result<null>> {
+  ending = true;
+  try {
+    await settled;
+    const result = await signOut();
+    if (result.kind === 'ok') admin = false;
+    return result;
+  } finally {
+    ending = false;
+  }
 }

@@ -197,9 +197,10 @@ async function capture(page: Page, name: string): Promise<void> {
  *   the admin menu an earlier read put up, and a 401 drops it.
  * - `site-header/overtaken-read`: an answer that a later read overtook
  *   changes nothing.
- * - `site-header/sign-out-order`: Sign out waits for a `get_me` still on
- *   its way, whose answer would set the session cookie again, and a header
- *   shown after it has forgotten the admin.
+ * - `site-header/sign-out-order`: Sign out waits for every `get_me` still
+ *   on its way, an overtaken one included, since an answer would set the
+ *   session cookie again; a page opened meanwhile sends none; and a header
+ *   shown afterwards has forgotten the admin.
  * - `site-header/phone-sign-out`: Sign out in the Menu leaves the menu up
  *   when the server refuses it, and ends the session when it does not.
  */
@@ -447,22 +448,30 @@ export async function headerRows(kit: Kit): Promise<void> {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    // The first read from here waits on `release`, and the next is never answered.
+    // From here the first read waits on `release`, the second is answered, and the third never is.
     await context.route('**/api/v1/get_me', async (route) => {
       reads += 1;
-      if (reads > 1) return;
-      await held;
+      if (reads > 2) return;
+      if (reads === 1) await held;
       return route.continue();
     });
     let signOuts = 0;
     page.on('request', (r) => {
       if (r.url().endsWith('/sign-out')) signOuts += 1;
     });
-    await page.locator('.site-header').getByRole('link', { name: 'Add music', exact: true }).click();
-    const moved = await showsHeading(page, UPLOAD_TITLE);
+    const go = async (label: string, title: string) => {
+      await page.locator('.site-header').getByRole('link', { name: label, exact: true }).click();
+      return showsHeading(page, title);
+    };
+    let moved = await go('Add music', UPLOAD_TITLE);
+    const second = page.waitForResponse((r) => r.url().endsWith('/api/v1/get_me'));
+    moved = (await go('App passwords', APP_PASSWORDS_TITLE)) && moved;
+    await second;
     await page.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).click();
+    moved = (await go('Add music', UPLOAD_TITLE)) && moved;
     await page.waitForTimeout(300);
     const early = signOuts;
+    const meanwhile = reads - 2;
     release();
     const landed = await showsHeading(page, kit.siteName);
     const cookieHeld = (await context.cookies()).some((c) => c.name === SESSION_COOKIE);
@@ -470,9 +479,9 @@ export async function headerRows(kit: Kit): Promise<void> {
     const back = await appears(page.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }));
     const adminShown = await adminButton(page).count();
     return {
-      fixture: adminRead && moved && back && reads === 2,
-      property: early === 0 && signOuts === 1 && landed && !cookieHeld && adminShown === 0,
-      detail: `reads ${reads}; sign-outs sent before the read settled ${early}, after ${signOuts}; landed ${landed}; session cookie held ${cookieHeld}; Admin buttons on the page left behind ${adminShown}`
+      fixture: adminRead && moved && back && reads - meanwhile === 3,
+      property: early === 0 && meanwhile === 0 && signOuts === 1 && landed && !cookieHeld && adminShown === 0,
+      detail: `reads ${reads}, ${meanwhile} of them during the sign-out; sign-outs sent before the first read settled ${early}, after ${signOuts}; landed ${landed}; session cookie held ${cookieHeld}; Admin buttons on the page left behind ${adminShown}`
     };
   });
 

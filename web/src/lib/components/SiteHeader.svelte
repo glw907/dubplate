@@ -40,8 +40,7 @@ live region.
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
   import Menu from './Menu.svelte';
-  import { signOut as endSession } from '#lib/api/auth.js';
-  import { forgetMe, me, readMe, readSettled } from '#lib/api/me.svelte.js';
+  import { endSession, me, readMe } from '#lib/api/me.svelte.js';
   import { serverURL } from '#lib/api/request.js';
   import { announceFeedback, failureFeedback } from '#lib/feedback.js';
   import { createThemeToggle } from '#lib/theme.svelte.js';
@@ -75,9 +74,7 @@ live region.
   const isCurrent = (href: string): boolean => page.url.pathname === href;
   const onAdminPage = $derived(isCurrent(resolve('set-up')) || ADMIN_PLACES.some((place) => isCurrent(place.href)));
 
-  onMount(() => {
-    void readMe();
-  });
+  onMount(readMe);
 
   // The in-flight guard is a plain flag rather than `disabled`, which
   // would drop the focused control's focus to <body> mid-request.
@@ -87,10 +84,8 @@ live region.
     if (signingOut) return;
     signingOut = true;
     try {
-      await readSettled();
       const result = await endSession();
       if (result.kind === 'ok') {
-        forgetMe();
         await goto(resolve('login'), { state: { signedOut: true } });
         return;
       }
