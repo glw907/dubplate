@@ -369,6 +369,14 @@
     min-height: 2.75rem;
     align-content: center;
     white-space: nowrap;
+    font-size: 0.9375rem;
+  }
+
+  /* A menu's group title. DaisyUI fades it to 40 percent of base-content, under 4.5:1. */
+  :where(.menu-title) {
+    padding: 0.75rem 0.75rem 0.25rem;
+    font-size: 0.8125rem;
+    color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
   }
 
   /* DaisyUI styles a bare list with no corner; the frame takes the box radius cards use. */
@@ -635,6 +643,54 @@
    */
   :where(.site-header a:hover, .site-header .btn-ghost:hover) {
     text-decoration-line: underline;
+  }
+
+  /*
+   * The header's second row. Its places and its menu's panel are set out
+   * and in by a place's padding, so the first label and the panel stand
+   * on the content's edges.
+   */
+  :where(.place-bar) {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 0.25rem;
+    margin-inline: -0.75rem;
+  }
+
+  :where(.place-bar .menu-panel) {
+    inset-inline-end: 0.75rem;
+  }
+
+  /*
+   * A place in the header's second row: a 44px target on the bar, muted
+   * until it is open or the current one, or hovered in markup. The current place
+   * stands on the 4px primary bar VI gives an active tab, set in to its
+   * label's width. `aria-current` marks it, on a link as the page and on
+   * the Admin button as the menu that holds the page.
+   */
+  :where(.nav-place) {
+    position: relative;
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    padding-inline: 0.75rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    color: color-mix(in oklab, var(--color-neutral-content) 78%, transparent);
+  }
+
+  :where(.nav-place:is([aria-current], [aria-expanded='true'])) {
+    color: var(--color-neutral-content);
+  }
+
+  :where(.nav-place[aria-current])::after {
+    content: '';
+    position: absolute;
+    inset: auto 0.75rem 0;
+    /* A border, since forced colors would paint a background away. */
+    border-block-end: 4px solid var(--color-primary);
   }
 
   /*

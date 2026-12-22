@@ -1,111 +1,80 @@
 <!--
 @component
-The signed-in header (visual identity spec, "Themes"): a neutral bar,
-a stock DaisyUI `navbar` at a pinned height, carrying the mark and
-wordmark as a link to the upload page, every member's landing, and the
-link to every member's app passwords, inside the `nav` landmark, then
-the sign-out control and the theme toggle. Every header
-foreground reads `--color-neutral-content`, since `base-content` measures 1.00:1 on the
-`label` bar. The toggle is a stock DaisyUI `swap`, driven only by its
-hidden checkbox, and `#lib/theme.svelte.ts` carries out the choice.
+The signed-in header (visual identity spec, "Themes"; the member-state
+mockup's `COMPOSITION.md`, "The header"): a neutral bar whose first row, a
+stock DaisyUI `navbar` at a pinned height, carries the mark and wordmark as
+a link to the upload page, every member's landing, then sign-out and the
+theme toggle. From `sm` (640px) a second row lists the member's four pages,
+and an admin's row ends in Admin, a menu of the admin pages. Below `sm` the
+labels don't fit beside each other, so every destination and sign-out move
+into one Menu. The two navigations share a landmark name because only one
+shows at a time.
 
-Below the `xs` breakpoint (480px) every gap steps down. Below `sm`
-(640px) the wordmark is read but not painted, so the app passwords link
-fits beside the mark: the identity spec kept the phone wordmark only
-until navigation arrived. The
-wordmark stops at the 20px (`text-xl`) step, because the identity spec
-never sets Alfa Slab One below h2 size. The mark steps down to 24px,
-the bottom of the 21-55px band whose asset `size={32}` selects.
-`--content-gutter` stays put: the header and `main` share it, and
-the header's edges stay in line with the page below.
+The current page carries the 4px primary bar: under its place in the row,
+at the start of its item in a menu, and under Admin on any admin page, the
+setup pages the menu does not list included.
 
-An admin also sees the listening volume link. No answer the app reads
-on every page says who is an admin, so the header goes by a hint this
-browser keeps. Any admin document the server served sets it, since the
-server answers a non-admin there with a page that loads no app, and so
-does an admin read that goes through ({@link noteAdmin}); a `forbidden`
-answer there or a sign-out clears it. The hint only shows a link; the
-server gates the page and its data. With the third control the admin's
-bar keeps every gap and padding at its narrow step so the wordmark still
-fits from `sm`. Below `sm` no row holds three text controls at the
-pinned height, so the link shows from `sm` only; the admin list links
-to the volume view at every width.
+`get_me` says whether the reader is an admin (`#lib/api/me.svelte.ts`), and
+each page's header asks it again. Until it answers, and when it can't, the
+header shows the member's pages alone. The links only lead: the server gates
+each admin page and its data.
+
+Every foreground on the bar reads `--color-neutral-content`, since
+`base-content` measures 1.00:1 on the `label` bar. The wordmark stops at the
+20px (`text-xl`) step, because the identity spec never sets Alfa Slab One
+below h2 size, and the mark steps down to 24px below `xs` (480px).
+`--content-gutter` stays put: the header and `main` share it, so their edges
+line up. The toggle is a stock DaisyUI `swap`, driven only by its hidden
+checkbox, and `#lib/theme.svelte.ts` carries out the choice.
 
 Sign-out leaves for the login page's signed-out state only when the
 server answers 2xx with `signed_out`. Any other answer leaves the
 member here, still signed in, and announces why through the layout's
 live region.
 -->
-<script lang="ts" module>
-  import { resolve } from '$app/paths';
-
-  const ADMIN_HINT_KEY = 'dubplate-admin';
-
-  /** The documents the server answers only behind its admin gate. */
-  const ADMIN_DOCUMENTS: string[] = [
-    resolve('members'),
-    resolve('server-settings'),
-    resolve('covers-and-photos'),
-    resolve('set-up'),
-    resolve('listening-volume'),
-    resolve('app-passwords/admin')
-  ];
-
-  /**
-   * Whether the server answered this browser's document load with an
-   * admin document. The server answers a non-admin there with its own
-   * not-found page, which loads no app, so an app that booted on one of
-   * these paths was served to an admin.
-   */
-  function servedAsAdmin(): boolean {
-    try {
-      const entry = globalThis.performance?.getEntriesByType('navigation')[0];
-      return entry !== undefined && ADMIN_DOCUMENTS.includes(new URL(entry.name).pathname);
-    } catch {
-      return false;
-    }
-  }
-
-  function readAdminHint(): boolean {
-    try {
-      return globalThis.localStorage?.getItem(ADMIN_HINT_KEY) === '1';
-    } catch {
-      return false;
-    }
-  }
-
-  let adminHint = $state(readAdminHint());
-
-  /**
-   * Records whether this browser's member is an admin, as an admin page
-   * learned it from the server, so the header shows or drops the
-   * listening volume link on every page from now on.
-   */
-  export function noteAdmin(admin: boolean): void {
-    adminHint = admin;
-    try {
-      if (admin) globalThis.localStorage?.setItem(ADMIN_HINT_KEY, '1');
-      else globalThis.localStorage?.removeItem(ADMIN_HINT_KEY);
-    } catch {
-      // A browser that refuses storage keeps the hint for this page only.
-    }
-  }
-
-  if (servedAsAdmin()) noteAdmin(true);
-</script>
-
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
-  import { signOut as endSession } from '#lib/api/auth.js';
+  import Menu from './Menu.svelte';
+  import { endSession, me, readMe } from '#lib/api/me.svelte.js';
+  import { serverURL } from '#lib/api/request.js';
   import { announceFeedback, failureFeedback } from '#lib/feedback.js';
   import { createThemeToggle } from '#lib/theme.svelte.js';
   import { SIGN_OUT_CONTROL, THEME_TOGGLE_LABEL } from '#lib/copy/deck.js';
-  import { APP_PASSWORDS_TITLE, LISTENING_VOLUME_TITLE } from '#lib/copy/playback.js';
+  import { MEMBER_STATE } from '#lib/copy/memberstate.js';
+
+  interface Place {
+    href: string;
+    label: string;
+  }
+
+  // `resolve` types only the routes this build holds, which `albums` and
+  // `playlists` are not yet; `serverURL` composes the same base.
+  const PLACES: Place[] = [
+    { href: resolve('upload'), label: MEMBER_STATE.nav_add },
+    { href: serverURL('albums'), label: MEMBER_STATE.nav_albums },
+    { href: serverURL('playlists'), label: MEMBER_STATE.nav_playlists },
+    { href: resolve('app-passwords'), label: MEMBER_STATE.nav_apps }
+  ];
+
+  const ADMIN_PLACES: Place[] = [
+    { href: resolve('members'), label: MEMBER_STATE.nav_members },
+    { href: resolve('server-settings'), label: MEMBER_STATE.nav_settings },
+    { href: resolve('covers-and-photos'), label: MEMBER_STATE.nav_art },
+    { href: resolve('listening-volume'), label: MEMBER_STATE.nav_volume },
+    { href: resolve('app-passwords/admin'), label: MEMBER_STATE.nav_all_apps }
+  ];
 
   const theme = createThemeToggle();
+
+  const isCurrent = (href: string): boolean => page.url.pathname === href;
+  const onAdminPage = $derived(isCurrent(resolve('set-up')) || ADMIN_PLACES.some((place) => isCurrent(place.href)));
+
+  onMount(readMe);
 
   // The in-flight guard is a plain flag rather than `disabled`, which
   // would drop the focused control's focus to <body> mid-request.
@@ -117,7 +86,6 @@ live region.
     try {
       const result = await endSession();
       if (result.kind === 'ok') {
-        noteAdmin(false);
         await goto(resolve('login'), { state: { signedOut: true } });
         return;
       }
@@ -128,28 +96,51 @@ live region.
   }
 </script>
 
+{#snippet menuPlaces(places: Place[])}
+  {#each places as { href, label } (href)}
+    <li role="listitem">
+      <!-- The current item gives up 4px of padding to its bar, so every label keeps one edge. -->
+      <a
+        {href}
+        class="aria-[current=page]:rounded-s-none aria-[current=page]:border-s-4 aria-[current=page]:border-primary aria-[current=page]:ps-2 aria-[current=page]:bg-primary/10 aria-[current=page]:bg-none aria-[current=page]:font-semibold aria-[current=page]:text-base-content aria-[current=page]:shadow-none"
+        aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a
+      >
+    </li>
+  {/each}
+{/snippet}
+
 <header class="site-header bg-neutral text-neutral-content">
-  <div class={['navbar content-measure h-16', adminHint ? 'gap-1' : 'gap-2 xs:gap-4']}>
-    <nav class={['navbar-start w-auto flex-1', adminHint ? 'gap-1' : 'gap-1 xs:gap-4']}>
+  <div class="navbar content-measure relative h-16 gap-2">
+    <div class="navbar-start w-auto flex-1">
       <a href={resolve('upload')} class="flex min-h-11 shrink-0 items-center gap-1 text-neutral-content xs:gap-2">
         <Mark size={32} class="size-6 xs:size-8" />
-        <span class="display sr-only text-xl xs:text-2xl sm:not-sr-only">dubplate</span>
+        <span class="display text-xl xs:text-2xl">dubplate</span>
       </a>
-      <a
-        href={resolve('app-passwords')}
-        class={['btn btn-ghost px-2 text-neutral-content', !adminHint && 'xs:px-4']}
-        aria-current={page.url.pathname === resolve('app-passwords') ? 'page' : undefined}>{APP_PASSWORDS_TITLE}</a
-      >
-      {#if adminHint}
-        <a
-          href={resolve('listening-volume')}
-          class="btn btn-ghost px-2 text-neutral-content max-sm:hidden"
-          aria-current={page.url.pathname === resolve('listening-volume') ? 'page' : undefined}>{LISTENING_VOLUME_TITLE}</a
-        >
-      {/if}
-    </nav>
+    </div>
     <div class="navbar-end ms-auto w-auto gap-1 xs:gap-2">
-      <button type="button" class={['btn btn-ghost px-2 text-neutral-content', !adminHint && 'xs:px-4']} onclick={signOut}>{SIGN_OUT_CONTROL}</button>
+      <button type="button" class="btn btn-ghost px-3 text-neutral-content max-sm:hidden" onclick={signOut}>{SIGN_OUT_CONTROL}</button>
+      <nav aria-label={MEMBER_STATE.nav_label} class="sm:hidden">
+        <!-- The panel hangs from the bar rather than the button, so it has the bar's whole width to fit in. -->
+        <Menu
+          id="site-menu"
+          class="static"
+          triggerClass="btn btn-ghost gap-2 px-3 text-neutral-content"
+          panelClass="end-0 top-full mt-1.5 w-64 p-1.5"
+        >
+          {#snippet trigger()}<Icon name="list" size={20} />{MEMBER_STATE.nav_menu}{/snippet}
+          {#snippet items()}
+            {@render menuPlaces(PLACES)}
+            {#if me.admin}
+              <li role="listitem" class="menu-title">{MEMBER_STATE.nav_admin}</li>
+              {@render menuPlaces(ADMIN_PLACES)}
+            {/if}
+            <li role="listitem" class="mt-1 border-t border-base-300 pt-1">
+              <!-- The menu stays up until the answer: closed, a refused sign-out would look done. -->
+              <button type="button" onclick={signOut}>{SIGN_OUT_CONTROL}</button>
+            </li>
+          {/snippet}
+        </Menu>
+      </nav>
       <label class="swap h-11 w-11">
         <input
           type="checkbox"
@@ -162,4 +153,27 @@ live region.
       </label>
     </div>
   </div>
+  <nav aria-label={MEMBER_STATE.nav_label} class="content-measure max-sm:hidden">
+    <ul class="place-bar">
+      {#each PLACES as { href, label } (href)}
+        <li><a {href} class="nav-place hover:bg-neutral-content/8 hover:text-neutral-content" aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a></li>
+      {/each}
+      {#if me.admin}
+        <li class="ms-auto flex">
+          <Menu
+            id="admin-menu"
+            current={onAdminPage}
+            triggerClass="nav-place group gap-1.5 hover:bg-neutral-content/8 hover:text-neutral-content"
+            panelClass="top-full mt-1.5 p-1.5"
+          >
+            {#snippet trigger()}
+              {MEMBER_STATE.nav_admin}
+              <span class="transition-transform duration-200 group-aria-expanded:rotate-180"><Icon name="caret-down" size={16} /></span>
+            {/snippet}
+            {#snippet items()}{@render menuPlaces(ADMIN_PLACES)}{/snippet}
+          </Menu>
+        </li>
+      {/if}
+    </ul>
+  </nav>
 </header>

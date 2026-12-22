@@ -7,7 +7,7 @@
  * control reuses `COPY_VALUE` and `COPIED_VALUE` from `setup.ts`.
  */
 
-/** The page's title, its `h1`, and the header's nav label for every member. */
+/** The page's title and its `h1`. */
 export const APP_PASSWORDS_TITLE = 'App passwords';
 
 /** The page's lead, beneath the title. */
@@ -103,7 +103,7 @@ export function capSavedLine(member: string): string {
   return `Saved ${member}’s limit.`;
 }
 
-/** The volume view's title, its `h1`, and the header's nav label for an admin. */
+/** The volume view's title and its `h1`. */
 export const LISTENING_VOLUME_TITLE = 'Listening volume';
 
 /** The volume view's column headings, in order. */

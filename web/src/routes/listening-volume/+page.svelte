@@ -9,9 +9,8 @@ before the admins hear of it (`DUBPLATE_VOLUME_NOTICE_FLOOR`).
 
 The rows and the setting are read together through the admin-list
 controller (`#lib/admin/admin-list.svelte.ts`), and `PageShell`
-renders each status but `ok`. Each read tells the header whether this
-browser's member is an admin (`SiteHeader`'s `noteAdmin`). The field
-keeps what the admin typed across a refused save.
+renders each status but `ok`. The field keeps what the admin typed
+across a refused save.
 -->
 <script lang="ts">
   import { resolve } from '$app/paths';
@@ -21,7 +20,6 @@ keeps what the admin typed across a refused save.
   import { createAdminList } from '#lib/admin/admin-list.svelte.js';
   import DataTable from '#lib/components/DataTable.svelte';
   import PageShell from '#lib/components/PageShell.svelte';
-  import { noteAdmin } from '#lib/components/SiteHeader.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
   import { valueRefusalText } from '#lib/feedback.js';
   import { ENVIRONMENT_ONLY_LINE, SETTING_APPLY, SETTING_SAVE, environmentValueLine } from '#lib/copy/deck.js';
@@ -55,12 +53,8 @@ keeps what the admin typed across a refused save.
 
   async function read(): Promise<Result<VolumeRow[]>> {
     const [volume, settings] = await Promise.all([servedVolume(), listSettings()]);
-    if (volume.kind !== 'ok') {
-      if (volume.kind === 'refused' && volume.code === 'forbidden') noteAdmin(false);
-      return volume;
-    }
+    if (volume.kind !== 'ok') return volume;
     if (settings.kind !== 'ok') return settings;
-    noteAdmin(true);
     weekStreams = volume.value.weekStreams;
     const setting = settings.value.find((s) => s.key === FLOOR_KEY);
     environmentValue = setting?.source === 'environment' ? setting.value : null;
