@@ -2,29 +2,31 @@ package share
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/glw907/dubplate/internal/apppass"
 	"github.com/glw907/dubplate/internal/id"
 )
 
-// shareStoreToken derives a share's token under a key of 32 bytes of
-// seed, the shape of record 0093's derivation, so two seeds stand for a
-// key and its replacement.
-func shareStoreToken(seed byte) func(id.ID) [16]byte {
-	key := make([]byte, 32)
-	for i := range key {
-		key[i] = seed
+// shareStoreKey mints an app password key in a fresh state directory, as
+// serve does, and returns its share token derivation, so two calls stand
+// for a key and its replacement.
+func shareStoreKey(t *testing.T) func(id.ID) [16]byte {
+	t.Helper()
+	stateDir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(stateDir, "auth"), 0o700); err != nil {
+		t.Fatal(err)
 	}
-	return func(share id.ID) [16]byte {
-		mac := hmac.New(sha256.New, key)
-		mac.Write(share[:])
-		return [16]byte(mac.Sum(nil))
+	key, err := apppass.LoadKey(stateDir)
+	if err != nil {
+		t.Fatalf("LoadKey: %v", err)
 	}
+	return key.ShareToken
 }
 
 // TestShareLinkDerived proves a share's link is derived rather than
@@ -53,7 +55,7 @@ func TestShareLinkDerived(t *testing.T) {
 		t.Fatalf("List = %+v, want the one share with token %s", list, f.share.Token)
 	}
 
-	replaced := New(Config{Store: f.h, Now: time.Now, Token: shareStoreToken(2)})
+	replaced := New(Config{Store: f.h, Now: time.Now, Token: shareStoreKey(t)})
 	list, err = replaced.List(ctx, "bo")
 	if err != nil {
 		t.Fatalf("List under a second key: %v", err)

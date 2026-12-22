@@ -1,18 +1,18 @@
 package subsonic
 
 import (
-	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/glw907/dubplate/internal/apppass"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/store"
 )
@@ -21,21 +21,23 @@ import (
 var shareNow = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 
 // shareServer is the music API over l, signed in as member, at a fixed
-// clock and public URL, deriving share tokens under shareStoreKey.
-func (l *library) shareServer() *Server {
+// clock and public URL, deriving share tokens under an app password key
+// minted for the test.
+func (l *library) shareServer(t *testing.T) *Server {
+	t.Helper()
 	s := l.server()
 	s.cfg.PublicURL = "https://music.example.invalid"
 	s.cfg.Now = func() time.Time { return shareNow }
-	s.cfg.ShareToken = shareStoreToken
+	stateDir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(stateDir, "auth"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	key, err := apppass.LoadKey(stateDir)
+	if err != nil {
+		t.Fatalf("LoadKey: %v", err)
+	}
+	s.cfg.ShareToken = key.ShareToken
 	return s
-}
-
-// shareStoreToken derives a share's token as record 0093 does, under a
-// key of 32 bytes of 0x5a.
-func shareStoreToken(share id.ID) [16]byte {
-	mac := hmac.New(sha256.New, bytes.Repeat([]byte{0x5a}, 32))
-	mac.Write(share[:])
-	return [16]byte(mac.Sum(nil))
 }
 
 // shareAnswer is a decoded JSON envelope from a share method.
@@ -109,8 +111,8 @@ func oneShare(t *testing.T, got shareAnswer) decodedShare {
 // made under the key before the keyless requests.
 func TestShareStoreNoKey(t *testing.T) {
 	l := openLibrary(t)
-	oneShare(t, callShare(t, l.shareServer(), "createShare", "id="+l.blueTrain.String()))
-	s := l.shareServer()
+	oneShare(t, callShare(t, l.shareServer(t), "createShare", "id="+l.blueTrain.String()))
+	s := l.shareServer(t)
 	s.cfg.ShareToken = nil
 
 	wantFailed(t, callShare(t, s, "createShare", "id="+l.blueOne.String()), 0, "The server could not keep the share.")
@@ -135,7 +137,7 @@ func ms(t time.Time) string { return strconv.FormatInt(t.UnixMilli(), 10) }
 // Tape shelf, and other's private Secret shelf is hidden from them.
 func TestShareBounds(t *testing.T) {
 	l := openLibrary(t)
-	s := l.shareServer()
+	s := l.shareServer(t)
 	const oneItem = "dubplate shares one song or one album at a time."
 
 	refused := []struct {
@@ -222,7 +224,7 @@ func TestShareBounds(t *testing.T) {
 // and the pauses written as the share route will write them.
 func TestShareLifecycle(t *testing.T) {
 	l := openLibrary(t)
-	s := l.shareServer()
+	s := l.shareServer(t)
 	made := oneShare(t, callShare(t, s, "createShare", "id="+l.blueTrain.String()+"&description=Side+one"))
 	mine := mustID(made.ID)
 
@@ -353,7 +355,7 @@ func TestShareLink(t *testing.T) {
 // 200 runes. Fixture state: populated, a song member can see.
 func TestShareDescription(t *testing.T) {
 	l := openLibrary(t)
-	s := l.shareServer()
+	s := l.shareServer(t)
 	raw := "Side\u202e one\x07\n\xff" + strings.Repeat("é", 300)
 	got := oneShare(t, callShare(t, s, "createShare", "id="+l.blueOne.String()+"&description="+url.QueryEscape(raw)))
 	if want := "Side one" + strings.Repeat("é", 192); got.Description != want {

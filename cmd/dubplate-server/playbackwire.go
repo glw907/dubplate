@@ -44,14 +44,16 @@ func wirePlayback(routes registrar, h *store.Handle, pics *pictures.Store, cfg *
 	var authenticator subsonic.Authenticator = subsonic.NoAppPasswords{}
 	wrap := func(next http.Handler) http.Handler { return next }
 	var shareToken func(id.ID) [16]byte
-	if key, err := apppass.LoadKey(cfg.StateDir); err != nil {
+	key, err := apppass.LoadKey(cfg.StateDir)
+	if err != nil {
 		logger.Error("playback: music apps cannot sign in, and no share can be made", "error", err)
-	} else if passwords, err := appPasswordSignIn(h, key, cfg.StateDir, clientIP, logger); err != nil {
-		shareToken = key.ShareToken
-		logger.Error("playback: music apps cannot sign in", "error", err)
 	} else {
 		shareToken = key.ShareToken
-		authenticator, wrap = passwords, passwords.Wrap
+		if passwords, err := appPasswordSignIn(h, key, cfg.StateDir, clientIP, logger); err != nil {
+			logger.Error("playback: music apps cannot sign in", "error", err)
+		} else {
+			authenticator, wrap = passwords, passwords.Wrap
+		}
 	}
 	meter := volume.New(volume.Config{
 		Store: h, Floor: acc.IntReader(volume.NoticeFloorSetting), Admins: liveAdminAddresses(roster), Send: send,

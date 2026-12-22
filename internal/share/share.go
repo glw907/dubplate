@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -271,13 +272,6 @@ func (s *Service) Delete(ctx context.Context, owner, raw string) error {
 	return nil
 }
 
-// A listed is a share as List reads it, with the lookup its derived
-// token must match.
-type listed struct {
-	Share
-	lookup []byte
-}
-
 // List returns owner's shares that are not deleted, oldest first, each
 // with its token derived again. A share whose derived token no longer
 // matches its lookup, one made under a replaced key, is left out: its
@@ -287,12 +281,18 @@ func (s *Service) List(ctx context.Context, owner string) ([]Share, error) {
 	if s.cfg.Token == nil {
 		return nil, nil
 	}
-	rows, err := store.QueryAll(ctx, s.cfg.Store, func(rows *sql.Rows) (listed, error) {
-		var sh listed
+	list, err := store.QueryAll(ctx, s.cfg.Store, func(rows *sql.Rows) (Share, error) {
+		var sh Share
+		var lookup []byte
 		var track, album sql.Null[id.ID]
 		var created, expires int64
 		var last sql.NullInt64
-		err := rows.Scan(&sh.ID, &sh.lookup, &track, &album, &sh.Description, &created, &expires, &sh.Listeners, &last)
+		err := rows.Scan(&sh.ID, &lookup, &track, &album, &sh.Description, &created, &expires, &sh.Listeners, &last)
+		// A token that does not match is left empty, and the share dropped.
+		token := s.cfg.Token(sh.ID)
+		if sum := sha256.Sum256(token[:]); bytes.Equal(sum[:], lookup) {
+			sh.Token = base64.RawURLEncoding.EncodeToString(token[:])
+		}
 		sh.Owner = owner
 		sh.Track, sh.Album = track.V, album.V
 		sh.Created, sh.Expires = store.TimeFromMicros(created), store.TimeFromMicros(expires)
@@ -308,16 +308,7 @@ func (s *Service) List(ctx context.Context, owner string) ([]Share, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list shares: %w", err)
 	}
-	var list []Share
-	for _, sh := range rows {
-		token := s.cfg.Token(sh.ID)
-		if sum := sha256.Sum256(token[:]); !bytes.Equal(sum[:], sh.lookup) {
-			continue
-		}
-		sh.Token = base64.RawURLEncoding.EncodeToString(token[:])
-		list = append(list, sh.Share)
-	}
-	return list, nil
+	return slices.DeleteFunc(list, func(sh Share) bool { return sh.Token == "" }), nil
 }
 
 // clamp is the expiry asked for a share created at created, at now: no

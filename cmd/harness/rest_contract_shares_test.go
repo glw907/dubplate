@@ -1,9 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"crypto/hmac"
-	"crypto/sha256"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -13,19 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glw907/dubplate/internal/apppass"
 	"github.com/glw907/dubplate/internal/harness/subsonic/jsonrule"
 	"github.com/glw907/dubplate/internal/harness/subsonic/xmlrule"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/subsonic"
 )
-
-// shareStoreToken derives a share's token as record 0093 does, under a
-// key of 32 bytes of 0x5a.
-func shareStoreToken(share id.ID) [16]byte {
-	mac := hmac.New(sha256.New, bytes.Repeat([]byte{0x5a}, 32))
-	mac.Write(share[:])
-	return [16]byte(mac.Sum(nil))
-}
 
 // TestRestContractShares proves every answer of the four share methods,
 // ok and failed, validates in both formats: JSON through jsonrule and
@@ -51,6 +41,14 @@ func TestRestContractShares(t *testing.T) {
 		t.Fatalf("xmlrule.New: %v", err)
 	}
 	h, artist, matched, unlisted, track := browseLibrary(t)
+	stateDir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(stateDir, "auth"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	key, err := apppass.LoadKey(stateDir)
+	if err != nil {
+		t.Fatalf("LoadKey: %v", err)
+	}
 	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	srv := subsonic.New(subsonic.Config{
 		Prefix:        "/dubplate",
@@ -58,7 +56,7 @@ func TestRestContractShares(t *testing.T) {
 		PublicURL:     "https://music.example.invalid",
 		Store:         h,
 		Now:           func() time.Time { return now },
-		ShareToken:    shareStoreToken,
+		ShareToken:    key.ShareToken,
 		Authenticator: acceptMember{},
 		Logger:        slog.New(slog.DiscardHandler),
 		ClientIP:      func(*http.Request) string { return "192.0.2.7" },
