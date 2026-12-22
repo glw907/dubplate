@@ -73,6 +73,7 @@ import {
   settingSavedLine,
   unknownAddressLine
 } from '../../src/lib/copy/deck.ts';
+import { MEMBER_STATE } from '../../src/lib/copy/memberstate.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
 import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
 import { ICONS, type IconName } from '../../src/lib/icons.ts';
@@ -80,6 +81,7 @@ import { appPasswordsCaptures, appPasswordsRows } from './app-passwords.ts';
 import { adminPlaybackCaptures, adminPlaybackRows } from './admin-playback.ts';
 import { shareCaptures, shareRows } from './share.ts';
 import { coversCaptures, coversRows } from './covers.ts';
+import { headerRows } from './header.ts';
 import { picturesCaptures, picturesRows } from './pictures.ts';
 import { guardedRow, printedFrame, shadowGeometry, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
 import { setupCaptures, setupRows } from './setup.ts';
@@ -2767,13 +2769,12 @@ async function choiceGroupKeysRow(browser: Browser, endpoints: Endpoints): Promi
 }
 
 /**
- * `header/wordmark-phone`: at phone widths the signed-in header paints
- * the mark, the app passwords link, sign-out, and the toggle, each
- * whole inside the viewport and none overlapping another, with no
- * sideways scroll. The wordmark is read but not painted there: it
- * stays the home link's accessible name, "dubplate". At 640px and up
- * the wordmark is painted too. Checked at 320, 390, and 640px in both
- * color schemes. Reuses the header's signed-in session cookie.
+ * `header/wordmark-phone`: the signed-in header's first row paints the
+ * mark, the wordmark, one text control, and the toggle, each whole inside
+ * the viewport and none overlapping another, with no sideways scroll.
+ * The control is Menu below 640px and Sign out from there up. The home
+ * link's accessible name is "dubplate". Checked at 320, 390, and 640px in
+ * both color schemes. Reuses the header's signed-in session cookie.
  */
 async function headerWordmarkPhoneRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
   const id = 'header/wordmark-phone';
@@ -2792,28 +2793,26 @@ async function headerWordmarkPhoneRow(browser: Browser, endpoints: Endpoints, se
             const painted = s.display !== 'none' && s.visibility === 'visible' && r.width > 1 && r.height > 1;
             return { left: r.left, right: r.right, painted, inside: r.left >= 0 && r.right <= window.innerWidth };
           };
-          const nav = document.querySelector('.site-header nav');
-          const links = Array.from(nav?.querySelectorAll('a') ?? []);
-          const home = links[0] ?? null;
+          const buttons = Array.from(document.querySelectorAll('.site-header .navbar-end button')).filter((b) => box(b)?.painted);
           const controls = [
             box(document.querySelector('.site-header .navbar-start img')),
-            box(links[1] ?? null),
-            box(document.querySelector('.site-header .navbar-end button')),
+            box(document.querySelector('.site-header .navbar-start .display')),
+            box(buttons[0] ?? null),
             box(document.querySelector('.site-header .navbar-end label'))
           ];
           const ordered = controls.every((c, i) => c !== null && c.painted && c.inside && (i === 0 || c.left >= (controls[i - 1]?.right ?? 0)));
           return {
             controls: ordered,
-            wordmarkPainted: box(document.querySelector('.site-header .navbar-start .display'))?.painted ?? false,
-            homeName: home?.textContent?.trim() ?? '',
+            buttons: buttons.map((b) => (b.textContent ?? '').trim()),
+            homeName: document.querySelector('.site-header .navbar-start a')?.textContent?.trim() ?? '',
             noScroll: document.documentElement.scrollWidth <= window.innerWidth
           };
         });
-        const wantWordmark = width >= 640;
-        const ok = shown.controls && shown.noScroll && shown.homeName === 'dubplate' && shown.wordmarkPainted === wantWordmark;
+        const wantButton = width >= 640 ? SIGN_OUT_CONTROL : MEMBER_STATE.nav_menu;
+        const ok = shown.controls && shown.noScroll && shown.homeName === 'dubplate' && shown.buttons.join() === wantButton;
         property = property && ok;
         details.push(
-          `${width}px ${scheme}: controls whole and apart ${shown.controls}, no sideways scroll ${shown.noScroll}, home name ${JSON.stringify(shown.homeName)}, wordmark painted ${shown.wordmarkPainted} (want ${wantWordmark})`
+          `${width}px ${scheme}: controls whole and apart ${shown.controls}, no sideways scroll ${shown.noScroll}, home name ${JSON.stringify(shown.homeName)}, buttons ${JSON.stringify(shown.buttons)} (want ${wantButton})`
         );
       } finally {
         await context.close();
@@ -4605,9 +4604,10 @@ async function membersNonAdminRow(browser: Browser, endpoints: Endpoints): Promi
     const formCount = await visit.page.locator('form').count();
     const rosterListCount = await visit.page.locator('#member-list').count();
     // Item 12's fold: the not-found body stays, but the signed-in
-    // header still renders (no explicit "Members" nav link, sign-out
-    // kept) so the member is never stranded.
+    // header still renders (no Admin menu, which holds the one "Members"
+    // link, and sign-out kept) so the member is never stranded.
     const headerPresent = (await visit.page.locator('.site-header').count()) > 0;
+    const adminMenuPresent = (await visit.page.getByRole('button', { name: MEMBER_STATE.nav_admin, exact: true }).count()) > 0;
     const membersLinkPresent = (await visit.page.getByRole('link', { name: 'Members', exact: true }).count()) > 0;
     const signOutPresent = (await visit.page.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).count()) > 0;
 
@@ -4622,9 +4622,10 @@ async function membersNonAdminRow(browser: Browser, endpoints: Endpoints): Promi
         formCount === 0 &&
         rosterListCount === 0 &&
         headerPresent &&
+        !adminMenuPresent &&
         !membersLinkPresent &&
         signOutPresent,
-      detail: `list_members status ${listStatus}; list_members calls logged ${listCalls}; document request for ${membersPath} ${documentRequested}; admin address leaked ${adminAddressLeaked}; form count ${formCount}; roster list count ${rosterListCount}; header present ${headerPresent}; "Members" link present ${membersLinkPresent}; sign-out present ${signOutPresent}`
+      detail: `list_members status ${listStatus}; list_members calls logged ${listCalls}; document request for ${membersPath} ${documentRequested}; admin address leaked ${adminAddressLeaked}; form count ${formCount}; roster list count ${rosterListCount}; header present ${headerPresent}; Admin menu present ${adminMenuPresent}; "Members" link present ${membersLinkPresent}; sign-out present ${signOutPresent}`
     });
   } finally {
     await context.close();
@@ -4661,9 +4662,7 @@ async function interstitialContinueRow(kit: Kit): Promise<void> {
 async function headerWordmarkTargetRow(kit: Kit, endpoints: Endpoints, session: Cookie): Promise<void> {
   await guardedRow(kit, 'header/wordmark-target', async (context) => {
     const visit = await openMembers(context, endpoints, session);
-    // The nav also holds the app passwords link, so the home link is the
-    // one the wordmark names, painted or read.
-    const wordmark = visit.page.locator('.site-header nav').getByRole('link', { name: 'dubplate', exact: true });
+    const wordmark = visit.page.locator('.site-header').getByRole('link', { name: 'dubplate', exact: true });
     const count = await wordmark.count();
     const href = count === 1 ? new URL((await wordmark.getAttribute('href')) ?? '', visit.page.url()).href : '';
     const want = new URL('upload', kit.base).href;
@@ -5061,11 +5060,10 @@ async function layoutContentMeasureRow(browser: Browser, endpoints: Endpoints, s
 }
 
 /**
- * D1: the signed-in header's last nav link and "Sign out" clear each
+ * D1: the signed-in header's wordmark and its Menu button clear each
  * other by at least 8px at the narrowest two viewports, in both color
- * schemes. The row once measured the wordmark, after a render-and-read
- * found its "e" at x=207 and "Sign out"'s "S" at x=208; the app
- * passwords link now sits between them.
+ * schemes. A render-and-read once found the wordmark's "e" at x=207 and
+ * the control beside it at x=208.
  * Reuses the header's own signed-in session cookie, spending no extra
  * consumption.
  */
@@ -5081,14 +5079,10 @@ async function headerWordmarkClearanceRow(browser: Browser, endpoints: Endpoints
       try {
         const visit = await openMembers(context, endpoints, session);
         const gap = await visit.page.evaluate(() => {
-          // The nav's last link is the one painted nearest sign-out at
-          // every width: the app passwords link, beside the wordmark from
-          // 640px up and beside the mark below it.
-          const links = document.querySelectorAll('.site-header nav a');
-          const last = links.item(links.length - 1);
-          const signOut = document.querySelector('.site-header .navbar-end button');
-          if (last === null || signOut === null) return null;
-          return signOut.getBoundingClientRect().left - last.getBoundingClientRect().right;
+          const wordmark = document.querySelector('.site-header .navbar-start .display');
+          const menu = document.querySelector('#site-menu');
+          if (wordmark === null || menu === null) return null;
+          return menu.getBoundingClientRect().left - wordmark.getBoundingClientRect().right;
         });
         const ok = gap !== null && gap >= 8;
         property = property && ok;
@@ -6306,16 +6300,17 @@ async function signOutContrastRows(browser: Browser, endpoints: Endpoints, sessi
   }
 }
 
-/** The header's pinned height (W3.4): DaisyUI's navbar at `h-16`. */
+/** The header's first row's pinned height (W3.4): DaisyUI's navbar at `h-16`. */
 const HEADER_HEIGHT_PX = 64;
 
 /**
  * `header/structure`: the header renders while the member list is still
- * loading, and in both that state and the loaded one it is a stock
- * DaisyUI navbar at its pinned height, with the home link inside the
- * `nav` landmark and sign-out beside it. The list call is held until
- * the loading state has been measured, then let through to the real
- * server. Measured at 320px, the narrowest capture width.
+ * loading, and in both that state and the loaded one its first row is a
+ * stock DaisyUI navbar at its pinned height, starting with the home link
+ * and holding the phone Menu in a `nav` landmark. The list call is held
+ * until the loading state has been measured, then let through to the
+ * real server. Measured at 320px, the narrowest capture width, where the
+ * header has no second row.
  */
 async function headerStructureRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
   const id = 'header/structure';
@@ -6335,15 +6330,14 @@ async function headerStructureRow(browser: Browser, endpoints: Endpoints, sessio
       visit.page.evaluate(() => {
         const header = document.querySelector('.site-header');
         const bar = header?.firstElementChild ?? null;
-        const homeLink = header?.querySelector('nav a[href]') ?? null;
-        const signOut = Array.from(header?.querySelectorAll('button') ?? []).find((b) => (b.textContent ?? '').trim() !== '');
+        const homeLink = header?.querySelector('.navbar-start a[href]') ?? null;
         return {
           header: header !== null,
           navbar: bar?.classList.contains('navbar') ?? false,
           start: header !== null && header.querySelector('.navbar-start') !== null,
           end: header !== null && header.querySelector('.navbar-end') !== null,
-          homeInNav: homeLink !== null && new URL((homeLink as HTMLAnchorElement).href).pathname.endsWith('/upload'),
-          signOut: signOut !== undefined,
+          homeAtStart: homeLink !== null && new URL((homeLink as HTMLAnchorElement).href).pathname.endsWith('/upload'),
+          menuInNav: header !== null && header.querySelector('nav #site-menu') !== null,
           height: header === null ? 0 : header.getBoundingClientRect().height,
           busy: document.querySelector('main')?.getAttribute('aria-busy') === 'true'
         };
@@ -6359,12 +6353,12 @@ async function headerStructureRow(browser: Browser, endpoints: Endpoints, sessio
     const loaded = await measure();
 
     const shapeOK = (m: typeof loading) =>
-      m.header && m.navbar && m.start && m.end && m.homeInNav && m.signOut && Math.abs(m.height - HEADER_HEIGHT_PX) < 0.5;
+      m.header && m.navbar && m.start && m.end && m.homeAtStart && m.menuInNav && Math.abs(m.height - HEADER_HEIGHT_PX) < 0.5;
     await report({
       id,
       fixture: loading.busy && !loaded.busy,
       property: headerShown && shapeOK(loading) && shapeOK(loaded),
-      detail: `loading ${JSON.stringify(loading)}; loaded ${JSON.stringify(loaded)} (want a navbar, start and end, the home link in nav, sign-out, height ${HEADER_HEIGHT_PX}px)`
+      detail: `loading ${JSON.stringify(loading)}; loaded ${JSON.stringify(loaded)} (want a navbar, start and end, the home link at its start, the Menu in nav, height ${HEADER_HEIGHT_PX}px)`
     });
   } finally {
     await context.close();
@@ -7413,8 +7407,9 @@ async function captureRows(browser: Browser, endpoints: Endpoints, states: Captu
  * value its Go test sets: the app passwords page for
  * `TestRenderedAppPasswords` (`rendered_apppass_test.go`), the admin's
  * playback pages for `TestRenderedAdminPlayback`
- * (`rendered_admin_playback_test.go`), and the share page for
- * `TestRenderedShare` (`rendered_share_test.go`).
+ * (`rendered_admin_playback_test.go`), the share page for
+ * `TestRenderedShare` (`rendered_share_test.go`), and the signed-in
+ * header's navigation for `TestRenderedHeader` (`rendered_header_test.go`).
  */
 interface PageModule {
   rows: (kit: Kit) => Promise<void>;
@@ -7422,6 +7417,7 @@ interface PageModule {
 }
 
 const PAGES_ALONE: Record<string, PageModule> = {
+  header: { rows: headerRows, captures: [] },
   'app-passwords': { rows: appPasswordsRows, captures: appPasswordsCaptures },
   'admin-playback': { rows: adminPlaybackRows, captures: adminPlaybackCaptures },
   share: { rows: shareRows, captures: shareCaptures }
@@ -7577,6 +7573,7 @@ async function main(): Promise<void> {
       await step('signOutInFlightRow', () => signOutInFlightRow(browser, endpoints, headerSession));
       await step('signOutRows', () => signOutRows(browser, endpoints, headerSession));
     }
+    await step('headerRows', () => headerRows(kit));
     await step('uploadRows', () => uploadRows(kit));
     await step('coversRows', () => coversRows(kit));
     await step('picturesRows', () => picturesRows(kit));

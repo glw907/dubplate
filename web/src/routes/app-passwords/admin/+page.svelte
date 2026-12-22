@@ -12,8 +12,7 @@ own limit so the library's applies.
 The list and every write go through the admin-list controller
 (`#lib/admin/admin-list.svelte.ts`), and `PageShell` renders each
 status but `ok`. Each read also takes the library's limit from the
-settings list, for the field's hint, and tells the header whether this
-browser's member is an admin (`SiteHeader`'s `noteAdmin`).
+settings list, for the field's hint.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
@@ -25,7 +24,6 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import DataTable from '#lib/components/DataTable.svelte';
   import PageShell from '#lib/components/PageShell.svelte';
-  import { noteAdmin } from '#lib/components/SiteHeader.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
   import { SETTING_SAVE } from '#lib/copy/deck.js';
   import { valueRefusalText } from '#lib/feedback.js';
@@ -53,11 +51,7 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
 
   async function read(): Promise<Result<MemberAppPassword[]>> {
     const [list, settings] = await Promise.all([listAppPasswords(), listSettings()]);
-    if (list.kind !== 'ok') {
-      if (list.kind === 'refused' && list.code === 'forbidden') noteAdmin(false);
-      return list;
-    }
-    noteAdmin(true);
+    if (list.kind !== 'ok') return list;
     addressesCounted = list.value.addressesCounted;
     const cap = settings.kind === 'ok' ? settings.value.find((s) => s.key === CAP_KEY)?.value : undefined;
     libraryCap = numericSetting(cap);

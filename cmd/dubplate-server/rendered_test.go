@@ -82,6 +82,7 @@ const (
 // capture matrix's own rows (renderedCaptureRows).
 var renderedManifest = slices.Concat(
 	renderedBaseManifest,
+	renderedHeaderRows,
 	renderedUploadRows,
 	renderedCoversRows,
 	renderedPicturesRows,

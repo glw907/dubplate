@@ -16,6 +16,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, Page } from 'playwright';
 import { CONFIRM_CANCEL, SETTING_APPLY, SETTING_SAVE } from '../../src/lib/copy/deck.ts';
+import { MEMBER_STATE } from '../../src/lib/copy/memberstate.ts';
 import {
   ADMIN_APP_PASSWORDS_EMPTY,
   ADMIN_LIST_COLUMNS,
@@ -162,11 +163,19 @@ function headerClear(page: Page): Promise<boolean> {
   });
 }
 
-/** The header's listening volume link: its count, and the current page mark on the first. */
-async function volumeNav(page: Page): Promise<{ count: number; current: string | null }> {
-  const link = page.locator('.site-header nav').getByRole('link', { name: LISTENING_VOLUME_TITLE, exact: true });
+/**
+ * The listening volume link in the header's Admin menu, which this opens
+ * where an admin has one: its count, and the current page mark on the
+ * first. It leaves the menu closed.
+ */
+async function volumeNav(page: Page, admin: boolean): Promise<{ count: number; current: string | null }> {
+  const nav = page.locator('.site-header nav');
+  const button = nav.getByRole('button', { name: MEMBER_STATE.nav_admin, exact: true });
+  if (admin) await button.click({ timeout: WAIT_MS });
+  const link = nav.getByRole('link', { name: LISTENING_VOLUME_TITLE, exact: true });
   const count = await link.count();
   const current = count > 0 ? await link.first().getAttribute('aria-current') : null;
+  if (admin) await page.keyboard.press('Escape');
   return { count, current };
 }
 
@@ -174,8 +183,8 @@ async function volumeNav(page: Page): Promise<{ count: number; current: string |
  * The pages' rows:
  *
  * - `admin-playback/empty`: with no app password anywhere, the admin's
- *   list shows its empty state and no limit field, and the header now
- *   carries the listening volume link.
+ *   list shows its empty state and no limit field, and the header's Admin
+ *   menu carries the listening volume link.
  * - `admin-playback/three-members`: three members' app passwords show in
  *   the server's order under the six columns, a never-used one reads
  *   Never, and each member has one limit field whose hint names the
@@ -200,7 +209,7 @@ export async function adminPlaybackRows(kit: Kit): Promise<void> {
     const { page, ready, status } = await openList(context, kit);
     const empty = await page.getByText(ADMIN_APP_PASSWORDS_EMPTY, { exact: true }).isVisible();
     const fields = await page.getByLabel(CAP_LABEL).count();
-    const nav = await volumeNav(page);
+    const nav = await volumeNav(page, true);
     const property = empty && fields === 0 && nav.count === 1 && nav.current === null;
     return { fixture: ready && status === 200, property, detail: `status ${status}; empty state ${empty}; limit fields ${fields}; nav ${JSON.stringify(nav)}` };
   });
@@ -282,7 +291,7 @@ export async function adminPlaybackRows(kit: Kit): Promise<void> {
     const { page, ready, status } = await openVolume(context, kit);
     const empty = await page.getByText(VOLUME_EMPTY, { exact: true }).isVisible();
     const week = await page.getByText(weekStreamsLine(0), { exact: true }).isVisible();
-    const nav = await volumeNav(page);
+    const nav = await volumeNav(page, true);
     const header = await headerClear(page);
     const wordmarkWidth = (await page.locator('.site-header .display').boundingBox())?.width ?? 0;
     const field = page.getByLabel(VOLUME_NOTICE_LABEL, { exact: true });
@@ -315,7 +324,7 @@ export async function adminPlaybackRows(kit: Kit): Promise<void> {
     await kit.signIn(context, 'member');
     const arrival = await kit.visit(context, 'app-passwords');
     const ready = (await showsHeading(arrival.page, APP_PASSWORDS_TITLE)) && (await appears(arrival.page.locator('main:not([aria-busy])')));
-    const nav = await volumeNav(arrival.page);
+    const nav = await volumeNav(arrival.page, false);
     return { fixture: ready && arrival.status === 200, property: nav.count === 0, detail: `status ${arrival.status}; nav ${JSON.stringify(nav)}` };
   });
 }
