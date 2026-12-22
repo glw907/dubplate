@@ -15,6 +15,17 @@ import { LIST_REFRESH_FAILED } from '#lib/copy/deck.js';
  */
 export type AdminPageStatus = 'loading' | 'ok' | 'refused' | 'signedOut' | 'unreachable';
 
+/**
+ * The status a failed read puts a page in: a non-admin's `forbidden` is
+ * `refused`, a gone session `signedOut`, and anything else `unreachable`.
+ * Every controller that reads a gated list maps its failures through
+ * here.
+ */
+export function pageStatusOf(failure: Failure): Exclude<AdminPageStatus, 'loading' | 'ok'> {
+  if (failure.kind === 'refused' && failure.code === 'forbidden') return 'refused';
+  return isSignedOut(failure) ? 'signedOut' : 'unreachable';
+}
+
 /** The last write's line. `reauthenticate` is set only when the write needs a fresh sign-in. */
 export interface Notice extends Feedback {
   reauthenticate: { retry: () => Promise<void> } | null;
@@ -81,14 +92,10 @@ export function createAdminList<T>(
       status = 'ok';
       return;
     }
-    if (result.kind === 'refused' && result.code === 'forbidden') {
-      status = 'refused';
-    } else if (isSignedOut(result)) {
-      status = 'signedOut';
-    } else {
+    status = pageStatusOf(result);
+    if (status === 'unreachable') {
       const feedback = failureFeedback(result);
       unreachableMessage = feedback.text;
-      status = 'unreachable';
       announceFeedback(feedback);
     }
   }

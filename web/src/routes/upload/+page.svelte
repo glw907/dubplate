@@ -336,13 +336,12 @@ operation as signed out reads as the deck's signed-out line.
   <DropTarget compact={!empty} {ios} {busy} onpick={(files) => void pickFiles(files)} />
 
   {#if uploads.signedOut}
-    <div role="alert" class="alert alert-soft alert-error">
-      <div class="flow [--flow-space:.5rem] text-pretty">
-        <p class="font-semibold text-ink-error">{SENDING.signedOutHeading}</p>
-        <p>{SENDING.signedOut}</p>
-        <div class="flex flex-wrap gap-2"><a class="btn btn-primary" href={resolve('login')}>{SENDING.signInAgain}</a></div>
-      </div>
-    </div>
+    <Alert tone="error" role="alert" title={SENDING.signedOutHeading}>
+      <p>{SENDING.signedOut}</p>
+      {#snippet actions()}
+        <a class="btn btn-primary" href={resolve('login')}>{SENDING.signInAgain}</a>
+      {/snippet}
+    </Alert>
   {/if}
   {#if refused.length > 0}
     <WrongFiles {refused} />

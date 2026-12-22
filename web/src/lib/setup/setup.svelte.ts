@@ -6,7 +6,7 @@
 import { clearSourceToken, setSourceToken } from '#lib/api/token-setup.js';
 import { listSourceTokens, type SourceToken } from '#lib/api/tokens.js';
 import type { Failure, Result } from '#lib/api/request.js';
-import type { AdminPageStatus } from '#lib/admin/admin-list.svelte.js';
+import { pageStatusOf, type AdminPageStatus } from '#lib/admin/admin-list.svelte.js';
 import { clearAnnouncements } from '#lib/announcer.svelte.js';
 import { announceFeedback, failureFeedback, isSignedOut, needsReauthentication, type Feedback } from '#lib/feedback.js';
 import type { Service } from './services.js';
@@ -58,14 +58,10 @@ export function createSetup(service: Service): Setup {
   let writes = 0;
 
   function fail(failure: Failure): void {
-    if (failure.kind === 'refused' && failure.code === 'forbidden') {
-      status = 'refused';
-    } else if (isSignedOut(failure)) {
-      status = 'signedOut';
-    } else {
+    status = pageStatusOf(failure);
+    if (status === 'unreachable') {
       const feedback = failureFeedback(failure);
       unreachableMessage = feedback.text;
-      status = 'unreachable';
       announceFeedback(feedback);
     }
   }
@@ -93,7 +89,7 @@ export function createSetup(service: Service): Setup {
     const result = await listSourceTokens();
     if (busy || writes !== before) return;
     if (result.kind !== 'ok') {
-      if (isSignedOut(result) || (result.kind === 'refused' && result.code === 'forbidden')) fail(result);
+      if (pageStatusOf(result) !== 'unreachable') fail(result);
       return;
     }
     fresh = result.value.fresh;

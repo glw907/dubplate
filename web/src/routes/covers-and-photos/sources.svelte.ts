@@ -8,7 +8,7 @@
 import { listSettings, setSetting } from '#lib/api/v1.js';
 import { listSourceTokens, type SourceToken } from '#lib/api/tokens.js';
 import type { Failure } from '#lib/api/request.js';
-import type { AdminPageStatus, Notice } from '#lib/admin/admin-list.svelte.js';
+import { pageStatusOf, type AdminPageStatus, type Notice } from '#lib/admin/admin-list.svelte.js';
 import { clearAnnouncements } from '#lib/announcer.svelte.js';
 import { announceFeedback, failureFeedback, isSignedOut } from '#lib/feedback.js';
 import { SOURCE_NAMES } from '#lib/copy/covers.js';
@@ -150,14 +150,10 @@ export function createSources(): Sources {
   );
 
   function fail(failure: Failure): void {
-    if (failure.kind === 'refused' && failure.code === 'forbidden') {
-      status = 'refused';
-    } else if (isSignedOut(failure)) {
-      status = 'signedOut';
-    } else {
+    status = pageStatusOf(failure);
+    if (status === 'unreachable') {
       const feedback = failureFeedback(failure);
       unreachableMessage = feedback.text;
-      status = 'unreachable';
       announceFeedback(feedback);
     }
   }
