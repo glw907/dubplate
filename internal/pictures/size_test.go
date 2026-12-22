@@ -26,7 +26,12 @@ type sizeCall struct {
 func holdSizing(t *testing.T) (free func()) {
 	t.Helper()
 	slot, waiters := sizeSlot, sizeWaiters
-	t.Cleanup(func() { sizeSlot, sizeWaiters = slot, waiters })
+	t.Cleanup(func() {
+		// The test's context has ended, so every call still waiting
+		// returns, and it must release the channels it took.
+		synctest.Wait()
+		sizeSlot, sizeWaiters = slot, waiters
+	})
 	sizeSlot = make(chan struct{}, cap(slot))
 	sizeWaiters = make(chan struct{}, cap(waiters))
 	sizeSlot <- struct{}{}
