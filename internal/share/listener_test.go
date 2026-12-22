@@ -2,7 +2,7 @@ package share
 
 import (
 	"bytes"
-	"context"
+	"crypto/sha256"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -67,30 +67,42 @@ func TestCookielessListenerCountsOnce(t *testing.T) {
 }
 
 // TestShareCapsListenerRowHidesTheAddress proves a cookieless listener's
-// row cannot be matched to an address from the store alone: the same
-// address counts under a different key on each share. Fixture state: two
-// of bo's shares of one song whose copies are ready.
+// row is hashed with the share's token, which the store does not hold,
+// so the store alone cannot match the row to an address. Fixture state:
+// bo's share of one song whose copies are ready, with no listener yet.
 func TestShareCapsListenerRowHidesTheAddress(t *testing.T) {
 	f := newRouteFixture(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	second, err := f.svc.Create(ctx, "bo", []string{f.track.String()}, "", time.Time{})
-	if err != nil {
+	r := httptest.NewRequest(http.MethodGet, "/dubplate/share/"+f.share.Token+"/audio/"+f.track.String(), nil)
+	r.RemoteAddr = "192.0.2.7:1"
+	f.handler.ServeHTTP(httptest.NewRecorder(), r)
+
+	var got []byte
+	if err := f.h.QueryRow(t.Context(), `SELECT listener FROM share_listeners WHERE share_id = ?`, f.share.ID).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
-	row := func(sh Share) []byte {
-		t.Helper()
-		r := httptest.NewRequest(http.MethodGet, "/dubplate/share/"+sh.Token+"/audio/"+f.track.String(), nil)
-		r.RemoteAddr = "192.0.2.7:1"
-		f.handler.ServeHTTP(httptest.NewRecorder(), r)
-		var key []byte
-		if err := f.h.QueryRow(ctx, `SELECT listener FROM share_listeners WHERE share_id = ?`, sh.ID).Scan(&key); err != nil {
-			t.Fatal(err)
-		}
-		return key
+	if want := sha256.Sum256([]byte(f.share.Token + "\n192.0.2.7\n")); !bytes.Equal(got, want[:]) {
+		t.Errorf("listener = %x, want the SHA-256 of the token, the address, and no cookie, %x", got, want)
 	}
-	if a, b := row(f.share), row(second); bytes.Equal(a, b) {
-		t.Errorf("192.0.2.7 is %x on both shares, want a key only each share's token yields", a)
+}
+
+// TestShareCapsTokenHasOneSpelling proves a token with a line break in
+// it, which a base64 decoder skips, names no share, so one listener
+// cannot count again under each spelling. Fixture state: bo's share.
+func TestShareCapsTokenHasOneSpelling(t *testing.T) {
+	f := newRouteFixture(t)
+	for _, tt := range []struct {
+		token string
+		want  int
+	}{
+		{f.share.Token, http.StatusOK},
+		{f.share.Token + "%0A", http.StatusNotFound},
+		{f.share.Token[:4] + "%0D" + f.share.Token[4:], http.StatusNotFound},
+	} {
+		w := httptest.NewRecorder()
+		f.handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/dubplate/share/"+tt.token, nil))
+		if w.Code != tt.want {
+			t.Errorf("GET share/%s = %d, want %d", tt.token, w.Code, tt.want)
+		}
 	}
 }
 

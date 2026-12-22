@@ -37,6 +37,9 @@ const listenerCookie = "dubplate_listener"
 // unpadded base64url.
 const listenerLength = 22
 
+// tokenLength is a link token's length: 16 bytes in unpadded base64url.
+const tokenLength = 22
+
 // coverSide is the longer side, in pixels, of the cover a share answers.
 const coverSide = 600
 
@@ -156,11 +159,13 @@ func (rt *route) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // resolve returns the standing share token names, or errGone. The token
 // finds its row by its SHA-256 alone: the store keeps no token to
 // compare (record 0093), and a match on a 256-bit hash of a 128-bit
-// secret is the token itself. It reads no key, so a share made under a
-// replaced key still serves until it expires.
+// secret is the token itself. Only the text a link carries is a token:
+// the decoder skips line breaks, so the length is checked on the text. It
+// reads no key, so a share made under a replaced key still serves until
+// it expires.
 func (rt *route) resolve(ctx context.Context, token string) (standing, error) {
 	secret, err := base64.RawURLEncoding.Strict().DecodeString(token)
-	if err != nil || len(secret) != 16 {
+	if err != nil || len(token) != tokenLength {
 		return standing{}, errGone
 	}
 	lookup := sha256.Sum256(secret)
