@@ -43,15 +43,25 @@ TimeoutStopSec=30
 # time, so GOMEMLIMIT, the Go runtime's soft limit, leaves room for a decode
 # beside the rest of the heap. It does not count what is allocated outside
 # the runtime: SQLite's memory, or ffmpeg, which runs in this unit's cgroup.
-# The 256 MiB between it and MemoryHigh= is their share, with the page
-# cache. Past MemoryHigh= the kernel slows every process in the unit, serve
-# included, and reclaims from it. MemoryMax= is the last line: when reclaim
-# can't hold the unit under it, the kernel kills a process here, systemd
-# stops the unit, and Restart= starts it again, up to the start limit
-# above. Neither limit counts swap.
+# The 512 MiB between it and MemoryMax= is their share, with the page
+# cache.
+#
+# A crafted upload can make ffmpeg use far more than its share. When
+# reclaim can't hold the unit under MemoryMax=, the kernel kills a process
+# here, as a rule the one using the most memory. MemorySwapMax=0 keeps the
+# unit out of swap, which MemoryMax= does not count, so a runaway process
+# meets the limit instead of filling the host's swap. OOMPolicy=continue
+# leaves the unit running after a kill: when ffmpeg is the one killed, that
+# encode fails and serve keeps answering. When serve is the one killed, the
+# unit fails and Restart= starts it again, up to the start limit above.
+#
+# MemoryHigh= is left out on purpose. Past it the kernel slows every process
+# in the unit, so a runaway ffmpeg would slow serve's answers and might
+# never be killed.
 Environment=GOMEMLIMIT=1GiB
-MemoryHigh=1280M
 MemoryMax=1536M
+MemorySwapMax=0
+OOMPolicy=continue
 
 # Why the grant is five leaves and one volume directory: serve writes its
 # sign-in state under auth.DirPath (DUBPLATE_STATE_DIR plus /auth), its
