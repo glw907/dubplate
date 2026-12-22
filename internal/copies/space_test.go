@@ -43,32 +43,19 @@ func testEncoder(leaf, program string) *Encoder {
 	return e
 }
 
-// loggedFFmpeg writes a stand-in for ffmpeg that adds one line to the
-// returned log a run, holding its arguments, and writes a few bytes to
-// each output.
-func loggedFFmpeg(t *testing.T) (program, log string) {
-	t.Helper()
-	log = filepath.Join(t.TempDir(), "runs")
-	program = filepath.Join(t.TempDir(), "ffmpeg")
-	script := "#!/bin/sh\necho \"$*\" >> " + log +
-		"\nfor a; do case $a in *.tmp) printf copy > \"$a\";; esac; done\n"
-	if err := os.WriteFile(program, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return program, log
+// captureLog sends e's log to the returned buffer, one line a record.
+func captureLog(e *Encoder) *bytes.Buffer {
+	var logged bytes.Buffer
+	e.logger = slog.New(slog.NewTextHandler(&logged, nil))
+	return &logged
 }
 
-// runLines returns loggedFFmpeg's log, one element a run.
-func runLines(t *testing.T, log string) []string {
+// wantRecords fails t unless logged holds n records.
+func wantRecords(t *testing.T, logged *bytes.Buffer, n int, when string) {
 	t.Helper()
-	data, err := os.ReadFile(log)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+	if got := strings.Count(logged.String(), "\n"); got != n {
+		t.Errorf("%d log records %s, want %d:\n%s", got, when, n, logged)
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 }
 
 // copyFiles returns the names in key's directory under leaf, sorted.
@@ -101,7 +88,7 @@ func TestCopySizeCap(t *testing.T) {
 	allSix := []string{"128.mp3", "128.ogg", "192.mp3", "256.mp3", "64.ogg", "96.ogg"}
 
 	t.Run("each output carries the limit", func(t *testing.T) {
-		program, log := loggedFFmpeg(t)
+		program, log := fakeFFmpeg(t, "")
 		if err := testEncoder(t.TempDir(), program).encode(t.Context(), src, fixtureKey); err != nil {
 			t.Fatalf("encode: %v", err)
 		}
@@ -185,7 +172,7 @@ func TestFreeSpaceFloor(t *testing.T) {
 		{"one byte less does not", 99, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			program, log := loggedFFmpeg(t)
+			program, log := fakeFFmpeg(t, "")
 			leaf := t.TempDir()
 			e := testEncoder(leaf, program)
 			e.readSpace = readings(t, tt.free)
@@ -201,48 +188,44 @@ func TestFreeSpaceFloor(t *testing.T) {
 	}
 
 	t.Run("a sweep stops once under the floor", func(t *testing.T) {
-		program, log := loggedFFmpeg(t)
-		var logged bytes.Buffer
+		program, log := fakeFFmpeg(t, "")
 		e := testEncoder(t.TempDir(), program)
-		e.logger = slog.New(slog.NewTextHandler(&logged, nil))
+		logged := captureLog(e)
 		e.readSpace = readings(t, 500, 90)
 		e.sweepTracks(t.Context(), tracks)
 		if got := len(runLines(t, log)); got != 1 {
 			t.Errorf("%d ffmpeg runs, want 1", got)
 		}
-		if got := strings.Count(logged.String(), "\n"); got != 1 || !strings.Contains(logged.String(), "free_bytes=90") {
-			t.Errorf("%d log records, want 1 giving free_bytes=90:\n%s", got, logged.String())
+		wantRecords(t, logged, 1, "after the first held sweep")
+		if !strings.Contains(logged.String(), "free_bytes=90") {
+			t.Errorf("the record does not give free_bytes=90:\n%s", logged)
 		}
 
 		// A later sweep still under the floor stays quiet; with room again
 		// the held tracks encode, and the next hold is logged.
 		e.readSpace = readings(t, 90)
 		e.sweepTracks(t.Context(), tracks)
-		if got := strings.Count(logged.String(), "\n"); got != 1 {
-			t.Errorf("%d log records after a second held sweep, want 1:\n%s", got, logged.String())
-		}
+		wantRecords(t, logged, 1, "after a second held sweep")
 		e.readSpace = readings(t, 500, 90)
 		e.sweepTracks(t.Context(), tracks)
 		if got := len(runLines(t, log)); got != 2 {
 			t.Errorf("%d ffmpeg runs once there is room, want 2", got)
 		}
-		if got := strings.Count(logged.String(), "\n"); got != 2 {
-			t.Errorf("%d log records after a second hold, want 2:\n%s", got, logged.String())
-		}
+		wantRecords(t, logged, 2, "after a second hold")
 	})
 
 	t.Run("an unread file system holds encodes", func(t *testing.T) {
-		program, log := loggedFFmpeg(t)
-		var logged bytes.Buffer
+		program, log := fakeFFmpeg(t, "")
 		e := testEncoder(t.TempDir(), program)
-		e.logger = slog.New(slog.NewTextHandler(&logged, nil))
+		logged := captureLog(e)
 		e.readSpace = func(string) (space, error) { return space{}, errors.New("planted") }
 		e.sweepTracks(t.Context(), tracks)
 		if got := len(runLines(t, log)); got != 0 {
 			t.Errorf("%d ffmpeg runs, want 0", got)
 		}
-		if got := strings.Count(logged.String(), "\n"); got != 1 || !strings.Contains(logged.String(), "planted") {
-			t.Errorf("%d log records, want 1 naming the error:\n%s", got, logged.String())
+		wantRecords(t, logged, 1, "after an unread volume")
+		if !strings.Contains(logged.String(), "planted") {
+			t.Errorf("the record does not name the error:\n%s", logged)
 		}
 	})
 
