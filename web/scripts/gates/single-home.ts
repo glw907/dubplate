@@ -52,7 +52,7 @@ const ROWS: Row[] = [
   { name: 'scale-flow-space', pattern: /\[--flow-space:/g, homes: [], ceiling: 0 },
   { name: 'scale-text-wrap', pattern: /\[text-wrap:/g, homes: [], ceiling: 0 },
   { name: 'scale-text-px', pattern: /text-\[\d+px\]/g, homes: [], ceiling: 0 },
-  // Hand-drawn glyphs that `Icon.svelte` does not carry yet (BACKLOG #275).
+  // Hand-drawn glyphs; an `Icon.svelte` glyph in their place would change their shapes (BACKLOG #275).
   { name: 'one-icon', pattern: /<svg(?![\w-])/g, homes: ['lib/components/Icon.svelte'], ceiling: 8 },
   // 12px mono lines with no utility; moving them to `mono-data` changes their size.
   {
@@ -100,7 +100,11 @@ const CASES: { name: string; row: string; path: string; source: string; want: nu
   { name: 'a ts line comment', row: 'one-status-map', path: 'a.ts', source: "// code === 'forbidden'", want: [] },
   { name: 'a mono utility', row: 'one-mono', path: 'a.svelte', source: '<code class="font-mono text-sm">', want: [1] },
   { name: 'a mono-ish name', row: 'one-mono', path: 'a.svelte', source: '<code class="font-mono-tight">', want: [] },
-  { name: 'a pixel size', row: 'scale-text-px', path: 'a.svelte', source: '<span class="text-[13px]">', want: [1] }
+  { name: 'a pixel size', row: 'scale-text-px', path: 'a.svelte', source: '<span class="text-[13px]">', want: [1] },
+  { name: 'a flow space', row: 'scale-flow-space', path: 'a.svelte', source: '<div class="flow [--flow-space:.5rem]">', want: [1] },
+  { name: 'a text wrap', row: 'scale-text-wrap', path: 'a.svelte', source: '<p class="[text-wrap:pretty]">', want: [1] },
+  { name: 'a dialog role', row: 'one-dialog', path: 'a.svelte', source: '<div role="alertdialog">', want: [1] },
+  { name: 'a card shadow', row: 'one-printed-shadow', path: 'a.css', source: 'var(--shadow-strength-card)', want: [1] }
 ];
 
 function checkCounter(): void {
