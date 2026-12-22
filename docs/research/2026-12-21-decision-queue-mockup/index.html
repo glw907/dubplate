@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Waiting on you mockup · dubplate</title>
+<link rel="stylesheet" href="mockup.css">
+</head>
+<body class="switcher">
+<nav aria-label="Scenes">
+  <h1>Waiting on you, asks, and reports</h1>
+  <p class="lede">Built from the app’s real theme and component CSS (web/src/app.css, compiled for these pages), member-state’s approved parts, and the proposals in proposed-components.css. Throwaway: nothing here is app code. Every string the pages show is in copy.js.</p>
+  <div class="controls">
+    <fieldset><legend>Palette</legend>
+      <label><input type="radio" name="theme" value="day" checked> Label</label>
+      <label><input type="radio" name="theme" value="night"> Label night</label></fieldset>
+    <fieldset><legend>Signed in as</legend>
+      <label><input type="radio" name="admin" value="0" checked> A member</label>
+      <label><input type="radio" name="admin" value="1"> An admin</label></fieldset>
+  </div>
+  <div id="scenes"></div>
+</nav>
+<section class="stage">
+  <div class="note" id="note"></div>
+  <div class="frames">
+    <div class="frame phone"><h4>Phone, 390 px · <a id="open-phone" target="_blank">open</a></h4><iframe id="phone" title="Phone view"></iframe></div>
+    <div class="frame"><h4>Desktop, 1280 px, shown at 63% · <a id="open-desk" target="_blank">open full size</a></h4><div class="desk"><iframe id="desk" title="Desktop view"></iframe></div></div>
+  </div>
+</section>
+<script src="scenes.js"></script>
+<script>
+const state = { scene: 'header-admin', theme: 'day', admin: '0' };
+const nav = document.getElementById('scenes');
+for (const [g, items] of GROUPS) {
+  nav.insertAdjacentHTML('beforeend', `<h2>${g}</h2>`);
+  for (const [id, label] of items) nav.insertAdjacentHTML('beforeend', `<button class="scene" data-id="${id}">${label}</button>`);
+}
+function render() {
+  for (const b of nav.querySelectorAll('button.scene')) b.setAttribute('aria-current', String(b.dataset.id === state.scene));
+  const item = GROUPS.flatMap(([, i]) => i).find(([id]) => id === state.scene);
+  document.getElementById('note').innerHTML = `<h3>${item[1]}</h3><p style="margin:0">${item[2]}</p>${item[3].length ? `<ul>${item[3].map(n => `<li>${n}</li>`).join('')}</ul>` : ''}`;
+  const base = { scene: state.scene, theme: state.theme, admin: state.admin, ...(item[4] || {}) };
+  const phone = 'app.html?' + new URLSearchParams({ ...base, ...(item[5] || {}) });
+  const desk = 'app.html?' + new URLSearchParams({ ...base, ...(item[6] || {}) });
+  document.getElementById('phone').src = phone; document.getElementById('desk').src = desk;
+  document.getElementById('open-phone').href = phone; document.getElementById('open-desk').href = desk;
+  history.replaceState(null, '', '?' + new URLSearchParams({ scene: state.scene, theme: state.theme, admin: state.admin }));
+}
+nav.addEventListener('click', e => { const b = e.target.closest('button.scene'); if (b) { state.scene = b.dataset.id; render(); } });
+document.querySelector('.controls').addEventListener('change', e => { state[e.target.name] = e.target.value; render(); });
+const init = new URLSearchParams(location.search);
+for (const k of ['scene', 'theme', 'admin']) if (init.get(k)) { state[k] = init.get(k); const r = document.querySelector(`input[name="${k}"][value="${state[k]}"]`); if (r) r.checked = true; }
+render();
+</script>
+</body>
+</html>
