@@ -19,9 +19,8 @@ technology.
     /** The cover as a URL the page's policy admits, or null for the blank sleeve. */
     art: string | null;
     /**
-     * How far home the record sits, from 0 (out) to 3 (home); it slides
-     * there in 300 ms, which reduced motion cuts to nothing
-     * (`daisyui-overrides.css`). Absent, the record stays out.
+     * How far home the record sits, from 0 (out) to 3 (home), which it
+     * reaches by the identity's one slide. Absent, the record stays out.
      */
     stage?: 0 | 1 | 2 | 3;
     /** The blank sleeve's die-cut face. */
@@ -49,7 +48,7 @@ technology.
   aria-hidden="true"
 >
   {#if !(blank && face === 'label')}
-    <div class="record"><Mark size={size === 'sm' ? 49 : 64} class="size-full" /></div>
+    <div class="record slide-home"><Mark size={size === 'sm' ? 49 : 64} class="size-full" /></div>
   {/if}
   <div class="jacket printed">
     {#if art !== null}
@@ -84,9 +83,6 @@ technology.
     width: calc(var(--side) * 0.88);
     height: calc(var(--side) * 0.88);
     left: calc(var(--side) * 0.06 + var(--peek) * var(--out, 1));
-  }
-  [class*='stage-'] .record {
-    transition: left 300ms cubic-bezier(0.2, 0.7, 0.2, 1);
   }
   .stage-0 {
     --out: 1;
