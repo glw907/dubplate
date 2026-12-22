@@ -29,7 +29,7 @@ technology.
 
 <div class={['sleeve', missing && 'blank']} aria-hidden="true">
   {#if !missing}<div class="record"><Mark size={64} class="size-full" /></div>{/if}
-  <div class="jacket">
+  <div class="jacket printed">
     {#if missing}
       <div class="hole"></div>
     {:else}
@@ -62,9 +62,8 @@ technology.
     width: var(--side);
     height: var(--side);
     overflow: hidden;
-    border: 2px solid var(--color-base-content);
+    border-color: var(--color-base-content);
     border-radius: 2px;
-    box-shadow: 3px 3px 0 0 color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent);
     background-color: var(--color-base-100);
   }
   /* The paper grain: fractal noise in mid-gray at about 20 percent, the same on a black or a white cover. */

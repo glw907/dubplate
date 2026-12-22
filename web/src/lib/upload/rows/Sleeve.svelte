@@ -23,7 +23,7 @@ square with the record's label showing through its hole.
 
 <div class={['sleeve', `stage-${stage}`, art === null && 'blank']} aria-hidden="true">
   <div class="record"><Mark size={49} class="size-full" /></div>
-  <div class="jacket">
+  <div class="jacket printed">
     {#if art !== null}<img src={art} alt="" />{/if}
   </div>
 </div>
@@ -63,9 +63,8 @@ square with the record's label showing through its hole.
     width: var(--side);
     height: var(--side);
     overflow: hidden;
-    border: 2px solid var(--color-base-content);
+    border-color: var(--color-base-content);
     border-radius: 2px;
-    box-shadow: 3px 3px 0 0 color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent);
     background-color: var(--color-base-100);
   }
   .jacket img {
