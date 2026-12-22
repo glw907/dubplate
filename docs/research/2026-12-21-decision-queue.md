@@ -8,7 +8,7 @@ settled mockup (`docs/research/2026-12-21-decision-queue-mockup/`, `mockup`), on
 | Fact | Where |
 | --- | --- |
 | A pushed-back, unchecked, or unmatched upload waits on its member; retry and cancel leave each, and the sweep expires each past the hold | `heldStates`, `internal/intake/submission.go:301`; `expireHeld`, `sweep.go:113-145` |
-| The hold restarts whenever a held submission's `updated_at` moves: `expireHeldSince` compares `updated_at` with the cutoff under the write | `sweep.go:134-145`; `move` stamps `updated_at`, `submission.go:430` |
+| The hold restarts whenever a held submission's `updated_at` moves: `expireHeldSince` compares `updated_at` with the cutoff under the write | `sweep.go:134-145`; `move` stamps `updated_at`, `submission.go:424` |
 | `submissions.state` carries no CHECK, and `appendEvent` closes the vocabulary in Go | `0006_intake.sql:9-10`; `submission.go:436-447` |
 | Cleanup and the startup pass list the states that keep staged bytes; a new waiting state must join both or its bytes go | `cleanup.go:170-178`; `startup.go:80-90` |
 | `requested_release_id` exists on `submissions`, and the probe scores only that release when it is set, for any submission, accepting when the release pairs whole | `0015_origin.sql:12-13`; `limitsFor`, `probe.go:282-295`; `probe.go:189-226`; `pairsWhole`, `probe.go:267-269` |
@@ -47,9 +47,14 @@ Each was run in this worktree on 2026-12-21.
 | `go test ./internal/queue/ -run '^TestQueueItems$' -v` | `stat .../internal/queue: directory not found`, `FAIL ./internal/queue [setup failed]` |
 | `go test ./internal/store/ -run '^TestDecisionQueueSchema$' -v`; the same for `./internal/intake/ -run '^TestAskAdmin$'` | `ok ... [no tests to run]` each |
 | `copycheck '^nav_(report\|settle\|count_item\|count_button)$'` | `copycheck: error: ERR_MODULE_NOT_FOUND` |
-| `detailcheck` | `detailcheck: 9 of 9 differ: not_a_release_link no_such_release release_held musicbrainz_unreachable not_waiting album_busy needs_release album_gone already_reported` |
-| `copycheck` on each task's pattern as the spec writes it, with a scratch `queue.ts` built from `copy.js` | `4`, `20`, `11`, `20`, `12`, `14`, `22`, and `14 keys match`; the eight patterns cover 117 keys and no key twice |
-| The same after changing one word of `nav_settle` and `set_title` | `copycheck: 1 of 4 differ: nav_settle`; `copycheck: 1 of 34 differ: set_title` (the run before Details moved to `deck.ts`) |
+| `detailcheck` | `detailcheck: 10 of 10 differ: not_a_release_link no_such_release release_weak release_held musicbrainz_unreachable not_waiting album_busy needs_release album_gone already_reported` |
+| `copycheck` on each task's pattern as the spec writes it, with a scratch `queue.ts` built from `copy.js` at `76f15635` | `4`, `20`, `8`, `4`, `21`, `12`, `17`, `22`, and `18 keys match`; the nine patterns cover 126 keys and no key twice |
+| The same after `this track` becomes `the track` in the scratch `ask_because`, a change only the one-track sample shows | `copycheck: 1 of 21 differ: ask_because` |
+| The same after changing one word of `nav_settle` | `copycheck: 1 of 4 differ: nav_settle` |
+| `fails` over a scratch `## Proofs` with one failing mutation, one that panics, and one that passes; `fails` for a task with no listed mutation | `unproven:` for the second and third, then `1 of 3`; `error: no listed mutations for no-such-task` |
+| `gated 158` (`fe-api`, whose `--merge` run passed on its head) | `ok` |
+| `stylegrowth`; `cssgrowth`; `newfiles` with `B` at this branch's merge base | `style rules +0, inline styles +0`; `0`; nothing |
+| `capdiff` over two folders that share one identical and one differing capture | the differing capture's name alone |
 | `(cd web && node scripts/gates/single-home.ts)` | `single-home: passed, 11 rows over 103 files` |
 | `(cd web && node scripts/gates/g1.ts)`; `(cd web && node scripts/gates/unlayered-count.ts)` | `g1: passed, read 107 file(s), no hardcoded color found.`; `unlayered-count: passed, 1 unlayered rule(s), matching the pinned list of 1.` |
 | `grep -c 'aria-describedby' web/src/lib/components/ConfirmDialog.svelte` | `0` |
@@ -103,7 +108,7 @@ task at 80 to 90, the member-state page tasks' measure for six to eight scenes.
 ## Spend
 
 `claude -p "/usage" --model haiku` on 2026-12-21: `Current week (all models): 45% used`, `Current week (Fable): 9%
-used`, resetting Dec 25, 11 pm America/Anchorage. Twenty tasks at 1 to 2 points each need 20 to 40 points. The same read
+used`, resetting Dec 25, 11 pm America/Anchorage. The 21 tasks at 1 to 2 points each need 21 to 42 points. The same read
 warns that the workstation's sign-in ends between 2026-12-28 and 2026-12-31.
 
 ## The denials log
@@ -121,7 +126,7 @@ session, and cross-worktree edits.
 | `ask_admin` | member | `submission`, `note` (optional) | `{}` |
 | `name_release` | member | `submission`, `release` (a link or an id) | `{}` |
 | `decide_ask` | admin | `submission`, `move` (`release`, `unlisted`, `back`, `reject`), with `release` for `release`; `artist`, `album`, `year` for `unlisted`; `note` for `back` and `reject` | `{}` |
-| `list_waiting` | admin | none | `hold_days` (the hold rounded up to whole days), and `asks` and `reports`, each oldest first; an ask: `submission`, `who`, `asked_at`, `note`, `artist`, `album`, `tracks`, the `entered` names, and its pushed-back `closest`; a report: `report`, `who`, `reported_at`, `kind`, `album` (id, title, artist, cover), `track` (number, title) or none, `note` |
+| `list_waiting` | admin | none | `hold_days` (the hold rounded up to whole days), and `asks` and `reports`, each oldest first; an ask whose submission is `asked`: `submission`, `who`, `asked_at`, `note`, `artist`, `album`, `tracks`, the `entered` names, its pushed-back `closest`, and `dropped_by` after an admin's named release is dropped; a report: `report`, `who`, `reported_at`, `kind`, `album` (id, title, artist, cover), `track` (number, title) or none, `note` |
 | `find_albums` | member | `q` | `albums`, at most 25: `id`, `title`, `artist`, `cover`, `year`, `tracks` (each `id`, `number`, `title`); for an admin also `collection`, `added_by`, `added_at`, `release` (the `rel` line), and `repair` (`done`, `total`) while one runs, and beside `albums` the two route collections' `route` and `name` |
 | `report_problem` | member | `album`, `track` (optional), `kind` (`names`, `audio`, `cover`, `grouping`, `other`), `note` (optional) | `report` |
 | `list_my_reports` | member | none | `reports`, newest first, at most 100: `report`, `kind`, `track`, `reported_at`, `album` (id, title, artist, cover), `outcome` (`open`, `answered`, `dismissed`), `by`, `closed_at`, `answer` |
@@ -129,20 +134,24 @@ session, and cross-worktree edits.
 | `dismiss_report` | admin | `report`, `note` (optional) | `{}` |
 | `change_release` | admin | `album`, `release`, `report` (optional) | `{}` |
 | `move_album` | admin | `album`, `to` (`library` or `unlisted`), `report` (optional) | `{}` |
-| `get_submission`, `list_submissions` | member | as today | each submission gains `expires_at` in a held state, `named_release` (the `rel` line) once a named release is checking or found, `ask` (`asked_at`, `note`, `outcome`, `by`, `answer`, `decided_at`), and `dropped_extras` (paths) |
-| `get_me` | member | as today | gains `waiting`, the count of open asks and reports, for an admin only |
+| `get_submission`, `list_submissions` | member | as today | each submission gains `expires_at` in a held state, `named_release` (the `rel` line) once a named release is checking or found, `named_dropped` after a named release is dropped, `ask` (`asked_at`, `note`, `outcome`, `by`, `answer`, `decided_at`), and `dropped_extras` (paths) |
+| `get_me` | member | as today | gains `waiting`, for an admin only: the count of the asks and reports `list_waiting` shows them |
 
 `rel` is the release's title, label, and year joined by commas, leaving out a part the release lacks, as the mockup's
 scenes show (`Super Ape, Island Records, 1976`). `who` and `by` are display names, never a username or an address.
 
-A fixed refusal carries one of nine Details. Two refusals carry a typed field the error answer gains and no Detail: a
-track-count mismatch answers `invalid_request` with `tracks` (`release`, `upload`), rendered as `err_no_match`, and an
-item another admin closed answers `conflict` with `decided` (`by`, `outcome`), rendered as `err_taken`.
+A fixed refusal carries one of ten Details. Three refusals carry a typed field the error answer gains, since their
+strings take arguments: a track-count mismatch answers `invalid_request` with `tracks` (`release`, `upload`) and no
+Detail, rendered as `err_no_match`; an item another admin decided answers `conflict` with `decided` (`by`, `outcome`)
+and no Detail, rendered as `err_taken` and its `err_taken_*` line; an ask its uploader cancelled or whose files are gone
+answers `conflict`, Detail `not_waiting`, with `closed` (`outcome`, `who`), rendered as `err_cancelled` or
+`err_files_gone`.
 
 | Detail | Code | copy.js key |
 | --- | --- | --- |
 | `not_a_release_link` | `invalid_request` | `err_not_link` |
 | `no_such_release` | `invalid_request` | `err_no_release` |
+| `release_weak` | `invalid_request` | `err_named_weak` |
 | `release_held` | `conflict` | `err_twin` |
 | `musicbrainz_unreachable` | `unavailable` | `err_mb_down` |
 | `not_waiting` | `conflict` | `err_ask_gone` |
@@ -172,17 +181,17 @@ https://music.example.org/waiting-on-you#ask-00112233445566778899aabbccddeeff
 Every admin gets this message. When one of you decides what happens to the album, it leaves the list for everyone.
 ```
 
-With no note, the note line and the blank line after it are left out (call 14).
+With no note, the note line and the blank line after it are left out (call 11).
 
-## Where copy.js's 186 keys live
+## Where copy.js's 196 keys live
 
 | Home | Keys |
 | --- | --- |
 | Shipped modules, read from there: `deck.ts`, `upload.ts`, and member-state's `memberstate.ts` | 55: the 46 whose quoted string `web/src/lib/copy/*.ts` already exports, the 7 whose string member-state's `copy.js` holds (`nav_label`, `nav_albums`, `nav_playlists`, `nav_menu`, `find`, `em_from`, `rp_note`), `none_found` (`al_none_found`), and `up_intro_size` (`upload.ts` `INTRO`) |
-| `deck.ts` `API_DETAILS`, one line a Detail, checked by `detailcheck` | 9 |
+| `deck.ts` `API_DETAILS`, one line a Detail, checked by `detailcheck` | 10 |
 | The email in Go, pinned by `ask-mail`'s literal | `em_subject`, `em_body` |
 | The mockup's stand-in mail client, never shipped | `em_to`, `em_from_label`, `em_subject_label` |
-| `web/src/lib/copy/queue.ts` `QUEUE`, checked by `copycheck` per page task | 117, with `err_no_match` and `err_taken` |
+| `web/src/lib/copy/queue.ts` `QUEUE`, checked by `copycheck` per page task | 126, with `err_no_match`, `err_taken`, the five `err_taken_*` lines, `err_cancelled`, `err_files_gone`, `named_dropped`, and `ask_dropped` |
 
 ## Proposed records
 
@@ -218,7 +227,8 @@ column.
 `## Decision` `queue_items`, owned by `internal/queue`, holds each ask and each report: its kind, the member, an ask's
 submission or a report's album and optional track and kind, a note, when it opened, and when it closed with its
 outcome, the admin, and the admin's note. An asked upload sits in state `asked`, which no sweep expires and only an
-admin's move or its uploader's cancel leaves. No custody enum is built.
+admin's move or its uploader's cancel leaves; an admin's named release closes its ask only once the probe takes it.
+No custody enum is built.
 
 `## Consequences` A third item kind is a new `kind` value. An asked upload keeps its reservation and staged bytes
 until someone acts. Undoing it is a migration that drops the table and moves `asked` rows to `pushed_back`.
@@ -243,7 +253,7 @@ new one in. One unfinished repair an album; an open entry is finished at start b
 writer to the library. `TestRepairKeepsMemberState` holds it.
 
 Screened out, each a call in the spec: the named-release check (it reuses folder-admit's `requested_release_id`), one
-email per ask, the 1,000-character note, the nine Details, the extension lists, `find_albums`' 25 results, and the
+email per ask, the 1,000-character note, the ten Details, the extension lists, `find_albums`' 25 results, and the
 re-authentication gate on three moves.
 
 ## Backlog sweep
@@ -255,11 +265,10 @@ Scoped to `### queue` and the On touch items whose paths the spec's Files match.
 | #188 | fold: `named-release` (the uploader) and `ask-decisions` (an admin); the admitted half is `release-repair` |
 | #331 | fold: `album-moves` and `release-repair`; the catalog query is `find_albums` |
 | #333 | fold: `repair-journal` |
-| #373 | fold: `extras-layout`, by Geoff's ruling 6 |
+| #373 | fold: `extras-layout`, by Geoff's ruling 5 |
 | #371 | fold: `repair-journal` rebuilds `cover.jpg` from `albums.cover_hash`'s picture |
 | #45, #50 | keep: lyrics and radio, and slice 8 |
 | #357 | taken by member-state's `held-mark` |
 | #359, #360, #361, #358, #372, #364, #365, #367, #354, #355, #211 to #215, #375 to #381, #137, #171 | keep: none changes with this work |
 | #362, #363 | keep: each changes what a member sees beyond `mockup` |
 | The mockup's other-lane findings: `Sleeve.svelte`'s 300 ms slide; member-state's hover rules with no `:focus-visible` sibling; `albums-too-long`'s error above the field; the night primary fill at 2.94:1 on a row panel | file at approval, each with its line in `mockup` `COMPOSITION.md` |
-| The plural in `ask_because`, `rp_meta`, and `em_body` for a one-track album | file at approval: `copy.js` prints `1 tracks` |
