@@ -24,6 +24,7 @@ apart.
   import { INCOMPLETE, LIST, SENDING, WAITING } from '#lib/copy/upload.js';
   import RowPictures from '../RowPictures.svelte';
   import { isFound, type Upload } from '../store.svelte.js';
+  import ListRow from '#lib/components/ListRow.svelte';
   import NoMatch from './NoMatch.svelte';
   import Refused from './Refused.svelte';
   import Sleeve from '#lib/components/Sleeve.svelte';
@@ -86,31 +87,39 @@ apart.
   }
 </script>
 
-<li class={['@container', view.tone === 'need' && 'need', view.tone === 'bad' && 'bad']} {id} tabindex="-1" aria-labelledby={nameId}>
-  <div class="flex items-start gap-3 p-4 @md:gap-4">
+<ListRow
+  {id}
+  tabindex={-1}
+  aria-labelledby={nameId}
+  tone={view.tone === 'need' || view.tone === 'bad' ? view.tone : undefined}
+  leadWidth="4.85rem"
+>
+  {#snippet lead()}
     <Sleeve size="sm" art={row.art} stage={view.stage} />
-    <div class="min-w-0 flex-1">
-      <div id={nameId}>
-        {#if row.artist}<p class="leading-snug font-semibold">{row.artist}</p>{/if}
-        <p class={['leading-snug', !row.artist && 'font-semibold']}>{row.album || row.name}</p>
-      </div>
-      <p
-        class={[
-          'mt-1 text-sm tabular-nums [text-wrap:pretty]',
-          view.tone !== '' && 'font-semibold',
-          view.tone === 'need' && 'text-ink-warning',
-          view.tone === 'bad' && 'text-ink-error',
-          view.tone === 'good' && 'text-ink-success'
-        ]}
-      >
-        {view.status}
-      </p>
-      {#if view.bar === 'busy'}
-        <progress class="progress progress-primary mt-2 block h-1" aria-labelledby={nameId}></progress>
-      {:else if view.bar !== null}
-        <progress class="progress progress-primary mt-2 block h-1" value={view.bar} max="100" aria-labelledby={nameId}></progress>
-      {/if}
+  {/snippet}
+  {#snippet children()}
+    <div id={nameId}>
+      {#if row.artist}<p class="leading-snug font-semibold">{row.artist}</p>{/if}
+      <p class={['leading-snug', !row.artist && 'font-semibold']}>{row.album || row.name}</p>
     </div>
+    <p
+      class={[
+        'mt-1 text-sm tabular-nums [text-wrap:pretty]',
+        view.tone !== '' && 'font-semibold',
+        view.tone === 'need' && 'text-ink-warning',
+        view.tone === 'bad' && 'text-ink-error',
+        view.tone === 'good' && 'text-ink-success'
+      ]}
+    >
+      {view.status}
+    </p>
+    {#if view.bar === 'busy'}
+      <progress class="progress progress-primary mt-2 block h-1" aria-labelledby={nameId}></progress>
+    {:else if view.bar !== null}
+      <progress class="progress progress-primary mt-2 block h-1" value={view.bar} max="100" aria-labelledby={nameId}></progress>
+    {/if}
+  {/snippet}
+  {#snippet action()}
     {#if canCancel}
       <div class="-mt-2 -mr-2 shrink-0">
         <button
@@ -136,90 +145,79 @@ apart.
         </button>
       </div>
     {/if}
-  </div>
-  {#if row.phase === 'stopped' || row.phase === 'paused'}
-    <div class="flow mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm [--flow-space:.5rem] [text-wrap:pretty] @md:ml-[6.85rem]">
-      {#if row.phase === 'stopped'}
-        <p id={detailId}>{SENDING.stoppedLead}<b>{SENDING.stoppedResume}</b>{SENDING.stoppedTail}</p>
-        <div class="flex flex-wrap gap-2 pt-1">
-          <button type="button" class="btn btn-primary" aria-describedby={nameId} onclick={() => onresume(row)}>{SENDING.resume}</button>
-        </div>
-      {:else}
-        {#if row.mismatch !== null}
-          <p id={detailId}>
-            {SENDING.mismatchLead}{row.mismatch}{SENDING.mismatchMiddle}{fileCount}{fileCount === 1
-              ? SENDING.mismatchTailOne
-              : SENDING.mismatchTail}
-          </p>
+  {/snippet}
+  {#snippet below()}
+    {#if row.phase === 'stopped' || row.phase === 'paused'}
+      <div class="flow mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm [--flow-space:.5rem] [text-wrap:pretty] @md:ml-(--row-indent)">
+        {#if row.phase === 'stopped'}
+          <p id={detailId}>{SENDING.stoppedLead}<b>{SENDING.stoppedResume}</b>{SENDING.stoppedTail}</p>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button type="button" class="btn btn-primary" aria-describedby={nameId} onclick={() => onresume(row)}>{SENDING.resume}</button>
+          </div>
         {:else}
-          <p id={detailId}>
-            {megabytes(row.arrived)}{LIST.of}{megabytes(row.total)}{SENDING.pausedMade}{fileCount}{fileCount === 1
-              ? SENDING.pausedTailOne
-              : SENDING.pausedTail}
-          </p>
+          {#if row.mismatch !== null}
+            <p id={detailId}>
+              {SENDING.mismatchLead}{row.mismatch}{SENDING.mismatchMiddle}{fileCount}{fileCount === 1
+                ? SENDING.mismatchTailOne
+                : SENDING.mismatchTail}
+            </p>
+          {:else}
+            <p id={detailId}>
+              {megabytes(row.arrived)}{LIST.of}{megabytes(row.total)}{SENDING.pausedMade}{fileCount}{fileCount === 1
+                ? SENDING.pausedTailOne
+                : SENDING.pausedTail}
+            </p>
+          {/if}
+          <input bind:this={input} type="file" multiple class="hidden" onchange={picked} />
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button type="button" class="btn btn-primary" aria-describedby={`${nameId} ${detailId}`} onclick={() => input?.click()}>
+              {SENDING.pickAgain}
+            </button>
+          </div>
         {/if}
-        <input bind:this={input} type="file" multiple class="hidden" onchange={picked} />
-        <div class="flex flex-wrap gap-2 pt-1">
-          <button type="button" class="btn btn-primary" aria-describedby={`${nameId} ${detailId}`} onclick={() => input?.click()}>
-            {SENDING.pickAgain}
-          </button>
-        </div>
-      {/if}
-    </div>
-  {/if}
-  {#if panel !== null}
-    <div class="flow mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm [--flow-space:.5rem] [text-wrap:pretty] @md:ml-[6.85rem]">
-      {#if row.error}<p class="font-semibold text-ink-error">{row.error}</p>{/if}
-      {#if panel.kind === 'waiting'}
-        <p>{panel.more}</p>
-        <div class="flex flex-wrap gap-2 pt-1">
-          <button type="button" class="btn btn-primary" aria-describedby={nameId} aria-disabled={row.acting} onclick={() => onretry(row)}>
-            {panel.again}
-          </button>
-          <button
-            type="button"
-            class="btn btn-ghost"
-            aria-describedby={nameId}
-            aria-disabled={row.cancelling || row.acting}
-            onclick={cancel}
-          >
-            {WAITING.cancelUpload}
-          </button>
-        </div>
-      {:else if panel.kind === 'slow'}
-        <p>{WAITING.slowMore}</p>
-      {:else if panel.kind === 'no-match'}
-        <NoMatch {row} {nameId} {onretry} oncancel={cancel} {onfixnames} {onsettled} />
-      {:else}
-        <Refused {row} {nameId} {ondismiss} />
-      {/if}
-    </div>
-  {/if}
-  {#if missing.length > 0}
-    <div class="flow mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm [--flow-space:.5rem] [text-wrap:pretty] @md:ml-[6.85rem]">
-      <p id={missingId} class="font-semibold">{INCOMPLETE.missing}</p>
-      <ul role="list" aria-labelledby={missingId}>
-        <!-- Unkeyed: the list is read once and never reordered, and outside data could repeat a disc and position. -->
-        {#each missing as track}
-          <li>{missingLine(track, multiDisc)}</li>
-        {/each}
-      </ul>
-    </div>
-  {/if}
-  {#if found}
-    <RowPictures submissionId={row.submissionId} />
-  {/if}
-</li>
-
-<style>
-  .need {
-    box-shadow: inset 4px 0 0 0 var(--ink-warning);
-  }
-  .bad {
-    box-shadow: inset 4px 0 0 0 var(--ink-error);
-  }
-  li:focus-visible {
-    outline: 2px solid var(--ink-primary);
-    outline-offset: -2px;
-  }
-</style>
+      </div>
+    {/if}
+    {#if panel !== null}
+      <div class="flow mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm [--flow-space:.5rem] [text-wrap:pretty] @md:ml-(--row-indent)">
+        {#if row.error}<p class="font-semibold text-ink-error">{row.error}</p>{/if}
+        {#if panel.kind === 'waiting'}
+          <p>{panel.more}</p>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button type="button" class="btn btn-primary" aria-describedby={nameId} aria-disabled={row.acting} onclick={() => onretry(row)}>
+              {panel.again}
+            </button>
+            <button
+              type="button"
+              class="btn btn-ghost"
+              aria-describedby={nameId}
+              aria-disabled={row.cancelling || row.acting}
+              onclick={cancel}
+            >
+              {WAITING.cancelUpload}
+            </button>
+          </div>
+        {:else if panel.kind === 'slow'}
+          <p>{WAITING.slowMore}</p>
+        {:else if panel.kind === 'no-match'}
+          <NoMatch {row} {nameId} {onretry} oncancel={cancel} {onfixnames} {onsettled} />
+        {:else}
+          <Refused {row} {nameId} {ondismiss} />
+        {/if}
+      </div>
+    {/if}
+    {#if missing.length > 0}
+      <div class="flow mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm [--flow-space:.5rem] [text-wrap:pretty] @md:ml-(--row-indent)">
+        <p id={missingId} class="font-semibold">{INCOMPLETE.missing}</p>
+        <ul role="list" aria-labelledby={missingId}>
+          <!-- Unkeyed: the list is read once and never reordered, and outside data could repeat a disc and position. -->
+          {#each missing as track}
+            <li>{missingLine(track, multiDisc)}</li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+    {#if found}
+      <RowPictures submissionId={row.submissionId} />
+    {/if}
+  {/snippet}
+</ListRow>

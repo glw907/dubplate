@@ -60,6 +60,8 @@ var renderedUploadRows = []renderedRow{
 	{id: "upload/refused-manifest", consumptions: 1},
 	{id: "upload/name-error", consumptions: 1},
 	{id: "upload/remove-focus", consumptions: 1},
+	{id: "upload/menu-geometry", consumptions: 1},
+	{id: "upload/row-indent", consumptions: 1},
 	{id: "upload/limit-keeps-album", consumptions: 1},
 	{id: "upload/track-name-rule", consumptions: 1},
 	{id: "upload/store-link-rule", consumptions: 1},
