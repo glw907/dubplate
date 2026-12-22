@@ -227,15 +227,17 @@ func TestSignInLimits(t *testing.T) {
 // TestSignInLimitKeys proves the member limit keys on the member and the
 // client address together: a stale app locks its member out at its own
 // address alone, however the username is cased and whichever address of an
-// IPv6 /64 the app sends from. It also proves the map those keys fill is
-// bounded. Fixture state: a store holding amy with one app password and a
-// verifier with full buckets; for the bound, limits holding 10,000 spent
-// member keys.
+// IPv6 /64 the app sends from, and leaves another member there signing in.
+// It also proves the map those keys fill is bounded. Fixture state: a
+// store holding amy with one app password and a verifier with full
+// buckets; for the second member, bo with an app password too; for the
+// bound, limits given 10,001 failed member keys.
 //
 // Mutations: no-address, the key without the address (amy is refused at
-// 198.51.100.9); typed-name, the key made from the username as sent (5
-// failures as AMY and 5 as amy lock no one); no-bound, the member map
-// without a capacity (it holds 10,001 keys).
+// 198.51.100.9); no-member, the key without the member (bo is refused at
+// 192.0.2.7); typed-name, the key made from the username as sent (5
+// failures as AMY and 5 as amy lock no one); no-bound, the member map's
+// capacity raised past 10,001 (it holds every key).
 func TestSignInLimitKeys(t *testing.T) {
 	// failTimes sends n wrong passwords, each of which must be checked.
 	failTimes := func(t *testing.T, f *verifyFixture, n int, username, address string) {
@@ -265,6 +267,19 @@ func TestSignInLimitKeys(t *testing.T) {
 		failTimes(t, f, 10, "amy", "192.0.2.7")
 		wantLimited(t, f, "amy", "192.0.2.7")
 		wantSignIn(t, f, "amy", "198.51.100.9")
+	})
+
+	t.Run("a stale app leaves another member at its address alone", func(t *testing.T) {
+		f := newVerifyFixture(t)
+		made, err := f.ts.s.Create(t.Context(), f.ts.addBo(t), "Symfonium")
+		if err != nil {
+			t.Fatalf("Create for bo: %v", err)
+		}
+		failTimes(t, f, 10, "amy", "192.0.2.7")
+		wantLimited(t, f, "amy", "192.0.2.7")
+		if got, err := f.v.Verify(t.Context(), f.legacy("bo", made.Password, "192.0.2.7")); err != nil || got.Username != "bo" {
+			t.Errorf("bo's right password from amy's locked address = %+v, %v; want bo", got, err)
+		}
 	})
 
 	t.Run("a username's case mints no bucket", func(t *testing.T) {
