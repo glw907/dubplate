@@ -27,6 +27,7 @@ import (
 	"github.com/glw907/dubplate/internal/intake"
 	"github.com/glw907/dubplate/internal/intake/volume"
 	"github.com/glw907/dubplate/internal/member"
+	"github.com/glw907/dubplate/internal/notes/notesops"
 	"github.com/glw907/dubplate/internal/notify"
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/ops/admin"
@@ -177,8 +178,9 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	// the admin's list count the addresses an app password signs in from.
 	passwordOps := apppassops.New(passwords, proxyConfig.Trusted())
 	playlistOps := playlistops.New(h, playlist.New(playlist.Config{Store: h, Now: time.Now}))
+	noteOps := notesops.New(h, time.Now)
 	apiMount, err := opshttp.NewMount(adminService, in.Service(), pics.Service(in.Service(), cfg.WallValue(intake.StagingKey), shell.Logger()),
-		passwordOps, passwordOps, servedVolume{h: h}, playlistOps, prefix, apiVerifier(adminConfig), adminConfig.Logger)
+		passwordOps, passwordOps, servedVolume{h: h}, playlistOps, noteOps, noteOps, prefix, apiVerifier(adminConfig), adminConfig.Logger)
 	if err != nil {
 		return nil, err
 	}

@@ -178,6 +178,7 @@ func TestDetailConstants(t *testing.T) {
 		"DetailInvalidEnteredTitle":  "invalid_entered_title",
 		"DetailAppPasswordCap":       "app_password_cap",
 		"DetailUnknownMember":        "unknown_member",
+		"DetailNoteTooLong":          "note_too_long",
 	}
 	f, err := parser.ParseFile(token.NewFileSet(), "details.go", nil, 0)
 	if err != nil {
