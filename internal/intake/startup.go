@@ -70,7 +70,8 @@ func (in *Intake) startup(ctx context.Context) error {
 // stagedSet selects, for every open submission, the files its staged
 // bytes must hold, each with its row's size and whether it is an
 // extracted member. Loose files are their received uploads, less the
-// failing tracks an accepted separate-tracks submission dropped. An
+// failing tracks an accepted separate-tracks submission dropped and its
+// held tracks, which staging keeps but a submission can go in without. An
 // archive is its upload until its verdict, and from the verdict that
 // leaves checking for matching or accepted, its kept members, never the
 // archive again; pushed_back and match_unavailable keep what matching

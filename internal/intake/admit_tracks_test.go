@@ -14,6 +14,7 @@ import (
 	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
+	"github.com/glw907/dubplate/internal/intake/gate"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -405,4 +406,173 @@ func TestAdmitTracksInterrupted(t *testing.T) {
 			assertStatesMatchEvents(t, f.h)
 		})
 	}
+}
+
+// TestHeldMarkClears is #357: a track marked held against an accepted
+// upload loses the mark when that upload ends without being admitted, and
+// goes into the library with its own upload. Fixture state, in every
+// case: holder, an accepted upload of one track, and waiting, an accepted
+// upload of that track and a new one, whose first track the gate marked
+// already_in_library against holder.
+//
+// Mutation: a push-back clears the mark.
+// Mutation: the mark clears while another upload holds the audio.
+func TestHeldMarkClears(t *testing.T) {
+	const held = "already_in_library"
+	titles := []string{"Mysterons", "Sour Times"}
+	one, two := cdTrack(31, 1).encode(t), cdTrack(32, 2).encode(t)
+
+	type fixture struct {
+		*admitFixture
+		m               identity.UserID
+		holder, waiting createdSubmission
+	}
+	setup := func(t *testing.T) *fixture {
+		t.Helper()
+		f := &fixture{admitFixture: newAdmitFixture(t)}
+		f.m = member(t, f.h)
+		f.holder = f.acceptedTracks(t, f.m, titles[:1], one)
+		f.waiting = f.acceptedTracks(t, f.m, titles, one, two)
+		if v := verdictOf(t, f.admitFixture, f.waiting.id, "01.flac"); v != held {
+			t.Fatalf("the twin track's verdict = %q, want %s from the gate", v, held)
+		}
+		return f
+	}
+	end := func(t *testing.T, f *fixture, sub id.ID, to state) {
+		t.Helper()
+		if err := f.s.update(deadline(t), func(ctx context.Context, tx *store.Tx, at int64) error {
+			return move(ctx, tx, sub, at, to, "", stateAccepted)
+		}); err != nil {
+			t.Fatalf("move to %s: %v", to, err)
+		}
+	}
+	check := func(t *testing.T, f *fixture, sub id.ID, want string) {
+		t.Helper()
+		if v := verdictOf(t, f.admitFixture, sub, "01.flac"); v != want {
+			t.Errorf("the twin track's verdict = %q, want %q", v, want)
+		}
+	}
+
+	// The holder's staged file changes after its check, so the admitter
+	// itself rejects it, then takes the waiting upload in the same pass.
+	t.Run("the admitter rejects the holder", func(t *testing.T) {
+		f := setup(t)
+		// A sweep before the rejection leaves the held track's bytes.
+		if _, err := f.in.clean(deadline(t), time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		f.write(t, tusOf(f.holder.files[0].id), flipped(one))
+
+		if n := f.admitAll(t); n != 2 {
+			t.Fatalf("admitter took %d submissions, want 2", n)
+		}
+
+		if kind, reason := lastEvent(t, f.h, f.holder.id); kind != "rejected" || reason != "could_not_check" {
+			t.Fatalf("holder's last event = %s %q, want rejected could_not_check", kind, reason)
+		}
+		check(t, f, f.waiting.id, "")
+		checkOneTrackAlbums(t, f.admitFixture, f.waiting.id, titles, []string{"01.flac", "02.flac"},
+			[]string{"01 Mysterons.flac", "02 Sour Times.flac"})
+		checkGone(t, f.admitFixture, f.waiting)
+		assertStatesMatchEvents(t, f.h)
+	})
+
+	// An archive's held member stays extracted while its upload waits.
+	t.Run("the waiting upload is an archive", func(t *testing.T) {
+		f := setup(t)
+		end(t, f, f.waiting.id, stateRejected)
+		archive := zipOfMembers(t, zipMember{"01.flac", one}, zipMember{"02.flac", two})
+		zip := f.checkingWith(t, f.m, zipped(gate.UnitTrack, archive), archive)
+		f.in.check(deadline(t), zip.id)
+		check(t, f, zip.id, held)
+		if _, err := f.in.clean(deadline(t), time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		end(t, f, f.holder.id, stateRejected)
+		check(t, f, zip.id, "")
+		if n := f.admitAll(t); n != 1 {
+			t.Fatalf("admitter took %d submissions, want 1", n)
+		}
+		if got := oneTrackAlbums(t, f.admitFixture, zip.id); len(got) != 2 {
+			t.Errorf("%d album rows, want the cleared track's and the new one's", len(got))
+		}
+	})
+
+	for _, tt := range []struct {
+		to   state
+		want string
+	}{
+		{stateRejected, ""},
+		{stateExpired, ""},
+		{statePushedBack, held},
+		{stateMatching, held},
+		{stateMatchUnavailable, held},
+	} {
+		t.Run("the holder moves to "+string(tt.to), func(t *testing.T) {
+			f := setup(t)
+			end(t, f, f.holder.id, tt.to)
+			check(t, f, f.waiting.id, tt.want)
+		})
+	}
+
+	// A second upload carries the audio with no mark, checked while the
+	// first was out of accepted.
+	t.Run("a second holder remains", func(t *testing.T) {
+		f := setup(t)
+		var other createdSubmission
+		f.hold(t, f.holder.id, func() { other = f.acceptedTracks(t, f.m, titles[:1], one) })
+		check(t, f, other.id, "")
+		end(t, f, f.holder.id, stateRejected)
+		check(t, f, f.waiting.id, held)
+		end(t, f, other.id, stateRejected)
+		check(t, f, f.waiting.id, "")
+	})
+
+	// Two uploads wait on one holder: the first to be accepted takes the
+	// track, and the second is then held against it.
+	t.Run("two uploads wait", func(t *testing.T) {
+		f := setup(t)
+		later := f.acceptedTracks(t, f.m, []string{"Mysterons", "Strangers"}, one, cdTrack(33, 3).encode(t))
+		check(t, f, later.id, held)
+		end(t, f, f.holder.id, stateRejected)
+		check(t, f, f.waiting.id, "")
+		check(t, f, later.id, held)
+	})
+
+	// The waiting upload went in without its twin, so the mark records
+	// what became of that track, and the track's tags have no more use.
+	t.Run("the waiting upload has ended", func(t *testing.T) {
+		f := setup(t)
+		tagged := func() string {
+			var paths string
+			if err := f.h.QueryRow(deadline(t), `SELECT coalesce(group_concat(CAST(rel_path AS TEXT)), '') FROM (
+				SELECT rel_path FROM submission_files WHERE submission_id = ? AND original_tags IS NOT NULL ORDER BY rel_path)`,
+				f.waiting.id).Scan(&paths); err != nil {
+				t.Fatal(err)
+			}
+			return paths
+		}
+		if got := tagged(); got != "01.flac,02.flac" {
+			t.Fatalf("files with tags while it waits = %q, want both", got)
+		}
+		end(t, f, f.waiting.id, stateAdmitted)
+		if got := tagged(); got != "02.flac" {
+			t.Errorf("files with tags once it ended = %q, want 02.flac alone", got)
+		}
+		end(t, f, f.holder.id, stateRejected)
+		check(t, f, f.waiting.id, held)
+	})
+
+	// The waiting upload's plan is in the journal, and recovery reads it
+	// back from the files with no mark.
+	t.Run("the waiting upload is planned", func(t *testing.T) {
+		f := setup(t)
+		f.planned(t, f.waiting.id)
+		end(t, f, f.holder.id, stateExpired)
+		check(t, f, f.waiting.id, held)
+		if _, err := f.in.finishOpen(deadline(t)); err != nil {
+			t.Fatalf("finish the open plan: %v", err)
+		}
+		checkOneTrackAlbums(t, f.admitFixture, f.waiting.id, titles[1:], []string{"02.flac"}, []string{"01 Sour Times.flac"})
+	})
 }

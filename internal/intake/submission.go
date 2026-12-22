@@ -408,7 +408,9 @@ func ownedState(ctx context.Context, tx *store.Tx, uploader identity.UserID, sub
 // appends to's event at the next seq. It returns errNotFound for no
 // such submission and errWrongState for one in no state of from, and
 // the caller returns either, so its Update discards everything else it
-// wrote.
+// wrote. A move that ends a submission drops its held tracks' tags, and
+// one that ends an accepted submission without admitting it releases the
+// tracks held against it.
 func move(ctx context.Context, tx *store.Tx, sub id.ID, at int64, to state, reason string, from ...state) error {
 	var current state
 	err := tx.QueryRow(ctx, `SELECT state FROM submissions WHERE id = ?`, sub).Scan(&current)
@@ -427,6 +429,16 @@ func move(ctx context.Context, tx *store.Tx, sub id.ID, at int64, to state, reas
 	}
 	if flag, ok := ctx.Value(acceptedKey{}).(*bool); ok && to == stateAccepted {
 		*flag = true
+	}
+	if to.terminal() {
+		if err := dropHeldTags(ctx, tx, sub); err != nil {
+			return err
+		}
+	}
+	if current == stateAccepted && to.terminal() && to != stateAdmitted {
+		if err := releaseHeld(ctx, tx, sub); err != nil {
+			return err
+		}
 	}
 	return appendEvent(ctx, tx, sub, at, string(to), reason)
 }

@@ -31,7 +31,8 @@ const cleanupLockWait = 2 * time.Second
 //   - a submissions/ directory no row names;
 //   - the archive of a ZIP past its verdict, in matching or accepted,
 //     never in check_unfinished, whose retry extracts from it;
-//   - the failing files of an accepted separate-tracks submission;
+//   - the files of an accepted separate-tracks submission that are
+//     refusedForGood;
 //   - a tus upload no row names, once older than window.
 //
 // An open submission's uploads, received or not, and a checking
@@ -152,7 +153,7 @@ func (in *Intake) uploadGoes(ctx context.Context, file id.ID) (goes, known bool,
 	var unit gate.Unit
 	var r role
 	var failed bool
-	err = in.cfg.Store.QueryRow(ctx, `SELECT s.state, s.verdict_unit, f.role, f.verdict IS NOT NULL
+	err = in.cfg.Store.QueryRow(ctx, `SELECT s.state, s.verdict_unit, f.role, `+refusedForGood+`
 		FROM submission_files f JOIN submissions s ON s.id = f.submission_id WHERE f.id = ?`, file).Scan(&st, &unit, &r, &failed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, false, nil
@@ -164,8 +165,8 @@ func (in *Intake) uploadGoes(ctx context.Context, file id.ID) (goes, known bool,
 }
 
 // kept reports whether staging keeps a file in role r of a submission in
-// st with verdict unit unit, where failed is true for a file a verdict
-// refused. It is the complement of clean's closed list, and every file
+// st with verdict unit unit, where failed is true for a file
+// refusedForGood. It is the complement of clean's closed list, and every file
 // stagedSet selects is kept.
 func kept(st state, unit gate.Unit, r role, failed bool) bool {
 	switch {
@@ -228,7 +229,7 @@ func (in *Intake) cleanExtraction(ctx context.Context, sub id.ID) (int, error) {
 	members, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (member, error) {
 		var m member
 		return m, rows.Scan(&m.id, &m.role, &m.failed)
-	}, `SELECT id, role, verdict IS NOT NULL FROM submission_files WHERE submission_id = ? AND role != ?`, sub, roleArchive)
+	}, `SELECT id, role, `+refusedForGood+` FROM submission_files WHERE submission_id = ? AND role != ?`, sub, roleArchive)
 	if err != nil {
 		return 0, fmt.Errorf("read members: %w", err)
 	}
