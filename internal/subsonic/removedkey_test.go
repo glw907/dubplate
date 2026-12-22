@@ -26,8 +26,7 @@ func (noRevocations) Revoke(context.Context, string, time.Time) error { return n
 // a revoked app password holds no lookup refuses the removal).
 func TestRemovedKeyUnknown(t *testing.T) {
 	f := newSignInFixture(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
+	ctx := deadline(t)
 	operator := identity.LocalActor("operator")
 	roster := member.NewRoster(f.h, noRevocations{}, time.Now, slog.New(slog.DiscardHandler))
 	if _, err := roster.AddMember(ctx, member.Member{Address: "cy@example.com", DisplayName: "Cy", Username: "cy", Admin: true}, operator); err != nil {
@@ -58,12 +57,10 @@ func TestRemovedKeyUnknown(t *testing.T) {
 			{"f=json&apiKey=", jsonFailed("44", "Invalid API key.")},
 			{"apiKey=", xmlFailed("44", "Invalid API key.")},
 		} {
-			removed, never := get(f.server, ping+form.query+f.password), get(f.server, ping+form.query+neverIssued)
-			if removed != never {
-				t.Errorf("%s: the removed member's key answers\n%s\nand a never-issued key\n%s", when, removed, never)
-			}
-			if never != form.want {
-				t.Errorf("%s: a never-issued key answers %s, want %s", when, never, form.want)
+			for _, key := range []struct{ name, value string }{{"the removed member's key", f.password}, {"a never-issued key", neverIssued}} {
+				if got := get(f.server, ping+form.query+key.value); got != form.want {
+					t.Errorf("%s: %s answers\n%s\nwant\n%s", when, key.name, got, form.want)
+				}
 			}
 		}
 		if got, want := get(f.server, token), jsonFailed("40", "Wrong username or password."); got != want {

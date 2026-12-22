@@ -25,7 +25,9 @@ type tableOwner struct {
 // tableOwners holds every table the migrations create. A package
 // writes only the tables listed under its own directory, so a second
 // writer is a failing test and a table lands here with its first
-// writer. The reader outside the rule is internal/store/inspect.go,
+// writer. The scan reads Go alone, so it does not see the one write
+// outside an owner: 0023's trigger on users writes shares and
+// app_passwords (record 0094). The reader outside the rule is internal/store/inspect.go,
 // which reads every table and writes none.
 var tableOwners = map[string]tableOwner{
 	"users":              {dir: "internal/member"},

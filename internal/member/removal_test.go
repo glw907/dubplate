@@ -11,20 +11,14 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// removalFixture is a roster over a store in which alice and bo, an
-// admin, each hold shares and app passwords.
-type removalFixture struct {
-	rosterFixture
-}
-
-// newRemovalFixture plants two live shares, one deleted at 1000, two
-// live app passwords, and one revoked at 2000 for alice, and a live
-// share and a live app password for bo. Each row is named by its first
-// id byte.
-func newRemovalFixture(t *testing.T) removalFixture {
+// newRemovalFixture returns a rosterFixture whose store holds two live
+// shares, one deleted at 1000, two live app passwords, and one revoked
+// at 2000 for alice, and a live share and a live app password for bo, an
+// admin. Each row is named by its first id byte.
+func newRemovalFixture(t *testing.T) rosterFixture {
 	t.Helper()
 	bo := userRow{id: plainID, address: "bo@example.com", displayName: "Bo", username: "bo", admin: true, createdAt: 120}
-	fx := removalFixture{newRosterFixture(t, liveAdmin, aliceRow, bo)}
+	fx := newRosterFixture(t, liveAdmin, aliceRow, bo)
 	collection, submission, album := id.ID{0xb1}, id.ID{0x5f}, id.ID{0xc1}
 	const share = `INSERT INTO shares (id, user_id, lookup, album_id, description, created_at, expires_at, pause_at, deleted_at)
 		VALUES (?, ?, ?, ?, '', 500, 9000, 50, ?)`
@@ -59,7 +53,7 @@ func newRemovalFixture(t *testing.T) removalFixture {
 	return fx
 }
 
-func (fx removalFixture) exec(t *testing.T, query string, args ...any) {
+func (fx rosterFixture) exec(t *testing.T, query string, args ...any) {
 	t.Helper()
 	err := fx.h.Update(writeCtx(t), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, query, args...)
@@ -73,7 +67,7 @@ func (fx removalFixture) exec(t *testing.T, query string, args ...any) {
 // access renders every share as its first id byte and deleted_at, and
 // every app password as its first id byte, revoked_at, and the lengths
 // of its secret and lookup, with "live" and "none" for NULL.
-func (fx removalFixture) access(t *testing.T) []string {
+func (fx rosterFixture) access(t *testing.T) []string {
 	t.Helper()
 	rows, err := fx.h.Query(t.Context(), `
 		SELECT 'share ' || substr(hex(id), 1, 2) || ' ' || coalesce(deleted_at, 'live') FROM shares
