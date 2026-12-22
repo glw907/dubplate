@@ -9,7 +9,7 @@
  */
 import { mkdir } from 'node:fs/promises';
 import type { BrowserContext, Locator, Page } from 'playwright';
-import { SIGN_OUT_CONTROL, THEME_TOGGLE_LABEL, TITLES } from '../../src/lib/copy/deck.ts';
+import { AUTH_OUTCOMES, SIGN_OUT_CONTROL, THEME_TOGGLE_LABEL, TITLES } from '../../src/lib/copy/deck.ts';
 import { COVERS_TITLE } from '../../src/lib/copy/covers.ts';
 import { MEMBER_STATE } from '../../src/lib/copy/memberstate.ts';
 import { APP_PASSWORDS_TITLE, LISTENING_VOLUME_TITLE, MEMBERS_APP_PASSWORDS_TITLE } from '../../src/lib/copy/playback.ts';
@@ -21,6 +21,14 @@ const SCENE_DIR = 'rendered-captures/site-header';
 /** The mockup's desktop scene width, and the height both of its scene widths were captured at. */
 const DESKTOP = { width: 1280, height: 900 };
 const PHONE = { width: 390, height: 900 };
+
+/** Each header label whose words a page or a control holds elsewhere, with that string. */
+const REPEATED = [
+  [MEMBER_STATE.nav_add, UPLOAD_TITLE],
+  [MEMBER_STATE.nav_apps, APP_PASSWORDS_TITLE],
+  [MEMBER_STATE.nav_sign_out, SIGN_OUT_CONTROL],
+  [MEMBER_STATE.nav_dark, THEME_TOGGLE_LABEL]
+];
 
 /** The member's four destinations in order: label, and path under the base. */
 const PLACES = [
@@ -95,7 +103,7 @@ async function placeBar(place: Locator): Promise<{ height: string; color: string
   const primary = await resolvedColor(place, 'var(--color-primary)');
   const bar = await place.evaluate((el) => {
     const after = getComputedStyle(el, '::after');
-    return { height: after.content === 'none' ? '0px' : after.height, color: after.backgroundColor };
+    return { height: after.content === 'none' ? '0px' : after.borderBottomWidth, color: after.borderBottomColor };
   });
   return { ...bar, primary };
 }
@@ -185,11 +193,15 @@ async function capture(page: Page, name: string): Promise<void> {
  * - `site-header/failed-read`: with `get_me` failing the header shows the
  *   member's pages alone; an admin already read keeps the admin menu
  *   through a later failure.
- * - `site-header/refused-read`: a refused `get_me` drops the admin menu
- *   an earlier read put up.
+ * - `site-header/refused-read`: the server's own error on `get_me` keeps
+ *   the admin menu an earlier read put up, and a 401 drops it.
  * - `site-header/overtaken-read`: an answer that a later read overtook
  *   changes nothing.
- * - `site-header/phone-sign-out`: Sign out in the Menu ends the session.
+ * - `site-header/sign-out-order`: Sign out waits for a `get_me` still on
+ *   its way, whose answer would set the session cookie again, and a header
+ *   shown after it has forgotten the admin.
+ * - `site-header/phone-sign-out`: Sign out in the Menu leaves the menu up
+ *   when the server refuses it, and ends the session when it does not.
  */
 export async function headerRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'site-header/menu-390', async (context) => {
@@ -218,7 +230,7 @@ export async function headerRows(kit: Kit): Promise<void> {
     return {
       fixture: ready && adminRead,
       property:
-        same(got, want) && same(items, wantItems) && same(current, ['App passwords']) && markOK(mark) && frame.ok && !signOutShown &&
+        REPEATED.every(([label, shown]) => label === shown) && same(got, want) && same(items, wantItems) && same(current, ['App passwords']) && markOK(mark) && frame.ok && !signOutShown &&
         same(reached, ADMIN_PLACES.map((p) => p[0])),
       detail: `links ${JSON.stringify(got)}; items ${JSON.stringify(items)}; current ${JSON.stringify(current)}; mark ${JSON.stringify(mark)}; ${frame.detail}; Sign out in the bar ${signOutShown}; reached ${JSON.stringify(reached)}`
     };
@@ -369,18 +381,32 @@ export async function headerRows(kit: Kit): Promise<void> {
 
   await guardedRow(kit, 'site-header/refused-read', async (context) => {
     await kit.signIn(context, 'admin');
-    // Untracked, since Chromium logs the refusal this row makes as a console error.
+    // Untracked, since Chromium logs the refusals this row makes as console errors.
     const page = await context.newPage();
     await page.setViewportSize(DESKTOP);
     await page.goto(new URL('app-passwords', kit.base).href);
     const adminRead = await appears(adminButton(page));
+    let refusal = { status: 503, code: 'unavailable' };
     await context.route('**/api/v1/get_me', (route) =>
-      route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: { code: 'unauthenticated' } }) })
+      route.fulfill({ status: refusal.status, contentType: 'application/json', body: JSON.stringify({ error: { code: refusal.code } }) })
     );
-    await page.locator('.site-header').getByRole('link', { name: 'Add music', exact: true }).click();
-    const moved = await showsHeading(page, UPLOAD_TITLE);
+    const go = async (label: string, title: string) => {
+      const answered = page.waitForResponse((r) => r.url().endsWith('/api/v1/get_me'));
+      await page.locator('.site-header').getByRole('link', { name: label, exact: true }).click();
+      const moved = await showsHeading(page, title);
+      return moved && (await answered).status() === refusal.status;
+    };
+    const busy = await go('Add music', UPLOAD_TITLE);
+    await page.waitForTimeout(250);
+    const kept = await adminButton(page).count();
+    refusal = { status: 401, code: 'unauthenticated' };
+    const refused = await go('App passwords', APP_PASSWORDS_TITLE);
     const dropped = await gone(adminButton(page));
-    return { fixture: adminRead && moved, property: dropped, detail: `Admin read ${adminRead}; moved ${moved}; Admin dropped ${dropped}` };
+    return {
+      fixture: adminRead && busy && refused,
+      property: kept === 1 && dropped,
+      detail: `Admin read ${adminRead}; answered 503 ${busy}, Admin buttons ${kept}; answered 401 ${refused}, Admin dropped ${dropped}`
+    };
   });
 
   await guardedRow(kit, 'site-header/overtaken-read', async (context) => {
@@ -409,13 +435,63 @@ export async function headerRows(kit: Kit): Promise<void> {
     return { fixture: ready && moved && reads === 2 && lateAdmin === true, property: shown === 0, detail: `reads ${reads}; late answer admin ${String(lateAdmin)}; Admin buttons ${shown}` };
   });
 
+  await guardedRow(kit, 'site-header/sign-out-order', async (context) => {
+    await kit.signIn(context, 'admin');
+    // Untracked, since the page left behind meets a 401 once its session has ended.
+    const page = await context.newPage();
+    await page.setViewportSize(DESKTOP);
+    await page.goto(new URL('app-passwords', kit.base).href);
+    const adminRead = await appears(adminButton(page));
+    let reads = 0;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // The first read from here waits on `release`, and the next is never answered.
+    await context.route('**/api/v1/get_me', async (route) => {
+      reads += 1;
+      if (reads > 1) return;
+      await held;
+      return route.continue();
+    });
+    let signOuts = 0;
+    page.on('request', (r) => {
+      if (r.url().endsWith('/sign-out')) signOuts += 1;
+    });
+    await page.locator('.site-header').getByRole('link', { name: 'Add music', exact: true }).click();
+    const moved = await showsHeading(page, UPLOAD_TITLE);
+    await page.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).click();
+    await page.waitForTimeout(300);
+    const early = signOuts;
+    release();
+    const landed = await showsHeading(page, kit.siteName);
+    const cookieHeld = (await context.cookies()).some((c) => c.name === SESSION_COOKIE);
+    await page.goBack();
+    const back = await appears(page.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }));
+    const adminShown = await adminButton(page).count();
+    return {
+      fixture: adminRead && moved && back && reads === 2,
+      property: early === 0 && signOuts === 1 && landed && !cookieHeld && adminShown === 0,
+      detail: `reads ${reads}; sign-outs sent before the read settled ${early}, after ${signOuts}; landed ${landed}; session cookie held ${cookieHeld}; Admin buttons on the page left behind ${adminShown}`
+    };
+  });
+
   await guardedRow(kit, 'site-header/phone-sign-out', async (context) => {
     const { page, ready } = await openAs(kit, context, 'member', 'app-passwords', APP_PASSWORDS_TITLE, PHONE);
     const panel = await openMenu(page, menuButton(page));
+    // A 200 that does not say `signed_out`, which the client reads as a failed sign-out and Chromium logs no error for.
+    await context.route('**/sign-out', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+    await panel.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).click();
+    const said = await page
+      .waitForFunction((w) => document.getElementById('announce-assertive')?.textContent === w, AUTH_OUTCOMES.failed, { timeout: 5_000 })
+      .then(() => true)
+      .catch(() => false);
+    const stillUp = await panel.isVisible();
+    await context.unroute('**/sign-out');
     await panel.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).click();
     const landed = await showsHeading(page, kit.siteName);
     const path = new URL(page.url()).pathname;
     const held = (await context.cookies()).some((c) => c.name === SESSION_COOKIE);
-    return { fixture: ready, property: landed && path.endsWith('/login') && !held, detail: `landed ${landed} on ${path}; session cookie held ${held}` };
+    return { fixture: ready, property: said && stillUp && landed && path.endsWith('/login') && !held, detail: `refused: announced ${said}, menu up ${stillUp}; landed ${landed} on ${path}; session cookie held ${held}` };
   });
 }

@@ -9,6 +9,10 @@ import { post } from './request.js';
 
 let admin = $state(false);
 let latest = 0;
+let settled: Promise<void> = Promise.resolve();
+
+/** How long a read may take, which bounds how long a sign-out can wait on one. */
+const READ_TIMEOUT_MS = 5_000;
 
 export const me = {
   /** Whether the reader is an admin; false until a read says so. */
@@ -18,17 +22,35 @@ export const me = {
 };
 
 /**
- * Reads who the reader is. A refusal, such as an ended session's, answers
- * that they are no admin. A read that fails any other way keeps the last
- * answer, and one that a later read or {@link forgetMe} overtook changes
- * nothing.
+ * Reads who the reader is. A refusal of the reader, such as an ended
+ * session's 401, answers that they are no admin. A read that fails any
+ * other way, the server's own errors included, keeps the last answer, and
+ * one that a later read or {@link forgetMe} overtook changes nothing.
  */
-export async function readMe(): Promise<void> {
-  const read = ++latest;
-  const result = await post('api/v1/get_me', {}, (body, ok) => (ok && typeof body.admin === 'boolean' ? body.admin : undefined));
-  if (read !== latest) return;
+export function readMe(): Promise<void> {
+  settled = read(++latest);
+  return settled;
+}
+
+async function read(turn: number): Promise<void> {
+  const result = await post(
+    'api/v1/get_me',
+    {},
+    (body, ok) => (ok && typeof body.admin === 'boolean' ? body.admin : undefined),
+    AbortSignal.timeout(READ_TIMEOUT_MS)
+  );
+  if (turn !== latest) return;
   if (result.kind === 'ok') admin = result.value;
-  else if (result.kind === 'refused') admin = false;
+  else if (result.kind === 'refused' && result.status < 500) admin = false;
+}
+
+/**
+ * Settles once the last read has. Every answer to a signed-in request sets
+ * the session cookie afresh, so a sign-out waits for this: an answer landing
+ * after the cookie was cleared would sign the member back in.
+ */
+export function readSettled(): Promise<void> {
+  return settled;
 }
 
 /** Forgets the reader, whose session has ended. */

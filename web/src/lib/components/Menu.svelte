@@ -102,7 +102,7 @@ item that sends focus elsewhere does so after calling it.
     <ul
       id={panelId}
       role="list"
-      class={['dropdown-content menu menu-panel z-10 min-w-60 rounded-box bg-base-100 p-2 text-base-content', panelClass]}
+      class={['dropdown-content menu menu-panel z-10 min-w-60 rounded-box bg-base-100 text-base-content', panelClass]}
     >
       {@render items(close)}
     </ul>

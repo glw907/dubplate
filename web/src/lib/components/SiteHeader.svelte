@@ -41,7 +41,7 @@ live region.
   import Mark from './Mark.svelte';
   import Menu from './Menu.svelte';
   import { signOut as endSession } from '#lib/api/auth.js';
-  import { forgetMe, me, readMe } from '#lib/api/me.svelte.js';
+  import { forgetMe, me, readMe, readSettled } from '#lib/api/me.svelte.js';
   import { serverURL } from '#lib/api/request.js';
   import { announceFeedback, failureFeedback } from '#lib/feedback.js';
   import { createThemeToggle } from '#lib/theme.svelte.js';
@@ -87,6 +87,7 @@ live region.
     if (signingOut) return;
     signingOut = true;
     try {
+      await readSettled();
       const result = await endSession();
       if (result.kind === 'ok') {
         forgetMe();
@@ -106,7 +107,7 @@ live region.
       <!-- The current item gives up 4px of padding to its bar, so every label keeps one edge. -->
       <a
         {href}
-        class="aria-[current=page]:rounded-s-none aria-[current=page]:border-s-4 aria-[current=page]:border-primary aria-[current=page]:ps-2 aria-[current=page]:bg-primary/10 aria-[current=page]:bg-none aria-[current=page]:font-semibold aria-[current=page]:text-base-content"
+        class="aria-[current=page]:rounded-s-none aria-[current=page]:border-s-4 aria-[current=page]:border-primary aria-[current=page]:ps-2 aria-[current=page]:bg-primary/10 aria-[current=page]:bg-none aria-[current=page]:font-semibold aria-[current=page]:text-base-content aria-[current=page]:shadow-none"
         aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a
       >
     </li>
@@ -129,23 +130,18 @@ live region.
           id="site-menu"
           class="static"
           triggerClass="btn btn-ghost gap-2 px-3 text-neutral-content"
-          panelClass="end-0 top-full mt-1.5 w-64"
+          panelClass="end-0 top-full mt-1.5 w-64 p-1.5"
         >
           {#snippet trigger()}<Icon name="list" size={20} />{MEMBER_STATE.nav_menu}{/snippet}
-          {#snippet items(close)}
+          {#snippet items()}
             {@render menuPlaces(PLACES)}
             {#if me.admin}
               <li role="listitem" class="menu-title">{MEMBER_STATE.nav_admin}</li>
               {@render menuPlaces(ADMIN_PLACES)}
             {/if}
             <li role="listitem" class="mt-1 border-t border-base-300 pt-1">
-              <button
-                type="button"
-                onclick={() => {
-                  close();
-                  void signOut();
-                }}>{SIGN_OUT_CONTROL}</button
-              >
+              <!-- The menu stays up until the answer: closed, a refused sign-out would look done. -->
+              <button type="button" onclick={signOut}>{SIGN_OUT_CONTROL}</button>
             </li>
           {/snippet}
         </Menu>
@@ -165,15 +161,15 @@ live region.
   <nav aria-label={MEMBER_STATE.nav_label} class="content-measure max-sm:hidden">
     <ul class="place-bar">
       {#each PLACES as { href, label } (href)}
-        <li><a {href} class="nav-place" aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a></li>
+        <li><a {href} class="nav-place hover:bg-neutral-content/8 hover:text-neutral-content" aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a></li>
       {/each}
       {#if me.admin}
         <li class="ms-auto flex">
           <Menu
             id="admin-menu"
             current={onAdminPage}
-            triggerClass="nav-place group gap-1.5"
-            panelClass="top-full mt-1.5"
+            triggerClass="nav-place group gap-1.5 hover:bg-neutral-content/8 hover:text-neutral-content"
+            panelClass="top-full mt-1.5 p-1.5"
           >
             {#snippet trigger()}
               {MEMBER_STATE.nav_admin}

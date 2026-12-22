@@ -652,7 +652,8 @@
    */
   :where(.place-bar) {
     display: flex;
-    gap: 0.25rem;
+    flex-wrap: wrap;
+    column-gap: 0.25rem;
     margin-inline: -0.75rem;
   }
 
@@ -662,7 +663,7 @@
 
   /*
    * A place in the header's second row: a 44px target on the bar, muted
-   * until it is hovered, open, or the current one. The current place
+   * until it is open or the current one, or hovered in markup. The current place
    * stands on the 4px primary bar VI gives an active tab, set in to its
    * label's width. `aria-current` marks it, on a link as the page and on
    * the Admin button as the menu that holds the page.
@@ -680,20 +681,16 @@
     color: color-mix(in oklab, var(--color-neutral-content) 78%, transparent);
   }
 
-  :where(.nav-place:is([aria-current], [aria-expanded='true'], :hover)) {
+  :where(.nav-place:is([aria-current], [aria-expanded='true'])) {
     color: var(--color-neutral-content);
-  }
-
-  :where(.nav-place:hover) {
-    background-color: color-mix(in oklab, var(--color-neutral-content) 8%, transparent);
   }
 
   :where(.nav-place[aria-current])::after {
     content: '';
     position: absolute;
     inset: auto 0.75rem 0;
-    height: 4px;
-    background-color: var(--color-primary);
+    /* A border, since forced colors would paint a background away. */
+    border-block-end: 4px solid var(--color-primary);
   }
 
   /*
