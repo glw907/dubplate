@@ -105,7 +105,7 @@ func (v *Verifier) Verify(ctx context.Context, a Attempt) (SignedIn, error) {
 		v.logger.Info("app password sign-in limited", "limit", "address", "client_ip", a.Address)
 		return SignedIn{}, errLimited
 	}
-	signedIn, member, err := v.check(ctx, a, now)
+	signedIn, member, err := v.check(ctx, a, address, now)
 	if refused(err) && !errors.Is(err, errLimited) {
 		v.limits.addresses.fail(now, address)
 		if member != "" {
@@ -137,13 +137,13 @@ type candidate struct {
 	createdAt int64
 }
 
-// check checks a's credential. For a token sign-in it also returns the
-// key of the member the username names, whose limit a refusal spends,
-// and refuses unchecked when that member's limit is spent. An API key
-// carries no username and is a 120-bit secret no guess reaches, so it
-// answers to the address limit alone: a flood of wrong tokens for a
-// member never locks out that member's API keys.
-func (v *Verifier) check(ctx context.Context, a Attempt, now time.Time) (SignedIn, string, error) {
+// check checks a's credential, sent from the limits key address. For a
+// token sign-in it also returns the [memberKey] of the member the
+// username names, whose limit a refusal spends, and refuses unchecked
+// when that limit is spent. An API key carries no username and is a
+// 120-bit secret no guess reaches, so it answers to the address limit
+// alone, and the member limit never refuses it.
+func (v *Verifier) check(ctx context.Context, a Attempt, address string, now time.Time) (SignedIn, string, error) {
 	if a.APIKey != "" {
 		c, err := v.byKey(ctx, a.APIKey)
 		if err != nil {
@@ -156,7 +156,7 @@ func (v *Verifier) check(ctx context.Context, a Attempt, now time.Time) (SignedI
 	if err != nil {
 		return SignedIn{}, "", err
 	}
-	member := string(c.user[:])
+	member := memberKey(c.user, address)
 	if v.limits.members.spent(now, member) {
 		v.logger.Info("app password sign-in limited", "limit", "member", "client_ip", a.Address)
 		return SignedIn{}, "", errLimited

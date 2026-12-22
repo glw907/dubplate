@@ -6,12 +6,14 @@ import (
 	"time"
 
 	"golang.org/x/time/rate"
+
+	"github.com/glw907/dubplate/internal/identity"
 )
 
-// The sign-in limits: failed sign-ins per member and per client address
-// over failureWindow. A limited sign-in is refused without its
-// credential being checked. A bucket refills one token a window, so a
-// member or address that spends its whole bucket stays refused until a
+// The sign-in limits: failed sign-ins per member at one client address
+// and per client address over failureWindow. A limited sign-in is refused
+// without its credential being checked. A bucket refills one token a
+// window, so a key that spends its whole bucket stays refused until a
 // window has passed since, rather than for the moment one token takes.
 const (
 	memberFailures  = 10
@@ -19,11 +21,10 @@ const (
 	failureWindow   = time.Minute
 )
 
-// maxAddressKeys bounds the per-address map. An entry is under a
-// kilobyte, so a full map holds a few megabytes however many addresses
-// a flood presents. The per-member map holds only members, so it needs
-// no bound of its own.
-const maxAddressKeys = 10_000
+// maxKeys bounds each map. Both keys carry the client address, and an
+// entry is under a kilobyte, so a full map holds a few megabytes however
+// many addresses a flood presents.
+const maxKeys = 10_000
 
 // Limits holds the sign-in limits of one server. It is safe for
 // concurrent use.
@@ -35,8 +36,8 @@ type Limits struct {
 // NewLimits returns the sign-in limits, every bucket full.
 func NewLimits() *Limits {
 	return &Limits{
-		members:   newFailures(memberFailures, 0),
-		addresses: newFailures(addressFailures, maxAddressKeys),
+		members:   newFailures(memberFailures, maxKeys),
+		addresses: newFailures(addressFailures, maxKeys),
 	}
 }
 
@@ -45,7 +46,7 @@ func NewLimits() *Limits {
 type failures struct {
 	every    rate.Limit
 	burst    int
-	capacity int // 0 is no bound
+	capacity int
 
 	mu    sync.Mutex
 	byKey map[string]*rate.Limiter
@@ -82,7 +83,7 @@ func (f *failures) fail(now time.Time, key string) {
 	defer f.mu.Unlock()
 	lim, ok := f.byKey[key]
 	if !ok {
-		if f.capacity > 0 && len(f.byKey) >= f.capacity && !f.evictRefilled(now) {
+		if len(f.byKey) >= f.capacity && !f.evictRefilled(now) {
 			return
 		}
 		lim = rate.NewLimiter(f.every, f.burst)
@@ -124,4 +125,12 @@ func addressKey(address string) string {
 	// Prefix fails only for a length outside 0 through 128.
 	prefix, _ := addr.Prefix(64)
 	return prefix.String()
+}
+
+// memberKey is the key a member's token sign-ins are limited under at
+// address, an [addressKey]. It carries the address so that a stale app
+// locks its member out only where it runs, and the user id rather than
+// the username sent, so that no spelling of the name mints a key.
+func memberKey(user identity.UserID, address string) string {
+	return string(user[:]) + "\n" + address
 }
