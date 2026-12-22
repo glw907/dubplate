@@ -31,14 +31,21 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    in music already on disk; `playback` (23 tasks, PRs #115 to #139) lets a music app sign in and play, with app
    passwords, listening volume, and share links. Records 0072 to 0088 are in `docs/decisions/`. Of the catalog
    findings, only #373 still waits on Geoff's ruling.
-2. Spec `docs/specs/2026-12-19-member-state.md` is approved (Geoff, 2026-12-20): 30 tasks that build the music-app
-   half of streamer slice 7 (stars, ratings, playlists with editors, the play queue, scrobble, album notes), the
-   "Your albums" and "Playlists" pages, and the new header, after a web lane that consolidates the shared parts.
-   Its design is `docs/research/2026-12-19-member-state-mockup/`. It runs overnight under Geoff's advance word,
-   which its "Merge terms" define. Its packages are in the Ask-only list and the risk map (workstation PR #353,
-   dubplate PR #140, both merged 2026-12-20). Launch prompt:
-   `Start the chain for docs/specs/2026-12-19-member-state.md by building-from-specs "Chains" with a usage ceiling of 95 percent: run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-19-member-state.md, by building-from-specs "Chains".`
-   The rest of `queue` (the decision queue, slice 8) has no spec yet. #390 and #391 must land before `launch`.
+2. Spec `docs/specs/2026-12-19-member-state.md` (approved 2026-12-20, 30 tasks) has 21 tasks merged, the whole Go
+   handler lane and the web lane through `fe-sleeve`. Two pull requests are ready and held for Geoff, each failing a
+   merge term: #170 `playlist-ops` (`unmet: 1`; it adds one call to `internal/member/roster.go`, outside its Files,
+   so a removed member who is added back cannot edit other members' playlists again) and #166 `fe-menu` (`unmet: 1`;
+   it adds row names to `cmd/dubplate-server/rendered_test.go` and `rendered_upload_test.go`). Both have green CI
+   and no open findings; the session recommends merging both. Their sessions are `blocked` with worktrees in
+   `.claude/worktrees/`. Nine tasks remain: `note-ops` (after #170), `fe-scale` and the three held fixes
+   `held-mark`, `sizing-bound`, `vorbis-pictures` (after #166), then `site-header`, `albums-page`,
+   `playlists-page`, and `albums-admin` one at a time. The loop is cancelled, and the advance word is lost on a
+   restart. After Geoff merges, restart in the chain tab with this prompt and give the word "Launch and merge each
+   task as the member-state spec's Merge terms allow." again; the ceiling is 85 percent, and with
+   launch-hardening running the shared cap is 3 dubplate task sessions working (mine at most 2). Launch prompt:
+   `Start the chain for docs/specs/2026-12-19-member-state.md by building-from-specs "Chains": run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-19-member-state.md, by building-from-specs "Chains".`
+   Findings from the merged tasks are in BACKLOG #420 to #434; still to file: `fe-alert`'s 6 and `state-record`'s 3.
+   The rest of `queue` (slice 8) has no spec yet. #390 and #391 must land before `launch`.
 3. Spec `docs/specs/2026-12-21-launch-hardening.md` is approved (Geoff, 2026-12-21): nine Go and systemd tasks
    from the `launch` security findings, on files member-state does not touch. Five are merged (#160, #162, #163,
    #167, #168). Three pull requests are ready and held for Geoff, each failing a merge term: #161 `serve-headers`
