@@ -1,6 +1,8 @@
 package share
 
 import (
+	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -61,6 +63,34 @@ func TestCookielessListenerCountsOnce(t *testing.T) {
 		if n, _ := f.listeners(t); n != s.want {
 			t.Errorf("%s: %d listeners, want %d", s.name, n, s.want)
 		}
+	}
+}
+
+// TestShareCapsListenerRowHidesTheAddress proves a cookieless listener's
+// row cannot be matched to an address from the store alone: the same
+// address counts under a different key on each share. Fixture state: two
+// of bo's shares of one song whose copies are ready.
+func TestShareCapsListenerRowHidesTheAddress(t *testing.T) {
+	f := newRouteFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	second, err := f.svc.Create(ctx, "bo", []string{f.track.String()}, "", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := func(sh Share) []byte {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "/dubplate/share/"+sh.Token+"/audio/"+f.track.String(), nil)
+		r.RemoteAddr = "192.0.2.7:1"
+		f.handler.ServeHTTP(httptest.NewRecorder(), r)
+		var key []byte
+		if err := f.h.QueryRow(ctx, `SELECT listener FROM share_listeners WHERE share_id = ?`, sh.ID).Scan(&key); err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	if a, b := row(f.share), row(second); bytes.Equal(a, b) {
+		t.Errorf("192.0.2.7 is %x on both shares, want a key only each share's token yields", a)
 	}
 }
 

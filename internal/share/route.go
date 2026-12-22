@@ -92,7 +92,9 @@ func NewRoute(cfg RouteConfig) http.Handler {
 // A standing is a share that a request's token names and that stands:
 // it is not deleted, has not expired, and its owner is a live member.
 type standing struct {
-	id           id.ID
+	id id.ID
+	// token is the link's secret, which the store does not hold.
+	token        string
 	track, album id.ID
 	owner        string
 	ownerName    string
@@ -162,7 +164,7 @@ func (rt *route) resolve(ctx context.Context, token string) (standing, error) {
 		return standing{}, errGone
 	}
 	lookup := sha256.Sum256(secret)
-	var sh standing
+	sh := standing{token: token}
 	var track, album sql.Null[id.ID]
 	var expires int64
 	var pausedAt sql.NullInt64
@@ -403,7 +405,7 @@ func (rt *route) audio(w http.ResponseWriter, r *http.Request, sh standing, raw,
 	gate := w
 	if r.Method == http.MethodGet {
 		gate = &audioGate{ResponseWriter: w, rt: rt, count: func() error {
-			return rt.listen(ctx, sh, listenerKey(rt.cfg.ClientIP(r), listener))
+			return rt.listen(ctx, sh, listenerKey(sh.token, rt.cfg.ClientIP(r), listener))
 		}}
 	}
 	counted := rt.cfg.Meter.CountShare(gate, r, sh.id, track)
@@ -530,15 +532,17 @@ func answerJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// listenerKey is what a listener is counted by: the SHA-256 of their
-// cookie and the key their client address is limited under. A cookie
+// listenerKey is what a listener is counted by: the SHA-256 of the
+// share's token, their cookie, and the key their client address is
+// limited under. The token, which the store does not hold, keeps the
+// address from being guessed back out of a stored key. A cookie
 // copied to other networks then counts once on each, so a value a
 // script fixes cannot stand for a crowd; a phone that changes networks
 // counts twice, which pauses a share sooner, never later. With no cookie
 // the address key counts alone, so every cookieless listener behind one
 // address is one listener.
-func listenerKey(address, cookie string) []byte {
-	key := sha256.Sum256([]byte(addressKey(address) + "\n" + cookie))
+func listenerKey(token, address, cookie string) []byte {
+	key := sha256.Sum256([]byte(token + "\n" + addressKey(address) + "\n" + cookie))
 	return key[:]
 }
 

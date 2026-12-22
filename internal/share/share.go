@@ -233,8 +233,10 @@ func (s *Service) Update(ctx context.Context, owner, raw string, e Edit) error {
 	if err != nil {
 		return ErrNotFound
 	}
-	now := s.cfg.Now()
 	err = s.write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		// Read here, after the wait for the writer: a share that expired
+		// during the wait is revived, not extended, and meets the cap.
+		now := s.cfg.Now()
 		var user id.ID
 		var created, expires, pauseAt int64
 		var description string

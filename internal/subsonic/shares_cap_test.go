@@ -7,9 +7,11 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -156,6 +158,39 @@ func TestShareCap(t *testing.T) {
 		}
 		if got := callShare(t, s, "updateShare", revive); got.Status != "ok" {
 			t.Errorf("updateShare under the cap = %+v, want ok", got)
+		}
+	})
+
+	t.Run("an update whose share expires while it waits to write is a revival", func(t *testing.T) {
+		l := openLibrary(t)
+		s := l.shareServer(t)
+		ending := l.shareCapsMake(t, s, 1, shareNow.Add(time.Hour))[0]
+		l.shareCapsMake(t, s, 19, week)
+		var passed atomic.Int64
+		s.cfg.Now = func() time.Time { return shareNow.Add(time.Duration(passed.Load())) }
+
+		// The update runs up to the held writer while its share is live.
+		// The share then expires, and a new one takes its place first.
+		answer := make(chan string, 1)
+		if err := l.h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+			go func() {
+				rec := serve(s, http.MethodGet, "/dubplate/rest/updateShare.view?f=json&"+signedIn+"&id="+ending.ID+"&expires="+ms(week))
+				answer <- rec.Body.String()
+			}()
+			time.Sleep(300 * time.Millisecond)
+			passed.Store(int64(time.Hour))
+			_, err := tx.Exec(ctx, `INSERT INTO shares (id, user_id, lookup, album_id, description, created_at, expires_at, pause_at)
+				SELECT ?, id, zeroblob(32), ?, '', ?, ?, 50 FROM users WHERE username = 'member'`,
+				id.New(), l.blueTrain, shareNow.UnixMicro(), week.UnixMicro())
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if body := <-answer; !strings.Contains(body, shareCapsRefusal) {
+			t.Errorf("answer = %s, want the refusal", body)
+		}
+		if n := l.shareCapsLive(t, shareNow.Add(time.Hour)); n != 20 {
+			t.Errorf("live shares = %d, want 20", n)
 		}
 	})
 }
