@@ -99,6 +99,34 @@ func TestKeyRow(t *testing.T) {
 		})
 	}
 
+	t.Run("a link to a good key", func(t *testing.T) {
+		stateDir := keyDir(t)
+		target := filepath.Join(t.TempDir(), "elsewhere.key")
+		if err := os.WriteFile(target, keyDoctorBytes, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, filepath.Join(stateDir, "auth", "app-passwords.key")); err != nil {
+			t.Fatal(err)
+		}
+		rows := DoctorRows(true, true, stateDir, read, Facts{live: map[[8]byte]int{keyDoctorID: 2}})
+		if want := (doctor.Row{Name: name, Status: "auth/app-passwords.key: not a regular file", Failed: true}); len(rows) != 2 || rows[1] != want {
+			t.Errorf("DoctorRows() = %+v, want %+v second of 2", rows, want)
+		}
+	})
+
+	// The leaf is a file here, so the open fails with a path error, whose
+	// path the row leaves out.
+	t.Run("an open that fails", func(t *testing.T) {
+		stateDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(stateDir, "auth"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		rows := DoctorRows(true, true, stateDir, read, Facts{})
+		if want := (doctor.Row{Name: name, Status: "auth/app-passwords.key: not a directory", Failed: true}); len(rows) != 2 || rows[1] != want {
+			t.Errorf("DoctorRows() = %+v, want %+v second of 2", rows, want)
+		}
+	})
+
 	t.Run("no state directory", func(t *testing.T) {
 		rows := DoctorRows(true, true, "", store.Report{}, Facts{})
 		if want := (doctor.Row{Name: name, Status: "not checked"}); len(rows) != 2 || rows[1] != want {
