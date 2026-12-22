@@ -99,6 +99,7 @@ var migrationUndo = map[int][]string{
 	// default to satisfy on an existing table; the fresh store holds no
 	// share.
 	22: {"ALTER TABLE shares ADD COLUMN token BLOB NOT NULL DEFAULT x'00000000000000000000000000000000' CHECK (length(token) = 16)"},
+	23: {"DROP TRIGGER users_removal_ends_access"},
 	// The triggers write search_index, so they go before the table.
 	18: {
 		"DROP TRIGGER artists_search", "DROP TRIGGER albums_search", "DROP TRIGGER tracks_search",

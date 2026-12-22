@@ -10,15 +10,15 @@ import (
 	"time"
 )
 
-// TestRevokedMemberAppPassword proves the roster's revocation reaches
-// app passwords: after an admin removes a member, ping with that
-// member's app password answers error 40 by either scheme, and it still
-// does once the admin adds the member back, when only the revocation
-// epoch refuses it. Fixture state: the real serve shell over two admins
-// and the member, who has made one app password through the API.
+// TestRevokedMemberAppPassword proves a removal through the API ends the
+// member's app passwords (record 0094): their token answers error 40 and
+// their key error 44, as a key never issued does, and both still do once
+// the admin adds the member back. Fixture state: the real serve shell
+// over two admins and the member, who has made one app password through
+// the API.
 //
-// Mutation: the epoch check removed (the re-added member's ping answers
-// ok).
+// Mutation: the trigger leaving app passwords alone (the removed
+// member's key answers 40).
 func TestRevokedMemberAppPassword(t *testing.T) {
 	a := newAPIHarness(t, apiMembers, nil)
 	rec := a.call("create_app_password", a.session("member@example.com", time.Now()), `{"name":"Amperfy on my phone"}`)
@@ -43,10 +43,13 @@ func TestRevokedMemberAppPassword(t *testing.T) {
 		return w.Body.String()
 	}
 	const (
-		ok      = `{"subsonic-response":{"status":"ok","version":"1.16.1","type":"dubplate","serverVersion":"dev","openSubsonic":true}}`
-		refused = `{"subsonic-response":{"status":"failed","version":"1.16.1","type":"dubplate","serverVersion":"dev"` +
-			`,"openSubsonic":true,"error":{"code":40,"message":"Wrong username or password."}}}`
+		ok     = `{"subsonic-response":{"status":"ok","version":"1.16.1","type":"dubplate","serverVersion":"dev","openSubsonic":true}}`
+		failed = `{"subsonic-response":{"status":"failed","version":"1.16.1","type":"dubplate","serverVersion":"dev","openSubsonic":true,"error":`
 	)
+	refused := map[string]string{
+		"legacy": failed + `{"code":40,"message":"Wrong username or password."}}}`,
+		"apiKey": failed + `{"code":44,"message":"Invalid API key."}}}`,
+	}
 	for scheme := range schemes {
 		if got := ping(scheme); got != ok {
 			t.Fatalf("%s ping before the removal = %s, want ok; the fixture proves nothing", scheme, got)
@@ -58,8 +61,8 @@ func TestRevokedMemberAppPassword(t *testing.T) {
 		t.Fatalf("remove_member = %d %s", rec.Code, rec.Body)
 	}
 	for scheme := range schemes {
-		if got := ping(scheme); got != refused {
-			t.Errorf("%s ping after the removal = %s, want %s", scheme, got, refused)
+		if got := ping(scheme); got != refused[scheme] {
+			t.Errorf("%s ping after the removal = %s, want %s", scheme, got, refused[scheme])
 		}
 	}
 
@@ -67,8 +70,8 @@ func TestRevokedMemberAppPassword(t *testing.T) {
 		t.Fatalf("add_member = %d %s", rec.Code, rec.Body)
 	}
 	for scheme := range schemes {
-		if got := ping(scheme); got != refused {
-			t.Errorf("%s ping after the member is added back = %s, want %s", scheme, got, refused)
+		if got := ping(scheme); got != refused[scheme] {
+			t.Errorf("%s ping after the member is added back = %s, want %s", scheme, got, refused[scheme])
 		}
 	}
 }

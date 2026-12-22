@@ -305,28 +305,29 @@ func TestSchemaForeignKeyRefusals(t *testing.T) {
 // file, a trailing newline included, then fails this table instead of
 // every existing store's ledger check at its next start.
 var migrationHashes = map[string]string{
-	"0001_ledger.sql":        "9c0accd382e16f0a546ade4e76231c2235977e27bfc30106f69fa4516566291a",
-	"0002_jobs.sql":          "d91729ec63c3fa4132f4af9fc19325d2077a135f4116d7bdd13178a6bfa2e1d5",
-	"0003_catalog.sql":       "42834b8f62df9727bea686bbc02030f1b9af0de2a6c61a59050be72399c7b7fd",
-	"0004_settings.sql":      "9d312b17c391dc7e4a4059ac2c302d4affa381b5955fc1038dedb099e74bfc1f",
-	"0005_routed.sql":        "e3eeb662f78b5142f23729d69fc59db332fc04305f1618269347e06a5d2a8a4c",
-	"0006_intake.sql":        "e688d90185ae70c7ced94f775124d7e599961f50fa050a7f1b83c3378f728b38",
-	"0007_snake_case.sql":    "e062bcc40080d381813dd635786a8185e61f21306fcc7116d1785d64604101c4",
-	"0008_pictures.sql":      "d929c1b132877f5cc1843adcc2217fb56fc2636ddb496dd4ba0779626c513f83",
-	"0009_artist_photos.sql": "e5ece622f09adbe45de16e4d2f0f939f2c4e04ff5332dc459a5e2485a48828d8",
-	"0010_picture_walks.sql": "1d2e2f7dae806ec8e19d7db5f46fc964b91e44cc3d96af3649902b29692225e2",
-	"0011_gate_facts.sql":    "18bd2406eabc15bf00cab9036f8b49a51ec31dff33a76ebade5bc3833af19cc0",
-	"0012_catalog.sql":       "47503c10e3a2e49c62c3e118cdda93c0f7e4afe5c54a684c5bd0f6b7762330cb",
-	"0013_matched.sql":       "2a2a8abf61235efd0c1d3bf6cbb6eb8c92273a0a24d64a3a81f6b945a3130926",
-	"0014_cover_hash.sql":    "5459d44b654f4d29bfec92601069de2e94c00587bb7bfb0c1d7afc880cc5dcb9",
-	"0015_origin.sql":        "2d428f4b58728f26d055d5a4093be5b3fc9d42aabdf0e0bc8dd47cfce467daf1",
-	"0016_app_passwords.sql": "f8569da9dd074c92e70df9faf89fed43294eaed91a89ad77683492773d0b37b7", // a file hash; gitleaks:allow
-	"0017_wire_ids.sql":      "76282db5e49bccd382fd199a2ec328e7fdec8c6ac4427219655ac012ebe8a639", // a file hash; gitleaks:allow
-	"0018_search.sql":        "e68dcc46d147425b20fb45facafa001c02b453678be4f78dfde9b768d08b4c7a", // a file hash; gitleaks:allow
-	"0019_served.sql":        "e5c284da56f8109e39a41cc6fc7b000e2722380c43c529faa44b1d006436ce10", // a file hash; gitleaks:allow
-	"0020_shares.sql":        "643e44a4de618d284446da20ba4ee5d23ccee076f4496f2f888999752c95de47", // a file hash; gitleaks:allow
-	"0021_member_state.sql":  "8d8b4f87d05ab2a9cd269f89671af5cb9e4adaa1a08e0cd514eb994e71bae535", // a file hash; gitleaks:allow
-	"0022_share_lookup.sql":  "5783b32f85fc631245b41d5ddb83411094f7c28a9a6e7e63d0ed5f50bba2b862", // a file hash; gitleaks:allow
+	"0001_ledger.sql":              "9c0accd382e16f0a546ade4e76231c2235977e27bfc30106f69fa4516566291a",
+	"0002_jobs.sql":                "d91729ec63c3fa4132f4af9fc19325d2077a135f4116d7bdd13178a6bfa2e1d5",
+	"0003_catalog.sql":             "42834b8f62df9727bea686bbc02030f1b9af0de2a6c61a59050be72399c7b7fd",
+	"0004_settings.sql":            "9d312b17c391dc7e4a4059ac2c302d4affa381b5955fc1038dedb099e74bfc1f",
+	"0005_routed.sql":              "e3eeb662f78b5142f23729d69fc59db332fc04305f1618269347e06a5d2a8a4c",
+	"0006_intake.sql":              "e688d90185ae70c7ced94f775124d7e599961f50fa050a7f1b83c3378f728b38",
+	"0007_snake_case.sql":          "e062bcc40080d381813dd635786a8185e61f21306fcc7116d1785d64604101c4",
+	"0008_pictures.sql":            "d929c1b132877f5cc1843adcc2217fb56fc2636ddb496dd4ba0779626c513f83",
+	"0009_artist_photos.sql":       "e5ece622f09adbe45de16e4d2f0f939f2c4e04ff5332dc459a5e2485a48828d8",
+	"0010_picture_walks.sql":       "1d2e2f7dae806ec8e19d7db5f46fc964b91e44cc3d96af3649902b29692225e2",
+	"0011_gate_facts.sql":          "18bd2406eabc15bf00cab9036f8b49a51ec31dff33a76ebade5bc3833af19cc0",
+	"0012_catalog.sql":             "47503c10e3a2e49c62c3e118cdda93c0f7e4afe5c54a684c5bd0f6b7762330cb",
+	"0013_matched.sql":             "2a2a8abf61235efd0c1d3bf6cbb6eb8c92273a0a24d64a3a81f6b945a3130926",
+	"0014_cover_hash.sql":          "5459d44b654f4d29bfec92601069de2e94c00587bb7bfb0c1d7afc880cc5dcb9",
+	"0015_origin.sql":              "2d428f4b58728f26d055d5a4093be5b3fc9d42aabdf0e0bc8dd47cfce467daf1",
+	"0016_app_passwords.sql":       "f8569da9dd074c92e70df9faf89fed43294eaed91a89ad77683492773d0b37b7", // a file hash; gitleaks:allow
+	"0017_wire_ids.sql":            "76282db5e49bccd382fd199a2ec328e7fdec8c6ac4427219655ac012ebe8a639", // a file hash; gitleaks:allow
+	"0018_search.sql":              "e68dcc46d147425b20fb45facafa001c02b453678be4f78dfde9b768d08b4c7a", // a file hash; gitleaks:allow
+	"0019_served.sql":              "e5c284da56f8109e39a41cc6fc7b000e2722380c43c529faa44b1d006436ce10", // a file hash; gitleaks:allow
+	"0020_shares.sql":              "643e44a4de618d284446da20ba4ee5d23ccee076f4496f2f888999752c95de47", // a file hash; gitleaks:allow
+	"0021_member_state.sql":        "8d8b4f87d05ab2a9cd269f89671af5cb9e4adaa1a08e0cd514eb994e71bae535", // a file hash; gitleaks:allow
+	"0022_share_lookup.sql":        "5783b32f85fc631245b41d5ddb83411094f7c28a9a6e7e63d0ed5f50bba2b862", // a file hash; gitleaks:allow
+	"0023_removal_ends_access.sql": "908e8935be175520e1a7fc3f399ddaf73f7828f51ec1d724288d6df4fb2f559b", // a file hash; gitleaks:allow
 }
 
 // TestSchemaMigrationHashPins asserts readMigrations, which every
