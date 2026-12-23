@@ -41,7 +41,6 @@ live region.
   import Mark from './Mark.svelte';
   import Menu from './Menu.svelte';
   import { endSession, me, readMe } from '#lib/api/me.svelte.js';
-  import { serverURL } from '#lib/api/request.js';
   import { announceFeedback, failureFeedback } from '#lib/feedback.js';
   import { createThemeToggle } from '#lib/theme.svelte.js';
   import { SIGN_OUT_CONTROL, THEME_TOGGLE_LABEL } from '#lib/copy/deck.js';
@@ -52,12 +51,10 @@ live region.
     label: string;
   }
 
-  // `resolve` types only the routes this build holds, which `playlists` is
-  // not yet; `serverURL` composes the same base.
   const PLACES: Place[] = [
     { href: resolve('upload'), label: MEMBER_STATE.nav_add },
     { href: resolve('albums'), label: MEMBER_STATE.nav_albums },
-    { href: serverURL('playlists'), label: MEMBER_STATE.nav_playlists },
+    { href: resolve('playlists'), label: MEMBER_STATE.nav_playlists },
     { href: resolve('app-passwords'), label: MEMBER_STATE.nav_apps }
   ];
 

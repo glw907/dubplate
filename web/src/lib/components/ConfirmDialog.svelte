@@ -57,7 +57,8 @@ moves focus itself, once it has settled.
   }
 </script>
 
-<dialog class="modal" role="alertdialog" aria-labelledby={questionId} bind:this={dialog} onclose={closed}>
+<!-- `mt-0`, since a `flow` parent would push the whole layer, its backdrop included, down by the flow space. -->
+<dialog class="modal mt-0" role="alertdialog" aria-labelledby={questionId} bind:this={dialog} onclose={closed}>
   <div class="modal-box">
     {#if question}
       <p id={questionId}>{question}</p>

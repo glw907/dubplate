@@ -953,6 +953,50 @@
   }
 
   /*
+   * A group that takes several answers. Its grid runs 1px past the
+   * frame's end and bottom, where the last hairlines are cut off. A
+   * chosen answer keeps the tint and drops the rule, which would double
+   * between two chosen neighbors, and its checkbox takes the ink instead.
+   */
+  :where(.choice-many) {
+    display: block;
+    overflow: hidden;
+  }
+
+  :where(.choice-many > .choice-grid) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr));
+    margin: 0 -1px -1px 0;
+  }
+
+  :where(.choice-grid > .choice) {
+    gap: 0.75rem;
+    border-top: 0;
+    box-shadow:
+      1px 0 0 0 color-mix(in oklab, var(--keyline-base) 30%, transparent),
+      0 1px 0 0 color-mix(in oklab, var(--keyline-base) 30%, transparent);
+  }
+
+  /* An odd last answer spans the row, so no empty cell reads as a missing one. */
+  :where(.choice-grid > .choice:last-child:nth-child(odd)) {
+    grid-column: 1 / -1;
+  }
+
+  /* The ring sits inside the answer, since the frame would cut it off outside. */
+  :where(.choice-grid > .choice:has(:focus-visible)) {
+    outline-offset: -3px;
+  }
+
+  :where(.choice-grid .checkbox:focus-visible) {
+    outline: none;
+  }
+
+  :where(.choice-grid .checkbox:checked) {
+    border-color: var(--ink-primary);
+    color: var(--ink-primary);
+  }
+
+  /*
    * Only the button press moves here; W9.3's global kill switch
    * (`daisyui-overrides.css`) stops every transition and animation.
    */

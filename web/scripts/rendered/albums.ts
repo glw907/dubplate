@@ -9,11 +9,23 @@
  * answer nothing themselves. The scene rows write a screenshot each under
  * `rendered-captures/albums/`, named for the mockup's captures.
  */
-import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
 import type { BrowserContext, Locator, Page } from 'playwright';
 import { API_REFUSALS, GENERIC_FAILURE, RETRY_CONTROL } from '../../src/lib/copy/deck.ts';
-import { appears, captureScene, guardedRow, politeAnnouncement, same, showsHeading, type Kit, type RowResult } from './rows.ts';
+import {
+  action,
+  alertText,
+  answerCovers,
+  appears,
+  captureScene,
+  focused,
+  guardedRow,
+  openAs,
+  politeAnnouncement,
+  reported,
+  same,
+  type Kit,
+  type RowResult
+} from './rows.ts';
 
 const SCENE_DIR = 'rendered-captures/albums';
 
@@ -21,13 +33,6 @@ const SCENE_DIR = 'rendered-captures/albums';
 const WIDTHS = [390, 1280];
 const DESKTOP = { width: 1280, height: 900 };
 const NOW = new Date('2026-12-20T20:00:00Z');
-
-/** The covers the mockup's scenes show, by the hash the fixture gives each. */
-const COVERS: Record<string, string> = {
-  ['a'.repeat(64)]: 'the-skatalites-live-at-fabrik-hamburg.webp',
-  ['b'.repeat(64)]: 'millie-small-arrives-at-schiphol.webp'
-};
-const COVERS_DIR = new URL('../../../docs/research/2026-12-09-uploader-mockup/img/covers/', import.meta.url);
 
 /** One album as `list_my_albums` answers it (`ops.NotedAlbum`). */
 interface WireAlbum {
@@ -91,37 +96,17 @@ async function serve(context: BrowserContext, list: WireAlbum[]): Promise<Served
     if (album !== undefined) album.note = body.note.trim();
     return route.fulfill(json({}));
   });
-  await context.route('**/pictures/*.jpg', async (route) => {
-    const name = COVERS[/([0-9a-f]{64})\.jpg$/.exec(route.request().url())?.[1] ?? ''];
-    if (name === undefined) return route.abort();
-    return route.fulfill({ status: 200, contentType: 'image/webp', body: await readFile(fileURLToPath(new URL(name, COVERS_DIR))) });
-  });
+  await answerCovers(context);
   return served;
 }
 
-/** Signs `context` in, opens the page at `viewport`, and waits for its list or its empty line. */
-async function openPage(
-  kit: Kit,
-  context: BrowserContext,
-  viewport: { width: number; height: number },
-  kind: 'admin' | 'member' = 'member'
-): Promise<{ page: Page; ready: boolean }> {
-  await kit.signIn(context, kind);
-  const { page } = await kit.visit(context, 'albums');
-  await page.setViewportSize(viewport);
-  const ready = (await showsHeading(page, 'Your albums')) && (await appears(page.locator('main:not([aria-busy])')));
-  return { page, ready };
-}
+const openPage = (kit: Kit, context: BrowserContext, viewport: { width: number; height: number }, kind: 'admin' | 'member' = 'member') =>
+  openAs(kit, context, kind, 'albums', 'Your albums', viewport);
 
 const rowOf = (page: Page, title: string) => page.locator('main ul.list > li').filter({ has: page.getByText(title, { exact: true }) });
-const action = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const fieldOf = (row: Locator) => row.getByRole('textbox');
-const alertText = async (page: Page) => (await page.locator('main .alert').allTextContents()).map((t) => t.trim());
 /** Presses a form's button by its name. */
 const press = (row: Locator, name: string) => row.getByRole('button', { name, exact: true }).click();
-/** Whether an alert saying `text` shows above the list. */
-const reported = (page: Page, text: string) => appears(page.locator('main .alert').filter({ hasText: text }));
-const focused = (locator: Locator) => locator.evaluate((el) => el === document.activeElement);
 
 /** Leaves a filled field unfocused and scrolled to its first line, as the mockup draws it. */
 const toTop = (field: Locator) =>

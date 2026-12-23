@@ -6,11 +6,14 @@ A printed square for a picture: the identity's printed object rule at the
 the record's label showing through, the no-cover sleeve's face at
 thumbnail size, hidden from assistive technology since the line beside it
 says the picture is missing.
+
+A list of pictures, such as a playlist's covers, shows its first four as a
+two by two grid, or its first one whole when it holds fewer.
 -->
 <script lang="ts">
   interface Props {
-    /** The picture's URL, or null for the blank square. */
-    src: string | null;
+    /** The picture's URL, a list of them, or null for the blank square; an empty list is blank too. */
+    src: string | readonly string[] | null;
     /** The image's text alternative; empty where the line beside it names the artist. */
     alt?: string;
     /** The square's side: 56 px leading a list's row, 40 px in a row's line, 36 px in a compilation's strip, or the width of its cell. */
@@ -20,11 +23,19 @@ says the picture is missing.
   let { src, alt = '', size = 'md' }: Props = $props();
 
   const side = $derived({ sm: 'size-9', md: 'size-10', lg: 'size-14', fill: 'w-full aspect-square' }[size]);
+  const pictures = $derived(typeof src === 'string' ? [src] : (src ?? []));
 </script>
 
-{#if src !== null}
+{#if pictures.length >= 4}
+  <span class={['thumb printed mosaic', side]}>
+    <!-- Each `alt` holds the one name the square has, so only the first says it. -->
+    {#each pictures.slice(0, 4) as picture, i}
+      <img loading={size === 'lg' ? 'lazy' : undefined} src={picture} alt={i === 0 ? alt : ''} decoding="async" />
+    {/each}
+  </span>
+{:else if pictures.length > 0}
   <!-- A list row's picture waits until it nears the screen. `loading` comes first, or setting `src` would start the fetch. -->
-  <img loading={size === 'lg' ? 'lazy' : undefined} class={['thumb printed', side]} {src} {alt} title={alt || undefined} decoding="async" />
+  <img loading={size === 'lg' ? 'lazy' : undefined} class={['thumb printed', side]} src={pictures[0]} {alt} title={alt || undefined} decoding="async" />
 {:else}
   <span class={['thumb printed blank', side, size === 'lg' && 'large']} aria-hidden="true"></span>
 {/if}
@@ -36,6 +47,17 @@ says the picture is missing.
     object-fit: cover;
     border-color: var(--color-base-content);
     border-radius: 2px;
+  }
+  .thumb.mosaic {
+    display: grid;
+    grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+    overflow: hidden;
+    background-color: var(--color-base-300);
+  }
+  .thumb.mosaic > img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
   .blank {
     display: grid;

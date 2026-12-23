@@ -1,6 +1,6 @@
 <!--
 @component
-One question with one answer, drawn as one frame (the visual identity
+One question with one answer, or with any number of them, drawn as one frame (the visual identity
 spec's level tier): DaisyUI's `fieldset` layout with its legend line
 asking the question, then one row per answer, each a label around a
 native radio. The question is one named radio group, never a fieldset
@@ -17,31 +17,42 @@ both lines as their description, so the error is read wherever focus
 lands, and the group carries an error as `aria-invalid`: ARIA gives that
 state to the radio group, never the radio. `children` renders last, for
 a follow-on field that belongs to the same question.
+
+With `multiple` any number of answers may be chosen, none included, and
+`chosen` holds their values in the choices' order. Each answer then leads
+with a visible native checkbox, takes the tint without the chosen rule,
+and flows into two columns where both fit. The hint comes before the
+answers, since it says what choosing one does.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import Icon from './Icon.svelte';
   import type { IconName } from '#lib/icons.js';
 
-  /** One answer: what the form submits, what it says, and its icon. */
+  /** One answer: what the form submits, what it says, and its icon, which a `multiple` group's checkbox replaces. */
   export interface Choice {
     value: string;
     label: string;
-    icon: IconName;
+    icon?: IconName;
   }
 
   interface Props {
     /** The question, read as the group's accessible name. */
     legend: string;
-    /** The form field name every radio shares; unique on the page. */
+    /** The form field name every answer shares; unique on the page. */
     name: string;
     choices: Choice[];
+    /** The chosen answer's value, where one answer is asked for. */
     value?: string;
+    /** Whether any number of answers may be chosen; `required` then has no effect. */
+    multiple?: boolean;
+    /** The chosen answers' values, where `multiple` is set. */
+    chosen?: string[];
     required?: boolean;
     disabled?: boolean;
     /** What the question is about, added to its name for screen readers alone, where one page asks it more than once. */
     context?: string;
-    /** Why the answer is wanted, shown under the answers. */
+    /** Why the answer is wanted, shown under the answers, or over them in a `multiple` group. */
     hint?: string;
     /** What is wrong with the answer, or empty when nothing is. */
     error?: string;
@@ -53,6 +64,8 @@ a follow-on field that belongs to the same question.
     name,
     choices,
     value = $bindable(),
+    multiple = false,
+    chosen = $bindable([]),
     required = false,
     disabled = false,
     context = '',
@@ -67,39 +80,57 @@ a follow-on field that belongs to the same question.
   const describedBy = $derived([error ? errorId : '', hint ? hintId : ''].filter(Boolean).join(' ') || undefined);
 </script>
 
+{#snippet hintLine()}
+  {#if hint}
+    <p id={hintId} class="text-sm whitespace-normal opacity-80">{hint}</p>
+  {/if}
+{/snippet}
+
 <div class="fieldset min-w-0 gap-2 p-0 text-sm">
-  <p id={legendId} class="fieldset-legend">{legend}{#if context}<span class="sr-only">: {context}</span>{/if}</p>
+  <p id={legendId} class={['fieldset-legend', multiple && 'mb-0 min-w-0 py-0 leading-normal break-words']}>{legend}{#if context}<span class="sr-only">: {context}</span>{/if}</p>
   {#if error}
     <p id={errorId} class="text-sm font-semibold whitespace-normal text-ink-error">{error}</p>
   {/if}
-  <div
-    class="choice-group"
-    role="radiogroup"
-    aria-labelledby={legendId}
-    aria-describedby={describedBy}
-    aria-invalid={error ? 'true' : undefined}
-    aria-required={required ? 'true' : undefined}
-  >
-    {#each choices as choice (choice.value)}
-      <label class="choice">
-        <input
-          type="radio"
-          class="absolute inset-0 m-0 size-full cursor-pointer appearance-none opacity-0 disabled:cursor-not-allowed"
-          {name}
-          value={choice.value}
-          {required}
-          {disabled}
-          aria-describedby={describedBy}
-          bind:group={value}
-        />
-        <Icon name={choice.icon} size={18} />
-        <span>{choice.label}</span>
-        <span class="choice-check"><Icon name="check" size={18} /></span>
-      </label>
-    {/each}
-  </div>
-  {#if hint}
-    <p id={hintId} class="text-sm whitespace-normal opacity-80">{hint}</p>
+  {#if multiple}
+    {@render hintLine()}
+    <div class="choice-group choice-many" role="group" aria-labelledby={legendId} aria-describedby={describedBy}>
+      <div class="choice-grid">
+        {#each choices as choice (choice.value)}
+          <label class="choice">
+            <input type="checkbox" class="checkbox" {name} value={choice.value} {disabled} bind:group={chosen} />
+            <span class="min-w-0 py-1 break-words">{choice.label}</span>
+          </label>
+        {/each}
+      </div>
+    </div>
+  {:else}
+    <div
+      class="choice-group"
+      role="radiogroup"
+      aria-labelledby={legendId}
+      aria-describedby={describedBy}
+      aria-invalid={error ? 'true' : undefined}
+      aria-required={required ? 'true' : undefined}
+    >
+      {#each choices as choice (choice.value)}
+        <label class="choice">
+          <input
+            type="radio"
+            class="absolute inset-0 m-0 size-full cursor-pointer appearance-none opacity-0 disabled:cursor-not-allowed"
+            {name}
+            value={choice.value}
+            {required}
+            {disabled}
+            aria-describedby={describedBy}
+            bind:group={value}
+          />
+          {#if choice.icon}<Icon name={choice.icon} size={18} />{/if}
+          <span>{choice.label}</span>
+          <span class="choice-check"><Icon name="check" size={18} /></span>
+        </label>
+      {/each}
+    </div>
+    {@render hintLine()}
   {/if}
   {@render children?.()}
 </div>
