@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -1061,13 +1062,13 @@ func TestWriteDropsVorbisPictures(t *testing.T) {
 	}{
 		{"replace", []Picture{{Type: 3, Data: []byte{0xFF, 0xD8, 0xFF}}}, stripped},
 		{"strip", []Picture{}, stripped},
-		{"keep", nil, append(append([]string(nil), keys...), stripped...)},
+		{"keep", nil, slices.Concat(keys, stripped)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			path := writeFixture(t, buildContainer([]testBlock{
 				{Type: blockStreamInfo, Payload: streamInfoPayload(44100, 2, 16, 1000)},
-				{Type: blockVorbisComment, Last: true, Payload: vorbisCommentPayload("v", append(append([]string(nil), keys...), "MYTAG=kept"))},
+				{Type: blockVorbisComment, Last: true, Payload: vorbisCommentPayload("v", slices.Concat(keys, []string{"MYTAG=kept"}))},
 			}, nil))
 
 			if err := Write(path, TagSet{Title: new("t")}, tt.pictures, 0o644); err != nil {
