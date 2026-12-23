@@ -97,7 +97,7 @@ answers, since it says what choosing one does.
 {/snippet}
 
 <div class="fieldset min-w-0 gap-2 p-0 text-sm">
-  <p id={legendId} class={['fieldset-legend', multiple && 'mb-0 min-w-0 py-0 leading-normal break-words']}>{legend}{#if context}<span class="sr-only">: {context}</span>{/if}</p>
+  <p id={legendId} class={['fieldset-legend', multiple && 'mb-0 min-w-0 py-0 leading-normal wrap-anywhere']}>{legend}{#if context}<span class="sr-only">: {context}</span>{/if}</p>
   {#if error}
     <p id={errorId} class="text-sm font-semibold whitespace-normal text-ink-error">{error}</p>
   {/if}

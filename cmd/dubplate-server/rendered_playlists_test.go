@@ -38,6 +38,7 @@ var renderedPlaylistsRows = []renderedRow{
 	{id: "playlists/draft", consumptions: 1},
 	{id: "playlists/keyboard", consumptions: 1},
 	{id: "playlists/narrow", consumptions: 1},
+	{id: "playlists/long-names", consumptions: 1},
 	{id: "playlists/covers-and-lengths", consumptions: 1},
 	{id: "playlists/real-server", consumptions: 2},
 }

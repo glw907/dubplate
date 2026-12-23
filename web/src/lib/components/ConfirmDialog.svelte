@@ -61,7 +61,7 @@ moves focus itself, once it has settled.
 <dialog class="modal mt-0" role="alertdialog" aria-labelledby={questionId} bind:this={dialog} onclose={closed}>
   <div class="modal-box">
     {#if question}
-      <p id={questionId}>{question}</p>
+      <p id={questionId} class="wrap-anywhere">{question}</p>
     {/if}
     <div class="modal-action">
       <!-- Cancel takes focus on open: the safe default for a change nobody can take back. -->

@@ -49,7 +49,13 @@ page while the save was on its way.
     sending = true;
     try {
       const failure = await setEditors(playlist, editors);
-      if (failure === null) await close();
+      if (failure === null) {
+        await close();
+        return null;
+      }
+      // The form leaves with the last other member, and the focus with it.
+      await tick();
+      if (members.length === 0 && document.activeElement === document.body) button?.focus();
       return failure;
     } finally {
       sending = false;

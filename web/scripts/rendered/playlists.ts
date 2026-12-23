@@ -301,8 +301,8 @@ const SCENES: Scene[] = [
  *   the row, and moves focus to the section's heading.
  * - `playlists/save-refused`: a busy server's refusal shows in the form
  *   and keeps the choice; a chosen member who has gone leaves the answers,
- *   and the next save goes through; a playlist gone from view never reads
- *   as a member.
+ *   and the next save goes through; with no member left, focus goes to the
+ *   row's action; a playlist gone from view never reads as a member.
  * - `playlists/leave-refused`: a refused leave says so, keeps the row, and
  *   puts focus back on its action.
  * - `playlists/session-ended`: either write after the session ended offers
@@ -312,10 +312,13 @@ const SCENES: Scene[] = [
  * - `playlists/draft`: closing the panel with its action keeps the choice,
  *   and Cancel drops it and puts focus back.
  * - `playlists/keyboard`: each answer is a tab stop that Space checks, its
- *   ring is drawn inside the frame, and Enter saves.
+ *   ring is drawn inside the frame, and Enter saves, with focus on Save
+ *   until the answer.
  * - `playlists/narrow`: at 320px nothing scrolls sideways, every control
  *   is 44px, the answers take one column, and each icon keeps its action's
  *   name; at 1280px they take two, an odd last one spanning both.
+ * - `playlists/long-names`: at 320px a long name with no spaces wraps in
+ *   the panel, the alert, and the dialog.
  * - `playlists/covers-and-lengths`: the square for no cover, one, three,
  *   and four, the grid's four quarters equal; and a length's words.
  * - `playlists/real-server`: the admin names the member an editor in the
@@ -457,8 +460,13 @@ export async function playlistsRows(kit: Kit): Promise<void> {
     served.refuse = null;
     await press(form, 'Save');
     const saved = await reported(page, 'June and Rob can now edit Sunday dub.');
+    list.members = [];
+    served.refuse = { status: 400, code: 'invalid_request', detail: 'unknown_member' };
+    await press(await openPanel(page, 'Sunday dub'), 'Save');
+    const alone = await appears(form.getByText('There are no other members yet.', { exact: true }));
+    const held = await focused(action(page, 'Who can edit Sunday dub'));
     return {
-      fixture: served.sets.length === 4,
+      fixture: served.sets.length === 5,
       property:
         busy &&
         same(kept, ['Ana', 'Rob', 'Tomas']) &&
@@ -467,8 +475,10 @@ export async function playlistsRows(kit: Kit): Promise<void> {
         gone &&
         cleared &&
         saved &&
-        same(served.sets.at(-1)?.user_ids, ['june', 'rob']),
-      detail: `writes ${JSON.stringify(served.sets)}; busy line ${busy}, kept ${JSON.stringify(kept)}; unknown member ${unknown}, then ${JSON.stringify(left)}; a playlist out of view ${gone}, its line gone on choosing ${cleared}; saved ${saved}`
+        same(served.sets.at(-2)?.user_ids, ['june', 'rob']) &&
+        alone &&
+        held,
+      detail: `writes ${JSON.stringify(served.sets)}; busy line ${busy}, kept ${JSON.stringify(kept)}; unknown member ${unknown}, then ${JSON.stringify(left)}; a playlist out of view ${gone}, its line gone on choosing ${cleared}; saved ${saved}; the last member gone ${alone}, focus on the action ${held}`
     };
   });
 
@@ -504,6 +514,9 @@ export async function playlistsRows(kit: Kit): Promise<void> {
     await confirmLeave(page);
     const leaveSaid = await appears(alert);
     const leaveLink = await signIn();
+    // Another row's Leave, pressed and cancelled, takes neither the retry nor its focus.
+    await action(page, 'Leave Rob’s deep cuts').click();
+    await page.locator('dialog[open]').getByRole('button', { name: 'Cancel', exact: true }).click();
     served.refuse = null;
     await action(page, RETRY_CONTROL).click();
     const left = await reported(page, 'You left Lovers rock for Mara.');
@@ -578,12 +591,16 @@ export async function playlistsRows(kit: Kit): Promise<void> {
       return { label: `${label.outlineStyle} ${label.outlineWidth} ${label.outlineOffset}`, box: getComputedStyle(el).outlineStyle };
     });
     await page.keyboard.press('Space');
+    const { promise, resolve: release } = Promise.withResolvers<void>();
+    served.hold = promise;
     await page.keyboard.press('Enter');
+    const waiting = (await appears(form.locator('button[type="submit"][aria-disabled="true"]'))) && (await focused(form.getByRole('button', { name: 'Save', exact: true })));
+    release();
     const saved = await reported(page, 'Tomas can now edit Kitchen ska.');
     const back = await focused(action(page, 'Who can edit Kitchen ska'));
     return {
-      property: same(stops, ['Ana', 'June', 'Mara', 'Rob', 'Tomas']) && same(ring, { label: 'solid 2px -3px', box: 'none' }) && saved && back && served.sets.length === 1,
-      detail: `tab stops ${JSON.stringify(stops)}; ring ${JSON.stringify(ring)}; saved by Enter ${saved}, focus back ${back}, writes ${served.sets.length}`
+      property: same(stops, ['Ana', 'June', 'Mara', 'Rob', 'Tomas']) && same(ring, { label: 'solid 2px -3px', box: 'none' }) && waiting && saved && back && served.sets.length === 1,
+      detail: `tab stops ${JSON.stringify(stops)}; ring ${JSON.stringify(ring)}; focus on Save while it is sent ${waiting}; saved by Enter ${saved}, focus back ${back}, writes ${served.sets.length}`
     };
   });
 
@@ -605,6 +622,29 @@ export async function playlistsRows(kit: Kit): Promise<void> {
       // The last answer is the frame less its two 2px borders, plus the 1px the grid runs past it.
       property: same(wide, { columns: 2, last: -3 }) && slim.columns === 1 && width === 320 && sizes.length === 12 && sizes.every(([w, h]) => w >= 44 && h >= 44) && same(icons, [1, 1]),
       detail: `at 1280 ${JSON.stringify(wide)}; at 320 ${JSON.stringify(slim)}, page width ${width}; controls ${JSON.stringify(sizes)}; icons drawn ${JSON.stringify(icons)}`
+    };
+  });
+
+  await guardedRow(kit, 'playlists/long-names', async (context) => {
+    const long = 'Kitchen_ska_and_rocksteady_favourites_2026_volume_two';
+    await serve(context, { yours: [own(wire('mine', long, 1, 4, ''))], shared: [sharedBy('Ana', wire('theirs', `${long}_shared`, 1, 4, ''))], members: [memberNamed(`${long}_member`)] });
+    const { page, ready } = await openPage(kit, context, { width: 320, height: 900 });
+    /** How far the widest text or box in `scope` reaches past the screen's end or its own scroller's. */
+    const over = (scope: Locator) => scope.evaluate((el) => Math.max(0, document.documentElement.scrollWidth - innerWidth, el.scrollWidth - el.clientWidth));
+    const form = await openPanel(page, long);
+    const panel = await over(form.locator('form'));
+    await form.getByRole('checkbox').check();
+    await press(form, 'Save');
+    const saved = await reported(page, `can now edit ${long}.`);
+    const alert = await over(page.locator('main .alert'));
+    await action(page, `Leave ${long}_shared`).click();
+    const box = page.locator('dialog[open] .modal-box');
+    const asked = await appears(box);
+    const dialog = await over(box);
+    return {
+      fixture: ready && saved && asked,
+      property: same([panel, alert, dialog], [0, 0, 0]),
+      detail: `px past the edge: panel ${panel}, alert ${alert}, dialog ${dialog}`
     };
   });
 

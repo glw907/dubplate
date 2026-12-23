@@ -44,7 +44,7 @@ the tone's ink, the body, then the actions in a wrapping row.
         <p
           id={titleId}
           class={[
-            'font-semibold',
+            'font-semibold wrap-anywhere',
             tone === 'success' && 'text-ink-success',
             tone === 'warning' && 'text-ink-warning',
             tone === 'error' && 'text-ink-error'

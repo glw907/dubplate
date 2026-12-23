@@ -48,12 +48,12 @@ session included, which offers a sign-in in a new tab.
     if (sending) return;
     clearAnnouncements();
     failed = null;
+    // The answers are disabled while the save is on its way, and "Try again" leaves with its notice.
+    saveButton?.focus();
     const failure = await save(members.filter((member) => chosen.includes(member.userId)));
     if (failure === null) return;
     failed = noticeOf(failure, send);
     announceFeedback(failed);
-    // Focus falls to the body when the control that sent the form was disabled by the send or left with the notice.
-    if (document.activeElement === document.body) saveButton?.focus();
   }
 
   function submit(event: SubmitEvent): void {

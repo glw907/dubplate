@@ -39,16 +39,17 @@ action. A member who has moved on meanwhile keeps their place.
     pending = playlist;
   }
 
-  async function leave(playlist: SharedPlaylist): Promise<void> {
+  /** Leaves `playlist`, asked for by the action `from`, which a retry keeps however many others were pressed since. */
+  async function leave(playlist: SharedPlaylist, from: HTMLElement | null): Promise<void> {
     if (leaving) return;
     leaving = true;
     leaveFailed = null;
     // Before the write, since the dialog's close, or the notice's going on a retry, can leave focus on the body.
-    opener?.focus();
+    from?.focus();
     const failure = await list.leave(playlist);
     leaving = false;
     if (failure !== null) {
-      leaveFailed = noticeOf(failure, () => leave(playlist));
+      leaveFailed = noticeOf(failure, () => leave(playlist, from));
       announceFeedback(leaveFailed);
       return;
     }
@@ -111,7 +112,7 @@ action. A member who has moved on meanwhile keeps their place.
     confirmLabel={MEMBER_STATE.pl_leave_confirm}
     {opener}
     onconfirm={() => {
-      if (pending) void leave(pending);
+      if (pending) void leave(pending, opener);
     }}
     onclose={() => (pending = null)}
   />
