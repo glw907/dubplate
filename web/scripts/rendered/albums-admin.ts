@@ -260,7 +260,7 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
     };
   });
 
-  await row('albums-admin/search-overtaken', anas(60), '60 albums', async (page, _served, context) => {
+  await row('albums-admin/search-overtaken', anas(60), '60 albums', async (page, served, context) => {
     /** Holds the next read, and answers what waits for it to leave and what lets it land. */
     const holdNext = async () => {
       const wait = held();
@@ -285,7 +285,7 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
     await finder(page).fill('Number 60');
     const one = await appears(countLine(page, '1 album'));
     await late.land();
-    const afterMore = (await linesOf(page)).length;
+    const afterMore = { rows: (await linesOf(page)).length, asked: served.reads.map((r) => [r.search, r.offset]) };
     const slow = await holdNext();
     await finder(page).fill('Number 5');
     await slow.sent;
@@ -294,8 +294,8 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
     await slow.land();
     const titles = (await linesOf(page)).map((lines) => lines[1]);
     return {
-      property: one && afterMore === 1 && same(titles, ['Number 42']),
-      detail: `one album found ${one}, rows once the late page landed ${afterMore}; rows once the late search landed ${JSON.stringify(titles)}`
+      property: one && same(afterMore, { rows: 1, asked: [[undefined, 0], ['', 0], ['Number 60', 0], ['', 50]] }) && same(titles, ['Number 42']),
+      detail: `one album found ${one}, once the late page landed ${JSON.stringify(afterMore)}; rows once the late search landed ${JSON.stringify(titles)}`
     };
   });
 
