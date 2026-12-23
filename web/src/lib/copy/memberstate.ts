@@ -40,13 +40,17 @@ export const MEMBER_STATE = {
   al_count: (n: number): string => (n === 1 ? '1 album' : `${n.toLocaleString('en-US')} albums`),
   al_more: 'Show more',
   al_shown: (n: number, total: number): string => `Showing ${n} of ${total.toLocaleString('en-US')}`,
-  /** When an album came in and where from; `who` added it, null for the reader. */
-  al_meta: (when: string, src: string, who: string | null): string => {
+  /**
+   * When an album came in and where from. `who` added it, null for the
+   * reader, whom `byYou` names in a list that holds other members' albums.
+   */
+  al_meta: (when: string, src: string, who: string | null, byYou = false): string => {
     const whose = who === null ? 'your' : `${who}’s`;
     const things: Record<string, string | undefined> = { cd: 'CD', vinyl: 'vinyl', bought: 'download', own_recording: 'own recording' };
     const thing = things[src];
-    if (thing !== undefined) return `Added ${when}, from ${whose} ${thing}`;
-    return who === null ? `Added ${when}` : `Added by ${who} on ${when}`;
+    const added = who === null && byYou ? 'Added by you' : 'Added';
+    if (thing !== undefined) return `${added} ${when}, from ${whose} ${thing}`;
+    return who === null ? `${added} ${when}` : `Added by ${who} on ${when}`;
   },
   al_write: 'Add note',
   al_edit: 'Edit note',

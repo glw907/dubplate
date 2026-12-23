@@ -17,7 +17,7 @@ saying so and, when there is a first step to take, the control for it.
 </script>
 
 <div class="flow">
-  <p>{message}</p>
+  <p class="wrap-anywhere">{message}</p>
   {#if action}
     <div>{@render action()}</div>
   {/if}

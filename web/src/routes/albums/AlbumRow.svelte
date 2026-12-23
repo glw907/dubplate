@@ -1,15 +1,17 @@
 <!--
 @component
-One album a member added: its cover, its names, when it came in and from
-where, and its note, cut to two lines. The row's one action opens the
-note's form under it (`NoteForm.svelte`); on a narrow row the action
-shows as a pencil alone, under the same accessible name.
+One album: its cover, its names, when it came in and from where, and its
+note, cut to two lines. The row's one action opens the note's form under
+it (`NoteForm.svelte`); on a narrow row the action shows as a pencil
+alone, under the same accessible name.
 
 Closing the form with that action keeps what was typed for the next
-opening, and Cancel drops it. While a note is on its way the form stays
-open, so its answer has somewhere to land and nothing typed after it is
-lost. A form that closes hands focus back to the action, unless the member had moved on to another part of the page while
-the note was on its way.
+opening, and Cancel drops it. The page's controller holds the open form
+and its text, so both outlive a row that a search or the other tab takes
+off the screen. While a note is on its way the form stays open, so its answer has
+somewhere to land and nothing typed after it is lost. A form that closes
+hands focus back to the action, unless the member had moved on to another
+part of the page while the note was on its way.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
@@ -21,51 +23,47 @@ the note was on its way.
   import Thumb from '#lib/components/Thumb.svelte';
   import { MEMBER_STATE } from '#lib/copy/memberstate.js';
   import { addedOn } from './added.js';
+  import type { Albums } from './albums.svelte.js';
   import NoteForm from './NoteForm.svelte';
 
   interface Props {
     /** The row's element id, which its parts' ids extend. */
     id: string;
     album: NotedAlbum;
-    /** The member's display name, which music apps show after the note. */
-    memberName: string;
-    /** Writes the album's note, blank to delete it; answers the failure, or null once it is saved. */
-    write: (album: NotedAlbum, note: string) => Promise<Failure | null>;
+    /** The page's controller, which writes the note and holds what the member typed. */
+    albums: Albums;
   }
 
-  let { id, album, memberName, write }: Props = $props();
+  let { id, album, albums }: Props = $props();
 
   const titleId = $derived(`${id}-title`);
   const actionId = $derived(`${id}-action`);
   const panelId = $derived(`${id}-panel`);
 
-  let open = $state(false);
-  /** What the member typed and has not saved, or null for the note as it stands. */
-  let draft = $state<string | null>(null);
-  let sending = $state(false);
+  const sending = $derived(albums.sending.has(album.albumId));
+
+  const open = $derived(albums.opened.has(album.albumId));
   let button = $state<HTMLButtonElement>();
+
+  const added = $derived(
+    MEMBER_STATE.al_meta(addedOn(album.addedAt, new Date()), album.source, album.yours ? null : album.adder, album.adder !== null)
+  );
 
   async function close(): Promise<void> {
     const held = document.getElementById(panelId)?.contains(document.activeElement) || document.activeElement === document.body;
-    open = false;
-    draft = null;
+    albums.close(album.albumId);
     await tick();
     if (held) button?.focus();
   }
 
   async function save(note: string): Promise<Failure | null> {
-    sending = true;
-    try {
-      const failure = await write(album, note);
-      if (failure === null) await close();
-      return failure;
-    } finally {
-      sending = false;
-    }
+    const failure = await albums.write(album, note);
+    if (failure === null) await close();
+    return failure;
   }
 
   function toggle(): void {
-    if (!sending) open = !open;
+    if (!sending) albums.toggle(album.albumId);
   }
 
   function cancel(): void {
@@ -74,7 +72,17 @@ the note was on its way.
 </script>
 
 {#snippet form()}
-  <NoteForm id={`${id}-note`} {album} {memberName} bind:draft {sending} describedBy={titleId} {save} {cancel} />
+  <NoteForm
+    id={`${id}-note`}
+    {album}
+    memberName={albums.name}
+    bind:draft={() => albums.drafts.get(album.albumId) ?? null, (text) => albums.draft(album.albumId, text)}
+    unsaved={albums.unsaved.get(album.albumId) ?? null}
+    {sending}
+    describedBy={titleId}
+    {save}
+    {cancel}
+  />
 {/snippet}
 
 <ListRow {id} tabindex={-1} aria-labelledby={titleId} dense leadWidth="3.5rem" panel={open ? form : undefined} {panelId}>
@@ -84,7 +92,7 @@ the note was on its way.
   {#snippet children()}
     <p class="leading-snug font-semibold break-words">{album.artist}</p>
     <p id={titleId} class="leading-snug break-words">{album.title}</p>
-    <p class="mt-0.5 text-sm opacity-80">{MEMBER_STATE.al_meta(addedOn(album.addedAt, new Date()), album.source, null)}</p>
+    <p class="mt-0.5 text-sm break-words opacity-80">{added}</p>
     {#if album.note !== '' && !open}
       <p class="mt-1.5 line-clamp-2 text-sm break-words">{album.note}</p>
     {/if}
