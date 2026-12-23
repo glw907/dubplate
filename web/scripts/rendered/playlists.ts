@@ -15,16 +15,20 @@ import {
   action,
   alertText,
   answerCovers,
+  answerWrite,
   appears,
   captureScene,
   coverHash,
   focused,
   guardedRow,
+  json,
   openAs,
   politeAnnouncement,
+  press,
   reported,
   resolvedColor,
   same,
+  type Answering,
   type Kit,
   type RowResult
 } from './rows.ts';
@@ -84,52 +88,37 @@ const mockup = (): WireList => ({
   members: ['Ana', 'June', 'Mara', 'Rob', 'Tomas'].map(memberNamed)
 });
 
-interface Served {
+interface Served extends Answering {
   /** The `list_playlists` requests so far. */
   reads: number;
   /** Every `set_playlist_editors` body the page sent, in order. */
   sets: { playlist_id: string; user_ids: string[] }[];
   /** Every playlist the page asked to leave, in order. */
   leaves: string[];
-  /** What either write answers next in place of going through, or null to let it. */
-  refuse: { status: number; code: string; detail?: string } | null;
-  /** What either write waits on before it answers, or null to answer at once. */
-  hold: Promise<void> | null;
 }
 
 /** Answers the page's operations and pictures in `context` over `list`. */
 async function serve(context: BrowserContext, list: WireList): Promise<Served> {
   const served: Served = { reads: 0, sets: [], leaves: [], refuse: null, hold: null };
-  const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
   await context.route('**/api/v1/get_me', (route) => route.fulfill(json({ display_name: 'Geoff', admin: false })));
   await context.route('**/api/v1/list_playlists', (route) => {
     served.reads += 1;
     return route.fulfill(json(list));
   });
-  /** Records a write, waits out the hold, and answers it, `apply` having changed `list` unless it is refused. */
-  const write = async <T>(name: string, record: (body: T) => void, apply: (body: T) => void): Promise<void> => {
-    await context.route(`**/api/v1/${name}`, async (route) => {
-      const body = route.request().postDataJSON() as T;
-      record(body);
-      await served.hold;
-      if (served.refuse !== null) {
-        const { status, ...error } = served.refuse;
-        return route.fulfill(json({ error }, status));
-      }
-      apply(body);
-      return route.fulfill(json({}));
-    });
-  };
-  await write<Served['sets'][number]>(
+  await answerWrite<Served['sets'][number]>(
+    context,
     'set_playlist_editors',
+    served,
     (body) => void served.sets.push(body),
     (body) => {
       const playlist = list.yours.find((p) => p.playlist_id === body.playlist_id);
       if (playlist !== undefined) playlist.editors = list.members.filter((m) => body.user_ids.includes(m.user_id));
     }
   );
-  await write<{ playlist_id: string }>(
+  await answerWrite<{ playlist_id: string }>(
+    context,
     'leave_playlist',
+    served,
     (body) => void served.leaves.push(body.playlist_id),
     (body) => {
       list.shared = list.shared.filter((p) => p.playlist_id !== body.playlist_id);
@@ -144,8 +133,6 @@ const openPage = (kit: Kit, context: BrowserContext, viewport: { width: number; 
 
 const rowOf = (page: Page, name: string) => page.locator('main ul.list > li').filter({ has: page.getByText(name, { exact: true }) });
 const boxOf = (scope: Locator, name: string) => scope.getByRole('checkbox', { name, exact: true });
-/** Presses a form's button by its name. */
-const press = (row: Locator, name: string) => row.getByRole('button', { name, exact: true }).click();
 
 /** Each section's rows, by its heading: a row's name, meta line, and who can edit it. */
 const linesOf = (page: Page) =>
@@ -531,11 +518,9 @@ export async function playlistsRows(kit: Kit): Promise<void> {
   await row('playlists/in-flight', async (page, served) => {
     /** Holds the next writes until the returned function runs. */
     const hold = (): (() => void) => {
-      let release: () => void = () => undefined;
-      served.hold = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      return release;
+      const { promise, resolve } = Promise.withResolvers<void>();
+      served.hold = promise;
+      return resolve;
     };
     const form = await openPanel(page, 'Sunday dub');
     await boxOf(form, 'Mara').check();

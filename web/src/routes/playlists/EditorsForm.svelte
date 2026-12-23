@@ -13,8 +13,8 @@ session included, which offers a sign-in in a new tab.
   import ChoiceGroup from '#lib/components/ChoiceGroup.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
   import { MEMBER_STATE } from '#lib/copy/memberstate.js';
-  import { announceFeedback, isSignedOut } from '#lib/feedback.js';
-  import { refusalOf } from './playlists.svelte.js';
+  import { announceFeedback } from '#lib/feedback.js';
+  import { noticeOf } from './playlists.svelte.js';
 
   interface Props {
     /** The answers' shared field name, which the form's other ids extend. */
@@ -50,7 +50,7 @@ session included, which offers a sign-in in a new tab.
     failed = null;
     const failure = await save(members.filter((member) => chosen.includes(member.userId)));
     if (failure === null) return;
-    failed = { ...refusalOf(failure), reauthenticate: isSignedOut(failure) ? { retry: send } : null };
+    failed = noticeOf(failure, send);
     announceFeedback(failed);
     // Focus falls to the body when the control that sent the form was disabled by the send or left with the notice.
     if (document.activeElement === document.body) saveButton?.focus();

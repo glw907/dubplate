@@ -15,14 +15,18 @@ import {
   action,
   alertText,
   answerCovers,
+  answerWrite,
   appears,
   captureScene,
   focused,
   guardedRow,
+  json,
   openAs,
   politeAnnouncement,
+  press,
   reported,
   same,
+  type Answering,
   type Kit,
   type RowResult
 } from './rows.ts';
@@ -65,37 +69,30 @@ const albums = (): WireAlbum[] => [
   wire('millie', 'Millie Small', 'My Boy Lollipop', 'gift', '2026-12-10T20:00:00Z', '', 'b'.repeat(64))
 ];
 
-interface Served {
+interface Served extends Answering {
   /** Every `set_album_note` body the page sent, in order. */
   writes: { album_id: string; note: string }[];
-  /** What `set_album_note` answers next in place of saving, or null to save. */
-  refuse: { status: number; code: string; detail?: string } | null;
-  /** What `set_album_note` waits on before it answers, or null to answer at once. */
-  hold: Promise<void> | null;
 }
 
 /** Answers the page's operations and pictures in `context` over `list`, 50 albums to a page as the server does. */
 async function serve(context: BrowserContext, list: WireAlbum[]): Promise<Served> {
   const served: Served = { writes: [], refuse: null, hold: null };
   await context.clock.setFixedTime(NOW);
-  const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
   await context.route('**/api/v1/get_me', (route) => route.fulfill(json({ display_name: 'Geoff', admin: false })));
   await context.route('**/api/v1/list_my_albums', (route) => {
     const { offset } = route.request().postDataJSON() as { offset: number };
     return route.fulfill(json({ albums: list.slice(offset, offset + 50), total: list.length }));
   });
-  await context.route('**/api/v1/set_album_note', async (route) => {
-    const body = route.request().postDataJSON() as Served['writes'][number];
-    served.writes.push(body);
-    await served.hold;
-    if (served.refuse !== null) {
-      const { status, ...error } = served.refuse;
-      return route.fulfill(json({ error }, status));
+  await answerWrite<Served['writes'][number]>(
+    context,
+    'set_album_note',
+    served,
+    (body) => void served.writes.push(body),
+    (body) => {
+      const album = list.find((a) => a.album_id === body.album_id);
+      if (album !== undefined) album.note = body.note.trim();
     }
-    const album = list.find((a) => a.album_id === body.album_id);
-    if (album !== undefined) album.note = body.note.trim();
-    return route.fulfill(json({}));
-  });
+  );
   await answerCovers(context);
   return served;
 }
@@ -105,8 +102,6 @@ const openPage = (kit: Kit, context: BrowserContext, viewport: { width: number; 
 
 const rowOf = (page: Page, title: string) => page.locator('main ul.list > li').filter({ has: page.getByText(title, { exact: true }) });
 const fieldOf = (row: Locator) => row.getByRole('textbox');
-/** Presses a form's button by its name. */
-const press = (row: Locator, name: string) => row.getByRole('button', { name, exact: true }).click();
 
 /** Leaves a filled field unfocused and scrolled to its first line, as the mockup draws it. */
 const toTop = (field: Locator) =>

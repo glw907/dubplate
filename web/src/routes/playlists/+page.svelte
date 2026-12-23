@@ -20,10 +20,10 @@ action. A member who has moved on meanwhile keeps their place.
   import PageShell from '#lib/components/PageShell.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
   import { MEMBER_STATE } from '#lib/copy/memberstate.js';
-  import { announceFeedback, isSignedOut } from '#lib/feedback.js';
+  import { announceFeedback } from '#lib/feedback.js';
   import OwnRow from './OwnRow.svelte';
   import PlaylistRow from './PlaylistRow.svelte';
-  import { createPlaylists, refusalOf } from './playlists.svelte.js';
+  import { createPlaylists, noticeOf } from './playlists.svelte.js';
 
   const list = createPlaylists();
 
@@ -48,7 +48,7 @@ action. A member who has moved on meanwhile keeps their place.
     const failure = await list.leave(playlist);
     leaving = false;
     if (failure !== null) {
-      leaveFailed = { ...refusalOf(failure), reauthenticate: isSignedOut(failure) ? { retry: () => leave(playlist) } : null };
+      leaveFailed = noticeOf(failure, () => leave(playlist));
       announceFeedback(leaveFailed);
       return;
     }

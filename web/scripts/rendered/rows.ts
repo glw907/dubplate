@@ -240,6 +240,45 @@ export const alertText = async (page: Page): Promise<string[]> => (await page.lo
 /** Whether an alert saying `text` shows in `main`. */
 export const reported = (page: Page, text: string): Promise<boolean> => appears(page.locator('main .alert').filter({ hasText: text }));
 
+/** Presses the button in `scope` named `name`. */
+export const press = (scope: Locator, name: string): Promise<void> => scope.getByRole('button', { name, exact: true }).click();
+
+/** How the writes a row answers itself behave, which the row changes as it goes. */
+export interface Answering {
+  /** What a write answers next in place of going through, or null to let it. */
+  refuse: { status: number; code: string; detail?: string } | null;
+  /** What a write waits on before it answers, or null to answer at once. */
+  hold: Promise<void> | null;
+}
+
+/** A route's JSON answer. */
+export const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+/**
+ * Answers the write `operation` in `context` as the server would: it
+ * hands `record` the body, waits out the hold, and then refuses or hands
+ * the body to `apply` and answers an empty object.
+ */
+export async function answerWrite<T>(
+  context: BrowserContext,
+  operation: string,
+  answering: Answering,
+  record: (body: T) => void,
+  apply: (body: T) => void
+): Promise<void> {
+  await context.route(`**/api/v1/${operation}`, async (route) => {
+    const body = route.request().postDataJSON() as T;
+    record(body);
+    await answering.hold;
+    if (answering.refuse !== null) {
+      const { status, ...error } = answering.refuse;
+      return route.fulfill(json({ error }, status));
+    }
+    apply(body);
+    return route.fulfill(json({}));
+  });
+}
+
 /** The pictures the member mockup's scenes show as covers, by the one hex digit a fixture repeats for each one's hash. */
 const COVERS: Record<string, string> = {
   a: 'covers/the-skatalites-live-at-fabrik-hamburg.webp',

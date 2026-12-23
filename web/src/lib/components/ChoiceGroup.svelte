@@ -36,19 +36,29 @@ answers, since it says what choosing one does.
     icon?: IconName;
   }
 
-  interface Props {
+  /** One answer is asked for, or with `multiple` any number of them. */
+  type Answer =
+    | {
+        multiple?: false;
+        /** The chosen answer's value. */
+        value?: string;
+        required?: boolean;
+        chosen?: never;
+      }
+    | {
+        multiple: true;
+        /** The chosen answers' values. */
+        chosen?: string[];
+        value?: never;
+        required?: never;
+      };
+
+  type Props = Answer & {
     /** The question, read as the group's accessible name. */
     legend: string;
     /** The form field name every answer shares; unique on the page. */
     name: string;
     choices: Choice[];
-    /** The chosen answer's value, where one answer is asked for. */
-    value?: string;
-    /** Whether any number of answers may be chosen; `required` then has no effect. */
-    multiple?: boolean;
-    /** The chosen answers' values, where `multiple` is set. */
-    chosen?: string[];
-    required?: boolean;
     disabled?: boolean;
     /** What the question is about, added to its name for screen readers alone, where one page asks it more than once. */
     context?: string;
@@ -57,7 +67,7 @@ answers, since it says what choosing one does.
     /** What is wrong with the answer, or empty when nothing is. */
     error?: string;
     children?: Snippet;
-  }
+  };
 
   let {
     legend,

@@ -18,19 +18,20 @@ import {
 } from '#lib/api/playlists.js';
 import type { Failure } from '#lib/api/request.js';
 import { announce, clearAnnouncements } from '#lib/announcer.svelte.js';
-import { pageStatusOf, type AdminPageStatus } from '#lib/admin/admin-list.svelte.js';
-import { announceFeedback, failureFeedback, type Feedback } from '#lib/feedback.js';
+import { pageStatusOf, type AdminPageStatus, type Notice } from '#lib/admin/admin-list.svelte.js';
+import { announceFeedback, failureFeedback, isSignedOut } from '#lib/feedback.js';
 import { API_REFUSALS } from '#lib/copy/deck.js';
 import { MEMBER_STATE } from '#lib/copy/memberstate.js';
 
 /**
- * What this page says for a failure. The shared `not_found` line names a
- * member, where here it is a playlist the caller can no longer change.
+ * What this page says for a failed write, with a sign-in and `retry` when
+ * the session has ended. The shared `not_found` line names a member, where
+ * here it is a playlist the caller can no longer change.
  */
-export function refusalOf(failure: Failure): Feedback {
-  const feedback = failureFeedback(failure);
-  if (failure.kind === 'refused' && failure.code === 'not_found') feedback.text = API_REFUSALS.invalid_request;
-  return feedback;
+export function noticeOf(failure: Failure, retry: () => Promise<void>): Notice {
+  const notice: Notice = { ...failureFeedback(failure), reauthenticate: isSignedOut(failure) ? { retry } : null };
+  if (failure.kind === 'refused' && failure.code === 'not_found') notice.text = API_REFUSALS.invalid_request;
+  return notice;
 }
 
 /** The rune-backed state and operations {@link createPlaylists} returns. */
