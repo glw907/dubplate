@@ -19,9 +19,15 @@ const vendorPrefix = "dubplate "
 
 const developmentVendorMarker = "development"
 
+// vorbisPictureKeys are the comment field names that carry a picture
+// outside a PICTURE block.
+var vorbisPictureKeys = []string{"METADATA_BLOCK_PICTURE", "COVERART", "COVERARTMIME"}
+
 // Write rewrites path's tags and pictures. Every key ts owns is
 // replaced, a comment's field name matching case insensitively as RFC
-// 9639 section 8.6 requires, and every other comment survives in place
+// 9639 section 8.6 requires. A write that replaces or strips pictures
+// also drops the comments that carry one (METADATA_BLOCK_PICTURE,
+// COVERART and COVERARTMIME). Every other comment survives in place
 // and in order.
 //
 // pictures carries three states: nil leaves path's pictures untouched,
@@ -58,7 +64,8 @@ func Write(path string, ts TagSet, pictures []Picture, mode os.FileMode) error {
 // planBlocks decides the block chain Write emits, without the trailing
 // PADDING block. Every block survives in place except PADDING, which
 // is dropped; VORBIS_COMMENT, which carries ts merged onto c's
-// comments under c's vendor, or is created fresh right after
+// comments under c's vendor, less any picture comment when
+// replacePictures is true, or is created fresh right after
 // STREAMINFO; and PICTURE, which survives when replacePictures is
 // false and otherwise gives way to newPictures, placed where the first
 // incoming PICTURE sat or at the end. A planned block's last flag is
@@ -67,6 +74,9 @@ func planBlocks(c Container, ts TagSet, replacePictures bool, newPictures []bloc
 	vendor, existing := freshVendor(), []comment(nil)
 	if vc := c.vorbisComment; vc != nil {
 		vendor, existing = vc.Vendor, vc.Comments
+	}
+	if replacePictures {
+		existing = deleteKeys(existing, vorbisPictureKeys)
 	}
 	commentBlock := block{
 		typ:     blockVorbisComment,

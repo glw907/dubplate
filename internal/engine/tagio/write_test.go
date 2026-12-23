@@ -1046,3 +1046,41 @@ func assertSinglePadding(t *testing.T, c Container) {
 		t.Errorf("trailing block = %+v, want PADDING, last=true, length=8192", last)
 	}
 }
+
+// TestWriteDropsVorbisPictures pins that a picture kept in a
+// VORBIS_COMMENT goes when the file's pictures are replaced or
+// stripped, and survives a write that keeps them. The field names are
+// matched without regard to case.
+func TestWriteDropsVorbisPictures(t *testing.T) {
+	keys := []string{"Metadata_Block_Picture=a", "coverart=b", "COVERARTMIME=image/png"}
+	stripped := []string{"MYTAG=kept", "TITLE=t"}
+	tests := []struct {
+		name     string
+		pictures []Picture
+		want     []string
+	}{
+		{"replace", []Picture{{Type: 3, Data: []byte{0xFF, 0xD8, 0xFF}}}, stripped},
+		{"strip", []Picture{}, stripped},
+		{"keep", nil, append(append([]string(nil), keys...), stripped...)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := writeFixture(t, buildContainer([]testBlock{
+				{Type: blockStreamInfo, Payload: streamInfoPayload(44100, 2, 16, 1000)},
+				{Type: blockVorbisComment, Last: true, Payload: vorbisCommentPayload("v", append(append([]string(nil), keys...), "MYTAG=kept"))},
+			}, nil))
+
+			if err := Write(path, TagSet{Title: new("t")}, tt.pictures, 0o644); err != nil {
+				t.Fatalf("Write: %v", err)
+			}
+
+			c, err := Parse(path)
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			if want := commentsFrom(tt.want...); !reflect.DeepEqual(c.vorbisComment.Comments, want) {
+				t.Errorf("comment set =\n%+v\nwant\n%+v", c.vorbisComment.Comments, want)
+			}
+		})
+	}
+}

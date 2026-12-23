@@ -79,4 +79,10 @@
 //     block header's declared length outright and bounds-checks a
 //     block's own internal lengths against it, so a file whose block
 //     length disagrees with its content is refused.
+//
+//  10. A picture write drops the METADATA_BLOCK_PICTURE, COVERART and
+//     COVERARTMIME comments. mediafile reads and writes pictures in
+//     comments for the Ogg formats only
+//     (mediafile/storage/vorbis.py), so its FLAC image write leaves
+//     them in place, where a player could show the replaced picture.
 package tagio
