@@ -2,7 +2,8 @@
  * The member-state pages' strings and the header's navigation, word for
  * word from the mockup's deck
  * (`docs/research/2026-12-19-member-state-mockup/copy.js`) and keyed as
- * it is, so the two compare key by key. It follows `deck.ts`'s rules,
+ * it is, so the two compare key by key. A line that names an album, a
+ * member, or a count is a function. It follows `deck.ts`'s rules,
  * imports nothing, and `deck-coverage.ts` checks every export.
  */
 export const MEMBER_STATE = {
@@ -23,5 +24,49 @@ export const MEMBER_STATE = {
   nav_all_apps: 'Members’ app passwords',
   nav_menu: 'Menu',
   nav_sign_out: 'Sign out',
-  nav_dark: 'Dark theme'
+  nav_dark: 'Dark theme',
+
+  /* Your albums. */
+  al_title: 'Your albums',
+  al_lead: 'Albums you added to this library. A note you add appears with the album in music apps that show album notes.',
+  al_tab_mine: 'Added by you',
+  al_tab_all: 'All albums',
+  al_tabs_label: 'Albums to show',
+  al_find: 'Find an album by artist or title',
+  al_count: (n: number): string => (n === 1 ? '1 album' : `${n.toLocaleString('en-US')} albums`),
+  al_more: 'Show more',
+  al_shown: (n: number, total: number): string => `Showing ${n} of ${total.toLocaleString('en-US')}`,
+  /** When an album came in and where from; `who` added it, null for the reader. */
+  al_meta: (when: string, src: string, who: string | null): string => {
+    const whose = who === null ? 'your' : `${who}’s`;
+    const things: Record<string, string | undefined> = { cd: 'CD', vinyl: 'vinyl', bought: 'download', own_recording: 'own recording' };
+    const thing = things[src];
+    if (thing !== undefined) return `Added ${when}, from ${whose} ${thing}`;
+    return who === null ? `Added ${when}` : `Added by ${who} on ${when}`;
+  },
+  al_write: 'Add note',
+  al_edit: 'Edit note',
+  al_note_label: 'Note',
+  al_note_hint: (line: string): string => `Music apps show your note with the album, followed by “${line}”`,
+  al_note_hint_admin: (who: string, line: string): string => `${who} added this album. Music apps show the note followed by “${line}”`,
+  /** The line music apps show after a note, which `internal/subsonic/albuminfo.go` writes. */
+  al_line: (src: string, who: string): string => {
+    const lines: Record<string, string | undefined> = {
+      cd: `From ${who}’s CD.`,
+      vinyl: `From ${who}’s vinyl.`,
+      bought: `From ${who}’s download.`,
+      own_recording: `${who}’s own recording.`
+    };
+    return lines[src] ?? `Added by ${who}.`;
+  },
+  al_note_count: (n: number): string => `${n} of 500 characters`,
+  al_save: 'Save',
+  al_cancel: 'Cancel',
+  al_remove: 'Remove note',
+  al_saved: (album: string): string => `Saved the note on ${album}.`,
+  al_removed: (album: string): string => `Removed the note from ${album}.`,
+  al_too_long: (n: number): string => `This note is ${n} characters. Shorten it to 500 or fewer.`,
+  al_empty: 'No albums yet.',
+  al_empty_link: 'Add music',
+  al_none_found: (q: string): string => `No albums match “${q}”.`
 } as const;

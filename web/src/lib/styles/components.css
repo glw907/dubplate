@@ -287,6 +287,21 @@
   }
 
   /*
+   * A note's field grows with its text from three lines to twelve, and
+   * never past 40 percent of the screen. The 1.25rem is DaisyUI's 0.5rem
+   * padding and the 2px border at each end. A browser without
+   * `field-sizing` keeps the three lines, scrolls, and leaves the
+   * member the resize handle.
+   */
+  :where(.note-field) {
+    field-sizing: content;
+    min-height: calc(3lh + 1.25rem);
+    max-height: min(calc(12lh + 1.25rem), 40svh);
+    line-height: 1.5;
+    resize: vertical;
+  }
+
+  /*
    * DaisyUI draws a form control's ring itself, at 2px and a 2px
    * offset in `--input-color`, on any focus: on the control, or on the
    * `<label class="input">` wrapping a bare input. Pointing that

@@ -52,11 +52,11 @@ live region.
     label: string;
   }
 
-  // `resolve` types only the routes this build holds, which `albums` and
-  // `playlists` are not yet; `serverURL` composes the same base.
+  // `resolve` types only the routes this build holds, which `playlists` is
+  // not yet; `serverURL` composes the same base.
   const PLACES: Place[] = [
     { href: resolve('upload'), label: MEMBER_STATE.nav_add },
-    { href: serverURL('albums'), label: MEMBER_STATE.nav_albums },
+    { href: resolve('albums'), label: MEMBER_STATE.nav_albums },
     { href: serverURL('playlists'), label: MEMBER_STATE.nav_playlists },
     { href: resolve('app-passwords'), label: MEMBER_STATE.nav_apps }
   ];

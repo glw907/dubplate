@@ -1,8 +1,8 @@
 <!--
 @component
 A printed square for a picture: the identity's printed object rule at the
-2px thumbnail radius. It is 40 or 36 px in a row's pictures panel, or fills
-its cell in the picker's grid. With no picture it is the blank square with
+2px thumbnail radius. It is 56 px at the start of a dense list's row, 40 or
+36 px in a row's pictures panel, or fills its cell in the picker's grid. With no picture it is the blank square with
 the record's label showing through, the no-cover sleeve's face at
 thumbnail size, hidden from assistive technology since the line beside it
 says the picture is missing.
@@ -13,19 +13,20 @@ says the picture is missing.
     src: string | null;
     /** The image's text alternative; empty where the line beside it names the artist. */
     alt?: string;
-    /** The square's side: 40 px in a row's line, 36 px in a compilation's strip, or the width of its cell. */
-    size?: 'md' | 'sm' | 'fill';
+    /** The square's side: 56 px leading a list's row, 40 px in a row's line, 36 px in a compilation's strip, or the width of its cell. */
+    size?: 'lg' | 'md' | 'sm' | 'fill';
   }
 
   let { src, alt = '', size = 'md' }: Props = $props();
 
-  const side = $derived({ sm: 'size-9', md: 'size-10', fill: 'w-full aspect-square' }[size]);
+  const side = $derived({ sm: 'size-9', md: 'size-10', lg: 'size-14', fill: 'w-full aspect-square' }[size]);
 </script>
 
 {#if src !== null}
-  <img class={['thumb printed', side]} {src} {alt} title={alt || undefined} decoding="async" />
+  <!-- A list row's picture waits until it nears the screen. `loading` comes first, or setting `src` would start the fetch. -->
+  <img loading={size === 'lg' ? 'lazy' : undefined} class={['thumb printed', side]} {src} {alt} title={alt || undefined} decoding="async" />
 {:else}
-  <span class={['thumb printed blank', side]} aria-hidden="true"></span>
+  <span class={['thumb printed blank', side, size === 'lg' && 'large']} aria-hidden="true"></span>
 {/if}
 
 <style>
@@ -48,5 +49,8 @@ says the picture is missing.
     border-radius: 50%;
     background-color: var(--color-neutral);
     box-shadow: inset 0 0 0 0.2rem var(--color-neutral-content);
+  }
+  .large.blank::after {
+    box-shadow: inset 0 0 0 0.3rem var(--color-neutral-content);
   }
 </style>

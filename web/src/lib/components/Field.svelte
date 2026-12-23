@@ -3,8 +3,10 @@
 One labelled field: the label, the control, and the note under it. The
 note is the field's error when it has one and its hint otherwise, and it
 sits outside the label, so the field's name is the label alone and the
-note is its description. The control is a snippet that receives the
-note's id as `describedBy`, or undefined while no note shows, and sets
+note is its description. With `notesFirst` the hint and the error both
+show, over the control, for a field tall enough to put a note under it
+out of sight. The control is a snippet that receives the
+id of each note shown as `describedBy`, or undefined while no note shows, and sets
 its own `id`, `aria-invalid`, and attributes.
 
 ```svelte
@@ -24,8 +26,12 @@ its own `id`, `aria-invalid`, and attributes.
     label: string;
     /** A muted word after the label, such as "optional", or empty. */
     marker?: string;
+    /** What the field belongs to, such as an album's title: read after the label by a screen reader and shown to no one else. */
+    object?: string;
     /** Hides the label from the `sm` breakpoint up, where a column head names the field. */
     hideLabel?: boolean;
+    /** Puts the notes between the label and the control, the hint staying when there is an error. */
+    notesFirst?: boolean;
     /** What the field wants, shown while there is no error. */
     hint?: string;
     /** What is wrong with the value, or empty. */
@@ -33,20 +39,28 @@ its own `id`, `aria-invalid`, and attributes.
     control: Snippet<[describedBy: string | undefined]>;
   }
 
-  let { id, label, marker = '', hideLabel = false, hint = '', error = '', control }: Props = $props();
+  let { id, label, marker = '', object = '', hideLabel = false, notesFirst = false, hint = '', error = '', control }: Props = $props();
 
   const noteId = $derived(`${id}-note`);
-  const describedBy = $derived(error || hint ? noteId : undefined);
+  const errorId = $derived(`${id}-error`);
+  const hintShown = $derived(hint !== '' && (notesFirst || error === ''));
+  const describedBy = $derived([error && errorId, hintShown && noteId].filter(Boolean).join(' ') || undefined);
 </script>
 
-<div class="flex flex-col gap-1">
-  <label for={id} class={['font-semibold', hideLabel && 'sm:sr-only']}>
-    {label}{#if marker}{' '}<span class="opacity-80">{marker}</span>{/if}
-  </label>
-  {@render control(describedBy)}
-  {#if error}
-    <p id={noteId} class="text-sm font-semibold whitespace-normal text-ink-error">{error}</p>
-  {:else if hint}
+{#snippet notes()}
+  {#if hintShown}
     <p id={noteId} class="text-sm whitespace-normal opacity-80">{hint}</p>
   {/if}
+  {#if error}
+    <p id={errorId} class="text-sm font-semibold whitespace-normal text-ink-error">{error}</p>
+  {/if}
+{/snippet}
+
+<div class={['flex flex-col', notesFirst ? 'gap-2' : 'gap-1']}>
+  <label for={id} class={['font-semibold', hideLabel && 'sm:sr-only']}>
+    {label}{#if marker}{' '}<span class="opacity-80">{marker}</span>{/if}{#if object}<span class="sr-only">{` ${object}`}</span>{/if}
+  </label>
+  {#if notesFirst}{@render notes()}{/if}
+  {@render control(describedBy)}
+  {#if !notesFirst}{@render notes()}{/if}
 </div>

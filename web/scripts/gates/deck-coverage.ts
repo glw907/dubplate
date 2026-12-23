@@ -25,6 +25,7 @@ import { pathToFileURL } from 'node:url';
 import { stripComments } from './g1.ts';
 import { fail, isMainModule, walk } from './lib.ts';
 import * as deck from '../../src/lib/copy/deck.ts';
+import { MEMBER_STATE } from '../../src/lib/copy/memberstate.ts';
 import * as playback from '../../src/lib/copy/playback.ts';
 import {
   API_DETAILS,
@@ -125,7 +126,8 @@ function checkRequiredTitles(): void {
  * own promise (every export is covered) still holds for every plain
  * string and dictionary, which {@link deckLeaves} walks generically; a
  * function `deck.ts` adds with no entry here fails instead of walking
- * past uncovered.
+ * past uncovered. A function inside a dictionary is keyed
+ * `<export>.<field>`.
  */
 const FUNCTION_SAMPLES: Record<string, () => string> = {
   unknownAddressLine: () => unknownAddressLine({ displayName: 'Root Admin', address: 'admin@example.test' }),
@@ -151,19 +153,40 @@ const FUNCTION_SAMPLES: Record<string, () => string> = {
   capHintLine: () => playback.capHintLine(10),
   capSavedLine: () => playback.capSavedLine('New Member'),
   weekStreamsLine: () => playback.weekStreamsLine(1200),
-  removedAppPasswordLine: () => playback.removedAppPasswordLine('Amperfy on my phone', 'New Member')
+  removedAppPasswordLine: () => playback.removedAppPasswordLine('Amperfy on my phone', 'New Member'),
+  'MEMBER_STATE.al_count': () => MEMBER_STATE.al_count(1214),
+  'MEMBER_STATE.al_shown': () => MEMBER_STATE.al_shown(50, 1214),
+  'MEMBER_STATE.al_meta': () => MEMBER_STATE.al_meta('December 14', 'vinyl', null),
+  'MEMBER_STATE.al_note_hint': () => MEMBER_STATE.al_note_hint('From New Member’s vinyl.'),
+  'MEMBER_STATE.al_note_hint_admin': () => MEMBER_STATE.al_note_hint_admin('New Member', 'From New Member’s vinyl.'),
+  'MEMBER_STATE.al_line': () => MEMBER_STATE.al_line('vinyl', 'New Member'),
+  'MEMBER_STATE.al_note_count': () => MEMBER_STATE.al_note_count(375),
+  'MEMBER_STATE.al_saved': () => MEMBER_STATE.al_saved('Super Ape'),
+  'MEMBER_STATE.al_removed': () => MEMBER_STATE.al_removed('Super Ape'),
+  'MEMBER_STATE.al_too_long': () => MEMBER_STATE.al_too_long(501),
+  'MEMBER_STATE.al_none_found': () => MEMBER_STATE.al_none_found('super ape')
 };
 
 /**
- * A second `FUNCTION_SAMPLES` argument to check for each function
- * named here, beyond the one {@link deckLeaves} walks: `memberCountLine`
- * has a singular branch (`1 member`) a lone sample at `2` never
- * exercises, so its plural-aware wording could drift with no leaf ever
- * proving the singular line still reads right.
+ * The other branches of a function {@link deckLeaves} walks once, each
+ * named for the branch: `memberCountLine` has a singular one (`1 member`)
+ * its lone sample at `2` never exercises, so that wording could drift
+ * with no leaf ever proving it still reads right.
  */
 const EXTRA_FUNCTION_SAMPLES: Record<string, () => string> = {
-  memberCountLine: () => deck.memberCountLine(1)
+  memberCountLine: () => deck.memberCountLine(1),
+  'MEMBER_STATE.al_count(one)': () => MEMBER_STATE.al_count(1),
+  'MEMBER_STATE.al_meta(no source)': () => MEMBER_STATE.al_meta('December 14', 'other', null),
+  'MEMBER_STATE.al_meta(another member)': () => MEMBER_STATE.al_meta('December 14', 'other', 'New Member'),
+  'MEMBER_STATE.al_line(no source)': () => MEMBER_STATE.al_line('other', 'New Member')
 };
+
+/** The representative line of the function `name`, or a failure when no sample walks it. */
+function sampled(name: string): string {
+  const sample = FUNCTION_SAMPLES[name];
+  if (sample === undefined) fail(`deck-coverage: ${name} is an exported function with no FUNCTION_SAMPLES entry to walk it.`);
+  return sample();
+}
 
 /**
  * Every plain-text export, every dictionary export flattened one
@@ -181,18 +204,16 @@ function deckLeaves(modules: Map<string, Record<string, unknown>>): Leaf[] {
     if (typeof value === 'string') {
       leaves.push({ key, value });
     } else if (typeof value === 'function') {
-      const sample = FUNCTION_SAMPLES[name];
-      if (!sample) {
-        fail(`deck-coverage: ${key} is an exported function with no FUNCTION_SAMPLES entry to walk it.`);
-      } else {
-        leaves.push({ key: `${key}(sample)`, value: sample() });
-      }
+      leaves.push({ key: `${key}(sample)`, value: sampled(name) });
     } else if (typeof value === 'object' && value !== null) {
       for (const [field, leaf] of Object.entries(value as Record<string, unknown>)) {
-        if (typeof leaf !== 'string') {
-          fail(`deck-coverage: export "${key}.${field}" is not a string; every dictionary export must be flat.`);
+        if (typeof leaf === 'function') {
+          leaves.push({ key: `${key}.${field}(sample)`, value: sampled(`${name}.${field}`) });
+        } else if (typeof leaf === 'string') {
+          leaves.push({ key: `${key}.${field}`, value: leaf });
+        } else {
+          fail(`deck-coverage: export "${key}.${field}" is not a string or a function; every dictionary export must be flat.`);
         }
-        leaves.push({ key: `${key}.${field}`, value: leaf as string });
       }
     }
   }

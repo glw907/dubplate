@@ -249,7 +249,7 @@ export async function setupRows(kit: Kit): Promise<void> {
     await page.waitForTimeout(250);
     const { note, invalid } = await fieldNote(page, FIELD_LABELS.client_secret);
     const idNote = await fieldNote(page, FIELD_LABELS.client_id);
-    const errorInk = await page.locator('#spotify-client-secret-note').evaluate((el) => el.classList.contains('text-ink-error'));
+    const errorInk = await page.locator('#spotify-client-secret-error').evaluate((el) => el.classList.contains('text-ink-error'));
     return {
       fixture: ready,
       property:

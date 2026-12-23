@@ -5,6 +5,7 @@
  * shares no file with its siblings and imports nothing back from
  * `run.ts`.
  */
+import { mkdir } from 'node:fs/promises';
 import type { Browser, BrowserContext, Locator, Page, Request } from 'playwright';
 
 /** One row's report, as `run.ts` writes it to stdout. */
@@ -182,6 +183,22 @@ export async function guardedRow(
     await context.close();
   }
   await kit.report({ id, ...result });
+}
+
+/** Whether two values read back from a page are the same data. */
+export function same(got: unknown, want: unknown): boolean {
+  return JSON.stringify(got) === JSON.stringify(want);
+}
+
+/** Writes the page as it stands to `<name>.png` in `dir`, with nothing hovered and its pictures and animations settled. */
+export async function captureScene(page: Page, dir: string, name: string): Promise<void> {
+  await mkdir(dir, { recursive: true });
+  await page.mouse.move(0, (page.viewportSize()?.height ?? 1) - 1);
+  await page.evaluate(async () => {
+    await Promise.all([...document.images].map((img) => img.decode().catch(() => undefined)));
+    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)));
+  });
+  await page.screenshot({ path: `${dir}/${name}.png` });
 }
 
 /** Whether `locator` shows within the boot timeout. */
