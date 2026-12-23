@@ -37,8 +37,8 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    `Continue the library brainstorm from docs/research/2026-12-22-library-brainstorm.md.`
 3. Specs `docs/specs/2026-12-19-member-state.md` (30 tasks, the last PR #181) and
    `docs/specs/2026-12-21-launch-hardening.md` (9 tasks, PRs #160 to #163, #165, #167 to #169, #173) are fully merged.
-   Their later findings are unfiled and their landed BACKLOG items unclosed; the brainstorm note lists both. #390 must
-   land before `launch`.
+   Member-state's findings are BACKLOG #443 to #462. Launch-hardening's are unfiled and its landed items unclosed; the
+   brainstorm note lists them. #390 must land before `launch`.
 4. Draft spec `docs/specs/2026-12-21-decision-queue.md` (21 tasks) waits for a refresh against master, then Geoff's
    approval. It is on branch `worktree-agent-ac9ef4aa781d93479` (pushed, no pull request) with its research file and
    the settled mockup. The brainstorm note lists what the refresh covers. Open for Geoff at approval: members see
