@@ -1,7 +1,7 @@
 <!--
 @component
 The form that writes an album's note: the hint naming the line music
-apps add after it, the field, and Save, Cancel, and, for an album that
+apps add after it and, for another member's album, who added it, the field, and Save, Cancel, and, for an album that
 has a note, "Remove note".
 
 Typing is never blocked. The length shows from 375 characters and turns
@@ -16,14 +16,14 @@ where there was none.
   import { onDestroy } from 'svelte';
   import { announce, clearAnnouncements } from '#lib/announcer.svelte.js';
   import { cleanNote, NOTE_LIMIT, noteLength, type NotedAlbum } from '#lib/api/notes.js';
-  import { announceFeedback, isSignedOut } from '#lib/feedback.js';
+  import { announceFeedback } from '#lib/feedback.js';
   import type { Failure } from '#lib/api/request.js';
   import type { Notice } from '#lib/admin/admin-list.svelte.js';
   import Field from '#lib/components/Field.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
   import { MEMBER_STATE } from '#lib/copy/memberstate.js';
 
-  import { refusalOf } from './albums.svelte.js';
+  import { noticeOf } from './albums.svelte.js';
 
   /** Where the count first shows: three quarters of the limit. */
   const COUNT_FROM = 375;
@@ -50,6 +50,11 @@ where there was none.
   let { id, album, memberName, draft = $bindable(), sending, describedBy: titleId, save, cancel }: Props = $props();
 
   const countId = $derived(`${id}-count`);
+  const hint = $derived(
+    album.yours || album.adder === null
+      ? MEMBER_STATE.al_note_hint(MEMBER_STATE.al_line(album.source, memberName))
+      : MEMBER_STATE.al_note_hint_admin(album.adder, MEMBER_STATE.al_line(album.source, album.adder))
+  );
   const text = $derived(draft ?? album.note);
   const length = $derived(noteLength(text));
   const counted = $derived(length >= COUNT_FROM);
@@ -99,7 +104,7 @@ where there was none.
       refuseLength();
       return;
     }
-    failed = { ...refusalOf(failure), reauthenticate: isSignedOut(failure) ? { retry: () => send(remove) } : null };
+    failed = noticeOf(failure, () => send(remove));
     announceFeedback(failed);
     // The notice's own control left with the notice when it was the one pressed.
     if (document.activeElement === document.body) field?.focus();
@@ -116,7 +121,7 @@ where there was none.
     {id}
     label={MEMBER_STATE.al_note_label}
     object={album.title}
-    hint={MEMBER_STATE.al_note_hint(MEMBER_STATE.al_line(album.source, memberName))}
+    {hint}
     error={tooLong}
     notesFirst
   >

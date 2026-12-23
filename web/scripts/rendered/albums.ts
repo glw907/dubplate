@@ -34,12 +34,12 @@ import {
 const SCENE_DIR = 'rendered-captures/albums';
 
 /** The mockup's two scene widths. */
-const WIDTHS = [390, 1280];
-const DESKTOP = { width: 1280, height: 900 };
-const NOW = new Date('2026-12-20T20:00:00Z');
+export const WIDTHS = [390, 1280];
+export const DESKTOP = { width: 1280, height: 900 };
+export const NOW = new Date('2026-12-20T20:00:00Z');
 
 /** One album as `list_my_albums` answers it (`ops.NotedAlbum`). */
-interface WireAlbum {
+export interface WireAlbum {
   album_id: string;
   title: string;
   artist: string;
@@ -51,11 +51,12 @@ interface WireAlbum {
   adder_display_name: string | null;
 }
 
-function wire(id: string, artist: string, title: string, source: string, added: string, note = '', cover: string | null = null): WireAlbum {
+/** One album the reader added, as `list_my_albums` answers it in their own list. */
+export function wire(id: string, artist: string, title: string, source: string, added: string, note = '', cover: string | null = null): WireAlbum {
   return { album_id: id, title, artist, cover_hash: cover, added_at: added, source, note, yours: true, adder_display_name: null };
 }
 
-const CULTURE_NOTE = 'Ripped from Dad’s copy, the 1977 Joe Gibbs pressing. Start with “See Them a Come” and play it loud.';
+export const CULTURE_NOTE = 'Ripped from Dad’s copy, the 1977 Joe Gibbs pressing. Start with “See Them a Come” and play it loud.';
 const PABLO_NOTE =
   'The best headphone album ever made. I bought the reissue from the label’s own store, and the mastering is a real step up from the old CD. Put it on after dark with the lights low.';
 const LONGER =
@@ -100,8 +101,8 @@ async function serve(context: BrowserContext, list: WireAlbum[]): Promise<Served
 const openPage = (kit: Kit, context: BrowserContext, viewport: { width: number; height: number }, kind: 'admin' | 'member' = 'member') =>
   openAs(kit, context, kind, 'albums', 'Your albums', viewport);
 
-const rowOf = (page: Page, title: string) => page.locator('main ul.list > li').filter({ has: page.getByText(title, { exact: true }) });
-const fieldOf = (row: Locator) => row.getByRole('textbox');
+export const rowOf = (page: Page, title: string) => page.locator('main ul.list > li').filter({ has: page.getByText(title, { exact: true }) });
+export const fieldOf = (row: Locator) => row.getByRole('textbox');
 
 /** Leaves a filled field unfocused and scrolled to its first line, as the mockup draws it. */
 const toTop = (field: Locator) =>
@@ -111,7 +112,7 @@ const toTop = (field: Locator) =>
   });
 
 /** What each row shows: its artist, title, meta line, and note, in order. */
-const linesOf = (page: Page) =>
+export const linesOf = (page: Page) =>
   page.locator('main ul.list > li').evaluateAll((rows) => rows.map((row) => [...row.querySelectorAll(':scope > div:first-child p')].map((p) => p.textContent?.trim())));
 
 const lettersTo = (n: number) => 'x'.repeat(n);
@@ -135,7 +136,7 @@ interface Scene {
 }
 
 /** Opens `title`'s form through `name` and reports its hint and buttons. */
-async function openForm(page: Page, title: string, name: string): Promise<{ row: Locator; hint: string; buttons: string[]; expanded: string | null }> {
+export async function openForm(page: Page, title: string, name: string): Promise<{ row: Locator; hint: string; buttons: string[]; expanded: string | null }> {
   await action(page, `${name} ${title}`).click();
   const row = rowOf(page, title);
   await fieldOf(row).waitFor();

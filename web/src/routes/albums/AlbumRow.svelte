@@ -1,18 +1,20 @@
 <!--
 @component
-One album a member added: its cover, its names, when it came in and from
+One album: its cover, its names, when it came in and from
 where, and its note, cut to two lines. The row's one action opens the
 note's form under it (`NoteForm.svelte`); on a narrow row the action
 shows as a pencil alone, under the same accessible name.
 
 Closing the form with that action keeps what was typed for the next
-opening, and Cancel drops it. While a note is on its way the form stays
+opening, and Cancel drops it. The page holds that text (`draft`), so it
+also outlives a row that a search or the other tab takes off the screen,
+and a failure that comes after the row has gone goes to `lose`. While a note is on its way the form stays
 open, so its answer has somewhere to land and nothing typed after it is
 lost. A form that closes hands focus back to the action, unless the member had moved on to another part of the page while
 the note was on its way.
 -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import type { NotedAlbum } from '#lib/api/notes.js';
   import { pictureURL } from '#lib/api/pictures.js';
   import type { Failure } from '#lib/api/request.js';
@@ -31,19 +33,29 @@ the note was on its way.
     memberName: string;
     /** Writes the album's note, blank to delete it; answers the failure, or null once it is saved. */
     write: (album: NotedAlbum, note: string) => Promise<Failure | null>;
+    /** What the member typed and has not saved, or null for the note as it stands. */
+    draft: string | null;
+    /** Whether the album's note is on its way. */
+    sending: boolean;
+    /** Takes a write's failure once the row has left the screen, with what writes it again. */
+    lose: (failure: Failure, retry: () => Promise<void>) => void;
   }
 
-  let { id, album, memberName, write }: Props = $props();
+  let { id, album, memberName, write, draft = $bindable(), sending, lose }: Props = $props();
 
   const titleId = $derived(`${id}-title`);
   const actionId = $derived(`${id}-action`);
   const panelId = $derived(`${id}-panel`);
 
   let open = $state(false);
-  /** What the member typed and has not saved, or null for the note as it stands. */
-  let draft = $state<string | null>(null);
-  let sending = $state(false);
   let button = $state<HTMLButtonElement>();
+
+  let gone = false;
+  onDestroy(() => (gone = true));
+
+  const added = $derived(
+    MEMBER_STATE.al_meta(addedOn(album.addedAt, new Date()), album.source, album.yours ? null : album.adder, album.adder !== null)
+  );
 
   async function close(): Promise<void> {
     const held = document.getElementById(panelId)?.contains(document.activeElement) || document.activeElement === document.body;
@@ -54,14 +66,13 @@ the note was on its way.
   }
 
   async function save(note: string): Promise<Failure | null> {
-    sending = true;
-    try {
-      const failure = await write(album, note);
-      if (failure === null) await close();
-      return failure;
-    } finally {
-      sending = false;
+    const failure = await write(album, note);
+    if (gone) {
+      if (failure !== null) lose(failure, async () => void (await save(note)));
+    } else if (failure === null) {
+      await close();
     }
+    return failure;
   }
 
   function toggle(): void {
@@ -84,7 +95,7 @@ the note was on its way.
   {#snippet children()}
     <p class="leading-snug font-semibold break-words">{album.artist}</p>
     <p id={titleId} class="leading-snug break-words">{album.title}</p>
-    <p class="mt-0.5 text-sm opacity-80">{MEMBER_STATE.al_meta(addedOn(album.addedAt, new Date()), album.source, null)}</p>
+    <p class="mt-0.5 text-sm break-words opacity-80">{added}</p>
     {#if album.note !== '' && !open}
       <p class="mt-1.5 line-clamp-2 text-sm break-words">{album.note}</p>
     {/if}

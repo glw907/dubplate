@@ -78,6 +78,7 @@ import { pageTitle } from '../../src/lib/copy/title.ts';
 import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
 import { ICONS, type IconName } from '../../src/lib/icons.ts';
 import { albumsRows } from './albums.ts';
+import { albumsAdminRows } from './albums-admin.ts';
 import { playlistsRows } from './playlists.ts';
 import { appPasswordsCaptures, appPasswordsRows } from './app-passwords.ts';
 import { adminPlaybackCaptures, adminPlaybackRows } from './admin-playback.ts';
@@ -7409,7 +7410,8 @@ async function captureRows(browser: Browser, endpoints: Endpoints, states: Captu
  * playback pages for `TestRenderedAdminPlayback`
  * (`rendered_admin_playback_test.go`), the share page for
  * `TestRenderedShare` (`rendered_share_test.go`), "Your albums" for
- * `TestRenderedAlbums` (`rendered_albums_test.go`), "Playlists" for
+ * `TestRenderedAlbums` and an admin's view of it for
+ * `TestRenderedAlbumsAdmin` (`rendered_albums_test.go`), "Playlists" for
  * `TestRenderedPlaylists` (`rendered_playlists_test.go`), and the signed-in
  * header's navigation for `TestRenderedHeader` (`rendered_header_test.go`).
  */
@@ -7421,6 +7423,7 @@ interface PageModule {
 const PAGES_ALONE: Record<string, PageModule> = {
   header: { rows: headerRows, captures: [] },
   albums: { rows: albumsRows, captures: [] },
+  'albums-admin': { rows: albumsAdminRows, captures: [] },
   playlists: { rows: playlistsRows, captures: [] },
   'app-passwords': { rows: appPasswordsRows, captures: appPasswordsCaptures },
   'admin-playback': { rows: adminPlaybackRows, captures: adminPlaybackCaptures },
@@ -7579,6 +7582,7 @@ async function main(): Promise<void> {
     }
     await step('headerRows', () => headerRows(kit));
     await step('albumsRows', () => albumsRows(kit));
+    await step('albumsAdminRows', () => albumsAdminRows(kit));
     await step('playlistsRows', () => playlistsRows(kit));
     await step('uploadRows', () => uploadRows(kit));
     await step('coversRows', () => coversRows(kit));

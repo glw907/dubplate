@@ -49,10 +49,10 @@ its own `id`, `aria-invalid`, and attributes.
 
 {#snippet notes()}
   {#if hintShown}
-    <p id={noteId} class="text-sm whitespace-normal opacity-80">{hint}</p>
+    <p id={noteId} class="text-sm break-words whitespace-normal opacity-80">{hint}</p>
   {/if}
   {#if error}
-    <p id={errorId} class="text-sm font-semibold whitespace-normal text-ink-error">{error}</p>
+    <p id={errorId} class="text-sm font-semibold break-words whitespace-normal text-ink-error">{error}</p>
   {/if}
 {/snippet}
 

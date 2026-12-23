@@ -709,6 +709,34 @@
   }
 
   /*
+   * A page's tabs (VI's component layer): underlined on the 2px rule, each
+   * a 44px target, the chosen one on the 4px primary bar, which covers the
+   * rule under its label.
+   */
+  :where(.page-tabs) {
+    display: flex;
+    gap: 1.5rem;
+    border-block-end: 2px solid var(--color-base-content);
+  }
+
+  :where(.page-tabs > [role='tab']) {
+    position: relative;
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  :where(.page-tabs > [aria-selected='true'])::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 -3px;
+    /* A border, since forced colors would paint a background away. */
+    border-block-end: 4px solid var(--color-primary);
+  }
+
+  /*
    * The state borders DaisyUI sets through `--input-color`, restated
    * after the keyline above, which would otherwise hide them. The
    * validator selectors are DaisyUI 5's own
