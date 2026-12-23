@@ -12,24 +12,22 @@
  */
 import type { BrowserContext, Page } from 'playwright';
 import { API_REFUSALS, GENERIC_FAILURE, RETRY_CONTROL } from '../../src/lib/copy/deck.ts';
-import { CULTURE_NOTE, DESKTOP, fieldOf, linesOf, NOW, openForm, rowOf, WIDTHS, wire, type WireAlbum } from './albums.ts';
+import { CULTURE_NOTE, DESKTOP, fieldOf, linesOf, numbered, openForm, rowOf, serve, WIDTHS, wire, type Served, type WireAlbum } from './albums.ts';
 import {
   action,
   alertText,
-  answerCovers,
-  answerWrite,
   appears,
   captureScene,
   coverHash,
   focused,
   guardedRow,
+  held,
   json,
   politeAnnouncement,
   press,
   reported,
   same,
   showsHeading,
-  type Answering,
   type Kit,
   type RowResult
 } from './rows.ts';
@@ -53,54 +51,7 @@ const everyAlbum = (): WireAlbum[] => [
 ];
 
 /** `n` numbered albums Ana added, the highest first. */
-const numbered = (n: number): WireAlbum[] =>
-  Array.from({ length: n }, (_, i) => addedBy('Ana', wire(`n${n - i}`, 'Artist', `Number ${n - i}`, 'cd', '2026-12-01T20:00:00Z')));
-
-interface ListRequest {
-  all?: boolean;
-  search?: string;
-  offset?: number;
-}
-
-interface Served extends Answering {
-  /** Every `list_my_albums` body the page sent, in order. */
-  reads: ListRequest[];
-  writes: { album_id: string; note: string }[];
-}
-
-interface Serving {
-  admin?: boolean;
-  /** The count the server answers for a list with no search, when it is not the list's length. */
-  total?: number;
-}
-
-/** Answers the page's operations and pictures in `context` over `list`, as the server does. */
-async function serve(context: BrowserContext, list: WireAlbum[], { admin = true, total }: Serving = {}): Promise<Served> {
-  const served: Served = { reads: [], writes: [], refuse: null, hold: null };
-  await context.clock.setFixedTime(NOW);
-  await context.route('**/api/v1/get_me', (route) => route.fulfill(json({ display_name: 'Geoff', admin })));
-  await context.route('**/api/v1/list_my_albums', (route) => {
-    const body = route.request().postDataJSON() as ListRequest;
-    served.reads.push(body);
-    const { all = false, search = '', offset = 0 } = body;
-    const found = all
-      ? list.filter((a) => `${a.artist} ${a.title}`.toLowerCase().includes(search.toLowerCase()))
-      : list.filter((a) => a.yours).map((a) => ({ ...a, adder_display_name: null }));
-    return route.fulfill(json({ albums: found.slice(offset, offset + 50), total: all && search === '' ? (total ?? found.length) : found.length }));
-  });
-  await answerWrite<Served['writes'][number]>(
-    context,
-    'set_album_note',
-    served,
-    (body) => void served.writes.push(body),
-    (body) => {
-      const album = list.find((a) => a.album_id === body.album_id);
-      if (album !== undefined) album.note = body.note.trim();
-    }
-  );
-  await answerCovers(context);
-  return served;
-}
+const anas = (n: number): WireAlbum[] => numbered(n, n).map((album) => addedBy('Ana', album));
 
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
 const finder = (page: Page) => page.getByRole('searchbox', { name: 'Find an album by artist or title', exact: true });
@@ -196,14 +147,15 @@ const SCENES: Scene[] = [
 export async function albumsAdminRows(kit: Kit): Promise<void> {
   let session: Awaited<ReturnType<BrowserContext['cookies']>> | undefined;
 
-  /** Signs `context` in as the admin, through the one sign-in every row shares, and opens the page. */
+  /** Signs `context` in as the admin, through the one sign-in every row shares. */
+  async function signInOnce(context: BrowserContext): Promise<void> {
+    if (session !== undefined) return context.addCookies(session);
+    await kit.signIn(context, 'admin');
+    session = await context.cookies();
+  }
+
   async function openPage(context: BrowserContext, viewport = DESKTOP): Promise<{ page: Page; ready: boolean }> {
-    if (session === undefined) {
-      await kit.signIn(context, 'admin');
-      session = await context.cookies();
-    } else {
-      await context.addCookies(session);
-    }
+    await signInOnce(context);
     const { page } = await kit.visit(context, 'albums');
     await page.setViewportSize(viewport);
     const ready = (await showsHeading(page, 'Your albums')) && (await appears(tab(page, 'All albums')));
@@ -214,7 +166,7 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
     for (const width of WIDTHS) {
       const name = `${scene.name}-${width}`;
       await guardedRow(kit, `albums-admin/${name}`, async (context) => {
-        await serve(context, everyAlbum(), { total: 1214 });
+        await serve(context, everyAlbum(), { admin: true, total: 1214 });
         const { page, ready } = await openPage(context, { width, height: 1400 });
         await page.emulateMedia({ colorScheme: 'light' });
         const listed = await openAll(page, '1,214 albums');
@@ -226,7 +178,7 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
   }
 
   await guardedRow(kit, 'albums-admin/member', async (context) => {
-    const served = await serve(context, everyAlbum(), { admin: false });
+    const served = await serve(context, everyAlbum());
     await kit.signIn(context, 'member');
     const { page } = await kit.visit(context, 'albums');
     const ready = await appears(countLine(page, '3 albums'));
@@ -246,13 +198,13 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
   /** A row over `list` with "All albums" open at the desktop width. */
   const row = (id: string, list: WireAlbum[], count: string, body: (page: Page, served: Served, context: BrowserContext) => Promise<Omit<RowResult, 'id' | 'fixture'>>) =>
     guardedRow(kit, id, async (context) => {
-      const served = await serve(context, list);
+      const served = await serve(context, list, { admin: true });
       const { page, ready } = await openPage(context);
       const listed = await openAll(page, count);
       return { fixture: ready && listed, ...(await body(page, served, context)) };
     });
 
-  await row('albums-admin/more', numbered(120), '120 albums', async (page, served) => {
+  await row('albums-admin/more', anas(120), '120 albums', async (page, served) => {
     const rows = page.locator('main ul.list > li');
     const first = await rows.count();
     await action(page, 'Show more').click();
@@ -308,38 +260,38 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
     };
   });
 
-  await row('albums-admin/search-overtaken', numbered(60), '60 albums', async (page, _served, context) => {
-    const releases: (() => void)[] = [];
-    const landed: Promise<unknown>[] = [];
-    /** Holds the next read until its release is called. */
-    const holdNext = () => {
-      const held = new Promise<void>((resolve) => releases.push(resolve));
-      return context.route('**/api/v1/list_my_albums', async (route) => {
-        await held;
+  await row('albums-admin/search-overtaken', anas(60), '60 albums', async (page, _served, context) => {
+    /** Holds the next read, and answers what waits for it to leave and what lets it land. */
+    const holdNext = async () => {
+      const wait = held();
+      await context.route('**/api/v1/list_my_albums', async (route) => {
+        await wait.until;
         return route.fallback();
       }, { times: 1 });
+      const sent = page.waitForRequest((r) => r.url().endsWith('/api/v1/list_my_albums'));
+      return {
+        sent,
+        land: async () => {
+          const landed = page.waitForResponse((r) => r.url().endsWith('/api/v1/list_my_albums'));
+          wait.release();
+          await landed;
+          await page.waitForTimeout(100);
+        }
+      };
     };
-    const answer = async (n: number) => {
-      landed.push(page.waitForResponse((r) => r.url().endsWith('/api/v1/list_my_albums')));
-      releases[n]();
-      await landed.at(-1);
-      await page.waitForTimeout(100);
-    };
-    await holdNext();
-    const more = page.waitForRequest((r) => r.url().endsWith('/api/v1/list_my_albums'));
+    const late = await holdNext();
     await action(page, 'Show more').click();
-    await more;
+    await late.sent;
     await finder(page).fill('Number 60');
     const one = await appears(countLine(page, '1 album'));
-    await answer(0);
+    await late.land();
     const afterMore = (await linesOf(page)).length;
-    await holdNext();
-    const slow = page.waitForRequest((r) => r.url().endsWith('/api/v1/list_my_albums'));
+    const slow = await holdNext();
     await finder(page).fill('Number 5');
-    await slow;
+    await slow.sent;
     await finder(page).fill('Number 42');
     await appears(rowOf(page, 'Number 42'));
-    await answer(1);
+    await slow.land();
     const titles = (await linesOf(page)).map((lines) => lines[1]);
     return {
       property: one && afterMore === 1 && same(titles, ['Number 42']),
@@ -348,7 +300,7 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
   });
 
   await guardedRow(kit, 'albums-admin/tabs', async (context) => {
-    const served = await serve(context, everyAlbum());
+    const served = await serve(context, everyAlbum(), { admin: true });
     const { page, ready } = await openPage(context);
     const state = async () => ({
       selected: await page.getByRole('tab').evaluateAll((all) => all.map((el) => `${el.getAttribute('aria-selected')} ${(el as HTMLElement).tabIndex}`)),
@@ -441,8 +393,8 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
    */
   const refusedRow = (id: string, body: (page: Page, served: Served, context: BrowserContext) => Promise<Omit<RowResult, 'id' | 'fixture'>>) =>
     guardedRow(kit, id, async (context) => {
-      const served = await serve(context, everyAlbum());
-      await context.addCookies(session ?? []);
+      const served = await serve(context, everyAlbum(), { admin: true });
+      await signInOnce(context);
       const page = await context.newPage();
       await page.goto(new URL('albums', kit.base).href);
       return { fixture: await appears(tab(page, 'All albums')), ...(await body(page, served, context)) };
@@ -452,16 +404,14 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
     await openAll(page, '5 albums');
     const { row: form } = await openForm(page, 'Police and Thieves', 'Add note');
     await fieldOf(form).fill('Kept text');
-    let release: () => void = () => undefined;
-    served.hold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const answer = held();
+    served.hold = answer.until;
     served.refuse = { status: 401, code: 'unauthenticated' };
     await press(form, 'Save');
     await finder(page).fill('ape');
     await appears(countLine(page, '1 album'));
     const before = await alertText(page);
-    release();
+    answer.release();
     const alert = page.locator('#album-note-failed').filter({ hasText: API_REFUSALS.unauthenticated });
     const said = await appears(alert);
     served.refuse = null;

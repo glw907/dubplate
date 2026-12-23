@@ -46,11 +46,6 @@ is up keeps the old one until the answer lands.
     const next = first ?? list.entries.at(-1);
     if (next !== undefined) document.getElementById(`album-${next.albumId}`)?.focus();
   }
-
-  function type(albumId: string, text: string | null): void {
-    if (text === null) albums.drafts.delete(albumId);
-    else albums.drafts.set(albumId, text);
-  }
 </script>
 
 {#if albums.saved !== null}
@@ -76,15 +71,7 @@ is up keeps the old one until the answer lands.
     <p id="album-count" class="text-sm opacity-80">{MEMBER_STATE.al_count(list.total)}</p>
     <ul role="list" class="list divide-y divide-base-300 bg-base-100">
       {#each list.entries as album (album.albumId)}
-        <AlbumRow
-          id={`album-${album.albumId}`}
-          {album}
-          memberName={albums.name}
-          write={albums.write}
-          lose={albums.lose}
-          sending={albums.sending.has(album.albumId)}
-          bind:draft={() => albums.drafts.get(album.albumId) ?? null, (text) => type(album.albumId, text)}
-        />
+        <AlbumRow id={`album-${album.albumId}`} {album} {albums} />
       {/each}
     </ul>
     <WriteNotice id="album-more-failed" notice={list.moreFailed && noticeOf(list.moreFailed, showMore)} />

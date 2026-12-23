@@ -1,17 +1,18 @@
 <!--
 @component
-One album: its cover, its names, when it came in and from
-where, and its note, cut to two lines. The row's one action opens the
-note's form under it (`NoteForm.svelte`); on a narrow row the action
-shows as a pencil alone, under the same accessible name.
+One album: its cover, its names, when it came in and from where, and its
+note, cut to two lines. The row's one action opens the note's form under
+it (`NoteForm.svelte`); on a narrow row the action shows as a pencil
+alone, under the same accessible name.
 
 Closing the form with that action keeps what was typed for the next
-opening, and Cancel drops it. The page holds that text (`draft`), so it
-also outlives a row that a search or the other tab takes off the screen,
-and a failure that comes after the row has gone goes to `lose`. While a note is on its way the form stays
-open, so its answer has somewhere to land and nothing typed after it is
-lost. A form that closes hands focus back to the action, unless the member had moved on to another part of the page while
-the note was on its way.
+opening, and Cancel drops it. The page's controller holds that text, so
+it also outlives a row that a search or the other tab takes off the
+screen, and a failure that comes after the row has gone shows above the
+list. While a note is on its way the form stays open, so its answer has
+somewhere to land and nothing typed after it is lost. A form that closes
+hands focus back to the action, unless the member had moved on to another
+part of the page while the note was on its way.
 -->
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
@@ -23,29 +24,24 @@ the note was on its way.
   import Thumb from '#lib/components/Thumb.svelte';
   import { MEMBER_STATE } from '#lib/copy/memberstate.js';
   import { addedOn } from './added.js';
+  import type { Albums } from './albums.svelte.js';
   import NoteForm from './NoteForm.svelte';
 
   interface Props {
     /** The row's element id, which its parts' ids extend. */
     id: string;
     album: NotedAlbum;
-    /** The member's display name, which music apps show after the note. */
-    memberName: string;
-    /** Writes the album's note, blank to delete it; answers the failure, or null once it is saved. */
-    write: (album: NotedAlbum, note: string) => Promise<Failure | null>;
-    /** What the member typed and has not saved, or null for the note as it stands. */
-    draft: string | null;
-    /** Whether the album's note is on its way. */
-    sending: boolean;
-    /** Takes a write's failure once the row has left the screen, with what writes it again. */
-    lose: (failure: Failure, retry: () => Promise<void>) => void;
+    /** The page's controller, which writes the note and holds what the member typed. */
+    albums: Albums;
   }
 
-  let { id, album, memberName, write, draft = $bindable(), sending, lose }: Props = $props();
+  let { id, album, albums }: Props = $props();
 
   const titleId = $derived(`${id}-title`);
   const actionId = $derived(`${id}-action`);
   const panelId = $derived(`${id}-panel`);
+
+  const sending = $derived(albums.sending.has(album.albumId));
 
   let open = $state(false);
   let button = $state<HTMLButtonElement>();
@@ -60,15 +56,15 @@ the note was on its way.
   async function close(): Promise<void> {
     const held = document.getElementById(panelId)?.contains(document.activeElement) || document.activeElement === document.body;
     open = false;
-    draft = null;
+    albums.draft(album.albumId, null);
     await tick();
     if (held) button?.focus();
   }
 
   async function save(note: string): Promise<Failure | null> {
-    const failure = await write(album, note);
+    const failure = await albums.write(album, note);
     if (gone) {
-      if (failure !== null) lose(failure, async () => void (await save(note)));
+      if (failure !== null) albums.lose(failure, async () => void (await save(note)));
     } else if (failure === null) {
       await close();
     }
@@ -85,7 +81,16 @@ the note was on its way.
 </script>
 
 {#snippet form()}
-  <NoteForm id={`${id}-note`} {album} {memberName} bind:draft {sending} describedBy={titleId} {save} {cancel} />
+  <NoteForm
+    id={`${id}-note`}
+    {album}
+    memberName={albums.name}
+    bind:draft={() => albums.drafts.get(album.albumId) ?? null, (text) => albums.draft(album.albumId, text)}
+    {sending}
+    describedBy={titleId}
+    {save}
+    {cancel}
+  />
 {/snippet}
 
 <ListRow {id} tabindex={-1} aria-labelledby={titleId} dense leadWidth="3.5rem" panel={open ? form : undefined} {panelId}>

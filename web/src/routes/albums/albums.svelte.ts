@@ -61,9 +61,9 @@ export interface Albums {
   /** Why a write failed whose row had left the screen, or null. */
   readonly lost: Notice | null;
   /** What the member typed and has not saved, by album. */
-  readonly drafts: SvelteMap<string, string>;
+  readonly drafts: ReadonlyMap<string, string>;
   /** The albums whose note is on its way. */
-  readonly sending: SvelteSet<string>;
+  readonly sending: ReadonlySet<string>;
   load: () => Promise<void>;
   open: (view: View) => void;
   /** Takes what the search field now holds, and searches once typing pauses. */
@@ -78,6 +78,8 @@ export interface Albums {
    * failure, unshown and unannounced: the album's row says it.
    */
   write: (album: NotedAlbum, note: string) => Promise<Failure | null>;
+  /** Holds what the member typed on an album, or with null drops it. */
+  draft: (albumId: string, text: string | null) => void;
   /** Shows, above the list, the failure of a write whose row has left the screen; `retry` writes it again. */
   lose: (failure: Failure, retry: () => Promise<void>) => void;
   /** Drops a search not yet sent, for a page that is leaving. */
@@ -184,6 +186,13 @@ export function createAlbums(): Albums {
     return null;
   }
 
+  function draft(albumId: string, text: string | null): void {
+    // Its "Try again" sends the text it failed with, which would drop what is typed now.
+    lost = null;
+    if (text === null) drafts.delete(albumId);
+    else drafts.set(albumId, text);
+  }
+
   function lose(failure: Failure, retry: () => Promise<void>): void {
     lost = noticeOf(failure, retry);
     announceFeedback(lost);
@@ -225,6 +234,7 @@ export function createAlbums(): Albums {
     find,
     more,
     write,
+    draft,
     lose,
     stop
   };

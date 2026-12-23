@@ -243,6 +243,15 @@ export const reported = (page: Page, text: string): Promise<boolean> => appears(
 /** Presses the button in `scope` named `name`. */
 export const press = (scope: Locator, name: string): Promise<void> => scope.getByRole('button', { name, exact: true }).click();
 
+/** A wait a row ends itself, for an answer it holds back. */
+export function held(): { until: Promise<void>; release: () => void } {
+  let release: () => void = () => undefined;
+  const until = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { until, release };
+}
+
 /** How the writes a row answers itself behave, which the row changes as it goes. */
 export interface Answering {
   /** What a write answers next in place of going through, or null to let it. */

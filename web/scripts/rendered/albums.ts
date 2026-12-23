@@ -36,7 +36,7 @@ const SCENE_DIR = 'rendered-captures/albums';
 /** The mockup's two scene widths. */
 export const WIDTHS = [390, 1280];
 export const DESKTOP = { width: 1280, height: 900 };
-export const NOW = new Date('2026-12-20T20:00:00Z');
+const NOW = new Date('2026-12-20T20:00:00Z');
 
 /** One album as `list_my_albums` answers it (`ops.NotedAlbum`). */
 export interface WireAlbum {
@@ -70,19 +70,43 @@ const albums = (): WireAlbum[] => [
   wire('millie', 'Millie Small', 'My Boy Lollipop', 'gift', '2026-12-10T20:00:00Z', '', 'b'.repeat(64))
 ];
 
-interface Served extends Answering {
+/** What the page asked `list_my_albums` for; only an admin's page sends `all` and `search`. */
+interface ListRequest {
+  all?: boolean;
+  search?: string;
+  offset?: number;
+}
+
+export interface Served extends Answering {
+  /** Every `list_my_albums` body the page sent, in order. */
+  reads: ListRequest[];
   /** Every `set_album_note` body the page sent, in order. */
   writes: { album_id: string; note: string }[];
 }
 
-/** Answers the page's operations and pictures in `context` over `list`, 50 albums to a page as the server does. */
-async function serve(context: BrowserContext, list: WireAlbum[]): Promise<Served> {
-  const served: Served = { writes: [], refuse: null, hold: null };
+interface Serving {
+  admin?: boolean;
+  /** The count a list of every album answers with no search, when it is not the list's length. */
+  total?: number;
+}
+
+/**
+ * Answers the page's operations and pictures in `context` over `list`, 50
+ * albums to a page as the server does: the reader's own, or for `all`
+ * every one that `search` finds.
+ */
+export async function serve(context: BrowserContext, list: WireAlbum[], { admin = false, total }: Serving = {}): Promise<Served> {
+  const served: Served = { reads: [], writes: [], refuse: null, hold: null };
   await context.clock.setFixedTime(NOW);
-  await context.route('**/api/v1/get_me', (route) => route.fulfill(json({ display_name: 'Geoff', admin: false })));
+  await context.route('**/api/v1/get_me', (route) => route.fulfill(json({ display_name: 'Geoff', admin })));
   await context.route('**/api/v1/list_my_albums', (route) => {
-    const { offset } = route.request().postDataJSON() as { offset: number };
-    return route.fulfill(json({ albums: list.slice(offset, offset + 50), total: list.length }));
+    const body = route.request().postDataJSON() as ListRequest;
+    served.reads.push(body);
+    const { all = false, search = '', offset = 0 } = body;
+    const found = all
+      ? list.filter((a) => `${a.artist} ${a.title}`.toLowerCase().includes(search.toLowerCase()))
+      : list.filter((a) => a.yours).map((a) => ({ ...a, adder_display_name: null }));
+    return route.fulfill(json({ albums: found.slice(offset, offset + 50), total: all && search === '' ? (total ?? found.length) : found.length }));
   });
   await answerWrite<Served['writes'][number]>(
     context,
@@ -97,6 +121,10 @@ async function serve(context: BrowserContext, list: WireAlbum[]): Promise<Served
   await answerCovers(context);
   return served;
 }
+
+/** `n` numbered albums the reader added, the highest first. */
+export const numbered = (from: number, n: number): WireAlbum[] =>
+  Array.from({ length: n }, (_, i) => wire(`n${from - i}`, 'Artist', `Number ${from - i}`, 'cd', '2026-12-01T20:00:00Z'));
 
 const openPage = (kit: Kit, context: BrowserContext, viewport: { width: number; height: number }, kind: 'admin' | 'member' = 'member') =>
   openAs(kit, context, kind, 'albums', 'Your albums', viewport);
@@ -297,7 +325,7 @@ export async function albumsRows(kit: Kit): Promise<void> {
     for (const width of scene.widths ?? WIDTHS) {
       const name = `${scene.name}-${width}`;
       await guardedRow(kit, `albums/${name}`, async (context) => {
-        const served = scene.real ? { writes: [], refuse: null, hold: null } : await serve(context, albums());
+        const served = scene.real ? { reads: [], writes: [], refuse: null, hold: null } : await serve(context, albums());
         const { page, ready } = await openPage(kit, context, { width, height: 1400 });
         await page.emulateMedia({ colorScheme: scene.night ? 'dark' : 'light' });
         const { ok, detail } = await scene.arrange(page, served);
@@ -495,8 +523,6 @@ export async function albumsRows(kit: Kit): Promise<void> {
     };
   });
 
-  /** `n` numbered albums, the highest first. */
-  const numbered = (from: number, n: number) => Array.from({ length: n }, (_, i) => wire(`n${from - i}`, 'Artist', `Number ${from - i}`, 'cd', '2026-12-01T20:00:00Z'));
   const titlesOf = async (page: Page) => (await linesOf(page)).map((lines) => lines[1]);
 
   await guardedRow(kit, 'albums/list-moved', async (context) => {
