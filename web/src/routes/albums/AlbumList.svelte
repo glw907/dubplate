@@ -1,7 +1,8 @@
 <!--
 @component
 The list the page shows: what the last note came to, the count, the
-albums, and "Show more". It draws whichever list the controller has on
+albums, and "Show more". A note that failed to save shows in its row's
+form, and above the list, by title, while that form is off the screen. It draws whichever list the controller has on
 screen, so a first page still on its way shows the wait, and one that
 failed shows why in the list's place with a control to try again.
 
@@ -11,34 +12,46 @@ on to something else keeps their place. A list read again while another
 is up keeps the old one until the answer lands.
 -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { resolve } from '$app/paths';
   import Alert from '#lib/components/Alert.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
-  import { LOADING, RETRY_CONTROL } from '#lib/copy/deck.js';
+  import { LOADING } from '#lib/copy/deck.js';
   import { MEMBER_STATE } from '#lib/copy/memberstate.js';
-  import { noticeOf, type Albums } from './albums.svelte.js';
+  import { noticeOf, type Albums, type Unsaved } from './albums.svelte.js';
   import AlbumRow from './AlbumRow.svelte';
 
   interface Props {
     albums: Albums;
-    /** Reads the list again after a failure. */
-    retry: () => Promise<void>;
+    /** The id of what takes focus when nothing nearer is left to. */
+    fallbackId: string;
   }
 
-  let { albums, retry }: Props = $props();
+  let { albums, fallbackId }: Props = $props();
 
   const list = $derived(albums.list);
-  const failed = $derived(list.failed && noticeOf(list.failed, retry));
 
   let moreButton = $state<HTMLButtonElement | null>(null);
+
+  let gone = false;
+  onDestroy(() => (gone = true));
+
+  /** Sends a lost note again, and keeps focus near it, since the control pressed leaves with its notice. */
+  async function resend({ album, note }: Unsaved): Promise<void> {
+    const failure = await albums.write(album, note);
+    if (failure === null) albums.close(album.albumId);
+    await tick();
+    if (document.activeElement !== document.body) return;
+    const near = document.getElementById(`album-${album.albumId}-lost-text`) ?? document.getElementById(`album-${album.albumId}`);
+    (near ?? document.getElementById(fallbackId))?.focus();
+  }
 
   async function showMore(): Promise<void> {
     const first = await albums.more();
     const waiting = document.activeElement === moreButton || document.activeElement === document.body;
     await tick();
-    if (!waiting) return;
+    if (!waiting || gone) return;
     if (first === null && moreButton !== null) {
       moreButton.focus();
       return;
@@ -51,15 +64,18 @@ is up keeps the old one until the answer lands.
 {#if albums.saved !== null}
   <Alert tone="success" title={albums.saved} />
 {/if}
-<WriteNotice id="album-note-failed" notice={albums.lost} />
+{#each albums.lost as note (note.album.albumId)}
+  {@const id = `album-${note.album.albumId}-lost`}
+  <WriteNotice {id} textId={`${id}-text`} title={note.album.title} notice={noticeOf(note.failure, () => resend(note))} retry={() => resend(note)} />
+{/each}
 
-{#if failed}
-  <WriteNotice id="album-list-failed" notice={failed} />
-  {#if failed.reauthenticate === null}
-    <button type="button" class="btn btn-primary" onclick={() => void retry()}>{RETRY_CONTROL}</button>
-  {/if}
-{:else if !list.loaded}
+{#if list.failed}
+  <WriteNotice id="album-list-failed" notice={noticeOf(list.failed, albums.find)} retry={albums.find} />
+{/if}
+{#if list.reading && (list.failed || !list.loaded)}
   <p><span class="loading loading-spinner" aria-hidden="true"></span><span class="sr-only">{LOADING}</span></p>
+{:else if list.failed}
+  <!-- The notice above stands in the list's place. -->
 {:else if list.entries.length === 0 && list.search !== ''}
   <EmptyState message={MEMBER_STATE.al_none_found(list.search)} />
 {:else if list.entries.length === 0}

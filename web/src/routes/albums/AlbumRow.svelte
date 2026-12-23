@@ -6,16 +6,15 @@ it (`NoteForm.svelte`); on a narrow row the action shows as a pencil
 alone, under the same accessible name.
 
 Closing the form with that action keeps what was typed for the next
-opening, and Cancel drops it. The page's controller holds that text, so
-it also outlives a row that a search or the other tab takes off the
-screen, and a failure that comes after the row has gone shows above the
-list. While a note is on its way the form stays open, so its answer has
+opening, and Cancel drops it. The page's controller holds the open form
+and its text, so both outlive a row that a search or the other tab takes
+off the screen. While a note is on its way the form stays open, so its answer has
 somewhere to land and nothing typed after it is lost. A form that closes
 hands focus back to the action, unless the member had moved on to another
 part of the page while the note was on its way.
 -->
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte';
+  import { tick } from 'svelte';
   import type { NotedAlbum } from '#lib/api/notes.js';
   import { pictureURL } from '#lib/api/pictures.js';
   import type { Failure } from '#lib/api/request.js';
@@ -43,11 +42,8 @@ part of the page while the note was on its way.
 
   const sending = $derived(albums.sending.has(album.albumId));
 
-  let open = $state(false);
+  const open = $derived(albums.opened.has(album.albumId));
   let button = $state<HTMLButtonElement>();
-
-  let gone = false;
-  onDestroy(() => (gone = true));
 
   const added = $derived(
     MEMBER_STATE.al_meta(addedOn(album.addedAt, new Date()), album.source, album.yours ? null : album.adder, album.adder !== null)
@@ -55,24 +51,19 @@ part of the page while the note was on its way.
 
   async function close(): Promise<void> {
     const held = document.getElementById(panelId)?.contains(document.activeElement) || document.activeElement === document.body;
-    open = false;
-    albums.draft(album.albumId, null);
+    albums.close(album.albumId);
     await tick();
     if (held) button?.focus();
   }
 
   async function save(note: string): Promise<Failure | null> {
     const failure = await albums.write(album, note);
-    if (gone) {
-      if (failure !== null) albums.lose(failure, async () => void (await save(note)));
-    } else if (failure === null) {
-      await close();
-    }
+    if (failure === null) await close();
     return failure;
   }
 
   function toggle(): void {
-    if (!sending) open = !open;
+    if (!sending) albums.toggle(album.albumId);
   }
 
   function cancel(): void {
@@ -86,6 +77,7 @@ part of the page while the note was on its way.
     {album}
     memberName={albums.name}
     bind:draft={() => albums.drafts.get(album.albumId) ?? null, (text) => albums.draft(album.albumId, text)}
+    unsaved={albums.unsaved.get(album.albumId) ?? null}
     {sending}
     describedBy={titleId}
     {save}

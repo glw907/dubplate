@@ -28,6 +28,8 @@ activation). The chosen tab alone is in the tab order.
   const buttons = $state<HTMLButtonElement[]>([]);
 
   function move(event: KeyboardEvent, from: number): void {
+    // Alt and an arrow is the browser's Back.
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const stops: Record<string, number | undefined> = { ArrowRight: from + 1, ArrowLeft: from - 1, Home: 0, End: TABS.length - 1 };
     const to = stops[event.key];
     if (to === undefined) return;

@@ -16,14 +16,12 @@ where there was none.
   import { onDestroy } from 'svelte';
   import { announce, clearAnnouncements } from '#lib/announcer.svelte.js';
   import { cleanNote, NOTE_LIMIT, noteLength, type NotedAlbum } from '#lib/api/notes.js';
-  import { announceFeedback } from '#lib/feedback.js';
   import type { Failure } from '#lib/api/request.js';
-  import type { Notice } from '#lib/admin/admin-list.svelte.js';
   import Field from '#lib/components/Field.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
   import { MEMBER_STATE } from '#lib/copy/memberstate.js';
 
-  import { noticeOf } from './albums.svelte.js';
+  import { noticeOf, type Unsaved } from './albums.svelte.js';
 
   /** Where the count first shows: three quarters of the limit. */
   const COUNT_FROM = 375;
@@ -37,6 +35,8 @@ where there was none.
     memberName: string;
     /** What the member has typed, or null while the field holds the saved note. */
     draft: string | null;
+    /** The last note sent, when it did not save. */
+    unsaved: Unsaved | null;
     /** Whether a note is on its way, which the row holds since it outlives the form. */
     sending: boolean;
     /** The id of the album's title, which tells one open form's buttons from another's. */
@@ -47,7 +47,7 @@ where there was none.
     cancel: () => void;
   }
 
-  let { id, album, memberName, draft = $bindable(), sending, describedBy: titleId, save, cancel }: Props = $props();
+  let { id, album, memberName, draft = $bindable(), unsaved, sending, describedBy: titleId, save, cancel }: Props = $props();
 
   const countId = $derived(`${id}-count`);
   const hint = $derived(
@@ -59,10 +59,11 @@ where there was none.
   const length = $derived(noteLength(text));
   const counted = $derived(length >= COUNT_FROM);
 
-  // Set when Save or the server refused the length, until the next edit.
+  // Set when Save refused the length, until the next edit; the server's refusal reads the same way.
   let refused = $state(false);
-  const tooLong = $derived(refused ? MEMBER_STATE.al_too_long(length) : '');
-  let failed = $state.raw<Notice | null>(null);
+  const serverRefused = $derived(unsaved?.failure.kind === 'refused' && unsaved.failure.detail === 'note_too_long');
+  const tooLong = $derived(refused || serverRefused ? MEMBER_STATE.al_too_long(length) : '');
+  const failed = $derived(unsaved === null || serverRefused ? null : noticeOf(unsaved.failure, () => send(unsaved.note === '')));
   let field = $state<HTMLTextAreaElement>();
 
   let pause: ReturnType<typeof setTimeout> | undefined;
@@ -71,14 +72,11 @@ where there was none.
   function typed(value: string): void {
     draft = value;
     refused = false;
-    // Its "Try again" may mean a removal, which would drop what is typed now.
-    failed = null;
     clearTimeout(pause);
     if (counted) pause = setTimeout(() => announce(MEMBER_STATE.al_note_count(length), 'polite'), COUNT_PAUSE_MS);
   }
 
   function refuseLength(): void {
-    refused = true;
     announce(tooLong, 'assertive');
     field?.focus();
   }
@@ -88,9 +86,9 @@ where there was none.
     if (sending) return;
     clearTimeout(pause);
     clearAnnouncements();
-    failed = null;
     const note = remove ? '' : text;
     if (noteLength(note) > NOTE_LIMIT) {
+      refused = true;
       refuseLength();
       return;
     }
@@ -104,8 +102,6 @@ where there was none.
       refuseLength();
       return;
     }
-    failed = noticeOf(failure, () => send(remove));
-    announceFeedback(failed);
     // The notice's own control left with the notice when it was the one pressed.
     if (document.activeElement === document.body) field?.focus();
   }

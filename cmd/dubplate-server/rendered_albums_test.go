@@ -35,6 +35,8 @@ var renderedAlbumsAdminRows = []renderedRow{
 	{id: "albums-admin/note-in-both-lists"},
 	{id: "albums-admin/draft"},
 	{id: "albums-admin/lost-write"},
+	{id: "albums-admin/failure-follows-its-form"},
+	{id: "albums-admin/demoted"},
 	{id: "albums-admin/read-refused"},
 	{id: "albums-admin/session-ended"},
 	{id: "albums-admin/narrow"},

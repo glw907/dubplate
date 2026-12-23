@@ -126,21 +126,28 @@ const SCENES: Scene[] = [
  * - `albums-admin/search`: typing sends one search once it pauses, Enter
  *   sends one at once, and the count or the no-match line is announced.
  * - `albums-admin/search-overtaken`: an answer that lands after a newer
- *   search's changes nothing, and neither does a late "Show more".
+ *   search's changes nothing, and neither does a late "Show more"; one
+ *   that takes the focused row away puts focus in the search field.
  * - `albums-admin/tabs`: the arrow keys move between the tabs and ask for
  *   nothing, Enter opens one, and each opened list is read once.
  * - `albums-admin/note-in-both-lists`: a note saved under "All albums"
  *   shows under "Added by you", and one on another member's album sends.
- * - `albums-admin/draft`: text not yet saved outlives a search and a move
- *   to the other tab that take its row away.
+ * - `albums-admin/draft`: an open form and its text outlive a search and
+ *   a move to the other tab that take its row away.
  * - `albums-admin/lost-write`: a save refused after its row has gone says
- *   so above the list, and Try again sends it.
+ *   so above the list, by title, through more searching and a note on
+ *   another album, and Try again sends it and keeps focus.
+ * - `albums-admin/failure-follows-its-form`: a refusal shown in a form
+ *   moves above the list when a search takes the form, and back with it.
+ * - `albums-admin/demoted`: a reader the server no longer takes for an
+ *   admin is left with their own list and focus on the heading.
  * - `albums-admin/read-refused`: a list that cannot be read says why, and
  *   Try again reads it and puts focus in the search field.
  * - `albums-admin/session-ended`: the same after the session ended, with a
  *   sign-in beside Try again.
  * - `albums-admin/narrow`: at 320px nothing scrolls sideways or is under
- *   44px, a long name included.
+ *   44px, a long name and a long search included, and a press on the
+ *   search field's icon lands in the field.
  * - `albums-admin/real-server`: the real operation answers every album and
  *   a title's search.
  */
@@ -293,9 +300,19 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
     await appears(rowOf(page, 'Number 42'));
     await slow.land();
     const titles = (await linesOf(page)).map((lines) => lines[1]);
+    // An answer that takes the focused row away leaves focus in the field.
+    await finder(page).fill('');
+    await appears(countLine(page, '60 albums'));
+    const taking = await holdNext();
+    await finder(page).fill('Number 42');
+    await taking.sent;
+    await fieldOf((await openForm(page, 'Number 60', 'Add note')).row).focus();
+    await taking.land();
+    await appears(countLine(page, '1 album'));
+    const refocused = await focused(finder(page));
     return {
-      property: one && same(afterMore, { rows: 1, asked: [[undefined, 0], ['', 0], ['Number 60', 0], ['', 50]] }) && same(titles, ['Number 42']),
-      detail: `one album found ${one}, once the late page landed ${JSON.stringify(afterMore)}; rows once the late search landed ${JSON.stringify(titles)}`
+      property: refocused && one && same(afterMore, { rows: 1, asked: [[undefined, 0], ['', 0], ['Number 60', 0], ['', 50]] }) && same(titles, ['Number 42']),
+      detail: `one album found ${one}, once the late page landed ${JSON.stringify(afterMore)}; rows once the late search landed ${JSON.stringify(titles)}; focus back in the field ${refocused}`
     };
   });
 
@@ -373,11 +390,12 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
     await appears(countLine(page, '1 album'));
     await finder(page).fill('');
     await appears(countLine(page, '5 albums'));
-    const afterSearch = await fieldOf((await openForm(page, 'Police and Thieves', 'Add note')).row).inputValue();
+    // The form comes back open, since nobody closed it.
+    const form = rowOf(page, 'Police and Thieves');
+    const afterSearch = await fieldOf(form).inputValue();
     await tab(page, 'Added by you').click();
     await appears(countLine(page, '3 albums'));
     await openAll(page, '5 albums');
-    const { row: form } = await openForm(page, 'Police and Thieves', 'Add note');
     const afterTab = await fieldOf(form).inputValue();
     await press(form, 'Cancel');
     const dropped = await fieldOf((await openForm(page, 'Police and Thieves', 'Add note')).row).inputValue();
@@ -400,28 +418,88 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
       return { fixture: await appears(tab(page, 'All albums')), ...(await body(page, served, context)) };
     });
 
-  await refusedRow('albums-admin/lost-write', async (page, served) => {
-    await openAll(page, '5 albums');
+  /** Sends a note on "Police and Thieves" that will be refused with `refuse`, and holds its answer. */
+  async function sendRefused(page: Page, served: Served, refuse: Served['refuse']): Promise<() => void> {
     const { row: form } = await openForm(page, 'Police and Thieves', 'Add note');
     await fieldOf(form).fill('Kept text');
     const answer = held();
     served.hold = answer.until;
-    served.refuse = { status: 401, code: 'unauthenticated' };
+    served.refuse = refuse;
     await press(form, 'Save');
+    return answer.release;
+  }
+  const lostNote = (page: Page, line: string) => page.locator('main .alert').filter({ hasText: 'Police and Thieves' }).filter({ hasText: line });
+
+  await refusedRow('albums-admin/lost-write', async (page, served) => {
+    await openAll(page, '5 albums');
+    const release = await sendRefused(page, served, { status: 401, code: 'unauthenticated' });
+    await finder(page).fill('p');
     await finder(page).fill('ape');
     await appears(countLine(page, '1 album'));
     const before = await alertText(page);
-    answer.release();
-    const alert = page.locator('#album-note-failed').filter({ hasText: API_REFUSALS.unauthenticated });
+    release();
+    const alert = lostNote(page, API_REFUSALS.unauthenticated);
     const said = await appears(alert);
+    // Searching on, and writing on another album, leave the notice up.
+    await finder(page).fill('super');
+    await page.waitForResponse((r) => r.url().endsWith('/api/v1/list_my_albums'));
+    const { row: other } = await openForm(page, 'Super Ape', 'Edit note');
+    await fieldOf(other).fill('Something else');
+    await press(other, 'Cancel');
+    const kept = await alert.count();
+    await press(alert, RETRY_CONTROL);
+    const again = await appears(alert);
+    await page.waitForFunction(() => document.activeElement?.id === 'album-murvin-lost-text', null, { timeout: 5_000 }).catch(() => undefined);
+    const near = await page.evaluate(() => document.activeElement?.id);
     served.refuse = null;
     await press(alert, RETRY_CONTROL);
     const saved = await reported(page, 'Saved the note on Police and Thieves.');
-    const alerts = (await alertText(page)).length;
+    const after = { alerts: (await alertText(page)).length, focused: await page.evaluate(() => document.activeElement?.id) };
+    await finder(page).fill('');
+    await appears(countLine(page, '5 albums'));
+    const row = { lines: (await linesOf(page))[1].at(-1), forms: await page.locator('main li form').count() };
     return {
-      property: same(before, []) && said && saved && alerts === 1 && same(served.writes.map((w) => w.note), ['Kept text', 'Kept text']),
-      detail: `alerts before the answer ${JSON.stringify(before)}; the refusal shown ${said}; saved on Try again ${saved}, alerts then ${alerts}; writes ${JSON.stringify(served.writes)}`
+      property:
+        same(before, []) &&
+        said &&
+        kept === 1 &&
+        again &&
+        near === 'album-murvin-lost-text' &&
+        saved &&
+        same(after, { alerts: 1, focused: 'album-panel' }) &&
+        same(row, { lines: 'Kept text', forms: 0 }) &&
+        same(served.writes.map((w) => w.note), ['Kept text', 'Kept text', 'Kept text']),
+      detail: `alerts before the answer ${JSON.stringify(before)}; the refusal shown ${said}, after other work ${kept}; refused again ${again}, focus on ${near}; saved on Try again ${saved}, then ${JSON.stringify(after)} and ${JSON.stringify(row)}; writes ${JSON.stringify(served.writes)}`
     };
+  });
+
+  await refusedRow('albums-admin/failure-follows-its-form', async (page, served) => {
+    await openAll(page, '5 albums');
+    (await sendRefused(page, served, { status: 503, code: 'unavailable' }))();
+    const form = rowOf(page, 'Police and Thieves');
+    const inForm = await appears(form.locator('.alert').filter({ hasText: API_REFUSALS.unavailable }));
+    const above = await lostNote(page, API_REFUSALS.unavailable).count();
+    await finder(page).fill('ape');
+    await appears(countLine(page, '1 album'));
+    const gone = await lostNote(page, API_REFUSALS.unavailable).count();
+    await finder(page).fill('');
+    await appears(countLine(page, '5 albums'));
+    const back = { inForm: await form.locator('.alert').count(), alerts: (await alertText(page)).length, text: await fieldOf(form).inputValue() };
+    await fieldOf(form).fill('Newer text');
+    const typed = (await alertText(page)).length;
+    return {
+      property: inForm && above === 0 && gone === 1 && same(back, { inForm: 1, alerts: 1, text: 'Kept text' }) && typed === 0,
+      detail: `shown in the form ${inForm}, above the list ${above}; above it once the row has left ${gone}; back with its row ${JSON.stringify(back)}; after typing ${typed}`
+    };
+  });
+
+  await refusedRow('albums-admin/demoted', async (page, _served, context) => {
+    await openAll(page, '5 albums');
+    await context.route('**/api/v1/list_my_albums', (route) => route.fulfill(json({ error: { code: 'forbidden' } }, 403)), { times: 1 });
+    await finder(page).fill('ape');
+    const own = await appears(countLine(page, '3 albums'));
+    const got = { tablists: await page.getByRole('tablist').count(), searches: await page.getByRole('searchbox').count(), focused: await focused(page.getByRole('heading', { level: 1 })) };
+    return { property: own && same(got, { tablists: 0, searches: 0, focused: true }), detail: `left with their own list ${own}; ${JSON.stringify(got)}` };
   });
 
   for (const { id, answer, line, signIn } of [
@@ -435,6 +513,7 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
       const got = { links: await page.locator('main a[target="_blank"]').count(), rows: await page.locator('main ul.list > li').count(), field: await finder(page).count() };
       await action(page, RETRY_CONTROL).click();
       const listed = await appears(countLine(page, '5 albums'));
+      await page.waitForTimeout(50);
       const after = { alerts: await alertText(page), focused: await focused(finder(page)) };
       return {
         property: said && same(got, { links: signIn, rows: 0, field: 1 }) && listed && same(after, { alerts: [], focused: true }) && served.reads.length === 2,
@@ -463,9 +542,15 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
         all.map((el) => [el.textContent?.trim(), Math.round(el.getBoundingClientRect().width), Math.round(el.getBoundingClientRect().height)]).filter(([, w, h]) => Number(w) < 44 || Number(h) < 44)
       );
       const lines = await page.getByRole('tab').evaluateAll((all) => all.map((el) => el.getClientRects().length));
+      await page.locator('main .input svg').click();
+      const pressed = await focused(finder(page));
+      const long = 'x'.repeat(60);
+      await finder(page).fill(long);
+      await appears(page.locator('main').getByText(`No albums match “${long}”.`, { exact: true }));
+      const none = await page.evaluate(() => document.documentElement.scrollWidth);
       return {
-        property: width === 320 && past === 0 && small.length === 0 && same(lines, [1, 1]),
-        detail: `page width ${width}; lines past the row's edge ${past}; controls under 44px ${JSON.stringify(small)}`
+        property: pressed && none === 320 && width === 320 && past === 0 && small.length === 0 && same(lines, [1, 1]),
+        detail: `page width ${width}; lines past the row's edge ${past}; controls under 44px ${JSON.stringify(small)}; a press on the icon focuses the field ${pressed}; page width under a long search ${none}`
       };
     }
   );
