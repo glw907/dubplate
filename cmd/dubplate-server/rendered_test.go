@@ -36,13 +36,13 @@ import (
 const renderedPrefix = "/rendered"
 
 // renderedScriptTimeout bounds one run of the browser script, with
-// headroom over its measured wall time (TestRendered takes 667s to 769s
-// on CI, the capture matrix dominating it, with one browser context per
-// capture state and scheme; 13 minutes was killed twice) and under
-// renderedMagicLinkExpiry, so a late capture never meets an expired
+// headroom over its measured wall time (TestRendered takes 759s to 888s
+// on CI, and the playlists rows took it past 16 minutes once; the
+// capture matrix dominates it, with one browser context per capture
+// state and scheme) and under renderedMagicLinkExpiry, so a late capture never meets an expired
 // link. The Makefile's RENDERED_TIMEOUT sits above it plus the
 // missing-browser run, and below the expiry too.
-const renderedScriptTimeout = 16 * time.Minute
+const renderedScriptTimeout = 19 * time.Minute
 
 // renderedInstallHint is the command the script names when
 // Playwright's Chromium is not installed.
@@ -84,6 +84,7 @@ var renderedManifest = slices.Concat(
 	renderedBaseManifest,
 	renderedHeaderRows,
 	renderedAlbumsRows,
+	renderedPlaylistsRows,
 	renderedUploadRows,
 	renderedCoversRows,
 	renderedPicturesRows,
@@ -425,10 +426,11 @@ const renderedFreeSpaceFloor = "1073741824"
 
 // renderedEnviron is the fixture environment: a temporary state
 // directory holding a store with the two fixture members at
-// example.test and the albums the admin added, the fixed test secrets, publicURL as the server's own
+// example.test, the albums the admin added, and the admin's one
+// playlist, the fixed test secrets, publicURL as the server's own
 // origin, an SMTP port nothing listens on, the kind unknown-address
 // answer, the non-default prefix, and the fixture's four rate limits.
-// The store exists, members and albums seeded, before any server opens it.
+// The store exists, with all of that seeded, before any server opens it.
 func renderedEnviron(t *testing.T, publicURL string) []string {
 	t.Helper()
 	environ := serveAuthEnviron(t)
@@ -436,6 +438,7 @@ func renderedEnviron(t *testing.T, publicURL string) []string {
 	seedBackupStore(t, stateDir)
 	seedRenderedMembers(t, stateDir)
 	seedRenderedAlbums(t, stateDir)
+	seedRenderedPlaylist(t, stateDir)
 	for name, value := range map[string]string{
 		"DUBPLATE_PUBLIC_URL":                                    publicURL,
 		"DUBPLATE_SMTP_HOST":                                     "127.0.0.1",

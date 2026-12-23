@@ -164,7 +164,16 @@ const FUNCTION_SAMPLES: Record<string, () => string> = {
   'MEMBER_STATE.al_saved': () => MEMBER_STATE.al_saved('Super Ape'),
   'MEMBER_STATE.al_removed': () => MEMBER_STATE.al_removed('Super Ape'),
   'MEMBER_STATE.al_too_long': () => MEMBER_STATE.al_too_long(501),
-  'MEMBER_STATE.al_none_found': () => MEMBER_STATE.al_none_found('super ape')
+  'MEMBER_STATE.al_none_found': () => MEMBER_STATE.al_none_found('super ape'),
+  'MEMBER_STATE.pl_meta': () => MEMBER_STATE.pl_meta(24, '1 hr 38 min'),
+  'MEMBER_STATE.pl_editors': () => MEMBER_STATE.pl_editors(['New Member', 'Root Admin']),
+  'MEMBER_STATE.pl_owner': () => MEMBER_STATE.pl_owner('New Member'),
+  'MEMBER_STATE.pl_who_named': () => MEMBER_STATE.pl_who_named('Sunday dub'),
+  'MEMBER_STATE.pl_panel_head': () => MEMBER_STATE.pl_panel_head('Sunday dub'),
+  'MEMBER_STATE.pl_saved': () => MEMBER_STATE.pl_saved('Sunday dub', ['New Member']),
+  'MEMBER_STATE.pl_leave_q': () => MEMBER_STATE.pl_leave_q('Sunday dub', 'New Member'),
+  'MEMBER_STATE.pl_leave_named': () => MEMBER_STATE.pl_leave_named('Sunday dub'),
+  'MEMBER_STATE.pl_left': () => MEMBER_STATE.pl_left('Sunday dub')
 };
 
 /**
@@ -178,7 +187,10 @@ const EXTRA_FUNCTION_SAMPLES: Record<string, () => string> = {
   'MEMBER_STATE.al_count(one)': () => MEMBER_STATE.al_count(1),
   'MEMBER_STATE.al_meta(no source)': () => MEMBER_STATE.al_meta('December 14', 'other', null),
   'MEMBER_STATE.al_meta(another member)': () => MEMBER_STATE.al_meta('December 14', 'other', 'New Member'),
-  'MEMBER_STATE.al_line(no source)': () => MEMBER_STATE.al_line('other', 'New Member')
+  'MEMBER_STATE.al_line(no source)': () => MEMBER_STATE.al_line('other', 'New Member'),
+  'MEMBER_STATE.pl_meta(one)': () => MEMBER_STATE.pl_meta(1, '4 min'),
+  'MEMBER_STATE.pl_editors(three)': () => MEMBER_STATE.pl_editors(['New Member', 'Root Admin', 'Third Member']),
+  'MEMBER_STATE.pl_saved(no editors)': () => MEMBER_STATE.pl_saved('Sunday dub', [])
 };
 
 /** The representative line of the function `name`, or a failure when no sample walks it. */

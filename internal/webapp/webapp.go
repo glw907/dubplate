@@ -6,10 +6,10 @@
 // internal/serve is how a request reaches the process; this package is
 // what the web app answers once it has. [New] takes resolved values and
 // reads no configuration of its own, and no handler here gates a
-// request: the caller wraps the upload, albums, and app passwords
-// documents in the member gate, and the members, server settings, covers
-// and photos, setup, listening volume, and admin app passwords documents
-// in the admin gate.
+// request: the caller wraps the upload, albums, playlists, and app
+// passwords documents in the member gate, and the members, server
+// settings, covers and photos, setup, listening volume, and admin app
+// passwords documents in the admin gate.
 package webapp
 
 import (
@@ -36,6 +36,7 @@ const (
 	CoversAndPhotosRouteName = "covers-and-photos"
 	SetUpRouteName           = "set-up"
 	AlbumsRouteName          = "albums"
+	PlaylistsRouteName       = "playlists"
 	AppPasswordsRouteName    = "app-passwords"
 	ListeningVolumeRouteName = "listening-volume"
 	ListenRouteName          = "listen"
@@ -91,7 +92,7 @@ type Config struct {
 // Routes are the http.Handlers [New] builds, each answering under its
 // own subtree name. OperatorCSS is nil when no operator stylesheet is
 // configured, which leaves its path to the shell's 404. Upload, Albums,
-// AppPasswords, AppPasswordsAdmin, Members, ServerSettings,
+// Playlists, AppPasswords, AppPasswordsAdmin, Members, ServerSettings,
 // CoversAndPhotos, SetUp, and ListeningVolume are documents with no gate
 // of their own, so none is ever mounted except behind its gate.
 // AppPasswordsAdmin answers at AdminAppPasswordsPath, inside the
@@ -106,7 +107,9 @@ type Routes struct {
 	CoversAndPhotos http.Handler
 	SetUp           http.Handler
 	// Albums is the page that lists the albums a member added.
-	Albums       http.Handler
+	Albums http.Handler
+	// Playlists is the page that lists the playlists a member may edit.
+	Playlists    http.Handler
 	AppPasswords http.Handler
 	// AppPasswordsAdmin is the admin's list of every member's app
 	// passwords.

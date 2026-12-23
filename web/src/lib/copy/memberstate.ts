@@ -3,9 +3,13 @@
  * word from the mockup's deck
  * (`docs/research/2026-12-19-member-state-mockup/copy.js`) and keyed as
  * it is, so the two compare key by key. A line that names an album, a
- * member, or a count is a function. It follows `deck.ts`'s rules,
+ * playlist, a member, or a count is a function. It follows `deck.ts`'s rules,
  * imports nothing, and `deck-coverage.ts` checks every export.
  */
+
+/** Joins names as a sentence lists them: "Ana and Rob", "Ana, Mara, and Rob". */
+const NAMES = new Intl.ListFormat('en-US', { type: 'conjunction' });
+
 export const MEMBER_STATE = {
   /*
    * The header's navigation. Each destination's label repeats its page's
@@ -68,5 +72,35 @@ export const MEMBER_STATE = {
   al_too_long: (n: number): string => `This note is ${n} characters. Shorten it to 500 or fewer.`,
   al_empty: 'No albums yet.',
   al_empty_link: 'Add music',
-  al_none_found: (q: string): string => `No albums match “${q}”.`
+  al_none_found: (q: string): string => `No albums match “${q}”.`,
+
+  /* Playlists. */
+  pl_title: 'Playlists',
+  pl_lead: 'Make playlists and add songs in your music app. On this page, choose who else can edit the playlists you own.',
+  pl_mine: 'Your playlists',
+  pl_shared: 'Shared with you',
+  pl_meta: (songs: number, time: string): string => `${songs === 1 ? '1 song' : `${songs} songs`}, ${time}`,
+  pl_only_you: 'Only you can edit this playlist.',
+  pl_editors: (names: readonly string[]): string => `${NAMES.format(names)} can also edit this playlist.`,
+  pl_owner: (who: string): string => `${who}’s playlist. You can edit it.`,
+  pl_who: 'Who can edit',
+  pl_who_named: (name: string): string => `Who can edit ${name}`,
+  pl_panel_head: (name: string): string => `Who can edit ${name}`,
+  pl_panel_hint:
+    'Editors can add, remove, and reorder songs in their music app. Only you can rename or delete the playlist or change who can edit it.',
+  pl_save: 'Save',
+  pl_cancel: 'Cancel',
+  /** What a save did; `names` is every editor the playlist now has. */
+  pl_saved: (name: string, names: readonly string[]): string =>
+    names.length > 0 ? `${NAMES.format(names)} can now edit ${name}.` : `Only you can edit ${name} now.`,
+  pl_leave: 'Leave',
+  pl_leave_q: (name: string, who: string): string => `Leave ${name}? You can’t edit it again unless ${who} adds you.`,
+  pl_leave_confirm: 'Leave playlist',
+  pl_keep: 'Cancel',
+  pl_leave_named: (name: string): string => `Leave ${name}`,
+  pl_left: (name: string): string => `You left ${name}.`,
+  pl_no_members: 'There are no other members yet.',
+  pl_empty: 'You don’t have any playlists yet.',
+  pl_empty_next: 'Playlists you make in a music app appear here.',
+  pl_shared_empty: 'No one has shared a playlist with you yet.'
 } as const;

@@ -75,6 +75,7 @@ var routeInventory = map[string]routeRow{
 
 	webapp.AppPasswordsRouteName: {class: routeMemberPage, method: http.MethodGet, path: "/" + webapp.AppPasswordsRouteName},
 	webapp.AlbumsRouteName:       {class: routeMemberPage, method: http.MethodGet, path: "/" + webapp.AlbumsRouteName},
+	webapp.PlaylistsRouteName:    {class: routeMemberPage, method: http.MethodGet, path: "/" + webapp.PlaylistsRouteName},
 
 	// A share's link is the credential, so the subtree is public; a
 	// token that names no standing share answers 404 (TestShareRoute).
@@ -316,11 +317,11 @@ func TestAdminPlaybackRoutes_ServeAdminsOnly(t *testing.T) {
 	}
 }
 
-// TestAlbumsRoute_ServesMembers proves "Your albums" answers any
-// signed-in member with the page, never cached, sends a visitor with no
-// session or a forged one to the sign-in page, and answers a deeper path
-// the not-found document.
-func TestAlbumsRoute_ServesMembers(t *testing.T) {
+// TestMemberStateRoutes_ServeMembers proves "Your albums" and
+// "Playlists" each answer any signed-in member with the page, never
+// cached, send a visitor with no session or a forged one to the sign-in
+// page, and answer a deeper path the not-found document.
+func TestMemberStateRoutes_ServeMembers(t *testing.T) {
 	environ := rosterAPIEnviron(t)
 	shell, err := buildServeShell(t, environ)
 	if err != nil {
@@ -333,27 +334,27 @@ func TestAlbumsRoute_ServesMembers(t *testing.T) {
 		return rec
 	}
 	member := mintServeSession(t, environ, rosterMemberAddress, time.Now())
-	for who, session := range map[string]string{
-		"a member": member,
-		"an admin": mintServeSession(t, environ, rosterAdminAddress, time.Now()),
-	} {
-		rec := get("/dubplate/albums", session)
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<html") {
-			t.Errorf("%s: GET = %d %.80q, want the page", who, rec.Code, rec.Body)
-		}
-		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
-			t.Errorf("%s: Cache-Control = %q, want no-store", who, got)
-		}
-	}
-	for who, session := range map[string]string{"no session": "", "a forged one": "not-a-session"} {
-		rec := get("/dubplate/albums", session)
-		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/dubplate/login" {
-			t.Errorf("%s: GET = %d to %q, want 303 to the sign-in page", who, rec.Code, rec.Header().Get("Location"))
-		}
-	}
+	admin := mintServeSession(t, environ, rosterAdminAddress, time.Now())
 	unclaimed := get("/dubplate/no-such-route", "")
-	if rec := get("/dubplate/albums/1", member); rec.Code != http.StatusNotFound || rec.Body.String() != unclaimed.Body.String() {
-		t.Errorf("a deeper path = %d %.60q, want the unclaimed path's 404", rec.Code, rec.Body)
+	for _, page := range []string{"/dubplate/albums", "/dubplate/playlists"} {
+		for who, session := range map[string]string{"a member": member, "an admin": admin} {
+			rec := get(page, session)
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<html") {
+				t.Errorf("%s: GET %s = %d %.80q, want the page", who, page, rec.Code, rec.Body)
+			}
+			if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("%s: GET %s Cache-Control = %q, want no-store", who, page, got)
+			}
+		}
+		for who, session := range map[string]string{"no session": "", "a forged one": "not-a-session"} {
+			rec := get(page, session)
+			if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/dubplate/login" {
+				t.Errorf("%s: GET %s = %d to %q, want 303 to the sign-in page", who, page, rec.Code, rec.Header().Get("Location"))
+			}
+		}
+		if rec := get(page+"/1", member); rec.Code != http.StatusNotFound || rec.Body.String() != unclaimed.Body.String() {
+			t.Errorf("GET %s/1 = %d %.60q, want the unclaimed path's 404", page, rec.Code, rec.Body)
+		}
 	}
 }
 

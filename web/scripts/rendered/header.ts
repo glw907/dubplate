@@ -7,13 +7,13 @@
  * each, in both palettes, under `rendered-captures/site-header/`, named
  * for the mockup's captures.
  */
-import type { BrowserContext, Locator, Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import { AUTH_OUTCOMES, SIGN_OUT_CONTROL, THEME_TOGGLE_LABEL, TITLES } from '../../src/lib/copy/deck.ts';
 import { COVERS_TITLE } from '../../src/lib/copy/covers.ts';
 import { MEMBER_STATE } from '../../src/lib/copy/memberstate.ts';
 import { APP_PASSWORDS_TITLE, LISTENING_VOLUME_TITLE, MEMBERS_APP_PASSWORDS_TITLE } from '../../src/lib/copy/playback.ts';
 import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
-import { SESSION_COOKIE, appears, captureScene, guardedRow, printedFrame, resolvedColor, same, showsHeading, type Kit } from './rows.ts';
+import { SESSION_COOKIE, appears, captureScene, guardedRow, openAs, printedFrame, resolvedColor, same, showsHeading, type Kit } from './rows.ts';
 
 const SCENE_DIR = 'rendered-captures/site-header';
 
@@ -56,22 +56,6 @@ async function openMenu(page: Page, button: Locator): Promise<Locator> {
   const panel = panelOf(page);
   await panel.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   return panel;
-}
-
-/** Signs `context` in and opens `path` under `title`, at `viewport`. */
-async function openAs(
-  kit: Kit,
-  context: BrowserContext,
-  kind: 'admin' | 'member',
-  path: string,
-  title: string,
-  viewport: { width: number; height: number }
-): Promise<{ page: Page; ready: boolean }> {
-  await kit.signIn(context, kind);
-  const { page } = await kit.visit(context, path);
-  await page.setViewportSize(viewport);
-  const ready = (await showsHeading(page, title)) && (await appears(page.locator('main:not([aria-busy])')));
-  return { page, ready };
 }
 
 /** Whether `locator` leaves the page soon after a step that removes it. */

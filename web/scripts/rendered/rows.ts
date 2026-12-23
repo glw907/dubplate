@@ -5,7 +5,8 @@
  * shares no file with its siblings and imports nothing back from
  * `run.ts`.
  */
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import type { Browser, BrowserContext, Locator, Page, Request } from 'playwright';
 
 /** One row's report, as `run.ts` writes it to stdout. */
@@ -196,7 +197,9 @@ export async function captureScene(page: Page, dir: string, name: string): Promi
   await page.mouse.move(0, (page.viewportSize()?.height ?? 1) - 1);
   await page.evaluate(async () => {
     await Promise.all([...document.images].map((img) => img.decode().catch(() => undefined)));
-    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)));
+    // Only an animation that runs on time ends: DaisyUI's scroll lock under an open dialog runs on a scroll timeline.
+    const timed = document.getAnimations().filter((a) => a.timeline === document.timeline);
+    await Promise.all(timed.map((a) => a.finished.catch(() => undefined)));
   });
   await page.screenshot({ path: `${dir}/${name}.png` });
 }
@@ -207,6 +210,96 @@ export function appears(locator: Locator): Promise<boolean> {
     .waitFor({ timeout: HEADING_TIMEOUT_MS })
     .then(() => true)
     .catch(() => false);
+}
+
+/** Signs `context` in and opens `path` under `title`, at `viewport`. */
+export async function openAs(
+  kit: Kit,
+  context: BrowserContext,
+  kind: 'admin' | 'member',
+  path: string,
+  title: string,
+  viewport: { width: number; height: number }
+): Promise<{ page: Page; ready: boolean }> {
+  await kit.signIn(context, kind);
+  const { page } = await kit.visit(context, path);
+  await page.setViewportSize(viewport);
+  const ready = (await showsHeading(page, title)) && (await appears(page.locator('main:not([aria-busy])')));
+  return { page, ready };
+}
+
+/** The button of `page` named `name`. */
+export const action = (page: Page, name: string): Locator => page.getByRole('button', { name, exact: true });
+
+/** Whether `locator`'s element holds the focus. */
+export const focused = (locator: Locator): Promise<boolean> => locator.evaluate((el) => el === document.activeElement);
+
+/** What each alert in `main` says, in order. */
+export const alertText = async (page: Page): Promise<string[]> => (await page.locator('main .alert').allTextContents()).map((t) => t.trim());
+
+/** Whether an alert saying `text` shows in `main`. */
+export const reported = (page: Page, text: string): Promise<boolean> => appears(page.locator('main .alert').filter({ hasText: text }));
+
+/** Presses the button in `scope` named `name`. */
+export const press = (scope: Locator, name: string): Promise<void> => scope.getByRole('button', { name, exact: true }).click();
+
+/** How the writes a row answers itself behave, which the row changes as it goes. */
+export interface Answering {
+  /** What a write answers next in place of going through, or null to let it. */
+  refuse: { status: number; code: string; detail?: string } | null;
+  /** What a write waits on before it answers, or null to answer at once. */
+  hold: Promise<void> | null;
+}
+
+/** A route's JSON answer. */
+export const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+/**
+ * Answers the write `operation` in `context` as the server would: it
+ * hands `record` the body, waits out the hold, and then refuses or hands
+ * the body to `apply` and answers an empty object.
+ */
+export async function answerWrite<T>(
+  context: BrowserContext,
+  operation: string,
+  answering: Answering,
+  record: (body: T) => void,
+  apply: (body: T) => void
+): Promise<void> {
+  await context.route(`**/api/v1/${operation}`, async (route) => {
+    const body = route.request().postDataJSON() as T;
+    record(body);
+    await answering.hold;
+    if (answering.refuse !== null) {
+      const { status, ...error } = answering.refuse;
+      return route.fulfill(json({ error }, status));
+    }
+    apply(body);
+    return route.fulfill(json({}));
+  });
+}
+
+/** The pictures the member mockup's scenes show as covers, by the one hex digit a fixture repeats for each one's hash. */
+const COVERS: Record<string, string> = {
+  a: 'covers/the-skatalites-live-at-fabrik-hamburg.webp',
+  b: 'covers/millie-small-arrives-at-schiphol.webp',
+  c: 'covers/rough-trade-notting-hill.webp',
+  d: 'artists/jah-shaka-sound-system-reds-stage.webp',
+  e: 'artists/notting-hill-carnival-crowd.webp',
+  f: 'artists/the-skatalites-live-njoki-summer-festival.webp'
+};
+const COVERS_DIR = new URL('../../../docs/research/2026-12-09-uploader-mockup/img/', import.meta.url);
+
+/** The hash that {@link answerCovers} answers with the cover `digit` names. */
+export const coverHash = (digit: string): string => digit.repeat(64);
+
+/** Answers each stored picture `context` asks for with the mockup's cover of that hash, and refuses any other. */
+export async function answerCovers(context: BrowserContext): Promise<void> {
+  await context.route('**/pictures/*.jpg', async (route) => {
+    const name = COVERS[/([0-9a-f])\1{63}\.jpg$/.exec(route.request().url())?.[1] ?? ''];
+    if (name === undefined) return route.abort();
+    return route.fulfill({ status: 200, contentType: 'image/webp', body: await readFile(fileURLToPath(new URL(name, COVERS_DIR))) });
+  });
 }
 
 /** Calls one `/api/v1` operation under `base` from `page`, under the session `page` carries. */
