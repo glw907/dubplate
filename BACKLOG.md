@@ -1123,6 +1123,14 @@ Swept first. Each sweep places these items or drops them.
   `noticeOf`, the row disclosure, and the failure notice are each copied between pages; the upload rows copy the panel `ListRow` draws; `me.svelte.ts` could share the member's name; `routes/members/+page.svelte:200` and `routes/login/+page.svelte:113` spell out the `link-target` classes; `single-home.ts`'s `forbidden` ceiling can drop from 2 to 0; and `icons.ts` should take the header's two icons. Found by PRs #174, #176, #178, #180, and #181.
   Placement: unplaced.
 
+- [ ] **#463** Name the right page in the streaming notice `#bug` `#infra` *(2026-12-23)*
+  `noticeText` (`internal/volume/notice.go:132`) tells an admin to remove another member's app passwords "on the App passwords page". That page lists the admin's passwords. The page that removes a member's is "Members’ app passwords" (`MEMBERS_APP_PASSWORDS_TITLE`, `web/src/lib/copy/playback.ts:70`). Found by the library brainstorm.
+  Placement: unplaced.
+
+- [ ] **#464** Let an admin make a current member an admin `#feature` `#web` *(2026-12-23)*
+  The members page can add, remove, and demote a member (`web/src/routes/members/+page.svelte`), and nothing in the web app promotes one. Record 0070 says the admin works from the web app. Found by the library brainstorm.
+  Placement: unplaced.
+
 - [ ] **#437** Give `ConfirmDialog.svelte` an `aria-describedby` `#bug` `#web` `#a11y` *(2026-12-21)*
   The dialog's body text is not tied to the dialog, so a screen reader announces only the title. Found by the decision-queue mockup (`docs/research/2026-12-21-decision-queue-mockup/`).
   Placement: unplaced.

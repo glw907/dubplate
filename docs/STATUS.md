@@ -31,10 +31,11 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    in music already on disk; `playback` (23 tasks, PRs #115 to #139) lets a music app sign in and play, with app
    passwords, listening volume, and share links. Records 0072 to 0088 are in `docs/decisions/`. Of the catalog
    findings, only #373 still waits on Geoff's ruling.
-2. Milestone `library` is in a brainstorm that Geoff paused on 2026-12-22 to update the workstation's Claude tooling.
-   `docs/research/2026-12-22-library-brainstorm.md` holds his rulings, the design played back to him, the evidence,
-   and the next steps; his answer to that playback comes first, then the mockups. Pickup prompt:
-   `Continue the library brainstorm from docs/research/2026-12-22-library-brainstorm.md.`
+2. Milestone `library` is in a brainstorm, with clickable mockups of the library, album, and playlist pages in the
+   uncommitted `.superpowers/brainstorm/library/` on pavilion. `HANDOVER.md` there says what is settled, what is open,
+   and how to run them, and `ARC-LOG.md` holds Geoff's rulings. The next step is one mockup of every page in the app.
+   `docs/research/2026-12-22-library-brainstorm.md` holds the earlier rulings and evidence. Pickup prompt:
+   `Continue the library brainstorm from .superpowers/brainstorm/library/HANDOVER.md.`
 3. Specs `docs/specs/2026-12-19-member-state.md` (30 tasks, the last PR #181) and
    `docs/specs/2026-12-21-launch-hardening.md` (9 tasks, PRs #160 to #163, #165, #167 to #169, #173) are fully merged.
    Member-state's findings are BACKLOG #443 to #462. Launch-hardening's are unfiled and its landed items unclosed; the
