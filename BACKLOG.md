@@ -209,6 +209,9 @@ moves to "the web pass after rung 9". Needs: `catalog`. Waits on: none.
 - [ ] **#334** Build the collection endpoints and page the admin API design deferred to 14b
   (`docs/specs/2026-10-10-rung-14a-admin-api-design.md:627-634`): retire, purge, reassign, shape edits with
   `if_version`, per-member overrides, and the layout template's closed grammar (record 0081). Takes #190 and #90.
+  Geoff, 2026-12-24, adds: a "Your music" library for every member, sending any music to another library with its
+  owner's approval, a description on each library, and app passwords that open one library ('a subsonic app should
+  connect to a collection rather than a server').
   #feature #web #milestone:library (2026-12-14)
   Placement: milestone library.
 
@@ -1129,6 +1132,14 @@ Swept first. Each sweep places these items or drops them.
 
 - [ ] **#464** Let an admin make a current member an admin `#feature` `#web` *(2026-12-23)*
   The members page can add, remove, and demote a member (`web/src/routes/members/+page.svelte`), and nothing in the web app promotes one. Record 0070 says the admin works from the web app. Found by the library brainstorm.
+  Placement: unplaced.
+
+- [ ] **#465** Give hover and press one rule across the web app `#bug` `#web` *(2026-12-24)*
+  The header's hover underline (`web/src/lib/styles/components.css:659`) is not under `(hover: hover)`, so it can stick after a tap. `:where(.btn:active)` (`:356`) shifts every button 2px, flat ones included, though only raised buttons have a shadow to press into. The library mockup's `states.css` holds the rules to copy. Found by the library brainstorm.
+  Placement: unplaced.
+
+- [ ] **#466** Reword "Paid download" on the upload page `#improvement` `#upload` *(2026-12-24)*
+  `SOURCE_LABELS.bought` (`web/src/lib/copy/upload.ts:113`) says "Paid download". Geoff, 2026-12-23, on the same idea in the library mockup: 'you don't buy a download'. Its wording should match the album page's "I bought this" choices. Found by the library brainstorm.
   Placement: unplaced.
 
 - [ ] **#437** Give `ConfirmDialog.svelte` an `aria-describedby` `#bug` `#web` `#a11y` *(2026-12-21)*

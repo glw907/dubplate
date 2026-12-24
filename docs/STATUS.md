@@ -6,7 +6,7 @@ The reshape is done (PRs #20 to #22, spec
 the race detector in CI, Dependabot, secret scanning, and push protection. Milestone `engine` (PR #17) is done, and
 the citation leg of `scripts/check.sh` gates. Nothing a member or an operator sees changed.
 
-82 decision records in `docs/decisions/` (61 accepted) hold the binding rules, each in the one form
+94 decision records in `docs/decisions/` (73 accepted) hold the binding rules, each in the one form
 `scripts/check-records.sh` checks. The gate runs dupl, gocognit, forbidigo, `deadcode -test`, and a 200-line
 limit on `CLAUDE.md`. Only `commitVerdict` and `walkZIP` keep a gocognit exclusion.
 
@@ -31,11 +31,23 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    in music already on disk; `playback` (23 tasks, PRs #115 to #139) lets a music app sign in and play, with app
    passwords, listening volume, and share links. Records 0072 to 0088 are in `docs/decisions/`. Of the catalog
    findings, only #373 still waits on Geoff's ruling.
-2. Milestone `library` is in a brainstorm, with clickable mockups of the library, album, and playlist pages in the
-   uncommitted `.superpowers/brainstorm/library/` on pavilion. `HANDOVER.md` there says what is settled, what is open,
-   and how to run them, and `ARC-LOG.md` holds Geoff's rulings. The next step is one mockup of every page in the app.
-   `docs/research/2026-12-22-library-brainstorm.md` holds the earlier rulings and evidence. Pickup prompt:
+2. Milestone `library` is in a brainstorm. No spec or app code exists for it. Clickable mockups of the library, album,
+   and playlist pages, the playlist builder, and the approvals page are in the uncommitted
+   `.superpowers/brainstorm/library/` on pavilion, the only copy. `HANDOVER.md` there says what is settled, what waits
+   for Geoff, and how to run them; `ARC-LOG.md` holds Geoff's rulings word for word. The next step is one clickable
+   mockup of every page in the app, shipped and coming, with no dead links, for Geoff to go through. Reviews follow,
+   then three specs: groundwork, library pages, and playlists. Pickup prompt:
    `Continue the library brainstorm from .superpowers/brainstorm/library/HANDOVER.md.`
+   Geoff's rulings that change what is built (2026-12-23 and 2026-12-24):
+   - Every member gets a "Your music" library. This overrides `docs/specs/2026-09-11-configuration-homes-design.md:277-280`,
+     which the library spec edits.
+   - Any music, single songs included, can go from one library to another with the owner's approval.
+   - A star belongs to the album in one library, so the same album elsewhere has its own.
+   - A music app connects to one library. An app password opens every library its member can see today.
+   - A library has a description its owner writes. `collections` has no column for it.
+   - The top bar is Your music, the group's library, other libraries, and Playlists. Admin pages move to the menu under
+     the member's name.
+   - The album page lists the artist's website first, then stores by what they pay the artist, with buyers beside each.
 3. Specs `docs/specs/2026-12-19-member-state.md` (30 tasks, the last PR #181) and
    `docs/specs/2026-12-21-launch-hardening.md` (9 tasks, PRs #160 to #163, #165, #167 to #169, #173) are fully merged.
    Member-state's findings are BACKLOG #443 to #462. Launch-hardening's are unfiled and its landed items unclosed; the
@@ -49,14 +61,14 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    that runs past it stops.
 6. Spec `docs/specs/2026-12-15-launch-groundwork.md` is built (PRs #102 to #105, 2026-12-16): nothing reached
    orpheus. Its findings are BACKLOG #344 to #353; it closed #13, #106, #107, #204, and #337.
-7. Workstation PR #334 (`internal/catalog/**` in dubplate's Ask-only list, a glob `main` already carries) waits for
-   Geoff. The dotfiles gate is red on `main`: cairn-cms's Ask-only list lacks `cloudflare.config.ts` (PR #353's body).
-8. Supporters, buy links, the artist's website, and each member's mark belong to `library` (#332); uploaded profile
+7. Supporters, buy links, the artist's website, and each member's mark belong to `library` (#332); uploaded profile
    pictures are in `IDEAS.md`. A fuller copy of an incomplete album waits for `queue`'s replace decision.
-9. At `launch`, Geoff enters the Discogs token on "Covers and photos"; no template row or shell step carries it.
-10. A full backlog sweep is due (`check-backlog --due`); findings #223 to #327 stay unplaced until it runs.
+8. At `launch`, Geoff enters the Discogs token on "Covers and photos"; no template row or shell step carries it.
+9. A full backlog sweep is due (`check-backlog --due`); findings #223 to #327 stay unplaced until it runs.
 
 ## Open decisions
+- `library`: whether a library owner's approval is on by default (the mockup turns it on, the configuration-homes spec
+  leaves it off), and whether a star on an artist is separate per library too.
 - The repo is public on GitHub and stays so (Geoff, 2026-11-10). Open under it: BACKLOG #96's question of whether
   the Unidecode-derived table in git history needs a lawyer's reading or a history rewrite.
 - R-6d21 overrides the settings-home rule that the server never reads its environment. Geoff may reopen it;
