@@ -220,6 +220,13 @@ moves to "the web pass after rung 9". Needs: `catalog`. Waits on: none.
 - [ ] **#468** Let a member choose light, dark, or the device's theme `#feature` `#web` `#milestone:library` *(2026-12-24)*
   The app follows the device until someone uses the header switch, and then nothing returns it to the device (`web/src/lib/theme.svelte.ts`). Geoff, 2026-12-24, wants all three choices. The library mockup draws them as a menu under the header icon. The spec decides whether the choice stays in a cookie or follows the account.
   Placement: milestone library.
+- [ ] **#469** Word the upload page's limits from the server's settings `#bug` `#upload` `#milestone:library` *(2026-12-24)*
+  The page says "lossless FLAC", "CD quality or better", and "4 GB" whatever an admin has set
+  (`INTRO` in `web/src/lib/copy/upload.ts`). The refusal for low quality does the same
+  (`BelowCDQuality` in `internal/reject/reject.go`). Send the page the format list, sample rate,
+  bit depth, album size, and file count in force, and write both from them. Consider making the
+  format list a web setting when #95 adds a second format.
+  Placement: milestone library.
 
 ### launch
 
@@ -1142,6 +1149,10 @@ Swept first. Each sweep places these items or drops them.
 
 - [ ] **#465** Give hover and press one rule across the web app `#bug` `#web` *(2026-12-24)*
   The header's hover underline (`web/src/lib/styles/components.css:659`) is not under `(hover: hover)`, so it can stick after a tap. `:where(.btn:active)` (`:356`) shifts every button 2px, flat ones included, though only raised buttons have a shadow to press into. The library mockup's `states.css` holds the rules to copy. Found by the library brainstorm.
+  Placement: unplaced.
+
+- [ ] **#470** Wait for the covers in the Playlists rendered check `#bug` `#web` *(2026-12-24)*
+  `playlists/playlists-390` counts loaded covers without waiting for them (`web/scripts/rendered/playlists.ts:224`). A full gate failed on it on 2026-12-24 with 2, 0, 1, 1, and 2 covers loaded where it wants 4, 1, 4, 1, and 4. `pictures.ts` has `imagesLoaded` for this wait.
   Placement: unplaced.
 
 - [ ] **#466** Reword "Paid download" on the upload page `#improvement` `#upload` *(2026-12-24)*
