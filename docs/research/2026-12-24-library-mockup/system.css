@@ -1,0 +1,235 @@
+/* dubplate's interface, one class for each part. The rules in words are in SYSTEM.md, in the same order.
+   parts.js writes the page parts, nav.js the bar, and library.css holds what only the library and its playlists draw.
+   Load after css/app.css and before library.css. */
+@font-face { font-family: 'Permanent Marker'; src: url('fonts/PermanentMarker-Regular.ttf'); }
+/*
+ * What changes in dubplate's shared layer (web/src/lib/styles/components.css and lib/themes/surface.css).
+ * Everything here has more than one user in the app.
+ */
+@layer base {
+  /* surface.css: the four mixes the layer writes out by hand today, each given one name. */
+  [data-theme] {
+    --tint-chosen: color-mix(in oklab, var(--color-primary) 10%, var(--color-base-100));
+    --hairline: color-mix(in oklab, var(--keyline-base) 30%, transparent);
+    --ink-muted: color-mix(in oklab, var(--color-base-content) 80%, transparent);
+  }
+}
+@layer utilities {
+  /* One muted ink, in place of `opacity-80` at 25 sites, which also fades any icon or link inside. */
+  :where(.text-muted) { color: var(--ink-muted); }
+
+  /* The dotted leader of a sleeve's back cover: the share page's track list and the playlist's. */
+  :where(.leader) { flex: 1; min-width: 1.5rem; align-self: baseline; border-bottom: 2px dotted currentColor; opacity: .5; }
+
+  :where(.list-row .mono-data) { flex: none; white-space: nowrap; }
+
+  /* The chosen state, once: daisyUI 5.7.38 marks a pressed button and a current menu item itself, so only its color is ours. */
+  :where(.btn[aria-pressed]) { background-color: transparent; background-image: none; box-shadow: none; }
+  :where(.btn[aria-pressed='true']) { background-color: var(--tint-chosen); border-color: var(--ink-primary); }
+  :where(.menu) { --menu-active-bg: var(--tint-chosen); --menu-active-fg: var(--color-base-content); }
+  :where(.menu [aria-current]:not([aria-current='false'])) { font-weight: 600; background-image: none; box-shadow: none; }
+
+  /* A favorite is its filled star, so a switched-on one takes no button fill. */
+  :where(.btn[data-star]:not(:hover)) { background-color: transparent; background-image: none; }
+
+  /* A menu's answer with a checkbox is the 44px target its buttons are. */
+  :where(.menu li > label) { min-height: 2.75rem; align-content: center; font-size: .9375rem; }
+
+  /* A menu as a popover: daisyUI places it, the browser closes it, and it flips where the screen runs out. */
+  :where(.menu-panel[popover]) { position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; margin-block: .25rem; min-width: 15rem; flex-wrap: nowrap; background-color: var(--color-base-100); border-radius: var(--radius-box); max-height: calc(100% - .5rem); overflow-y: auto; position-try-order: most-height; }
+
+  :where(.menu > li:empty) { height: 1px; margin: .375rem .75rem; background-color: var(--hairline); opacity: 1; }
+
+  /* A list of short rows: daisyUI's row at the dense list's padding, its rule on the shared hairline. */
+  :where(.list-dense > .list-row) { gap: .75rem; padding: .3125rem .75rem; align-items: center; border-radius: 0; }
+  @container (max-width: 32rem) { :where(.list-dense > .list-row) { gap: .5rem; } }
+  :where(.list-dense > .list-row)::after { border-bottom: 0; }
+}
+/* PageShell's `wide`: the header and main take the same wider measure, so their edges still line up. */
+.content-wide { --content-measure: 84rem; }
+:root { --gutter: clamp(1rem, 5vw, 2rem); }
+/* Focus and scrolled-to rows stop above the phone's fixed bar. */
+@media (max-width: 43.99rem) { html { scroll-padding-bottom: 7rem; } }
+[hidden] { display: none !important; }
+.mark { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; flex: none; border-radius: 50%; font-size: .75rem; font-weight: 700; background-color: var(--mark); color: var(--mark-ink); border: 2px solid var(--color-base-content); }
+/* Your own mark in the bar stays quiet, so the red count on its corner is the only signal there. The app builds this with daisyUI's indicator. */
+.mark-nav { --mark: transparent; --mark-ink: currentColor; width: 2rem; height: 2rem; border-width: 1.5px; border-color: currentColor; }
+.nav-who { position: relative; flex: none; }
+.nav-who > .nav-count { position: absolute; inset-block-start: -.375rem; inset-inline-start: 1.25rem; box-shadow: 0 0 0 2px var(--color-neutral); }
+.nav-who:has(.nav-count) { margin-inline-end: .375rem; }
+
+/* The top bar: the mark, the places, then the person. One row when it fits, two when it doesn't. */
+.bar { display: flex; flex-wrap: wrap; align-items: center; column-gap: 1.75rem; }
+.bar-end { display: flex; align-items: center; margin-inline: auto -.75rem; min-width: 0; } .nav-swap { display: grid; place-content: center; width: 2.75rem; height: 2.75rem; flex: none; border-radius: var(--radius-field); color: inherit; cursor: pointer; }
+[data-theme$='night'] .nav-swap > :first-child, [data-theme]:not([data-theme$='night']) .nav-swap > :last-child { display: none; }
+.bar nav { min-width: 0; }
+.bar .place-bar { flex-wrap: nowrap; margin-inline: 0; }
+.place-bar > li { display: none; min-width: 0; }
+.nav-place { max-width: 15rem; }
+.nav-count { display: inline-grid; place-items: center; min-width: 1.25rem; height: 1.25rem; padding-inline: .3125rem; border-radius: 1rem; background: var(--color-primary); color: var(--color-primary-content); font-size: .75rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.menu li > a:has(.nav-count) { justify-content: space-between; }
+.menu li > label { min-height: 44px; display: flex; align-items: center; justify-content: space-between; font-size: 15px; white-space: nowrap; cursor: pointer; }
+.nav-menu .menu-title:not(:first-child) { margin-top: .375rem; padding-top: .75rem; border-top: 1px solid var(--color-base-300); border-radius: 0; }
+/* Where you are. In a menu the row is filled, ink and paper swapped, as in the library's index. The bar is already ink, so there the place is a darker well the bar's full height, with the red line as its bottom edge. */
+.nav-menu a[aria-current] { background-color: var(--color-base-content); color: var(--color-base-100); }
+.nav-place { isolation: isolate; }
+.nav-place:not([aria-current], [aria-expanded='true'], :hover) { color: color-mix(in oklab, var(--color-neutral-content) 70%, transparent); }
+.nav-place[aria-current] { font-weight: 700; }
+.nav-place[aria-current]::after { inset: 0; z-index: -1; border-block-end: 5px solid var(--color-primary); background-color: #000; }
+@media (max-width: 59.99rem) { .bar-end .nav-place[aria-current]::after { inset: -.375rem 0 -.25rem; } }
+@media (forced-colors: active) { .nav-place[aria-current], .nav-menu a[aria-current] { outline: 2px solid; outline-offset: -2px; } }
+@media (max-width: 59.99rem) { .bar { padding-top: .375rem; } .bar nav { order: 3; flex: 0 0 100%; } .bar .place-bar { margin-inline: -.75rem; } }
+@media (min-width: 60rem) { .bar { flex-wrap: nowrap; } .bar nav { flex: 1 1 0; } .bar .nav-place { min-height: 4rem; } }
+@media (max-width: 22.49rem) { .bar { column-gap: .5rem; } .bar-mark { gap: .375rem; } .bar-mark img { width: 1.5rem; height: 1.5rem; } .bar-mark .display { font-size: 1.25rem; } }
+@media (max-width: 39.99rem) { .place-bar > .at-narrow { display: block; } }
+@media (min-width: 40rem) { .place-bar > .at-bar, .bar:not(.is-more) .place-bar > .at-tabs, .is-more .place-bar > .at-more { display: block; } }
+.is-sizing .place-bar > li { flex: none; }
+.nav-place > .truncate { padding-block: .375rem; }
+
+/* A long dialog scrolls under its buttons, which stay in reach. */
+.modal:is(#tolib, #libset, #editmember, #sharelink, #fixalbum) .modal-action { position: sticky; bottom: -1.5rem; z-index: 1; margin: 1rem -1.5rem -1.5rem; padding: 1rem 1.5rem 1.5rem; background: inherit; }
+.modal:is(#tolib, #libset, #editmember, #sharelink, #fixalbum) .modal-box { scroll-padding-bottom: 6rem; }
+
+:root { --row-gap: 1rem; --part: .5rem; --head: .75rem; --section: 2.25rem; }
+
+/* Pages */
+.page { display: grid; gap: var(--section); grid-template-columns: minmax(0, 1fr); align-content: start; }
+.page-head { display: grid; gap: .75rem; }
+.page-head > .lead { max-width: 65ch; text-wrap: pretty; }
+.page-head .mast .btn { margin-block-end: .125rem; }
+.sect { display: grid; gap: var(--head); grid-template-columns: minmax(0, 1fr); }
+.sect > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 1rem; }
+.sect > header > .text-muted { font-variant-numeric: tabular-nums; }
+.sect > p, .form > p, .panel > p { max-width: 65ch; text-wrap: pretty; }
+.door { display: grid; justify-items: center; padding-block: clamp(2rem, 10vh, 6rem); }
+.door > * { display: grid; gap: 1rem; width: min(26rem, 100%); }
+
+/* Rows */
+.rows { border-top: 1px solid var(--color-base-300); }
+.row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--row-gap); align-items: start; padding-block: .875rem; border-bottom: 1px solid var(--color-base-300); position: relative; }
+.row:not(:has(> .row-pic)) { grid-template-columns: minmax(0, 1fr) auto; }
+.row-tight { align-items: center; }
+.rows { --pic: 4rem; } .rows-small { --pic: 2.75rem; } .row-pic { display: grid; place-items: center; inline-size: var(--pic); min-block-size: 2.75rem; }
+/* The least height is a button's, so one line of words sits level with its button and longer words start at the top. */
+.row-words { display: grid; align-content: center; min-block-size: 2.75rem; gap: .125rem; min-width: 0; overflow-wrap: anywhere; }
+.row-words > .name { font-weight: 600; } .row-words > .facts-line { font-size: .875rem; color: var(--ink-muted); } .row-words > :is(.say, .note) { font-size: .9375rem; max-width: 65ch; text-wrap: pretty; }
+.row-do { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .5rem; }
+.row > .panel { grid-column: 1 / -1; margin-block-start: .875rem; }
+.row.needs::before, .row.failed::before { content: ''; position: absolute; inset-block: .875rem; inset-inline-start: 0; inline-size: 4px; border-radius: 2px; background: var(--ink-warning); }
+.row.failed::before { background: var(--ink-error); }
+.row:is(.needs, .failed) { padding-inline-start: 1rem; }
+.row[data-kind="Song"] .object { translate: 0 -9px; }
+@media (max-width: 43.99rem) { .row { align-items: start; row-gap: .625rem; } .row-do { justify-content: flex-start; } .row:not(.row-tight) > .row-do { grid-column: 2; } .row:not(.row-tight):not(:has(> .row-pic)) > .row-do { grid-column: 1; } .row:not(.row-tight) { grid-template-columns: auto minmax(0, 1fr); } .row:not(.row-tight):not(:has(> .row-pic)) { grid-template-columns: minmax(0, 1fr); } }
+
+/* Panels: the recessed surface where a choice is made. */
+.panel { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); padding: 1rem; border-radius: var(--radius-box); background: var(--color-base-200); }
+.panel-title { font-weight: 600; }
+.panel hr { border: 0; border-top: 1px solid var(--color-base-300); }
+
+/* Forms */
+.form { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); justify-items: start; }
+.form > * { min-width: 0; } .form > :is(.field, fieldset, .choice-group, .alert, [data-if]) { width: 100%; }
+/* In a dialog, every field is as wide as the dialog, so the edges line up. */
+.modal-box :is(.field, .form) :is(.input, .select, .textarea) { width: 100%; max-width: none; }
+.field { display: grid; gap: .25rem; } .field > .field-label { font-weight: 600; } :is(.form, .panel) .hint { font-size: .875rem; color: var(--ink-muted); }
+.field > :is(.input, .textarea, .select) { width: min(28rem, 100%); } .field > .input-short { width: 8rem; }
+.fields { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); width: 100%; } .fields .input { width: 100%; }
+.do { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.form .field-label:has(+ .hint) { margin-block-end: 0; } .form + .form { margin-block-start: 1.5rem; } .do:not(:has(> :not([hidden]))) { display: none; }
+.form fieldset { display: grid; gap: .5rem; } .form :is(legend, .field-label) { font-weight: 600; margin-block-end: .5rem; }
+:is(.form, .panel) .choice-group { background: var(--color-base-100); }
+:is(.form, .panel, .modal) .choice { padding-block: .5rem; } .choice:has(:disabled) .font-semibold { opacity: .6; } .choice:has(:disabled) input { cursor: not-allowed; }
+
+/* Values to copy into something else */
+.copy-rows { display: grid; border: 2px solid var(--color-base-content); border-radius: var(--radius-box); overflow: hidden; background: var(--color-base-100); }
+.copy-row { display: grid; grid-template-columns: 9rem minmax(0, 1fr) auto; gap: 1rem; align-items: center; padding: .5rem .5rem .5rem 1rem; } .copy-row + .copy-row { border-top: 1px solid var(--color-base-300); }
+.copy-value { overflow-wrap: anywhere; user-select: all; }
+@media (max-width: 43.99rem) { .copy-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; } .copy-row > :first-child { grid-column: 1 / -1; } }
+
+/* Steps, the only place numbers stand in front of words */
+.steps-list { display: grid; gap: 1rem; counter-reset: step; } .steps-list > li { counter-increment: step; display: grid; grid-template-columns: 2rem minmax(0, 1fr); } .steps-list > li > * { grid-column: 2; max-width: 65ch; } .steps-list > li::before { content: counter(step) '.'; font-weight: 700; grid-row: 1; }
+
+/* Tables: the library's list view and Streaming are the same table; on a phone a row stacks and each cell carries its label. */
+.table .num { text-align: end; font-variant-numeric: tabular-nums; } .table tr.is-hot { background: var(--color-base-200); box-shadow: inset 4px 0 var(--ink-warning); }
+@media (max-width: 43.99rem) { .table-stack, .table-stack :is(tbody, tr, th, td) { display: block; } .table-stack thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); } .table-stack tr { padding: .875rem 1rem; border-bottom: 1px solid var(--color-base-300); } .table-stack :is(th, td) { padding: .125rem 0 !important; border: 0; } .table-stack td[data-h] { display: flex; justify-content: space-between; } .table-stack td[data-h]::before { flex: none; padding-inline-end: 1rem; text-align: start; content: attr(data-h); color: var(--ink-muted); } .table-stack td[data-h]:empty { display: none; } }
+
+/* An upload's own object: the record goes into its sleeve as the work gets done. */
+.up-pic { --side: calc(var(--pic, 4rem) * .8125); position: relative; inline-size: var(--pic, 4rem); block-size: var(--side); } .up-rec, .up-cover { position: absolute; inset-block: 0; inline-size: var(--side); }
+.up-rec { inset-inline-start: calc(var(--out, 1) * (var(--pic, 4rem) - var(--side))); border-radius: 50%; background: radial-gradient(circle, var(--color-base-100) 0 6%, var(--l-comps, var(--color-primary)) 7% 34%, var(--color-neutral) 35%); transition: inset-inline-start .3s ease-out; }
+.up-cover { inset-inline-start: 0; border-radius: 2px; background: var(--color-base-200); border: 2px solid var(--color-base-content); object-fit: cover; }
+.up-pic.is-shut { --side: var(--pic, 4rem); }
+/* No cover yet: a plain sleeve with a cut-out middle, so the record's label shows. */
+div.up-cover { -webkit-mask: radial-gradient(circle, transparent 0 31%, #000 33%); mask: radial-gradient(circle, transparent 0 31%, #000 33%); }
+@media (prefers-reduced-motion: reduce) { .up-rec { transition: none; } }
+.drop-target { display: grid; justify-items: center; gap: .75rem; padding: 2rem 1rem; text-align: center; border: 2px dashed var(--color-base-content); border-radius: var(--radius-box); } .drop-target.is-over { background: var(--color-base-200); border-style: solid; }
+.drop-target > p { max-width: 48ch; text-wrap: balance; }
+
+/* Pictures to pick from */
+.pic-grid { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); } .pic { position: relative; display: grid; align-content: start; gap: .5rem; font-size: .8125rem; cursor: pointer; } .pic > input { position: absolute; inset: 0; opacity: 0; cursor: pointer; } .pic > img { aspect-ratio: 1; width: 100%; object-fit: cover; border-radius: 2px; } .pic:has(:checked) > img { outline: 4px solid var(--color-base-content); outline-offset: 2px; } .pic:has(:focus-visible) > img { outline: 3px solid var(--color-primary); outline-offset: 2px; }
+
+/* An email, shown as the plain text it is sent as */
+.letter { border: 2px solid var(--color-base-content); border-radius: var(--radius-box); overflow: hidden; background: var(--color-base-100); } .letter > dl { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .25rem 1rem; padding: 1rem; border-bottom: 1px solid var(--color-base-300); } .letter dt { color: var(--ink-muted); } .letter > pre { padding: 1rem; white-space: pre-wrap; font: inherit; overflow-wrap: anywhere; }
+
+/* The mockup's strip. Not part of the design. */
+#main > .mock { padding-block: 1rem; } .mock { border-top: 2px dashed var(--color-base-300); font-size: .875rem; } .mock > div { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; } .mock label { min-width: 0; max-width: 100%; } .mock .select { width: auto; min-width: 0; max-width: 100%; appearance: none; }
+#main:has(.mock) > :not(.mock, .player) { padding-bottom: 5rem; } #main > .mock { margin-bottom: 5rem; }
+
+/* A setting: the words are a row, and its control sits at the row's end. */
+.set-field { display: grid; grid-template-columns: 6rem 6.5rem auto; align-items: center; gap: .5rem; } .set-field > .input { width: 6rem; text-align: end; font-variant-numeric: tabular-nums; } .set-unit { font-size: .875rem; } .set-save { grid-column: 1 / 3; justify-self: start; }
+.set-key { font-size: .8125rem; color: var(--ink-muted); } .err { font-size: .875rem; color: var(--ink-error); font-weight: 600; }
+/* A cover belongs to the whole album. */
+form:has([name=kind][value=cover]:checked) .report-where { display: none; }
+/* A shared link's head, and its player: across the foot of the window for an album, in the row for one song. */
+.share-head { display: grid; gap: 1.5rem; align-items: end; } @container (min-width: 32rem) { .share-head { grid-template-columns: auto minmax(0, 1fr); } }
+.row-do > audio { width: 18rem; max-width: 100%; height: 2.75rem; }
+.pages > .player { position: fixed; inset: auto 0 0; z-index: 20; padding-block: .625rem calc(.625rem + env(safe-area-inset-bottom)); border-top: 2px solid var(--color-base-content); background: var(--color-base-200); }
+.player > div { display: grid; gap: .25rem 1.5rem; align-items: center; } .player audio { width: 100%; height: 2.75rem; }
+@media (min-width: 44rem) { .player > div { grid-template-columns: minmax(0, 1fr) 24rem; } }
+html:has(.player) { scroll-padding-bottom: 8rem; } #main:has(.player) { padding-bottom: 6.5rem; }
+.top-note { padding-block: 1rem 0; } @media (min-width: 44rem) { .top-note { padding-top: 2rem; } }
+#main:has(.mock) > .top-note, #main > .top-note { padding-bottom: 0; }
+
+/* On a phone the buttons sit under the words, so a ghost button's words line up with them. */
+@media (max-width: 43.99rem) { .row:not(.row-tight) > .row-do > .btn-ghost:first-child, .table-stack td > .btn-ghost:first-child { margin-inline-start: -1rem; } .row:not(.row-tight) > .row-do:has(> .btn-ghost:first-child) { margin-block-start: -.5rem; } }
+/* A track the library doesn't have keeps its number and its row's height. */
+.gap-row { min-height: 2.75rem; align-items: center; color: var(--ink-muted); } .gap-row > div { padding-inline-start: .25rem; }
+
+/* One line for each separate song: the number, then two fields. */
+.song-names { width: 100%; border-collapse: separate; border-spacing: 0 .5rem; }
+.song-names th { text-align: start; font-weight: 600; padding-inline-end: .5rem; }
+.song-names tbody th { width: 1.75rem; font-family: var(--font-mono); font-weight: 400; }
+.song-names td + td { padding-inline-start: .5rem; }
+.song-names .input { width: 100%; min-width: 0; }
+
+/* A long explanation with two buttons: the words take the full width and the buttons go under them. */
+.row-stack > .row-words { grid-column: 2 / -1; } .row-stack:not(:has(> .row-pic)) > .row-words { grid-column: 1 / -1; }
+.row-stack > .row-do { grid-column: 2 / -1; justify-content: flex-start; margin-block-start: .625rem; } .row-stack:not(:has(> .row-pic)) > .row-do { grid-column: 1 / -1; }
+.row-words > .progress ~ .err { margin-block-start: .375rem; }
+
+/* A form that follows a list keeps the space its own fields have. */
+.rows + .form, .rows + form { margin-block-start: .75rem; }
+
+/* Red on the dark bar is too faint for a focus ring by day. The menus stand on paper and keep it. */
+.site-header :focus-visible:not(.nav-menu *) { outline-color: var(--color-neutral-content); }
+
+/* One grammar for hover, press, focus and motion, on every page.
+   A place you can go underlines. A line or a flat button tints. An object moves. Only a raised button presses down. */
+:root { --tint-hover: color-mix(in oklab, currentColor 8%, transparent); --tint-press: color-mix(in oklab, currentColor 14%, transparent);
+  --move-state: 200ms ease-out; --move-object: 300ms cubic-bezier(.2, .7, .2, 1); --move-travel: cubic-bezier(.65, 0, .35, 1); }
+select, .select { cursor: pointer; }
+.nav-place, .nav-swap, .menu li > :is(a, button, label), .index a, .letters button, .list-dense > .list-row, .choice, .names, .ledger-row, .btn-ghost, .btn[aria-pressed], .join-item.btn { transition: background-color var(--move-state), color var(--move-state), box-shadow var(--move-state); }
+/* Flat controls stay put when pressed; the ground deepens instead, which also answers a touch. */
+.btn:is(.btn-ghost, [aria-pressed], .join-item):active { translate: none; }
+@media (hover: hover) {
+  .nav-place:not([aria-current]):hover, .nav-swap:hover, .menu li > :is(a, button, label):hover, .letters button:hover, .list-dense > .list-row:hover, tbody tr:hover, .names:hover, a.ledger-row:hover,
+  .btn-ghost:not(:disabled):hover, .choice:not(:has(:checked, :disabled)):hover { background-color: var(--tint-hover); }
+  .btn:is(.join-item, [aria-pressed]):not([aria-pressed=true], :has(:checked), :disabled):hover { background-color: color-mix(in oklab, var(--color-base-content) 8%, var(--color-base-100)); }
+  .btn-ghost:hover { --btn-bg: transparent; border-color: transparent; color: inherit; box-shadow: none; }
+  :is(a.nav-place, .menu li > a, a.btn-ghost):not([aria-current]):hover, .index a:not([aria-current]):hover > span:first-of-type { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+  .index a:not([aria-current]):hover { --ground: color-mix(in oklab, var(--color-base-content) 8%, var(--color-base-100)); }
+  a.link:hover, a.more:hover, .link:is(button):hover { text-decoration: underline; text-decoration-thickness: 2px; }
+  .cell:has(> a:hover) p > a, .cell > a:hover p:first-child { text-decoration: underline; text-decoration-thickness: 2px; }
+}
+/* The :not(#_) puts a press above every hover rule, whatever classes that rule names. */
+:is(.nav-place, .nav-swap, .menu li > :is(a, button, label), .index a, .letters button, .btn-ghost, .choice, .btn[aria-pressed='false']):not(#_):active { background-color: var(--tint-press); }
+@media (prefers-reduced-motion: reduce) { .btn:active { translate: none; } }

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dubplate-label">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Road trip to Homer - dubplate mockup</title>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="system.css"><link rel="stylesheet" href="library.css">
+<script src="library.js"></script><script src="types.js"></script><script src="icons.js"></script><script src="nav.js"></script><script src="tapes.js"></script>
+</head>
+<body class="flex min-h-screen flex-col bg-base-100 text-base-content">
+<div id="header"></div>
+<main id="main" class="content-measure content-wide w-full flex-1 py-8 split:grid split:grid-cols-[minmax(0,1fr)_19rem] split:items-start split:gap-6 lg:grid-cols-[minmax(0,1fr)_27rem] lg:gap-10 xl:grid-cols-[minmax(0,1fr)_32rem] xl:gap-12">
+  <div id="playlist" class="@container min-w-0"></div>
+  <dialog id="pane" aria-labelledby="pane-h" class="@container split:sticky split:top-4 split:m-0 split:h-[calc(100svh-2rem)] split:w-full split:max-w-none split:bg-transparent split:text-inherit"></dialog>
+</main>
+<div id="phonebar" class="sticky bottom-0 z-20 border-t-2 border-base-content bg-base-100 px-(--gutter) py-3 split:hidden"><button type="button" class="btn btn-block btn-primary gap-2" data-act="sheet"></button></div>
+<div id="notice"></div>
+<div id="live" class="sr-only" aria-live="polite"></div>
+<div id="ghost" class="drag-ghost printed rounded-box flex max-w-72 items-center gap-2 border-base-content bg-base-100 py-1.5 ps-1.5 pe-3 text-sm font-semibold" aria-hidden="true" hidden></div>
+<script src="builder.js"></script>
+</body>
+</html>

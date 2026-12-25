@@ -1,0 +1,24 @@
+import { createRequire } from 'node:module';
+const pw = createRequire(process.env.PWDIR || new URL('../../../../web/package.json', import.meta.url))('playwright');
+const b = await pw.chromium.launch(), U=(process.env.BASE || 'http://127.0.0.1:8744/'); let n=0, bad=0;
+const is=(l,g,w)=>{ n++; if(JSON.stringify(g)!==JSON.stringify(w)){bad++;console.log('FAIL',l,JSON.stringify(g),'want',JSON.stringify(w));} };
+const at=async(u,f,o={})=>{const c=await b.newContext({viewport:{width:1200,height:900},...o}),p=await c.newPage();p.setDefaultTimeout(5000);p.on('pageerror',e=>is(u+' error',e.message,''));try{await p.goto(U+u);await p.waitForSelector('main h1');await f(p);}catch(e){is(u,e.message.split('\n').slice(0,3).join('/'),'');}await c.close();};
+const libs=(p,id)=>p.evaluate(i=>ALB[i].libs.join(),id), N=p=>p.locator('#notice').innerText(), undo=p=>p.locator('#notice [data-act=undo]').click();
+await Promise.all([
+ at('pages.html#waiting',async p=>{const cnt=()=>p.locator('.rows > li').count(), dec=()=>p.evaluate(()=>toDecide().length);
+  is('to decide',await dec(),3); await p.locator('[data-act=accept]').first().click(); await p.waitForTimeout(100); is('accepted',await dec(),2); is('count',await p.evaluate(()=>waitingCount()),7);
+  is('badge',(await p.locator('[data-nav=me] .nav-count').innerText()).trim(),'7'); is('focus stays in the list',await p.evaluate(()=>!!document.activeElement.closest('.rows, main')),true);
+  await undo(p); await p.waitForTimeout(100); is('undo accept',await dec(),3); is('undo once only',await p.locator('#notice [data-act=undo]').count(),0);
+  await p.locator('[data-act=decline]').first().click(); await p.waitForSelector('dialog[open]'); await p.keyboard.press('Escape'); await p.waitForTimeout(350); is('Escape leaves it',await dec(),3); is('focus back',await p.evaluate(()=>document.activeElement.dataset.act),'decline');
+  await p.locator('[data-act=decline]').first().click(); await p.locator('dialog[open] :is(textarea, input:not([type=radio]):not([type=checkbox]):not([type=hidden]))').fill('We have it'); await p.locator('dialog[open] button[type=submit], dialog[open] .btn-primary').first().click(); await p.waitForTimeout(350); is('declined',await dec(),2); console.log(await N(p));
+  await undo(p); await p.waitForTimeout(100); is('undo decline',await dec(),3);
+  const c0=await cnt(); await p.locator('[data-act=takeback]').first().click(); await p.waitForTimeout(100); is('taken back',await cnt(),c0-1); await undo(p); await p.waitForTimeout(100); is('undo takeback',await cnt(),c0);}),
+ at('pages.html#album/79b63ed2',async p=>{const id='79b63ed2'; is('before',await libs(p,id),'mine'); await p.locator('main [data-act=tolib]').first().click(); await p.locator('dialog[open] .btn-primary').click(); await p.waitForTimeout(350); is('added',await libs(p,id),'mine,family'); console.log(await N(p)); await undo(p); await p.waitForTimeout(100); is('undo add',await libs(p,id),'mine');}),
+ at('pages.html#album/f1483df7',async p=>{const q=await p.evaluate(()=>REQ.length); await p.locator('main [data-act=tolib]').first().click(); await p.locator('dialog[open] .choice',{hasText:'Cabin tapes'}).click(); is('button names the owner',await p.locator('dialog[open] .btn-primary').innerText(),'Send to June'); await p.locator('dialog[open] :is(textarea, input:not([type=radio]):not([type=checkbox]):not([type=hidden]))').fill('For the drive'); await p.locator('dialog[open] .btn-primary').click(); await p.waitForTimeout(350); is('sent',await p.evaluate(()=>REQ.length),q+1); console.log(await N(p)); await undo(p); await p.waitForTimeout(100); is('undo send',await p.evaluate(()=>REQ.length),q);
+  await p.locator('main tr [aria-haspopup], main .trk [aria-haspopup], main [data-act=plus]').first().click().catch(()=>0); await p.waitForTimeout(200); await p.getByText('Add to a library').last().click(); console.log('song:',await p.locator('dialog[open] h2, dialog[open] h3').first().innerText()); }),
+ at('pages.html#library',async p=>{await p.getByText('Library settings').click(); console.log((await p.locator('dialog[open]').innerText()).replace(/\n+/g,' | ')); await p.locator('dialog[open] .choice').last().click(); await p.locator('dialog[open] .btn-primary').click(); await p.waitForTimeout(350); console.log(await N(p)); await undo(p);}),
+ at('pages.html?as=member#waiting',async p=>{is('member decides nothing',await p.locator('[data-act=accept]').count(),0); console.log('member:',(await p.locator('main').innerText()).replace(/\n+/g,' | ').slice(0,300));}),
+ at('pages.html?as=member#library',async p=>{is('member has no settings',await p.getByText('Library settings').count(),0); await p.locator('[data-nav=me]').click(); is('member has no server group',await p.locator('.nav-menu').getByText('Members').count(),0);}),
+]);
+console.log(n,'checks',bad,'failed'); await b.close();
+process.exit(bad ? 1 : 0);

@@ -31,13 +31,12 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    in music already on disk; `playback` (23 tasks, PRs #115 to #139) lets a music app sign in and play, with app
    passwords, listening volume, and share links. Records 0072 to 0088 are in `docs/decisions/`. Of the catalog
    findings, only #373 still waits on Geoff's ruling.
-2. Milestone `library` is in a brainstorm. No spec or app code exists for it. Clickable mockups of the library, album,
-   and playlist pages, the playlist builder, and the approvals page are in the uncommitted
-   `.superpowers/brainstorm/library/` on pavilion, the only copy. `HANDOVER.md` there says what is settled, what waits
-   for Geoff, and how to run them; `ARC-LOG.md` holds Geoff's rulings word for word. The clickable mockup of every
-   page is built, and so are round 2 and the ten changes Geoff asked for after it. No decision on it is open. The next
-   step is any notes Geoff has, then three specs: groundwork, library pages, and playlists. Pickup prompt:
-   `Continue the library mockup from .superpowers/brainstorm/library/HANDOVER.md.`
+2. Milestone `library` has its design and no spec. The clickable mockup of every page is in
+   `docs/research/2026-12-24-library-mockup/`, and no decision on it is open. Its `README.md` says how a spec uses it,
+   `PAGES.md` lists every page and state, and `SPEC-NOTES.md` has the rulings and the code each one touches. The next
+   step is a brainstorm of the first of three specs: groundwork, then library pages, then playlists. It also decides
+   which spec takes the shipped pages the mockup redraws (`PAGES.md`, "Not placed"). Pickup prompt:
+   `Start the library groundwork brainstorm from docs/research/2026-12-24-library-mockup/README.md.`
    Geoff's rulings that change what is built (2026-12-23 and 2026-12-24):
    - Every member gets a "Your music" library. This overrides `docs/specs/2026-09-11-configuration-homes-design.md:277-280`,
      which the library spec edits.
