@@ -338,3 +338,10 @@ All six passes of `ROUND-2.md` are done. Geoff hasn't given a verdict yet.
 - Views across libraries name the library on each item. In the list's table it sits under the title, because a column of its own pushed the table past its frame.
 - An older fault fixed on the way: near 1300 pixels wide the table ran 25 pixels past its frame. It now waits for more room, and the narrower list shows until then.
 - Every suite passed in the three engines. Two of them time out when they share the computer with r2all, so run those alone.
+
+## 2026-12-25: the mockup is the reference for the specs
+
+- "Note that we now have a good UI mockup for reference. That should help clarify requirements. A few items to consider: We want the design to feel unified, and the CSS should be exceptionally clean and well organized. As always, we want to lean heavily on DaisyUI and avoid hand-rolling UI compoenets unless it's necessary."
+- Added the same day: "That's not to say that we need to be slavishly devoted to the mockup as a spec. When you find ways in which the existing spec and mockup contradict one another, you can ask for clarification." Taken as: neither side wins by default. A contradiction that changes what someone sees or can do, or what the server stores, goes to Geoff as a question with a recommendation.
+- Taken as, for the decision queue: its server tasks are checked against `#waiting`, `#report`, and the `#add` states an admin's decision reaches, so the server supplies every fact and action those screens show. Its web tasks wait for the shared styles.
+- Taken as, for library groundwork: the shared styles come before any new page. The app's shared layer, `web/src/lib/styles/components.css`, is reorganized to one class for each part in `SYSTEM.md`, in that order, and rules that daisyUI already covers are deleted. `REFACTORS.md` is the starting list. The spec names each part's daisyUI component, and gives the reason wherever it uses none.
