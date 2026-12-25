@@ -75,7 +75,8 @@ percent, resetting that day at 11 pm America/Anchorage.
 | The usage ceiling | 85 percent of the all-model week |
 
 Start conditions, checked at launch: master is green; this spec is approved and on master; "Steps for Geoff's session"
-are done; and the usage reading is under 85 percent, after the reset above.
+are done; and the usage reading is under 85 percent. Geoff, on 2026-12-25: "Start it now.", so the start doesn't wait
+for the reset above. At the ceiling the loop stays armed and launches nothing until the reset.
 
 ## Merge terms
 

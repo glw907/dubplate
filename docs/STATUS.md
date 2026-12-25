@@ -57,11 +57,11 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    `docs/specs/2026-12-21-launch-hardening.md` (9 tasks, PRs #160 to #163, #165, #167 to #169, #173) are fully merged.
    Member-state's findings are BACKLOG #443 to #462. Launch-hardening's are unfiled and its landed items unclosed; the
    brainstorm note lists them. #390 must land before `launch`.
-4. Spec `docs/specs/2026-12-21-decision-queue.md` is approved (2026-12-25) and ready for its chain: 15 server tasks,
-   none started. Its merge terms cover every task, so the chain merges without Geoff. It starts after the weekly usage
-   resets at 11 PM on 2026-12-25, Anchorage time. The ten web tasks wait in
-   `docs/research/2026-12-25-decision-queue-web-tasks.md` for a spec after the library's shared styles, and slice 8 of
-   `queue` has no spec. Launch prompt:
+4. Spec `docs/specs/2026-12-21-decision-queue.md` is approved (2026-12-25) and its chain runs in its own tab: 15
+   server tasks. Its merge terms cover every task, so the chain merges without Geoff. Geoff started it on 2026-12-25;
+   at 85 percent of weekly usage it launches nothing until the reset at 11 PM that day, Anchorage time. The ten web
+   tasks wait in `docs/research/2026-12-25-decision-queue-web-tasks.md` for a spec after the library's shared styles,
+   and slice 8 of `queue` has no spec. Launch prompt:
    `Start the chain for docs/specs/2026-12-21-decision-queue.md by building-from-specs "Chains" with a usage ceiling of 85 percent: run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-21-decision-queue.md, by building-from-specs "Chains".`
 5. The workstation's Claude sign-in ends at 05:41 UTC on 2026-12-31; `claude auth login` renews it, and a chain that
    runs past it stops.
