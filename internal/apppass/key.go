@@ -3,6 +3,7 @@ package apppass
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
@@ -37,13 +38,18 @@ const nonceSize = 12
 // it opens the additional data of every seal.
 const label = "dubplate app password v1"
 
-// A Key seals and opens app passwords. Its id is the first 8 bytes of
-// the SHA-256 of the key's bytes, which each row records, so a row
-// sealed under another key reads as unreadable rather than as a failed
-// open.
+// shareLabel names the subkey a share's token is derived under (record
+// 0093), so no token is ever an output of the key's other use.
+const shareLabel = "dubplate share link v1"
+
+// A Key seals and opens app passwords, and derives each share's token.
+// Its id is the first 8 bytes of the SHA-256 of the key's bytes, which
+// each row records, so a row sealed under another key reads as
+// unreadable rather than as a failed open.
 type Key struct {
-	aead cipher.AEAD
-	id   [8]byte
+	aead  cipher.AEAD
+	id    [8]byte
+	share [sha256.Size]byte
 }
 
 // LoadKey reads the key from the auth leaf of the state directory
@@ -70,7 +76,19 @@ func LoadKey(stateDir string) (*Key, error) {
 		return nil, fmt.Errorf("app password key %s: %w", path, err)
 	}
 	sum := sha256.Sum256(raw)
-	return &Key{aead: aead, id: [8]byte(sum[:8])}, nil
+	sub := hmac.New(sha256.New, raw)
+	sub.Write([]byte(shareLabel))
+	return &Key{aead: aead, id: [8]byte(sum[:8]), share: [sha256.Size]byte(sub.Sum(nil))}, nil
+}
+
+// ShareToken returns the token of the share whose id is share: the first
+// 16 bytes of HMAC-SHA256 over the id under the key's share subkey. The
+// store keeps only the token's SHA-256, so the store alone yields no
+// link, and a replaced key derives other tokens (record 0093).
+func (k *Key) ShareToken(share id.ID) [16]byte {
+	mac := hmac.New(sha256.New, k.share[:])
+	mac.Write(share[:])
+	return [16]byte(mac.Sum(nil))
 }
 
 // readKey reads the key file at path, refusing a link without following

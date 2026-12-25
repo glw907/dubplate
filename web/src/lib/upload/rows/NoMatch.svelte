@@ -12,7 +12,7 @@ line under its field, and the field joins it to its description.
   import type { Failure } from '#lib/api/request.js';
   import Field from '#lib/components/Field.svelte';
   import { API_DETAILS } from '#lib/copy/deck.js';
-  import ExternalLink from '#lib/setup/ExternalLink.svelte';
+  import ExternalLink from '#lib/components/ExternalLink.svelte';
   import { NAMES, NO_MATCH, SOURCE, WAITING } from '#lib/copy/upload.js';
   import { failureText } from '#lib/feedback.js';
   import { announce } from '#lib/announcer.svelte.js';
@@ -130,8 +130,8 @@ line under its field, and the field joins it to its description.
 {/snippet}
 
 {#if mode === 'form'}
-  <form class="flow [--flow-space:.5rem]" novalidate onsubmit={(e) => void submit(e)}>
-    <h3 id={`${id}-form-head`} tabindex="-1" class="text-base font-semibold [text-wrap:balance]">{NO_MATCH.formHead}</h3>
+  <form class="flow flow-row" novalidate onsubmit={(e) => void submit(e)}>
+    <h3 id={`${id}-form-head`} tabindex="-1" class="text-base font-semibold text-balance">{NO_MATCH.formHead}</h3>
     <p>{NO_MATCH.formWhat}</p>
     <fieldset class="fieldset gap-3 p-0 text-sm">
       <legend class="sr-only">{NO_MATCH.formHead}</legend>
@@ -165,7 +165,7 @@ line under its field, and the field joins it to its description.
       </svg>
     </button>
   </div>
-  <div id={`${id}-published`} class="flow border-t border-base-300 pt-3 [--flow-space:.5rem]" hidden={!published}>
+  <div id={`${id}-published`} class="flow flow-row border-t border-base-300 pt-3" hidden={!published}>
     <p>{NO_MATCH.publishedMore}</p>
     <div class="flex flex-wrap gap-2 pt-1">
       <button type="button" class="btn" aria-describedby={nameId} aria-disabled={row.acting} onclick={() => onfixnames(row)}>{NO_MATCH.fixNames}</button>

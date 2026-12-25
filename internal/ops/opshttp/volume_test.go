@@ -142,7 +142,7 @@ func newVolumeFixture(t *testing.T, passwords map[string]string) *volumeFixture 
 	})
 	for name, p := range map[string]ops.Privilege{"cy": ops.PrivilegeAdmin, "dee": ops.PrivilegeMember} {
 		mounted, err := NewMount(&fakeAdmin{}, &fakeSubmissions{}, &fakePictures{}, &fakeAppPasswords{}, &fakeAppPasswords{},
-			volumeTotals{h: h, now: clock}, testPrefix(t), grant(people[name], p), slog.New(slog.DiscardHandler))
+			volumeTotals{h: h, now: clock}, &fakePlaylists{}, &fakeNotes{}, &fakeNotes{}, testPrefix(t), grant(people[name], p), slog.New(slog.DiscardHandler))
 		if err != nil {
 			t.Fatalf("NewMount: %v", err)
 		}

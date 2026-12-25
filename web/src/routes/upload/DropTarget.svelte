@@ -51,7 +51,7 @@ hidden, and each pick reaches `onpick` with its files.
   onchange={picked}
 />
 {#if ios}
-  <div class="drop-target flow p-6 text-center [--flow-space:.75rem]">
+  <div class="drop-target flow flow-heading p-6 text-center">
     <button id="upload-choose" type="button" class="btn btn-primary" aria-disabled={busy ? 'true' : undefined} onclick={() => open(filesInput)}>{IOS.choose}</button>
     <p class="text-sm">
       {IOS.hintLead}<b>{IOS.hintMore}</b>{IOS.hintMiddle}<b>{IOS.hintSelect}</b>{IOS.hintTail}
@@ -63,7 +63,7 @@ hidden, and each pick reaches `onpick` with its files.
   </div>
 {:else}
   <input bind:this={folderInput} id="upload-folder" type="file" class="hidden" webkitdirectory aria-label={DROP.chooseFolder} onchange={picked} />
-  <div class={['drop-target flow text-center [--flow-space:.75rem]', compact ? 'p-5' : 'p-8']}>
+  <div class={['drop-target flow flow-heading text-center', compact ? 'p-5' : 'p-8']}>
     <p class="display text-xl">{DROP.heading}</p>
     <p class="text-sm">{DROP.or}</p>
     <div class="flex flex-wrap justify-center gap-2">

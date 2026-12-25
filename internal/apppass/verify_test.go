@@ -8,12 +8,14 @@ import (
 	"go/parser"
 	"go/token"
 	"log/slog"
+	"maps"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/member"
+	"github.com/glw907/dubplate/internal/store"
 )
 
 // uses reads the app password's last_used_at and its use rows, each as
@@ -50,7 +52,8 @@ func (f *verifyFixture) uses(t *testing.T) (sql.NullInt64, []string) {
 //
 // Mutations: the use row not written (no row for 192.0.2.30); the full
 // IPv6 address recorded (two rows for the one /64); the
-// tombstone check removed (a removed member signs in).
+// tombstone check removed (a tombstoned member whose app password is
+// still live signs in).
 func TestVerify(t *testing.T) {
 	ctx := context.Background()
 
@@ -95,30 +98,95 @@ func TestVerify(t *testing.T) {
 		}
 	})
 
-	t.Run("a removed member is refused", func(t *testing.T) {
-		f := newVerifyFixture(t)
-		wctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		// A second admin, so amy's removal leaves one.
-		roster := member.NewRoster(f.ts.h, nopRevoker{}, time.Now, slog.New(slog.DiscardHandler))
-		if _, err := roster.AddMember(wctx, member.Member{Address: "cy@example.com", DisplayName: "Cy", Username: "cy", Admin: true},
-			identity.LocalActor("operator")); err != nil {
-			t.Fatalf("AddMember: %v", err)
-		}
-		if err := roster.RemoveMember(wctx, f.ts.member, identity.LocalActor("operator")); err != nil {
-			t.Fatalf("RemoveMember: %v", err)
-		}
-		if _, err := f.v.Verify(ctx, f.legacy("amy", f.password, "192.0.2.50")); !errors.Is(err, ErrRefused) {
-			t.Errorf("token after the member's removal = %v, want ErrRefused", err)
-		}
-		if _, err := f.v.Verify(ctx, Attempt{APIKey: f.password, Address: "192.0.2.50"}); !errors.Is(err, ErrRefused) {
-			t.Errorf("key after the member's removal = %v, want ErrRefused", err)
-		}
+	for _, tt := range []struct {
+		name    string
+		trigger bool
+		wantKey error
+	}{
+		{"a removed member is refused", true, ErrUnknownKey},
+		// Without the trigger the app password stays live, so only the
+		// verifier's tombstone check can refuse it.
+		{"a tombstone alone refuses", false, ErrRefused},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newVerifyFixture(t)
+			wctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			if !tt.trigger {
+				f.ts.dropRemovalCleanupTrigger(t)
+			}
+			// A second admin, so amy's removal leaves one.
+			roster := member.NewRoster(f.ts.h, nopRevoker{}, time.Now, slog.New(slog.DiscardHandler))
+			if _, err := roster.AddMember(wctx, member.Member{Address: "cy@example.com", DisplayName: "Cy", Username: "cy", Admin: true},
+				identity.LocalActor("operator")); err != nil {
+				t.Fatalf("AddMember: %v", err)
+			}
+			if err := roster.RemoveMember(wctx, f.ts.member, identity.LocalActor("operator")); err != nil {
+				t.Fatalf("RemoveMember: %v", err)
+			}
+			if _, err := f.v.Verify(ctx, f.legacy("amy", f.password, "192.0.2.50")); !errors.Is(err, ErrRefused) {
+				t.Errorf("token after the member's removal = %v, want ErrRefused", err)
+			}
+			if _, err := f.v.Verify(ctx, Attempt{APIKey: f.password, Address: "192.0.2.50"}); !errors.Is(err, tt.wantKey) {
+				t.Errorf("key after the member's removal = %v, want %v", err, tt.wantKey)
+			}
+		})
+	}
+}
+
+// dropRemovalCleanupTrigger drops the trigger that ends a removed member's app
+// passwords (record 0094), so a removal leaves them live and the
+// tombstone alone must hide or refuse them.
+func (ts *testStore) dropRemovalCleanupTrigger(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	err := ts.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `DROP TRIGGER users_removal_ends_access`)
+		return err
 	})
+	if err != nil {
+		t.Fatalf("drop the trigger: %v", err)
+	}
+}
+
+// TestRemovalCleanupTombstoneHides proves the admin's list and the doctor's count
+// each leave out a removed member's app password by the tombstone, which
+// the trigger would otherwise hide from a test. Fixture state: a store
+// without the trigger, holding amy with one app password, and cy,
+// removed while holding a live one.
+//
+// Mutations: list-tombstone-dropped, ListAll without its tombstone
+// filter (cy's is listed); count-tombstone-dropped, the doctor's count
+// without its own (the key's count is 2).
+func TestRemovalCleanupTombstoneHides(t *testing.T) {
+	key := mustKey(t)
+	ts := newTestStore(t, key)
+	ts.dropRemovalCleanupTrigger(t)
+	if _, err := ts.s.Create(t.Context(), ts.actor(), "Amperfy"); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	ts.addRemoved(t, "cy")
+	var live int
+	if err := ts.h.QueryRow(t.Context(), `SELECT count(*) FROM app_passwords WHERE revoked_at IS NULL`).Scan(&live); err != nil || live != 2 {
+		t.Fatalf("live app passwords = %d, %v; want 2, or the fixture proves nothing", live, err)
+	}
+
+	all, err := ts.s.ListAll(t.Context())
+	if err != nil || len(all) != 1 || all[0].Username != "amy" {
+		t.Errorf("ListAll = %+v, %v; want amy's alone", all, err)
+	}
+	var f Facts
+	if err := f.Reader()(t.Context(), keyDoctorQuerier{ts.h}, 23); err != nil {
+		t.Fatalf("read the facts: %v", err)
+	}
+	if want := map[[8]byte]int{key.id: 1}; !maps.Equal(f.live, want) {
+		t.Errorf("live app passwords by key = %v, want %v", f.live, want)
+	}
 }
 
 // nopRevoker revokes nothing, so a removal reaches the verifier through
-// the tombstone alone.
+// the store alone.
 type nopRevoker struct{}
 
 func (nopRevoker) Revoke(context.Context, string, time.Time) error { return nil }

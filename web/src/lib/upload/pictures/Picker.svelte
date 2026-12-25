@@ -14,6 +14,7 @@ it.
 -->
 <script lang="ts">
   import { tick, untrack } from 'svelte';
+  import Thumb from '#lib/components/Thumb.svelte';
   import { API_DETAILS, OPENS_IN_NEW_TAB } from '#lib/copy/deck.js';
   import { SOURCE_NAMES } from '#lib/copy/covers.js';
   import { PICKER } from '#lib/copy/pictures.js';
@@ -213,8 +214,8 @@ it.
 
 <!-- Escape is a shortcut for the keep button, which stays the way out. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="flow [--flow-space:.75rem]" onkeydown={(event) => event.key === 'Escape' && keep()}>
-  <h3 bind:this={heading} tabindex="-1" class="text-base font-semibold [text-wrap:balance] outline-hidden">
+<div class="flow flow-heading" onkeydown={(event) => event.key === 'Escape' && keep()}>
+  <h3 bind:this={heading} tabindex="-1" class="text-base font-semibold text-balance outline-hidden">
     {photo ? PICKER.photoHeadLead : PICKER.coverHeadLead}{subject}
   </h3>
   {#if nothing}
@@ -238,14 +239,14 @@ it.
               onchange={() => (chosen = candidate.candidateId)}
             />
             <span class="tile-frame">
-              <img src={candidateURL(candidate.candidateId)} alt="" decoding="async" />
+              <Thumb src={candidateURL(candidate.candidateId)} size="fill" />
               <span class="mark" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="square"
                   ><path d="M4 12.5l5 5L20 7" /></svg
                 >
               </span>
             </span>
-            <span class="text-sm leading-snug [text-wrap:pretty]">
+            <span class="text-sm leading-snug text-pretty">
               <span class="block font-semibold">{sourceName(source, candidate)}</span>
               <span class="block opacity-80">{candidate.fallback ? album : size(candidate)}</span>
               {#if candidate.credit !== null && !(candidate.inUse && creditLink !== null)}
@@ -320,33 +321,20 @@ it.
     align-content: start;
     cursor: pointer;
   }
-  /* A picture to choose keeps its printed frame, which turns primary with its shadow and gains a check when chosen. */
+  /* A picture to choose keeps its printed frame, which turns primary with its shadow and gains a check when chosen. The frame is the Thumb's, so the tile reaches it through `:global`. */
   .tile-frame {
     position: relative;
     display: block;
-    overflow: hidden;
-    border: 2px solid var(--color-base-content);
-    border-radius: 2px;
-    box-shadow: 3px 3px 0 0 color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent);
   }
-  .tile-frame img {
-    display: block;
-    width: 100%;
-    aspect-ratio: 1;
-    object-fit: cover;
-  }
-  .tile:has(input:checked) .tile-frame {
-    overflow: visible;
+  .tile:has(input:checked) .tile-frame :global(.thumb) {
     border-color: var(--ink-primary);
     box-shadow: 3px 3px 0 0 var(--ink-primary);
   }
-  .tile:has(input:checked) .tile-frame img {
-    clip-path: inset(0);
-  }
+  /* The check hangs from the frame's outer edge, one border width in from the corner. */
   .mark {
     position: absolute;
-    top: -0.5rem;
-    right: -0.5rem;
+    top: calc(-0.5rem + var(--border));
+    right: calc(-0.5rem + var(--border));
     display: none;
     place-items: center;
     width: 1.5rem;
@@ -363,8 +351,15 @@ it.
     outline-offset: 4px;
   }
   @media (hover: hover) {
-    .tile:not(:has(:checked)):hover .tile-frame img {
-      filter: brightness(1.06);
+    /* The hover tint lies over the picture alone: a backdrop filter on a layer inside the Thumb's border. */
+    .tile-frame::after {
+      content: '';
+      position: absolute;
+      inset: var(--border);
+      pointer-events: none;
+    }
+    .tile:not(:has(:checked)):hover .tile-frame::after {
+      backdrop-filter: brightness(1.06);
     }
   }
 </style>

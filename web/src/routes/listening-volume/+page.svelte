@@ -9,21 +9,20 @@ before the admins hear of it (`DUBPLATE_VOLUME_NOTICE_FLOOR`).
 
 The rows and the setting are read together through the admin-list
 controller (`#lib/admin/admin-list.svelte.ts`), and `PageShell`
-renders each status but `ok`. Each read tells the header whether this
-browser's member is an admin (`SiteHeader`'s `noteAdmin`). The field
-keeps what the admin typed across a refused save.
+renders each status but `ok`. The field keeps what the admin typed
+across a refused save.
 -->
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { servedVolume, type VolumeRow } from '#lib/api/volume.js';
-  import { listSettings, setSetting } from '#lib/api/v1.js';
+  import { listSettings, numericSetting, setSetting } from '#lib/api/v1.js';
   import type { Result } from '#lib/api/request.js';
   import { createAdminList } from '#lib/admin/admin-list.svelte.js';
+  import DataTable from '#lib/components/DataTable.svelte';
   import PageShell from '#lib/components/PageShell.svelte';
-  import { noteAdmin } from '#lib/components/SiteHeader.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
-  import { failureText } from '#lib/feedback.js';
-  import { ENVIRONMENT_ONLY_LINE, SETTING_APPLY, SETTING_INVALID_VALUE, SETTING_SAVE, environmentValueLine } from '#lib/copy/deck.js';
+  import { valueRefusalText } from '#lib/feedback.js';
+  import { ENVIRONMENT_ONLY_LINE, SETTING_APPLY, SETTING_SAVE, environmentValueLine } from '#lib/copy/deck.js';
   import {
     MEMBERS_APP_PASSWORDS_TITLE,
     LISTENING_VOLUME_TITLE,
@@ -54,16 +53,12 @@ keeps what the admin typed across a refused save.
 
   async function read(): Promise<Result<VolumeRow[]>> {
     const [volume, settings] = await Promise.all([servedVolume(), listSettings()]);
-    if (volume.kind !== 'ok') {
-      if (volume.kind === 'refused' && volume.code === 'forbidden') noteAdmin(false);
-      return volume;
-    }
+    if (volume.kind !== 'ok') return volume;
     if (settings.kind !== 'ok') return settings;
-    noteAdmin(true);
     weekStreams = volume.value.weekStreams;
     const setting = settings.value.find((s) => s.key === FLOOR_KEY);
     environmentValue = setting?.source === 'environment' ? setting.value : null;
-    const stored = setting?.value !== undefined && /^\d+$/.test(setting.value) ? Number(setting.value) : null;
+    const stored = numericSetting(setting?.value);
     // The field follows the stored value until the admin edits it.
     if (draft === floor) draft = stored;
     floor = stored;
@@ -82,9 +77,7 @@ keeps what the admin typed across a refused save.
         call: () => setSetting(FLOOR_KEY, value),
         done: (write) => `${SAVED} ${SETTING_APPLY[write.apply]}`,
         again,
-        // As on the server settings page: a refusal with no detail is a value the key does not take.
-        wording: (failure) =>
-          failure.kind === 'refused' && failure.code === 'invalid_request' && !failure.detail ? SETTING_INVALID_VALUE : failureText(failure),
+        wording: valueRefusalText,
         refused: (failure) => {
           refused = failure.kind === 'refused' && failure.code === 'invalid_request';
         }
@@ -94,48 +87,33 @@ keeps what the admin typed across a refused save.
 </script>
 
 <PageShell title={LISTENING_VOLUME_TITLE} {list}>
-  <p><a href={resolve('app-passwords/admin')} class="link link-primary inline-flex min-h-11 items-center">{MEMBERS_APP_PASSWORDS_TITLE}</a></p>
+  <p><a href={resolve('app-passwords/admin')} class="link link-primary link-target">{MEMBERS_APP_PASSWORDS_TITLE}</a></p>
 
   <p class="font-semibold">{weekStreamsLine(weekStreams)}</p>
 
   {#if list.entries.length === 0}
     <p id="volume-empty">{VOLUME_EMPTY}</p>
   {:else}
-    <!-- The region scrolls sideways on a narrow screen, so it takes focus for the keyboard. -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div
-      id="volume-rows"
-      class="table-frame wide-region overflow-x-auto rounded-box border-2 bg-base-100"
-      role="region"
-      aria-label={LISTENING_VOLUME_TITLE}
-      tabindex="0"
-    >
-      <table class="table">
-        <!-- Full ink: the table's own 60% head color measures 4.23:1 on the day page. -->
-        <thead class="text-base-content">
-          <tr>
-            <th scope="col">{VOLUME_COLUMNS.member}</th>
-            <th scope="col">{VOLUME_COLUMNS.source}</th>
-            <th scope="col" class="text-end">{VOLUME_COLUMNS.sent}</th>
-            <th scope="col" class="text-end">{VOLUME_COLUMNS.tracks}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each list.entries as row (row.appPasswordId ?? row.shareId)}
-            <tr>
-              <th scope="row" class="font-medium">{row.displayName}</th>
-              <td class="break-words">{row.shareId === null ? row.appPasswordName : SHARED_LINK}</td>
-              <td class="font-mono text-xs text-end whitespace-nowrap">{sizeOf(row.bytes)}</td>
-              <td class="font-mono text-xs text-end">{counts.format(row.tracks)}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
+    <DataTable id="volume-rows" label={LISTENING_VOLUME_TITLE} width="48rem" gutter="4rem">
+      {#snippet head()}
+        <th scope="col">{VOLUME_COLUMNS.member}</th>
+        <th scope="col">{VOLUME_COLUMNS.source}</th>
+        <th scope="col" class="text-end">{VOLUME_COLUMNS.sent}</th>
+        <th scope="col" class="text-end">{VOLUME_COLUMNS.tracks}</th>
+      {/snippet}
+      {#each list.entries as row (row.appPasswordId ?? row.shareId)}
+        <tr>
+          <th scope="row" class="font-medium">{row.displayName}</th>
+          <td class="break-words">{row.shareId === null ? row.appPasswordName : SHARED_LINK}</td>
+          <td class="font-mono text-xs text-end whitespace-nowrap">{sizeOf(row.bytes)}</td>
+          <td class="font-mono text-xs text-end">{counts.format(row.tracks)}</td>
+        </tr>
+      {/each}
+    </DataTable>
   {/if}
 
   {#if environmentValue !== null}
-    <div class="flow [--flow-space:.25rem]">
+    <div class="flow flow-tight">
       <p class="font-semibold">{VOLUME_NOTICE_LABEL}</p>
       <p class="text-sm">{environmentValue !== undefined ? environmentValueLine(environmentValue) : ENVIRONMENT_ONLY_LINE}</p>
     </div>
@@ -167,22 +145,3 @@ keeps what the admin typed across a refused save.
 
   <WriteNotice notice={list.notice} id={OUTCOME_ID} />
 </PageShell>
-
-<style>
-  /* The framed object rule the component layer gives a card or a list:
-     the keyline border and the printed 3px shadow. */
-  .table-frame {
-    border-color: var(--keyline-base);
-    box-shadow: 3px 3px 0 0 color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent);
-  }
-
-  /* Four columns run past the 40rem measure. From 48rem the table
-     widens past it, centered on the page, and narrower screens scroll it. */
-  @media (min-width: 48rem) {
-    .wide-region {
-      --wide: min(48rem, 100vw - 4rem);
-      width: var(--wide);
-      margin-inline: calc((100% - var(--wide)) / 2);
-    }
-  }
-</style>

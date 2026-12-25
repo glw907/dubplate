@@ -27,16 +27,13 @@ const (
 // with one ffmpeg run. Each output goes to a temporary file in the
 // track's directory, named with an explicit format, since ffmpeg writes
 // an MP3's Info frame, the gapless header, only to a seekable file.
-// Only once ffmpeg exits 0 is each output synced and renamed in, so a
-// failed or killed run leaves no file at a copy's path, and its
-// temporary files are removed.
+// Only once ffmpeg exits 0 with every output under the size cap is each
+// synced and renamed in, so a failed or killed run leaves no file at a
+// copy's path, and its temporary files are removed.
 func (e *Encoder) encode(ctx context.Context, src string, key []byte) (err error) {
 	dir := keyDir(e.dir, key)
 	if err := os.MkdirAll(dir, leafPerm); err != nil {
 		return fmt.Errorf("make the copies directory: %w", err)
-	}
-	if err := removeTemps(dir); err != nil {
-		return err
 	}
 	temps := make([]string, 0, len(rungs))
 	defer func() {
@@ -60,7 +57,7 @@ func (e *Encoder) encode(ctx context.Context, src string, key []byte) (err error
 		if err := f.Close(); err != nil {
 			return fmt.Errorf("close a temporary copy: %w", err)
 		}
-		args = append(args, outputArgs(r, f.Name())...)
+		args = append(args, outputArgs(r, e.maxCopyBytes, f.Name())...)
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, encodeWait)
@@ -77,6 +74,17 @@ func (e *Encoder) encode(ctx context.Context, src string, key []byte) (err error
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("ffmpeg: %w: %s", err, stderr)
 	}
+	// ffmpeg cuts an output off just past its -fs limit and still exits
+	// 0, so a copy at the cap is taken for a truncated one.
+	for i, r := range rungs {
+		info, err := os.Stat(temps[i])
+		if err != nil {
+			return fmt.Errorf("read a copy's size: %w", err)
+		}
+		if info.Size() >= e.maxCopyBytes {
+			return fmt.Errorf("%s reached the %d-byte cap on a copy", r.file(), e.maxCopyBytes)
+		}
+	}
 
 	for i, r := range rungs {
 		if err := syncFile(temps[i]); err != nil {
@@ -92,30 +100,30 @@ func (e *Encoder) encode(ctx context.Context, src string, key []byte) (err error
 // ffmpegEnv is the whole environment ffmpeg runs with.
 var ffmpegEnv = []string{"LC_ALL=C"}
 
-// outputArgs are ffmpeg's arguments for r's output to path. ffmpeg
-// applies an output option to the next output only, so each rung drops
-// the source's tags and chapters itself, and bitexact with an empty
-// encoder tag keeps ffmpeg from writing its own: a copy carries no tag.
-func outputArgs(r rung, path string) []string {
+// outputArgs are ffmpeg's arguments for r's output to path, which ffmpeg
+// ends just past maxBytes. ffmpeg applies an output option to the next
+// output only, so each rung carries its own limit and drops the source's
+// tags and chapters itself, and bitexact with an empty encoder tag keeps
+// ffmpeg from writing its own: a copy carries no tag.
+func outputArgs(r rung, maxBytes int64, path string) []string {
 	args := []string{"-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1",
 		"-fflags", "+bitexact", "-flags:a", "+bitexact", "-metadata:s:a:0", "encoder=",
-		"-b:a", strconv.Itoa(r.bitrate) + "k"}
+		"-b:a", strconv.Itoa(r.bitrate) + "k", "-fs", strconv.FormatInt(maxBytes, 10)}
 	return append(append(args, r.codec...), path)
 }
 
-// removeTemps removes the temporary files a run that never finished
-// left in dir.
-func removeTemps(dir string) error {
-	left, err := filepath.Glob(filepath.Join(dir, ".*.tmp"))
+// removeTemps removes the temporary files that a serve killed mid-encode
+// left in any track's directory under leaf.
+func removeTemps(leaf string) error {
+	left, err := filepath.Glob(filepath.Join(leaf, "*", "*", ".*.tmp"))
 	if err != nil {
 		return fmt.Errorf("list temporary copies: %w", err)
 	}
+	var errs []error
 	for _, p := range left {
-		if err := os.Remove(p); err != nil {
-			return fmt.Errorf("remove a temporary copy: %w", err)
-		}
+		errs = append(errs, os.Remove(p))
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // syncFile flushes path to disk, since ffmpeg closes its outputs

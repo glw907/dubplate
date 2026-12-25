@@ -1,0 +1,178 @@
+/* What only the library, an album, and a playlist draw: the shelf, the index, the kinds' icons, the objects, and the builder.
+   Load after system.css. A style a second page needs moves there. */
+
+/* ==== The masthead: the title and its controls on one line, over the label rule ==== */
+.mast { display: flex; align-items: flex-end; gap: .5rem; padding-bottom: .75rem; }
+.mast h1 { margin-inline-end: auto; font-size: 2.25rem; line-height: 1; padding-bottom: .125rem; } .mast .input { width: min(22rem, 100%); }
+.title-rule { height: 6px; border-top: 3px solid; border-bottom: 1px solid; }
+@media (max-width: 43.99rem) { .mast { flex-wrap: wrap; } .mast h1 { flex: 1; font-size: 2rem; align-self: center; } .mast .input { order: 2; flex: 1 0 100%; min-width: 0; width: auto; } .mast .btn { padding-inline: .75rem; } }
+/* On a tablet or a phone the library's name and Add music keep the first line, and the search takes the second. */
+@media (max-width: 63.99rem) {
+  .mast.lib { display: grid; grid-template-columns: minmax(0, 1fr) auto; } .mast.lib .mast-add { order: 1; } .mast.lib .input { order: 2; width: 100%; } .mast.lib .btn[data-act=filters] { order: 3; }
+  .mast.lib h1:not(:has(~ .mast-add)), .mast.lib .input:not(:has(~ [data-act=filters])) { grid-column: 1 / -1; }
+}
+@media (max-width: 43.99rem) { .mast.lib .mast-add { align-self: center; } .mast.lib .input ::placeholder { font-size: .875rem; } .mast.lib .input input:placeholder-shown { text-overflow: ellipsis; } }
+.lib-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 1.5rem; }
+.indexed .lib-line { margin-block-end: .75rem; } .lib-line:not(.indexed *) { margin-block-start: .25rem; }
+.lib-line > p { max-width: 65ch; text-wrap: pretty; overflow-wrap: anywhere; }
+.lib-acts { display: flex; flex-wrap: wrap; align-items: center; column-gap: .25rem; margin-inline: calc(-.75rem - var(--border)); }
+/* Room under a page's end, so a notice never covers its last control. */
+.pages > * { padding-bottom: 7rem; }
+
+/* ==== The index: a list with one black plate over the line you are on ====
+   The lines never move. The plate slides, and holds a reversed copy of the list that stands still inside it, so each line turns exactly where the plate's edge crosses. */
+.indexed { display: grid; grid-template-columns: 13.25rem minmax(0, 1fr); gap: 2.25rem; margin-top: 1.5rem; }
+.index { position: sticky; top: 1.25rem; align-self: start; }
+.index :is(a, .line) { position: relative; display: grid; grid-template-columns: 2.5rem 1fr auto; gap: .75rem; align-items: center; min-height: 3.125rem; padding-inline: .5rem .75rem; font-weight: 600; font-size: 1rem; }
+.index a { color: var(--color-base-content); } .index a:focus-visible { outline-offset: -2px; z-index: 1; }
+.index .mono-data { font-weight: 400; color: inherit; opacity: .72; } .index :is(.line, a[aria-current]) .mono-data { opacity: .9; }
+.index a[data-none]:not([aria-current]) { color: var(--ink-muted); } .index a[data-none]:not([aria-current]) .stamp { opacity: .45; } .index a[data-none]:not([aria-current]) .mono-data { opacity: 1; }
+/* The plate covers the current row's outline, so the plate draws it. */
+.index:has(a[aria-current]:focus-visible) .plate { outline: 2px solid var(--color-base-100); outline-offset: -5px; }
+.plate { position: absolute; z-index: 2; top: 0; left: 0; overflow: hidden; pointer-events: none; color: var(--color-base-100); --ground: var(--color-base-content); background-color: var(--color-base-content); box-shadow: 3px 3px 0 0 color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent); view-transition-name: index-plate; }
+.plate, .plate-list { transition: translate 0ms cubic-bezier(.65, 0, .35, 1); } .plate .stamp { --K: var(--color-base-100); --T: #b9a57c; } [data-theme$='night'] .plate .stamp { --T: #a3937a; }
+::view-transition-group(index-plate) { animation-duration: 320ms; animation-timing-function: cubic-bezier(.65, 0, .35, 1); } ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; }
+/* Arranging a library, from the foot of its index. */
+.arrange { display: grid; grid-template-columns: 2.5rem 1fr; gap: .75rem; align-items: center; width: 100%; min-height: 3.125rem; padding-inline: .5rem .75rem; text-align: start; font-size: .9375rem; cursor: pointer; } .arrange svg { justify-self: center; }
+@media (hover: hover) { .arrange:hover span { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .25em; } }
+@media (max-width: 63.99rem) {
+  .indexed { grid-template-columns: 11.75rem minmax(0, 1fr); gap: 1.25rem; }
+  .index :is(a, .line) { grid-template-columns: 2rem 1fr auto; gap: .5rem; font-size: .9375rem; padding-inline: .375rem .5rem; } .index .stamp { width: 2rem; height: 2rem; }
+  .arrange { grid-template-columns: 2rem 1fr; gap: .5rem; padding-inline: .375rem .5rem; }
+}
+/* On a phone the index is one line that scrolls sideways, and a name fades out where the line goes on. */
+@media (max-width: 43.99rem) {
+  .indexed { display: block; margin-top: 0; } .indexed.inner { margin-top: 1rem; } .indexed.inner > .index { display: none; }
+  .index { top: 0; z-index: 10; display: flex; overflow-x: auto; scrollbar-width: none; margin: 0 calc(var(--gutter) * -1) 1.25rem; padding: .5rem var(--gutter) 0; background: var(--color-base-100); border-bottom: 2px solid var(--color-base-content); }
+  .index { --from: 0px; --to: 0px; mask-image: linear-gradient(to right, #0000, #000 var(--from), #000 calc(100% - var(--to)), #0000); } .index[data-off~='start'] { --from: 3rem; } .index[data-off~='end'] { --to: 3rem; }
+  .index :is(a, .line) { flex: none; display: flex; padding: .25rem .75rem .25rem .5rem; white-space: nowrap; border: 0; } .plate-list { display: flex; padding: .5rem var(--gutter) 0; } .plate { box-shadow: none; }
+  .arrange { flex: none; display: flex; width: auto; padding: .25rem .75rem .25rem .5rem; min-height: 2.875rem; }
+}
+@media (forced-colors: active) { .index a[aria-current] { outline: 2px solid; outline-offset: -2px; } .plate { display: none; } .stamp { forced-color-adjust: none; } }
+.arrange-list { position: relative; border-block: 1px solid var(--color-base-300); } .arrange-list > li { display: flex; align-items: center; gap: .5rem; min-height: 3rem; cursor: grab; } .arrange-list > li + li { border-top: 1px solid var(--color-base-300); }
+.arrange-list .name { flex: 1; font-weight: 600; } .arrange-list .stamp { width: 2rem; height: 2rem; } .arrange-list [data-lifted] { opacity: .35; } .arrange-list .grip { display: grid; place-items: center; width: 1.75rem; height: 2.75rem; } .arrange-list > .drop-line { min-height: 0; border-top: 4px solid var(--ink-primary); }
+
+/* ==== The kinds' icons, made of what the page is made of: ink, the spot red of the mark, kraft, a label's cream, and the hard printed shadow ==== */
+:root { --l-albums: var(--color-primary); --l-eps: #f4ead3; --l-singles: var(--color-primary); --l-live: #f4ead3; --l-comps: var(--color-primary); --l-comps2: #f4ead3; }
+.stamp { --K: var(--color-base-content); --P: var(--ground, var(--color-base-100)); --R: var(--color-primary); --T: var(--color-base-300); --N: #f4ead3; display: block; flex: none; width: 2.5rem; height: 2.5rem; overflow: visible; }
+[data-theme$='night'] .stamp { --T: #5a4f40; }
+.stamp .shade { fill: color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent); }
+.plate .stamp .shade { fill: none; }
+.stub { display: inline-flex; align-items: center; gap: .5rem; font-weight: 600; line-height: 1.3; color: var(--color-base-content); } .stub > span { padding: .1875rem .625rem .3125rem; } .stub .stamp { width: 2rem; height: 2rem; }
+
+/* ==== The shelf: each release drawn as its own object, all the same width and standing on one line ==== */
+/* The printed strip: it heads each kind where a page shows several, and each disc of an album. No outline, so the records stay the loudest thing on the page. */
+:root { --strip: var(--color-base-200); } [data-theme$='night'] { --strip: color-mix(in oklab, var(--color-base-content) 9%, var(--color-base-100)); }
+:is(.shelf, .whole, .disc-part) > header { position: relative; grid-column: 1 / -1; display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; padding-inline: .5rem .75rem; border-radius: 2px; background: var(--strip); }
+:is(.shelf, .whole) > header .stamp { width: 2rem; height: 2rem; }
+.shelf > header .more { white-space: nowrap; }
+.shelf h2, .whole > header h2 { font-size: 1.25rem; line-height: 1.1; margin: 0; } h2[tabindex]:focus:not(:focus-visible) { outline: none; }
+/* A kind shown whole is the only section on its page, so its name and controls need no strip. */
+.kind-page > header { background: none; padding-inline: 0; gap: .75rem; } .kind-page > header .stamp { width: 2.75rem; height: 2.75rem; } .kind-page > header h2 { font-size: 1.5rem; }
+.more .short { display: none; }
+@media (min-width: 44rem) and (max-width: 53rem) { .shelf[style*='--m:2'] .more .long { display: none; } .shelf[style*='--m:2'] .more .short { display: inline; } .shelf[style*='--m:2'] > header { gap: .5rem; padding-inline: .375rem .5rem; } .shelf[style*='--m:2'] h2 { font-size: 1.125rem; } }
+.more { margin-inline-start: auto; min-height: 2.75rem; display: inline-flex; align-items: center; font-weight: 600; font-size: .875rem; }
+.whole > .list, .whole > div { margin-top: .75rem; } .whole > ul { margin-top: 1rem; } .group + .group { margin-top: 2.5rem; } .group h3 { margin-bottom: 1rem; }
+.shelves, .crate { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2.75rem 1.25rem; } .crate { row-gap: 2.25rem; } .cell { min-width: 0; }
+.shelf { grid-column: span var(--n); display: grid; grid-template-columns: subgrid; row-gap: .875rem; align-content: start; scroll-margin-top: 1.25rem; }
+.loose { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; } .loose > a { grid-column: 1 / 3; max-width: 13rem; } .loose ol { grid-column: 3 / -1; }
+.loose li { display: flex; align-items: baseline; gap: .5rem; min-height: 2.75rem; padding-block: .6rem; }
+.loose ol, .loose li > a { min-width: 0; } .loose li > a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 63.99rem) { .shelves, .crate { grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 1rem; } .crate { grid-template-columns: repeat(3, minmax(0, 1fr)); } .shelf { grid-column: span var(--m); } .shelf li:nth-child(n + 5), .shelf[style*='--m:2'] li:nth-child(n + 3) { display: none; } }
+@media (max-width: 43.99rem) {
+  .shelves, .crate { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: .875rem; } .shelves { row-gap: 2rem; } .crate { row-gap: 1.5rem; } .crate-playlists { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shelf { grid-column: 1 / -1; scroll-margin-top: 4.5rem; } .shelf li:nth-child(n + 4) { display: none; } .shelf[style*='--m:2'] li:nth-child(3) { display: block; }
+  .cell > div { font-size: .8125rem; } .loose > a { grid-column: 1; } .loose ol { grid-column: 2 / -1; } .loose .leader { min-width: .5rem; }
+}
+@media (min-width: 44rem) { .page-head .mast { min-height: 3.5625rem; } }
+/* An artist's name under a cover is a full 24px to tap. */
+.cell a.text-muted { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: top; padding-block: .2rem; margin-block: -.075rem; }
+/* A loose song's artist and album give way before its title does; a phone puts them on a line of their own. */
+.loose li > a { flex: none; max-width: 100%; } .loose .by { min-width: 0; }
+.loose li { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; line-height: 1.35; } .loose .leader { display: none; } .loose .by { grid-area: 2 / 1; font-size: .875rem; }
+@media (min-width: 64rem) { .hide-lg { display: none; } } @media (min-width: 44rem) and (max-width: 63.99rem) { .hide-md { display: none; } } @media (max-width: 43.99rem) { .hide-sm { display: none; } }
+
+/* What changes one run of music sits in that run's header; on a phone it takes the line below. */
+.whole > header { flex-wrap: wrap; } .tools { flex-wrap: wrap; gap: .5rem; } .tools .join-item { padding-inline: .75rem; }
+@media (max-width: 51.99rem) { .tools:has(> a.btn) { flex: 1 0 100%; margin: 0; } }
+@media (max-width: 43.99rem) { .tools { flex: 1 0 100%; margin: 0; } .tools > :is(:first-child, .btn) { flex: 1 0 auto; } }
+.filters:not(.hidden) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; } .mock .filters .select { width: 100%; } @container (min-width: 44rem) { .filters:not(.hidden) { grid-template-columns: repeat(4, minmax(0, 1fr)) auto auto; } }
+/* Letters to jump to, in the catalog's mono, on one line. */
+.letters { display: none; justify-content: space-between; margin-bottom: 1rem; } @container (min-width: 42rem) { .letters { display: flex; } } .letters button { flex: 0 1 2.75rem; min-width: 1.5rem; height: 2.75rem; cursor: pointer; font: 600 .875rem 'IBM Plex Mono', monospace; }
+/* The table sits in the framed list, beside the index; its head is the identity's mono label over the 2px rule. */
+.list > .table { background: transparent; } .table :is(th, td) { font-size: .9375rem; padding-inline: .5rem; } .table thead :is(th, button) { font-size: .6875rem; color: var(--color-base-content); }
+.table tbody th { min-width: 13rem; } .table td:first-child, .table th:first-child { padding-inline-start: 1rem; }
+/* Artists a search found, above the shelves. The shelf below brings the rule. */
+.hits { margin-bottom: 1.25rem; } .hits .rows, .hits .rows > .row { border: 0; }
+/* A song outside its album, on a phone: the whole title, and the time on the second line, as in a playlist. */
+.who-line { display: flex; gap: .75rem; } .who-line .len { display: none; margin-inline-start: auto; }
+@media (max-width: 35.99rem) { .trk.song :is(.leader, .leader + .mono-data) { display: none; } .trk.song .truncate { white-space: normal; overflow: visible; } .trk.song .len { display: inline; } }
+
+/* ==== A release, and an artist ==== */
+@media (max-width: 43.99rem) { .back-row .mast { padding-bottom: 0; } .back-row .title-rule { display: none; } .content-measure:has(> .flow > .back-row) { padding-top: .75rem; } }
+.release { display: grid; grid-template: auto 1fr / 17rem minmax(0, 1fr); gap: 2rem 3rem; margin-top: .75rem; } .release-main { grid-column: 2; grid-row: 1 / span 2; } .support { align-self: start; } .object-side .mono-catalog { margin-top: 1rem; }
+.release h1, .who h1 { font-size: 2.25rem; line-height: 1.08; text-wrap: balance; }
+.who { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 2rem; align-items: center; margin-top: .75rem; }
+/* A row lines up on its first line: its number, star, and buttons stay beside the start of a title that wraps. */
+.by-number, .trk { align-items: start; } .by-number { padding-block: 0; min-height: 2.75rem; line-height: 1.35; } .by-number > .list-col-grow { padding-block: .6875rem .4375rem; }
+.trk:not(.by-number) > .list-col-grow { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; min-height: 2.75rem; } .trk > .thumb { margin-block: .125rem; }
+:is(.by-number, .trk) > :is(.list-number, .mono-data, .text-sm) { display: grid; min-height: 2.75rem; align-content: center; }
+.disc-part { margin-top: 1.75rem; } .disc-part > header { gap: .75rem; min-height: 3.5rem; padding-block: .5rem; margin-bottom: .75rem; } .disc-part > header svg { width: 2.5rem; flex: none; } .disc-part h2 { font-size: 1.375rem; line-height: 1.1; } .disc-part > header .btn { margin-inline: auto -.5rem; }
+@media (max-width: 63.99rem) { .release { grid-template: none / minmax(0, 1fr); } .release-main { grid-column: auto; grid-row: auto; } .art { max-width: 16rem; } }
+@media (max-width: 43.99rem) { .who { grid-template-columns: 6.5rem minmax(0, 1fr); gap: 1.25rem; } .release h1, .who h1 { font-size: 1.875rem; } .release-main [data-act=tolib] { margin-inline-start: -.75rem; } }
+@media (max-width: 22rem) { .who { grid-template-columns: 4.5rem minmax(0, 1fr); gap: 1rem; } }
+/* What the record is, set like the credits on a sleeve: the track list's dotted lines, read down each column. */
+.by-line { display: flex; align-items: center; gap: 1rem; } .by-line > p { margin-inline-end: auto; }
+.credits-list { display: grid; margin-top: .5rem; border-top: 2px solid var(--color-base-content); padding-top: .5rem; font-size: .9375rem; }
+.credits-list > div { display: flex; align-items: baseline; gap: .5rem; min-height: 1.875rem; }
+.credits-list dt { display: flex; flex: 1 0 auto; align-items: baseline; gap: .5rem; color: var(--ink-muted); } .credits-list dt::after { content: ''; flex: 1; min-width: 1.5rem; border-bottom: 2px dotted var(--color-base-content); opacity: .5; }
+.credits-list dd { font-weight: 600; text-align: end; } .credits-list a { white-space: nowrap; }
+@container (min-width: 34rem) { .credits-list { grid-template: repeat(var(--rows), auto) / repeat(2, minmax(0, 1fr)); grid-auto-flow: column; column-gap: 2.5rem; } .credits-list > .source { grid-area: 1 / 1 / auto / -1; } }
+.ledger { margin-top: .5rem; } .ledger > li { padding-block: .25rem; border-bottom: 1px solid var(--hairline); }
+.ledger-row { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin-inline: -.5rem; padding-inline: .5rem; border-radius: var(--radius-field); } .ledger-name { min-width: 0; line-height: 1.3; } .ledger-sold { display: block; font-size: .875rem; color: var(--ink-muted); } .ledger + h2 { margin-top: 1.75rem; } .ledger-row > svg { flex: none; } .ledger-row > svg:last-of-type:not(:first-child) { margin-inline-start: auto; }
+.credit-marks { display: flex; flex: none; margin-inline-start: auto; } .credit-marks + svg:last-of-type:not(:first-child) { margin-inline-start: 0; } .credit-marks .mark + .mark { margin-inline-start: -.5rem; } :is(.ledger, .names-list) .mark { width: 1.75rem; height: 1.75rem; font-size: .6875rem; } .mark.mark-more { background: var(--color-base-100); color: var(--color-base-content); }
+.ledger li > :is(p, .names) { font-size: .875rem; padding-inline-start: 1.75rem; } .ledger li > p { margin-block: -.125rem .5rem; }
+.names { display: flex; align-items: center; width: 100%; min-height: 2.75rem; text-align: start; cursor: pointer; } @media (pointer: fine) { .names { min-height: 2.25rem; } }
+.names-list { min-width: 13rem; padding: .75rem 1rem; border: 2px solid var(--color-base-content); } .names-list li { display: flex; align-items: center; gap: .625rem; min-height: 2.5rem; } .how-ic { display: grid; width: 1.25rem; }
+
+/* ==== The drawn objects: every release, and a playlist's tape ==== */
+.object { display: block; width: 100%; height: auto; overflow: visible; }
+.object .edge { stroke: var(--color-base-content); stroke-width: 2.4; } .object rect.edge:not([fill]) { fill: none; } .object .line { stroke: var(--color-base-content); stroke-width: 1.5; }
+.object .shade { fill: color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent); }
+[data-theme] { --vinyl: #0b0a09; --groove: #302a25; --rim: #4a423a; --shell: #1b1815; }
+[data-theme$='night'] { --vinyl: #0b0a09; --groove: #453d35; --rim: #8d8474; --shell: #2b2621; }
+.pl-sleeve { width: 12.3rem; flex: none; } @container (max-width: 32rem) { .pl-sleeve { width: 7rem; } }
+/* Only a thing you can open moves: a cover on a shelf, in a list of covers, or on a playlist. It gives a small nudge, the way the real thing would,
+   once the pointer rests on it, so crossing a shelf sets nothing off. Icons, headings, and rows stay still: their tint and underline are the answer.
+   --go is 1 while the object's link is pointed at or has the keyboard. */
+.cell:has(a:focus-visible), a:has(.object):focus-visible { --go: 1; }
+@media (hover: hover) { .cell:hover, a:has(.object):hover { --go: 1; } }
+.object { --nudge: 4px; --rest: calc(var(--go, 0) * 120ms); }
+.lamp { fill: color-mix(in oklab, #ff5a3c calc(var(--go, 0) * 100%), color-mix(in oklab, var(--color-primary) 45%, #1b1815)); transition: fill var(--move-object) var(--rest, 0ms); }
+@media (prefers-reduced-motion: no-preference) {
+  .object { & :is(.disc, .slide, .lift, .turn, .hub:not(.slide *)) { transition: transform var(--move-object) var(--rest); }
+    & :is(.disc, .slide) { transform: translateX(calc(var(--go, 0) * var(--nudge))); }
+    & .lift { transform: translateY(calc(var(--go, 0) * var(--nudge) * -1)); }
+    & .turn { transform: rotate(calc(var(--go, 0) * 20deg)); }
+    & .hub:not(.slide *) { transform: rotate(calc(var(--go, 0) * 45deg)); } }
+}
+
+/* ==== The playlist builder ==== */
+@layer utilities {
+  .trk { cursor: default; }
+  .trk[data-on] { background-color: var(--tint-chosen); }
+  .trk[data-fresh] { animation: fresh 1.6s ease-out; }
+  .trk[data-lifted] { opacity: .35; }
+  .drop-line { position: absolute; inset-inline: 0; margin-top: -2px; border-top: 4px solid var(--ink-primary); pointer-events: none; z-index: 1; }
+  .drag-ghost { position: fixed; z-index: 60; pointer-events: none; }
+  .grip { touch-action: none; cursor: grab; } :has(> .grip) { user-select: none; -webkit-user-select: none; }
+  [data-drag] { -webkit-touch-callout: none; }
+  @media (pointer: coarse) { [data-drag] { user-select: none; } }
+  .dragging { cursor: grabbing; user-select: none; }
+  /* The scrollbar hangs in the page's gutter, so results end where the search field does. */
+  @media (min-width: 44rem) { .results { margin-inline-end: -1.25rem; } .results > * { width: 100cqi; } }
+  @media (max-width: 43.99rem) { .results { margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); } }
+  @media (max-width: 999rem) and (max-height: 30rem) { #pane > div { display: block; overflow-y: auto; } .results { overflow: visible; } }
+  @keyframes fresh { 0%, 35% { background-color: color-mix(in oklab, var(--color-secondary) 30%, var(--color-base-100)); } }
+}
+.thumb { flex: none; display: block; object-fit: cover; border-color: var(--color-base-content); border-radius: 2px; }

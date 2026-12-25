@@ -680,6 +680,147 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/Internal" }
+  /list_playlists:
+    post:
+      operationId: list_playlists
+      summary: List the playlists the caller may edit, and the members they may name as editors.
+      description: >-
+        yours holds the playlists the caller owns, and shared the ones
+        another member owns that name the caller, each by name. A removed
+        member's playlists are left out. Counts and covers read only the
+        songs the caller can see. members holds every other live member. No
+        answer carries another member's username or address.
+      requestBody: { $ref: "#/components/requestBodies/Empty" }
+      responses:
+        "200":
+          description: The caller's playlists and the other members.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListPlaylistsResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /set_playlist_editors:
+    post:
+      operationId: set_playlist_editors
+      summary: Replace the members who may edit one of the caller's playlists.
+      description: >-
+        user_ids is the whole list, and an empty one names no one. A playlist
+        the caller does not own answers not_found. An id that names no other
+        live member answers invalid_request with the detail unknown_member,
+        and the list stays as it was.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetPlaylistEditorsRequest" }
+      responses:
+        "200":
+          description: The editors replaced.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /leave_playlist:
+    post:
+      operationId: leave_playlist
+      summary: Remove the caller from a playlist's editors.
+      description: A playlist that does not name the caller answers not_found.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LeavePlaylistRequest" }
+      responses:
+        "200":
+          description: The caller no longer edits the playlist.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /get_me:
+    post:
+      operationId: get_me
+      summary: Say who the caller is.
+      description: >-
+        The caller's display name, and whether they are an admin. The answer
+        carries no username or address.
+      requestBody: { $ref: "#/components/requestBodies/Empty" }
+      responses:
+        "200":
+          description: The caller.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GetMeResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /list_my_albums:
+    post:
+      operationId: list_my_albums
+      summary: List the albums the caller added, or every album they can see.
+      description: >-
+        The newest album is first, 50 to a page. all lists every album the
+        caller can see and names who added each, and search narrows that
+        list by artist or title. all from a caller who is not an admin
+        answers forbidden, and search without all answers invalid_request.
+        Another member's private album is never listed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ListMyAlbumsRequest" }
+      responses:
+        "200":
+          description: One page of albums.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListMyAlbumsResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /set_album_note:
+    post:
+      operationId: set_album_note
+      summary: Write, replace, or delete an album's note.
+      description: >-
+        Empty text deletes the note. The server trims the text and drops its
+        control characters other than line breaks, then counts Unicode code
+        points. More than 500 answer invalid_request with the detail
+        note_too_long. Only the member who added the album or an admin may
+        write. Anyone else who can see the album answers forbidden, and an
+        album the caller cannot see answers not_found, as an unknown one
+        does.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetAlbumNoteRequest" }
+      responses:
+        "200":
+          description: The note written or deleted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 components:
   requestBodies:
     Empty:
@@ -704,7 +845,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorBody" }
     NotFound:
-      description: The member or submission does not exist.
+      description: The member, submission, playlist, or album does not exist, or the caller may not reach it.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorBody" }
@@ -782,6 +923,8 @@ components:
                 - picture_too_complex
                 - picture_too_small
                 - app_password_cap
+                - unknown_member
+                - note_too_long
             rejects: { $ref: "#/components/schemas/Rejects" }
     UserID:
       type: string
@@ -1307,3 +1450,110 @@ components:
           type: array
           items: { $ref: "#/components/schemas/VolumeRow" }
         week_streams: { type: integer, minimum: 0 }
+    PlaylistID:
+      type: string
+      pattern: "^[0-9a-f]{32}$"
+    CoverHashes:
+      description: The first four distinct covers of the songs the caller can see, in the playlist's order, each a stored picture's SHA-256 in lowercase hex, served at <prefix>/pictures/<hash>.jpg.
+      type: array
+      maxItems: 4
+      items: { type: string, pattern: "^[0-9a-f]{64}$" }
+    OtherMember:
+      type: object
+      required: [user_id, display_name]
+      properties:
+        user_id: { $ref: "#/components/schemas/UserID" }
+        display_name: { type: string }
+    OwnPlaylist:
+      type: object
+      required: [playlist_id, name, song_count, duration, cover_hashes, owned, editors]
+      properties:
+        playlist_id: { $ref: "#/components/schemas/PlaylistID" }
+        name: { type: string }
+        song_count: { type: integer, minimum: 0, description: "The songs the caller can see." }
+        duration: { type: integer, minimum: 0, description: "Their length in whole seconds." }
+        cover_hashes: { $ref: "#/components/schemas/CoverHashes" }
+        owned: { type: boolean, description: "Always true." }
+        editors:
+          type: array
+          items: { $ref: "#/components/schemas/OtherMember" }
+    SharedPlaylist:
+      type: object
+      required: [playlist_id, name, song_count, duration, cover_hashes, owned, owner_display_name]
+      properties:
+        playlist_id: { $ref: "#/components/schemas/PlaylistID" }
+        name: { type: string }
+        song_count: { type: integer, minimum: 0, description: "The songs the caller can see." }
+        duration: { type: integer, minimum: 0, description: "Their length in whole seconds." }
+        cover_hashes: { $ref: "#/components/schemas/CoverHashes" }
+        owned: { type: boolean, description: "Always false." }
+        owner_display_name: { type: string }
+    ListPlaylistsResponse:
+      type: object
+      required: [yours, shared, members]
+      properties:
+        yours:
+          type: array
+          items: { $ref: "#/components/schemas/OwnPlaylist" }
+        shared:
+          type: array
+          items: { $ref: "#/components/schemas/SharedPlaylist" }
+        members:
+          type: array
+          items: { $ref: "#/components/schemas/OtherMember" }
+    SetPlaylistEditorsRequest:
+      type: object
+      required: [playlist_id, user_ids]
+      properties:
+        playlist_id: { $ref: "#/components/schemas/PlaylistID" }
+        user_ids:
+          type: array
+          items: { $ref: "#/components/schemas/UserID" }
+    LeavePlaylistRequest:
+      type: object
+      required: [playlist_id]
+      properties:
+        playlist_id: { $ref: "#/components/schemas/PlaylistID" }
+    GetMeResponse:
+      type: object
+      required: [display_name, admin]
+      properties:
+        display_name: { type: string }
+        admin: { type: boolean }
+    AlbumID:
+      type: string
+      pattern: "^[0-9a-f]{32}$"
+    ListMyAlbumsRequest:
+      type: object
+      properties:
+        all: { type: boolean, description: "List every album the caller can see. Admins only." }
+        search: { type: string, description: "Text to find in an artist or a title. It needs all." }
+        offset: { type: integer, minimum: 0, description: "How many albums to skip." }
+    NotedAlbum:
+      type: object
+      required: [album_id, title, artist, cover_hash, added_at, source, note, yours, adder_display_name]
+      properties:
+        album_id: { $ref: "#/components/schemas/AlbumID" }
+        title: { type: string }
+        artist: { type: string }
+        cover_hash: { $ref: "#/components/schemas/PictureHash" }
+        added_at: { type: string, format: date-time }
+        source: { type: string }
+        note: { type: string, description: "Empty when the album has no note the caller may read." }
+        yours: { type: boolean, description: "Whether the caller added the album." }
+        adder_display_name: { $ref: "#/components/schemas/NullableString", description: "Who added the album; null unless the request set all." }
+    ListMyAlbumsResponse:
+      type: object
+      required: [albums, total]
+      properties:
+        albums:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/NotedAlbum" }
+        total: { type: integer, minimum: 0, description: "The albums on every page." }
+    SetAlbumNoteRequest:
+      type: object
+      required: [album_id, note]
+      properties:
+        album_id: { $ref: "#/components/schemas/AlbumID" }
+        note: { type: string }

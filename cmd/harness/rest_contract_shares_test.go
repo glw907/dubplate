@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glw907/dubplate/internal/apppass"
 	"github.com/glw907/dubplate/internal/harness/subsonic/jsonrule"
 	"github.com/glw907/dubplate/internal/harness/subsonic/xmlrule"
 	"github.com/glw907/dubplate/internal/id"
@@ -40,6 +41,14 @@ func TestRestContractShares(t *testing.T) {
 		t.Fatalf("xmlrule.New: %v", err)
 	}
 	h, artist, matched, unlisted, track := browseLibrary(t)
+	stateDir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(stateDir, "auth"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	key, err := apppass.LoadKey(stateDir)
+	if err != nil {
+		t.Fatalf("LoadKey: %v", err)
+	}
 	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	srv := subsonic.New(subsonic.Config{
 		Prefix:        "/dubplate",
@@ -47,6 +56,7 @@ func TestRestContractShares(t *testing.T) {
 		PublicURL:     "https://music.example.invalid",
 		Store:         h,
 		Now:           func() time.Time { return now },
+		ShareToken:    key.ShareToken,
 		Authenticator: acceptMember{},
 		Logger:        slog.New(slog.DiscardHandler),
 		ClientIP:      func(*http.Request) string { return "192.0.2.7" },

@@ -32,6 +32,12 @@ func TestPrivilegeOf(t *testing.T) {
 		{OpRemoveAppPassword, PrivilegeAdmin, true},
 		{OpSetAppPasswordCap, PrivilegeAdmin, true},
 		{OpServedVolume, PrivilegeAdmin, true},
+		{OpListPlaylists, PrivilegeMember, true},
+		{OpSetPlaylistEditors, PrivilegeMember, true},
+		{OpLeavePlaylist, PrivilegeMember, true},
+		{OpGetMe, PrivilegeMember, true},
+		{OpListMyAlbums, PrivilegeMember, true},
+		{OpSetAlbumNote, PrivilegeMember, true},
 		{"start_backup", 0, false},
 		{"job_status", 0, false},
 		{"cancel_job", 0, false},
@@ -82,6 +88,36 @@ func TestAppPasswordOperationNames(t *testing.T) {
 		OpRemoveAppPassword:   "remove_app_password",
 		OpSetAppPasswordCap:   "set_app_password_cap",
 		OpServedVolume:        "served_volume",
+	}
+	for got, literal := range want {
+		if string(got) != literal {
+			t.Errorf("operation constant = %q, want %q", got, literal)
+		}
+	}
+}
+
+// TestPlaylistOperationNames pins the playlist operations' wire names as
+// literals: a client posts to each one.
+func TestPlaylistOperationNames(t *testing.T) {
+	want := map[Op]string{
+		OpListPlaylists:      "list_playlists",
+		OpSetPlaylistEditors: "set_playlist_editors",
+		OpLeavePlaylist:      "leave_playlist",
+	}
+	for got, literal := range want {
+		if string(got) != literal {
+			t.Errorf("operation constant = %q, want %q", got, literal)
+		}
+	}
+}
+
+// TestNoteOperationNames pins the wire names of get_me and the album
+// note operations as literals: a client posts to each one.
+func TestNoteOperationNames(t *testing.T) {
+	want := map[Op]string{
+		OpGetMe:        "get_me",
+		OpListMyAlbums: "list_my_albums",
+		OpSetAlbumNote: "set_album_note",
 	}
 	for got, literal := range want {
 		if string(got) != literal {

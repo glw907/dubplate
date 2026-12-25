@@ -14,10 +14,8 @@
 
 Live defects, worked before the next milestone.
 
-- [ ] **#370** Drop a member's Vorbis-comment picture when admission replaces the cover `#bug` `#pipeline` *(2026-12-16)*
-  A picture a member embeds in a Vorbis comment (`METADATA_BLOCK_PICTURE`, `COVERART`, `COVERARTMIME`) survives admission, because `tagio.Write` keeps every comment no field owns (`internal/engine/tagio/write.go:110-120`). Admission kept these comments before `cover-in-files`, and the fix needs new `tagio` behavior: either `Write` drops those keys when it replaces pictures, or admission's tag set owns them. `APPLICATION` blocks and bytes after the last frame are worth the same check. Found by `cover-in-files`' security review (PR #110, High).
-  Geoff ruled on 2026-12-17 that `tagio.Write` drops those three keys when it replaces pictures, so every caller is fixed at one point.
-  Taken by spec docs/specs/2026-12-19-member-state.md, task vorbis-pictures (2026-12-20).
+- [ ] **#443** Keep the rendered leg inside its CI limits `#bug` `#infra` *(2026-12-23)*
+  On PR #181, `TestRendered` took 1,015 s of its 1,140 s limit, the run spent 283 of its 300 sign-ins, and `check.yml` took 66 of its 75 minutes. Split the leg before another page adds rows, or CI fails on time. `Makefile:154` still says "(16m)".
   Placement: now.
 
 ## Milestones
@@ -211,7 +209,23 @@ moves to "the web pass after rung 9". Needs: `catalog`. Waits on: none.
 - [ ] **#334** Build the collection endpoints and page the admin API design deferred to 14b
   (`docs/specs/2026-10-10-rung-14a-admin-api-design.md:627-634`): retire, purge, reassign, shape edits with
   `if_version`, per-member overrides, and the layout template's closed grammar (record 0081). Takes #190 and #90.
+  Geoff, 2026-12-24, adds: a "Your music" library for every member, sending any music to another library with its
+  owner's approval, a description on each library, and app passwords that open one library ('a subsonic app should
+  connect to a collection rather than a server').
   #feature #web #milestone:library (2026-12-14)
+  Placement: milestone library.
+- [ ] **#467** Keep the album name of a song added by itself `#improvement` `#pipeline` `#milestone:library` *(2026-12-24)*
+  "Separate songs" makes each file an album of one track named for the song, and the album in its tags is dropped (`internal/intake/admit.go:685-697`). Geoff, 2026-12-24, wants a loose song to say what album it is from. Store the tag's album name and show it with the song.
+  Placement: milestone library.
+- [ ] **#468** Let a member choose light, dark, or the device's theme `#feature` `#web` `#milestone:library` *(2026-12-24)*
+  The app follows the device until someone uses the header switch, and then nothing returns it to the device (`web/src/lib/theme.svelte.ts`). Geoff, 2026-12-24, wants all three choices. The library mockup draws them as a menu under the header icon. The spec decides whether the choice stays in a cookie or follows the account.
+  Placement: milestone library.
+- [ ] **#469** Word the upload page's limits from the server's settings `#bug` `#upload` `#milestone:library` *(2026-12-24)*
+  The page says "lossless FLAC", "CD quality or better", and "4 GB" whatever an admin has set
+  (`INTRO` in `web/src/lib/copy/upload.ts`). The refusal for low quality does the same
+  (`BelowCDQuality` in `internal/reject/reject.go`). Send the page the format list, sample rate,
+  bit depth, album size, and file count in force, and write both from them. Consider making the
+  format list a web setting when #95 adds a second format.
   Placement: milestone library.
 
 ### launch
@@ -221,6 +235,14 @@ Builds from: `docs/specs/2026-10-05-rungs-12-16-replan-design.md` rungs 15 to 17
 operator doc tasks edit in place); `~/Projects/household-it/roles/dubplate-host/contract.txt` (living, household-it's).
 Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by the launch bar's part 1. Waits on:
 #209 and #39; no cutover ruling is open.
+
+- [ ] **#444** Stop a request answered after sign-out from restoring the session `#bug` `#infra` *(2026-12-23)*
+  A request in flight at sign-out can set a fresh session cookie (`internal/auth/gate.go:140`), so the member is signed back in. `endSession` waits only for `get_me` (`web/src/lib/api/me.svelte.ts:55`), and the fix belongs on the server. Rated Medium by PRs #176, #178, #180, and #181.
+  Placement: milestone launch.
+
+- [ ] **#445** Give share links their own cover-sizing pool `#bug` `#infra` *(2026-12-23)*
+  One caller can hold all 64 sizing places, and every member's sized covers then answer error 0. A share link holder can do it with no sign-in (`internal/share/route.go:345`). The share route also answers a full queue as 500 `error` though it has a `busy` state, and each busy answer logs at Error (`internal/subsonic/art.go:95`). Rated Medium by PR #177, after #392.
+  Placement: milestone launch.
 
 - [ ] **#435** Fit the library and its lossy copies on orpheus's disk `#bug` `#infra` *(2026-12-21)*
   A read-only look at orpheus on 2026-12-21 found the library at 43.5 GB and its lossy copies at about 30.5 GB, against 38.99 GB free, so the launch run over `~/Music` cannot fit as things stand. The fix is household-it's (more disk or a volume) or a copy policy that makes fewer copies. Found by the launch-hardening spec's research (`docs/research/2026-12-21-launch-hardening.md`).
@@ -273,16 +295,6 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 - [ ] **#404** Stop hourly deltas revealing an album zip's size `#bug` `#security` *(2026-12-19)*
   On a quiet server the hourly deltas of `week_streams` and its band crossings can recover an album zip's size, which undoes the rounding the track-count banding added. Found by the `volume-ops` review (PR #135).
   Left out of spec docs/specs/2026-12-21-launch-hardening.md (2026-12-21): `internal/ops/opshttp/volume_test.go:263` pins `WeekStreams: 4` in a path the member-state chain owns, and rounding to 25 still lets band crossings bound a zip's track count. It needs a remedy the crossings cannot bound.
-  Placement: milestone launch.
-
-- [ ] **#405** Give an admin on a phone a way to the admin pages `#bug` `#infra` *(2026-12-19)*
-  No answer tells the web client who is an admin, and below 640px no nav control reaches the admin pages (`SiteHeader`), so an admin on a phone cannot get to either page. #387 covers only the mark's 44px target. Found by the `admin-pages` review (PR #137).
-  Taken by spec docs/specs/2026-12-19-member-state.md, task site-header (2026-12-20), with `get_me` in `note-ops`.
-  Placement: milestone launch.
-
-- [ ] **#392** Bound the cover-sizing queue before `shares` serves art `#bug` `#security` *(2026-12-18)*
-  `internal/pictures/size.go` reads the whole file before it waits for the one sizing slot, so many concurrent requests at distinct sizes queue with no bound, each holding up to 10 MB, and starve every member's sized covers. It must be fixed before the `shares` task serves art to anyone holding a link. The fix takes the slot, or a waiter bound like `maxSearches` in `internal/pictures/search.go`, before the file read, and answers busy past it. Found by the `art` review (PR #131); its four Lows stay in that body.
-  Taken by spec docs/specs/2026-12-19-member-state.md, task sizing-bound (2026-12-20).
   Placement: milestone launch.
 
 - [ ] **#390** Contain ffmpeg's parse of uploaded audio `#improvement` `#security` *(2026-12-18)*
@@ -515,13 +527,9 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 
 Items that wait for work on a named path.
 
-- [ ] **#357** Rule on a track that stays marked held after the upload it was held against is rejected `#bug` `#upload` *(2026-12-16)*
-  A track the gate marks held against another member's accepted upload stays marked `already_in_library` if that upload
-  is later rejected. `admit-tracks` (PR #108) extended the spec's "on its way from intake's accepted rows" rule to the
-  Library, which widens the case. It needs Geoff's ruling on whether the mark clears.
-  Geoff ruled on 2026-12-17 that the mark clears when the upload it was held against is finally rejected, and not on a pause.
-  Taken by spec docs/specs/2026-12-19-member-state.md, task held-mark (2026-12-20).
-  Placement: on touch `internal/intake/accept.go`.
+- [ ] **#446** Check private covers on the two routes that skip it `#bug` `#pipeline` *(2026-12-23)*
+  `carrierCover` and the photo search's `fallback` (`internal/pictures/ops.go`, `search.go`) give out a private album's cover unchecked, and a cover replaced after admission passes the new check. Rated Medium by PR #170. Nothing makes a private collection yet.
+  Placement: trigger the first private collection.
 
 - [ ] **#86** Add rung 9's MusicBrainz buy-link capture at admission (PS:759-761) to the streamer spec's "Forward
   hooks the current build owes" (`:945`); hook 12 (a portable layout) already sits at rung 9. `pipeline` builds both.
@@ -1067,6 +1075,90 @@ Items that wait for work on a named path.
 
 Swept first. Each sweep places these items or drops them.
 
+- [ ] **#447** Refuse a playlist editors save made from a stale list `#bug` `#infra` *(2026-12-23)*
+  `set_playlist_editors` takes no version, so an owner saving an old list restores an editor who just left. Found by PRs #170 and #180.
+  Placement: unplaced.
+
+- [ ] **#448** Cap playlists per member and songs per playlist `#improvement` `#infra` *(2026-12-23)*
+  Neither has a limit, so one member can grow the store without bound. Found by PR #170.
+  Placement: unplaced.
+
+- [ ] **#449** Keep playlist names visible and tell duplicate names apart `#bug` `#infra` *(2026-12-23)*
+  A playlist name may hold only zero-width characters (`internal/playlist/playlist.go:226`), and two members or playlists with one display name look alike on the Playlists page. Found by PR #180.
+  Placement: unplaced.
+
+- [ ] **#450** Index `albums.cover_hash` `#improvement` `#infra` *(2026-12-23)*
+  The column has no index, so each picture request scans the albums. Found by PR #170.
+  Placement: unplaced.
+
+- [ ] **#451** Send `Cache-Control` on the signed-out 404 in `membersOnly` `#bug` `#infra` *(2026-12-23)*
+  `membersOnly` (`routes.go`) sends none, so a cache may keep the refusal. Found by PR #170.
+  Placement: unplaced.
+
+- [ ] **#452** Keep Try again from acting as whoever signed in since `#bug` `#infra` *(2026-12-23)*
+  After a session ends, a page's Try again runs as the member who has signed in since. The server still checks what they may do. Found by PRs #178, #180, and #181.
+  Placement: unplaced.
+
+- [ ] **#453** Serve a small cover rendition to lists `#improvement` `#pipeline` *(2026-12-23)*
+  A 56-pixel square loads the full-size cover, up to 1,500 pixels. Found by PRs #178 and #180.
+  Placement: unplaced.
+
+- [ ] **#454** Drop stored tags when an upload ends without being admitted `#bug` `#upload` *(2026-12-23)*
+  A cancelled or expired album keeps its files' tags in the store, up to 64 KB a file (`internal/intake/verdict.go`, `writeTags`). Found by PR #175.
+  Placement: unplaced.
+
+- [ ] **#455** Check `APPLICATION` blocks and trailing bytes for a member's picture `#bug` `#pipeline` *(2026-12-23)*
+  #370 named both as worth the same check, and PR #179 dropped only the Vorbis comment keys, so a picture in either would survive admission.
+  Placement: unplaced.
+
+- [ ] **#456** Match album search words under three letters `#bug` `#infra` *(2026-12-23)*
+  The search ignores them (`internal/catalog/search.go:36`), so "album 07" finds every "Album". Found by PR #181.
+  Placement: unplaced.
+
+- [ ] **#457** Reconcile the albums page wording with the design `#improvement` `#infra` *(2026-12-23)*
+  `copy.js`'s `al_meta` lacks the "Added by you" line that an admin's own albums show and the approved capture draws. `COMPOSITION.md` says the admin's note hint tells them the member sees the change, and `copy.js` does not. Found by PR #181.
+  Placement: unplaced.
+
+- [ ] **#458** Wrap long upload names `#bug` `#upload` *(2026-12-23)*
+  A long unbroken name does not wrap on the upload row. Found by PR #166.
+  Placement: unplaced.
+
+- [ ] **#459** Match the menu hover tint and fade to the identity spec `#bug` `#infra` *(2026-12-23)*
+  daisyUI's menu hover tint and fade-in differ from the spec. Found by PR #166.
+  Placement: unplaced.
+
+- [ ] **#460** Tell `upload-rejected-at-admission` apart in the rendered captures `#bug` `#upload` *(2026-12-23)*
+  It captures the same pixels as another state, so the row pins nothing of its own. Found by PR #166.
+  Placement: unplaced.
+
+- [ ] **#461** Fold member-state's repeated Go code `#improvement` `#infra` *(2026-12-23)*
+  `catalog.Search` and `albumHits` build one album search twice; `notes.Read` and `notes.ForAlbums` each spell out record 0091's rule; five packages repeat the busy-store refusal; and `catalog.Viewer` could be a user id. Found by PRs #170 and #172.
+  Placement: unplaced.
+
+- [ ] **#462** Fold member-state's repeated web code `#improvement` `#infra` *(2026-12-23)*
+  `noticeOf`, the row disclosure, and the failure notice are each copied between pages; the upload rows copy the panel `ListRow` draws; `me.svelte.ts` could share the member's name; `routes/members/+page.svelte:200` and `routes/login/+page.svelte:113` spell out the `link-target` classes; `single-home.ts`'s `forbidden` ceiling can drop from 2 to 0; and `icons.ts` should take the header's two icons. Found by PRs #174, #176, #178, #180, and #181.
+  Placement: unplaced.
+
+- [ ] **#463** Name the right page in the streaming notice `#bug` `#infra` *(2026-12-23)*
+  `noticeText` (`internal/volume/notice.go:132`) tells an admin to remove another member's app passwords "on the App passwords page". That page lists the admin's passwords. The page that removes a member's is "Members’ app passwords" (`MEMBERS_APP_PASSWORDS_TITLE`, `web/src/lib/copy/playback.ts:70`). Found by the library brainstorm.
+  Placement: unplaced.
+
+- [ ] **#464** Let an admin make a current member an admin `#feature` `#web` *(2026-12-23)*
+  The members page can add, remove, and demote a member (`web/src/routes/members/+page.svelte`), and nothing in the web app promotes one. Record 0070 says the admin works from the web app. Found by the library brainstorm.
+  Placement: unplaced.
+
+- [ ] **#465** Give hover and press one rule across the web app `#bug` `#web` *(2026-12-24)*
+  The header's hover underline (`web/src/lib/styles/components.css:659`) is not under `(hover: hover)`, so it can stick after a tap. `:where(.btn:active)` (`:356`) shifts every button 2px, flat ones included, though only raised buttons have a shadow to press into. The library mockup's `states.css` holds the rules to copy. Found by the library brainstorm.
+  Placement: unplaced.
+
+- [ ] **#470** Wait for the covers in the Playlists rendered check `#bug` `#web` *(2026-12-24)*
+  `playlists/playlists-390` counts loaded covers without waiting for them (`web/scripts/rendered/playlists.ts:224`). A full gate failed on it on 2026-12-24 with 2, 0, 1, 1, and 2 covers loaded where it wants 4, 1, 4, 1, and 4. `pictures.ts` has `imagesLoaded` for this wait.
+  Placement: unplaced.
+
+- [ ] **#466** Reword "Paid download" on the upload page `#improvement` `#upload` *(2026-12-24)*
+  `SOURCE_LABELS.bought` (`web/src/lib/copy/upload.ts:113`) says "Paid download". Geoff, 2026-12-23, on the same idea in the library mockup: 'you don't buy a download'. Its wording should match the album page's "I bought this" choices. Found by the library brainstorm.
+  Placement: unplaced.
+
 - [ ] **#437** Give `ConfirmDialog.svelte` an `aria-describedby` `#bug` `#web` `#a11y` *(2026-12-21)*
   The dialog's body text is not tied to the dialog, so a screen reader announces only the title. Found by the decision-queue mockup (`docs/research/2026-12-21-decision-queue-mockup/`).
   Placement: unplaced.
@@ -1159,11 +1251,6 @@ Swept first. Each sweep places these items or drops them.
 
 - [ ] **#408** Check `artist_photos.state` when a photo is served by size `#bug` `#security` *(2026-12-19)*
   `internal/pictures/size.go` may serve a photo that is in a refused or pending state. Unconfirmed on master; read the lookup first. Found by the `oracle-fix` review (PR #134).
-  Placement: unplaced.
-
-- [ ] **#409** Prune `app_password_uses` and the `served` history `#improvement` `#infra` *(2026-12-19)*
-  `app_password_uses` rows are never pruned (`internal/apppass/verify.go`), and `served` keeps 8 days of per-track rows but is pruned only when audio is served (`internal/volume`), so both tables grow on a quiet box. Found by PRs #125 and #133.
-  Taken by spec docs/specs/2026-12-19-member-state.md, task prune-history (2026-12-20).
   Placement: unplaced.
 
 - [ ] **#410** Work through the Low findings left in the playback pull requests `#improvement` `#infra` *(2026-12-19)*
@@ -1419,13 +1506,6 @@ Swept first. Each sweep places these items or drops them.
   One test-support package would leave one guard to change. Found by `source-tokens` (PR #60).
   Placement: unplaced.
 
-- [ ] **#260** `request.ts`'s `post()` drops `error.rejects`, so `submissions.ts` keeps its own fetch. #feature #web
-  *(2026-12-13)*
-  A `refused` result that carries the error body would let it reuse `post()` and its hash-routing guard. Found by
-  `uploader-ready` (PR #62).
-  Taken by spec docs/specs/2026-12-19-member-state.md, task fe-api (2026-12-20).
-  Placement: unplaced.
-
 - [ ] **#261** The rendered `Kit` cannot mark a visit as expecting a 4xx. #improvement #rendered *(2026-12-13)*
   `upload/refused-manifest`, `upload/limit-keeps-album`, the `wrong-files` scene, and the setup refusal rows open
   untracked pages. A `visit` option in `rows.ts` that forgives the expected console line would put them back under the
@@ -1481,21 +1561,9 @@ Swept first. Each sweep places these items or drops them.
   Found by `uploader-ready` (PR #62).
   Placement: unplaced.
 
-- [ ] **#274** `Alert.svelte` and `feedback.ts` have no success tone. #feature #web *(2026-12-13)*
-  The covers page's connected line should go through the component layer. Found by `covers-admin` (PR #63).
-  Taken by spec docs/specs/2026-12-19-member-state.md, task fe-alert (2026-12-20).
-  Placement: unplaced.
-
 - [ ] **#275** `web/src/lib/icons.ts` lacks caret-up, caret-down, and arrow-square-out. #improvement #web
   *(2026-12-13)*
   Use them for the covers page's inline chevrons and external-link icon. Found by `covers-admin` (PR #63).
-  Placement: unplaced.
-
-- [ ] **#276** `settingWrites`, `politeAnnouncement`, and `resettingAfter` sit in `web/scripts/rendered/covers.ts`.
-  #tidy #rendered *(2026-12-13)*
-  Move them into `rows.ts`, beside `run.ts`'s unexported `apiWrites` and `announced`, so page modules share them.
-  Found by `covers-admin` (PR #63).
-  Taken by spec docs/specs/2026-12-19-member-state.md, task fe-scale (2026-12-20).
   Placement: unplaced.
 
 - [ ] **#277** `list_settings` does not answer a list setting's closed set. #feature #pictures *(2026-12-13)*
@@ -1510,17 +1578,6 @@ Swept first. Each sweep places these items or drops them.
 - [ ] **#279** `set_source_token` gives no detail that tells the service's refusal from a wrong shape. #feature
   #pictures *(2026-12-13)*
   Add one, and word the page by it. Found by `setup-pages` (PR #65).
-  Placement: unplaced.
-
-- [ ] **#280** `AdminPage` has no snippet before its `h1`, so the setup pages can't use the shared shell. #refactor
-  #web *(2026-12-13)*
-  A snippet would also give them its focus rule and status states. Found by `setup-pages` (PR #65).
-  Taken by spec docs/specs/2026-12-19-member-state.md, task fe-shell (2026-12-20).
-  Placement: unplaced.
-
-- [ ] **#281** The terms links on "Covers and photos" repeat `ExternalLink`'s markup. #refactor #web *(2026-12-13)*
-  Use the component. Found by `setup-pages` (PR #65).
-  Taken by spec docs/specs/2026-12-19-member-state.md, task fe-sleeve (2026-12-20).
   Placement: unplaced.
 
 - [ ] **#282** The store has no by-id reader of a submission's owner, state, unit, and release. #improvement #intake
@@ -1687,15 +1744,8 @@ Swept first. Each sweep places these items or drops them.
   `uploader-pictures` (PR #79).
   Placement: unplaced.
 
-- [ ] **#314** `RowPictures` writes `row.art`, so the sleeve's cover has two owners. #refactor #web *(2026-12-13)*
-  Let `UploadRow` or the store derive it. Found by `uploader-pictures` (PR #79).
-  Taken by spec docs/specs/2026-12-19-member-state.md, task fe-static (2026-12-20).
-  Placement: unplaced.
-
-- [ ] **#315** The base root is derived six times across `web/src/lib/api` and `web/src/routes` (`grep -rn '\.slice(0, -'`), and `listOf` is copied in `pictures.ts:126`, `v1.ts:93`, and `volume.ts:79`. #refactor
-  #web *(2026-12-13)*
-  Export both from `request.ts`. Found by `uploader-pictures` (PR #79).
-  Taken by spec docs/specs/2026-12-19-member-state.md, task fe-api (2026-12-20).
+- [ ] **#315** `listOf` is copied across four `web/src/lib/api` modules `#improvement` `#infra` *(2026-12-13)*
+  `v1.ts:93`, `volume.ts:79`, `pictures.ts:123`, and `playlists.ts:46` each declare it. Export one from `request.ts`. PR #158 gave the base root one home. Found by `uploader-pictures` (PR #79).
   Placement: unplaced.
 
 - [ ] **#316** `Sleeve`, `Thumb`, and the picker's tiles each draw a printed frame. #refactor #web *(2026-12-13)*

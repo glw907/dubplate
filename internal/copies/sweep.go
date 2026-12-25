@@ -38,6 +38,13 @@ type Encoder struct {
 	// done holds the audio keys, in hex, seen complete since start, so
 	// a later sweep stats only the tracks admitted since.
 	done map[string]bool
+	// maxCopyBytes is the size at which a copy fails its encode.
+	maxCopyBytes int64
+	// readSpace reads the space of the file system holding a directory.
+	readSpace func(dir string) (space, error)
+	// held is whether the last reading stopped a sweep, so a volume that
+	// stays full is logged once and not at every sweep.
+	held bool
 }
 
 // EncoderConfig is what [NewEncoder] needs: the leaf the copies go in,
@@ -60,15 +67,21 @@ func NewEncoder(cfg EncoderConfig) *Encoder {
 		cfg.Logger.Error("copies: no ffmpeg, so no lossy copy is made; every stream serves the original", "error", err)
 	}
 	return &Encoder{dir: cfg.Leaf.dir, program: program, h: cfg.Store, libraryRoot: cfg.LibraryRoot,
-		logger: cfg.Logger, failed: map[string]bool{}, done: map[string]bool{}}
+		logger: cfg.Logger, failed: map[string]bool{}, done: map[string]bool{},
+		maxCopyBytes: maxCopyBytes, readSpace: readSpace}
 }
 
 // Run sweeps at once and then every five minutes until ctx ends. A
 // sweep reads the committed tracks and then holds no transaction, so
-// admission never waits on it.
+// admission never waits on it. Before the first sweep it removes what a
+// killed encode left, which may itself hold the volume under the free
+// space floor.
 func (e *Encoder) Run(ctx context.Context) {
 	if e.program == "" {
 		return
+	}
+	if err := removeTemps(e.dir); err != nil {
+		e.logger.Error("copies: remove a killed encode's files", "error", err)
 	}
 	ticker := time.NewTicker(sweepInterval)
 	defer ticker.Stop()
@@ -117,8 +130,9 @@ func readTracks(ctx context.Context, h *store.Handle, libraryRoot string) ([]tra
 }
 
 // sweepTracks encodes each of tracks that lacks a copy and has not
-// failed since start, one at a time, until ctx ends. A failure is
-// logged, marked on disk, and passed over until the next start.
+// failed since start, one at a time, until ctx ends or the file system
+// has no room for another. A failure is logged, marked on disk, and
+// passed over until the next start.
 func (e *Encoder) sweepTracks(ctx context.Context, tracks []track) {
 	for _, t := range tracks {
 		if ctx.Err() != nil {
@@ -131,6 +145,9 @@ func (e *Encoder) sweepTracks(ctx context.Context, tracks []track) {
 		if complete(dir) {
 			e.done[name] = true
 			continue
+		}
+		if !e.hasRoom() {
+			return
 		}
 		err := e.encode(ctx, t.path, t.key)
 		if ctx.Err() != nil {
@@ -151,6 +168,27 @@ func (e *Encoder) sweepTracks(ctx context.Context, tracks []track) {
 			e.logger.Error("copies: clear a failed mark", "audio_key", name, "error", err)
 		}
 	}
+}
+
+// hasRoom reports whether the leaf's file system is at or above the free
+// space floor. A reading that fails counts as no room.
+func (e *Encoder) hasRoom() bool {
+	s, err := e.readSpace(e.dir)
+	if err == nil && !s.underFloor() {
+		e.held = false
+		return true
+	}
+	if e.held {
+		return false
+	}
+	e.held = true
+	if err != nil {
+		e.logger.Error("copies: no copy is made until free space can be read", "error", err)
+	} else {
+		e.logger.Warn("copies: no copy is made until the volume has more free space",
+			"free_bytes", s.free, "size_bytes", s.size, "min_free_percent", minFreePercent)
+	}
+	return false
 }
 
 // complete reports whether dir holds every rung's copy.

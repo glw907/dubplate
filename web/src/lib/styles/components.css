@@ -166,6 +166,46 @@
 }
 
 /*
+ * The named spaces a `flow` block takes in place of its 1.5rem default:
+ * tight (.25rem) holds a name and its note together, row (.5rem) parts
+ * in a row, heading (.75rem) a heading to its content, and 1rem a form
+ * and the uploads list. Each sets the property `flow` reads, so it also
+ * reaches a nested `flow` that sets none of its own.
+ */
+@utility flow-tight {
+  :where(&) {
+    --flow-space: 0.25rem;
+  }
+}
+
+@utility flow-row {
+  :where(&) {
+    --flow-space: 0.5rem;
+  }
+}
+
+@utility flow-heading {
+  :where(&) {
+    --flow-space: 0.75rem;
+  }
+}
+
+@utility flow-1rem {
+  :where(&) {
+    --flow-space: 1rem;
+  }
+}
+
+/* A link or a link-shaped button standing on its own line: a 44px target with its label centered. */
+@utility link-target {
+  :where(&) {
+    display: inline-flex;
+    min-height: calc(var(--spacing) * 11);
+    align-items: center;
+  }
+}
+
+/*
  * The mono sizes and trackings (VI's "Refinement": three sizes only).
  * `mono-label` is the badge's 11px label caps, `mono-catalog` the 12px
  * catalog line, `mono-data` the 13px tracklist numbers and durations,
@@ -238,6 +278,30 @@
   }
 
   /*
+   * A text field is at least a 44px target. Dubplate's themes size one at
+   * 45px through `--size-field`, so this holds only a theme that sizes it
+   * smaller.
+   */
+  :where(.input) {
+    min-height: 2.75rem;
+  }
+
+  /*
+   * A note's field grows with its text from three lines to twelve, and
+   * never past 40 percent of the screen. The 1.25rem is DaisyUI's 0.5rem
+   * padding and the 2px border at each end. A browser without
+   * `field-sizing` keeps the three lines, scrolls, and leaves the
+   * member the resize handle.
+   */
+  :where(.note-field) {
+    field-sizing: content;
+    min-height: calc(3lh + 1.25rem);
+    max-height: min(calc(12lh + 1.25rem), 40svh);
+    line-height: 1.5;
+    resize: vertical;
+  }
+
+  /*
    * DaisyUI draws a form control's ring itself, at 2px and a 2px
    * offset in `--input-color`, on any focus: on the control, or on the
    * `<label class="input">` wrapping a bare input. Pointing that
@@ -294,15 +358,40 @@
     box-shadow: none;
   }
 
-  :where(.card, .alert, .list) {
+  /*
+   * The framed object: a card, an alert, a list, a menu's panel, a
+   * dialog's box, or anything marked `printed` (a table's frame, a cover,
+   * a thumbnail) takes the keyline width and the 3px printed shadow. The
+   * element keeps its own border color and corner.
+   */
+  :where(.card, .alert, .list, .menu-panel, .modal-box, .printed) {
     box-shadow: 3px 3px 0 0
       color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent);
     border-width: var(--border);
     border-style: solid;
   }
 
-  :where(.card, .list) {
+  :where(.card, .list, .menu-panel, .modal-box) {
     border-color: var(--keyline-base);
+  }
+
+  /*
+   * A menu item is a 44px target with its label centered on one line:
+   * DaisyUI 5.8.3 sets `align-content: flex-start`, which leaves a taller
+   * item's text against its top edge.
+   */
+  :where(.menu li > :is(a, button)) {
+    min-height: 2.75rem;
+    align-content: center;
+    white-space: nowrap;
+    font-size: 0.9375rem;
+  }
+
+  /* A menu's group title. DaisyUI fades it to 40 percent of base-content, under 4.5:1. */
+  :where(.menu-title) {
+    padding: 0.75rem 0.75rem 0.25rem;
+    font-size: 0.8125rem;
+    color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
   }
 
   /* DaisyUI styles a bare list with no corner; the frame takes the box radius cards use. */
@@ -572,6 +661,82 @@
   }
 
   /*
+   * The header's second row. Its places and its menu's panel are set out
+   * and in by a place's padding, so the first label and the panel stand
+   * on the content's edges.
+   */
+  :where(.place-bar) {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 0.25rem;
+    margin-inline: -0.75rem;
+  }
+
+  :where(.place-bar .menu-panel) {
+    inset-inline-end: 0.75rem;
+  }
+
+  /*
+   * A place in the header's second row: a 44px target on the bar, muted
+   * until it is open or the current one, or hovered in markup. The current place
+   * stands on the 4px primary bar VI gives an active tab, set in to its
+   * label's width. `aria-current` marks it, on a link as the page and on
+   * the Admin button as the menu that holds the page.
+   */
+  :where(.nav-place) {
+    position: relative;
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    padding-inline: 0.75rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    color: color-mix(in oklab, var(--color-neutral-content) 78%, transparent);
+  }
+
+  :where(.nav-place:is([aria-current], [aria-expanded='true'])) {
+    color: var(--color-neutral-content);
+  }
+
+  :where(.nav-place[aria-current])::after {
+    content: '';
+    position: absolute;
+    inset: auto 0.75rem 0;
+    /* A border, since forced colors would paint a background away. */
+    border-block-end: 4px solid var(--color-primary);
+  }
+
+  /*
+   * A page's tabs (VI's component layer): underlined on the 2px rule, each
+   * a 44px target, the chosen one on the 4px primary bar, which covers the
+   * rule under its label.
+   */
+  :where(.page-tabs) {
+    display: flex;
+    gap: 1.5rem;
+    border-block-end: 2px solid var(--color-base-content);
+  }
+
+  :where(.page-tabs > [role='tab']) {
+    position: relative;
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  :where(.page-tabs > [aria-selected='true'])::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 -3px;
+    /* A border, since forced colors would paint a background away. */
+    border-block-end: 4px solid var(--color-primary);
+  }
+
+  /*
    * The state borders DaisyUI sets through `--input-color`, restated
    * after the keyline above, which would otherwise hide them. The
    * validator selectors are DaisyUI 5's own
@@ -583,6 +748,7 @@
       .select-error,
       .textarea-error,
       .file-input-error,
+      .toggle-error,
       .validator:is(
           :user-invalid,
           :has(:user-invalid),
@@ -605,6 +771,14 @@
     ) {
     /* A value the browser accepts and the server refused stays red. */
     border-color: var(--color-success);
+  }
+
+  /*
+   * DaisyUI paints a `toggle-error` red only when it is on. A refused
+   * switch can be off, so it takes the error fill in both states.
+   */
+  :where(.toggle-error) {
+    --input-color: var(--color-error);
   }
 
   :where(.validator-hint) {
@@ -804,6 +978,50 @@
   :where(.choice:has(:disabled)) {
     opacity: 0.5;
     cursor: not-allowed;
+  }
+
+  /*
+   * A group that takes several answers. Its grid runs 1px past the
+   * frame's end and bottom, where the last hairlines are cut off. A
+   * chosen answer keeps the tint and drops the rule, which would double
+   * between two chosen neighbors, and its checkbox takes the ink instead.
+   */
+  :where(.choice-many) {
+    display: block;
+    overflow: hidden;
+  }
+
+  :where(.choice-many > .choice-grid) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr));
+    margin: 0 -1px -1px 0;
+  }
+
+  :where(.choice-grid > .choice) {
+    gap: 0.75rem;
+    border-top: 0;
+    box-shadow:
+      1px 0 0 0 color-mix(in oklab, var(--keyline-base) 30%, transparent),
+      0 1px 0 0 color-mix(in oklab, var(--keyline-base) 30%, transparent);
+  }
+
+  /* An odd last answer spans the row, so no empty cell reads as a missing one. */
+  :where(.choice-grid > .choice:last-child:nth-child(odd)) {
+    grid-column: 1 / -1;
+  }
+
+  /* The ring sits inside the answer, since the frame would cut it off outside. */
+  :where(.choice-grid > .choice:has(:focus-visible)) {
+    outline-offset: -3px;
+  }
+
+  :where(.choice-grid .checkbox:focus-visible) {
+    outline: none;
+  }
+
+  :where(.choice-grid .checkbox:checked) {
+    border-color: var(--ink-primary);
+    color: var(--ink-primary);
   }
 
   /*

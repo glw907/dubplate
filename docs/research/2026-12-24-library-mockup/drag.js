@@ -1,0 +1,20 @@
+// Putting favorite songs, or a library's kinds, in order, with the same hand as the playlist builder: a mouse takes the whole row, a finger the handle.
+{ let press = null, drag = null, holding, scroller, eatClick = false;
+  const ghost = $('#ghost'), ROW = '[data-fav], [data-place]', rowsOf = () => $$(drag.kind ? '[data-place]' : '[data-fav]');
+  const place = () => { const l = rowsOf(), box = l[0].parentNode, r = box.getBoundingClientRect(); $('.drop-line')?.remove(); drag.idx = null;
+    if (drag.x < r.left - 60 || drag.x > r.right + 24) return;
+    let i = l.findIndex(x => { const b = x.getBoundingClientRect(); return drag.y < b.top + b.height / 2; }); if (i < 0) i = l.length; drag.idx = i;
+    const at = i < l.length ? l[i].offsetTop : l.at(-1).offsetTop + l.at(-1).offsetHeight; box.style.position = 'relative'; box.insertAdjacentHTML('beforeend', `<li class="drop-line" aria-hidden="true" style="top:${at}px"></li>`); };
+  const follow = e => { drag.x = e.clientX; drag.y = e.clientY; ghost.style.left = Math.max(8, Math.min(e.clientX + (drag.touch ? -120 : 14), innerWidth - 260)) + 'px'; ghost.style.top = e.clientY + (drag.touch ? -76 : 10) + 'px'; place(); };
+  const lift = e => { drag = press; const s = SONGS.find(x => x.id === drag.id), li = drag.li; drag.box = li.closest('.modal-box'); li.closest('dialog')?.append(ghost); $('.menu-panel[popover]')?.hidePopover(); ghost.innerHTML = drag.kind ? `${stamp(drag.id)}<span class="truncate">${placeTitle(drag.id)}</span>` : `${small(s.a, 'size-9')}<span class="truncate">${esc(s.title)}</span>`; ghost.hidden = false; document.body.classList.add('dragging'); li.setAttribute('data-lifted', ''); follow(e);
+    scroller = setInterval(() => { const z = 56, v = drag.y < z ? drag.y - z : drag.y > innerHeight - z ? drag.y - innerHeight + z : 0; if (v && drag.idx !== null) { (drag.box || window).scrollBy(0, Math.max(-1, Math.min(1, v / z)) * 9); place(); } }, 16); };
+  const end = ok => { clearTimeout(holding); const d = drag; drag = press = null; if (!d) return; clearInterval(scroller); ghost.hidden = true; document.body.append(ghost); document.body.classList.remove('dragging'); $('.drop-line')?.remove(); $('[data-lifted]')?.removeAttribute('data-lifted'); eatClick = true; setTimeout(() => { eatClick = false; }, 50); if (ok && d.idx !== null) (d.kind ? movePlace : moveFav)(d.id, d.idx); };
+  document.addEventListener('pointerdown', e => { const li = e.target.closest(ROW), grip = e.target.closest('[data-handle]'), touch = e.pointerType !== 'mouse'; if (e.button || !li || (li.dataset.fav && !favMoves()) || e.target.closest('button, input, .menu-panel') || (touch && !grip)) return;
+    const p = press = { li, kind: !!li.dataset.place, id: li.dataset.fav || li.dataset.place, x: e.clientX, y: e.clientY, touch }; if (touch) holding = setTimeout(() => { if (press === p) lift(e); }, 150); });
+  document.addEventListener('pointermove', e => { if (press && !drag && !press.touch && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 5) lift(e); if (drag) follow(e); });
+  document.addEventListener('pointerup', () => end(true)); document.addEventListener('pointercancel', () => end(false));
+  document.addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', e => { if (press?.touch) e.preventDefault(); });
+  document.addEventListener('dragstart', e => { if (e.target.closest(ROW)) e.preventDefault(); });
+  document.addEventListener('click', e => { if (eatClick) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && drag) { e.preventDefault(); return end(false); } const li = e.target.closest?.(ROW); if (li && e.altKey && ['ArrowUp', 'ArrowDown'].includes(e.key) && (li.dataset.place || favMoves())) { e.preventDefault(); const by = e.key === 'ArrowUp' ? -1 : 1, at = document.activeElement; if (li.dataset.place) { nudgePlace(li.dataset.place, by); at.focus(); } else nudgeFav(li.dataset.fav, by); } }); }

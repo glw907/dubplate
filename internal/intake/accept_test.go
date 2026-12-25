@@ -200,8 +200,8 @@ func tracksVerdict(t *testing.T, s *submissions, m identity.UserID, keys [][]byt
 // track clause: a track whose audio key equals a passing track of an
 // accepted submission in the unlisted collection gets
 // already_in_library, the others go on, the reservation trues down to
-// what stays, and a submission whose every passing track is refused ends
-// rejected.
+// what staging keeps, a held track included, and a submission whose every
+// passing track is refused ends rejected.
 func TestAcceptRefusesDuplicateTracks(t *testing.T) {
 	h, s := newTestSubmissions(t)
 	m := member(t, h)
@@ -229,8 +229,8 @@ func TestAcceptRefusesDuplicateTracks(t *testing.T) {
 	if got := fileVerdicts(t, h, mixed.id); !maps.Equal(got, want) {
 		t.Errorf("mixed verdicts = %v, want %v (a failing twin's key refuses nothing)", got, want)
 	}
-	if got := reservedOf(t, h, mixed.id); got != 20 {
-		t.Errorf("mixed reserves %d, want the one kept track's 20", got)
+	if got := reservedOf(t, h, mixed.id); got != 30 {
+		t.Errorf("mixed reserves %d, want 30: the held track's 10 and the new track's 20", got)
 	}
 
 	allTwins, v := tracksVerdict(t, s, m, [][]byte{k2, k1}, []reject.Code{"", ""}, 10, 20)

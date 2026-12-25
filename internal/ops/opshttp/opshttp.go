@@ -20,10 +20,13 @@ const defaultBodyCap = 4 << 10
 // bodyCaps holds the operations whose honest body outgrows
 // defaultBodyCap. A create_submission manifest names up to 2000 files,
 // the most the file count setting allows, at 4 KiB a path, and an
-// upload_picture image of 10 MB is under 13.4 MB as base64.
+// upload_picture image of 10 MB is under 13.4 MB as base64. A
+// set_album_note body has room for a note well past its limit, so such a
+// note answers note_too_long and not the cap's refusal.
 var bodyCaps = map[ops.Op]int64{
 	ops.OpCreateSubmission: 8 << 20,
 	ops.OpUploadPicture:    14 << 20,
+	ops.OpSetAlbumNote:     64 << 10,
 }
 
 // bodySlots holds the operations whose bodies the mount reads only a

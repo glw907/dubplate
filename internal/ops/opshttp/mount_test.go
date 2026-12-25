@@ -212,22 +212,48 @@ func TestNewMount_Refusals(t *testing.T) {
 	}
 	log := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
 	admin, subs, pics, pass, vol := &fakeAdmin{}, &fakeSubmissions{}, &fakePictures{}, &fakeAppPasswords{}, &fakeVolume{}
+	lists, notes := &fakePlaylists{}, &fakeNotes{}
 	prefix := testPrefix(t)
 	for _, tt := range []struct {
 		name string
 		call func() (http.Handler, error)
 		want string
 	}{
-		{"nil verifier", func() (http.Handler, error) { return NewMount(admin, subs, pics, pass, pass, vol, prefix, nil, log) }, "verifier is nil"},
-		{"nil admin seam", func() (http.Handler, error) { return NewMount(nil, subs, pics, pass, pass, vol, prefix, verify, log) }, "admin operations are nil"},
-		{"nil submission seam", func() (http.Handler, error) { return NewMount(admin, nil, pics, pass, pass, vol, prefix, verify, log) }, "submission operations are nil"},
-		{"nil picture seam", func() (http.Handler, error) { return NewMount(admin, subs, nil, pass, pass, vol, prefix, verify, log) }, "picture operations are nil"},
-		{"nil app password seam", func() (http.Handler, error) { return NewMount(admin, subs, pics, nil, pass, vol, prefix, verify, log) }, "app password operations are nil"},
-		{"nil app password admin seam", func() (http.Handler, error) { return NewMount(admin, subs, pics, pass, nil, vol, prefix, verify, log) }, "app password admin operations are nil"},
-		{"nil volume seam", func() (http.Handler, error) { return NewMount(admin, subs, pics, pass, pass, nil, prefix, verify, log) }, "volume operations are nil"},
-		{"nil logger", func() (http.Handler, error) { return NewMount(admin, subs, pics, pass, pass, vol, prefix, verify, nil) }, "logger is nil"},
+		{"nil verifier", func() (http.Handler, error) {
+			return NewMount(admin, subs, pics, pass, pass, vol, lists, notes, notes, prefix, nil, log)
+		}, "verifier is nil"},
+		{"nil admin seam", func() (http.Handler, error) {
+			return NewMount(nil, subs, pics, pass, pass, vol, lists, notes, notes, prefix, verify, log)
+		}, "admin operations are nil"},
+		{"nil submission seam", func() (http.Handler, error) {
+			return NewMount(admin, nil, pics, pass, pass, vol, lists, notes, notes, prefix, verify, log)
+		}, "submission operations are nil"},
+		{"nil picture seam", func() (http.Handler, error) {
+			return NewMount(admin, subs, nil, pass, pass, vol, lists, notes, notes, prefix, verify, log)
+		}, "picture operations are nil"},
+		{"nil app password seam", func() (http.Handler, error) {
+			return NewMount(admin, subs, pics, nil, pass, vol, lists, notes, notes, prefix, verify, log)
+		}, "app password operations are nil"},
+		{"nil app password admin seam", func() (http.Handler, error) {
+			return NewMount(admin, subs, pics, pass, nil, vol, lists, notes, notes, prefix, verify, log)
+		}, "app password admin operations are nil"},
+		{"nil volume seam", func() (http.Handler, error) {
+			return NewMount(admin, subs, pics, pass, pass, nil, lists, notes, notes, prefix, verify, log)
+		}, "volume operations are nil"},
+		{"nil playlist seam", func() (http.Handler, error) {
+			return NewMount(admin, subs, pics, pass, pass, vol, nil, notes, notes, prefix, verify, log)
+		}, "playlist operations are nil"},
+		{"nil caller seam", func() (http.Handler, error) {
+			return NewMount(admin, subs, pics, pass, pass, vol, lists, nil, notes, prefix, verify, log)
+		}, "caller operations are nil"},
+		{"nil album note seam", func() (http.Handler, error) {
+			return NewMount(admin, subs, pics, pass, pass, vol, lists, notes, nil, prefix, verify, log)
+		}, "album note operations are nil"},
+		{"nil logger", func() (http.Handler, error) {
+			return NewMount(admin, subs, pics, pass, pass, vol, lists, notes, notes, prefix, verify, nil)
+		}, "logger is nil"},
 		{"the zero prefix", func() (http.Handler, error) {
-			return NewMount(admin, subs, pics, pass, pass, vol, serve.Prefix{}, verify, log)
+			return NewMount(admin, subs, pics, pass, pass, vol, lists, notes, notes, serve.Prefix{}, verify, log)
 		}, "zero Prefix"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

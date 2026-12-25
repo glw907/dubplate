@@ -2,6 +2,8 @@ package subsonic
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -9,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/opensubsonic"
 	"github.com/glw907/dubplate/internal/store"
 	"github.com/glw907/dubplate/internal/volume"
@@ -45,6 +48,10 @@ type Config struct {
 	// Meter counts each audio answer against the member's app password.
 	// Nil counts nothing.
 	Meter *volume.Meter
+	// ShareToken derives a share's token from its id under the server's
+	// key (record 0093). Nil refuses createShare with error 0, and
+	// getShares lists nothing.
+	ShareToken func(id.ID) [16]byte
 
 	Authenticator Authenticator
 	Logger        *slog.Logger
@@ -56,6 +63,7 @@ type Server struct {
 	base      string
 	wire      opensubsonic.Server
 	endpoints map[string]handler
+	media     *mediaLimits
 }
 
 // New builds the one Server the process serves.
@@ -65,6 +73,7 @@ func New(cfg Config) *Server {
 		base:      cfg.Prefix + "/" + RouteName,
 		wire:      opensubsonic.Server{Type: serverType, Version: cfg.Version},
 		endpoints: endpointTable(),
+		media:     newMediaLimits(),
 	}
 }
 
@@ -177,12 +186,23 @@ func (s *Server) authenticate(c *call) bool {
 		c.fail(opensubsonic.CodeGeneric, "The server could not check the credential.")
 		return false
 	}
-	// The username alone is logged: the token, salt, password, and API
-	// key never reach a log.
+	// No part of the credential reaches a log as sent: the username is
+	// hashed, since a password pasted into its field arrives as one.
 	s.cfg.Logger.Info("subsonic: credential refused",
-		"method", bounded(c.method), "code", int(code), "username", bounded(cred.Username), "client_ip", s.cfg.ClientIP(c.r))
+		"method", bounded(c.method), "code", int(code), "username_sha256", usernameHash(cred.Username), "client_ip", s.cfg.ClientIP(c.r))
 	c.fail(code, message)
 	return false
+}
+
+// usernameHash is the first 12 hex characters of username's SHA-256,
+// which an operator can match against a username they already know. It is
+// empty for a credential that carried no username.
+func usernameHash(username string) string {
+	if username == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(username))
+	return hex.EncodeToString(sum[:6])
 }
 
 // reply answers c with an ok envelope carrying p.

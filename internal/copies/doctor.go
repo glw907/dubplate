@@ -54,8 +54,9 @@ func (f *Facts) Reader() store.Reader {
 // DoctorRows renders the ffmpeg row, which names the program serve runs
 // and its version, and the lossy copies row, which counts the tracks
 // still without copies and those whose encode failed, under stateDir's
-// copies leaf. stateDir is "" when the environment does not set it. It
-// reads f only when report shows f's reader ran.
+// copies leaf, and says when too little space is free to make more.
+// stateDir is "" when the environment does not set it. DoctorRows reads
+// f only when report shows f's reader ran.
 func DoctorRows(ctx context.Context, stateDir string, report store.Report, f Facts) []doctor.Row {
 	program := doctor.Row{Name: "ffmpeg"}
 	program.Status, program.Failed = programStatus(ctx)
@@ -64,7 +65,7 @@ func DoctorRows(ctx context.Context, stateDir string, report store.Report, f Fac
 	case stateDir == "" || report.Facts == nil:
 		copies.Status = "not checked"
 	default:
-		copies.Status, copies.Failed = copiesStatus(filepath.Join(stateDir, leafName), f.keys)
+		copies.Status, copies.Failed = copiesStatus(filepath.Join(stateDir, leafName), f.keys, readSpace)
 	}
 	return []doctor.Row{program, copies}
 }
@@ -89,10 +90,13 @@ func programStatus(ctx context.Context) (status string, failed bool) {
 }
 
 // copiesStatus words the lossy copies row for the leaf at dir and the
-// audio keys keys. A missing leaf is named without failing the row, as
-// the auth dir row names its own before serve first starts: deployment
-// or serve creates it, and serve refuses to start where neither did.
-func copiesStatus(dir string, keys [][]byte) (status string, failed bool) {
+// audio keys keys, with the leaf's free space read by readSpace. A
+// missing leaf is named without failing the row, as the auth dir row
+// names its own before serve first starts: deployment or serve creates
+// it, and serve refuses to start where neither did. Space under the
+// floor is named without failing the row too, since a track without
+// copies streams its original.
+func copiesStatus(dir string, keys [][]byte, readSpace func(string) (space, error)) (status string, failed bool) {
 	if _, err := os.Stat(dir); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return fmt.Sprintf("%d tracks; %s absent; deployment or serve creates it", len(keys), dir), false
@@ -110,7 +114,15 @@ func copiesStatus(dir string, keys [][]byte) (status string, failed bool) {
 			waiting++
 		}
 	}
-	return fmt.Sprintf("%d tracks: %d without copies, %d failed", len(keys), waiting, broken), false
+	status = fmt.Sprintf("%d tracks: %d without copies, %d failed", len(keys), waiting, broken)
+	s, err := readSpace(dir)
+	if err != nil {
+		return status + "; " + err.Error(), true
+	}
+	if s.underFloor() {
+		status += fmt.Sprintf("; under %d percent of the file system is free, so no new copy is made", minFreePercent)
+	}
+	return status, false
 }
 
 func statOK(path string) bool {

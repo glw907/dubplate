@@ -36,13 +36,13 @@ import (
 const renderedPrefix = "/rendered"
 
 // renderedScriptTimeout bounds one run of the browser script, with
-// headroom over its measured wall time (TestRendered takes 667s to 769s
-// on CI, the capture matrix dominating it, with one browser context per
-// capture state and scheme; 13 minutes was killed twice) and under
-// renderedMagicLinkExpiry, so a late capture never meets an expired
+// headroom over its measured wall time (TestRendered takes 759s to 888s
+// on CI, and the playlists rows took it past 16 minutes once; the
+// capture matrix dominates it, with one browser context per capture
+// state and scheme) and under renderedMagicLinkExpiry, so a late capture never meets an expired
 // link. The Makefile's RENDERED_TIMEOUT sits above it plus the
 // missing-browser run, and below the expiry too.
-const renderedScriptTimeout = 16 * time.Minute
+const renderedScriptTimeout = 19 * time.Minute
 
 // renderedInstallHint is the command the script names when
 // Playwright's Chromium is not installed.
@@ -82,6 +82,9 @@ const (
 // capture matrix's own rows (renderedCaptureRows).
 var renderedManifest = slices.Concat(
 	renderedBaseManifest,
+	renderedHeaderRows,
+	renderedAlbumsRows,
+	renderedPlaylistsRows,
 	renderedUploadRows,
 	renderedCoversRows,
 	renderedPicturesRows,
@@ -163,6 +166,7 @@ var renderedBaseManifest = []renderedRow{
 	{id: "component/link/label-night"},
 	{id: "component/choice-group/chosen"},
 	{id: "component/choice-group/keys"},
+	{id: "component/input-height"},
 	{id: "component/field-fill/light"},
 	{id: "component/field-fill/dark"},
 	{id: "component/placeholder-contrast/light"},
@@ -253,6 +257,7 @@ var renderedBaseManifest = []renderedRow{
 	{id: "members/add-refusal-focus/invalid_username"},
 	{id: "members/add-refusal-focus/duplicate_username"},
 	{id: "members/confirm-step"},
+	{id: "members/dialog-frame"},
 	{id: "members/remove"},
 	{id: "members/reauthenticate-retry"},
 	{id: "members/last-admin"},
@@ -421,16 +426,19 @@ const renderedFreeSpaceFloor = "1073741824"
 
 // renderedEnviron is the fixture environment: a temporary state
 // directory holding a store with the two fixture members at
-// example.test, the fixed test secrets, publicURL as the server's own
+// example.test, the albums the admin added, and the admin's one
+// playlist, the fixed test secrets, publicURL as the server's own
 // origin, an SMTP port nothing listens on, the kind unknown-address
 // answer, the non-default prefix, and the fixture's four rate limits.
-// The store exists, members seeded, before any server opens it.
+// The store exists, with all of that seeded, before any server opens it.
 func renderedEnviron(t *testing.T, publicURL string) []string {
 	t.Helper()
 	environ := serveAuthEnviron(t)
 	stateDir := environValue(environ, "DUBPLATE_STATE_DIR")
 	seedBackupStore(t, stateDir)
 	seedRenderedMembers(t, stateDir)
+	seedRenderedAlbums(t, stateDir)
+	seedRenderedPlaylist(t, stateDir)
 	for name, value := range map[string]string{
 		"DUBPLATE_PUBLIC_URL":                                    publicURL,
 		"DUBPLATE_SMTP_HOST":                                     "127.0.0.1",
@@ -919,6 +927,67 @@ func parseRows(stdout []byte) (map[string]reportedRow, []string) {
 		problems = append(problems, "read the script's stdout: "+err.Error())
 	}
 	return rows, problems
+}
+
+// runRenderedAlone runs one page module's rows on the fixture server
+// TestRendered builds, with DUBPLATE_RENDERED_ONLY=only, for a module
+// with no capture states. It fails t on a row the script never reports,
+// a row outside manifest, and a failed row.
+func runRenderedAlone(t *testing.T, only string, manifest []renderedRow) {
+	t.Helper()
+	webDir, err := filepath.Abs(filepath.Join("..", "..", "web"))
+	if err != nil {
+		t.Fatalf("resolve web/: %v", err)
+	}
+	srv, log, environ := startRenderedServer(t)
+	logSrv := httptest.NewServer(log)
+	t.Cleanup(logSrv.Close)
+	base := srv.URL + renderedPrefix + "/"
+	checkServedVersion(t, base, webDir)
+
+	mintSrv := httptest.NewServer(&mintServer{environ: environ})
+	t.Cleanup(mintSrv.Close)
+	resetSrv := httptest.NewServer(&rosterResetServer{stateDir: environValue(environ, "DUBPLATE_STATE_DIR")})
+	t.Cleanup(resetSrv.Close)
+
+	env := append(scriptEnviron(),
+		"DUBPLATE_RENDERED_ONLY="+only,
+		"DUBPLATE_RENDERED_BASE_URL="+base,
+		"DUBPLATE_RENDERED_REQUEST_LOG="+logSrv.URL,
+		"DUBPLATE_RENDERED_SITE_NAME="+renderedSiteName,
+		"DUBPLATE_RENDERED_CAPTURE_MINT_URL="+mintSrv.URL,
+		"DUBPLATE_RENDERED_CAPTURE_ROSTER_RESET_URL="+resetSrv.URL,
+	)
+	stdout, stderr, err := runRenderedScript(t.Context(), webDir, env)
+	if err != nil {
+		t.Errorf("the browser script exited: %v\n%s", err, stderr)
+	}
+
+	rows, problems := parseRows(stdout)
+	for _, p := range problems {
+		t.Error(p)
+	}
+	for id := range rows {
+		if !slices.ContainsFunc(manifest, func(r renderedRow) bool { return r.id == id }) {
+			t.Errorf("the script reported row %q, which the manifest does not hold", id)
+		}
+	}
+	for _, want := range manifest {
+		t.Run(want.id, func(t *testing.T) {
+			row, ok := rows[want.id]
+			switch {
+			case !ok:
+				t.Fatalf("the script never reported row %q", want.id)
+			case row.Fixture == nil:
+				t.Fatalf("row %q was reported without its fixture-state result: %s", want.id, row.Detail)
+			case !*row.Fixture:
+				t.Fatalf("row %q could not stand up its fixture state: %s", want.id, row.Detail)
+			case row.Property == nil || !*row.Property:
+				t.Fatalf("row %q failed: %s", want.id, row.Detail)
+			}
+			t.Log(row.Detail)
+		})
+	}
 }
 
 // TestRendered is the rendered leg: the real serve shell on a loopback

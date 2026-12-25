@@ -43,7 +43,7 @@ reads on arrival.
   title={WRONG.heading}
   titleId="upload-refused-heading"
 >
-  <div id="upload-refused-body" class="flow [--flow-space:.5rem]">
+  <div id="upload-refused-body" class="flow flow-row">
     {#if notFlac > 0}
       <p>{notFlac === 1 ? WRONG.oneNotFlac : `${notFlac}${WRONG.notFlacTail}`}{siteName}{WRONG.acceptsOnly}</p>
     {/if}

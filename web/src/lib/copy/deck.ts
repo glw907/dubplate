@@ -190,7 +190,8 @@ export const API_REFUSALS = {
 /**
  * The finer `error.detail` lines, keyed by the value
  * `internal/ops/details.go` declares. `deck-coverage.ts` reads that file
- * and fails on a detail with no line here.
+ * and fails on a detail with no line here. The page that writes a note puts
+ * the note's length in place of `{n}` in `note_too_long`.
  */
 export const API_DETAILS = {
   duplicate_address: 'That email address already belongs to a member.',
@@ -222,7 +223,9 @@ export const API_DETAILS = {
   picture_too_large: 'That image is too big. Use one under 10 MB.',
   picture_too_complex: 'That image is too large to process. Try a smaller copy of it.',
   picture_too_small: 'That image is too small. Use one at least 500 × 500 pixels.',
-  app_password_cap: 'You have the most app passwords this library allows. Remove one to make another.'
+  app_password_cap: 'You have the most app passwords this library allows. Remove one to make another.',
+  unknown_member: 'That member isn’t in this library.',
+  note_too_long: 'This note is {n} characters. Shorten it to 500 or fewer.'
 } as const;
 
 /** The sign-in link a refusal that needs a fresh sign-in offers. */
@@ -230,6 +233,14 @@ export const REAUTH_SIGN_IN = 'Sign in again';
 
 /** The screen-reader note on {@link REAUTH_SIGN_IN}, which opens in a new tab so the page keeps what was typed. */
 export const OPENS_IN_NEW_TAB = '(opens in a new tab)';
+
+/**
+ * The copy control beside a value, and its text for two seconds after a
+ * copy (deck `su_copy` and `su_copied`). Its accessible name adds what
+ * it copies.
+ */
+export const COPY_VALUE = 'Copy';
+export const COPIED_VALUE = 'Copied';
 
 /** The link to the sign-in page that a signed-out admin page and the not-found page offer. */
 export const SIGN_IN_PAGE_LINK = 'Go to the sign-in page';

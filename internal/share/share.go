@@ -5,13 +5,14 @@
 package share
 
 import (
+	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,10 @@ const (
 	defaultLife = 7 * 24 * time.Hour
 	maxLife     = 30 * 24 * time.Hour
 )
+
+// maxLive is the most live shares a member keeps. A live share is one
+// whose link still serves: not deleted, and not yet expired.
+const maxLive = 20
 
 // firstPause is the listener count that first pauses a share. The one
 // resume doubles it.
@@ -50,6 +55,9 @@ var (
 	// or a share that is not theirs or is deleted. Each is one error, so
 	// no answer tells a hidden row from a missing one.
 	ErrNotFound = errors.New("nothing the member can see has that id")
+	// ErrCapped reports a write that would leave the member more live
+	// shares than they may keep.
+	ErrCapped = errors.New("the member has every live share they may keep")
 )
 
 // A Share is one of a member's shared links. Exactly one of Track and
@@ -70,11 +78,18 @@ type Share struct {
 	LastListener time.Time
 }
 
-// Config is what [New] builds a [Service] from. Both fields must be set.
+// Config is what [New] builds a [Service] from. Store and Now must be
+// set.
 type Config struct {
 	Store *store.Handle
 	Now   func() time.Time
+	// Token derives a share's token from its id under the server's key
+	// (record 0093). With none, Create refuses and List answers no share.
+	Token func(id.ID) [16]byte
 }
+
+// errNoKey is a Create with no key to derive the share's token under.
+var errNoKey = errors.New("no key derives a share's token")
 
 // A Service keeps the shares in its store. It is safe for concurrent
 // use.
@@ -91,22 +106,26 @@ func New(cfg Config) *Service {
 // album owner can see, and returns it. A raw id is a catalog id or a
 // music folder's wire id. expires is the expiry asked for, zero for
 // none, and is clamped from the share's creation. It returns
-// [ErrNotShareable] or [ErrNotFound] for an item it refuses.
+// [ErrNotShareable] or [ErrNotFound] for an item it refuses, and an
+// error wrapping [ErrCapped] when owner has 20 live shares.
 func (s *Service) Create(ctx context.Context, owner string, items []string, description string, expires time.Time) (Share, error) {
 	if len(items) != 1 {
 		return Share{}, ErrNotShareable
+	}
+	if s.cfg.Token == nil {
+		return Share{}, errNoKey
 	}
 	track, album, err := s.item(ctx, catalog.Viewer(owner), items[0])
 	if err != nil {
 		return Share{}, err
 	}
-	secret := make([]byte, 16)
-	_, _ = rand.Read(secret) // crypto/rand.Read never returns an error
-	lookup := sha256.Sum256(secret)
+	shareID := id.New()
+	token := s.cfg.Token(shareID)
+	lookup := sha256.Sum256(token[:])
 	now := s.cfg.Now()
 	sh := Share{
-		ID:          id.New(),
-		Token:       base64.RawURLEncoding.EncodeToString(secret),
+		ID:          shareID,
+		Token:       base64.RawURLEncoding.EncodeToString(token[:]),
 		Owner:       owner,
 		Description: clean(description),
 		Track:       track,
@@ -123,9 +142,12 @@ func (s *Service) Create(ctx context.Context, owner string, items []string, desc
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO shares (id, user_id, token, lookup, track_id, album_id, description,
-			created_at, expires_at, pause_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			sh.ID, user, secret, lookup[:], nullable(track), nullable(album), sh.Description,
+		if err := checkCap(ctx, tx, user, now); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO shares (id, user_id, lookup, track_id, album_id, description,
+			created_at, expires_at, pause_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			sh.ID, user, lookup[:], nullable(track), nullable(album), sh.Description,
 			now.UnixMicro(), sh.Expires.UnixMicro(), firstPause)
 		return err
 	})
@@ -133,6 +155,21 @@ func (s *Service) Create(ctx context.Context, owner string, items []string, desc
 		return Share{}, fmt.Errorf("write a share: %w", err)
 	}
 	return sh, nil
+}
+
+// checkCap returns [ErrCapped] when user can have no further live share
+// at now. It counts in the transaction that adds the share, so two
+// writes cannot both take the last place.
+func checkCap(ctx context.Context, tx *store.Tx, user id.ID, now time.Time) error {
+	var live int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM shares WHERE user_id = ? AND deleted_at IS NULL AND expires_at > ?`,
+		user, now.UnixMicro()).Scan(&live); err != nil {
+		return err
+	}
+	if live >= maxLive {
+		return ErrCapped
+	}
+	return nil
 }
 
 // write runs fn in one write transaction, bounded by writeWait.
@@ -188,21 +225,26 @@ type Edit struct {
 // Update applies e to owner's share named raw. A paused share that has
 // not been resumed resumes, with its pause line doubled; one paused a
 // second time stays paused. It returns [ErrNotFound] for a share that is
-// not owner's, is deleted, or does not exist.
+// not owner's, is deleted, or does not exist, and an error wrapping
+// [ErrCapped] when e would revive an expired share past owner's 20 live
+// ones.
 func (s *Service) Update(ctx context.Context, owner, raw string, e Edit) error {
 	shareID, err := id.Parse(raw)
 	if err != nil {
 		return ErrNotFound
 	}
-	now := s.cfg.Now()
 	err = s.write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		// Read here, after the wait for the writer: a share that expired
+		// during the wait is revived, not extended, and meets the cap.
+		now := s.cfg.Now()
+		var user id.ID
 		var created, expires, pauseAt int64
 		var description string
 		var pausedAt, resumedAt sql.NullInt64
-		err := tx.QueryRow(ctx, `SELECT s.created_at, s.expires_at, s.description, s.pause_at, s.paused_at, s.resumed_at
+		err := tx.QueryRow(ctx, `SELECT s.user_id, s.created_at, s.expires_at, s.description, s.pause_at, s.paused_at, s.resumed_at
 			FROM shares s JOIN users u ON u.id = s.user_id
 			WHERE s.id = ? AND s.deleted_at IS NULL AND u.username = ?`, shareID, owner).
-			Scan(&created, &expires, &description, &pauseAt, &pausedAt, &resumedAt)
+			Scan(&user, &created, &expires, &description, &pauseAt, &pausedAt, &resumedAt)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -213,7 +255,13 @@ func (s *Service) Update(ctx context.Context, owner, raw string, e Edit) error {
 			description = clean(*e.Description)
 		}
 		if e.Expires != nil {
+			was := expires
 			expires = clamp(store.TimeFromMicros(created), now, *e.Expires).UnixMicro()
+			if was <= now.UnixMicro() && expires > now.UnixMicro() {
+				if err := checkCap(ctx, tx, user, now); err != nil {
+					return err
+				}
+			}
 		}
 		// The first pause resumes on any update; a second one is final.
 		if pausedAt.Valid && !resumedAt.Valid {
@@ -261,16 +309,27 @@ func (s *Service) Delete(ctx context.Context, owner, raw string) error {
 	return nil
 }
 
-// List returns owner's shares that are not deleted, oldest first.
+// List returns owner's shares that are not deleted, oldest first, each
+// with its token derived again. A share whose derived token no longer
+// matches its lookup, one made under a replaced key, is left out: its
+// link still serves until it expires, but no link to it can be listed.
+// With no key, List answers no share.
 func (s *Service) List(ctx context.Context, owner string) ([]Share, error) {
+	if s.cfg.Token == nil {
+		return nil, nil
+	}
 	list, err := store.QueryAll(ctx, s.cfg.Store, func(rows *sql.Rows) (Share, error) {
 		var sh Share
-		var secret []byte
+		var lookup []byte
 		var track, album sql.Null[id.ID]
 		var created, expires int64
 		var last sql.NullInt64
-		err := rows.Scan(&sh.ID, &secret, &track, &album, &sh.Description, &created, &expires, &sh.Listeners, &last)
-		sh.Token = base64.RawURLEncoding.EncodeToString(secret)
+		err := rows.Scan(&sh.ID, &lookup, &track, &album, &sh.Description, &created, &expires, &sh.Listeners, &last)
+		// A token that does not match is left empty, and the share dropped.
+		token := s.cfg.Token(sh.ID)
+		if sum := sha256.Sum256(token[:]); bytes.Equal(sum[:], lookup) {
+			sh.Token = base64.RawURLEncoding.EncodeToString(token[:])
+		}
 		sh.Owner = owner
 		sh.Track, sh.Album = track.V, album.V
 		sh.Created, sh.Expires = store.TimeFromMicros(created), store.TimeFromMicros(expires)
@@ -278,7 +337,7 @@ func (s *Service) List(ctx context.Context, owner string) ([]Share, error) {
 			sh.LastListener = store.TimeFromMicros(last.Int64)
 		}
 		return sh, err
-	}, `SELECT s.id, s.token, s.track_id, s.album_id, s.description, s.created_at, s.expires_at,
+	}, `SELECT s.id, s.lookup, s.track_id, s.album_id, s.description, s.created_at, s.expires_at,
 		(SELECT count(*) FROM share_listeners l WHERE l.share_id = s.id),
 		(SELECT max(first_at) FROM share_listeners l WHERE l.share_id = s.id)
 		FROM shares s JOIN users u ON u.id = s.user_id
@@ -286,7 +345,7 @@ func (s *Service) List(ctx context.Context, owner string) ([]Share, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list shares: %w", err)
 	}
-	return list, nil
+	return slices.DeleteFunc(list, func(sh Share) bool { return sh.Token == "" }), nil
 }
 
 // clamp is the expiry asked for a share created at created, at now: no

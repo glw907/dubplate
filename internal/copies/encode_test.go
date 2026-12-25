@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,7 +42,7 @@ func TestCopiesAreGapless(t *testing.T) {
 		t.Fatalf("ffmpeg is required: %v", err)
 	}
 	leaf := t.TempDir()
-	e := &Encoder{dir: leaf, program: program}
+	e := copyCapEncoder(leaf, program)
 	src, err := filepath.Abs(fixture)
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +90,7 @@ func TestCopiesCarryNoTags(t *testing.T) {
 		t.Fatalf("tag the fixture: %v: %s", err, out)
 	}
 	leaf := t.TempDir()
-	e := &Encoder{dir: leaf, program: program}
+	e := copyCapEncoder(leaf, program)
 	if err := e.encode(t.Context(), src, fixtureKey); err != nil {
 		t.Fatalf("encode: %v", err)
 	}
@@ -122,21 +121,33 @@ func decodedSamples(t *testing.T, program, path string) int {
 	return pcm.Len() / 2
 }
 
-// fakeFFmpeg writes a program that stands in for ffmpeg: it writes a
-// few bytes to every argument ending in .tmp, as ffmpeg would begin its
-// outputs, then exits 3 or sleeps until killed, as mode says.
-func fakeFFmpeg(t *testing.T, mode string) string {
+// fakeFFmpeg writes a program that stands in for ffmpeg. It adds a line
+// holding its arguments to log, writes a few bytes to every argument
+// ending in .tmp, as ffmpeg would begin its outputs, and then runs tail,
+// or exits 0 when tail is "".
+func fakeFFmpeg(t *testing.T, tail string) (program, log string) {
 	t.Helper()
-	tail := "exit 3"
-	if mode == "hang" {
-		tail = "exec sleep 30"
-	}
-	script := "#!/bin/sh\nfor a; do case $a in *.tmp) printf partial > \"$a\";; esac; done\n" + tail + "\n"
-	path := filepath.Join(t.TempDir(), "ffmpeg")
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+	dir := t.TempDir()
+	program, log = filepath.Join(dir, "ffmpeg"), filepath.Join(dir, "runs")
+	script := "#!/bin/sh\necho \"$*\" >> " + log +
+		"\nfor a; do case $a in *.tmp) printf partial > \"$a\";; esac; done\n" + tail + "\n"
+	if err := os.WriteFile(program, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return path
+	return program, log
+}
+
+// copyCapRuns returns [fakeFFmpeg]'s log, one element a run.
+func copyCapRuns(t *testing.T, log string) []string {
+	t.Helper()
+	data, err := os.ReadFile(log)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 }
 
 // TestEncodeFails runs a stand-in for ffmpeg that writes part of every
@@ -147,11 +158,12 @@ func TestEncodeFails(t *testing.T) {
 	for _, mode := range []string{"nonzero exit", "killed"} {
 		t.Run(mode, func(t *testing.T) {
 			leaf := t.TempDir()
-			fake := "exit"
+			tail := "exit 3"
 			if mode == "killed" {
-				fake = "hang"
+				tail = "exec sleep 30"
 			}
-			e := &Encoder{dir: leaf, program: fakeFFmpeg(t, fake)}
+			program, _ := fakeFFmpeg(t, tail)
+			e := copyCapEncoder(leaf, program)
 			dir := filepath.Join(leaf, "3f", hex.EncodeToString(fixtureKey))
 
 			ctx, cancel := context.WithCancel(t.Context())
@@ -205,14 +217,8 @@ func allWritten(paths []string) bool {
 // present is never tried.
 func TestSweepPassesOverAFailedTrack(t *testing.T) {
 	leaf := t.TempDir()
-	log := filepath.Join(t.TempDir(), "runs")
-	script := "#!/bin/sh\necho run >> " + log + "\nexit 3\n"
-	program := filepath.Join(t.TempDir(), "ffmpeg")
-	if err := os.WriteFile(program, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	e := &Encoder{dir: leaf, program: program, logger: slog.New(slog.DiscardHandler),
-		failed: map[string]bool{}, done: map[string]bool{}}
+	program, log := fakeFFmpeg(t, "exit 3")
+	e := copyCapEncoder(leaf, program)
 
 	done := bytes.Repeat([]byte{0xaa}, 16)
 	doneDir := filepath.Join(leaf, "aa", hex.EncodeToString(done))
@@ -233,11 +239,7 @@ func TestSweepPassesOverAFailedTrack(t *testing.T) {
 
 	for sweep := 1; sweep <= 2; sweep++ {
 		e.sweepTracks(t.Context(), tracks)
-		runs, err := os.ReadFile(log)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := strings.Count(string(runs), "run"); got != 2 {
+		if got := len(copyCapRuns(t, log)); got != 2 {
 			t.Errorf("after sweep %d: %d runs, want 2", sweep, got)
 		}
 	}

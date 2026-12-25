@@ -12,22 +12,21 @@ own limit so the library's applies.
 The list and every write go through the admin-list controller
 (`#lib/admin/admin-list.svelte.ts`), and `PageShell` renders each
 status but `ok`. Each read also takes the library's limit from the
-settings list, for the field's hint, and tells the header whether this
-browser's member is an admin (`SiteHeader`'s `noteAdmin`).
+settings list, for the field's hint.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
   import { resolve } from '$app/paths';
   import { listAppPasswords, removeAppPassword, setAppPasswordCap, type MemberAppPassword } from '#lib/api/volume.js';
-  import { listSettings } from '#lib/api/v1.js';
+  import { listSettings, numericSetting } from '#lib/api/v1.js';
   import type { Result } from '#lib/api/request.js';
   import { createAdminList } from '#lib/admin/admin-list.svelte.js';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+  import DataTable from '#lib/components/DataTable.svelte';
   import PageShell from '#lib/components/PageShell.svelte';
-  import { noteAdmin } from '#lib/components/SiteHeader.svelte';
   import WriteNotice from '#lib/components/WriteNotice.svelte';
-  import { SETTING_INVALID_VALUE, SETTING_SAVE } from '#lib/copy/deck.js';
-  import { failureText } from '#lib/feedback.js';
+  import { SETTING_SAVE } from '#lib/copy/deck.js';
+  import { valueRefusalText } from '#lib/feedback.js';
   import {
     ADMIN_APP_PASSWORDS_EMPTY,
     ADMIN_LIST_COLUMNS,
@@ -52,14 +51,10 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
 
   async function read(): Promise<Result<MemberAppPassword[]>> {
     const [list, settings] = await Promise.all([listAppPasswords(), listSettings()]);
-    if (list.kind !== 'ok') {
-      if (list.kind === 'refused' && list.code === 'forbidden') noteAdmin(false);
-      return list;
-    }
-    noteAdmin(true);
+    if (list.kind !== 'ok') return list;
     addressesCounted = list.value.addressesCounted;
     const cap = settings.kind === 'ok' ? settings.value.find((s) => s.key === CAP_KEY)?.value : undefined;
-    libraryCap = cap !== undefined && /^\d+$/.test(cap) ? Number(cap) : null;
+    libraryCap = numericSetting(cap);
     return { kind: 'ok', value: list.value.appPasswords };
   }
 
@@ -122,9 +117,7 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
         call: () => setAppPasswordCap(member.userId, cap),
         done: () => capSavedLine(member.displayName),
         again,
-        // As on the server settings page: a refusal with no detail is a value the field does not take.
-        wording: (failure) =>
-          failure.kind === 'refused' && failure.code === 'invalid_request' && !failure.detail ? SETTING_INVALID_VALUE : failureText(failure),
+        wording: valueRefusalText,
         succeeded: () => {
           refusedCap = null;
         },
@@ -139,56 +132,47 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
 </script>
 
 <PageShell title={MEMBERS_APP_PASSWORDS_TITLE} {list}>
-  <p><a href={resolve('listening-volume')} class="link link-primary inline-flex min-h-11 items-center">{LISTENING_VOLUME_TITLE}</a></p>
+  <p><a href={resolve('listening-volume')} class="link link-primary link-target">{LISTENING_VOLUME_TITLE}</a></p>
 
   {#if list.entries.length === 0}
     <p id="admin-app-password-count" tabindex="-1" bind:this={listLine}>{ADMIN_APP_PASSWORDS_EMPTY}</p>
   {:else}
-    <!-- The region scrolls sideways on a narrow screen, so it takes focus for the keyboard. -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div
+    <!-- The small size below xl lets six columns fit the widened frame from 48rem. -->
+    <DataTable
       id="admin-app-password-list"
-      class="table-frame wide-region overflow-x-auto rounded-box border-2 bg-base-100"
-      role="region"
-      aria-label={MEMBERS_APP_PASSWORDS_TITLE}
-      tabindex="0"
-      bind:this={listLine}
+      label={MEMBERS_APP_PASSWORDS_TITLE}
+      width="60rem"
+      gutter="2rem"
+      tableClass="table table-sm xl:table-md"
+      bind:region={listLine}
     >
-      <!-- The small size below xl lets six columns fit the widened frame from 48rem. -->
-      <table class="table table-sm xl:table-md">
-        <!-- Full ink: the table's own 60% head color measures 4.23:1 on the day page. -->
-        <thead class="text-base-content">
-          <tr>
-            <th scope="col">{ADMIN_LIST_COLUMNS.name}</th>
-            <th scope="col">{ADMIN_LIST_COLUMNS.member}</th>
-            <th scope="col">{ADMIN_LIST_COLUMNS.made}</th>
-            <th scope="col">{ADMIN_LIST_COLUMNS.lastUsed}</th>
-            {#if addressesCounted}<th scope="col">{ADMIN_LIST_COLUMNS.addresses}</th>{/if}
-            <th scope="col"><span class="sr-only">{ADMIN_LIST_COLUMNS.remove}</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each list.entries as appPassword (appPassword.appPasswordId)}
-            <tr>
-              <th scope="row" class="font-medium break-words">{appPassword.name}</th>
-              <td>{appPassword.displayName}</td>
-              <td class="font-mono text-xs whitespace-nowrap">{dates.format(appPassword.createdAt)}</td>
-              <td class="font-mono text-xs whitespace-nowrap">{appPassword.lastUsedAt ? dates.format(appPassword.lastUsedAt) : NEVER_USED}</td>
-              {#if addressesCounted}<td class="font-mono text-xs">{appPassword.addresses ?? ''}</td>{/if}
-              <td class="text-end">
-                <button
-                  type="button"
-                  class="btn"
-                  aria-disabled={list.busy || undefined}
-                  onclick={(event) => askToRemove(appPassword, event)}
-                  >{ADMIN_LIST_COLUMNS.remove}<span class="sr-only">{` ${appPassword.name}, ${appPassword.displayName}`}</span></button
-                >
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
+      {#snippet head()}
+        <th scope="col">{ADMIN_LIST_COLUMNS.name}</th>
+        <th scope="col">{ADMIN_LIST_COLUMNS.member}</th>
+        <th scope="col">{ADMIN_LIST_COLUMNS.made}</th>
+        <th scope="col">{ADMIN_LIST_COLUMNS.lastUsed}</th>
+        {#if addressesCounted}<th scope="col">{ADMIN_LIST_COLUMNS.addresses}</th>{/if}
+        <th scope="col"><span class="sr-only">{ADMIN_LIST_COLUMNS.remove}</span></th>
+      {/snippet}
+      {#each list.entries as appPassword (appPassword.appPasswordId)}
+        <tr>
+          <th scope="row" class="font-medium break-words">{appPassword.name}</th>
+          <td>{appPassword.displayName}</td>
+          <td class="font-mono text-xs whitespace-nowrap">{dates.format(appPassword.createdAt)}</td>
+          <td class="font-mono text-xs whitespace-nowrap">{appPassword.lastUsedAt ? dates.format(appPassword.lastUsedAt) : NEVER_USED}</td>
+          {#if addressesCounted}<td class="font-mono text-xs">{appPassword.addresses ?? ''}</td>{/if}
+          <td class="text-end">
+            <button
+              type="button"
+              class="btn"
+              aria-disabled={list.busy || undefined}
+              onclick={(event) => askToRemove(appPassword, event)}
+              >{ADMIN_LIST_COLUMNS.remove}<span class="sr-only">{` ${appPassword.name}, ${appPassword.displayName}`}</span></button
+            >
+          </td>
+        </tr>
+      {/each}
+    </DataTable>
 
     {#each members as member (member.userId)}
       <form class="flow" onsubmit={(event) => saveCap(event, member)}>
@@ -236,22 +220,3 @@ browser's member is an admin (`SiteHeader`'s `noteAdmin`).
     onclose={() => (pending = null)}
   />
 </PageShell>
-
-<style>
-  /* The framed object rule the component layer gives a card or a list:
-     the keyline border and the printed 3px shadow. */
-  .table-frame {
-    border-color: var(--keyline-base);
-    box-shadow: 3px 3px 0 0 color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent);
-  }
-
-  /* Six columns need more than the 40rem measure. From 48rem the table
-     widens past it, centered on the page, and narrower screens scroll it. */
-  @media (min-width: 48rem) {
-    .wide-region {
-      --wide: min(60rem, 100vw - 2rem);
-      width: var(--wide);
-      margin-inline: calc((100% - var(--wide)) / 2);
-    }
-  }
-</style>

@@ -17,6 +17,7 @@ import (
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/reject"
 	"github.com/glw907/dubplate/internal/serve"
+	"github.com/glw907/dubplate/internal/store"
 )
 
 // testHandle is a well-formed record id: 32 lowercase hex characters.
@@ -141,6 +142,74 @@ func volumeSuccesses() map[ops.Op]fakeAnswer {
 		ops.OpServedVolume: {resp: ops.ServedVolumeResponse{WeekStreams: 12, Rows: []ops.VolumeRow{
 			{UserID: testID, Username: "ann", DisplayName: "Ann", AppPasswordID: new(testID), AppPasswordName: "Feishin", Bytes: 20_000_000, Tracks: 2},
 		}}},
+	}
+}
+
+// A fakePlaylists is the playlist seam's counterpart to fakeAdmin.
+type fakePlaylists struct {
+	answers map[ops.Op]fakeAnswer
+	calls   []fakeCall
+}
+
+func (f *fakePlaylists) ListPlaylists(_ context.Context, actor identity.Actor, req ops.ListPlaylistsRequest) (ops.ListPlaylistsResponse, error) {
+	return answer[ops.ListPlaylistsResponse](f.answers, &f.calls, ops.OpListPlaylists, actor, req)
+}
+
+func (f *fakePlaylists) SetPlaylistEditors(_ context.Context, actor identity.Actor, req ops.SetPlaylistEditorsRequest) (ops.SetPlaylistEditorsResponse, error) {
+	return answer[ops.SetPlaylistEditorsResponse](f.answers, &f.calls, ops.OpSetPlaylistEditors, actor, req)
+}
+
+func (f *fakePlaylists) LeavePlaylist(_ context.Context, actor identity.Actor, req ops.LeavePlaylistRequest) (ops.LeavePlaylistResponse, error) {
+	return answer[ops.LeavePlaylistResponse](f.answers, &f.calls, ops.OpLeavePlaylist, actor, req)
+}
+
+// playlistSuccesses configures every playlist operation to succeed, the
+// list with one playlist of each kind.
+func playlistSuccesses() map[ops.Op]fakeAnswer {
+	bo := ops.OtherMember{UserID: testID, DisplayName: "Bo"}
+	return map[ops.Op]fakeAnswer{
+		ops.OpListPlaylists: {resp: ops.ListPlaylistsResponse{
+			Yours: []ops.OwnPlaylist{{PlaylistID: testID, Name: "Sunday dub", SongCount: 12, Duration: 2400,
+				CoverHashes: []string{testHash}, Owned: true, Editors: []ops.OtherMember{bo}}},
+			Shared:  []ops.SharedPlaylist{{PlaylistID: testID, Name: "Rocksteady", CoverHashes: []string{}, OwnerDisplayName: "Bo"}},
+			Members: []ops.OtherMember{bo},
+		}},
+		ops.OpSetPlaylistEditors: {resp: ops.SetPlaylistEditorsResponse{}},
+		ops.OpLeavePlaylist:      {resp: ops.LeavePlaylistResponse{}},
+	}
+}
+
+// A fakeNotes is fakeAdmin's counterpart for the caller seam and the
+// album note seam.
+type fakeNotes struct {
+	answers map[ops.Op]fakeAnswer
+	calls   []fakeCall
+}
+
+func (f *fakeNotes) GetMe(_ context.Context, actor identity.Actor, _ ops.Privilege, req ops.GetMeRequest) (ops.GetMeResponse, error) {
+	return answer[ops.GetMeResponse](f.answers, &f.calls, ops.OpGetMe, actor, req)
+}
+
+func (f *fakeNotes) ListMyAlbums(_ context.Context, actor identity.Actor, _ ops.Privilege, req ops.ListMyAlbumsRequest) (ops.ListMyAlbumsResponse, error) {
+	return answer[ops.ListMyAlbumsResponse](f.answers, &f.calls, ops.OpListMyAlbums, actor, req)
+}
+
+func (f *fakeNotes) SetAlbumNote(_ context.Context, actor identity.Actor, _ ops.Privilege, req ops.SetAlbumNoteRequest) (ops.SetAlbumNoteResponse, error) {
+	return answer[ops.SetAlbumNoteResponse](f.answers, &f.calls, ops.OpSetAlbumNote, actor, req)
+}
+
+// noteSuccesses configures get_me and every album note operation to
+// succeed, the list with one album holding every field and one holding
+// the fewest.
+func noteSuccesses() map[ops.Op]fakeAnswer {
+	return map[ops.Op]fakeAnswer{
+		ops.OpGetMe: {resp: ops.GetMeResponse{DisplayName: "Ann", Admin: true}},
+		ops.OpListMyAlbums: {resp: ops.ListMyAlbumsResponse{Total: 2, Albums: []ops.NotedAlbum{
+			{AlbumID: testID, Title: "Super Ape", Artist: "Lee Perry", CoverHash: new(testHash), AddedAt: annAnchor, Source: "vinyl",
+				Note: "Quiet pressing.", Yours: true, AdderDisplayName: new("Ann")},
+			{AlbumID: testID, Title: "Blackboard Jungle", Artist: "Lee Perry", AddedAt: annAnchor, Source: "folder_admit"},
+		}}},
+		ops.OpSetAlbumNote: {resp: ops.SetAlbumNoteResponse{}},
 	}
 }
 
@@ -349,6 +418,37 @@ func grant(who identity.Identity, p ops.Privilege) Verifier {
 	}
 }
 
+// seededStore opens a new store holding the rows seed writes.
+func seededStore(t *testing.T, seed func(context.Context, *store.Tx) error) *store.Handle {
+	t.Helper()
+	h, err := store.OpenServe(t.Context(), t.TempDir(), store.ServeOptions{
+		BusyTimeout: 5 * time.Second, MigrationWait: 30 * time.Second, Keep: 1, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatalf("OpenServe: %v", err)
+	}
+	t.Cleanup(func() { _ = h.Close() })
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	if err := h.Update(ctx, seed); err != nil {
+		t.Fatalf("seed the store: %v", err)
+	}
+	return h
+}
+
+// memberMounts holds, by member, a mount that admits every request as
+// that member.
+type memberMounts map[string]http.Handler
+
+// post sends op as who and returns the status and the body.
+func (m memberMounts) post(who string, op ops.Op, body string) (int, string) {
+	req := httptest.NewRequest(http.MethodPost, mountPrefix+"/api/v1/"+string(op), strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	m[who].ServeHTTP(rec, req)
+	return rec.Code, strings.TrimSpace(rec.Body.String())
+}
+
 // admitAnn admits every request as ann, granted admin.
 func admitAnn() Verifier {
 	return grant(ann, ops.PrivilegeAdmin)
@@ -364,6 +464,8 @@ type fixture struct {
 	pics     *fakePictures
 	pass     *fakeAppPasswords
 	vol      *fakeVolume
+	lists    *fakePlaylists
+	notes    *fakeNotes
 	verified int
 	log      *bytes.Buffer
 }
@@ -377,13 +479,15 @@ func newFixture(t *testing.T, decide Verifier) *fixture {
 		pics:  &fakePictures{answers: pictureSuccesses()},
 		pass:  &fakeAppPasswords{answers: appPasswordSuccesses()},
 		vol:   &fakeVolume{answers: volumeSuccesses()},
+		lists: &fakePlaylists{answers: playlistSuccesses()},
+		notes: &fakeNotes{answers: noteSuccesses()},
 		log:   &bytes.Buffer{},
 	}
 	verify := func(w http.ResponseWriter, r *http.Request) (identity.Actor, ops.Privilege, error) {
 		f.verified++
 		return decide(w, r)
 	}
-	h, err := NewMount(f.admin, f.subs, f.pics, f.pass, f.pass, f.vol, testPrefix(t), verify, slog.New(slog.NewTextHandler(f.log, nil)))
+	h, err := NewMount(f.admin, f.subs, f.pics, f.pass, f.pass, f.vol, f.lists, f.notes, f.notes, testPrefix(t), verify, slog.New(slog.NewTextHandler(f.log, nil)))
 	if err != nil {
 		t.Fatalf("NewMount: %v", err)
 	}
@@ -398,7 +502,7 @@ func newFixture(t *testing.T, decide Verifier) *fixture {
 // operationCalls is the number of calls the seams under f have
 // received.
 func operationCalls(f *fixture) int {
-	return len(f.admin.calls) + len(f.subs.calls) + len(f.pics.calls) + len(f.pass.calls) + len(f.vol.calls)
+	return len(f.admin.calls) + len(f.subs.calls) + len(f.pics.calls) + len(f.pass.calls) + len(f.vol.calls) + len(f.lists.calls) + len(f.notes.calls)
 }
 
 // do sends one request to target, which follows the mount's v1 base

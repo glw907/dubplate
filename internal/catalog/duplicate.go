@@ -59,8 +59,10 @@ func readHeld(ctx context.Context, tx *store.Tx, test string, args []any, states
 // for an upload bound for Unlisted music, the Library's tracks and
 // submissions count too.
 func TrackHeld(ctx context.Context, tx *store.Tx, sub id.ID, audio []byte, states ...string) (bool, error) {
+	// CROSS JOIN keeps SQLite from reading every file ever uploaded: no
+	// index covers submission_files.audio_key.
 	held, err := readHeld(ctx, tx, `EXISTS (SELECT 1 FROM tracks t WHERE t.audio_key = ?2 AND t.collection_id IN (SELECT id FROM shelves))
-		OR EXISTS (SELECT 1 FROM submission_files f JOIN submissions twin ON twin.id = f.submission_id
+		OR EXISTS (SELECT 1 FROM submissions twin CROSS JOIN submission_files f ON twin.id = f.submission_id
 			WHERE f.audio_key = ?2 AND f.role = 'audio' AND f.verdict IS NULL AND twin.id != ?1
 			AND twin.state IN (STATES) AND twin.collection_id IN (SELECT id FROM shelves))`, []any{sub, audio}, states)
 	if err != nil {

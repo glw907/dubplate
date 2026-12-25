@@ -154,10 +154,11 @@ func TestVerdictKeepsNoTagsForARejectedAlbum(t *testing.T) {
 	}
 }
 
-// TestVerdictKeepsNoTagsForATwinTrack: a separate track accept refuses as
-// already in the library stores no tags, while the new track beside it,
-// accepted, keeps its own.
-func TestVerdictKeepsNoTagsForATwinTrack(t *testing.T) {
+// TestVerdictKeepsTagsForATwinTrack: a separate track accept holds as
+// already in the library stores its tags, as the new track beside it
+// does, since its mark may clear before admission. A track the gate
+// refused stores none.
+func TestVerdictKeepsTagsForATwinTrack(t *testing.T) {
 	f := newIntakeFixture(t)
 	m := member(t, f.h)
 	one, two := loudnessFixture(t, "album-1.flac"), loudnessFixture(t, "album-2.flac")
@@ -167,13 +168,14 @@ func TestVerdictKeepsNoTagsForATwinTrack(t *testing.T) {
 		t.Fatalf("first state = %q (%s), want accepted", got, eventKinds(t, f.h, first.id))
 	}
 
-	second := f.checkingWith(t, m, tracksOf(one, two), one, two)
+	damaged := flipped(loudnessFixture(t, "album-3.flac"))
+	second := f.checkingWith(t, m, tracksOf(one, two, damaged), one, two, damaged)
 	f.in.check(deadline(t), second.id)
 
 	if got := stateOf(t, f.h, second.id); got != "accepted" {
 		t.Fatalf("second state = %q (%s), want accepted", got, eventKinds(t, f.h, second.id))
 	}
-	for i, wantKept := range []bool{false, true} {
+	for i, wantKept := range []bool{true, true, false} {
 		var verdict, tags sql.NullString
 		if err := f.h.QueryRow(deadline(t), `SELECT verdict, original_tags FROM submission_files WHERE id = ?`,
 			second.files[i].id).Scan(&verdict, &tags); err != nil {

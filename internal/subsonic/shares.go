@@ -46,7 +46,7 @@ type wireShares struct {
 }
 
 func (c *call) shares() *share.Service {
-	return share.New(share.Config{Store: c.s.cfg.Store, Now: c.s.cfg.Now})
+	return share.New(share.Config{Store: c.s.cfg.Store, Now: c.s.cfg.Now, Token: c.s.cfg.ShareToken})
 }
 
 // createShare answers the one share it makes, in a shares element.
@@ -143,18 +143,25 @@ func expiry(s string) time.Time {
 	return time.UnixMilli(n)
 }
 
+// shareNotKept is the message of a share the server did not keep.
+const shareNotKept = "The server could not keep the share."
+
 // shareFailed answers err from the share service: a refused item as
 // error 50, an id the member cannot see as error 70, and any other
-// error, logged, as error 0.
+// error, logged, as error 0. A share past the member's cap is the
+// member's doing and no fault, so it is logged at INFO.
 func (c *call) shareFailed(err error) {
 	switch {
 	case errors.Is(err, share.ErrNotShareable):
 		c.fail(codeNotAuthorized, "dubplate shares one song or one album at a time.")
 	case errors.Is(err, share.ErrNotFound):
 		notFound(c)
+	case errors.Is(err, share.ErrCapped):
+		c.s.cfg.Logger.Info("subsonic: share refused", "method", c.method, "error", err)
+		c.fail(opensubsonic.CodeGeneric, shareNotKept)
 	default:
 		c.s.cfg.Logger.Error("subsonic: keep a share", "method", c.method, "error", err)
-		c.fail(opensubsonic.CodeGeneric, "The server could not keep the share.")
+		c.fail(opensubsonic.CodeGeneric, shareNotKept)
 	}
 }
 

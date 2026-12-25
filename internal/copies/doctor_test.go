@@ -29,13 +29,13 @@ func TestCopiesStatus(t *testing.T) {
 	write(broken, failedMarker)
 	write(partial, "128.ogg")
 
-	status, failed := copiesStatus(leaf, [][]byte{done, broken, partial})
+	status, failed := copiesStatus(leaf, [][]byte{done, broken, partial}, copyCapRoomy)
 	if want := "3 tracks: 1 without copies, 1 failed"; status != want || failed {
 		t.Errorf("copiesStatus = %q, %v; want %q, false", status, failed, want)
 	}
 
 	missing := filepath.Join(t.TempDir(), "copies")
-	status, failed = copiesStatus(missing, [][]byte{done})
+	status, failed = copiesStatus(missing, [][]byte{done}, copyCapRoomy)
 	if want := "1 tracks; " + missing + " absent; deployment or serve creates it"; status != want || failed {
 		t.Errorf("copiesStatus over no leaf = %q, %v; want %q, false", status, failed, want)
 	}

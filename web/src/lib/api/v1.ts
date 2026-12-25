@@ -139,6 +139,11 @@ export function demoteMember(userId: string): Promise<Result<null>> {
   return call('demote_member', { user_id: userId }, empty);
 }
 
+/** A numeric key's stored value as a number, or null for no value or one that is not whole digits. */
+export function numericSetting(value: string | undefined): number | null {
+  return value !== undefined && /^\d+$/.test(value) ? Number(value) : null;
+}
+
 export function listSettings(): Promise<Result<Setting[]>> {
   return call('list_settings', {}, (body) => listOf(body.settings, settingOf));
 }

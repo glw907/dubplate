@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
 	"net"
@@ -14,7 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glw907/dubplate/internal/apppass"
+	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/serve"
+	"github.com/glw907/dubplate/internal/store"
 	"github.com/glw907/dubplate/web"
 )
 
@@ -470,4 +474,116 @@ func TestDoctorTokenRow(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestDoctorNamesTheAppPasswordKey runs doctor twice over one
+// environment, first with the app password key file gone and then with
+// it back, and proves only the app password key row moves, that the
+// missing key fails doctor, and that doctor mints none. Fixture state:
+// a current store whose admin holds 2 live app passwords, made under
+// the key a first serve start minted, and a fixture web build, so no
+// other row fails doctor.
+func TestDoctorNamesTheAppPasswordKey(t *testing.T) {
+	orig := webBuild
+	webBuild = newFixtureBuildFS(1, 1)
+	t.Cleanup(func() { webBuild = orig })
+	environ := doctorEnviron(t)
+	stateDir := environValue(environ, "DUBPLATE_STATE_DIR")
+	seedBackupStore(t, stateDir)
+	seedDoctorAdmin(t, environ)
+	path := filepath.Join(makeAuthDir(t, stateDir), "app-passwords.key")
+	keyDoctorSeedPasswords(t, stateDir)
+	key, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("fixture state: %v", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+
+	missing, err := keyDoctorRun(environ)
+	if err == nil {
+		t.Error("doctor with no key file = nil, want a failure")
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("after doctor, Lstat %s = %v, want no file: doctor never mints", path, err)
+	}
+	if err := os.WriteFile(path, key, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	present, err := keyDoctorRun(environ)
+	if err != nil {
+		t.Errorf("doctor with the key file = %v, want nil", err)
+	}
+
+	if len(missing) != len(present) {
+		t.Fatalf("doctor printed %d lines without the key and %d with it", len(missing), len(present))
+	}
+	want := [2]string{
+		"app password key                 auth/app-passwords.key is missing; serve will mint a new key, and 2 app passwords will stop working",
+		"app password key                 ok",
+	}
+	moved := 0
+	for i := range missing {
+		// Another process can move the filesystem's free space between
+		// the two runs.
+		if missing[i] == present[i] || strings.HasPrefix(missing[i], backupFreeSpaceRow) && strings.HasPrefix(present[i], backupFreeSpaceRow) {
+			continue
+		}
+		moved++
+		if got := [2]string{missing[i], present[i]}; got != want {
+			t.Errorf("line %d without and with the key = %q, want %q", i, got, want)
+		}
+	}
+	if moved != 1 {
+		t.Errorf("%d lines moved with the key, want 1", moved)
+	}
+}
+
+// keyDoctorSeedPasswords makes 2 app passwords for the admin
+// [seedDoctorAdmin] seeded under stateDir, minting the key as serve's
+// first start does.
+func keyDoctorSeedPasswords(t *testing.T, stateDir string) {
+	t.Helper()
+	key, err := apppass.LoadKey(stateDir)
+	if err != nil {
+		t.Fatalf("LoadKey: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	h, err := store.OpenWrite(ctx, stateDir, testBackupBusy)
+	if err != nil {
+		t.Fatalf("OpenWrite: %v", err)
+	}
+	defer func() {
+		if err := h.Close(); err != nil {
+			t.Errorf("close the store: %v", err)
+		}
+	}()
+	var user identity.UserID
+	if err := h.QueryRow(ctx, `SELECT id FROM users WHERE username = 'doctoradmin'`).Scan(&user); err != nil {
+		t.Fatalf("read the admin's id: %v", err)
+	}
+	passwords := apppass.New(apppass.Config{
+		Store:  h,
+		Key:    key,
+		Cap:    func(context.Context) (int, error) { return 10, nil },
+		Now:    time.Now,
+		Logger: discardTestLogger(),
+	})
+	actor := identity.NetworkActor(identity.Identity{Address: "doctor-admin@example.test", UserID: user,
+		Username: "doctoradmin", Channel: identity.ChannelCookie}, time.Now(), "192.0.2.1")
+	for _, name := range []string{"Amperfy", "Supersonic"} {
+		if _, err := passwords.Create(ctx, actor, name); err != nil {
+			t.Fatalf("Create %s: %v", name, err)
+		}
+	}
+}
+
+// keyDoctorRun returns the lines doctor prints over environ and its
+// error.
+func keyDoctorRun(environ []string) ([]string, error) {
+	var stdout, stderr bytes.Buffer
+	err := rootFor(environ, productionRegistry(), &stdout, &stderr, "doctor").Execute()
+	return strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n"), err
 }

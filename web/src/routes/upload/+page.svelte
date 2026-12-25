@@ -329,7 +329,7 @@ operation as signed out reads as the deck's signed-out line.
 <svelte:window ondragenter={dragEnter} ondragover={dragOver} ondragleave={dragLeave} ondrop={dropped} ondragend={dragEnd} onblur={dragEnd} />
 
 <PageShell title={UPLOAD_TITLE} headingFocusable={false}>
-  <p class="[text-wrap:pretty]">
+  <p>
     {INTRO.lead}{servedSiteName()}{INTRO.accepts}<b>{INTRO.format}</b>{INTRO.middle}<b>{INTRO.size}</b>{INTRO.tail}
     {#if ios}{INTRO_IOS.lead}<b>{INTRO_IOS.zip}</b>{INTRO_IOS.tail}{/if}
   </p>
@@ -366,7 +366,7 @@ operation as signed out reads as the deck's signed-out line.
     <YourUploads />
   {/if}
   {#if empty}
-    <div class="flow [--flow-space:.75rem]">
+    <div class="flow flow-heading">
       <FilmPhoto photo={CARNIVAL_FLOAT} />
       <p class="display text-2xl">{EMPTY}</p>
     </div>

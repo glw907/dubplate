@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/glw907/dubplate/internal/catalog"
@@ -24,8 +25,8 @@ import (
 // mediaEndpoints serves audio. dubplate holds no radio station or
 // podcast, so those lists are empty.
 var mediaEndpoints = map[string]handler{
-	"stream":   stream,
-	"download": download,
+	"stream":   rateBound(stream),
+	"download": rateBound(download),
 
 	"getInternetRadioStations": empty("internetRadioStations"),
 	"getPodcasts":              empty("podcasts"),
@@ -179,11 +180,14 @@ func (c *call) openRoot(rel string) (*os.Root, error) {
 	return library.OpenRoot(rel)
 }
 
+// unreadableFile is error 0's message for a file the server cannot send.
+const unreadableFile = "The server could not read the file."
+
 // unreadable answers a file the store names that the server cannot open
 // under its collection's root, as error 0, and logs why.
 func (c *call) unreadable(err error) {
 	c.s.cfg.Logger.Error("subsonic: open a library file", "method", c.method, "id", c.query.Get("id"), "error", err)
-	c.fail(opensubsonic.CodeGeneric, "The server could not read the file.")
+	c.fail(opensubsonic.CodeGeneric, unreadableFile)
 }
 
 // serveFile answers f's original, as [call.serveOpened] does. attach
@@ -240,9 +244,10 @@ func (c *call) counted(sent volume.Source) (http.ResponseWriter, func()) {
 }
 
 // openRegular opens name under root when it is a regular file, and
-// closes it again when not.
+// closes it again when not. Its O_NONBLOCK keeps a FIFO at name from
+// holding the open, which would otherwise wait for a writer.
 func openRegular(root *os.Root, name string) (*os.File, fs.FileInfo, error) {
-	file, err := root.Open(name)
+	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -2,6 +2,59 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#357** Rule on a track that stays marked held after the upload it was held against is rejected `#bug` `#upload` *(2026-12-16 → 2026-12-23)*
+  A track the gate marks held against another member's accepted upload stays marked `already_in_library` if that upload
+  is later rejected. `admit-tracks` (PR #108) extended the spec's "on its way from intake's accepted rows" rule to the
+  Library, which widens the case. It needs Geoff's ruling on whether the mark clears.
+  Geoff ruled on 2026-12-17 that the mark clears when the upload it was held against is finally rejected, and not on a pause.
+  Done: PR #175, task `held-mark`; `TestHeldMarkClears` passes.
+
+- [x] **#370** Drop a member's Vorbis-comment picture when admission replaces the cover `#bug` `#pipeline` *(2026-12-16 → 2026-12-23)*
+  A picture a member embeds in a Vorbis comment (`METADATA_BLOCK_PICTURE`, `COVERART`, `COVERARTMIME`) survives admission, because `tagio.Write` keeps every comment no field owns (`internal/engine/tagio/write.go:110-120`). Admission kept these comments before `cover-in-files`, and the fix needs new `tagio` behavior: either `Write` drops those keys when it replaces pictures, or admission's tag set owns them. `APPLICATION` blocks and bytes after the last frame are worth the same check. Found by `cover-in-files`' security review (PR #110, High).
+  Geoff ruled on 2026-12-17 that `tagio.Write` drops those three keys when it replaces pictures, so every caller is fixed at one point.
+  Done: PR #179, task `vorbis-pictures`. The other containers are #455.
+
+- [x] **#392** Bound the cover-sizing queue before `shares` serves art `#bug` `#security` *(2026-12-18 → 2026-12-23)*
+  `internal/pictures/size.go` reads the whole file before it waits for the one sizing slot, so many concurrent requests at distinct sizes queue with no bound, each holding up to 10 MB, and starve every member's sized covers. It must be fixed before the `shares` task serves art to anyone holding a link. The fix takes the slot, or a waiter bound like `maxSearches` in `internal/pictures/search.go`, before the file read, and answers busy past it. Found by the `art` review (PR #131); its four Lows stay in that body.
+  Done: PR #177, task `sizing-bound`; `TestSizingQueueBound` passes. The share pool is #445.
+
+- [x] **#405** Give an admin on a phone a way to the admin pages `#bug` `#infra` *(2026-12-19 → 2026-12-23)*
+  No answer tells the web client who is an admin, and below 640px no nav control reaches the admin pages (`SiteHeader`), so an admin on a phone cannot get to either page. #387 covers only the mark's 44px target. Found by the `admin-pages` review (PR #137).
+  Done: PRs #172 and #176: `get_me` and the header's menus.
+
+- [x] **#409** Prune `app_password_uses` and the `served` history `#improvement` `#infra` *(2026-12-19 → 2026-12-23)*
+  `app_password_uses` rows are never pruned (`internal/apppass/verify.go`), and `served` keeps 8 days of per-track rows but is pruned only when audio is served (`internal/volume`), so both tables grow on a quiet box. Found by PRs #125 and #133.
+  Done: PR #146, task `prune-history`; `cmd/dubplate-server/prunewire.go`.
+
+- [x] **#280** `AdminPage` has no snippet before its `h1`, so the setup pages can't use the shared shell. #refactor
+  #web *(2026-12-13 → 2026-12-23)*
+  A snippet would also give them its focus rule and status states. Found by `setup-pages` (PR #65).
+  Done: PR #144: `PageShell.svelte` renders a `before` snippet ahead of its `h1`.
+
+- [x] **#274** `Alert.svelte` and `feedback.ts` have no success tone. #feature #web *(2026-12-13 → 2026-12-23)*
+  The covers page's connected line should go through the component layer. Found by `covers-admin` (PR #63).
+  Done: PR #155: `Alert.svelte` and `feedback.ts` carry a `success` tone.
+
+- [x] **#260** `request.ts`'s `post()` drops `error.rejects`, so `submissions.ts` keeps its own fetch. #feature #web
+  *(2026-12-13 → 2026-12-23)*
+  A `refused` result that carries the error body would let it reuse `post()` and its hash-routing guard. Found by
+  `uploader-ready` (PR #62).
+  Done: PR #158: `createSubmission` reads `error.rejects` through `post()`.
+
+- [x] **#314** `RowPictures` writes `row.art`, so the sleeve's cover has two owners. #refactor #web *(2026-12-13 → 2026-12-23)*
+  Let `UploadRow` or the store derive it. Found by `uploader-pictures` (PR #79).
+  Done: PR #154: `RowPictures.svelte` no longer assigns `row.art`.
+
+- [x] **#281** The terms links on "Covers and photos" repeat `ExternalLink`'s markup. #refactor #web *(2026-12-13 → 2026-12-23)*
+  Use the component. Found by `setup-pages` (PR #65).
+  Done: PR #164: the terms links use `ExternalLink`.
+
+- [x] **#276** `settingWrites`, `politeAnnouncement`, and `resettingAfter` sit in `web/scripts/rendered/covers.ts`.
+  #tidy #rendered *(2026-12-13 → 2026-12-23)*
+  Move them into `rows.ts`, beside `run.ts`'s unexported `apiWrites` and `announced`, so page modules share them.
+  Found by `covers-admin` (PR #63).
+  Done: PR #174: the three helpers are in `rows.ts`.
+
 - [x] **#421** Fix record 0091's text in the member-state research file `#bug` `#streamer` *(2026-12-20 → 2026-12-21)*
   `docs/research/2026-12-19-member-state.md`, "Proposed records" item 0091, still holds the text before Geoff's 2026-12-20 ruling, so `recmatch 0091` prints `no match` against the accepted `docs/decisions/0091-*.md`. Any later task or check that runs `recmatch 0091` fails until the research text matches. Found by `schema` (PR #141).
   Done: research item 0091's Decision text now equals `docs/decisions/0091-*.md`; `recmatch 0091` prints `match`.

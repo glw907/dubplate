@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/glw907/dubplate/internal/apppass"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/store"
 )
@@ -18,11 +21,22 @@ import (
 var shareNow = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 
 // shareServer is the music API over l, signed in as member, at a fixed
-// clock and public URL.
-func (l *library) shareServer() *Server {
+// clock and public URL, deriving share tokens under an app password key
+// minted for the test.
+func (l *library) shareServer(t *testing.T) *Server {
+	t.Helper()
 	s := l.server()
 	s.cfg.PublicURL = "https://music.example.invalid"
 	s.cfg.Now = func() time.Time { return shareNow }
+	stateDir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(stateDir, "auth"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	key, err := apppass.LoadKey(stateDir)
+	if err != nil {
+		t.Fatalf("LoadKey: %v", err)
+	}
+	s.cfg.ShareToken = key.ShareToken
 	return s
 }
 
@@ -90,6 +104,31 @@ func oneShare(t *testing.T, got shareAnswer) decodedShare {
 	return got.Shares.Share[0]
 }
 
+// TestShareStoreNoKey proves a server with no key to derive a share's
+// token makes no share and lists none: createShare answers error 0 and
+// writes no row, and getShares answers an empty list though a share made
+// under a key stands. Fixture state: populated, with one share member
+// made under the key before the keyless requests.
+func TestShareStoreNoKey(t *testing.T) {
+	l := openLibrary(t)
+	oneShare(t, callShare(t, l.shareServer(t), "createShare", "id="+l.blueTrain.String()))
+	s := l.shareServer(t)
+	s.cfg.ShareToken = nil
+
+	wantFailed(t, callShare(t, s, "createShare", "id="+l.blueOne.String()), 0, "The server could not keep the share.")
+	var rows int
+	if err := l.h.QueryRow(deadline(t), `SELECT count(*) FROM shares`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 {
+		t.Errorf("shares rows = %d, want only the 1 made under the key", rows)
+	}
+	got := callShare(t, s, "getShares", "")
+	if got.Status != "ok" || got.Shares == nil || len(got.Shares.Share) != 0 {
+		t.Errorf("getShares with no key = %+v, want ok with no share", got)
+	}
+}
+
 // ms is t as createShare's expires parameter, milliseconds since 1970.
 func ms(t time.Time) string { return strconv.FormatInt(t.UnixMilli(), 10) }
 
@@ -98,7 +137,7 @@ func ms(t time.Time) string { return strconv.FormatInt(t.UnixMilli(), 10) }
 // Tape shelf, and other's private Secret shelf is hidden from them.
 func TestShareBounds(t *testing.T) {
 	l := openLibrary(t)
-	s := l.shareServer()
+	s := l.shareServer(t)
 	const oneItem = "dubplate shares one song or one album at a time."
 
 	refused := []struct {
@@ -185,14 +224,14 @@ func TestShareBounds(t *testing.T) {
 // and the pauses written as the share route will write them.
 func TestShareLifecycle(t *testing.T) {
 	l := openLibrary(t)
-	s := l.shareServer()
+	s := l.shareServer(t)
 	made := oneShare(t, callShare(t, s, "createShare", "id="+l.blueTrain.String()+"&description=Side+one"))
 	mine := mustID(made.ID)
 
 	theirs := id.New()
 	if err := l.h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO shares (id, user_id, token, lookup, track_id, album_id, description, created_at, expires_at, pause_at)
-			VALUES (?, ?, zeroblob(16), zeroblob(32), NULL, ?, '', 1, 2, 50)`, theirs, mustID("e0000000000000000000000000000002"), l.blueTrain)
+		_, err := tx.Exec(ctx, `INSERT INTO shares (id, user_id, lookup, track_id, album_id, description, created_at, expires_at, pause_at)
+			VALUES (?, ?, zeroblob(32), NULL, ?, '', 1, 2, 50)`, theirs, mustID("e0000000000000000000000000000002"), l.blueTrain)
 		return err
 	}); err != nil {
 		t.Fatalf("plant other's share: %v", err)
@@ -316,7 +355,7 @@ func TestShareLink(t *testing.T) {
 // 200 runes. Fixture state: populated, a song member can see.
 func TestShareDescription(t *testing.T) {
 	l := openLibrary(t)
-	s := l.shareServer()
+	s := l.shareServer(t)
 	raw := "Side\u202e one\x07\n\xff" + strings.Repeat("é", 300)
 	got := oneShare(t, callShare(t, s, "createShare", "id="+l.blueOne.String()+"&description="+url.QueryEscape(raw)))
 	if want := "Side one" + strings.Repeat("é", 192); got.Description != want {

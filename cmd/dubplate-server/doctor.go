@@ -53,9 +53,10 @@ func runDoctor(ctx context.Context, environ []string, reg *config.Registry, stdo
 		stored  settings.Facts
 		history jobs.Facts
 		audio   copies.Facts
+		sealed  apppass.Facts
 	)
 	storeRow, report := store.Doctor(ctx, environ,
-		roster.Reader(environ), volume.Reader(), stored.Reader(), history.Reader(), audio.Reader())
+		roster.Reader(environ), volume.Reader(), stored.Reader(), history.Reader(), audio.Reader(), sealed.Reader())
 
 	wall := registryRows(environ, reg, rowStatuses(loadErr))
 	for i, row := range wall {
@@ -71,7 +72,7 @@ func runDoctor(ctx context.Context, environ []string, reg *config.Registry, stdo
 		unidecode.DoctorRows(stateDir),
 		serve.DoctorRows(ctx, environ, cfg),
 		webDoctorRows(environ, cfg),
-		addressCountRows(cfg),
+		appPasswordRows(cfg, stateDir, report, sealed),
 		intake.DoctorRows(cfg, report, volume),
 		copies.DoctorRows(ctx, stateDir, report, audio),
 		settingRows(environ, reg, report, stored),
@@ -90,16 +91,16 @@ func runDoctor(ctx context.Context, environ []string, reg *config.Registry, stdo
 	return nil
 }
 
-// addressCountRows returns the row that says whether the admin's app
-// password list counts addresses, read from the trusted-proxy class
-// serve reads. A refused class leaves the row unchecked, since the
-// client ip row already fails on it.
-func addressCountRows(cfg *config.Config) []doctor.Row {
-	if cfg == nil {
-		return apppass.DoctorRows(false, false)
+// appPasswordRows returns the app password rows, with serve's mode read
+// from the trusted-proxy class serve reads. A refused class leaves the
+// addresses row unchecked, since the client ip row already fails on it.
+func appPasswordRows(cfg *config.Config, stateDir string, report store.Report, sealed apppass.Facts) []doctor.Row {
+	var checked, trusted bool
+	if cfg != nil {
+		proxy, err := serve.ParseTrustedProxy(cfg)
+		checked, trusted = err == nil, proxy.Trusted()
 	}
-	proxy, err := serve.ParseTrustedProxy(cfg)
-	return apppass.DoctorRows(err == nil, proxy.Trusted())
+	return apppass.DoctorRows(checked, trusted, stateDir, report, sealed)
 }
 
 // settingRows returns the settings rows, with the picture source switch

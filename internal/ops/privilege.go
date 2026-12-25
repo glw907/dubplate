@@ -66,6 +66,14 @@ var privileges = map[Op]Privilege{
 	OpSetAppPasswordCap: PrivilegeAdmin,
 
 	OpServedVolume: PrivilegeAdmin,
+
+	OpListPlaylists:      PrivilegeMember,
+	OpSetPlaylistEditors: PrivilegeMember,
+	OpLeavePlaylist:      PrivilegeMember,
+
+	OpGetMe:        PrivilegeMember,
+	OpListMyAlbums: PrivilegeMember,
+	OpSetAlbumNote: PrivilegeMember,
 }
 
 // PrivilegeOf returns the privilege op requires and reports whether op

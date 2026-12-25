@@ -161,7 +161,7 @@ layout's skip-link target (W3.6), and is busy until the share is read.
     {#if share.paused}
       <Alert id="outcome" tone="warning">{SHARE_PAUSED}</Alert>
     {/if}
-    <section aria-labelledby="tracks-heading" class="card bg-base-200 flow p-4 [--flow-space:0.5rem] sm:p-5">
+    <section aria-labelledby="tracks-heading" class="card bg-base-200 flow flow-row p-4 sm:p-5">
       <h2 id="tracks-heading" class="display text-xl">{TRACKS_HEADING}</h2>
       <Tracklist tracks={share.tracks} artist={share.artist} {token} playable={!share.paused} {mp3} />
     </section>

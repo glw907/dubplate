@@ -79,10 +79,10 @@ const probeRowLines = 4
 // doctor's line-count assertions, storeRowLines's own precedent.
 const musicVolumeRowLines = 1
 
-// appPasswordRowLines is the app password addresses row's fixed
-// contribution to doctor's line-count assertions, storeRowLines's own
-// precedent.
-const appPasswordRowLines = 1
+// appPasswordRowLines is the app password addresses and app password
+// key rows' fixed contribution to doctor's line-count assertions: each
+// prints one line whatever its state.
+const appPasswordRowLines = 2
 
 // copiesRowLines is the ffmpeg and lossy copies rows' fixed
 // contribution to doctor's line-count assertions: each prints one line
@@ -95,8 +95,11 @@ const (
 	lossyCopiesDoctorRow = "lossy copies"
 )
 
-// appPasswordDoctorRow is the app password addresses row's name.
-const appPasswordDoctorRow = "app password addresses"
+// The app password rows' names, which follow the web row.
+const (
+	appPasswordDoctorRow    = "app password addresses"
+	keyDoctorAppPasswordRow = "app password key"
+)
 
 func TestDoctorCmd(t *testing.T) {
 	tests := []struct {
@@ -287,18 +290,9 @@ func TestDoctorCmd(t *testing.T) {
 				li++
 			}
 
-			// The app password addresses row follows the web row.
-			if li >= len(lines) {
-				t.Fatalf("stdout ran out of lines before the app password addresses row")
-			}
-			if wantPrefix := fmt.Sprintf("%-32s", appPasswordDoctorRow); !strings.HasPrefix(lines[li], wantPrefix) {
-				t.Errorf("app password addresses row %d = %q, want prefix %q", li, lines[li], wantPrefix)
-			}
-			li++
-
-			// The music volume row follows, then the copies rows close the
-			// fixed-count rows.
-			for _, key := range []string{musicVolumeDoctorRow, ffmpegDoctorRow, lossyCopiesDoctorRow} {
+			// The app password rows follow the web row, then the music
+			// volume row, and the copies rows close the fixed-count rows.
+			for _, key := range []string{appPasswordDoctorRow, keyDoctorAppPasswordRow, musicVolumeDoctorRow, ffmpegDoctorRow, lossyCopiesDoctorRow} {
 				if li >= len(lines) {
 					t.Fatalf("stdout ran out of lines before the %s row", key)
 				}

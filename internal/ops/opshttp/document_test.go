@@ -185,7 +185,7 @@ func operationNames(t *testing.T) []ops.Op {
 // so a name the table admits always has a route behind it.
 func TestRoutesCoverThePrivilegeTable(t *testing.T) {
 	var declared []ops.Op
-	for _, file := range []string{"../admin.go", "../submissions.go", "../pictures.go", "../apppass.go", "../volume.go"} {
+	for _, file := range []string{"../admin.go", "../submissions.go", "../pictures.go", "../apppass.go", "../volume.go", "../playlist.go", "../me.go", "../note.go"} {
 		for _, name := range goConstants(t, file, "Op") {
 			declared = append(declared, ops.Op(name))
 		}
@@ -193,8 +193,9 @@ func TestRoutesCoverThePrivilegeTable(t *testing.T) {
 	slices.Sort(declared)
 	if !slices.Contains(declared, ops.OpListMembers) || !slices.Contains(declared, ops.OpCancelSubmission) ||
 		!slices.Contains(declared, ops.OpUploadPicture) || !slices.Contains(declared, ops.OpCreateAppPassword) ||
-		!slices.Contains(declared, ops.OpServedVolume) {
-		t.Fatalf("read %v from package ops, want the Op constants of all five files", declared)
+		!slices.Contains(declared, ops.OpServedVolume) || !slices.Contains(declared, ops.OpListPlaylists) ||
+		!slices.Contains(declared, ops.OpGetMe) || !slices.Contains(declared, ops.OpSetAlbumNote) {
+		t.Fatalf("read %v from package ops, want the Op constants of all eight files", declared)
 	}
 	if got := operationNames(t); !slices.Equal(got, declared) {
 		t.Errorf("routes = %v, want %v", got, declared)
@@ -240,6 +241,14 @@ var requestSamples = map[ops.Op]string{
 	ops.OpSetAppPasswordCap:   `{"user_id":"` + testHandle + `","cap":3}`,
 
 	ops.OpServedVolume: `{}`,
+
+	ops.OpListPlaylists:      `{}`,
+	ops.OpSetPlaylistEditors: `{"playlist_id":"` + testHandle + `","user_ids":["` + testHandle + `"]}`,
+	ops.OpLeavePlaylist:      `{"playlist_id":"` + testHandle + `"}`,
+
+	ops.OpGetMe:        `{}`,
+	ops.OpListMyAlbums: `{"all":true,"search":"super ape","offset":50}`,
+	ops.OpSetAlbumNote: `{"album_id":"` + testHandle + `","note":"Quiet pressing."}`,
 }
 
 // TestDocument_PathsMatchTheCatalogBothWays proves every operation the
@@ -547,7 +556,7 @@ func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 	d := loadDocument(t, false)
 	parity := map[string][]any{
 		"Empty":                {ops.RemoveMemberResponse{}, ops.DemoteMemberResponse{}, ops.RemoveMyAppPasswordResponse{}, ops.RemoveAppPasswordResponse{}, ops.SetAppPasswordCapResponse{}},
-		"EmptyRequest":         {ops.ListMembersRequest{}, ops.ListSettingsRequest{}, ops.ListSubmissionsRequest{}, ops.ListSourceTokensRequest{}, ops.ListMyAppPasswordsRequest{}, ops.ListAppPasswordsRequest{}, ops.ServedVolumeRequest{}},
+		"EmptyRequest":         {ops.ListMembersRequest{}, ops.ListSettingsRequest{}, ops.ListSubmissionsRequest{}, ops.ListSourceTokensRequest{}, ops.ListMyAppPasswordsRequest{}, ops.ListAppPasswordsRequest{}, ops.ServedVolumeRequest{}, ops.ListPlaylistsRequest{}, ops.GetMeRequest{}},
 		"Member":               {ops.Member{}},
 		"ListMembersResponse":  {ops.ListMembersResponse{}},
 		"AddMemberRequest":     {ops.AddMemberRequest{}},
@@ -604,10 +613,23 @@ func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 
 		"VolumeRow":            {ops.VolumeRow{}},
 		"ServedVolumeResponse": {ops.ServedVolumeResponse{}},
+
+		"OtherMember":               {ops.OtherMember{}},
+		"OwnPlaylist":               {ops.OwnPlaylist{}},
+		"SharedPlaylist":            {ops.SharedPlaylist{}},
+		"ListPlaylistsResponse":     {ops.ListPlaylistsResponse{}},
+		"SetPlaylistEditorsRequest": {ops.SetPlaylistEditorsRequest{}},
+		"LeavePlaylistRequest":      {ops.LeavePlaylistRequest{}},
+
+		"GetMeResponse":        {ops.GetMeResponse{}},
+		"ListMyAlbumsRequest":  {ops.ListMyAlbumsRequest{}},
+		"NotedAlbum":           {ops.NotedAlbum{}},
+		"ListMyAlbumsResponse": {ops.ListMyAlbumsResponse{}},
+		"SetAlbumNoteRequest":  {ops.SetAlbumNoteRequest{}},
 	}
 	// Each of these has no struct of its own: a pattern-checked string, a
 	// nullable wrapper, or the error body the next block checks.
-	notStructs := []string{"Handle", "UserID", "SubmissionID", "NullableReason", "ErrorBody", "PictureHash", "NullableString", "AppPasswordID"}
+	notStructs := []string{"Handle", "UserID", "SubmissionID", "NullableReason", "ErrorBody", "PictureHash", "NullableString", "AppPasswordID", "PlaylistID", "CoverHashes", "AlbumID"}
 	for name := range d.doc.Components.Schemas {
 		if _, ok := parity[name]; !ok && !slices.Contains(notStructs, name) {
 			t.Errorf("document schema %s has no Go type in the parity map", name)
@@ -688,6 +710,10 @@ func exchange(t *testing.T, op ops.Op, body string, err error) *httptest.Respons
 			f.pass.answers[op] = fakeAnswer{err: err}
 		case f.vol.answers[op] != fakeAnswer{}:
 			f.vol.answers[op] = fakeAnswer{err: err}
+		case f.lists.answers[op] != fakeAnswer{}:
+			f.lists.answers[op] = fakeAnswer{err: err}
+		case f.notes.answers[op] != fakeAnswer{}:
+			f.notes.answers[op] = fakeAnswer{err: err}
 		default:
 			f.admin.answers[op] = fakeAnswer{err: err}
 		}
@@ -811,6 +837,13 @@ func TestDocument_MalformedRequestsFailTheDocument(t *testing.T) {
 		{ops.OpCreateAppPassword, `{"name":7}`},
 		{ops.OpRemoveMyAppPassword, `{}`},
 		{ops.OpRemoveMyAppPassword, `{"app_password_id":"XYZ"}`},
+		{ops.OpSetPlaylistEditors, `{"playlist_id":"` + testHandle + `"}`},
+		{ops.OpSetPlaylistEditors, `{"playlist_id":"` + testHandle + `","user_ids":["XYZ"]}`},
+		{ops.OpLeavePlaylist, `{}`},
+		{ops.OpListMyAlbums, `{"offset":-1}`},
+		{ops.OpListMyAlbums, `{"all":"yes"}`},
+		{ops.OpSetAlbumNote, `{"album_id":"` + testHandle + `"}`},
+		{ops.OpSetAlbumNote, `{"album_id":"` + testHandle + `","note":null}`},
 	} {
 		if err := d.checkRequest(t.Context(), tt.op, tt.body); err == nil {
 			t.Errorf("%s accepted the malformed request %s", tt.op, tt.body)

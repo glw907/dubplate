@@ -1230,6 +1230,8 @@ var servedDocuments = map[string]string{
 	"upload.html":              "/dubplate/upload",
 	"covers-and-photos.html":   "/dubplate/covers-and-photos",
 	"set-up.html":              "/dubplate/set-up",
+	"albums.html":              "/dubplate/albums",
+	"playlists.html":           "/dubplate/playlists",
 	"app-passwords.html":       "/dubplate/app-passwords",
 	"app-passwords/admin.html": "/dubplate/app-passwords/admin",
 	"listening-volume.html":    "/dubplate/listening-volume",
@@ -1237,7 +1239,7 @@ var servedDocuments = map[string]string{
 }
 
 // checkDocumentSet reports a failure unless buildFS's documents are
-// exactly the four the routes serve. It runs first in each document
+// exactly the ones the routes serve. It runs first in each document
 // check, so a check cannot pass over an empty set.
 func checkDocumentSet(buildFS fs.FS) string {
 	var got []string
@@ -1280,6 +1282,8 @@ func webFSHandler(environ []string, stateDir string, buildFS fs.FS) (http.Handle
 	shell.Register(webapp.UploadRouteName, routes.Upload)
 	shell.Register(webapp.CoversAndPhotosRouteName, routes.CoversAndPhotos)
 	shell.Register(webapp.SetUpRouteName, routes.SetUp)
+	shell.Register(webapp.AlbumsRouteName, routes.Albums)
+	shell.Register(webapp.PlaylistsRouteName, routes.Playlists)
 	appPasswords := http.NewServeMux()
 	appPasswords.Handle("/dubplate"+webapp.AdminAppPasswordsPath, routes.AppPasswordsAdmin)
 	appPasswords.Handle("/", routes.AppPasswords)
@@ -1488,6 +1492,8 @@ func checkServedTiersAndCache(t *testing.T, buildFS fs.FS) []string {
 		"upload.html":              "no-store",
 		"covers-and-photos.html":   "no-store",
 		"set-up.html":              "no-store",
+		"albums.html":              "no-store",
+		"playlists.html":           "no-store",
 		"app-passwords.html":       "no-store",
 		"app-passwords/admin.html": "no-store",
 		"listening-volume.html":    "no-store",

@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
@@ -17,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/glw907/dubplate/internal/catalog"
@@ -36,6 +36,9 @@ const listenerCookie = "dubplate_listener"
 // listenerLength is a listener cookie's length: 16 random bytes in
 // unpadded base64url.
 const listenerLength = 22
+
+// tokenLength is a link token's length: 16 bytes in unpadded base64url.
+const tokenLength = 22
 
 // coverSide is the longer side, in pixels, of the cover a share answers.
 const coverSide = 600
@@ -92,7 +95,9 @@ func NewRoute(cfg RouteConfig) http.Handler {
 // A standing is a share that a request's token names and that stands:
 // it is not deleted, has not expired, and its owner is a live member.
 type standing struct {
-	id           id.ID
+	id id.ID
+	// token is the link's secret, which the store does not hold.
+	token        string
 	track, album id.ID
 	owner        string
 	ownerName    string
@@ -152,32 +157,32 @@ func (rt *route) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // resolve returns the standing share token names, or errGone. The token
-// finds its row by its SHA-256, and the two secrets are then compared in
-// constant time.
+// finds its row by its SHA-256 alone: the store keeps no token to
+// compare (record 0093), and a match on a 256-bit hash of a 128-bit
+// secret is the token itself. Only the text a link carries is a token:
+// the decoder skips line breaks, so the length is checked on the text. It
+// reads no key, so a share made under a replaced key still serves until
+// it expires.
 func (rt *route) resolve(ctx context.Context, token string) (standing, error) {
 	secret, err := base64.RawURLEncoding.Strict().DecodeString(token)
-	if err != nil || len(secret) != 16 {
+	if err != nil || len(token) != tokenLength {
 		return standing{}, errGone
 	}
 	lookup := sha256.Sum256(secret)
-	var sh standing
-	var stored []byte
+	sh := standing{token: token}
 	var track, album sql.Null[id.ID]
 	var expires int64
 	var pausedAt sql.NullInt64
-	err = rt.cfg.Store.QueryRow(ctx, `SELECT s.id, s.token, s.track_id, s.album_id, s.description, s.expires_at, s.paused_at,
+	err = rt.cfg.Store.QueryRow(ctx, `SELECT s.id, s.track_id, s.album_id, s.description, s.expires_at, s.paused_at,
 			u.username, u.display_name, u.address
 		FROM shares s JOIN users u ON u.id = s.user_id
 		WHERE s.lookup = ? AND s.deleted_at IS NULL AND u.tombstoned_at IS NULL`, lookup[:]).
-		Scan(&sh.id, &stored, &track, &album, &sh.description, &expires, &pausedAt, &sh.owner, &sh.ownerName, &sh.ownerAddress)
+		Scan(&sh.id, &track, &album, &sh.description, &expires, &pausedAt, &sh.owner, &sh.ownerName, &sh.ownerAddress)
 	if errors.Is(err, sql.ErrNoRows) {
 		return standing{}, errGone
 	}
 	if err != nil {
 		return standing{}, err
-	}
-	if subtle.ConstantTimeCompare(stored, secret) != 1 {
-		return standing{}, errGone
 	}
 	sh.expires = store.TimeFromMicros(expires)
 	if !rt.cfg.Now().Before(sh.expires) {
@@ -187,26 +192,25 @@ func (rt *route) resolve(ctx context.Context, token string) (standing, error) {
 	return sh, nil
 }
 
-// listener returns the request's listener cookie, or a new one, set on
-// the answer, when the request carries none that is well formed. A
-// request with no cookie is a new listener.
+// listener returns the request's listener cookie. A request that carries
+// none that is well formed is given a new one on its answer, and listener
+// returns "": the new value counts only once a request brings it back.
 func (rt *route) listener(w http.ResponseWriter, r *http.Request) string {
 	if c, err := r.Cookie(listenerCookie); err == nil && wellFormed(c.Value) {
 		return c.Value
 	}
 	raw := make([]byte, 16)
 	_, _ = rand.Read(raw) // crypto/rand.Read never returns an error
-	value := base64.RawURLEncoding.EncodeToString(raw)
 	http.SetCookie(w, &http.Cookie{
 		Name:     listenerCookie,
-		Value:    value,
+		Value:    base64.RawURLEncoding.EncodeToString(raw),
 		Path:     rt.cfg.Prefix + "/" + RouteName + "/",
 		MaxAge:   int(maxLife / time.Second),
 		Secure:   true,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 	})
-	return value
+	return ""
 }
 
 // wellFormed reports whether v could be a listener cookie the route
@@ -406,7 +410,7 @@ func (rt *route) audio(w http.ResponseWriter, r *http.Request, sh standing, raw,
 	gate := w
 	if r.Method == http.MethodGet {
 		gate = &audioGate{ResponseWriter: w, rt: rt, count: func() error {
-			return rt.listen(ctx, sh, listenerKey(rt.cfg.ClientIP(r), listener))
+			return rt.listen(ctx, sh, listenerKey(sh.token, rt.cfg.ClientIP(r), listener))
 		}}
 	}
 	counted := rt.cfg.Meter.CountShare(gate, r, sh.id, track)
@@ -477,9 +481,11 @@ func (rt *route) missingCopy(w http.ResponseWriter, err error) {
 	answerState(w, http.StatusNotFound, "not_ready")
 }
 
-// openRegular opens name under root when it is a regular file.
+// openRegular opens name under root when it is a regular file. Its
+// O_NONBLOCK keeps a FIFO at name from holding the open, which would
+// otherwise wait for a writer.
 func openRegular(root *os.Root, name string) (*os.File, fs.FileInfo, error) {
-	file, err := root.Open(name)
+	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -531,13 +537,17 @@ func answerJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// listenerKey is what a listener is counted by: the SHA-256 of their
-// cookie and the key their client address is limited under. A cookie
+// listenerKey is what a listener is counted by: the SHA-256 of the
+// share's token, their cookie, and the key their client address is
+// limited under. The token, which the store does not hold, keeps the
+// address from being guessed back out of a stored key. A cookie
 // copied to other networks then counts once on each, so a value a
 // script fixes cannot stand for a crowd; a phone that changes networks
-// counts twice, which pauses a share sooner, never later.
-func listenerKey(address, cookie string) []byte {
-	key := sha256.Sum256([]byte(addressKey(address) + "\n" + cookie))
+// counts twice, which pauses a share sooner, never later. With no cookie
+// the address key counts alone, so every cookieless listener behind one
+// address is one listener.
+func listenerKey(token, address, cookie string) []byte {
+	key := sha256.Sum256([]byte(token + "\n" + addressKey(address) + "\n" + cookie))
 	return key[:]
 }
 

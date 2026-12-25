@@ -6,8 +6,8 @@ copy. Where the browser refuses the clipboard, the press focuses and
 selects the field's text instead, so the admin can copy it by hand.
 -->
 <script lang="ts">
-  import { announce } from '#lib/announcer.svelte.js';
-  import { COPIED_VALUE, COPY_VALUE } from '#lib/copy/setup.js';
+  import { createCopyPress } from '#lib/components/copy-press.svelte.js';
+  import { COPIED_VALUE, COPY_VALUE } from '#lib/copy/deck.js';
 
   interface Props {
     value: string;
@@ -17,30 +17,14 @@ selects the field's text instead, so the admin can copy it by hand.
 
   let { value, label }: Props = $props();
 
-  const COPIED_MS = 2_000;
-
-  // Each copy stamps a new press, so a second copy within two seconds
-  // restarts the "Copied" timer rather than inheriting the first one's.
-  let press = $state(0);
-  const copied = $derived(press > 0);
+  const press = createCopyPress();
   let field = $state<HTMLInputElement | null>(null);
 
-  $effect(() => {
-    if (press === 0) return;
-    const timer = setTimeout(() => (press = 0), COPIED_MS);
-    return () => clearTimeout(timer);
-  });
-
-  async function copy(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(value);
-    } catch {
+  function copy(): Promise<void> {
+    return press.copy(value, () => {
       field?.focus();
       field?.select();
-      return;
-    }
-    press += 1;
-    announce(COPIED_VALUE, 'polite');
+    });
   }
 </script>
 
@@ -48,12 +32,12 @@ selects the field's text instead, so the admin can copy it by hand.
   <input
     bind:this={field}
     readonly
-    class="input join-item min-w-0 flex-1 font-mono text-[13px] sm:w-72"
+    class="input join-item mono-data min-w-0 flex-1 sm:w-72"
     {value}
     aria-label={label}
   />
   <!-- The name starts with the visible word, so a voice command that says "Copied" still finds it. -->
   <button type="button" class="btn join-item" onclick={() => void copy()}
-    >{copied ? COPIED_VALUE : COPY_VALUE}<span class="sr-only">{` ${label}`}</span></button
+    >{press.copied ? COPIED_VALUE : COPY_VALUE}<span class="sr-only">{` ${label}`}</span></button
   >
 </div>

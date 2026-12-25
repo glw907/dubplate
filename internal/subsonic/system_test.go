@@ -267,18 +267,17 @@ func TestNoAppPasswords(t *testing.T) {
 }
 
 // TestRefusalLogIsBounded proves a refused credential's log line carries
-// at most 64 runes of the sent username, so one request cannot write a
-// megabyte of log.
+// a 12-character hash however long the sent username is, so one request
+// cannot write a megabyte of log.
 func TestRefusalLogIsBounded(t *testing.T) {
 	var logs bytes.Buffer
 	s := testServer(t, &logs)
-	long := strings.Repeat("é", 70_000)
-	serve(s, http.MethodGet, "/dubplate/rest/ping?u="+long+"&t=x&s=y")
+	serve(s, http.MethodGet, "/dubplate/rest/ping?u="+strings.Repeat("é", 70_000)+"&t=x&s=y")
 	if !strings.Contains(logs.String(), "subsonic: credential refused") {
 		t.Fatalf("no refusal was logged: %s", logs.String())
 	}
-	if want := strings.Repeat("é", 64) + "..."; !strings.Contains(logs.String(), want) || strings.Contains(logs.String(), want[:len(want)-3]+"é") {
-		t.Errorf("the logged username is not cut at 64 runes: %d bytes of log", logs.Len())
+	if !strings.Contains(logs.String(), " username_sha256=035b3a423830 ") || strings.Contains(logs.String(), "é") {
+		t.Errorf("the logged username is not its hash: %d bytes of log", logs.Len())
 	}
 }
 
