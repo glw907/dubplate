@@ -35,14 +35,16 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    and playlist pages, the playlist builder, and the approvals page are in the uncommitted
    `.superpowers/brainstorm/library/` on pavilion, the only copy. `HANDOVER.md` there says what is settled, what waits
    for Geoff, and how to run them; `ARC-LOG.md` holds Geoff's rulings word for word. The clickable mockup of every
-   page is built, and so are round 2 and the ten changes Geoff asked for after it. The next step is Geoff's notes on
-   it and the open decisions below. Three specs follow: groundwork, library pages, and playlists. Pickup prompt:
+   page is built, and so are round 2 and the ten changes Geoff asked for after it. No decision on it is open. The next
+   step is any notes Geoff has, then three specs: groundwork, library pages, and playlists. Pickup prompt:
    `Continue the library mockup from .superpowers/brainstorm/library/HANDOVER.md.`
    Geoff's rulings that change what is built (2026-12-23 and 2026-12-24):
    - Every member gets a "Your music" library. This overrides `docs/specs/2026-09-11-configuration-homes-design.md:277-280`,
      which the library spec edits.
    - Any music, single songs included, can go from one library to another with the owner's approval.
-   - A star belongs to the album in one library, so the same album elsewhere has its own.
+   - A star on an artist, an album, or a song belongs to one library. `stars` is unique on artist and user today, so
+     artist stars need a schema change.
+   - A library owner's approval is on by default. The configuration-homes spec has it off, and the library spec edits it.
    - A music app connects to one library. An app password opens every library its member can see today.
    - A library has a description its owner writes. `collections` has no column for it.
    - The top bar is Your music, the group's library, and other libraries. Admin pages move to the menu under the
@@ -71,8 +73,6 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
 9. A full backlog sweep is due (`check-backlog --due`); findings #223 to #327 stay unplaced until it runs.
 
 ## Open decisions
-- `library`: whether a library owner's approval is on by default (the mockup turns it on, the configuration-homes spec
-  leaves it off), and whether a star on an artist is separate per library too.
 - The repo is public on GitHub and stays so (Geoff, 2026-11-10). Open under it: BACKLOG #96's question of whether
   the Unidecode-derived table in git history needs a lawyer's reading or a history rewrite.
 - R-6d21 overrides the settings-home rule that the server never reads its environment. Geoff may reopen it;
