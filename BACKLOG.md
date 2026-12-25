@@ -99,14 +99,20 @@ Amended by: #188 and #50, and Geoff's rulings recorded in #98: 2026-11-20 moved 
   (its `--release` names the release, and a submission that names its release is scored against that release alone),
   so what is left is the web path where the uploader or an admin pastes the link or id on a held album.
   Reworded 2026-12-20: the web paste path is still unbuilt, and the fetch-by-id references moved to the lines above.
+  Folded 2026-12-25 into spec `docs/specs/2026-12-21-decision-queue.md`: `named-release`,
+  `ask-decisions`, and `release-repair` build the server half. The page is the later web spec's, which closes this.
   Placement: milestone queue.
 - [ ] **#331** Build the repair verbs the catalog spec left out: a query over the catalog's rows and a move of an
   admitted album, as web operations for an admin (record 0070). Retag against a named release is #188's path. Source:
   `docs/specs/2026-12-14-catalog.md`. #feature #pipeline #milestone:queue (2026-12-14)
+  Folded 2026-12-25 into spec `docs/specs/2026-12-21-decision-queue.md`: `album-moves`,
+  `release-repair`, and `reports` build the server half. The page is the later web spec's, which closes this.
   Placement: milestone queue.
 - [ ] **#333** Rewrite an admitted album's files when its cover changes, so the files and the library agree again
   (hook 25; record 0080). `albums.cover_hash` names the picture in the files, and a `covers` row that differs marks
   the album. Shares the file rewrite with #188's retag. #feature #pictures #milestone:queue (2026-12-14)
+  Folded 2026-12-25 into spec `docs/specs/2026-12-21-decision-queue.md`: `repair-recovery`
+  closes this, after `repair-journal`.
   Placement: milestone queue.
 
 ### library
@@ -570,8 +576,9 @@ Items that wait for work on a named path.
   Removing `O_NONBLOCK` makes the FIFO test hang, not fail, and it relies on Linux FIFO behavior. "inside staging" names staging itself, the "outside both" row checks only the base name, and the scan test's comment claims link B without naming a mutation. Found by `folder-admit`'s review (PR #111).
   Placement: on touch `cmd/dubplate-server/folderadmit_test.go`.
 
-- [ ] **#371** Account for `cover.jpg` in the stray-file sweep and the retag `#improvement` `#pipeline` *(2026-12-16)*
-  `cover.jpg` is a library file with no `submission_files` row. A later stray-file sweep, and #333's retag, must read `albums.cover_hash` to account for it. Found by `cover-in-files`' security review (PR #110, Low).
+- [ ] **#371** Account for `cover.jpg` in the stray-file sweep `#improvement` `#pipeline` *(2026-12-16)*
+  `cover.jpg` is a library file with no `submission_files` row. A later stray-file sweep must read `albums.cover_hash` to account for it. Found by `cover-in-files`' security review (PR #110, Low).
+  Reworded 2026-12-25: the retag half is `repair-journal` in spec `docs/specs/2026-12-21-decision-queue.md`.
   Placement: on touch `internal/catalog/`.
 
 - [ ] **#372** Decide what an admitted album does when its kept picture's file is lost `#improvement` `#pipeline` *(2026-12-16)*
@@ -580,6 +587,8 @@ Items that wait for work on a named path.
 
 - [ ] **#358** Surface an admission entry that recovery cannot finish `#bug` `#pipeline` *(2026-12-16)*
   An open journal entry that recovery cannot finish stops all admission until an admin acts: a changed moved file, a held album whose files already moved, or `built_path` stored as an absolute path after a library-root change. It shows only in the log and the stall mail, with no event or doctor row of its own. Found by `admit-recovery`'s security review (PR #106, M1).
+  Folded 2026-12-25 into spec `docs/specs/2026-12-21-decision-queue.md`: `stopped-settle` and
+  `stopped-list` build the server half. The page is the later web spec's, which closes this.
   Placement: on touch `internal/intake/admit.go`.
 
 - [ ] **#359** Sync nested extras directories before the admission plan `#bug` `#pipeline` *(2026-12-16)*
@@ -1320,6 +1329,9 @@ Swept first. Each sweep places these items or drops them.
   admitted and no production album exists yet, so it is cheapest before the launch run over `~/Music` (#207). It is a
   change to record 0081 (a superseding record) and to `ExtraPath`, and moving an admitted album's extras later means
   renaming files. Found by `cover-in-files`' security review (PR #110).
+  Geoff ruled on 2026-12-21: "Artwork folder plus the keep-list."
+  Folded 2026-12-25 into spec `docs/specs/2026-12-21-decision-queue.md`: `extras-layout`
+  closes this.
   Placement: unplaced.
 
 - [ ] **#339** Bound a check's decode time across an album `#improvement` `#upload` *(2026-12-15)*

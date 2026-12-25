@@ -346,3 +346,11 @@ import('./src/lib/copy/queue.ts').then(m=>{const M=m.QUEUE||{};let bad=[],n=0;fo
 | `(cd web && node scripts/gates/g1.ts)`; `(cd web && node scripts/gates/unlayered-count.ts)` | `g1: passed, read 107 file(s), no hardcoded color found.`; `unlayered-count: passed, 1 unlayered rule(s), matching the pinned list of 1.` |
 | `grep -c 'aria-describedby' web/src/lib/components/ConfirmDialog.svelte` | `0` |
 | `ls web/src/lib/components/{Menu,ListRow,Thumb,Sleeve,EmptyState}.svelte web/src/lib/copy/memberstate.ts` | six `cannot access` lines: member-state's web lane adds them |
+
+## Ideas to put to Geoff
+
+Neither is ruled on. The web spec asks before building either.
+
+- Show the label beside the year and country on a matched release. The server already answers it.
+- Give the Fix dialog of the newer mockup (`docs/research/2026-12-24-library-mockup/`) a control that moves an album
+  between Library and Unlisted music. `move_album` is built, and that mockup draws no way to call it.

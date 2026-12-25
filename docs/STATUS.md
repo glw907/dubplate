@@ -29,8 +29,8 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
 ## Next action
 1. Milestones `catalog` and `playback` are landed: `catalog` (17 tasks, PRs #93 to #114) admits albums and brings
    in music already on disk; `playback` (23 tasks, PRs #115 to #139) lets a music app sign in and play, with app
-   passwords, listening volume, and share links. Records 0072 to 0088 are in `docs/decisions/`. Of the catalog
-   findings, only #373 still waits on Geoff's ruling.
+   passwords, listening volume, and share links. Records 0072 to 0088 are in `docs/decisions/`. No catalog
+   finding waits on Geoff's ruling.
 2. Milestone `library` has its design and no spec. The clickable mockup of every page is in
    `docs/research/2026-12-24-library-mockup/`, and no decision on it is open. Its `README.md` says how a spec uses it,
    `PAGES.md` lists every page and state, and `SPEC-NOTES.md` has the rulings and the code each one touches. The next
@@ -57,13 +57,14 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    `docs/specs/2026-12-21-launch-hardening.md` (9 tasks, PRs #160 to #163, #165, #167 to #169, #173) are fully merged.
    Member-state's findings are BACKLOG #443 to #462. Launch-hardening's are unfiled and its landed items unclosed; the
    brainstorm note lists them. #390 must land before `launch`.
-4. Draft spec `docs/specs/2026-12-21-decision-queue.md` (21 tasks) waits for a refresh against master, then Geoff's
-   approval. It is on branch `worktree-agent-ac9ef4aa781d93479` (pushed, no pull request) with its research file and
-   the settled mockup. The brainstorm note lists what the refresh covers. Open for Geoff at approval: members see
-   which admin decided (mockup call 16). On approval: `Status: approved`, a docs-only pull request, and the STATUS
-   launch prompt. It takes the rest of `queue` but slice 8, which has no spec.
-5. The workstation's Claude sign-in ends between 2026-12-28 and 2026-12-31; `claude auth login` renews it, and a chain
-   that runs past it stops.
+4. Spec `docs/specs/2026-12-21-decision-queue.md` is approved (2026-12-25) and ready for its chain: 15 server tasks,
+   none started. Its merge terms cover every task, so the chain merges without Geoff. It starts after the weekly usage
+   resets at 11 PM on 2026-12-25, Anchorage time. The ten web tasks wait in
+   `docs/research/2026-12-25-decision-queue-web-tasks.md` for a spec after the library's shared styles, and slice 8 of
+   `queue` has no spec. Launch prompt:
+   `Start the chain for docs/specs/2026-12-21-decision-queue.md by building-from-specs "Chains" with a usage ceiling of 85 percent: run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-21-decision-queue.md, by building-from-specs "Chains".`
+5. The workstation's Claude sign-in ends at 05:41 UTC on 2026-12-31; `claude auth login` renews it, and a chain that
+   runs past it stops.
 6. Spec `docs/specs/2026-12-15-launch-groundwork.md` is built (PRs #102 to #105, 2026-12-16): nothing reached
    orpheus. Its findings are BACKLOG #344 to #353; it closed #13, #106, #107, #204, and #337.
 7. Supporters, buy links, the artist's website, and each member's mark belong to `library` (#332); uploaded profile

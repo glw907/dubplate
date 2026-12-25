@@ -1,7 +1,8 @@
 # Spec: the decision queue's server
 
 Initiative: dubplate-server
-Status: draft
+Status: approved. Geoff approved it on 2026-12-25 ("All three approved, and 1 is a good example of improving on the
+mockup.").
 
 ## Intent
 
@@ -131,8 +132,8 @@ included, never resets, and stays in its own worktree. Only the chain merges.
    write; `named-release` gives the rules.
 5. A named release with the wrong number of tracks is refused before anything is stored. One that passes the check but
    that the probe can't take is cleared, and the album goes back to whoever was deciding.
-6. Rejecting an ask, `change_release`, and `move_album` need a recent sign-in, as a settings write does, through a
-   check `queue-seams` hands to `intake.Config`, since `intake` may not import `auth`.
+6. Rejecting an ask, `drop_stopped`, `change_release`, and `move_album` need a recent sign-in, as a settings write
+   does, through a check `queue-seams` hands to `intake.Config`, since `intake` may not import `auth`.
 7. A note is required to hand back, reject, or answer, and optional to ask, report, or dismiss.
 8. Ten refusals carry a Detail whose line is `mockup`'s; three that need arguments carry a typed field instead
    (`research`, "Wire shapes").
@@ -179,8 +180,8 @@ included, never resets, and stays in its own worktree. Only the chain merges.
 33. `change_release` takes the release the album already has, since `mockup`'s form opens with it filled in; the files
     are rewritten from MusicBrainz as it stands.
 34. Approved by Geoff, 2026-12-25: only `reject` and `drop_stopped`, which delete the upload, and the two repairs ask
-    for a recent sign-in. `mockup` asks
-    before any decision on an upload, but the email often gets opened later than the two-hour window.
+    for a recent sign-in. `mockup` asks before any decision on an upload, but the email often gets opened later than
+    the two-hour window.
 35. A wrong track count is refused in the form, before the album leaves the list, where `mockup` shows it afterward. A
     later drop carries no counts, and the page uses `queue-copy.js`'s `ask_dropped` and `named_dropped` lines.
 36. Approved by Geoff, 2026-12-25: `stopped-settle` and `stopped-list` close #358's server half, since `mockup` draws the
@@ -353,7 +354,8 @@ Files: `internal/intake/release*.go`, `internal/intake/probe.go`, `internal/inta
 Parent: queue-seams
 
 #188's uploader half. The release check is one unexported function that `ask-decisions` and `release-repair` also call.
-It takes the target collection, the audio files, and an album to pass over, which only `release-repair` gives:
+It takes the target collection, the audio files, whether an uploader asks, and an album to pass over, which only
+`release-repair` gives:
 
 1. Parse the paste: the `beta.` host and a trailing path pass, and the whole UUID must be present.
 2. Fetch the release on the foreground lane, within 30 seconds and outside any write.
@@ -437,10 +439,11 @@ checks the names as `route_unlisted` does; `release` runs the admin's release ch
 
 Each move commits with the submission's own. `release` sets `named_by`, moves the upload to `matching`, pokes the
 worker, and leaves the ask open. The probe takes an open ask's `named_by` to mean an admin's release, held to the track
-count alone. It closes the ask `release` when it takes the release, even where `accept` then finds a twin, and
-otherwise returns the upload to `asked` with `named_dropped_at` set. `unlisted` shares `routeUnlisted`'s write. `back` returns to `pushed_back`, and `reject` ends `rejected`. `ListWaiting` answers the asks in `asked`, oldest
-first, with `hold_days`, `dropped_by`, an empty `reports`, and `settled` (call 29) by the same order of checks, and
-answers a member two empty lists.
+count alone. It closes the ask `release` when it takes the release, even where `accept` then finds a twin, and otherwise
+returns the upload to `asked` with `named_dropped_at` set. `unlisted` shares `routeUnlisted`'s write. `back` returns to
+`pushed_back`, and `reject` ends `rejected`. `ListWaiting` answers the asks in `asked`, oldest first, with `hold_days`,
+`dropped_by`, an empty `reports`, and `settled` (call 29) by the same order of checks, and answers a member two empty
+lists.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
@@ -493,18 +496,20 @@ its queue, it:
    and counts `files_done`.
 3. Opens the entry with its directories and `built`. Then, in one write, it updates the rows, `cover_hash`, each track's
    hash, size, and path, and `built_path`, `built_hash`, and `built_size`, closes the entry, and last renames the old
-   directory out to `repair/<repair id>/old` and the new one in.
+   directory out to `repair/<repair id>/old` and the new one in. It syncs both parent directories after each rename,
+   before the next rename or the commit, as `renameIn` does (record 0073).
 
 A failure before the first rename closes the entry `refused` and removes the build. A failed second rename puts the old
-directory back first.
+directory back first, synced the same way. If that fails too, or anything fails once the new directory is in, the rows
+roll back, the entry stays open, and nothing is removed.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
 | 1 | The files follow the cover | `go test ./internal/intake/ -run '^TestCoverRepair$' -v` | none | `--- PASS`: an album whose kept cover changes gets one `cover` repair on the next pass; after it, each track's front cover and `cover.jpg` hash to the new picture, `cover_hash` is its hash, each track's decoded-audio MD5 equals its `audio_key` as before, every name and other tag is unchanged, and a second pass queues nothing; a separate-tracks album and an album with no kept picture get none |
 | 2 | Member state survives | `go test ./internal/intake/ -run '^TestRepairKeepsMemberState$' -v` | none | `--- PASS`: a starred track, a rated album, a play, a playlist entry, a queue entry, and an album note are each still there after the repair, under unchanged album and track ids |
-| 3 | A failed repair changes nothing | `go test ./internal/intake/ -run '^TestRepairRefused$' -v` | none | `--- PASS`: a build that fails, and a second rename that fails, each close `refused` and leave every library file's SHA-256 and every row as before; the next pass queues no `cover` repair, and one after the kept cover changes again does |
+| 3 | A failed repair changes nothing | `go test ./internal/intake/ -run '^TestRepairRefused$' -v` | none | `--- PASS`: a build that fails, and a second rename that fails, each close `refused` and leave every library file's SHA-256 and every row as before; the next pass queues no `cover` repair, and one after the kept cover changes again does; when the second rename and the put-back both fail, the entry stays open and both directories are whole in staging |
 | 4 | Admissions go first | `go test ./internal/intake/ -run '^TestRepairWaitsItsTurn$' -v` | none | `--- PASS`: with two repairs and one accepted album waiting, the first pass admits the album and finishes one repair, and the next pass the other |
-| 5 | The tests can fail | `## Proofs` | no pull request | `rows-reinserted` (`TestRepairKeepsMemberState`), `cover-jpg-stale`, `audio-reencoded` (each `TestCoverRepair`), `refused-requeued` (`TestRepairRefused`), `all-repairs-a-pass` (`TestRepairWaitsItsTurn`) |
+| 5 | The tests can fail | `## Proofs` | no pull request | `rows-reinserted` (`TestRepairKeepsMemberState`), `cover-jpg-stale`, `audio-reencoded` (each `TestCoverRepair`), `refused-requeued`, `lost-put-back-closed` (each `TestRepairRefused`), `all-repairs-a-pass` (`TestRepairWaitsItsTurn`) |
 
 ### Task 10: `repair-recovery`
 
@@ -520,24 +525,25 @@ A repair cut short, by record 0097. After `finishOpen` and before its queue, eac
 | --- | --- | --- |
 | in the library | in staging or lost | nothing moved: back to `waiting`, and the build is removed |
 | in staging | in staging | checked against `built`, then the one write, renaming only the new directory in |
-| in staging | in the library | checked against `built`, then the one write, renaming nothing |
-| in staging | lost, or not as `built` has it | the new one is removed if present, the old one goes back, and the entry closes `refused` |
+| in staging | in the library | checked against `built`, both parents synced as `syncMoved` does, then the one write, renaming nothing |
+| in staging | lost, not as `built` has it, or its place in the library taken | the new one is removed if present, unless another album's row names that place; the old one goes back, and the entry closes `refused` |
 
 `from_dir` and `final_dir` are often the same path, so the old directory's place is read from `repair/<repair id>/old`,
-never from the library. A pass then removes each directory under `repair/` that no open entry names. An error that
-leaves the entry open is logged, admissions go on, and no other repair starts until a later pass settles it.
+never from the library. Each rename here is synced as `repair-journal`'s are. A pass then removes each directory under
+`repair/` that no open entry names. An error that leaves the entry open is logged, admissions go on, and no other repair
+starts until a later pass settles it.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
-| 1 | Each cut-short repair settles | `go test ./internal/intake/ -run '^TestRepairRecovery$' -v` | none | `--- PASS`, one subtest a row of the table, for a repair whose directory keeps its name and one whose name changes: each ends with one whole copy of the album in the library, its rows naming that copy's files by path, size, and hash, no open entry, and nothing under `repair/` after the next pass; the first row's repair then runs whole; one stopped while `building` starts again |
+| 1 | Each cut-short repair settles | `go test ./internal/intake/ -run '^TestRepairRecovery$' -v` | none | `--- PASS`, one subtest a row of the table, for a repair whose directory keeps its name and one whose name changes: each ends with one whole copy of the album in the library, its rows naming that copy's files by path, size, and hash, no open entry, and nothing under `repair/` after the next pass; the first row's repair then runs whole; one stopped while `building` starts again; with the build lost and another album admitted at the new directory's place, that album's files are untouched and the old directory is back |
 | 2 | A stuck repair holds up no album | `go test ./internal/intake/ -run '^TestRepairNeverBlocksAdmission$' -v` | none | `--- PASS`: with a repair whose recovery fails on each pass, an accepted album is admitted, no second repair starts, and one log record names the repair |
-| 3 | The tests can fail | `## Proofs` | no pull request | `no-recovery`, `built-unchecked`, `old-read-from-library` (each `TestRepairRecovery`), `recovery-error-returned` (`TestRepairNeverBlocksAdmission`) |
+| 3 | The tests can fail | `## Proofs` | no pull request | `no-recovery`, `built-unchecked`, `old-read-from-library`, `other-album-removed` (each `TestRepairRecovery`), `recovery-error-returned` (`TestRepairNeverBlocksAdmission`) |
 
 ### Task 11: `album-moves`
 
 Name: album-moves
 Tier: ask
-Files: `internal/intake/moveops.go`, `internal/intake/repair*.go`, `internal/catalog/repairs*.go`, `internal/queue/fix*.go`
+Files: `internal/intake/moveops*.go`, `internal/intake/repair*.go`, `internal/catalog/repairs*.go`, `internal/queue/fix*.go`
 Parent: repair-recovery
 Hold: queue-seams
 
@@ -558,17 +564,17 @@ its write sets `PRAGMA defer_foreign_keys = ON` (`research`, "Moving an album be
 
 Name: release-repair
 Tier: ask
-Files: `internal/intake/retagops.go`, `internal/intake/repair*.go`, `internal/intake/release*.go`, `internal/intake/accepted*.go`, `internal/catalog/repairs*.go`, `internal/catalog/retag*.go`, `internal/catalog/duplicate*.go`, `internal/catalog/layout.go`, `internal/catalog/layout_test.go`, `internal/pictures/fill*.go`
+Files: `internal/intake/retagops*.go`, `internal/intake/repair*.go`, `internal/intake/release*.go`, `internal/intake/accepted*.go`, `internal/catalog/repairs*.go`, `internal/catalog/retag*.go`, `internal/catalog/duplicate*.go`, `internal/catalog/layout.go`, `internal/catalog/layout_test.go`, `internal/pictures/fill*.go`
 Parent: album-moves
 Hold: named-release
 
 #188's admitted half, by calls 6, 16, 17, 26, and 33. `ChangeRelease` runs the admin's release check against the album's
 own files, passing over the album itself. It refuses an unfinished repair as `album_busy`, a separate-tracks album as
-`invalid_request`, and a `report_id` as `album-moves` does. It stores the applied fields in `release_candidate` and
-requests a `release` repair, which rewrites each file's tags, updates the album, tracks, and credits in place, and
-renames the directory by record 0095's layout. `PlaceAlbum` leaves the album itself out of its clash check, so an album
-that keeps its name keeps its directory. The fill lists an album under a release repair beside the accepted ones,
-reading its files in the library.
+`invalid_request`, and a `report_id` as `album-moves` does. It stores the release in `release_candidate`, in
+`match_candidate`'s JSON shape (`matchCandidate`, `internal/intake/probe.go`), and requests a `release` repair, which
+rewrites each file's tags, updates the album, tracks, and credits in place, and renames the directory by record 0095's
+layout. `PlaceAlbum` leaves the album itself out of its clash check, so an album that keeps its name keeps its
+directory. The fill lists an album under a release repair beside the accepted ones, reading its files in the library.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
@@ -585,7 +591,8 @@ Parent: reports
 
 `find_albums` answers an admin `repair` and `release`. `repair` is `done` and `total` while one is unfinished, or
 `failed_at` when the album's latest `release` or `move` repair closed `refused` (call 40). `release` is read from the
-latest done `release` repair's candidate, else from the upload's `match_candidate`. The tests insert the repair rows.
+latest done `release` repair's `release_candidate`, else from the upload's `match_candidate`; both have
+`matchCandidate`'s JSON shape (`internal/intake/probe.go`). The tests insert the repair rows in that shape.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
@@ -603,11 +610,13 @@ Hold: repair-recovery
 #358's way out. An album is stopped when `finishOpen` can't finish its open admission entry, which holds up every other
 album.
 
-`RetryStopped` appends an `admission_retried` event and pokes the admitter. `DropStopped` needs a recent sign-in. Its one
-write checks that the entry is still open, closes it `refused`, releases the reservation, rejects the submission as
-`could_not_check` with the admin's id in that event's `detail` (call 37), and last renames `final_dir`, if it is there,
-out of the library to the entry's `build_dir`, cleared first. After the commit it removes that directory and the staged
-originals and pokes the admitter. An unknown submission answers `not_found`, and one with no open entry `not_waiting`.
+`RetryStopped` appends an `admission_retried` event and pokes the admitter. `DropStopped` needs a recent sign-in. Its
+one write checks that the entry is still open, closes it `refused`, releases the reservation, rejects the submission as
+`could_not_check` with the admin's id in that event's `detail` (call 37), and last moves the album out of the library.
+As in `finish`, a `build_dir` still in staging means nothing moved, so it leaves `final_dir` alone; otherwise it renames
+`final_dir`, if it is there, to `build_dir` and syncs both parents before the commit. After the commit it removes
+`build_dir` and the staged originals and pokes the admitter. An unknown submission answers `not_found`, and one with no
+open entry `not_waiting`.
 
 The store runs one write at a time, so when a drop meets a pass finishing the same entry, the second finds the entry
 closed and rolls back. If a crash loses the drop's commit after its rename, the entry stays open with its files in
@@ -616,8 +625,8 @@ staging, and the next pass admits the album or builds it again.
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
 | 1 | An admin settles it | `go test ./internal/intake/ -run '^TestSettleStopped$' -v` | none | `--- PASS`, for an album whose moved file changed on disk: `retry_stopped` with the file put back admits it; `drop_stopped` leaves no directory in the library or in staging, the submission `rejected`, its reservation released, its last event's `detail` June's id, and the next waiting album admitted; a drop past the window answers `reauthentication_required`; a second drop, and a retry after it, answer `not_waiting`; an unknown submission answers `not_found` |
-| 2 | A failed drop loses nothing | `go test ./internal/intake/ -run '^TestDropStoppedRecovery$' -v` | none | `--- PASS`: with a row write in the drop made to fail, the album's directory is still in the library, whole, and its entry open; with the rename done and the commit lost, the next pass leaves one whole copy of the album and no open entry; with leftovers already at `build_dir`, the drop still succeeds; a drop whose entry a pass finished first answers `not_waiting` and leaves the album admitted |
-| 3 | The tests can fail | `## Proofs` | no pull request | `entry-left-open` (`TestSettleStopped`), `rename-before-writes`, `open-unchecked` (each `TestDropStoppedRecovery`) |
+| 2 | A failed drop loses nothing | `go test ./internal/intake/ -run '^TestDropStoppedRecovery$' -v` | none | `--- PASS`: with a row write in the drop made to fail, the album's directory is still in the library, whole, and its entry open; with the rename done and the commit lost, the next pass leaves one whole copy of the album and no open entry; with the build still at `build_dir` and another directory at `final_dir`, the drop succeeds and leaves that directory whole; a drop whose entry a pass finished first answers `not_waiting` and leaves the album admitted |
+| 3 | The tests can fail | `## Proofs` | no pull request | `entry-left-open` (`TestSettleStopped`), `rename-before-writes`, `open-unchecked`, `final-dir-assumed` (each `TestDropStoppedRecovery`) |
 
 ### Task 15: `stopped-list`
 
@@ -654,12 +663,11 @@ passes over that album. `get_submission` and `list_submissions` answer `not_adde
 
 ## Launching the chain
 
-The STATUS launch prompt, for once this spec is approved and the start conditions hold:
+The STATUS launch prompt, for once the start conditions hold:
 
 `Start the chain for docs/specs/2026-12-21-decision-queue.md by building-from-specs "Chains" with a usage ceiling of 85 percent: run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-21-decision-queue.md, by building-from-specs "Chains".`
 
 ## Steps for Geoff's session
 
-- On approval, land the verdicts under "Backlog sweep".
-- If the chain will still be running on 2026-12-28, renew the workstation's sign-in first with `claude auth login`. It
-  ends between then and 2026-12-31.
+- If the chain will still be running on 2026-12-30, renew the workstation's sign-in first with `claude auth login`. It
+  ends at 05:41 UTC on 2026-12-31.

@@ -136,7 +136,7 @@ The states of `#waiting` and `#report`, and the `#add` states an admin's decisio
 | `#waiting?s=gone` | `settled` with `outcome` and `by`; at the moment of deciding, the refusal's `decided` | `ask-decisions` |
 | `#waiting?s=closed` | `settled` with `cancelled` and `who`; at the moment of deciding, the refusal's `closed` | `ask-decisions` |
 | `#waiting?s=dropped` | `dropped_by`; no track counts (call 35) | `ask-decisions` |
-| `#waiting?s=fresh` | `reauthentication_required` on three moves (call 34) | `queue-seams` and each move's task |
+| `#waiting?s=fresh` | `reauthentication_required` on four moves (call 34) | `queue-seams` and each move's task |
 | `#waiting?s=stuck` | `list_waiting`'s `stopped`, `retry_stopped`, `drop_stopped`, and the uploader's `not_added_by` | `stopped-settle`, `stopped-list` |
 | `#waiting?s=offer` | nothing; library ownership has no spec | none |
 | `#waiting?s=none`, `?s=offline` | two empty lists; nothing | `ask-decisions` |
@@ -183,7 +183,7 @@ Partial unique indexes allow one open ask a submission, and one open report a me
 | `requested_by` | references `users`; null for `cover` |
 | `report_id` | optional, references `queue_items`, set null on delete |
 | `to_collection_id` | references `collections`; a `move` has one |
-| `release_candidate` | JSON; a `release` has one: the release, its fields, and each track's pairing |
+| `release_candidate` | JSON; a `release` has one, in `match_candidate`'s shape (`matchCandidate`, `internal/intake/probe.go`) |
 | `cover_hash` | the kept cover's hash; a `cover` has one |
 | `state` | not null: `waiting`, `building`, `open`, `done`, or `refused` |
 | `from_dir`, `build_dir`, `final_dir` | set by `open`, each under `admission_moves`' relative-path CHECK |
@@ -410,9 +410,9 @@ editing the files where they lie, a second worker, and the admitter. The plaines
 
 ## Decision
 
-`album_repairs`, owned by `internal/catalog`, journals each repair. With no admission waiting, the admitter builds the
-new directory in staging with no lock held and opens the entry. One transaction then updates the rows, keeping every
-id, and last renames the old directory out and the new one in. An album has one unfinished repair, and an open entry
+`album_repairs`, owned by `internal/catalog`, journals each repair. Once a pass has tried every waiting album, the
+admitter builds the new directory in staging with no lock held and opens the entry. One transaction then updates the
+rows, keeping every id, and last renames the old directory out and the new one in, syncing both parents after each. An album has one unfinished repair, and an open entry
 is finished or undone at the head of the next pass. One that can't be settled is logged and holds up no admission.
 
 ## Consequences
@@ -423,7 +423,7 @@ second copy while it builds. Undoing it means a second writer to the library. `T
 ```
 
 Screened out, each a call in the spec: the named-release check, one email an ask, the 1,000-character note, the ten
-Details, `find_albums`' 8 results, and the recent sign-in on three moves.
+Details, `find_albums`' 8 results, and the recent sign-in on four moves.
 
 ## Backlog sweep
 
