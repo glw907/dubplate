@@ -136,9 +136,9 @@ The states of `#waiting` and `#report`, and the `#add` states an admin's decisio
 | `#waiting?s=open` | the email's link carries the submission's id | `ask-mail` |
 | `#waiting?s=gone` | `settled` with `outcome` and `by`; at the moment of deciding, the refusal's `decided` | `ask-decisions` |
 | `#waiting?s=closed` | `settled` with `cancelled` and `who`; at the moment of deciding, the refusal's `closed` | `ask-decisions` |
-| `#waiting?s=dropped` | `dropped_by`; no track counts, which is the first question in the spec's "Waiting on Geoff" | `ask-decisions` |
-| `#waiting?s=fresh` | `reauthentication_required` on three moves, which is the second question there | `queue-seams` and each move's task |
-| `#waiting?s=stuck` | nothing, which is the third question there | "The stopped album's task", below |
+| `#waiting?s=dropped` | `dropped_by`; no track counts (call 35) | `ask-decisions` |
+| `#waiting?s=fresh` | `reauthentication_required` on three moves (call 34) | `queue-seams` and each move's task |
+| `#waiting?s=stuck` | `list_waiting`'s `stopped`, `retry_stopped`, and `drop_stopped` | `stopped-album` |
 | `#waiting?s=offer` | nothing; library ownership has no spec | none |
 | `#waiting?s=none`, `?s=offline` | two empty lists; nothing | `ask-decisions` |
 | The Fix dialog | `find_albums`' `release`, `collection`, `collections`, and `repair`; `change_release`; `move_album`, which `mockup` draws no control for | `reports`, `album-moves`, `release-repair` |
@@ -150,39 +150,6 @@ The states of `#waiting` and `#report`, and the `#add` states an admin's decisio
 | `#add?s=named` | `named_release`, `named_dropped`, and the count refusal's `tracks` | `named-release` |
 | `#add?s=refused` | the shipped reject codes; for an admin's rejection, `ask` | `ask-decisions` |
 | `#add?s=history` | `added`, `dropped_extras`, `named_release`, and `ask` | `extras-layout`, `named-release`, `ask-decisions` |
-
-## The stopped album's task
-
-Not in the spec. If Geoff adds it, paste it as Task 12, with this row in the tasks table: `stopped-album`, tier ask,
-Parent `reports`, Hold `repair-journal`, 90 minutes. It runs beside `release-repair`, so the longest path stays 630,
-and the total becomes 1,065.
-
-```markdown
-### Task 12: `stopped-album`
-
-Name: stopped-album
-Tier: ask
-Files: `internal/intake/stopped*.go`, `internal/intake/admit.go`, `internal/intake/admit*_test.go`, `internal/queue/waiting*.go`, `internal/queue/queueops/waiting*.go`, `internal/ops/repairs.go`, `internal/ops/opshttp/**`
-Parent: reports
-Hold: repair-journal
-
-#358. When `finishOpen` can't finish an entry, it records one `admission_failed` event with reason `stopped_changed`,
-`stopped_held`, or `stopped`, logs the cause, and mails every live admin once an event, outside any write.
-`list_waiting` gains `stopped`: `submission_id`, `artist`, `album`, `who`, `library`, `stopped_at`, and `cause`
-(`changed`, `held`, or `other`), read off the open entry, and `get_me`'s count includes it. `retry_stopped` pokes the
-admitter. `drop_stopped` needs a recent sign-in. One transaction closes the entry refused, releases the reservation,
-rejects the submission as `could_not_check`, and last renames the album's directory out of the library into staging,
-where cleanup removes it. A crash before the commit leaves the entry open and the build in staging, so the next pass
-builds again from the staged originals. Both answer `not_waiting` when the entry is no longer open.
-
-| # | Claim | Command | Today | When it holds |
-| --- | --- | --- | --- | --- |
-| 1 | Admins see the stop, once | `go test ./internal/intake/ -run '^TestStoppedAlbum$' -v` | none | `--- PASS`: a moved file changed on disk leaves the entry open, one event with reason `stopped_changed` after three passes, and one email to each live admin, its subject `Mile High stopped on its way into Wright Family` |
-| 2 | The queue lists it | `go test ./internal/queue/queueops/ -run '^TestListStopped$' -v` | none | `--- PASS`: an admin's `stopped` holds the album with literal fields and `cause` `changed`; a member's is empty; a finished entry leaves it |
-| 3 | An admin settles it | `go test ./internal/intake/ -run '^TestSettleStopped$' -v` | none | `--- PASS`: `retry_stopped` with the file put back admits the album; `drop_stopped` leaves no directory in the library, the submission `rejected`, and the next waiting album admitted; past the window it answers `reauthentication_required`; a member's call answers `forbidden`; a second call answers `not_waiting` |
-| 4 | A crash mid-drop loses nothing | `go test ./internal/intake/ -run '^TestDropStoppedRecovery$' -v` | none | `--- PASS`: with the rename done and the commit lost, the next pass leaves one whole copy of the album and no open entry |
-| 5 | The tests can fail | `## Proofs` | no pull request | `mail-each-pass` (`TestStoppedAlbum`), `entry-left-open` (`TestSettleStopped`), `rename-before-writes` (`TestDropStoppedRecovery`) |
-```
 
 ## The tables
 
@@ -258,7 +225,7 @@ that.
 ## Spend
 
 `claude -p "/usage" --model haiku`: 75 percent of the week's all-model limit and 18 percent of Fable's, resetting
-Dec 25, 11 pm America/Anchorage. At 1 to 2 points a task, 11 tasks need 11 to 22. The same read warns that the
+Dec 25, 11 pm America/Anchorage. At 1 to 2 points a task, 12 tasks need 12 to 24. The same read warns that the
 workstation's sign-in ends between 2026-12-28 and 2026-12-31.
 
 ## The denials log
@@ -444,7 +411,7 @@ Scoped to `### queue` and the On touch items whose paths the spec's Files match,
 | #373 (`:1309`) | fold: `extras-layout`, by Geoff's ruling 5 |
 | #45 (`:81`), #50 (`:86`) | keep: lyrics and radio, and slice 8 |
 | #357 | done by member-state |
-| #358 | keep, unless Geoff adds "The stopped album's task" |
+| #358 | fold: `stopped-album` |
 | #211 to #215, #361, #364, #365, #376, #380 | keep: `internal/intake/` paths match, and none changes with this work |
 | #354, #359, #367 | keep: `internal/catalog/` paths match, and none changes with this work |
 | #171; #125; #450 | keep: migrations, `cmd/dubplate-server/`, and a near match; none changes with this work |

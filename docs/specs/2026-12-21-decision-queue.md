@@ -25,8 +25,8 @@ the database as much as you need." The ten web tasks wait in `docs/research/2026
 for a later spec against the newer mockup (`docs/research/2026-12-24-library-mockup/`, `mockup`), which he named
 that day as the reference for requirements. Evidence, wire shapes, the email, and the records' text are in
 `docs/research/2026-12-21-decision-queue.md` (`research`), read at master `536a7f7b`; its "What the mockup's pages need"
-gives the task that supplies each state of `#waiting`, `#report`, and `#add`. This work folds #188, #331, #333, #373,
-and half of #371. Milestone `queue` closes after the web spec and slice 8.
+gives the task that supplies each state of `#waiting`, `#report`, and `#add`. This work folds #188, #331, #333, #358,
+#373, and half of #371. Milestone `queue` closes after the web spec and slice 8.
 
 Non-goals: every page, except one line that keeps the upload page working (call 10); approval by a library's owner
 (call 25); an offered library (`#waiting?s=offer`), which has no spec and later needs only a new kind of item; reports
@@ -59,7 +59,7 @@ Limits: a note or an answer holds 1,000 characters; a release check waits at mos
 `find_albums` answers 8 albums and `list_my_reports` 100; one open ask a submission, one open report a member, album,
 and kind, one unfinished repair an album. The member's quota bounds the asks they hold.
 
-Spend: 11 to 22 points of the week's all-model limit and none of Fable's. The reading on 2026-12-25 was 75 and 18
+Spend: 12 to 24 points of the week's all-model limit and none of Fable's. The reading on 2026-12-25 was 76 and 18
 percent, resetting that day at 11 pm America/Anchorage.
 
 ## Run rules
@@ -80,9 +80,9 @@ are done; and the usage reading is under 85 percent, after the reset above.
 Geoff, on 2026-12-25, when he would not be available to merge while this runs: "But I'll give you advanced approval to
 merge."
 
-Covers: `queue-schema`, `extras-layout`, `queue-seams`, `named-release`, `asks`, `ask-mail`, `ask-decisions`, `reports`, `repair-journal`, `album-moves`, `release-repair`
+Covers: `queue-schema`, `extras-layout`, `queue-seams`, `named-release`, `asks`, `ask-mail`, `ask-decisions`, `reports`, `repair-journal`, `album-moves`, `release-repair`, `stopped-album`
 
-PENDING: `claude-show-merge` today refuses guarded paths and pull requests over 400 lines, and every task here meets at least one; how these tasks pass is waiting on Geoff.
+Guarded: `queue-schema`, `extras-layout`, `queue-seams`, `named-release`, `asks`, `ask-mail`, `ask-decisions`, `reports`, `repair-journal`, `album-moves`, `release-repair`, `stopped-album`
 
 ## Sources
 
@@ -177,20 +177,12 @@ included, never resets, and stays in its own worktree. Only the chain merges.
 32. An upload in the library answers `added`: when, which library, and its album, since `mockup`'s history links to it.
 33. `change_release` takes the release the album already has, since `mockup`'s form opens with it filled in; the files
     are rewritten from MusicBrainz as it stands.
-
-## Waiting on Geoff
-
-Each line says what the tasks build as written.
-
-- PENDING Geoff: `mockup` shows a named release refused later for its track count ("has 14 tracks, and the upload has
-  12"). The server refuses that in the form, so the album never leaves the list (call 5). As written, the later drop
-  carries no counts, and the page uses `queue-copy.js`'s `ask_dropped` and `named_dropped` lines. Recommended.
-- PENDING Geoff: `mockup` asks for a recent sign-in, two hours by default, before any decision on an upload. As
-  written, only `reject`, which deletes the upload, and the two repairs ask (call 6). Recommended, since the email
-  often gets opened later than that.
-- PENDING Geoff: `mockup`'s `stuck` state, an album that stopped partway into the library and blocks every other add
-  (#358), has no task here. As written, it waits. Recommended: add it as a twelfth task, whose text is ready in
-  `research`, "The stopped album's task". It plans 90 minutes and leaves the longest path as it is.
+34. For Geoff: only `reject`, which deletes the upload, and the two repairs ask for a recent sign-in. `mockup` asks
+    before any decision on an upload, but the email often gets opened later than the two-hour window.
+35. A wrong track count is refused in the form, before the album leaves the list, where `mockup` shows it afterward. A
+    later drop carries no counts, and the page uses `queue-copy.js`'s `ask_dropped` and `named_dropped` lines.
+36. For Geoff: `stopped-album` closes #358's server half, since `mockup` draws the state (`#waiting?s=stuck`) and one
+    stopped album blocks every other add. Its email links to `/waiting`, which no page answers until the web spec.
 
 ## Backlog sweep
 
@@ -205,7 +197,7 @@ no date`, so a full sweep is due. Approving this spec approves these verdicts.
 | #371 | fold the retag half in `repair-journal`; reword to the stray-file sweep that is left |
 | #373 | fold: `extras-layout`; closes |
 | #45, #50 | keep: lyrics and radio; slice 8 |
-| #358 | keep, unless Geoff adds the twelfth task above, which closes it with the web spec |
+| #358 | fold: `stopped-album`; its page is the web spec's, so it closes there |
 | #125, #171, #211 to #215, #354, #359, #361, #364, #365, #367, #376, #380, #450 | keep: their On touch paths match, and none changes with this work |
 
 ## Proposed records
@@ -233,14 +225,15 @@ no date`, so a full sweep is due. Approving this spec approves these verdicts.
 | `repair-journal` | ask | `queue-schema` | `extras-layout` | 90 | web-auth-security | Opus |
 | `album-moves` | ask | `repair-journal` | `queue-seams` | 85 | web-auth-security | Opus |
 | `release-repair` | ask | `album-moves` | `reports`, `named-release` | 90 | web-auth-security | Opus |
+| `stopped-album` | ask | `reports` | `repair-journal` | 90 | web-auth-security | Opus |
 
-The 11 tasks plan 975 minutes. The longest path, `extras-layout`, `queue-seams`, `named-release`, `asks`,
+The 12 tasks plan 1,065 minutes. The longest path, `extras-layout`, `queue-seams`, `named-release`, `asks`,
 `ask-decisions`, `reports`, `release-repair`, plans 630. On plan, two run at once; three can, if `album-moves` runs late.
 
 `standards:diff-reviewer` reads every task. Tasks build test-first and load `go-conventions`. Outside input is every
 operation's body, a pasted release string, and every MusicBrainz answer; nothing trusts them, and an id reaches a row
-only through a check of who may act on it. After `queue-seams`, no task edits `privilege.go`, `details.go`, `errors.go`,
-`mount.go`, or `openapi.yaml`. A gated test reaches MusicBrainz only through `httptest`, and `guardNetwork` in
+only through a check of who may act on it. After `queue-seams`, only `stopped-album` edits `privilege.go`, `mount.go`, or
+`openapi.yaml`, and no task edits `details.go` or `errors.go`. A gated test reaches MusicBrainz only through `httptest`, and `guardNetwork` in
 `internal/intake/testmain_test.go` refuses any other address. A test of a name a member reads uses a fixture admin whose
 username, `june.admin`, differs from the display name `June`.
 
@@ -531,6 +524,34 @@ candidate, else from the upload's `match_candidate`.
 | 3 | The new release's cover follows | `go test ./internal/intake/ -run '^TestReleaseRepairCover$' -v` | none | `--- PASS`: the fill gives the new release a cover row; walked within `coverWait`, the repair embeds it; walked later, a `cover` repair follows |
 | 4 | The tests can fail | `## Proofs` | no pull request | `search-stale`, `rows-reinserted` (each `TestChangeRelease`), `no-progress` (`TestFindAlbumsRepair`), `old-release-cover` (`TestReleaseRepairCover`) |
 
+### Task 12: `stopped-album`
+
+Name: stopped-album
+Tier: ask
+Files: `internal/intake/stopped*.go`, `internal/intake/admit.go`, `internal/intake/admit*_test.go`, `internal/queue/waiting*.go`, `internal/queue/queueops/waiting*.go`, `internal/queue/queueops/stopped*.go`, `internal/ops/privilege.go`, `internal/ops/privilege_test.go`, `internal/ops/queue.go`, `internal/ops/repairs.go`, `internal/ops/me*.go`, `internal/ops/opshttp/**`, `internal/notes/notesops/*.go`, `cmd/dubplate-server/servewire.go`
+Parent: reports
+Hold: repair-journal
+
+#358. When `finishOpen` can't finish an entry, it records one `admission_failed` event with reason `stopped_changed`,
+`stopped_held`, or `stopped`, logs the cause, and mails every live admin once an event, outside any write.
+`list_waiting` gains `stopped`: `submission_id`, `artist`, `album`, `who`, `library`, `stopped_at`, and `cause`
+(`changed`, `held`, or `other`), read off the open entry, and `get_me`'s count includes it. `retry_stopped` pokes the
+admitter. `drop_stopped` needs a recent sign-in. One transaction closes the entry refused, releases the reservation,
+rejects the submission as `could_not_check`, and last renames the album's directory out of the library into staging,
+where cleanup removes it. A crash before the commit leaves the entry open and the build in staging, so the next pass
+builds again from the staged originals. Both answer `not_waiting` when the entry is no longer open.
+
+`retry_stopped` and `drop_stopped` are admin operations on `ops.Repairs`, each taking a `submission_id` and answering
+`{}`. The email's subject and body are the `stuck` lines of `mockup`'s `app-more.js`, with the link builder's address.
+
+| # | Claim | Command | Today | When it holds |
+| --- | --- | --- | --- | --- |
+| 1 | Admins see the stop, once | `go test ./internal/intake/ -run '^TestStoppedAlbum$' -v` | none | `--- PASS`: a moved file changed on disk leaves the entry open, one event with reason `stopped_changed` after three passes, and one email to each live admin, its subject `Mile High stopped on its way into Wright Family` |
+| 2 | The queue lists it | `go test ./internal/queue/queueops/ -run '^TestListStopped$' -v` | none | `--- PASS`: an admin's `stopped` holds the album with literal fields and `cause` `changed`; a member's is empty; a finished entry leaves it |
+| 3 | An admin settles it | `go test ./internal/intake/ -run '^TestSettleStopped$' -v` | none | `--- PASS`: `retry_stopped` with the file put back admits the album; `drop_stopped` leaves no directory in the library, the submission `rejected`, and the next waiting album admitted; past the window it answers `reauthentication_required`; a member's call answers `forbidden`; a second call answers `not_waiting` |
+| 4 | A crash mid-drop loses nothing | `go test ./internal/intake/ -run '^TestDropStoppedRecovery$' -v` | none | `--- PASS`: with the rename done and the commit lost, the next pass leaves one whole copy of the album and no open entry |
+| 5 | The tests can fail | `## Proofs` | no pull request | `mail-each-pass` (`TestStoppedAlbum`), `entry-left-open` (`TestSettleStopped`), `rename-before-writes` (`TestDropStoppedRecovery`) |
+
 ## Launching the chain
 
 The STATUS launch prompt, for once this spec is approved and the start conditions hold:
@@ -539,8 +560,7 @@ The STATUS launch prompt, for once this spec is approved and the start condition
 
 ## Steps for Geoff's session
 
-- Settle the `PENDING:` line under "Merge terms" and the three `PENDING Geoff:` lines, and delete each once settled.
-- Through `claude-infra`, before `queue-schema` launches, add `internal/queue/**` to the Ask-only list and to
-  `dubplate-build`'s risk map.
+- Merge https://github.com/glw907/workstation/pull/374, which teaches `claude-show-merge` the `Guarded:` line, and pull
+  the main `~/.dotfiles` checkout.
 - On approval, land the verdicts under "Backlog sweep".
 - Renew the workstation's sign-in with `claude auth login`; it ends between 2026-12-28 and 2026-12-31.
