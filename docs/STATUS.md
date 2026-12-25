@@ -35,9 +35,9 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
    and playlist pages, the playlist builder, and the approvals page are in the uncommitted
    `.superpowers/brainstorm/library/` on pavilion, the only copy. `HANDOVER.md` there says what is settled, what waits
    for Geoff, and how to run them; `ARC-LOG.md` holds Geoff's rulings word for word. The clickable mockup of every
-   page is built. The next step is round 2, a cleanup and refinement of the whole mockup, which `ROUND-2.md` there
-   describes. Reviews follow, then three specs: groundwork, library pages, and playlists. Pickup prompt:
-   `Start round 2 of the library mockup from .superpowers/brainstorm/library/ROUND-2.md.`
+   page is built, and so are round 2 and the ten changes Geoff asked for after it. The next step is Geoff's notes on
+   it and the open decisions below. Three specs follow: groundwork, library pages, and playlists. Pickup prompt:
+   `Continue the library mockup from .superpowers/brainstorm/library/HANDOVER.md.`
    Geoff's rulings that change what is built (2026-12-23 and 2026-12-24):
    - Every member gets a "Your music" library. This overrides `docs/specs/2026-09-11-configuration-homes-design.md:277-280`,
      which the library spec edits.
@@ -49,6 +49,8 @@ comes from this workstation."), and the pavilion Navidrome, a stopgap, retires o
      member's name.
    - A playlist belongs to one library, and everyone who uses that library can change its songs, unless the person who
      started it keeps it private. This needs a record that supersedes 0092.
+   - A page shared by link has one player, and the next song starts when one ends.
+   - A loose song names the album in its tags (#467), and a member picks light, dark, or the device's theme (#468).
    - The album page lists the artist's website first, then stores by what they pay the artist, with buyers beside each.
 3. Specs `docs/specs/2026-12-19-member-state.md` (30 tasks, the last PR #181) and
    `docs/specs/2026-12-21-launch-hardening.md` (9 tasks, PRs #160 to #163, #165, #167 to #169, #173) are fully merged.

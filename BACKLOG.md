@@ -214,6 +214,12 @@ moves to "the web pass after rung 9". Needs: `catalog`. Waits on: none.
   connect to a collection rather than a server').
   #feature #web #milestone:library (2026-12-14)
   Placement: milestone library.
+- [ ] **#467** Keep the album name of a song added by itself `#improvement` `#pipeline` `#milestone:library` *(2026-12-24)*
+  "Separate songs" makes each file an album of one track named for the song, and the album in its tags is dropped (`internal/intake/admit.go:685-697`). Geoff, 2026-12-24, wants a loose song to say what album it is from. Store the tag's album name and show it with the song.
+  Placement: milestone library.
+- [ ] **#468** Let a member choose light, dark, or the device's theme `#feature` `#web` `#milestone:library` *(2026-12-24)*
+  The app follows the device until someone uses the header switch, and then nothing returns it to the device (`web/src/lib/theme.svelte.ts`). Geoff, 2026-12-24, wants all three choices. The library mockup draws them as a menu under the header icon. The spec decides whether the choice stays in a cookie or follows the account.
+  Placement: milestone library.
 
 ### launch
 
