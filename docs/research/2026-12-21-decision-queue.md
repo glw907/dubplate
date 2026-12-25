@@ -41,7 +41,6 @@ Evidence for `docs/specs/2026-12-21-decision-queue.md`, read and run at master `
 | The probe's deadline is 180 seconds, and the hold's floor 24 hours | `servewire.go:455`; `internal/intake/config.go:206` |
 | `check-records.sh` accepts `Superseded by NNNN` as a status line | `scripts/check-records.sh:55` |
 | Go comments and `facts.go` cite record 0081's layout | `layout.go:76,83`; `layout_test.go:15`; `facts.go:29,30` |
-
 | `list_submissions` answers `updated_at` and `route` and no admission time, library, or album id | `internal/ops/submissions.go:83-120` |
 | `albums` keeps `submission_id` and `admitted_at` | `0012_catalog.sql:21-56` |
 | `matcher.AlbumInfo` already carries a release's id, title, label, year, and country | `internal/engine/matcher/info.go:10-67` |
@@ -138,10 +137,10 @@ The states of `#waiting` and `#report`, and the `#add` states an admin's decisio
 | `#waiting?s=closed` | `settled` with `cancelled` and `who`; at the moment of deciding, the refusal's `closed` | `ask-decisions` |
 | `#waiting?s=dropped` | `dropped_by`; no track counts (call 35) | `ask-decisions` |
 | `#waiting?s=fresh` | `reauthentication_required` on three moves (call 34) | `queue-seams` and each move's task |
-| `#waiting?s=stuck` | `list_waiting`'s `stopped`, `retry_stopped`, and `drop_stopped` | `stopped-album` |
+| `#waiting?s=stuck` | `list_waiting`'s `stopped`, `retry_stopped`, `drop_stopped`, and the uploader's `not_added_by` | `stopped-settle`, `stopped-list` |
 | `#waiting?s=offer` | nothing; library ownership has no spec | none |
 | `#waiting?s=none`, `?s=offline` | two empty lists; nothing | `ask-decisions` |
-| The Fix dialog | `find_albums`' `release`, `collection`, `collections`, and `repair`; `change_release`; `move_album`, which `mockup` draws no control for | `reports`, `album-moves`, `release-repair` |
+| The Fix dialog | `find_albums`' `release`, `collection`, `collections`, and `repair`; `change_release`; `move_album`, which `mockup` draws no control for | `reports`, `repair-progress`, `album-moves`, `release-repair` |
 | `#report`, `?s=none` | `find_albums`, `report_problem`, `list_my_reports` | `reports` |
 | `#report?a=<album id>` | `find_albums` by `album_id` | `reports` |
 | `#add?s=nomatch` | `expires_at`, `name_release`, `ask_admin`, and the shipped `route_unlisted` | `asks`, `named-release` |
@@ -185,8 +184,10 @@ Partial unique indexes allow one open ask a submission, and one open report a me
 | `report_id` | optional, references `queue_items`, set null on delete |
 | `to_collection_id` | references `collections`; a `move` has one |
 | `release_candidate` | JSON; a `release` has one: the release, its fields, and each track's pairing |
+| `cover_hash` | the kept cover's hash; a `cover` has one |
 | `state` | not null: `waiting`, `building`, `open`, `done`, or `refused` |
 | `from_dir`, `build_dir`, `final_dir` | set by `open`, each under `admission_moves`' relative-path CHECK |
+| `built` | JSON, set by `open`: each built file's path, size, and hash, which recovery checks |
 | `files_total`, `files_done` | not null, default 0 |
 | `requested_at`, `at` | not null; when it was asked for, and when its state last changed |
 
@@ -217,7 +218,7 @@ its id is `requested_release_id`. `search_index` gains `AFTER UPDATE` triggers o
 `task-report --since 2026-12-18 --repo dubplate`: 59 tasks planned a median of 85 minutes, 90 at the 90th percentile,
 and took a median of 87, 140 at the 90th. CI wait had a median of 72.7 and a 90th percentile of 100.7; open to merge a
 median of 101.8; and one fix round was the median. Planning misses for each 100 merged pull requests: file list 37.3,
-design gap 22.4, mechanism 17.9, stale fact 16.4. Each task here plans 85 or 90.
+design gap 22.4, mechanism 17.9, stale fact 16.4. Each task here plans 90 or less.
 
 On plan, seven tasks run one after another on the longest path, 630 minutes of building. CI and review come on top of
 that.
@@ -225,7 +226,7 @@ that.
 ## Spend
 
 `claude -p "/usage" --model haiku`: 75 percent of the week's all-model limit and 18 percent of Fable's, resetting
-Dec 25, 11 pm America/Anchorage. At 1 to 2 points a task, 12 tasks need 12 to 24. The same read warns that the
+Dec 25, 11 pm America/Anchorage. At 1 to 2 points a task, 15 tasks need 15 to 30. The same read warns that the
 workstation's sign-in ends between 2026-12-28 and 2026-12-31.
 
 ## The denials log
@@ -244,15 +245,17 @@ strings, as every shipped answer has them. An optional count is left out at 0, a
 | `ask_admin` | member | `submission_id`, `note` (optional) | `{}` |
 | `name_release` | member | `submission_id`, `release` (a link or an id) | `{}` |
 | `decide_ask` | admin | `submission_id`, `move` (`release`, `unlisted`, `back`, `reject`), with `release` for `release`; `artist`, `album`, `year` for `unlisted`; `note` for `back` and `reject` | `{}` |
-| `list_waiting` | member | `submission_id` (optional) | `hold_days` (the hold rounded up to whole days), and `asks` and `reports`, each oldest first and empty for a caller who decides nothing; an ask: `submission_id`, `who`, `asked_at`, `note`, `artist`, `album`, `track_count`, `entered_artist`, `entered_album`, `entered_year`, its pushed-back `closest`, and `dropped_by` after an admin's named release is dropped; a report: `report_id`, `who`, `reported_at`, `kind`, `album` (`album_id`, `title`, `artist`, `cover_hash`), `track` (`track_id`, `number`, `title`) or none, `note`; and `settled` when `submission_id` names an ask that no longer waits: `artist`, `album`, `outcome` (`release`, `unlisted`, `back`, `reject`, `cancelled`, `gone`), `by` for an admin's, and `who` for a cancel |
-| `find_albums` | member | `q` or `album_id` | `albums`, at most 8: `album_id`, `title`, `artist`, `cover_hash`, `year`, `tracks` (each `track_id`, `number`, `title`); for an admin also `collection`, `added_by`, `added_at`, `release`, and `repair` (`done`, `total`) while one runs, and beside `albums` the two route `collections` (`collection_id`, `route`, `name`) |
+| `list_waiting` | member | `submission_id` (optional) | `hold_days` (the hold rounded up to whole days), and `asks` and `reports`, each oldest first and empty for a caller who decides nothing; an ask: `submission_id`, `who`, `asked_at`, `note`, `artist`, `album`, `track_count`, `entered_artist`, `entered_album`, `entered_year`, its pushed-back `closest` (each `release_id`, `artist`, `album`), and `dropped_by` after an admin's named release is dropped; a report: `report_id`, `who`, `reported_at`, `kind`, `album` (`album_id`, `title`, `artist`, `cover_hash`), `track` (`track_id`, `disc`, `number`, `title`) or none, `note`; for an admin, `stopped`, empty or one album: `submission_id`, `who`, `artist`, `album`, `stopped_at`, `cause` (`changed`, `held`, `other`); and `settled` when `submission_id` names an ask that no longer waits: `artist`, `album`, `outcome` (`release`, `unlisted`, `back`, `reject`, `cancelled`, `gone`), `by` for an admin's, and `who` for a cancel |
+| `find_albums` | member | `q` or `album_id` | `albums`, at most 8: `album_id`, `title`, `artist`, `cover_hash`, `year`, `tracks` (each `track_id`, `disc`, `number`, `title`); for an admin also `collection` (`collection_id`, `name`), `added_by`, `added_at`, `release`, and `repair` (`done` and `total` while one is unfinished, or `failed_at` when the last one failed), and beside `albums` the two route `collections` (`collection_id`, `route`, `name`) |
 | `report_problem` | member | `album_id`, `track_id` (optional), `kind` (`names`, `audio`, `cover`, `missing`, `other`), `note` (optional) | `report_id` |
 | `list_my_reports` | member | none | `reports`, newest first, at most 100: `report_id`, `kind`, `track`, `reported_at`, `album` as above, `outcome` (`open`, `answered`, `dismissed`), `by`, `closed_at`, `answer` |
 | `answer_report` | admin | `report_id`, `note` | `{}` |
 | `dismiss_report` | admin | `report_id`, `note` (optional) | `{}` |
 | `change_release` | admin | `album_id`, `release`, `report_id` (optional) | `{}` |
 | `move_album` | admin | `album_id`, `collection_id`, `report_id` (optional) | `{}` |
-| `get_submission`, `list_submissions` | member | as today | each submission gains `expires_at` in a held state, `named_release` once one is checking or found, `named_dropped` after a member's is dropped, `ask` (`asked_at`, `note`, `outcome`, `by`, `answer`, `decided_at`), `dropped_extras` (paths), and `added` (`added_at`, `library` with `collection_id` and `name`, and `album_id` except for separate tracks) once it is in the library. `extras-layout` documents the last two |
+| `retry_stopped` | admin | `submission_id` | `{}` |
+| `drop_stopped` | admin | `submission_id` | `{}` |
+| `get_submission`, `list_submissions` | member | as today | each submission gains `expires_at` in a held state, `named_release` once one is checking or found, `named_dropped` after a member's is dropped, `ask` (`asked_at`, `note`, `outcome`, `by`, `answer`, `decided_at`), `dropped_extras` (paths), and `added` (`added_at`, `library` with `collection_id` and `name`, and `album_id` except for separate tracks) once it is in the library, and `not_added_by` (a display name) after an admin drops a stopped album. `extras-layout` documents `dropped_extras` and `added` |
 | `get_me` | member | as today | gains `waiting`, only for a caller who decides: the count of what `list_waiting` shows them |
 
 `named_release` and `release` are `release_id`, `title`, `label`, `year`, and `country`, leaving out a part the release
@@ -301,8 +304,32 @@ https://music.example.org/waiting?open=00112233445566778899aabbccddeeff
 Every admin gets this email. When one of you decides, it leaves the list for everyone.
 ```
 
-With no note, the note line and the blank line after it are left out. One track reads `1 track`. The mockup's link
+With no note, the note line and the blank line after it are left out. One track reads `1 track`. With no artist, the
+album stands alone on its line. With no album, the subject is `Ana needs help with an upload`, and that line is left out. The mockup's link
 carries a sample name; the shipped one carries the submission's id.
+
+## The stopped email
+
+`mockup` draws the first text at `app-more.js:178`. With `DUBPLATE_SITE_NAME` as `Wright Family`, the subject is
+`Mile High stopped on its way into Wright Family`, and the body is:
+
+```text
+One of the files in Mile High changed on the server, so dubplate stopped adding the album. No other uploads can be added until you settle this one.
+
+Try again, or choose not to add it:
+
+https://music.example.org/waiting
+```
+
+Only the first sentence differs by cause:
+
+| `cause` | First sentence |
+| --- | --- |
+| `changed` | One of the files in Mile High changed on the server, so dubplate stopped adding the album. |
+| `held` | Wright Family already has Mile High or one of its tracks, so dubplate stopped adding the album. |
+| `other` | dubplate couldn’t finish adding Mile High, and the server’s log has the error. |
+
+An upload with no album reads `An album` for the title at the start of a sentence and `an album` elsewhere.
 
 ## Proposed records
 
@@ -357,7 +384,7 @@ and the streamer design's custody states. The plainest option is the column.
 `queue_items`, owned by `internal/queue`, holds each ask and report: its kind, who opened it, the submission or album
 it names, a note, and, once closed, its outcome, who decided, and their answer. Go validates the kinds. An item stores
 no library, since its submission or album has one. An asked upload sits in state `asked`, which no sweep expires. Only
-a decision, or its uploader's cancel, ends the wait.
+a decision, its uploader's cancel, or the loss of its staged files ends the wait.
 
 ## Consequences
 
@@ -386,7 +413,7 @@ editing the files where they lie, a second worker, and the admitter. The plaines
 `album_repairs`, owned by `internal/catalog`, journals each repair. With no admission waiting, the admitter builds the
 new directory in staging with no lock held and opens the entry. One transaction then updates the rows, keeping every
 id, and last renames the old directory out and the new one in. An album has one unfinished repair, and an open entry
-is finished before anything else runs, as record 0073 has it.
+is finished or undone at the head of the next pass. One that can't be settled is logged and holds up no admission.
 
 ## Consequences
 
@@ -406,12 +433,12 @@ Scoped to `### queue` and the On touch items whose paths the spec's Files match,
 | --- | --- |
 | #188 (`:89`) | fold: `named-release` (the uploader), `ask-decisions` (an admin), and `release-repair` (an admitted album); its page is the web spec's |
 | #331 (`:103`) | fold: `album-moves` and `release-repair`; the catalog query is `find_albums` |
-| #333 (`:107`) | fold: `repair-journal` |
+| #333 (`:107`) | fold: `repair-journal`, `repair-recovery` |
 | #371 (`:573`) | fold the retag half, since `repair-journal` rebuilds `cover.jpg` from the kept picture; the stray-file sweep is left |
 | #373 (`:1309`) | fold: `extras-layout`, by Geoff's ruling 5 |
 | #45 (`:81`), #50 (`:86`) | keep: lyrics and radio, and slice 8 |
 | #357 | done by member-state |
-| #358 | fold: `stopped-album` |
+| #358 | fold: `stopped-settle`, `stopped-list` |
 | #211 to #215, #361, #364, #365, #376, #380 | keep: `internal/intake/` paths match, and none changes with this work |
 | #354, #359, #367 | keep: `internal/catalog/` paths match, and none changes with this work |
 | #171; #125; #450 | keep: migrations, `cmd/dubplate-server/`, and a near match; none changes with this work |
