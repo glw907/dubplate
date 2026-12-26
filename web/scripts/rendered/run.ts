@@ -286,7 +286,7 @@ function requiredEnv(name: string): string {
 /**
  * The owned prefix every request to the main fixture server must stay
  * under, and how far into its request log the last reported row read.
- * Set once `main` has the endpoints.
+ * Set by `inBrowser`, before any page opens.
  */
 let prefixWatch: { log: string; prefix: string; seen: number } | null = null;
 

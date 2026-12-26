@@ -327,6 +327,27 @@ var renderedBaseCaptureStates = []renderedCaptureState{
 	{id: "error/not-found"},
 }
 
+// captureRowsFor expands states over every capture width and scheme
+// into their manifest rows, "capture/<state>/<width>/<scheme>", each
+// state's spend on its first-width rows, where the script stands the
+// state up for each scheme.
+func captureRowsFor(states []renderedCaptureState) []renderedRow {
+	rows := make([]renderedRow, 0, len(states)*len(renderedCaptureWidths)*len(renderedCaptureSchemes))
+	for _, s := range states {
+		for i, w := range renderedCaptureWidths {
+			for _, scheme := range renderedCaptureSchemes {
+				row := renderedRow{id: fmt.Sprintf("capture/%s/%d/%s", s.id, w, scheme)}
+				if i == 0 {
+					row.linkRequests = s.linkRequests
+					row.consumptions = s.consumptions
+				}
+				rows = append(rows, row)
+			}
+		}
+	}
+	return rows
+}
+
 // reportedRow is one JSON line the script writes to stdout. The two
 // results are pointers so a line that omits one is told apart from a
 // line reporting false.
@@ -942,11 +963,19 @@ func judgeRows(t *testing.T, stdout []byte, manifest []renderedRow) {
 	}
 }
 
-// runRenderedAlone runs one page module's rows on the fixture server
-// TestRendered builds, with DUBPLATE_RENDERED_ONLY=only, for a module
-// with no capture states. It fails t on a row the script never reports,
-// a row outside manifest, and a failed row.
-func runRenderedAlone(t *testing.T, only string, manifest []renderedRow) {
+// A renderedRun is one run of the browser script against its own fixture
+// server: the real serve shell on a loopback port, holding its own rate
+// limits and request log, and the environment that points the script at it.
+type renderedRun struct {
+	webDir  string
+	log     *requestLog
+	environ []string
+	env     []string
+}
+
+// startRenderedRun stands up the fixture server for the run that selector,
+// a DUBPLATE_RENDERED_PART or DUBPLATE_RENDERED_ONLY entry, names.
+func startRenderedRun(t *testing.T, selector string) *renderedRun {
 	t.Helper()
 	webDir, err := filepath.Abs(filepath.Join("..", "..", "web"))
 	if err != nil {
@@ -963,68 +992,12 @@ func runRenderedAlone(t *testing.T, only string, manifest []renderedRow) {
 	resetSrv := httptest.NewServer(&rosterResetServer{stateDir: environValue(environ, "DUBPLATE_STATE_DIR")})
 	t.Cleanup(resetSrv.Close)
 
-	env := append(scriptEnviron(),
-		"DUBPLATE_RENDERED_ONLY="+only,
-		"DUBPLATE_RENDERED_BASE_URL="+base,
-		"DUBPLATE_RENDERED_REQUEST_LOG="+logSrv.URL,
-		"DUBPLATE_RENDERED_SITE_NAME="+renderedSiteName,
-		"DUBPLATE_RENDERED_CAPTURE_MINT_URL="+mintSrv.URL,
-		"DUBPLATE_RENDERED_CAPTURE_ROSTER_RESET_URL="+resetSrv.URL,
-	)
-	stdout, stderr, err := runRenderedScript(t.Context(), webDir, env)
-	if err != nil {
-		t.Errorf("the browser script exited: %v\n%s", err, stderr)
-	}
-
-	judgeRows(t, stdout, manifest)
-}
-
-// A renderedHalf is one half of the rendered leg: the real serve shell on
-// a loopback port, holding its own rate limits and request log, and the
-// environment that points the browser script at it.
-type renderedHalf struct {
-	webDir   string
-	stateDir string
-	log      *requestLog
-	environ  []string
-	env      []string
-	manifest []renderedRow
-}
-
-// startRenderedHalf stands up the server for the half that
-// DUBPLATE_RENDERED_PART calls part, and fails t if the manifest's spend
-// does not fit that server's rate limits.
-func startRenderedHalf(t *testing.T, part string, manifest []renderedRow) *renderedHalf {
-	t.Helper()
-	if renderedScriptTimeout >= renderedMagicLinkExpiry {
-		t.Fatalf("renderedScriptTimeout %v is not below renderedMagicLinkExpiry %v; a late row would meet an expired link", renderedScriptTimeout, renderedMagicLinkExpiry)
-	}
-	webDir, err := filepath.Abs(filepath.Join("..", "..", "web"))
-	if err != nil {
-		t.Fatalf("resolve web/: %v", err)
-	}
-	srv, log, environ := startRenderedServer(t)
-	logSrv := httptest.NewServer(log)
-	t.Cleanup(logSrv.Close)
-
-	base := srv.URL + renderedPrefix + "/"
-	checkServedVersion(t, base, webDir)
-	checkRateBudget(t, environ, manifest)
-
-	stateDir := environValue(environ, "DUBPLATE_STATE_DIR")
-	mintSrv := httptest.NewServer(&mintServer{environ: environ})
-	t.Cleanup(mintSrv.Close)
-	resetSrv := httptest.NewServer(&rosterResetServer{stateDir: stateDir})
-	t.Cleanup(resetSrv.Close)
-
-	return &renderedHalf{
-		webDir:   webDir,
-		stateDir: stateDir,
-		log:      log,
-		environ:  environ,
-		manifest: manifest,
+	return &renderedRun{
+		webDir:  webDir,
+		log:     log,
+		environ: environ,
 		env: append(scriptEnviron(),
-			"DUBPLATE_RENDERED_PART="+part,
+			selector,
 			"DUBPLATE_RENDERED_BASE_URL="+base,
 			"DUBPLATE_RENDERED_REQUEST_LOG="+logSrv.URL,
 			"DUBPLATE_RENDERED_SITE_NAME="+renderedSiteName,
@@ -1035,17 +1008,63 @@ func startRenderedHalf(t *testing.T, part string, manifest []renderedRow) *rende
 	}
 }
 
-// run runs the browser script over the half, holds the spend and every
-// row to the half's manifest, and returns the script's stderr.
-func (h *renderedHalf) run(t *testing.T) []byte {
+// script runs the browser script and returns both its streams, failing t
+// if it exits nonzero.
+func (r *renderedRun) script(t *testing.T) (stdout, stderr []byte) {
 	t.Helper()
-	stdout, stderr, err := runRenderedScript(t.Context(), h.webDir, h.env)
+	stdout, stderr, err := runRenderedScript(t.Context(), r.webDir, r.env)
 	if err != nil {
 		t.Errorf("the browser script exited: %v\n%s", err, stderr)
 	}
-	checkSpendReconciliation(t, h.log, h.manifest)
-	t.Logf("manifest: %d rows", len(h.manifest))
-	judgeRows(t, stdout, h.manifest)
+	return stdout, stderr
+}
+
+// checkCaptureContexts fails t unless the script's stderr says it opened
+// one browser context per state and scheme.
+func checkCaptureContexts(t *testing.T, stderr []byte, states []renderedCaptureState) {
+	t.Helper()
+	want := len(states) * len(renderedCaptureSchemes)
+	if n, err := parseCaptureContexts(stderr); err != nil {
+		t.Errorf("capture contexts: %v", err)
+	} else if n != want {
+		t.Errorf("the capture matrix opened %d browser contexts, want %d", n, want)
+	}
+}
+
+// runRenderedAlone runs one page module's rows and its capture states, if
+// it has any, on the fixture server TestRendered builds, with
+// DUBPLATE_RENDERED_ONLY=only. It fails t on a row the script never
+// reports, a row it reports that neither rows nor captures holds, and a
+// failed row.
+func runRenderedAlone(t *testing.T, only string, rows []renderedRow, captures ...renderedCaptureState) {
+	t.Helper()
+	run := startRenderedRun(t, "DUBPLATE_RENDERED_ONLY="+only)
+	stdout, stderr := run.script(t)
+	checkCaptureContexts(t, stderr, captures)
+	judgeRows(t, stdout, slices.Concat(rows, captureRowsFor(captures)))
+}
+
+// startRenderedHalf stands up the server for the half of the rendered leg
+// that DUBPLATE_RENDERED_PART calls part, and fails t if manifest's spend
+// does not fit that server's rate limits.
+func startRenderedHalf(t *testing.T, part string, manifest []renderedRow) *renderedRun {
+	t.Helper()
+	if renderedScriptTimeout >= renderedMagicLinkExpiry {
+		t.Fatalf("renderedScriptTimeout %v is not below renderedMagicLinkExpiry %v; a late row would meet an expired link", renderedScriptTimeout, renderedMagicLinkExpiry)
+	}
+	half := startRenderedRun(t, "DUBPLATE_RENDERED_PART="+part)
+	checkRateBudget(t, half.environ, manifest)
+	return half
+}
+
+// judgeHalf runs the browser script over half, holds the spend and every
+// row to manifest, and returns the script's stderr.
+func judgeHalf(t *testing.T, half *renderedRun, manifest []renderedRow) []byte {
+	t.Helper()
+	stdout, stderr := half.script(t)
+	checkSpendReconciliation(t, half.log, manifest)
+	t.Logf("manifest: %d rows", len(manifest))
+	judgeRows(t, stdout, manifest)
 	return stderr
 }
 
@@ -1090,13 +1109,13 @@ func TestRendered(t *testing.T) {
 		"DUBPLATE_RENDERED_MEMBERS_HEADER_LINK="+membersHeaderLink,
 		"DUBPLATE_RENDERED_SETTING_KEYS="+renderedSettingKeys(t),
 	)
-	half.run(t)
+	judgeHalf(t, half, renderedManifest)
 
 	// The add-member row's write reaches the users table, proving the
 	// POST the script drove was the real roster API, not a fulfilled
 	// route.
 	t.Run("members/users-table", func(t *testing.T) {
-		got := userAddresses(t, half.stateDir)
+		got := userAddresses(t, environValue(half.environ, "DUBPLATE_STATE_DIR"))
 		if !slices.Contains(got, renderedNewMemberAddress) {
 			t.Fatalf("the users table does not carry the added address %q: %v", renderedNewMemberAddress, got)
 		}
@@ -1121,20 +1140,14 @@ func TestRendered(t *testing.T) {
 // matrix, and the text field heights measured while it renders. It has its
 // own server, so its sign-ins count against no limit TestRendered's do.
 func TestRenderedCaptures(t *testing.T) {
-	half := startRenderedHalf(t, "captures", renderedCaptureManifest())
+	manifest := renderedCaptureManifest()
+	half := startRenderedHalf(t, "captures", manifest)
 
 	// The matrix's "ready" state is never consumed (its screenshot shows
 	// the interstitial before the click), so its two contexts (light and
 	// dark) share one minted link.
 	half.env = append(half.env,
 		"DUBPLATE_RENDERED_CAPTURE_INTERSTITIAL_READY_LINK="+mintRenderedLink(t, half.environ, renderedAdminAddress))
-	stderr := half.run(t)
-
-	// One context per state and scheme.
-	want := len(renderedCaptureStates) * len(renderedCaptureSchemes)
-	if n, err := parseCaptureContexts(stderr); err != nil {
-		t.Errorf("capture contexts: %v", err)
-	} else if n != want {
-		t.Errorf("the capture matrix opened %d browser contexts, want %d", n, want)
-	}
+	stderr := judgeHalf(t, half, manifest)
+	checkCaptureContexts(t, stderr, renderedCaptureStates)
 }
