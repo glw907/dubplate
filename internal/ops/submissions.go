@@ -93,9 +93,11 @@ type ListSubmissionsRequest struct{}
 // predates them reads it.
 //
 // Added is what the library made of an admitted submission, and nil for
-// any other or once the library holds none of it. DroppedExtras are the
-// paths, in order, of the files an admitted album was sent with that the
-// library does not keep, and is absent when there are none.
+// any other or once the library holds none of it. DroppedCount is how
+// many files an admitted album was sent with that the library does not
+// keep. DroppedExtras are the first of their paths, in order: the list
+// stops at 100 paths or 4,096 bytes of them, so it was cut when it holds
+// fewer than DroppedCount. Either is absent when it is empty.
 type SubmissionSummary struct {
 	SubmissionID  id.ID            `json:"submission_id"`
 	State         string           `json:"state"`
@@ -107,6 +109,7 @@ type SubmissionSummary struct {
 	MissingCount  int              `json:"missing_count,omitempty"`
 	Added         *SubmissionAdded `json:"added,omitempty"`
 	DroppedExtras []string         `json:"dropped_extras,omitempty"`
+	DroppedCount  int              `json:"dropped_count,omitempty"`
 	CreatedAt     time.Time        `json:"created_at"`
 	UpdatedAt     time.Time        `json:"updated_at"`
 }
@@ -183,9 +186,10 @@ type SubmissionWarning struct {
 // A GetSubmissionResponse carries one of the caller's submissions with
 // its journey, its files, and its warnings. A path or name that is not
 // valid UTF-8 is rendered with the replacement character. Artist,
-// Album, Route, TrackCount, MissingCount, Added, and DroppedExtras read
-// as [SubmissionSummary]'s do. MissingTracks lists the MissingCount tracks
-// in the release's order, and is absent when there are none.
+// Album, Route, TrackCount, MissingCount, Added, DroppedExtras, and
+// DroppedCount read as [SubmissionSummary]'s do. MissingTracks lists the
+// MissingCount tracks in the release's order, and is absent when there
+// are none.
 type GetSubmissionResponse struct {
 	SubmissionID  id.ID               `json:"submission_id"`
 	State         string              `json:"state"`
@@ -200,6 +204,7 @@ type GetSubmissionResponse struct {
 	MissingTracks []MissingTrack      `json:"missing_tracks,omitempty"`
 	Added         *SubmissionAdded    `json:"added,omitempty"`
 	DroppedExtras []string            `json:"dropped_extras,omitempty"`
+	DroppedCount  int                 `json:"dropped_count,omitempty"`
 	CreatedAt     time.Time           `json:"created_at"`
 	UpdatedAt     time.Time           `json:"updated_at"`
 	Events        []SubmissionEvent   `json:"events"`

@@ -10,21 +10,36 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
+// The most an answer lists of the extras one album left behind, as paths
+// and as the bytes they hold together. A member lists every upload at
+// once, and a crafted ZIP can carry megabytes of names.
+const (
+	maxDroppedNames = 100
+	maxDroppedBytes = 4096
+)
+
+// droppedExtra is the condition on submission_files f that picks an
+// admitted album's dropped extras. Admission records a place for every
+// extra it keeps, so one that passed the gate and has none was dropped.
+const droppedExtra = `f.role = '` + string(roleExtra) + `' AND f.verdict IS NULL AND f.built_path IS NULL`
+
 // An outcome is what admission made of one submission: what the library
-// added for it, and the paths of the extras an album left behind.
+// added for it, the first paths of the extras an album left behind, and
+// how many it left in all.
 type outcome struct {
-	added   *ops.SubmissionAdded
-	dropped []string
+	added        *ops.SubmissionAdded
+	dropped      []string
+	droppedCount int
 }
 
 // in returns the outcome a submission read in state st answers, which
-// only an admitted one has. A caller reads the state before the outcome,
-// and admission can land between the two.
-func (o outcome) in(st state) (*ops.SubmissionAdded, []string) {
+// is empty for any but an admitted one. A caller reads the state before
+// the outcome, and admission can land between the two.
+func (o outcome) in(st state) outcome {
 	if st != stateAdmitted {
-		return nil, nil
+		return outcome{}
 	}
-	return o.added, o.dropped
+	return o
 }
 
 // outcomes reads the outcome of each admitted submission that where, a
@@ -60,31 +75,56 @@ func (s *Service) outcomes(ctx context.Context, where string, args ...any) (map[
 		out[added[i].sub] = outcome{added: &added[i].SubmissionAdded}
 	}
 
-	type droppedRow struct {
-		sub  id.ID
-		path string
+	type droppedCount struct {
+		sub id.ID
+		n   int
 	}
-	// Admission records a place for every extra it keeps, so one that
-	// passed the gate and has none was dropped. The CROSS JOIN makes
-	// SQLite start from the submissions: left to choose, it reads every
-	// member's file rows.
-	dropped, err := store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (droppedRow, error) {
-		var d droppedRow
-		var rel []byte
-		err := rows.Scan(&d.sub, &rel)
-		d.path = validUTF8(string(rel))
+	// The CROSS JOIN makes SQLite start from the submissions: left to
+	// choose, it reads every member's file rows.
+	counts, err := store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (droppedCount, error) {
+		var d droppedCount
+		err := rows.Scan(&d.sub, &d.n)
 		return d, err
-	}, `SELECT s.id, f.rel_path FROM submissions s CROSS JOIN submission_files f ON f.submission_id = s.id
-		WHERE `+where+` AND s.verdict_unit = 'album' AND f.role = '`+string(roleExtra)+`'
-			AND f.verdict IS NULL AND f.built_path IS NULL
-		ORDER BY s.id, f.rel_path`, args...)
+	}, `SELECT s.id, count(*) FROM submissions s CROSS JOIN submission_files f ON f.submission_id = s.id
+		WHERE `+where+` AND s.verdict_unit = 'album' AND `+droppedExtra+` GROUP BY s.id`, args...)
 	if err != nil {
-		return nil, fmt.Errorf("read the extras admission dropped: %w", err)
+		return nil, fmt.Errorf("count the extras admission dropped: %w", err)
 	}
-	for _, d := range dropped {
+	for _, d := range counts {
 		o := out[d.sub]
-		o.dropped = append(o.dropped, d.path)
+		o.droppedCount = d.n
+		if o.dropped, err = s.droppedNames(ctx, d.sub); err != nil {
+			return nil, fmt.Errorf("read the extras admission dropped: %w", err)
+		}
 		out[d.sub] = o
 	}
 	return out, nil
+}
+
+// droppedNames returns the first paths of the extras admission dropped
+// from album sub, in order, up to the last one that keeps the list within
+// maxDroppedNames and maxDroppedBytes. A path past maxDroppedBytes by
+// itself is never read out of the database.
+func (s *Service) droppedNames(ctx context.Context, sub id.ID) ([]string, error) {
+	rows, err := s.subs.store.Query(ctx, `SELECT CASE WHEN length(f.rel_path) <= ? THEN f.rel_path END
+		FROM submission_files f WHERE f.submission_id = ? AND `+droppedExtra+`
+		ORDER BY f.rel_path LIMIT ?`, maxDroppedBytes, sub, maxDroppedNames)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var names []string
+	size := 0
+	for rows.Next() {
+		var rel []byte
+		if err := rows.Scan(&rel); err != nil {
+			return nil, err
+		}
+		size += len(rel)
+		if rel == nil || size > maxDroppedBytes {
+			return names, nil
+		}
+		names = append(names, validUTF8(string(rel)))
+	}
+	return names, rows.Err()
 }

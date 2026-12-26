@@ -90,7 +90,7 @@ func stageZIP(t *testing.T, data []byte) *os.Root {
 }
 
 func zipPolicy() Policy {
-	return Policy{MaxAlbumBytes: 1 << 20, MaxFiles: 100, Allowlist: []string{"flac"}}
+	return Policy{MaxAlbumBytes: 1 << 20, MaxFiles: 100, MaxPathDepth: 8, Allowlist: []string{"flac"}}
 }
 
 func walkStaged(t *testing.T, data []byte, p Policy, unit Unit) (*os.Root, *ZIPArchive, error) {
@@ -201,6 +201,39 @@ func TestWalkZIPRefusals(t *testing.T) {
 			wantRefusal(t, err, tt.code, tt.where)
 			wantNoExtraction(t, root, "submissions")
 		})
+	}
+}
+
+// TestWalkZIPDepth holds a ZIP's members to the depth a manifest's paths
+// may have, directories included.
+func TestWalkZIPDepth(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+		code reject.Code // empty when the archive passes
+	}{
+		{"a file at the limit", "a/b/02.flac", ""},
+		{"a file past it", "a/b/c/02.flac", reject.PathTooDeep},
+		{"an extra past it", "a/b/c/rip.log", reject.PathTooDeep},
+		{"a directory at the limit", "a/b/c/", ""},
+		{"a directory past it", "a/b/c/d/", reject.PathTooDeep},
+		{"an unsafe name past it", "../a/b/c/02.flac", reject.UnsafePath},
+	}
+	for _, tt := range tests {
+		for _, unit := range []Unit{UnitAlbum, UnitTrack} {
+			t.Run(tt.name+" as "+string(unit), func(t *testing.T) {
+				p := zipPolicy()
+				p.MaxPathDepth = 3
+				_, _, err := walkStaged(t, newZIPFixture(t).file("01.flac", "a").file(tt.path, "").bytes(), p, unit)
+				if tt.code == "" {
+					if err != nil {
+						t.Errorf("err = %v, want none", err)
+					}
+					return
+				}
+				wantRefusal(t, err, tt.code, tt.path)
+			})
+		}
 	}
 }
 

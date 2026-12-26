@@ -191,7 +191,8 @@ func TestServeHTTPRejectsEnvelope(t *testing.T) {
 // TestSubmissionAnswersNameTheOutcome proves both reading operations put
 // an admitted submission's outcome on the wire as the document describes
 // it, and leave out album_id where there is no one album. Fixture state:
-// an admitted album with two dropped files, and admitted separate tracks.
+// an admitted album whose list of dropped files was cut at two of three,
+// and admitted separate tracks.
 //
 // Mutation: album_id is written as null when absent.
 func TestSubmissionAnswersNameTheOutcome(t *testing.T) {
@@ -203,18 +204,19 @@ func TestSubmissionAnswersNameTheOutcome(t *testing.T) {
 		name    string
 		added   ops.SubmissionAdded
 		dropped []string
+		count   int
 		want    string
 	}{
-		{"an album", ops.SubmissionAdded{AddedAt: annAnchor, Library: library, AlbumID: &album}, []string{"album.cue", "scans/notes.txt"},
-			`"added":{` + facts + `,"album_id":"0123456789abcdef0123456789abcdef"},"dropped_extras":["album.cue","scans/notes.txt"]`},
-		{"separate tracks", ops.SubmissionAdded{AddedAt: annAnchor, Library: library}, nil, `"added":{` + facts + `},"created_at"`},
+		{"an album", ops.SubmissionAdded{AddedAt: annAnchor, Library: library, AlbumID: &album}, []string{"album.cue", "scans/notes.txt"}, 3,
+			`"added":{` + facts + `,"album_id":"0123456789abcdef0123456789abcdef"},"dropped_extras":["album.cue","scans/notes.txt"],"dropped_count":3`},
+		{"separate tracks", ops.SubmissionAdded{AddedAt: annAnchor, Library: library}, nil, 0, `"added":{` + facts + `},"created_at"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			one := testSubmission
-			one.State, one.Added, one.DroppedExtras = "admitted", &tt.added, tt.dropped
+			one.State, one.Added, one.DroppedExtras, one.DroppedCount = "admitted", &tt.added, tt.dropped, tt.count
 			list := ops.ListSubmissionsResponse{Submissions: []ops.SubmissionSummary{{SubmissionID: testID, State: "admitted",
-				VerdictUnit: "album", Added: &tt.added, DroppedExtras: tt.dropped, CreatedAt: annAnchor, UpdatedAt: annAnchor}}}
+				VerdictUnit: "album", Added: &tt.added, DroppedExtras: tt.dropped, DroppedCount: tt.count, CreatedAt: annAnchor, UpdatedAt: annAnchor}}}
 			f := newFixture(t, admitAnn())
 			f.subs.answers[ops.OpGetSubmission] = fakeAnswer{resp: one}
 			f.subs.answers[ops.OpListSubmissions] = fakeAnswer{resp: list}

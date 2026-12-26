@@ -3,10 +3,12 @@ package intake
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -310,10 +312,11 @@ func TestLongExtrasAreNumbered(t *testing.T) {
 }
 
 // TestDeepExtraDirectoryIsMadeInOneWalk proves the time to make an
-// extra's directory grows with its depth and no faster, since a ZIP can
-// name a directory thousands of levels down and one admitter serves
-// every member. Fixture state: an empty build directory and a path
-// 8,000 levels deep, which takes well under a second in one walk.
+// extra's directory grows with its depth and no faster, since a ZIP
+// accepted before ZIPs were held to the depth limit can name one
+// thousands of levels down, and one admitter serves every member.
+// Fixture state: an empty build directory and a path 8,000 levels deep,
+// which takes well under a second in one walk.
 //
 // Mutation: each level is made from the root (this takes most of a
 // minute).
@@ -340,9 +343,11 @@ func TestDeepExtraDirectoryIsMadeInOneWalk(t *testing.T) {
 
 // TestDeepClashingExtrasAreAdmittedQuickly proves extras whose names
 // clash under a deep directory cost one walk each, however many numbers
-// each one tries, since one admitter serves every member. Fixture state:
-// an accepted ZIP album with 120 rip logs in a directory 4,000 levels
-// deep, whose names differ only by spaces that no portable name keeps.
+// each one tries, since one admitter serves every member. A ZIP accepted
+// before ZIPs were held to the depth limit can lie this deep. Fixture
+// state: a raised depth limit, and an accepted ZIP album with 120 rip
+// logs in a directory 4,000 levels deep, whose names differ only by
+// spaces that no portable name keeps.
 //
 // Mutation: each number is tried from the build directory (this takes
 // over a minute).
@@ -361,6 +366,11 @@ func TestDeepClashingExtrasAreAdmittedQuickly(t *testing.T) {
 	year := 1994
 	req.entered = entered{artist: "Portishead", album: "Dummy", year: &year}
 	f := newAdmitFixture(t)
+	f.in.cfg.Settings.limits = func(context.Context) (limits, error) {
+		lim := testLimits()
+		lim.policy.MaxPathDepth = 5000
+		return lim, nil
+	}
 	sub := f.accepted(t, member(t, f.h), req, archive).id
 
 	start := time.Now()
@@ -393,6 +403,129 @@ func TestDeepClashingExtrasAreAdmittedQuickly(t *testing.T) {
 		if got, err := album.ReadFile(deep + name); err != nil || string(got) != want {
 			t.Errorf("%s = %q, %v; want %q", name, got, err, want)
 		}
+	}
+}
+
+// TestDroppedExtrasAreCapped proves an upload answers only the first of
+// the names it left out, with the count of them all, so a member cannot
+// make the server hold every name a crafted upload carried. Fixture
+// state: admitted albums whose dropped extras stand at each limit and
+// one past it, and one whose first name alone is past the byte limit.
+//
+// Mutations: the list has no count limit ("one name too many" answers
+// 101); it has no byte limit ("one byte too many" answers both names);
+// the count is of the names answered (every cut list reads as whole).
+func TestDroppedExtrasAreCapped(t *testing.T) {
+	numbered := func(n int) []string {
+		var names []string
+		for i := range n {
+			names = append(names, fmt.Sprintf("%03d.txt", i))
+		}
+		return names
+	}
+	half := strings.Repeat("a", 2044) + ".txt"
+	tests := []struct {
+		name    string
+		dropped []string
+		want    int // how many of dropped, from the first, are answered
+	}{
+		{"as many names as fit", numbered(100), 100},
+		{"one name too many", numbered(101), 100},
+		{"as many bytes as fit", []string{half, "b" + half[1:]}, 2},
+		{"one byte too many", []string{half, "b" + half}, 1},
+		{"a first name past the limit", []string{strings.Repeat("a", 5000) + ".txt", "b.txt"}, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newAdmitFixture(t)
+			m := member(t, f.h)
+			var extras []extraFile
+			for _, name := range tt.dropped {
+				extras = append(extras, extraFile{name, "notes"})
+			}
+			sub := f.acceptedWithExtras(t, m, extras)
+			if n := f.admitAll(t); n != 1 {
+				t.Fatalf("admitter took %d submissions, want 1", n)
+			}
+			one, listed := f.readBoth(t, m, sub)
+			for op, answer := range map[string]any{"get_submission": one, "list_submissions": listed} {
+				wire, err := json.Marshal(answer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got struct {
+					Extras []string `json:"dropped_extras"`
+					Count  int      `json:"dropped_count"`
+				}
+				if err := json.Unmarshal(wire, &got); err != nil {
+					t.Fatal(err)
+				}
+				if !slices.Equal(got.Extras, tt.dropped[:tt.want]) {
+					t.Errorf("%s answers %d names, want the first %d", op, len(got.Extras), tt.want)
+				}
+				if got.Count != len(tt.dropped) {
+					t.Errorf("%s's dropped_count = %d, want %d", op, got.Count, len(tt.dropped))
+				}
+			}
+		})
+	}
+}
+
+// TestListReadsOnlyTheNamesItAnswers proves list_submissions leaves the
+// names it cuts in the database, since it reads every upload a member
+// has. Fixture state: an admitted album with 200 dropped extras of
+// 16,000 bytes each, 3.2 MB of names.
+//
+// Mutation: every name is read and the list is cut afterwards (the call
+// allocates over 3 MB).
+func TestListReadsOnlyTheNamesItAnswers(t *testing.T) {
+	var extras []extraFile
+	for i := range 200 {
+		extras = append(extras, extraFile{fmt.Sprintf("%03d", i) + strings.Repeat("a", 15993) + ".txt", "notes"})
+	}
+	f := newAdmitFixture(t)
+	m := member(t, f.h)
+	f.acceptedWithExtras(t, m, extras)
+	if n := f.admitAll(t); n != 1 {
+		t.Fatalf("admitter took %d submissions, want 1", n)
+	}
+	svc := f.in.Service()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	list, err := svc.ListSubmissions(deadline(t), actorOf(m), ops.ListSubmissionsRequest{})
+	runtime.ReadMemStats(&after)
+	if err != nil || len(list.Submissions) != 1 {
+		t.Fatalf("list_submissions = %d submissions, %v; want 1", len(list.Submissions), err)
+	}
+	if got := after.TotalAlloc - before.TotalAlloc; got > 1<<20 {
+		t.Errorf("list_submissions allocated %d bytes, want at most %d", got, 1<<20)
+	}
+}
+
+// TestDeepZIPIsRejected proves the limit on a path's depth holds for an
+// uploaded ZIP's members, for either kind of upload. Fixture state: a
+// checking ZIP whose rip log lies nine levels down, under a limit of
+// eight.
+//
+// Mutation: the ZIP walk skips the depth check (each upload is
+// accepted).
+func TestDeepZIPIsRejected(t *testing.T) {
+	for _, unit := range []gate.Unit{gate.UnitAlbum, gate.UnitTrack} {
+		t.Run(string(unit), func(t *testing.T) {
+			tracks := meteredAlbum(t)
+			archive := zipOfMembers(t, zipMember{"01.flac", tracks[0]}, zipMember{"02.flac", tracks[1]},
+				zipMember{"1/2/3/4/5/6/7/8/rip.log", []byte("log")})
+			f := newAdmitFixture(t)
+			c := f.checkingWith(t, member(t, f.h), zipped(unit, archive), archive)
+			f.in.check(deadline(t), c.id)
+			if got := stateOf(t, f.h, c.id); got != "rejected" {
+				t.Errorf("state %q, want rejected", got)
+			}
+			_, reason := lastEvent(t, f.h, c.id)
+			if reason != "path_too_deep" {
+				t.Errorf("reason %q, want path_too_deep", reason)
+			}
+		})
 	}
 }
 

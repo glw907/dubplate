@@ -218,7 +218,8 @@ func (s *Service) ListSubmissions(ctx context.Context, actor identity.Actor, _ o
 	}
 	for i := range list {
 		sum := &list[i]
-		sum.Added, sum.DroppedExtras = outcomes[sum.SubmissionID].in(state(sum.State))
+		o := outcomes[sum.SubmissionID].in(state(sum.State))
+		sum.Added, sum.DroppedExtras, sum.DroppedCount = o.added, o.dropped, o.droppedCount
 	}
 	return ops.ListSubmissionsResponse{Submissions: list}, nil
 }
@@ -359,7 +360,8 @@ func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.I
 	if err != nil {
 		return out, err
 	}
-	out.Added, out.DroppedExtras = outcomes[sub].in(state(out.State))
+	o := outcomes[sub].in(state(out.State))
+	out.Added, out.DroppedExtras, out.DroppedCount = o.added, o.dropped, o.droppedCount
 
 	reasons := &reasonReader{svc: s, collection: coll}
 	events, err := store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (storedEvent, error) {

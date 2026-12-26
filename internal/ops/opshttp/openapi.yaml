@@ -1135,8 +1135,10 @@ components:
         added: { $ref: "#/components/schemas/SubmissionAdded", description: "What the library made of an admitted submission; absent for any other, and once the library holds none of it." }
         dropped_extras:
           type: array
-          description: The paths, in order, of the files an admitted album was sent with that the library does not keep; absent when there are none, and for any other submission.
+          maxItems: 100
+          description: The first paths, in order, of the files an admitted album was sent with that the library does not keep. The list stops before the path that would take it past 100 paths or 4,096 bytes of them as stored, so it was cut when it holds fewer than dropped_count. Absent when it is empty, and for any other submission.
           items: { type: string }
+        dropped_count: { type: integer, minimum: 1, description: "How many files an admitted album was sent with that the library does not keep, whether or not dropped_extras lists them all; absent when there are none, and for any other submission." }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     SubmissionAdded:
@@ -1242,8 +1244,10 @@ components:
         added: { $ref: "#/components/schemas/SubmissionAdded", description: "What the library made of an admitted submission; absent for any other, and once the library holds none of it." }
         dropped_extras:
           type: array
-          description: The paths, in order, of the files an admitted album was sent with that the library does not keep; absent when there are none, and for any other submission.
+          maxItems: 100
+          description: The first paths, in order, of the files an admitted album was sent with that the library does not keep. The list stops before the path that would take it past 100 paths or 4,096 bytes of them as stored, so it was cut when it holds fewer than dropped_count. Absent when it is empty, and for any other submission.
           items: { type: string }
+        dropped_count: { type: integer, minimum: 1, description: "How many files an admitted album was sent with that the library does not keep, whether or not dropped_extras lists them all; absent when there are none, and for any other submission." }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         events:
