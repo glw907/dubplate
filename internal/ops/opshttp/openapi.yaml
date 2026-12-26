@@ -1132,8 +1132,26 @@ components:
         route: { type: string, enum: ["", unlisted], description: "unlisted for Unlisted music, and empty for the main route." }
         track_count: { type: integer, minimum: 1, description: "The audio files the submission holds that no check refused; absent when there are none." }
         missing_count: { type: integer, minimum: 1, description: "The tracks of an accepted album's release that no file matched; absent when there are none, and for any other submission." }
+        added: { $ref: "#/components/schemas/SubmissionAdded", description: "What the library made of an admitted submission; absent for any other, and once the library holds none of it." }
+        dropped_extras:
+          type: array
+          description: The paths, in order, of the files an admitted album was sent with that the library does not keep; absent when there are none, and for any other submission.
+          items: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    SubmissionAdded:
+      type: object
+      required: [added_at, library]
+      properties:
+        added_at: { type: string, format: date-time }
+        library: { $ref: "#/components/schemas/SubmissionLibrary" }
+        album_id: { $ref: "#/components/schemas/AlbumID", description: "The album the submission became; absent for separate tracks, which become an album each." }
+    SubmissionLibrary:
+      type: object
+      required: [collection_id, name]
+      properties:
+        collection_id: { type: string, pattern: "^[0-9a-f]{32}$" }
+        name: { type: string, description: "The library's name, as its members see it." }
     MissingTrack:
       type: object
       required: [disc, position, title, length]
@@ -1221,6 +1239,11 @@ components:
           type: array
           description: The missing_count tracks, in the release's order; absent when there are none.
           items: { $ref: "#/components/schemas/MissingTrack" }
+        added: { $ref: "#/components/schemas/SubmissionAdded", description: "What the library made of an admitted submission; absent for any other, and once the library holds none of it." }
+        dropped_extras:
+          type: array
+          description: The paths, in order, of the files an admitted album was sent with that the library does not keep; absent when there are none, and for any other submission.
+          items: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         events:

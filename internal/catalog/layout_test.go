@@ -12,7 +12,7 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// TestLayout holds record 0081's layout and hook 12's portable names.
+// TestLayout holds record 0095's layout and hook 12's portable names.
 // Each expected path is a literal; every one must also be a path the
 // library may store.
 func TestLayout(t *testing.T) {
@@ -27,10 +27,6 @@ func TestLayout(t *testing.T) {
 		{"a reserved DOS name", AlbumDir("CON", "nul"), "CON_/nul_"},
 		{"a reserved DOS name with an extension", AlbumDir("Com1.Band", "Lpt9"), "Com1_.Band/Lpt9_"},
 		{"a reserved DOS name before a dot", AlbumDir("Nul.Mixtape", "aux."), "Nul_.Mixtape/aux_"},
-		{"an extra that would end in an audio extension", ExtraPath("scans/evil.flac."), "scans/evil.flac_"},
-		{"an extra with a plain name", ExtraPath("scans/front.jpg"), "scans/front.jpg"},
-		{"an extra cut into an audio extension", ExtraPath(strings.Repeat("a", 250) + ".flacXXXX"), strings.Repeat("a", 250) + ".fla_"},
-		{"an extra cut just after a dot", ExtraPath(strings.Repeat("a", 250) + ".flac.b"), strings.Repeat("a", 250) + ".fla_"},
 		{"a .. in a name", AlbumDir("..", "a..b"), "_/a..b"},
 		{"an empty name", AlbumDir("", " "), "_/_"},
 		{"a single-disc track", TrackName(1, 7, 1, "Title"), "07 Title.flac"},
@@ -81,6 +77,77 @@ func TestLayout(t *testing.T) {
 			t.Errorf("second album at %q, want Artist/Album [1a2b3c4d]", got)
 		}
 	})
+}
+
+// TestExtraPlace holds record 0095's rule for a member's extra files:
+// images go under Artwork/ at the path they came with, rip logs and
+// booklets stay where they were, and anything else has no place. A kept
+// file keeps its own extension, so none the gate passed as no audio
+// lands under an audio file's. Each expected place is a literal, and
+// each must be a path the library may store.
+//
+// Mutation: the extension is matched in the case the member typed (each
+// upper-case row fails).
+func TestExtraPlace(t *testing.T) {
+	long := strings.Repeat("a", 250)
+	tests := []struct {
+		name string
+		rel  string
+		want string // empty when the file is dropped
+	}{
+		{"jpg", "folder.jpg", "Artwork/folder.jpg"},
+		{"JPG", "folder.JPG", "Artwork/folder.JPG"},
+		{"jpeg", "scans/front.jpeg", "Artwork/scans/front.jpeg"},
+		{"JPEG", "scans/front.JPEG", "Artwork/scans/front.JPEG"},
+		{"png", "scans/back.png", "Artwork/scans/back.png"},
+		{"PNG", "scans/back.PNG", "Artwork/scans/back.PNG"},
+		{"gif", "disc.gif", "Artwork/disc.gif"},
+		{"GIF", "disc.GIF", "Artwork/disc.GIF"},
+		{"webp", "disc.webp", "Artwork/disc.webp"},
+		{"WEBP", "disc.WEBP", "Artwork/disc.WEBP"},
+		{"bmp", "disc.bmp", "Artwork/disc.bmp"},
+		{"BMP", "disc.BMP", "Artwork/disc.BMP"},
+		{"tif", "disc.tif", "Artwork/disc.tif"},
+		{"TIF", "disc.TIF", "Artwork/disc.TIF"},
+		{"tiff", "disc.tiff", "Artwork/disc.tiff"},
+		{"TIFF", "disc.TIFF", "Artwork/disc.TIFF"},
+		{"the cover's name", "cover.jpg", "Artwork/cover.jpg"},
+		{"a rip log", "CD1/rip.log", "CD1/rip.log"},
+		{"a rip log in upper case", "RIP.LOG", "RIP.LOG"},
+		{"a booklet", "booklet.pdf", "booklet.pdf"},
+		{"a booklet in upper case", "scans/Booklet.PDF", "scans/Booklet.PDF"},
+		{"a cue sheet", "album.cue", ""},
+		{"a cue sheet in upper case", "ALBUM.CUE", ""},
+		{"a text file", "notes.txt", ""},
+		{"no extension", "scans/README", ""},
+		{"an image's extension on the directory alone", "art.jpg/README", ""},
+		{"a name portability would leave an audio extension", "scans/evil.flac.", ""},
+		{"a name portability would leave an image's extension", "scans/front.jpg.", ""},
+		{"a long name the cut would leave an audio extension", long + ".flacXXXX", ""},
+		{"a long name with an audio extension inside it", long + ".flac.log", long + ".log"},
+		{"a long name the cut would shorten the extension of", long + "bbbb.jpeg", "Artwork/" + long + ".jpeg"},
+		{"a long name of two-byte runes", strings.Repeat("é", 150) + ".png", "Artwork/" + strings.Repeat("é", 125) + ".png"},
+		{"names no portable disk takes", `CON/a:b?/nul.jpg`, "Artwork/CON_/a_b_/nul_.jpg"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, kept := ExtraPlace(tt.rel)
+			if got != tt.want || kept != (tt.want != "") {
+				t.Fatalf("ExtraPlace(%q) = %q, %t; want %q, %t", tt.rel, got, kept, tt.want, tt.want != "")
+			}
+			if !kept {
+				return
+			}
+			if !fsys.ValidPath(got) {
+				t.Errorf("%q is not a path the library may store", got)
+			}
+			for part := range strings.SplitSeq(got, "/") {
+				if len(part) > 255 {
+					t.Errorf("component %q is %d bytes, over 255", part, len(part))
+				}
+			}
+		})
+	}
 }
 
 // TestPlaceTracks: a separate-tracks upload lands under Tracks/ and the
@@ -138,5 +205,31 @@ func TestPlaceAlbumPassesOverTracks(t *testing.T) {
 	}
 	if dir != "Tracks/c0ffee00 [1a2b3c4d]" {
 		t.Errorf("album at %q, want Tracks/c0ffee00 [1a2b3c4d]", dir)
+	}
+}
+
+// TestNumberedName proves a numbered name keeps its extension and holds
+// at most 255 bytes, cut between characters. Fixture state: a short
+// stem, a directory's name, and stems of one-byte and two-byte
+// characters as long as a component takes.
+//
+// Mutation: the stem is kept whole (the long rows are over 255 bytes).
+func TestNumberedName(t *testing.T) {
+	for _, tt := range []struct {
+		name, stem, ext string
+		n               int
+		want            string
+	}{
+		{"a file", "front", ".jpg", 2, "front (2).jpg"},
+		{"a directory", "1.jpg", "", 3, "1.jpg (3)"},
+		{"a long file", strings.Repeat("a", 251), ".log", 101, strings.Repeat("a", 245) + " (101).log"},
+		{"a long directory", strings.Repeat("a", 255), "", 2, strings.Repeat("a", 251) + " (2)"},
+		{"a long name of two-byte runes", strings.Repeat("é", 127), "", 2, strings.Repeat("é", 125) + " (2)"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := NumberedName(tt.stem, tt.ext, tt.n); got != tt.want {
+				t.Errorf("NumberedName(%q, %q, %d) = %q, want %q", tt.stem, tt.ext, tt.n, got, tt.want)
+			}
+		})
 	}
 }

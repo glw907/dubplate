@@ -86,13 +86,7 @@ func (f *admitFixture) acceptedNamed(t *testing.T, m identity.UserID, name strin
 	t.Helper()
 	n := enteredAlbum([]string{"Mysterons", "Sour Times"}, data...)
 	n.manifest.Files[len(n.manifest.Files)-1].Path = name
-	c := f.checkingWith(t, m, n, data...)
-	f.in.check(deadline(t), c.id)
-	if got := stateOf(t, f.h, c.id); got != "accepted" {
-		t.Fatalf("fixture state %q (%s), want accepted", got, eventKinds(t, f.h, c.id))
-	}
-	f.clock.advance(time.Second)
-	return c
+	return f.accepted(t, m, n, data...)
 }
 
 // albumDir is the directory admitted submission sub's album landed in.
@@ -169,7 +163,8 @@ func (f *admitFixture) assertCover(t *testing.T, sub id.ID, want []byte) {
 // no kept cover.
 // Mutation: the album row's cover hash is left NULL.
 // Mutation: the picture's bytes are not checked against its hash.
-// Mutation: a member's extra may take the name cover.jpg.
+// Mutation: a member's picture keeps its own path, so one named cover.jpg
+// stands as the album's.
 func TestAdmitEmbedsTheCover(t *testing.T) {
 	t.Run("a kept cover", func(t *testing.T) {
 		f := newAdmitFixture(t)
@@ -187,8 +182,8 @@ func TestAdmitEmbedsTheCover(t *testing.T) {
 			t.Fatalf("state %q, want admitted", got)
 		}
 		f.assertCover(t, c.id, sha(data))
-		if got, err := os.ReadFile(filepath.Join(f.albumDir(t, c.id), "folder.jpg")); err != nil || !bytes.Equal(got, scan) {
-			t.Errorf("folder.jpg = %q, %v, want the member's scan beside the cover", got, err)
+		if got, err := os.ReadFile(filepath.Join(f.albumDir(t, c.id), "Artwork", "folder.jpg")); err != nil || !bytes.Equal(got, scan) {
+			t.Errorf("Artwork/folder.jpg = %q, %v, want the member's scan", got, err)
 		}
 	})
 
@@ -210,8 +205,8 @@ func TestAdmitEmbedsTheCover(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, "cover.jpg")); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("cover.jpg: %v, want none, since the library kept no cover", err)
 		}
-		if got, err := os.ReadFile(filepath.Join(dir, "cover (2).jpg")); err != nil || !bytes.Equal(got, scan) {
-			t.Errorf("cover (2).jpg = %q, %v, want the member's file under a numbered name", got, err)
+		if got, err := os.ReadFile(filepath.Join(dir, "Artwork", "cover.jpg")); err != nil || !bytes.Equal(got, scan) {
+			t.Errorf("Artwork/cover.jpg = %q, %v, want the member's file", got, err)
 		}
 		for _, name := range []string{"01 Mysterons.flac", "02 Sour Times.flac"} {
 			if pics := filePictures(t, filepath.Join(dir, name)); len(pics) != 0 {

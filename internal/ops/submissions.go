@@ -91,17 +91,40 @@ type ListSubmissionsRequest struct{}
 // accepted album holds TrackCount of TrackCount+MissingCount tracks.
 // Either is absent from the wire when it is 0, as a v1 client that
 // predates them reads it.
+//
+// Added is what the library made of an admitted submission, and nil for
+// any other or once the library holds none of it. DroppedExtras are the
+// paths, in order, of the files an admitted album was sent with that the
+// library does not keep, and is absent when there are none.
 type SubmissionSummary struct {
-	SubmissionID id.ID     `json:"submission_id"`
-	State        string    `json:"state"`
-	VerdictUnit  string    `json:"verdict_unit"`
-	Artist       string    `json:"artist"`
-	Album        string    `json:"album"`
-	Route        string    `json:"route"`
-	TrackCount   int       `json:"track_count,omitempty"`
-	MissingCount int       `json:"missing_count,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	SubmissionID  id.ID            `json:"submission_id"`
+	State         string           `json:"state"`
+	VerdictUnit   string           `json:"verdict_unit"`
+	Artist        string           `json:"artist"`
+	Album         string           `json:"album"`
+	Route         string           `json:"route"`
+	TrackCount    int              `json:"track_count,omitempty"`
+	MissingCount  int              `json:"missing_count,omitempty"`
+	Added         *SubmissionAdded `json:"added,omitempty"`
+	DroppedExtras []string         `json:"dropped_extras,omitempty"`
+	CreatedAt     time.Time        `json:"created_at"`
+	UpdatedAt     time.Time        `json:"updated_at"`
+}
+
+// A SubmissionAdded says when the library took a submission in and where
+// it lies. AlbumID is nil for separate tracks, which become an album
+// each.
+type SubmissionAdded struct {
+	AddedAt time.Time         `json:"added_at"`
+	Library SubmissionLibrary `json:"library"`
+	AlbumID *id.ID            `json:"album_id,omitempty"`
+}
+
+// A SubmissionLibrary is the collection that holds a submission's music,
+// with the name its members see.
+type SubmissionLibrary struct {
+	CollectionID id.ID  `json:"collection_id"`
+	Name         string `json:"name"`
 }
 
 // A MissingTrack is one track of an accepted album's release that no
@@ -160,8 +183,8 @@ type SubmissionWarning struct {
 // A GetSubmissionResponse carries one of the caller's submissions with
 // its journey, its files, and its warnings. A path or name that is not
 // valid UTF-8 is rendered with the replacement character. Artist,
-// Album, Route, TrackCount, and MissingCount read as
-// [SubmissionSummary]'s do. MissingTracks lists the MissingCount tracks
+// Album, Route, TrackCount, MissingCount, Added, and DroppedExtras read
+// as [SubmissionSummary]'s do. MissingTracks lists the MissingCount tracks
 // in the release's order, and is absent when there are none.
 type GetSubmissionResponse struct {
 	SubmissionID  id.ID               `json:"submission_id"`
@@ -175,6 +198,8 @@ type GetSubmissionResponse struct {
 	TrackCount    int                 `json:"track_count,omitempty"`
 	MissingCount  int                 `json:"missing_count,omitempty"`
 	MissingTracks []MissingTrack      `json:"missing_tracks,omitempty"`
+	Added         *SubmissionAdded    `json:"added,omitempty"`
+	DroppedExtras []string            `json:"dropped_extras,omitempty"`
 	CreatedAt     time.Time           `json:"created_at"`
 	UpdatedAt     time.Time           `json:"updated_at"`
 	Events        []SubmissionEvent   `json:"events"`
