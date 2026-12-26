@@ -234,6 +234,38 @@ func TestExtrasWithOnePlaceAreNumbered(t *testing.T) {
 	}
 }
 
+// TestExtrasUnderATakenDirectoryAreNumbered proves an extra whose
+// directory has the name of a file already built still reaches the
+// library, in a numbered directory that its neighbours share. Fixture
+// state: an accepted album with a picture that moves onto the name of a
+// directory under the member's Artwork/, and rip logs in directories
+// named as the album's cover and its first track are.
+//
+// Mutation: a directory is made without numbering (the album is never
+// admitted).
+func TestExtrasUnderATakenDirectoryAreNumbered(t *testing.T) {
+	f := newAdmitFixture(t)
+	sub := f.acceptedWithExtras(t, member(t, f.h), []extraFile{
+		{"1.jpg", "\xff\xd8\xff\xe0 one"},
+		{"Artwork/1.jpg/a.log", "log a"}, {"Artwork/1.jpg/b.log", "log b"},
+		{"01 Mysterons.flac/rip.log", "log of a track"},
+	})
+	if n := f.admitAll(t); n != 1 {
+		t.Fatalf("admitter took %d submissions, want 1", n)
+	}
+	for name, want := range map[string]string{
+		"Artwork/1.jpg": "\xff\xd8\xff\xe0 one", "Artwork/1.jpg (2)/a.log": "log a", "Artwork/1.jpg (2)/b.log": "log b",
+		"01 Mysterons.flac (2)/rip.log": "log of a track",
+	} {
+		if got, err := os.ReadFile(filepath.Join(f.albumDir(t, sub), filepath.FromSlash(name))); err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v; want %q", name, got, err, want)
+		}
+	}
+	if got := stateOf(t, f.h, sub); got != "admitted" {
+		t.Errorf("state %q, want admitted", got)
+	}
+}
+
 // TestAddedFacts proves both operations tell a member what the library
 // made of an upload: when it was added, the library that holds it, and
 // its album, where one album is what it became. Fixture state: an

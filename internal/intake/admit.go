@@ -739,15 +739,15 @@ func (in *Intake) buildTrack(dir string, t *builtTrack, pics []tagio.Picture) er
 }
 
 // buildExtra copies extra x's staged original into dir under its layout
-// name, with a number added when two members' paths become one, and
+// name, with a number added to any part of it another file has taken, and
 // records the name it took and the file's hash and size.
 func (in *Intake) buildExtra(dir string, x *builtFile) error {
-	base := x.name
-	if parent := path.Dir(base); parent != "." {
-		if err := in.root.MkdirAll(path.Join(dir, parent), 0o750); err != nil {
-			return fmt.Errorf("make the directory of %s: %w", base, err)
-		}
+	parent, err := in.makeExtraDir(dir, path.Dir(x.name))
+	if err != nil {
+		return err
 	}
+	x.name = path.Join(parent, path.Base(x.name))
+	base := x.name
 	ext := path.Ext(base)
 	for n := 2; ; n++ {
 		err := in.copyChecked(x.staged, path.Join(dir, x.name), nil)
@@ -763,6 +763,29 @@ func (in *Intake) buildExtra(dir string, x *builtFile) error {
 		x.name = strings.TrimSuffix(base, ext) + fmt.Sprintf(" (%d)", n) + ext
 	}
 	return in.hashBuilt(path.Join(dir, x.name), x)
+}
+
+// makeExtraDir makes the directory rel under dir and returns the path it
+// took. The layout can give a directory the name of a file: a picture
+// moves under Artwork/, and a member may name a directory as a track. A
+// component a file holds takes a number.
+func (in *Intake) makeExtraDir(dir, rel string) (string, error) {
+	made := "."
+	for part := range strings.SplitSeq(rel, "/") {
+		next := path.Join(made, part)
+		for n := 2; ; n++ {
+			err := in.root.MkdirAll(path.Join(dir, next), 0o750)
+			if err == nil {
+				break
+			}
+			if !errors.Is(err, os.ErrExist) || n > 99 {
+				return "", fmt.Errorf("make the directory %s: %w", next, err)
+			}
+			next = path.Join(made, fmt.Sprintf("%s (%d)", part, n))
+		}
+		made = next
+	}
+	return made, nil
 }
 
 // copyChecked copies staged to a new file at to, both under staging, and
