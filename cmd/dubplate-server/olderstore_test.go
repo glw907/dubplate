@@ -44,6 +44,7 @@ var migrationTables = map[int][]string{
 		"album_notes", "play_queue_entries", "play_queues", "playlist_collaborators", "playlist_entries",
 		"playlists", "now_playing", "plays", "ratings", "stars",
 	},
+	24: {"album_repairs", "queue_items"},
 }
 
 // migrationUndo names, per migration file's version, the statements
@@ -100,6 +101,10 @@ var migrationUndo = map[int][]string{
 	// share.
 	22: {"ALTER TABLE shares ADD COLUMN token BLOB NOT NULL DEFAULT x'00000000000000000000000000000000' CHECK (length(token) = 16)"},
 	23: {"DROP TRIGGER users_removal_ends_access"},
+	24: {
+		"DROP TRIGGER artists_search_renamed", "DROP TRIGGER albums_search_renamed", "DROP TRIGGER tracks_search_renamed",
+		"ALTER TABLE submissions DROP COLUMN requested_release",
+	},
 	// The triggers write search_index, so they go before the table.
 	18: {
 		"DROP TRIGGER artists_search", "DROP TRIGGER albums_search", "DROP TRIGGER tracks_search",

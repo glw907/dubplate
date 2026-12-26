@@ -45,7 +45,9 @@ type layer struct {
 // operations live in internal/apppass/apppassops. The tokens leaf reaches nothing but the atomic writer, so no token can
 // travel into the store, a setting, or a backup through an import. The
 // five packages that own a member's state sit below the music API and
-// the operations that call them (record 0089).
+// the operations that call them (record 0089). The decision queue sits
+// below intake and the operations that write it, and below the music API
+// and the server shell (record 0096).
 var layers = []layer{
 	{
 		name:    "server",
@@ -114,6 +116,11 @@ var layers = []layer{
 	{name: "playlist", pattern: "./internal/playlist", forbidden: memberStateForbidden},
 	{name: "playqueue", pattern: "./internal/playqueue", forbidden: memberStateForbidden},
 	{name: "notes", pattern: "./internal/notes", forbidden: memberStateForbidden},
+	{
+		name:      "queue",
+		pattern:   "./internal/queue",
+		forbidden: internal("intake", "ops", "subsonic", "serve", "auth", "webapp"),
+	},
 	{name: "engine/autotag", pattern: "./internal/engine/autotag", forbidden: internal("pictures")},
 	{name: "engine/matcher", pattern: "./internal/engine/matcher", forbidden: internal("pictures")},
 	{name: "engine/musicbrainz", pattern: "./internal/engine/musicbrainz", forbidden: internal("pictures")},
@@ -333,5 +340,21 @@ func TestMemberStateLayers(t *testing.T) {
 				t.Errorf("violations = %v, want every one of %v", got, listing)
 			}
 		})
+	}
+}
+
+// TestDecisionQueueLayers proves the queue row exists and forbids all
+// six packages it is written to forbid, in a canned listing, so it
+// cannot pass by forbidding nothing.
+//
+// Mutation: a queue row that forbids nothing.
+func TestDecisionQueueLayers(t *testing.T) {
+	listing := internal("intake", "ops", "subsonic", "serve", "auth", "webapp")
+	i := slices.IndexFunc(layers, func(l layer) bool { return l.pattern == "./internal/queue" })
+	if i < 0 {
+		t.Fatal("layers has no row for ./internal/queue")
+	}
+	if got := layers[i].violations(listing); !slices.Equal(got, listing) {
+		t.Errorf("violations = %v, want every one of %v", got, listing)
 	}
 }

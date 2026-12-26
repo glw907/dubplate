@@ -42,6 +42,7 @@ var tableOwners = map[string]tableOwner{
 	"album_artists":   {dir: "internal/catalog"},
 	"track_artists":   {dir: "internal/catalog"},
 	"search_index":    {dir: "internal/catalog"},
+	"album_repairs":   {dir: "internal/catalog"},
 
 	"submissions":         {dir: "internal/intake"},
 	"submission_files":    {dir: "internal/intake"},
@@ -84,6 +85,8 @@ var tableOwners = map[string]tableOwner{
 	"play_queue_entries": {dir: "internal/playqueue"},
 
 	"album_notes": {dir: "internal/notes"},
+
+	"queue_items": {dir: "internal/queue"},
 
 	"migrations": {dir: "internal/store"},
 

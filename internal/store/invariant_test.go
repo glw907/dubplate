@@ -336,9 +336,14 @@ func parentKeyMatches(ctx context.Context, db *sql.DB, parent string, parentCols
 	return false, nil
 }
 
+// atColumns names, for a table with a kind column and more than one
+// time, the column that says when the row was written, in place of at.
+// A queue item is opened and later closed, so its at is opened_at.
+var atColumns = map[string]string{"queue_items": "opened_at"}
+
 // checkKindAt is invariant 3: a table with a kind column, or whose
-// name ends in _events, _audit, or _journal, carries at and kind, both
-// NOT NULL.
+// name ends in _events, _audit, or _journal, carries kind and at, or
+// the column [atColumns] names for it, both NOT NULL.
 func checkKindAt(tables []string, columns map[string][]colInfo) []string {
 	var out []string
 	for _, t := range tables {
@@ -351,7 +356,11 @@ func checkKindAt(tables []string, columns map[string][]colInfo) []string {
 		if !hasKind && !named {
 			continue
 		}
-		for _, want := range []string{"at", "kind"} {
+		at := "at"
+		if c, ok := atColumns[t]; ok {
+			at = c
+		}
+		for _, want := range []string{at, "kind"} {
 			if c, ok := byName[want]; !ok || !c.notNull {
 				out = append(out, fmt.Sprintf("invariant 3: table %s has no NOT NULL column %s", t, want))
 			}
