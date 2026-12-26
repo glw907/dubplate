@@ -308,6 +308,34 @@ func TestLongExtrasAreNumbered(t *testing.T) {
 	}
 }
 
+// TestDeepExtraDirectoryIsMadeInOneWalk proves the time to make an
+// extra's directory grows with its depth and no faster, since a ZIP can
+// name a directory thousands of levels down and one admitter serves
+// every member. Fixture state: an empty build directory and a path
+// 8,000 levels deep, which takes well under a second in one walk.
+//
+// Mutation: each level is made from the root (this takes most of a
+// minute).
+func TestDeepExtraDirectoryIsMadeInOneWalk(t *testing.T) {
+	f := newAdmitFixture(t)
+	if err := f.in.root.MkdirAll("admit/deep", 0o750); err != nil {
+		t.Fatal(err)
+	}
+	rel := strings.Repeat("d/", 7999) + "d"
+	start := time.Now()
+	got, err := f.in.makeExtraDir("admit/deep", rel)
+	took := time.Since(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != rel {
+		t.Errorf("made a path of %d bytes, want the %d bytes asked for", len(got), len(rel))
+	}
+	if took > 10*time.Second {
+		t.Errorf("took %s, want under 10s", took)
+	}
+}
+
 // TestAddedFacts proves both operations tell a member what the library
 // made of an upload: when it was added, the library that holds it, and
 // its album, where one album is what it became. Fixture state: an

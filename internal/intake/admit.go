@@ -769,22 +769,53 @@ func (in *Intake) buildExtra(dir string, x *builtFile) error {
 // moves under Artwork/, and a member may name a directory as a track. A
 // component a file holds takes a number.
 func (in *Intake) makeExtraDir(dir, rel string) (string, error) {
-	made := "."
+	at, err := in.root.OpenRoot(dir)
+	if err != nil {
+		return "", fmt.Errorf("open the build directory: %w", err)
+	}
+	defer func() { _ = at.Close() }()
+	var made []string
+	// Each level is opened from the one above it: a ZIP can name a path
+	// thousands of levels deep, and a walk from the top for each would
+	// hold up every other album.
 	for part := range strings.SplitSeq(rel, "/") {
-		next := path.Join(made, part)
+		name := part
 		for n := 2; ; n++ {
-			err := in.root.MkdirAll(path.Join(dir, next), 0o750)
-			if err == nil {
+			isDir, err := makeOrFindDir(at, name)
+			if err != nil {
+				return "", fmt.Errorf("make the directory of an extra: %w", err)
+			}
+			if isDir {
 				break
 			}
-			if !errors.Is(err, os.ErrExist) {
-				return "", fmt.Errorf("make the directory %s: %w", next, err)
-			}
-			next = path.Join(made, catalog.NumberedName(part, "", n))
+			name = catalog.NumberedName(part, "", n)
 		}
-		made = next
+		next, err := at.OpenRoot(name)
+		if err != nil {
+			return "", fmt.Errorf("open the directory of an extra: %w", err)
+		}
+		_ = at.Close()
+		at = next
+		made = append(made, name)
 	}
-	return made, nil
+	return path.Join(made...), nil
+}
+
+// makeOrFindDir makes the directory name in at, and reports whether name
+// is a directory now: false means a file holds it.
+func makeOrFindDir(at *os.Root, name string) (bool, error) {
+	err := at.Mkdir(name, 0o750)
+	if err == nil {
+		return true, nil
+	}
+	if !errors.Is(err, os.ErrExist) {
+		return false, err
+	}
+	info, err := at.Lstat(name)
+	if err != nil {
+		return false, err
+	}
+	return info.IsDir(), nil
 }
 
 // copyChecked copies staged to a new file at to, both under staging, and
