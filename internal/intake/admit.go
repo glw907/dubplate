@@ -727,7 +727,7 @@ func oneTrackKey(audio []byte) []byte {
 // replaces its pictures with pics, and records the built file's hash and
 // size on t.
 func (in *Intake) buildTrack(dir string, t *builtTrack, pics []tagio.Picture) error {
-	if err := in.copyChecked(t.staged, path.Join(dir, t.name), t.gateHash); err != nil {
+	if err := in.copyChecked(t.staged, in.root, path.Join(dir, t.name), t.gateHash); err != nil {
 		return err
 	}
 	// The path is staging joined with a build directory the server named
@@ -742,38 +742,46 @@ func (in *Intake) buildTrack(dir string, t *builtTrack, pics []tagio.Picture) er
 // name, with a number added to any part of it another file has taken, and
 // records the name it took and the file's hash and size.
 func (in *Intake) buildExtra(dir string, x *builtFile) error {
-	parent, err := in.makeExtraDir(dir, path.Dir(x.name))
+	at, parent, err := in.makeExtraDir(dir, path.Dir(x.name))
 	if err != nil {
 		return err
 	}
+	defer func() { _ = at.Close() }()
 	base := path.Base(x.name)
 	ext := path.Ext(base)
-	x.name = path.Join(parent, base)
+	name := base
 	// Every pass tries a new name, so the loop ends once it has passed the
-	// files already built.
+	// files already built. Each is tried in the open directory: from the
+	// build directory, every try would walk the whole path again.
 	for n := 2; ; n++ {
-		err := in.copyChecked(x.staged, path.Join(dir, x.name), nil)
+		err := in.copyChecked(x.staged, at, name, nil)
 		if err == nil {
 			break
 		}
 		if !errors.Is(err, os.ErrExist) {
 			return err
 		}
-		x.name = path.Join(parent, catalog.NumberedName(strings.TrimSuffix(base, ext), ext, n))
+		name = catalog.NumberedName(strings.TrimSuffix(base, ext), ext, n)
 	}
-	return in.hashBuilt(path.Join(dir, x.name), x)
+	x.name = path.Join(parent, name)
+	return hashFile(at, name, x)
 }
 
-// makeExtraDir makes the directory rel under dir and returns the path it
-// took. The layout can give a directory the name of a file: a picture
-// moves under Artwork/, and a member may name a directory as a track. A
-// component a file holds takes a number.
-func (in *Intake) makeExtraDir(dir, rel string) (string, error) {
+// makeExtraDir makes the directory rel under dir and returns it open,
+// for the caller to close, with the path it took. The layout can give a
+// directory the name of a file: a picture moves under Artwork/, and a
+// member may name a directory as a track. A component a file holds takes
+// a number.
+func (in *Intake) makeExtraDir(dir, rel string) (_ *os.Root, took string, err error) {
 	at, err := in.root.OpenRoot(dir)
 	if err != nil {
-		return "", fmt.Errorf("open the build directory: %w", err)
+		return nil, "", fmt.Errorf("open the build directory: %w", err)
 	}
-	defer func() { _ = at.Close() }()
+	defer func() {
+		if err != nil {
+			_ = at.Close()
+		}
+	}()
 	var made []string
 	// Each level is opened from the one above it: a ZIP can name a path
 	// thousands of levels deep, and a walk from the top for each would
@@ -783,7 +791,7 @@ func (in *Intake) makeExtraDir(dir, rel string) (string, error) {
 		for n := 2; ; n++ {
 			isDir, err := makeOrFindDir(at, name)
 			if err != nil {
-				return "", fmt.Errorf("make the directory of an extra: %w", err)
+				return nil, "", fmt.Errorf("make the directory of an extra: %w", err)
 			}
 			if isDir {
 				break
@@ -792,13 +800,13 @@ func (in *Intake) makeExtraDir(dir, rel string) (string, error) {
 		}
 		next, err := at.OpenRoot(name)
 		if err != nil {
-			return "", fmt.Errorf("open the directory of an extra: %w", err)
+			return nil, "", fmt.Errorf("open the directory of an extra: %w", err)
 		}
 		_ = at.Close()
 		at = next
 		made = append(made, name)
 	}
-	return path.Join(made...), nil
+	return at, path.Join(made...), nil
 }
 
 // makeOrFindDir makes the directory name in at, and reports whether name
@@ -818,18 +826,19 @@ func makeOrFindDir(at *os.Root, name string) (bool, error) {
 	return info.IsDir(), nil
 }
 
-// copyChecked copies staged to a new file at to, both under staging, and
-// syncs it. With want set, the staged bytes must hash to it: a file that
-// changed since the gate read it is refused with errStagedChanged.
-func (in *Intake) copyChecked(staged, to string, want []byte) error {
+// copyChecked copies staged, a path under staging, to a new file name in
+// to, and syncs it. With want set, the staged bytes must hash to it: a
+// file that changed since the gate read it is refused with
+// errStagedChanged.
+func (in *Intake) copyChecked(staged string, to *os.Root, name string, want []byte) error {
 	src, err := in.root.Open(staged)
 	if err != nil {
 		return fmt.Errorf("open staged %s: %w", staged, err)
 	}
 	defer func() { _ = src.Close() }()
-	dst, err := in.root.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+	dst, err := to.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
 	if err != nil {
-		return fmt.Errorf("create %s: %w", to, err)
+		return fmt.Errorf("create %s: %w", name, err)
 	}
 	h := sha256.New()
 	_, err = io.Copy(dst, io.TeeReader(src, h))

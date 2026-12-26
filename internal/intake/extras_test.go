@@ -14,6 +14,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
+	"github.com/glw907/dubplate/internal/intake/gate"
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/store"
 )
@@ -323,16 +324,75 @@ func TestDeepExtraDirectoryIsMadeInOneWalk(t *testing.T) {
 	}
 	rel := strings.Repeat("d/", 7999) + "d"
 	start := time.Now()
-	got, err := f.in.makeExtraDir("admit/deep", rel)
+	at, got, err := f.in.makeExtraDir("admit/deep", rel)
 	took := time.Since(start)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = at.Close() }()
 	if got != rel {
 		t.Errorf("made a path of %d bytes, want the %d bytes asked for", len(got), len(rel))
 	}
 	if took > 10*time.Second {
 		t.Errorf("took %s, want under 10s", took)
+	}
+}
+
+// TestDeepClashingExtrasAreAdmittedQuickly proves extras whose names
+// clash under a deep directory cost one walk each, however many numbers
+// each one tries, since one admitter serves every member. Fixture state:
+// an accepted ZIP album with 120 rip logs in a directory 4,000 levels
+// deep, whose names differ only by spaces that no portable name keeps.
+//
+// Mutation: each number is tried from the build directory (this takes
+// over a minute).
+func TestDeepClashingExtrasAreAdmittedQuickly(t *testing.T) {
+	const logs = 120
+	tracks := meteredAlbum(t)
+	members := []zipMember{{"01.flac", tracks[0]}, {"02.flac", tracks[1]}}
+	deep := strings.Repeat("d/", 4000)
+	for n := 1; n <= logs; n++ {
+		// Admission takes them in path order, the most spaces first.
+		members = append(members, zipMember{deep + "rip" + strings.Repeat(" ", logs-n) + ".log", fmt.Appendf(nil, "log %d", n)})
+	}
+	archive := zipOfMembers(t, members...)
+	req := zipped(gate.UnitAlbum, archive)
+	req.route = routeUnlisted
+	year := 1994
+	req.entered = entered{artist: "Portishead", album: "Dummy", year: &year}
+	f := newAdmitFixture(t)
+	sub := f.accepted(t, member(t, f.h), req, archive).id
+
+	start := time.Now()
+	// No short deadline here, so a slow admission reports its time.
+	if n, _, err := f.in.admitPass(t.Context()); err != nil || n != 1 {
+		t.Fatalf("admitter took %d submissions, %v; want 1", n, err)
+	}
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("admission took %s, want under 20s", took)
+	}
+	if got := stateOf(t, f.h, sub); got != "admitted" {
+		t.Fatalf("state %q, want admitted", got)
+	}
+	// The kernel takes no path this long, so the files are read through a
+	// root, which opens one level at a time.
+	album, err := os.OpenRoot(f.albumDir(t, sub))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = album.Close() }()
+	dir, err := album.Open(strings.TrimSuffix(deep, "/"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = dir.Close() }()
+	if names, err := dir.Readdirnames(-1); err != nil || len(names) != logs {
+		t.Errorf("the deep directory holds %d files, %v; want %d", len(names), err, logs)
+	}
+	for name, want := range map[string]string{"rip.log": "log 1", "rip (2).log": "log 2", "rip (120).log": "log 120"} {
+		if got, err := album.ReadFile(deep + name); err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v; want %q", name, got, err, want)
+		}
 	}
 }
 
