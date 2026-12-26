@@ -1,0 +1,295 @@
+package intake
+
+import (
+	"bytes"
+	"context"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/identity"
+	"github.com/glw907/dubplate/internal/ops"
+	"github.com/glw907/dubplate/internal/store"
+)
+
+// An extraFile is a file sent beside an album's tracks.
+type extraFile struct{ name, data string }
+
+// extraFiles are the extras a full rip carries: every kind record 0095
+// keeps and every kind it drops, one picture bearing the name admission
+// writes the album's own cover under.
+var extraFiles = []extraFile{
+	{"folder.jpg", "\xff\xd8\xff\xe0 folder"},
+	{"scans/back.PNG", "\x89PNG\r\n\x1a\n back"},
+	{"cover.jpg", "\xff\xd8\xff\xe0 the member's cover"},
+	{"rip.log", "Exact Audio Copy"},
+	{"booklet.pdf", "%PDF-1.4 booklet"},
+	{"album.cue", "FILE \"album.flac\" WAVE"},
+	{"notes.txt", "notes"},
+	{"info.nfo", "info"},
+}
+
+// wantExtras is where each kept one of extraFiles lands in its album's
+// directory, with its bytes.
+var wantExtras = map[string]string{
+	"Artwork/folder.jpg":     "\xff\xd8\xff\xe0 folder",
+	"Artwork/scans/back.PNG": "\x89PNG\r\n\x1a\n back",
+	"Artwork/cover.jpg":      "\xff\xd8\xff\xe0 the member's cover",
+	"rip.log":                "Exact Audio Copy",
+	"booklet.pdf":            "%PDF-1.4 booklet",
+}
+
+// acceptedWithExtras checks in an unlisted album of two tracks with
+// extras beside them, failing the test unless it lands accepted.
+func (f *admitFixture) acceptedWithExtras(t *testing.T, m identity.UserID, extras []extraFile) id.ID {
+	t.Helper()
+	data := meteredAlbum(t)
+	audio := len(data)
+	for _, x := range extras {
+		data = append(data, []byte(x.data))
+	}
+	req := enteredAlbum([]string{"Mysterons", "Sour Times"}, data...)
+	for i, x := range extras {
+		req.manifest.Files[audio+i].Path = x.name
+	}
+	return f.accepted(t, m, req, data...).id
+}
+
+// readBoth returns what get_submission and list_submissions answer the
+// member about submission sub.
+func (f *admitFixture) readBoth(t *testing.T, m identity.UserID, sub id.ID) (ops.GetSubmissionResponse, ops.SubmissionSummary) {
+	t.Helper()
+	svc := f.in.Service()
+	one, err := svc.GetSubmission(deadline(t), actorOf(m), ops.GetSubmissionRequest{SubmissionID: sub})
+	if err != nil {
+		t.Fatalf("get_submission: %v", err)
+	}
+	list, err := svc.ListSubmissions(deadline(t), actorOf(m), ops.ListSubmissionsRequest{})
+	if err != nil {
+		t.Fatalf("list_submissions: %v", err)
+	}
+	i := slices.IndexFunc(list.Submissions, func(s ops.SubmissionSummary) bool { return s.SubmissionID == sub })
+	if i < 0 {
+		t.Fatalf("list_submissions leaves out %s", sub)
+	}
+	return one, list.Submissions[i]
+}
+
+// assertExtras checks the directory admitted submission sub's album
+// landed in: exactly tracks, the kept extras with their bytes, and a
+// cover.jpg that holds picture.
+func (f *admitFixture) assertExtras(t *testing.T, sub id.ID, tracks []string, picture []byte) {
+	t.Helper()
+	dir := f.albumDir(t, sub)
+	var got []string
+	if err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, p)
+		got = append(got, filepath.ToSlash(rel))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := append([]string{
+		"Artwork/cover.jpg", "Artwork/folder.jpg", "Artwork/scans/back.PNG", "booklet.pdf", "cover.jpg", "rip.log",
+	}, tracks...)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("the album holds %q, want %q", got, want)
+	}
+	for name, data := range wantExtras {
+		if b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name))); err != nil || string(b) != data {
+			t.Errorf("%s = %q, %v; want the member's bytes %q", name, b, err, data)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "cover.jpg")); err != nil || !bytes.Equal(b, picture) {
+		t.Errorf("cover.jpg = %d bytes, %v; want the library's picture", len(b), err)
+	}
+}
+
+// TestExtrasLayout holds record 0095 for an upload and for an album a
+// folder run hands over: its pictures land under Artwork/, its rip log
+// and booklet stay at their own paths, every other extra is dropped, and
+// the upload's owner is told which. Fixture state: an accepted album
+// with every kind of extra, one of them a picture named cover.jpg, whose
+// walk kept a picture for the library.
+//
+// Mutations: a cue sheet is kept (album.cue lands and goes unnamed); an
+// image keeps its own path (folder.jpg lands beside the tracks); a run's
+// extras skip the rule (its cue sheet lands and its pictures stay out of
+// Artwork/).
+func TestExtrasLayout(t *testing.T) {
+	dropped := []string{"album.cue", "info.nfo", "notes.txt"}
+	checkAnswers := func(t *testing.T, f *admitFixture, m identity.UserID, sub id.ID, want []string) {
+		t.Helper()
+		one, listed := f.readBoth(t, m, sub)
+		if !slices.Equal(one.DroppedExtras, want) {
+			t.Errorf("get_submission's dropped_extras = %q in state %s, want %q", one.DroppedExtras, one.State, want)
+		}
+		if !slices.Equal(listed.DroppedExtras, want) {
+			t.Errorf("list_submissions' dropped_extras = %q in state %s, want %q", listed.DroppedExtras, listed.State, want)
+		}
+	}
+
+	t.Run("upload", func(t *testing.T) {
+		f := newAdmitFixture(t)
+		m := member(t, f.h)
+		shelf := newCoverShelf()
+		f.in.cfg.Cover = shelf.read
+		sub := f.acceptedWithExtras(t, m, extraFiles)
+		cover, picture := keptPicture(t, 40)
+		shelf.set(sub, cover)
+		checkAnswers(t, f, m, sub, nil)
+
+		if n := f.admitAll(t); n != 1 {
+			t.Fatalf("admitter took %d submissions, want 1", n)
+		}
+		f.assertExtras(t, sub, []string{"01 Mysterons.flac", "02 Sour Times.flac"}, picture)
+		checkAnswers(t, f, m, sub, dropped)
+	})
+
+	t.Run("folder run", func(t *testing.T) {
+		c := loadMatchedCase(t, "media-baseline")
+		f := newMatchedFixture(t, c.recordedCase)
+		m := member(t, f.h)
+		shelf := newCoverShelf()
+		f.in.cfg.Cover = shelf.read
+		tracks := matchedAlbumFiles(t, c.items, 1100, nil)
+		folder := t.TempDir()
+		album := FolderAlbum{Dir: "."}
+		put := func(name string, data []byte) {
+			full := filepath.Join(folder, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(full, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			album.Files = append(album.Files, FolderFile{Name: name, Size: int64(len(data))})
+		}
+		for i, file := range albumOf(tracks...).manifest.Files {
+			put(file.Path, tracks[i])
+		}
+		for _, x := range extraFiles {
+			put(x.name, []byte(x.data))
+		}
+		root, err := os.OpenRoot(folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = root.Close() }()
+		sub, err := f.in.HandOver(deadline(t), root, FolderRun{Job: id.New(), Member: m, Folder: folder}, album)
+		if err != nil {
+			t.Fatalf("hand over: %v", err)
+		}
+		f.probeAs(t, sub, c.items, false)
+		if got := stateOf(t, f.h, sub); got != "accepted" {
+			t.Fatalf("fixture state %q (%s), want accepted", got, eventKinds(t, f.h, sub))
+		}
+		cover, picture := keptPicture(t, 80)
+		shelf.set(sub, cover)
+		checkAnswers(t, f.admitFixture, m, sub, nil)
+
+		if n := f.admitAll(t); n != 1 {
+			t.Fatalf("admitter took %d submissions, want 1", n)
+		}
+		f.assertExtras(t, sub, []string{
+			"1-01 Tideline.flac", "1-02 Salt Air.flac", "1-03 North Wind.flac",
+			"2-01 Quiet Harbor.flac", "2-02 Grey Water.flac", "2-03 Homebound.flac",
+		}, picture)
+		checkAnswers(t, f.admitFixture, m, sub, dropped)
+	})
+}
+
+// TestExtrasWithOnePlaceAreNumbered proves two extras whose paths the
+// layout makes one both reach the library, the second numbered. Fixture
+// state: an accepted album with two pictures and two rip logs whose
+// names differ only by a space before the extension, which no portable
+// name keeps.
+//
+// Mutation: a taken name is written over (one of each pair is lost).
+func TestExtrasWithOnePlaceAreNumbered(t *testing.T) {
+	f := newAdmitFixture(t)
+	sub := f.acceptedWithExtras(t, member(t, f.h), []extraFile{
+		{"front .jpg", "\xff\xd8\xff\xe0 one"}, {"front.jpg", "\xff\xd8\xff\xe0 two"},
+		{"rip .log", "log one"}, {"rip.log", "log two"},
+	})
+	if n := f.admitAll(t); n != 1 {
+		t.Fatalf("admitter took %d submissions, want 1", n)
+	}
+	for name, want := range map[string]string{
+		"Artwork/front.jpg": "\xff\xd8\xff\xe0 one", "Artwork/front (2).jpg": "\xff\xd8\xff\xe0 two",
+		"rip.log": "log one", "rip (2).log": "log two",
+	} {
+		if got, err := os.ReadFile(filepath.Join(f.albumDir(t, sub), filepath.FromSlash(name))); err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v; want %q", name, got, err, want)
+		}
+	}
+}
+
+// TestAddedFacts proves both operations tell a member what the library
+// made of an upload: when it was added, the library that holds it, and
+// its album, where one album is what it became. Fixture state: an
+// unlisted album and a separate-tracks upload of two songs, each read
+// while accepted and again once admitted; then the admitted album with
+// its state set back to accepted by hand, so its album row stands beside
+// a state that says the upload is not in the library.
+//
+// Mutation: an accepted upload answers from its album row (the album set
+// back to accepted still answers added).
+func TestAddedFacts(t *testing.T) {
+	f := newAdmitFixture(t)
+	m := member(t, f.h)
+	check := func(sub id.ID, want *ops.SubmissionAdded) {
+		t.Helper()
+		one, listed := f.readBoth(t, m, sub)
+		for op, got := range map[string]*ops.SubmissionAdded{"get_submission": one.Added, "list_submissions": listed.Added} {
+			switch {
+			case want == nil || got == nil:
+				if got != want {
+					t.Errorf("%s's added = %+v in state %s, want %+v", op, got, one.State, want)
+				}
+			case !got.AddedAt.Equal(want.AddedAt) || got.Library != want.Library:
+				t.Errorf("%s's added = %+v, want %+v", op, *got, *want)
+			case (got.AlbumID == nil) != (want.AlbumID == nil):
+				t.Errorf("%s's album_id = %v, want %v", op, got.AlbumID, want.AlbumID)
+			case got.AlbumID != nil && *got.AlbumID != *want.AlbumID:
+				t.Errorf("%s's album_id = %s, want %s", op, *got.AlbumID, *want.AlbumID)
+			}
+		}
+	}
+
+	album := f.acceptedUnlisted(t, m, []string{"Mysterons", "Sour Times"}, cdTrack(1201, 1).encode(t), cdTrack(1202, 2).encode(t)).id
+	check(album, nil)
+	if n := f.admitAll(t); n != 1 {
+		t.Fatalf("admitter took %d submissions, want the album", n)
+	}
+	tracks := f.acceptedTracks(t, m, []string{"Roads", "Biscuit"}, cdTrack(1203, 1).encode(t), cdTrack(1204, 2).encode(t)).id
+	check(tracks, nil)
+	if n := f.admitAll(t); n != 1 {
+		t.Fatalf("admitter took %d submissions, want the tracks", n)
+	}
+
+	var albumID, unlisted id.ID
+	if err := f.h.QueryRow(deadline(t), `SELECT id, collection_id FROM albums WHERE submission_id = ?`, album).Scan(&albumID, &unlisted); err != nil {
+		t.Fatal(err)
+	}
+	library := ops.SubmissionLibrary{CollectionID: unlisted, Name: "Unlisted music"}
+	check(album, &ops.SubmissionAdded{AddedAt: time.UnixMicro(1700000001000000), Library: library, AlbumID: &albumID})
+	check(tracks, &ops.SubmissionAdded{AddedAt: time.UnixMicro(1700000002000000), Library: library})
+
+	if err := f.h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE submissions SET state = 'accepted' WHERE id = ?`, album)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check(album, nil)
+}

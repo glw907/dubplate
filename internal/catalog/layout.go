@@ -73,14 +73,14 @@ func truncate(s string, limit int) string {
 	return s[:cut]
 }
 
-// AlbumDir is the directory record 0081 gives an album under its
+// AlbumDir is the directory record 0095 gives an album under its
 // collection's root: the album artist, then the album, each a portable
 // component.
 func AlbumDir(artist, album string) string {
 	return component(artist, maxComponent) + "/" + component(album, maxComponent)
 }
 
-// TrackName is a track's file name under record 0081: its track number
+// TrackName is a track's file name under record 0095: its track number
 // in two digits, led by its disc number on an album of more than one
 // disc, then its title, then .flac, all within one component.
 func TrackName(disc, track, discTotal int, title string) string {
@@ -131,19 +131,27 @@ func PlaceTracks(ctx context.Context, tx *store.Tx, coll, sub id.ID) (string, er
 	return "Tracks/" + sub.String(), nil
 }
 
-// ExtraPath is an extra file's path under its album directory: the
-// member's relative path with each component made portable. When making
-// the file name portable changed its extension, as trimming "x.flac." or
-// cutting a long name can, the name ends in "_" instead, so an extra the
-// gate passed as no audio never lands with an audio file's extension.
-func ExtraPath(rel string) string {
+// ExtraPlace is where record 0095 keeps an extra file a member sent at
+// rel, under its album's directory: an image under Artwork/ at its own
+// path, a rip log or a booklet at its own path, and every other file
+// nowhere, with kept false. Each component is made portable apart from
+// the file's extension, which stays as it was, so an extra the gate
+// passed as no audio never lands with an audio file's.
+func ExtraPlace(rel string) (place string, kept bool) {
 	parts := strings.Split(rel, "/")
-	for i, p := range parts {
+	last := len(parts) - 1
+	ext := path.Ext(parts[last])
+	var under string
+	switch strings.ToLower(ext) {
+	case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff":
+		under = "Artwork/"
+	case ".log", ".pdf":
+	default:
+		return "", false
+	}
+	for i, p := range parts[:last] {
 		parts[i] = component(p, maxComponent)
 	}
-	name, last := path.Base(rel), parts[len(parts)-1]
-	if ext := strings.ToLower(path.Ext(last)); ext != "" && ext != strings.ToLower(path.Ext(name)) {
-		parts[len(parts)-1] = truncate(last, maxComponent-1) + "_"
-	}
-	return strings.Join(parts, "/")
+	parts[last] = component(strings.TrimSuffix(parts[last], ext), maxComponent-len(ext)) + ext
+	return under + strings.Join(parts, "/"), true
 }

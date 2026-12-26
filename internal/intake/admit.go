@@ -503,7 +503,7 @@ var errStagedChanged = errors.New("a staged file changed since the gate read it"
 
 // readBuild reads accepted submission sub's build from the store alone:
 // the album's facts, each track's facts, layout name, and tags, and each
-// extra's portable name. It reads no file, so recovery reads the same
+// kept extra's place. It reads no file, so recovery reads the same
 // build an interrupted admission made.
 func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 	var s admittedSubmission
@@ -571,8 +571,6 @@ func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 		}
 		return uploadName(f.id)
 	}
-	// Tracks go first, so an extra whose portable name meets a track's
-	// takes the numbered name and never the track's.
 	for _, f := range files {
 		if f.role != roleAudio {
 			continue
@@ -594,8 +592,9 @@ func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 	}
 	for _, f := range files {
 		// Separate tracks keep no extras: the gate drops an archive's.
-		if f.role == roleExtra && !b.album.OneTrack {
-			b.extras = append(b.extras, builtFile{file: f.id, staged: staged(f), name: catalog.ExtraPath(string(f.rel))})
+		place, kept := catalog.ExtraPlace(string(f.rel))
+		if kept && f.role == roleExtra && !b.album.OneTrack {
+			b.extras = append(b.extras, builtFile{file: f.id, staged: staged(f), name: place})
 		}
 	}
 	return b, nil
@@ -739,10 +738,9 @@ func (in *Intake) buildTrack(dir string, t *builtTrack, pics []tagio.Picture) er
 	return in.hashBuilt(path.Join(dir, t.name), &t.builtFile)
 }
 
-// buildExtra copies extra x's staged original into dir under its
-// member's path made portable, with a number added when two paths
-// become one or the path is the cover's, and records the name it took
-// and the file's hash and size.
+// buildExtra copies extra x's staged original into dir under its layout
+// name, with a number added when two members' paths become one, and
+// records the name it took and the file's hash and size.
 func (in *Intake) buildExtra(dir string, x *builtFile) error {
 	base := x.name
 	if parent := path.Dir(base); parent != "." {
@@ -752,15 +750,12 @@ func (in *Intake) buildExtra(dir string, x *builtFile) error {
 	}
 	ext := path.Ext(base)
 	for n := 2; ; n++ {
-		taken := strings.EqualFold(x.name, coverName)
-		if !taken {
-			err := in.copyChecked(x.staged, path.Join(dir, x.name), nil)
-			if err == nil {
-				break
-			}
-			if !errors.Is(err, os.ErrExist) {
-				return err
-			}
+		err := in.copyChecked(x.staged, path.Join(dir, x.name), nil)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return err
 		}
 		if n > 99 {
 			return fmt.Errorf("no free name for %s", base)

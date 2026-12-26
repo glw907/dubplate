@@ -187,3 +187,46 @@ func TestServeHTTPRejectsEnvelope(t *testing.T) {
 		t.Errorf("an error with no rejects wrote %s", plain.Body)
 	}
 }
+
+// TestSubmissionAnswersNameTheOutcome proves both reading operations put
+// an admitted submission's outcome on the wire as the document describes
+// it, and leave out album_id where there is no one album. Fixture state:
+// an admitted album with two dropped files, and admitted separate tracks.
+//
+// Mutation: album_id is written as null when absent.
+func TestSubmissionAnswersNameTheOutcome(t *testing.T) {
+	d := loadDocument(t, true)
+	library := ops.SubmissionLibrary{CollectionID: testID, Name: "Unlisted music"}
+	album := testID
+	const facts = `"added_at":"2026-10-11T09:30:00Z","library":{"collection_id":"0123456789abcdef0123456789abcdef","name":"Unlisted music"}`
+	tests := []struct {
+		name    string
+		added   ops.SubmissionAdded
+		dropped []string
+		want    string
+	}{
+		{"an album", ops.SubmissionAdded{AddedAt: annAnchor, Library: library, AlbumID: &album}, []string{"album.cue", "scans/notes.txt"},
+			`"added":{` + facts + `,"album_id":"0123456789abcdef0123456789abcdef"},"dropped_extras":["album.cue","scans/notes.txt"]`},
+		{"separate tracks", ops.SubmissionAdded{AddedAt: annAnchor, Library: library}, nil, `"added":{` + facts + `},"created_at"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			one := testSubmission
+			one.State, one.Added, one.DroppedExtras = "admitted", &tt.added, tt.dropped
+			list := ops.ListSubmissionsResponse{Submissions: []ops.SubmissionSummary{{SubmissionID: testID, State: "admitted",
+				VerdictUnit: "album", Added: &tt.added, DroppedExtras: tt.dropped, CreatedAt: annAnchor, UpdatedAt: annAnchor}}}
+			f := newFixture(t, admitAnn())
+			f.subs.answers[ops.OpGetSubmission] = fakeAnswer{resp: one}
+			f.subs.answers[ops.OpListSubmissions] = fakeAnswer{resp: list}
+			for _, op := range []ops.Op{ops.OpGetSubmission, ops.OpListSubmissions} {
+				rec := f.post(op, requestSamples[op])
+				if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), tt.want) {
+					t.Errorf("%s = %d %s, want it to hold %s", op, rec.Code, rec.Body, tt.want)
+				}
+				if err := d.checkResponse(t.Context(), op, rec); err != nil {
+					t.Errorf("%s's answer fails the document: %v", op, err)
+				}
+			}
+		})
+	}
+}
