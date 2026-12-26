@@ -148,23 +148,26 @@ web: web-build
 	(cd web && node scripts/gates/deck-coverage.ts); \
 	(cd web && node scripts/gates/unlayered-count.ts)
 
-# RENDERED_TIMEOUT bounds the rendered test binary. It is explicit
-# because go test's ten-minute default would bind long before a stuck
-# browser is noticed. It stays above renderedScriptTimeout's own
-# deadline (16m) plus the missing-browser run, and below the fixture's
-# link expiry (renderedMagicLinkExpiry, 25m), so no minted link expires
-# inside a run the binary still allows.
+# RENDERED_TIMEOUT bounds each run of the rendered test binary. It is
+# explicit because go test's ten-minute default would bind long before a
+# stuck browser is noticed. It stays above renderedScriptTimeout's own
+# deadline plus the missing-browser run, and below the fixture's link
+# expiry (renderedMagicLinkExpiry, 25m), so no minted link expires inside
+# a run the binary still allows.
 RENDERED_TIMEOUT := 21m
 
 # web-rendered is the rendered leg: cmd/dubplate-server's
 # rendered_test.go, under its build tag, serves the real shell on
 # loopback and drives Playwright's own Chromium against it through
-# web/scripts/rendered/run.ts. It vets and lints the tagged file,
-# since the default vet and lint targets never compile it. `go test`
-# exits 0 with "no tests to run" when -run selects nothing, so the
+# web/scripts/rendered/run.ts. The leg is two tests, TestRendered and
+# TestRenderedCaptures, run in turn so each has its own server, rate
+# limits, and time limit; the second runs even when the first fails. The
+# target vets and lints the tagged file, since the default vet and lint
+# targets never compile it. `go test`
+# exits 0 with "no tests to run" when -run selects nothing, so each
 # -json stream goes to a file and test-events.ts fails unless it
-# carries TestRendered's own pass event; the target keeps go test's
-# exit status either way. It reads the bundle `web` built, so it runs
+# carries that test's own pass event; the target keeps go test's exit
+# status either way. It reads the bundle `web` built, so it runs
 # after `web`.
 web-rendered:
 	go vet -tags rendered ./cmd/dubplate-server
@@ -173,8 +176,10 @@ web-rendered:
 	events="$$(mktemp)"; \
 	trap 'rm -f "$$events"' EXIT; \
 	status=0; \
-	go test -json -tags rendered -count=1 -timeout $(RENDERED_TIMEOUT) -run '^TestRendered$$' ./cmd/dubplate-server >"$$events" || status=$$?; \
-	(cd web && node scripts/rendered/test-events.ts "$$events") || status=1; \
+	for name in TestRendered TestRenderedCaptures; do \
+		go test -json -tags rendered -count=1 -timeout $(RENDERED_TIMEOUT) -run "^$${name}\$$" ./cmd/dubplate-server >"$$events" || status=$$?; \
+		(cd web && node scripts/rendered/test-events.ts "$$events" "$$name") || status=1; \
+	done; \
 	exit "$$status"
 
 check: web vet lint test web-rendered tidy-check

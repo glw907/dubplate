@@ -11,6 +11,7 @@
  */
 import type { BrowserContext, Locator, Page } from 'playwright';
 import { API_DETAILS, API_REFUSALS, RETRY_CONTROL } from '../../src/lib/copy/deck.ts';
+import { imagesLoaded } from './pictures.ts';
 import {
   action,
   alertText,
@@ -218,6 +219,7 @@ const SCENES: Scene[] = [
     name: 'playlists',
     async arrange(page) {
       const lines = await linesOf(page);
+      const settled = await imagesLoaded(page);
       const pictures = await page.locator('main .thumb').evaluateAll((all) =>
         all.map((el) => {
           const images = el instanceof HTMLImageElement ? [el] : [...el.querySelectorAll('img')];
@@ -225,8 +227,8 @@ const SCENES: Scene[] = [
         })
       );
       return {
-        ok: same(lines, SCENE_LINES) && same(pictures.map((p) => p.loaded), [4, 1, 4, 1, 4]) && pictures.every((p) => same(p.side, [56, 56])),
-        detail: `sections ${JSON.stringify(lines)}; pictures ${JSON.stringify(pictures)}`
+        ok: same(lines, SCENE_LINES) && settled && same(pictures.map((p) => p.loaded), [4, 1, 4, 1, 4]) && pictures.every((p) => same(p.side, [56, 56])),
+        detail: `sections ${JSON.stringify(lines)}; pictures ${JSON.stringify(pictures)}; all loaded ${settled}`
       };
     }
   },
