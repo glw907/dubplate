@@ -20,7 +20,11 @@
  * `DUBPLATE_RENDERED_OPERATOR_BASE_URL`, G7's two extra fixture
  * servers; and `DUBPLATE_RENDERED_BRANDING_PRIMARY` and
  * `DUBPLATE_RENDERED_OPERATOR_PRIMARY`, the `--color-primary` values
- * those two fixtures declare.
+ * those two fixtures declare. `DUBPLATE_RENDERED_PART` names the half of
+ * the leg to run: `rows` for `TestRendered`, every row but the capture
+ * matrix's, or `captures` for `TestRenderedCaptures`, the matrix and the
+ * input heights measured during it. `DUBPLATE_RENDERED_ONLY` takes its
+ * place for a run of one page module alone.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -154,7 +158,7 @@ interface ServedPage {
   heading: string;
 }
 
-// Populated in `main`, once the fixture site name is in hand: the
+// Populated in `namePages`, once the fixture site name is in hand: the
 // login page's own heading is the group's name, and the interstitial's
 // shared boot heading is the deck's own refused-state title, since
 // every row that opens it with no token lands there.
@@ -282,7 +286,7 @@ function requiredEnv(name: string): string {
 /**
  * The owned prefix every request to the main fixture server must stay
  * under, and how far into its request log the last reported row read.
- * Set once `main` has the endpoints.
+ * Set by `inBrowser`, before any page opens.
  */
 let prefixWatch: { log: string; prefix: string; seen: number } | null = null;
 
@@ -7430,13 +7434,9 @@ const PAGES_ALONE: Record<string, PageModule> = {
   share: { rows: shareRows, captures: shareCaptures }
 };
 
-/**
- * One page module's rows and capture states alone. It reads only the
- * base, the request log, the site name, and the two capture endpoints,
- * and keeps the full run's page-level refusals.
- */
-async function pageAlone(name: string, page: PageModule): Promise<void> {
-  const endpoints: Endpoints = {
+/** What every run reads: the base, the request log, the site name, and the two capture endpoints. The rest is empty. */
+function sharedEndpoints(): Endpoints {
+  return {
     base: requiredEnv('DUBPLATE_RENDERED_BASE_URL'),
     requestLog: requiredEnv('DUBPLATE_RENDERED_REQUEST_LOG'),
     siteName: requiredEnv('DUBPLATE_RENDERED_SITE_NAME'),
@@ -7455,12 +7455,17 @@ async function pageAlone(name: string, page: PageModule): Promise<void> {
     captureInterstitialReadyLink: '',
     settingKeys: []
   };
+}
+
+/**
+ * Runs `body`'s steps in one browser, then the refusals every run ends
+ * on: an unclean page, a late leak outside the prefix, and a thrown step.
+ */
+async function inBrowser(endpoints: Endpoints, body: (browser: Browser, kit: Kit) => Promise<void>): Promise<void> {
   prefixWatch = { log: endpoints.requestLog, prefix: new URL(endpoints.base).pathname, seen: 0 };
   const browser = await launch();
-  const kit = rowKit(browser, endpoints);
   try {
-    await step(`${name} rows`, () => page.rows(kit));
-    await step('captureRows', () => captureRows(browser, endpoints, asCaptureStates(page.captures, kit)));
+    await body(browser, rowKit(browser, endpoints));
     refuseUnclean();
     await refuseLateLeaks(endpoints);
   } finally {
@@ -7469,39 +7474,53 @@ async function pageAlone(name: string, page: PageModule): Promise<void> {
   refuseThrownSteps();
 }
 
-async function main(): Promise<void> {
-  const alone = process.env.DUBPLATE_RENDERED_ONLY;
-  if (alone !== undefined && alone !== '') {
-    const page = PAGES_ALONE[alone];
-    if (page === undefined) throw new Error(`DUBPLATE_RENDERED_ONLY=${alone} names no page module`);
-    await pageAlone(alone, page);
-    return;
-  }
+/** One page module's rows and capture states alone. */
+async function pageAlone(name: string, page: PageModule): Promise<void> {
+  const endpoints = sharedEndpoints();
+  await inBrowser(endpoints, async (browser, kit) => {
+    await step(`${name} rows`, () => page.rows(kit));
+    await step('captureRows', () => captureRows(browser, endpoints, asCaptureStates(page.captures, kit)));
+  });
+}
+
+/** The capture matrix, and `component/input-height`, which is measured on the pages it renders. */
+async function capturesHalf(): Promise<void> {
   const endpoints: Endpoints = {
-    base: requiredEnv('DUBPLATE_RENDERED_BASE_URL'),
-    requestLog: requiredEnv('DUBPLATE_RENDERED_REQUEST_LOG'),
+    ...sharedEndpoints(),
+    adminDisplayName: requiredEnv('DUBPLATE_RENDERED_ADMIN_DISPLAY_NAME'),
+    captureInterstitialReadyLink: requiredEnv('DUBPLATE_RENDERED_CAPTURE_INTERSTITIAL_READY_LINK')
+  };
+  namePages(endpoints);
+  await inBrowser(endpoints, async (browser, kit) => {
+    const heights = await step('captureRows', () => captureRows(browser, endpoints, [...CAPTURE_STATES, ...pageCaptureStates(kit)]));
+    if (heights !== undefined) await step('inputHeightRow', () => inputHeightRow(heights));
+  });
+}
+
+/** Sets the headings {@link PAGES} can't hold as literals: the served site name, and the refused link's title. */
+function namePages(endpoints: Endpoints): void {
+  PAGES[0].heading = endpoints.siteName;
+  PAGES[1].heading = TITLES.loginLinkRefused;
+}
+
+/** Every row but {@link capturesHalf}'s. */
+async function rowsHalf(): Promise<void> {
+  const endpoints: Endpoints = {
+    ...sharedEndpoints(),
     brandingBase: requiredEnv('DUBPLATE_RENDERED_BRANDING_BASE_URL'),
     operatorBase: requiredEnv('DUBPLATE_RENDERED_OPERATOR_BASE_URL'),
     brandingPrimary: requiredEnv('DUBPLATE_RENDERED_BRANDING_PRIMARY'),
     operatorPrimary: requiredEnv('DUBPLATE_RENDERED_OPERATOR_PRIMARY'),
-    siteName: requiredEnv('DUBPLATE_RENDERED_SITE_NAME'),
     adminDisplayName: requiredEnv('DUBPLATE_RENDERED_ADMIN_DISPLAY_NAME'),
     loginLinkOrdering: requiredEnv('DUBPLATE_RENDERED_LOGIN_LINK_ORDERING'),
     loginLinkSignedIn: requiredEnv('DUBPLATE_RENDERED_LOGIN_LINK_SIGNED_IN'),
     membersAddLink: requiredEnv('DUBPLATE_RENDERED_MEMBERS_ADD_LINK'),
     membersNonAdminLink: requiredEnv('DUBPLATE_RENDERED_MEMBERS_NON_ADMIN_LINK'),
     membersHeaderLink: requiredEnv('DUBPLATE_RENDERED_MEMBERS_HEADER_LINK'),
-    captureMintURL: requiredEnv('DUBPLATE_RENDERED_CAPTURE_MINT_URL'),
-    captureInterstitialReadyLink: requiredEnv('DUBPLATE_RENDERED_CAPTURE_INTERSTITIAL_READY_LINK'),
-    captureRosterResetURL: requiredEnv('DUBPLATE_RENDERED_CAPTURE_ROSTER_RESET_URL'),
     settingKeys: JSON.parse(requiredEnv('DUBPLATE_RENDERED_SETTING_KEYS')) as SettingKey[]
   };
-  PAGES[0].heading = endpoints.siteName;
-  PAGES[1].heading = TITLES.loginLinkRefused;
-  prefixWatch = { log: endpoints.requestLog, prefix: new URL(endpoints.base).pathname, seen: 0 };
-  const browser = await launch();
-  const kit = rowKit(browser, endpoints);
-  try {
+  namePages(endpoints);
+  await inBrowser(endpoints, async (browser, kit) => {
     await step('firstPaintRows', () => firstPaintRows(browser, endpoints));
     await step('g7ComputedRows', () => g7ComputedRows(browser, endpoints));
     await step('g10Rows', () => g10Rows(browser, endpoints));
@@ -7592,14 +7611,21 @@ async function main(): Promise<void> {
     await step('adminPlaybackRows', () => adminPlaybackRows(kit));
     await step('shareRows', () => shareRows(kit));
     await step('settleGuardSelfTestRow', () => settleGuardSelfTestRow(browser, endpoints));
-    const heights = await step('captureRows', () => captureRows(browser, endpoints, [...CAPTURE_STATES, ...pageCaptureStates(kit)]));
-    if (heights !== undefined) await step('inputHeightRow', () => inputHeightRow(heights));
-    refuseUnclean();
-    await refuseLateLeaks(endpoints);
-  } finally {
-    await browser.close();
+  });
+}
+
+async function main(): Promise<void> {
+  const alone = process.env.DUBPLATE_RENDERED_ONLY;
+  if (alone !== undefined && alone !== '') {
+    const page = PAGES_ALONE[alone];
+    if (page === undefined) throw new Error(`DUBPLATE_RENDERED_ONLY=${alone} names no page module`);
+    await pageAlone(alone, page);
+    return;
   }
-  refuseThrownSteps();
+  const part = requiredEnv('DUBPLATE_RENDERED_PART');
+  if (part === 'rows') await rowsHalf();
+  else if (part === 'captures') await capturesHalf();
+  else throw new Error(`DUBPLATE_RENDERED_PART=${part} names no half of the leg; it is rows or captures`);
 }
 
 /** The name of each {@link step} that threw, in run order. */
@@ -7613,7 +7639,7 @@ function refuseThrownSteps(): void {
 }
 
 /**
- * Runs one of `main`'s row steps. A throw (a locator timeout, a closed
+ * Runs one of a run's row steps. A throw (a locator timeout, a closed
  * page) is written to stderr and recorded rather than ending the run, so
  * one broken row never hides the rows after it (BACKLOG #152). The rows
  * the step never reported fail on the Go side by name, and the run

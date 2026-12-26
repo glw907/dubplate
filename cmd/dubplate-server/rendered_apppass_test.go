@@ -3,9 +3,6 @@
 package main
 
 import (
-	"fmt"
-	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -32,32 +29,12 @@ var renderedAppPasswordsCaptures = []renderedCaptureState{
 	{id: "app-passwords-restored", consumptions: 1},
 }
 
-// The full run's manifest and capture states take this page's rows and
-// states after every other page's, the order run.ts reports them in,
-// so TestRendered, the gate's rendered leg, carries them too.
+// The gate's rendered leg carries this page too, after every page before
+// it, the order run.ts reports them in: its rows in TestRendered and its
+// states in TestRenderedCaptures.
 func init() {
 	renderedCaptureStates = slices.Concat(renderedCaptureStates, renderedAppPasswordsCaptures)
-	renderedManifest = slices.Concat(renderedManifest, renderedAppPasswordsRows, captureRowsFor(renderedAppPasswordsCaptures))
-}
-
-// captureRowsFor expands states over every capture width and scheme
-// into their manifest rows, "capture/<state>/<width>/<scheme>", each
-// state's spend on its first-width rows, as renderedCaptureRows does
-// for the shared states.
-func captureRowsFor(states []renderedCaptureState) []renderedRow {
-	var rows []renderedRow
-	for _, s := range states {
-		for i, w := range renderedCaptureWidths {
-			for _, scheme := range renderedCaptureSchemes {
-				row := renderedRow{id: fmt.Sprintf("capture/%s/%d/%s", s.id, w, scheme)}
-				if i == 0 {
-					row.consumptions = s.consumptions
-				}
-				rows = append(rows, row)
-			}
-		}
-	}
-	return rows
+	renderedManifest = slices.Concat(renderedManifest, renderedAppPasswordsRows)
 }
 
 // TestRenderedAppPasswords runs the app passwords page's rows and
@@ -69,63 +46,5 @@ func captureRowsFor(states []renderedCaptureState) []renderedRow {
 // reaches the real server. It fails on a row the script never reports,
 // a row outside this page's manifest, and a failed row.
 func TestRenderedAppPasswords(t *testing.T) {
-	webDir, err := filepath.Abs(filepath.Join("..", "..", "web"))
-	if err != nil {
-		t.Fatalf("resolve web/: %v", err)
-	}
-	srv, log, environ := startRenderedServer(t)
-	logSrv := httptest.NewServer(log)
-	t.Cleanup(logSrv.Close)
-	base := srv.URL + renderedPrefix + "/"
-	checkServedVersion(t, base, webDir)
-
-	mintSrv := httptest.NewServer(&mintServer{environ: environ})
-	t.Cleanup(mintSrv.Close)
-	resetSrv := httptest.NewServer(&rosterResetServer{stateDir: environValue(environ, "DUBPLATE_STATE_DIR")})
-	t.Cleanup(resetSrv.Close)
-
-	env := append(scriptEnviron(),
-		"DUBPLATE_RENDERED_ONLY=app-passwords",
-		"DUBPLATE_RENDERED_BASE_URL="+base,
-		"DUBPLATE_RENDERED_REQUEST_LOG="+logSrv.URL,
-		"DUBPLATE_RENDERED_SITE_NAME="+renderedSiteName,
-		"DUBPLATE_RENDERED_CAPTURE_MINT_URL="+mintSrv.URL,
-		"DUBPLATE_RENDERED_CAPTURE_ROSTER_RESET_URL="+resetSrv.URL,
-	)
-	stdout, stderr, err := runRenderedScript(t.Context(), webDir, env)
-	if err != nil {
-		t.Errorf("the browser script exited: %v\n%s", err, stderr)
-	}
-	if n, err := parseCaptureContexts(stderr); err != nil {
-		t.Errorf("capture contexts: %v", err)
-	} else if want := len(renderedAppPasswordsCaptures) * len(renderedCaptureSchemes); n != want {
-		t.Errorf("the capture matrix opened %d browser contexts, want %d", n, want)
-	}
-
-	manifest := slices.Concat(renderedAppPasswordsRows, captureRowsFor(renderedAppPasswordsCaptures))
-	rows, problems := parseRows(stdout)
-	for _, p := range problems {
-		t.Error(p)
-	}
-	for id := range rows {
-		if !slices.ContainsFunc(manifest, func(r renderedRow) bool { return r.id == id }) {
-			t.Errorf("the script reported row %q, which this page's manifest does not hold", id)
-		}
-	}
-	for _, want := range manifest {
-		t.Run(want.id, func(t *testing.T) {
-			row, ok := rows[want.id]
-			switch {
-			case !ok:
-				t.Fatalf("the script never reported row %q", want.id)
-			case row.Fixture == nil:
-				t.Fatalf("row %q was reported without its fixture-state result: %s", want.id, row.Detail)
-			case !*row.Fixture:
-				t.Fatalf("row %q could not stand up its fixture state: %s", want.id, row.Detail)
-			case row.Property == nil || !*row.Property:
-				t.Fatalf("row %q failed: %s", want.id, row.Detail)
-			}
-			t.Log(row.Detail)
-		})
-	}
+	runRenderedAlone(t, "app-passwords", renderedAppPasswordsRows, renderedAppPasswordsCaptures...)
 }
