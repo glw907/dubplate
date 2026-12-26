@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"strings"
 	"testing"
 )
 
@@ -46,6 +45,14 @@ func TestDecisionQueueSchema(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = tx.Rollback() })
 		return tx
+	}
+	run := func(t *testing.T, tx *sql.Tx, stmts ...string) {
+		t.Helper()
+		for _, stmt := range stmts {
+			if _, err := tx.ExecContext(ctx, stmt); err != nil {
+				t.Fatalf("%s: %v", stmt, err)
+			}
+		}
 	}
 
 	const (
@@ -259,11 +266,7 @@ func TestDecisionQueueSchema(t *testing.T) {
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			tx := begin(t)
-			for _, stmt := range tt.before {
-				if _, err := tx.ExecContext(ctx, stmt); err != nil {
-					t.Fatalf("before: %s: %v", stmt, err)
-				}
-			}
+			run(t, tx, tt.before...)
 			_, err := tx.ExecContext(ctx, tt.insert)
 			if tt.want == "" {
 				if err != nil {
@@ -271,12 +274,16 @@ func TestDecisionQueueSchema(t *testing.T) {
 				}
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), "constraint failed") || !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("insert = %v, want a constraint error naming %q", err, tt.want)
-			}
+			assertErrNames(t, err, "constraint failed", tt.want)
 		})
 	}
 
+	// A track goes before its album, which tracks reference with no
+	// cascade.
+	deleteAlbum := []string{
+		`DELETE FROM tracks WHERE id = ` + d1,
+		`DELETE FROM albums WHERE id = x'` + c1 + `'`,
+	}
 	deletions := []struct {
 		name   string
 		delete []string
@@ -286,22 +293,14 @@ func TestDecisionQueueSchema(t *testing.T) {
 		want  int
 	}{
 		{
-			// A track goes before its album, which tracks reference with
-			// no cascade.
-			name: "an album takes its reports",
-			delete: []string{
-				`DELETE FROM tracks WHERE id = ` + d1,
-				`DELETE FROM albums WHERE id = x'` + c1 + `'`,
-			},
-			query: `SELECT count(*) FROM queue_items WHERE kind = 'report'`,
+			name:   "an album takes its reports",
+			delete: deleteAlbum,
+			query:  `SELECT count(*) FROM queue_items WHERE kind = 'report'`,
 		},
 		{
-			name: "an album takes its repairs",
-			delete: []string{
-				`DELETE FROM tracks WHERE id = ` + d1,
-				`DELETE FROM albums WHERE id = x'` + c1 + `'`,
-			},
-			query: `SELECT count(*) FROM album_repairs WHERE album_id = x'` + c1 + `'`,
+			name:   "an album takes its repairs",
+			delete: deleteAlbum,
+			query:  `SELECT count(*) FROM album_repairs WHERE album_id = x'` + c1 + `'`,
 		},
 		{
 			name:   "a track takes the report that names it",
@@ -318,22 +317,12 @@ func TestDecisionQueueSchema(t *testing.T) {
 	for _, tt := range deletions {
 		t.Run("deleting "+tt.name, func(t *testing.T) {
 			tx := begin(t)
-			plant := []string{
+			run(t, tx,
 				queueItem("kind, album_id, track_id, report_kind", "'report', x'"+c1+"', "+d1+", 'audio'"),
 				queueItem("kind, album_id, report_kind", "'report', x'"+c1+"', 'cover'"),
 				albumRepair(c1, "kind, release_candidate, report_id, state",
-					"'release', '{}', (SELECT id FROM queue_items WHERE report_kind = 'audio'), 'waiting'"),
-			}
-			for _, stmt := range plant {
-				if _, err := tx.ExecContext(ctx, stmt); err != nil {
-					t.Fatalf("plant: %s: %v", stmt, err)
-				}
-			}
-			for _, stmt := range tt.delete {
-				if _, err := tx.ExecContext(ctx, stmt); err != nil {
-					t.Fatalf("%s: %v", stmt, err)
-				}
-			}
+					"'release', '{}', (SELECT id FROM queue_items WHERE report_kind = 'audio'), 'waiting'"))
+			run(t, tx, tt.delete...)
 			var got int
 			if err := tx.QueryRowContext(ctx, tt.query).Scan(&got); err != nil {
 				t.Fatalf("%s: %v", tt.query, err)

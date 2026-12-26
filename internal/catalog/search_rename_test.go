@@ -120,10 +120,7 @@ func TestSearchFollowsRename(t *testing.T) {
 	// The sort key alone changes: the index holds the new one.
 	exec(`UPDATE albums SET title_sort_key = 'magnificent scratch' WHERE id = ?`, album)
 	exec(`UPDATE tracks SET title_sort_key = 'lizard croaking' WHERE id = ?`, track)
-	var artistID id.ID
-	if err := h.QueryRow(deadline(t), `SELECT id FROM artists`).Scan(&artistID); err != nil {
-		t.Fatal(err)
-	}
+	artistID, _, _, _ := albumArtist(t, h, album)
 	want := []string{
 		"album " + kept.String() + " blackboard jungle | Blackboard Jungle",
 		"album " + album.String() + " magnificent scratch | Scratch the Magnificent",
