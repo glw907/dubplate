@@ -155,3 +155,11 @@ func ExtraPlace(rel string) (place string, kept bool) {
 	parts[last] = component(strings.TrimSuffix(parts[last], ext), maxComponent-len(ext)) + ext
 	return under + strings.Join(parts, "/"), true
 }
+
+// NumberedName is the component stem and ext make with number n between
+// them, as in "front (2).jpg", for a name another file has taken. The
+// stem is cut where the whole would be longer than a component may be.
+func NumberedName(stem, ext string, n int) string {
+	suffix := fmt.Sprintf(" (%d)", n) + ext
+	return truncate(stem, maxComponent-len(suffix)) + suffix
+}

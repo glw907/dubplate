@@ -207,3 +207,29 @@ func TestPlaceAlbumPassesOverTracks(t *testing.T) {
 		t.Errorf("album at %q, want Tracks/c0ffee00 [1a2b3c4d]", dir)
 	}
 }
+
+// TestNumberedName proves a numbered name keeps its extension and holds
+// at most 255 bytes, cut between characters. Fixture state: a short
+// stem, a directory's name, and stems of one-byte and two-byte
+// characters as long as a component takes.
+//
+// Mutation: the stem is kept whole (the long rows are over 255 bytes).
+func TestNumberedName(t *testing.T) {
+	for _, tt := range []struct {
+		name, stem, ext string
+		n               int
+		want            string
+	}{
+		{"a file", "front", ".jpg", 2, "front (2).jpg"},
+		{"a directory", "1.jpg", "", 3, "1.jpg (3)"},
+		{"a long file", strings.Repeat("a", 251), ".log", 101, strings.Repeat("a", 245) + " (101).log"},
+		{"a long directory", strings.Repeat("a", 255), "", 2, strings.Repeat("a", 251) + " (2)"},
+		{"a long name of two-byte runes", strings.Repeat("é", 127), "", 2, strings.Repeat("é", 125) + " (2)"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := NumberedName(tt.stem, tt.ext, tt.n); got != tt.want {
+				t.Errorf("NumberedName(%q, %q, %d) = %q, want %q", tt.stem, tt.ext, tt.n, got, tt.want)
+			}
+		})
+	}
+}

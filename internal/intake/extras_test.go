@@ -3,10 +3,12 @@ package intake
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -256,6 +258,46 @@ func TestExtrasUnderATakenDirectoryAreNumbered(t *testing.T) {
 	for name, want := range map[string]string{
 		"Artwork/1.jpg": "\xff\xd8\xff\xe0 one", "Artwork/1.jpg (2)/a.log": "log a", "Artwork/1.jpg (2)/b.log": "log b",
 		"01 Mysterons.flac (2)/rip.log": "log of a track",
+	} {
+		if got, err := os.ReadFile(filepath.Join(f.albumDir(t, sub), filepath.FromSlash(name))); err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v; want %q", name, got, err, want)
+		}
+	}
+	if got := stateOf(t, f.h, sub); got != "admitted" {
+		t.Errorf("state %q, want admitted", got)
+	}
+}
+
+// TestLongExtrasAreNumbered proves a number fits in a name that is
+// already as long as a disk takes, so no such name keeps an album out of
+// the library. Fixture state: an accepted album with 101 rip logs whose
+// names differ only past the length limit, a picture built after the
+// directory that has its name, and one built before.
+//
+// Mutation: a number is added to the whole name (the album is never
+// admitted).
+func TestLongExtrasAreNumbered(t *testing.T) {
+	a, b, one := strings.Repeat("a", 251), strings.Repeat("b", 251), strings.Repeat("1", 251)
+	extras := []extraFile{
+		{b + ".jpg", "\xff\xd8\xff\xe0 b"}, {"Artwork/" + b + ".jpg/x.log", "log b"},
+		{one + ".jpg", "\xff\xd8\xff\xe0 one"}, {"Artwork/" + one + ".jpg/x.log", "log one"},
+	}
+	for n := 1; n <= 101; n++ {
+		extras = append(extras, extraFile{fmt.Sprintf("%s%03d.log", a, n), fmt.Sprintf("log %d", n)})
+	}
+	f := newAdmitFixture(t)
+	sub := f.acceptedWithExtras(t, member(t, f.h), extras)
+	if n := f.admitAll(t); n != 1 {
+		t.Fatalf("admitter took %d submissions, want 1", n)
+	}
+	for name, want := range map[string]string{
+		a + ".log":                        "log 1",
+		a[:247] + " (2).log":              "log 2",
+		a[:245] + " (101).log":            "log 101",
+		"Artwork/" + b + ".jpg/x.log":     "log b",
+		"Artwork/" + b[:247] + " (2).jpg": "\xff\xd8\xff\xe0 b",
+		"Artwork/" + one + ".jpg":         "\xff\xd8\xff\xe0 one",
+		"Artwork/" + one + " (2)/x.log":   "log one",
 	} {
 		if got, err := os.ReadFile(filepath.Join(f.albumDir(t, sub), filepath.FromSlash(name))); err != nil || string(got) != want {
 			t.Errorf("%s = %q, %v; want %q", name, got, err, want)

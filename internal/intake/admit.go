@@ -746,9 +746,11 @@ func (in *Intake) buildExtra(dir string, x *builtFile) error {
 	if err != nil {
 		return err
 	}
-	x.name = path.Join(parent, path.Base(x.name))
-	base := x.name
+	base := path.Base(x.name)
 	ext := path.Ext(base)
+	x.name = path.Join(parent, base)
+	// Every pass tries a new name, so the loop ends once it has passed the
+	// files already built.
 	for n := 2; ; n++ {
 		err := in.copyChecked(x.staged, path.Join(dir, x.name), nil)
 		if err == nil {
@@ -757,10 +759,7 @@ func (in *Intake) buildExtra(dir string, x *builtFile) error {
 		if !errors.Is(err, os.ErrExist) {
 			return err
 		}
-		if n > 99 {
-			return fmt.Errorf("no free name for %s", base)
-		}
-		x.name = strings.TrimSuffix(base, ext) + fmt.Sprintf(" (%d)", n) + ext
+		x.name = path.Join(parent, catalog.NumberedName(strings.TrimSuffix(base, ext), ext, n))
 	}
 	return in.hashBuilt(path.Join(dir, x.name), x)
 }
@@ -778,10 +777,10 @@ func (in *Intake) makeExtraDir(dir, rel string) (string, error) {
 			if err == nil {
 				break
 			}
-			if !errors.Is(err, os.ErrExist) || n > 99 {
+			if !errors.Is(err, os.ErrExist) {
 				return "", fmt.Errorf("make the directory %s: %w", next, err)
 			}
-			next = path.Join(made, fmt.Sprintf("%s (%d)", part, n))
+			next = path.Join(made, catalog.NumberedName(part, "", n))
 		}
 		made = next
 	}
