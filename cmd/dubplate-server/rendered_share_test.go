@@ -35,12 +35,12 @@ var renderedShareCaptures = []renderedCaptureState{
 	{id: "share-no-cover"},
 }
 
-// The full run reports the share page's rows and states after the
-// admin's playback pages', so TestRendered, the gate's rendered leg,
-// carries them too.
+// The gate's rendered leg carries the share page too, after the admin's
+// playback pages: its rows in TestRendered and its states in
+// TestRenderedCaptures.
 func init() {
 	renderedCaptureStates = slices.Concat(renderedCaptureStates, renderedShareCaptures)
-	renderedManifest = slices.Concat(renderedManifest, renderedShareRows, captureRowsFor(renderedShareCaptures))
+	renderedManifest = slices.Concat(renderedManifest, renderedShareRows)
 }
 
 // TestRenderedShare runs the share page's rows and capture states

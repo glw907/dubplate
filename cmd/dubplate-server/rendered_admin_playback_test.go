@@ -33,12 +33,12 @@ var renderedAdminPlaybackCaptures = []renderedCaptureState{
 	{id: "listening-volume-full", consumptions: 1},
 }
 
-// The full run reports these pages' rows and states after the app
-// passwords page's, so TestRendered, the gate's rendered leg, carries
-// them too.
+// The gate's rendered leg carries these pages too, after the app
+// passwords page: their rows in TestRendered and their states in
+// TestRenderedCaptures.
 func init() {
 	renderedCaptureStates = slices.Concat(renderedCaptureStates, renderedAdminPlaybackCaptures)
-	renderedManifest = slices.Concat(renderedManifest, renderedAdminPlaybackRows, captureRowsFor(renderedAdminPlaybackCaptures))
+	renderedManifest = slices.Concat(renderedManifest, renderedAdminPlaybackRows)
 }
 
 // TestRenderedAdminPlayback runs the admin's playback pages' rows and

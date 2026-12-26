@@ -32,25 +32,26 @@ var renderedAppPasswordsCaptures = []renderedCaptureState{
 	{id: "app-passwords-restored", consumptions: 1},
 }
 
-// The full run's manifest and capture states take this page's rows and
-// states after every other page's, the order run.ts reports them in,
-// so TestRendered, the gate's rendered leg, carries them too.
+// The gate's rendered leg carries this page too, after every page before
+// it, the order run.ts reports them in: its rows in TestRendered and its
+// states in TestRenderedCaptures.
 func init() {
 	renderedCaptureStates = slices.Concat(renderedCaptureStates, renderedAppPasswordsCaptures)
-	renderedManifest = slices.Concat(renderedManifest, renderedAppPasswordsRows, captureRowsFor(renderedAppPasswordsCaptures))
+	renderedManifest = slices.Concat(renderedManifest, renderedAppPasswordsRows)
 }
 
 // captureRowsFor expands states over every capture width and scheme
 // into their manifest rows, "capture/<state>/<width>/<scheme>", each
-// state's spend on its first-width rows, as renderedCaptureRows does
-// for the shared states.
+// state's spend on its first-width rows, where the script stands the
+// state up for each scheme.
 func captureRowsFor(states []renderedCaptureState) []renderedRow {
-	var rows []renderedRow
+	rows := make([]renderedRow, 0, len(states)*len(renderedCaptureWidths)*len(renderedCaptureSchemes))
 	for _, s := range states {
 		for i, w := range renderedCaptureWidths {
 			for _, scheme := range renderedCaptureSchemes {
 				row := renderedRow{id: fmt.Sprintf("capture/%s/%d/%s", s.id, w, scheme)}
 				if i == 0 {
+					row.linkRequests = s.linkRequests
 					row.consumptions = s.consumptions
 				}
 				rows = append(rows, row)

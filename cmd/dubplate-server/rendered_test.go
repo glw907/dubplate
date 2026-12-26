@@ -35,13 +35,12 @@ import (
 // bundle resolves its URLs from the runtime prefix.
 const renderedPrefix = "/rendered"
 
-// renderedScriptTimeout bounds one run of the browser script, with
-// headroom over its measured wall time (TestRendered takes 759s to 888s
-// on CI, and the playlists rows took it past 16 minutes once; the
-// capture matrix dominates it, with one browser context per capture
-// state and scheme) and under renderedMagicLinkExpiry, so a late capture never meets an expired
-// link. The Makefile's RENDERED_TIMEOUT sits above it plus the
-// missing-browser run, and below the expiry too.
+// renderedScriptTimeout bounds one run of the browser script. TestRendered
+// and TestRenderedCaptures each get their own, and each is meant to stay
+// under three quarters of it on CI, so a slow runner or a new page's rows
+// don't reach it. It is under renderedMagicLinkExpiry, so a late row never
+// meets an expired link. The Makefile's RENDERED_TIMEOUT sits above it plus
+// the missing-browser run, and below the expiry too.
 const renderedScriptTimeout = 19 * time.Minute
 
 // renderedInstallHint is the command the script names when
@@ -56,8 +55,9 @@ const renderedInstallHint = "npx --prefix web playwright install chromium"
 const renderedMagicLinkExpiry = 25 * time.Minute
 
 // The fixture's four rate limits, set through their configuration keys.
-// A full run's spend (checkRateBudget) must stay below each, so no row
-// meets a rate_limited answer it did not ask for.
+// Each half runs on its own server, so its spend alone (checkRateBudget)
+// must stay below each, and no row meets a rate_limited answer it did not
+// ask for.
 const (
 	renderedLinkRequestsPerAddress       = 50
 	renderedLinkRequestsPerClient        = 100
@@ -75,11 +75,9 @@ const (
 	renderedOperatorPrimary = "#1a2b3c"
 )
 
-// renderedManifest is every row the browser script must report. A row
-// the script never reports, a row it reports that is not here, and a
-// row reported without its fixture-state result each fail. It is
-// renderedBaseManifest, each page's own rows from its own file, and the
-// capture matrix's own rows (renderedCaptureRows).
+// renderedManifest is every row TestRendered's run of the browser script
+// must report: renderedBaseManifest, then each page's own rows from its
+// own file. The capture matrix's rows are renderedCaptureManifest's.
 var renderedManifest = slices.Concat(
 	renderedBaseManifest,
 	renderedHeaderRows,
@@ -89,11 +87,16 @@ var renderedManifest = slices.Concat(
 	renderedCoversRows,
 	renderedPicturesRows,
 	renderedSetupRows,
-	renderedCaptureRows(),
 )
 
-// renderedBaseManifest is every row the harness reported before the
-// capture matrix.
+// renderedCaptureManifest is every row TestRenderedCaptures's run of the
+// browser script must report: the capture matrix's own rows, and the text
+// field heights measured on the pages the matrix renders.
+func renderedCaptureManifest() []renderedRow {
+	return append(captureRowsFor(renderedCaptureStates), renderedRow{id: "component/input-height"})
+}
+
+// renderedBaseManifest is every row that belongs to no one page's file.
 var renderedBaseManifest = []renderedRow{
 	{id: "first-paint/cookie-none/light"},
 	{id: "first-paint/cookie-none/dark"},
@@ -166,7 +169,6 @@ var renderedBaseManifest = []renderedRow{
 	{id: "component/link/label-night"},
 	{id: "component/choice-group/chosen"},
 	{id: "component/choice-group/keys"},
-	{id: "component/input-height"},
 	{id: "component/field-fill/light"},
 	{id: "component/field-fill/dark"},
 	{id: "component/placeholder-contrast/light"},
@@ -323,28 +325,6 @@ var renderedBaseCaptureStates = []renderedCaptureState{
 	{id: "settings/reauthenticate", consumptions: 1},
 	{id: "settings/switch", consumptions: 1},
 	{id: "error/not-found"},
-}
-
-// renderedCaptureRows expands renderedCaptureStates over every width and
-// scheme into the capture matrix's own manifest rows, each ID
-// "capture/<state>/<width>/<scheme>".
-// A state's spend lands on its first-width rows, where the script
-// stands the state up for each scheme.
-func renderedCaptureRows() []renderedRow {
-	rows := make([]renderedRow, 0, len(renderedCaptureStates)*len(renderedCaptureWidths)*len(renderedCaptureSchemes))
-	for _, s := range renderedCaptureStates {
-		for i, w := range renderedCaptureWidths {
-			for _, scheme := range renderedCaptureSchemes {
-				row := renderedRow{id: fmt.Sprintf("capture/%s/%d/%s", s.id, w, scheme)}
-				if i == 0 {
-					row.linkRequests = s.linkRequests
-					row.consumptions = s.consumptions
-				}
-				rows = append(rows, row)
-			}
-		}
-	}
-	return rows
 }
 
 // reportedRow is one JSON line the script writes to stdout. The two
@@ -598,11 +578,11 @@ func startOperatorServer(t *testing.T) *httptest.Server {
 	})
 }
 
-// checkRateBudget fails t unless the manifest's total link requests
-// and consumptions stay below the limits the shell's seed left in
-// force. Every row's requests are counted against the per-address
+// checkRateBudget fails t unless manifest's total link requests and
+// consumptions stay below the limits the shell's seed left in force.
+// Every row's requests are counted against the per-address
 // limit, the case where they all name one address.
-func checkRateBudget(t *testing.T, environ []string) {
+func checkRateBudget(t *testing.T, environ []string, manifest []renderedRow) {
 	t.Helper()
 	var limits auth.Limits
 	err := withStoreAccessor(t.Context(), environ, func(acc *settings.Accessor) error {
@@ -614,7 +594,7 @@ func checkRateBudget(t *testing.T, environ []string) {
 		t.Fatalf("read the rate limits: %v", err)
 	}
 	var requests, consumptions int
-	for _, row := range renderedManifest {
+	for _, row := range manifest {
 		requests += row.linkRequests
 		consumptions += row.consumptions
 	}
@@ -743,13 +723,13 @@ func countLogged(records []loggedRequest, suffix string) int {
 // checkSpendReconciliation fails t, naming both counts, unless the
 // manifest's declared link-request and consumption totals equal what
 // the fixture server's own request log recorded, and unless both
-// totals are nonzero: the state table's real rows always spend both,
+// totals are nonzero: each half has rows that always spend both,
 // so a manifest whose counts were dropped cannot pass by also logging
 // nothing.
-func checkSpendReconciliation(t *testing.T, log *requestLog) {
+func checkSpendReconciliation(t *testing.T, log *requestLog, manifest []renderedRow) {
 	t.Helper()
 	var declaredRequests, declaredConsumptions int
-	for _, row := range renderedManifest {
+	for _, row := range manifest {
 		declaredRequests += row.linkRequests
 		declaredConsumptions += row.consumptions
 	}
@@ -929,6 +909,39 @@ func parseRows(stdout []byte) (map[string]reportedRow, []string) {
 	return rows, problems
 }
 
+// judgeRows holds the script's stdout to manifest, one subtest per row. It
+// fails t on a row the script never reports, a row it reports that
+// manifest does not hold, a row reported without its fixture-state result,
+// and a failed row.
+func judgeRows(t *testing.T, stdout []byte, manifest []renderedRow) {
+	t.Helper()
+	rows, problems := parseRows(stdout)
+	for _, p := range problems {
+		t.Error(p)
+	}
+	for id := range rows {
+		if !slices.ContainsFunc(manifest, func(r renderedRow) bool { return r.id == id }) {
+			t.Errorf("the script reported row %q, which the manifest does not hold", id)
+		}
+	}
+	for _, want := range manifest {
+		t.Run(want.id, func(t *testing.T) {
+			row, ok := rows[want.id]
+			switch {
+			case !ok:
+				t.Fatalf("the script never reported row %q", want.id)
+			case row.Fixture == nil:
+				t.Fatalf("row %q was reported without its fixture-state result: %s", want.id, row.Detail)
+			case !*row.Fixture:
+				t.Fatalf("row %q could not stand up its fixture state: %s", want.id, row.Detail)
+			case row.Property == nil || !*row.Property:
+				t.Fatalf("row %q failed: %s", want.id, row.Detail)
+			}
+			t.Log(row.Detail)
+		})
+	}
+}
+
 // runRenderedAlone runs one page module's rows on the fixture server
 // TestRendered builds, with DUBPLATE_RENDERED_ONLY=only, for a module
 // with no capture states. It fails t on a row the script never reports,
@@ -963,40 +976,26 @@ func runRenderedAlone(t *testing.T, only string, manifest []renderedRow) {
 		t.Errorf("the browser script exited: %v\n%s", err, stderr)
 	}
 
-	rows, problems := parseRows(stdout)
-	for _, p := range problems {
-		t.Error(p)
-	}
-	for id := range rows {
-		if !slices.ContainsFunc(manifest, func(r renderedRow) bool { return r.id == id }) {
-			t.Errorf("the script reported row %q, which the manifest does not hold", id)
-		}
-	}
-	for _, want := range manifest {
-		t.Run(want.id, func(t *testing.T) {
-			row, ok := rows[want.id]
-			switch {
-			case !ok:
-				t.Fatalf("the script never reported row %q", want.id)
-			case row.Fixture == nil:
-				t.Fatalf("row %q was reported without its fixture-state result: %s", want.id, row.Detail)
-			case !*row.Fixture:
-				t.Fatalf("row %q could not stand up its fixture state: %s", want.id, row.Detail)
-			case row.Property == nil || !*row.Property:
-				t.Fatalf("row %q failed: %s", want.id, row.Detail)
-			}
-			t.Log(row.Detail)
-		})
-	}
+	judgeRows(t, stdout, manifest)
 }
 
-// TestRendered is the rendered leg: the real serve shell on a loopback
-// port, and Playwright's own Chromium driven against it by
-// web/scripts/rendered/run.ts. It runs only under the rendered build
-// tag, from the Makefile's web-rendered target, which also fails
-// unless this test's own pass event appears in the go test -json
-// stream.
-func TestRendered(t *testing.T) {
+// A renderedHalf is one half of the rendered leg: the real serve shell on
+// a loopback port, holding its own rate limits and request log, and the
+// environment that points the browser script at it.
+type renderedHalf struct {
+	webDir   string
+	stateDir string
+	log      *requestLog
+	environ  []string
+	env      []string
+	manifest []renderedRow
+}
+
+// startRenderedHalf stands up the server for the half that
+// DUBPLATE_RENDERED_PART calls part, and fails t if the manifest's spend
+// does not fit that server's rate limits.
+func startRenderedHalf(t *testing.T, part string, manifest []renderedRow) *renderedHalf {
+	t.Helper()
 	if renderedScriptTimeout >= renderedMagicLinkExpiry {
 		t.Fatalf("renderedScriptTimeout %v is not below renderedMagicLinkExpiry %v; a late row would meet an expired link", renderedScriptTimeout, renderedMagicLinkExpiry)
 	}
@@ -1010,8 +1009,54 @@ func TestRendered(t *testing.T) {
 
 	base := srv.URL + renderedPrefix + "/"
 	checkServedVersion(t, base, webDir)
-	checkRateBudget(t, environ)
+	checkRateBudget(t, environ, manifest)
 
+	stateDir := environValue(environ, "DUBPLATE_STATE_DIR")
+	mintSrv := httptest.NewServer(&mintServer{environ: environ})
+	t.Cleanup(mintSrv.Close)
+	resetSrv := httptest.NewServer(&rosterResetServer{stateDir: stateDir})
+	t.Cleanup(resetSrv.Close)
+
+	return &renderedHalf{
+		webDir:   webDir,
+		stateDir: stateDir,
+		log:      log,
+		environ:  environ,
+		manifest: manifest,
+		env: append(scriptEnviron(),
+			"DUBPLATE_RENDERED_PART="+part,
+			"DUBPLATE_RENDERED_BASE_URL="+base,
+			"DUBPLATE_RENDERED_REQUEST_LOG="+logSrv.URL,
+			"DUBPLATE_RENDERED_SITE_NAME="+renderedSiteName,
+			"DUBPLATE_RENDERED_ADMIN_DISPLAY_NAME="+renderedAdminDisplayName,
+			"DUBPLATE_RENDERED_CAPTURE_MINT_URL="+mintSrv.URL,
+			"DUBPLATE_RENDERED_CAPTURE_ROSTER_RESET_URL="+resetSrv.URL,
+		),
+	}
+}
+
+// run runs the browser script over the half, holds the spend and every
+// row to the half's manifest, and returns the script's stderr.
+func (h *renderedHalf) run(t *testing.T) []byte {
+	t.Helper()
+	stdout, stderr, err := runRenderedScript(t.Context(), h.webDir, h.env)
+	if err != nil {
+		t.Errorf("the browser script exited: %v\n%s", err, stderr)
+	}
+	checkSpendReconciliation(t, h.log, h.manifest)
+	t.Logf("manifest: %d rows", len(h.manifest))
+	judgeRows(t, stdout, h.manifest)
+	return stderr
+}
+
+// TestRendered is the half of the rendered leg that holds every row but
+// the capture matrix's: the real serve shell, and Playwright's own
+// Chromium driven against it by web/scripts/rendered/run.ts. Like
+// [TestRenderedCaptures], it runs only under the rendered build tag, from
+// the Makefile's web-rendered target, which also fails unless each test's
+// own pass event appears in its go test -json stream.
+func TestRendered(t *testing.T) {
+	half := startRenderedHalf(t, "rows", renderedManifest)
 	brandingSrv := startBrandingServer(t)
 	operatorSrv := startOperatorServer(t)
 
@@ -1019,99 +1064,39 @@ func TestRendered(t *testing.T) {
 	// each spend one real, single-use link, so each gets its own:
 	// reusing one would leave a later row consuming an already-spent
 	// link.
-	loginLinkOrdering := mintRenderedLink(t, environ, renderedAdminAddress)
-	loginLinkSignedIn := mintRenderedLink(t, environ, renderedAdminAddress)
+	loginLinkOrdering := mintRenderedLink(t, half.environ, renderedAdminAddress)
+	loginLinkSignedIn := mintRenderedLink(t, half.environ, renderedAdminAddress)
 
 	// The add-member row signs the fixture admin in once; the non-admin
 	// row signs the fixture member in once. Each spends its own minted
 	// link, single-use like every other consumption row's.
-	membersAddLink := mintRenderedLink(t, environ, renderedAdminAddress)
-	membersNonAdminLink := mintRenderedLink(t, environ, renderedMemberAddress)
+	membersAddLink := mintRenderedLink(t, half.environ, renderedAdminAddress)
+	membersNonAdminLink := mintRenderedLink(t, half.environ, renderedMemberAddress)
 
 	// The header's own rows sign in once and reuse the session cookie
 	// across every context they open, so this is the only link they
 	// spend.
-	membersHeaderLink := mintRenderedLink(t, environ, renderedAdminAddress)
+	membersHeaderLink := mintRenderedLink(t, half.environ, renderedAdminAddress)
 
-	// The capture matrix's own "ready" state is never consumed (its
-	// screenshot shows the interstitial before the click), so its two
-	// contexts (light and dark) share one minted link.
-	captureInterstitialReadyLink := mintRenderedLink(t, environ, renderedAdminAddress)
-
-	mintSrv := httptest.NewServer(&mintServer{environ: environ})
-	t.Cleanup(mintSrv.Close)
-	resetSrv := httptest.NewServer(&rosterResetServer{stateDir: environValue(environ, "DUBPLATE_STATE_DIR")})
-	t.Cleanup(resetSrv.Close)
-
-	env := append(scriptEnviron(),
-		"DUBPLATE_RENDERED_BASE_URL="+base,
-		"DUBPLATE_RENDERED_REQUEST_LOG="+logSrv.URL,
+	half.env = append(half.env,
 		"DUBPLATE_RENDERED_BRANDING_BASE_URL="+brandingSrv.URL+renderedPrefix+"/",
 		"DUBPLATE_RENDERED_OPERATOR_BASE_URL="+operatorSrv.URL+renderedPrefix+"/",
 		"DUBPLATE_RENDERED_BRANDING_PRIMARY="+renderedBrandingPrimary,
 		"DUBPLATE_RENDERED_OPERATOR_PRIMARY="+renderedOperatorPrimary,
-		"DUBPLATE_RENDERED_SITE_NAME="+renderedSiteName,
-		"DUBPLATE_RENDERED_ADMIN_DISPLAY_NAME="+renderedAdminDisplayName,
 		"DUBPLATE_RENDERED_LOGIN_LINK_ORDERING="+loginLinkOrdering,
 		"DUBPLATE_RENDERED_LOGIN_LINK_SIGNED_IN="+loginLinkSignedIn,
 		"DUBPLATE_RENDERED_MEMBERS_ADD_LINK="+membersAddLink,
 		"DUBPLATE_RENDERED_MEMBERS_NON_ADMIN_LINK="+membersNonAdminLink,
 		"DUBPLATE_RENDERED_MEMBERS_HEADER_LINK="+membersHeaderLink,
-		"DUBPLATE_RENDERED_CAPTURE_MINT_URL="+mintSrv.URL,
-		"DUBPLATE_RENDERED_CAPTURE_INTERSTITIAL_READY_LINK="+captureInterstitialReadyLink,
-		"DUBPLATE_RENDERED_CAPTURE_ROSTER_RESET_URL="+resetSrv.URL,
 		"DUBPLATE_RENDERED_SETTING_KEYS="+renderedSettingKeys(t),
 	)
-	stdout, stderr, err := runRenderedScript(t.Context(), webDir, env)
-	if err != nil {
-		t.Errorf("the browser script exited: %v\n%s", err, stderr)
-	}
-	// One context per state and scheme.
-	wantContexts := len(renderedCaptureStates) * len(renderedCaptureSchemes)
-	if n, err := parseCaptureContexts(stderr); err != nil {
-		t.Errorf("capture contexts: %v", err)
-	} else if n != wantContexts {
-		t.Errorf("the capture matrix opened %d browser contexts, want %d", n, wantContexts)
-	}
-	checkSpendReconciliation(t, log)
-
-	rows, problems := parseRows(stdout)
-	for _, p := range problems {
-		t.Error(p)
-	}
-	manifest := make(map[string]bool, len(renderedManifest))
-	for _, row := range renderedManifest {
-		manifest[row.id] = true
-	}
-	for id := range rows {
-		if !manifest[id] {
-			t.Errorf("the script reported row %q, which the manifest does not hold", id)
-		}
-	}
-	t.Logf("manifest: %d rows", len(renderedManifest))
-
-	for _, want := range renderedManifest {
-		t.Run(want.id, func(t *testing.T) {
-			row, ok := rows[want.id]
-			switch {
-			case !ok:
-				t.Fatalf("the script never reported row %q", want.id)
-			case row.Fixture == nil:
-				t.Fatalf("row %q was reported without its fixture-state result: %s", want.id, row.Detail)
-			case !*row.Fixture:
-				t.Fatalf("row %q could not stand up its fixture state: %s", want.id, row.Detail)
-			case row.Property == nil || !*row.Property:
-				t.Fatalf("row %q failed: %s", want.id, row.Detail)
-			}
-			t.Log(row.Detail)
-		})
-	}
+	half.run(t)
 
 	// The add-member row's write reaches the users table, proving the
 	// POST the script drove was the real roster API, not a fulfilled
 	// route.
 	t.Run("members/users-table", func(t *testing.T) {
-		got := userAddresses(t, environValue(environ, "DUBPLATE_STATE_DIR"))
+		got := userAddresses(t, half.stateDir)
 		if !slices.Contains(got, renderedNewMemberAddress) {
 			t.Fatalf("the users table does not carry the added address %q: %v", renderedNewMemberAddress, got)
 		}
@@ -1121,8 +1106,8 @@ func TestRendered(t *testing.T) {
 	// the install hint, never skip it: an empty browsers path takes the
 	// same registry lookup a cleared cache or a Playwright bump takes.
 	t.Run("refusal/missing-browser", func(t *testing.T) {
-		missing := slices.Concat(env, []string{"PLAYWRIGHT_BROWSERS_PATH=" + t.TempDir()})
-		_, stderr, err := runRenderedScript(t.Context(), webDir, missing)
+		missing := slices.Concat(half.env, []string{"PLAYWRIGHT_BROWSERS_PATH=" + t.TempDir()})
+		_, stderr, err := runRenderedScript(t.Context(), half.webDir, missing)
 		if exitErr, ok := errors.AsType[*exec.ExitError](err); !ok || exitErr.ExitCode() == 0 {
 			t.Fatalf("with no browser installed the script exited %v, want a nonzero exit", err)
 		}
@@ -1130,4 +1115,26 @@ func TestRendered(t *testing.T) {
 			t.Fatalf("with no browser installed the script's stderr does not name %q:\n%s", renderedInstallHint, stderr)
 		}
 	})
+}
+
+// TestRenderedCaptures is the rendered leg's other half: the capture
+// matrix, and the text field heights measured while it renders. It has its
+// own server, so its sign-ins count against no limit TestRendered's do.
+func TestRenderedCaptures(t *testing.T) {
+	half := startRenderedHalf(t, "captures", renderedCaptureManifest())
+
+	// The matrix's "ready" state is never consumed (its screenshot shows
+	// the interstitial before the click), so its two contexts (light and
+	// dark) share one minted link.
+	half.env = append(half.env,
+		"DUBPLATE_RENDERED_CAPTURE_INTERSTITIAL_READY_LINK="+mintRenderedLink(t, half.environ, renderedAdminAddress))
+	stderr := half.run(t)
+
+	// One context per state and scheme.
+	want := len(renderedCaptureStates) * len(renderedCaptureSchemes)
+	if n, err := parseCaptureContexts(stderr); err != nil {
+		t.Errorf("capture contexts: %v", err)
+	} else if n != want {
+		t.Errorf("the capture matrix opened %d browser contexts, want %d", n, want)
+	}
 }

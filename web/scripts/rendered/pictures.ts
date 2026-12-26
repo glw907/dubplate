@@ -281,7 +281,7 @@ async function holdBars(page: Page): Promise<void> {
 }
 
 /** Waits until every image on the page has loaded, so a capture shows the pictures. */
-async function imagesLoaded(page: Page): Promise<boolean> {
+export async function imagesLoaded(page: Page): Promise<boolean> {
   return page
     .waitForFunction(() => Array.from(document.images).every((i) => i.complete && i.naturalWidth > 0), undefined, { timeout: WAIT_MS })
     .then(
