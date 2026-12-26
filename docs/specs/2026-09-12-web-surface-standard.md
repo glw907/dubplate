@@ -17,7 +17,7 @@ declined table, and the longer arguments behind revision 2's rulings sit
 in `docs/research/2026-09-12-cairn-harvest-reference.md` (the
 reference). Sections 17 and 18 left with them and those numbers are
 retired. The five largest folds: the control-edge fix could not win the
-cascade as specified and now ships unlayered and quarantined; the
+cascade as specified (W5.18 holds its current form); the
 rendered audit engine cannot return a verdict against a client-rendered
 bundle, so a port is the primary path and the rendered leg leaves the
 per-task gate; the login page's roster-absent answer is fork 4's kind
@@ -569,8 +569,11 @@ unlayered-count, unlayered-font-clobber. The measured layer order is
 `properties < theme < base < components < utilities`, with DaisyUI's
 component rules in nested sublayers of `utilities` and a layer's own
 direct content beating its sublayers. So a rule written directly in
-`@layer utilities` beats DaisyUI at any specificity, and inside `:where()`
-it still loses to a Tailwind utility in markup. A rule in
+`@layer utilities` beats DaisyUI's sublayers at any specificity, and inside
+`:where()` it still loses to a Tailwind utility in markup. DaisyUI sets a
+few declarations outside its sublayers, such as `.alert`'s border, and
+those beat a `:where()` rule: set the custom property DaisyUI reads
+instead. A rule in
 `@layer components` cannot beat DaisyUI at all. No shared rule needs to be
 unlayered. W9.3's reduced-motion switch is the one unlayered rule, pinned
 by exact selector, and the gate fails on a second.
@@ -686,8 +689,8 @@ button and is not authored by hand, where a copy can desync during a
 light dismiss; a trigger whose panel is a `role="menu"` carries
 `aria-haspopup`, and `aria-controls` is belt and braces. Where W5.12's
 primitive wraps a DaisyUI menu, `.menu`'s author `display: flex` outranks
-the UA `[hidden]` rule and needs its own hidden rule in `lib/styles`
-(W5.22). CSS anchor positioning is not yet Baseline across current evergreen browsers.
+the UA `[hidden]` rule, so a menu hidden by that attribute needs its own
+hidden rule in `lib/styles` (W5.22). CSS anchor positioning is not yet Baseline across current evergreen browsers.
 Its support is checked at rung 7 against the table current then, and the
 clause carries a `WATCH:` comment under W10.7 naming that table rather
 than a version triple this document cannot keep current. Src:
@@ -990,8 +993,9 @@ the weight a real inactive control has, the `not-allowed` cursor, and a
 reason string. The pattern ships its own override: DaisyUI applies
 `pointer-events: none` to `.btn[aria-disabled="true"]`, which kills the
 hover that surfaces the reason and the cursor with it, so a rule
-in `lib/styles` (W5.22) restores `pointer-events: auto` and the
-guarded fill and ink, version-coupled under W13.2. `aria-disabled` is
+in `lib/styles` (W5.22) must restore `pointer-events: auto` and the
+guarded fill and ink, version-coupled under W13.2. That rule is not
+written yet. `aria-disabled` is
 advisory, so the control stays focusable and activatable: the activation
 handler no-ops and surfaces the reason through W7.6's live region, so the
 reason is reachable by keyboard and not by hover alone. Native `disabled`
@@ -1848,7 +1852,7 @@ lands the grammar layer and converts three pages, which is cheaper than
 growing 5c.
 
 **Rung 7** lands the rest: the component set with the disclosure and
-dialog primitives (W5), the override file and control recipes (W5.22,
+dialog primitives (W5), the override files and control recipes (W5.22,
 W5.23), the reusable table recipe and ledger-row recipe (W4.5, W4.6),
 whose stacking requirement 5c's roster list already meets by hand, the
 verdict model (W7.4) and the uploader's own surfaces (W7.19, W6.10), the grammar layer,

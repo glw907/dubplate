@@ -43,8 +43,8 @@
 
   /*
    * Controls carry a 2px base-content keyline (VI's component layer);
-   * DaisyUI draws the selection controls' edges at 20% to 50% of
-   * base-content, under 3:1 on every base.
+   * DaisyUI 5.8.3 draws these edges at 20% of base-content, under 3:1
+   * on every base, and the toggle's at 50%.
    */
   :where(.input, .select, .textarea, .file-input, .checkbox, .radio, .toggle) {
     border-color: var(--keyline-base);
