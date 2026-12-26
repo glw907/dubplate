@@ -66,8 +66,8 @@ base with master. `--dry-run` prints the scope and runs nothing.
 
 ## Full-suite home
 
-CI. `.github/workflows/check.yml` runs `bash scripts/check.sh` on every push to a pull request, then
-the race detector as its "Run the race detector" step (`make test-race`), which no local gate runs.
+CI. On every push to a pull request, `.github/workflows/check.yml` runs two jobs: `suite-gate`
+(`bash scripts/check.sh`) and `suite-race` (`make test-race`, which no local gate runs).
 `.github/workflows/fuzz.yml` runs `make fuzz FUZZTIME=1m` on a pull request that touches
 `internal/engine/tagio`, `internal/intake/gate`, `internal/fsys`, the workflow, or the `Makefile`. Before
 a pull request is marked ready, run `bash scripts/gate.sh --merge` locally: it is the full gate plus

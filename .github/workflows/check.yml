@@ -18,9 +18,16 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  # The gate and the race detector run as two jobs, so that neither
+  # nears the timeout. Both take the same setup.
+  suite:
+    name: suite-${{ matrix.leg }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [gate, race]
     env:
       # The gate's tool pins. Each matches the version the local gate runs;
       # a bump edits the version and its SHA-256 together.
@@ -143,10 +150,16 @@ jobs:
         run: make subsonic-xsd
 
       - name: Run the gate
+        if: matrix.leg == 'gate'
         run: bash scripts/check.sh
 
-      # The race detector runs after the gate rather than inside it: the
-      # whole module takes over ten minutes under -race, and this step
-      # reuses the setup above. make test-race runs go test -race.
+      # The race detector sits outside the gate: the whole module takes
+      # over ten minutes under -race. Some tests read the embedded bundle,
+      # which the gate builds for itself and this leg builds here.
+      - name: Build the web bundle
+        if: matrix.leg == 'race'
+        run: make web-build
+
       - name: Run the race detector
+        if: matrix.leg == 'race'
         run: make test-race
