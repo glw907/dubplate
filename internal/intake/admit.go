@@ -735,7 +735,9 @@ func (in *Intake) buildTrack(dir string, t *builtTrack, pics []tagio.Picture) er
 	if err := tagio.Write(filepath.Join(in.cfg.Staging, filepath.FromSlash(path.Join(dir, t.name))), t.tags, pics, 0o640); err != nil {
 		return fmt.Errorf("tag %s: %w", t.name, err)
 	}
-	return in.hashBuilt(path.Join(dir, t.name), &t.builtFile)
+	// hashFile syncs the file, which tagging rewrote, so the bytes a plan
+	// records are on disk before the plan.
+	return hashFile(in.root, path.Join(dir, t.name), &t.builtFile)
 }
 
 // buildExtra copies extra x's staged original into dir under its layout
@@ -772,7 +774,7 @@ func (in *Intake) buildExtra(dir string, x *builtFile) error {
 // directory the name of a file: a picture moves under Artwork/, and a
 // member may name a directory as a track. A component a file holds takes
 // a number.
-func (in *Intake) makeExtraDir(dir, rel string) (_ *os.Root, took string, err error) {
+func (in *Intake) makeExtraDir(dir, rel string) (_ *os.Root, _ string, err error) {
 	at, err := in.root.OpenRoot(dir)
 	if err != nil {
 		return nil, "", fmt.Errorf("open the build directory: %w", err)
@@ -850,13 +852,6 @@ func (in *Intake) copyChecked(staged string, to *os.Root, name string, want []by
 		return fmt.Errorf("%w: %s", errStagedChanged, staged)
 	}
 	return nil
-}
-
-// hashBuilt records the SHA-256 and size of the built file at name in f
-// and syncs the file, which tagging rewrote, so the bytes a plan records
-// are on disk before the plan.
-func (in *Intake) hashBuilt(name string, f *builtFile) error {
-	return hashFile(in.root, name, f)
 }
 
 // hashFile records the SHA-256 and size of the file at name under root
