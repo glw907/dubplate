@@ -1084,6 +1084,12 @@ Items that wait for work on a named path.
 
 Swept first. Each sweep places these items or drops them.
 
+- [ ] **#471** Make the browser tests in the local full gate faster `#improvement` `#infra` *(2026-12-25)*
+  In one full `scripts/check.sh` run sampled on 2026-12-25, the browser tests took 780 of 999 seconds. That time holds
+  the workstation's heavy gate slot, so every other repo's gate waits on it. #443 splits the same leg for CI's limits,
+  so take the two together. Found while designing the shared-workstation spec in `glw907/workstation`.
+  Placement: unplaced.
+
 - [ ] **#447** Refuse a playlist editors save made from a stale list `#bug` `#infra` *(2026-12-23)*
   `set_playlist_editors` takes no version, so an owner saving an old list restores an editor who just left. Found by PRs #170 and #180.
   Placement: unplaced.
