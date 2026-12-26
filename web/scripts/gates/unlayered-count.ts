@@ -37,8 +37,7 @@ function key(rule: UnlayeredRule): string {
 
 /**
  * The one rule this ratchet already admits: W9.3's reduced-motion kill
- * switch (`lib/styles/daisyui-overrides.css`), whose `!important`
- * beats every ordinary declaration, an operator's tier 3 CSS included.
+ * switch (`lib/styles/daisyui-overrides.css`, which says why).
  */
 export const PINNED: UnlayeredRule[] = [
   { file: 'lib/styles/daisyui-overrides.css', enclosing: '@media (prefers-reduced-motion: reduce)', selector: '*,\n  ::before,\n  ::after' }

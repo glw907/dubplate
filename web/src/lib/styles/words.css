@@ -105,6 +105,15 @@
   }
 }
 
+/* A link or a link-shaped button standing on its own line: a 44px target with its label centered. */
+@utility link-target {
+  :where(&) {
+    display: inline-flex;
+    min-height: calc(var(--spacing) * 11);
+    align-items: center;
+  }
+}
+
 @layer utilities {
   /*
    * Badges are squared outlines: a transparent fill with no noise

@@ -75,8 +75,7 @@
  * selector's weight.
  *
  * Equal weight leaves order to decide between two shared rules, so the
- * order of these imports matters: `messages.css`, for one, follows the
- * buttons and fields whose shadows its focus halo replaces.
+ * order of these imports matters (`messages.css` explains one case).
  */
 @import './lib/styles/words.css';
 @import './lib/styles/pages.css';
@@ -88,5 +87,5 @@
 @import './lib/styles/places.css';
 @import './lib/styles/motion.css';
 
-/* The reduced-motion switch, the one unlayered rule; only an operator's tier 3 file follows it. */
+/* Last, so only an operator's tier 3 file follows it. */
 @import './lib/styles/daisyui-overrides.css';

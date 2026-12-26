@@ -1,4 +1,4 @@
-/* Lists and the rows in them. */
+/* Lists: the corner a bare one takes. */
 
 @layer utilities {
   /* DaisyUI styles a bare list with no corner; the frame (`pages.css`) takes the box radius cards use. */

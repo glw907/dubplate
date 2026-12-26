@@ -3,15 +3,6 @@
  * skip link, and page tabs.
  */
 
-/* A link or a link-shaped button standing on its own line: a 44px target with its label centered. */
-@utility link-target {
-  :where(&) {
-    display: inline-flex;
-    min-height: calc(var(--spacing) * 11);
-    align-items: center;
-  }
-}
-
 @layer utilities {
   /*
    * A menu item is a 44px target with its label centered on one line:
@@ -40,7 +31,8 @@
    * after every `box-shadow` rule a header focusable carries,
    * including the flat-button rule in `buttons.css`, which sets
    * `.btn-ghost`'s `box-shadow: none`. The swap wrapper's own `:has()`
-   * ring (`choosing.css`) is covered directly, never its input, which carries no halo.
+   * ring (`choosing.css`) is covered directly, never its input, which
+   * carries no halo.
    */
   :where(.site-header a:focus-visible, .site-header button:focus-visible, .site-header .swap:has(> input:focus-visible)) {
     box-shadow: 0 0 0 6px var(--color-base-100);
