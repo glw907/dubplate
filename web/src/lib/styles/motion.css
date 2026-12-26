@@ -1,0 +1,14 @@
+/* What moves on its own: the record sliding home. */
+
+/*
+ * The one slide (VI's "Motion"): the record sliding home in 300 ms.
+ * The element sets the property it moves; W9.3's kill switch
+ * (`daisyui-overrides.css`) stops it under reduced motion.
+ */
+@utility slide-home {
+  :where(&) {
+    transition-property: translate, left, transform;
+    transition-duration: 300ms;
+    transition-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+}

@@ -1,11 +1,11 @@
 /**
- * W5.8's unlayered-count ratchet. `lib/styles/components.css` (its own
- * header) explains why an unlayered declaration outranks every layer:
- * that reach is exactly what makes an unlayered rule dangerous to add
- * casually, so this gate holds the set to a pinned list rather than
- * merely counting it. It scans every authored `web/src/**\/*.css` file,
- * finds each style rule that sits outside every `@layer` block, and
- * fails unless that set is exactly the pinned list below.
+ * W5.8's unlayered-count ratchet. A shared rule already beats DaisyUI
+ * from inside `@layer utilities` (`src/app.css` says how), and an
+ * unlayered one would beat every utility in markup too, so this gate
+ * holds the set to a pinned list rather than merely counting it. It
+ * scans every authored `web/src/**\/*.css` file, finds each style rule
+ * that sits outside every `@layer` block, and fails unless that set is
+ * exactly the pinned list below.
  *
  * A `@font-face` rule is an at-rule, not a style rule (CSS has no
  * selector to key it by), so it never enters the scan. Tailwind emits
@@ -37,8 +37,8 @@ function key(rule: UnlayeredRule): string {
 
 /**
  * The one rule this ratchet already admits: W9.3's reduced-motion kill
- * switch (`lib/styles/daisyui-overrides.css`), which must outrank every
- * layer including an operator's own tier 3 CSS.
+ * switch (`lib/styles/daisyui-overrides.css`), whose `!important`
+ * beats every ordinary declaration, an operator's tier 3 CSS included.
  */
 export const PINNED: UnlayeredRule[] = [
   { file: 'lib/styles/daisyui-overrides.css', enclosing: '@media (prefers-reduced-motion: reduce)', selector: '*,\n  ::before,\n  ::after' }

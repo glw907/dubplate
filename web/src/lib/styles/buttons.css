@@ -1,0 +1,148 @@
+/* Buttons: the printed one, its status and outline forms, the flat ones, and the press. */
+
+@layer utilities {
+  /*
+   * The printed surface: every raised element takes a hard-edged
+   * offset shadow with no blur, in the surface tokens' shadow color at
+   * a per-element strength (`lib/themes/surface.css`). A pressed
+   * button translates into its shadow instead of drawing a shorter
+   * one, so nothing here writes a second, smaller shadow rule for the
+   * pressed state.
+   */
+  :where(.btn) {
+    box-shadow: 2px 2px 0 0
+      color-mix(in oklab, var(--shadow-color) var(--shadow-strength-button), transparent);
+    border-color: var(--keyline-base);
+  }
+
+  /*
+   * `translate` alone, never paired with `transform` on this rule: the
+   * build's CSS processing folds a `transform` declaration and a
+   * sibling `translate` declaration on the same rule into one
+   * `transform` value, which would drop this override and leave
+   * DaisyUI's own `translate: 0 .5px` (`.btn:active:not(...)`)
+   * composing on top of it.
+   */
+  :where(.btn:active) {
+    translate: 2px 2px;
+    box-shadow: none;
+  }
+
+  /*
+   * Color-filled objects (a primary, secondary, accent, neutral,
+   * info, success, warning, or error button, and every alert, in
+   * `messages.css`) take the fill keyline; base-surface objects (the
+   * default button, cards, lists) take the base keyline. On `label`
+   * the two tokens are the same value; on `label-night` they diverge
+   * (VI's dark keylines row).
+   */
+  :where(
+      .btn-primary,
+      .btn-secondary,
+      .btn-accent,
+      .btn-neutral,
+      .btn-info,
+      .btn-success,
+      .btn-warning,
+      .btn-error
+    ) {
+    border-color: var(--keyline-fill);
+    --btn-filled-keyline: var(--keyline-fill);
+  }
+
+  /*
+   * An outline or dash button has no fill, so its border is its only
+   * edge. It paints the status's measured ink (base-content for a
+   * status with none, as the badge does) rather than the fill keyline
+   * the rule above gives the same status, which on `label-night` is
+   * black on a near-black base.
+   */
+  :where(.btn-outline, .btn-dash) {
+    border-color: var(--btn-ink, var(--color-base-content));
+  }
+
+  /*
+   * DaisyUI 5.8.3 sets an unfilled button's resting text from
+   * `--btn-rest-fg`, falling back to `--btn-color`, the raw fill
+   * (`daisyui/components/button.css`): `label`'s secondary and warning
+   * fills measure 1.83:1 as text. Pointing `--btn-rest-fg` at the same
+   * ink the border reads gives outline, dash, and ghost text the
+   * measured ink at rest. A hovered or focused button fills, and its
+   * text then takes `--btn-fg`, the fill's own content color.
+   */
+  :where(.btn-outline, .btn-dash, .btn-ghost) {
+    --btn-rest-fg: var(--btn-ink, var(--color-base-content));
+  }
+
+  /*
+   * A hovered, focused, or pressed outline or dash button takes its
+   * status fill, so its edge becomes a filled object's keyline rather
+   * than the ink drawn over the fill. A plain one fills with a base
+   * color and keeps the base keyline.
+   */
+  :where(.btn-outline, .btn-dash):where(:hover, :focus-visible, :active) {
+    border-color: var(--btn-filled-keyline, var(--keyline-base));
+  }
+
+  :where(.btn-primary) {
+    --btn-ink: var(--ink-primary);
+  }
+
+  :where(.btn-accent, .btn-success) {
+    --btn-ink: var(--ink-accent);
+  }
+
+  :where(.btn-info) {
+    --btn-ink: var(--ink-info);
+  }
+
+  :where(.btn-warning) {
+    --btn-ink: var(--ink-warning);
+  }
+
+  :where(.btn-error) {
+    --btn-ink: var(--ink-error);
+  }
+
+  /*
+   * Flat buttons (ghost, link, and disabled) carry no border or
+   * shadow and so have nothing to press into. The border stays solid
+   * and turns transparent rather than `border-style: none`, since
+   * forced-colors mode repaints a transparent border in the system
+   * color and the control keeps its edge there.
+   */
+  :where(
+      .btn-ghost,
+      .btn-link,
+      .btn-disabled,
+      .btn:is(:disabled, [disabled], [aria-disabled='true'])
+    ) {
+    border-color: transparent;
+    box-shadow: none;
+  }
+
+  :where(
+      .btn-ghost,
+      .btn-link,
+      .btn-disabled,
+      .btn:is(:disabled, [disabled], [aria-disabled='true'])
+    ):where(:active) {
+    translate: none;
+  }
+
+  /* DaisyUI sets a link button's text in the raw primary fill; text takes the ink (W2.7). */
+  :where(.btn-link) {
+    color: var(--ink-primary);
+  }
+
+  /*
+   * The press moves a button with no transition, so it stops here;
+   * W9.3's kill switch (`daisyui-overrides.css`) shortens every
+   * transition and animation.
+   */
+  @media (prefers-reduced-motion: reduce) {
+    :where(.btn:active) {
+      translate: none;
+    }
+  }
+}

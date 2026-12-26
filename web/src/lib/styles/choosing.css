@@ -1,0 +1,149 @@
+/* Controls that choose: the swap toggle and the framed choice group. */
+
+@layer utilities {
+  /*
+   * The theme toggle's checkbox is `appearance:none; border:none` at
+   * about 7 by 12px (DaisyUI 5's `.swap input`), so the ring moves
+   * to the wrapper it controls, the same shape as a wrapped input's
+   * ring in `fields.css`.
+   */
+  :where(.swap:has(> input:focus-visible)) {
+    outline: 2px solid var(--ink-primary);
+    outline-offset: 2px;
+  }
+
+  :where(.swap > input:focus-visible) {
+    outline: none;
+  }
+
+  /*
+   * The level tier, to choose (VI's "One frame" and "State recipes"),
+   * which `ChoiceGroup.svelte` renders: one choice control takes one
+   * 2px keyline frame, flat, with a hairline between its answers. Each
+   * answer is a label around a visually hidden native radio, so the
+   * browser keeps the group's arrow keys and its one tab stop. A chosen
+   * answer's rule turns `--ink-primary`, drawn inside the frame over a
+   * 10 percent primary tint, and its icon and check take the ink; a
+   * hovered one takes a 6 percent ink tint; a disabled one fades. Focus
+   * is the one ring, 2px outside the answer and painted over its
+   * neighbors, so it never reads as the chosen rule.
+   */
+  :where(.choice-group) {
+    display: grid;
+    border: var(--border) solid var(--keyline-base);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-100);
+  }
+
+  :where(.choice) {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding-inline: 0.75rem;
+    cursor: pointer;
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.2;
+  }
+
+  /* The frame's inner corners, so a tinted first or last answer stays inside them. */
+  :where(.choice-group > .choice:first-child) {
+    border-start-start-radius: calc(var(--radius-field) - var(--border));
+    border-start-end-radius: calc(var(--radius-field) - var(--border));
+  }
+
+  :where(.choice-group > .choice:last-child) {
+    border-end-start-radius: calc(var(--radius-field) - var(--border));
+    border-end-end-radius: calc(var(--radius-field) - var(--border));
+  }
+
+  :where(.choice + .choice) {
+    border-top: 1px solid color-mix(in oklab, var(--keyline-base) 30%, transparent);
+  }
+
+  :where(.choice > svg) {
+    flex: none;
+  }
+
+  :where(.choice-check) {
+    display: none;
+    margin-inline-start: auto;
+    color: var(--ink-primary);
+  }
+
+  :where(.choice:has(:checked)) {
+    background-color: color-mix(in oklab, var(--color-primary) 10%, var(--color-base-100));
+    box-shadow: inset 0 0 0 var(--border) var(--ink-primary);
+  }
+
+  :where(.choice:has(:checked) > svg) {
+    color: var(--ink-primary);
+  }
+
+  :where(.choice:has(:checked) .choice-check) {
+    display: inline-flex;
+  }
+
+  :where(.choice:has(:focus-visible)) {
+    z-index: 1;
+    outline: 2px solid var(--ink-primary);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) {
+    :where(.choice:not(:has(:checked, :disabled)):hover) {
+      background-color: color-mix(in oklab, var(--color-base-content) 6%, var(--color-base-100));
+    }
+  }
+
+  :where(.choice:has(:disabled)) {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /*
+   * A group that takes several answers. Its grid runs 1px past the
+   * frame's end and bottom, where the last hairlines are cut off. A
+   * chosen answer keeps the tint and drops the rule, which would double
+   * between two chosen neighbors, and its checkbox takes the ink instead.
+   */
+  :where(.choice-many) {
+    display: block;
+    overflow: hidden;
+  }
+
+  :where(.choice-many > .choice-grid) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr));
+    margin: 0 -1px -1px 0;
+  }
+
+  :where(.choice-grid > .choice) {
+    gap: 0.75rem;
+    border-top: 0;
+    box-shadow:
+      1px 0 0 0 color-mix(in oklab, var(--keyline-base) 30%, transparent),
+      0 1px 0 0 color-mix(in oklab, var(--keyline-base) 30%, transparent);
+  }
+
+  /* An odd last answer spans the row, so no empty cell reads as a missing one. */
+  :where(.choice-grid > .choice:last-child:nth-child(odd)) {
+    grid-column: 1 / -1;
+  }
+
+  /* The ring sits inside the answer, since the frame would cut it off outside. */
+  :where(.choice-grid > .choice:has(:focus-visible)) {
+    outline-offset: -3px;
+  }
+
+  :where(.choice-grid .checkbox:focus-visible) {
+    outline: none;
+  }
+
+  :where(.choice-grid .checkbox:checked) {
+    border-color: var(--ink-primary);
+    color: var(--ink-primary);
+  }
+}

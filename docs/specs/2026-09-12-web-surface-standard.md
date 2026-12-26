@@ -562,19 +562,18 @@ is a grep. Layout, truncation, min and max width, and wrapper geometry
 live in the scoped `<style>`, used only for what a utility cannot express
 (a `color-mix` ground, a backdrop filter, a descendant selector). A
 scoped block never reaches for a DaisyUI internal selector; those live in
-W5.22's file. Src: TK `AdminTable.svelte:8-10`.
+`lib/styles` (W5.22). Src: TK `AdminTable.svelte:8-10`.
 
-**W5.8 (layers, and what an unlayered rule is for).** `G`
+**W5.8 (layers, and the one unlayered rule).** `G`
 unlayered-count, unlayered-font-clobber. The measured layer order is
 `properties < theme < base < components < utilities`, with DaisyUI's
 component rules in nested sublayers of `utilities` and a layer's own
-direct content beating its sublayers. So `@layer components` is the home
-for a rule that must lose to a Tailwind utility, and it cannot beat
-DaisyUI at all. A rule that must beat DaisyUI is unlayered by necessity. Such a rule is a
-forced exception: it is pinned by exact selector, counted by the gate as
-a ratchet, and carries the forcing reason in its commit. W5.18's control edge,
-W7.8's guarded control, W5.13's `.menu` hidden rule, and W9.3's
-reduced-motion kill switch are the standing entries, all in W5.22's file.
+direct content beating its sublayers. So a rule written directly in
+`@layer utilities` beats DaisyUI at any specificity, and inside `:where()`
+it still loses to a Tailwind utility in markup. A rule in
+`@layer components` cannot beat DaisyUI at all. No shared rule needs to be
+unlayered. W9.3's reduced-motion switch is the one unlayered rule, pinned
+by exact selector, and the gate fails on a second.
 A scoped `<style>` never declares `font-family`, `font-size`, or
 `font-weight` on an element that also carries a font utility, because the
 scoped block is unlayered and wins regardless of specificity. Src:
@@ -687,8 +686,8 @@ button and is not authored by hand, where a copy can desync during a
 light dismiss; a trigger whose panel is a `role="menu"` carries
 `aria-haspopup`, and `aria-controls` is belt and braces. Where W5.12's
 primitive wraps a DaisyUI menu, `.menu`'s author `display: flex` outranks
-the UA `[hidden]` rule and needs its own hidden rule in W5.22's file. CSS
-anchor positioning is not yet Baseline across current evergreen browsers.
+the UA `[hidden]` rule and needs its own hidden rule in `lib/styles`
+(W5.22). CSS anchor positioning is not yet Baseline across current evergreen browsers.
 Its support is checked at rung 7 against the table current then, and the
 clause carries a `WATCH:` comment under W10.7 naming that table rather
 than a version triple this document cannot keep current. Src:
@@ -759,21 +758,18 @@ dubplate renames), and the flat card border. The outline, soft, and dash
 badges, the `text-*` family with `.validator-hint`, and the `.list` row
 are what dubplate's port adds. Src: AUD:73, ADS:843-849.
 
-**W5.18 (the DaisyUI control-edge fix).** `G` unlayered-count, plus a
-rendered border-contrast assertion. DaisyUI 5's unchecked `.checkbox` and
+**W5.18 (the DaisyUI control-edge fix).** `G` a rendered border-contrast
+assertion. DaisyUI 5's unchecked `.checkbox` and
 `.radio` and unfocused `.input`, `.select`, and `.textarea` resolve their
 border through a 20% mix measuring 1.49:1 light and 1.77:1 dark, under
 SC 1.4.11's 3:1
-non-text floor. The fix raises the edge to a 55% mix, measured at 3.59:1
-light and 4.96:1 dark against DaisyUI 5.7.20; `.toggle` measured 3.12:1
-and 4.37:1 and needs no change. The same mix serves the scrollbar thumb
-and the outline chip border. **The rule is unlayered by necessity and
-lives in W5.22's file**: the border it overrides is a utilities-sublayer
-declaration, so an `@layer components` rule cannot outrank it at any
-specificity and the fix would compile, pass every static rule, and change
-nothing on screen. It is one of W5.8's pinned exceptions and one of
-W13.2's version-coupled values. DL's contrast gate measures text pairs
-and cannot see this. Src: ADS:222-238.
+non-text floor. The fix paints the border of every form control,
+`.file-input` and `.toggle` included, in `--keyline-base`. That measures
+14.31:1 on `label`'s base-100 and 3.26:1 on `label-night`'s (`g9.ts`). The
+rule sits in `lib/styles/fields.css`, in `@layer utilities` inside
+`:where()`, where it beats DaisyUI's sublayered border (W5.8). In
+`@layer components` it would compile, pass every static rule, and change
+nothing on screen. Src: ADS:222-238.
 
 **W5.19 (element ids).** `G` element-id. An element id follows
 `dubplate-<component>-<element>`. Src: CI:91.
@@ -793,15 +789,13 @@ disabling it does not transfer. Under automatic detection this clause
 reduces to the uncompiled-class gate, which is the net either way. Src:
 ADS:345-349.
 
-**W5.22 (DaisyUI-internal overrides live in one file).** `G`
-unlayered-count. Every rule naming a DaisyUI internal selector, or that
-must outrank a DaisyUI declaration, lives in one file
-(`web/src/lib/styles/daisyui-overrides.css` or equivalent), each carrying
-the DaisyUI version it was measured against and the measurement in its
-comment. Component scoped styles never reach a DaisyUI class. Today's
-entries: W5.18's control edge, W7.8's guarded-control `pointer-events`,
-W5.13's `.menu` hidden rule, and W9.3's reduced-motion kill switch. A
-DaisyUI bump then reads one file rather than sweeping `web/src`.
+**W5.22 (DaisyUI overrides live in one folder).** Every rule that
+changes a DaisyUI class or names one of its internal selectors lives in
+`web/src/lib/styles`, in the file for its part (W5.24). One that depends on
+a DaisyUI value or selector says in its comment which version it was
+measured against. Component scoped styles never reach a DaisyUI class.
+`daisyui-overrides.css` holds only W9.3's reduced-motion switch. A
+DaisyUI bump then reads one folder rather than sweeping `web/src`.
 
 **W5.23 (the coupled control families reach markup through a recipe).**
 `G` refused-defaults, extended to flag the raw class outside the recipe
@@ -814,6 +808,21 @@ select, textarea, checkbox, radio, badge or chip, menu, dialog) and the
 count is stated so the set cannot accrete. This is deliberately narrower
 than a full wrapper set: cairn retired three such wrappers for zero
 consumers.
+
+**W5.24 (the CSS standard).** `G` unlayered-count, for the third rule.
+
+1. Theme values live in `lib/themes`. Changes to DaisyUI and dubplate's
+   shared classes live in `lib/styles`, in the file for their part: words,
+   pages, rows, buttons, fields, messages, choosing, places, or motion. A
+   rule one component uses stays in its `<style>`.
+2. Use the DaisyUI component, then its CSS variables, then a shared class,
+   then new CSS.
+3. Shared rules sit in `@layer utilities` inside `:where()`, where they
+   already beat DaisyUI's sublayers. Only the reduced-motion switch is
+   unlayered, and `unlayered-count` pins it.
+4. A value used twice is a token. No id, `:not(#_)`, or doubled class
+   raises a rule's weight.
+5. A task that replaces a rule deletes it.
 
 ## 6. Forms
 
@@ -980,8 +989,8 @@ act right now carries `aria-disabled`, a guarded class, a resting fill at
 the weight a real inactive control has, the `not-allowed` cursor, and a
 reason string. The pattern ships its own override: DaisyUI applies
 `pointer-events: none` to `.btn[aria-disabled="true"]`, which kills the
-hover that surfaces the reason and the cursor with it, so a pinned
-unlayered rule in W5.22's file restores `pointer-events: auto` and the
+hover that surfaces the reason and the cursor with it, so a rule
+in `lib/styles` (W5.22) restores `pointer-events: auto` and the
 guarded fill and ink, version-coupled under W13.2. `aria-disabled` is
 advisory, so the control stays focusable and activatable: the activation
 handler no-ops and surfaces the reason through W7.6's live region, so the
@@ -1211,9 +1220,9 @@ gate-integrity defect. Authored motion is gated behind
 `prefers-reduced-motion` in one closing block per sheet, and the comment
 says what survives. **The guarantee that reduced motion is honored is
 rendered, not static**: a global kill switch covers the vendor rules too,
-it is a deliberate unlayered `!important` entry in W5.22's file and
-W5.8's pinned set, and the rendered gate verifies it under Playwright's
-`reducedMotion: 'reduce'` emulation. A static rule can prove a media
+it is the one unlayered rule, declared `!important` in
+`daisyui-overrides.css` and pinned by W5.8, and the rendered gate
+verifies it under Playwright's `reducedMotion: 'reduce'` emulation. A static rule can prove a media
 block exists and nothing more, which is the failure cairn's pre-mortem
 records. DL R2.8 rules that motion is not a theme axis. Src: AUD:77-78.
 
@@ -1612,7 +1621,7 @@ smaller and better-documented blast radius, not the safe one. What still
 follows: a gate rule names a shape by tag or ARIA role wherever the shape
 has one (W12.2); components reach DaisyUI through documented classes and
 modifiers rather than internal selectors; every internal-selector
-override is quarantined in one file (W5.22); every component's comment
+override is quarantined in one folder (W5.22); every component's comment
 names the classes it assembles from (W5.7); and the coupled families are
 reached through recipes (W5.23). Together those make the blast radius a
 grep and a directory.
@@ -1635,9 +1644,8 @@ entry's stamp is present and well formed and that the bump rehearsal
 commit. Adopting a pin therefore carries re-measuring the entries behind
 it as work, which is part of what rung 7's pin choice (W13.7) buys.
 
-Today's entries: DL R3.7's `--size-field`; W5.18's 55% edge mix, the 20%
-mix it corrects, and `.toggle`'s measured pass; each of W5.17's six rows;
-W7.8's `pointer-events` override; W5.13's `.menu` `display: flex` and the
+Today's entries: DL R3.7's `--size-field`; the 20% edge mix W5.18
+corrects; each of W5.17's six rows; W7.8's `pointer-events` override; W5.13's `.menu` `display: flex` and the
 CSS-focus dropdown path; W5.16's `.list` flex and 14px; W2.10's three
 Tailwind traps; W2.7's measured `--color-warning` ratio and the premise
 that DaisyUI tunes its status colors as fills; and DL R2.1's variable

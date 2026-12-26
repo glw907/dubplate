@@ -44,7 +44,7 @@ const ROWS: Row[] = [
   {
     name: 'one-printed-shadow',
     pattern: /--shadow-strength-card/g,
-    homes: ['lib/styles/components.css', 'lib/themes/'],
+    homes: ['lib/styles/pages.css', 'lib/themes/'],
     ceiling: 0
   },
   // The two left are admin pages' reads, which tell the header the caller is no admin.
