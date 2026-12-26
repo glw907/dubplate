@@ -2163,7 +2163,7 @@ async function surfaceRows(browser: Browser, endpoints: Endpoints): Promise<void
       });
 
       // The selection controls' own edges: DaisyUI 5.8.3 draws them at
-      // 20% of base-content, under 3:1 on every base, and the toggle's at 50%.
+      // 20% strength, under 3:1 on every base, and the toggle's at 50%.
       const controls = [FIXTURE.checkbox, FIXTURE.radio, FIXTURE.toggle, FIXTURE.fileInput, FIXTURE.select];
       const controlBorders: string[] = [];
       let controlsOK = true;

@@ -688,9 +688,9 @@ invoker's `aria-expanded` comes from the user agent for a `popovertarget`
 button and is not authored by hand, where a copy can desync during a
 light dismiss; a trigger whose panel is a `role="menu"` carries
 `aria-haspopup`, and `aria-controls` is belt and braces. Where W5.12's
-primitive wraps a DaisyUI menu, `.menu`'s author `display: flex` outranks
-the UA `[hidden]` rule, so a menu hidden by that attribute needs its own
-hidden rule in `lib/styles` (W5.22). CSS anchor positioning is not yet Baseline across current evergreen browsers.
+primitive wraps a DaisyUI menu, the `hidden` attribute needs no rule here:
+Tailwind's preflight hides it with `display: none !important`, which beats
+`.menu`'s `display: flex`. CSS anchor positioning is not yet Baseline across current evergreen browsers.
 Its support is checked at rung 7 against the table current then, and the
 clause carries a `WATCH:` comment under W10.7 naming that table rather
 than a version triple this document cannot keep current. Src:
@@ -1649,8 +1649,8 @@ commit. Adopting a pin therefore carries re-measuring the entries behind
 it as work, which is part of what rung 7's pin choice (W13.7) buys.
 
 Today's entries: DL R3.7's `--size-field`; the 20% edge mix W5.18
-corrects; each of W5.17's six rows; W7.8's `pointer-events` override; W5.13's `.menu` `display: flex` and the
-CSS-focus dropdown path; W5.16's `.list` flex and 14px; W2.10's three
+corrects; each of W5.17's six rows; the `pointer-events: none` W7.8
+answers; W5.13's CSS-focus dropdown path; W5.16's `.list` flex and 14px; W2.10's three
 Tailwind traps; W2.7's measured `--color-warning` ratio and the premise
 that DaisyUI tunes its status colors as fills; and DL R2.1's variable
 count, measured against `daisyui@5.7.17`.
