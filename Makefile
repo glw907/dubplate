@@ -33,7 +33,7 @@ test:
 
 # test-race runs the whole module under the race detector. It sits
 # outside check because it takes over ten minutes; CI runs it as its
-# own step after the gate. The timeout is explicit because
+# own job, beside the gate. The timeout is explicit because
 # internal/harness/corpus/conform alone runs about nine minutes under -race,
 # close to go test's ten-minute per-binary default.
 test-race:
