@@ -14,6 +14,10 @@
 
 Live defects, worked before the next milestone.
 
+- [ ] **#472** Bound what an upload's answers can hold in memory `#bug` `#upload` *(2026-12-26)*
+  `get_submission` answers every path in an upload, as do retry, route, and cancel (`internal/intake/service.go:391`). In a test, 24 at once on crafted uploads used 1.5 GB, about the server's limit, so a member can probably crash it. A refused `create_submission` also repeats every bad path (`service.go:181`, about 48 MB at worst). Found by the security review of PR #184.
+  Placement: now.
+
 - [ ] **#443** Keep the rendered leg inside its CI limits `#bug` `#infra` *(2026-12-23)*
   On PR #181, `TestRendered` took 1,015 s of its 1,140 s limit, the run spent 283 of its 300 sign-ins, and `check.yml` took 66 of its 75 minutes. Split the leg before another page adds rows, or CI fails on time. `Makefile:154` still says "(16m)".
   Placement: now.
@@ -1083,6 +1087,14 @@ Items that wait for work on a named path.
 ## Unplaced
 
 Swept first. Each sweep places these items or drops them.
+
+- [ ] **#474** Keep a long track title from leaving its album stuck `#bug` `#pipeline` *(2026-12-26)*
+  A title over about 233 bytes fails in `internal/atomicfile/atomicfile.go:31`, and the album stays stuck. Found by the reviews of PR #184.
+  Placement: unplaced.
+
+- [ ] **#473** Load file names in batches in the cover fill and startup check `#improvement` `#pipeline` *(2026-12-26)*
+  `internal/pictures/fill.go:117` loads every due album's file names at once, and `internal/intake/startup.go` loads every open upload's, so memory grows with crafted names. Found by the reviews of PR #184.
+  Placement: unplaced.
 
 - [ ] **#471** Make the browser tests in the local full gate faster `#improvement` `#infra` *(2026-12-25)*
   In one full `scripts/check.sh` run sampled on 2026-12-25, the browser tests took 780 of 999 seconds. That time holds
