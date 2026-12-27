@@ -74,6 +74,22 @@ var privileges = map[Op]Privilege{
 	OpGetMe:        PrivilegeMember,
 	OpListMyAlbums: PrivilegeMember,
 	OpSetAlbumNote: PrivilegeMember,
+
+	OpAskAdmin:    PrivilegeMember,
+	OpNameRelease: PrivilegeMember,
+	OpDecideAsk:   PrivilegeAdmin,
+
+	OpListWaiting:   PrivilegeMember,
+	OpFindAlbums:    PrivilegeMember,
+	OpReportProblem: PrivilegeMember,
+	OpListMyReports: PrivilegeMember,
+	OpAnswerReport:  PrivilegeAdmin,
+	OpDismissReport: PrivilegeAdmin,
+
+	OpChangeRelease: PrivilegeAdmin,
+	OpMoveAlbum:     PrivilegeAdmin,
+	OpRetryStopped:  PrivilegeAdmin,
+	OpDropStopped:   PrivilegeAdmin,
 }
 
 // PrivilegeOf returns the privilege op requires and reports whether op

@@ -373,8 +373,8 @@ paths:
   /cancel_submission:
     post:
       operationId: cancel_submission
-      summary: End a submission that is uploading, whose check could not run, or whose match was not taken.
-      description: Valid from uploading, check_unfinished, pushed_back, and match_unavailable. Answers conflict from any other state.
+      summary: End a submission that is uploading, whose check could not run, whose match was not taken, or that waits for an admin.
+      description: Valid from uploading, check_unfinished, pushed_back, asked, and match_unavailable. Answers conflict from any other state.
       requestBody:
         required: true
         content:
@@ -821,6 +821,349 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/Internal" }
         "503": { $ref: "#/components/responses/Unavailable" }
+  /ask_admin:
+    post:
+      operationId: ask_admin
+      summary: Ask an admin to place one of the caller's albums.
+      description: >-
+        Valid from pushed_back, for an album. The submission becomes asked,
+        and every admin finds it in list_waiting. Any other state answers
+        conflict with the detail not_waiting.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AskAdminRequest" }
+      responses:
+        "200":
+          description: The album waits for an admin.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /name_release:
+    post:
+      operationId: name_release
+      summary: Name the MusicBrainz release one of the caller's albums is.
+      description: >-
+        Valid from pushed_back, for an album. The release is compared with
+        the files before anything changes, and the submission then goes back
+        to matching. Text that names no release answers invalid_request with
+        the detail not_a_release_link, a release MusicBrainz does not have
+        with no_such_release, and one that fits the files too loosely with
+        release_weak. One with a different number of tracks answers
+        invalid_request with tracks and no detail. A release the library
+        holds answers conflict with release_held, and any other state with
+        not_waiting. While MusicBrainz cannot be reached the answer is
+        unavailable with musicbrainz_unreachable.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NameReleaseRequest" }
+      responses:
+        "200":
+          description: The release is being checked.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /decide_ask:
+    post:
+      operationId: decide_ask
+      summary: Settle an ask, any member's.
+      description: >-
+        move is release, which checks the release as name_release does;
+        unlisted, which places the album in Unlisted music under artist,
+        album, and year; back, which returns it to its member; or reject,
+        which ends it. back and reject need a note, and reject needs a recent
+        sign-in. An ask an admin already decided answers conflict with
+        decided. One its member cancelled, or whose files are gone, answers
+        conflict with the detail not_waiting and closed. A submission in any
+        other state answers conflict with not_waiting.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DecideAskRequest" }
+      responses:
+        "200":
+          description: The ask is decided.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /list_waiting:
+    post:
+      operationId: list_waiting
+      summary: List what waits for the caller to decide.
+      description: >-
+        Every list is oldest first, and empty for a caller who decides
+        nothing. submission_id is the ask a link named. When an admin sends
+        one that no longer waits, settled says how it ended.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ListWaitingRequest" }
+      responses:
+        "200":
+          description: The asks, the reports, and the stopped album.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListWaitingResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /find_albums:
+    post:
+      operationId: find_albums
+      summary: Find albums the caller can see, with their tracks.
+      description: >-
+        The request holds exactly one of q and album_id, and both or neither
+        answers invalid_request. Another member's private album is never
+        listed. Only an admin is answered collection, added_by, added_at,
+        release, repair, and collections.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FindAlbumsRequest" }
+      responses:
+        "200":
+          description: The albums found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FindAlbumsResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /report_problem:
+    post:
+      operationId: report_problem
+      summary: Report a problem with an album, or with one of its tracks.
+      description: >-
+        An album the caller cannot see answers not_found with the detail
+        album_gone, as an unknown one does. A track of another album answers
+        invalid_request. A second report of one kind on one album, while the
+        caller's first is open, answers conflict with already_reported.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReportProblemRequest" }
+      responses:
+        "200":
+          description: The report opened.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportProblemResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /list_my_reports:
+    post:
+      operationId: list_my_reports
+      summary: List the caller's own problem reports, newest first.
+      requestBody: { $ref: "#/components/requestBodies/Empty" }
+      responses:
+        "200":
+          description: The caller's reports.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListMyReportsResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /answer_report:
+    post:
+      operationId: answer_report
+      summary: Close a report with an answer its reporter reads.
+      description: >-
+        The note is needed. A report on an album the admin cannot see answers
+        not_found, as an unknown one does. One already closed answers
+        conflict with decided.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AnswerReportRequest" }
+      responses:
+        "200":
+          description: The report is answered.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /dismiss_report:
+    post:
+      operationId: dismiss_report
+      summary: Close a report with no change.
+      description: >-
+        A report on an album the admin cannot see answers not_found, as an
+        unknown one does. One already closed answers conflict with decided.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DismissReportRequest" }
+      responses:
+        "200":
+          description: The report is dismissed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /change_release:
+    post:
+      operationId: change_release
+      summary: Change the MusicBrainz release of an album in the library.
+      description: >-
+        Needs a recent sign-in. The release is checked against the album's
+        files, and refused as name_release refuses one, before any file is
+        rewritten. The answer comes before the files are, and find_albums
+        shows how far the repair is. An album whose earlier repair is
+        unfinished answers conflict with the detail album_busy. An upload of
+        separate tracks answers invalid_request. report_id names an open
+        report on this album that the change answers; any other answers
+        not_found.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeReleaseRequest" }
+      responses:
+        "200":
+          description: The repair has started.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /move_album:
+    post:
+      operationId: move_album
+      summary: Move an album to the other collection uploads land in.
+      description: >-
+        Needs a recent sign-in. collection_id is one of the collections
+        find_albums answers, and any other answers not_found. The album's own
+        collection, and an upload of separate tracks, answer invalid_request.
+        The main route's collection takes only an album with a release, and
+        one without answers invalid_request with the detail needs_release.
+        A release that collection already holds answers conflict with
+        release_held, and an album whose earlier repair is unfinished with
+        album_busy. report_id is read as change_release reads it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MoveAlbumRequest" }
+      responses:
+        "200":
+          description: The move has started.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /retry_stopped:
+    post:
+      operationId: retry_stopped
+      summary: Try again to add an album that stopped on its way into the library.
+      description: A submission that is not stopped answers conflict with the detail not_waiting.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SubmissionRequest" }
+      responses:
+        "200":
+          description: The album is tried again.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /drop_stopped:
+    post:
+      operationId: drop_stopped
+      summary: Delete the files of a stopped album and end its submission.
+      description: >-
+        Needs a recent sign-in. A submission that is not stopped answers
+        conflict with the detail not_waiting.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SubmissionRequest" }
+      responses:
+        "200":
+          description: The album is dropped.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 components:
   requestBodies:
     Empty:
@@ -845,7 +1188,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorBody" }
     NotFound:
-      description: The member, submission, playlist, or album does not exist, or the caller may not reach it.
+      description: The member, submission, playlist, album, collection, or report does not exist, or the caller may not reach it.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorBody" }
@@ -925,7 +1268,41 @@ components:
                 - app_password_cap
                 - unknown_member
                 - note_too_long
+                - not_a_release_link
+                - no_such_release
+                - release_weak
+                - release_held
+                - musicbrainz_unreachable
+                - not_waiting
+                - album_busy
+                - needs_release
+                - album_gone
+                - already_reported
             rejects: { $ref: "#/components/schemas/Rejects" }
+            tracks: { $ref: "#/components/schemas/TrackCounts" }
+            decided: { $ref: "#/components/schemas/Decided" }
+            closed: { $ref: "#/components/schemas/Closed" }
+    TrackCounts:
+      type: object
+      description: The audio tracks a named release and the files hold, when they differ.
+      required: [release, upload]
+      properties:
+        release: { type: integer, minimum: 0 }
+        upload: { type: integer, minimum: 0 }
+    Decided:
+      type: object
+      description: The decision that already closed an ask or a report.
+      required: [by, outcome]
+      properties:
+        by: { type: string, description: "The deciding admin's display name." }
+        outcome: { type: string, enum: [release, unlisted, back, reject, answered, dismissed] }
+    Closed:
+      type: object
+      description: How an ask ended with no admin's decision.
+      required: [outcome]
+      properties:
+        outcome: { type: string, enum: [cancelled, gone], description: "gone when the upload's files are." }
+        who: { type: string, description: "The display name of the member who cancelled it; absent for gone." }
     UserID:
       type: string
       pattern: "^[0-9a-f]{32}$"
@@ -1123,7 +1500,7 @@ components:
       required: [submission_id, state, verdict_unit, artist, album, route, created_at, updated_at]
       properties:
         submission_id: { $ref: "#/components/schemas/SubmissionID" }
-        state: { type: string, description: "The submission's place in its journey: uploading, checking, check_unfinished, matching, pushed_back, match_unavailable, accepted, admitted, rejected, cancelled, or expired. admitted is final: the album is in the library, and its staged files are gone." }
+        state: { type: string, description: "The submission's place in its journey: uploading, checking, check_unfinished, matching, pushed_back, asked, match_unavailable, accepted, admitted, rejected, cancelled, or expired. admitted is final: the album is in the library, and its staged files are gone." }
         verdict_unit:
           type: string
           enum: [album, track]
@@ -1139,8 +1516,56 @@ components:
           description: The first paths, in order, of the files an admitted album was sent with that the library does not keep. The list stops before the path that would take it past 100 paths or 4,096 bytes of them as stored, so it was cut when it holds fewer than dropped_count. Absent when it is empty, and for any other submission.
           items: { type: string }
         dropped_count: { type: integer, minimum: 1, description: "How many files an admitted album was sent with that the library does not keep, whether or not dropped_extras lists them all; absent when there are none, and for any other submission." }
+        expires_at: { type: string, format: date-time, description: "When a submission held for a decision expires; absent in any other state." }
+        named_release: { $ref: "#/components/schemas/Release", description: "The release a person named for the upload, once it is being checked or was found; absent otherwise." }
+        named_dropped: { type: boolean, description: "True when the matcher could not take the release the member named; absent otherwise." }
+        ask: { $ref: "#/components/schemas/SubmissionAsk", description: "The latest ask for an admin's help; absent when there was none." }
+        not_added_by: { type: string, description: "The display name of the admin who dropped the album after it stopped on its way into the library; absent otherwise." }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    Release:
+      type: object
+      description: A MusicBrainz release. A part the release lacks is absent.
+      required: [release_id]
+      properties:
+        release_id: { type: string, description: "The release's MusicBrainz id." }
+        title: { type: string }
+        label: { type: string }
+        year: { type: integer }
+        country: { type: string, description: "The code MusicBrainz gives the release's country." }
+    SubmissionAsk:
+      type: object
+      required: [asked_at, note]
+      properties:
+        asked_at: { type: string, format: date-time }
+        note: { type: string, description: "What the member told the admins; empty when they wrote nothing." }
+        outcome: { type: string, enum: [release, unlisted, back, reject, cancelled, gone], description: "How the ask ended; absent while it waits." }
+        by: { type: string, description: "The deciding admin's display name; absent when no admin decided it." }
+        answer: { type: string, description: "The admin's note; absent when they wrote none." }
+        decided_at: { type: string, format: date-time, description: "When the ask ended; absent while it waits." }
+    AskAdminRequest:
+      type: object
+      required: [submission_id]
+      properties:
+        submission_id: { $ref: "#/components/schemas/SubmissionID" }
+        note: { type: string, maxLength: 1000 }
+    NameReleaseRequest:
+      type: object
+      required: [submission_id, release]
+      properties:
+        submission_id: { $ref: "#/components/schemas/SubmissionID" }
+        release: { type: string, description: "The release's address on MusicBrainz, or its id." }
+    DecideAskRequest:
+      type: object
+      required: [submission_id, move]
+      properties:
+        submission_id: { $ref: "#/components/schemas/SubmissionID" }
+        move: { type: string, enum: [release, unlisted, back, reject] }
+        release: { type: string, description: "For release: the release's address on MusicBrainz, or its id." }
+        artist: { type: string, description: "For unlisted, and read as route_unlisted reads entered_artist." }
+        album: { type: string, description: "For unlisted, and read as route_unlisted reads entered_album." }
+        year: { type: integer, minimum: 1000, maximum: 9999, description: "For unlisted." }
+        note: { type: string, maxLength: 1000, description: "What the member reads. back and reject need one." }
     SubmissionAdded:
       type: object
       required: [added_at, library]
@@ -1224,7 +1649,7 @@ components:
       required: [submission_id, state, verdict_unit, artist, album, route, container, source, created_at, updated_at, events, files, warnings]
       properties:
         submission_id: { $ref: "#/components/schemas/SubmissionID" }
-        state: { type: string, description: "The submission's place in its journey: uploading, checking, check_unfinished, matching, pushed_back, match_unavailable, accepted, admitted, rejected, cancelled, or expired. admitted is final: the album is in the library, and its staged files are gone." }
+        state: { type: string, description: "The submission's place in its journey: uploading, checking, check_unfinished, matching, pushed_back, asked, match_unavailable, accepted, admitted, rejected, cancelled, or expired. admitted is final: the album is in the library, and its staged files are gone." }
         verdict_unit:
           type: string
           enum: [album, track]
@@ -1248,6 +1673,11 @@ components:
           description: The first paths, in order, of the files an admitted album was sent with that the library does not keep. The list stops before the path that would take it past 100 paths or 4,096 bytes of them as stored, so it was cut when it holds fewer than dropped_count. Absent when it is empty, and for any other submission.
           items: { type: string }
         dropped_count: { type: integer, minimum: 1, description: "How many files an admitted album was sent with that the library does not keep, whether or not dropped_extras lists them all; absent when there are none, and for any other submission." }
+        expires_at: { type: string, format: date-time, description: "When a submission held for a decision expires; absent in any other state." }
+        named_release: { $ref: "#/components/schemas/Release", description: "The release a person named for the upload, once it is being checked or was found; absent otherwise." }
+        named_dropped: { type: boolean, description: "True when the matcher could not take the release the member named; absent otherwise." }
+        ask: { $ref: "#/components/schemas/SubmissionAsk", description: "The latest ask for an admin's help; absent when there was none." }
+        not_added_by: { type: string, description: "The display name of the admin who dropped the album after it stopped on its way into the library; absent otherwise." }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         events:
@@ -1547,6 +1977,7 @@ components:
       properties:
         display_name: { type: string }
         admin: { type: boolean }
+        waiting: { type: integer, minimum: 0, description: "How many things list_waiting lists for the caller; absent for one who decides nothing." }
     AlbumID:
       type: string
       pattern: "^[0-9a-f]{32}$"
@@ -1584,3 +2015,217 @@ components:
       properties:
         album_id: { $ref: "#/components/schemas/AlbumID" }
         note: { type: string }
+    TrackID:
+      type: string
+      pattern: "^[0-9a-f]{32}$"
+    ReportID:
+      type: string
+      pattern: "^[0-9a-f]{32}$"
+    CollectionID:
+      type: string
+      pattern: "^[0-9a-f]{32}$"
+    ReportKind:
+      type: string
+      enum: [names, audio, cover, missing, other]
+      description: What is wrong, from the names, the sound, the cover, and something missing to anything else.
+    ListWaitingRequest:
+      type: object
+      properties:
+        submission_id: { $ref: "#/components/schemas/SubmissionID", description: "The ask a link named." }
+    ListWaitingResponse:
+      type: object
+      required: [hold_days, asks, reports, stopped]
+      properties:
+        hold_days: { type: integer, minimum: 0, description: "How long an upload is held for a decision, rounded up to whole days." }
+        asks:
+          type: array
+          items: { $ref: "#/components/schemas/WaitingAsk" }
+        reports:
+          type: array
+          items: { $ref: "#/components/schemas/WaitingReport" }
+        stopped:
+          type: array
+          maxItems: 1
+          description: The album that stopped on its way into the library. It holds back every one behind it.
+          items: { $ref: "#/components/schemas/StoppedAlbum" }
+        settled: { $ref: "#/components/schemas/SettledAsk", description: "How the ask the request named ended; absent while it waits, and when the request named none." }
+    WaitingAsk:
+      type: object
+      required: [submission_id, who, asked_at, note, artist, album, entered_artist, entered_album, closest]
+      properties:
+        submission_id: { $ref: "#/components/schemas/SubmissionID" }
+        who: { type: string, description: "The display name of the member who asked." }
+        asked_at: { type: string, format: date-time }
+        note: { type: string, description: "Empty when the member wrote none." }
+        artist: { type: string, description: "The name SubmissionSummary gives the upload." }
+        album: { type: string, description: "The name SubmissionSummary gives the upload." }
+        track_count: { type: integer, minimum: 1, description: "The audio files the submission holds that no check refused; absent when there are none." }
+        entered_artist: { type: string, description: "The name the member entered, or empty when they entered none." }
+        entered_album: { type: string, description: "The name the member entered, or empty when they entered none." }
+        entered_year: { type: integer, minimum: 1000, maximum: 9999 }
+        closest:
+          type: array
+          description: The releases the matcher found nearest, the best first.
+          items: { $ref: "#/components/schemas/ClosestRelease" }
+        dropped_by: { type: string, description: "The display name of the admin whose named release the matcher could not take; absent otherwise." }
+    ClosestRelease:
+      type: object
+      required: [release_id, artist, album]
+      properties:
+        release_id: { type: string, description: "The release's MusicBrainz id." }
+        artist: { type: string }
+        album: { type: string }
+    WaitingReport:
+      type: object
+      required: [report_id, who, reported_at, kind, album, note]
+      properties:
+        report_id: { $ref: "#/components/schemas/ReportID" }
+        who: { type: string, description: "The reporter's display name." }
+        reported_at: { type: string, format: date-time }
+        kind: { $ref: "#/components/schemas/ReportKind" }
+        album: { $ref: "#/components/schemas/ReportedAlbum" }
+        track: { $ref: "#/components/schemas/AlbumTrack", description: "The track the report is about; absent when it is about the whole album." }
+        note: { type: string, description: "Empty when the reporter wrote none." }
+    ReportedAlbum:
+      type: object
+      required: [album_id, title, artist, cover_hash]
+      properties:
+        album_id: { $ref: "#/components/schemas/AlbumID" }
+        title: { type: string }
+        artist: { type: string }
+        cover_hash: { $ref: "#/components/schemas/PictureHash" }
+    AlbumTrack:
+      type: object
+      required: [track_id, disc, number, title]
+      properties:
+        track_id: { $ref: "#/components/schemas/TrackID" }
+        disc: { type: integer }
+        number: { type: integer, description: "The track's place on its disc." }
+        title: { type: string }
+    StoppedAlbum:
+      type: object
+      required: [submission_id, who, artist, album, stopped_at, cause]
+      properties:
+        submission_id: { $ref: "#/components/schemas/SubmissionID" }
+        who: { type: string, description: "The uploader's display name." }
+        artist: { type: string }
+        album: { type: string }
+        stopped_at: { type: string, format: date-time }
+        cause: { type: string, enum: [changed, held, other], description: "changed when a file changed on the server, held when the library already has the album or one of its tracks, and other for anything else." }
+    SettledAsk:
+      type: object
+      required: [artist, album, outcome]
+      properties:
+        artist: { type: string }
+        album: { type: string }
+        outcome: { type: string, enum: [release, unlisted, back, reject, cancelled, gone], description: "gone when the upload's files are." }
+        by: { type: string, description: "The deciding admin's display name; absent when no admin decided it." }
+        who: { type: string, description: "The display name of the member who cancelled it; absent for any other outcome." }
+    FindAlbumsRequest:
+      type: object
+      properties:
+        q: { type: string, description: "Words of an artist or a title." }
+        album_id: { $ref: "#/components/schemas/AlbumID" }
+    FindAlbumsResponse:
+      type: object
+      required: [albums]
+      properties:
+        albums:
+          type: array
+          maxItems: 8
+          items: { $ref: "#/components/schemas/FoundAlbum" }
+        collections:
+          type: array
+          description: The two collections an album can move between. Admins only.
+          items: { $ref: "#/components/schemas/RouteCollection" }
+    FoundAlbum:
+      type: object
+      required: [album_id, title, artist, cover_hash, tracks]
+      properties:
+        album_id: { $ref: "#/components/schemas/AlbumID" }
+        title: { type: string }
+        artist: { type: string }
+        cover_hash: { $ref: "#/components/schemas/PictureHash" }
+        year: { type: integer, description: "Absent when the album has none." }
+        tracks:
+          type: array
+          items: { $ref: "#/components/schemas/AlbumTrack" }
+        collection: { $ref: "#/components/schemas/SubmissionLibrary", description: "The collection the album is in. Admins only." }
+        added_by: { type: string, description: "The display name of the member who added the album. Admins only." }
+        added_at: { type: string, format: date-time, description: "Admins only." }
+        release: { $ref: "#/components/schemas/Release", description: "The album's release; absent when it has none. Admins only." }
+        repair: { $ref: "#/components/schemas/AlbumRepair", description: "Absent unless a repair is unfinished or the last one failed. Admins only." }
+    RouteCollection:
+      type: object
+      required: [collection_id, route, name]
+      properties:
+        collection_id: { $ref: "#/components/schemas/CollectionID" }
+        route: { type: string, enum: ["", unlisted], description: "unlisted for Unlisted music, and empty for the main route." }
+        name: { type: string, description: "The library's name, as its members see it." }
+    AlbumRepair:
+      type: object
+      description: An album's latest repair, either done and total while it is unfinished or failed_at when it failed.
+      properties:
+        done: { type: integer, minimum: 0, description: "The files repaired so far." }
+        total: { type: integer, minimum: 0, description: "The files the repair covers." }
+        failed_at: { type: string, format: date-time }
+    ReportProblemRequest:
+      type: object
+      required: [album_id, kind]
+      properties:
+        album_id: { $ref: "#/components/schemas/AlbumID" }
+        track_id: { $ref: "#/components/schemas/TrackID", description: "The track that is wrong, when one is." }
+        kind: { $ref: "#/components/schemas/ReportKind" }
+        note: { type: string, maxLength: 1000 }
+    ReportProblemResponse:
+      type: object
+      required: [report_id]
+      properties:
+        report_id: { $ref: "#/components/schemas/ReportID" }
+    ListMyReportsResponse:
+      type: object
+      required: [reports]
+      properties:
+        reports:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/MyReport" }
+    MyReport:
+      type: object
+      required: [report_id, kind, album, reported_at, outcome]
+      properties:
+        report_id: { $ref: "#/components/schemas/ReportID" }
+        kind: { $ref: "#/components/schemas/ReportKind" }
+        album: { $ref: "#/components/schemas/ReportedAlbum" }
+        track: { $ref: "#/components/schemas/AlbumTrack", description: "The track the report is about; absent when it is about the whole album." }
+        reported_at: { type: string, format: date-time }
+        outcome: { type: string, enum: [open, answered, dismissed] }
+        by: { type: string, description: "The display name of the admin who closed it; absent while it is open." }
+        closed_at: { type: string, format: date-time, description: "Absent while the report is open." }
+        answer: { type: string, description: "The admin's note; absent when they wrote none." }
+    AnswerReportRequest:
+      type: object
+      required: [report_id, note]
+      properties:
+        report_id: { $ref: "#/components/schemas/ReportID" }
+        note: { type: string, minLength: 1, maxLength: 1000 }
+    DismissReportRequest:
+      type: object
+      required: [report_id]
+      properties:
+        report_id: { $ref: "#/components/schemas/ReportID" }
+        note: { type: string, maxLength: 1000 }
+    ChangeReleaseRequest:
+      type: object
+      required: [album_id, release]
+      properties:
+        album_id: { $ref: "#/components/schemas/AlbumID" }
+        release: { type: string, description: "The release's address on MusicBrainz, or its id." }
+        report_id: { $ref: "#/components/schemas/ReportID", description: "The report the change answers." }
+    MoveAlbumRequest:
+      type: object
+      required: [album_id, collection_id]
+      properties:
+        album_id: { $ref: "#/components/schemas/AlbumID" }
+        collection_id: { $ref: "#/components/schemas/CollectionID" }
+        report_id: { $ref: "#/components/schemas/ReportID", description: "The report the move answers." }

@@ -179,6 +179,17 @@ func TestDetailConstants(t *testing.T) {
 		"DetailAppPasswordCap":       "app_password_cap",
 		"DetailUnknownMember":        "unknown_member",
 		"DetailNoteTooLong":          "note_too_long",
+
+		"DetailNotAReleaseLink":        "not_a_release_link",
+		"DetailNoSuchRelease":          "no_such_release",
+		"DetailReleaseWeak":            "release_weak",
+		"DetailReleaseHeld":            "release_held",
+		"DetailMusicBrainzUnreachable": "musicbrainz_unreachable",
+		"DetailNotWaiting":             "not_waiting",
+		"DetailAlbumBusy":              "album_busy",
+		"DetailNeedsRelease":           "needs_release",
+		"DetailAlbumGone":              "album_gone",
+		"DetailAlreadyReported":        "already_reported",
 	}
 	f, err := parser.ParseFile(token.NewFileSet(), "details.go", nil, 0)
 	if err != nil {

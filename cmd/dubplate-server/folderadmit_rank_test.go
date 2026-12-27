@@ -126,7 +126,7 @@ func startLaneServer(t *testing.T, environ []string, mb *laneStandIn, interval t
 	}
 	send := func(context.Context, string, string, string) error { return nil }
 	in, err := newIntake(ctx, h, cfg, settings.NewAccessor(h, reg), allowlist, member.NewRoster(h, nil, nil, nil), send,
-		intake.Probe{Client: client, Tunables: tun, Deadline: 30 * time.Second}, nil, discardTestLogger())
+		intake.Probe{Client: client, Tunables: tun, Deadline: 30 * time.Second}, nil, nil, discardTestLogger())
 	if err != nil {
 		t.Fatal(err)
 	}

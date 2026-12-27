@@ -47,7 +47,7 @@ func newNoteFixture(t *testing.T) *noteFixture {
 	}{{"ana", playAna, ops.PrivilegeMember}, {"ben", playBen, ops.PrivilegeMember}, {"carol", playCarol, ops.PrivilegeAdmin}} {
 		who := identity.Identity{Address: m.name + "@example.com", UserID: identity.UserID(parseID(m.user)), Username: m.name + "_login", Channel: identity.ChannelCookie}
 		mounted, err := NewMount(&fakeAdmin{}, &fakeSubmissions{}, &fakePictures{}, &fakeAppPasswords{}, &fakeAppPasswords{}, &fakeVolume{},
-			&fakePlaylists{}, service, service, testPrefix(t), grant(who, m.granted), slog.New(slog.DiscardHandler))
+			&fakePlaylists{}, service, service, &fakeQueue{}, &fakeRepairs{}, testPrefix(t), grant(who, m.granted), slog.New(slog.DiscardHandler))
 		if err != nil {
 			t.Fatalf("NewMount: %v", err)
 		}

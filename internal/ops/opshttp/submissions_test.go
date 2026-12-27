@@ -105,8 +105,8 @@ func manifestBody(n int) string {
 
 // TestServeHTTPSubmissionBodyCaps proves create_submission takes a
 // 500-file manifest, which no 4 KiB body holds, and refuses a body one
-// byte over 8 MiB, and that every other submission operation keeps the
-// 4 KiB cap.
+// byte over 8 MiB, that ask_admin takes 64 KiB for its note, and that a
+// submission operation with no note keeps the 4 KiB cap.
 func TestServeHTTPSubmissionBodyCaps(t *testing.T) {
 	manifest := manifestBody(500)
 	if len(manifest) <= defaultBodyCap || len(manifest) > 8<<20 {
@@ -126,6 +126,9 @@ func TestServeHTTPSubmissionBodyCaps(t *testing.T) {
 		{"a body one byte over 4 KiB on route_unlisted", ops.OpRouteUnlisted, paddedObject(defaultBodyCap + 1), http.StatusBadRequest},
 		{"a body one byte over 4 KiB on cancel_submission", ops.OpCancelSubmission, paddedObject(defaultBodyCap + 1), http.StatusBadRequest},
 		{"a body one byte over 4 KiB on list_submissions", ops.OpListSubmissions, paddedObject(defaultBodyCap + 1), http.StatusBadRequest},
+		{"a body one byte over 4 KiB on name_release", ops.OpNameRelease, paddedObject(defaultBodyCap + 1), http.StatusBadRequest},
+		{"a body exactly 64 KiB on ask_admin", ops.OpAskAdmin, paddedObject(64 << 10), http.StatusOK},
+		{"a body one byte over 64 KiB on ask_admin", ops.OpAskAdmin, paddedObject(64<<10 + 1), http.StatusBadRequest},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -215,6 +218,7 @@ func TestSubmissionAnswersNameTheOutcome(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			one := testSubmission
 			one.State, one.Added, one.DroppedExtras, one.DroppedCount = "admitted", &tt.added, tt.dropped, tt.count
+			one.ExpiresAt, one.NamedRelease, one.NamedDropped, one.Ask, one.NotAddedBy = nil, nil, false, nil, ""
 			list := ops.ListSubmissionsResponse{Submissions: []ops.SubmissionSummary{{SubmissionID: testID, State: "admitted",
 				VerdictUnit: "album", Added: &tt.added, DroppedExtras: tt.dropped, DroppedCount: tt.count, CreatedAt: annAnchor, UpdatedAt: annAnchor}}}
 			f := newFixture(t, admitAnn())

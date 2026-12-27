@@ -36,6 +36,7 @@ import (
 	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/playlist"
 	"github.com/glw907/dubplate/internal/playlist/playlistops"
+	"github.com/glw907/dubplate/internal/queue/queueops"
 	"github.com/glw907/dubplate/internal/serve"
 	"github.com/glw907/dubplate/internal/settings"
 	"github.com/glw907/dubplate/internal/store"
@@ -162,7 +163,7 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	if err != nil {
 		return nil, err
 	}
-	in, err = newIntake(ctx, h, cfg, acc, allowlist, roster, mailer.Send, probe.probe(), pics.AdmissionCover, shell.Logger())
+	in, err = newIntake(ctx, h, cfg, acc, allowlist, roster, mailer.Send, probe.probe(), pics.AdmissionCover, adminService.RequireFresh, shell.Logger())
 	if err != nil {
 		return nil, err
 	}
@@ -179,8 +180,10 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	passwordOps := apppassops.New(passwords, proxyConfig.Trusted())
 	playlistOps := playlistops.New(h, playlist.New(playlist.Config{Store: h, Now: time.Now}))
 	noteOps := notesops.New(h, time.Now)
-	apiMount, err := opshttp.NewMount(adminService, in.Service(), pics.Service(in.Service(), cfg.WallValue(intake.StagingKey), shell.Logger()),
-		passwordOps, passwordOps, servedVolume{h: h}, playlistOps, noteOps, noteOps, prefix, apiVerifier(adminConfig), adminConfig.Logger)
+	queueOps := queueops.New(h, in.Hold, time.Now)
+	intakeOps := in.Service()
+	apiMount, err := opshttp.NewMount(adminService, intakeOps, pics.Service(intakeOps, cfg.WallValue(intake.StagingKey), shell.Logger()),
+		passwordOps, passwordOps, servedVolume{h: h}, playlistOps, noteOps, noteOps, queueOps, intakeOps, prefix, apiVerifier(adminConfig), adminConfig.Logger)
 	if err != nil {
 		return nil, err
 	}
@@ -428,11 +431,14 @@ func apiVerifier(cfg auth.VerifyConfig) opshttp.Verifier {
 // sweep interval and worker count read once here, its stall mail sent
 // through send to the live admins roster lists, its albums matched
 // through probe, and each album's cover read through cover, the pictures
-// store's reader. It admits each accepted album into the library. Its worker reads its queue often while a folder-admit
-// run is open.
+// store's reader. fresh is its check that an admin signed in recently,
+// nil for an intake that serves no operations. It admits each accepted
+// album into the library. Its worker reads its queue often while a
+// folder-admit run is open.
 func newIntake(ctx context.Context, h *store.Handle, cfg *config.Config, acc *settings.Accessor, allowlist []string,
 	roster *member.Roster, send func(ctx context.Context, to, subject, body string) error, probe intake.Probe,
-	cover func(context.Context, id.ID, string) (intake.Cover, error), logger *slog.Logger) (*intake.Intake, error) {
+	cover func(context.Context, id.ID, string) (intake.Cover, error),
+	fresh func(context.Context, identity.Actor) error, logger *slog.Logger) (*intake.Intake, error) {
 	intakeSettings, err := intake.SettingsFrom(ctx, acc, allowlist)
 	if err != nil {
 		return nil, err
@@ -446,6 +452,7 @@ func newIntake(ctx context.Context, h *store.Handle, cfg *config.Config, acc *se
 		Probe:         probe,
 		Cover:         cover,
 		RunOpen:       jobs.FolderAdmitOpen(h),
+		RequireFresh:  fresh,
 	})
 }
 

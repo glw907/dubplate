@@ -39,4 +39,16 @@ const (
 	DetailAppPasswordCap       Detail = "app_password_cap"
 	DetailUnknownMember        Detail = "unknown_member"
 	DetailNoteTooLong          Detail = "note_too_long"
+
+	// The decision queue's.
+	DetailNotAReleaseLink        Detail = "not_a_release_link"
+	DetailNoSuchRelease          Detail = "no_such_release"
+	DetailReleaseWeak            Detail = "release_weak"
+	DetailReleaseHeld            Detail = "release_held"
+	DetailMusicBrainzUnreachable Detail = "musicbrainz_unreachable"
+	DetailNotWaiting             Detail = "not_waiting"
+	DetailAlbumBusy              Detail = "album_busy"
+	DetailNeedsRelease           Detail = "needs_release"
+	DetailAlbumGone              Detail = "album_gone"
+	DetailAlreadyReported        Detail = "already_reported"
 )

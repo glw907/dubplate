@@ -225,7 +225,19 @@ export const API_DETAILS = {
   picture_too_small: 'That image is too small. Use one at least 500 × 500 pixels.',
   app_password_cap: 'You have the most app passwords this library allows. Remove one to make another.',
   unknown_member: 'That member isn’t in this library.',
-  note_too_long: 'This note is {n} characters. Shorten it to 500 or fewer.'
+  note_too_long: 'This note is {n} characters. Shorten it to 500 or fewer.',
+  not_a_release_link:
+    'That isn’t a MusicBrainz release address. Copy it from the release’s page. It starts with https://musicbrainz.org/release/.',
+  no_such_release: 'MusicBrainz has no release at that address. Check that you copied all of it.',
+  release_weak:
+    'That release doesn’t match your files closely enough to add them under it. Check that it’s the same edition, or ask an admin.',
+  release_held: 'That release is already in this library.',
+  musicbrainz_unreachable: 'dubplate can’t reach MusicBrainz right now. Try again in a few minutes.',
+  not_waiting: 'This upload isn’t waiting anymore. Reload the page to see where it is.',
+  album_busy: 'dubplate is still updating this album’s files. Try again when it finishes.',
+  needs_release: 'An album needs a MusicBrainz release to go in Library. Change its release instead.',
+  album_gone: 'That album isn’t in this library anymore. Search again.',
+  already_reported: 'You already reported this problem on this album. The answer appears under Your reports.'
 } as const;
 
 /** The sign-in link a refusal that needs a fresh sign-in offers. */

@@ -365,14 +365,29 @@ var testSubmission = ops.GetSubmissionResponse{
 		{Reason: reject.Of(reject.ExtrasDropped), Subject: new("scan.jpg")},
 		{Reason: reject.Of(reject.NoCoverArt)},
 	},
+	ExpiresAt:    new(annAnchor),
+	NamedRelease: &ops.Release{ReleaseID: testRelease, Title: "Super Ape", Label: "Upsetter", Year: 1976, Country: "JM"},
+	NamedDropped: true,
+	Ask:          &testAsk,
+	NotAddedBy:   "June",
 }
+
+// testAsk is a decided ask with every field.
+var testAsk = ops.SubmissionAsk{AskedAt: annAnchor, Note: "A radio session.", Outcome: "back", By: "June", Answer: "Add the year.", DecidedAt: new(annAnchor)}
 
 // submissionSuccesses configures every submission operation to succeed.
 func submissionSuccesses() map[ops.Op]fakeAnswer {
 	return map[ops.Op]fakeAnswer{
 		ops.OpCreateSubmission: {resp: ops.CreateSubmissionResponse{SubmissionID: testID, Files: []ops.CreatedFile{{Path: "a/1.flac", FileID: testID}}}},
 		ops.OpListSubmissions: {resp: ops.ListSubmissionsResponse{Submissions: []ops.SubmissionSummary{
-			{SubmissionID: testID, State: "uploading", VerdictUnit: "album", CreatedAt: annAnchor, UpdatedAt: annAnchor}}}},
+			{SubmissionID: testID, State: "uploading", VerdictUnit: "album", CreatedAt: annAnchor, UpdatedAt: annAnchor},
+			{SubmissionID: testID, State: "asked", VerdictUnit: "album", Ask: &ops.SubmissionAsk{AskedAt: annAnchor}, CreatedAt: annAnchor, UpdatedAt: annAnchor},
+			{SubmissionID: testID, State: "pushed_back", VerdictUnit: "album", ExpiresAt: new(annAnchor),
+				NamedRelease: &ops.Release{ReleaseID: testRelease}, NamedDropped: true, Ask: &testAsk, NotAddedBy: "June",
+				CreatedAt: annAnchor, UpdatedAt: annAnchor}}}},
+		ops.OpAskAdmin:         {resp: ops.AskAdminResponse{}},
+		ops.OpNameRelease:      {resp: ops.NameReleaseResponse{}},
+		ops.OpDecideAsk:        {resp: ops.DecideAskResponse{}},
 		ops.OpGetSubmission:    {resp: testSubmission},
 		ops.OpRetrySubmission:  {resp: ops.RetrySubmissionResponse(testSubmission)},
 		ops.OpRouteUnlisted:    {resp: ops.RouteUnlistedResponse(testSubmission)},
@@ -466,6 +481,8 @@ type fixture struct {
 	vol      *fakeVolume
 	lists    *fakePlaylists
 	notes    *fakeNotes
+	queue    *fakeQueue
+	repairs  *fakeRepairs
 	verified int
 	log      *bytes.Buffer
 }
@@ -474,20 +491,22 @@ type fixture struct {
 func newFixture(t *testing.T, decide Verifier) *fixture {
 	t.Helper()
 	f := &fixture{
-		admin: &fakeAdmin{answers: adminSuccesses()},
-		subs:  &fakeSubmissions{answers: submissionSuccesses()},
-		pics:  &fakePictures{answers: pictureSuccesses()},
-		pass:  &fakeAppPasswords{answers: appPasswordSuccesses()},
-		vol:   &fakeVolume{answers: volumeSuccesses()},
-		lists: &fakePlaylists{answers: playlistSuccesses()},
-		notes: &fakeNotes{answers: noteSuccesses()},
-		log:   &bytes.Buffer{},
+		admin:   &fakeAdmin{answers: adminSuccesses()},
+		subs:    &fakeSubmissions{answers: submissionSuccesses()},
+		pics:    &fakePictures{answers: pictureSuccesses()},
+		pass:    &fakeAppPasswords{answers: appPasswordSuccesses()},
+		vol:     &fakeVolume{answers: volumeSuccesses()},
+		lists:   &fakePlaylists{answers: playlistSuccesses()},
+		notes:   &fakeNotes{answers: noteSuccesses()},
+		queue:   &fakeQueue{answers: queueSuccesses()},
+		repairs: &fakeRepairs{answers: repairSuccesses()},
+		log:     &bytes.Buffer{},
 	}
 	verify := func(w http.ResponseWriter, r *http.Request) (identity.Actor, ops.Privilege, error) {
 		f.verified++
 		return decide(w, r)
 	}
-	h, err := NewMount(f.admin, f.subs, f.pics, f.pass, f.pass, f.vol, f.lists, f.notes, f.notes, testPrefix(t), verify, slog.New(slog.NewTextHandler(f.log, nil)))
+	h, err := NewMount(f.admin, f.subs, f.pics, f.pass, f.pass, f.vol, f.lists, f.notes, f.notes, f.queue, f.repairs, testPrefix(t), verify, slog.New(slog.NewTextHandler(f.log, nil)))
 	if err != nil {
 		t.Fatalf("NewMount: %v", err)
 	}
@@ -502,7 +521,8 @@ func newFixture(t *testing.T, decide Verifier) *fixture {
 // operationCalls is the number of calls the seams under f have
 // received.
 func operationCalls(f *fixture) int {
-	return len(f.admin.calls) + len(f.subs.calls) + len(f.pics.calls) + len(f.pass.calls) + len(f.vol.calls) + len(f.lists.calls) + len(f.notes.calls)
+	return len(f.admin.calls) + len(f.subs.calls) + len(f.pics.calls) + len(f.pass.calls) + len(f.vol.calls) + len(f.lists.calls) + len(f.notes.calls) +
+		len(f.queue.calls) + len(f.repairs.calls)
 }
 
 // do sends one request to target, which follows the mount's v1 base
