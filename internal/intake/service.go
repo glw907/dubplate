@@ -212,6 +212,15 @@ func (s *Service) ListSubmissions(ctx context.Context, actor identity.Actor, _ o
 	if err != nil {
 		return ops.ListSubmissionsResponse{}, fmt.Errorf("list submissions: %w", err)
 	}
+	outcomes, err := s.outcomes(ctx, `s.user_id = ?`, uploader)
+	if err != nil {
+		return ops.ListSubmissionsResponse{}, err
+	}
+	for i := range list {
+		sum := &list[i]
+		o := outcomes[sum.SubmissionID].in(state(sum.State))
+		sum.Added, sum.DroppedExtras, sum.DroppedCount = o.added, o.dropped, o.droppedCount
+	}
 	return ops.ListSubmissionsResponse{Submissions: list}, nil
 }
 
@@ -347,6 +356,12 @@ func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.I
 	}
 	out.MissingCount = len(out.MissingTracks)
 	out.SubmissionID, out.CreatedAt, out.UpdatedAt = sub, store.TimeFromMicros(createdAt), store.TimeFromMicros(updatedAt)
+	outcomes, err := s.outcomes(ctx, `s.id = ? AND s.user_id = ?`, sub, uploader)
+	if err != nil {
+		return out, err
+	}
+	o := outcomes[sub].in(state(out.State))
+	out.Added, out.DroppedExtras, out.DroppedCount = o.added, o.dropped, o.droppedCount
 
 	reasons := &reasonReader{svc: s, collection: coll}
 	events, err := store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (storedEvent, error) {

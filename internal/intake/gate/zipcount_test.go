@@ -203,6 +203,7 @@ func BenchmarkWalkZIPDeepNames(b *testing.B) {
 	data := f.bytes()
 	p := zipPolicy()
 	p.MaxFiles = 200
+	p.MaxPathDepth = 32_500 // The default refuses a deep name before the prefix check.
 	for b.Loop() {
 		if _, err := walkZIP(bytes.NewReader(data), int64(len(data)), p, UnitAlbum); err != nil {
 			b.Fatal(err)

@@ -131,20 +131,28 @@ func newMatchedFixture(t *testing.T, c recordedCase) *matchedFixture {
 	return f
 }
 
-// probed checks tracks in as one album bound for the Library, gives each
-// file's row the length its item records, since a generated file is a
-// fraction of a second long, probes it with the incomplete setting as
-// accept says, and returns the submission in whatever state the probe
-// left it.
+// probed checks tracks in as one album bound for the Library and probes
+// it as probeAs does, returning the submission in whatever state the
+// probe left it.
 func (f *matchedFixture) probed(t *testing.T, items []matchedItem, tracks [][]byte, accept bool) id.ID {
 	t.Helper()
 	setAccepting(f.intakeFixture, true)
 	sub := f.checkingWith(t, member(t, f.h), albumOf(tracks...), tracks...).id
+	f.probeAs(t, sub, items, accept)
+	return sub
+}
+
+// probeAs checks submission sub, whose tracks lie at albumOf's paths,
+// gives each track's row the length its item records, since a generated
+// file is a fraction of a second long, and probes it with the incomplete
+// setting as accept says.
+func (f *matchedFixture) probeAs(t *testing.T, sub id.ID, items []matchedItem, accept bool) {
+	t.Helper()
 	f.in.check(deadline(t), sub)
 	if got := stateOf(t, f.h, sub); got != "matching" {
 		t.Fatalf("fixture state %q (%s), want matching", got, eventKinds(t, f.h, sub))
 	}
-	paths := albumOf(tracks...).manifest.Files
+	paths := albumOf(make([][]byte, len(items))...).manifest.Files
 	if err := f.h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
 		for i, it := range items {
 			if _, err := tx.Exec(ctx, `UPDATE submission_files SET samples = ? WHERE submission_id = ? AND rel_path = ?`,
@@ -159,7 +167,6 @@ func (f *matchedFixture) probed(t *testing.T, items []matchedItem, tracks [][]by
 	setAccepting(f.intakeFixture, accept)
 	f.in.probe(deadline(t), sub)
 	f.clock.advance(time.Second)
-	return sub
 }
 
 // accepted is probed, failing the test unless the album lands accepted.

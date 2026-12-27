@@ -75,7 +75,14 @@ func enteredAlbum(titles []string, data ...[]byte) submissionRequest {
 // fails the test unless it lands accepted.
 func (f *admitFixture) acceptedUnlisted(t *testing.T, m identity.UserID, titles []string, data ...[]byte) createdSubmission {
 	t.Helper()
-	c := f.checkingWith(t, m, enteredAlbum(titles, data...), data...)
+	return f.accepted(t, m, enteredAlbum(titles, data...), data...)
+}
+
+// accepted checks submission request n, whose files hold data, through
+// the real gate and fails the test unless it lands accepted.
+func (f *admitFixture) accepted(t *testing.T, m identity.UserID, n submissionRequest, data ...[]byte) createdSubmission {
+	t.Helper()
+	c := f.checkingWith(t, m, n, data...)
 	f.in.check(deadline(t), c.id)
 	if got := stateOf(t, f.h, c.id); got != "accepted" {
 		t.Fatalf("fixture state %q (%s), want accepted", got, eventKinds(t, f.h, c.id))
@@ -306,7 +313,7 @@ func TestAdmitUnlisted(t *testing.T) {
 			t.Errorf("track %d album peak tag %v, want the album's true peak %v as an amplitude", i, tags.RGAlbumPeak, gateAlbum.truePeak)
 		}
 	}
-	if scanGot, err := os.ReadFile(filepath.Join(root, "Portishead/Dummy/folder.jpg")); err != nil || !bytes.Equal(scanGot, scan) {
+	if scanGot, err := os.ReadFile(filepath.Join(root, "Portishead/Dummy/Artwork/folder.jpg")); err != nil || !bytes.Equal(scanGot, scan) {
 		t.Errorf("the scan in the library = %q (%v), want its bytes", scanGot, err)
 	}
 
@@ -500,7 +507,7 @@ func TestAcceptedReadersSeeAdmitted(t *testing.T) {
 	if a.Audio != filepath.Join(dir, "01 Mysterons.flac") {
 		t.Errorf("audio = %q, want the first track in the library", a.Audio)
 	}
-	if len(a.Extras) != 1 || a.Extras[0].Name != "folder.jpg" || a.Extras[0].Path != filepath.Join(dir, "folder.jpg") {
+	if len(a.Extras) != 1 || a.Extras[0].Name != "folder.jpg" || a.Extras[0].Path != filepath.Join(dir, "Artwork", "folder.jpg") {
 		t.Errorf("extras = %+v, want folder.jpg in the library", a.Extras)
 	}
 	for _, p := range append([]string{a.Audio}, a.Extras[0].Path) {

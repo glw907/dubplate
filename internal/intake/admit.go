@@ -503,7 +503,7 @@ var errStagedChanged = errors.New("a staged file changed since the gate read it"
 
 // readBuild reads accepted submission sub's build from the store alone:
 // the album's facts, each track's facts, layout name, and tags, and each
-// extra's portable name. It reads no file, so recovery reads the same
+// kept extra's place. It reads no file, so recovery reads the same
 // build an interrupted admission made.
 func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 	var s admittedSubmission
@@ -571,8 +571,6 @@ func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 		}
 		return uploadName(f.id)
 	}
-	// Tracks go first, so an extra whose portable name meets a track's
-	// takes the numbered name and never the track's.
 	for _, f := range files {
 		if f.role != roleAudio {
 			continue
@@ -594,8 +592,9 @@ func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 	}
 	for _, f := range files {
 		// Separate tracks keep no extras: the gate drops an archive's.
-		if f.role == roleExtra && !b.album.OneTrack {
-			b.extras = append(b.extras, builtFile{file: f.id, staged: staged(f), name: catalog.ExtraPath(string(f.rel))})
+		place, kept := catalog.ExtraPlace(string(f.rel))
+		if kept && f.role == roleExtra && !b.album.OneTrack {
+			b.extras = append(b.extras, builtFile{file: f.id, staged: staged(f), name: place})
 		}
 	}
 	return b, nil
@@ -728,7 +727,7 @@ func oneTrackKey(audio []byte) []byte {
 // replaces its pictures with pics, and records the built file's hash and
 // size on t.
 func (in *Intake) buildTrack(dir string, t *builtTrack, pics []tagio.Picture) error {
-	if err := in.copyChecked(t.staged, path.Join(dir, t.name), t.gateHash); err != nil {
+	if err := in.copyChecked(t.staged, in.root, path.Join(dir, t.name), t.gateHash); err != nil {
 		return err
 	}
 	// The path is staging joined with a build directory the server named
@@ -736,52 +735,112 @@ func (in *Intake) buildTrack(dir string, t *builtTrack, pics []tagio.Picture) er
 	if err := tagio.Write(filepath.Join(in.cfg.Staging, filepath.FromSlash(path.Join(dir, t.name))), t.tags, pics, 0o640); err != nil {
 		return fmt.Errorf("tag %s: %w", t.name, err)
 	}
-	return in.hashBuilt(path.Join(dir, t.name), &t.builtFile)
+	// hashFile syncs the file, which tagging rewrote, so the bytes a plan
+	// records are on disk before the plan.
+	return hashFile(in.root, path.Join(dir, t.name), &t.builtFile)
 }
 
-// buildExtra copies extra x's staged original into dir under its
-// member's path made portable, with a number added when two paths
-// become one or the path is the cover's, and records the name it took
-// and the file's hash and size.
+// buildExtra copies extra x's staged original into dir under its layout
+// name, with a number added to any part of it another file has taken, and
+// records the name it took and the file's hash and size.
 func (in *Intake) buildExtra(dir string, x *builtFile) error {
-	base := x.name
-	if parent := path.Dir(base); parent != "." {
-		if err := in.root.MkdirAll(path.Join(dir, parent), 0o750); err != nil {
-			return fmt.Errorf("make the directory of %s: %w", base, err)
-		}
+	at, parent, err := in.makeExtraDir(dir, path.Dir(x.name))
+	if err != nil {
+		return err
 	}
+	defer func() { _ = at.Close() }()
+	base := path.Base(x.name)
 	ext := path.Ext(base)
+	name := base
+	// Every pass tries a new name, so the loop ends once it has passed the
+	// files already built. Each is tried in the open directory: from the
+	// build directory, every try would walk the whole path again.
 	for n := 2; ; n++ {
-		taken := strings.EqualFold(x.name, coverName)
-		if !taken {
-			err := in.copyChecked(x.staged, path.Join(dir, x.name), nil)
-			if err == nil {
+		err := in.copyChecked(x.staged, at, name, nil)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		name = catalog.NumberedName(strings.TrimSuffix(base, ext), ext, n)
+	}
+	x.name = path.Join(parent, name)
+	return hashFile(at, name, x)
+}
+
+// makeExtraDir makes the directory rel under dir and returns it open,
+// for the caller to close, with the path it took. The layout can give a
+// directory the name of a file: a picture moves under Artwork/, and a
+// member may name a directory as a track. A component a file holds takes
+// a number.
+func (in *Intake) makeExtraDir(dir, rel string) (_ *os.Root, _ string, err error) {
+	at, err := in.root.OpenRoot(dir)
+	if err != nil {
+		return nil, "", fmt.Errorf("open the build directory: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = at.Close()
+		}
+	}()
+	var made []string
+	// Each level is opened from the one above it: a ZIP can name a path
+	// thousands of levels deep, and a walk from the top for each would
+	// hold up every other album.
+	for part := range strings.SplitSeq(rel, "/") {
+		name := part
+		for n := 2; ; n++ {
+			isDir, err := makeOrFindDir(at, name)
+			if err != nil {
+				return nil, "", fmt.Errorf("make the directory of an extra: %w", err)
+			}
+			if isDir {
 				break
 			}
-			if !errors.Is(err, os.ErrExist) {
-				return err
-			}
+			name = catalog.NumberedName(part, "", n)
 		}
-		if n > 99 {
-			return fmt.Errorf("no free name for %s", base)
+		next, err := at.OpenRoot(name)
+		if err != nil {
+			return nil, "", fmt.Errorf("open the directory of an extra: %w", err)
 		}
-		x.name = strings.TrimSuffix(base, ext) + fmt.Sprintf(" (%d)", n) + ext
+		_ = at.Close()
+		at = next
+		made = append(made, name)
 	}
-	return in.hashBuilt(path.Join(dir, x.name), x)
+	return at, path.Join(made...), nil
 }
 
-// copyChecked copies staged to a new file at to, both under staging, and
-// syncs it. With want set, the staged bytes must hash to it: a file that
-// changed since the gate read it is refused with errStagedChanged.
-func (in *Intake) copyChecked(staged, to string, want []byte) error {
+// makeOrFindDir makes the directory name in at, and reports whether name
+// is a directory now: false means a file holds it.
+func makeOrFindDir(at *os.Root, name string) (bool, error) {
+	err := at.Mkdir(name, 0o750)
+	if err == nil {
+		return true, nil
+	}
+	if !errors.Is(err, os.ErrExist) {
+		return false, err
+	}
+	info, err := at.Lstat(name)
+	if err != nil {
+		return false, err
+	}
+	return info.IsDir(), nil
+}
+
+// copyChecked copies staged, a path under staging, to a new file name in
+// to, and syncs it. With want set, the staged bytes must hash to it: a
+// file that changed since the gate read it is refused with
+// errStagedChanged.
+func (in *Intake) copyChecked(staged string, to *os.Root, name string, want []byte) error {
 	src, err := in.root.Open(staged)
 	if err != nil {
 		return fmt.Errorf("open staged %s: %w", staged, err)
 	}
 	defer func() { _ = src.Close() }()
-	dst, err := in.root.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+	dst, err := to.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
 	if err != nil {
-		return fmt.Errorf("create %s: %w", to, err)
+		return fmt.Errorf("create %s: %w", name, err)
 	}
 	h := sha256.New()
 	_, err = io.Copy(dst, io.TeeReader(src, h))
@@ -793,13 +852,6 @@ func (in *Intake) copyChecked(staged, to string, want []byte) error {
 		return fmt.Errorf("%w: %s", errStagedChanged, staged)
 	}
 	return nil
-}
-
-// hashBuilt records the SHA-256 and size of the built file at name in f
-// and syncs the file, which tagging rewrote, so the bytes a plan records
-// are on disk before the plan.
-func (in *Intake) hashBuilt(name string, f *builtFile) error {
-	return hashFile(in.root, name, f)
 }
 
 // hashFile records the SHA-256 and size of the file at name under root

@@ -12,7 +12,6 @@ import (
 	"path"
 	"strings"
 
-	"github.com/glw907/dubplate/internal/fsys"
 	"github.com/glw907/dubplate/internal/reject"
 )
 
@@ -63,9 +62,10 @@ type ZIPArchive struct {
 // It counts the central directory's headers against p.MaxFiles, and its
 // bytes against [maxDirectoryBytes], before archive/zip reads it. It
 // refuses a member the library could not store (a symlink or other special
-// file, a name [fsys.ValidPath] refuses, a directory with content, a duplicate
-// name, a name under a file's name) with unsafe_path, and a music file in a
-// format the allowlist does not admit with bad_extension. It sums the
+// file, a name fsys.ValidPath refuses, a directory with content, a duplicate
+// name, a name under a file's name) with unsafe_path, a name deeper than
+// p.MaxPathDepth with path_too_deep, and a music file in a format the
+// allowlist does not admit with bad_extension. It sums the
 // members' declared sizes against p.MaxAlbumBytes (too_large), and requires
 // a member in a format the allowlist admits (no_audio). A separate-tracks
 // archive keeps those members only.
@@ -126,8 +126,11 @@ func walkZIP(ra io.ReaderAt, size int64, p Policy, unit Unit) (*ZIPArchive, erro
 	var overflow, anyAllowed bool
 	for _, f := range zr.File {
 		name, isDir := strings.CutSuffix(f.Name, "/")
+		if reason, bad := p.pathFault(name, "", ContainerZip, files); bad {
+			return nil, &ZIPError{Reason: reason, Path: f.Name}
+		}
 		if !storable(f, name, isDir, files) || seen[f.Name] {
-			return nil, unsafeMember(f)
+			return nil, &ZIPError{Reason: reject.Of(reject.UnsafePath), Path: f.Name}
 		}
 		if isDir {
 			continue
@@ -297,21 +300,13 @@ func archiveFault(src *recordedReaderAt, err error) error {
 }
 
 // storable reports whether the library could store member f, whose name
-// is name with any trailing slash cut: a regular file or an empty
-// directory, under a valid name that no file in files claims as one of its
-// directories.
+// with any trailing slash cut is name: a regular file, or an empty
+// directory that no file in files shares the name of.
 func storable(f *zip.File, name string, isDir bool, files fileSet) bool {
-	switch {
-	case !fsys.ValidPath(name), f.Mode().Type()&^fs.ModeDir != 0, files.underFile(name):
+	if f.Mode().Type()&^fs.ModeDir != 0 {
 		return false
-	case isDir:
-		return f.UncompressedSize64 == 0 && !files.has(name)
 	}
-	return true
-}
-
-func unsafeMember(f *zip.File) *ZIPError {
-	return &ZIPError{Reason: reject.Of(reject.UnsafePath), Path: f.Name}
+	return !isDir || f.UncompressedSize64 == 0 && !files.has(name)
 }
 
 // recordedReaderAt keeps the first read error of the staged archive other

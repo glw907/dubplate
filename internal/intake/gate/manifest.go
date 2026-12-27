@@ -118,10 +118,12 @@ func CheckManifest(m Manifest, p Policy) (Rejects, error) {
 	return r, nil
 }
 
-// pathFault returns the reason a declared path is refused, and false when
-// it passes. files is every declared path. A path under another file's
-// name is refused, never the shorter file. A ZIP's one path is never a
-// music file. Only loose files meet the extension check.
+// pathFault returns the reason a path is refused, and false when it
+// passes. The path is a declared one or a ZIP member's, a directory's with
+// its trailing slash cut, and files is every file declared beside it or
+// held by the ZIP. A path under another file's name is refused, never the
+// shorter file. Only loose files meet the extension check, so a ZIP and
+// its members pass [ContainerZip].
 func (p Policy) pathFault(name, ext string, c Container, files fileSet) (reject.Reason, bool) {
 	switch {
 	case !fsys.ValidPath(name):
