@@ -355,7 +355,7 @@ export function resolvedColor(el: Locator, value: string): Promise<string> {
 
 /**
  * Whether a raised surface prints as the identity's object does: the 2px
- * base keyline and the 3px hard shadow (`components.css`). A menu's
+ * base keyline and the 3px hard shadow (`pages.css`). A menu's
  * panel and a dialog's box are held to it here, since DaisyUI draws each
  * with a surface of its own.
  */

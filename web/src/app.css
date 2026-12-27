@@ -49,13 +49,43 @@
 @import './lib/themes/system.css';
 
 /*
- * The component layer: after every theme file, since its rules read
- * the surface tokens and inks those declare.
+ * dubplate's changes to DaisyUI and its shared classes (web surface
+ * standard W5.24), one file per part of the app. They follow every
+ * theme file, since they read the tokens and inks those declare.
+ *
+ * Shared rules sit directly in `@layer utilities`, inside `:where()`.
+ * CSS Cascade 5 section 6.4.3: "Within each layer, nested layers are
+ * sorted in appearance order, and style rules without further nesting
+ * are similarly added to an implicit sub-layer after the explicitly
+ * nested layers." For normal declarations, "the declaration whose
+ * cascade layer is last wins." DaisyUI's components are nested in
+ * `@layer utilities { @layer daisyui.l1.l2.l3 { ... } }`
+ * (`daisyui/components/button.css`), so a rule with no further nesting
+ * beats them at any specificity. In `@layer components` it would lose,
+ * because `components` precedes `utilities`. An operator's tier 3 CSS
+ * file ships unlayered (DL R4.4) and still wins over all of these.
+ *
+ * Tailwind's generated utilities share that implicit sublayer and
+ * precede these files. At the zero specificity `:where()` gives, a
+ * utility in markup (`rounded-full`, `mt-0`) still wins. The `@utility`
+ * recipes use `:where(&)` for the same reason, and each takes
+ * Tailwind's variants (`md:content-measure`). DaisyUI declares a few
+ * properties outside its sublayers (`.alert`'s `border-color`, for
+ * one). Set the custom property it reads there, and never raise a
+ * selector's weight.
+ *
+ * Equal weight leaves order to decide between two shared rules, so the
+ * order of these imports matters (`messages.css` explains one case).
  */
-@import './lib/styles/components.css';
+@import './lib/styles/words.css';
+@import './lib/styles/pages.css';
+@import './lib/styles/rows.css';
+@import './lib/styles/buttons.css';
+@import './lib/styles/fields.css';
+@import './lib/styles/messages.css';
+@import './lib/styles/choosing.css';
+@import './lib/styles/places.css';
+@import './lib/styles/motion.css';
 
-/*
- * The unlayered overrides last: nothing in a layer outranks them, and
- * only an operator's tier 3 file follows them in the document.
- */
+/* Last, so only an operator's tier 3 file follows it. */
 @import './lib/styles/daisyui-overrides.css';

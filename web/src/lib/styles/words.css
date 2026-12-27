@@ -1,0 +1,204 @@
+/*
+ * Type, ink, and the marks set in type: display lettering, numerals,
+ * mono labels, badges, links, and selected text.
+ */
+
+/*
+ * The ink utilities (W2.7): the only way markup reaches a status text
+ * color. Tailwind's `@utility` registers each as its own utility,
+ * outside the layer block below. Success shares the accent ink (VI's
+ * ink table), so `text-ink-success` names the same value.
+ */
+@utility text-ink-primary {
+  color: var(--ink-primary);
+}
+
+@utility text-ink-accent {
+  color: var(--ink-accent);
+}
+
+@utility text-ink-success {
+  color: var(--ink-accent);
+}
+
+@utility text-ink-info {
+  color: var(--ink-info);
+}
+
+@utility text-ink-error {
+  color: var(--ink-error);
+}
+
+@utility text-ink-warning {
+  color: var(--ink-warning);
+}
+
+/* Display type: Alfa Slab One at its one weight, set tight and balanced. */
+@utility display {
+  :where(&) {
+    font-family: var(--font-serif);
+    font-weight: 400;
+    line-height: 1.1;
+    text-wrap: balance;
+  }
+}
+
+/*
+ * The numeral of a numbered or ranked list: the step number on a setup
+ * page, the rank on a source-order list. Mono and tabular so a column
+ * of them lines up, semibold at near body size so it reads as the
+ * marker the eye scans down, and start-aligned so it sits on the
+ * list's own left edge, flush with the rules and the headings above it
+ * rather than floating in the gutter. The call site gives the column
+ * its width (`w-[2ch]`, or a grid track) and its line height. Every
+ * numeral in `web/src` takes this utility; `list-numerals.ts` fails a
+ * hand-rolled one.
+ */
+@utility list-number {
+  :where(&) {
+    font-family: var(--font-mono);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: start;
+  }
+}
+
+/*
+ * The mono sizes and trackings (VI's "Refinement": three sizes only).
+ * `mono-label` is the badge's 11px label caps, `mono-catalog` the 12px
+ * catalog line, `mono-data` the 13px tracklist numbers and durations,
+ * and `mono-film` the film edge's 11px print at the wider tracking.
+ */
+@utility mono-label {
+  :where(&) {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+}
+
+@utility mono-catalog {
+  :where(&) {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+}
+
+@utility mono-data {
+  :where(&) {
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@utility mono-film {
+  :where(&) {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+}
+
+/* A link or a link-shaped button standing on its own line: a 44px target with its label centered. */
+@utility link-target {
+  :where(&) {
+    display: inline-flex;
+    min-height: calc(var(--spacing) * 11);
+    align-items: center;
+  }
+}
+
+@layer utilities {
+  /*
+   * Badges are squared outlines: a transparent fill with no noise
+   * layer, IBM Plex Mono, uppercase, letter-spaced. DaisyUI sets a
+   * badge's text in its fill's `-content` color, which vanishes on a
+   * transparent fill, so text and border both read `--badge-ink`, the
+   * status's measured ink. Secondary and neutral have no ink (both are
+   * fill-only in one palette), so they fall back to base-content, as
+   * the plain badge does.
+   */
+  :where(.badge) {
+    --badge-bg: transparent;
+    background-image: none;
+    color: var(--badge-ink, var(--color-base-content));
+    border-color: var(--badge-ink, var(--color-base-content));
+    border-radius: 0;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  :where(.badge-primary) {
+    --badge-ink: var(--ink-primary);
+  }
+
+  :where(.badge-accent, .badge-success) {
+    --badge-ink: var(--ink-accent);
+  }
+
+  :where(.badge-info) {
+    --badge-ink: var(--ink-info);
+  }
+
+  :where(.badge-warning) {
+    --badge-ink: var(--ink-warning);
+  }
+
+  :where(.badge-error) {
+    --badge-ink: var(--ink-error);
+  }
+
+  /*
+   * Links: DaisyUI's `.link` is underlined at rest, so a link never
+   * relies on color alone (SC 1.4.1). A `link-<status>` modifier paints
+   * the status's ink instead of its raw fill; secondary and neutral
+   * have none, so they read base-content. DaisyUI's `.link-hover`
+   * underlines on hover only; its focus-visible twin keeps W9.2's
+   * parity.
+   */
+  :where(.link-primary) {
+    color: var(--ink-primary);
+  }
+
+  :where(.link-accent, .link-success) {
+    color: var(--ink-accent);
+  }
+
+  :where(.link-info) {
+    color: var(--ink-info);
+  }
+
+  :where(.link-warning) {
+    color: var(--ink-warning);
+  }
+
+  :where(.link-error) {
+    color: var(--ink-error);
+  }
+
+  :where(.link-secondary, .link-neutral) {
+    color: var(--color-base-content);
+  }
+
+  :where(.link-hover:focus-visible) {
+    text-decoration-line: underline;
+  }
+
+  /* Body copy wraps without a stranded last word. */
+  :where(p, .alert) {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background-color: var(--selection-ground);
+    color: var(--color-base-content);
+  }
+}

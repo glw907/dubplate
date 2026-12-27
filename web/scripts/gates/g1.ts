@@ -19,7 +19,7 @@ const HEX_LITERAL = /#[0-9a-fA-F]{3,8}\b/;
  * `-success`, `-warning`, and `-error` reach a raw fill, never the
  * measured on-surface ink; markup reaches a status color only through
  * `text-ink-primary`, `-accent`, `-success`, `-info`, `-error`, or
- * `-warning` (`lib/styles/components.css`). The leading lookahead
+ * `-warning` (`lib/styles/words.css`). The leading lookahead
  * admits the `text-ink-*` sibling; the trailing one admits
  * `text-primary-content` and the other `-content` pairings, which
  * DaisyUI measures against their own fill.
