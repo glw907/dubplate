@@ -14,6 +14,12 @@
 
 Live defects, worked before the next milestone.
 
+- [ ] **#475** Give the clashing-extras admission test room on a CI runner `#bug` `#infra` *(2026-12-26)*
+  `TestDeepClashingExtrasAreAdmittedQuickly` (`internal/intake/extras_test.go:381`) fails past 20 s of wall clock. It
+  took 21.25 s in `suite-gate` on PR #186, which changes no Go, and passed on a rerun. Left alone, it turns unrelated
+  pull requests red.
+  Placement: now.
+
 - [ ] **#472** Bound what an upload's answers can hold in memory `#bug` `#upload` *(2026-12-26)*
   `get_submission` answers every path in an upload, as do retry, route, and cancel (`internal/intake/service.go:391`). In a test, 24 at once on crafted uploads used 1.5 GB, about the server's limit, so a member can probably crash it. A refused `create_submission` also repeats every bad path (`service.go:181`, about 48 MB at worst). Found by the security review of PR #184.
   Placement: now.
@@ -613,7 +619,7 @@ Items that wait for work on a named path.
 
 - [ ] **#363** Fade a switch while its write is out `#bug` `#upload` *(2026-12-16)*
   `web/src/lib/styles/components.css:404` fades an `aria-disabled` `.btn` but not a `.toggle`, so a switch looks live while a write is out; the covers page's switches share it. Found by `uploader-states` (PR #107).
-  Placement: on touch `web/src/lib/styles/components.css`.
+  Placement: on touch `web/src/lib/styles/buttons.css`.
 
 - [ ] **#364** Send `missing_tracks` for an admitted album `#bug` `#upload` *(2026-12-16)*
   `get_submission` reads `missing_tracks` and `missing_count` only while a submission is `accepted` (`countColumns`, `internal/intake/service.go`), so an admitted album with tracks missing answers none and the page's "In this library, with 20 of 24 tracks" line and list never reach a member, where the spec says "accepted or admitted". It is a one-line change plus `openapi.yaml`'s text. Found by `uploader-states` (PR #107) and `admit-matched` (PR #109).

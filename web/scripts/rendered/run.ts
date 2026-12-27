@@ -704,7 +704,7 @@ const STRUCTURAL: Record<string, string> = {
 };
 
 /** The built-in `light` theme's own `--radius-box`, quoted from
- * daisyui@5.8.1's theme/light.css (`0.5rem`) and confirmed against
+ * daisyui@5.8.3's theme/light.css (`0.5rem`) and confirmed against
  * the built bundle's computed value by the same probe: `light`'s
  * minified value has no leading zero. */
 const LIGHT_RADIUS_BOX = '.5rem';
@@ -1930,7 +1930,7 @@ function closeTo(a: number, b: number, tolerance = 0.1): boolean {
  * `translate` declaration, which composes with it, so this measures
  * the painted box's own position instead of either CSS property. The
  * fixture state itself is `.btn:active`'s `box-shadow: none`
- * (`lib/styles/components.css`), read back alongside the settled
+ * (`lib/styles/buttons.css`), read back alongside the settled
  * position, so a mouse-down that never lands on the button (and so
  * never reaches `:active`) fails the row instead of silently reporting
  * an unmoved box as `fixture: true`.
@@ -2162,8 +2162,8 @@ async function surfaceRows(browser: Browser, endpoints: Endpoints): Promise<void
         detail: outlineBorders.join(', ')
       });
 
-      // The selection controls' own edges: DaisyUI draws each at 20% to
-      // 50% of base-content, under 3:1 on every base.
+      // The selection controls' own edges: DaisyUI 5.8.3 draws them at
+      // 20% strength, under 3:1 on every base, and the toggle's at 50%.
       const controls = [FIXTURE.checkbox, FIXTURE.radio, FIXTURE.toggle, FIXTURE.fileInput, FIXTURE.select];
       const controlBorders: string[] = [];
       let controlsOK = true;
