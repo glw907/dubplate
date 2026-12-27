@@ -48,8 +48,8 @@ func CoverCandidates(ctx context.Context, h *store.Handle) ([]CoverCandidate, er
 // other, and keeps the one it has.
 func QueueCoverRepair(ctx context.Context, tx *store.Tx, album id.ID, cover []byte, at int64) error {
 	_, err := tx.Exec(ctx, `INSERT INTO album_repairs (id, album_id, kind, cover_hash, state, requested_at, at)
-		SELECT ?1, ?2, 'cover', ?3, 'waiting', ?4, ?4 WHERE NOT EXISTS (SELECT 1 FROM album_repairs
-			WHERE album_id = ?2 AND state IN ('waiting', 'building', 'open'))`, id.New(), album, cover, at)
+		VALUES (?, ?, 'cover', ?, 'waiting', ?, ?)
+		ON CONFLICT (album_id) WHERE state IN ('waiting', 'building', 'open') DO NOTHING`, id.New(), album, cover, at, at)
 	if err != nil {
 		return fmt.Errorf("queue a cover repair: %w", err)
 	}

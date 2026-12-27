@@ -209,7 +209,7 @@ func (in *Intake) finish(ctx context.Context, lib *os.Root, m catalog.Move) erro
 	}
 	switch {
 	case built:
-		if err := checkRecorded(in.root, m.BuildDir, filepath.Join(in.cfg.Staging, filepath.FromSlash(m.BuildDir)), p); err != nil {
+		if err := checkRecorded(in.root, m.BuildDir, in.stagedPath(m.BuildDir), p); err != nil {
 			// The build is not the one the plan recorded, and nothing has
 			// moved: the next pass builds again from the checked originals.
 			in.cfg.Log.Warn("intake: an open admission's build differs from its record; building again",
@@ -222,7 +222,7 @@ func (in *Intake) finish(ctx context.Context, lib *os.Root, m catalog.Move) erro
 	case moved:
 		// The files are in the library, so a mismatch stops here for an
 		// admin rather than committing rows over them.
-		if err := checkRecorded(lib, path.Join(p.root, m.FinalDir), in.finalPath(p), p); err != nil {
+		if err := checkRecorded(lib, path.Join(p.root, m.FinalDir), in.finalPath(p.built), p); err != nil {
 			return err
 		}
 		if err := in.syncMoved(lib, p); err != nil {
@@ -320,7 +320,7 @@ func (in *Intake) closeRefused(ctx context.Context, move id.ID) error {
 // directory.
 func (in *Intake) admitOne(ctx context.Context, lib *os.Root, sub id.ID) error {
 	b, err := in.build(ctx, sub)
-	if errors.Is(err, errStagedChanged) {
+	if errors.Is(err, errSourceChanged) {
 		return in.refuseChanged(ctx, sub, err)
 	}
 	if err != nil {
@@ -445,8 +445,9 @@ type built struct {
 }
 
 // builtFile is one file of the build: the submission_files row it came
-// from, the staged original it is copied from, its name under the build
-// directory, and its hash and size once written.
+// from, the file it is copied from (a staged original, or for a repair
+// one in the library), its name under the build directory, and its hash
+// and size once written.
 type builtFile struct {
 	file   id.ID
 	staged string
@@ -458,7 +459,8 @@ type builtFile struct {
 type builtTrack struct {
 	builtFile
 	track catalog.Track
-	// gateHash is the hash the gate recorded of the staged original.
+	// gateHash is the hash on record of the file it is copied from: the
+	// gate's of a staged original, or the row's of a library track.
 	gateHash []byte
 	tags     tagio.TagSet
 	// album is the track's own album, for a separate track.
@@ -499,9 +501,9 @@ type keptFile struct {
 	origin               []byte
 }
 
-// errStagedChanged reports a staged file whose bytes differ from the
-// ones the gate read.
-var errStagedChanged = errors.New("a staged file changed since the gate read it")
+// errSourceChanged reports a file whose bytes no longer hash to what the
+// gate, or its library row, recorded.
+var errSourceChanged = errors.New("a file changed since its hash was recorded")
 
 // readBuild reads accepted submission sub's build from the store alone:
 // the album's facts, each track's facts, layout name, and tags, and each
@@ -606,7 +608,7 @@ func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 // checking each audio file against the hash the gate recorded, and
 // writes each track's tags, with the library's kept cover as its one
 // picture and as cover.jpg beside it (record 0080). A track whose staged bytes changed since the
-// gate read them fails it with an error wrapping errStagedChanged.
+// gate read them fails it with an error wrapping errSourceChanged.
 func (in *Intake) build(ctx context.Context, sub id.ID) (*built, error) {
 	b, err := in.readBuild(ctx, sub)
 	if err != nil {
@@ -638,12 +640,8 @@ func (in *Intake) build(ctx context.Context, sub id.ID) (*built, error) {
 			return nil, err
 		}
 	}
-	d, err := in.root.Open(dir)
-	if err != nil {
-		return nil, fmt.Errorf("open the build directory: %w", err)
-	}
-	if err := errors.Join(d.Sync(), d.Close()); err != nil {
-		return nil, fmt.Errorf("sync the build directory: %w", err)
+	if err := syncDir(in.root, dir); err != nil {
+		return nil, err
 	}
 	return b, nil
 }
@@ -839,14 +837,13 @@ func makeOrFindDir(at *os.Root, name string) (bool, error) {
 	return info.IsDir(), nil
 }
 
-// copyChecked copies staged, a path under from, to a new file name in
-// to, and syncs it. With want set, the staged bytes must hash to it: a
-// file that changed since the gate read it is refused with
-// errStagedChanged.
-func copyChecked(from *os.Root, staged string, to *os.Root, name string, want []byte) error {
-	src, err := from.Open(staged)
+// copyChecked copies source, a path under from, to a new file name in
+// to, and syncs it. With want set, the bytes copied must hash to it, and
+// others are refused with errSourceChanged.
+func copyChecked(from *os.Root, source string, to *os.Root, name string, want []byte) error {
+	src, err := from.Open(source)
 	if err != nil {
-		return fmt.Errorf("open staged %s: %w", staged, err)
+		return fmt.Errorf("open %s to copy it: %w", source, err)
 	}
 	defer func() { _ = src.Close() }()
 	dst, err := to.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
@@ -857,10 +854,22 @@ func copyChecked(from *os.Root, staged string, to *os.Root, name string, want []
 	_, err = io.Copy(dst, io.TeeReader(src, h))
 	err = errors.Join(err, dst.Sync(), dst.Close())
 	if err != nil {
-		return fmt.Errorf("copy %s: %w", staged, err)
+		return fmt.Errorf("copy %s: %w", source, err)
 	}
 	if want != nil && !bytes.Equal(h.Sum(nil), want) {
-		return fmt.Errorf("%w: %s", errStagedChanged, staged)
+		return fmt.Errorf("%w: %s", errSourceChanged, source)
+	}
+	return nil
+}
+
+// syncDir syncs directory name under root.
+func syncDir(root *os.Root, name string) error {
+	d, err := root.Open(name)
+	if err != nil {
+		return fmt.Errorf("open %s to sync it: %w", name, err)
+	}
+	if err := errors.Join(d.Sync(), d.Close()); err != nil {
+		return fmt.Errorf("sync %s: %w", name, err)
 	}
 	return nil
 }
@@ -929,7 +938,7 @@ func (in *Intake) plan(ctx context.Context, lib *os.Root, b *built) (*planned, e
 		if err := catalog.OpenMove(ctx, tx, p.move, at); err != nil {
 			return err
 		}
-		final := in.finalPath(p)
+		final := in.finalPath(b)
 		for _, f := range p.files() {
 			if _, err := tx.Exec(ctx, `UPDATE submission_files SET built_path = ?, built_hash = ?, built_size = ?
 				WHERE id = ? AND submission_id = ?`, []byte(filepath.Join(final, filepath.FromSlash(f.name))), f.hash, f.size,
@@ -1028,7 +1037,7 @@ func (in *Intake) replan(ctx context.Context, m catalog.Move) (*planned, error) 
 	for _, r := range rows {
 		byFile[r.file] = r
 	}
-	prefix := in.finalPath(p) + string(filepath.Separator)
+	prefix := in.finalPath(b) + string(filepath.Separator)
 	for _, f := range p.files() {
 		r, ok := byFile[f.file]
 		name, under := strings.CutPrefix(string(r.path), prefix)
@@ -1065,9 +1074,12 @@ func (p *planned) placeTracks() {
 	}
 }
 
-// finalPath is p's album directory on disk, under the library.
-func (in *Intake) finalPath(p *planned) string {
-	return filepath.Join(in.cfg.Library, filepath.FromSlash(path.Join(p.root, p.album.RelDir)))
+// home is b's album directory under the library.
+func (b *built) home() string { return path.Join(b.root, b.album.RelDir) }
+
+// finalPath is b's album directory on disk, under the library.
+func (in *Intake) finalPath(b *built) string {
+	return filepath.Join(in.cfg.Library, filepath.FromSlash(b.home()))
 }
 
 // makeParent makes the directories above p's album in the library.
@@ -1171,7 +1183,7 @@ func (in *Intake) closeAdmitted(ctx context.Context, tx *store.Tx, at int64, lib
 // gone, the journal entry stays open, and recovery syncs again before it
 // writes the rows.
 func (in *Intake) renameIn(lib *os.Root, p *planned) error {
-	if _, err := moveDir(fsys.RenameNoReplace, in.root, buildDir(p.sub), lib, path.Join(p.root, p.album.RelDir)); err != nil {
+	if _, err := moveDir(fsys.RenameNoReplace, in.root, buildDir(p.sub), lib, p.home()); err != nil {
 		return fmt.Errorf("move the album into the library: %w", err)
 	}
 	return nil
@@ -1180,7 +1192,7 @@ func (in *Intake) renameIn(lib *os.Root, p *planned) error {
 // syncMoved syncs the two directories p's rename changed, so the rows
 // recovery writes never commit over a rename that is not on disk.
 func (in *Intake) syncMoved(lib *os.Root, p *planned) error {
-	from, to, err := openParents(in.root, buildDir(p.sub), lib, path.Join(p.root, p.album.RelDir))
+	from, to, err := openParents(in.root, buildDir(p.sub), lib, p.home())
 	if err != nil {
 		return err
 	}

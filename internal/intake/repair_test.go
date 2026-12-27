@@ -3,7 +3,6 @@ package intake
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -71,22 +70,14 @@ func (f *admitFixture) pass(t *testing.T) int {
 // state, and cover hash.
 func repairs(t *testing.T, f *admitFixture, sub id.ID) []string {
 	t.Helper()
-	rows, err := f.h.Query(deadline(t), `SELECT r.kind, r.state, r.cover_hash FROM album_repairs r
-		JOIN albums a ON a.id = r.album_id WHERE a.submission_id = ? ORDER BY r.requested_at`, sub)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = rows.Close() }()
-	var out []string
-	for rows.Next() {
+	out, err := store.QueryAll(deadline(t), f.h, func(rows *sql.Rows) (string, error) {
 		var kind, state string
 		var hash []byte
-		if err := rows.Scan(&kind, &state, &hash); err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, repairLine(kind, state, hash))
-	}
-	if err := rows.Err(); err != nil {
+		err := rows.Scan(&kind, &state, &hash)
+		return repairLine(kind, state, hash), err
+	}, `SELECT r.kind, r.state, r.cover_hash FROM album_repairs r
+		JOIN albums a ON a.id = r.album_id WHERE a.submission_id = ? ORDER BY r.requested_at`, sub)
+	if err != nil {
 		t.Fatal(err)
 	}
 	return out
@@ -119,9 +110,8 @@ func fileSums(t *testing.T, dir string) map[string]string {
 		if err != nil {
 			return err
 		}
-		sum := sha256.Sum256(data)
 		rel, err := filepath.Rel(dir, name)
-		sums[rel] = fmt.Sprintf("%x", sum)
+		sums[rel] = fmt.Sprintf("%x", sha(data))
 		return err
 	})
 	if err != nil {
@@ -133,32 +123,26 @@ func fileSums(t *testing.T, dir string) map[string]string {
 // rowsOf is every row of table, each column printed, in id order.
 func rowsOf(t *testing.T, h *store.Handle, table string) []string {
 	t.Helper()
-	rows, err := h.Query(deadline(t), `SELECT * FROM `+table+` ORDER BY 1`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = rows.Close() }()
-	cols, err := rows.Columns()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out []string
-	for rows.Next() {
+	out, err := store.QueryAll(deadline(t), h, func(rows *sql.Rows) (string, error) {
+		cols, err := rows.Columns()
+		if err != nil {
+			return "", err
+		}
 		row := make([]any, len(cols))
 		into := make([]any, len(cols))
 		for i := range row {
 			into[i] = &row[i]
 		}
 		if err := rows.Scan(into...); err != nil {
-			t.Fatal(err)
+			return "", err
 		}
 		var line strings.Builder
 		for i, c := range cols {
 			fmt.Fprintf(&line, "%s=%x ", c, fmt.Sprint(row[i]))
 		}
-		out = append(out, line.String())
-	}
-	if err := rows.Err(); err != nil {
+		return line.String(), nil
+	}, `SELECT * FROM `+table+` ORDER BY 1`)
+	if err != nil {
 		t.Fatal(err)
 	}
 	return out
@@ -338,34 +322,33 @@ func rowsOfAlbum(t *testing.T, f *admitFixture, sub id.ID) []string {
 // files in the library by the hash it holds now.
 func assertBuiltRecorded(t *testing.T, f *admitFixture, sub id.ID, dir string, sums map[string]string) {
 	t.Helper()
-	rows, err := f.h.Query(deadline(t), `SELECT built_path, built_hash, built_size FROM submission_files
+	type record struct {
+		place, hash []byte
+		size        int64
+	}
+	records, err := store.QueryAll(deadline(t), f.h, func(rows *sql.Rows) (record, error) {
+		var r record
+		return r, rows.Scan(&r.place, &r.hash, &r.size)
+	}, `SELECT built_path, built_hash, built_size FROM submission_files
 		WHERE submission_id = ? AND built_path IS NOT NULL`, sub)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = rows.Close() }()
-	n := 0
-	for rows.Next() {
-		var place, hash []byte
-		var size int64
-		if err := rows.Scan(&place, &hash, &size); err != nil {
-			t.Fatal(err)
-		}
-		n++
-		rel, err := filepath.Rel(dir, string(place))
-		if err != nil {
-			t.Fatal(err)
-		}
-		info, err := os.Stat(string(place))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if fmt.Sprintf("%x", hash) != sums[rel] || size != info.Size() {
-			t.Errorf("the record of %s holds %d bytes and %x, the file %d and %s", rel, size, hash, info.Size(), sums[rel])
-		}
+	if len(records) != 3 {
+		t.Errorf("%d files recorded, want both tracks and the scan", len(records))
 	}
-	if n != 3 {
-		t.Errorf("%d files recorded, want both tracks and the scan", n)
+	for _, r := range records {
+		rel, err := filepath.Rel(dir, string(r.place))
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(string(r.place))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fmt.Sprintf("%x", r.hash) != sums[rel] || r.size != info.Size() {
+			t.Errorf("the record of %s holds %d bytes and %x, the file %d and %s", rel, r.size, r.hash, info.Size(), sums[rel])
+		}
 	}
 }
 

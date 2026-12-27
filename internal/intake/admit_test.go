@@ -17,7 +17,6 @@ import (
 	"github.com/glw907/dubplate/internal/engine/tagio"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
-	"github.com/glw907/dubplate/internal/intake/gate"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -258,11 +257,6 @@ func TestAdmitUnlisted(t *testing.T) {
 		t.Fatalf("%d track rows, want %d", len(got), len(want))
 	}
 	root := f.rootOf(t, c.id)
-	lib, err := os.OpenRoot(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = lib.Close() })
 	for i, w := range want {
 		r := got[i]
 		if string(r.relPath) != w.rel || r.title != w.title || r.artist != "Portishead" || r.disc != 1 || r.track != int64(i+1) {
@@ -280,13 +274,10 @@ func TestAdmitUnlisted(t *testing.T) {
 		if sum := sha256.Sum256(data); !bytes.Equal(sum[:], r.fileHash) || int64(len(data)) != r.size {
 			t.Errorf("track %d's file hashes to %x (%d bytes), row says %x (%d)", i, sum, len(data), r.fileHash, r.size)
 		}
-		check, err := gate.CheckFile(deadline(t), gate.StagedFile{Root: lib, Name: w.rel, Path: w.rel}, testLimits().policy, gate.UnitAlbum)
-		if err != nil {
-			t.Fatalf("decode track %d: %v", i, err)
-		}
+		decoded := decodedKey(t, filepath.Join(root, w.rel))
 		recorded := gateAudioKey(t, f, c.id, []string{"01.flac", "02.flac"}[i])
-		if !bytes.Equal(check.AudioKey, r.audioKey) || !bytes.Equal(r.audioKey, recorded) {
-			t.Errorf("track %d decodes to %x, row holds %x, the gate recorded %x", i, check.AudioKey, r.audioKey, recorded)
+		if !bytes.Equal(decoded, r.audioKey) || !bytes.Equal(r.audioKey, recorded) {
+			t.Errorf("track %d decodes to %x, row holds %x, the gate recorded %x", i, decoded, r.audioKey, recorded)
 		}
 		tags := mustTags(t, filepath.Join(root, w.rel))
 		if text(tags.Album) != "Dummy" || text(tags.AlbumArtist) != "Portishead" || text(tags.Title) != w.title {
@@ -359,18 +350,14 @@ func TestAdmitterIsNotWokenByItsOwnWrites(t *testing.T) {
 	f := newAdmitFixture(t)
 	m := member(t, f.h)
 	f.acceptedUnlisted(t, m, []string{"Mysterons", "Sour Times"}, meteredAlbum(t)...)
-	select {
-	case <-f.s.admitWake:
-	default:
+	if !poked(f.s.admitWake) {
 		t.Fatal("reaching accepted left no poke for the admitter")
 	}
 	if n := f.admitAll(t); n != 1 {
 		t.Fatalf("admitter took %d, want 1", n)
 	}
-	select {
-	case <-f.s.admitWake:
+	if poked(f.s.admitWake) {
 		t.Error("the admitter's own writes left a poke waiting")
-	default:
 	}
 }
 
