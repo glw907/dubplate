@@ -609,7 +609,7 @@ Items that wait for work on a named path.
 
 - [ ] **#363** Fade a switch while its write is out `#bug` `#upload` *(2026-12-16)*
   `web/src/lib/styles/components.css:404` fades an `aria-disabled` `.btn` but not a `.toggle`, so a switch looks live while a write is out; the covers page's switches share it. Found by `uploader-states` (PR #107).
-  Placement: on touch `web/src/lib/styles/components.css`.
+  Placement: on touch `web/src/lib/styles/buttons.css`.
 
 - [ ] **#364** Send `missing_tracks` for an admitted album `#bug` `#upload` *(2026-12-16)*
   `get_submission` reads `missing_tracks` and `missing_count` only while a submission is `accepted` (`countColumns`, `internal/intake/service.go`), so an admitted album with tracks missing answers none and the page's "In this library, with 20 of 24 tracks" line and list never reach a member, where the spec says "accepted or admitted". It is a one-line change plus `openapi.yaml`'s text. Found by `uploader-states` (PR #107) and `admit-matched` (PR #109).
