@@ -430,7 +430,7 @@ func TestDropUnverified(t *testing.T) {
 func TestRunPicturesScrubsTheEnvironment(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "rclone")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$DUBPLATE_ARGS_OUT\"\nenv > \"$DUBPLATE_ENV_OUT\"\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$DUBPLATE_ARGS_OUT\"\nprintenv > \"$DUBPLATE_ENV_OUT\"\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -488,7 +488,7 @@ func TestRunPicturesScrubsTheEnvironment(t *testing.T) {
 func TestCopyPicturesListsScrubbed(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "rclone")
-	script := "#!/bin/sh\nif [ \"$1\" = lsjson ]; then env > \"$DUBPLATE_ENV_OUT\"; echo '[{\"Name\":\"ab\",\"IsDir\":true,\"Size\":-1}]'; fi\n"
+	script := "#!/bin/sh\nif [ \"$1\" = lsjson ]; then printenv > \"$DUBPLATE_ENV_OUT\"; echo '[{\"Name\":\"ab\",\"IsDir\":true,\"Size\":-1}]'; fi\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

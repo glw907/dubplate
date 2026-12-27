@@ -1,0 +1,141 @@
+/*
+ * A page's frame: its title rule, its measure, the space between its
+ * blocks, the printed objects on it, and the focus ring.
+ */
+
+/*
+ * The label rule under the title: a 3px line, a 2px gap, a 1px line.
+ * Preflight's `border-box` counts both borders inside the 6px height.
+ */
+@utility page-title {
+  :where(&)::after {
+    content: '';
+    display: block;
+    margin-top: 4px;
+    height: 6px;
+    border-top: 3px solid var(--color-base-content);
+    border-bottom: 1px solid var(--color-base-content);
+  }
+}
+
+/*
+ * The content measure (W3.2, W3.9): the one capped, centered width a
+ * page's `main` and the signed-in header's inner row both take. No
+ * rule, alert, or list stretches past it, and the two never drift
+ * apart. W3.9 puts `--content-measure` and `--content-gutter` first in
+ * the rule, where one call site can override either without touching
+ * this scale. Both call sites share the gutter as their inline
+ * padding. That puts the mark's left edge on the page title's left
+ * edge. Call sites: `main` in every route under `web/src/routes/` and
+ * the header's inner row in `SiteHeader.svelte`; each sets its
+ * vertical padding.
+ */
+@utility content-measure {
+  :where(&) {
+    --content-measure: 40rem;
+    /* 16px at 320px, 32px from 640px, so a phone keeps its width for content. */
+    --content-gutter: clamp(1rem, 5vw, 2rem);
+    max-width: var(--content-measure);
+    margin-inline: auto;
+    padding-inline: var(--content-gutter);
+  }
+}
+
+/*
+ * Section rhythm (W3.9): one flow primitive a page's vertical blocks
+ * share, rather than a margin authored per element. Text right after
+ * the title belongs to it and sits tight (W3.9), and every other pair
+ * takes the larger default so a list, a form, and a trailing alert
+ * never crowd the control above them. A `section` after the title
+ * carries a heading (the login page's sent moment), so it takes
+ * the large default and its heading's line stays tight, the same rule
+ * one level down. Named `flow`, not `stack`: DaisyUI's `.stack` is a
+ * layered-card grid whose children share one cell, and the collision
+ * once laid an appended sibling over the paragraph above it. Call
+ * sites: `main` in every route under `web/src/routes/`.
+ */
+@utility flow {
+  :where(&) > :where(* + *) {
+    margin-top: var(--flow-space, 1.5rem);
+  }
+
+  :where(&) > :where(.page-title + *) {
+    margin-top: 0.5rem;
+  }
+
+  :where(&) > :where(.page-title + section) {
+    margin-top: var(--flow-space, 1.5rem);
+  }
+}
+
+/*
+ * The named spaces a `flow` block takes in place of its 1.5rem default:
+ * tight (.25rem) holds a name and its note together, row (.5rem) parts
+ * in a row, heading (.75rem) a heading to its content, and 1rem a form
+ * and the uploads list. Each sets the property `flow` reads, so it also
+ * reaches a nested `flow` that sets none of its own.
+ */
+@utility flow-tight {
+  :where(&) {
+    --flow-space: 0.25rem;
+  }
+}
+
+@utility flow-row {
+  :where(&) {
+    --flow-space: 0.5rem;
+  }
+}
+
+@utility flow-heading {
+  :where(&) {
+    --flow-space: 0.75rem;
+  }
+}
+
+@utility flow-1rem {
+  :where(&) {
+    --flow-space: 1rem;
+  }
+}
+
+@layer utilities {
+  /*
+   * The one focus rule: every focusable element's `:focus-visible`
+   * ring is a 2px `--ink-primary` outline at a 2px offset, overriding
+   * DaisyUI's per-button `--btn-color` outline. The skip target
+   * suppresses its own ring alone (W3.6): a `main` element takes focus
+   * only when a skip link targets it, and the link itself still shows
+   * the ring.
+   */
+  :where(:focus-visible) {
+    outline: 2px solid var(--ink-primary);
+    outline-offset: 2px;
+  }
+
+  :where(main:focus-visible) {
+    outline: none;
+  }
+
+  /*
+   * The framed object: a card, an alert, a list, a menu's panel, a
+   * dialog's box, or anything marked `printed` (a table's frame, a cover,
+   * a thumbnail) takes the keyline width and the 3px printed shadow. The
+   * element keeps its own border color and corner.
+   */
+  :where(.card, .alert, .list, .menu-panel, .modal-box, .printed) {
+    box-shadow: 3px 3px 0 0
+      color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent);
+    border-width: var(--border);
+    border-style: solid;
+  }
+
+  :where(.card, .list, .menu-panel, .modal-box) {
+    border-color: var(--keyline-base);
+  }
+
+  /* A section's first line sits tight under its heading. */
+  :where(section > h2 + *) {
+    margin-top: 0.25rem;
+  }
+}

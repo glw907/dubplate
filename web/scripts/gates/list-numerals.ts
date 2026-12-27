@@ -1,7 +1,7 @@
 /**
  * The list-numeral check. A numbered or ranked list marks each row with
  * a numeral, and every numeral takes the one `list-number` utility
- * (`src/lib/styles/components.css`): mono, tabular, semibold, and
+ * (`src/lib/styles/words.css`): mono, tabular, semibold, and
  * start-aligned, so the numerals of every list sit on the list's left
  * edge and read as the same marker. A numeral that hand-rolls its own
  * type (`font-mono text-[13px] text-end`) drifts from that, as two did

@@ -11,6 +11,7 @@
  */
 import type { BrowserContext, Locator, Page } from 'playwright';
 import { API_REFUSALS, GENERIC_FAILURE, RETRY_CONTROL } from '../../src/lib/copy/deck.ts';
+import { imagesLoaded } from './pictures.ts';
 import {
   action,
   alertText,
@@ -200,6 +201,7 @@ const SCENES: Scene[] = [
     async arrange(page) {
       const lines = await linesOf(page);
       const count = await page.getByText('4 albums', { exact: true }).count();
+      await imagesLoaded(page);
       const covers = await page.locator('main img').evaluateAll((all) => all.map((img) => (img as HTMLImageElement).naturalWidth > 0));
       const squares = await page.locator('main .thumb').evaluateAll((all) => all.map((el) => [el.getBoundingClientRect().width, el.getBoundingClientRect().height]));
       return {

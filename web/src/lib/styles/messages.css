@@ -1,0 +1,61 @@
+/* What the app says back: the alert, its tinted form, and the focus halo inside one. */
+
+@layer utilities {
+  /* An alert is a color-filled object: `buttons.css` says which objects take this keyline. */
+  :where(.alert) {
+    --alert-border-color: var(--keyline-fill);
+  }
+
+  /*
+   * A colored fill (a solid status alert; `Alert.svelte`'s tinted
+   * panels sit near base-100) can sit under 3:1 against the ring, so a
+   * focusable inside one takes a page-colored halo under it: 6px of
+   * base-100 fills the offset gap and reaches 2px past the ring's outer
+   * edge (W9.1's halo, the mechanism VI gives the header).
+   * Every rule here shares zero specificity, so the later declaration
+   * wins: this file follows `buttons.css` and `fields.css`, which set
+   * each `box-shadow` a focusable carries (the button's printed shadow,
+   * the flat buttons' none, the inputs' inset), so the halo replaces it
+   * while focused.
+   */
+  :where(.alert :focus-visible:not(:is(.input, .select, .textarea) *)) {
+    box-shadow: 0 0 0 6px var(--color-base-100);
+  }
+
+  /*
+   * A field in an alert draws its ring on the field itself, which for
+   * a `<label class="input">` is the label around the focused input,
+   * so the halo goes on the field and never on the input inside it.
+   */
+  :where(.alert :is(.input, .select, .textarea, .file-input):focus-within) {
+    box-shadow: 0 0 0 6px var(--color-base-100);
+  }
+
+  /*
+   * A tinted alert (VI's "Refinement": solid red stays the primary
+   * action's). DaisyUI's `alert-soft` mixes the status fill 8 percent
+   * into base-100 and sets its text in the raw fill; text here takes
+   * base-content, and the border takes the tone's ink, so a status
+   * with no ink (the plain alert) borders in the base keyline.
+   */
+  :where(.alert-soft) {
+    color: var(--color-base-content);
+    --alert-border-color: var(--alert-ink, var(--keyline-base));
+  }
+
+  :where(.alert-info) {
+    --alert-ink: var(--ink-info);
+  }
+
+  :where(.alert-success) {
+    --alert-ink: var(--ink-accent);
+  }
+
+  :where(.alert-warning) {
+    --alert-ink: var(--ink-warning);
+  }
+
+  :where(.alert-error) {
+    --alert-ink: var(--ink-error);
+  }
+}
