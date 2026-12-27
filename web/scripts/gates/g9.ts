@@ -27,6 +27,9 @@
  *   fill whose own contrast identifies the object (VI's dark keylines).
  * - `--color-base-content` against `--selection-ground`, the
  *   `color-mix()` in OKLab resolved here, at 4.5:1.
+ * - `--color-base-content` against `interaction.css`'s
+ *   `--color-tile-hover`, the fill a hovered or focused tile takes, at
+ *   4.5:1.
  *
  * `label`'s `--color-secondary` and `label-night`'s `--color-neutral`
  * are fill-only (`FILL_ONLY_EXCLUSIONS` below, VI "Themes"): excluded from
@@ -494,18 +497,31 @@ function readLabelColor(violations: string[]): string | null {
   return m[1].trim();
 }
 
+const INTERACTION_FILE = `${THEMES_DIR}/interaction.css`;
+const TILE_HOVER_RE = /--color-tile-hover:\s*([^;]+);/;
+
+function readTileHover(violations: string[]): string | null {
+  const m = TILE_HOVER_RE.exec(readFileSync(INTERACTION_FILE, 'utf8'));
+  if (!m) {
+    violations.push(`g9: ${INTERACTION_FILE}: --color-tile-hover is missing, contrast cannot be measured`);
+    return null;
+  }
+  return m[1].trim();
+}
+
 /**
  * The closed list's size, per composed theme (DL R2.6, R-5ciii3): 8
  * `-content` pairs + 3 `--color-base-content` rows + 7 direct-text
  * colors (the eighth, per theme, is fill-only and carries a marker
- * instead) + 5 inks x 3 bases + 3 keyline rows + 1 selection row + 3
- * `.label` rows (one per base) = 40, times 2 composed themes = 80.
+ * instead) + 5 inks x 3 bases + 3 keyline rows + 1 selection row + 1
+ * tile row + 3 `.label` rows (one per base) = 41, times 2 composed
+ * themes = 82.
  * Pinned to the literal rather than derived from `CONTENT_PAIRS`,
  * `BASES`, `DL_R2_6_DIRECT_TEXT_COLORS`, `VI_FILL_ONLY`, or
  * `INK_NAMES`, so a deletion from any of them is caught instead of
  * silently shrinking this count to match.
  */
-const EXPECTED_MEASURED_PAIRS = 80;
+const EXPECTED_MEASURED_PAIRS = 82;
 
 export interface Report {
   violations: string[];
@@ -545,6 +561,7 @@ export function run(): Report {
   const inkRules = readInkRules(violations);
   const surfaceRules = readSurfaceRules(violations);
   const labelColorRaw = readLabelColor(violations);
+  const tileHoverRaw = readTileHover(violations);
   let measuredPairs = 0;
 
   for (const composed of COMPOSED_NAMES) {
@@ -676,6 +693,25 @@ export function run(): Report {
         lines
       );
       measuredPairs++;
+    }
+
+    if (tileHoverRaw !== null) {
+      const tileHover = resolveOklabMix(tileHoverRaw, palette);
+      if (tileHover === null) {
+        violations.push(`g9: ${composed}: --color-tile-hover "${tileHoverRaw}" is not an OKLab color-mix of two palette colors`);
+      } else if (baseContentDecl) {
+        checkFloor(
+          `${composed} (--color-tile-hover ${tileHover})`,
+          '--color-base-content',
+          baseContentDecl.value,
+          tileHover,
+          null,
+          false,
+          violations,
+          lines
+        );
+        measuredPairs++;
+      }
     }
 
     if (labelColorRaw !== null) {

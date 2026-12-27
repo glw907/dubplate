@@ -153,19 +153,20 @@ live region.
   <nav aria-label={MEMBER_STATE.nav_label} class="content-measure max-sm:hidden">
     <ul class="place-bar">
       {#each PLACES as { href, label } (href)}
-        <li><a {href} class="nav-place hover:bg-neutral-content/8 hover:text-neutral-content" aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a></li>
+        <li><a {href} class="nav-place" aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a></li>
       {/each}
       {#if me.admin}
         <li class="ms-auto flex">
           <Menu
             id="admin-menu"
             current={onAdminPage}
-            triggerClass="nav-place group gap-1.5 hover:bg-neutral-content/8 hover:text-neutral-content"
+            triggerClass="nav-place group gap-1.5"
             panelClass="top-full mt-1.5 p-1.5"
           >
             {#snippet trigger()}
               {MEMBER_STATE.nav_admin}
-              <span class="transition-transform duration-200 group-aria-expanded:rotate-180"><Icon name="caret-down" size={16} /></span>
+              <span class="group-aria-expanded:hidden"><Icon name="caret-down" size={16} /></span>
+              <span class="hidden group-aria-expanded:inline"><Icon name="caret-up" size={16} /></span>
             {/snippet}
             {#snippet items()}{@render menuPlaces(ADMIN_PLACES)}{/snippet}
           </Menu>

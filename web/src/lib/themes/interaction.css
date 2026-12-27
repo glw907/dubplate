@@ -1,0 +1,22 @@
+/*
+ * The interaction tokens: the two lengths, the two curves, and the
+ * three fills the visual identity spec's interaction tables name.
+ * They are Tailwind theme variables, so markup can write
+ * `duration-object` or `bg-tint`, and they sit in a file of their own
+ * because G2 holds the palette files to exact sets of names.
+ *
+ * `currentColor` in a tint resolves where the tint is painted, so one
+ * token reads on the page and on the dark header bar. A tile paints
+ * over a frame, so its fill is opaque.
+ */
+
+@theme {
+  --ease-object: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --transition-duration-state: 200ms;
+  --transition-duration-object: 300ms;
+  --default-transition-duration: var(--transition-duration-state);
+  --default-transition-timing-function: var(--ease-out);
+  --color-tint: color-mix(in oklab, currentColor 8%, transparent);
+  --color-tint-press: color-mix(in oklab, currentColor 14%, transparent);
+  --color-tile-hover: color-mix(in oklab, var(--color-base-content) 8%, var(--color-base-100));
+}

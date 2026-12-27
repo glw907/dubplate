@@ -102,7 +102,7 @@ part of the page while the note was on its way.
     <button
       bind:this={button}
       type="button"
-      class="group btn -mt-3.5 -me-2 btn-ghost px-3 @max-md:btn-square"
+      class="btn -mt-3.5 -me-2 btn-ghost px-3 @max-md:btn-square"
       aria-labelledby={`${actionId} ${titleId}`}
       aria-expanded={open}
       aria-controls={open ? panelId : undefined}
@@ -111,9 +111,7 @@ part of the page while the note was on its way.
     >
       <span id={actionId} class="@max-md:sr-only">{album.note === '' ? MEMBER_STATE.al_write : MEMBER_STATE.al_edit}</span>
       <span class="@md:hidden"><Icon name="pencil-simple" size={20} /></span>
-      <span class="ms-1 transition-transform duration-200 group-aria-expanded:rotate-180 @max-md:hidden"
-        ><Icon name="caret-down" size={16} /></span
-      >
+      <span class="ms-1 @max-md:hidden"><Icon name={open ? 'caret-up' : 'caret-down'} size={16} /></span>
     </button>
   {/snippet}
 </ListRow>
