@@ -72,22 +72,19 @@ func (in *Intake) startup(ctx context.Context) error {
 // extracted member. Loose files are their received uploads, less the
 // failing tracks an accepted separate-tracks submission dropped and its
 // held tracks, which staging keeps but a submission can go in without. An
-// archive is its upload until its verdict, and from the verdict that
-// leaves checking for matching or accepted, its kept members, never the
-// archive again; pushed_back and match_unavailable keep what matching
-// kept. It runs with stagedSetArgs.
+// archive is its upload until its verdict, and in the unpackedStates its
+// kept members, never the archive again. It runs with stagedSetArgs.
 var stagedSet = `SELECT s.id, f.id, f.rel_path, f.size, s.container = ?1 AND f.role != ?2
 	FROM submissions s JOIN submission_files f ON f.submission_id = s.id
 	WHERE ` + openSubmission + ` AND f.verdict IS NULL AND (
 		(s.container = ?3 AND f.received_at IS NOT NULL)
 		OR (s.container = ?1 AND s.state IN (?4, ?5, ?6)
 			AND f.role = ?2 AND f.received_at IS NOT NULL)
-		OR (s.container = ?1 AND s.state IN (?7, ?8, ?9, ?10) AND f.role != ?2))
+		OR (s.container = ?1 AND s.state IN (` + sqlStates(unpackedStates) + `) AND f.role != ?2))
 	ORDER BY s.id, f.rel_path`
 
 var stagedSetArgs = []any{gate.ContainerZip, roleArchive, gate.ContainerFiles,
-	stateUploading, stateChecking, stateCheckUnfinished,
-	stateMatching, statePushedBack, stateMatchUnavailable, stateAccepted}
+	stateUploading, stateChecking, stateCheckUnfinished}
 
 // reconcile expires every open submission one of whose staged files is
 // missing or shorter than its row's size, with a reason naming each.

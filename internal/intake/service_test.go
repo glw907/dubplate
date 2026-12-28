@@ -26,7 +26,8 @@ import (
 func newTestService(t *testing.T) (*store.Handle, *Service) {
 	t.Helper()
 	h, s := newTestSubmissions(t)
-	return h, &Service{subs: s, limits: func(context.Context) (limits, error) { return testLimits(), nil }}
+	in := &Intake{cfg: Config{Settings: Settings{windows: func(context.Context) (windows, error) { return testWindows, nil }}}}
+	return h, &Service{in: in, subs: s, limits: func(context.Context) (limits, error) { return testLimits(), nil }}
 }
 
 // actorOf is the network actor a verified session for uploader builds.
@@ -673,6 +674,7 @@ func TestServiceActionsFromEveryState(t *testing.T) {
 			stateUploading:        stateCancelled,
 			stateCheckUnfinished:  stateCancelled,
 			statePushedBack:       stateCancelled,
+			stateAsked:            stateCancelled,
 			stateMatchUnavailable: stateCancelled,
 		},
 	}

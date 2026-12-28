@@ -168,12 +168,7 @@ func TestStartupTreatsTheProbeStatesAsMatching(t *testing.T) {
 			f := newIntakeFixture(t)
 			m := member(t, f.h)
 			probed := func(archive []byte) createdSubmission {
-				c := f.checkingWith(t, m, zipped(gate.UnitAlbum, archive), archive)
-				f.in.check(deadline(t), c.id)
-				if err := f.s.commitProbe(deadline(t), c.id, probeOutcome{to: st}); err != nil {
-					t.Fatalf("fixture: %v", err)
-				}
-				return c
+				return f.probedTo(t, m, st, zipped(gate.UnitAlbum, archive), archive)
 			}
 			whole, cut := twoTrackZIP(t), twoTrackZIP(t)
 			kept, truncated := probed(whole), probed(cut)
