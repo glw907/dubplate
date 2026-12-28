@@ -1207,24 +1207,27 @@ visible enough is the coherence read's. Src: WM `tokens.css:156-181`.
 
 **W9.2 (focus parity).** `R` svelte-reviewer, with a narrow static half.
 Every hand-authored `:hover` has a sibling `:focus-visible` or
-`:focus-within` in the same source. The static rule reads hand-authored
+`:focus-within` in the same source, and both arrive over the same 200 ms,
+or 300 ms for an object that moves. The static rule reads hand-authored
 CSS only, and W5.7 keeps scoped blocks thin, so most hover states are
 Tailwind `hover:` utilities the rule cannot see. The reviewer is the
 enforcement, the gate is the narrow net, and W12.4's `focus-renders`
 proves the ring paints. Src: AUD:76; RULES `static/focus-parity.ts:12-16`.
 
-**W9.3 (the motion band).** `R` svelte-reviewer, with `G`
+**W9.3 (the two motion lengths).** `R` svelte-reviewer, with `G`
 reduced-motion-honored. Every transition and animation **dubplate
-authors** lands in 150 to 250ms; `transition: all` never ships, because
-it re-animates every property a later edit adds. The band binds authored
+authors** takes one of two lengths: 200 ms for a change of state and
+300 ms for an object's movement, the two tokens in
+`web/src/lib/themes/interaction.css`. `transition: all` never ships, because
+it re-animates every property a later edit adds. The lengths bind authored
 CSS, not the built sheet: DaisyUI's sheet carries hundreds of durations
-outside the band and one reduced-motion block, and a rule reading the
+of other lengths and one reduced-motion block, and a rule reading the
 built sheet would fire on all of them, which W12.2 rules a
 gate-integrity defect. Authored motion is gated behind
 `prefers-reduced-motion` in one closing block per sheet, and the comment
 says what survives. **The guarantee that reduced motion is honored is
 rendered, not static**: a global kill switch covers the vendor rules too,
-it is the one unlayered rule, declared `!important` in
+it sets every duration and delay to 0 s, it is the one unlayered rule, declared `!important` in
 `daisyui-overrides.css` and pinned by W5.8, and the rendered gate
 verifies it under Playwright's `reducedMotion: 'reduce'` emulation. A static rule can prove a media
 block exists and nothing more, which is the failure cairn's pre-mortem
