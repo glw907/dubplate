@@ -145,8 +145,7 @@ live region.
           {/snippet}
         </Menu>
       </nav>
-      <!-- The margin puts the panel's top edge level with the Menu panel's beside it. -->
-      <PopoverMenu id="theme-menu" kind="choices" label={MEMBER_STATE.nav_theme} panelClass="mt-4 p-1.5">
+      <PopoverMenu id="theme-menu" kind="choices" label={MEMBER_STATE.nav_theme}>
         {#snippet trigger()}<Icon name={theme.night ? 'moon' : 'sun'} />{/snippet}
         {#snippet items(close)}
           {#each THEMES as { palette, label } (palette)}

@@ -15,7 +15,6 @@ panel centered over a dimmed page.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { ClassValue } from 'svelte/elements';
   import { afterNavigate } from '$app/navigation';
 
   interface Props {
@@ -25,16 +24,12 @@ panel centered over a dimmed page.
     kind: 'links' | 'choices';
     /** Names the panel, and the button too, which may show only an icon. */
     label: string;
-    /** The button's classes, in place of the square icon button's. */
-    triggerClass?: ClassValue;
-    /** Classes the panel adds, such as its width. */
-    panelClass?: ClassValue;
     trigger: Snippet;
     /** The items; `close` shuts the panel and sends focus back to the button. */
     items: Snippet<[close: () => void]>;
   }
 
-  let { id, kind, label, triggerClass = 'btn btn-square btn-ghost', panelClass, trigger, items }: Props = $props();
+  let { id, kind, label, trigger, items }: Props = $props();
 
   const panelId = $derived(`${id}-panel`);
 
@@ -84,7 +79,7 @@ panel centered over a dimmed page.
   bind:this={button}
   {id}
   type="button"
-  class={triggerClass}
+  class="btn btn-square btn-ghost"
   aria-label={label}
   aria-haspopup={kind === 'choices' ? 'menu' : undefined}
   popovertarget={panelId}
@@ -99,7 +94,7 @@ panel centered over a dimmed page.
   popover="auto"
   role={kind === 'choices' ? 'menu' : 'list'}
   aria-label={label}
-  class={['dropdown dropdown-end menu min-w-48 rounded-box bg-base-100 text-base-content', panelClass]}
+  class="dropdown dropdown-end menu mt-4 min-w-48 rounded-box bg-base-100 p-1.5 text-base-content"
   ontoggle={focusCurrent}
   onkeydown={walk}
   onfocusout={leave}

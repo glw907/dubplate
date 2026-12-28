@@ -23,33 +23,19 @@
   :where(.menu[popover]) {
     scale: none;
     animation: none;
-    transition: opacity var(--transition-duration-state) var(--ease-out);
-    transition-property: opacity, display, overlay;
-    transition-behavior: allow-discrete;
+    transition-duration: var(--transition-duration-state);
+    transition-timing-function: var(--ease-out);
   }
 
   /*
-   * Its items tint with their own ink, as a flat button does
-   * (`buttons.css`), and show the ring daisyUI drops.
+   * Its items tint in `buttons.css`. A pressed one keeps its ink there
+   * too, where daisyUI would turn it over on a neutral fill.
    */
   :where(.menu[popover] li > :is(a, button)) {
     transition-duration: var(--transition-duration-state);
     transition-timing-function: var(--ease-out);
 
-    &:where(:focus-visible) {
-      outline: 2px solid var(--ink-primary);
-      outline-offset: 2px;
-      background-color: var(--color-tint);
-    }
-
-    @media (hover: hover) {
-      &:where(:hover) {
-        background-color: var(--color-tint);
-      }
-    }
-
-    &:where(:active) {
-      background-color: var(--color-tint-press);
+    &:where(:active:not([aria-current])) {
       color: inherit;
       background-image: none;
     }

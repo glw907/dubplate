@@ -1,6 +1,6 @@
 /**
  * The signed-in header's navigation rows: the member mockup's three
- * header scenes, how its two menus behave, and who sees the admin pages.
+ * header scenes, how its three menus behave, and who sees the admin pages.
  * Each signs in through a freshly minted link and reads `get_me` from the
  * real server, except where a row answers that one call itself to stand
  * up a failed, refused, or late read. The scene rows write a screenshot
@@ -13,7 +13,7 @@ import { COVERS_TITLE } from '../../src/lib/copy/covers.ts';
 import { MEMBER_STATE } from '../../src/lib/copy/memberstate.ts';
 import { APP_PASSWORDS_TITLE, LISTENING_VOLUME_TITLE, MEMBERS_APP_PASSWORDS_TITLE } from '../../src/lib/copy/playback.ts';
 import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
-import { SESSION_COOKIE, appears, captureScene, guardedRow, openAs, printedFrame, resolvedColor, same, showsHeading, type Kit } from './rows.ts';
+import { SESSION_COOKIE, afterFrames, appears, captureScene, guardedRow, openAs, printedFrame, resolvedColor, same, showsHeading, type Kit } from './rows.ts';
 
 const SCENE_DIR = 'rendered-captures/site-header';
 
@@ -499,12 +499,15 @@ export async function headerRows(kit: Kit): Promise<void> {
     };
     const focused = () => page.evaluate(() => document.activeElement?.id || (document.activeElement?.textContent ?? '').trim());
     // A press that closes the panel fires its events a task later, so each read waits for the state it wants.
-    const settles = (open: boolean) =>
-      page
+    const settles = async (open: boolean) => {
+      const done = await page
         .waitForFunction((want) => document.querySelector('#theme-menu-panel')?.matches(':popover-open') === want, open, { timeout: 2_000 })
-        .then(() => page.waitForTimeout(250))
         .then(() => true)
         .catch(() => false);
+      await afterFrames(page);
+      await panel.evaluate((el) => Promise.allSettled(el.getAnimations().map((a) => a.finished)));
+      return done;
+    };
     const problems: string[] = [];
     const want = (what: string, got: unknown, wanted: unknown) => {
       if (!same(got, wanted)) problems.push(`${what}: ${JSON.stringify(got)} (want ${JSON.stringify(wanted)})`);

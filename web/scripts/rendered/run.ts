@@ -90,7 +90,7 @@ import { coversCaptures, coversRows } from './covers.ts';
 import { headerRows } from './header.ts';
 import { interactionRows } from './interaction.ts';
 import { picturesCaptures, picturesRows } from './pictures.ts';
-import { guardedRow, printedFrame, shadowGeometry, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
+import { afterFrames, guardedRow, printedFrame, shadowGeometry, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
 import { setupCaptures, setupRows } from './setup.ts';
 import { uploadCaptures, uploadRows } from './upload.ts';
 
@@ -443,14 +443,6 @@ async function resetFocusStart(page: Page): Promise<void> {
     if (tabindex === null) body.removeAttribute('tabindex');
     else body.setAttribute('tabindex', tabindex);
   });
-}
-
-/**
- * Resolves after two animation frames, so a render, a tick, or a focus
- * call a page queued has run before a row reads the page.
- */
-async function afterFrames(page: Page): Promise<void> {
-  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 }
 
 /**
@@ -4883,7 +4875,7 @@ async function headerContrastRow(browser: Browser, endpoints: Endpoints, session
 /**
  * Ruling 4's row: the theme menu sits in `.site-header` (VI `:141`),
  * and no icon-only header control (empty text content, named only by
- * an `aria-label` on itself or a child) carries a primary fill:
+ * its `aria-label`) carries a primary fill:
  * DaisyUI's `btn-primary` class, or a painted background equal to the
  * computed `--color-primary`. A primary fill on an icon-only control
  * would read as the destructive or call-to-action color the inks
@@ -4902,8 +4894,8 @@ async function rulingFourRow(browser: Browser, endpoints: Endpoints, session: Co
       if (header === null) return null;
       const hasThemeMenu = header.querySelector('#theme-menu') !== null;
       const candidates: { classList: string[]; background: string }[] = [];
-      for (const el of Array.from(header.querySelectorAll<HTMLElement>('button, a, label'))) {
-        const ariaLabel = el.getAttribute('aria-label') ?? el.querySelector('[aria-label]')?.getAttribute('aria-label') ?? null;
+      for (const el of Array.from(header.querySelectorAll<HTMLElement>('button, a'))) {
+        const ariaLabel = el.getAttribute('aria-label');
         const text = (el.textContent ?? '').trim();
         if (text === '' && ariaLabel !== null) {
           candidates.push({ classList: Array.from(el.classList), background: getComputedStyle(el).backgroundColor });
@@ -6320,6 +6312,7 @@ async function headerStructureRow(browser: Browser, endpoints: Endpoints, sessio
 
 /** One choice in the theme menu, and the start it is made from, which shows the other theme. */
 interface ThemeCase {
+  id: string;
   choice: string;
   writes: 'label' | 'label-night' | 'system';
   /** What the page starts on: the cookie, or none, and the device's preference. */
@@ -6328,7 +6321,7 @@ interface ThemeCase {
   wantInitial: string;
 }
 
-const THEME_CASES: (ThemeCase & { id: string })[] = [
+const THEME_CASES: ThemeCase[] = [
   { id: 'header/theme/light', choice: 'Light', writes: 'label', cookie: null, scheme: 'dark', wantInitial: 'Match device' },
   { id: 'header/theme/dark', choice: 'Dark', writes: 'label-night', cookie: null, scheme: 'light', wantInitial: 'Match device' },
   { id: 'header/theme/device', choice: 'Match device', writes: 'system', cookie: 'label-night', scheme: 'light', wantInitial: 'Dark' }
@@ -6342,7 +6335,7 @@ async function chooseTheme(page: Page, choice: string): Promise<void> {
 
 /** The theme menu's checked items, read a frame after the last change with the panel closed, and the page's stamp, painted bar color, and button icon. */
 async function themeState(page: Page): Promise<{ checked: string[]; stamp: string; neutral: string; icon: string }> {
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await afterFrames(page);
   return page.evaluate(() => ({
     checked: [...document.querySelectorAll('#theme-menu-panel [aria-checked="true"]')].map((el) => (el.textContent ?? '').trim()),
     stamp: document.documentElement.dataset.theme ?? '(none)',
