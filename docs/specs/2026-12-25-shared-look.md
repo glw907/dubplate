@@ -3,6 +3,7 @@
 Initiative: dubplate-server
 Status: approved. Geoff approved it on 2026-12-25 by answering "1" to "Do you approve the shared look spec, and with
 option 1 or 2?"
+Merge rule: deviation
 
 ## Intent
 
@@ -465,6 +466,7 @@ The server takes no password, so it never binds wider. The `Makefile` comment ab
 
 Name: name-menu
 Tier: ask
+Wait: the new name menu.
 Files: `web/src/lib/components/SiteHeader.svelte`, `web/src/lib/components/PopoverMenu.svelte`, `web/src/lib/api/me.svelte.ts`, `web/src/lib/copy/memberstate.ts`, `web/src/lib/styles/*.css`, `web/scripts/rendered/*.ts`, `cmd/dubplate-server/rendered*_test.go`, `docs/specs/2026-09-24-visual-identity-design.md`
 Parent: theme-menu
 Hold: browser-engines
@@ -490,6 +492,7 @@ App passwords and Sign out. A long name is cut on screen and whole for a screen 
 
 Name: one-row-header
 Tier: ask
+Wait: the one-row header.
 Files: `web/src/lib/components/SiteHeader.svelte`, `web/src/lib/themes/interaction.css`, `web/src/lib/styles/*.css`, `web/scripts/gates/g9.ts`, `web/scripts/rendered/*.ts`, `cmd/dubplate-server/rendered*_test.go`, `docs/specs/2026-09-24-visual-identity-design.md`, `docs/specs/2026-09-12-web-surface-standard.md`
 Parent: name-menu
 
