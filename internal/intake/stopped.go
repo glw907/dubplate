@@ -22,39 +22,32 @@ import (
 // records. Like admission_failed, it is not a state.
 const eventAdmissionRetried = "admission_retried"
 
-// A stoppedEntry is the open journal entry of a submission, as a write
-// that settles it reads it.
-type stoppedEntry struct {
-	move id.ID
-	// home is the album's directory under the library.
-	home string
-}
-
-// openEntry reads submission sub's open journal entry in tx. It returns
+// openEntry reads submission sub's open journal entry in tx, and home,
+// the directory under the library it admits the album to. It returns
 // errNotFound for no such submission, and a not_waiting refusal for one
 // with no open entry.
-func openEntry(ctx context.Context, tx *store.Tx, sub id.ID) (stoppedEntry, error) {
-	var move sql.Null[id.ID]
+func openEntry(ctx context.Context, tx *store.Tx, sub id.ID) (entry id.ID, home string, err error) {
+	var open sql.Null[id.ID]
 	var build, final, root []byte
-	err := tx.QueryRow(ctx, `SELECT m.id, m.build_dir, m.final_dir, c.root_path
+	err = tx.QueryRow(ctx, `SELECT m.id, m.build_dir, m.final_dir, c.root_path
 		FROM submissions s
 		LEFT JOIN admission_moves m ON m.submission_id = s.id AND m.state = 'open'
 		LEFT JOIN collections c ON c.id = m.collection_id
-		WHERE s.id = ?`, sub).Scan(&move, &build, &final, &root)
+		WHERE s.id = ?`, sub).Scan(&open, &build, &final, &root)
 	if errors.Is(err, sql.ErrNoRows) {
-		return stoppedEntry{}, errNotFound
+		return id.ID{}, "", errNotFound
 	}
 	if err != nil {
-		return stoppedEntry{}, fmt.Errorf("read the open admission of %s: %w", sub, err)
+		return id.ID{}, "", fmt.Errorf("read the open admission of %s: %w", sub, err)
 	}
-	if !move.Valid {
-		return stoppedEntry{}, ops.NewError(ops.CodeConflict, "the album is not stopped").WithDetail(ops.DetailNotWaiting)
+	if !open.Valid {
+		return id.ID{}, "", ops.NewError(ops.CodeConflict, "the album is not stopped").WithDetail(ops.DetailNotWaiting)
 	}
-	if string(build) != buildDir(sub) || !fsys.ValidPath(string(final)) || !fsys.ValidPath(string(root)) {
-		return stoppedEntry{}, fmt.Errorf("journal entry %s names build %q and final %q under %q, no paths admission writes",
-			move.V, build, final, root)
+	m := catalog.Move{ID: open.V, Submission: sub, BuildDir: string(build), FinalDir: string(final)}
+	if err := checkEntry(m); err != nil {
+		return id.ID{}, "", err
 	}
-	return stoppedEntry{move: move.V, home: path.Join(string(root), string(final))}, nil
+	return m.ID, path.Join(string(root), m.FinalDir), nil
 }
 
 // retryStopped records that admin asked for stopped submission sub to be
@@ -64,7 +57,7 @@ func (s *submissions) retryStopped(ctx context.Context, sub id.ID, admin identit
 		if err := roster.CheckAdmin(ctx, tx, admin); err != nil {
 			return err
 		}
-		if _, err := openEntry(ctx, tx, sub); err != nil {
+		if _, _, err := openEntry(ctx, tx, sub); err != nil {
 			return err
 		}
 		return appendAdmission(ctx, tx, sub, at, eventAdmissionRetried, "")
@@ -107,11 +100,11 @@ func (in *Intake) drop(ctx context.Context, tx *store.Tx, at int64, lib *os.Root
 	if err := roster.CheckAdmin(ctx, tx, admin); err != nil {
 		return err
 	}
-	e, err := openEntry(ctx, tx, sub)
+	entry, home, err := openEntry(ctx, tx, sub)
 	if err != nil {
 		return err
 	}
-	if err := catalog.CloseMove(ctx, tx, e.move, false); err != nil {
+	if err := catalog.CloseMove(ctx, tx, entry, false); err != nil {
 		return err
 	}
 	if err := releaseReservation(ctx, tx, sub); err != nil {
@@ -124,7 +117,7 @@ func (in *Intake) drop(ctx context.Context, tx *store.Tx, at int64, lib *os.Root
 		WHERE submission_id = ? AND kind = ?`, admin.String(), sub, stateRejected); err != nil {
 		return fmt.Errorf("record who dropped the album: %w", err)
 	}
-	return in.takeBack(lib, sub, e.home)
+	return in.takeBack(lib, sub, home)
 }
 
 // takeBack renames submission sub's album from home, its directory in

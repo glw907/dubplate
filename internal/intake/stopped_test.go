@@ -19,6 +19,8 @@ type settling struct {
 	mara, june identity.UserID
 	// stale is set when June last signed in outside the window.
 	stale bool
+	// checked is whose sign-in RequireFresh last looked at.
+	checked identity.UserID
 }
 
 func newSettling(t *testing.T) *settling {
@@ -26,7 +28,8 @@ func newSettling(t *testing.T) *settling {
 	f := newAdmitFixture(t)
 	d := &settling{admitFixture: f, mara: person(t, f.h, "Mara", "mara.member", false),
 		june: person(t, f.h, "June", "june.admin", true)}
-	f.in.cfg.RequireFresh = func(context.Context, identity.Actor) error {
+	f.in.cfg.RequireFresh = func(_ context.Context, actor identity.Actor) error {
+		d.checked = actor.UserID()
 		if d.stale {
 			return ops.NewError(ops.CodeReauthenticationRequired, "sign in again")
 		}
@@ -113,6 +116,9 @@ func (d *settling) retry(t *testing.T, sub id.ID, as identity.UserID) error {
 func (d *settling) drop(t *testing.T, sub id.ID, as identity.UserID) error {
 	t.Helper()
 	_, err := d.in.Service().DropStopped(deadline(t), actorOf(as), ops.DropStoppedRequest{SubmissionID: sub})
+	if d.checked != as {
+		t.Errorf("the sign-in checked is %v's, want %v's", d.checked, as)
+	}
 	return err
 }
 
@@ -128,25 +134,6 @@ func (d *settling) assertRefused(t *testing.T, what string, err error, code ops.
 	if poked(d.s.admitWake) {
 		t.Errorf("%s woke the admitter", what)
 	}
-}
-
-// under lists every directory and file under dir, by its path there.
-func under(t *testing.T, dir string) []string {
-	t.Helper()
-	var names []string
-	err := filepath.WalkDir(dir, func(name string, _ os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if name != dir {
-			names = append(names, name)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return names
 }
 
 // TestSettleStopped: an admin settles an album that holds up every
@@ -202,8 +189,12 @@ func TestSettleStopped(t *testing.T) {
 		if !poked(d.s.admitWake) {
 			t.Error("a drop didn't wake the admitter")
 		}
-		if got := under(t, d.rootOf(t, sub)); len(got) != 0 {
-			t.Errorf("the library still holds %v", got)
+		left, err := os.ReadDir(d.rootOf(t, sub))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(left) != 0 {
+			t.Errorf("the library still holds %v", left)
 		}
 		for _, name := range append(staged, "admit/"+sub.String(), "submissions/"+sub.String()) {
 			if d.exists(t, name) {

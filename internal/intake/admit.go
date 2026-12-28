@@ -1039,13 +1039,22 @@ func dropHeld(ctx context.Context, tx *store.Tx, at int64, p *planned) ([]string
 	return nil, move(ctx, tx, p.sub, at, stateRejected, string(reject.AlreadyInLibrary), stateAccepted)
 }
 
+// checkEntry refuses a journal entry whose directories are no paths
+// admission writes, before anything is renamed or removed by them.
+func checkEntry(m catalog.Move) error {
+	if m.BuildDir != buildDir(m.Submission) || !fsys.ValidPath(m.FinalDir) {
+		return fmt.Errorf("journal entry %s names build %q and final %q, no paths admission writes", m.ID, m.BuildDir, m.FinalDir)
+	}
+	return nil
+}
+
 // replan reads back the plan of open entry m from the store: the build's
 // facts as readBuild works them out, and each file's name, hash, and size
 // as plan recorded them. The album takes a new id, since no row holds
 // the one the interrupted plan chose.
 func (in *Intake) replan(ctx context.Context, m catalog.Move) (*planned, error) {
-	if m.BuildDir != buildDir(m.Submission) || !fsys.ValidPath(m.FinalDir) {
-		return nil, fmt.Errorf("journal entry %s names build %q and final %q, no paths admission writes", m.ID, m.BuildDir, m.FinalDir)
+	if err := checkEntry(m); err != nil {
+		return nil, err
 	}
 	b, err := in.readBuild(ctx, m.Submission)
 	if err != nil {
