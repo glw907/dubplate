@@ -238,8 +238,9 @@ contracts are unchanged):
   primary outline at a 2px offset, on every focusable element.
 - Badges are squared outlines: IBM Plex Mono, uppercase, letter-spaced, a 2px border in the
   status color, and a transparent fill. Warning badges on `label` use `--ink-warning`.
-- Tabs are underlined rather than boxed. The tab strip sits on a 2px base-content rule, and the
-  active tab carries a 4px primary bar beneath it.
+- Tabs are daisyUI's `tabs-border`, underlined rather than boxed. The tab strip sits on a 2px
+  base-content rule, and the active tab carries a 4px primary bar beneath it, the tab's whole
+  width. The other tabs take the muted ink, base-content at 80 percent.
 - Page titles sit over a label rule: a 3px line above a 1px line, the way 1960s labels framed
   their type.
 - Each album carries a catalog line in mono uppercase, such as

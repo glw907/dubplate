@@ -117,7 +117,7 @@ const KINDS: Kind[] = [
   },
   {
     name: 'tab',
-    markup: '<div class="page-tabs" role="tablist"><button type="button" id="ix-tab" role="tab" aria-selected="false">Tab</button></div>',
+    markup: '<div class="tabs tabs-border" role="tablist"><button type="button" id="ix-tab" class="tab" role="tab" aria-selected="false">Tab</button></div>',
     transition: STATE_CHANGE,
     rest: { fill: GROUND },
     hover: { fill: TINT },

@@ -156,7 +156,7 @@
    */
   :where(
       :is(.btn-ghost, .btn-link):not(.btn-disabled, :disabled, [aria-disabled='true']),
-      .page-tabs > [role='tab']
+      .tabs-border > .tab
     ) {
     &:where(:focus-visible) {
       background-color: var(--color-tint);
