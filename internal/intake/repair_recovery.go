@@ -10,6 +10,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/fsys"
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -17,8 +18,7 @@ import (
 // building moved nothing, so it waits again. The open one is finished or
 // undone. A failure is logged and holds up no admission, so it returns
 // none, and an entry left open keeps other repairs from starting until a
-// later pass settles it. Last, it clears what no open entry names from
-// the repairs' directory.
+// later pass settles it. Last, it removes the folders of closed repairs.
 func (in *Intake) recoverRepairs(ctx context.Context) {
 	if err := in.requeueBuilding(ctx); err != nil && ctx.Err() == nil {
 		in.cfg.Log.Error("intake: a repair stopped while building can't be queued again", "cause", err.Error())
@@ -30,16 +30,16 @@ func (in *Intake) recoverRepairs(ctx context.Context) {
 		}
 		return
 	}
-	keep := ""
+	unsettled := ""
 	if open {
 		if err := in.settleRepair(ctx, r); err != nil {
-			keep = r.ID.String()
+			unsettled = r.ID.String()
 			if ctx.Err() == nil {
-				in.cfg.Log.Error("intake: a repair is unfinished", "repair", keep, "album", r.Album.String(), "cause", err.Error())
+				in.cfg.Log.Error("intake: a repair is unfinished", "repair", unsettled, "album", r.Album.String(), "cause", err.Error())
 			}
 		}
 	}
-	if err := in.cleanRepairs(keep); err != nil {
+	if err := in.cleanRepairs(ctx, unsettled); err != nil {
 		in.cfg.Log.Warn("intake: old repair files remain", "cause", err.Error())
 	}
 }
@@ -61,8 +61,11 @@ func (in *Intake) requeueBuilding(ctx context.Context) error {
 	})
 }
 
-// cleanRepairs removes everything under the repairs' directory but keep.
-func (in *Intake) cleanRepairs(keep string) error {
+// cleanRepairs removes the folder of each closed repair. Any other may
+// hold an album's only copy, as when a database restored from before the
+// repair doesn't know that the album moved, so it is kept and logged.
+// unsettled is the open repair's, which the pass has logged already.
+func (in *Intake) cleanRepairs(ctx context.Context, unsettled string) error {
 	entries, err := fs.ReadDir(in.root.FS(), repairsDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -72,9 +75,22 @@ func (in *Intake) cleanRepairs(keep string) error {
 	}
 	var errs []error
 	for _, e := range entries {
-		if e.Name() != keep {
-			errs = append(errs, in.root.RemoveAll(path.Join(repairsDir, e.Name())))
+		if e.Name() == unsettled {
+			continue
 		}
+		folder := path.Join(repairsDir, e.Name())
+		closed := false
+		if repair, err := id.Parse(e.Name()); err == nil {
+			if closed, err = catalog.RepairClosed(ctx, in.cfg.Store, repair); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+		}
+		if closed {
+			errs = append(errs, in.root.RemoveAll(folder))
+			continue
+		}
+		in.cfg.Log.Warn("intake: kept the folder of a repair that never finished", "folder", folder)
 	}
 	return errors.Join(errs...)
 }
@@ -115,9 +131,13 @@ func (in *Intake) settleRepair(ctx context.Context, r catalog.UnfinishedRepair) 
 				return err
 			}
 		}
-		return in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
+		if err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 			return catalog.RequeueRepair(ctx, tx, r.ID, at)
-		})
+		}); err != nil {
+			return err
+		}
+		in.removeBuild(r.ID)
+		return nil
 	}
 
 	staged, err := present(in.root, repairBuildDir(r.ID))

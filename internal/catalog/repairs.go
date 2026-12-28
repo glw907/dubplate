@@ -176,6 +176,25 @@ func RequeueRepair(ctx context.Context, tx *store.Tx, repair id.ID, at int64) er
 		WHERE id = ? AND state IN ('building', 'open')`, at, repair)
 }
 
+// RenumberRepair gives waiting repair the id to in tx. It keeps its place
+// in the queue.
+func RenumberRepair(ctx context.Context, tx *store.Tx, repair, to id.ID) error {
+	return changeRepair(ctx, tx, repair, "renumber",
+		`UPDATE album_repairs SET id = ? WHERE id = ? AND state = 'waiting'`, to, repair)
+}
+
+// RepairClosed reports whether repair ended, done or refused. One the
+// journal doesn't hold has not.
+func RepairClosed(ctx context.Context, h *store.Handle, repair id.ID) (bool, error) {
+	var closed bool
+	err := h.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM album_repairs
+		WHERE id = ? AND state IN ('done', 'refused'))`, repair).Scan(&closed)
+	if err != nil {
+		return false, fmt.Errorf("read the state of repair %s: %w", repair, err)
+	}
+	return closed, nil
+}
+
 // MoveAlbum records in tx that album's directory under its collection's
 // root is now dir. Its tracks' paths are RetagTrack's to change.
 func MoveAlbum(ctx context.Context, tx *store.Tx, album id.ID, dir string) error {

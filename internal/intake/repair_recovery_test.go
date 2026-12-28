@@ -177,6 +177,10 @@ func (c *cutRepair) assertOneCopy(t *testing.T, f *admitFixture, dir string, wan
 // library when its path there holds one.
 // Mutation: other-album-removed, an undo removes what lies at the new
 // place whoever's it is.
+// Mutation: unfinished-removed, a pass removes a folder whose repair is
+// unfinished or unknown.
+// Mutation: kept-folder-reused, a repair whose folder holds an old copy
+// runs in that folder.
 func TestRepairRecovery(t *testing.T) {
 	first, _ := keptPicture(t, 40)
 	const (
@@ -263,6 +267,8 @@ func TestRepairRecovery(t *testing.T) {
 					t.Fatalf("the other album holds %v, want 4 files", others)
 				}
 				otherRows := rowsOfAlbum(t, f, other)
+				var logged bytes.Buffer
+				f.in.cfg.Log = slog.New(slog.NewTextHandler(&logged, nil))
 
 				f.pass(t)
 				dir, want, state := c.from, c.built, "done"
@@ -284,6 +290,9 @@ func TestRepairRecovery(t *testing.T) {
 					f.pass(t)
 				}
 				f.assertNoRepairFiles(t)
+				if strings.Contains(logged.String(), "folder=repair/") {
+					t.Errorf("a pass kept the folder of a repair it settled:\n%s", logged.String())
+				}
 			})
 		}
 	}
@@ -324,14 +333,111 @@ func TestRepairRecovery(t *testing.T) {
 		c.assertOneCopy(t, f, c.from, c.built, nil)
 	})
 
-	// A finished repair whose files outlived it leaves a directory no
-	// entry names.
-	t.Run("debris of a closed repair", func(t *testing.T) {
-		f, _, _ := coverFixture(t)
-		f.write(t, "repair/"+id.New().String()+"/old/01 Gone.flac", []byte("debris"))
+	// A repair closes before its files are removed, so a crash between the
+	// two leaves them.
+	t.Run("the folder of a closed repair", func(t *testing.T) {
+		f, shelf, m := coverFixture(t)
+		album := albumIDOf(t, f, f.admittedWith(t, shelf, m, 1, first))
+		for _, state := range []string{"done", "refused"} {
+			repair := id.New()
+			f.exec(t, `INSERT INTO album_repairs (id, album_id, kind, cover_hash, state, requested_at, at)
+				VALUES (?, ?, 'cover', ?, ?, 1, 1)`, repair, album, first.Hash, state)
+			f.write(t, "repair/"+repair.String()+"/old/01 Gone.flac", []byte("debris"))
+		}
 		f.pass(t)
 		f.assertNoRepairFiles(t)
 	})
+
+	// Restoring a database from before the repair was asked for leaves its
+	// folder with no row.
+	t.Run("a folder the database has no repair for", func(t *testing.T) {
+		f, shelf, m := coverFixture(t)
+		sub := f.admittedWith(t, shelf, m, 1, first)
+		c := cutShort(t, f, shelf, sub, false)
+		rename(t, c.from, c.old)
+		f.exec(t, `DELETE FROM album_repairs`)
+		for range 3 {
+			f.assertKept(t, c, c.built)
+		}
+		assertRepairs(t, f, sub, repairLine("cover", "refused", c.cover.Hash))
+	})
+
+	// Restoring a database from before the repair's entry opened leaves
+	// its folder with a row that never says the album moved. The repair
+	// may then run, end, and run again, and the old copy outlasts each.
+	for _, tc := range []struct {
+		name, state string
+		// library puts in the library what it holds after the restore.
+		library func(t *testing.T, c *cutRepair)
+		ends    string
+	}{
+		{name: "the album gone from the library", state: "waiting", ends: "refused",
+			library: func(*testing.T, *cutRepair) {}},
+		{name: "stopped while building", state: "building", ends: "refused",
+			library: func(*testing.T, *cutRepair) {}},
+		{name: "its build in the library", state: "waiting", ends: "refused",
+			library: func(t *testing.T, c *cutRepair) { rename(t, c.build, c.from) }},
+		{name: "the album restored to the library", state: "waiting", ends: "done",
+			library: func(t *testing.T, c *cutRepair) {
+				if err := os.CopyFS(c.from, os.DirFS(c.old)); err != nil {
+					t.Fatal(err)
+				}
+			}},
+	} {
+		t.Run("the folder of an unfinished repair, "+tc.name, func(t *testing.T) {
+			f, shelf, m := coverFixture(t)
+			sub := f.admittedWith(t, shelf, m, 1, first)
+			c := cutShort(t, f, shelf, sub, false)
+			rename(t, c.from, c.old)
+			tc.library(t, c)
+			build := fileSums(t, c.build)
+			f.exec(t, `UPDATE album_repairs SET state = ?, from_dir = NULL, build_dir = NULL, final_dir = NULL, built = NULL`, tc.state)
+
+			f.assertKept(t, c, build)
+			assertRepairs(t, f, sub, repairLine("cover", tc.ends, c.cover.Hash))
+			f.assertKept(t, c, build)
+			if tc.ends == "done" {
+				if got := fileSums(t, c.from); !maps.Equal(got, c.built) {
+					t.Errorf("the album holds %v, want the build %v", got, c.built)
+				}
+			}
+			next, _ := keptPicture(t, 90)
+			shelf.set(sub, next)
+			f.assertKept(t, c, build)
+			assertRepairs(t, f, sub, repairLine("cover", tc.ends, c.cover.Hash), repairLine("cover", tc.ends, next.Hash))
+			f.assertKept(t, c, build)
+			if n := f.entries(t, "repair"); n != 1 {
+				t.Errorf("staging holds %d directories under repair/, want the kept one alone", n)
+			}
+		})
+	}
+}
+
+// assertKept runs one pass and checks that c's folder in staging still
+// holds the album's old copy whole, and build beside it, and that one
+// record says the folder is kept.
+func (f *admitFixture) assertKept(t *testing.T, c *cutRepair, build map[string]string) {
+	t.Helper()
+	var logged bytes.Buffer
+	was := f.in.cfg.Log
+	f.in.cfg.Log = slog.New(slog.NewTextHandler(&logged, nil))
+	defer func() { f.in.cfg.Log = was }()
+	f.pass(t)
+	if got := fileSums(t, c.old); !maps.Equal(got, c.before) {
+		t.Errorf("the kept folder's old copy holds %v, want %v whole", got, c.before)
+	}
+	if got := fileSums(t, c.build); !maps.Equal(got, build) {
+		t.Errorf("the kept folder's build holds %v, want %v", got, build)
+	}
+	kept, folder := 0, "folder=repair/"+filepath.Base(filepath.Dir(c.old))
+	for line := range strings.Lines(logged.String()) {
+		if strings.Contains(line, folder) {
+			kept++
+		}
+	}
+	if kept != 1 {
+		t.Errorf("%d records name the kept folder, want 1:\n%s", kept, logged.String())
+	}
 }
 
 // anotherAt moves the fixture's other album, rows and files, to the place
