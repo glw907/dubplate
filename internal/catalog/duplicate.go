@@ -70,3 +70,27 @@ func TrackHeld(ctx context.Context, tx *store.Tx, sub id.ID, audio []byte, state
 	}
 	return held, nil
 }
+
+// ReleaseHeld reports whether collection already holds release, or an
+// upload in one of states is on its way there with it, before any
+// submission has matched that release. Album except is passed over; the
+// zero id passes over none. For Unlisted music, the Library's albums and
+// submissions count too, as they do in [AlbumHeld].
+func ReleaseHeld(ctx context.Context, h *store.Handle, collection id.ID, release string, except id.ID, states ...string) (bool, error) {
+	args := []any{collection, release, except}
+	for _, st := range states {
+		args = append(args, st)
+	}
+	var held bool
+	err := h.QueryRow(ctx, `WITH shelves AS (
+			SELECT ?1 AS id
+			UNION SELECT c.id FROM collections c JOIN collections home ON home.id = ?1
+				WHERE home.intake_route = 'unlisted' AND c.intake_route = 'default')
+		SELECT EXISTS (SELECT 1 FROM albums WHERE mb_release_id = ?2 AND id != ?3 AND collection_id IN (SELECT id FROM shelves))
+			OR EXISTS (SELECT 1 FROM submissions WHERE mb_release_id = ?2
+				AND state IN (NULL`+strings.Repeat(", ?", len(states))+`) AND collection_id IN (SELECT id FROM shelves))`, args...).Scan(&held)
+	if err != nil {
+		return false, fmt.Errorf("read whether the release is held: %w", err)
+	}
+	return held, nil
+}
