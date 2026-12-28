@@ -11,15 +11,15 @@
  * - `hover-media`: a hover outside `@media (hover: hover)`, which a
  *   touch screen would leave stuck on.
  *
- * It reads every stylesheet and `<style>` block under `src` through
+ * It reads every stylesheet and component `<style>` block under `src` through
  * PostCSS, and every class name in markup and script, as written: a
  * name joined from parts at run time is not seen, and Tailwind compiles
- * none either. A `style` attribute and motion started from script are
- * outside it, and no hover, press, or motion value in `src` uses either.
+ * none either. A `style` attribute or directive, a Svelte transition, and
+ * motion started from script are outside it, and the reviewer holds them.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import postcss, { type AtRule, type ChildNode, type Container } from 'postcss';
+import postcss, { type AtRule, type ChildNode, type Container, type Rule } from 'postcss';
 import { parse } from 'svelte/compiler';
 import { stripComments } from './g1.ts';
 import { fail, walk } from './lib.ts';
@@ -62,20 +62,21 @@ interface Reading {
 
 const TIMING_PROPERTY = /^(?:-webkit-)?(?:transition|animation)(?:-(?:duration|delay|timing-function))?$/;
 const TIMING_CUSTOM_PROPERTY = /^--(?:[\w-]+-)?(?:transition|animation|animate|duration|delay|ease)(?:-|$)/;
-const TIME = /(?<![\w.#-])(?:\d*\.)?\d+m?s(?![\w-])/i;
+const TIME = /(?<![\w.#-])[-+]?(?:\d*\.)?\d+m?s(?![\w-])/i;
 const CURVE_FUNCTION = /(?<![\w-])(?:cubic-bezier|steps|linear)\(/i;
 const CURVE_KEYWORD = /(?<![\w-])(?:linear|ease|ease-in|ease-out|ease-in-out|step-start|step-end)(?![\w-])/i;
 
-const FILL_PROPERTY = /^(?:background(?:-color|-image)?|(?:-webkit-)?(?:backdrop-)?filter|--[\w-]+-(?:bg|color))$/;
+const FILL_PROPERTY = /^(?:background(?:-color|-image)?|(?:-webkit-)?(?:backdrop-)?filter|--color-[\w-]+|--[\w-]+-(?:bg|color))$/;
 /** A value that paints nothing of its own. */
 const NO_FILL = /^(?:none|transparent|inherit|initial|unset|revert|revert-layer)$/;
 
-const HOVER = /(?<!\\):hover(?![\w-])/;
-const INTERACTING = /(?<!\\):(?:hover|active)(?![\w-])/;
+// An underscore ends the name, because Tailwind writes a space as one.
+const HOVER = /(?<!\\|:not\():hover(?![a-z\d-])/i;
+const INTERACTING = /(?<!\\|:not\():(?:hover|active)(?![a-z\d-])/i;
 /** Tailwind's own variants; it compiles each hover one inside `(hover: hover)`. */
 const HOVER_VARIANT = /^(?:(?:group|peer|in|has)-)*hover(?:\/[\w-]+)?$/;
 const INTERACTING_VARIANT = /^(?:(?:group|peer|in|has)-)*(?:hover|active)(?:\/[\w-]+)?$/;
-const FILL_UTILITY = /^-?(?:(?:bg|from|via|to|brightness|contrast|saturate|hue-rotate|filter)-|(?:grayscale|invert|sepia)(?:-|$)|backdrop-)/;
+const FILL_UTILITY = /^-?(?:(?:bg|btn|from|via|to|brightness|contrast|saturate|hue-rotate|filter)-|(?:grayscale|invert|sepia)(?:-|$)|backdrop-)/;
 
 function isAuthoredTiming(property: string, value: string, tokens: Tokens): boolean {
   const written = value.replace(/"[^"]*"|'[^']*'/g, '');
@@ -104,13 +105,16 @@ function isHoverMedia(node: AtRule): boolean {
   return node.name === 'media' && node.params.split(',').every((query) => /^(?!.*\b(?:not|or)\b).*\(hover:\s*hover\)/.test(query));
 }
 
+/** One class name. A variant's brackets may hold a delimiter, and an array's opening bracket, which a quote follows, is not one. */
+const CLASS_NAME = /(?:(?:(?<=-)\[|\[(?!["'`]))(?:[^\s[\]]|\[[^\s[\]]*\])*\]|[^\s"'`<>{}=;])+/g;
+
 /** Splits a class name on the colons outside its brackets: its variants, then its utility. */
 function splitClass(name: string): string[] {
   const parts = [''];
   let depth = 0;
   for (const ch of name) {
     if (ch === '[' || ch === '(') depth++;
-    else if (ch === ']' || ch === ')') depth--;
+    else if (ch === ']' || ch === ')') depth = Math.max(0, depth - 1);
     if (ch === ':' && depth === 0) parts.push('');
     else parts[parts.length - 1] += ch;
   }
@@ -157,6 +161,11 @@ function readStyles(css: string, tokens: Tokens, inTokensFile = false, firstLine
 
   function visit(parent: Container<ChildNode>, hover: boolean, interacting: boolean, media: boolean): void {
     const theme = inTokensFile && parent.type === 'atrule' && (parent as AtRule).name === 'theme';
+    const direct = parent.some((child) => child.type === 'decl' || (child.type === 'atrule' && child.name === 'apply'));
+    if (hover && !media && direct) {
+      const text = parent.type === 'rule' ? (parent as Rule).selector : `@${(parent as AtRule).name} ${(parent as AtRule).params}`;
+      findings.push({ line: lineOf(parent as ChildNode), kind: 'hover-media', text: text.replace(/\s+/g, ' ') });
+    }
     parent.each((node) => {
       const line = lineOf(node);
       if (node.type === 'decl') {
@@ -165,26 +174,24 @@ function readStyles(css: string, tokens: Tokens, inTokensFile = false, firstLine
         if (!(theme && node.prop.startsWith('--')) && isAuthoredTiming(node.prop, node.value, tokens)) {
           findings.push({ line, kind: 'timing', text });
         }
-        if (interacting && isAuthoredFill(node.prop, node.value, tokens)) findings.push({ line, kind: 'fill', text });
+        const redefines = !theme && tokens.fill.has(node.prop);
+        if (redefines || (interacting && isAuthoredFill(node.prop, node.value, tokens))) findings.push({ line, kind: 'fill', text });
       } else if (node.type === 'rule') {
-        const hovers = hover || HOVER.test(node.selector);
-        const direct = node.some((child) => child.type === 'decl' || (child.type === 'atrule' && child.name === 'apply'));
-        if (hovers && !media && direct) {
-          findings.push({ line, kind: 'hover-media', text: node.selector.replace(/\s+/g, ' ') });
-        }
-        visit(node, hovers, interacting || INTERACTING.test(node.selector), media);
+        visit(node, hover || HOVER.test(node.selector), interacting || INTERACTING.test(node.selector), media);
       } else if (node.type === 'atrule') {
         if (node.name === 'apply') {
           for (const name of node.params.split(/\s+/)) {
             for (const kind of classFaults(name, tokens, interacting)) findings.push({ line, kind, text: name });
           }
+        } else if (node.name === 'custom-variant' && HOVER.test(node.params)) {
+          findings.push({ line, kind: 'hover-media', text: `@custom-variant ${node.params}` });
         } else if (node.nodes !== undefined) {
-          const variants = node.name === 'variant' ? splitClass(node.params) : [];
+          const variants = node.name === 'variant' ? postcss.list.comma(node.params).flatMap(splitClass) : [];
           const hovers = variants.some((v) => HOVER_VARIANT.test(v));
           visit(
             node as Container<ChildNode>,
-            hover || hovers,
-            interacting || variants.some((v) => INTERACTING_VARIANT.test(v)),
+            hover || hovers || variants.some((v) => HOVER.test(v)),
+            interacting || variants.some((v) => INTERACTING.test(v) || INTERACTING_VARIANT.test(v)),
             media || hovers || isHoverMedia(node)
           );
         }
@@ -200,7 +207,7 @@ function readStyles(css: string, tokens: Tokens, inTokensFile = false, firstLine
 function readClasses(text: string, tokens: Tokens): Finding[] {
   const findings: Finding[] = [];
   text.split('\n').forEach((content, i) => {
-    for (const [name] of content.matchAll(/[^\s"'`<>{}=;]+/g)) {
+    for (const [name] of content.matchAll(CLASS_NAME)) {
       for (const kind of classFaults(name, tokens)) findings.push({ line: i + 1, kind, text: name });
     }
   });
@@ -259,6 +266,7 @@ const CASES: { name: string; file: string; source: string; want: string[] }[] = 
   { name: 'a curve keyword', file: 'a.css', source: '.a { transition: color var(--transition-duration-state) ease-in; }', want: ['1:timing'] },
   { name: 'a scaled token', file: 'a.css', source: '.a { transition-duration: calc(var(--transition-duration-state) * 2); }', want: ['1:timing'] },
   { name: 'a token as a delay', file: 'a.css', source: '.a { transition-delay: var(--transition-duration-state); }', want: ['1:timing'] },
+  { name: 'a negative delay', file: 'a.css', source: '.a { animation-delay: -1s; }', want: ['1:timing'] },
   { name: 'a delay in a shorthand', file: 'a.css', source: '.a { transition: color var(--transition-duration-state) var(--ease-out) var(--transition-duration-state); }', want: ['1:timing'] },
   { name: 'a delay beside a spare layer', file: 'a.css', source: '.a { transition: color var(--transition-duration-state) var(--ease-out) var(--transition-duration-state), top; }', want: ['1:timing'] },
   { name: 'tokens in a shorthand', file: 'a.css', source: '.a { transition: color var(--transition-duration-state) var(--ease-out), top var(--transition-duration-state) var(--ease-object); }', want: [] },
@@ -272,13 +280,19 @@ const CASES: { name: string; file: string; source: string; want: string[] }[] = 
   { name: 'a hover under another query', file: 'a.css', source: '@media (hover: none) { .a:hover { color: red; } }', want: ['1:hover-media'] },
   { name: 'a hover inside the query', file: 'a.css', source: '@media (hover: hover) { .a { &:where(:hover) { background-color: var(--color-tint); } } }', want: [] },
   { name: 'a query inside the hover', file: 'a.css', source: '.a:hover { @media (hover: hover) { color: red; } }', want: [] },
+  { name: 'a hover around another query', file: 'a.css', source: '.a:hover {\n  @media (min-width: 40rem) { color: red; }\n}', want: ['2:hover-media'] },
+  { name: 'a custom hover variant', file: 'a.css', source: '@custom-variant hot (&:hover);', want: ['1:hover-media'] },
+  { name: 'a token written again', file: 'a.css', source: '.a { --color-tint: red; }', want: ['1:fill'] },
   { name: 'a hover fill', file: 'a.css', source: '@media (hover: hover) {\n  .a:hover { background-color: color-mix(in oklab, currentColor 6%, transparent); }\n}', want: ['2:fill'] },
   { name: 'a hover brighten', file: 'a.css', source: '@media (hover: hover) { .a:hover { backdrop-filter: brightness(1.1); } }', want: ['1:fill'] },
   { name: 'a press fill', file: 'a.css', source: '.a:active { --btn-bg: var(--color-base-200); }', want: ['1:fill'] },
   { name: 'a press token', file: 'a.css', source: '.a:active { background: var(--color-tint); }', want: [] },
+  { name: 'a rule for no hover', file: 'a.css', source: '.a:not(:hover) { background: red; }', want: [] },
   { name: 'a fill at rest', file: 'a.css', source: '.a { background-color: color-mix(in oklab, currentColor 10%, transparent); }', want: [] },
   { name: 'an applied class', file: 'a.css', source: '.a:active { @apply bg-base-200 duration-150; }', want: ['1:fill', '1:timing'] },
   { name: 'a variant rule', file: 'a.css', source: '.a { @variant hover { background-color: red; } }', want: ['1:fill'] },
+  { name: 'a variant rule with two variants', file: 'a.css', source: '.a { @variant hover, focus { background-color: red; } }', want: ['1:fill'] },
+  { name: 'a selector variant rule', file: 'a.css', source: '.a { @variant [&:hover] { background-color: red; } }', want: ['1:hover-media', '1:fill'] },
   { name: 'a duration class', file: 'a.svelte', source: '<p\n  class="flex duration-150">x</p>', want: ['2:timing'] },
   { name: 'a duration class in a script', file: 'a.svelte', source: '<script lang="ts">\n  // duration-150\n  const c = \'md:duration-150\';\n</script>', want: ['3:timing'] },
   { name: 'a duration class in a module', file: 'a.ts', source: "export const c = ['duration-150'];", want: ['1:timing'] },
@@ -294,7 +308,10 @@ const CASES: { name: string; file: string; source: string; want: string[] }[] = 
   { name: 'a hover filter class', file: 'a.svelte', source: '<p class="hover:grayscale active:filter-none">x</p>', want: ['1:fill'] },
   { name: 'a hover token class', file: 'a.svelte', source: '<p class="hover:bg-tint active:bg-tint hover:underline bg-base-200">x</p>', want: [] },
   { name: 'a hover selector class', file: 'a.svelte', source: '<p class="[&:hover]:underline">x</p>', want: ['1:hover-media'] },
-  { name: 'a group hover selector class', file: 'a.svelte', source: '<p class="group-[:hover]:underline">x</p>', want: ['1:hover-media'] }
+  { name: 'a group hover selector class', file: 'a.svelte', source: '<p class="group-[:hover]:underline">x</p>', want: ['1:hover-media'] },
+  { name: 'a hover selector with a space', file: 'a.svelte', source: '<p class="[&:hover_img]:bg-base-200">x</p>', want: ['1:hover-media', '1:fill'] },
+  { name: 'a delimiter in a selector', file: 'a.svelte', source: '<p class="[&>a:hover]:bg-base-200">x</p>', want: ['1:hover-media', '1:fill'] },
+  { name: 'a delimiter in a variant', file: 'a.svelte', source: '<p class="data-[state=open]:duration-150 aria-[current=\'page\']:hover:btn-primary">x</p>', want: ['1:timing', '1:fill'] }
 ];
 
 function checkCases(): void {
