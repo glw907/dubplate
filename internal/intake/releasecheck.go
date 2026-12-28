@@ -17,8 +17,10 @@ import (
 )
 
 // releaseCheckLimit bounds one release check's wait on MusicBrainz, the
-// wait for the shared pace included: a person waits on the answer.
-const releaseCheckLimit = 30 * time.Second
+// wait for the shared pace included: a person waits on the answer. It
+// leaves the reads before the wait and the write after it time inside
+// the server's 30-second write timeout, past which no answer arrives.
+const releaseCheckLimit = 15 * time.Second
 
 // releasePaste is a whole release id alone, or a link to that release or
 // a page under it. It is anchored through the host, so no other host's
@@ -80,6 +82,9 @@ func (in *Intake) checkRelease(ctx context.Context, c releaseCheck) (ops.Release
 		return ops.Release{}, wrongTrackCount(0, len(c.items))
 	}
 	best := proposal.Candidates[0]
+	if answered, err := releaseFromPaste(best.Info.AlbumID); err != nil || answered != best.Info.AlbumID {
+		return ops.Release{}, unreachable(in.cfg, named, fmt.Errorf("it answered the release id %q", best.Info.AlbumID))
+	}
 	held, err := catalog.ReleaseHeld(ctx, in.cfg.Store, c.collection, best.Info.AlbumID, c.except, string(stateAccepted))
 	if err != nil {
 		return ops.Release{}, err
@@ -119,8 +124,14 @@ func lookUpRelease(ctx context.Context, cfg Config, named string, items []matche
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+	return nil, unreachable(cfg, named, err)
+}
+
+// unreachable logs why MusicBrainz gave no answer to use about release
+// named, and refuses it as a failure to try again after.
+func unreachable(cfg Config, named string, err error) error {
 	cfg.Log.Warn("intake: MusicBrainz did not answer a named release", "release", named, "error", err)
-	return nil, ops.NewError(ops.CodeUnavailable, "MusicBrainz did not answer; try again").
+	return ops.NewError(ops.CodeUnavailable, "MusicBrainz did not answer; try again").
 		WithDetail(ops.DetailMusicBrainzUnreachable)
 }
 

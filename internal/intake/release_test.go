@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -241,6 +242,9 @@ func TestNameRelease(t *testing.T) {
 			code: ops.CodeUnavailable, detail: ops.DetailMusicBrainzUnreachable},
 		{name: "a server that never answers", paste: dubplatesRelease, fake: &mbFake{silent: true},
 			code: ops.CodeUnavailable, detail: ops.DetailMusicBrainzUnreachable},
+		{name: "an answer whose id is no release id", paste: dubplatesRelease, fake: &mbFake{releases: map[string]string{
+			dubplatesRelease: strings.Replace(dubplatesReleases()[dubplatesRelease], dubplatesRelease, "not-a-release-id-but-36-characters-xx", 1)}},
+			code: ops.CodeUnavailable, detail: ops.DetailMusicBrainzUnreachable},
 		{name: "a release Library holds", paste: heldRelease, code: ops.CodeConflict, detail: ops.DetailReleaseHeld},
 		{name: "12 tracks on 11 files", paste: twelveRelease, code: ops.CodeInvalidRequest,
 			tracks: &ops.TrackCounts{Release: 12, Upload: 11}},
@@ -423,5 +427,106 @@ func TestNamedReleaseDropped(t *testing.T) {
 				t.Errorf("the retry ends %q as %q, want accepted as %q", stateOf(t, f.h, sub), got, strongRelease)
 			}
 		})
+	}
+}
+
+// asRunRow marks sub as a folder-admit run's that asks for release.
+func asRunRow(t *testing.T, h *store.Handle, sub id.ID, release string) {
+	t.Helper()
+	if err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE submissions SET job_id = x'90909090909090909090909090909090',
+			requested_release_id = nullif(?, '') WHERE id = ?`, release, sub)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The member a folder-admit run names is its rows' user, so each query
+// tells the two apart by job id.
+//
+// Mutations: uploaderCheck, or the write's ownedState, reads a run's row.
+func TestNameReleaseLeavesRunRowsAlone(t *testing.T) {
+	f, _ := probeFixture(t, silentMB(t))
+	june := member(t, f.h)
+	sub := f.pushedBackAlbum(t, june, dubplatesTracks(t))
+	asRunRow(t, f.h, sub, "")
+	f.serveFrom(t, newMBFake(t, &mbFake{releases: dubplatesReleases()}))
+	before := submissionRows(t, f.h)
+
+	if e := opsError(t, nameRelease(t, f, june, sub, twelveRelease)); e.Code != ops.CodeNotFound {
+		t.Errorf("NameRelease of a run's row answered %q, want not_found", e.Code)
+	}
+	if err := f.in.subs.nameRelease(deadline(t), june, sub, ops.Release{ReleaseID: dubplatesRelease}); !errors.Is(err, errNotFound) {
+		t.Errorf("the write over a run's row = %v, want errNotFound", err)
+	}
+	if after := submissionRows(t, f.h); !slices.Equal(before, after) {
+		t.Errorf("the run's row changed:\nbefore %v\nafter  %v", before, after)
+	}
+}
+
+// Mutation: commitProbe drops a run's release as it drops a member's.
+func TestRunReleaseIsNotDropped(t *testing.T) {
+	f, _ := probeFixture(t, silentMB(t))
+	sub := f.matchingAlbum(t, member(t, f.h), false, dubplatesTracks(t))
+	asRunRow(t, f.h, sub, twelveRelease)
+	f.serveFrom(t, newMBFake(t, &mbFake{releases: dubplatesReleases()}))
+	f.in.probe(deadline(t), sub)
+
+	if kind, reason := lastEvent(t, f.h, sub); kind != "pushed_back" || reason != "" {
+		t.Errorf("last event %q %q, want pushed_back with no reason", kind, reason)
+	}
+	if got, _ := requestColumns(t, f.h, sub); got.String != twelveRelease {
+		t.Errorf("requested_release_id = %q, want the run's %q kept", got.String, twelveRelease)
+	}
+	if got := closestOf(t, f, sub); !slices.Equal(got, []string{twelveRelease}) {
+		t.Errorf("closest = %q, want the run's release", got)
+	}
+}
+
+// An upload cancelled while MusicBrainz holds its answer stays cancelled.
+func TestNameReleaseLosesToACancel(t *testing.T) {
+	f, _ := probeFixture(t, silentMB(t))
+	june := member(t, f.h)
+	sub := f.pushedBackAlbum(t, june, dubplatesTracks(t))
+	held := newBarrier(2)
+	fake := newMBFake(t, &mbFake{releases: dubplatesReleases(), arrive: held})
+	f.serveFrom(t, fake)
+	named := make(chan error, 1)
+	go func() {
+		_, err := f.in.Service().NameRelease(deadline(t), actorOf(june), ops.NameReleaseRequest{SubmissionID: sub, Release: dubplatesRelease})
+		named <- err
+	}()
+	for ctx := deadline(t); len(fake.requests()) == 0; time.Sleep(time.Millisecond) {
+		if ctx.Err() != nil {
+			t.Fatal("NameRelease never asked MusicBrainz")
+		}
+	}
+	if err := f.in.subs.cancel(deadline(t), june, sub); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+	before := submissionRows(t, f.h)
+	held.wait(deadline(t))
+
+	if e := opsError(t, <-named); e.Code != ops.CodeConflict || e.Detail != ops.DetailNotWaiting {
+		t.Errorf("NameRelease answered %q %q, want conflict not_waiting", e.Code, e.Detail)
+	}
+	if after := submissionRows(t, f.h); !slices.Equal(before, after) {
+		t.Errorf("the cancelled upload changed:\nbefore %v\nafter  %v", before, after)
+	}
+}
+
+// MusicBrainz answers a merged release's old id with the release it
+// became, and that id is the one stored.
+func TestNameReleaseStoresTheMergedID(t *testing.T) {
+	f, _ := probeFixture(t, silentMB(t))
+	june := member(t, f.h)
+	sub := f.pushedBackAlbum(t, june, dubplatesTracks(t))
+	f.serveFrom(t, newMBFake(t, &mbFake{releases: map[string]string{unknownRelease: dubplatesReleases()[dubplatesRelease]}}))
+	if err := nameRelease(t, f, june, sub, unknownRelease); err != nil {
+		t.Fatalf("NameRelease: %v", err)
+	}
+	if got, _ := requestColumns(t, f.h, sub); got.String != dubplatesRelease {
+		t.Errorf("requested_release_id = %q, want %q", got.String, dubplatesRelease)
 	}
 }
