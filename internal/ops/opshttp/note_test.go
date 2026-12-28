@@ -349,7 +349,7 @@ func TestGetMe(t *testing.T) {
 	f := newNoteFixture(t)
 	for who, want := range map[string]string{
 		"ana":   `{"display_name":"Ana","admin":false}`,
-		"carol": `{"display_name":"Carol","admin":true}`,
+		"carol": `{"display_name":"Carol","admin":true,"waiting":0}`,
 	} {
 		t.Run(who, func(t *testing.T) {
 			if code, got := f.post(who, ops.OpGetMe, `{}`); code != http.StatusOK || got != want {

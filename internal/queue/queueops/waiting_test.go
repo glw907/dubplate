@@ -117,10 +117,7 @@ func (f *fixture) list(t *testing.T, p ops.Privilege, sub *id.ID) ops.ListWaitin
 	if p != ops.PrivilegeAdmin {
 		by = f.mara
 	}
-	actor := identity.NetworkActor(identity.Identity{
-		Address: "caller@example.invalid", UserID: by, Username: "caller", Channel: identity.ChannelCookie,
-	}, time.UnixMicro(testNow), "192.0.2.1")
-	got, err := f.s.ListWaiting(t.Context(), actor, p, ops.ListWaitingRequest{SubmissionID: sub})
+	got, err := f.s.ListWaiting(t.Context(), actor(by), p, ops.ListWaitingRequest{SubmissionID: sub})
 	if err != nil {
 		t.Fatalf("ListWaiting: %v", err)
 	}
@@ -130,7 +127,6 @@ func (f *fixture) list(t *testing.T, p ops.Privilege, sub *id.ID) ops.ListWaitin
 // Mutation: newest-first orders the asks by the latest.
 func TestListWaitingAsks(t *testing.T) {
 	f := newFixture(t)
-	const minute = 60_000_000
 	// Opened out of order, so neither insertion nor id order passes.
 	second := f.ask(t, "Augustus Pablo", "Unknown Dubplate", "", testNow+2*minute)
 	first := f.ask(t, "The Upsetters", "Black Ark Dubplates", "Which pressing is this?", testNow+minute)
