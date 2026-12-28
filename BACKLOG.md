@@ -14,6 +14,11 @@
 
 Live defects, worked before the next milestone.
 
+- [ ] **#479** Stop the search test's two albums drawing one key `#bug` `#infra` *(2026-12-28)*
+  `TestSearchIndexFollowsAdmission` in `internal/catalog/search_test.go:56` keys each album on one byte of a random id, so about one run in
+  256 fails with "the collection already holds this album". `search_rename_test.go` failed CI twice that way.
+  Placement: now.
+
 - [ ] **#478** Stop `albums-admin/more` matching its count twice `#bug` `#infra` *(2026-12-28)*
   The rendered row fails now and then because "Showing 100 of 120" sits both on the page and in the live region. PR
   #193 saw it fail the same way on master at `005ace6a`. Left alone, it turns unrelated pull requests red.

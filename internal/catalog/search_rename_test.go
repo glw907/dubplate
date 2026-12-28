@@ -31,7 +31,7 @@ func TestSearchFollowsRename(t *testing.T) {
 		sub := plantSubmission(t, h, owner, coll)
 		err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
 			a := Album{ID: albumID, Collection: coll, Submission: sub, User: identity.UserID(owner), Source: "bought",
-				AlbumKey: bytes.Repeat([]byte{albumID[15]}, 32), RelDir: title, Title: title, Artist: "The Upsetters",
+				AlbumKey: bytes.Repeat([]byte{title[0]}, 32), RelDir: title, Title: title, Artist: "The Upsetters",
 				TitleSortKey: key, ArtistSortKey: "upsetters, the", DiscTotal: 1, Artists: []Credit{artist}}
 			if err := AddAlbum(ctx, tx, a, 1); err != nil {
 				return err
