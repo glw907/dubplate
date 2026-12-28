@@ -536,8 +536,10 @@ export async function headerRows(kit: Kit): Promise<void> {
       want(`${key} moves to`, await focused(), item);
     }
     const ink = await resolvedColor(panel, 'var(--ink-primary)');
-    const ring = await panel.locator(':focus-visible').evaluate((el) => {
-      const s = getComputedStyle(el);
+    const ring = await panel.evaluate((el) => {
+      const item = el.querySelector(':focus-visible');
+      if (item === null) return 'no item has focus';
+      const s = getComputedStyle(item);
       return `${s.outlineStyle} ${s.outlineWidth} ${s.outlineOffset} ${s.outlineColor}`;
     });
     want('ring', ring, `solid 2px 2px ${ink}`);
