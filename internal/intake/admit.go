@@ -399,14 +399,23 @@ func (in *Intake) refuseChanged(ctx context.Context, sub id.ID, cause error) err
 	return in.cleanSubmission(ctx, sub)
 }
 
-// recordFailure appends one admission_failed event to accepted
-// submission sub, with cause's text as its reason, unless the latest
-// failure recorded since sub reached accepted already says the same. The
+// recordFailure appends one admission_failed event to submission sub,
+// with cause's text as its reason, unless sub is no longer accepted or
+// the latest failure recorded since it was already says the same. The
 // reason is no reject code, so a member's view of the journey shows the
 // event with no reason.
 func (in *Intake) recordFailure(ctx context.Context, sub id.ID, cause error) error {
 	reason := validUTF8(cause.Error())
 	err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
+		var current state
+		if err := tx.QueryRow(ctx, `SELECT state FROM submissions WHERE id = ?`, sub).Scan(&current); err != nil {
+			return fmt.Errorf("read the failed submission's state: %w", err)
+		}
+		// An admin's drop can end the submission while the pass admits it,
+		// which fails the pass and is no failure of the album's.
+		if current != stateAccepted {
+			return nil
+		}
 		var kind, last string
 		err := tx.QueryRow(ctx, `SELECT kind, coalesce(reason, '') FROM submission_events
 			WHERE submission_id = ? AND kind IN (?, ?) ORDER BY seq DESC LIMIT 1`,
@@ -417,18 +426,24 @@ func (in *Intake) recordFailure(ctx context.Context, sub id.ID, cause error) err
 		if kind == eventAdmissionFailed && last == reason {
 			return nil
 		}
-		// appendEvent's vocabulary holds the states and stalled alone, so
-		// the failure is written here, at the next seq as it writes.
-		_, err = tx.Exec(ctx, `INSERT INTO submission_events (id, submission_id, seq, at, kind, reason)
-			SELECT ?, ?, coalesce(max(seq), 0) + 1, ?, ?, ? FROM submission_events WHERE submission_id = ?`,
-			id.New(), sub, at, eventAdmissionFailed, reason, sub)
-		if err != nil {
-			return fmt.Errorf("append the admission failure: %w", err)
-		}
-		return nil
+		return appendAdmission(ctx, tx, sub, at, eventAdmissionFailed, reason)
 	})
 	if err != nil {
 		return fmt.Errorf("record the admission failure of %s: %w", sub, err)
+	}
+	return nil
+}
+
+// appendAdmission appends an event of kind to submission sub at its next
+// seq, with reason stored when it is not empty. appendEvent's vocabulary
+// holds the states and stalled alone, and an admission's events are
+// neither.
+func appendAdmission(ctx context.Context, tx *store.Tx, sub id.ID, at int64, kind, reason string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO submission_events (id, submission_id, seq, at, kind, reason)
+		SELECT ?, ?, coalesce(max(seq), 0) + 1, ?, ?, nullif(?, '') FROM submission_events WHERE submission_id = ?`,
+		id.New(), sub, at, kind, reason, sub)
+	if err != nil {
+		return fmt.Errorf("append %s: %w", kind, err)
 	}
 	return nil
 }
@@ -1189,10 +1204,19 @@ func (in *Intake) closeAdmitted(ctx context.Context, tx *store.Tx, at int64, lib
 	if err := catalog.CloseMove(ctx, tx, p.move.ID, true); err != nil {
 		return err
 	}
-	if p.moved {
-		return nil
+	if !p.moved {
+		return in.renameIn(lib, p)
 	}
-	return in.renameIn(lib, p)
+	// A drop whose commit was lost puts the files back in staging, which
+	// can happen after recovery checked them here.
+	there, err := present(lib, p.home())
+	if err != nil {
+		return err
+	}
+	if !there {
+		return fmt.Errorf("the album left %s since recovery checked it", p.home())
+	}
+	return nil
 }
 
 // renameIn moves p's build directory to its final directory under lib,
