@@ -1142,19 +1142,25 @@ func TestRendered(t *testing.T) {
 		}
 	})
 
-	// A browser missing from Playwright's cache must fail the leg with
-	// the install hint, never skip it: an empty browsers path takes the
-	// same registry lookup a cleared cache or a Playwright bump takes.
 	t.Run("refusal/missing-browser", func(t *testing.T) {
-		missing := slices.Concat(half.env, []string{"PLAYWRIGHT_BROWSERS_PATH=" + t.TempDir()})
-		_, stderr, err := runRenderedScript(t.Context(), half.webDir, missing)
-		if exitErr, ok := errors.AsType[*exec.ExitError](err); !ok || exitErr.ExitCode() == 0 {
-			t.Fatalf("with no browser installed the script exited %v, want a nonzero exit", err)
-		}
-		if !strings.Contains(string(stderr), renderedInstallHint) {
-			t.Fatalf("with no browser installed the script's stderr does not name %q:\n%s", renderedInstallHint, stderr)
-		}
+		checkMissingBrowserRefused(t, half.webDir, half.env, renderedInstallHint)
 	})
+}
+
+// checkMissingBrowserRefused fails unless the script, run with env and no
+// browser in Playwright's cache, exits nonzero and names hint. A missing
+// browser must fail the leg, never skip it. An empty browsers path takes
+// the same registry lookup a cleared cache or a Playwright bump takes.
+func checkMissingBrowserRefused(t *testing.T, webDir string, env []string, hint string) {
+	t.Helper()
+	missing := slices.Concat(env, []string{"PLAYWRIGHT_BROWSERS_PATH=" + t.TempDir()})
+	_, stderr, err := runRenderedScript(t.Context(), webDir, missing)
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); !ok || exitErr.ExitCode() == 0 {
+		t.Fatalf("with no browser installed the script exited %v, want a nonzero exit", err)
+	}
+	if !strings.Contains(string(stderr), hint) {
+		t.Fatalf("with no browser installed the script's stderr does not name %q:\n%s", hint, stderr)
+	}
 }
 
 // TestRenderedCaptures is the rendered leg's other half: the capture

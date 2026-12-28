@@ -3,9 +3,7 @@
 package main
 
 import (
-	"errors"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -49,7 +47,7 @@ func TestRenderedEngines(t *testing.T) {
 			run := startRenderedRun(t, "https", "DUBPLATE_RENDERED_PART=engines")
 			checkRateBudget(t, run.environ, renderedEngineRows)
 			run.env = append(run.env, "DUBPLATE_RENDERED_ENGINE="+engine)
-			missing := slices.Concat(run.env, []string{"PLAYWRIGHT_BROWSERS_PATH=" + t.TempDir()})
+			local := slices.Clone(run.env)
 			if server := os.Getenv("DUBPLATE_RENDERED_WS"); server != "" {
 				run.env = append(run.env, "DUBPLATE_RENDERED_WS="+server)
 			}
@@ -63,16 +61,8 @@ func TestRenderedEngines(t *testing.T) {
 			t.Logf("%s: %d rows reported", version, len(reported))
 			judgeRows(t, stdout, renderedEngineRows)
 
-			// An engine that isn't installed must fail the leg, never skip it.
 			t.Run("refusal/missing-engine", func(t *testing.T) {
-				_, stderr, err := runRenderedScript(t.Context(), run.webDir, missing)
-				if exitErr, ok := errors.AsType[*exec.ExitError](err); !ok || exitErr.ExitCode() == 0 {
-					t.Fatalf("with no %s installed the script exited %v, want a nonzero exit", engine, err)
-				}
-				hint := "npx --prefix web playwright install " + engine
-				if !strings.Contains(string(stderr), hint) {
-					t.Fatalf("with no %s installed the script's stderr does not name %q:\n%s", engine, hint, stderr)
-				}
+				checkMissingBrowserRefused(t, run.webDir, local, "npx --prefix web playwright install "+engine)
 			})
 		})
 	}

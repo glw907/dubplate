@@ -19,7 +19,8 @@ permissions:
 
 jobs:
   # The gate, the race detector, and the Firefox and WebKit rows run as
-  # three jobs, so that none nears the timeout. All take the same setup.
+  # three jobs, so that none nears the timeout. The engines leg skips the
+  # tools that only the other two use.
   suite:
     name: suite-${{ matrix.leg }}
     runs-on: ubuntu-latest
@@ -61,6 +62,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
 
       - name: Install the pinned tools
+        if: matrix.leg != 'engines'
         run: |
           set -euo pipefail
           bin="$RUNNER_TEMP/tools/bin"
@@ -103,12 +105,14 @@ jobs:
           echo "$bin" >> "$GITHUB_PATH"
 
       - name: Install ffmpeg
+        if: matrix.leg != 'engines'
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
 
       - name: Build libxml2
+        if: matrix.leg != 'engines'
         run: |
           set -euo pipefail
           src="$RUNNER_TEMP/libxml2-src"
@@ -126,6 +130,7 @@ jobs:
           echo "LD_LIBRARY_PATH=$prefix/lib" >> "$GITHUB_ENV"
 
       - name: Confirm the pinned tools
+        if: matrix.leg != 'engines'
         run: |
           set -euo pipefail
           xmllint --version 2>&1 | grep -x '.*21504.*'
@@ -150,9 +155,11 @@ jobs:
         run: npx --prefix web playwright install --with-deps firefox webkit
 
       - name: Fetch the unidecode wheel
+        if: matrix.leg != 'engines'
         run: make unidecode-wheel
 
       - name: Fetch the Subsonic XSD
+        if: matrix.leg != 'engines'
         run: make subsonic-xsd
 
       - name: Run the gate

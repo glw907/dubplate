@@ -142,12 +142,9 @@ function fits(page: Page, panel: Locator): Promise<boolean> {
 
 /** Writes the scene as it stands to `<name>.png`, and to `<name>-night.png` in the night palette. */
 async function capture(page: Page, name: string): Promise<void> {
-  // Another engine's pictures sit apart, so they never replace Chromium's.
-  const engine = page.context().browser()?.browserType().name() ?? 'chromium';
-  const dir = engine === 'chromium' ? SCENE_DIR : `${SCENE_DIR}/${engine}`;
   for (const [scheme, suffix] of [['light', ''], ['dark', '-night']] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    await captureScene(page, dir, `${name}${suffix}`);
+    await captureScene(page, SCENE_DIR, `${name}${suffix}`);
   }
   await page.emulateMedia({ colorScheme: 'light' });
 }

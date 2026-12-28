@@ -191,9 +191,14 @@ export function same(got: unknown, want: unknown): boolean {
   return JSON.stringify(got) === JSON.stringify(want);
 }
 
-/** Writes the page as it stands to `<name>.png` in `dir`, with nothing hovered and its pictures and animations settled. */
+/**
+ * Writes the page as it stands to `<name>.png` in `dir`, with nothing hovered and its pictures and animations
+ * settled. An engine other than Chromium writes to a folder named for it inside `dir`.
+ */
 export async function captureScene(page: Page, dir: string, name: string): Promise<void> {
-  await mkdir(dir, { recursive: true });
+  const engine = page.context().browser()?.browserType().name() ?? 'chromium';
+  const folder = engine === 'chromium' ? dir : `${dir}/${engine}`;
+  await mkdir(folder, { recursive: true });
   await page.mouse.move(0, (page.viewportSize()?.height ?? 1) - 1);
   await page.evaluate(async () => {
     await Promise.all([...document.images].map((img) => img.decode().catch(() => undefined)));
@@ -201,7 +206,7 @@ export async function captureScene(page: Page, dir: string, name: string): Promi
     const timed = document.getAnimations().filter((a) => a.timeline === document.timeline);
     await Promise.all(timed.map((a) => a.finished.catch(() => undefined)));
   });
-  await page.screenshot({ path: `${dir}/${name}.png` });
+  await page.screenshot({ path: `${folder}/${name}.png` });
 }
 
 /** Whether `locator` shows within the boot timeout. */
