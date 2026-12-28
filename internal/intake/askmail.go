@@ -4,9 +4,17 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/glw907/dubplate/internal/id"
 )
+
+// askMailWait bounds the ask's mail: the reads and every send. The
+// member's answer waits on it, and the server's 30-second write timeout
+// would otherwise cut the connection after a slow mail server and show
+// the member a failure for an ask that committed. The mail client obeys
+// it until a connection is made, then applies its own 15-second limit.
+const askMailWait = 10 * time.Second
 
 // SetWaitingURL sets the address of the page an ask's mail links to. Call
 // it before serving, since the mail reads it with no lock.
@@ -25,7 +33,7 @@ type askedUpload struct {
 // cut short. A failure is logged with the link; the ask stands. The note
 // goes in the body alone, and never in a header or the log.
 func (in *Intake) mailAsk(ctx context.Context, sub id.ID, note string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stallMailWait)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), askMailWait)
 	defer cancel()
 	link := in.cfg.WaitingURL + "?open=" + sub.String()
 	log := in.cfg.Log.With("link", link)

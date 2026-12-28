@@ -1871,7 +1871,7 @@ async function verdictRows(kit: Kit): Promise<void> {
       for (const name of want.actions) if ((await row.getByRole('button', { name, exact: true }).count()) === 1) found.push(name);
       const buttons = await row.getByRole('button').allTextContents();
       const name = (await row.locator('[id$="-name"] p').allTextContents()).map((t) => t.trim()).join(' / ');
-      // The asked upload shares its list with every other state, and each of their rows still shows.
+      // The asked upload shares its list with every other state, and each open one's row still shows.
       const missing: string[] = [];
       if (want.state === 'asked') {
         for (const other of STATE_ROWS) if (other.id !== '' && !(await rowOf(page, other.id).isVisible())) missing.push(other.state);

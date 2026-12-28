@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/store"
@@ -175,4 +176,28 @@ func TestAskMail(t *testing.T) {
 			t.Errorf("a refused ask sent %+v", sent)
 		}
 	})
+}
+
+// The server cuts off a response 30 seconds after the request
+// (defaultWriteTimeout in internal/serve), so the mail, after an ask that
+// waited its longest for the store's writer, ends before that.
+func TestAskMailAnswersInTime(t *testing.T) {
+	f, ana, _ := askMailFixture(t)
+	c := f.pushedBackNamed(t, ana, "", "King Tubby Meets", 1)
+	var longest time.Duration
+	f.in.cfg.Send = func(ctx context.Context, _, _, _ string) error {
+		if at, ok := ctx.Deadline(); ok {
+			longest = max(longest, time.Until(at))
+		} else {
+			longest = time.Hour
+		}
+		return nil
+	}
+	mustAsk(t, f, ana, c.id, "")
+	if longest == 0 {
+		t.Fatal("no admin was mailed")
+	}
+	if got := longest + writeWait; got >= 30*time.Second {
+		t.Errorf("an ask and its mail may wait %s, want under 30s", got)
+	}
 }
