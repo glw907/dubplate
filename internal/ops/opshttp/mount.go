@@ -51,11 +51,11 @@ type mount struct {
 // Every operation runs as the actor verify admits and never as a field
 // of the request. prefix is the shell's owned prefix. NewMount fails on
 // a nil admin, submissions, pictures, app passwords, app password
-// admin, volume, playlist, caller, or album note implementation,
-// verifier, or logger, and on the zero Prefix.
+// admin, volume, playlist, caller, album note, queue, or repair
+// implementation, verifier, or logger, and on the zero Prefix.
 func NewMount(admin ops.Admin, subs ops.Submissions, pics ops.Pictures, passwords ops.AppPasswords, passwordAdmin ops.AppPasswordAdmin,
-	volume ops.Volume, playlists ops.Playlists, me ops.Me, albumNotes ops.AlbumNotes, prefix serve.Prefix, verify Verifier,
-	log *slog.Logger) (http.Handler, error) {
+	volume ops.Volume, playlists ops.Playlists, me ops.Me, albumNotes ops.AlbumNotes, queue ops.Queue, repairs ops.Repairs,
+	prefix serve.Prefix, verify Verifier, log *slog.Logger) (http.Handler, error) {
 	switch {
 	case verify == nil:
 		return nil, errors.New("verifier is nil")
@@ -81,6 +81,10 @@ func NewMount(admin ops.Admin, subs ops.Submissions, pics ops.Pictures, password
 		return nil, errors.New("caller operations are nil")
 	case albumNotes == nil:
 		return nil, errors.New("album note operations are nil")
+	case queue == nil:
+		return nil, errors.New("queue operations are nil")
+	case repairs == nil:
+		return nil, errors.New("repair operations are nil")
 	}
 	m := &mount{base: prefix.String() + "/api/v1/", verify: verify, log: log, routes: map[ops.Op]route{}, gates: map[ops.Op]*bodyGate{}}
 	for op, n := range bodySlots {
@@ -103,6 +107,9 @@ func NewMount(admin ops.Admin, subs ops.Submissions, pics ops.Pictures, password
 	handle(m, ops.OpRetrySubmission, subs.RetrySubmission)
 	handle(m, ops.OpRouteUnlisted, subs.RouteUnlisted)
 	handle(m, ops.OpCancelSubmission, subs.CancelSubmission)
+	handle(m, ops.OpAskAdmin, subs.AskAdmin)
+	handle(m, ops.OpNameRelease, subs.NameRelease)
+	handle(m, ops.OpDecideAsk, subs.DecideAsk)
 
 	handleGranted(m, ops.OpGetSubmissionPictures, pics.GetSubmissionPictures)
 	handleGranted(m, ops.OpUploadPicture, pics.UploadPicture)
@@ -125,6 +132,18 @@ func NewMount(admin ops.Admin, subs ops.Submissions, pics ops.Pictures, password
 	handleGranted(m, ops.OpGetMe, me.GetMe)
 	handleGranted(m, ops.OpListMyAlbums, albumNotes.ListMyAlbums)
 	handleGranted(m, ops.OpSetAlbumNote, albumNotes.SetAlbumNote)
+
+	handleGranted(m, ops.OpListWaiting, queue.ListWaiting)
+	handleGranted(m, ops.OpFindAlbums, queue.FindAlbums)
+	handle(m, ops.OpReportProblem, queue.ReportProblem)
+	handle(m, ops.OpListMyReports, queue.ListMyReports)
+	handle(m, ops.OpAnswerReport, queue.AnswerReport)
+	handle(m, ops.OpDismissReport, queue.DismissReport)
+
+	handle(m, ops.OpChangeRelease, repairs.ChangeRelease)
+	handle(m, ops.OpMoveAlbum, repairs.MoveAlbum)
+	handle(m, ops.OpRetryStopped, repairs.RetryStopped)
+	handle(m, ops.OpDropStopped, repairs.DropStopped)
 	return m, nil
 }
 

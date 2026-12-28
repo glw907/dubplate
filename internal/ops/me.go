@@ -14,10 +14,12 @@ type GetMeRequest struct{}
 
 // A GetMeResponse is the caller as every page's header shows them: their
 // display name, and whether they are an admin. It carries no username
-// and no address.
+// and no address. Waiting counts what [Queue.ListWaiting] lists for the
+// caller, and is nil for one who decides nothing.
 type GetMeResponse struct {
 	DisplayName string `json:"display_name"`
 	Admin       bool   `json:"admin"`
+	Waiting     *int   `json:"waiting,omitempty"`
 }
 
 // Me is what a caller learns who they are through.

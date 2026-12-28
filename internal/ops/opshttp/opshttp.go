@@ -21,12 +21,17 @@ const defaultBodyCap = 4 << 10
 // defaultBodyCap. A create_submission manifest names up to 2000 files,
 // the most the file count setting allows, at 4 KiB a path, and an
 // upload_picture image of 10 MB is under 13.4 MB as base64. A
-// set_album_note body has room for a note well past its limit, so such a
-// note answers note_too_long and not the cap's refusal.
+// body that carries a note has room for one well past its limit, so such
+// a note answers the operation's refusal and not the cap's.
 var bodyCaps = map[ops.Op]int64{
 	ops.OpCreateSubmission: 8 << 20,
 	ops.OpUploadPicture:    14 << 20,
 	ops.OpSetAlbumNote:     64 << 10,
+	ops.OpAskAdmin:         64 << 10,
+	ops.OpDecideAsk:        64 << 10,
+	ops.OpReportProblem:    64 << 10,
+	ops.OpAnswerReport:     64 << 10,
+	ops.OpDismissReport:    64 << 10,
 }
 
 // bodySlots holds the operations whose bodies the mount reads only a
@@ -130,6 +135,7 @@ func (m *mount) respond(w http.ResponseWriter, op ops.Op, resp any, err error) {
 		body := wireError{Code: code}
 		if opsErr, ok := errors.AsType[*ops.Error](err); ok {
 			body.Reason, body.Detail, body.Rejects = opsErr.Reason, opsErr.Detail, opsErr.Rejects
+			body.Tracks, body.Decided, body.Closed = opsErr.Tracks, opsErr.Decided, opsErr.Closed
 		}
 		writeErrorBody(w, status, body)
 		return
@@ -152,7 +158,10 @@ type wireError struct {
 	Reason string     `json:"reason,omitempty"`
 	Detail ops.Detail `json:"detail,omitempty"`
 	// Rejects is set on a refused submission.
-	Rejects *ops.Rejects `json:"rejects,omitempty"`
+	Rejects *ops.Rejects     `json:"rejects,omitempty"`
+	Tracks  *ops.TrackCounts `json:"tracks,omitempty"`
+	Decided *ops.Decided     `json:"decided,omitempty"`
+	Closed  *ops.Closed      `json:"closed,omitempty"`
 }
 
 // writeError answers code with the status statuses maps it to.
@@ -161,8 +170,8 @@ func writeError(w http.ResponseWriter, code ops.Code, reason string) {
 }
 
 func writeErrorBody(w http.ResponseWriter, status int, e wireError) {
-	// errorBody holds only strings and slices of plain structs, so
-	// Marshal cannot fail.
+	// errorBody holds only strings, integers, and plain structs of them,
+	// so Marshal cannot fail.
 	data, _ := json.Marshal(errorBody{Error: e})
 	writeBody(w, status, data)
 }

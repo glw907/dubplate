@@ -49,14 +49,42 @@ type Rejects struct {
 	Files      []FileReason    `json:"files"`
 }
 
+// TrackCounts are the audio tracks a named release and an upload hold,
+// when the two differ.
+type TrackCounts struct {
+	Release int `json:"release"`
+	Upload  int `json:"upload"`
+}
+
+// A Decided is the decision that already closed an item: the deciding
+// admin's display name, and the outcome they gave it.
+type Decided struct {
+	By      string `json:"by"`
+	Outcome string `json:"outcome"`
+}
+
+// A Closed is how an ask ended with no admin's decision. Outcome is
+// "cancelled", with Who the display name of the member who cancelled it,
+// or "gone" for an upload whose files are gone.
+type Closed struct {
+	Outcome string `json:"outcome"`
+	Who     string `json:"who,omitempty"`
+}
+
 // An Error is an operation's failure: its stable [Code] and the reason
 // a caller may report as an answer, with an optional [Detail]. Rejects,
-// when set, lists the reject reasons behind a refused submission.
+// when set, lists the reject reasons behind a refused submission. Tracks
+// is set on a [CodeInvalidRequest] for a release whose track count is
+// not the upload's, and Decided and Closed each on a [CodeConflict] for
+// an item that no longer waits.
 type Error struct {
 	Code    Code
 	Reason  string
 	Detail  Detail
 	Rejects *Rejects
+	Tracks  *TrackCounts
+	Decided *Decided
+	Closed  *Closed
 }
 
 // NewError returns an [*Error] carrying code and reason. Reason may be

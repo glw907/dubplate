@@ -185,7 +185,7 @@ func operationNames(t *testing.T) []ops.Op {
 // so a name the table admits always has a route behind it.
 func TestRoutesCoverThePrivilegeTable(t *testing.T) {
 	var declared []ops.Op
-	for _, file := range []string{"../admin.go", "../submissions.go", "../pictures.go", "../apppass.go", "../volume.go", "../playlist.go", "../me.go", "../note.go"} {
+	for _, file := range []string{"../admin.go", "../submissions.go", "../pictures.go", "../apppass.go", "../volume.go", "../playlist.go", "../me.go", "../note.go", "../queue.go", "../repairs.go"} {
 		for _, name := range goConstants(t, file, "Op") {
 			declared = append(declared, ops.Op(name))
 		}
@@ -194,8 +194,9 @@ func TestRoutesCoverThePrivilegeTable(t *testing.T) {
 	if !slices.Contains(declared, ops.OpListMembers) || !slices.Contains(declared, ops.OpCancelSubmission) ||
 		!slices.Contains(declared, ops.OpUploadPicture) || !slices.Contains(declared, ops.OpCreateAppPassword) ||
 		!slices.Contains(declared, ops.OpServedVolume) || !slices.Contains(declared, ops.OpListPlaylists) ||
-		!slices.Contains(declared, ops.OpGetMe) || !slices.Contains(declared, ops.OpSetAlbumNote) {
-		t.Fatalf("read %v from package ops, want the Op constants of all eight files", declared)
+		!slices.Contains(declared, ops.OpGetMe) || !slices.Contains(declared, ops.OpSetAlbumNote) ||
+		!slices.Contains(declared, ops.OpListWaiting) || !slices.Contains(declared, ops.OpMoveAlbum) {
+		t.Fatalf("read %v from package ops, want the Op constants of all ten files", declared)
 	}
 	if got := operationNames(t); !slices.Equal(got, declared) {
 		t.Errorf("routes = %v, want %v", got, declared)
@@ -249,6 +250,22 @@ var requestSamples = map[ops.Op]string{
 	ops.OpGetMe:        `{}`,
 	ops.OpListMyAlbums: `{"all":true,"search":"super ape","offset":50}`,
 	ops.OpSetAlbumNote: `{"album_id":"` + testHandle + `","note":"Quiet pressing."}`,
+
+	ops.OpAskAdmin:    `{"submission_id":"` + testHandle + `","note":"A radio session."}`,
+	ops.OpNameRelease: `{"submission_id":"` + testHandle + `","release":"` + testRelease + `"}`,
+	ops.OpDecideAsk:   `{"submission_id":"` + testHandle + `","move":"unlisted","artist":"The Pines","album":"Live 1998","year":1998}`,
+
+	ops.OpListWaiting:   `{"submission_id":"` + testHandle + `"}`,
+	ops.OpFindAlbums:    `{"q":"super ape"}`,
+	ops.OpReportProblem: `{"album_id":"` + testHandle + `","track_id":"` + testHandle + `","kind":"audio","note":"Skips."}`,
+	ops.OpListMyReports: `{}`,
+	ops.OpAnswerReport:  `{"report_id":"` + testHandle + `","note":"Fixed."}`,
+	ops.OpDismissReport: `{"report_id":"` + testHandle + `"}`,
+
+	ops.OpChangeRelease: `{"album_id":"` + testHandle + `","release":"` + testRelease + `","report_id":"` + testHandle + `"}`,
+	ops.OpMoveAlbum:     `{"album_id":"` + testHandle + `","collection_id":"` + testHandle + `"}`,
+	ops.OpRetryStopped:  `{"submission_id":"` + testHandle + `"}`,
+	ops.OpDropStopped:   `{"submission_id":"` + testHandle + `"}`,
 }
 
 // TestDocument_PathsMatchTheCatalogBothWays proves every operation the
@@ -555,8 +572,10 @@ func TestDocument_ClosedCopyClosesEveryResponseObject(t *testing.T) {
 func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 	d := loadDocument(t, false)
 	parity := map[string][]any{
-		"Empty":                {ops.RemoveMemberResponse{}, ops.DemoteMemberResponse{}, ops.RemoveMyAppPasswordResponse{}, ops.RemoveAppPasswordResponse{}, ops.SetAppPasswordCapResponse{}},
-		"EmptyRequest":         {ops.ListMembersRequest{}, ops.ListSettingsRequest{}, ops.ListSubmissionsRequest{}, ops.ListSourceTokensRequest{}, ops.ListMyAppPasswordsRequest{}, ops.ListAppPasswordsRequest{}, ops.ServedVolumeRequest{}, ops.ListPlaylistsRequest{}, ops.GetMeRequest{}},
+		"Empty": {ops.RemoveMemberResponse{}, ops.DemoteMemberResponse{}, ops.RemoveMyAppPasswordResponse{}, ops.RemoveAppPasswordResponse{}, ops.SetAppPasswordCapResponse{},
+			ops.AskAdminResponse{}, ops.NameReleaseResponse{}, ops.DecideAskResponse{}, ops.AnswerReportResponse{}, ops.DismissReportResponse{},
+			ops.ChangeReleaseResponse{}, ops.MoveAlbumResponse{}, ops.RetryStoppedResponse{}, ops.DropStoppedResponse{}},
+		"EmptyRequest":         {ops.ListMembersRequest{}, ops.ListSettingsRequest{}, ops.ListSubmissionsRequest{}, ops.ListSourceTokensRequest{}, ops.ListMyAppPasswordsRequest{}, ops.ListAppPasswordsRequest{}, ops.ServedVolumeRequest{}, ops.ListPlaylistsRequest{}, ops.GetMeRequest{}, ops.ListMyReportsRequest{}},
 		"Member":               {ops.Member{}},
 		"ListMembersResponse":  {ops.ListMembersResponse{}},
 		"AddMemberRequest":     {ops.AddMemberRequest{}},
@@ -582,7 +601,7 @@ func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 		"CreateSubmissionResponse": {ops.CreateSubmissionResponse{}},
 		"SubmissionSummary":        {ops.SubmissionSummary{}},
 		"ListSubmissionsResponse":  {ops.ListSubmissionsResponse{}},
-		"SubmissionRequest":        {ops.GetSubmissionRequest{}, ops.RetrySubmissionRequest{}, ops.CancelSubmissionRequest{}},
+		"SubmissionRequest":        {ops.GetSubmissionRequest{}, ops.RetrySubmissionRequest{}, ops.CancelSubmissionRequest{}, ops.RetryStoppedRequest{}, ops.DropStoppedRequest{}},
 		"RouteUnlistedRequest":     {ops.RouteUnlistedRequest{}},
 		"SubmissionEvent":          {ops.SubmissionEvent{}},
 		"SubmissionFile":           {ops.SubmissionFile{}},
@@ -628,10 +647,43 @@ func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 		"NotedAlbum":           {ops.NotedAlbum{}},
 		"ListMyAlbumsResponse": {ops.ListMyAlbumsResponse{}},
 		"SetAlbumNoteRequest":  {ops.SetAlbumNoteRequest{}},
+
+		"Release":            {ops.Release{}},
+		"SubmissionAsk":      {ops.SubmissionAsk{}},
+		"AskAdminRequest":    {ops.AskAdminRequest{}},
+		"NameReleaseRequest": {ops.NameReleaseRequest{}},
+		"DecideAskRequest":   {ops.DecideAskRequest{}},
+
+		"ListWaitingRequest":    {ops.ListWaitingRequest{}},
+		"ListWaitingResponse":   {ops.ListWaitingResponse{}},
+		"WaitingAsk":            {ops.WaitingAsk{}},
+		"ClosestRelease":        {ops.ClosestRelease{}},
+		"WaitingReport":         {ops.WaitingReport{}},
+		"ReportedAlbum":         {ops.ReportedAlbum{}},
+		"AlbumTrack":            {ops.AlbumTrack{}},
+		"StoppedAlbum":          {ops.StoppedAlbum{}},
+		"SettledAsk":            {ops.SettledAsk{}},
+		"FindAlbumsRequest":     {ops.FindAlbumsRequest{}},
+		"FindAlbumsResponse":    {ops.FindAlbumsResponse{}},
+		"FoundAlbum":            {ops.FoundAlbum{}},
+		"RouteCollection":       {ops.RouteCollection{}},
+		"AlbumRepair":           {ops.AlbumRepair{}},
+		"ReportProblemRequest":  {ops.ReportProblemRequest{}},
+		"ReportProblemResponse": {ops.ReportProblemResponse{}},
+		"ListMyReportsResponse": {ops.ListMyReportsResponse{}},
+		"MyReport":              {ops.MyReport{}},
+		"AnswerReportRequest":   {ops.AnswerReportRequest{}},
+		"DismissReportRequest":  {ops.DismissReportRequest{}},
+		"ChangeReleaseRequest":  {ops.ChangeReleaseRequest{}},
+		"MoveAlbumRequest":      {ops.MoveAlbumRequest{}},
+
+		"TrackCounts": {ops.TrackCounts{}},
+		"Decided":     {ops.Decided{}},
+		"Closed":      {ops.Closed{}},
 	}
 	// Each of these has no struct of its own: a pattern-checked string, a
 	// nullable wrapper, or the error body the next block checks.
-	notStructs := []string{"Handle", "UserID", "SubmissionID", "NullableReason", "ErrorBody", "PictureHash", "NullableString", "AppPasswordID", "PlaylistID", "CoverHashes", "AlbumID"}
+	notStructs := []string{"Handle", "UserID", "SubmissionID", "NullableReason", "ErrorBody", "PictureHash", "NullableString", "AppPasswordID", "PlaylistID", "CoverHashes", "AlbumID", "TrackID", "ReportID", "CollectionID", "ReportKind"}
 	for name := range d.doc.Components.Schemas {
 		if _, ok := parity[name]; !ok && !slices.Contains(notStructs, name) {
 			t.Errorf("document schema %s has no Go type in the parity map", name)
@@ -703,21 +755,18 @@ func exchange(t *testing.T, op ops.Op, body string, err error) *httptest.Respons
 	t.Helper()
 	f := newFixture(t, admitAnn())
 	if err != nil {
-		switch {
-		case f.subs.answers[op] != fakeAnswer{}:
-			f.subs.answers[op] = fakeAnswer{err: err}
-		case f.pics.answers[op] != fakeAnswer{}:
-			f.pics.answers[op] = fakeAnswer{err: err}
-		case f.pass.answers[op] != fakeAnswer{}:
-			f.pass.answers[op] = fakeAnswer{err: err}
-		case f.vol.answers[op] != fakeAnswer{}:
-			f.vol.answers[op] = fakeAnswer{err: err}
-		case f.lists.answers[op] != fakeAnswer{}:
-			f.lists.answers[op] = fakeAnswer{err: err}
-		case f.notes.answers[op] != fakeAnswer{}:
-			f.notes.answers[op] = fakeAnswer{err: err}
-		default:
-			f.admin.answers[op] = fakeAnswer{err: err}
+		set := false
+		for _, answers := range []map[ops.Op]fakeAnswer{
+			f.admin.answers, f.subs.answers, f.pics.answers, f.pass.answers, f.vol.answers,
+			f.lists.answers, f.notes.answers, f.queue.answers, f.repairs.answers,
+		} {
+			if _, ok := answers[op]; ok {
+				answers[op] = fakeAnswer{err: err}
+				set = true
+			}
+		}
+		if !set {
+			t.Fatalf("no fake seam answers %s", op)
 		}
 	}
 	return f.post(op, body)
@@ -846,6 +895,20 @@ func TestDocument_MalformedRequestsFailTheDocument(t *testing.T) {
 		{ops.OpListMyAlbums, `{"all":"yes"}`},
 		{ops.OpSetAlbumNote, `{"album_id":"` + testHandle + `"}`},
 		{ops.OpSetAlbumNote, `{"album_id":"` + testHandle + `","note":null}`},
+		{ops.OpAskAdmin, `{"note":"n"}`},
+		{ops.OpNameRelease, `{"submission_id":"` + testHandle + `"}`},
+		{ops.OpDecideAsk, `{"submission_id":"` + testHandle + `","move":"cancelled"}`},
+		{ops.OpDecideAsk, `{"submission_id":"` + testHandle + `"}`},
+		{ops.OpListWaiting, `{"submission_id":"XYZ"}`},
+		{ops.OpFindAlbums, `{"album_id":"XYZ"}`},
+		{ops.OpReportProblem, `{"album_id":"` + testHandle + `","kind":"smell"}`},
+		{ops.OpReportProblem, `{"album_id":"` + testHandle + `"}`},
+		{ops.OpAnswerReport, `{"report_id":"` + testHandle + `"}`},
+		{ops.OpDismissReport, `{}`},
+		{ops.OpChangeRelease, `{"album_id":"` + testHandle + `"}`},
+		{ops.OpMoveAlbum, `{"album_id":"` + testHandle + `"}`},
+		{ops.OpRetryStopped, `{}`},
+		{ops.OpDropStopped, `{"submission_id":"XYZ"}`},
 	} {
 		if err := d.checkRequest(t.Context(), tt.op, tt.body); err == nil {
 			t.Errorf("%s accepted the malformed request %s", tt.op, tt.body)

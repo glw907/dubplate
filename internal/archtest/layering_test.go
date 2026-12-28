@@ -121,6 +121,11 @@ var layers = []layer{
 		pattern:   "./internal/queue",
 		forbidden: internal("intake", "ops", "subsonic", "serve", "auth", "webapp"),
 	},
+	{
+		name:      "queue/queueops",
+		pattern:   "./internal/queue/queueops",
+		forbidden: internal("subsonic", "serve", "auth", "webapp"),
+	},
 	{name: "engine/autotag", pattern: "./internal/engine/autotag", forbidden: internal("pictures")},
 	{name: "engine/matcher", pattern: "./internal/engine/matcher", forbidden: internal("pictures")},
 	{name: "engine/musicbrainz", pattern: "./internal/engine/musicbrainz", forbidden: internal("pictures")},

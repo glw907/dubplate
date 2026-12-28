@@ -2,10 +2,9 @@ package ops
 
 import "testing"
 
-// TestPrivilegeOf pins the one privilege table: the admin operations
-// require admin, the submission operations require member, and any
-// other name is not found, the operations that left the web API among
-// them.
+// TestPrivilegeOf pins the one privilege table: each operation's
+// privilege, and that any other name is not found, the operations that
+// left the web API among them.
 func TestPrivilegeOf(t *testing.T) {
 	tests := []struct {
 		op     Op
@@ -38,6 +37,19 @@ func TestPrivilegeOf(t *testing.T) {
 		{OpGetMe, PrivilegeMember, true},
 		{OpListMyAlbums, PrivilegeMember, true},
 		{OpSetAlbumNote, PrivilegeMember, true},
+		{OpAskAdmin, PrivilegeMember, true},
+		{OpNameRelease, PrivilegeMember, true},
+		{OpDecideAsk, PrivilegeAdmin, true},
+		{OpListWaiting, PrivilegeMember, true},
+		{OpFindAlbums, PrivilegeMember, true},
+		{OpReportProblem, PrivilegeMember, true},
+		{OpListMyReports, PrivilegeMember, true},
+		{OpAnswerReport, PrivilegeAdmin, true},
+		{OpDismissReport, PrivilegeAdmin, true},
+		{OpChangeRelease, PrivilegeAdmin, true},
+		{OpMoveAlbum, PrivilegeAdmin, true},
+		{OpRetryStopped, PrivilegeAdmin, true},
+		{OpDropStopped, PrivilegeAdmin, true},
 		{"start_backup", 0, false},
 		{"job_status", 0, false},
 		{"cancel_job", 0, false},
@@ -136,6 +148,31 @@ func TestSubmissionOperationNames(t *testing.T) {
 		OpRetrySubmission:  "retry_submission",
 		OpRouteUnlisted:    "route_unlisted",
 		OpCancelSubmission: "cancel_submission",
+		OpAskAdmin:         "ask_admin",
+		OpNameRelease:      "name_release",
+		OpDecideAsk:        "decide_ask",
+	}
+	for got, literal := range want {
+		if string(got) != literal {
+			t.Errorf("operation constant = %q, want %q", got, literal)
+		}
+	}
+}
+
+// TestQueueOperationNames pins the queue and repair operations' wire
+// names as literals: a client posts to each one.
+func TestQueueOperationNames(t *testing.T) {
+	want := map[Op]string{
+		OpListWaiting:   "list_waiting",
+		OpFindAlbums:    "find_albums",
+		OpReportProblem: "report_problem",
+		OpListMyReports: "list_my_reports",
+		OpAnswerReport:  "answer_report",
+		OpDismissReport: "dismiss_report",
+		OpChangeRelease: "change_release",
+		OpMoveAlbum:     "move_album",
+		OpRetryStopped:  "retry_stopped",
+		OpDropStopped:   "drop_stopped",
 	}
 	for got, literal := range want {
 		if string(got) != literal {

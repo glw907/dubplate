@@ -63,6 +63,10 @@ type Config struct {
 	// passes the job runner's reader; nil, the worker waits for a poke
 	// or the sweep alone.
 	RunOpen func(ctx context.Context) (bool, error)
+	// RequireFresh refuses an actor who has not signed in recently, for
+	// the operations that delete or rewrite files. The binary passes the
+	// admin service's.
+	RequireFresh func(ctx context.Context, actor identity.Actor) error
 }
 
 // windows are the sweep's windows.
@@ -70,7 +74,7 @@ type windows struct {
 	// resume is how long an upload may sit idle before it expires. A
 	// tus upload no row names waits as long before it goes.
 	resume time.Duration
-	// hold is how long a check that could not run waits for a retry.
+	// hold is how long a held upload waits before it expires.
 	hold time.Duration
 	// stallAfter is how long a check may run before the admins hear.
 	stallAfter time.Duration
@@ -108,9 +112,16 @@ func New(cfg Config) (*Intake, error) {
 	}, nil
 }
 
-// Service returns the member-facing submission operations.
+// Service returns the submission and repair operations.
 func (in *Intake) Service() *Service {
-	return &Service{subs: in.subs, limits: in.cfg.Settings.limits}
+	return &Service{in: in, subs: in.subs, limits: in.cfg.Settings.limits}
+}
+
+// Hold reads how long a held upload waits before it expires, the value
+// in force at each call.
+func (in *Intake) Hold(ctx context.Context) (time.Duration, error) {
+	w, err := in.cfg.Settings.windows(ctx)
+	return w.hold, err
 }
 
 // TusMount returns the handler for the shell's subtree tus, which takes

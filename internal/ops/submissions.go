@@ -17,6 +17,9 @@ const (
 	OpRetrySubmission  Op = "retry_submission"
 	OpRouteUnlisted    Op = "route_unlisted"
 	OpCancelSubmission Op = "cancel_submission"
+	OpAskAdmin         Op = "ask_admin"
+	OpNameRelease      Op = "name_release"
+	OpDecideAsk        Op = "decide_ask"
 )
 
 // A ManifestFile is one file a member declares when creating a
@@ -98,6 +101,14 @@ type ListSubmissionsRequest struct{}
 // keep. DroppedExtras are the first of their paths, in order: the list
 // stops at 100 paths or 4,096 bytes of them, so it was cut when it holds
 // fewer than DroppedCount. Either is absent when it is empty.
+//
+// ExpiresAt is when a submission in check_unfinished, pushed_back, or
+// match_unavailable expires, and nil in any other state. NamedRelease is
+// the release a person named for the upload, once it is being checked or
+// was found. NamedDropped says the matcher could not take the release
+// the member named. Ask is the member's latest ask for an admin's help.
+// NotAddedBy is the display name of the admin who dropped the album
+// after it stopped on its way into the library.
 type SubmissionSummary struct {
 	SubmissionID  id.ID            `json:"submission_id"`
 	State         string           `json:"state"`
@@ -110,8 +121,36 @@ type SubmissionSummary struct {
 	Added         *SubmissionAdded `json:"added,omitempty"`
 	DroppedExtras []string         `json:"dropped_extras,omitempty"`
 	DroppedCount  int              `json:"dropped_count,omitempty"`
+	ExpiresAt     *time.Time       `json:"expires_at,omitempty"`
+	NamedRelease  *Release         `json:"named_release,omitempty"`
+	NamedDropped  bool             `json:"named_dropped,omitempty"`
+	Ask           *SubmissionAsk   `json:"ask,omitempty"`
+	NotAddedBy    string           `json:"not_added_by,omitempty"`
 	CreatedAt     time.Time        `json:"created_at"`
 	UpdatedAt     time.Time        `json:"updated_at"`
+}
+
+// A Release is a MusicBrainz release. ReleaseID is its MusicBrainz id,
+// and a part the release lacks is absent.
+type Release struct {
+	ReleaseID string `json:"release_id"`
+	Title     string `json:"title,omitempty"`
+	Label     string `json:"label,omitempty"`
+	Year      int    `json:"year,omitempty"`
+	Country   string `json:"country,omitempty"`
+}
+
+// A SubmissionAsk is a member's ask for an admin's help with an upload.
+// Note is empty when they wrote none. Outcome and DecidedAt are absent
+// while it waits, By, the deciding admin's display name, when no admin
+// decided it, and Answer when they wrote none.
+type SubmissionAsk struct {
+	AskedAt   time.Time  `json:"asked_at"`
+	Note      string     `json:"note"`
+	Outcome   string     `json:"outcome,omitempty"`
+	By        string     `json:"by,omitempty"`
+	Answer    string     `json:"answer,omitempty"`
+	DecidedAt *time.Time `json:"decided_at,omitempty"`
 }
 
 // A SubmissionAdded says when the library took a submission in and where
@@ -186,10 +225,9 @@ type SubmissionWarning struct {
 // A GetSubmissionResponse carries one of the caller's submissions with
 // its journey, its files, and its warnings. A path or name that is not
 // valid UTF-8 is rendered with the replacement character. Artist,
-// Album, Route, TrackCount, MissingCount, Added, DroppedExtras, and
-// DroppedCount read as [SubmissionSummary]'s do. MissingTracks lists the
-// MissingCount tracks in the release's order, and is absent when there
-// are none.
+// Album, Route, and every other field [SubmissionSummary] has read as its
+// do. MissingTracks lists the MissingCount tracks in the release's order,
+// and is absent when there are none.
 type GetSubmissionResponse struct {
 	SubmissionID  id.ID               `json:"submission_id"`
 	State         string              `json:"state"`
@@ -205,6 +243,11 @@ type GetSubmissionResponse struct {
 	Added         *SubmissionAdded    `json:"added,omitempty"`
 	DroppedExtras []string            `json:"dropped_extras,omitempty"`
 	DroppedCount  int                 `json:"dropped_count,omitempty"`
+	ExpiresAt     *time.Time          `json:"expires_at,omitempty"`
+	NamedRelease  *Release            `json:"named_release,omitempty"`
+	NamedDropped  bool                `json:"named_dropped,omitempty"`
+	Ask           *SubmissionAsk      `json:"ask,omitempty"`
+	NotAddedBy    string              `json:"not_added_by,omitempty"`
 	CreatedAt     time.Time           `json:"created_at"`
 	UpdatedAt     time.Time           `json:"updated_at"`
 	Events        []SubmissionEvent   `json:"events"`
@@ -240,10 +283,49 @@ type CancelSubmissionRequest GetSubmissionRequest
 // A CancelSubmissionResponse carries the submission after the cancel.
 type CancelSubmissionResponse GetSubmissionResponse
 
+// An AskAdminRequest hands a pushed-back album to an admin. Note is what
+// the member tells them, at most 1,000 characters, and may be empty.
+type AskAdminRequest struct {
+	SubmissionID id.ID  `json:"submission_id"`
+	Note         string `json:"note,omitempty"`
+}
+
+// An AskAdminResponse acknowledges an ask. It carries no fields.
+type AskAdminResponse struct{}
+
+// A NameReleaseRequest names the MusicBrainz release an album is, by
+// the release's address or its id.
+type NameReleaseRequest struct {
+	SubmissionID id.ID  `json:"submission_id"`
+	Release      string `json:"release"`
+}
+
+// A NameReleaseResponse acknowledges a release that is being checked. It
+// carries no fields.
+type NameReleaseResponse struct{}
+
+// A DecideAskRequest is an admin's decision on an ask. Move is
+// "release", which reads Release as [NameReleaseRequest] does;
+// "unlisted", which reads Artist, Album, and Year; or "back" or
+// "reject", which need a Note of at most 1,000 characters for the
+// member. Year is nil when the admin gives none.
+type DecideAskRequest struct {
+	SubmissionID id.ID  `json:"submission_id"`
+	Move         string `json:"move"`
+	Release      string `json:"release,omitempty"`
+	Artist       string `json:"artist,omitempty"`
+	Album        string `json:"album,omitempty"`
+	Year         *int   `json:"year,omitempty"`
+	Note         string `json:"note,omitempty"`
+}
+
+// A DecideAskResponse acknowledges a decision. It carries no fields.
+type DecideAskResponse struct{}
+
 // A Submissions is what a caller reaches the submission operations
-// through, beside [Admin]. Each is a member's own: the caller is the
-// actor's UserID, and an id that is another member's answers as an
-// unknown one, [CodeNotFound].
+// through, beside [Admin]. Each but DecideAsk, an admin's, is a member's
+// own: the caller is the actor's UserID, and an id that is another
+// member's answers as an unknown one, [CodeNotFound].
 // An action the submission's state does not allow answers [CodeConflict].
 type Submissions interface {
 	// CreateSubmission checks the manifest and the member's limits and
@@ -268,6 +350,24 @@ type Submissions interface {
 	RouteUnlisted(ctx context.Context, actor identity.Actor, req RouteUnlistedRequest) (RouteUnlistedResponse, error)
 
 	// CancelSubmission ends a submission that is uploading, whose check
-	// could not run, or that waits on the member after its match.
+	// could not run, or that waits on the member or on an admin after its
+	// match.
 	CancelSubmission(ctx context.Context, actor identity.Actor, req CancelSubmissionRequest) (CancelSubmissionResponse, error)
+
+	// AskAdmin hands a pushed-back album to the admins to decide.
+	AskAdmin(ctx context.Context, actor identity.Actor, req AskAdminRequest) (AskAdminResponse, error)
+
+	// NameRelease checks a pushed-back album against the release the
+	// member names. A string that names no release, a release MusicBrainz
+	// does not have, and one that does not fit the files each answer
+	// [CodeInvalidRequest], with a [Detail] or [Error.Tracks]. A release
+	// the library holds answers [CodeConflict] with [DetailReleaseHeld].
+	NameRelease(ctx context.Context, actor identity.Actor, req NameReleaseRequest) (NameReleaseResponse, error)
+
+	// DecideAsk settles any member's ask. Rejecting needs a recent
+	// sign-in. A release is checked as NameRelease checks one, except that
+	// one with the right track count is never too weak. An ask that no
+	// longer waits answers [CodeConflict] with [Error.Decided] or
+	// [Error.Closed].
+	DecideAsk(ctx context.Context, actor identity.Actor, req DecideAskRequest) (DecideAskResponse, error)
 }

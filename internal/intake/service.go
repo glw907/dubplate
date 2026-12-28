@@ -25,15 +25,20 @@ const (
 	maxSourceNote = 2048
 )
 
-// A Service is the member-facing submission operations over the store. It
-// implements [ops.Submissions], taking the caller only from the
-// actor. [Intake.Service] builds it over the intake's one writer.
+// A Service is the submission and repair operations over the store. It
+// implements [ops.Submissions] and [ops.Repairs], taking the caller only
+// from the actor. [Intake.Service] builds it over the intake's one
+// writer.
 type Service struct {
+	in     *Intake
 	subs   *submissions
 	limits settings.Reader[limits]
 }
 
-var _ ops.Submissions = (*Service)(nil)
+var (
+	_ ops.Submissions = (*Service)(nil)
+	_ ops.Repairs     = (*Service)(nil)
+)
 
 // CreateSubmission implements [ops.Submissions].
 func (s *Service) CreateSubmission(ctx context.Context, actor identity.Actor, req ops.CreateSubmissionRequest) (ops.CreateSubmissionResponse, error) {
