@@ -241,6 +241,22 @@ func TestReportWritesReadTheRosterAgain(t *testing.T) {
 	}
 }
 
+// Mutation: hidden-album-listed names an album its reporter can no
+// longer see.
+func TestListMyReportsLeavesOutAHiddenAlbum(t *testing.T) {
+	f := newFixture(t)
+	library := f.library(t)
+	album := f.album(t, library, f.june, "The Upsetters", "Super Ape")
+	f.report(t, f.mara, ops.ReportProblemRequest{AlbumID: album.id, Kind: "audio"})
+	if got := f.myReports(t, f.mara); len(got) != 1 {
+		t.Fatalf("the reporter lists %d reports, want 1", len(got))
+	}
+	f.write(t, `UPDATE collections SET visibility = 'private' WHERE id = ?`, library)
+	if got := f.myReports(t, f.mara); len(got) != 0 {
+		t.Errorf("with the album hidden the reporter lists %+v, want none", got)
+	}
+}
+
 func (f *fixture) find(t *testing.T, user identity.UserID, p ops.Privilege, req ops.FindAlbumsRequest) ops.FindAlbumsResponse {
 	t.Helper()
 	got, err := f.s.FindAlbums(t.Context(), actor(user), p, req)
