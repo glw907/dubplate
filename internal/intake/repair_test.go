@@ -443,6 +443,8 @@ func idsOf(t *testing.T, f *admitFixture) []string {
 //
 // Mutation: refused-requeued, a refused cover is queued again.
 // Mutation: lost-put-back-closed, a put-back that fails closes the entry.
+// Mutation: landed-closed, a failure with the new directory in closes it.
+// Mutation: rename-unsynced, a move does not sync the parents.
 func TestRepairRefused(t *testing.T) {
 	first, _ := keptPicture(t, 40)
 	errDisk := errors.New("the disk refused")
@@ -477,6 +479,9 @@ func TestRepairRefused(t *testing.T) {
 		}},
 		{"a second rename that fails", func(*testing.T, *admitFixture, id.ID, Cover) (renameFunc, func()) {
 			return failRenames(errDisk, 2), func() {}
+		}},
+		{"a first rename that is not synced", func(*testing.T, *admitFixture, id.ID, Cover) (renameFunc, func()) {
+			return failSyncs(1), func() {}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -513,44 +518,62 @@ func TestRepairRefused(t *testing.T) {
 		})
 	}
 
-	t.Run("a put-back that fails too", func(t *testing.T) {
-		f, shelf, m := coverFixture(t)
-		second, _ := keptPicture(t, 200)
-		sub := f.admittedWith(t, shelf, m, 1, first)
-		waiting := f.admittedWith(t, shelf, m, 20, first)
-		dir := f.albumDir(t, sub)
-		old, rows := fileSums(t, dir), libraryRows(t, f.h)
+	for _, tc := range []struct {
+		name   string
+		rename renameFunc
+		// landed says the new directory is left in the library, and not in
+		// staging.
+		landed bool
+	}{
+		{"a put-back that fails too", failRenames(errDisk, 2, 3), false},
+		{"a second rename that is not synced", failSyncs(2), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, shelf, m := coverFixture(t)
+			second, _ := keptPicture(t, 200)
+			sub := f.admittedWith(t, shelf, m, 1, first)
+			waiting := f.admittedWith(t, shelf, m, 20, first)
+			dir := f.albumDir(t, sub)
+			old, rows := fileSums(t, dir), libraryRows(t, f.h)
 
-		shelf.set(sub, second)
-		f.in.repairPass(deadline(t), failRenames(errDisk, 2, 3))
-		f.clock.advance(time.Second)
-		assertRepairs(t, f, sub, repairLine("cover", "open", second.Hash))
-		if got := libraryRows(t, f.h); !maps.EqualFunc(got, rows, slices.Equal) {
-			t.Errorf("the rows are %q, want %q as before", got, rows)
-		}
-		var repair id.ID
-		if err := f.h.QueryRow(deadline(t), `SELECT id FROM album_repairs`).Scan(&repair); err != nil {
-			t.Fatal(err)
-		}
-		staged := f.path(filepath.Join("repair", repair.String()))
-		if got := fileSums(t, filepath.Join(staged, "old")); !maps.Equal(got, old) {
-			t.Errorf("the old directory holds %v, want %v whole", got, old)
-		}
-		built := fileSums(t, filepath.Join(staged, "new"))
-		if got, want := slices.Sorted(maps.Keys(built)), slices.Sorted(maps.Keys(old)); !slices.Equal(got, want) {
-			t.Errorf("the new directory holds %q, want %q", got, want)
-		}
-		if got, want := built["cover.jpg"], fmt.Sprintf("%x", second.Hash); got != want {
-			t.Errorf("the new cover.jpg hashes to %s, want %s", got, want)
-		}
+			shelf.set(sub, second)
+			f.in.repairPass(deadline(t), tc.rename)
+			f.clock.advance(time.Second)
+			assertRepairs(t, f, sub, repairLine("cover", "open", second.Hash))
+			if got := libraryRows(t, f.h); !maps.EqualFunc(got, rows, slices.Equal) {
+				t.Errorf("the rows are %q, want %q as before", got, rows)
+			}
+			var repair id.ID
+			if err := f.h.QueryRow(deadline(t), `SELECT id FROM album_repairs`).Scan(&repair); err != nil {
+				t.Fatal(err)
+			}
+			staged := f.path(filepath.Join("repair", repair.String()))
+			if got := fileSums(t, filepath.Join(staged, "old")); !maps.Equal(got, old) {
+				t.Errorf("the old directory holds %v, want %v whole", got, old)
+			}
+			place, empty := filepath.Join(staged, "new"), dir
+			if tc.landed {
+				place, empty = empty, place
+			}
+			built := fileSums(t, place)
+			if got, want := slices.Sorted(maps.Keys(built)), slices.Sorted(maps.Keys(old)); !slices.Equal(got, want) {
+				t.Errorf("the new directory holds %q, want %q", got, want)
+			}
+			if got, want := built["cover.jpg"], fmt.Sprintf("%x", second.Hash); got != want {
+				t.Errorf("the new cover.jpg hashes to %s, want %s", got, want)
+			}
+			if got := fileSums(t, empty); len(got) != 0 {
+				t.Errorf("%s holds %v, want nothing", empty, got)
+			}
 
-		// The entry holds the one open place, so another album's repair
-		// waits and is not refused for it.
-		shelf.set(waiting, second)
-		f.pass(t)
-		assertRepairs(t, f, waiting, repairLine("cover", "waiting", second.Hash))
-		assertRepairs(t, f, sub, repairLine("cover", "open", second.Hash))
-	})
+			// The entry holds the one open place, so another album's repair
+			// waits and is not refused for it.
+			shelf.set(waiting, second)
+			f.pass(t)
+			assertRepairs(t, f, waiting, repairLine("cover", "waiting", second.Hash))
+			assertRepairs(t, f, sub, repairLine("cover", "open", second.Hash))
+		})
+	}
 }
 
 // failRenames is a rename that fails with cause, moving nothing, at each
@@ -563,6 +586,21 @@ func failRenames(cause error, calls ...int) renameFunc {
 			return cause
 		}
 		return fsys.RenameNoReplace(from, name, to, target)
+	}
+}
+
+// failSyncs is a rename that runs each time, and at each of its calls
+// numbered in calls from 1 leaves the parent it moved into closed, so that
+// the sync after it fails.
+func failSyncs(calls ...int) renameFunc {
+	n := 0
+	return func(from *os.File, name string, to *os.File, target string) error {
+		n++
+		err := fsys.RenameNoReplace(from, name, to, target)
+		if err == nil && slices.Contains(calls, n) {
+			err = to.Close()
+		}
+		return err
 	}
 }
 
