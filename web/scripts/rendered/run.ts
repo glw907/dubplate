@@ -89,6 +89,7 @@ import { adminPlaybackCaptures, adminPlaybackRows } from './admin-playback.ts';
 import { shareCaptures, shareRows } from './share.ts';
 import { coversCaptures, coversRows } from './covers.ts';
 import { headerRows } from './header.ts';
+import { interactionRows } from './interaction.ts';
 import { picturesCaptures, picturesRows } from './pictures.ts';
 import { guardedRow, printedFrame, shadowGeometry, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
 import { setupCaptures, setupRows } from './setup.ts';
@@ -1429,7 +1430,7 @@ async function openThemedFixture(
   endpoints: Endpoints,
   state: ThemeState,
   served: ServedPage = PAGES[0],
-  { markup, ...options }: { reducedMotion?: 'reduce'; markup?: string } = {}
+  { markup, ...options }: { reducedMotion?: 'reduce'; hasTouch?: true; markup?: string } = {}
 ): Promise<{ context: BrowserContext; visit: Visit; stamped: boolean; problem: string }> {
   const host = new URL(endpoints.base).hostname;
   const context = await browser.newContext({ colorScheme: state.scheme, viewport: FIXTURE_VIEWPORT, ...options });
@@ -2755,6 +2756,8 @@ async function choiceGroupKeysRow(browser: Browser, endpoints: Endpoints): Promi
       );
     await p.keyboard.press('ArrowDown');
     const down = await state();
+    // The tint arrives over the state change's 200 ms.
+    await p.waitForTimeout(300);
     const tintMoved = nearRGBA(await groundOf(p, SPEC.choice(1)), hexRGBA(CHOSEN_TINT.label));
     await p.keyboard.press('ArrowUp');
     const up = await state();
@@ -2957,8 +2960,8 @@ async function pageTitleRow(browser: Browser, endpoints: Endpoints): Promise<voi
 
 /**
  * `component/reduced-motion/kill-switch`: under `prefers-reduced-motion:
- * reduce`, no element of the closed set runs a transition or an
- * animation longer than 1ms, DaisyUI's own included (W9.3). The
+ * reduce`, every transition and animation in the closed set lasts 0 s,
+ * DaisyUI's own included (W9.3). The
  * fixture state is the default button declaring DaisyUI's transition,
  * so the row cannot pass on a set with nothing to stop.
  */
@@ -2975,7 +2978,7 @@ async function killSwitchRow(browser: Browser, endpoints: Endpoints): Promise<vo
         for (const pseudo of [null, '::before', '::after']) {
           const style = getComputedStyle(el, pseudo);
           const worst = Math.max(...seconds(style.transitionDuration), ...seconds(style.animationDuration));
-          if (worst > 0.001) longest.push({ what: `${el.id || el.tagName.toLowerCase()}${pseudo ?? ''}`, s: worst });
+          if (worst > 0) longest.push({ what: `${el.id || el.tagName.toLowerCase()}${pseudo ?? ''}`, s: worst });
         }
       }
       const btn = document.getElementById(btnId);
@@ -2990,7 +2993,7 @@ async function killSwitchRow(browser: Browser, endpoints: Endpoints): Promise<vo
       id,
       fixture,
       property: fixture && got.longest.length === 0,
-      detail: `${problem} reduce matched ${got.reduce}; default button transition-property ${got.property}; over 1ms: ${JSON.stringify(got.longest.slice(0, 8))}`.trim()
+      detail: `${problem} reduce matched ${got.reduce}; default button transition-property ${got.property}; over 0s: ${JSON.stringify(got.longest.slice(0, 8))}`.trim()
     });
   } finally {
     await context.close();
@@ -6240,7 +6243,7 @@ function over(fg: RGBA, bg: RGBA): RGBA {
  * `header/sign-out-contrast/<palette>`: Sign out's text against what
  * paints behind it (its own fill over the bar) at rest, hovered, and
  * keyboard-focused, each at 4.5:1 or better, and a hover state a reader
- * can see (the underline). DaisyUI fills a hovered or focused `.btn`
+ * can see (a flat button's tint). DaisyUI fills a hovered or focused `.btn`
  * from base-200 unless the button names its own color, which put a
  * cream fill under cream text.
  */
@@ -6266,14 +6269,13 @@ async function signOutContrastRows(browser: Browser, endpoints: Endpoints, sessi
             color: style.color,
             background: style.backgroundColor,
             bar: bar === null ? 'transparent' : getComputedStyle(bar).backgroundColor,
-            underline: style.textDecorationLine,
             focused: document.activeElement === el && el.matches(':focus-visible')
           };
         });
         const bar = await paintedColor(visit.page, got.bar);
         const behind = over(await paintedColor(visit.page, got.background), bar);
         const ratio = contrastRatio(over(await paintedColor(visit.page, got.color), behind), behind);
-        return { ratio, underline: got.underline, focused: got.focused };
+        return { ratio, fill: behind.slice(0, 3).join(' '), focused: got.focused };
       };
 
       await visit.page.mouse.move(-1, -1);
@@ -6292,12 +6294,12 @@ async function signOutContrastRows(browser: Browser, endpoints: Endpoints, sessi
       for (const [state, m] of Object.entries({ rest, hover, focus })) {
         if (m.ratio < TEXT_FLOOR) problems.push(`${state}: ${m.ratio.toFixed(2)}:1 (want ${TEXT_FLOOR}:1 or better)`);
       }
-      if (hover.underline === rest.underline) problems.push(`hover: no visible hover state (text-decoration-line ${hover.underline} at rest and hovered)`);
+      if (hover.fill === rest.fill) problems.push(`hover: no visible hover state (${hover.fill} behind the text at rest and hovered)`);
       await report({
         id,
         fixture: focusReached && focus.focused,
         property: problems.length === 0,
-        detail: `rest ${rest.ratio.toFixed(2)}:1, hover ${hover.ratio.toFixed(2)}:1 (${hover.underline}), focus ${focus.ratio.toFixed(2)}:1${problems.length > 0 ? `; ${problems.join('; ')}` : ''}`
+        detail: `rest ${rest.ratio.toFixed(2)}:1, hover ${hover.ratio.toFixed(2)}:1 on ${hover.fill}, focus ${focus.ratio.toFixed(2)}:1${problems.length > 0 ? `; ${problems.join('; ')}` : ''}`
       });
     } finally {
       await context.close();
@@ -7534,6 +7536,13 @@ async function rowsHalf(): Promise<void> {
     await step('pressedRows', () => pressedRows(browser, endpoints));
     await step('pressedFlatRow', () => pressedFlatRow(browser, endpoints));
     await step('killSwitchRow', () => killSwitchRow(browser, endpoints));
+    await step('interactionRows', () =>
+      interactionRows(kit, async (palette, markup, media) => {
+        const state = COOKIE_STATES[palette === 'label' ? 0 : 1];
+        const { context, visit, problem } = await openThemedFixture(browser, endpoints, state, PAGES[0], { markup, ...media });
+        return { context, page: visit.page, problem };
+      })
+    );
     await step('surfaceRows', () => surfaceRows(browser, endpoints));
     await step('badgeRows', () => badgeRows(browser, endpoints));
     await step('inputStateRows', () => inputStateRows(browser, endpoints));
