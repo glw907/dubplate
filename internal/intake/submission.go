@@ -307,6 +307,10 @@ func roleOf(c gate.Container, path string) role {
 // not among them: it waits on an admin, however long they take.
 var heldStates = []state{stateCheckUnfinished, statePushedBack, stateMatchUnavailable}
 
+// unpackedStates are the open states in which staging holds a ZIP as its
+// kept members, its archive spent.
+var unpackedStates = []state{stateMatching, statePushedBack, stateAsked, stateMatchUnavailable, stateAccepted}
+
 // retryTo is where retry sends a submission from each held state: a
 // check that could not run is checked again, and an album whose match
 // was not taken is matched again.

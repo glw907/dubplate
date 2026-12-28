@@ -120,6 +120,13 @@ func passing(c createdSubmission, to state) verdict {
 func inState(t *testing.T, s *submissions, uploader identity.UserID, st state, sizes ...int64) createdSubmission {
 	t.Helper()
 	ctx := deadline(t)
+	if st == stateAsked {
+		c := inState(t, s, uploader, statePushedBack, sizes...)
+		if err := s.askAdmin(ctx, uploader, c.id, ""); err != nil {
+			t.Fatalf("move to %q: %v", st, err)
+		}
+		return c
+	}
 	c := mustCreate(t, s, uploader, album(sizes...), testLimits())
 	var err error
 	switch st {
@@ -139,13 +146,6 @@ func inState(t *testing.T, s *submissions, uploader identity.UserID, st state, s
 			// Only the probe leaves matching for these.
 			if err = s.commitVerdict(ctx, c.id, passing(c, stateMatching)); err == nil {
 				err = s.commitProbe(ctx, c.id, probeOutcome{to: st})
-			}
-		case stateAsked:
-			if err = s.commitVerdict(ctx, c.id, passing(c, stateMatching)); err != nil {
-				break
-			}
-			if err = s.commitProbe(ctx, c.id, probeOutcome{to: statePushedBack}); err == nil {
-				err = s.askAdmin(ctx, uploader, c.id, "")
 			}
 		case stateAccepted:
 			// An album moves to accepted only through accept, which reads

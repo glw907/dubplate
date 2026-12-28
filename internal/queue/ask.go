@@ -13,8 +13,8 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// MaxNote is the most characters an ask's note holds, the bound of
-// queue_items.note's CHECK.
+// MaxNote is the most characters an item's note or answer holds, the
+// bound of each column's CHECK.
 const MaxNote = 1000
 
 // ErrNoteTooLong refuses a note past [MaxNote].
@@ -31,11 +31,11 @@ const (
 	AskGone AskOutcome = "gone"
 )
 
-// CleanNote is text as an ask keeps it: valid UTF-8, trimmed, its line
-// breaks kept and its tabs made spaces, with no other control character
-// and no bidirectional formatting character, which could make a page
-// show one text and mean another. A result past [MaxNote] is
-// [ErrNoteTooLong].
+// CleanNote is a note or an answer as an item keeps it: valid UTF-8,
+// trimmed, its line breaks kept and its tabs made spaces, with no other
+// control character and no bidirectional formatting character, which
+// could make a page show one text and mean another. A result past
+// [MaxNote] is [ErrNoteTooLong].
 func CleanNote(text string) (string, error) {
 	note := strings.TrimSpace(strings.Map(func(r rune) rune {
 		switch {

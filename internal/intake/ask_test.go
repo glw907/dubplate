@@ -190,8 +190,7 @@ func TestAskAdmin(t *testing.T) {
 	}
 	refusals := []struct {
 		name string
-		// from is the uploader's upload the act meets, "asked" one that
-		// asked already.
+		// from is the state of the uploader's upload the act meets.
 		from string
 		// run marks the upload a folder-admit run's.
 		run bool
@@ -220,17 +219,7 @@ func TestAskAdmin(t *testing.T) {
 		t.Run("refuses "+tc.name, func(t *testing.T) {
 			f := newIntakeFixture(t)
 			m := member(t, f.h)
-			var sub id.ID
-			switch tc.from {
-			case "asked":
-				sub = f.pushedBackFiles(t, m).id
-				mustAsk(t, f, m, sub, "first")
-			case "check_unfinished":
-				sub = inState(t, f.s, m, stateCheckUnfinished, 10).id
-			default:
-				data := twoTrackAlbum(t)
-				sub = f.probedTo(t, m, state(tc.from), albumOf(data...), data...).id
-			}
+			sub := inState(t, f.s, m, state(tc.from), 10).id
 			if tc.run {
 				asRunRow(t, f.h, sub, "")
 			}
@@ -300,9 +289,9 @@ func TestAskAnswersTheLatest(t *testing.T) {
 	}
 }
 
-// Mutations: kept drops an asked upload's files; kept keeps an asked
-// ZIP's archive; stagedSet's archive-member clause leaves asked out, so
-// a ZIP with a lost member stays asked.
+// Mutations: kept drops an asked upload's files; unpackedStates leaves
+// asked out, so a spent archive is kept and a ZIP with a lost member
+// stays asked.
 func TestAskedKeepsStagedBytes(t *testing.T) {
 	for _, container := range []string{"files", "zip"} {
 		t.Run(container, func(t *testing.T) {

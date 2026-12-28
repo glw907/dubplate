@@ -173,7 +173,7 @@ func kept(st state, unit gate.Unit, r role, failed bool) bool {
 	case st.terminal():
 		return false
 	case r == roleArchive:
-		return !slices.Contains([]state{stateMatching, statePushedBack, stateAsked, stateMatchUnavailable, stateAccepted}, st)
+		return !slices.Contains(unpackedStates, st)
 	}
 	return !failed || st != stateAccepted || unit != gate.UnitTrack
 }
