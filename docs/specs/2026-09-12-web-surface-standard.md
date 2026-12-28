@@ -625,8 +625,8 @@ matching hash passes G6, and neither G6 nor G7 sees the cookie stamp at
 all.
 
 The server stamp is the whole mechanism. For a signed-in member DL R4.5
-stamps the stored pick; for a signed-out visitor the
-toggle writes the pick to a cookie (`SameSite=Lax`, readable by the
+stamps the stored pick; for everyone else the
+theme menu's pick is in a cookie (`SameSite=Lax`, readable by the
 client for its own state) and the Go layer stamps `data-theme` from that
 cookie on the document it already rewrites. With no cookie the operator's
 configured default is stamped. The document is already served `no-cache`,
@@ -645,20 +645,20 @@ the pick.
 No inline theme script ships. The browser would block a hand-added one
 even though the Go header allowed it, because SvelteKit hashes only the
 scripts it generates and never parses `app.html`, so the two policies
-intersect and the wrong theme flashes on every load. The toggle is a
-standing override from the first explicit choice on, never a tri-state
-control. A cross-fade is scoped to the click that flips the theme and to
-the chrome surfaces alone, never to first paint, a media change, or an
-image. Rung 5 builds no picker and authors one composed theme, so this
+intersect and the wrong theme flashes on every load. The control is a
+menu of three choices, Light, Dark, and Match device, and each is written
+to the cookie. Match device writes `system` and never clears the cookie,
+because a missing cookie falls back to the operator's default. A cross-fade is scoped to the
+click that flips the theme and to the chrome surfaces alone, never to
+first paint, a media change, or an image. Rung 5 builds no picker and authors one composed theme, so this
 clause lands at rung 7. Src: DL R4.2, R4.5; R5:1329-1332.
 
 > Erratum, 2026-09-25 (pass 5c-ii close): **the cookie reader and the
 > toggle split across two passes.** W5.10 as ratified describes the
 > theme cookie mechanism as one piece of rung 7's work. Pass 5c-ii's
 > R-5cii22 lands the Go-side cookie reader and the theme stamp
-> resolution now (`cmd/dubplate-server/web.go`, Task 5); the toggle
-> that writes the cookie (the DaisyUI `swap`, the accessible name
-> "Dark theme") lands in 5c-iii.
+> resolution now (`cmd/dubplate-server/web.go`, Task 5); the control
+> that writes the cookie lands in 5c-iii.
 
 **W5.11 (a literal fallback under every token-derived color).** A
 declaration reading a token the theme might not define carries a literal
@@ -666,8 +666,10 @@ fallback first, so a misplaced component is visibly something rather than
 visibly nothing. This is the only defense reaching DL's operator CSS
 tier. Src: TK `StatusChip.svelte:144-151`.
 
-**W5.12 (the disclosure primitive, built once).** Any dropdown, facet, or
-menu is one primitive carrying the five dismissal mechanics:
+**W5.12 (the disclosure primitive, built once).** A header menu is
+`PopoverMenu`, which opens through the popover API (W5.13, record 0098).
+Any other dropdown, facet, or menu is one primitive carrying the five
+dismissal mechanics:
 `aria-expanded` and `aria-controls` in sync; focus into the panel on
 open; Escape closes and returns focus to the trigger, container-scoped so
 a nested disclosure closes only itself; an outside pointerdown closes
@@ -690,10 +692,11 @@ light dismiss; a trigger whose panel is a `role="menu"` carries
 `aria-haspopup`, and `aria-controls` is belt and braces. Where W5.12's
 primitive wraps a DaisyUI menu, the `hidden` attribute needs no rule here:
 Tailwind's preflight hides it with `display: none !important`, which beats
-`.menu`'s `display: flex`. CSS anchor positioning is not yet Baseline across current evergreen browsers.
-Its support is checked at rung 7 against the table current then, and the
-clause carries a `WATCH:` comment under W10.7 naming that table rather
-than a version triple this document cannot keep current. Src:
+`.menu`'s `display: flex`. A header menu is placed by CSS anchor
+positioning, through DaisyUI's `dropdown` class (record 0098).
+The floor for a placed panel is Chrome 129, Firefox 147, and Safari 26. An
+older browser that has popovers shows the same menu centered over a dimmed
+page. Src:
 ADS:526-530; MDN Popover API.
 
 **W5.14 (dialogs).** A modal is a native `<dialog>` opened with

@@ -8,7 +8,7 @@
  * for the mockup's captures.
  */
 import type { Locator, Page } from 'playwright';
-import { AUTH_OUTCOMES, SIGN_OUT_CONTROL, THEME_TOGGLE_LABEL, TITLES } from '../../src/lib/copy/deck.ts';
+import { AUTH_OUTCOMES, SIGN_OUT_CONTROL, TITLES } from '../../src/lib/copy/deck.ts';
 import { COVERS_TITLE } from '../../src/lib/copy/covers.ts';
 import { MEMBER_STATE } from '../../src/lib/copy/memberstate.ts';
 import { APP_PASSWORDS_TITLE, LISTENING_VOLUME_TITLE, MEMBERS_APP_PASSWORDS_TITLE } from '../../src/lib/copy/playback.ts';
@@ -25,8 +25,7 @@ const PHONE = { width: 390, height: 900 };
 const REPEATED = [
   [MEMBER_STATE.nav_add, UPLOAD_TITLE],
   [MEMBER_STATE.nav_apps, APP_PASSWORDS_TITLE],
-  [MEMBER_STATE.nav_sign_out, SIGN_OUT_CONTROL],
-  [MEMBER_STATE.nav_dark, THEME_TOGGLE_LABEL]
+  [MEMBER_STATE.nav_sign_out, SIGN_OUT_CONTROL]
 ];
 
 /** The member's four destinations in order: label, and path under the base. */
@@ -49,6 +48,7 @@ const ADMIN_PLACES = [
 const menuButton = (page: Page) => page.locator('.site-header').getByRole('button', { name: MEMBER_STATE.nav_menu, exact: true });
 const adminButton = (page: Page) => page.locator('.site-header').getByRole('button', { name: MEMBER_STATE.nav_admin, exact: true });
 const panelOf = (page: Page) => page.locator('.site-header ul.menu-panel');
+const themeButton = (page: Page) => page.locator('.site-header').getByRole('button', { name: 'Theme', exact: true });
 
 /** Opens a menu by its `button` and waits out the panel's entrance, which would otherwise scale what a row measures. */
 async function openMenu(page: Page, button: Locator): Promise<Locator> {
@@ -181,6 +181,11 @@ async function capture(page: Page, name: string): Promise<void> {
  *   shown afterwards has forgotten the admin.
  * - `site-header/phone-sign-out`: Sign out in the Menu leaves the menu up
  *   when the server refuses it, and ends the session when it does not.
+ * - `site-header/theme-menu`: the theme menu opens on its checked item,
+ *   walks by the arrow keys, Home, and End, and closes on Escape and on a
+ *   choice with focus back on its button, on tabbing out, and on an
+ *   outside click. Its state in the accessibility tree is the browser's.
+ *   Every item is 44px, and the panel fits a 320px page.
  */
 export async function headerRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'site-header/menu-390', async (context) => {
@@ -194,7 +199,7 @@ export async function headerRows(kit: Kit): Promise<void> {
     const current = await currentIn(panel);
     const mark = await itemMark(panel.locator('[aria-current="page"]'));
     const frame = await printedFrame(panel);
-    const signOutShown = await page.locator('.site-header .navbar-end > button').isVisible();
+    const signOutShown = await page.locator('.site-header .navbar-end > button', { hasText: SIGN_OUT_CONTROL }).isVisible();
     await capture(page, 'header-menu-390');
     await page.keyboard.press('Escape');
 
@@ -319,14 +324,14 @@ export async function headerRows(kit: Kit): Promise<void> {
     const places = await links(page.getByRole('navigation', { name: MEMBER_STATE.nav_label, exact: true }), kit.base);
     const adminShown = await adminButton(page).count();
     const signOut = await page.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).isVisible();
-    const toggle = await page.getByRole('checkbox', { name: THEME_TOGGLE_LABEL, exact: true }).count();
+    const themes = await themeButton(page).count();
     await page.setViewportSize(PHONE);
     const panel = await openMenu(page, menuButton(page));
     const items = await itemsOf(panel);
     return {
       fixture: ready && body.admin === false,
-      property: same(places, PLACES) && adminShown === 0 && signOut && toggle === 1 && same(items, [...PLACES.map((p) => p[0]), 'Sign out']),
-      detail: `get_me admin ${String(body.admin)}; places ${JSON.stringify(places)}; Admin buttons ${adminShown}; Sign out ${signOut}; toggles ${toggle}; phone items ${JSON.stringify(items)}`
+      property: same(places, PLACES) && adminShown === 0 && signOut && themes === 1 && same(items, [...PLACES.map((p) => p[0]), 'Sign out']),
+      detail: `get_me admin ${String(body.admin)}; places ${JSON.stringify(places)}; Admin buttons ${adminShown}; Sign out ${signOut}; Theme buttons ${themes}; phone items ${JSON.stringify(items)}`
     };
   });
 
@@ -480,5 +485,99 @@ export async function headerRows(kit: Kit): Promise<void> {
     const path = new URL(page.url()).pathname;
     const held = (await context.cookies()).some((c) => c.name === SESSION_COOKIE);
     return { fixture: ready, property: said && stillUp && landed && path.endsWith('/login') && !held, detail: `refused: announced ${said}, menu up ${stillUp}; landed ${landed} on ${path}; session cookie held ${held}` };
+  });
+
+  await guardedRow(kit, 'site-header/theme-menu', async (context) => {
+    const { page, ready } = await openAs(kit, context, 'member', 'app-passwords', APP_PASSWORDS_TITLE, DESKTOP);
+    const button = themeButton(page);
+    const panel = page.locator('#theme-menu-panel');
+    const cdp = await context.newCDPSession(page);
+    const expanded = async () => {
+      const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+      const node = nodes.find((n) => n.role?.value === 'button' && n.name?.value === 'Theme');
+      return node?.properties?.find((p) => p.name === 'expanded')?.value.value ?? null;
+    };
+    const focused = () => page.evaluate(() => document.activeElement?.id || (document.activeElement?.textContent ?? '').trim());
+    // A press that closes the panel fires its events a task later, so each read waits for the state it wants.
+    const settles = (open: boolean) =>
+      page
+        .waitForFunction((want) => document.querySelector('#theme-menu-panel')?.matches(':popover-open') === want, open, { timeout: 2_000 })
+        .then(() => page.waitForTimeout(250))
+        .then(() => true)
+        .catch(() => false);
+    const problems: string[] = [];
+    const want = (what: string, got: unknown, wanted: unknown) => {
+      if (!same(got, wanted)) problems.push(`${what}: ${JSON.stringify(got)} (want ${JSON.stringify(wanted)})`);
+    };
+
+    const roles = await panel.evaluate((el) => [el.getAttribute('role'), ...[...el.querySelectorAll('button')].map((b) => b.getAttribute('role'))]);
+    want('roles', roles, ['menu', 'menuitemradio', 'menuitemradio', 'menuitemradio']);
+    want('button haspopup', await button.getAttribute('aria-haspopup'), 'menu');
+    want('expanded at first', await expanded(), false);
+    await button.focus();
+    await page.keyboard.press('Enter');
+    want('Enter opens', await settles(true), true);
+    want('expanded when open', await expanded(), true);
+    want('items', await itemsOf(panel), ['Light', 'Dark', 'Match device']);
+    want('focus on opening', await focused(), 'Match device');
+    const steps: [string, string][] = [
+      ['ArrowDown', 'Light'],
+      ['ArrowDown', 'Dark'],
+      ['ArrowUp', 'Light'],
+      ['ArrowUp', 'Match device'],
+      ['Home', 'Light'],
+      ['End', 'Match device']
+    ];
+    for (const [key, item] of steps) {
+      await page.keyboard.press(key);
+      want(`${key} moves to`, await focused(), item);
+    }
+    const ink = await resolvedColor(panel, 'var(--ink-primary)');
+    const ring = await panel.locator(':focus-visible').evaluate((el) => {
+      const s = getComputedStyle(el);
+      return `${s.outlineStyle} ${s.outlineWidth} ${s.outlineOffset} ${s.outlineColor}`;
+    });
+    want('ring', ring, `solid 2px 2px ${ink}`);
+
+    await page.keyboard.press('Escape');
+    want('Escape closes', await settles(false), true);
+    want('focus after Escape', await focused(), 'theme-menu');
+    want('expanded after Escape', await expanded(), false);
+
+    await page.keyboard.press('Enter');
+    want('opens again', await settles(true), true);
+    await page.keyboard.press('Tab');
+    want('Tab closes', await settles(false), true);
+    want('Tab leaves the button', (await focused()) !== 'theme-menu', true);
+    want('expanded after Tab', await expanded(), false);
+
+    await button.click();
+    want('a click opens', await settles(true), true);
+    want('focus after a click', await focused(), 'Match device');
+    await page.getByRole('heading', { level: 1 }).click();
+    want('an outside click closes', await settles(false), true);
+    await button.click();
+    await settles(true);
+    await button.click();
+    want('a second click on the button closes', await settles(false), true);
+
+    await button.click();
+    await settles(true);
+    await capture(page, 'header-theme-menu-1280');
+    await page.setViewportSize({ width: 320, height: 900 });
+    const heights = await panel.locator('li > button').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height >= 44));
+    want('items 44px', heights, [true, true, true]);
+    want('fits 320px', await fits(page, panel), true);
+    await page.setViewportSize(PHONE);
+    await capture(page, 'header-theme-menu-390');
+    await panel.getByRole('menuitemradio', { name: 'Dark', exact: true }).click();
+    want('a choice closes', await settles(false), true);
+    want('focus after a choice', await focused(), 'theme-menu');
+    want('expanded after a choice', await expanded(), false);
+    want('aria-expanded attribute', await button.getAttribute('aria-expanded'), null);
+    await button.click();
+    await settles(true);
+    want('focus on the new choice', await focused(), 'Dark');
+    return { fixture: ready, property: problems.length === 0, detail: problems.length === 0 ? 'opened, walked, and closed each way' : problems.join('; ') };
   });
 }

@@ -2,7 +2,7 @@
 
 `icons.ts` holds the path data of ten Phosphor icons, copied from the
 package's SVG files with no npm dependency: `sun` and `moon`, for the
-theme toggle's two faces, `check` for a choice group's chosen answer,
+theme menu's button, `check` for a chosen answer,
 and seven for the upload's source answers.
 `components/Icon.svelte` draws each as an inline SVG.
 

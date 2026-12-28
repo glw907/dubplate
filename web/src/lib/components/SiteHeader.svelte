@@ -4,7 +4,7 @@ The signed-in header (visual identity spec, "Themes"; the member-state
 mockup's `COMPOSITION.md`, "The header"): a neutral bar whose first row, a
 stock DaisyUI `navbar` at a pinned height, carries the mark and wordmark as
 a link to the upload page, every member's landing, then sign-out and the
-theme toggle. From `sm` (640px) a second row lists the member's four pages,
+theme menu. From `sm` (640px) a second row lists the member's four pages,
 and an admin's row ends in Admin, a menu of the admin pages. Below `sm` the
 labels don't fit beside each other, so every destination and sign-out move
 into one Menu. The two navigations share a landmark name because only one
@@ -24,8 +24,8 @@ Every foreground on the bar reads `--color-neutral-content`, since
 20px (`text-xl`) step, because the identity spec never sets Alfa Slab One
 below h2 size, and the mark steps down to 24px below `xs` (480px).
 `--content-gutter` stays put: the header and `main` share it, so their edges
-line up. The toggle is a stock DaisyUI `swap`, driven only by its hidden
-checkbox, and `#lib/theme.svelte.ts` carries out the choice.
+line up. The theme menu's button shows the theme on the page, and
+`#lib/theme.svelte.ts` carries out the choice.
 
 Sign-out leaves for the login page's signed-out state only when the
 server answers 2xx with `signed_out`. Any other answer leaves the
@@ -40,10 +40,11 @@ live region.
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
   import Menu from './Menu.svelte';
+  import PopoverMenu from './PopoverMenu.svelte';
   import { endSession, me, readMe } from '#lib/api/me.svelte.js';
   import { announceFeedback, failureFeedback } from '#lib/feedback.js';
-  import { createThemeToggle } from '#lib/theme.svelte.js';
-  import { SIGN_OUT_CONTROL, THEME_TOGGLE_LABEL } from '#lib/copy/deck.js';
+  import { createTheme, type Palette } from '#lib/theme.svelte.js';
+  import { SIGN_OUT_CONTROL } from '#lib/copy/deck.js';
   import { MEMBER_STATE } from '#lib/copy/memberstate.js';
 
   interface Place {
@@ -66,7 +67,13 @@ live region.
     { href: resolve('app-passwords/admin'), label: MEMBER_STATE.nav_all_apps }
   ];
 
-  const theme = createThemeToggle();
+  const THEMES: { palette: Palette; label: string }[] = [
+    { palette: 'label', label: MEMBER_STATE.theme_light },
+    { palette: 'label-night', label: MEMBER_STATE.theme_dark },
+    { palette: 'system', label: MEMBER_STATE.theme_device }
+  ];
+
+  const theme = createTheme();
 
   const isCurrent = (href: string): boolean => page.url.pathname === href;
   const onAdminPage = $derived(isCurrent(resolve('set-up')) || ADMIN_PLACES.some((place) => isCurrent(place.href)));
@@ -138,16 +145,29 @@ live region.
           {/snippet}
         </Menu>
       </nav>
-      <label class="swap h-11 w-11">
-        <input
-          type="checkbox"
-          aria-label={THEME_TOGGLE_LABEL}
-          checked={theme.night}
-          onchange={(event) => theme.choose(event.currentTarget.checked)}
-        />
-        <span class="swap-off text-neutral-content"><Icon name="sun" /></span>
-        <span class="swap-on text-neutral-content"><Icon name="moon" /></span>
-      </label>
+      <!-- The margin puts the panel's top edge level with the Menu panel's beside it. -->
+      <PopoverMenu id="theme-menu" kind="choices" label={MEMBER_STATE.nav_theme} panelClass="mt-4 p-1.5">
+        {#snippet trigger()}<Icon name={theme.night ? 'moon' : 'sun'} />{/snippet}
+        {#snippet items(close)}
+          {#each THEMES as { palette, label } (palette)}
+            <li role="none">
+              <button
+                type="button"
+                role="menuitemradio"
+                tabindex="-1"
+                aria-checked={theme.palette === palette}
+                onclick={() => {
+                  theme.choose(palette);
+                  close();
+                }}
+              >
+                {label}
+                {#if theme.palette === palette}<span class="ms-auto"><Icon name="check" size={20} /></span>{/if}
+              </button>
+            </li>
+          {/each}
+        {/snippet}
+      </PopoverMenu>
     </div>
   </div>
   <nav aria-label={MEMBER_STATE.nav_label} class="content-measure max-sm:hidden">
