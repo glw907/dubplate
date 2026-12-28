@@ -123,14 +123,14 @@
    * a thumbnail) takes the keyline width and the 3px printed shadow. The
    * element keeps its own border color and corner.
    */
-  :where(.card, .alert, .list, .menu-panel, .modal-box, .printed) {
+  :where(.card, .alert, .list, .menu-panel, .menu[popover], .modal-box, .printed) {
     box-shadow: 3px 3px 0 0
       color-mix(in oklab, var(--shadow-color) var(--shadow-strength-card), transparent);
     border-width: var(--border);
     border-style: solid;
   }
 
-  :where(.card, .list, .menu-panel, .modal-box) {
+  :where(.card, .list, .menu-panel, .menu[popover], .modal-box) {
     border-color: var(--keyline-base);
   }
 

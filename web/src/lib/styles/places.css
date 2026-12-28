@@ -16,6 +16,31 @@
     font-size: 0.9375rem;
   }
 
+  /*
+   * A popover menu (`PopoverMenu.svelte`) only fades: daisyUI would
+   * grow it from 95 percent as well.
+   */
+  :where(.menu[popover]) {
+    scale: none;
+    animation: none;
+    transition-duration: var(--transition-duration-state);
+    transition-timing-function: var(--ease-out);
+  }
+
+  /*
+   * Its items tint in `buttons.css`. A pressed one keeps its ink there
+   * too, where daisyUI would turn it over on a neutral fill.
+   */
+  :where(.menu[popover] li > :is(a, button)) {
+    transition-duration: var(--transition-duration-state);
+    transition-timing-function: var(--ease-out);
+
+    &:where(:active:not([aria-current])) {
+      color: inherit;
+      background-image: none;
+    }
+  }
+
   /* A menu's group title. DaisyUI fades it to 40 percent of base-content, under 4.5:1. */
   :where(.menu-title) {
     padding: 0.75rem 0.75rem 0.25rem;
@@ -30,11 +55,10 @@
    * header's focusables take the same page-colored halo. This sits
    * after every `box-shadow` rule a header focusable carries,
    * including the flat-button rule in `buttons.css`, which sets
-   * `.btn-ghost`'s `box-shadow: none`. The swap wrapper's own `:has()`
-   * ring (`choosing.css`) is covered directly, never its input, which
-   * carries no halo.
+   * `.btn-ghost`'s `box-shadow: none`. A popover's items stand on its
+   * own page-colored panel and need none.
    */
-  :where(.site-header a:focus-visible, .site-header button:focus-visible, .site-header .swap:has(> input:focus-visible)) {
+  :where(.site-header :is(a, button):focus-visible:not([popover] *)) {
     box-shadow: 0 0 0 6px var(--color-base-100);
   }
 

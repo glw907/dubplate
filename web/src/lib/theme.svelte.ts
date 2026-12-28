@@ -1,64 +1,90 @@
 /**
  * The theme a member chooses in the header: the cookie that carries it
  * to the server, the `data-theme` stamp on `<html>`, and the
- * `theme-color` meta. The server stamps the first page from the
- * cookie, and a page with no cookie carries the system stamp, which
- * follows the device's light or dark preference.
+ * `theme-color` metas. The server stamps the first page from the
+ * cookie. A page with no cookie carries the server's default palette.
  */
 import { MediaQuery } from 'svelte/reactivity';
 
 const THEME_COOKIE = '__Host-dubplate_theme';
 
-// The stamp a page without a theme cookie carries: the composed
-// "dubplate-system" name resolves through the device's preference,
-// since neither cookie palette applies.
-const SYSTEM_STAMP = 'dubplate-system';
-const NIGHT_STAMP = 'dubplate-label-night';
+/** A choice, by the name the cookie holds for it. `system` follows the device's light or dark preference. */
+export type Palette = 'label' | 'label-night' | 'system';
 
-/** The header's theme toggle: whether the night palette shows, and the choice that changes it. */
-export interface ThemeToggle {
-  /** True while the page shows the night palette, the device's preference included under the system stamp. */
+const stampOf = (palette: Palette): string => `dubplate-${palette}`;
+
+/** The theme on the page, and the choice that changes it. */
+export interface Theme {
+  /** The choice in force, read from the page's stamp, so a member who never chose sees the server's default. */
+  readonly palette: Palette;
+  /** True while the page shows the night palette, the device's preference included under `system`. */
   readonly night: boolean;
-  /** Writes the cookie, restamps `<html>`, and updates the `theme-color` meta. */
-  choose(night: boolean): void;
+  /** Writes the cookie, restamps `<html>`, and updates the `theme-color` metas. */
+  choose(palette: Palette): void;
+}
+
+const neutralOf = (element: Element): string => getComputedStyle(element).getPropertyValue('--color-neutral').trim();
+
+/** The `--color-neutral` a palette declares, whichever one the page wears. */
+function paletteNeutral(palette: Palette): string {
+  const probe = document.createElement('div');
+  probe.hidden = true;
+  probe.dataset.theme = stampOf(palette);
+  document.body.append(probe);
+  const neutral = neutralOf(probe);
+  probe.remove();
+  return neutral;
+}
+
+function themeColorMeta(content: string, scheme?: 'light' | 'dark'): HTMLMetaElement {
+  const meta = document.createElement('meta');
+  meta.name = 'theme-color';
+  if (scheme) meta.media = `(prefers-color-scheme: ${scheme})`;
+  meta.content = content;
+  return meta;
 }
 
 /**
- * Leaves exactly one `theme-color` meta, without `media`, at the
- * computed `--color-neutral`: the shape the server stamps when a theme
- * cookie is present, since a chosen palette no longer follows the
- * device. A document with none (a branding neutral that is not a
- * `#rgb` or `#rrggbb` value) is left with none.
+ * Leaves the `theme-color` metas a first visit under `palette` gets
+ * from the server: one without `media` for a chosen palette, and a
+ * light and dark pair for `system`. A branding neutral is declared on
+ * `:root` alone and holds in both schemes, so where the page's neutral
+ * isn't the palette's, `system` gets one too. A document with none (a
+ * branding neutral that is not a `#rgb` or `#rrggbb` value) is left
+ * with none.
  */
-function restampThemeColorMeta(): void {
-  const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
-  if (metas.length === 0) return;
-  const neutral = getComputedStyle(document.documentElement).getPropertyValue('--color-neutral').trim();
-  metas.forEach((meta, i) => {
-    if (i === 0) {
-      meta.removeAttribute('media');
-      meta.content = neutral;
-    } else {
-      meta.remove();
-    }
-  });
+function restampThemeColorMetas(palette: Palette): void {
+  const [first, ...rest] = document.querySelectorAll('meta[name="theme-color"]');
+  if (!first) return;
+  const neutral = neutralOf(document.documentElement);
+  const follows = palette === 'system' && neutral === paletteNeutral('system');
+  first.replaceWith(
+    ...(follows
+      ? [themeColorMeta(paletteNeutral('label'), 'light'), themeColorMeta(paletteNeutral('label-night'), 'dark')]
+      : [themeColorMeta(neutral)])
+  );
+  for (const meta of rest) meta.remove();
 }
 
 /** Call during a component's initialization: the preference query subscribes for as long as it reads. */
-export function createThemeToggle(): ThemeToggle {
+export function createTheme(): Theme {
   const prefersDark = new MediaQuery('(prefers-color-scheme: dark)');
-  let stamp = $state(document.documentElement.dataset.theme);
+  const stamp = document.documentElement.dataset.theme;
+  let current = $state<Palette>((['label', 'label-night'] as const).find((palette) => stamp === stampOf(palette)) ?? 'system');
 
   return {
-    get night() {
-      return stamp === NIGHT_STAMP || (stamp === SYSTEM_STAMP && prefersDark.current);
+    get palette() {
+      return current;
     },
-    choose(night) {
-      const palette = night ? 'label-night' : 'label';
+    get night() {
+      return current === 'label-night' || (current === 'system' && prefersDark.current);
+    },
+    choose(palette) {
+      // `system` is written, never cleared: a page with no cookie takes `DUBPLATE_THEME_PALETTE`, which may be another.
       document.cookie = `${THEME_COOKIE}=${palette}; Path=/; Secure; SameSite=Lax; Max-Age=31536000`;
-      stamp = `dubplate-${palette}`;
-      document.documentElement.dataset.theme = stamp;
-      restampThemeColorMeta();
+      current = palette;
+      document.documentElement.dataset.theme = stampOf(palette);
+      restampThemeColorMetas(palette);
     }
   };
 }
