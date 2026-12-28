@@ -508,6 +508,7 @@ export async function headerRows(kit: Kit): Promise<void> {
       await panel.evaluate((el) => Promise.allSettled(el.getAnimations().map((a) => a.finished)));
       return done;
     };
+    const marks = () => panel.locator('button:has(svg)').evaluateAll((all) => all.map((el) => (el.textContent ?? '').trim()));
     const problems: string[] = [];
     const want = (what: string, got: unknown, wanted: unknown) => {
       if (!same(got, wanted)) problems.push(`${what}: ${JSON.stringify(got)} (want ${JSON.stringify(wanted)})`);
@@ -521,6 +522,8 @@ export async function headerRows(kit: Kit): Promise<void> {
     await page.keyboard.press('Enter');
     want('Enter opens', await settles(true), true);
     want('expanded when open', await expanded(), true);
+    want('aria-expanded attribute when open', await button.getAttribute('aria-expanded'), null);
+    want('check marks', await marks(), ['Match device']);
     want('items', await itemsOf(panel), ['Light', 'Dark', 'Match device']);
     want('focus on opening', await focused(), 'Match device');
     const steps: [string, string][] = [
@@ -556,11 +559,32 @@ export async function headerRows(kit: Kit): Promise<void> {
     want('Tab leaves the button', (await focused()) !== 'theme-menu', true);
     want('expanded after Tab', await expanded(), false);
 
+    await button.focus();
+    await page.keyboard.press('Enter');
+    want('opens before Shift+Tab', await settles(true), true);
+    await page.keyboard.press('Shift+Tab');
+    want('Shift+Tab closes', await settles(false), true);
+    want('Shift+Tab leaves the menu', ['Light', 'Dark', 'Match device'].includes(await focused()), false);
+
     await button.click();
     want('a click opens', await settles(true), true);
     want('focus after a click', await focused(), 'Match device');
     await page.getByRole('heading', { level: 1 }).click();
     want('an outside click closes', await settles(false), true);
+
+    await button.click();
+    want('opens before focus moves', await settles(true), true);
+    await page.locator('.site-header a').first().focus();
+    want('focus moving elsewhere closes', await settles(false), true);
+
+    // Safari on a Mac gives a pressed button no focus.
+    await button.evaluate((el) => el.addEventListener('mousedown', (event) => event.preventDefault(), { once: true }));
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await button.click();
+    want('opens by a press that gives no focus', await settles(true), true);
+    await page.keyboard.press('Escape');
+    want('Escape closes after that press', await settles(false), true);
+    want('focus after that Escape', await focused(), 'theme-menu');
     await button.click();
     await settles(true);
     await button.click();
@@ -583,6 +607,7 @@ export async function headerRows(kit: Kit): Promise<void> {
     await button.click();
     await settles(true);
     want('focus on the new choice', await focused(), 'Dark');
+    want('check marks after a choice', await marks(), ['Dark']);
     return { fixture: ready, property: problems.length === 0, detail: problems.length === 0 ? 'opened, walked, and closed each way' : problems.join('; ') };
   });
 }

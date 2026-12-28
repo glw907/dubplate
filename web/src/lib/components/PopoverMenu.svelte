@@ -36,13 +36,15 @@ panel centered over a dimmed page.
   let button: HTMLButtonElement;
   let panel: HTMLUListElement;
 
-  // A link to the page already open mounts nothing new, so the panel would stay up.
-  afterNavigate(() => panel.hidePopover());
+  // A browser with no popovers has no method to call, and an error here would stop the page's start.
+  const close = (): void => panel.hidePopover?.();
 
-  function close(): void {
-    panel.hidePopover();
-    // The browser hands focus back only where the click that opened the panel gave the button focus, which Safari's doesn't.
-    button.focus();
+  // A link to the page already open mounts nothing new, so the panel would stay up.
+  afterNavigate(close);
+
+  // On closing, the browser hands focus back to what held it here, and a click in Safari leaves the button without it.
+  function focusButton(event: ToggleEvent): void {
+    if (event.newState === 'open') button.focus();
   }
 
   const itemList = (): HTMLElement[] => [...panel.querySelectorAll<HTMLElement>('a, button')];
@@ -54,6 +56,8 @@ panel centered over a dimmed page.
   }
 
   function walk(event: KeyboardEvent): void {
+    // A menu of choices is one stop. Closing puts focus on the button, and the browser moves on from there.
+    if (event.key === 'Tab' && kind === 'choices') close();
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const list = itemList();
     const at = list.findIndex((item) => item === document.activeElement);
@@ -71,7 +75,7 @@ panel centered over a dimmed page.
   // Focus that goes nowhere stays the browser's: the window lost it, or a press landed on something that takes none.
   function leave({ relatedTarget }: FocusEvent): void {
     if (!(relatedTarget instanceof Node) || button.contains(relatedTarget) || panel.contains(relatedTarget)) return;
-    panel.hidePopover();
+    close();
   }
 </script>
 
@@ -94,7 +98,8 @@ panel centered over a dimmed page.
   popover="auto"
   role={kind === 'choices' ? 'menu' : 'list'}
   aria-label={label}
-  class="dropdown dropdown-end menu mt-4 min-w-48 rounded-box bg-base-100 p-1.5 text-base-content"
+  class="dropdown dropdown-end menu min-w-48 rounded-box bg-base-100 p-1.5 text-base-content supports-[position-area:bottom]:mt-4"
+  onbeforetoggle={focusButton}
   ontoggle={focusCurrent}
   onkeydown={walk}
   onfocusout={leave}
