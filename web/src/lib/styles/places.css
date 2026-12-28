@@ -120,7 +120,7 @@
   /*
    * A page's tabs (VI's component layer): underlined on the 2px rule, each
    * a 44px target, the chosen one on the 4px primary bar, which covers the
-   * rule under its label.
+   * rule under its label. They tint with the flat buttons (`buttons.css`).
    */
   :where(.page-tabs) {
     display: flex;
@@ -136,20 +136,6 @@
     font-weight: 600;
     cursor: pointer;
     transition: background-color var(--transition-duration-state) var(--ease-out);
-
-    &:where(:focus-visible) {
-      background-color: var(--color-tint);
-    }
-
-    @media (hover: hover) {
-      &:where(:hover) {
-        background-color: var(--color-tint);
-      }
-    }
-
-    &:where(:active) {
-      background-color: var(--color-tint-press);
-    }
   }
 
   :where(.page-tabs > [aria-selected='true'])::after {

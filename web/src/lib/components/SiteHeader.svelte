@@ -115,7 +115,7 @@ live region.
       </a>
     </div>
     <div class="navbar-end ms-auto w-auto gap-1 xs:gap-2">
-      <button type="button" class="btn btn-ghost px-3 text-neutral-content max-sm:hidden" onclick={signOut}>{SIGN_OUT_CONTROL}</button>
+      <button type="button" class="btn btn-ghost px-3 max-sm:hidden" onclick={signOut}>{SIGN_OUT_CONTROL}</button>
       <nav aria-label={MEMBER_STATE.nav_label} class="sm:hidden">
         <!-- The panel hangs from the bar rather than the button, so it has the bar's whole width to fit in. -->
         <Menu

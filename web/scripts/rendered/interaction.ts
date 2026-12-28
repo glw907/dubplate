@@ -38,6 +38,9 @@ interface Look {
   ring: string;
 }
 
+/** A look to hold a control to, where a null ring goes unread. */
+type Wanted = Omit<Look, 'ring'> & { ring: string | null };
+
 const GROUND = { label: '#f4ead3', 'label-night': '#1c1916' } as const;
 const FIELD = { label: '#faf6eb', 'label-night': '#2d2a27' } as const;
 const TINT = { label: '#e3d9c4', 'label-night': '#2d2925' } as const;
@@ -64,7 +67,7 @@ interface Kind {
   focusable?: string;
   /** The transition it declares, or null where no fill of its own changes. */
   transition: string | null;
-  rest: { fill: Fills; underline?: true; shadow?: true };
+  rest: { fill: Fills; shadow?: true };
   /** What each state changes from rest. Focus always adds the ring. */
   hover: { fill?: Fills; underline?: true };
   press: { fill?: Fills; underline?: true; translate?: string; shadow?: false };
@@ -177,12 +180,13 @@ function nearHex(a: string, b: string): boolean {
 }
 
 /** What `got` shows that the table doesn't say, each named with its state. */
-function differences(state: string, got: Look, want: Look): string[] {
+function differences(state: string, got: Look, want: Wanted): string[] {
   const out: string[] = [];
   if (!nearHex(got.fill, want.fill)) out.push(`${state} fill ${got.fill} (want ${want.fill})`);
   if (got.underline !== want.underline) out.push(`${state} underline ${got.underline} (want ${want.underline})`);
   if (got.translate !== want.translate) out.push(`${state} translate ${got.translate} (want ${want.translate})`);
   if (got.shadow !== want.shadow) out.push(`${state} shadow ${got.shadow} (want ${want.shadow})`);
+  if (want.ring === null) return out;
   const split = (ring: string) => (ring === 'none' ? { shape: ring, color: '#000000' } : { shape: ring.slice(0, -8), color: ring.slice(-7) });
   const [g, w] = [split(got.ring), split(want.ring)];
   if (g.shape !== w.shape || !nearHex(g.color, w.color)) out.push(`${state} ring ${got.ring} (want ${want.ring})`);
@@ -204,12 +208,12 @@ async function interactionRow(kit: Kit, open: OpenSpecimens, kind: Kind, palette
 
   const rest: Look = {
     fill: kind.rest.fill[palette],
-    underline: kind.rest.underline ?? false,
+    underline: false,
     translate: 'none',
     shadow: kind.rest.shadow ?? false,
     ring: 'none'
   };
-  const check = async (control: Locator, state: string, want: Look) => {
+  const check = async (control: Locator, state: string, want: Wanted) => {
     const got = await look(control);
     shown.push(`${state} ${got.fill}${got.underline ? ' underlined' : ''}${got.translate === 'none' ? '' : ` moved ${got.translate}`}`);
     wrong.push(...differences(state, got, want));
@@ -242,7 +246,7 @@ async function interactionRow(kit: Kit, open: OpenSpecimens, kind: Kind, palette
     await check(control, 'focus', {
       ...rest,
       fill: (kind.focus.fill ?? kind.rest.fill)[palette],
-      underline: kind.focus.underline ?? rest.underline,
+      underline: kind.focus.underline ?? false,
       ring: `2px solid 2px ${INK_PRIMARY[palette]}`
     });
     await target.blur();
@@ -252,23 +256,19 @@ async function interactionRow(kit: Kit, open: OpenSpecimens, kind: Kind, palette
     await check(control, 'hover', {
       ...rest,
       fill: (kind.hover.fill ?? kind.rest.fill)[palette],
-      underline: kind.hover.underline ?? rest.underline
+      underline: kind.hover.underline ?? false
     });
 
     await mouse.page.mouse.down();
     await reach(control, ':active');
-    const pressed = await look(control);
-    shown.push(`press ${pressed.fill}${pressed.translate === 'none' ? '' : ` moved ${pressed.translate}`}`);
-    wrong.push(
-      ...differences('press', pressed, {
-        fill: (kind.press.fill ?? kind.rest.fill)[palette],
-        underline: kind.press.underline ?? rest.underline,
-        translate: kind.press.translate ?? 'none',
-        shadow: kind.press.shadow ?? rest.shadow,
-        // A press also focuses, and a browser rings a text field however it was focused.
-        ring: pressed.ring
-      })
-    );
+    await check(control, 'press', {
+      fill: (kind.press.fill ?? kind.rest.fill)[palette],
+      underline: kind.press.underline ?? false,
+      translate: kind.press.translate ?? 'none',
+      shadow: kind.press.shadow ?? rest.shadow,
+      // A press also focuses, and a browser rings a text field however it was focused.
+      ring: null
+    });
   } finally {
     await mouse.context.close();
   }

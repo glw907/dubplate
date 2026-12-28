@@ -13,6 +13,8 @@
     box-shadow: 2px 2px 0 0
       color-mix(in oklab, var(--shadow-color) var(--shadow-strength-button), transparent);
     border-color: var(--keyline-base);
+    transition-duration: var(--transition-duration-state);
+    transition-timing-function: var(--ease-out);
   }
 
   /*
@@ -69,10 +71,14 @@
    * ink the border reads gives outline, dash, and ghost text the
    * measured ink at rest. A hovered or focused outline or dash button
    * fills, and its text then takes `--btn-fg`, the fill's own content
-   * color. A ghost one only tints, so it keeps its ink (below).
+   * color. A ghost one only tints, so its `--btn-fg` is that ink too.
    */
   :where(.btn-outline, .btn-dash, .btn-ghost) {
     --btn-rest-fg: var(--btn-ink, var(--color-base-content));
+  }
+
+  :where(.btn-ghost) {
+    --btn-fg: var(--btn-rest-fg);
   }
 
   /*
@@ -143,16 +149,15 @@
   }
 
   /*
-   * A flat button tints with its own ink. DaisyUI fills a hovered,
-   * focused, or pressed one as if it were raised and turns its text to
-   * the fill's content color, so both are set here. An `aria-disabled`
-   * button still takes the pointer, and it shows no answer.
+   * A flat button and a page's tab tint with their own ink, where
+   * daisyUI would fill the button as if it were raised. An
+   * `aria-disabled` button still takes the keyboard's focus, and it
+   * shows the ring alone.
    */
-  :where(.btn-ghost:not(.btn-disabled, :disabled, [aria-disabled='true'])):where(:hover, :focus-visible, :active) {
-    color: var(--btn-rest-fg);
-  }
-
-  :where(:is(.btn-ghost, .btn-link):not(.btn-disabled, :disabled, [aria-disabled='true'])) {
+  :where(
+      :is(.btn-ghost, .btn-link):not(.btn-disabled, :disabled, [aria-disabled='true']),
+      .page-tabs > [role='tab']
+    ) {
     &:where(:focus-visible) {
       background-color: var(--color-tint);
     }
