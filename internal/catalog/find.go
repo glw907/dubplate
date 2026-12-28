@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/store"
 )
@@ -47,9 +48,9 @@ type FoundRepair struct {
 // from. Its Year is the one its files carry, the release group's first
 // when MusicBrainz knows it.
 type FoundRelease struct {
-	ID, Title, Label string
-	Year             int
-	Country          string
+	ReleaseID, Title, Label string
+	Year                    int
+	Country                 string
 }
 
 // A FoundTrack is one track of a [FoundAlbum].
@@ -132,12 +133,13 @@ func marks(args []any) string {
 
 // ReadRepairs sets the Repair and Release of each of albums. A refused
 // cover repair is left out: the server asked for it, so no admin waits
-// for how it went. The release is the last done release repair's, else the one the
-// upload was accepted as.
+// for how it went. The release is the last done release repair's, else
+// the one the upload was accepted as.
 func ReadRepairs(ctx context.Context, h *store.Handle, albums []FoundAlbum) error {
 	if len(albums) == 0 {
 		return nil
 	}
+	const unfinished = `l.state IN ('waiting', 'building', 'open')`
 	at, ids := places(albums)
 	type albumRepair struct {
 		album       id.ID
@@ -156,8 +158,8 @@ func ReadRepairs(ctx context.Context, h *store.Handle, albums []FoundAlbum) erro
 				CASE WHEN a.mb_release_id IS NOT NULL THEN s.match_candidate END, '')
 		FROM albums a JOIN submissions s ON s.id = a.submission_id
 		LEFT JOIN album_repairs r ON r.id = (SELECT l.id FROM album_repairs l
-			WHERE l.album_id = a.id AND (l.kind IN ('release', 'move') OR l.state IN ('waiting', 'building', 'open'))
-			ORDER BY l.state IN ('waiting', 'building', 'open') DESC, l.requested_at DESC, l.rowid DESC LIMIT 1)
+			WHERE l.album_id = a.id AND (l.kind IN ('release', 'move') OR `+unfinished+`)
+			ORDER BY `+unfinished+` DESC, l.requested_at DESC, l.rowid DESC LIMIT 1)
 		WHERE a.id IN (`+marks(ids)+`)`, ids...)
 	if err != nil {
 		return fmt.Errorf("read the found albums' repairs: %w", err)
@@ -183,13 +185,8 @@ func ReadRepairs(ctx context.Context, h *store.Handle, albums []FoundAlbum) erro
 // bidi characters come out here.
 func releaseIn(match string) *FoundRelease {
 	var stored struct {
-		ReleaseID string `json:"release_id"`
-		Release   *struct {
-			Album   string `json:"album"`
-			Label   string `json:"label"`
-			Year    int    `json:"year"`
-			Country string `json:"country"`
-		} `json:"release"`
+		ReleaseID string                      `json:"release_id"`
+		Release   *musicbrainz.AppliedRelease `json:"release"`
 	}
 	if json.Unmarshal([]byte(match), &stored) != nil || stored.Release == nil {
 		return nil
@@ -203,7 +200,7 @@ func releaseIn(match string) *FoundRelease {
 		}, name))
 	}
 	r := stored.Release
-	return &FoundRelease{ID: stored.ReleaseID, Title: clean(r.Album), Label: clean(r.Label), Year: r.Year, Country: clean(r.Country)}
+	return &FoundRelease{ReleaseID: stored.ReleaseID, Title: clean(r.Album), Label: clean(r.Label), Year: r.Year, Country: clean(r.Country)}
 }
 
 // A RoutedCollection is the collection that holds a route.

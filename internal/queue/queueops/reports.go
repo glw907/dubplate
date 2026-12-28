@@ -84,9 +84,7 @@ func foundAlbum(a catalog.FoundAlbum, admin bool) ops.FoundAlbum {
 		shown.AddedBy = a.AdderName
 		shown.AddedAt = &a.Admitted
 	}
-	if r := a.Release; r != nil {
-		shown.Release = &ops.Release{ReleaseID: r.ID, Title: r.Title, Label: r.Label, Year: r.Year, Country: r.Country}
-	}
+	shown.Release = (*ops.Release)(a.Release)
 	if r := a.Repair; r != nil {
 		shown.Repair = &ops.AlbumRepair{FailedAt: r.FailedAt}
 		if r.FailedAt == nil {
