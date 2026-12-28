@@ -339,9 +339,11 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
     const second = await state();
     const bars = await page.getByRole('tab').evaluateAll((all) =>
       all.map((el) => {
+        for (const a of el.getAnimations({ subtree: true })) a.finish();
         const bar = getComputedStyle(el, '::before');
         const whole = Math.abs(parseFloat(bar.width) - el.getBoundingClientRect().width) < 0.1;
-        return `${bar.borderTopWidth}${whole ? '' : ', short'}`;
+        const alpha = Number(/\/ ([\d.]+)\)$/.exec(getComputedStyle(el).color)?.[1] ?? 1);
+        return { alpha, thick: bar.borderTopWidth, bottom: bar.bottom, fill: bar.backgroundColor, whole };
       })
     );
     await tab(page, 'Added by you').click();
@@ -355,7 +357,10 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
         walked.every(Boolean) &&
         asked === 1 &&
         same(second, { selected: ['false -1', 'true 0'], panel: 'All albums', controls: 'tabpanel', rows: 5 }) &&
-        same(bars, ['0px', '4px']) &&
+        same(bars, [
+          { alpha: 0.8, thick: '0px', bottom: '0px', fill: 'rgba(0, 0, 0, 0)', whole: true },
+          { alpha: 1, thick: '4px', bottom: '-3px', fill: 'rgba(0, 0, 0, 0)', whole: true }
+        ]) &&
         same(served.reads, [{ offset: 0 }, { all: true, search: '', offset: 0 }]),
       detail: `first ${JSON.stringify(first)}; tablist named ${name}; focus walked ${JSON.stringify(walked)}, reads by then ${asked}; second ${JSON.stringify(second)}; bars ${JSON.stringify(bars)}; reads ${JSON.stringify(served.reads)}`
     };

@@ -124,7 +124,7 @@
    * or in hand, so its tint (`buttons.css`) is a flat button's.
    */
   :where(.tabs-border) {
-    --tab-height: 2.75rem;
+    flex-wrap: nowrap;
     column-gap: 1.5rem;
     border-block-end: 2px solid var(--color-base-content);
   }
@@ -132,6 +132,8 @@
   :where(.tabs-border > .tab) {
     /* No side padding, so the bar runs the tab's whole width. */
     --tab-p: 0rem;
+    height: auto;
+    min-height: 2.75rem;
     color: color-mix(in oklab, var(--color-base-content) 80%, transparent);
     font-size: 1rem;
     font-weight: 600;
@@ -152,7 +154,8 @@
 
   :where(.tabs-border > [aria-selected='true'])::before {
     bottom: -3px;
-    /* All border, since forced colors would paint a background away. */
+    /* All border: forced colors drop a background, and daisyUI's fades on after the choice moves. */
+    background-color: transparent;
     border-top: 4px solid var(--color-primary);
     border-radius: 0;
   }
