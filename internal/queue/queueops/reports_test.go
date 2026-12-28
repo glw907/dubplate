@@ -370,10 +370,15 @@ func (f *fixture) repair(t *testing.T, album id.ID, r repairRow) {
 	case "cover":
 		cover = bytes.Repeat([]byte{0xcd}, 32)
 	}
+	// The schema holds an open repair to its folders and what it built.
+	var from, build, final, built any
+	if r.state == "open" {
+		from, build, final, built = []byte("library/from"), []byte("library/build"), []byte("library/final"), `{}`
+	}
 	f.write(t, `INSERT INTO album_repairs (id, album_id, kind, requested_by, to_collection_id, release_candidate, cover_hash,
-			state, files_done, files_total, requested_at, at)
-		SELECT ?, a.id, ?, ?, CASE WHEN ? = 'move' THEN a.collection_id END, ?, ?, ?, ?, ?, ?, ? FROM albums a WHERE a.id = ?`,
-		id.New(), r.kind, by, r.kind, candidate, cover, r.state, r.done, r.total, r.requested, r.at, album)
+			state, from_dir, build_dir, final_dir, built, files_done, files_total, requested_at, at)
+		SELECT ?, a.id, ?, ?, CASE WHEN ? = 'move' THEN a.collection_id END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM albums a WHERE a.id = ?`,
+		id.New(), r.kind, by, r.kind, candidate, cover, r.state, from, build, final, built, r.done, r.total, r.requested, r.at, album)
 }
 
 // matched stores candidate as the match of album's upload, and release
@@ -394,7 +399,7 @@ func TestFindAlbumsRepair(t *testing.T) {
 		oldStored = `{"release_id":"` + oldID + `","artist":"The Upsetters","album":"Super Ape","distance":0.02,"penalties":{},"pairs":[],
 			"release":{"album":"Super Ape","label":"Island Records","year":1976,"country":"GB","tracks":[]}}`
 		newStored = `{"release_id":"` + newID + `","artist":"The Upsetters","album":"Scratch the Super Ape","distance":0.01,"penalties":{},"pairs":[],
-			"release":{"album":"Scratch the \u202eSuper Ape","label":"Upsetter","year":1977,"country":"JM","tracks":[]}}`
+			"release":{"album":"Scratch the \u202eSuper Ape","label":"Up\u0007setter","year":1977,"country":"JM","tracks":[]}}`
 		oldShown = `{"release_id":"` + oldID + `","title":"Super Ape","label":"Island Records","year":1976,"country":"GB"}`
 		newShown = `{"release_id":"` + newID + `","title":"Scratch the Super Ape","label":"Upsetter","year":1977,"country":"JM"}`
 	)
@@ -417,6 +422,9 @@ func TestFindAlbumsRepair(t *testing.T) {
 			wantRepair: `{"done":3,"total":13}`, wantRelease: oldShown},
 		{name: "a repair not started", release: oldID, candidate: oldStored, repairs: []repairRow{{kind: "cover", state: "waiting", requested: testNow, at: testNow}},
 			wantRepair: `{"done":0,"total":0}`, wantRelease: oldShown},
+		{name: "an open cover", release: oldID, candidate: oldStored,
+			repairs:    []repairRow{{kind: "cover", state: "open", done: 12, total: 13, requested: testNow, at: testNow}},
+			wantRepair: `{"done":12,"total":13}`, wantRelease: oldShown},
 		{name: "a done move", release: oldID, candidate: oldStored,
 			repairs: []repairRow{{kind: "move", state: "done", done: 13, total: 13, requested: testNow, at: testNow}}, wantRelease: oldShown},
 		{name: "a refused move", release: oldID, candidate: oldStored, repairs: []repairRow{refusedMove}, wantRepair: failed, wantRelease: oldShown},
