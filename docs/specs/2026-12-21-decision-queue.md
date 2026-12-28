@@ -531,14 +531,16 @@ A repair cut short, by record 0097. After `finishOpen` and before its queue, eac
 
 `from_dir` and `final_dir` are often the same path, so the old directory's place is read from `repair/<repair id>/old`,
 never from the library. Each rename here is synced as `repair-journal`'s are. A pass then removes each directory under
-`repair/` that no open entry names. An error that leaves the entry open is logged, admissions go on, and no other repair
+`repair/` whose repair the database holds as closed, `done` or `refused`. One whose repair is unfinished or unknown, and
+that no open entry names, is kept and logged, and nothing removes an old copy it holds (Geoff, 2026-12-28: "yes, keep
+the folder unless its repair finished"). An error that leaves the entry open is logged, admissions go on, and no other repair
 starts until a later pass settles it.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
-| 1 | Each cut-short repair settles | `go test ./internal/intake/ -run '^TestRepairRecovery$' -v` | none | `--- PASS`, one subtest a row of the table, for a repair whose directory keeps its name and one whose name changes: each ends with one whole copy of the album in the library, its rows naming that copy's files by path, size, and hash, no open entry, and nothing under `repair/` after the next pass; the first row's repair then runs whole; one stopped while `building` starts again; with the build lost and another album admitted at the new directory's place, that album's files are untouched and the old directory is back |
+| 1 | Each cut-short repair settles | `go test ./internal/intake/ -run '^TestRepairRecovery$' -v` | none | `--- PASS`, one subtest a row of the table, for a repair whose directory keeps its name and one whose name changes: each ends with one whole copy of the album in the library, its rows naming that copy's files by path, size, and hash, no open entry, and nothing under `repair/` after the next pass; the first row's repair then runs whole; one stopped while `building` starts again; with the build lost and another album admitted at the new directory's place, that album's files are untouched and the old directory is back; a folder whose repair is unfinished, and one the database has no repair for, keep their files through a pass and are logged |
 | 2 | A stuck repair holds up no album | `go test ./internal/intake/ -run '^TestRepairNeverBlocksAdmission$' -v` | none | `--- PASS`: with a repair whose recovery fails on each pass, an accepted album is admitted, no second repair starts, and one log record names the repair |
-| 3 | The tests can fail | `## Proofs` | no pull request | `no-recovery`, `built-unchecked`, `old-read-from-library`, `other-album-removed` (each `TestRepairRecovery`), `recovery-error-returned` (`TestRepairNeverBlocksAdmission`) |
+| 3 | The tests can fail | `## Proofs` | no pull request | `no-recovery`, `built-unchecked`, `old-read-from-library`, `other-album-removed`, `unfinished-removed` (each `TestRepairRecovery`), `recovery-error-returned` (`TestRepairNeverBlocksAdmission`) |
 
 ### Task 11: `album-moves`
 
