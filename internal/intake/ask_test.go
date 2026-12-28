@@ -265,9 +265,11 @@ func decide(t *testing.T, f *intakeFixture, sub id.ID, answer string) {
 }
 
 // A member reads the deciding admin's display name, and a second ask
-// takes the place of the one that was decided.
+// takes the place of the one that was decided, open or closed. Cancel
+// closes that one alone.
 //
-// Mutations: the read takes the username, or the oldest ask.
+// Mutations: the read takes the username, or the oldest ask; CloseAsk
+// takes every submission's asks, or a closed one.
 func TestAskAnswersTheLatest(t *testing.T) {
 	f := newIntakeFixture(t)
 	m := member(t, f.h)
@@ -284,8 +286,20 @@ func TestAskAnswersTheLatest(t *testing.T) {
 	mustAsk(t, f, m, sub, "second")
 	wantAnswer(t, f, m, sub, heldAnswer{state: "asked", asked: true,
 		ask: askAnswer{askedAt: testNow + 2*hourMicros, note: "second"}})
-	if n := len(rowsOf(t, f.h, "queue_items")); n != 2 {
-		t.Errorf("queue_items holds %d rows, want 2", n)
+
+	other := member(t, f.h)
+	theirs := f.pushedBackFiles(t, other).id
+	mustAsk(t, f, other, theirs, "theirs")
+	f.clock.advance(time.Hour)
+	if _, err := f.in.Service().CancelSubmission(deadline(t), actorOf(m), ops.CancelSubmissionRequest{SubmissionID: sub}); err != nil {
+		t.Fatalf("CancelSubmission: %v", err)
+	}
+	wantAnswer(t, f, m, sub, heldAnswer{state: "cancelled", asked: true,
+		ask: askAnswer{askedAt: testNow + 2*hourMicros, decidedAt: testNow + 3*hourMicros, note: "second", outcome: "cancelled"}})
+	wantAnswer(t, f, other, theirs, heldAnswer{state: "asked", asked: true,
+		ask: askAnswer{askedAt: testNow + 2*hourMicros, note: "theirs"}})
+	if n := len(rowsOf(t, f.h, "queue_items")); n != 3 {
+		t.Errorf("queue_items holds %d rows, want 3", n)
 	}
 }
 
