@@ -308,6 +308,7 @@ func rowsOfAlbum(t *testing.T, f *admitFixture, sub id.ID) []string {
 		var line string
 		return line, rows.Scan(&line)
 	}, `SELECT hex(a.id) || ' ' || coalesce(hex(a.cover_hash), '') || ' ' || hex(t.id) || ' ' || hex(t.file_hash) || ' ' || t.size
+			|| ' ' || hex(a.rel_dir) || ' ' || hex(t.rel_path)
 		FROM albums a JOIN tracks t ON t.album_id = a.id WHERE a.submission_id = ? ORDER BY 1`, sub)
 	if err != nil {
 		t.Fatal(err)

@@ -195,6 +195,8 @@ func TestRepairRecovery(t *testing.T) {
 			cut: func(*testing.T, *admitFixture, *cutRepair) {}},
 		{name: "old in the library, new lost", ends: rerun,
 			cut: func(t *testing.T, _ *admitFixture, c *cutRepair) { removeAll(t, c.build) }},
+		{name: "old in the library, its staging directory lost", ends: rerun,
+			cut: func(t *testing.T, _ *admitFixture, c *cutRepair) { removeAll(t, filepath.Dir(c.build)) }},
 		{name: "old in staging, new in staging", ends: finished,
 			cut: func(t *testing.T, _ *admitFixture, c *cutRepair) { rename(t, c.from, c.old) }},
 		{name: "old in staging, new in the library", ends: finished,

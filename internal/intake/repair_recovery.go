@@ -105,6 +105,16 @@ func (in *Intake) settleRepair(ctx context.Context, r catalog.UnfinishedRepair) 
 			// may be away.
 			return errors.New("the album is neither in the library nor in staging")
 		}
+		kept, err := present(in.root, repairDir(r.ID))
+		if err != nil {
+			return err
+		}
+		if kept {
+			// An undo may have put it back and stopped before the sync.
+			if err := syncMoved(in.root, repairOldDir(r.ID), lib, path.Join(r.Root, r.Dir)); err != nil {
+				return err
+			}
+		}
 		return in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 			return catalog.RequeueRepair(ctx, tx, r.ID, at)
 		})
