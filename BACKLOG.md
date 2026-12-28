@@ -14,6 +14,11 @@
 
 Live defects, worked before the next milestone.
 
+- [ ] **#478** Stop `albums-admin/more` matching its count twice `#bug` `#infra` *(2026-12-28)*
+  The rendered row fails now and then because "Showing 100 of 120" sits both on the page and in the live region. PR
+  #193 saw it fail the same way on master at `005ace6a`. Left alone, it turns unrelated pull requests red.
+  Placement: now.
+
 - [ ] **#477** Find why the failed sign-in captures can all show no message `#bug` `#infra` *(2026-12-27)*
   All ten `capture/login/failed` rows (`web/scripts/rendered/run.ts:6798`) read `failed text ""` in one
   `gate.sh --merge` run on PR #190, a branch with no app code. The same commit passed in CI and in two other gate
