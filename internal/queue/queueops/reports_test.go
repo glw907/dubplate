@@ -349,6 +349,149 @@ func TestFindAlbums(t *testing.T) {
 	}
 }
 
+// A repairRow is an album_repairs row a test inserts. Kind "release"
+// carries candidate, and "move" goes to the album's own collection.
+type repairRow struct {
+	kind, state string
+	done, total int
+	requested   int64
+	at          int64
+	candidate   string
+}
+
+func (f *fixture) repair(t *testing.T, album id.ID, r repairRow) {
+	t.Helper()
+	var by, candidate, cover any
+	switch r.kind {
+	case "release":
+		by, candidate = f.june, r.candidate
+	case "move":
+		by = f.june
+	case "cover":
+		cover = bytes.Repeat([]byte{0xcd}, 32)
+	}
+	f.write(t, `INSERT INTO album_repairs (id, album_id, kind, requested_by, to_collection_id, release_candidate, cover_hash,
+			state, files_done, files_total, requested_at, at)
+		SELECT ?, a.id, ?, ?, CASE WHEN ? = 'move' THEN a.collection_id END, ?, ?, ?, ?, ?, ?, ? FROM albums a WHERE a.id = ?`,
+		id.New(), r.kind, by, r.kind, candidate, cover, r.state, r.done, r.total, r.requested, r.at, album)
+}
+
+// matched stores candidate as the match of album's upload, and release
+// as the album's release, NULL when empty.
+func (f *fixture) matched(t *testing.T, album id.ID, release, candidate string) {
+	t.Helper()
+	f.write(t, `UPDATE albums SET mb_release_id = nullif(?, '') WHERE id = ?`, release, album)
+	f.write(t, `UPDATE submissions SET match_candidate = ? WHERE id = (SELECT submission_id FROM albums WHERE id = ?)`, candidate, album)
+}
+
+// Mutations: no-progress leaves an unfinished repair out, failure-hidden
+// leaves a refused one out, and member-reads-repair answers a member
+// the repair and the release.
+func TestFindAlbumsRepair(t *testing.T) {
+	const (
+		oldID     = "0b5e1f4a-9d0c-4f0e-8a51-6f0f5d1c7a01"
+		newID     = "5c2d7e90-31ab-4c77-b6de-2e9a4410fb02"
+		oldStored = `{"release_id":"` + oldID + `","artist":"The Upsetters","album":"Super Ape","distance":0.02,"penalties":{},"pairs":[],
+			"release":{"album":"Super Ape","label":"Island Records","year":1976,"country":"GB","tracks":[]}}`
+		newStored = `{"release_id":"` + newID + `","artist":"The Upsetters","album":"Scratch the Super Ape","distance":0.01,"penalties":{},"pairs":[],
+			"release":{"album":"Scratch the \u202eSuper Ape","label":"Upsetter","year":1977,"country":"JM","tracks":[]}}`
+		oldShown = `{"release_id":"` + oldID + `","title":"Super Ape","label":"Island Records","year":1976,"country":"GB"}`
+		newShown = `{"release_id":"` + newID + `","title":"Scratch the Super Ape","label":"Upsetter","year":1977,"country":"JM"}`
+	)
+	failed := `{"failed_at":"` + time.UnixMicro(testNow+minute).UTC().Format(time.RFC3339Nano) + `"}`
+	building := repairRow{kind: "move", state: "building", done: 3, total: 13, requested: testNow, at: testNow}
+	refusedMove := repairRow{kind: "move", state: "refused", done: 3, total: 13, requested: testNow, at: testNow + minute}
+	later := func(r repairRow) repairRow {
+		r.requested, r.at = testNow+2*minute, testNow+3*minute
+		return r
+	}
+	for _, tt := range []struct {
+		name               string
+		release, candidate string
+		repairs            []repairRow
+		wantRepair         string
+		wantRelease        string
+	}{
+		{name: "no repair", release: oldID, candidate: oldStored, wantRelease: oldShown},
+		{name: "a repair at 3 of 13", release: oldID, candidate: oldStored, repairs: []repairRow{building},
+			wantRepair: `{"done":3,"total":13}`, wantRelease: oldShown},
+		{name: "a repair not started", release: oldID, candidate: oldStored, repairs: []repairRow{{kind: "cover", state: "waiting", requested: testNow, at: testNow}},
+			wantRepair: `{"done":0,"total":0}`, wantRelease: oldShown},
+		{name: "a done move", release: oldID, candidate: oldStored,
+			repairs: []repairRow{{kind: "move", state: "done", done: 13, total: 13, requested: testNow, at: testNow}}, wantRelease: oldShown},
+		{name: "a refused move", release: oldID, candidate: oldStored, repairs: []repairRow{refusedMove}, wantRepair: failed, wantRelease: oldShown},
+		// The later repair goes in first, so insertion order does not pass.
+		{name: "a refused move and a later done one", release: oldID, candidate: oldStored,
+			repairs: []repairRow{later(repairRow{kind: "move", state: "done"}), refusedMove}, wantRelease: oldShown},
+		{name: "a refused move and a later one under way", release: oldID, candidate: oldStored,
+			repairs: []repairRow{refusedMove, later(building)}, wantRepair: `{"done":3,"total":13}`, wantRelease: oldShown},
+		{name: "a refused move and a later done cover", release: oldID, candidate: oldStored,
+			repairs: []repairRow{refusedMove, later(repairRow{kind: "cover", state: "done"})}, wantRepair: failed, wantRelease: oldShown},
+		{name: "a refused cover", release: oldID, candidate: oldStored,
+			repairs: []repairRow{{kind: "cover", state: "refused", requested: testNow, at: testNow}}, wantRelease: oldShown},
+		{name: "a refused release", release: oldID, candidate: oldStored,
+			repairs:    []repairRow{{kind: "release", state: "refused", candidate: newStored, requested: testNow, at: testNow + minute}},
+			wantRepair: failed, wantRelease: oldShown},
+		{name: "a done release", release: newID, candidate: oldStored,
+			repairs: []repairRow{{kind: "release", state: "done", candidate: newStored, requested: testNow, at: testNow}}, wantRelease: newShown},
+		{name: "two done releases", release: newID, candidate: oldStored,
+			repairs: []repairRow{later(repairRow{kind: "release", state: "done", candidate: newStored}),
+				{kind: "release", state: "done", candidate: oldStored, requested: testNow, at: testNow}}, wantRelease: newShown},
+		{name: "an unlisted album with a near match", candidate: oldStored},
+		{name: "a match that does not decode", release: oldID, candidate: `{"release_id":`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			album := f.album(t, f.library(t), f.june, "The Upsetters", "Super Ape")
+			f.matched(t, album.id, tt.release, tt.candidate)
+			for _, r := range tt.repairs {
+				f.repair(t, album.id, r)
+			}
+			// A second album's repair and release stay its own.
+			other := f.album(t, f.library(t), f.june, "The Upsetters", "Super Ape Dub")
+			f.repair(t, other.id, repairRow{kind: "cover", state: "building", done: 1, total: 2, requested: testNow + 9*minute, at: testNow})
+
+			for _, by := range []struct {
+				name string
+				user identity.UserID
+				p    ops.Privilege
+			}{{"an admin", f.june, ops.PrivilegeAdmin}, {"a member", f.mara, ops.PrivilegeMember}} {
+				wantRepair, wantRelease, wantOther := tt.wantRepair, tt.wantRelease, `{"done":1,"total":2}`
+				if by.p == ops.PrivilegeMember {
+					wantRepair, wantRelease, wantOther = "", "", ""
+				}
+				rows := map[id.ID]map[string]json.RawMessage{}
+				for _, a := range f.find(t, by.user, by.p, ops.FindAlbumsRequest{Q: "super ape"}).Albums {
+					body, err := json.Marshal(a)
+					if err != nil {
+						t.Fatal(err)
+					}
+					row := map[string]json.RawMessage{}
+					if err := json.Unmarshal(body, &row); err != nil {
+						t.Fatal(err)
+					}
+					rows[a.AlbumID] = row
+				}
+				if len(rows) != 2 {
+					t.Fatalf("%s finds %d albums, want 2", by.name, len(rows))
+				}
+				if got := string(rows[album.id]["repair"]); got != wantRepair {
+					t.Errorf("%s reads repair %q, want %q", by.name, got, wantRepair)
+				}
+				if got := string(rows[album.id]["release"]); got != wantRelease {
+					t.Errorf("%s reads release %q, want %q", by.name, got, wantRelease)
+				}
+				if got := string(rows[other.id]["repair"]); got != wantOther {
+					t.Errorf("%s reads the other album's repair %q, want %q", by.name, got, wantOther)
+				}
+				if got, ok := rows[other.id]["release"]; ok {
+					t.Errorf("%s reads the other album's release %s, want none", by.name, got)
+				}
+			}
+		})
+	}
+}
+
 func TestReportsWaiting(t *testing.T) {
 	f := newFixture(t)
 	dan := f.person(t, "Dan", "dan.member", false)

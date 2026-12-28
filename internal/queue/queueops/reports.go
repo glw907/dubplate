@@ -47,6 +47,11 @@ func (s *Service) FindAlbums(ctx context.Context, actor identity.Actor, granted 
 		return ops.FindAlbumsResponse{}, err
 	}
 	admin := granted == ops.PrivilegeAdmin
+	if admin {
+		if err := catalog.ReadRepairs(ctx, s.h, found); err != nil {
+			return ops.FindAlbumsResponse{}, err
+		}
+	}
 	answer := ops.FindAlbumsResponse{Albums: make([]ops.FoundAlbum, len(found))}
 	for i, a := range found {
 		answer.Albums[i] = foundAlbum(a, admin)
@@ -78,6 +83,15 @@ func foundAlbum(a catalog.FoundAlbum, admin bool) ops.FoundAlbum {
 		shown.Collection = &ops.SubmissionLibrary{CollectionID: a.Collection, Name: a.CollectionName}
 		shown.AddedBy = a.AdderName
 		shown.AddedAt = &a.Admitted
+	}
+	if r := a.Release; r != nil {
+		shown.Release = &ops.Release{ReleaseID: r.ID, Title: r.Title, Label: r.Label, Year: r.Year, Country: r.Country}
+	}
+	if r := a.Repair; r != nil {
+		shown.Repair = &ops.AlbumRepair{FailedAt: r.FailedAt}
+		if r.FailedAt == nil {
+			shown.Repair.Done, shown.Repair.Total = &r.Done, &r.Total
+		}
 	}
 	return shown
 }
