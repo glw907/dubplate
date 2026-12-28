@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/glw907/dubplate/internal/fsys"
 	"github.com/glw907/dubplate/internal/identity"
 	roster "github.com/glw907/dubplate/internal/member"
 	"github.com/glw907/dubplate/internal/ops"
@@ -28,7 +29,7 @@ func (s *Service) DropStopped(ctx context.Context, actor identity.Actor, req ops
 	if err := s.in.cfg.RequireFresh(ctx, actor); err != nil {
 		return ops.DropStoppedResponse{}, err
 	}
-	if err := s.in.dropStopped(ctx, req.SubmissionID, actor.UserID()); err != nil {
+	if err := s.in.dropStopped(ctx, req.SubmissionID, actor.UserID(), fsys.RenameNoReplace); err != nil {
 		return ops.DropStoppedResponse{}, stoppedError(err)
 	}
 	return ops.DropStoppedResponse{}, nil

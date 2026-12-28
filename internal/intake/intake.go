@@ -96,6 +96,9 @@ type Intake struct {
 	// failures is the backstop's count, which a restart resets.
 	failures commitFailures
 	turns    checkTurns
+	// settling is held by each write that can end an open journal entry
+	// (see settleEntry).
+	settling sync.Mutex
 
 	lease  *store.KindLease
 	cancel context.CancelFunc

@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/glw907/dubplate/internal/fsys"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/store"
 )
@@ -21,7 +23,7 @@ func (d *settling) loseDrop(t *testing.T, sub id.ID) {
 	}
 	defer func() { _ = lib.Close() }()
 	err = d.s.update(deadline(t), func(ctx context.Context, tx *store.Tx, at int64) error {
-		if err := d.in.drop(ctx, tx, at, lib, sub, d.june); err != nil {
+		if err := d.in.drop(ctx, tx, at, lib, sub, d.june, fsys.RenameNoReplace); err != nil {
 			return err
 		}
 		return errCommitLost
@@ -66,6 +68,8 @@ func (d *settling) assertAdmittedWhole(t *testing.T, sub id.ID, want map[string]
 // Mutation: open-unchecked, a drop doesn't look for an open entry.
 // Mutation: build-removed-first, a pass removes the build of an entry it
 // failed to close.
+// Mutation: drop-unlocked, a drop doesn't hold off the admitter.
+// Mutation: admit-unlocked, the admit step doesn't wait for a drop.
 // Mutation: final-dir-assumed, a drop moves what lies at the final
 // directory without looking for a build still in staging.
 func TestDropStoppedRecovery(t *testing.T) {
@@ -172,6 +176,59 @@ func TestDropStoppedRecovery(t *testing.T) {
 		}
 		if got := stateOf(t, d.h, sub); got != "rejected" {
 			t.Errorf("state %q, want rejected", got)
+		}
+	})
+
+	t.Run("canceled before its rename, a pass waiting", func(t *testing.T) {
+		d := newSettling(t)
+		sub := d.waiting(t)
+		interruptions[2].stop(t, d.admitFixture, sub)
+		whole := fileSums(t, d.home(t, sub))
+		ctx, cancel := context.WithCancel(deadline(t))
+		defer cancel()
+		passed := make(chan struct{})
+		// The canceled write rolls back while the rename is still to come.
+		// A pass the drop doesn't hold off ends well inside the wait.
+		late := func(from *os.File, name string, to *os.File, target string) error {
+			cancel()
+			go func() {
+				defer close(passed)
+				_, _, _ = d.in.admitPass(deadline(t))
+			}()
+			select {
+			case <-passed:
+			case <-time.After(time.Second):
+			}
+			return fsys.RenameNoReplace(from, name, to, target)
+		}
+
+		if err := d.in.dropStopped(ctx, sub, d.june, late); err == nil {
+			t.Fatal("a canceled drop reported no failure")
+		}
+		<-passed
+		if !poked(d.s.admitWake) {
+			t.Error("a failed drop did not wake the admitter")
+		}
+		if _, _, err := d.in.admitPass(deadline(t)); err != nil {
+			t.Fatalf("the next pass: %v", err)
+		}
+		d.assertAdmittedWhole(t, sub, whole)
+	})
+
+	t.Run("no build, a file at the artist's path", func(t *testing.T) {
+		d := newSettling(t)
+		sub := d.waiting(t)
+		d.planned(t, sub)
+		artist := filepath.Dir(d.home(t, sub))
+		if err := errors.Join(d.in.root.RemoveAll(buildDir(sub)), os.Remove(artist), os.WriteFile(artist, []byte("a file"), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := d.drop(t, sub, d.june); err != nil {
+			t.Fatalf("drop_stopped: %v", err)
+		}
+		if _, err := os.Lstat(artist); err != nil {
+			t.Errorf("what lay at the artist's path is gone: %v", err)
 		}
 	})
 

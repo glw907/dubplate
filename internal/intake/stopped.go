@@ -9,7 +9,6 @@ import (
 	"path"
 
 	"github.com/glw907/dubplate/internal/catalog"
-	"github.com/glw907/dubplate/internal/fsys"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	roster "github.com/glw907/dubplate/internal/member"
@@ -71,15 +70,20 @@ func (s *submissions) retryStopped(ctx context.Context, sub id.ID, admin identit
 
 // dropStopped ends stopped submission sub rejected on admin's word, and
 // removes its files. It then wakes the admitter, which sub held up.
-func (in *Intake) dropStopped(ctx context.Context, sub id.ID, admin identity.UserID) error {
+// rename moves the album.
+func (in *Intake) dropStopped(ctx context.Context, sub id.ID, admin identity.UserID, rename renameFunc) error {
 	lib, err := os.OpenRoot(in.cfg.Library)
 	if err != nil {
 		return fmt.Errorf("open the library: %w", err)
 	}
 	defer func() { _ = lib.Close() }()
-	if err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		return in.drop(ctx, tx, at, lib, sub, admin)
+	if err := in.settleEntry(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
+		return in.drop(ctx, tx, at, lib, sub, admin, rename)
 	}); err != nil {
+		// A lost commit leaves the album in staging for a pass to finish.
+		if staged, _ := present(in.root, buildDir(sub)); staged {
+			nudge(in.subs.admitWake)
+		}
 		return err
 	}
 	// The drop has committed, so files left here fail nothing: the
@@ -96,7 +100,7 @@ func (in *Intake) dropStopped(ctx context.Context, sub id.ID, admin identity.Use
 // after the rename is lost, the entry stays open with the files at its
 // build directory, as an admission stopped after its plan leaves them,
 // and the next pass finishes it.
-func (in *Intake) drop(ctx context.Context, tx *store.Tx, at int64, lib *os.Root, sub id.ID, admin identity.UserID) error {
+func (in *Intake) drop(ctx context.Context, tx *store.Tx, at int64, lib *os.Root, sub id.ID, admin identity.UserID, rename renameFunc) error {
 	if err := roster.CheckAdmin(ctx, tx, admin); err != nil {
 		return err
 	}
@@ -117,14 +121,14 @@ func (in *Intake) drop(ctx context.Context, tx *store.Tx, at int64, lib *os.Root
 		WHERE submission_id = ? AND kind = ?`, admin.String(), sub, stateRejected); err != nil {
 		return fmt.Errorf("record who dropped the album: %w", err)
 	}
-	return in.takeBack(lib, sub, home)
+	return in.takeBack(lib, sub, home, rename)
 }
 
 // takeBack renames submission sub's album from home, its directory in
 // lib, to its build directory in staging. With a build still in staging
 // nothing of sub's moved, so what lies at home is another album's and
 // stays.
-func (in *Intake) takeBack(lib *os.Root, sub id.ID, home string) error {
+func (in *Intake) takeBack(lib *os.Root, sub id.ID, home string, rename renameFunc) error {
 	staged, err := present(in.root, buildDir(sub))
 	if err != nil {
 		return err
@@ -138,7 +142,7 @@ func (in *Intake) takeBack(lib *os.Root, sub id.ID, home string) error {
 			if err := in.root.MkdirAll(admitDir, 0o750); err != nil {
 				return fmt.Errorf("make the build's parent: %w", err)
 			}
-			if _, err := moveDir(fsys.RenameNoReplace, lib, home, in.root, buildDir(sub)); err != nil {
+			if _, err := moveDir(rename, lib, home, in.root, buildDir(sub)); err != nil {
 				return fmt.Errorf("move the album out of the library: %w", err)
 			}
 		}

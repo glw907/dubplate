@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/glw907/dubplate/internal/catalog"
@@ -239,10 +240,11 @@ func (in *Intake) finish(ctx context.Context, lib *os.Root, m catalog.Move) erro
 	return in.admitPlanned(ctx, lib, p)
 }
 
-// present reports whether name exists under root.
+// present reports whether name exists under root. A file where name has a
+// directory leaves no room for it, so name doesn't exist.
 func present(root *os.Root, name string) (bool, error) {
 	_, err := root.Stat(name)
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		return false, nil
 	}
 	if err != nil {
@@ -322,9 +324,19 @@ func checkFiles(root *os.Root, dir string, files []*builtFile) (cover *builtFile
 	return cover, nil
 }
 
+// settleEntry runs fn, a write that can end an open journal entry, and
+// starts no other until fn has returned. The store's write lock can't
+// promise that: when ctx ends, the write rolls back and frees the lock
+// while fn may still be about to rename the album.
+func (in *Intake) settleEntry(ctx context.Context, fn func(ctx context.Context, tx *store.Tx, at int64) error) error {
+	in.settling.Lock()
+	defer in.settling.Unlock()
+	return in.subs.update(ctx, fn)
+}
+
 // closeRefused closes open entry move as refused, in its own write.
 func (in *Intake) closeRefused(ctx context.Context, move id.ID) error {
-	return in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, _ int64) error {
+	return in.settleEntry(ctx, func(ctx context.Context, tx *store.Tx, _ int64) error {
 		return catalog.CloseMove(ctx, tx, move, false)
 	})
 }
@@ -368,7 +380,7 @@ func (in *Intake) admitOne(ctx context.Context, lib *os.Root, sub id.ID) error {
 // admitPlanned runs the admit step over p in its own Update, then settles
 // what admission leaves in staging.
 func (in *Intake) admitPlanned(ctx context.Context, lib *os.Root, p *planned) error {
-	err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
+	err := in.settleEntry(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 		return in.admit(ctx, tx, at, lib, p)
 	})
 	if err != nil {
