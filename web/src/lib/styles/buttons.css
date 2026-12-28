@@ -13,6 +13,8 @@
     box-shadow: 2px 2px 0 0
       color-mix(in oklab, var(--shadow-color) var(--shadow-strength-button), transparent);
     border-color: var(--keyline-base);
+    transition-duration: var(--transition-duration-state);
+    transition-timing-function: var(--ease-out);
   }
 
   /*
@@ -67,11 +69,16 @@
    * (`daisyui/components/button.css`): `label`'s secondary and warning
    * fills measure 1.83:1 as text. Pointing `--btn-rest-fg` at the same
    * ink the border reads gives outline, dash, and ghost text the
-   * measured ink at rest. A hovered or focused button fills, and its
-   * text then takes `--btn-fg`, the fill's own content color.
+   * measured ink at rest. A hovered or focused outline or dash button
+   * fills, and its text then takes `--btn-fg`, the fill's own content
+   * color. A ghost one only tints, so its `--btn-fg` is that ink too.
    */
   :where(.btn-outline, .btn-dash, .btn-ghost) {
     --btn-rest-fg: var(--btn-ink, var(--color-base-content));
+  }
+
+  :where(.btn-ghost) {
+    --btn-fg: var(--btn-rest-fg);
   }
 
   /*
@@ -80,8 +87,14 @@
    * than the ink drawn over the fill. A plain one fills with a base
    * color and keeps the base keyline.
    */
-  :where(.btn-outline, .btn-dash):where(:hover, :focus-visible, :active) {
+  :where(.btn-outline, .btn-dash):where(:focus-visible, :active) {
     border-color: var(--btn-filled-keyline, var(--keyline-base));
+  }
+
+  @media (hover: hover) {
+    :where(.btn-outline, .btn-dash):where(:hover) {
+      border-color: var(--btn-filled-keyline, var(--keyline-base));
+    }
   }
 
   :where(.btn-primary) {
@@ -136,9 +149,34 @@
   }
 
   /*
+   * A flat button and a page's tab tint with their own ink, where
+   * daisyUI would fill the button as if it were raised. An
+   * `aria-disabled` button still takes the keyboard's focus, and it
+   * shows the ring alone.
+   */
+  :where(
+      :is(.btn-ghost, .btn-link):not(.btn-disabled, :disabled, [aria-disabled='true']),
+      .page-tabs > [role='tab']
+    ) {
+    &:where(:focus-visible) {
+      background-color: var(--color-tint);
+    }
+
+    @media (hover: hover) {
+      &:where(:hover) {
+        background-color: var(--color-tint);
+      }
+    }
+
+    &:where(:active) {
+      background-color: var(--color-tint-press);
+    }
+  }
+
+  /*
    * The press moves a button with no transition, so it stops here;
-   * W9.3's kill switch (`daisyui-overrides.css`) shortens every
-   * transition and animation.
+   * W9.3's switch (`daisyui-overrides.css`) stops every transition and
+   * animation.
    */
   @media (prefers-reduced-motion: reduce) {
     :where(.btn:active) {

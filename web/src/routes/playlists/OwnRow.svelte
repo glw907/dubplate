@@ -93,7 +93,7 @@ page while the save was on its way.
     <button
       bind:this={button}
       type="button"
-      class="group btn -mt-3.5 -me-2 btn-ghost px-3 @max-md:btn-square"
+      class="btn -mt-3.5 -me-2 btn-ghost px-3 @max-md:btn-square"
       aria-label={MEMBER_STATE.pl_who_named(playlist.name)}
       aria-expanded={open}
       aria-controls={open ? panelId : undefined}
@@ -102,9 +102,7 @@ page while the save was on its way.
     >
       <span class="@max-md:hidden">{MEMBER_STATE.pl_who}</span>
       <span class="@md:hidden"><Icon name="users" size={20} /></span>
-      <span class="ms-1 transition-transform duration-200 group-aria-expanded:rotate-180 @max-md:hidden"
-        ><Icon name="caret-down" size={16} /></span
-      >
+      <span class="ms-1 @max-md:hidden"><Icon name={open ? 'caret-up' : 'caret-down'} size={16} /></span>
     </button>
   {/snippet}
 </PlaylistRow>

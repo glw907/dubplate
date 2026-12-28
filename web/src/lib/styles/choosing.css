@@ -24,7 +24,7 @@
    * browser keeps the group's arrow keys and its one tab stop. A chosen
    * answer's rule turns `--ink-primary`, drawn inside the frame over a
    * 10 percent primary tint, and its icon and check take the ink; a
-   * hovered one takes a 6 percent ink tint; a disabled one fades. Focus
+   * hovered or focused one takes the tile fill; a disabled one fades. Focus
    * is the one ring, 2px outside the answer and painted over its
    * neighbors, so it never reads as the chosen rule.
    */
@@ -46,6 +46,7 @@
     font-size: 0.875rem;
     font-weight: 500;
     line-height: 1.2;
+    transition: background-color var(--transition-duration-state) var(--ease-out);
   }
 
   /* The frame's inner corners, so a tinted first or last answer stays inside them. */
@@ -92,9 +93,13 @@
     outline-offset: 2px;
   }
 
+  :where(.choice:not(:has(:checked, :disabled)):has(:focus-visible)) {
+    background-color: var(--color-tile-hover);
+  }
+
   @media (hover: hover) {
     :where(.choice:not(:has(:checked, :disabled)):hover) {
-      background-color: color-mix(in oklab, var(--color-base-content) 6%, var(--color-base-100));
+      background-color: var(--color-tile-hover);
     }
   }
 

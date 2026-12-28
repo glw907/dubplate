@@ -48,7 +48,6 @@ activation). The chosen tab alone is in the tab order.
       aria-selected={tab.view === view}
       aria-controls={tab.view === view ? panelId : undefined}
       tabindex={tab.view === view ? 0 : -1}
-      class={tab.view === view ? undefined : 'hover:text-ink-primary'}
       onclick={() => open(tab.view)}
       onkeydown={(event) => move(event, i)}>{tab.label}</button
     >

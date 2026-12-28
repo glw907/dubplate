@@ -366,22 +366,54 @@ and the depth system. The ledgers and the refined specimen are in
 | Dark keylines | On `label-night`, base-surface objects (default buttons, cards, lists) take a `#706a5f` keyline (base-content 40% into base-100, 3.26:1); color-filled objects (primary buttons, alerts) take black. |
 | Selection | `::selection` is highlighter gold: `color-mix(in oklab, var(--color-secondary) 45%, var(--color-base-100))` with base-content text. |
 | Placeholders | Placeholder text is base-content at 66 percent in both palettes (5.4:1 on the field), replacing the earlier 62 percent, which measured 4.49:1. |
-| Interaction | Tabs and header links get a hover state; tabs, album figures, and list rows take a pointer cursor. Header nav links and the theme toggle meet 44px. |
-| Motion | The record slides home in 300 ms. The theme cross-fade and the indeterminate progress bar are the only other motion. Under `prefers-reduced-motion: reduce`, all of it stops, the button press included. |
 | Control tiers | Three tiers, by what a person does. Raised, to press: buttons and the printed card with its hard shadow. Level, to choose: the 2px keyline rule, flat, with no fill and no shadow. Recessed, to type or open: fields, selects, and the file input, with the rule, the inset shadow, and the field fill. |
 | One frame | One choice control takes one frame. A group of answers shares one 2px keyline frame with hairlines between the answers. Separate boxed tiles stack into a heavy column. |
-| State recipes | One recipe per state. Chosen: the rule turns `--ink-primary` over a 10 percent primary tint, with a check where the answer sits in a group. Focus: the 2px `--ink-primary` outline at a 2px offset. Hover: a 6 percent ink tint. Disabled: faded, with a not-allowed cursor. A chosen picture keeps its printed frame, which turns primary with its shadow and gains a check in the corner. |
+| State recipes | Chosen: the rule turns `--ink-primary` over a 10 percent primary tint, with a check where the answer sits in a group. Disabled: faded, with a not-allowed cursor. A chosen picture keeps its printed frame, which turns primary with its shadow and gains a check in the corner. "Interaction" holds hover, press, and focus. |
 | Surface ladder | In OKLab lightness. By day, the row panel (base-200) sits 0.041 below the page and the field 0.034 above it. At night, the field sits about twice the day step above the page and 0.040 above the night panel, which is lighter than the page. The field fill is base-100 mixed 45 percent into white by day and 91 percent at night: 1.11:1 and 1.23:1 against the page (Geoff chose the second of three steps, 2026-12-09). The 2px rule, not the fill, marks the control. |
 | Alerts | Tinted panels with a border in the tone's ink. Solid red stays reserved for the primary action. |
 | Setup pages | Every outside service that needs an account gets its own page, "Set up <service>", reached from **Set up** or **Change** on Covers and photos (Geoff, 2026-12-10). It is a page, not a dialog, because the admin leaves dubplate for the service's site mid-task and a credential change may send them through a fresh sign-in. Every page has the same seven parts, in order: a back link to Covers and photos; the title with one sentence on what dubplate does with the service and what it takes; a sign-in check on arrival, a warning alert when the last sign-in is too old to save a credential; the source's license note in a row panel with its terms link; numbered steps in the admin lists' mono number column, one action a step, with the service's own screen labels in bold, links that leave dubplate marked with an icon and "opens in a new tab" for screen readers, a read-only value joined to a **Copy** button, side notes in muted text, and each gotcha as a tinted warning at its step; "Connect it", the fields with their expected shapes as hints, then **Save and check**, which tries the credential with the service before saving, and **Cancel**; and errors at the field when the browser can tell, or as an error alert above the fields when the service refuses. Success returns to Covers and photos with a success alert. Connecting never turns a source on. |
 | List numerals | A numbered or ranked list marks each row with one numeral, the `list-number` utility in the component layer: mono and tabular, semibold at 15px, and start-aligned so every numeral sits on the list's own left edge, flush with the rules and headings above it, not right-aligned in a gutter or set small and light. The step text, side notes, copy field, and warning of a step share one inner edge to its right. A new list takes the utility, and `web/scripts/gates/list-numerals.ts` fails a numeral that hand-rolls its own type (Geoff, 2026-12-12). |
+
+## Interaction
+
+Every control answers the pointer and the keyboard by its kind.
+
+| Kind of control | Hover | Press | Keyboard focus |
+| --- | --- | --- | --- |
+| A place you can go: links, bar places | Underlines | Nothing more | Ring, and the underline |
+| A line in a list or menu, a flat button, a tab | Tints: `currentColor` at 8 percent | 14 percent | Ring, and the tint |
+| A menu link | Tints and underlines | 14 percent | Ring, tint, and underline |
+| A raised button | daisyUI's darker fill | Moves 2px into its shadow | Ring |
+| An object that opens | Moves, over 300 ms | Nothing more | Ring, and the move |
+| A tile with its own fill, such as a choice | The tile token: ink at 8 percent into base-100 | Nothing more | Ring, and the fill |
+| A picture tile | Brightens | Nothing more | Ring |
+| A table row | daisyUI's `row-hover`, only when the row opens something | Nothing more | Ring on its link |
+| Toggle, select, checkbox, file input, text field | None | None | Ring |
+
+The ring is a 2px `--ink-primary` outline at a 2px offset. Tabs, album figures, and list rows take a
+pointer cursor. Header nav links and the theme toggle meet 44px.
+
+| Rule | Value |
+| --- | --- |
+| A change of state | 200 ms, Tailwind's `ease-out`, `cubic-bezier(0, 0, 0.2, 1)` |
+| An object's movement | 300 ms, `cubic-bezier(0.2, 0.7, 0.2, 1)`, the shipped slide |
+| Icons and carets | Never move; a caret flips at once |
+| Hover | Only inside `@media (hover: hover)` |
+| Loops | Only an indeterminate progress bar and a spinner |
+| Reduced motion | Nothing moves, and no delay is left |
+
+The record slides home at an object's length. No shipped object opens by moving and no table row
+opens anything, so those two rows wait for the library pages. Menu items still take daisyUI's fills
+until the menus are rebuilt. The theme cross-fade is ruled and not yet built. The tokens live in
+`web/src/lib/themes/interaction.css`, and the `component/interaction` rows hold seven controls to
+these tables in a browser, day and night.
 
 ## Open for rung 7
 
 These remain for rung 7, whose uploader and album pages are already Geoff's scheduled design
 review. Each follows the rules above. Geoff ruled the phone header, the tinted alerts, and the
 theme cross-fade (revision 1.4). The phone header keeps the mark and the wordmark until
-navigation arrives; "Refinement" holds the alerts and the cross-fade.
+navigation arrives. "Refinement" holds the alerts, and "Interaction" names the cross-fade.
 The list view below was shown but not ruled, so rung 7 presents it for a verdict rather than
 building it as settled.
 

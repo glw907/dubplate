@@ -5,16 +5,20 @@
  * (`daisyui/components/button.css`); its checkbox, radio, and toggle
  * move only inside one. `!important` lets the switch beat every
  * ordinary declaration, an operator's or a vendor's later one included.
- * Durations collapse to 0.01ms rather than `none`, so a transition's
- * end state still applies and `transitionend` still fires.
+ * Durations and delays are 0 s, so no transition starts and an end
+ * state applies at once. `transitionend` then never fires, and nothing
+ * here listens for it. A nonzero duration, however short, starts a
+ * transition on every element a resize moves (#306).
  */
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
   ::after {
-    animation-duration: 0.01ms !important;
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 }

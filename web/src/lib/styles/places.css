@@ -49,27 +49,25 @@
   }
 
   /*
-   * The header's flat button on the neutral bar. DaisyUI 5 fills a
-   * hovered or focused `.btn` from `--btn-color`, falling back to
-   * base-200, and paints its text in `--btn-fg`, falling back to
-   * base-content: a cream fill under the bar's cream text. Pointing
-   * both at the bar's own pair keeps the fill on the bar (hover darkens
-   * it 7%) and the text in neutral-content, at rest, hovered, and
-   * focused.
+   * The header's flat button on the neutral bar: its ink, and so the
+   * tint it takes from that ink, is the bar's own content color.
    */
   :where(.site-header .btn-ghost) {
-    --btn-color: var(--color-neutral);
-    --btn-fg: var(--color-neutral-content);
     --btn-rest-fg: var(--color-neutral-content);
   }
 
   /*
-   * The header's hover state: the link's and the button's
-   * own ink is unchanged, so their contrast holds, and the underline is
-   * what marks the hover.
+   * A place the header leads to underlines, the Admin button in its row
+   * of places included. The ink stays, so its contrast holds.
    */
-  :where(.site-header a:hover, .site-header .btn-ghost:hover) {
+  :where(.site-header a:focus-visible, .nav-place:focus-visible) {
     text-decoration-line: underline;
+  }
+
+  @media (hover: hover) {
+    :where(.site-header a:hover, .nav-place:hover) {
+      text-decoration-line: underline;
+    }
   }
 
   /*
@@ -90,8 +88,7 @@
 
   /*
    * A place in the header's second row: a 44px target on the bar, muted
-   * until it is open or the current one, or hovered in markup. The current place
-   * stands on the 4px primary bar VI gives an active tab, set in to its
+   * until it is open or the current one. The current place stands on the 4px primary bar VI gives an active tab, set in to its
    * label's width. `aria-current` marks it, on a link as the page and on
    * the Admin button as the menu that holds the page.
    */
@@ -123,7 +120,7 @@
   /*
    * A page's tabs (VI's component layer): underlined on the 2px rule, each
    * a 44px target, the chosen one on the 4px primary bar, which covers the
-   * rule under its label.
+   * rule under its label. They tint with the flat buttons (`buttons.css`).
    */
   :where(.page-tabs) {
     display: flex;
@@ -138,6 +135,7 @@
     align-items: center;
     font-weight: 600;
     cursor: pointer;
+    transition: background-color var(--transition-duration-state) var(--ease-out);
   }
 
   :where(.page-tabs > [aria-selected='true'])::after {
