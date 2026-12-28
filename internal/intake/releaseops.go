@@ -19,6 +19,10 @@ func (s *Service) NameRelease(ctx context.Context, actor identity.Actor, req ops
 	if err := namesSubmission(sub); err != nil {
 		return ops.NameReleaseResponse{}, err
 	}
+	// A paste that names no release is refused before every file is read.
+	if _, err := releaseFromPaste(req.Release); err != nil {
+		return ops.NameReleaseResponse{}, err
+	}
 	check, err := s.uploaderCheck(ctx, uploader, sub)
 	if err != nil {
 		return ops.NameReleaseResponse{}, nameError(err)
@@ -57,7 +61,7 @@ func (s *Service) uploaderCheck(ctx context.Context, uploader identity.UserID, s
 	if err != nil {
 		return releaseCheck{}, err
 	}
-	return releaseCheck{collection: collection, items: items, uploader: true}, nil
+	return releaseCheck{collection: collection, items: items, by: uploader, uploader: true}, nil
 }
 
 // nameError is [actionError] with the detail this operation gives an

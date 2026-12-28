@@ -4,20 +4,23 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/glw907/dubplate/internal/catalog"
-	"github.com/glw907/dubplate/internal/engine/autotag"
 	"github.com/glw907/dubplate/internal/engine/matcher"
+	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/ops"
 )
 
 // releaseCheckLimit bounds one release check's wait on MusicBrainz, the
-// wait for the shared pace included: a person waits on the answer. It
+// waits for the person's turn and for the shared pace included. It
 // leaves the reads before the wait and the write after it time inside
 // the server's 30-second write timeout, past which no answer arrives.
 const releaseCheckLimit = 15 * time.Second
@@ -43,6 +46,9 @@ func releaseFromPaste(paste string) (string, error) {
 
 // releaseCheck is a release a person named for an album.
 type releaseCheck struct {
+	// by is the person who names the release, whose checks run one at a
+	// time.
+	by identity.UserID
 	// paste is what the person typed.
 	paste string
 	// collection is the one the album is bound for or sits in.
@@ -69,23 +75,29 @@ func (in *Intake) checkRelease(ctx context.Context, c releaseCheck) (ops.Release
 	if err != nil {
 		return ops.Release{}, err
 	}
-	proposal, err := lookUpRelease(ctx, in.cfg, named, c.items)
-	if err != nil {
-		return ops.Release{}, err
+	p := in.cfg.Probe
+	if err := p.unready(); err != nil {
+		return ops.Release{}, unreachable(in.cfg, named, err)
 	}
-	if len(proposal.Lookups) == 0 {
+	wait, cancel := context.WithTimeout(ctx, min(releaseCheckLimit, p.Deadline))
+	defer cancel()
+	done, err := in.turns.take(wait, c.by)
+	if err != nil {
+		return ops.Release{}, unanswered(ctx, in.cfg, named, fmt.Errorf("wait for an earlier check: %w", err))
+	}
+	defer done()
+	info, lookup, err := p.Client.AlbumForID(wait, named, p.Tunables.Preferred.Countries)
+	if errors.Is(err, musicbrainz.ErrNotFound) {
 		return ops.Release{}, ops.NewError(ops.CodeInvalidRequest, "MusicBrainz has no release with that id").
 			WithDetail(ops.DetailNoSuchRelease)
 	}
-	if len(proposal.Candidates) == 0 {
-		// The matcher takes no release that lists no tracks.
-		return ops.Release{}, wrongTrackCount(0, len(c.items))
+	if err != nil {
+		return ops.Release{}, unanswered(ctx, in.cfg, named, err)
 	}
-	best := proposal.Candidates[0]
-	if answered, err := releaseFromPaste(best.Info.AlbumID); err != nil || answered != best.Info.AlbumID {
-		return ops.Release{}, unreachable(in.cfg, named, fmt.Errorf("it answered the release id %q", best.Info.AlbumID))
+	if answered, err := releaseFromPaste(info.AlbumID); err != nil || answered != info.AlbumID {
+		return ops.Release{}, unreachable(in.cfg, named, fmt.Errorf("it answered the release id %q", info.AlbumID))
 	}
-	held, err := catalog.ReleaseHeld(ctx, in.cfg.Store, c.collection, best.Info.AlbumID, c.except, string(stateAccepted))
+	held, err := catalog.ReleaseHeld(ctx, in.cfg.Store, c.collection, info.AlbumID, c.except, string(stateAccepted))
 	if err != nil {
 		return ops.Release{}, err
 	}
@@ -93,38 +105,74 @@ func (in *Intake) checkRelease(ctx context.Context, c releaseCheck) (ops.Release
 		return ops.Release{}, ops.NewError(ops.CodeConflict, "the library already has that release").
 			WithDetail(ops.DetailReleaseHeld)
 	}
-	if len(best.Info.Tracks) != len(c.items) {
-		return ops.Release{}, wrongTrackCount(len(best.Info.Tracks), len(c.items))
+	// The counts are compared before the scoring, whose cost grows with
+	// both and which no context ends.
+	if len(info.Tracks) != len(c.items) {
+		return ops.Release{}, wrongTrackCount(len(info.Tracks), len(c.items))
 	}
 	// Admission tags an album from its stored release, so one with none
 	// to store could never be accepted.
-	storable := proposal.Lookups[best.Info.AlbumID].Applied != nil
-	if !storable || c.uploader && proposal.Action != matcher.ActionApply {
+	fits := lookup.Applied != nil
+	if fits && c.uploader {
+		if fits, err = applies(p.Tunables, c.items, info, in.cfg.Now()); err != nil {
+			return ops.Release{}, err
+		}
+	}
+	if !fits {
 		return ops.Release{}, ops.NewError(ops.CodeInvalidRequest, "that release does not look like these files").
 			WithDetail(ops.DetailReleaseWeak)
 	}
-	return ops.Release{ReleaseID: best.Info.AlbumID, Title: releaseName(best.Info.Album), Label: releaseName(best.Info.Label),
-		Year: best.Info.Year, Country: releaseName(best.Info.Country)}, nil
+	return ops.Release{ReleaseID: info.AlbumID, Title: releaseName(info.Album), Label: releaseName(info.Label),
+		Year: info.Year, Country: releaseName(info.Country)}, nil
 }
 
-// lookUpRelease scores items against release named, on the foreground
-// lane. Any failure to get an answer but the caller's own end is
-// MusicBrainz's, whose remedy is to try again.
-func lookUpRelease(ctx context.Context, cfg Config, named string, items []matcher.ItemFields) (*autotag.Proposal, error) {
-	p := cfg.Probe
-	err := p.unready()
-	if err == nil {
-		lctx, cancel := context.WithTimeout(ctx, min(releaseCheckLimit, p.Deadline))
-		defer cancel()
-		var proposal *autotag.Proposal
-		if proposal, err = autotag.AlbumForRelease(lctx, p.Client, items, p.Tunables, cfg.Now(), named); err == nil {
-			return proposal, nil
-		}
+// applies reports whether a probe that scored items against info alone
+// would accept the album as that release.
+func applies(tun matcher.Tunables, items []matcher.ItemFields, info *matcher.AlbumInfo, now time.Time) (bool, error) {
+	cands, err := matcher.NewCandidates(tun)
+	if err != nil {
+		return false, fmt.Errorf("score a named release: %w", err)
 	}
-	if ctx.Err() != nil {
+	cands.Add(items, info, now)
+	return matcher.ActionFor(tun, matcher.Recommend(tun, cands.Sorted())) == matcher.ActionApply, nil
+}
+
+// checkTurns gives each person one release check at a time, so one who
+// sends many can't fill the MusicBrainz lane the probes share or hold
+// more than one core scoring. The zero value is ready to use.
+type checkTurns struct {
+	mu   sync.Mutex
+	busy map[identity.UserID]chan struct{}
+}
+
+// take waits for by's turn, and returns the function that ends it, or
+// ctx's error when ctx ends first.
+func (t *checkTurns) take(ctx context.Context, by identity.UserID) (done func(), err error) {
+	t.mu.Lock()
+	turn := t.busy[by]
+	if turn == nil {
+		if t.busy == nil {
+			t.busy = map[identity.UserID]chan struct{}{}
+		}
+		turn = make(chan struct{}, 1)
+		t.busy[by] = turn
+	}
+	t.mu.Unlock()
+	select {
+	case turn <- struct{}{}:
+		return func() { <-turn }, nil
+	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	return nil, unreachable(cfg, named, err)
+}
+
+// unanswered is the refusal of a check whose wait on MusicBrainz failed
+// with err, or ctx's error when it was the caller who left.
+func unanswered(ctx context.Context, cfg Config, named string, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return unreachable(cfg, named, err)
 }
 
 // unreachable logs why MusicBrainz gave no answer to use about release

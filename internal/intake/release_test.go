@@ -243,13 +243,15 @@ func TestNameRelease(t *testing.T) {
 		{name: "a server that never answers", paste: dubplatesRelease, fake: &mbFake{silent: true},
 			code: ops.CodeUnavailable, detail: ops.DetailMusicBrainzUnreachable},
 		{name: "an answer whose id is no release id", paste: dubplatesRelease, fake: &mbFake{releases: map[string]string{
-			dubplatesRelease: strings.Replace(dubplatesReleases()[dubplatesRelease], dubplatesRelease, "not-a-release-id-but-36-characters-xx", 1)}},
+			dubplatesRelease: strings.Replace(dubplatesReleases()[dubplatesRelease], dubplatesRelease, "not-a-release-id-but-36-characters-x", 1)}},
 			code: ops.CodeUnavailable, detail: ops.DetailMusicBrainzUnreachable},
 		{name: "a release Library holds", paste: heldRelease, code: ops.CodeConflict, detail: ops.DetailReleaseHeld},
 		{name: "12 tracks on 11 files", paste: twelveRelease, code: ops.CodeInvalidRequest,
 			tracks: &ops.TrackCounts{Release: 12, Upload: 11}},
 		{name: "other titles and lengths", paste: weakRelease, code: ops.CodeInvalidRequest, detail: ops.DetailReleaseWeak},
-		{name: "another member's upload", paste: dubplatesRelease,
+		// A release the check refuses shows the first read, and not only
+		// the write, turns another member away.
+		{name: "another member's upload", paste: twelveRelease,
 			upload: func(t *testing.T) id.ID { return f.pushedBackAlbum(t, member(t, f.h), tracks) }, code: ops.CodeNotFound},
 		{name: "matching", paste: dubplatesRelease, upload: inState(stateMatching),
 			code: ops.CodeConflict, detail: ops.DetailNotWaiting},
@@ -481,6 +483,48 @@ func TestRunReleaseIsNotDropped(t *testing.T) {
 	}
 	if got := closestOf(t, f, sub); !slices.Equal(got, []string{twelveRelease}) {
 		t.Errorf("closest = %q, want the run's release", got)
+	}
+}
+
+// A member's second check waits for the first, within the check's limit,
+// and holds up no other member's.
+//
+// Mutation: turns-shared gives every check a turn at once.
+func TestNameReleaseTakesTurns(t *testing.T) {
+	f, _ := probeFixture(t, silentMB(t))
+	june, other := member(t, f.h), member(t, f.h)
+	tracks := dubplatesTracks(t)
+	sub, others := f.pushedBackAlbum(t, june, tracks), f.pushedBackAlbum(t, other, tracks)
+	fake := newMBFake(t, &mbFake{releases: dubplatesReleases()})
+	f.serveFrom(t, fake)
+	done, err := f.in.turns.take(deadline(t), june)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.in.cfg.Probe.Deadline = 50 * time.Millisecond
+	if e := opsError(t, nameRelease(t, f, june, sub, dubplatesRelease)); e.Detail != ops.DetailMusicBrainzUnreachable {
+		t.Errorf("a check whose turn never came answered %q %q, want musicbrainz_unreachable", e.Code, e.Detail)
+	}
+	if got := fake.requests(); len(got) != 0 {
+		t.Errorf("it asked MusicBrainz %q before its turn", got)
+	}
+	f.in.cfg.Probe.Deadline = time.Minute
+	if err := nameRelease(t, f, other, others, dubplatesRelease); err != nil {
+		t.Errorf("another member's check: %v", err)
+	}
+	done()
+	if err := nameRelease(t, f, june, sub, dubplatesRelease); err != nil {
+		t.Errorf("a check after the first ended: %v", err)
+	}
+}
+
+// The server cuts off a response 30 seconds after the request
+// (defaultWriteTimeout in internal/serve), and a refusal after that
+// reaches no one.
+func TestReleaseCheckAnswersInTime(t *testing.T) {
+	if got := releaseCheckLimit + writeWait; got >= 30*time.Second {
+		t.Errorf("a check and its write may wait %s, want under 30s", got)
 	}
 }
 
