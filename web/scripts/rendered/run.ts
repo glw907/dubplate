@@ -23,12 +23,16 @@
  * those two fixtures declare. `DUBPLATE_RENDERED_PART` names the half of
  * the leg to run: `rows` for `TestRendered`, every row but the capture
  * matrix's, or `captures` for `TestRenderedCaptures`, the matrix and the
- * input heights measured during it. `DUBPLATE_RENDERED_ONLY` takes its
- * place for a run of one page module alone.
+ * input heights measured during it. `engines` is `TestRenderedEngines`'s
+ * part: the rows that also run in Firefox and WebKit.
+ * `DUBPLATE_RENDERED_ONLY` takes its place for a run of one page module
+ * alone. `DUBPLATE_RENDERED_ENGINE` names the browser, Chromium when unset,
+ * and `DUBPLATE_RENDERED_WS` the Playwright server that runs it, when it
+ * isn't this machine's own.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
 import type { Browser, BrowserContext, Cookie, Page, Response as PlaywrightResponse } from 'playwright';
 import { decodePNG, pixelHex, pixelRGBA } from './png.ts';
 import {
@@ -87,14 +91,16 @@ import { appPasswordsCaptures, appPasswordsRows } from './app-passwords.ts';
 import { adminPlaybackCaptures, adminPlaybackRows } from './admin-playback.ts';
 import { shareCaptures, shareRows } from './share.ts';
 import { coversCaptures, coversRows } from './covers.ts';
-import { headerRows } from './header.ts';
-import { interactionRows } from './interaction.ts';
+import { headerRows, themeMenuRow } from './header.ts';
+import { interactionRows, type OpenSpecimens } from './interaction.ts';
 import { picturesCaptures, picturesRows } from './pictures.ts';
 import { afterFrames, guardedRow, printedFrame, shadowGeometry, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
 import { setupCaptures, setupRows } from './setup.ts';
 import { uploadCaptures, uploadRows } from './upload.ts';
 
-const INSTALL_HINT = 'npx --prefix web playwright install chromium';
+const ENGINES = { chromium, firefox, webkit };
+
+type Engine = keyof typeof ENGINES;
 
 /** How long a hydrated page has to show its declared `h1`. */
 const BOOT_TIMEOUT_MS = 10_000;
@@ -322,17 +328,31 @@ function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/** The engine `DUBPLATE_RENDERED_ENGINE` names, Chromium when it is unset. */
+function engineName(): Engine {
+  const name = process.env.DUBPLATE_RENDERED_ENGINE ?? 'chromium';
+  if (!Object.hasOwn(ENGINES, name)) throw new Error(`DUBPLATE_RENDERED_ENGINE=${name} names no engine; it is one of ${Object.keys(ENGINES).join(', ')}`);
+  return name as Engine;
+}
+
 async function launch(): Promise<Browser> {
+  const engine = engineName();
+  const server = process.env.DUBPLATE_RENDERED_WS;
   try {
+    if (server !== undefined && server !== '') {
+      const endpoint = new URL(server);
+      endpoint.searchParams.set('browser', engine);
+      return await ENGINES[engine].connect(endpoint.href);
+    }
     // The "chromium" channel runs Playwright's own full Chromium in new
     // headless mode. The default headless shell never requests a
     // favicon, so a favicon row under it would pass on nothing.
-    return await chromium.launch({ channel: 'chromium' });
+    return await ENGINES[engine].launch(engine === 'chromium' ? { channel: 'chromium' } : {});
   } catch (err) {
     const text = message(err);
     if (text.includes("Executable doesn't exist at")) {
       throw new Refusal(
-        `the browser did not launch: Playwright's Chromium is not installed; run \`${INSTALL_HINT}\`\n${text}`
+        `the browser did not launch: Playwright's ${engine} is not installed; run \`npx --prefix web playwright install ${engine}\`\n${text}`
       );
     }
     throw new Refusal(`the browser did not launch: ${text}`);
@@ -7457,8 +7477,14 @@ function sharedEndpoints(): Endpoints {
  * on: an unclean page, a late leak outside the prefix, and a thrown step.
  */
 async function inBrowser(endpoints: Endpoints, body: (browser: Browser, kit: Kit) => Promise<void>): Promise<void> {
-  prefixWatch = { log: endpoints.requestLog, prefix: new URL(endpoints.base).pathname, seen: 0 };
+  const base = new URL(endpoints.base);
+  prefixWatch = { log: endpoints.requestLog, prefix: base.pathname, seen: 0 };
   const browser = await launch();
+  if (base.protocol === 'https:') {
+    // The fixture signs its own certificate, and rows open contexts of their own.
+    const newContext = browser.newContext.bind(browser);
+    browser.newContext = (options) => newContext({ ...options, ignoreHTTPSErrors: true });
+  }
   try {
     await body(browser, rowKit(browser, endpoints));
     refuseUnclean();
@@ -7498,6 +7524,31 @@ function namePages(endpoints: Endpoints): void {
   PAGES[1].heading = TITLES.loginLinkRefused;
 }
 
+/** Opens {@link interactionRows}' markup on the login page, in the palette's theme. */
+function specimenOpener(browser: Browser, endpoints: Endpoints): OpenSpecimens {
+  return async (palette, markup, media) => {
+    const state = COOKIE_STATES[palette === 'label' ? 0 : 1];
+    const { context, visit, problem } = await openThemedFixture(browser, endpoints, state, PAGES[0], { markup, ...media });
+    return { context, page: visit.page, problem };
+  };
+}
+
+/** The rows that depend on how an engine draws a control or runs the theme menu. */
+async function enginesPart(): Promise<void> {
+  const endpoints = sharedEndpoints();
+  namePages(endpoints);
+  await inBrowser(endpoints, async (browser, kit) => {
+    process.stderr.write(`engine: ${browser.browserType().name()} ${browser.version()}\n`);
+    await step('interactionRows', () => interactionRows(kit, specimenOpener(browser, endpoints)));
+    const session = await step('establishSession', async () => establishSession(browser, await mintCaptureLink(endpoints, 'admin')));
+    if (session !== undefined) {
+      await step('themeMenuRows', () => themeMenuRows(browser, endpoints, session));
+      await step('deviceAfterDarkRow', () => deviceAfterDarkRow(browser, endpoints, session));
+    }
+    await step('themeMenuRow', () => themeMenuRow(kit));
+  });
+}
+
 /** Every row but {@link capturesHalf}'s. */
 async function rowsHalf(): Promise<void> {
   const endpoints: Endpoints = {
@@ -7529,13 +7580,7 @@ async function rowsHalf(): Promise<void> {
     await step('pressedRows', () => pressedRows(browser, endpoints));
     await step('pressedFlatRow', () => pressedFlatRow(browser, endpoints));
     await step('killSwitchRow', () => killSwitchRow(browser, endpoints));
-    await step('interactionRows', () =>
-      interactionRows(kit, async (palette, markup, media) => {
-        const state = COOKIE_STATES[palette === 'label' ? 0 : 1];
-        const { context, visit, problem } = await openThemedFixture(browser, endpoints, state, PAGES[0], { markup, ...media });
-        return { context, page: visit.page, problem };
-      })
-    );
+    await step('interactionRows', () => interactionRows(kit, specimenOpener(browser, endpoints)));
     await step('surfaceRows', () => surfaceRows(browser, endpoints));
     await step('badgeRows', () => badgeRows(browser, endpoints));
     await step('inputStateRows', () => inputStateRows(browser, endpoints));
@@ -7628,7 +7673,8 @@ async function main(): Promise<void> {
   const part = requiredEnv('DUBPLATE_RENDERED_PART');
   if (part === 'rows') await rowsHalf();
   else if (part === 'captures') await capturesHalf();
-  else throw new Error(`DUBPLATE_RENDERED_PART=${part} names no half of the leg; it is rows or captures`);
+  else if (part === 'engines') await enginesPart();
+  else throw new Error(`DUBPLATE_RENDERED_PART=${part} names no part of the leg; it is rows, captures, or engines`);
 }
 
 /** The name of each {@link step} that threw, in run order. */
