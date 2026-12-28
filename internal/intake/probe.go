@@ -174,6 +174,11 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 		log.Error("intake: read intake limits", "error", err)
 		return unavailable, nil
 	}
+	// A release is named in the write that moves a submission to matching,
+	// so only one already there has the facts this probe must run on.
+	if run.state != stateMatching {
+		return probeOutcome{}, fmt.Errorf("%w: %s is %s", errWrongState, sub, run.state)
+	}
 	items, err := in.probeItems(ctx, sub, stateMatching, lim)
 	if errors.Is(err, errWrongState) {
 		return probeOutcome{}, err
@@ -283,33 +288,32 @@ func pairsWhole(c matcher.Candidate) bool {
 }
 
 // runFacts are what the probe and the check read of how a submission is
-// to be matched: whether it came from a folder-admit run, the one
-// release to score, which the run's operator, the uploader, or an admin
-// named, and whether an admin deciding the uploader's ask named it.
+// to be matched: its state, whether it came from a folder-admit run, the
+// one release to score, which the run's operator, the uploader, or an
+// admin named, and whether an admin deciding the uploader's ask named it.
 type runFacts struct {
+	state   state
 	folder  bool
 	release string
 	admin   bool
 }
 
-// limitsFor reads the limits sub's check and probe run under, and
-// whether sub came from a folder-admit run, with the release named for
-// it. A run never admits an incomplete album, whatever the setting says:
-// the operator can fix files on disk (record 0078).
+// limitsFor reads the limits sub's check and probe run under, and the
+// facts of its run. A run never admits an incomplete album, whatever the
+// setting says: the operator can fix files on disk (record 0078).
 func (in *Intake) limitsFor(ctx context.Context, sub id.ID) (limits, runFacts, error) {
-	lim, err := in.cfg.Settings.limits(ctx)
-	if err != nil {
-		return limits{}, runFacts{}, fmt.Errorf("read intake limits: %w", err)
-	}
 	var r runFacts
-	// The admin is read first: one who names a release between the two
-	// reads then has it scored, never a search's best guess taken as theirs.
+	if err := in.cfg.Store.QueryRow(ctx, `SELECT state, `+fromRun+`, coalesce(requested_release_id, '') FROM submissions
+		WHERE id = ?`, sub).Scan(&r.state, &r.folder, &r.release); err != nil {
+		return limits{}, runFacts{}, fmt.Errorf("read the submission's run: %w", err)
+	}
+	var err error
 	if r.admin, err = queue.ReleaseChecking(ctx, in.cfg.Store, sub); err != nil {
 		return limits{}, runFacts{}, err
 	}
-	if err := in.cfg.Store.QueryRow(ctx, `SELECT `+fromRun+`, coalesce(requested_release_id, '') FROM submissions
-		WHERE id = ?`, sub).Scan(&r.folder, &r.release); err != nil {
-		return limits{}, runFacts{}, fmt.Errorf("read the submission's run: %w", err)
+	lim, err := in.cfg.Settings.limits(ctx)
+	if err != nil {
+		return limits{}, runFacts{}, fmt.Errorf("read intake limits: %w", err)
 	}
 	lim.policy.AcceptIncomplete = lim.policy.AcceptIncomplete && !r.folder
 	return lim, r, nil

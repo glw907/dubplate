@@ -374,6 +374,21 @@ func TestDecideAskOrder(t *testing.T) {
 		}
 	})
 
+	t.Run("settled while its release was read", func(t *testing.T) {
+		d := newDeciding(t)
+		sub := d.asked(t, "")
+		good := d.in.cfg.Settings.limits
+		d.in.cfg.Settings.limits = func(ctx context.Context) (limits, error) {
+			d.in.cfg.Settings.limits = good
+			d.mustDecide(t, ops.DecideAskRequest{SubmissionID: sub, Move: "back", Note: "Which pressing?"})
+			return good(ctx)
+		}
+		e := opsError(t, d.decide(t, ops.DecideAskRequest{SubmissionID: sub, Move: "release", Release: dubplatesRelease}))
+		if e.Decided == nil || *e.Decided != (ops.Decided{By: "June", Outcome: "back"}) {
+			t.Errorf("decided = %+v, want handed back by June", e.Decided)
+		}
+	})
+
 	t.Run("June demoted between the check and the write", func(t *testing.T) {
 		d := newDeciding(t)
 		sub := d.asked(t, "")
@@ -419,6 +434,28 @@ func TestAdminReleaseIsOneAsks(t *testing.T) {
 	}
 	if got := d.storedAsk(t, waiting); got != checking {
 		t.Errorf("an ask after another's release was taken = %+v, want %+v", got, checking)
+	}
+}
+
+// Mutation: stale-facts lets a probe go on with what it read before the
+// submission was matching.
+func TestProbeReadsTheAdminsRelease(t *testing.T) {
+	d := newDeciding(t)
+	sub := d.asked(t, "")
+	d.serveFrom(t, newMBFake(t, &mbFake{releases: dubplatesReleases(), search: []string{weakRelease}}))
+	good := d.in.cfg.Settings.limits
+	d.in.cfg.Settings.limits = func(ctx context.Context) (limits, error) {
+		d.in.cfg.Settings.limits = good
+		d.mustDecide(t, ops.DecideAskRequest{SubmissionID: sub, Move: "release", Release: dubplatesRelease})
+		return good(ctx)
+	}
+	d.in.probe(deadline(t), sub)
+	if got := stateOf(t, d.h, sub); got != "matching" {
+		t.Fatalf("a probe begun before June decided leaves the upload %q, want matching", got)
+	}
+	d.in.probe(deadline(t), sub)
+	if got := matchOf(t, d.intakeFixture, sub).releaseID.String; got != dubplatesRelease {
+		t.Errorf("mb_release_id = %q, want June's %q", got, dubplatesRelease)
 	}
 }
 
