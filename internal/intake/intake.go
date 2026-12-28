@@ -91,6 +91,7 @@ type Intake struct {
 	locker *memorylocker.MemoryLocker
 	// failures is the backstop's count, which a restart resets.
 	failures commitFailures
+	turns    checkTurns
 
 	lease  *store.KindLease
 	cancel context.CancelFunc
