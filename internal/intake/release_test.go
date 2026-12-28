@@ -486,10 +486,11 @@ func TestRunReleaseIsNotDropped(t *testing.T) {
 	}
 }
 
-// A member's second check waits for the first, within the check's limit,
-// and holds up no other member's.
+// A member's second check waits for the first, within the check's limit
+// and before it reads anything, and holds up no other member's.
 //
-// Mutation: turns-shared gives every check a turn at once.
+// Mutations: turns-unbounded gives every check a turn at once, and
+// read-first reads the upload before the turn.
 func TestNameReleaseTakesTurns(t *testing.T) {
 	f, _ := probeFixture(t, silentMB(t))
 	june, other := member(t, f.h), member(t, f.h)
@@ -505,6 +506,10 @@ func TestNameReleaseTakesTurns(t *testing.T) {
 	f.in.cfg.Probe.Deadline = 50 * time.Millisecond
 	if e := opsError(t, nameRelease(t, f, june, sub, dubplatesRelease)); e.Detail != ops.DetailMusicBrainzUnreachable {
 		t.Errorf("a check whose turn never came answered %q %q, want musicbrainz_unreachable", e.Code, e.Detail)
+	}
+	// An upload that doesn't exist is not_found as soon as its row is read.
+	if e := opsError(t, nameRelease(t, f, june, id.New(), dubplatesRelease)); e.Detail != ops.DetailMusicBrainzUnreachable {
+		t.Errorf("a check of no upload answered %q %q before its turn, want musicbrainz_unreachable", e.Code, e.Detail)
 	}
 	if got := fake.requests(); len(got) != 0 {
 		t.Errorf("it asked MusicBrainz %q before its turn", got)

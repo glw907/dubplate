@@ -19,11 +19,15 @@ import (
 	"github.com/glw907/dubplate/internal/ops"
 )
 
-// releaseCheckLimit bounds one release check's wait on MusicBrainz, the
-// waits for the person's turn and for the shared pace included. It
-// leaves the reads before the wait and the write after it time inside
-// the server's 30-second write timeout, past which no answer arrives.
+// releaseCheckLimit bounds one release check from its wait for the
+// person's turn to MusicBrainz's answer. It leaves the scoring and the
+// write after it time inside the server's 30-second write timeout, past
+// which no answer arrives.
 const releaseCheckLimit = 15 * time.Second
+
+// errCheckLimit is the cause a check's context ends with at its limit,
+// which tells that from a caller who left.
+var errCheckLimit = errors.New("the release check ran out of time")
 
 // releasePaste is a whole release id alone, or a link to that release or
 // a page under it. It is anchored through the host, so no other host's
@@ -46,11 +50,9 @@ func releaseFromPaste(paste string) (string, error) {
 
 // releaseCheck is a release a person named for an album.
 type releaseCheck struct {
-	// by is the person who names the release, whose checks run one at a
-	// time.
-	by identity.UserID
-	// paste is what the person typed.
-	paste string
+	// release is the id [releaseFromPaste] read from what the person
+	// typed.
+	release string
 	// collection is the one the album is bound for or sits in.
 	collection id.ID
 	// items are the album's audio files.
@@ -63,39 +65,44 @@ type releaseCheck struct {
 	except id.ID
 }
 
+// beginCheck starts a check of release for by, waiting for by's turn. It
+// comes before the album's files are read, so requests that wait hold no
+// tags in memory. The context it returns is the check's, which ends at
+// releaseCheckLimit, and done ends the turn.
+func (in *Intake) beginCheck(ctx context.Context, by identity.UserID, release string) (check context.Context, done func(), err error) {
+	p := in.cfg.Probe
+	if err := p.unready(); err != nil {
+		return nil, nil, unreachable(in.cfg, release, err)
+	}
+	check, cancel := context.WithTimeoutCause(ctx, min(releaseCheckLimit, p.Deadline), errCheckLimit)
+	end, err := in.turns.take(check, by)
+	if err != nil {
+		err = unanswered(check, in.cfg, release, fmt.Errorf("wait for an earlier check: %w", err))
+		cancel()
+		return nil, nil, err
+	}
+	return check, func() { cancel(); end() }, nil
+}
+
 // checkRelease looks c's release up on MusicBrainz and returns it when
-// the album may be it. Every refusal is an [*ops.Error]. It writes
-// nothing, and its caller holds no transaction while it waits on
-// MusicBrainz (record 0073).
+// the album may be it. ctx is beginCheck's. Every refusal is an
+// [*ops.Error]. It writes nothing, and its caller holds no transaction
+// while it waits on MusicBrainz (record 0073).
 //
 // The id it returns is the one MusicBrainz answers with, which differs
 // from the one named when that release was merged into another.
 func (in *Intake) checkRelease(ctx context.Context, c releaseCheck) (ops.Release, error) {
-	named, err := releaseFromPaste(c.paste)
-	if err != nil {
-		return ops.Release{}, err
-	}
 	p := in.cfg.Probe
-	if err := p.unready(); err != nil {
-		return ops.Release{}, unreachable(in.cfg, named, err)
-	}
-	wait, cancel := context.WithTimeout(ctx, min(releaseCheckLimit, p.Deadline))
-	defer cancel()
-	done, err := in.turns.take(wait, c.by)
-	if err != nil {
-		return ops.Release{}, unanswered(ctx, in.cfg, named, fmt.Errorf("wait for an earlier check: %w", err))
-	}
-	defer done()
-	info, lookup, err := p.Client.AlbumForID(wait, named, p.Tunables.Preferred.Countries)
+	info, lookup, err := p.Client.AlbumForID(ctx, c.release, p.Tunables.Preferred.Countries)
 	if errors.Is(err, musicbrainz.ErrNotFound) {
 		return ops.Release{}, ops.NewError(ops.CodeInvalidRequest, "MusicBrainz has no release with that id").
 			WithDetail(ops.DetailNoSuchRelease)
 	}
 	if err != nil {
-		return ops.Release{}, unanswered(ctx, in.cfg, named, err)
+		return ops.Release{}, unanswered(ctx, in.cfg, c.release, err)
 	}
 	if answered, err := releaseFromPaste(info.AlbumID); err != nil || answered != info.AlbumID {
-		return ops.Release{}, unreachable(in.cfg, named, fmt.Errorf("it answered the release id %q", info.AlbumID))
+		return ops.Release{}, unreachable(in.cfg, c.release, fmt.Errorf("it answered the release id %q", info.AlbumID))
 	}
 	held, err := catalog.ReleaseHeld(ctx, in.cfg.Store, c.collection, info.AlbumID, c.except, string(stateAccepted))
 	if err != nil {
@@ -139,7 +146,8 @@ func applies(tun matcher.Tunables, items []matcher.ItemFields, info *matcher.Alb
 
 // checkTurns gives each person one release check at a time, so one who
 // sends many can't fill the MusicBrainz lane the probes share or hold
-// more than one core scoring. The zero value is ready to use.
+// more than one album's tags and one core scoring. The zero value is
+// ready to use.
 type checkTurns struct {
 	mu   sync.Mutex
 	busy map[identity.UserID]chan struct{}
@@ -166,10 +174,10 @@ func (t *checkTurns) take(ctx context.Context, by identity.UserID) (done func(),
 	}
 }
 
-// unanswered is the refusal of a check whose wait on MusicBrainz failed
-// with err, or ctx's error when it was the caller who left.
+// unanswered is the refusal of a check under ctx whose wait failed with
+// err, or ctx's error when it was the caller who left.
 func unanswered(ctx context.Context, cfg Config, named string, err error) error {
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && !errors.Is(context.Cause(ctx), errCheckLimit) {
 		return ctx.Err()
 	}
 	return unreachable(cfg, named, err)

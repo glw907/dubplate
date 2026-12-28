@@ -19,16 +19,23 @@ func (s *Service) NameRelease(ctx context.Context, actor identity.Actor, req ops
 	if err := namesSubmission(sub); err != nil {
 		return ops.NameReleaseResponse{}, err
 	}
-	// A paste that names no release is refused before every file is read.
-	if _, err := releaseFromPaste(req.Release); err != nil {
+	named, err := releaseFromPaste(req.Release)
+	if err != nil {
 		return ops.NameReleaseResponse{}, err
 	}
+	checking, done, err := s.in.beginCheck(ctx, uploader, named)
+	if err != nil {
+		return ops.NameReleaseResponse{}, err
+	}
+	defer done()
+	// The reads run under ctx, so the check's limit passing meets
+	// checkRelease's refusal rather than a failed read.
 	check, err := s.uploaderCheck(ctx, uploader, sub)
 	if err != nil {
 		return ops.NameReleaseResponse{}, nameError(err)
 	}
-	check.paste = req.Release
-	release, err := s.in.checkRelease(ctx, check)
+	check.release = named
+	release, err := s.in.checkRelease(checking, check)
 	if err != nil {
 		return ops.NameReleaseResponse{}, err
 	}
@@ -39,7 +46,7 @@ func (s *Service) NameRelease(ctx context.Context, actor identity.Actor, req ops
 }
 
 // uploaderCheck is the check a release the uploader names for their
-// pushed-back submission sub runs under, its paste left to fill.
+// pushed-back submission sub runs under, its release left to fill.
 func (s *Service) uploaderCheck(ctx context.Context, uploader identity.UserID, sub id.ID) (releaseCheck, error) {
 	var current state
 	var collection id.ID
@@ -61,7 +68,7 @@ func (s *Service) uploaderCheck(ctx context.Context, uploader identity.UserID, s
 	if err != nil {
 		return releaseCheck{}, err
 	}
-	return releaseCheck{collection: collection, items: items, by: uploader, uploader: true}, nil
+	return releaseCheck{collection: collection, items: items, uploader: true}, nil
 }
 
 // nameError is [actionError] with the detail this operation gives an
