@@ -96,17 +96,107 @@ func NextCoverRepair(ctx context.Context, h *store.Handle) (Repair, bool, error)
 		return Repair{}, false, fmt.Errorf("read the next repair: %w", err)
 	}
 	r.Root, r.Dir = string(root), string(dir)
-	r.Tracks, err = store.QueryAll(ctx, h, func(rows *sql.Rows) (RepairTrack, error) {
+	if r.Tracks, err = repairTracks(ctx, h, r.Album, r.Dir); err != nil {
+		return Repair{}, false, err
+	}
+	return r, true, nil
+}
+
+// repairTracks lists the tracks of album, whose directory is dir.
+func repairTracks(ctx context.Context, h *store.Handle, album id.ID, dir string) ([]RepairTrack, error) {
+	tracks, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (RepairTrack, error) {
 		var t RepairTrack
 		var rel []byte
 		err := rows.Scan(&t.ID, &rel, &t.Hash)
-		t.Name = strings.TrimPrefix(string(rel), r.Dir+"/")
+		t.Name = strings.TrimPrefix(string(rel), dir+"/")
 		return t, err
-	}, `SELECT id, rel_path, file_hash FROM tracks WHERE album_id = ? ORDER BY rel_path`, r.Album)
+	}, `SELECT id, rel_path, file_hash FROM tracks WHERE album_id = ? ORDER BY rel_path`, album)
 	if err != nil {
-		return Repair{}, false, fmt.Errorf("read the tracks of a repair: %w", err)
+		return nil, fmt.Errorf("read the tracks of a repair: %w", err)
+	}
+	return tracks, nil
+}
+
+// An UnfinishedRepair is the open journal entry: a repair whose build was
+// whole, cut short before its write committed. Its Dir is the album's
+// directory when the entry opened.
+type UnfinishedRepair struct {
+	Repair
+	// Final is the build's place under Root, which may be Dir.
+	Final string
+	// Files is every file the build holds.
+	Files []RepairFile
+}
+
+// FindOpenRepair returns the open repair, and false when none is open.
+func FindOpenRepair(ctx context.Context, h *store.Handle) (UnfinishedRepair, bool, error) {
+	var r UnfinishedRepair
+	var root, dir, final []byte
+	var files string
+	err := h.QueryRow(ctx, `SELECT r.id, a.id, a.submission_id, coalesce(a.mb_release_id, ''), c.root_path, a.cover_hash,
+			r.from_dir, r.final_dir, r.built
+		FROM album_repairs r JOIN albums a ON a.id = r.album_id JOIN collections c ON c.id = a.collection_id
+		WHERE r.state = 'open'`).
+		Scan(&r.ID, &r.Album, &r.Submission, &r.Release, &root, &r.CoverHash, &dir, &final, &files)
+	if errors.Is(err, sql.ErrNoRows) {
+		return UnfinishedRepair{}, false, nil
+	}
+	if err != nil {
+		return UnfinishedRepair{}, false, fmt.Errorf("read the open repair: %w", err)
+	}
+	r.Root, r.Dir, r.Final = string(root), string(dir), string(final)
+	if err := json.Unmarshal([]byte(files), &r.Files); err != nil {
+		return UnfinishedRepair{}, false, fmt.Errorf("read the files of open repair %s: %w", r.ID, err)
+	}
+	if r.Tracks, err = repairTracks(ctx, h, r.Album, r.Dir); err != nil {
+		return UnfinishedRepair{}, false, err
 	}
 	return r, true, nil
+}
+
+// BuildingRepairs lists the repairs whose build has started and is not
+// whole.
+func BuildingRepairs(ctx context.Context, h *store.Handle) ([]id.ID, error) {
+	repairs, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (id.ID, error) {
+		var repair id.ID
+		return repair, rows.Scan(&repair)
+	}, `SELECT id FROM album_repairs WHERE state = 'building'`)
+	if err != nil {
+		return nil, fmt.Errorf("list the building repairs: %w", err)
+	}
+	return repairs, nil
+}
+
+// RequeueRepair returns building or open repair to waiting in tx, with
+// nothing of its build on record. It keeps its place in the queue.
+func RequeueRepair(ctx context.Context, tx *store.Tx, repair id.ID, at int64) error {
+	return changeRepair(ctx, tx, repair, "requeue", `UPDATE album_repairs
+		SET state = 'waiting', from_dir = NULL, build_dir = NULL, final_dir = NULL, built = NULL,
+			files_total = 0, files_done = 0, at = ?
+		WHERE id = ? AND state IN ('building', 'open')`, at, repair)
+}
+
+// MoveAlbum records in tx that album's directory under its collection's
+// root is now dir. Its tracks' paths are RetagTrack's to change.
+func MoveAlbum(ctx context.Context, tx *store.Tx, album id.ID, dir string) error {
+	if err := updateOne(ctx, tx, `UPDATE albums SET rel_dir = ? WHERE id = ?`, []byte(dir), album); err != nil {
+		return fmt.Errorf("move album %s: %w", album, err)
+	}
+	return nil
+}
+
+// DirHeld reports whether an album other than album lies at dir, or
+// under it, in the same collection.
+func DirHeld(ctx context.Context, h *store.Handle, album id.ID, dir string) (bool, error) {
+	under := []byte(dir + "/")
+	var held bool
+	err := h.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM albums o JOIN albums a ON a.collection_id = o.collection_id
+		WHERE a.id = ? AND o.id != a.id AND (o.rel_dir = ? OR CAST(substr(o.rel_dir, 1, ?) AS BLOB) = ?))`,
+		album, []byte(dir), len(under), under).Scan(&held)
+	if err != nil {
+		return false, fmt.Errorf("look for an album at %s: %w", dir, err)
+	}
+	return held, nil
 }
 
 // StartCoverRepair marks waiting repair as building files files, with

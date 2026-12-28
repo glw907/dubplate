@@ -569,9 +569,15 @@ func TestRepairRefused(t *testing.T) {
 			// The entry holds the one open place, so another album's repair
 			// waits and is not refused for it.
 			shelf.set(waiting, second)
-			f.pass(t)
+			f.in.repairPass(deadline(t), fsys.RenameNoReplace)
 			assertRepairs(t, f, waiting, repairLine("cover", "waiting", second.Hash))
 			assertRepairs(t, f, sub, repairLine("cover", "open", second.Hash))
+
+			// The next whole pass finishes the entry and then takes the other.
+			f.pass(t)
+			assertRepairs(t, f, sub, repairLine("cover", "done", second.Hash))
+			f.assertCover(t, sub, second.Hash)
+			assertRepairs(t, f, waiting, repairLine("cover", "done", second.Hash))
 		})
 	}
 }

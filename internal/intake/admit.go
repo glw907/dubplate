@@ -81,6 +81,7 @@ func (in *Intake) admitPass(ctx context.Context) (taken int, passed bool, err er
 	if err != nil {
 		return 0, false, err
 	}
+	in.recoverRepairs(ctx)
 	var lib *os.Root
 	defer func() {
 		if lib != nil {
@@ -216,7 +217,7 @@ func (in *Intake) finish(ctx context.Context, lib *os.Root, m catalog.Move) erro
 				"submission", m.Submission.String(), "cause", err.Error())
 			return errors.Join(in.closeRefused(ctx, m.ID), in.root.RemoveAll(m.BuildDir))
 		}
-		if err := in.makeParent(lib, p); err != nil {
+		if err := makeParent(lib, p.built); err != nil {
 			return err
 		}
 	case moved:
@@ -225,7 +226,7 @@ func (in *Intake) finish(ctx context.Context, lib *os.Root, m catalog.Move) erro
 		if err := checkRecorded(lib, path.Join(p.root, m.FinalDir), in.finalPath(p.built), p); err != nil {
 			return err
 		}
-		if err := in.syncMoved(lib, p); err != nil {
+		if err := syncMoved(in.root, buildDir(p.sub), lib, p.home()); err != nil {
 			return err
 		}
 		p.moved = true
@@ -256,39 +257,9 @@ func present(root *os.Root, name string) (bool, error) {
 // the one the plan wrote. The cover is read from a track only once the
 // walk has checked the track.
 func checkRecorded(root *os.Root, dir, onDisk string, p *planned) error {
-	want := make(map[string]*builtFile, len(p.tracks)+len(p.extras))
-	for _, f := range p.files() {
-		want[f.name] = f
-	}
-	var cover *builtFile
-	err := fs.WalkDir(root.FS(), dir, func(name string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		rel := strings.TrimPrefix(name, dir+"/")
-		f, ok := want[rel]
-		if !ok && rel == coverName && d.Type().IsRegular() {
-			cover = &builtFile{}
-			return hashFile(root, name, cover)
-		}
-		if !ok || !d.Type().IsRegular() {
-			return fmt.Errorf("%s is no file the plan recorded", rel)
-		}
-		delete(want, rel)
-		var got builtFile
-		if err := hashFile(root, name, &got); err != nil {
-			return err
-		}
-		if got.size != f.size || !bytes.Equal(got.hash, f.hash) {
-			return fmt.Errorf("%s holds %d bytes hashing to %x, its record %d and %x", rel, got.size, got.hash, f.size, f.hash)
-		}
-		return nil
-	})
+	cover, err := checkFiles(root, dir, p.files())
 	if err != nil {
 		return fmt.Errorf("check the recorded build: %w", err)
-	}
-	for name := range want {
-		return fmt.Errorf("check the recorded build: %s is missing", name)
 	}
 	if err := recoverCover(onDisk, p); err != nil {
 		return fmt.Errorf("check the recorded build: %w", err)
@@ -302,6 +273,52 @@ func checkRecorded(root *os.Root, dir, onDisk string, p *planned) error {
 		return fmt.Errorf("check the recorded build: %s hashes to %x, its tracks' cover to %x", coverName, cover.hash, p.cover.hash)
 	}
 	return nil
+}
+
+// errBuildUnfit reports a build recovery can't put in the library, apart
+// from an error met while reading it.
+var errBuildUnfit = errors.New("the build is unfit")
+
+// checkFiles confirms that dir under root holds each of files at its
+// size and hash, and no other file, and fails with errBuildUnfit when it
+// doesn't. It returns the one exception, a cover.jpg that files leaves
+// out, with its size and hash, for the caller to judge.
+func checkFiles(root *os.Root, dir string, files []*builtFile) (cover *builtFile, err error) {
+	want := make(map[string]*builtFile, len(files))
+	for _, f := range files {
+		want[f.name] = f
+	}
+	err = fs.WalkDir(root.FS(), dir, func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel := strings.TrimPrefix(name, dir+"/")
+		f, ok := want[rel]
+		if !ok && rel == coverName && d.Type().IsRegular() {
+			cover = &builtFile{}
+			return hashFile(root, name, cover)
+		}
+		if !ok || !d.Type().IsRegular() {
+			return fmt.Errorf("%w: %s is no recorded file", errBuildUnfit, rel)
+		}
+		delete(want, rel)
+		var got builtFile
+		if err := hashFile(root, name, &got); err != nil {
+			return err
+		}
+		if got.size != f.size || !bytes.Equal(got.hash, f.hash) {
+			return fmt.Errorf("%w: %s holds %d bytes hashing to %x, its record %d and %x",
+				errBuildUnfit, rel, got.size, got.hash, f.size, f.hash)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for name := range want {
+		return nil, fmt.Errorf("%w: %s is missing", errBuildUnfit, name)
+	}
+	return cover, nil
 }
 
 // closeRefused closes open entry move as refused, in its own write.
@@ -962,7 +979,7 @@ func (in *Intake) plan(ctx context.Context, lib *os.Root, b *built) (*planned, e
 		}
 	}
 	p.placeTracks()
-	if err := in.makeParent(lib, p); err != nil {
+	if err := makeParent(lib, p.built); err != nil {
 		return nil, errors.Join(err, in.abandon(ctx, p))
 	}
 	return p, nil
@@ -1082,9 +1099,9 @@ func (in *Intake) finalPath(b *built) string {
 	return filepath.Join(in.cfg.Library, filepath.FromSlash(b.home()))
 }
 
-// makeParent makes the directories above p's album in the library.
-func (in *Intake) makeParent(lib *os.Root, p *planned) error {
-	if err := lib.MkdirAll(path.Join(p.root, path.Dir(p.album.RelDir)), 0o750); err != nil {
+// makeParent makes the directories above b's album in the library.
+func makeParent(lib *os.Root, b *built) error {
+	if err := lib.MkdirAll(path.Dir(b.home()), 0o750); err != nil {
 		return fmt.Errorf("make the album's parent: %w", err)
 	}
 	return nil
@@ -1189,15 +1206,16 @@ func (in *Intake) renameIn(lib *os.Root, p *planned) error {
 	return nil
 }
 
-// syncMoved syncs the two directories p's rename changed, so the rows
-// recovery writes never commit over a rename that is not on disk.
-func (in *Intake) syncMoved(lib *os.Root, p *planned) error {
-	from, to, err := openParents(in.root, buildDir(p.sub), lib, p.home())
+// syncMoved syncs the two directories that a rename of src under from to
+// dst under to changed, so the rows recovery writes never commit over a
+// rename that is not on disk.
+func syncMoved(from *os.Root, src string, to *os.Root, dst string) error {
+	srcParent, dstParent, err := openParents(from, src, to, dst)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = errors.Join(from.Close(), to.Close()) }()
-	return syncParents(from, to)
+	defer func() { _ = errors.Join(srcParent.Close(), dstParent.Close()) }()
+	return syncParents(srcParent, dstParent)
 }
 
 // A renameFunc renames within two open directories and replaces nothing,

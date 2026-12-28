@@ -350,23 +350,30 @@ func (in *Intake) swap(ctx context.Context, lib *os.Root, r catalog.Repair, b *b
 	return stuck, err
 }
 
-// writeRepaired records in tx what the files of r's album hold once b is
-// in their place: on the album, on each track, and on each upload file
-// the library took them from.
+// writeRepaired records in tx where the files of r's album lie and what
+// they hold once b replaces them: on the album, on each track, and on
+// each upload file the library took them from.
 func (in *Intake) writeRepaired(ctx context.Context, tx *store.Tx, r catalog.Repair, b *built) error {
 	if err := catalog.RetagAlbum(ctx, tx, r.Album, r.Dir, b.album.CoverHash); err != nil {
 		return err
 	}
-	for _, t := range b.tracks {
-		if err := catalog.RetagTrack(ctx, tx, r.Album, t.track.ID, r.Dir+"/"+t.name, t.hash, t.size); err != nil {
+	if b.album.RelDir != r.Dir {
+		if err := catalog.MoveAlbum(ctx, tx, r.Album, b.album.RelDir); err != nil {
 			return err
 		}
 	}
-	home := in.finalPath(b)
+	for _, t := range b.tracks {
+		if err := catalog.RetagTrack(ctx, tx, r.Album, t.track.ID, b.album.RelDir+"/"+t.name, t.hash, t.size); err != nil {
+			return err
+		}
+	}
+	from := filepath.Join(in.cfg.Library, filepath.FromSlash(path.Join(r.Root, r.Dir)))
+	to := in.finalPath(b)
 	for i, f := range b.files() {
-		place := []byte(filepath.Join(home, filepath.FromSlash(f.name)))
+		name := filepath.FromSlash(f.name)
 		res, err := tx.Exec(ctx, `UPDATE submission_files SET built_path = ?, built_hash = ?, built_size = ?
-			WHERE submission_id = ? AND built_path = ?`, place, f.hash, f.size, r.Submission, place)
+			WHERE submission_id = ? AND built_path = ?`,
+			[]byte(filepath.Join(to, name)), f.hash, f.size, r.Submission, []byte(filepath.Join(from, name)))
 		if err != nil {
 			return fmt.Errorf("record a repaired file: %w", err)
 		}
