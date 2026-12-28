@@ -3,6 +3,7 @@ package intake
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/intake/gate"
+	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -322,6 +324,35 @@ func (s *submissions) retry(ctx context.Context, uploader identity.UserID, sub i
 			return fmt.Errorf("%w: retry from %s", errWrongState, current)
 		}
 		return move(ctx, tx, sub, at, to, "", current)
+	})
+	if err != nil {
+		return err
+	}
+	s.poke()
+	return nil
+}
+
+// nameRelease stores the release the uploader named for their
+// pushed-back album and moves it to matching, where the probe scores
+// that release alone.
+func (s *submissions) nameRelease(ctx context.Context, uploader identity.UserID, sub id.ID, r ops.Release) error {
+	stored, err := json.Marshal(namedRelease{Title: r.Title, Label: r.Label, Year: r.Year, Country: r.Country})
+	if err != nil {
+		return fmt.Errorf("encode the named release: %w", err)
+	}
+	err = s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
+		current, err := ownedState(ctx, tx, uploader, sub)
+		if err != nil {
+			return err
+		}
+		if current != statePushedBack {
+			return fmt.Errorf("%w: name_release from %s", errWrongState, current)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE submissions SET requested_release_id = ?, requested_release = ? WHERE id = ?`,
+			r.ReleaseID, string(stored), sub); err != nil {
+			return fmt.Errorf("write the named release: %w", err)
+		}
+		return move(ctx, tx, sub, at, stateMatching, "", statePushedBack)
 	})
 	if err != nil {
 		return err
