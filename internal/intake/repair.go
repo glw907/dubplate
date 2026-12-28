@@ -49,6 +49,10 @@ func (in *Intake) repairPass(ctx context.Context, rename renameFunc) {
 	if err != nil || !ok {
 		return
 	}
+	if r.ID, err = in.unusedFolder(ctx, r.ID); err != nil {
+		in.cfg.Log.Error("intake: a repair can't start", "repair", r.ID.String(), "album", r.Album.String(), "cause", err.Error())
+		return
+	}
 	if err := in.repair(ctx, r, rename); err != nil {
 		// The next pass comes at the next poke or sweep: one now would
 		// meet the same failure at once.
@@ -58,6 +62,25 @@ func (in *Intake) repairPass(ctx context.Context, rename renameFunc) {
 	if _, more, err := catalog.NextCoverRepair(ctx, in.cfg.Store); err == nil && more {
 		nudge(in.subs.admitWake)
 	}
+}
+
+// unusedFolder returns the id waiting repair runs under: its own, or a
+// new one when its folder already holds an old directory. A database
+// restored from before the repair opened leaves that, and it may be the
+// album's only copy. Run in that folder, the repair would close, and the
+// next pass would remove the folder with it.
+func (in *Intake) unusedFolder(ctx context.Context, repair id.ID) (id.ID, error) {
+	used, err := present(in.root, repairOldDir(repair))
+	if err != nil || !used {
+		return repair, err
+	}
+	to := id.New()
+	if err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, _ int64) error {
+		return catalog.RenumberRepair(ctx, tx, repair, to)
+	}); err != nil {
+		return repair, err
+	}
+	return to, nil
 }
 
 // queueCovers queues a cover repair for each album whose files carry
@@ -141,16 +164,21 @@ func (in *Intake) refuseRepair(ctx context.Context, r catalog.Repair, cause erro
 	}
 	in.cfg.Log.Warn("intake: a repair failed and left its album as it was",
 		"repair", r.ID.String(), "album", r.Album.String(), "cause", cause.Error())
-	// The repair's directory goes only once it is empty, so an old
-	// directory put there is never removed with it.
-	err = in.root.RemoveAll(repairBuildDir(r.ID))
+	in.removeBuild(r.ID)
+	return nil
+}
+
+// removeBuild removes repair's build, and its folder once that is empty,
+// so an old directory put there is never removed with it. A failure is
+// logged.
+func (in *Intake) removeBuild(repair id.ID) {
+	err := in.root.RemoveAll(repairBuildDir(repair))
 	if err == nil {
-		err = in.root.Remove(repairDir(r.ID))
+		err = in.root.Remove(repairDir(repair))
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		in.cfg.Log.Warn("intake: a refused repair's build remains", "repair", r.ID.String(), "cause", err.Error())
+		in.cfg.Log.Warn("intake: a repair's build remains", "repair", repair.String(), "cause", err.Error())
 	}
-	return nil
 }
 
 // buildRepair builds r's album under staging from the files the library
@@ -350,23 +378,28 @@ func (in *Intake) swap(ctx context.Context, lib *os.Root, r catalog.Repair, b *b
 	return stuck, err
 }
 
-// writeRepaired records in tx what the files of r's album hold once b is
-// in their place: on the album, on each track, and on each upload file
-// the library took them from.
+// writeRepaired records in tx where the files of r's album lie and what
+// they hold once b replaces them: on the album, on each track, and on
+// each upload file the library took them from.
 func (in *Intake) writeRepaired(ctx context.Context, tx *store.Tx, r catalog.Repair, b *built) error {
 	if err := catalog.RetagAlbum(ctx, tx, r.Album, r.Dir, b.album.CoverHash); err != nil {
 		return err
 	}
+	if err := catalog.MoveAlbum(ctx, tx, r.Album, b.album.RelDir); err != nil {
+		return err
+	}
 	for _, t := range b.tracks {
-		if err := catalog.RetagTrack(ctx, tx, r.Album, t.track.ID, r.Dir+"/"+t.name, t.hash, t.size); err != nil {
+		if err := catalog.RetagTrack(ctx, tx, r.Album, t.track.ID, b.album.RelDir+"/"+t.name, t.hash, t.size); err != nil {
 			return err
 		}
 	}
-	home := in.finalPath(b)
+	from := filepath.Join(in.cfg.Library, filepath.FromSlash(path.Join(r.Root, r.Dir)))
+	to := in.finalPath(b)
 	for i, f := range b.files() {
-		place := []byte(filepath.Join(home, filepath.FromSlash(f.name)))
+		name := filepath.FromSlash(f.name)
 		res, err := tx.Exec(ctx, `UPDATE submission_files SET built_path = ?, built_hash = ?, built_size = ?
-			WHERE submission_id = ? AND built_path = ?`, place, f.hash, f.size, r.Submission, place)
+			WHERE submission_id = ? AND built_path = ?`,
+			[]byte(filepath.Join(to, name)), f.hash, f.size, r.Submission, []byte(filepath.Join(from, name)))
 		if err != nil {
 			return fmt.Errorf("record a repaired file: %w", err)
 		}

@@ -308,6 +308,7 @@ func rowsOfAlbum(t *testing.T, f *admitFixture, sub id.ID) []string {
 		var line string
 		return line, rows.Scan(&line)
 	}, `SELECT hex(a.id) || ' ' || coalesce(hex(a.cover_hash), '') || ' ' || hex(t.id) || ' ' || hex(t.file_hash) || ' ' || t.size
+			|| ' ' || hex(a.rel_dir) || ' ' || hex(t.rel_path)
 		FROM albums a JOIN tracks t ON t.album_id = a.id WHERE a.submission_id = ? ORDER BY 1`, sub)
 	if err != nil {
 		t.Fatal(err)
@@ -569,9 +570,15 @@ func TestRepairRefused(t *testing.T) {
 			// The entry holds the one open place, so another album's repair
 			// waits and is not refused for it.
 			shelf.set(waiting, second)
-			f.pass(t)
+			f.in.repairPass(deadline(t), fsys.RenameNoReplace)
 			assertRepairs(t, f, waiting, repairLine("cover", "waiting", second.Hash))
 			assertRepairs(t, f, sub, repairLine("cover", "open", second.Hash))
+
+			// The next whole pass finishes the entry and then takes the other.
+			f.pass(t)
+			assertRepairs(t, f, sub, repairLine("cover", "done", second.Hash))
+			f.assertCover(t, sub, second.Hash)
+			assertRepairs(t, f, waiting, repairLine("cover", "done", second.Hash))
 		})
 	}
 }
