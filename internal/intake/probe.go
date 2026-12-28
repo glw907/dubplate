@@ -37,6 +37,14 @@ type Probe struct {
 	Deadline time.Duration
 }
 
+// unready is why no release can be looked up or scored, nil when one can.
+func (p Probe) unready() error {
+	if p.Unavailable == nil && p.Client == nil {
+		return errors.New("no MusicBrainz client")
+	}
+	return p.Unavailable
+}
+
 // matchCandidate is the proposal's top candidate as match_candidate
 // stores it. Of the release it keeps the names a reader shows and, for
 // an accepted album, the credits a picture source keys on and the
@@ -156,11 +164,7 @@ func (in *Intake) match(ctx context.Context, sub id.ID, log *slog.Logger) (out p
 func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Logger) (probeOutcome, error) {
 	p := in.cfg.Probe
 	unavailable := probeOutcome{to: stateMatchUnavailable}
-	why := p.Unavailable
-	if why == nil && p.Client == nil {
-		why = errors.New("no MusicBrainz client")
-	}
-	if why != nil {
+	if why := p.unready(); why != nil {
 		log.Error("intake: no album can be matched", "error", why)
 		return unavailable, nil
 	}

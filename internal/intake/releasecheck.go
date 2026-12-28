@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -108,10 +107,7 @@ func (in *Intake) checkRelease(ctx context.Context, c releaseCheck) (ops.Release
 // MusicBrainz's, whose remedy is to try again.
 func lookUpRelease(ctx context.Context, cfg Config, named string, items []matcher.ItemFields) (*autotag.Proposal, error) {
 	p := cfg.Probe
-	err := p.Unavailable
-	if err == nil && p.Client == nil {
-		err = errors.New("no MusicBrainz client")
-	}
+	err := p.unready()
 	if err == nil {
 		lctx, cancel := context.WithTimeout(ctx, min(releaseCheckLimit, p.Deadline))
 		defer cancel()

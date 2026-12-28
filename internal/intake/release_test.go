@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -122,34 +121,10 @@ func closestOf(t *testing.T, f *intakeFixture, sub id.ID) []string {
 	return ids
 }
 
-// wholeRow is every column of sub's row as text, with its event count.
-func wholeRow(t *testing.T, h *store.Handle, sub id.ID) map[string]string {
+// submissionRows is every submission and every event, as text.
+func submissionRows(t *testing.T, h *store.Handle) []string {
 	t.Helper()
-	rows, err := h.Query(deadline(t), `SELECT *, (SELECT count(*) FROM submission_events WHERE submission_id = s.id) AS events
-		FROM submissions s WHERE id = ?`, sub)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = rows.Close() }()
-	names, err := rows.Columns()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !rows.Next() {
-		t.Fatalf("no submission %s: %v", sub, rows.Err())
-	}
-	values, dest := make([]any, len(names)), make([]any, len(names))
-	for i := range values {
-		dest[i] = &values[i]
-	}
-	if err := rows.Scan(dest...); err != nil {
-		t.Fatal(err)
-	}
-	out := make(map[string]string, len(names))
-	for i, name := range names {
-		out[name] = fmt.Sprint(values[i])
-	}
-	return out
+	return append(rowsOf(t, h, "submissions"), rowsOf(t, h, "submission_events")...)
 }
 
 func requestColumns(t *testing.T, h *store.Handle, sub id.ID) (releaseID, release sql.NullString) {
@@ -294,7 +269,7 @@ func TestNameRelease(t *testing.T) {
 			if fake.silent {
 				f.in.cfg.Probe.Deadline = 50 * time.Millisecond
 			}
-			before := wholeRow(t, f.h, named)
+			before := submissionRows(t, f.h)
 
 			e := opsError(t, nameRelease(t, f, june, named, tt.paste))
 			if e.Code != tt.code || e.Detail != tt.detail {
@@ -306,7 +281,7 @@ func TestNameRelease(t *testing.T) {
 			case tt.tracks != nil && *e.Tracks != *tt.tracks:
 				t.Errorf("tracks = %+v, want %+v", *e.Tracks, *tt.tracks)
 			}
-			if after := wholeRow(t, f.h, named); !maps.Equal(after, before) {
+			if after := submissionRows(t, f.h); !slices.Equal(after, before) {
 				t.Errorf("a refusal changed the upload's row:\nbefore %v\nafter  %v", before, after)
 			}
 		})
