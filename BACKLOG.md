@@ -14,6 +14,12 @@
 
 Live defects, worked before the next milestone.
 
+- [ ] **#477** Find why the failed sign-in captures can all show no message `#bug` `#infra` *(2026-12-27)*
+  All ten `capture/login/failed` rows (`web/scripts/rendered/run.ts:6798`) read `failed text ""` in one
+  `gate.sh --merge` run on PR #190, a branch with no app code. The same commit passed in CI and in two other gate
+  runs that got to these rows. The cause isn't known. Left alone, it turns unrelated pull requests red.
+  Placement: now.
+
 - [ ] **#476** Wait for the settings to load before the settings capture counts them `#bug` `#infra` *(2026-12-27)*
   The `capture/settings/loaded` rows (`web/scripts/rendered/run.ts:7065`) count settings as soon as the heading
   shows, so a slow load reads 0 rows. Five failed this way in `suite-gate` on PR #188. Left alone, it turns unrelated
