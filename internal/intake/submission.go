@@ -16,6 +16,7 @@ import (
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/intake/gate"
 	"github.com/glw907/dubplate/internal/ops"
+	"github.com/glw907/dubplate/internal/queue"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -31,6 +32,9 @@ const (
 	// statePushedBack holds an album MusicBrainz matched too weakly, or
 	// not at all, for the member to name.
 	statePushedBack state = "pushed_back"
+	// stateAsked holds a pushed-back album its uploader asked an admin
+	// about, for as long as its ask is open (record 0096).
+	stateAsked state = "asked"
 	// stateMatchUnavailable holds an album whose probe could not run.
 	stateMatchUnavailable state = "match_unavailable"
 	stateAccepted         state = "accepted"
@@ -44,8 +48,8 @@ const (
 
 // states is every state a submission can hold, in journey order.
 var states = []state{
-	stateUploading, stateChecking, stateCheckUnfinished, stateMatching, statePushedBack, stateMatchUnavailable,
-	stateAccepted, stateAdmitted, stateRejected, stateCancelled, stateExpired,
+	stateUploading, stateChecking, stateCheckUnfinished, stateMatching, statePushedBack, stateAsked,
+	stateMatchUnavailable, stateAccepted, stateAdmitted, stateRejected, stateCancelled, stateExpired,
 }
 
 // terminalStates are the states that end a submission's journey: no
@@ -299,7 +303,8 @@ func roleOf(c gate.Container, path string) role {
 }
 
 // heldStates are the states that wait on the member: retry and cancel
-// leave each, and the sweep expires each held past the hold.
+// leave each, and the sweep expires each held past the hold. asked is
+// not among them: it waits on an admin, however long they take.
 var heldStates = []state{stateCheckUnfinished, statePushedBack, stateMatchUnavailable}
 
 // retryTo is where retry sends a submission from each held state: a
@@ -400,21 +405,29 @@ func (s *submissions) routeUnlisted(ctx context.Context, uploader identity.UserI
 }
 
 // cancel ends the uploader's submission while it uploads, waits on a
-// check that could not run, or waits on the member after its match.
+// check that could not run, or waits on the member or an admin after
+// its match, and closes its open ask.
 func (s *submissions) cancel(ctx context.Context, uploader identity.UserID, sub id.ID) error {
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 		if _, err := ownedState(ctx, tx, uploader, sub); err != nil {
 			return err
 		}
-		return move(ctx, tx, sub, at, stateCancelled, "", append([]state{stateUploading}, heldStates...)...)
+		if err := move(ctx, tx, sub, at, stateCancelled, "", append([]state{stateUploading, stateAsked}, heldStates...)...); err != nil {
+			return err
+		}
+		return queue.CloseAsk(ctx, tx, sub, queue.AskCancelled, at)
 	})
 }
 
 // expire ends submission sub in one of from, recording reason: the
 // sweep's windows, or the startup pass finding its staged bytes gone.
+// Only the second ends an asked submission, so an ask it closes is gone.
 func (s *submissions) expire(ctx context.Context, sub id.ID, reason string, from ...state) error {
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		return move(ctx, tx, sub, at, stateExpired, reason, from...)
+		if err := move(ctx, tx, sub, at, stateExpired, reason, from...); err != nil {
+			return err
+		}
+		return queue.CloseAsk(ctx, tx, sub, queue.AskGone, at)
 	})
 }
 

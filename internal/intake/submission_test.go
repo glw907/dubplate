@@ -140,6 +140,13 @@ func inState(t *testing.T, s *submissions, uploader identity.UserID, st state, s
 			if err = s.commitVerdict(ctx, c.id, passing(c, stateMatching)); err == nil {
 				err = s.commitProbe(ctx, c.id, probeOutcome{to: st})
 			}
+		case stateAsked:
+			if err = s.commitVerdict(ctx, c.id, passing(c, stateMatching)); err != nil {
+				break
+			}
+			if err = s.commitProbe(ctx, c.id, probeOutcome{to: statePushedBack}); err == nil {
+				err = s.askAdmin(ctx, uploader, c.id, "")
+			}
 		case stateAccepted:
 			// An album moves to accepted only through accept, which reads
 			// the target collection; this one holds no twin.
@@ -213,8 +220,8 @@ func TestStatesMatchTheSharedVocabulary(t *testing.T) {
 
 // TestRetryAndCancelFromEveryState is AC 26's table under the service:
 // retry leaves check_unfinished for checking and the two probe states for
-// matching, cancel leaves uploading, check_unfinished, and the two probe
-// states, and every other cell is a conflict that changes nothing.
+// matching, cancel leaves uploading, check_unfinished, the two probe
+// states, and asked, and every other cell is a conflict that changes nothing.
 func TestRetryAndCancelFromEveryState(t *testing.T) {
 	type action struct {
 		name string
@@ -228,7 +235,7 @@ func TestRetryAndCancelFromEveryState(t *testing.T) {
 		}},
 		{name: "cancel", run: (*submissions).cancel, moves: map[state]state{
 			stateUploading: stateCancelled, stateCheckUnfinished: stateCancelled,
-			statePushedBack: stateCancelled, stateMatchUnavailable: stateCancelled,
+			statePushedBack: stateCancelled, stateAsked: stateCancelled, stateMatchUnavailable: stateCancelled,
 		}},
 	}
 	for _, a := range actions {

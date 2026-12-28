@@ -29,8 +29,8 @@ const cleanupLockWait = 2 * time.Second
 //
 //   - all of a terminal submission's bytes;
 //   - a submissions/ directory no row names;
-//   - the archive of a ZIP past its verdict, in matching or accepted,
-//     never in check_unfinished, whose retry extracts from it;
+//   - the archive of a ZIP past its verdict, from matching on, never
+//     in check_unfinished, whose retry extracts from it;
 //   - the files of an accepted separate-tracks submission that are
 //     refusedForGood;
 //   - a tus upload no row names, once older than window.
@@ -173,7 +173,7 @@ func kept(st state, unit gate.Unit, r role, failed bool) bool {
 	case st.terminal():
 		return false
 	case r == roleArchive:
-		return !slices.Contains([]state{stateMatching, statePushedBack, stateMatchUnavailable, stateAccepted}, st)
+		return !slices.Contains([]state{stateMatching, statePushedBack, stateAsked, stateMatchUnavailable, stateAccepted}, st)
 	}
 	return !failed || st != stateAccepted || unit != gate.UnitTrack
 }
