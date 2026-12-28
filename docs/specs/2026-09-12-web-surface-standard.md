@@ -1214,13 +1214,18 @@ Tailwind `hover:` utilities the rule cannot see. The reviewer is the
 enforcement, the gate is the narrow net, and W12.4's `focus-renders`
 proves the ring paints. Src: AUD:76; RULES `static/focus-parity.ts:12-16`.
 
-**W9.3 (the two motion lengths).** `R` svelte-reviewer, with `G`
-reduced-motion-honored. Every transition and animation **dubplate
+**W9.3 (the two motion lengths).** `G` interaction and
+reduced-motion-honored, with `R` svelte-reviewer. Every transition and animation **dubplate
 authors** takes one of two lengths: 200 ms for a change of state and
 300 ms for an object's movement, the two tokens in
-`web/src/lib/themes/interaction.css`. `transition: all` never ships, because
-it re-animates every property a later edit adds. The lengths bind authored
-CSS, not the built sheet: DaisyUI's sheet carries hundreds of durations
+`web/src/lib/themes/interaction.css`. `web/scripts/gates/interaction.ts`,
+which `single-home.ts` runs, reads every stylesheet, `<style>` block, and
+class name. It refuses a duration, delay, or curve written anywhere else, a
+hover or press fill that is not a token there, and a hover outside
+`@media (hover: hover)`, and it names the two files it excuses. The reviewer
+holds the rest: a `style` attribute, a Svelte transition, motion started
+from script, and `transition: all`, which never ships, because it
+re-animates every property a later edit adds. The lengths bind authored CSS, not the built sheet: DaisyUI's sheet carries hundreds of durations
 of other lengths and one reduced-motion block, and a rule reading the
 built sheet would fire on all of them, which W12.2 rules a
 gate-integrity defect. Authored motion is gated behind

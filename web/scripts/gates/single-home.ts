@@ -14,10 +14,15 @@
  * `stripComments`. The counter's own cases are checked before every
  * scan, since web/ has no unit-test runner, and an absent or empty `src`
  * fails rather than passing on an empty iteration.
+ *
+ * The interaction check (`interaction.ts`) runs last. Its values have
+ * one home too, but a pattern cannot tell a hover rule from another, so
+ * it reads the stylesheets instead.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stripComments } from './g1.ts';
+import { checkInteraction } from './interaction.ts';
 import { fail, isMainModule, walk } from './lib.ts';
 
 const SRC_ROOT = 'src';
@@ -143,7 +148,8 @@ function main(): void {
     }
   }
   if (over.length > 0) fail(`single-home: ${over.join('\nsingle-home: ')}`);
-  process.stdout.write(`${counts.join('\n')}\nsingle-home: passed, ${ROWS.length} rows over ${files.length} files\n`);
+  const interaction = checkInteraction(SRC_ROOT);
+  process.stdout.write(`${counts.join('\n')}\n${interaction}\nsingle-home: passed, ${ROWS.length} rows over ${files.length} files\n`);
 }
 
 if (isMainModule(import.meta.url)) main();
