@@ -15,7 +15,7 @@
  * PostCSS, and every class name in markup and script, as written: a
  * name joined from parts at run time is not seen, and Tailwind compiles
  * none either. A `style` attribute and motion started from script are
- * outside it, and `src` has neither.
+ * outside it, and no hover, press, or motion value in `src` uses either.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -71,26 +71,27 @@ const FILL_PROPERTY = /^(?:background(?:-color|-image)?|(?:-webkit-)?(?:backdrop
 const NO_FILL = /^(?:none|transparent|inherit|initial|unset|revert|revert-layer)$/;
 
 const HOVER = /(?<!\\):hover(?![\w-])/;
-const PRESS = /(?<!\\):active(?![\w-])/;
+const INTERACTING = /(?<!\\):(?:hover|active)(?![\w-])/;
 /** Tailwind's own variants; it compiles each hover one inside `(hover: hover)`. */
 const HOVER_VARIANT = /^(?:(?:group|peer|in|has)-)*hover(?:\/[\w-]+)?$/;
-const PRESS_VARIANT = /^(?:(?:group|peer|in|has)-)*active(?:\/[\w-]+)?$/;
-const FILL_UTILITY = /^(?:bg|from|via|to|brightness|contrast|saturate|hue-rotate|backdrop-[\w-]+)-/;
+const INTERACTING_VARIANT = /^(?:(?:group|peer|in|has)-)*(?:hover|active)(?:\/[\w-]+)?$/;
+const FILL_UTILITY = /^-?(?:(?:bg|from|via|to|brightness|contrast|saturate|hue-rotate|filter)-|(?:grayscale|invert|sepia)(?:-|$)|backdrop-)/;
 
 function isAuthoredTiming(property: string, value: string, tokens: Tokens): boolean {
   const written = value.replace(/"[^"]*"|'[^']*'/g, '');
   if (TIME.test(written) || CURVE_FUNCTION.test(written)) return true;
   if (!TIMING_PROPERTY.test(property) && !TIMING_CUSTOM_PROPERTY.test(property)) return false;
-  let durations = 0;
-  const rest = written.replace(/var\((--[\w-]+)\)/g, (whole, name: string) => {
-    if (!tokens.timing.has(name)) return whole;
-    if (name.includes('duration')) durations++;
-    return ' ';
+  // The second time in one layer of a shorthand is its delay.
+  const allowed = /-delay(?:-|$)/.test(property) ? 0 : 1;
+  return postcss.list.comma(written).some((layer) => {
+    let durations = 0;
+    const rest = layer.replace(/var\((--[\w-]+)\)/g, (whole, name: string) => {
+      if (!tokens.timing.has(name)) return whole;
+      if (name.includes('duration')) durations++;
+      return ' ';
+    });
+    return /var\(|calc\(/.test(rest) || CURVE_KEYWORD.test(rest) || durations > allowed;
   });
-  if (/var\(|calc\(/.test(rest) || CURVE_KEYWORD.test(rest)) return true;
-  // The second time in a shorthand is its delay.
-  const delayFrom = /-delay(?:-|$)/.test(property) ? 1 : written.split(',').length + 1;
-  return durations >= delayFrom;
 }
 
 function isAuthoredFill(property: string, value: string, tokens: Tokens): boolean {
@@ -121,12 +122,9 @@ function classFaults(name: string, tokens: Tokens, interacting = false): Kind[] 
   const variants = splitClass(name);
   const utility = (variants.pop() ?? '').replace(/^!|!$/g, '');
   const faults: Kind[] = [];
-  const own = variants.filter((v) => v.startsWith('['));
-  if (own.some((v) => HOVER.test(v))) faults.push('hover-media');
-  const active =
-    interacting ||
-    own.some((v) => HOVER.test(v) || PRESS.test(v)) ||
-    variants.some((v) => HOVER_VARIANT.test(v) || PRESS_VARIANT.test(v));
+  // A selector in a variant's brackets, which Tailwind wraps in no query.
+  if (variants.some((v) => HOVER.test(v))) faults.push('hover-media');
+  const active = interacting || variants.some((v) => INTERACTING.test(v) || INTERACTING_VARIANT.test(v));
 
   const arbitrary = /^\[([\w-]+):(.*)\]$/.exec(utility);
   if (arbitrary !== null) {
@@ -145,7 +143,7 @@ function classFaults(name: string, tokens: Tokens, interacting = false): Kind[] 
     if (!named) faults.push('timing');
   }
   if (active && FILL_UTILITY.test(utility)) {
-    const value = utility.replace(/^bg-/, '');
+    const value = utility.replace(/^(?:bg|(?:backdrop-)?filter)-/, '');
     if (!NO_FILL.test(value) && !tokens.fill.has(`--color-${value}`)) faults.push('fill');
   }
   return faults;
@@ -157,7 +155,8 @@ function readStyles(css: string, tokens: Tokens, inTokensFile = false, firstLine
   let declarations = 0;
   const lineOf = (node: ChildNode) => firstLine - 1 + (node.source?.start?.line ?? 1);
 
-  function visit(parent: Container<ChildNode>, hover: boolean, press: boolean, media: boolean, theme: boolean): void {
+  function visit(parent: Container<ChildNode>, hover: boolean, interacting: boolean, media: boolean): void {
+    const theme = inTokensFile && parent.type === 'atrule' && (parent as AtRule).name === 'theme';
     parent.each((node) => {
       const line = lineOf(node);
       if (node.type === 'decl') {
@@ -166,36 +165,34 @@ function readStyles(css: string, tokens: Tokens, inTokensFile = false, firstLine
         if (!(theme && node.prop.startsWith('--')) && isAuthoredTiming(node.prop, node.value, tokens)) {
           findings.push({ line, kind: 'timing', text });
         }
-        if ((hover || press) && isAuthoredFill(node.prop, node.value, tokens)) findings.push({ line, kind: 'fill', text });
+        if (interacting && isAuthoredFill(node.prop, node.value, tokens)) findings.push({ line, kind: 'fill', text });
       } else if (node.type === 'rule') {
         const hovers = hover || HOVER.test(node.selector);
         const direct = node.some((child) => child.type === 'decl' || (child.type === 'atrule' && child.name === 'apply'));
         if (hovers && !media && direct) {
           findings.push({ line, kind: 'hover-media', text: node.selector.replace(/\s+/g, ' ') });
         }
-        visit(node, hovers, press || PRESS.test(node.selector), media, false);
+        visit(node, hovers, interacting || INTERACTING.test(node.selector), media);
       } else if (node.type === 'atrule') {
         if (node.name === 'apply') {
           for (const name of node.params.split(/\s+/)) {
-            for (const kind of classFaults(name, tokens, hover || press)) findings.push({ line, kind, text: name });
+            for (const kind of classFaults(name, tokens, interacting)) findings.push({ line, kind, text: name });
           }
         } else if (node.nodes !== undefined) {
           const variants = node.name === 'variant' ? splitClass(node.params) : [];
           const hovers = variants.some((v) => HOVER_VARIANT.test(v));
-          const presses = variants.some((v) => PRESS_VARIANT.test(v));
           visit(
             node as Container<ChildNode>,
             hover || hovers,
-            press || presses,
-            media || hovers || isHoverMedia(node),
-            inTokensFile && node.name === 'theme'
+            interacting || variants.some((v) => INTERACTING_VARIANT.test(v)),
+            media || hovers || isHoverMedia(node)
           );
         }
       }
     });
   }
 
-  visit(postcss.parse(css) as Container<ChildNode>, false, false, false, false);
+  visit(postcss.parse(css) as Container<ChildNode>, false, false, false);
   return { findings, declarations };
 }
 
@@ -263,6 +260,7 @@ const CASES: { name: string; file: string; source: string; want: string[] }[] = 
   { name: 'a scaled token', file: 'a.css', source: '.a { transition-duration: calc(var(--transition-duration-state) * 2); }', want: ['1:timing'] },
   { name: 'a token as a delay', file: 'a.css', source: '.a { transition-delay: var(--transition-duration-state); }', want: ['1:timing'] },
   { name: 'a delay in a shorthand', file: 'a.css', source: '.a { transition: color var(--transition-duration-state) var(--ease-out) var(--transition-duration-state); }', want: ['1:timing'] },
+  { name: 'a delay beside a spare layer', file: 'a.css', source: '.a { transition: color var(--transition-duration-state) var(--ease-out) var(--transition-duration-state), top; }', want: ['1:timing'] },
   { name: 'tokens in a shorthand', file: 'a.css', source: '.a { transition: color var(--transition-duration-state) var(--ease-out), top var(--transition-duration-state) var(--ease-object); }', want: [] },
   { name: 'no transition', file: 'a.css', source: '.a { transition: none; }', want: [] },
   { name: 'a gradient', file: 'a.css', source: '.a { background: linear-gradient(red, blue); }', want: [] },
@@ -293,8 +291,10 @@ const CASES: { name: string; file: string; source: string; want: string[] }[] = 
   { name: 'an arbitrary property', file: 'a.svelte', source: '<p class="[transition:color_180ms]">x</p>', want: ['1:timing'] },
   { name: 'a hover class', file: 'a.svelte', source: '<p class="hover:bg-base-200">x</p>', want: ['1:fill'] },
   { name: 'a group hover class', file: 'a.svelte', source: '<p class="md:group-hover/row:bg-tint/50!">x</p>', want: ['1:fill'] },
+  { name: 'a hover filter class', file: 'a.svelte', source: '<p class="hover:grayscale active:filter-none">x</p>', want: ['1:fill'] },
   { name: 'a hover token class', file: 'a.svelte', source: '<p class="hover:bg-tint active:bg-tint hover:underline bg-base-200">x</p>', want: [] },
-  { name: 'a hover selector class', file: 'a.svelte', source: '<p class="[&:hover]:underline">x</p>', want: ['1:hover-media'] }
+  { name: 'a hover selector class', file: 'a.svelte', source: '<p class="[&:hover]:underline">x</p>', want: ['1:hover-media'] },
+  { name: 'a group hover selector class', file: 'a.svelte', source: '<p class="group-[:hover]:underline">x</p>', want: ['1:hover-media'] }
 ];
 
 function checkCases(): void {
@@ -316,7 +316,7 @@ const FIX: Record<Kind, string> = {
 export function checkInteraction(root: string): string {
   checkCases();
   const files = walk(root).filter((p) => ['.css', '.svelte', '.ts', '.js', '.html'].some((ext) => p.endsWith(ext)));
-  for (const { file } of [{ file: TOKENS_FILE }, ...EXCUSED]) {
+  for (const file of [TOKENS_FILE, ...EXCUSED.map((e) => e.file)]) {
     if (!files.includes(file)) fail(`interaction: ${join(root, file)} is missing`);
   }
   const tokens = readTokens(readFileSync(join(root, TOKENS_FILE), 'utf8'));
