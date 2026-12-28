@@ -75,7 +75,7 @@ func (s *Service) askMove(ctx context.Context, actor identity.Actor, req ops.Dec
 		if err != nil {
 			return nil, err
 		}
-		return s.subs.releaseAsk(sub, admin, release), nil
+		return releaseAsk(sub, admin, release), nil
 	case string(queue.AskUnlisted):
 		form, err := checkEntered(req.Artist, req.Album, req.Year, true)
 		if err != nil {

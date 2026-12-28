@@ -410,8 +410,8 @@ func deref[T any](p *T) T {
 // album where it has no entered name, then the move. A submission that
 // left matching meanwhile fails the move, and none of it lands.
 //
-// A named release the album is not accepted under ends as
-// [settleNamed] says instead.
+// A named release the album is not accepted under is dropped, as
+// [dropNamed] says, unless an admin named it and the matcher took it.
 func (s *submissions) commitProbe(ctx context.Context, sub id.ID, out probeOutcome) error {
 	var candidate any
 	if out.candidate != nil {
@@ -422,7 +422,7 @@ func (s *submissions) commitProbe(ctx context.Context, sub id.ID, out probeOutco
 		candidate = string(b)
 	}
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		to, reason := out.to, ""
+		to, reason, taken := out.to, "", false
 		if to == stateAccepted {
 			// accept reads the release the album matched from its row.
 			if _, err := tx.Exec(ctx, `UPDATE submissions SET mb_release_id = ? WHERE id = ?`, out.releaseID, sub); err != nil {
@@ -432,10 +432,15 @@ func (s *submissions) commitProbe(ctx context.Context, sub id.ID, out probeOutco
 			if to, reason, err = accept(ctx, tx, sub); err != nil {
 				return err
 			}
+			// An admin's release is taken even where accept finds a twin.
+			if taken, err = queue.TakeRelease(ctx, tx, sub, at); err != nil {
+				return err
+			}
 		}
-		dropped, err := settleNamed(ctx, tx, sub, at, out.to == stateAccepted, to == stateAccepted)
-		if err != nil || dropped {
-			return err
+		if to != stateAccepted && !taken {
+			if dropped, err := dropNamed(ctx, tx, sub, at); err != nil || dropped {
+				return err
+			}
 		}
 		if out.to != stateMatchUnavailable {
 			if _, err := tx.Exec(ctx, `UPDATE submissions SET mb_release_id = ?, match_candidate = ?,
@@ -450,42 +455,27 @@ func (s *submissions) commitProbe(ctx context.Context, sub id.ID, out probeOutco
 	})
 }
 
-// settleNamed ends the release named for matching submission sub, and
-// reports whether it dropped the release and moved sub back to whoever
-// named it, with the match it held before they did. matched is whether
-// the matcher took the release, and accepted whether accept then did.
-//
-// The uploader's release is dropped unless the album is accepted, for
-// any cause, and a retry searches afresh. An admin's is dropped only
-// when the matcher could not take it, its ask still open. One the
-// matcher takes closes the ask, even where accept finds a twin.
-func settleNamed(ctx context.Context, tx *store.Tx, sub id.ID, at int64, matched, accepted bool) (bool, error) {
+// dropNamed drops the release named for matching submission sub, and
+// reports whether there was one. The album goes back to whoever named it
+// with the match it held before they did, and a retry searches afresh:
+// to the asks that wait for an admin's release, whose ask stays open, and
+// to the uploader for their own.
+func dropNamed(ctx context.Context, tx *store.Tx, sub id.ID, at int64) (bool, error) {
 	back, reason := statePushedBack, eventNamedDropped
-	if matched {
-		taken, err := queue.TakeRelease(ctx, tx, sub, at)
-		if err != nil || taken || accepted {
-			return false, err
-		}
-	} else {
-		dropped, err := queue.DropRelease(ctx, tx, sub, at)
-		if err != nil {
-			return false, err
-		}
-		if dropped {
-			back, reason = stateAsked, ""
-		}
+	admins, err := queue.DropRelease(ctx, tx, sub, at)
+	if err != nil {
+		return false, err
+	}
+	if admins {
+		back, reason = stateAsked, ""
 	}
 	res, err := tx.Exec(ctx, `UPDATE submissions SET requested_release_id = NULL, requested_release = NULL,
 		mb_release_id = NULL WHERE id = ? AND requested_release_id IS NOT NULL AND job_id IS NULL`, sub)
 	if err != nil {
 		return false, fmt.Errorf("drop the named release: %w", err)
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, fmt.Errorf("count the releases dropped: %w", err)
-	}
-	if n == 0 {
-		return false, nil
+	if dropped, err := store.Affected(res); err != nil || !dropped {
+		return false, err
 	}
 	return true, move(ctx, tx, sub, at, back, reason, stateMatching)
 }

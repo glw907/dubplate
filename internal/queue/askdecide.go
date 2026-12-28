@@ -89,11 +89,7 @@ func updateAsk(ctx context.Context, tx *store.Tx, query string, args ...any) (bo
 	if err != nil {
 		return false, fmt.Errorf("update the ask: %w", err)
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, fmt.Errorf("count the asks updated: %w", err)
-	}
-	return n > 0, nil
+	return store.Affected(res)
 }
 
 // A Querier reads one row, as [store.Handle] and [store.Tx] each do.

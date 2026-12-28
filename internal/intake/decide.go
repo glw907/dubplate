@@ -34,7 +34,7 @@ func (s *submissions) decideAsk(ctx context.Context, sub id.ID, move askMove) er
 
 // releaseAsk hands sub to the probe under the release admin named. Its
 // ask stays open until the probe takes the release or drops it.
-func (s *submissions) releaseAsk(sub id.ID, admin identity.UserID, r ops.Release) askMove {
+func releaseAsk(sub id.ID, admin identity.UserID, r ops.Release) askMove {
 	return func(ctx context.Context, tx *store.Tx, at int64) error {
 		if err := matchAgainst(ctx, tx, sub, at, r, stateAsked); err != nil {
 			return err
