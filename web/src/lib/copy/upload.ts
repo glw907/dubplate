@@ -210,6 +210,7 @@ export const STATUS_LINES = {
   matching: 'Looking up the album',
   match_unavailable: 'Can’t look up albums right now',
   pushed_back: 'Not found on MusicBrainz',
+  asked: 'Waiting for an admin',
   accepted: 'Found. It’s being added to this library.',
   acceptedUnlisted: 'Being added to Unlisted music',
   slow: 'Taking longer than usual'

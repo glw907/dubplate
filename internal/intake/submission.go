@@ -16,6 +16,7 @@ import (
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/intake/gate"
 	"github.com/glw907/dubplate/internal/ops"
+	"github.com/glw907/dubplate/internal/queue"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -31,6 +32,9 @@ const (
 	// statePushedBack holds an album MusicBrainz matched too weakly, or
 	// not at all, for the member to name.
 	statePushedBack state = "pushed_back"
+	// stateAsked holds a pushed-back album its uploader asked an admin
+	// about, for as long as its ask is open (record 0096).
+	stateAsked state = "asked"
 	// stateMatchUnavailable holds an album whose probe could not run.
 	stateMatchUnavailable state = "match_unavailable"
 	stateAccepted         state = "accepted"
@@ -44,8 +48,8 @@ const (
 
 // states is every state a submission can hold, in journey order.
 var states = []state{
-	stateUploading, stateChecking, stateCheckUnfinished, stateMatching, statePushedBack, stateMatchUnavailable,
-	stateAccepted, stateAdmitted, stateRejected, stateCancelled, stateExpired,
+	stateUploading, stateChecking, stateCheckUnfinished, stateMatching, statePushedBack, stateAsked,
+	stateMatchUnavailable, stateAccepted, stateAdmitted, stateRejected, stateCancelled, stateExpired,
 }
 
 // terminalStates are the states that end a submission's journey: no
@@ -299,8 +303,13 @@ func roleOf(c gate.Container, path string) role {
 }
 
 // heldStates are the states that wait on the member: retry and cancel
-// leave each, and the sweep expires each held past the hold.
+// leave each, and the sweep expires each held past the hold. asked is
+// not among them: it waits on an admin, however long they take.
 var heldStates = []state{stateCheckUnfinished, statePushedBack, stateMatchUnavailable}
+
+// unpackedStates are the open states in which staging holds a ZIP as its
+// kept members, its archive spent.
+var unpackedStates = []state{stateMatching, statePushedBack, stateAsked, stateMatchUnavailable, stateAccepted}
 
 // retryTo is where retry sends a submission from each held state: a
 // check that could not run is checked again, and an album whose match
@@ -336,11 +345,7 @@ func (s *submissions) retry(ctx context.Context, uploader identity.UserID, sub i
 // pushed-back album and moves it to matching, where the probe scores
 // that release alone.
 func (s *submissions) nameRelease(ctx context.Context, uploader identity.UserID, sub id.ID, r ops.Release) error {
-	stored, err := json.Marshal(namedRelease{Title: r.Title, Label: r.Label, Year: r.Year, Country: r.Country})
-	if err != nil {
-		return fmt.Errorf("encode the named release: %w", err)
-	}
-	err = s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
+	err := s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 		current, err := ownedState(ctx, tx, uploader, sub)
 		if err != nil {
 			return err
@@ -348,11 +353,7 @@ func (s *submissions) nameRelease(ctx context.Context, uploader identity.UserID,
 		if current != statePushedBack {
 			return fmt.Errorf("%w: name_release from %s", errWrongState, current)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE submissions SET requested_release_id = ?, requested_release = ? WHERE id = ?`,
-			r.ReleaseID, string(stored), sub); err != nil {
-			return fmt.Errorf("write the named release: %w", err)
-		}
-		return move(ctx, tx, sub, at, stateMatching, "", statePushedBack)
+		return matchAgainst(ctx, tx, sub, at, r, statePushedBack)
 	})
 	if err != nil {
 		return err
@@ -361,17 +362,29 @@ func (s *submissions) nameRelease(ctx context.Context, uploader identity.UserID,
 	return nil
 }
 
-// entered is route_unlisted's form, its names trimmed. year is nil when
-// the member gives none.
+// matchAgainst stores r as the release named for sub and moves sub from
+// from to matching.
+func matchAgainst(ctx context.Context, tx *store.Tx, sub id.ID, at int64, r ops.Release, from state) error {
+	stored, err := json.Marshal(namedRelease{Title: r.Title, Label: r.Label, Year: r.Year, Country: r.Country})
+	if err != nil {
+		return fmt.Errorf("encode the named release: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE submissions SET requested_release_id = ?, requested_release = ? WHERE id = ?`,
+		r.ReleaseID, string(stored), sub); err != nil {
+		return fmt.Errorf("write the named release: %w", err)
+	}
+	return move(ctx, tx, sub, at, stateMatching, "", from)
+}
+
+// entered is the form that places an album in the unlisted collection,
+// its names trimmed. year is nil when the form gives none.
 type entered struct {
 	artist, album string
 	year          *int
 }
 
-// routeUnlisted moves the uploader's pushed-back album into the unlisted
-// route's collection under form's names, clearing the match it was
-// pushed back over, and accepts it there unless accept finds a twin. The
-// staged bytes stay where they are.
+// routeUnlisted places the uploader's pushed-back album in the unlisted
+// route's collection under form's names.
 func (s *submissions) routeUnlisted(ctx context.Context, uploader identity.UserID, sub id.ID, form entered) error {
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 		current, err := ownedState(ctx, tx, uploader, sub)
@@ -381,40 +394,56 @@ func (s *submissions) routeUnlisted(ctx context.Context, uploader identity.UserI
 		if current != statePushedBack {
 			return fmt.Errorf("%w: route_unlisted from %s", errWrongState, current)
 		}
-		coll, err := routeCollection(ctx, tx, s.log, routeUnlisted, s.earliestAdmin)
-		if err != nil {
-			return err
-		}
-		// database/sql binds a nil *int as NULL and any other as its value.
-		if _, err := tx.Exec(ctx, `UPDATE submissions SET collection_id = ?, entered_artist = ?, entered_album = ?,
-			entered_year = ?, mb_release_id = NULL, match_candidate = NULL WHERE id = ?`,
-			coll, form.artist, form.album, form.year, sub); err != nil {
-			return fmt.Errorf("route to the unlisted collection: %w", err)
-		}
-		to, reason, err := accept(ctx, tx, sub)
-		if err != nil {
-			return err
-		}
-		return move(ctx, tx, sub, at, to, reason, statePushedBack)
+		return s.acceptUnlisted(ctx, tx, sub, at, form, statePushedBack)
 	})
 }
 
+// acceptUnlisted moves sub from from into the unlisted route's
+// collection under form's names, clearing the match it was pushed back
+// over, and accepts it there unless accept finds a twin. The staged
+// bytes stay where they are.
+func (s *submissions) acceptUnlisted(ctx context.Context, tx *store.Tx, sub id.ID, at int64, form entered, from state) error {
+	coll, err := routeCollection(ctx, tx, s.log, routeUnlisted, s.earliestAdmin)
+	if err != nil {
+		return err
+	}
+	// database/sql binds a nil *int as NULL and any other as its value.
+	if _, err := tx.Exec(ctx, `UPDATE submissions SET collection_id = ?, entered_artist = ?, entered_album = ?,
+		entered_year = ?, mb_release_id = NULL, match_candidate = NULL WHERE id = ?`,
+		coll, form.artist, form.album, form.year, sub); err != nil {
+		return fmt.Errorf("route to the unlisted collection: %w", err)
+	}
+	to, reason, err := accept(ctx, tx, sub)
+	if err != nil {
+		return err
+	}
+	return move(ctx, tx, sub, at, to, reason, from)
+}
+
 // cancel ends the uploader's submission while it uploads, waits on a
-// check that could not run, or waits on the member after its match.
+// check that could not run, or waits on the member or an admin after
+// its match, and closes its open ask.
 func (s *submissions) cancel(ctx context.Context, uploader identity.UserID, sub id.ID) error {
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 		if _, err := ownedState(ctx, tx, uploader, sub); err != nil {
 			return err
 		}
-		return move(ctx, tx, sub, at, stateCancelled, "", append([]state{stateUploading}, heldStates...)...)
+		if err := move(ctx, tx, sub, at, stateCancelled, "", append([]state{stateUploading, stateAsked}, heldStates...)...); err != nil {
+			return err
+		}
+		return queue.CloseAsk(ctx, tx, sub, queue.AskCancelled, at)
 	})
 }
 
 // expire ends submission sub in one of from, recording reason: the
 // sweep's windows, or the startup pass finding its staged bytes gone.
+// Only the second ends an asked submission, so an ask it closes is gone.
 func (s *submissions) expire(ctx context.Context, sub id.ID, reason string, from ...state) error {
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		return move(ctx, tx, sub, at, stateExpired, reason, from...)
+		if err := move(ctx, tx, sub, at, stateExpired, reason, from...); err != nil {
+			return err
+		}
+		return queue.CloseAsk(ctx, tx, sub, queue.AskGone, at)
 	})
 }
 

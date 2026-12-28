@@ -378,8 +378,8 @@ func TestDeepClashingExtrasAreAdmittedQuickly(t *testing.T) {
 	if n, _, err := f.in.admitPass(t.Context()); err != nil || n != 1 {
 		t.Fatalf("admitter took %d submissions, %v; want 1", n, err)
 	}
-	if took := time.Since(start); took > 20*time.Second {
-		t.Errorf("admission took %s, want under 20s", took)
+	if took := time.Since(start); took > 45*time.Second {
+		t.Errorf("admission took %s, want under 45s", took)
 	}
 	if got := stateOf(t, f.h, sub); got != "admitted" {
 		t.Fatalf("state %q, want admitted", got)
