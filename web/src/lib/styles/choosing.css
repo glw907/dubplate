@@ -1,21 +1,6 @@
-/* Controls that choose: the swap toggle and the framed choice group. */
+/* Controls that choose: the framed choice group. */
 
 @layer utilities {
-  /*
-   * The theme toggle's checkbox is `appearance:none; border:none` at
-   * about 7 by 12px (DaisyUI 5's `.swap input`), so the ring moves
-   * to the wrapper it controls, the same shape as a wrapped input's
-   * ring in `fields.css`.
-   */
-  :where(.swap:has(> input:focus-visible)) {
-    outline: 2px solid var(--ink-primary);
-    outline-offset: 2px;
-  }
-
-  :where(.swap > input:focus-visible) {
-    outline: none;
-  }
-
   /*
    * The level tier, to choose (VI's "One frame" and "State recipes"),
    * which `ChoiceGroup.svelte` renders: one choice control takes one

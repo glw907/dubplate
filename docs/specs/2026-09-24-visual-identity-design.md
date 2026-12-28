@@ -140,13 +140,16 @@ unconditionally and `label-night` values under `@media (prefers-color-scheme: da
 adopter-facing setting is `DUBPLATE_THEME_PALETTE=system`. Every document carries
 `<meta name="color-scheme" content="light dark">`. The theme-color metas use neutral:
 `#1f1b16` for light and `#110f0d` for dark, as a `media` pair when following the system, and
-as one value matching the stamped palette when the cookie overrides it. The theme toggle is an
-icon-only DaisyUI `swap` (sun and moon, accessible name "Dark theme") at the right end of the
-signed-in header's nav. The login page has no toggle. Choosing either state writes the
-`__Host-dubplate_theme` cookie, and the server stamps `data-theme` on the next render. The toggle
-is never a DaisyUI `.theme-controller`: that input switches palettes through a `:has()` branch the
-inks don't follow, and DL R4.6 already bans the pattern. Returning to "follow the system" belongs to a later settings
-page.
+as one value matching the stamped palette when the cookie overrides it. The theme menu is
+an icon button at the right end of the signed-in header. The icon is the theme on the page, a sun or a
+moon, and the button's name is "Theme". Its items are Light, Dark, and Match device, with a check mark
+beside the one in force. Everyone starts on the server's default, which is Match device unless
+`DUBPLATE_THEME_PALETTE` names another. Sign-in pages have no theme menu. A choice restamps the page at
+once and writes `label`, `label-night`, or `system` to the `__Host-dubplate_theme` cookie, and the server
+stamps `data-theme` from it on the next render. Match device never clears the cookie, because a page with
+no cookie takes the server's default. It also puts back the `media` pair of theme-color metas. The menu is
+never a DaisyUI `.theme-controller`: that input switches palettes through a `:has()` branch the inks don't
+follow, and DL R4.6 already bans the pattern.
 
 ## Type
 
@@ -238,8 +241,9 @@ contracts are unchanged):
   primary outline at a 2px offset, on every focusable element.
 - Badges are squared outlines: IBM Plex Mono, uppercase, letter-spaced, a 2px border in the
   status color, and a transparent fill. Warning badges on `label` use `--ink-warning`.
-- Tabs are underlined rather than boxed. The tab strip sits on a 2px base-content rule, and the
-  active tab carries a 4px primary bar beneath it.
+- Tabs are daisyUI's `tabs-border`, underlined rather than boxed. The tab strip sits on a 2px
+  base-content rule, and the active tab carries a 4px primary bar beneath it, the tab's whole
+  width. The other tabs take the muted ink, base-content at 80 percent.
 - Page titles sit over a label rule: a 3px line above a 1px line, the way 1960s labels framed
   their type.
 - Each album carries a catalog line in mono uppercase, such as
@@ -391,7 +395,7 @@ Every control answers the pointer and the keyboard by its kind.
 | Toggle, select, checkbox, file input, text field | None | None | Ring |
 
 The ring is a 2px `--ink-primary` outline at a 2px offset. Tabs, album figures, and list rows take a
-pointer cursor. Header nav links and the theme toggle meet 44px.
+pointer cursor. Header nav links, the theme menu's button, and its items meet 44px.
 
 | Rule | Value |
 | --- | --- |
@@ -403,8 +407,8 @@ pointer cursor. Header nav links and the theme toggle meet 44px.
 | Reduced motion | Nothing moves, and no delay is left |
 
 The record slides home at an object's length. No shipped object opens by moving and no table row
-opens anything, so those two rows wait for the library pages. Menu items still take daisyUI's fills
-until the menus are rebuilt. The theme cross-fade is ruled and not yet built. The tokens live in
+opens anything, so those two rows wait for the library pages. The theme menu's items tint as a line in a
+menu does. The other menus still take daisyUI's fills until they are rebuilt. The theme cross-fade is ruled and not yet built. The tokens live in
 `web/src/lib/themes/interaction.css`, and the `component/interaction` rows hold seven controls to
 these tables in a browser, day and night.
 

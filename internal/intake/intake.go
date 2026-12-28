@@ -45,11 +45,15 @@ type Config struct {
 	EarliestAdmin func(context.Context, *store.Tx) (identity.UserID, bool, error)
 	// Settings are the intake settings in force, from [SettingsFrom].
 	Settings Settings
-	// Admins reads the addresses of the live admins a stall mail goes
-	// to, at each mail, so an admin removed meanwhile hears nothing.
+	// Admins reads the addresses of the live admins a stall mail or an
+	// ask's mail goes to, at each mail, so an admin removed meanwhile
+	// hears nothing.
 	Admins func(ctx context.Context) ([]string, error)
 	// Send mails one address.
 	Send func(ctx context.Context, to, subject, body string) error
+	// WaitingURL is the address of the page that lists the open asks,
+	// which an ask's mail links to.
+	WaitingURL string
 	// Probe matches each album that passed the gate. With no Client, each
 	// probe answers match_unavailable.
 	Probe Probe
@@ -91,6 +95,7 @@ type Intake struct {
 	locker *memorylocker.MemoryLocker
 	// failures is the backstop's count, which a restart resets.
 	failures commitFailures
+	turns    checkTurns
 
 	lease  *store.KindLease
 	cancel context.CancelFunc

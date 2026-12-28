@@ -405,3 +405,11 @@ export async function styledNotFound(kit: Kit, arrival: Arrival, heading: string
     detail: `status ${arrival.status}; heading shown ${shown}; face ${JSON.stringify(face)}; main max-width ${styled.measure}; link ink ${styled.linkInk} on body ink ${styled.bodyInk}; sign-in link ${signInResolved}`
   };
 }
+
+/**
+ * Resolves after two animation frames, so a render, a tick, or a focus
+ * call a page queued has run before a row reads the page.
+ */
+export async function afterFrames(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+}

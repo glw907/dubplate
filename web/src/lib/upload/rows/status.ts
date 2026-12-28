@@ -169,6 +169,8 @@ export function viewOf(row: Upload): RowView {
       return { status: STATUS_LINES.match_unavailable, tone: 'need', bar: null, stage: 2 };
     case 'pushed_back':
       return { status: STATUS_LINES.pushed_back, tone: 'need', bar: null, stage: 2 };
+    case 'asked':
+      return { status: STATUS_LINES.asked, tone: '', bar: null, stage: 2 };
     case 'accepted': {
       if (row.kind !== 'album') return { status: STATUS_LINES.acceptedUnlisted, tone: 'good', bar: null, stage: 3 };
       const status = row.missingCount > 0 ? heldOf(row, INCOMPLETE.foundLead, INCOMPLETE.foundTail) : STATUS_LINES.accepted;

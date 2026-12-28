@@ -82,6 +82,7 @@ var renderedUploadRows = []renderedRow{
 	{id: "upload/state/check_unfinished", consumptions: 1},
 	{id: "upload/state/matching", consumptions: 1},
 	{id: "upload/state/pushed_back", consumptions: 1},
+	{id: "upload/state/asked", consumptions: 1},
 	{id: "upload/state/match_unavailable", consumptions: 1},
 	{id: "upload/state/accepted", consumptions: 1},
 	{id: "upload/state/rejected", consumptions: 1},

@@ -16,6 +16,31 @@
     font-size: 0.9375rem;
   }
 
+  /*
+   * A popover menu (`PopoverMenu.svelte`) only fades: daisyUI would
+   * grow it from 95 percent as well.
+   */
+  :where(.menu[popover]) {
+    scale: none;
+    animation: none;
+    transition-duration: var(--transition-duration-state);
+    transition-timing-function: var(--ease-out);
+  }
+
+  /*
+   * Its items tint in `buttons.css`. A pressed one keeps its ink there
+   * too, where daisyUI would turn it over on a neutral fill.
+   */
+  :where(.menu[popover] li > :is(a, button)) {
+    transition-duration: var(--transition-duration-state);
+    transition-timing-function: var(--ease-out);
+
+    &:where(:active:not([aria-current])) {
+      color: inherit;
+      background-image: none;
+    }
+  }
+
   /* A menu's group title. DaisyUI fades it to 40 percent of base-content, under 4.5:1. */
   :where(.menu-title) {
     padding: 0.75rem 0.75rem 0.25rem;
@@ -30,11 +55,10 @@
    * header's focusables take the same page-colored halo. This sits
    * after every `box-shadow` rule a header focusable carries,
    * including the flat-button rule in `buttons.css`, which sets
-   * `.btn-ghost`'s `box-shadow: none`. The swap wrapper's own `:has()`
-   * ring (`choosing.css`) is covered directly, never its input, which
-   * carries no halo.
+   * `.btn-ghost`'s `box-shadow: none`. A popover's items stand on its
+   * own page-colored panel and need none.
    */
-  :where(.site-header a:focus-visible, .site-header button:focus-visible, .site-header .swap:has(> input:focus-visible)) {
+  :where(.site-header :is(a, button):focus-visible:not([popover] *)) {
     box-shadow: 0 0 0 6px var(--color-base-100);
   }
 
@@ -118,31 +142,45 @@
   }
 
   /*
-   * A page's tabs (VI's component layer): underlined on the 2px rule, each
-   * a 44px target, the chosen one on the 4px primary bar, which covers the
-   * rule under its label. They tint with the flat buttons (`buttons.css`).
+   * A page's tabs (VI's component layer): daisyUI's `tabs-border` on the
+   * 2px rule, each a 44px target with the chosen one's 4px primary bar
+   * covering the rule under it. A tab takes the full ink when it is chosen
+   * or in hand, so its tint (`buttons.css`) is a flat button's.
    */
-  :where(.page-tabs) {
-    display: flex;
-    gap: 1.5rem;
+  :where(.tabs-border) {
+    flex-wrap: nowrap;
+    column-gap: 1.5rem;
     border-block-end: 2px solid var(--color-base-content);
   }
 
-  :where(.page-tabs > [role='tab']) {
-    position: relative;
-    display: inline-flex;
+  :where(.tabs-border > .tab) {
+    /* No side padding, so the bar runs the tab's whole width. */
+    --tab-p: 0rem;
+    height: auto;
     min-height: 2.75rem;
-    align-items: center;
+    color: color-mix(in oklab, var(--color-base-content) 80%, transparent);
+    font-size: 1rem;
     font-weight: 600;
-    cursor: pointer;
-    transition: background-color var(--transition-duration-state) var(--ease-out);
+    transition-property: color, background-color;
+    transition-duration: var(--transition-duration-state);
+    transition-timing-function: var(--ease-out);
+
+    &:where([aria-selected='true'], :focus-visible, :active) {
+      color: var(--color-base-content);
+    }
+
+    @media (hover: hover) {
+      &:where(:hover) {
+        color: var(--color-base-content);
+      }
+    }
   }
 
-  :where(.page-tabs > [aria-selected='true'])::after {
-    content: '';
-    position: absolute;
-    inset: auto 0 -3px;
-    /* A border, since forced colors would paint a background away. */
-    border-block-end: 4px solid var(--color-primary);
+  :where(.tabs-border > [aria-selected='true'])::before {
+    bottom: -3px;
+    /* All border: forced colors drop a background, and daisyUI's fades on after the choice moves. */
+    background-color: transparent;
+    border-top: 4px solid var(--color-primary);
+    border-radius: 0;
   }
 }

@@ -167,6 +167,11 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	if err != nil {
 		return nil, err
 	}
+	waiting, err := waitingURL(authConfig.PublicOrigin, prefix)
+	if err != nil {
+		return nil, err
+	}
+	in.SetWaitingURL(waiting)
 	// The key loads after auth.Open, which makes the leaf it lives in.
 	passwordKey, err := apppass.LoadKey(cfg.StateDir)
 	if err != nil {
@@ -511,10 +516,20 @@ func (w probeWiring) probe() intake.Probe {
 	return intake.Probe{Client: w.client, Tunables: w.tunables, Unavailable: w.unavailable, Deadline: probeDeadline}
 }
 
-// liveAdminAddresses reads the stall mail's recipients from roster at
-// each call: every live member holding the admin flag, as the
-// sensitive-change notice reads them, so a demoted or removed admin
-// hears nothing.
+// waitingURL is the address of the page that lists the open asks, on the
+// server members reach at publicOrigin with the shell under prefix.
+func waitingURL(publicOrigin string, prefix serve.Prefix) (string, error) {
+	u, err := url.JoinPath(publicOrigin, prefix.String(), "waiting")
+	if err != nil {
+		return "", fmt.Errorf("address of the waiting page: %w", err)
+	}
+	return u, nil
+}
+
+// liveAdminAddresses reads the recipients of a stall mail and an ask's
+// mail from roster at each call: every live member holding the admin
+// flag, as the sensitive-change notice reads them, so a demoted or
+// removed admin hears nothing.
 func liveAdminAddresses(roster *member.Roster) func(context.Context) ([]string, error) {
 	return func(ctx context.Context) ([]string, error) {
 		members, err := roster.List(ctx)

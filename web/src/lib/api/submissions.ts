@@ -161,6 +161,7 @@ export const STATES = [
   'check_unfinished',
   'matching',
   'pushed_back',
+  'asked',
   'match_unavailable',
   'accepted',
   'admitted',

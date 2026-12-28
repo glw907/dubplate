@@ -120,6 +120,13 @@ func passing(c createdSubmission, to state) verdict {
 func inState(t *testing.T, s *submissions, uploader identity.UserID, st state, sizes ...int64) createdSubmission {
 	t.Helper()
 	ctx := deadline(t)
+	if st == stateAsked {
+		c := inState(t, s, uploader, statePushedBack, sizes...)
+		if err := s.askAdmin(ctx, uploader, c.id, ""); err != nil {
+			t.Fatalf("move to %q: %v", st, err)
+		}
+		return c
+	}
 	c := mustCreate(t, s, uploader, album(sizes...), testLimits())
 	var err error
 	switch st {
@@ -213,8 +220,8 @@ func TestStatesMatchTheSharedVocabulary(t *testing.T) {
 
 // TestRetryAndCancelFromEveryState is AC 26's table under the service:
 // retry leaves check_unfinished for checking and the two probe states for
-// matching, cancel leaves uploading, check_unfinished, and the two probe
-// states, and every other cell is a conflict that changes nothing.
+// matching, cancel leaves uploading, check_unfinished, the two probe
+// states, and asked, and every other cell is a conflict that changes nothing.
 func TestRetryAndCancelFromEveryState(t *testing.T) {
 	type action struct {
 		name string
@@ -228,7 +235,7 @@ func TestRetryAndCancelFromEveryState(t *testing.T) {
 		}},
 		{name: "cancel", run: (*submissions).cancel, moves: map[state]state{
 			stateUploading: stateCancelled, stateCheckUnfinished: stateCancelled,
-			statePushedBack: stateCancelled, stateMatchUnavailable: stateCancelled,
+			statePushedBack: stateCancelled, stateAsked: stateCancelled, stateMatchUnavailable: stateCancelled,
 		}},
 	}
 	for _, a := range actions {

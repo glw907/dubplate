@@ -28,7 +28,12 @@ export const MEMBER_STATE = {
   nav_all_apps: 'Members’ app passwords',
   nav_menu: 'Menu',
   nav_sign_out: 'Sign out',
-  nav_dark: 'Dark theme',
+
+  /* The header's theme menu, from the library mockup (`docs/research/2026-12-24-library-mockup/nav.js`). */
+  nav_theme: 'Theme',
+  theme_light: 'Light',
+  theme_dark: 'Dark',
+  theme_device: 'Match device',
 
   /* Your albums. */
   al_title: 'Your albums',

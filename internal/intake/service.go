@@ -199,20 +199,33 @@ func writeFault(err error) error {
 // ListSubmissions implements [ops.Submissions].
 func (s *Service) ListSubmissions(ctx context.Context, actor identity.Actor, _ ops.ListSubmissionsRequest) (ops.ListSubmissionsResponse, error) {
 	uploader := actor.UserID()
+	hold, err := s.in.Hold(ctx)
+	if err != nil {
+		return ops.ListSubmissionsResponse{}, fmt.Errorf("read the hold: %w", err)
+	}
 	list, err := store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (ops.SubmissionSummary, error) {
 		var createdAt, updatedAt int64
 		var candidate sql.NullString
+		var named namedColumn
+		var ask askColumn
 		var sum ops.SubmissionSummary
 		if err := rows.Scan(&sum.SubmissionID, &sum.State, &sum.VerdictUnit, &createdAt, &updatedAt,
-			&sum.Artist, &sum.Album, &sum.Route, &sum.TrackCount, &candidate); err != nil {
+			&sum.Artist, &sum.Album, &sum.Route, &sum.TrackCount, &candidate,
+			&named.id, &named.release, &sum.NamedDropped,
+			&ask.openedAt, &ask.note, &ask.outcome, &ask.by, &ask.answer, &ask.closedAt); err != nil {
 			return sum, err
 		}
 		sum.CreatedAt, sum.UpdatedAt = store.TimeFromMicros(createdAt), store.TimeFromMicros(updatedAt)
+		sum.ExpiresAt, sum.Ask = expiresAt(sum.State, sum.UpdatedAt, hold), ask.read()
 		missing, err := missingTracks(candidate)
+		if err != nil {
+			return sum, err
+		}
 		sum.MissingCount = len(missing)
+		sum.NamedRelease, err = named.read()
 		return sum, err
-	}, `SELECT s.id, s.state, s.verdict_unit, s.created_at, s.updated_at, `+shownColumns+`, `+countColumns+`
-		FROM submissions s JOIN collections c ON c.id = s.collection_id
+	}, `SELECT s.id, s.state, s.verdict_unit, s.created_at, s.updated_at, `+shownColumns+`, `+countColumns+`, `+namedColumns+`, `+askColumns+`
+		FROM submissions s JOIN collections c ON c.id = s.collection_id`+askJoin+`
 		WHERE s.user_id = ? ORDER BY s.created_at DESC, s.id DESC`, uploader)
 	if err != nil {
 		return ops.ListSubmissionsResponse{}, fmt.Errorf("list submissions: %w", err)
@@ -345,11 +358,16 @@ func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.I
 	var coll id.ID
 	var createdAt, updatedAt int64
 	var candidate sql.NullString
+	var named namedColumn
+	var ask askColumn
 	err := s.subs.store.QueryRow(ctx, `SELECT s.state, s.verdict_unit, s.container, s.source, s.collection_id,
-		s.created_at, s.updated_at, `+shownColumns+`, `+countColumns+`
-		FROM submissions s JOIN collections c ON c.id = s.collection_id WHERE s.id = ? AND s.user_id = ?`, sub, uploader).
+		s.created_at, s.updated_at, `+shownColumns+`, `+countColumns+`, `+namedColumns+`, `+askColumns+`
+		FROM submissions s JOIN collections c ON c.id = s.collection_id`+askJoin+`
+		WHERE s.id = ? AND s.user_id = ?`, sub, uploader).
 		Scan(&out.State, &out.VerdictUnit, &out.Container, &out.Source, &coll, &createdAt, &updatedAt,
-			&out.Artist, &out.Album, &out.Route, &out.TrackCount, &candidate)
+			&out.Artist, &out.Album, &out.Route, &out.TrackCount, &candidate,
+			&named.id, &named.release, &out.NamedDropped,
+			&ask.openedAt, &ask.note, &ask.outcome, &ask.by, &ask.answer, &ask.closedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, notFound()
 	}
@@ -360,7 +378,15 @@ func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.I
 		return out, err
 	}
 	out.MissingCount = len(out.MissingTracks)
+	if out.NamedRelease, err = named.read(); err != nil {
+		return out, err
+	}
 	out.SubmissionID, out.CreatedAt, out.UpdatedAt = sub, store.TimeFromMicros(createdAt), store.TimeFromMicros(updatedAt)
+	hold, err := s.in.Hold(ctx)
+	if err != nil {
+		return out, fmt.Errorf("read the hold: %w", err)
+	}
+	out.ExpiresAt, out.Ask = expiresAt(out.State, out.UpdatedAt, hold), ask.read()
 	outcomes, err := s.outcomes(ctx, `s.id = ? AND s.user_id = ?`, sub, uploader)
 	if err != nil {
 		return out, err
@@ -369,30 +395,8 @@ func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.I
 	out.Added, out.DroppedExtras, out.DroppedCount = o.added, o.dropped, o.droppedCount
 
 	reasons := &reasonReader{svc: s, collection: coll}
-	events, err := store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (storedEvent, error) {
-		var at int64
-		var ev storedEvent
-		if err := rows.Scan(&at, &ev.Kind, &ev.reason); err != nil {
-			return ev, err
-		}
-		ev.At = store.TimeFromMicros(at)
-		return ev, nil
-	}, `SELECT at, kind, reason FROM submission_events WHERE submission_id = ? ORDER BY seq`, sub)
-	if err != nil {
-		return out, fmt.Errorf("read submission events: %w", err)
-	}
-	out.Events = make([]ops.SubmissionEvent, 0, len(events))
-	for _, ev := range events {
-		// The column carries no CHECK, so a text that names no code is
-		// an event with no reason rather than an error.
-		if _, ok := reject.Lookup(reject.Code(ev.reason.String)); ok {
-			r, err := reasons.read(ctx, ev.reason.String)
-			if err != nil {
-				return out, err
-			}
-			ev.Reason = &r
-		}
-		out.Events = append(out.Events, ev.SubmissionEvent)
+	if out.Events, err = s.events(ctx, sub, reasons); err != nil {
+		return out, err
 	}
 
 	files, err := store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (storedFile, error) {
@@ -441,6 +445,37 @@ func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.I
 			return out, err
 		}
 		out.Warnings = append(out.Warnings, w.SubmissionWarning)
+	}
+	return out, nil
+}
+
+// events reads submission sub's events in order, their reasons through
+// reasons.
+func (s *Service) events(ctx context.Context, sub id.ID, reasons *reasonReader) ([]ops.SubmissionEvent, error) {
+	events, err := store.QueryAll(ctx, s.subs.store, func(rows *sql.Rows) (storedEvent, error) {
+		var at int64
+		var ev storedEvent
+		if err := rows.Scan(&at, &ev.Kind, &ev.reason); err != nil {
+			return ev, err
+		}
+		ev.At = store.TimeFromMicros(at)
+		return ev, nil
+	}, `SELECT at, kind, reason FROM submission_events WHERE submission_id = ? ORDER BY seq`, sub)
+	if err != nil {
+		return nil, fmt.Errorf("read submission events: %w", err)
+	}
+	out := make([]ops.SubmissionEvent, 0, len(events))
+	for _, ev := range events {
+		// The column carries no CHECK, so a text that names no code is
+		// an event with no reason rather than an error.
+		if _, ok := reject.Lookup(reject.Code(ev.reason.String)); ok {
+			r, err := reasons.read(ctx, ev.reason.String)
+			if err != nil {
+				return nil, err
+			}
+			ev.Reason = &r
+		}
+		out = append(out, ev.SubmissionEvent)
 	}
 	return out, nil
 }

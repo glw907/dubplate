@@ -38,11 +38,12 @@ activation). The chosen tab alone is in the tab order.
   }
 </script>
 
-<div role="tablist" aria-label={MEMBER_STATE.al_tabs_label} class="page-tabs">
+<div role="tablist" aria-label={MEMBER_STATE.al_tabs_label} class="tabs tabs-border">
   {#each TABS as tab, i (tab.view)}
     <button
       bind:this={buttons[i]}
       type="button"
+      class="tab"
       role="tab"
       id={`${id}-${tab.view}`}
       aria-selected={tab.view === view}

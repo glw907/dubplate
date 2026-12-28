@@ -19,6 +19,7 @@ var renderedHeaderRows = []renderedRow{
 	{id: "site-header/overtaken-read", consumptions: 1},
 	{id: "site-header/sign-out-order", consumptions: 1},
 	{id: "site-header/phone-sign-out", consumptions: 1},
+	{id: "site-header/theme-menu", consumptions: 1},
 }
 
 // TestRenderedHeader runs the header's navigation rows alone, on the
