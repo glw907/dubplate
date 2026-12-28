@@ -14,6 +14,12 @@
 
 Live defects, worked before the next milestone.
 
+- [ ] **#476** Wait for the settings to load before the settings capture counts them `#bug` `#infra` *(2026-12-27)*
+  The `capture/settings/loaded` rows (`web/scripts/rendered/run.ts:7065`) count settings as soon as the heading
+  shows, so a slow load reads 0 rows. Five failed this way in `suite-gate` on PR #188. Left alone, it turns unrelated
+  pull requests red.
+  Placement: now.
+
 - [ ] **#475** Give the clashing-extras admission test room on a CI runner `#bug` `#infra` *(2026-12-26)*
   `TestDeepClashingExtrasAreAdmittedQuickly` (`internal/intake/extras_test.go:381`) fails past 20 s of wall clock. It
   took 21.25 s in `suite-gate` on PR #186, which changes no Go, and passed on a rerun. Left alone, it turns unrelated
