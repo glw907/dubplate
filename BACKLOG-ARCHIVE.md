@@ -2,6 +2,12 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#475** Give the clashing-extras admission test room on a CI runner `#bug` `#infra` *(2026-12-26 → 2026-12-28)*
+  `TestDeepClashingExtrasAreAdmittedQuickly` (`internal/intake/extras_test.go:381`) fails past 20 s of wall clock. It
+  took 21.25 s in `suite-gate` on PR #186, which changes no Go, and passed on a rerun. Left alone, it turns unrelated
+  pull requests red.
+  Done: the limit in `internal/intake/extras_test.go` is 45 s.
+
 - [x] **#357** Rule on a track that stays marked held after the upload it was held against is rejected `#bug` `#upload` *(2026-12-16 → 2026-12-23)*
   A track the gate marks held against another member's accepted upload stays marked `already_in_library` if that upload
   is later rejected. `admit-tracks` (PR #108) extended the spec's "on its way from intake's accepted rows" rule to the

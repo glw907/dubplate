@@ -31,12 +31,6 @@ Live defects, worked before the next milestone.
   pull requests red.
   Placement: now.
 
-- [ ] **#475** Give the clashing-extras admission test room on a CI runner `#bug` `#infra` *(2026-12-26)*
-  `TestDeepClashingExtrasAreAdmittedQuickly` (`internal/intake/extras_test.go:381`) fails past 20 s of wall clock. It
-  took 21.25 s in `suite-gate` on PR #186, which changes no Go, and passed on a rerun. Left alone, it turns unrelated
-  pull requests red.
-  Placement: now.
-
 - [ ] **#472** Bound what an upload's answers can hold in memory `#bug` `#upload` *(2026-12-26)*
   `get_submission` answers every path in an upload, as do retry, route, and cancel (`internal/intake/service.go:391`). In a test, 24 at once on crafted uploads used 1.5 GB, about the server's limit, so a member can probably crash it. A refused `create_submission` also repeats every bad path (`service.go:181`, about 48 MB at worst). Found by the security review of PR #184.
   Placement: now.
