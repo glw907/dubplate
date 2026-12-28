@@ -142,9 +142,12 @@ function fits(page: Page, panel: Locator): Promise<boolean> {
 
 /** Writes the scene as it stands to `<name>.png`, and to `<name>-night.png` in the night palette. */
 async function capture(page: Page, name: string): Promise<void> {
+  // Another engine's pictures sit apart, so they never replace Chromium's.
+  const engine = page.context().browser()?.browserType().name() ?? 'chromium';
+  const dir = engine === 'chromium' ? SCENE_DIR : `${SCENE_DIR}/${engine}`;
   for (const [scheme, suffix] of [['light', ''], ['dark', '-night']] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    await captureScene(page, SCENE_DIR, `${name}${suffix}`);
+    await captureScene(page, dir, `${name}${suffix}`);
   }
   await page.emulateMedia({ colorScheme: 'light' });
 }
@@ -487,12 +490,19 @@ export async function headerRows(kit: Kit): Promise<void> {
     return { fixture: ready, property: said && stillUp && landed && path.endsWith('/login') && !held, detail: `refused: announced ${said}, menu up ${stillUp}; landed ${landed} on ${path}; session cookie held ${held}` };
   });
 
+  await themeMenuRow(kit);
+}
+
+/** `site-header/theme-menu` alone, which also runs in Firefox and WebKit. */
+export async function themeMenuRow(kit: Kit): Promise<void> {
   await guardedRow(kit, 'site-header/theme-menu', async (context) => {
     const { page, ready } = await openAs(kit, context, 'member', 'app-passwords', APP_PASSWORDS_TITLE, DESKTOP);
     const button = themeButton(page);
     const panel = page.locator('#theme-menu-panel');
-    const cdp = await context.newCDPSession(page);
+    // Playwright reads an accessibility tree from Chromium alone.
+    const cdp = kit.browser.browserType().name() === 'chromium' ? await context.newCDPSession(page) : null;
     const expanded = async () => {
+      if (cdp === null) return panel.evaluate((el) => el.matches(':popover-open'));
       const { nodes } = await cdp.send('Accessibility.getFullAXTree');
       const node = nodes.find((n) => n.role?.value === 'button' && n.name?.value === 'Theme');
       return node?.properties?.find((p) => p.name === 'expanded')?.value.value ?? null;
