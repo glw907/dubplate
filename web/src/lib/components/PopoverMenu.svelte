@@ -37,10 +37,16 @@ panel centered over a dimmed page.
   let panel: HTMLUListElement;
 
   // A browser with no popovers has no method to call, and an error here would stop the page's start.
-  const close = (): void => panel.hidePopover?.();
+  const hide = (): void => panel.hidePopover?.();
 
   // A link to the page already open mounts nothing new, so the panel would stay up.
-  afterNavigate(close);
+  afterNavigate(hide);
+
+  // The browser returns focus only from inside the panel, and a link or button pressed in Safari may not take it there.
+  function close(): void {
+    hide();
+    button.focus();
+  }
 
   // On closing, the browser hands focus back to what held it here, and a click in Safari leaves the button without it.
   function focusButton(event: ToggleEvent): void {
@@ -57,7 +63,7 @@ panel centered over a dimmed page.
 
   function walk(event: KeyboardEvent): void {
     // A menu of choices is one stop. Closing puts focus on the button, and the browser moves on from there.
-    if (event.key === 'Tab' && kind === 'choices') close();
+    if (event.key === 'Tab' && kind === 'choices') hide();
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const list = itemList();
     const at = list.findIndex((item) => item === document.activeElement);
@@ -75,7 +81,7 @@ panel centered over a dimmed page.
   // Focus that goes nowhere stays the browser's: the window lost it, or a press landed on something that takes none.
   function leave({ relatedTarget }: FocusEvent): void {
     if (!(relatedTarget instanceof Node) || button.contains(relatedTarget) || panel.contains(relatedTarget)) return;
-    close();
+    hide();
   }
 </script>
 
@@ -91,11 +97,15 @@ panel centered over a dimmed page.
 >
   {@render trigger()}
 </button>
-<!-- The panel names its own text color: a menu on a dark bar would otherwise inherit the bar's. -->
+<!--
+The panel names its own text color: a menu on a dark bar would otherwise inherit the bar's. It can hold focus, so a
+press on its padding leaves the arrow keys and Escape working.
+-->
 <ul
   bind:this={panel}
   id={panelId}
   popover="auto"
+  tabindex="-1"
   role={kind === 'choices' ? 'menu' : 'list'}
   aria-label={label}
   class="dropdown dropdown-end menu min-w-48 rounded-box bg-base-100 p-1.5 text-base-content supports-[position-area:bottom]:mt-4"

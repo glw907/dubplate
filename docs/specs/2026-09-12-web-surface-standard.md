@@ -624,11 +624,11 @@ not gate this clause: a hand-added inline theme script carrying a
 matching hash passes G6, and neither G6 nor G7 sees the cookie stamp at
 all.
 
-The server stamp is the whole mechanism. For a signed-in member DL R4.5
-stamps the stored pick; for everyone else the
-theme menu's pick is in a cookie (`SameSite=Lax`, readable by the
-client for its own state) and the Go layer stamps `data-theme` from that
-cookie on the document it already rewrites. With no cookie the operator's
+The server stamp is the whole mechanism. The theme menu writes the pick
+to a cookie (`SameSite=Lax`, readable by the client for its own state),
+and the Go layer stamps `data-theme` from that cookie on the document it
+already rewrites. DL R4.5's pick stored with a member's account is not
+built. With no cookie the operator's
 configured default is stamped. The document is already served `no-cache`,
 so a per-visitor stamp costs nothing new, and the pick is lost only with
 the cookie jar, which is the same pre-rung-6 posture DL R4.2 accepts.

@@ -564,7 +564,7 @@ export async function headerRows(kit: Kit): Promise<void> {
     want('opens before Shift+Tab', await settles(true), true);
     await page.keyboard.press('Shift+Tab');
     want('Shift+Tab closes', await settles(false), true);
-    want('Shift+Tab leaves the menu', ['Light', 'Dark', 'Match device'].includes(await focused()), false);
+    want('Shift+Tab leaves the menu', ['Light', 'Dark', 'Match device', 'theme-menu'].includes(await focused()), false);
 
     await button.click();
     want('a click opens', await settles(true), true);
@@ -585,6 +585,17 @@ export async function headerRows(kit: Kit): Promise<void> {
     await page.keyboard.press('Escape');
     want('Escape closes after that press', await settles(false), true);
     want('focus after that Escape', await focused(), 'theme-menu');
+
+    await button.click();
+    await settles(true);
+    await panel.click({ position: { x: 3, y: 3 } });
+    await page.keyboard.press('ArrowDown');
+    want('ArrowDown after a press on the padding', await focused(), 'Light');
+    await panel.click({ position: { x: 3, y: 3 } });
+    await page.keyboard.press('Escape');
+    want('Escape closes after a press on the padding', await settles(false), true);
+    want('focus after a press on the padding', await focused(), 'theme-menu');
+
     await button.click();
     await settles(true);
     await button.click();

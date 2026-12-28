@@ -6344,13 +6344,17 @@ async function themeState(page: Page): Promise<{ checked: string[]; stamp: strin
   }));
 }
 
+/** How Phosphor's bold sun and moon paths begin. */
+const SUN_PATH = 'M116,36V20';
+const MOON_PATH = 'M236.37,139.4';
+
 /**
  * The theme menu, one row for each choice in {@link THEME_CASES}: the
  * cookie it writes, the stamp, and that a reload serves that stamp from
  * the server with the same item checked. The metas are read for the two
  * pinned themes; `head/theme-color/device-after-dark` reads the
- * device's. Under Match device the page and the button's icon follow the
- * device both ways, after the reload.
+ * device's. After the reload the button shows a sun on a light page and a
+ * moon on a dark one, and Match device follows the device both ways.
  */
 async function themeMenuRows(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
   const host = new URL(endpoints.base).hostname;
@@ -6376,7 +6380,8 @@ async function themeMenuRows(browser: Browser, endpoints: Endpoints, session: Co
         themeCookies[0].secure &&
         Math.abs(themeCookies[0].expires - wantExpiry) < 3600;
       const metas = await themeColorMetas(page);
-      const wantColor = c.writes === 'label' ? THEME_COLOR.light : THEME_COLOR.dark;
+      const pinned = c.writes === 'label' ? 'light' : 'dark';
+      const wantColor = THEME_COLOR[pinned];
       const metaOK = c.writes === 'system' || (metas.length === 1 && metas[0].media === null && metas[0].content === wantColor);
 
       const reloadResponse = await page.reload({ waitUntil: 'load' });
@@ -6390,14 +6395,16 @@ async function themeMenuRows(browser: Browser, endpoints: Endpoints, session: Co
       const underDark = await themeState(page);
       await page.emulateMedia({ colorScheme: 'light' });
       const underLight = await themeState(page);
-      const followed = underDark.neutral === THEME_COLOR.dark && underLight.neutral === THEME_COLOR.light && underDark.icon !== underLight.icon;
-      const held = underDark.neutral === wantColor && underLight.neutral === wantColor && underDark.icon === underLight.icon;
+      const shows = (state: { neutral: string; icon: string }, theme: 'light' | 'dark') =>
+        state.neutral === THEME_COLOR[theme] && state.icon.includes(theme === 'dark' ? MOON_PATH : SUN_PATH);
+      const followed = shows(underDark, 'dark') && shows(underLight, 'light');
+      const held = shows(underDark, pinned) && shows(underLight, pinned);
 
       await report({
         id: c.id,
         fixture: initial.checked.length === 1 && initial.checked[0] === c.wantInitial,
         property: agrees(chosen) && cookieOK && metaOK && served === wantStamp && agrees(reloaded) && (c.writes === 'system' ? followed : held),
-        detail: `first checked ${JSON.stringify(initial.checked)} (want ${c.wantInitial}); after ${c.choice} ${chosen.stamp}, checked ${JSON.stringify(chosen.checked)}; theme cookies ${JSON.stringify(themeCookies)} (want ${c.writes}); metas ${JSON.stringify(metas)}; reload served ${served}, checked ${JSON.stringify(reloaded.checked)}; device dark then light paints ${underDark.neutral} then ${underLight.neutral}, icon changed ${underDark.icon !== underLight.icon}`
+        detail: `first checked ${JSON.stringify(initial.checked)} (want ${c.wantInitial}); after ${c.choice} ${chosen.stamp}, checked ${JSON.stringify(chosen.checked)}; theme cookies ${JSON.stringify(themeCookies)} (want ${c.writes}); metas ${JSON.stringify(metas)}; reload served ${served}, checked ${JSON.stringify(reloaded.checked)}; device dark then light paints ${underDark.neutral} then ${underLight.neutral}, icons ${underDark.icon.slice(0, 24)} then ${underLight.icon.slice(0, 24)}`
       });
     } finally {
       await context.close();
