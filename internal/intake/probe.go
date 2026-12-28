@@ -19,6 +19,7 @@ import (
 	"github.com/glw907/dubplate/internal/engine/tagio"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/intake/gate"
+	"github.com/glw907/dubplate/internal/queue"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -173,6 +174,11 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 		log.Error("intake: read intake limits", "error", err)
 		return unavailable, nil
 	}
+	// A release is named in the write that moves a submission to matching,
+	// so only one already there has the facts this probe must run on.
+	if run.state != stateMatching {
+		return probeOutcome{}, fmt.Errorf("%w: %s is %s", errWrongState, sub, run.state)
+	}
 	items, err := in.probeItems(ctx, sub, stateMatching, lim)
 	if errors.Is(err, errWrongState) {
 		return probeOutcome{}, err
@@ -215,9 +221,16 @@ func (in *Intake) matchUncontained(ctx context.Context, sub id.ID, log *slog.Log
 				Artist: releaseName(c.Info.Artist), Album: releaseName(c.Info.Album), Distance: c.Dist.Distance()})
 		}
 	}
-	if proposal.Action == matcher.ActionApply ||
-		run.folder && run.release != "" && len(proposal.Candidates) > 0 && pairsWhole(proposal.Candidates[0]) ||
-		lim.policy.AcceptIncomplete && len(proposal.Candidates) > 0 && onlyTracksMissing(p.Tunables, proposal.Candidates[0]) {
+	taken := proposal.Action == matcher.ActionApply ||
+		lim.policy.AcceptIncomplete && len(proposal.Candidates) > 0 && onlyTracksMissing(p.Tunables, proposal.Candidates[0])
+	whole := len(proposal.Candidates) > 0 && pairsWhole(proposal.Candidates[0])
+	switch {
+	case run.admin:
+		taken = whole
+	case run.folder && run.release != "":
+		taken = taken || whole
+	}
+	if taken {
 		// Admission tags an accepted album from its stored release, so an
 		// album whose release has none to store can't be accepted.
 		l, ok := proposal.Lookups[out.candidate.ReleaseID]
@@ -267,34 +280,40 @@ func onlyTracksMissing(tun matcher.Tunables, c matcher.Candidate) bool {
 // pairsWhole reports whether c pairs every file with a track and every
 // track with a file. An operator who names a release with --release
 // takes it for an album whose files it pairs whole, whatever the
-// distance: the naming is the confirmation beets asks for. A member's
-// named release must score as any other match does.
+// distance: the naming is the confirmation beets asks for. An admin's
+// release for an asked album is held to this alone. A member's named
+// release must score as any other match does.
 func pairsWhole(c matcher.Candidate) bool {
 	return len(c.Assignment.ExtraItems) == 0 && len(c.Assignment.ExtraTracks) == 0
 }
 
 // runFacts are what the probe and the check read of how a submission is
-// to be matched: whether it came from a folder-admit run, and the one
-// release to score, which the run's operator or the uploader named.
+// to be matched: its state, whether it came from a folder-admit run, the
+// one release to score, which the run's operator, the uploader, or an
+// admin named, and whether an admin deciding the uploader's ask named it.
 type runFacts struct {
+	state   state
 	folder  bool
 	release string
+	admin   bool
 }
 
-// limitsFor reads the limits sub's check and probe run under, and
-// whether sub came from a folder-admit run, with the release named for
-// it. A run never admits an incomplete album, whatever the setting says:
-// the operator can fix files on disk (record 0078).
+// limitsFor reads the limits sub's check and probe run under, and the
+// facts of its run. A run never admits an incomplete album, whatever the
+// setting says: the operator can fix files on disk (record 0078).
 func (in *Intake) limitsFor(ctx context.Context, sub id.ID) (limits, runFacts, error) {
+	var r runFacts
+	if err := in.cfg.Store.QueryRow(ctx, `SELECT state, `+fromRun+`, coalesce(requested_release_id, '') FROM submissions
+		WHERE id = ?`, sub).Scan(&r.state, &r.folder, &r.release); err != nil {
+		return limits{}, runFacts{}, fmt.Errorf("read the submission's run: %w", err)
+	}
+	var err error
+	if r.admin, err = queue.ReleaseChecking(ctx, in.cfg.Store, sub); err != nil {
+		return limits{}, runFacts{}, err
+	}
 	lim, err := in.cfg.Settings.limits(ctx)
 	if err != nil {
 		return limits{}, runFacts{}, fmt.Errorf("read intake limits: %w", err)
-	}
-	var r runFacts
-	err = in.cfg.Store.QueryRow(ctx, `SELECT `+fromRun+`, coalesce(requested_release_id, '') FROM submissions
-		WHERE id = ?`, sub).Scan(&r.folder, &r.release)
-	if err != nil {
-		return limits{}, runFacts{}, fmt.Errorf("read the submission's run: %w", err)
 	}
 	lim.policy.AcceptIncomplete = lim.policy.AcceptIncomplete && !r.folder
 	return lim, r, nil
@@ -396,9 +415,8 @@ func deref[T any](p *T) T {
 // album where it has no entered name, then the move. A submission that
 // left matching meanwhile fails the move, and none of it lands.
 //
-// A release the uploader named that ends in anything but accepted, for
-// any cause, is dropped: the album goes back to them with the match it
-// held before they named one, and a retry searches afresh.
+// A named release the album is not accepted under is dropped, as
+// [dropNamed] says, unless an admin named it and the matcher took it.
 func (s *submissions) commitProbe(ctx context.Context, sub id.ID, out probeOutcome) error {
 	var candidate any
 	if out.candidate != nil {
@@ -409,31 +427,25 @@ func (s *submissions) commitProbe(ctx context.Context, sub id.ID, out probeOutco
 		candidate = string(b)
 	}
 	return s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		var named bool
-		err := tx.QueryRow(ctx, `SELECT requested_release_id IS NOT NULL AND job_id IS NULL FROM submissions WHERE id = ?`, sub).
-			Scan(&named)
-		if errors.Is(err, sql.ErrNoRows) {
-			return errNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("read the named release: %w", err)
-		}
-		to, reason := out.to, ""
+		to, reason, taken := out.to, "", false
 		if to == stateAccepted {
 			// accept reads the release the album matched from its row.
 			if _, err := tx.Exec(ctx, `UPDATE submissions SET mb_release_id = ? WHERE id = ?`, out.releaseID, sub); err != nil {
 				return fmt.Errorf("write matched release: %w", err)
 			}
+			var err error
 			if to, reason, err = accept(ctx, tx, sub); err != nil {
 				return err
 			}
-		}
-		if named && to != stateAccepted {
-			if _, err := tx.Exec(ctx, `UPDATE submissions SET requested_release_id = NULL, requested_release = NULL,
-				mb_release_id = NULL WHERE id = ?`, sub); err != nil {
-				return fmt.Errorf("drop the named release: %w", err)
+			// An admin's release is taken even where accept finds a twin.
+			if taken, err = queue.TakeRelease(ctx, tx, sub, at); err != nil {
+				return err
 			}
-			return move(ctx, tx, sub, at, statePushedBack, eventNamedDropped, stateMatching)
+		}
+		if to != stateAccepted && !taken {
+			if dropped, err := dropNamed(ctx, tx, sub, at); err != nil || dropped {
+				return err
+			}
 		}
 		if out.to != stateMatchUnavailable {
 			if _, err := tx.Exec(ctx, `UPDATE submissions SET mb_release_id = ?, match_candidate = ?,
@@ -446,4 +458,29 @@ func (s *submissions) commitProbe(ctx context.Context, sub id.ID, out probeOutco
 		}
 		return move(ctx, tx, sub, at, to, reason, stateMatching)
 	})
+}
+
+// dropNamed drops the release named for matching submission sub, and
+// reports whether there was one. The album goes back to whoever named it
+// with the match it held before they did, and a retry searches afresh:
+// to the asks that wait for an admin's release, whose ask stays open, and
+// to the uploader for their own.
+func dropNamed(ctx context.Context, tx *store.Tx, sub id.ID, at int64) (bool, error) {
+	back, reason := statePushedBack, eventNamedDropped
+	admins, err := queue.DropRelease(ctx, tx, sub, at)
+	if err != nil {
+		return false, err
+	}
+	if admins {
+		back, reason = stateAsked, ""
+	}
+	res, err := tx.Exec(ctx, `UPDATE submissions SET requested_release_id = NULL, requested_release = NULL,
+		mb_release_id = NULL WHERE id = ? AND requested_release_id IS NOT NULL AND job_id IS NULL`, sub)
+	if err != nil {
+		return false, fmt.Errorf("drop the named release: %w", err)
+	}
+	if dropped, err := store.Affected(res); err != nil || !dropped {
+		return false, err
+	}
+	return true, move(ctx, tx, sub, at, back, reason, stateMatching)
 }
