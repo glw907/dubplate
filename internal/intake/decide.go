@@ -5,6 +5,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
+	roster "github.com/glw907/dubplate/internal/member"
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/queue"
 	"github.com/glw907/dubplate/internal/store"
@@ -14,10 +15,14 @@ import (
 // microseconds: the submission's move and the ask's row together.
 type askMove func(ctx context.Context, tx *store.Tx, at int64) error
 
-// decideAsk makes move on asked submission sub, in one Update that
-// first checks that the ask still waits.
-func (s *submissions) decideAsk(ctx context.Context, sub id.ID, move askMove) error {
+// decideAsk makes admin's move on asked submission sub, in one Update
+// that first checks that admin still is one and that the ask still
+// waits: checking a release can take seconds, and either may change.
+func (s *submissions) decideAsk(ctx context.Context, sub id.ID, admin identity.UserID, move askMove) error {
 	err := s.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
+		if err := roster.CheckAdmin(ctx, tx, admin); err != nil {
+			return err
+		}
 		if err := askWaits(ctx, tx, sub); err != nil {
 			return err
 		}

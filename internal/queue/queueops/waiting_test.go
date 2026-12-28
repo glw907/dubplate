@@ -214,6 +214,21 @@ func TestSettledAsk(t *testing.T) {
 	f.update(t, func(ctx context.Context, tx *store.Tx) error {
 		return queue.OpenAsk(ctx, tx, f.mara, again, "", testNow)
 	})
+	lost := f.ask(t, "The Upsetters", "Dubplates", "", testNow)
+	f.name(t, lost)
+	withdrawn := f.ask(t, "The Upsetters", "Dubplates", "", testNow)
+	f.back(t, withdrawn)
+	f.update(t, func(ctx context.Context, tx *store.Tx) error {
+		if err := queue.CloseAsk(ctx, tx, lost, queue.AskGone, testNow); err != nil {
+			return err
+		}
+		if err := queue.OpenAsk(ctx, tx, f.mara, withdrawn, "", testNow+1); err != nil {
+			return err
+		}
+		return queue.CloseAsk(ctx, tx, withdrawn, queue.AskCancelled, testNow+2)
+	})
+	f.state(t, lost, "expired")
+	f.state(t, withdrawn, "cancelled")
 
 	tests := []struct {
 		name string
@@ -225,6 +240,10 @@ func TestSettledAsk(t *testing.T) {
 		{"cancelled", ended(queue.AskCancelled), ops.PrivilegeAdmin,
 			&ops.SettledAsk{Artist: "The Upsetters", Album: "Dubplates", Outcome: "cancelled", Who: "Mara"}},
 		{"gone", ended(queue.AskGone), ops.PrivilegeAdmin, &ops.SettledAsk{Artist: "The Upsetters", Album: "Dubplates", Outcome: "gone"}},
+		{"gone while its release was checked", lost, ops.PrivilegeAdmin,
+			&ops.SettledAsk{Artist: "The Upsetters", Album: "Dubplates", Outcome: "gone"}},
+		{"cancelled after it was handed back", withdrawn, ops.PrivilegeAdmin,
+			&ops.SettledAsk{Artist: "The Upsetters", Album: "Dubplates", Outcome: "cancelled", Who: "Mara"}},
 		{"its release checking", checking, ops.PrivilegeAdmin,
 			&ops.SettledAsk{Artist: "The Upsetters", Album: "Dubplates", Outcome: "release", By: "June"}},
 		{"its release taken", taken, ops.PrivilegeAdmin, &ops.SettledAsk{Artist: "Lee Perry", Album: "Vol. 1", Outcome: "release", By: "June"}},

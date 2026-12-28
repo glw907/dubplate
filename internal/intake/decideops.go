@@ -11,6 +11,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
+	roster "github.com/glw907/dubplate/internal/member"
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/queue"
 )
@@ -29,7 +30,11 @@ func (s *Service) DecideAsk(ctx context.Context, actor identity.Actor, req ops.D
 	if err != nil {
 		return ops.DecideAskResponse{}, err
 	}
-	if err := s.subs.decideAsk(ctx, req.SubmissionID, move); err != nil {
+	err = s.subs.decideAsk(ctx, req.SubmissionID, actor.UserID(), move)
+	if errors.Is(err, roster.ErrActorNotAdmin) {
+		return ops.DecideAskResponse{}, ops.NewError(ops.CodeForbidden, "only an admin can decide an ask")
+	}
+	if err != nil {
 		return ops.DecideAskResponse{}, actionError(err)
 	}
 	return ops.DecideAskResponse{}, nil
@@ -133,11 +138,9 @@ func (s *Service) adminRelease(ctx context.Context, admin identity.UserID, sub i
 	// The reads run under ctx, so the check's limit passing meets
 	// checkRelease's refusal rather than a failed read.
 	check, err := s.adminCheck(ctx, sub)
-	if errors.Is(err, errWrongState) {
-		err = cmp.Or(askWaits(ctx, s.subs.store, sub), err)
-	}
 	if err != nil {
-		return ops.Release{}, actionError(err)
+		// Settling an ask can take the files out from under the read.
+		return ops.Release{}, actionError(cmp.Or(askWaits(ctx, s.subs.store, sub), err))
 	}
 	check.release = named
 	return s.in.checkRelease(checking, check)

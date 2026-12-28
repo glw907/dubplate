@@ -302,12 +302,13 @@ func (in *Intake) limitsFor(ctx context.Context, sub id.ID) (limits, runFacts, e
 		return limits{}, runFacts{}, fmt.Errorf("read intake limits: %w", err)
 	}
 	var r runFacts
-	err = in.cfg.Store.QueryRow(ctx, `SELECT `+fromRun+`, coalesce(requested_release_id, '') FROM submissions
-		WHERE id = ?`, sub).Scan(&r.folder, &r.release)
-	if err == nil {
-		r.admin, err = queue.ReleaseChecking(ctx, in.cfg.Store, sub)
+	// The admin is read first: one who names a release between the two
+	// reads then has it scored, never a search's best guess taken as theirs.
+	if r.admin, err = queue.ReleaseChecking(ctx, in.cfg.Store, sub); err != nil {
+		return limits{}, runFacts{}, err
 	}
-	if err != nil {
+	if err := in.cfg.Store.QueryRow(ctx, `SELECT `+fromRun+`, coalesce(requested_release_id, '') FROM submissions
+		WHERE id = ?`, sub).Scan(&r.folder, &r.release); err != nil {
 		return limits{}, runFacts{}, fmt.Errorf("read the submission's run: %w", err)
 	}
 	lim.policy.AcceptIncomplete = lim.policy.AcceptIncomplete && !r.folder

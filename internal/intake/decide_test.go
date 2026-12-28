@@ -314,6 +314,24 @@ func TestDecideAskOrder(t *testing.T) {
 			d.mustDecide(t, ops.DecideAskRequest{SubmissionID: sub, Move: "release", Release: dubplatesRelease})
 			return sub
 		}, code: ops.CodeConflict, decided: &ops.Decided{By: "June", Outcome: "release"}},
+		{name: "gone while its release was checked", ended: func(t *testing.T, d *deciding) id.ID {
+			sub := d.asked(t, "")
+			d.mustDecide(t, ops.DecideAskRequest{SubmissionID: sub, Move: "release", Release: dubplatesRelease})
+			if err := d.s.expire(deadline(t), sub, "staging_lost", stateMatching); err != nil {
+				t.Fatal(err)
+			}
+			return sub
+		}, code: ops.CodeConflict, detail: ops.DetailNotWaiting, closed: &ops.Closed{Outcome: "gone"}},
+		{name: "cancelled after June handed it back", ended: func(t *testing.T, d *deciding) id.ID {
+			sub := d.asked(t, "")
+			d.mustDecide(t, ops.DecideAskRequest{SubmissionID: sub, Move: "back", Note: "Which pressing?"})
+			d.clock.advance(time.Hour)
+			mustAsk(t, d.intakeFixture, d.mara, sub, "The 2019 one.")
+			if err := d.s.cancel(deadline(t), d.mara, sub); err != nil {
+				t.Fatal(err)
+			}
+			return sub
+		}, code: ops.CodeConflict, detail: ops.DetailNotWaiting, closed: &ops.Closed{Outcome: "cancelled", Who: "Mara"}},
 		{name: "never asked", ended: func(t *testing.T, d *deciding) id.ID {
 			return d.pushedBackAlbum(t, d.mara, dubplatesTracks(t))
 		}, code: ops.CodeConflict, detail: ops.DetailNotWaiting},
@@ -355,6 +373,53 @@ func TestDecideAskOrder(t *testing.T) {
 			t.Errorf("the decision that lost wrote the submission:\n%q\nfrom\n%q", after, before)
 		}
 	})
+
+	t.Run("June demoted between the check and the write", func(t *testing.T) {
+		d := newDeciding(t)
+		sub := d.asked(t, "")
+		d.in.cfg.RequireFresh = func(ctx context.Context, _ identity.Actor) error {
+			return d.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+				_, err := tx.Exec(ctx, `UPDATE users SET admin = 0 WHERE id = ?`, d.june)
+				return err
+			})
+		}
+		if e := d.refused(t, ops.DecideAskRequest{SubmissionID: sub, Move: "reject", Note: "No."}); e.Code != ops.CodeForbidden {
+			t.Errorf("answers %s, want forbidden", e.Code)
+		}
+	})
+}
+
+// Mutations: ReleaseChecking, TakeRelease, or DropRelease reaches the
+// ask of another submission.
+func TestAdminReleaseIsOneAsks(t *testing.T) {
+	d := newDeciding(t)
+	taken, dropped, waiting := d.asked(t, ""), d.asked(t, ""), d.asked(t, "")
+	d.mustDecide(t, ops.DecideAskRequest{SubmissionID: taken, Move: "release", Release: dubplatesRelease})
+	d.mustDecide(t, ops.DecideAskRequest{SubmissionID: dropped, Move: "release", Release: dubplatesRelease})
+	d.mustDecide(t, ops.DecideAskRequest{SubmissionID: waiting, Move: "release", Release: weakRelease})
+	checking := storedAsk{open: true, named: true}
+
+	// The search answers a release an admin may name and a member may not,
+	// so this upload is pushed back only when it is not held to June's bar.
+	d.pushedBackAlbum(t, d.mara, dubplatesTracks(t))
+	d.serveFrom(t, newMBFake(t, &mbFake{releases: dubplatesReleases()}))
+
+	if err := d.s.commitProbe(deadline(t), dropped, probeOutcome{to: stateMatchUnavailable}); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []id.ID{taken, waiting} {
+		if got := d.storedAsk(t, sub); got != checking {
+			t.Errorf("an ask after another's release was dropped = %+v, want %+v", got, checking)
+		}
+	}
+
+	d.in.probe(deadline(t), taken)
+	if got := d.storedAsk(t, taken); got.outcome != "release" {
+		t.Fatalf("the taken ask = %+v, want it closed as release", got)
+	}
+	if got := d.storedAsk(t, waiting); got != checking {
+		t.Errorf("an ask after another's release was taken = %+v, want %+v", got, checking)
+	}
 }
 
 // Mutation: request-kept leaves the release the probe could not take on
