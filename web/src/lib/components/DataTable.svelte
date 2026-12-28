@@ -52,10 +52,6 @@ table's own 60% head color measures 4.23:1 on the day page.
 </div>
 
 <style>
-  .table-frame {
-    border-color: var(--keyline-base);
-  }
-
   @media (min-width: 48rem) {
     .wide-region {
       --wide: min(var(--wide-max), 100vw - var(--wide-gutter));

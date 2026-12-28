@@ -1,8 +1,13 @@
-/* Lists: the corner a bare one takes. */
+/* Lists and tables: the corner a bare list takes, and a table's frame. */
 
 @layer utilities {
   /* DaisyUI styles a bare list with no corner; the frame (`pages.css`) takes the box radius cards use. */
   :where(.list) {
     border-radius: var(--radius-box);
+  }
+
+  /* The keyline of a table's scrolling frame, which `.printed` gives its width. */
+  :where(.table-frame) {
+    border-color: var(--keyline-base);
   }
 }
