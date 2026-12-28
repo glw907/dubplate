@@ -129,21 +129,25 @@ func (in *Intake) takeBack(lib *os.Root, sub id.ID, home string) error {
 	if err != nil {
 		return err
 	}
-	moved, err := present(lib, home)
-	if err != nil {
-		return err
-	}
-	if moved && !staged {
-		if err := in.root.MkdirAll(admitDir, 0o750); err != nil {
-			return fmt.Errorf("make the build's parent: %w", err)
+	if !staged {
+		moved, err := present(lib, home)
+		if err != nil {
+			return err
 		}
-		if _, err := moveDir(fsys.RenameNoReplace, lib, home, in.root, buildDir(sub)); err != nil {
-			return fmt.Errorf("move the album out of the library: %w", err)
+		if moved {
+			if err := in.root.MkdirAll(admitDir, 0o750); err != nil {
+				return fmt.Errorf("make the build's parent: %w", err)
+			}
+			if _, err := moveDir(fsys.RenameNoReplace, lib, home, in.root, buildDir(sub)); err != nil {
+				return fmt.Errorf("move the album out of the library: %w", err)
+			}
 		}
 	}
-	// The plan made the artist's directory. Remove takes only an empty
-	// one, and while the entry is open the admitter makes no other, so
-	// a refusal means that it holds something and stays.
-	_ = lib.Remove(path.Dir(home))
+	// The plan made the artist's directory. Remove refuses one that holds
+	// anything, which then stays, but it would unlink a file or a symlink.
+	artist := path.Dir(home)
+	if info, err := lib.Lstat(artist); err == nil && info.IsDir() {
+		_ = lib.Remove(artist)
+	}
 	return nil
 }

@@ -64,6 +64,8 @@ func (d *settling) assertAdmittedWhole(t *testing.T, sub id.ID, want map[string]
 //
 // Mutation: rename-before-writes, the album moves before the rows change.
 // Mutation: open-unchecked, a drop doesn't look for an open entry.
+// Mutation: build-removed-first, a pass removes the build of an entry it
+// failed to close.
 // Mutation: final-dir-assumed, a drop moves what lies at the final
 // directory without looking for a build still in staging.
 func TestDropStoppedRecovery(t *testing.T) {
@@ -143,6 +145,63 @@ func TestDropStoppedRecovery(t *testing.T) {
 			t.Errorf("state %q, want rejected", got)
 		}
 	})
+
+	t.Run("another album's directory, and an entry that would not close", func(t *testing.T) {
+		d := newSettling(t)
+		sub := d.waiting(t)
+		lib, p := d.planned(t, sub)
+		if err := os.MkdirAll(d.home(t, sub), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		d.overwrite(t, filepath.Join(d.home(t, sub), "theirs.flac"), []byte("another album"))
+		before := fileSums(t, d.library)
+		stopping, cancel := context.WithCancel(deadline(t))
+		cancel()
+		if err := d.in.admitPlanned(stopping, lib, p); err == nil {
+			t.Fatal("fixture: an admit under a canceled context succeeded")
+		}
+		if got := openEntries(t, d.admitFixture); got != 1 {
+			t.Fatalf("fixture: %d entries open, want 1", got)
+		}
+
+		if err := d.drop(t, sub, d.june); err != nil {
+			t.Fatalf("drop_stopped: %v", err)
+		}
+		if got := fileSums(t, d.library); len(before) != 1 || !maps.Equal(got, before) {
+			t.Errorf("the library holds %v, want the other album's file, %v", got, before)
+		}
+		if got := stateOf(t, d.h, sub); got != "rejected" {
+			t.Errorf("state %q, want rejected", got)
+		}
+	})
+
+	for _, tt := range []struct {
+		name  string
+		place func(artist string) error
+	}{
+		{"a file at the artist's path", func(artist string) error { return os.WriteFile(artist, []byte("a file"), 0o600) }},
+		{"a link at the artist's path", func(artist string) error { return os.Symlink("Elsewhere", artist) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := newSettling(t)
+			sub := d.waiting(t)
+			d.planned(t, sub)
+			artist := filepath.Dir(d.home(t, sub))
+			if err := errors.Join(os.Mkdir(filepath.Join(d.rootOf(t, sub), "Elsewhere"), 0o750), os.Remove(artist), tt.place(artist)); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := d.drop(t, sub, d.june); err != nil {
+				t.Fatalf("drop_stopped: %v", err)
+			}
+			if _, err := os.Lstat(artist); err != nil {
+				t.Errorf("what lay at the artist's path is gone: %v", err)
+			}
+			if got := stateOf(t, d.h, sub); got != "rejected" {
+				t.Errorf("state %q, want rejected", got)
+			}
+		})
+	}
 
 	t.Run("a pass finished first", func(t *testing.T) {
 		d := newSettling(t)

@@ -196,7 +196,7 @@ func (in *Intake) finish(ctx context.Context, lib *os.Root, m catalog.Move) erro
 		// The submission left accepted, as a restore's reconcile can
 		// move it, so the entry can admit nothing.
 		in.cfg.Log.Warn("intake: an open admission's submission is no longer accepted", "submission", m.Submission.String())
-		return errors.Join(in.closeRefused(ctx, m.ID), in.root.RemoveAll(m.BuildDir))
+		return in.discard(ctx, m)
 	}
 	if err != nil {
 		return err
@@ -216,7 +216,7 @@ func (in *Intake) finish(ctx context.Context, lib *os.Root, m catalog.Move) erro
 			// moved: the next pass builds again from the checked originals.
 			in.cfg.Log.Warn("intake: an open admission's build differs from its record; building again",
 				"submission", m.Submission.String(), "cause", err.Error())
-			return errors.Join(in.closeRefused(ctx, m.ID), in.root.RemoveAll(m.BuildDir))
+			return in.discard(ctx, m)
 		}
 		if err := makeParent(lib, p.built); err != nil {
 			return err
@@ -329,13 +329,23 @@ func (in *Intake) closeRefused(ctx context.Context, move id.ID) error {
 	})
 }
 
+// discard closes open entry m as refused, then removes its build. An
+// entry that did not close keeps its build, because an open entry with no
+// build reads as an album already in the library.
+func (in *Intake) discard(ctx context.Context, m catalog.Move) error {
+	if err := in.closeRefused(ctx, m.ID); err != nil {
+		return err
+	}
+	return in.root.RemoveAll(m.BuildDir)
+}
+
 // admitOne runs admission's three steps over accepted submission sub:
 // build, with no lock held; plan, which records the journal entry; and
 // admit, the one Update that writes the rows and renames the build
 // directory into the library last. A staged file that changed since the
 // gate read it ends the submission rejected. Any other failure before
 // the rename leaves the submission accepted and removes the build
-// directory.
+// directory, unless its journal entry is still open.
 func (in *Intake) admitOne(ctx context.Context, lib *os.Root, sub id.ID) error {
 	b, err := in.build(ctx, sub)
 	if errors.Is(err, errSourceChanged) {
@@ -346,7 +356,8 @@ func (in *Intake) admitOne(ctx context.Context, lib *os.Root, sub id.ID) error {
 	}
 	p, err := in.plan(ctx, lib, b)
 	if err != nil {
-		return errors.Join(err, in.root.RemoveAll(buildDir(sub)))
+		_, cleanErr := in.cleanBuilds(ctx)
+		return errors.Join(err, cleanErr)
 	}
 	if p.refused {
 		return in.settle(ctx, p)
@@ -457,7 +468,7 @@ func (in *Intake) abandon(ctx context.Context, p *planned) error {
 	if ok, err := present(in.root, buildDir(p.sub)); err != nil || !ok {
 		return err
 	}
-	return errors.Join(in.closeRefused(ctx, p.move.ID), in.root.RemoveAll(buildDir(p.sub)))
+	return in.discard(ctx, p.move)
 }
 
 // built is an album's build: the facts its rows will carry, and each
