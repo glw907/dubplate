@@ -31,6 +31,7 @@ func (s *Service) AskAdmin(ctx context.Context, actor identity.Actor, req ops.As
 	if err := s.subs.askAdmin(ctx, actor.UserID(), req.SubmissionID, note); err != nil {
 		return ops.AskAdminResponse{}, nameError(err)
 	}
+	s.in.mailAsk(ctx, req.SubmissionID, note)
 	return ops.AskAdminResponse{}, nil
 }
 

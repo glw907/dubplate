@@ -1621,7 +1621,8 @@ const FIXTURE = {
   duplicate: fixtureId(12),
   unavailable: fixtureId(13),
   unfinished: fixtureId(14),
-  uploading: fixtureId(16)
+  uploading: fixtureId(16),
+  asked: fixtureId(23)
 };
 
 /** The operations a journey scene answers from a fixture besides the list and the reads. */
@@ -1841,6 +1842,7 @@ const STATE_ROWS: { state: string; id: string; name: string; line: string; stage
   { state: 'check_unfinished', id: FIXTURE.unfinished, name: 'Junior Murvin / Police and Thieves', line: 'The check didn’t finish', stage: 1, actions: ['Check again', 'Cancel the upload'] },
   { state: 'matching', id: FIXTURE.matching, name: '01 Fisherman', line: 'Looking up the album', stage: 2, actions: [] },
   { state: 'pushed_back', id: FIXTURE.pushedBack, name: 'Lee “Scratch” Perry / Black Ark Dubplates, Vol. 2', line: 'Not found on MusicBrainz', stage: 2, actions: ['Add as unlisted music', 'It’s a published album'] },
+  { state: 'asked', id: FIXTURE.asked, name: 'Augustus Pablo / Rockers Dubplates', line: 'Waiting for an admin', stage: 2, actions: [] },
   { state: 'match_unavailable', id: FIXTURE.unavailable, name: '01 War Ina Babylon', line: 'Can’t look up albums right now', stage: 2, actions: ['Look it up again', 'Cancel the upload'] },
   { state: 'accepted', id: FIXTURE.millie, name: 'Millie Small / My Boy Lollipop', line: 'Found. It’s being added to this library.', stage: 3, actions: [] },
   { state: 'rejected', id: FIXTURE.misty, name: MISTY_NAME, line: MISTY_LINE, stage: 1, actions: ['Show the 8 tracks', 'Dismiss'] },
@@ -1869,6 +1871,11 @@ async function verdictRows(kit: Kit): Promise<void> {
       for (const name of want.actions) if ((await row.getByRole('button', { name, exact: true }).count()) === 1) found.push(name);
       const buttons = await row.getByRole('button').allTextContents();
       const name = (await row.locator('[id$="-name"] p').allTextContents()).map((t) => t.trim()).join(' / ');
+      // The asked upload shares its list with every other state, and each of their rows still shows.
+      const missing: string[] = [];
+      if (want.state === 'asked') {
+        for (const other of STATE_ROWS) if (other.id !== '' && !(await rowOf(page, other.id).isVisible())) missing.push(other.state);
+      }
       const stage = await row.locator('.sleeve').getAttribute('class');
       const staged = (stage ?? '').split(' ').includes(`stage-${want.stage}`);
       // A refusal gives its reason in the server's words and lists its tracks with theirs.
@@ -1886,8 +1893,8 @@ async function verdictRows(kit: Kit): Promise<void> {
       }
       return {
         fixture: ok,
-        property: shown && name === want.name && staged && refusal && found.length === want.actions.length && unexpected.length === 0,
-        detail: `${detail}; name ${json(name)}, want ${json(want.name)}; line ${json(want.line)} shown ${shown}; sleeve ${json(stage)}, want stage-${want.stage}${refusalDetail}; actions found ${json(found)} of ${json(want.actions)}; buttons ${json(buttons.map((b) => b.trim()))}; console ${json(unexpected)}`
+        property: shown && name === want.name && staged && refusal && found.length === want.actions.length && missing.length === 0 && (want.state !== 'asked' || buttons.length === 0) && unexpected.length === 0,
+        detail: `${detail}; name ${json(name)}, want ${json(want.name)}; line ${json(want.line)} shown ${shown}; sleeve ${json(stage)}, want stage-${want.stage}${refusalDetail}; actions found ${json(found)} of ${json(want.actions)}; buttons ${json(buttons.map((b) => b.trim()))}; rows missing ${json(missing)}; console ${json(unexpected)}`
       };
     });
   }
