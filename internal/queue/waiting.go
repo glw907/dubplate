@@ -22,12 +22,13 @@ const (
 )
 
 // CountWaiting returns how many asks and reports wait for the admin who
-// reads the catalog as v.
+// reads the catalog as v. The CROSS JOIN has SQLite read the few open
+// reports first: left to choose, it walks every album v can see.
 func CountWaiting(ctx context.Context, h *store.Handle, v catalog.Viewer) (int, error) {
 	var n int
 	if err := h.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM queue_items i JOIN submissions s ON s.id = i.submission_id WHERE `+AskWaits+`) +
-		(SELECT count(*) FROM queue_items i JOIN albums a ON a.id = i.album_id WHERE `+ReportWaits+`)`, string(v)).Scan(&n); err != nil {
+		(SELECT count(*) FROM queue_items i CROSS JOIN albums a ON a.id = i.album_id WHERE `+ReportWaits+`)`, string(v)).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count what waits: %w", err)
 	}
 	return n, nil

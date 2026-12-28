@@ -46,11 +46,10 @@ func (s *Service) ListWaiting(ctx context.Context, actor identity.Actor, granted
 		return ops.ListWaitingResponse{}, fmt.Errorf("list the asks that wait: %w", err)
 	}
 	list.Asks = append(list.Asks, asks...)
-	reports, err := s.waitingReports(ctx, actor.UserID())
+	list.Reports, err = s.waitingReports(ctx, actor.UserID())
 	if err != nil {
 		return ops.ListWaitingResponse{}, err
 	}
-	list.Reports = append(list.Reports, reports...)
 	if named := req.SubmissionID; named != nil &&
 		!slices.ContainsFunc(asks, func(a ops.WaitingAsk) bool { return a.SubmissionID == *named }) {
 		if list.Settled, err = s.settledAsk(ctx, *named); err != nil {

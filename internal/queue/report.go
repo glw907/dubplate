@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
@@ -21,15 +22,18 @@ const (
 	ReportDismissed ReportOutcome = "dismissed"
 )
 
+var reportKinds = []string{"names", "audio", "cover", "missing", "other"}
+
 var (
-	// ErrReportKind refuses a report of a kind that does not exist.
-	ErrReportKind = errors.New("no such kind of report")
+	// ErrReportKind refuses a report of a kind that does not exist. Its
+	// text names the ones that do.
+	ErrReportKind = errors.New("kind must be one of " + strings.Join(reportKinds, ", "))
 	// ErrReported refuses a member's second open report of one kind on
 	// one album.
 	ErrReported = errors.New("the member already has this report open")
-)
 
-var reportKinds = []string{"names", "audio", "cover", "missing", "other"}
+	errNoOpenReport = errors.New("no such report is open")
+)
 
 // A Report is a problem User says Album has, or its track Track when
 // that is not nil. Note is as [CleanNote] returned it.
@@ -48,19 +52,20 @@ func OpenReport(ctx context.Context, tx *store.Tx, r Report, at int64) (id.ID, e
 	if !slices.Contains(reportKinds, r.Kind) {
 		return id.ID{}, ErrReportKind
 	}
-	var open bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM queue_items
-		WHERE kind = 'report' AND closed_at IS NULL AND album_id = ? AND user_id = ? AND report_kind = ?)`,
-		r.Album, r.User, r.Kind).Scan(&open); err != nil {
-		return id.ID{}, fmt.Errorf("read the member's open reports: %w", err)
-	}
-	if open {
-		return id.ID{}, ErrReported
-	}
 	report := id.New()
-	if _, err := tx.Exec(ctx, `INSERT INTO queue_items (id, kind, user_id, album_id, track_id, report_kind, note, opened_at)
-		VALUES (?, 'report', ?, ?, ?, ?, nullif(?, ''), ?)`, report, r.User, r.Album, r.Track, r.Kind, r.Note, at); err != nil {
+	res, err := tx.Exec(ctx, `INSERT INTO queue_items (id, kind, user_id, album_id, track_id, report_kind, note, opened_at)
+		VALUES (?, 'report', ?, ?, ?, ?, nullif(?, ''), ?)
+		ON CONFLICT (album_id, user_id, report_kind) WHERE kind = 'report' AND closed_at IS NULL DO NOTHING`,
+		report, r.User, r.Album, r.Track, r.Kind, r.Note, at)
+	if err != nil {
 		return id.ID{}, fmt.Errorf("open the report: %w", err)
+	}
+	opened, err := store.Affected(res)
+	if err != nil {
+		return id.ID{}, err
+	}
+	if !opened {
+		return id.ID{}, ErrReported
 	}
 	return report, nil
 }
@@ -69,9 +74,17 @@ func OpenReport(ctx context.Context, tx *store.Tx, r Report, at int64) (id.ID, e
 // what admin wrote to the reporter, as [CleanNote] returned it. The
 // caller has checked in tx that the report is open.
 func CloseReport(ctx context.Context, tx *store.Tx, report id.ID, admin identity.UserID, outcome ReportOutcome, answer string, at int64) error {
-	if _, err := tx.Exec(ctx, `UPDATE queue_items SET closed_at = ?, outcome = ?, decided_by = ?, answer = nullif(?, '')
-		WHERE id = ? AND kind = 'report' AND closed_at IS NULL`, at, outcome, admin, answer, report); err != nil {
+	res, err := tx.Exec(ctx, `UPDATE queue_items SET closed_at = ?, outcome = ?, decided_by = ?, answer = nullif(?, '')
+		WHERE id = ? AND kind = 'report' AND closed_at IS NULL`, at, outcome, admin, answer, report)
+	if err != nil {
 		return fmt.Errorf("close the report: %w", err)
+	}
+	closed, err := store.Affected(res)
+	if err != nil {
+		return err
+	}
+	if !closed {
+		return errNoOpenReport
 	}
 	return nil
 }

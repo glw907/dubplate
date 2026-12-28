@@ -87,8 +87,7 @@ func coverHash(cover []byte) *string {
 	if cover == nil {
 		return nil
 	}
-	hash := hex.EncodeToString(cover)
-	return &hash
+	return new(hex.EncodeToString(cover))
 }
 
 var (
@@ -107,10 +106,8 @@ func (s *Service) ReportProblem(ctx context.Context, actor identity.Actor, req o
 	if err != nil {
 		return ops.ReportProblemResponse{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, writeWait)
-	defer cancel()
 	var opened ops.ReportProblemResponse
-	err = s.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+	err = s.write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		live, err := member.IsLive(ctx, tx, caller)
 		if err != nil {
 			return err
@@ -128,10 +125,7 @@ func (s *Service) ReportProblem(ctx context.Context, actor identity.Actor, req o
 			queue.Report{User: caller, Album: req.AlbumID, Track: req.TrackID, Kind: req.Kind, Note: note}, s.now().UnixMicro())
 		return err
 	})
-	if err != nil {
-		return ops.ReportProblemResponse{}, refusal(err)
-	}
-	return opened, nil
+	return opened, err
 }
 
 func checkTrack(ctx context.Context, tx *store.Tx, album id.ID, track *id.ID) error {
@@ -149,11 +143,12 @@ func checkTrack(ctx context.Context, tx *store.Tx, album id.ID, track *id.ID) er
 }
 
 // reportColumns select what [scanReported] reads from a query with
-// reportJoins.
+// reportJoins. The CROSS JOIN is there for the reason
+// [queue.CountWaiting] gives.
 const (
 	reportColumns = `i.id, i.report_kind, i.opened_at, a.id, a.title, a.artist, a.cover_hash,
 		t.id, coalesce(t.disc, 0), coalesce(t.track, 0), coalesce(t.title, '')`
-	reportJoins = ` FROM queue_items i JOIN albums a ON a.id = i.album_id LEFT JOIN tracks t ON t.id = i.track_id`
+	reportJoins = ` FROM queue_items i CROSS JOIN albums a ON a.id = i.album_id LEFT JOIN tracks t ON t.id = i.track_id`
 )
 
 // A reported is what a report's two readers, its reporter and an admin,
@@ -214,7 +209,7 @@ func (s *Service) ListMyReports(ctx context.Context, actor identity.Actor, _ ops
 	if err != nil {
 		return ops.ListMyReportsResponse{}, fmt.Errorf("list the caller's reports: %w", err)
 	}
-	return ops.ListMyReportsResponse{Reports: append([]ops.MyReport{}, reports...)}, nil
+	return ops.ListMyReportsResponse{Reports: reports}, nil
 }
 
 // waitingReports lists the reports that wait for admin, the oldest
@@ -269,9 +264,7 @@ func (s *Service) closeReport(ctx context.Context, admin identity.UserID, report
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, writeWait)
-	defer cancel()
-	return refusal(s.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+	return s.write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if err := member.CheckAdmin(ctx, tx, admin); err != nil {
 			return err
 		}
@@ -291,7 +284,15 @@ func (s *Service) closeReport(ctx context.Context, admin identity.UserID, report
 			return closed
 		}
 		return queue.CloseReport(ctx, tx, report, admin, outcome, answer, s.now().UnixMicro())
-	}))
+	})
+}
+
+// write runs fn under the store's write lock and maps its failure to
+// the answer.
+func (s *Service) write(ctx context.Context, fn func(ctx context.Context, tx *store.Tx) error) error {
+	ctx, cancel := context.WithTimeout(ctx, writeWait)
+	defer cancel()
+	return refusal(s.h.Update(ctx, fn))
 }
 
 // refusal maps a failed write to its answer, wrapped around err so the
@@ -302,7 +303,7 @@ func refusal(err error) error {
 	case errors.Is(err, queue.ErrNoteTooLong):
 		answer = ops.NewError(ops.CodeInvalidRequest, fmt.Sprintf("note must be at most %d characters", queue.MaxNote))
 	case errors.Is(err, queue.ErrReportKind):
-		answer = ops.NewError(ops.CodeInvalidRequest, "kind must be names, audio, cover, missing, or other")
+		answer = ops.NewError(ops.CodeInvalidRequest, queue.ErrReportKind.Error())
 	case errors.Is(err, errOtherAlbum):
 		answer = ops.NewError(ops.CodeInvalidRequest, "track_id names no track of the album")
 	case errors.Is(err, catalog.ErrNotFound):
