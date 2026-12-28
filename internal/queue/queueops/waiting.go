@@ -17,7 +17,7 @@ import (
 )
 
 // ListWaiting implements [ops.Queue].
-func (s *Service) ListWaiting(ctx context.Context, _ identity.Actor, granted ops.Privilege, req ops.ListWaitingRequest) (ops.ListWaitingResponse, error) {
+func (s *Service) ListWaiting(ctx context.Context, actor identity.Actor, granted ops.Privilege, req ops.ListWaitingRequest) (ops.ListWaitingResponse, error) {
 	hold, err := s.hold(ctx)
 	if err != nil {
 		return ops.ListWaitingResponse{}, fmt.Errorf("read the hold: %w", err)
@@ -40,12 +40,17 @@ func (s *Service) ListWaiting(ctx context.Context, _ identity.Actor, granted ops
 			CASE WHEN i.named_dropped_at IS NOT NULL THEN coalesce(a.display_name, '') ELSE '' END
 		FROM queue_items i JOIN submissions s ON s.id = i.submission_id JOIN users u ON u.id = i.user_id
 		LEFT JOIN users a ON a.id = i.named_by
-		WHERE i.kind = 'ask' AND i.closed_at IS NULL AND s.state = 'asked'
+		WHERE `+queue.AskWaits+`
 		ORDER BY i.opened_at, i.id`)
 	if err != nil {
 		return ops.ListWaitingResponse{}, fmt.Errorf("list the asks that wait: %w", err)
 	}
 	list.Asks = append(list.Asks, asks...)
+	reports, err := s.waitingReports(ctx, actor.UserID())
+	if err != nil {
+		return ops.ListWaitingResponse{}, err
+	}
+	list.Reports = append(list.Reports, reports...)
 	if named := req.SubmissionID; named != nil &&
 		!slices.ContainsFunc(asks, func(a ops.WaitingAsk) bool { return a.SubmissionID == *named }) {
 		if list.Settled, err = s.settledAsk(ctx, *named); err != nil {

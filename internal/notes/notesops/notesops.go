@@ -17,6 +17,7 @@ import (
 	"github.com/glw907/dubplate/internal/member"
 	"github.com/glw907/dubplate/internal/notes"
 	"github.com/glw907/dubplate/internal/ops"
+	"github.com/glw907/dubplate/internal/queue"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -41,7 +42,20 @@ func (s *Service) GetMe(ctx context.Context, actor identity.Actor, granted ops.P
 	if err != nil {
 		return ops.GetMeResponse{}, err
 	}
-	return ops.GetMeResponse{DisplayName: name, Admin: granted == ops.PrivilegeAdmin}, nil
+	me := ops.GetMeResponse{DisplayName: name, Admin: granted == ops.PrivilegeAdmin}
+	if !me.Admin {
+		return me, nil
+	}
+	viewer, err := catalog.ViewerOf(ctx, s.h, actor.UserID())
+	if err != nil {
+		return ops.GetMeResponse{}, err
+	}
+	waiting, err := queue.CountWaiting(ctx, s.h, viewer)
+	if err != nil {
+		return ops.GetMeResponse{}, err
+	}
+	me.Waiting = &waiting
+	return me, nil
 }
 
 // ListMyAlbums implements [ops.AlbumNotes].
