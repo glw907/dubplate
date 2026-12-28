@@ -122,12 +122,22 @@ func (in *Intake) settleRepair(ctx context.Context, r catalog.UnfinishedRepair) 
 	if err != nil {
 		return err
 	}
+	place := path.Join(r.Root, r.Final)
+	root, dir := in.root, repairBuildDir(r.ID)
+	switch {
+	case held || staged && placed:
+		return in.undoRepair(ctx, lib, r, false, fmt.Errorf("the build's place %s is taken", place))
+	case !staged && !placed:
+		return in.undoRepair(ctx, lib, r, false, errors.New("the build is lost"))
+	case placed:
+		root, dir = lib, place
+	}
 	b, err := recordedRepair(r)
 	if err == nil {
-		err = in.checkRepair(lib, r, b, staged, placed, held)
+		_, err = checkFiles(root, dir, append(b.files(), b.cover))
 	}
 	if errors.Is(err, errBuildUnfit) {
-		return in.undoRepair(ctx, lib, r, placed && !staged && !held, err)
+		return in.undoRepair(ctx, lib, r, placed, err)
 	}
 	if err != nil {
 		return err
@@ -162,25 +172,6 @@ func recordedRepair(r catalog.UnfinishedRepair) (*built, error) {
 		b.extras = append(b.extras, f)
 	}
 	return b, nil
-}
-
-// checkRepair fails with errBuildUnfit unless b, r's build, is whole
-// where it lies and has its place in the library to itself. staged and
-// placed say whether staging and that place hold a directory, and held
-// whether another album's row names the place.
-func (in *Intake) checkRepair(lib *os.Root, r catalog.UnfinishedRepair, b *built, staged, placed, held bool) error {
-	if held || staged && placed {
-		return fmt.Errorf("%w: its place %s is taken", errBuildUnfit, r.Final)
-	}
-	root, dir := in.root, repairBuildDir(r.ID)
-	if !staged {
-		if !placed {
-			return fmt.Errorf("%w: it is lost", errBuildUnfit)
-		}
-		root, dir = lib, b.home()
-	}
-	_, err := checkFiles(root, dir, append(b.files(), b.cover))
-	return err
 }
 
 // finishRepair writes the rows of r's album over b and closes r done,

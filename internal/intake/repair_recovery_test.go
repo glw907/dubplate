@@ -3,9 +3,7 @@ package intake
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"maps"
 	"os"
@@ -100,7 +98,7 @@ func removeAll(t *testing.T, dir string) {
 	}
 }
 
-// damage changes the last byte of a track in dir, keeping its size.
+// damage changes one byte of a track in dir, keeping its size.
 func (f *admitFixture) damage(t *testing.T, dir string) {
 	t.Helper()
 	name := filepath.Join(dir, "02 Sour Times.flac")
@@ -108,8 +106,22 @@ func (f *admitFixture) damage(t *testing.T, dir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data[len(data)-1] ^= 1
-	f.overwrite(t, name, data)
+	f.overwrite(t, name, flipped(data))
+}
+
+// inLibrary keys sums, the files of album directory dir, by their paths
+// under the library.
+func (f *admitFixture) inLibrary(t *testing.T, dir string, sums map[string]string) map[string]string {
+	t.Helper()
+	under, err := filepath.Rel(f.library, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyed := map[string]string{}
+	for name, sum := range sums {
+		keyed[filepath.Join(under, name)] = sum
+	}
+	return keyed
 }
 
 // assertOneCopy checks that the library holds want at dir, the files in
@@ -117,15 +129,8 @@ func (f *admitFixture) damage(t *testing.T, dir string) {
 // where it lies, by its size and hash.
 func (c *cutRepair) assertOneCopy(t *testing.T, f *admitFixture, dir string, want, others map[string]string) {
 	t.Helper()
-	all := map[string]string{}
+	all := f.inLibrary(t, dir, want)
 	maps.Copy(all, others)
-	for name, sum := range want {
-		rel, err := filepath.Rel(f.library, filepath.Join(dir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		all[rel] = sum
-	}
 	if got := fileSums(t, f.library); !maps.Equal(got, all) {
 		t.Errorf("the library holds %v, want %v", got, all)
 	}
@@ -251,14 +256,7 @@ func TestRepairRecovery(t *testing.T) {
 				c := cutShort(t, f, shelf, sub, renamed)
 				tc.cut(t, f, c)
 				otherDir := f.albumDir(t, other)
-				others := map[string]string{}
-				for name, sum := range fileSums(t, otherDir) {
-					rel, err := filepath.Rel(f.library, filepath.Join(otherDir, name))
-					if err != nil {
-						t.Fatal(err)
-					}
-					others[rel] = sum
-				}
+				others := f.inLibrary(t, otherDir, fileSums(t, otherDir))
 				if len(others) != 4 {
 					t.Fatalf("the other album holds %v, want 4 files", others)
 				}
@@ -353,12 +351,8 @@ func (f *admitFixture) anotherAt(t *testing.T, c *cutRepair) {
 // nothing, empty directories included.
 func (f *admitFixture) assertNoRepairFiles(t *testing.T) {
 	t.Helper()
-	entries, err := os.ReadDir(f.path("repair"))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal(err)
-	}
-	if len(entries) != 0 {
-		t.Errorf("staging still holds %v under repair/", entries)
+	if n := f.entries(t, "repair"); n != 0 {
+		t.Errorf("staging still holds %d directories under repair/", n)
 	}
 }
 

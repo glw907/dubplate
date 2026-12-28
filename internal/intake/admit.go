@@ -69,8 +69,9 @@ func (in *Intake) admitEvery(ctx context.Context) {
 // since the gate read it. It passes over an album not yet ready, whose
 // first cover walk runs, and reports whether it passed over any. An
 // entry it cannot finish stops the pass, so no album is admitted while
-// another's files may sit in the library without rows. An album whose
-// admission fails stays accepted for the next pass, with its cause
+// another's files may sit in the library without rows. A repair cut
+// short is settled next, and one that can't be stops nothing. An album
+// whose admission fails stays accepted for the next pass, with its cause
 // recorded once, and the failures come back joined. With every album
 // tried, it takes one repair, which taken does not count.
 func (in *Intake) admitPass(ctx context.Context) (taken int, passed bool, err error) {

@@ -357,10 +357,8 @@ func (in *Intake) writeRepaired(ctx context.Context, tx *store.Tx, r catalog.Rep
 	if err := catalog.RetagAlbum(ctx, tx, r.Album, r.Dir, b.album.CoverHash); err != nil {
 		return err
 	}
-	if b.album.RelDir != r.Dir {
-		if err := catalog.MoveAlbum(ctx, tx, r.Album, b.album.RelDir); err != nil {
-			return err
-		}
+	if err := catalog.MoveAlbum(ctx, tx, r.Album, b.album.RelDir); err != nil {
+		return err
 	}
 	for _, t := range b.tracks {
 		if err := catalog.RetagTrack(ctx, tx, r.Album, t.track.ID, b.album.RelDir+"/"+t.name, t.hash, t.size); err != nil {

@@ -82,24 +82,12 @@ type RepairTrack struct {
 // when none waits or while another repair is open, since the journal
 // holds one open entry.
 func NextCoverRepair(ctx context.Context, h *store.Handle) (Repair, bool, error) {
-	var r Repair
-	var root, dir []byte
-	err := h.QueryRow(ctx, `SELECT r.id, a.id, a.submission_id, coalesce(a.mb_release_id, ''), c.root_path, a.rel_dir, a.cover_hash
-		FROM album_repairs r JOIN albums a ON a.id = r.album_id JOIN collections c ON c.id = a.collection_id
-		WHERE r.state = 'waiting' AND r.kind = 'cover' AND NOT EXISTS (SELECT 1 FROM album_repairs WHERE state = 'open')
-		ORDER BY r.requested_at, r.rowid LIMIT 1`).
-		Scan(&r.ID, &r.Album, &r.Submission, &r.Release, &root, &dir, &r.CoverHash)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Repair{}, false, nil
-	}
+	r, ok, err := findRepair(ctx, h, `r.state = 'waiting' AND r.kind = 'cover'
+		AND NOT EXISTS (SELECT 1 FROM album_repairs WHERE state = 'open')`)
 	if err != nil {
 		return Repair{}, false, fmt.Errorf("read the next repair: %w", err)
 	}
-	r.Root, r.Dir = string(root), string(dir)
-	if r.Tracks, err = repairTracks(ctx, h, r.Album, r.Dir); err != nil {
-		return Repair{}, false, err
-	}
-	return r, true, nil
+	return r.Repair, ok, nil
 }
 
 // repairTracks lists the tracks of album, whose directory is dir.
@@ -112,7 +100,7 @@ func repairTracks(ctx context.Context, h *store.Handle, album id.ID, dir string)
 		return t, err
 	}, `SELECT id, rel_path, file_hash FROM tracks WHERE album_id = ? ORDER BY rel_path`, album)
 	if err != nil {
-		return nil, fmt.Errorf("read the tracks of a repair: %w", err)
+		return nil, fmt.Errorf("list its tracks: %w", err)
 	}
 	return tracks, nil
 }
@@ -130,23 +118,35 @@ type UnfinishedRepair struct {
 
 // FindOpenRepair returns the open repair, and false when none is open.
 func FindOpenRepair(ctx context.Context, h *store.Handle) (UnfinishedRepair, bool, error) {
+	r, ok, err := findRepair(ctx, h, `r.state = 'open'`)
+	if err != nil {
+		return UnfinishedRepair{}, false, fmt.Errorf("read the open repair: %w", err)
+	}
+	return r, ok, nil
+}
+
+// findRepair returns the oldest repair that where selects, and false for
+// none. Only an open one has a journal, so any other has its album's
+// directory as Dir and neither a Final nor Files.
+func findRepair(ctx context.Context, h *store.Handle, where string) (UnfinishedRepair, bool, error) {
 	var r UnfinishedRepair
-	var root, dir, final []byte
-	var files string
+	var root, dir, final, files []byte
 	err := h.QueryRow(ctx, `SELECT r.id, a.id, a.submission_id, coalesce(a.mb_release_id, ''), c.root_path, a.cover_hash,
-			r.from_dir, r.final_dir, r.built
+			coalesce(r.from_dir, a.rel_dir), r.final_dir, r.built
 		FROM album_repairs r JOIN albums a ON a.id = r.album_id JOIN collections c ON c.id = a.collection_id
-		WHERE r.state = 'open'`).
+		WHERE `+where+` ORDER BY r.requested_at, r.rowid LIMIT 1`).
 		Scan(&r.ID, &r.Album, &r.Submission, &r.Release, &root, &r.CoverHash, &dir, &final, &files)
 	if errors.Is(err, sql.ErrNoRows) {
 		return UnfinishedRepair{}, false, nil
 	}
 	if err != nil {
-		return UnfinishedRepair{}, false, fmt.Errorf("read the open repair: %w", err)
+		return UnfinishedRepair{}, false, err
 	}
 	r.Root, r.Dir, r.Final = string(root), string(dir), string(final)
-	if err := json.Unmarshal([]byte(files), &r.Files); err != nil {
-		return UnfinishedRepair{}, false, fmt.Errorf("read the files of open repair %s: %w", r.ID, err)
+	if files != nil {
+		if err := json.Unmarshal(files, &r.Files); err != nil {
+			return UnfinishedRepair{}, false, fmt.Errorf("the files of %s: %w", r.ID, err)
+		}
 	}
 	if r.Tracks, err = repairTracks(ctx, h, r.Album, r.Dir); err != nil {
 		return UnfinishedRepair{}, false, err
