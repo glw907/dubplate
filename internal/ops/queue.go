@@ -31,8 +31,9 @@ type ListWaitingRequest struct {
 //
 // HoldDays is how long an upload is held for a decision, rounded up to
 // whole days. Stopped is for an admin only and holds at most one album,
-// since a stopped album holds back every one behind it. Settled is nil
-// unless the request named an ask that no longer waits.
+// since a stopped album holds back every one behind it. Settled is for an
+// admin only too, and nil unless the request named an ask that no longer
+// waits.
 type ListWaitingResponse struct {
 	HoldDays int             `json:"hold_days"`
 	Asks     []WaitingAsk    `json:"asks"`

@@ -3,11 +3,14 @@ package opshttp
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/getkin/kin-openapi/openapi3"
 
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/ops"
@@ -110,7 +113,7 @@ func queueSuccesses() map[ops.Op]fakeAnswer {
 			Albums: []ops.FoundAlbum{
 				{AlbumID: testID, Title: "Super Ape", Artist: "Lee Perry", CoverHash: new(testHash), Year: new(1976), Tracks: []ops.AlbumTrack{track},
 					Collection: &ops.SubmissionLibrary{CollectionID: testID, Name: "Library"}, AddedBy: "Mara", AddedAt: new(annAnchor),
-					Release: &ops.Release{ReleaseID: testRelease, Title: "Super Ape", Label: "Upsetter", Year: 1976, Country: "JM"},
+					Release: testSubmission.NamedRelease,
 					Repair:  &ops.AlbumRepair{Done: new(0), Total: new(13)}},
 				{AlbumID: testID, Title: "Mile High", Artist: "The Pines", Tracks: []ops.AlbumTrack{track}, Repair: &ops.AlbumRepair{FailedAt: new(annAnchor)}},
 				{AlbumID: testID, Title: "Live 1998", Artist: "The Pines", Tracks: []ops.AlbumTrack{track}},
@@ -155,12 +158,7 @@ func schemaFields(t *testing.T, d *document, schema string, path ...string) []st
 			ref = ref.Value.Items
 		}
 	}
-	names := make([]string, 0, len(ref.Value.Properties))
-	for name := range ref.Value.Properties {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	return names
+	return slices.Sorted(maps.Keys(ref.Value.Properties))
 }
 
 // TestQueueOperations proves each decision queue operation is mounted
@@ -168,6 +166,7 @@ func schemaFields(t *testing.T, d *document, schema string, path ...string) []st
 // the request carries, and is in the document with its fields.
 func TestQueueOperations(t *testing.T) {
 	const h = testHandle
+	d := loadDocument(t, false)
 	for _, tt := range []struct {
 		op        ops.Op
 		adminOnly bool
@@ -242,29 +241,23 @@ func TestQueueOperations(t *testing.T) {
 				}
 			}
 
-			d := loadDocument(t, false)
 			op := d.operation(t, tt.op)
 			for _, side := range []struct {
-				name string
-				got  map[string]bool
-				want []string
+				name    string
+				content openapi3.Content
+				want    []string
 			}{
-				{"request", propertySet(op.RequestBody.Value.Content["application/json"].Schema.Value.Properties), tt.request},
-				{"answer", propertySet(op.Responses.Status(http.StatusOK).Value.Content["application/json"].Schema.Value.Properties), tt.answer},
+				{"request", op.RequestBody.Value.Content, tt.request},
+				{"answer", op.Responses.Status(http.StatusOK).Value.Content, tt.answer},
 			} {
-				if len(side.got) != len(side.want) {
-					t.Errorf("the document's %s has fields %v, want %v", side.name, side.got, side.want)
-				}
-				for _, name := range side.want {
-					if !side.got[name] {
-						t.Errorf("the document's %s lacks %q", side.name, name)
-					}
+				got := slices.Sorted(maps.Keys(side.content["application/json"].Schema.Value.Properties))
+				if !slices.Equal(got, side.want) {
+					t.Errorf("the document's %s has fields %v, want %v", side.name, got, side.want)
 				}
 			}
 		})
 	}
 
-	d := loadDocument(t, false)
 	for _, tt := range []struct {
 		schema string
 		path   []string
@@ -307,14 +300,6 @@ func TestQueueOperations(t *testing.T) {
 	}
 }
 
-func propertySet[V any](properties map[string]V) map[string]bool {
-	set := make(map[string]bool, len(properties))
-	for name := range properties {
-		set[name] = true
-	}
-	return set
-}
-
 // TestQueueErrorFields proves the typed fields a decision queue refusal
 // carries reach the wire, each on its error alone, in a body the
 // document accepts.
@@ -338,9 +323,7 @@ func TestQueueErrorFields(t *testing.T) {
 			http.StatusBadRequest, `{"error":{"code":"invalid_request","reason":"the release is a weak match","detail":"release_weak"}}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			f := newFixture(t, admitAnn())
-			f.subs.answers[ops.OpDecideAsk] = fakeAnswer{err: tt.err}
-			rec := f.post(ops.OpDecideAsk, `{"submission_id":"`+testHandle+`","move":"back","note":"n"}`)
+			rec := exchange(t, ops.OpDecideAsk, `{"submission_id":"`+testHandle+`","move":"back","note":"n"}`, tt.err)
 			if rec.Code != tt.status {
 				t.Errorf("status = %d, want %d", rec.Code, tt.status)
 			}
@@ -349,6 +332,22 @@ func TestQueueErrorFields(t *testing.T) {
 			}
 			if err := d.checkResponse(t.Context(), ops.OpDecideAsk, rec); err != nil {
 				t.Errorf("the answer fails the document: %v", err)
+			}
+		})
+	}
+}
+
+// TestQueueNoteBodyCaps proves each admin or report operation that
+// carries a note reads a body of 64 KiB and refuses one a byte longer.
+func TestQueueNoteBodyCaps(t *testing.T) {
+	for _, op := range []ops.Op{ops.OpDecideAsk, ops.OpReportProblem, ops.OpAnswerReport, ops.OpDismissReport} {
+		t.Run(string(op), func(t *testing.T) {
+			f := newFixture(t, grant(ann, ops.PrivilegeAdmin))
+			if rec := f.post(op, paddedObject(64<<10)); rec.Code != http.StatusOK {
+				t.Errorf("a body of 64 KiB: status = %d, want 200; body %.200q", rec.Code, rec.Body)
+			}
+			if rec := f.post(op, paddedObject(64<<10+1)); rec.Code != http.StatusBadRequest {
+				t.Errorf("a body a byte over 64 KiB: status = %d, want 400; body %.200q", rec.Code, rec.Body)
 			}
 		})
 	}

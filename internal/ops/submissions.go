@@ -102,13 +102,13 @@ type ListSubmissionsRequest struct{}
 // stops at 100 paths or 4,096 bytes of them, so it was cut when it holds
 // fewer than DroppedCount. Either is absent when it is empty.
 //
-// ExpiresAt is when a submission held for a decision expires, and nil in
-// any other state. NamedRelease is the release a person named for the
-// upload, once it is being checked or was found. NamedDropped says the
-// matcher could not take the release the member named. Ask is the
-// member's latest ask for an admin's help. NotAddedBy is the display
-// name of the admin who dropped the album after it stopped on its way
-// into the library.
+// ExpiresAt is when a submission in check_unfinished, pushed_back, or
+// match_unavailable expires, and nil in any other state. NamedRelease is
+// the release a person named for the upload, once it is being checked or
+// was found. NamedDropped says the matcher could not take the release
+// the member named. Ask is the member's latest ask for an admin's help.
+// NotAddedBy is the display name of the admin who dropped the album
+// after it stopped on its way into the library.
 type SubmissionSummary struct {
 	SubmissionID  id.ID            `json:"submission_id"`
 	State         string           `json:"state"`
@@ -365,7 +365,9 @@ type Submissions interface {
 	NameRelease(ctx context.Context, actor identity.Actor, req NameReleaseRequest) (NameReleaseResponse, error)
 
 	// DecideAsk settles any member's ask. Rejecting needs a recent
-	// sign-in. An ask that no longer waits answers [CodeConflict] with
-	// [Error.Decided] or [Error.Closed].
+	// sign-in. A release is checked as NameRelease checks one, except that
+	// one with the right track count is never too weak. An ask that no
+	// longer waits answers [CodeConflict] with [Error.Decided] or
+	// [Error.Closed].
 	DecideAsk(ctx context.Context, actor identity.Actor, req DecideAskRequest) (DecideAskResponse, error)
 }

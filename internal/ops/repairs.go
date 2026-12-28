@@ -63,7 +63,7 @@ type Repairs interface {
 	// needs a recent sign-in, and answers [CodeConflict] with
 	// [DetailAlbumBusy] while an earlier repair is unfinished. A release
 	// that cannot be used is refused as [Submissions.NameRelease] refuses
-	// it.
+	// it, except that one with the right track count is never too weak.
 	ChangeRelease(ctx context.Context, actor identity.Actor, req ChangeReleaseRequest) (ChangeReleaseResponse, error)
 
 	// MoveAlbum moves an album's files to another collection. It needs a

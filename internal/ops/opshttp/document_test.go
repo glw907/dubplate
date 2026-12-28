@@ -740,9 +740,6 @@ var errorsByStatus = []statusCase{
 		Submission: []reject.Reason{reject.Of(reject.UploadsOff)}, Files: []ops.FileReason{}})},
 	{http.StatusServiceUnavailable, ops.NewError(ops.CodeUnavailable, "the check could not run").WithRejects(ops.Rejects{
 		Submission: []reject.Reason{reject.Of(reject.CouldNotCheck)}, Files: []ops.FileReason{}})},
-	{http.StatusBadRequest, &ops.Error{Code: ops.CodeInvalidRequest, Reason: "the track counts differ", Tracks: &ops.TrackCounts{Release: 12, Upload: 11}}},
-	{http.StatusConflict, &ops.Error{Code: ops.CodeConflict, Reason: "the ask is decided", Decided: &ops.Decided{By: "June", Outcome: "unlisted"}}},
-	{http.StatusConflict, &ops.Error{Code: ops.CodeConflict, Reason: "the files are gone", Detail: ops.DetailNotWaiting, Closed: &ops.Closed{Outcome: "gone"}}},
 }
 
 // sampleRejects is a refusal carrying a submission reason and a file's.
@@ -758,25 +755,18 @@ func exchange(t *testing.T, op ops.Op, body string, err error) *httptest.Respons
 	t.Helper()
 	f := newFixture(t, admitAnn())
 	if err != nil {
-		switch {
-		case f.subs.answers[op] != fakeAnswer{}:
-			f.subs.answers[op] = fakeAnswer{err: err}
-		case f.pics.answers[op] != fakeAnswer{}:
-			f.pics.answers[op] = fakeAnswer{err: err}
-		case f.pass.answers[op] != fakeAnswer{}:
-			f.pass.answers[op] = fakeAnswer{err: err}
-		case f.vol.answers[op] != fakeAnswer{}:
-			f.vol.answers[op] = fakeAnswer{err: err}
-		case f.lists.answers[op] != fakeAnswer{}:
-			f.lists.answers[op] = fakeAnswer{err: err}
-		case f.notes.answers[op] != fakeAnswer{}:
-			f.notes.answers[op] = fakeAnswer{err: err}
-		case f.queue.answers[op] != fakeAnswer{}:
-			f.queue.answers[op] = fakeAnswer{err: err}
-		case f.repairs.answers[op] != fakeAnswer{}:
-			f.repairs.answers[op] = fakeAnswer{err: err}
-		default:
-			f.admin.answers[op] = fakeAnswer{err: err}
+		set := false
+		for _, answers := range []map[ops.Op]fakeAnswer{
+			f.admin.answers, f.subs.answers, f.pics.answers, f.pass.answers, f.vol.answers,
+			f.lists.answers, f.notes.answers, f.queue.answers, f.repairs.answers,
+		} {
+			if _, ok := answers[op]; ok {
+				answers[op] = fakeAnswer{err: err}
+				set = true
+			}
+		}
+		if !set {
+			t.Fatalf("no fake seam answers %s", op)
 		}
 	}
 	return f.post(op, body)

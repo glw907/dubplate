@@ -885,14 +885,15 @@ paths:
       operationId: decide_ask
       summary: Settle an ask, any member's.
       description: >-
-        move is release, which checks the release as name_release does;
-        unlisted, which places the album in Unlisted music under artist,
-        album, and year; back, which returns it to its member; or reject,
-        which ends it. back and reject need a note, and reject needs a recent
-        sign-in. An ask an admin already decided answers conflict with
-        decided. One its member cancelled, or whose files are gone, answers
-        conflict with the detail not_waiting and closed. A submission in any
-        other state answers conflict with not_waiting.
+        move is release, which checks the release as name_release does but
+        never answers release_weak, since an admin's release is held to the
+        track count alone; unlisted, which places the album in Unlisted music
+        under artist, album, and year; back, which returns it to its member;
+        or reject, which ends it. back and reject need a note, and reject
+        needs a recent sign-in. An ask an admin already decided answers
+        conflict with decided. One its member cancelled, or whose files are
+        gone, answers conflict with the detail not_waiting and closed. A
+        submission in any other state answers conflict with not_waiting.
       requestBody:
         required: true
         content:
@@ -1061,8 +1062,10 @@ paths:
       description: >-
         Needs a recent sign-in. The release is checked against the album's
         files, and refused as name_release refuses one, before any file is
-        rewritten. The answer comes before the files are, and find_albums
-        shows how far the repair is. An album whose earlier repair is
+        rewritten. It is held to the track count alone, so release_weak is
+        never answered. The release the album already has is taken. The answer
+        comes before the files are rewritten, and find_albums shows how far
+        the repair is. An album whose earlier repair is
         unfinished answers conflict with the detail album_busy. An upload of
         separate tracks answers invalid_request. report_id names an open
         report on this album that the change answers; any other answers
@@ -1095,9 +1098,10 @@ paths:
         collection, and an upload of separate tracks, answer invalid_request.
         The main route's collection takes only an album with a release, and
         one without answers invalid_request with the detail needs_release.
-        A release that collection already holds answers conflict with
-        release_held, and an album whose earlier repair is unfinished with
-        album_busy. report_id is read as change_release reads it.
+        An album that collection already holds, by its release or by its
+        tracks' audio, answers conflict with release_held, and one whose
+        earlier repair is unfinished with album_busy. report_id is read as
+        change_release reads it.
       requestBody:
         required: true
         content:
@@ -1516,7 +1520,7 @@ components:
           description: The first paths, in order, of the files an admitted album was sent with that the library does not keep. The list stops before the path that would take it past 100 paths or 4,096 bytes of them as stored, so it was cut when it holds fewer than dropped_count. Absent when it is empty, and for any other submission.
           items: { type: string }
         dropped_count: { type: integer, minimum: 1, description: "How many files an admitted album was sent with that the library does not keep, whether or not dropped_extras lists them all; absent when there are none, and for any other submission." }
-        expires_at: { type: string, format: date-time, description: "When a submission held for a decision expires; absent in any other state." }
+        expires_at: { type: string, format: date-time, description: "When a submission in check_unfinished, pushed_back, or match_unavailable expires; absent in any other state." }
         named_release: { $ref: "#/components/schemas/Release", description: "The release a person named for the upload, once it is being checked or was found; absent otherwise." }
         named_dropped: { type: boolean, description: "True when the matcher could not take the release the member named; absent otherwise." }
         ask: { $ref: "#/components/schemas/SubmissionAsk", description: "The latest ask for an admin's help; absent when there was none." }
@@ -1577,7 +1581,7 @@ components:
       type: object
       required: [collection_id, name]
       properties:
-        collection_id: { type: string, pattern: "^[0-9a-f]{32}$" }
+        collection_id: { $ref: "#/components/schemas/CollectionID" }
         name: { type: string, description: "The library's name, as its members see it." }
     MissingTrack:
       type: object
@@ -1673,7 +1677,7 @@ components:
           description: The first paths, in order, of the files an admitted album was sent with that the library does not keep. The list stops before the path that would take it past 100 paths or 4,096 bytes of them as stored, so it was cut when it holds fewer than dropped_count. Absent when it is empty, and for any other submission.
           items: { type: string }
         dropped_count: { type: integer, minimum: 1, description: "How many files an admitted album was sent with that the library does not keep, whether or not dropped_extras lists them all; absent when there are none, and for any other submission." }
-        expires_at: { type: string, format: date-time, description: "When a submission held for a decision expires; absent in any other state." }
+        expires_at: { type: string, format: date-time, description: "When a submission in check_unfinished, pushed_back, or match_unavailable expires; absent in any other state." }
         named_release: { $ref: "#/components/schemas/Release", description: "The release a person named for the upload, once it is being checked or was found; absent otherwise." }
         named_dropped: { type: boolean, description: "True when the matcher could not take the release the member named; absent otherwise." }
         ask: { $ref: "#/components/schemas/SubmissionAsk", description: "The latest ask for an admin's help; absent when there was none." }
