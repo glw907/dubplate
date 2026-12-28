@@ -71,7 +71,7 @@ interface Kind {
   /** What each state changes from rest. Focus always adds the ring. */
   hover: { fill?: Fills; underline?: true };
   press: { fill?: Fills; underline?: true; translate?: string; shadow?: false };
-  focus: { fill?: Fills; underline?: true };
+  focus: { fill?: Fills; underline?: true; shadow?: true };
 }
 
 const KINDS: Kind[] = [
@@ -94,13 +94,15 @@ const KINDS: Kind[] = [
     focus: { fill: TINT }
   },
   {
+    // The header's places are the shipped links that rest without an underline.
     name: 'link',
-    markup: '<a id="ix-link" class="link link-hover" href="#ix-link">Link</a>',
+    markup: '<div class="site-header"><a id="ix-link" href="#ix-link">Link</a></div>',
     transition: null,
     rest: { fill: GROUND },
     hover: { underline: true },
     press: { underline: true },
-    focus: { underline: true }
+    // The page-colored halo that keeps the ring legible on the dark bar.
+    focus: { underline: true, shadow: true }
   },
   {
     name: 'choice',
@@ -247,6 +249,7 @@ async function interactionRow(kit: Kit, open: OpenSpecimens, kind: Kind, palette
       ...rest,
       fill: (kind.focus.fill ?? kind.rest.fill)[palette],
       underline: kind.focus.underline ?? false,
+      shadow: kind.focus.shadow ?? rest.shadow,
       ring: `2px solid 2px ${INK_PRIMARY[palette]}`
     });
     await target.blur();
