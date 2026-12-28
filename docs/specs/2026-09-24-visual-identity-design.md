@@ -403,10 +403,10 @@ pointer cursor. Header nav links and the theme toggle meet 44px.
 | Reduced motion | Nothing moves, and no delay is left |
 
 The record slides home at an object's length. No shipped object opens by moving and no table row
-opens anything, so those two rows wait for the library pages. Menu items still answer by daisyUI's
-defaults until the menus are rebuilt. The theme cross-fade is ruled and not yet built. The tokens
-live in `web/src/lib/themes/interaction.css`, and the `component/interaction` rows hold seven of the
-kinds to these tables in a browser, day and night.
+opens anything, so those two rows wait for the library pages. Menu items still take daisyUI's fills
+until the menus are rebuilt. The theme cross-fade is ruled and not yet built. The tokens live in
+`web/src/lib/themes/interaction.css`, and the `component/interaction` rows hold seven controls to
+these tables in a browser, day and night.
 
 ## Open for rung 7
 
