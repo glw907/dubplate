@@ -6,14 +6,13 @@ import "testing"
 
 // renderedHeaderRows are the signed-in header's navigation rows, which
 // web/scripts/rendered/header.ts reports. Each signs one fixture member
-// in once, spending one consumption of a link the capture mint answers.
+// in once, and name-menu an admin and a member, spending one consumption
+// a sign-in of a link the capture mint answers.
 var renderedHeaderRows = []renderedRow{
-	{id: "site-header/menu-390", consumptions: 1},
-	{id: "site-header/admin-menu-1280", consumptions: 1},
+	{id: "site-header/name-menu", consumptions: 2},
+	{id: "site-header/name-width", consumptions: 1},
 	{id: "site-header/admin-page-1280", consumptions: 1},
-	{id: "site-header/disclosure", consumptions: 1},
 	{id: "site-header/item-geometry", consumptions: 1},
-	{id: "site-header/member", consumptions: 1},
 	{id: "site-header/failed-read", consumptions: 1},
 	{id: "site-header/refused-read", consumptions: 1},
 	{id: "site-header/overtaken-read", consumptions: 1},

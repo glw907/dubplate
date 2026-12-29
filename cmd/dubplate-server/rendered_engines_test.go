@@ -10,7 +10,7 @@ import (
 )
 
 // renderedEngineRows is every row each engine must report: the controls'
-// looks, and the theme menu's behavior and writes. The header/theme and
+// looks, and the header menus' behavior and the theme menu's writes. The header/theme and
 // head/theme-color rows share one sign-in, counted on the first.
 var renderedEngineRows = []renderedRow{
 	{id: "component/interaction/raised/label"},
@@ -33,6 +33,7 @@ var renderedEngineRows = []renderedRow{
 	{id: "header/theme/device"},
 	{id: "head/theme-color/device-after-dark"},
 	{id: "site-header/theme-menu", consumptions: 1},
+	{id: "site-header/name-menu", consumptions: 2},
 }
 
 // TestRenderedEngines runs renderedEngineRows in Firefox and in WebKit,

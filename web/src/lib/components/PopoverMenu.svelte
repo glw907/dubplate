@@ -12,6 +12,9 @@ with `aria-current` or `aria-checked`. In a `choices` menu, the `li` carries
 `role="none"` and the button `role="menuitemradio"` with `tabindex="-1"`, so Tab
 leaves the menu. A browser with popovers and no anchor positioning shows the
 panel centered over a dimmed page.
+
+The browser sets no `aria-expanded` attribute, so a trigger that changes while
+its panel is open is styled by `:has(+ :popover-open)`.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -22,14 +25,27 @@ panel centered over a dimmed page.
     id: string;
     /** `links` is a list of places to go. `choices` is a menu of answers, one of them in force. */
     kind: 'links' | 'choices';
-    /** Names the panel, and the button too, which may show only an icon. */
-    label: string;
+    /** Names a button that shows only an icon. Any other takes its trigger's text, and the button names the panel. */
+    label?: string;
+    /** Whether the menu holds the page the reader is on, which the button then says with `aria-current`. */
+    current?: boolean;
+    triggerClass?: string;
+    panelClass?: string;
     trigger: Snippet;
     /** The items; `close` shuts the panel and sends focus back to the button. */
     items: Snippet<[close: () => void]>;
   }
 
-  let { id, kind, label, trigger, items }: Props = $props();
+  let {
+    id,
+    kind,
+    label,
+    current = false,
+    triggerClass = 'btn btn-square btn-ghost',
+    panelClass,
+    trigger,
+    items
+  }: Props = $props();
 
   const panelId = $derived(`${id}-panel`);
 
@@ -89,8 +105,9 @@ panel centered over a dimmed page.
   bind:this={button}
   {id}
   type="button"
-  class="btn btn-square btn-ghost"
+  class={triggerClass}
   aria-label={label}
+  aria-current={current ? 'true' : undefined}
   aria-haspopup={kind === 'choices' ? 'menu' : undefined}
   popovertarget={panelId}
   onfocusout={leave}
@@ -99,7 +116,7 @@ panel centered over a dimmed page.
 </button>
 <!--
 The panel names its own text color: a menu on a dark bar would otherwise inherit the bar's. It can hold focus, so a
-press on its padding leaves the arrow keys and Escape working.
+press on its padding leaves the arrow keys and Escape working. A list taller than the space under the bar scrolls.
 -->
 <ul
   bind:this={panel}
@@ -107,8 +124,11 @@ press on its padding leaves the arrow keys and Escape working.
   popover="auto"
   tabindex="-1"
   role={kind === 'choices' ? 'menu' : 'list'}
-  aria-label={label}
-  class="dropdown dropdown-end menu min-w-48 rounded-box bg-base-100 p-1.5 text-base-content supports-[position-area:bottom]:mt-4"
+  aria-labelledby={id}
+  class={[
+    'dropdown dropdown-end menu max-h-[calc(100%-1.5rem)] min-w-48 flex-nowrap scroll-py-1.5 overflow-y-auto rounded-box bg-base-100 p-1.5 text-base-content supports-[position-area:bottom]:mt-4',
+    panelClass
+  ]}
   onbeforetoggle={focusButton}
   ontoggle={focusCurrent}
   onkeydown={walk}

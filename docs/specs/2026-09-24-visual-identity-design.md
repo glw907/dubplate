@@ -141,7 +141,7 @@ adopter-facing setting is `DUBPLATE_THEME_PALETTE=system`. Every document carrie
 `<meta name="color-scheme" content="light dark">`. The theme-color metas use neutral:
 `#1f1b16` for light and `#110f0d` for dark, as a `media` pair when following the system, and
 as one value matching the stamped palette when the cookie overrides it. The theme menu is
-an icon button at the right end of the signed-in header. The icon is the theme on the page, a sun or a
+an icon button in the signed-in header, before the member's name. The icon is the theme on the page, a sun or a
 moon, and the button's name is "Theme". Its items are Light, Dark, and Match device, with a check mark
 beside the one in force. Everyone starts on the server's default, which is Match device unless
 `DUBPLATE_THEME_PALETTE` names another. Sign-in pages have no theme menu. A choice restamps the page at
@@ -150,6 +150,13 @@ stamps `data-theme` from it on the next render. Match device never clears the co
 no cookie takes the server's default. It also puts back the `media` pair of theme-color metas. The menu is
 never a DaisyUI `.theme-controller`: that input switches palettes through a `:has()` branch the inks don't
 follow, and DL R4.6 already bans the pattern.
+
+The signed-in header has two rows at every width. The first holds the mark and wordmark, the theme menu,
+and the member's name. The second holds Add music, Your albums, and Playlists. The name opens a list of
+links: App passwords, then an admin's pages under "Run the server", then Sign out. The button says
+"Account" until the name arrives, and when it can't be read. A long name ends in an ellipsis on screen and
+keeps its whole text for a screen reader. The place you are on carries the 4px primary bar, and so does the
+name when the page is one of its menu's. In the menu, daisyUI's active fill marks the page.
 
 ## Type
 
@@ -395,7 +402,7 @@ Every control answers the pointer and the keyboard by its kind.
 | Toggle, select, checkbox, file input, text field | None | None | Ring |
 
 The ring is a 2px `--ink-primary` outline at a 2px offset. Tabs, album figures, and list rows take a
-pointer cursor. Header nav links, the theme menu's button, and its items meet 44px.
+pointer cursor. Header nav links, the theme menu's button, the name, and both menus' items meet 44px.
 
 | Rule | Value |
 | --- | --- |
@@ -407,8 +414,9 @@ pointer cursor. Header nav links, the theme menu's button, and its items meet 44
 | Reduced motion | Nothing moves, and no delay is left |
 
 The record slides home at an object's length. No shipped object opens by moving and no table row
-opens anything, so those two rows wait for the library pages. The theme menu's items tint as a line in a
-menu does. The other menus still take daisyUI's fills until they are rebuilt. The theme cross-fade is ruled and not yet built. The tokens live in
+opens anything, so those two rows wait for the library pages. The items of the theme
+menu and the name menu tint as a line in a menu does, and the name menu's links underline. Add music's menus still take daisyUI's fills until they
+are rebuilt. The theme cross-fade is ruled and not yet built. The tokens live in
 `web/src/lib/themes/interaction.css`, and the `component/interaction` rows hold seven controls to
 these tables in a browser, day and night.
 
@@ -416,8 +424,7 @@ these tables in a browser, day and night.
 
 These remain for rung 7, whose uploader and album pages are already Geoff's scheduled design
 review. Each follows the rules above. Geoff ruled the phone header, the tinted alerts, and the
-theme cross-fade (revision 1.4). The phone header keeps the mark and the wordmark until
-navigation arrives. "Refinement" holds the alerts, and "Interaction" names the cross-fade.
+theme cross-fade (revision 1.4). "Refinement" holds the alerts, and "Interaction" names the cross-fade.
 The list view below was shown but not ruled, so rung 7 presents it for a verdict rather than
 building it as settled.
 

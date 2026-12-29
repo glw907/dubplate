@@ -31,7 +31,7 @@ import {
   serverAddressLine,
   usernameLine
 } from '../../src/lib/copy/playback.ts';
-import { appears, callOperation as call, guardedRow, showsHeading, type Kit, type PageCapture } from './rows.ts';
+import { appears, callOperation as call, guardedRow, openNameMenu, showsHeading, type Kit, type PageCapture } from './rows.ts';
 
 /** How long a step has to show what it waits for. */
 const WAIT_MS = 10_000;
@@ -141,6 +141,7 @@ export async function appPasswordsRows(kit: Kit): Promise<void> {
       hint: await text(NAME_HINT),
       button: await page.getByRole('button', { name: MAKE_APP_PASSWORD, exact: true }).isVisible()
     };
+    await openNameMenu(page);
     const nav = page.locator('.site-header nav').getByRole('link', { name: APP_PASSWORDS_TITLE, exact: true });
     const current = await nav.getAttribute('aria-current').catch(() => null);
     const href = await nav.evaluate((a) => (a as HTMLAnchorElement).href).catch(() => '');

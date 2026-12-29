@@ -81,8 +81,7 @@
   }
 
   /*
-   * A place the header leads to underlines, the Admin button in its row
-   * of places included. The ink stays, so its contrast holds.
+   * A link in the header underlines, a menu's links and the member's name included. The ink stays, so its contrast holds.
    */
   :where(.site-header a:focus-visible, .nav-place:focus-visible) {
     text-decoration-line: underline;
@@ -95,9 +94,8 @@
   }
 
   /*
-   * The header's second row. Its places and its menu's panel are set out
-   * and in by a place's padding, so the first label and the panel stand
-   * on the content's edges.
+   * The header's second row. Its places are set out by a place's padding,
+   * so the first label stands on the content's edge.
    */
   :where(.place-bar) {
     display: flex;
@@ -106,15 +104,12 @@
     margin-inline: -0.75rem;
   }
 
-  :where(.place-bar .menu-panel) {
-    inset-inline-end: 0.75rem;
-  }
-
   /*
-   * A place in the header's second row: a 44px target on the bar, muted
-   * until it is open or the current one. The current place stands on the 4px primary bar VI gives an active tab, set in to its
+   * A place in the header, the member's name included: a 44px target on
+   * the bar, muted until it is open or the current one. The current place
+   * stands on the 4px primary bar VI gives an active tab, set in to its
    * label's width. `aria-current` marks it, on a link as the page and on
-   * the Admin button as the menu that holds the page.
+   * the name as the menu that holds the page.
    */
   :where(.nav-place) {
     position: relative;
@@ -129,7 +124,7 @@
     color: color-mix(in oklab, var(--color-neutral-content) 78%, transparent);
   }
 
-  :where(.nav-place:is([aria-current], [aria-expanded='true'])) {
+  :where(.nav-place:is([aria-current], :has(+ :popover-open))) {
     color: var(--color-neutral-content);
   }
 
