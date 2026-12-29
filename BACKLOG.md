@@ -30,18 +30,8 @@ Live defects, worked before the next milestone.
   runs that got to these rows. The cause isn't known. Left alone, it turns unrelated pull requests red.
   Placement: now.
 
-- [ ] **#476** Wait for the settings to load before the settings capture counts them `#bug` `#infra` *(2026-12-27)*
-  The `capture/settings/loaded` rows (`web/scripts/rendered/run.ts:7065`) count settings as soon as the heading
-  shows, so a slow load reads 0 rows. Five failed this way in `suite-gate` on PR #188. Left alone, it turns unrelated
-  pull requests red.
-  Placement: now.
-
 - [ ] **#472** Bound what an upload's answers can hold in memory `#bug` `#upload` *(2026-12-26)*
   `get_submission` answers every path in an upload, as do retry, route, and cancel (`internal/intake/service.go:391`). In a test, 24 at once on crafted uploads used 1.5 GB, about the server's limit, so a member can probably crash it. A refused `create_submission` also repeats every bad path (`service.go:181`, about 48 MB at worst). Found by the security review of PR #184.
-  Placement: now.
-
-- [ ] **#443** Keep the rendered leg inside its CI limits `#bug` `#infra` *(2026-12-23)*
-  On PR #181, `TestRendered` took 1,015 s of its 1,140 s limit, the run spent 283 of its 300 sign-ins, and `check.yml` took 66 of its 75 minutes. Split the leg before another page adds rows, or CI fails on time. `Makefile:154` still says "(16m)".
   Placement: now.
 
 ## Milestones
@@ -277,9 +267,6 @@ moves to "the web pass after rung 9". Needs: `catalog`. Waits on: none.
   Placement: milestone library.
 - [ ] **#467** Keep the album name of a song added by itself `#improvement` `#pipeline` `#milestone:library` *(2026-12-24)*
   "Separate songs" makes each file an album of one track named for the song, and the album in its tags is dropped (`internal/intake/admit.go:685-697`). Geoff, 2026-12-24, wants a loose song to say what album it is from. Store the tag's album name and show it with the song.
-  Placement: milestone library.
-- [ ] **#468** Let a member choose light, dark, or the device's theme `#feature` `#web` `#milestone:library` *(2026-12-24)*
-  The app follows the device until someone uses the header switch, and then nothing returns it to the device (`web/src/lib/theme.svelte.ts`). Geoff, 2026-12-24, wants all three choices. The library mockup draws them as a menu under the header icon. The spec decides whether the choice stays in a cookie or follows the account.
   Placement: milestone library.
 - [ ] **#469** Word the upload page's limits from the server's settings `#bug` `#upload` `#milestone:library` *(2026-12-24)*
   The page says "lossless FLAC", "CD quality or better", and "4 GB" whatever an admin has set
@@ -1146,6 +1133,19 @@ Items that wait for work on a named path.
 
 Swept first. Each sweep places these items or drops them.
 
+- [ ] **#486** Keep the header's focus ring clear of the current page's red line in forced colors `#bug` `#web` `#a11y` *(2026-12-28)*
+  In forced colors the current place's focus ring touches the line, and no rendered row checks that ring. A comment
+  at `web/scripts/gates/g9.ts:583` also counts 94 pairs where the gate counts 96. Found by `one-row-header` (PR #205).
+  Placement: unplaced.
+- [ ] **#487** Close the name menu's small gaps `#bug` `#web` `#a11y` *(2026-12-28)*
+  After a new sign-in in the same tab, the last member's name can show until the server answers. If the session ends
+  while an admin link has focus, focus falls to the page. A screen reader doesn't connect "Run the server" to the
+  links under it (`web/src/lib/components/SiteHeader.svelte`). Found by `name-menu` (PR #203).
+  Placement: unplaced.
+- [ ] **#275** `web/src/lib/icons.ts` lacks arrow-square-out. #improvement #web
+  *(2026-12-13)*
+  Use it for the covers page's external-link icon. The carets shipped in PR #188. Found by `covers-admin` (PR #63).
+  Placement: unplaced.
 - [ ] **#474** Keep a long track title from leaving its album stuck `#bug` `#pipeline` *(2026-12-26)*
   A title over about 233 bytes fails in `internal/atomicfile/atomicfile.go:31`, and the album stays stuck. Found by the reviews of PR #184.
   Placement: unplaced.
@@ -1232,28 +1232,12 @@ Swept first. Each sweep places these items or drops them.
   The members page can add, remove, and demote a member (`web/src/routes/members/+page.svelte`), and nothing in the web app promotes one. Record 0070 says the admin works from the web app. Found by the library brainstorm.
   Placement: unplaced.
 
-- [ ] **#465** Give hover and press one rule across the web app `#bug` `#web` *(2026-12-24)*
-  The header's hover underline (`web/src/lib/styles/components.css:659`) is not under `(hover: hover)`, so it can stick after a tap. `:where(.btn:active)` (`:356`) shifts every button 2px, flat ones included, though only raised buttons have a shadow to press into. The library mockup's `states.css` holds the rules to copy. Found by the library brainstorm.
-  Placement: unplaced.
-
-- [ ] **#470** Wait for the covers in the Playlists rendered check `#bug` `#web` *(2026-12-24)*
-  `playlists/playlists-390` counts loaded covers without waiting for them (`web/scripts/rendered/playlists.ts:224`). A full gate failed on it on 2026-12-24 with 2, 0, 1, 1, and 2 covers loaded where it wants 4, 1, 4, 1, and 4. `pictures.ts` has `imagesLoaded` for this wait.
-  Placement: unplaced.
-
 - [ ] **#466** Reword "Paid download" on the upload page `#improvement` `#upload` *(2026-12-24)*
   `SOURCE_LABELS.bought` (`web/src/lib/copy/upload.ts:113`) says "Paid download". Geoff, 2026-12-23, on the same idea in the library mockup: 'you don't buy a download'. Its wording should match the album page's "I bought this" choices. Found by the library brainstorm.
   Placement: unplaced.
 
 - [ ] **#437** Give `ConfirmDialog.svelte` an `aria-describedby` `#bug` `#web` `#a11y` *(2026-12-21)*
   The dialog's body text is not tied to the dialog, so a screen reader announces only the title. Found by the decision-queue mockup (`docs/research/2026-12-21-decision-queue-mockup/`).
-  Placement: unplaced.
-
-- [ ] **#438** Bring `Sleeve.svelte`'s 300 ms slide into W9.3's motion band `#improvement` `#web` *(2026-12-21)*
-  The sleeve's slide runs 300 ms, outside the web surface standard's W9.3 band. Found by the decision-queue mockup.
-  Placement: unplaced.
-
-- [ ] **#439** Give member-state's hover rules a `:focus-visible` twin `#bug` `#web` `#a11y` *(2026-12-21)*
-  A keyboard user does not see the change a pointer sees on the member-state rows and menus. Found by the decision-queue mockup.
   Placement: unplaced.
 
 - [ ] **#440** Build W7.8's guarded-button override so a busy label reads `#bug` `#web` `#a11y` *(2026-12-21)*
@@ -1649,11 +1633,6 @@ Swept first. Each sweep places these items or drops them.
   Found by `uploader-ready` (PR #62).
   Placement: unplaced.
 
-- [ ] **#275** `web/src/lib/icons.ts` lacks caret-up, caret-down, and arrow-square-out. #improvement #web
-  *(2026-12-13)*
-  Use them for the covers page's inline chevrons and external-link icon. Found by `covers-admin` (PR #63).
-  Placement: unplaced.
-
 - [ ] **#277** `list_settings` does not answer a list setting's closed set. #feature #pictures *(2026-12-13)*
   The covers page hard-codes its source catalog because of it. Found by `covers-admin` (PR #63).
   Placement: unplaced.
@@ -1793,12 +1772,6 @@ Swept first. Each sweep places these items or drops them.
 - [ ] **#305** `walk.go`'s `cleanText` empties a credit that is too long while keeping the license. #bug #pictures
   *(2026-12-13)*
   Any future source that requires attribution meets this. Found by `wikimedia-commons` (PR #75).
-  Placement: unplaced.
-
-- [ ] **#306** Under reduced motion every element gets a 0.01 ms transition, so a resize starts one on every layout
-  property. #bug #web *(2026-12-13)*
-  The rule is in `web/src/lib/styles/daisyui-overrides.css`. The capture's 2560 px resize never settles, so the
-  verdict scenes hold the bars still instead. Found by `uploader-verdicts` (PR #76).
   Placement: unplaced.
 
 - [ ] **#307** Main-route creates show no hint for entered names. #improvement #upload *(2026-12-13)*

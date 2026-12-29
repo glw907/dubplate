@@ -2,6 +2,34 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#476** Wait for the settings to load before the settings capture counts them `#bug` `#infra` *(2026-12-27 → 2026-12-28)*
+  The `capture/settings/loaded` rows (`web/scripts/rendered/run.ts:7065`) count settings as soon as the heading
+  shows, so a slow load reads 0 rows. Five failed this way in `suite-gate` on PR #188. Left alone, it turns unrelated
+  pull requests red.
+  Done: 2d3ae61e.
+- [x] **#443** Keep the rendered leg inside its CI limits `#bug` `#infra` *(2026-12-23 → 2026-12-28)*
+  On PR #181, `TestRendered` took 1,015 s of its 1,140 s limit, the run spent 283 of its 300 sign-ins, and `check.yml` took 66 of its 75 minutes. Split the leg before another page adds rows, or CI fails on time. `Makefile:154` still says "(16m)".
+  Done: PR #185.
+- [x] **#470** Wait for the covers in the Playlists rendered check `#bug` `#web` *(2026-12-24 → 2026-12-28)*
+  `playlists/playlists-390` counts loaded covers without waiting for them (`web/scripts/rendered/playlists.ts:224`). A full gate failed on it on 2026-12-24 with 2, 0, 1, 1, and 2 covers loaded where it wants 4, 1, 4, 1, and 4. `pictures.ts` has `imagesLoaded` for this wait.
+  Done: PR #185.
+- [x] **#465** Give hover and press one rule across the web app `#bug` `#web` *(2026-12-24 → 2026-12-28)*
+  The header's hover underline (`web/src/lib/styles/components.css:659`) is not under `(hover: hover)`, so it can stick after a tap. `:where(.btn:active)` (`:356`) shifts every button 2px, flat ones included, though only raised buttons have a shadow to press into. The library mockup's `states.css` holds the rules to copy. Found by the library brainstorm.
+  Done: PR #188.
+- [x] **#439** Give member-state's hover rules a `:focus-visible` twin `#bug` `#web` `#a11y` *(2026-12-21 → 2026-12-28)*
+  A keyboard user does not see the change a pointer sees on the member-state rows and menus. Found by the decision-queue mockup.
+  Done: PR #188.
+- [x] **#306** Under reduced motion every element gets a 0.01 ms transition, so a resize starts one on every layout
+  property. #bug #web *(2026-12-13)*
+  The rule is in `web/src/lib/styles/daisyui-overrides.css`. The capture's 2560 px resize never settles, so the
+  verdict scenes hold the bars still instead. Found by `uploader-verdicts` (PR #76).
+  Done: PR #188.
+- [x] **#438** Bring `Sleeve.svelte`'s 300 ms slide into W9.3's motion band `#improvement` `#web` *(2026-12-21 → 2026-12-28)*
+  The sleeve's slide runs 300 ms, outside the web surface standard's W9.3 band. Found by the decision-queue mockup.
+  Done: PR #188.
+- [x] **#468** Let a member choose light, dark, or the device's theme `#feature` `#web` `#milestone:library` *(2026-12-24 → 2026-12-28)*
+  The app follows the device until someone uses the header switch, and then nothing returns it to the device (`web/src/lib/theme.svelte.ts`). Geoff, 2026-12-24, wants all three choices. The library mockup draws them as a menu under the header icon. The spec decides whether the choice stays in a cookie or follows the account.
+  Done: PR #194.
 - [x] **#475** Give the clashing-extras admission test room on a CI runner `#bug` `#infra` *(2026-12-26 → 2026-12-28)*
   `TestDeepClashingExtrasAreAdmittedQuickly` (`internal/intake/extras_test.go:381`) fails past 20 s of wall clock. It
   took 21.25 s in `suite-gate` on PR #186, which changes no Go, and passed on a rerun. Left alone, it turns unrelated
