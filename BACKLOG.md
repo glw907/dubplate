@@ -30,12 +30,6 @@ Live defects, worked before the next milestone.
   runs that got to these rows. The cause isn't known. Left alone, it turns unrelated pull requests red.
   Placement: now.
 
-- [ ] **#476** Wait for the settings to load before the settings capture counts them `#bug` `#infra` *(2026-12-27)*
-  The `capture/settings/loaded` rows (`web/scripts/rendered/run.ts:7065`) count settings as soon as the heading
-  shows, so a slow load reads 0 rows. Five failed this way in `suite-gate` on PR #188. Left alone, it turns unrelated
-  pull requests red.
-  Placement: now.
-
 - [ ] **#472** Bound what an upload's answers can hold in memory `#bug` `#upload` *(2026-12-26)*
   `get_submission` answers every path in an upload, as do retry, route, and cancel (`internal/intake/service.go:391`). In a test, 24 at once on crafted uploads used 1.5 GB, about the server's limit, so a member can probably crash it. A refused `create_submission` also repeats every bad path (`service.go:181`, about 48 MB at worst). Found by the security review of PR #184.
   Placement: now.

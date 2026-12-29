@@ -2,6 +2,11 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#476** Wait for the settings to load before the settings capture counts them `#bug` `#infra` *(2026-12-27 → 2026-12-28)*
+  The `capture/settings/loaded` rows (`web/scripts/rendered/run.ts:7065`) count settings as soon as the heading
+  shows, so a slow load reads 0 rows. Five failed this way in `suite-gate` on PR #188. Left alone, it turns unrelated
+  pull requests red.
+  Done: 2d3ae61e.
 - [x] **#443** Keep the rendered leg inside its CI limits `#bug` `#infra` *(2026-12-23 → 2026-12-28)*
   On PR #181, `TestRendered` took 1,015 s of its 1,140 s limit, the run spent 283 of its 300 sign-ins, and `check.yml` took 66 of its 75 minutes. Split the leg before another page adds rows, or CI fails on time. `Makefile:154` still says "(16m)".
   Done: PR #185.
