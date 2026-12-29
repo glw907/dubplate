@@ -212,7 +212,7 @@ func (s *Service) ListSubmissions(ctx context.Context, actor identity.Actor, _ o
 		if err := rows.Scan(&sum.SubmissionID, &sum.State, &sum.VerdictUnit, &createdAt, &updatedAt,
 			&sum.Artist, &sum.Album, &sum.Route, &sum.TrackCount, &candidate,
 			&named.id, &named.release, &sum.NamedDropped,
-			&ask.openedAt, &ask.note, &ask.outcome, &ask.by, &ask.answer, &ask.closedAt); err != nil {
+			&ask.openedAt, &ask.note, &ask.outcome, &ask.by, &ask.answer, &ask.closedAt, &sum.NotAddedBy); err != nil {
 			return sum, err
 		}
 		sum.CreatedAt, sum.UpdatedAt = store.TimeFromMicros(createdAt), store.TimeFromMicros(updatedAt)
@@ -224,7 +224,7 @@ func (s *Service) ListSubmissions(ctx context.Context, actor identity.Actor, _ o
 		sum.MissingCount = len(missing)
 		sum.NamedRelease, err = named.read()
 		return sum, err
-	}, `SELECT s.id, s.state, s.verdict_unit, s.created_at, s.updated_at, `+shownColumns+`, `+countColumns+`, `+namedColumns+`, `+askColumns+`
+	}, `SELECT s.id, s.state, s.verdict_unit, s.created_at, s.updated_at, `+shownColumns+`, `+countColumns+`, `+namedColumns+`, `+askColumns+`, `+notAddedByColumn+`
 		FROM submissions s JOIN collections c ON c.id = s.collection_id`+askJoin+`
 		WHERE s.user_id = ? ORDER BY s.created_at DESC, s.id DESC`, uploader)
 	if err != nil {
@@ -241,6 +241,12 @@ func (s *Service) ListSubmissions(ctx context.Context, actor identity.Actor, _ o
 	}
 	return ops.ListSubmissionsResponse{Submissions: list}, nil
 }
+
+// notAddedByColumn selects the display name of the admin who dropped a
+// submission's stopped album, whose id only that drop leaves on the
+// rejected event, or "".
+const notAddedByColumn = `coalesce((SELECT a.display_name FROM submission_events e JOIN users a ON a.id = unhex(e.detail)
+		WHERE e.submission_id = s.id AND e.kind = '` + string(stateRejected) + `'), '')`
 
 // countColumns select a submission's audio files that no check refused,
 // and, for an accepted album, the stored match [missingTracks] reads.
@@ -361,13 +367,13 @@ func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.I
 	var named namedColumn
 	var ask askColumn
 	err := s.subs.store.QueryRow(ctx, `SELECT s.state, s.verdict_unit, s.container, s.source, s.collection_id,
-		s.created_at, s.updated_at, `+shownColumns+`, `+countColumns+`, `+namedColumns+`, `+askColumns+`
+		s.created_at, s.updated_at, `+shownColumns+`, `+countColumns+`, `+namedColumns+`, `+askColumns+`, `+notAddedByColumn+`
 		FROM submissions s JOIN collections c ON c.id = s.collection_id`+askJoin+`
 		WHERE s.id = ? AND s.user_id = ?`, sub, uploader).
 		Scan(&out.State, &out.VerdictUnit, &out.Container, &out.Source, &coll, &createdAt, &updatedAt,
 			&out.Artist, &out.Album, &out.Route, &out.TrackCount, &candidate,
 			&named.id, &named.release, &out.NamedDropped,
-			&ask.openedAt, &ask.note, &ask.outcome, &ask.by, &ask.answer, &ask.closedAt)
+			&ask.openedAt, &ask.note, &ask.outcome, &ask.by, &ask.answer, &ask.closedAt, &out.NotAddedBy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, notFound()
 	}

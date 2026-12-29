@@ -45,7 +45,7 @@ func (in *Intake) startup(ctx context.Context) error {
 			in.cfg.Log.Error("intake: startup build cleanup", "error", err)
 		}
 		removed += debris
-		if finished, err = in.finishOpen(ctx); err != nil {
+		if finished, _, err = in.finishOpen(ctx); err != nil {
 			in.cfg.Log.Error("intake: startup admission", "error", err)
 		}
 	}

@@ -76,12 +76,15 @@ func (in *Intake) admitEvery(ctx context.Context) {
 // recorded once, and the failures come back joined. With every album
 // tried, it takes one repair, which taken does not count.
 func (in *Intake) admitPass(ctx context.Context) (taken int, passed bool, err error) {
-	if _, err := in.cleanBuilds(ctx); err != nil {
-		return 0, false, err
+	// A build it can't remove ends the pass too, but only once an open
+	// entry has had its turn, or its stop would reach no admin.
+	_, cleanErr := in.cleanBuilds(ctx)
+	taken, stuck, err := in.finishOpen(ctx)
+	if stuck != nil {
+		err = errors.Join(err, in.recordStop(ctx, *stuck, err))
 	}
-	taken, err = in.finishOpen(ctx)
-	if err != nil {
-		return 0, false, err
+	if err := errors.Join(cleanErr, err); err != nil {
+		return taken, false, err
 	}
 	in.recoverRepairs(ctx)
 	var lib *os.Root
@@ -164,23 +167,22 @@ func (in *Intake) admitQueue(ctx context.Context) ([]waiting, error) {
 
 // finishOpen finishes each open journal entry, of which there is at most
 // one, and returns how many it finished. The startup pass and every
-// admitter pass call it before anything else is admitted.
-func (in *Intake) finishOpen(ctx context.Context) (int, error) {
+// admitter pass call it before anything else is admitted. An entry it
+// can't finish stays open and comes back as stuck, beside the cause. The
+// admitter records the stop and mails the admins. The startup pass leaves
+// that to the admitter's first pass, because no listener opens until the
+// startup pass returns and a mail server can take seconds to answer.
+func (in *Intake) finishOpen(ctx context.Context) (finished int, stuck *catalog.Move, err error) {
 	moves, err := catalog.OpenMoves(ctx, in.cfg.Store)
 	if err != nil || len(moves) == 0 {
-		return 0, err
+		return 0, nil, err
 	}
-	lib, err := os.OpenRoot(in.cfg.Library)
-	if err != nil {
-		return 0, fmt.Errorf("open the library: %w", err)
-	}
-	defer func() { _ = lib.Close() }()
 	for _, m := range moves {
-		if err := in.finish(ctx, lib, m); err != nil {
-			return 0, fmt.Errorf("finish the open admission of %s: %w", m.Submission, err)
+		if err := in.finish(ctx, m); err != nil {
+			return 0, &m, fmt.Errorf("finish the open admission of %s: %w", m.Submission, err)
 		}
 	}
-	return len(moves), nil
+	return len(moves), nil, nil
 }
 
 // finish completes open entry m by what the directories show. With the
@@ -191,7 +193,12 @@ func (in *Intake) finishOpen(ctx context.Context) (int, error) {
 // the store's record and renames nothing. With neither, the build was
 // lost before the rename, so nothing moved: the entry closes refused and
 // the next pass builds again from the staged originals.
-func (in *Intake) finish(ctx context.Context, lib *os.Root, m catalog.Move) error {
+func (in *Intake) finish(ctx context.Context, m catalog.Move) error {
+	lib, err := os.OpenRoot(in.cfg.Library)
+	if err != nil {
+		return fmt.Errorf("open the library: %w", err)
+	}
+	defer func() { _ = lib.Close() }()
 	p, err := in.replan(ctx, m)
 	if errors.Is(err, errWrongState) {
 		// The submission left accepted, as a restore's reconcile can
@@ -257,7 +264,7 @@ func present(root *os.Root, name string) (bool, error) {
 // exactly the files p recorded, each a regular file at its recorded size
 // and hash, and a cover.jpg only where its tracks carry that cover, so
 // recovery never writes rows for a file that is absent, changed, or not
-// the one the plan wrote. The cover is read from a track only once the
+// the one the plan wrote. A difference fails with errBuildUnfit. The cover is read from a track only once the
 // walk has checked the track.
 func checkRecorded(root *os.Root, dir, onDisk string, p *planned) error {
 	cover, err := checkFiles(root, dir, p.files())
@@ -269,11 +276,11 @@ func checkRecorded(root *os.Root, dir, onDisk string, p *planned) error {
 	}
 	switch {
 	case p.cover == nil && cover != nil:
-		return fmt.Errorf("check the recorded build: %s is no file the plan recorded", coverName)
+		return fmt.Errorf("check the recorded build: %w: %s is no file the plan recorded", errBuildUnfit, coverName)
 	case p.cover != nil && cover == nil:
-		return fmt.Errorf("check the recorded build: %s is missing", coverName)
+		return fmt.Errorf("check the recorded build: %w: %s is missing", errBuildUnfit, coverName)
 	case p.cover != nil && (cover.size != p.cover.size || !bytes.Equal(cover.hash, p.cover.hash)):
-		return fmt.Errorf("check the recorded build: %s hashes to %x, its tracks' cover to %x", coverName, cover.hash, p.cover.hash)
+		return fmt.Errorf("check the recorded build: %w: %s hashes to %x, its tracks' cover to %x", errBuildUnfit, coverName, cover.hash, p.cover.hash)
 	}
 	return nil
 }
@@ -424,9 +431,8 @@ func (in *Intake) refuseChanged(ctx context.Context, sub id.ID, cause error) err
 
 // recordFailure appends one admission_failed event to submission sub,
 // with cause's text as its reason, unless sub is no longer accepted or
-// the latest failure recorded since it was already says the same. The
-// reason is no reject code, so a member's view of the journey shows the
-// event with no reason.
+// appendFailure finds it recorded. The reason is no reject code, so a
+// member's view of the journey shows the event with no reason.
 func (in *Intake) recordFailure(ctx context.Context, sub id.ID, cause error) error {
 	reason := validUTF8(cause.Error())
 	err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
@@ -439,22 +445,31 @@ func (in *Intake) recordFailure(ctx context.Context, sub id.ID, cause error) err
 		if current != stateAccepted {
 			return nil
 		}
-		var kind, last string
-		err := tx.QueryRow(ctx, `SELECT kind, coalesce(reason, '') FROM submission_events
-			WHERE submission_id = ? AND kind IN (?, ?) ORDER BY seq DESC LIMIT 1`,
-			sub, stateAccepted, eventAdmissionFailed).Scan(&kind, &last)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("read the last admission failure: %w", err)
-		}
-		if kind == eventAdmissionFailed && last == reason {
-			return nil
-		}
-		return appendAdmission(ctx, tx, sub, at, eventAdmissionFailed, reason)
+		_, err := appendFailure(ctx, tx, sub, at, reason)
+		return err
 	})
 	if err != nil {
 		return fmt.Errorf("record the admission failure of %s: %w", sub, err)
 	}
 	return nil
+}
+
+// appendFailure appends an admission_failed event with reason to
+// submission sub, unless the latest failure since it was accepted, or
+// since an admin's retry, says the same. unprompted reports a failure it
+// appended that follows no retry.
+func appendFailure(ctx context.Context, tx *store.Tx, sub id.ID, at int64, reason string) (unprompted bool, err error) {
+	var kind, last string
+	err = tx.QueryRow(ctx, `SELECT kind, coalesce(reason, '') FROM submission_events
+		WHERE submission_id = ? AND kind IN (?, ?, ?) ORDER BY seq DESC LIMIT 1`,
+		sub, stateAccepted, eventAdmissionFailed, eventAdmissionRetried).Scan(&kind, &last)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("read the last admission failure: %w", err)
+	}
+	if kind == eventAdmissionFailed && last == reason {
+		return false, nil
+	}
+	return kind != eventAdmissionRetried, appendAdmission(ctx, tx, sub, at, eventAdmissionFailed, reason)
 }
 
 // appendAdmission appends an event of kind to submission sub at its next
@@ -1208,7 +1223,7 @@ func addOneTrackAlbums(ctx context.Context, tx *store.Tx, at int64, p *planned) 
 			return err
 		}
 		if held {
-			return fmt.Errorf("track %s is held since its plan", t.name)
+			return fmt.Errorf("%w since its plan: %s", errTrackHeld, t.name)
 		}
 		a := t.album
 		a.RelDir = p.album.RelDir
